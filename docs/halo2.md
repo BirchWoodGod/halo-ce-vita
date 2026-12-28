@@ -92,9 +92,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 Expect rough edges in physics, effects and animation. What each game does and
 the bugs we know about: [What plays where](features.md) and
-[Known issues](known-issues.md). The campaign is not
-the mode's aim yet: its levels load, and the work so far has gone to
-multiplayer.
+[Known issues](known-issues.md). The campaign plays, in
+co-op too, with gaps in its scripts and enemies.
 
 ## Halo 3 (Beta)
 
@@ -111,9 +110,9 @@ Halo 3 is a mode the same way, from the same units:
    `--mode halo3_xbox360` for one run). The Xbox 360 files never read
    MCC's install.
 3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
-   the campaign, custom games and Forge lobbies and its settings.
-   Matchmaking and Theater are left off. Custom games host and join
-   online the way Halo 2's do, from Halo 3's own game list.
+   the campaign, custom games, matchmaking and Forge lobbies and its
+   settings. Theater isn't there yet. Custom games host and join online
+   the way Halo 2's do, from Halo 3's own game list.
    `HALO_H3_START_MISSION=010_jungle` opens a mission directly.
 4. Each mission is made in memory from your MCC map as it loads, in parts
    (one for each structure BSP, made on a worker thread as you near it):

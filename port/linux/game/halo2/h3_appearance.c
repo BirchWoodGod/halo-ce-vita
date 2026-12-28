@@ -27,6 +27,7 @@ the lobby on, for the machines still in it.
 #include "bungie_net/common/message_header.h"
 
 #include "h3_appearance.h"
+#include "h3_armor.h"
 #include "h3_film.h"
 #include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
@@ -352,6 +353,15 @@ void h3_appearance_local(short local_player_index, struct h3_appearance *appeara
 	}
 	if (test)
 		h3_appearance_parse(test, appearance);
+	/* (a piece its player can't prove worn as base: h3_armor.c - offline and on system link too, where only a signed
+	proof of its own opens one) */
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_H3_ARMOR_TEST_UNGATED=1 sends the look as asked, a changed copy's, for its host to
+	put back) */
+	if (getenv("HALO_H3_ARMOR_TEST_UNGATED"))
+		return;
+#endif
+	h3_armor_gate(appearance, h3_armor_proofs_local(local_player_index), "a local player");
 }
 
 static struct h3_appearance const *h3_appearance_table_get(int machine, int controller)
@@ -382,12 +392,14 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 			h3_appearance_parse(getenv("HALO_H3_BOT_APPEARANCE"), appearance);
 		return TRUE;
 	}
-	if (player->local_player_index != NONE)
+	known = h3_appearance_table_get(player->network_player_data.machine_index, player->network_player_data.controller_index);
+	/* (a joiner's own players: as its host has them, once it has told them, so a piece the host put back is base on
+	this machine too; till then, and on the host or offline, its own look, checked by its own proofs) */
+	if (player->local_player_index != NONE && !(game_connection() == _game_connection_network_client && known))
 	{
 		h3_appearance_local(player->local_player_index, appearance);
 		return TRUE;
 	}
-	known = h3_appearance_table_get(player->network_player_data.machine_index, player->network_player_data.controller_index);
 	if (known)
 		*appearance = *known;
 	return known != NULL;
@@ -848,6 +860,14 @@ void h3_appearance_net_handle(void const *entries, short count, long machine_ind
 				continue;
 			}
 			machine = (int)machine_index;
+			/* (the host's word: a piece its player can't prove is base, so a changed copy's reaches no one -
+			h3_armor.c) */
+			{
+				char who[48];
+
+				snprintf(who, sizeof(who), "machine %d player %d", machine, controller);
+				h3_armor_gate(&appearance, h3_armor_proofs_player(machine, (short)controller), who);
+			}
 		}
 		else if (host)
 			continue;

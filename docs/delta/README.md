@@ -3,6 +3,13 @@
 Delta is Chupathingy's network: the part of Halo online that the original
 game never had.
 
+The spec's text and its numbers are kept in
+[delta-spec](https://github.com/ChupathingyCE/delta-spec), with
+[what works in each title](https://github.com/ChupathingyCE/delta-spec/blob/main/compatibility.md)
+and [what's coming](https://github.com/ChupathingyCE/delta-spec/blob/main/roadmap.md).
+This folder is the game's working copy, which its code cites; when the two
+differ, the spec is the one to follow, and a change here goes there too.
+
 ## For players
 
 When you play online, your game talks to the host in Halo's own game

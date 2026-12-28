@@ -14,7 +14,10 @@ and level draw is then shaded where an object's shadow falls and the
 level's does not: the level's own shade from the sun is the lightmap's
 already, so it is not darkened twice; a face turned from the sun takes
 none. Halo 2's projected object shadows stay at the default; at Max an
-object the map covers casts none (faded at its edge). In a network game
+object the map covers casts none (faded at its edge). An object the sun
+does not light (its own lighting's shadow more than 60 degrees from the
+sun's: indoors, under a lamp) stays out of the map and keeps its
+projected shadow, in its own direction. In a network game
 no object is shaded below display.lighting_unit_floor. Not in split
 screen, on a Halo 3 level or with OpenGL. Drawing only: nothing the game
 keeps or sends changes.
@@ -36,6 +39,7 @@ shade's terms in color.
 #include "cseries.h"
 
 struct render_camera;
+struct render_lighting;
 
 /* (render.c, a view begun, before its objects) the frame's cascades set up
 for the primary view of one window, if they are wanted */
@@ -55,8 +59,17 @@ enum
 };
 void h2_sun_shadows_cast(int kind);
 
+/* (render_objects.c, around an object's draw in the objects' pass, its
+lighting) an object the level's sun does not light (its own lighting's shadow falls
+another way: a room lit by a lamp) neither casts into the map nor takes
+its shade; begin hands back the pass's kind for end. Its projected shadow,
+in its own direction, is drawn instead */
+boolean h2_sun_shadows_in_sun(struct render_lighting const *lighting);
+int h2_sun_shadows_object_begin(struct render_lighting const *lighting);
+void h2_sun_shadows_object_end(int casting);
+
 /* (h2_shadows.c) an object's projected shadow's share, 0 where the map
-covers it to 1 past it */
-float h2_sun_shadows_projected_share(long object_index);
+covers it to 1 past it (1 for an object the sun does not light) */
+float h2_sun_shadows_projected_share(long object_index, struct render_lighting const *lighting);
 
 #endif

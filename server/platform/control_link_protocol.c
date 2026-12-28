@@ -820,6 +820,305 @@ static void parse_poll_match(const char *payload, struct control_link_poll *poll
 	}
 }
 
+/* ---------- donated servers */
+
+static int lower_letter_or_digit(char character)
+{
+	return (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9');
+}
+
+int control_link_donate_domain_valid(const char *text)
+{
+	size_t length, index;
+	const char *port;
+
+	if (!text)
+		return 0;
+	length = strlen(text);
+	if (!length || length >= CONTROL_LINK_DONATE_DOMAIN_SIZE)
+		return 0;
+	port = strchr(text, ':');
+	for (index = 0; text + index < (port ? port : text + length); index++)
+	{
+		char character = text[index];
+
+		if (!lower_letter_or_digit(character) && ((character != '.' && character != '-') || !index))
+			return 0;
+	}
+	if (!index || text[index - 1] == '.' || text[index - 1] == '-')
+		return 0;
+	if (port)
+	{
+		size_t digits = strlen(port + 1);
+
+		if (!digits || digits > 5)
+			return 0;
+		for (index = 1; port[index]; index++)
+		{
+			if (port[index] < '0' || port[index] > '9')
+				return 0;
+		}
+	}
+	return 1;
+}
+
+int control_link_donate_handle_valid(const char *text)
+{
+	size_t length, index;
+
+	if (!text)
+		return 0;
+	length = strlen(text);
+	if (!length || length >= CONTROL_LINK_DONATE_HANDLE_SIZE || text[0] == ' ' || text[length - 1] == ' ')
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		char character = text[index];
+
+		if (!lower_letter_or_digit(character) && !(character >= 'A' && character <= 'Z') && character != ' ' &&
+			character != '_' && character != '.' && character != '-')
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int control_link_donate_invite_clean(const char *text, char *out)
+{
+	/* (the site's link code letters: no 0, 1, I, L or O) */
+	static const char alphabet[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+	char letters[9];
+	int count = 0;
+
+	if (!text || !out)
+		return 0;
+	for (; *text; text++)
+	{
+		char character = *text >= 'a' && *text <= 'z' ? (char)(*text - 'a' + 'A') : *text;
+
+		if (character == '-' && count == 4)
+			continue;
+		if (count >= 8 || !strchr(alphabet, character) || !character)
+			return 0;
+		letters[count++] = character;
+	}
+	if (count != 8)
+		return 0;
+	memcpy(out, letters, 4);
+	out[4] = '-';
+	memcpy(out + 5, letters + 4, 4);
+	out[9] = 0;
+	return 1;
+}
+
+int control_link_donate_url_matches(const char *url, const char *domain)
+{
+	const char *host;
+	size_t length, index;
+
+	if (!url || !domain || !control_link_donate_domain_valid(domain))
+		return 0;
+	host = strstr(url, "://");
+	if (!host)
+		return 0;
+	host += 3;
+	length = strcspn(host, "/?#");
+	/* (the domain itself, or a name under it: stats.chupathingy.org for
+	chupathingy.org, never chupathingy.org.example or xchupathingy.org) */
+	if (length < strlen(domain))
+		return 0;
+	if (length > strlen(domain))
+	{
+		if (host[length - strlen(domain) - 1] != '.')
+			return 0;
+		host += length - strlen(domain);
+		length = strlen(domain);
+	}
+	for (index = 0; index < length; index++)
+	{
+		char character = host[index] >= 'A' && host[index] <= 'Z' ? (char)(host[index] - 'A' + 'a') : host[index];
+
+		if (character != domain[index])
+			return 0;
+	}
+	return 1;
+}
+
+int control_link_donate_map_valid(const char *name)
+{
+	size_t index;
+	int at = 0;
+
+	if (!name || !name[0] || strlen(name) >= CONTROL_LINK_DONATE_MAP_SIZE)
+		return 0;
+	for (index = 0; name[index]; index++)
+	{
+		char character = name[index];
+
+		if (character == '@')
+		{
+			if (at++ || !index || !name[index + 1])
+				return 0;
+			continue;
+		}
+		if (!lower_letter_or_digit(character) && character != '_' && character != '-')
+			return 0;
+	}
+	return 1;
+}
+
+void control_link_mask_address(char *text)
+{
+	size_t index;
+	int dots = 0, colons = 0;
+
+	if (!text || !text[0] || !((text[0] >= '0' && text[0] <= '9') || (text[0] >= 'a' && text[0] <= 'f') ||
+		(text[0] >= 'A' && text[0] <= 'F') || text[0] == '['))
+	{
+		return;
+	}
+	/* (IPv4: digits and three dots, then a port or nothing) */
+	for (index = 0; text[index] && ((text[index] >= '0' && text[index] <= '9') || text[index] == '.'); index++)
+	{
+		if (text[index] == '.' && ++dots == 3)
+		{
+			size_t end = index + 1;
+
+			while (text[end] >= '0' && text[end] <= '9')
+				end++;
+			if (end == index + 1 || (text[end] && text[end] != ':'))
+				return;
+			text[index + 1] = 'x';
+			memmove(text + index + 2, text + end, strlen(text + end) + 1);
+			return;
+		}
+	}
+	if (dots)
+		return;
+	/* (IPv6, in brackets or not: hex digits and colons; its first three
+	groups kept, a scope after "%" left out, the bracket and port kept) */
+	{
+		size_t start = text[0] == '[' ? 1 : 0;
+		size_t end = start;
+		size_t after;
+		char rest[64];
+
+		while ((text[end] >= '0' && text[end] <= '9') || (text[end] >= 'a' && text[end] <= 'f') ||
+			(text[end] >= 'A' && text[end] <= 'F') || text[end] == ':')
+		{
+			end++;
+		}
+		if (text[end] && text[end] != ']' && text[end] != '%')
+			return;
+		after = end;
+		if (text[after] == '%')
+		{
+			while (text[after] && text[after] != ']')
+				after++;
+		}
+		for (index = start; index < end; index++)
+		{
+			if (text[index] == ':' && ++colons == 3)
+				break;
+		}
+		if (index >= end || strlen(text + after) >= sizeof(rest))
+			return;
+		snprintf(rest, sizeof(rest), "%s", text + after);
+		/* (a "::" there already: one colon is enough) */
+		{
+			size_t look;
+			int compressed = 0;
+
+			for (look = start; look + 1 <= index; look++)
+			{
+				if (text[look] == ':' && text[look + 1] == ':')
+					compressed = 1;
+			}
+			if (compressed)
+				colons = -1;
+		}
+		if (colons < 0)
+		{
+			text[index + 1] = 'x';
+			memmove(text + index + 2, rest, strlen(rest) + 1);
+		}
+		else
+		{
+			text[index + 1] = ':';
+			text[index + 2] = 'x';
+			memmove(text + index + 3, rest, strlen(rest) + 1);
+		}
+	}
+}
+
+/* the answer's "donate" member: has_donate only when it is all right */
+static void parse_poll_donate(const char *payload, struct control_link_poll *poll)
+{
+	static const char *const states[] = { "pending", "approved", "suspended", "rejected", "wrong_network", "invite",
+		"off" };
+	struct control_link_donate *donate = &poll->donate;
+	int value = control_json_member(payload, json_tokens, 0, "donate");
+	int member, item, at;
+	size_t index;
+
+	if (value < 0 || json_tokens[value].type != CONTROL_JSON_OBJECT)
+		return;
+	memset(donate, 0, sizeof(*donate));
+	if (!member_word(payload, value, "state", donate->state, sizeof(donate->state)))
+		return;
+	for (index = 0; index < sizeof(states) / sizeof(states[0]) && strcmp(states[index], donate->state); index++)
+		;
+	if (index == sizeof(states) / sizeof(states[0]))
+		return;
+	/* (the line: one printable line, only with the server approved) */
+	member = control_json_member(payload, json_tokens, value, "line");
+	if (member >= 0 && (!member_name(payload, value, "line", donate->line, sizeof(donate->line)) ||
+		strcmp(donate->state, "approved")))
+	{
+		donate->line[0] = 0;
+	}
+	member = control_json_member(payload, json_tokens, value, "want");
+	if (member >= 0 && json_tokens[member].type == CONTROL_JSON_ARRAY)
+	{
+		at = member + 1;
+		for (item = 0; item < json_tokens[member].size; item++)
+		{
+			char *name = donate->wanted[donate->wanted_count];
+
+			if (donate->wanted_count < CONTROL_LINK_DONATE_WANTED && json_tokens[at].type == CONTROL_JSON_STRING &&
+				control_json_text(payload, &json_tokens[at], name, CONTROL_LINK_DONATE_MAP_SIZE) &&
+				control_link_donate_map_valid(name))
+			{
+				donate->wanted_count++;
+			}
+			else
+				name[0] = 0;
+			at = json_tokens[at].next;
+		}
+	}
+	member = control_json_member(payload, json_tokens, value, "problems");
+	if (member >= 0 && json_tokens[member].type == CONTROL_JSON_ARRAY)
+	{
+		at = member + 1;
+		for (item = 0; item < json_tokens[member].size; item++)
+		{
+			char *problem = donate->problems[donate->problem_count];
+
+			if (donate->problem_count < CONTROL_LINK_DONATE_PROBLEMS && json_tokens[at].type == CONTROL_JSON_STRING &&
+				control_json_text(payload, &json_tokens[at], problem, CONTROL_LINK_DONATE_PROBLEM_SIZE) &&
+				text_one_line(problem))
+			{
+				donate->problem_count++;
+			}
+			else
+				problem[0] = 0;
+			at = json_tokens[at].next;
+		}
+	}
+	poll->has_donate = 1;
+}
+
 static uint32_t ticket_u32(const uint8_t *bytes)
 {
 	return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
@@ -1086,6 +1385,7 @@ int control_link_parse_poll(const char *payload, size_t length, struct control_l
 	}
 	parse_poll_extras(payload, poll);
 	parse_poll_match(payload, poll);
+	parse_poll_donate(payload, poll);
 	return 1;
 }
 

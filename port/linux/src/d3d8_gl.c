@@ -11476,8 +11476,9 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 - Halo 3's widgets flagged "render as screen blur": the frame's rectangle
 (x0 y0 x1 y1, fractions of the frame from its top left) downsampled to a
 quarter of the bloom's 480 lines, blurred there passes times with the
-bloom's 4-tap blur, stretched back over the rectangle. Only h3_menu.c asks
-for it (nothing on a Halo CE or Halo 2 level) */
+bloom's 4-tap blur, stretched back over the rectangle (bgfx's:
+h3_frame_bgfx.inl's bg_screen_blur_pass). Only Halo 3's menus ask for it
+(nothing on a Halo CE or Halo 2 level) */
 extern void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
 
 static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
@@ -11490,6 +11491,13 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	float step = 1.0f;
 	GLuint frame, half, blurred[2];
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_screen_blur_pass(x0, y0, x1, y1, passes);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);

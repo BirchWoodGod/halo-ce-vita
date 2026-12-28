@@ -21,6 +21,7 @@ length, by which the cache file's reads name it.
 #include "h2_texture_source.h"
 #include "h2_level.h"
 #include "h2_cache.h"
+#include "h2_map_source.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1171,7 +1172,8 @@ static void derived_characters_ahead(void)
 	char const *setting = getenv("HALO_H2_DERIVED_CHARACTERS_AHEAD");
 	long i, queued = 0;
 
-	if (setting && !strcmp(setting, "0"))
+	/* (a dedicated server draws none: h2_map_source_headless) */
+	if ((setting && !strcmp(setting, "0")) || h2_map_source_headless())
 		return;
 	pthread_mutex_lock(source_lock());
 	for (i = 0; i < h2_texture_source.count && h2_texture_source.parked_count < PARKED_MAXIMUM / 2; i++)

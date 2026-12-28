@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_files.h"
 #include "host_evidence.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_config.h"
 #include "../../../linux/host/server_moderation.h"
@@ -320,6 +321,8 @@ static void identity(
 	}
 	if (!strcmp(out->address, "unknown"))
 		out->address[0] = 0;
+	/* (a donated server's combat log keeps it masked) */
+	server_matchmaking_mask_address(out->address);
 }
 
 /* a machine's player (in a slot), as the machine's join or rename: its id

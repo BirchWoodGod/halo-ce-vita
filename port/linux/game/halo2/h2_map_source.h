@@ -225,6 +225,13 @@ boolean h2_map_source_file_supports(
 void h2_map_source_log(
 	struct h2_cache const *cache);
 
+/* a dedicated server's levels made without what only a screen needs: no
+bitmap's pixels kept, no textures read ahead. Every tag is made as on a
+player's machine, at the same index and of the same size, so a joiner's
+objects are the server's; only bytes nobody draws are left out.
+HALO_H2_HEADLESS=0: made in full */
+boolean h2_map_source_headless(void);
+
 /* the Xbox's P8 bump palette (format 17), 256 A8R8G8B8 normals */
 unsigned long const *h2_map_source_p8_bump_palette(void);
 

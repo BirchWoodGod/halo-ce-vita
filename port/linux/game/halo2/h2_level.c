@@ -741,6 +741,9 @@ struct object_made
 	float stage_health[3], stage_fuse[3], death_delay;
 	long stage_effect[3];
 	char stage_marker[16];
+	/* (its blast's area damage: Halo 2's damage effect the response that ends it deals, the fusion coils'
+	fusion_coil_explosion - h2_vehicles.c makes it "h2\\objects\\NAME blast"; NONE: none) */
+	long blast_damage;
 	float glow_color[3];
 	long render_model;      /* Halo 2's render model tag (its nodes) */
 	struct h2_objanim *anim;    /* (a machine or control: Halo 2's device, nodes, animation, collision) */
@@ -17638,6 +17641,7 @@ H2_ALIGN static void object_stages_read(struct build *build, struct object_made 
 	}
 	o->death_delay = 0.0f;
 	o->stage_marker[0] = 0;
+	o->blast_damage = NONE;
 	if (!h2_cache_block(cache, info + 0xBC, 0x38, &section_count, &sections))
 		return;
 	for (s = 0; s < section_count; s++)
@@ -17660,10 +17664,19 @@ H2_ALIGN static void object_stages_read(struct build *build, struct object_made 
 			long effect = NONE, variants, regions, permutations, states, q, at;
 			unsigned long variant, region, permutation, list;
 
+			/* (the response that ends it - a section destroyed with the body: its area damage (0x14), dealt at its
+			end, as Halo 2's damage_destroy_region_permutation deals a stage's area damage) */
 			if ((flags & 2) && ends)
 			{
 				if (delay > o->death_delay)
 					o->death_delay = delay;
+				if (o->blast_damage == NONE)
+				{
+					o->blast_damage = h2_cache_reference(cache, a + 0x14);
+					/* (at its damage marker (0x28) - Lockout's power module's 'core' - where no stage names one) */
+					if (o->blast_damage != NONE && !o->stage_marker[0])
+						h2_cache_string(cache, h2_cache_read32(cache, a + 0x28), o->stage_marker, sizeof(o->stage_marker));
+				}
 				continue;
 			}
 			if (health <= 0.0f)
@@ -31836,7 +31849,8 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 	sink.kind = _level_sink_direct;
 	sink.tags_base = tags;
 	sink.tags_room = room;
-	sink.keep_pixels = !(pixels_setting && !strcmp(pixels_setting, "0"));
+	/* (a dedicated server draws none of them: h2_map_source_headless) */
+	sink.keep_pixels = !(pixels_setting && !strcmp(pixels_setting, "0")) && !h2_map_source_headless();
 	sink.header = direct.header;
 	memset(&result, 0, sizeof(result));
 	h2_build_heap_begin();

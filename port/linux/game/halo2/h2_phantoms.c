@@ -21,9 +21,10 @@ wu/s, held to its axis 6 to 3) and at its top one out over the roof
 
 Halo 2's own is Havok's phantom finding who overlaps the shape and Bungie's
 code accelerating them; here each tick (the machine that runs the game: the
-host, or a game played alone) every unit, vehicle and loose item whose middle
-is in a phantom of a level object is accelerated so, and on a network client
-its own players' units and their vehicles (what it moves itself). Gravity is the game's
+host, or a game played alone) every unit, vehicle, loose item and thrown
+grenade whose middle is in a phantom of a level object is accelerated so, and
+on a network client its own players' units and their vehicles (what it moves
+itself) and the grenades (each machine's own). Gravity is the game's
 as ever: the rider rises at direction acc less gravity.
 
 The phantoms are read from the level's Halo 2 map when it loads (the
@@ -48,6 +49,7 @@ HALO_H2_PHANTOM_LOG=1 logs the phantoms found and each object entering one;
 #include "devices/devices.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
+#include "items/projectile_definitions.h"
 #include "game/game.h"
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files.h"
@@ -128,6 +130,7 @@ enum
 	_h2_phantom_ignores_weapons_bit = 7,
 	_h2_phantom_ignores_equipment_bit = 8,
 	_h2_phantom_ignores_garbage_bit = 9,
+	_h2_phantom_ignores_projectiles_bit = 10,
 	_h2_phantom_ignores_dead_bipeds_bit = 27
 };
 
@@ -918,8 +921,26 @@ static boolean h2_phantoms_ignores(unsigned long flags, struct object_datum cons
 		return (flags & FLAG(_h2_phantom_ignores_equipment_bit)) != 0;
 	case _object_type_garbage:
 		return (flags & FLAG(_h2_phantom_ignores_garbage_bit)) != 0;
+	case _object_type_projectile:
+		/* (Halo 2's havok_phantom_can_accept_object: an object type's own bit from 5 - the projectile's 10 -, and
+		0x10 for every object no player is in) */
+		return (flags & (FLAG(_h2_phantom_ignores_projectiles_bit) | FLAG(_h2_phantom_ignores_nonplayers_bit))) != 0;
 	}
 	return FALSE;
+}
+
+/* a thrown projectile the phantoms push: one gravity pulls - a grenade, the Brute Shot's. Halo 2 pushes every
+object with a physics body in a phantom (havok_component_apply_phantom_forces), a projectile's moved by its own code
+too (projectile_update sets its body's velocity: havok_object_set_velocity); a fast straight shot - a bullet, a
+bolt - is left alone (INFERRED: they have no physics body). NULL: not one */
+static struct projectile_definition const *h2_phantoms_thrown(struct object_datum const *object)
+{
+	struct projectile_definition const *definition;
+
+	if (object->object.type != _object_type_projectile)
+		return NULL;
+	definition = (struct projectile_definition const *)tag_get('proj', object->definition_index);
+	return definition && definition->projectile.air_gravity_scale > 0.f ? definition : NULL;
 }
 
 /* whether point is in a shape of a kind (its object's frame), or no
@@ -1968,11 +1989,12 @@ void h2_phantoms_tick(
 			sorted_count++;
 		}
 	}
-	object_iterator_new(&iterator, _object_mask_unit | _object_mask_item, 0);
+	object_iterator_new(&iterator, _object_mask_unit | _object_mask_item | _object_mask_projectile, 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
 		boolean vehicle = object->object.type == _object_type_vehicle;
 		boolean biped = object->object.type == _object_type_biped;
+		struct projectile_definition const *thrown = h2_phantoms_thrown(object);
 		real reach;
 		real_point3d middle = object->object.bounding_sphere_center, feet;
 		real_vector3d velocity;
@@ -1980,9 +2002,13 @@ void h2_phantoms_tick(
 
 		if (object->object.parent_object_index != NONE)
 			continue;
+		/* (a grenade rides a lift as in Halo 2; other projectiles fly through) */
+		if (object->object.type == _object_type_projectile && !thrown)
+			continue;
 		/* (a network client pushes what it moves itself: its own players, as the host pushes everyone else - a client's
-		player stepping into a lift went up only when the host's push reached it as a correction, from part way) */
-		if (client && !h2_phantoms_client_moves(iterator.index))
+		player stepping into a lift went up only when the host's push reached it as a correction, from part way. A
+		projectile is every machine's own (network_objects.c): each pushes its own) */
+		if (client && !thrown && !h2_phantoms_client_moves(iterator.index))
 			continue;
 		if (bounds_on && frames_on)
 		{
@@ -2191,9 +2217,9 @@ void h2_phantoms_tick(
 		}
 		if (!in)
 			continue;
-		/* (gravity undone: the game's own, a tick's, given back) */
+		/* (gravity undone: the game's own, a tick's, given back - a projectile's, its share of it) */
 		if (negate_gravity)
-			velocity.k += global_gravity * TICKS_PER_SECOND;
+			velocity.k += global_gravity * TICKS_PER_SECOND * (thrown ? thrown->projectile.air_gravity_scale : 1.f);
 		/* (a gliding biped's height is held - no fall it brought in from its walk on the floor) */
 		if (glide && biped && velocity.k < global_gravity * TICKS_PER_SECOND)
 			velocity.k = global_gravity * TICKS_PER_SECOND;

@@ -82,6 +82,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_biped.h"
 #include "h2_lighting.h"
 #include "h2_materials.h"
+#include "h2_map_source.h"
 #include "scene_pack.h"
 #include "tag_schema.h"
 #include "cache/physical_memory_map.h"
@@ -5426,8 +5427,7 @@ H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, u
 H3_ALIGN static boolean water_cube_readable(unsigned char const *image);
 
 /* a cube map's light toward the horizon: the mean of its four side faces' top levels (linear: its
-colours squared, as this engine draws a map), read as the water's cube is (bitmap_water_cube_write: six face
-chains). FALSE when it is not read. HALO_H3_MENU_CUBE_PPM=1: each face written, cube-NAME-N.ppm, in the data folder */
+colours squared, as this engine draws a map), read as the water's cube is (bitmap_water_cube_write). FALSE when it is not read. HALO_H3_MENU_CUBE_PPM=1: each face written, cube-NAME-N.ppm, in the data folder */
 H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float light[3])
 {
 	unsigned char image[0x30];
@@ -5478,7 +5478,12 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 				continue;
 			}
 		}
-		else if (!image_decode(format, side, side, bytes + (unsigned long)face * chain, chain, rgba))
+		/* (an MCC map's cube: the six faces' top levels one after another, then the next level's six, the faces in
+		MCC's order +x, +y, -x, -y, +z, -z - as the water's and the level cubes' readers take them. Read as six face
+		chains in D3D's order, every face after the first of a cube with smaller levels came out as a mix of faces and
+		levels) */
+		else if (!image_decode(format, side, side, bytes + (unsigned long)(face == 1 ? 2 : face == 2 ? 1 : face) * mip_bytes(format, side, side),
+				chain, rgba))
 			continue;
 		for (n = 0; n < side * side; n++)
 			for (k = 0; k < 3; k++)
@@ -5661,6 +5666,16 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 		option >= 100 ? "illumination" : "albedo");
 
 	return index;
+}
+
+/* (HALO_H3_PLASMA_BAND_SUM=1: a plasma's colours each over its whole reach, added - the old reading) */
+static boolean plasma_band_sum(void)
+{
+	static int sum = -1;
+
+	if (sum < 0)
+		sum = getenv("HALO_H3_PLASMA_BAND_SUM") && atoi(getenv("HALO_H3_PLASMA_BAND_SUM")) ? 1 : 0;
+	return sum != 0;
 }
 
 /* a plasma self-illumination made one map (product option 106): the shape's map times each colour, times the intensity, by
@@ -13836,8 +13851,8 @@ static struct
 		unsigned long tag_datum;    /* its bitmap tag in the made level (h3_level_native_bitmaps_warm) */
 	} *records;
 	long count, capacity;
-	/* (the log) */
-	long reads, failures, mismatches;
+	/* (the log; copies: reads served from bytes kept from an earlier read) */
+	long reads, failures, mismatches, copies;
 	unsigned long long read_us, most_us, read_bytes;
 } native;
 
@@ -14163,6 +14178,14 @@ H3_ALIGN static void stream_put(struct stream *s, void const *data, unsigned lon
 		}
 	}
 	s->total += size;
+}
+
+/* (stream_put) a bitmap's pixels: on a dedicated server, zeros kept nowhere -
+the virtual file's layout and every tag the same as a player's machine's,
+the pixels nobody draws not held (h2_map_source_headless) */
+H3_ALIGN static void stream_put_pixels(struct stream *s, void const *data, unsigned long size)
+{
+	stream_put(s, h2_map_source_headless() ? NULL : data, size);
 }
 
 /* size bytes of the kit pack's data (at pack_offset in h2kit.pack) at the
@@ -15179,7 +15202,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 	b->file_offset = stream_offset(stream);
 	h3t4_substitute_offset(build, b, b->file_offset);
 	b->file_size = got;
-	stream_put(stream, bytes, got);
+	stream_put_pixels(stream, bytes, got);
 	free(made);
 	b->written = TRUE;
 	build->result->bitmap_bytes += got;
@@ -15606,6 +15629,7 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 	pthread_mutex_lock(&native_workers.lock);
 	if (native_kept_copy(record, start, size, out))
 	{
+		native.copies++;
 		pthread_mutex_unlock(&native_workers.lock);
 		return TRUE;
 	}
@@ -16052,7 +16076,7 @@ H3_ALIGN static void lit_blend_write(struct build *build)
 			stream_pad(build->stream, 0x80);
 			b->file_offset = stream_offset(build->stream);
 			b->file_size = made_size;
-			stream_put(build->stream, made, made_size);
+			stream_put_pixels(build->stream, made, made_size);
 			b->written = TRUE;
 			build->result->bitmap_bytes += made_size;
 		}
@@ -16480,7 +16504,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			stream_pad(build->stream, 0x80);
 			b->file_offset = stream_offset(build->stream);
 			b->file_size = made_size;
-			stream_put(build->stream, made, made_size);
+			stream_put_pixels(build->stream, made, made_size);
 			b->written = TRUE;
 			build->result->bitmap_bytes += made_size;
 		}
@@ -16600,7 +16624,7 @@ H3_ALIGN static void bitmap_cube_write(struct build *build, struct bitmap *b)
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = 6UL * FACE * FACE * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(faces);
@@ -16760,7 +16784,7 @@ H3_ALIGN static void bitmap_light_cube_write(struct build *build, struct bitmap 
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = 6UL * FACE * FACE * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(faces);
@@ -16874,7 +16898,7 @@ H3_ALIGN static void bitmap_slope_sheet_write(struct build *build, struct bitmap
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = total;
-	stream_put(build->stream, made, total);
+	stream_put_pixels(build->stream, made, total);
 	b->written = TRUE;
 	build->result->bitmap_bytes += total;
 	free(bytes);
@@ -17089,7 +17113,7 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = 6UL * FACE * FACE * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(bytes);
@@ -17198,7 +17222,7 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 		ok = TRUE;
@@ -17334,7 +17358,7 @@ H3_ALIGN static void bitmap_emblem_write(struct build *build, struct bitmap *b)
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 		platform_log("h3 level: the emblem on the lobby characters' armour: %lux%lu, %ld emblems kept", side, side, h3_menu_emblems.count);
@@ -17555,7 +17579,7 @@ H3_ALIGN static void bitmap_terrain_cube_write(struct build *build, struct bitma
 	stream_pad(build->stream, 0x80);
 	b->file_offset = stream_offset(build->stream);
 	b->file_size = (unsigned long)texels * 4;
-	stream_put(build->stream, faces, b->file_size);
+	stream_put_pixels(build->stream, faces, b->file_size);
 	b->written = TRUE;
 	build->result->bitmap_bytes += b->file_size;
 	free(faces);
@@ -17688,7 +17712,7 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 	}
@@ -17906,6 +17930,17 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					{
 						float band = powf(meet, b->plasma_colours[j][3]);
 
+						/* (each colour on its own band, as Halo 3 draws it: the wide colour where the noises meet to the
+						wide thinness but not to the medium, the medium to the medium but not to the sharp, the sharp
+						to the sharp - Construct's orange lift light: wide 4, medium 16, sharp 32. Each colour over
+						its whole reach, added, drew the wide colour over the whole sheet and the peak at their sum:
+						a near-white sheet up close. HALO_H3_PLASMA_BAND_SUM=1: so, as before) */
+						if (j < 2 && !plasma_band_sum())
+						{
+							float inner = powf(meet, b->plasma_colours[j == 0 ? 2 : 0][3]);
+
+							band = band > inner ? band - inner : 0.0f;
+						}
 						for (k = 0; k < 3; k++)
 							o[k] += (plasma_channels[2] ? c[3] : c[k]) * band * b->plasma_colours[j][k];
 					}
@@ -18242,7 +18277,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 	}
@@ -18468,7 +18503,7 @@ encode:
 		stream_pad(build->stream, 0x80);
 		b->file_offset = stream_offset(build->stream);
 		b->file_size = made_size;
-		stream_put(build->stream, made, made_size);
+		stream_put_pixels(build->stream, made, made_size);
 		b->written = TRUE;
 		build->result->bitmap_bytes += made_size;
 		if (first == NONE)
@@ -29165,7 +29200,7 @@ H3_ALIGN static unsigned long sandbox_pixels_put(void *context, void const *pixe
 
 	stream_pad(s, 0x80);
 	at = stream_offset(s);
-	stream_put(s, pixels, size);
+	stream_put_pixels(s, pixels, size);
 	return at;
 }
 
@@ -30059,8 +30094,8 @@ void h3_load_progress_end(char const *name)
 {
 	pthread_mutex_lock(&h3lp.lock);
 	if (h3lp.on)
-		platform_log("h3 loading: %s: the steps began at (ms since the screen went up) %s; the first frame %.0f", name, h3lp.report,
-			(double)(vita_host_time_us() - h3lp.began) / 1000.0);
+		platform_log("h3 loading: %s: the steps began at (ms since the screen went up) %s; the first frame drawn, the screen gone, at %.0f",
+			name, h3lp.report, (double)(vita_host_time_us() - h3lp.began) / 1000.0);
 	h3lp.on = FALSE;
 	pthread_mutex_unlock(&h3lp.lock);
 }
@@ -30598,7 +30633,7 @@ part_things_done:
 					write16(p + 2 * morton(x, y), (long)v);
 				}
 			}
-			stream_put(stream, p, (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2);
+			stream_put_pixels(stream, p, (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2);
 			free(build->atlases[i].rgb);
 			build->atlases[i].rgb = NULL;
 			result->lightmap_bytes += LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2;
@@ -32333,8 +32368,12 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 	char const *setting = getenv("HALO_H3_NATIVE_WARM");
 	long i, asked = 0;
 
-	if ((setting && !atoi(setting)) || !h3_level_direct_loaded() || !native.count || !native_workers_start())
+	/* (a dedicated server draws none of them: h2_map_source_headless) */
+	if ((setting && !atoi(setting)) || h2_map_source_headless() || !h3_level_direct_loaded() || !native.count ||
+		!native_workers_start())
+	{
 		return;
+	}
 	/* (a structure BSP switched to in play - a mission made in parts -: not
 	asked - the records of the parts before name tag indices the part in
 	has now -, its textures read as they are drawn) */
@@ -32367,9 +32406,11 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		long done = 0, target, first, counted = NONE;
 		float from = h3_load_make_done() + 0.02f;
 
+		/* (a read is served by being made, by failing, or by a copy of bytes kept from an earlier read - two
+		bitmaps of the level sharing a record's pixels: counted too, else the wait ran its whole 10 s for them) */
 		pthread_mutex_lock(&native_workers.lock);
-		target = native.reads + native.failures + asked;
-		first = native.reads + native.failures;
+		target = native.reads + native.failures + native.copies + asked;
+		first = native.reads + native.failures + native.copies;
 		pthread_mutex_unlock(&native_workers.lock);
 		/* (the loading screen still up over the wait - h2_loading.c -, its bar
 		on by the bitmaps made, a frame of it each 16 ms at most) */
@@ -32377,7 +32418,7 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		while (vita_host_time_us() - began < 10000000ULL)
 		{
 			pthread_mutex_lock(&native_workers.lock);
-			done = native.reads + native.failures;
+			done = native.reads + native.failures + native.copies;
 			pthread_mutex_unlock(&native_workers.lock);
 			if (done >= target)
 				break;
@@ -32404,7 +32445,8 @@ H3_ALIGN boolean h3_level_direct_park(unsigned long offset, unsigned long size, 
 	long lo, hi;
 	boolean parked = FALSE;
 
-	if (!buffer || !completion || !size)
+	/* (a dedicated server: its native bitmaps' reads are zeros, none made - h3_level_direct_read) */
+	if (!buffer || !completion || !size || h2_map_source_headless())
 		return FALSE;
 	pthread_mutex_lock(&direct.lock);
 	if (direct.made && native.count && native_workers_start())
@@ -32539,6 +32581,11 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 			ok = spill_read(r->pack_offset, start - r->offset, end - start, out + (start - offset));
 			if (!ok)
 				platform_log("h3 level: the spill's read of %lu bytes at %lu failed", end - start, start);
+		}
+		else if (r->kind == _direct_range_native_bitmap && h2_map_source_headless())
+		{
+			/* (a dedicated server draws none: zeros, none made from the map) */
+			memset(out + (start - offset), 0, end - start);
 		}
 		else if (r->kind == _direct_range_native_bitmap)
 		{

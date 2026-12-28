@@ -76,6 +76,7 @@ enum
 	H2M_SKIN_DOWN_ARROW = 0x10,
 	H2M_SKIN_ANIMATIONS = 0x14,
 	H2M_WIGL_PROJECTION = 0x64,
+	H2M_WIGL_TINT = 0x6C,
 	H2M_WIGL_MOTIONS = 0x120,
 	H2M_MOTION_SIZE = 0x2C,
 	H2M_KEYFRAME_SIZE = 0x14,
@@ -1027,6 +1028,19 @@ H2_ALIGN static void h2m_motions(struct build *build, struct h2_menu_file *menu)
 
 		menu->projection = p ? readf(p) : 0.0f;
 	}
+	/* (the tint laid over the view behind a screen: wigl 0x6C, alpha, red,
+	green, blue - Kirk's Halo 2 decompilation, window_channels.h's
+	s_ui_globals_definition tint, which c_window_channel::render fills
+	behind a screen as strong as the screen has faded in) */
+	{
+		unsigned char const *p = h2_cache_at(cache, globals.address + H2M_WIGL_TINT, 16);
+		int c;
+
+		for (c = 0; c < 4; c++)
+			menu->tint[c] = p ? readf(p + 4 * c) : 0.0f;
+		platform_log("h2 menu: the screens' tint %.3f (alpha) %.3f %.3f %.3f (%s)", menu->tint[0], menu->tint[1], menu->tint[2],
+			menu->tint[3], h2_cache_tag_name(cache, wigl));
+	}
 	if (!h2_cache_block(cache, globals.address + H2M_WIGL_MOTIONS, H2M_MOTION_SIZE, &count, &motions))
 		return;
 	for (k = 0; k < count && menu->motion_count < H2_MENU_MAXIMUM_MOTIONS; k++)
@@ -1148,6 +1162,36 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 			}
 		}
 		if (high - low > made->item_height && high - low < 2 * made->item_height + 16)
+			made->item_height = (short)(high - low);
+	}
+	/* (MCC's files: a row as tall as everything in it - its words' bounds
+	and every bitmap but those flagged out of the list's sizing (flags bit
+	0) -, as Halo 2 stacks a list's rows: list_layout_items steps down by
+	widget_get_child_bounds, each skin bitmap standing up from the row's
+	point, widget_group_build_children. The words alone left APPEARANCE's
+	and the setting lists' rows shorter than their own backgrounds, so they
+	ran into each other. The game browsers' rows, laid out by h2_menu.c's
+	browser code, keep theirs) */
+	else if (h2_map_source_layout(cache)->menu_units < 2 && menu->text_count > first_text && !strstr(made->name, "game_browser"))
+	{
+		short low = 32767, high = -32768;
+
+		for (k = first_text; k < menu->text_count; k++)
+		{
+			low = MIN(low, MIN(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+			high = MAX(high, MAX(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+		}
+		for (k = first_bitmap; k < menu->bitmap_count; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &menu->bitmaps[k];
+
+			if (b->tag[0] && !(b->flags & 1) && b->y != 9999)
+			{
+				low = MIN(low, b->y);
+				high = MAX(high, (short)(b->y + b->height));
+			}
+		}
+		if (high - low > made->item_height)
 			made->item_height = (short)(high - low);
 	}
 	/* (its scroll arrows: the arrows bitmap's first image up, its second
@@ -1866,6 +1910,61 @@ H2_ALIGN static void h2m_lobby_texts(struct h2_cache *cache, struct h2_menu_file
 
 /* a screen widget's first pane into the menu: its bitmaps and texts, its
 list (and the list's skin), its header, its items */
+/* (MCC's files: XBOX LIVE's screen, xbox_live_main_menu) a screen MCC's
+mainmenu.map keeps as the Xbox's: Halo 2 Vista laid out every other game
+shell screen again in MCC's units (1280x960, the Xbox's twice), but its
+XBOX LIVE screen is the Xbox's tag as it was - its list at -256 95, its
+corner piece at -284 153 and its art at 108 194, the very numbers of the
+Xbox's mainmenu.map, in the Xbox's 640x480 units -, with MCC's images
+(twice the Xbox's texels: the corner 256x512 against 128x256, the art
+512x512 against 256x256) and MCC's fonts. Drawn in MCC's units it was a
+cluster half its size, its words' box a few words wide. Its own widgets'
+places and its words' bounds - not its images' scale nor its fonts, MCC's
+already - made MCC's units, when they lie within the Xbox's screen (a
+screen laid out again does not) */
+H2_ALIGN static void h2m_xbox_laid_out(struct h2_menu_file *menu, struct h2_menu_file_screen *screen, long first_bitmap,
+	long first_text)
+{
+	long k, i;
+
+#define H2M_XBOX_X(v) ((v) == 9999 || ((v) >= -320 && (v) <= 320))
+#define H2M_XBOX_Y(v) ((v) == 9999 || ((v) >= -240 && (v) <= 240))
+	if (!H2M_XBOX_X(screen->list_x) || !H2M_XBOX_Y(screen->list_y))
+		return;
+	for (k = first_bitmap; k < menu->bitmap_count && k < H2_MENU_MAXIMUM_BITMAPS; k++)
+	{
+		if (!H2M_XBOX_X(menu->bitmaps[k].x) || !H2M_XBOX_Y(menu->bitmaps[k].y))
+			return;
+	}
+	for (k = first_text; k < menu->text_count && k < H2_MENU_MAXIMUM_TEXTS; k++)
+	{
+		short const *b = menu->texts[k].bounds;
+
+		if (!H2M_XBOX_Y(b[0]) || !H2M_XBOX_X(b[1]) || !H2M_XBOX_Y(b[2]) || !H2M_XBOX_X(b[3]))
+			return;
+	}
+#undef H2M_XBOX_X
+#undef H2M_XBOX_Y
+	screen->list_x = (short)(screen->list_x * 2);
+	screen->list_y = (short)(screen->list_y * 2);
+	for (k = first_bitmap; k < menu->bitmap_count && k < H2_MENU_MAXIMUM_BITMAPS; k++)
+	{
+		if (menu->bitmaps[k].x != 9999)
+			menu->bitmaps[k].x = (short)(menu->bitmaps[k].x * 2);
+		if (menu->bitmaps[k].y != 9999)
+			menu->bitmaps[k].y = (short)(menu->bitmaps[k].y * 2);
+	}
+	for (k = first_text; k < menu->text_count && k < H2_MENU_MAXIMUM_TEXTS; k++)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			if (menu->texts[k].bounds[i] != 9999)
+				menu->texts[k].bounds[i] = (short)(menu->texts[k].bounds[i] * 2);
+		}
+	}
+	platform_log("h2 menu: %s: the Xbox's layout, in MCC's units (list at %d %d)", screen->name, screen->list_x, screen->list_y);
+}
+
 H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *menu, char const *fonts, short index)
 {
 	struct h2_cache *cache = build->cache;
@@ -1875,6 +1974,8 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 	struct h2_cache_tag t;
 	unsigned long panes, blocks;
 	unsigned char const *p;
+
+	long first_bitmap = menu->bitmap_count, first_text = menu->text_count;
 
 	snprintf(screen->name, sizeof(screen->name), "%s", screen_name);
 	if (wgit == NONE || !h2_cache_tag_get(cache, wgit, &t) ||
@@ -2079,6 +2180,32 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		screen->list_delay = read16(p + 0xE);
 		screen->list_skin = (short)h2m_skin(build, menu, fonts, read16(p + 4));
 	}
+	/* (MCC's EDIT PLAYER: its list against its bracket, global_bitmaps_bl_01,
+	as the Xbox's tag places it - the list's point 32 pixels under the
+	bracket's top, 24 in from its left (Xbox: bracket -266 -15, list -242
+	-47), in units at the bracket's render scale. MCC's tag has the x so
+	(-600 at 1.2, list -540) but the list 210 units down, so its rows hung
+	below the bracket's foot) */
+	if (index == H2_MENU_SCREEN_PLAYER && h2_map_source_layout(cache)->menu_units < 2)
+	{
+		for (k = 0; k < menu->bitmap_count; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &menu->bitmaps[k];
+
+			if (b->owner == (unsigned char)index && strstr(b->tag, "global_bitmaps_bl_01"))
+			{
+				float scale = b->scale[1] > 0.0f ? b->scale[1] : 1.0f;
+				short y = (short)((float)b->y - 64.0f * scale);
+
+				if (screen->list_y < y)
+				{
+					platform_log("h2 menu: %s: its list at %d %d against its bracket, not %d", screen->name, screen->list_x, y, screen->list_y);
+					screen->list_y = y;
+				}
+				break;
+			}
+		}
+	}
 	if (index == H2_MENU_SCREEN_LEVELS || index == H2_MENU_SCREEN_MAP_SELECT)
 		h2m_level_items(build, menu, index, screen, index == H2_MENU_SCREEN_MAP_SELECT);
 	for (k = 0; k < (long)NUMBEROF(h2m_items) && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
@@ -2173,6 +2300,8 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 				platform_log("h2 menu: %s string %s: %s", screen->name, name, words);
 		}
 	}
+	if (h2_map_source_layout(cache)->menu_units < 2 && index == H2_MENU_SCREEN_LIVE)
+		h2m_xbox_laid_out(menu, screen, first_bitmap, first_text);
 	platform_log("h2 menu: %s: header \"%s\", %ld items, list at %d %d (%d visible, skin %d)", screen->name, screen->header,
 		screen->item_count, screen->list_x, screen->list_y, screen->list_visible, screen->list_skin);
 	return TRUE;

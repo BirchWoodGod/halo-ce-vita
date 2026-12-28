@@ -228,5 +228,6 @@ for byte what it was. The game doesn't send `activity` yet: the site takes
 it, and the presence service can make it, but presence without a game
 comes later.
 
-These are internal until the Delta specification takes them up: the
-registry here carries the title numbers.
+The spec has these: [services.md](https://github.com/ChupathingyCE/delta-spec/blob/main/services.md)
+and the registry's [titles](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#titles).
+This page adds where Chupathingy's code does each part.
