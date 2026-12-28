@@ -739,7 +739,9 @@ int h3_vita_maps_main(void)
 	static char arguments[2 + VITA_MAPS_LEVELS][VITA_MAPS_ARGUMENT];
 	char self[VITA_MAPS_ARGUMENT], levels[VITA_MAPS_LEVELS][256], titles[VITA_MAPS_LEVELS][16];
 	int count = vita_maps_arguments(arguments, 2 + VITA_MAPS_LEVELS), level_count = 0, made = 0, k;
-	char const *timeout = getenv("HALO_VITA_MAPS_TIMEOUT");
+	/* (the longest one copy may take, in seconds: read once, not for each level) */
+	char const *timeout_setting = getenv("HALO_VITA_MAPS_TIMEOUT");
+	long timeout = timeout_setting ? atol(timeout_setting) : 900;
 
 	if (count >= 2 && !strcmp(arguments[1], "--send-vita-maps"))
 	{
@@ -784,7 +786,7 @@ int h3_vita_maps_main(void)
 	printf("making %d level%s for the Vita into %s\n", level_count, level_count == 1 ? "" : "s", arguments[2]);
 	fflush(stdout);
 	for (k = 0; k < level_count; k++)
-		made += vita_maps_level(self, arguments[2], titles[k], levels[k], k + 1, level_count, timeout ? atol(timeout) : 900);
+		made += vita_maps_level(self, arguments[2], titles[k], levels[k], k + 1, level_count, timeout);
 	printf("%d of %d level%s made\n", made, level_count, level_count == 1 ? "" : "s");
 	fflush(stdout);
 	return made == level_count ? 0 : 1;
