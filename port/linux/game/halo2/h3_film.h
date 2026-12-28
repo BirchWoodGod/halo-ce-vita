@@ -55,6 +55,8 @@ struct h3_film_entry
 	short folder;
 	/* a clip (Halo 3's file type 12), and a film this build can play (not an Xbox 360 film, nor another build's) */
 	boolean clip, playable, xbox360;
+	/* recorded on the other set of Halo 3's files than the one in use (files): not playable here */
+	boolean other_files;
 	/* its file's name in its folder */
 	char file[256];
 	/* its chdr's name and description */
@@ -72,6 +74,8 @@ struct h3_film_entry
 	short players;
 };
 
+/* why a film can't be played here ("" when it can): an Xbox 360's own film, one of the other set of files, another build's */
+char const *h3_film_unplayable_reason(struct h3_film_entry const *entry);
 /* the films in both folders, recent first, each newest first; the count */
 long h3_film_list(struct h3_film_entry *entries, long maximum);
 /* a recent film kept: copied to the saved folder */

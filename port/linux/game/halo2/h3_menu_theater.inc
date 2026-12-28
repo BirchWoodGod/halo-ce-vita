@@ -315,9 +315,8 @@ static void h3mf_details(struct h3_film_entry const *entry, wchar_t *out, long s
 		out[n++] = L'\n';
 	for (k = 0; map[k] && n < size - 1; k++)
 		out[n++] = map[k];
-	snprintf(line, sizeof(line), "\n%s\n%s\n%s, %d player%s%s%s", game, date, length, (int)entry->players, entry->players == 1 ? "" : "s",
-		entry->clip ? "\nA film clip." : "", entry->playable ? "" : entry->xbox360 ? "\nRecorded on an Xbox 360: it can't be played here." :
-		"\nRecorded by another version of the game: it can't be played here.");
+	snprintf(line, sizeof(line), "\n%s\n%s\n%s, %d player%s%s%s%s", game, date, length, (int)entry->players, entry->players == 1 ? "" : "s",
+		entry->clip ? "\nA film clip." : "", entry->playable ? "" : "\n", h3_film_unplayable_reason(entry));
 	for (k = 0; line[k] && n < size - 1; k++)
 		out[n++] = (wchar_t)(unsigned char)line[k];
 	out[n] = 0;

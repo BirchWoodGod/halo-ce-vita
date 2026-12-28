@@ -1371,8 +1371,7 @@ static void film_when(struct h3_film_entry const *film, char *out, long size)
 /* (why a film can't be played here: none where it can) */
 static char const *film_unplayable(struct h3_film_entry const *film)
 {
-	return film->playable ? NULL : film->xbox360 ? "Recorded on an Xbox 360: it can't be played here." :
-		"Recorded by another version of the game: it can't be played here.";
+	return film->playable ? NULL : h3_film_unplayable_reason(film);
 }
 
 static void screen_open(short screen)
@@ -2317,8 +2316,8 @@ static char const *online_line(short focus, char *line, long size)
 	return line;
 }
 
-/* SELECT FILM's row: the film's name; its folder (RECENT, SAVED, CLIP), map and length - "CAN'T PLAY" for one this build
-can't play */
+/* SELECT FILM's row: the film's name; its folder (RECENT, SAVED, CLIP), map and length - "OTHER FILES" for one recorded
+with the other set of Halo 3's files, "CAN'T PLAY" for another one this build can't play */
 static void film_row(short k, char *text, long size, char *value, long value_size)
 {
 	struct h3_film_entry const *film = &basic.films[k];
@@ -2326,7 +2325,7 @@ static void film_row(short k, char *text, long size, char *value, long value_siz
 
 	film_name(film, text, size);
 	snprintf(value, (size_t)value_size, "%s  %s  %ld:%02ld%s", film_kind(film), film_map(film), seconds / 60, seconds % 60,
-		film->playable ? "" : "  CAN'T PLAY");
+		film->playable ? "" : film->other_files ? "  OTHER FILES" : "  CAN'T PLAY");
 }
 
 static void odst_level_row(short k, char *text, long size, char *value, long value_size)

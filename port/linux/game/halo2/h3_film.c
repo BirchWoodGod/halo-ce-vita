@@ -690,7 +690,6 @@ static void h3_film_begin(void)
 	snprintf(h3_film.setup.map_name, sizeof(h3_film.setup.map_name), "%s",
 		cache_file_loaded_map_name() ? cache_file_loaded_map_name() : "");
 	snprintf(h3_film.setup.files, sizeof(h3_film.setup.files), "%s", !halo3odst_mode_active() && halo3_files_set() ? halo3_files_set() : "");
-	snprintf(h3_film.setup.files, sizeof(h3_film.setup.files), "%s", halo3_files_set() ? halo3_files_set() : "");
 	if (game)
 	{
 		h3_film.setup.has_network_game = 1;
@@ -1633,6 +1632,19 @@ static void h3_film_folder_of(short folder, char *out, long size)
 		h3_film_folder_names[folder == H3_FILM_SAVED ? 1 : 0]);
 }
 
+
+char const *h3_film_unplayable_reason(struct h3_film_entry const *entry)
+{
+	if (!entry || entry->playable)
+		return "";
+	if (entry->xbox360)
+		return "Recorded on an Xbox 360: it can't be played here.";
+	if (entry->other_files)
+		return !strcmp(entry->files, "mcc") ? "Recorded with the MCC files: it plays only with them, not with the Xbox 360 files in use." :
+			!strcmp(entry->files, "xbox360") ? "Recorded with the Xbox 360 files: it plays only with them, not with the MCC files in use." :
+			"Recorded with another set of Halo 3's files: it can't be played with the files in use.";
+	return "Recorded by another version of the game: it can't be played here.";
+}
 /* a film's entry from its file's chunks (chdr, flmh, cfst, clip): FALSE when it is no film */
 static boolean h3_film_entry_read(short folder, char const *name, struct h3_film_entry *entry)
 {
@@ -1730,7 +1742,10 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 			if (setup.has_network_game && network_player_is_valid(&setup.game.players[index]))
 				entry->players++;
 		}
-		entry->playable = !entry->xbox360 && setup.version == H3_FILM_VERSION &&
+		/* (a film of the other set of files - MCC's, the Xbox 360's - plays another map's tags: not in step here) */
+		entry->other_files = !halo3odst_mode_active() && entry->files[0] && halo3_files_set() &&
+			strcmp(entry->files, halo3_files_set()) != 0;
+		entry->playable = !entry->xbox360 && !entry->other_files && setup.version == H3_FILM_VERSION &&
 			setup.action_size == (long)sizeof(struct player_action) &&
 			setup.network_game_size == (long)sizeof(struct network_game) &&
 			setup.network_player_size == (long)sizeof(struct network_player) &&
@@ -1844,6 +1859,8 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 	struct h3_net_game game;
 
 	h3_film_read_settings();
+	if (entry && !entry->playable)
+		platform_log("film: the Theater does not play %s: %s", entry->file, h3_film_unplayable_reason(entry));
 	if (!h3_film_title() || !entry || !entry->playable || h3_film.mode == _h3_film_recording)
 		return FALSE;
 	h3_film_folder_of(entry->folder, path, sizeof(path));
@@ -2301,7 +2318,7 @@ static void h3_film_theater_test(void)
 		{
 			platform_log("film: test: listed %s/%s (%s, %ld s, %d players%s%s)", h3_film_folder_names[entries[index].folder],
 				entries[index].file, entries[index].map, entries[index].seconds, (int)entries[index].players,
-				entries[index].clip ? ", a clip" : "", entries[index].playable ? "" : ", not playable here");
+				entries[index].clip ? ", a clip" : "", entries[index].playable ? "" : entries[index].other_files ? ", other files" : ", not playable here");
 			if (chosen == NONE && (!strcmp(wanted, "newest") ? entries[index].playable : !strcmp(entries[index].file, wanted)))
 				chosen = index;
 		}
