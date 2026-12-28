@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Checks that a kept level leaves the program as a made one would
+(port/linux/game/halo2/h2_level_keep.c, h2_make_state.h).
+
+A Halo 2 or Halo 3 dedicated server keeps each level it makes and puts it
+back at the next load instead of making it again. The make also writes
+module statics the game reads later: a level's water, its object physics
+kinds, its soft ceiling walls. Each one is registered (H2_MAKE_STATE) and
+kept with the level. A static that is not registered keeps the last made
+level's values when a kept one is put back.
+
+This runs a server twice on this machine, levels A, B, A each time: once
+keeping levels (the second A is the kept one) and once making every level
+(HALO_LEVEL_KEEP=0). After each level load the server writes its own data
+and bss (HALO_LEVEL_KEEP_AUDIT). For each symbol (nm) it compares the second
+A with the first A in the same run. A symbol that changed in the keeping run
+and not in the making run is the make's state, left stale by the kept level:
+the check fails and names it. What changes in both runs (timers, the
+network, the bots' game) cancels out.
+
+    python3 tools/level_keep_audit.py --server build/server-x64/chupathingyce-server \\
+        --halo-maps ~/halo-maps/maps --maps ~/halo-maps/maps_halo3_mcc --set h3mcc --a guardian --b riverworld
+
+    python3 tools/level_keep_audit.py --server build/server-x64/chupathingyce-server \\
+        --halo-maps ~/halo-maps/maps --maps ~/halo-maps/maps_halo2_mcc/maps --set h2mcc --a lockout --b midship
+
+--halo-maps is Halo 1's maps folder (the kit is made from its bloodgulch.map),
+--maps the title's. Each run gets its own HOME, save, log and data folders
+under --work. On Linux the server runs in its own network namespace
+(unshare -rn) when it can: nothing listens beyond loopback, nothing reaches
+the internet. Games start with nobody in them and one bot
+(HALO_DEDICATED_TEST_EMPTY_GAMES). Needs nm (binutils). Stops its own
+servers by their process IDs.
+"""
+import argparse
+import bisect
+import gzip
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+SETS = {
+    "h2mcc": ("halo2", "mcc", "maps_halo2_mcc"),
+    "h2xbox": ("halo2", "xbox", "maps_halo2_xbox"),
+    "h3mcc": ("halo3", "mcc", "maps_halo3_mcc"),
+    "h3x360": ("halo3", "xbox360", "maps_halo3_xbox360"),
+}
+
+# symbols that change with the time a run takes, whatever is kept: allowed
+# to differ (each a prefix of the symbol's name)
+VOLATILE = (
+    "halo_gl",  # (a server draws nothing; these are pointers looked up late)
+)
+
+
+def run_server(args, work, name, keep):
+    """One server: levels A, B, A, each loaded once. The audit folder"""
+    menus, files, folder = SETS[args.set]
+    root = work / name
+    shutil.rmtree(root, ignore_errors=True)
+    data, save, logs, home, audit = (root / "data", root / "save", root / "logs", root / "home", root / "audit")
+    for d in (data / "admin" / "gametypes", data / "playlists", data / "halo2", save, logs, home, audit):
+        d.mkdir(parents=True, exist_ok=True)
+    (data / "maps").symlink_to(Path(args.halo_maps).resolve())
+    (data / folder).symlink_to(Path(args.maps).resolve())
+    if args.h2_fonts:
+        (data / "halo2" / "h2_fonts").symlink_to(Path(args.h2_fonts).resolve())
+    (data / "admin" / "gametypes" / "quick_slayer.toml").write_text('base = "slayer"\nname = "Quick"\ntime_limit = 1\n')
+    (data / "playlists" / "pool.txt").write_text("".join(f"{m} quick_slayer\n" for m in (args.a, args.b, args.a, args.b)))
+    env = {
+        "PATH": "/usr/bin:/bin", "HOME": str(home), "HALO_DATA_ROOT": str(data), "HALO_SAVE_ROOT": str(save),
+        "HALO_LOG_ROOT": str(logs), "HALO_CONFIG_PATH": str(save / "config.toml"),
+        "HALO_NET_ADDRESS": "127.0.0.1", "HALO_NET_BROADCAST": "127.0.0.1", "HALO_NET_BROWSER": "http://127.0.0.1:9",
+        "HALO_NET_STUN": "127.0.0.1:9", "HALO_NET_ONLINE": "false", "HALO_NET_ALLOW_UPNP": "false",
+        "HALO_UPDATE_AUTO": "false", "HALO_DISCORD_APPLICATION": "", "HALO_CRASH_REPORTS": "no",
+        "HALO_MOVE_OLD_MAP_FOLDERS": "no", "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9", "HALO_NET_MAPS_URL": "",
+        "HALO_DUMP_URL": "http://127.0.0.1:9", "HALO_NET_MAP_SHARE": "false", "HALO_PACK_MENUS": menus,
+        "HALO_FILES_SET": files, "HALO_DEDICATED": "playlists/pool.txt", "HALO_DEDICATED_PUBLIC": "false",
+        "HALO_NET_LIST_GAMES": "false", "HALO_DEDICATED_NAME": "Keep audit", "HALO_DEDICATED_POSTGAME_SECONDS": "3",
+        "HALO_DEDICATED_CONSOLE": "false", "HALO_DEDICATED_TEST_EMPTY_GAMES": "1", "HALO_MPBOTS_COUNT": "1",
+        "HALO_MPBOTS_DEDICATED": "true", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_REPORT_HOSTED": "false",
+        "HALO_NET_REPORT_EVENTS": "false", "HALO_VOLUME": "0", "HALO_LEVEL_KEEP_AUDIT": str(audit),
+        "HALO_LEVEL_KEEP": "1" if keep else "0",
+    }
+    command = [str(Path(args.server).resolve())]
+    if sys.platform.startswith("linux") and shutil.which("unshare") and not args.no_namespace:
+        command = ["unshare", "-rn", "sh", "-c", 'ip link set lo up 2>/dev/null; exec "$0"', command[0]]
+    out = open(root / "stdout.log", "wb")
+    server = subprocess.Popen(command, cwd=data, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    wanted = 3
+    started = time.time()
+    try:
+        while time.time() - started < args.seconds:
+            if server.poll() is not None:
+                raise SystemExit(f"{name}: the server stopped (see {root / 'stdout.log'})")
+            dumps = [p for p in audit.glob("*.bin") if not p.name.endswith(("-ui.bin", "-mainmenu.bin"))]
+            if len(dumps) >= wanted:
+                time.sleep(2)
+                break
+            # (the menus' dumps are not compared: let go, the disk is spared)
+            for p in audit.glob("*-ui.bin"):
+                p.unlink()
+            time.sleep(1)
+        else:
+            raise SystemExit(f"{name}: {wanted} level loads did not come in {args.seconds} s")
+    finally:
+        if server.poll() is None:
+            os.killpg(server.pid, signal.SIGTERM)
+            try:
+                server.wait(20)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid, signal.SIGKILL)
+                server.wait()
+        out.close()
+    log = (logs / "debug.txt").read_text(errors="replace") if (logs / "debug.txt").exists() else ""
+    return audit, log
+
+
+def load(path):
+    data = (gzip.open(path) if str(path).endswith(".gz") else open(path, "rb")).read()
+    ranges, at = {}, 0
+    while at < len(data):
+        start = int.from_bytes(data[at:at + 8], "little")
+        size = int.from_bytes(data[at + 8:at + 16], "little")
+        ranges[start] = data[at + 16:at + 16 + size]
+        at += 16 + size
+    return ranges
+
+
+def symbols(binary):
+    out = subprocess.run(["nm", "-S", "--defined-only", binary], capture_output=True, text=True, check=True).stdout
+    found = []
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) == 4 and parts[2].lower() in "bdgs":
+            found.append((int(parts[0], 16), int(parts[1], 16), parts[3]))
+    found.sort()
+    return found
+
+
+def changed(first, second, table):
+    """the symbols whose bytes differ between two dumps of one run"""
+    starts = [s[0] for s in table]
+    names = set()
+    for start, a in first.items():
+        b = second.get(start)
+        if b is None:
+            continue
+        n = min(len(a), len(b))
+        for block in range(0, n, 4096):
+            if a[block:block + 4096] == b[block:block + 4096]:
+                continue
+            for k in range(block, min(block + 4096, n)):
+                if a[k] != b[k]:
+                    address = start + k
+                    q = bisect.bisect_right(starts, address) - 1
+                    if q >= 0 and table[q][0] <= address < table[q][0] + max(table[q][1], 1):
+                        names.add(table[q][2])
+                    else:
+                        names.add(f"(no symbol, {address:#x})")
+    return names
+
+
+def dumps(audit, name):
+    found = sorted(p for p in audit.iterdir() if p.name.split("-", 1)[1].rsplit(".bin", 1)[0] == name)
+    if len(found) < 2:
+        raise SystemExit(f"{audit}: two loads of {name} were not written ({[p.name for p in found]})")
+    return found[0], found[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--server", required=True, help="the dedicated server (or the game) to run")
+    parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map, for the kit)")
+    parser.add_argument("--maps", required=True, help="the title's maps folder")
+    parser.add_argument("--h2-fonts", help="Halo 2's fonts folder, if the set needs one")
+    parser.add_argument("--set", choices=sorted(SETS), default="h3mcc")
+    parser.add_argument("--a", default="guardian")
+    parser.add_argument("--b", default="riverworld")
+    parser.add_argument("--work", help="the runs' folder (a new one in the temporary folder if not given)")
+    parser.add_argument("--seconds", type=int, default=900, help="the most one run waits for its loads")
+    parser.add_argument("--no-namespace", action="store_true", help="no network namespace (loopback only either way)")
+    args = parser.parse_args()
+    if not shutil.which("nm"):
+        raise SystemExit("needs nm (binutils)")
+    work = Path(args.work or tempfile.mkdtemp(prefix="level_keep_audit."))
+    work.mkdir(parents=True, exist_ok=True)
+
+    kept_audit, kept_log = run_server(args, work, "keeping", True)
+    if f"level keep: {args.a}: the kept level used" not in kept_log:
+        raise SystemExit(f"the keeping run did not use a kept {args.a} (see {work / 'keeping' / 'logs'})")
+    made_audit, made_log = run_server(args, work, "making", False)
+    if "level keep: off" not in made_log:
+        raise SystemExit(f"the making run kept its levels (see {work / 'making' / 'logs'})")
+
+    table = symbols(args.server)
+    first, second = dumps(kept_audit, args.a)
+    kept = changed(load(first), load(second), table)
+    first, second = dumps(made_audit, args.a)
+    made = changed(load(first), load(second), table)
+    stale = sorted(s for s in kept - made if not s.startswith(VOLATILE))
+    print(f"{args.set} {args.a} after {args.b}: {len(kept)} symbols changed keeping, {len(made)} making")
+    if stale:
+        print("changed only where the level was kept - the make's state, not registered (H2_MAKE_STATE):")
+        for name in stale:
+            print("   ", name)
+        return 1
+    print("a kept level leaves the program as a made one does")
+    shutil.rmtree(work / "keeping" / "audit", ignore_errors=True)
+    shutil.rmtree(work / "making" / "audit", ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

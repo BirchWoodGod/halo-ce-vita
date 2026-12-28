@@ -21,10 +21,12 @@ first.
 
 #include "h2_level_keep.h"
 #include "content_sha256.h"
+#include "h2_make_state.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 /* (the C library's own heap and files: a kept level is the size of a
 level's tags, and its files are the server's own, never the mode's
@@ -344,16 +346,128 @@ static struct
 	char key_parts[192];
 } keep = { -1, -1 };
 
+/* ---------- the make's state outside the tag cache (h2_make_state.h) */
+
+#define MAKE_STATE_MOST 256
+
+static struct
+{
+	void *block;
+	unsigned long size;
+	char const *name;
+} make_state[MAKE_STATE_MOST];
+static int make_state_count, make_state_broken;
+
+void h2_make_state_register(void *block, unsigned long size, char const *name)
+{
+	int k;
+
+	for (k = 0; k < make_state_count; k++)
+		if (!strcmp(make_state[k].name, name))
+			make_state_broken = 1;
+	if (make_state_count >= MAKE_STATE_MOST || !block || !size || strlen(name) > 200)
+	{
+		make_state_broken = 1;
+		return;
+	}
+	make_state[make_state_count].block = block;
+	make_state[make_state_count].size = size;
+	make_state[make_state_count].name = name;
+	make_state_count++;
+}
+
+/* (the key's) the blocks' names and sizes: a block added, taken away or
+grown, and no kept level of before is used */
+static void make_state_digest(unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE])
+{
+	struct content_sha256 context;
+	int k;
+
+	content_sha256_begin(&context);
+	key_add_word(&context, (unsigned long long)make_state_count);
+	for (k = 0; k < make_state_count; k++)
+	{
+		key_add_text(&context, make_state[k].name);
+		key_add_word(&context, make_state[k].size);
+	}
+	content_sha256_end(&context, digest);
+}
+
+/* part 'mkst': each block's name (its length, then its bytes), its size and its bytes, padded to 8 */
+static int make_state_save(struct h2_level_keep_writer *writer)
+{
+	static unsigned char const zeros[8];
+	int k;
+
+	if (!h2_level_keep_part_open(writer, H2_LEVEL_KEEP_PART('m', 'k', 's', 't')))
+		return 0;
+	for (k = 0; k < make_state_count; k++)
+	{
+		unsigned char head[16];
+		unsigned long length = (unsigned long)strlen(make_state[k].name);
+
+		put32(head, length);
+		put32(head + 4, 0);
+		put64(head + 8, make_state[k].size);
+		if (!h2_level_keep_part_add(writer, head, sizeof(head)) ||
+			!h2_level_keep_part_add(writer, make_state[k].name, length) ||
+			!h2_level_keep_part_add(writer, zeros, (8 - (length & 7)) & 7) ||
+			!h2_level_keep_part_add(writer, make_state[k].block, make_state[k].size) ||
+			!h2_level_keep_part_add(writer, zeros, (8 - (make_state[k].size & 7)) & 7))
+		{
+			return 0;
+		}
+	}
+	return h2_level_keep_part_close(writer);
+}
+
+/* each block's bytes in the kept level, in the registry's order: NULL if the
+kept level does not have every block, at its size */
+static int make_state_find(struct h2_level_keep_reader const *reader, unsigned char const **found)
+{
+	unsigned long long size, at = 0;
+	unsigned char const *part = (unsigned char const *)h2_level_keep_part_find(reader, H2_LEVEL_KEEP_PART('m', 'k', 's', 't'),
+		&size);
+	int k;
+
+	if (!part)
+		return 0;
+	for (k = 0; k < make_state_count; k++)
+	{
+		unsigned long length;
+		unsigned long long block;
+
+		if (at + 16 > size)
+			return 0;
+		length = get32(part + at);
+		block = get64(part + at + 8);
+		at += 16;
+		if (at + length > size || length != strlen(make_state[k].name) || memcmp(part + at, make_state[k].name, length) ||
+			block != make_state[k].size)
+		{
+			return 0;
+		}
+		at += (length + 7) & ~7UL;
+		if (at + block > size)
+			return 0;
+		found[k] = part + at;
+		at += (block + 7) & ~7ULL;
+	}
+	return at == size;
+}
+
 int h2_level_keep_on(void)
 {
 	if (keep.on < 0)
 	{
 		char const *setting = getenv("HALO_LEVEL_KEEP");
 
-		keep.on = h2_map_source_headless() && !(setting && !atoi(setting));
+		keep.on = h2_map_source_headless() && !(setting && !atoi(setting)) && !make_state_broken;
 		if (h2_map_source_headless())
-			platform_log("level keep: %s", keep.on ? "a dedicated server: each level is made once and kept" :
-				"off (HALO_LEVEL_KEEP=0): each level is made at every load");
+			platform_log("level keep: %s (%d blocks of the make's state)", keep.on ?
+				"a dedicated server: each level is made once and kept" : make_state_broken ?
+				"off: the make's state registry is full or has a name twice (h2_make_state.h)" :
+				"off (HALO_LEVEL_KEEP=0): each level is made at every load", make_state_count);
 	}
 	return keep.on;
 }
@@ -551,6 +665,12 @@ static int key_now(int game, char const *name, unsigned char const *tags, unsign
 		snprintf(inputs.file_names[inputs.file_count], sizeof(inputs.file_names[0]), "%s", files[k]);
 		snprintf(path, sizeof(path), "%s%s", maps_directory, files[k]);
 		file_digest(path, inputs.files[inputs.file_count]);
+		inputs.file_count++;
+	}
+	if (inputs.file_count < H2_LEVEL_KEEP_FILES_MAXIMUM)
+	{
+		snprintf(inputs.file_names[inputs.file_count], sizeof(inputs.file_names[0]), "the make's state");
+		make_state_digest(inputs.files[inputs.file_count]);
 		inputs.file_count++;
 	}
 	kit_digest(inputs.kit);
@@ -821,8 +941,21 @@ int h2_level_keep_take(int game, char const *name, unsigned char *tags, unsigned
 	}
 	reader.bytes = bytes;
 	reader.size = size;
-	ok = game == 3 ? h3_level_direct_keep_load(&reader, name, tags, room, header) :
-		h2_level_direct_keep_load(&reader, name, tags, room, header);
+	{
+		static unsigned char const *state[MAKE_STATE_MOST];
+		int k;
+
+		ok = make_state_find(&reader, state);
+		if (!ok)
+			platform_log("level keep: %s: the kept level lacks some of the make's state: made", name);
+		/* (the make's state outside the tag cache, as the make left it - first:
+		the load commits what the make staged, as the make's end does. A load
+		that fails is followed by a make, which stages it all again) */
+		for (k = 0; ok && k < make_state_count; k++)
+			memcpy(make_state[k].block, state[k], make_state[k].size);
+		ok = ok && (game == 3 ? h3_level_direct_keep_load(&reader, name, tags, room, header) :
+			h2_level_direct_keep_load(&reader, name, tags, room, header));
+	}
 	if (record)
 		record->used = ++keep.serial;
 	else
@@ -859,6 +992,7 @@ void h2_level_keep_put(int game, char const *name, unsigned char const *tags, un
 		return;
 	h2_level_keep_part(&writer, H2_LEVEL_KEEP_PART('h', 'e', 'a', 'd'), header, 0x800);
 	saved = game == 3 ? h3_level_direct_keep_save(&writer, tags, written) : h2_level_direct_keep_save(&writer, tags, written);
+	saved = saved && make_state_save(&writer);
 	if (!saved || !writer_end(&writer, keep.key))
 	{
 		platform_log("level keep: %s: %s: not kept", name, saved ? "no memory for it" : "this level cannot be kept");
@@ -881,4 +1015,75 @@ void h2_level_keep_put(int game, char const *name, unsigned char const *tags, un
 	platform_log("level keep: %s: kept in memory (key %s, %llu KB; %llu KB in all)", name, key_word, writer.size >> 10,
 		keep.memory_bytes >> 10);
 }
+/* (HALO_LEVEL_KEEP_AUDIT=<folder>, a test's: tools/level_keep_audit.py) the
+program's own writable memory - its data and bss - after each level load,
+to <folder>/<n>-<map>.bin: (its offset from the program's base, its size,
+its bytes) for each range. A kept level and a made one, compared, show a
+static the make writes that no H2_MAKE_STATE block covers */
+void h2_level_keep_audit(char const *map_name)
+{
+#ifdef __linux__
+	static int serial;
+	char const *folder = getenv("HALO_LEVEL_KEEP_AUDIT");
+	char path[700], line[512], exe[512];
+	FILE *maps, *out;
+	long n;
+	unsigned long long base = 0, last_end = 0;
+	int in_exe = 0;
+	char *c;
+
+	if (!folder || !folder[0] || !map_name)
+		return;
+	n = (long)readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+	if (n <= 0)
+		return;
+	exe[n] = 0;
+	snprintf(path, sizeof(path), "%s/%02d-%s.bin", folder, serial++, map_name);
+	for (c = path + strlen(folder) + 1; *c; c++)
+		if (*c == '\\' || *c == '/' || *c == '@')
+			*c = '_';
+	maps = fopen("/proc/self/maps", "r");
+	out = fopen(path, "wb");
+	while (maps && out && fgets(line, sizeof(line), maps))
+	{
+		unsigned long long start, end, offset, relative, size;
+		char perms[8], file[400];
+		int fields;
+
+		file[0] = 0;
+		fields = sscanf(line, "%llx-%llx %7s %llx %*s %*s %399s", &start, &end, perms, &offset, file);
+		if (fields < 4)
+			continue;
+		if (file[0] && !strcmp(file, exe))
+		{
+			if (!base)
+				base = start - offset;
+			in_exe = 1;
+			last_end = end;
+			if (perms[1] != 'w')
+				continue;
+		}
+		else if (in_exe && !file[0] && start == last_end && perms[1] == 'w')
+			in_exe = 0; /* (the bss after the data) */
+		else
+		{
+			in_exe = 0;
+			continue;
+		}
+		relative = start - base;
+		size = end - start;
+		fwrite(&relative, 8, 1, out);
+		fwrite(&size, 8, 1, out);
+		fwrite((void const *)(uintptr_t)start, 1, (size_t)size, out);
+	}
+	if (maps)
+		fclose(maps);
+	if (out)
+		fclose(out);
+	platform_log("level keep: %s: the program's memory written to %s", map_name, out ? path : "(nowhere: it could not be written)");
+#else
+	(void)map_name;
+#endif
+}
+
 #endif

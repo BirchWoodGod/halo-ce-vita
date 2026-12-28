@@ -80,6 +80,7 @@ Tests only: "@equip gp op ..." (h3_objphys_test_command, below).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "h2_make_state.h"
 
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
@@ -245,6 +246,10 @@ static struct h3_objphys_kind_data op_kinds[OP_KINDS_MOST];
 static long op_kind_count;
 
 static char op_kinds_level[64];
+/* (a dedicated server's kept level brings its kinds back: h2_make_state.h) */
+H2_MAKE_STATE(op_kinds);
+H2_MAKE_STATE(op_kind_count);
+H2_MAKE_STATE(op_kinds_level);
 
 /* (a level's parts are made one after another, each its own tags: the kinds are kept for the whole level - one kind of
 each Halo 3 object - and let go only when another level is made) */

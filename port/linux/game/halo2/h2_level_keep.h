@@ -104,6 +104,10 @@ its make wrote in the tag cache */
 void h2_level_keep_put(int game, char const *name, unsigned char const *tags, unsigned long room, void const *header,
 	unsigned long written);
 
+/* (a test's, HALO_LEVEL_KEEP_AUDIT: tools/level_keep_audit.py) the program's
+writable memory after a level load, written to that folder */
+void h2_level_keep_audit(char const *map_name);
+
 /* ---------- the makers' hooks (h2_level.c, h3_level.c) */
 
 /* the folder the level's map is made from, the address tags are linked at

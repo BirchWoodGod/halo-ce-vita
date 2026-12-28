@@ -802,6 +802,7 @@ void halo2_mode_level_loaded(
 		boolean h2_map_source_headless(void);
 
 		halo2_mode_tags_fingerprint(map_name);
+		h2_level_keep_audit(map_name);
 		/* (a dedicated server: what the make freed given back to the system -
 		the C heap's free blocks, the Xbox memory's free pages -, which a
 		player's machine soon takes again for its textures and sounds) */

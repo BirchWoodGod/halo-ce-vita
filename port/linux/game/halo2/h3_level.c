@@ -62,6 +62,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cseries.h"
 #include "cseries_windows.h"
 #include "h3_level.h"
+#include "h2_make_state.h"
 #include "h3_coop.h"
 #include "h3_cache.h"
 #include "h3_x360.h"
@@ -3427,6 +3428,9 @@ enum { H3_MAXIMUM_WATERS = 8 };
 
 static struct h3_level_water h3_waters[H3_MAXIMUM_WATERS];
 static long h3_water_count;
+/* (a dedicated server's kept level brings them back; its load makes them the game's as the make does) */
+H2_MAKE_STATE(h3_waters);
+H2_MAKE_STATE(h3_water_count);
 
 #include "h3_level_parts_state.inc"
 
@@ -32931,6 +32935,17 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	direct.made = TRUE;
 	memcpy(header, direct.header, CACHE_HEADER_SIZE);
 	pthread_mutex_unlock(&direct.lock);
+	/* (what the make staged - put back with the kept level, h2_make_state.h -
+	the game's now, as at the make's end: its water, its water volumes and
+	soft ceilings) */
+	{
+		void h3_soft_ceilings_commit(void);
+
+		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
+		h3_water_count_live = h3_water_count;
+		h3_water_commit();
+		h3_soft_ceilings_commit();
+	}
 	platform_log("h3 level: %s: the kept level in place: tags %lu KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in "
 		"memory, %lu KB in the spill", name, (unsigned long)(tags_size / 1024), direct.end / 1024, direct.range_count,
 		direct.kept_bytes / 1024, direct.spilled_bytes / 1024);
