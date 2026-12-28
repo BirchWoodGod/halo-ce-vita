@@ -7815,12 +7815,23 @@ static void script_step(void)
 	else if (!strncmp(step, "wait:", 5))
 		launcher.script_next = now + (Uint64)atoi(step + 5);
 #ifdef HALO_HALO2
-	/* (the Vita guide's: type:<text>, keys typed on its address screen, '<' Backspace; row:<the start of a row's
+	/* (the Vita guide's: vita, the guide opened; type:<text>, keys typed on its address screen, '<' Backspace; row:<the start of a row's
 	label>, that row pressed; screen:<number>, a wait until that screen of the guide's is shown) */
 	else if (!strncmp(step, "type:", 5))
 	{
 		for (index = 5; step[index]; index++)
 			vita_wizard_page_typed(step[index] == '<' ? 8 : step[index]);
+	}
+	else if (!strcmp(step, "vita"))
+	{
+		struct row opener;
+
+		memset(&opener, 0, sizeof(opener));
+		opener.action = _action_vita_wizard;
+		launcher.section = _section_maps;
+		launcher.in_panel = 1;
+		enter_screen(_screen_maps);
+		act(&opener);
 	}
 	else if (!strncmp(step, "row:", 4))
 	{
