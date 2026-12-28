@@ -456,6 +456,7 @@ void h3_gameplay_map_loaded(void)
 #include "physics/collisions.h"
 #include "physics/bsp3d.h"
 #include "h3_level.h"
+#include "../halo3/h3_placement_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -4233,6 +4234,13 @@ int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, l
 	extern unsigned long halo_map_generation;
 	long now = (long)game_time_get();
 
+	/* (a placement for games of the other symmetry makes nothing in this one: h3_placement_rules.c) */
+	if (h3_level_direct_loaded() && equipment_index >= 0 && equipment_index < global_scenario_get()->netgame_equipment.count &&
+		h3_placement_rules_withheld(&TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_equipment, equipment_index,
+			struct scenario_netgame_equipment)->position.x))
+	{
+		return 0;
+	}
 	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
 		!powerup_collection(collection_index))
 	{
@@ -4274,6 +4282,12 @@ int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, l
 
 void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
 {
+	/* (a map variant's weapon: its rounds as its spare clips say, h3_placement_rules.c) */
+	if (h3_level_direct_loaded() && equipment_index >= 0 && equipment_index < global_scenario_get()->netgame_equipment.count)
+	{
+		h3_placement_rules_item_made(&TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_equipment, equipment_index,
+			struct scenario_netgame_equipment)->position.x, item_index);
+	}
 	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
 		powerup_spawns[equipment_index].item_index != NONE || powerup_spawns_tick != (long)game_time_get())
 	{

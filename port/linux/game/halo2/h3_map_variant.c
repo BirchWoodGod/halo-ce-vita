@@ -64,6 +64,7 @@ entry it falls on (its most allowed and its price), and logged. A variant whose 
 #include "h3_map_variant.h"
 #include "h3_cache.h"
 #include "h3_saved_files.h"
+#include "../halo3/h3_placement_rules.h"
 #include "../../src/port_folders.h"
 #ifdef _WIN32
 #include "cseries_windows.h"
@@ -809,6 +810,9 @@ static struct
 	/* (the file of the variant last laid over a map, and that map; the maps folder the cache opened last was in) */
 	char applied_file[900];
 	char applied_file_map[32];
+	/* (the multiplayer map opened last and its id: which imported variants are its) */
+	char opened_map[32];
+	unsigned long opened_map_id;
 	char maps_directory[900];
 	/* (a machine that joined a network game: the host's variant, h3_map_variant_host_set) */
 	boolean host_chosen;
@@ -1136,6 +1140,42 @@ long h3_map_variant_list(
 				snprintf(names[count].title, sizeof(names[count].title), "%s", variant->title);
 				count++;
 			}
+		}
+	}
+	free(files);
+	free(variant);
+	return count;
+}
+
+long h3_map_variant_imported_list(
+	char const *map_name,
+	struct h3_map_variant_name *names,
+	long maximum)
+{
+	struct h3_map_variant *variant = malloc(sizeof(*variant));
+	char (*files)[VARIANT_FILE_NAME_SIZE] = malloc(sizeof(*files) * VARIANT_FOLDER_MAXIMUM_FILES);
+	char folder[1100], path[1300], why[96];
+	unsigned long map_id = 0;
+	boolean known;
+	long count = 0, n, i;
+
+	pthread_mutex_lock(&h3mv.lock);
+	known = map_name && h3mv.opened_map[0] && !strcasecmp(h3mv.opened_map, map_name);
+	if (known)
+		map_id = h3mv.opened_map_id;
+	pthread_mutex_unlock(&h3mv.lock);
+	if (variant && files && known)
+	{
+		h3_map_variant_import_folder(folder, sizeof(folder));
+		n = folder_names(folder, files, VARIANT_FOLDER_MAXIMUM_FILES);
+		for (i = 0; i < n && count < maximum; i++)
+		{
+			file_path(folder, files[i], path, sizeof(path));
+			if (!variant_file_read(path, variant, why, sizeof(why)) || variant->map_id != map_id)
+				continue;
+			snprintf(names[count].file, sizeof(names[count].file), "%s", files[i]);
+			snprintf(names[count].title, sizeof(names[count].title), "%s", variant->title);
+			count++;
 		}
 	}
 	free(files);
@@ -2265,7 +2305,19 @@ static void applied_keep_plain(struct h3_cache *cache, unsigned long scenario, c
 	free(variant);
 }
 
-void h3_map_variant_cache_opened(
+/* (h3_map_variant_cache_opened) the selected map variant, if it is this map's, laid over the scenario */
+/* the places of the placements the variant laid last wrote (the map's it moved or changed, and its own): theirs are
+the variant's spare clips (h3_placement_rules.h); the map's other placements keep their tags' */
+static float h3mv_written[640][3];
+static long h3mv_written_count;
+
+static void variant_written(float const *position)
+{
+	if (h3mv_written_count < (long)(sizeof(h3mv_written) / sizeof(h3mv_written[0])))
+		memcpy(h3mv_written[h3mv_written_count++], position, sizeof(h3mv_written[0]));
+}
+
+static void variant_lay(
 	struct h3_cache *cache,
 	char const *maps_directory)
 {
@@ -2427,6 +2479,7 @@ void h3_map_variant_cache_opened(
 			else if (o->placed && (o->flags & 0x02))
 			{
 				placement_write(element, size, o);
+				variant_written(o->position);
 				copy->changed = TRUE;
 				moved++;
 			}
@@ -2515,6 +2568,7 @@ void h3_map_variant_cache_opened(
 			memset(element + size - H3MV_MULTIPLAYER_SIZE, 0, H3MV_MULTIPLAYER_SIZE);
 			put16(element + size - H3MV_MULTIPLAYER_SIZE + 0x16, 0xFFFF);
 			placement_write(element, size, o);
+			variant_written(o->position);
 			copy->count++;
 			copy->changed = TRUE;
 			added++;
@@ -2623,6 +2677,32 @@ void h3_map_variant_cache_opened(
 		free(blocks[b].palette);
 	}
 	free(variant);
+}
+
+void h3_map_variant_cache_opened(
+	struct h3_cache *cache,
+	char const *maps_directory)
+{
+	char const *path;
+	struct h3_cache_tag scenario_tag;
+	boolean laid;
+
+	if (!cache)
+		return;
+	variant_lay(cache, maps_directory);
+	/* (a multiplayer map: what its placements - the variant's, when one was laid - say of the games they are for) */
+	path = h3_cache_scenario_path(cache);
+	if (!path || (!strstr(path, "\\multi\\") && !strstr(path, "\\dlc\\")) ||
+		!h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', path), &scenario_tag) || !scenario_tag.address)
+	{
+		return;
+	}
+	pthread_mutex_lock(&h3mv.lock);
+	laid = h3mv.applied_file[0] && !strcasecmp(h3mv.applied_file_map, h3_cache_name(cache));
+	snprintf(h3mv.opened_map, sizeof(h3mv.opened_map), "%s", h3_cache_name(cache));
+	h3mv.opened_map_id = h3_cache_read32(cache, scenario_tag.address + H3MV_SCNR_MAP_ID);
+	pthread_mutex_unlock(&h3mv.lock);
+	h3_placement_rules_read(cache, scenario_tag.address, laid ? &h3mv_written[0][0] : NULL, laid ? h3mv_written_count : 0);
 }
 
 /* ---------- a layout exported for an Xbox 360 */

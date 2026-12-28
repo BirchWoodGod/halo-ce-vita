@@ -263,4 +263,11 @@ long h3_map_variant_list(
 	struct h3_map_variant_name *names,
 	long maximum);
 
+/* the imported map variants (h3_map_variant_import_folder's) of a map this machine has opened (map_name:
+h3_cache_name's), by file name. The count; 0 when the map was never opened */
+long h3_map_variant_imported_list(
+	char const *map_name,
+	struct h3_map_variant_name *names,
+	long maximum);
+
 #endif

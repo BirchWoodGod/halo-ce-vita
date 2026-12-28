@@ -1916,6 +1916,7 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 #ifdef HALO_HALO2
 	boolean h2_rules_level(void);
 	boolean h2_rules_vehicle_placement_allowed(void const *placement);
+	boolean h3_placement_rules_vehicle_withheld(void const *placement);
 
 	/* (a Halo 3 level: its map's own vehicles, every one, whatever the
 	variant's vehicle set - as Halo 3's game types place a map's vehicles;
@@ -1926,6 +1927,12 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 
 		if (setting && atoi(setting))
 			return 0;
+		/* (but one placed for games of the other symmetry: h3_placement_rules.c) */
+		if (h3_placement_rules_vehicle_withheld(placement))
+		{
+			*allowed = 0;
+			return 1;
+		}
 		if (getenv("HALO_H3_VEHICLE_LOG"))
 			platform_log("halo3: vehicle placement %p allowed", placement);
 		*allowed = 1;
