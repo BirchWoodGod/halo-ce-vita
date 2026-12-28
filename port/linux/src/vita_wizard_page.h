@@ -11,7 +11,7 @@ thread and the app's own finders behind them.
 
 #include "vita_wizard.h"
 
-/* the name players know a level by, read from the player's own map (launcher.c's) */
+/* the name players know a level by, read from the player's own files in the maps folder path (launcher.c's) */
 typedef void (*vita_wizard_name_proc)(const char *path, const char *name, int halo3, char *out, size_t size);
 
 /* the page opened: the data folder, the Xbox maps folder in it, this program's own file (the maker is a copy of

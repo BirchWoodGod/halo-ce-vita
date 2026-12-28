@@ -82,13 +82,9 @@ int vw_app_sources(struct vw_source *sources, int maximum)
 
 void vw_app_level_name(const struct vw_source *source, const char *name, char *shown, int size)
 {
-	char path[VW_PATH];
-
 	shown[0] = 0;
-	if (!page.name || source->game == VW_GAME_HALO1)
-		return;
-	snprintf(path, sizeof(path), "%s/%s.map", source->folder, name);
-	page.name(path, name, source->game == VW_GAME_HALO3, shown, (size_t)size);
+	if (page.name && source->game != VW_GAME_HALO1)
+		page.name(source->folder, name, source->game == VW_GAME_HALO3, shown, (size_t)size);
 }
 
 /* the install file for a Vita that has no Warthog yet: one the player (or the app's package) put beside the app or
