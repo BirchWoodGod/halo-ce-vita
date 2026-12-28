@@ -249,7 +249,7 @@ network keeps everything players see and every record that counts: the
 playlists, the bans, the results. The site runs it only with
 `--donated-servers DOMAIN` (and `--matchmaking`); a server only with
 `HALO_DEDICATED_DONATE` (that domain), `HALO_DEDICATED_DONATE_HANDLE` and
-`HALO_DEDICATED_DONATE_INVITE` set ([settings.md](../../server/docs/settings.md)),
+`HALO_DEDICATED_DONATE_INVITE` set (`server/docs/settings.md`),
 beside `HALO_DEDICATED_MATCHMAKING`. Without them nothing below happens.
 
 - **The server's status** adds `"donate": {"network", "handle", "invite",
