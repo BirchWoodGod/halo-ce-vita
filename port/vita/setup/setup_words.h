@@ -1,0 +1,123 @@
+/*
+SETUP_WORDS.H
+
+The words of the first start's YOUR GAMES and old saves screens
+(setup_first.c), in one place so they can be kept in step with the desktop
+Setup's Vita page, which the player is sent to. Everyday words only: the
+screens never name a protocol, a drive, a package or a file format. Every
+failure says what happened and the one thing to do.
+
+A %s or %d is filled by the screen; the comment says with what.
+*/
+
+#ifndef WARTHOG_VITA_SETUP_WORDS_H
+#define WARTHOG_VITA_SETUP_WORDS_H
+
+/* ---------- where things are on the PC and in Warthog's menus */
+
+/* the desktop app, and the way to its Vita page */
+#define WORDS_PC_APP "Chupathingy"
+#define WORDS_PC_STEP_1 "On your PC, open " WORDS_PC_APP "."
+#define WORDS_PC_STEP_2 "Choose Setup, then Vita."
+#define WORDS_PC_STEP_3 "Follow the steps on the PC's screen."
+#define WORDS_PC_SHORT "on your PC open " WORDS_PC_APP ", then Setup, then Vita"
+/* where these screens are later (tools/vita_menus.py's rows) */
+#define WORDS_SETTINGS_GAMES "Settings, Network Setup, Your Games"
+#define WORDS_SETTINGS_SAVES "Settings, Network Setup, Copy Old Saves"
+
+/* ---------- YOUR GAMES */
+
+#define WORDS_GAMES_TITLE "YOUR GAMES"
+#define WORDS_GAMES_UNDER "What is ready to play on this Vita."
+#define WORDS_GAME_HALO "Halo: Combat Evolved"
+#define WORDS_GAME_HALO2 "Halo 2"
+#define WORDS_GAME_HALO3 "Halo 3"
+#define WORDS_GAME_READY "Ready to play"
+#define WORDS_GAME_HALO_MISSING "Its maps were not found"
+#define WORDS_GAME_NO_LEVELS "No levels on this Vita yet"
+#define WORDS_GAME_NOT_IN_VERSION "Not in this version of Warthog yet"
+/* a game's levels counted: "3 levels ready", "1 level ready" ... */
+#define WORDS_COUNT_READY "%d %s ready"
+#define WORDS_COUNT_SEND_AGAIN "%d to send again"
+#define WORDS_COUNT_NO_MAP "%d without the original map"
+#define WORDS_LEVEL "level"
+#define WORDS_LEVELS "levels"
+/* a level's row */
+#define WORDS_LEVEL_READY "Ready"
+#define WORDS_LEVEL_SEND_AGAIN "Send it again from your PC"
+#define WORDS_LEVEL_NO_MAP "Its original map is not on this Vita"
+/* under the list, when a level is not ready */
+#define WORDS_SEND_AGAIN_WHY "Some levels were made for another version of Warthog."
+#define WORDS_NO_MAP_WHY "A level needs the map it was made from. Send your levels again and the map comes with them."
+#define WORDS_SEND_HOW "To send levels: " WORDS_PC_SHORT "."
+#define WORDS_ADD_HOW "To add more levels: " WORDS_PC_SHORT "."
+/* no Halo 2 or Halo 3 level at all */
+#define WORDS_NONE_LEAD "Halo 2 and Halo 3 levels are made on your PC from your own copies of the games, then sent to this Vita."
+/* Wi-Fi up (%s: the address, 192.168.1.23) and down */
+#define WORDS_WIFI_UP "If the PC asks for this Vita's Wi-Fi address, it is %s"
+#define WORDS_WIFI_DOWN "This Vita is not on Wi-Fi. To send over Wi-Fi, first connect it in the Vita's own Settings, under Network."
+#define WORDS_WIFI_CARD "To send by memory card you do not need Wi-Fi."
+/* the last line */
+#define WORDS_GAMES_LATER_HALO "Halo: Combat Evolved is ready now. This screen is always under " WORDS_SETTINGS_GAMES "."
+#define WORDS_GAMES_LATER "This screen is always under " WORDS_SETTINGS_GAMES "."
+#define WORDS_BUTTON_CONTINUE "Continue"
+#define WORDS_BUTTON_LOOK_AGAIN "Look again"
+#define WORDS_MORE_ABOVE "MORE ABOVE"
+#define WORDS_MORE_BELOW "MORE BELOW"
+
+/* ---------- the old apps' saves */
+
+/* the apps, as the player knows them */
+#define WORDS_APP_ARK "Project Ark"
+#define WORDS_APP_HALOCE "Halo CE Vita"
+#define WORDS_APP_DEV "Warthog Dev"
+
+#define WORDS_SAVES_TITLE "COPY YOUR OLD SAVES?"
+#define WORDS_SAVES_UNDER "Warthog found profiles from another Halo app on this Vita:"
+/* a row: the profile's name, then where it is from */
+#define WORDS_SAVES_FROM "from %s"
+#define WORDS_SAVES_CLASH "Warthog already has a profile with this name. Tick it to use this one instead."
+#define WORDS_SAVES_TWICE "Another app has a profile with this name too. Only one can be copied."
+#define WORDS_SAVES_UNREADABLE "This profile is damaged and cannot be copied."
+#define WORDS_SAVES_NOTE_1 "This only copies. The old app and its saves stay as they are."
+#define WORDS_SAVES_NOTE_2 "Finished levels come across. A level you were in the middle of starts again."
+#define WORDS_BUTTON_COPY "Copy these to Warthog"
+#define WORDS_BUTTON_NOT_NOW "Not now"
+#define WORDS_BUTTON_TICK "Tick or untick"
+#define WORDS_SAVES_NONE_TICKED "Nothing is ticked. Tick a profile, or choose Not now."
+
+#define WORDS_COPYING_TITLE "COPYING YOUR SAVES"
+#define WORDS_COPYING_KEEP "Keep Warthog open. This takes a few seconds."
+
+#define WORDS_COPIED_TITLE "SAVES COPIED"
+/* %s: the names, "Chief, Bob" */
+#define WORDS_COPIED_NAMES "Copied to Warthog: %s."
+#define WORDS_COPIED_REPLACED "Warthog's own %s was put in a backup folder, not deleted."
+#define WORDS_COPIED_SKIPPED "Left as they were in Warthog: %s."
+#define WORDS_COPIED_SETTINGS "%d of your old settings were brought across."
+#define WORDS_COPIED_MIDDLE "A level you were in the middle of starts again from its beginning."
+#define WORDS_NOT_CARRIED "Not carried over:"
+#define WORDS_NOT_CARRIED_FORGE "%d Forge %s made with a newer Project Ark that Warthog cannot open yet"
+#define WORDS_FORGE_MAP "map"
+#define WORDS_FORGE_MAPS "maps"
+#define WORDS_NOT_CARRIED_BUTTONS "your changed buttons (set them again in Settings, Controls Setup)"
+#define WORDS_NOT_CARRIED_SETTINGS "the old app's other settings (Warthog starts with its own)"
+
+#define WORDS_NOT_NOW_TITLE "NOT NOW"
+#define WORDS_NOT_NOW_FIRST "Nothing was copied. Your old saves stay where they are."
+#define WORDS_NOT_NOW_SECOND "You can copy them any time: " WORDS_SETTINGS_SAVES "."
+
+#define WORDS_SAVES_NONE_TITLE "NO OLD SAVES"
+#define WORDS_SAVES_NONE_FIRST "Warthog found no profiles from " WORDS_APP_ARK " or " WORDS_APP_HALOCE " on this Vita."
+#define WORDS_SAVES_NONE_SECOND "There is nothing to copy."
+
+/* the failures: what happened, then the one thing to do */
+#define WORDS_FAILED_TITLE "SAVES NOT COPIED"
+#define WORDS_FAILED_SPACE "The memory card is full, so nothing was copied."
+#define WORDS_FAILED_SPACE_DO "Free some space on the card, then try again: " WORDS_SETTINGS_SAVES "."
+#define WORDS_FAILED_READ "An old save could not be read, so nothing was copied."
+#define WORDS_FAILED_WRITE "The saves could not be written to the memory card, so nothing was copied."
+#define WORDS_FAILED_CHECK "A copied save did not match the old one, so nothing was kept."
+#define WORDS_FAILED_DO "Try again: " WORDS_SETTINGS_SAVES ". Your old saves are untouched."
+
+#endif

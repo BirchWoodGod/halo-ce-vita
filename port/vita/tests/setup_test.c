@@ -7,6 +7,8 @@ to PNG files and its buttons pressed from a script.
 
 	setup_test maps DATA SHOTS SCRIPT [--maps FOLDER LABEL]... [--images FOLDER]...
 	setup_test update SHOTS SCRIPT
+	setup_test games DATA SHOTS SCRIPT [--halo-maps FOLDER] [--versions A,B,C,D,E,F] [--wifi ADDRESS] [--timeout MS]
+	setup_test saves DATA SHOTS SCRIPT [--asked] [--timeout MS] [--free BYTES] SOURCE=APP...
 
 The script is steps separated by commas:
 
@@ -19,9 +21,22 @@ The script is steps separated by commas:
 SETUP_TEST_FREE_MB stands for the card's free space. The result is printed
 ("result own", "result elsewhere FOLDER", "result quit"), and the log to
 standard error.
+
+games shows YOUR GAMES over DATA (its vitamaps and maps_halo* folders):
+--versions are the build's six maker versions (setup_games.h; without them
+a build with no Halo 2 and Halo 3 modes), --wifi the address said (without
+it Wi-Fi is not connected). What the scan found is printed first ("halo
+ready", "level halo3 guardian ready Guardian").
+
+saves shows COPY YOUR OLD SAVES? over the older apps' data folders (each
+SOURCE, with the name the player knows the app by) and Warthog's (DATA):
+--asked as from the settings, --free the card's free bytes. "answered 1"
+when the player copied or said not now.
 */
 
+#include "save_import.h"
 #include "setup.h"
+#include "setup_games.h"
 #include "xiso.h"
 
 #include <dirent.h>
@@ -142,6 +157,24 @@ int __wrap_xiso_extract_maps_with(const char *image_path, const char *destinatio
 		slow_rate = 1;
 	return __real_xiso_extract_maps_with(image_path, destination, flags, cancel, slow_progress, context, error,
 		error_size);
+}
+
+static const char *test_wifi;
+
+static int wifi_address(char *text, int size)
+{
+	if (!test_wifi)
+		return 0;
+	snprintf(text, (size_t)size, "%s", test_wifi);
+	return 1;
+}
+
+static long long test_free_bytes = -1;
+
+static long long saves_free_space(const char *path)
+{
+	(void)path;
+	return test_free_bytes;
 }
 
 static unsigned long long folder_bytes(const char *folder)
@@ -297,6 +330,7 @@ int main(int argc, char **argv)
 	system.busy = busy;
 	system.keep_awake = keep_awake;
 	system.log = log_line;
+	system.wifi_address = wifi_address;
 	system.circle_confirms = getenv("SETUP_TEST_CIRCLE_CONFIRMS") != NULL;
 	system.version = "0.9.2 (build 1)";
 	if (argc >= 4 && !strcmp(argv[1], "update"))
@@ -314,6 +348,88 @@ int main(int argc, char **argv)
 		setup_notice(&system, "The update failed, and the game goes on as it was:",
 			"The download was cut short (the test's own failure).");
 		buttons();
+		setup_release();
+		return 0;
+	}
+	if (argc >= 5 && !strcmp(argv[1], "games"))
+	{
+		static const char *const states[] = { "no-map", "send-again", "ready" };
+		struct setup_games_places games_places;
+		static struct setup_games games;
+		unsigned long versions[SETUP_GAMES_VERSIONS];
+		unsigned long long timeout = 0;
+
+		memset(&games_places, 0, sizeof(games_places));
+		games_places.data_folder = argv[2];
+		test.data = argv[2];
+		test.shots = argv[3];
+		script_read(argv[4]);
+		for (index = 5; index + 1 < argc; index += 2)
+		{
+			if (!strcmp(argv[index], "--halo-maps"))
+				games_places.halo_maps = argv[index + 1];
+			else if (!strcmp(argv[index], "--wifi"))
+				test_wifi = argv[index + 1];
+			else if (!strcmp(argv[index], "--timeout"))
+				timeout = strtoull(argv[index + 1], NULL, 10);
+			else if (!strcmp(argv[index], "--versions") && sscanf(argv[index + 1], "%lu,%lu,%lu,%lu,%lu,%lu", &versions[0],
+				&versions[1], &versions[2], &versions[3], &versions[4], &versions[5]) == SETUP_GAMES_VERSIONS)
+				games_places.versions = versions;
+			else
+				return 2;
+		}
+		setup_games_scan(&games_places, &games);
+		printf("halo %s\n", games.halo_ready ? "ready" : "missing");
+		for (index = 0; index < games.count; index++)
+			printf("level%d %s %s %s %s\n", index, games.levels[index].title == SETUP_GAMES_HALO3 ? "halo3" : "halo2",
+				games.levels[index].folder, states[games.levels[index].state], games.levels[index].name);
+		setup_your_games(&system, &games_places, timeout);
+		while (test.step < test.count && !strncmp(test.steps[test.step], "shot:", 5))
+			buttons();
+		printf("steps %d of %d\n", test.step, test.count);
+		setup_release();
+		return 0;
+	}
+	if (argc >= 5 && !strcmp(argv[1], "saves"))
+	{
+		static struct save_import import;
+		struct save_import_system save_system;
+		unsigned long long timeout = 0;
+		int asked = 0;
+
+		memset(&save_system, 0, sizeof(save_system));
+		save_system.log = log_line;
+		save_system.free_space = saves_free_space;
+		save_system.today = "20261228";
+		import.data_folder = argv[2];
+		test.data = argv[2];
+		test.shots = argv[3];
+		script_read(argv[4]);
+		for (index = 5; index < argc; index++)
+		{
+			char *equals = strchr(argv[index], '=');
+
+			if (!strcmp(argv[index], "--asked"))
+				asked = 1;
+			else if (!strcmp(argv[index], "--timeout") && index + 1 < argc)
+				timeout = strtoull(argv[++index], NULL, 10);
+			else if (!strcmp(argv[index], "--free") && index + 1 < argc)
+				test_free_bytes = atoll(argv[++index]);
+			else if (equals && import.source_count < SAVE_IMPORT_MAXIMUM_SOURCES)
+			{
+				*equals = 0;
+				import.sources[import.source_count].folder = argv[index];
+				import.sources[import.source_count++].app = equals + 1;
+			}
+			else
+				return 2;
+		}
+		save_import_recover(import.data_folder, &save_system);
+		printf("answered %d\n", setup_old_saves(&system, &import, &save_system, asked, timeout));
+		while (test.step < test.count && !strncmp(test.steps[test.step], "shot:", 5))
+			buttons();
+		printf("copied %d\nreplaced %d\n", import.copied, import.replaced);
+		printf("steps %d of %d\n", test.step, test.count);
 		setup_release();
 		return 0;
 	}
