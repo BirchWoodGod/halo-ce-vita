@@ -1057,7 +1057,6 @@ static int send_level(struct vw_target *target, const struct vw_item *item, stru
 	char remote[VW_PATH / 2], path[VW_PATH], scratch[VW_PATH], local[VW_PATH];
 	unsigned char *bytes;
 	unsigned int size;
-	unsigned long index_size = 0;
 	int file, ok = 1, has_card = 0;
 
 	memset(&card, 0, sizeof(card));
@@ -1084,18 +1083,21 @@ static int send_level(struct vw_target *target, const struct vw_item *item, stru
 		has_card = made_delta_index_parse(bytes, size, &card);
 		free(bytes);
 	}
-	/* (the files as they are now, chunked again: a file changed since its index is sent as it is) */
-	target_index.files = calloc((size_t)here.file_count + 1, sizeof(*target_index.files));
-	for (file = 0; ok && target_index.files && file < here.file_count; file++)
+	/* (the files as they are now, chunked again and their index written again: a file changed since its index is
+	sent as it is. The index is made_delta's own to build and to free: its memory is not this unit's) */
 	{
-		vw_join(local, sizeof(local), item->local, here.files[file].name);
-		if (!made_delta_file_chunks(local, here.files[file].name, &target_index.files[target_index.file_count]))
+		const char *names[64];
+		char folder[VW_PATH];
+
+		for (file = 0; file < here.file_count && file < 63; file++)
+			names[file] = here.files[file].name;
+		names[file] = NULL;
+		snprintf(folder, sizeof(folder), "%s/", item->local);
+		if (!made_delta_index_folder(folder, names, &target_index) || target_index.file_count != here.file_count)
 		{
 			ok = 0;
-			snprintf(why, (size_t)why_size, "%s's %s could not be read", item->shown, here.files[file].name);
+			snprintf(why, (size_t)why_size, "%s's files could not be read", item->shown);
 		}
-		else
-			target_index.file_count++;
 	}
 	for (file = 0; ok && file < target_index.file_count; file++)
 	{
@@ -1141,10 +1143,10 @@ static int send_level(struct vw_target *target, const struct vw_item *item, stru
 	}
 	if (ok)
 	{
-		bytes = made_delta_index_bytes(&target_index, &index_size);
+		/* (the target index last: the folder's own, just written) */
+		vw_join(local, sizeof(local), item->local, MADE_DELTA_INDEX_NAME);
 		snprintf(path, sizeof(path), "%s/" MADE_DELTA_NEXT_NAME, remote);
-		ok = bytes && target->put_bytes(target, bytes, (unsigned int)index_size, path);
-		free(bytes);
+		ok = target->put(target, local, path, NULL, NULL);
 		if (!ok)
 			snprintf(why, (size_t)why_size, "%s", target->why);
 	}

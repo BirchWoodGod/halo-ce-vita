@@ -5743,8 +5743,9 @@ static void choose(int purpose)
 	};
 
 	/* (no file dialog under gamescope, the Steam Deck's Game Mode: it would
-	never show, and the screen would wait for it) */
-	if (updater_gamescope())
+	never show, and the screen would wait for it; debug.launcher_test answers
+	a dialog itself) */
+	if (updater_gamescope() && !launcher.script[0])
 	{
 		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;

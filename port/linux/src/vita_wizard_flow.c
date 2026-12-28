@@ -56,6 +56,14 @@ enum
 	_way_wifi
 };
 
+/* the steps a heading counts: a first run's, and a later run's (which starts at the make). A step added to the
+guide goes into heading() and these */
+enum
+{
+	STEPS_FIRST = 6,
+	STEPS_UPDATE = 4
+};
+
 /* (a guess until a level has been made this run: the source map's bytes a second of making takes in) */
 #define MAKE_BYTES_A_SECOND (2.5 * 1024.0 * 1024.0)
 /* (the Vita's Wi-Fi, and a card reader, in bytes a second: for the time a send is said to take) */
@@ -1324,7 +1332,7 @@ static void back_row(struct vw_view *view)
 
 static void heading(const struct vw_flow *flow, struct vw_view *view, int screen)
 {
-	int step, of = flow->update ? 4 : 6, name;
+	int step, of = flow->update ? STEPS_UPDATE : STEPS_FIRST, name;
 
 	switch (screen)
 	{
@@ -1354,7 +1362,8 @@ static void heading(const struct vw_flow *flow, struct vw_view *view, int screen
 	if (screen == VW_SCREEN_UPDATE || (flow->update && step < 3))
 		snprintf(view->heading, sizeof(view->heading), "%s", vw_text(VW_TEXT_UPDATE_ROW));
 	else
-		snprintf(view->heading, sizeof(view->heading), vw_text(VW_TEXT_STEP), flow->update ? step - 2 : step, of, vw_text(name));
+		snprintf(view->heading, sizeof(view->heading), vw_text(VW_TEXT_STEP), flow->update ? step - (STEPS_FIRST - STEPS_UPDATE) : step, of,
+			vw_text(name));
 }
 
 static void view_games(struct vw_flow *flow, struct vw_view *view)
