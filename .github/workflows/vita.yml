@@ -54,9 +54,6 @@ env:
   # (the SDK's release series the app is developed with, and the clang)
   VITASDK_CHANNEL: "2026.08"
   LLVM_MAJOR: "23"
-  CCACHE_DIR: ${{ github.workspace }}/.ccache
-  CCACHE_BASEDIR: ${{ github.workspace }}
-  CCACHE_MAXSIZE: 1G
 
 jobs:
   tests:
@@ -116,9 +113,9 @@ jobs:
       - uses: actions/checkout@v4
       - *game
       - &toolchain
-        name: clang, ninja, ccache
+        name: clang and ninja
         env:
-          APT_PACKAGES: clang-${{ env.LLVM_MAJOR }} lld-${{ env.LLVM_MAJOR }} llvm-${{ env.LLVM_MAJOR }} ninja-build ccache python3-fonttools
+          APT_PACKAGES: clang-${{ env.LLVM_MAJOR }} lld-${{ env.LLVM_MAJOR }} llvm-${{ env.LLVM_MAJOR }} ninja-build python3-fonttools
           APT_CACHE: ${{ runner.temp }}/apt
         run: |
           # (the game's own installer: apt.llvm.org's clang, its key pinned)
@@ -141,17 +138,10 @@ jobs:
           "$VITASDK/bin/vdpm" status
           "$VITASDK/bin/vdpm" list
           "$VITASDK/bin/arm-vita-eabi-gcc" --version | head -n 1
-      - &ccache
-        uses: actions/cache@v4
-        with:
-          path: .ccache
-          key: ccache-vita-${{ matrix.kind || 'release-files' }}-${{ github.sha }}
-          restore-keys: ccache-vita-${{ matrix.kind || 'release-files' }}-
       - name: Build
         run: |
-          python3 chupathingyce/configure.py --console-port port/vita --compiler-launcher ccache ${{ matrix.options }}
+          python3 chupathingyce/configure.py --console-port port/vita ${{ matrix.options }}
           ninja vita
-          ccache --show-stats | head -n 12
       - name: What is in the VPK
         run: |
           ls -l build/vita/warthog.vpk
@@ -177,7 +167,6 @@ jobs:
       - *game
       - *toolchain
       - *vitasdk
-      - *ccache
       - name: The build number and the channel
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -205,7 +194,7 @@ jobs:
       - name: Build
         run: |
           # (--vita-unsafe: the updater keeps an update's files in the app's own folder)
-          python3 chupathingyce/configure.py --console-port port/vita --compiler-launcher ccache \
+          python3 chupathingyce/configure.py --console-port port/vita \
             --release --vita-unsafe --vita-build-number "$RELEASE_BUILD"
           ninja vita
       - name: What is in the VPK
@@ -221,10 +210,11 @@ jobs:
           if [ -n "$VITA_UPDATE_KEY" ]; then
             (umask 077; printf '%s\n' "$VITA_UPDATE_KEY" > "$key")
             echo "signing with the repository's release key (VITA_UPDATE_KEY)"
+            signed_with="the repository's release key"
           else
             python3 tools/vita_update_sign.py keygen "$key" > /dev/null
             echo "::warning::no VITA_UPDATE_KEY secret: the list is signed with a key made for this run, which no app accepts"
-            echo "SIGNED_WITH=a key made for this run (not the release key: no app takes this update)" >> "$GITHUB_ENV"
+            signed_with="a key made for this run and thrown away (NOT the release key: no app takes this update)"
           fi
           public=$(python3 tools/vita_update_sign.py public "$key" | sed -n 's/^as hex.*: //p')
           python3 tools/vita_update_sign.py make --key "$key" --out release --app WRTV00001 \
@@ -236,7 +226,7 @@ jobs:
           {
             echo "Warthog Vita $RELEASE_VERSION, channel $RELEASE_CHANNEL"
             echo "commit $GITHUB_SHA"
-            echo "signed with: ${SIGNED_WITH:-the release key (public half $public)}"
+            echo "signed with: $signed_with; public half $public"
             echo
             (cd release && sha256sum -- *)
           } > "$RUNNER_TEMP/release-files.txt"
