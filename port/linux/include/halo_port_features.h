@@ -435,4 +435,13 @@ XDK's: the Xbox's write in place there */
 #define HALO_PORT_SAFE_SAVES
 #endif
 
+/* the menus' functions a console port's own updater adds after the game's
+(menu_tags.c's port_function_names; halo_console_features.h's
+HALO_CONSOLE_PORT_UPDATER): CHECK NOW's */
+#ifdef HALO_CONSOLE_PORT_UPDATER
+#define HALO_PORT_UPDATER_FUNCTION_NAMES "port update check",
+#else
+#define HALO_PORT_UPDATER_FUNCTION_NAMES
+#endif
+
 #endif /* __HALO_PORT_FEATURES_H */

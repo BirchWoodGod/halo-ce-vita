@@ -1688,7 +1688,11 @@ static const struct
 	{ "update.auto",
 	  "Check for a new version at startup." },
 	{ "update.channel",
+#ifdef HALO_CONSOLE_PORT_UPDATER
+	  "Beta and Nightly get new versions first and may have bugs. Going back waits for the next newer version." },
+#else
 	  "Testing gets new features first and may have bugs. Going back waits for the next release." },
+#endif
 	{ "chat.enabled",
 	  "Text chat with other players." },
 	{ "chat.show",

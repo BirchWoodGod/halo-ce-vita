@@ -444,6 +444,15 @@ HALO_PORT_UPDATE_DOWNLOADS
 	with HALO_PORT_UPDATE_API, where the release's files are downloaded
 	from, when that is not the API's address and /releases/download (a
 	port on GitHub: https://github.com/<owner>/<name>/releases/download)
+HALO_CONSOLE_PORT_UPDATER
+	a console whose port has an updater of its own, in place of updater.c
+	(the Vita's: its port's host/vita_update.c): the port's settings give
+	update.auto and update.channel, and it defines what the menus' Updates
+	rows ask (update.h's updater_check_now, updater_check_state,
+	updater_ready, updater_install_begin, updater_install_status and
+	updater_install_amount, and console_updater_check_line, the help
+	line of CHECK NOW, a row its menu files add: menu_functions.c). An
+	update it has downloaded starts when the game is next started
 HALO_PORT_UPDATE_SCRIPT, HALO_PORT_UPDATE_RESTART_EXIT_CODE
 	the launch script an update replaces with the game, and the code the
 	game exits with after an update for that script to start the new
