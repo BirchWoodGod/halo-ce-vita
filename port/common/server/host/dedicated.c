@@ -284,6 +284,8 @@ static struct
 	long score;
 	unsigned long empty_time;
 	unsigned long start_time;
+	/* (a test's: its games start with nobody in them, HALO_DEDICATED_TEST_EMPTY_GAMES) */
+	boolean test_empty_games;
 
 	/* a map and game type a command chose (sv_map): to be played next, and
 	being played (the playlist's entry is then the one after it) */
@@ -630,6 +632,19 @@ static void initialize(
 		dedicated.maximum_players = HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 	if (dedicated.maximum_players < dedicated.minimum_players)
 		dedicated.maximum_players = dedicated.minimum_players;
+	/* (a test's server - the level loads of a playlist timed with no
+	client: tools/level_keep_loop.sh - starts each game with nobody in it,
+	which then ends as an empty game does; off unless 1) */
+	{
+		char const *empty_games = getenv("HALO_DEDICATED_TEST_EMPTY_GAMES");
+
+		dedicated.test_empty_games = empty_games && !strcmp(empty_games, "1");
+		if (dedicated.test_empty_games)
+		{
+			dedicated.minimum_players = 0;
+			error(_error_silent, "dedicated: a test's server: its games start with nobody in them");
+		}
+	}
 	/* (a game nobody scores in ends: 5 minutes unless set) */
 	dedicated.idle_limit = setting_number("HALO_DEDICATED_IDLE_LIMIT", &settings, SERVER_SETTING_IDLE_LIMIT, 5);
 	if (dedicated.idle_limit < 0)
@@ -1637,8 +1652,8 @@ void dedicated_server_update(
 			lobby's players start it, and the server has none of its own
 			(bots alone never: a person first) */
 			network_game_server_pause_countdown(server,
-				!game || game->player_count < dedicated.minimum_players || game_people(game) < 1 ||
-				dedicated.hold_countdown);
+				!game || ((game->player_count < dedicated.minimum_players || game_people(game) < 1) &&
+				!dedicated.test_empty_games) || dedicated.hold_countdown);
 			/* (after a carnage report, with the lobby skipped: the next game at
 			once if enough players stayed, else the lobby as always) */
 			if (dedicated.skip_lobby_now)
