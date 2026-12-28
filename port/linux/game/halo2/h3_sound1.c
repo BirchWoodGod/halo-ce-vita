@@ -5260,6 +5260,8 @@ static boolean kit_sound_silent(char const *name)
 		"sound\\sfx\\impulse\\material_effects\\",
 		"sound\\sfx\\impulse\\impacts\\",
 		"sound\\sfx\\impulse\\melee\\",
+		/* (a casing landing: its Halo 3 particle's collision sounds play, h3_sound1_particle_collision) */
+		"sound\\sfx\\impulse\\shellcasings\\",
 		/* (the stand-in bolt's hit, a vehicle's gun's: its Halo 3 gun's projectile's material effects play, h3_sound1_projectile_hit) */
 		"sound\\sfx\\weapons\\plasma rifle\\plasmahit",
 		/* (the kit's announcer: h3_hud_messages.c and h3_medals.c tell Halo 3's own lines) */
