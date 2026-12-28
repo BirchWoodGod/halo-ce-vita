@@ -34,6 +34,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "h3_auto_turret.h"
 #include "h3_vehicle_stall.h"
 #include "h2_make_state.h"
+#include "halo2_mode.h"
 boolean h3_spec_rules(void);
 boolean network_coop_active(void);
 
@@ -11555,9 +11556,10 @@ void h3_kill_volumes_update(void)
 		/* (High Ground's shoreline is a vertical kill plane at y -49.4 (+-0.1)
 		from x -25 to +5 (measured; no further), every height, that kills any biped crossing it - a rider or on foot - in
 		the same update, whatever its vitality; vehicles are not touched. Its own rule, apart from kill_water2's box, which
-		lies below the rider. Shown as that box's kill. The bounding centre: a rider's own position is its seat's) */
+		lies below the rider. Shown as that box's kill. The bounding centre: a rider's own position is its seat's. Stock
+		High Ground's alone: h3k.map is the header's name, which a custom map may share) */
 		if (biped && k == h3k.count && !below && h3_spec_rules() && strstr(h3k.map, "deadlock") && center.y < -49.4f &&
-			center.x > -25.5f && center.x < 5.5f)
+			center.x > -25.5f && center.x < 5.5f && !halo2_mode_loaded_map_custom())
 		{
 			for (k = 0; k < h3k.count && strcmp(h3k.volumes[k].name, "kill_water2"); k++)
 				;

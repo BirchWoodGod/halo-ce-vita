@@ -101,6 +101,20 @@ boolean halo2_mode_refuses_map(char const *map_name, char *reason, long reason_s
 Halo 2's multiplayer maps in maps_halo2: Halo 2 mode only, never a campaign
 level */
 boolean halo2_mode_multiplayer_map(char const *map_name);
+/* whether map_name's file in the mode's folder is a custom map, not one of
+its title's stock maps: an MCC Workshop item's (its package beside it,
+links followed), or one whose file name is no stock map's. A map's identity
+is its package and its file's name, never its header's name or scenario
+path (port/linux/game/halo2/mcc_custom_map.h). FALSE outside the modes */
+boolean halo2_mode_map_custom(char const *map_name);
+/* the same for the level loaded now: the stock maps' own fixes and looks,
+keyed on their names, are for the stock maps alone */
+boolean halo2_mode_loaded_map_custom(void);
+/* a custom map's own name and description (its per-map JSON's Title and
+Description, in the player's language where it has it; the name its file's
+when it has none), UTF-8: FALSE for a stock map */
+boolean halo2_mode_custom_map_text(char const *map_name, char *name, long name_size, char *description,
+	long description_size);
 /* (titles.c) the title whose maps include map_name, as a closed game of
 another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
 player's Halo 2 files have it as a multiplayer map; to a copy in Halo 3 mode,

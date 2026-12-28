@@ -126,6 +126,36 @@ level, each as its path, a zero byte, its length (4 bytes, little-endian)
 and its bytes. It is all zero for a map outside a package folder, and for a
 campaign level, which our host doesn't plan yet.
 
+## Halo 2 and Halo 3 custom maps
+
+Halo 2 and Halo 3 Workshop items are custom maps for those modes. They
+aren't listed in the Workshop tab yet (#4418).
+
+A custom map is never taken for a stock map. Some reuse a stock map's
+header name or scenario path: Coldsnap's header says `snowbound` and its
+scenario is `levels\multi\snowbound\snowbound`, and Permafrost's says
+`hugetowers`. The game tells maps apart by the map file's package and its
+file name, never by those:
+
+- **Package:** a `.map` file in a `maps` folder whose parent has a
+  `ModInfo.json` for the title's engine (`Halo2` or `Halo3`), which is a
+  Workshop item's layout. Links are followed, so a link in the mode's maps
+  folder to an item's map counts as the item's. The game reads the item's
+  Workshop id (`HostedModIds.SteamWorkshopId`, else the folder's name),
+  its `ModVersion`, and the map's own JSON: the `MultiplayerMaps` entry whose
+  `ScenarioFile` names the file. `ScenarioFile` is either a file name
+  (`coldsnap`) or a path (`levels/mod_levels/koi_r9_walk/koi_swamp`); both
+  come to the same name.
+- **Custom:** any map with a package, and any map whose file name isn't one
+  of the title's stock maps. A stock map's file name with no package is the
+  stock map.
+
+A custom map shows its own name and description (the map JSON's `Title`
+and `Description`, in your language where the JSON has it, else
+`Neutral`, else the item's title). It never gets a stock map's name, menu
+pictures, title-table entry or map fixes. A map listed in its item's
+`MultiplayerMaps` is a multiplayer map wherever its scenario sits.
+
 ## Where the files are
 
 - Installed by Steam itself: Steam's own Workshop folder,

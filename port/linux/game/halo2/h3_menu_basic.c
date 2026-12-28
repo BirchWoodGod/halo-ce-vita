@@ -435,6 +435,13 @@ static void map_found(char const *file_name, char const *suffix)
 	memcpy(map->file, file_name, length - suffix_length);
 	if (!halo2_mode_multiplayer_map(map->file))
 		return;
+	/* (a custom map: its own name and description, from its package - never a stock map's of its file's name) */
+	if (halo2_mode_custom_map_text(map->file, map->title, (long)sizeof(map->title), map->description,
+		(long)sizeof(map->description)))
+	{
+		basic.map_count++;
+		return;
+	}
 	snprintf(map->title, sizeof(map->title), "%s", map->file);
 	{
 		/* (MCC's three newer levels' files hold "$..." placeholders, not names: the names MCC shows; and the
@@ -472,6 +479,28 @@ static void map_found(char const *file_name, char const *suffix)
 		fclose(file);
 	}
 	basic.map_count++;
+}
+
+/* (the folder's .map files once the info folder has named the stock maps) a custom map's, which no info file names:
+listed by its own name, its package's (halo2_mode_custom_map_text) */
+static void custom_map_found(char const *file_name, char const *suffix)
+{
+	size_t length = strlen(file_name), suffix_length = strlen(suffix);
+	char file[32];
+	short k;
+
+	if (length <= suffix_length || length - suffix_length >= sizeof(file))
+		return;
+	memcpy(file, file_name, length - suffix_length);
+	file[length - suffix_length] = 0;
+	if (!halo2_mode_map_custom(file))
+		return;
+	for (k = 0; k < basic.map_count; k++)
+	{
+		if (!_stricmp(basic.maps[k].file, file))
+			return;
+	}
+	map_found(file_name, suffix);
 }
 
 static int map_compare(void const *a, void const *b)
@@ -563,6 +592,8 @@ static void maps_read(void)
 			maps_folder_has("fonts") && maps_folder_has("images") ? "" :
 			" (without fonts, this engine's font; without images, no map pictures)");
 	}
+	else
+		maps_list(H3_MAPS_FOLDER, ".map", custom_map_found);
 	qsort(basic.maps, (size_t)basic.map_count, sizeof(basic.maps[0]), map_compare);
 	/* (the lobby's first map: Valhalla where it is there, as a new lobby's on the Xbox 360 is its own first) */
 	basic.map = 0;
