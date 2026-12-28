@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """h3_film_info.py FILM [--env]: a Halo 3 film's chunks, setup and records (port/linux/game/halo2/h3_film.c's
-format), its size a minute; with --env the map and whether the host watched, for playing it back."""
+format, a campaign film's in port/linux/game/halo3/h3_film_campaign.inc), its size a minute; with --env the map and whether the host watched, for playing it back."""
 import struct
 import sys
 
@@ -37,6 +37,7 @@ def stream(data, start, end):
     words = 0
     at = start
     last_check = None
+    passes = []
     while at < end:
         kind = chr(data[at])
         counts[kind] = counts.get(kind, 0) + 1
@@ -62,12 +63,19 @@ def stream(data, start, end):
         elif kind == "C":
             last_check = struct.unpack_from("<iQ", data, at)
             at += 20
+        elif kind == "M":
+            # (a campaign film: a pass of the main loop's start - requests, structure BSP, the tick after it)
+            requests, bsp, after = struct.unpack_from("<IhI", data, at)
+            passes.append((ticks, requests, bsp, after))
+            at += 10
+        elif kind in "sK":
+            pass
         elif kind == "E":
             at += 1
             break
         else:
             raise SystemExit(f"bad record {kind!r} at {at - 1}")
-    return counts, ticks, words, last_check
+    return counts, ticks, words, last_check, passes
 
 
 def main():
@@ -82,7 +90,7 @@ def main():
         print(f"MAP={base} SPECTATES={'true' if s['host_spectates'] else 'false'}")
         return
     at, size, _, _ = info["flmd"]
-    counts, ticks, words, last_check = stream(data, at + 12, at + size)
+    counts, ticks, words, last_check, passes = stream(data, at + 12, at + size)
     head = info["flmh"][0]
     length = struct.unpack_from("<i", data, head + 0xF92C)[0]
     stream_bytes = size - 12
@@ -91,6 +99,22 @@ def main():
     print(f"  setup: {s}")
     print(f"  flmh length {length} ticks; stream {stream_bytes} bytes, {ticks} ticks ({minutes:.2f} min), records {counts}, "
           f"changed words {words}, last check {last_check}")
+    if "cfcg" in info:
+        fields = struct.unpack_from("<6i", data, info["cfcg"][0] + 12)
+        print("  campaign: " + ", ".join(f"{n} {v}" for n, v in zip(
+            ["version", "campaign", "difficulty", "firefight", "players", "structure_bsp"], fields)))
+        names = ["bsp-switch", "lost", "won", "respawn", "save", "map-change", "revert", "skip-cinematic"]
+        acted = {}
+        for index, (tick, requests, bsp, after) in enumerate(passes):
+            what = "+".join(n for b, n in enumerate(names) if requests >> b & 1) or hex(requests)
+            if requests & 1:
+                what += f"({bsp})"
+            acted[what] = acted.get(what, 0) + 1
+            # (a pass that moved the game's clock back: a revert to the save)
+            if index and after < passes[index - 1][3]:
+                what += f" back to tick {after}"
+                acted[what] = acted.get(what, 0) + 1
+        print(f"  main loop passes: {acted}")
     if minutes:
         print(f"  {stream_bytes / 1024 / minutes:.1f} KB a minute of stream, {len(data) / 1024 / minutes:.1f} KB a minute of file")
 

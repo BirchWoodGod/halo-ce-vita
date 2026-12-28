@@ -693,7 +693,7 @@ void game_time_update(
 							game_time_globals->leftover_dt = 0.f;
 							break;
 						}
-						HALO_PERF_BEGIN(_halo_perf_tick); HALO2({ void halo2_test_commands_tick(void); halo2_test_commands_tick(); }) /* (port: the test commands' tick-exact dispatch, main.c halo2_test_commands_update) */
+						HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_main_waits(void); h3_film_main_waits(); })) break; /* port: a Halo 3 campaign film played back: no tick before the loop has done what the film says came before it (port/linux/game/halo3/h3_film_campaign.inc) */) HALO_PERF_BEGIN(_halo_perf_tick); HALO2({ void halo2_test_commands_tick(void); halo2_test_commands_tick(); }) /* (port: the test commands' tick-exact dispatch, main.c halo2_test_commands_update) */
 						game_tick();
 						HALO_PERF_END(_halo_perf_tick);
 						HALO_PERF_COUNT(_halo_perf_ticks, 1);
