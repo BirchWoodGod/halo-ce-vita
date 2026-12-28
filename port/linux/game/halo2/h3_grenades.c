@@ -29,7 +29,7 @@ its effect's things from where it was: each with a speed in its part's
 bounds, inside its part's cone about the spike's way back out of what it
 stuck to (its forward reversed), or the surface's normal where it hit (the
 firebomb; up where none). A fragment flies under its gravity to its range,
-its trail effect played where it is every other tick; what it meets it
+its trail effect played where it is each tick; what it meets it
 damages (its detonation damage about the point it hits: a quarter world
 unit at least) and it stops. A fire thing falls until it lands, then burns
 there: its loop effect played again as it ends, its damage about it every
@@ -279,20 +279,36 @@ static struct h3g_live *h3g_live(void)
 
 /* ---------- private code */
 
+/* a switch read once: 0 when it is set to 0, 1 otherwise */
+static int h3g_switch(char const *name, int *read)
+{
+	if (*read < 0)
+		*read = !(getenv(name) && !atoi(getenv(name)));
+	return *read;
+}
+
 static boolean h3g_off(void)
 {
-	return getenv("HALO_H3_GRENADE_FX") && !atoi(getenv("HALO_H3_GRENADE_FX"));
+	static int on = -1;
+
+	return !h3g_switch("HALO_H3_GRENADE_FX", &on);
 }
 
 static boolean h3g_log(void)
 {
-	return getenv("HALO_H3_GRENADE_LOG") != NULL;
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H3_GRENADE_LOG") != NULL;
+	return on != 0;
 }
 
 /* whether every machine throws the host's (HALO_H3_GRENADE_NET=0: each its own, as before) */
 static boolean h3g_net_on(void)
 {
-	return !(getenv("HALO_H3_GRENADE_NET") && !atoi(getenv("HALO_H3_GRENADE_NET")));
+	static int on = -1;
+
+	return h3g_switch("HALO_H3_GRENADE_NET", &on);
 }
 
 /* whether this machine is a network client: it throws what the host tells it, and deals none of it */
@@ -352,10 +368,10 @@ static struct h3g_spike_wave const h3g_spike_waves[H3G_MAXIMUM_WAVES] =
 
 static boolean h3g_spike_pattern(struct h3g_kind const *kind)
 {
-	char const *setting = getenv("HALO_H3_SPIKE_SPREAD");
+	static int spread = -1;
 	short w;
 
-	if ((setting && !atoi(setting)) || kind->fire || kind->wave_count != H3G_MAXIMUM_WAVES)
+	if (!h3g_switch("HALO_H3_SPIKE_SPREAD", &spread) || kind->fire || kind->wave_count != H3G_MAXIMUM_WAVES)
 		return FALSE;
 	for (w = 0; w < H3G_MAXIMUM_WAVES; w++)
 	{
