@@ -3417,6 +3417,20 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 				return TRUE;
 			}
 		}
+		/* (Firefight: an object global with no object in it - the scripts' v_sur_phantom_01..04 start as none and are set
+		only when a Phantom brings a wave, which none does here (a vehicle made for one was answered above): -1, an object
+		that does not exist. Not known before, so each wave's end waited for ever on the four dropships' health being under 0
+		and the second wave never came) */
+		if (index == NONE && object && (get16(object + 6) & 0xFF) == H3S_EXPRESSION_GLOBAL && h3_survival_state()->on)
+		{
+			float handle;
+
+			if (!evaluate(argument, &handle, 1) || handle < 0.0f)
+			{
+				*value = -1.0f;
+				return TRUE;
+			}
+		}
 		/* (STAND-IN: a machine the scripts made that this engine does not
 		make - 120's monitor_boss_device, 343 Guilty Spark's shield in the control room, tested with (< (object_get_shield
 		monitor_boss_device) 0.2) in each of the fight's three phases - answers its own stand-in shield: 1 when made and what
