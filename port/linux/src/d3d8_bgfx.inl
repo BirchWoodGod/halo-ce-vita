@@ -5018,6 +5018,204 @@ write-protected as cached textures' are (memory_watch.c): the game writing
 one converts it again, and ranges it rewrites frame after frame stream
 instead, as the OpenGL path's mirror does. */
 
+/* ---------- the vertex pool (game issue #4313)
+
+The kept ranges, and a draw's vertices past the frame's transient ones,
+used to get a vertex buffer each of their own: made at the draw and let go
+when the range was, so a busy level made and freed buffers in the middle
+of its frames, and a draw past the transient vertices made one and freed it
+at once. On a discrete GPU each of those is an allocation of video memory
+and a copy over the bus (on Apple silicon's shared memory they cost
+little, which is why the M4 never showed it). Now they are slots in a few
+large dynamic vertex buffers, made once as they fill (BG_POOL_PAGE_VERTICES
+each, up to BG_POOL_PAGES), and a range is written into its slot
+(bgfx_update_dynamic_vertex_buffer).
+
+A slot let go is not given out again for BG_POOL_FENCE_FRAMES frames: bgfx
+writes a frame's updates before any of its draws, so a slot freed and given
+to another range in the same frame would change what that frame's earlier
+draws read, and the frames after it give the GPU the time to finish with
+the frames still in flight (bgfx keeps up to three) before the slot is
+written again. Slots come in sizes a quarter of a power of two apart
+(bg_pool_class), each size with its list of free slots; a range bigger
+than a page, or one the pages have no room for, gets a buffer of its own as
+before. Off on Metal with an Apple GPU (bg_pool_on); HALO_BGFX_VERTEX_POOL=0
+turns it off anywhere, as before, and 1 on */
+#define BG_POOL_PAGE_VERTICES (128UL * 1024)
+#define BG_POOL_PAGES ((unsigned long)(BG_VERTEX_CACHE_BUDGET / (BG_POOL_PAGE_VERTICES * BG_VERTEX_BYTES)) + 2)
+#define BG_POOL_FENCE_FRAMES 4
+/* (64 vertices, then four sizes for each power of two up to the page) */
+#define BG_POOL_SMALLEST 64UL
+#define BG_POOL_CLASSES 48
+
+struct bg_pool_slot
+{
+	unsigned long page, start, size;
+	unsigned long freed_frame;
+};
+
+struct bg_pool_list
+{
+	struct bg_pool_slot *slots;
+	unsigned long count, room;
+};
+
+static struct
+{
+	int on;
+	bgfx_dynamic_vertex_buffer_handle_t pages[BG_POOL_PAGES];
+	/* each page's vertices given out from its start, and the pages made */
+	unsigned long used[BG_POOL_PAGES], page_count;
+	struct bg_pool_list free[BG_POOL_CLASSES];
+	/* the slots let go, oldest first, waiting out BG_POOL_FENCE_FRAMES */
+	struct bg_pool_list fenced;
+	unsigned long fenced_first;
+	/* since debug.gpu_stats's last line: ranges that got a buffer of their
+	own (no slot) */
+	unsigned long stat_own;
+} bg_vpool;
+
+static BOOL bg_pool_on(void)
+{
+	if (!bg_vpool.on)
+	{
+		const char *text = getenv("HALO_BGFX_VERTEX_POOL");
+		/* (Metal on Apple's own GPUs: off. Metal tracks each buffer's use,
+		so a write into a page the frame before drew from waits for that
+		frame, which on the M4 halved the frame rate; and there, with the
+		memory shared, a buffer of a range's own costs little) */
+		BOOL apple = bgfx_get_renderer_type() == BGFX_RENDERER_TYPE_METAL &&
+			bgfx_get_caps()->vendorId == BGFX_PCI_ID_APPLE;
+
+		if (text && (!strcmp(text, "0") || !strcmp(text, "1")))
+			bg_vpool.on = text[0] == '1' ? 1 : -1;
+		else
+			bg_vpool.on = apple ? -1 : 1;
+		platform_log("bgfx: the vertex pool is %s%s", bg_vpool.on > 0 ? "on" : "off",
+			text && (!strcmp(text, "0") || !strcmp(text, "1")) ? " (HALO_BGFX_VERTEX_POOL)" :
+			apple ? " (Metal on an Apple GPU: kept ranges get buffers of their own)" : "");
+	}
+	return bg_vpool.on > 0;
+}
+
+/* a range's size class and the vertices its slot holds */
+static unsigned long bg_pool_class(unsigned long count, unsigned long *size)
+{
+	unsigned long base = BG_POOL_SMALLEST, power = 0, quarter, steps;
+
+	if (count <= BG_POOL_SMALLEST)
+	{
+		*size = BG_POOL_SMALLEST;
+		return 0;
+	}
+	while (base * 2 < count)
+	{
+		base *= 2;
+		power++;
+	}
+	quarter = base / 4;
+	steps = (count - base + quarter - 1) / quarter;
+	*size = base + steps * quarter;
+	return power * 4 + steps;
+}
+
+static BOOL bg_pool_push(struct bg_pool_list *list, const struct bg_pool_slot *slot)
+{
+	if (list->count == list->room)
+	{
+		unsigned long room = list->room ? list->room * 2 : 64;
+		struct bg_pool_slot *grown = realloc(list->slots, room * sizeof(*grown));
+
+		if (!grown)
+			return FALSE;
+		list->slots = grown;
+		list->room = room;
+	}
+	list->slots[list->count++] = *slot;
+	return TRUE;
+}
+
+/* a slot for count vertices: a free one of its size (or the next sizes up),
+else the room left at a page's end, else a new page; FALSE if none */
+static BOOL bg_pool_take(unsigned long count, struct bg_pool_slot *slot)
+{
+	unsigned long size, class, page, larger;
+
+	if (!bg_pool_on() || !count || count > BG_POOL_PAGE_VERTICES)
+		return FALSE;
+	class = bg_pool_class(count, &size);
+	if (class >= BG_POOL_CLASSES)
+		return FALSE;
+	for (larger = class; larger < BG_POOL_CLASSES && larger <= class + 4; larger++)
+	{
+		struct bg_pool_list *list = &bg_vpool.free[larger];
+
+		if (list->count)
+		{
+			*slot = list->slots[--list->count];
+			return TRUE;
+		}
+	}
+	for (page = 0; page < bg_vpool.page_count; page++)
+	{
+		if (bg_vpool.used[page] + size <= BG_POOL_PAGE_VERTICES)
+			break;
+	}
+	if (page == bg_vpool.page_count)
+	{
+		bgfx_dynamic_vertex_buffer_handle_t made;
+
+		if (page >= BG_POOL_PAGES)
+			return FALSE;
+		made = bgfx_create_dynamic_vertex_buffer((uint32_t)BG_POOL_PAGE_VERTICES, &bg.layout, BGFX_BUFFER_NONE);
+		if (!BGFX_HANDLE_IS_VALID(made))
+			return FALSE;
+		bg_vpool.pages[page] = made;
+		bg_vpool.used[page] = 0;
+		bg_vpool.page_count++;
+	}
+	slot->page = page;
+	slot->start = bg_vpool.used[page];
+	slot->size = size;
+	slot->freed_frame = 0;
+	bg_vpool.used[page] += size;
+	return TRUE;
+}
+
+/* a slot let go: given out again after BG_POOL_FENCE_FRAMES (bg_pool_frame) */
+static void bg_pool_give(const struct bg_pool_slot *slot)
+{
+	struct bg_pool_slot fenced = *slot;
+
+	fenced.freed_frame = bg.frame;
+	/* (no room for the list: the slot is lost until the pool is emptied) */
+	bg_pool_push(&bg_vpool.fenced, &fenced);
+}
+
+/* at the present: the slots that have waited out the fence, free again */
+static void bg_pool_frame(void)
+{
+	struct bg_pool_list *fenced = &bg_vpool.fenced;
+	unsigned long size;
+
+	while (bg_vpool.fenced_first < fenced->count &&
+		bg.frame + 1 - fenced->slots[bg_vpool.fenced_first].freed_frame >= BG_POOL_FENCE_FRAMES)
+	{
+		struct bg_pool_slot *slot = &fenced->slots[bg_vpool.fenced_first++];
+
+		bg_pool_push(&bg_vpool.free[bg_pool_class(slot->size, &size)], slot);
+	}
+	if (bg_vpool.fenced_first == fenced->count)
+		fenced->count = bg_vpool.fenced_first = 0;
+	else if (bg_vpool.fenced_first > 4096 && bg_vpool.fenced_first * 2 > fenced->count)
+	{
+		memmove(fenced->slots, fenced->slots + bg_vpool.fenced_first,
+			(fenced->count - bg_vpool.fenced_first) * sizeof(fenced->slots[0]));
+		fenced->count -= bg_vpool.fenced_first;
+		bg_vpool.fenced_first = 0;
+	}
+}
+
 struct bg_vertex_entry
 {
 	struct bg_vertex_entry *next;
@@ -5036,6 +5234,10 @@ struct bg_vertex_entry
 	/* or, once the game has written it again, a buffer it is converted into
 	in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
 	bgfx_dynamic_vertex_buffer_handle_t dynamic;
+	/* or a slot of the pool's (dynamic is then its page, shared with other
+	ranges, and the range is converted into it in place) */
+	struct bg_pool_slot slot;
+	BOOL pooled;
 	unsigned long generation;
 	/* its streams' newest write generation, and the watch serial it was
 	found at (memory_watch_serial; 0 never) */
@@ -5129,7 +5331,13 @@ done) */
 static void bg_vertex_entry_release(struct bg_vertex_entry *entry)
 {
 	bg_vertex_unlink(entry);
-	if (BGFX_HANDLE_IS_VALID(entry->dynamic))
+	if (entry->pooled)
+	{
+		bg_pool_give(&entry->slot);
+		entry->pooled = FALSE;
+		entry->dynamic = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
+	}
+	else if (BGFX_HANDLE_IS_VALID(entry->dynamic))
 	{
 		bgfx_destroy_dynamic_vertex_buffer(entry->dynamic);
 		entry->dynamic = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
@@ -5293,7 +5501,7 @@ them: a vertex buffer, or a dynamic one in *dynamic_out; neither when they
 are to stream (outside the contiguous window, rewritten often, or no room) */
 static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shader_object *declaration,
 	unsigned short inputs, unsigned long first, unsigned long vertex_count,
-	bgfx_dynamic_vertex_buffer_handle_t *dynamic_out)
+	bgfx_dynamic_vertex_buffer_handle_t *dynamic_out, unsigned long *start_out)
 {
 	bgfx_vertex_buffer_handle_t none = BGFX_INVALID_HANDLE;
 	unsigned long previous_use;
@@ -5305,6 +5513,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 
 	inputs &= ~provided;
 	*dynamic_out = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
+	*start_out = 0;
 	memset(address, 0, sizeof(address));
 	memset(stride, 0, sizeof(stride));
 	for (index = 0; index < declaration->element_count; index++)
@@ -5424,6 +5633,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	if (!replace_variant && bg_vertex_entry_kept(entry) && generation <= entry->generation)
 	{
 		*dynamic_out = entry->dynamic;
+		*start_out = entry->pooled ? entry->slot.start : 0;
 		return entry->buffer;
 	}
 	if (bg_vertex_entry_kept(entry))
@@ -5507,13 +5717,32 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	entry->generation = generation;
 	if (BGFX_HANDLE_IS_VALID(entry->dynamic))
 	{
-		bgfx_update_dynamic_vertex_buffer(entry->dynamic, 0, memory);
+		bgfx_update_dynamic_vertex_buffer(entry->dynamic, (uint32_t)(entry->pooled ? entry->slot.start : 0), memory);
 		bg.stat_vertex_updated++;
 		bg.minute_vertex_updated++;
 		bg_vertex_map.updated++;
 		*dynamic_out = entry->dynamic;
+		*start_out = entry->pooled ? entry->slot.start : 0;
 		return none;
 	}
+	/* (a slot of the pool's, kept or written again alike: no buffer made) */
+	if (bg_pool_take(vertex_count, &entry->slot))
+	{
+		entry->pooled = TRUE;
+		entry->dynamic = bg_vpool.pages[entry->slot.page];
+		bgfx_update_dynamic_vertex_buffer(entry->dynamic, (uint32_t)entry->slot.start, memory);
+		bg_vertex_append(entry);
+		bg.vertex_cache_bytes += vertex_count * BG_VERTEX_BYTES;
+		bg.vertex_kept++;
+		bg.stat_vertex_made++;
+		bg.minute_vertex_made++;
+		bg_vertex_map.made++;
+		*dynamic_out = entry->dynamic;
+		*start_out = entry->slot.start;
+		return none;
+	}
+	if (bg_pool_on())
+		bg_vpool.stat_own++;
 	if (to_dynamic)
 	{
 		entry->dynamic = bgfx_create_dynamic_vertex_buffer_mem(memory, &bg.layout, BGFX_BUFFER_NONE);
@@ -6675,6 +6904,11 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bgfx_transient_index_buffer_t generated_indices;
 	bgfx_vertex_buffer_handle_t cached = BGFX_INVALID_HANDLE, own_vertices = BGFX_INVALID_HANDLE;
 	bgfx_dynamic_vertex_buffer_handle_t cached_dynamic = BGFX_INVALID_HANDLE;
+	/* (the first vertex in cached_dynamic, and a slot of the pool's for a
+	draw past the transient vertices: bg_pool_take) */
+	unsigned long cached_start = 0;
+	struct bg_pool_slot own_slot;
+	BOOL own_pooled = FALSE;
 	struct bg_program *drawn_program = NULL;
 	bgfx_index_buffer_handle_t own_indices = BGFX_INVALID_HANDLE;
 	float texture_scale[4][4];
@@ -6846,7 +7080,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	among it, which may read any register: all of them count) */
 	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
 		cached = bg_vertex_cache_get(declaration, h2_pass ? 0xffff : program->bg_vertex_inputs, first, vertex_count,
-			&cached_dynamic);
+			&cached_dynamic, &cached_start);
 #ifdef HALO_SHADER_PREP
 	/* (and it leaves half of the frame's uniform space and transient
 	buffers to the frame that is shown: past it, its draws are left out) */
@@ -6916,8 +7150,18 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 			memcpy(memory->data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
 		else
 			bg_vertices_convert(memory->data, declaration, first, vertex_count);
-		own_vertices = bgfx_create_vertex_buffer(memory, &bg.layout, BGFX_BUFFER_NONE);
-		starved = !BGFX_HANDLE_IS_VALID(own_vertices);
+		/* (a slot of the pool's, given back after the submit, if it has one:
+		no buffer made and freed for the draw) */
+		if (bg_pool_take(vertex_count, &own_slot))
+		{
+			own_pooled = TRUE;
+			bgfx_update_dynamic_vertex_buffer(bg_vpool.pages[own_slot.page], (uint32_t)own_slot.start, memory);
+		}
+		else
+		{
+			own_vertices = bgfx_create_vertex_buffer(memory, &bg.layout, BGFX_BUFFER_NONE);
+			starved = !BGFX_HANDLE_IS_VALID(own_vertices);
+		}
 	}
 	if (!starved && generated && bgfx_get_avail_transient_index_buffer((uint32_t)generated, false) < generated)
 	{
@@ -6927,7 +7171,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		own_indices = bgfx_create_index_buffer(memory, BGFX_BUFFER_NONE);
 		starved = !BGFX_HANDLE_IS_VALID(own_indices);
 	}
-	if (BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices) || (starved && !past_cap))
+	if (own_pooled || BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices) || (starved && !past_cap))
 	{
 		static BOOL logged;
 
@@ -6947,13 +7191,15 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		logged = TRUE;
 		if (BGFX_HANDLE_IS_VALID(own_vertices))
 			bgfx_destroy_vertex_buffer(own_vertices);
+		if (own_pooled)
+			bg_pool_give(&own_slot);
 		draw_list_skip("no buffer");
 		bg.stat_starved++;
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
 		return;
 	}
-	if (BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices))
+	if (own_pooled || BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices))
 		bg.stat_overflow++;
 	bg.uniform_bytes += uniform_bytes;
 	bg.transient_bytes += transient_need;
@@ -6968,8 +7214,13 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else if (BGFX_HANDLE_IS_VALID(cached_dynamic))
 	{
-		bgfx_set_dynamic_vertex_buffer(0, cached_dynamic, 0, (uint32_t)vertex_count);
+		bgfx_set_dynamic_vertex_buffer(0, cached_dynamic, (uint32_t)cached_start, (uint32_t)vertex_count);
 		bg.stat_cached_vertices += vertex_count;
+	}
+	else if (own_pooled)
+	{
+		bgfx_set_dynamic_vertex_buffer(0, bg_vpool.pages[own_slot.page], (uint32_t)own_slot.start, (uint32_t)vertex_count);
+		bg.stat_streamed_vertices += vertex_count;
 	}
 	else if (BGFX_HANDLE_IS_VALID(own_vertices))
 	{
@@ -7085,7 +7336,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
 			declaration->packed_mask, state, stencil, back_stencil);
 #endif
-	/* (bgfx lets them go once the frame that drew from them is done) */
+	/* (bgfx lets them go once the frame that drew from them is done; the
+	pool's slot waits out its fence) */
+	if (own_pooled)
+		bg_pool_give(&own_slot);
 	if (BGFX_HANDLE_IS_VALID(own_vertices))
 		bgfx_destroy_vertex_buffer(own_vertices);
 	if (BGFX_HANDLE_IS_VALID(own_indices))
@@ -10907,13 +11161,14 @@ static void bg_present(void)
 			"GPU %.2f ms, frame %.2f ms; %lu visibility tests, %lu seen, %lu waited; in bgfx_frame %.2f ms; vertices %lu cached, %lu streamed, "
 			"cache %lu MB, %lu ranges kept (%lu made, %lu let go, %lu converted again in place), %u vertex buffers, "
 			"%u dynamic; %lu pipelines since the map's first frame; vertex and index buffers %lu made, %lu let go "
-			"(in %lu frames, at most %lu in one)", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
+			"(in %lu frames, at most %lu in one); vertex pool %lu pages, %lu ranges past it", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
 			(unsigned)bg.present_view + 1, bg.uniform_bytes / 1024, gpu, cpu, bg.stat_tests / 60, bg.stat_seen / 60,
 			bg.stat_waited / 60, bg.stat_frame_wait * 1000.0 / 60.0, bg.stat_cached_vertices / 60,
 			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20, bg.vertex_kept, bg.stat_vertex_made,
 			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
 			(unsigned)stats->numDynamicVertexBuffers, bg.pipelines_made - bg.pipelines_at_map, bg_churn.made,
-			bg_churn.freed, bg_churn.frames_with, bg_churn.peak);
+			bg_churn.freed, bg_churn.frames_with, bg_churn.peak, bg_vpool.page_count, bg_vpool.stat_own);
+		bg_vpool.stat_own = 0;
 		bg_churn.made = bg_churn.freed = bg_churn.frames_with = bg_churn.peak = 0;
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
@@ -10934,6 +11189,7 @@ static void bg_present(void)
 	/* the next frame's */
 	bg.vertex_now = stats_seconds();
 	bg.vertex_evictions = 0;
+	bg_pool_frame();
 	if (bg.frame % 60 == 0)
 		bg_vertex_cache_trim();
 	bg.frame++;
