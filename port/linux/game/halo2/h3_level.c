@@ -32347,6 +32347,32 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
 		result.bitmap_bytes / 1024, result.lightmap_bytes / 1024, direct.end / 1024, direct.range_count, direct.kept_bytes / 1024,
 		kept.bytes / 1024, kept.count, direct.spilled_bytes / 1024);
+	/* (debug, HALO_H3_MAKE_HASH=1) the make's output as one number: its
+	header, its tags and the whole virtual file, so that two builds - or the
+	tag reads in place and through the blocks, HALO_H3_MAPPED_TAGS - can be
+	shown to make the same level byte for byte */
+	if (getenv("HALO_H3_MAKE_HASH") && atoi(getenv("HALO_H3_MAKE_HASH")))
+	{
+		unsigned long long hash = 14695981039346656037ULL;
+		unsigned long at, end = direct.end, i;
+		unsigned char *chunk = malloc(1UL << 20);
+
+		for (i = 0; i < CACHE_HEADER_SIZE; i++)
+			hash = (hash ^ made_header[i]) * 1099511628211ULL;
+		for (i = 0; i < (unsigned long)result.tag_bytes && i < room; i++)
+			hash = (hash ^ tags[i]) * 1099511628211ULL;
+		for (at = 0; chunk && at < end; at += 1UL << 20)
+		{
+			unsigned long n = end - at < (1UL << 20) ? end - at : (1UL << 20);
+
+			h3_level_direct_read(at, n, chunk);
+			for (i = 0; i < n; i++)
+				hash = (hash ^ chunk[i]) * 1099511628211ULL;
+		}
+		free(chunk);
+		platform_log("h3 level: %s: the make's output hash %016llx (the header, %ld KB of tags, %lu KB of the virtual file)", name, hash,
+			result.tag_bytes / 1024, end / 1024);
+	}
 	/* (the loading screen's next step: the tags loaded into the tag cache) */
 	h3_load_step("tags", 0.0f, h3_load_make_done() + 0.01f, 200.0f);
 	return TRUE;

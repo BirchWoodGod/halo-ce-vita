@@ -754,6 +754,9 @@ H3_ALIGN static void section_map(struct h3_cache *cache, char const *path)
 	}
 	cache->section = cache->section_map.data;
 	cache->in_place = in_place_wanted();
+	if (getenv("HALO_H3_DEBUG"))
+		platform_log("h3 cache: %s: its tag section mapped in place (%lu KB)%s", cache->name, cache->map.section_size[2] / 1024,
+			cache->in_place ? "" : ", read through the blocks (HALO_H3_MAPPED_TAGS=0)");
 }
 
 /* (h3_cache_open, an MCC map, its index read) the tag table over the
