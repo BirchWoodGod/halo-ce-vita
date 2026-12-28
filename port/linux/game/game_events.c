@@ -583,6 +583,16 @@ static void begin_game(long tick)
 	csmemset(game_events.players, 0, sizeof(game_events.players));
 	for (index = 0; index < MAXIMUM_TRACKED; index++)
 		game_events.players[index].slot = EVENT_LOG_NONE;
+	/* (the dedicated server's minute starts over with the game: its frames
+	were measured only while a game was recorded, so the first frame of this
+	one was measured from the last of the one before, and after hours empty
+	that gap was the slowest frame, past an int as hundredths, and Delta Stats
+	refused the whole game; game issue #4390) */
+	game_events.health_time = 0;
+	game_events.frame_time = 0;
+	game_events.frames = 0;
+	game_events.frame_sum = 0.0;
+	game_events.frame_most = 0.0;
 	game_events.recording = TRUE;
 	game_events.map_info_done = FALSE;
 	/* (and its file's hash begun, for the batch's map facts) */
