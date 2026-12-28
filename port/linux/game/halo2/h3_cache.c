@@ -35,6 +35,7 @@ tag fields 0): they are opened for their pages only.
 /* ---------- headers */
 
 #include "h3_cache.h"
+#include "h3_tags.h"
 #include "h3_x360.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
@@ -160,6 +161,16 @@ struct h3_cache
 	long string_set_count;
 
 	/* the tag section's blocks read so far */
+	/* (h3_tags.h) the tag section in place - MCC's mapped from the file,
+	the 360's its translation - and its tag table; in_place: the reads
+	below are served from it (HALO_H3_MAPPED_TAGS=0: from the blocks, as
+	before, to compare) */
+	struct native_file_map section_map;
+	struct native_tags tags;
+	boolean tags_ready;
+	boolean in_place;
+	unsigned char const *section;
+
 	struct h3_block
 	{
 		unsigned long index;   /* the block's number + 1, 0 empty */
@@ -233,6 +244,10 @@ H3_ALIGN static struct h3_access *access_of(struct h3_cache *cache, long page);
 H3_ALIGN static void kept_let_go_all(struct h3_cache *cache);
 H3_ALIGN static void access_add(struct h3_cache *cache, struct h3_access *a, unsigned long out, unsigned long in, int bits,
 	unsigned char const *circle, unsigned long circle_at);
+
+H3_ALIGN static void section_map(struct h3_cache *cache, char const *path);
+H3_ALIGN static void tags_table_mcc(struct h3_cache *cache, long group_count, unsigned long groups, unsigned long instances);
+H3_ALIGN static void tags_table_x360(struct h3_cache *cache, unsigned char const *header);
 
 H3_ALIGN static unsigned long le32(unsigned char const *p)
 {
@@ -650,8 +665,10 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	cache->tag_addresses = cache->x.tag_addresses;
 	cache->x.tag_groups = NULL;
 	cache->x.tag_addresses = NULL;
+	tags_table_x360(cache, header);
 	/* (the tag section's bounds are the translation's from here) */
 	cache->map.section_size[2] = cache->x.size;
+	cache->section = cache->x.data;
 
 	/* the names (count, data, size, offsets at 0x2B4) */
 	{
@@ -711,6 +728,149 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	return TRUE;
 }
 
+/* (h3_tags.h) whether the tag reads are served from the section in place:
+HALO_H3_MAPPED_TAGS=0 reads MCC's through the blocks instead, as before (the
+same bytes: to compare the two) */
+H3_ALIGN static boolean in_place_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_MAPPED_TAGS");
+
+	return !(setting && setting[0] && !atoi(setting));
+}
+
+/* (an MCC map) its tag section mapped in place from the file at path */
+H3_ALIGN static void section_map(struct h3_cache *cache, char const *path)
+{
+	if (!native_file_mapping_available() ||
+		!native_file_map_open(&cache->section_map, path, cache->map.section_offset[2], cache->map.section_size[2], TRUE))
+	{
+		return;
+	}
+	if (!cache->section_map.mapped)
+	{
+		/* (no mapping here: the blocks, as before, rather than a second copy) */
+		native_file_map_close(&cache->section_map);
+		return;
+	}
+	cache->section = cache->section_map.data;
+	cache->in_place = in_place_wanted();
+}
+
+/* (h3_cache_open, an MCC map, its index read) the tag table over the
+section in place: each tag's groups (the group table's three tags: its
+own, its parent's, its parent's parent), salt and definition. Halo 3's
+engine reads its tags the same way (Aaron Summers' Halo 3 decomp, commit
+f0728e3, tu/blamlibxbox/cache_files.cpp: tag_instance_try_and_get,
+tag_try_and_get_unsafe; include/tag_files/tag_types.h: cache_file_tag_instance
+and cache_file_tag_group) */
+H3_ALIGN static void tags_table_mcc(struct h3_cache *cache, long group_count, unsigned long groups, unsigned long instances)
+{
+	struct native_tag_pointer_rule rule;
+	long i;
+
+	if (!cache->section)
+		return;
+	rule.virtual_base = cache->virtual_base;
+	rule.shift = 2;
+	if (!native_tags_begin(&cache->tags, cache->section, cache->map.section_size[2], &rule, cache->tag_count))
+		return;
+	for (i = 0; i < cache->tag_count; i++)
+	{
+		struct native_tag_instance *instance = &cache->tags.instances[i];
+		unsigned char const *t = native_tag_bytes(&cache->tags, instances + 8 * (unsigned long)i, 8);
+		unsigned char const *g;
+		unsigned short group;
+
+		if (!t)
+			goto failed;
+		group = (unsigned short)(t[0] | (t[1] << 8));
+		instance->salt = (unsigned short)(t[2] | (t[3] << 8));
+		if (group == 0xFFFF || (long)group >= group_count || !(g = native_tag_bytes(&cache->tags, groups + 16 * (unsigned long)group, 16)))
+			continue;
+		instance->group_index = group;
+		instance->group_tags[0] = le32(g);
+		instance->group_tags[1] = le32(g + 4);
+		instance->group_tags[2] = le32(g + 8);
+		instance->offset = cache->tag_addresses[i] ? cache->tag_addresses[i] : NATIVE_TAG_NO_OFFSET;
+	}
+	cache->tags_ready = TRUE;
+	return;
+
+failed:
+	native_tags_end(&cache->tags);
+}
+
+/* (open_x360, the section translated) the tag table over the translation:
+the groups and salts from the 360 file's own index (big-endian: the
+group table 16 bytes a group, the tags 8 a tag), the definitions where the
+translation put them; the lightmap BSPs made from the sLdT tags (past the
+map's own tags) of the group 'Lbsp' alone, salt 0 as the translation's
+references to them name them */
+H3_ALIGN static void tags_table_x360(struct h3_cache *cache, unsigned char const *header)
+{
+	unsigned long base = be32(header + 0x2E8), index = be32(header + 0x10);
+	unsigned long size = cache->map.section_size[2], offset = cache->map.section_offset[2];
+	unsigned char head[16], *groups = NULL, *instances = NULL;
+	long group_count, count, i;
+	unsigned long groups_at, instances_at;
+	struct native_tag_pointer_rule rule;
+
+	rule.virtual_base = 0;
+	rule.shift = 2;
+	if (!cache->x.data || index < base || index - base > size - 16 ||
+		!file_read_at(cache->map.file, offset + (index - base), head, 16))
+	{
+		return;
+	}
+	group_count = (long)be32(head);
+	count = (long)be32(head + 8);
+	groups_at = be32(head + 4) - base;
+	instances_at = be32(head + 0xC) - base;
+	if (group_count <= 0 || group_count > 0x400 || count != cache->x.map_tag_count || be32(head + 4) < base || be32(head + 0xC) < base ||
+		groups_at > size || 16UL * (unsigned long)group_count > size - groups_at ||
+		instances_at > size || 8UL * (unsigned long)count > size - instances_at)
+	{
+		return;
+	}
+	groups = malloc(16UL * (unsigned long)group_count);
+	instances = malloc(8UL * (unsigned long)count);
+	if (!groups || !instances || !file_read_at(cache->map.file, offset + groups_at, groups, 16UL * (unsigned long)group_count) ||
+		!file_read_at(cache->map.file, offset + instances_at, instances, 8UL * (unsigned long)count) ||
+		!native_tags_begin(&cache->tags, cache->x.data, cache->x.size, &rule, cache->tag_count))
+	{
+		free(groups);
+		free(instances);
+		return;
+	}
+	for (i = 0; i < cache->tag_count; i++)
+	{
+		struct native_tag_instance *instance = &cache->tags.instances[i];
+
+		if (i < count)
+		{
+			unsigned char const *t = instances + 8 * i;
+			unsigned short group = (unsigned short)((t[0] << 8) | t[1]);
+
+			instance->salt = (unsigned short)((t[2] << 8) | t[3]);
+			if (group == 0xFFFF || (long)group >= group_count)
+				continue;
+			instance->group_index = group;
+			instance->group_tags[0] = be32(groups + 16 * group);
+			instance->group_tags[1] = be32(groups + 16 * group + 4);
+			instance->group_tags[2] = be32(groups + 16 * group + 8);
+		}
+		else
+		{
+			instance->salt = 0;
+			instance->group_tags[0] = cache->tag_groups[i];
+		}
+		instance->offset = cache->tag_addresses[i] ? cache->tag_addresses[i] : NATIVE_TAG_NO_OFFSET;
+	}
+	free(groups);
+	free(instances);
+	cache->tags_ready = TRUE;
+}
+
 /* ---------- public code */
 
 H3_ALIGN boolean h3_cache_file_is_halo3(char const *path)
@@ -761,6 +921,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	memcpy(cache->name, header + 0xC0, 31);
 	memcpy(cache->scenario, header + 0xE0, sizeof(cache->scenario) - 1);
 	cache->virtual_base = le64(header + 0x2E0);
+	section_map(cache, path);
 	index = (unsigned long)(le64(header + 0x2E8) - cache->virtual_base);
 	debug_mask = cache->map.masks[0];
 
@@ -816,6 +977,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 		if (cache->tag_addresses[i] == 0xFFFFFFFFUL)
 			cache->tag_addresses[i] = 0;
 	}
+	tags_table_mcc(cache, group_count, (unsigned long)(groups_va - cache->virtual_base), (unsigned long)(tags_va - cache->virtual_base));
 
 	/* the names */
 	{
@@ -953,6 +1115,14 @@ resources:
 			cache->resource_type_count = count < 16 ? count : 16;
 		}
 	}
+	/* (the table's names: the cache's own) */
+	if (cache->tags_ready)
+	{
+		cache->tags.names = cache->names;
+		cache->tags.names_size = cache->names_size;
+		cache->tags.name_offsets = cache->name_offsets;
+		cache->tags.name_count = cache->name_offsets ? cache->tag_count : 0;
+	}
 	free(group_tags);
 	free(header);
 
@@ -973,6 +1143,8 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 	if (!cache)
 		return;
 	kept_let_go_all(cache);
+	native_tags_end(&cache->tags);
+	native_file_map_close(&cache->section_map);
 	file_close(&cache->map);
 	for (i = 0; i < H3_MAXIMUM_SHARED; i++)
 		file_close(&cache->shared[i]);
@@ -1021,6 +1193,7 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 		cache->scratch[i] = NULL;
 		cache->scratch_size[i] = 0;
 	}
+	native_file_map_release(&cache->section_map);
 	kept_let_go_all(cache);
 }
 
@@ -1100,6 +1273,11 @@ H3_ALIGN boolean h3_cache_read(struct h3_cache *cache, unsigned long address, un
 		memcpy(o, cache->x.data + address, size);
 		return TRUE;
 	}
+	if (cache->in_place)
+	{
+		memcpy(o, cache->section + address, size);
+		return TRUE;
+	}
 	while (size)
 	{
 		unsigned long block = address / H3_BLOCK_SIZE, within = address % H3_BLOCK_SIZE;
@@ -1124,6 +1302,14 @@ H3_ALIGN void const *h3_cache_at(struct h3_cache *cache, unsigned long address, 
 
 	if (size > H3_CACHE_AT_MAXIMUM)
 		return NULL;
+	/* (the section in place: the bytes where they lie, good until the
+	cache is closed) */
+	if (cache->in_place || cache->x360)
+	{
+		if (!cache->section || address > cache->map.section_size[2] || size > cache->map.section_size[2] - address)
+			return NULL;
+		return cache->section + address;
+	}
 	if (cache->scratch_size[slot] < size || !cache->scratch[slot])
 	{
 		unsigned long want = size < 256 ? 256 : size;
@@ -1144,6 +1330,12 @@ H3_ALIGN void const *h3_cache_at(struct h3_cache *cache, unsigned long address, 
 H3_ALIGN unsigned long h3_cache_read32(struct h3_cache *cache, unsigned long address)
 {
 	unsigned char b[4];
+
+	if ((cache->in_place || cache->x360) && cache->section && address <= cache->map.section_size[2] &&
+		cache->map.section_size[2] - address >= 4)
+	{
+		return le32(cache->section + address);
+	}
 
 	return h3_cache_read(cache, address, 4, b) ? le32(b) : 0;
 }
@@ -2179,4 +2371,14 @@ H3_ALIGN char const *h3_cache_locale_text_at(struct h3_cache *cache, long index,
 	if (string_id)
 		*string_id = cache->locale_ids[index];
 	return cache->locale_data + cache->locale_offsets[index];
+}
+
+H3_ALIGN struct native_tags *h3_cache_tags(struct h3_cache *cache)
+{
+	return cache && cache->tags_ready ? &cache->tags : NULL;
+}
+
+H3_ALIGN boolean h3_cache_in_place(struct h3_cache const *cache)
+{
+	return cache && (cache->in_place || (cache->x360 && cache->section));
 }
