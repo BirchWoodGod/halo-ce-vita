@@ -145,6 +145,24 @@ static void forge_menu_asks_run(
 		case _forge_menu_ask_clear_ai:
 			forge_ai_clear(first != 0);
 			break;
+		case _forge_menu_ask_prefab_save:
+			forge_prefab_save(file);
+			break;
+		case _forge_menu_ask_prefab_place:
+			forge_prefab_place(file);
+			break;
+		case _forge_menu_ask_prefab_delete:
+			forge_prefab_delete(file);
+			break;
+		case _forge_menu_ask_option:
+			/* (first: 0 the map's barriers switched, 1 the lobby camera set from this view, 2 cleared) */
+			if (first == 0)
+				forge_options_barriers_set(!forge_options.barriers_off);
+			else if (first == 1)
+				forge_options_camera_here();
+			else
+				forge_options_camera_put(NULL, 0.f, 0.f);
+			break;
 		case _forge_menu_ask_end_game:
 			platform_log("forge: the menu's END GAME: to the main menu");
 			main_goto_main_menu();
@@ -184,6 +202,9 @@ void forge_menu_view_get(
 		forge_properties_target() != NULL || forge_properties_spawn() != NULL;
 	view->map_index = forge_menu_map();
 	view->objects = forge_objects_counted();
+	view->selected = forge_select_enabled() ? forge_globals.select.count : 0;
+	view->barriers_off = forge_options.barriers_off;
+	view->lobby_camera = forge_options.camera_set;
 	view->ai_alive = forge_ai_alive();
 	view->ai_dead = forge_ai_dead_only();
 	view->ai_waiting = forge_globals.ai_waiting_count;
@@ -273,9 +294,10 @@ static short forge_property_base_count(
 	/* (an effect's or a decal's two: forge_effects.inc) */
 	if (properties.effect)
 		return forge_effect_property_count();
-	/* (a volume's eight: forge_volumes.inc) */
+	/* (a volume's eight, and a garbage volume's five kinds after them: forge_volumes.inc) */
 	if (properties.volume)
-		return _forge_property_physics + 1;
+		return (short)(_forge_property_physics + 1 + (properties.spawn_kind == _forge_spawn_volume_garbage ?
+			FORGE_FILE_GARBAGE_KINDS - 1 : 0));
 	/* (a marker's: team, game type, kind, yaw) */
 	if (properties.spawn)
 		return 4;

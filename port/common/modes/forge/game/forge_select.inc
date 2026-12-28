@@ -581,7 +581,10 @@ static void forge_select_copy(
 			struct forge_transform transform;
 
 			forge_transform_get(objects[index], &transform);
+			/* (with the original's properties: the host makes the copy with them) */
+			forge_net_ask_properties = forge_placed_of_object(objects[index]);
 			forge_net_client_ask_copy(object_get(objects[index])->definition_index, &transform, objects[index] != target_index);
+			forge_net_ask_properties = NULL;
 		}
 		forge_undo_group_end();
 		forge_notice("Copying %d objects", count);

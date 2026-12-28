@@ -235,7 +235,7 @@ static boolean forge_marker_kind_room(
 				kind == _forge_spawn_effect ? FORGE_FILE_MAXIMUM_EFFECTS : FORGE_FILE_MAXIMUM_DECALS);
 		return FALSE;
 	}
-	if (kind >= _forge_spawn_volume_kill && kind <= _forge_spawn_volume_gravity &&
+	if (kind >= _forge_spawn_volume_kill && kind <= FORGE_LAST_VOLUME_KIND &&
 		forge_volumes_count() >= FORGE_FILE_MAXIMUM_VOLUMES)
 	{
 		if (notice)
@@ -333,7 +333,7 @@ static struct forge_spawn *forge_spawn_add(
 	boolean teleporter = kind == _forge_spawn_teleporter_sender || kind == _forge_spawn_teleporter_receiver;
 	boolean objective = kind >= _forge_spawn_flag && kind <= FORGE_LAST_OBJECTIVE_KIND;
 	boolean ai_marker = kind == _forge_spawn_ai_route || kind == _forge_spawn_ai_area;
-	boolean volume = kind >= _forge_spawn_volume_kill && kind <= _forge_spawn_volume_gravity;
+	boolean volume = kind >= _forge_spawn_volume_kill && kind <= FORGE_LAST_VOLUME_KIND;
 	boolean effect = kind == _forge_spawn_effect || kind == _forge_spawn_decal;
 
 	if (forge_globals.spawn_count < 0 || forge_globals.spawn_count >= FORGE_SPAWN_TABLE ||
@@ -547,9 +547,9 @@ static void forge_spawns_from_layout(
 	}
 	if (volumes)
 	{
-		platform_log("forge: layout \"%s\": %d volumes (%d kill, %d damage, %d gravity)", layout->title, volumes,
+		platform_log("forge: layout \"%s\": %d volumes (%d kill, %d damage, %d gravity, %d garbage)", layout->title, volumes,
 			forge_spawns_of_kind(_forge_spawn_volume_kill), forge_spawns_of_kind(_forge_spawn_volume_damage),
-			forge_spawns_of_kind(_forge_spawn_volume_gravity));
+			forge_spawns_of_kind(_forge_spawn_volume_gravity), forge_spawns_of_kind(_forge_spawn_volume_garbage));
 	}
 	if (effects)
 	{

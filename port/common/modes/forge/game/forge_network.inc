@@ -74,6 +74,16 @@ that asked its words at 4 (60 bytes). A client's asking to place, move or delete
 holds at 59 its group (0 none; forge_select.inc: a selection's askings, kept as one
 step of the host's history) and, to place, at 60 whether the copy is to be selected
 rather than held (1), which the host's FORGE_NET_HOLD answers with at 59.
+A client's asking to place may hold the object's properties too (61 set to 1): its team at 3, its record flags at
+58 (placed at start, physics), its respawn seconds at 56 (16 bits), its Halo 3 symmetry at 62 and spare clips at 63 -
+a copy's original's, a prefab's record's. A client says what it holds (FORGE_NET_ASK_HOLD, the object as its other
+askings name it) when it takes it and every second while it carries it: the host keeps that object where it is,
+at rest, until the client's asking to move it comes or nothing has been said of it for FORGE_NET_HELD_MS. The
+layout's options (FORGE_NET_OPTIONS, the host's word; forge_options.inc) hold at 59 whether the map's barriers are
+off, at 58 whether the lobby camera is set, its place at 20 (3 floats), its yaw at 32 and pitch at 36; a client's
+asking about one (FORGE_NET_ASK_OPTION) holds at 59 which (1 the barriers, at 60 off or on; 2 the camera set, as
+the host's; 3 the camera cleared). A marker placed for a client is handed to it as an object is (FORGE_NET_HOLD
+with the marker flag, its id at 12).
 The Forge game's entry (FORGE_NET_GAME) holds at 4 the map's short name's
 hash, at 20 the Halo 3 budget, at 12 the host's layout count and at 28 the
 hash of the map variant file the host plays (0 none: h3_map_variant_net.c,
@@ -110,6 +120,8 @@ enum
 	FORGE_NET_MARKER = 0x0A,
 	FORGE_NET_MARKER_GONE = 0x0B,
 	FORGE_NET_NOTICE = 0x0C,
+	/* (the host's word) the layout's options */
+	FORGE_NET_OPTIONS = 0x0D,
 	/* a client's asking */
 	FORGE_NET_ASK_PLACE = 0x21,
 	FORGE_NET_ASK_MOVE = 0x22,
@@ -120,6 +132,14 @@ enum
 	FORGE_NET_ASK_MARKER_PLACE = 0x27,
 	FORGE_NET_ASK_MARKER_MOVE = 0x28,
 	FORGE_NET_ASK_MARKER_DELETE = 0x29,
+	/* a client says what it holds; asks about a layout option */
+	FORGE_NET_ASK_HOLD = 0x2A,
+	FORGE_NET_ASK_OPTION = 0x2B,
+	/* (the host) how many objects the clients hold at once; how long one is kept with nothing said of it; (a client)
+	how often it says what it holds */
+	FORGE_NET_HELD_MOST = 64,
+	FORGE_NET_HELD_MS = 4000,
+	FORGE_NET_HOLD_SAY_MS = 1000,
 	/* (the map variant's entries, 0x30 to 0x32, ride the lobby: halo2/h3_map_variant_net.c) */
 
 	FORGE_NET_SHARED_INDEX = 1 << 0,
@@ -166,6 +186,27 @@ struct forge_net_marker_sent
 	unsigned char volume[6];
 	unsigned char symmetry;
 	boolean seen;
+};
+
+/* (the host) an object a client holds: kept where it was taken until that machine lets it go */
+/* (the host) a machine's group being asked for: which (0 none), the host's own undo group it is, the objects placed
+for it so far and whether one of it was refused - a group is placed whole or not at all */
+#define FORGE_NET_GROUP_MACHINES 16
+struct forge_net_group
+{
+	unsigned char asked;
+	unsigned short undo;
+	long placed[FORGE_FILE_MAXIMUM_PREFAB_RECORDS];
+	short placed_count;
+	boolean failed;
+};
+
+struct forge_net_held
+{
+	long object_index;
+	long machine_index;
+	struct forge_transform at;
+	unsigned long said;
 };
 
 /* one of the map's own objects deleted (the host's) */
@@ -233,16 +274,32 @@ static struct
 	short marker_count;
 	boolean asking;
 	long asker;
-	/* (a client) the group its askings are marked with now (0 none), the last; (the host) the last group asked for,
-	by which machine, and the host's own undo group it is */
+	/* (a client) the group its askings are marked with now (0 none), the last; (the host) each machine's group
+	being asked for */
 	unsigned char client_group;
 	unsigned char client_group_last;
-	long group_machine;
-	unsigned char group_asked;
-	unsigned short group_undo;
+	struct forge_net_group groups[FORGE_NET_GROUP_MACHINES];
+	/* (the host) the group of the asking being done (forge_net_host_asked), NULL outside one */
+	struct forge_net_group *group;
+	/* (the host) the objects the clients hold; (a client) when it last said what it holds, and of which object;
+	the marker the host handed it */
+	struct forge_net_held held[FORGE_NET_HELD_MOST];
+	short held_count;
+	unsigned long hold_said;
+	long hold_said_object;
+	long hold_marker_id;
+	unsigned long hold_marker_since;
+	/* (the host) the layout's options as told */
+	boolean options_told;
+	boolean told_barriers_off;
+	boolean told_camera_set;
+	real_point3d told_camera_position;
+	real told_camera_yaw;
+	real told_camera_pitch;
 } forge_net;
 
 static void forge_net_host_look_markers(struct forge_net_out *out);
+static unsigned char *forge_net_ask_entry(struct forge_net_out *out, unsigned char operation, long object_index);
 boolean h3_map_variant_net_heard(unsigned long *hash);
 unsigned long h3_map_variant_net_told_hash(void);
 char const *config_string(char const *name);
@@ -579,6 +636,143 @@ static void forge_net_map_taken(
 }
 
 /* (the host, every few ticks) what changed of the layout since it was last told, told to every client */
+/* (the host) the layout's options as an entry */
+static void forge_net_put_options(struct forge_net_out *out)
+{
+	unsigned char *entry = forge_net_out_entry(out, FORGE_NET_OPTIONS);
+
+	entry[59] = (unsigned char)(forge_options.barriers_off ? 1 : 0);
+	entry[58] = (unsigned char)(forge_options.camera_set ? 1 : 0);
+	forge_net_put_real(entry + 20, forge_options.camera_position.x);
+	forge_net_put_real(entry + 24, forge_options.camera_position.y);
+	forge_net_put_real(entry + 28, forge_options.camera_position.z);
+	forge_net_put_real(entry + 32, forge_options.camera_yaw);
+	forge_net_put_real(entry + 36, forge_options.camera_pitch);
+}
+
+/* (the host) an object a client holds: which entry; NONE */
+static short forge_net_held_find(long object_index)
+{
+	short index;
+
+	for (index = 0; index < forge_net.held_count; index++)
+		if (forge_net.held[index].object_index == object_index)
+			return index;
+	return NONE;
+}
+
+static boolean forge_net_held_by_client(
+	long object_index)
+{
+	return forge_net_host() && object_index != NONE && forge_net_held_find(object_index) != NONE;
+}
+
+/* (the host) an object held by a client's monitor from now, or still: kept where it is */
+static void forge_net_held_add(long object_index, long machine_index)
+{
+	short index = forge_net_held_find(object_index);
+
+	if (!forge_object_alive(object_index))
+		return;
+	if (index == NONE)
+	{
+		if (forge_net.held_count >= FORGE_NET_HELD_MOST)
+			return;
+		index = forge_net.held_count++;
+		forge_net.held[index].object_index = object_index;
+		forge_transform_get(object_index, &forge_net.held[index].at);
+		platform_log("forge: network: machine %ld holds object %ld (%s): kept at %.2f %.2f %.2f until it lets go", machine_index,
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index), forge_tag_leaf(object_get(object_index)->definition_index),
+			forge_net.held[index].at.position.x, forge_net.held[index].at.position.y, forge_net.held[index].at.position.z);
+	}
+	forge_net.held[index].machine_index = machine_index;
+	forge_net.held[index].said = system_milliseconds();
+}
+
+/* (the host) an object no longer held by a client (let go, deleted): its physics its own again */
+static void forge_net_held_remove(long object_index)
+{
+	short index = forge_net_held_find(object_index);
+
+	if (index != NONE)
+		forge_net.held[index] = forge_net.held[--forge_net.held_count];
+}
+
+/* (the host, each tick) what the clients hold kept where it was taken, at rest: a weapon a client placed in the
+air no longer falls on the host while that client carries it. One nothing has been said of for FORGE_NET_HELD_MS
+(the client left, or let go without a word) is let go where it is */
+static void forge_net_held_tick(
+	void)
+{
+	unsigned long now = system_milliseconds();
+	short index;
+
+	for (index = 0; index < forge_net.held_count;)
+	{
+		struct forge_net_held *held = &forge_net.held[index];
+		struct object_datum *object = forge_object_alive(held->object_index) ? object_get(held->object_index) : NULL;
+
+		if (!object || now - held->said > FORGE_NET_HELD_MS)
+		{
+			if (object)
+			{
+				SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+				platform_log("forge: network: object %ld no longer held by machine %ld (nothing said of it for %d ms)",
+					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(held->object_index), held->machine_index, FORGE_NET_HELD_MS);
+			}
+			*held = forge_net.held[--forge_net.held_count];
+			continue;
+		}
+		if (object->object.parent_object_index == NONE)
+		{
+			object_set_position(held->object_index, &held->at.position, &held->at.forward, &held->at.up);
+			object->object.translational_velocity = *global_zero_vector3d;
+			object->object.angular_velocity = *global_zero_vector3d;
+		}
+		index++;
+	}
+}
+
+/* (the host) the group being asked: one of it refused, every object placed for it so far taken away again, and
+the rest of it refused without a word */
+static void forge_net_group_fail(
+	void)
+{
+	struct forge_net_group *group = forge_net.group;
+	long ids[FORGE_FILE_MAXIMUM_PREFAB_RECORDS];
+	short count = 0;
+	short index;
+
+	if (!group)
+		return;
+	group->failed = TRUE;
+	/* (their placings out of the history first: by their ids, while the layout still has them) */
+	for (index = 0; index < group->placed_count; index++)
+	{
+		struct forge_placed const *placed = forge_placed_of_object(group->placed[index]);
+
+		if (placed)
+			ids[count++] = placed->id;
+	}
+	forge_undo_forget(ids, count);
+	for (index = 0; index < group->placed_count; index++)
+	{
+		long object_index = group->placed[index];
+
+		if (!forge_object_alive(object_index))
+			continue;
+		forge_net_held_remove(object_index);
+		forge_placed_forget_object(object_index);
+		object_delete(object_index);
+		forge_globals.spawned_count--;
+	}
+	if (group->placed_count)
+		platform_log("forge: network: the group's %d objects placed so far taken away again (a group is placed whole or not at all)",
+			group->placed_count);
+	group->placed_count = 0;
+	forge_placed_update();
+}
+
 static void forge_net_host_look(
 	void)
 {
@@ -685,6 +879,23 @@ static void forge_net_host_look(
 			forge_net.kind_reserved[index] = forge_halo3_run.reserved[index];
 			forge_net_put_kind(&out, index);
 		}
+	}
+	/* (the layout's options, when they change) */
+	if (!forge_net.options_told || forge_net.told_barriers_off != forge_options.barriers_off ||
+		forge_net.told_camera_set != forge_options.camera_set ||
+		(forge_options.camera_set && (forge_net.told_camera_yaw != forge_options.camera_yaw ||
+			forge_net.told_camera_pitch != forge_options.camera_pitch ||
+			forge_net.told_camera_position.x != forge_options.camera_position.x ||
+			forge_net.told_camera_position.y != forge_options.camera_position.y ||
+			forge_net.told_camera_position.z != forge_options.camera_position.z)))
+	{
+		forge_net.options_told = TRUE;
+		forge_net.told_barriers_off = forge_options.barriers_off;
+		forge_net.told_camera_set = forge_options.camera_set;
+		forge_net.told_camera_position = forge_options.camera_position;
+		forge_net.told_camera_yaw = forge_options.camera_yaw;
+		forge_net.told_camera_pitch = forge_options.camera_pitch;
+		forge_net_put_options(&out);
 	}
 	forge_net_out_flush(&out);
 	if (out.entries_sent)
@@ -846,6 +1057,9 @@ static long forge_net_local_index(long other_index)
 
 static long forge_net_object_near(real_point3d const *point, unsigned long hash);
 
+/* (forge_net_asked_object) the object by its id or index alone, not by where the asking says it is */
+static boolean forge_net_asked_exact;
+
 /* (the host) the object a client's asking names: the layout's by its id, else one of the map's (or another) by the
 host's index, of that tag; NONE */
 static long forge_net_asked_object(unsigned char const *entry)
@@ -866,6 +1080,7 @@ static long forge_net_asked_object(unsigned char const *entry)
 			return object_index;
 	}
 	/* (not at that index here - a machine that joined late made the map's objects at others: where it says it is) */
+	if (!forge_net_asked_exact)
 	{
 		struct forge_transform transform;
 
@@ -873,6 +1088,7 @@ static long forge_net_asked_object(unsigned char const *entry)
 			return NONE;
 		return forge_net_object_near(&transform.position, forge_net_get32(entry + 4));
 	}
+	return NONE;
 }
 
 static void forge_net_host_asked_one(unsigned char const *entry, long machine_index);
@@ -886,19 +1102,26 @@ static void forge_net_host_asked(unsigned char const *entry, long machine_index)
 
 	if (grouped)
 	{
-		if (forge_net.group_machine != machine_index || forge_net.group_asked != entry[59] || !forge_net.group_undo)
+		struct forge_net_group *group = &forge_net.groups[(unsigned long)machine_index % FORGE_NET_GROUP_MACHINES];
+
+		if (group->asked != entry[59] || !group->undo)
 		{
 			if (++forge_globals.undo_group_next == 0)
 				forge_globals.undo_group_next = 1;
-			forge_net.group_machine = machine_index;
-			forge_net.group_asked = entry[59];
-			forge_net.group_undo = forge_globals.undo_group_next;
+			group->asked = entry[59];
+			group->undo = forge_globals.undo_group_next;
+			group->placed_count = 0;
+			group->failed = FALSE;
 		}
-		forge_globals.undo_group = forge_net.group_undo;
+		forge_globals.undo_group = group->undo;
+		forge_net.group = group;
 	}
 	forge_net_host_asked_one(entry, machine_index);
 	if (grouped)
+	{
 		forge_globals.undo_group = 0;
+		forge_net.group = NULL;
+	}
 }
 
 static void forge_net_host_asked_one(unsigned char const *entry, long machine_index)
@@ -915,20 +1138,50 @@ static void forge_net_host_asked_one(unsigned char const *entry, long machine_in
 		long tag_index = forge_net_tag((long)forge_net_get32(entry + 8), forge_net_get32(entry + 4));
 		short refusal;
 		struct forge_net_out out;
+		boolean grouped = entry[59] != 0;
 
+		/* (one of a group already refused: the group is placed whole or not at all) */
+		if (grouped && forge_net.group && forge_net.group->failed)
+			return;
 		if (tag_index == NONE || forge_palette_of_tag(tag_index) == NONE || !forge_net_get_transform(entry, &transform))
 		{
+			if (grouped)
+				forge_net_group_fail();
 			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such object here");
 			return;
 		}
 		object_index = forge_place(tag_index, &transform.position, &transform.forward, &transform.up, TRUE, &refusal);
 		if (object_index == NONE)
 		{
+			if (grouped)
+				forge_net_group_fail();
 			forge_net_refuse(machine_index, refusal == _forge_place_budget || refusal == _forge_place_ai_budget ?
 				FORGE_NET_WHY_BUDGET : FORGE_NET_WHY_NOT_PLACED, refusal == _forge_place_budget ? "over the budget" :
 				"not placed");
 			return;
 		}
+		if (grouped && forge_net.group && forge_net.group->placed_count < (short)NUMBEROF(forge_net.group->placed))
+			forge_net.group->placed[forge_net.group->placed_count++] = object_index;
+		/* (the properties the client gave it: a copy's original's, a prefab's record's) */
+		if (entry[61] == 1 && forge_placed_of_object(object_index))
+		{
+			struct forge_placed *placed = forge_placed_of_object(object_index);
+
+			placed->team = (signed char)((signed char)entry[3] >= -1 && (signed char)entry[3] <= FORGE_FILE_MAXIMUM_TEAM ?
+				(signed char)entry[3] : NONE);
+			placed->flags = (unsigned char)(entry[58] & (FORGE_RECORD_PLACE_AT_START | FORGE_RECORD_PHYSICS_MASK));
+			if ((placed->flags & FORGE_RECORD_PHYSICS_MASK) == FORGE_RECORD_PHYSICS_MASK)
+				placed->flags &= (unsigned char)~FORGE_RECORD_PHYSICS_MASK;
+			placed->respawn_seconds = (unsigned short)MIN(forge_net_get16(entry + 56), FORGE_FILE_MAXIMUM_RESPAWN_SECONDS);
+			placed->halo3.symmetry = (unsigned char)(entry[62] < NUMBER_OF_FORGE_SYMMETRIES ? entry[62] : 0);
+			placed->halo3.spare_clips = entry[63];
+			forge_physics_apply(placed);
+			forge_halo3_spare_clips_apply(placed);
+		}
+		/* (the client's monitor carries it from here: kept where it is until that machine lets it go; one placed
+		only to be selected - a prefab's - is nobody's) */
+		if (entry[60] != 1)
+			forge_net_held_add(object_index, machine_index);
 		forge_globals.spawned_count++;
 		/* (in the host's history: anyone's undo takes it back) */
 		forge_undo_record(_forge_undo_place, object_index, NULL);
@@ -964,6 +1217,8 @@ static void forge_net_host_asked_one(unsigned char const *entry, long machine_in
 			forge_net_refuse(machine_index, FORGE_NET_WHY_HELD, "held by the host");
 			return;
 		}
+		/* (let go by the client that carried it) */
+		forge_net_held_remove(object_index);
 		/* (one of the map's own: the layout's from now on, as the host's editor's grab makes it) */
 		if (!forge_map_object_take(object_index, TRUE))
 		{
@@ -995,6 +1250,7 @@ static void forge_net_host_asked_one(unsigned char const *entry, long machine_in
 			forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "no such object to delete");
 			return;
 		}
+		forge_net_held_remove(object_index);
 		forge_object_name(object_index, name, sizeof(name));
 		platform_log("forge: network: machine %ld deleted %s (object %ld)", machine_index, name,
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index));
@@ -1070,8 +1326,61 @@ static void forge_net_host_asked_one(unsigned char const *entry, long machine_in
 			return;
 		}
 		forge_spawn_log("placed (asked by a client)", spawn);
+		/* (the machine that asked holds it, once it has heard of it) */
+		{
+			struct forge_net_out out;
+			unsigned char *hold;
+
+			forge_net_out_begin(&out, machine_index, FALSE);
+			hold = forge_net_out_entry(&out, FORGE_NET_HOLD);
+			hold[1] |= FORGE_NET_MARKER_FLAG;
+			forge_net_put32(hold + 12, (unsigned long)spawn->id);
+			forge_net_out_flush(&out);
+		}
 		return;
 	}
+	case FORGE_NET_ASK_HOLD:
+	{
+		short held;
+
+		/* (where the client carries it is not where it is here: by its id or index alone) */
+		forge_net_asked_exact = TRUE;
+		object_index = forge_net_asked_object(entry);
+		forge_net_asked_exact = FALSE;
+		/* (the host's own, or another machine's first: this machine hears so when it lets go) */
+		if (object_index == NONE || object_index == forge_globals.held_object_index)
+			return;
+		held = forge_net_held_find(object_index);
+		if (held != NONE && forge_net.held[held].machine_index != machine_index)
+			return;
+		forge_net_held_add(object_index, machine_index);
+		return;
+	}
+	case FORGE_NET_ASK_OPTION:
+		platform_log("forge: network: machine %ld asked about a layout option (%d)", machine_index, entry[59]);
+		if (entry[59] == 1)
+			forge_options_barriers_set(entry[60] != 0);
+		else if (entry[59] == 2)
+		{
+			real_point3d position;
+			real yaw = forge_net_get_real(entry + 32), pitch = forge_net_get_real(entry + 36);
+
+			position.x = forge_net_get_real(entry + 20);
+			position.y = forge_net_get_real(entry + 24);
+			position.z = forge_net_get_real(entry + 28);
+			if (position.x > -FORGE_FILE_MAXIMUM_COORDINATE && position.x < FORGE_FILE_MAXIMUM_COORDINATE &&
+				position.y > -FORGE_FILE_MAXIMUM_COORDINATE && position.y < FORGE_FILE_MAXIMUM_COORDINATE &&
+				position.z > -FORGE_FILE_MAXIMUM_COORDINATE && position.z < FORGE_FILE_MAXIMUM_COORDINATE &&
+				yaw >= -4.f && yaw <= 4.f && pitch >= -2.f && pitch <= 2.f)
+			{
+				forge_options_camera_put(&position, yaw, pitch);
+			}
+			else
+				forge_net_refuse(machine_index, FORGE_NET_WHY_UNKNOWN, "a lobby camera out of range");
+		}
+		else if (entry[59] == 3)
+			forge_options_camera_put(NULL, 0.f, 0.f);
+		return;
 	case FORGE_NET_ASK_MARKER_MOVE:
 	{
 		struct forge_spawn *spawn = forge_spawn_of_id((long)forge_net_get32(entry + 12));
@@ -1305,7 +1614,24 @@ static void forge_net_client_heard(unsigned char const *entry)
 		platform_log("forge: network: the host's layout heard whole: %d objects here (the host's %ld), budget %s",
 			forge_globals.placed_count, (long)forge_net_get32(entry + 12), forge_net_budget());
 		return;
+	case FORGE_NET_OPTIONS:
+		forge_options.barriers_off = entry[59] != 0;
+		forge_options.camera_set = entry[58] != 0;
+		forge_options.camera_position.x = forge_net_get_real(entry + 20);
+		forge_options.camera_position.y = forge_net_get_real(entry + 24);
+		forge_options.camera_position.z = forge_net_get_real(entry + 28);
+		forge_options.camera_yaw = forge_net_get_real(entry + 32);
+		forge_options.camera_pitch = forge_net_get_real(entry + 36);
+		forge_options_log("the host's layout options heard");
+		return;
 	case FORGE_NET_HOLD:
+		/* (a marker this machine asked for: held once it is heard of) */
+		if (entry[1] & FORGE_NET_MARKER_FLAG)
+		{
+			forge_net.hold_marker_id = id;
+			forge_net.hold_marker_since = system_milliseconds();
+			return;
+		}
 		/* (a selection's copy: selected, forge_select.inc) */
 		if (entry[59] == 1)
 		{
@@ -1546,6 +1872,60 @@ static void forge_net_client_update(
 			forge_net.hold_id = NONE;
 		}
 	}
+	/* (the marker the host placed for this machine: held as one placed here is, once the host's word of it is in) */
+	if (forge_net.hold_marker_id != NONE && forge_net.hold_marker_id != 0)
+	{
+		struct forge_spawn *spawn = forge_spawn_of_id(forge_net.hold_marker_id);
+		real_point3d camera;
+		real_vector3d forward;
+
+		if (spawn && forge_globals.active && !object_try_and_get(forge_globals.held_object_index) &&
+			!forge_globals.held_marker_id && forge_camera_get(&camera, &forward))
+		{
+			real_vector3d to;
+
+			to.i = spawn->home.position.x - camera.x;
+			to.j = spawn->home.position.y - camera.y;
+			to.k = spawn->home.position.z - camera.z;
+			forge_globals.held_marker_id = spawn->id;
+			forge_globals.held_marker_position = spawn->home.position;
+			forge_globals.held_forward = spawn->home.forward;
+			forge_globals.held_up = *global_up3d;
+			forge_globals.held_distance = PIN(dot_product3d(&to, &forward), FORGE_MINIMUM_HOLD_DISTANCE,
+				FORGE_MAXIMUM_HOLD_DISTANCE);
+			platform_log("forge: network: holding the marker #%ld the host placed for this machine", spawn->id);
+			forge_net.hold_marker_id = NONE;
+		}
+		else if (system_milliseconds() - forge_net.hold_marker_since > 5000)
+			forge_net.hold_marker_id = NONE;
+	}
+	/* (what this machine's monitor holds, and what is carried with it, said to the host: at once when it is taken,
+	then every second) */
+	if (forge_object_alive(forge_globals.held_object_index))
+	{
+		unsigned long now = system_milliseconds();
+
+		if (forge_net.hold_said_object != forge_globals.held_object_index || now - forge_net.hold_said >= FORGE_NET_HOLD_SAY_MS)
+		{
+			struct forge_net_out out;
+
+			forge_net.hold_said_object = forge_globals.held_object_index;
+			forge_net.hold_said = now;
+			forge_net_out_begin(&out, NONE, TRUE);
+			forge_net_ask_entry(&out, FORGE_NET_ASK_HOLD, forge_globals.held_object_index)[59] = 0;
+			if (forge_globals.select.carried_for == forge_globals.held_object_index)
+			{
+				for (index = 0; index < forge_globals.select.carried_count; index++)
+				{
+					if (forge_object_alive(forge_globals.select.carried[index].object_index))
+						forge_net_ask_entry(&out, FORGE_NET_ASK_HOLD, forge_globals.select.carried[index].object_index)[59] = 0;
+				}
+			}
+			forge_net_out_flush(&out);
+		}
+	}
+	else
+		forge_net.hold_said_object = NONE;
 }
 
 /* (a client) an entry of its asking about one of its objects: the layout's by its id, else by the host's index (the
@@ -1586,6 +1966,50 @@ static void forge_net_client_group_end(
 	forge_net.client_group = 0;
 }
 
+/* (a client's asking to place) the properties the object is to have, when the caller gave them
+(forge_net_ask_properties) */
+static void forge_net_put_properties(unsigned char *entry)
+{
+	struct forge_placed const *properties = forge_net_ask_properties;
+
+	if (!properties)
+		return;
+	entry[3] = (unsigned char)properties->team;
+	entry[58] = properties->flags;
+	forge_net_put16(entry + 56, properties->respawn_seconds);
+	entry[61] = 1;
+	entry[62] = properties->halo3.symmetry;
+	entry[63] = properties->halo3.spare_clips;
+}
+
+/* a layout option asked of the host: 1 the map's barriers (value: off), 2 the lobby camera set, 3 cleared */
+static void forge_net_client_ask_option(
+	short what,
+	boolean value,
+	real_point3d const *position,
+	real yaw,
+	real pitch)
+{
+	struct forge_net_out out;
+	unsigned char *entry;
+
+	forge_net_out_begin(&out, NONE, TRUE);
+	entry = forge_net_out_entry(&out, FORGE_NET_ASK_OPTION);
+	entry[59] = (unsigned char)what;
+	entry[60] = (unsigned char)(value ? 1 : 0);
+	if (position)
+	{
+		forge_net_put_real(entry + 20, position->x);
+		forge_net_put_real(entry + 24, position->y);
+		forge_net_put_real(entry + 28, position->z);
+		forge_net_put_real(entry + 32, yaw);
+		forge_net_put_real(entry + 36, pitch);
+	}
+	forge_net_out_flush(&out);
+	forge_net.asks++;
+	platform_log("forge: network: asked the host about a layout option (%d, %d)", what, value);
+}
+
 /* (forge_select.inc) a copy of one of the selection asked for: held once placed, or selected */
 static boolean forge_net_client_ask_copy(
 	long tag_index,
@@ -1601,6 +2025,7 @@ static boolean forge_net_client_ask_copy(
 	forge_net_put_transform(entry, transform);
 	entry[59] = forge_net.client_group;
 	entry[60] = (unsigned char)(select_only ? 1 : 0);
+	forge_net_put_properties(entry);
 	forge_net_out_flush(&out);
 	forge_net.asks++;
 	platform_log("forge: network: asked the host for a copy of %s at %.2f %.2f %.2f (group %d, %s)", forge_tag_leaf(tag_index),
@@ -1627,6 +2052,7 @@ static boolean forge_net_client_ask_place(
 	transform.up = *up;
 	forge_net_put_transform(entry, &transform);
 	entry[59] = forge_net.client_group;
+	forge_net_put_properties(entry);
 	forge_net_out_flush(&out);
 	forge_net.asks++;
 	platform_log("forge: network: asked the host to place %s at %.2f %.2f %.2f", forge_tag_leaf(tag_index), position->x,
@@ -1772,6 +2198,8 @@ static void forge_net_map_loaded(
 
 	csmemset(&forge_net, 0, sizeof(forge_net));
 	forge_net.hold_id = NONE;
+	forge_net.hold_marker_id = NONE;
+	forge_net.hold_said_object = NONE;
 	snprintf(forge_net.scenario, sizeof(forge_net.scenario), "%s", scenario_name ? scenario_name : "");
 	if (!halo3_mode_active())
 		return;
@@ -1906,6 +2334,7 @@ void forge_network_host_tick(
 		forge_homes_update();
 		forge_physics_update();
 	}
+	forge_net_held_tick();
 	if (game_time_get() - forge_net.looked_at < FORGE_NET_LOOK_TICKS && game_time_get() >= forge_net.looked_at)
 		return;
 	forge_net.looked_at = game_time_get();
@@ -1941,6 +2370,7 @@ void forge_network_send_all(
 	}
 	for (index = 0; index < forge_net.marker_count; index++)
 		forge_net_put_marker(&out, &forge_net.markers[index]);
+	forge_net_put_options(&out);
 	entry = forge_net_out_entry(&out, FORGE_NET_END);
 	forge_net_put32(entry + 12, (unsigned long)forge_net.sent_count);
 	forge_net_out_flush(&out);

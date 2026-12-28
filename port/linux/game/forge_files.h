@@ -12,11 +12,12 @@ A layout is <stem>.hmv in the Forge folder's folder of its map
 
 	header  64 bytes
 	  magic        char[4]  "HFRG"
-	  version      u16      1 to 7, or 11 to 17 (below)
+	  version      u16      1 to 7, or 11 to 21 (below)
 	  header size  u16      64
 	  flags        u32      bit 0: a record is not a plain object (a spawn
 	                        point, a teleporter, a game type object); bit
 	                        2: the map's own objects block (version 11 on);
+	                        bit 3: the file is a prefab (version 18 on: below);
 	                        no other bit
 	  map name     char[32] the scenario's short name ("bloodgulch"),
 	                        [a-z0-9_], zeros after it
@@ -64,7 +65,8 @@ in team), 7 a teleporter sender, 8 a teleporter receiver (their channel in
 team), 19 an AI route point and 20 an AI patrol area (version 12; their
 route in team, a point's stop or an area's size in variant), 21 a volume
 (version 14: below), 22 the layout's sky and fog (version 15: below),
-23 an effect and 24 a decal (version 16: below).
+23 an effect and 24 a decal (version 16: below), 25 the map's barriers off
+(version 20: below) and 26 the lobby camera (version 21: below).
 Kinds 1, 3 and 4 (a squad, a weapon or vehicle spawn) are defined but
 placed by nothing; 6, 9 to 18 and any other kind are refused.
 
@@ -99,6 +101,24 @@ A decal (version 16, kind 24): one of the map's decals laid on the ground
 under its place. Its path a decal (group deca); its place, its yaw; nothing
 else of an object's. Its own bytes: its size u8 (tenths of the decal's own,
 1 to 40), then zeros.
+A prefab (version 18, the header's flag bit 3): a few objects saved to be
+placed again, on any map that has them. Its map name is "prefabs" (it is of
+no map: FORGE_FILE_PREFAB_MAP_NAME, its folder's name, and no file without
+the flag has that name), its map hash zero; no packs, no map's own objects
+block; 1 to 64 records, every one an object (kind 0, no AI character), its
+position its place from where the editor aimed when it was saved (within
++-250 world units), its angles and properties an object's.
+A garbage volume (version 19): a volume (kind 21) of type
+FORGE_FILE_VOLUME_GARBAGE, that removes what comes to rest in it. Its
+amount is its wait in seconds (0 at once, 3, 5 or 10), its target byte the
+kinds it removes (FORGE_FILE_GARBAGE_*, a bit each: at least one), its team
+-1; the rest a volume's.
+The map's barriers off (version 20, kind 25): a layout option, one record at
+most - the map's own kill barriers are not applied in a game of the layout.
+No path; every field zero.
+The lobby camera (version 21, kind 26): a layout option, one record at
+most - where the lobby's view of the layout is taken from. No path; its
+place, its yaw and pitch (no roll); every other field zero.
 Halo 3's object properties (version 17): what a Halo 3 map variant keeps of
 an object that a record had no room for, in the own bytes of an object
 (kind 0), a player spawn point (2), a game type object (5) and a teleporter
@@ -149,19 +169,23 @@ that version (a file a writer would not make is refused).
 	16 effects and decals (above)
 	17 Halo 3's object properties (above): which games a record is for, a
 	   weapon's spare clips, a hill point's boundary
-Versions 8 to 10 (game mode markers, boundaries, a lobby camera) and 18 on
+	18 a prefab (above): the header's prefab flag
+	19 garbage volumes (above)
+	20 the map's barriers off (above)
+	21 the lobby camera (above)
+Versions 8 to 10 (game mode markers, boundaries, a lobby camera) and 22 on
 are refused with _forge_file_newer_version: this build reads versions 1 to
-7 and 11 to 17. Version 11 is the Vita build's number for the same block
+7 and 11 to 21. Version 11 is the Vita build's number for the same block
 (its "blank canvas"), so those layouts' blocks are read the same; 8 to 10
 keep meaning what they mean there. Each version reads what the ones below
 it add: a version 12 layout may hold the map's own objects block too, and a
-version 13 one AI movement and the block, a version 14, 15, 16 or 17 one all of them.
+version 13 one AI movement and the block, a version 14 or later one all of them.
 
 The validator (forge_file_decode), in order; a file is taken whole or not
 at all:
 - size: at least the 64-byte header, at most 64 KB;
-- header: the magic; the version 1 to 7, 11, 12 or 13 (8 to 10 and above
-  13: newer; 0: refused); the header size 64; no unknown flag; the map
+- header: the magic; the version 1 to 7 or 11 to 21 (8 to 10 and above
+  21: newer; 0: refused); the header size 64; no unknown flag; the map
   name [a-z0-9_], 1 to 31
   characters, only zeros after it, and the map expected (the folder's);
 - counts: packs at most 8, paths at most 256, records at most 256 (version
@@ -200,6 +224,13 @@ at all:
   volumes; one sky and fog at most; at most 16 effects and 32 decals; the
   flag bit 0 set exactly when a record is not a plain object; the version
   the lowest that holds it;
+- a prefab (flag bit 3): version 18 on, its map name "prefabs" (and no
+  other file's), no packs, no map's own objects block, 1 to 64 records,
+  every one an object's that is no AI character's, within 250 world units
+  of where it was saved from;
+- the layout's options: the map's barriers off once at most, every field
+  zero (version 20); the lobby camera once at most, its place, yaw and
+  pitch (version 21);
 - the map's own objects (version 11 on, flag bit 2): its block's version 1
   and zeros, its categories and entries in range, the entries ascending,
   something taken away or kept, a kept entry's category taken away whole
@@ -223,7 +254,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #define FORGE_FILE_EXTENSION ".hmv"
 /* the newest version written and read, and the oldest read */
-#define FORGE_FILE_VERSION 17
+#define FORGE_FILE_VERSION 21
 #define FORGE_FILE_FIRST_VERSION 1
 /* (the versions this build does not read below FORGE_FILE_VERSION: the
 Vita build's game mode markers, boundaries and lobby camera) */
@@ -252,6 +283,18 @@ bottom) */
 #define FORGE_FILE_HALO3_MAXIMUM_SPARE_CLIPS 254
 /* (a shape's sizes: Halo 3's own most, 60 world units across) */
 #define FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE 120
+/* the version of a prefab (the header's FORGE_FILE_FLAG_PREFAB), its map
+name, its most records and how far from where the editor aimed a record may
+be (world units) */
+#define FORGE_FILE_PREFAB_VERSION 18
+#define FORGE_FILE_PREFAB_MAP_NAME "prefabs"
+#define FORGE_FILE_MAXIMUM_PREFAB_RECORDS 64
+#define FORGE_FILE_PREFAB_MAXIMUM_OFFSET 250.f
+/* the versions of a garbage volume (a volume of FORGE_FILE_VOLUME_GARBAGE),
+of the map's barriers off (kind 25) and of the lobby camera (kind 26) */
+#define FORGE_FILE_GARBAGE_VERSION 19
+#define FORGE_FILE_BARRIERS_VERSION 20
+#define FORGE_FILE_LOBBY_CAMERA_VERSION 21
 #define FORGE_FILE_HEADER_SIZE 64
 #define FORGE_FILE_MAXIMUM_SIZE 65536
 #define FORGE_FILE_MAXIMUM_PATHS 256
@@ -351,8 +394,24 @@ enum
 	FORGE_FILE_VOLUME_KILL = 0,
 	FORGE_FILE_VOLUME_DAMAGE,
 	FORGE_FILE_VOLUME_GRAVITY,
+	/* (version 19) */
+	FORGE_FILE_VOLUME_GARBAGE,
 	NUMBER_OF_FORGE_FILE_VOLUME_TYPES
 };
+/* (version 19) what a garbage volume removes (its target byte, a bit each)
+and its waits (its amount, seconds) */
+enum
+{
+	FORGE_FILE_GARBAGE_VEHICLES = 1 << 0,
+	FORGE_FILE_GARBAGE_WEAPONS = 1 << 1,
+	FORGE_FILE_GARBAGE_GRENADES = 1 << 2,
+	FORGE_FILE_GARBAGE_EQUIPMENT = 1 << 3,
+	FORGE_FILE_GARBAGE_OBJECTIVES = 1 << 4,
+	FORGE_FILE_GARBAGE_BODIES = 1 << 5,
+	FORGE_FILE_GARBAGE_KINDS = 6,
+	FORGE_FILE_GARBAGE_MASK = (1 << FORGE_FILE_GARBAGE_KINDS) - 1,
+};
+#define FORGE_FILE_MAXIMUM_GARBAGE_SECONDS 10
 enum
 {
 	FORGE_FILE_VOLUME_BOX = 0,
@@ -451,7 +510,9 @@ enum
 	/* (version 11) the map's own objects block follows the records (bit
 	1, the Vita build's game modes' settings, is not read) */
 	FORGE_FILE_FLAG_CANVAS = 1 << 2,
-	FORGE_FILE_FLAGS_KNOWN = FORGE_FILE_FLAG_NETGAME_SPAWNS | FORGE_FILE_FLAG_CANVAS,
+	/* (version 18) the file is a prefab, not a map's layout */
+	FORGE_FILE_FLAG_PREFAB = 1 << 3,
+	FORGE_FILE_FLAGS_KNOWN = FORGE_FILE_FLAG_NETGAME_SPAWNS | FORGE_FILE_FLAG_CANVAS | FORGE_FILE_FLAG_PREFAB,
 };
 
 /* a record's flags */
@@ -530,6 +591,11 @@ enum
 	its own bytes its repeat or size */
 	_forge_record_effect = 23,
 	_forge_record_decal = 24,
+	/* (version 20) a layout option: the map's own kill barriers off */
+	_forge_record_barriers_off = 25,
+	/* (version 21) a layout option: the lobby camera, its place, yaw and
+	pitch */
+	_forge_record_lobby_camera = 26,
 };
 
 /* why a file was refused (forge_file_decode), in the order checked */
@@ -676,7 +742,7 @@ int forge_file_layout_check(
 	char const *expected_map);
 
 /* the version a layout is written as: its own when set, else the lowest
-that holds it (16 with an effect or decal, 15 with a sky and fog, 14 with a volume, 12 with AI movement, 11 with the map's own objects block, 7 with an object's physics, 6 with a game type object, 5
+that holds it (21 with a lobby camera, 20 with the map's barriers off, 19 with a garbage volume, 18 for a prefab, 17 with Halo 3's object properties, 16 with an effect or decal, 15 with a sky and fog, 14 with a volume, 12 with AI movement, 11 with the map's own objects block, 7 with an object's physics, 6 with a game type object, 5
 with a teleporter, 4 with a player spawn, 3 with a respawning character, 2
 when a record has an AI setting, else 1) */
 int forge_file_layout_version(

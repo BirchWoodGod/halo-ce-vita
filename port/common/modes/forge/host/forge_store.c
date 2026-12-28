@@ -327,7 +327,8 @@ int forge_store_list(
 		{
 			while (map_count < FORGE_STORE_MAXIMUM_MAPS && posix_directory_next(directory, name, sizeof(name)))
 			{
-				if (forge_file_map_name_valid(name))
+				/* (the prefabs' folder is no map's: listed by its own name alone) */
+				if (forge_file_map_name_valid(name) && strcmp(name, FORGE_FILE_PREFAB_MAP_NAME))
 					snprintf(maps[map_count++], sizeof(maps[0]), "%s", name);
 			}
 			posix_directory_close(directory);

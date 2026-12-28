@@ -71,6 +71,7 @@ boolean network_coop_active(void);
 #include "items/weapon_definitions.h"
 #include "h3_gameplay.h"
 #include "h3_equipment.h"
+#include "../forge.h"
 #include "tag_files/tag_files.h"
 #include "models/model_definitions.h"
 #include "models/models.h"
@@ -11480,6 +11481,7 @@ void h3_kill_volumes_update(void)
 	struct object_datum *object;
 	struct structure_bsp *bsp;
 	boolean floor_rule = h3_out_of_world_on();
+	boolean barriers = !forge_map_barriers_off();
 
 	if (!h3_level_direct_loaded() || game_connection() == _game_connection_network_client)
 		return;
@@ -11545,7 +11547,8 @@ void h3_kill_volumes_update(void)
 			h3k.taken++;
 			continue;
 		}
-		for (k = 0; k < h3k.count && !kill_volume_holds(&h3k.volumes[k], &center); k++)
+		/* (a Forge layout with the map's barriers off: no kill trigger holds anything; below the world still kills) */
+		for (k = barriers ? 0 : h3k.count; k < h3k.count && !kill_volume_holds(&h3k.volumes[k], &center); k++)
 			;
 		if (biped && floor_rule && bsp && object->object.position.z < bsp->world_bounds.z0 - 5.0f)
 			below = TRUE;
@@ -11553,7 +11556,7 @@ void h3_kill_volumes_update(void)
 		from x -25 to +5 (measured; no further), every height, that kills any biped crossing it - a rider or on foot - in
 		the same update, whatever its vitality; vehicles are not touched. Its own rule, apart from kill_water2's box, which
 		lies below the rider. Shown as that box's kill. The bounding centre: a rider's own position is its seat's) */
-		if (biped && k == h3k.count && !below && h3_spec_rules() && strstr(h3k.map, "deadlock") && center.y < -49.4f &&
+		if (biped && barriers && k == h3k.count && !below && h3_spec_rules() && strstr(h3k.map, "deadlock") && center.y < -49.4f &&
 			center.x > -25.5f && center.x < 5.5f)
 		{
 			for (k = 0; k < h3k.count && strcmp(h3k.volumes[k].name, "kill_water2"); k++)

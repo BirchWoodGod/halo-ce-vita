@@ -148,6 +148,8 @@ enum
 	_forge_spawn_volume_kill,
 	_forge_spawn_volume_damage,
 	_forge_spawn_volume_gravity,
+	/* (a garbage volume: what comes to rest in it removed after its wait) */
+	_forge_spawn_volume_garbage,
 	/* (an effect or a decal of the map's: forge_effects.inc) */
 	_forge_spawn_effect,
 	_forge_spawn_decal,
@@ -158,7 +160,8 @@ enum
 #define FORGE_TELEPORTER_KINDS 2
 #define FORGE_OBJECTIVE_KINDS 4
 #define FORGE_AI_ROUTE_KINDS 2
-#define FORGE_VOLUME_KINDS 3
+#define FORGE_VOLUME_KINDS 4
+#define FORGE_LAST_VOLUME_KIND _forge_spawn_volume_garbage
 /* (forge_netgame.inc) a teleporter's channels (forge_files.h's) */
 #define FORGE_TELEPORTER_CHANNELS 16
 
@@ -463,6 +466,15 @@ void forge_map_reset(
 boolean forge_game_active(
 	void);
 
+/* (forge_options.inc) a layout's options, in a Forge game of it or when it
+is played: whether the map's own kill barriers are off; its lobby camera
+(FALSE: none) */
+boolean forge_map_barriers_off(
+	void);
+boolean forge_lobby_camera(
+	real_point3d *position,
+	real_vector3d *forward);
+
 /* (hud.c) the Spartan's action prompt left undrawn for the monitor */
 boolean forge_monitor_hides_prompt(
 	short local_player_index);
@@ -570,6 +582,14 @@ enum
 	/* (forge_ai.inc) the layout's dead AI characters cleared (first 0), or
 	all of them (first 1) */
 	_forge_menu_ask_clear_ai,
+	/* (forge_prefabs.inc) the selection saved as a prefab titled file; a
+	prefab (file) placed where the monitor aims, or deleted */
+	_forge_menu_ask_prefab_save,
+	_forge_menu_ask_prefab_place,
+	_forge_menu_ask_prefab_delete,
+	/* (forge_options.inc) a layout option: first 0 the map's barriers
+	switched, 1 the lobby camera set from the monitor's view, 2 cleared */
+	_forge_menu_ask_option,
 	/* (Halo 3's FORGE pane's END GAME) the game ended: the main menu */
 	_forge_menu_ask_end_game,
 	NUMBER_OF_FORGE_MENU_ASKS
@@ -586,6 +606,11 @@ struct forge_menu_view
 	/* the session's map (NONE: none), the budget's objects */
 	short map_index;
 	short objects;
+	/* (forge_select.inc) how many objects are selected; (forge_options.inc)
+	the layout's options: the map's barriers off, a lobby camera set */
+	short selected;
+	boolean barriers_off;
+	boolean lobby_camera;
 	/* (forge_ai.inc) the layout's AI characters alive, dead, and waiting
 	for room */
 	short ai_alive;

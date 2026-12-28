@@ -353,6 +353,11 @@ static void forge_net_layout_taken(struct forge_file_layout const *layout);
 static void forge_net_map_taken(long object_index, short category, long index, boolean keep);
 static void forge_net_map_loaded(char const *scenario_name);
 static void forge_net_client_update(void);
+static void forge_net_client_ask_option(short what, boolean value, real_point3d const *position, real yaw, real pitch);
+static boolean forge_net_held_by_client(long object_index);
+/* (a client's asking to place) the properties the object is to have on the host - a copy's original's, a prefab's
+record's -; NULL: a new object's own */
+static struct forge_placed const *forge_net_ask_properties;
 #endif
 
 /* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
@@ -552,19 +557,19 @@ static char const *const forge_spawn_kind_names[NUMBER_OF_FORGE_MARKER_KINDS] =
 {
 	"Respawn Point", "Initial Spawn", "Teleporter Sender", "Teleporter Receiver",
 	"CTF Flag", "Hill Point", "Oddball Spawn", "Race Checkpoint", "AI Go Here", "Patrol Area", "Kill Volume", "Damage Volume",
-	"Gravity Volume", "Effect", "Decal",
+	"Gravity Volume", "Garbage Volume", "Effect", "Decal",
 };
 static char const *const forge_spawn_kind_log_names[NUMBER_OF_FORGE_MARKER_KINDS] =
 {
 	"respawn point", "initial spawn", "teleporter sender", "teleporter receiver",
 	"ctf flag", "hill point", "oddball spawn", "race checkpoint", "ai route point", "patrol area", "kill volume", "damage volume",
-	"gravity volume", "effect", "decal",
+	"gravity volume", "garbage volume", "effect", "decal",
 };
 /* (the console's "forge marker <word>") */
 static char const *const forge_spawn_kind_words[NUMBER_OF_FORGE_MARKER_KINDS] =
 {
 	"respawn", "initial", "sender", "receiver", "flag", "hill", "oddball", "race", "route", "area", "kill", "damage", "gravity",
-	"effect", "decal",
+	"garbage", "effect", "decal",
 };
 /* (forge_ai_move.inc) a patrol area's radius by its size (world units), a
 route stop's wait (seconds), and their words */
@@ -1394,6 +1399,23 @@ static void forge_environment_clear(void);
 static void forge_environment_from_layout(struct forge_file_layout const *layout);
 static short forge_environment_capture(struct forge_file_layout *layout);
 static void forge_environment_step(short row, short step);
+/* (forge_options.inc, forge_prefabs.inc) */
+static void forge_options_clear(void);
+static void forge_options_from_layout(struct forge_file_layout const *layout);
+static void forge_garbage_clear(void);
+static short forge_options_capture(struct forge_file_layout *layout);
+static void forge_options_camera_update(void);
+static boolean forge_options_command(char const *rest);
+static boolean forge_options_camera_here(void);
+static void forge_options_barriers_set(boolean off);
+static void forge_options_camera_put(real_point3d const *position, real yaw, real pitch);
+static boolean forge_prefab_capturing;
+static long forge_prefab_capture_id;
+static boolean forge_prefab_takes(struct forge_placed const *placed);
+static boolean forge_prefab_command(char const *rest);
+static boolean forge_prefab_save(char const *title_text);
+static boolean forge_prefab_place(char const *file_name);
+static boolean forge_prefab_delete(char const *file_name);
 
 static char const *forge_tag_leaf(
 	long tag_index)
@@ -2957,6 +2979,12 @@ static void forge_grab(
 		forge_grab_local(object_index);
 		return;
 	}
+	/* (a network host: one a joined player is carrying stays that player's) */
+	if (forge_net_held_by_client(object_index))
+	{
+		forge_notice("%s", "Another player is holding that");
+		return;
+	}
 #endif
 	if (!forge_map_object_take(object_index, TRUE))
 		return;
@@ -3506,6 +3534,10 @@ static void forge_duplicate(
 	up = held ? forge_globals.held_up : object->object.up;
 	if (held)
 		forge_drop();
+#ifdef HALO_HALO2
+	/* (a network client: the host makes the copy with the original's properties) */
+	forge_net_ask_properties = has_original ? &original : NULL;
+#endif
 	if (forge_spawn(tag_index) != NONE)
 	{
 		struct forge_placed *copy = forge_placed_of_object(forge_globals.held_object_index);
@@ -3529,6 +3561,9 @@ static void forge_duplicate(
 			forge_halo3_spare_clips_apply(copy);
 		}
 	}
+#ifdef HALO_HALO2
+	forge_net_ask_properties = NULL;
+#endif
 }
 
 /* the player's unit and what it carries shown or hidden */
@@ -4537,6 +4572,9 @@ static boolean forge_variant_capture(
 		short path;
 		short axis;
 
+		/* (a prefab's capture: the selection's objects alone - forge_prefabs.inc) */
+		if (forge_prefab_capturing && !forge_prefab_takes(placed))
+			continue;
 		/* (where the editor put it: its placed spot, not where play took
 		it; one gone in play is still the layout's) */
 		if (placed->has_home)
@@ -4619,6 +4657,7 @@ static boolean forge_variant_capture(
 	{
 		skipped = (short)(skipped + forge_spawns_capture(layout));
 		skipped = (short)(skipped + forge_environment_capture(layout));
+		skipped = (short)(skipped + forge_options_capture(layout));
 		/* (the map's own objects it takes away) */
 		forge_map_objects_capture(layout);
 	}
@@ -4806,6 +4845,12 @@ static void forge_variant_apply(
 		/* (an effect, a decal: as the map loaded, forge_spawns_from_layout) */
 		if ((record->kind == _forge_record_effect || record->kind == _forge_record_decal) &&
 			forge_file_layout_version(layout) >= FORGE_FILE_EFFECTS_VERSION)
+		{
+			continue;
+		}
+		/* (the layout's options: as the map loaded, forge_options_from_layout) */
+		if ((record->kind == _forge_record_barriers_off || record->kind == _forge_record_lobby_camera) &&
+			forge_file_layout_version(layout) >= FORGE_FILE_BARRIERS_VERSION)
 		{
 			continue;
 		}
@@ -5027,6 +5072,7 @@ static void forge_session_update(
 					&forge_globals.round_camera.forward);
 			}
 			forge_variant_apply(&forge_round_layout, TRUE);
+			forge_garbage_clear();
 		}
 	}
 }
@@ -6056,10 +6102,13 @@ void forge_map_loaded(
 	forge_spawns.inc; none of another map's, nor in another game) */
 	forge_spawns_clear();
 	forge_environment_clear();
+	forge_options_clear();
+	forge_garbage_clear();
 	if (forge_globals.game_active && forge_globals.variant_pending)
 	{
 		forge_spawns_from_layout(&forge_variant_layout);
 		forge_environment_from_layout(&forge_variant_layout);
+		forge_options_from_layout(&forge_variant_layout);
 	}
 	/* (the map's own objects it takes away, before the map makes them) */
 #ifdef HALO_HALO2
@@ -6579,6 +6628,8 @@ void forge_update(
 	/* (a campaign mission's own Pelican and dropship: forge_flyable.inc) */
 	forge_flyable_mission_update();
 	forge_session_update();
+	/* (the layout's lobby camera: a player's view before a first body - forge_options.inc) */
+	forge_options_camera_update();
 	/* (the layout's teleporters and flags the engine's, before the tick) */
 	forge_netgame_update();
 	/* (a layout played: the layout kept, nothing of Forge's asked for or
@@ -7576,6 +7627,11 @@ boolean forge_command(
 		return forge_select_command(rest);
 	if (!strcmp(word, "magnets"))
 		return forge_magnets_command(rest);
+	/* (prefabs and the layout's options: forge_prefabs.inc, forge_options.inc) */
+	if (!strcmp(word, "prefab"))
+		return forge_prefab_command(rest);
+	if (!strcmp(word, "option"))
+		return forge_options_command(rest);
 	if (!strcmp(word, "menu"))
 	{
 		/* (the Forge menu opened or closed, as X and B do) */
@@ -7920,6 +7976,20 @@ boolean forge_command(
 /* ---------- the markers and the Forge menu's link (their statics shared
 with this file's) */
 
+/* a layout's options (forge_options.inc) */
+static struct
+{
+	boolean barriers_off;
+	boolean camera_set;
+	real_point3d camera_position;
+	/* (radians: its yaw from +x about up, its pitch up from the ground) */
+	real camera_yaw;
+	real camera_pitch;
+	/* (this game's) the local player has had a body; the camera is the view now */
+	boolean spawned;
+	boolean viewing;
+} forge_options;
+
 #include "forge_markers.inc"
 #include "forge_select.inc"
 #include "forge_magnets.inc"
@@ -7937,4 +8007,6 @@ with this file's) */
 #include "forge_map_objects.inc"
 #include "forge_halo3.inc"
 #include "forge_halo3_properties.inc"
+#include "forge_options.inc"
 #include "forge_network.inc"
+#include "forge_prefabs.inc"

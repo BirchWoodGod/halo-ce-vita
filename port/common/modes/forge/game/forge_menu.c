@@ -198,8 +198,14 @@ enum
 {
 	_layouts_save = 0,
 	_layouts_save_new,
+	_layouts_save_prefab,
+	_layouts_barriers,
+	_layouts_camera,
 	NUMBER_OF_LAYOUTS_ACTIONS
 };
+
+/* (the prefabs LAYOUTS lists after the map's layouts) */
+#define FORGE_MENU_MAXIMUM_PREFABS 64
 
 /* what a click lands on */
 enum
@@ -295,6 +301,8 @@ static struct
 	short map_count;
 	struct forge_store_entry entries[FORGE_STORE_MAXIMUM_LISTED];
 	short entry_count;
+	struct forge_store_entry prefabs[FORGE_MENU_MAXIMUM_PREFABS];
+	short prefab_count;
 	short game_type;
 	short map_row;
 	/* the game's: the session as it is, the layouts listed as of which
@@ -399,6 +407,50 @@ static void entries_read(short map_index)
 		FORGE_STORE_MAXIMUM_LISTED);
 
 	forge_menu.entry_count = (short)(count > 0 ? count : 0);
+	count = forge_store_list(FORGE_FILE_PREFAB_MAP_NAME, forge_menu.prefabs, FORGE_MENU_MAXIMUM_PREFABS);
+	forge_menu.prefab_count = (short)(count > 0 ? count : 0);
+}
+
+/* LAYOUTS' rows: its actions, the session's map's layouts, then the prefabs */
+static short layouts_layout_count(void)
+{
+	return forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0;
+}
+
+static short layouts_row_count(void)
+{
+	return (short)(NUMBER_OF_LAYOUTS_ACTIONS + layouts_layout_count() + forge_menu.prefab_count);
+}
+
+/* (the prefab a row of LAYOUTS is, NULL when it is not one) */
+static struct forge_store_entry const *layouts_prefab(short row)
+{
+	short which = (short)(row - NUMBER_OF_LAYOUTS_ACTIONS - layouts_layout_count());
+
+	return which >= 0 && which < forge_menu.prefab_count ? &forge_menu.prefabs[which] : NULL;
+}
+
+/* SAVE PREFAB's title: one no prefab has ("Prefab", then "Prefab 2"...) */
+static void new_prefab_title(char *title, int size)
+{
+	int number;
+
+	for (number = 1; number < 1000; number++)
+	{
+		short index;
+
+		if (number == 1)
+			snprintf(title, (size_t)size, "Prefab");
+		else
+			snprintf(title, (size_t)size, "Prefab %d", number);
+		for (index = 0; index < forge_menu.prefab_count; index++)
+		{
+			if (!strcmp(forge_menu.prefabs[index].title, title))
+				break;
+		}
+		if (index == forge_menu.prefab_count)
+			return;
+	}
 }
 
 /* SAVE AS NEW's title: one no layout of the session's map has ("<map>
@@ -680,8 +732,7 @@ static short game_list_rows(void)
 	case _game_tab_properties:
 		return forge_property_count();
 	case _game_tab_layouts:
-		return (short)(NUMBER_OF_LAYOUTS_ACTIONS + (forge_menu.view.map_index != NONE ?
-			map_entry_count(forge_menu.view.map_index) : 0));
+		return layouts_row_count();
 	case _game_tab_sky:
 		return NUMBER_OF_FORGE_ENVIRONMENT_ROWS;
 	case _game_tab_options:
@@ -900,6 +951,58 @@ static void game_layouts_choose(short row, unsigned int button)
 		new_title(title, sizeof(title));
 		forge_menu_ask(_forge_menu_ask_save_new, 0, 0, title);
 		sound(SOUND_FORWARD);
+		return;
+	}
+	if (button == GUIDE_INPUT_A && row == _layouts_save_prefab)
+	{
+		char title[FORGE_FILE_TITLE_SIZE];
+
+		new_prefab_title(title, sizeof(title));
+		forge_menu_ask(_forge_menu_ask_prefab_save, 0, 0, title);
+		sound(SOUND_FORWARD);
+		return;
+	}
+	if (row == _layouts_barriers && (button == GUIDE_INPUT_A))
+	{
+		forge_menu_ask(_forge_menu_ask_option, 0, 0, NULL);
+		sound(SOUND_CURSOR);
+		return;
+	}
+	if (row == _layouts_camera && (button == GUIDE_INPUT_A || button == GUIDE_INPUT_Y))
+	{
+		/* (A: from this view; Y: none again) */
+		if (button == GUIDE_INPUT_A || forge_menu.view.lobby_camera)
+		{
+			forge_menu_ask(_forge_menu_ask_option, (short)(button == GUIDE_INPUT_A ? 1 : 2), 0, NULL);
+			sound(SOUND_CURSOR);
+		}
+		return;
+	}
+	if (!entry && layouts_prefab(row))
+	{
+		struct forge_store_entry const *prefab = layouts_prefab(row);
+
+		if (button == GUIDE_INPUT_A)
+		{
+			/* (a damaged one is refused by the game, with its reason) */
+			disarm();
+			forge_menu_ask(_forge_menu_ask_prefab_place, 0, 0, prefab->file_name);
+			sound(SOUND_FORWARD);
+			if (!prefab->damaged)
+				close_screen();
+			return;
+		}
+		if (!armed(row, button))
+		{
+			forge_menu.armed_tab = forge_menu.tab;
+			forge_menu.armed_row = row;
+			forge_menu.armed_button = (short)button;
+			sound(SOUND_CURSOR);
+			return;
+		}
+		disarm();
+		sound(SOUND_FORWARD);
+		forge_menu_ask(_forge_menu_ask_prefab_delete, 0, 0, prefab->file_name);
 		return;
 	}
 	if (!entry)
@@ -1609,12 +1712,15 @@ static void render_layouts(void)
 {
 	short map_index = forge_menu.view.map_index;
 	short count = map_index != NONE ? map_entry_count(map_index) : 0;
-	short rows = (short)(NUMBER_OF_LAYOUTS_ACTIONS + count), chosen = forge_menu.list_row[_game_tab_layouts];
+	short rows = layouts_row_count(), chosen = forge_menu.list_row[_game_tab_layouts];
 	short shown = side_rows_shown(), first, row;
 	float y = SIDE_LIST_Y;
 	char title[FORGE_FILE_TITLE_SIZE], line[96], date[96];
 
-	snprintf(line, sizeof(line), "LAYOUTS (%d)", count);
+	if (forge_menu.prefab_count > 0)
+		snprintf(line, sizeof(line), "LAYOUTS (%d)  PREFABS (%d)", count, forge_menu.prefab_count);
+	else
+		snprintf(line, sizeof(line), "LAYOUTS (%d)", count);
 	side_heading(line);
 	first = forge_menu.list_first = scrolled(forge_menu.list_first, chosen, rows, shown);
 	for (row = first; row < rows && row < first + shown; row++)
@@ -1623,6 +1729,20 @@ static void render_layouts(void)
 			side_row(y, row == chosen, "SAVE", NULL, FALSE, _target_list, row);
 		else if (row == _layouts_save_new)
 			side_row(y, row == chosen, "SAVE AS NEW", NULL, FALSE, _target_list, row);
+		else if (row == _layouts_save_prefab)
+			side_row(y, row == chosen, "SAVE PREFAB", NULL, FALSE, _target_list, row);
+		else if (row == _layouts_barriers)
+			side_row(y, row == chosen, "MAP BARRIERS", forge_menu.view.barriers_off ? "OFF" : "ON", FALSE, _target_list, row);
+		else if (row == _layouts_camera)
+			side_row(y, row == chosen, "LOBBY CAMERA", forge_menu.view.lobby_camera ? "SET" : "NONE", FALSE, _target_list,
+				row);
+		else if (layouts_prefab(row))
+		{
+			struct forge_store_entry const *prefab = layouts_prefab(row);
+
+			side_row(y, row == chosen, armed(row, GUIDE_INPUT_Y) ? "CONFIRM DELETE" : prefab->title, "PREFAB",
+				armed(row, GUIDE_INPUT_Y), _target_list, row);
+		}
 		else
 		{
 			struct forge_store_entry const *entry = map_entry(map_index, (short)(row - NUMBER_OF_LAYOUTS_ACTIONS));
@@ -1636,7 +1756,26 @@ static void render_layouts(void)
 		}
 		y += SIDE_ROW_HEIGHT + SIDE_ROW_GAP;
 	}
-	if (chosen < NUMBER_OF_LAYOUTS_ACTIONS)
+	if (chosen == _layouts_save_prefab)
+	{
+		new_prefab_title(title, sizeof(title));
+		if (forge_menu.view.selected > 0)
+			snprintf(line, sizeof(line), "The %d selected objects, to place on any map", forge_menu.view.selected);
+		else
+			snprintf(line, sizeof(line), "The object held or aimed at, to place on any map");
+		side_box(title, line, side_status(), NULL);
+	}
+	else if (chosen == _layouts_barriers)
+	{
+		side_box("MAP BARRIERS", forge_menu.view.barriers_off ? "This layout switches the map's kill barriers off" :
+			"The map's kill barriers apply", side_status() ? side_status() : "Saved with the layout", NULL);
+	}
+	else if (chosen == _layouts_camera)
+	{
+		side_box("LOBBY CAMERA", forge_menu.view.lobby_camera ? "Players see the map from here before they spawn" :
+			"The game's own view before a player spawns", side_status() ? side_status() : "Saved with the layout", NULL);
+	}
+	else if (chosen < NUMBER_OF_LAYOUTS_ACTIONS)
 	{
 		if (chosen == _layouts_save)
 			snprintf(title, sizeof(title), "%s", forge_menu.view.save_title);
@@ -1644,6 +1783,16 @@ static void render_layouts(void)
 			new_title(title, sizeof(title));
 		snprintf(line, sizeof(line), "Placed: %d of %d", forge_menu.view.objects, forge_objects_budget());
 		side_box(title, line, side_status(), NULL);
+	}
+	else if (layouts_prefab(chosen))
+	{
+		struct forge_store_entry const *prefab = layouts_prefab(chosen);
+
+		entry_status(prefab, line, sizeof(line));
+		date[0] = 0;
+		if (prefab->author[0])
+			snprintf(date, sizeof(date), "By %s", prefab->author);
+		side_box(prefab->title, line, side_status() ? side_status() : date, NULL);
 	}
 	else
 	{
@@ -1845,8 +1994,21 @@ static void render_game(void)
 		break;
 	case _game_tab_layouts:
 		render_layouts();
-		if (row < NUMBER_OF_LAYOUTS_ACTIONS)
+		if (row == _layouts_barriers)
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "CHANGE");
+		else if (row == _layouts_camera)
+		{
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "SET HERE");
+			if (forge_menu.view.lobby_camera)
+				prompt_add(prompts, &prompt_count, UI_BUTTON_Y, "TAB", "CLEAR");
+		}
+		else if (row < NUMBER_OF_LAYOUTS_ACTIONS)
 			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "SAVE");
+		else if (layouts_prefab(row))
+		{
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "PLACE");
+			prompt_add(prompts, &prompt_count, UI_BUTTON_Y, "TAB", armed(row, GUIDE_INPUT_Y) ? "CONFIRM" : "DELETE");
+		}
 		else
 		{
 			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", armed(row, GUIDE_INPUT_A) ? "CONFIRM" : "LOAD");
@@ -2042,7 +2204,7 @@ void forge_menu_update(
 		}
 		/* (LAYOUTS' row past a layout deleted) */
 		forge_menu.list_row[_game_tab_layouts] = (short)PIN(forge_menu.list_row[_game_tab_layouts], 0,
-			NUMBER_OF_LAYOUTS_ACTIONS - 1 + (forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0));
+			layouts_row_count() - 1);
 		/* (PROPERTIES of nothing held any more, its rows gone) */
 		forge_menu.list_row[_game_tab_properties] = (short)PIN(forge_menu.list_row[_game_tab_properties], 0,
 			MAX(forge_property_count() - 1, 0));
