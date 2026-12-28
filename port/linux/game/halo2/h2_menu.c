@@ -473,6 +473,9 @@ captures) */
 #define H2_MENU_PAUSE_TINT_RED 0.0f
 #define H2_MENU_PAUSE_TINT_GREEN 0.08f
 #define H2_MENU_PAUSE_TINT_BLUE 0.42f
+/* (the choice dialog - error_dialog_ok_cancel -: its title's line, in
+units, at the top of the screen's one words' box, its message under it) */
+#define H2_MENU_CONFIRM_TITLE_HEIGHT 60
 /* (a player row's bar: its player's colour at this strength) */
 #define H2_MENU_ROW_TINT 0.8f
 #define H2_MENU_POPUP_SCREEN(index) ((index) == H2_MENU_SCREEN_LOOK_SENSITIVITY || (index) == H2_MENU_SCREEN_INVERT_LOOK || \
@@ -4310,6 +4313,28 @@ static void h2_menu_signin_draw_text(struct h2_menu_frame const *frame, long tex
 	h2_menu_draw_text(frame, &shown, words, 0.0f, 0.0f, 1.0f);
 }
 
+/* the choice dialog's words' box (top, left, bottom, right; NULL none):
+its screen's one text without words of its own. Halo 2's dialog puts its
+title in the screen's first text widget - its header - and its message in
+the third, the pane's own text block, the box (Kirk's Halo 2
+decompilation, dialog_screens.cpp: find_child(6, 0) the title,
+find_child(6, 2) the message). error_dialog_ok_cancel has that one block,
+at the dialog's top (MCC's 140 -250 -80 240, the Xbox's 72 -122 -19 122),
+so the title takes the box's first line and the message the rest, above
+the choices */
+static short const *h2_menu_confirm_message_box(void)
+{
+	struct h2_menu_file const *f = h2_menu.file;
+	long k;
+
+	for (k = 0; k < f->text_count; k++)
+	{
+		if (f->texts[k].owner == H2_MENU_SCREEN_CONFIRM && !f->texts[k].words[0] && !f->texts[k].description)
+			return f->texts[k].bounds;
+	}
+	return NULL;
+}
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -4507,7 +4532,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			if (index == H2_MENU_SCREEN_ERROR)
 				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.error);
 			else if (index == H2_MENU_SCREEN_CONFIRM)
+			{
 				snprintf(text, sizeof(text), "%s", h2_menu_confirm.message);
+				/* (under the title, which takes the box's first line) */
+				if (screen->header[0] && !h2_menu_shell_screen(index))
+					shown.bounds[0] = (short)(shown.bounds[0] - H2_MENU_CONFIRM_TITLE_HEIGHT);
+			}
 			else if (first && h2_menu_keyboard.naming)
 			{
 				/* (the name, and its cursor at its place fading in and out, as the
@@ -4741,6 +4771,22 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (the Xbox's popup: inside its dialog, at its top left) */
 				if (h2_menu_xbox() && H2_MENU_POPUP_SCREEN(index))
 					header.bounds[0] = 194, header.bounds[2] = 146, header.bounds[1] = -244, header.bounds[3] = 400;
+				/* (the choice dialog over a game: its title at the top of its
+				words' box, the message under it - h2_menu_confirm_message_box;
+				over the main menu its title is in the shell's top bar, as
+				every shell screen's) */
+				if (index == H2_MENU_SCREEN_CONFIRM && !h2_menu_shell_screen(index))
+				{
+					short const *box = h2_menu_confirm_message_box();
+
+					if (box)
+					{
+						header.bounds[0] = box[0];
+						header.bounds[2] = (short)(box[0] - H2_MENU_CONFIRM_TITLE_HEIGHT);
+						header.bounds[1] = box[1];
+						header.bounds[3] = box[3];
+					}
+				}
 				if (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
 					(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)))
 				{
