@@ -128,6 +128,7 @@ Everything is in `ux0:data/warthog-vita/`:
 | The game's log | `logs/debug.txt` |
 | The Vita side's log | `halo.log` (the run before: `halo-prev.log`) |
 | Compiled shaders | `shaders/` |
+| The updater's notes (an update's own files are in the app's folder, `ux0:app/<title ID>/update/`) | `update/` ([docs/vita-updater.md](docs/vita-updater.md)) |
 
 ## Controls
 
