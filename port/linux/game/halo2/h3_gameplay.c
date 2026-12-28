@@ -507,9 +507,6 @@ model's origin, so its entries came out ~4.5 wu off (the player at its driver's 
 seat); the Warthog's root is near its origin, so it passed. HALO_H3_SEAT_ROOT_NODE=1: the root node's (tests) */
 static void h3_seat_model_to_world(long vehicle_index, float const *place, float const *forward, real_point3d *at, real_vector3d *facing)
 {
-	struct object_datum *vehicle = object_get(vehicle_index);
-	real_vector3d left;
-
 	static int root_node = -1;
 
 	if (root_node < 0)
@@ -532,7 +529,6 @@ static void h3_seat_model_to_world(long vehicle_index, float const *place, float
 		real_matrix4x3 m;
 
 		object_get_world_matrix(vehicle_index, &m);
-		(void)vehicle; (void)left;
 		at->x = m.position.x + m.forward.i * place[0] + m.left.i * place[1] + m.up.i * place[2];
 		at->y = m.position.y + m.forward.j * place[0] + m.left.j * place[1] + m.up.j * place[2];
 		at->z = m.position.z + m.forward.k * place[0] + m.left.k * place[1] + m.up.k * place[2];

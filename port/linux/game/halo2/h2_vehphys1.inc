@@ -264,7 +264,7 @@ static real vp1_tuned(int which, real value)
 {
 	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide",
 		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll", "h2scaled", "wpush", "mpush" };
-	static real values[19];
+	static real values[NUMBEROF(keys)];
 	static int read = 0;
 	static unsigned int have = 0;
 
@@ -274,7 +274,7 @@ static real vp1_tuned(int which, real value)
 		int k;
 
 		read = 1;
-		for (k = 0; text && k < 19; k++)
+		for (k = 0; text && k < (int)NUMBEROF(keys); k++)
 		{
 			char const *at = strstr(text, keys[k]);
 
@@ -289,7 +289,7 @@ static real vp1_tuned(int which, real value)
 			}
 		}
 	}
-	return which >= 0 && which < 19 && (have & (1u << which)) ? values[which] : value;
+	return which >= 0 && which < (int)NUMBEROF(keys) && (have & (1u << which)) ? values[which] : value;
 }
 
 static int vp1_switch(boolean halo3)
@@ -605,9 +605,9 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		if (logged[kind] != (long)(size_t)s->definition)
 		{
 			logged[kind] = (long)(size_t)s->definition;
-			platform_log("vehphys2: %s: ground friction %.3f depth %.3f damp %.3f moving %.4f maximum normal force %.2f, %ld wheels",
+			platform_log("vehphys2: %s: ground friction %.3f depth %.3f damp %.3f moving %.4f maximum friction acceleration %.2f, %ld wheels",
 				tag_get_name(vehicle->definition_index), d->ground_friction, d->ground_depth, d->ground_damp, d->ground_moving_friction,
-				d->maximum_normal_force, d->friction_count);
+				d->maximum_friction_acceleration, d->friction_count);
 		}
 		if (vp1_log_level() && logged[kind] == (long)(size_t)s->definition && (game_time_get() % 900) == 0)
 		{
@@ -719,7 +719,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	/* (no wheel's spring pushes more than the tag's maximum normal force contribution x its share of
 	the weight (Warthog 2.2, Mongoose 2.0); past it the wheel's bump stop and the body's take the rest. Not read (0) or not
 	plausible: no cap) */
-	normal_cap = d->maximum_normal_force > 1.0f && d->maximum_normal_force < 10.0f ? d->maximum_normal_force * gravity : 1e9f;
+	normal_cap = d->maximum_friction_acceleration > 1.0f && d->maximum_friction_acceleration < 10.0f ? d->maximum_friction_acceleration * gravity : 1e9f;
 	depth = MAX(d->ground_depth, 0.05f);
 	omega = (real)sqrt(gravity / depth);
 	for (i = 0; i < d->friction_count; i++)
@@ -787,7 +787,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 				part of the grip is capped by the tag's maximum friction acceleration) */
 				compression = PIN(compression, 0.001f, f->radius);
 				normal = gravity * compression / depth - (d->ground_damp > 0.0f ? d->ground_damp : 1.0f) * normal_velocity;
-				grip_normal = d->maximum_normal_force > 0.0f ? MIN(normal, d->maximum_normal_force) : normal;
+				grip_normal = d->maximum_friction_acceleration > 0.0f ? MIN(normal, d->maximum_friction_acceleration) : normal;
 				if (normal <= 0.0f)
 				{
 					real_vector3d pull = *n;
