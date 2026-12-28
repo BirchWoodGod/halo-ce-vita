@@ -497,8 +497,13 @@ static void donate_hash_step(
 			return;
 		{
 			char path[DONATE_PATH_SIZE];
+			int named = donate_map_path(donate.maps[index].name, path, sizeof(path));
 
-			donate.file = donate_map_path(donate.maps[index].name, path, sizeof(path)) ? fopen(path, "rb") : NULL;
+			donate.file = named ? fopen(path, "rb") : NULL;
+			/* (the donor's own log says where it looked) */
+			if (!donate.file)
+				platform_log("matchmaking: the network asked about %s, which this server doesn't have%s%s",
+					donate.maps[index].name, named ? ": no file at " : " (not a map it can play)", named ? path : "");
 		}
 		if (!donate.file)
 		{
