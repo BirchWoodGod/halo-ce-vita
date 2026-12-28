@@ -40,7 +40,7 @@ NATIVE = ROOT / "port/common/native/game"
 ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
 REWRITTEN = {"h3_cache.c", "h3_cache.h", "h3_x360.c", "h3_x360.h", "h3_x360_tags.inc", "h3_x360_odst_tags.inc",
-             "h2_heap.h", "h2_build_heap.h"}
+             "h2_heap.h", "h2_build_heap.h", "h3_map_variant.h"}
 UNITS = [HALO2 / "h3_cache.c", HALO2 / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
 MAPS = ["guardian", "riverworld", "sandbox", "cyberdyne", "chill"]
 
@@ -67,6 +67,13 @@ HARNESS = r"""
 void platform_log(char const *format, ...)
 {
 	(void)format;
+}
+
+/* (h3_cache.c tells the map variant code a map was opened: no map variant here) */
+void h3_map_variant_cache_opened(struct h3_cache *cache, char const *maps_directory)
+{
+	(void)cache;
+	(void)maps_directory;
 }
 
 static double now_ms(void)
