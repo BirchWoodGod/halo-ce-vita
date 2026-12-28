@@ -924,8 +924,17 @@ int control_link_donate_url_matches(const char *url, const char *domain)
 		return 0;
 	host += 3;
 	length = strcspn(host, "/?#");
-	if (length != strlen(domain))
+	/* (the domain itself, or a name under it: stats.chupathingy.org for
+	chupathingy.org, never chupathingy.org.example or xchupathingy.org) */
+	if (length < strlen(domain))
 		return 0;
+	if (length > strlen(domain))
+	{
+		if (host[length - strlen(domain) - 1] != '.')
+			return 0;
+		host += length - strlen(domain);
+		length = strlen(domain);
+	}
 	for (index = 0; index < length; index++)
 	{
 		char character = host[index] >= 'A' && host[index] <= 'Z' ? (char)(host[index] - 'A' + 'a') : host[index];

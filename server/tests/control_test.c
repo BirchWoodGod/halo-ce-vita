@@ -2452,8 +2452,11 @@ static void test_link_donate(int rounds)
 	CHECK(control_link_donate_url_matches("https://chupathingy.org", "chupathingy.org") &&
 		control_link_donate_url_matches("https://Chupathingy.ORG/", "chupathingy.org") &&
 		control_link_donate_url_matches("http://127.0.0.1:18390", "127.0.0.1:18390"));
+	CHECK(control_link_donate_url_matches("https://stats.chupathingy.org", "chupathingy.org") &&
+		control_link_donate_url_matches("https://a.b.chupathingy.org/v1", "chupathingy.org"));
 	CHECK(!control_link_donate_url_matches("https://chupathingy.org.example.com", "chupathingy.org") &&
-		!control_link_donate_url_matches("https://stats.chupathingy.org", "chupathingy.org") &&
+		!control_link_donate_url_matches("https://xchupathingy.org", "chupathingy.org") &&
+		!control_link_donate_url_matches("https://chupathingy.org", "stats.chupathingy.org") &&
 		!control_link_donate_url_matches("http://127.0.0.1:18391", "127.0.0.1:18390") &&
 		!control_link_donate_url_matches("chupathingy.org", "chupathingy.org"));
 	/* handles */

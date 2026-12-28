@@ -1341,7 +1341,7 @@ int server_link_donate_check(const char *domain, const char *handle, const char 
 	char *why, int why_size)
 {
 	const char *url = getenv("HALO_DEDICATED_LINK_URL");
-	char made[CONTROL_LINK_DONATE_DOMAIN_SIZE + 16];
+	char made[512];
 
 	if (!control_link_donate_domain_valid(domain))
 	{
@@ -1361,10 +1361,18 @@ int server_link_donate_check(const char *domain, const char *handle, const char 
 		return 0;
 	}
 	/* (the link goes to the network the server is donated to, and nowhere
-	else: its address set to the domain's when none is) */
+	else. With no address set: the one the link would use (HALO_NET_BROWSER,
+	else the built-in site's) when it is that network's, else the domain's) */
 	if (!url || !url[0])
 	{
-		snprintf(made, sizeof(made), "https://%s", domain);
+		const char *usual = getenv("HALO_NET_BROWSER");
+
+		if (!usual || !usual[0])
+			usual = "https://stats.chupathingy.org";
+		if (control_link_donate_url_matches(usual, domain))
+			snprintf(made, sizeof(made), "%s", usual);
+		else
+			snprintf(made, sizeof(made), "https://%s", domain);
 #ifdef _WIN32
 		{
 			char variable[sizeof(made) + 32];
