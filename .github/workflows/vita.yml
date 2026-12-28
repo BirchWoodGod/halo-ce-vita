@@ -100,9 +100,12 @@ jobs:
           # the release build (WRTV00001)
           - kind: release
             options: --release
-          # the release build with the Halo 2 and Halo 3 modes, a real Vita's memory window
+          # the release build with the Halo 2 and Halo 3 modes, a real Vita's
+          # memory window (--vita-test-runs: the modes' menus start their games
+          # through the network test's host, which a console build has only
+          # with it; without it the modes do not compile)
           - kind: release-halo2
-            options: --release --vita-halo2 --vita-halo3-device
+            options: --release --vita-halo2 --vita-halo3-device --vita-test-runs
           # a dev build (WRTD00001), as a push's quick check that it still builds
           - kind: dev
             options: ""

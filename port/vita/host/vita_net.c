@@ -2107,6 +2107,14 @@ void vita_net_selftest(void)
 		sceKernelStartThread(thread, 0, NULL);
 }
 
+/* (tests' HALO_TEST_PORT_BASE, which xnet.c's WSAStartup reads in a build
+that is not a release: desktop test games side by side on one machine) the
+Vita's sockets keep the game's own ports */
+void posix_socket_set_port_base(int base)
+{
+	(void)base;
+}
+
 /* (the game's events, game_events.c: the bytes sent and received) not
 counted on the Vita */
 void posix_socket_traffic(unsigned long long *sent, unsigned long long *received)
