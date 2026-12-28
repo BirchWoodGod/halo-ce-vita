@@ -584,7 +584,12 @@ boolean h3_spec_vehicle_boosting(long vehicle_index)
 {
 	struct unit_datum *vehicle, *driver;
 	struct sv_rule const *rule;
+	boolean h3vp_fighter_flying(long vehicle_index, real *boost);
+	real boost;
 
+	/* (Halo 3's fighter: its own boost's timer, a trick's boost too) */
+	if (h3vp_fighter_flying(vehicle_index, &boost))
+		return boost > 0.0f;
 	return sv_on() && vehicle_index != NONE && (vehicle = (struct unit_datum *)object_try_and_get(vehicle_index)) != NULL &&
 		vehicle->object.type == _object_type_vehicle && (rule = sv_rule_of(vehicle->definition_index)) != NULL && rule->boost != SV_BOOST_NONE &&
 		(driver = sv_player_driver(vehicle)) != NULL && (TEST_FLAG(driver->unit.control_flags, _unit_control_crouch_modifier_bit) ||
@@ -611,6 +616,14 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		boolean vehphys1_handles(long vehicle_index);
 
 		if (vehphys1_handles(vehicle_index))
+			return;
+	}
+	/* (h2_vehicle_physics.c h3vp_fighter: the Banshee flies by Halo 3's own fighter - its speeds, turn, tricks and
+	boost are the original's: no governor; HALO_H3_FIGHTER=0 as before) */
+	{
+		boolean h3vp_fighter_flying(long vehicle_index, real *boost);
+
+		if (h3vp_fighter_flying(vehicle_index, NULL))
 			return;
 	}
 	/* (HALO_H3_SPEC_VEHICLE_LOG=1 with the rules off: the speeds logged, not held) */

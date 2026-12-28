@@ -62,3 +62,36 @@ def test_the_governors_trick_is_the_force_models():
                  "direction >= 0.08726646f && direction <= 6.195919f", "SV_TRICK_GAP_SECONDS * TICKS_PER_SECOND"):
         assert text in body, text
     assert "#define SV_TRICK_GAP_SECONDS 2.2f" in SPEC
+
+
+def test_halo3s_own_fighter_flies_the_banshee():
+    """(h2_vehicle_physics.c h3vp_fighter) on a Halo 3 level a Banshee - the alien fighter block, not the
+    Hornet's VTOL block - flies by the port of Halo 3's fighter, the governor stepping aside;
+    HALO_H3_FIGHTER=0 as before"""
+    branch = fighter_branch()
+    assert "p->has_h3_fighter = 1;" in branch
+    vtol = VEHICLES[VEHICLES.index("else if (types[q].offset == H3V_VEHI_VTOL)"):]
+    assert "has_h3_fighter" not in vtol[:vtol.index("\n\t\t}\n")]
+    assert "d->type == H2VP_VEHICLE_TYPE_FIGHTER && d->has_h3_fighter && h3vp_fighter_on()" in PHYSICS
+    assert 'on = !(getenv("HALO_H3_FIGHTER") && !atoi(getenv("HALO_H3_FIGHTER")));' in PHYSICS
+    assert "if (h2vp.halo3 && vp1 == VP1_NONE && !h3_fighter)" in PHYSICS
+    assert "h3vp_fighter(s, vehicle, &step, vehicle_index, brake_control, power, physics->gravity_scale);" in PHYSICS
+    # (the spin set on the body, as havok_vehicle_physics_update sets it)
+    assert "vehicle->object.angular_velocity = s->h3_spin;" in PHYSICS
+    # (the governor's walls kept, the rest skipped)
+    govern = SPEC[SPEC.index("void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)\n{"):]
+    assert govern.index("sw_walls(vehicle_index") < govern.index("if (h3vp_fighter_flying(vehicle_index, NULL))")
+    # (the source credited)
+    assert "Aaron Summers' (summers-aaron) Halo 3 decomp, commit f0728e3" in PHYSICS
+
+
+def test_the_fighters_rules_are_halo_3s():
+    start = PHYSICS.index("static void h3vp_fighter(")
+    body = PHYSICS[start:PHYSICS.index("\n}\n", start)]
+    for text in ("f[H3VP_CRUISING_THROTTLE]", "0.5890486f", "6.086836f", "0.19634955f", "* -0.7f",
+                 "f[H3VP_TURN_RATE] / 3.1415927f", "f[H3VP_GUN_PITCH]", "s->h3_lift *= 1.0f - PIN(velocity.k, 0.0f, 1.0f) * 0.2f"):
+        assert text in body, text
+    asked = PHYSICS[PHYSICS.index("static unsigned char h3vp_trick_asked("):]
+    for text in ("fabs(throttle) > 0.75f || fabs(steering) > 0.7f", "angle >= 2.5132742f && angle <= 3.7699113f",
+                 "angle >= 0.08726646f && angle <= 6.195919f"):
+        assert text in asked, text

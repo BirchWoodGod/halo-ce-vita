@@ -20,7 +20,7 @@ list tag named "h2\vehicles\<name> physics"; the game finds it by that name.
 /* ---------- constants */
 
 #define H2VP_MAGIC 0x50563248UL     /* 'H2VP' */
-#define H2VP_VERSION 13UL
+#define H2VP_VERSION 14UL
 #define H2VP_MAXIMUM_CHILD_NODES 16
 
 enum
@@ -228,6 +228,14 @@ struct h2vp_definition
 	definitions - Halo 3's Warthog 2.2, Mongoose 2.0, Ghost 3: how far past one g a contact's normal force may go;
 	0 not read) */
 	float maximum_normal_force;
+	/* (a Halo 3 fighter's - the Banshee's - alien fighter block (vehi 0x2F0, 0x64 bytes) as the tag has it, radians and
+	world units a second: 0 steering cusp, 1 exponent, 2 / 3 turn bounds, 4 turn rate, 5..8 forward speed (positive and
+	negative limits, away and toward rates), 9..12 strafe speed, 13 flying torque scale, 14 fixed gun yaw, 15 fixed gun
+	pitch, 16 maximum trick frequency, 17 loop and 18 roll trick durations, 19 zero gravity speed, 20 full gravity
+	speed, 21 strafe boost scale, 22 off stick deceleration scale, 23 cruising throttle, 24 dive speed scale; field
+	names as Aaron Summers' Halo 3 decomp has them, units/vehicle_alien_fighter_definition.h. has_h3_fighter 0: none) */
+	float h3_fighter[25];
+	long has_h3_fighter;
 	unsigned long end;                  /* (0: the string list's terminator) */
 };
 
