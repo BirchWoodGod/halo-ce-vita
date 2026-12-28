@@ -297,6 +297,7 @@ port/common/ui/host/ui_overlay_style.c                              ui          
 
 # port/common/native/game
 port/common/native/game/native_tags.c                               native            halo2
+port/common/native/game/native_pages.c                              native            halo2
 
 # port/console/game
 port/console/game/bitmap_byte_order.c                               console           console-game
@@ -446,6 +447,7 @@ port/linux/game/halo2/h2_state_trace.c                              modes/halo2 
 port/linux/game/halo2/h2_sun_shadows.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_tag_dump.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_tag_map.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_tags.c                                     modes/halo2       halo2
 port/linux/game/halo2/h2_texture_sidecar.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_texture_source.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_texture_stream.c                           modes/halo2       halo2
