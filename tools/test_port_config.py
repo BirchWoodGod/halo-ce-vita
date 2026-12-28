@@ -2674,8 +2674,9 @@ def test_playlist_downloads(program, directory, defaults, kind):
 
 
 # (the builds with the setup screen, launcher.h's HALO_LAUNCHER: the game
-# list's, not Android's, the server's, or a console's with its own screens)
-LAUNCHER_KINDS = ("desktop", "desktop_glow", "desktop32", "console", "steamlink")
+# list's, not Android's, the server's, or a console's, with the game list or
+# with its own screens)
+LAUNCHER_KINDS = ("desktop", "desktop_glow", "desktop32", "steamlink")
 
 
 def launcher_of(case, environment=None, *choice):
