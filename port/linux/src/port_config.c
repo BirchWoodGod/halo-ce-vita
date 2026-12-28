@@ -2579,6 +2579,23 @@ static const struct config_setting config_settings[] =
 		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
 		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
 		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
+	/* (halo3/h3_front_screens.inc and h3_front_scene.inc) */
+	{ "halo3.front_end", _config_string, "\"auto\"", "HALO_H3_FRONT_END", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3's menus: \"auto\" (the default) Halo 3's own where your files\n"
+		"have mainmenu.map (the Xbox 360's), else Chupathingy's own; \"chupathingy\"\n"
+		"Chupathingy's own with any files; \"basic\" the earlier plain menus.\n"
+		"MENU STYLE in Halo 3's Settings. At the next start." },
+	{ "halo3.menu_background", _config_string, "\"level\"", "HALO_H3_MENU_BACKGROUND", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Behind Chupathingy's own Halo 3 menus: \"level\" (the default) a live\n"
+		"multiplayer level of your files, the camera turning slowly over it;\n"
+		"\"still\" the same held still; \"plain\" none. At the next return to the menus." },
+	{ "halo3.menu_background_map", _config_string, "\"\"", "HALO_H3_MENU_BACKGROUND_MAP", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"The multiplayer level behind Chupathingy's own Halo 3 menus, by its map's\n"
+		"file name (\"riverworld\", \"guardian\"...). Empty (the default): the\n"
+		"open-air level last played, else the first of them in your files." },
 #endif
 #if defined(HALO_HALO2)
 	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
@@ -6317,6 +6334,8 @@ static const struct
 	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
 	{ "halo2.menus", { "xbox", "mcc", NULL }, "\"xbox\"" },
 	{ "halo3.menus", { "xbox360", "mcc", NULL }, "\"xbox360\"" },
+	{ "halo3.front_end", { "auto", "chupathingy", "basic", NULL }, "\"auto\"" },
+	{ "halo3.menu_background", { "level", "still", "plain", NULL }, "\"level\"" },
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },

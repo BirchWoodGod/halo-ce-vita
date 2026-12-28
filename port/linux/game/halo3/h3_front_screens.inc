@@ -1,0 +1,1654 @@
+/*
+H3_FRONT_SCREENS.INC
+
+Chupathingy's own Halo 3 front end, for Halo 3 files with no mainmenu.map
+(MCC's; the Xbox 360's without it; any with [halo3] front_end =
+"chupathingy"). Included by halo2/h3_menu_basic.c, whose logic it shares:
+the custom games lobby and its options, the LAN and online lists, DIRECT IP,
+matchmaking, the profile and its look. What is ours here: the screens' flow
+- Halo 3's front end's: the main menu's CAMPAIGN, MATCHMAKING, CUSTOM GAMES,
+FORGE, THEATER and SETTINGS, and the lobbies they open - and how all of it
+is drawn: this engine's own look (ui_overlay_style.c, the Guide's and Setup's
+glass, rows and prompts) over a level of the player's files as the live
+background (h3_front_scene.inc). The words are ours; the names, descriptions,
+emblems, colours and armour choices are the player's files' own.
+
+[halo3] front_end: "auto" (Halo 3's own front end where the files have
+mainmenu.map, else this one), "chupathingy" (this one, whatever the files),
+"basic" (the earlier stand-in: h3_menu_basic.c's own screens). Halo 3: ODST
+keeps its own rows (the basic front end's).
+
+Screens (each a _basic_screen_* of h3_menu_basic.c's):
+- the main menu: CAMPAIGN, MATCHMAKING, CUSTOM GAMES, JOIN GAME, FORGE,
+  THEATER, SETTINGS, QUIT;
+- the campaign lobby (MISSION, DIFFICULTY, CO-OP PLAYERS, PLAY ON: This PC
+  or Local Network - h3_coop.c's split screen, h3_net.c's network co-op -,
+  START GAME) and its SELECT MISSION and SELECT DIFFICULTY; the missions are
+  those of the files, named and described by maps\info, in Halo 3's order;
+  the difficulty icons are a campaign level's own (difficulty_large_ui), our
+  own marks where none is read;
+- the custom games lobby: PLAY ON (This PC, Local Network, Online), then the
+  basic lobby's rows, GAME TYPE opening SELECT GAME TYPE;
+- JOIN GAME: LAN GAMES, ONLINE GAMES, JOIN BY ADDRESS (the basic screens);
+- the Forge lobby: MAP, START FORGE (forge.c's Halo 3 Forge on the map, as
+  the full front end's START FORGE; else the map as a local game);
+- the Theater lobby: FILM, PLAY FILM - no film list in this build yet;
+- SETTINGS, three tabs (LB / RB, Q / E): CONTROLS (this engine's controls
+  page on Halo 3's keys; MORE SETTINGS, the Guide's), APPEARANCE (the basic
+  profile screen: profile, name, species, armour, colours, emblem), DISPLAY
+  (brightness, the front end's style and background).
+*/
+
+#if defined(HALO_GAME_BROWSER)
+
+#if defined(HALO_GUIDE)
+#include "guide.h"
+#endif
+
+void platform_request_quit(void);
+long halo_screen_width(void);
+char const *updater_version(void);
+short forge_map_count(void);
+boolean forge_map_available(short map_index);
+char const *forge_map_path(short map_index);
+boolean forge_game_start(short map_index, char const *variant_file, char *why, int why_size);
+int config_boolean(char const *name);
+int config_set(const char *name, const char *value);
+void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, unsigned char **pixels, unsigned long *width,
+	unsigned long *height);
+void h3_bitmap_free(unsigned char *pixels);
+
+enum
+{
+	FRONT_MISSIONS = 11,
+	FRONT_ROW_HEIGHT = 24,
+	FRONT_ROW_STEP = 28,
+	FRONT_LIST_SHOWN = 9,
+	FRONT_ART_KEY = 0x48334600,
+	/* (the settings tabs) */
+	_front_tab_controls = 0,
+	_front_tab_appearance,
+	_front_tab_display,
+	NUMBER_OF_FRONT_TABS,
+	/* (PLAY ON's choices) */
+	_front_on_this_pc = 0,
+	_front_on_network,
+	_front_on_online,
+	/* (the campaign lobby's rows) */
+	_front_campaign_mission = 0,
+	_front_campaign_difficulty,
+	_front_campaign_players,
+	_front_campaign_play_on,
+	_front_campaign_start,
+	NUMBER_OF_FRONT_CAMPAIGN_ROWS,
+	/* (JOIN GAME's) */
+	_front_join_lan = 0,
+	_front_join_online,
+	_front_join_address,
+	NUMBER_OF_FRONT_JOIN_ROWS,
+	/* (the Forge lobby's) */
+	_front_forge_map = 0,
+	_front_forge_start,
+	NUMBER_OF_FRONT_FORGE_ROWS,
+	/* (the Theater lobby's) */
+	_front_theater_film = 0,
+	_front_theater_play,
+	NUMBER_OF_FRONT_THEATER_ROWS,
+	/* (CONTROLS' and DISPLAY's) */
+	_front_controls_page = 0,
+	_front_controls_more,
+	NUMBER_OF_FRONT_CONTROLS_ROWS,
+	_front_display_brightness = 0,
+	_front_display_style,
+	_front_display_background,
+	NUMBER_OF_FRONT_DISPLAY_ROWS,
+};
+
+/* Halo 3's campaign, in its order (the files' maps\info names and describes each) */
+static char const *const front_mission_files[FRONT_MISSIONS] =
+{
+	"005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc",
+	"120_halo", "130_epilogue",
+};
+static char const *const front_difficulties[4] = { "Easy", "Normal", "Heroic", "Legendary" };
+static char const *const front_difficulty_lines[4] =
+{
+	"Your foes go down quickly and hit softly. For a first time through the story.",
+	"The fight as it was meant to be played. A fair challenge.",
+	"Tougher, smarter enemies that work together. For players who know the game.",
+	"The enemies at their deadliest. Every encounter is a fight to survive.",
+};
+
+static struct
+{
+	boolean missions_read;
+	short mission_count;
+	struct basic_map missions[FRONT_MISSIONS];
+	short mission, difficulty;
+	short play_on;              /* the custom games lobby's PLAY ON */
+	short campaign_on;          /* the campaign lobby's: This PC or Local Network */
+	boolean lobby_top;          /* the custom games lobby's focus on PLAY ON, above the basic lobby's rows */
+	short tab;
+	short forge_map;            /* a basic.maps index */
+	boolean maps_for_forge;     /* SELECT MAP opened from the Forge lobby */
+	boolean quit_asked;
+	/* the difficulty icons read (a campaign level's difficulty_large_ui), and whether that was tried */
+	boolean icons_tried;
+	unsigned char *icons[4];
+	unsigned long icon_width[4], icon_height[4];
+	unsigned long started_at;
+} front = { FALSE, 0, { { "" } }, 1, 1, _front_on_network, _front_on_this_pc, FALSE, _front_tab_appearance };
+
+/* ---------- which front end */
+
+/* [halo3] front_end's value: "auto" (or none), "chupathingy", "basic" */
+static char const *front_end_setting(void)
+{
+	char const *value = config_string("halo3.front_end");
+
+	return value && value[0] ? value : "auto";
+}
+
+/* whether this front end is the one up, not the basic one's own screens: Halo 3 mode's front end without mainmenu.map
+(h3_menu_basic_active), not ODST's, [halo3] front_end not "basic" */
+boolean h3_front_ours(void)
+{
+	return h3_menu_basic_active() && !halo3odst_mode_active() && strcmp(front_end_setting(), "basic") != 0;
+}
+
+/* ---------- the missions */
+
+static void front_missions_read(void)
+{
+	short k;
+
+	if (front.missions_read)
+		return;
+	front.missions_read = TRUE;
+	front.mission_count = 0;
+	for (k = 0; k < FRONT_MISSIONS; k++)
+	{
+		struct basic_map *mission = &front.missions[front.mission_count];
+		char path[300];
+		unsigned char data[0x444];
+		FILE *file;
+
+		if (!halo2_mode_map_installed(front_mission_files[k]))
+			continue;
+		memset(mission, 0, sizeof(*mission));
+		snprintf(mission->file, sizeof(mission->file), "%s", front_mission_files[k]);
+		snprintf(mission->title, sizeof(mission->title), "%s", front_mission_files[k]);
+		snprintf(path, sizeof(path), "%sinfo\\%s.mapinfo", H3_MAPS_FOLDER, mission->file);
+		if ((file = fopen(path, "rb")) != NULL)
+		{
+			if (fread(data, 1, sizeof(data), file) == sizeof(data) && !memcmp(data + 0x30, "levl", 4) &&
+				(data[0x44] || data[0x45]) && !(data[0x44] == 0 && data[0x45] == '$'))
+			{
+				utf8_of_be16(data + 0x44, 0x20, mission->title, sizeof(mission->title));
+				utf8_of_be16(data + 0x344, 0x80, mission->description, sizeof(mission->description));
+			}
+			fclose(file);
+		}
+		front.mission_count++;
+	}
+	/* (the first mission chosen: Sierra 117, the first played, where it is there) */
+	front.mission = 0;
+	for (k = 0; k < front.mission_count; k++)
+		if (!strcmp(front.missions[k].file, "010_jungle"))
+			front.mission = k;
+	platform_log("h3 front: %d campaign missions in the files", (int)front.mission_count);
+}
+
+/* the difficulty icons: the files' own, a campaign level's difficulty_large_ui - one sheet (808 x 344 on MCC's files):
+two rows of five cells, the top row's a shadow, Normal, Heroic, Legendary and Easy, the bottom row's their outlines. The
+cells' places are a STAND-IN measured from the sheet (the tag's sprite table is not read); a sheet of another size is
+not cut, and our own marks are drawn */
+static void front_icons_read(void)
+{
+	short k;
+
+	if (front.icons_tried)
+		return;
+	front.icons_tried = TRUE;
+	for (k = 0; k < front.mission_count && !front.icons[0]; k++)
+	{
+		char why[H3_CACHE_WHY_SIZE];
+		struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(front.missions[k].file), front.missions[k].file, why, sizeof(why));
+		long tag;
+
+		if (!cache)
+			continue;
+		if ((tag = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\pregame_lobby\\difficulty_large_ui")) != NONE)
+		{
+			unsigned char *pixels = NULL;
+			unsigned long width = 0, height = 0;
+
+			h3_bitmap_image_read_rgba(cache, tag, 0, &pixels, &width, &height);
+			if (pixels && width == 808 && height == 344 && (front.icons[0] = malloc(width * height * 4)) != NULL)
+			{
+				memcpy(front.icons[0], pixels, width * height * 4);
+				front.icon_width[0] = width;
+				front.icon_height[0] = height;
+			}
+			else if (pixels)
+				platform_log("h3 front: %s's difficulty icons are %lux%lu, not the sheet known: our own marks", front.missions[k].file, width, height);
+			if (pixels)
+				h3_bitmap_free(pixels);
+		}
+		h3_cache_close(cache);
+		platform_log("h3 front: difficulty icons from %s: %s", front.missions[k].file, front.icons[0] ? "read" : "none");
+	}
+}
+
+/* ---------- the rows of each of this front end's screens */
+
+static short front_main_rows(short *rows)
+{
+	short count = 0;
+
+	rows[count++] = _basic_main_campaign;
+#if defined(HALO_GUIDE)
+	rows[count++] = _basic_main_matchmaking;
+#endif
+	rows[count++] = _basic_main_custom;
+	rows[count++] = _basic_main_join;
+	rows[count++] = _basic_main_forge;
+	rows[count++] = _basic_main_theater;
+	rows[count++] = _basic_main_settings;
+	rows[count++] = _basic_main_quit;
+	return count;
+}
+
+static short front_row_count(void)
+{
+	switch (basic.screen)
+	{
+	case _basic_screen_main:
+	{
+		short rows[NUMBER_OF_BASIC_MAIN_ROWS];
+
+		return front_main_rows(rows);
+	}
+	case _basic_screen_campaign3: return NUMBER_OF_FRONT_CAMPAIGN_ROWS;
+	case _basic_screen_missions: return front.mission_count;
+	case _basic_screen_difficulty: return 4;
+	case _basic_screen_join: return NUMBER_OF_FRONT_JOIN_ROWS;
+	case _basic_screen_forge: return NUMBER_OF_FRONT_FORGE_ROWS;
+	case _basic_screen_theater: return NUMBER_OF_FRONT_THEATER_ROWS;
+	case _basic_screen_controls: return NUMBER_OF_FRONT_CONTROLS_ROWS;
+	case _basic_screen_display: return NUMBER_OF_FRONT_DISPLAY_ROWS;
+	case _basic_screen_games: return BASIC_GAMES;
+	/* (APPEARANCE: the profile's rows less SCREEN BRIGHTNESS, which is DISPLAY's here) */
+	case _basic_screen_profile: return NUMBER_OF_BASIC_PROFILE_ROWS - 1;
+	}
+	return NONE;
+}
+
+/* ---------- what the rows do */
+
+/* the custom games lobby hosted on PLAY ON's network (a lobby up on another one left first) */
+static boolean front_lobby_host(short on)
+{
+	struct h3_net_game game;
+	short mode = on == _front_on_this_pc ? H3_NET_LOCAL : on == _front_on_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK;
+
+	if (!basic.map_count)
+	{
+		note("No Halo 3 multiplayer maps were found in your files.");
+		return FALSE;
+	}
+	if (h3_net_mode() != H3_NET_NONE)
+		h3_net_leave("the lobby's PLAY ON changed");
+	lobby_game(&game);
+	if (!h3_net_host(mode, &game))
+	{
+		note(on == _front_on_online ? "Couldn't host online. Check that internet play is on in the Guide." :
+			"Couldn't host the game.");
+		return FALSE;
+	}
+	front.play_on = on;
+	platform_log("h3 front: CUSTOM GAMES: hosted on %s: %s on %s", on == _front_on_this_pc ? "this PC" :
+		on == _front_on_online ? "online" : "the local network", game.variant, game.map);
+	return TRUE;
+}
+
+/* the campaign's mission as a network game (System Link co-op: every machine in the lobby loads it) */
+static void front_campaign_game(struct h3_net_game *out)
+{
+	memset(out, 0, sizeof(*out));
+	if (front.mission >= 0 && front.mission < front.mission_count)
+		snprintf(out->map, sizeof(out->map), "levels\\solo\\%s\\%s", front.missions[front.mission].file, front.missions[front.mission].file);
+	snprintf(out->variant, sizeof(out->variant), "coop");
+	out->coop = TRUE;
+	out->difficulty = front.difficulty;
+}
+
+static void front_campaign_play_on(short on)
+{
+	struct h3_net_game game;
+
+	if (on == front.campaign_on)
+		return;
+	if (h3_net_mode() != H3_NET_NONE)
+		h3_net_leave("the campaign lobby's PLAY ON changed");
+	front.campaign_on = _front_on_this_pc;
+	if (on == _front_on_network)
+	{
+		front_campaign_game(&game);
+		if (!h3_net_host(H3_NET_SYSTEM_LINK, &game))
+		{
+			note("Couldn't open the game to your network.");
+			return;
+		}
+		front.campaign_on = _front_on_network;
+	}
+	platform_log("h3 front: CAMPAIGN: PLAY ON %s", front.campaign_on == _front_on_network ? "the local network" : "this PC");
+}
+
+static void front_campaign_start(void)
+{
+	char level[128];
+	struct basic_map const *mission = front.mission >= 0 && front.mission < front.mission_count ? &front.missions[front.mission] : NULL;
+
+	if (!mission)
+	{
+		note("No campaign missions were found in your files.");
+		return;
+	}
+	if (h3_net_mode() == H3_NET_JOINED)
+	{
+		note("The host starts the mission.");
+		return;
+	}
+	snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", mission->file, mission->file);
+	platform_log("h3 front: CAMPAIGN: %s on %s%s", level, front_difficulties[front.difficulty],
+		front.campaign_on == _front_on_network ? " (network co-op)" : "");
+	if (front.campaign_on == _front_on_network && h3_net_is_host())
+	{
+		struct h3_net_game game;
+
+		front_campaign_game(&game);
+		h3_net_set_game(&game);
+		if (!h3_net_start())
+			note("The mission couldn't start.");
+		return;
+	}
+	main_set_difficulty(front.difficulty);
+	/* (the first controller's player and one for each controller joined on this screen: split screen co-op) */
+	h3_coop_lobby_start();
+	main_set_map_name(level);
+}
+
+/* a multiplayer map's place in Forge's table of maps (forge.c: those Halo 3 Forge edits), NONE: not one of them */
+static short front_forge_index(short map)
+{
+	char level[128];
+	short k;
+
+	if (map < 0 || map >= basic.map_count)
+		return NONE;
+	snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", basic.maps[map].file, basic.maps[map].file);
+	for (k = 0; k < forge_map_count(); k++)
+		if (forge_map_path(k) && !_stricmp(forge_map_path(k), level) && forge_map_available(k))
+			return k;
+	return NONE;
+}
+
+/* the next map Forge edits from map on, delta 1 or -1 (map itself when it is one and delta 0) */
+static short front_forge_step(short map, short delta)
+{
+	short k, at;
+
+	for (k = 0; k <= basic.map_count; k++)
+	{
+		at = (short)(((map + delta * (k + (delta ? 1 : 0))) % basic.map_count + basic.map_count) % basic.map_count);
+		if (front_forge_index(at) != NONE)
+			return at;
+	}
+	return map;
+}
+
+/* START FORGE: Halo 3's Forge on the map (forge.c's table of maps has Halo 3's levels), on for this run; else the map as
+a local game */
+static void front_forge_start(void)
+{
+	char level[128], why[160];
+	short map_index;
+	struct basic_map const *map = front.forge_map >= 0 && front.forge_map < basic.map_count ? &basic.maps[front.forge_map] : NULL;
+
+	if (!map)
+	{
+		note("No Halo 3 multiplayer maps were found in your files.");
+		return;
+	}
+	snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", map->file, map->file);
+	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	{
+		char const *path = forge_map_path(map_index);
+
+		if (!path || _stricmp(path, level))
+			continue;
+		why[0] = 0;
+		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
+			platform_log("h3 front: FORGE: Forge turned on for this run (game.forge)");
+		if (forge_game_start(map_index, NULL, why, sizeof(why)))
+		{
+			platform_log("h3 front: FORGE: %s started as Halo 3's Forge", level);
+			return;
+		}
+		platform_log("h3 front: FORGE: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
+		break;
+	}
+	platform_log("h3 front: FORGE: %s as a local game (no Forge for it in this build)", level);
+	game_set_game_variant_from_name("slayer");
+	main_set_map_name(level);
+}
+
+/* the DISPLAY tab's style and background rows: their values in turn */
+static void front_setting_step(char const *key, char const *const *values, short count, short delta)
+{
+	char const *now = config_string(key);
+	short k;
+
+	for (k = 0; k < count && !(now && !strcmp(now, values[k])); k++)
+		;
+	k = (short)(k >= count ? 0 : (k + delta + count) % count);
+	platform_log("h3 front: %s = \"%s\" (%s)", key, values[k], config_write_string(key, values[k]) ? "written" : "not written");
+}
+
+static char const *const front_style_values[] = { "auto", "chupathingy", "basic" };
+static char const *const front_style_names[] = { "Automatic", "Chupathingy", "Basic" };
+static char const *const front_background_values[] = { "level", "still", "plain" };
+static char const *const front_background_names[] = { "Live Level", "Still View", "Plain" };
+
+static short front_value_index(char const *key, char const *const *values, short count)
+{
+	char const *now = config_string(key);
+	short k;
+
+	for (k = 0; k < count; k++)
+		if (now && !strcmp(now, values[k]))
+			return k;
+	return 0;
+}
+
+static void front_tab_open(short tab)
+{
+	front.tab = (short)((tab + NUMBER_OF_FRONT_TABS) % NUMBER_OF_FRONT_TABS);
+	screen_open(front.tab == _front_tab_controls ? _basic_screen_controls : front.tab == _front_tab_display ? _basic_screen_display :
+		_basic_screen_profile);
+}
+
+static boolean front_maps_for_forge(void)
+{
+	return front.maps_for_forge;
+}
+
+/* (h3_coop.c's controllers 2 to 4 join and leave) the campaign lobby up, on this PC */
+static boolean front_campaign_here(void)
+{
+	return basic.screen == _basic_screen_campaign3 && front.campaign_on == _front_on_this_pc;
+}
+
+/* (back from a game) the lobby kept is the campaign's, a network co-op game's */
+static boolean front_lobby_kept_campaign(void)
+{
+	struct h3_net_game game;
+
+	if (!h3_net_game_get(&game) || !game.coop)
+		return FALSE;
+	front.campaign_on = _front_on_network;
+	return TRUE;
+}
+
+static void front_tab_step(short delta)
+{
+	front_tab_open((short)(front.tab + delta));
+}
+
+/* A on one of this front end's screens; FALSE: the basic front end's own handling */
+static boolean front_accept(void)
+{
+	short focus = basic.focus[basic.screen];
+
+	switch (basic.screen)
+	{
+	case _basic_screen_main:
+	{
+		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = front_main_rows(rows), row = focus >= 0 && focus < count ? rows[focus] : NONE;
+
+		switch (row)
+		{
+		case _basic_main_campaign:
+			front_missions_read();
+			front_icons_read();
+			front.campaign_on = _front_on_this_pc;
+			screen_open(_basic_screen_campaign3);
+			basic.focus[_basic_screen_campaign3] = _front_campaign_start;
+			platform_log("h3 front: CAMPAIGN");
+			return TRUE;
+		case _basic_main_custom:
+			if (front_lobby_host(front.play_on == _front_on_online && !online_offered() ? _front_on_network : front.play_on))
+			{
+				front.lobby_top = FALSE;
+				screen_open(_basic_screen_lobby);
+			}
+			return TRUE;
+		case _basic_main_join:
+			screen_open(_basic_screen_join);
+			return TRUE;
+		case _basic_main_forge:
+			if (front_forge_index(front.forge_map) == NONE)
+				front.forge_map = front_forge_step(basic.map, 0);
+			screen_open(_basic_screen_forge);
+			basic.focus[_basic_screen_forge] = _front_forge_start;
+			platform_log("h3 front: FORGE");
+			return TRUE;
+		case _basic_main_theater:
+			screen_open(_basic_screen_theater);
+			basic.focus[_basic_screen_theater] = _front_theater_film;
+			platform_log("h3 front: THEATER");
+			return TRUE;
+		case _basic_main_settings:
+			front_tab_open(front.tab);
+			platform_log("h3 front: SETTINGS");
+			return TRUE;
+		case _basic_main_quit:
+			front.quit_asked = TRUE;
+			return TRUE;
+		case _basic_main_matchmaking:
+			platform_log("h3 front: MATCHMAKING");
+			h3_match_open();
+			screen_open(_basic_screen_matchmaking);
+			return TRUE;
+		}
+		return TRUE;
+	}
+	case _basic_screen_campaign3:
+		switch (focus)
+		{
+		case _front_campaign_mission:
+			screen_open(_basic_screen_missions);
+			basic.focus[_basic_screen_missions] = front.mission;
+			break;
+		case _front_campaign_difficulty:
+			screen_open(_basic_screen_difficulty);
+			basic.focus[_basic_screen_difficulty] = front.difficulty;
+			break;
+		case _front_campaign_play_on:
+			front_campaign_play_on(front.campaign_on == _front_on_this_pc ? _front_on_network : _front_on_this_pc);
+			break;
+		case _front_campaign_start:
+			front_campaign_start();
+			break;
+		}
+		return TRUE;
+	case _basic_screen_missions:
+		if (focus >= 0 && focus < front.mission_count)
+			front.mission = focus;
+		basic.screen = _basic_screen_campaign3;
+		return TRUE;
+	case _basic_screen_difficulty:
+		if (focus >= 0 && focus < 4)
+			front.difficulty = focus;
+		basic.screen = _basic_screen_campaign3;
+		return TRUE;
+	case _basic_screen_lobby:
+		if (front.lobby_top)
+		{
+			if (h3_net_mode() != H3_NET_JOINED)
+				front_lobby_host((short)((front.play_on + 1) % (online_offered() ? 3 : 2)));
+			return TRUE;
+		}
+		if (h3_net_mode() != H3_NET_JOINED && focus == _basic_lobby_game)
+		{
+			screen_open(_basic_screen_games);
+			basic.focus[_basic_screen_games] = basic.game;
+			return TRUE;
+		}
+		front.maps_for_forge = FALSE;
+		return FALSE;
+	case _basic_screen_games:
+		if (focus >= 0 && focus < BASIC_GAMES)
+		{
+			struct h3_net_game game;
+
+			basic.game = focus;
+			lobby_game(&game);
+			h3_net_set_game(&game);
+			platform_log("h3 front: GAME TYPE %s", basic_games[basic.game].variant);
+		}
+		basic.screen = _basic_screen_lobby;
+		return TRUE;
+	case _basic_screen_maps:
+		if (front.maps_for_forge)
+		{
+			if (front_forge_index(focus) == NONE)
+			{
+				note("Forge doesn't edit this map yet.");
+				return TRUE;
+			}
+			front.forge_map = focus;
+			basic.screen = _basic_screen_forge;
+			return TRUE;
+		}
+		return FALSE;
+	case _basic_screen_join:
+		if (focus == _front_join_lan)
+		{
+			h3_net_search(TRUE);
+			screen_open(_basic_screen_browser);
+		}
+		else if (focus == _front_join_online)
+		{
+			if (!online_offered())
+			{
+				note("Online games aren't in this build.");
+				return TRUE;
+			}
+			basic.online_at = 0;
+			screen_open(_basic_screen_online);
+		}
+		else
+			screen_open(_basic_screen_direct);
+		return TRUE;
+	case _basic_screen_forge:
+		if (focus == _front_forge_map)
+		{
+			front.maps_for_forge = TRUE;
+			screen_open(_basic_screen_maps);
+			basic.focus[_basic_screen_maps] = front.forge_map;
+		}
+		else
+			front_forge_start();
+		return TRUE;
+	case _basic_screen_theater:
+		note("Saved films aren't supported in this build yet.");
+		return TRUE;
+	case _basic_screen_controls:
+#if BASIC_CONTROLS_PAGE
+		if (focus == _front_controls_page)
+		{
+			platform_log("h3 front: CONTROLS: the controls page, Halo 3's (%s)", menu_controls_open(3, -1, FALSE) ? "opened" : "not available");
+			return TRUE;
+		}
+#endif
+#if defined(HALO_GUIDE)
+		if (focus == _front_controls_more)
+		{
+			guide_open_setting("display.field_of_view");
+			platform_log("h3 front: MORE SETTINGS: the Guide's settings");
+			return TRUE;
+		}
+#endif
+		note("Not in this build.");
+		return TRUE;
+	case _basic_screen_display:
+		if (focus == _front_display_brightness)
+			look_change(_basic_profile_brightness, 1);
+		else if (focus == _front_display_style)
+			front_setting_step("halo3.front_end", front_style_values, 3, 1);
+		else
+			front_setting_step("halo3.menu_background", front_background_values, 3, 1);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* QUIT's question: up, and answered */
+static boolean front_quit_asked(void)
+{
+	return front.quit_asked;
+}
+
+static void front_quit_answer(boolean quit)
+{
+	front.quit_asked = FALSE;
+	if (quit)
+	{
+		platform_log("h3 front: QUIT");
+		platform_request_quit();
+	}
+}
+
+/* B on one of this front end's screens; FALSE: the basic front end's own */
+static boolean front_back(void)
+{
+	switch (basic.screen)
+	{
+	case _basic_screen_main:
+		front.quit_asked = FALSE;
+		return TRUE;
+	case _basic_screen_campaign3:
+		if (h3_net_mode() != H3_NET_NONE)
+			h3_net_leave("B in the campaign lobby");
+		front.campaign_on = _front_on_this_pc;
+		screen_open(_basic_screen_main);
+		return TRUE;
+	case _basic_screen_missions:
+	case _basic_screen_difficulty:
+		basic.screen = _basic_screen_campaign3;
+		return TRUE;
+	case _basic_screen_games:
+		basic.screen = _basic_screen_lobby;
+		return TRUE;
+	case _basic_screen_maps:
+		if (front.maps_for_forge)
+		{
+			basic.screen = _basic_screen_forge;
+			return TRUE;
+		}
+		return FALSE;
+	case _basic_screen_join:
+	case _basic_screen_forge:
+	case _basic_screen_theater:
+	case _basic_screen_controls:
+	case _basic_screen_display:
+		screen_open(_basic_screen_main);
+		return TRUE;
+	case _basic_screen_profile:
+		if (basic.naming)
+			return FALSE;
+		halo2_mode_profile_remember();
+		screen_open(_basic_screen_main);
+		return TRUE;
+	/* (JOIN GAME's lists: back to JOIN GAME, not the main menu) */
+	case _basic_screen_browser:
+		h3_net_search(FALSE);
+		screen_open(_basic_screen_join);
+		return TRUE;
+	case _basic_screen_online:
+		if (basic.password.on)
+			return FALSE;
+		basic.online_join_asked = 0;
+		screen_open(_basic_screen_join);
+		return TRUE;
+	case _basic_screen_direct:
+		if (basic.address.on || h3_net_address_looking())
+			return FALSE;
+		screen_open(_basic_screen_join);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* up, down, left, right on one of this front end's screens (or its own parts of the basic ones'); FALSE: the basic
+front end's handling */
+static boolean front_move(short input, short rows)
+{
+	short *focus = &basic.focus[basic.screen];
+
+	/* (the custom games lobby: PLAY ON above the basic lobby's rows) */
+	if (basic.screen == _basic_screen_lobby && h3_net_mode() != H3_NET_JOINED)
+	{
+		if (front.lobby_top)
+		{
+			if (input == _basic_down)
+				front.lobby_top = FALSE, *focus = 0;
+			else if (input == _basic_up)
+				front.lobby_top = FALSE, *focus = (short)(rows - 1);
+			else
+				front_lobby_host((short)((front.play_on + (input == _basic_left ? -1 : 1) + (online_offered() ? 3 : 2)) % (online_offered() ? 3 : 2)));
+			return TRUE;
+		}
+		if ((input == _basic_up && *focus == 0) || (input == _basic_down && *focus == rows - 1))
+		{
+			front.lobby_top = TRUE;
+			return TRUE;
+		}
+		return FALSE;
+	}
+	if (input != _basic_left && input != _basic_right)
+		return FALSE;
+	switch (basic.screen)
+	{
+	case _basic_screen_campaign3:
+		if (*focus == _front_campaign_difficulty)
+			front.difficulty = (short)((front.difficulty + (input == _basic_left ? 3 : 1)) % 4);
+		else if (*focus == _front_campaign_mission && front.mission_count > 0)
+			front.mission = (short)((front.mission + (input == _basic_left ? front.mission_count - 1 : 1)) % front.mission_count);
+		else if (*focus == _front_campaign_play_on)
+			front_campaign_play_on(front.campaign_on == _front_on_this_pc ? _front_on_network : _front_on_this_pc);
+		return TRUE;
+	case _basic_screen_forge:
+		if (*focus == _front_forge_map && basic.map_count > 0)
+			front.forge_map = front_forge_step(front.forge_map, (short)(input == _basic_left ? -1 : 1));
+		return TRUE;
+	case _basic_screen_display:
+		if (*focus == _front_display_brightness)
+			look_change(_basic_profile_brightness, (short)(input == _basic_left ? -1 : 1));
+		else if (*focus == _front_display_style)
+			front_setting_step("halo3.front_end", front_style_values, 3, (short)(input == _basic_left ? -1 : 1));
+		else
+			front_setting_step("halo3.menu_background", front_background_values, 3, (short)(input == _basic_left ? -1 : 1));
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* ---------- drawn: the pieces */
+
+#define FRONT_TEXT 0xE8F0FFFFu
+#define FRONT_SOFT 0xB9CBE6FFu
+#define FRONT_DIM 0x8196B5FFu
+#define FRONT_WARN 0xFFD27FFFu
+
+/* the layout's edges: a centred 16:9 area of the window (the overlay's 640 x 480 its middle), 4:3 the whole */
+static void front_edges(float *left, float *right)
+{
+	long width = halo_screen_width();
+	float half = width > 640 && width < 4000 ? 0.5f * (float)width : 320.0f;
+
+	if (half > 0.5f * 480.0f * 16.0f / 9.0f)
+		half = 0.5f * 480.0f * 16.0f / 9.0f;
+	*left = 320.0f - half;
+	*right = 320.0f + half;
+}
+
+static void front_window(float *left, float *right)
+{
+	long width = halo_screen_width();
+	float half = width > 640 && width < 4000 ? 0.5f * (float)width : 320.0f;
+
+	*left = 320.0f - half;
+	*right = 320.0f + half;
+}
+
+/* behind everything: the level (a dark wash from the left and the bottom, so the rows read over a bright map), or,
+with no level up, our plain backdrop */
+static void front_backdrop(boolean scene)
+{
+	float left, right;
+
+	front_window(&left, &right);
+	if (!scene)
+	{
+		ui_overlay_gradient(left, 0.0f, right - left, 480.0f, 0.0f, ui_style_color(UI_COLOR_BACKDROP_TOP), ui_style_color(UI_COLOR_BACKDROP_BOTTOM));
+		if (!ui_style_cellwall(left, 0.0f, right - left, 480.0f))
+			ui_overlay_gradient(left, 240.0f, right - left, 240.0f, 0.0f, 0x00000000u, 0x00000060u);
+		return;
+	}
+	ui_overlay_gradient(left, 0.0f, right - left, 120.0f, 0.0f, 0x000000A0u, 0x00000000u);
+	ui_overlay_gradient(left, 250.0f, right - left, 230.0f, 0.0f, 0x00000000u, 0x000000C8u);
+	/* (and a shade down the left, where the rows and the lists' lines are: a snowfield or a sky behind them never
+	washes them out) */
+	{
+		float edge_left, edge_right;
+
+		front_edges(&edge_left, &edge_right);
+		ui_overlay_rect(left, 0.0f, edge_left - left + 360.0f, 480.0f, 0.0f, 0x00000058u);
+	}
+}
+
+/* the screen's head: "HALO 3" and ours, the screen's name under it */
+static void front_head(float left, char const *screen)
+{
+	char line[96];
+
+	ui_overlay_text_glow(UI_FONT_TITLE, 22.0f, left + 36.0f, 24.0f, UI_ALIGN_LEFT, FRONT_TEXT, 0x4FB3FF80u, "HALO 3");
+	snprintf(line, sizeof(line), "CHUPATHINGY  %s", updater_version() ? updater_version() : "");
+	ui_overlay_text(UI_FONT_MENU_SMALL, 8.0f, left + 38.0f, 58.0f, UI_ALIGN_LEFT, FRONT_DIM, line);
+	if (screen && screen[0])
+		ui_overlay_text(UI_FONT_TITLE, 13.0f, left + 36.0f, 88.0f, UI_ALIGN_LEFT, FRONT_SOFT, screen);
+}
+
+/* the player's card at the top right: name, emblem (the files' own), Spartan or Elite */
+static void front_card(float right)
+{
+	char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+
+	profile_name_of(profile_now(FALSE), name, sizeof(name));
+	/* (the emblem's card draws the species and the three armour colours under the emblem) */
+	ui_style_glass(right - 228.0f, 20.0f, 192.0f, 82.0f, 6.0f, 0x08101CB0u, 0xFFFFFF20u);
+	if (h3_menu_basic_look_on())
+		h3_menu_basic_look_card(right - 220.0f, 26.0f, 42.0f);
+	ui_overlay_text(UI_FONT_MENU, 13.0f, right - 166.0f, 30.0f, UI_ALIGN_LEFT, FRONT_TEXT, name[0] ? name : "No profile yet");
+	ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, right - 166.0f, 50.0f, UI_ALIGN_LEFT, FRONT_DIM, name[0] ? "Change in Settings" :
+		"Settings > Appearance");
+}
+
+/* a row of ours: its plate, its text (and value at its right), dimmed when it can't be chosen */
+static void front_row(float x, float y, float width, boolean focused, boolean enabled, char const *text, char const *value)
+{
+	char shown[160], fitted[160];
+	float value_width = value && value[0] ? ui_overlay_text_width(UI_FONT_MENU, 13.0f, value) + 14.0f : 0.0f;
+
+	if (focused)
+		ui_overlay_rect(x, y, width, (float)FRONT_ROW_HEIGHT, 4.0f, 0x0A1830D8u);
+	ui_style_row(x, y, width, (float)FRONT_ROW_HEIGHT, focused);
+	ui_overlay_text_shown(UI_FONT_MENU, text, shown, sizeof(shown));
+	text_fit(13.0f, width - 20.0f - value_width, shown, fitted, sizeof(fitted));
+	ui_overlay_text(UI_FONT_MENU, 13.0f, x + 10.0f, y + 5.0f, UI_ALIGN_LEFT, focused ? 0xFFFFFFFFu : enabled ? FRONT_SOFT : FRONT_DIM, fitted);
+	if (value && value[0])
+		ui_overlay_text(UI_FONT_MENU, 13.0f, x + width - 10.0f, y + 5.0f, UI_ALIGN_RIGHT, focused ? 0xFFFFFFFFu : enabled ? FRONT_SOFT : FRONT_DIM,
+			value);
+}
+
+/* a setting's row: its label, its value between the arrows that change it */
+static void front_setting(float x, float y, float width, boolean focused, char const *label, char const *value)
+{
+	ui_style_setting(x, y, width, (float)FRONT_ROW_HEIGHT, 1.0f, label, NULL, value, focused);
+}
+
+/* the line above the legend: what the row in focus does, or a note */
+static void front_line(float left, float right, char const *text, boolean warning)
+{
+	if (!text || !text[0])
+		return;
+	ui_overlay_text(UI_FONT_MENU, 11.0f, left + 46.0f, 404.0f, UI_ALIGN_LEFT, warning ? FRONT_WARN : FRONT_SOFT, text);
+	(void)right;
+}
+
+/* a wrapped block in a pane */
+static void front_wrapped(float x, float y, float width, long lines, char const *text, unsigned int rgba)
+{
+	char line[BASIC_NOTE + 4];
+	long at = 0, length = text ? (long)strlen(text) : 0, n;
+
+	for (n = 0; n < lines && at < length; n++)
+	{
+		long take = length - at, k, fits = 0;
+
+		snprintf(line, sizeof(line), "%s", text + at);
+		if (ui_overlay_text_width(UI_FONT_MENU, 11.0f, line) > width)
+		{
+			for (k = 1; k <= take; k++)
+			{
+				if (text[at + k] != ' ' && text[at + k])
+					continue;
+				snprintf(line, sizeof(line), "%.*s", (int)k, text + at);
+				if (ui_overlay_text_width(UI_FONT_MENU, 11.0f, line) > width)
+					break;
+				fits = k;
+			}
+			if (fits)
+				take = fits;
+			snprintf(line, sizeof(line), "%.*s", (int)take, text + at);
+		}
+		ui_overlay_text(UI_FONT_MENU, 11.0f, x, y + 15.0f * (float)n, UI_ALIGN_LEFT, rgba, line);
+		at += take;
+		while (text[at] == ' ')
+			at++;
+	}
+}
+
+/* a pane at the right: a heading and its lines */
+static void front_pane(float x, float y, float width, float height, char const *heading, char const *text)
+{
+	ui_style_glass(x, y, width, height, 8.0f, 0x08101CC8u, 0xFFFFFF24u);
+	if (heading && heading[0])
+		ui_overlay_text(UI_FONT_TITLE, 15.0f, x + 14.0f, y + 12.0f, UI_ALIGN_LEFT, FRONT_TEXT, heading);
+	front_wrapped(x + 14.0f, y + 40.0f, width - 28.0f, (long)((height - 52.0f) / 15.0f), text, FRONT_SOFT);
+}
+
+/* the legend at the bottom right: A's word and B's (NULL: none), the tabs' when tabs */
+static void front_legend(float right, char const *a_word, char const *b_word, boolean tabs)
+{
+	struct ui_style_prompt prompts[3];
+	int count = 0;
+
+	if (tabs)
+		prompts[count].button = UI_BUTTON_LEFT_SHOULDER, prompts[count].key = "Q/E", prompts[count].word = "Tabs", count++;
+	if (a_word)
+		prompts[count].button = UI_BUTTON_A, prompts[count].key = "ENTER", prompts[count].word = a_word, count++;
+	if (b_word)
+		prompts[count].button = UI_BUTTON_B, prompts[count].key = "ESC", prompts[count].word = b_word, count++;
+	if (count)
+		ui_style_prompts(right - 40.0f, 436.0f, 14.0f, prompts, count, NULL, NULL);
+}
+
+/* a list's rows from first, those that fit */
+static void front_list(float x, float y, float width, short count, short focus, void (*row)(short k, char *text, long size, char *value, long value_size))
+{
+	short first = 0, k;
+
+	if (focus >= FRONT_LIST_SHOWN)
+		first = (short)(focus - FRONT_LIST_SHOWN + 1);
+	for (k = first; k < count && k < first + FRONT_LIST_SHOWN; k++)
+	{
+		char text[128], value[64];
+
+		text[0] = value[0] = 0;
+		row(k, text, sizeof(text), value, sizeof(value));
+		front_row(x, y + (float)FRONT_ROW_STEP * (float)(k - first), width, k == focus, TRUE, text, value[0] ? value : NULL);
+	}
+	if (first > 0)
+		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, x + width + 8.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "^");
+	if (count > first + FRONT_LIST_SHOWN)
+		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, x + width + 8.0f, y + (float)FRONT_ROW_STEP * (FRONT_LIST_SHOWN - 1) + 6.0f,
+			UI_ALIGN_LEFT, FRONT_DIM, "v");
+}
+
+static void front_mission_row(short k, char *text, long size, char *value, long value_size)
+{
+	(void)value;
+	(void)value_size;
+	snprintf(text, (size_t)size, "%s", front.missions[k].title);
+}
+
+static void front_game_row(short k, char *text, long size, char *value, long value_size)
+{
+	(void)value;
+	(void)value_size;
+	snprintf(text, (size_t)size, "%s", basic_games[k].label);
+}
+
+/* the roster at the right of a lobby */
+static void front_roster(float x, float y, float width)
+{
+	struct h3_net_player players[16];
+	long count = h3_net_players(players, 16), k;
+	char line[64];
+
+	ui_style_glass(x, y, width, 34.0f + 22.0f * (float)(count > 0 ? count : 1), 8.0f, 0x08101CC0u, 0xFFFFFF20u);
+	snprintf(line, sizeof(line), "%ld %s", count, count == 1 ? "PLAYER" : "PLAYERS");
+	ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, x + 12.0f, y + 10.0f, UI_ALIGN_LEFT, FRONT_DIM, line);
+	for (k = 0; k < count; k++)
+	{
+		char name[64];
+		float top = y + 28.0f + 22.0f * (float)k;
+
+		utf8_of_wide(players[k].name, 12, name, sizeof(name));
+		ui_overlay_rect(x + 8.0f, top, width - 16.0f, 19.0f, 3.0f, players[k].team == 0 ? 0x8E2A2AC0u : players[k].team == 1 ? 0x2A4E9AC0u :
+			0x30405CC0u);
+		ui_overlay_text(UI_FONT_MENU, 12.0f, x + 16.0f, top + 3.0f, UI_ALIGN_LEFT, players[k].local ? 0xFFFFFFFFu : FRONT_SOFT,
+			name[0] ? name : "Player");
+		if (players[k].host || players[k].bot)
+			ui_overlay_text(UI_FONT_MENU_SMALL, 9.0f, x + width - 16.0f, top + 5.0f, UI_ALIGN_RIGHT, FRONT_DIM, players[k].host ? "HOST" : "BOT");
+	}
+	if (!count)
+		ui_overlay_text(UI_FONT_MENU, 11.0f, x + 12.0f, y + 30.0f, UI_ALIGN_LEFT, FRONT_DIM, "Just you, for now.");
+}
+
+/* a difficulty's mark: the files' own icon, else ours (one to four bars) */
+static void front_difficulty_mark(short difficulty, float x, float y, float size)
+{
+	/* (the sheet's cell of each, Easy to Legendary: the top row's fifth, second, third and fourth) */
+	static short const cells[4] = { 4, 1, 2, 3 };
+
+	if (difficulty >= 0 && difficulty < 4 && front.icons[0])
+	{
+		float u0 = (float)cells[difficulty] / 5.0f, ratio = (161.6f / 172.0f);
+
+		ui_overlay_art_part(FRONT_ART_KEY, front.icons[0], (int)front.icon_width[0], (int)front.icon_height[0], u0, 0.0f, u0 + 0.2f, 0.5f,
+			x + 0.5f * size * (1.0f - ratio), y, size * ratio, size, 0xFFFFFFFFu);
+		return;
+	}
+	{
+		short k;
+
+		ui_overlay_rect(x, y, size, size, 6.0f, 0x0A1830C0u);
+		for (k = 0; k <= difficulty && k < 4; k++)
+			ui_overlay_rect(x + 0.18f * size, y + size * (0.72f - 0.16f * (float)k), size * 0.64f, size * 0.1f, 2.0f,
+				k == 3 ? 0xFFB04AFFu : 0x9AD0FFFFu);
+	}
+}
+
+/* ---------- drawn: the screens */
+
+static void front_quit_draw(void)
+{
+	float left, right;
+
+	front_window(&left, &right);
+	ui_overlay_rect(left, 0.0f, right - left, 480.0f, 0.0f, 0x000000A0u);
+	ui_style_panel(150.0f, 170.0f, 340.0f, 130.0f, 1.0f);
+	ui_overlay_text(UI_FONT_TITLE, 18.0f, 320.0f, 192.0f, UI_ALIGN_CENTER, FRONT_TEXT, "QUIT HALO 3?");
+	ui_overlay_text(UI_FONT_MENU, 12.0f, 320.0f, 226.0f, UI_ALIGN_CENTER, FRONT_SOFT, "The game will close.");
+	{
+		struct ui_style_prompt prompts[2] = { { UI_BUTTON_A, "ENTER", "Quit" }, { UI_BUTTON_B, "ESC", "Cancel" } };
+
+		ui_style_prompts(470.0f, 266.0f, 14.0f, prompts, 2, NULL, NULL);
+	}
+}
+
+static void front_dialog_draw(void)
+{
+	char const *at = basic.dialog;
+	float top = 196.0f;
+	long lines = 0;
+	float left, right;
+
+	front_window(&left, &right);
+	ui_overlay_rect(left, 0.0f, right - left, 480.0f, 0.0f, 0x000000A0u);
+	ui_style_panel(110.0f, 150.0f, 420.0f, 180.0f, 1.0f);
+	ui_overlay_text(UI_FONT_TITLE, 16.0f, 130.0f, 166.0f, UI_ALIGN_LEFT, FRONT_TEXT, JOIN_FAILED_TITLE);
+	while (*at && lines < 7)
+	{
+		char part[BASIC_NOTE];
+		long length = (long)strcspn(at, "\n");
+
+		snprintf(part, sizeof(part), "%.*s", (int)length, at);
+		if (part[0])
+		{
+			front_wrapped(130.0f, top + 15.0f * (float)lines, 380.0f, 7 - lines, part, FRONT_SOFT);
+			lines += 1 + (long)(ui_overlay_text_width(UI_FONT_MENU, 11.0f, part) / 380.0f);
+		}
+		at += length;
+		if (*at == '\n')
+		{
+			at++;
+			if (*at == '\n')
+				lines++;
+		}
+	}
+	{
+		struct ui_style_prompt prompts[1] = { { UI_BUTTON_A, "ENTER", "OK" } };
+
+		ui_style_prompts(510.0f, 304.0f, 14.0f, prompts, 1, NULL, NULL);
+	}
+}
+
+/* the main menu's rows' names and what each does */
+static void front_main_row_text(short row, char const **name, char const **line)
+{
+	struct h3_match_view view;
+
+	switch (row)
+	{
+	case _basic_main_campaign: *name = "CAMPAIGN"; *line = "Play the story alone or with up to three friends."; return;
+	case _basic_main_matchmaking:
+		h3_match_view(&view);
+		*name = "MATCHMAKING";
+		*line = view.state == _h3_match_no_playlists ? "No playlists are available for these game files. Browse online games instead." :
+			"Search for an online match from a playlist.";
+		return;
+	case _basic_main_custom: *name = "CUSTOM GAMES"; *line = "Host your own match: your map, your rules, your guests."; return;
+	case _basic_main_join: *name = "JOIN GAME"; *line = "Join a friend on your network, online, or by address."; return;
+	case _basic_main_forge: *name = "FORGE"; *line = "Edit a map: place, move and remove objects."; return;
+	case _basic_main_theater: *name = "THEATER"; *line = "Watch your saved films. Not supported in this build yet."; return;
+	case _basic_main_settings: *name = "SETTINGS"; *line = "Controls, appearance and display."; return;
+	case _basic_main_quit: *name = "QUIT"; *line = "Close the game."; return;
+	}
+	*name = "";
+	*line = "";
+}
+
+/* a game type's name as a value shows it ("CAPTURE THE FLAG" Capture The Flag; VIP stays) */
+static char const *front_title_case(char const *text)
+{
+	static char out[64];
+	size_t k;
+	boolean start = TRUE;
+
+	for (k = 0; text && text[k] && k + 1 < sizeof(out); k++)
+	{
+		char c = text[k];
+
+		out[k] = !start && c >= 'A' && c <= 'Z' && strcmp(text, "VIP") ? (char)(c + 32) : c;
+		start = c == ' ';
+	}
+	out[k] = 0;
+	return out;
+}
+
+static char const *front_play_on_name(short on)
+{
+	return on == _front_on_this_pc ? "This PC" : on == _front_on_online ? "Online" : "Local Network";
+}
+
+/* the screens drawn over the level (scene) or the plain backdrop; TRUE: drawn */
+static int front_draw(boolean scene)
+{
+	float left, right, x, y = 132.0f, width = 290.0f, pane_x, pane_width;
+	short focus = basic.focus[basic.screen], k;
+	char const *line = NULL, *a_word = "Select", *b_word = "Back";
+	boolean warning = FALSE, tabs = FALSE;
+	char value[96], text[BASIC_NOTE];
+
+	if (!front.started_at)
+		front.started_at = system_milliseconds() | 1;
+	ui_style_clock((unsigned int)system_milliseconds());
+	front_edges(&left, &right);
+	x = left + 40.0f;
+	pane_x = right - 268.0f;
+	pane_width = 228.0f;
+	if (pane_x < x + width + 16.0f)
+	{
+		/* (4:3: the pane narrower, the rows too) */
+		width = 250.0f;
+		pane_x = x + width + 16.0f;
+		pane_width = right - 24.0f - pane_x;
+	}
+	front_backdrop(scene);
+	switch (basic.screen)
+	{
+	case _basic_screen_main:
+	{
+		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = front_main_rows(rows);
+
+		front_head(left, NULL);
+		front_card(right);
+		for (k = 0; k < count; k++)
+		{
+			char const *name, *what;
+
+			front_main_row_text(rows[k], &name, &what);
+			front_row(x, 150.0f + (float)FRONT_ROW_STEP * (float)k + (rows[k] == _basic_main_settings ? 10.0f : rows[k] == _basic_main_quit ? 10.0f : 0.0f),
+				width, k == focus, rows[k] != _basic_main_theater, name, NULL);
+			if (k == focus)
+				line = what;
+		}
+		b_word = NULL;
+		break;
+	}
+	case _basic_screen_campaign3:
+	{
+		struct basic_map const *mission = front.mission >= 0 && front.mission < front.mission_count ? &front.missions[front.mission] : NULL;
+		short players = h3_coop_lobby_count();
+		static char const *const lines[NUMBER_OF_FRONT_CAMPAIGN_ROWS] =
+		{
+			"Choose where to start. Every mission is open.", "Choose how tough the fight is.",
+			"Press A on another controller to join on this screen; B to leave.", "Keep it on this PC, or open it to your network.",
+			"Begin the mission.",
+		};
+
+		front_head(left, "CAMPAIGN");
+		front_card(right);
+		front_row(x, y, width, focus == _front_campaign_mission, TRUE, "MISSION", mission ? mission->title : "None");
+		front_row(x, y + FRONT_ROW_STEP, width, focus == _front_campaign_difficulty, TRUE, "DIFFICULTY", front_difficulties[front.difficulty]);
+		snprintf(value, sizeof(value), "%d", (int)players);
+		front_row(x, y + 2 * FRONT_ROW_STEP, width, focus == _front_campaign_players, TRUE, "CO-OP PLAYERS",
+			front.campaign_on == _front_on_network ? NULL : value);
+		front_row(x, y + 3 * FRONT_ROW_STEP, width, focus == _front_campaign_play_on, TRUE, "PLAY ON", front_play_on_name(front.campaign_on));
+		front_row(x, y + 4 * FRONT_ROW_STEP + 10.0f, width, focus == _front_campaign_start, h3_net_mode() != H3_NET_JOINED, "START GAME", NULL);
+		if (front.campaign_on == _front_on_network)
+			front_roster(pane_x, y, pane_width);
+		else if (mission)
+		{
+			front_pane(pane_x, y, pane_width, 150.0f, mission->title, mission->description);
+			/* (the difficulty under it, on glass of its own) */
+			ui_style_glass(pane_x, y + 156.0f, pane_width, 60.0f, 8.0f, 0x08101CC8u, 0xFFFFFF24u);
+			front_difficulty_mark(front.difficulty, pane_x + 8.0f, y + 162.0f, 48.0f);
+			ui_overlay_text(UI_FONT_MENU, 12.0f, pane_x + 66.0f, y + 180.0f, UI_ALIGN_LEFT, FRONT_SOFT, front_difficulties[front.difficulty]);
+		}
+		line = focus >= 0 && focus < NUMBER_OF_FRONT_CAMPAIGN_ROWS ? lines[focus] : NULL;
+		break;
+	}
+	case _basic_screen_missions:
+		front_head(left, "SELECT MISSION");
+		if (!front.mission_count)
+			ui_overlay_text(UI_FONT_MENU, 12.0f, x + 10.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "No campaign missions are in your Halo 3 files.");
+		front_list(x, y, width, front.mission_count, focus, front_mission_row);
+		if (focus >= 0 && focus < front.mission_count)
+			front_pane(pane_x, y, pane_width, 190.0f, front.missions[focus].title, front.missions[focus].description);
+		b_word = "Cancel";
+		break;
+	case _basic_screen_difficulty:
+		front_head(left, "SELECT DIFFICULTY");
+		for (k = 0; k < 4; k++)
+		{
+			front_row(x, y + (float)FRONT_ROW_STEP * (float)k, width, k == focus, TRUE, front_difficulties[k], NULL);
+		}
+		if (focus >= 0 && focus < 4)
+		{
+			ui_style_glass(pane_x, y, pane_width, 190.0f, 8.0f, 0x08101CC8u, 0xFFFFFF24u);
+			front_difficulty_mark(focus, pane_x + 14.0f, y + 14.0f, 64.0f);
+			ui_overlay_text(UI_FONT_TITLE, 16.0f, pane_x + 90.0f, y + 34.0f, UI_ALIGN_LEFT, FRONT_TEXT, front_difficulties[focus]);
+			front_wrapped(pane_x + 14.0f, y + 92.0f, pane_width - 28.0f, 5, front_difficulty_lines[focus], FRONT_SOFT);
+		}
+		b_word = "Cancel";
+		break;
+	case _basic_screen_lobby:
+	{
+		boolean joined = h3_net_mode() == H3_NET_JOINED;
+		struct h3_net_game game;
+		struct basic_map const *map = basic.map >= 0 && basic.map < basic.map_count ? &basic.maps[basic.map] : NULL;
+		short seconds = h3_net_seconds_to_start(), row = 0;
+		static char const *const lines[NUMBER_OF_BASIC_LOBBY_ROWS] =
+		{
+			"Choose the rules.", "Choose where to play.", "How the game is won.", "How long the game lasts.",
+			"Whether shots hurt teammates.", "Players the game adds to fill the match.", "How well the bots play.",
+			"Begin with everyone in the lobby.",
+		};
+
+		memset(&game, 0, sizeof(game));
+		if (joined)
+			h3_net_game_get(&game);
+		else
+			lobby_game(&game);
+		front_head(left, basic.matched ? "MATCHMAKING LOBBY" : "CUSTOM GAMES");
+		front_card(right);
+		front_row(x, y, width, !joined && front.lobby_top, !joined, "PLAY ON", joined ? "Joined" : front_play_on_name(front.play_on));
+		row = 1;
+		front_row(x, y + FRONT_ROW_STEP * row++, width, !joined && !front.lobby_top && focus == _basic_lobby_game, !joined, "GAME TYPE",
+			front_title_case(joined ? (game.map[0] ? host_game_label(&game) : "") : basic_games[basic.game].label));
+		front_row(x, y + FRONT_ROW_STEP * row++, width, !joined && !front.lobby_top && focus == _basic_lobby_map, !joined, "MAP",
+			joined && !game.map[0] ? "" : map ? map->title : "");
+		snprintf(value, sizeof(value), "%ld", game.score_to_win);
+		{
+			char const *score_label = "SCORE TO WIN";
+			short g;
+
+			for (g = 0; g < BASIC_GAMES; g++)
+				if (!strcmp(basic_games[g].variant, game.variant))
+					score_label = basic_games[g].score_label;
+			front_row(x, y + FRONT_ROW_STEP * row++, width, !joined && !front.lobby_top && focus == _basic_lobby_score, !joined, score_label,
+				joined && !game.map[0] ? "" : value);
+		}
+		if (game.time_limit)
+			snprintf(value, sizeof(value), "%d min", (int)game.time_limit);
+		else
+			snprintf(value, sizeof(value), "No limit");
+		front_row(x, y + FRONT_ROW_STEP * row++, width, !joined && !front.lobby_top && focus == _basic_lobby_time_limit, !joined, "TIME LIMIT",
+			joined && !game.map[0] ? "" : value);
+		front_row(x, y + FRONT_ROW_STEP * row++, width, !joined && !front.lobby_top && focus == _basic_lobby_friendly_fire, !joined,
+			"FRIENDLY FIRE", joined && !game.map[0] ? "" : game.no_friendly_fire ? "Off" : "On");
+		if (!joined)
+		{
+			char const *skill = basic_skills[skill_index()];
+
+			if (mpbots_wanted_count() > 0)
+				snprintf(value, sizeof(value), "%ld", mpbots_wanted_count());
+			else
+				snprintf(value, sizeof(value), "Off");
+			front_row(x, y + FRONT_ROW_STEP * row++, width, !front.lobby_top && focus == _basic_lobby_bots, TRUE, "BOTS", value);
+			snprintf(value, sizeof(value), "%c%s", skill[0] >= 'a' && skill[0] <= 'z' ? skill[0] - 32 : skill[0], skill + 1);
+			front_row(x, y + FRONT_ROW_STEP * row++, width, !front.lobby_top && focus == _basic_lobby_bot_skill, TRUE, "BOT SKILL", value);
+		}
+		front_row(x, y + FRONT_ROW_STEP * row + 10.0f, width, !joined && !front.lobby_top && focus == _basic_lobby_start, !joined, "START GAME", NULL);
+		front_roster(pane_x, y, pane_width);
+		if (seconds > 0)
+			snprintf(text, sizeof(text), "Game starting in %d", (int)seconds), line = text;
+		else if (joined)
+			line = game.map[0] ? "Only the host can change this. The host starts the game." : "Joining the game...";
+		else if (h3_net_hosting_listed() && front.lobby_top)
+			line = h3_net_listing_line();
+		else if (front.lobby_top)
+			line = "This PC, your local network, or online. Left and right to change.";
+		else if (focus == _basic_lobby_map && map && map->description[0])
+			line = map->description;
+		else
+			line = focus >= 0 && focus < NUMBER_OF_BASIC_LOBBY_ROWS ? lines[focus] : NULL;
+		a_word = joined ? NULL : "Select";
+		b_word = "Leave";
+		break;
+	}
+	case _basic_screen_games:
+		front_head(left, "SELECT GAME TYPE");
+		front_list(x, y, width, BASIC_GAMES, focus, front_game_row);
+		b_word = "Cancel";
+		break;
+	case _basic_screen_maps:
+		front_head(left, front.maps_for_forge ? "FORGE: SELECT MAP" : "SELECT MAP");
+		front_list(x, y, width, basic.map_count, focus, map_row);
+		if (focus >= 0 && focus < basic.map_count)
+			front_pane(pane_x, y, pane_width, 190.0f, basic.maps[focus].title, basic.maps[focus].description);
+		b_word = "Cancel";
+		break;
+	case _basic_screen_join:
+	{
+		static char const *const names[NUMBER_OF_FRONT_JOIN_ROWS] = { "LAN GAMES", "ONLINE GAMES", "JOIN BY ADDRESS" };
+		static char const *const lines[NUMBER_OF_FRONT_JOIN_ROWS] =
+		{
+			"Games found on your local network.", "Games hosted on the online game list.", "Type a host's IP address or name.",
+		};
+
+		front_head(left, "JOIN GAME");
+		front_card(right);
+		for (k = 0; k < NUMBER_OF_FRONT_JOIN_ROWS; k++)
+			front_row(x, y + (float)FRONT_ROW_STEP * (float)k, width, k == focus, k != _front_join_online || online_offered(), names[k], NULL);
+		line = focus >= 0 && focus < NUMBER_OF_FRONT_JOIN_ROWS ? lines[focus] : NULL;
+		break;
+	}
+	case _basic_screen_browser:
+		front_head(left, "LAN GAMES");
+		if (!basic.listed_count)
+			ui_overlay_text(UI_FONT_MENU, 12.0f, x + 10.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "Looking for games on your local network...");
+		front_list(x, y, right - left - 80.0f, (short)basic.listed_count, focus, game_row);
+		a_word = basic.listed_count ? "Join Game" : NULL;
+		break;
+	case _basic_screen_online:
+		front_head(left, "ONLINE GAMES");
+		if (!basic.online_count)
+			ui_overlay_text(UI_FONT_MENU, 12.0f, x + 10.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "No Halo 3 games are on the game list right now.");
+		front_list(x, y, right - left - 80.0f, (short)basic.online_count, focus, online_row);
+		if (basic.password.on)
+		{
+			char shown[3 * H3_NET_PASSWORD_LENGTH + 8];
+
+			h3_net_password_shown(&basic.password, shown, sizeof(shown));
+			snprintf(text, sizeof(text), "PASSWORD  %s   %s", shown, basic.password.wrong ? "Wrong password. Try again." :
+				"Type it, or change each character with up and down.");
+			line = text;
+			warning = basic.password.wrong;
+			b_word = "Cancel";
+		}
+		else
+			line = online_line(focus, text, sizeof(text));
+		a_word = basic.online_count ? "Join Game" : NULL;
+		break;
+	case _basic_screen_direct:
+	{
+		char const *status = h3_net_address_status();
+
+		front_head(left, "JOIN BY ADDRESS");
+		front_list(x, y, right - left - 80.0f, row_count(), focus, direct_row);
+		if (basic.address.on)
+			line = "Type the host's address or name, with :port if it has one. Up and down change a character.", b_word = "Cancel";
+		else
+			line = status[0] ? status : "Join a game by its host's address. An address is hidden once it is entered.";
+		a_word = basic.address.on || focus > 0 ? "Join Game" : "Select";
+		if (h3_net_address_looking())
+			b_word = "Cancel";
+		break;
+	}
+	case _basic_screen_matchmaking:
+	{
+		struct h3_match_view view;
+		char names[8][32];
+		int leader = -1, members, m;
+		boolean on;
+		boolean no_playlists;
+
+		h3_match_view(&view);
+		on = view.state == _h3_match_searching || view.state == _h3_match_found;
+		no_playlists = view.state == _h3_match_no_playlists;
+		front_head(left, "MATCHMAKING");
+		front_card(right);
+		snprintf(value, sizeof(value), "%s", view.state <= _h3_match_offline ? "This PC" : view.guest ? "Online (guest)" : "Online");
+		front_row(x, y, width, focus == _basic_match_network, TRUE, "PLAY ON", value);
+		snprintf(value, sizeof(value), "%s", view.chosen != NONE && view.state >= _h3_match_member ? view.playlist : no_playlists ? "None" : "Not available");
+		front_row(x, y + FRONT_ROW_STEP, width, focus == _basic_match_playlist, view.state == _h3_match_ready, "PLAYLIST", value);
+		front_row(x, y + 2 * FRONT_ROW_STEP + 10.0f, width, focus == _basic_match_start,
+			view.state == _h3_match_ready || no_playlists || (on && view.can_cancel),
+			on ? "STOP SEARCHING" : no_playlists || (h3_match_server_list() && view.state != _h3_match_ready) ? "BROWSE ONLINE GAMES" : "START SEARCH",
+			on && view.time[0] ? view.time : NULL);
+		/* (the party, as a lobby's roster) */
+		ui_style_glass(pane_x, y, pane_width, 40.0f + 22.0f * 4.0f, 8.0f, 0x08101CC0u, 0xFFFFFF20u);
+		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, pane_x + 12.0f, y + 10.0f, UI_ALIGN_LEFT, FRONT_DIM, "PARTY");
+		members = h3_match_party(names, 8, &leader);
+		if (members <= 0)
+		{
+			profile_name_of(profile_now(FALSE), names[0], sizeof(names[0]));
+			if (!names[0][0])
+				snprintf(names[0], sizeof(names[0]), "Player 1");
+			members = 1;
+			leader = 0;
+		}
+		for (m = 0; m < members && m < 8; m++)
+		{
+			snprintf(text, sizeof(text), "%s%s", names[m], m == leader && members > 1 ? "  (Leader)" : "");
+			ui_overlay_text(UI_FONT_MENU, 12.0f, pane_x + 16.0f, y + 30.0f + 20.0f * (float)m, UI_ALIGN_LEFT, FRONT_TEXT, text);
+		}
+		if (no_playlists)
+			line = "No playlists are available for these game files. Browse online games instead.";
+		else
+			line = view.status[0] ? view.status : view.playlist_line;
+		if (on && view.can_cancel)
+			b_word = "Stop Searching";
+		break;
+	}
+	case _basic_screen_playlists:
+		front_head(left, "SELECT PLAYLIST");
+		if (!h3_match_playlist_count())
+			ui_overlay_text(UI_FONT_MENU, 12.0f, x + 10.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "No Halo 3 playlists are on now.");
+		front_list(x, y, right - left - 80.0f, h3_match_playlist_count(), focus, playlist_row);
+		{
+			char name[H3_MATCH_NAME];
+
+			h3_match_playlist(focus, name, sizeof(name), text, sizeof(text));
+			line = text;
+		}
+		b_word = "Cancel";
+		break;
+	case _basic_screen_forge:
+	{
+		struct basic_map const *map = front.forge_map >= 0 && front.forge_map < basic.map_count ? &basic.maps[front.forge_map] : NULL;
+
+		front_head(left, "FORGE");
+		front_card(right);
+		front_row(x, y, width, focus == _front_forge_map, TRUE, "MAP", map ? map->title : "None");
+		front_row(x, y + FRONT_ROW_STEP + 10.0f, width, focus == _front_forge_start, map != NULL, "START FORGE", NULL);
+		if (map)
+			front_pane(pane_x, y, pane_width, 190.0f, map->title, map->description);
+		line = focus == _front_forge_map ? "Choose a map to edit." : "Open the map in the editor.";
+		break;
+	}
+	case _basic_screen_theater:
+		front_head(left, "THEATER");
+		front_card(right);
+		front_row(x, y, width, focus == _front_theater_film, FALSE, "FILM", "None");
+		front_row(x, y + FRONT_ROW_STEP + 10.0f, width, focus == _front_theater_play, FALSE, "PLAY FILM", NULL);
+		front_pane(pane_x, y, pane_width, 120.0f, "SAVED FILMS", "Saved films aren't supported in this build yet.");
+		line = focus == _front_theater_film ? "Choose a film to watch." : "Start the film.";
+		a_word = NULL;
+		break;
+	case _basic_screen_controls:
+	{
+		static char const *const names[NUMBER_OF_FRONT_CONTROLS_ROWS] = { "BUTTONS AND KEYS", "MORE SETTINGS" };
+		static char const *const lines[NUMBER_OF_FRONT_CONTROLS_ROWS] =
+		{
+			"Change Halo 3's buttons, keys, look sensitivity and inversion.", "Sound, video and the rest, in the Guide.",
+		};
+		static char const *const tab_names[NUMBER_OF_FRONT_TABS] = { "CONTROLS", "APPEARANCE", "DISPLAY" };
+
+		front_head(left, "SETTINGS");
+		ui_style_tabs(x, right - 40.0f, 108.0f, 22.0f, tab_names, NUMBER_OF_FRONT_TABS, front.tab, "Q", "E", NULL, NULL);
+		for (k = 0; k < NUMBER_OF_FRONT_CONTROLS_ROWS; k++)
+			front_row(x, y + 14.0f + (float)FRONT_ROW_STEP * (float)k, width, k == focus, TRUE, names[k], NULL);
+		line = focus >= 0 && focus < NUMBER_OF_FRONT_CONTROLS_ROWS ? lines[focus] : NULL;
+		tabs = TRUE;
+		break;
+	}
+	case _basic_screen_display:
+	{
+		static char const *const tab_names[NUMBER_OF_FRONT_TABS] = { "CONTROLS", "APPEARANCE", "DISPLAY" };
+		static char const *const brightness_steps[5] = { "-2", "-1", "Normal", "+1", "+2" };
+		static char const *const lines[NUMBER_OF_FRONT_DISPLAY_ROWS] =
+		{
+			"How bright Halo 3's picture is.",
+			"Automatic: Halo 3's own menus when your files have them, else these. Takes effect at the next start.",
+			"What is behind the menus: a live level from your files, held still, or plain.",
+		};
+		int brightness = h3_menu_brightness_step(0);
+
+		front_head(left, "SETTINGS");
+		ui_style_tabs(x, right - 40.0f, 108.0f, 22.0f, tab_names, NUMBER_OF_FRONT_TABS, front.tab, "Q", "E", NULL, NULL);
+		front_setting(x, y + 14.0f, 360.0f, focus == _front_display_brightness, "BRIGHTNESS",
+			brightness >= 0 && brightness <= 4 ? brightness_steps[brightness] : "Normal");
+		front_setting(x, y + 14.0f + FRONT_ROW_STEP, 360.0f, focus == _front_display_style, "MENU STYLE",
+			front_style_names[front_value_index("halo3.front_end", front_style_values, 3)]);
+		front_setting(x, y + 14.0f + 2 * FRONT_ROW_STEP, 360.0f, focus == _front_display_background, "MENU BACKGROUND",
+			front_background_names[front_value_index("halo3.menu_background", front_background_values, 3)]);
+		line = focus >= 0 && focus < NUMBER_OF_FRONT_DISPLAY_ROWS ? lines[focus] : NULL;
+		a_word = "Change";
+		tabs = TRUE;
+		break;
+	}
+	case _basic_screen_profile:
+	{
+		static char const *const tab_names[NUMBER_OF_FRONT_TABS] = { "CONTROLS", "APPEARANCE", "DISPLAY" };
+		static char const *const labels[NUMBER_OF_BASIC_PROFILE_ROWS] = { "PROFILE", "NEW PROFILE", "NAME", "SPECIES", "HELMET",
+			"LEFT SHOULDER", "RIGHT SHOULDER", "BODY", "PRIMARY COLOR", "SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND", "" };
+		long index = profile_now(FALSE);
+		struct h3_appearance a;
+		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+		short rows = NUMBER_OF_BASIC_PROFILE_ROWS - 1, first = 0;
+
+		profile_name_of(index, name, sizeof(name));
+		h3_appearance_profile_get(index, &a);
+		front_head(left, "SETTINGS");
+		ui_style_tabs(x, right - 40.0f, 108.0f, 22.0f, tab_names, NUMBER_OF_FRONT_TABS, front.tab, "Q", "E", NULL, NULL);
+		if (focus >= 9)
+			first = (short)(focus - 8);
+		for (k = first; k < rows && k < first + 9; k++)
+		{
+			float top = y + 14.0f + (float)FRONT_ROW_STEP * (float)(k - first);
+
+			value[0] = 0;
+			switch (k)
+			{
+			case _basic_profile_which: snprintf(value, sizeof(value), "%s", name[0] ? name : "None"); break;
+			case _basic_profile_name:
+				if (basic.naming)
+					snprintf(value, sizeof(value), "%.*s[%c]%s", (int)basic.name_at, basic.name,
+						basic.name[basic.name_at] ? basic.name[basic.name_at] : ' ', basic.name[basic.name_at] ? basic.name + basic.name_at + 1 : "");
+				else
+					snprintf(value, sizeof(value), "%s", name);
+				break;
+			case _basic_profile_model: snprintf(value, sizeof(value), "%s", a.model ? "Elite" : "Spartan"); break;
+			case _basic_profile_helmet: case _basic_profile_left: case _basic_profile_right: case _basic_profile_chest:
+				armor_value(&a, (short)(k - _basic_profile_helmet), value, sizeof(value));
+				break;
+			case _basic_profile_emblem: snprintf(value, sizeof(value), "Icon %d", (int)a.emblem[0] + 1); break;
+			case _basic_profile_emblem_background: snprintf(value, sizeof(value), "Background %d", (int)a.emblem[1] + 1); break;
+			}
+			if (k == _basic_profile_new)
+				front_row(x, top, 360.0f, k == focus, index != NONE, labels[k], NULL);
+			else
+				front_setting(x, top, 360.0f, k == focus, labels[k], value);
+			if (k >= _basic_profile_primary && k <= _basic_profile_detail)
+			{
+				uint8_t const *c = a.colors[k - _basic_profile_primary];
+
+				ui_overlay_rect(x + 370.0f, top + 4.0f, 28.0f, (float)FRONT_ROW_HEIGHT - 8.0f, 3.0f,
+					((unsigned int)c[0] << 24) | ((unsigned int)c[1] << 16) | ((unsigned int)c[2] << 8) | 0xFFu);
+			}
+		}
+		/* (the look as a card beside the rows: the emblem in the armour's colours) */
+		if (pane_x > x + 410.0f)
+		{
+			ui_style_glass(pane_x, y + 14.0f, pane_width, 120.0f, 8.0f, 0x08101CC0u, 0xFFFFFF20u);
+			if (h3_menu_basic_look_on())
+				h3_menu_basic_look_card(pane_x + 14.0f, y + 26.0f, 64.0f);
+			ui_overlay_text(UI_FONT_MENU, 14.0f, pane_x + 92.0f, y + 30.0f, UI_ALIGN_LEFT, FRONT_TEXT, name[0] ? name : "No profile");
+			ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, pane_x + 92.0f, y + 52.0f, UI_ALIGN_LEFT, FRONT_DIM, a.model ? "Elite" : "Spartan");
+		}
+		line = basic.naming ? "Type the name, or change each letter with up and down." :
+			focus >= _basic_profile_helmet && focus <= _basic_profile_chest ? "Armor from your files. Locked pieces show as Locked." :
+			"Kept with your profile.";
+		if (basic.naming)
+			a_word = "Done", b_word = "Cancel";
+		tabs = !basic.naming;
+		break;
+	}
+	}
+	if (note_shown() && !basic.password.on)
+		line = basic.note, warning = TRUE;
+	front_line(left, right, line, warning);
+	front_legend(right, a_word, b_word, tabs);
+	if (basic.dialog_on)
+		front_dialog_draw();
+	else if (front.quit_asked)
+		front_quit_draw();
+	return TRUE;
+}
+
+#else
+
+boolean h3_front_ours(void) { return FALSE; }
+static boolean front_accept(void) { return FALSE; }
+static boolean front_back(void) { return FALSE; }
+static boolean front_move(short input, short rows) { (void)input; (void)rows; return FALSE; }
+static short front_row_count(void) { return NONE; }
+static short front_main_rows(short *rows) { (void)rows; return 0; }
+static int front_draw(boolean scene) { (void)scene; return FALSE; }
+static boolean front_quit_asked(void) { return FALSE; }
+static void front_quit_answer(boolean quit) { (void)quit; }
+static void front_tab_step(short delta) { (void)delta; }
+static boolean front_maps_for_forge(void) { return FALSE; }
+static boolean front_campaign_here(void) { return FALSE; }
+static boolean front_lobby_kept_campaign(void) { return FALSE; }
+
+#endif
