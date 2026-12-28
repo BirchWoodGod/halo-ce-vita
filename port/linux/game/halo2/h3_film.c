@@ -5,13 +5,13 @@ Halo 3's saved films: a game recorded as it is played, in the save
 folder, to be played back later (h3_film.h).
 
 Halo 3 recorded every game it simulated: the game's options and then each
-tick's simulation update (saved_film.cpp's saved_film_new_recording and
-saved_film_update_storage), in a BLF file - _blf, chdr (the content
+tick's simulation update (the options once, then an update a tick, as
+its recorder stored them), in a BLF file - _blf, chdr (the content
 header the film list shows: name, description, date, length, map and game
 type, file type 11), athr, flmh (the film's header: build, length in
 ticks, the game options), flmd (the updates, each a 4-byte size and its
 bits), _eof, padded to 4 KB - written as a temporary file and renamed to
-.film when the game ended (c_saved_film::close). Playback ran the same
+.film when the game ended (as its film closed). Playback ran the same
 updates through the same simulation from the same options, which gave the
 same game.
 

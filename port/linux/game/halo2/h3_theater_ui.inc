@@ -15,8 +15,8 @@ tags have them, read by h3_forge_ui.c's reader into a set of their own:
 - the exit's question: the pause menu's dialog\dialog (h3_pause_ui.inc),
   its words the map's strings of the Theater's own question.
 The words are read with h3_cache.c's strings, so MCC's maps have them too.
-A map without the pad's screen or its words returns FALSE: h3_theater.c
-draws its plain pad.
+Off until HALO_H3_THEATER_MAP_UI=1 (h3tu_map_ui), and FALSE for a map
+without the pad's screen: h3_theater.c draws its plain bar and pad.
 */
 
 enum
