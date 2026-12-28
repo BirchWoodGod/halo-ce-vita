@@ -47,8 +47,10 @@ refusal with one build.
 #include <string.h>
 #include <stdio.h>
 
-/* raise with the level builders' output and the modes' message layouts */
-#define H2_NET_BUILD_STAMP 1
+/* raise with the level builders' output and the modes' message layouts
+(2: 0.9.3a, 12-28 - a 0.9.3 server and a 0.9.3a joiner disagreed on
+Halo 2's level objects and the joiner never spawned, with stamp 1 on both) */
+#define H2_NET_BUILD_STAMP 2
 
 enum
 {

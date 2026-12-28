@@ -1165,6 +1165,20 @@ static void size_shown(
 		snprintf(value, (size_t)value_size, "%ld x %ld", width, height);
 }
 
+/* a row's label as the pages of widgets have it, where the setup screen's
+and the Guide's say it otherwise: AUDIO SETUP's OUTPUT DEVICE and MODS */
+static char const *widget_page_label(
+	struct settings_row const *row)
+{
+	char const *key = settings_row_key(row);
+
+	if (!strcmp(key, "audio.device"))
+		return "OUTPUT DEVICE";
+	if (!strcmp(key, "game.mods"))
+		return "MODS";
+	return settings_row_label(row);
+}
+
 /* a line's label, value (NULL: none, a row that opens a page), whether it
 steps (arrows), whether it can be used, and its help */
 static void line_shown(
@@ -1280,7 +1294,7 @@ static void line_shown(
 	{
 		struct staged const *staged = staged_of_row(line->row);
 
-		snprintf(label, (size_t)label_size, "%s", settings_row_label(line->row));
+		snprintf(label, (size_t)label_size, "%s", widget_page_label(line->row));
 		*help = settings_row_help(line->row);
 		if (settings_row_unavailable(line->row))
 		{
@@ -1298,6 +1312,9 @@ static void line_shown(
 			*arrows = settings_row_arrows(line->row);
 		}
 		size_shown(line->row, value, value_size);
+		/* (the system's output, as the pages of widgets say it) */
+		if (!strcmp(settings_row_key(line->row), "audio.device") && !strcmp(value, "SYSTEM DEFAULT"))
+			snprintf(value, (size_t)value_size, "DEFAULT");
 		/* (why it can't be on here: RAY TRACING: NO RAY TRACING ON THIS GPU) */
 		if (settings_row_note(line->row))
 			*help = settings_row_note(line->row);

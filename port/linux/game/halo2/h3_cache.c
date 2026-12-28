@@ -48,6 +48,21 @@ tag fields 0): they are opened for their pages only.
 #undef free
 #undef realloc
 #undef calloc
+
+/* (h3_cache_pages_read's kept pages) a page's inflated bytes, tens of
+megabytes to a hundred and more, are the C library's: the 64-bit builds' heap
+in the Xbox address space below is for what 32-bit fields point to, and a
+page held there would take its room */
+static void *kept_bytes_alloc(size_t size)
+{
+	return malloc(size);
+}
+
+static void kept_bytes_free(void *pointer)
+{
+	free(pointer);
+}
+
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
@@ -91,6 +106,8 @@ enum
 	/* (h3_cache_pages_read) the pages it keeps access points of: those of
 	more bytes than this */
 	H3_ACCESS_PAGE_LEAST = 4 << 20,
+	/* (h3_cache_pages_read) the pages kept inflated at once */
+	H3_KEPT_MAXIMUM = 16,
 };
 
 /* ---------- structures */
@@ -207,12 +224,30 @@ struct h3_cache
 	long access_count;
 	unsigned long access_bytes;         /* (the log) the points' windows */
 	unsigned long long access_inflated; /* (the log) bytes inflated by the range reads */
+	/* (h3_cache_pages_read) large raw deflate pages kept inflated as far as
+	they have been read, their stream held open to go on from there */
+	struct h3_kept
+	{
+		long page;
+		unsigned char *data;        /* the page's uncompressed size, made to made */
+		unsigned long size, made;
+		unsigned long read;         /* its compressed bytes read */
+		unsigned long age;
+		boolean open, failed;
+		z_stream stream;
+		unsigned char *in;
+	} kept[H3_KEPT_MAXIMUM];
+	long kept_count;
+	unsigned long kept_clock;
+	unsigned long long kept_bytes;
+	unsigned long long kept_served;     /* (the log) bytes given from them */
 };
 
 /* ---------- private code */
 
 struct h3_access;
 H3_ALIGN static struct h3_access *access_of(struct h3_cache *cache, long page);
+H3_ALIGN static void kept_let_go_all(struct h3_cache *cache);
 H3_ALIGN static void access_add(struct h3_cache *cache, struct h3_access *a, unsigned long out, unsigned long in, int bits,
 	unsigned char const *circle, unsigned long circle_at);
 
@@ -956,6 +991,7 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 
 	if (!cache)
 		return;
+	kept_let_go_all(cache);
 	file_close(&cache->map);
 	for (i = 0; i < H3_MAXIMUM_SHARED; i++)
 		file_close(&cache->shared[i]);
@@ -1006,6 +1042,7 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 		cache->scratch[i] = NULL;
 		cache->scratch_size[i] = 0;
 	}
+	kept_let_go_all(cache);
 }
 
 H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
@@ -1604,6 +1641,179 @@ H3_ALIGN static boolean read_watch(struct h3_cache_read_control const *control, 
 	return TRUE;
 }
 
+/* (h3_cache_pages_read) a large raw deflate page kept inflated: the
+sandbox's models are read one after another, each its own pass over the
+same pages (Guardian's 134 MB bitmap page among them), and each pass
+inflated again from the access point before its first byte - on MCC's
+files 20 s of a multiplayer level's make went to inflating the same bytes
+again. A page of more than H3_ACCESS_PAGE_LEAST bytes is now inflated once
+as far as it has been asked for, its stream kept open to go on from there,
+and its requests given their bytes from it - the same bytes, the same
+requests made whole. Only for requests with no done call (a done call is
+made as its last byte comes, in the order the stream gives them). Let go
+when the cache is trimmed or closed, the oldest first past the budget:
+HALO_H3_PAGE_KEEP_MB (1024 on the desktop; 0 none, as before; never on
+the Vita). On Android it is 0 unless the setting names one: the pages kept
+add 60 to 320 MB to a load's peak, too much for a phone with little memory */
+H3_ALIGN static unsigned long long kept_budget(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return 0;
+#else
+#if defined(HALO_ANDROID)
+	enum { KEPT_DEFAULT_MB = 0 };
+#else
+	enum { KEPT_DEFAULT_MB = 1024 };
+#endif
+	static long long budget = -1;
+
+	if (budget < 0)
+	{
+		char const *setting = getenv("HALO_H3_PAGE_KEEP_MB");
+
+		budget = (setting ? (long long)strtol(setting, NULL, 10) : (long long)KEPT_DEFAULT_MB) * 1024LL * 1024LL;
+		if (budget < 0)
+			budget = 0;
+	}
+	return (unsigned long long)budget;
+#endif
+}
+
+H3_ALIGN static void kept_let_go(struct h3_cache *cache, long index)
+{
+	struct h3_kept *k = &cache->kept[index];
+
+	if (k->open)
+		inflateEnd(&k->stream);
+	kept_bytes_free(k->data);
+	kept_bytes_free(k->in);
+	cache->kept_bytes -= k->size;
+	cache->kept[index] = cache->kept[--cache->kept_count];
+}
+
+H3_ALIGN static void kept_let_go_all(struct h3_cache *cache)
+{
+	if (cache->kept_count)
+		platform_log("h3 cache: %s: %ld pages kept inflated let go (%llu KB, %llu KB given from them)", cache->name, cache->kept_count,
+			cache->kept_bytes / 1024, cache->kept_served / 1024);
+	while (cache->kept_count)
+		kept_let_go(cache, cache->kept_count - 1);
+	cache->kept_served = 0;
+}
+
+/* the page's kept inflation for these requests (NULL: not kept - the
+stream read as before) */
+H3_ALIGN static struct h3_kept *kept_for(struct h3_cache *cache, long page, unsigned long size,
+	struct h3_page_request *const *requests, long count)
+{
+	unsigned long long budget = kept_budget();
+	struct h3_kept *k;
+	long i;
+
+	if (!budget || size <= H3_ACCESS_PAGE_LEAST || size > budget)
+		return NULL;
+	for (i = 0; i < count; i++)
+	{
+		if (requests[i]->done || !requests[i]->size)
+			return NULL;
+	}
+	for (i = 0; i < cache->kept_count; i++)
+	{
+		if (cache->kept[i].page == page)
+		{
+			cache->kept[i].age = ++cache->kept_clock;
+			return cache->kept[i].failed ? NULL : &cache->kept[i];
+		}
+	}
+	while (cache->kept_count && (cache->kept_count >= H3_KEPT_MAXIMUM || cache->kept_bytes + size > budget))
+	{
+		long oldest = 0;
+
+		for (i = 1; i < cache->kept_count; i++)
+		{
+			if (cache->kept[i].age < cache->kept[oldest].age)
+				oldest = i;
+		}
+		kept_let_go(cache, oldest);
+	}
+	k = &cache->kept[cache->kept_count];
+	memset(k, 0, sizeof(*k));
+	k->page = page;
+	k->size = size;
+	k->data = kept_bytes_alloc(size);
+	k->in = kept_bytes_alloc(H3_WINDOW);
+	if (!k->data || !k->in)
+	{
+		kept_bytes_free(k->data);
+		kept_bytes_free(k->in);
+		return NULL;
+	}
+	if (inflateInit2(&k->stream, -15) != Z_OK)
+	{
+		kept_bytes_free(k->data);
+		kept_bytes_free(k->in);
+		return NULL;
+	}
+	k->open = TRUE;
+	k->age = ++cache->kept_clock;
+	cache->kept_bytes += size;
+	cache->kept_count++;
+	return k;
+}
+
+/* the kept page inflated up to end (its stream gone on from where it
+stopped), its access points kept as the stream's reads keep them */
+H3_ALIGN static boolean kept_inflate_to(struct h3_cache *cache, struct h3_kept *k, struct h3_file *file, unsigned long offset,
+	unsigned long compressed, unsigned long end, struct h3_cache_read_control const *control, unsigned long *since, boolean *stopped)
+{
+	struct h3_access *a = getenv("HALO_H3_PAGE_POINTS_OFF") ? NULL : access_of(cache, k->page);
+
+	while (!k->failed && k->made < end && k->made < k->size)
+	{
+		unsigned long made;
+		int status;
+
+		if (k->stream.avail_in == 0)
+		{
+			unsigned long n = compressed > k->read ? (compressed - k->read < H3_WINDOW ? compressed - k->read : H3_WINDOW) : 0;
+
+			if (!read_watch(control, n, since))
+			{
+				*stopped = TRUE;
+				return FALSE;
+			}
+			if (!n || fseek(file->file, (long)(offset + k->read), SEEK_SET) != 0 || fread(k->in, 1, n, file->file) != n)
+			{
+				k->failed = TRUE;
+				break;
+			}
+			k->read += n;
+			k->stream.next_in = k->in;
+			k->stream.avail_in = (uInt)n;
+		}
+		k->stream.next_out = k->data + k->made;
+		k->stream.avail_out = (uInt)(k->size - k->made < H3_WINDOW ? k->size - k->made : H3_WINDOW);
+		status = inflate(&k->stream, a ? Z_BLOCK : Z_NO_FLUSH);
+		if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR)
+		{
+			k->failed = TRUE;
+			break;
+		}
+		made = (unsigned long)(k->stream.next_out - (k->data + k->made));
+		k->made += made;
+		if (a && (k->stream.data_type & 128) && !(k->stream.data_type & 64) &&
+			k->made >= (a->count ? a->points[a->count - 1].out : 0) + H3_ACCESS_SPAN)
+		{
+			unsigned long window = k->made < H3_ACCESS_WINDOW ? k->made : H3_ACCESS_WINDOW;
+
+			access_add(cache, a, k->made, k->read - k->stream.avail_in, k->stream.data_type & 7, k->data + k->made - window, 0);
+		}
+		if (status == Z_STREAM_END || (!made && status == Z_BUF_ERROR && k->stream.avail_in))
+			break;
+	}
+	return k->made >= end;
+}
+
 H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_request *requests, long count, char *why,
 	long why_size, struct h3_cache_read_control const *control)
 {
@@ -1633,6 +1843,7 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 		struct h3_file *file;
 		unsigned long offset, compressed, size, end = 0;
 		long next;
+		struct h3_kept *kept;
 
 		for (last = first; last < count && sorted[last]->page == page; last++)
 		{
@@ -1672,6 +1883,22 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 						sorted[i]->done(sorted[i]->context, sorted[i]);
 				}
 			}
+		}
+		else if ((kept = kept_for(cache, page, size, sorted + first, last - first)) != NULL)
+		{
+			/* (a large page kept inflated: kept_for) */
+			if (!kept_inflate_to(cache, kept, file, offset, compressed, end, control, &since_progress, &stopped))
+			{
+				why_set(why, why_size, stopped ? "it was stopped" : "a resource page cannot be inflated");
+				ok = FALSE;
+			}
+			else if (!requests_feed(sorted + 0, last, &next, 0, kept->data, end))
+			{
+				why_set(why, why_size, "out of memory");
+				ok = FALSE;
+			}
+			else
+				cache->kept_served += end;
 		}
 		else
 		{

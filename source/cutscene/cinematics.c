@@ -686,6 +686,9 @@ void cinematic_render(
 					/* port: MCC title layout uses the final screen anchor. */
 					mcc_hud_title_bounds(&wide_bounds, title->justification, title->text_flags);
 					cinematic_title_fit_descenders(&wide_bounds, font_index, (short)(title->style - 1));
+					/* port: an MCC title past the bottom moves up to fit */
+					mcc_hud_title_fit(&wide_bounds, mcc_hud_title_text(unicode_string_list_get_string(
+						help_text_tag_index, title->text_index)));
 					title_bounds = &wide_bounds;
 				}
 				/* port: an MCC title's line breaks as MCC counts them

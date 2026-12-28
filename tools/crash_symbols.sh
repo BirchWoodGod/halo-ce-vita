@@ -5,8 +5,9 @@
 # tools/crash_symbols.sh <version> <build> [--arch arm64|x86_64] <calls or a report's file>...
 #
 # Names a crash report's calls with a release's symbols: fetches
-# chupathingyce-<build>-symbols.zip from the release v<version> (once; kept
-# in $CRASH_SYMBOLS_DIR, default ~/.cache/chupathingy-symbols), then runs
+# chupathingyce-<build>-symbols.zip from the release's debug pre-release
+# v<version>-debug (from 0.9.3a), or from v<version> itself (0.9.3), once;
+# kept in $CRASH_SYMBOLS_DIR, default ~/.cache/chupathingy-symbols. Then runs
 # tools/symbolize_crash.py with the build's PDB, Linux program or .dSYM.
 # docs/crash-symbols.md has the builds and what the answer means.
 #
@@ -18,7 +19,7 @@
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
-	sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '5,18p' "$0" | sed 's/^# \{0,1\}//'
 	exit 2
 fi
 version=${1#v}
@@ -33,10 +34,17 @@ folder=${CRASH_SYMBOLS_DIR:-$HOME/.cache/chupathingy-symbols}/$version/$build
 if [ ! -f "$folder/build-ids.txt" ]; then
 	name=chupathingyce-$build-symbols.zip
 	mkdir -p "$folder"
-	echo "fetching $name from v$version" >&2
-	if ! curl -fsSL -o "$folder/$name" "https://github.com/ChupathingyCE/chupathingyce/releases/download/v$version/$name"; then
+	found=
+	for tag in "v$version-debug" "v$version"; do
+		echo "fetching $name from $tag" >&2
+		if curl -fsSL -o "$folder/$name" "https://github.com/ChupathingyCE/chupathingyce/releases/download/$tag/$name"; then
+			found=$tag
+			break
+		fi
+	done
+	if [ -z "$found" ]; then
 		rm -rf "$folder"
-		echo "crash_symbols: v$version has no $name (releases from 0.9.3 have them; older ones are in the maintainers' private set)" >&2
+		echo "crash_symbols: neither v$version-debug nor v$version has $name (releases from 0.9.3 have them; older ones are in the maintainers' private set)" >&2
 		exit 1
 	fi
 	unzip -q -o "$folder/$name" -d "$folder"

@@ -41,6 +41,8 @@ typedef int boolean;
 
 void platform_log(char const *format, ...);
 int config_boolean(char const *name);
+/* (halo2_files.h) whether ODST's files are the ones in use */
+int halo3odst_files_picked(void);
 
 char const *h3_match_map_name(char const *id)
 {
@@ -113,6 +115,7 @@ int h3_match_choose(short index) { (void)index; return 0; }
 int h3_match_start(void) { return 0; }
 int h3_match_cancel(void) { return 0; }
 int h3_match_help(void) { return 0; }
+int h3_match_server_list(void) { return 0; }
 int h3_match_party(char names[][32], int most, int *leader) { (void)names; (void)most; *leader = -1; return 0; }
 
 #else
@@ -144,16 +147,20 @@ static short state_now(void)
 	}
 	if (access == _guide_match_busy)
 	{
-		h3_match.asked = FALSE;
 		char map[48], game_type[48];
 		boolean joined;
 
+		h3_match.asked = FALSE;
 		return guide_match_found(map, sizeof(map), game_type, sizeof(game_type), &joined) ? _h3_match_found : _h3_match_searching;
 	}
 	if (access == _guide_match_leader_searches)
 		return _h3_match_member;
 	if (access == _guide_match_not_answering)
 		return _h3_match_down;
+	/* (none of the site's playlists for these files; and none for ODST's at all: its copy asks for Halo 3's, whose
+	playlists play maps ODST's files haven't got) */
+	if (access == _guide_match_no_playlists || halo3odst_files_picked())
+		return _h3_match_no_playlists;
 	return _h3_match_ready;
 }
 
@@ -242,7 +249,8 @@ void h3_match_view(struct h3_match_view *view)
 
 	memset(view, 0, sizeof(*view));
 	view->state = state_now();
-	view->chosen = chosen_index();
+	/* (no playlist for these files: none picked - ODST's copy hears Halo 3's, none of them its own) */
+	view->chosen = view->state == _h3_match_no_playlists ? NONE : chosen_index();
 	if (view->chosen != NONE)
 		h3_match_playlist(view->chosen, view->playlist, sizeof(view->playlist), view->playlist_line, sizeof(view->playlist_line));
 	view->can_cancel = guide_match_can_cancel();
@@ -276,6 +284,10 @@ void h3_match_view(struct h3_match_view *view)
 	case _h3_match_down:
 		snprintf(view->status, sizeof(view->status), "Matchmaking isn't answering right now.");
 		break;
+	case _h3_match_no_playlists:
+		/* (A opens the server list) */
+		snprintf(view->status, sizeof(view->status), "No Halo 3 playlist for these files. Press A for the server list.");
+		break;
 	case _h3_match_member:
 		snprintf(view->status, sizeof(view->status), "Your party leader picks the playlist.");
 		break;
@@ -301,7 +313,7 @@ void h3_match_view(struct h3_match_view *view)
 	{
 		static char const *const words[NUMBER_OF_H3_MATCH_STATES] =
 		{
-			"none", "offline", "not answering", "party member", "ready", "searching", "game found"
+			"none", "offline", "not answering", "party member", "ready", "searching", "game found", "no playlist for these files"
 		};
 
 		h3_match.said = view->state;
@@ -365,6 +377,14 @@ int h3_match_party(char names[][32], int most, int *leader)
 	return count;
 }
 #endif
+
+int h3_match_server_list(void)
+{
+	if (state_now() != _h3_match_no_playlists)
+		return 0;
+	platform_log("h3 match: no Halo 3 playlist for these files: the server list");
+	return 1;
+}
 
 int h3_match_help(void)
 {

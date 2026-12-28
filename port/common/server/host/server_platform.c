@@ -36,6 +36,7 @@ never hosts.
 #include "delta.h"
 #include "networks_game.h"
 #include "../../../linux/host/server_control.h"
+#include "../../../linux/host/server_link.h"
 #include "../../../linux/game/game_assets.h"
 
 #include <signal.h>
@@ -142,6 +143,10 @@ static void print_usage(FILE *stream)
 		"  --help                prints this\n"
 		"  --workshop-get <id>   downloads an MCC Workshop item once the server runs\n"
 		"                        (link Steam first: sv_steam_link)\n"
+		"  --donate <domain> --donor <name> --donate-invite <invite>\n"
+		"                        donates this matchmaking server (HALO_DEDICATED_MATCHMAKING)\n"
+		"                        to that network's pool, with the invite its staff gave you\n"
+		"                        (HALO_DEDICATED_DONATE, _HANDLE and _INVITE; server/docs/settings.md)\n"
 #ifdef _WIN32
 		"  --install-service [name]    makes a Windows service of this server, with the\n"
 		"                              HALO_* settings set now (ChupathingyServer unless named)\n"
@@ -399,6 +404,26 @@ static void server_arguments(void)
 #endif
 			continue;
 		}
+		/* (donating the server to a network's matchmaking: the environment's
+		settings, which the server reads, HALO_DEDICATED_DONATE and the rest) */
+		if (!strcmp(argument, "--donate") || !strcmp(argument, "--donor") || !strcmp(argument, "--donate-invite"))
+		{
+			char value[256] = "";
+			const char *variable = !strcmp(argument, "--donate") ? "HALO_DEDICATED_DONATE" :
+				!strcmp(argument, "--donor") ? "HALO_DEDICATED_DONATE_HANDLE" : "HALO_DEDICATED_DONATE_INVITE";
+
+			if (!posix_command_line_argument(++index, value, sizeof(value)) || !value[0])
+			{
+				fprintf(stderr, "chupathingyce-server: %s needs a value (--help lists the options)\n", argument);
+				exit(2);
+			}
+#ifdef _WIN32
+			_putenv_s(variable, value);
+#else
+			setenv(variable, value, 1);
+#endif
+			continue;
+		}
 		/* (the command tool: a command for the server running from this
 		data folder, through its control API, with the token kept for it) */
 		if (!strcmp(argument, "cmd"))
@@ -491,6 +516,32 @@ static void server_arguments(void)
 		}
 		fprintf(stderr, "\n--help lists every setting.\n");
 		exit(2);
+	}
+	/* (donated: checked before anything starts. A donated server is a
+	matchmaking server linked to the network it is donated to, and nothing
+	else) */
+	{
+		const char *network = getenv("HALO_DEDICATED_DONATE");
+
+		if (network && network[0] && browser_dedicated())
+		{
+			const char *playlists = getenv("HALO_DEDICATED_MATCHMAKING");
+			char invite[SERVER_LINK_DONATE_INVITE_SIZE];
+			char why[256];
+
+			if (!playlists || !playlists[0])
+			{
+				fprintf(stderr, "chupathingyce-server: a donated server plays the network's matches: set "
+					"HALO_DEDICATED_MATCHMAKING to the playlists it plays (server/docs/settings.md)\n");
+				exit(2);
+			}
+			if (!server_link_donate_check(network, getenv("HALO_DEDICATED_DONATE_HANDLE"),
+				getenv("HALO_DEDICATED_DONATE_INVITE"), invite, why, (int)sizeof(why)))
+			{
+				fprintf(stderr, "chupathingyce-server: not donated: %s\n", why);
+				exit(2);
+			}
+		}
 	}
 	/* which server this is, first in its log (build_identity.c) */
 	build_identity_log();

@@ -737,9 +737,20 @@ static void initialize(
 		chat_host_set_cooldown((int)cooldown);
 		if ((!welcome || !welcome[0]) && settings.set[SERVER_SETTING_WELCOME])
 			welcome = settings.welcome;
-		chat_host_set_welcome(welcome);
-		if (welcome && welcome[0])
-			error(_error_silent, "dedicated: a welcome message for each Chupathingy player");
+		/* (a donated server's welcome is its network's line alone:
+		server_matchmaking.c) */
+		if (server_matchmaking_donated())
+		{
+			if (welcome && welcome[0])
+				error(_error_silent, "dedicated: a donated server's welcome is its network's: HALO_DEDICATED_WELCOME "
+					"and the welcome setting are left out");
+		}
+		else
+		{
+			chat_host_set_welcome(welcome);
+			if (welcome && welcome[0])
+				error(_error_silent, "dedicated: a welcome message for each Chupathingy player");
+		}
 	}
 	/* the line each OpenCE player gets that this is a Chupathingy server: off
 	unless set, its text the built-in one unless set */

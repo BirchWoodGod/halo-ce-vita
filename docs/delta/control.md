@@ -240,3 +240,53 @@ older server never shows `status.match`, so it never gets one.
   until `match_done`.
 - **No addresses**: the site learns accounts and an invite, never where a
   player or the server is.
+
+### Donated servers
+
+An invite-only pilot: a community host runs one of our dedicated servers in
+matchmaking mode on their own machine and gives it to a network's pool. The
+network keeps everything players see and every record that counts: the
+playlists, the bans, the results. The site runs it only with
+`--donated-servers DOMAIN` (and `--matchmaking`); a server only with
+`HALO_DEDICATED_DONATE` (that domain), `HALO_DEDICATED_DONATE_HANDLE` and
+`HALO_DEDICATED_DONATE_INVITE` set (`server/docs/settings.md`),
+beside `HALO_DEDICATED_MATCHMAKING`. Without them nothing below happens.
+
+- **The server's status** adds `"donate": {"network", "handle", "invite",
+  "build", "maps": {name: sha256 or "missing"}, "hashing", "game"?}`.
+  `build` is its version, as `--version` prints it. `maps` holds the
+  maps the site asked about (`want`), hashed a few megabytes a frame while
+  the server is idle. `game` is its idle game's invite while it is not yet
+  approved, for the site's reachability check; never once it is approved.
+- **The site's answer** adds `"donate": {"state", "line"?, "want",
+  "problems"}`. `state` is `pending` (every check passed, waiting for
+  staff), `approved` (in the pool), `suspended`, `rejected` (a check
+  failed: `problems` says which), `invite` (no good invite) or
+  `wrong_network`. `line` is the one line each Chupathingy player is shown
+  as they join, sent only while approved and only once staff approved the
+  donor's handle. `want` names the maps of its playlists.
+- **The checks**: the network named is the site's own; the invite is good
+  and bound to this server (one server an invite, for good); the build is
+  one the network takes; it is in matchmaking mode with playlists of one
+  game, not only ranked ones; Halo 2's and Halo 3's set of files is its
+  playlists'; it has every map, and each map's SHA-256 is the network's
+  reference for that set; and the site's probe reaches its game (how long
+  the host took to answer is kept beside it). An approved server that stops
+  passing them is suspended at once.
+- **What it takes**: only matches of the playlists it names that are not
+  ranked; a server not approved takes none. Its matches are kept as any pool
+  server's, marked as played on a donated server so that they can be left
+  out of ranked and records.
+- **Bans**: an approved donated server is sent the network's open play,
+  matchmaking and lock bans for its game with its shared bans
+  (`shared_bans`, list `network`), and the site refuses those players'
+  searches as it does for every pool server.
+- **On the server**: its welcome (`welcome`, `HALO_DEDICATED_WELCOME`,
+  `sv_welcome`) is the network's line alone, and players' addresses in its
+  join history, combat log and (with `HALO_LOG_ADDRESSES`) its log are
+  masked to their last part (`203.0.113.x`).
+
+Left for later: donating to a network other than the one that gave the
+invite, players' signed reports of a match, the public roster of the
+network's servers, and donors' own pages.
+

@@ -140,7 +140,8 @@ source/effects/particles.c 8d03253579835363
 source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c f691a3b815432a3e
 source/effects/particles.c fd19de02bc6c0ef5
-source/effects/player_effects.c 3c2a9a4a5ef06341
+source/effects/player_effects.c 181b839d3e9513ba
+source/effects/player_effects.c 8446d02d76f32c20
 source/effects/weather_particle_systems.c f1dee2d9e1acbff7
 source/game/aim_assist.c 3201a5a1bca7953b
 source/game/aim_assist.c 3e65cb6ab832a4ea
@@ -152,8 +153,11 @@ source/game/game.c 00019d1dbdc765ac
 source/game/game.c 1089121baad70acb
 source/game/game.c 39d882df7808c320
 source/game/game.c 4aa36f7f44a43342
+source/game/game.c 62e97c56d4e5ccb6
 source/game/game.c 8422fd73ae13bf09
+source/game/game.c 9b35dd2539912d26
 source/game/game.c a28a214cf336e3be
+source/game/game.c c87ac87ada2ca31f
 source/game/game.c d8775a6c511b642b
 source/game/game_allegiance.c 99dee8b10ac3fdfd
 source/game/game_engine.c 0345de4170c25d2b
@@ -406,6 +410,7 @@ source/interface/ui_widget.c 377e4cf1269ce117
 source/interface/ui_widget.c 67c16c9d4631a463
 source/interface/ui_widget.c 73a6bb33460b1b43
 source/interface/ui_widget.c 7b8f9aa9e81badbd
+source/interface/ui_widget.c 92eb512f3d847061
 source/interface/ui_widget.c 9dafa00b53669989
 source/interface/ui_widget.c bffdca907ab497f0
 source/interface/ui_widget.c d2a746f43c6f3975
@@ -566,6 +571,7 @@ source/objects/damage.c bb7fef20d7a653c4
 source/objects/damage.c bbd84ae90e54b8bf
 source/objects/damage.c cf53e7461aab1f12
 source/objects/damage.c db82c15bbecdb209
+source/objects/damage.c dcc83c892abdcbd9
 source/objects/damage.c e48b91f9c510a65c
 source/objects/damage.c e61be1b95f9d150d
 source/objects/damage.c e6925b98d0e45886
@@ -702,11 +708,11 @@ source/render/render.c d3acc263d53c904a
 source/render/render.c d3fdba5782b8781a
 source/render/render.c e4afb8b7ef324d29
 source/render/render_cameras.c d10b310a38e690df
-source/render/render_objects.c 0f8dcb26400c87e9
 source/render/render_objects.c 59842f5d3e78df3a
 source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
 source/render/render_objects.c a3e6b6c356c73e4a
+source/render/render_objects.c b266c9a5e4d5b9ae
 source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cc5b3200b9a5f54d
 source/render/render_objects.c cec9b5633363b81c
@@ -714,12 +720,12 @@ source/render/render_objects.c e3d284eb45e0398b
 source/render/render_objects.c f1dee2d9e1acbff7
 source/render/render_particles.c 07a18fd60e4fb585
 source/render/render_particles.c 1788bcb8a24120f7
-source/render/render_particles.c 1d333a8851c0ed9b
 source/render/render_particles.c 3596e079f6e3a3e3
 source/render/render_particles.c 412e445adfb1fefe
 source/render/render_particles.c 48fb064f94204371
 source/render/render_particles.c 61772277e040b94a
 source/render/render_particles.c 70b7a6faabadd62f
+source/render/render_particles.c a2e9cf9043d71672
 source/render/render_particles.c a54d868cff4ab424
 source/render/render_particles.c be1ff8a91d2f7e76
 source/render/render_particles.c f1dee2d9e1acbff7

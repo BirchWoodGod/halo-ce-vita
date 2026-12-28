@@ -518,7 +518,9 @@ static void delta_render(
 			menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top",
 				lit ? 1 : 0, ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
 			if (lit)
-				menu_screens_tab_plasma(ROW_X, top, PANEL_X + 2.0f, top + ROW_HEIGHT);
+				/* (on to the row's end, under the panel's edge: the row's
+				picture is drawn over the panel's plasma there) */
+				menu_screens_tab_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
 			menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
 				UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
 				profile_screen_section_name(section));

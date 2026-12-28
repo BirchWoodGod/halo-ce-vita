@@ -215,6 +215,48 @@ void h2_sun_shadows_cast(
 	halo_sun_shadow_casting = h2_sun_shadows_globals.on && halo_sun_shadow_drawn ? kind : 0;
 }
 
+/* whether the level's sun is what lights the object: its own lighting's
+shadow (the lightmap's incident direction under it, turned to fall away
+from its light: h2_shadows_retail_direction, from Halo 2's
+object_surface_lighting) falls within 60 degrees of the sun's across the
+ground. Indoors, under a lamp, the two can be opposite: Lockout's sun is
+found from its lightmap (its sky has none), and an object in a room lit
+from the other side cast its shadow toward its lamp (#4350). Either
+nearly straight down: lit from above, it agrees */
+boolean h2_sun_shadows_in_sun(
+	struct render_lighting const *lighting)
+{
+	real shadow_length, sun_length;
+
+	if (!lighting)
+		return TRUE;
+	shadow_length = sqrtf(lighting->shadow_vector.i * lighting->shadow_vector.i +
+		lighting->shadow_vector.j * lighting->shadow_vector.j);
+	sun_length = sqrtf(h2_sun_shadows_globals.sun.i * h2_sun_shadows_globals.sun.i +
+		h2_sun_shadows_globals.sun.j * h2_sun_shadows_globals.sun.j);
+	if (shadow_length < 0.1f || sun_length < 0.1f)
+		return TRUE;
+	/* (the sun's shadow falls away from it: -sun) */
+	return -(lighting->shadow_vector.i * h2_sun_shadows_globals.sun.i +
+		lighting->shadow_vector.j * h2_sun_shadows_globals.sun.j) >= 0.5f * shadow_length * sun_length;
+}
+
+int h2_sun_shadows_object_begin(
+	struct render_lighting const *lighting)
+{
+	int casting = halo_sun_shadow_casting;
+
+	if (casting == _h2_sun_shadows_objects && !h2_sun_shadows_in_sun(lighting))
+		halo_sun_shadow_casting = _h2_sun_shadows_none;
+	return casting;
+}
+
+void h2_sun_shadows_object_end(
+	int casting)
+{
+	halo_sun_shadow_casting = casting;
+}
+
 /* the shade's values (h2_sun_shadows_bgfx.inl's bg_sun_shade_fragment_source) */
 static void h2_sun_shadows_uniforms(
 	float uniforms[H2_SUN_SHADOWS_UNIFORMS][4])
@@ -255,12 +297,13 @@ static void h2_sun_shadows_uniforms(
 }
 
 float h2_sun_shadows_projected_share(
-	long object_index)
+	long object_index,
+	struct render_lighting const *lighting)
 {
 	struct object_datum *object;
 	real distance, start;
 
-	if (!h2_sun_shadows_globals.on || !halo_sun_shadow_drawn)
+	if (!h2_sun_shadows_globals.on || !halo_sun_shadow_drawn || !h2_sun_shadows_in_sun(lighting))
 		return 1.0f;
 	object = object_get(object_index);
 	distance = distance3d(&h2_sun_shadows_globals.camera, &object->object.bounding_sphere_center);

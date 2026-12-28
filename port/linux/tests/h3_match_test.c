@@ -48,6 +48,8 @@ static struct
 	char opened[32];
 	char search_id[40];
 	int seconds, searching;
+	/* (the site's answer: playlists, none for these files) and ODST's files in use (halo2_files.h's) */
+	boolean no_playlists, odst;
 } fake;
 
 static void fake_reset(void)
@@ -67,6 +69,11 @@ static void fake_reset(void)
 	fake.searched = NONE;
 }
 
+int halo3odst_files_picked(void)
+{
+	return fake.odst;
+}
+
 void platform_log(char const *format, ...) { (void)format; }
 
 int config_boolean(char const *name)
@@ -80,8 +87,10 @@ short guide_match_access(void)
 		return _guide_match_busy;
 	if (fake.member)
 		return _guide_match_leader_searches;
-	if (fake.down || fake.count <= 0)
+	if (fake.down || (fake.count <= 0 && !fake.no_playlists))
 		return _guide_match_not_answering;
+	if (fake.no_playlists)
+		return _guide_match_no_playlists;
 	return _guide_match_open;
 }
 
@@ -310,13 +319,29 @@ static void test_cannot_search(void)
 	fake.down = TRUE;
 	h3_match_view(&view);
 	CHECK(view.state == _h3_match_down && !strcmp(view.status, "Matchmaking isn't answering right now."));
-	CHECK(h3_match_help() && !strcmp(fake.opened, "party"));
+	CHECK(!h3_match_server_list() && h3_match_help() && !strcmp(fake.opened, "party"));
+
+	/* (the site answered, none of its playlists for these files - the Xbox 360's -: the server list, not PARTY) */
+	fake_reset();
+	fake.no_playlists = TRUE;
+	fake.count = 0;
+	h3_match_view(&view);
+	CHECK(view.state == _h3_match_no_playlists && !strcmp(view.status, "No Halo 3 playlist for these files. Press A for the server list."));
+	CHECK(h3_match_server_list() && !h3_match_help() && !fake.opened[0]);
+	CHECK(!h3_match_start());
+
+	/* (ODST's files: Halo 3's playlists play maps it hasn't got) */
+	fake_reset();
+	fake.odst = TRUE;
+	h3_match_view(&view);
+	CHECK(view.state == _h3_match_no_playlists && h3_match_server_list() && !h3_match_start());
 
 	fake_reset();
 	fake.member = TRUE;
 	h3_match_view(&view);
 	CHECK(view.state == _h3_match_member && !strcmp(view.status, "Your party leader picks the playlist."));
 	CHECK(!h3_match_start());
+	CHECK(!h3_match_server_list() && h3_match_help() && !strcmp(fake.opened, "party"));
 
 	fake_reset();
 	fake.count = 0;

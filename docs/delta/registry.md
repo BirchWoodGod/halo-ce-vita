@@ -441,7 +441,7 @@ for a certificate that chains to the root keys of the network that set it.
 | --- | --- | --- |
 | 0x01000000 | `developer` | a developer of the issuing network's project |
 | 0x02000000 | `tester` | a tester of the issuing network's project |
-| 0x04000000 | `owner` | the issuing network's project lead |
+| 0x04000000 | `lead` | the issuing network's project lead |
 
 ## Report reasons
 
@@ -515,7 +515,7 @@ line feed and part of the label.
 
 ## Titles
 
-Internal to Chupathingy for now: not in the spec. Which game a copy plays
+In the spec: [registry.md](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#titles). Which game a copy plays
 (`port/linux/include/titles.h`). One Delta profile plays every title; each
 title keeps its own lists, games and stats. A request or record that says
 no title is Halo 1. Numbers are never reused.
@@ -529,7 +529,7 @@ no title is Halo 1. Numbers are never reused.
 | 4 | `stubbs` | Stubbs the Zombie: the `stubbs` mode |
 | 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Xbox Shadowrun build |
 | 6 | `halo3odst` | Project Ark (Halo 3: ODST): the `halo3` mode on ODST's maps, hidden and offline (never listed or reported) |
-| 7 | `reach` | Halo: Reach: reserved, hidden (no mode plays it yet) |
+| 7 | `reserved7` | reserved |
 
 The services that carry titles, and what each title can do on Delta:
 [services.md](services.md). No Delta Peer message or capability bit is
@@ -541,7 +541,7 @@ Shadowrun prototype's, by its engine), never told by its map's name.
 
 ## Title results
 
-Internal to Chupathingy for now: not in the spec. The versions of a Halo 2
+In the spec: [registry.md](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#title-results). The versions of a Halo 2
 or Halo 3 game's full results document, `POST /v1/title_results`
 ([title-results.md](title-results.md)). A version only adds fields; the
 services keep every field, known or not. Halo 1 sends none: its events

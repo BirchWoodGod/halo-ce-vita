@@ -278,9 +278,12 @@ static struct
 	unsigned long string_data_size;
 	struct h3fu_weapon weapons[H3FU_MAXIMUM_WEAPONS];
 	long weapon_count;
-} h3fs_sets[2], *h3fs_set = &h3fs_sets[0];
+} h3fs_sets[3], *h3fs_set = &h3fs_sets[0];
 
-/* (the level's; the second mainmenu.map's, for the carnage report) */
+/* (the level's; the second mainmenu.map's, for the carnage report; the
+third the level's read through its cache where the first could not be -
+MCC's maps -, for the weapons' pickup lines alone) */
+#define H3FS_PICKUP_SET (&h3fs_sets[2])
 #define h3fs (*h3fs_set)
 
 static float h3fu_scale, h3fu_left, h3fu_top;
@@ -370,13 +373,18 @@ static void strings_read(struct h3fu_raw *raw)
 	h3fs.string_count = count;
 }
 
+/* (a map whose strings are read through its cache while the reader is left empty - MCC's, in the pause menu -:
+that cache, while its screens are read; NULL else) */
+static struct h3_cache *unic_cache;
+
 /* a string list's (unic) English range */
 static void unic_range(struct h3fu_raw *raw, char const *name, long *first, long *count)
 {
-	long tag = name && raw->cache ? h3_cache_find_tag(raw->cache, 'unic', name) : NONE;
+	struct h3_cache *cache = raw->cache ? raw->cache : unic_cache;
+	long tag = name && cache ? h3_cache_find_tag(cache, 'unic', name) : NONE;
 
 	*first = *count = 0;
-	if (tag != NONE && !h3_cache_unic_range(raw->cache, tag, first, count))
+	if (tag != NONE && !h3_cache_unic_range(cache, tag, first, count))
 		*first = *count = 0;
 }
 
@@ -479,6 +487,84 @@ static void weapon_lines_read(struct h3fu_raw *raw)
 			}
 		}
 	}
+}
+
+/* (h3fs_load) the English strings and the weapons' "picked up" lines of a
+map read through its cache (MCC's maps: the reader above takes the Xbox
+360's alone) - the globals' English table, and of each weapon's item
+messages (string ids from 0xFC in the cache's layout: pick up, swap, dual
+wield, dual swap, picked up at 0x10C, ...; 0x10 later in an ODST map's) the
+first whose English text begins "Picked up ". Without them each Halo 3
+weapon's pickup line was its stand-in's ("Picked up a rocket launcher" for
+the Brute Shot). HALO_H3_MCC_PICKUP_LINES=0: not read, as before */
+static void cache_lines_read(char const *name)
+{
+	struct h3_cache *cache;
+	char why[H3_CACHE_WHY_SIZE];
+	unsigned long id, size = 0;
+	char const *text;
+	long count, i;
+
+	if (getenv("HALO_H3_MCC_PICKUP_LINES") && !atoi(getenv("HALO_H3_MCC_PICKUP_LINES")))
+		return;
+	why[0] = 0;
+	if (!(cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why))))
+	{
+		platform_log("h3 forge ui: %s: %s: no strings", name, why);
+		return;
+	}
+	for (count = 0; count < 65536 && (text = h3_cache_locale_text_at(cache, count, NULL)) != NULL; count++)
+		size += (unsigned long)strlen(text) + 1;
+	if (count > 0 && (h3fs.strings = calloc((size_t)count, sizeof(*h3fs.strings))) != NULL &&
+		(h3fs.string_data = malloc(size + 1)) != NULL)
+	{
+		unsigned long at = 0;
+
+		for (i = 0; i < count && (text = h3_cache_locale_text_at(cache, i, &id)) != NULL; i++)
+		{
+			size_t length = strlen(text) + 1;
+
+			memcpy(h3fs.string_data + at, text, length);
+			h3fs.strings[i].id = id;
+			h3fs.strings[i].offset = at;
+			at += (unsigned long)length;
+		}
+		h3fs.string_data[at] = 0;
+		h3fs.string_data_size = at;
+		h3fs.string_count = i;
+	}
+	else
+	{
+		free(h3fs.strings);
+		h3fs.strings = NULL;
+	}
+	for (i = 0; h3fs.strings && i < h3_cache_tag_count(cache) && h3fs.weapon_count < H3FU_MAXIMUM_WEAPONS; i++)
+	{
+		struct h3_cache_tag t;
+		char const *tag_name, *slash;
+		unsigned long k;
+
+		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'weap' || !t.address)
+			continue;
+		tag_name = h3_cache_tag_name(cache, i);
+		slash = strrchr(tag_name, '\\');
+		for (k = 0xFC; k <= 0x12C; k += 4)
+		{
+			unsigned long line = h3_cache_read32(cache, t.address + k);
+
+			text = string_raw(NULL, line);
+			if (text && !strncmp(text, "Picked up ", 10))
+			{
+				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
+
+				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : tag_name);
+				w->picked_up = line;
+				break;
+			}
+		}
+	}
+	h3_cache_close(cache);
+	platform_log("h3 forge ui: %s (its cache): %ld English strings, %ld weapons' pickup lines", name, h3fs.string_count, h3fs.weapon_count);
 }
 
 /* (a string with a token this does not fill - <budget-spent/> -: FALSE) */
@@ -1317,8 +1403,26 @@ static void h3fs_load(void)
 	h3fs.tried = TRUE;
 	h3fs.scenario_index = global_scenario_index;
 	h3fs.generation = halo_map_generation;
-	if (!level_map_name(name, sizeof(name)) || !raw_open(&raw, name))
+	if (h3fs_set == &h3fs_sets[0])
+	{
+		free(H3FS_PICKUP_SET->strings);
+		free(H3FS_PICKUP_SET->string_data);
+		memset(H3FS_PICKUP_SET, 0, sizeof(*H3FS_PICKUP_SET));
+	}
+	if (!level_map_name(name, sizeof(name)))
 		return;
+	if (!raw_open(&raw, name))
+	{
+		/* (not an Xbox 360 map - MCC's: the same strings and lines read
+		through the map's cache, which reads either) */
+		if (h3fs_set == &h3fs_sets[0])
+		{
+			h3fs_set = H3FS_PICKUP_SET;
+			cache_lines_read(name);
+			h3fs_set = &h3fs_sets[0];
+		}
+		return;
+	}
 	strings_read(&raw);
 	weapon_lines_read(&raw);
 	raw_close(&raw);
@@ -1585,6 +1689,9 @@ static boolean engine_text_pictures(wchar_t const *text, long font, rectangle2d 
 	return TRUE;
 }
 
+/* (a list's row being drawn: its bar's top and height in the view's pixels; no height outside a row with a bar) */
+static float engine_row_bar[2];
+
 /* a line in this engine's interface font (a character Halo 3's fonts lack) */
 static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification, boolean one_line)
 {
@@ -1594,8 +1701,39 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	rectangle2d r;
 	wchar_t wrapped[H3FU_TEXT];
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+	short fitted = NONE;
 
-	if (system_font != NONE)
+	/* (a list's row without Halo 3's font package - MCC's files -: the system font's line is taller than the row's
+	bar, so the rows ran into each other and their words sat off their bars. Of this engine's interface fonts, the
+	tallest whose line fits the bar is used, the shortest if none does, its line in the middle of the bar, as the front
+	end's lists have it: h3_menu.c) */
+	if (engine_row_bar[1] > 0.0f)
+	{
+		long fonts[3], chosen = NONE;
+		short k, line, chosen_line = 0;
+
+		fonts[0] = system_font;
+		fonts[1] = font;
+		fonts[2] = tag_loaded(FONT_GROUP_TAG, "ui\\small_ui");
+		for (k = 0; k < 3; k++)
+		{
+			if (fonts[k] == NONE)
+				continue;
+			line = (short)(font_definition_get(fonts[k])->ascending_height + font_definition_get(fonts[k])->descending_height);
+			if (chosen == NONE || ((float)line <= engine_row_bar[1] * unit ? (float)chosen_line > engine_row_bar[1] * unit || line > chosen_line :
+				line < chosen_line))
+			{
+				chosen = fonts[k];
+				chosen_line = line;
+			}
+		}
+		if (chosen != NONE)
+		{
+			font = chosen;
+			fitted = chosen_line;
+		}
+	}
+	else if (system_font != NONE)
 		font = system_font;
 	if (font == NONE || !text[0])
 		return;
@@ -1607,12 +1745,18 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
-	/* (justification here is text_draw's - 0 left, 1 centred, 2 right -; draw_string's order is left, right, centred) */
-	if (engine_text_pictures(text, font, &r, &color, argb, justification, unit))
+	if (fitted != NONE)
+	{
+		r.y0 = (short)((engine_row_bar[0] + 0.5f * engine_row_bar[1]) * unit - 0.5f * (float)fitted);
+		r.y1 = (short)(r.y0 + 2 * fitted);
+		one_line = TRUE;
+	}
+	/* (justification here is draw_string's - 0 left, 1 right, 2 centred -; the pictures' line takes text_draw's: left, centred, right) */
+	if (engine_text_pictures(text, font, &r, &color, argb, (short)(justification == 1 ? 2 : justification == 2 ? 1 : 0), unit))
 		return;
 	/* (one line wider than its room - this engine's font is wider than Halo 3's: MCC's FORGE pane's "CHANGE GAME TYPE:
 	FORGE" ran into the controls picture -: in the engine's narrower terminal font where that fits) */
-	if (one_line && system_font != NONE && interface_get_tag_index(_interface_font_terminal) != NONE)
+	if (fitted == NONE && one_line && system_font != NONE && interface_get_tag_index(_interface_font_terminal) != NONE)
 	{
 		rectangle2d open = { 0, 0, 480, 16000 }, bounds, cursor;
 
@@ -1638,7 +1782,7 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 			text = wrapped;
 		}
 	}
-	draw_string_set_draw_mode(font, NONE, justification == 2 ? 1 : justification == 1 ? 2 : 0, 0, &color);
+	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
 	if (!one_line)
 	{
 		engine_text_wrap(text, (short)(r.x1 - r.x0), wrapped);
@@ -1688,8 +1832,9 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *a
 	font = text_font(font_id, text);
 	if (font == NONE)
 	{
+		/* (the engine's justifications: 0 left, 1 right, 2 centred - a centred text was drawn against its right edge) */
 		engine_text_draw(text, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
-			h3fu_top + h3fu_scale * bottom, argb, justification, (flags & FLAG(18)) != 0);
+			h3fu_top + h3fu_scale * bottom, argb, (short)(justification == 1 ? 2 : justification == 2 ? 1 : 0), (flags & FLAG(18)) != 0);
 		return;
 	}
 	for (start = 0; start < n; line++)
@@ -2302,14 +2447,33 @@ static boolean weapon_line_wide(char const *raw, long count, wchar_t *out, int s
 	return n > 0;
 }
 
+static boolean weapon_line_of(char const *weapon, long count, boolean ammunition, wchar_t *out, int size);
+
 boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
 {
-	char const *line = NULL, *name, *found = NULL;
-	long i;
 
 	if (!weapon || size < 32)
 		return FALSE;
 	h3fs_load();
+	/* (none read from the map itself - MCC's -: those read through its cache) */
+	if (!h3fs.weapon_count && h3fs_set == &h3fs_sets[0] && H3FS_PICKUP_SET->weapon_count)
+	{
+		boolean done;
+
+		h3fs_set = H3FS_PICKUP_SET;
+		done = weapon_line_of(weapon, count, ammunition, out, size);
+		h3fs_set = &h3fs_sets[0];
+		return done;
+	}
+	return weapon_line_of(weapon, count, ammunition, out, size);
+}
+
+/* (h3_forge_ui_weapon_line) the line from h3fs' strings */
+static boolean weapon_line_of(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
+{
+	char const *line = NULL, *name, *found = NULL;
+	long i;
+
 	for (i = 0; i < h3fs.weapon_count && !line; i++)
 	{
 		if (!strcmp(h3fs.weapons[i].name, weapon))

@@ -383,6 +383,10 @@ static struct
 	long count;
 	struct { char name[H3_SPARTAN_NAME_SIZE]; long bitmap; } made[H3W_MAXIMUM_BITMAPS];
 } h3w_bitmaps;
+/* (h3_sandbox.c) the bytes the build's DXT-encoded multipurpose maps would
+have had as A8R8G8B8, less theirs: what its maps would have come to
+gathered without h3_spartan_multipurpose_compact */
+static unsigned long h3w_compact_saved;
 
 /* (h3_sandbox.c: a Halo 3 level made from its own map) the level being
 made: on, its map, and the tag paths its scenario's palettes name - what it
@@ -542,6 +546,9 @@ H2_ALIGN static long h3w_bitmap(struct build *build, struct h3_spartan *sp, shor
 	}
 	snprintf(path, sizeof(path), "h3\\bitmaps\\%s", b->name);
 	made = bitmap_made(build, path, b->width, b->height, b->format, b->mipmaps, 0, pixels, b->size);
+	/* (h3_sandbox.c's budget: a DXT-encoded multipurpose map's bytes as A8R8G8B8) */
+	if (made != NONE && b->full_size > b->size)
+		h3w_compact_saved += b->full_size - b->size;
 	if (made != NONE && h3w_bitmaps.count < H3W_MAXIMUM_BITMAPS)
 	{
 		snprintf(h3w_bitmaps.made[h3w_bitmaps.count].name, H3_SPARTAN_NAME_SIZE, "%s", b->name);

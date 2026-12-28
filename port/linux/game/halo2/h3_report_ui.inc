@@ -385,10 +385,10 @@ static void h3ru_report_draw(struct h3_report_ui_view const *view)
 	{
 		/* (Halo 3's is over the lobby's night; the engine draws nothing behind its report: a dark blue) */
 		h3pu_plain(0, 0, H3FU_FRAME_HEIGHT, H3FU_FRAME_WIDTH, 1.0f, 0.03f, 0.055f, 0.13f);
-		h3pu_bitmaps_draw(screen, "", 0);
+		h3pu_bitmaps_draw(screen, "", 0, NULL);
 		/* (the medal page: FIELD STATS' columns and buttons, whose last column is the medals') */
 		if (!view->summary)
-			h3pu_bitmaps_draw(screen, view->medals ? "page_fieldstats" : view->page, 0);
+			h3pu_bitmaps_draw(screen, view->medals ? "page_fieldstats" : view->page, 0, NULL);
 	}
 	else
 	{

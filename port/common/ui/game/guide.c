@@ -569,6 +569,8 @@ struct guide_target
 	float x0, y0, x1, y1;
 	short kind;
 	short index;
+	/* a setting's arrows (ui_style_setting_arrows; 0: none) */
+	float arrow_left, arrow_middle;
 };
 
 /* ---------- globals */
@@ -849,7 +851,21 @@ static void target_add(float x0, float y0, float x1, float y1, short kind, short
 	guide.targets[guide.target_count].y1 = y1;
 	guide.targets[guide.target_count].kind = kind;
 	guide.targets[guide.target_count].index = index;
+	guide.targets[guide.target_count].arrow_left = 0.0f;
+	guide.targets[guide.target_count].arrow_middle = 0.0f;
 	guide.target_count++;
+}
+
+/* the target just added is a setting's row: the arrows ui_style_setting
+drew on it */
+static void target_arrows(void)
+{
+	struct guide_target *target;
+
+	if (!guide.target_count)
+		return;
+	target = &guide.targets[guide.target_count - 1];
+	ui_style_setting_arrows(&target->arrow_left, &target->arrow_middle);
 }
 
 /* the game's UTF-16 as UTF-8 */
@@ -6157,6 +6173,7 @@ static void render_settings(void)
 				extra_row_label(setting), NULL, NULL, on);
 		}
 		target_add(CONTENT_LEFT, y, CONTENT_RIGHT, y + SETTING_HEIGHT, _target_setting, setting);
+		target_arrows();
 		y += heights[line];
 	}
 	/* (more rows than show: a slim bar in the panel's edge beside them, where
@@ -8117,7 +8134,13 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 			if (target->index >= settings_count())
 				extra_row_activate(target->index);
 			else
-				setting_change(target->index, 1);
+			{
+				/* (on the left arrow's side of the value, back; elsewhere on) */
+				short step = (short)ui_style_setting_arrow_step(target->arrow_left, target->arrow_middle,
+					(float)pointer->click_x);
+
+				setting_change(target->index, step ? step : 1);
+			}
 			break;
 		case _target_option:
 			if (guide.section == SOCIAL_SECTION_WORKSHOP)
