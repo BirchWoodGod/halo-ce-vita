@@ -25,9 +25,12 @@ long h3_theater_first_person_unit(short local_player_index);
 /* (render_objects.c) whether the object is the Theater's view's eyes (not drawn); the local player's own unit let go
 of (NONE) when the view is not his eyes */
 boolean h3_theater_hides(long object_index, short local_player_index, long *own_unit_index);
-/* (render_objects.c) the local player's first-person weapon not drawn: the Theater's view is not his eyes (only
-drawn: what the game keeps of it is the game's) */
+/* (render_objects.c) no first-person weapon drawn: the Theater's view is not the watched player's eyes */
 boolean h3_theater_hides_first_person_weapon(short local_player_index);
+/* (first_person_weapons.c) the unit whose eyes the view is when he is not the local player: his weapon and arms are
+drawn from a draw-only state of the view's own (the local player's stays the film's: it moves where his shots start);
+NONE none */
+long h3_theater_first_person_view_unit(void);
 /* (h3_hud_waypoints.c) every player's name over his head, not just the teammates' */
 boolean h3_theater_names_all(void);
 /* (h3_pause.c) START in a film: the Theater's control pad, not the pause menu. TRUE when it took it */

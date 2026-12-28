@@ -424,7 +424,7 @@ void render_objects(
 		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
 			HALO2_HOOK_SUN_SHADOWS_CAST(0)
-			HALO2(if (!(__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_theater_hides_first_person_weapon(short); h3_theater_hides_first_person_weapon(render.local_player_index); /* port: a Halo 3 film's Theater view not the local player's eyes: his weapon not drawn (port/linux/game/halo2/h3_theater.c) */ })))) first_person_weapon_draw();
+			HALO2(if (!(__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_theater_hides_first_person_weapon(short); h3_theater_hides_first_person_weapon(render.local_player_index); /* port: a Halo 3 film's Theater view not the watched player's eyes: no first-person weapon drawn (port/linux/game/halo2/h3_theater.c) */ })))) first_person_weapon_draw();
 			HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		}
 		else

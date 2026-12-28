@@ -690,18 +690,35 @@ boolean h3_theater_hides(long object_index, short local_player_index, long *own_
 	return FALSE;
 }
 
-boolean h3_theater_hides_first_person_weapon(short local_player_index)
+/* the watched player's living unit while the view is his eyes, NONE otherwise */
+static long h3t_first_person_living_unit(void)
 {
-	long player_index;
 	struct player_datum *player;
 
+	if (!h3t.on || h3t.camera != _h3t_camera_first_person || h3t.dead_orbit || h3t.watched == NONE)
+		return NONE;
+	player = player_try_and_get(h3t.watched);
+	return player && player->unit_index != NONE && object_try_and_get_and_verify_type(player->unit_index, _object_mask_unit) ?
+		player->unit_index : NONE;
+}
+
+boolean h3_theater_hides_first_person_weapon(short local_player_index)
+{
 	if (!h3t.on || local_player_index != 0)
 		return FALSE;
-	/* (this engine draws one first-person weapon, the local player's: in his own eyes only) */
-	player_index = local_player_get_player_index(local_player_index);
-	player = player_index != NONE ? player_try_and_get(player_index) : NULL;
-	return !(h3t.camera == _h3t_camera_first_person && !h3t.dead_orbit && player && h3t.watched == player_index &&
-		player->unit_index != NONE);
+	/* (the weapon and arms in the watched player's own view only: the local player's own, or another player's drawn
+	from a state of the view's own, first_person_weapons.c's first_person_weapon_view_update) */
+	return h3t_first_person_living_unit() == NONE;
+}
+
+long h3_theater_first_person_view_unit(void)
+{
+	long unit_index = h3t_first_person_living_unit();
+
+	/* (the local player's own eyes are his own state's) */
+	if (unit_index == NONE || h3t.watched == local_player_get_player_index(0))
+		return NONE;
+	return unit_index;
 }
 
 boolean h3_theater_names_all(void)
