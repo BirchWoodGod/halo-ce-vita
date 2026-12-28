@@ -13,7 +13,8 @@ vita_wizard_flow.c, in the order its note says.
 
 #include "vita_wizard.h"
 
-#if defined(HALO_HALO2) || defined(VITA_WIZARD_TEST)
+/* (no Setup on Android or iOS, launcher.h: nothing there asks for the page) */
+#if (defined(HALO_HALO2) && !defined(HALO_ANDROID)) || defined(VITA_WIZARD_TEST)
 
 #include <stddef.h>
 

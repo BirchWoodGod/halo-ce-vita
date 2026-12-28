@@ -29,6 +29,10 @@ format; else it says so in its log and makes the level as before. Progress goes 
 2/5 halo3/guardian: 40%", "level 2/5 halo3/guardian: done (71 MB)", "level 3/5 halo3/chill: failed: <why>" - which Setup reads
 (launcher.c). The copies inherit this process's environment (the data folder, the Halo 3 file set) and are run
 with no window and no sound, offline. The exit status: 0 every level made, 1 some failed, 2 a bad command line.
+
+The same on Linux, Windows, macOS and FreeBSD: the copies are run, read and stopped through posix.h's posix_process_*
+(a copy never outlives this program), the folders made by posix_make_directory, and the files the Vita reads written
+byte for byte ("wb": no line ends of the system's own).
 */
 
 #include "cseries.h"
@@ -39,30 +43,13 @@ with no window and no sound, offline. The exit status: 0 every level made, 1 som
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(HALO_LINUX) && !defined(_WIN32) && !defined(HALO_VITA) && !defined(__ANDROID__) && !defined(HALO_XBOX_CONSOLE)
+#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(__ANDROID__) && !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 
-#include <errno.h>
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/stat.h>
-#include <sys/time.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
+#include "../../src/posix.h"
 
 /* (the computer's own paths: this unit's fopen and remove are not the modes' Xbox paths, h2_port.h) */
 #undef fopen
 #undef remove
-
-/* (the build's strict ANSI mode hides these POSIX calls) */
-int kill(pid_t process, int signal_number);
-int usleep(unsigned int microseconds);
-int unsetenv(char const *name);
-ssize_t readlink(char const *path, char *buffer, size_t size);
 
 enum
 {
@@ -70,9 +57,17 @@ enum
 	VITA_MAPS_ARGUMENT = 1024,
 };
 
-/* the command line (/proc/self/cmdline): its arguments, count returned */
+/* the command line's arguments, count returned */
 static int vita_maps_arguments(char arguments[][VITA_MAPS_ARGUMENT], int most)
 {
+#ifndef __linux__
+	int count = 0;
+
+	while (count < most && posix_command_line_argument(count, arguments[count], VITA_MAPS_ARGUMENT))
+		count++;
+	return count;
+#else
+	/* (Linux's own list, whole: posix_command_line_argument reads its first 4096 bytes there) */
 	FILE *file = fopen("/proc/self/cmdline", "rb");
 	int count = 0, length = 0, c;
 
@@ -91,6 +86,7 @@ static int vita_maps_arguments(char arguments[][VITA_MAPS_ARGUMENT], int most)
 	}
 	fclose(file);
 	return count;
+#endif
 }
 
 int h3_vita_maps_wanted(void)
@@ -101,9 +97,10 @@ int h3_vita_maps_wanted(void)
 		!strcmp(arguments[1], "--send-vita-maps"));
 }
 
-/* a folder and the ones above it made */
+/* a folder and the ones above it made (a part that is a drive's name alone, "C:", is not one to make) */
 static int vita_maps_folder(char const *path)
 {
+	struct posix_file_information information;
 	char partial[VITA_MAPS_ARGUMENT];
 	size_t i, length = strlen(path);
 	int made = 1;
@@ -112,11 +109,13 @@ static int vita_maps_folder(char const *path)
 		return 0;
 	for (i = 1; i <= length; i++)
 	{
-		if (path[i] == '/' || path[i] == 0)
+		if ((path[i] == '/' || path[i] == '\\' || path[i] == 0) && !(i == 2 && path[1] == ':') && path[i - 1] != '/' &&
+			path[i - 1] != '\\')
 		{
 			memcpy(partial, path, i);
 			partial[i] = 0;
-			made = mkdir(partial, 0755) == 0 || errno == EEXIST;
+			made = posix_make_directory(partial) == 0 ||
+				(posix_stat(partial, &information) == 0 && (information.flags & _posix_file_is_directory));
 		}
 	}
 	return made;
@@ -198,7 +197,17 @@ static char *vita_maps_read_text(char const *path)
 		text = NULL;
 	}
 	if (text)
-		text[size] = 0;
+	{
+		long from, to = 0;
+
+		/* (a copy on Windows ends its lines with a carriage return too: not part of any value) */
+		for (from = 0; from < size; from++)
+		{
+			if (text[from] != '\r')
+				text[to++] = text[from];
+		}
+		text[to] = 0;
+	}
 	fclose(file);
 	return text;
 }
@@ -226,12 +235,19 @@ static int vita_maps_file_sum(char const *path, unsigned long long *size, unsign
 	return 1;
 }
 
+/* seconds since this program first asked */
 static double vita_maps_now(void)
 {
-	struct timeval now;
+	static unsigned long first;
+	static int asked;
+	unsigned long now = posix_process_milliseconds();
 
-	gettimeofday(&now, NULL);
-	return (double)now.tv_sec + now.tv_usec / 1e6;
+	if (!asked)
+	{
+		asked = 1;
+		first = now;
+	}
+	return (double)((now - first) & 0xFFFFFFFFUL) / 1000.0;
 }
 
 /* the settings a Vita make runs with (h3_level.c, "the Vita's make on a PC"), each told in the manifest */
@@ -281,7 +297,7 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	snprintf(path, sizeof(path), "%s/manifest.txt", folder);
 	snprintf(pack, sizeof(pack), "%s/%s.h3pixels", folder, level);
 	vita_maps_file_sum(pack, &pack_size, &pack_sum);
-	file = fopen(path, "w");
+	file = fopen(path, "wb");
 	if (!file)
 		return;
 	fprintf(file, "# A Halo 3 level made for Warthog Vita on a PC from the player's own map (chupathingy --make-vita-maps).\n");
@@ -292,8 +308,11 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	fprintf(file, "title halo3\n");
 	snprintf(image, sizeof(image), "%s/%s.h3level", folder, level);
 	snprintf(bind, sizeof(bind), "%s/%s.h3bind", folder, level);
-	fprintf(file, "files h3pixels%s%s\n", vita_maps_file_sum(image, &image_size, &image_sum) ? " h3level" : "",
-		image_size && vita_maps_file_sum(bind, &bind_size, &bind_sum) ? " h3bind" : "");
+	/* (summed before the line is written: the order a call's arguments are worked out in is the compiler's) */
+	vita_maps_file_sum(image, &image_size, &image_sum);
+	if (image_size)
+		vita_maps_file_sum(bind, &bind_size, &bind_sum);
+	fprintf(file, "files h3pixels%s%s\n", image_size ? " h3level" : "", image_size && bind_size ? " h3bind" : "");
 	fprintf(file, "level %s\n", level);
 	vita_maps_result_value(result, "source_map", value, sizeof(value));
 	fprintf(file, "source_map %s\n", value);
@@ -373,7 +392,7 @@ static void vita_maps_halo2_manifest(char const *folder, char const *level, char
 	snprintf(path, sizeof(path), "%s/manifest.txt", folder);
 	snprintf(map, sizeof(map), "%s/%s.map", folder, level);
 	vita_maps_file_sum(map, &map_size, &map_sum);
-	file = fopen(path, "w");
+	file = fopen(path, "wb");
 	if (!file)
 		return;
 	fprintf(file, "# A Halo 2 level made for Warthog Vita on a PC from the player's own map (chupathingy --make-vita-maps).\n");
@@ -426,137 +445,137 @@ to `to` percent; the copy's result file's text returned (NULL none), why set if 
 static char *vita_maps_copy(char const *self, char const *folder, char const *title, char const *level, int pass, int index,
 	int count, long timeout, int from_percent, int to_percent, char *why, size_t why_size)
 {
-	char path[VITA_MAPS_ARGUMENT + 128], line[2048], last_error[600] = "";
-	int channel[2], status = 0, percent = -1;
+	/* (the copy's environment: this program's, with these set - and, a name alone, taken out) */
+	static char settings[40][VITA_MAPS_ARGUMENT + 192];
+	char const *environment[41], *arguments[2];
+	char path[VITA_MAPS_ARGUMENT + 128], line[2048], last_error[600] = "", error[200];
+	int status = 0, percent = -1, set_count = 0, ended = 0;
+	size_t used = 0, i;
 	double started = vita_maps_now();
-	pid_t child;
-	FILE *from, *log;
+	void *copy;
+	FILE *log;
 	char *result;
 
+#define VITA_MAPS_SET(name, value) snprintf(settings[set_count++], sizeof(settings[0]), "%s=%s", name, value)
 	snprintf(path, sizeof(path), "%s/make.result", folder);
 	remove(path);
-	if (pipe(channel) != 0)
+	if (!strcmp(title, "halo2"))
 	{
-		snprintf(why, why_size, "no pipe for the copy (%s)", strerror(errno));
-		return NULL;
-	}
-	child = fork();
-	if (child == 0)
-	{
-		char test[300];
-		size_t i;
+		char const *set = getenv("HALO_PACK_MENUS");
 
-		close(channel[0]);
-		dup2(channel[1], 1);
-		dup2(channel[1], 2);
-		close(channel[1]);
-#ifdef __linux__
-		/* (a maker stopped from Setup takes its copy with it: none is left writing into a folder the next make uses) */
-		prctl(PR_SET_PDEATHSIG, SIGKILL);
-#endif
-		snprintf(test, sizeof(test), "host:%s:slayer", level);
-		if (!strcmp(title, "halo2"))
-		{
-			char const *set = getenv("HALO_PACK_MENUS");
-
-			for (i = 0; i < sizeof(vita_maps_halo2_settings) / sizeof(vita_maps_halo2_settings[0]); i++)
-				setenv(vita_maps_halo2_settings[i][0], vita_maps_halo2_settings[i][1], 1);
-			setenv("HALO_H2_VITA_MAKE_FOLDER", folder, 1);
-			/* (Halo 2's files: the set asked for, else the Xbox's) */
-			if (!set || strncmp(set, "halo2", 5))
-				setenv("HALO_PACK_MENUS", "halo2_xbox", 1);
-		}
-		else
-		{
-			for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
-				setenv(vita_maps_settings[i][0], vita_maps_settings[i][1], 1);
-			if (pass == 1)
-			{
-				unsetenv("HALO_H3_PIXEL_PACK_WRITE");
-				setenv("HALO_H3_PIXEL_PACK", "1", 1);
-				setenv("HALO_H3_LEVEL_IMAGE_WRITE", "1", 1);
-			}
-			setenv("HALO_H3_PIXEL_PACK_FOLDER", folder, 1);
-		}
-		setenv("HALO_H3_VITA_MAKE_RESULT", path, 1);
-		setenv("HALO_H3_VITA_MAKE_EXIT", "1", 1);
-		setenv("HALO_NETWORK_TEST", test, 1);
-		setenv("HALO_NETWORK_TEST_START", "3", 1);
-		setenv("HALO_SOLO_GAME", "true", 1);
-		setenv("HALO_H2_SHELL", "0", 1);
-		setenv("HALO_HIDDEN_WINDOW", "true", 1);
-		setenv("SDL_AUDIO_DRIVER", "dummy", 1);
-		setenv("HALO_NET_ONLINE", "false", 1);
-		setenv("HALO_NET_LIST_GAMES", "false", 1);
-		setenv("HALO_NET_REPORT_GAMES", "false", 1);
-		setenv("HALO_NET_ALLOW_UPNP", "false", 1);
-		setenv("HALO_DEDICATED_PUBLIC", "false", 1);
-		setenv("HALO_NET_ADDRESS", "127.0.0.1", 1);
-		setenv("HALO_NET_BROADCAST", "127.0.0.1", 1);
-		setenv("HALO_UPDATE_AUTO", "false", 1);
-		setenv("HALO_DISCORD_APPLICATION", "", 1);
-		execl(self, self, (char *)NULL);
-		_exit(127);
+		for (i = 0; i < sizeof(vita_maps_halo2_settings) / sizeof(vita_maps_halo2_settings[0]); i++)
+			VITA_MAPS_SET(vita_maps_halo2_settings[i][0], vita_maps_halo2_settings[i][1]);
+		VITA_MAPS_SET("HALO_H2_VITA_MAKE_FOLDER", folder);
+		/* (Halo 2's files: the set asked for, else the Xbox's) */
+		if (!set || strncmp(set, "halo2", 5))
+			VITA_MAPS_SET("HALO_PACK_MENUS", "halo2_xbox");
 	}
-	close(channel[1]);
-	if (child < 0)
+	else
 	{
-		close(channel[0]);
-		snprintf(why, why_size, "the copy could not start (%s)", strerror(errno));
+		for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
+		{
+			if (pass == 1 && !strcmp(vita_maps_settings[i][0], "HALO_H3_PIXEL_PACK_WRITE"))
+				snprintf(settings[set_count++], sizeof(settings[0]), "%s", vita_maps_settings[i][0]);
+			else
+				VITA_MAPS_SET(vita_maps_settings[i][0], vita_maps_settings[i][1]);
+		}
+		if (pass == 1)
+		{
+			VITA_MAPS_SET("HALO_H3_PIXEL_PACK", "1");
+			VITA_MAPS_SET("HALO_H3_LEVEL_IMAGE_WRITE", "1");
+		}
+		VITA_MAPS_SET("HALO_H3_PIXEL_PACK_FOLDER", folder);
+	}
+	VITA_MAPS_SET("HALO_H3_VITA_MAKE_RESULT", path);
+	VITA_MAPS_SET("HALO_H3_VITA_MAKE_EXIT", "1");
+	snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=host:%s:slayer", level);
+	VITA_MAPS_SET("HALO_NETWORK_TEST_START", "3");
+	VITA_MAPS_SET("HALO_SOLO_GAME", "true");
+	VITA_MAPS_SET("HALO_H2_SHELL", "0");
+	VITA_MAPS_SET("HALO_HIDDEN_WINDOW", "true");
+	VITA_MAPS_SET("SDL_AUDIO_DRIVER", "dummy");
+	VITA_MAPS_SET("HALO_NET_ONLINE", "false");
+	VITA_MAPS_SET("HALO_NET_LIST_GAMES", "false");
+	VITA_MAPS_SET("HALO_NET_REPORT_GAMES", "false");
+	VITA_MAPS_SET("HALO_NET_ALLOW_UPNP", "false");
+	VITA_MAPS_SET("HALO_DEDICATED_PUBLIC", "false");
+	VITA_MAPS_SET("HALO_NET_ADDRESS", "127.0.0.1");
+	VITA_MAPS_SET("HALO_NET_BROADCAST", "127.0.0.1");
+	VITA_MAPS_SET("HALO_UPDATE_AUTO", "false");
+	VITA_MAPS_SET("HALO_DISCORD_APPLICATION", "");
+#undef VITA_MAPS_SET
+	for (i = 0; i < (size_t)set_count; i++)
+		environment[i] = settings[i];
+	environment[set_count] = NULL;
+	arguments[0] = self;
+	arguments[1] = NULL;
+	/* (a maker stopped from Setup takes its copy with it, posix_process_start: none is left writing into a folder the
+	next make uses) */
+	copy = posix_process_start(arguments, environment, error, sizeof(error));
+	if (!copy)
+	{
+		snprintf(why, why_size, "the copy could not start (%s)", error);
 		return NULL;
 	}
 	snprintf(path, sizeof(path), "%s/make.log", folder);
-	log = fopen(path, pass ? "a" : "w");
+	log = fopen(path, pass ? "ab" : "wb");
 	if (log && pass)
 		fprintf(log, "\n---------- the make that reads the pixel pack and writes the tag image\n");
-	from = fdopen(channel[0], "r");
-	fcntl(channel[0], F_SETFL, fcntl(channel[0], F_GETFL) | O_NONBLOCK);
 	for (;;)
 	{
-		pid_t done = waitpid(child, &status, WNOHANG);
-		int got = 0;
+		char bytes[1024];
+		int got, k, read_any = 0;
 
-		while (from && fgets(line, sizeof(line), from))
+		/* (asked before its output is read: what it wrote as it ended is not missed) */
+		if (!ended)
+			ended = posix_process_ended(copy, &status);
+		while ((got = posix_process_read(copy, bytes, sizeof(bytes), read_any || ended ? 0 : 100)) > 0 || (ended && used))
 		{
-			int p;
-
-			got = 1;
-			if (log)
-				fputs(line, log);
-			if (sscanf(line, "vita make progress: %d", &p) == 1 && p != percent)
+			read_any = 1;
+			/* (its last line, if it ended without ending the line) */
+			if (got <= 0)
+				bytes[0] = '\n', got = 1;
+			for (k = 0; k < got; k++)
 			{
-				int shown = from_percent + (to_percent - from_percent) * (p > 100 ? 100 : p) / 100;
+				int p;
 
-				percent = p;
-				printf("level %d/%d %s/%s: %d%%\n", index, count, title, level, shown > 99 ? 99 : shown);
-				fflush(stdout);
-			}
-			/* (the copy's own words for a level it cannot make) */
-			else if (strstr(line, "cannot") || strstr(line, "not found") || strstr(line, "FAILED") || strstr(line, "could not"))
-			{
-				char *end = strchr(line, '\n');
+				if (bytes[k] == '\r')
+					continue;
+				if (bytes[k] != '\n' && used + 2 < sizeof(line))
+				{
+					line[used++] = bytes[k];
+					continue;
+				}
+				line[used] = 0;
+				if (log)
+					fprintf(log, "%s\n", line);
+				if (bytes[k] != '\n')
+					line[0] = bytes[k], used = 1;
+				else
+					used = 0;
+				if (sscanf(line, "vita make progress: %d", &p) == 1 && p != percent)
+				{
+					int shown = from_percent + (to_percent - from_percent) * (p > 100 ? 100 : p) / 100;
 
-				if (end)
-					*end = 0;
-				snprintf(last_error, sizeof(last_error), "%s", line);
+					percent = p;
+					printf("level %d/%d %s/%s: %d%%\n", index, count, title, level, shown > 99 ? 99 : shown);
+					fflush(stdout);
+				}
+				/* (the copy's own words for a level it cannot make) */
+				else if (strstr(line, "cannot") || strstr(line, "not found") || strstr(line, "FAILED") || strstr(line, "could not"))
+					snprintf(last_error, sizeof(last_error), "%s", line);
 			}
 		}
-		if (from)
-			clearerr(from);
-		if (done == child)
+		if (ended)
 			break;
 		if (vita_maps_now() - started > (double)timeout)
 		{
-			kill(child, SIGKILL);
-			waitpid(child, &status, 0);
+			status = -1;
 			snprintf(why, why_size, "the make took more than %ld s and was stopped", timeout);
 			break;
 		}
-		if (!got)
-			usleep(100000);
 	}
-	if (from)
-		fclose(from);
+	posix_process_stop(copy);
 	if (log)
 		fclose(log);
 	snprintf(path, sizeof(path), "%s/make.result", folder);
@@ -578,7 +597,7 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 		}
 	}
 	else if (!why[0])
-		snprintf(why, why_size, "the copy stopped before the level was made (%s%s%s)", WIFEXITED(status) ? "it ended" : "it crashed",
+		snprintf(why, why_size, "the copy stopped before the level was made (%s%s%s)", status >= 0 ? "it ended" : "it crashed",
 			last_error[0] ? "; its last error: " : "", last_error);
 	return result;
 }
@@ -720,8 +739,9 @@ int h3_vita_maps_main(void)
 	static char arguments[2 + VITA_MAPS_LEVELS][VITA_MAPS_ARGUMENT];
 	char self[VITA_MAPS_ARGUMENT], levels[VITA_MAPS_LEVELS][256], titles[VITA_MAPS_LEVELS][16];
 	int count = vita_maps_arguments(arguments, 2 + VITA_MAPS_LEVELS), level_count = 0, made = 0, k;
-	char const *timeout = getenv("HALO_VITA_MAPS_TIMEOUT");
-	ssize_t length;
+	/* (the longest one copy may take, in seconds: read once, not for each level) */
+	char const *timeout_setting = getenv("HALO_VITA_MAPS_TIMEOUT");
+	long timeout = timeout_setting ? atol(timeout_setting) : 900;
 
 	if (count >= 2 && !strcmp(arguments[1], "--send-vita-maps"))
 	{
@@ -736,13 +756,11 @@ int h3_vita_maps_main(void)
 		printf("usage: chupathingy --make-vita-maps OUTDIR [TITLE:]LEVEL...  (halo3:guardian, or guardian; halo2:lockout)\n");
 		return 2;
 	}
-	length = readlink("/proc/self/exe", self, sizeof(self) - 1);
-	if (length <= 0)
+	if (!posix_process_executable(self, sizeof(self)))
 	{
 		printf("error: this program's own path cannot be read\n");
 		return 2;
 	}
-	self[length] = 0;
 	if (!vita_maps_folder(arguments[2]))
 	{
 		printf("error: the output folder %s cannot be made\n", arguments[2]);
@@ -768,7 +786,7 @@ int h3_vita_maps_main(void)
 	printf("making %d level%s for the Vita into %s\n", level_count, level_count == 1 ? "" : "s", arguments[2]);
 	fflush(stdout);
 	for (k = 0; k < level_count; k++)
-		made += vita_maps_level(self, arguments[2], titles[k], levels[k], k + 1, level_count, timeout ? atol(timeout) : 900);
+		made += vita_maps_level(self, arguments[2], titles[k], levels[k], k + 1, level_count, timeout);
 	printf("%d of %d level%s made\n", made, level_count, level_count == 1 ? "" : "s");
 	fflush(stdout);
 	return made == level_count ? 0 : 1;

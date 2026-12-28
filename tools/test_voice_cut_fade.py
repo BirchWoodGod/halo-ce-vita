@@ -177,6 +177,8 @@ static void voice_cut_tail_mix(struct sdl_stream *stream, float *output, float *
 		send[frame] += 0.125f;
 	}
 }
+/* (the mix a stream's voice goes through: the same one, where a console does not mix its steady blocks apart) */
+#define mix_voice_play mix_voice
 @FUNCTIONS@
 #define CHECK(x) do { if (!(x)) { printf("line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 int main(void)

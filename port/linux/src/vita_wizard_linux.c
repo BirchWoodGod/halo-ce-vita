@@ -14,7 +14,7 @@ in USB mode), or mounted where the desktop mounts what is plugged in
 
 #include "vita_wizard.h"
 
-#if (defined(HALO_HALO2) || defined(VITA_WIZARD_TEST)) && !defined(_WIN32) && !defined(__APPLE__)
+#if ((defined(HALO_HALO2) && !defined(HALO_ANDROID)) || defined(VITA_WIZARD_TEST)) && !defined(_WIN32) && !defined(__APPLE__)
 
 #include <stdio.h>
 #include <stdlib.h>
