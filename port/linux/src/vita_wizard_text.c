@@ -154,7 +154,7 @@ static const char *const texts[VW_TEXT_COUNT] =
 	[VW_TEXT_LOOK_AGAIN] = "LOOK AGAIN",
 	[VW_TEXT_CARD_NONE] = "Setup didn't find a Vita memory card on this PC.",
 	[VW_TEXT_CARD_NONE_DO] = "Put the card in the card reader (or plug the Vita in and press SELECT in VitaShell), wait until "
-		"this PC shows it as a drive, then press LOOK AGAIN.",
+		"this PC shows it as a drive, then press TRY AGAIN.",
 	[VW_TEXT_OTHER_CARD] = "Other ways to find your Vita.",
 	[VW_TEXT_CARD_PICK] = "PICK THE CARD MYSELF",
 	[VW_TEXT_CARD_PICK_HELP] = "Pick the memory card's drive in a file window. For a card this PC shows but Setup didn't "
@@ -181,7 +181,7 @@ static const char *const texts[VW_TEXT_COUNT] =
 	[VW_TEXT_WIFI_USE] = "YES, USE %s",
 	[VW_TEXT_WIFI_USE_HELP] = "Setup remembers this address for next time.",
 	[VW_TEXT_WIFI_NONE] = "Setup didn't find a Vita on your Wi-Fi.",
-	[VW_TEXT_WIFI_NONE_DO] = "On the Vita, check that VitaShell's box with the address is still open, then press LOOK AGAIN. "
+	[VW_TEXT_WIFI_NONE_DO] = "On the Vita, check that VitaShell's box with the address is still open, then press TRY AGAIN. "
 		"If it's open and Setup still can't find it, pick OTHER OPTIONS and type the address.",
 	[VW_TEXT_WIFI_TYPE] = "Type the address your Vita shows: four numbers with dots between them, such as 192.168.1.20. Leave "
 		"out anything after the last number.",
@@ -198,9 +198,9 @@ static const char *const texts[VW_TEXT_COUNT] =
 
 	/* step 5 */
 	/* (the levels new, the levels changed, the size to send, the time) */
-	[VW_TEXT_PLAN] = "Ready to send to your Vita: %s. %s to send, %s.\n\nOnly Warthog's own folder is written. You can stop at "
-		"any time; nothing is left half done.",
-	[VW_TEXT_PLAN_UPDATE] = "Your Vita has most of this already. Only what changed is sent: %s. %s to send, %s.",
+	[VW_TEXT_PLAN] = "Ready to send to your Vita: %s.\n\nSize: %s. Time: %s.\n\nOnly Warthog's own folder is written. You can "
+		"stop at any time; nothing is left half done.",
+	[VW_TEXT_PLAN_UPDATE] = "Your Vita has most of this already. Only what changed is sent: %s.\n\nSize: %s. Time: %s.",
 	[VW_TEXT_PLAN_NOTHING] = "Your Vita already has everything. There is nothing to send.",
 	[VW_TEXT_PLAN_SEND] = "SEND NOW",
 	[VW_TEXT_PLAN_SEND_HELP] = "Starts sending. Keep the card in (or the Vita on, with VitaShell's box open) until it says done.",

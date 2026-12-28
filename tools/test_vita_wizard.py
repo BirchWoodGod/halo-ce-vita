@@ -1281,7 +1281,7 @@ def test_each_error_says_what_to_do(tmp_path):
     # (made now: on to the Vita) no card in the PC
     made = ["press:NEXT", "tick"]
     error = last(made + ["press:MEMORY CARD", "first"])
-    assert error["screen"] == 19 and "didn't find a Vita memory card" in error["text"] and "LOOK AGAIN" in error["text"]
+    assert error["screen"] == 19 and "didn't find a Vita memory card" in error["text"] and "TRY AGAIN" in error["text"]
     assert error["first"].startswith("TRY AGAIN") and any(row.startswith("OTHER OPTIONS") for row in error["rows"])
     # a folder picked that is no card
     error = last(made + ["press:MEMORY CARD", "press:OTHER OPTIONS", "press:PICK THE CARD MYSELF", "pick:" + str(halo2)])
@@ -1307,7 +1307,7 @@ def test_each_error_says_what_to_do(tmp_path):
     # (the page opened again after the cut: the games it knows, the levels made; then the send of the rest)
     again = screens(flow(binary, roots[-1], ["press:NEXT", "press:NEXT", "tick", "press:WI-FI", "first", "first", "show", "first",
                                              "show"], dict(env, HALO_VITA_WIZARD_FIND=f"127.0.0.1:{server.port}")).stdout)
-    assert "to send" in again[0]["text"]
+    assert "Size:" in again[0]["text"]
     assert again[-1]["screen"] == 17, again[-1]
     server.close()
 
