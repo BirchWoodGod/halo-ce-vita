@@ -313,6 +313,8 @@ enum
 	_h3s_survival_enabled,  /* (ODST: campaign_survival_enabled - Firefight asked for, h3_survival.c) */
 	_h3s_coop,              /* (game_is_cooperative: a co-op mission - h3_coop.c -, alone 0) */
 	_h3s_coop_count,        /* (game_coop_player_count, player_count: the players in it, alone 1) */
+	_h3s_cannot_die,        /* (ai_cannot_die, object_cannot_die: the units' vitality pinned - hurt, never killed) */
+	_h3s_take_damage,       /* (object_can_take_damage, object_cannot_take_damage: the objects' damage on or off) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -391,16 +393,18 @@ static struct
 	{ "object_set_shield", _h3s_object_set_shield }, { "unit_add_equipment", _h3s_unit_add_equipment },
 	{ "gp_boolean_get", _h3s_gp_get }, { "gp_integer_get", _h3s_gp_get }, { "gp_boolean_set", _h3s_gp_set }, { "gp_integer_set", _h3s_gp_set },
 	{ "campaign_survival_enabled", _h3s_survival_enabled },
+	{ "ai_cannot_die", _h3s_cannot_die }, { "object_cannot_die", _h3s_cannot_die },
+	{ "object_can_take_damage", _h3s_take_damage }, { "object_cannot_take_damage", _h3s_take_damage },
 };
 
 /* statements that do nothing here on purpose: this engine's
-objects are not Halo 3's named ones (damage immunity, shields, device power
-and tracks, scenery animations), and lipsync, flashlights, active camo,
+objects are not Halo 3's named ones (shields, device power and tracks,
+scenery animations), and lipsync, flashlights, active camo,
 phantom power and kill volumes the scripts switch are not modelled. Walked
 as no-ops so the to-do list shows what is left */
 static char const *const h3s_noop_names[] =
 {
-	"object_can_take_damage", "object_cannot_take_damage", "object_cannot_die", "object_can_die", "unit_open", "unit_close",
+	"object_can_die", "unit_open", "unit_close",
 	"device_group_change_only_once_more_set", "object_set_phantom_power",
 	"unit_set_integrated_flashlight", "object_set_always_active", "object_set_persistent", "unit_set_active_camo",
 	"unit_only_takes_damage_from_players_team", "damage_players",
@@ -470,6 +474,8 @@ enum
 	_step_objective_reset,  /* (Firefight: ai_reset_objective: a: the call's expression) */
 	_step_gp,               /* (ODST: gp_boolean_set / gp_integer_set: a: the progress value's slot, b: the expression of its value) */
 	_step_camera,           /* (camera_set: a: the camera point, b: the expression of its ticks; camera_control: a: NONE, b: its value's) */
+	_step_cannot_die,       /* (ai_cannot_die, object_cannot_die: a: the AI's or object's expression, b: the boolean's) */
+	_step_take_damage,      /* (object_can/cannot_take_damage: a: the objects' expression, b: 1 can, 0 cannot) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -1148,6 +1154,69 @@ static boolean devices_platform_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
 static boolean dropship_aboard_is(long vehicle);
+
+/* the units whose vitality the scripts pinned (ai_cannot_die,
+object_cannot_die): hurt to nothing, never killed - the damage code asks
+h3_campaign_object_pinned through h2_ai_object_cannot_die. Kept with each
+checkpoint; emptied with the level */
+enum { H3S_MAXIMUM_PINNED = 96 };
+static struct { long objects[H3S_MAXIMUM_PINNED]; short count; unsigned char squads[H3S_MAXIMUM_SQUADS]; short squad_count; } h3s_pinned, h3s_pinned_saved;
+
+static void pinned_set(long object_index, boolean on)
+{
+	short i;
+
+	for (i = 0; i < h3s_pinned.count && h3s_pinned.objects[i] != object_index; i++)
+		;
+	/* (full: the units gone since - deleted, or their datum reused - let go first) */
+	if (on && i == h3s_pinned.count && h3s_pinned.count == H3S_MAXIMUM_PINNED)
+	{
+		short kept = 0, k;
+
+		for (k = 0; k < h3s_pinned.count; k++)
+		{
+			if (object_try_and_get(h3s_pinned.objects[k]))
+				h3s_pinned.objects[kept++] = h3s_pinned.objects[k];
+		}
+		h3s_pinned.count = kept;
+		i = kept;
+	}
+	if (on && i == h3s_pinned.count && h3s_pinned.count < H3S_MAXIMUM_PINNED)
+		h3s_pinned.objects[h3s_pinned.count++] = object_index;
+	else if (!on && i < h3s_pinned.count)
+		h3s_pinned.objects[i] = h3s_pinned.objects[--h3s_pinned.count];
+}
+
+boolean h3_campaign_object_pinned(long object_index)
+{
+	struct unit_datum *unit;
+	struct actor_datum *actor;
+	short i;
+	long squad, encounter;
+
+	for (i = 0; i < h3s_pinned.count; i++)
+	{
+		if (h3s_pinned.objects[i] == object_index)
+			return TRUE;
+	}
+	/* (an AI value's squads pinned: their actors' units, those placed since too - this engine places a squad whose
+	BSP has not come in when it does, later than the original) */
+	if (!h3s_pinned.squad_count || !(unit = (struct unit_datum *)object_try_and_get(object_index)) ||
+		!TEST_FLAG(_object_mask_unit, unit->object.type) || unit->unit.actor_index == NONE ||
+		!(actor = (struct actor_datum *)actor_try_and_get(unit->unit.actor_index)) || actor->meta.encounter_index == NONE)
+	{
+		return FALSE;
+	}
+	encounter = (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index);
+	for (squad = 0; squad < h3s.squad_count && squad < H3S_MAXIMUM_SQUADS; squad++)
+	{
+		if (h3s_pinned.squads[squad] && h3s.squads[squad].encounter == encounter)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static long damage_targets(unsigned long datum, long *objects, long maximum, unsigned long *ai_value);
 static void dropship_board_update(void);
 static void giants_checkpoint(boolean restore);
 static boolean giants_standing(void);
@@ -4445,6 +4514,14 @@ static void flatten(unsigned long datum, int depth)
 		if (expression_at(argument))
 			step_add(_step_enter, (long)argument, 0);
 		break;
+	case _h3s_cannot_die:
+		if (expression_at(argument) && !(HALO_ENV_TICK("HALO_H3_CANNOT_DIE") && !atoi(HALO_ENV_TICK("HALO_H3_CANNOT_DIE"))))
+			step_add(_step_cannot_die, (long)argument, (long)expression_next(expression_at(argument)));
+		break;
+	case _h3s_take_damage:
+		if (expression_at(argument) && !(HALO_ENV_TICK("HALO_H3_CANNOT_DIE") && !atoi(HALO_ENV_TICK("HALO_H3_CANNOT_DIE"))))
+			step_add(_step_take_damage, (long)argument, strcmp(expression_text(expression_at(get32(e + 0x10))), "object_can_take_damage") ? 0 : 1);
+		break;
 	case _h3s_cs_run:
 	{
 		unsigned char const *ai = expression_at(argument);
@@ -6777,6 +6854,49 @@ static void script_run_steps(long script, long tick)
 			s->pc++;
 			break;
 		}
+		case _step_cannot_die:
+		case _step_take_damage:
+		{
+			long objects[H3S_MAXIMUM_PINNED], count, k, squads = 0;
+			unsigned long ai_value;
+			boolean on;
+
+			value = 1.0f;
+			if (step->kind == _step_cannot_die && (unsigned long)step->b != 0xFFFFFFFFUL && !evaluate((unsigned long)step->b, &value, 0))
+			{
+				/* (an unknowable boolean leaves the flags as they are) */
+				s->pc++;
+				break;
+			}
+			on = step->kind == _step_cannot_die ? value != 0.0f : step->b == 0;
+			count = damage_targets((unsigned long)step->a, objects, H3S_MAXIMUM_PINNED, &ai_value);
+			if (step->kind == _step_cannot_die && ai_value)
+			{
+				/* (an AI value: its squads pinned, their actors now and placed later) */
+				for (k = 0; k < h3s.squad_count && k < H3S_MAXIMUM_SQUADS; k++)
+				{
+					if (!ai_value_names(ai_value, k))
+						continue;
+					h3s_pinned.squad_count += on && !h3s_pinned.squads[k] ? 1 : !on && h3s_pinned.squads[k] ? -1 : 0;
+					h3s_pinned.squads[k] = (unsigned char)on;
+					squads++;
+				}
+			}
+			for (k = 0; k < count; k++)
+			{
+				if (step->kind == _step_cannot_die && !ai_value)
+					pinned_set(objects[k], on);
+				else if (step->kind == _step_take_damage)
+					SET_FLAG(object_get(objects[k])->object.damage_flags, _object_cannot_take_damage_bit, on);
+			}
+			run_event("damage", "%s: %s %s: %ld objects", s->name, step->kind == _step_cannot_die ? "cannot die" : "cannot take damage",
+				on ? "on" : "off", count);
+			if (h3s.log)
+				platform_log("h3 campaign: %s: %s %s for %ld objects (%ld squads) at tick %ld", s->name, step->kind == _step_cannot_die ? "cannot die" : "cannot take damage",
+					on ? "on" : "off", count, squads, (long)h3s.clock);
+			s->pc++;
+			break;
+		}
 		case _step_ai_grenades:
 			/* (a value not known here leaves them as they are; HALO_H3_AI_GRENADES_SCRIPT=0: not walked, as before) */
 			if (!(HALO_ENV_TICK("HALO_H3_AI_GRENADES_SCRIPT") && !atoi(HALO_ENV_TICK("HALO_H3_AI_GRENADES_SCRIPT"))) &&
@@ -7243,6 +7363,7 @@ static void checkpoint_take(void)
 			h3s.checkpoint.zone_volume_disabled[k] = (unsigned char)h3s.zone_set_volumes[k].disabled;
 	}
 	giants_checkpoint(FALSE);
+	h3s_pinned_saved = h3s_pinned;
 	/* (the scripts' music, cues and class gains kept with it) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
 	{
@@ -7329,6 +7450,7 @@ static boolean checkpoint_restore(void)
 	h3s.segments++;
 	devices_checkpoint(TRUE);
 	giants_checkpoint(TRUE);
+	h3s_pinned = h3s_pinned_saved;
 	{
 		void h3_ai1_checkpoint(boolean restore);
 
@@ -7494,6 +7616,76 @@ static void totals_gather(void)
 
 /* ---------- private code: the scenario's named objects and cutscene flags */
 
+/* the objects an expression of ai_cannot_die, object_cannot_die or
+object_can(not)_take_damage names: an AI value's living actors' units (a
+squad, a group; a starting location's squad, as this engine places it),
+the players, a vehicle made here, an AI's unit (ai_get_object/ai_get_unit).
+A named object this engine does not make, nothing */
+static long damage_targets(unsigned long datum, long *objects, long maximum, unsigned long *ai_value)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long ai = 0;
+	long count = 0, squad, vehicle, unit;
+
+	*ai_value = 0;
+	if (!e)
+		return 0;
+	if (expression_is_player(e, 0))
+	{
+		short slot = expression_player_slot(e, 0), k;
+
+		for (k = 0; k < 4 && count < maximum; k++)
+		{
+			if (slot != H3S_PLAYERS_ALL && k != expression_player_number(e))
+				continue;
+			if ((unit = player_slot_unit(k)) != NONE && object_try_and_get(unit))
+				objects[count++] = unit;
+		}
+		return count;
+	}
+	/* (a command script's ai_current_actor / ai_current_squad: its squad, as the walker answers them elsewhere - the
+	actor alone is not known here) */
+	if (h3s_current_squad != NONE && expression_text(e) &&
+		(!strcmp(expression_text(e), "ai_current_actor") || !strcmp(expression_text(e), "ai_current_squad")))
+	{
+		ai = (1UL << 29) | (unsigned long)h3s_current_squad;
+	}
+	if (ai || ((get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (ai = ai_value_of(e)) != 0))
+	{
+		*ai_value = ai;
+		for (squad = 0; squad < h3s.squad_count; squad++)
+		{
+			struct data_iterator iterator;
+			struct actor_datum *actor;
+
+			if (!ai_value_names(ai, squad) || h3s.squads[squad].encounter == NONE || !h3s.squads[squad].placed)
+				continue;
+			data_iterator_new(&iterator, actor_data);
+			while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL && count < maximum)
+			{
+				struct object_datum *object;
+
+				if (actor->meta.encounter_index == NONE || (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != h3s.squads[squad].encounter ||
+					actor->meta.unit_index == NONE || !(object = object_try_and_get(actor->meta.unit_index)) ||
+					TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+				{
+					continue;
+				}
+				objects[count++] = actor->meta.unit_index;
+			}
+		}
+		return count;
+	}
+	if ((unit = expression_object_unit(e)) != NONE && object_try_and_get(unit))
+	{
+		objects[count++] = unit;
+		return count;
+	}
+	if ((vehicle = vehicle_of_expression(datum, NULL)) != NONE && vehicle_there(&h3sv.vehicles[vehicle]) && object_try_and_get(h3sv.vehicles[vehicle].object))
+		objects[count++] = h3sv.vehicles[vehicle].object;
+	return count;
+}
+
 #include "h3_campaign_devices.inc"
 
 static void objects_gather(struct h3_cache *cache, unsigned long scenario)
@@ -7597,6 +7789,8 @@ void h3_campaign_clear(void)
 	free(h3s.objects);
 	free(h3s.flags);
 	memset(&h3s, 0, sizeof(h3s));
+	memset(&h3s_pinned, 0, sizeof(h3s_pinned));
+	memset(&h3s_pinned_saved, 0, sizeof(h3s_pinned_saved));
 	vehicles_clear();
 }
 
@@ -10796,7 +10990,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "bink", "text", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset", "progress", "camera" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound", "disregard", "migrate", "survival", "wave", "objective reset", "progress", "camera", "cannot die", "take damage" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
@@ -11883,6 +12077,12 @@ void h3_campaign_squad_encounter(long h3_squad, short encounter)
 
 void h3_campaign_clear(void)
 {
+}
+
+boolean h3_campaign_object_pinned(long object_index)
+{
+	(void)object_index;
+	return FALSE;
 }
 
 void h3_campaign_update(void)
