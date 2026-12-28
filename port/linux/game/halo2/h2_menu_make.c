@@ -76,6 +76,7 @@ enum
 	H2M_SKIN_DOWN_ARROW = 0x10,
 	H2M_SKIN_ANIMATIONS = 0x14,
 	H2M_WIGL_PROJECTION = 0x64,
+	H2M_WIGL_TINT = 0x6C,
 	H2M_WIGL_MOTIONS = 0x120,
 	H2M_MOTION_SIZE = 0x2C,
 	H2M_KEYFRAME_SIZE = 0x14,
@@ -1026,6 +1027,19 @@ H2_ALIGN static void h2m_motions(struct build *build, struct h2_menu_file *menu)
 		unsigned char const *p = h2_cache_at(cache, globals.address + H2M_WIGL_PROJECTION, 4);
 
 		menu->projection = p ? readf(p) : 0.0f;
+	}
+	/* (the tint laid over the view behind a screen: wigl 0x6C, alpha, red,
+	green, blue - Kirk's Halo 2 decompilation, window_channels.h's
+	s_ui_globals_definition tint, which c_window_channel::render fills
+	behind a screen as strong as the screen has faded in) */
+	{
+		unsigned char const *p = h2_cache_at(cache, globals.address + H2M_WIGL_TINT, 16);
+		int c;
+
+		for (c = 0; c < 4; c++)
+			menu->tint[c] = p ? readf(p + 4 * c) : 0.0f;
+		platform_log("h2 menu: the screens' tint %.3f (alpha) %.3f %.3f %.3f (%s)", menu->tint[0], menu->tint[1], menu->tint[2],
+			menu->tint[3], h2_cache_tag_name(cache, wigl));
 	}
 	if (!h2_cache_block(cache, globals.address + H2M_WIGL_MOTIONS, H2M_MOTION_SIZE, &count, &motions))
 		return;
