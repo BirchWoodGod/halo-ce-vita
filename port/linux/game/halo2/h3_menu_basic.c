@@ -2447,6 +2447,8 @@ boolean h3_menu_basic_active(void)
 	if (!basic.looked)
 	{
 		FILE *file = fopen(H3_MAPS_FOLDER "mainmenu.map", "rb");
+		char const *front_end = config_string("halo3.front_end");
+		boolean front_end_chosen = front_end && !strcmp(front_end, "chupathingy");
 
 		basic.looked = TRUE;
 		basic.without_menu_map = screens_ours();
@@ -2460,7 +2462,7 @@ boolean h3_menu_basic_active(void)
 			basic.without_menu_map = TRUE;
 			platform_log("h3 menu: ODST: its own front end (CAMPAIGN, FIREFIGHT), not the mainmenu.map's");
 		}
-		else if (basic.without_menu_map && config_string("halo3.front_end") && !strcmp(config_string("halo3.front_end"), "chupathingy"))
+		else if (basic.without_menu_map && front_end_chosen)
 			platform_log("h3 menu: [halo3] front_end \"chupathingy\": Chupathingy's own front end, whatever the files hold");
 		else if (!file)
 			platform_log("h3 menu: no mainmenu.map in the Halo 3 files: the basic front end (custom games from maps\\info)");

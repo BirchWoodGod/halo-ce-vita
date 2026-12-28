@@ -132,10 +132,10 @@ static struct
 	short forge_map;            /* a basic.maps index */
 	boolean maps_for_forge;     /* SELECT MAP opened from the Forge lobby */
 	boolean quit_asked;
-	/* the difficulty icons read (a campaign level's difficulty_large_ui), and whether that was tried */
+	/* the difficulty icons' sheet read (a campaign level's difficulty_large_ui), and whether that was tried */
 	boolean icons_tried;
-	unsigned char *icons[4];
-	unsigned long icon_width[4], icon_height[4];
+	unsigned char *icons;
+	unsigned long icons_width, icons_height;
 	unsigned long started_at;
 } front = { FALSE, 0, { { "" } }, 1, 1, _front_on_network, _front_on_this_pc, FALSE, _front_tab_appearance };
 
@@ -210,7 +210,7 @@ static void front_icons_read(void)
 	if (front.icons_tried)
 		return;
 	front.icons_tried = TRUE;
-	for (k = 0; k < front.mission_count && !front.icons[0]; k++)
+	for (k = 0; k < front.mission_count && !front.icons; k++)
 	{
 		char why[H3_CACHE_WHY_SIZE];
 		struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(front.missions[k].file), front.missions[k].file, why, sizeof(why));
@@ -224,11 +224,11 @@ static void front_icons_read(void)
 			unsigned long width = 0, height = 0;
 
 			h3_bitmap_image_read_rgba(cache, tag, 0, &pixels, &width, &height);
-			if (pixels && width == 808 && height == 344 && (front.icons[0] = malloc(width * height * 4)) != NULL)
+			if (pixels && width == 808 && height == 344 && (front.icons = malloc(width * height * 4)) != NULL)
 			{
-				memcpy(front.icons[0], pixels, width * height * 4);
-				front.icon_width[0] = width;
-				front.icon_height[0] = height;
+				memcpy(front.icons, pixels, width * height * 4);
+				front.icons_width = width;
+				front.icons_height = height;
 			}
 			else if (pixels)
 				platform_log("h3 front: %s's difficulty icons are %lux%lu, not the sheet known: our own marks", front.missions[k].file, width, height);
@@ -236,7 +236,7 @@ static void front_icons_read(void)
 				h3_bitmap_free(pixels);
 		}
 		h3_cache_close(cache);
-		platform_log("h3 front: difficulty icons from %s: %s", front.missions[k].file, front.icons[0] ? "read" : "none");
+		platform_log("h3 front: difficulty icons from %s: %s", front.missions[k].file, front.icons ? "read" : "none");
 	}
 }
 
@@ -1066,11 +1066,11 @@ static void front_difficulty_mark(short difficulty, float x, float y, float size
 	/* (the sheet's cell of each, Easy to Legendary: the top row's fifth, second, third and fourth) */
 	static short const cells[4] = { 4, 1, 2, 3 };
 
-	if (difficulty >= 0 && difficulty < 4 && front.icons[0])
+	if (difficulty >= 0 && difficulty < 4 && front.icons)
 	{
 		float u0 = (float)cells[difficulty] / 5.0f, ratio = (161.6f / 172.0f);
 
-		ui_overlay_art_part(FRONT_ART_KEY, front.icons[0], (int)front.icon_width[0], (int)front.icon_height[0], u0, 0.0f, u0 + 0.2f, 0.5f,
+		ui_overlay_art_part(FRONT_ART_KEY, front.icons, (int)front.icons_width, (int)front.icons_height, u0, 0.0f, u0 + 0.2f, 0.5f,
 			x + 0.5f * size * (1.0f - ratio), y, size * ratio, size, 0xFFFFFFFFu);
 		return;
 	}
