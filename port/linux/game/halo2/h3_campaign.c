@@ -9374,13 +9374,14 @@ static void run_update(void)
 	{
 		char const *setting = HALO_ENV_TICK("HALO_H3_RUN");
 
-		if (h3r.began || !setting || (strncmp(setting, "fast", 4) && strncmp(setting, "play", 4)))
+		if (h3r.began || !setting || (strncmp(setting, "fast", 4) && strncmp(setting, "play", 4) && strncmp(setting, "hold", 4)))
 		{
 			h3r.began = TRUE;
 			return;
 		}
-		/* (HALO_H3_RUN=play: h3_campaign_play.inc - walked, nothing forced until a stall) */
-		h3r.mode = strncmp(setting, "play", 4) ? 1 : 2;
+		/* (HALO_H3_RUN=play: h3_campaign_play.inc - walked, nothing forced until a stall. HALO_H3_RUN=hold: the player stays
+		where he starts and fights - a Firefight test -, nothing else) */
+		h3r.mode = !strncmp(setting, "play", 4) ? 2 : !strncmp(setting, "hold", 4) ? 3 : 1;
 		h3r.limit = (setting[4] == ':' ? atol(setting + 5) : h3r.mode == 2 ? 7200 : 2700) * 30;
 		h3r.shots = HALO_ENV_TICK("HALO_H3_RUN_SHOTS") && atoi(HALO_ENV_TICK("HALO_H3_RUN_SHOTS"));
 		h3r.passive = HALO_ENV_TICK("HALO_H3_RUN_PASSIVE") && atoi(HALO_ENV_TICK("HALO_H3_RUN_PASSIVE"));
@@ -9388,7 +9389,7 @@ static void run_update(void)
 		h3r.enemies_since = h3r.pending_volume = h3r.target_volume = h3r.in_vehicle_since = NONE;
 		h3r.last_cheat = -100000;
 		run_event("harness", "mission %s: %s, limit %ld s; %ld scripts, %ld beats (dormant scripts some wake names), %ld squads (%ld named by "
-			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.mode == 2 ? "play" : "fast", h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
+			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.mode == 2 ? "play" : h3r.mode == 3 ? "hold" : "fast", h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
 			h3s.squads_named, h3s.volume_count, h3s.zone_set_count);
 		/* (the run's switches first - every HALO_H3_* / HALO_STATE_* set in the environment) */
 		{
@@ -9442,13 +9443,15 @@ static void run_update(void)
 	if (h3s.clock >= h3r.limit)
 		run_summary("the limit");
 	/* (the fight: the nearest seen enemy faced and shot at, as Halo 2's harness) */
-	if (!h3r.passive && h3r.mode == 1)
+	if (!h3r.passive && (h3r.mode == 1 || h3r.mode == 3))
 	{
 		if (h3s.clock % 60 == 0)
 			player_control_aim_test_command((h3s.clock / 60) % 10 == 5 ? "near fight" : "face visible fight");
 		else if (h3s.clock % 60 == 1)
 			player_control_aim_test_command("pad 0 0 0 0 1 55 fight");
 	}
+	if (h3r.mode == 3)
+		return;
 	/* (the clock went back - a death's revert to a checkpoint -:
 	the harness's own times with it; before, it stood idle until the clock
 	caught up with them again, a minute of the mission's time) */
