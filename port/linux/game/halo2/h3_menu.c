@@ -8009,21 +8009,17 @@ static boolean accept(void)
 		{
 			char level[128];
 
-			/* (this engine's Forge - forge.c, game.forge - edits Halo: CE's maps alone; on a
-			Halo 3 level it has no objects' palette nor budget. START FORGE starts the map as a
-			local game - free for all slayer, the map's own objects -: no editor, a STAND-IN) */
 			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
-			/* (Halo 3's Forge is made on the multiplayer branch (forge.c's forge_halo3.inc: the map's own
-			palette and budget). Built with it - its table of maps has the level - START FORGE starts the chosen map as
-			its Forge game, forge_game_start; else, or if the game does not start, the local game as before.
-			HALO_H3_MENU_FORGE=0: the local game) */
+			/* (START FORGE starts the chosen map as Halo 3's Forge game, forge_game_start - forge.c's table of maps has
+			the level, its palette and budget the map's own. If the game does not start, or with HALO_H3_MENU_FORGE=0:
+			the map as a local game - free for all slayer, the map's own objects, no editor) */
 			/* (with bots - OPTIONS' BOTS, as the custom games lobby's -: Forge's game a split screen game hosted here, the
 			bots joining it: h3_net.c) */
 			if (mpbots_wanted_count() > 0 && h3o_forge_hosted(level))
 				break;
 			if (h3m_forge_start(level))
 				break;
-			platform_log("h3 menu: forge: %s - Forge's editor is not in Halo 3 mode: the map started as a local game", level);
+			platform_log("h3 menu: forge: %s - Forge did not start: the map started as a local game", level);
 			game_set_game_variant_from_name("slayer");
 			main_set_map_name(level);
 		}
