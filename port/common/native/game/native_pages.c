@@ -3,8 +3,7 @@ NATIVE_PAGES.C
 
 A compressed file's bytes inflated where they are first read (native_pages.h).
 
-The image is one reserved range (an anonymous mapping, or VirtualAlloc's on
-Windows): the system gives a page of it memory only when it is written, so
+The image is one reserved range (an anonymous mapping): the system gives a page of it memory only when it is written, so
 an image of 50 MB whose reads touch 3 MB takes 3 MB. A page is found by a
 binary search over the pages (set in the image's order), inflated by the
 port's zlib (raw deflate) straight from the file map into its place, and
@@ -24,11 +23,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+/* (Windows, as native_tags.c: the game's units see the port's Win32
+stand-ins, not the system's headers, so the image is the C heap's there for
+now - calloc's large blocks are given pages as they are written too) */
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL) || defined(_WIN32)
 #define NATIVE_PAGES_RESERVE 0
-#elif defined(_WIN32)
-#define NATIVE_PAGES_RESERVE 1
-#include <windows.h>
 #else
 #define NATIVE_PAGES_RESERVE 1
 #include <sys/mman.h>
@@ -152,17 +151,7 @@ unsigned char *native_pages_image_reserve(
 	*mapped = FALSE;
 	if (!size || size > (unsigned long long)((size_t)-1) / 2)
 		return NULL;
-#if NATIVE_PAGES_RESERVE && defined(_WIN32)
-	{
-		void *image = VirtualAlloc(NULL, (SIZE_T)size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-
-		if (image)
-		{
-			*mapped = TRUE;
-			return image;
-		}
-	}
-#elif NATIVE_PAGES_RESERVE
+#if NATIVE_PAGES_RESERVE
 	{
 		int flags = MAP_PRIVATE | MAP_ANON;
 		void *image;
@@ -193,10 +182,7 @@ void native_pages_image_free(
 		free(image);
 		return;
 	}
-#if NATIVE_PAGES_RESERVE && defined(_WIN32)
-	(void)size;
-	VirtualFree(image, 0, MEM_RELEASE);
-#elif NATIVE_PAGES_RESERVE
+#if NATIVE_PAGES_RESERVE
 	munmap(image, (size_t)size);
 #endif
 }

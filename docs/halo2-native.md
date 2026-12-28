@@ -5,6 +5,8 @@ This is the first piece of reading Halo 2 without a level build (#4373,
 #4376). It lands beside the build and changes no gameplay. The build still
 makes every level; nothing calls the core yet except its test.
 
+Halo 3's half, and the shared layer, are in docs/halo3-native.md.
+
 The code: `port/linux/game/halo2/h2_tags.h` and `h2_tags.c` (Halo 2's
 own), on `port/common/native/game/native_tags.c` (the tag table, shared with
 Halo 3) and `native_pages.c` (a compressed file inflated where it is read,
@@ -89,7 +91,11 @@ Halo 2's own (`h2_tags.c`):
 - `h2_tags_word_set`: a word of our own over a tag (the title update's
   values, the Xbox's rules on MCC's files). On the Xbox's set the page is
   made the process's own copy (the file is never written); on MCC's set the
-  inflated image is written. Not on Windows yet: its view is read-only.
+  inflated image is written.
+
+Windows doesn't map files yet (see docs/halo3-native.md): there the Xbox's
+file is read into memory and MCC's image comes from the heap. Everything
+else works the same.
 
 ## What the test shows
 

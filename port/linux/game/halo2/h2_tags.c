@@ -1097,7 +1097,7 @@ boolean h2_tags_word_set(
 		return TRUE;
 	}
 #endif
-	/* (Windows: its view of the file is read only, not a copy - not yet) */
+	/* (a mapping this build cannot make writable) */
 	if (tags->set == _h2_tags_set_xbox && tags->file.mapped)
 		return FALSE;
 	w[0] = (unsigned char)bits;
