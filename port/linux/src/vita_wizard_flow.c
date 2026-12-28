@@ -1151,7 +1151,8 @@ void vw_flow_act(struct vw_flow *flow, int action, int argument)
 		work_start(flow, _work_probe, work_probe);
 		break;
 	case VW_ACT_SEND:
-		if (flow->plan.send_bytes)
+		/* (with nothing to send a card still has what an earlier send left waiting put in place) */
+		if (flow->plan.send_bytes || flow->target.settles_here)
 			send_begin(flow);
 		else
 			finished(flow);

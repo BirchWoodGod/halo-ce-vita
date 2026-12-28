@@ -1181,6 +1181,17 @@ int vw_plan_send(const struct vw_job *job, struct vw_target *target, struct vw_p
 	memset(&state, 0, sizeof(state));
 	state.progress = progress;
 	made_delta_host_paths(1);
+	/* (a card: what an earlier send left waiting is put in place, whether or not anything more goes to that level) */
+	for (index = 0; target->settles_here && index < plan->count; index++)
+	{
+		const struct vw_item *item = &plan->items[index];
+		char folder[VW_PATH], settle_why[MADE_DELTA_WHY];
+
+		if (item->kind != VW_ITEM_LEVEL)
+			continue;
+		snprintf(folder, sizeof(folder), "%svitamaps/%s/%s/", target->root, vw_game_title(item->game), item->name);
+		made_delta_settle(folder, settle_why, sizeof(settle_why));
+	}
 	for (index = 0; ok && index < plan->count; index++)
 	{
 		struct vw_item *item = &plan->items[index];

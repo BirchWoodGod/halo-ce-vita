@@ -1020,6 +1020,13 @@ def test_a_card_written_here_is_what_the_vita_settles_to(tmp_path):
     server.close()
     pending = vita / "data" / "warthog-vita" / "vitamaps" / "halo3" / "guardian"
     assert (pending / "delta.idx.next").is_file() and not (pending / "guardian.h3level").exists()
+    # (a Vita's card taken out before the Vita opened the levels, put in this computer: nothing to send, and what
+    # waits is put in place here)
+    waiting = tmp_path / "waiting"
+    shutil.copytree(vita, waiting)
+    out = run(binary, "send", *send_arguments(made, f"card:{waiting}", halo2, halo3), env={"VW_TEST_PACKAGE": str(package)}).stdout
+    assert "plan new 0 changed 0 same 2 send 0" in out and "sent 1" in out, out
+    assert tree(waiting) == tree(card)
     for title, name in (("halo2", "lockout"), ("halo3", "guardian")):
         run(binary, "settle", vita / "data" / "warthog-vita" / "vitamaps" / title / name)
     assert tree(vita) == tree(card), "the card written here is not what the Vita holds after the same send"
