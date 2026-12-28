@@ -237,7 +237,7 @@ boolean host_rules_host_spectates(long player_index)
 	static long told[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	struct player_datum *player;
 
-	if (read_at != config_changes())
+	HALO2({ int h3_film_host_watches(long player_index); int film = h3_film_host_watches(player_index); /* (a Halo 3 film played back: its host's player watches as when it was recorded, whatever game plays it back - halo2/h3_film.c) */ if (film >= 0) return film ? TRUE : FALSE; }) if (read_at != config_changes())
 	{
 		read_at = config_changes();
 		spectates = config_boolean("network.host_spectates") ? TRUE : FALSE;

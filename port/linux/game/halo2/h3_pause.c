@@ -22,6 +22,7 @@ l (LB), r (RB).
 #include "h3_pause.h"
 #include "h3_sound.h"
 #include "h3_appearance.h"
+#include "h3_theater.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -347,6 +348,9 @@ boolean h3_pause_open(void)
 	short k;
 
 	if (h3_pause.open)
+		return TRUE;
+	/* (a film the Theater plays: START is its control pad's - h3_theater.c) */
+	if (h3_theater_start_pressed())
 		return TRUE;
 	/* (split screen: this engine's, each player's in their own quarter) */
 	if ((setting && !atoi(setting)) || !scenario || strncmp(scenario, "h3\\", 3) || h3_menu_scene() || local_player_count() > 1 ||

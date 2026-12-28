@@ -44,6 +44,7 @@ PC only (HALO_H3_HUD_WAYPOINTS=0: this engine's nav point arrows as before).
 #include "units/units.h"
 #include "memory/data.h"
 #include "h3_font.h"
+#include "h3_theater.h"
 
 #undef malloc
 #undef free
@@ -879,6 +880,8 @@ void h3_hud_waypoints_players(short local_player_index)
 	long player_index = local_player_get_player_index(local_player_index);
 	struct player_datum *own, *player;
 	struct data_iterator iterator;
+	boolean theater;
+	long theater_eyes = h3_theater_first_person_unit(local_player_index);
 
 	if (!h3w_active() || player_index == NONE || !(own = player_try_and_get(player_index)))
 		return;
@@ -894,7 +897,10 @@ void h3_hud_waypoints_players(short local_player_index)
 			h3_hud_parts_quad(texture, (float const (*)[2])corners, 0.0f, 0.0f, (float)h3w.width / (float)h3w.texture_width,
 				(float)h3w.height / (float)h3w.texture_height, 0xFFFFFFFFUL, h3_hud_parts_premultiplied());
 	}
-	if (!game_engine_has_teams())
+	/* (a film the Theater plays: every player's name over his head, in his team's colour - not only a team's - and
+	not the one whose eyes the view is) */
+	theater = h3_theater_names_all();
+	if (!game_engine_has_teams() && !theater)
 		return;
 	h3w.frame++;
 	data_iterator_new(&iterator, player_data);
@@ -908,8 +914,8 @@ void h3_hud_waypoints_players(short local_player_index)
 		navpoint colours are for what he is doing) */
 		short state = _navpoint_color_normal;
 
-		if (iterator.datum_index == player_index || player->team_index != own->team_index || unit_index == NONE ||
-			!object_try_and_get_and_verify_type(unit_index, _object_mask_unit))
+		if ((!theater && (iterator.datum_index == player_index || player->team_index != own->team_index)) || unit_index == NONE ||
+			!object_try_and_get_and_verify_type(unit_index, _object_mask_unit) || (theater && unit_index == theater_eyes))
 		{
 			continue;
 		}
@@ -956,6 +962,17 @@ void h3_hud_waypoints_players(short local_player_index)
 			/* (drawn with its tip on the point; the name centred over it, its
 			foot a few pixels over the triangle, its letters the triangle's
 			height over 1.1 on the full screen at the largest size) */
+			if (theater)
+			{
+				/* (the team's colour: red and blue in team games, the HUD's white otherwise) */
+				static float const team_colors[2][3] = { { 1.0f, 0.35f, 0.3f }, { 0.35f, 0.55f, 1.0f } };
+				static float const white[3] = { 1.0f, 1.0f, 1.0f };
+				float const *rgb = game_engine_has_teams() && player->team_index >= 0 && player->team_index < 2 ?
+					team_colors[player->team_index] : white;
+
+				h3w_name_draw(player->name, x, y - 9.0f * scale * unit_size, 18.75f * scale * unit_size, rgb, 1.0f);
+				continue;
+			}
 			h3w_sprite_draw(_marker_teammate, x, y - 0.5f * high, scale, h3w_color(state), 1.0f);
 			h3w_name_draw(player->name, x, y - high - 9.0f * scale * unit_size, 18.75f * scale * unit_size, h3w_color(_navpoint_color_normal), 1.0f);
 		}

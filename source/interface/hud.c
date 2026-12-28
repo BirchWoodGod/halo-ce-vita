@@ -1547,7 +1547,7 @@ void hud_draw_screen(
 	director_perspective perspective = director_get_perspective(render.local_player_index);
 
 	rasterizer_hud_begin(); HALO2_HOOK_HUD_MENU();
-	if (player_index != NONE)
+	if (player_index != NONE HALO2(&& !(__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ int h3_theater_hud_draw(short); h3_theater_hud_draw(render.local_player_index); /* port: a Halo 3 film's Theater HUD, the watched player's (port/linux/game/halo2/h3_theater.c) */ }))))
 	{
 		struct player_datum *player = player_get(player_index);
 

@@ -150,6 +150,7 @@ boolean h3_pv1_enabled(void)
 
 /* (the Vita and the null build: Halo 3 levels are the desktop's) */
 int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget) { (void)local_player_index; (void)sandbox_state; (void)spent; (void)budget; return FALSE; }
+boolean h3_hud_saved_film_draw(short local_player_index, float duration, float position, float progress, float buffered, float rate) { (void)local_player_index; (void)duration; (void)position; (void)progress; (void)buffered; (void)rate; return FALSE; }
 int h3_hud_draw(short local_player_index, long unit_index)
 {
 	(void)local_player_index;
@@ -255,6 +256,13 @@ enum
 	later here as the others from 4 on) */
 	CHUD_INPUT_BUDGET_FRACTION = 32,
 	CHUD_INPUT_BUDGET_LEFT = 33,
+	/* (a film's, ui\chud\saved_film: its length and the time played, seconds; how far it has played and how far it
+	is ready, shares of its length; its speed - two later here, as the others from 4 on) */
+	CHUD_INPUT_FILM_DURATION = 34,
+	CHUD_INPUT_FILM_POSITION = 35,
+	CHUD_INPUT_FILM_PROGRESS = 37,
+	CHUD_INPUT_FILM_BUFFERED = 38,
+	CHUD_INPUT_FILM_RATE = 39,
 
 	/* the state words */
 	CHUD_STATE_BIPED = 0x04 / 2,
@@ -400,6 +408,7 @@ struct chud_values
 	short grenade_counts[4];
 	short grenade;              /* (the widget's own: 0..3, NONE not a grenade's) */
 	float budget_fraction, budget_left;   /* (Forge's) */
+	float film_duration, film_position, film_progress, film_buffered, film_rate;   /* (a film's) */
 	/* (the animations', h3_hud_anims.c) the flash scalar of the widget being drawn, and the warnings that are on: the
 	bits of the state's words 0x24 (bit 1 the shields out, then a grenade kind with none left) and 0x26 (the weapon's:
 	bit 0 few rounds loaded, 1 none, 2 few spare, 3 none, 4 the battery low, 5 empty, 6 too hot) a widget flashes by */
@@ -419,6 +428,8 @@ static struct
 	long unit_definition;
 	/* Halo 3 Forge's monitor HUD, ui\chud\sandbox (NONE: none) */
 	long sandbox_definition;
+	/* the Theater's film bar, ui\chud\saved_film (NONE: none) */
+	long saved_film_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
 	/* (ODST Firefight, h3_survival.c) its score, set, waves and lives: ui\chud\survival_scoreboard (NONE: not a game of it) */
@@ -1138,6 +1149,48 @@ static void globals_read(struct h3_cache *cache)
 		h3_hud.scale[1], h3_hud.sensor_offset[0], h3_hud.sensor_offset[1], h3_hud.sensor_radius, h3_hud.grenade_spacing);
 }
 
+/* (HALO_H3_HUD_*_LOG) a definition's widgets and items logged as read: names, places, shaders, inputs, states */
+static void definition_log(struct h3_cache *cache, long definition, char const *label)
+{
+	struct chud_definition const *d = &h3_hud.definitions[definition];
+	long w, k;
+
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+		char state[160];
+		int at = 0, j;
+
+		state[0] = 0;
+		for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
+			if (widget->state[j])
+				at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, widget->state[j]);
+		platform_log("h3 hud: %s widget %s special %d anchor %d offset %.0f %.0f state%s", label, widget->name, (int)widget->special,
+			widget->placement.present ? (int)widget->placement.anchor : -1, widget->placement.offset[0], widget->placement.offset[1], state);
+		for (k = widget->first_item; k < widget->first_item + widget->item_count; k++)
+		{
+			struct chud_item const *item = &h3_hud.items[k];
+
+			at = 0;
+			state[0] = 0;
+			for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
+				if (item->state[j])
+					at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, item->state[j]);
+			platform_log("h3 hud:   %s %s (string %08lx %s) bitmap %s sprite %d anchor %d origin %.1f %.1f offset %.0f %.0f scale %.2f %.2f "
+				"shader %d input %d range %d scalars %d %d %d %d colours %d %d %d %d flags %lx hidden %d anim %ld state%s",
+				item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name, item->string_id,
+				item->string_id ? h3_cache_string(cache, item->string_id) : "-",
+				item->bitmap_tag != NONE ? h3_cache_tag_name(cache, item->bitmap_tag) : "-", (int)item->sprite,
+				item->placement.present ? (int)item->placement.anchor : -1, item->placement.origin[0], item->placement.origin[1],
+				item->placement.offset[0], item->placement.offset[1], item->placement.scale[0], item->placement.scale[1],
+				(int)item->render.shader, (int)item->render.input, (int)item->render.range_input,
+				(int)item->render.output_scalar[0], (int)item->render.output_scalar[1], (int)item->render.output_scalar[2],
+				(int)item->render.output_scalar[3], (int)item->render.output_color[0], (int)item->render.output_color[1],
+				(int)item->render.output_color[2], (int)item->render.output_color[3], item->flags, (int)item->hidden, item->anim, state);
+		}
+	}
+}
+
 char const *h3_maps_directory_of(char const *name);
 
 /* (each load: what is worked out of the globals once - the curve - is worked out again) */
@@ -1159,6 +1212,7 @@ static void h3_hud_load(void)
 	h3_hud.scenario_index = global_scenario_index;
 	h3_hud.generation = halo_map_generation;
 	h3_hud.sandbox_definition = NONE;
+	h3_hud.saved_film_definition = NONE;
 	h3_hud.scoreboard_definition = NONE;
 	h3_hud.survival_definition = NONE;
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
@@ -1227,38 +1281,15 @@ static void h3_hud_load(void)
 
 		h3_hud.sandbox_definition = sandbox_tag != NONE ? definition_read(cache, sandbox_tag) : NONE;
 		if (h3_hud.sandbox_definition != NONE && h3_hud_setting("HALO_H3_HUD_SANDBOX_LOG"))
-		{
-			struct chud_definition const *d = &h3_hud.definitions[h3_hud.sandbox_definition];
-			long w, k;
+			definition_log(cache, h3_hud.sandbox_definition, "sandbox");
+	}
+	/* (the Theater's film bar, a film's: ui\chud\saved_film) */
+	{
+		long saved_film_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\saved_film");
 
-			for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
-			{
-				struct chud_widget const *widget = &h3_hud.widgets[w];
-				char state[160];
-				int at = 0, j;
-
-				for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
-					if (widget->state[j])
-						at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, widget->state[j]);
-				platform_log("h3 hud: sandbox widget %s special %d anchor %d offset %.0f %.0f state%s", widget->name, (int)widget->special,
-					widget->placement.present ? (int)widget->placement.anchor : -1, widget->placement.offset[0], widget->placement.offset[1], state);
-				for (k = widget->first_item; k < widget->first_item + widget->item_count; k++)
-				{
-					struct chud_item const *item = &h3_hud.items[k];
-
-					at = 0;
-					state[0] = 0;
-					for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
-						if (item->state[j])
-							at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, item->state[j]);
-					platform_log("h3 hud:   %s %s (string %08lx) bitmap %s sprite %d anchor %d offset %.0f %.0f shader %d input %d hidden %d state%s",
-						item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name, item->string_id,
-						item->bitmap_tag != NONE ? h3_cache_tag_name(cache, item->bitmap_tag) : "-", (int)item->sprite,
-						item->placement.present ? (int)item->placement.anchor : -1, item->placement.offset[0], item->placement.offset[1],
-						(int)item->render.shader, (int)item->render.input, (int)item->hidden, state);
-				}
-			}
-		}
+		h3_hud.saved_film_definition = saved_film_tag != NONE ? definition_read(cache, saved_film_tag) : NONE;
+		if (h3_hud.saved_film_definition != NONE && h3_hud_setting("HALO_H3_HUD_SAVED_FILM_LOG"))
+			definition_log(cache, h3_hud.saved_film_definition, "saved film");
 	}
 	/* the score display: its lines' strings by their names */
 	{
@@ -1592,6 +1623,9 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		}
 		break;
 	case CHUD_ANCHOR_MIDDLE: *x = 0.5f * w, *y = 0.5f * h; break;
+	/* (36: the saved film display's - ui\chud\saved_film's bar and pie hang from it, 130 and 163 under it. STAND-IN: the
+	canvas's middle; where Halo 3 puts this anchor is not in the files read and needs a measurement) */
+	case 36: *x = 0.5f * w, *y = 0.5f * h; break;
 	case CHUD_ANCHOR_TOP_EDGE: *x = 0.5f * w, *y = 0.0f; break;
 	case CHUD_ANCHOR_BOTTOM_EDGE: *x = 0.5f * w, *y = h; break;
 	/* (the equipment's point: the grenades' row, its x not in the globals
@@ -1694,6 +1728,11 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
 	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
 	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
+	case CHUD_INPUT_FILM_DURATION: return values->film_duration;
+	case CHUD_INPUT_FILM_POSITION: return values->film_position;
+	case CHUD_INPUT_FILM_PROGRESS: return 255.0f * values->film_progress;
+	case CHUD_INPUT_FILM_BUFFERED: return 255.0f * values->film_buffered;
+	case CHUD_INPUT_FILM_RATE: return values->film_rate;
 	case CHUD_INPUT_SCORE_FRIENDLY: return h3_hud_scores[0];
 	case CHUD_INPUT_SCORE_ENEMY: return h3_hud_scores[1];
 	case CHUD_INPUT_SCORE_MAXIMUM: return h3_hud_scores[2];
@@ -1729,7 +1768,9 @@ static float input_fraction(short input, struct chud_values const *values)
 	case CHUD_INPUT_SHIELD_PREVIOUS:
 	case CHUD_INPUT_BODY:
 	case CHUD_INPUT_HEAT:
-	case CHUD_INPUT_BUDGET_FRACTION: value /= 255.0f; break;
+	case CHUD_INPUT_BUDGET_FRACTION:
+	case CHUD_INPUT_FILM_PROGRESS:
+	case CHUD_INPUT_FILM_BUFFERED: value /= 255.0f; break;
 	case CHUD_INPUT_BATTERY: value /= 100.0f; break;
 	default: break;
 	}
@@ -3983,6 +4024,37 @@ int h3_hud_sandbox_draw(
 	return TRUE;
 }
 
+/* (h3_theater_ui.inc) Halo 3's film bar - the map's ui\chud\saved_film -, its external inputs the film's: its length
+and the time played (seconds), how far it has played and how far it is ready (shares of its length), its speed. The
+canvas is h3_hud_canvas_begin's. FALSE when the map has none */
+boolean h3_hud_saved_film_draw(
+	short local_player_index,
+	float duration,
+	float position,
+	float progress,
+	float buffered,
+	float rate)
+{
+	struct chud_values values;
+
+	h3_hud_load();
+	if (!h3_hud.loaded || h3_hud.saved_film_definition == NONE)
+		return FALSE;
+	memset(&values, 0, sizeof(values));
+	values.grenade = NONE;
+	values.state[CHUD_STATE_BIPED] = 0x0001;
+	values.state[CHUD_STATE_SCREEN] = 0x0001;
+	values.film_duration = duration;
+	values.film_position = position;
+	values.film_progress = PIN(progress, 0.0f, 1.0f);
+	values.film_buffered = PIN(buffered, 0.0f, 1.0f);
+	values.film_rate = rate;
+	if (h3_hud_anims_enabled())
+		h3_hud_anims_begin(local_player_index, NONE, NONE, values.grenade_counts);
+	definition_draw(local_player_index, h3_hud.saved_film_definition, &values);
+	return TRUE;
+}
+
 #endif
 
 /* ---------- the HUD's parts in files of their own (h3_hud_parts.h) */
@@ -3995,6 +4067,22 @@ boolean h3_hud_parts_ready(void)
 unsigned long h3_hud_parts_serial(void)
 {
 	return h3_hud_load_serial;
+}
+
+/* (h3_theater.c) the canvas set for the view being drawn without the HUD itself (the Theater's film bar and control
+pad over a view with no HUD): FALSE when Halo 3's HUD is not read for this level */
+boolean h3_hud_canvas_begin(void)
+{
+	float width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	float height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+
+	h3_hud_load();
+	if (!h3_hud.loaded || width < 16.0f || height < 16.0f || h3_hud.resolution[1] <= 0.0f)
+		return FALSE;
+	h3_hud.view_scale = height / h3_hud.resolution[1];
+	h3_hud.view_width = width / h3_hud.view_scale;
+	h3_hud.view_height = h3_hud.resolution[1];
+	return TRUE;
 }
 
 struct h3_cache *h3_hud_parts_cache(void)

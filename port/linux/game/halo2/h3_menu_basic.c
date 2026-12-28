@@ -68,6 +68,7 @@ interface font.
 #include "saved games/saved_game_files.h"
 #include "h3_menu_basic_look.h"
 #include "h3_match.h"
+#include "h3_film.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/interface.h"
@@ -89,6 +90,7 @@ interface font.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 boolean h3_menu_basic_active(void);
 boolean h3_menu_basic_shown(void);
@@ -136,6 +138,9 @@ enum
 	/* (MATCHMAKING: Delta's Halo 3 playlists, the 360's flow - h3_match.c) */
 	_basic_screen_matchmaking,
 	_basic_screen_playlists,
+	/* (THEATER: its lobby - FILM, START FILM, SAVE FILM - and SELECT FILM, the films this engine records: h3_film.h) */
+	_basic_screen_theater,
+	_basic_screen_films,
 	NUMBER_OF_BASIC_SCREENS,
 
 	_basic_up = 0,
@@ -156,7 +161,15 @@ enum
 	_basic_main_host_online,
 	_basic_main_direct,
 	_basic_main_matchmaking,
+	_basic_main_theater,
 	NUMBER_OF_BASIC_MAIN_ROWS,
+
+	/* (the Theater lobby's rows: FILM, START FILM, SAVE FILM - a recent film kept with the saved films) */
+	_basic_theater_film = 0,
+	_basic_theater_start,
+	_basic_theater_save,
+	NUMBER_OF_BASIC_THEATER_ROWS,
+	BASIC_FILMS = 64,
 
 	/* (MATCHMAKING's rows, the 360 matchmaking lobby's: NETWORK, PLAYLIST, START MATCHMAKING - STOP SEARCHING while it
 	searches) */
@@ -367,6 +380,11 @@ static struct
 	boolean odst_here[BASIC_ODST_LEVELS];
 	short odst_levels[BASIC_ODST_LEVELS], odst_level_count;
 	short odst_arenas[BASIC_ODST_ARENAS], odst_arena_count;
+	/* (THEATER: the films listed - recent first, then the saved, each newest first -, the lobby's film by its folder
+	and file, NONE none) */
+	struct h3_film_entry films[BASIC_FILMS];
+	short film_count, film_chosen, film_chosen_folder;
+	char film_chosen_file[256];
 } basic;
 
 /* ---------- private code: the maps */
@@ -1271,6 +1289,92 @@ static void name_keys(void)
 	}
 }
 
+/* ---------- private code: the Theater's films (h3_film.h) */
+
+/* the films listed again, the lobby's film found in the new list */
+static void films_list(void)
+{
+	short k;
+
+	basic.film_count = (short)h3_film_list(basic.films, BASIC_FILMS);
+	basic.film_chosen = NONE;
+	for (k = 0; k < basic.film_count && basic.film_chosen_file[0]; k++)
+		if (basic.films[k].folder == basic.film_chosen_folder && !strcmp(basic.films[k].file, basic.film_chosen_file))
+			basic.film_chosen = k;
+	if (basic.film_chosen == NONE)
+		basic.film_chosen_file[0] = 0;
+	platform_log("h3 menu: basic: theater: %d films listed", (int)basic.film_count);
+}
+
+static struct h3_film_entry const *film_chosen(void)
+{
+	return basic.film_chosen >= 0 && basic.film_chosen < basic.film_count ? &basic.films[basic.film_chosen] : NULL;
+}
+
+/* whether a recent film is kept with the saved films too (a saved film of its file's name) */
+static boolean film_saved(struct h3_film_entry const *film)
+{
+	short k;
+
+	if (film->folder != H3_FILM_RECENT)
+		return TRUE;
+	for (k = 0; k < basic.film_count; k++)
+		if (basic.films[k].folder == H3_FILM_SAVED && !strcmp(basic.films[k].file, film->file))
+			return TRUE;
+	return FALSE;
+}
+
+/* a film's name (its chdr's, else its file's), map (the files' own name for it), game type (Halo 3's engine's), the
+folder it is in, its date and length */
+static void film_name(struct h3_film_entry const *film, char *out, long size)
+{
+	utf8_of_wide(film->name, (long)(sizeof(film->name) / sizeof(film->name[0])), out, size);
+	if (!out[0])
+		snprintf(out, (size_t)size, "%s", film->file);
+}
+
+static char const *film_map(struct h3_film_entry const *film)
+{
+	short map = map_of_file(film->map);
+
+	return map != NONE ? basic.maps[map].title : film->map;
+}
+
+static char const *film_game(struct h3_film_entry const *film)
+{
+	static char const *const engines[] = { "", "CAPTURE THE FLAG", "SLAYER", "ODDBALL", "KING OF THE HILL", "FORGE", "VIP",
+		"JUGGERNAUT", "TERRITORIES", "ASSAULT", "INFECTION" };
+
+	return film->engine > 0 && film->engine < (long)(sizeof(engines) / sizeof(engines[0])) ? engines[film->engine] : "CUSTOM GAME";
+}
+
+static char const *film_kind(struct h3_film_entry const *film)
+{
+	return film->folder == H3_FILM_RECENT ? "RECENT" : film->clip ? "CLIP" : "SAVED";
+}
+
+static void film_when(struct h3_film_entry const *film, char *out, long size)
+{
+	time_t when = (time_t)film->date;
+	struct tm *local = film->date > 0 ? localtime(&when) : NULL;
+	long seconds = film->seconds > 0 ? film->seconds : 0;
+	char length[24];
+
+	snprintf(length, sizeof(length), "%ld:%02ld", seconds / 60, seconds % 60);
+	if (local)
+		snprintf(out, (size_t)size, "%d/%d/%d %d:%02d %s  -  %s", local->tm_mon + 1, local->tm_mday, local->tm_year + 1900,
+			local->tm_hour % 12 ? local->tm_hour % 12 : 12, local->tm_min, local->tm_hour < 12 ? "AM" : "PM", length);
+	else
+		snprintf(out, (size_t)size, "%s", length);
+}
+
+/* (why a film can't be played here: none where it can) */
+static char const *film_unplayable(struct h3_film_entry const *film)
+{
+	return film->playable ? NULL : film->xbox360 ? "Recorded on an Xbox 360: it can't be played here." :
+		"Recorded by another version of the game: it can't be played here.";
+}
+
 static void screen_open(short screen)
 {
 	basic.screen = screen;
@@ -1283,6 +1387,18 @@ static void screen_open(short screen)
 	/* (MATCHMAKING: on START MATCHMAKING, as the 360's lobby opens) */
 	else if (screen == _basic_screen_matchmaking)
 		basic.focus[screen] = _basic_match_start;
+	/* (THEATER: its films listed, on START FILM with a film that plays chosen, else on FILM; SELECT FILM on the lobby's
+	film, else the newest) */
+	else if (screen == _basic_screen_theater)
+	{
+		films_list();
+		basic.focus[screen] = film_chosen() && film_chosen()->playable ? _basic_theater_start : _basic_theater_film;
+	}
+	else if (screen == _basic_screen_films)
+	{
+		films_list();
+		basic.focus[screen] = basic.film_chosen != NONE ? basic.film_chosen : 0;
+	}
 	else if (screen == _basic_screen_profile)
 	{
 		basic.naming = FALSE;
@@ -1327,6 +1443,8 @@ static short main_rows(short *rows)
 			rows[count++] = _basic_main_host_online;
 			rows[count++] = _basic_main_direct;
 		}
+		/* (after the custom games, as the 360's main menu lists THEATER after them) */
+		rows[count++] = _basic_main_theater;
 	}
 #if BASIC_CONTROLS_PAGE
 	rows[count++] = _basic_main_controls;
@@ -1363,6 +1481,8 @@ static short row_count(void)
 	case _basic_screen_matchmaking: return NUMBER_OF_BASIC_MATCH_ROWS;
 	case _basic_screen_playlists: return h3_match_playlist_count();
 	case _basic_screen_direct: return (short)(1 + h3_net_saved_count());
+	case _basic_screen_theater: return NUMBER_OF_BASIC_THEATER_ROWS;
+	case _basic_screen_films: return basic.film_count;
 	}
 	return 0;
 }
@@ -1393,6 +1513,12 @@ static void basic_accept(void)
 		{
 			platform_log("h3 menu: basic: PROFILE");
 			screen_open(_basic_screen_profile);
+			break;
+		}
+		if (focus == _basic_main_theater)
+		{
+			platform_log("h3 menu: basic: THEATER");
+			screen_open(_basic_screen_theater);
 			break;
 		}
 #if BASIC_CONTROLS_PAGE
@@ -1565,6 +1691,55 @@ static void basic_accept(void)
 			platform_log("h3 menu: basic: DIRECT IP: saved address %d %s", (int)focus, h3_net_join_saved((short)(focus - 1)) ?
 				"is looked for" : "is not joined");
 		break;
+	case _basic_screen_theater:
+	{
+		struct h3_film_entry const *film = film_chosen();
+
+		if (focus == _basic_theater_film)
+			screen_open(_basic_screen_films);
+		else if (focus == _basic_theater_start)
+		{
+			if (!film)
+				note("Choose a film first.");
+			else if (!film->playable)
+				note(film_unplayable(film));
+			else if (h3_film_theater_play(film))
+				platform_log("h3 menu: basic: theater: START FILM: %s", film->file);
+			else
+				note("The film could not be started.");
+		}
+		/* (SAVE FILM: a recent film kept with the saved films - the 360's "film can be saved") */
+		else if (!film || film_saved(film))
+			note(film ? "The film is saved." : "Choose a film first.");
+		else
+		{
+			struct h3_film_entry kept = *film;
+
+			if (h3_film_save(&kept))
+			{
+				platform_log("h3 menu: basic: theater: film %s saved to the saved films", kept.file);
+				films_list();
+				note("The film was saved.");
+			}
+			else
+				note("The film could not be saved.");
+		}
+		break;
+	}
+	case _basic_screen_films:
+		if (focus >= 0 && focus < basic.film_count)
+		{
+			struct h3_film_entry const *film = &basic.films[focus];
+
+			basic.film_chosen = focus;
+			basic.film_chosen_folder = film->folder;
+			snprintf(basic.film_chosen_file, sizeof(basic.film_chosen_file), "%s", film->file);
+			platform_log("h3 menu: basic: theater: film %s/%s chosen (%s, %ld s%s%s)", film->folder == H3_FILM_RECENT ? "recent" : "saved",
+				film->file, film->map, film->seconds, film->clip ? ", a clip" : "", film->playable ? "" : ", not playable here");
+			basic.screen = _basic_screen_theater;
+			basic.focus[_basic_screen_theater] = film->playable ? _basic_theater_start : _basic_theater_film;
+		}
+		break;
 	case _basic_screen_campaign:
 		if (focus >= 0 && focus < basic.odst_level_count)
 			odst_start(basic_odst_levels[basic.odst_levels[focus]].file, FALSE, NONE, basic_odst_levels[basic.odst_levels[focus]].title);
@@ -1671,7 +1846,11 @@ static void back(void)
 		break;
 	case _basic_screen_campaign:
 	case _basic_screen_firefight:
+	case _basic_screen_theater:
 		screen_open(_basic_screen_main);
+		break;
+	case _basic_screen_films:
+		basic.screen = _basic_screen_theater;
 		break;
 	/* (MATCHMAKING's B: the leader's search stopped, as the 360's searching screen's B; else the main screen - a party
 	member's search, the leader's, goes on. SELECT PLAYLIST's: MATCHMAKING) */
@@ -2138,6 +2317,18 @@ static char const *online_line(short focus, char *line, long size)
 	return line;
 }
 
+/* SELECT FILM's row: the film's name; its folder (RECENT, SAVED, CLIP), map and length - "CAN'T PLAY" for one this build
+can't play */
+static void film_row(short k, char *text, long size, char *value, long value_size)
+{
+	struct h3_film_entry const *film = &basic.films[k];
+	long seconds = film->seconds > 0 ? film->seconds : 0;
+
+	film_name(film, text, size);
+	snprintf(value, (size_t)value_size, "%s  %s  %ld:%02ld%s", film_kind(film), film_map(film), seconds / 60, seconds % 60,
+		film->playable ? "" : "  CAN'T PLAY");
+}
+
 static void odst_level_row(short k, char *text, long size, char *value, long value_size)
 {
 	(void)value;
@@ -2323,8 +2514,10 @@ void h3_menu_basic_update(void)
 		}
 		basic.shown_at = now | 1;
 		memset(basic.held, TRUE, sizeof(basic.held));
-		/* (back from a game: its lobby, kept; none: the main screen) */
-		if (h3_net_lobby_kept(NULL))
+		/* (back from a Theater film: the Theater lobby; from a game: its lobby, kept; none: the main screen) */
+		if (h3_film_theater_returned())
+			screen_open(_basic_screen_theater);
+		else if (h3_net_lobby_kept(NULL))
 			screen_open(_basic_screen_lobby);
 		/* (back from a match's game: MATCHMAKING, as the 360's matchmaking lobby, to search again) */
 		else if (basic.matched)
@@ -2337,7 +2530,14 @@ void h3_menu_basic_update(void)
 		else if (basic.screen != _basic_screen_browser || h3_net_mode() != H3_NET_SEARCHING)
 			screen_open(_basic_screen_main);
 		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" :
-			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : "the main screen");
+			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : basic.screen == _basic_screen_theater ? "the Theater lobby" :
+			"the main screen");
+	}
+	/* (a Theater film whose game was let go a moment after this was shown again: its lobby) */
+	else if (h3_film_theater_returned())
+	{
+		screen_open(_basic_screen_theater);
+		platform_log("h3 menu: basic: back to the Theater lobby (the film was left)");
 	}
 	/* (an invite's lobby: whether its host's game was reached - its map known) */
 	if ((basic.online_lobby || basic.direct_lobby) && !basic.online_reached && h3_net_mode() == H3_NET_JOINED)
@@ -2512,7 +2712,7 @@ void h3_menu_basic_update(void)
 int h3_menu_basic_draw(void const *bounds)
 {
 	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES",
-		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST" };
+		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST", "THEATER LOBBY", "SELECT FILM" };
 	boolean odst = halo3odst_mode_active();
 	char const *game_title = odst ? "HALO 3: ODST" : "HALO 3";
 	short focus = basic.focus[basic.screen];
@@ -2552,7 +2752,7 @@ int h3_menu_basic_draw(void const *bounds)
 	case _basic_screen_main:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE",
-			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING" };
+			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING", "THEATER" };
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 
@@ -2698,6 +2898,51 @@ int h3_menu_basic_draw(void const *bounds)
 		roster_draw(384.0f, y);
 		break;
 	}
+	case _basic_screen_theater:
+	{
+		struct h3_film_entry const *film = film_chosen();
+		char name[64], when[64];
+
+		name[0] = 0;
+		if (film)
+			film_name(film, name, sizeof(name));
+		row_draw(x, y, 300.0f, focus == _basic_theater_film, TRUE, "FILM", film ? name : "NONE");
+		row_draw(x, y + 22.0f, 300.0f, focus == _basic_theater_start, film && film->playable, "START FILM", NULL);
+		row_draw(x, y + 44.0f, 300.0f, focus == _basic_theater_save, film && !film_saved(film), "SAVE FILM",
+			film && film->folder == H3_FILM_RECENT && film_saved(film) ? "SAVED" : NULL);
+		if (!film)
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 78.0f, UI_ALIGN_LEFT, BASIC_DIM, basic.film_count ?
+				"No film was selected. Select a film in the film list." : "No films yet: games played are recorded as films.");
+		else
+		{
+			film_when(film, when, sizeof(when));
+			snprintf(line, sizeof(line), "%s on %s", film_game(film), film_map(film));
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 78.0f, UI_ALIGN_LEFT, BASIC_WHITE, line);
+			snprintf(line, sizeof(line), "%s  -  %d player%s  -  %s", when, (int)film->players, film->players == 1 ? "" : "s", film_kind(film));
+			text_draw(FALSE, 10.0f, x + 8.0f, y + 96.0f, UI_ALIGN_LEFT, BASIC_TEXT, line);
+			if (film->description[0])
+				wrapped_width_draw(x + 8.0f, y + 114.0f, 484.0f, 2, 10.0f, BASIC_TEXT, film->description);
+			if (film_unplayable(film))
+				wrapped_width_draw(x + 8.0f, y + 146.0f, 484.0f, 2, 10.0f, 0xFFD27FFFu, film_unplayable(film));
+		}
+		break;
+	}
+	case _basic_screen_films:
+		if (!basic.film_count)
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No films yet: games played are recorded as films.");
+		list_draw(x, y, 500.0f, basic.film_count, focus, film_row);
+		if (focus >= 0 && focus < basic.film_count && !note_shown())
+		{
+			struct h3_film_entry const *film = &basic.films[focus];
+			char when[64];
+
+			film_when(film, when, sizeof(when));
+			snprintf(line, sizeof(line), "%s on %s  -  %s  -  %d player%s%s", film_game(film), film_map(film), when, (int)film->players,
+				film->players == 1 ? "" : "s", film->clip ? "  -  a clip" : "");
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, film_unplayable(film) ? 0xFFD27FFFu : BASIC_DIM,
+				film_unplayable(film) ? film_unplayable(film) : line);
+		}
+		break;
 	case _basic_screen_maps:
 		list_draw(x, y, 260.0f, basic.map_count, focus, map_row);
 		if (focus >= 0 && focus < basic.map_count)

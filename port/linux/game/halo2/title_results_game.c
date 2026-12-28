@@ -55,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "title_report.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
+#include "h3_film.h"
 #include "h3_medals.h"
 
 #include <stdio.h>
@@ -981,7 +982,8 @@ void title_results_update(void)
 		results.recording = FALSE;
 	if (!results.recording)
 	{
-		if (!game_engine_can_score() || !title_results_upload_enabled())
+		/* (a Halo 3 film played back is a game that was reported when it was played: h3_film.c) */
+		if (!game_engine_can_score() || !title_results_upload_enabled() || h3_film_playing())
 			return;
 		begin();
 		results.last_tick = tick;

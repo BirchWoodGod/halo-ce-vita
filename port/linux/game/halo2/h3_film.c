@@ -82,6 +82,7 @@ outside Halo 3 and ODST.
 
 #include "h3_appearance.h"
 #include "h3_film.h"
+#include "h3_theater.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,6 +104,7 @@ int config_boolean(char const *name);
 const char *config_string(char const *name);
 boolean halo3_mode_active(void);
 boolean halo3odst_mode_active(void);
+const char *halo3_files_set(void);
 char const *cache_file_loaded_map_name(void);
 boolean determinism_check_active(void);
 boolean determinism_check_state_hash(unsigned long long *all, unsigned long *seed, long *count);
@@ -119,9 +121,12 @@ void posix_directory_close(void *directory);
 
 enum
 {
-	H3_FILM_VERSION = 2,
+	H3_FILM_VERSION = 3,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
+	/* (a clip's newly loaded game plays this long before it is started over and run to the clip's start: 5 s, the
+	earliest a game started over was tested in step) */
+	H3_FILM_CLIP_SETTLE_TICKS = 150,
 	/* the recent films kept */
 	H3_FILM_RECENT_KEPT = 25,
 	/* the largest film (Halo 3's: 100 MB) */
@@ -203,6 +208,19 @@ struct h3_film_setup
 	unsigned char bot_machines[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	/* each player's Halo 3 appearance (the Spartan or the Elite, the armour), by player index */
 	struct h3_appearance appearances[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	/* whether the host's own player watched (network.host_spectates, which a game of this machine alone does not
+	take): played back the same, whatever kind of game plays it back */
+	long host_watched;
+};
+
+/* clip (ours, after cfst): a part of a film - the film's setup and its ticks up to the part's end; played back,
+the ticks before its start are run unseen */
+struct h3_film_clip
+{
+	long version;
+	long start_tick;
+	long end_tick;
+	char film[256];
 };
 
 static struct
@@ -259,7 +277,37 @@ static struct
 	long first_bad_tick;
 	long expected_tick;
 	char why[128];
+	/* ---------- the Theater's playback (h3_film_theater_play): it stops on the film's last tick, and seeks */
+	boolean theater;
+	/* (the film's game asked to start, once its lobby is the film's) */
+	boolean start_asked;
+	unsigned long hosted_at;
+	/* where the stream's first record is, and the film's length in ticks */
+	long stream_begin;
+	long length;
+	/* the last tick played (the film's game stops before the next: nothing past the film is simulated) */
+	boolean at_end;
+	/* the film tick a seek goes to (NONE none), and whether the game is restarted first (a seek back) */
+	long seek_target;
+	boolean restart_pending;
+	/* (a clip's game newly loaded: started over once it has run a while, then simulated to the clip's start) */
+	boolean clip_start_pending;
+	long restarts;
+	/* the playback speed asked (0 paused) */
+	real speed;
+	/* a clip: its part of the film (NONE: a whole film) */
+	struct h3_film_clip clip;
+	boolean is_clip;
+	/* where the stream was after each tick: the cut a clip's end makes */
+	long cut;
+	/* the film's file */
+	char film_file[256];
+	/* the Theater asked to leave the film (its game left) */
+	boolean leaving;
 } h3_film;
+
+/* the Theater's film left: its lobby to be shown again */
+static boolean h3_film_returned;
 
 /* ---------- settings */
 
@@ -641,7 +689,8 @@ static void h3_film_begin(void)
 	h3_film.setup.check_ticks = H3_FILM_CHECK_TICKS;
 	snprintf(h3_film.setup.map_name, sizeof(h3_film.setup.map_name), "%s",
 		cache_file_loaded_map_name() ? cache_file_loaded_map_name() : "");
-	snprintf(h3_film.setup.files, sizeof(h3_film.setup.files), "%s", config_string("halo3.menus"));
+	snprintf(h3_film.setup.files, sizeof(h3_film.setup.files), "%s", !halo3odst_mode_active() && halo3_files_set() ? halo3_files_set() : "");
+	snprintf(h3_film.setup.files, sizeof(h3_film.setup.files), "%s", halo3_files_set() ? halo3_files_set() : "");
 	if (game)
 	{
 		h3_film.setup.has_network_game = 1;
@@ -662,6 +711,8 @@ static void h3_film_begin(void)
 
 			if (absolute_index >= 0 && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 				h3_appearance_player(iterator.datum_index, &h3_film.setup.appearances[absolute_index]);
+			if (player->local_player_index != NONE && host_rules_host_spectates(iterator.datum_index))
+				h3_film.setup.host_watched = 1;
 		}
 	}
 	h3_film_folder(h3_film.folder, sizeof(h3_film.folder));
@@ -820,6 +871,11 @@ static boolean h3_film_load_file(char const *path)
 		platform_log("film: %s is no film (its size)", path);
 		return FALSE;
 	}
+	if (h3_film.data)
+		free(h3_film.data);
+	h3_film.is_clip = FALSE;
+	h3_film.length = 0;
+	csmemset(&h3_film.clip, 0, sizeof(h3_film.clip));
 	h3_film.data = (unsigned char *)malloc((size_t)size);
 	if (!h3_film.data || fread(h3_film.data, 1, (size_t)size, file) != (size_t)size)
 	{
@@ -846,6 +902,13 @@ static boolean h3_film_load_file(char const *path)
 			platform_log("film: %s is an Xbox 360 film (network version %lu): not played here", path,
 				h3_film_read_long(chunk + 0x30));
 			return FALSE;
+		}
+		if (!memcmp(chunk, "flmh", 4) && chunk_size >= 0xF930)
+			h3_film.length = (long)h3_film_read_long(chunk + 0xF92C);
+		if (!memcmp(chunk, "clip", 4) && chunk_size - H3_FILM_BLF_HEADER == (long)sizeof(h3_film.clip))
+		{
+			memcpy(&h3_film.clip, chunk + H3_FILM_BLF_HEADER, sizeof(h3_film.clip));
+			h3_film.is_clip = TRUE;
 		}
 		if (!memcmp(chunk, "cfst", 4))
 		{
@@ -874,11 +937,14 @@ static boolean h3_film_load_file(char const *path)
 		platform_log("film: %s is not a film of this build", path);
 		return FALSE;
 	}
+	h3_film.stream_begin = h3_film.cursor;
 	csmemset(h3_film.last, 0, sizeof(h3_film.last));
 	csmemset(h3_film.identifiers, 0, sizeof(h3_film.identifiers));
 	memcpy(h3_film.appearances, h3_film.setup.appearances, sizeof(h3_film.appearances));
 	h3_film.first_bad_tick = NONE;
 	h3_film.expected_tick = h3_film.setup.start_tick;
+	if (h3_film.is_clip)
+		platform_log("film: %s is a clip of %s: ticks %ld to %ld", path, h3_film.clip.film, h3_film.clip.start_tick, h3_film.clip.end_tick);
 	platform_log("film: playing %s: %s from tick %ld, %ld bytes of ticks, seed %08lx, network seed %08lx, machine %ld",
 		path, h3_film.setup.map_name, h3_film.setup.start_tick, h3_film.stream_end - h3_film.cursor,
 		h3_film.setup.options_seed, h3_film.setup.network_seed, h3_film.setup.local_machine_index);
@@ -926,6 +992,17 @@ static void h3_film_end_playback(char const *why)
 {
 	if (h3_film.ended)
 		return;
+	/* (the Theater's film stays on its last tick, its game held there, until it is left) */
+	if (h3_film.theater && !h3_film.leaving && (main_menu_is_active() ? FALSE : game_in_progress()))
+	{
+		if (!h3_film.at_end)
+		{
+			h3_film.at_end = TRUE;
+			platform_log("film: the Theater's film at its end, tick %ld: %ld of %ld checks matched (%s)",
+				h3_film.expected_tick - 1, h3_film.checks - h3_film.checks_failed, h3_film.checks, why);
+		}
+		return;
+	}
 	h3_film.ended = TRUE;
 	if (h3_film.checks_failed)
 	{
@@ -941,6 +1018,7 @@ static void h3_film_end_playback(char const *why)
 	if (h3_film.verify)
 		exit(h3_film.checks_failed || !h3_film.checks ? 3 : 0);
 	h3_film.mode = _h3_film_off;
+	h3_film.theater = FALSE;
 }
 
 /* the players' records before a tick, checked against this game's */
@@ -1243,6 +1321,9 @@ void h3_film_report_damage(struct damage_data const *damage, long object_index, 
 
 /* ---------- the hooks */
 
+static void h3_film_theater_frame(void);
+static void h3_film_theater_test(void);
+
 void h3_film_game_load(unsigned long *random_seed)
 {
 	h3_film_read_settings();
@@ -1455,6 +1536,7 @@ void h3_film_tick_end(void)
 		}
 	}
 	h3_film_apply_client_records(_h3_film_record_damage_between);
+	h3_film.cut = h3_film.cursor;
 	if (h3_film_peek() == _h3_film_record_end || h3_film_peek() < 0)
 		h3_film_end_playback(h3_film_peek() < 0 ? "the film ran out" : "the film ended");
 }
@@ -1472,9 +1554,22 @@ void h3_film_frame(void)
 	if (h3_film.mode == _h3_film_playing)
 	{
 		h3_film_playback_lobby();
-		if (h3_film.started && !h3_film.ended && (main_menu_is_active() || !game_in_progress()))
+		if (h3_film.theater)
+			h3_film_theater_frame();
+		if (h3_film.mode == _h3_film_playing && h3_film.started && !h3_film.ended && (main_menu_is_active() || !game_in_progress()))
+		{
+			h3_film.leaving = FALSE;
 			h3_film_end_playback("the game was left");
+			if (h3_film.theater || h3_film.mode == _h3_film_off)
+			{
+				h3_film.theater = FALSE;
+				h3_film.mode = _h3_film_off;
+				h3_film_returned = TRUE;
+			}
+		}
 	}
+	h3_theater_update();
+	h3_film_theater_test();
 }
 
 boolean h3_film_playing(void)
@@ -1512,4 +1607,720 @@ void h3_film_bot_enters_seat(long unit_index, long vehicle_index, long seat_inde
 	h3_film.seats[h3_film.seat_count][1] = vehicle_index;
 	h3_film.seats[h3_film.seat_count][2] = seat_index;
 	h3_film.seat_count++;
+}
+
+/* ---------- the Theater (h3_theater.c, the front ends' film lists) */
+
+#include "h3_net.h"
+
+unsigned long system_milliseconds(void);
+void network_game_set_random_seed(long random_seed);
+boolean cache_files_map_installed(char const *map_name);
+
+/* the film's ticks played */
+static long h3_film_now(void)
+{
+	return h3_film.expected_tick - h3_film.setup.start_tick;
+}
+
+static char const *const h3_film_folder_names[NUMBER_OF_H3_FILM_FOLDERS] = { "recent", "saved" };
+
+static void h3_film_folder_of(short folder, char *out, long size)
+{
+	char const *root = platform_save_root();
+
+	snprintf(out, (size_t)size, "%s/%s/films/%s", root ? root : ".", halo3odst_mode_active() ? "halo3odst" : "halo3",
+		h3_film_folder_names[folder == H3_FILM_SAVED ? 1 : 0]);
+}
+
+/* a film's entry from its file's chunks (chdr, flmh, cfst, clip): FALSE when it is no film */
+static boolean h3_film_entry_read(short folder, char const *name, struct h3_film_entry *entry)
+{
+	char path[H3_FILM_PATH];
+	unsigned char header[H3_FILM_BLF_HEADER];
+	long at = 0, file_size;
+	boolean have_setup = FALSE;
+	FILE *file;
+	static struct h3_film_setup setup;
+
+	h3_film_folder_of(folder, path, sizeof(path));
+	snprintf(path + strlen(path), sizeof(path) - strlen(path), "/%s", name);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	fseek(file, 0, SEEK_END);
+	file_size = ftell(file);
+	csmemset(entry, 0, sizeof(*entry));
+	entry->folder = folder;
+	snprintf(entry->file, sizeof(entry->file), "%s", name);
+	entry->engine = NONE;
+	for (;;)
+	{
+		long chunk_size;
+
+		if (at + H3_FILM_BLF_HEADER > file_size || fseek(file, at, SEEK_SET) || fread(header, 1, sizeof(header), file) != sizeof(header))
+			break;
+		chunk_size = (long)h3_film_read_long(header + 4);
+		if (chunk_size < H3_FILM_BLF_HEADER || at + chunk_size > file_size)
+			break;
+		if (!at && memcmp(header, "_blf", 4))
+			break;
+		if (!memcmp(header, "chdr", 4) && chunk_size >= H3_FILM_CONTENT_SIZE)
+		{
+			unsigned char content[H3_FILM_CONTENT_SIZE];
+			unsigned char const *metadata = content + 0x10;
+			long index;
+
+			if (fseek(file, at, SEEK_SET) || fread(content, 1, sizeof(content), file) != sizeof(content))
+				break;
+			for (index = 0; index < 15; index++)
+				entry->name[index] = (wchar_t)(metadata[0x8 + index * 2] | (metadata[0x9 + index * 2] << 8));
+			entry->name[15] = 0;
+			memcpy(entry->description, metadata + 0x28, sizeof(entry->description) - 1);
+			entry->clip = h3_film_read_long(metadata + 0xB8) == 12;
+			entry->date = (long long)((unsigned long long)h3_film_read_long(metadata + 0xD0) |
+				((unsigned long long)h3_film_read_long(metadata + 0xD4) << 32));
+			entry->seconds = (long)h3_film_read_long(metadata + 0xD8);
+			entry->engine = (long)h3_film_read_long(metadata + 0xE4);
+		}
+		else if (!memcmp(header, "flmh", 4) && chunk_size >= 0xF930)
+		{
+			unsigned char bytes[8];
+
+			if (!fseek(file, at + 0x30, SEEK_SET) && fread(bytes, 1, 8, file) == 8 && h3_film_read_long(bytes) != 0)
+				entry->xbox360 = TRUE;
+			if (!fseek(file, at + 0xF92C, SEEK_SET) && fread(bytes, 1, 4, file) == 4)
+				entry->ticks = (long)h3_film_read_long(bytes);
+		}
+		else if (!memcmp(header, "cfst", 4) && chunk_size - H3_FILM_BLF_HEADER == (long)sizeof(setup))
+		{
+			if (fread(&setup, 1, sizeof(setup), file) == sizeof(setup))
+				have_setup = TRUE;
+		}
+		else if (!memcmp(header, "clip", 4) && chunk_size - H3_FILM_BLF_HEADER == (long)sizeof(struct h3_film_clip))
+		{
+			struct h3_film_clip clip;
+
+			if (fread(&clip, 1, sizeof(clip), file) == sizeof(clip))
+			{
+				entry->clip = TRUE;
+				entry->clip_ticks = clip.end_tick - clip.start_tick;
+			}
+		}
+		else if (!memcmp(header, "flmd", 4) || !memcmp(header, "_eof", 4))
+			break;
+		at += chunk_size;
+	}
+	fclose(file);
+	if (at == 0)
+		return FALSE;
+	if (have_setup)
+	{
+		long index;
+
+		snprintf(entry->map, sizeof(entry->map), "%s", h3_film_map_base(setup.map_name));
+		snprintf(entry->files, sizeof(entry->files), "%s", setup.files);
+		for (index = 0; index < (long)NUMBEROF(entry->variant) - 1 &&
+			index < (long)NUMBEROF(setup.game.variant.human_readable_game_description) &&
+			setup.game.variant.human_readable_game_description[index]; index++)
+		{
+			entry->variant[index] = (wchar_t)setup.game.variant.human_readable_game_description[index];
+		}
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+		{
+			if (setup.has_network_game && network_player_is_valid(&setup.game.players[index]))
+				entry->players++;
+		}
+		entry->playable = !entry->xbox360 && setup.version == H3_FILM_VERSION &&
+			setup.action_size == (long)sizeof(struct player_action) &&
+			setup.network_game_size == (long)sizeof(struct network_game) &&
+			setup.network_player_size == (long)sizeof(struct network_player) &&
+			setup.title == (halo3odst_mode_active() ? 4 : 3) && setup.has_network_game;
+	}
+	if (entry->clip && entry->clip_ticks > 0)
+		entry->seconds = entry->clip_ticks / 30;
+	return TRUE;
+}
+
+static int h3_film_entry_newer(void const *a, void const *b)
+{
+	struct h3_film_entry const *x = (struct h3_film_entry const *)a, *y = (struct h3_film_entry const *)b;
+
+	if (x->folder != y->folder)
+		return x->folder < y->folder ? -1 : 1;
+	if (x->date != y->date)
+		return x->date > y->date ? -1 : 1;
+	return strcmp(y->file, x->file);
+}
+
+long h3_film_list(struct h3_film_entry *entries, long maximum)
+{
+	long count = 0;
+	short folder;
+
+	if (!h3_film_title() || !entries || maximum <= 0)
+		return 0;
+	for (folder = 0; folder < NUMBER_OF_H3_FILM_FOLDERS; folder++)
+	{
+		char path[H3_FILM_PATH];
+		char name[256];
+		void *directory;
+
+		h3_film_folder_of(folder, path, sizeof(path));
+		if (!(directory = posix_directory_open(path)))
+			continue;
+		while (count < maximum && posix_directory_next(directory, name, sizeof(name)))
+		{
+			size_t length = strlen(name);
+
+			if (length < 6 || strcmp(name + length - 5, ".film"))
+				continue;
+			if (h3_film_entry_read(folder, name, &entries[count]))
+				count++;
+		}
+		posix_directory_close(directory);
+	}
+	qsort(entries, (size_t)count, sizeof(entries[0]), h3_film_entry_newer);
+	return count;
+}
+
+static boolean h3_film_copy_file(char const *from, char const *to)
+{
+	FILE *in = fopen(from, "rb");
+	FILE *out;
+	char part[H3_FILM_PATH];
+	unsigned char buffer[65536];
+	size_t got;
+	boolean ok = TRUE;
+
+	if (!in)
+		return FALSE;
+	snprintf(part, sizeof(part), "%s.part", to);
+	if (!(out = fopen(part, "wb")))
+	{
+		fclose(in);
+		return FALSE;
+	}
+	while ((got = fread(buffer, 1, sizeof(buffer), in)) > 0)
+	{
+		if (fwrite(buffer, 1, got, out) != got)
+		{
+			ok = FALSE;
+			break;
+		}
+	}
+	fclose(in);
+	if (fclose(out) != 0)
+		ok = FALSE;
+	if (ok && posix_replace_file(part, to) == 0)
+		return TRUE;
+	remove(part);
+	return FALSE;
+}
+
+boolean h3_film_save(struct h3_film_entry const *entry)
+{
+	char from[H3_FILM_PATH], to[H3_FILM_PATH];
+
+	if (!h3_film_title() || !entry || entry->folder != H3_FILM_RECENT || !entry->file[0] || strchr(entry->file, '/'))
+		return FALSE;
+	h3_film_folder_of(H3_FILM_RECENT, from, sizeof(from));
+	snprintf(from + strlen(from), sizeof(from) - strlen(from), "/%s", entry->file);
+	h3_film_folder_of(H3_FILM_SAVED, to, sizeof(to));
+	h3_film_make_folders(to);
+	snprintf(to + strlen(to), sizeof(to) - strlen(to), "/%s", entry->file);
+	if (!h3_film_copy_file(from, to))
+	{
+		platform_log("film: %s can't be saved", entry->file);
+		return FALSE;
+	}
+	platform_log("film: %s saved (films/saved)", entry->file);
+	return TRUE;
+}
+
+/* the Theater's START FILM: the film's game hosted on this machine alone, its lobby the film's, and played */
+boolean h3_film_theater_play(struct h3_film_entry const *entry)
+{
+	char path[H3_FILM_PATH];
+	struct h3_net_game game;
+
+	h3_film_read_settings();
+	if (!h3_film_title() || !entry || !entry->playable || h3_film.mode == _h3_film_recording)
+		return FALSE;
+	h3_film_folder_of(entry->folder, path, sizeof(path));
+	snprintf(path + strlen(path), sizeof(path) - strlen(path), "/%s", entry->file);
+	if (!h3_film_load_file(path))
+		return FALSE;
+	h3_film.mode = _h3_film_playing;
+	h3_film.theater = TRUE;
+	h3_film.lobby_done = FALSE;
+	csmemset(h3_film.bots_here, 0, sizeof(h3_film.bots_here));
+	csmemset(h3_film.clients_here, 0, sizeof(h3_film.clients_here));
+	h3_film.started = FALSE;
+	h3_film.ended = FALSE;
+	h3_film.at_end = FALSE;
+	h3_film.leaving = FALSE;
+	h3_film.start_asked = FALSE;
+	h3_film.ticks_played = 0;
+	h3_film.checks = 0;
+	h3_film.checks_failed = 0;
+	h3_film.restarts = 0;
+	h3_film.restart_pending = FALSE;
+	h3_film.speed = 1.0f;
+	h3_film.cut = h3_film.stream_begin;
+	/* (a clip: its ticks before its start run unseen - h3_film_theater_frame) */
+	h3_film.seek_target = NONE;
+	h3_film.clip_start_pending = h3_film.is_clip && h3_film.clip.start_tick > 0;
+	snprintf(h3_film.film_file, sizeof(h3_film.film_file), "%s", entry->file);
+	csmemset(&game, 0, sizeof(game));
+	snprintf(game.map, sizeof(game.map), "%s", h3_film.setup.map_name);
+	if (!cache_files_map_installed(game.map))
+	{
+		char const *base = h3_film_map_base(h3_film.setup.map_name);
+
+		snprintf(game.map, sizeof(game.map), "levels\\multi\\%s\\%s", base, base);
+	}
+	snprintf(game.variant, sizeof(game.variant), "slayer");
+	if (h3_net_mode() != H3_NET_NONE)
+		h3_net_leave("the Theater's film");
+	if (!h3_net_host(H3_NET_LOCAL, &game))
+	{
+		platform_log("film: the Theater can't host %s's game", entry->file);
+		h3_film.mode = _h3_film_off;
+		h3_film.theater = FALSE;
+		return FALSE;
+	}
+	h3_film.hosted_at = system_milliseconds();
+	platform_log("film: the Theater plays %s (%s, %ld ticks%s)", entry->file, game.map, h3_film.length,
+		h3_film.is_clip ? ", a clip" : "");
+	return TRUE;
+}
+
+boolean h3_film_theater_active(void)
+{
+	return h3_film.theater && h3_film.mode == _h3_film_playing && !h3_film.ended;
+}
+
+boolean h3_film_theater_watching(void)
+{
+	/* (from the film's first tick on, through its game started over by a seek back) */
+	return h3_film_theater_active() && (h3_film.started || h3_film.restarts > 0) && !h3_film.leaving && !main_menu_is_active() &&
+		game_in_progress();
+}
+
+/* (game_time.c, before each tick) whether the Theater's film holds its game where it is: on its last tick, or at
+the tick a seek goes to */
+boolean h3_film_holds(void)
+{
+	if (!h3_film_theater_active() || !h3_film.started)
+		return FALSE;
+	return h3_film.at_end || (h3_film.seek_target != NONE && h3_film_now() >= h3_film.seek_target);
+}
+
+long h3_film_theater_tick(void)
+{
+	return h3_film_theater_active() ? h3_film_now() : 0;
+}
+
+long h3_film_theater_length(void)
+{
+	return h3_film_theater_active() ? h3_film.length : 0;
+}
+
+/* the first tick that may be shown: a clip's start */
+long h3_film_theater_first_tick(void)
+{
+	return h3_film_theater_active() && h3_film.is_clip ? h3_film.clip.start_tick : 0;
+}
+
+boolean h3_film_theater_at_end(void)
+{
+	return h3_film_theater_active() && h3_film.at_end;
+}
+
+boolean h3_film_theater_seeking(void)
+{
+	return h3_film_theater_active() && (h3_film.seek_target != NONE || h3_film.restart_pending || h3_film.clip_start_pending);
+}
+
+boolean h3_film_theater_in_sync(long *checks, long *failed)
+{
+	if (checks)
+		*checks = h3_film.checks;
+	if (failed)
+		*failed = h3_film.checks_failed;
+	return h3_film.checks_failed == 0;
+}
+
+void h3_film_theater_set_speed(real speed)
+{
+	h3_film.speed = speed > 0.0f ? (speed < 3.0f ? speed : 3.0f) : 0.0f;
+}
+
+real h3_film_theater_speed(void)
+{
+	return h3_film.speed;
+}
+
+boolean h3_film_theater_seek(long tick)
+{
+	long first = h3_film_theater_first_tick();
+
+	if (!h3_film_theater_active() || !h3_film.started)
+		return FALSE;
+	tick = PIN(tick, first, MAX(first, h3_film.length));
+	if (tick == h3_film_now() && h3_film.seek_target == NONE)
+		return FALSE;
+	if (tick < h3_film_now())
+		h3_film.restart_pending = TRUE;
+	else if (h3_film.at_end)
+		return FALSE;
+	h3_film.seek_target = tick;
+	platform_log("film: seek from tick %ld to %ld%s", h3_film_now(), tick, h3_film.restart_pending ? " (the game started over)" : "");
+	return TRUE;
+}
+
+void h3_film_theater_leave(void)
+{
+	if (!h3_film_theater_active() || h3_film.leaving)
+		return;
+	h3_film.leaving = TRUE;
+	h3_film.seek_target = NONE;
+	h3_film.restart_pending = FALSE;
+	h3_film.clip_start_pending = FALSE;
+	h3_film.at_end = FALSE;
+	platform_log("film: the Theater leaves %s (%ld of %ld checks matched, %ld restarts)", h3_film.film_file,
+		h3_film.checks - h3_film.checks_failed, h3_film.checks, h3_film.restarts);
+	network_game_client_local_player_quit(0);
+}
+
+/* the film's game started over where it is - its objects, players and clock from the film's seed, the map not
+loaded again (as a map's reset: main.c's main_reset_map_private, with the network game's players in their slots as
+network_game_load makes them) - and its stream from its first record */
+static void h3_film_restart_game(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long slot;
+
+	if (!game || !game_in_progress())
+		return;
+	h3_film.cursor = h3_film.stream_begin;
+	h3_film.cut = h3_film.stream_begin;
+	csmemset(h3_film.last, 0, sizeof(h3_film.last));
+	csmemset(h3_film.identifiers, 0, sizeof(h3_film.identifiers));
+	memcpy(h3_film.appearances, h3_film.setup.appearances, sizeof(h3_film.appearances));
+	h3_film.expected_tick = h3_film.setup.start_tick;
+	h3_film.started = FALSE;
+	h3_film.at_end = FALSE;
+	game_dispose_from_old_map();
+	/* (what the Halo 3 systems keep of a game outside its state - the vehicles', the pickups', the physics' tables -
+	is kept by the map's generation: a new one, as a structure BSP put in gives, and each starts over with the game) */
+	{
+		extern unsigned long halo_map_generation;
+
+		halo_map_generation++;
+	}
+	game_initialize_for_new_map();
+	network_game_set_random_seed((long)h3_film.setup.network_seed);
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		if (!network_player_is_valid(&game->players[slot]))
+			continue;
+		game->players[slot].player_list_index = (char)slot;
+		if (!network_game_spawn_player(&game->players[slot]))
+			platform_log("film: player %ld not made again", slot);
+	}
+	game_time_start();
+	game_initial_pulse();
+	h3_film.restarts++;
+	platform_log("film: the game started over (%ld)", h3_film.restarts);
+}
+
+/* the Theater's film, each pass of the main loop: its lobby's start, a seek's ticks, the speed asked */
+static void h3_film_theater_frame(void)
+{
+	unsigned long now = system_milliseconds();
+
+	if (h3_film.leaving)
+	{
+		/* (the game left: the lobby the film's game was hosted in let go too) */
+		if (!game_in_progress() || main_menu_is_active())
+		{
+			h3_film.leaving = FALSE;
+			h3_film.ended = TRUE;
+			h3_film.mode = _h3_film_off;
+			h3_film.theater = FALSE;
+			h3_film_returned = TRUE;
+			if (h3_net_mode() != H3_NET_NONE)
+				h3_net_leave("the Theater's film left");
+		}
+		return;
+	}
+	/* (the lobby the film's: its game started) */
+	if (h3_film.lobby_done && !h3_film.start_asked && now - h3_film.hosted_at >= 1500)
+	{
+		h3_film.start_asked = h3_net_start();
+		if (h3_film.start_asked)
+			platform_log("film: the Theater's game asked to start");
+	}
+	if (!h3_film.started || main_menu_is_active() || !game_in_progress())
+		return;
+	/* (a clip's ticks before its start: simulated unseen from the game started over, as a seek back's are. A game just
+	loaded and run ahead at once went out of step in its first seconds when it was not the first game played since
+	the program started - why is not found yet -, so it plays H3_FILM_CLIP_SETTLE_TICKS first, as a film does) */
+	if (h3_film.clip_start_pending && (h3_film_now() >= H3_FILM_CLIP_SETTLE_TICKS || h3_film.at_end))
+	{
+		h3_film.clip_start_pending = FALSE;
+		h3_film.restart_pending = TRUE;
+		h3_film.seek_target = h3_film.clip.start_tick;
+	}
+	if (h3_film.restart_pending)
+	{
+		h3_film.restart_pending = FALSE;
+		h3_film_restart_game();
+	}
+	if (h3_film.seek_target != NONE)
+	{
+		unsigned long begin = system_milliseconds();
+		long ran = 0;
+
+		/* (the ticks to it run here, as fast as they go, a few hundredths of a second a frame so the Theater stays
+		drawn; the game holds at the tick) */
+		while (h3_film.started && h3_film_now() < h3_film.seek_target && !h3_film.at_end && game_in_progress() &&
+			system_milliseconds() - begin < 40)
+		{
+			long before = h3_film_now();
+
+			game_time_set_speed(1.0f);
+			game_time_update(1.0f);
+			ran += h3_film_now() - before;
+			if (h3_film_now() == before)
+				break;
+		}
+		if (h3_film_now() >= h3_film.seek_target || h3_film.at_end)
+		{
+			platform_log("film: at tick %ld (%ld of %ld checks matched)", h3_film_now(), h3_film.checks - h3_film.checks_failed,
+				h3_film.checks);
+			h3_film.seek_target = NONE;
+		}
+		else
+		{
+			game_time_set_speed(1.0f);
+			return;
+		}
+	}
+	if (!h3_film.at_end)
+		game_time_set_speed(h3_film.speed);
+}
+
+boolean h3_film_theater_returning(void)
+{
+	return h3_film_returned;
+}
+
+boolean h3_film_theater_returned(void)
+{
+	boolean returned = h3_film_returned;
+
+	h3_film_returned = FALSE;
+	return returned;
+}
+
+/* a clip of the film played: its setup and its ticks up to the end, with a clip chunk; in films/saved */
+boolean h3_film_theater_save_clip(long start_tick, long end_tick, wchar_t const *name)
+{
+	char folder[H3_FILM_PATH], path[H3_FILM_PATH], part[H3_FILM_PATH], stamp[32];
+	long flmh = NONE, cfst = NONE, flmd = NONE, at, stream_size, size, index;
+	unsigned char header[H3_FILM_BLF_HEADER];
+	struct h3_film_clip clip;
+	time_t now = time(NULL);
+	struct tm *local = localtime(&now);
+	FILE *file;
+	boolean ok;
+
+	if (!h3_film_theater_active() || !h3_film.started || end_tick <= start_tick || end_tick != h3_film_now() ||
+		h3_film.seek_target != NONE)
+	{
+		return FALSE;
+	}
+	/* (the original file's chunks: chdr athr flmh cfst [clip] flmd) */
+	for (at = 0; at + H3_FILM_BLF_HEADER <= h3_film.size;)
+	{
+		unsigned char const *chunk = h3_film.data + at;
+		long chunk_size = (long)h3_film_read_long(chunk + 4);
+
+		if (chunk_size < H3_FILM_BLF_HEADER || at + chunk_size > h3_film.size)
+			break;
+		if (!memcmp(chunk, "flmh", 4))
+			flmh = at;
+		if (!memcmp(chunk, "cfst", 4))
+			cfst = at;
+		if (!memcmp(chunk, "flmd", 4))
+		{
+			flmd = at;
+			break;
+		}
+		at += chunk_size;
+	}
+	if (flmh == NONE || cfst == NONE || flmd == NONE || h3_film.cut <= flmd + H3_FILM_BLF_HEADER)
+		return FALSE;
+	csmemset(&clip, 0, sizeof(clip));
+	clip.version = 1;
+	clip.start_tick = h3_film.is_clip ? MAX(start_tick, h3_film.clip.start_tick) : start_tick;
+	clip.end_tick = end_tick;
+	snprintf(clip.film, sizeof(clip.film), "%s", h3_film.is_clip ? h3_film.clip.film : h3_film.film_file);
+	h3_film_folder_of(H3_FILM_SAVED, folder, sizeof(folder));
+	h3_film_make_folders(folder);
+	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", local ? local : gmtime(&now));
+	snprintf(path, sizeof(path), "%s/%s_%s_clip.film", folder, stamp, h3_film_map_base(h3_film.setup.map_name));
+	snprintf(part, sizeof(part), "%s.part", path);
+	if (!(file = fopen(part, "wb")))
+		return FALSE;
+	/* _blf chdr athr flmh as the film's, the chdr a clip's */
+	{
+		static unsigned char head[H3_FILM_START_SIZE + H3_FILM_CONTENT_SIZE + H3_FILM_AUTHOR_SIZE];
+		unsigned char *metadata = head + H3_FILM_START_SIZE + 0x10;
+		char description[128];
+
+		memcpy(head, h3_film.data, sizeof(head));
+		for (index = 0; index < 16; index++)
+			h3_film_store_short(metadata + 0x8 + index * 2, (unsigned long)(index < 15 && name && name[index] ? name[index] : 0));
+		if (!name || !name[0])
+		{
+			char text[16];
+
+			snprintf(text, sizeof(text), "%s clip", h3_film_map_base(h3_film.setup.map_name));
+			for (index = 0; index < 15 && text[index]; index++)
+				h3_film_store_short(metadata + 0x8 + index * 2, (unsigned char)text[index]);
+		}
+		csmemset(metadata + 0x28, 0, 0x80);
+		snprintf(description, sizeof(description), "Clip of %.100s", (char const *)(h3_film.data + H3_FILM_START_SIZE + 0x10 + 0x28));
+		memcpy(metadata + 0x28, description, MIN(strlen(description), (size_t)0x7F));
+		h3_film_store_long(metadata + 0xB8, 12);
+		h3_film_store_quad(metadata + 0xD0, (unsigned long long)now);
+		h3_film_store_long(metadata + 0xD8, (unsigned long)((end_tick - clip.start_tick) / 30));
+		ok = fwrite(head, 1, sizeof(head), file) == sizeof(head);
+		/* (from flmh: its own chunk, the length the clip's ticks) */
+		if (ok)
+		{
+			unsigned char *film_header = (unsigned char *)malloc(H3_FILM_HEADER_SIZE);
+
+			ok = film_header != NULL;
+			if (ok)
+			{
+				memcpy(film_header, h3_film.data + flmh, H3_FILM_HEADER_SIZE);
+				h3_film_store_long(film_header + 0xF92C, (unsigned long)end_tick);
+				ok = fwrite(film_header, 1, H3_FILM_HEADER_SIZE, file) == H3_FILM_HEADER_SIZE;
+				free(film_header);
+			}
+		}
+	}
+	/* cfst as the film's, then the clip chunk */
+	if (ok)
+		ok = fwrite(h3_film.data + cfst, 1, H3_FILM_BLF_HEADER + sizeof(struct h3_film_setup), file) ==
+			H3_FILM_BLF_HEADER + sizeof(struct h3_film_setup);
+	h3_film_chunk_header(header, "clip", H3_FILM_BLF_HEADER + (long)sizeof(clip), 1, 1);
+	if (ok)
+		ok = fwrite(header, 1, sizeof(header), file) == sizeof(header) && fwrite(&clip, 1, sizeof(clip), file) == sizeof(clip);
+	/* flmd: the stream up to the tick played, then the end */
+	stream_size = h3_film.cut - (flmd + H3_FILM_BLF_HEADER);
+	h3_film_chunk_header(header, "flmd", H3_FILM_BLF_HEADER + stream_size + 2, 1, 1);
+	if (ok)
+		ok = fwrite(header, 1, sizeof(header), file) == sizeof(header) &&
+			fwrite(h3_film.data + flmd + H3_FILM_BLF_HEADER, 1, (size_t)stream_size, file) == (size_t)stream_size;
+	if (ok)
+	{
+		unsigned char end[2] = { _h3_film_record_end, 0 };
+		unsigned char footer[H3_FILM_END_SIZE];
+
+		ok = fwrite(end, 1, 2, file) == 2;
+		size = ftell(file);
+		csmemset(footer, 0, sizeof(footer));
+		h3_film_chunk_header(footer, "_eof", H3_FILM_END_SIZE, 1, 1);
+		h3_film_store_long(footer + 0xC, (unsigned long)(size + H3_FILM_END_SIZE));
+		ok = ok && fwrite(footer, 1, sizeof(footer), file) == sizeof(footer);
+		size += H3_FILM_END_SIZE;
+		while (ok && (size & 4095))
+		{
+			ok = fputc(0, file) != EOF;
+			size++;
+		}
+		/* (the chdr's size: the file's) */
+		if (ok)
+		{
+			unsigned char bytes[8];
+
+			h3_film_store_quad(bytes, (unsigned long long)size);
+			ok = !fseek(file, H3_FILM_START_SIZE + 0x10 + 0xC8, SEEK_SET) && fwrite(bytes, 1, 8, file) == 8;
+		}
+	}
+	if (fclose(file) != 0)
+		ok = FALSE;
+	if (!ok || posix_replace_file(part, path) != 0)
+	{
+		remove(part);
+		platform_log("film: the clip can't be written (%s)", path);
+		return FALSE;
+	}
+	platform_log("film: clip saved: %s, ticks %ld to %ld of %s", path, clip.start_tick, clip.end_tick, clip.film);
+	return TRUE;
+}
+
+int h3_film_host_watches(long player_index)
+{
+	struct player_datum *player;
+
+	if (h3_film.mode != _h3_film_playing || !h3_film_title())
+		return -1;
+	player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	return h3_film.setup.host_watched && player && player->local_player_index != NONE ? 1 : 0;
+}
+
+/* (tests) HALO_TEST_H3_THEATER_FILM=<file name, or "newest">: once a front end is up (8 s after the first frame), that
+film played in the Theater as its START FILM plays it; once it is left (the control pad's exit) and the front end is
+back, the game quits - 0 when every check matched, 3 when one did not or none was made */
+static void h3_film_theater_test(void)
+{
+	static unsigned long first_frame, left_at;
+	static boolean asked, played;
+	char const *wanted = getenv("HALO_TEST_H3_THEATER_FILM");
+	boolean h3_menu_scene(void);
+	unsigned long now = system_milliseconds();
+
+	if (!wanted || !wanted[0] || !h3_film_title())
+		return;
+	if (!first_frame)
+		first_frame = now;
+	if (!asked && now - first_frame >= 8000 && (h3_menu_scene() || main_menu_is_active()) && h3_film.mode == _h3_film_off)
+	{
+		static struct h3_film_entry entries[64];
+		long count = h3_film_list(entries, 64), index, chosen = NONE;
+
+		asked = TRUE;
+		for (index = 0; index < count; index++)
+		{
+			platform_log("film: test: listed %s/%s (%s, %ld s, %d players%s%s)", h3_film_folder_names[entries[index].folder],
+				entries[index].file, entries[index].map, entries[index].seconds, (int)entries[index].players,
+				entries[index].clip ? ", a clip" : "", entries[index].playable ? "" : ", not playable here");
+			if (chosen == NONE && (!strcmp(wanted, "newest") ? entries[index].playable : !strcmp(entries[index].file, wanted)))
+				chosen = index;
+		}
+		if (chosen == NONE || !h3_film_theater_play(&entries[chosen]))
+		{
+			platform_log("film: test: %s can't be played in the Theater", wanted);
+			exit(2);
+		}
+		played = TRUE;
+	}
+	if (played && h3_film.mode == _h3_film_off && (h3_menu_scene() || main_menu_is_active()))
+	{
+		if (!left_at)
+			left_at = now;
+		else if (now - left_at >= 3000)
+		{
+			platform_log("film: test: the Theater's film left: %ld of %ld checks matched, %ld restarts", h3_film.checks -
+				h3_film.checks_failed, h3_film.checks, h3_film.restarts);
+			exit(h3_film.checks_failed || !h3_film.checks ? 3 : 0);
+		}
+	}
 }

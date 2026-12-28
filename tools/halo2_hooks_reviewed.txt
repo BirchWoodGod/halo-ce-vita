@@ -100,6 +100,7 @@ source/cache/xbox_sound_cache.c 709f9706ad0f947a
 source/cache/xbox_sound_cache.c 7555a619c9c535fc
 source/cache/xbox_sound_cache.c b54ecb5a60942f90
 source/camera/camera_scripting.c 6e034e7b0682a6e1
+source/camera/director.c 17bcb43961660af9
 source/camera/director.c 3d6ba113f8b9fc85
 source/camera/director.c 891cbc7a022a3f97
 source/camera/director.c 90240c669098de7c
@@ -256,6 +257,7 @@ source/game/game_statistics.c a2c29d1b9092b8b8
 source/game/game_time.c 1583f9b38aa84108
 source/game/game_time.c 9c2b6172e6b33ca8
 source/game/game_time.c c6641e7710fdfc6c
+source/game/game_time.c f0a0911e1aaca0d6
 source/game/player_control.c 33f5a28cd59be83f
 source/game/player_control.c 34508caad0dd1087
 source/game/player_control.c 3cb58955a2e9e036
@@ -374,6 +376,7 @@ source/interface/hud.c 82c9f8d0b174d968
 source/interface/hud.c 833ceb5f7f451850
 source/interface/hud.c 9151c972717b1a0b
 source/interface/hud.c a1f13ac2f82a3f8b
+source/interface/hud.c a9973cef5249affd
 source/interface/hud.c c6b6c265d0ab9b91
 source/interface/hud.c ded7af79fc0a678b
 source/interface/hud.c e26b52735ec93703
@@ -705,6 +708,7 @@ source/render/render.c d3fdba5782b8781a
 source/render/render.c e4afb8b7ef324d29
 source/render/render_cameras.c d10b310a38e690df
 source/render/render_objects.c 0f8dcb26400c87e9
+source/render/render_objects.c 4fe1250af3ca253f
 source/render/render_objects.c 59842f5d3e78df3a
 source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
@@ -713,6 +717,7 @@ source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cc5b3200b9a5f54d
 source/render/render_objects.c cec9b5633363b81c
 source/render/render_objects.c e3d284eb45e0398b
+source/render/render_objects.c e6cc9ad8d4d983ce
 source/render/render_objects.c f1dee2d9e1acbff7
 source/render/render_particles.c 07a18fd60e4fb585
 source/render/render_particles.c 1788bcb8a24120f7

@@ -38,4 +38,73 @@ boolean h3_film_machine_is_client(long machine_index);
 struct h3_appearance;
 boolean h3_film_appearance(long player_index, struct h3_appearance *appearance);
 
+
+/* ---------- the Theater (h3_theater.c, and the front ends' Theater lobbies) */
+
+/* the folders under <save folder>/halo3/films: the recent films (the newest 25 kept) and those saved (with the clips) */
+enum
+{
+	H3_FILM_RECENT,
+	H3_FILM_SAVED,
+	NUMBER_OF_H3_FILM_FOLDERS
+};
+
+/* a film as the Theater's film list shows it */
+struct h3_film_entry
+{
+	short folder;
+	/* a clip (Halo 3's file type 12), and a film this build can play (not an Xbox 360 film, nor another build's) */
+	boolean clip, playable, xbox360;
+	/* its file's name in its folder */
+	char file[256];
+	/* its chdr's name and description */
+	wchar_t name[16];
+	char description[128];
+	/* the map's name (guardian), the game variant's name, the game's engine (Halo 3's index, NONE none), the files it
+	was played on (360, mcc) */
+	char map[64];
+	wchar_t variant[32];
+	long engine;
+	char files[16];
+	/* when it was recorded (seconds since 1970), how long it is (seconds; a clip's its part's), its ticks, players */
+	long long date;
+	long seconds, ticks, clip_ticks;
+	short players;
+};
+
+/* the films in both folders, recent first, each newest first; the count */
+long h3_film_list(struct h3_film_entry *entries, long maximum);
+/* a recent film kept: copied to the saved folder */
+boolean h3_film_save(struct h3_film_entry const *entry);
+/* START FILM: the film's game hosted on this machine alone (its lobby the film's) and played */
+boolean h3_film_theater_play(struct h3_film_entry const *entry);
+/* the Theater's film being played (from START FILM until it is left), and once its game is under way */
+boolean h3_film_theater_active(void);
+boolean h3_film_theater_watching(void);
+/* (once, after it is left) whether the Theater's film was left: its lobby shown again */
+boolean h3_film_theater_returned(void);
+/* the same, not taken: for the front end that may not be the one shown */
+boolean h3_film_theater_returning(void);
+/* (game_time.c, before each tick) the game held where it is: the film's last tick, or the tick a seek goes to */
+boolean h3_film_holds(void);
+/* the film's ticks played, its length, the first that is shown (a clip's start) */
+long h3_film_theater_tick(void);
+long h3_film_theater_length(void);
+long h3_film_theater_first_tick(void);
+boolean h3_film_theater_at_end(void);
+boolean h3_film_theater_seeking(void);
+/* whether every check so far matched: the checks made and those that did not */
+boolean h3_film_theater_in_sync(long *checks, long *failed);
+/* the playback speed: 0 paused, up to 3 */
+void h3_film_theater_set_speed(real speed);
+real h3_film_theater_speed(void);
+/* to that film tick: ahead simulated unseen, back from the game started over */
+boolean h3_film_theater_seek(long tick);
+/* a clip from start_tick to the tick played (end_tick, the playback paused there), named (NULL: a default), saved */
+boolean h3_film_theater_save_clip(long start_tick, long end_tick, wchar_t const *name);
+/* the control pad's EXIT: the film's game left, the Theater lobby again */
+void h3_film_theater_leave(void);
+/* (host_rules.c) whether the film's host watched: 1 the host's player watches, 0 not, -1 no film is played */
+int h3_film_host_watches(long player_index);
+
 #endif

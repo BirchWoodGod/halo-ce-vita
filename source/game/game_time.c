@@ -185,7 +185,7 @@ static boolean game_time_frozen_at_tick(
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 	replaying = determinism_check_replaying();
 #endif
-	return game_time_freeze_tick() > 0 &&
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_holds(void); h3_film_holds(); })) return TRUE; /* port: a Halo 3 film the Theater plays holds on its last tick, and at a seek's tick (port/linux/game/halo2/h3_film.c) */) return game_time_freeze_tick() > 0 &&
 		game_time_globals->server_time >= game_time_freeze_tick() &&
 		connection != _game_connection_network_client &&
 		(connection != _game_connection_network_server || replaying) &&
