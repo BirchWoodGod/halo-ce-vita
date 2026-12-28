@@ -278,14 +278,18 @@ static boolean h2_tag_map_make(void)
 	h2_tag_map_free();
 	for (slot_count = 64; slot_count < 2 * count; slot_count *= 2)
 		;
-	h2_tag_map.keys = calloc((size_t)count, sizeof(*h2_tag_map.keys));
+	/* (malloc, not calloc: the game's free takes back only its malloc's
+	blocks, tools/test_h2_allocators.py) */
+	h2_tag_map.keys = malloc((size_t)count * sizeof(*h2_tag_map.keys));
 	h2_tag_map.indices = malloc((size_t)count * sizeof(*h2_tag_map.indices));
-	h2_tag_map.slots = calloc((size_t)slot_count, sizeof(*h2_tag_map.slots));
+	h2_tag_map.slots = malloc((size_t)slot_count * sizeof(*h2_tag_map.slots));
 	if (!h2_tag_map.keys || !h2_tag_map.indices || !h2_tag_map.slots)
 	{
 		h2_tag_map_free();
 		return FALSE;
 	}
+	memset(h2_tag_map.keys, 0, (size_t)count * sizeof(*h2_tag_map.keys));
+	memset(h2_tag_map.slots, 0, (size_t)slot_count * sizeof(*h2_tag_map.slots));
 	for (absolute = 0; absolute < count; absolute++)
 		h2_tag_map.indices[absolute] = NONE;
 	h2_tag_map.slot_mask = (unsigned long)slot_count - 1;
