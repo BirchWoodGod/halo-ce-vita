@@ -415,8 +415,10 @@ is made again after this many frames, rather than left out for the rest of
 the session (game issue #2028: models and the HUD gone after a long session
 on Metal) */
 #define BG_RETRY_FRAMES 120
-/* Metal's uniform space a frame (bgfx built with 32 MB), less a margin:
-draws past it are skipped rather than overrun it */
+/* the uniform space the pass through every shader and the pipelines made at
+the loading screen leave the frame that is shown, twice this (bgfx's own
+grows as a frame needs it, on Metal and Vulkan: a frame's draws are no
+longer held to it) */
 #define BG_UNIFORM_BUDGET ((32UL << 20) - (1UL << 20))
 
 /* the frame's transient vertices the scene leaves for the overlay
@@ -494,6 +496,23 @@ OpenSauce's model shader extensions' (bg_opensauce_model_update) */
 #define BG_UNIFORM_MODEL_LIGHTS (BG_UNIFORM_COUNT - 6)
 #define BG_UNIFORM_PLASMA_SLOTS (BG_UNIFORM_COUNT - 5)
 #define BG_UNIFORM_OPENSAUCE_MODEL (BG_UNIFORM_COUNT - 1)
+
+/* what each of a draw's uniforms (bg_uniform_sources, up to the model lights)
+was last set to, for the view it was set in: a draw sets only the ones that
+changed since (bg_uniforms_send), and of the vertex constants only the
+registers up to the last that changed (bgfx sets an array from its first
+element). bgfx keeps a uniform's value from draw to draw in the order it
+draws them, which within a view is the order they are submitted
+(BGFX_VIEW_MODE_SEQUENTIAL), so a view's first draw sets them all: the views
+in between, which bgfx may draw in another order (the sun's shadow maps),
+leave them as they set them */
+#define BG_UNIFORM_SENT_FLOATS ((XGPU_VERTEX_CONSTANT_COUNT + 64) * 4)
+static struct
+{
+	BOOL valid;
+	bgfx_view_id_t view;
+	float values[BG_UNIFORM_SENT_FLOATS];
+} bg_uniforms_sent;
 
 /* the varyings, at the same locations in both stages */
 static const char *const bg_varyings[] =
@@ -965,6 +984,8 @@ and passed on after the frame (bg_present) */
 #endif
 
 	unsigned long uniform_bytes;
+	/* the bytes of uniforms the frame's draws set (bg_uniforms_send) */
+	unsigned long uniform_set_bytes;
 	/* the transient vertex and index bytes the frame's draws have taken
 	(bg_transient_cap) */
 	unsigned long transient_bytes;
@@ -4724,6 +4745,8 @@ void xgpu_bgfx_texture_delete(unsigned int name)
 
 /* ---------- the draw's uniforms (prepare_draw's) */
 
+static void bg_uniforms_send(BOOL all);
+
 static void bg_uniforms_update(float texture_scale[4][4])
 {
 	struct draw_uniforms *converted = &bg_uniforms;
@@ -4780,20 +4803,54 @@ static void bg_uniforms_update(float texture_scale[4][4])
 		(bg.target_scale[0] > bg.target_scale[1] ? bg.target_scale[0] : bg.target_scale[1]);
 	bg_depth_bias[1] = dword_to_float(D3D__RenderState[D3DRS_POLYGONOFFSETZOFFSET]) / 16777216.0f;
 	bg_depth_bias[2] = bg_depth_bias[3] = 0.0f;
-	/* (the lighting's only for a draw that has it: bg_lighting_update) */
+	bg_uniforms_send(FALSE);
+}
+
+/* the draw's uniforms set with bgfx: those that changed since the view's last
+draw (bg_uniforms_sent), or all of them. The lighting's only for a draw that
+has it (bg_lighting_update) */
+static void bg_uniforms_send(BOOL all)
+{
+	unsigned long index, offset = 0;
+
+	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view)
+		all = TRUE;
 	for (index = 0; index < BG_UNIFORM_MODEL_LIGHTS; index++)
 	{
+		float value[4];
+		const float *source = bg_uniform_sources[index].source;
+		unsigned long rows = bg_uniform_sources[index].count, changed = rows;
+		float *sent = &bg_uniforms_sent.values[offset];
+
 		if (bg_uniform_sources[index].components == 1)
 		{
-			float value[4] = { *bg_uniform_sources[index].source, 0.0f, 0.0f, 0.0f };
-
-			bgfx_set_uniform(bg.uniforms[index], value, 1);
+			value[0] = *source;
+			value[1] = value[2] = value[3] = 0.0f;
+			source = value;
+			rows = changed = 1;
 		}
-		else
+		/* (past the room: each time, all of it) */
+		if (offset + rows * 4 > BG_UNIFORM_SENT_FLOATS)
 		{
-			bgfx_set_uniform(bg.uniforms[index], bg_uniform_sources[index].source, bg_uniform_sources[index].count);
+			bgfx_set_uniform(bg.uniforms[index], source, (uint16_t)rows);
+			bg.uniform_set_bytes += rows * 16;
+			continue;
 		}
+		offset += rows * 4;
+		/* (most draws change nothing in most of them: one compare of the whole
+		first, then row by row from the end for the highest that changed) */
+		if (!all && !memcmp(sent, source, rows * 4 * sizeof(float)))
+			continue;
+		while (!all && changed > 1 && !memcmp(sent + (changed - 1) * 4, source + (changed - 1) * 4, 4 * sizeof(float)))
+			changed--;
+		if (!changed)
+			continue;
+		bgfx_set_uniform(bg.uniforms[index], source, (uint16_t)changed);
+		memcpy(sent, source, changed * 4 * sizeof(float));
+		bg.uniform_set_bytes += changed * 16;
 	}
+	bg_uniforms_sent.valid = TRUE;
+	bg_uniforms_sent.view = bg.view;
 }
 
 /* ---------- vertices */
@@ -6736,8 +6793,6 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	space that is not to be overrun) */
 	uniform_bytes = vertex_shader && fragment_shader ?
 		((vertex_shader->uniform_size + 255) & ~255UL) + ((fragment_shader->uniform_size + 255) & ~255UL) : 0;
-	if (bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
-		bg_log_once("more draws than a frame's uniform space holds");
 #ifdef HALO_SHADER_PREP
 	/* (a map's first frame drawn first through every shader, unseen, is
 	there to make the pipelines: a draw with a program, state and target an
@@ -6778,7 +6833,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	if (render_enumerate_active())
 		bg.enumerate_drawn++;
 #endif
-	if (!BGFX_HANDLE_IS_VALID(handle) || (!native && !generated) || bg.uniform_bytes + uniform_bytes > BG_UNIFORM_BUDGET)
+	if (!BGFX_HANDLE_IS_VALID(handle) || (!native && !generated))
 	{
 		if (!BGFX_HANDLE_IS_VALID(handle))
 		{
@@ -6787,7 +6842,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 				bg_shader_skipped(program, immediate, &key, flags, failed);
 		}
 		else
-			draw_list_skip(!native && !generated ? "no primitives" : "uniform space");
+			draw_list_skip("no primitives");
 		/* (drop the textures set for it) */
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
@@ -6915,6 +6970,8 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	/* (the translated program only: a pass's own is not scaled) */
 	bg_h3_quarter_fog = bg_h3_quarter_fog && !h2_pass;
 #endif
+	/* (the view first: the uniforms the draw sets depend on it, bg_uniforms_send) */
+	bg_view_set(bg.framebuffer, rect, FALSE);
 	bg_uniforms_update(texture_scale);
 	if (key.per_pixel_lighting || plasma_mask)
 		bg_lighting_update(plasma_mask);
@@ -6924,7 +6981,6 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	state = bg_state(has_depth, &stencil, &back_stencil, &rgba) | (wire ? BGFX_STATE_PT_LINES : bg_topology(type));
 	bgfx_set_state(state, rgba);
 	bgfx_set_stencil(stencil, back_stencil);
-	bg_view_set(bg.framebuffer, rect, FALSE);
 	/* (after the view is set: its blits touch it, which drops what is set) */
 	bg_apply_textures();
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
@@ -10807,11 +10863,11 @@ static void bg_present(void)
 		double cpu = stats->cpuTimerFreq ? (double)stats->cpuTimeFrame * 1000.0 / (double)stats->cpuTimerFreq : 0.0;
 
 		platform_log("bgfx frame %lu: %lu draws, %lu skipped (%lu for transient room), %lu past the transient room, "
-			"%u views, %lu KB uniforms; "
+			"%u views, %lu KB uniforms (%lu KB set); "
 			"GPU %.2f ms, frame %.2f ms; %lu visibility tests, %lu seen, %lu waited; in bgfx_frame %.2f ms; vertices %lu cached, %lu streamed, "
 			"cache %lu MB, %lu ranges kept (%lu made, %lu let go, %lu converted again in place), %u vertex buffers, "
 			"%u dynamic; %lu pipelines since the map's first frame", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
-			(unsigned)bg.present_view + 1, bg.uniform_bytes / 1024, gpu, cpu, bg.stat_tests / 60, bg.stat_seen / 60,
+			(unsigned)bg.present_view + 1, bg.uniform_bytes / 1024, bg.uniform_set_bytes / 1024, gpu, cpu, bg.stat_tests / 60, bg.stat_seen / 60,
 			bg.stat_waited / 60, bg.stat_frame_wait * 1000.0 / 60.0, bg.stat_cached_vertices / 60,
 			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20, bg.vertex_kept, bg.stat_vertex_made,
 			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
@@ -10838,9 +10894,12 @@ static void bg_present(void)
 		bg_vertex_cache_trim();
 	bg.frame++;
 	bg.uniform_bytes = 0;
+	bg.uniform_set_bytes = 0;
 	bg.transient_bytes = 0;
 	bg.view = 0;
 	bg.view_used = FALSE;
+	/* (a new frame's first draw sets them all) */
+	bg_uniforms_sent.valid = FALSE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(0, BGFX_CLEAR_NONE, 0, 1.0f, 0);
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
@@ -11459,6 +11518,7 @@ static BOOL bg_initialize(void)
 
 	bg.window = platform_sdl_window();
 	bg.view = 0;
+	bg_uniforms_sent.valid = FALSE;
 	bg.blit = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_map = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	bg.tone_copy = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
