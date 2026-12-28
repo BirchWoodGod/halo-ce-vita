@@ -1,0 +1,72 @@
+name: Vita maker tests
+
+# The Vita levels' maker and sender (chupathingy --make-vita-maps and
+# --send-vita-maps: port/linux/game/halo2/h3_vita_maps.c, vita_maps_send.c)
+# on Linux, Windows and macOS, with a stand-in for the game
+# (tools/test_vita_maps_maker.py): a copy started with its settings and read
+# as it runs, one stopped for taking too long, one that must not outlive the
+# maker, the folders, the files' line ends, and a send to a stand-in file
+# server. No game and no game files.
+#
+# The tests' list (.github/actions/linux-tests) runs the same test on Linux
+# with every other; this is where it runs on the two systems that list does
+# not reach. By hand on any branch
+# (gh workflow run vita-maker-tests.yml --ref <branch>), and on a push to one
+# of the Vita's branches of the game that touches what it tests.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "birchwood-vita-*-chupathingy"
+    paths:
+      - port/linux/game/halo2/h3_vita_maps.c
+      - port/linux/game/halo2/vita_maps_send.c
+      - port/linux/game/halo2/made_delta.c
+      - port/linux/src/posix.h
+      - port/linux/src/posix_process.c
+      - port/linux/src/posix_files.c
+      - port/linux/src/posix_net.c
+      - port/windows/src/win32_process.c
+      - port/windows/src/win32_files.c
+      - port/windows/src/win32_net.c
+      - port/windows/src/win32_p2p.c
+      - tools/test_vita_maps_maker.py
+      - tools/test_vita_wizard.py
+      - .github/workflows/vita-maker-tests.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vita-maker-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  maker:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux
+            runs-on: ubuntu-24.04
+          - system: windows
+            runs-on: windows-2025
+          - system: macos
+            runs-on: macos-15
+    name: maker (${{ matrix.system }})
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      # (the builds' own clang on Windows; the system's compiler elsewhere)
+      - if: matrix.system == 'windows'
+        uses: ./.github/actions/windows-toolchain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q pytest
+      - name: The maker and the sender
+        run: python -m pytest -q -rs --durations=5 tools/test_vita_maps_maker.py

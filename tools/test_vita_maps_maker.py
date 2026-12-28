@@ -135,6 +135,11 @@ static int copy(char const *result_path)
 	{
 		fprintf(stderr, "the level's tags could not be read\n");
 		fflush(stderr);
+#ifdef _WIN32
+		/* (no window asking what to do about it: a test machine has no one to answer) */
+		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+		_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
 		abort();
 	}
 	if (!strcmp(level, "broken"))
