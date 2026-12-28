@@ -1262,6 +1262,32 @@ static boolean install_update_begin(struct widget_instance *widget)
 }
 #endif
 
+#ifdef HALO_CONSOLE_PORT_SCREENS
+/* the port's own screen for a row, by the row's name (0: not now) */
+int console_port_screen(char const *row);
+
+/* such a row's name starts with this (the Chupathingy menus' A goes to the
+list, which tells its rows by name: settings_accept) */
+#define PORT_SCREEN_ROW "op_port_screen_"
+
+/* "port console screen" (A on a row that opens one of the port's screens:
+halo_console_features.h): the screen's changes written first, as the port
+may start the game again for its screen */
+static boolean port_screen_begin(struct widget_instance *widget)
+{
+	if (!main_menu_is_active() || global_network_game_server_get() || global_network_game_client_get())
+	{
+		platform_log("menus: %s: the port's screens open from the main menu only, with no network game", widget->name);
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return TRUE;
+	}
+	settings_each(screen_of(widget), setting_changed_save);
+	platform_log("menus: %s: the port's screen", widget->name);
+	ui_play_audio_feedback_sound(console_port_screen(widget->name) ? SOUND_FORWARD : SOUND_ERROR);
+	return TRUE;
+}
+#endif
+
 /* "port settings help": the line of the row chosen (by its label's string:
 the buttons' is the first); Network Setup's as its own text, and INSTALL
 UPDATE's how its install goes */
@@ -1744,6 +1770,10 @@ static boolean settings_accept(struct widget_instance *list, boolean *widget_del
 #ifdef HALO_CONSOLE_PORT_UPDATER
 	if (list->focused_child && !strcmp(list->focused_child->name, "op_check_update"))
 		return check_update_begin();
+#endif
+#ifdef HALO_CONSOLE_PORT_SCREENS
+	if (list->focused_child && !strncmp(list->focused_child->name, PORT_SCREEN_ROW, sizeof(PORT_SCREEN_ROW) - 1))
+		return port_screen_begin(list->focused_child);
 #endif
 	settings_each(screen_of(list), setting_changed_save);
 	platform_display_apply();
@@ -7471,6 +7501,12 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port update check"))
 		{
 			return check_update_begin();
+		}
+#endif
+#ifdef HALO_CONSOLE_PORT_SCREENS
+		else if (!strcmp(name, "port console screen"))
+		{
+			return port_screen_begin(widget);
 		}
 #endif
 		else if (!strcmp(name, "port controls init"))

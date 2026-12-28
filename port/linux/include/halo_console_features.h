@@ -453,6 +453,14 @@ HALO_CONSOLE_PORT_UPDATER
 	updater_install_amount, and console_updater_check_line, the help
 	line of CHECK NOW, a row its menu files add: menu_functions.c). An
 	update it has downloaded starts when the game is next started
+HALO_CONSOLE_PORT_SCREENS
+	a console whose port has screens of its own that the settings open (the
+	Vita's YOUR GAMES and COPY OLD SAVES, its first start's screens shown
+	again): its menu files add rows named op_port_screen_<screen> that run
+	"port console screen" (menu_functions.c), which saves the screen's
+	changes and hands the row's name to the port's console_port_screen; 0
+	from it is the menus' error sound. Only at the main menu with no
+	network game, as the port may start the game again to show its screen
 HALO_PORT_UPDATE_SCRIPT, HALO_PORT_UPDATE_RESTART_EXIT_CODE
 	the launch script an update replaces with the game, and the code the
 	game exits with after an update for that script to start the new
