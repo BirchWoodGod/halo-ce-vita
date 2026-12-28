@@ -641,6 +641,67 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 	return c >= cosf(cone) && !(radius > 0.0f && d > radius) ? d : 1.0e30f;
 }
 
+/* Halo 3's score of an object a player could act on: the squared distance from the player's camera to the object's
+bounding centre; within 1 wu, an object inside 20 degrees of the aim scores less, down to nothing dead on the aim */
+static real h3_action_aim_score(long unit_index, long object_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct object_datum *object = object_get(object_index);
+	real_point3d camera;
+	real_vector3d to;
+	real distance, score, facing;
+
+	unit_get_camera_position(unit_index, &camera);
+	to.i = object->object.bounding_sphere_center.x - camera.x;
+	to.j = object->object.bounding_sphere_center.y - camera.y;
+	to.k = object->object.bounding_sphere_center.z - camera.z;
+	distance = magnitude3d(&to);
+	score = distance * distance;
+	if (distance > 0.0f && distance < 1.0f)
+	{
+		facing = (to.i * unit->unit.aiming_vector.i + to.j * unit->unit.aiming_vector.j + to.k * unit->unit.aiming_vector.k) / distance;
+		if (facing > 0.93969262f)
+			score *= 1.0f - (facing - 0.93969262f) * 16.5817184f;
+	}
+	return score;
+}
+
+/* (players.c's player_set_action_result) two vehicles each offer a player a seat of the same kind - two Warthogs parked
+door to door: on a Halo 3 level the one with the lower score above wins; the engine's own rule (the vehicle whose origin is
+nearer the player's feet) elsewhere. *nearer: whether the new vehicle takes the place of the current one. FALSE: not a
+Halo 3 level, *nearer untouched. HALO_H3_SEAT_AIM_SCORE=0: the engine's rule */
+boolean h3_gameplay_seat_vehicle_nearer(long unit_index, long new_vehicle_index, long current_vehicle_index, boolean *nearer)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_AIM_SCORE") && !atoi(getenv("HALO_H3_SEAT_AIM_SCORE"));
+	if (off || !h3_gameplay_boarding_level_any() || !object_try_and_get(unit_index) || !object_try_and_get(new_vehicle_index) ||
+		!object_try_and_get(current_vehicle_index))
+		return FALSE;
+	*nearer = h3_action_aim_score(unit_index, new_vehicle_index) < h3_action_aim_score(unit_index, current_vehicle_index);
+	{
+		/* (HALO_H3_SEAT_LOG=2: the two scores, once a second) */
+		static long last = -1000;
+
+		if (HALO_ENV_TICK("HALO_H3_SEAT_LOG") && atoi(HALO_ENV_TICK("HALO_H3_SEAT_LOG")) >= 2 && game_time_get() - last >= 30)
+		{
+			struct unit_datum *unit = unit_get(unit_index);
+			real_point3d camera;
+
+			last = game_time_get();
+			unit_get_camera_position(unit_index, &camera);
+			platform_log("h3 seats: two vehicles offer a seat: %lx scores %.3f (%.2f from the camera), %lx scores %.3f (%.2f); aim %.2f %.2f %.2f: %s",
+				(unsigned long)new_vehicle_index, h3_action_aim_score(unit_index, new_vehicle_index),
+				distance3d(&camera, &object_get(new_vehicle_index)->object.bounding_sphere_center), (unsigned long)current_vehicle_index,
+				h3_action_aim_score(unit_index, current_vehicle_index),
+				distance3d(&camera, &object_get(current_vehicle_index)->object.bounding_sphere_center), unit->unit.aiming_vector.i,
+				unit->unit.aiming_vector.j, unit->unit.aiming_vector.k, *nearer ? "the first" : "the second");
+		}
+	}
+	return TRUE;
+}
+
 /* (the play harness) where a walker stands to take a Halo 3 seat: its entry marker moved half its entry radius
 along the marker's forward - inside its radius and its cone. FALSE: not a Halo 3 seat with its marker (the engine's entrance) */
 boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const *seat, real_point3d *at)
