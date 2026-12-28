@@ -2383,6 +2383,34 @@ static BOOL visibility_results_buffered(void)
 }
 #endif
 
+#ifndef HALO_GL_ES
+/* whether Mesa's renderer string names Intel graphics older than Gen12
+(Tiger Lake): "Mesa Intel(R) UHD Graphics 630 (CFL GT2)", Mesa's own short
+names for the chips, Gen7 (Ivy Bridge) to Gen11 (Ice Lake). Anything else
+(Gen12 and newer, or a name this list does not know) counts as Gen12 */
+static BOOL intel_before_gen12(const char *renderer)
+{
+	static const char *const older[] =
+	{
+		"IVB", "BYT", "HSW", "BDW", "CHV", "SKL", "BXT", "APL", "KBL", "AML", "GLK", "CFL", "WHL", "CML", "ICL",
+		"EHL", "JSL"
+	};
+	const char *name = renderer ? strrchr(renderer, '(') : NULL;
+	size_t length, index;
+
+	if (!name)
+		return FALSE;
+	name++;
+	length = strcspn(name, " -)");
+	for (index = 0; index < sizeof(older) / sizeof(older[0]); index++)
+	{
+		if (strlen(older[index]) == length && !strncmp(name, older[index], length))
+			return TRUE;
+	}
+	return FALSE;
+}
+#endif
+
 static void gl_initialize(void)
 {
 	GLint major = 0, minor = 0;
@@ -2552,12 +2580,14 @@ static void gl_initialize(void)
 		const char *renderer = (const char *)glGetString(GL_RENDERER);
 
 		if (every < 0)
-			every = renderer && strstr(renderer, "Mesa Intel") ? 3 : 0;
+			every = renderer && strstr(renderer, "Mesa Intel") && !intel_before_gen12(renderer) ? 3 : 0;
 		if (every > 0 && glMemoryBarrier)
 		{
 			device.flush_every = (unsigned long)every;
 			platform_log("GPU: a pipeline flush every %ld draws", every);
 		}
+		else if (!every && renderer && strstr(renderer, "Mesa Intel") && config_integer("debug.gpu_flush_draws") < 0)
+			platform_log("GPU: no pipeline flush: %s is older than the Intel graphics that hung (draw_flush)", renderer);
 #ifdef XGPU_GL_LEGACY_AT_RUN_TIME
 		else if (every > 0)
 			platform_log("GPU: no glMemoryBarrier (OpenGL 4.2) in this context: the pipeline flush every %ld draws is unavailable", every);
@@ -5343,7 +5373,13 @@ and the reset that follows takes the desktop's other programs with it.
 Intel's workaround for a hang of this kind on their DG2 graphics
 (Wa_16014538804) is a flush at least every 3 draws, which Mesa does not
 apply to the others. A memory barrier is one (and only that: nothing
-here writes images). (OpenGL 4.2's: macOS's 4.1 has none, and needs none.) */
+here writes images). (OpenGL 4.2's: macOS's 4.1 has none, and needs none.)
+The hang that added it was most likely on Raptor Lake's graphics, Gen12
+as DG2 is (the frame cap's note in sdl_platform.c, frame_interval_ns, was
+written the same night for a hang of the same kind there); none was seen
+on older graphics. By default the flush is for Gen12 and newer, and for
+any Intel graphics intel_before_gen12 does not know, not for the older
+ones it names. */
 static void draw_flush(void)
 {
 #ifndef HALO_GL_ES
