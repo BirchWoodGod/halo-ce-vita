@@ -1012,11 +1012,11 @@ static unsigned long raw_find(struct h3m_raw const *raw, unsigned long group, ch
 			continue;
 		if (name)
 		{
-			if (i >= raw->name_count || raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+			if (i >= raw->name_count || raw->names_index > raw->debug_size || raw->debug_size - raw->names_index < 4 * (unsigned long)i + 4)
 				continue;
 			at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
 			/* (the name and its end: within the debug section) */
-			if (at + strlen(name) + 1 > raw->debug_size || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
+			if (at >= raw->debug_size || strlen(name) + 1 > raw->debug_size - at || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
 				continue;
 		}
 		return raw_v2f(raw, be32(raw->tags + 8 * i + 4));
