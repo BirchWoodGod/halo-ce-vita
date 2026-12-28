@@ -397,8 +397,8 @@ static char const *const port_function_names[] =
 	"port controls init", "port controls defaults", "port controls accept", "port controls closed",
 	/* (SETUP: menu_functions.c) */
 	"port setup open",
-	/* (Network Setup's INSTALL UPDATE: menu_functions.c; then a console port's CHECK NOW, halo_port_features.h) */
-	"port update install", HALO_PORT_UPDATER_FUNCTION_NAMES
+	/* (Network Setup's INSTALL UPDATE: menu_functions.c; then a console port's own rows' functions, halo_port_features.h) */
+	"port update install", HALO_PORT_UPDATER_FUNCTION_NAMES HALO_PORT_SCREEN_FUNCTION_NAMES
 };
 
 /* the PC version's game data functions that the Xbox's have not, from
