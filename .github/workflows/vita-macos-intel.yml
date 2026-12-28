@@ -21,23 +21,25 @@ env:
   BUILD_DEBUG: "false"
   CACHE_RESTORE: "true"
   CACHE_SAVE: "false"
-  CI_COMPILER_LAUNCHER: ccache
-  CCACHE_DIR: ${{ github.workspace }}/.ccache
-  CCACHE_BASEDIR: ${{ github.workspace }}
-  CCACHE_MAXSIZE: 1G
 
 jobs:
   macos:
     runs-on: macos-15-intel
     timeout-minutes: 150
     steps:
+      # (not Homebrew, which builds ccache and all it needs from source on an
+      # Intel Mac, past the step's ten minutes: ninja's own release, no ccache)
       - name: Install the toolchain
         timeout-minutes: 10
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-        run: brew install ninja ccache
+        run: |
+          if ! command -v ninja > /dev/null; then
+            curl -fsSL -o "$RUNNER_TEMP/ninja.zip" https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-mac.zip
+            shasum -a 256 "$RUNNER_TEMP/ninja.zip"
+            mkdir -p "$RUNNER_TEMP/tools"
+            unzip -q "$RUNNER_TEMP/ninja.zip" -d "$RUNNER_TEMP/tools"
+            echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          fi
+          sw_vers; uname -m; clang --version | head -n 1
       - uses: actions/checkout@v4
       - uses: ./.github/actions/caches
         with:
