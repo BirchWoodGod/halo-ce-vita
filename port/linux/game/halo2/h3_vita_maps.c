@@ -50,6 +50,9 @@ with no window and no sound, offline. The exit status: 0 every level made, 1 som
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 /* (the computer's own paths: this unit's fopen and remove are not the modes' Xbox paths, h2_port.h) */
 #undef fopen
@@ -447,6 +450,10 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 		dup2(channel[1], 1);
 		dup2(channel[1], 2);
 		close(channel[1]);
+#ifdef __linux__
+		/* (a maker stopped from Setup takes its copy with it: none is left writing into a folder the next make uses) */
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
 		snprintf(test, sizeof(test), "host:%s:slayer", level);
 		if (!strcmp(title, "halo2"))
 		{

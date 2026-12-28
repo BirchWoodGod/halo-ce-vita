@@ -809,6 +809,12 @@ port/linux/src/update_manifest.c                                    services    
 port/linux/src/update_signature.c                                   services          platform
 port/linux/src/updater.c                                            services          platform        version not-server
 port/linux/src/va_loader/va_loader.c                                services          va-loader
+port/linux/src/vita_wizard.c                                        modes/halo2       platform        not-server
+port/linux/src/vita_wizard_flow.c                                   modes/halo2       platform        not-server
+port/linux/src/vita_wizard_linux.c                                  modes/halo2       platform        not-server
+port/linux/src/vita_wizard_net.c                                    modes/halo2       platform        not-server
+port/linux/src/vita_wizard_page.c                                   ui                platform        not-server
+port/linux/src/vita_wizard_text.c                                   modes/halo2       platform        not-server
 port/linux/src/voice.c                                              delta             platform        voice not-server
 port/linux/src/voice_jitter.c                                       delta             platform
 port/linux/src/vrr.c                                                render            platform
@@ -832,6 +838,7 @@ port/linux/src/xnet.c                                               online-core 
 # port/macos/src
 port/macos/src/macos_discord.c                                      platform/macos    macos
 port/macos/src/macos_video.c                                        platform/macos    macos
+port/macos/src/macos_vita_wizard.c                                  platform/macos    macos
 
 # port/unix/src
 port/unix/src/unix_host.c                                           platform/unix     unix
@@ -850,6 +857,7 @@ port/windows/src/win32_steam_bridge.c                               platform/win
 port/windows/src/win32_steam_workshop.c                             platform/windows  windows         win32
 port/windows/src/win32_update.c                                     platform/windows  windows         win32
 port/windows/src/win32_upnp.c                                       platform/windows  windows         win32 upnp
+port/windows/src/win32_vita_wizard.c                                platform/windows  windows         win32
 port/windows/src/win32_window.c                                     platform/windows  windows         win32
 port/windows/src/windows_crt.c                                      platform/windows  windows
 
