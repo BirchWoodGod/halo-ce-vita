@@ -62,6 +62,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cseries.h"
 #include "cseries_windows.h"
 #include "h3_level.h"
+#include "h2_make_state.h"
 #include "h3_coop.h"
 #include "h3_cache.h"
 #include "h3_x360.h"
@@ -3427,6 +3428,9 @@ enum { H3_MAXIMUM_WATERS = 8 };
 
 static struct h3_level_water h3_waters[H3_MAXIMUM_WATERS];
 static long h3_water_count;
+/* (a dedicated server's kept level brings them back; its load makes them the game's as the make does) */
+H2_MAKE_STATE(h3_waters);
+H2_MAKE_STATE(h3_water_count);
 
 #include "h3_level_parts_state.inc"
 
@@ -13718,6 +13722,7 @@ static struct
 		unsigned char header[CACHE_HEADER_SIZE];
 	} next;
 	unsigned char in_place_header[24];  /* the BSP made in place: its header as made, checked at its read */
+	unsigned long tags_room;        /* (the kept level's: h3_level_direct_keep_save) the room the tags were made in */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
 
 /* (the desktop's 32-bit build) the virtual file's large ranges - the made
@@ -27931,6 +27936,8 @@ static struct { boolean known; float place[3]; } h3_ctf_stand_parents[2];
 Flag - ([1]): a flag placement says which games it is for (every game, symmetric games only, asymmetric games only).
 own: the asymmetric one is a placement for asymmetric games only */
 static struct { boolean known[2], own; float place[2][3]; } h3_ctf_stand_places[2];
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3_ctf_stand_places);
 
 boolean h3_level_ctf_stand_place(short team, boolean asymmetric, float place[3], boolean *own)
 {
@@ -28484,6 +28491,9 @@ H3_ALIGN static short netgame_key(struct netgame *ng, struct h3_sandbox const *s
 forward and up as placed -, for h3_gameplay.c's parked hold */
 static float h3_level_tilted[32][9];
 static long h3_level_tilted_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3_level_tilted);
+H2_MAKE_STATE(h3_level_tilted_count);
 
 long h3_level_tilted_placements(float const (**placements)[9])
 {
@@ -32356,6 +32366,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	qsort(direct.ranges, (size_t)direct.range_count, sizeof(*direct.ranges), direct_range_compare);
 	memcpy(direct.header, made_header, CACHE_HEADER_SIZE);
 	memcpy(header, made_header, CACHE_HEADER_SIZE);
+	direct.tags_room = room;
 	direct.made = TRUE;
 	pthread_mutex_unlock(&direct.lock);
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
@@ -32671,6 +32682,374 @@ H3_ALIGN void h3_level_direct_unload_named(char const *name)
 		parts_clear();
 	}
 	pthread_mutex_unlock(&direct.lock);
+}
+
+/* ---------- a direct level kept (a dedicated server's: h2_level_keep.h)
+
+What a multiplayer level is once made: its tags in the tag cache (and the
+BSP made in place after them), its header, and its virtual file's ranges -
+the bytes kept in memory or in the spill, the kit pack's places, the BSP's
+place in the tag cache. A native bitmap's range is a dedicated server's
+zeros (h3_level_direct_read): none is kept. A level made in parts (a
+mission) is not kept */
+#include "h2_level_keep.h"
+
+enum
+{
+	KEEP_RANGE_SIZE = 32,
+	KEEP_PART_TAGS = H2_LEVEL_KEEP_PART('t', 'a', 'g', 's'),
+	KEEP_PART_RANGES = H2_LEVEL_KEEP_PART('r', 'a', 'n', 'g'),
+	KEEP_PART_RANGE_BYTES = H2_LEVEL_KEEP_PART('r', 'd', 'a', 't'),
+	KEEP_PART_DIRECT = H2_LEVEL_KEEP_PART('d', 'i', 'r', 'h'),
+	/* (the tag cache's fill below this, 0xCD: halo2_mode.c's H3_TAG_CACHE_FILLED_SIZE) */
+	KEEP_FILLED_SIZE = 0x6000000
+};
+
+int h3_level_direct_keep_inputs(char const *name, unsigned char const *tags, char *maps_directory,
+	unsigned long maps_directory_size, unsigned long long *link, unsigned long *words, int words_room)
+{
+	int n = 0;
+
+	pthread_mutex_lock(&direct.lock);
+	if (direct.next.prepared && name && !strcasecmp(direct.next.name, name))
+		snprintf(maps_directory, maps_directory_size, "%s", direct.next.maps_directory);
+	else if (direct.prepared && name && !strcasecmp(direct.name, name))
+		snprintf(maps_directory, maps_directory_size, "%s", direct.maps_directory);
+	else
+		maps_directory[0] = 0;
+	pthread_mutex_unlock(&direct.lock);
+	*link = (unsigned long long)H2_XA(tags);
+	if (!maps_directory[0] || words_room < 12)
+		return 0;
+	words[n++] = H3_LEVEL_MAKE_VERSION;
+	words[n++] = H3_CACHE_VERSION;
+	words[n++] = H3X_VERSION;
+	words[n++] = H2_LEVEL_BUILDER_VERSION;
+	words[n++] = H2_MATERIALS_BUILDER_VERSION;
+	words[n++] = SCENE_PACK_BUILDER_VERSION;
+	words[n++] = h2_lighting_build_key();
+	words[n++] = h2_map_source_headless() ? 1 : 0;
+	{
+		int config_boolean(char const *name);
+
+		words[n++] = config_boolean("game.forge") ? 1 : 0;
+	}
+	return n;
+}
+
+/* (a kept level's) the structure BSPs' clusters' bounds the make read -
+the game asks which BSP holds a point, h3_level_point_bsp: their count,
+the made one, its mask; then each BSP's address, order, count and bounds */
+#define KEEP_PART_CLUSTERS H2_LEVEL_KEEP_PART('l', 'c', 'l', 'u')
+
+static int level_clusters_keep_save(struct h2_level_keep_writer *writer)
+{
+	unsigned char words[16];
+	long i;
+	int ok;
+
+	write32(words, (unsigned long)level_clusters.count);
+	write32(words + 4, (unsigned long)level_clusters.made);
+	write32(words + 8, level_clusters.mask);
+	write32(words + 12, 0);
+	ok = h2_level_keep_part_open(writer, KEEP_PART_CLUSTERS) && h2_level_keep_part_add(writer, words, sizeof(words));
+	for (i = 0; ok && i < level_clusters.count; i++)
+	{
+		struct bsp_clusters const *b = &level_clusters.bsps[i];
+
+		write32(words, b->sbsp);
+		write32(words + 4, (unsigned long)b->order);
+		write32(words + 8, (unsigned long)b->count);
+		write32(words + 12, 0);
+		ok = h2_level_keep_part_add(writer, words, sizeof(words)) &&
+			(!b->count || h2_level_keep_part_add(writer, b->bounds, sizeof(float) * 6 * (unsigned long long)b->count));
+	}
+	return ok && h2_level_keep_part_close(writer);
+}
+
+/* (the part checked whole before the clusters change: FALSE, none kept -
+the level is made again) */
+static int level_clusters_keep_load(struct h2_level_keep_reader const *reader)
+{
+	unsigned long long size, at = 16;
+	unsigned char const *p = h2_level_keep_part_find(reader, KEEP_PART_CLUSTERS, &size);
+	long count, i;
+
+	if (!p || size < 16 || (count = (long)read32(p)) < 0 || count > 32)
+		return FALSE;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long n;
+
+		if (size - at < 16)
+			return FALSE;
+		n = read32(p + at + 8);
+		at += 16;
+		if (n > (size - at) / (sizeof(float) * 6))
+			return FALSE;
+		at += sizeof(float) * 6 * (unsigned long long)n;
+	}
+	if (at != size)
+		return FALSE;
+	level_clusters_free();
+	for (i = 0, at = 16; i < count; i++)
+	{
+		struct bsp_clusters *b = &level_clusters.bsps[level_clusters.count];
+		unsigned long n = read32(p + at + 8);
+
+		b->sbsp = read32(p + at);
+		b->order = (long)read32(p + at + 4);
+		b->count = 0;
+		b->bounds = n ? malloc(sizeof(float) * 6 * (size_t)n) : NULL;
+		at += 16;
+		if (n && !b->bounds)
+		{
+			level_clusters_free();
+			return FALSE;
+		}
+		if (n)
+			memcpy(b->bounds, p + at, sizeof(float) * 6 * (size_t)n);
+		b->count = (long)n;
+		at += sizeof(float) * 6 * (unsigned long long)n;
+		level_clusters.count++;
+	}
+	level_clusters.made = (long)read32(p + 4);
+	level_clusters.mask = read32(p + 8);
+	return TRUE;
+}
+
+int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char const *tags, unsigned long written)
+{
+	unsigned char words[KEEP_RANGE_SIZE], *bounce = NULL;
+	unsigned long extent = written, end;
+	long k;
+	int ok;
+
+	pthread_mutex_lock(&direct.lock);
+	if (!direct.made || parts.on || make_part.active)
+	{
+		pthread_mutex_unlock(&direct.lock);
+		return FALSE;
+	}
+	/* (and anything written past what the make said, in the fill's 0xCD) */
+	end = direct.tags_room < KEEP_FILLED_SIZE ? direct.tags_room : KEEP_FILLED_SIZE;
+	while (end > extent && tags[end - 1] == 0xCD)
+		end--;
+	if (end > extent)
+	{
+		platform_log("h3 level: %s: the make wrote %lu bytes past the %lu it said: kept", direct.name, end - extent, extent);
+		extent = end;
+	}
+	ok = h2_level_keep_part(writer, KEEP_PART_TAGS, tags, extent);
+	memset(words, 0, sizeof(words));
+	write32(words, direct.end);
+	write32(words + 4, extent);
+	write32(words + 8, h3_odst ? 1 : 0);
+	ok = ok && h2_level_keep_part(writer, KEEP_PART_DIRECT, words, sizeof(words));
+	ok = ok && h2_level_keep_part(writer, H2_LEVEL_KEEP_PART('i', 'p', 'l', 'h'), direct.in_place_header,
+		sizeof(direct.in_place_header));
+	ok = ok && level_clusters_keep_save(writer);
+	ok = ok && h2_level_keep_part_open(writer, KEEP_PART_RANGES);
+	for (k = 0; ok && k < direct.range_count; k++)
+	{
+		struct direct_range const *r = &direct.ranges[k];
+		short kind = r->kind == _direct_range_kept || r->kind == _direct_range_spilled ? _direct_range_memory : r->kind;
+
+		if (r->kind == _direct_range_native_bitmap)
+		{
+			/* (a dedicated server's zeros: h3_level_direct_read) */
+			if (!h2_map_source_headless())
+				ok = FALSE;
+			continue;
+		}
+		if (r->kind == _direct_range_in_place && (r->memory < tags || r->memory + r->size > tags + extent))
+		{
+			ok = FALSE;
+			break;
+		}
+		memset(words, 0, sizeof(words));
+		write32(words, r->offset);
+		write32(words + 4, r->size);
+		write32(words + 8, (unsigned long)kind);
+		write32(words + 12, r->kind == _direct_range_in_place ? (unsigned long)(r->memory - tags) : r->pack_offset);
+		ok = h2_level_keep_part_add(writer, words, sizeof(words));
+	}
+	ok = ok && h2_level_keep_part_close(writer);
+	ok = ok && h2_level_keep_part_open(writer, KEEP_PART_RANGE_BYTES);
+	for (k = 0; ok && k < direct.range_count; k++)
+	{
+		struct direct_range const *r = &direct.ranges[k];
+
+		if (r->kind == _direct_range_memory || r->kind == _direct_range_kept)
+			ok = h2_level_keep_part_add(writer, r->memory, r->size);
+		else if (r->kind == _direct_range_spilled)
+		{
+			unsigned long at;
+
+			if (!bounce && !(bounce = malloc(0x100000)))
+				ok = FALSE;
+			for (at = 0; ok && at < r->size; at += 0x100000)
+			{
+				unsigned long n = r->size - at < 0x100000 ? r->size - at : 0x100000;
+
+				ok = spill_read(r->pack_offset, at, n, bounce) && h2_level_keep_part_add(writer, bounce, n);
+			}
+		}
+	}
+	ok = ok && h2_level_keep_part_close(writer);
+	pthread_mutex_unlock(&direct.lock);
+	free(bounce);
+	return ok;
+}
+
+int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char const *name, unsigned char *tags,
+	unsigned long room, void *header)
+{
+	unsigned long long head_size, tags_size, ranges_size, bytes_size, direct_size, in_place_size;
+	unsigned char const *head = h2_level_keep_part_find(reader, H2_LEVEL_KEEP_PART('h', 'e', 'a', 'd'), &head_size);
+	unsigned char const *made = h2_level_keep_part_find(reader, KEEP_PART_TAGS, &tags_size);
+	unsigned char const *table = h2_level_keep_part_find(reader, KEEP_PART_RANGES, &ranges_size);
+	unsigned char const *bytes = h2_level_keep_part_find(reader, KEEP_PART_RANGE_BYTES, &bytes_size);
+	unsigned char const *words = h2_level_keep_part_find(reader, KEEP_PART_DIRECT, &direct_size);
+	unsigned char const *in_place = h2_level_keep_part_find(reader, H2_LEVEL_KEEP_PART('i', 'p', 'l', 'h'), &in_place_size);
+	struct direct_range *ranges = NULL;
+	long count, k;
+	unsigned long long at = 0;
+	struct scene_pack_info info;
+	FILE *pack = NULL;
+
+	if (!head || head_size != CACHE_HEADER_SIZE || !made || tags_size > room || !table || ranges_size % KEEP_RANGE_SIZE ||
+		!words || direct_size != KEEP_RANGE_SIZE || !in_place || in_place_size != sizeof(direct.in_place_header) || !name)
+	{
+		return FALSE;
+	}
+	/* (the BSPs' clusters first: a kept level without them is made again) */
+	if (!level_clusters_keep_load(reader))
+		return FALSE;
+	/* (prepared while another level was up: that one let go now, as its make would - h3_level_direct_make) */
+	pthread_mutex_lock(&direct.lock);
+	if (direct.next.prepared && !strcasecmp(direct.next.name, name) && (!direct.prepared || strcasecmp(direct.name, name)))
+	{
+		direct_ranges_free();
+		direct.made = FALSE;
+		memcpy(direct.header, direct.next.header, CACHE_HEADER_SIZE);
+		snprintf(direct.name, sizeof(direct.name), "%s", direct.next.name);
+		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", direct.next.maps_directory);
+		direct.prepared = TRUE;
+		direct.next.prepared = FALSE;
+	}
+	k = direct.prepared && !strcasecmp(direct.name, name);
+	pthread_mutex_unlock(&direct.lock);
+	if (!k)
+		return FALSE;
+	/* (everything had first, so that nothing is half in place) */
+	count = (long)(ranges_size / KEEP_RANGE_SIZE);
+	ranges = count ? realloc(NULL, (size_t)count * sizeof(*ranges)) : NULL;
+	if (count && !ranges)
+		return FALSE;
+	for (k = 0; k < count; k++)
+	{
+		unsigned char const *w = table + (unsigned long long)k * KEEP_RANGE_SIZE;
+		struct direct_range *r = &ranges[k];
+
+		r->offset = read32(w);
+		r->size = read32(w + 4);
+		r->kind = (short)read32(w + 8);
+		r->pack_offset = read32(w + 12);
+		r->memory = NULL;
+		if (r->kind == _direct_range_memory)
+		{
+			long page;
+
+			if (at + r->size > bytes_size)
+				break;
+			/* (a large one to the spill again, as its make put it) */
+			if ((page = spill_write(bytes + at, r->size)) >= 0)
+			{
+				r->kind = _direct_range_spilled;
+				r->pack_offset = (unsigned long)page;
+			}
+			else if ((r->memory = malloc(r->size)) != NULL)
+				memcpy(r->memory, bytes + at, r->size);
+			else
+				break;
+			at += r->size;
+		}
+		else if (r->kind == _direct_range_in_place)
+		{
+			if (r->pack_offset > tags_size || r->size > tags_size - r->pack_offset)
+				break;
+			r->memory = tags + r->pack_offset;
+			r->pack_offset = 0;
+		}
+		else if (r->kind != _direct_range_pack)
+			break;
+	}
+	if (k == count && at == bytes_size)
+	{
+		h2_level_kit_pack_open(&info, &pack);
+	}
+	if (!pack)
+	{
+		while (--k >= 0)
+		{
+			if (ranges[k].kind == _direct_range_memory)
+				free(ranges[k].memory);
+			else if (ranges[k].kind == _direct_range_spilled)
+				spill_release(ranges[k].pack_offset, ranges[k].size);
+		}
+		free(ranges);
+		return FALSE;
+	}
+	pthread_mutex_lock(&direct.lock);
+	direct_ranges_free();
+	direct.ranges = ranges;
+	direct.range_count = direct.range_capacity = count;
+	direct.end = read32(words);
+	direct.kept_bytes = 0;
+	direct.spilled_bytes = 0;
+	for (k = 0; k < count; k++)
+	{
+		if (ranges[k].kind == _direct_range_memory)
+			direct.kept_bytes += ranges[k].size;
+		else if (ranges[k].kind == _direct_range_spilled)
+			direct.spilled_bytes += ranges[k].size;
+	}
+	direct.pack = pack;
+	direct.tags_room = room;
+	memcpy(direct.in_place_header, in_place, sizeof(direct.in_place_header));
+	memcpy(direct.header, head, CACHE_HEADER_SIZE);
+	memcpy(tags, made, (size_t)tags_size);
+	direct_written_note((unsigned long)tags_size);
+	h3_odst = read32(words + 8) ? TRUE : FALSE;
+	direct.made = TRUE;
+	memcpy(header, direct.header, CACHE_HEADER_SIZE);
+	pthread_mutex_unlock(&direct.lock);
+	/* (what the make staged - put back with the kept level, h2_make_state.h -
+	the game's now, as at the make's end: its water, its water volumes and
+	soft ceilings) */
+	{
+		void h3_soft_ceilings_commit(void);
+
+		/* (the light under objects and the water's coordinate map, for drawing alone, let go: a kept level's
+		server draws nothing) */
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+		free(object_lightprobe.lightprobe_slices);
+		free(object_lightprobe.intensity_slices);
+		object_lightprobe.lightprobe_slices = object_lightprobe.intensity_slices = NULL;
+#endif
+		free(h3_water_coordinates);
+		h3_water_coordinates = NULL;
+		h3_water_coordinates_side = 0;
+		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
+		h3_water_count_live = h3_water_count;
+		h3_water_commit();
+		h3_soft_ceilings_commit();
+	}
+	platform_log("h3 level: %s: the kept level in place: tags %lu KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in "
+		"memory, %lu KB in the spill", name, (unsigned long)(tags_size / 1024), direct.end / 1024, direct.range_count,
+		direct.kept_bytes / 1024, direct.spilled_bytes / 1024);
+	return TRUE;
 }
 
 boolean h3_level_direct_loaded(void)

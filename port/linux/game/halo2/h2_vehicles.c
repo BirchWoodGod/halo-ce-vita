@@ -4357,6 +4357,9 @@ unused[7] UNIT_SEAT_H3_ENTRY_MAGIC; read by h3_gameplay.c's h3_gameplay_seat_can
 struct h3_seat_entry { char marker[32]; float cone, radius, place[3], forward[3]; };
 static struct h3_seat_entry h3_seat_entries[64];
 static long h3_seat_entry_count;
+/* (a dedicated server's kept level brings them back: h2_make_state.h) */
+H2_MAKE_STATE(h3_seat_entries);
+H2_MAKE_STATE(h3_seat_entry_count);
 
 static long h3_seat_entry_register(char const *marker, float cone, float radius, float const *place, float const *forward)
 {

@@ -58,6 +58,7 @@ player-physics biped wading is slowed by its depth over its standing height
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "h2_make_state.h"
 
 void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
@@ -103,6 +104,14 @@ static struct h3_water_density h3_water_density_staged[H3_WATER_DENSITIES], h3_w
 static long h3_water_density_staged_count, h3_water_density_live_count;
 static float h3_water_flotation_staged[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f }, h3_water_flotation_live[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f };
 static float h3_water_drag_staged[3] = { 0.5f, 2.0f, 1.65f }, h3_water_drag_live[3] = { 0.5f, 2.0f, 1.65f };
+/* (what a level's make stages: a dedicated server's kept level brings it
+back, and its load commits it as the make does - h2_make_state.h) */
+H2_MAKE_STATE(h3_water_staged);
+H2_MAKE_STATE(h3_water_staged_count);
+H2_MAKE_STATE(h3_water_density_staged);
+H2_MAKE_STATE(h3_water_density_staged_count);
+H2_MAKE_STATE(h3_water_flotation_staged);
+H2_MAKE_STATE(h3_water_drag_staged);
 
 struct h3_water_vehicle
 {
@@ -223,6 +232,10 @@ static struct
 static float h3_water_pattern_staged[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
 static float h3_water_pattern_live[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
 static long h3_water_pattern_staged_slices, h3_water_pattern_live_slices;
+H2_MAKE_STATE(h3_water_splash_staged);
+H2_MAKE_STATE(h3_water_splash_staged_valid);
+H2_MAKE_STATE(h3_water_pattern_staged);
+H2_MAKE_STATE(h3_water_pattern_staged_slices);
 
 static float h3_water_random(void)
 {

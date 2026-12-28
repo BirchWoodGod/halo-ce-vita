@@ -388,6 +388,7 @@ port/linux/game/halo2/h2_item_physics.c                             modes/halo2 
 port/linux/game/halo2/h2_jolt_hull.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_jolt_ragdoll.c                             modes/halo2       halo2
 port/linux/game/halo2/h2_level.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_level_keep.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_lighting.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_load_tags.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_loading.c                                  modes/halo2       halo2

@@ -395,6 +395,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -629,7 +630,7 @@ boolean halo2_mode_direct_make(
 	unsigned long held = 0, peak = 0;
 	char file[64];
 	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
-	boolean made;
+	boolean made, kept;
 
 	if (!name)
 	{
@@ -651,20 +652,40 @@ boolean halo2_mode_direct_make(
 			halo2_mode_map_path(map_name, path, sizeof(path));
 		}
 	}
-	made = halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
-		h2_level_direct_make(name, tags, room, header, why, why_size);
-#ifdef HALO_PORT_H3_WHOLE_LEVELS
-	/* (how far the make wrote, made or not: the tag cache's next fill clears that much) */
-	if (halo3_mode_active())
+	/* (a dedicated server: the level it made before and kept, if it is
+	still what a make would make - h2_level_keep.h; else made, and kept) */
 	{
-		unsigned long written = h3_level_direct_written_take();
+		char before[80];
 
-		if (written > room)
-			written = room;
-		if (written > h3_tag_cache_written)
-			h3_tag_cache_written = written;
+		/* (a test's: the program's memory before and after, tools/level_keep_audit.py) */
+		snprintf(before, sizeof(before), "pre-%s", name);
+		h2_level_keep_audit(before);
 	}
+	kept = h2_level_keep_take(halo3_mode_active() ? 3 : 2, name, tags, room, header);
+	made = kept || (halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
+		h2_level_direct_make(name, tags, room, header, why, why_size));
+	{
+		char after[80];
+
+		snprintf(after, sizeof(after), "post-%s", name);
+		h2_level_keep_audit(after);
+	}
+	{
+		unsigned long written = halo3_mode_active() ? h3_level_direct_written_take() : 0;
+
+		if (made && !kept)
+			h2_level_keep_put(halo3_mode_active() ? 3 : 2, name, tags, room, header, written);
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+		/* (how far the make wrote, made or not: the tag cache's next fill clears that much) */
+		if (halo3_mode_active())
+		{
+			if (written > room)
+				written = room;
+			if (written > h3_tag_cache_written)
+				h3_tag_cache_written = written;
+		}
 #endif
+	}
 	if (made)
 	{
 		halo2_mode_header_name(header, map_name);
@@ -679,8 +700,9 @@ boolean halo2_mode_direct_make(
 	}
 	h2_files_memory_usage(&held, &peak);
 	platform_log("%s: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
-		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name, made ? "made" : "not made",
-		held / 1024, peak / 1024, made || !why[0] ? "" : ": ", made ? "" : why);
+		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name,
+		kept ? "kept from an earlier make" : made ? "made" : "not made", held / 1024, peak / 1024, made || !why[0] ? "" : ": ",
+		made ? "" : why);
 	return made;
 #else
 	(void)map_name;
@@ -713,24 +735,32 @@ static boolean halo2_mode_sources_open;
 #include "tag_files/tag_groups.h"
 
 /* this process's resident memory in KB (0 where it is not known) */
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 static unsigned long halo2_mode_resident_kb(
 	void)
 {
 	unsigned long kb = 0;
 #ifdef __linux__
-	FILE *file = fopen("/proc/self/status", "r");
-	char line[128];
+	/* (read by the system calls themselves: the game's fopen and open take a
+	path as one of the game's own files and found no /proc there - the log
+	said 0 KB) */
+	long syscall(long number, ...);
+	char text[2048];
+	int fd = (int)syscall(SYS_openat, -100L /* AT_FDCWD */, "/proc/self/status", 0L /* O_RDONLY */);
+	long got = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
+	char const *at;
 
-	while (file && fgets(line, sizeof(line), file))
+	if (fd >= 0)
+		close(fd);
+	if (got > 0)
 	{
-		if (!strncmp(line, "VmRSS:", 6))
-		{
-			kb = strtoul(line + 6, NULL, 10);
-			break;
-		}
+		text[got] = 0;
+		if ((at = strstr(text, "VmRSS:")) != NULL)
+			kb = strtoul(at + 6, NULL, 10);
 	}
-	if (file)
-		fclose(file);
 #endif
 	return kb;
 }
@@ -785,6 +815,7 @@ void halo2_mode_level_loaded(
 		boolean h2_map_source_headless(void);
 
 		halo2_mode_tags_fingerprint(map_name);
+		h2_level_keep_audit(map_name);
 		/* (a dedicated server: what the make freed given back to the system -
 		the C heap's free blocks, the Xbox memory's free pages -, which a
 		player's machine soon takes again for its textures and sounds) */
@@ -792,12 +823,13 @@ void halo2_mode_level_loaded(
 		{
 			unsigned long h2_heap_trim(void);
 			unsigned long platform_contiguous_trim(void);
-			unsigned long before = halo2_mode_resident_kb();
+			unsigned long before = halo2_mode_resident_kb(), heap, pages;
 
-			h2_heap_trim();
-			platform_contiguous_trim();
-			platform_log("halo2: %s: a dedicated server gave back what the level's make freed: %lu KB resident, %lu KB before",
-				map_name ? map_name : "?", halo2_mode_resident_kb(), before);
+			heap = h2_heap_trim();
+			pages = platform_contiguous_trim();
+			platform_log("halo2: %s: a dedicated server gave back what the level's make freed: %lu KB resident, %lu KB before "
+				"(the heap's free blocks %lu KB, the Xbox memory's free pages %lu KB)", map_name ? map_name : "?",
+				halo2_mode_resident_kb(), before, heap, pages);
 		}
 	}
 
