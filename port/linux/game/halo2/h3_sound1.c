@@ -3408,12 +3408,10 @@ opened, 3 voices fed, 4 the rest) */
 static void h3_sound1_update_locked(real dt)
 {
 	long i;
-	unsigned long long t0;
 	long tick_now;
 
 	if (!s1.active)
 		return;
-	t0 = vita_host_time_us();
 	if (dt < 0.0f || dt > 0.25f)
 		dt = dt < 0.0f ? 0.0f : 0.25f;
 	s1.seconds += dt;
@@ -3556,7 +3554,6 @@ static void h3_sound1_update_locked(real dt)
 		}
 	}
 	S1_PART(7, decoded_trim());
-	(void)t0;
 	{
 		/* (the cost, every 1800 frames: the game thread's share - counted in
 		entry_unlock, from before the lock, the hooks included; the decoding
