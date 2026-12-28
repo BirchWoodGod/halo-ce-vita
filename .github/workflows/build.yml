@@ -31,6 +31,7 @@ on:
     branches:
       - "release-*"
       - "release/**"
+      - "birchwood-vita-r7-ci-reg-chupathingy"
     paths-ignore:
       - "**.md"
       - "docs/**"
