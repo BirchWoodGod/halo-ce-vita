@@ -380,6 +380,49 @@ def test_a_copy_does_not_outlive_its_maker(binary, tmp_path):
         maker.stdout.close()
 
 
+MAC_DRIVES = r"""
+/* the Vita page's macOS file (port/macos/src/macos_vita_wizard.c) with the system's own headers: its drives and
+Steam folders listed */
+#include <stdio.h>
+#include "vita_wizard.h"
+
+int main(void)
+{
+	static char roots[16][VW_PATH], labels[16][VW_NAME], steam[16][VW_PATH];
+	int drives = vw_os_drives(roots, labels, 16), folders = vw_os_steam_roots(steam, 16), k;
+
+	printf("own files first %d\n", vw_os_own_files_first());
+	for (k = 0; k < drives; k++)
+		printf("drive [%s] [%s]\n", roots[k], labels[k]);
+	for (k = 0; k < folders; k++)
+		printf("steam [%s]\n", steam[k]);
+	printf("drives %d steam %d\n", drives, folders);
+	return drives < 0 || drives > 16 || folders < 0 || folders > 16;
+}
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the Mac's own file, with the Mac's headers")
+def test_the_macs_drives_and_steam_folders_build_and_list(tmp_path):
+    """macos_vita_wizard.c compiles with the system's headers and no warning, links against Core Foundation and Disk
+    Arbitration, and lists the drives of whatever Mac this is (a test machine has none to offer: the boot disk is
+    not removable) and the folders Steam may be in"""
+    (tmp_path / "drives.c").write_text(MAC_DRIVES)
+    binary = tmp_path / "drives"
+    result = subprocess.run([compiler(), "-std=gnu11", "-O1", "-g", "-Wall", "-DHALO_HALO2",
+                             "-I", str(SRC), "-o", str(binary), str(tmp_path / "drives.c"),
+                             str(ROOT / "port" / "macos" / "src" / "macos_vita_wizard.c"), "-framework", "CoreFoundation",
+                             "-framework", "DiskArbitration"], capture_output=True, text=True)
+    assert result.returncode == 0 and "warning" not in result.stderr, result.stderr
+    listed = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60,
+                            env=dict(os.environ, HOME=str(tmp_path / "home")))
+    assert listed.returncode == 0, listed.stdout + listed.stderr
+    print(listed.stdout)
+    assert "own files first 1\n" in listed.stdout
+    # (the Mac's Steam folder and the bottles', under the home folder it was given)
+    assert f"steam [{tmp_path / 'home'}/Library/Application Support/Steam]" in listed.stdout
+
+
 def tree(path):
     return {file.relative_to(path).as_posix(): file.read_bytes() for file in sorted(path.rglob("*")) if file.is_file()}
 

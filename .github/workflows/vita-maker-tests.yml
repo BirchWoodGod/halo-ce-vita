@@ -6,7 +6,9 @@ name: Vita maker tests
 # (tools/test_vita_maps_maker.py): a copy started with its settings and read
 # as it runs, one stopped for taking too long, one that must not outlive the
 # maker, the folders, the files' line ends, and a send to a stand-in file
-# server. No game and no game files.
+# server; on a Mac, also the Vita page's own file for it
+# (port/macos/src/macos_vita_wizard.c) compiled with the system's headers
+# and run. No game and no game files.
 #
 # The tests' list (.github/actions/linux-tests) runs the same test on Linux
 # with every other; this is where it runs on the two systems that list does
@@ -30,6 +32,8 @@ on:
       - port/windows/src/win32_files.c
       - port/windows/src/win32_net.c
       - port/windows/src/win32_p2p.c
+      - port/macos/src/macos_vita_wizard.c
+      - port/linux/src/vita_wizard.h
       - tools/test_vita_maps_maker.py
       - tools/test_vita_wizard.py
       - .github/workflows/vita-maker-tests.yml
@@ -57,8 +61,6 @@ jobs:
           # too few for a job to get one)
           - system: macos-intel
             runs-on: macos-15-intel
-          - system: macos-14
-            runs-on: macos-14
           - system: macos-26
             runs-on: macos-26
     name: maker (${{ matrix.system }})
@@ -77,4 +79,4 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q pytest
       - name: The maker and the sender
-        run: python -m pytest -q -rs --durations=5 tools/test_vita_maps_maker.py
+        run: python -m pytest -q -rs -s --durations=5 tools/test_vita_maps_maker.py
