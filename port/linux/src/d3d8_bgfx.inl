@@ -243,23 +243,37 @@ static void bg_telemetry_failure(int kind)
 		bg_kind_names[kind], counts);
 }
 
-#define BG_CHECKED(type, kind) \
+/* the vertex and index buffers made and let go (debug.gpu_stats, game
+issue #4313): in all, and in the frame being drawn. A frame's draws should
+make or free none in the common case (bg_stream_ring) */
+static struct
+{
+	unsigned long made, freed;
+	/* this frame's, and over debug.gpu_stats's last 60 frames: the frames
+	that made or freed any, and the most in one frame */
+	unsigned long frame_made, frame_freed;
+	unsigned long frames_with, peak;
+} bg_churn;
+
+#define BG_CHECKED(type, kind, counted) \
 	static inline type bg_checked_##kind(type handle) \
 	{ \
 		if (!BGFX_HANDLE_IS_VALID(handle)) \
 			bg_telemetry_failure(_bg_kind_##kind); \
+		else if (counted) \
+			bg_churn.frame_made++; \
 		return handle; \
 	}
-BG_CHECKED(bgfx_texture_handle_t, texture)
-BG_CHECKED(bgfx_frame_buffer_handle_t, frame_buffer)
-BG_CHECKED(bgfx_vertex_buffer_handle_t, vertex_buffer)
-BG_CHECKED(bgfx_index_buffer_handle_t, index_buffer)
-BG_CHECKED(bgfx_dynamic_vertex_buffer_handle_t, dynamic_vertex_buffer)
-BG_CHECKED(bgfx_dynamic_index_buffer_handle_t, dynamic_index_buffer)
-BG_CHECKED(bgfx_program_handle_t, program)
-BG_CHECKED(bgfx_shader_handle_t, shader)
-BG_CHECKED(bgfx_uniform_handle_t, uniform)
-BG_CHECKED(bgfx_occlusion_query_handle_t, occlusion_query)
+BG_CHECKED(bgfx_texture_handle_t, texture, 0)
+BG_CHECKED(bgfx_frame_buffer_handle_t, frame_buffer, 0)
+BG_CHECKED(bgfx_vertex_buffer_handle_t, vertex_buffer, 1)
+BG_CHECKED(bgfx_index_buffer_handle_t, index_buffer, 1)
+BG_CHECKED(bgfx_dynamic_vertex_buffer_handle_t, dynamic_vertex_buffer, 1)
+BG_CHECKED(bgfx_dynamic_index_buffer_handle_t, dynamic_index_buffer, 1)
+BG_CHECKED(bgfx_program_handle_t, program, 0)
+BG_CHECKED(bgfx_shader_handle_t, shader, 0)
+BG_CHECKED(bgfx_uniform_handle_t, uniform, 0)
+BG_CHECKED(bgfx_occlusion_query_handle_t, occlusion_query, 0)
 #undef BG_CHECKED
 
 /* every bgfx_create_ below (and in opensauce_postprocess_bgfx.inl, which
@@ -286,6 +300,13 @@ again, so each calls bgfx's) */
 #define bgfx_create_uniform(...) bg_checked_uniform(bgfx_create_uniform(__VA_ARGS__))
 #define bgfx_create_occlusion_query(...) \
 	bg_checked_occlusion_query(bgfx_create_occlusion_query(__VA_ARGS__))
+/* (and the buffers let go, counted) */
+#define bgfx_destroy_vertex_buffer(handle) (bg_churn.frame_freed++, bgfx_destroy_vertex_buffer(handle))
+#define bgfx_destroy_index_buffer(handle) (bg_churn.frame_freed++, bgfx_destroy_index_buffer(handle))
+#define bgfx_destroy_dynamic_vertex_buffer(handle) \
+	(bg_churn.frame_freed++, bgfx_destroy_dynamic_vertex_buffer(handle))
+#define bgfx_destroy_dynamic_index_buffer(handle) \
+	(bg_churn.frame_freed++, bgfx_destroy_dynamic_index_buffer(handle))
 
 
 /* a 2D copy of width x height from the source's top left (mip level) to the
@@ -10863,6 +10884,17 @@ static void bg_present(void)
 	}
 	bg_clip_finish(frame_number);
 #endif
+	/* (this frame's buffers made and let go, the cache's trim at the last
+	present's end among them) */
+	if (bg_churn.frame_made || bg_churn.frame_freed)
+	{
+		bg_churn.frames_with++;
+		if (bg_churn.frame_made + bg_churn.frame_freed > bg_churn.peak)
+			bg_churn.peak = bg_churn.frame_made + bg_churn.frame_freed;
+		bg_churn.made += bg_churn.frame_made;
+		bg_churn.freed += bg_churn.frame_freed;
+		bg_churn.frame_made = bg_churn.frame_freed = 0;
+	}
 	if (debug_settings.statistics && device.frame % 60 == 0)
 	{
 		const bgfx_stats_t *stats = bgfx_get_stats();
@@ -10874,12 +10906,15 @@ static void bg_present(void)
 			"%u views, %lu KB uniforms; "
 			"GPU %.2f ms, frame %.2f ms; %lu visibility tests, %lu seen, %lu waited; in bgfx_frame %.2f ms; vertices %lu cached, %lu streamed, "
 			"cache %lu MB, %lu ranges kept (%lu made, %lu let go, %lu converted again in place), %u vertex buffers, "
-			"%u dynamic; %lu pipelines since the map's first frame", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
+			"%u dynamic; %lu pipelines since the map's first frame; vertex and index buffers %lu made, %lu let go "
+			"(in %lu frames, at most %lu in one)", device.frame, bg.drawn / 60, bg.skipped / 60, bg.stat_starved / 60, bg.stat_overflow / 60,
 			(unsigned)bg.present_view + 1, bg.uniform_bytes / 1024, gpu, cpu, bg.stat_tests / 60, bg.stat_seen / 60,
 			bg.stat_waited / 60, bg.stat_frame_wait * 1000.0 / 60.0, bg.stat_cached_vertices / 60,
 			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20, bg.vertex_kept, bg.stat_vertex_made,
 			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
-			(unsigned)stats->numDynamicVertexBuffers, bg.pipelines_made - bg.pipelines_at_map);
+			(unsigned)stats->numDynamicVertexBuffers, bg.pipelines_made - bg.pipelines_at_map, bg_churn.made,
+			bg_churn.freed, bg_churn.frames_with, bg_churn.peak);
+		bg_churn.made = bg_churn.freed = bg_churn.frames_with = bg_churn.peak = 0;
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
