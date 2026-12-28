@@ -5510,14 +5510,15 @@ static boolean wave_family(char const *name, short kind, char *family, size_t si
 	return TRUE;
 }
 
-/* a wave's squad sent at the players: awake wherever it stands, knowing where they are, coming to them. A STAND-IN for the
-survival objective's tasks, which move a wave through the arena in ODST (the objectives of an ODST level are not read yet);
-HALO_H3_SURVIVAL_ADVANCE=0: left where it is placed */
+/* a wave's squad sent at the players: awake wherever it stands, knowing where they are, coming to them. An earlier STAND-IN
+for the survival objective's tasks, from before an ODST level's objectives were read; off now - the level's own tasks move
+a wave through the arena, and it fights from their areas (sc100: with it the wave closed to 3-5 wu before it fired, without
+it it fired from 11-12 wu). HALO_H3_SURVIVAL_ADVANCE=1: on, as before */
 static void survival_wave_advance(long squad)
 {
 	struct h3s_squad const *q = &h3s.squads[squad];
 
-	if (q->encounter == NONE || !q->placed || (HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE") && !atoi(HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE"))))
+	if (q->encounter == NONE || !q->placed || !(HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE") && atoi(HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE"))))
 		return;
 	ai_scripting_force_active((long)q->encounter, TRUE);
 	ai_scripting_magically_see_players((long)q->encounter);
