@@ -1164,6 +1164,36 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 		if (high - low > made->item_height && high - low < 2 * made->item_height + 16)
 			made->item_height = (short)(high - low);
 	}
+	/* (MCC's files: a row as tall as everything in it - its words' bounds
+	and every bitmap but those flagged out of the list's sizing (flags bit
+	0) -, as Halo 2 stacks a list's rows: list_layout_items steps down by
+	widget_get_child_bounds, each skin bitmap standing up from the row's
+	point, widget_group_build_children. The words alone left APPEARANCE's
+	and the setting lists' rows shorter than their own backgrounds, so they
+	ran into each other. The game browsers' rows, laid out by h2_menu.c's
+	browser code, keep theirs) */
+	else if (h2_map_source_layout(cache)->menu_units < 2 && menu->text_count > first_text && !strstr(made->name, "game_browser"))
+	{
+		short low = 32767, high = -32768;
+
+		for (k = first_text; k < menu->text_count; k++)
+		{
+			low = MIN(low, MIN(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+			high = MAX(high, MAX(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+		}
+		for (k = first_bitmap; k < menu->bitmap_count; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &menu->bitmaps[k];
+
+			if (b->tag[0] && !(b->flags & 1) && b->y != 9999)
+			{
+				low = MIN(low, b->y);
+				high = MAX(high, (short)(b->y + b->height));
+			}
+		}
+		if (high - low > made->item_height)
+			made->item_height = (short)(high - low);
+	}
 	/* (its scroll arrows: the arrows bitmap's first image up, its second
 	down - or the first again -, at the up and down offsets) */
 	{
@@ -2149,6 +2179,32 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		screen->list_animation = read16(p + 0xC);
 		screen->list_delay = read16(p + 0xE);
 		screen->list_skin = (short)h2m_skin(build, menu, fonts, read16(p + 4));
+	}
+	/* (MCC's EDIT PLAYER: its list against its bracket, global_bitmaps_bl_01,
+	as the Xbox's tag places it - the list's point 32 pixels under the
+	bracket's top, 24 in from its left (Xbox: bracket -266 -15, list -242
+	-47), in units at the bracket's render scale. MCC's tag has the x so
+	(-600 at 1.2, list -540) but the list 210 units down, so its rows hung
+	below the bracket's foot) */
+	if (index == H2_MENU_SCREEN_PLAYER && h2_map_source_layout(cache)->menu_units < 2)
+	{
+		for (k = 0; k < menu->bitmap_count; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &menu->bitmaps[k];
+
+			if (b->owner == (unsigned char)index && strstr(b->tag, "global_bitmaps_bl_01"))
+			{
+				float scale = b->scale[1] > 0.0f ? b->scale[1] : 1.0f;
+				short y = (short)((float)b->y - 64.0f * scale);
+
+				if (screen->list_y < y)
+				{
+					platform_log("h2 menu: %s: its list at %d %d against its bracket, not %d", screen->name, screen->list_x, y, screen->list_y);
+					screen->list_y = y;
+				}
+				break;
+			}
+		}
 	}
 	if (index == H2_MENU_SCREEN_LEVELS || index == H2_MENU_SCREEN_MAP_SELECT)
 		h2m_level_items(build, menu, index, screen, index == H2_MENU_SCREEN_MAP_SELECT);
