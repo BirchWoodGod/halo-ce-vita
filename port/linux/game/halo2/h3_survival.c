@@ -11,14 +11,14 @@ side of what they call:
   waves count from 0, as the scripts compare them (the set's multiplier
   script takes set 0 as the first);
 - the lives the team shares, the pregame flag, the set's score multiplier,
-  the score.
-
-What is NOT read from the player's files yet: the game variant (MCC's
-odst_ff_*.bin: starting lives, their limit, the time limit, which squad
-types each wave kind draws from, the skulls per round and set). Until its
-reader lands the stand-ins below are used, each one a named constant here
-and nowhere else; HALO_H3_SURVIVAL_LIVES=n sets the starting lives for a
-test.
+  the score;
+- the game variant (MCC's odst_ff_*.bin, h3_survival_variant.inc): the
+  lives, the waves a game plays, the time limit, the bonus round's length,
+  the skulls of each round, set and the bonus round. Not yet: which squads
+  its squad types name, the maximum lives. The Xbox 360's files have no
+  variant: the stand-ins below are used there, each one a named constant
+  here and nowhere else; HALO_H3_SURVIVAL_LIVES=n sets the starting lives
+  for a test.
 
 Picked from Halo 3: ODST's menu (FIREFIGHT, h3_menu_basic.c: h3_survival_pick)
 or, for tests, HALO_H3_SURVIVAL=1 (ODST levels only); HALO_H3_SURVIVAL_LOG=1.
@@ -50,7 +50,7 @@ enum
 	H3_SURVIVAL_STAND_IN_BONUS_SECONDS = 60,
 };
 
-#include "h3_survival_variant.inc"
+#include "../halo3/h3_survival_variant.inc"
 
 static struct h3_survival_state h3v;
 static unsigned short h3v_script_skulls;  /* (the primary skulls the scripts turned on: skull_primary_enable) */
@@ -134,7 +134,8 @@ void h3_survival_begin(void)
 	h3v.rounds_per_set = H3_SURVIVAL_STAND_IN_ROUNDS_PER_SET;
 	h3v.lives = h3v_starting_lives;
 	h3v.multiplier = 1.0f;
-	platform_log("h3 survival: a new game: %ld lives%s", h3v.lives, h3vv.read ? " (the game variant's)" : " (a stand-in: no game variant)");
+	platform_log("h3 survival: a new game: %ld lives%s", h3v.lives, lives && lives[0] ? " (HALO_H3_SURVIVAL_LIVES)" :
+		h3vv.read ? " (the game variant's)" : " (a stand-in: no game variant)");
 	if (log_on())
 		h3v_profiles_log();
 }
@@ -502,13 +503,10 @@ void h3_survival_kills_update(void)
 		}
 		if (credited != NONE)
 		{
-			long before = h3v.score;
-
 			h3_survival_award(h3v_watched[k].points);
 			if (log_on())
-				platform_log("h3 survival: a kill: %s, %d points (x%.1f): score %ld", tag_get_name(unit->definition_index),
-					(int)h3v_watched[k].points, h3v.multiplier, h3v.score);
-			(void)before;
+				platform_log("h3 survival: a kill: %s, %d points (x%.2f): score %ld", tag_get_name(unit->definition_index),
+					(int)h3v_watched[k].points, h3_survival_score_scale(), h3v.score);
 		}
 		h3v_watched[k--] = h3v_watched[--h3v_watched_count];
 	}
@@ -594,7 +592,7 @@ enum
 	_value_lives,
 	_value_maximum_lives,
 	_value_team_lives,
-	_value_zero,            /* (no limit, no debug round, no extras: 0) */
+	_value_zero,            /* (no debug round, no extras, no boons, no Flood wave, no dropship: 0) */
 	_value_is_pregame,
 	_value_can_start,
 	_value_is_initial,

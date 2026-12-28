@@ -1,5 +1,5 @@
 /*
-H3_SURVIVAL_VARIANT.INC (h3_survival.c)
+H3_SURVIVAL_VARIANT.INC (halo2/h3_survival.c)
 
 port: a Firefight game variant from MCC's ODST files (game_variants\odst_ff_*.bin, and
 hopper_game_variants\ for the matchmaking ones), read as the game begins.
@@ -13,7 +13,8 @@ metadata's insertion point and game id 11 bits shorter than the 360's. Then Fire
 read here by comparing the 35 files MCC ships against what their names say:
 - 14 bits, two flags, 8 bits (0x19 in every file), all not read;
 - the set limit (4 bits: 1 in the "1set" variants, 0 none) and the wave limit (4 bits: 5 in the
-  "1round" ones, 1 in the one-wave test variant, 0 none);
+  "1round" ones, 1 in the one-wave test variant, 0 none) - MCC's scripts end the game after the waves
+  survival_mode_get_set_count gives, a set's bonus round counted as a wave;
 - the team's shared lives (8 bits: 255 no limit);
 - the skulls on all game long (a skull unit, below), a player traits block (71 bits), 7 bits;
 - three rounds, each a skull unit then its initial, main and boss waves;
