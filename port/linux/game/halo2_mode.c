@@ -1279,12 +1279,14 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	}
 	if (title == 3)
 	{
-		/* (Halo 3's multiplayer levels are under levels\multi, its map packs'
-		under levels\dlc; its campaign's under levels\solo, its front end's
-		under levels\ui) */
+		/* (the scenario's own type, its header's copy: 1 for every stock
+		multiplayer level, under levels\multi or levels\dlc, and for the
+		ones built with the Editing Kit, whose scenarios may be anywhere; 0
+		for the campaign's, 2 for the front end's, 3 and 4 for the shared
+		maps) */
 		if (!halo3_mode_format_in_use(entry.format))
 			return FALSE;
-		return entry.scenario[0] && (strstr(entry.scenario, "\\multi\\") != NULL || strstr(entry.scenario, "\\dlc\\") != NULL);
+		return entry.scenario[0] && entry.scenario_type == _map_loader_scenario_multiplayer;
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 	{

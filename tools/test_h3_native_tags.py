@@ -23,6 +23,9 @@ HALO_H3_X360_MAPS (the 360's, version 11), each test map is opened and:
   calls netgame_gather makes);
 - with both folders, the 360's map and MCC's give the same weapon
   placements (palette names and positions), which the files agree on.
+Without maps too: a made-up map shaped like one built with the Editing Kit
+(no play tag's data, the zone's own layout at 0x1C, its pages' offsets the
+file's) is opened and its page read, as one shaped like a stock map's.
 Nothing is written; the maps are read in place. Skipped without the folders:
 no map is fetched from anywhere."""
 import os
@@ -293,6 +296,28 @@ int main(int argc, char **argv)
 			h3_cache_close(cache);
 		}
 	}
+	/* a page's bytes: "page" dir name page offset size, printed in hex */
+	if (argc == 7 && !strcmp(argv[1], "page"))
+	{
+		char why[256] = "";
+		struct h3_cache *cache = h3_cache_open(argv[2], argv[3], why, sizeof(why));
+		unsigned long size = strtoul(argv[6], NULL, 0), k;
+		unsigned char *out = malloc(size + 1);
+
+		if (!cache)
+			printf("refused %s\n", why);
+		else if (!out || !h3_cache_page_range_read(cache, strtol(argv[4], NULL, 0), strtoul(argv[5], NULL, 0), size, out))
+			printf("unread\n");
+		else
+		{
+			printf("page ");
+			for (k = 0; k < size; k++)
+				printf("%02x", out[k]);
+			printf("\n");
+		}
+		free(out);
+		h3_cache_close(cache);
+	}
 	if (argc == 4 && !strcmp(argv[1], "section"))
 		section_check(argv[2], argv[3]);
 	/* damaged maps: each opened, if it opens at all, and closed, without a
@@ -488,3 +513,81 @@ def test_damaged_maps_read_nothing_outside(checked_binary, tmp_path):
     text = run(checked_binary, "damaged", str(tmp_path) + "/", *names)
     assert "failures 0" in text
     assert f"of {len(names)} opened" in text
+
+
+def layout_map(path: Path, play: bool, page_at: int, payload: bytes):
+    """a made-up MCC Halo 3 map, synthetic bytes alone: two tags, zone and
+    play; play=True: the play tag holds the layout (a stock map's: the page's
+    offset in the resource section), else the play tag has no data and the
+    zone holds the layout at 0x1C (an Editing Kit map's: the page's offset the
+    file's). Its one page is payload, raw deflate, at page_at"""
+    import struct
+    import zlib
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = packer.compress(payload) + packer.flush()
+    debug_at, resource_at, tags_at, tags_size = 0x4000, 0x5000, 0x6000, 0x1000
+    base = 0x50000000
+    data = bytearray(tags_at + tags_size)
+
+    def put(at, fmt, *values):
+        struct.pack_into("<" + fmt, data, at, *values)
+
+    def pointer(address):
+        return (base + address) >> 2
+
+    def block(at, count, address):
+        put(tags_at + at, "II", count, pointer(address) if count else 0)
+
+    put(0, "4sI", b"daeh", 13)
+    put(0x3FFC, "4s", b"toof")
+    put(0x18, "h", 1)
+    data[0xC0:0xC4] = b"made"
+    # (no names, no string ids; one string set, of none)
+    put(0x20, "IIII", 0, debug_at, 0, debug_at)
+    put(0x30, "IIII", 0, debug_at, 0, debug_at)
+    put(0x40, "II", 1, debug_at)
+    put(0x2E0, "QQ", base, base)
+    # (the sections: debug, resource, tag; their masks 0, so addresses are offsets)
+    put(0x4DC, "IIIIII", debug_at, 0x100, resource_at, 0x1000, tags_at, tags_size)
+    # the index: two groups, two tags
+    put(tags_at, "IIQIIQ", 2, 0, base + 0x40, 2, 0, base + 0x80)
+    put(tags_at + 0x40, "4s", b"enoz")
+    put(tags_at + 0x50, "4s", b"yalp")
+    put(tags_at + 0x80, "hHI", 0, 0xE000, pointer(0x200))
+    put(tags_at + 0x88, "hHI", 1, 0xE001, pointer(0x500) if play else 0)
+    layout = 0x500 if play else 0x200 + 0x1C
+    # (the layout: the pages at 0x18, the locations at 0x3C)
+    block(layout + 0x18, 1, 0x600)
+    block(layout + 0x3C, 1, 0x700)
+    # the zone: one resource at 0x64, the info's size at 0x148 and pointer at 0x154
+    block(0x200 + 0x64, 1, 0x800)
+    put(tags_at + 0x200 + 0x148, "I", 0x10)
+    put(tags_at + 0x200 + 0x154, "I", pointer(0x900))
+    # the page: the map's own (-1), its offset, its sizes
+    put(tags_at + 0x600 + 4, "hHIII", -1, 0, page_at, len(packed), len(payload))
+    put(tags_at + 0x700, "hhII", 0, -1, 0, 0)
+    file_at = page_at if not play else resource_at + page_at
+    if file_at + len(packed) <= resource_at + 0x1000:
+        data[file_at:file_at + len(packed)] = packed
+    path.write_bytes(bytes(data))
+
+
+PAYLOAD = bytes((7 * i + 3) & 0xFF for i in range(0x80))
+
+
+@pytest.mark.parametrize("play,page_at", [(True, 0x100), (False, 0x5100)])
+def test_a_made_layout_opens(binary, tmp_path, play, page_at):
+    """the play tag's layout (a stock map's) and the zone's (an Editing Kit
+    map's) open alike, and the page reads back its bytes"""
+    layout_map(tmp_path / "made.map", play, page_at, PAYLOAD)
+    text = run(binary, "page", str(tmp_path) + "/", "made", "0", "0x10", "0x40")
+    assert f"page {PAYLOAD[0x10:0x50].hex()}" in text, text
+
+
+@pytest.mark.parametrize("page_at", [0x100, 0x4FF0, 0x5FF0, 0x6000, 0xFFFFFFF0])
+def test_a_made_layout_keeps_its_pages_inside(checked_binary, tmp_path, page_at):
+    """the zone's layout: a page's file offset before the resource section,
+    or running past its end, is refused (nothing read outside the file)"""
+    layout_map(tmp_path / "made.map", False, page_at, PAYLOAD)
+    text = run(checked_binary, "page", str(tmp_path) + "/", "made", "0", "0", "0x40")
+    assert "unread" in text, text
