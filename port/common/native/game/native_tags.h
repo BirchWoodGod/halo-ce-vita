@@ -53,7 +53,9 @@ enum
 /* ---------- structures */
 
 /* bytes of a file held in place: mapped read-only where the system can
-(data is the first byte asked for), else read into memory of their own */
+(data is the first byte asked for), else read into memory of their own.
+Mapped on Linux, macOS, Android and the BSDs; not yet on Windows or the
+Vita (native_file_mapping_available) */
 struct native_file_map
 {
 	unsigned char const *data;
@@ -61,7 +63,6 @@ struct native_file_map
 	boolean mapped;             /* (FALSE: read into memory) */
 	void *base;                 /* (what was mapped or allocated) */
 	unsigned long long base_size;
-	void *handle;               /* (Windows: the mapping) */
 };
 
 /* one tag of the table */

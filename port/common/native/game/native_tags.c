@@ -34,11 +34,11 @@ system's POSIX calls) */
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+/* (Windows: the game's units see the port's own Win32 stand-ins, not the
+system's headers, so its mapping comes with the platform layer's later;
+there, as on the Vita, the readers keep their copies for now) */
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL) || defined(_WIN32)
 #define NATIVE_TAGS_MAPPING 0
-#elif defined(_WIN32)
-#define NATIVE_TAGS_MAPPING 1
-#include <windows.h>
 #else
 #define NATIVE_TAGS_MAPPING 1
 #include <fcntl.h>
@@ -118,45 +118,7 @@ boolean native_file_map_open(
 		return FALSE;
 	if (!allow_mapping || !NATIVE_TAGS_MAPPING)
 		return native_file_read_whole(map, path, offset, size);
-#if NATIVE_TAGS_MAPPING && defined(_WIN32)
-	{
-		HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-		HANDLE mapping;
-		SYSTEM_INFO system;
-		LARGE_INTEGER length;
-		unsigned long long start, within;
-		void *view;
-
-		if (file == INVALID_HANDLE_VALUE)
-			return FALSE;
-		if (!GetFileSizeEx(file, &length) || offset > (unsigned long long)length.QuadPart ||
-			size > (unsigned long long)length.QuadPart - offset)
-		{
-			CloseHandle(file);
-			return FALSE;
-		}
-		mapping = CreateFileMappingA(file, NULL, PAGE_READONLY, 0, 0, NULL);
-		CloseHandle(file);
-		if (!mapping)
-			return native_file_read_whole(map, path, offset, size);
-		GetSystemInfo(&system);
-		within = offset % system.dwAllocationGranularity;
-		start = offset - within;
-		view = MapViewOfFile(mapping, FILE_MAP_READ, (DWORD)(start >> 32), (DWORD)(start & 0xFFFFFFFFUL), (SIZE_T)(size + within));
-		if (!view)
-		{
-			CloseHandle(mapping);
-			return native_file_read_whole(map, path, offset, size);
-		}
-		map->handle = mapping;
-		map->base = view;
-		map->base_size = size + within;
-		map->data = (unsigned char const *)view + within;
-		map->size = size;
-		map->mapped = TRUE;
-		return TRUE;
-	}
-#elif NATIVE_TAGS_MAPPING
+#if NATIVE_TAGS_MAPPING
 	{
 		int fd = open(path, O_RDONLY);
 		off_t length;
@@ -200,14 +162,7 @@ void native_file_map_close(
 	{
 		free(map->base);
 	}
-#if NATIVE_TAGS_MAPPING && defined(_WIN32)
-	else
-	{
-		UnmapViewOfFile(map->base);
-		if (map->handle)
-			CloseHandle((HANDLE)map->handle);
-	}
-#elif NATIVE_TAGS_MAPPING
+#if NATIVE_TAGS_MAPPING
 	else
 	{
 		munmap(map->base, (size_t)map->base_size);
@@ -221,8 +176,7 @@ void native_file_map_release(
 {
 	if (!map->base || !map->mapped)
 		return;
-#if NATIVE_TAGS_MAPPING && !defined(_WIN32)
-	/* (Windows trims a view's clean pages from the working set itself) */
+#if NATIVE_TAGS_MAPPING
 	madvise(map->base, (size_t)map->base_size, MADV_DONTNEED);
 #endif
 }
