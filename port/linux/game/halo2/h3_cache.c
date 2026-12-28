@@ -2028,7 +2028,10 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 
 		for (last = first; last < count && sorted[last]->page == page; last++)
 		{
-			if (sorted[last]->offset + sorted[last]->size > end)
+			/* (a request whose end is past 32 bits is no page's) */
+			if (sorted[last]->offset + sorted[last]->size < sorted[last]->offset)
+				end = ~0UL;
+			else if (sorted[last]->offset + sorted[last]->size > end)
 				end = sorted[last]->offset + sorted[last]->size;
 		}
 		if (!page_get(cache, page, &file, &offset, &compressed, &size) || end > size)

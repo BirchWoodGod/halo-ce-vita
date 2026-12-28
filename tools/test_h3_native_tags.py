@@ -295,6 +295,25 @@ int main(int argc, char **argv)
 	}
 	if (argc == 4 && !strcmp(argv[1], "section"))
 		section_check(argv[2], argv[3]);
+	/* damaged maps: each opened, if it opens at all, and closed, without a
+	read or a write outside what the file holds */
+	if (argc >= 4 && !strcmp(argv[1], "damaged"))
+	{
+		int k, opened = 0;
+
+		for (k = 3; k < argc; k++)
+		{
+			char why[256] = "";
+			struct h3_cache *cache = h3_cache_open(argv[2], argv[k], why, sizeof(why));
+
+			if (cache)
+			{
+				opened++;
+				h3_cache_close(cache);
+			}
+		}
+		printf("damaged %d of %d opened\n", opened, argc - 3);
+	}
 	printf("failures %d\n", failures);
 	return failures ? 1 : 0;
 }
@@ -313,8 +332,7 @@ def h2_key(group: int, name: str) -> int:
     return 1 if value in (0, 0xFFFFFFFF) else value
 
 
-@pytest.fixture(scope="module")
-def binary(tmp_path_factory):
+def build(tmp_path_factory, flags=()):
     cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
     if not cc:
         pytest.skip("no C compiler")
@@ -339,9 +357,24 @@ def binary(tmp_path_factory):
     out = directory / "harness"
     # (the stand-in cseries.h first; the units' own headers from their
     # rewritten folders; zlib's as it is)
-    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", "-I", str(directory),
+    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", *flags, "-I", str(directory),
                     "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
     return out
+
+
+@pytest.fixture(scope="module")
+def binary(tmp_path_factory):
+    return build(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def checked_binary(tmp_path_factory):
+    """the harness with AddressSanitizer, where the compiler has it"""
+    try:
+        return build(tmp_path_factory, ("-g", "-fsanitize=address,undefined", "-fno-sanitize=alignment",
+                                        "-fno-sanitize-recover=undefined"))
+    except subprocess.CalledProcessError:
+        pytest.skip("no AddressSanitizer here")
 
 
 def folder(variable):
@@ -405,3 +438,53 @@ def test_x360_maps_in_place(binary, name):
     if mcc and os.path.exists(os.path.join(mcc, name + ".map")):
         # (the files agree on the weapon placements: their palette's tags and places)
         assert placements(text) == placements(run(binary, "map", str(Path(mcc)) + "/", name))
+
+
+def damaged_maps(directory: Path):
+    """made-up maps whose headers and tables lie: MCC's and the Xbox 360's
+    headers with their signatures right and every other word of the header
+    random, small, large or past the file; files cut short; nothing at all"""
+    import random
+    rng = random.Random(4372)
+    names = []
+
+    def write(name, data):
+        (directory / (name + ".map")).write_bytes(bytes(data))
+        names.append(name)
+
+    write("empty", b"")
+    write("short", b"daeh" + bytes(100))
+    for k in range(120):
+        x360 = k % 2 == 1
+        header_size = 0x3000 if x360 else 0x4000
+        size = header_size + rng.choice([0, 0x10, 0x1000, 0x20000])
+        data = bytearray(rng.getrandbits(8) for _ in range(size))
+        for at in range(0, header_size, 4):
+            pick = rng.random()
+            if pick < 0.3:
+                word = 0
+            elif pick < 0.5:
+                word = rng.choice([0xFFFFFFFF, 0xFFFFFFFC, 0x7FFFFFFF, 0x80000000, size, size - 4, size + 4, 0x4000])
+            elif pick < 0.7:
+                word = rng.randrange(0, size + 1)
+            else:
+                continue
+            data[at:at + 4] = word.to_bytes(4, "big" if x360 else "little")
+        endian = "big" if x360 else "little"
+        data[0:4] = 0x68656164.to_bytes(4, endian)
+        data[4:8] = (11 if x360 else 13).to_bytes(4, endian)
+        data[header_size - 4:header_size] = 0x666F6F74.to_bytes(4, endian)
+        write(f"lies{k}", data)
+        # (and the same cut short)
+        write(f"cut{k}", data[:rng.randrange(8, len(data))])
+    return names
+
+
+def test_damaged_maps_read_nothing_outside(checked_binary, tmp_path):
+    """a map that lies in its header and tables is refused or read inside
+    its bytes alone (AddressSanitizer stops the harness at the first read
+    outside), never followed past the file"""
+    names = damaged_maps(tmp_path)
+    text = run(checked_binary, "damaged", str(tmp_path) + "/", *names)
+    assert "failures 0" in text
+    assert f"of {len(names)} opened" in text

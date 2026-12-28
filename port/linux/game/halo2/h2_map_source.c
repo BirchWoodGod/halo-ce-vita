@@ -516,6 +516,12 @@ boolean h2_map_source_bitmap_image(
 	return image->width && image->height;
 }
 
+enum
+{
+	/* (the largest side of a bitmap the readers take: Halo 2's largest are 2048) */
+	H2_MAP_SOURCE_LARGEST_SIDE = 8192,
+};
+
 /* (the Xbox's swizzle: square tiles of the smaller side, Morton order) */
 static unsigned long source_morton(unsigned long x, unsigned long y)
 {
@@ -549,6 +555,13 @@ unsigned char *h2_map_source_bitmap_top(
 	*bytes = 0;
 	if (!pixels)
 		return NULL;
+	/* (no side past the largest a bitmap has, so that the sizes below stay
+	in 32 bits) */
+	if (w > H2_MAP_SOURCE_LARGEST_SIDE || h > H2_MAP_SOURCE_LARGEST_SIDE)
+	{
+		free(pixels);
+		return NULL;
+	}
 	top = dxt ? ((w + 3) / 4) * ((h + 3) / 4) * (image->format == 14 ? 8UL : 16UL) : w * h * texel;
 	if (!top || got < top)
 	{
@@ -560,6 +573,12 @@ unsigned char *h2_map_source_bitmap_top(
 	{
 		unsigned long m = w < h ? w : h, x;
 
+		/* (the Xbox swizzles only sides of a power of two) */
+		if ((w & (w - 1)) || (h & (h - 1)))
+		{
+			free(pixels);
+			return NULL;
+		}
 		if (!(out = malloc(top)))
 		{
 			free(pixels);

@@ -380,10 +380,10 @@ static unsigned long raw_find(struct h3fu_raw const *raw, unsigned long group, c
 			continue;
 		if (name)
 		{
-			if (i >= raw->name_count || raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+			if (i >= raw->name_count || raw->names_index > raw->debug_size || raw->debug_size - raw->names_index < 4 * (unsigned long)i + 4)
 				continue;
 			at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
-			if (at + strlen(name) + 1 > raw->debug_size || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
+			if (at >= raw->debug_size || strlen(name) + 1 > raw->debug_size - at || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
 				continue;
 		}
 		return raw_v2f(raw, be32(raw->tags + 8 * i + 4));
@@ -529,7 +529,7 @@ static void weapon_lines_read(struct h3fu_raw *raw)
 		char const *name, *slash;
 
 		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != 'weap' ||
-			raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+			raw->names_index > raw->debug_size || raw->debug_size - raw->names_index < 4 * (unsigned long)i + 4)
 			continue;
 		at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
 		if (at >= raw->debug_size || !memchr(raw->debug + at, 0, raw->debug_size - at) ||

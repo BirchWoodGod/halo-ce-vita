@@ -1,0 +1,10 @@
+{
+  "about": "Halo 2's emblems and medals as another machine sends them (h2_emblem_protocol.c, h2_medals_protocol.c): each entry decoded and taken into its table, as the host and a joiner take them",
+  "harness": "tools/tests/host_fuzz/h2_entries/h2_entries_fuzz.c",
+  "sources": [
+    "port/linux/game/halo2/h2_emblem_protocol.c",
+    "port/linux/game/halo2/h2_medals_protocol.c"
+  ],
+  "flags": ["-std=c11"],
+  "max_len": 4096
+}
