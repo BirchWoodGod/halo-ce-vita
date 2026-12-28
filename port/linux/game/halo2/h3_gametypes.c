@@ -109,6 +109,7 @@ gravity; it has the VIPs from the host in the Slayer state's target bytes.
 #include "text/unicode.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
+#include "h2_make_state.h"
 
 #include "h2_port.h"
 #include "h3_variants.h"
@@ -388,6 +389,8 @@ static struct
 	real territory_above[MAXIMUM_TERRITORIES];
 	char territory_map[64];
 } h3gt = { .vip = { NONE, NONE }, .vip_next = { NONE, NONE }, .juggernaut_none_tick = NONE };
+/* (a dedicated server's kept level brings back the level's territories: h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(h3gt, territory_count, territory_map);
 
 static boolean h3gt_traits_on(void)
 {

@@ -33,6 +33,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "h3_coop.h"
 #include "h3_auto_turret.h"
 #include "h3_vehicle_stall.h"
+#include "h2_make_state.h"
 boolean h3_spec_rules(void);
 boolean network_coop_active(void);
 
@@ -10855,6 +10856,8 @@ static struct
 	boolean recycling_set;
 	long recycled, recycling_tick;
 } h3k;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3k);
 
 /* (the play harness) the put-backs so far */
 static long campaign_put_backs(void)

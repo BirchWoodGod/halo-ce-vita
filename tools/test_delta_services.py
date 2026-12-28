@@ -331,6 +331,14 @@ int main(void)
 		CHECK(!strcmp(text, "This server has a different version of Halo 2's shared.map."), "shared.map line");
 		CHECK(delta_content_refusal(TITLE_HALO2, DELTA_CONTENT_SAME, mcc, mcc, "", text, sizeof(text)) == 0 && !text[0],
 			"no line when it joins");
+		CHECK(delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "lockout") &&
+			delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "zanzibar"), "a measured map: both sets join");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map the Xbox never had: refused");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, other_map, mcc, "lockout") &&
+			!delta_content_other_set_playable(TITLE_HALO2, mcc, mcc, "lockout"), "the same set: the plain check");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1),
+			"guardian"), "Halo 3: not yet");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, NULL), "no map named: refused");
 		CHECK(delta_content_map_sets(TITLE_HALO2, "ts", text, sizeof(text)) == DELTA_SERVICE_NOT_YET, "map sets: not yet");
 	}
 

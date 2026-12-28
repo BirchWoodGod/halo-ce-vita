@@ -525,6 +525,10 @@ struct props_network_swing_state
 typedef char props_network_swing_state_size_assert[
 	sizeof(struct props_network_swing_state) == sizeof(struct props_network_state) &&
 	offsetof(struct props_network_swing_state, flags) == offsetof(struct props_network_state, flags) ? 1 : -1];
+/* (its definition goes as its tag's key: h2_tag_map.c) */
+typedef char props_network_state_definition_offset_assert[
+	offsetof(struct props_network_state, definition_index) == H2_TAG_MAP_PROPS_STATE_DEFINITION &&
+	offsetof(struct props_network_swing_state, definition_index) == H2_TAG_MAP_PROPS_STATE_DEFINITION ? 1 : -1];
 
 struct props_network_message
 {
@@ -6281,6 +6285,15 @@ void ragdolls_props_tick(
 
 			if (absolute_index >= 0 && absolute_index < MAXIMUM_OBJECTS_PER_MAP)
 				props.slot_by_object[absolute_index] = 0;
+			/* (its body back to the pool: one deleted awake - Elongation's
+			crates, falling into the eraser's volume - kept it, and once the
+			pool's 24 were gone none woke: crates piled up asleep at the
+			belts' ends, the script making each again while it was there) */
+			if (prop->body >= 0 && prop->body < PROPS_BODIES && props_bodies[prop->body].owner == index)
+				props_bodies[prop->body].owner = NONE;
+			prop->body = NONE;
+			prop->particles = NULL;
+			prop->rest = NULL;
 			prop->state = _prop_free;
 			continue;
 		}

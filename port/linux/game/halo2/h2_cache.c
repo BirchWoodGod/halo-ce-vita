@@ -79,6 +79,9 @@ enum
 	H2_MAXIMUM_NAME_BYTES = 8 * 1024 * 1024,
 	H2_MAXIMUM_BSP_BYTES = 64 * 1024 * 1024,
 	H2_MAXIMUM_TAGS = 0x10000,
+	/* (the string ids read whole at the open: past these, one at a time) */
+	H2_MAXIMUM_XBOX_STRINGS = 0x100000,
+	H2_MAXIMUM_XBOX_STRING_BYTES = 16 * 1024 * 1024,
 	H2_RESOURCE_FILES = 4,
 	H2_MCC_CACHE_VERSION = 13,
 	H2_MCC_HEADER_SIZE = 0x380,
@@ -152,6 +155,11 @@ struct h2_cache
 	/* (the Xbox's) its string ids: count, text bytes, the file offsets of
 	their offsets and of their text (header 0x164..0x170) */
 	unsigned long xbox_string_count, xbox_string_size, xbox_string_offsets, xbox_string_data;
+	/* (the Xbox's) the string ids' offsets and text, read once as the map
+	is opened: count words, then the text - a level's make asks for
+	hundreds of thousands, two small reads each (Lockout's 607,000 reads,
+	1.4 s); NULL: read from the file, one at a time */
+	unsigned char *xbox_strings;
 	/* (the Xbox's) the overlay: tags a map source's translator made again in
 	MCC's layout (h2_xbox_tags.c), at addresses from H2_OVERLAY_BASE - pages
 	of H2_OVERLAY_PAGE bytes of address, each its memory and the bytes valid
@@ -1364,6 +1372,7 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 	/* (HALO_H2_GAMEPLAY=disc: the Xbox disc's gameplay values where MCC's
 	tags have the title update's: h2_xbox_tags.c) */
 	h2_xbox_values_apply(cache);
+	h2_xbox_flags_apply(cache);
 
 	return TRUE;
 }
@@ -1501,16 +1510,42 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 		goto failed;
 	}
 	cache->names[name_bytes] = 0;
-	for (i = 0; i < (long)name_count; i++)
+	/* (the names' offsets in one read, not one each) */
 	{
-		unsigned char word[4];
+		unsigned char *words = malloc(name_count ? name_count * 4 : 1);
 
-		if (!file_read_at(cache->files[0], name_offsets + 4 * i, word, 4))
+		if (!words)
 		{
+			why_set(why, why_size, "out of memory");
+			goto failed;
+		}
+		if (name_count && !file_read_at(cache->files[0], name_offsets, words, name_count * 4))
+		{
+			free(words);
 			why_set(why, why_size, "the map file could not be read");
 			goto failed;
 		}
-		cache->name_offsets[i] = read_le32(word);
+		for (i = 0; i < (long)name_count; i++)
+			cache->name_offsets[i] = read_le32(words + 4 * i);
+		free(words);
+	}
+	/* (the string ids' table and text, if they lie in the file: else
+	h2_cache_string reads each from it, as before) */
+	if (cache->xbox_string_count && cache->xbox_string_count <= H2_MAXIMUM_XBOX_STRINGS &&
+		cache->xbox_string_size <= H2_MAXIMUM_XBOX_STRING_BYTES &&
+		cache->xbox_string_offsets <= cache->file_sizes[0] &&
+		cache->xbox_string_count * 4 <= cache->file_sizes[0] - cache->xbox_string_offsets &&
+		cache->xbox_string_data <= cache->file_sizes[0] &&
+		cache->xbox_string_size <= cache->file_sizes[0] - cache->xbox_string_data &&
+		(cache->xbox_strings = malloc(cache->xbox_string_count * 4 + cache->xbox_string_size + 1)) != NULL)
+	{
+		if (!file_read_at(cache->files[0], cache->xbox_string_offsets, cache->xbox_strings, cache->xbox_string_count * 4) ||
+			!file_read_at(cache->files[0], cache->xbox_string_data, cache->xbox_strings + cache->xbox_string_count * 4,
+				cache->xbox_string_size))
+		{
+			free(cache->xbox_strings);
+			cache->xbox_strings = NULL;
+		}
 	}
 
 	groups = read_le32(cache->index);
@@ -1539,6 +1574,7 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 	/* (a multiplayer map's tags as the Xbox's last title update set them:
 	h2_xbox_tags.c) */
 	h2_xbox_values_apply(cache);
+	h2_xbox_flags_apply(cache);
 
 	return cache;
 
@@ -1577,6 +1613,7 @@ H2_ALIGN static void cache_close_real(
 		free(cache->chunk_offsets);
 	}
 	free(cache->file_bytes);
+	free(cache->xbox_strings);
 	free(cache->compressed);
 	{
 		int k;
@@ -3137,6 +3174,20 @@ H2_ALIGN boolean h2_cache_string(
 		string ends with a 0, the last at the text's end) */
 		unsigned char word[4];
 
+		if (cache->xbox_strings)
+		{
+			unsigned char const *text = cache->xbox_strings + 4 * cache->xbox_string_count;
+
+			if (index >= cache->xbox_string_count)
+				return FALSE;
+			at = read_le32(cache->xbox_strings + 4 * index);
+			if (at >= cache->xbox_string_size)
+				return FALSE;
+			n = cache->xbox_string_size - at < (unsigned long)out_size - 1 ? cache->xbox_string_size - at : (unsigned long)out_size - 1;
+			memcpy(out, text + at, n);
+			out[n] = 0;
+			return out[0] != 0;
+		}
 		if (index >= cache->xbox_string_count || !cache->files[0] ||
 			cache->xbox_string_offsets > cache->file_sizes[0] - 4 * index - 4 ||
 			!file_read_at(cache->files[0], cache->xbox_string_offsets + 4 * index, word, 4))

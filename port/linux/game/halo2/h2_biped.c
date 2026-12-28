@@ -50,6 +50,7 @@ the retail shared.map; Assembly's Halo 2 plugins as a guide):
 
 #include "cseries.h"
 #include "h2_biped.h"
+#include "h2_make_state.h"
 #include "h2_aim.h"
 #include "h2_animation.h"
 #include "h2_map_source.h"
@@ -4170,6 +4171,10 @@ collision model these, its nodes' places in them */
 shader's (h2_bipeds_overshield_shader) */
 static struct { unsigned long biped, shader; } overshields[NUMBER_OF_H2_BIPEDS];
 static short overshield_count = 0;
+/* (a dedicated server's kept level brings them back - the game reads the loaded level's first,
+h2_bipeds_overshields_map_loaded: h2_make_state.h) */
+H2_MAKE_STATE(overshields);
+H2_MAKE_STATE(overshield_count);
 
 /* whether Halo 2's biped flies, as biped_write makes it fly: a vehicle its
 AI flies (the Enforcer), a biped whose physics say so (a Sentinel's

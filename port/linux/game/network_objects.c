@@ -321,6 +321,10 @@ struct distributed_object_change
 	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
 };
 
+/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+typedef char distributed_object_change_definition_offset_assert[
+	offsetof(struct distributed_object_change, definition_index) == H2_TAG_MAP_OBJECT_CHANGE_DEFINITION ? 1 : -1];
+
 struct distributed_object_state
 {
 	long object_index;
@@ -1262,6 +1266,11 @@ struct distributed_damage_animation
 	byte type;
 	byte number;
 };
+
+/* (its animation goes by name in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+typedef char distributed_damage_animation_offset_assert[
+	offsetof(struct distributed_damage_animation, unit_index) == H2_TAG_MAP_DAMAGE_ANIMATION_UNIT &&
+	offsetof(struct distributed_damage_animation, animation_index) == H2_TAG_MAP_DAMAGE_ANIMATION ? 1 : -1];
 
 struct distributed_damage_animations_message
 {

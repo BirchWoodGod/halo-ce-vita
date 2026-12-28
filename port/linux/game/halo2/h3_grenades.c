@@ -50,6 +50,7 @@ screen shake), as h3_equipment.c's explosions do.
 #include "cseries.h"
 #include "h3_grenades.h"
 #include "h3_gren1.h"
+#include "h2_make_state.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -163,6 +164,8 @@ static struct
 	long base_damage_tag;
 	long serial;
 } h3g;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3g);
 
 /* (h3-gren1 audit M5) what is live in a game - the grenades watched, the
 things their detonations threw and the fires burning - kept in the saved
