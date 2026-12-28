@@ -395,6 +395,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -629,7 +630,7 @@ boolean halo2_mode_direct_make(
 	unsigned long held = 0, peak = 0;
 	char file[64];
 	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
-	boolean made;
+	boolean made, kept;
 
 	if (!name)
 	{
@@ -651,20 +652,27 @@ boolean halo2_mode_direct_make(
 			halo2_mode_map_path(map_name, path, sizeof(path));
 		}
 	}
-	made = halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
-		h2_level_direct_make(name, tags, room, header, why, why_size);
-#ifdef HALO_PORT_H3_WHOLE_LEVELS
-	/* (how far the make wrote, made or not: the tag cache's next fill clears that much) */
-	if (halo3_mode_active())
+	/* (a dedicated server: the level it made before and kept, if it is
+	still what a make would make - h2_level_keep.h; else made, and kept) */
+	kept = h2_level_keep_take(halo3_mode_active() ? 3 : 2, name, tags, room, header);
+	made = kept || (halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
+		h2_level_direct_make(name, tags, room, header, why, why_size));
 	{
-		unsigned long written = h3_level_direct_written_take();
+		unsigned long written = halo3_mode_active() ? h3_level_direct_written_take() : 0;
 
-		if (written > room)
-			written = room;
-		if (written > h3_tag_cache_written)
-			h3_tag_cache_written = written;
-	}
+		if (made && !kept)
+			h2_level_keep_put(halo3_mode_active() ? 3 : 2, name, tags, room, header, written);
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+		/* (how far the make wrote, made or not: the tag cache's next fill clears that much) */
+		if (halo3_mode_active())
+		{
+			if (written > room)
+				written = room;
+			if (written > h3_tag_cache_written)
+				h3_tag_cache_written = written;
+		}
 #endif
+	}
 	if (made)
 	{
 		halo2_mode_header_name(header, map_name);
@@ -679,8 +687,9 @@ boolean halo2_mode_direct_make(
 	}
 	h2_files_memory_usage(&held, &peak);
 	platform_log("%s: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
-		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name, made ? "made" : "not made",
-		held / 1024, peak / 1024, made || !why[0] ? "" : ": ", made ? "" : why);
+		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name,
+		kept ? "kept from an earlier make" : made ? "made" : "not made", held / 1024, peak / 1024, made || !why[0] ? "" : ": ",
+		made ? "" : why);
 	return made;
 #else
 	(void)map_name;
