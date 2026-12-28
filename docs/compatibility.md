@@ -25,7 +25,7 @@ What the words in the tables mean:
 | Linux (AppImage and zip, x86-64) | Yes | Beta | Beta | Alpha | Yes | Beta | Vulkan; OpenGL as the fallback | Supported |
 | Steam Deck | Yes | Beta | Beta | Alpha | Yes | Beta | Vulkan | Testing |
 | FreeBSD (amd64) | Yes | No | No | No | Yes | Untested | Vulkan; OpenGL as the fallback | Supported |
-| Android (64-bit) | Yes | Early | Early | Untested | Yes | Beta | Vulkan; OpenGL ES as the fallback | Supported |
+| Android (64-bit) | Yes | Untested on phones | Untested on phones | Untested | Yes | Beta | Vulkan; OpenGL ES as the fallback | Supported |
 | Original Xbox | Yes | No | No | No | Yes | No | The Xbox's own | Testing |
 | Xbox 360 | Yes | No | No | No | Yes | No | OpenGL on Direct3D 9; a native renderer in testing | Testing |
 | Wii U | Yes | No | No | No | Yes | No | OpenGL on GX2 | Testing |
@@ -35,7 +35,9 @@ What the words in the tables mean:
 | PSP, Vita, PS4, PS5 | Community | No | No | No | | No | | Community |
 
 - Every desktop build is 64-bit. On a 32-bit PC, stay on
-  [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3).
+  [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3):
+  its updater offers 0.9.3a, then stops without changing anything. The
+  32-bit Linux dedicated server still ships.
 - On the Steam Deck, play the Linux AppImage. The Deck has a build of its
   own too, still a test build ([Steam Deck](steamdeck.md)).
 - The renderer can be changed on the setup screen's **RENDERER** row
@@ -112,8 +114,9 @@ More on each: [Maps](maps.md), [MCC Workshop](mcc.md), [SPV3](spv3.md),
   IP.
 - **Legacy players, both ways.** Halo CE plays with OpenCE-compatible
   clients, which we call Legacy, on network versions 44, 45 and 46. They
-  join our games and we join theirs. Every pull request runs a test game
-  against each of those versions ([CI](ci.md#which-tests-run)).
+  join our games and we join theirs. Every pull request runs a wire test
+  for each of those versions ([CI](ci.md#which-tests-run)), and a game against
+  a real OpenCE build runs every night.
 - **Custom Edition players** on Halo PC can join servers that allow them.
 - **Halo 2 and Halo 3** play on our own network. Play on the same version
   as the host. Matchmaking on the Xbox and Xbox 360 files needs 0.9.3a.

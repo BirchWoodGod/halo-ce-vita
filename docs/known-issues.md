@@ -122,8 +122,6 @@ Found something that isn't here? Post it in #bug-reports on the
 
 ## Steam Deck and Android
 
-- Steam Deck: with Steam's menu open, controller presses can still reach
-  the game ([#1819](https://github.com/ChupathingyCE/chupathingyce/issues/1819)).
 - Android: light glows and lens flares can be missing
   ([#2472](https://github.com/ChupathingyCE/chupathingyce/issues/2472)),
   and some older Adreno 6xx phones crash at launch
