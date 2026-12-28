@@ -11366,9 +11366,11 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		/* (vita_gxm.c's Halo 3 screen curve: whether this frame is a Halo 3 level's, read here on the game's thread) */
 		unsigned char h3_level_direct_loaded(void);
 		unsigned char h3_menu_scene(void);
-		extern volatile int vgxm_h3_screen_level;
+		extern volatile int vgxm_h3_screen_level, vgxm_interface_title_split;
 
 		vgxm_h3_screen_level = h3_level_direct_loaded() && !h3_menu_scene();
+		/* (the interface split at 100% too in these titles: vita_gxm.c's interface_full_scale) */
+		vgxm_interface_title_split = interface_split_title() && sharp_interface_enabled();
 	}
 #endif
 
