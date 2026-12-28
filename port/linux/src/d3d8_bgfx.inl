@@ -5429,13 +5429,23 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		/* (made again in a buffer of its own the first time, moved to a
 		dynamic one only from the second: a map loaded again into the same
 		addresses is written once) */
-		if (bg.vertex_keep_every || entry->rewritten < 2 || (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
-			bg.vertex_dynamic >= BG_VERTEX_DYNAMIC_MAXIMUM))
+		if (bg.vertex_keep_every || entry->rewritten < 2)
 			bg_vertex_entry_release(entry);
 		else
 		{
 			if (BGFX_HANDLE_IS_VALID(entry->buffer))
+			{
 				bg_vertex_entry_release(entry);
+				/* With no dynamic slot, stream repeated writes for the
+				same cooldown as other volatile ranges. Making another
+				static buffer would retire it on the next rewrite. */
+				if (bg.vertex_dynamic >= BG_VERTEX_DYNAMIC_MAXIMUM)
+				{
+					entry->volatile_frame = bg.frame;
+					entry->rewrites = 0;
+					return none;
+				}
+			}
 			to_dynamic = TRUE;
 		}
 	}
