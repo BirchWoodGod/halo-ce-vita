@@ -167,6 +167,16 @@ static void forge_menu_asks_run(
 			platform_log("forge: the menu's END GAME: to the main menu");
 			main_goto_main_menu();
 			break;
+		case _forge_menu_ask_x360:
+			if (first == 0)
+				forge_x360_import();
+			else if (first == 1)
+				forge_x360_next();
+			else if (first == 2)
+				forge_x360_load();
+			else
+				forge_x360_export();
+			break;
 		}
 	}
 	forge_menu_ask_count = 0;
@@ -205,6 +215,7 @@ void forge_menu_view_get(
 	view->selected = forge_select_enabled() ? forge_globals.select.count : 0;
 	view->barriers_off = forge_options.barriers_off;
 	view->lobby_camera = forge_options.camera_set;
+	view->x360_maps = forge_x360_view(view->x360_map, sizeof(view->x360_map), &view->x360);
 	view->ai_alive = forge_ai_alive();
 	view->ai_dead = forge_ai_dead_only();
 	view->ai_waiting = forge_globals.ai_waiting_count;

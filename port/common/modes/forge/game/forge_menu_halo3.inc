@@ -415,7 +415,8 @@ static boolean forge_menu_halo3_editor_handle(
 	unsigned int pressed)
 {
 	short map_index = forge_menu.view.map_index;
-	short rows = (short)(NUMBER_OF_H3_EDITOR_ACTIONS + (map_index != NONE ? map_entry_count(map_index) : 0));
+	/* (its own rows, the map's layouts, then the Xbox 360 file rows as LAYOUTS has them) */
+	short rows = (short)(NUMBER_OF_H3_EDITOR_ACTIONS + (map_index != NONE ? map_entry_count(map_index) : 0) + layouts_x360_count());
 	short *row = &forge_menu_halo3.editor_row;
 
 	if (forge_menu_halo3.naming && forge_menu_halo3_keyboard())
@@ -1330,6 +1331,22 @@ boolean forge_menu_halo3_draw(
 			snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "%s%s", armed(row, GUIDE_INPUT_Y) ? "CONFIRM DELETE: " :
 				armed(row, GUIDE_INPUT_A) ? "CONFIRM LOAD: " : forge_menu.view.file[0] && !strcmp(entry->file_name, forge_menu.view.file) ?
 				"* " : "", entry->title);
+			view.row_count++;
+		}
+		/* (a player's own Xbox 360 files - this engine's rows, in its own words: Halo 3's lists have none for them) */
+		for (k = 0; k < layouts_x360_count() && view.row_count < H3_FORGE_UI_ROWS; k++)
+		{
+			short row = (short)(NUMBER_OF_LAYOUTS_ACTIONS + count + k);
+
+			if (k == _layouts_x360_import)
+				snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "IMPORT XBOX 360 FILES");
+			else if (k == _layouts_x360_export)
+				snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "EXPORT FOR XBOX 360");
+			else if (armed(row, GUIDE_INPUT_Y))
+				snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "CONFIRM: START ON IT");
+			else
+				snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "360 MAP: %.18s", forge_menu.view.x360_map[0] ?
+					forge_menu.view.x360_map : "NONE");
 			view.row_count++;
 		}
 		return h3_forge_ui_draw(&view);

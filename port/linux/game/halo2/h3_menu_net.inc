@@ -63,6 +63,8 @@ enum
 	_h3o_friendly_fire,
 	_h3o_bots,
 	_h3o_bot_skill,
+	/* (the Forge lobby's: the saved layout the Forge game starts from) */
+	_h3o_layout,
 	NUMBER_OF_H3O_ROWS
 };
 enum { _h3o_page_main, _h3o_page_general, _h3o_page_bots };
@@ -211,7 +213,66 @@ static void h3o_sync(void)
 	h3_net_set_game(&game);
 }
 
-/* (the Forge lobby's: the bots alone - Forge's game is free for all, played to no score) */
+/* the Forge lobby's LAYOUT: the map's saved layouts (forge_store.h), listed again when the map is another or two
+seconds on; the one chosen's place in them (NONE: the map as it is) */
+enum { H3O_LAYOUTS = 32 };
+static struct
+{
+	char map[64];
+	unsigned long at;
+	boolean listed;
+	struct forge_store_entry entries[H3O_LAYOUTS];
+	int count;
+} h3o_layouts;
+
+static char const *h3o_layout_map(void)
+{
+	char level[128];
+	short map_index;
+
+	snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+	map_index = h3m_forge_map_index(level);
+	return map_index == NONE ? NULL : forge_map_short(map_index);
+}
+
+static int h3o_layouts_list(void)
+{
+	char const *map = h3o_layout_map();
+	int k, count;
+
+	if (!map)
+		return 0;
+	if (h3o_layouts.listed && !strcmp(h3o_layouts.map, map) && system_milliseconds() - h3o_layouts.at < 2000)
+		return h3o_layouts.count;
+	snprintf(h3o_layouts.map, sizeof(h3o_layouts.map), "%s", map);
+	h3o_layouts.at = system_milliseconds();
+	h3o_layouts.listed = TRUE;
+	count = forge_store_list(map, h3o_layouts.entries, H3O_LAYOUTS);
+	/* (a damaged file is not offered) */
+	for (k = 0, h3o_layouts.count = 0; k < count; k++)
+	{
+		if (!h3o_layouts.entries[k].damaged)
+			h3o_layouts.entries[h3o_layouts.count++] = h3o_layouts.entries[k];
+	}
+	return h3o_layouts.count;
+}
+
+static int h3o_layout_chosen(void)
+{
+	char const *map = h3o_layout_map();
+	int k, count = h3o_layouts_list();
+
+	if (!map || !h3m_forge_layout.file[0] || strcmp(h3m_forge_layout.map, map))
+		return NONE;
+	for (k = 0; k < count; k++)
+	{
+		if (!strcmp(h3o_layouts.entries[k].file_name, h3m_forge_layout.file))
+			return k;
+	}
+	return NONE;
+}
+
+/* (the Forge lobby's: the bots and the layout - Forge's game is free for all, played to no score) */
 static void h3o_rows_make(boolean forge)
 {
 	short game = (short)(h3m.game >= 0 && h3m.game < H3O_GAMES ? h3m.game : 0);
@@ -222,6 +283,8 @@ static void h3o_rows_make(boolean forge)
 	{
 		h3o.rows[h3o.row_count++] = _h3o_bots;
 		h3o.rows[h3o.row_count++] = _h3o_bot_skill;
+		if (forge)
+			h3o.rows[h3o.row_count++] = _h3o_layout;
 		return;
 	}
 	if (h3o.page == _h3o_page_general)
@@ -302,6 +365,7 @@ static void h3o_row_name(short row, wchar_t *out, long size)
 	case _h3o_time_limit: name = "TIME LIMIT"; break;
 	case _h3o_bots: name = "BOTS"; break;
 	case _h3o_bot_skill: name = "BOT SKILL"; break;
+	case _h3o_layout: name = "LAYOUT"; break;
 	}
 	wide_from_ascii(out, size, name);
 }
@@ -342,6 +406,18 @@ static void h3o_row_value(short row, wchar_t *out, long size)
 		made[c] = 0;
 		break;
 	}
+	case _h3o_layout:
+	{
+		int chosen = h3o_layout_chosen();
+		char const *title = chosen == NONE ? "NONE" : h3o_layouts.entries[chosen].title[0] ? h3o_layouts.entries[chosen].title :
+			h3o_layouts.entries[chosen].file_name;
+		long c;
+
+		for (c = 0; title[c] && c < (long)sizeof(made) - 1; c++)
+			made[c] = (char)(title[c] >= 'a' && title[c] <= 'z' ? title[c] - 32 : title[c]);
+		made[c] = 0;
+		break;
+	}
 	}
 	wide_from_ascii(out, size, made);
 }
@@ -374,6 +450,7 @@ static void h3o_row_description(short row, wchar_t *out, long size)
 		text = "Computer players who join your game.";
 		break;
 	case _h3o_bot_skill: text = "How well the bots play."; break;
+	case _h3o_layout: text = "A layout saved in Forge to start from. With its lobby camera set, the lobby shows that view of the map."; break;
 	}
 	wide_from_ascii(out, size, text);
 }
@@ -425,6 +502,25 @@ static void h3o_change(short row, short delta)
 		platform_log("h3 menu: options: bot skill %s (%s)", h3o_skills[k], config_write_string("mpbots.skill", h3o_skills[k]) ?
 			"written" : "not written");
 		break;
+	case _h3o_layout:
+	{
+		char const *map = h3o_layout_map();
+		int layouts = h3o_layouts_list(), chosen = h3o_layout_chosen();
+
+		/* (none, then each of the map's layouts) */
+		chosen = (chosen + 1 + delta + layouts + 1) % (layouts + 1) - 1;
+		memset(&h3m_forge_layout, 0, sizeof(h3m_forge_layout));
+		if (map)
+			snprintf(h3m_forge_layout.map, sizeof(h3m_forge_layout.map), "%s", map);
+		if (chosen >= 0)
+		{
+			snprintf(h3m_forge_layout.file, sizeof(h3m_forge_layout.file), "%s", h3o_layouts.entries[chosen].file_name);
+			snprintf(h3m_forge_layout.title, sizeof(h3m_forge_layout.title), "%s", h3o_layouts.entries[chosen].title);
+		}
+		platform_log("h3 menu: options: layout %s (%s, %d of the map's)", chosen >= 0 ? h3m_forge_layout.file : "none",
+			map ? map : "no Forge map", layouts);
+		return;
+	}
 	}
 	platform_log("h3 menu: options: %s, score to win %ld, %s, time limit %d", h3o_variant(game), h3o.score[game],
 		h3o_team_game(game) ? "teams" : "free for all", (int)h3o.time_limit);

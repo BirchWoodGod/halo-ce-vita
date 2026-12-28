@@ -411,21 +411,43 @@ static void entries_read(short map_index)
 	forge_menu.prefab_count = (short)(count > 0 ? count : 0);
 }
 
-/* LAYOUTS' rows: its actions, the session's map's layouts, then the prefabs */
+/* (the rows for a player's own Xbox 360 files, after a Halo 3 map's layouts: forge_x360.inc) */
+enum
+{
+	_layouts_x360_import = 0,
+	_layouts_x360_map,
+	_layouts_x360_export,
+	NUMBER_OF_LAYOUTS_X360_ROWS
+};
+
+/* LAYOUTS' rows: its actions, the session's map's layouts, a Halo 3 map's Xbox 360 file rows, then the prefabs */
 static short layouts_layout_count(void)
 {
 	return forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0;
 }
 
+static short layouts_x360_count(void)
+{
+	return forge_menu.view.x360 ? NUMBER_OF_LAYOUTS_X360_ROWS : 0;
+}
+
 static short layouts_row_count(void)
 {
-	return (short)(NUMBER_OF_LAYOUTS_ACTIONS + layouts_layout_count() + forge_menu.prefab_count);
+	return (short)(NUMBER_OF_LAYOUTS_ACTIONS + layouts_layout_count() + layouts_x360_count() + forge_menu.prefab_count);
+}
+
+/* (which Xbox 360 file row a row of LAYOUTS is, NONE when it is not one) */
+static short layouts_x360(short row)
+{
+	short which = (short)(row - NUMBER_OF_LAYOUTS_ACTIONS - layouts_layout_count());
+
+	return which >= 0 && which < layouts_x360_count() ? which : NONE;
 }
 
 /* (the prefab a row of LAYOUTS is, NULL when it is not one) */
 static struct forge_store_entry const *layouts_prefab(short row)
 {
-	short which = (short)(row - NUMBER_OF_LAYOUTS_ACTIONS - layouts_layout_count());
+	short which = (short)(row - NUMBER_OF_LAYOUTS_ACTIONS - layouts_layout_count() - layouts_x360_count());
 
 	return which >= 0 && which < forge_menu.prefab_count ? &forge_menu.prefabs[which] : NULL;
 }
@@ -976,6 +998,35 @@ static void game_layouts_choose(short row, unsigned int button)
 			forge_menu_ask(_forge_menu_ask_option, (short)(button == GUIDE_INPUT_A ? 1 : 2), 0, NULL);
 			sound(SOUND_CURSOR);
 		}
+		return;
+	}
+	if (layouts_x360(row) != NONE)
+	{
+		short which = layouts_x360(row);
+
+		/* (IMPORT and EXPORT: A. XBOX 360 MAP: A the next one, Y - twice - the Forge game again on it) */
+		if (which == _layouts_x360_map && button == GUIDE_INPUT_Y)
+		{
+			if (!armed(row, button))
+			{
+				forge_menu.armed_tab = forge_menu.tab;
+				forge_menu.armed_row = row;
+				forge_menu.armed_button = (short)button;
+				sound(SOUND_CURSOR);
+				return;
+			}
+			disarm();
+			forge_menu_ask(_forge_menu_ask_x360, 2, 0, NULL);
+			sound(SOUND_FORWARD);
+			close_screen();
+			return;
+		}
+		if (button != GUIDE_INPUT_A)
+			return;
+		disarm();
+		forge_menu_ask(_forge_menu_ask_x360, (short)(which == _layouts_x360_import ? 0 : which == _layouts_x360_map ? 1 : 3), 0,
+			NULL);
+		sound(SOUND_FORWARD);
 		return;
 	}
 	if (!entry && layouts_prefab(row))
@@ -1736,6 +1787,13 @@ static void render_layouts(void)
 		else if (row == _layouts_camera)
 			side_row(y, row == chosen, "LOBBY CAMERA", forge_menu.view.lobby_camera ? "SET" : "NONE", FALSE, _target_list,
 				row);
+		else if (layouts_x360(row) == _layouts_x360_import)
+			side_row(y, row == chosen, "IMPORT XBOX 360 FILES", NULL, FALSE, _target_list, row);
+		else if (layouts_x360(row) == _layouts_x360_map)
+			side_row(y, row == chosen, armed(row, GUIDE_INPUT_Y) ? "CONFIRM RESTART" : "XBOX 360 MAP",
+				forge_menu.view.x360_map[0] ? forge_menu.view.x360_map : "NONE", armed(row, GUIDE_INPUT_Y), _target_list, row);
+		else if (layouts_x360(row) == _layouts_x360_export)
+			side_row(y, row == chosen, "EXPORT FOR XBOX 360", NULL, FALSE, _target_list, row);
 		else if (layouts_prefab(row))
 		{
 			struct forge_store_entry const *prefab = layouts_prefab(row);
@@ -1783,6 +1841,22 @@ static void render_layouts(void)
 			new_title(title, sizeof(title));
 		snprintf(line, sizeof(line), "Placed: %d of %d", forge_menu.view.objects, forge_objects_budget());
 		side_box(title, line, side_status(), NULL);
+	}
+	else if (layouts_x360(chosen) == _layouts_x360_import)
+	{
+		side_box("IMPORT XBOX 360 FILES", "Your saved Forge maps and game types, from the save folder's forge/from_xbox360",
+			side_status() ? side_status() : "Each file is checked. A damaged one is refused.", NULL);
+	}
+	else if (layouts_x360(chosen) == _layouts_x360_map)
+	{
+		snprintf(line, sizeof(line), "%d imported for this map. Played from the next game.", forge_menu.view.x360_maps);
+		side_box(forge_menu.view.x360_map[0] ? forge_menu.view.x360_map : "XBOX 360 MAP", line,
+			side_status() ? side_status() : "In a network game the host chooses.", NULL);
+	}
+	else if (layouts_x360(chosen) == _layouts_x360_export)
+	{
+		side_box("EXPORT FOR XBOX 360", "The saved layout and the game types, to the save folder's forge/for_xbox360",
+			side_status() ? side_status() : "Not signed: your own tools sign them for a console.", NULL);
 	}
 	else if (layouts_prefab(chosen))
 	{
@@ -2004,6 +2078,13 @@ static void render_game(void)
 		}
 		else if (row < NUMBER_OF_LAYOUTS_ACTIONS)
 			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "SAVE");
+		else if (layouts_x360(row) == _layouts_x360_map)
+		{
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "NEXT");
+			prompt_add(prompts, &prompt_count, UI_BUTTON_Y, "TAB", armed(row, GUIDE_INPUT_Y) ? "CONFIRM" : "START ON IT");
+		}
+		else if (layouts_x360(row) != NONE)
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", layouts_x360(row) == _layouts_x360_import ? "IMPORT" : "EXPORT");
 		else if (layouts_prefab(row))
 		{
 			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "PLACE");
@@ -2341,7 +2422,7 @@ void forge_menu_pointer(
 void forge_menu_render(
 	void)
 {
-	if (forge_menu.screen == _screen_none || !ui_overlay_available() || guide_active())
+	if (forge_menu.screen == _screen_none || !ui_overlay_available() || guide_active() || forge_picture_frame())
 		return;
 	ui_style_theme(ui_style_theme_named(config_string("display.theme")));
 	forge_menu.target_count = 0;

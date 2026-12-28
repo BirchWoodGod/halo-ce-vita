@@ -103,6 +103,52 @@ boolean h3_export_command(
 	char *why,
 	size_t why_size);
 
+/* ---------- the menus' import and export
+
+Forge's menu rows work in two folders of the player's own, made when first asked for:
+<save root>/forge/from_xbox360, where the player puts saved files or save packages copied from a 360 (or the folder
+HALO_H3_IMPORT_FOLDER names), and <save root>/forge/for_xbox360, where exports are written. */
+
+void h3_import_inbox_folder(
+	char *out,
+	size_t size);
+void h3_export_outbox_folder(
+	char *out,
+	size_t size);
+
+struct h3_import_summary
+{
+	/* files in the folder; of them newly kept, kept before, refused */
+	long found, imported, already, refused;
+	/* (of the kept ones) */
+	long map_variants, game_variants;
+	/* the last refused file's name and why */
+	char refused_name[64];
+	char why[H3_IMPORT_WHY_SIZE];
+};
+
+/* every file in the inbox imported (h3_import_file): each read and checked on its own, a refused one logged with its
+reason and left where it is. FALSE: the folder can't be read */
+boolean h3_import_inbox(
+	struct h3_import_summary *summary);
+
+struct h3_export_summary
+{
+	/* files written: the layout's map variant (0 or 1), packages, game variants; and what could not be */
+	long map_variants, packages, game_variants, failed;
+	/* the last failure's reason */
+	char why[H3_IMPORT_WHY_SIZE];
+	char folder[H3_IMPORT_PATH_SIZE];
+};
+
+/* the menus' export, into the outbox: the layout (a saved one's name or title; "" the map variant chosen; NULL none)
+as an Xbox 360 map variant file <layout>.mvar and a package <layout>.pkg of it, and under gametypes/ every imported
+game variant as it came and every built-in variant of the level loaded, each <name>.mpvr. Nothing is signed.
+FALSE: nothing written */
+boolean h3_export_outbox(
+	char const *layout,
+	struct h3_export_summary *summary);
+
 /* (the tests: "@equip import ..." and "@equip export ...") TRUE: one of these */
 boolean h3_import_test_command(
 	char const *command);

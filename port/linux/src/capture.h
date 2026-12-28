@@ -28,6 +28,10 @@ letters, digits, - and _ kept) for the tools that compare pictures
 one */
 void capture_request_screenshot_named(const char *name);
 
+/* the game's own pictures (Forge's lobby camera view): the same, written to the path given - a PNG, in place of any
+file there - with no toast */
+void capture_request_screenshot_file(const char *path);
+
 /* whether a screenshot has been asked for and not yet taken (the game's,
 as it draws: the frame it draws then is the one the shot is of) */
 int capture_screenshot_wanted(void);

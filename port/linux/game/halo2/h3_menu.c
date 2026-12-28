@@ -96,6 +96,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "halo2_mode.h"
 #include "mpbots.h"
 #include "../../src/port_folders.h"
+#include "../../src/forge_store.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "camera/director.h"
@@ -479,8 +480,41 @@ const char *config_string(char const *name);
 int config_write_string(char const *name, char const *value);
 
 boolean forge_game_request_hosted(short map_index, char *why, int why_size);
+char const *forge_map_short(short map_index);
 
 static boolean h3o_forge_hosted(char const *level);
+
+/* the Forge lobby's layout (OPTIONS' LAYOUT, h3_menu_net.inc): the saved layout START FORGE starts from, its file and
+title and the map it is a layout of; no file: the map as it is */
+static struct
+{
+	char map[64];
+	char file[FORGE_FILE_NAME_SIZE];
+	char title[FORGE_FILE_TITLE_SIZE];
+} h3m_forge_layout;
+
+static short h3m_forge_map_index(char const *level)
+{
+	short map_index;
+
+	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	{
+		char const *path = forge_map_path(map_index);
+
+		if (path && !_stricmp(path, level))
+			return map_index;
+	}
+	return NONE;
+}
+
+/* the layout chosen for a level's Forge game: its file, NULL with none (or one of another map) */
+static char const *h3m_forge_layout_of(char const *level)
+{
+	short map_index = h3m_forge_map_index(level);
+	char const *name = map_index == NONE ? NULL : forge_map_short(map_index);
+
+	return name && h3m_forge_layout.file[0] && !strcmp(h3m_forge_layout.map, name) ? h3m_forge_layout.file : NULL;
+}
 
 static boolean h3m_forge_start(char const *level)
 {
@@ -500,9 +534,10 @@ static boolean h3m_forge_start(char const *level)
 		FORGE turns it on for this run, as HALO_FORGE=1 would - config.toml is not changed) */
 		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
 			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
-		if (forge_game_start(map_index, NULL, why, sizeof(why)))
+		if (forge_game_start(map_index, h3m_forge_layout_of(level), why, sizeof(why)))
 		{
-			platform_log("h3 menu: forge: %s started as Halo 3's Forge", level);
+			platform_log("h3 menu: forge: %s started as Halo 3's Forge%s%s", level, h3m_forge_layout_of(level) ? ", from the layout " : "",
+				h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
 			return TRUE;
 		}
 		platform_log("h3 menu: forge: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
@@ -3073,10 +3108,16 @@ static void appearance_apply(void)
 /* (the Forge's END GAME: forge_menu_halo3.inc) the front end opens on the Forge lobby when its
 level is loaded next - Halo 3's END GAME goes back to the lobby, LEAVE GAME (FALSE) to the main menu */
 static boolean h3m_forge_lobby_next;
+/* (the map of the Forge game ended: the lobby's map, so its LAYOUT row lists the layouts just saved) */
+static char h3m_forge_lobby_map[64];
 
 void h3_menu_return_to_forge_lobby(boolean wanted)
 {
+	char const *h3_forge_map(void);
+	char const *map = h3_forge_map();
+
 	h3m_forge_lobby_next = wanted;
+	snprintf(h3m_forge_lobby_map, sizeof(h3m_forge_lobby_map), "%s", wanted && map ? map : "");
 }
 
 /* the campaign's last mission started, for the main menu's RESUME SOLO GAME (the campaign's
@@ -4181,9 +4222,17 @@ static void h3m_load(void)
 	/* (back from a Forge game's END GAME - its lobby, over the main menu, as Halo 3's) */
 	if (h3m_forge_lobby_next && h3m.loaded)
 	{
+		long k;
+
 		screen_open(_h3m_screen_lobby_forge, 1);
+		/* (the lobby opened with the map it had last: the map of the game ended is its map now) */
+		for (k = 0; k < (long)NUMBEROF(h3m_maps); k++)
+		{
+			if (h3m_forge_lobby_map[0] && !strcmp(h3m_maps[k], h3m_forge_lobby_map))
+				h3m.map = (short)k;
+		}
 		h3m.leaving = NONE;
-		platform_log("h3 menu: back to the Forge lobby (END GAME)");
+		platform_log("h3 menu: back to the Forge lobby (END GAME), its map %s", h3m_maps[h3m.map]);
 	}
 	h3m_forge_lobby_next = FALSE;
 	/* (back from a custom game: its lobby, the party kept - as the 360 is back in its lobby after a game: h3_net.c) */
@@ -4901,7 +4950,42 @@ its "mapi" chunk - size at 0x40, data at 0x44) */
 
 #ifdef HALO_GAME_BROWSER
 unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height);
+unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height);
 void posix_ui_image_free(unsigned char *pixels);
+#endif
+
+#ifdef HALO_GAME_BROWSER
+/* a picture's texture made of its decoded pixels (rgba, freed here; none or too large: no bitmap) */
+static void picture_made(struct h3m_picture *picture, unsigned char *rgba, int w, int h)
+{
+	unsigned char *bgra;
+	long x, y;
+
+	if (rgba && w > 0 && h > 0 && w <= 2048 && h <= 2048)
+	{
+		picture->width = w;
+		picture->height = h;
+		picture->texture_width = power_of_two(w);
+		picture->texture_height = power_of_two(h);
+		if ((bgra = calloc((size_t)(picture->texture_width * picture->texture_height), 4)) != NULL)
+		{
+			for (y = 0; y < h; y++)
+			{
+				for (x = 0; x < w; x++)
+				{
+					unsigned char const *in = rgba + 4 * (y * w + x);
+					unsigned char *out = bgra + 4 * (y * picture->texture_width + x);
+
+					out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
+				}
+			}
+			picture->bitmap = texture_new(picture->texture_width, picture->texture_height, bgra);
+			free(bgra);
+		}
+	}
+	if (rgba)
+		posix_ui_image_free(rgba);
+}
 #endif
 
 /* a level's or map's picture (maps\images\NAME.blf) made a texture in picture (its name, size
@@ -4915,10 +4999,9 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 	{
 		char path[512];
 		FILE *file;
-		unsigned char header[0x44], *data = NULL, *rgba = NULL, *bgra;
+		unsigned char header[0x44], *data = NULL, *rgba = NULL;
 		unsigned long size = 0;
 		int w = 0, h = 0;
-		long x, y;
 
 		snprintf(path, sizeof(path), "%simages\\%s.blf", H3_MAPS_FOLDER, name);
 		if ((file = fopen(path, "rb")) != NULL)
@@ -4931,34 +5014,12 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 			fclose(file);
 		}
 		free(data);
-		if (rgba && w > 0 && h > 0 && w <= 2048 && h <= 2048)
-		{
-			picture->width = w;
-			picture->height = h;
-			picture->texture_width = power_of_two(w);
-			picture->texture_height = power_of_two(h);
-			if ((bgra = calloc((size_t)(picture->texture_width * picture->texture_height), 4)) != NULL)
-			{
-				for (y = 0; y < h; y++)
-				{
-					for (x = 0; x < w; x++)
-					{
-						unsigned char const *in = rgba + 4 * (y * w + x);
-						unsigned char *out = bgra + 4 * (y * picture->texture_width + x);
-
-						out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
-					}
-				}
-				picture->bitmap = texture_new(picture->texture_width, picture->texture_height, bgra);
-				free(bgra);
-			}
-		}
-		if (rgba)
-			posix_ui_image_free(rgba);
+		picture_made(picture, rgba, w, h);
 		platform_log("h3 menu: picture %s: %dx%d%s", name, w, h, picture->bitmap ? "" : " (not read)");
 	}
 #endif
 }
+
 
 static struct h3m_picture const *picture_of(char const *name)
 {
@@ -4977,15 +5038,80 @@ static struct h3m_picture const *picture_of(char const *name)
 	return picture->bitmap ? picture : NULL;
 }
 
-static void picture_draw(char const *name, struct h3m_bitmap const *b, float top, float left, float const *argb)
+static void picture_draw_of(struct h3m_picture const *picture, struct h3m_bitmap const *b, float top, float left, float const *argb)
 {
-	struct h3m_picture const *picture = picture_of(name);
 	float x0 = h3m_left + h3m_scale * left, y0 = h3m_top + h3m_scale_y * top;
 
 	if (!picture || argb[0] <= 0.0f || b->bounds[3] <= b->bounds[1] || b->bounds[2] <= b->bounds[0])
 		return;
 	quad_draw(picture->bitmap, x0, y0, x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]), y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]),
 		0.0f, 0.0f, (float)picture->width / (float)picture->texture_width, (float)picture->height / (float)picture->texture_height, argb_of(argb), 0);
+}
+
+static void picture_draw(char const *name, struct h3m_bitmap const *b, float top, float left, float const *argb)
+{
+	picture_draw_of(picture_of(name), b, top, left, argb);
+}
+
+/* the Forge lobby's layout's picture (the lobby camera's view, taken in Forge and kept beside the layout:
+forge_store.h): read once, and again when the file is another or has changed; NULL where the layout has none */
+static struct h3m_picture const *layout_picture(void)
+{
+	static struct h3m_picture picture;
+	static char file_read[FORGE_FILE_NAME_SIZE + 64];
+	static long long stamp_read;
+	static unsigned long looked_at;
+	static boolean looked;
+	char level[128], name[FORGE_FILE_NAME_SIZE + 64];
+	long long stamp = 0;
+
+	snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+	if (!h3m_forge_layout_of(level))
+		return NULL;
+	snprintf(name, sizeof(name), "%s/%s", h3m_forge_layout.map, h3m_forge_layout.file);
+	/* (the file looked at twice a second, not each frame) */
+	if (looked && !strcmp(name, file_read) && system_milliseconds() - looked_at < 500)
+		return picture.bitmap ? &picture : NULL;
+	looked = TRUE;
+	looked_at = system_milliseconds();
+	if (!forge_store_picture_stamp(h3m_forge_layout.map, h3m_forge_layout.file, &stamp))
+	{
+		file_read[0] = 0;
+		return NULL;
+	}
+	if (strcmp(name, file_read) || stamp_read != stamp)
+	{
+		snprintf(file_read, sizeof(file_read), "%s", name);
+		stamp_read = stamp;
+		/* (the texture before it stays the renderer's: a layout's picture changes when its camera is set again) */
+		memset(&picture, 0, sizeof(picture));
+#ifdef HALO_GAME_BROWSER
+		{
+			unsigned long size = 0;
+			unsigned char *data = forge_store_picture_read(h3m_forge_layout.map, h3m_forge_layout.file, &size), *rgba = NULL;
+			int w = 0, h = 0;
+
+			if (data)
+				rgba = posix_ui_image_decode_up_to(data, (int)size, 8192, &w, &h);
+			free(data);
+			/* (a large window's view: every second, third... pixel kept, in place - the lobby's picture is small) */
+			if (rgba && w > 1024)
+			{
+				int step = (w + 1023) / 1024, x, y, w2 = w / step, h2 = h / step;
+
+				for (y = 0; y < h2; y++)
+				{
+					for (x = 0; x < w2; x++)
+						memcpy(rgba + 4 * (y * w2 + x), rgba + 4 * ((size_t)(y * step) * (size_t)w + (size_t)(x * step)), 4);
+				}
+				w = w2, h = h2;
+			}
+			picture_made(&picture, rgba, w, h);
+			platform_log("h3 menu: forge: the layout's picture of %s: %dx%d%s", name, w, h, picture.bitmap ? "" : " (not read)");
+		}
+#endif
+	}
+	return picture.bitmap ? &picture : NULL;
 }
 
 /* ---------- private code: text */
@@ -6196,6 +6322,12 @@ static void screen_draw(short which, short focus)
 			/* (a map without a picture of its own - High Ground's -: the disc's generic one) */
 			if (!picture_of(name))
 				snprintf(name, sizeof(name), "m");
+			/* (the Forge lobby with a layout chosen that has its lobby camera's picture: that view of the map) */
+			if (which == _h3m_screen_lobby_forge && layout_picture())
+			{
+				picture_draw_of(layout_picture(), b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], color);
+				continue;
+			}
 			picture_draw(name, b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], color);
 			continue;
 		}
@@ -7396,6 +7528,9 @@ static boolean h3o_forge_hosted(char const *level)
 			continue;
 		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
 			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
+		/* (the lobby's layout: the hosted game's, for this run) */
+		if (h3m_forge_layout_of(level) || h3m_forge_layout.map[0])
+			config_set("game.forge_hosted_layout", h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
 		memset(&game, 0, sizeof(game));
 		snprintf(game.map, sizeof(game.map), "%s", level);
 		snprintf(game.variant, sizeof(game.variant), "forge");

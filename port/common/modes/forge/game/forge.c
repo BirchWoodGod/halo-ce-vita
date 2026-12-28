@@ -2608,6 +2608,17 @@ sees farthest */
 #ifdef HALO_HALO2
 static boolean forge_halo3_active(void);
 static void forge_halo3_variant_save(char const *map_name, char const *file_name, char const *title, char const *author);
+#endif
+/* (forge_options.inc: the lobby camera's picture kept with a saved layout) */
+static void forge_options_picture_saved(char const *map_name, char const *from_file, char const *file);
+/* (forge_x360.inc: the menu's rows for a player's own Xbox 360 files) */
+static short forge_x360_view(char *title, int title_size, boolean *rows);
+static void forge_x360_import(void);
+static void forge_x360_next(void);
+static void forge_x360_load(void);
+static void forge_x360_export(void);
+#ifdef HALO_HALO2
+static void forge_x360_log(void);
 
 /* (a Halo 3 map's first view: a map variant's objects - Foundry's blocks and bridges, standing where the map has
 no structure - stop the view's raise and its look as the structure does; the player's own unit does not) */
@@ -4713,6 +4724,8 @@ static boolean forge_variant_save(
 			file_name = forge_globals.variant_file;
 		if (forge_store_save(&forge_variant_layout, file_name, saved, sizeof(saved), why, sizeof(why)))
 		{
+			/* (its lobby camera's picture beside it: forge_options.inc) */
+			forge_options_picture_saved(forge_variant_layout.map_name, forge_globals.variant_file, saved);
 			snprintf(forge_globals.variant_title, sizeof(forge_globals.variant_title), "%s", title);
 			snprintf(forge_globals.variant_file, sizeof(forge_globals.variant_file), "%s", saved);
 			snprintf(status, sizeof(status), "Saved \"%s\".", title);
@@ -7027,7 +7040,7 @@ void forge_draw(
 	short height;
 	boolean halo3_hud = FALSE;
 
-	if (local_player_index != forge_globals.local_player_index || forge_globals.hud_hidden)
+	if (local_player_index != forge_globals.local_player_index || forge_globals.hud_hidden || forge_picture_frame())
 		return;
 	/* (the Forge menu open: its panel alone, none of the monitor's lines; on
 	a Halo 3 map, Halo 3's own screens, drawn here with the HUD) */
@@ -7317,6 +7330,16 @@ boolean forge_command(
 			console_warning("forge variant: Halo 3's map variants are for Halo 3's maps");
 			return FALSE;
 		}
+		/* ("variant next", "variant load", "variant list": the menu's XBOX 360 MAP row, forge_x360.inc) */
+		if (!strcmp(rest, "next") || !strcmp(rest, "load") || !strcmp(rest, "list"))
+		{
+			if (!strcmp(rest, "next"))
+				forge_x360_next();
+			else if (!strcmp(rest, "load"))
+				forge_x360_load();
+			forge_x360_log();
+			return TRUE;
+		}
 		if (rest[0])
 			h3_map_variant_select(!strcmp(rest, "none") ? "" : rest);
 		console_printf(FALSE, "forge variant: %s", h3_map_variant_selected()[0] ? h3_map_variant_selected() : "none (the maps as they are)");
@@ -7334,6 +7357,12 @@ boolean forge_command(
 		{
 			console_warning("forge import: Halo 3's files are for Halo 3 mode");
 			return FALSE;
+		}
+		/* (no file: every file of the import folder, as the menu's row) */
+		if (!rest[0])
+		{
+			forge_x360_import();
+			return TRUE;
 		}
 		if (!h3_import_file(rest, &result))
 		{
@@ -7356,6 +7385,12 @@ boolean forge_command(
 		{
 			console_warning("forge export: Halo 3's files are for Halo 3 mode");
 			return FALSE;
+		}
+		/* (no words: the layout and the game types into the export folder, as the menu's row) */
+		if (!rest[0])
+		{
+			forge_x360_export();
+			return TRUE;
 		}
 		if (!h3_export_command(rest, why, sizeof(why)))
 		{
@@ -8033,6 +8068,10 @@ static struct
 	/* (this game's) the local player has had a body; the camera is the view now */
 	boolean spawned;
 	boolean viewing;
+	/* (the lobby camera's picture, forge_options_picture_take) one taken since the last save; the frames left that
+	draw none of Forge's own lines and menus, so the picture is the map's alone */
+	boolean picture_new;
+	short picture_frames;
 } forge_options;
 
 #include "forge_markers.inc"
@@ -8055,3 +8094,4 @@ static struct
 #include "forge_options.inc"
 #include "forge_network.inc"
 #include "forge_prefabs.inc"
+#include "forge_x360.inc"

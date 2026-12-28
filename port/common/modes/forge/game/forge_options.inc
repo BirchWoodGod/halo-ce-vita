@@ -152,6 +152,48 @@ static void forge_options_camera_put(
 	forge_options_log("options changed");
 }
 
+/* the lobby camera's picture: what the monitor sees as the camera is set, taken as a screenshot is (capture.c) with
+none of Forge's own lines or menus drawn in it, into the map's layout folder. It becomes the layout's own at the next
+save (forge_options_picture_saved) and is what Halo 3's Forge lobby shows for the layout (halo2/h3_menu.c). Taken on a
+Halo 3 map alone: no other lobby shows one. A joined machine takes none: the layout and its picture are the host's
+files */
+static void forge_options_picture_take(
+	void)
+{
+#if defined(HALO_CAPTURE) && defined(HALO_HALO2)
+	void capture_request_screenshot_file(const char *path);
+	char path[512];
+
+	if (!forge_halo3_active() || forge_net_client())
+		return;
+	if (!forge_options.camera_set || forge_menu_map() == NONE ||
+		!forge_store_picture_path(forge_map_short(forge_menu_map()), NULL, path, sizeof(path)))
+	{
+		return;
+	}
+	capture_request_screenshot_file(path);
+	forge_options.picture_new = TRUE;
+	forge_options.picture_frames = 3;
+	platform_log("forge: the lobby camera's picture asked for: %s", path);
+#endif
+}
+
+/* (a layout saved as file; from_file: the session's file before, "" none) its lobby camera's picture: the one taken
+since the last save, else the picture of the layout it was saved from; none when it has no lobby camera */
+static void forge_options_picture_saved(
+	char const *map_name,
+	char const *from_file,
+	char const *file)
+{
+	if (!forge_options.camera_set)
+		forge_store_picture_save(map_name, file, 0);
+	else if (forge_options.picture_new && forge_store_picture_save(map_name, file, 1))
+		platform_log("forge: the lobby camera's picture saved with %s/%s", map_name, file);
+	else if (from_file && from_file[0] && strcmp(from_file, file) && forge_store_picture_copy(map_name, from_file, file))
+		platform_log("forge: the lobby camera's picture of %s kept with %s/%s", from_file, map_name, file);
+	forge_options.picture_new = FALSE;
+}
+
 /* the lobby camera set from the monitor's own view */
 static boolean forge_options_camera_here(
 	void)
@@ -165,6 +207,7 @@ static boolean forge_options_camera_here(
 		return FALSE;
 	}
 	forge_options_camera_put(&camera, arctangent(forward.j, forward.i), (real)asin((double)PIN(forward.k, -1.f, 1.f)));
+	forge_options_picture_take();
 	return TRUE;
 }
 
@@ -181,6 +224,8 @@ static void forge_options_camera_update(
 	real_point3d position;
 	real_vector3d forward;
 
+	if (forge_options.picture_frames > 0)
+		forge_options.picture_frames--;
 	if (body)
 		forge_options.spawned = TRUE;
 	if (!forge_options.spawned && !forge_globals.active && forge_lobby_camera(&position, &forward))
@@ -229,6 +274,13 @@ static boolean forge_options_command(
 }
 
 /* ---------- public code */
+
+/* (forge_draw, forge_menu.c) a frame the lobby camera's picture is taken from: none of Forge's lines and menus */
+boolean forge_picture_frame(
+	void)
+{
+	return forge_options.picture_frames > 0;
+}
 
 /* whether the map's own kill barriers are off: a Forge game's or a played layout's option */
 boolean forge_map_barriers_off(

@@ -592,6 +592,10 @@ enum
 	_forge_menu_ask_option,
 	/* (Halo 3's FORGE pane's END GAME) the game ended: the main menu */
 	_forge_menu_ask_end_game,
+	/* (forge_x360.inc) a player's own Xbox 360 files: first 0 the import folder read, 1 the next imported map
+	variant of the map chosen, 2 the Forge game started again on the chosen one, 3 the layout and the game types
+	exported */
+	_forge_menu_ask_x360,
 	NUMBER_OF_FORGE_MENU_ASKS
 };
 
@@ -611,6 +615,11 @@ struct forge_menu_view
 	short selected;
 	boolean barriers_off;
 	boolean lobby_camera;
+	/* (forge_x360.inc) a Halo 3 map's session, which has the Xbox 360 file rows; how many imported Xbox 360 map
+	variants the map has, and the chosen one's title ("" none) */
+	boolean x360;
+	short x360_maps;
+	char x360_map[FORGE_FILE_TITLE_SIZE];
 	/* (forge_ai.inc) the layout's AI characters alive, dead, and waiting
 	for room */
 	short ai_alive;
@@ -632,6 +641,9 @@ struct forge_menu_view
 	char status[160];
 	unsigned long status_time;
 };
+
+/* (forge_options.inc) a frame the lobby camera's picture is taken from: Forge's lines and menus are not drawn */
+boolean forge_picture_frame(void);
 
 void forge_menu_view_get(
 	struct forge_menu_view *view);

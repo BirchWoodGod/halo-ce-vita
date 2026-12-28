@@ -89,6 +89,35 @@ int forge_store_save(
 	char *why,
 	int why_size);
 
+/* a layout's lobby camera picture, a PNG beside the layout (<file>.png); with file_name NULL or "", the one a
+session has taken and not yet saved with a layout. The path; 0 if the names are no map's or layout's */
+int forge_store_picture_path(
+	char const *map_name,
+	char const *file_name,
+	char *path,
+	int size);
+/* (a layout saved) keep 1: the session's new picture, if it took one, made the layout's (1 if it did); keep 0: the
+layout has no picture now */
+int forge_store_picture_save(
+	char const *map_name,
+	char const *file_name,
+	int keep);
+/* a layout's picture copied to another layout of the map (a layout saved under a new name); 1 if it was */
+int forge_store_picture_copy(
+	char const *map_name,
+	char const *from_file,
+	char const *to_file);
+/* a layout's picture: a number that changes when the file does (0 where it has none); the file's bytes (freed with
+free; NULL where it has none) */
+int forge_store_picture_stamp(
+	char const *map_name,
+	char const *file_name,
+	long long *stamp);
+unsigned char *forge_store_picture_read(
+	char const *map_name,
+	char const *file_name,
+	unsigned long *size);
+
 /* a layout deleted; 1 if it was */
 int forge_store_delete(
 	char const *map_name,

@@ -907,6 +907,193 @@ boolean h3_export_command(char const *rest, char *why, size_t why_size)
 	return FALSE;
 }
 
+/* ---------- the menus' import and export */
+
+static void h3i_forge_folder(char const *leaf, char *out, size_t size)
+{
+	char const *forge = platform_folder(_port_folder_forge);
+
+	snprintf(out, size, "%s/%s", forge && forge[0] ? forge : "/nonexistent", leaf);
+	if (forge && forge[0])
+	{
+		posix_make_directory(forge);
+		posix_make_directory(out);
+	}
+}
+
+void h3_import_inbox_folder(char *out, size_t size)
+{
+	/* (HALO_H3_IMPORT_FOLDER: another folder of the player's to read - a memory stick's, say) */
+	char const *setting = getenv("HALO_H3_IMPORT_FOLDER");
+
+	if (setting && setting[0])
+		snprintf(out, size, "%s", setting);
+	else
+		h3i_forge_folder("from_xbox360", out, size);
+}
+
+void h3_export_outbox_folder(char *out, size_t size)
+{
+	h3i_forge_folder("for_xbox360", out, size);
+}
+
+boolean h3_import_inbox(struct h3_import_summary *summary)
+{
+	char folder[H3_IMPORT_PATH_SIZE], name[256];
+	struct h3_import_result *result = malloc(sizeof(*result));
+	void *directory;
+
+	memset(summary, 0, sizeof(*summary));
+	h3_import_inbox_folder(folder, sizeof(folder));
+	directory = result ? posix_directory_open(folder) : NULL;
+	if (!directory)
+	{
+		snprintf(summary->why, sizeof(summary->why), "the folder %s can't be read", folder);
+		free(result);
+		return FALSE;
+	}
+	while (posix_directory_next(directory, name, sizeof(name)))
+	{
+		char path[H3_IMPORT_PATH_SIZE];
+
+		/* (hidden files and a copy still being written are not the player's saved files) */
+		if (name[0] == '.' || snprintf(path, sizeof(path), "%s/%s", folder, name) >= (int)sizeof(path))
+			continue;
+		summary->found++;
+		if (!h3_import_file(path, result))
+		{
+			summary->refused++;
+			snprintf(summary->refused_name, sizeof(summary->refused_name), "%s", name);
+			snprintf(summary->why, sizeof(summary->why), "%s", result->why);
+			continue;
+		}
+		if (result->already)
+			summary->already++;
+		else
+			summary->imported++;
+		if (result->kind == _h3_import_map_variant)
+			summary->map_variants++;
+		else
+			summary->game_variants++;
+	}
+	posix_directory_close(directory);
+	free(result);
+	platform_log("h3 import: %s: %ld files: %ld imported, %ld here already, %ld refused (%ld map variants, %ld game variants kept)",
+		folder, summary->found, summary->imported, summary->already, summary->refused, summary->map_variants,
+		summary->game_variants);
+	return TRUE;
+}
+
+/* (a file's name made of a title: letters, digits, '-' and '_' kept, the rest '_') */
+static void h3i_file_stem(char const *title, char *out, size_t size)
+{
+	size_t length = 0;
+
+	for (; title && *title && length + 1 < size; title++)
+	{
+		unsigned char c = (unsigned char)*title;
+
+		out[length++] = (char)(isalnum(c) || c == '-' || c == '_' ? c : '_');
+	}
+	out[length] = 0;
+	if (!length)
+		snprintf(out, size, "unnamed");
+}
+
+boolean h3_export_outbox(char const *layout, struct h3_export_summary *summary)
+{
+	static char const *const words[NUMBER_OF_H3_VARIANT_TYPES] =
+	{
+		"slayer", "oddball", "ctf", "assault", "infection", "king", "territories", "juggernaut", "vip",
+	};
+	char folder[H3_IMPORT_PATH_SIZE], gametypes[H3_IMPORT_PATH_SIZE], imported[H3_IMPORT_PATH_SIZE], path[H3_IMPORT_PATH_SIZE];
+	char stem[H3I_NAME_SIZE], why[H3_IMPORT_WHY_SIZE], how[400], name[256];
+	long k, count = h3_variants_count();
+	void *directory;
+
+	memset(summary, 0, sizeof(*summary));
+	h3_export_outbox_folder(folder, sizeof(folder));
+	snprintf(summary->folder, sizeof(summary->folder), "%s", folder);
+	if (snprintf(gametypes, sizeof(gametypes), "%s/gametypes", folder) >= (int)sizeof(gametypes))
+	{
+		snprintf(summary->why, sizeof(summary->why), "the export folder's path is too long");
+		return FALSE;
+	}
+	posix_make_directory(gametypes);
+	/* the layout: its map variant file, and a package of it */
+	if (layout)
+	{
+		char package[H3_IMPORT_PATH_SIZE];
+
+		h3i_file_stem(layout[0] ? layout : "map_variant", stem, sizeof(stem));
+		snprintf(path, sizeof(path), "%s/%s.mvar", folder, stem);
+		snprintf(package, sizeof(package), "%s/%s.pkg", folder, stem);
+		if (!h3_map_variant_export_x360(layout, path, why, sizeof(why), how, sizeof(how)))
+		{
+			summary->failed++;
+			snprintf(summary->why, sizeof(summary->why), "%s", why);
+		}
+		else
+		{
+			summary->map_variants++;
+			if (h3_export_package(path, package, why, sizeof(why)))
+				summary->packages++;
+			else
+			{
+				summary->failed++;
+				snprintf(summary->why, sizeof(summary->why), "%s", why);
+			}
+		}
+	}
+	/* the imported game variants, as they came */
+	h3_import_game_variant_folder(imported, sizeof(imported));
+	if ((directory = posix_directory_open(imported)) != NULL)
+	{
+		while (posix_directory_next(directory, name, sizeof(name)))
+		{
+			size_t length = strlen(name);
+
+			if (length <= 5 || strcasecmp(name + length - 5, ".mpvr") ||
+				snprintf(path, sizeof(path), "%s/%s", gametypes, name) >= (int)sizeof(path))
+			{
+				continue;
+			}
+			if (h3_export_game_variant(name, path, why, sizeof(why)))
+				summary->game_variants++;
+			else
+			{
+				summary->failed++;
+				snprintf(summary->why, sizeof(summary->why), "%s", why);
+			}
+		}
+		posix_directory_close(directory);
+	}
+	/* the level's built-in variants */
+	for (k = 0; k < count; k++)
+	{
+		struct h3_variant_settings const *builtin = h3_variants_at(k);
+		char asked[H3_VARIANT_NAME_SIZE + 16], file[H3_VARIANT_NAME_SIZE];
+
+		if (!builtin || builtin->type < 0 || builtin->type >= NUMBER_OF_H3_VARIANT_TYPES)
+			continue;
+		snprintf(asked, sizeof(asked), "%s %s", words[builtin->type], builtin->name);
+		h3i_file_stem(builtin->name, file, sizeof(file));
+		if (snprintf(path, sizeof(path), "%s/%s_%s.mpvr", gametypes, words[builtin->type], file) >= (int)sizeof(path))
+			continue;
+		if (h3_export_game_variant(asked, path, why, sizeof(why)))
+			summary->game_variants++;
+		else
+		{
+			summary->failed++;
+			snprintf(summary->why, sizeof(summary->why), "%s", why);
+		}
+	}
+	platform_log("h3 export: %s: %ld map variant, %ld package, %ld game variants written as Xbox 360 files (not signed), %ld not "
+		"written%s%s", folder, summary->map_variants, summary->packages, summary->game_variants, summary->failed,
+		summary->failed ? ": " : "", summary->failed ? summary->why : "");
+	return summary->map_variants + summary->packages + summary->game_variants > 0;
+}
+
 boolean h3_import_test_command(char const *command)
 {
 	char a[64], b[64], path[H3_IMPORT_PATH_SIZE];
