@@ -32385,6 +32385,33 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 				platform_log("h3 level: %s: range %ld at %lx, %lx bytes (kind %d): %016llx", name, r, offset, size, (int)direct.ranges[r].kind,
 					range_hash);
 		}
+		/* (HALO_H3_MAKE_DUMP=folder: the tags and the virtual file written there too, to compare byte by byte) */
+		if (chunk && getenv("HALO_H3_MAKE_DUMP") && getenv("HALO_H3_MAKE_DUMP")[0])
+		{
+			char path[600];
+			FILE *file;
+
+			snprintf(path, sizeof(path), "%s/%s.tags", getenv("HALO_H3_MAKE_DUMP"), name);
+			if ((file = fopen(path, "wb")))
+			{
+				fwrite(tags, 1, (size_t)(result.tag_bytes < (long)room ? result.tag_bytes : (long)room), file);
+				fclose(file);
+			}
+			snprintf(path, sizeof(path), "%s/%s.file", getenv("HALO_H3_MAKE_DUMP"), name);
+			if ((file = fopen(path, "wb")))
+			{
+				unsigned long at;
+
+				for (at = 0; at < direct.end; at += 1UL << 20)
+				{
+					unsigned long n = direct.end - at < (1UL << 20) ? direct.end - at : (1UL << 20);
+
+					h3_level_direct_read(at, n, chunk);
+					fwrite(chunk, 1, n, file);
+				}
+				fclose(file);
+			}
+		}
 		free(chunk);
 		platform_log("h3 level: %s: the make's output: header %016llx, tags %016llx (%ld KB), virtual file %016llx (%ld ranges, %lu KB)", name,
 			header_hash, tags_hash, result.tag_bytes / 1024, file_hash, direct.range_count, direct.end / 1024);
