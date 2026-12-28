@@ -48,6 +48,14 @@ extern "C" {
 /* the Xbox Homebrew Store's API (a console's map browser: its lists and
 their BLAKE2b hashes), checked by its chain to Let's Encrypt's ISRG roots */
 #define CONSOLE_HTTPS_MAP_STORE "api.xboxhomebrew.store"
+/* GitHub's releases, for a console port that updates itself from them: the
+API's release list, the release's download address and the hosts that
+address redirects to, each checked by its chain to the pinned roots. What is
+downloaded is checked again by the port (a signed list of hashes) */
+#define CONSOLE_HTTPS_GITHUB_API "api.github.com"
+#define CONSOLE_HTTPS_GITHUB_SITE "github.com"
+#define CONSOLE_HTTPS_GITHUB_FILES "release-assets.githubusercontent.com"
+#define CONSOLE_HTTPS_GITHUB_OBJECTS "objects.githubusercontent.com"
 #define CONSOLE_HTTPS_PORT_NUMBER 443
 /* the pin document (console_pins.h): over plain HTTP from the console
 list's host, else over HTTPS from GitHub's raw files */
@@ -182,6 +190,14 @@ typedef void (*console_https_size_proc)(unsigned long size, void *context);
 typedef int (*console_https_body_proc)(const char *data, unsigned long size, void *context);
 int console_https_get_stream(const char *host, const char *path, const char *headers, int *status,
 	console_https_size_proc size_proc, console_https_body_proc body_proc, void *context, unsigned long timeout_ms);
+/* the same, with the answer's status line and headers (size bytes, to the
+empty line) handed to header_proc first, whatever the status: an ETag, a
+redirect's Location, a 206's Content-Range. An answer that is not 2xx ends
+there, as above */
+typedef void (*console_https_header_proc)(const char *headers, unsigned long size, void *context);
+int console_https_get_stream_headers(const char *host, const char *path, const char *headers, int *status,
+	console_https_header_proc header_proc, console_https_size_proc size_proc, console_https_body_proc body_proc,
+	void *context, unsigned long timeout_ms);
 /* an HTTP/1.x response, size bytes (no terminator needed): its status, and
 its body (pointing into data) as Content-Length says, else to the end; 1, or
 0 if it is not whole */
