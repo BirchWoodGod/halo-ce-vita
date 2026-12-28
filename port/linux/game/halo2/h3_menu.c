@@ -519,30 +519,22 @@ static char const *h3m_forge_layout_of(char const *level)
 static boolean h3m_forge_start(char const *level)
 {
 	char why[160];
-	short map_index;
+	short map_index = h3m_forge_map_index(level);
 
-	if (getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE")))
+	if (map_index == NONE || (getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE"))))
 		return FALSE;
-	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	why[0] = 0;
+	/* (integration build: Halo 3 Forge - its palette, budget, menus - runs only with Forge on (game.forge); START
+	FORGE turns it on for this run, as HALO_FORGE=1 would - config.toml is not changed) */
+	if (!config_boolean("game.forge") && config_set("game.forge", "true"))
+		platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
+	if (forge_game_start(map_index, h3m_forge_layout_of(level), why, sizeof(why)))
 	{
-		char const *path = forge_map_path(map_index);
-
-		if (!path || _stricmp(path, level))
-			continue;
-		why[0] = 0;
-		/* (integration build: Halo 3 Forge - its palette, budget, menus - runs only with Forge on (game.forge); START
-		FORGE turns it on for this run, as HALO_FORGE=1 would - config.toml is not changed) */
-		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
-			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
-		if (forge_game_start(map_index, h3m_forge_layout_of(level), why, sizeof(why)))
-		{
-			platform_log("h3 menu: forge: %s started as Halo 3's Forge%s%s", level, h3m_forge_layout_of(level) ? ", from the layout " : "",
-				h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
-			return TRUE;
-		}
-		platform_log("h3 menu: forge: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
-		return FALSE;
+		platform_log("h3 menu: forge: %s started as Halo 3's Forge%s%s", level, h3m_forge_layout_of(level) ? ", from the layout " : "",
+			h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
+		return TRUE;
 	}
+	platform_log("h3 menu: forge: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
 	return FALSE;
 }
 
@@ -7517,43 +7509,37 @@ started once this machine's player and the bots are in (h3o_update) */
 static boolean h3o_forge_hosted(char const *level)
 {
 	char why[160];
-	short map_index;
+	short map_index = h3m_forge_map_index(level);
 	struct h3_net_game game;
 
-	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	if (map_index == NONE)
+		return FALSE;
+	if (!config_boolean("game.forge") && config_set("game.forge", "true"))
+		platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
+	/* (the lobby's layout: the hosted game's, for this run) */
+	if (h3m_forge_layout_of(level) || h3m_forge_layout.map[0])
+		config_set("game.forge_hosted_layout", h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
+	memset(&game, 0, sizeof(game));
+	snprintf(game.map, sizeof(game.map), "%s", level);
+	snprintf(game.variant, sizeof(game.variant), "forge");
+	if (h3_net_mode() != H3_NET_NONE)
+		h3_net_leave("START FORGE with bots");
+	why[0] = 0;
+	/* (the game hosted first: a Forge game asked for and no game hosted for it would load the next LOCAL custom
+	game of that map as Forge) */
+	if (!h3_net_host(H3_NET_LOCAL, &game))
+		return FALSE;
+	if (!forge_game_request_hosted(map_index, why, sizeof(why)))
 	{
-		char const *path = forge_map_path(map_index);
-
-		if (!path || _stricmp(path, level))
-			continue;
-		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
-			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
-		/* (the lobby's layout: the hosted game's, for this run) */
-		if (h3m_forge_layout_of(level) || h3m_forge_layout.map[0])
-			config_set("game.forge_hosted_layout", h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
-		memset(&game, 0, sizeof(game));
-		snprintf(game.map, sizeof(game.map), "%s", level);
-		snprintf(game.variant, sizeof(game.variant), "forge");
-		if (h3_net_mode() != H3_NET_NONE)
-			h3_net_leave("START FORGE with bots");
-		why[0] = 0;
-		/* (the game hosted first: a Forge game asked for and no game hosted for it would load the next LOCAL custom
-		game of that map as Forge) */
-		if (!h3_net_host(H3_NET_LOCAL, &game))
-			return FALSE;
-		if (!forge_game_request_hosted(map_index, why, sizeof(why)))
-		{
-			platform_log("h3 menu: forge: %s with bots: %s", level, why[0] ? why : "not Forge's");
-			h3_net_leave("not a Forge map");
-			return FALSE;
-		}
-		h3_net_lobby_forge(TRUE);
-		h3o.start_pending = TRUE;
-		h3o.start_asked = system_milliseconds();
-		platform_log("h3 menu: forge: %s with %ld bots: a split screen game hosted", level, mpbots_wanted_count());
-		return TRUE;
+		platform_log("h3 menu: forge: %s with bots: %s", level, why[0] ? why : "not Forge's");
+		h3_net_leave("not a Forge map");
+		return FALSE;
 	}
-	return FALSE;
+	h3_net_lobby_forge(TRUE);
+	h3o.start_pending = TRUE;
+	h3o.start_asked = system_milliseconds();
+	platform_log("h3 menu: forge: %s with %ld bots: a split screen game hosted", level, mpbots_wanted_count());
+	return TRUE;
 }
 
 
