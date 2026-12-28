@@ -265,6 +265,40 @@ def test_the_main_menu_between_games_has_no_held_loading_screen():
     assert 'game_precache_new_map(HALO2_SHELL_MAP("levels\\\\ui\\\\ui"), TRUE);' in load[:load.index("\n}\n")]
 
 
+def test_a_halo3_load_starts_its_make_at_once():
+    # (#4355: a joined Halo 3 game's loading screen went up as the lobby's
+    # precache read the level's header, 10 s before the host's countdown
+    # ended, then Halo 1's multiplayer wait held it 4 s more before the make
+    # began; and the bar showed 83% over the first frame on bgfx)
+    game = read(ROOT / "source" / "game" / "game.c")
+    hold = game[game.index("static unsigned long game_loading_screen_hold_milliseconds(\n\tchar const *map_name)\n{"):]
+    hold = hold[:hold.index("\n}\n")]
+    # (no Halo 1 wait for a Halo 3 level, asked of the mode alone)
+    h3 = hold.index("HALO2(if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) return 0;)")
+    assert h3 < hold.index('config_real("display.loading_screen_multiplayer_seconds")')
+    # (a blocking precache, the load, is marked around; the lobby's is not)
+    marked = game[game.index("static boolean game_precache_map_marked("):]
+    marked = marked[:marked.index("\n}\n")]
+    assert "if (blocking) halo2_mode_level_load(map_name, TRUE);" in marked
+    assert "if (blocking) halo2_mode_level_load(map_name, FALSE);" in marked
+    assert "return game_precache_map_marked(map_name, blocking, FALSE);" in game
+    assert "return game_precache_map_marked(map_name, TRUE, TRUE);" in game
+    mode = read(MODE)
+    header = mode[mode.index("boolean halo2_mode_direct_header(\n"):]
+    header = header[:header.index("\n}\n")]
+    # (the header read alone puts no screen up: only within a load)
+    assert "if (halo2_mode_level_loading)\n\t\t\tgame_loading_screen_h3_begin(name);" in header
+    load = mode[mode.index("void halo2_mode_level_load(\n"):]
+    load = load[:load.index("\n}\n")]
+    assert "h3_level_direct_header(name, probe)" in load and "game_loading_screen_h3_begin(name);" in load
+    # (the bar's frame before the first frame shown twice: bgfx shows a frame
+    # as the next begins)
+    loading = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_loading.c")
+    shown = loading[loading.index("void h3_loading_first_frame_shown(void)\n{"):]
+    shown = shown[:shown.index("\n}\n")]
+    assert "for (k = 0; k < 2; k++)" in shown and "game_loading_screen_frame(h3_load_progress());" in shown
+
+
 def test_quit_goes_back_to_the_game_picker():
     # (Halo 2 mode's main menu has no hub behind it: its QUIT starts the game
     # again on the setup screen's PLAY, the game picker, as the Guide's SWITCH
