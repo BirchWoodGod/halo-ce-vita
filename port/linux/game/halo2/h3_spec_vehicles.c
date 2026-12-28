@@ -1301,8 +1301,38 @@ settling on the player who had just left it killed him (Valhalla, the sweep's Ba
 mp-gaps: ON by default, HALO_H3_SPEC_SPLATTER=0 the stock rule. The flyers (Banshee, Hornet) are not measured: the
 light vehicles' mean, k 40 and v0 0.90, stands in for them (INFERRED, Q-MPG-2). The first contact alone does the
 formula's points (a pair struck again within SP_LATCH_TICKS takes nothing: before, a contact every tick did the
-points every tick) */
+points every tick). The pairs struck are the game's: a new level, a game state load or time going back (a revert, a
+film's game started over) forgets them, as the other tables keyed by object index here are forgotten. Kept for the
+process, a pair struck at a tick held its next game - or the same game played again to that tick - from taking the
+same contact: the hit was dealt in one run of the game and not in the next */
 #define SP_LATCH_TICKS 15
+enum { SP_LATCHES = 8 };
+
+static struct
+{
+	struct { long vehicle, biped, tick; } pair[SP_LATCHES];
+	long next, last_tick;
+	unsigned long generation, epoch;
+} sp_latch = { .last_tick = -1, .generation = ~0UL };
+
+/* (each tick, h3_spec_vehicles_update, and each contact) the pairs struck forgotten on a new level, a game state load
+or time going back */
+static void sp_latch_check(void)
+{
+	extern unsigned long halo_map_generation;
+	long tick = (long)game_time_get(), k;
+
+	if (sp_latch.generation != halo_map_generation || sp_latch.epoch != h3_spec_load_epoch() || tick < sp_latch.last_tick)
+	{
+		for (k = 0; k < SP_LATCHES; k++)
+			sp_latch.pair[k].vehicle = sp_latch.pair[k].biped = NONE;
+		sp_latch.next = 0;
+		sp_latch.generation = halo_map_generation;
+		sp_latch.epoch = h3_spec_load_epoch();
+	}
+	sp_latch.last_tick = tick;
+}
+
 boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index)
 {
 	static struct { char const *name; float k, v0; } const ks[] =
@@ -1319,8 +1349,6 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	char const *name;
 	long i;
 
-	static struct { long vehicle, biped, tick; } latch[8];
-	static long latch_next;
 	long tick = (long)game_time_get(), k;
 
 	if (off < 0)
@@ -1331,15 +1359,19 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 		;
 	if (i == (long)NUMBEROF(ks))
 		return FALSE;
-	for (k = 0; k < 8; k++)
+	sp_latch_check();
+	for (k = 0; k < SP_LATCHES; k++)
 	{
-		if (latch[k].vehicle == vehicle_index && latch[k].biped == biped_index && tick >= latch[k].tick && tick - latch[k].tick <= SP_LATCH_TICKS)
+		if (sp_latch.pair[k].vehicle == vehicle_index && sp_latch.pair[k].biped == biped_index && tick >= sp_latch.pair[k].tick &&
+			tick - sp_latch.pair[k].tick <= SP_LATCH_TICKS)
+		{
 			return TRUE;
+		}
 	}
-	k = latch_next++ % 8;
-	latch[k].vehicle = vehicle_index;
-	latch[k].biped = biped_index;
-	latch[k].tick = tick;
+	k = sp_latch.next++ % SP_LATCHES;
+	sp_latch.pair[k].vehicle = vehicle_index;
+	sp_latch.pair[k].biped = biped_index;
+	sp_latch.pair[k].tick = tick;
 	closing.i = vehicle->object.translational_velocity.i - biped->object.translational_velocity.i;
 	closing.j = vehicle->object.translational_velocity.j - biped->object.translational_velocity.j;
 	closing.k = vehicle->object.translational_velocity.k - biped->object.translational_velocity.k;
@@ -2305,6 +2337,8 @@ void h3_spec_vehicles_update(void)
 {
 	static long last_parent[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	short local;
+
+	sp_latch_check();
 
 	if (sf_on() || sf_stuck_out_on())
 		sf_update(sf_on());
