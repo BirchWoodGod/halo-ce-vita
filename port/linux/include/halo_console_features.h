@@ -1092,6 +1092,13 @@ the prompts they have */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_HD_BUTTONS) && !defined(HALO_SERVER)
 #define HALO_HD_BUTTONS 1
 #endif
+/* a handheld whose buttons are its own (HALO_CONSOLE_HANDHELD_BUTTONS) and that has the overlay: every prompt's button -
+the menus' legends, the HUD's messages, Halo 3's texts' button characters - is drawn by the overlay as that handheld's
+button (its prompt scheme's glyphs: no art of DKrumpp's, no setting), never as the Xbox's picture from the player's
+files, and where those files have no picture at all (a PC ui.map's legends) */
+#if defined(HALO_CONSOLE_HANDHELD_BUTTONS) && defined(HALO_GAME_BROWSER) && !defined(HALO_HD_BUTTONS)
+#define HALO_HANDHELD_PROMPT_BUTTONS 1
+#endif
 
 /* screenshots and clips (port/linux/src/capture.c): the desktop builds'
 alone, with DELTA's toasts; not the consoles, the phones or the

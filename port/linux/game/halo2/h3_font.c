@@ -78,6 +78,10 @@ boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *gl
 #undef realloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+#include "../hud_buttons.h"
+#endif
+
 void platform_log(char const *format, ...);
 void platform_contiguous_side_begin(void);
 void platform_contiguous_side_end(void);
@@ -940,6 +944,12 @@ void h3_font_transform(float const *matrix)
 		memcpy(h3f_matrix, matrix, sizeof(h3f_matrix));
 }
 
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+#define H3F_OVERLAY_BUTTON(c) ((c) >= 0xE100 && (c) <= 0xE103 && !h3f_transformed)
+#else
+#define H3F_OVERLAY_BUTTON(c) 0
+#endif
+
 /* count characters of text from the pen (x, baseline), in pixels of the view, scale
 pixels a font pixel; FALSE without the font */
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
@@ -965,12 +975,21 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			float x0 = x + across * unit * (float)g->origin_x, y0 = baseline - scale * unit * (float)g->origin_y;
 			float x1 = x0 + across * unit * (float)g->width, y1 = y0 + scale * unit * (float)g->height;
 			long atlas_width, atlas_height;
-			struct bitmap_data *atlas = glyph_atlas(font, g, &atlas_width, &atlas_height);
+			struct bitmap_data *atlas = H3F_OVERLAY_BUTTON(text[k]) ? NULL : glyph_atlas(font, g, &atlas_width, &atlas_height);
 			float u0 = atlas ? (float)g->x / (float)atlas_width : 0.0f, v0 = atlas ? (float)g->y / (float)atlas_height : 0.0f;
 			float u1 = atlas ? (float)(g->x + g->width) / (float)atlas_width : 0.0f, v1 = atlas ? (float)(g->y + g->height) / (float)atlas_height : 0.0f;
 			float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
 			short v;
 
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+			/* (a handheld: the A, B, X and Y pictures - the font's U+E100..U+E103 - as its own buttons, drawn by the overlay
+			in the picture's box; a text under a transform keeps the font's) */
+			if (H3F_OVERLAY_BUTTON(text[k]) &&
+				hud_buttons_draw((short)(text[k] - 0xE100), x0, y0, x1 - x0, y1 - y0, (float)(color >> 24) / 255.0f))
+			{
+				atlas = NULL;
+			}
+#endif
 			for (v = 0; v < 4; v++)
 			{
 				/* (a button's picture in its own colours: only the text's alpha) */

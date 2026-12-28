@@ -52,7 +52,7 @@ void hud_buttons_view_origin(
 	}
 }
 
-#ifdef HALO_HD_BUTTONS
+#if defined(HALO_HD_BUTTONS) || defined(HALO_HANDHELD_PROMPT_BUTTONS)
 
 #include "../src/ui_overlay.h"
 
@@ -94,6 +94,10 @@ boolean hud_buttons_draw(
 	real scale, size, drawn, layout_x, layout_y;
 	unsigned int shade;
 
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+	/* (a handheld's own buttons: always, whatever the setting) */
+	setting = "hd";
+#endif
 	if (button < 0 || !setting || strcmp(setting, "hd") || screen_width <= 0.0f || screen_height <= 0.0f ||
 		height <= 0.0f)
 	{
