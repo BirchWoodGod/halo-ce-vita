@@ -275,6 +275,12 @@ static int level_map(const struct setup_games_places *places, struct setup_games
 			found = !size_text[0] || strtoull(size_text, NULL, 10) == (unsigned long long)size;
 		}
 	}
+	/* (a Halo 3 level whose map is gone may still have its name on the card) */
+	for (index = 0; !found && !level->name[0] && level->title == SETUP_GAMES_HALO3 && index < 3; index++)
+	{
+		snprintf(maps, sizeof(maps), "%s/%s", places->data_folder, map_folders[level->title][index].folder);
+		halo3_name(maps, level->folder, level->name, sizeof(level->name));
+	}
 	return found;
 }
 

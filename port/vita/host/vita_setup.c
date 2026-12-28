@@ -13,10 +13,15 @@ the game's renderer starts.
 	                             platform_import_start/poll are on the
 	                             desktop, whose sdl_platform.c the Vita
 	                             replaces
-	console_setup_after_data     once the maps are there: the updater's
-	                             part before the game
+	console_setup_after_data     once the maps are there: the first
+	                             start's YOUR GAMES and old saves screens
+	                             (first_start: setup/setup_first.c), then
+	                             the updater's part before the game
 	                             (vita_updater_console_check:
 	                             host/vita_update.c)
+	console_port_screen          the settings' YOUR GAMES and COPY OLD SAVES
+	                             rows (HALO_CONSOLE_PORT_SCREENS): the game
+	                             started again, into that screen
 	console_setup_update_question, console_setup_screen_open, _progress,
 	_close, console_setup_notice  the updater's question, its progress and
 	                             a failure, as updater.c asks them
@@ -29,8 +34,18 @@ buttons are read from the pad, the confirm button the system's (circle in
 Japan). While a copy runs, the PS button is locked and the system is kept
 from sleeping (as Halo CE Vita's Steam download did).
 
-env.txt's test knobs: HALO_SETUP_ONLY_OWN=1 (no other app's maps folders
-looked at: the first start on a card that has Halo CE Vita's),
+The first start's two screens are shown once: first_start.txt in the data
+folder says which have been (a line each, "games" and "saves"). The
+settings' rows leave setup_show.txt there, naming the screen, and start the
+program again; the start that finds the file removes it and shows that
+screen whatever first_start.txt says.
+
+env.txt's test knobs: HALO_SETUP_ONLY_OWN=1 (no other app's folders looked
+at, maps or saves, and the first start's two screens not shown: the first
+start on a card that has Halo CE Vita's, and unattended test runs),
+HALO_SETUP_FIRST=1 (the two screens shown at this start whatever
+first_start.txt and HALO_SETUP_ONLY_OWN say), HALO_SETUP_WIFI (the Wi-Fi
+address YOUR GAMES says: an address, or "off" for not connected),
 HALO_SETUP_FREE_MB (the free space said), HALO_SETUP_UPDATE_TEST=1 (the
 update screens shown once with a made-up version, nothing fetched, in
 place of the updater's own part),
@@ -50,6 +65,7 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/rtc.h>
 #include <psp2/shellutil.h>
 #include <psp2/system_param.h>
 
@@ -57,7 +73,11 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 #include <stdlib.h>
 #include <string.h>
 
+#include "posix.h"
+#include "save_import.h"
 #include "setup.h"
+#include "setup_games.h"
+#include "setup_words.h"
 #include "vita_host.h"
 #include "vita_update.h"
 #include "vita_version.h"
@@ -79,6 +99,7 @@ int console_setup_update_question(const char *latest, const char *current);
 void vita_updater_console_check(void);
 int vita_setup_maps(void);
 void vita_setup_display_release(void);
+void vita_host_awake_hold(int on);
 
 /* ---------- the display */
 
@@ -408,6 +429,9 @@ static void busy(int on)
 
 	if (!shell_ready)
 		shell_ready = sceShellUtilInitEvents(0) >= 0 ? 1 : -1;
+	/* (the host's hold too, for a copy that outlasts the screens: it counts
+	once the game's threads run, vita_main.c) */
+	vita_host_awake_hold(on);
 	if (on)
 		keep_awake();
 	if (shell_ready < 0)
@@ -421,6 +445,28 @@ static void busy(int on)
 	}
 	log_text(on ? (locked ? "setup: PS button locked, auto-suspend held off" : "setup: auto-suspend held off")
 		: "setup: PS button unlocked");
+}
+
+/* this Vita's address on the network it is connected to, as the network
+control service gives it (host/vita_net.c) */
+static int wifi_address(char *text, int size)
+{
+	const char *test = getenv("HALO_SETUP_WIFI");
+	unsigned int address;
+
+	if (test && *test)
+	{
+		snprintf(text, (size_t)size, "%s", test);
+		return strcmp(test, "off") != 0;
+	}
+	address = (unsigned int)posix_local_ipv4_address();
+	/* (none, this machine itself, or ad hoc play's stand-in: not an address
+	a PC can send to) */
+	if (!address || (address & 0xFF) == 127 || (address & 0xFFFF) == (169u | 254u << 8))
+		return 0;
+	snprintf(text, (size_t)size, "%u.%u.%u.%u", address & 0xFF, address >> 8 & 0xFF, address >> 16 & 0xFF,
+		address >> 24);
+	return 1;
 }
 
 static const struct setup_system *vita_system(void)
@@ -441,6 +487,7 @@ static const struct setup_system *vita_system(void)
 		system.busy = busy;
 		system.keep_awake = keep_awake;
 		system.log = log_text;
+		system.wifi_address = wifi_address;
 		system.circle_confirms = enter == SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE;
 		system.version = HALO_VITA_VERSION;
 		made = 1;
@@ -494,6 +541,162 @@ int vita_setup_maps(void)
 	return result;
 }
 
+/* ---------- the first start's screens after the maps */
+
+#define FIRST_START_FILE VITA_DATA_DIRECTORY "/first_start.txt"
+#define SETUP_SHOW_FILE VITA_DATA_DIRECTORY "/setup_show.txt"
+/* the first start's screens wait this long for a player who isn't there */
+#define FIRST_START_MILLISECONDS 60000
+
+#ifdef HALO_HALO2
+/* this build's versions of the compiled levels' makers (game/vita_halo2.c) */
+void vita_made_level_versions(unsigned long *versions);
+#endif
+
+/* whether a small text file has the word as one of its lines */
+static int file_has_line(const char *path, const char *word)
+{
+	char line[64];
+	FILE *file = fopen(path, "r");
+	int found = 0;
+
+	if (!file)
+		return 0;
+	while (!found && fgets(line, sizeof(line), file))
+	{
+		line[strcspn(line, "\r\n")] = 0;
+		found = !strcmp(line, word);
+	}
+	fclose(file);
+	return found;
+}
+
+static void first_start_done(const char *word)
+{
+	FILE *file;
+
+	if (file_has_line(FIRST_START_FILE, word))
+		return;
+	file = fopen(FIRST_START_FILE, "a");
+	if (!file)
+		return;
+	fprintf(file, "%s\n", word);
+	fclose(file);
+}
+
+static void your_games(unsigned long long milliseconds)
+{
+	struct setup_games_places places;
+#ifdef HALO_HALO2
+	unsigned long versions[SETUP_GAMES_VERSIONS];
+
+	vita_made_level_versions(versions);
+#endif
+	memset(&places, 0, sizeof(places));
+	places.data_folder = VITA_DATA_DIRECTORY;
+	places.halo_maps = getenv("HALO_MAPS_ROOT") && *getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") :
+		VITA_DATA_DIRECTORY "/maps";
+#ifdef HALO_HALO2
+	places.versions = versions;
+#endif
+	setup_your_games(vita_system(), &places, milliseconds);
+}
+
+static const struct save_import_system *saves_system(void)
+{
+	static struct save_import_system system;
+	static char today[16];
+	SceDateTime date;
+
+	memset(&date, 0, sizeof(date));
+	if (sceRtcGetCurrentClockLocalTime(&date) >= 0 && date.year)
+		snprintf(today, sizeof(today), "%04d%02d%02d", date.year, date.month, date.day);
+	system.log = log_text;
+	system.free_space = free_space;
+	system.today = today[0] ? today : "0";
+	return &system;
+}
+
+/* the older apps' profiles offered (setup_old_saves): Project Ark's, Halo CE
+Vita's (on the card, or where its 1.1.3 could be told to keep its folder)
+and, for the release, a Warthog Dev's. Their folders are only read */
+static int old_saves(int asked, unsigned long long milliseconds)
+{
+	static const struct save_import_source sources[] =
+	{
+		{ "ux0:data/project-ark", WORDS_APP_ARK },
+		{ "ux0:data/haloce-vita", WORDS_APP_HALOCE },
+		{ "uma0:data/haloce-vita", WORDS_APP_HALOCE },
+		{ "imc0:data/haloce-vita", WORDS_APP_HALOCE },
+		{ "ux0:data/warthog-vita-dev", WORDS_APP_DEV },
+	};
+	const int release = !strcmp(VITA_DATA_DIRECTORY, RELEASE_DATA_DIRECTORY);
+	static struct save_import import;
+
+	memset(&import, 0, sizeof(import));
+	import.data_folder = VITA_DATA_DIRECTORY;
+	import.source_count = (int)(sizeof(sources) / sizeof(*sources)) - !release;
+	memcpy(import.sources, sources, (size_t)import.source_count * sizeof(*sources));
+	return setup_old_saves(vita_system(), &import, saves_system(), asked, milliseconds);
+}
+
+/* YOUR GAMES and the old saves, once each (first_start.txt), or the one a
+settings row asked for (setup_show.txt) */
+static void first_start(void)
+{
+	const char *only_own = getenv("HALO_SETUP_ONLY_OWN");
+	const char *forced = getenv("HALO_SETUP_FIRST");
+	const int force = forced && *forced == '1';
+	const int asked_games = file_has_line(SETUP_SHOW_FILE, "games");
+	const int asked_saves = file_has_line(SETUP_SHOW_FILE, "saves");
+	const int quiet = !force && only_own && *only_own == '1';
+
+	/* (a copy of old saves that was cut short: finished or cleared, before
+	anything reads the saves) */
+	save_import_recover(VITA_DATA_DIRECTORY, saves_system());
+	if (asked_games || asked_saves)
+		sceIoRemove(SETUP_SHOW_FILE);
+	if (asked_games || force || (!quiet && !asked_saves && !file_has_line(FIRST_START_FILE, "games")))
+	{
+		your_games(asked_games ? 0 : FIRST_START_MILLISECONDS);
+		first_start_done("games");
+	}
+	if (asked_saves || force || (!quiet && !asked_games && !file_has_line(FIRST_START_FILE, "saves")))
+	{
+		if (old_saves(asked_saves, asked_saves ? 0 : FIRST_START_MILLISECONDS))
+			first_start_done("saves");
+	}
+}
+
+/* (HALO_CONSOLE_PORT_SCREENS: the game's menu_functions.c, at the main menu
+with no network game, the settings' changes saved) a settings row's
+screen: the program started again, into it */
+int console_port_screen(const char *row)
+{
+	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" : NULL;
+	char line[200];
+	FILE *file;
+	int result;
+
+	snprintf(line, sizeof(line), "setup: the settings' row %s: %s", row, word ? "starting again for its screen" :
+		"no screen of that name");
+	vita_host_log(line);
+	if (!word || !(file = fopen(SETUP_SHOW_FILE, "w")))
+		return 0;
+	fprintf(file, "%s\n", word);
+	fclose(file);
+	vita_host_log_flush();
+	/* (the installed program: it hands over to an update's, as at every
+	start) */
+	result = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
+	if (result >= 0)
+		sceKernelDelayThread(10 * 1000 * 1000);
+	snprintf(line, sizeof(line), "setup: the program could not be started again (0x%08x)", result);
+	vita_host_log(line);
+	sceIoRemove(SETUP_SHOW_FILE);
+	return 0;
+}
+
 /* ---------- the hooks */
 
 void console_setup_start(void)
@@ -543,6 +746,7 @@ void console_setup_after_data(const char *data_root)
 
 	snprintf(line, sizeof(line), "setup: the maps are there (%s)", data_root);
 	vita_host_log(line);
+	first_start();
 	vita_updater_console_check();
 	screens_done();
 }
