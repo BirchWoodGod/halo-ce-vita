@@ -53,6 +53,9 @@ struct setup_system
 	/* called about once a second while a copy runs */
 	void (*keep_awake)(void);
 	void (*log)(const char *line);
+	/* this Vita's Wi-Fi address as text ("192.168.1.23"); 0 when it is not
+	connected (or NULL: never) */
+	int (*wifi_address)(char *text, int size);
 	/* the system's confirm button is circle (Japan's), not cross */
 	int circle_confirms;
 	/* the version shown in the corner */
@@ -102,6 +105,27 @@ void setup_notice(const struct setup_system *system, const char *first, const ch
 void *setup_progress_open(const struct setup_system *system);
 void setup_progress_show(void *screen, float fraction, const char *title, const char *line);
 void setup_progress_close(void *screen);
+
+/* YOUR GAMES (setup_first.c): what is ready to play on the card, each Halo 2
+and Halo 3 level compiled on a PC by its name and state, and what to do on
+the PC when there are none; until the confirm button, or milliseconds
+without one (0: none). Nothing is written */
+struct setup_games_places;
+void setup_your_games(const struct setup_system *system, const struct setup_games_places *places,
+	unsigned long long milliseconds);
+
+/* COPY YOUR OLD SAVES? (setup_first.c): the profiles the older Halo apps
+left on the card (save_import.h: import names the apps' folders and
+Warthog's), each ticked or not, copied on the confirm button with the system
+held awake, and what was and was not carried over said after. asked: opened
+from the settings, so finding nothing is said too. 1 once the player has
+answered (copied, or not now); 0 when there was nothing, nobody answered in
+milliseconds (0: no limit) or the copy failed, and the next start may ask
+again */
+struct save_import;
+struct save_import_system;
+int setup_old_saves(const struct setup_system *system, struct save_import *import,
+	const struct save_import_system *save_system, int asked, unsigned long long milliseconds);
 
 /* the screens' memory given back (the picture, the letters) */
 void setup_release(void);

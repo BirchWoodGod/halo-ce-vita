@@ -180,6 +180,9 @@ CONSOLE_FEATURES = [
     # the port's own updater (host/vita_update.c): the game's update
     # settings and its Updates rows, asked of the port
     "-DHALO_CONSOLE_PORT_UPDATER",
+    # the port's own screens opened from the settings (host/vita_setup.c's
+    # console_port_screen: YOUR GAMES, COPY OLD SAVES)
+    "-DHALO_CONSOLE_PORT_SCREENS",
     # no page protection for a user application
     "-DHALO_CONSOLE_NO_WRITE_WATCH",
     "-DHALO_CONSOLE_PARTICLE_TICKS",

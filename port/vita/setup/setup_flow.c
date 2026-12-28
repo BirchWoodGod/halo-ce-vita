@@ -29,6 +29,7 @@ folder: other apps' folders and the disc image are only read.
 
 #include "setup.h"
 #include "setup_draw.h"
+#include "setup_screens.h"
 #include "xiso.h"
 
 #include <ctype.h>
@@ -46,10 +47,6 @@ enum
 	LIST_TOP = 196,
 	/* the copy's room to spare (the console packager's) */
 	SPARE_BYTES_MB = 64,
-	PASS_MILLISECONDS = 16,
-	/* a held direction repeats after this, then every REPEAT */
-	REPEAT_DELAY = 400,
-	REPEAT_EVERY = 120,
 	/* the update question waits no longer for a player who isn't there */
 	QUESTION_MILLISECONDS = 60000,
 	DONE_MILLISECONDS = 8000,
@@ -88,9 +85,7 @@ struct flow
 	int usable;
 	int selected;
 	int top;
-	unsigned int held;
-	unsigned long long held_since;
-	unsigned long long repeated_at;
+	struct setup_input input;
 	/* a line said under the list once (a cancelled copy) */
 	char note[256];
 };
@@ -192,50 +187,49 @@ static int file_exists(const char *folder, const char *name)
 
 /* ---------- the buttons */
 
-static unsigned int confirm_button(const struct flow *flow)
+unsigned int setup_confirm_button(const struct setup_system *system)
 {
-	return flow->system->circle_confirms ? SETUP_BUTTON_CIRCLE : SETUP_BUTTON_CROSS;
+	return system->circle_confirms ? SETUP_BUTTON_CIRCLE : SETUP_BUTTON_CROSS;
 }
 
-static unsigned int back_button(const struct flow *flow)
+unsigned int setup_back_button(const struct setup_system *system)
 {
-	return flow->system->circle_confirms ? SETUP_BUTTON_CROSS : SETUP_BUTTON_CIRCLE;
+	return system->circle_confirms ? SETUP_BUTTON_CROSS : SETUP_BUTTON_CIRCLE;
 }
 
-static int confirm_glyph(const struct setup_system *system)
+int setup_confirm_glyph(const struct setup_system *system)
 {
 	return system->circle_confirms ? SETUP_GLYPH_CIRCLE : SETUP_GLYPH_CROSS;
 }
 
-static int back_glyph(const struct setup_system *system)
+int setup_back_glyph(const struct setup_system *system)
 {
 	return system->circle_confirms ? SETUP_GLYPH_CROSS : SETUP_GLYPH_CIRCLE;
 }
 
-/* the buttons pressed since the last pass (a held direction repeating) */
-static unsigned int pressed(struct flow *flow)
+unsigned int setup_pressed(const struct setup_system *system, struct setup_input *input)
 {
-	unsigned int now = flow->system->buttons();
-	unsigned int fresh = now & ~flow->held;
-	unsigned long long time = flow->system->now_ms();
+	unsigned int now = system->buttons();
+	unsigned int fresh = now & ~input->held;
+	unsigned long long time = system->now_ms();
 	const unsigned int directions = SETUP_BUTTON_UP | SETUP_BUTTON_DOWN;
 
 	if (fresh & directions)
 	{
-		flow->held_since = time;
-		flow->repeated_at = time;
+		input->held_since = time;
+		input->repeated_at = time;
 	}
-	else if ((now & directions) && time - flow->held_since >= REPEAT_DELAY && time - flow->repeated_at >= REPEAT_EVERY)
+	else if ((now & directions) && time - input->held_since >= SETUP_REPEAT_DELAY &&
+		time - input->repeated_at >= SETUP_REPEAT_EVERY)
 	{
 		fresh |= now & directions;
-		flow->repeated_at = time;
+		input->repeated_at = time;
 	}
-	flow->held = now;
+	input->held = now;
 	return fresh;
 }
 
-/* the prompts along the bottom, from the left */
-static void prompts(const struct setup_system *system, int count, const int *glyph, const char *const *label)
+void setup_prompts(int count, const int *glyph, const char *const *label)
 {
 	float x = 40.0f;
 	int index;
@@ -243,10 +237,9 @@ static void prompts(const struct setup_system *system, int count, const int *gly
 	setup_draw_rectangle(40, 486, SETUP_WIDTH - 80, 1, SETUP_COLOR_SEPARATOR);
 	for (index = 0; index < count; index++)
 		x += setup_draw_button(x, 520.0f, glyph[index], label[index]) + 34.0f;
-	(void)system;
 }
 
-static void present(const struct setup_system *system)
+void setup_present(const struct setup_system *system)
 {
 	if (setup_draw_pixels())
 		system->present(setup_draw_pixels());
@@ -386,8 +379,7 @@ static void scan(struct flow *flow)
 
 /* ---------- the screens */
 
-/* text in the face's size, cut short with "..." to fit width */
-static void draw_fitted(float size, float x, float baseline, float width, unsigned int color, const char *text)
+void setup_draw_fitted(float size, float x, float baseline, float width, unsigned int color, const char *text)
 {
 	char line[512];
 	size_t length;
@@ -424,8 +416,8 @@ static void draw_notice(const struct setup_system *system, const char *title, co
 	if (second && *second)
 		setup_draw_wrapped(SETUP_FONT_TEXT, 22.0f, 70.0f, baseline + 12.0f, SETUP_WIDTH - 140, 30.0f,
 			SETUP_COLOR_STATUS, second);
-	prompts(system, count, glyph, label);
-	present(system);
+	setup_prompts(count, glyph, label);
+	setup_present(system);
 }
 
 /* a notice until the confirm button (or seconds without one, 0: none) */
@@ -433,27 +425,27 @@ static void notice_wait(struct flow *flow, const char *title, const char *first,
 	unsigned long long milliseconds)
 {
 	const struct setup_system *system = flow->system;
-	const int glyph[] = { confirm_glyph(system) };
+	const int glyph[] = { setup_confirm_glyph(system) };
 	const char *const label[] = { "Continue" };
 	unsigned long long start = system->now_ms();
 
 	log_line(system, "setup: %s %s", first, second);
 	draw_notice(system, title, first, second, glyph, label, 1);
-	flow->held = system->buttons();
+	flow->input.held = system->buttons();
 	for (;;)
 	{
-		if (pressed(flow) & (confirm_button(flow) | back_button(flow)))
+		if (setup_pressed(flow->system, &flow->input) & (setup_confirm_button(flow->system) | setup_back_button(flow->system)))
 			break;
 		if (milliseconds && system->now_ms() - start >= milliseconds)
 			break;
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 	}
 }
 
 static void draw_missing(struct flow *flow)
 {
 	const struct setup_system *system = flow->system;
-	const int glyph[] = { SETUP_GLYPH_TRIANGLE, back_glyph(system) };
+	const int glyph[] = { SETUP_GLYPH_TRIANGLE, setup_back_glyph(system) };
 	const char *const label[] = { "Look again", "Quit" };
 	char text[1024];
 	float baseline;
@@ -468,7 +460,7 @@ static void draw_missing(struct flow *flow)
 	setup_draw_text(SETUP_FONT_TEXT, 22.0f, 64.0f, 208.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_TEXT,
 		"Put the disc's maps folder here:");
 	snprintf(text, sizeof(text), "%s/maps", flow->places->data_folder);
-	draw_fitted(24.0f, 64.0f, 238.0f, SETUP_WIDTH - 128.0f, SETUP_COLOR_LABEL, text);
+	setup_draw_fitted(24.0f, 64.0f, 238.0f, SETUP_WIDTH - 128.0f, SETUP_COLOR_LABEL, text);
 	snprintf(text, sizeof(text), "It needs %s (NTSC 01.10.12.2276).", needed_maps);
 	baseline = setup_draw_wrapped(SETUP_FONT_TEXT, 18.0f, 64.0f, 266.0f, SETUP_WIDTH - 128, 23.0f,
 		SETUP_COLOR_STATUS, text);
@@ -497,18 +489,18 @@ static void draw_missing(struct flow *flow)
 
 		snprintf(text, sizeof(text), "%s: %s", candidate->kind == CANDIDATE_IMAGE ? file_name(candidate->path) :
 			candidate->path, candidate->reason);
-		draw_fitted(18.0f, 64.0f, baseline + 4.0f, SETUP_WIDTH - 128.0f, SETUP_COLOR_BAD, text);
+		setup_draw_fitted(18.0f, 64.0f, baseline + 4.0f, SETUP_WIDTH - 128.0f, SETUP_COLOR_BAD, text);
 		baseline += 23.0f;
 		shown++;
 	}
-	prompts(system, 2, glyph, label);
-	present(system);
+	setup_prompts(2, glyph, label);
+	setup_present(system);
 }
 
 static void draw_choices(struct flow *flow)
 {
 	const struct setup_system *system = flow->system;
-	const int glyph[] = { confirm_glyph(system), SETUP_GLYPH_TRIANGLE, back_glyph(system) };
+	const int glyph[] = { setup_confirm_glyph(system), SETUP_GLYPH_TRIANGLE, setup_back_glyph(system) };
 	const char *const label[] = { "Select", "Look again", "Quit" };
 	int index, row;
 
@@ -538,9 +530,9 @@ static void draw_choices(struct flow *flow)
 		candidate = &flow->candidates[index];
 		if (index == flow->selected)
 			setup_draw_selection(48, y + 2, SETUP_WIDTH - 96, ROW_HEIGHT - 4);
-		draw_fitted(25.0f, 66.0f, (float)y + 30.0f, SETUP_WIDTH - 132.0f,
+		setup_draw_fitted(25.0f, 66.0f, (float)y + 30.0f, SETUP_WIDTH - 132.0f,
 			candidate->usable ? SETUP_COLOR_TEXT : SETUP_COLOR_FAINT, candidate->name);
-		draw_fitted(18.0f, 66.0f, (float)y + 54.0f, SETUP_WIDTH - 132.0f,
+		setup_draw_fitted(18.0f, 66.0f, (float)y + 54.0f, SETUP_WIDTH - 132.0f,
 			candidate->usable ? SETUP_COLOR_STATUS : SETUP_COLOR_BAD,
 			candidate->usable ? candidate->detail : candidate->reason);
 	}
@@ -550,8 +542,8 @@ static void draw_choices(struct flow *flow)
 	if (flow->top + VISIBLE_ROWS < flow->count)
 		setup_draw_text(SETUP_FONT_TEXT, 18.0f, SETUP_WIDTH - 60.0f, LIST_TOP + VISIBLE_ROWS * ROW_HEIGHT + 4.0f,
 			SETUP_ALIGN_RIGHT, SETUP_COLOR_FAINT, "MORE BELOW");
-	prompts(system, 3, glyph, label);
-	present(system);
+	setup_prompts(3, glyph, label);
+	setup_present(system);
 }
 
 /* ---------- the copy */
@@ -633,21 +625,21 @@ static void draw_copy(const struct setup_system *system, const struct copy *copy
 		"Keep Warthog open. The PS button is off until the copy is done.");
 	if (asking)
 	{
-		const int glyph[] = { confirm_glyph(system), back_glyph(system) };
+		const int glyph[] = { setup_confirm_glyph(system), setup_back_glyph(system) };
 		const char *const label[] = { "Stop copying", "Keep copying" };
 
 		setup_draw_text(SETUP_FONT_TEXT, 24.0f, 62.0f, 448.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_WARNING,
 			"Stop the copy? What was copied so far is deleted.");
-		prompts(system, 2, glyph, label);
+		setup_prompts(2, glyph, label);
 	}
 	else
 	{
-		const int glyph[] = { back_glyph(system) };
+		const int glyph[] = { setup_back_glyph(system) };
 		const char *const label[] = { "Cancel" };
 
-		prompts(system, 1, glyph, label);
+		setup_prompts(1, glyph, label);
 	}
-	present(system);
+	setup_present(system);
 }
 
 /* the image's maps copied into the data folder: 1 copied, 0 failed or
@@ -685,23 +677,23 @@ static int copy_image(struct flow *flow, const struct candidate *candidate)
 	}
 	if (system->busy)
 		system->busy(1);
-	flow->held = system->buttons();
+	flow->input.held = system->buttons();
 	while (!finished)
 	{
-		unsigned int fresh = pressed(flow);
+		unsigned int fresh = setup_pressed(flow->system, &flow->input);
 		unsigned long long now = system->now_ms();
 		char file[256];
 		unsigned long long done, total;
 
-		if (!asking && (fresh & back_button(flow)))
+		if (!asking && (fresh & setup_back_button(flow->system)))
 			asking = 1, last_draw = 0;
-		else if (asking && (fresh & confirm_button(flow)))
+		else if (asking && (fresh & setup_confirm_button(flow->system)))
 		{
 			copy->cancel = 1;
 			log_line(system, "setup: the copy cancelled by the player%s%s", NULL, NULL);
 			asking = 0;
 		}
-		else if (asking && (fresh & back_button(flow)))
+		else if (asking && (fresh & setup_back_button(flow->system)))
 			asking = 0, last_draw = 0;
 		pthread_mutex_lock(&copy->lock);
 		finished = copy->finished;
@@ -721,7 +713,7 @@ static int copy_image(struct flow *flow, const struct candidate *candidate)
 			draw_copy(system, copy, copy->cancel ? "Stopping..." : file, done, total, now - start, asking);
 			last_draw = now;
 		}
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 	}
 	pthread_join(thread, NULL);
 	if (system->busy)
@@ -855,7 +847,7 @@ int setup_find_maps(const struct setup_system *system, const struct setup_places
 			return SETUP_MAPS_ELSEWHERE;
 		}
 	}
-	flow->held = system->buttons();
+	flow->input.held = system->buttons();
 	for (;;)
 	{
 		unsigned int fresh;
@@ -868,9 +860,9 @@ int setup_find_maps(const struct setup_system *system, const struct setup_places
 				draw_missing(flow);
 			dirty = 0;
 		}
-		system->sleep_ms(PASS_MILLISECONDS);
-		fresh = pressed(flow);
-		if (fresh & back_button(flow))
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
+		fresh = setup_pressed(flow->system, &flow->input);
+		if (fresh & setup_back_button(flow->system))
 		{
 			log_line(system, "setup: the player quit%s%s", NULL, NULL);
 			break;
@@ -889,7 +881,7 @@ int setup_find_maps(const struct setup_system *system, const struct setup_places
 			flow->selected--, dirty = 1;
 		if ((fresh & SETUP_BUTTON_DOWN) && flow->selected + 1 < flow->count)
 			flow->selected++, dirty = 1;
-		if (fresh & confirm_button(flow))
+		if (fresh & setup_confirm_button(flow->system))
 		{
 			const struct candidate *candidate = &flow->candidates[flow->selected];
 
@@ -932,7 +924,7 @@ int setup_find_maps(const struct setup_system *system, const struct setup_places
 int setup_update_question(const struct setup_system *system, const char *latest, const char *current)
 {
 	struct flow flow;
-	const int glyph[] = { confirm_glyph(system), back_glyph(system), SETUP_GLYPH_TRIANGLE };
+	const int glyph[] = { setup_confirm_glyph(system), setup_back_glyph(system), SETUP_GLYPH_TRIANGLE };
 	const char *const label[] = { "Update now", "Not now", "Don't ask again" };
 	char first[200];
 	unsigned long long start = system->now_ms();
@@ -944,29 +936,35 @@ int setup_update_question(const struct setup_system *system, const char *latest,
 	log_line(system, "setup: update question: %s%s", first, NULL);
 	draw_notice(system, "UPDATE AVAILABLE", first, "The update is downloaded and installed, then Warthog starts again.",
 		glyph, label, 3);
-	flow.held = system->buttons();
+	flow.input.held = system->buttons();
 	while (answer < 0 && system->now_ms() - start < QUESTION_MILLISECONDS)
 	{
-		unsigned int fresh = pressed(&flow);
+		unsigned int fresh = setup_pressed(system, &flow.input);
 
-		if (fresh & confirm_button(&flow))
+		if (fresh & setup_confirm_button(system))
 			answer = 1;
-		else if (fresh & back_button(&flow))
+		else if (fresh & setup_back_button(system))
 			answer = 0;
 		else if (fresh & SETUP_BUTTON_TRIANGLE)
 			answer = 2;
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 	}
 	return answer < 0 ? 0 : answer;
 }
 
-void setup_notice(const struct setup_system *system, const char *first, const char *second)
+void setup_notice_titled(const struct setup_system *system, const char *title, const char *first, const char *second,
+	unsigned long long milliseconds)
 {
 	struct flow flow;
 
 	memset(&flow, 0, sizeof(flow));
 	flow.system = system;
-	notice_wait(&flow, "WARTHOG", first, second, QUESTION_MILLISECONDS);
+	notice_wait(&flow, title, first, second, milliseconds);
+}
+
+void setup_notice(const struct setup_system *system, const char *first, const char *second)
+{
+	setup_notice_titled(system, "WARTHOG", first, second, QUESTION_MILLISECONDS);
 }
 
 struct progress_screen
@@ -996,7 +994,7 @@ void setup_progress_show(void *opened, float fraction, const char *title, const 
 	setup_draw_text(SETUP_FONT_TEXT, 22.0f, 66.0f, 332.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_STATUS, line ? line : "");
 	setup_draw_text(SETUP_FONT_TEXT, 19.0f, 66.0f, 440.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_TEXT_DIM,
 		"Keep Warthog open until the update is done.");
-	present(screen->system);
+	setup_present(screen->system);
 }
 
 void setup_progress_close(void *opened)

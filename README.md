@@ -108,6 +108,17 @@ build count: 0.9.2 (build 1).
    With nothing found, Warthog says where the maps folder goes, which maps
    it needs, and where a disc image can go. Triangle looks again.
 
+4. The first start then shows **YOUR GAMES**: what is ready to play on this
+   Vita. Halo 2 and Halo 3 levels are made on your PC from your own game
+   files (Chupathingy, Setup, Vita) and sent to the Vita; the screen lists
+   the ones it finds, says which need sending again, and shows the Vita's
+   Wi-Fi address for the PC. Halo CE plays either way: press Continue.
+5. If Project Ark or Halo CE Vita left profiles on the card, Warthog offers
+   to copy them: **COPY YOUR OLD SAVES?** It only copies; the old app and its
+   saves stay as they are. Finished levels come across; a level you were in
+   the middle of starts again. Both screens are in Settings > Network Setup
+   later ([docs/vita-first-start.md](docs/vita-first-start.md)).
+
 The game files are never shipped with Warthog, and Warthog only reads other
 apps' folders and your disc image: it writes to its own folder alone.
 
@@ -125,6 +136,8 @@ Everything is in `ux0:data/warthog-vita/`:
 | Retail maps | `maps/` (or Halo CE Vita's, read where they are) |
 | Where the maps are read from, when they aren't in `maps/` | `maps_source.txt` (delete it to choose again) |
 | Saves and the maps' cache files | `saves/` |
+| Which first-start screens have been shown | `first_start.txt` (delete it to see them again) |
+| Your own profiles that an old app's took the place of, when you picked that | `saves-replaced/` |
 | The game's log | `logs/debug.txt` |
 | The Vita side's log | `halo.log` (the run before: `halo-prev.log`) |
 | Compiled shaders | `shaders/` |
