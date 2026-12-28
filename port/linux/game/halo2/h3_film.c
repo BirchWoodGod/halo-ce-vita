@@ -1256,6 +1256,15 @@ void h3_film_client_state_end(void)
 	h3_film.client_state = FALSE;
 }
 
+/* a record with its size before it (h3_film_get_sized reads it): the type, the size's two bytes, the record */
+static void h3_film_put_sized(long type, void const *data, long size)
+{
+	h3_film_put_byte(type);
+	h3_film_put_byte(size & 0xFF);
+	h3_film_put_byte(size >> 8);
+	h3_film_put(data, size);
+}
+
 void h3_film_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity, real blend_distance)
 {
@@ -1279,10 +1288,7 @@ void h3_film_reconcile(long object_index, real_point3d const *position, real_vec
 		record.angular_velocity = *angular_velocity;
 	}
 	record.blend_distance = blend_distance;
-	h3_film_put_byte(_h3_film_record_reconcile);
-	h3_film_put_byte(sizeof(record) & 0xFF);
-	h3_film_put_byte(sizeof(record) >> 8);
-	h3_film_put(&record, sizeof(record));
+	h3_film_put_sized(_h3_film_record_reconcile, &record, sizeof(record));
 }
 
 void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
@@ -1302,10 +1308,7 @@ void h3_film_report_damage(struct damage_data const *damage, long object_index, 
 		record.normal = *normal;
 	record.damage = *damage;
 	record.damage.material_response = NULL;
-	h3_film_put_byte(h3_film.in_tick ? _h3_film_record_damage : _h3_film_record_damage_between);
-	h3_film_put_byte(sizeof(record) & 0xFF);
-	h3_film_put_byte(sizeof(record) >> 8);
-	h3_film_put(&record, sizeof(record));
+	h3_film_put_sized(h3_film.in_tick ? _h3_film_record_damage : _h3_film_record_damage_between, &record, sizeof(record));
 }
 
 /* ---------- the hooks */
