@@ -722,24 +722,32 @@ static boolean halo2_mode_sources_open;
 #include "tag_files/tag_groups.h"
 
 /* this process's resident memory in KB (0 where it is not known) */
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 static unsigned long halo2_mode_resident_kb(
 	void)
 {
 	unsigned long kb = 0;
 #ifdef __linux__
-	FILE *file = fopen("/proc/self/status", "r");
-	char line[128];
+	/* (read by the system calls themselves: the game's fopen and open take a
+	path as one of the game's own files and found no /proc there - the log
+	said 0 KB) */
+	long syscall(long number, ...);
+	char text[2048];
+	int fd = (int)syscall(SYS_openat, -100L /* AT_FDCWD */, "/proc/self/status", 0L /* O_RDONLY */);
+	long got = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
+	char const *at;
 
-	while (file && fgets(line, sizeof(line), file))
+	if (fd >= 0)
+		close(fd);
+	if (got > 0)
 	{
-		if (!strncmp(line, "VmRSS:", 6))
-		{
-			kb = strtoul(line + 6, NULL, 10);
-			break;
-		}
+		text[got] = 0;
+		if ((at = strstr(text, "VmRSS:")) != NULL)
+			kb = strtoul(at + 6, NULL, 10);
 	}
-	if (file)
-		fclose(file);
 #endif
 	return kb;
 }
@@ -801,12 +809,13 @@ void halo2_mode_level_loaded(
 		{
 			unsigned long h2_heap_trim(void);
 			unsigned long platform_contiguous_trim(void);
-			unsigned long before = halo2_mode_resident_kb();
+			unsigned long before = halo2_mode_resident_kb(), heap, pages;
 
-			h2_heap_trim();
-			platform_contiguous_trim();
-			platform_log("halo2: %s: a dedicated server gave back what the level's make freed: %lu KB resident, %lu KB before",
-				map_name ? map_name : "?", halo2_mode_resident_kb(), before);
+			heap = h2_heap_trim();
+			pages = platform_contiguous_trim();
+			platform_log("halo2: %s: a dedicated server gave back what the level's make freed: %lu KB resident, %lu KB before "
+				"(the heap's free blocks %lu KB, the Xbox memory's free pages %lu KB)", map_name ? map_name : "?",
+				halo2_mode_resident_kb(), before, heap, pages);
 		}
 	}
 
