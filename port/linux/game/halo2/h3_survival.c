@@ -26,17 +26,21 @@ or, for tests, HALO_H3_SURVIVAL=1 (ODST levels only); HALO_H3_SURVIVAL_LOG=1.
 
 #include "cseries.h"
 #include "h3_survival.h"
+#include "h3_level.h"
+#include "mcc_skulls.h"
+#include "h3_cache.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 void platform_log(const char *format, ...);
 boolean h3_level_odst(void);
 
-/* stand-ins until the game variant is read (see above): not ODST's values */
+/* stand-ins where no game variant is read (the Xbox 360's files have none): not ODST's values */
 enum
 {
 	H3_SURVIVAL_STAND_IN_LIVES = 7,
@@ -46,10 +50,15 @@ enum
 	H3_SURVIVAL_STAND_IN_BONUS_SECONDS = 60,
 };
 
-/* (the game over's line up this long before the main menu: the scripts' survival_end_game's 30 + 30 + 60 ticks) */
-enum { H3V_OVER_TICKS = 4 * 30 };
+#include "h3_survival_variant.inc"
 
 static struct h3_survival_state h3v;
+static unsigned short h3v_script_skulls;  /* (the primary skulls the scripts turned on: skull_primary_enable) */
+static void h3v_profiles_log(void);
+static unsigned long h3v_players_dead(void);
+static unsigned long h3v_players_present(void);
+static void h3v_spawn_equipment(unsigned long which, boolean respawn);
+static boolean h3v_armed;   /* (the game's first spawn armed: h3v_spawn_equipment) */
 static long h3v_starting_lives, h3v_maximum_lives;
 static long h3v_watched_count, h3v_event;   /* (the kills' and the events', below) */
 
@@ -108,12 +117,15 @@ void h3_survival_begin(void)
 	char const *lives = getenv("HALO_H3_SURVIVAL_LIVES");
 
 	memset(&h3v, 0, sizeof(h3v));
+	h3v_armed = FALSE;
 	h3v.bonus_timer_since = NONE;
 	h3v_event = NONE;
 	h3v_watched_count = 0;
+	h3v_script_skulls = 0;
 	if (!h3_survival_asked())
 		return;
-	h3v_starting_lives = lives && lives[0] ? atoi(lives) : H3_SURVIVAL_STAND_IN_LIVES;
+	h3vv_begin();
+	h3v_starting_lives = lives && lives[0] ? atoi(lives) : h3vv.read ? h3vv.lives : H3_SURVIVAL_STAND_IN_LIVES;
 	h3v_maximum_lives = h3v_starting_lives > H3_SURVIVAL_STAND_IN_MAXIMUM_LIVES ? h3v_starting_lives : H3_SURVIVAL_STAND_IN_MAXIMUM_LIVES;
 	h3v.on = TRUE;
 	h3v.pregame = TRUE;
@@ -122,12 +134,49 @@ void h3_survival_begin(void)
 	h3v.rounds_per_set = H3_SURVIVAL_STAND_IN_ROUNDS_PER_SET;
 	h3v.lives = h3v_starting_lives;
 	h3v.multiplier = 1.0f;
-	platform_log("h3 survival: a new game: %ld lives (a stand-in until the game variant is read)", h3v.lives);
+	platform_log("h3 survival: a new game: %ld lives%s", h3v.lives, h3vv.read ? " (the game variant's)" : " (a stand-in: no game variant)");
+	if (log_on())
+		h3v_profiles_log();
 }
 
 struct h3_survival_state const *h3_survival_state(void)
 {
 	return &h3v;
+}
+
+unsigned short h3_survival_skulls(void)
+{
+	unsigned short skulls;
+
+	if (!h3v.on)
+		return 0;
+	if (!h3vv.read)
+		return h3v_script_skulls;
+	skulls = (unsigned short)(h3vv.skulls_always | h3vv.skulls_set[h3v.set < 0 ? 0 : h3v.set > 3 ? 3 : h3v.set]);
+	if (h3v.bonus)
+		skulls |= h3vv.skulls_bonus;
+	else if (h3v.round >= 0)
+		skulls |= h3vv.skulls_round[h3v.round > 2 ? 2 : h3v.round];
+	return skulls;
+}
+
+/* the engine's skull hooks (mcc_skulls.c) for a Firefight game's skulls: the Halo 3 skulls with an effect there that is
+Halo 3's too - Black Eye (shields back by melee alone), Catch (more grenades), Famine (dropped weapons half loaded),
+Thunderstorm (enemies of the higher rank), Mythic (enemies' vitality doubled). Not yet: Iron, Tough Luck, Fog, Tilt (the
+engine's Iron restarts the level; the others are not there) */
+boolean h3_survival_mcc_skull(short skull)
+{
+	unsigned short on = h3_survival_skulls();
+
+	switch (skull)
+	{
+	case MCC_SKULL_BLACK_EYE: return (on & (1 << 1)) != 0;
+	case MCC_SKULL_CATCH: return (on & (1 << 3)) != 0;
+	case MCC_SKULL_FAMINE: return (on & (1 << 5)) != 0;
+	case MCC_SKULL_THUNDERSTORM: return (on & (1 << 6)) != 0;
+	case MCC_SKULL_MYTHIC: return (on & (1 << 8)) != 0;
+	default: return FALSE;
+	}
 }
 
 short h3_survival_wave_kind(void)
@@ -139,24 +188,105 @@ short h3_survival_wave_kind(void)
 	return h3v.wave >= h3v.waves_per_round - 1 ? _h3_survival_wave_boss : _h3_survival_wave_main;
 }
 
+/* the map's campaign metagame scale (its globals' campaign metagame block, matg 0x1E8, 0x98 each: the player count
+multipliers at 0xC - indexed by the difficulty, as ODST's campaign_metagame_get_player_count_scale does -, the primary
+skulls' at 0x18, the secondary's at 0x24), read as the HUD is (h3_hud.c) */
+static struct
+{
+	boolean read;
+	float count[8], primary[9];
+	long count_count, primary_count;
+} h3vm;
+
+/* the campaign metagame block of a globals tag at address: one element whose player count, primary and secondary skull
+multipliers' blocks hold 4, 9 and 7 reals. At ODST's 0x1E8 on the Xbox 360; MCC's globals are laid out otherwise, so it is
+looked for in the tag's first 0x1000 bytes where it is not there */
+static boolean h3vm_block(struct h3_cache *cache, unsigned long address, long *count, unsigned long *elements)
+{
+	unsigned long field;
+
+	for (field = 0x1E8; field < 0x1000; field = field == 0x1E8 ? 0 : field + 4 == 0x1E8 ? 0x1EC : field + 4)
+	{
+		long n4, n9, n7;
+		unsigned long b;
+
+		if (h3_cache_block(cache, address + field, 0x98, count, elements) && *count == 1 &&
+			h3_cache_block(cache, *elements + 0xC, 4, &n4, &b) && n4 == 4 && h3_cache_block(cache, *elements + 0x18, 4, &n9, &b) && n9 == 9 &&
+			h3_cache_block(cache, *elements + 0x24, 4, &n7, &b) && n7 == 7)
+		{
+			if (field != 0x1E8)
+				platform_log("h3 survival: the globals' campaign metagame block at %lx", field);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+void h3_survival_metagame_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'matg', "globals\\globals"), count, n, k;
+	unsigned long elements, list;
+	struct h3_cache_tag t;
+
+	memset(&h3vm, 0, sizeof(h3vm));
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address || !h3vm_block(cache, t.address, &count, &elements))
+	{
+		platform_log("h3 survival: no campaign metagame scale in the map's globals (tag %ld): kills score their points times the set's "
+			"multiplier", tag);
+		return;
+	}
+	if (h3_cache_block(cache, elements + 0xC, 4, &n, &list))
+		for (k = 0; k < n && k < (long)NUMBEROF(h3vm.count); k++)
+			h3vm.count[h3vm.count_count++] = h3_cache_readf(cache, list + 4 * (unsigned long)k);
+	if (h3_cache_block(cache, elements + 0x18, 4, &n, &list))
+		for (k = 0; k < n && k < (long)NUMBEROF(h3vm.primary); k++)
+			h3vm.primary[h3vm.primary_count++] = h3_cache_readf(cache, list + 4 * (unsigned long)k);
+	h3vm.read = TRUE;
+	platform_log("h3 survival: metagame scale: %ld player count multipliers (%.2f %.2f %.2f %.2f), %ld primary skulls' (%.2f .. %.2f)",
+		h3vm.count_count, h3vm.count[0], h3vm.count[1], h3vm.count[2], h3vm.count[3], h3vm.primary_count, h3vm.primary[0],
+		h3vm.primary_count > 0 ? h3vm.primary[h3vm.primary_count - 1] : 0.0f);
+}
+
+/* the skulls on's bonus (the HUD's skull multiplier): the larger of 1 and the sum of their multipliers */
+float h3_survival_skull_bonus(void)
+{
+	unsigned short skulls = h3_survival_skulls();
+	float bonus = 0.0f;
+	long k;
+
+	for (k = 0; k < h3vm.primary_count; k++)
+		if (skulls & (1u << k))
+			bonus += h3vm.primary[k];
+	return bonus < 1.0f ? 1.0f : bonus;
+}
+
+/* what a kill's points are multiplied by: ODST's campaign_metagame_get_score_scale for one player - the larger of 1 and the
+skulls' bonus (the sum of the skulls on's multipliers), times the difficulty's multiplier, plus the set's and the bonus
+round's multipliers the scripts set - kept to 10 bits over 0..256 as ODST keeps it. Without the map's scale: the set's
+multiplier alone, as before */
+static float h3v_score_scale(void)
+{
+	short game_difficulty_level_get(void);
+	float scale;
+	long difficulty = game_difficulty_level_get();
+
+	if (!h3vm.read)
+		return h3v.multiplier;
+	scale = h3_survival_skull_bonus() * (difficulty >= 0 && difficulty < h3vm.count_count ? h3vm.count[difficulty] : 1.0f) +
+		h3v.multiplier + h3v.bonus_multiplier;
+	scale = scale < 0.0f ? 0.0f : scale > 256.0f ? 256.0f : scale;
+	return (float)floor(scale / 256.0f * 1023.0f + 0.5f) * 256.0f / 1023.0f;
+}
+
 void h3_survival_award(long points)
 {
 	if (h3v.on && !h3v.over && points > 0)
-		h3v.score += (long)((float)points * h3v.multiplier + 0.5f);
+		h3v.score += (long)((double)h3v_score_scale() * points + 0.5);
 }
 
-/* the game over: the main menu once its line has been up its four seconds (each tick, the player's body or not) */
-void h3_survival_over_update(void)
+float h3_survival_score_scale(void)
 {
-	if (!h3v.on || !h3v.over_ticks || ++h3v.over_ticks < H3V_OVER_TICKS)
-		return;
-	{
-		void main_goto_main_menu(void);
-
-		h3v.over_ticks = 0;
-		platform_log("h3 survival: back to the main menu (a stand-in for the scripts' own ending)");
-		main_goto_main_menu();
-	}
+	return h3v.on ? h3v_score_scale() : 1.0f;
 }
 
 boolean h3_survival_death(void)
@@ -167,27 +297,25 @@ boolean h3_survival_death(void)
 		return FALSE;
 	if (h3v.lives == 0)
 	{
+		/* (no life left: he stays dead. The level's scripts go on (h3_campaign.c) and end the game their own way: their
+		survival_end_game waits for survival_players_dead, plays its lines and calls game_won) */
 		if (!h3v.over)
 			platform_log("h3 survival: no lives left: the game is over (set %d, round %d, wave %d, score %ld)", (int)h3v.set + 1,
 				(int)h3v.round + 1, (int)h3v.wave + 1, h3v.score);
-		/* (a STAND-IN for the level's own ending: its survival_end_game waits for survival_players_dead, plays about four
-		seconds of sounds and calls game_won. The level's scripts are not walked while no player has a body, so that thread
-		never gets there; the death has been watched for the engine's three seconds by now, and the game goes back to the
-		main menu from here) */
-		/* (its line - "Game Over" - up, and the menu four seconds on: h3_survival_over_update) */
-		if (!h3v.over)
-		{
-			h3_survival_event("survival_game_over");
-			h3v.over_ticks = 1;
-		}
 		h3v.over = TRUE;
 		return TRUE;
 	}
 	if (h3v.lives > 0)
 		h3v.lives--;
 	h3v.deaths++;
-	/* (made again without a revert: the engine's own respawn of dead players, the co-op game's) */
-	players_respawn_at_checkpoint();
+	/* (made again without a revert: the engine's own respawn of dead players, the co-op game's; then armed as ODST arms a
+	Firefight respawn) */
+	{
+		unsigned long dead = h3v_players_dead();
+
+		players_respawn_at_checkpoint();
+		h3v_spawn_equipment(dead, TRUE);
+	}
 	platform_log("h3 survival: the player died: back in the game, %ld lives left", h3v.lives);
 	return TRUE;
 }
@@ -209,7 +337,91 @@ difficulty's (not read). HALO_H3_SURVIVAL_LOG=1: each kill in the log */
 #include "memory/data.h"
 #include "tag_files/tag_groups.h"
 
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
+
 long h3_characters_kill_points(char const *variant_tag_name);
+
+/* a Firefight spawn's weapons: ODST's player_spawn gives a campaign game's player the starting profile of his campaign
+slot (0..3), 4 on in Firefight and 8 on for a spawn that is not the map's first (the ODST decomp's players.cpp, player_spawn:
+slot + 4 + 8 here), the first profile where the level has no such one. The engine's own respawn gave the first, which on
+ODST's levels is the campaign's start */
+static unsigned long h3v_players_dead(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	unsigned long dead = 0;
+	long slot = 0;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL && slot < 4)
+	{
+		if (player->unit_index == NONE)
+			dead |= 1UL << slot;
+		slot++;
+	}
+	return dead;
+}
+
+/* the players in the game, bit n the nth */
+static unsigned long h3v_players_present(void)
+{
+	struct data_iterator iterator;
+	unsigned long present = 0;
+	long slot = 0;
+
+	data_iterator_new(&iterator, player_data);
+	while (data_iterator_next(&iterator) != NULL && slot < 4)
+		present |= 1UL << slot++;
+	return present;
+}
+
+/* (which: the players armed, bit n the nth - those dead before a respawn, or those there at the game's first spawn (respawn
+FALSE)) */
+static void h3v_spawn_equipment(unsigned long which, boolean respawn)
+{
+	void player_add_equipment(long unit_index, short starting_profile_index, boolean reset_equipment);
+	struct scenario *scenario = global_scenario_get();
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long slot = 0;
+
+	if (!scenario)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL && slot < 4)
+	{
+		short profile = (short)(slot + 4 + (respawn ? 8 : 0));
+
+		if (profile >= scenario->starting_profiles.count)
+			profile = 0;
+		if ((which & (1UL << slot)) && player->unit_index != NONE && object_try_and_get(player->unit_index))
+		{
+			player_add_equipment(player->unit_index, profile, TRUE);
+			if (log_on())
+				platform_log("h3 survival: player %ld %s with starting profile %d", slot, respawn ? "respawned" : "begins", (int)profile);
+		}
+		slot++;
+	}
+}
+
+/* (HALO_H3_SURVIVAL_LOG) the level's starting profiles, by number: their names and weapons */
+static void h3v_profiles_log(void)
+{
+	struct scenario *scenario = global_scenario_get();
+	long k;
+
+	if (!scenario)
+		return;
+	for (k = 0; k < scenario->starting_profiles.count; k++)
+	{
+		struct scenario_starting_profile const *profile = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, k, struct scenario_starting_profile);
+
+		platform_log("h3 survival: starting profile %ld '%.31s': %s, %s", k, profile->name,
+			profile->primary_weapon.weapon.index != NONE ? tag_get_name(profile->primary_weapon.weapon.index) : "no weapon",
+			profile->secondary_weapon.weapon.index != NONE ? tag_get_name(profile->secondary_weapon.weapon.index) : "no second");
+	}
+}
 
 enum { H3V_WATCHED = 512, H3V_CREDIT_TICKS = 90 };
 
@@ -253,6 +465,17 @@ void h3_survival_kills_update(void)
 	{
 		h3v_watched_count = 0;
 		return;
+	}
+	/* (the game's first spawn: armed as ODST arms it, the first tick the player has a body) */
+	if (!h3v_armed)
+	{
+		unsigned long present = h3v_players_present(), dead = h3v_players_dead();
+
+		if (present & ~dead)
+		{
+			h3v_armed = TRUE;
+			h3v_spawn_equipment(present & ~dead, FALSE);
+		}
 	}
 	kills_watch();
 	for (k = 0; k < h3v_watched_count; k++)
@@ -379,6 +602,8 @@ enum
 	_value_is_bonus,
 	_value_wave_time_limit,
 	_value_score,
+	_value_set_count,
+	_value_time_limit,
 	_statement_waves_per_round,
 	_statement_rounds_per_set,
 	_statement_lives,
@@ -393,6 +618,10 @@ enum
 	_statement_bonus_timer_set,
 	_statement_bonus_timer_show,
 	_statement_bonus_timer_start,
+	_statement_bonus_multiplier,
+	_statement_respawn_dead,
+	_statement_skull_primary,
+	_statement_skull_secondary,
 	_statement_nothing,     /* (announcements, medals, the resurrection squad: nothing here yet) */
 	FIRST_STATEMENT = _statement_waves_per_round,
 };
@@ -407,7 +636,7 @@ static struct
 	{ "survival_mode_set_get", _value_set }, { "survival_mode_round_get", _value_round }, { "survival_mode_wave_get", _value_wave },
 	{ "survival_mode_lives_get", _value_lives }, { "survival_mode_max_lives", _value_maximum_lives },
 	{ "survival_mode_get_shared_team_life_count", _value_team_lives },
-	{ "survival_mode_get_set_count", _value_zero }, { "survival_mode_get_time_limit", _value_zero },
+	{ "survival_mode_get_set_count", _value_set_count }, { "survival_mode_get_time_limit", _value_time_limit },
 	{ "survival_mode_get_current_wave_time_limit", _value_wave_time_limit },
 	{ "survival_mode_get_debug_bonus_round", _value_zero }, { "survival_mode_scenario_extras_enable", _value_zero },
 	{ "survival_mode_scenario_boons_enable", _value_zero }, { "survival_mode_current_wave_is_flood", _value_zero },
@@ -419,14 +648,16 @@ static struct
 	{ "campaign_metagame_get_player_score", _value_score },
 	{ "survival_mode_set_waves_per_round", _statement_waves_per_round }, { "survival_mode_set_rounds_per_set", _statement_rounds_per_set },
 	{ "survival_mode_lives_set", _statement_lives }, { "survival_mode_set_multiplier_set", _statement_multiplier },
+	{ "survival_mode_bonus_multiplier_set", _statement_bonus_multiplier },
 	{ "survival_mode_set_pregame", _statement_pregame }, { "survival_mode_begin_new_set", _statement_new_set },
 	{ "survival_mode_begin_new_wave", _statement_new_wave }, { "survival_mode_end_wave", _statement_end_wave },
 	{ "survival_mode_end_set", _statement_end_set }, { "campaign_metagame_award_points", _statement_award },
 	{ "chud_bonus_round_set_target_score", _statement_bonus_target },
 	{ "chud_bonus_round_set_timer", _statement_bonus_timer_set }, { "chud_bonus_round_show_timer", _statement_bonus_timer_show },
 	{ "chud_bonus_round_start_timer", _statement_bonus_timer_start },
+	{ "skull_primary_enable", _statement_skull_primary }, { "skull_secondary_enable", _statement_skull_secondary },
 	{ "survival_mode_event_new", _statement_nothing }, { "survival_mode_award_hero_medal", _statement_nothing },
-	{ "survival_mode_respawn_dead_players", _statement_nothing }, { "survival_mode_set_resurrection_squad_index", _statement_nothing },
+	{ "survival_mode_respawn_dead_players", _statement_respawn_dead }, { "survival_mode_set_resurrection_squad_index", _statement_nothing },
 };
 
 static short name_what(char const *name)
@@ -469,9 +700,20 @@ boolean h3_survival_value(char const *name, float const *arguments, long count, 
 	case _value_is_initial: *value = !h3v.bonus && h3v.wave == 0 ? 1.0f : 0.0f; break;
 	case _value_is_boss: *value = !h3v.bonus && h3v.wave == h3v.waves_per_round - 1 ? 1.0f : 0.0f; break;
 	case _value_is_bonus: *value = h3v.bonus ? 1.0f : 0.0f; break;
-	/* (seconds: the bonus round's - the scripts' own k_survival_bonus_timer, 1800 ticks, until the variant is read -; the
-	other waves have none) */
-	case _value_wave_time_limit: *value = h3v.bonus ? (float)H3_SURVIVAL_STAND_IN_BONUS_SECONDS : 0.0f; break;
+	/* (seconds: the bonus round's - the game variant's, else the scripts' own k_survival_bonus_timer, 1800 ticks -; the other
+	waves have none) */
+	case _value_wave_time_limit:
+		*value = !h3v.bonus ? 0.0f : h3vv.read && h3vv.bonus_seconds > 0 ? (float)h3vv.bonus_seconds : (float)H3_SURVIVAL_STAND_IN_BONUS_SECONDS;
+		break;
+	/* (the waves a game plays, 0 no limit - MCC's scripts count each wave and a set's bonus round against it, and end the game
+	at it (survival_mode_end_cond_complete); a set is its rounds' waves and its bonus round -: the game variant's wave limit, else
+	its set limit's waves) */
+	case _value_set_count:
+		*value = !h3vv.read ? 0.0f : h3vv.wave_limit > 0 ? (float)h3vv.wave_limit :
+			(float)(h3vv.set_limit * (h3v.rounds_per_set * h3v.waves_per_round + 1));
+		break;
+	/* (minutes, 0 none: the scripts end the game when their round timer's seconds reach it - the game variant's) */
+	case _value_time_limit: *value = h3vv.read ? (float)h3vv.time_limit_minutes : 0.0f; break;
 	/* (one player's: the team's score is the first's here, the others' 0, so the scripts' sum of four is the team's) */
 	case _value_score: *value = count > 0 && arguments[0] == 0.0f ? (float)h3v.score : 0.0f; break;
 	default: *value = 0.0f; break;
@@ -502,6 +744,9 @@ boolean h3_survival_statement(char const *name, float const *arguments, long cou
 	case _statement_multiplier:
 		h3v.multiplier = a;
 		break;
+	case _statement_bonus_multiplier:
+		h3v.bonus_multiplier = a;
+		break;
 	case _statement_pregame:
 		h3v.pregame = a != 0.0f;
 		break;
@@ -521,10 +766,10 @@ boolean h3_survival_statement(char const *name, float const *arguments, long cou
 		else
 			h3v.bonus = TRUE;
 		if (h3v.bonus)
-			platform_log("h3 survival: set %d's bonus round begins", (int)h3v.set + 1);
+			platform_log("h3 survival: set %d's bonus round begins (skulls %03x)", (int)h3v.set + 1, h3_survival_skulls());
 		else
-			platform_log("h3 survival: set %d, round %d, wave %d begins (%s)", (int)h3v.set + 1, (int)h3v.round + 1, (int)h3v.wave + 1,
-				h3v.wave == 0 ? "initial" : h3v.wave == h3v.waves_per_round - 1 ? "boss" : "main");
+			platform_log("h3 survival: set %d, round %d, wave %d begins (%s; skulls %03x)", (int)h3v.set + 1, (int)h3v.round + 1, (int)h3v.wave + 1,
+				h3v.wave == 0 ? "initial" : h3v.wave == h3v.waves_per_round - 1 ? "boss" : "main", h3_survival_skulls());
 		break;
 	case _statement_end_wave:
 		platform_log("h3 survival: the wave is over (score %ld, lives %ld)", h3v.score, h3v.lives);
@@ -555,6 +800,33 @@ boolean h3_survival_statement(char const *name, float const *arguments, long cou
 			h3v.bonus_timer_since = NONE;
 		}
 		break;
+	/* (the scripts' skulls - the Xbox 360's files' way; MCC's take the game variant's, h3_survival_skulls -: a primary skull
+	on or off) */
+	case _statement_skull_primary:
+		if (count > 1 && a >= 0.0f && a < 9.0f)
+		{
+			unsigned short bit = (unsigned short)(1u << (int)a);
+
+			h3v_script_skulls = arguments[1] != 0.0f ? (unsigned short)(h3v_script_skulls | bit) : (unsigned short)(h3v_script_skulls & ~bit);
+		}
+		break;
+	case _statement_skull_secondary:
+		break;
+	/* (the players who died with no life left while another lives - co-op - back in, as a wave ends or lives are given:
+	the scripts' survival_add_lives, survival_announcements) */
+	case _statement_respawn_dead:
+	{
+		void players_respawn_at_checkpoint(void);
+		unsigned long present = h3v_players_present(), dead = h3v_players_dead() & present;
+
+		if (dead && (present & ~dead))
+		{
+			players_respawn_at_checkpoint();
+			h3v_spawn_equipment(dead, TRUE);
+			platform_log("h3 survival: the dead players back in (%lx)", dead);
+		}
+		break;
+	}
 	case _statement_award:
 		/* (its points are its last argument: a player first where there is one) */
 		if (count > 0)
@@ -581,6 +853,11 @@ boolean h3_survival_value(char const *name, float const *arguments, long count, 
 boolean h3_survival_statement(char const *name, float const *arguments, long count) { (void)name; (void)arguments; (void)count; return FALSE; }
 struct h3_survival_state const *h3_survival_state(void) { static struct h3_survival_state none; return &none; }
 short h3_survival_wave_kind(void) { return 0; }
+unsigned short h3_survival_skulls(void) { return 0; }
+boolean h3_survival_mcc_skull(short skull) { (void)skull; return FALSE; }
+void h3_survival_metagame_read(struct h3_cache *cache) { (void)cache; }
+float h3_survival_score_scale(void) { return 1.0f; }
+float h3_survival_skull_bonus(void) { return 1.0f; }
 void h3_survival_award(long points) { (void)points; }
 void h3_survival_kills_update(void) { }
 void h3_survival_event(char const *name) { (void)name; }
@@ -588,7 +865,6 @@ long h3_survival_event_count(void) { return 0; }
 char const *h3_survival_event_name(long event) { (void)event; return NULL; }
 long h3_survival_event_shown(long *ticks) { (void)ticks; return NONE; }
 boolean h3_survival_death(void) { return FALSE; }
-void h3_survival_over_update(void) { }
 long h3_survival_bonus_ticks_left(void) { return 0; }
 
 #endif

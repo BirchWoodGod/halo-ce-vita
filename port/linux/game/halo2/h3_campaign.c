@@ -2924,6 +2924,21 @@ static boolean begin_sets(unsigned long datum)
 player3 -, else 0); how many */
 enum { H3S_SURVIVAL_ARGUMENTS = 4 };
 
+/* (Firefight: a skull's number from its name in a script - skull_iron .. skull_mythic, Halo 3's primary skulls in their order,
+then the secondary ones from 9 -: -1 not known) */
+static long survival_skull_named(char const *name)
+{
+	static char const *const names[] = { "iron", "black_eye", "tough_luck", "catch", "fog", "famine", "thunderstorm", "tilt", "mythic",
+		"assassin", "blind", "superman", "birthday_party", "daddy", "third_person", "directors_cut" };
+	long k;
+
+	for (k = 0; k < (long)NUMBEROF(names); k++)
+		if (!strcmp(name, names[k]))
+			return k;
+	platform_log("h3 survival: a skull not known: skull_%s", name);
+	return -1;
+}
+
 static long survival_arguments(unsigned long argument, float *arguments, int depth)
 {
 	long count = 0;
@@ -2938,7 +2953,8 @@ static long survival_arguments(unsigned long argument, float *arguments, int dep
 			unsigned char const *head = expression_is_group(a) ? expression_at(get32(a + 0x10)) : a;
 			char const *text = head ? expression_text(head) : "";
 
-			arguments[count] = !strncmp(text, "player", 6) && text[6] >= '0' && text[6] <= '3' && !text[7] ? (float)(text[6] - '0') : 0.0f;
+			arguments[count] = !strncmp(text, "player", 6) && text[6] >= '0' && text[6] <= '3' && !text[7] ? (float)(text[6] - '0') :
+				!strncmp(text, "skull_", 6) ? (float)survival_skull_named(text + 6) : 0.0f;
 		}
 		count++;
 	}
@@ -10287,6 +10303,24 @@ static void ground_drive_update(void)
 	}
 }
 
+/* (Firefight, every player dead: the level's scripts walked on - its survival_end_game waits for survival_players_dead, plays
+its lines and ends the game with game_won (mission_won_update) - with the waves and the kills' points; nothing here that needs
+a player's body) */
+static void survival_players_dead_update(void)
+{
+	long i;
+
+	h3s.clock++;
+	for (i = 0; i < h3s.script_count; i++)
+	{
+		if (h3s.scripts[i].running)
+			script_run(i, h3s.clock);
+	}
+	mission_won_update();
+	survival_wave_update();
+	h3_survival_kills_update();
+}
+
 void h3_campaign_update(void)
 {
 	long tick, i;
@@ -10425,10 +10459,13 @@ void h3_campaign_update(void)
 	}
 	test_death();
 	h3_coop_update();
-	h3_survival_over_update();
-	/* (not before a player stands in the level) */
+	/* (not before a player stands in the level; a game of Firefight begun goes on without one) */
 	if (!player_position(&point))
+	{
+		if (h3s.clock > 0 && h3_survival_state()->on)
+			survival_players_dead_update();
 		return;
+	}
 	h3s.clock++;
 	if (h3s.equipment_pending)
 		equipment_give(h3s.equipment_pending - 1, h3s.equipment_pending_reset, "a script, before the player was there");
