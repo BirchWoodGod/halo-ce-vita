@@ -234,9 +234,10 @@ alone, which no other machine sees: no message of the network protocol
 changes.
 
 Bots are never players of the statistics: a game with bots in it, or one
-they were in since its map loaded, is not recorded for Delta Stats
-(game_events.c: a recording under way when one joins is let go unsent) and
-no game list report is sent of it (game_engine.c).
+they were in since its map loaded, is recorded for Delta Stats with each
+bot's line marked "bot", which the site counts for no player, leaderboard or
+record, and a game of bots alone is not sent (game_events.c, event_log.c:
+game issue #4423); no game list report is sent of it (game_engine.c).
 
 The path searches - the part a bot's tick spends most of its time in - run
 on a helper thread of their own (on the cores the system gives it), on the
