@@ -3294,8 +3294,16 @@ boolean halo2_mode_join_refused(
 				name ? halo2_mode_title_map_title(game, name) : map_name, game);
 			snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
-			/* (Halo 3's front end: its own dialog) */
-			if (!halo2_mode_join_message(message))
+			/* (Halo 2's front end: its own error dialog, as identity_refused's;
+			Halo 3's: its own dialog) */
+			if (game == 2)
+			{
+				void h2_menu_join_refused(char const *text);
+
+				platform_log("%s: %s", JOIN_FAILED_TITLE, message);
+				h2_menu_join_refused(message);
+			}
+			else if (!halo2_mode_join_message(message))
 				platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
