@@ -93,7 +93,7 @@ enum
 	H3C_CHAR_RETREAT = 0x108,
 	H3C_CHAR_SEARCH = 0x114,
 	H3C_CHAR_GRENADES = 0x18C,
-	H3C_CHAR_METAGAME = 0x1E0,              /* (ODST's metagame properties) */
+	H3C_CHAR_METAGAME = 0x1BC,              /* (the metagame properties: read on ODST only) */
 	H3C_CHAR_CHARGE = 0xE4,
 	H3C_CHAR_WEAPONS = 0x174,
 	H3C_CHAR_WEAPON_SIZE = 0xE0,
@@ -294,8 +294,13 @@ in sc100.map and sc110.map):
   characters stand in rows behind the formation's place;
 - a zone is 0x3C bytes, its firing positions at 0x24;
 - a biped's camera heights are at 0x310 (standing) and 0x318 (crouching),
-  its pill at 0x3A8; a model's variant is 0x48 bytes, its regions at 0x2C.
-The character, collision model and animation graph tags are as Halo 3's.
+  its pill at 0x3A8; a model's variant is 0x48 bytes, its regions at 0x2C;
+- a character has three blocks more than Halo 3's: Kung Fu properties
+  before the guardian's (0x150), engineer and inspect properties after the
+  combat form's (0x174, 0x180). So the guardian's and the combat form's
+  blocks lie 0xC higher, and from the scarab's on (weapons 0x198, firing
+  patterns 0x1A4, grenades 0x1B0, metagame 0x1E0) 0x24 higher: H3C_CHAR.
+The collision model and animation graph tags are as Halo 3's.
 HALO_ODST_AI=0: an ODST map has no characters (as before). */
 boolean h3_level_odst(void);
 
@@ -311,6 +316,8 @@ H2_ALIGN static boolean h3c_odst(void)
 }
 
 #define H3C_AT(h3) ((unsigned long)(h3) + (!h3c_odst() || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
+/* (a character tag's block at Halo 3's offset h3, where it lies in this map's: see above) */
+#define H3C_CHAR(h3) ((unsigned long)(h3) + (!h3_level_odst() || (h3) < 0x150 ? 0 : (h3) < 0x168 ? 0xC : 0x24))
 
 H2_ALIGN static boolean h3c_on(void)
 {
@@ -496,7 +503,7 @@ H2_ALIGN static unsigned long h3c_grenades_of_type(struct h3_cache *cache, struc
 		long count, k;
 		unsigned long elements;
 
-		if (h3_cache_tag_get(cache, c->chain[i], &t) && t.address && h3_cache_block(cache, t.address + H3C_CHAR_GRENADES, 0x3C, &count,
+		if (h3_cache_tag_get(cache, c->chain[i], &t) && t.address && h3_cache_block(cache, t.address + H3C_CHAR(H3C_CHAR_GRENADES), 0x3C, &count,
 			&elements) && count > 0)
 		{
 			for (k = 0; k < count; k++)
@@ -1284,12 +1291,12 @@ H2_ALIGN static short h3c_character_for(struct build *build, struct h3_cache *ca
 	c->cover = h3c_property(cache, c, H3C_CHAR_COVER, 0x54);
 	c->retreat = h3c_property(cache, c, H3C_CHAR_RETREAT, 0x58);
 	c->search = h3c_property(cache, c, H3C_CHAR_SEARCH, 0x20);
-	c->grenades = h3c_property(cache, c, H3C_CHAR_GRENADES, 0x3C);
-	/* (ODST: the metagame properties at 0x1E0 - flags 0, unit type 1, classification 2, points 4: sc120's grunt 10, jackal
+	c->grenades = h3c_property(cache, c, H3C_CHAR(H3C_CHAR_GRENADES), 0x3C);
+	/* (ODST: the metagame properties - flags 0, unit type 1, classification 2, points 4: sc120's grunt 10, jackal
 	15, brute 20, elite 50, hunter and brute chieftain 150 -, the first up the parents) */
 	if (h3c_odst())
 	{
-		unsigned long metagame = h3c_property(cache, c, H3C_CHAR_METAGAME, 8);
+		unsigned long metagame = h3c_property(cache, c, H3C_CHAR(H3C_CHAR_METAGAME), 8);
 
 		c->kill_points = metagame ? h3_cache_read16(cache, metagame + 4) : 0;
 		if (c->kill_points < 0)
@@ -1337,7 +1344,7 @@ H2_ALIGN static unsigned long h3c_weapon_properties(struct h3_cache *cache, stru
 		unsigned long elements;
 
 		if (!h3_cache_tag_get(cache, c->chain[i], &t) || !t.address ||
-			!h3_cache_block(cache, t.address + H3C_CHAR_WEAPONS, H3C_CHAR_WEAPON_SIZE, &count, &elements))
+			!h3_cache_block(cache, t.address + H3C_CHAR(H3C_CHAR_WEAPONS), H3C_CHAR_WEAPON_SIZE, &count, &elements))
 		{
 			continue;
 		}
@@ -1920,6 +1927,20 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 	if (!h3c.squads)
 		return;
 	h3_campaign_gather(cache, palettes->scenario);
+	/* (tests, Firefight: the map's squad templates in its tag order - which squads a game variant's wave squad types name is not
+	known; HALO_H3_SURVIVAL_LOG=2) */
+	if (h3c_odst() && h3_survival_asked() && getenv("HALO_H3_SURVIVAL_LOG") && atoi(getenv("HALO_H3_SURVIVAL_LOG")) >= 2)
+	{
+		long t, n = 0;
+
+		for (t = 0; t < h3_cache_tag_count(cache); t++)
+		{
+			struct h3_cache_tag tag;
+
+			if (h3_cache_tag_get(cache, t, &tag) && tag.group_tag == 'sqtm')
+				platform_log("h3 characters: squad template %ld (tag %ld): %s", n++, t, h3_cache_tag_name(cache, t));
+		}
+	}
 	for (i = 0; i < squad_count; i++)
 	{
 		unsigned long squad = squads + H3C_SQUAD_SIZE * (unsigned long)i, cells;
@@ -2743,7 +2764,7 @@ H2_ALIGN static short h3c_firing_patterns(struct h3_cache *cache, struct h3c_cha
 		unsigned long elements;
 
 		if (!h3_cache_tag_get(cache, c->chain[i], &t) || !t.address ||
-			!h3_cache_block(cache, t.address + H3C_CHAR_FIRING_PATTERNS, H3C_CHAR_FIRING_PATTERNS_SIZE, &count, &elements))
+			!h3_cache_block(cache, t.address + H3C_CHAR(H3C_CHAR_FIRING_PATTERNS), H3C_CHAR_FIRING_PATTERNS_SIZE, &count, &elements))
 		{
 			continue;
 		}
