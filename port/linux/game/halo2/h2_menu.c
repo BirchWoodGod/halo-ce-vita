@@ -455,8 +455,6 @@ captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earl
 #define H2_MENU_APPEARANCE_SWATCH_TALL 36.0f
 /* (a colour row's value: left of its swatch) */
 #define H2_MENU_APPEARANCE_VALUE_SHIFT (-104.0f)
-/* (MCC's files: APPEARANCE's rows apart, h2_menu_draw_screen) */
-#define H2_MENU_APPEARANCE_MCC_ROW 40.0f
 /* (APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
 CHOOSE EMBLEM BACKGROUND, PLAYER MODEL: each a dialog of its own over
 APPEARANCE's lower half, in its list's place, the emblem, the name bar and
@@ -3433,7 +3431,10 @@ static void h2_menu_lobby_speaker(struct h2_menu_frame const *frame, long row, s
 	long k, seen = 0;
 	float alpha, tint[3];
 
-	if ((setting && !atoi(setting)) || !h2_menu_xbox())
+	/* (MCC's files too: its tag has a speaker a row, beside each row as
+	the Xbox's has them - the list's left edge, as the retail captures show
+	it) */
+	if (setting && !atoi(setting))
 		return;
 	/* (Delta voice: bright while the player talks, dim while not, red
 	while muted here - h2_voice.c) */
@@ -4350,12 +4351,6 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	long focus = h2_menu.focus[index];
 	real height = skin && skin->item_height > 0 ? (real)skin->item_height : 50.0f;
 
-	/* (APPEARANCE on MCC's files: its seven rows - playlist_listing's
-	skin, 43 units a row by its words' bounds - 40 apart, so the last,
-	Emblem Background, sits inside the list's frame, not across its edge) */
-	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_xbox() && height > H2_MENU_APPEARANCE_MCC_ROW)
-		height = H2_MENU_APPEARANCE_MCC_ROW;
-
 	/* (the co-op sign-in: no list - its items are its quarters' words,
 	h2_menu_signin_draw_text -; its header and button key in the default
 	list skin's font, as the other screens') */
@@ -4707,10 +4702,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			shown.color[0] = 1.0f;
 			h2_menu_draw_text(frame, &shown, t->words, 0.0f, 0.0f, 1.0f);
 		}
-		else if (h2_menu_xbox() && (H2_MENU_POPUP_SCREEN(index) || H2_MENU_CHOOSER_SCREEN(index) || t->pane > 0 ||
-			index == H2_MENU_SCREEN_APPEARANCE))
+		else if ((h2_menu_xbox() && (H2_MENU_POPUP_SCREEN(index) || H2_MENU_CHOOSER_SCREEN(index) || t->pane > 0)) ||
+			index == H2_MENU_SCREEN_APPEARANCE)
 		{
-			/* (the Xbox's popup: its subheader, whose alpha Halo 2's code sets) */
+			/* (the Xbox's popup: its subheader, whose alpha Halo 2's code sets;
+			APPEARANCE's help text on either set - MCC's tag leaves it as
+			unseen as the Xbox's does, so it never showed there) */
 			struct h2_menu_file_text shown = *t;
 
 			shown.color[0] = 1.0f;
@@ -5086,9 +5083,24 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 		struct h2_emblem emblem;
 		struct bitmap_data *whole, *white = h2_hud_white_bitmap();
 		char name[64];
+		real emblem_top = H2_MENU_APPEARANCE_EMBLEM_TOP;
 
 		h2_menu_fade = list_fade;
 		h2_menu_appearance_shown(&emblem);
+		/* (MCC's files: the square's top level with the name bar's, as the
+		Xbox's are (its bar's top 332, the square's 335). MCC's tag moved
+		the bar and the help text up 50 units or so, the square stayed, so
+		the bar floated above it) */
+		if (!h2_menu_xbox() && screen->player_skin >= 0 && screen->player_skin < f->skin_count)
+		{
+			real left, top, right, bottom;
+
+			if (h2_menu_owner_rect((unsigned char)(H2_MENU_OWNER_SKIN | screen->player_skin), (real)screen->player_x,
+				(real)screen->player_y, &left, &top, &right, &bottom))
+			{
+				emblem_top = top;
+			}
+		}
 		if ((whole = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
 		{
 			/* (the whole emblem's texture keeps a border of nothing, a sixth of
@@ -5096,9 +5108,9 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			shows it) */
 			real cut = 0.5f * (1.0f - H2_MENU_APPEARANCE_EMBLEM_TALL / H2_MENU_APPEARANCE_EMBLEM_SIZE) / 1.2f;
 
-			h2_menu_quad(whole, frame->x + H2_MENU_APPEARANCE_EMBLEM_LEFT * frame->scale, frame->y - H2_MENU_APPEARANCE_EMBLEM_TOP * frame->scale,
+			h2_menu_quad(whole, frame->x + H2_MENU_APPEARANCE_EMBLEM_LEFT * frame->scale, frame->y - emblem_top * frame->scale,
 				frame->x + (H2_MENU_APPEARANCE_EMBLEM_LEFT + H2_MENU_APPEARANCE_EMBLEM_SIZE) * frame->scale,
-				frame->y - (H2_MENU_APPEARANCE_EMBLEM_TOP - H2_MENU_APPEARANCE_EMBLEM_TALL) * frame->scale, 1.0f / 12.0f, 1.0f / 12.0f + cut,
+				frame->y - (emblem_top - H2_MENU_APPEARANCE_EMBLEM_TALL) * frame->scale, 1.0f / 12.0f, 1.0f / 12.0f + cut,
 				11.0f / 12.0f, 11.0f / 12.0f - cut, h2_menu_color(h2_menu_fade, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 		}
 		h2_menu_profile_name(name, sizeof(name));
@@ -10873,6 +10885,11 @@ void h2_menu_model_render(struct render_camera const *main_camera)
 	if (h2_menu_model.object == NONE || !h2_menu_model_wanted() || !(object = object_try_and_get(h2_menu_model.object)))
 		return;
 	h2_menu_frame_get(&frame);
+	/* (MCC's files: its place at the screen's scale, as APPEARANCE's own
+	pieces are drawn (h2_menu_draw_screen), so the model stands where the
+	Xbox's does among them - not over the corner piece at its feet) */
+	if (!h2_menu_xbox() && !h2_menu.pause)
+		frame.scale *= H2_MENU_VISTA_MAIN_SCALE;
 	camera = *main_camera;
 	camera.viewport_bounds.x0 = (short)(frame.x + (real)(H2_MENU_MODEL_X - H2_MENU_MODEL_VIEW_WIDE / 2) * frame.scale);
 	camera.viewport_bounds.x1 = (short)(frame.x + (real)(H2_MENU_MODEL_X + H2_MENU_MODEL_VIEW_WIDE / 2) * frame.scale);
