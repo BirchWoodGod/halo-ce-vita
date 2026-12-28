@@ -626,7 +626,9 @@ H3_ALIGN static void h3t4_slot_animation(struct build *build, unsigned long post
 	}
 }
 
-H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, long template_tag, char const *name, boolean normal,
+/* a render method's texture named name: its map's tag in the map's cache (NONE none), transform, sampler - the store
+not asked (h3t4_slot asks it; h3t4_terrain_cube_made needs the tag alone, on every machine) */
+H3_ALIGN static long h3t4_slot_tag(struct build *build, unsigned long postprocess, long template_tag, char const *name, boolean normal,
 	float transform[4], unsigned char *sampler)
 {
 	struct h3_cache *cache = build->cache;
@@ -680,10 +682,16 @@ H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, l
 					tag_short_name(h3_cache_tag_name(cache, tag)), transform[0], transform[1], transform[2], transform[3], texture[0x10],
 					texture[0x11], texture[0x12], texture[0x13], texture[0x14], texture[0x15], texture[0x16], texture[0x17], texture[0x18],
 					texture[0x19], texture[0x1A], texture[0x1B]);
-			return h3t4_texture(build, tag, normal);
+			return tag;
 		}
 	}
 	return NONE;
+}
+
+H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, long template_tag, char const *name, boolean normal,
+	float transform[4], unsigned char *sampler)
+{
+	return h3t4_texture(build, h3t4_slot_tag(build, postprocess, template_tag, name, normal, transform, sampler), normal);
 }
 
 /* (M4: a part made in play asks the same materials again) a record of this material made already: its index, else NONE */
@@ -836,24 +844,59 @@ H3_ALIGN static void h3t4_terrain_cube_strengths(struct build *build, struct h3t
 		r->env_tint[2], r->env_gloss[0], r->env_gloss[1], r->env_gloss[2], r->env_gloss[3]);
 }
 
-/* a terrain shader given its record's cube: a reflection cube of its own strength (generated kind 9, written with the
-level's light: bitmap_terrain_cube_write), drawn at brightness 1 in the record's colour (the frame holds the light's square
-root: the colour's root) */
-H3_ALIGN static void h3t4_terrain_cube_shader(struct build *build, struct shader *s, struct h3t4_record const *r)
+/* a terrain's reflection cube (generated kind 9, written with the level's light: bitmap_terrain_cube_write): made on
+every machine, whether it draws the material passes or not, from the material alone - its cube, its layers' base maps
+named, their strengths - not from the store's record. It is a tag of the level: a joiner makes the level's objects at the
+host's tag indices (h2_net_stamp.c), and a dedicated server, which draws no passes and made no record, made the level
+without it - Sandbox's two cubes, every tag after them two places on. NONE: none */
+H3_ALIGN static long h3t4_terrain_cube_made(struct build *build, unsigned long postprocess, long template_tag, char const *name)
 {
+	struct h3t4_record r;
+	float transform[4];
+	unsigned char sampler;
 	char path[192];
 	long cube;
-	int k;
+	int i;
 
-	if (r->env_cube == NONE || !(r->env_strength > 0.0f))
-		return;
-	snprintf(path, sizeof(path), "h3\\bitmaps\\%s reflection %.4f", tag_short_name(h3_cache_tag_name(build->cache, r->env_cube)),
-		r->env_strength);
+	if (!h3t4_switch("HALO_H3_TEX4_TERRAIN", TRUE) || build->menu_level || h3_odst)
+		return NONE;
+	memset(&r, 0, sizeof(r));
+	r.env_cube = NONE;
+	snprintf(r.name, sizeof(r.name), "%s", name);
+	if (h3t4_slot_tag(build, postprocess, template_tag, "blend_map", FALSE, transform, &sampler) == NONE)
+		return NONE;
+	h3t4_terrain_cube_find(build, &r, postprocess, template_tag);
+	if (r.env_cube == NONE)
+		return NONE;
+	for (i = 0; i < 4; i++)
+	{
+		static char const *const bases[4] = { "base_map_m_0", "base_map_m_1", "base_map_m_2", "base_map_m_3" };
+
+		if (h3t4_slot_tag(build, postprocess, template_tag, bases[i], FALSE, transform, &sampler) != NONE)
+			r.layers |= (unsigned char)(1 << i);
+	}
+	h3t4_terrain_cube_strengths(build, &r, postprocess, template_tag);
+	if (!r.layers || r.env_cube == NONE || !(r.env_strength > 0.0f))
+		return NONE;
+	snprintf(path, sizeof(path), "h3\\bitmaps\\%s reflection %.4f", tag_short_name(h3_cache_tag_name(build->cache, r.env_cube)),
+		r.env_strength);
 	cube = bitmap_generated(build, path, 9);
 	if (cube == NONE)
+		return NONE;
+	build->bitmaps[cube].h3_tag = r.env_cube;
+	build->bitmaps[cube].product_tint[0] = r.env_strength;
+	return cube;
+}
+
+/* a terrain shader given its record's cube: the terrain's reflection cube (h3t4_terrain_cube_made), drawn at brightness
+1 in the record's colour (the frame holds the light's square root: the colour's root) */
+H3_ALIGN static void h3t4_terrain_cube_shader(struct build *build, struct shader *s, struct h3t4_record const *r, long cube)
+{
+	int k;
+
+	(void)build;
+	if (r->env_cube == NONE || !(r->env_strength > 0.0f) || cube == NONE)
 		return;
-	build->bitmaps[cube].h3_tag = r->env_cube;
-	build->bitmaps[cube].product_tint[0] = r->env_strength;
 	s->env_cube_plus_one = cube + 1;
 	s->env_reflection[0] = 1.0f;
 	for (k = 0; k < 3; k++)
@@ -869,6 +912,7 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 	unsigned char sampler;
 	long blend;
 	int i;
+	long cube = h3t4_terrain_cube_made(build, postprocess, template_tag, name);
 
 	if (!h3t4_wanted() || !h3t4_switch("HALO_H3_TEX4_TERRAIN", TRUE) || build->menu_level || h3_odst)
 		return;
@@ -878,7 +922,7 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 		if (found != NONE)
 		{
 			s->t4_record_plus_one = (short)(found + 1);
-			h3t4_terrain_cube_shader(build, s, &h3t4.records[found]);
+			h3t4_terrain_cube_shader(build, s, &h3t4.records[found], cube);
 			return;
 		}
 	}
@@ -945,7 +989,7 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 	}
 	if (!r->layers)
 		return;
-	h3t4_terrain_cube_shader(build, s, r);
+	h3t4_terrain_cube_shader(build, s, r, cube);
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);
 	pthread_mutex_lock(&h3t4.lock);
 	h3t4.record_count++;

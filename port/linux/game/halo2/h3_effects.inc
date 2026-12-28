@@ -6711,8 +6711,21 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 		return FALSE;
 	h3fx.cache = cache;
 	h2fx_halo3 = TRUE;
-	h3fx_float_add = h3_frame_enabled() && h3fx_knob("HALO_H3_FX_FLOAT_ADD");
-	h3fx_linear = h3fx_float_add && h3_frame_particles_linear();
+	/* (the sheets, particles and effects made for the frame pass on every
+	machine, whether this one draws it or not. They are tags of the level: a
+	joiner makes the level's objects at the host's tag indices (h2_net_stamp.c),
+	so every machine must make the same tags from the same map, as Halo 3 reads
+	the one tag table of the map's file on each - scenario_tags_load, Aaron
+	Summers' Halo 3 decomp, commit f0728e3, blamlibxbox/cache_files.cpp; its
+	joiner with another map digest is let go, simulation_view.cpp. Made by
+	h3_frame_enabled - false on a dedicated server, which has no device, and
+	on a renderer that cannot run the pass - the added particles' lights came
+	to other sheets: Guardian's server made 645 bitmaps, its joiner 573, and
+	every tag after them, the players' bipeds among them, sat 72 places on.
+	A machine without the pass draws these sheets as they are.
+	HALO_H3_FX_FLOAT_ADD=0, HALO_H3_FX_LINEAR=0: tests, another tag set) */
+	h3fx_float_add = h3fx_knob("HALO_H3_FX_FLOAT_ADD");
+	h3fx_linear = h3fx_float_add && h3fx_knob("HALO_H3_FX_LINEAR");
 	h2fx_range_ends = h3fx_knob("HALO_H3_FX_RANGE_ENDS");
 	h3fx.x360 = h3_cache_is_x360(cache);
 	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));
