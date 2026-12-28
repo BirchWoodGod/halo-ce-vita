@@ -567,6 +567,7 @@ source/objects/damage.c bb7fef20d7a653c4
 source/objects/damage.c bbd84ae90e54b8bf
 source/objects/damage.c cf53e7461aab1f12
 source/objects/damage.c db82c15bbecdb209
+source/objects/damage.c dcc83c892abdcbd9
 source/objects/damage.c e48b91f9c510a65c
 source/objects/damage.c e61be1b95f9d150d
 source/objects/damage.c e6925b98d0e45886
