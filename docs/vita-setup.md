@@ -23,13 +23,18 @@ map of the parts), `port/windows/src/win32_vita_wizard.c`,
    Combat Evolved (the whole game) are rows of their own.
 3. **Make the levels.** `chupathingy --make-vita-maps`, one copy per game, only
    the levels that are not made yet by this build from this map.
-4. **Find your Vita.** Its memory card as a drive of this computer (asked
-   first; only removable drives are looked at; only a drive with a Vita's own
-   folders is offered), or the Vita over Wi-Fi (asked first; this computer's
-   own local network is searched for VitaShell's file server). Either way the
-   player says "yes, this one" before anything is written.
+4. **Find your Vita.** Three ways: its USB cable (VitaShell's USB mode shows
+   the memory card as a drive), the memory card in a card reader, or Wi-Fi.
+   For the first two Setup asks, then looks at this computer's removable
+   drives only, and offers only a drive with a Vita's own folders. For Wi-Fi it
+   asks, then searches this computer's own local network for VitaShell's file
+   server; the address can be typed instead. Either way the player says "yes,
+   this one" before anything is written.
 5. **Send.** Only what the Vita does not have, with sizes and the time left.
 6. **Done.** What to do on the Vita.
+
+The headings count the steps (`STEPS_FIRST`, `STEPS_UPDATE` in
+`vita_wizard_flow.c`); a step added later goes there and into `heading()`.
 
 After a first run the page opens on UPDATE: it makes again what a new build
 changed, finds the Vita the way it was found last time (and still asks), and
