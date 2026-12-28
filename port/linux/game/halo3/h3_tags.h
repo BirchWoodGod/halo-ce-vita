@@ -31,7 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define __H3_TAGS_H
 
 #include "cseries.h"
-#include "native_tags.h"
+#include "../../../common/native/game/native_tags.h"
 
 /* ---------- constants */
 

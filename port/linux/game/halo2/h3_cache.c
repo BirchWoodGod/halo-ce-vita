@@ -35,7 +35,7 @@ tag fields 0): they are opened for their pages only.
 /* ---------- headers */
 
 #include "h3_cache.h"
-#include "h3_tags.h"
+#include "../halo3/h3_tags.h"
 #include "h3_x360.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
