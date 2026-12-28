@@ -339,6 +339,8 @@ static struct
 	unsigned long key_room;
 	int key_known;
 	char key_folder[16];
+	/* (the key's inputs, a word each: what moved, when a kept level is not used) */
+	char key_parts[192];
 } keep = { -1, -1 };
 
 int h2_level_keep_on(void)
@@ -550,6 +552,21 @@ static int key_now(int game, char const *name, unsigned char const *tags, unsign
 	build_digest(inputs.build);
 	settings_digest(inputs.settings);
 	h2_level_keep_key(&inputs, key);
+	{
+		unsigned char words_digest[CONTENT_SHA256_SIZE], files_digest[CONTENT_SHA256_SIZE];
+
+		content_sha256(inputs.words, sizeof(inputs.words[0]) * (size_t)inputs.word_count, words_digest);
+		content_sha256(inputs.files[1], sizeof(inputs.files[0]) * (size_t)(inputs.file_count - 1), files_digest);
+		snprintf(keep.key_parts, sizeof(keep.key_parts),
+			"map %02x%02x%02x%02x, shared files %02x%02x%02x%02x, versions %02x%02x%02x%02x, kit %02x%02x%02x%02x, "
+			"build %02x%02x%02x%02x, settings %02x%02x%02x%02x, room %lx, link %llx",
+			inputs.files[0][0], inputs.files[0][1], inputs.files[0][2], inputs.files[0][3],
+			files_digest[0], files_digest[1], files_digest[2], files_digest[3],
+			words_digest[0], words_digest[1], words_digest[2], words_digest[3],
+			inputs.kit[0], inputs.kit[1], inputs.kit[2], inputs.kit[3],
+			inputs.build[0], inputs.build[1], inputs.build[2], inputs.build[3],
+			inputs.settings[0], inputs.settings[1], inputs.settings[2], inputs.settings[3], inputs.room, inputs.link);
+	}
 	/* (the maps folder's word in the file's name: the Xbox's and MCC's levels of one name apart) */
 	{
 		unsigned char folder_digest[CONTENT_SHA256_SIZE];
@@ -782,15 +799,15 @@ int h2_level_keep_take(int game, char const *name, unsigned char *tags, unsigned
 	}
 	if (!bytes)
 	{
-		platform_log("level keep: %s: none kept (key %s): made", name, key_word);
+		platform_log("level keep: %s: none kept (key %s: %s): made", name, key_word, keep.key_parts);
 		return 0;
 	}
 	if (!h2_level_keep_record_check(bytes, size, keep.key))
 	{
-		platform_log("level keep: %s: the kept level is %s (%llu KB): made again", name,
+		platform_log("level keep: %s: the kept level is %s (%llu KB; the key now %s): made again", name,
 			size >= KEEP_HEADER_SIZE && !memcmp(bytes, keep_magic, sizeof(keep_magic)) && get64(bytes + 16) == size &&
 			memcmp(bytes + 24, keep.key, H2_LEVEL_KEEP_KEY_SIZE) ? "another build's or another map's" : "damaged or cut short",
-			size >> 10);
+			size >> 10, keep.key_parts);
 		if (record)
 			memory_forget(record);
 		else
