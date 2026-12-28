@@ -47,7 +47,6 @@ enum
 	LIST_TOP = 196,
 	/* the copy's room to spare (the console packager's) */
 	SPARE_BYTES_MB = 64,
-	PASS_MILLISECONDS = SETUP_PASS_MILLISECONDS,
 	/* the update question waits no longer for a player who isn't there */
 	QUESTION_MILLISECONDS = 60000,
 	DONE_MILLISECONDS = 8000,
@@ -439,7 +438,7 @@ static void notice_wait(struct flow *flow, const char *title, const char *first,
 			break;
 		if (milliseconds && system->now_ms() - start >= milliseconds)
 			break;
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 	}
 }
 
@@ -714,7 +713,7 @@ static int copy_image(struct flow *flow, const struct candidate *candidate)
 			draw_copy(system, copy, copy->cancel ? "Stopping..." : file, done, total, now - start, asking);
 			last_draw = now;
 		}
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 	}
 	pthread_join(thread, NULL);
 	if (system->busy)
@@ -861,7 +860,7 @@ int setup_find_maps(const struct setup_system *system, const struct setup_places
 				draw_missing(flow);
 			dirty = 0;
 		}
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 		fresh = setup_pressed(flow->system, &flow->input);
 		if (fresh & setup_back_button(flow->system))
 		{
@@ -948,7 +947,7 @@ int setup_update_question(const struct setup_system *system, const char *latest,
 			answer = 0;
 		else if (fresh & SETUP_BUTTON_TRIANGLE)
 			answer = 2;
-		system->sleep_ms(PASS_MILLISECONDS);
+		system->sleep_ms(SETUP_PASS_MILLISECONDS);
 	}
 	return answer < 0 ? 0 : answer;
 }

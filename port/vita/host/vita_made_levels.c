@@ -26,7 +26,6 @@ such level to look at.
 
 #include <dirent.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "setup_games.h"
