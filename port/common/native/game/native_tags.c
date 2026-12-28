@@ -44,6 +44,13 @@ there, as on the Vita, the readers keep their copies for now) */
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+/* (the game's strict C may leave madvise undeclared: the C library declares
+it only for _GNU_SOURCE or _BSD_SOURCE; MADV_DONTNEED is 4 on Linux, the
+BSDs and macOS, as h2_host_compat.c has it) */
+int madvise(void *address, size_t length, int advice);
+#ifndef MADV_DONTNEED
+#define MADV_DONTNEED 4
+#endif
 #endif
 
 /* (host memory: the C library's, never the Xbox address space's heap) */
