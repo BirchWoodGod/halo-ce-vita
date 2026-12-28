@@ -3168,6 +3168,14 @@ static boolean h3_hud1_scope_item(struct chud_widget const *widget, struct chud_
 	return zoom && !(zoom & 1);
 }
 
+/* a HUD text's font: it names it in the HUD's own order, here the font package's ids in that order */
+static short hud_text_font(short font)
+{
+	static short const hud_fonts[] = { 6, 5, 0, 1, 2, 3, 4, 7, 8, 9, 10 };
+
+	return font >= 0 && font < (short)NUMBEROF(hud_fonts) ? hud_fonts[font] : 4;
+}
+
 /* a number text shown as a time (its flags: bit 0 a number, the scalar its string names - "chud_out_a" the first -, and
 the time bit - 12 in an Xbox 360 map, 13 in MCC's, whose text flags count one more from there): minutes and seconds,
 hours before them when there are any, each two digits. An Xbox 360 map's text flags are not in the layout read (its
@@ -3186,7 +3194,7 @@ static boolean film_time_text(struct chud_item const *item, float value, char *t
 	return TRUE;
 }
 
-/* a film bar's time at its point: Halo 3's font of the text (its fonts in the HUD's own order), a font pixel a canvas
+/* a film bar's time at its point: Halo 3's font of the text, a font pixel a canvas
 unit times the text's scale, the line placed by its origin - across: -1 from the point, 0 centred on it, 1 ending at
 it; down: its box, the font's ascent and descent, likewise -, in its first output colour. INFERRED: the placing by the
 origin (as the HUD's numbers'), not measured for these texts. Without Halo 3's fonts - MCC's files - this port's face,
@@ -3194,8 +3202,7 @@ its capitals (11 of its pixels) 15 units tall, as tall as Halo 3's font draws th
 this engine: STAND-IN */
 static void film_time_draw(struct chud_item const *item, char const *text, float x, float y, float size, float alpha)
 {
-	static short const hud_fonts[] = { 6, 5, 0, 1, 2, 3, 4, 7, 8, 9, 10 };
-	short font = item->font >= 0 && item->font < (short)NUMBEROF(hud_fonts) ? hud_fonts[item->font] : 4;
+	short font = hud_text_font(item->font);
 	float const *rgb = output_color(&item->render, 0);
 	float high = (float)(h3_font_ascent(font) + h3_font_descent(font)) * size;
 	float top = y - 0.5f * (item->placement.origin[1] + 1.0f) * high;
@@ -3382,9 +3389,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			Without Halo 3's fonts - MCC's files - this port's small-text face, sized to stand as tall: STAND-IN) */
 			if (item->kind == CHUD_ITEM_TEXT && item->objective_text)
 			{
-				/* (a HUD text names its font in the HUD's own order: the font package's ids in that order) */
-				static short const hud_fonts[] = { 6, 5, 0, 1, 2, 3, 4, 7, 8, 9, 10 };
-				short font = item->font >= 0 && item->font < (short)NUMBEROF(hud_fonts) ? hud_fonts[item->font] : 4;
+				short font = hud_text_font(item->font);
 				float size = fabsf(scale[1]) * grow[1], high, top;
 
 				if (!objective_words || !objective_words[0])

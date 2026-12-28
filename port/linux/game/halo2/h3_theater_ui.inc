@@ -165,7 +165,7 @@ static void h3tu_elements_read(struct h3_cache *cache, long first, long string_c
 			if ((words = h3tu_words(cache, value, first, string_count)) != NULL)
 				wide_from_utf8(h3tu.elements[e].words, H3TU_WORDS, words);
 			if (h3fu_log())
-				platform_log("h3 theater ui: datasource element %ld: %s \"%ls\"", k, h3tu.elements[e].item, h3tu.elements[e].words);
+				platform_log("h3 theater ui: datasource element %ld: %s%s", k, h3tu.elements[e].item, words ? "" : " (no words)");
 			break;
 		}
 	}
