@@ -102,6 +102,7 @@ char const *h2_resource_directory(char const *preferred, char const *file) { (vo
 /* (the files as they are: no translation, no title update's values) */
 void h2_xbox_tags_translate(struct h2_cache *cache) { (void)cache; }
 void h2_xbox_values_apply(struct h2_cache *cache) { (void)cache; }
+void h2_xbox_flags_apply(struct h2_cache *cache) { (void)cache; }
 void h2_build_heap_pressure_add(void (*release)(void)) { (void)release; }
 void h2_build_heap_pressure_remove(void (*release)(void)) { (void)release; }
 void *h2_user_block_alloc(unsigned long size) { (void)size; return NULL; }
