@@ -510,6 +510,38 @@ static void player_totals(long player_index, struct player_datum const *player, 
 	}
 }
 
+/* whether a player is a bot: the multiplayer bots' (mpbots.c), or a
+dedicated server's bots module's (HALO_SERVER_BOTS, server_bots_hooks.h:
+[C] Red vs Blue's). Their lines are marked "bot", and the site counts them
+for no player, leaderboard or record (game issue #4423) */
+static boolean player_is_bot(long player_index)
+{
+#ifdef HALO_SERVER_BOTS
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (player && player->local_player_index == NONE &&
+		server_bots_machine_is_bot(player->network_player_data.machine_index))
+		return TRUE;
+#endif
+#if HALO_MPBOTS
+	if (mpbots_player_is_bot(player_index))
+		return TRUE;
+#endif
+	(void)player_index;
+	return FALSE;
+}
+
+/* whether bots are in the game, or were since its map loaded */
+static boolean game_has_bots(void)
+{
+#if HALO_MPBOTS
+	/* (the server's bots module's too: mpbots.c) */
+	return mpbots_game_has_bots() ? TRUE : FALSE;
+#else
+	return SERVER_BOTS_ELSE(server_bots_game_has_bots() ? TRUE : FALSE, FALSE);
+#endif
+}
+
 static void begin_game(long tick)
 {
 	struct event_log_game game;
@@ -688,38 +720,6 @@ static void send_game(boolean final, int reason)
 	}
 	else if (final && game_has_bots())
 		platform_log("Delta Stats: game %s over: no one but bots played: not sent", game_id);
-}
-
-/* whether a player is a bot: the multiplayer bots' (mpbots.c), or a
-dedicated server's bots module's (HALO_SERVER_BOTS, server_bots_hooks.h:
-[C] Red vs Blue's). Their lines are marked "bot", and the site counts them
-for no player, leaderboard or record (game issue #4423) */
-static boolean player_is_bot(long player_index)
-{
-#ifdef HALO_SERVER_BOTS
-	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
-
-	if (player && player->local_player_index == NONE &&
-		server_bots_machine_is_bot(player->network_player_data.machine_index))
-		return TRUE;
-#endif
-#if HALO_MPBOTS
-	if (mpbots_player_is_bot(player_index))
-		return TRUE;
-#endif
-	(void)player_index;
-	return FALSE;
-}
-
-/* whether bots are in the game, or were since its map loaded */
-static boolean game_has_bots(void)
-{
-#if HALO_MPBOTS
-	/* (the server's bots module's too: mpbots.c) */
-	return mpbots_game_has_bots() ? TRUE : FALSE;
-#else
-	return SERVER_BOTS_ELSE(server_bots_game_has_bots() ? TRUE : FALSE, FALSE);
-#endif
 }
 
 /* a player's platform as Delta Stats counts them ("windows", "macos",
