@@ -7,9 +7,12 @@ game reads them where they are and never copies them.
 
 Open the Delta Guide and go to **Workshop**.
 
-The list is Steam's own public Workshop list of MCC's Halo CE items. It
-works before anything is set up. Only Halo CE items are listed: MCC's
-Workshop also has items for its other games, and those never show.
+The list is Steam's own public Workshop list of MCC's items for the game
+you're playing: Halo CE, or Halo 2 or Halo 3 multiplayer. It works before
+anything is set up. The **GAME** row switches between them. Halo 2
+Anniversary multiplayer, ODST and MCC's other games never show.
+
+An author who doesn't want an item played outside MCC can ask in the issue tracker to put its Workshop id on the map blacklist: it then never shows, can't be downloaded, and copies already downloaded don't load.
 
 ## Setting up
 
@@ -42,12 +45,14 @@ Pick an item and press **GET**. It shows its progress, then **Installed**,
 and its maps join the map lists. While it downloads, **STOP** pauses it;
 **RESUME** goes on and **DELETE** throws the part away. If it fails,
 **RETRY** tries again. An installed item offers **PLAY**, **UPDATE** when
-Steam has a newer version, and **REMOVE**.
+Steam has a newer version, and **REMOVE**. Halo 2 and Halo 3 items have no
+**PLAY** yet.
 
-Above the items are three rows you step with left and right:
+Above the items are rows you step with left and right:
 
+- **GAME**: HALO CE, HALO 2 or HALO 3. It starts on the game you're playing.
 - **SEARCH**: type to search Steam's list.
-- **SHOW**: ALL, MULTIPLAYER, CAMPAIGN or INSTALLED.
+- **SHOW**: ALL, MULTIPLAYER, CAMPAIGN (Halo CE only) or INSTALLED.
 - **SORT**: POPULAR, NEW, TOP RATED, UPDATED or A-Z.
 
 The list is Steam's, a page at a time. The **PAGE** row at the end shows

@@ -10,6 +10,7 @@ The subscribed Steam Workshop items' Halo CE maps, found in place (steam_worksho
 
 #include "steam_workshop.h"
 #include "workshop_decisions.h"
+#include "workshop_games.h"
 #include "mcc_manifest.h"
 #include "mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 #include "port_config.h"
@@ -202,7 +203,8 @@ int steam_workshop_read_item(const char *text, int length, struct steam_workshop
 		return 0;
 	neutral_title(text, length, item->title);
 	if (mcc_json_string(text, length, engine_path, engine, sizeof(engine)))
-		item->halo1 = !strcmp(engine, "Halo1");
+		item->game = workshop_game_of_engine(engine);
+	item->halo1 = item->game == WORKSHOP_GAME_HALO1;
 	mcc_json_boolean(text, length, campaign_path, &item->has_campaign);
 	if (mcc_json_find(text, length, maps_path, &found))
 	{
@@ -494,6 +496,8 @@ static void json_map_name(const char *json, char name[64])
 	name[length] = 0;
 }
 
+int workshop_browser_opted_out(const char *id);
+
 static void scan_item(const char *item_folder, const char *item_id)
 {
 	static struct steam_workshop_item_text item;
@@ -521,6 +525,13 @@ static void scan_item(const char *item_folder, const char *item_id)
 	/* (another game's item: not ours to list) */
 	if (!item.halo1)
 		return;
+	/* (its author asked that it not be played outside MCC: the map
+	blacklist's Workshop id, workshop_browser_opted_out) */
+	if (workshop_browser_opted_out(item_id))
+	{
+		steam_workshop_unlisted(item_id, "", "Not available", "its author asked that it stay in MCC");
+		return;
+	}
 	if (!resolve(item_folder, "maps", maps_folder, sizeof(maps_folder)) || !is_directory(maps_folder))
 	{
 		steam_workshop_unlisted(item_id, "", "No maps", "it has no maps folder");

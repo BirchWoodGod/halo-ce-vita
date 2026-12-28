@@ -2,7 +2,9 @@
 WORKSHOP_BROWSER.H
 
 The Guide's WORKSHOP section's data (port/linux/game/guide_workshop.c draws
-it): Halo: MCC's Steam Workshop items for Halo CE, as our site lists them,
+it): Halo: MCC's Steam Workshop items for Halo CE, Halo 2 and Halo 3 (one
+game's at a time: workshop_browser_game; which item is whose:
+workshop_games.h), as Steam lists them,
 and where each stands in the player's own Steam libraries. No Steamworks:
 SUBSCRIBE opens the item's page in the Steam client
 (steam://url/CommunityFilePage/<id>), the player subscribes there, and Steam
@@ -185,6 +187,9 @@ before it, a failure, not taken for the new try's) */
 	/* who made it: Steam's id of its creator (the details'), "" unknown; its
 	name goes in author once Steam says it */
 	char creator[WORKSHOP_BROWSER_ID_SIZE];
+	/* the games it is for (WORKSHOP_GAME_*, workshop_games.h): Steam's tags,
+	or an installed item's ModInfo.json Engine; 0 unknown (our own list's) */
+	int games;
 };
 
 /* an item of Steam's browse page and who made it (the page's own words) */
@@ -203,8 +208,9 @@ one (not JSON of this form, or another version). An item without an id of
 digits or a title is passed over */
 int workshop_browser_read_list(const char *text, int length, struct workshop_browser_item *items, int maximum);
 /* Steam's answer to ISteamRemoteStorage/GetPublishedFileDetails (no key):
-how many Halo CE items of MCC's (consumer app 976730, tag Halo1, result 1)
-were written, with their title, kind (campaign, multiplayer or, tagged both,
+how many Halo CE, Halo 2 or Halo 3 items of MCC's (consumer app 976730,
+result 1, tagged for a game as workshop_games.h keeps them: their games in
+games) were written, with their title, kind (campaign, multiplayer or, tagged both,
 campaign+multiplayer), size when Steam
 gives one, update time, creator's id and a plain description; -1 if it is not one */
 int workshop_browser_read_details(const char *text, int length, struct workshop_browser_item *items, int maximum);
@@ -357,6 +363,18 @@ void workshop_browser_set_sort(int sort);
 void workshop_browser_set_search(const char *text);
 const char *workshop_browser_filter_name(int filter);
 const char *workshop_browser_sort_name(int sort);
+/* the game whose items the list shows (WORKSHOP_GAME_*): the game being
+played when the section opens (Halo 2 or Halo 3 mode, else Halo CE), until
+the player picks another; the games offered here (bits: Halo CE always,
+Halo 2 and Halo 3 in a build with their mode); a pick of another, Steam's
+page asked for it (page 1) */
+int workshop_browser_game(void);
+int workshop_browser_games(void);
+void workshop_browser_set_game(int game);
+/* whether an item's author asked that it not be played outside MCC: its
+Workshop id on the map blacklist (the signed index's, map_repo.h). Such an
+item never shows, can't be got, and its maps are never read */
+int workshop_browser_opted_out(const char *id);
 /* a step's word ("Ready", "To do", "Working", "Not available") */
 const char *workshop_browser_step_name(int step);
 /* the game's own Steam library and steamcmd's folder set (each frame is fine) */
