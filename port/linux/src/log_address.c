@@ -24,6 +24,8 @@ enum
 };
 
 static pthread_once_t salt_once = PTHREAD_ONCE_INIT;
+/* (a donated server's: log_address_set_masked) */
+static int masked;
 static pthread_once_t whole_once = PTHREAD_ONCE_INIT;
 static unsigned char salt[SALT_SIZE];
 
@@ -99,7 +101,12 @@ static const char *write_address(const unsigned char *bytes, int length, int por
 	{
 		if (!whole)
 			pthread_once(&whole_once, say_whole);
-		if (length == 4)
+		/* (masked: written whole only to its last part, which is "x") */
+		int shown = masked && !own_address(bytes, length);
+
+		if (length == 4 && shown)
+			snprintf(address, sizeof(address), "%u.%u.%u.x", bytes[0], bytes[1], bytes[2]);
+		else if (length == 4)
 		{
 			snprintf(address, sizeof(address), "%u.%u.%u.%u", bytes[0], bytes[1], bytes[2], bytes[3]);
 		}
@@ -107,11 +114,13 @@ static const char *write_address(const unsigned char *bytes, int length, int por
 		{
 			int group;
 
-			for (group = 0, used = 0; group < 8; group++)
+			for (group = 0, used = 0; group < (shown ? 3 : 8); group++)
 			{
 				used += snprintf(address + used, sizeof(address) - (size_t)used, "%s%x", group ? ":" : "",
 					(unsigned int)(bytes[2 * group] << 8 | bytes[2 * group + 1]));
 			}
+			if (shown)
+				snprintf(address + used, sizeof(address) - (size_t)used, "::x");
 		}
 	}
 	else
@@ -137,6 +146,11 @@ static const char *write_address(const unsigned char *bytes, int length, int por
 	else
 		snprintf(text, (size_t)size, "%s:%d", address, port);
 	return text;
+}
+
+void log_address_set_masked(int on)
+{
+	masked = on != 0;
 }
 
 const char *log_address(const unsigned char *bytes, int length, int port, char *text, int size)
