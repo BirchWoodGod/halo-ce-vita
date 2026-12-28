@@ -23447,6 +23447,12 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 	uv[1] = 0.5f + 0.48f * r * (flat > 1e-3f ? q[1] / flat : 0.0f);
 }
 
+/* a direction under the dome map's rim, where sky_dome_coordinates holds it to the rim */
+H3_ALIGN static boolean sky_dome_under(float const *q)
+{
+	return atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f) < -0.2617994f;
+}
+
 /* a dome texel's light from its triangle's corners (weights w): their lit
 colours mixed (texel_atmosphere off), or their albedo and positions mixed
 and that point put through the sky's atmosphere (sky_dome_draw) */
@@ -23493,14 +23499,20 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 	alone mixed between corners. HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE=0: as
 	before) */
 	boolean texel_atmosphere = env_float("HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE", 1.0f) != 0.0f;
-	/* (the dome's light before its atmosphere is its albedo x its vertex colour x k, k 1.8 measured on The Storm's
-	dome in the original, where the factor comes from not known; before, 1: The Storm's zenith and the bright
-	area round its sun were under by it. Not on the main menu, whose sky is fitted to captures as it was.
-	HALO_H3_SKY_DOME_COLOUR_SCALE: the k) */
-	float colour_scale = env_float("HALO_H3_SKY_DOME_COLOUR_SCALE", build->menu_level ? 1.0f : 1.8f);
 	struct bitmap const *dome_map = build->sky_dome_map_plus_one > 0 && build->sky_dome_map_plus_one <= build->bitmap_count &&
 		build->bitmaps[build->sky_dome_map_plus_one - 1].kept && build->bitmaps[build->sky_dome_map_plus_one - 1].made_width &&
 		build->bitmaps[build->sky_dome_map_plus_one - 1].made_height ? &build->bitmaps[build->sky_dome_map_plus_one - 1] : NULL;
+	/* (the dome's light before its atmosphere is its albedo x its vertex colour x k. A dome with its own map -
+	Isolation's: k 1. With every vertex colour set to 0.2 and to 1, in the original and here, the sky's picture
+	agrees within 3 of 255 at k 1; at 1.8 it was 80% over. A dome of a constant albedo: k 1.8, measured on The
+	Storm's dome in the original by its picture alone, where the factor comes from not known - it needs the same
+	uniform-colour measurement. Not on the main menu, whose sky is fitted to captures as it was.
+	HALO_H3_SKY_DOME_COLOUR_SCALE: the k) */
+	float colour_scale = env_float("HALO_H3_SKY_DOME_COLOUR_SCALE", build->menu_level || dome_map ? 1.0f : 1.8f);
+	boolean draw_under = env_float("HALO_H3_SKY_DOME_UNDER", 0.0f) != 0.0f;
+	/* (tests: HALO_H3_SKY_DOME_COLOUR_SET=x - every dome vertex's colour x, to measure the dome's response) */
+	float colour_set = env_float("HALO_H3_SKY_DOME_COLOUR_SET", -1.0f);
+	long left_out = 0;
 
 	if (!s->colours || !build->atmosphere_sky.on || env_float("HALO_H3_SKY_DOME", 1.0f) == 0.0f || count < 3)
 		return FALSE;
@@ -23516,6 +23528,25 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 		free(albedo);
 		return FALSE;
 	}
+	/* (tests: HALO_H3_SKY_DOME_VERTICES=1 - each dome vertex's direction, colour and texture coordinates written,
+	sky-dome-vertices.txt in the working directory) */
+	if (getenv("HALO_H3_SKY_DOME_VERTICES"))
+	{
+		FILE *f = fopen("sky-dome-vertices.txt", "w");
+
+		for (v = 0; f && v < s->vertex_count; v++)
+		{
+			float const *q = s->positions + 3 * v;
+
+			fprintf(f, "%ld %.1f %.1f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f\n", v, atan2f(q[1], q[0]) * 57.29578f,
+				atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1])) * 57.29578f, s->colours[3 * v], s->colours[3 * v + 1], s->colours[3 * v + 2],
+				s->coordinates[2 * v], s->coordinates[2 * v + 1], q[0], q[1], q[2]);
+		}
+		for (t = 0; f && t + 2 < count; t += 3)
+			fprintf(f, "t %d %d %d\n", (int)s->indices[first + t], (int)s->indices[first + t + 1], (int)s->indices[first + t + 2]);
+		if (f)
+			fclose(f);
+	}
 	for (v = 0; v < s->vertex_count; v++)
 	{
 		float extinction[3], inscatter[3];
@@ -23524,7 +23555,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 		sky_vertex_scatter(build, shader, s->positions + 3 * v, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 		{
-			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k] * colour_scale;
+			albedo[3 * v + k] = (colour_set >= 0.0f ? colour_set : s->colours[3 * v + k]) * build->sky_dome_albedo[k] * colour_scale;
 			lit[3 * v + k] = albedo[3 * v + k] * extinction[k] + inscatter[k];
 		}
 		if (HALO_ENV_TICK("HALO_H3_SKY_DEBUG") && v % 61 == 0)
@@ -23541,7 +23572,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 		long corner[3] = { s->indices[first + t], s->indices[first + t + 1], s->indices[first + t + 2] };
 		float uv[3][2], mesh_uv[3][2], area;
 		long x0, x1, y0, y1, x, y;
-		int k;
+		int k, under = 0;
 
 		for (k = 0; k < 3; k++)
 		{
@@ -23550,6 +23581,16 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 			sky_dome_coordinates(s->positions + 3 * corner[k], uv[k]);
 			uv[k][0] *= SKY_DOME_SIDE;
 			uv[k][1] *= SKY_DOME_SIDE;
+			under += sky_dome_under(s->positions + 3 * corner[k]);
+		}
+		/* (a triangle wholly under the map's rim is not on the map: Isolation's dome mesh has a grey bowl under
+		its horizon whose lowest point is straight down, a direction the map puts at its middle - its last ring was
+		drawn from the zenith out to the rim, 16 grey wedges over the whole dome.
+		HALO_H3_SKY_DOME_UNDER=1: drawn, as before) */
+		if (under == 3 && !draw_under)
+		{
+			left_out++;
+			continue;
 		}
 		area = (uv[1][0] - uv[0][0]) * (uv[2][1] - uv[0][1]) - (uv[2][0] - uv[0][0]) * (uv[1][1] - uv[0][1]);
 		if (fabsf(area) < 1e-6f)
@@ -23622,6 +23663,8 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 			}
 		}
 	}
+	if (left_out)
+		platform_log("h3 level: the sky dome: %ld of its %ld triangles are under its map's rim, not drawn into it", left_out, count / 3);
 	for (t = 0; t < count; t++)
 		sky_dome_coordinates(s->positions + 3 * s->indices[first + t], s->coordinates + 2 * s->indices[first + t]);
 	free(lit);
