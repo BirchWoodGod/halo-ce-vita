@@ -160,6 +160,18 @@
         "--mode=halo3odst"
       ],
       "opens": "game"
+    },
+    {
+      "id": "stubbs",
+      "name": "Stubbs the Zombie",
+      "console": "xbox",
+      "args": [
+        "--mode=stubbs"
+      ],
+      "inputs": [
+        "game"
+      ],
+      "opens": "game"
     }
   ],
   "config": [
