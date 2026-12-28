@@ -57,6 +57,11 @@ const struct console_https_trust console_https_hosts[] =
 	{ CONSOLE_HTTPS_SITE, site_pins, sizeof(site_pins) / sizeof(*site_pins), console_https_roots, 2 },
 	/* (roots NULL: all of console_https_roots.c's) */
 	{ CONSOLE_HTTPS_GITHUB, NULL, 0, NULL, 0 },
+	/* (GitHub's releases, for a port's own updater: all the roots) */
+	{ CONSOLE_HTTPS_GITHUB_API, NULL, 0, NULL, 0 },
+	{ CONSOLE_HTTPS_GITHUB_SITE, NULL, 0, NULL, 0 },
+	{ CONSOLE_HTTPS_GITHUB_FILES, NULL, 0, NULL, 0 },
+	{ CONSOLE_HTTPS_GITHUB_OBJECTS, NULL, 0, NULL, 0 },
 	/* (the map store's: Let's Encrypt's, console_https_roots.c's first two) */
 	{ CONSOLE_HTTPS_MAP_STORE, NULL, 0, console_https_roots, 2 },
 };

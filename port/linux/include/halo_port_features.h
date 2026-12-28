@@ -108,8 +108,9 @@ the switch also leaves out the discord.* settings and their help text */
 #endif
 
 /* the updater (port/linux/src/updater.c): a console's builds are installed
-by hand; the switch leaves out update.auto and debug.update_answer, so one
-define brings them back when a console gets an updater */
+by hand. The switch leaves out updater.c's update.auto, update.channel and
+debug.update_answer; a console whose port updates itself gives its own
+(halo_console_features.h's HALO_CONSOLE_PORT_UPDATER) */
 #ifndef HALO_CONSOLE_NO_UPDATER
 #define HALO_CONSOLE_NO_UPDATER
 #endif
@@ -433,6 +434,15 @@ XDK's: the Xbox's write in place there */
 	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)) || \
 	(defined(HALO_CONSOLE_SAFE_SAVES) && !defined(HALO_XBOX_CONSOLE))
 #define HALO_PORT_SAFE_SAVES
+#endif
+
+/* the menus' functions a console port's own updater adds after the game's
+(menu_tags.c's port_function_names; halo_console_features.h's
+HALO_CONSOLE_PORT_UPDATER): CHECK NOW's */
+#ifdef HALO_CONSOLE_PORT_UPDATER
+#define HALO_PORT_UPDATER_FUNCTION_NAMES "port update check",
+#else
+#define HALO_PORT_UPDATER_FUNCTION_NAMES
 #endif
 
 #endif /* __HALO_PORT_FEATURES_H */

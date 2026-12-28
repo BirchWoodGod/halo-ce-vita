@@ -526,6 +526,7 @@ static int tls_read_all(mbedtls_ssl_context *ssl, char *response, unsigned long 
 status once the headers came */
 struct stream
 {
+	console_https_header_proc header_proc;
 	console_https_size_proc size_proc;
 	console_https_body_proc body_proc;
 	void *context;
@@ -584,6 +585,8 @@ static int tls_read_stream(mbedtls_ssl_context *ssl, struct session *session, st
 					return CONSOLE_HTTPS_ERROR_RESPONSE;
 				stream->status = stream->status * 10 + (buffer[digit] - '0');
 			}
+			if (stream->header_proc)
+				stream->header_proc(buffer, end, stream->context);
 			if (stream->status < 200 || stream->status > 299)
 				return CONSOLE_HTTPS_OK;
 			length = content_length(buffer, end);
@@ -1035,6 +1038,13 @@ int console_https_site_request(const char *path, const char *body, int *status, 
 int console_https_get_stream(const char *host, const char *path, const char *headers, int *status,
 	console_https_size_proc size_proc, console_https_body_proc body_proc, void *context, unsigned long timeout_ms)
 {
+	return console_https_get_stream_headers(host, path, headers, status, NULL, size_proc, body_proc, context, timeout_ms);
+}
+
+int console_https_get_stream_headers(const char *host, const char *path, const char *headers, int *status,
+	console_https_header_proc header_proc, console_https_size_proc size_proc, console_https_body_proc body_proc,
+	void *context, unsigned long timeout_ms)
+{
 	union
 	{
 		unsigned char bytes[CONSOLE_HTTPS_ARENA_SIZE];
@@ -1063,6 +1073,7 @@ int console_https_get_stream(const char *host, const char *path, const char *hea
 		headers ? headers : "");
 	if (length <= 0 || length >= (int)sizeof(request))
 		return CONSOLE_HTTPS_ERROR_REQUEST;
+	stream.header_proc = header_proc;
 	stream.size_proc = size_proc;
 	stream.body_proc = body_proc;
 	stream.context = context;

@@ -1057,8 +1057,9 @@ version once it is in place. For that the screen's help is its own text
 help_strings here */
 
 /* (the builds with the self-updater: not a console's, nor the dedicated
-server, which has no updater.c) */
-#if !defined(HALO_CONSOLE_NO_UPDATER) && !defined(HALO_SERVER)
+server, which has no updater.c; and a console whose port has an updater of
+its own, HALO_CONSOLE_PORT_UPDATER) */
+#if (!defined(HALO_CONSOLE_NO_UPDATER) || defined(HALO_CONSOLE_PORT_UPDATER)) && !defined(HALO_SERVER)
 #define MENU_INSTALL_UPDATE 1
 #endif
 
@@ -1132,7 +1133,12 @@ static void install_update_show(struct widget_instance *list, char const *view)
 	else if (state == UPDATER_INSTALL_INSTALLING)
 		snprintf(value, sizeof(value), "RESTARTING");
 	else if (state == UPDATER_INSTALL_WAITING)
+#ifdef HALO_CONSOLE_PORT_UPDATER
+		/* (a console port's update starts when the game is next started) */
+		snprintf(value, sizeof(value), "AT NEXT START");
+#else
 		snprintf(value, sizeof(value), "AFTER THIS GAME");
+#endif
 	else if (state == UPDATER_INSTALL_FAILED)
 		snprintf(value, sizeof(value), "TRY AGAIN");
 	else
@@ -1146,6 +1152,48 @@ static void install_update_show(struct widget_instance *list, char const *view)
 	help_wrapped(text, value, NUMBEROF(text));
 	text_set(named(row, "install_update_value", 0), text);
 }
+
+#ifdef HALO_CONSOLE_PORT_UPDATER
+/* ---------- CHECK NOW, a console port's row in the UPDATES list (the port's
+menu files have it, op_check_update: halo_console_features.h): A asks the
+port's updater to look for a new version now (updater_check_now), its value
+says what the last look found, and its help line is the port's
+(console_updater_check_line) */
+const char *console_updater_check_line(char *text, int size);
+
+static void check_update_show(struct widget_instance *list)
+{
+	struct widget_instance *row = named(list, "op_check_update", 0);
+	char latest[48] = "", value[48];
+	wchar_t text[48];
+	size_t index;
+
+	if (!row)
+		return;
+	switch (updater_check_state(latest, sizeof(latest)))
+	{
+	case UPDATER_CHECKING: snprintf(value, sizeof(value), "CHECKING"); break;
+	case UPDATER_NEWER: snprintf(value, sizeof(value), "%s", latest); break;
+	case UPDATER_LATEST: snprintf(value, sizeof(value), "UP TO DATE"); break;
+	case UPDATER_UNREACHABLE: snprintf(value, sizeof(value), "NO ANSWER"); break;
+	default: value[0] = 0; break;
+	}
+	for (index = 0; value[index]; index++)
+	{
+		if (value[index] >= 'a' && value[index] <= 'z')
+			value[index] = (char)(value[index] - 'a' + 'A');
+	}
+	help_wrapped(text, value, NUMBEROF(text));
+	text_set(named(row, "check_update_value", 0), text);
+}
+
+/* "port update check" (A on CHECK NOW) */
+static boolean check_update_begin(void)
+{
+	ui_play_audio_feedback_sound(updater_check_now() ? SOUND_FORWARD : SOUND_ERROR);
+	return TRUE;
+}
+#endif
 
 #ifdef HALO_PORT_MODERN_LIGHTING
 /* a spinner's value shown now (a choice not saved yet), by its setting's
@@ -1161,9 +1209,9 @@ static char const *spinner_value_now(struct widget_instance *list, char const *s
 	return setting->values[selected];
 }
 
-/* Video Setup's MODERN LIGHTING row: what
-its list has on (the ray tracing's mode, else GLOW, else OFF): the ray
-tracing as its spinner shows it now, the glow as config.toml has it */
+/* Video Setup's MODERN LIGHTING row: what its list has on (the ray
+tracing's mode, else GLOW, else OFF): the ray tracing as its spinner shows
+it now, the glow as config.toml has it */
 static void lighting_link_show(struct widget_instance *list)
 {
 	struct widget_instance *row = named(list, "op_link_lighting", 0);
@@ -1246,6 +1294,15 @@ static void settings_help(struct widget_instance *list)
 			char line[256];
 
 			if (install_update_state(line, sizeof(line)) != UPDATER_INSTALL_IDLE && line[0])
+				help_wrapped(text, line, NETWORK_HELP_LENGTH);
+		}
+#endif
+#ifdef HALO_CONSOLE_PORT_UPDATER
+		if (row && !strcmp(row->name, "op_check_update"))
+		{
+			char line[256];
+
+			if (console_updater_check_line(line, sizeof(line))[0])
 				help_wrapped(text, line, NETWORK_HELP_LENGTH);
 		}
 #endif
@@ -1579,6 +1636,9 @@ static void views_show(struct widget_instance *list, char const *view)
 #ifdef MENU_INSTALL_UPDATE
 	/* (INSTALL UPDATE, in UPDATES, only with a version to install) */
 	install_update_show(list, view);
+#ifdef HALO_CONSOLE_PORT_UPDATER
+	check_update_show(list);
+#endif
 	if (list->focused_child && !list->focused_child->visible)
 	{
 		short index;
@@ -1680,6 +1740,10 @@ static boolean settings_accept(struct widget_instance *list, boolean *widget_del
 	/* (INSTALL UPDATE installs, and the screen stays: it shows how) */
 	if (list->focused_child && !strcmp(list->focused_child->name, "op_install_update"))
 		return install_update_begin(list->focused_child);
+#endif
+#ifdef HALO_CONSOLE_PORT_UPDATER
+	if (list->focused_child && !strcmp(list->focused_child->name, "op_check_update"))
+		return check_update_begin();
 #endif
 	settings_each(screen_of(list), setting_changed_save);
 	platform_display_apply();
@@ -7401,6 +7465,12 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port update install"))
 		{
 			return install_update_begin(widget);
+		}
+#endif
+#ifdef HALO_CONSOLE_PORT_UPDATER
+		else if (!strcmp(name, "port update check"))
+		{
+			return check_update_begin();
 		}
 #endif
 		else if (!strcmp(name, "port controls init"))
