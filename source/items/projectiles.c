@@ -1667,7 +1667,7 @@ static void projectile_collision(
 	else
 	{
 		response = material_response->default_response;
-		effect_definition_index = material_response->default_effect.index;
+		effect_definition_index = material_response->default_effect.index; HALO2({ extern boolean h3_level_direct_loaded(void); extern long h3_impact_effect(long projectile_definition_index, long material_index, long chosen); /* port: on a Halo 3 level, Halo 3's impact effect for the very surface's material, not its type's alone (port/linux/game/halo3/h3_impact_effects.c); a bounce's and sticking's are the type's */ if (h3_level_direct_loaded() && collision->type == _collision_result_structure && response != _projectile_material_response_reflect && response != _projectile_material_response_attach) effect_definition_index = h3_impact_effect(projectile->definition_index, collision->material_index, effect_definition_index); })
 	}
 
 	if (collision->type == _collision_result_structure &&
