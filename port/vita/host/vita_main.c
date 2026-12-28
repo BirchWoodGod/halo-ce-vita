@@ -38,6 +38,7 @@ port/vita/build.py), never the released Halo CE Vita's folder:
 #include <time.h>
 
 #include "vita_host.h"
+#include "vita_update.h"
 #include "vita_version.h"
 
 #ifndef VITA_DATA_DIRECTORY
@@ -607,6 +608,11 @@ void vita_host_log(const char *line)
 }
 
 /* the log written out at the end (exit()'s handlers) */
+void vita_host_log_flush(void)
+{
+	log_drain();
+}
+
 static void log_flush_at_exit(void)
 {
 	vita_host_log("vita: the process is ending (exit)");
@@ -1219,6 +1225,14 @@ int main(int argc, char **argv)
 	sceIoMkdir(VITA_DATA_DIRECTORY, 0777);
 	sceIoMkdir(VITA_DATA_DIRECTORY "/saves", 0777);
 	sceIoMkdir(VITA_DATA_DIRECTORY "/logs", 0777);
+	/* an updated program on the card is started in this one's place, before
+	anything else is done (host/vita_update.c) */
+	{
+		char program[256];
+
+		if (vita_update_boot_step(program, sizeof(program)))
+			vita_update_chain(program);
+	}
 	/* the last run's log is kept (a crash leaves no other trace) */
 	sceIoRemove(VITA_DATA_DIRECTORY "/halo-prev.log");
 	sceIoRemove(VITA_DATA_DIRECTORY "/events.txt");
@@ -1227,6 +1241,7 @@ int main(int argc, char **argv)
 	snprintf(message, sizeof(message), "vita: Warthog for Vita %s (game %s) starting, realtime %ld", HALO_VITA_VERSION, HALO_VERSION,
 		(long)time(NULL));
 	vita_host_log(message);
+	vita_update_boot_log();
 	vita_host_log(vita_host_window_report());
 	{
 		void *probe = malloc(16);

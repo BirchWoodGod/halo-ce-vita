@@ -177,6 +177,9 @@ CONSOLE_FEATURES = [
     # text: its on-screen keyboard, the menus' text fields, the Guide's search
     # (console_system_keyboard_*, platform/vita_platform.c)
     "-DHALO_CONSOLE_SYSTEM_KEYBOARD",
+    # the port's own updater (host/vita_update.c): the game's update
+    # settings and its Updates rows, asked of the port
+    "-DHALO_CONSOLE_PORT_UPDATER",
     # no page protection for a user application
     "-DHALO_CONSOLE_NO_WRITE_WATCH",
     "-DHALO_CONSOLE_PARTICLE_TICKS",
@@ -534,9 +537,23 @@ def add_arguments(parser: Any) -> None:
                              "maps (HALO3_DEVICE_WINDOW); not with --vita-halo2-device")
     parser.add_argument("--vita-delta-standin", action="store_true",
                         help="a dev build whose HTTPS can be pointed at a stand-in for the site in env.txt "
-                             "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release")
+                             "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release, "
+                             "but for the updater's test build (--vita-update-test)")
     parser.add_argument("--vita-build-number", metavar="N", type=int, default=1,
-                        help="the Vita's build count after the game's version, \"0.9.2 (build N)\" (default 1)")
+                        help="the Vita's build count after the game's version, \"0.9.2 (build N)\" (default 1); "
+                             "the updater's order of versions: an update is a release with a higher one")
+    parser.add_argument("--vita-save-format", metavar="N", type=int, default=1,
+                        help="the format of the saves this version writes (default 1). Raise it when a version "
+                             "changes it, and give the same number to tools/vita_update_sign.py --save-format: the "
+                             "updater copies the saves folder before such a version starts")
+    parser.add_argument("--vita-unsafe", action="store_true",
+                        help="the eboot.bin made without the safe flag (vita-make-fself -s): an app that may write "
+                             "its own folder, where the updater keeps an update's files (host/vita_update.c). "
+                             "VitaShell asks before it installs such an app")
+    parser.add_argument("--vita-update-test", action="store_true",
+                        help="a build for the updater's tests: it takes updates signed with the test key "
+                             "(include/halo_port_update_keys.h) from http:// addresses too, and reads the tests' "
+                             f"switches in env.txt (host/vita_update.c); never with the title ID {RELEASE_TITLE_ID}")
 
 
 def configure_inputs(port: ConsolePort) -> List[Path]:
@@ -544,7 +561,7 @@ def configure_inputs(port: ConsolePort) -> List[Path]:
     # (every folder of the port's: a file added in a subfolder of overrides/
     # changes that subfolder's time, not overrides/'s)
     # (only the ones that exist: game/ is optional, and git doesn't keep empty folders)
-    folders = [port.path(name) for name in ("host", "platform", "include", "game", "overrides", "app0", "sce_sys")]
+    folders = [port.path(name) for name in ("host", "platform", "include", "game", "overrides", "app0", "sce_sys", "update")]
     folders = [folder for folder in folders if folder.is_dir()]
     folders += [path for folder in folders if folder.is_dir() for path in folder.rglob("*") if path.is_dir()]
     return [*folders, port.path("build.py"),
@@ -681,7 +698,13 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
 
     guide = not getattr(sln.args, "vita_no_guide", False)
     standin = bool(getattr(sln.args, "vita_delta_standin", False))
-    if standin and (release or not guide):
+    update_test = bool(getattr(sln.args, "vita_update_test", False))
+    if update_test and title_id == RELEASE_TITLE_ID:
+        raise SystemExit(f"--vita-update-test: never the release's app ({RELEASE_TITLE_ID}), whose updates are "
+                         "signed with the release key alone")
+    # (the updater's test build may have the stand-in too, with --release's
+    # optimisation: it is never the release's app)
+    if standin and ((release and not update_test) or not guide):
         raise SystemExit("--vita-delta-standin: a dev build with the Guide only")
     mcc = bool(getattr(sln.args, "vita_mcc", False))
     if mcc and not guide:
@@ -821,7 +844,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         overrides_left.discard(name)
         add(overrides_dir / name, "vita_cc", game_cflags)
     for source in sorted((port_dir / "game").glob("*.c")):
-        add(source, "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}")
+        add(source, "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}" +
+            (f" -iquote {_quote(game / LINUX_GAME / 'halo2')}" if halo2 else ""))
     add(game / CONSOLE_LINK / "console_link_panel.c", "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}")
 
     # ---------- the platform layer shared with the desktop
@@ -983,6 +1007,11 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         f"-I{_quote(game / 'port' / 'console' / 'https')}",
         *(["-DVITA_GAME_LIST"] if guide else []),
         *(["-DVITA_DELTA_STANDIN", "-DCONSOLE_HTTPS_TESTS"] if standin else []),
+        f"-DVITA_BUILD_NUMBER={int(getattr(sln.args, 'vita_build_number', 1))}",
+        f"-DVITA_SAVE_FORMAT={int(getattr(sln.args, 'vita_save_format', 1))}",
+        f"-I{_quote(port_dir / 'update')}",
+        f"-I{_quote(game / 'port' / 'linux' / 'game')}",
+        *(["-DVITA_UPDATE_TEST"] if update_test else []),
     ])
     # the shader generator id (vita_gxm.c's shader cache): a hash of the
     # sources that write the Cg (tools/vita_shader_generator_id.py)
@@ -1011,6 +1040,12 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if alignment_check and source.name == "vita_main.c":
             flags += " -DVITA_ALIGNMENT_CHECK"
         add(source, "vita_host_cc", flags, [generator_header] if source.name == "vita_gxm.c" else [])
+    # the updater (update/, host/vita_update.c): its core, and the game's
+    # check of a release's signature with the port's keys
+    # (include/halo_port_update_keys.h: the game's update_key.h)
+    for source in sorted((port_dir / "update").glob("*.c")):
+        add(source, "vita_host_cc", host_cflags)
+    add(game / LINUX_SRC / "update_signature.c", "vita_host_cc", host_cflags + " '-DHALO_PORT_UPDATE_API=\"vita\"'")
     # the first start's screens (setup/, host/vita_setup.c): the game's disc
     # reader (xiso.h, the port's override until upstream has it) and
     # stb_truetype, the faces from tools/vita_setup_fonts.py
@@ -1049,7 +1084,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
                     f"-Wl,-Map,{_quote(build_dir / 'warthog.map')} -o $out @$out.rsp $libs"),
            description="VITA LINK $out", rspfile="$out.rsp", rspfile_content="$in_newline")
     n.rule(name="vita_velf", command="$vita_sdk_bin/vita-elf-create $in $out", description="VITA VELF $out")
-    n.rule(name="vita_eboot", command="$vita_sdk_bin/vita-make-fself -s -c $in $out", description="VITA EBOOT $out")
+    safe = "" if getattr(sln.args, "vita_unsafe", False) else "-s "
+    n.rule(name="vita_eboot", command=f"$vita_sdk_bin/vita-make-fself {safe}-c $in $out", description="VITA EBOOT $out")
     app_version = "00.92"
     n.rule(name="vita_sfo",
            command=(f"$vita_sdk_bin/vita-mksfoex -s TITLE_ID={title_id} -s APP_VER={app_version} "
