@@ -190,6 +190,8 @@ static boolean h3fx_scale_b_flies;
 /* (h3_sandbox.c: the level's bake exposure - the light the frame is drawn at - set
 before the sandbox is gathered; 0 not known: 1) */
 float h3fx1_bake_exposure;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3fx1_bake_exposure);
 
 /* the switches, each on unless set to 0 (HALO_H3_FX1=0: all off, the level as before them):
 - HALO_H3_FX1_LIGHTS: a Halo 3 light (an effect's, a weapon's) at its tag's radius - its maximum distance,

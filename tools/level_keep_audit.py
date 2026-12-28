@@ -72,7 +72,6 @@ DRAWING = (
     "screen_effects",           # (h3_frame.c)
     "globals",                  # the objects' light probes (h3_object_light.c), the menus' characters (h3_menu_characters.c)
     "h3fx",                     # the effects' make: sheets, cache, the make's build (h3_effects.inc)
-    "h3fx1_bake_exposure",      # (the effects' make)
     "h3fx_emitter_refused",
     "h3o8_props",               # the props' colours (h3_obj8.inc)
     "h3w_bitmaps",              # (h3_weapons.c: the HUD's)
@@ -99,6 +98,7 @@ LOGS = (
     "reference_name_count",     # (the make's: a log's count)
     "repeats_baked_last",
     "level_read",               # (a function's own: the level's view, the make's)
+    "h3w_object_shift",         # (a function's own: a map's answer, asked again for any other map)
 )
 VOLATILE = DRAWING + LOGS
 
