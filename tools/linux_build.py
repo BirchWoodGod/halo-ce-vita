@@ -208,6 +208,21 @@ HALO2_DEFINES = ["-DHALO_HALO2"]
 WMA_DIR = Path("port/third_party/ffmpeg-wma")
 HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
 HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
+# (and its CELT sounds' decoder: Xiph's libcelt 0.11.0, BSD,
+# port/third_party/celt - MCC's Halo CE dialogue, music and streamed sounds,
+# FMOD's CELT banks: the library's files as sources.txt lists them, each with
+# celt_port.h first (its configuration and its names' celt011_ prefix, apart
+# from Opus's CELT), and the port's face on it, fsb_celt.c; native objects,
+# Halo 2 mode's only)
+CELT_DIR = Path("port/third_party/celt")
+CELT_FLAGS = ("-std=gnu11", "-O2", f"-include {CELT_DIR / 'celt_port.h'}", f"-I{CELT_DIR / 'libcelt'}", "-w")
+
+
+def celt_sources() -> List[Path]:
+    """libcelt's sources (port/third_party/celt/sources.txt) and fsb_celt.c
+    (the manifest's halo2-celt set)"""
+    return ([CELT_DIR / line.strip() for line in (CELT_DIR / "sources.txt").read_text().splitlines() if line.strip()]
+            + manifest().units("halo2-celt"))
 
 
 def halo2_sources() -> List[Path]:
@@ -790,6 +805,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         for source in halo2_sources():
             add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
         add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
+        for source in celt_sources():
+            add_object(source, " ".join([abi, *CELT_FLAGS]))
     # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
         for source in director_sources():
