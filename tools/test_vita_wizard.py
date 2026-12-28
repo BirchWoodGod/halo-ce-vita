@@ -1168,30 +1168,30 @@ def test_the_screens_first_run_then_update(tmp_path):
     # games (asked), games (found), levels, [make passes], way, card (asked), card (found), plan, done
     assert order[:3] == [0, 1, 3], order
     assert "May Setup look" in seen[0]["text"] and seen[0]["first"].startswith("YES, LOOK FOR IT")
-    assert seen[0]["heading"] == "STEP 1 OF 6: YOUR GAMES"
+    assert seen[0]["heading"] == "VITA GUIDE, STEP 1 OF 6: YOUR GAMES"
     games = "\n".join(seen[1]["rows"])
-    assert "HALO 2 | From Steam" in games and "HALO 3 | Your Xbox files" in games and "COMBAT EVOLVED | Not found" in games
+    assert "HALO 2 | From Steam" in games and "HALO 3 | Already in Chupathingy" in games and "COMBAT EVOLVED | Not found" in games
     assert "ODST" in seen[1]["text"] and seen[1]["first"].startswith("NEXT")
     levels = "\n".join(seen[2]["rows"])
     assert "LOCKOUT | [x]" in levels and "03A_OLDMOMBASA | [ ]" in levels and "GUARDIAN | [x]" in levels
     assert seen[2]["first"].startswith("NEXT | 4 ticked")
-    assert seen[3]["screen"] == 4 and "Level" in seen[3]["bar"] and seen[3]["rows"][0].startswith("STOP")
+    assert seen[3]["screen"] == 4 and "Level" in seen[3]["bar"] and seen[3]["rows"][1].startswith("STOP")
     rest = [screen["screen"] for screen in seen[4:]]
     assert rest == [5, 6, 7, 15, 17], rest
-    assert seen[4]["first"].startswith("MEMORY CARD")
-    assert "May Setup look for the card" in seen[5]["text"]
+    assert seen[4]["first"].startswith("USB CABLE")
+    assert "May Setup look for your Vita on this PC" in seen[5]["text"]
     assert "VITA CARD" in seen[6]["text"] and "PHOTOS" not in str(seen[6]) and "isn't on it yet" in seen[6]["text"]
     plan = seen[7]
     assert "4 new levels" in plan["text"] and "Warthog's install file" in plan["text"] and plan["first"].startswith("SEND NOW")
     done = seen[8]
-    assert done["heading"] == "STEP 6 OF 6: DONE" and "1. Eject the card" in done["text"] and "warthog-vita, then install" in done["text"]
+    assert done["heading"] == "VITA GUIDE, STEP 6 OF 6: DONE" and "1. Tell this PC" in done["text"] and "warthog-vita, then install" in done["text"]
     data = card / "data" / "warthog-vita"
     assert (data / "vitamaps/halo2/lockout/lockout.map").is_file() and (data / "vitamaps/halo3/chill/chill.h3level").is_file()
     assert (data / "maps_halo2_mcc/lockout.map").is_file() and (data / "maps_halo3_xbox360/guardian.map").is_file()
     assert tree(card, "data/warthog-vita/") == untouched
     assert not (stick / "data").exists()
     memory = (root / "vita-setup.txt").read_text()
-    assert "done 1" in memory and "steam_ok 1" in memory and "drives_ok 1" in memory and "way card" in memory
+    assert "done 1" in memory and "steam_ok 1" in memory and "drives_ok 1" in memory and "way cable" in memory
 
     # a later run, nothing changed: UPDATE, straight to the card's question, nothing to send
     seen = screens(flow(binary, root, ["show", "first", "tick", "show", "first", "show", "first", "show"], env).stdout)
@@ -1205,7 +1205,7 @@ def test_the_screens_first_run_then_update(tmp_path):
     assert "4 of your levels need making again" in seen[0]["text"]
     assert seen[2]["screen"] == 15 and "4 changed levels" in seen[2]["text"] and "new level" not in seen[2]["text"]
     assert "install file" not in seen[2]["text"] and "files" not in seen[2]["text"].split("Only what changed")[1]
-    assert seen[2]["heading"] == "STEP 3 OF 4: SEND"
+    assert seen[2]["heading"] == "VITA GUIDE, STEP 3 OF 4: SEND"
     for level in ("halo2/lockout/lockout.map", "halo3/guardian/guardian.h3level"):
         assert (data / "vitamaps" / level).read_bytes() == (root / "warthog-vita-maps/vitamaps" / level).read_bytes()
     assert tree(card, "data/warthog-vita/") == untouched
@@ -1220,14 +1220,14 @@ def test_the_screens_wifi_other_options_and_back(tmp_path):
     server = Server(vita)
     env = {"HALO_VITA_WIZARD_FIND": f"127.0.0.1:{server.port}"}
     # no Steam: the player says no and picks their Xbox files, one folder at a time
-    steps = ["press:NO, I'LL SHOW", "show", "press:PICK A FOLDER OF XBOX", "pick:" + str(tmp_path / "home"), "show",
-             "press:PICK A FOLDER OF XBOX", "pick:" + str(halo2), "show", "press:OTHER OPTIONS", "press:PICK A FOLDER OF XBOX",
+    steps = ["press:NO, I'LL SHOW", "show", "press:MY DISC COPY IS A FOLDER", "pick:" + str(tmp_path / "home"), "show",
+             "press:MY DISC COPY IS A FOLDER", "pick:" + str(halo2), "show", "press:OTHER OPTIONS", "press:MY DISC COPY IS A FOLDER",
              "pick:" + str(halo3), "show", "back", "show"]
     seen = screens(flow(binary, root, steps, env).stdout)
     assert seen[0]["screen"] == 2 and len(seen[0]["rows"]) == 5
-    assert seen[1]["screen"] == 2 and "found no Halo games in that folder" in seen[1]["status"]
-    assert seen[2]["screen"] == 1 and "Added: Halo 2." in seen[2]["status"] and "HALO 2 | The folder you picked" in "\n".join(seen[2]["rows"])
-    assert "HALO 3 | The folder you picked" in "\n".join(seen[3]["rows"])
+    assert seen[1]["screen"] == 2 and "No Halo levels in that folder" in seen[1]["status"]
+    assert seen[2]["screen"] == 1 and "Added: Halo 2." in seen[2]["status"] and "HALO 2 | The copy you picked" in "\n".join(seen[2]["rows"])
+    assert "HALO 3 | The copy you picked" in "\n".join(seen[3]["rows"])
     assert seen[4]["screen"] == 0, "BACK from the found games is the first question"
     assert "steam_asked 1" in (root / "vita-setup.txt").read_text() and "steam_ok" not in (root / "vita-setup.txt").read_text()
     # NEXT with no level ticked is refused in plain words
@@ -1271,7 +1271,7 @@ def test_each_error_says_what_to_do(tmp_path):
     error = last(["press:NEXT", "tick"], {"VW_TEST_FAIL": "guardian"})
     assert error["screen"] == 19 and "1 of your levels could not be made" in error["text"] and "Guardian" in error["text"]
     assert error["first"].startswith("TRY AGAIN") and any(row.startswith("GO ON WITHOUT THEM") for row in error["rows"])
-    assert error["heading"] == "STEP 3 OF 6: MAKE THE LEVELS"
+    assert error["heading"] == "VITA GUIDE, STEP 3 OF 6: MAKE THE LEVELS"
     # the maker dying is a failed level, not a hang
     error = last(["press:NEXT", "tick"], {"VW_TEST_DIE": "chill"})
     assert error["screen"] == 19 and "could not be made" in error["text"]

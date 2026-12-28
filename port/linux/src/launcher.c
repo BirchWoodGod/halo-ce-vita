@@ -7129,6 +7129,14 @@ static void input_taken(int button)
 		}
 		break;
 	case _button_a:
+#ifdef HALO_HALO2
+		/* (the Vita guide's address: left and right change it, A takes it) */
+		if (row && row->action == _action_vita_wizard_row && vita_wizard.screen == VW_SCREEN_WIFI_TYPE)
+		{
+			act(row);
+			break;
+		}
+#endif
 		if (row && row->cycles)
 			cycle(row, 1);
 		else

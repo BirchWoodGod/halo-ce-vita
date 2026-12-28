@@ -91,7 +91,8 @@ struct vw_flow
 	double make_started, make_bytes_done, make_bytes_total;
 	int make_stopped;
 
-	int way;
+	/* (cable: the card is the Vita's own, on its USB cable: the same drive, other words on the way to it) */
+	int way, cable;
 	struct vw_card cards[VW_MAXIMUM_CARDS];
 	int card_count, card;
 	struct vw_vita vitas[4];
@@ -541,9 +542,10 @@ static void make_failed_screen(struct vw_flow *flow)
 		if (flow->state[index] != _level_failed)
 			continue;
 		failed++;
-		if (failed <= 3)
-			snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s: %.80s\n", level_title(&flow->levels[index]),
-				flow->failed_why[index][0] ? flow->failed_why[index] : "it stopped early");
+		platform_log("vita wizard: %s could not be made: %s", flow->levels[index].name,
+			flow->failed_why[index][0] ? flow->failed_why[index] : "the maker stopped early");
+		if (failed <= 6)
+			snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s%s", failed > 1 ? ", " : "", level_title(&flow->levels[index]));
 	}
 	snprintf(what, sizeof(what), vw_text(VW_TEXT_MAKE_FAILED), failed, list);
 	fail(flow, VW_ACT_RETRY, 0, what, vw_text(VW_TEXT_MAKE_FAILED_DO));
@@ -806,7 +808,7 @@ static void work_start(struct vw_flow *flow, int work, void (*proc)(void *))
 
 static void finished(struct vw_flow *flow)
 {
-	remember(flow, "way", flow->way == _way_wifi ? "wifi" : "card");
+	remember(flow, "way", flow->way == _way_wifi ? "wifi" : flow->cable ? "cable" : "card");
 	if (flow->way == _way_wifi)
 		remember(flow, "address", flow->vita.address);
 	remember(flow, "done", "1");
@@ -850,7 +852,7 @@ static void work_tick(struct vw_flow *flow)
 		else
 		{
 			snprintf(what, sizeof(what), vw_text(VW_TEXT_WIFI_NO_ANSWER), flow->address);
-			fail(flow, VW_ACT_CONNECT, 1, what, vw_text(VW_TEXT_WIFI_NO_ANSWER_DO));
+			fail(flow, VW_ACT_TYPE, 1, what, vw_text(VW_TEXT_WIFI_NO_ANSWER_DO));
 		}
 		break;
 	case _work_plan:
@@ -906,6 +908,7 @@ struct vw_flow *vw_flow_open(const struct vw_jobs *jobs, const char *data_root)
 	}
 	vw_memory_get(&flow->memory, "way", value, sizeof(value));
 	flow->way = !strcmp(value, "wifi") ? _way_wifi : _way_card;
+	flow->cable = strcmp(value, "card") != 0;
 	vw_memory_get(&flow->memory, "address", flow->address, sizeof(flow->address));
 	sources_gather(flow);
 	levels_gather(flow);
@@ -979,6 +982,11 @@ static void retry(struct vw_flow *flow)
 		break;
 	case VW_ACT_PICK_CARD:
 		flow->jobs.pick(flow->jobs.context, VW_ACT_PICK_CARD, vw_text(VW_TEXT_CARD_PICK_DIALOG));
+		break;
+	case VW_ACT_TYPE:
+		/* (back at the numbers, to be looked at again; a later run's remembered address had no such screen) */
+		if (flow->screen != VW_SCREEN_WIFI_TYPE)
+			go(flow, VW_SCREEN_WIFI_TYPE);
 		break;
 	default:
 		make_begin(flow, 0);
@@ -1118,8 +1126,22 @@ void vw_flow_act(struct vw_flow *flow, int action, int argument)
 		after_make(flow);
 		break;
 	case VW_ACT_WAY_CARD:
+	case VW_ACT_WAY_CABLE:
 	case VW_ACT_WAY_WIFI:
+		if (flow->screen == VW_SCREEN_WIFI_OTHER && action == VW_ACT_WAY_CARD)
+		{
+			/* (from Wi-Fi's other ways: the question of cable or card reader is the first screen's) */
+			vw_flow_back(flow);
+			if (flow->screen == VW_SCREEN_WIFI_ASK || flow->screen == VW_SCREEN_WIFI)
+				vw_flow_back(flow);
+			if (flow->screen != VW_SCREEN_WAY)
+				go(flow, VW_SCREEN_WAY);
+			flow->way = _way_card;
+			break;
+		}
 		flow->way = action == VW_ACT_WAY_WIFI ? _way_wifi : _way_card;
+		if (action != VW_ACT_WAY_WIFI)
+			flow->cable = action == VW_ACT_WAY_CABLE;
 		if (flow->screen == VW_SCREEN_CARD_OTHER || flow->screen == VW_SCREEN_WIFI_OTHER)
 			vw_flow_back(flow);
 		if (flow->screen == VW_SCREEN_CARD_ASK || flow->screen == VW_SCREEN_WIFI_ASK || flow->screen == VW_SCREEN_CARD ||
@@ -1146,6 +1168,7 @@ void vw_flow_act(struct vw_flow *flow, int action, int argument)
 		address_default(flow);
 		go(flow, VW_SCREEN_WIFI_TYPE);
 		break;
+	case VW_ACT_ADDRESS:
 	case VW_ACT_CONNECT:
 		go(flow, VW_SCREEN_WIFI_LOOKING);
 		work_start(flow, _work_probe, work_probe);
@@ -1386,14 +1409,14 @@ static void view_games(struct vw_flow *flow, struct vw_view *view)
 		snprintf(text, sizeof(text), "%s", vw_game_name(game));
 		upper(text);
 		if (!source)
-			snprintf(help, sizeof(help), "%s", vw_text(VW_TEXT_GAME_HELP_NONE));
+			snprintf(help, sizeof(help), "%s", vw_text(game == VW_GAME_HALO1 ? VW_TEXT_GAME_HELP_NONE_HALO1 : VW_TEXT_GAME_HELP_NONE));
 		else if (source->missing[0])
 			snprintf(help, sizeof(help), vw_text(VW_TEXT_GAME_HELP_MISSING), source->missing, source->folder);
 		else
 		{
-			snprintf(help, sizeof(help), vw_text(VW_TEXT_GAME_HELP), source->level_count, source->folder);
-			if (others > 1)
-				snprintf(help + strlen(help), sizeof(help) - strlen(help), "%s", vw_text(VW_TEXT_GAME_HELP_SWITCH));
+			snprintf(help, sizeof(help), "%s", others > 1 ? vw_text(VW_TEXT_GAME_HELP_SWITCH) : "");
+			snprintf(help + strlen(help), sizeof(help) - strlen(help), vw_text(VW_TEXT_GAME_HELP), source->level_count,
+				source->folder);
 		}
 		made = row(view, source ? VW_ACT_GAME : VW_ACT_INFO, text, help);
 		made->argument = game;
@@ -1419,11 +1442,13 @@ static void view_levels(struct vw_flow *flow, struct vw_view *view)
 	struct vw_row *made;
 
 	snprintf(view->text, sizeof(view->text), "%s", vw_text(VW_TEXT_LEVELS));
+	if (flow->halo1_ticked)
+		bytes += flow->sources[flow->chosen[VW_GAME_HALO1]].bytes;
 	vw_size_text(bytes, size, sizeof(size));
 	vw_time_text(seconds, time, sizeof(time));
 	snprintf(help, sizeof(help), vw_text(VW_TEXT_LEVELS_NEXT_HELP), time);
 	made = row(view, VW_ACT_NEXT, vw_text(VW_TEXT_NEXT), help);
-	snprintf(made->value, sizeof(made->value), vw_text(VW_TEXT_LEVELS_NEXT_VALUE), ticked, size);
+	snprintf(made->value, sizeof(made->value), vw_text(VW_TEXT_LEVELS_NEXT_VALUE), ticked + flow->halo1_ticked, size);
 	if (game_usable(flow, VW_GAME_HALO1))
 	{
 		vw_size_text(flow->sources[flow->chosen[VW_GAME_HALO1]].bytes, size, sizeof(size));
@@ -1432,7 +1457,6 @@ static void view_levels(struct vw_flow *flow, struct vw_view *view)
 		made->gap = 1;
 		snprintf(made->tag, sizeof(made->tag), "H1");
 		snprintf(made->value, sizeof(made->value), "%s %s", flow->halo1_ticked ? "[x]" : "[ ]", size);
-		made->dim = !flow->halo1_ticked;
 	}
 	for (index = 0; index < flow->level_count; index++)
 	{
@@ -1449,7 +1473,6 @@ static void view_levels(struct vw_flow *flow, struct vw_view *view)
 		made->gap = index == 0 || level->game != flow->levels[index - 1].game;
 		snprintf(made->tag, sizeof(made->tag), "%s", level->game == VW_GAME_HALO2 ? "H2" : "H3");
 		snprintf(made->value, sizeof(made->value), "%s %s", level->ticked ? "[x]" : "[ ]", size);
-		made->dim = !level->ticked;
 	}
 	if (flow->level_count)
 		row(view, VW_ACT_LEVELS_ALL, vw_text(all ? VW_TEXT_LEVELS_NO_MISSIONS : VW_TEXT_LEVELS_ALL),
@@ -1478,10 +1501,11 @@ static void view_make(struct vw_flow *flow, struct vw_view *view)
 	vw_time_text(remaining, left, sizeof(left));
 	snprintf(view->progress_text, sizeof(view->progress_text), vw_text(VW_TEXT_MAKE_NOW),
 		flow->make_done + 1 > flow->make_total ? flow->make_total : flow->make_done + 1, flow->make_total,
-		current >= 0 ? level_title(&flow->levels[current]) : "...");
+		current >= 0 ? level_title(&flow->levels[current]) : "getting ready");
 	snprintf(view->progress_text + strlen(view->progress_text), sizeof(view->progress_text) - strlen(view->progress_text), ". ");
 	snprintf(view->progress_text + strlen(view->progress_text), sizeof(view->progress_text) - strlen(view->progress_text),
 		vw_text(VW_TEXT_MAKE_LEFT), left);
+	row(view, VW_ACT_INFO, vw_text(VW_TEXT_WORKING), vw_text(VW_TEXT_WORKING_HELP));
 	row(view, VW_ACT_STOP, vw_text(VW_TEXT_STOP), vw_text(VW_TEXT_MAKE_STOP_HELP));
 }
 
@@ -1504,9 +1528,17 @@ static void view_card(struct vw_flow *flow, struct vw_view *view)
 		vw_size_text(card->total_bytes, total, sizeof(total));
 		if (flow->card_count == 1)
 			snprintf(view->text, sizeof(view->text), vw_text(VW_TEXT_CARD_FOUND), card->label, free_text, total, card_app_text(card));
-		snprintf(label, sizeof(label), vw_text(VW_TEXT_CARD_USE), card->label);
-		upper(label);
-		snprintf(help, sizeof(help), vw_text(VW_TEXT_CARD_USE_HELP), free_text, total, card_app_text(card));
+		if (flow->card_count == 1)
+		{
+			snprintf(label, sizeof(label), "%s", vw_text(VW_TEXT_CARD_USE_ONE));
+			snprintf(help, sizeof(help), "%s", vw_text(VW_TEXT_CARD_USE_ONE_HELP));
+		}
+		else
+		{
+			snprintf(label, sizeof(label), vw_text(VW_TEXT_CARD_USE), card->label);
+			upper(label);
+			snprintf(help, sizeof(help), vw_text(VW_TEXT_CARD_USE_HELP), free_text, total, card_app_text(card));
+		}
 		made = row(view, VW_ACT_USE_CARD, label, help);
 		made->argument = index;
 	}
@@ -1556,7 +1588,7 @@ static double send_rate(const struct vw_flow *flow)
 static void view_plan(struct vw_flow *flow, struct vw_view *view)
 {
 	const struct vw_plan *plan = &flow->plan;
-	char words[240], size[32], time[48], label[96], help[320];
+	char words[240], size[32], time[48], label[96], help[320], room[96];
 	unsigned long long files[VW_GAME_COUNT] = { 0, 0, 0 };
 	int index, game;
 	struct vw_row *made;
@@ -1564,16 +1596,23 @@ static void view_plan(struct vw_flow *flow, struct vw_view *view)
 	if (!plan->send_bytes)
 	{
 		snprintf(view->text, sizeof(view->text), "%s", vw_text(VW_TEXT_PLAN_NOTHING));
-		row(view, VW_ACT_SEND, vw_text(VW_TEXT_NEXT), "");
+		row(view, VW_ACT_SEND, vw_text(VW_TEXT_DONE_ROW), "");
 		back_row(view);
 		return;
 	}
 	plan_words(flow, words, sizeof(words));
 	vw_size_text(plan->send_bytes, size, sizeof(size));
 	vw_time_text((double)plan->send_bytes / send_rate(flow) + 5.0, time, sizeof(time));
+	room[0] = 0;
+	if (flow->way == _way_card && flow->cards[flow->card].free_bytes)
+	{
+		vw_size_text(flow->cards[flow->card].free_bytes, label, sizeof(label));
+		snprintf(room, sizeof(room), vw_text(VW_TEXT_PLAN_ROOM), label);
+	}
 	snprintf(view->text, sizeof(view->text), vw_text(plan->same_count || flow->update ? VW_TEXT_PLAN_UPDATE : VW_TEXT_PLAN), words,
-		size, time);
-	row(view, VW_ACT_SEND, vw_text(VW_TEXT_PLAN_SEND), vw_text(VW_TEXT_PLAN_SEND_HELP));
+		size, time, room);
+	row(view, VW_ACT_SEND, vw_text(VW_TEXT_PLAN_SEND), vw_text(flow->way == _way_wifi ? VW_TEXT_PLAN_SEND_HELP_WIFI :
+		VW_TEXT_PLAN_SEND_HELP));
 	for (index = 0; index < plan->count; index++)
 	{
 		const struct vw_item *item = &plan->items[index];
@@ -1637,6 +1676,7 @@ static void view_send(struct vw_flow *flow, struct vw_view *view)
 	vw_size_text(plan->send_bytes, second, sizeof(second));
 	vw_time_text((double)(plan->send_bytes - done) / rate, left, sizeof(left));
 	snprintf(view->progress_text, sizeof(view->progress_text), vw_text(VW_TEXT_SEND_LEFT), first, second, left);
+	row(view, VW_ACT_INFO, vw_text(VW_TEXT_WORKING), vw_text(VW_TEXT_WORKING_HELP));
 	row(view, VW_ACT_STOP, vw_text(VW_TEXT_STOP), vw_text(VW_TEXT_SEND_STOP_HELP));
 }
 
@@ -1648,7 +1688,7 @@ static void view_done(struct vw_flow *flow, struct vw_view *view)
 
 	for (index = 0; index < flow->plan.count; index++)
 		sent_app |= flow->plan.items[index].kind == VW_ITEM_APP;
-	snprintf(view->text, sizeof(view->text), "%s\n\n%d. %s", vw_text(VW_TEXT_DONE), step,
+	snprintf(view->text, sizeof(view->text), "%s\n\n%d. %s", vw_text(flow->plan.send_bytes ? VW_TEXT_DONE : VW_TEXT_DONE_NOTHING), step,
 		vw_text(flow->way == _way_card ? VW_TEXT_DONE_CARD_1 : VW_TEXT_DONE_WIFI_1));
 	step++;
 	if (sent_app)
@@ -1656,7 +1696,7 @@ static void view_done(struct vw_flow *flow, struct vw_view *view)
 		snprintf(install, sizeof(install), vw_text(VW_TEXT_DONE_INSTALL), folder ? folder + 1 : "warthog-vita");
 		snprintf(view->text + strlen(view->text), sizeof(view->text) - strlen(view->text), "\n%d. %s", step++, install);
 	}
-	else if (!flow->job.vita_has_app)
+	else if (!flow->job.vita_has_app && !flow->package)
 		snprintf(view->text + strlen(view->text), sizeof(view->text) - strlen(view->text), "\n%d. %s", step++,
 			vw_text(VW_TEXT_DONE_NO_PACKAGE));
 	snprintf(view->text + strlen(view->text), sizeof(view->text) - strlen(view->text), "\n%d. %s", step, vw_text(VW_TEXT_DONE_PLAY));
@@ -1708,13 +1748,14 @@ void vw_flow_view(struct vw_flow *flow, struct vw_view *view)
 		break;
 	case VW_SCREEN_WAY:
 		snprintf(view->text, sizeof(view->text), "%s", vw_text(VW_TEXT_WAY));
+		row(view, VW_ACT_WAY_CABLE, vw_text(VW_TEXT_WAY_CABLE), vw_text(VW_TEXT_WAY_CABLE_HELP));
 		row(view, VW_ACT_WAY_CARD, vw_text(VW_TEXT_WAY_CARD), vw_text(VW_TEXT_WAY_CARD_HELP));
 		row(view, VW_ACT_WAY_WIFI, vw_text(VW_TEXT_WAY_WIFI), vw_text(VW_TEXT_WAY_WIFI_HELP));
 		back_row(view);
-		view->first = flow->way == _way_wifi;
+		view->first = flow->way == _way_wifi ? 2 : flow->cable ? 0 : 1;
 		break;
 	case VW_SCREEN_CARD_ASK:
-		snprintf(view->text, sizeof(view->text), "%s", vw_text(VW_TEXT_CARD_ASK));
+		snprintf(view->text, sizeof(view->text), "%s", vw_text(flow->cable ? VW_TEXT_CABLE_ASK : VW_TEXT_CARD_ASK));
 		row(view, VW_ACT_YES, vw_text(VW_TEXT_YES_LOOK), vw_text(VW_TEXT_CARD_YES_HELP));
 		row(view, VW_ACT_OTHER, vw_text(VW_TEXT_OTHER_OPTIONS), vw_text(VW_TEXT_OTHER_OPTIONS_HELP));
 		back_row(view);
@@ -1798,7 +1839,7 @@ void vw_flow_view(struct vw_flow *flow, struct vw_view *view)
 	}
 	case VW_SCREEN_ERROR:
 		snprintf(view->text, sizeof(view->text), "%s\n\n%s", flow->error_what, flow->error_do);
-		row(view, VW_ACT_RETRY, vw_text(VW_TEXT_TRY_AGAIN), "");
+		row(view, VW_ACT_RETRY, vw_text(VW_TEXT_TRY_AGAIN), vw_text(VW_TEXT_TRY_AGAIN_HELP));
 		if (flow->error_skip)
 			row(view, VW_ACT_SKIP, vw_text(VW_TEXT_MAKE_SKIP), vw_text(VW_TEXT_MAKE_SKIP_HELP));
 		if (flow->error_other)
