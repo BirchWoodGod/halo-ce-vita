@@ -57,6 +57,8 @@ damage effect, shield and body before and after).
 #include "cseries.h"
 #include "game/game.h"
 #include "game/game_globals.h"
+#include "game/players.h"
+#include "math/periodic_functions.h"
 #include "objects/damage.h"
 #include "objects/damage_effect_definitions.h"
 #include "objects/object_definitions.h"
@@ -876,6 +878,104 @@ boolean h2_damage_rules(void)
 	h2_damage_rules_seen_generation = h2d.generation;
 	h2_damage_rules_seen_scenario = h2d.scenario;
 	return h2d.halo2;
+}
+
+/* the screen flash a damage effect gives the player it hit, Halo 2's
+(camera_effects_on_damage, @retail 0x153d10): the tag's player response
+for the shields' state after the hit - a shielded one (0 or 2) while the
+shields hold, an unshielded one (1 or 2) once they are gone - only says
+whether there is a flash (its duration and strength over 0.05). The flash
+is the game's own: cyan (0, 0.6, 0.8) on the shields, red on the body; 0.3
+strong, gone in 0.2 s on the shields and 0.3 s on the body, faded linearly;
+a response longer than half a second, on foot, 0.6 strong for 0.8 s on
+Halo 2's curve 1 (an explosion's). Its strength is scaled by the hit's
+(curve 2). Lighten, priority 1.
+
+This engine starts a hit's player effect before the damage lands
+(object_cause_damage), and Halo 2 after (its damage report, unit_update):
+so the hit is kept here, and its flash started at the end of the tick
+(player_effect_update), when the shields' state is the hit's; the last
+hit of a tick, as Halo 2's last request wins at one priority.
+HALO_H2_DAMAGE_FLASH_OLD=1: the tag's own flash, as before */
+static struct
+{
+	boolean pending;
+	long definition_index;
+	real scale;
+} h2d_flash[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+
+/* (player_effect_start) FALSE: not a Halo 2 level, the tag's own flash;
+TRUE: Halo 2's, kept for the tick's end */
+boolean h2_damage_screen_flash(long player_index, long definition_index, real scale, real total_damage)
+{
+	extern boolean h3_level_direct_loaded(void);
+	long local_player_index;
+
+	if (!h2_damage_rules() || h3_level_direct_loaded() || getenv("HALO_H2_DAMAGE_FLASH_OLD"))
+		return FALSE;
+	/* (a blast past its damage radius shakes the view and does not flash
+	it: area_of_effect_cause_damage, below 0) */
+	if (total_damage < 0.0f || player_index == NONE)
+		return TRUE;
+	local_player_index = player_get(player_index)->local_player_index;
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+	{
+		h2d_flash[local_player_index].pending = TRUE;
+		h2d_flash[local_player_index].definition_index = definition_index;
+		h2d_flash[local_player_index].scale = scale;
+	}
+	return TRUE;
+}
+
+/* (player_effect_update, the tick's end) the flash of a local player's
+hit this tick; FALSE: none */
+boolean h2_damage_screen_flash_take(short local_player_index, struct screen_flash_definition *flash)
+{
+	struct damage_effect_definition const *definition;
+	struct h2_shielded_screen_flash const *shielded;
+	struct screen_flash_definition const *response;
+	long player_index;
+	struct unit_datum *unit;
+	boolean active, long_flash;
+	real scale;
+
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS || !h2d_flash[local_player_index].pending)
+		return FALSE;
+	h2d_flash[local_player_index].pending = FALSE;
+	scale = h2d_flash[local_player_index].scale;
+	player_index = local_player_get_player_index(local_player_index);
+	unit = player_index != NONE && player_get(player_index)->unit_index != NONE ? unit_try_and_get(player_get(player_index)->unit_index) : NULL;
+	definition = h2d_flash[local_player_index].definition_index != NONE ? (struct damage_effect_definition const *)tag_get('jpt!', h2d_flash[local_player_index].definition_index) : NULL;
+	if (!unit || !definition)
+		return FALSE;
+	active = unit->object.shield_vitality > 0.0f;
+	/* (h2_weapons.c: the shielded response beside the tag, the unshielded
+	one the tag's own flash) */
+	shielded = (struct h2_shielded_screen_flash const *)definition->unused1;
+	response = active ? (shielded->magic == H2_SHIELDED_SCREEN_FLASH_MAGIC ? &shielded->screen_flash : NULL) : &definition->screen_flash;
+	/* (the response's strength: h2_weapons.c keeps a lighten's colour times
+	its alpha, and its maximum 1 - INFERRED: any colour left over 0.05) */
+	if (!response || response->type == 0 || response->duration <= 0.05f ||
+		MAX(response->screen_flash_color.red, MAX(response->screen_flash_color.green, response->screen_flash_color.blue)) * response->max_intensity <= 0.05f)
+	{
+		return FALSE;
+	}
+	long_flash = response->duration > 0.5f && unit->unit.parent_seat_index == NONE;
+	csmemset(flash, 0, sizeof(*flash));
+	flash->type = 1; /* (lighten: player_effects.c) */
+	flash->priority = 1;
+	flash->duration = long_flash ? 0.8f : active ? 0.2f : 0.3f;
+	/* (Halo 2's curves 1 and 2 as this engine's: h2_weapons.c's map) */
+	flash->fade_function = long_flash ? _transition_function_late : _transition_function_linear;
+	flash->max_intensity = (long_flash ? 0.6f : 0.3f) * transition_function_evaluate(_transition_function_very_late, scale);
+	flash->screen_flash_color.alpha = 1.0f;
+	flash->screen_flash_color.red = active ? 0.0f : 1.0f;
+	flash->screen_flash_color.green = active ? 0.6f : 0.0f;
+	flash->screen_flash_color.blue = active ? 0.8f : 0.0f;
+	if (HALO_ENV_ONCE("HALO_H2_DAMAGE_FLASH_LOG"))
+		platform_log("h2 damage: %s flashes local player %d %s, %.2f for %.1f s (shield %.2f)", tag_get_name(h2d_flash[local_player_index].definition_index),
+			(int)local_player_index, active ? "cyan" : "red", flash->max_intensity, flash->duration, unit->object.shield_vitality);
+	return TRUE;
 }
 
 /* a rider's seat's Halo 2 damage scales (h2_vehicles.c wrote them:
