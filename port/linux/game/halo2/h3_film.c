@@ -68,9 +68,11 @@ outside Halo 3 and ODST.
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
+#include "game/local_players.h"
 #include "interface/ui_widget.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
+#include "networking/network_client_manager.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
 #include "networking/network_server_manager_internal.h"
@@ -2017,6 +2019,7 @@ static void h3_film_restart_game(void)
 {
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	short machine = global_network_game_client_get() ? network_game_client_get_local_machine_index() : NONE;
 	long slot;
 
 	if (!game || !game_in_progress())
@@ -2045,7 +2048,14 @@ static void h3_film_restart_game(void)
 			continue;
 		game->players[slot].player_list_index = (char)slot;
 		if (!network_game_spawn_player(&game->players[slot]))
+		{
 			platform_log("film: player %ld not made again", slot);
+			continue;
+		}
+		/* (this machine's players its local players again, as the network game's load makes them: the views, the
+		HUD and the Theater's camera are a local player's - without them nothing was drawn after the restart) */
+		if (machine != NONE && game->players[slot].machine_index == machine)
+			local_player_set_player_index(game->players[slot].controller_index, unstrip_player_index(game->players[slot].player_list_index));
 	}
 	game_time_start();
 	game_initial_pulse();
