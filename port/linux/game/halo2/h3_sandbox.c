@@ -78,6 +78,7 @@ H2_ALIGN static void h3_sandbox_begin_state(void)
 	h2v.debris_count = 0;
 	h2v.extra_debris_count = 0;
 	h2v.blast_count = 0;
+	h2v.object_blast_count = 0;
 	h2v.cache_for_names = NULL;
 	h2_vehicle_damage_definitions_clear();
 	h3w_compact_saved = 0;

@@ -44,6 +44,7 @@ enum
 {
 	H2V_MAXIMUM_VEHICLES = 24,         /* (03b_newmombasa places nine kinds; Halo 3's rows beside them, h3_vehicles.c) */
 	H2V_MAXIMUM_DEBRIS = 40,
+	H2V_MAXIMUM_OBJECT_BLASTS = 8,     /* (the level's explosive objects' own blasts: Lockout's power module, Zanzibar's fusion coil) */
 	H2V_MAXIMUM_EXTRA_DEBRIS = 32,     /* (Halo 2's garbage its vehicles' damage effects throw, past h2v_debris_names) */
 	/* (a second barrel: its projectile, its impact damage and its
 	detonations' damage and effects - h2w_projectile_write's slots
@@ -896,6 +897,12 @@ static struct
 	name>, found by it in h2_scripts.c */
 	long script_damage_count;
 	long script_damages[48];
+	/* the level's explosive objects' blasts (the fusion coils': Halo 2's damage effect the response that ends
+	one deals, fusion_coil_explosion), made jpt!s after the scripts' and before the boarding melee:
+	h2\\objects\\<the object's name> blast, found by it in h2_vehicle_wrecks.c */
+	long object_blast_count;
+	long object_blasts[H2V_MAXIMUM_OBJECT_BLASTS];      /* (Halo 2's damage effect) */
+	char object_blast_names[H2V_MAXIMUM_OBJECT_BLASTS][64];
 	long kit_blast;             /* (their base: the kit's frag grenade's explosion - an area damage) */
 	float splatter[4];          /* (the players' collision damage limits: the Spartan's obje +0x70..0x7C) */
 } h2v;
@@ -3628,6 +3635,27 @@ H2_ALIGN static void h2_vehicles_gather(struct build *build)
 				h2v.splatter[q] = h2w_read_real(build->cache, t.address + 0x70 + 4 * q);
 		}
 	}
+	/* (the explosive objects' blasts: each explosive's own - Halo 2 deals the response's area damage, not a
+	grenade's: dealt by h2_vehicle_wrecks.c) */
+	h2v.object_blast_count = 0;
+	for (k = 0; k < build->object_count && h2v.object_blast_count < H2V_MAXIMUM_OBJECT_BLASTS; k++)
+	{
+		struct h2_cache_tag d;
+		long b;
+
+		if (!build->objects[k].explosive || build->objects[k].collision == NONE ||
+			!h2_cache_tag_get(build->cache, build->objects[k].blast_damage, &d) || d.group_tag != 'jpt!')
+		{
+			continue;
+		}
+		for (b = 0; b < h2v.object_blast_count && strcmp(h2v.object_blast_names[b], build->objects[k].name); b++)
+			;
+		if (b < h2v.object_blast_count)
+			continue;
+		h2v.object_blasts[h2v.object_blast_count] = build->objects[k].blast_damage;
+		snprintf(h2v.object_blast_names[h2v.object_blast_count], sizeof(h2v.object_blast_names[0]), "%s", build->objects[k].name);
+		h2v.object_blast_count++;
+	}
 	if (getenv("HALO_H2_NO_VEHICLES"))
 		return;
 	h2v.board_melee = NONE;     /* (found after the vehicles: their tags first) */
@@ -3667,9 +3695,9 @@ H2_ALIGN static void h2_vehicles_gather(struct build *build)
 
 		if (v)
 		{
-			/* (after the vehicles before it: the blasts, debris and
-			boarding melee are counted after all of them) */
-			v->tag = h2_vehicles_tag_count() - h2v.blast_count;
+			/* (after the vehicles before it: the blasts, debris, explosive objects' blasts
+			and boarding melee are counted after all of them) */
+			v->tag = h2_vehicles_tag_count() - h2v.blast_count - h2v.object_blast_count;
 			h2v.vehicles[h2v.count++] = v;
 		}
 	}
@@ -4007,14 +4035,22 @@ H2_ALIGN static long h2_vehicles_tag_count(void)
 
 	for (i = 0; i < h2v.count; i++)
 		count += h2v_tags(h2v.vehicles[i]);
-	return count + h2v.blast_count + h2v.debris_count + h2v.script_damage_count + (h2v.board_melee != NONE ? 1 : 0);
+	return count + h2v.blast_count + h2v.debris_count + h2v.script_damage_count + h2v.object_blast_count +
+		(h2v.board_melee != NONE ? 1 : 0);
+}
+
+/* the explosive objects' blasts' first tag (from the vehicles' first): after the scripts' damage effects,
+before the boarding melee */
+H2_ALIGN static long h2v_object_blast_first(void)
+{
+	return h2_vehicles_tag_count() - (h2v.board_melee != NONE ? 1 : 0) - h2v.object_blast_count;
 }
 
 /* the scripts' damage effects' first tag (from the vehicles' first): after
 the debris, before the boarding melee */
 H2_ALIGN static long h2v_script_damage_first(void)
 {
-	return h2_vehicles_tag_count() - (h2v.board_melee != NONE ? 1 : 0) - h2v.script_damage_count;
+	return h2v_object_blast_first() - h2v.script_damage_count;
 }
 
 /* the blasts' first tag (from the vehicles' first): before the debris */
@@ -4049,6 +4085,12 @@ H2_ALIGN static void h2_vehicles_tag_name(long index, unsigned long *group, char
 
 		*group = 'jpt!';
 		snprintf(text, size, "h2\\vehicles\\damage\\%s", last ? last + 1 : name);
+		return;
+	}
+	if (index >= h2v_object_blast_first())
+	{
+		*group = 'jpt!';
+		snprintf(text, size, "h2\\objects\\%s blast", h2v.object_blast_names[index - h2v_object_blast_first()]);
 		return;
 	}
 	if (index >= h2v_script_damage_first())
@@ -6800,6 +6842,14 @@ Halo 2's is) */
 
 		for (t = 0; t < h2v.script_damage_count && !r->b.failed; t++)
 			h2w_damage_make(build, r, instances, first + h2v_script_damage_first() + t, h2v.kit_damage, h2v.script_damages[t]);
+	}
+	/* (the explosive objects' blasts: Halo 2's, on the kit's grenade explosion - an area damage) */
+	{
+		long t;
+
+		for (t = 0; t < h2v.object_blast_count && !r->b.failed; t++)
+			h2w_damage_make(build, r, instances, first + h2v_object_blast_first() + t, h2v.kit_blast != NONE ? h2v.kit_blast : h2v.kit_damage,
+				h2v.object_blasts[t]);
 	}
 	/* (the boarders' blow on a hatch: Halo 2's damage) */
 	if (h2v.board_melee != NONE && !r->b.failed)
