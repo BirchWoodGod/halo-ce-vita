@@ -14,13 +14,13 @@ once keeping levels (the second A is the kept one) and twice making every
 level (HALO_LEVEL_KEEP=0). The server writes its own data and bss
 (HALO_LEVEL_KEEP_AUDIT) before and after each make and after each level
 load. The statics the second A's make wrote (the making run, before and
-after its make) are the make's. For each of them (nm) the check compares
-the keeping run with a making one after the second A's load: one whose
-bytes differ is the make's state, left stale by the kept level, and the
-check fails and names it - unless it differs between the two making runs
-as well (a heap address, a clock, the network's or the bots' threads while
-the make ran). A static the game alone writes is not compared: the bots'
-games differ from run to run.
+after its make) are the make's. In each run the second A's memory is
+compared with the first A's, byte by byte: a byte the make writes that
+changed in the keeping run - B's value left in it - and in neither making
+run is the make's state a kept level did not bring back (nm names its
+static). The check
+fails and names it. What changes in a making run too - a clock, the network,
+the bots' game, a heap address - is not counted.
 
 A make that keeps a pointer to the heap in a static leaves another address
 in each run: such a static is not plain data and is not kept; it is listed
@@ -147,37 +147,63 @@ def load(path):
     return ranges
 
 
+def link_base(binary):
+    """what a dump's offsets (from where the program's file is mapped) add to
+    become nm's addresses: the first loaded segment's address less its file
+    offset - 0 for a position-independent program"""
+    import struct
+    with open(binary, "rb") as f:
+        head = f.read(64)
+        if head[:4] != b"\x7fELF" or head[4] != 2:
+            raise SystemExit(f"{binary}: not a 64-bit ELF program")
+        phoff, = struct.unpack_from("<Q", head, 32)
+        phentsize, phnum = struct.unpack_from("<HH", head, 54)
+        f.seek(phoff)
+        table = f.read(phentsize * phnum)
+    for k in range(phnum):
+        kind, _, offset, vaddr = struct.unpack_from("<IIQQ", table, k * phentsize)
+        if kind == 1:  # PT_LOAD
+            return vaddr - offset
+    return 0
+
+
 def symbols(binary):
+    """the program's data and bss symbols (start, size, name), at a dump's offsets"""
+    base = link_base(binary)
     out = subprocess.run(["nm", "-S", "--defined-only", binary], capture_output=True, text=True, check=True).stdout
     found = []
     for line in out.splitlines():
         parts = line.split(None, 3)
         if len(parts) == 4 and parts[2].lower() in "bdgs":
-            found.append((int(parts[0], 16), int(parts[1], 16), parts[3]))
+            found.append((int(parts[0], 16) - base, int(parts[1], 16), parts[3]))
     found.sort()
     return found
 
 
-def changed(first, second, table):
-    """the symbols whose bytes differ between two dumps of one run"""
-    starts = [s[0] for s in table]
-    names = set()
+def changed_bytes(first, second):
+    """the addresses whose bytes differ between two dumps of one run"""
+    found = set()
     for start, a in first.items():
         b = second.get(start)
         if b is None:
             continue
         n = min(len(a), len(b))
         for block in range(0, n, 4096):
-            if a[block:block + 4096] == b[block:block + 4096]:
-                continue
-            for k in range(block, min(block + 4096, n)):
-                if a[k] != b[k]:
-                    address = start + k
-                    q = bisect.bisect_right(starts, address) - 1
-                    if q >= 0 and table[q][0] <= address < table[q][0] + max(table[q][1], 1):
-                        names.add(table[q][2])
-                    else:
-                        names.add(f"(no symbol, {address:#x})")
+            if a[block:block + 4096] != b[block:block + 4096]:
+                found.update(start + k for k in range(block, min(block + 4096, n)) if a[k] != b[k])
+    return found
+
+
+def owners(addresses, table):
+    """the symbols those addresses are in"""
+    starts = [s[0] for s in table]
+    names = set()
+    for address in addresses:
+        q = bisect.bisect_right(starts, address) - 1
+        if q >= 0 and table[q][0] <= address < table[q][0] + max(table[q][1], 1):
+            names.add(table[q][2])
+        else:
+            names.add(f"(no symbol, offset {address & ~0xFF:#x}..)")
     return names
 
 
@@ -200,19 +226,23 @@ def main():
     parser.add_argument("--work", help="the runs' folder (a new one in the temporary folder if not given)")
     parser.add_argument("--seconds", type=int, default=900, help="the most one run waits for its loads")
     parser.add_argument("--no-namespace", action="store_true", help="no network namespace (loopback only either way)")
+    parser.add_argument("--compare-only", action="store_true", help="compare the runs already in --work, run nothing")
     args = parser.parse_args()
     if not shutil.which("nm"):
         raise SystemExit("needs nm (binutils)")
     work = Path(args.work or tempfile.mkdtemp(prefix="level_keep_audit."))
     work.mkdir(parents=True, exist_ok=True)
 
-    kept_audit, kept_log = run_server(args, work, "keeping", True)
-    if f"level keep: {args.a}: the kept level used" not in kept_log:
-        raise SystemExit(f"the keeping run did not use a kept {args.a} (see {work / 'keeping' / 'logs'})")
-    made_audit, made_log = run_server(args, work, "making", False)
-    if "level keep: off" not in made_log:
-        raise SystemExit(f"the making run kept its levels (see {work / 'making' / 'logs'})")
-    again_audit, _ = run_server(args, work, "making-again", False)
+    if args.compare_only:
+        kept_audit, made_audit, again_audit = (work / n / "audit" for n in ("keeping", "making", "making-again"))
+    else:
+        kept_audit, kept_log = run_server(args, work, "keeping", True)
+        if f"level keep: {args.a}: the kept level used" not in kept_log:
+            raise SystemExit(f"the keeping run did not use a kept {args.a} (see {work / 'keeping' / 'logs'})")
+        made_audit, made_log = run_server(args, work, "making", False)
+        if "level keep: off" not in made_log:
+            raise SystemExit(f"the making run kept its levels (see {work / 'making' / 'logs'})")
+        again_audit, _ = run_server(args, work, "making-again", False)
 
     table = symbols(args.server)
     made_files = sorted(made_audit.iterdir())
@@ -220,14 +250,20 @@ def main():
     post = [p for p in made_files if p.name.split("-", 1)[1].startswith(f"post-{args.a}.")]
     if len(pre) < 2 or len(post) < 2:
         raise SystemExit(f"{made_audit}: the second {args.a}'s make was not written before and after")
-    made_by_make = changed(load(pre[1]), load(post[1]), table)
-    kept_load = dumps(kept_audit, args.a)[1]
-    made_load = dumps(made_audit, args.a)[1]
-    different = changed(load(kept_load), load(made_load), table)
-    noise = changed(load(dumps(again_audit, args.a)[1]), load(made_load), table)
-    stale = sorted(s for s in (made_by_make & different) - noise if not s.startswith(VOLATILE))
-    print(f"{args.set} {args.a} after {args.b}: its make wrote {len(made_by_make)} statics; "
-          f"{len(made_by_make & noise)} of them differ from run to run; {len(stale)} differ after a kept load alone")
+    made_by_make = changed_bytes(load(pre[1]), load(post[1]))
+    # (byte by byte, each run's second A against its first: a kept level that
+    # leaves B's value where the make writes differs from its first make there;
+    # a made one does not. A clock, the network, the bots, a heap address or
+    # what a make leaves past its count change in every run)
+    def second_against_first(audit):
+        first, second = dumps(audit, args.a)
+        return changed_bytes(load(first), load(second))
+
+    kept_change = second_against_first(kept_audit)
+    noise = second_against_first(made_audit) | second_against_first(again_audit)
+    stale = sorted(s for s in owners((made_by_make & kept_change) - noise, table) if not s.startswith(VOLATILE))
+    print(f"{args.set} {args.a} after {args.b}: its make wrote {len(made_by_make)} bytes of statics; "
+          f"{len(made_by_make & noise)} of them change in a making run too; {len(stale)} statics change after a kept load alone")
     if stale:
         print("the make's state a kept level did not bring back (register it: H2_MAKE_STATE, h2_make_state.h):")
         for name in stale:
