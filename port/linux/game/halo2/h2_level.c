@@ -30911,7 +30911,9 @@ unsigned long h2_level_build_switches(void)
 		(getenv("HALO_H2_XBOX_CONSTANTS_OLD") ? 8UL : 0UL) |
 		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL) |
 		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL) |
-		(!h2_bugfix1_switch("GLASS_PASS") ? 64UL : 0UL);
+		(!h2_bugfix1_switch("GLASS_PASS") ? 64UL : 0UL) |
+		/* (MCC's own words where the Xbox's change play: h2_xbox_tags.c) */
+		(getenv("HALO_H2_MCC_FLAGS") && atoi(getenv("HALO_H2_MCC_FLAGS")) ? 128UL : 0UL);
 }
 
 /* this build's Halo 2 compatibility, as a join and a listing say it

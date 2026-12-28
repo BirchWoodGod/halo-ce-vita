@@ -1364,6 +1364,7 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 	/* (HALO_H2_GAMEPLAY=disc: the Xbox disc's gameplay values where MCC's
 	tags have the title update's: h2_xbox_tags.c) */
 	h2_xbox_values_apply(cache);
+	h2_xbox_flags_apply(cache);
 
 	return TRUE;
 }
@@ -1539,6 +1540,7 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 	/* (a multiplayer map's tags as the Xbox's last title update set them:
 	h2_xbox_tags.c) */
 	h2_xbox_values_apply(cache);
+	h2_xbox_flags_apply(cache);
 
 	return cache;
 

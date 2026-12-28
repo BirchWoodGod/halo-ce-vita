@@ -240,6 +240,25 @@ typedef char distributed_message_header_game_time_offset_assert[
 	offsetof(struct distributed_message_header, game_time) == 4 ? 1 : -1];
 typedef char distributed_vector_size_assert[sizeof(struct distributed_vector) == 6 ? 1 : -1];
 
+/* (Halo 2 and Halo 3 modes, halo2/h2_tag_map.c) where the kinds' entries
+name tags: each such field goes on the wire as the tag's key, by its name,
+not this machine's index; an animation of a graph goes as its name's 16-bit
+key (its unit's graph, or the graph field before it). Each kind's module
+checks its offset */
+enum
+{
+	H2_TAG_MAP_OBJECT_CHANGE_DEFINITION = 8,
+	H2_TAG_MAP_DAMAGE_EVENT_DEFINITION = 8,
+	H2_TAG_MAP_HIT_REPORT_DEFINITION = 4,
+	H2_TAG_MAP_PICKUP_DEFINITION = 4,
+	H2_TAG_MAP_PROPS_STATE_DEFINITION = 4,
+	H2_TAG_MAP_ACTOR_STATE_SPEECH = 44,
+	H2_TAG_MAP_ACTOR_STATE_GRAPH = 48,
+	H2_TAG_MAP_ACTOR_STATE_ANIMATION = 52,
+	H2_TAG_MAP_DAMAGE_ANIMATION_UNIT = 0,
+	H2_TAG_MAP_DAMAGE_ANIMATION = 4,
+};
+
 /* ---------- macros */
 
 /* the entries of a type that fit one unreliable message, in a tick's batch
