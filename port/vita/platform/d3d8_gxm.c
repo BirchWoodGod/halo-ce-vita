@@ -26,6 +26,7 @@ the game gave their surface, as in the OpenGL device.
 #include "port_config.h"
 #ifdef HALO_CONSOLE_HOST_ART
 #include "text_hires.h"
+#include "../../../chupathingyce/port/linux/game/halo3/h3_decorator_places.h"
 #endif
 
 #include <math.h>
@@ -1900,6 +1901,15 @@ static void gpu_initialize(void)
 		device.vertex_uniforms[VITA_VM_ATTRIBUTES + index][3] = 1.0f;
 	memory_watch_initialize();
 	device.gpu_ready = TRUE;
+#ifdef HALO_HALO2
+	{
+		int decorator_batch_memory(long, long, struct h3_decorator_vertex **, unsigned short **);
+		void decorator_batch_draw(const struct h3_decorator_batch_frame *);
+
+		halo_h3_decorator_batch_memory = decorator_batch_memory;
+		halo_h3_decorator_batch_draw = decorator_batch_draw;
+	}
+#endif
 }
 
 Direct3D *WINAPI Direct3DCreate8(UINT sdk_version)
@@ -3255,6 +3265,8 @@ enum
 	/* the frame's interface begins (halo_d3d_interface_begin): the back
 	buffer's draws after it go to the display */
 	_command_interface,
+	/* a Halo 3 level's decorators' batch (decorator_batch_draw): one draw with programs of its own */
+	_command_batch,
 };
 
 /* HALO_RECORD_SPLIT (default on): the device state a draw is made from,
@@ -3489,6 +3501,12 @@ struct render_record
 			unsigned long movie_pitch;
 			float movie_rect[4];
 		} present;
+		struct
+		{
+			/* (the frame's ring's) the draw but its programs and texture, which the worker sets */
+			struct vgxm_draw *draw;
+			DWORD texture_header[5];
+		} batch;
 	};
 } __attribute__((aligned(32)));
 
@@ -5975,6 +5993,73 @@ static void expand_record(const struct render_record *record, struct render_comm
 		attributes * sizeof(draw->attributes[0]));
 }
 
+/* ---------- a Halo 3 level's decorators' batches (the engine's h3_decorator_places.h)
+
+The engine hands a frame's decorators as world-space triangles, a batch a set: position, a colour (half the light's
+root in its red, green and blue, the placement's fade in its alpha) and a texture coordinate; the set's texture
+holds the root of its light. A batch is one record and one GXM draw with two programs of its own: the vertex program
+takes the position to clip space, the fragment program cuts the texel whose alpha x fade is under a half and gives
+texel x colour x 2 - the frame holds the root of light, as the level's surfaces do here. Depth tested and written,
+no blend.
+HALO_H3_DECORATOR_BATCH_CULL=0|1|2: a one-sided set's discarded winding (none, clockwise, counter-clockwise). */
+
+static const char batch_vertex_source[] =
+	"void main(float3 v0_in, float4 v1_in, float2 v2_in, uniform float4 vm[4] : BUFFER[1],\n"
+	"	out float4 out_position : POSITION, out float4 out_d0 : COLOR0, out float2 out_t0 : TEXCOORD0)\n"
+	"{\n"
+	"	float4 world = float4(v0_in, 1.0);\n"
+	"	out_position = float4(dot(vm[0], world), dot(vm[1], world), dot(vm[2], world), dot(vm[3], world));\n"
+	"	out_d0 = v1_in;\n"
+	"	out_t0 = v2_in;\n"
+	"}\n";
+
+static const char batch_fragment_source[] =
+	"float4 main(float4 d0 : COLOR0, float2 t0 : TEXCOORD0, uniform sampler2D tex0) : COLOR\n"
+	"{\n"
+	"	float4 t = tex2D(tex0, t0);\n"
+	"	if (t.a * d0.a < 0.5) discard;\n"
+	"	return float4(saturate(t.rgb * d0.rgb * 2.0), 1.0);\n"
+	"}\n";
+
+static struct
+{
+	unsigned long draws, vertices, triangles, frames;
+} batch_stats;
+
+static void execute_batch(const struct render_record *record)
+{
+	static unsigned long vertex_shader, fragment_shader;
+	static struct vgxm_texture sampled;
+	struct vgxm_draw *draw = record->batch.draw;
+	struct xgpu_texture_description description;
+	const struct vgxm_texture *source;
+	BOOL has_depth;
+
+	if (!vertex_shader || vertex_shader == VGXM_SHADER_PENDING)
+		vertex_shader = vgxm_shader_request(batch_vertex_source, 0);
+	if (!fragment_shader || fragment_shader == VGXM_SHADER_PENDING)
+		fragment_shader = vgxm_shader_request(batch_fragment_source, 1);
+	if (!draw || !vertex_shader || !fragment_shader || vertex_shader == VGXM_SHADER_PENDING || fragment_shader == VGXM_SHADER_PENDING ||
+		!bind_recorded_targets(record->targets, record->color_version, &has_depth))
+	{
+		return;
+	}
+	source = vita_texture_get(record->batch.texture_header, NULL, &description, 0);
+	if (!source)
+		return;
+	sampled = *source;
+	vgxm_texture_set_sampler(&sampled, D3DTEXF_LINEAR, D3DTEXF_LINEAR, description.levels > 1 ? D3DTEXF_LINEAR : D3DTEXF_NONE,
+		D3DTADDRESS_WRAP, D3DTADDRESS_WRAP, 0.0f);
+	draw->vertex_shader = vertex_shader;
+	draw->fragment_shader = fragment_shader;
+	draw->textures[0] = &sampled;
+	draw->depth_test = has_depth;
+	draw->depth_write = has_depth;
+	vgxm_draw(draw);
+	if (worker_color_entry)
+		worker_color_entry->drawn = TRUE;
+}
+
 static void execute_command(struct render_record *command)
 {
 	/* (timed for the statistics only, as layer_enter) */
@@ -6011,6 +6096,10 @@ static void execute_command(struct render_record *command)
 			if (worker_color_entry && (flags & D3DCLEAR_TARGET))
 				worker_color_entry->drawn = TRUE;
 		}
+		break;
+	case _command_batch:
+		worker_hash_epoch++;
+		execute_batch(command);
 		break;
 	case _command_interface:
 	{
@@ -11124,6 +11213,75 @@ void halo_d3d_interface_begin(void)
 	if (!command->targets)
 		return;
 	command_commit(command);
+}
+
+/* (the engine's halo_h3_decorator_batch_memory) a frame's vertices and indices in the frame's ring */
+int decorator_batch_memory(long vertex_count, long index_count, struct h3_decorator_vertex **vertices, unsigned short **indices)
+{
+	if (!device.gpu_ready || vertex_count <= 0 || index_count <= 0 || vertex_count > 65535)
+		return 0;
+	*vertices = vgxm_ring_alloc((unsigned long)vertex_count * sizeof(**vertices), 16);
+	*indices = *vertices ? vgxm_ring_alloc((unsigned long)index_count * sizeof(**indices) + 4, 16) : NULL;
+	return *vertices && *indices;
+}
+
+/* (the engine's halo_h3_decorator_batch_draw) a record a batch, into the targets set now */
+void decorator_batch_draw(const struct h3_decorator_batch_frame *frame)
+{
+	static int cull_setting = -100;
+	float (*matrix)[4];
+	int index;
+
+	if (!device.gpu_ready || (!device.render_target && !device.depth_stencil) || !frame->batch_count)
+		return;
+	if (cull_setting == -100)
+		cull_setting = getenv("HALO_H3_DECORATOR_BATCH_CULL") ? atoi(getenv("HALO_H3_DECORATOR_BATCH_CULL")) : 2;
+	matrix = vgxm_ring_alloc(sizeof(float) * 16, 16);
+	if (!matrix)
+		return;
+	memcpy(matrix, frame->world_to_clip, sizeof(float) * 16);
+	batch_stats.frames++;
+	for (index = 0; index < frame->batch_count; index++)
+	{
+		const struct h3_decorator_batch *batch = &frame->batches[index];
+		const struct h3_decorator_batch_set *set = &frame->sets[batch->set];
+		const struct record_view *view;
+		struct render_record *command;
+		struct vgxm_draw *draw;
+
+		if (!set->texture || batch->index_count < 3)
+			continue;
+		draw = vgxm_ring_alloc(sizeof(*draw), 16);
+		if (!draw || !(view = record_view_current()) || !(command = command_begin(_command_batch)))
+			return;
+		memset(draw, 0, sizeof(*draw));
+		draw->attribute_count = 3;
+		draw->stream_count = 1;
+		draw->attributes[0].reg = 0, draw->attributes[0].format = _vgxm_attribute_f32, draw->attributes[0].components = 3;
+		draw->attributes[0].offset = (unsigned short)offsetof(struct h3_decorator_vertex, position);
+		draw->attributes[1].reg = 1, draw->attributes[1].format = _vgxm_attribute_u8n, draw->attributes[1].components = 4;
+		draw->attributes[1].offset = (unsigned short)offsetof(struct h3_decorator_vertex, colour);
+		draw->attributes[2].reg = 2, draw->attributes[2].format = _vgxm_attribute_f32, draw->attributes[2].components = 2;
+		draw->attributes[2].offset = (unsigned short)offsetof(struct h3_decorator_vertex, coordinate);
+		draw->strides[0] = sizeof(struct h3_decorator_vertex);
+		draw->streams[0] = frame->vertices;
+		draw->primitive = D3DPT_TRIANGLELIST;
+		draw->indices = frame->indices + batch->first_index;
+		draw->index_count = (unsigned long)batch->index_count;
+		draw->vertex_uniforms = matrix;
+		memcpy(draw->viewport_offset, view->viewport_offset, sizeof(draw->viewport_offset));
+		memcpy(draw->viewport_scale, view->viewport_scale, sizeof(draw->viewport_scale));
+		memcpy(draw->clip, view->clip, sizeof(draw->clip));
+		draw->depth_function = D3DCMP_LESSEQUAL;
+		draw->color_write = D3DCOLORWRITEENABLE_ALL;
+		draw->cull = set->two_sided || !cull_setting ? 0 : cull_setting == 1 ? D3DCULL_CW : D3DCULL_CCW;
+		command->batch.draw = draw;
+		memcpy(command->batch.texture_header, set->texture, sizeof(command->batch.texture_header));
+		command_commit(command);
+		batch_stats.draws++;
+		batch_stats.triangles += (unsigned long)batch->index_count / 3;
+	}
+	batch_stats.vertices += (unsigned long)frame->vertex_count;
 }
 
 /* ---------- clearing */
