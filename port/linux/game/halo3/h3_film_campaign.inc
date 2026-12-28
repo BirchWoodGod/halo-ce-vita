@@ -22,14 +22,17 @@ when the loop acted, not what it loaded:
 - 'M', a pass of the loop's start that had something asked of it: what was
   asked (H3_FILM_REQUEST_*), the structure BSP asked for, whether the game
   was paused, and the game's tick after it (a revert goes back to the
-  save's);
+  save's). A pass asked the same as the one before it, with no tick
+  between, does nothing (the loop's timers count ticks) and is left out;
 - 's', a step of the wait for a safe moment to save (main_save_map_private
-  counts the ticks since its last step);
+  counts the ticks since its last step, so a step with no tick since the
+  last and nothing else between them does nothing, and is left out);
 - 'K', the player's press that skips a cutscene (it is read from the pad
   between ticks, not from the player's actions).
 
 Each stands in the stream between the two ticks it came between. Played
-back, no tick runs while one of them is next (h3_film_main_waits), the
+back, a frame runs one tick at most, and none while one of them is next
+(h3_film_main_tick_limit), the
 loop's start does nothing until the film's next record is its pass
 (h3_film_main_requests_begin holds it), and the same for the save's wait,
 so the save, the revert and the switch come between the same two ticks,
@@ -106,6 +109,13 @@ static struct
 	boolean pass_pause_changed;
 	/* the film's own skip being applied (any other while it plays is the viewer's) */
 	boolean applying_skip;
+	/* recording: the last pass written: where the stream stood after it, what it was asked, the tick it left */
+	long last_pass_position;
+	unsigned long last_pass_requests;
+	long last_pass_tick;
+	/* recording: the last step of the save's wait written was at this tick, and whether anything has come since */
+	long step_tick;
+	boolean step_fresh;
 	boolean told_requests;
 	boolean told_difficulty;
 	long passes, save_steps, skips;
@@ -134,6 +144,7 @@ static void h3_film_campaign_begin(void)
 {
 	csmemset(&h3_film.campaign, 0, sizeof(h3_film.campaign));
 	csmemset(&h3_film_campaign, 0, sizeof(h3_film_campaign));
+	h3_film_campaign.step_fresh = TRUE;
 	if (!h3_film_campaign_level())
 		return;
 	h3_film.campaign.version = H3_FILM_CAMPAIGN_CHUNK_VERSION;
@@ -261,8 +272,16 @@ boolean h3_film_main_requests_begin(void)
 		requests &= H3_FILM_REQUESTS_IN_GAME;
 		if (!requests)
 			return FALSE;
+		requests |= game_time_get_paused() ? H3_FILM_PASS_PAUSED : 0;
+		/* (a pass asked the same as the last, with no tick and nothing else of the film's since: the loop's timers count
+		ticks and what it could do it did the last time, so this one does nothing, and is left out) */
+		if (h3_film.position == h3_film_campaign.last_pass_position && requests == h3_film_campaign.last_pass_requests &&
+			(long)game_time_get() == h3_film_campaign.last_pass_tick)
+		{
+			return FALSE;
+		}
 		h3_film_campaign.pass_open = TRUE;
-		h3_film_campaign.pass_requests = requests | (game_time_get_paused() ? H3_FILM_PASS_PAUSED : 0);
+		h3_film_campaign.pass_requests = requests;
 		h3_film_campaign.pass_bsp = bsp;
 		return FALSE;
 	}
@@ -325,6 +344,10 @@ void h3_film_main_requests_end(void)
 			h3_film_store_long(record + 7, (unsigned long)game_time_get());
 			h3_film_put(record, sizeof(record));
 			h3_film_campaign.passes++;
+			h3_film_campaign.step_fresh = TRUE;
+			h3_film_campaign.last_pass_position = h3_film.position;
+			h3_film_campaign.last_pass_requests = h3_film_campaign.pass_requests;
+			h3_film_campaign.last_pass_tick = (long)game_time_get();
 		}
 	}
 	if (h3_film_campaign.pass_playing)
@@ -359,11 +382,18 @@ boolean h3_film_main_save_step(void)
 		return FALSE;
 	if (h3_film_campaign_recording())
 	{
-		/* (a paused game's step does nothing) */
-		if ((main_port_film_requests(&bsp) & H3_FILM_REQUEST_SAVING) && !game_time_get_paused())
+		long tick = (long)game_time_get();
+
+		/* (a paused game's step does nothing; nor does one with no tick since the last, the wait counting ticks, unless
+		something came between them: the save asked for, a pass of the loop, a skip) */
+		if (!(main_port_film_requests(&bsp) & H3_FILM_REQUEST_SAVING))
+			h3_film_campaign.step_fresh = TRUE;
+		else if (!game_time_get_paused() && (h3_film_campaign.step_fresh || tick != h3_film_campaign.step_tick))
 		{
 			h3_film_put_byte(_h3_film_record_save_step);
 			h3_film_campaign.save_steps++;
+			h3_film_campaign.step_fresh = FALSE;
+			h3_film_campaign.step_tick = tick;
 		}
 		return FALSE;
 	}
@@ -394,6 +424,15 @@ boolean h3_film_main_waits(void)
 	return type == _h3_film_record_pass || type == _h3_film_record_save_step;
 }
 
+/* (game_time.c, each frame) the most ticks the frame may run: 0 while the main loop has the film's next record to
+play, else 1 (the loop then comes round between every two ticks, where the film's records stand); -1: as ever */
+long h3_film_main_tick_limit(void)
+{
+	if (!h3_film.read || !h3_film_campaign_playing())
+		return -1;
+	return h3_film_main_waits() ? 0 : 1;
+}
+
 /* (main.c's main_skip_cinematic, the player's press or a script's) TRUE: not taken - the viewer's, while a film plays */
 boolean h3_film_skip_asked(void)
 {
@@ -403,6 +442,7 @@ boolean h3_film_skip_asked(void)
 	{
 		h3_film_put_byte(_h3_film_record_skip);
 		h3_film_campaign.skips++;
+		h3_film_campaign.step_fresh = TRUE;
 		return FALSE;
 	}
 	return h3_film_campaign_playing() && !h3_film_campaign.applying_skip;

@@ -315,6 +315,7 @@ static long h3_film_get_byte(void);
 static boolean h3_film_get(void *data, long size);
 static unsigned long h3_film_read_long(unsigned char const *at);
 static void h3_film_finish(char const *why);
+static void h3_film_end_playback(char const *why);
 
 static void h3_film_read_settings(void)
 {
@@ -637,6 +638,12 @@ static void h3_film_finish(char const *why)
 static void h3_film_at_exit(void)
 {
 	h3_film_finish("the game quit");
+	/* (a film still playing: how far it got, said without another exit) */
+	if (h3_film.mode == _h3_film_playing && h3_film.started && !h3_film.ended)
+	{
+		h3_film.verify = FALSE;
+		h3_film_end_playback("the game quit");
+	}
 }
 
 /* the machine this one is in the game: its first local player's, NONE when it has none */
