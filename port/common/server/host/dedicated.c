@@ -640,9 +640,10 @@ static void initialize(
 		dedicated.maximum_players = HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 	if (dedicated.maximum_players < dedicated.minimum_players)
 		dedicated.maximum_players = dedicated.minimum_players;
-	/* (a test's server - the level loads of a playlist timed with no
-	client: tools/level_keep_loop.sh - starts each game with nobody in it,
-	which then ends as an empty game does; off unless 1) */
+	/* (a test's server - a playlist's level loads timed with no client -
+	starts each game with nobody in it, which then ends as an empty game
+	does. Its clock runs only with a player in the game: give it a bot,
+	HALO_MPBOTS_COUNT=1 HALO_MPBOTS_DEDICATED=true. Off unless 1) */
 	{
 		char const *empty_games = getenv("HALO_DEDICATED_TEST_EMPTY_GAMES");
 
