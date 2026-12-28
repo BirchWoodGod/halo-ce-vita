@@ -126,6 +126,8 @@ def test_nothing_is_written():
     level = read(halo2 / "h2_level.c")
     folder = level[level.index("void h2_level_folder_create(void)"):]
     folder = folder[:folder.index("\n}\n")]
+    # (but on the Vita, whose mode's files are on its card: that build's lines apart)
+    folder = re.sub(r"#ifdef HALO_VITA\n.*?#endif", "", folder, flags=re.S)
     assert "CreateDirectoryA" not in folder
 
 
