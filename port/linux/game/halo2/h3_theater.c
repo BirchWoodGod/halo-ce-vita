@@ -68,6 +68,10 @@ set_end, take_screenshot, exit), shot (the window's picture, tests), log
 #include "camera/director.h"
 #include "camera/first_person_camera.h"
 #include "camera/following_camera.h"
+#include "physics/collision_usage.h"
+#include "physics/collisions.h"
+#include "rasterizer/rasterizer.h"
+#include "scenario/scenario.h"
 
 #include "h3_cache.h"
 #include "h3_film.h"
@@ -189,6 +193,7 @@ static struct
 	/* the orbiting camera */
 	real_euler_angles2d orbit_angles;
 	real orbit_distance;
+	unsigned long camera_logged;
 	/* the free camera */
 	real_point3d fly_position;
 	real_euler_angles2d fly_angles;
@@ -465,6 +470,191 @@ static void h3t_command_common(struct observer_command *command)
 	csmemset(command->parameter_timers, 0, sizeof(command->parameter_timers));
 }
 
+/* HALO_H3_THEATER_CAMERA_LOG=1: the orbiting camera logged once a second */
+static boolean h3t_camera_log(void)
+{
+	static int answer = -1;
+
+	if (answer < 0)
+		answer = getenv("HALO_H3_THEATER_CAMERA_LOG") && atoi(getenv("HALO_H3_THEATER_CAMERA_LOG")) ? 1 : 0;
+	return answer == 1;
+}
+
+/* ---------- the orbiting camera's collision: Halo 3's observer's (observer.cpp's observer_update_collision, for
+the orbiting camera's command - orbiting_camera.cpp's c_orbiting_camera::update) */
+
+/* what the camera stops at: the structure and water, and vehicles, scenery and machines (Halo 3's observer's
+object types, observer_get_collision_flags: its crates and giants are no types of this engine's; bipeds are not
+among them) - the focus's own root object left out */
+static unsigned long h3t_camera_collision_flags(boolean underwater)
+{
+	unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_media_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+		FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit);
+
+	if (underwater)
+		SET_FLAG(flags, _collision_test_media_bit, FALSE);
+	return flags;
+}
+
+/* the first hit on the line from one point to the other (t 0 to 1): FALSE none */
+static boolean h3t_camera_hit(real_point3d const *from, real_point3d const *to, long ignore_object_index, boolean underwater,
+	struct collision_result *collision)
+{
+	real_vector3d vector;
+	boolean hit;
+
+	if (global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
+		return FALSE;
+	global_current_collision_users[global_current_collision_user_depth++] = _collision_user_observer;
+	vector_from_points3d(from, to, &vector);
+	hit = collision_test_vector(h3t_camera_collision_flags(underwater), from, &vector, ignore_object_index, collision);
+	global_current_collision_user_depth--;
+	return hit;
+}
+
+static boolean h3t_camera_hit_t(real_point3d const *from, real_point3d const *to, long ignore_object_index, boolean underwater,
+	real *t)
+{
+	struct collision_result collision;
+
+	if (!h3t_camera_hit(from, to, ignore_object_index, underwater, &collision))
+		return FALSE;
+	*t = collision.t;
+	return TRUE;
+}
+
+/* the camera back along forward from the focus by distance, moved by offset times amount */
+static void h3t_camera_point(real_point3d const *focus, real_vector3d const *forward, real distance, real_vector3d const *offset,
+	real amount, real_point3d *point)
+{
+	point->x = focus->x - forward->i * distance + (offset ? offset->i * amount : 0.0f);
+	point->y = focus->y - forward->j * distance + (offset ? offset->j * amount : 0.0f);
+	point->z = focus->z - forward->k * distance + (offset ? offset->k * amount : 0.0f);
+}
+
+/* the command's focus and distance kept out of what the camera stops at, as Halo 3's observer keeps an orbiting
+camera's, root the focus's root object (left out of the tests) and center the middle of its body (Halo 3's
+parent position, its centre of mass: here its bounding sphere's centre):
+- a focus inside something is moved to where the line from the centre meets it, 0.05 short of it
+  (observer_fix_focus_position_to_safe_position);
+- the distance is cut to the first hit on the line back from the focus to the camera, or on one of four lines
+  beside it, the distance x 0.174 up, down, left and right of its end, the nearest's edge found in ten halvings
+  (observer_handle_camera_collision);
+- a camera whose near clipping corners (the sphere through them: the near distance x the root of 1 + the two half
+  tangents squared, observer_compute_collision_radius) would reach the structure is moved, the focus with it, back
+  along the line from the centre to it to where that line meets the structure (observer_fix_point_for_collision:
+  the line's hit, the near sphere's size short of it, stands in for its test against the sphere's surfaces) */
+static void h3t_orbit_collision(long root, struct observer_command *command)
+{
+	struct object_datum *object = object_get(root);
+	real_point3d center = object->object.bounding_sphere_center;
+	real_point3d *focus = &command->focus_position;
+	real_vector3d const *forward = &command->forward;
+	real distance = command->focus_distance;
+	struct location location;
+	boolean underwater;
+	struct collision_result collision;
+	real first_t = 1.0f, best_t, t;
+	real_vector3d offsets[2];
+	real_vector3d const *best_offset = NULL;
+	real best_sign = 0.0f;
+	short k;
+
+	scenario_location_from_point(&location, focus);
+	underwater = scenario_location_underwater(&location, focus, NULL);
+	if (collision_test_point(h3t_camera_collision_flags(TRUE), focus, root) &&
+		h3t_camera_hit(&center, focus, root, underwater, &collision))
+	{
+		real_vector3d back;
+
+		vector_from_points3d(focus, &center, &back);
+		*focus = collision.point;
+		if (magnitude_squared3d(&back) > 0.05f * 0.05f && normalize3d(&back) != 0.0f)
+			point_from_line3d(focus, &back, 0.05f, focus);
+	}
+	if (distance <= 0.0f)
+		return;
+	{
+		real_point3d end;
+
+		h3t_camera_point(focus, forward, distance, NULL, 0.0f, &end);
+		h3t_camera_hit_t(focus, &end, root, underwater, &first_t);
+		best_t = first_t;
+		offsets[0] = command->up;
+		cross_product3d(&command->up, forward, &offsets[1]);
+		scale_vector3d(&offsets[0], distance * 0.174f, &offsets[0]);
+		scale_vector3d(&offsets[1], distance * 0.174f, &offsets[1]);
+		for (k = 0; k < 4; k++)
+		{
+			real sign = (k & 2) ? 1.0f : -1.0f;
+
+			h3t_camera_point(focus, forward, distance, &offsets[k & 1], sign, &end);
+			if (h3t_camera_hit_t(focus, &end, root, underwater, &t) && t < best_t)
+			{
+				best_t = t;
+				best_offset = &offsets[k & 1];
+				best_sign = sign;
+			}
+		}
+		if (best_offset)
+		{
+			real lower = 0.0f, upper = best_sign, last_miss_t = first_t, last_hit_t = best_t, edge;
+
+			for (k = 0; k < 10; k++)
+			{
+				real middle = 0.5f * (lower + upper);
+				boolean hit;
+
+				h3t_camera_point(focus, forward, distance, best_offset, middle, &end);
+				hit = h3t_camera_hit_t(focus, &end, root, underwater, &t);
+				if (hit && fabsf(t - last_hit_t) < 0.1f)
+				{
+					upper = middle;
+					last_hit_t = t;
+				}
+				else
+				{
+					lower = middle;
+					last_miss_t = hit ? t : 1.0f;
+				}
+			}
+			edge = fabsf(last_miss_t < last_hit_t ? lower : upper);
+			distance *= edge * first_t + (1.0f - edge) * best_t;
+		}
+		else
+			distance *= first_t;
+	}
+	{
+		real half_across = tanf(0.5f * command->field_of_view);
+		/* (this engine's view is 16:9 when the window is: its height's half tangent at most the width's x 9/16) */
+		real half_up = half_across * 9.0f / 16.0f;
+		real radius = rasterizer_globals.near_clip_distance * sqrtf(1.0f + half_across * half_across + half_up * half_up);
+		real_point3d camera, moved;
+		real_vector3d along;
+		real length;
+
+		h3t_camera_point(focus, forward, distance, NULL, 0.0f, &camera);
+		vector_from_points3d(&center, &camera, &along);
+		length = normalize3d(&along);
+		if (radius > 0.0f && length > 0.0f)
+		{
+			real_point3d beyond;
+
+			point_from_line3d(&camera, &along, radius, &beyond);
+			if (h3t_camera_hit(&center, &beyond, root, underwater, &collision) &&
+				collision.t * (length + radius) < length + radius)
+			{
+				point_from_line3d(&center, &along, MAX(collision.t * (length + radius) - radius, 0.0f), &moved);
+				focus->x += moved.x - camera.x;
+				focus->y += moved.y - camera.y;
+				focus->z += moved.z - camera.z;
+			}
+		}
+	}
+	command->focus_distance = distance;
+}
+
 /* the orbiting camera: around the unit's root at the block's height, at a distance between the
 block's least and most (a vehicle's scaled by its size), pitch between the block's two */
 static void h3t_orbit(long unit_index, struct h3t_input const *input, real seconds, struct observer_command *command)
@@ -502,7 +692,9 @@ static void h3t_orbit(long unit_index, struct h3t_input const *input, real secon
 	while (h3t.orbit_angles.yaw > 6.2831855f)
 		h3t.orbit_angles.yaw -= 6.2831855f;
 	h3t_command_common(command);
-	command->focus_position = object_get(root)->object.position;
+	/* (Halo 3's: the unit's own first node - its pelvis, on foot or in a seat -, at the block's height) */
+	command->focus_position = object_get(unit_index)->object.node_matrices.size >= (short)sizeof(real_matrix4x3) ?
+		object_get_node_matrix(unit_index, 0)->position : object_get(unit_index)->object.position;
 	command->focus_position.z += h3t.globals.orbiting_camera_height;
 	object_get_velocities(unit_index, &command->focus_velocity, NULL);
 	set_real_vector3d(&command->focus_offset, 0.0f, 0.0f, 0.0f);
@@ -510,6 +702,23 @@ static void h3t_orbit(long unit_index, struct h3t_input const *input, real secon
 	command->field_of_view = DEGREES_TO_RADIANS(70.0f);
 	vector3d_from_euler_angles2d(&command->forward, &h3t.orbit_angles);
 	observer_up_from_forward(&command->forward, &command->up);
+	{
+		real_point3d wanted = command->focus_position;
+
+		h3t_orbit_collision(root, command);
+		if (h3t_camera_log() && system_milliseconds() - h3t.camera_logged >= 1000)
+		{
+			struct object_datum *unit = object_get(unit_index);
+
+			h3t.camera_logged = system_milliseconds();
+			platform_log("h3 theater: orbit of %08lx (at %.2f %.2f %.2f, sphere r %.2f at z %.2f): focus %.2f %.2f %.2f -> "
+				"%.2f %.2f %.2f, distance %.2f -> %.2f, pitch %.2f", (unsigned long)unit_index, unit->object.position.x,
+				unit->object.position.y, unit->object.position.z, unit->object.bounding_sphere_radius,
+				unit->object.bounding_sphere_center.z, wanted.x, wanted.y, wanted.z, command->focus_position.x,
+				command->focus_position.y, command->focus_position.z, h3t.orbit_distance, command->focus_distance,
+				h3t.orbit_angles.pitch);
+		}
+	}
 }
 
 /* the free camera */
