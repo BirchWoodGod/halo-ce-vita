@@ -4987,11 +4987,10 @@ body's health: nothing plays for it. Its other states (16 up: a weapon's
 lock, ready and overheat, the game types' roles) are not told here.
 
 Under water (sound/game_sound.cpp's listener update, the same source): when
-the listener's camera goes under, the globals' default acoustics (matg's
-sound globals 0xBC, 0x50 each: the tag 0x40) play their enter sound (0x28),
-their background looping sound (0x10, its gain 0x24) while under, and their
-exit sound (0x38) coming out - with one local player only. Their reverb (0)
-is not played here */
+the listener's camera goes under, the globals' default acoustics (sgp!)
+play their enter sound (0x28), their background looping sound (0x10, its
+gain 0x24) while under, and their exit sound (0x38) coming out - with one
+local player only. Their reverb (0) is not played here */
 
 enum
 {
@@ -5037,7 +5036,7 @@ static void s1h_forget(void)
 
 static void s1h_read(void)
 {
-	long tag = tag_index_of('chgd', NULL), matg = tag_index_of('matg', NULL), count = 0, k, i;
+	long tag = tag_index_of('chgd', NULL), count = 0, k, i;
 	unsigned long at = 0;
 	struct h3_cache_tag t;
 
@@ -5100,26 +5099,38 @@ static void s1h_read(void)
 		}
 	}
 	s1h.water_background = s1h.water_enter = s1h.water_exit = NONE;
-	if (matg != NONE && h3_cache_tag_get(s1.cache, matg, &t) && t.address && h3_cache_block(s1.cache, t.address + 0xBC, 0x50, &count, &at) &&
-		count > 0)
+	/* (the default acoustics: the level's one tag of its group, the one the
+	globals' sound globals name; used only when its references are of the
+	groups they should be) */
 	{
-		long acoustics = h3_cache_reference(s1.cache, at + 0x40);
+		long acoustics = tag_index_of('sgp!', NULL);
 
 		if (acoustics != NONE && h3_cache_tag_get(s1.cache, acoustics, &t) && t.address)
 		{
-			s1h.water = TRUE;
-			s1h.water_background = h3_cache_reference(s1.cache, t.address + 0x10);
+			struct h3_cache_tag rt;
+			long background = h3_cache_reference(s1.cache, t.address + 0x10), enter = h3_cache_reference(s1.cache, t.address + 0x28);
+			long leave = h3_cache_reference(s1.cache, t.address + 0x38);
+
+			if (background != NONE && !(h3_cache_tag_get(s1.cache, background, &rt) && rt.group_tag == 'lsnd'))
+				background = NONE;
+			if (enter != NONE && !(h3_cache_tag_get(s1.cache, enter, &rt) && rt.group_tag == 'snd!'))
+				enter = NONE;
+			if (leave != NONE && !(h3_cache_tag_get(s1.cache, leave, &rt) && rt.group_tag == 'snd!'))
+				leave = NONE;
+			s1h.water = enter != NONE || leave != NONE || background != NONE;
+			s1h.water_background = background;
 			s1h.water_background_gain = fieldf(t.address + 0x24);
-			s1h.water_enter = h3_cache_reference(s1.cache, t.address + 0x28);
-			s1h.water_exit = h3_cache_reference(s1.cache, t.address + 0x38);
-			if (s1h.water_enter != NONE)
-				sound_preload(sound_get(s1h.water_enter));
-			if (s1h.water_exit != NONE)
-				sound_preload(sound_get(s1h.water_exit));
+			if (s1h.water_background_gain < -60.0f || s1h.water_background_gain > 12.0f)
+				s1h.water_background_gain = 0.0f;
+			s1h.water_enter = enter;
+			s1h.water_exit = leave;
+			if (enter != NONE)
+				sound_preload(sound_get(enter));
+			if (leave != NONE)
+				sound_preload(sound_get(leave));
 			platform_log("h3 sound1: under water: %s: enter %s, exit %s, background %s at %.1f dB", h3_cache_tag_name(s1.cache, acoustics),
-				s1h.water_enter != NONE ? h3_cache_tag_name(s1.cache, s1h.water_enter) : "none",
-				s1h.water_exit != NONE ? h3_cache_tag_name(s1.cache, s1h.water_exit) : "none",
-				s1h.water_background != NONE ? h3_cache_tag_name(s1.cache, s1h.water_background) : "none", s1h.water_background_gain);
+				enter != NONE ? h3_cache_tag_name(s1.cache, enter) : "none", leave != NONE ? h3_cache_tag_name(s1.cache, leave) : "none",
+				background != NONE ? h3_cache_tag_name(s1.cache, background) : "none", s1h.water_background_gain);
 		}
 	}
 }
@@ -5257,6 +5268,9 @@ static boolean kit_sound_silent(char const *name)
 		"sound\\sfx\\impulse\\material_effects\\",
 		"sound\\sfx\\impulse\\impacts\\",
 		"sound\\sfx\\impulse\\melee\\",
+		/* (the kit's flashlight click is of the weapons' idle class: the weapon in hand's pose sound played for it. Halo 3's
+		own click is not found here yet: none plays) */
+		"sound\\sfx\\weapons\\assault rifle\\flashlight",
 		/* (a casing landing: its Halo 3 particle's collision sounds play, h3_sound1_particle_collision) */
 		"sound\\sfx\\impulse\\shellcasings\\",
 		/* (the stand-in bolt's hit, a vehicle's gun's: its Halo 3 gun's projectile's material effects play, h3_sound1_projectile_hit) */
