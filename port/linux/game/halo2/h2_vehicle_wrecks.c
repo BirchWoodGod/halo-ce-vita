@@ -64,6 +64,7 @@ HALO_H2_WRECK_TRACE: a hurt or dead vehicle's motion logged.
 #include "objects/objects.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
 #include "units/units.h"
 
 #include "h2_jolt_hull.h"
@@ -1123,7 +1124,11 @@ void h2_explosive_damaged(long object_index)
 	}
 }
 
-/* (damage.c's object_destroy) an explosive's blast, unattached at its marker */
+/* (damage.c's object_destroy) an explosive's blast, unattached at its marker. On the object, as the engine
+plays a destroyed effect, it ended with the object, deleted that tick: only its first event's parts were made -
+none of the fusion coil's flash, flames and smoke (events 1 to 4 of fusion_coil_destroyed). Halo 2 plays the
+coil's at its marker, free of the object: its response's flag bit 20 (0x100080), damage_destroy_region_permutation's
+"at marker" to damage_start_permutation_effect */
 boolean h2_explosive_blast(long object_index, long effect_index)
 {
 	struct object_datum *object = object_get(object_index);
@@ -1137,8 +1142,61 @@ boolean h2_explosive_blast(long object_index, long effect_index)
 		return FALSE;
 	if (port->marker[0] && object_get_marker_by_name(object_index, port->marker, &marker, 1) > 0)
 		point = marker.matrix.position;
-	effect_new_unattached_from_markers(effect_index, object_index, NULL, 1, names, &point, &forward, 1.0f, 1.0f, NULL, NULL, FALSE);
+	effect_new_unattached_from_markers(effect_index, object_index, NULL, 1, names, &point, &forward, 1.0f, 1.0f, NULL, NULL, TRUE);
 	return TRUE;
+}
+
+/* an explosive's blast damage: Halo 2's own, the area damage of the response that ends it (the fusion coils'
+fusion_coil_explosion), made by h2_vehicles.c as "<the object's tag> blast". Halo 2 deals it at the end of the
+response's delay (damage_destroy_region_permutation, then damage_apply_area_at_marker: an area damage at the
+marker, scale 1). The destroyed effect here was the kit's frag grenade explosion, its damage part the frag's -
+the blast's reach and push a grenade's. NONE: none made (a level made before it) */
+static long h2_explosive_blast_damage(long object_index)
+{
+	struct object_datum *object = object_get(object_index);
+	char const *name = tag_get_name(object->definition_index);
+	char text[256];
+
+	if (!name || HALO_ENV_ONCE("HALO_H2_EXPLOSIVE_BLAST_OLD"))
+		return NONE;
+	snprintf(text, sizeof(text), "%s blast", name);
+	return tag_loaded('jpt!', text);
+}
+
+/* (the game's tick, on every machine) an explosive's end: its destroyed effect with no damage, then its own blast
+damage at its marker. The host deals it; a client's damage is its own player's alone (network_damage.c) */
+static void h2_explosive_destroy(long object_index, struct h2_explosive_port const *port)
+{
+	long blast = h2_explosive_blast_damage(object_index);
+	struct object_datum *object;
+	struct object_marker marker;
+	struct damage_data damage;
+	real_point3d at;
+
+	if (blast == NONE)
+	{
+		object_destroy(object_index);
+		return;
+	}
+	object = object_get(object_index);
+	at = object->object.bounding_sphere_center;
+	if (port->marker[0] && object_get_marker_by_name(object_index, port->marker, &marker, 1) > 0)
+		at = marker.matrix.position;
+	damage_data_new(&damage, blast);
+	damage.owner_player_index = object->object.owner_player_index;
+	damage.owner_object_index = object_index;
+	damage.owner_team_index = object->object.owner_team_index;
+	damage.origin = at;
+	damage.epicenter = at;
+	damage.direction = object->object.up;
+	scenario_location_from_point(&damage.location, &at);
+	effects_port_harmless = TRUE;
+	object_destroy(object_index);
+	effects_port_harmless = FALSE;
+	area_of_effect_cause_damage(&damage, NONE);
+	if (HALO_ENV_ONCE("HALO_H2_HIT_LOG"))
+		platform_log("h2 explosive: %08lx its blast %s at (%.2f %.2f %.2f)", (unsigned long)object_index, tag_get_name(blast),
+			at.x, at.y, at.z);
 }
 
 /* (the game's tick) the explosives' sparks and fuses */
@@ -1186,7 +1244,7 @@ void h2_explosives_tick(void)
 				platform_log("h2 explosive: %08lx blows up", (unsigned long)object_index);
 			h2_explosives.slots[i] = h2_explosives.slots[--h2_explosives.count];
 			object->object.body_vitality = -1.0f;
-			object_destroy(object_index);
+			h2_explosive_destroy(object_index, port);
 		}
 	}
 }
