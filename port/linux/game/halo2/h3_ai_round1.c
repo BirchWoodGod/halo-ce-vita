@@ -872,6 +872,36 @@ H2_ALIGN void h3_ai1_checkpoint(boolean restore)
 
 /* (h3_campaign.c, the level's make) step 1 */
 boolean h3_level_odst(void);
+
+/* ODST's task filter numbers to Halo 3's (ODST adds in combat 5, disengaged 8, has an engineer 10, engineer 36 and
+rifle 38 and moves the rest up - summers-aaron/halo-3-odst ee05873bf1df2ee67cb3359e6e5786027aa913dd
+include/ai/objective_task_filters.h against summers-aaron/halo-3-xbox-360 f0728e3's): ODST's own filters map to
+T1_FILTER_ODST_* past Halo 3's last (46); sighted player is Halo 3's 5, sighted enemy its 6 */
+#define T1_FILTER_ODST_IN_COMBAT 100
+#define T1_FILTER_ODST_DISENGAGED 101
+#define T1_FILTER_ODST_ENGINEER 102
+#define T1_FILTER_ODST_RIFLE 103
+static short t1_odst_filter(short filter)
+{
+	if (filter <= 4)
+		return filter;
+	switch (filter)
+	{
+	case 5: return T1_FILTER_ODST_IN_COMBAT;
+	case 6: return 5;
+	case 7: return 6;
+	case 8: return T1_FILTER_ODST_DISENGAGED;
+	case 9: return 7;
+	case 10: case 36: return T1_FILTER_ODST_ENGINEER;
+	case 37: return 33;
+	case 38: return T1_FILTER_ODST_RIFLE;
+	}
+	if (filter >= 11 && filter <= 35)
+		return (short)(filter - 3);
+	if (filter >= 39 && filter <= 51)
+		return (short)(filter - 5);
+	return filter;
+}
 boolean h3_survival_asked(void);
 H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario)
 {
@@ -1007,6 +1037,8 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 			task->lifetime = h3_cache_read16(cache, e + task_late + 0xA2);
 			task->filter_flags = h3_cache_read16(cache, e + task_late + 0xA4);
 			task->filter = h3_cache_read16(cache, e + task_late + 0xA6);
+			if (odst)
+				task->filter = t1_odst_filter(task->filter);
 			task->capacity_min = h3_cache_read16(cache, e + task_late + 0xA8);
 			task->capacity_max = h3_cache_read16(cache, e + task_late + 0xAA);
 			task->maximum_bodies = h3_cache_read16(cache, e + task_late + 0xAC);
@@ -1193,6 +1225,15 @@ static char const *t1_vehicle_name(struct actor_datum const *actor)
 	return m1_short_name(object_get(parent)->definition_index);
 }
 
+/* (ODST's rifle filter) whether the actor holds a weapon named rifle (else none) */
+static boolean t1_weapon_rifle(struct actor_datum const *actor)
+{
+	struct unit_datum *unit = actor->meta.unit_index != NONE ? (struct unit_datum *)object_try_and_get(actor->meta.unit_index) : NULL;
+	long weapon = unit ? unit_inventory_get_weapon(actor->meta.unit_index, unit->unit.current_weapon_index) : NONE;
+
+	return weapon != NONE && object_try_and_get(weapon) && strstr(m1_short_name(object_get(weapon)->definition_index), "rifle") != NULL;
+}
+
 /* (t1_filter) the character of the actor being placed (computed once an actor) */
 static char t1_char_now[48];
 
@@ -1272,6 +1313,12 @@ static boolean t1_filter_member(struct t1_task const *task, struct actor_datum c
 	case 32: return t1_named(character, "guardian");
 	case 33: return strstr(character, "sniper") != NULL;
 	case 34: return vehicle != NULL;
+	/* (ODST's own; STAND-INs: "in combat" = the engine's status "definite" (5) or better, "disengaged" never,
+	"rifle" = a weapon named rifle (the decomp's ai type name not resolved)) */
+	case T1_FILTER_ODST_IN_COMBAT: return actor->state.combat_status >= 5;
+	case T1_FILTER_ODST_DISENGAGED: return FALSE;
+	case T1_FILTER_ODST_ENGINEER: return t1_named(character, "engineer");
+	case T1_FILTER_ODST_RIFLE: return t1_weapon_rifle(actor);
 	default:
 	{
 		static char const *const kinds[] = { "scorpion", "ghost", "warthog", "spectre", "wraith", "phantom", "pelican", "banshee", "hornet",
