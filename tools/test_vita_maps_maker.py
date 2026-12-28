@@ -61,6 +61,11 @@ int link_register_windows(void) { return 0; }
 int discord_register_desktop_file(void) { return 0; }
 int link_register_desktop_file(void) { return 0; }
 int link_register_query_answer(void) { return 0; }
+#ifdef __APPLE__
+int discord_register_application_valid(void) { return 0; }
+int discord_register_old_json_ours(void) { return 0; }
+int macos_register_discord_scheme(void) { return 0; }
+#endif
 #endif
 
 static int is(char const *name, char const *value)
