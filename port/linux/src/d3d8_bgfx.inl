@@ -5037,12 +5037,14 @@ to another range in the same frame would change what that frame's earlier
 draws read, and the frames after it give the GPU the time to finish with
 the frames still in flight (bgfx keeps up to three) before the slot is
 written again. Slots come in sizes a quarter of a power of two apart
-(bg_pool_class), each size with its list of free slots; a range bigger
-than a page, or one the pages have no room for, gets a buffer of its own as
-before. Off on Metal with an Apple GPU (bg_pool_on); HALO_BGFX_VERTEX_POOL=0
+(bg_pool_class), each size with its list of free slots, and a larger free
+slot is split when a page has no room left; a kept range counts its slot's
+size against the cache's budget, and the pages stop a little past it. A
+range bigger than a page, or one the pages have no room for, gets a buffer
+of its own as before. Off on Metal with an Apple GPU (bg_pool_on); HALO_BGFX_VERTEX_POOL=0
 turns it off anywhere, as before, and 1 on */
 #define BG_POOL_PAGE_VERTICES (128UL * 1024)
-#define BG_POOL_PAGES ((unsigned long)(BG_VERTEX_CACHE_BUDGET / (BG_POOL_PAGE_VERTICES * BG_VERTEX_BYTES)) + 2)
+#define BG_POOL_PAGES ((unsigned long)(BG_VERTEX_CACHE_BUDGET / (BG_POOL_PAGE_VERTICES * BG_VERTEX_BYTES)) + 4)
 #define BG_POOL_FENCE_FRAMES 4
 /* (64 vertices, then four sizes for each power of two up to the page) */
 #define BG_POOL_SMALLEST 64UL
@@ -5119,6 +5121,33 @@ static unsigned long bg_pool_class(unsigned long count, unsigned long *size)
 	return power * 4 + steps;
 }
 
+/* the largest slot size no bigger than count (0 below the smallest), and its
+class */
+static unsigned long bg_pool_floor(unsigned long count, unsigned long *class)
+{
+	unsigned long size, found = bg_pool_class(count, &size);
+
+	if (count < BG_POOL_SMALLEST)
+		return 0;
+	if (size > count)
+	{
+		/* (one size down: the classes' sizes rise in steps) */
+		found--;
+		if (!found)
+			size = BG_POOL_SMALLEST;
+		else if (found % 4 == 0)
+			size = BG_POOL_SMALLEST << (found / 4);
+		else
+		{
+			unsigned long base = BG_POOL_SMALLEST << ((found - 1) / 4);
+
+			size = base + ((found - 1) % 4 + 1) * (base / 4);
+		}
+	}
+	*class = found;
+	return size;
+}
+
 static BOOL bg_pool_push(struct bg_pool_list *list, const struct bg_pool_slot *slot)
 {
 	if (list->count == list->room)
@@ -5134,6 +5163,8 @@ static BOOL bg_pool_push(struct bg_pool_list *list, const struct bg_pool_slot *s
 	list->slots[list->count++] = *slot;
 	return TRUE;
 }
+
+static BOOL bg_pool_split(unsigned long count, struct bg_pool_slot *slot);
 
 /* a slot for count vertices: a free one of its size (or the next sizes up),
 else the room left at a page's end, else a new page; FALSE if none */
@@ -5166,10 +5197,10 @@ static BOOL bg_pool_take(unsigned long count, struct bg_pool_slot *slot)
 		bgfx_dynamic_vertex_buffer_handle_t made;
 
 		if (page >= BG_POOL_PAGES)
-			return FALSE;
+			return bg_pool_split(count, slot);
 		made = bgfx_create_dynamic_vertex_buffer((uint32_t)BG_POOL_PAGE_VERTICES, &bg.layout, BGFX_BUFFER_NONE);
 		if (!BGFX_HANDLE_IS_VALID(made))
-			return FALSE;
+			return bg_pool_split(count, slot);
 		bg_vpool.pages[page] = made;
 		bg_vpool.used[page] = 0;
 		bg_vpool.page_count++;
@@ -5180,6 +5211,33 @@ static BOOL bg_pool_take(unsigned long count, struct bg_pool_slot *slot)
 	slot->freed_frame = 0;
 	bg_vpool.used[page] += size;
 	return TRUE;
+}
+
+/* (no room at the pages' ends: a larger free slot split, its first part
+the range's and the rest free again, as the largest size that fits) */
+static BOOL bg_pool_split(unsigned long count, struct bg_pool_slot *slot)
+{
+	unsigned long size, class = bg_pool_class(count, &size), larger;
+
+	for (larger = class + 1; larger < BG_POOL_CLASSES; larger++)
+	{
+		struct bg_pool_list *list = &bg_vpool.free[larger];
+
+		if (list->count)
+		{
+			struct bg_pool_slot rest = list->slots[--list->count];
+			unsigned long rest_class;
+
+			*slot = rest;
+			slot->size = size;
+			rest.start += size;
+			rest.size = bg_pool_floor(rest.size - size, &rest_class);
+			if (rest.size)
+				bg_pool_push(&bg_vpool.free[rest_class], &rest);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* a slot let go: given out again after BG_POOL_FENCE_FRAMES (bg_pool_frame) */
@@ -5326,11 +5384,32 @@ static void bg_vertex_append(struct bg_vertex_entry *entry)
 	bg.vertex_newest = entry;
 }
 
+/* the bytes a kept range counts against BG_VERTEX_CACHE_BUDGET: its slot's,
+in the pool */
+static unsigned long bg_vertex_entry_bytes(const struct bg_vertex_entry *entry)
+{
+	return (entry->pooled ? entry->slot.size : entry->vertex_count) * BG_VERTEX_BYTES;
+}
+
+/* and a range about to be kept */
+static unsigned long bg_vertex_range_bytes(unsigned long vertex_count)
+{
+	unsigned long size;
+
+	if (bg_pool_on() && vertex_count <= BG_POOL_PAGE_VERTICES)
+	{
+		bg_pool_class(vertex_count, &size);
+		return size * BG_VERTEX_BYTES;
+	}
+	return vertex_count * BG_VERTEX_BYTES;
+}
+
 /* a kept range's buffer let go (earlier draws keep it until the frame is
 done) */
 static void bg_vertex_entry_release(struct bg_vertex_entry *entry)
 {
 	bg_vertex_unlink(entry);
+	bg.vertex_cache_bytes -= bg_vertex_entry_bytes(entry);
 	if (entry->pooled)
 	{
 		bg_pool_give(&entry->slot);
@@ -5348,7 +5427,6 @@ static void bg_vertex_entry_release(struct bg_vertex_entry *entry)
 		bgfx_destroy_vertex_buffer(entry->buffer);
 		entry->buffer = (bgfx_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
 	}
-	bg.vertex_cache_bytes -= entry->vertex_count * BG_VERTEX_BYTES;
 	bg.vertex_kept--;
 	bg.stat_vertex_dropped++;
 	bg.minute_vertex_dropped++;
@@ -5362,7 +5440,9 @@ of the previous two frames' working sets. If those fill the cache, stream
 as before instead of cycling buffers on every pass. */
 static BOOL bg_vertex_cache_room(unsigned long bytes)
 {
-	while (bytes > BG_VERTEX_CACHE_BUDGET - bg.vertex_cache_bytes ||
+	/* (a sum, not a difference: a cache past its budget, a pool slot a
+	little bigger than its range, must not wrap round to room) */
+	while (bg.vertex_cache_bytes + bytes > BG_VERTEX_CACHE_BUDGET ||
 		(!bg.vertex_keep_every && bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM))
 	{
 		struct bg_vertex_entry *oldest = bg.vertex_oldest;
@@ -5682,9 +5762,9 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 	}
 	/* (past the room the oldest ranges make, Halo 3 mode's frame lets go of
 	every range not drawn lately too: bg_vertex_cache_make_room) */
-	if (!BGFX_HANDLE_IS_VALID(entry->dynamic) && !bg_vertex_cache_room(vertex_count * BG_VERTEX_BYTES)
+	if (!BGFX_HANDLE_IS_VALID(entry->dynamic) && !bg_vertex_cache_room(bg_vertex_range_bytes(vertex_count))
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-		&& !(bg_vertex_cache_make_room() && bg_vertex_cache_room(vertex_count * BG_VERTEX_BYTES))
+		&& !(bg_vertex_cache_make_room() && bg_vertex_cache_room(bg_vertex_range_bytes(vertex_count)))
 #endif
 		)
 		return none;
@@ -5732,7 +5812,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		entry->dynamic = bg_vpool.pages[entry->slot.page];
 		bgfx_update_dynamic_vertex_buffer(entry->dynamic, (uint32_t)entry->slot.start, memory);
 		bg_vertex_append(entry);
-		bg.vertex_cache_bytes += vertex_count * BG_VERTEX_BYTES;
+		bg.vertex_cache_bytes += bg_vertex_entry_bytes(entry);
 		bg.vertex_kept++;
 		bg.stat_vertex_made++;
 		bg.minute_vertex_made++;
