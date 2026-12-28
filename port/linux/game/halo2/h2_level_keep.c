@@ -297,6 +297,7 @@ void platform_log(char const *format, ...);
 char const *platform_data_root(void);
 char const *build_identity(void);
 int h2_map_source_headless(void);
+int h2_level_kit_ready(void);
 FILE *h2_files_fopen(char const *path, char const *mode);
 unsigned long long vita_host_time_us(void);
 #ifndef _WIN32
@@ -493,6 +494,10 @@ static void kit_digest(unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE])
 	unsigned long long size = 0;
 
 	memset(digest, 0, H2_LEVEL_KEEP_KEY_SIZE);
+	/* (the first level of a run: the kit made now, as that level's make would
+	make it - or a restarted server's first level would never match) */
+	if (!file && h2_level_kit_ready())
+		file = h2_files_fopen("z:\\halo2\\h2kit.pack", "rb");
 	if (!file)
 		return;
 	fseek(file, 0, SEEK_END);
@@ -846,6 +851,10 @@ void h2_level_keep_put(int game, char const *name, unsigned char const *tags, un
 		return;
 	}
 	keep.key_known = 0;
+	/* (the key again, now the make is done: what it made on the way - the
+	kit, at a run's first level - is as the next take will find it) */
+	if (!key_now(game, name, tags, room, keep.key, keep.key_folder, sizeof(keep.key_folder)))
+		return;
 	if (!writer_begin(&writer))
 		return;
 	h2_level_keep_part(&writer, H2_LEVEL_KEEP_PART('h', 'e', 'a', 'd'), header, 0x800);

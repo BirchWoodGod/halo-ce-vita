@@ -31098,6 +31098,21 @@ boolean h2_level_kit_pack_open(struct scene_pack_info *info, FILE **file)
 	return kit_open(NULL, cache_files_map_directory(), info, file);
 }
 
+/* (a dedicated server's level keep, h2_level_keep.c: the kit is part of a
+kept level's key, so it is made - if it is not there yet - before the key
+is) */
+int h2_level_kit_ready(void)
+{
+	struct scene_pack_info info;
+	FILE *file = NULL;
+
+	if (!h2_level_kit_pack_open(&info, &file))
+		return 0;
+	if (file)
+		fclose(file);
+	return 1;
+}
+
 boolean h2_level_first_start(char const *maps_directory, char const *name)
 {
 	extern int halo_thread_index(void);
