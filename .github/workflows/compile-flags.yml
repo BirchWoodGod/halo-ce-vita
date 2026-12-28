@@ -21,7 +21,7 @@ on:
       - port/*/port.json
       - .github/workflows/compile-flags.yml
   push:
-    branches: [main, birchwood-vita-r7-ci-reg-chupathingy]
+    branches: [main]
     paths:
       - configure.py
       - tools/*.py

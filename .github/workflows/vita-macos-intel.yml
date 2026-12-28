@@ -1,0 +1,65 @@
+name: macOS build (Intel runner)
+
+# build.yml's macos job, step for step, on one of GitHub's Intel Macs: for
+# the days GitHub has no arm64 Mac to give build.yml's own job (it waits 15
+# minutes and is cancelled, "not acquired"). The application is the same
+# universal one. Nothing is uploaded. This file lives on a scratch branch
+# only, never to merge.
+on:
+  push:
+    branches: [birchwood-vita-r7-ci-reg-chupathingy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vita-macos-intel-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_DEBUG: "false"
+  CACHE_RESTORE: "true"
+  CACHE_SAVE: "false"
+  CI_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 1G
+
+jobs:
+  macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    steps:
+      - name: Install the toolchain
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: brew install ninja ccache
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/caches
+        with:
+          name: macos
+          downloads: |
+            build/downloads
+            build/macos/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/android_build.py', 'tools/macos_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Compile flags
+        run: python3 tools/compile_flags.py check
+      - name: Release
+        if: always()
+        run: python3 tools/ci_build.py macos release
+      - name: bgfx shaders
+        run: python3 tools/bgfx_shader_check.py --binary dist/chupathingyce-macos-release/ChupathingyCE.app/Contents/MacOS/chupathingy --out build/bgfx-shaders
+      - name: Package
+        run: tar -C dist -cf chupathingyce-macos-release.tar chupathingyce-macos-release
+      - name: Player files
+        run: python3 tools/package_check.py chupathingyce-macos-release.tar
+      - if: always()
+        name: The compile flags this Mac wrote (if they differ from the baseline)
+        run: |
+          ls build/compile-flags 2> /dev/null || true
+          if [ -f build/compile-flags/macos_cc.txt ]; then diff <(sed 's/[[:space:]]*$//' tools/compile_flags/macos_cc.txt) <(sed 's/[[:space:]]*$//' build/compile-flags/macos_cc.txt) | head -n 60 || true; fi
