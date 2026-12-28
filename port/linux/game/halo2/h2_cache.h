@@ -393,6 +393,10 @@ boolean h2_cache_value_set(
 title update set them (HALO_H2_GAMEPLAY=disc: as the Xbox disc shipped) */
 void h2_xbox_values_apply(
 	struct h2_cache *cache);
+/* (h2_xbox_tags.c) an MCC multiplayer map's words that change play set to
+the Xbox's, which every Halo 2 game plays by */
+void h2_xbox_flags_apply(
+	struct h2_cache *cache);
 
 void h2_cache_io_read_noted(
 	unsigned long bytes,

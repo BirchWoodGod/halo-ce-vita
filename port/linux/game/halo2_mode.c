@@ -3132,6 +3132,8 @@ static unsigned long identity_file_bits(
 	return bits ? bits : 1;
 }
 
+void h2_tag_map_set_other_set(boolean other_set);
+
 /* why the mode refused the last join (halo2_mode_join_refused: the host's
 files are not this machine's, its map is not here), as the player was told;
 "" for none. Halo 3's front ends say it on their game lists (h3_net.c) */
@@ -3161,6 +3163,7 @@ static boolean identity_refused(
 	char const *name;
 	int verdict;
 
+	h2_tag_map_set_other_set(FALSE);
 	/* (an older host's 0: nothing to check, and no file read) */
 	if (!version || !(version >> DELTA_CONTENT_KIND_SHIFT))
 		return FALSE;
@@ -3169,6 +3172,17 @@ static boolean identity_refused(
 	if (!delta_content_refused(verdict))
 		return FALSE;
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
+	/* (Halo 2: the other set of a map measured to play the same - an Xbox
+	host's Lockout on MCC's files, or the reverse -: joined, the game's
+	messages naming tags by name, h2_tag_map.c; the host's level checked
+	once it is loaded, by its digest with its build stamp, h2_net_stamp.c) */
+	if (name && delta_content_other_set_playable(title, version, mine, name))
+	{
+		h2_tag_map_set_other_set(TRUE);
+		platform_log("halo2: joining the game on %s on the other set of its files (%08lx, ours %08lx): measured to play the same",
+			map_name, version, mine);
+		return FALSE;
+	}
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
 		(int)sizeof(message));
 	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);

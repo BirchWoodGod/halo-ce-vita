@@ -360,3 +360,102 @@ H2_ALIGN void h2_xbox_values_apply(
 		platform_log("h2 gameplay: %s: %s: %ld values set, %ld already so, %ld the map's own", name ? name : "",
 			disc ? "the Xbox disc's (halo2.gameplay \"disc\")" : "the Xbox's last title update's", set, already, left);
 }
+
+/* ---------- the Xbox's words where MCC's tags differ in play
+
+A Halo 2 game plays by the Xbox's rules whichever files a machine has, so
+that players on the two sets play together (h2_tag_map.c) and alike. Most
+of what MCC's multiplayer tags change is what is seen and heard; these are
+the words that change play, measured on the twelve maps the Xbox shipped
+(each MCC tag against the Xbox's, field by field), each set on an MCC map
+to the Xbox's as it is opened:
+- the ball must be picked up (weap 0x12C bit 7), as the Xbox's;
+- the sniper rifle and the beam rifle have their integrated night vision
+  (bit 14), as the Xbox's;
+- the active camouflage powerup has no collision model (hlmt 0x08), as the
+  Xbox's (MCC gives it one: shots and grenades meet it);
+- the stationary gun's damage section does not force it to lose its
+  vitality ("forces object to lose vitality", instant response flags bit
+  25, hlmt new damage info 0x60 > damage sections 0xBC > instant responses
+  0x0C, flags at 0x04), as the Xbox's.
+HALO_H2_MCC_FLAGS=1 keeps MCC's own. */
+
+struct h2x_flags
+{
+	unsigned long group_tag;
+	char const *tag;
+	unsigned short offset;
+	unsigned long set, clear;
+};
+
+static struct h2x_flags const h2x_flags[] =
+{
+	{ 'weap', "objects\\weapons\\multiplayer\\ball\\ball", 0x12C, 1UL << 7, 0 },
+	{ 'weap', "objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle", 0x12C, 1UL << 14, 0 },
+	{ 'weap', "objects\\weapons\\rifle\\beam_rifle\\beam_rifle", 0x12C, 1UL << 14, 0 },
+};
+
+static long h2x_flags_said = 0;
+
+static long h2x_flags_word(struct h2_cache *cache, unsigned long address, unsigned long set, unsigned long clear)
+{
+	unsigned long now = h2_cache_read32(cache, address), after = (now | set) & ~clear;
+
+	return after != now && h2_cache_value_set(cache, address, after) ? 1 : 0;
+}
+
+H2_ALIGN void h2_xbox_flags_apply(
+	struct h2_cache *cache)
+{
+	char const *scenario = h2_cache_scenario_path(cache), *name = h2_cache_name(cache);
+	long k, set = 0, index;
+	unsigned long address;
+
+	if (!h2_cache_is_mcc(cache) || (getenv("HALO_H2_MCC_FLAGS") && atoi(getenv("HALO_H2_MCC_FLAGS"))))
+		return;
+	if (!(name && !strcmp(name, "shared")) && !(scenario && strstr(scenario, "\\multi\\")))
+		return;
+	for (k = 0; k < H2X_COUNT(h2x_flags); k++)
+	{
+		index = h2_cache_tag_find(cache, h2x_flags[k].group_tag, h2x_flags[k].tag);
+		address = index != NONE ? h2_cache_tag_own_address(cache, index) : 0;
+		if (address)
+			set += h2x_flags_word(cache, address + h2x_flags[k].offset, h2x_flags[k].set, h2x_flags[k].clear);
+	}
+	/* (the active camouflage's collision model: none) */
+	index = h2_cache_tag_find(cache, 'hlmt', "objects\\powerups\\active_camouflage\\active_camouflage");
+	address = index != NONE ? h2_cache_tag_own_address(cache, index) : 0;
+	if (address && h2_cache_read32(cache, address + 0x0C) != 0xFFFFFFFFUL &&
+		h2_cache_value_set(cache, address + 0x0C, 0xFFFFFFFFUL))
+	{
+		set++;
+	}
+	/* (the stationary gun's instant responses) */
+	index = h2_cache_tag_find(cache, 'hlmt', "objects\\vehicles\\h_turret_ap\\h_turret_ap");
+	address = index != NONE ? h2_cache_tag_own_address(cache, index) : 0;
+	if (address)
+	{
+		long info_count, section_count, response_count, i, j, r;
+		unsigned long infos, sections, responses;
+
+		if (h2_cache_block(cache, address + 0x60, 0xF8, &info_count, &infos))
+		{
+			for (i = 0; i < info_count; i++)
+			{
+				if (!h2_cache_block(cache, infos + 0xF8 * (unsigned long)i + 0xBC, 0x38, &section_count, &sections))
+					continue;
+				for (j = 0; j < section_count; j++)
+				{
+					if (!h2_cache_block(cache, sections + 0x38 * (unsigned long)j + 0x0C, 0x50, &response_count, &responses))
+						continue;
+					for (r = 0; r < response_count; r++)
+						set += h2x_flags_word(cache, responses + 0x50 * (unsigned long)r + 0x04, 0, 1UL << 25);
+				}
+			}
+		}
+	}
+	/* (MCC's shared map, opened again and again, says it once) */
+	if (set && !(name && !strcmp(name, "shared") && h2x_flags_said++))
+		platform_log("h2 gameplay: %s: %ld words set to the Xbox's (its ball, scopes' night vision, camouflage, stationary gun)",
+			name ? name : "", set);
+}

@@ -14,6 +14,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta_titles.h"
 
 #include <stdio.h>
+#include <string.h>
+
+/* Halo 2's maps whose Xbox and MCC files were measured to play the same (the
+twelve on the Xbox's disc): the structure's collision byte for byte, every
+netgame placement, and the weapons', projectiles', damage's, vehicles' and
+players' numbers once the Xbox's last title update is applied. The rest
+(MCC's other maps, which the Xbox never had) keep the exact-files check */
+static const char *const delta_content_halo2_measured[] =
+{
+	"ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron",
+	"foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar",
+};
 
 unsigned long delta_content_identity(unsigned long kind, unsigned long map_bits, unsigned long shared_bits)
 {
@@ -46,6 +58,30 @@ int delta_content_refused(int verdict)
 {
 	return verdict == DELTA_CONTENT_OTHER_FILES || verdict == DELTA_CONTENT_OTHER_MAP ||
 		verdict == DELTA_CONTENT_OTHER_SHARED;
+}
+
+int delta_content_other_set_playable(int title, unsigned long host, unsigned long mine, const char *map_file)
+{
+	unsigned long host_kind = (host & 0xFFFFFFFFul) >> DELTA_CONTENT_KIND_SHIFT;
+	unsigned long mine_kind = (mine & 0xFFFFFFFFul) >> DELTA_CONTENT_KIND_SHIFT;
+	size_t i;
+
+	if (titles_known(title) != TITLE_HALO2 || delta_content_check(title, host, mine) != DELTA_CONTENT_OTHER_FILES ||
+		!map_file)
+	{
+		return 0;
+	}
+	if (!((host_kind == DELTA_CONTENT_KIND_XBOX && mine_kind == DELTA_CONTENT_KIND_MCC) ||
+		(host_kind == DELTA_CONTENT_KIND_MCC && mine_kind == DELTA_CONTENT_KIND_XBOX)))
+	{
+		return 0;
+	}
+	for (i = 0; i < sizeof(delta_content_halo2_measured) / sizeof(delta_content_halo2_measured[0]); i++)
+	{
+		if (!strcmp(map_file, delta_content_halo2_measured[i]))
+			return 1;
+	}
+	return 0;
 }
 
 /* the files a kind names, as said to the player: the host's ("This server

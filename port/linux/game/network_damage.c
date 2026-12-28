@@ -384,6 +384,9 @@ struct distributed_damage_event
 typedef char distributed_damage_event_size_assert[sizeof(struct distributed_damage_event) == 0x6C ? 1 : -1];
 typedef char distributed_damage_event_damage_offset_assert[
 	offsetof(struct distributed_damage_event, damage) == 8 ? 1 : -1];
+/* (the damage's definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+typedef char distributed_damage_event_definition_offset_assert[offsetof(struct distributed_damage_event, damage) +
+	offsetof(struct distributed_damage, definition_index) == H2_TAG_MAP_DAMAGE_EVENT_DEFINITION ? 1 : -1];
 
 struct distributed_hit_report
 {
@@ -405,6 +408,8 @@ struct distributed_hit_report
 typedef char distributed_hit_report_size_assert[sizeof(struct distributed_hit_report) == 0x6C ? 1 : -1];
 typedef char distributed_hit_report_host_time_offset_assert[
 	offsetof(struct distributed_hit_report, host_time) == 0x68 ? 1 : -1];
+typedef char distributed_hit_report_definition_offset_assert[offsetof(struct distributed_hit_report, damage) +
+	offsetof(struct distributed_damage, definition_index) == H2_TAG_MAP_HIT_REPORT_DEFINITION ? 1 : -1];
 
 struct distributed_damage_event_message
 {

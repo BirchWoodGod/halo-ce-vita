@@ -525,6 +525,10 @@ struct props_network_swing_state
 typedef char props_network_swing_state_size_assert[
 	sizeof(struct props_network_swing_state) == sizeof(struct props_network_state) &&
 	offsetof(struct props_network_swing_state, flags) == offsetof(struct props_network_state, flags) ? 1 : -1];
+/* (its definition goes as its tag's key: h2_tag_map.c) */
+typedef char props_network_state_definition_offset_assert[
+	offsetof(struct props_network_state, definition_index) == H2_TAG_MAP_PROPS_STATE_DEFINITION &&
+	offsetof(struct props_network_swing_state, definition_index) == H2_TAG_MAP_PROPS_STATE_DEFINITION ? 1 : -1];
 
 struct props_network_message
 {
