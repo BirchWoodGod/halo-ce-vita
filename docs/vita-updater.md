@@ -1,0 +1,438 @@
+# The Vita app's updater
+
+Warthog for the Vita can look for a new version, download it, check it and
+start it, without VitaShell. This page has the formats, the steps of a
+release, and what happens when something goes wrong.
+
+Code: `port/vita/update/` (the core, no Vita in it), `port/vita/host/vita_update.c`
+(the Vita's files, network and screens), `port/vita/host/vita_update_https.c`
+(HTTPS). Tools: `tools/vita_update_sign.py`, `tools/vita_update_feed.py`,
+`tools/test_vita_update.py`.
+
+## What the player sees
+
+- **Settings > Network Setup > Updates** has four rows:
+  - CHECK FOR UPDATES: on or off (`update.auto`). On: one check each time
+    Warthog starts.
+  - CHANNEL: STABLE, BETA or NIGHTLY (`update.channel`). Stable is the
+    default; the other two are for players who ask for them.
+  - CHECK NOW: asks the server now.
+  - INSTALL UPDATE: shown when a newer version was found. It downloads in the
+    background and shows how far it is. The new version starts the next time
+    Warthog is opened.
+- When a check found an update, the next start asks before the game loads:
+  update now, not now, or stop checking. "Update" downloads it with a progress
+  bar and restarts into it. "Not now" is remembered for that version: the
+  start does not ask again, and the row in the settings still offers it.
+- If a new version does not start, Warthog goes back to the one before and
+  says so at the next start.
+
+Nothing is downloaded without the player saying so. With no network, a check
+ends quietly.
+
+## Settings (config.toml)
+
+| Setting | Default | What |
+| --- | --- | --- |
+| `update.auto` | `true` | one check at each start |
+| `update.channel` | `"stable"` | `"stable"`, `"beta"` or `"nightly"` |
+| `update.repository` | `"ChupathingyCE/halo-ce-vita"` | the GitHub repository, owner/name |
+| `update.api` | `"https://api.github.com"` | where the release list is asked for |
+| `update.downloads` | `""` | where a release's files are; empty: the repository's releases on GitHub |
+
+Only `https://` addresses are taken. A test build (below) also takes `http://`.
+
+**Where the updates come from is a setting, not part of the build.**
+`ChupathingyCE/halo-ce-vita` is only the default, a placeholder until the
+beta's repository exists. To point an installed app at another repository,
+with no rebuild, either:
+
+- edit `ux0:data/warthog-vita/config.toml` on the card:
+
+  ```toml
+  [update]
+  repository = "owner/name"
+  channel = "beta"
+  ```
+
+- or put the same in `ux0:data/warthog-vita/env.txt`, which wins over
+  config.toml: `HALO_UPDATE_REPOSITORY=owner/name`, `HALO_UPDATE_CHANNEL=beta`
+  (and `HALO_UPDATE_API`, `HALO_UPDATE_DOWNLOADS`, `HALO_UPDATE_AUTO`).
+
+To change the default itself, it is one line: `update.repository` in
+`port/vita/overrides/port/linux/src/port_config.c`. Whatever the repository,
+an update is taken only when its list is signed with the key the app was built
+with.
+
+## Channels and tags
+
+There are three channels, steadiest first:
+
+| Channel | Release tag | On GitHub | Who gets it |
+| --- | --- | --- | --- |
+| stable | `vita-b<build>` | a release | everyone (the default) |
+| beta | `vita-b<build>-beta` | a prerelease | players on beta or nightly |
+| nightly | `vita-b<build>-nightly` | a prerelease | players on nightly |
+
+A build on stable never takes a beta or a nightly. Beta takes a beta or a
+stable release. Nightly takes any. Whichever channel, only a release with a
+higher build than the running program is an update, so going back to a
+steadier channel waits for its next release that is newer.
+
+The tag says the channel (its ending) and the build (the number after the last
+`b`), so the one answer of the release list decides which release is the
+update. The list of files says its channel too (`channel`), and a list that
+says a less steady channel than the player's is not taken, whatever its tag.
+
+## The feed
+
+The updater reads GitHub's Releases API:
+
+- stable: `GET <api>/repos/<repository>/releases/latest` (GitHub leaves
+  prereleases and drafts out)
+- beta, nightly: `GET <api>/repos/<repository>/releases?per_page=8`, the
+  newest releases of every kind
+
+From the answer it takes, of the releases that are published (not a draft),
+have an asset named `warthog-vita-update.json` and are of the player's channel
+or a steadier one (a stable one never a prerelease), the one of the highest
+build. It reads the release's `tag_name` and that asset's `id`.
+
+Being light on the server:
+
+- One request per check. A check runs once per launch, plus when the player
+  presses CHECK NOW.
+- The request carries the last answer's `ETag` (`If-None-Match`). GitHub
+  answers `304` when nothing changed.
+- The list of files and its signature are fetched only when the release's tag
+  or the list asset's id is one the card has not seen: two more small requests,
+  once per release.
+- `403` or `429`: nothing is asked again before the time the server names
+  (`Retry-After`, else `X-RateLimit-Reset`, else one hour; never more than a
+  day). CHECK NOW waits too.
+- No request is tried again in a loop. A failed check waits for the next
+  launch.
+
+## A release's assets
+
+The files of a release, as `tools/vita_update_sign.py make` writes them:
+
+| Asset | What |
+| --- | --- |
+| `warthog-vita-update.json` | the list of the update's files |
+| `warthog-vita-update.json.sig` | the list's signature: 128 hex digits and a line feed |
+| `warthog-vita-b<build>-eboot.bin` | the program |
+| `warthog-vita-b<build>-shaders.pak` | the shipped shader programs |
+| (`warthog.vpk`) | for a first install with VitaShell; the updater does not use it |
+
+Files are downloaded from `<downloads>/<tag>/<asset>`.
+
+### The list
+
+```json
+{
+  "format": "warthog-vita-update 1",
+  "app": "WRTV00001",
+  "channel": "stable",
+  "version": "0.9.3 (build 13)",
+  "build": 13,
+  "tag": "vita-b13",
+  "minimum_updater": 1,
+  "files": [
+    {"name": "eboot.bin", "asset": "warthog-vita-b13-eboot.bin", "size": 14432403, "sha256": "<64 hex digits>"},
+    {"name": "shaders.pak", "asset": "warthog-vita-b13-shaders.pak", "size": 1038248, "sha256": "<64 hex digits>"}
+  ]
+}
+```
+
+- `app`: the title ID the update is for. Another app's list is refused.
+- `channel`: `stable`, `beta` or `nightly`, as the release's tag says.
+- `build`: the order of versions. An update is a list whose build is higher
+  than the running program's (`configure.py --vita-build-number`). **It must be
+  the number the eboot.bin was built with**; a program that says another
+  number never passes its trial and is put back.
+- `version`: what the player is shown.
+- `tag`: the release the files are on.
+- `minimum_updater`: the lowest updater version that may install this (now
+  1, `VITA_UPDATE_UPDATER_VERSION`). A list asking for more tells the player to
+  install the VPK.
+- `save_format` (may be left out): the format of the saves the version
+  writes. See "Saves" below.
+- `files`: each file's name in the app, its asset, its size and its SHA-256.
+  A name is letters, digits, `.`, `_` and `-`, with no folder. `eboot.bin` must
+  be there. Other files are the app's own data files that the program reads by
+  name (`shaders.pak`); a file a list leaves out is read from the installed
+  app.
+
+Unknown keys are passed over, so a later list can add to this.
+
+### The signature
+
+`warthog-vita-update.json.sig` is the Ed25519 signature of the list's exact
+bytes, by the release key. It is checked by the game's own
+`port/linux/src/update_signature.c` (Monocypher), with the keys in
+`port/vita/include/halo_port_update_keys.h`. This is the game's convention
+for a release's `updates.json` and `updates.json.sig`.
+
+Every file is checked against the list's size and SHA-256 (the game's
+`content_sha256.c`) after its download, and again when its slot is first
+started.
+
+## Keys
+
+- **The release key** is the maintainer's. Its private half is never in a
+  repository. Until its public half is in `halo_port_update_keys.h`, that
+  header's release key is all zero, and a build with no key never updates
+  itself (Updates says so).
+- **The test key** in the same header is compiled only with
+  `configure.py --vita-update-test`. `port/vita/build.py` refuses that option
+  for the release's title ID (`WRTV00001`). A build made without it does not
+  contain the test key at all.
+
+### Making the release key (once)
+
+On the maintainer's own PC, outside any repository:
+
+```sh
+python3 tools/vita_update_sign.py keygen ~/keys/warthog-vita-release.pem
+```
+
+It refuses to write over a key, and refuses a path inside a repository. It
+prints the public half as the lines for `halo_port_update_keys.h`. Put them in
+place of the zero bytes under "the release key", and commit the header. Keep
+the `.pem` private, with a copy somewhere safe: a lost key means the next
+update has to be installed with VitaShell.
+
+`python3 tools/vita_update_sign.py public KEY.pem` prints the public half
+again.
+
+### Signing a release
+
+1. Build with the next build number:
+   `configure.py --console-port port/vita --release --vita-build-number 13`,
+   then `ninja vita`.
+2. Make the assets:
+
+   ```sh
+   python3 tools/vita_update_sign.py make --key ~/keys/warthog-vita-release.pem \
+       --out release-b13 --app WRTV00001 --build 13 --version "0.9.3 (build 13)" \
+       --channel stable \
+       build/vita/eboot.bin build/vita/app0/shaders.pak
+   ```
+
+   It names the tag: `vita-b13`. With `--channel beta` or `--channel nightly`
+   the tag is `vita-b13-beta` or `vita-b13-nightly`, and the release is
+   published as a prerelease.
+3. Check them: `python3 tools/vita_update_sign.py verify --public <the key's 64 hex digits> release-b13`.
+4. Create the GitHub release with that tag and upload
+   everything in `release-b13`, plus `warthog.vpk`. Upload the list last: an
+   app that sees the list expects the files to be there.
+
+A list uploaded again to the same release is fetched again (its asset id
+changes).
+
+## On the card
+
+Everything the updater writes is in two folders.
+
+The update folder, `ux0:data/warthog-vita/update/` (in the app's data folder;
+`warthog-vita-dev` for a dev build):
+
+| Path | What |
+| --- | --- |
+| `journal.a`, `journal.b` | the journal, written in turn |
+| `feed.txt` | the last answer's ETag, the release seen, a wait the server asked for, a declined build |
+| `offer.json`, `offer.json.sig` | the newest release's list, as downloaded |
+| `boot.log` | the last hand-over's lines (the log is opened by the program handed over to) |
+
+The slot folder, `ux0:app/<title ID>/update/` (in the app's own folder, the
+only place the system starts a program from):
+
+| Path | What |
+| --- | --- |
+| `a/`, `b/` | the two slots: an update's files; `<name>.part` while one downloads |
+
+The installed app's own files (`eboot.bin`, `shaders.pak`, `sce_sys/`) are
+never written. Neither is anything else: the core builds every path from one
+of the two folders, a slot's letter and a name with no folder in it
+(`update_path`), and the Vita's file functions refuse any path outside the two
+folders a second time (`inside`). The maps, the made levels (`vitamaps`) and
+the saves cannot be named.
+
+Deleting both `update` folders puts the app back to what the VPK installed. A
+VPK installed with VitaShell replaces the app's folder, the slot folder with
+it; the journal then names files that are gone, and the installed program
+simply goes on.
+
+## Saves
+
+The updater never writes, moves or deletes anything under `saves/`, as it
+never does under the maps' or the made levels' folders: it has no way to name
+them.
+
+One step reads the saves. When a version changes a save format, its build is
+made with a higher `configure.py --vita-save-format N` and its list says
+`"save_format": N` (`vita_update_sign.py make --save-format N`). Before such
+a version is started for the first time, the installed program copies the
+whole `saves/` folder to a new folder beside it:
+
+    ux0:data/warthog-vita/saves-backup-YYYYMMDD-b<the build that wrote them>/
+
+- The copy is made before the journal write that makes the new version the
+  one that starts.
+- It never writes into a folder that exists: a second copy on the same day
+  from the same build is `...-2`, up to `-9`.
+- The card's free space is checked first (the saves' size and 4 MB).
+- Every file is read back and compared with the one it was copied from.
+- If the copy cannot be made, the update is not installed. The player is
+  told why ("The memory card is full: a copy of your saves needs N MB
+  free..."), the old version goes on, and the update can be taken again from
+  the Updates rows once there is room.
+
+The migration path: the new version reads and converts `saves/` as it finds
+it; the saves as the old version wrote them stay in the backup folder,
+untouched by every later version. If the new version is put back, nothing is
+restored by itself (the old version may or may not read what the new one
+wrote): the notice says where the backup is, and copying its contents over
+`saves/` with VitaShell brings the old saves back. A backup folder is the
+player's to delete.
+
+`saves/` also holds the maps' cache files, so the copy can be large.
+
+## How a version starts
+
+The installed `eboot.bin` always starts first. Before anything else it reads
+the journal (`vita_update_boot`):
+
+1. A slot that is downloaded and checked ("ready"), with a higher build than
+   this program: every file is hashed again, and one journal write makes it
+   the slot that starts, on trial. This is the swap: nothing is moved or
+   written over.
+2. The slot that starts, if its build is higher than this program's: its
+   `eboot.bin` is started in this program's place (`sceAppMgrLoadExec`).
+3. Otherwise this program goes on.
+
+The slot's program reads the same journal, sees it is the one that starts, and
+goes on. It reads its own files (`shaders.pak`) from its slot.
+
+A version on trial is kept once it has drawn 300 frames (`vita_update_boot_ok`).
+Each start on trial is counted first. After two starts in a row that never got
+that far, the installed program marks the build as bad, goes back to the slot
+before (or to itself), and tells the player. A bad build is remembered and not
+offered again by itself; CHECK NOW can.
+
+### A crash report for a version that was put back (not built)
+
+The game already has a crash dump service: `HALO_DUMP_URL`, the address the
+desktop's `port/linux/src/posix_crash.c` posts a report to when
+`crash_reports.upload` allows it. The Vita's build leaves that unit out and
+has no uploader. When a version is put back, the installed program knows the
+build that failed (`rolled_back_build`), and the failed run's log is still on
+the card (`halo-prev.log`, and `stabbed.txt` when the game halted). An opt-in
+report would be: on the notice that the version was put back, a second
+question ("Send a report about it?"), and on yes one POST of those two files
+and the build number to the dump service, over the consoles' HTTPS client
+(`console_https_request`, to a host that client pins). That needs the dump
+service to take a report from a console (its form, its host among the pinned
+ones) and a setting for the choice, so it is a follow-up, not part of this.
+
+The next update goes into the other slot, so the version before stays to go
+back to. A VPK installed over the app with a build as high as the slot's
+makes the slots unused.
+
+### The journal
+
+Two files, each a full copy of the state with a sequence number and a SHA-256
+sum, written in turn. A reader takes the newer one that is whole. A write cut
+off by a power loss leaves a file that fails its sum, and the other file is
+the state before the step.
+
+State: the slot that starts (and whether it is confirmed, and its trial
+starts), the slot to go back to, the slot being filled (and whether it is
+ready, and which list it is filled from), a bad build, the build that last
+started well, and each slot's build, version and files (name, size, SHA-256).
+
+### What happens when the power or the Wi-Fi goes
+
+| When | What is on the card | What the next start does |
+| --- | --- | --- |
+| during a check | nothing new, or `feed.txt`/`offer.json` half written | the old program starts; a half-written offer fails its signature and is fetched again |
+| during a download | the slot's `.part` file up to the cut | the old program starts; the next download asks for the rest (`Range`), and the whole file is hashed before it counts |
+| after the last file, before "ready" is written | the slot's files, journal says "filling" | the old program starts; the next download finds every file there, checks them, writes "ready" |
+| "ready" written | a whole, checked slot | the swap, as above |
+| during the swap's hashing, before its journal write | as before | the old program starts next time and does the swap again |
+| during the copy of the saves (a version with a new save format) | part of a `saves-backup-...` folder; the journal as before | the old program starts next time and makes the copy again, in a folder of the next name; the part copy stays until the player deletes it |
+| during the swap's journal write | one journal file torn, the other says "ready" | as the line above |
+| after the swap's journal write (the commit) | journal says the slot starts, on trial | the new program starts, counted as a trial start |
+| the new program dies before it has drawn 300 frames | trial starts 1, then 2 | started again once; then put back, marked bad |
+| during the journal write that puts a version back | one file torn, the other says "on trial, 2 starts" | put back again |
+| a slot's file lost or changed in size later | - | the installed program sees it before it hands over, and goes back |
+| both journal files lost | the slots' files, no journal | the installed program starts; an update can be taken again |
+
+In every row the app that starts is whole: the installed one, or a slot whose
+every file matched its signed list.
+
+## What a Vita app can replace of itself
+
+- A homebrew app runs from `ux0:app/<title ID>/`, which it sees as `app0:`,
+  read-only. To write there it uses the card's own name for the folder
+  (`ux0:app/<title ID>/...`), which the system allows only to an app whose
+  eboot.bin is not made "safe". **Warthog's eboot.bin is made safe today
+  (`vita-make-fself -s`). A build that updates itself has to be made with
+  `configure.py --vita-unsafe`**; VitaShell then asks before it installs the
+  VPK ("this homebrew has extended permissions"). A safe build finds it cannot
+  make the slot folder and says "This copy of Warthog cannot update itself.
+  Install the new VPK with VitaShell."
+- Replacing `eboot.bin` in place has no safe order: the Vita's file system
+  has no rename onto an existing file, so there is a moment with no eboot.bin,
+  and a power cut then leaves an app that cannot start. So the installed files
+  are never replaced. The update is written beside them, in the slot folder,
+  and the installed eboot.bin hands over to the slot's with
+  `sceAppMgrLoadExec("app0:update/<slot>/eboot.bin")`, the call RetroArch's
+  Vita port uses to start its cores from its own folder. The system starts
+  programs only from the app's folder: a slot in the data folder is refused
+  (Vita3K answers `0x8080201e`, SCE_APPMGR_ERROR_INVALID_SELF_PATH, and so,
+  as far as is known, does a Vita).
+- `sce_sys` (the bubble's icon, the LiveArea, `param.sfo`) is not updated: the
+  system reads it from the installed app, and only a VPK install changes it.
+  The version the LiveArea shows stays the installed VPK's.
+- Each start through a slot loads two programs (the installed one, then the
+  slot's), so it takes one eboot's load time longer. Installing the newest
+  VPK now and then brings that back.
+
+**Proven in Vita3K:** the hand-over (`sceAppMgrLoadExec` of
+`app0:update/<slot>/eboot.bin`, and back to `app0:eboot.bin`), the slot's own
+`shaders.pak` read from its slot, every step in the table above, and the
+question, progress and notice screens.
+**Only a real Vita can prove:** that an unsafe build may write
+`ux0:app/<title ID>/update/` and a safe one may not (Vita3K lets both); that
+the system starts the slot's eboot.bin (the same call, on the device); how
+long the second load takes; that `sceIoSyncByFd` puts the journal on the card
+before the next step; the real network (the TLS handshake with GitHub's
+hosts, their redirects, the download's speed, `Range` from GitHub's file
+host).
+
+## Tests
+
+- `python3 -m pytest tools/test_vita_update.py`: the core as 64-bit and
+  32-bit programs on a PC, against `tools/vita_update_feed.py` on 127.0.0.1.
+  It makes its own key for the run. Every test hashes the card's map, made
+  level and save folders before and after, and checks that no path the core
+  handed its port was outside the update folder.
+- `tools/vita_update_feed.py DIR [PORT]` stands in for the Releases API and
+  the downloads, with switches (`DIR/state.json`) to cut a download, change a
+  byte, break the signature, answer 403, ignore `Range`, redirect, answer
+  chunked, or not answer at all. It logs every request.
+- A Vita test build: `configure.py ... --vita-update-test --vita-build-number N`.
+  It takes the test key and `http://` addresses, and env.txt's
+  `HALO_UPDATE_API`, `HALO_UPDATE_REPOSITORY`, `HALO_UPDATE_TEST_DIE=<step>[:n]`
+  (ends the app at a step: `boot-before-commit`, `boot-after-commit`,
+  `download-before-file`, `download-after-file`, `download-before-ready`),
+  `HALO_UPDATE_TEST_NO_OK=1`, `HALO_UPDATE_TEST_ANSWER=yes|no|never|later`,
+  `HALO_UPDATE_TEST_INSTALL=1`, `HALO_UPDATE_TEST_MANUAL=1` and
+  `HALO_UPDATE_TEST_FREE_MB`.
+- The tests' own hashes cover `saves/` with the maps and the made levels; the
+  saves' copy is checked byte for byte against `saves/`, and every path it
+  writes must be inside its own `saves-backup-...` folder.
+
+No test asks github.com.
