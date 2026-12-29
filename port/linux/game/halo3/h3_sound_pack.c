@@ -679,7 +679,7 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 {
 	FILE *platform_host_fopen(const char *path, const char *mode);
 	long gestalt = h3_cache_find_tag(cache, 'ugh!', NULL), count = 0, gathered, k, made = 0, failed = 0, shared_count = 0;
-	long old_count = 0, added_count = 0, merged_count = 0, shared_named = 0;
+	long old_count = 0, added_count = 0, merged_count = 0;
 	unsigned long class_bytes[64], class_frames[64], class_count[64], read_failed = 0, own_bytes = 0, added_bytes = 0;
 	unsigned long data_bytes = 0, xma_bytes = 0, frames = 0, map_size = 0, map_check = 0, shared_size = 0, shared_check = 0;
 	unsigned long data_offset, footer[PACK_FOOTER_WORDS];
@@ -933,7 +933,6 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 		goto done;
 	}
 	/* (the shared pack: the old one's entries and the ones this level adds; unchanged when it adds none) */
-	shared_named = shared_count;
 	if (added_count)
 	{
 		if (!(merged = calloc((size_t)(old_count + added_count), sizeof(*merged))))
@@ -984,7 +983,7 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 		"sound_seconds_44k %.0f\nsound_shared %lu %08lx\nsound_read_failed %lu\nsound_own_kb %lu\nsound_in_shared %ld\n"
 		"sound_shared_added %ld %lu\nsound_shared_entries %ld\nsound_make_seconds %.1f\nsound_decode %.1f s for %.0f s of sound (%d threads)\n",
 		(int)H3_SOUND_PACK_VERSION, count, made, failed, count - gathered, (data_offset + data_bytes + PACK_FOOTER_BYTES) / 1024,
-		xma_bytes / 1024, (double)frames / 44100.0, shared_size, shared_check, read_failed, own_bytes / 1024, shared_named,
+		xma_bytes / 1024, (double)frames / 44100.0, shared_size, shared_check, read_failed, own_bytes / 1024, shared_count,
 		added_count, added_bytes / 1024, merged_count, (double)(vita_host_time_us() - started) / 1e6, (double)decode_us / 1e6,
 		(double)decoded_frames / 44100.0, threads);
 	for (k = 0; k < 64; k++)

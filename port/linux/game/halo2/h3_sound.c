@@ -382,8 +382,7 @@ static void sound_pack_write(char const *map_name, char const *path, char const 
 			sizeof(why));
 	else
 		snprintf(why, sizeof(why), "the level's map cannot be opened (%s)", open_why);
-	platform_log("h3 sound: %s: the sound pack %s%s%s", map_name, made ? "written to " : "not written: ", made ? path : why,
-		made ? "" : "");
+	platform_log("h3 sound: %s: the sound pack %s%s", map_name, made ? "written to " : "not written: ", made ? path : why);
 	if (result_path && *result_path && (file = platform_host_fopen(result_path, "w")) != NULL)
 	{
 		fprintf(file, "made %d\nwhy %s\nlevel %s\n%s", made ? 1 : 0, made ? "" : why, map_name, made ? summary : "");
