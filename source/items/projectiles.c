@@ -1667,7 +1667,7 @@ static void projectile_collision(
 	else
 	{
 		response = material_response->default_response;
-		effect_definition_index = material_response->default_effect.index;
+		effect_definition_index = material_response->default_effect.index; HALO2({ extern boolean h3_level_direct_loaded(void); extern long h3_impact_effect(long projectile_definition_index, long material_index, long chosen); /* port: on a Halo 3 level, Halo 3's impact effect for the very surface's material, not its type's alone (port/linux/game/halo3/h3_impact_effects.c); a bounce's and sticking's are the type's */ if (h3_level_direct_loaded() && collision->type == _collision_result_structure && response != _projectile_material_response_reflect && response != _projectile_material_response_attach) effect_definition_index = h3_impact_effect(projectile->definition_index, collision->material_index, effect_definition_index); })
 	}
 
 	if (collision->type == _collision_result_structure &&
@@ -1814,6 +1814,7 @@ static void projectile_collision(
 		for (marker_index = 0; marker_index < NUMBER_OF_EFFECT_MARKERS; marker_index++)
 			marker_points[marker_index] = collision->point;
 
+		HALO2({ extern void h3_spec_impact_log(long projectile_index, short collision_type, short material_type, short response, boolean potential, long effect_index, real impact_velocity, real_point3d const *point); /* port: a test's log of each hit's response and effect, HALO_H3_IMPACT_LOG=1 (h3_spec_weapons.c) */ h3_spec_impact_log(projectile_index, collision->type, material_type, response, effect_definition_index != material_response->default_effect.index || response != material_response->default_response, effect_definition_index, impact_velocity, &collision->point); })
 		if (impact_velocity > 1.0f / 120.0f)
 		{
 			projectile_effect_new(
@@ -1823,7 +1824,7 @@ static void projectile_collision(
 				marker_points,
 				marker_forwards,
 				effect_scale,
-				material_effect_scale);
+				material_effect_scale); HALO2({ extern boolean h3_level_direct_loaded(void); extern long h3_impact_second_effect(long projectile_definition_index, long material_index); /* port: on a Halo 3 level, the weapon's own impact effect with the material's - its material effects line's second effect (port/linux/game/halo3/h3_impact_effects.c) */ if (h3_level_direct_loaded() && collision->type == _collision_result_structure && response != _projectile_material_response_reflect && response != _projectile_material_response_attach) { long h3_second = h3_impact_second_effect(projectile->definition_index, collision->material_index); if (h3_second != NONE) projectile_effect_new(projectile_index, h3_second, collision, marker_points, marker_forwards, effect_scale, material_effect_scale); } })
 		}
 		HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_projectile_hit(long, struct collision_result const *, short); /* port: a Halo 3 round's hit plays its own projectile's material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded() && impact_velocity > 1.0f / 120.0f) h3_sound1_projectile_hit(projectile_index, collision, response); })
 
