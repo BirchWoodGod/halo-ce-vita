@@ -40,7 +40,9 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    your own `bloodgulch.map` once a run, in memory too: the Xbox map in
    `maps` if you have it, else Halo Custom Edition's in `maps_ce`, else
    MCC's own Halo 1 map. From MCC's map, the sounds kept in its CELT banks
-   (dialogue and music) are silent.
+   (dialogue and music) are decoded with CELT 0.11.0 as they load
+   (port/third_party/celt); MCC's 4- and 6-channel music streams stay
+   silent.
 
 ## What works
 
