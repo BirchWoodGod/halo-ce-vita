@@ -91,6 +91,7 @@ symbols in this file:
 #include "main/main.h"
 #include "structures/structures.h"
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "structure_culling.h" /* port: port/linux/game/structure_culling.c (a console's walk beside the frame) */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_image_effects.c */
 #include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
@@ -858,6 +859,8 @@ static void render_window(
 
 	HALO_PERF_RENDER_PART(_halo_perf_render_world);
 	HALO_PERF_BEGIN(_halo_perf_world_visibility);
+	/* port: a console's walk over the structure's surfaces may still run beside the last window's frame */
+	STRUCTURE_CULLING_CONSOLE_JOIN()
 	structure_visibility_compute();
 	HALO_PERF_END(_halo_perf_world_visibility);
 #ifdef HALO_SHADER_PREP
@@ -952,6 +955,8 @@ static void render_window(
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		HALO_PERF_BEGIN(_halo_perf_world_structure_setup);
+		/* port: the surfaces in view are read from here on: a console's walk beside the objects' draws ends */
+		STRUCTURE_CULLING_CONSOLE_JOIN()
 		structure_render_preprocess();
 		HALO_PERF_END(_halo_perf_world_structure_setup);
 		HALO2(HALO2_DRAW_LABEL("structure", NULL))
