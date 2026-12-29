@@ -1619,10 +1619,11 @@ int h3_menu_basic_draw(void const *bounds)
 		if (focus >= 0 && focus < basic.map_count)
 		{
 			text_draw(FALSE, 12.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.maps[focus].title);
+			/* (the interface font is wider than the overlay's small text: shorter lines) */
 			if (basic.maps[focus].refused[0])
-				wrapped_draw_in(340.0f, y + 26.0f, 40, 8, 10.0f, 0xFFD27FFFu, basic.maps[focus].refused);
+				wrapped_draw_in(340.0f, y + 26.0f, basic_overlay ? 40 : 30, 8, 10.0f, 0xFFD27FFFu, basic.maps[focus].refused);
 			else
-				wrapped_draw(340.0f, y + 26.0f, 40, 8, basic.maps[focus].description);
+				wrapped_draw(340.0f, y + 26.0f, basic_overlay ? 40 : 30, 8, basic.maps[focus].description);
 		}
 		break;
 	case _basic_screen_browser:
