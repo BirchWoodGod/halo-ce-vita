@@ -2206,6 +2206,25 @@ static char const *h2_menu_keys_text(char const *text, char *out, long size, cha
 	return out;
 }
 
+/* the title screen's line for the device in use. Each file set has one
+line: the Xbox disc's "PRESS START TO CONTINUE", and Halo 2 Vista's "PRESS
+ANY KEY TO CONTINUE" in MCC's files. A pad on MCC's files was told to press
+a key, and a keyboard on the Xbox's to press START. Both are Halo 2's own
+words, so each device gets its own on either set (the English lines; another
+language's line stays as its file has it) */
+static char const *h2_menu_start_words(short index, char const *words)
+{
+	int halo_keyboard_prompts(void);
+
+	if (index != H2_MENU_SCREEN_START)
+		return words;
+	if (!strcmp(words, "PRESS ANY KEY TO CONTINUE") && !halo_keyboard_prompts())
+		return "PRESS START TO CONTINUE";
+	if (!strcmp(words, "PRESS START TO CONTINUE") && halo_keyboard_prompts())
+		return "PRESS ANY KEY TO CONTINUE";
+	return words;
+}
+
 /* for the mouse: a right-aligned button key's words - "(A) SELECT (B) BACK" -
 each its button's, from its icon (or its key) on */
 static void h2_menu_button_key_targets(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *text)
@@ -4945,7 +4964,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			h2_menu_draw_text(frame, &shown, t->words, 0.0f, 0.0f, 1.0f);
 		}
 		else
-			h2_menu_draw_text(frame, t, t->words, 0.0f, 0.0f, 1.0f);
+			h2_menu_draw_text(frame, t, h2_menu_start_words(index, t->words), 0.0f, 0.0f, 1.0f);
 		h2_menu_fade = kept;
 	}
 	/* (its header: the list's skin's font, above the list) */
