@@ -913,11 +913,13 @@ boolean halo2_mode_refuses_map(
 	long reason_size)
 {
 #ifdef HALO_HALO2
-	char const *name;
+	char const *name, *slash;
+	int title;
 
 	if (!halo2_mode_active() || !map_name || !map_name[0])
 		return FALSE;
-	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
+	slash = strrchr(map_name, '\\');
+	name = slash ? slash + 1 : map_name;
 	if (!_stricmp(name, "ui"))
 		return FALSE;
 #ifdef HALO_CONSOLE_LEVELS_CLOSED
@@ -927,10 +929,10 @@ boolean halo2_mode_refuses_map(
 #endif
 	if (halo2_mode_map_installed(map_name))
 		return FALSE;
-	error(_error_silent, "halo2: %s is no Halo %d map: refused (Halo %d mode plays its own maps)", map_name,
-		halo3_mode_active() ? 3 : 2, halo3_mode_active() ? 3 : 2);
+	title = halo3_mode_active() ? 3 : 2;
+	error(_error_silent, "halo2: %s is no Halo %d map: refused (Halo %d mode plays its own maps)", map_name, title, title);
 	if (reason && reason_size > 0)
-		snprintf(reason, (size_t)reason_size, "%s is not a Halo %d map.", name, halo3_mode_active() ? 3 : 2);
+		snprintf(reason, (size_t)reason_size, "%s is not a Halo %d map.", name, title);
 	return TRUE;
 #else
 	(void)map_name;
