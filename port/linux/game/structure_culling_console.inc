@@ -126,6 +126,14 @@ void structure_culling_console_dispose(void)
 	memset(&structure_culling_console, 0, sizeof(structure_culling_console));
 }
 
+/* a place among the fours with no triangle to test: never left out */
+static void structure_culling_console_triangle_none(struct structure_culling_console_triangles *four, short lane)
+{
+	four->normal_i[lane] = four->normal_j[lane] = four->normal_k[lane] = four->normal_d[lane] = 0.0f;
+	four->center_x[lane] = four->center_y[lane] = four->center_z[lane] = 0.0f;
+	four->radius[lane] = 1.0e30f;
+}
+
 /* a pairing's triangle into its place among the fours */
 static void structure_culling_console_triangle_build(struct structure_bsp *structure, long p)
 {
@@ -140,9 +148,7 @@ static void structure_culling_console_triangle_build(struct structure_bsp *struc
 	real radius_squared = 0.0f;
 	short i;
 
-	four->normal_i[lane] = four->normal_j[lane] = four->normal_k[lane] = four->normal_d[lane] = 0.0f;
-	four->center_x[lane] = four->center_y[lane] = four->center_z[lane] = 0.0f;
-	four->radius[lane] = 1.0e30f;
+	structure_culling_console_triangle_none(four, lane);
 	if (!pairing->testable || (unsigned long)pairing->surface_index >= (unsigned long)structure->surfaces.count)
 	{
 		return;
@@ -229,12 +235,8 @@ void structure_culling_console_built(struct structure_bsp *structure)
 		}
 		else
 		{
-			/* (the last four's spare places: no triangle) */
-			struct structure_culling_console_triangles *four = &structure_culling_console.triangles[p >> 2];
-
-			four->normal_i[p & 3] = four->normal_j[p & 3] = four->normal_k[p & 3] = four->normal_d[p & 3] = 0.0f;
-			four->center_x[p & 3] = four->center_y[p & 3] = four->center_z[p & 3] = 0.0f;
-			four->radius[p & 3] = 1.0e30f;
+			/* (the last four's spare places) */
+			structure_culling_console_triangle_none(&structure_culling_console.triangles[p >> 2], (short)(p & 3));
 		}
 	}
 	for (b = structure_culling.bucket_count - 1; b >= 0; --b)
