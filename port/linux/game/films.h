@@ -6,12 +6,12 @@ game's start and each tick's player actions written to
 <save root>/films/, the newest films.keep kept. The file's form is
 film_rules.h's.
 
-Recorded: a game this machine runs alone (split screen, bots: a network
-game hosted for its own players, network_game_port_hosting_local), Halo 1's
-or Halo 2 mode's (on its Xbox or MCC files, which a film keeps: it plays
-only on the same). Not yet: a game hosted for others (what the host takes
-from its clients goes in the film too), the campaign (its reverts). Not
-Halo 3 mode (its own saved films). Never: a joined game
+Recorded: a game this machine runs alone (split screen, or a game hosted
+with bots and no other machine: the film ends if one joins), Halo 1's or
+Halo 2 mode's (on its Xbox or MCC files, which a film keeps: it plays only
+on the same). Not yet: a game hosted for others (what the host takes from
+its clients goes in the film too), the campaign (its reverts). Not Halo 3
+mode (its own saved films). Never: a joined game
 (the host's film is the game's) or a Legacy session.
 
 The recorder only reads: the actions after the queue, and once a second a

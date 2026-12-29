@@ -292,11 +292,12 @@ void film_record_game_start(
 	/* (one left from a game that never ended here) */
 	if (film_globals.file)
 		film_record_game_end();
-	/* (a game this machine runs alone, a multiplayer one, Halo 1's or Halo 2
-	mode's) */
+	/* (a game this machine runs alone - split screen, or hosted with no
+	other machine in it -, a multiplayer one, Halo 1's or Halo 2 mode's) */
 	title = film_title(&file_set);
-	if (!game || game_connection() != _game_connection_network_server || !network_game_port_hosting_local() ||
-		!game->variant.game_engine_index || !title)
+	if (!game || game_connection() != _game_connection_network_server ||
+		!(network_game_port_hosting_local() || game->machine_count <= 1) || !game->variant.game_engine_index ||
+		!title)
 	{
 		return;
 	}
@@ -354,18 +355,31 @@ void film_record_game_start(
 	film_write_chunk(FILM_TAG_INFO, info, sizeof(info));
 	film_write_chunk(FILM_TAG_GAME, &start, (unsigned long)offsetof(struct network_game, local_data));
 	film_write_chunk(FILM_TAG_MODE, game_mode_options_get(), GAME_MODE_OPTIONS_SIZE);
-	platform_log("films: recording %s", name);
+	platform_log("films: recording %s (%d machine%s)", name, (int)game->machine_count,
+		game->machine_count == 1 ? "" : "s");
 }
+
+static void film_end(long reason);
 
 void film_record_actions(
 	int dequeued,
 	struct player_action const *actions)
 {
 	struct data_iterator iterator;
+	struct network_game const *game;
 	long tick;
 
 	if (film_globals.enabled <= 0 || !film_globals.file || main_menu_is_active())
 		return;
+	/* (another machine joined the game: the film ends where it was a game
+	this machine ran alone) */
+	game = network_game_get_game();
+	if (game && game->machine_count > 1 && !network_game_port_hosting_local())
+	{
+		platform_log("films: another machine joined: the film ends here");
+		film_end(FILM_END_JOINED);
+		return;
+	}
 	tick = game_time_get();
 	/* (a tick whose end never came: written without a hash) */
 	if (film_globals.have_pending && film_globals.pending_tick != tick)
@@ -413,6 +427,12 @@ void film_record_tick_end(
 void film_record_game_end(
 	void)
 {
+	film_end(FILM_END_GAME_OVER);
+}
+
+static void film_end(
+	long reason)
+{
 	unsigned char end[16];
 	long ticks;
 
@@ -422,7 +442,7 @@ void film_record_game_end(
 	film_flush_block();
 	ticks = film_globals.ticks;
 	film_put32(end, (unsigned long)ticks);
-	film_put32(end + 4, ticks >= FILM_MOST_TICKS ? FILM_END_TOO_LONG : FILM_END_GAME_OVER);
+	film_put32(end + 4, (unsigned long)(ticks >= FILM_MOST_TICKS ? FILM_END_TOO_LONG : reason));
 	film_put64(end + 8, determinism_state_hash());
 	film_write_chunk(FILM_TAG_END, end, sizeof(end));
 	fclose(film_globals.file);
