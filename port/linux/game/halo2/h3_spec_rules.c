@@ -577,33 +577,38 @@ void h3_spec_grenades_update(void)
 
 /* (player_control.c, a local player's action button as its control is made:
 the updates it has been down, 0 none) Halo 3 takes a seat - an empty one, or
-a rider's it boards - once the button has been held: the original asks for
-the seat 13 to 14 updates after the button goes down and has the player in
-it an update later, and a button let go before that takes no seat (held 14
-updates: none; 15: seated). Halo CE takes the seat at the press. On a Halo 3
-level, while a seat is what the button would take, the control carries no
-action until the button's 14th update down; the press itself reloads, as a
-press away from a vehicle does, unless the key only acts. Made where the
-control is made, so every machine sees the player's action when the seat is
-taken, and a bot, whose press is one update long, takes its seat at once.
-Measured here: the player is in the seat 14 updates after the button goes
-down; a button held 13 updates takes none, one held 14 does (the original's
-first is 15).
+a rider's it boards - only once the button has been held; Halo CE takes it
+at the press. The original asks for the seat 13 to 14 updates after the
+button goes down and has the player in it an update later: a button held 14
+updates takes none there, one held 15 does. Here, on a Halo 3 level, while
+a seat is what the button would take, the control carries no action until
+the button's 14th update down (a button held 13 updates takes none, one held
+14 does); the press itself reloads, as a press away from a vehicle does,
+unless the key only acts. Made where the control is made, so every machine
+sees the player's action when the seat is taken, and a bot, whose press is
+one update long, takes its seat at once. The seat's prompt says "Hold" for
+it (h3_spec_seat_held).
 HALO_H3_SEAT_HOLD=0: at the press, as Halo CE */
 enum
 {
 	H3_SEAT_HOLD_TICKS = 14,
 };
 
-void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+static boolean seat_hold_off(void)
 {
 	static int off = -1;
-	struct unit_datum *unit;
-	struct player_datum *player;
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_HOLD") && !atoi(getenv("HALO_H3_SEAT_HOLD"));
-	if (off || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
+	return off;
+}
+
+void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+{
+	struct unit_datum *unit;
+	struct player_datum *player;
+
+	if (seat_hold_off() || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
 		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index != NONE || unit->unit.player_index == NONE ||
 		!(player = player_try_and_get(unit->unit.player_index)) ||
 		(player->action_result != _player_action_result_enter_vehicle && player->action_result != _player_action_result_evict_from_vehicle))
@@ -615,9 +620,20 @@ void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, un
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_reload_bit, TRUE);
 }
 
+/* (hud.c, the seat prompt) whether the seat the unit's action would take is taken only with the button held, as
+above: its prompt then says "Hold", as Halo 3's does ("Hold RB to ride in Warthog"), not the stand-in's "Press". A
+unit already in a seat changes seats at the press */
+boolean h3_spec_seat_held(long unit_index)
+{
+	struct unit_datum *unit;
+
+	return !seat_hold_off() && h3_spec_rules() && unit_index != NONE && (unit = unit_try_and_get(unit_index)) != NULL &&
+		unit->object.parent_object_index == NONE;
+}
+
 /* ---------- semi-automatic and burst weapons: the fastest a shot follows
-the last (measured: the player tapping as
-fast as the game takes it; automatic weapons keep their own rate) */
+the last (measured: the player tapping as fast as the game takes it;
+automatic weapons keep their own rate) */
 
 static struct sr_weapon_interval
 {
