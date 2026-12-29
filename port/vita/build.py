@@ -338,6 +338,8 @@ CE_MAPS_FEATURES = [
     # from ui.map whole and inflated, 46 MB: left out)
     "-DHALO_CONSOLE_CE_NO_XBOX_BUTTON_ICONS",
 ]
+# (and the Vita's units for it, in game/: compiled with the switch only)
+CE_MAPS_UNITS = ("vita_ce_maps.c", "vita_ce_tags.c", "vita_ce_bitmaps.c")
 
 # the game list and the Delta Guide (the desktop's game browser, its Online
 # Games and Link Profile, and the Guide over any screen), sized for the Vita:
@@ -1013,8 +1015,7 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         overrides_left.discard(name)
         add(overrides_dir / name, "vita_cc", game_cflags)
     for source in sorted((port_dir / "game").glob("*.c")):
-        # (the Custom Edition map loader's hooks: with --vita-ce-maps only)
-        if source.name in ("vita_ce_maps.c", "vita_ce_tags.c", "vita_ce_bitmaps.c") and not ce_maps:
+        if source.name in CE_MAPS_UNITS and not ce_maps:
             continue
         add(source, "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}" +
             (f" -iquote {_quote(game / LINUX_GAME / 'halo2')}" if halo2 else ""))
