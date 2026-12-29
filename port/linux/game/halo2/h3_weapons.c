@@ -87,6 +87,11 @@ enum
 	carbine and rifles not: Halo 3's dual set) */
 	H3W_WEAP_FLAGS_H3 = 0x18C,
 	H3W_WEAP_DUAL_WIELD_BIT = 16,
+	/* (the flags only Halo 3's support weapons have - the machine gun turret, the plasma cannon, the missile pod and
+	the flamethrower: 0x9100 on each, on no other weapon of the multiplayer maps. Halo 3 carries a support weapon on
+	top of the two weapons, in hand alone, and drops it on a switch. Which of the three bits names that is not read
+	here: the three together stand in for it) */
+	H3W_WEAP_SUPPORT_FLAGS = 0x9100,
 	/* (its heat: seven reals as Halo 2's at 0x150 - recovery threshold 0.1,
 	overheated threshold 1, detonation threshold, detonation fraction, loss
 	a second (plasma rifle 0.8525, plasma pistol 0.6, laser 1, flamethrower
@@ -2347,6 +2352,13 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	/* (Halo 2's "can be dual wielded" is bit 22: h2_weapons_write reads it
 	there, with the graph's dual set) */
 	w->h2_flags = (h3->flags & (1UL << H3W_WEAP_DUAL_WIELD_BIT)) ? 1UL << 22 : 0;
+	/* (a support weapon: this engine's "doesn't count toward maximum", bit 4 in Halo 2's flags and this engine's -
+	h2_weapons_write sets it; HALO_H3_SUPPORT_WEAPONS=0: counted as any weapon, as before) */
+	if ((h3->flags & H3W_WEAP_SUPPORT_FLAGS) == H3W_WEAP_SUPPORT_FLAGS &&
+		!(getenv("HALO_H3_SUPPORT_WEAPONS") && !atoi(getenv("HALO_H3_SUPPORT_WEAPONS"))))
+	{
+		w->h2_flags |= 1UL << 4;
+	}
 	for (i = 0; i < 7; i++)
 		w->heat[i] = h3_cache_readf(cache, address + H3W_WEAP_HEAT + 4 * (unsigned long)i);
 	if (h3_cache_block(cache, address + H3W_WEAP_MAGAZINES, H3W_MAGAZINE_SIZE, &count, &block) && count > 0)
