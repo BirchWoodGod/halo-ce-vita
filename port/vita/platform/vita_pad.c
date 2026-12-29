@@ -307,7 +307,7 @@ static void stick(unsigned char raw_x, unsigned char raw_y, int deadzone, int se
 controls pages): every player's */
 static int deadzone = -1, dead_zone, sensitivity, curve, invert;
 static struct vita_controls_config controls;
-/* the game and the layout of its the buttons were last read for, and the settings' Paired layout */
+/* the game and its layout the buttons were last made for, and the settings' Paired layout */
 static int controls_game;
 static unsigned char controls_layout[VITA_LAYOUT_ACTIONS];
 static int paired_original;
@@ -468,8 +468,8 @@ void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 	pad.full &= pad.buttons | VITA_BUTTON_L1 | VITA_BUTTON_R1;
 	/* the buttons and the touch zones held as the Xbox's buttons
 	(vita_controls.c): crouch is the left stick's click, which the Vita
-	does not have; HALO_CROUCH_TOGGLE (the panel's Crouch, on by default)
-	makes a press crouch and the next one stand */
+	does not have; the settings' Crouch (input.crouch_toggle, Toggle by
+	default) makes a press crouch and the next one stand */
 	/* (Forge's monitor, port/linux/game/forge.c: D-pad down flies down
 	while it is held, never latched by the crouch toggle; the touch zones,
 	whose buttons (a weapon switch, a grenade) would be the monitor's

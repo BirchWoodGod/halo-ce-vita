@@ -296,10 +296,11 @@ const char *vita_xbox_button_name(int xbox_button)
 	return "None";
 }
 
-/* the settings' Crouch: Toggle unless input.crouch_toggle (HALO_CROUCH_TOGGLE) says Hold */
-static int crouch_toggle_setting(void)
+/* the Xbox button crouch is on (the left stick's click unless the game's layout moved it) */
+static int crouch_button(const struct vita_controls_config *config)
 {
-	return config_boolean("input.crouch_toggle");
+	return config->crouch_xbox > VITA_XBOX_OFF && config->crouch_xbox < VITA_XBOX_COUNT ? config->crouch_xbox :
+		VITA_XBOX_LEFT_STICK;
 }
 
 void vita_controls_config_load(struct vita_controls_config *config)
@@ -351,7 +352,8 @@ void vita_controls_config_load_game(struct vita_controls_config *config, int gam
 			row_of_zone = vita_preset_zone(preset, zone);
 		config->zone_xbox[zone] = row_of_zone == VITA_XBOX_OFF ? VITA_XBOX_OFF : target[row_of_zone];
 	}
-	config->crouch_toggle = crouch_toggle_setting();
+	/* (the settings' Crouch: Toggle unless input.crouch_toggle, HALO_CROUCH_TOGGLE, says Hold) */
+	config->crouch_toggle = config_boolean("input.crouch_toggle");
 	config->crouch_xbox = target[VITA_XBOX_LEFT_STICK];
 }
 
@@ -359,8 +361,7 @@ void vita_controls_config_load_game(struct vita_controls_config *config, int gam
 static void controls_output(const struct vita_controls_config *config, struct vita_controls_state *state, int *held,
 	struct vita_controls_output *output)
 {
-	int crouch = config->crouch_xbox > VITA_XBOX_OFF && config->crouch_xbox < VITA_XBOX_COUNT ? config->crouch_xbox :
-		VITA_XBOX_LEFT_STICK;
+	int crouch = crouch_button(config);
 	int xbox;
 
 	/* crouch is held on the Xbox; Toggle (the settings' Crouch) makes a
@@ -388,8 +389,7 @@ static void controls_menus(const struct vita_controls_config *config, struct vit
 	unsigned long buttons, int menus, struct vita_controls_output *output)
 {
 	state->crouched = 0;
-	state->crouch_was_down = (buttons & (config->xbox_button[config->crouch_xbox > VITA_XBOX_OFF &&
-		config->crouch_xbox < VITA_XBOX_COUNT ? config->crouch_xbox : VITA_XBOX_LEFT_STICK] | VITA_BUTTON_L3)) != 0;
+	state->crouch_was_down = (buttons & (config->xbox_button[crouch_button(config)] | VITA_BUTTON_L3)) != 0;
 	if (buttons & VITA_BUTTON_SELECT) output->digital |= VITA_PAD_BACK;
 	if (buttons & VITA_BUTTON_UP) output->digital |= VITA_PAD_DPAD_UP;
 	if (buttons & VITA_BUTTON_DOWN) output->digital |= VITA_PAD_DPAD_DOWN;
