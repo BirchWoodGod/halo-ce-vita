@@ -26,6 +26,9 @@ HALO_H3_X360_MAPS (the 360's, version 11), each test map is opened and:
 Without maps too: a made-up map shaped like one built with the Editing Kit
 (no play tag's data, the zone's own layout at 0x1C, its pages' offsets the
 file's) is opened and its page read, as one shaped like a stock map's.
+A made-up map's globals give the first-person arms (the player
+representations' hands); with HALO_H3_MCC_MAPS, every stock map's are the
+arms the weapons were made with by name.
 Nothing is written; the maps are read in place. Skipped without the folders:
 no map is fetched from anywhere."""
 import os
@@ -346,6 +349,24 @@ int main(int argc, char **argv)
 	}
 	if (argc == 4 && !strcmp(argv[1], "section"))
 		section_check(argv[2], argv[3]);
+	/* the globals' player representations' hands: "hands" dir name n...,
+	each printed "hands <n> <tag> <its name>" */
+	if (argc >= 5 && !strcmp(argv[1], "hands"))
+	{
+		char why[256] = "";
+		struct h3_cache *cache = h3_cache_open(argv[2], argv[3], why, sizeof(why));
+		int k;
+
+		if (!cache)
+			printf("refused %s\n", why);
+		for (k = 4; cache && k < argc; k++)
+		{
+			long hands = h3_cache_player_hands(cache, strtol(argv[k], NULL, 0));
+
+			printf("hands %s %ld %s\n", argv[k], hands, hands == NONE ? "-" : h3_cache_tag_name(cache, hands));
+		}
+		h3_cache_close(cache);
+	}
 	/* damaged maps: each opened, if it opens at all, and closed, without a
 	read or a write outside what the file holds */
 	if (argc >= 4 && !strcmp(argv[1], "damaged"))
@@ -751,3 +772,81 @@ def test_shared_pages_checked_against_their_shared_map(binary, tmp_path, right):
     shared_page_map(tmp_path / "made.map", True, 0x100, len(packed), len(PAYLOAD) * 64, 0)
     text = run(binary, "check", str(tmp_path) + "/", "made")
     assert f"check shared 1 stored 0 sampled 1 failed {0 if right else 1} zone 0" in text, text
+
+
+def globals_map(path: Path, representations):
+    """a made-up MCC Halo 3 map (as layout_map, the play tag's layout) with
+    globals and two render models: the globals' player representations at
+    0x440, 0x5C each, each element's hands reference at 8 - representations
+    a list of (group, tag index) for its hands, tag index -1 for none. Tags:
+    0 zone, 1 play, 2 globals, 3 a render model with data, 4 one without"""
+    import struct
+    debug_at, resource_at, tags_at, tags_size = 0x4000, 0x5000, 0x6000, 0x1000
+    base = 0x50000000
+    data = bytearray(tags_at + tags_size)
+
+    def put(at, fmt, *values):
+        struct.pack_into("<" + fmt, data, at, *values)
+
+    def pointer(address):
+        return (base + address) >> 2
+
+    def block(at, count, address):
+        put(tags_at + at, "II", count, pointer(address) if count else 0)
+
+    put(0, "4sI", b"daeh", 13)
+    put(0x3FFC, "4s", b"toof")
+    put(0x18, "h", 1)
+    data[0xC0:0xC4] = b"made"
+    put(0x20, "IIII", 0, debug_at, 0, debug_at)
+    put(0x30, "IIII", 0, debug_at, 0, debug_at)
+    put(0x40, "II", 1, debug_at)
+    put(0x2E0, "QQ", base, base)
+    put(0x4DC, "IIIIII", debug_at, 0x100, resource_at, 0x1000, tags_at, tags_size)
+    # the index: four groups, five tags
+    put(tags_at, "IIQIIQ", 4, 0, base + 0x40, 5, 0, base + 0x80)
+    for k, group in enumerate((b"enoz", b"yalp", b"gtam", b"edom")):
+        put(tags_at + 0x40 + 0x10 * k, "4s", group)
+    for k, (group, address) in enumerate(((0, 0x200), (1, 0x500), (2, 0xB00), (3, 0xC00), (3, 0))):
+        put(tags_at + 0x80 + 8 * k, "hHI", group, 0xE000 + k, pointer(address) if address else 0)
+    block(0x500 + 0x18, 1, 0x600)
+    block(0x500 + 0x3C, 1, 0x700)
+    block(0x200 + 0x64, 1, 0x800)
+    put(tags_at + 0x200 + 0x148, "I", 0x10)
+    put(tags_at + 0x200 + 0x154, "I", pointer(0x900))
+    put(tags_at + 0x600 + 4, "hHIII", -1, 0, 0x100, 0x10, 0x10)
+    put(tags_at + 0x700, "hhII", 0, -1, 0, 0)
+    # the globals' representations
+    block(0xB00 + 0x440, len(representations), 0xD00)
+    for k, (group, tag) in enumerate(representations):
+        at = tags_at + 0xD00 + 0x5C * k + 8
+        put(at, "4sIII", group[::-1], 0, 0, 0xFFFFFFFF if tag < 0 else ((0xE000 + tag) << 16) | tag)
+    path.write_bytes(bytes(data))
+
+
+def test_player_hands_from_the_globals(binary, tmp_path):
+    """the first-person arms are the globals' player representation's hands,
+    as Halo 3 attaches a first-person weapon (Aaron Summers' (summers-aaron)
+    Halo 3 decomp, commit f0728e3: first_person_weapon_attach,
+    game_get_player_character_type: a multiplayer Spartan 2, an Elite 3).
+    None where the representation has no hands, its hands are no render
+    model or aren't in the map, or the block has no such element"""
+    globals_map(tmp_path / "made.map", [(b"mode", -1), (b"mode", -1), (b"mode", 3), (b"mode", 4), (b"zone", 0)])
+    text = run(binary, "hands", str(tmp_path) + "/", "made", "2", "0", "3", "4", "5", "-1")
+    assert "hands 2 3 " in text, text
+    for n in ("0", "3", "4", "5", "-1"):
+        assert f"hands {n} -1 -" in text, text
+
+
+def test_mcc_maps_player_hands_are_the_stock_arms(binary):
+    """on every stock MCC multiplayer map the globals' Spartan and Elite
+    hands are the arms the weapons were made with before, by name: no stock
+    map's first person changes"""
+    maps = folder("HALO_H3_MCC_MAPS")
+    names = sorted(p.stem for p in Path(maps).glob("*.map") if p.stem not in ("shared", "campaign", "mainmenu"))
+    if not names:
+        pytest.skip("no maps")
+    for name in names:
+        text = run(binary, "hands", maps, name, "2", "3")
+        assert "hands 2 " in text and "objects\\characters\\masterchief\\mp_masterchief\\fp\\fp" in text, (name, text)
+        assert "objects\\characters\\elite\\mp_elite\\fp\\fp" in text, (name, text)

@@ -1560,6 +1560,38 @@ H3_ALIGN long h3_cache_reference(struct h3_cache *cache, unsigned long address)
 	return h3_cache_tag_from_datum(cache, h3_cache_read32(cache, address + 0xC));
 }
 
+/* (the globals' player representations: Halo 3's s_game_globals
+player_representations, 0x54 an element at 0x164 on the 360 - the
+first-person hands, body and third-person unit, its variant, two sounds.
+MCC's keep them at 0x440, 0x5C an element, eight bytes first - a name and
+its flags - and the hands' reference at 8. On every stock MCC
+multiplayer map the Spartan's (2) and the Elite's (3) are mp_masterchief's
+and mp_elite's fp: the arms the weapons were made with by name) */
+#define H3_GLOBALS_PLAYER_REPRESENTATIONS 0x440UL
+#define H3_PLAYER_REPRESENTATION_SIZE 0x5CUL
+#define H3_PLAYER_REPRESENTATION_HANDS 0x8UL
+
+/* Halo 3 attaches a player's first-person weapon to the hands of its
+character's representation (first_person_weapon_attach:
+game_globals->player_representations[character].first_person_hands; a
+multiplayer Spartan is 2, an Elite 3 - game_get_player_character_type) */
+H3_ALIGN long h3_cache_player_hands(struct h3_cache *cache, long representation)
+{
+	long tag = cache && !cache->x360 ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count, hands;
+	struct h3_cache_tag t;
+	unsigned long elements;
+
+	if (representation < 0 || tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + H3_GLOBALS_PLAYER_REPRESENTATIONS, H3_PLAYER_REPRESENTATION_SIZE, &count, &elements) ||
+		representation >= count)
+	{
+		return NONE;
+	}
+	hands = h3_cache_reference(cache, elements + H3_PLAYER_REPRESENTATION_SIZE * (unsigned long)representation +
+		H3_PLAYER_REPRESENTATION_HANDS);
+	return hands != NONE && h3_cache_tag_get(cache, hands, &t) && t.group_tag == 'mode' && t.address ? hands : NONE;
+}
+
 /* the English strings: the globals' (matg) English table in MCC's layout
 (the 360's the same once translated) - the number of strings at 0x18, their
 data's size at 0x1C, the index's and the data's offsets in the localization
