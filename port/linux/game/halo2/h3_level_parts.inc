@@ -170,6 +170,11 @@ void h3_level_structure_bsp_entered(short index)
 		{
 			platform_log("h3 parts: structure BSP %ld not put in: the tag header's tables (%08lx, %ld tags) have no room for it", bsp,
 				read32(tags), (long)read32(tags + 12));
+			/* (another map's tables - Halo's ui.map, loaded under Halo 3's front end after a join refused in
+			its lobby, before mainmenu's part's objects were made -: nothing of the part made in it, whose
+			kinds are not this map's tags) */
+			parts.objects_pending = FALSE;
+			parts.installed = NONE;
 			return;
 		}
 		memcpy(instances + (size_t)parts.tag_base * XBOX_TAG_INSTANCE_SIZE, p->instances, (size_t)parts.tag_room * XBOX_TAG_INSTANCE_SIZE);
