@@ -1217,7 +1217,9 @@ static boolean h3_object_light_own(long object_index, struct render_lighting *li
 	}
 	if (!source)
 	{
-		if (log_on && getenv("HALO_H3_OBJECT_LIGHT_LOG") && atoi(getenv("HALO_H3_OBJECT_LIGHT_LOG")) >= 2)
+		char const *log_level = log_on ? getenv("HALO_H3_OBJECT_LIGHT_LOG") : NULL;
+
+		if (log_level && atoi(log_level) >= 2)
 			platform_log("h3 object light: %s at %.2f %.2f %.2f: no source (sampled %d, bitmap %d, atlas %d, uv %.3f %.3f, %ld probes); engine's ambient %.3f %.3f %.3f, lights %.3f %.3f %.3f | %.3f %.3f %.3f",
 				tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
 				(int)sampled, (int)lightmap_bitmap, (int)globals.atlas, u, v, globals.count, lighting->ambient_color.red,
