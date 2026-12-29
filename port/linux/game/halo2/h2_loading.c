@@ -1225,7 +1225,6 @@ void h2_loading_cover_draw(void)
 /* ---------- a level's build */
 
 boolean game_loading_screen_h2_begin(char const *map_name);
-void game_loading_screen_frame(real progress);
 void game_loading_screen_end(void);
 boolean game_loading_screen_up_here(void);
 int halo_thread_index(void);
