@@ -83,6 +83,8 @@ static struct vita_controls_config icons_controls;
 game, the settings' Paired layout "original", a paired controller the last one played): the prompts then name its
 own buttons */
 static volatile int pad_original;
+/* the game whose buttons are in force (pad_settings) */
+static int controls_game;
 
 const char *config_string(const char *name);
 int config_boolean(const char *name);
@@ -310,8 +312,7 @@ static void stick(unsigned char raw_x, unsigned char raw_y, int deadzone, int se
 controls pages): every player's */
 static int deadzone = -1, dead_zone, sensitivity, curve, invert;
 static struct vita_controls_config controls;
-/* the game and its layout the buttons were last made for, and the settings' Paired layout */
-static int controls_game;
+/* the game's layout the buttons were last made for, and the settings' Paired layout */
 static unsigned char controls_layout[VITA_LAYOUT_ACTIONS];
 static int paired_original;
 
