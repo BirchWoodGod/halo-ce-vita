@@ -53,10 +53,13 @@ by distance (a level's backdrop mountains in front of its cloud layers and dome)
 the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, in part order */
 #ifdef HALO_HALO2
 boolean halo3_mode_sky_depth(void);
+/* (render.c, h3_frame.c) the near plane that sky is drawn with; 0: the scene's */
+float halo3_mode_sky_z_near(void);
 #else
 /* (combined build: compiled out where there is no Halo 3 mode, so those builds'
 render.c and models.c stay as they were) */
 #define halo3_mode_sky_depth() FALSE
+#define halo3_mode_sky_z_near() 0.0f
 #endif
 
 /* a line in debug.txt, in Halo 2 mode only */

@@ -28,6 +28,7 @@ the lobby on, for the machines still in it.
 
 #include "h3_appearance.h"
 #include "h3_armor.h"
+#include "h3_emblem.h"
 #include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
 #include "title_profile.h"
@@ -42,7 +43,7 @@ the lobby on, for the machines still in it.
 
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
-int bots_player_is_bot(long player_index);
+int delta_peer_game_machine_is_bot(int machine_index);
 
 /* ---------- constants */
 
@@ -373,6 +374,37 @@ static struct h3_appearance const *h3_appearance_table_get(int machine, int cont
 	return &h3_appearance_net.entries[machine][controller].appearance;
 }
 
+/* a bot's own look (Halo 3 has no bots, so the rule is this engine's): its armour colours and its emblem's three
+colours from the level's profile colours (its globals' list), stepped by the bot's player number so bots differ from each
+other and from a new profile's green; its emblem's icon and background the next ones along. Every machine works it out
+the same way from the same level and player. No profile colours read: a new profile's look */
+static void h3_appearance_bot(long player_index, struct h3_appearance *appearance)
+{
+	unsigned long palette[H3_EMBLEM_PALETTE];
+	long count = h3_emblem_level_palette(palette, H3_EMBLEM_PALETTE);
+	long number = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	long picked[H3_APPEARANCE_COLORS];
+	int k;
+
+	h3_appearance_default(appearance);
+	if (count <= 1)
+		return;
+	/* (steps of 7 through the list - none of its sizes a multiple of 7 -, the three colours a third of it apart) */
+	for (k = 0; k < H3_APPEARANCE_COLORS; k++)
+	{
+		picked[k] = (1 + 7 * number + k * (count / 3)) % count;
+		appearance->colors[k][0] = (uint8_t)(palette[picked[k]] >> 16);
+		appearance->colors[k][1] = (uint8_t)(palette[picked[k]] >> 8);
+		appearance->colors[k][2] = (uint8_t)palette[picked[k]];
+	}
+	appearance->emblem[0] = (uint8_t)(1 + number % 32);
+	appearance->emblem[1] = (uint8_t)(1 + number % 23);
+	appearance->emblem[2] = 0;
+	appearance->emblem[3] = (uint8_t)picked[1];
+	appearance->emblem[4] = (uint8_t)picked[2];
+	appearance->emblem[5] = (uint8_t)picked[0];
+}
+
 boolean h3_appearance_player(long player_index, struct h3_appearance *appearance)
 {
 	struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
@@ -381,8 +413,10 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 	h3_appearance_default(appearance);
 	if (!player)
 		return FALSE;
-	if (bots_player_is_bot(player_index))
+	/* (the multiplayer bots: this machine's own, or a host's as a joiner's Delta link tells it) */
+	if (player->local_player_index == NONE && delta_peer_game_machine_is_bot((int)player->network_player_data.machine_index))
 	{
+		h3_appearance_bot(player_index, appearance);
 		/* (tests: every bot's) */
 		if (getenv("HALO_H3_BOT_APPEARANCE"))
 			h3_appearance_parse(getenv("HALO_H3_BOT_APPEARANCE"), appearance);

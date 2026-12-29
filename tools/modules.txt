@@ -554,6 +554,7 @@ port/linux/game/halo2/h2_ai_wander.c                                modes/halo2 
 port/linux/game/halo2/h2_glass.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_territories.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_assault.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_bots.c                                     modes/halo2       halo2
 port/linux/game/halo2/h2_board_net.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai_round1.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai_round2.c                                modes/halo2       halo2
@@ -564,7 +565,11 @@ port/linux/game/halo2/title_profile.c                               modes/halo2 
 port/linux/game/halo2/workshop_map_list.c                           modes/halo2       halo2
 
 # port/linux/game/halo3
+port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
+port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
+port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
+port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
 
 port/linux/game/halo2_mode.c                                        modes/halo2       port-game
 port/linux/game/headhunter.c                                        gameplay          port-game

@@ -360,6 +360,8 @@ static struct
 	/* a refused join's reason, shown over the screen until A or B reads it */
 	boolean dialog_on;
 	char dialog[400];
+	/* (the dialog's title: NULL for a refused join's, JOIN_FAILED_TITLE) */
+	char const *dialog_title;
 	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
 	boolean colors_read;
 	unsigned long colors[BASIC_COLORS];
@@ -745,6 +747,19 @@ static short map_of_file(char const *name)
 	return NONE;
 }
 
+/* (a co-op game's) whether a campaign level's map is in this machine's Halo 3 files */
+static boolean basic_campaign_map_here(char const *file)
+{
+	char path[160];
+	FILE *map;
+
+	snprintf(path, sizeof(path), H3_MAPS_FOLDER "%s.map", file);
+	map = fopen(path, "rb");
+	if (map)
+		fclose(map);
+	return map != NULL;
+}
+
 /* ---------- public code: a map's name and picture for this engine's lobby (browser_screen.c)
 
 After a game started outside Halo 3's front end (a split screen game this engine's lobby made) the lobby's card
@@ -995,6 +1010,20 @@ static boolean option_change(short row, short delta)
 	platform_log("h3 menu: basic: %s, score to win %ld, time limit %d, friendly fire %s", game.variant, game.score_to_win,
 		(int)game.time_limit, game.no_friendly_fire ? "off" : "on");
 	return TRUE;
+}
+
+#define BASIC_NO_NETWORK_ONLINE "Hosting an online game needs a network connection."
+#define BASIC_NO_NETWORK_LOCAL "No network: a local game, for this machine's players and bots."
+#define BASIC_NETWORK_LOST "The network connection was lost."
+#define BASIC_NO_NETWORK_TITLE "No network"
+
+/* this front end's own dialog (not a refused join's): over the screen until A or B reads it */
+static void dialog_show(char const *title, char const *text)
+{
+	snprintf(basic.dialog, sizeof(basic.dialog), "%s", text);
+	basic.dialog_title = title;
+	basic.dialog_on = TRUE;
+	platform_log("h3 menu: basic: dialog (%s): %s", title, text);
 }
 
 static void note(char const *text)
@@ -1451,6 +1480,7 @@ static void basic_accept(void)
 {
 	short focus = basic.focus[basic.screen];
 	struct h3_net_game game;
+	boolean network;
 
 	switch (basic.screen)
 	{
@@ -1490,16 +1520,28 @@ static void basic_accept(void)
 				note("No Halo 3 multiplayer maps were found.");
 				break;
 			}
+			/* (no network but loopback: HOST ONLINE GAME needs one, said in the dialog; HOST GAME is a local lobby, as
+			Halo 3's custom games lobby is played offline, for this machine's players and bots. As a System Link lobby
+			its own client found the network down and the lobby ended at once, with nothing said) */
+			network = h3_net_network_available();
+			if (focus == _basic_main_host_online && !network)
+			{
+				dialog_show(BASIC_NO_NETWORK_TITLE, BASIC_NO_NETWORK_ONLINE);
+				platform_log("h3 menu: basic: HOST ONLINE GAME: no network");
+				break;
+			}
 			lobby_game(&game);
 			/* (HOST ONLINE GAME: hosted for the internet and announced on the game list) */
-			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game))
+			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : network ? H3_NET_SYSTEM_LINK : H3_NET_LOCAL, &game))
 			{
 				note("The game could not be hosted.");
 				break;
 			}
-			platform_log("h3 menu: basic: %s: %s on %s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
-				game.variant, game.map);
+			platform_log("h3 menu: basic: %s: %s on %s%s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
+				game.variant, game.map, network ? "" : " (no network: a local game)");
 			screen_open(_basic_screen_lobby);
+			if (!network)
+				note_stay(BASIC_NO_NETWORK_LOCAL);
 		}
 		else if (focus == _basic_main_direct)
 		{
@@ -1562,7 +1604,7 @@ static void basic_accept(void)
 			note(basic.listed[focus].open ? "That game is another version's." : "That game is closed.");
 			break;
 		}
-		if (map_of_file(basic.listed[focus].map) == NONE)
+		if (map_of_file(basic.listed[focus].map) == NONE && !(basic.listed[focus].coop && basic_campaign_map_here(basic.listed[focus].map)))
 		{
 			note("That game's map isn't in your Halo 3 files.");
 			break;
@@ -1858,7 +1900,11 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	{
+		char const *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
+
+		step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
+	}
 	due = ((long)(system_milliseconds() - basic.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
@@ -1871,8 +1917,8 @@ static short test_press(void)
 		return NONE;
 	if (*p == 'h')
 	{
-		struct h3_net_player players[16];
-		long count = h3_net_players(players, 16), j, others = 0;
+		struct h3_net_player players[H3_NET_LOBBY_MOST];
+		long count = h3_net_players(players, NUMBEROF(players)), j, others = 0;
 
 		for (j = 0; j < count; j++)
 			others += !players[j].local && !players[j].bot;
@@ -2132,11 +2178,11 @@ static char const *host_game_label(struct h3_net_game const *game)
 
 static void roster_draw(float x, float y)
 {
-	struct h3_net_player players[16];
-	long count = h3_net_players(players, 16), k;
+	struct h3_net_player players[H3_NET_LOBBY_MOST];
+	long count = h3_net_players(players, NUMBEROF(players)), k;
 	char line[64];
 
-	snprintf(line, sizeof(line), "%ld %s (16 max)", count, count == 1 ? "Player" : "Players");
+	snprintf(line, sizeof(line), "%ld %s (%d max)", count, count == 1 ? "Player" : "Players", (int)h3_net_lobby_most(FALSE));
 	text_draw(FALSE, 10.0f, x + 200.0f, y, UI_ALIGN_RIGHT, BASIC_TEXT, line);
 	for (k = 0; k < count; k++)
 	{
@@ -2250,7 +2296,8 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 	struct h3_net_listed const *game = &basic.listed[k];
 	short map = map_of_file(game->map);
 
-	snprintf(text, (size_t)size, "%s  -  %s", game->leader[0] ? game->leader : "Player", map != NONE ? basic.maps[map].title : game->map);
+	snprintf(text, (size_t)size, "%s  -  %s%s", game->leader[0] ? game->leader : "Player", map != NONE ? basic.maps[map].title : game->map,
+		game->coop ? " (CO-OP)" : "");
 	/* (Halo 3's games hold 16 players: this engine advertises its own most) */
 	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
 		game->playing ? "  IN GAME" : "");
@@ -2377,6 +2424,7 @@ void h3_menu_basic_update(void)
 	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
 	{
 		basic.dialog_on = TRUE;
+		basic.dialog_title = NULL;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
 	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
@@ -2464,7 +2512,12 @@ void h3_menu_basic_update(void)
 		}
 		else
 		{
-			note("The game is no longer available.");
+			/* (a hosted lobby ended as the network went down - Wi-Fi off: said as that) */
+			char const *line = h3_net_network_available() ? "The game is no longer available." : BASIC_NETWORK_LOST;
+
+			note_stay(line);
+			if (line == BASIC_NETWORK_LOST)
+				dialog_show(BASIC_NO_NETWORK_TITLE, line);
 			screen_open(_basic_screen_main);
 		}
 	}
@@ -2930,14 +2983,15 @@ int h3_menu_basic_draw(void const *bounds)
 	if (basic.dialog_on)
 	{
 		char const *at = basic.dialog;
-		float top = 180.0f;
+		/* (below the title, which is drawn taller than its 14 units: the first line was drawn under it) */
+		float top = 194.0f;
 		long lines = 0;
 
 		rect_draw(0.0f, 0.0f, 640.0f, 480.0f, 0x00000090u);
 		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
 		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
 		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
-		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, JOIN_FAILED_TITLE);
+		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.dialog_title ? basic.dialog_title : JOIN_FAILED_TITLE);
 		/* (each of the reason's lines, wrapped; an empty line between its parts) */
 		while (*at && lines < 7)
 		{

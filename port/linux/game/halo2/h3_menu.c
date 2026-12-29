@@ -5253,7 +5253,9 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 		r.y0 = (short)((h3m_row_bar[0] + 0.5f * h3m_row_bar[1]) * unit - 0.5f * (float)fitted);
 		r.y1 = (short)(r.y0 + 2 * fitted);
 	}
-	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	/* (justification is Halo 3's - 0 left, 1 centred, 2 right -; the engine's are 0 left, 1 right, 2 centred, so a
+	centred text was drawn against its right edge and a right-justified one centred) */
+	draw_string_set_draw_mode(font, NONE, (short)(justification == 1 ? 2 : justification == 2 ? 1 : 0), 0, &color);
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
 
@@ -5764,7 +5766,8 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		else if (!strcmp(t->name, "players_in_game"))
 		{
 			/* (Halo 3's own: "<lobby-current-players/> Player (<lobby-max-players/>
-			max)" - 1 and the lobby's most: 16 custom games, 8 Forge, 16 Theater) */
+			max)" - the lobby's players and its most: the campaign's co-op 4, else its network game's own, at most 16
+			(h3_net_lobby_most)) */
 			char made[96];
 			long j, at = 0;
 			char const *source = NULL;
@@ -5786,7 +5789,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				if (!strncmp(source, "<lobby-current-players/>", 24))
 					at += snprintf(made + at, sizeof(made) - (size_t)at, "%ld", present), source += 23;
 				else if (!strncmp(source, "<lobby-max-players/>", 20))
-					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", 16), source += 19; /* (Xenia's lobbies all say 16 max - campaign and Forge too) */
+					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", (int)h3_net_lobby_most(which == _h3m_screen_lobby_campaign)), source += 19;
 				else
 					made[at++] = *source;
 			}

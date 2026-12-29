@@ -71,6 +71,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_sandbox.h"
 #include "h3_forge.h"
 #include "h3_frame.h"
+#include "../halo3/h3_sky_cards.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
 #include "h3_objphys.h"
@@ -402,6 +403,8 @@ struct shader
 	boolean alpha_tested;
 	boolean water;
 	boolean scrolled;
+	boolean added_linear;        /* (an added render method drawn by its self-illumination's light alone) its light added to the
+	                                frame's in linear light, as Halo 3 blends it: shader_transparent_chicago's extra flag 13 */
 	float slide_period;          /* (a transparent shader's map sliding along u, a turn each this many seconds; 0 none) */
 	/* (a transparent shader's second map - the main menu's storm's rings: their detail map (detail, at
 	detail_scale) times the base twice over, sliding along u and v a repeat each this many seconds,
@@ -472,6 +475,9 @@ struct shader
 	short sky_layer;            /* (the sky model's) its atmosphere: h3_frame.h's H3_SKY_LAYER_* */
 	short sky_light_index;      /* (a sky's lit layer whose map holds no light) its light in the frame's sky_layer_lights, 0 none */
 	float sky_light_sum[4];     /* its vertices' colours, summed, and their number */
+	boolean sky_card;           /* (h3_sky_cards.h) a sky card of its own light: sky_light_index's is sky_card_light, */
+	float sky_card_light[3];    /* plus its vertices' light times sky_card_albedo */
+	float sky_card_albedo[3];
 };
 
 struct bitmap
@@ -3585,7 +3591,13 @@ H3_ALIGN static long splash_particle(struct build *build, long prt3, struct h3_w
 		if (m->sprite_count == 1)
 			m->sprite_count = 0;
 	}
-	return bitmap != NONE ? bitmap_for(build, bitmap) : NONE;
+	/* (a sprite's shape is its alpha, and a bitmap nothing asks the alpha of is made without one. An Xbox 360 map's
+	sprites are grey ones, drawn with their grey as the alpha; an MCC map holds the same sprites as colour and alpha,
+	and made without the alpha they were drawn as whole squares that came and went with the splashes) */
+	i = bitmap != NONE ? bitmap_for(build, bitmap) : NONE;
+	if (i != NONE && !m->grey)
+		build->bitmaps[i].needs_alpha = TRUE;
+	return i;
 }
 
 /* a movement's physics parameters (its movements block: 0x18 each - 0 type,
@@ -5691,14 +5703,16 @@ static boolean plasma_band_sum(void)
 	return sum != 0;
 }
 
+/* (a plasma self-illumination's three colours and their thinnesses, by their parameters' names: medium, wide, sharp) */
+static char const *const plasma_colour_names[3] = { "color_medium", "color_wide", "color_sharp" };
+static char const *const plasma_thinness_names[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+
 /* a plasma self-illumination made one map (product option 106): the shape's map times each colour, times the intensity, by
 how near the two noise maps are to each other there, the nearer the thinner the colour's band - a moment of it, still:
 the maps slide over each other in Halo 3. NONE when a map cannot be had. HALO_H3_PLASMA_BANDS=0: none made, each colour
 over its thinness instead, the bands' mean guessed */
 H3_ALIGN static long bitmap_plasma(struct build *build, unsigned long postprocess, long template_tag, long shape, float const *shape_scale)
 {
-	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 	float scale_a[2] = { 1.0f, 1.0f }, scale_b[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	long a, b, product;
 	int j, c;
@@ -5717,8 +5731,8 @@ H3_ALIGN static long bitmap_plasma(struct build *build, unsigned long postproces
 	{
 		float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-		shader_constant(build, postprocess, template_tag, colours[j], colour);
-		shader_constant(build, postprocess, template_tag, thinness[j], thin);
+		shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+		shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 		for (c = 0; c < 3; c++)
 			build->bitmaps[product].plasma_colours[j][c] = colour[c] * intensity[0];
 		build->bitmaps[product].plasma_colours[j][3] = thin[0] > 0.0f ? thin[0] : 1.0f;
@@ -6590,7 +6604,6 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && template_option(build, template_tag, 1) == 3 &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_PLASMA", 1.0f) != 0.0f)
 	{
-		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
 		float mask_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, colour[3][4];
 		long mask = shader_texture(build, postprocess, template_tag, "alpha_mask_map", mask_scale);
 		long product = NONE;
@@ -6603,9 +6616,9 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		driven = shader_object_function_at(build, postprocess, template_tag, "self_illum_intensity", 0, "shield_vitality", 1.0f, intensity);
 		for (j = 0; j < 3; j++)
 		{
-			if (shader_object_function_at(build, postprocess, template_tag, colours[j], 1, "shield_vitality", 1.0f, colour[j]))
+			if (shader_object_function_at(build, postprocess, template_tag, plasma_colour_names[j], 1, "shield_vitality", 1.0f, colour[j]))
 				driven = TRUE;
-			else if (!shader_constant(build, postprocess, template_tag, colours[j], colour[j]))
+			else if (!shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour[j]))
 				colour[j][0] = colour[j][1] = colour[j][2] = 0.0f;
 		}
 		if (mask == NONE || !bitmap_is_real(build, mask))
@@ -6949,8 +6962,6 @@ flash_done:
 		}
 		else if (illum == 3)
 		{
-			static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-			static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 			int j;
 
 			map = shader_texture(build, postprocess, template_tag, "alpha_mask_map", map_scale);
@@ -6960,8 +6971,8 @@ flash_done:
 			{
 				float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-				shader_constant(build, postprocess, template_tag, colours[j], colour);
-				shader_constant(build, postprocess, template_tag, thinness[j], thin);
+				shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+				shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 				for (c = 0; c < 3; c++)
 					tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 			}
@@ -6979,6 +6990,7 @@ flash_done:
 				for (c = 0; c < 3 && build->bitmaps[product].product_option != 106; c++)
 					build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
 				s->bitmap = product;
+				s->added_linear = TRUE;
 				base_tag = map;
 				base_scale[0] = map_scale[0];
 				base_scale[1] = map_scale[1];
@@ -6996,13 +7008,12 @@ flash_done:
 	added plasma above: still, a beam in the plasma's colour. The albedo's own share is left out - this engine
 	does not light an added sheet, and any fixed share of it drew the beam white again (HALO_H3_ADDED_LIGHT=x:
 	that share of the albedo colour added, a test's). HALO_H3_ADDED_PLASMA_BASE=0: its base added whole, as
-	before */
+	before. Still added as roots (not added_linear): the base's core is past white in Halo 3 and held to white in
+	the made map, so added in linear light at the frame's exposure it bloomed white, not purple */
 	if (t.group_tag == 'rmsh' && blend_mode == 1 && base_tag != NONE && bitmap_is_real(build, base_tag) && s->bitmap == NONE && !s->water &&
 		!h3_odst && !strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
 		count > 0 && template_option(build, template_tag, 6) == 3 && env_float("HALO_H3_ADDED_PLASMA_BASE", 1.0f) != 0.0f)
 	{
-		static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-		static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 		float map_scale[2] = { 1.0f, 1.0f }, tint[3], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		long map = shader_texture(build, postprocess, template_tag, "base_map", map_scale), product;
 		int j, c;
@@ -7015,8 +7026,8 @@ flash_done:
 		{
 			float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-			shader_constant(build, postprocess, template_tag, colours[j], colour);
-			shader_constant(build, postprocess, template_tag, thinness[j], thin);
+			shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+			shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 			for (c = 0; c < 3; c++)
 				tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 		}
@@ -7275,8 +7286,6 @@ flash_done:
 		still, its alpha mask times each colour x intensity over its thinness, the bands' mean. HALO_H3_GLOW_PLASMA=0: none) */
 		if (option == 3 && env_float("HALO_H3_GLOW_ADDED", 1.0f) != 0.0f && env_float("HALO_H3_GLOW_PLASMA", 1.0f) != 0.0f)
 		{
-			static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
-			static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 			float map_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, tint[3] = { 0.0f, 0.0f, 0.0f };
 			long map = shader_texture(build, postprocess, template_tag, "alpha_mask_map", map_scale), illum;
 			int j, c;
@@ -7286,8 +7295,8 @@ flash_done:
 			{
 				float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-				shader_constant(build, postprocess, template_tag, colours[j], colour);
-				shader_constant(build, postprocess, template_tag, thinness[j], thin);
+				shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour);
+				shader_constant(build, postprocess, template_tag, plasma_thinness_names[j], thin);
 				for (c = 0; c < 3; c++)
 					tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
 			}
@@ -23762,6 +23771,34 @@ H3_ALIGN static void sky_layer_lights_add(struct build *build, struct section co
 	}
 }
 
+/* a sky card of its own light - a sun's disc (h3_sky_cards.h): its self-illumination's colour times its intensity goes
+with its draws, as a lit layer's vertices' light does, and its map keeps the card's shape. Drawn as its map alone it was
+held at white: Valhalla's sun, 50 times that in its tag, a flat hard-edged disc with nothing past white for the bloom to
+spread. The light that falls on it (its vertices' colours, as on the other lit layers, times its albedo colour) is added
+to its own. Not ODST's (its sky's lights are in its maps) or the main menu's. HALO_H3_SKY_CARDS=0: as before */
+H3_ALIGN static void sky_card_lights_add(struct build *build, struct section const *s, short const *shaders, long material_count)
+{
+	long p;
+
+	if (!sky_layers_own(build) || !sky_pixel_haze(build) || h3_odst || build->menu_level || env_float("HALO_H3_SKY_CARDS", 1.0f) == 0.0f)
+		return;
+	for (p = 0; p < s->part_count; p++)
+	{
+		short shader = s->parts[p].material >= 0 && s->parts[p].material < material_count ? shaders[s->parts[p].material] : NONE;
+		struct shader *sh = shader != NONE ? &build->shaders[shader] : NULL;
+
+		/* (not a layer whose own light is already in its map - sky_illum) */
+		if (!sh || sh->dome || !s->parts[p].count || sh->sky_light_index || sky_part_opaque(build, shader) ||
+			(sh->bitmap != NONE && build->bitmaps[sh->bitmap].sky_illum) || build->sky_light_count + 1 >= H3_SKY_LAYER_LIGHTS ||
+			!h3_sky_card_light(build->cache, sh->h3_tag, sh->sky_card_light, sh->sky_card_albedo))
+		{
+			continue;
+		}
+		sh->sky_card = TRUE;
+		sh->sky_light_index = ++build->sky_light_count;
+	}
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
@@ -23772,6 +23809,8 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	short *shaders, *saved_shaders;
 	long saved_count;
 	float matrix[13];
+	/* (tests: HALO_H3_SKY_MODEL_SCALE - the made sky model's size) */
+	float model_scale = env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f);
 
 	if (sky_tag == NONE || !build->sky_geometry.mesh_count || !h3_cache_tag_get(cache, sky_tag, &t) ||
 		!h3_cache_block(cache, t.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
@@ -23920,6 +23959,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 					plo[3], phi[3], (long)s.parts[p].count);
 			}
 		}
+		sky_card_lights_add(build, &s, shaders, material_count);
 		sky_layer_lights_add(build, &s, shaders, material_count);
 		/* (each hazed map's sky vertices: their scattering from the level's
 		middle, summed - the sky model's own coordinates, Halo 3's sky object
@@ -24045,7 +24085,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			a 1024th - render_sky.c - behind every cluster that has it) */
 			struct model_made mesh;
 
-			if (model_make(build, &s, env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f), &mesh, 128.0f))
+			if (model_make(build, &s, model_scale, &mesh, 128.0f))
 			{
 				struct model_part_made *grown;
 
@@ -24083,17 +24123,17 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 						if (length < 1e-4f)
 						{
 							c[0] = c[1] = 0.0f;
-							c[2] = (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f);
+							c[2] = (float)(sum / used) * model_scale;
 						}
 						else
 						{
-							float r = (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f) / length;
+							float r = (float)(sum / used) * model_scale / length;
 
 							c[0] *= r, c[1] *= r, c[2] *= r;
 						}
 						if (HALO_ENV_TICK("HALO_H3_SKY_DEBUG"))
 							platform_log("h3 sky: part %ld shader %d: centroid %.1f %.1f %.1f (mean distance %.1f)", j, (int)mesh.parts[j].shader,
-								c[0], c[1], c[2], (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f));
+								c[0], c[1], c[2], (float)(sum / used) * model_scale);
 					}
 				}
 				grown = realloc(build->sky_model.parts,
@@ -29751,6 +29791,13 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				s->detail != NONE && (s->detail_added || s->detail_slide[0] != 0.0f || s->detail_slide[1] != 0.0f) ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL,
 				s->detail_scale, s->detail_slide, s->detail_added, build->menu_level ? 0 : sky_map_clamps(s));
 			h3sm_shader_write(wr->pt->b.failed ? NULL : region_at(wr->pt, root), s);
+			/* (its light added in linear light: Halo 3 adds an added render method's light to the frame's light - the
+			frame pass's float frame holds the light's square root, and roots added over a lit wall came out many times
+			the light, Construct's orange lift surface near white up close. Drawn as the map's square (its light) at
+			the frame's exposure, marking the frame's alpha as an added particle does: rasterizer_xbox_transparent_geometry.c,
+			h3_frame_added_light_scale. HALO_H3_ADDED_LINEAR=0: roots, as before) */
+			if (s->added_linear && (s->blend & 0xFF) == 3 && !wr->pt->b.failed && env_float("HALO_H3_ADDED_LINEAR", 1.0f) != 0.0f)
+				write16(region_at(wr->pt, root + 0x60), 1 << 13);
 			/* (alpha tested, shader_transparent_chicago's flag 0: the main menu's decorators) */
 			if (s->alpha_tested && !wr->pt->b.failed)
 				write16(region_at(wr->pt, root + 0x28), (s->blend & 0x100 ? 1 << 2 : 0) | 1);
@@ -30683,18 +30730,39 @@ part_things_done:
 		f->sky_light = build->menu_level ? 0.0f : build->sky_light;
 		/* (before the dome's picture goes: what its added layers have behind them) */
 		f->sky_dome_light = build->sky_dome_image && sky_layers_own(build) ? sky_background_light(build) : 0.0f;
-		for (i = 0; i < build->shader_count; i++)
+		f->sky_cards = FALSE;
 		{
-			struct shader const *sh = &build->shaders[i];
-			int k;
+			/* (read once for every layer) */
+			float const sky_exposure = sky_exposure_of(build), lit_scale = env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
 
-			if (sh->sky_light_index <= 0)
-				continue;
-			for (k = 0; k < 3; k++)
-				f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure_of(build) *
-					env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
-			platform_log("h3 level: sky layer %s: lit by its vertices' colours, %.3f %.3f %.3f", sh->path, f->sky_layer_lights[sh->sky_light_index][0],
-				f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
+			for (i = 0; i < build->shader_count; i++)
+			{
+				struct shader const *sh = &build->shaders[i];
+				int k;
+
+				if (sh->sky_light_index <= 0)
+					continue;
+				if (sh->sky_card)
+				{
+					float lit[3] = { 0.0f, 0.0f, 0.0f };
+
+					for (k = 0; k < 3; k++)
+					{
+						if (sh->sky_light_sum[3] > 0.0f)
+							lit[k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * lit_scale * sh->sky_card_albedo[k];
+						f->sky_layer_lights[sh->sky_light_index][k] = (sh->sky_card_light[k] + lit[k]) * sky_exposure;
+					}
+					f->sky_cards = TRUE;
+					platform_log("h3 level: sky layer %s: a card of its own light, %.3f %.3f %.3f, lit %.3f %.3f %.3f (at the sky's exposure %.3f %.3f %.3f)",
+						sh->path, sh->sky_card_light[0], sh->sky_card_light[1], sh->sky_card_light[2], lit[0], lit[1], lit[2],
+						f->sky_layer_lights[sh->sky_light_index][0], f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
+					continue;
+				}
+				for (k = 0; k < 3; k++)
+					f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure * lit_scale;
+				platform_log("h3 level: sky layer %s: lit by its vertices' colours, %.3f %.3f %.3f", sh->path, f->sky_layer_lights[sh->sky_light_index][0],
+					f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
+			}
 		}
 	}
 	free(build->sky_dome_image);

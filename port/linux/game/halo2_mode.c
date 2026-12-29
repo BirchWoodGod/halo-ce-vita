@@ -277,6 +277,26 @@ boolean halo3_mode_sky_depth(
 	}
 	return setting && halo3_mode_active();
 }
+
+/* the near plane the depth-tested sky is drawn with: Halo CE's own sky near (1/256, what its sky draw without depth
+sets). The made sky model stands round the eye at a small fraction of its size (render_sky.c's 1/1024 of the made
+model's), so a near layer - Guardian's tree bark and branches, 24 to 103 units from the sky's middle - came inside the
+scene's near plane (1/16) and was clipped away whole. HALO_H3_SKY_NEAR: another near plane; 0 the scene's, as before */
+float halo3_mode_sky_z_near(
+	void)
+{
+	static float setting = -1.0f;
+
+	if (setting < 0.0f)
+	{
+		char const *value = getenv("HALO_H3_SKY_NEAR");
+
+		setting = value ? (float)atof(value) : 1.0f / 256.0f;
+		if (setting < 0.0f)
+			setting = 0.0f;
+	}
+	return halo3_mode_sky_depth() ? setting : 0.0f;
+}
 #endif
 
 void halo2_mode_log(
@@ -2194,6 +2214,8 @@ int h2_menu_lobby_shown(void);
 boolean h2_menu_shell_standing_in(void);
 boolean h3_menu_basic_active(void);
 boolean h3_menu_basic_shown(void);
+/* (h3_menu.c) whether the level up is Halo 3's own front end's, mainmenu.map */
+boolean h3_menu_scene(void);
 int h3_menu_basic_draw(void const *bounds);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
@@ -2772,7 +2794,6 @@ int halo2_mode_environment_overbright(void)
 	HALO_H3_FRAME=0 have no exposure, tone curve or transfer to take the doubled light back) */
 	if (halo2_mode_game() == 3)
 	{
-		boolean h3_menu_scene(void);
 		int h3_frame_pass_drawing(void);
 
 		return round5 && !h3_menu_scene() && h3_frame_pass_drawing() && h2_lighting_overbright();
@@ -3179,7 +3200,6 @@ static boolean h3_shell_standing_in(void)
 {
 	extern boolean main_menu_is_active(void);
 	boolean h3_menu_wanted(void);
-	boolean h3_menu_scene(void);
 	boolean h3_net_lobby_kept(boolean *forge);
 	unsigned long system_milliseconds(void);
 	char const *mission = getenv("HALO_H3_START_MISSION");
@@ -3463,8 +3483,6 @@ the tests' games too, which have no front end) */
 int halo2_mode_menu_scene(void)
 {
 #ifdef HALO_HALO2
-	boolean h3_menu_scene(void);
-
 	/* (Halo 3's main menu scene: h3_menu.c) */
 	if (halo2_mode_game() == 3)
 		return h3_menu_scene();
@@ -3691,7 +3709,6 @@ int halo2_mode_menu_takes_pad(void)
 {
 #ifdef HALO_HALO2
 	boolean h2_menu_takes_pad(void);
-	boolean h3_menu_scene(void);
 	boolean h3_pause_has_controller(short gamepad_index);
 	boolean h3_report_up(void);
 
@@ -3705,6 +3722,15 @@ int halo2_mode_menu_takes_pad(void)
 }
 
 #ifdef HALO_HALO2
+/* (ui_widget.c's menus check, Halo 2 and Halo 3 builds only) whether Halo 3's own front end - its main menu level's
+menus, Chupathingy's or the basic one over this engine's main menu, the shell standing in for the menus - has the
+keyboard: its keys are then the menus' (the arrows the d-pad, Enter A, Escape B, WASD the stick: xinput_sdl.c
+keyboard_gamepad), not the game's controls, which none of those menus reads. 0 in Halo 1 and Halo 2 */
+int halo2_mode_menu_takes_keyboard(void)
+{
+	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in());
+}
+
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
 enum
 {

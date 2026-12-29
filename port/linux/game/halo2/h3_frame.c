@@ -42,8 +42,8 @@ the screen; the interface is drawn after it, as Halo 3's is.
 The camera fx's values are each map's own (cfxs; h3_level.c reads them).
 What is not in any tag or shader text and was measured on halo3_tag_test
 (its exposure readout, frames with its bloom / tone curve / atmosphere off):
-the display's encode and how far the exposure follows the meter - see
-display_power and exposure_follow below.
+how far the exposure follows the meter - see exposure_follow below. The
+display's encode is the game's own ramp, h3_frame_display_ramp.
 
 HALO_H3_FRAME=0            the frame as before (this engine's fog, one exposure, no bloom, no tone curve)
 HALO_H3_FRAME_ATMOSPHERE=0 this engine's fog instead of the pass's atmosphere
@@ -52,7 +52,7 @@ HALO_H3_FRAME_TONE=0       no tone curve (the light clamped at white)
 HALO_H3_FRAME_AUTO=0       the exposure stays the level's (the bake's)
 HALO_H3_EXPOSURE_STOPS=n   the exposure fixed at n stops (a test: the tag test's frozen exposure)
 HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still frames)
-HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
+HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth, 5 the world position, 6 a strip of known toned values through the encode
 HALO_H3_FRAME_LOG=1        the exposure and the meter, every 20th pass (2: for the whole run)
 HALO_H3_SKY_WHITE=x        the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
 HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
@@ -77,7 +77,9 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 #include <stdlib.h>
 #include <string.h>
 
+#include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "h3_frame.h"
+#include "halo2_mode.h"
 
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
@@ -214,11 +216,8 @@ static void frame_settings_read(void)
 	frame_state.log = setting_on("HALO_H3_FRAME_LOG", FALSE);
 	frame_state.stops_set = getenv("HALO_H3_EXPOSURE_STOPS") != NULL;
 	frame_state.stops_fixed = setting_float("HALO_H3_EXPOSURE_STOPS", 0.0f);
-	/* (the display's encode, measured: the tag test's frame one stop apart is
-	1.51 x at 0.05..0.15 of white, 1.43 at 0.15..0.3, 1.39 at 0.3..0.5, 1.37
-	at 0.5..0.7 - the sRGB curve's 1.56 1.44 1.39 1.37, not a power's one
-	ratio. 0: sRGB; a power otherwise - 0.5 the square root this engine's
-	frame holds) */
+	/* (HALO_H3_DISPLAY_POWER=p, a test: the encode a power p - 0.5 the square root this engine's frame holds - in
+	place of the 360's output (h3_frame_display_ramp); 0, the default: the 360's output, or sRGB without it) */
 	frame_state.display_power = setting_float("HALO_H3_DISPLAY_POWER", 0.0f);
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
@@ -236,9 +235,10 @@ struct h3_frame_level *h3_frame_level(void)
 }
 
 /* the main menu's picture: from the data (HALO_H3_MENU_FROM_DATA=1 - its camera fx's own 0 stops, the
-360's gamma 0.9 and Rec. 709 weights, the sky's self-illumination share, BT.709's encode; the bloom's alpha 1 now, as
-the 360's chain has it) or the fitted one (default: 1.9 stops over the tag's, the fitted gamma, the power 1.3 before sRGB,
-the self-illumination 0.3). With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, the fitted one's
+360's gamma 0.9 and Rec. 709 weights, the sky's self-illumination share; the bloom's alpha 1 now, as
+the 360's chain has it) or the fitted one (default: 1.9 stops over the tag's, the fitted gamma, the self-illumination
+0.3). Both leave through the display ramp, as a level's frame does (h3_frame_display_ramp); the stops against Xenia
+below were measured with the earlier encodes. With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, the fitted one's
 -0.6..+0.75 with a closer shape (the cells' spread 0.43..0.90 against 0.69..1.12): the fitted one stays the default until
 the menu's own scene light (its sky and plain, h3_level.c) is right. Each fitted-menu knob below still overrides */
 int h3_frame_menu_from_data(void)
@@ -276,6 +276,16 @@ int h3_frame_pass_drawing(void)
 	return h3_frame_enabled() && main_get_window_count() <= 1;
 }
 
+int h3_frame_view_index(void)
+{
+	return global_window_parameters.window_index;
+}
+
+int h3_frame_view_count(void)
+{
+	return main_get_window_count();
+}
+
 int h3_frame_atmosphere_enabled(void)
 {
 	return h3_frame_enabled() && frame_state.atmosphere;
@@ -296,6 +306,8 @@ boolean h3_menu_scene(void);
 the frame's exposure over the bake's, for the next frame's added particles - h3_frame_particle_scale) */
 static boolean frame_effects_unexposed;
 static float frame_particle_scale = 1.0f;
+/* (h3_frame_render: the frame's exposure, for the next frame's added level surfaces - h3_frame_added_light; 0 none) */
+static float frame_added_exposure;
 
 void h3_frame_effects_begin(void)
 {
@@ -326,6 +338,50 @@ int h3_frame_particles_linear(void)
 float h3_frame_particle_scale(void)
 {
 	return h3_level_direct_loaded() ? frame_particle_scale : 1.0f;
+}
+
+/* a Halo 3 level's added surface of one map (shader_transparent_chicago's extra flag 13, h3_level.c), its map the root
+of its light: its combiners take the map's square - its light - times the frame's exposure, so its light adds to the
+level's as Halo 3 adds it (rasterizer_xbox_transparent_geometry.c then writes the frame's alpha, which the pass reads,
+as for an added particle, as where light was added). FALSE, the shader as it was: the pass not adding the effects
+linearly this frame, or no room for two more combiners. HALO_H3_ADDED_LINEAR=0: always FALSE */
+boolean h3_frame_added_light(struct pixel_shader_definition *pixel)
+{
+	static int on = -1;
+	unsigned long count, scale = 0, grey;
+	float exposure = frame_added_exposure;
+
+	if (on < 0)
+		on = setting_on("HALO_H3_ADDED_LINEAR", TRUE);
+	if (!on || !pixel || !frame_effects_unexposed || !h3_frame_particles_linear() || !h3_level_direct_loaded() || exposure <= 0.0f)
+		return FALSE;
+	count = pixel->combiner_count & 0xF;
+	if (count < 1 || count + 2 > 5)
+		return FALSE;
+	/* (r0 = r0 x t0: the map's root times itself, the combiners before it the map and its fade) */
+	pixel->rgb_inputs[count] = 0x0C080000UL;
+	pixel->rgb_outputs[count] = 0xC00UL;
+	pixel->alpha_inputs[count] = 0;
+	pixel->alpha_outputs[count] = 0;
+	/* (r0 = r0 x c0, the exposure: past 1 as a half or quarter, the output doubled or made four times) */
+	if (exposure > 1.0f)
+	{
+		exposure *= 0.5f;
+		scale = 0x10000UL;
+	}
+	if (exposure > 1.0f)
+	{
+		exposure *= 0.5f;
+		scale = 0x20000UL;
+	}
+	grey = (unsigned long)((exposure > 1.0f ? 1.0f : exposure) * 255.0f + 0.5f);
+	pixel->rgb_inputs[count + 1] = 0x0C010000UL;
+	pixel->rgb_outputs[count + 1] = 0xC00UL | scale;
+	pixel->alpha_inputs[count + 1] = 0;
+	pixel->alpha_outputs[count + 1] = 0;
+	pixel->constant_0[count + 1] = 0xFF000000UL | grey << 16 | grey << 8 | grey;
+	pixel->combiner_count = (pixel->combiner_count & ~0xFUL) | (count + 2) | (1UL << 12);
+	return TRUE;
 }
 
 /* after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
@@ -464,6 +520,105 @@ boolean h3_frame_scene_lit(void)
 void h3_frame_brightness_set(int level)
 {
 	frame_brightness = level < 0 ? 0 : level > 4 ? 4 : level;
+}
+
+/* ---------- the display ramp
+
+The Xbox 360 shows Halo 3's picture through one gamma ramp, the levels', the
+menus' and the HUD's alike: the toned value is written x 32 into a 10-bit
+float target (3-bit exponent, 7-bit mantissa), those 10 bits are read as a
+plain number 0..1023, and the ramp the game builds for that target takes
+every 8th of them, decoded back to the toned value v, to v^(1 / (s x 1.95)),
+linear between (128 steps; the last one up to 1). s is the player's
+brightness setting's scale, 0.76 0.88 1 1.12 1.24 for its five steps (the
+middle one the default), so the setting bends the curve rather than raising
+the picture after it. No black offset, white at 1.
+
+At the default that is about the toned value to the power 0.513: 1% of white
+shows at 24 of 255. The 32-step table the pass took before was the same ramp
+re-encoded for a BT.709 television (BT.709's encode of the ramp's value read
+as sRGB - within 0.34 of a byte at all 128 steps), as the referee's runtime,
+which reports such a display, sends it: on a PC screen it showed shade 2..4
+times darker (1% of white at 10). HALO_H3_DISPLAY_BT709=1: that picture (to
+compare with captures of a 360 on a television); HALO_H3_BRIGHTNESS=n: step
+n whatever the profile says */
+
+/* the brightness setting's five scales of the ramp's gamma, and that gamma */
+static float const display_ramp_scales[5] = { 0.76f, 0.88f, 1.0f, 1.12f, 1.24f };
+#define H3_DISPLAY_RAMP_GAMMA 1.95f
+
+static int display_brightness_level(void)
+{
+	char const *forced = HALO_ENV_TICK("HALO_H3_BRIGHTNESS");
+	int level = forced && *forced ? atoi(forced) : frame_brightness;
+
+	return level < 0 ? 0 : level > 4 ? 4 : level;
+}
+
+float h3_frame_ramp_exponent(void)
+{
+	return 1.0f / (display_ramp_scales[display_brightness_level()] * H3_DISPLAY_RAMP_GAMMA);
+}
+
+int h3_frame_ramp_bt709(void)
+{
+	return setting_on("HALO_H3_DISPLAY_BT709", FALSE);
+}
+
+/* whether the frame leaves through the 360's output, the display ramp (HALO_H3_OUTPUT_360=0: the earlier encodes) */
+static boolean frame_output_360(void)
+{
+	return frame_state.round5 && frame_state.display_power == 0.0f && setting_on("HALO_H3_OUTPUT_360", TRUE);
+}
+
+/* the ramp's step k (0..128): the 10-bit code 8 k decoded to the toned value, to the exponent; 1 past the last */
+static double display_ramp_step(int k, double exponent)
+{
+	int code = 8 * k, e = code >> 7, m = code & 127;
+	double v;
+
+	if (k >= 128)
+		return 1.0;
+	v = ldexp((e > 0 ? 1.0 : 0.0) + m / 128.0, (e > 1 ? e : 1) - 8);
+	return v > 0.0 ? pow(v, exponent) : 0.0;
+}
+
+float h3_frame_display_ramp(float c)
+{
+	static float table[129];
+	static float made_exponent = -1.0f;
+	float exponent = h3_frame_ramp_exponent(), y, v, t, f, out;
+	int i;
+
+	if (exponent != made_exponent)
+	{
+		for (i = 0; i <= 128; i++)
+			table[i] = (float)display_ramp_step(i, exponent);
+		made_exponent = exponent;
+	}
+	/* (the 10-bit code of 32 c: under 0.25 without the hidden bit) */
+	y = (c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c) * 32.0f;
+	if (y < 0.25f)
+		v = y * 512.0f;
+	else
+	{
+		int e = (int)floorf(log2f(y));
+
+		e = e > 4 ? 4 : e;
+		v = 128.0f * (float)(e + 3) + fminf((y / exp2f((float)e) - 1.0f) * 128.0f, 127.0f);
+	}
+	t = (v > 1023.0f ? 1023.0f : v) / 8.0f;
+	i = (int)t > 127 ? 127 : (int)t;
+	f = t - (float)i;
+	out = table[i] + (table[i + 1] - table[i]) * f;
+	/* (re-encoded for a BT.709 television: the value read as sRGB, encoded by BT.709) */
+	if (h3_frame_ramp_bt709())
+	{
+		float linear = out <= 0.04045f ? out / 12.92f : powf((out + 0.055f) / 1.055f, 2.4f);
+
+		out = linear < 0.018f ? 4.5f * linear : 1.099f * powf(linear, 0.45f) - 0.099f;
+	}
+	return out;
 }
 
 /* ---------- a level's screen effects */
@@ -658,7 +813,7 @@ static boolean sky_model_now;
 void h3_sky_layer_begin(int sky)
 {
 	struct h3_frame_level const *f = &frame_level;
-	float corner[3][3];
+	float corner[3][3], sky_z_near;
 	int i, k;
 
 	halo_h3_sky_layer = 0;
@@ -689,7 +844,8 @@ void h3_sky_layer_begin(int sky)
 		halo_h3_sky_values[3][k] = corner[1][k] - corner[0][k];
 		halo_h3_sky_values[4][k] = corner[2][k] - corner[0][k];
 	}
-	halo_h3_sky_values[1][3] = render.camera.z_near;
+	sky_z_near = halo3_mode_sky_z_near();
+	halo_h3_sky_values[1][3] = sky_z_near > 0.0f ? sky_z_near : render.camera.z_near;
 	halo_h3_sky_values[2][3] = render.camera.z_far;
 	/* (the pass shows a sky pixel at the frame's exposure over the one it takes it as made at: the haze is given that
 	one, so it is shown at the frame's) */
@@ -1000,35 +1156,23 @@ void h3_frame_render(void)
 		parameters.screen_filter[3] = HALO_ENV_TICK("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
 			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", !h3_frame_menu_from_data()) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
 			1.0f + frame_screen_effect[2] - frame_screen_effect[1];
-		/* (the fitted menu, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
-		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
-		brightness - MobyGames' main menu 1 : 1.83 : 6.0, Halopedia's custom games lobby 1 : 1.85 : 5.7 - and
-		that ratio is the filter's own (0.067 0.106 0.271 = 1 : 1.58 : 4.04) to the power 1.3 (1.58^1.3 = 1.81,
-		4.04^1.3 = 6.1): the filtered colour reaches the screen to that power, a channel each. An earlier version
-		encoded it by the 360's four lines instead, which bend at 1/16 of white: on an sRGB screen the dark
-		parts came out more saturated than the captures (0.75 against 0.62) and the bright parts paler (0.50
-		against 0.57), grey-white at the top. Now the composite raises its colour to the power and encodes it
-		as sRGB. What on the 360 makes the power (its screen's ramp over the four-line encode?) is not known.
-		The two YouTube thumbnails hold the filter's ratio to the power 2.2 and are several times brighter,
-		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: the earlier encode)) */
-		/* (from the data: the power is gone. The 360's final_composite desaturates by Rec. 709's weights (0.2126 0.7152 0.0722
-		in its c229..c231, the filter times them) where this build took 0.299 0.587 0.114, and its gamma is 0.9 (above);
-		what the power 1.3 stood for - the menu's colours, decoded by sRGB, hold the filter's ratio to that power - is the
-		front end's encode, BT.709's curve (below, display_power -2). HALO_H3_SCREEN_POWER=1.3 with HALO_H3_MENU_BT709=0:
-		the fitted menu's) */
-		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", h3_frame_menu_from_data() ? 0.0f : 1.3f);
+		/* (the screen's power under the front end's screen effect: the filtered colour to this power before an sRGB
+		encode. Fitted to two direct 360 captures, whose colours decoded by sRGB hold the filter's ratio to the power
+		1.3 at every brightness: that is the 360's display ramp as it is sent to a BT.709 television (BT.709's
+		encode of the ramp's value read as sRGB, about the power 1.28 over sRGB's), so with the 360's output - the
+		ramp itself, a PC screen's - there is no power. HALO_H3_SCREEN_POWER=p: that power (with HALO_H3_OUTPUT_360=0,
+		the fitted menu's 1.3)) */
+		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", h3_frame_menu_from_data() || frame_output_360() ? 0.0f : 1.3f);
 		/* (from the data: the desaturation's weights: 1 Rec. 709's, as the 360's matrix; 0 the fitted 0.299 0.587 0.114) */
 		parameters.screen_effect[3] = setting_on("HALO_H3_SCREEN_709", h3_frame_menu_from_data()) ? 1.0f : 0.0f;
 	}
-	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
-	1.3, 1.15, none, 0.87, 0.77. The 360 changes its display's gamma by the setting (its
-	custom_gamma_correct shader takes a scale and a power); the steps' sizes are a STAND-IN.
-	HALO_H3_BRIGHTNESS=n: that step, whatever the profile says) */
+	/* (the player's SCREEN BRIGHTNESS: with the 360's output it bends the display ramp (h3_frame_display_ramp), set
+	below; with another encode - a test's - the encoded picture to a power, 1.3 1.15 none 0.87 0.77 for the five steps,
+	a STAND-IN) */
 	{
 		static float const powers[5] = { 1.3f, 1.15f, 0.0f, 0.87f, 0.77f };
-		int level = HALO_ENV_TICK("HALO_H3_BRIGHTNESS") ? atoi(HALO_ENV_TICK("HALO_H3_BRIGHTNESS")) : frame_brightness;
 
-		parameters.screen_floor[3] = powers[level < 0 ? 0 : level > 4 ? 4 : level];
+		parameters.screen_floor[3] = powers[display_brightness_level()];
 	}
 	parameters.level = f->level;
 	parameters.sky = f->sky;
@@ -1132,6 +1276,13 @@ void h3_frame_render(void)
 		float range = setting_float("HALO_H3_SKY_RANGE", 4.0f);
 
 		parameters.sky_most = range > 0.0f && !h3_menu_scene() ? range * parameters.exposure / parameters.bake_exposure : 0.0f;
+		/* (a sky's cards of their own light - a sun's disc, tens of times white by its tag (h3_sky_cards.h) - are not the
+		sky that bound was set for: Halo 3's soft glow round its sun is the bloom of that light, and held to the bound
+		the glow was next to nothing. The sky's other layers are 8-bit maps, none past white at the sky's own exposure;
+		what a sky pixel holds past that is a card's light, and is shown as it is, over the bound.
+		HALO_H3_SKY_CARDS_BOUND=1: bound as the rest, as before) */
+		parameters.sky_card_floor = parameters.sky_most > 0.0f && f->sky_cards && !setting_on("HALO_H3_SKY_CARDS_BOUND", FALSE) ?
+			parameters.exposure / parameters.sky_bake_exposure : 0.0f;
 	}
 	parameters.bloom_point = f->bloom_point;
 	parameters.bloom_inherent = f->bloom_inherent;
@@ -1179,13 +1330,18 @@ void h3_frame_render(void)
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;
 	parameters.tone[2] = 0.0f;
 	parameters.tone[3] = frame_state.tone ? -0.15f : 0.0f;
+	/* (the encode: the Xbox 360's output - tone curve, x 32 into its 10-bit float target read as 0..1023, the game's
+	display ramp (h3_frame_display_ramp) -, for a level's frame and the front end's alike: the 360 sends both down one
+	path, final_composite into a 2_10_10_10_FLOAT target, the interface or HUD drawn over it there, the same memory
+	taken as 2_10_10_10 and resolved to the front buffer. The front end kept an encode of its own before - sRGB after
+	the filtered colour to the power 1.3, fitted to captures; that power was the ramp as the 360 sends it to a BT.709
+	television (BT.709's encode of the ramp's value read as sRGB comes to about the power 1.28 over sRGB's), which is
+	what the captures held. HALO_H3_OUTPUT_360=0: the earlier encodes below; HALO_H3_DISPLAY_POWER=p: a power) */
 	parameters.display_power = frame_state.display_power;
-	/* (under a screen effect - the front end - the frame is encoded as the Xbox 360 does, by its four
-	lines (the retail custom_gamma_correct's literals): under 1/16 of white the 360's picture is
-	darker than sRGB's, and the menu's filtered red and green are all there - the 360's captures of
-	the lobby's sky hold red : green as the filter's own 1 : 1.58 encoded, 26 : 41, where sRGB
-	gives 1 : 1.23. A level's own screen effects - a flare, a blast, a bubble shield - leave the level's encode
-	alone: with the front end's, the whole picture brightened by a step as soon as one began, however weak.
+	if (frame_output_360())
+		parameters.display_power = -3.0f;
+	/* (without it: under a screen effect - the front end - the 360's four lines (custom_gamma_correct's literals),
+	darker than sRGB under 1/16 of white; a level's own screen effects leave the level's encode alone.
 	HALO_H3_DISPLAY_360: 0 never, 1 under the front end's screen effect (default), 2 always) */
 	{
 		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
@@ -1204,27 +1360,16 @@ void h3_frame_render(void)
 	ring fragment where a frame's chain was cut short. With frame x I the picture was the blurred bloom alone where the
 	frame is dark (the menu 0.4..2 stops under Xenia, soft where Xenia's is sharp). HALO_H3_MENU_BLOOM_ALPHA=1: the first reading's) */
 	parameters.bloom_alpha = h3_menu_scene() && frame_state.bloom && setting_on("HALO_H3_MENU_BLOOM_ALPHA", FALSE) ? 1.0f : 0.0f;
-	/* (first reading: the main menu's picture encoded by BT.709's curve: its colours, decoded as a PC screen does, hold the ui
-	effect's filter ratio (0.246 0.391 of blue) under BT.709's decode (0.258 0.397) where sRGB's gives 0.17 0.30 - what
-	the fitted menu made with the power 1.3 before sRGB. Xenia is told the display is BT.709 (kernel_display_gamma_type 2).
-	The levels' frames do not show it (their light against Xenia's is sRGB's: BT.709 would put every matched view 0.7
-	stop under) - where the 360 encodes the front end's picture differently is not traced. HALO_H3_MENU_BT709=0: sRGB) */
-	/* (traced: it does NOT encode it differently. On the main menu and on Epitaph alike final_composite writes a
-	2_10_10_10_FLOAT target (RB_COLOR_INFO 005304c0: exponent bias 5), the interface or HUD is drawn over it there
-	(005c04c0), the same memory is then taken as 2_10_10_10 (000a04c0) and resolved to the front buffer 04e20000
-	(RB_COPY_DEST_INFO 01000380) - one path, one encode for both. And the menu's colours decoded by sRGB hold ONE ratio
-	from dark to bright (R/B 0.167, G/B 0.301 for B 0.14..0.30 of white), where BT.709's decode drifts (0.271 -> 0.239):
-	the menu's colour is the filter to the power 1.28 at a constant ratio, not a different curve. What makes it is open
-	(candidate: the menu's interface passes after final_composite, copy_surface with a 32 x 32 map, not read). BT.709
-	stays only on the from-data menu, h3_frame_menu_from_data) */
+	/* (HALO_H3_MENU_BT709=1, a test: the front end's picture by BT.709's encode of the light itself, an earlier reading of
+	the captures) */
 	if (h3_menu_scene() && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f && frame_state.display_power == 0.0f &&
-		setting_on("HALO_H3_MENU_BT709", h3_frame_menu_from_data()))
+		setting_on("HALO_H3_MENU_BT709", FALSE))
 		parameters.display_power = -2.0f;
-	/* (a level's frame leaves as the 360's does - tone curve, x 32 into the 10-bit float target read as
-	0..1023, the game's gamma ramp; no sRGB encode. The menu keeps its own. HALO_H3_OUTPUT_360=0: sRGB as before) */
-	if (frame_state.round5 && !h3_menu_scene() && frame_state.display_power == 0.0f && parameters.display_power == 0.0f &&
-		setting_on("HALO_H3_OUTPUT_360", TRUE))
-		parameters.display_power = -3.0f;
+	/* (the ramp's exponent by the player's brightness setting, which then bends the ramp and raises nothing after it) */
+	parameters.ramp[0] = h3_frame_ramp_exponent();
+	parameters.ramp[1] = h3_frame_ramp_bt709() ? 1.0f : 0.0f;
+	if (parameters.display_power < -2.5f)
+		parameters.screen_floor[3] = 0.0f;
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
@@ -1246,6 +1391,7 @@ void h3_frame_render(void)
 	{
 		parameters.exposure *= exp2f(level_stops);
 		parameters.sky_most *= exp2f(level_stops);
+		parameters.sky_card_floor *= exp2f(level_stops);
 	}
 	/* (an added Halo 3 particle's light is made at the bake's exposure: the next frame's shown at this one's -
 	the pass adds the effects as drawn) */
@@ -1257,6 +1403,7 @@ void h3_frame_render(void)
 		frame_particle_scale = scaled && frame_effects_unexposed && parameters.bake_exposure > 0.0f && parameters.exposure > 0.0f ?
 			(h3_frame_particles_linear() ? parameters.exposure / parameters.bake_exposure :
 			sqrtf(parameters.exposure / parameters.bake_exposure)) : 1.0f;
+		frame_added_exposure = frame_effects_unexposed && parameters.exposure > 0.0f ? parameters.exposure : 0.0f;
 	}
 	halo_h3_frame_pass(&parameters, measured);
 	if (level_stops != 0.0f)
