@@ -186,8 +186,12 @@ without its widget */
 /* the frame's sprite, contrail and glow vertices (rasterizer.h: without
 this, eight a particle - 65536 here): a Halo 2 particle model is drawn a quad
 a triangle, up to 16384 vertices a run, and 03b's busiest frames filled four
-such runs and had no room for the contrails after them */
+such runs and had no room for the contrails after them. Not on the Vita: its
+contiguous memory has no 4.5 MB more for the buffer at the renderer's start
+(rasterizer.h's eight a particle there, as before) */
+#if !defined(HALO_VITA)
 #define HALO_PORT_MAXIMUM_DYNAMIC_UNLIT_VERTICES 262144 /* (4096) */
+#endif
 #define HALO_PORT_MAXIMUM_PARTICLE_SYSTEMS 256 /* (64) */
 #define HALO_PORT_MAXIMUM_SYSTEM_PARTICLES 4096 /* (512) */
 #define HALO_PORT_MAXIMUM_CONTRAILS 1024 /* (256) */
@@ -460,8 +464,9 @@ drawing (160 bytes each on the heap, 100 KB more, made at the start); the
 baseline's stay the Xbox's */
 #ifdef HALO_XBOX_CONSOLE
 #define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS 1024
-#elif defined(HALO_HALO2)
-/* the builds with the Halo 2 and Halo 3 modes: a Halo 2 campaign level's
+#elif defined(HALO_HALO2) && !defined(HALO_VITA)
+/* (not the Vita: it plays no Halo 2 campaign, and its heap has no 1.3 MB to spare) the builds with the Halo 2 and
+Halo 3 modes: a Halo 2 campaign level's
 frame (03b's streets, 05a's and 08b's halls, 06b's swamp) spends more than
 2048 groups and the rest of its glass and effects stopped drawing; 8192 in
 those modes (1.3 MB on the heap), the 2048 above for every other game
