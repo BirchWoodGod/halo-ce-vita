@@ -161,15 +161,80 @@ VITA_TOUCH_ROWS = [
 ]
 # and the third, GYRO
 VITA_GYRO_ROWS = [
-    ("GYRO AIM:", "input.gyro_aim", port_settings.ON_OFF + [("ONLY ON ZOOM", "zoom")],
-     "Turn the view by turning the Vita,\nalways, or only while zoomed in.", None, "vita_gyro_aim"),
+    ("GYRO AIM:", "input.gyro_aim", port_settings.ON_OFF + [("ONLY ON ZOOM", "zoom"), ("WHILE HOLDING", "hold")],
+     "Turn the view by turning the Vita: always,\nwhile zoomed in, or while GYRO BUTTON is held.", None,
+     "vita_gyro_aim"),
+    ("GYRO BUTTON:", "input.gyro_button",
+     [("CROSS", "cross"), ("CIRCLE", "circle"), ("SQUARE", "square"), ("TRIANGLE", "triangle"), ("L", "l"),
+      ("R", "r"), ("D-PAD UP", "up"), ("D-PAD DOWN", "down"), ("D-PAD LEFT", "left"), ("D-PAD RIGHT", "right"),
+      ("SELECT", "select")],
+     "While holding: aims while held,\nand does nothing else in play.", None, "vita_gyro_button"),
     ("GYRO SENSITIVITY:", "input.gyro_sensitivity_horizontal", GYRO_SENSITIVITIES,
      "How far the view turns.\n1 is the Vita's own turn.", None, "vita_gyro_sensitivity"),
     ("GYRO INVERT VERTICAL:", "input.gyro_invert_vertical", port_settings.YES_NO,
      "Tilting the Vita up looks down.", None, "vita_gyro_invert"),
+    ("GYRO TURNING:", "input.gyro_horizontal_axis", [("TURN", "yaw"), ("TILT", "roll")],
+     "Turn the Vita left and right,\nor tilt it like a steering wheel.", None, "vita_gyro_turning"),
+    ("GYRO AIM ASSIST:", "input.gyro_aim_assist", port_settings.ON_OFF,
+     "Off: no aim assist at all\nwhile the gyro is on.", None, "vita_gyro_assist"),
 ]
-# (the generator adds GYRO, the desktop's third page, to the two)
+# the fourth, BUTTONS: Halo's buttons, the Vita button of each action as Halo
+# CE Vita's Button layout page had them (port/vita/host/vita_controls.c:
+# [vita_buttons_halo]; "default" is the button as shipped). Halo 2's and Halo
+# 3's own rows are in the Guide's settings while those games are played
+VITA_BUTTONS = [("DEFAULT", "default"), ("CROSS", "cross"), ("CIRCLE", "circle"), ("SQUARE", "square"),
+                ("TRIANGLE", "triangle"), ("L", "l"), ("R", "r"), ("D-PAD UP", "up"), ("D-PAD DOWN", "down"),
+                ("D-PAD LEFT", "left"), ("D-PAD RIGHT", "right"), ("SELECT", "select"), ("NONE", "none")]
+
+
+def button_row(label: str, key: str, does: str) -> tuple:
+    return (label, f"vita_buttons_halo.{key}", VITA_BUTTONS, f"The Vita button that {does}, in play.", None,
+            f"vita_button_{key}")
+
+
+VITA_BUTTON_ROWS = [
+    button_row("JUMP:", "jump", "jumps"),
+    button_row("MELEE:", "melee", "melees"),
+    button_row("ACTION, RELOAD:", "action", "reloads, picks up and enters vehicles"),
+    button_row("SWITCH WEAPON:", "switch_weapon", "switches weapons"),
+    button_row("THROW GRENADE:", "grenade", "throws a grenade"),
+    button_row("FIRE:", "fire", "fires"),
+    button_row("ZOOM:", "zoom", "zooms"),
+    button_row("CROUCH:", "crouch", "crouches"),
+    button_row("GRENADE TYPE:", "switch_grenade", "switches grenades"),
+    button_row("FLASHLIGHT:", "flashlight", "lights the flashlight"),
+    button_row("SCOREBOARD:", "scoreboard", "shows the scores"),
+]
+# and the fifth, STICKS: the sticks, the crouch, and Halo 2's and Halo 3's
+# buttons' presets and a paired controller's layout there
+VITA_PRESETS = [("VITA", "vita"), ("REAR TOUCH", "rear_touch"), ("JUMPER", "jumper")]
+VITA_STICK_ROWS = [
+    ("STICK SENSITIVITY:", "input.look_sensitivity",
+     [("50%", "50"), ("75%", "75"), ("100%", "100"), ("125%", "125"), ("150%", "150"), ("200%", "200")],
+     "How far the look stick counts as pushed.\nLOOK SENSITIVITY sets the top speed.", None, "vita_look_sensitivity"),
+    ("INVERT LOOK STICK:", "input.invert_look", port_settings.YES_NO,
+     "Reverse the look stick's up and down,\non top of INVERT LOOK.", None, "vita_invert_look"),
+    ("STICK DEAD ZONE:", "input.stick_dead_zone",
+     [("SMALL", "small"), ("MEDIUM", "medium"), ("XBOX", "xbox"), ("XBOX +5%", "5"), ("XBOX +10%", "10"),
+      ("XBOX +15%", "15")],
+     "How far a stick is pushed before the game moves.\nRaise it if the sticks drift.", None, "vita_stick_dead_zone"),
+    ("STICK CENTRE:", "input.stick_centre", [("HALO 2 AND 3", "halo2_3"), ("AUTO", "auto"), ("OFF", "off")],
+     "Auto learns where a worn stick rests and\nmeasures from there; or in Halo 2 and 3 only.", None,
+     "vita_stick_centre"),
+    ("CROUCH:", "input.crouch_toggle", [("TOGGLE", "true"), ("HOLD", "false")],
+     "Toggle: a press crouches, the next one stands.", None, "vita_crouch_toggle"),
+    ("HALO 2 BUTTONS:", "vita_buttons_halo2.preset", VITA_PRESETS,
+     "Vita: Halo's places. Rear touch: the rear pad\ncrouches and zooms too. Jumper: L jumps.", None,
+     "vita_halo2_preset"),
+    ("HALO 3 BUTTONS:", "vita_buttons_halo3.preset", VITA_PRESETS,
+     "As Halo 2's. Square reloads,\nD-pad right uses equipment.", None, "vita_halo3_preset"),
+    ("PAIRED LAYOUT:", "input.paired_layout", [("ORIGINAL", "original"), ("AS THE VITA", "vita")],
+     "A paired controller in Halo 2 and Halo 3:\nthe Xbox's buttons, or the Vita's.", None, "vita_paired_layout"),
+]
+# (the generator adds GYRO, the desktop's third page, to the two; BUTTONS and
+# STICKS, the Vita's own, follow it: controls_rows_for_vita)
 VITA_PAGES = ["SETTINGS", "TOUCH"]
+VITA_OWN_PAGES = ["BUTTONS", "STICKS"]
 # rows of every platform's or every console's the Vita leaves out: no shadow
 # map to size, no per-pixel lighting, no rumble (the module's text)
 ROWS_LEFT_OUT = {"display.shadow_resolution", "display.per_pixel_lighting", "profile.vibration"}
@@ -217,8 +282,8 @@ def controls_rows_for_vita(original):
         rows, extra = original()
         gamepad = [f"{base}/op_layout"] + [f"{base}/op_{port_settings._row_key(row)}"
                                            for row in port_settings.GAMEPAD_ROWS]
-        packed = [(f"{base}/view_gamepad_buttons_gyro", None, 0), (f"{base}/op_page", None, 0),
-                  (f"{base}/view_gamepad", None, 0)]
+        packed = [(f"{base}/view_gamepad_buttons_gyro_handheldbuttons_handheldsticks", None, 0),
+                  (f"{base}/op_page", None, 0), (f"{base}/view_gamepad", None, 0)]
         packed += [(widget, None, place) for place, widget in enumerate(gamepad, 1)]
         packed.append((f"{base}/view_buttons", None, 0))
         added = []
@@ -226,9 +291,24 @@ def controls_rows_for_vita(original):
         end = extra.index("\t</strings>", start)
         first_label = end - start - 1
         label = first_label
-        for page in (VITA_TOUCH_ROWS, VITA_GYRO_ROWS):
+        # (SHOW's mark names every page's view, and its spinner the Vita's own two after GYRO)
+        extra += port_settings._mark(base, "gamepad_buttons_gyro_handheldbuttons_handheldsticks")
+        shown = "|".join([*VITA_PAGES, "GYRO"])
+        spinner = [index for index, line in enumerate(extra) if f'strings="{shown}"' in line]
+        if len(spinner) != 1:
+            sys.exit(f"{CONTROLS}: SHOW's spinner is not the element this expects (tools/vita_menus.py)")
+        extra[spinner[0]] = extra[spinner[0]].replace(f'strings="{shown}"',
+                                                      'strings="' + "|".join([*VITA_PAGES, "GYRO", *VITA_OWN_PAGES]) + '"')
+        vita_pages = (VITA_TOUCH_ROWS, VITA_GYRO_ROWS, VITA_BUTTON_ROWS, VITA_STICK_ROWS)
+        for page in vita_pages:
             if page is VITA_GYRO_ROWS:
                 packed.append((f"{base}/view_gyro", None, 0))
+            elif page is VITA_BUTTON_ROWS:
+                packed.append((f"{base}/view_handheldbuttons", None, 0))
+                extra += port_settings._mark(base, "handheldbuttons")
+            elif page is VITA_STICK_ROWS:
+                packed.append((f"{base}/view_handheldsticks", None, 0))
+                extra += port_settings._mark(base, "handheldsticks")
             for place, row in enumerate(page, 1):
                 key = port_settings._row_key(row)
                 packed.append((f"{base}/op_{key}", None, place))
@@ -236,8 +316,9 @@ def controls_rows_for_vita(original):
                 label += 1
         labels_at = extra.index(f'\t<strings name="{base}/labels">')
         extra = extra[:labels_at] + added + extra[labels_at:]
-        for name, texts in (("labels", [label for label, *_ in VITA_TOUCH_ROWS + VITA_GYRO_ROWS]),
-                            ("help_strings", [row[3].replace("\n", "\\n") for row in VITA_TOUCH_ROWS + VITA_GYRO_ROWS])):
+        every = [row for page in vita_pages for row in page]
+        for name, texts in (("labels", [label for label, *_ in every]),
+                            ("help_strings", [row[3].replace("\n", "\\n") for row in every])):
             start = extra.index(f'\t<strings name="{base}/{name}">')
             end = extra.index("\t</strings>", start)
             extra[end:end] = [f"\t\t<string{port_settings.attributes([('text', text)])}/>" for text in texts]
