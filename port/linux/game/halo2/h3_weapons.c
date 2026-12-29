@@ -2533,8 +2533,21 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		snprintf(h3->label, sizeof(h3->label), "pgt");
 }
 
-/* a multiplayer map's Elite's first-person arms (its render model's tag), NONE: the map has none, or its players' models
-are not made (h3_players.inc) */
+/* the arms Halo 3 holds a player's first-person weapon in: the globals'
+player representation's hands (2 a multiplayer Spartan, 3 an Elite:
+h3_cache_player_hands). An Editing Kit map can name its own - Hugetowers'
+Spartan's are mp_masterchief_lite's fp_lite, which no name below finds.
+NONE: none there, or an ODST map (its globals are not read here) */
+H2_ALIGN static long h3w_representation_hands(struct h3_cache *cache, long representation)
+{
+	if (h3w_object_shift(cache))
+		return NONE;
+	return h3_cache_player_hands(cache, representation);
+}
+
+/* a multiplayer map's Elite's first-person arms (its render model's tag: the
+globals' Elite's, else the stock name), NONE: the map has none, or its
+players' models are not made (h3_players.inc) */
 H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
@@ -2542,7 +2555,11 @@ H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
 
 	if ((models && !atoi(models)) || (setting && !atoi(setting)))
 		return NONE;
-	return h3_cache_find_tag(cache, 'mode', "objects\\characters\\elite\\mp_elite\\fp\\fp");
+	{
+		long arms = h3w_representation_hands(cache, 3);
+
+		return arms != NONE ? arms : h3_cache_find_tag(cache, 'mode', "objects\\characters\\elite\\mp_elite\\fp\\fp");
+	}
 #else
 	(void)cache;
 	return NONE;
@@ -2629,7 +2646,7 @@ H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h
 	{
 		long fp_model = h3_cache_reference(cache, block);
 		long jmad = h3_cache_reference(cache, block + 0x10);
-		long arms = NONE;
+		long arms = h3w_representation_hands(cache, 2);
 
 		for (i = 0; i < (long)(sizeof(arms_names) / sizeof(arms_names[0])) && arms == NONE; i++)
 			arms = h3_cache_find_tag(cache, 'mode', arms_names[i]);

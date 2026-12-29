@@ -177,6 +177,12 @@ boolean h3_cache_data(
 long h3_cache_reference(
 	struct h3_cache *cache,
 	unsigned long address);
+/* the first-person hands (a render model's tag) of one of the globals'
+player representations (2 a multiplayer Spartan, 3 an Elite); NONE where
+the map has none, or on an Xbox 360 map */
+long h3_cache_player_hands(
+	struct h3_cache *cache,
+	long representation);
 /* a string id's text ("" if not one) */
 char const *h3_cache_string(
 	struct h3_cache const *cache,
