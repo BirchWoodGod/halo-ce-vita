@@ -88,6 +88,10 @@ jobs:
           cc -Iport/vita/include port/vita/tests/vita_ctrl_ports_test.c port/vita/host/vita_ctrl_ports.c \
             -o "$RUNNER_TEMP/vita_ctrl_ports_test"
           "$RUNNER_TEMP/vita_ctrl_ports_test"
+      - name: The movies' display shape
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ffmpeg
+          sh port/vita/tests/run_vita_movie_aspect_test.sh "$RUNNER_TEMP/movie-aspect"
       - name: The VPK check
         run: python3 tools/vita_vpk_check.py --self-test
 

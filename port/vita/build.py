@@ -398,6 +398,9 @@ REPLACED_PLATFORM_SOURCES = {
     "posix_crash.c", "posix_update.c", "updater.c", "update_signature.c",
     # UPnP and the desktop game browser's HTTPS
     "posix_upnp.c", "posix_browser.c",
+    # the movies' entry points: the Vita's own video player answers them
+    # from the player's H.264 copies (platform/bink_vita.c, host/vita_movie.c)
+    "bink_null.c",
 }
 
 # with MCC maps (--vita-mcc): the Steam bridge's child processes and

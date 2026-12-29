@@ -141,6 +141,13 @@ int vita_host_power_state(int *percent);
 /* ---------- movies (port/vita/host/vita_movie.c): the Vita's video player
 for the game's Bink movies, from H.264 copies */
 
+/* the MP4 of the movie named (length characters, no extension): 1 with
+its path, in the data folder's movies/ or Halo CE Vita's; 0 when there is
+none, with the path it would have in the data folder */
+int vita_movie_find(const char *name, int length, char *path, unsigned long size);
+/* at the start: a stand-in <data>/bink/<name>.bik for each MP4, which the
+game looks for before it opens a movie; those whose MP4 went removed */
+void vita_movie_stand_ins(void);
 /* 0 on success, with the video's size */
 int vita_movie_open(const char *path, unsigned long *width, unsigned long *height);
 /* 1: a frame is waiting; 0: not yet; -1: the movie ended */
@@ -148,6 +155,9 @@ int vita_movie_poll(void);
 /* the waiting frame as rows of X8R8G8B8 */
 void vita_movie_copy(void *destination, long pitch, unsigned long width, unsigned long height);
 void vita_movie_close(void);
+/* the process ending: the open movie's sound thread stopped and waited for.
+1 stopped, 0 still running after 200 ms, -1 no movie playing */
+int vita_movie_stop_for_exit(void);
 /* whether the last vita_movie_open failed for now (the video player did not
 start: memory), not for want of the file */
 int vita_movie_open_failed_for_now(void);

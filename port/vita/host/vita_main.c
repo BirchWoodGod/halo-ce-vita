@@ -786,6 +786,9 @@ int __wrap_sceKernelExitProcess(int status)
 		__builtin_return_address(0));
 	vita_host_udp_line(message);
 	event_line(message);
+	/* (a movie playing: its sound thread stopped first, vita_movie.c) */
+	if (vita_movie_stop_for_exit() == 0)
+		event_line("exit: the movie's sound thread NOT stopped after 200 ms");
 	return __real_sceKernelExitProcess(status);
 }
 
@@ -1417,6 +1420,8 @@ int main(int argc, char **argv)
 		getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") : VITA_DATA_DIRECTORY "/maps");
 	vita_host_log(message);
 	console_setup_after_data(VITA_DATA_DIRECTORY);
+	/* the player's own movies, if any (host/vita_movie.c) */
+	vita_movie_stand_ins();
 	{
 		/* the card's free space, for whoever reads the log before putting a
 		large file there (a level's files, a test's) */

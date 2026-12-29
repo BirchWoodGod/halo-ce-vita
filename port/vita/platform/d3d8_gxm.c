@@ -9138,6 +9138,11 @@ static struct render_command *full_record_alloc(void)
 
 /* records everything but the vertex data and the primitives; NULL when the
 draw cannot be made */
+/* the game's own movie texture's texels while the renderer draws the movie's
+frames itself at the present (halo_d3d_movie_game_texture, with the movies
+below): the game's quad over that texture is not drawn */
+static const void *movie_game_texels;
+
 static struct render_record *record_draw(BOOL immediate)
 {
 	unsigned long long profile_from;
@@ -9166,6 +9171,8 @@ static struct render_record *record_draw(BOOL immediate)
 		stats.skipped_no_target++;
 		return NULL;
 	}
+	if (movie_game_texels && device.textures[0] && PLATFORM_PHYSICAL_TO_VIRTUAL(device.textures[0]->Data) == movie_game_texels)
+		return NULL;
 	record = command_begin(_command_draw);
 	if (!record)
 		return NULL;
@@ -10954,8 +10961,8 @@ movie frame into memory of the renderer's own that the GPU reads as it is
 (vita_gxm.c vgxm_movie_memory: user RAM mapped uncached, or CDRAM), a ring
 of up to four frames so that the CPU writes one the GPU is not reading
 (the GPU runs up to two frames behind the worker, a frame behind the
-game). The game's quad over its movie texture is not drawn
-(bink_playback.c): the frame is drawn at the present, over the picture, at
+game). The game's quad over its movie texture is not drawn (record_draw,
+halo_d3d_movie_game_texture): the frame is drawn at the present, over the picture, at
 the display's resolution, by the renderer's built-in blit programs - no
 program of the game's combiners, which a Vita without the shader compiler
 could not make (the movie's fragment program, e038da4e6676a9c4, was not in
@@ -10983,9 +10990,20 @@ static void movie_wait_idle(void)
 	vgxm_wait_gpu_idle();
 }
 
+/* the texels of the game's own movie texture (what its lock gave), whose
+quad is left out while the renderer draws the movie; NULL: drawn as any */
+void halo_d3d_movie_game_texture(const void *texels)
+{
+	if (movie_game_texels == texels)
+		return;
+	a2_sync();
+	movie_game_texels = texels;
+}
+
 void halo_d3d_movie_release(void)
 {
 	a2_sync();
+	movie_game_texels = NULL;
 	movie.draw_pending = 0;
 	if (!movie.base)
 		return;
