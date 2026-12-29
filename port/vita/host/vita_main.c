@@ -1259,7 +1259,8 @@ static void heartbeat_thread(void *unused)
 		{
 			void h2_heap_ledger_detail(char const *what, int detail);
 
-			h2_heap_ledger_detail("heartbeat", 1);
+			/* (HALO_HEAP_LEDGER_BEATS=n: the heartbeat's lines in that detail, 1 without it) */
+			h2_heap_ledger_detail("heartbeat", getenv("HALO_HEAP_LEDGER_BEATS") ? atoi(getenv("HALO_HEAP_LEDGER_BEATS")) : 1);
 		}
 #endif
 		if (memory_low_on)
