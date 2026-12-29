@@ -26,6 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui_font.h"
 #include "mcc_preview_image.h"
 #include "preview_cache.h"
+#include "workshop_games.h"
+#include "map_repo.h"
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
 #include "http_url_rules.h"
@@ -87,11 +89,12 @@ enum
 	PROFILE_GAP = 1500,
 };
 
-/* Steam's public Workshop browse page: MCC's Halo CE items (tag Halo1),
-trending first; only the item ids are taken from it (the details call
-gives everything shown) */
-#define BROWSE_PAGE_URL "https://steamcommunity.com/workshop/browse/?appid=976730&requiredtags%5B%5D=Halo1" \
-	"&section=readytouseitems"
+/* Steam's public Workshop browse page: MCC's items of the game shown (its
+tag, and Multiplayer for a multiplayer-only game: workshop_games.h, put
+after it by web_url_make), trending first; only the item ids are taken
+from it (the details call gives everything shown) */
+#define BROWSE_PAGE_URL "https://steamcommunity.com/workshop/browse/?appid=976730"
+#define BROWSE_PAGE_TAG "&requiredtags%5B%5D="
 #define DETAILS_URL "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
 /* a creator's public profile, as XML (no key): their name, where the browse
 page didn't give it (an installed item no page has shown) */
@@ -255,6 +258,10 @@ static struct
 	int client_mcc_count;
 	int mcc_count;
 	unsigned long watch_time;
+	/* the game whose items show (WORKSHOP_GAME_*; 0 not set yet), and the
+	game being played when the section last opened (it follows a change) */
+	int game;
+	int mode_game;
 } workshop;
 
 /* ---------- files */
@@ -369,7 +376,8 @@ static int item_state(const char *id)
 	return state;
 }
 
-/* an installed Halo CE item that the list lacks: its title from its ModInfo.json */
+/* an installed item (of one of the games) that the list lacks: its title and
+game from its ModInfo.json */
 static void local_item_add(const char *item_folder, const char *id)
 {
 	static struct steam_workshop_item_text text;
@@ -378,7 +386,7 @@ static void local_item_add(const char *item_folder, const char *id)
 	char *document;
 	FILE *file;
 	long length;
-	int halo1;
+	int game;
 
 	if (workshop.count >= WORKSHOP_BROWSER_MAXIMUM_ITEMS ||
 		!posix_find_entry_case_insensitive(item_folder, "ModInfo.json", found, sizeof(found)) ||
@@ -389,10 +397,11 @@ static void local_item_add(const char *item_folder, const char *id)
 	document = malloc(STEAM_WORKSHOP_MAXIMUM_JSON + 1);
 	length = document ? (long)fread(document, 1, STEAM_WORKSHOP_MAXIMUM_JSON + 1, file) : 0;
 	fclose(file);
-	halo1 = length > 0 && length <= STEAM_WORKSHOP_MAXIMUM_JSON &&
-		steam_workshop_read_item(document, (int)length, &text) && text.halo1;
+	game = length > 0 && length <= STEAM_WORKSHOP_MAXIMUM_JSON &&
+		steam_workshop_read_item(document, (int)length, &text) ? text.game : 0;
 	free(document);
-	if (!halo1)
+	/* (another game's, as Halo 2 Anniversary's or ODST's: none of ours) */
+	if (!game)
 		return;
 	item = &workshop.items[workshop.count++];
 	memset(item, 0, sizeof(*item));
@@ -404,6 +413,7 @@ static void local_item_add(const char *item_folder, const char *id)
 	item->size = -1;
 	item->local = 1;
 	item->state = WORKSHOP_ITEM_INSTALLED;
+	item->games = game;
 }
 
 static int item_listed(const char *id)
@@ -1170,6 +1180,8 @@ static void details_apply(struct workshop_browser_item *item)
 		snprintf(item->preview_url, sizeof(item->preview_url), "%s", entry->item.preview_url);
 	if (!item->tags)
 		item->tags = entry->item.tags;
+	if (!item->games)
+		item->games = entry->item.games;
 	if (!item->creator[0])
 		snprintf(item->creator, sizeof(item->creator), "%s", entry->item.creator);
 }
@@ -2041,7 +2053,7 @@ static void *web_thread(void *context)
 	/* (Steam's "too many requests": -2, held off a while) */
 	if (status == 429)
 		count = -2;
-	platform_log("Workshop: Steam's browse page: %d Halo CE items (HTTP %d)", count, status);
+	platform_log("Workshop: Steam's browse page: %d items (HTTP %d)", count, status);
 	pthread_mutex_lock(&workshop_lock);
 	workshop.web_status = status;
 	workshop.web_retry_after = retry_backoff_after(error);
@@ -2074,8 +2086,10 @@ trend, mostrecent, toprated, lastupdated; searchtext) */
 static void web_url_make(void)
 {
 	static const char *const sorts[] = { "trend", "mostrecent", "toprated", "lastupdated", "trend" };
-	int length = snprintf(workshop.web_url, sizeof(workshop.web_url), "%s&p=%d&browsesort=%s", BROWSE_PAGE_URL,
-		workshop.page > 0 ? workshop.page : 1, sorts[workshop.sort]);
+	const struct workshop_game_adapter *game = workshop_game_of(workshop_browser_game());
+	int length = snprintf(workshop.web_url, sizeof(workshop.web_url), "%s%s%s%s%s&section=readytouseitems&p=%d&browsesort=%s",
+		BROWSE_PAGE_URL, BROWSE_PAGE_TAG, game->tag, game->multiplayer_only ? BROWSE_PAGE_TAG : "",
+		game->multiplayer_only ? "Multiplayer" : "", workshop.page > 0 ? workshop.page : 1, sorts[workshop.sort]);
 	const unsigned char *c;
 
 	if (workshop.search[0] && length < (int)sizeof(workshop.web_url) - 16)
@@ -2515,12 +2529,15 @@ void workshop_browser_close(void)
 	steam_bridge_close();
 }
 
+static void game_follow(void);
+
 void workshop_browser_open(int force)
 {
 	int index;
 
 	libraries_look(1);
 	workshop.tab_open = 1;
+	game_follow();
 	/* (only while the section shows: Steam shows MCC as running then) */
 	if (steam_bridge_enabled() && bridge_backend() != STEAM_BRIDGE_BACKEND_NONE)
 		steam_bridge_open(bridge_uses_steamcmd());
@@ -2649,6 +2666,12 @@ static int contains_words(const char *text, const char *words)
 
 static int kept(const struct workshop_browser_item *item)
 {
+	/* (the game shown's items alone: our own list's, without tags, Halo CE's) */
+	if (!((item->games ? item->games : WORKSHOP_GAME_HALO1) & workshop_browser_game()))
+		return 0;
+	/* (an item whose author asked that it stay in MCC: never shown) */
+	if (workshop_browser_opted_out(item->id))
+		return 0;
 	/* (an installed item Steam's page lacks: only under INSTALLED; one on the
 	page stays where Steam put it, its row saying Installed) */
 	if (item->local && workshop.filter != WORKSHOP_FILTER_INSTALLED)
@@ -2824,14 +2847,125 @@ int workshop_browser_page_previous(void)
 	return 1;
 }
 
+/* ---------- the game shown */
+
+/* the game being played: Halo 2's or Halo 3's mode, else Halo CE */
+static int mode_game(void)
+{
+#ifdef HALO_HALO2
+	int halo2_mode_game(void);
+
+	switch (halo2_mode_game())
+	{
+	case 2: return WORKSHOP_GAME_HALO2;
+	case 3: return WORKSHOP_GAME_HALO3;
+	default: break;
+	}
+#endif
+	return WORKSHOP_GAME_HALO1;
+}
+
+int workshop_browser_games(void)
+{
+#ifdef HALO_HALO2
+	return WORKSHOP_GAMES_ALL;
+#else
+	return WORKSHOP_GAME_HALO1;
+#endif
+}
+
+int workshop_browser_game(void)
+{
+	return workshop.game && (workshop.game & workshop_browser_games()) ? workshop.game : WORKSHOP_GAME_HALO1;
+}
+
+static void list_again(void);
+
+void workshop_browser_set_game(int game)
+{
+	if (!workshop_game_of(game) || !(game & workshop_browser_games()) || game == workshop_browser_game())
+		return;
+	workshop.game = game;
+	workshop.page = 1;
+	workshop.page_count = 0;
+	/* (Halo 2's and Halo 3's items are all multiplayer: no CAMPAIGN there) */
+	if (workshop.filter == WORKSHOP_FILTER_CAMPAIGN && workshop_game_of(game)->multiplayer_only)
+		workshop.filter = WORKSHOP_FILTER_ALL;
+	platform_log("Workshop: %s items shown", workshop_game_of(game)->engine);
+	list_again();
+}
+
+/* the game shown follows the game being played: set when the section first
+opens, and again when the mode is another than at the last open */
+static void game_follow(void)
+{
+	int playing = mode_game();
+
+	if (workshop.game && playing == workshop.mode_game)
+		return;
+	workshop.mode_game = playing;
+	if (!workshop.game)
+		workshop.game = playing;
+	else
+		workshop_browser_set_game(playing);
+}
+
+int workshop_browser_opted_out(const char *id)
+{
+	/* (each id's answer kept until another index is held: the list asks
+	every frame) */
+	enum { OPT_OUT_KEPT = 2 * WORKSHOP_BROWSER_MAXIMUM_ITEMS };
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static struct
+	{
+		char id[WORKSHOP_BROWSER_ID_SIZE];
+		int blocked;
+	} kept_answers[OPT_OUT_KEPT];
+	static unsigned int generation, next;
+	unsigned int now;
+	int index, blocked;
+
+	if (!workshop_browser_id_valid(id) || !map_repo_enabled())
+		return 0;
+	now = map_repo_generation();
+	pthread_mutex_lock(&lock);
+	if (now != generation)
+	{
+		generation = now;
+		memset(kept_answers, 0, sizeof(kept_answers));
+	}
+	for (index = 0; index < OPT_OUT_KEPT; index++)
+	{
+		if (!strcmp(kept_answers[index].id, id))
+		{
+			blocked = kept_answers[index].blocked;
+			pthread_mutex_unlock(&lock);
+			return blocked;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	blocked = map_repo_workshop_blocked(id, NULL, 0);
+	pthread_mutex_lock(&lock);
+	if (generation == now)
+	{
+		index = (int)(next++ % OPT_OUT_KEPT);
+		snprintf(kept_answers[index].id, sizeof(kept_answers[index].id), "%s", id);
+		kept_answers[index].blocked = blocked;
+	}
+	pthread_mutex_unlock(&lock);
+	if (blocked)
+		platform_log("Workshop: item %s skipped: its author asked that it stay in MCC", id);
+	return blocked;
+}
+
 void workshop_browser_set_filter(int filter)
 {
 	workshop.filter = filter >= 0 && filter < WORKSHOP_FILTER_COUNT ? filter : WORKSHOP_FILTER_ALL;
 	view_build();
 }
 
-/* (a change of order or words: Steam's page asked again, once; the network
-list of ours, when set, is not Steam's and is only filtered) */
+/* (a change of game, order or words: Steam's page asked again, once; the
+network list of ours, when set, is not Steam's and is only filtered) */
 static void list_again(void)
 {
 	const char *setting = config_string("network.workshop_url");
@@ -3022,8 +3156,11 @@ int workshop_browser_subscribe(int index)
 		return 0;
 	if (workshop.items[index].setup)
 		return workshop_browser_setup_press(shown);
-	if (!workshop_browser_steam_url(workshop.items[index].id, url, sizeof(url)))
+	if (!workshop_browser_steam_url(workshop.items[index].id, url, sizeof(url)) ||
+		workshop_browser_opted_out(workshop.items[index].id))
+	{
 		return 0;
+	}
 	/* (OPEN: an item Steam has, or is fetching: its page, nothing asked;
 	the game's own download shows its progress instead) */
 	if (workshop.items[index].state != WORKSHOP_ITEM_NOT_INSTALLED && workshop.items[index].state != WORKSHOP_ITEM_STOPPED)
@@ -3361,8 +3498,10 @@ static void *check_thread(void *context)
 		count = workshop_browser_read_details(response, (int)strlen(response), &found, 1);
 	if (!strcmp(checking.id, id))
 	{
-		/* (kept only when Steam says it is MCC's, tagged Halo1, and this id) */
-		if (count == 1 && !strcmp(found.id, id))
+		/* (kept only when Steam says it is MCC's, tagged Halo1, and this id:
+		a join's item is a Halo CE game's) */
+		if (count == 1 && !strcmp(found.id, id) && (found.games & WORKSHOP_GAME_HALO1) &&
+			!workshop_browser_opted_out(id))
 		{
 			checking.state = WORKSHOP_CHECK_OK;
 			snprintf(checking.title, sizeof(checking.title), "%s", found.title);

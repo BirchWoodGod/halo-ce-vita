@@ -2,13 +2,15 @@
 GUIDE_WORKSHOP.C
 
 The Guide's WORKSHOP section (guide_workshop.h): Halo: MCC's Steam Workshop
-items for Halo CE, as Steam lists them (workshop_browser.h), and where each
-stands here. The player flow it follows: workshop-flow.md.
+items for Halo CE, Halo 2 and Halo 3, one game's at a time, as Steam lists
+them (workshop_browser.h), and where each stands here. The player flow it
+follows: workshop-flow.md.
 
 - The left list, top to bottom: RETRY (while the list can't load), STEAM
-  (while Steam isn't linked: it opens the sign-in window), SEARCH, SHOW and
-  SORT (rows that are their own value: left and right, or a click on an
-  arrow, step it; A steps it on), the items, and PAGE (Steam's list a page
+  (while Steam isn't linked: it opens the sign-in window), GAME (the game
+  being played to start with; only in a build with more than one), SEARCH,
+  SHOW and SORT (rows that are their own value: left and right, or a click
+  on an arrow, step it; A steps it on), the items, and PAGE (Steam's list a page
   at a time; LT and RT, Page Up and Page Down, from anywhere). The focus
   starts on the first item; one click on an item opens its page.
 - The right pane is the chosen item's page: its title, kind, size, author,
@@ -48,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/ui_overlay.h"
 #include "../src/workshop_browser.h"
 #include "../src/workshop_decisions.h"
+#include "../src/workshop_games.h"
 #include "../src/steam_workshop.h"
 #include "../src/steam_client_bridge.h"
 #include "../src/browser.h"
@@ -128,6 +131,8 @@ enum
 	_row_title,
 	/* DELETE for a title's stopped or failed download (its row_view: STEAM_TITLE_*) */
 	_row_title_discard,
+	/* the game whose items show (workshop_browser_game) */
+	_row_game,
 	_row_search,
 	_row_show,
 	_row_sort,
@@ -317,6 +322,12 @@ static void rows_build(void)
 			workshop_view.row_kind[rows] = _row_title_discard;
 			workshop_view.row_view[rows++] = index;
 		}
+	}
+	/* (only where there is more than one game to pick) */
+	if (workshop_browser_games() & (workshop_browser_games() - 1))
+	{
+		workshop_view.row_kind[rows] = _row_game;
+		workshop_view.row_view[rows++] = -1;
 	}
 	workshop_view.row_kind[rows] = _row_search;
 	workshop_view.row_view[rows++] = -1;
@@ -550,8 +561,11 @@ static short options_of(struct workshop_browser_item const *item, short view, sh
 		boolean own = workshop_browser_in_own_library(view);
 
 		/* (its maps not in the lists: the row that turns them on in PLAY's
-		place, the state its own control) */
-		if (!item_listed(view))
+		place, the state its own control. PLAY is Halo CE's: Halo 2's and
+		Halo 3's items are played from their own menus) */
+		if (item->games && !(item->games & WORKSHOP_GAME_HALO1))
+			;
+		else if (!item_listed(view))
 			options[count++] = _option_steam_maps;
 		else
 			options[count++] = _option_play;
@@ -1608,10 +1622,37 @@ void guide_workshop_move(short step)
 	focus_remember();
 }
 
-/* SHOW's and SORT's values, stepped (the value after the last the first) */
+/* GAME's, SHOW's and SORT's values, stepped (the value after the last the first) */
+static void game_step(short step)
+{
+	short which, at = 0, count = 0;
+	int games[WORKSHOP_GAME_COUNT];
+
+	for (which = 0; which < WORKSHOP_GAME_COUNT; which++)
+	{
+		int game = workshop_game_adapter(which)->game;
+
+		if (!(workshop_browser_games() & game))
+			continue;
+		if (game == workshop_browser_game())
+			at = count;
+		games[count++] = game;
+	}
+	if (count < 2)
+		return;
+	workshop_browser_set_game(games[(at + step + count * 2) % count]);
+	workshop_view.first = 0;
+}
+
 static void show_step(short step)
 {
-	workshop_browser_set_filter((workshop_browser_filter() + step + WORKSHOP_FILTER_COUNT) % WORKSHOP_FILTER_COUNT);
+	int filter = workshop_browser_filter();
+
+	/* (no CAMPAIGN for a game whose items are all multiplayer) */
+	do
+		filter = (filter + step + WORKSHOP_FILTER_COUNT) % WORKSHOP_FILTER_COUNT;
+	while (filter == WORKSHOP_FILTER_CAMPAIGN && workshop_game_of(workshop_browser_game())->multiplayer_only);
+	workshop_browser_set_filter(filter);
 	workshop_view.first = 0;
 }
 
@@ -1626,7 +1667,8 @@ boolean guide_workshop_side_offered(void)
 	if (workshop_view.searching || workshop_view.page)
 		return TRUE;
 	rows_sync();
-	return workshop_view.row_kind[workshop_view.row] == _row_show || workshop_view.row_kind[workshop_view.row] == _row_sort ||
+	return workshop_view.row_kind[workshop_view.row] == _row_game ||
+		workshop_view.row_kind[workshop_view.row] == _row_show || workshop_view.row_kind[workshop_view.row] == _row_sort ||
 		workshop_view.row_kind[workshop_view.row] == _row_page;
 }
 
@@ -1638,6 +1680,9 @@ boolean guide_workshop_side(short step)
 	rows_sync();
 	switch (workshop_view.row_kind[workshop_view.row])
 	{
+	case _row_game:
+		game_step(step);
+		return TRUE;
 	case _row_show:
 		show_step(step);
 		return TRUE;
@@ -1698,6 +1743,9 @@ static void row_press(void)
 	}
 	case _row_search:
 		search_start();
+		return;
+	case _row_game:
+		game_step(1);
 		return;
 	case _row_show:
 		show_step(1);
@@ -1908,6 +1956,7 @@ char const *guide_workshop_prompt(void)
 	}
 	switch (workshop_view.row_kind[workshop_view.row])
 	{
+	case _row_game:
 	case _row_show:
 	case _row_sort: return "CHANGE";
 	case _row_page: return workshop_browser_page_offered(1) ? "NEXT PAGE" : "PREVIOUS";
@@ -2304,6 +2353,11 @@ static void control_render(short row, float left, float y, boolean on,
 		}
 		ui_style_setting_plain();
 		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "SEARCH", NULL, workshop_browser_search(), on);
+		return;
+	case _row_game:
+		snprintf(value, sizeof(value), "%s", workshop_game_of(workshop_browser_game())->name);
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "GAME", NULL, value, on);
+		row_arrows(row, left, y, LIST_WIDTH, CONTROL_HEIGHT, value, target);
 		return;
 	case _row_show:
 		upper(workshop_browser_filter_name(workshop_browser_filter()), value, sizeof(value));

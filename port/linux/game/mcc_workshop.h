@@ -35,6 +35,9 @@ int mcc_workshop_parse_sidecar(char const *text, struct mcc_workshop_item *item)
  * its digits (1 to 20, not 0), and its title, Title > Neutral. 1 when it holds
  * a valid id. */
 int mcc_workshop_parse_modinfo(char const *text, int length, struct mcc_workshop_item *item);
+/* port: the same for a package of any of games (WORKSHOP_GAME_* bits,
+ * workshop_games.h): Halo 2's and Halo 3's items as Halo 1's */
+int mcc_workshop_parse_modinfo_games(char const *text, int length, int games, struct mcc_workshop_item *item);
 /* The package folder of a canonical name, mcc_maps\<folder>\<level>: 1 and the
  * folder, or 0 for a loose map. */
 int mcc_workshop_package_folder(char const *name, char folder[64]);
