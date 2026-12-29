@@ -436,8 +436,9 @@ void workshop_join_set_setting(int setting);
 steamcmd: downloaded), the bridge turned on for it (the player's yes):
 0 with why (one or two words and what to do) when it can't be */
 /* WORKSHOP_CHECK_*: the item asked of Steam (its details, no key) before
-the player is asked: OK with Steam's own title and size for a Halo CE item
-of MCC's (consumer app 976730, tag Halo1); HIDDEN when Steam doesn't show
+the player is asked: OK with Steam's own title and size for an item of
+MCC's (consumer app 976730) tagged for the game being played (Halo1, or
+Halo2 or Halo3 in those modes: halo2/h2_workshop_join.c); HIDDEN when Steam doesn't show
 the item to everyone (private, friends-only or removed); REFUSED otherwise;
 FAILED without an answer. workshop_join_check starts it (0: a bad id) */
 enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED,
@@ -445,6 +446,11 @@ enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSH
 int workshop_join_check(const char *id);
 int workshop_join_checked(char *title, int title_size, long long *size);
 int workshop_join_start(const char *id, char *why, int size);
+/* whether a download could start now without a step of the player's (the
+game's own Steam download signed in, steamcmd installed and signed in, or
+the Steam client open): 0 with why, a plain line, when not. Nothing is
+started */
+int workshop_join_ready(char *why, int size);
 /* where it stands (WORKSHOP_JOIN_*), its bytes when Steam says, and why it
 failed; INSTALLED once its folder has its ModInfo.json (the maps read
 again: the join then checks the host's map as for any map) */
@@ -475,6 +481,7 @@ the shared code's calls doing nothing, their arguments unevaluated */
 #define workshop_join_set_setting(a0) ((void)sizeof(a0), (void)0)
 #define workshop_join_start(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
 #define workshop_join_check(a0) ((void)sizeof(a0), 0)
+#define workshop_join_ready(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
 #define workshop_join_checked(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), WORKSHOP_CHECK_FAILED)
 #define workshop_join_poll(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), WORKSHOP_JOIN_FAILED)
 #define workshop_join_cancel() ((void)0)

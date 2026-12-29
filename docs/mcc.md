@@ -261,6 +261,60 @@ The layout is in [delta/registry.md](delta/registry.md#project-ark-map-identity)
 The host and the joining player each read the whole map once and keep its
 digest while the file's size and first and last 64 KB stay the same.
 
+### Joining a game on a Workshop map you don't have
+
+When you join a Halo 2 or Halo 3 game on an MCC Workshop map you don't
+have, the game asks Steam about the item first. The item is the one the
+host's game names: the Workshop item in its custom map identity, or the
+`<item id>` in its level's name (`<file>@<item id>`). Only an MCC item
+tagged for the game you're playing is offered, under Steam's own title and
+size: "Get <title> from the Steam Workshop?", with **YES**, **ALWAYS** and
+**NO**, in Halo 2's own choice dialog or Halo 3's own dialog. It follows
+**MAPS WHEN JOINING** (`network.workshop_downloads`) as Halo 1's offer
+does: ASK asks, ALWAYS gets it at once (an item over
+`network.workshop_downloads_limit_mb` still asks), NEVER says where to get
+it instead.
+
+YES downloads the item with the game's own Steam download, into the game's
+data folder, and the dialog shows how far it has got. **CANCEL** stops it.
+Once the item is in place, the game joins the same game again, by its
+invite when you joined by one, else by its address. The full custom map
+check above then runs before the join goes ahead, so a copy of another
+version than the host's is refused with the version line.
+
+The bytes only ever come from Steam. A host never sends map files, and the
+game never asks a host for one.
+
+You get one plain line instead of the question when:
+
+- the item's author asked that it be played only in MCC (the map
+  blocklist's opt-out list): the item is never offered;
+- your Halo 2 or Halo 3 files aren't MCC's, which Workshop maps play on;
+- the game's Steam download isn't signed in (or steamcmd, or the Steam
+  client, where one of those does the downloading): sign in in the Delta
+  Guide's Workshop first;
+- Steam says the item isn't one of the game's, or that it is private or
+  removed.
+
+### Dedicated servers and Workshop maps
+
+A dedicated server has no Steam sign-in, so it doesn't download Workshop
+items. For now, operators copy each item in by hand:
+
+1. Get the item on a computer with MCC, with Steam or the game's Delta
+   Guide Workshop.
+2. Copy the item's whole folder, named by its id, to the server's data
+   folder as `steam/steamapps/workshop/content/976730/<item id>/` (with
+   `paths.steam_downloads` set, that folder in place of `steam/`). Keep the
+   folder as it is:
+   `ModInfo.json` and the maps where the item has them.
+3. Name its map in the playlist by its level name, `<file>@<item id>`, for
+   example `megacoag@3115799164 slayer`.
+
+Players who join get the item from Steam themselves, as above. Leave out
+an item whose author asked that it stay in MCC: players are never offered
+it, so they can't join.
+
 ## Where the files are
 
 - Installed by Steam itself: Steam's own Workshop folder,

@@ -2925,7 +2925,23 @@ int workshop_browser_opted_out(const char *id)
 	unsigned int now;
 	int index, blocked;
 
-	if (!workshop_browser_id_valid(id) || !map_repo_enabled())
+	if (!workshop_browser_id_valid(id))
+		return 0;
+#ifndef HALO_RELEASE
+	/* (debug.workshop_opted_out: these ids, by commas, taken as on the list,
+	for tests; debug builds only) */
+	{
+		const char *listed = config_string("debug.workshop_opted_out"), *at;
+		size_t length = strlen(id);
+
+		for (at = listed; at && (at = strstr(at, id)) != NULL; at += length)
+		{
+			if ((at == listed || at[-1] == ',') && (!at[length] || at[length] == ','))
+				return 1;
+		}
+	}
+#endif
+	if (!map_repo_enabled())
 		return 0;
 	now = map_repo_generation();
 	pthread_mutex_lock(&lock);
@@ -3469,16 +3485,26 @@ static void join_fail(const char *why)
 }
 
 /* the item checked with Steam before the player is asked: Steam's own
-title and size, and that it is a Halo CE item of MCC's (the host's word
-for it is never taken) */
+title and size, and that it is an item of MCC's for the game being played
+(Halo CE's, or Halo 2's or Halo 3's in their modes: mode_game; the host's
+word for it is never taken) */
 static struct
 {
 	pthread_mutex_t lock;
 	int state;
+	int game;
 	char id[WORKSHOP_BROWSER_ID_SIZE];
 	char title[WORKSHOP_BROWSER_TITLE_SIZE];
 	long long size;
-} checking = { PTHREAD_MUTEX_INITIALIZER, WORKSHOP_CHECK_NONE, "", "", 0 };
+} checking = { PTHREAD_MUTEX_INITIALIZER, WORKSHOP_CHECK_NONE, WORKSHOP_GAME_HALO1, "", "", 0 };
+
+static int mode_game(void);
+
+/* a game's name in the join's lines ("Halo CE", "Halo 2", "Halo 3") */
+static const char *join_game_words(int game)
+{
+	return game == WORKSHOP_GAME_HALO2 ? "Halo 2" : game == WORKSHOP_GAME_HALO3 ? "Halo 3" : "Halo CE";
+}
 
 #ifdef HALO_GAME_BROWSER
 static void *check_thread(void *context)
@@ -3498,9 +3524,10 @@ static void *check_thread(void *context)
 		count = workshop_browser_read_details(response, (int)strlen(response), &found, 1);
 	if (!strcmp(checking.id, id))
 	{
-		/* (kept only when Steam says it is MCC's, tagged Halo1, and this id:
-		a join's item is a Halo CE game's) */
-		if (count == 1 && !strcmp(found.id, id) && (found.games & WORKSHOP_GAME_HALO1) &&
+		/* (kept only when Steam says it is MCC's, tagged for the game being
+		played (Halo1, Halo2 or Halo3), and this id: a join's item is that
+		game's) */
+		if (count == 1 && !strcmp(found.id, id) && (found.games & checking.game) &&
 			!workshop_browser_opted_out(id))
 		{
 			checking.state = WORKSHOP_CHECK_OK;
@@ -3517,9 +3544,13 @@ static void *check_thread(void *context)
 		}
 		else
 			checking.state = WORKSHOP_CHECK_FAILED;
-		platform_log("Workshop: the join's item %s checked with Steam: %s", id,
-			checking.state == WORKSHOP_CHECK_OK ? "a Halo CE item" : checking.state == WORKSHOP_CHECK_REFUSED ?
-			"not a Halo CE item of MCC's" : checking.state == WORKSHOP_CHECK_HIDDEN ?
+		platform_log("Workshop: the join's item %s checked with Steam: %s%s%s", id,
+			checking.state == WORKSHOP_CHECK_OK || checking.state == WORKSHOP_CHECK_REFUSED ?
+			(checking.state == WORKSHOP_CHECK_OK ? "a " : "not a ") : "",
+			checking.state == WORKSHOP_CHECK_OK || checking.state == WORKSHOP_CHECK_REFUSED ?
+			join_game_words(checking.game) : "",
+			checking.state == WORKSHOP_CHECK_OK ? " item" : checking.state == WORKSHOP_CHECK_REFUSED ?
+			" item of MCC's" : checking.state == WORKSHOP_CHECK_HIDDEN ?
 			"Steam doesn't show it to everyone (private, friends-only or removed)" : "no answer");
 	}
 	pthread_mutex_unlock(&checking.lock);
@@ -3535,6 +3566,7 @@ int workshop_join_check(const char *id)
 	memset(checking.title, 0, sizeof(checking.title));
 	checking.size = 0;
 	checking.state = WORKSHOP_CHECK_FAILED;
+	checking.game = mode_game();
 	snprintf(checking.id, sizeof(checking.id), "%s", workshop_browser_id_valid(id) ? id : "");
 	pthread_mutex_unlock(&checking.lock);
 	if (!workshop_browser_id_valid(id))
@@ -3581,7 +3613,8 @@ int workshop_join_checked(char *title, int title_size, long long *size)
 	return state;
 }
 
-/* the item the player said yes to: only one Steam called a Halo CE item */
+/* the item the player said yes to: only one Steam called an item of the
+game's */
 static int join_checked(const char *id)
 {
 	int ok;
@@ -3603,7 +3636,7 @@ int workshop_join_start(const char *id, char *why, int size)
 	}
 	if (!join_checked(id))
 	{
-		snprintf(why, (size_t)size, "Steam didn't say it is a Halo CE item.");
+		snprintf(why, (size_t)size, "Steam didn't say it is a %s item.", join_game_words(checking.game));
 		return 0;
 	}
 	snprintf(joining.id, sizeof(joining.id), "%s", id);
@@ -3652,6 +3685,42 @@ int workshop_join_start(const char *id, char *why, int size)
 		config_write_boolean("game.workshop_steam", 1);
 	steam_bridge_open(bridge_uses_steamcmd());
 	joining.state = WORKSHOP_JOIN_CONNECTING;
+	return 1;
+}
+
+int workshop_join_ready(char *why, int size)
+{
+	why[0] = 0;
+	own_library();
+	libraries_look(0);
+	/* (the step a download would stop at, as workshop_join_start says it;
+	nothing started, no QR asked for) */
+	if (setup_steamcmd() && link_offered())
+	{
+		if (!steam_link_linked(NULL, 0))
+		{
+			snprintf(why, (size_t)size, "Sign in to Steam in the Delta Guide's Workshop first.");
+			return 0;
+		}
+	}
+	else if (setup_steamcmd())
+	{
+		if (steam_bridge_backend() != STEAM_BRIDGE_BACKEND_STEAMCMD)
+		{
+			snprintf(why, (size_t)size, "Install steamcmd in the Delta Guide's Workshop first.");
+			return 0;
+		}
+		if (!steamcmd_signed_in())
+		{
+			snprintf(why, (size_t)size, "Sign in to steamcmd in the Delta Guide's Workshop first.");
+			return 0;
+		}
+	}
+	else if (bridge_backend() == STEAM_BRIDGE_BACKEND_NONE)
+	{
+		snprintf(why, (size_t)size, "Open Steam first.");
+		return 0;
+	}
 	return 1;
 }
 
@@ -3743,11 +3812,22 @@ static int join_poll(unsigned long long *done, unsigned long long *total)
 
 			joining.state = WORKSHOP_JOIN_INSTALLED;
 			platform_log("Workshop: the join's item %s installed", joining.id);
-			mcc_maps_rescan();
+			/* (Halo 2's and Halo 3's: read where it lies, its maps checked
+			as the join's level is made, halo2_mode.c; the catalog's list
+			of Halo CE maps is no place of theirs) */
+			if (checking.game != WORKSHOP_GAME_HALO1)
+			{
+				if (!steam_workshop_item_folder(joining.id, folder, sizeof(folder)))
+					join_fail("Download failed.");
+			}
 			/* (its ModInfo.json says Halo1, as Steam's tag did: only then are
 			its maps read; anything else is no map of this game's) */
-			if (!steam_workshop_package_folder(joining.id, folder, sizeof(folder)))
-				join_fail("Not a Halo CE item.");
+			else
+			{
+				mcc_maps_rescan();
+				if (!steam_workshop_package_folder(joining.id, folder, sizeof(folder)))
+					join_fail("Not a Halo CE item.");
+			}
 			if (!workshop.tab_open)
 				steam_bridge_close();
 		}

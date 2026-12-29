@@ -100,6 +100,10 @@ unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 boolean h3_menu_basic_active(void) { return FALSE; }
+int h3_menu_basic_choice_open(char const *title, char const *message, char const *const *words, int count) { (void)title; (void)message; (void)words; (void)count; return 0; }
+int h3_menu_basic_choice_answer(void) { return NONE; }
+void h3_menu_basic_choice_text(char const *message) { (void)message; }
+void h3_menu_basic_choice_close(void) {}
 boolean h3_menu_basic_shown(void) { return FALSE; }
 void h3_menu_basic_update(void) {}
 int h3_menu_basic_draw(void const *bounds) { (void)bounds; return FALSE; }
@@ -120,6 +124,8 @@ void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
 int config_write_string(char const *name, char const *value);
 int h3_menu_brightness_step(int delta);
+/* (h2_workshop_join.c) whether a join's Workshop map is being offered: it says what happens to the join itself */
+int h2_workshop_join_busy(void);
 
 enum
 {
@@ -361,6 +367,20 @@ static struct
 	short odst_levels[BASIC_ODST_LEVELS], odst_level_count;
 	short odst_arenas[BASIC_ODST_ARENAS], odst_arena_count;
 } basic;
+
+/* (h3_menu_basic_choice_open) a question of the game's own over the screen (h2_workshop_join.c's): its title, message
+and up to three answers, one focused; its answer kept for the asker - NONE until there is one, the answer's row, or
+count for B */
+static struct
+{
+	boolean open;
+	short count;
+	short focus;
+	short answer;
+	char title[64];
+	char message[256];
+	char words[3][24];
+} basic_choice = { FALSE, 0, 0, NONE, "", "", { "", "", "" } };
 
 /* ---------- private code: the maps */
 
@@ -2379,9 +2399,13 @@ void h3_menu_basic_update(void)
 			basic.online_lobby = basic.direct_lobby = FALSE;
 			basic.online_at = 0;
 			screen_open(direct ? _basic_screen_direct : _basic_screen_online);
-			note_stay(line);
+			/* (a join left for its Workshop map: the offer's own dialog says what happens instead) */
+			if (h2_workshop_join_busy())
+				line[0] = 0;
+			else
+				note_stay(line);
 			/* (a game never reached: why, in the dialog too - the host's refusal, this machine's own check's) */
-			if (!basic.online_reached)
+			if (!basic.online_reached && line[0])
 				h3_net_refused_say(line);
 			platform_log("h3 menu: basic: the joined game is gone (%s): %s", line, direct ? "DIRECT IP" : "ONLINE GAMES");
 		}
@@ -2444,6 +2468,21 @@ void h3_menu_basic_update(void)
 
 		if (!pressed(input, now) && scripted != input)
 			continue;
+		/* (a question: up and down its answers, A the focused one, B the last; nothing else is pressed under it) */
+		if (basic_choice.open)
+		{
+			if (input == _basic_up || input == _basic_down)
+				basic_choice.focus = (short)((basic_choice.focus + (input == _basic_up ? basic_choice.count - 1 : 1)) %
+					basic_choice.count);
+			else if (input == _basic_accept || input == _basic_back)
+			{
+				basic_choice.answer = input == _basic_accept ? basic_choice.focus : basic_choice.count;
+				basic_choice.open = FALSE;
+				platform_log("h3 menu: basic: dialog answered: %s",
+					basic_choice.words[basic_choice.answer < basic_choice.count ? basic_choice.answer : basic_choice.count - 1]);
+			}
+			break;
+		}
 		/* (the dialog: A or B reads it; nothing else is pressed under it) */
 		if (basic.dialog_on)
 		{
@@ -2865,7 +2904,63 @@ int h3_menu_basic_draw(void const *bounds)
 		}
 		prompt_draw(126.0f, 298.0f, UI_BUTTON_A, "ENTER", "OK");
 	}
+	/* (a question: the same dialog, its message wrapped and its answers as rows) */
+	else if (basic_choice.open)
+	{
+		float px;
+		long lines;
+		short k;
+
+		rect_draw(0.0f, 0.0f, 640.0f, 480.0f, 0x00000090u);
+		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
+		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
+		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
+		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic_choice.title);
+		lines = wrapped_width_draw(126.0f, 194.0f, 388.0f, 3, 10.0f, BASIC_TEXT, basic_choice.message);
+		(void)lines;
+		for (k = 0; k < basic_choice.count; k++)
+			row_draw(126.0f, 236.0f + 20.0f * (float)k, 200.0f, k == basic_choice.focus, TRUE, basic_choice.words[k], NULL);
+		px = prompt_draw(126.0f, 298.0f, UI_BUTTON_A, "ENTER", "Select");
+		prompt_draw(px, 298.0f, UI_BUTTON_B, "ESC", basic_choice.words[basic_choice.count - 1]);
+	}
 	return TRUE;
+}
+
+int h3_menu_basic_choice_open(char const *title, char const *message, char const *const *words, int count)
+{
+	int k;
+
+	if (!h3_menu_basic_active() || count < 1 || count > 3)
+		return 0;
+	snprintf(basic_choice.title, sizeof(basic_choice.title), "%s", title);
+	snprintf(basic_choice.message, sizeof(basic_choice.message), "%s", message);
+	for (k = 0; k < count; k++)
+		snprintf(basic_choice.words[k], sizeof(basic_choice.words[k]), "%s", words[k]);
+	if (!basic_choice.open)
+		platform_log("h3 menu: basic: asked: %s", title);
+	if (!basic_choice.open || basic_choice.count != count)
+		basic_choice.focus = 0;
+	basic_choice.count = (short)count;
+	basic_choice.answer = NONE;
+	basic_choice.open = TRUE;
+	return 1;
+}
+
+int h3_menu_basic_choice_answer(void)
+{
+	return basic_choice.open ? NONE : basic_choice.answer;
+}
+
+void h3_menu_basic_choice_text(char const *message)
+{
+	if (basic_choice.open)
+		snprintf(basic_choice.message, sizeof(basic_choice.message), "%s", message);
+}
+
+void h3_menu_basic_choice_close(void)
+{
+	basic_choice.open = FALSE;
+	basic_choice.answer = NONE;
 }
 
 #endif

@@ -297,6 +297,7 @@ void halo2_mode_log(
 #ifdef HALO_HALO2
 #include "halo2/h2_map_storage.h"
 #include "halo2/h2_workshop_maps.h"
+#include "halo2/h2_workshop_join.h"
 #include "halo2/map_loaders.h"
 #include <pthread.h>
 
@@ -3129,6 +3130,9 @@ void halo2_mode_menu_update(void)
 	}
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
+	/* (a join's Workshop map being got from Steam: halo2/h2_workshop_join.c) */
+	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
+		h2_workshop_join_update();
 	/* (Halo 3's loading screen, a level in whose first frame drew no HUD: gone all the same, h2_loading.c) */
 	if (halo2_mode_game() == 3)
 	{
@@ -3737,6 +3741,24 @@ static void halo2_mode_join_refusal_say(
 		platform_show_message(JOIN_FAILED_TITLE, message);
 }
 
+void halo2_mode_join_refusal_show(
+	char const *message)
+{
+	if (message && message[0])
+		halo2_mode_join_refusal_say(message);
+}
+
+boolean halo2_mode_workshop_files_mcc(void)
+{
+	char path[300];
+
+	if (halo2_mode_game() == 3)
+		return snprintf(path, sizeof(path), "%sshared.map", HALO3_MODE_MAPS_PATH) < (int)sizeof(path) &&
+			h3_cache_file_is_halo3(path);
+	return halo2_mode_game() == 2 && snprintf(path, sizeof(path), "%sshared.map", HALO2_MODE_MAPS_PATH) < (int)sizeof(path) &&
+		h2_cache_file_is_mcc(path);
+}
+
 /* (identity_refused) a game on a custom map - the host's identity has the
 custom bit, or this machine's map of the name is custom -: its whole
 identity (the record's map name's last 64 bytes: map_name is that field)
@@ -3924,6 +3946,24 @@ boolean halo2_mode_join_refused(
 		platform_show_message(JOIN_FAILED_TITLE, "ODST plays offline.");
 		return TRUE;
 	}
+#ifdef HALO_HALO2
+	/* (an MCC Workshop map the player doesn't have: the join left, and the
+	item offered from Steam - never from the host -, the game joined again
+	once it is in place and its map checked in full then, custom_identity_refused;
+	or why not, in one line: halo2/h2_workshop_join.c) */
+	if (map_name && map_name[0] && (halo2_mode_game() == 2 || halo2_mode_game() == 3) &&
+		!halo2_mode_map_installed(map_name))
+	{
+		memset(&host, 0, sizeof(host));
+		if (client)
+			network_game_client_get_remote_server_address(client, &host);
+		if (h2_workshop_join_offer(map_name, host.address_length == 4 ? (unsigned long)host.address.long_words[0] : 0,
+			(unsigned short)host.port))
+		{
+			return TRUE;
+		}
+	}
+#endif
 	/* (the host's files not this machine's - MCC's and the Xbox's, or
 	another version of the map: refused before the game starts, which would
 	never load the level) */

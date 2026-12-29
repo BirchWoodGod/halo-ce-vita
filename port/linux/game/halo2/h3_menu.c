@@ -155,6 +155,10 @@ short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
+int h3_menu_choice_open(char const *title, char const *message, char const *const *words, int count) { (void)title; (void)message; (void)words; (void)count; return 0; }
+int h3_menu_choice_answer(void) { return NONE; }
+void h3_menu_choice_text(char const *message) { (void)message; }
+void h3_menu_choice_close(void) {}
 boolean h3_loading_level_begin(char const *name) { (void)name; return FALSE; }
 boolean h3_loading_active(void) { return FALSE; }
 void h3_loading_draw(float progress) { (void)progress; }
@@ -3848,6 +3852,23 @@ static void named_string(struct h3_cache *cache, struct h3m_screen const *screen
 }
 
 static void screen_open(short screen, short focus);
+/* (h3_menu_choice_open) a question of the game's own in this front end's dialog (h2_workshop_join.c's): its title,
+message and up to three answers; its answer kept for the asker - NONE until there is one, the answer's row, or count
+for B */
+static struct
+{
+	boolean open;
+	short count;
+	short answer;
+	char title[64];
+	char message[256];
+	char words[3][24];
+} h3m_choice = { FALSE, 0, NONE, "", "", { "", "", "" } };
+/* (its words, for the dialog's rows and texts: below) */
+static boolean h3m_choice_up(void);
+static short h3m_choice_count(void);
+static char const *h3m_choice_word(short row);
+static char const *h3m_choice_line(boolean title);
 static boolean h3o_network_accept(short focus);
 static void h3o_live_gone(void);
 static void h3o_live_list_open(void);
@@ -4342,7 +4363,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
-	case _h3m_screen_dialog: return (short)(h3o.refusal_on ? 1 : 2);
+	case _h3m_screen_dialog: return (short)(h3m_choice_up() ? h3m_choice_count() : h3o.refusal_on ? 1 : 2);
 	case _h3m_screen_browser: return (short)h3o.listed_count;
 	case _h3m_screen_options: return h3o.row_count;
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
@@ -4574,7 +4595,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		wide_from_ascii(out, size, h3m_networks[row]);
 		break;
 	case _h3m_screen_dialog:
-		wide_from_ascii(out, size, h3o.refusal_on ? "OK" : row ? "NO" : "YES");
+		wide_from_ascii(out, size, h3m_choice_up() ? h3m_choice_word(row) : h3o.refusal_on ? "OK" : row ? "NO" : "YES");
 		break;
 	case _h3m_screen_browser:
 		if (row >= 0 && row < h3o.listed_count)
@@ -5388,7 +5409,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		if (!group_shown(which, focus, t->group))
 			continue;
 		/* (the dialog's title and message - SWITCH NETWORK?, the disc's texts) */
-		if (which == _h3m_screen_dialog && h3o.refusal_on && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
+		if (which == _h3m_screen_dialog && h3m_choice_up() && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
+			wide_from_ascii(text, H3M_TEXT, h3m_choice_line(!strcmp(t->name, "title")));
+		else if (which == _h3m_screen_dialog && h3o.refusal_on && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
 		{
 			/* (a refused join: why, in this dialog - the reason's lines one under the other) */
 			char made[sizeof(h3o.refusal)];
@@ -7995,6 +8018,16 @@ static boolean accept(void)
 		accepted = FALSE;
 		break;
 	case _h3m_screen_dialog:
+		/* (a question of h3_menu_choice_open's: its answer kept) */
+		if (h3m_choice_up())
+		{
+			h3m_choice.answer = focus >= 0 && focus < h3m_choice.count ? focus : h3m_choice.count;
+			h3m_choice.open = FALSE;
+			platform_log("h3 menu: dialog answered: %s", h3m_choice.words[h3m_choice.answer < h3m_choice.count ?
+				h3m_choice.answer : h3m_choice.count - 1]);
+			screen_close();
+			break;
+		}
 		/* (a refused join's reason: read) */
 		if (h3o.refusal_on)
 		{
@@ -8225,8 +8258,77 @@ static boolean accept(void)
 	return accepted;
 }
 
+int h3_menu_choice_open(char const *title, char const *message, char const *const *words, int count)
+{
+	int k;
+
+	if (!h3m.loaded || count < 1 || count > 3)
+		return 0;
+	snprintf(h3m_choice.title, sizeof(h3m_choice.title), "%s", title);
+	snprintf(h3m_choice.message, sizeof(h3m_choice.message), "%s", message);
+	for (k = 0; k < count; k++)
+		snprintf(h3m_choice.words[k], sizeof(h3m_choice.words[k]), "%s", words[k]);
+	if (!h3m_choice.open)
+		platform_log("h3 menu: asked: %s", title);
+	/* (the focus on the first answer when the answers change) */
+	if (!h3m_choice.open || h3m_choice.count != count)
+		h3m.focus[h3m.depth - 1] = h3m.stack[h3m.depth - 1] == _h3m_screen_dialog ? 0 : h3m.focus[h3m.depth - 1];
+	h3m_choice.count = (short)count;
+	h3m_choice.answer = NONE;
+	h3m_choice.open = TRUE;
+	return 1;
+}
+
+int h3_menu_choice_answer(void)
+{
+	return h3m_choice.open ? NONE : h3m_choice.answer;
+}
+
+void h3_menu_choice_text(char const *message)
+{
+	if (h3m_choice.open)
+		snprintf(h3m_choice.message, sizeof(h3m_choice.message), "%s", message);
+}
+
+void h3_menu_choice_close(void)
+{
+	boolean was = h3m_choice.open;
+
+	h3m_choice.open = FALSE;
+	h3m_choice.answer = NONE;
+	if (was && h3m.loaded && h3m.depth > 1 && h3m.stack[h3m.depth - 1] == _h3m_screen_dialog)
+		screen_close();
+}
+
+static boolean h3m_choice_up(void)
+{
+	return h3m_choice.open;
+}
+
+static short h3m_choice_count(void)
+{
+	return h3m_choice.count;
+}
+
+static char const *h3m_choice_word(short row)
+{
+	return row >= 0 && row < h3m_choice.count ? h3m_choice.words[row] : "";
+}
+
+static char const *h3m_choice_line(boolean title)
+{
+	return title ? h3m_choice.title : h3m_choice.message;
+}
+
 static void back(void)
 {
+	/* (B on a question of h3_menu_choice_open's: its last answer, the one that changes nothing) */
+	if (h3m_choice.open && h3m.stack[h3m.depth - 1] == _h3m_screen_dialog)
+	{
+		h3m_choice.answer = h3m_choice.count;
+		h3m_choice.open = FALSE;
+		platform_log("h3 menu: dialog answered: %s", h3m_choice.words[h3m_choice.count - 1]);
+	}
 	/* (the service tag being changed: B takes back the one before) */
 	if (h3m_tag_edit.on)
 	{
@@ -8529,8 +8631,11 @@ void h3_menu_update(void)
 		h3o.refusal_on = TRUE;
 		platform_log("h3 menu: dialog: %s", h3o.refusal);
 	}
-	if (h3o.refusal_on && h3m.stack[h3m.depth - 1] != _h3m_screen_dialog && h3m.depth < (short)NUMBEROF(h3m.stack))
+	if ((h3o.refusal_on || h3m_choice.open) && h3m.stack[h3m.depth - 1] != _h3m_screen_dialog &&
+		h3m.depth < (short)NUMBEROF(h3m.stack))
+	{
 		screen_open(_h3m_screen_dialog, 0);
+	}
 	screen = h3m.stack[h3m.depth - 1];
 	camera_update(scene_of_stack(), now);
 	actors_update(scene_of_stack());
