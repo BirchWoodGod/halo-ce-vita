@@ -96,6 +96,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "halo2_mode.h"
 #include "mpbots.h"
 #include "../../src/port_folders.h"
+#include "workshop_map_list.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "camera/director.h"
@@ -520,6 +521,35 @@ static char const *const h3m_maps[] =
 	"spacecamp", "warehouse", "s3d_edge", "s3d_turf", "s3d_waterfall",
 };
 enum { H3M_DISC_MAPS = 11 };
+/* (port) the installed MCC Workshop maps, after the stock ones - SELECT MAP's own group under its own header row,
+"Workshop", as the disc's "File Share" heads its own -: map index H3M_STOCK_MAPS + k is h3m_workshop[k]
+(workshop_map_list.h; maps the game can't play left out, as a map not in the folder is) */
+enum
+{
+	H3M_STOCK_MAPS = NUMBEROF(h3m_maps),
+	H3M_WORKSHOP_MAPS = WORKSHOP_MAP_LIST_MOST,
+	H3M_MAXIMUM_MAPS = H3M_STOCK_MAPS + H3M_WORKSHOP_MAPS,
+};
+static struct workshop_map_entry h3m_workshop[H3M_WORKSHOP_MAPS];
+static short h3m_workshop_count;
+
+/* a map's file - a stock map's name, a Workshop map's level, <file>@<item id> -; "" for none */
+static char const *map_file(short map)
+{
+	if (map >= 0 && map < H3M_STOCK_MAPS)
+		return h3m_maps[map];
+	if (map >= H3M_STOCK_MAPS && map - H3M_STOCK_MAPS < h3m_workshop_count)
+		return h3m_workshop[map - H3M_STOCK_MAPS].level;
+	return "";
+}
+
+static void h3m_workshop_read(void);
+
+/* the maps there are: the stock ones, then the Workshop's */
+static short map_count(void)
+{
+	return (short)(H3M_STOCK_MAPS + h3m_workshop_count);
+}
 /* (name, this engine's variant, description - none here: Halo 3's are in its variants' files, not
 the map's strings -, the game's sprite in gametypes_large_ui: Halo 3's game engine index) */
 static char const *const h3m_games[][4] =
@@ -733,10 +763,14 @@ struct h3m_collection
 /* a picture of the disc's maps\images (a level's, a map's) */
 struct h3m_picture
 {
-	char name[32];
+	char name[64];
 	struct bitmap_data *bitmap;
 	long width, height, texture_width, texture_height;
 	boolean tried;
+	/* (port: a Workshop map's - its maker's, any shape -: drawn cut to the box's shape from its middle) */
+	boolean cut;
+	/* (when it was last asked for: the least recent let go when the pictures are full) */
+	unsigned long used;
 };
 
 struct h3m_string
@@ -791,8 +825,9 @@ static struct
 	/* the missions' and maps' names and descriptions (maps\info) */
 	wchar_t mission_names[NUMBEROF(h3m_missions)][48];
 	wchar_t mission_descriptions[NUMBEROF(h3m_missions)][128];
-	wchar_t map_names[NUMBEROF(h3m_maps)][48];
-	wchar_t map_descriptions[NUMBEROF(h3m_maps)][128];
+	wchar_t map_names[H3M_MAXIMUM_MAPS][48];
+	/* (a Workshop map's description is its maker's: room for all of a long one) */
+	wchar_t map_descriptions[H3M_MAXIMUM_MAPS][H3M_TEXT];
 	wchar_t main_texts[NUMBEROF(h3m_main_items)][32];
 	wchar_t settings_texts[H3M_PANE_SLOTS][H3M_PANE_ROWS][48];
 	wchar_t settings_descriptions[H3M_PANE_SLOTS][H3M_PANE_ROWS][H3M_TEXT];
@@ -4137,6 +4172,7 @@ static void h3m_load(void)
 		mapinfo_read(h3m_missions[k], h3m.mission_names[k], 48, h3m.mission_descriptions[k], 128);
 	for (k = 0; k < (long)NUMBEROF(h3m_maps); k++)
 		mapinfo_read(h3m_maps[k], h3m.map_names[k], 48, h3m.map_descriptions[k], 128);
+	h3m_workshop_read();
 	{
 		static unsigned char const white[4 * 4 * 4] =
 		{
@@ -4257,14 +4293,49 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 
 /* (the lobby not shown - custom games' or Forge's - keeps its own map: lobby_map_for) */
 static short h3m_map_other = -1;
-static short map_order[NUMBEROF(h3m_maps)];
-static short map_order_count;
+static short map_order[H3M_MAXIMUM_MAPS];
+static short map_order_count, map_order_stock;
 static boolean map_order_made;
+
+/* (port) the Workshop maps read again (the front end loaded): their names and descriptions after the stock ones', the
+lobbies' maps kept by their files where they are still listed */
+static void h3m_workshop_read(void)
+{
+	char chosen[WORKSHOP_MAP_LIST_LEVEL_SIZE], other[WORKSHOP_MAP_LIST_LEVEL_SIZE];
+	short k;
+
+	snprintf(chosen, sizeof(chosen), "%s", h3m.map >= H3M_STOCK_MAPS ? map_file(h3m.map) : "");
+	snprintf(other, sizeof(other), "%s", h3m_map_other >= H3M_STOCK_MAPS ? map_file(h3m_map_other) : "");
+	h3m_workshop_count = (short)halo2_mode_workshop_maps(3, h3m_workshop, H3M_WORKSHOP_MAPS);
+	for (k = 0; k < h3m_workshop_count; k++)
+	{
+		struct workshop_map_entry const *entry = &h3m_workshop[k];
+
+		wide_from_utf8(h3m.map_names[H3M_STOCK_MAPS + k], 48, entry->name[0] ? entry->name : entry->stem);
+		wide_from_utf8(h3m.map_descriptions[H3M_STOCK_MAPS + k], H3M_TEXT, entry->description);
+	}
+	map_order_made = FALSE;
+	/* (a Workshop map chosen before: its index now, else the list's first) */
+	if (h3m.map >= H3M_STOCK_MAPS)
+		h3m.map = 0;
+	if (h3m_map_other >= H3M_STOCK_MAPS)
+		h3m_map_other = 0;
+	for (k = 0; k < h3m_workshop_count; k++)
+	{
+		if (chosen[0] && !strcmp(h3m_workshop[k].level, chosen))
+			h3m.map = (short)(H3M_STOCK_MAPS + k);
+		if (other[0] && !strcmp(h3m_workshop[k].level, other))
+			h3m_map_other = (short)(H3M_STOCK_MAPS + k);
+	}
+}
 
 /* whether a map is listed: its map is in the folder and is one of the files in use (halo2_mode.c) - the disc's levels
 too, which were listed unseen: a folder may lack one, or hold the other set's (MCC's map in a folder of the disc's) */
 static boolean map_installed(short map)
 {
+	/* (a Workshop map: listed, the game can play it - halo2_mode_workshop_maps) */
+	if (map >= H3M_STOCK_MAPS)
+		return map - H3M_STOCK_MAPS < h3m_workshop_count;
 	/* (a custom map whose file has a stock map's name is not that map: it isn't listed as it) */
 	return halo2_mode_multiplayer_map(h3m_maps[map]) && !halo2_mode_map_custom(h3m_maps[map]);
 }
@@ -4280,7 +4351,12 @@ static short map_rows(void)
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
 			if (map_installed(k))
 				map_order[map_order_count++] = k;
-		for (k = 1; k < map_order_count; k++)
+		map_order_stock = map_order_count;
+		/* (the Workshop's after them, in the list's order - their names') */
+		for (k = H3M_STOCK_MAPS; k < map_count(); k++)
+			if (map_installed(k))
+				map_order[map_order_count++] = k;
+		for (k = 1; k < map_order_stock; k++)
 			for (j = k; j > 0 && wide_compare(h3m.map_names[map_order[j - 1]], h3m.map_names[map_order[j]]) > 0; j--)
 			{
 				short t = map_order[j];
@@ -4300,8 +4376,8 @@ static short map_rows(void)
 				listed |= map_order[k] == h3m.map;
 				other_listed |= map_order[k] == h3m_map_other;
 			}
-			platform_log("h3 menu: %d maps listed (%d of the disc's %d, %d of the map packs')", (int)map_order_count, (int)disc,
-				(int)H3M_DISC_MAPS, (int)(map_order_count - disc));
+			platform_log("h3 menu: %d maps listed (%d of the disc's %d, %d of the map packs', %d of the Workshop's)", (int)map_order_count,
+				(int)disc, (int)H3M_DISC_MAPS, (int)(map_order_stock - disc), (int)(map_order_count - map_order_stock));
 			/* (the lobbies' maps, the custom games' and Forge's: listed ones) */
 			if (map_order_count > 0 && !listed)
 				h3m.map = map_order[0];
@@ -4312,18 +4388,42 @@ static short map_rows(void)
 	return map_order_count;
 }
 
-static short map_of_row(short row)
+/* SELECT MAP's rows: its two header rows, the stock maps, then - where there are any - the Workshop's header row and
+its maps */
+static short map_list_rows(void)
 {
 	short count = map_rows();
 
-	return row >= H3M_LIST_HEADERS && row < H3M_LIST_HEADERS + count ? map_order[row - H3M_LIST_HEADERS] : (short)-1;
+	return (short)(H3M_LIST_HEADERS + count + (count > map_order_stock ? 1 : 0));
+}
+
+static short map_of_row(short row)
+{
+	short count = map_rows(), at = (short)(row - H3M_LIST_HEADERS);
+
+	if (at < 0)
+		return (short)-1;
+	if (at < map_order_stock)
+		return map_order[at];
+	/* (the Workshop's header row, then its maps) */
+	if (count > map_order_stock && at > map_order_stock && at - 1 < count)
+		return map_order[at - 1];
+	return (short)-1;
+}
+
+/* a header row's words: the disc's two, or the Workshop's */
+static char const *map_header_text(short row)
+{
+	if (row >= H3M_LIST_HEADERS && row - H3M_LIST_HEADERS == map_order_stock)
+		return "Workshop";
+	return h3m_list_headers[1][row < H3M_LIST_HEADERS ? row : 1];
 }
 
 static short row_of_map(short map)
 {
-	short row, count = map_rows();
+	short row, count = map_list_rows();
 
-	for (row = H3M_LIST_HEADERS; row < H3M_LIST_HEADERS + count; row++)
+	for (row = H3M_LIST_HEADERS; row < count; row++)
 		if (map_of_row(row) == map)
 			return row;
 	return H3M_LIST_HEADERS;
@@ -4355,7 +4455,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_settings_model: return 5;
 	case _h3m_screen_settings_colors: return 6;
 	case _h3m_screen_settings_emblem: return (short)(emblem_lists_on() ? 2 : 3);
-	case _h3m_screen_selection_map: return (short)(H3M_LIST_HEADERS + map_rows());
+	case _h3m_screen_selection_map: return map_list_rows();
 	}
 	{
 		short count;
@@ -4561,7 +4661,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	case _h3m_screen_selection_map:
 		if (map_of_row(row) < 0)
 		{
-			wide_from_ascii(out, size, h3m_list_headers[1][row < H3M_LIST_HEADERS ? row : 1]);
+			wide_from_ascii(out, size, map_header_text(row));
 			break;
 		}
 		memcpy(out, h3m.map_names[map_of_row(row)], sizeof(wchar_t) * (size_t)MIN(size, 48));
@@ -4902,6 +5002,7 @@ its "mapi" chunk - size at 0x40, data at 0x44) */
 
 #ifdef HALO_GAME_BROWSER
 unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height);
+unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height);
 void posix_ui_image_free(unsigned char *pixels);
 #endif
 
@@ -4922,7 +5023,19 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 		long x, y;
 
 		snprintf(path, sizeof(path), "%simages\\%s.blf", H3_MAPS_FOLDER, name);
-		if ((file = fopen(path, "rb")) != NULL)
+		/* (port: a Workshop map's, w_<level>: its item's first of Large, Thumbnail and LoadingScreen that decodes,
+		halved while a side is over 1024) */
+		if (!strncmp(name, "w_", 2))
+		{
+			short m;
+
+			for (m = 0; m < h3m_workshop_count && strcmp(h3m_workshop[m].level, name + 2); m++)
+				;
+			if (m < h3m_workshop_count)
+				rgba = workshop_map_list_picture(&h3m_workshop[m], 1024, posix_ui_image_decode_up_to, &w, &h);
+			picture->cut = TRUE;
+		}
+		else if ((file = fopen(path, "rb")) != NULL)
 		{
 			if (fread(header, 1, sizeof(header), file) == sizeof(header) && !memcmp(header + 0x30, "mapi", 4) &&
 				(size = be32(header + 0x40)) > 0 && size < (4UL << 20) && (data = malloc(size)) != NULL && fread(data, 1, size, file) == size)
@@ -4966,15 +5079,38 @@ static struct h3m_picture const *picture_of(char const *name)
 	struct h3m_picture *picture;
 	long k;
 
+	static unsigned long clock;
+
+	clock++;
 	for (k = 0; k < h3m.picture_count; k++)
 	{
 		if (!strcmp(h3m.pictures[k].name, name))
+		{
+			h3m.pictures[k].used = clock;
 			return h3m.pictures[k].bitmap ? &h3m.pictures[k] : NULL;
+		}
 	}
+	/* (full - the stock maps, the missions and the Workshop's are more than it keeps -: the one asked for least
+	recently let go) */
 	if (h3m.picture_count >= H3M_MAXIMUM_PICTURES)
-		return NULL;
-	picture = &h3m.pictures[h3m.picture_count++];
+	{
+		long oldest = 0;
+
+		for (k = 1; k < h3m.picture_count; k++)
+			if (h3m.pictures[k].used < h3m.pictures[oldest].used)
+				oldest = k;
+		picture = &h3m.pictures[oldest];
+		if (picture->bitmap)
+		{
+			if (picture->bitmap->hardware_format)
+				rasterizer_bitmap_delete(picture->bitmap);
+			free(picture->bitmap);
+		}
+	}
+	else
+		picture = &h3m.pictures[h3m.picture_count++];
 	picture_load(picture, name);
+	picture->used = clock;
 	return picture->bitmap ? picture : NULL;
 }
 
@@ -4985,8 +5121,32 @@ static void picture_draw(char const *name, struct h3m_bitmap const *b, float top
 
 	if (!picture || argb[0] <= 0.0f || b->bounds[3] <= b->bounds[1] || b->bounds[2] <= b->bounds[0])
 		return;
-	quad_draw(picture->bitmap, x0, y0, x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]), y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]),
-		0.0f, 0.0f, (float)picture->width / (float)picture->texture_width, (float)picture->height / (float)picture->texture_height, argb_of(argb), 0);
+	{
+		float u0 = 0.0f, v0 = 0.0f, u1 = (float)picture->width / (float)picture->texture_width,
+			v1 = (float)picture->height / (float)picture->texture_height;
+
+		/* (a Workshop map's: the middle of it in the box's shape) */
+		if (picture->cut && picture->width > 0 && picture->height > 0)
+		{
+			float box = (float)(b->bounds[3] - b->bounds[1]) / (float)(b->bounds[2] - b->bounds[0]);
+			float own = (float)picture->width / (float)picture->height;
+
+			if (own > box)
+			{
+				float keep = box / own, middle = 0.5f * (u0 + u1), half = 0.5f * (u1 - u0) * keep;
+
+				u0 = middle - half, u1 = middle + half;
+			}
+			else if (own < box)
+			{
+				float keep = own / box, middle = 0.5f * (v0 + v1), half = 0.5f * (v1 - v0) * keep;
+
+				v0 = middle - half, v1 = middle + half;
+			}
+		}
+		quad_draw(picture->bitmap, x0, y0, x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]),
+			y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]), u0, v0, u1, v1, argb_of(argb), 0);
+	}
 }
 
 /* ---------- private code: text */
@@ -6186,14 +6346,19 @@ static void screen_draw(short which, short focus)
 		/* the pictures: the map's (the lobby's, the map selection's), the mission's */
 		if (!strcmp(b->name, "map_image") || !strcmp(b->name, "level_image"))
 		{
-			char name[32];
+			char name[64];
 
 			if (!strcmp(b->name, "level_image"))
 				snprintf(name, sizeof(name), "c_%.3s", h3m_missions[focus]);
 			else if (which == _h3m_screen_lobby_campaign)
 				snprintf(name, sizeof(name), "c_%.3s", h3m_missions[h3m.mission]);
 			else
-				snprintf(name, sizeof(name), "m_%s", h3m_maps[which == _h3m_screen_selection_map ? (map_of_row(focus) >= 0 ? map_of_row(focus) : h3m.map) : h3m.map]);
+			{
+				short map = which == _h3m_screen_selection_map ? (map_of_row(focus) >= 0 ? map_of_row(focus) : h3m.map) : h3m.map;
+
+				/* (a Workshop map's: its item's own picture, w_<level> - picture_load) */
+				snprintf(name, sizeof(name), "%s_%s", map >= H3M_STOCK_MAPS ? "w" : "m", map_file(map));
+			}
 			/* (a map without a picture of its own - High Ground's -: the disc's generic one) */
 			if (!picture_of(name))
 				snprintf(name, sizeof(name), "m");
@@ -7744,12 +7909,12 @@ static void h3o_update(short screen)
 			char const *file = strrchr(joined.map, '\\');
 			short k, game = NONE;
 
-			for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
+			for (k = 0; k < map_count(); k++)
 			{
-				if (!_stricmp(h3m_maps[k], file ? file + 1 : joined.map) && h3m.map != k)
+				if (!_stricmp(map_file(k), file ? file + 1 : joined.map) && h3m.map != k)
 				{
 					h3m.map = k;
-					platform_log("h3 menu: the host's map: %s", h3m_maps[k]);
+					platform_log("h3 menu: the host's map: %s", map_file(k));
 				}
 			}
 			game = !strcmp(joined.variant, "slayer") || !strcmp(joined.variant, "rockets") || !strcmp(joined.variant, "elimination") ? 0 :
@@ -7921,7 +8086,7 @@ static boolean accept(void)
 			/* (this engine's Forge - forge.c, game.forge - edits Halo: CE's maps alone; on a
 			Halo 3 level it has no objects' palette nor budget. START FORGE starts the map as a
 			local game - free for all slayer, the map's own objects -: no editor, a STAND-IN) */
-			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", map_file(h3m.map), map_file(h3m.map));
 			/* (Halo 3's Forge is made on the multiplayer branch (forge.c's forge_halo3.inc: the map's own
 			palette and budget). Built with it - its table of maps has the level - START FORGE starts the chosen map as
 			its Forge game, forge_game_start; else, or if the game does not start, the local game as before.
@@ -8037,7 +8202,7 @@ static boolean accept(void)
 	case _h3m_screen_selection_map:
 		if (map_of_row(focus) < 0)
 		{
-			platform_log("h3 menu: select map: %s is not offered (Xbox LIVE)", h3m_list_headers[1][focus < H3M_LIST_HEADERS ? focus : 1]);
+			platform_log("h3 menu: select map: %s is not offered (a header)", map_header_text(focus));
 			accepted = FALSE;
 			break;
 		}

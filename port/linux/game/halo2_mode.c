@@ -2039,6 +2039,110 @@ long halo2_mode_list_maps(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/workshop_map_list.h"
+#if HALO_MCC
+int steam_workshop_content_folders(char (*folders)[512], int maximum);
+
+/* (halo2_mode_workshop_maps) the list's checks: the map blacklist's
+Workshop ids, and the loaders' own (halo2_mode_workshop_map) for the game
+being played */
+static int halo2_mode_workshop_opted_out(char const *item_id, void *context)
+{
+	(void)context;
+	return workshop_browser_opted_out(item_id);
+}
+
+static int halo2_mode_workshop_refused(int title, char const *level, char *why, unsigned long why_size, void *context)
+{
+	struct halo2_mode_workshop const *workshop;
+
+	(void)context;
+	if (title != halo2_mode_game() || !(workshop = halo2_mode_workshop_map(level)))
+		return 0;
+	if (!workshop->ok)
+	{
+		snprintf(why, (size_t)why_size, "%s", workshop->why);
+		return 1;
+	}
+	/* (Halo 3's: MCC's maps, which the Xbox 360's set of files doesn't play - halo2_mode_map_installed) */
+	if (title == 3)
+	{
+		char path[160];
+
+		snprintf(path, sizeof(path), "levels\\multi\\%s\\%s", level, level);
+		if (!halo2_mode_map_installed(path))
+		{
+			snprintf(why, (size_t)why_size, "It is one of MCC's Halo 3 maps. This game is playing the Xbox 360 files.");
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+#endif
+
+int halo2_mode_workshop_maps(
+	int title,
+	struct workshop_map_entry *entries,
+	int most)
+{
+#if defined(HALO_HALO2) && HALO_MCC
+	enum { FOLDERS = 32 };
+	static char folders[FOLDERS][512];
+	char const *folder_list[FOLDERS];
+	struct workshop_map_list_hooks hooks;
+	int folder_count, count, kept = 0, opted_out = 0, k;
+
+	if ((title != 2 && title != 3) || title != halo2_mode_game() || !entries || most <= 0)
+		return 0;
+	folder_count = steam_workshop_content_folders(folders, FOLDERS);
+	for (k = 0; k < folder_count; k++)
+		folder_list[k] = folders[k];
+	memset(&hooks, 0, sizeof(hooks));
+	hooks.opted_out = halo2_mode_workshop_opted_out;
+	hooks.refused = halo2_mode_workshop_refused;
+	hooks.language = lang_current();
+	count = workshop_map_list_build(title, folder_list, folder_count, &hooks, entries, most, &opted_out);
+	/* (a map that can't be played isn't listed, as a map not in the folder
+	isn't: its one line said once a run, h2_menu_make.c's and h3_menu.c's) */
+	for (k = 0; k < count; k++)
+	{
+		if (!entries[k].refused)
+		{
+			if (kept != k)
+				entries[kept] = entries[k];
+			kept++;
+			continue;
+		}
+		{
+			static char said[32][WORKSHOP_MAP_LIST_LEVEL_SIZE + WORKSHOP_MAP_LIST_ID_SIZE];
+			static int said_count;
+			char key[WORKSHOP_MAP_LIST_LEVEL_SIZE + WORKSHOP_MAP_LIST_ID_SIZE];
+			int s;
+
+			snprintf(key, sizeof(key), "%s %s", entries[k].item_id, entries[k].level);
+			for (s = 0; s < said_count && strcmp(said[s], key); s++)
+				;
+			if (s == said_count && said_count < 32)
+			{
+				snprintf(said[said_count++], sizeof(said[0]), "%s", key);
+				platform_log("halo%d: Workshop map %s (item %s) not listed: %s", title, entries[k].level[0] ? entries[k].level :
+					entries[k].stem, entries[k].item_id, entries[k].why);
+			}
+		}
+	}
+	platform_log("halo%d: %d Workshop maps listed in %d libraries (%d not playable, %d items kept in MCC by their authors)", title,
+		kept, folder_count, count - kept, opted_out);
+	return kept;
+#else
+	(void)title;
+	(void)entries;
+	(void)most;
+	return 0;
+#endif
+}
+
+#ifdef HALO_HALO2
 short h2_map_picture_frame(char const *name, boolean campaign);
 boolean h2_map_picture_for_frame(short frame, struct bitmap_data **picture);
 #endif

@@ -2267,6 +2267,28 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 	}
 }
 
+static boolean h2_menu_workshop_level(char const *id);
+
+/* (port) a Workshop map's picture, made for its map select row (h2_menu_make.c's "h2\\menu\\workshop <level>"):
+NULL for none */
+static struct bitmap_data *h2_menu_workshop_picture(char const *level)
+{
+	static char const prefix[] = "h2\\menu\\workshop ";
+	long k;
+
+	for (k = 0; level && k < h2_menu.file->bitmap_count; k++)
+	{
+		struct h2_menu_file_bitmap const *bitmap = &h2_menu.file->bitmaps[k];
+
+		if (bitmap->owner == H2_MENU_SCREEN_MAP_SELECT && !strncmp(bitmap->tag, prefix, sizeof(prefix) - 1) &&
+			!strcmp(bitmap->tag + sizeof(prefix) - 1, level) && h2_menu.bitmap_tags[k] != NONE)
+		{
+			return h2_menu_bitmap(h2_menu.bitmap_tags[k]);
+		}
+	}
+	return NULL;
+}
+
 /* a text drawn in its bounds (units, the origin added), justified as its
 flags say (bit 0 left, bit 1 right, else centred), its top the bounds',
 its words wrapped at the bounds' width ("\r\n" and "|n" breaks kept) */
@@ -2349,6 +2371,94 @@ static void h2_menu_draw_text(struct h2_menu_frame const *frame, struct h2_menu_
 			break;
 		text += next;
 	}
+}
+
+/* (port) a line of text as h2_menu_draw_text wraps it at width: how much of
+it the line holds, and where the next line starts (*next; 0 none) */
+static long h2_menu_text_line(struct h2_menu_file_font const *font, char const *text, real width, long *next)
+{
+	long length = 0, fits = 0, after;
+
+	while (text[length] && text[length] != '\r' && text[length] != '\n' && !(text[length] == '|' && text[length + 1] == 'n'))
+	{
+		length++;
+		if ((text[length] == ' ' || !text[length] || text[length] == '\r' || text[length] == '\n' || text[length] == '|') &&
+			h2_menu_text_width(font, text, length) <= width)
+		{
+			fits = length;
+		}
+		if (h2_menu_text_width(font, text, length) > width && fits)
+			break;
+	}
+	if (!fits || (!text[length] || text[length] == '\r' || text[length] == '\n' || text[length] == '|'))
+		fits = length;
+	after = fits;
+	while (text[after] == ' ' || text[after] == '\r' || text[after] == '\n')
+		after++;
+	if (text[after] == '|' && text[after + 1] == 'n')
+		after += 2;
+	*next = after;
+	return fits;
+}
+
+/* (port) a Workshop map's description - its maker's words, which may be
+longer than the box Halo 2 made for its own maps' -: never cut, shown a page
+at a time, five seconds each, the box's last line kept clear of the button
+prompt under it. What to draw from, the box's bottom moved up a line when it
+pages; the text as it is when it fits */
+static char const *h2_menu_description_page(struct h2_menu_file_text *shown, char const *text)
+{
+	struct h2_menu_file_font const *font;
+	real top, bottom, line_height, width;
+	long fit, lines = 0, page, k, next;
+	char const *at = text, *starts[64];
+
+	if (!text || !text[0] || shown->font >= h2_menu.file->font_count)
+		return text;
+	font = &h2_menu.file->fonts[shown->font];
+	width = (real)abs(shown->bounds[3] - shown->bounds[1]);
+	top = (real)MAX(shown->bounds[0], shown->bounds[2]);
+	bottom = (real)MIN(shown->bounds[0], shown->bounds[2]);
+	line_height = (real)(font->ascent + font->descent) * 0.85f;
+	if (h2_menu_xbox() && !strncmp(font->name, "conduit", 7))
+		line_height = (real)(font->ascent + font->descent);
+	/* (the lines h2_menu_draw_text draws in the box) */
+	for (fit = 0; top - (real)font->ascent - line_height * (real)fit - (real)font->descent >= bottom - 0.5f * line_height; fit++)
+		;
+	while (*at && lines < (long)NUMBEROF(starts))
+	{
+		starts[lines++] = at;
+		h2_menu_text_line(font, at, width, &next);
+		if (!next)
+			break;
+		at += next;
+	}
+	if (lines <= fit || fit < 3)
+		return text;
+	fit--;
+	shown->bounds[shown->bounds[0] < shown->bounds[2] ? 0 : 2] = (short)(bottom + line_height);
+	page = (long)((system_milliseconds() / 5000) % (unsigned long)((lines + fit - 1) / fit));
+	k = page * fit;
+	return starts[k < lines ? k : 0];
+}
+
+/* (port) a Workshop map's row's mark: "Workshop", dim, at the right of the
+row's text - left out where the map's name leaves no room for it */
+static void h2_menu_workshop_mark(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *name, real x,
+	real y, real alpha)
+{
+	struct h2_menu_file_text shown = *t;
+	struct h2_menu_file_font const *font;
+	char const *mark = h2_menu_words(N_("Workshop"));
+	real width = (real)abs(t->bounds[3] - t->bounds[1]);
+
+	if (t->font >= h2_menu.file->font_count)
+		return;
+	font = &h2_menu.file->fonts[t->font];
+	if (h2_menu_text_width(font, name, (long)strlen(name)) + h2_menu_text_width(font, mark, (long)strlen(mark)) + 12.0f > width)
+		return;
+	shown.flags = (shown.flags & ~3UL) | 2UL;
+	h2_menu_draw_text(frame, &shown, mark, x, y, alpha * 0.5f);
 }
 
 /* an item's alpha: its skin's item animations - the focused item's fade
@@ -2792,6 +2902,10 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 				struct bitmap_data *picture = owner == H2_MENU_SCREEN_SQUAD_BROWSER ?
 					h2_map_picture_get(h2_menu_squad_focused(0), FALSE, &u1, &v1) :
 					game ? h2_map_picture_get(name ? name + 1 : game->map.name, FALSE, &u1, &v1) : NULL;
+
+				/* (port: a Workshop map's, the item's own picture its map select row shows) */
+				if (!picture && owner == H2_MENU_SCREEN_LOBBY && game && h2_menu_workshop_level(name ? name + 1 : game->map.name))
+					picture = h2_menu_workshop_picture(name ? name + 1 : game->map.name), u1 = v1 = 1.0f;
 
 				if (picture)
 				{
@@ -4503,6 +4617,14 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				}
 				h2_menu_draw_text(frame, &shown, named, 0.0f, 0.0f, 1.0f);
 			}
+			else if (focus >= 0 && focus < count && (index == H2_MENU_SCREEN_MAP_SELECT || index == H2_MENU_SCREEN_LEVELS) &&
+				h2_menu_workshop_level(screen->item_ids[focus]))
+			{
+				/* (port: a Workshop row's description, its maker's words, a page at a time: h2_menu_description_page) */
+				char const *page = h2_menu_description_page(&shown, screen->descriptions[focus]);
+
+				h2_menu_draw_text(frame, &shown, page, 0.0f, 0.0f, 1.0f);
+			}
 			else if (focus >= 0 && focus < count)
 				h2_menu_draw_text(frame, &shown, screen->descriptions[focus], 0.0f, 0.0f, 1.0f);
 		}
@@ -5059,6 +5181,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				else
 					h2_menu_draw_text(frame, t, screen->items[item], x + (index == H2_MENU_SCREEN_CHOOSE_COLOR ?
 						H2_MENU_CHOOSER_SWATCH_LEFT + H2_MENU_CHOOSER_SWATCH_WIDE - 8.0f : 0.0f), y, alpha);
+				/* (port: a Workshop map's row, its small mark at the row's right) */
+				if (k == first_text && (index == H2_MENU_SCREEN_MAP_SELECT || index == H2_MENU_SCREEN_LEVELS) &&
+					h2_menu_workshop_level(screen->item_ids[item]))
+				{
+					h2_menu_workshop_mark(frame, t, screen->items[item], x, y, alpha);
+				}
 			}
 		}
 	}
@@ -5631,7 +5759,7 @@ static long h2_menu_current_choice(short screen)
 				the folder has no row) */
 				for (row = 0; row < levels->item_count; row++)
 				{
-					long index = h2_campaign_level_index(levels->item_ids[row]);
+					long index = h2_menu_workshop_level(levels->item_ids[row]) ? NONE : h2_campaign_level_index(levels->item_ids[row]);
 
 					if (index != NONE && index <= next && index > best)
 						best = index, at = row;
@@ -5828,6 +5956,51 @@ static long h2_menu_clans_keyboard_most(void);
 static boolean h2_menu_clans_keyboard_done(void);
 static void h2_menu_keyboard_typing(boolean typing);
 
+/* (port) whether a row's id is an MCC Workshop level's, <file>@<item id>
+(h2_menu_make.c's rows after the stock ones): a map select's level, a level
+select's scenario path ending in one */
+static boolean h2_menu_workshop_level(char const *id)
+{
+	char const *last = id ? strrchr(id, '\\') : NULL, *at;
+
+	last = last ? last + 1 : id;
+	if (!last || !(at = strrchr(last, '@')) || at == last || !at[1])
+		return FALSE;
+	for (at++; *at; at++)
+	{
+		if (*at < '0' || *at > '9')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* (port) the Workshop rows' pictures (h2_menu_make.c's "h2\\menu\\workshop
+<level>") bound to their rows as the screen now lists them: the level
+select drops the locked stock levels before them. A picture whose row isn't
+shown is never drawn */
+static void h2_menu_workshop_pictures_bound(short screen, struct h2_menu_file_screen const *shown)
+{
+	static char const prefix[] = "h2\\menu\\workshop ";
+	long k, row;
+
+	for (k = 0; k < h2_menu.file->bitmap_count; k++)
+	{
+		struct h2_menu_file_bitmap *bitmap = &h2_menu.file->bitmaps[k];
+		char const *level = bitmap->tag + sizeof(prefix) - 1;
+
+		if (bitmap->owner != screen || strncmp(bitmap->tag, prefix, sizeof(prefix) - 1))
+			continue;
+		for (row = 0; row < shown->item_count; row++)
+		{
+			char const *last = strrchr(shown->item_ids[row], '\\');
+
+			if (!strcmp(last ? last + 1 : shown->item_ids[row], level))
+				break;
+		}
+		bitmap->unused = (short)(row < shown->item_count ? row + 1 : H2_MENU_MAXIMUM_ITEMS + 1);
+	}
+}
+
 static void h2_menu_campaign_refresh(short screen)
 {
 	struct h2_menu_file_screen *shown = &h2_menu.file->screens[screen], *master;
@@ -5861,12 +6034,31 @@ static void h2_menu_campaign_refresh(short screen)
 
 		*shown = *master;
 		/* (the items are in the campaign's order: a prefix; a level whose map is
-		not in the folder has no item) */
-		for (k = 0; k < shown->item_count && h2_campaign_level_index(shown->item_ids[k]) < unlocked; k++)
+		not in the folder has no item. Then the Workshop's campaigns, after the
+		stock levels (h2_menu_make.c): each unlocked, its levels its item's) */
+		for (k = 0; k < shown->item_count && !h2_menu_workshop_level(shown->item_ids[k]) &&
+			h2_campaign_level_index(shown->item_ids[k]) < unlocked; k++)
 			;
-		shown->item_count = k;
-		platform_log("h2 menu: the level select lists %ld of %ld levels", (long)shown->item_count,
-			(long)master->item_count);
+		{
+			long locked = k, workshop = k;
+
+			for (; k < master->item_count; k++)
+			{
+				if (!h2_menu_workshop_level(master->item_ids[k]))
+					continue;
+				if (workshop != k)
+				{
+					memcpy(shown->items[workshop], master->items[k], sizeof(shown->items[0]));
+					memcpy(shown->item_ids[workshop], master->item_ids[k], sizeof(shown->item_ids[0]));
+					memcpy(shown->descriptions[workshop], master->descriptions[k], sizeof(shown->descriptions[0]));
+				}
+				workshop++;
+			}
+			shown->item_count = workshop;
+			h2_menu_workshop_pictures_bound(H2_MENU_SCREEN_LEVELS, shown);
+			platform_log("h2 menu: the level select lists %ld of %ld levels and %ld Workshop campaigns", locked,
+				(long)master->item_count - (workshop - locked), workshop - locked);
+		}
 		return;
 	}
 	*shown = *master;

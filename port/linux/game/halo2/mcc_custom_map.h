@@ -97,4 +97,20 @@ int mcc_custom_map_read(int title, char const *path, char const *language, struc
 /* the same, kept: read again when the file's size changes, or after a few seconds */
 int mcc_custom_map_find(int title, char const *path, char const *language, struct mcc_custom_map *map);
 
+/* (workshop_map_list.c) a package-relative path (/ or \ between plain
+names, never absolute or "..") found in package, each part in any case: its
+host path into out (size); 0 if it isn't there */
+int mcc_custom_map_package_path(char const *package, char const *relative, char *out, unsigned long size);
+
+/* a JSON file's text (NUL ended, a byte order mark left out) and its length;
+NULL if it can't be read or is over MCC_CUSTOM_MAP_MAXIMUM_JSON. Freed with
+mcc_custom_map_free_text */
+char *mcc_custom_map_read_text(char const *path, int *length);
+void mcc_custom_map_free_text(char *text);
+
+/* a localized text of the JSON's root (member: Title, Description) in the
+player's language, else Neutral, into out (size); 0 if neither is there */
+int mcc_custom_map_localized(char const *text, int length, char const *member, char const *language, char *out,
+	unsigned long size);
+
 #endif

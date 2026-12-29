@@ -609,9 +609,13 @@ int test_input_main_menu_ready(void)
 2 map's, Halo 2's own name for it (halo2_mode.c's table), else its file's
 name; NULL for none */
 char const *halo2_mode_map_title(char const *file);
+boolean halo2_mode_custom_map_text(char const *map_name, char *name, long name_size, char *description, long description_size);
 char const *custom_edition_maps_level_title(char const *level_name)
 {
 	static char file[64];
+	/* (an MCC Workshop map's, <file>@<item id>: its item's own name, kept for the name asked again each frame) */
+	static char workshop_level[64], workshop_title[128];
+	static int workshop_named;
 	char const *name = level_name;
 	char const *separator;
 	size_t length;
@@ -620,6 +624,19 @@ char const *custom_edition_maps_level_title(char const *level_name)
 		return NULL;
 	if ((separator = strrchr(level_name, '\\')) != NULL)
 		name = separator + 1;
+	if (strchr(name, '@') && strlen(name) < sizeof(workshop_level))
+	{
+		if (strcmp(workshop_level, name))
+		{
+			char description[8];
+
+			snprintf(workshop_level, sizeof(workshop_level), "%s", name);
+			workshop_named = halo2_mode_custom_map_text(name, workshop_title, (long)sizeof(workshop_title), description,
+				(long)sizeof(description)) && workshop_title[0];
+		}
+		if (workshop_named)
+			return workshop_title;
+	}
 	length = strcspn(name, "@");
 	if (length >= sizeof(file))
 		length = sizeof(file) - 1;

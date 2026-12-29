@@ -616,3 +616,30 @@ int mcc_custom_map_find(int title, char const *path, char const *language, struc
 	}
 	return 1;
 }
+
+/* ---------- the helpers the Workshop map list shares (workshop_map_list.c) */
+
+int mcc_custom_map_package_path(char const *package, char const *relative, char *out, unsigned long size)
+{
+	char plain[MCC_CUSTOM_MAP_RELATIVE_SIZE];
+
+	if (!package || !package[0] || !relative_path(relative, plain, sizeof(plain)))
+		return 0;
+	return package_file(package, plain, out, (size_t)size);
+}
+
+char *mcc_custom_map_read_text(char const *path, int *length)
+{
+	return read_text(path, length);
+}
+
+void mcc_custom_map_free_text(char *text)
+{
+	free(text);
+}
+
+int mcc_custom_map_localized(char const *text, int length, char const *member, char const *language, char *out,
+	unsigned long size)
+{
+	return localized(text, length, member, language, out, (size_t)size);
+}
