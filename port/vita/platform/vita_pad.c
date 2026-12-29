@@ -29,6 +29,7 @@ is on now, the menus' or play's, with the settings read here.
 #include "platform.h"
 #include "vita_controls.h"
 #include "vita_host.h"
+#include "ui_overlay.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -148,6 +149,30 @@ int vita_pad_button_glyph(short gamepad_button)
 	if (!icons_playstation)
 		return VITA_GLYPH_NONE;
 	return vita_button_glyph(&icons_controls, gamepad_button, pad_in_menus() || command_menu_pad);
+}
+
+/* (the engine's handheld prompts, hud_buttons.c) the overlay's picture
+(UI_BUTTON_*) of the Vita button an Xbox button (the game's numbering, 0 to
+15) is on now - the menus' fixed layout while a menu has the pad, else the
+player's own -, whatever the button icons setting; -1 where the overlay has
+no picture of that Vita button (the D-pad's up and down, a touch zone) or
+the button is on none: the prompt keeps the map's picture or its word */
+int platform_gamepad_prompt_button(short gamepad_button)
+{
+	switch (vita_button_glyph(&icons_controls, gamepad_button, pad_in_menus() || command_menu_pad))
+	{
+	case VITA_GLYPH_CROSS: return UI_BUTTON_A;
+	case VITA_GLYPH_CIRCLE: return UI_BUTTON_B;
+	case VITA_GLYPH_SQUARE: return UI_BUTTON_X;
+	case VITA_GLYPH_TRIANGLE: return UI_BUTTON_Y;
+	case VITA_GLYPH_L: return UI_BUTTON_LEFT_SHOULDER;
+	case VITA_GLYPH_R: return UI_BUTTON_RIGHT_SHOULDER;
+	case VITA_GLYPH_LEFT: return UI_BUTTON_DPAD_LEFT;
+	case VITA_GLYPH_RIGHT: return UI_BUTTON_DPAD_RIGHT;
+	case VITA_GLYPH_START: return UI_BUTTON_START;
+	case VITA_GLYPH_SELECT: return UI_BUTTON_BACK;
+	default: return -1;
+	}
 }
 
 /* (the score hint, source/interface/hud_draw.c hud_vita_score_hint) the
