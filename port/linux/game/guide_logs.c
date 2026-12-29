@@ -15,6 +15,11 @@ a window over the Guide, as UNLINK STEAM's question does (guide_workshop.c):
 The send itself is log_send.c's, the setup screen's too. OPEN LOGS FOLDER
 opens the logs folder in the system's file manager (not on Android, nor
 under gamescope, the Steam Deck's Game Mode, which has none).
+
+A console whose port saves a report of its own (HALO_CONSOLE_PORT_REPORT)
+has SAVE REPORT as its row: nothing is asked, as nothing leaves the
+console, and the window says where the report is once the port has
+written it.
 */
 
 #include "cseries.h"
@@ -39,6 +44,15 @@ void platform_clipboard_set(const char *text);
 void platform_log(char const *format, ...);
 #if !defined(__ANDROID__)
 int updater_gamescope(void);
+#endif
+
+#ifdef HALO_CONSOLE_PORT_REPORT
+/* the port's report (halo_console_features.h): begun (0: it couldn't be);
+where it is - 0 none, 1 being written, 2 written (line: where), 3 failed
+(line: why); and its answer done with */
+int console_port_report_start(void);
+int console_port_report_state(char *line, int size);
+void console_port_report_forget(void);
 #endif
 
 enum
@@ -68,6 +82,8 @@ static struct
 
 /* ---------- the rows */
 
+#ifndef HALO_CONSOLE_PORT_REPORT
+
 static boolean folder_offered(void)
 {
 #if defined(__ANDROID__) || defined(HALO_CONSOLE_HANDHELD_BUTTONS)
@@ -77,27 +93,116 @@ static boolean folder_offered(void)
 #endif
 }
 
+#endif
+
 short guide_logs_rows(void)
 {
+#ifdef HALO_CONSOLE_PORT_REPORT
+	/* (SAVE REPORT alone: nothing is sent from here, and no file manager) */
+	return 1;
+#else
 	return (short)((log_send_available() ? 1 : 0) + (folder_offered() ? 1 : 0));
+#endif
 }
 
 /* a row as guide_logs.h names it: SEND MY LOGS is left off a build that
 can't send them (log_send_available), and OPEN LOGS FOLDER is then first */
+#ifndef HALO_CONSOLE_PORT_REPORT
 static short logs_row_kind(short row)
 {
 	return (short)(log_send_available() ? row : row + 1);
 }
+#endif
 
 char const *guide_logs_row_label(short row)
 {
+#ifdef HALO_CONSOLE_PORT_REPORT
+	(void)row;
+	return "SAVE REPORT";
+#else
 	return logs_row_kind(row) == _guide_logs_row_folder ? "OPEN LOGS FOLDER" : "SEND MY LOGS";
+#endif
 }
 
 char const *guide_logs_row_word(short row)
 {
+#ifdef HALO_CONSOLE_PORT_REPORT
+	(void)row;
+	return "SAVE";
+#else
 	return logs_row_kind(row) == _guide_logs_row_folder ? "OPEN" : "SEND";
+#endif
 }
+
+#ifdef HALO_CONSOLE_PORT_REPORT
+
+/* SAVE REPORT: the port's report begun, its window up (one already being
+written, or written and not yet seen: shown) */
+char const *guide_logs_row_activate(short row)
+{
+	(void)row;
+	if (!console_port_report_state(NULL, 0) && !console_port_report_start())
+		return "The report couldn't be started.";
+	platform_log("Guide: saving a report");
+	logs_view.open = TRUE;
+	logs_view.option = 0;
+	return NULL;
+}
+
+/* the report's states as the send's phases */
+static short logs_phase(void)
+{
+	if (!logs_view.open)
+		return _logs_none;
+	switch (console_port_report_state(NULL, 0))
+	{
+	case 1: return _logs_sending;
+	case 2: return _logs_sent;
+	case 3: return _logs_failed;
+	default: return _logs_nothing;
+	}
+}
+
+static void phase_buttons(short phase, char const **left, char const **right)
+{
+	*left = *right = NULL;
+	switch (phase)
+	{
+	case _logs_sending: *left = "CLOSE"; break;
+	case _logs_sent: *left = "DONE"; break;
+	case _logs_failed: *left = "TRY AGAIN"; *right = "CLOSE"; break;
+	case _logs_nothing: *left = "BACK"; break;
+	}
+}
+
+boolean guide_logs_modal(void)
+{
+	return logs_view.open;
+}
+
+/* (an answer seen in the window is done with; one still on its way is told
+in a toast: guide_logs_update) */
+static void logs_close(void)
+{
+	short phase = logs_phase();
+
+	if (phase == _logs_sent || phase == _logs_failed)
+		console_port_report_forget();
+	logs_view.open = FALSE;
+}
+
+void guide_logs_modal_press(void)
+{
+	if (logs_phase() == _logs_failed && logs_view.option == 0)
+	{
+		console_port_report_forget();
+		if (console_port_report_start())
+			return;
+	}
+	logs_close();
+}
+
+#else
 
 char const *guide_logs_row_activate(short row)
 {
@@ -231,6 +336,8 @@ void guide_logs_modal_press(void)
 	}
 }
 
+#endif
+
 void guide_logs_modal_back(void)
 {
 	logs_close();
@@ -294,6 +401,31 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 
 	if (phase == _logs_none)
 		return;
+#ifdef HALO_CONSOLE_PORT_REPORT
+	(void)code;
+	console_port_report_state(error, (int)sizeof(error));
+	switch (phase)
+	{
+	case _logs_sending:
+		title = "SAVE REPORT";
+		text = "Saving\xE2\x80\xA6";
+		extra = 12 + gap;
+		break;
+	case _logs_sent:
+		title = "REPORT SAVED";
+		/* (where it is, and what to do with it: the port's words) */
+		text = error;
+		break;
+	case _logs_failed:
+		title = "THAT DIDN'T SAVE";
+		text = error;
+		break;
+	default:
+		title = "SAVE REPORT";
+		text = "Nothing was saved.";
+		break;
+	}
+#else
 	log_send_poll(code, (int)sizeof(code), error, (int)sizeof(error));
 	switch (phase)
 	{
@@ -322,6 +454,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 		text = logs_view.nothing;
 		break;
 	}
+#endif
 	phase_buttons(phase, &left_word, &right_word);
 	if (width > right - left - 24)
 		width = right - left - 24;
@@ -362,6 +495,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 		}
 		y += extra;
 	}
+#ifndef HALO_CONSOLE_PORT_REPORT
 	else if (phase == _logs_sent)
 	{
 		ui_style_row(x + padding, y, width - 2 * padding, 40, 0);
@@ -369,6 +503,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 			ui_style_color(UI_COLOR_PROMPT_GLOW), code);
 		y += extra;
 	}
+#endif
 	if (phase == _logs_sent && logs_view.copied)
 	{
 		ui_overlay_text(ui_style_text_font(UI_TEXT_LABEL), ui_style_text_size(UI_TEXT_LABEL), center, y,
@@ -386,6 +521,26 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 	else
 		button_draw(center - 60, y, 120, button_height, TRUE, left_word, target, 0);
 }
+
+#ifdef HALO_CONSOLE_PORT_REPORT
+
+/* a report written with no window up (closed while it was written, or
+asked for by the port's own row in the menus): where it is, in a toast */
+void guide_logs_update(void)
+{
+	char line[256];
+	int state;
+
+	if (logs_view.open)
+		return;
+	state = console_port_report_state(line, (int)sizeof(line));
+	if (state != 2 && state != 3)
+		return;
+	guide_toast(state == 2 ? "REPORT SAVED" : "REPORT NOT SAVED", line);
+	console_port_report_forget();
+}
+
+#else
 
 void guide_logs_update(void)
 {
@@ -409,5 +564,7 @@ void guide_logs_update(void)
 		log_send_forget();
 	}
 }
+
+#endif
 
 #endif

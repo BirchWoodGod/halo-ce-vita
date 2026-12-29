@@ -470,6 +470,14 @@ HALO_CONSOLE_PORT_SCREENS
 	changes and hands the row's name to the port's console_port_screen; 0
 	from it is the menus' error sound. Only at the main menu with no
 	network game, as the port may start the game again to show its screen
+HALO_CONSOLE_PORT_REPORT
+	a console whose port saves a bug report of its own, a folder of its logs
+	on the card for the player to copy off (the Vita's: its port's
+	host/vita_report.c), where the console's HTTPS client can't send the
+	logs: the Guide's row is SAVE REPORT in SEND MY LOGS' place
+	(guide_logs.c), its window saying where the report is. The port defines
+	console_port_report_start, console_port_report_state and
+	console_port_report_forget
 HALO_CONSOLE_GAME_PICKER
 	a console whose port's own start-up screens pick the game - Halo: Combat
 	Evolved, Halo 2 or Halo 3 - as the desktop's setup screen does
