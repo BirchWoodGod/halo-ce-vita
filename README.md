@@ -323,7 +323,6 @@ Honest and current for the beta. Numbers are from a PS Vita 2000.
 - The Xbox 360's main menu is not there: Halo 3 opens on a plain custom
   games screen (HOST GAME with bots works; FIND GAME and ONLINE GAMES have
   not been run on a Vita).
-- Halo 3 starts itself again after each game (a few seconds).
 - Missing or different: grass and ferns, spike grenades and firebombs can't
   be carried, the flare doesn't white out the screen, the bubble shield's
   surface, Sandtrap's automatic turrets. Textures are capped at 256 pixels
