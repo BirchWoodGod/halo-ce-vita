@@ -292,6 +292,10 @@ CONSOLE_FEATURES = [
     # 960x544 over the scaled picture (platform/d3d8_gxm.c's
     # halo_d3d_interface_begin, the Sharp interface)
     "-DHALO_CONSOLE_INTERFACE_SPLIT",
+    # a Halo 2 / Halo 3 prompt's bumper ("Press RB to drive") names the Vita
+    # control the button is on now (platform/vita_pad.c
+    # halo_console_prompt_button_name)
+    "-DHALO_CONSOLE_PROMPT_BUTTON_NAMES",
 ]
 
 # the game list and the Delta Guide (the desktop's game browser, its Online

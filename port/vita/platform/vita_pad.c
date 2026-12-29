@@ -158,6 +158,19 @@ int vita_pad_play_button_glyph(short gamepad_button)
 	return vita_button_glyph(&icons_controls, gamepad_button, 0);
 }
 
+/* (the engine's HALO_CONSOLE_PROMPT_BUTTON_NAMES: a Halo 2 or Halo 3 prompt's bumper, "Press .. to drive") the Vita
+control an Xbox button is on in play, by the Controls page's name for it; NULL on none, or before the settings are read */
+const char *halo_console_prompt_button_name(short gamepad_button)
+{
+	static const char *const names[VITA_GLYPH_COUNT] = {
+		NULL, "Cross", "Circle", "Square", "Triangle", "L", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right",
+		"Start", "Select", "Touch top left", "Touch top right", "Touch left edge", "Touch right edge", "Rear touch left",
+		"Rear touch right",
+	};
+	int glyph = vita_button_glyph(&icons_controls, gamepad_button, 0);
+
+	return glyph > VITA_GLYPH_NONE && glyph < VITA_GLYPH_COUNT ? names[glyph] : NULL;
+}
 
 static int setting(const char *name, int fallback, int low, int high)
 {
