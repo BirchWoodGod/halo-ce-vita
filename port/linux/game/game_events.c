@@ -1205,6 +1205,36 @@ void game_events_shots(
 		event_log_shots(slot, folder_of(weapon_definition_index), count);
 }
 
+/* server_combat.c (a dedicated server's suspicion flag): kind, the rule's
+name, and detail, its evidence, on a player; severity 1 noted, 2 kicked, 3
+banned (stats.md's "flags"). A flag is never an action of the recorder's:
+the services pass it to the network's moderators */
+void game_events_flag(
+	long player_index,
+	char const *kind,
+	char const *detail,
+	short severity)
+{
+	struct event_log_record record;
+	int slot;
+
+	if (!game_events.recording || !kind || !kind[0])
+		return;
+	slot = slot_of(player_index);
+	if (slot == EVENT_LOG_NONE)
+		return;
+	csmemset(&record, 0, sizeof(record));
+	record.tick = (int)game_time_get();
+	record.type = EVENT_LOG_FLAG;
+	record.player = (short)slot;
+	record.other = EVENT_LOG_NONE;
+	record.tag[0] = (short)event_log_tag(kind);
+	record.tag[1] = (short)(detail && detail[0] ? event_log_tag(detail) : EVENT_LOG_NONE);
+	record.tag[2] = EVENT_LOG_NONE;
+	record.value[0] = severity < 1 ? 1 : severity > 3 ? 3 : severity;
+	event_log_add(&record);
+}
+
 /* game_stats.c (game_engine_player_killed): a player died, killed by
 killing_player_index (NONE: no player's), a betrayal or not; with the
 blow's damage (game_events_damage), if it came this tick */
