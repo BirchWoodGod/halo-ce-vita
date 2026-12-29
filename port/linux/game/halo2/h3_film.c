@@ -126,9 +126,6 @@ enum
 	H3_FILM_VERSION = 3,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
-	/* (a clip's newly loaded game plays this long before it is started over and run to the clip's start: 5 s, the
-	earliest a game started over was tested in step) */
-	H3_FILM_CLIP_SETTLE_TICKS = 150,
 	/* the recent films kept */
 	H3_FILM_RECENT_KEPT = 25,
 	/* the largest film (Halo 3's: 100 MB) */
@@ -292,7 +289,7 @@ static struct
 	/* the film tick a seek goes to (NONE none), and whether the game is restarted first (a seek back) */
 	long seek_target;
 	boolean restart_pending;
-	/* (a clip's game newly loaded: started over once it has run a while, then simulated to the clip's start) */
+	/* (a clip's game newly loaded: simulated to the clip's start from its first tick) */
 	boolean clip_start_pending;
 	long restarts;
 	/* the playback speed asked (0 paused) */
@@ -2098,13 +2095,10 @@ static void h3_film_theater_frame(void)
 	}
 	if (!h3_film.started || main_menu_is_active() || !game_in_progress())
 		return;
-	/* (a clip's ticks before its start: simulated unseen from the game started over, as a seek back's are. A game just
-	loaded and run ahead at once went out of step in its first seconds when it was not the first game played since
-	the program started - why is not found yet -, so it plays H3_FILM_CLIP_SETTLE_TICKS first, as a film does) */
-	if (h3_film.clip_start_pending && (h3_film_now() >= H3_FILM_CLIP_SETTLE_TICKS || h3_film.at_end))
+	/* (a clip's ticks before its start: simulated unseen from its game's first tick, as a seek ahead's are) */
+	if (h3_film.clip_start_pending)
 	{
 		h3_film.clip_start_pending = FALSE;
-		h3_film.restart_pending = TRUE;
 		h3_film.seek_target = h3_film.clip.start_tick;
 	}
 	if (h3_film.restart_pending)
