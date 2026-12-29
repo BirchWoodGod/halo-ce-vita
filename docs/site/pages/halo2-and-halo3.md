@@ -73,7 +73,7 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 - Matchmaking, in the menus of both sets of files.
 - Dual wielding, and campaign co-op for 2 to 4 players in split screen or over the network.
 - The menus are stand-ins for now. With MCC's files you get our own basic screens. With the Xbox 360 files you get Halo 3's own screens, in our font.
-- With the Xbox 360 files, Halo 3's menus open the campaign too. It's early.
+- The campaign: **CAMPAIGN** on the main screen with MCC's files (Sierra 117 on, each mission from its start, on Normal), or Halo 3's own menus with the Xbox 360 files. It's early.
 
 ### Halo 3: ODST (Alpha)
 
