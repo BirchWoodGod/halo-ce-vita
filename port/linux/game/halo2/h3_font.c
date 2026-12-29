@@ -26,6 +26,10 @@ reference only, nothing taken from it):
   cover; 10aaaccc one at level a, then by c: 1, 2, 3 = 4, 3, 2 full, 4..7 =
   5, 4, 3, 2 clear; 11aaabbb two pixels at levels a and b. A level L (0..7)
   is the 4-bit alpha 2L + (L & 1).
+- MCC's icon package (maps\fonts\font_package_icon.bin, version 0xC0000004)
+  has the same parts with 64 fonts in its tables, blocks of 0xC000, and a
+  character's packed size a long after the advance and a short of nothing
+  (a character header of 16 bytes).
 
 HALO_H3_FONT=0: this engine's interface font instead.
 */
@@ -122,7 +126,23 @@ static struct
 	/* (H3_FONT_OURS: tried, and made) */
 	boolean ours_tried;
 	struct h3f_font ours;
+	/* (the buttons' pictures for H3_FONT_OURS where there is no font package: tried, and made) */
+	boolean icons_tried;
+	struct h3f_font icons;
 } h3f;
+
+/* a font package's layout: the 360's (version 0xC0000003) or MCC's (0xC0000004: 64 fonts, blocks of 0xC000, and a
+character's packed size a long) */
+struct h3f_layout
+{
+	long maximum_fonts;
+	unsigned long block;
+	unsigned long character_header;
+	boolean packed_long;
+};
+
+static struct h3f_layout const h3f_layout_360 = { H3F_MAXIMUM_FONTS, H3F_BLOCK, 12, FALSE };
+static struct h3f_layout const h3f_layout_mcc = { 64, 0xC000, 16, TRUE };
 
 static unsigned long le32(unsigned char const *p)
 {
@@ -248,8 +268,12 @@ static struct bitmap_data *atlas_new(long width, long height, unsigned char cons
 }
 
 /* a font's characters (all its blocks') unpacked into its atlas */
-static void font_build(unsigned char const *file, unsigned long size, long font_index, struct h3f_font *font, unsigned long table, long blocks)
+static void font_build(unsigned char const *file, unsigned long size, long font_index, struct h3f_font *font, unsigned long table, long blocks,
+	struct h3f_layout const *layout)
 {
+	/* (a character: advance, packed size (a short, else a long after a short of nothing), width, height, origin x and y) */
+	unsigned long fields = layout->packed_long ? 8 : 4;
+
 	long b, count = 0, k, x = 1, y = 1, row = 0, height;
 	unsigned char *bgra, *alpha;
 	boolean linear = !getenv("HALO_H3_MENU_LINEAR") || atoi(getenv("HALO_H3_MENU_LINEAR")) != 0;
@@ -257,7 +281,7 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 	/* (the characters: counted, then placed in rows of the atlas's width) */
 	for (b = 0; b < blocks; b++)
 	{
-		unsigned long at = (unsigned long)(b + 1) * H3F_BLOCK;
+		unsigned long at = (unsigned long)(b + 1) * layout->block;
 		long n;
 
 		if (at + 8 > size || (le32(file + table + 8 * b) >> 16) > (unsigned long)font_index ||
@@ -278,7 +302,7 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 		return;
 	for (b = 0; b < blocks; b++)
 	{
-		unsigned long at = (unsigned long)(b + 1) * H3F_BLOCK;
+		unsigned long at = (unsigned long)(b + 1) * layout->block;
 		long n;
 
 		if (at + 8 > size)
@@ -292,15 +316,15 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 			if (entry + 8 > size || (long)(le32(file + entry) >> 16) != font_index)
 				continue;
 			character = at + le32(file + entry + 4);
-			if (character > size || size - character < 12)
+			if (character > size || size - character < layout->character_header)
 				continue;
 			g = &font->glyphs[font->glyph_count];
 			g->character = (unsigned short)(le32(file + entry) & 0xFFFF);
 			g->advance = (short)le16(file + character);
-			g->width = (short)le16(file + character + 4);
-			g->height = (short)le16(file + character + 6);
-			g->origin_x = (short)le16(file + character + 8);
-			g->origin_y = (short)le16(file + character + 10);
+			g->width = (short)le16(file + character + fields);
+			g->height = (short)le16(file + character + fields + 2);
+			g->origin_x = (short)le16(file + character + fields + 4);
+			g->origin_y = (short)le16(file + character + fields + 6);
 			if (g->width < 0 || g->height < 0 || g->width > 256 || g->height > 256)
 				continue;
 			if (x + g->width + 1 > H3F_ATLAS_WIDTH)
@@ -330,7 +354,7 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 	/* (each character's pixels again, by its key) */
 	for (b = 0; alpha && b < blocks; b++)
 	{
-		unsigned long at = (unsigned long)(b + 1) * H3F_BLOCK;
+		unsigned long at = (unsigned long)(b + 1) * layout->block;
 		long n;
 
 		if (at + 8 > size)
@@ -348,12 +372,12 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 				continue;
 			}
 			character = at + le32(file + entry + 4);
-			if (character > size || size - character < 12)
+			if (character > size || size - character < layout->character_header)
 				continue;
-			packed = le16(file + character + 2);
-			if (packed > size - character - 12 || !g->width || !g->height)
+			packed = layout->packed_long ? le32(file + character + 4) : le16(file + character + 2);
+			if (packed > size - character - layout->character_header || !g->width || !g->height)
 				continue;
-			unpack(file + character + 12, (long)packed, alpha, (long)g->width * g->height);
+			unpack(file + character + layout->character_header, (long)packed, alpha, (long)g->width * g->height);
 			for (gy = 0; gy < g->height; gy++)
 			{
 				for (gx = 0; gx < g->width; gx++)
@@ -418,8 +442,8 @@ static void h3f_load(void)
 		h3f.map[k] = (long)le32(file + 8 + 12 * H3F_MAXIMUM_FONTS + 4 * k);
 	table = le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 8);
 	blocks = (long)le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 12);
-	if (blocks < 1 || (unsigned long)blocks >= (unsigned long)size / H3F_BLOCK || table > (unsigned long)size ||
-		8UL * (unsigned long)blocks > (unsigned long)size - table || (unsigned long)(blocks + 1) * H3F_BLOCK > (unsigned long)size)
+	if (blocks < 1 || (unsigned long)blocks >= (unsigned long)size / h3f_layout_360.block || table > (unsigned long)size ||
+		8UL * (unsigned long)blocks > (unsigned long)size - table || (unsigned long)(blocks + 1) * h3f_layout_360.block > (unsigned long)size)
 		blocks = 0;
 	for (k = 0; k < h3f.font_count; k++)
 	{
@@ -444,7 +468,7 @@ static void h3f_load(void)
 		else
 			font->kerning_count = 0;
 		font->unit = 1.0f;
-		font_build(file, (unsigned long)size, k, font, table, blocks);
+		font_build(file, (unsigned long)size, k, font, table, blocks, &h3f_layout_360);
 		platform_log("h3 font: %s: ascend %d descend %d, %ld characters, %d kerning pairs, atlas %ldx%ld", font->name, font->ascend,
 			font->descend, font->glyph_count, font->kerning_count, font->atlas_width, font->atlas_height);
 	}
@@ -563,6 +587,80 @@ static void ours_make(void)
 #endif
 }
 
+/* (H3_FONT_OURS's buttons) MCC's files have no font package, but MCC's maps\fonts\font_package_icon.bin holds the
+controller's pictures (U+E000 up: U+E100 to U+E103 A, B, X, Y and the rest) in four fonts, in the package format with
+MCC's layout. The body text's one (id 1: icon\fixedsys-ui) is read, for the characters our own font lacks. Only where
+there is no font package (the 360's has the buttons in each font). HALO_H3_FONT_ICONS=0: not read (their letters) */
+static void icons_load(void)
+{
+	struct h3f_layout const *layout = &h3f_layout_mcc;
+	struct h3f_font *font = &h3f.icons;
+	char path[512];
+	FILE *stream;
+	unsigned char *file = NULL;
+	long size = 0, index, blocks;
+	unsigned long table, header;
+	char const *setting = getenv("HALO_H3_FONT_ICONS");
+
+	h3f.icons_tried = TRUE;
+	if ((setting && !atoi(setting)) || h3_font_ready())
+		return;
+	snprintf(path, sizeof(path), "%sfonts\\font_package_icon.bin", H3_MAPS_FOLDER);
+	if (!(stream = fopen(path, "rb")))
+		return;
+	if (fseek(stream, 0, SEEK_END) == 0 && (size = ftell(stream)) > 0x1000 && size < (16L << 20) && fseek(stream, 0, SEEK_SET) == 0 &&
+		(file = malloc((size_t)size)) != NULL && fread(file, 1, (size_t)size, stream) != (size_t)size)
+	{
+		free(file);
+		file = NULL;
+	}
+	fclose(stream);
+	if (!file || le32(file) != 0xC0000004UL || (long)le32(file + 4) < 1 || (long)le32(file + 4) > layout->maximum_fonts)
+	{
+		platform_log("h3 font: %s: not an MCC icon font package", path);
+		free(file);
+		return;
+	}
+	index = (long)le32(file + 8 + 12 * layout->maximum_fonts + 4 * 1);
+	table = le32(file + 8 + 16 * layout->maximum_fonts + 8);
+	blocks = (long)le32(file + 8 + 16 * layout->maximum_fonts + 12);
+	if (blocks < 1 || (unsigned long)blocks >= (unsigned long)size / layout->block || table > (unsigned long)size ||
+		8UL * (unsigned long)blocks > (unsigned long)size - table || (unsigned long)(blocks + 1) * layout->block > (unsigned long)size)
+	{
+		blocks = 0;
+	}
+	header = index >= 0 && index < (long)le32(file + 4) ? le32(file + 8 + 12 * index) : (unsigned long)size;
+	if (blocks && header <= (unsigned long)size && (unsigned long)size - header >= 0x15C)
+	{
+		snprintf(font->name, sizeof(font->name), "%.31s", (char const *)file + header + 4);
+		font->ascend = (short)le16(file + header + 0x24);
+		font->descend = (short)le16(file + header + 0x26);
+		font->lead_height = (short)le16(file + header + 0x28);
+		font->lead_width = (short)le16(file + header + 0x2A);
+		font->unit = 1.0f;
+		font_build(file, (unsigned long)size, index, font, table, blocks, layout);
+		platform_log("h3 font: %s: %s, %ld characters, atlas %ldx%ld (the buttons for our own font)", path, font->name,
+			font->glyph_count, font->atlas_width, font->atlas_height);
+	}
+	free(file);
+}
+
+/* a character's glyph in a font, and the font it is drawn from: our own font's buttons from the icon package */
+static struct h3f_glyph const *glyph_in(struct h3f_font const *font, wchar_t character, struct h3f_font const **from)
+{
+	struct h3f_glyph const *g = glyph_of(font, (unsigned short)character);
+
+	*from = font;
+	if (!g && font == &h3f.ours && character >= 0xE000 && character < 0xF900)
+	{
+		if (!h3f.icons_tried)
+			icons_load();
+		if (h3f.icons.atlas && (g = glyph_of(&h3f.icons, (unsigned short)character)) != NULL)
+			*from = &h3f.icons;
+	}
+	return g;
+}
+
 static struct h3f_font const *font_of(short font_id)
 {
 	long index;
@@ -618,9 +716,9 @@ boolean h3_font_ready(void)
 
 boolean h3_font_has(short font_id, wchar_t character)
 {
-	struct h3f_font const *font = font_of(font_id);
+	struct h3f_font const *font = font_of(font_id), *from;
 
-	return font && glyph_of(font, (unsigned short)character) != NULL;
+	return font && glyph_in(font, character, &from) != NULL;
 }
 
 short h3_font_ascent(short font_id)
@@ -639,7 +737,7 @@ short h3_font_descent(short font_id)
 
 float h3_font_measure(short font_id, wchar_t const *text, long count)
 {
-	struct h3f_font const *font = font_of(font_id);
+	struct h3f_font const *font = font_of(font_id), *from;
 	float width = 0.0f;
 	long k;
 
@@ -647,9 +745,9 @@ float h3_font_measure(short font_id, wchar_t const *text, long count)
 		return 0.0f;
 	for (k = 0; k < count && text[k]; k++)
 	{
-		struct h3f_glyph const *g = glyph_of(font, (unsigned short)text[k]);
+		struct h3f_glyph const *g = glyph_in(font, text[k], &from);
 
-		width += g ? (float)g->advance * font->unit : (float)(font->ascend / 3);
+		width += g ? (float)g->advance * from->unit : (float)(font->ascend / 3);
 		if (k + 1 < count && text[k + 1])
 			width += (float)kerning(font, text[k], text[k + 1]);
 	}
@@ -692,7 +790,7 @@ void h3_font_transform(float const *matrix)
 pixels a font pixel; FALSE without the font */
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
 {
-	struct h3f_font const *font = font_of(font_id);
+	struct h3f_font const *font = font_of(font_id), *from;
 	float across, unit;
 	long k;
 
@@ -700,20 +798,22 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 		return FALSE;
 	/* (our own font is not the 360's: drawn as wide as it is) */
 	across = scale * (font == &h3f.ours ? 1.0f : font_wide());
-	unit = font->unit;
 	for (k = 0; k < count && text[k]; k++)
 	{
-		struct h3f_glyph const *g = glyph_of(font, (unsigned short)text[k]);
+		struct h3f_glyph const *g = glyph_in(font, text[k], &from);
 
+		unit = from->unit;
 		if (g && g->width && g->height)
 		{
 			struct dynamic_screen_vertex vertices[4];
 			struct rasterizer_dynamic_screen_geometry_parameters parameters;
-			/* (origin x: the left bearing - the pen plus it; origin y: the baseline down from the top) */
-			float x0 = x + across * unit * (float)g->origin_x, y0 = baseline - scale * unit * (float)g->origin_y;
+			/* (origin x: the left bearing - the pen plus it; origin y: the baseline down from the top. A button from
+			the icon package: its font's ascent line on the text's, as a button sits in a Halo 3 font) */
+			float x0 = x + across * unit * (float)g->origin_x, y0 = from != font ?
+				baseline - scale * (unit * (float)g->origin_y + (float)(font->ascend - from->ascend)) : baseline - scale * unit * (float)g->origin_y;
 			float x1 = x0 + across * unit * (float)g->width, y1 = y0 + scale * unit * (float)g->height;
-			float u0 = (float)g->x / (float)font->atlas_width, v0 = (float)g->y / (float)font->atlas_height;
-			float u1 = (float)(g->x + g->width) / (float)font->atlas_width, v1 = (float)(g->y + g->height) / (float)font->atlas_height;
+			float u0 = (float)g->x / (float)from->atlas_width, v0 = (float)g->y / (float)from->atlas_height;
+			float u1 = (float)(g->x + g->width) / (float)from->atlas_width, v1 = (float)(g->y + g->height) / (float)from->atlas_height;
 			float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
 			short v;
 
@@ -730,7 +830,7 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
 			parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
 			parameters.framebuffer_blend_function = blend;
-			parameters.map[0] = font->atlas;
+			parameters.map[0] = from->atlas;
 			rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 		}
 		x += across * (g ? unit * (float)g->advance : (float)(font->ascend / 3));
@@ -785,6 +885,13 @@ void h3_font_discard(void)
 		free(h3f.ours.atlas);
 	}
 	free(h3f.ours.glyphs);
+	if (h3f.icons.atlas)
+	{
+		if (h3f.icons.atlas->hardware_format)
+			rasterizer_bitmap_delete(h3f.icons.atlas);
+		free(h3f.icons.atlas);
+	}
+	free(h3f.icons.glyphs);
 	memset(&h3f, 0, sizeof(h3f));
 }
 
