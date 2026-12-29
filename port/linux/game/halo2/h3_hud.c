@@ -360,6 +360,7 @@ struct chud_item
 	float made_key[4];
 	boolean made;
 	boolean premultiplied;      /* (PV-1 stand-in) its texels made premultiplied in stored space: drawn src x 1 */
+	unsigned long asked;        /* (item_bake's count when it was last asked for: which items are not on screen now) */
 	/* its animations (h3_hud_anims.c; NONE: not played), and its base flags (bit 3: its appearing is played again
 	when the weapon in hand changes) */
 	long anim;
@@ -2016,6 +2017,44 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	}
 }
 
+/* (item_bake) how many items were asked for, ever: an item's stamp */
+static unsigned long item_bakes;
+
+/* a console with no room for an item's texture (the Vita's memory window: each weapon's icon, ammunition and crosshair
+are textures of their own, kept once made): the textures of the items not asked for in the last frames - other
+weapons' - are let go, to be made again when they are next on screen. How many items lost theirs */
+static long items_let_go(struct chud_item const *keep)
+{
+	enum { STALE_BAKES = 1024 };
+	long i, count = 0;
+
+	for (i = 0; i < h3_hud.item_count; i++)
+	{
+		struct chud_item *item = &h3_hud.items[i];
+		boolean had = item->texture != NULL || item->through != NULL;
+		int k;
+
+		if (item == keep || item_bakes - item->asked < STALE_BAKES)
+			continue;
+		texture_free(item->texture);
+		texture_free(item->through);
+		item->texture = NULL;
+		item->through = NULL;
+		item->made = FALSE;
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+		{
+			had = had || item->made_before[k].texture != NULL;
+			texture_free(item->made_before[k].texture);
+			texture_free(item->made_before[k].through);
+			memset(&item->made_before[k], 0, sizeof(item->made_before[k]));
+		}
+		count += had ? 1 : 0;
+	}
+	if (count)
+		platform_log("h3 hud: no room for a texture: %ld items' textures not on screen let go", count);
+	return count;
+}
+
 /* an item's texture made for these values at this size on the view (pixels):
 each texel of it the mean of the sprite's texels under it, shaded */
 static boolean item_bake(struct chud_item *item, struct chud_values const *values, long width, long height)
@@ -2030,6 +2069,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 	if (!item->crop || width < 1 || height < 1)
 		return FALSE;
+	item->asked = ++item_bakes;
 	if (width > (item->slides ? 2048 : 1024))
 		width = item->slides ? 2048 : 1024;
 	if (height > 1024)
@@ -2209,13 +2249,21 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 		}
 	}
 	if (!item->texture)
+	{
 		item->texture = texture_new(tw, th, item->texels);
+		if (!item->texture && items_let_go(item))
+			item->texture = texture_new(tw, th, item->texels);
+	}
 	else
 		texture_update(item->texture, item->texels);
 	if (through && item->through_texels)
 	{
 		if (!item->through)
+		{
 			item->through = texture_new(tw, th, item->through_texels);
+			if (!item->through && items_let_go(item))
+				item->through = texture_new(tw, th, item->through_texels);
+		}
 		else
 			texture_update(item->through, item->through_texels);
 	}
