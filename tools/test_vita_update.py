@@ -7,7 +7,8 @@ card and tools/vita_update_feed.py for the GitHub Releases API, on 127.0.0.1 onl
     python3 -m pytest tools/test_vita_update.py
 
 Each test hashes the card's map, made-level and save folders and the installed app's files before and after, and reads
-the list of every path the core handed its port: none may lie outside the update folder and the slot folder."""
+the list of every path the core handed its port: none may lie outside the update folder and the slot folder (a file of
+the installed app's is asked for by its name alone, and only read)."""
 import hashlib
 import json
 import os

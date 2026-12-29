@@ -150,8 +150,9 @@ HALO2_DEVICE_WINDOW = {
 # of 1 MB or more goes outside the window when the chunk is full). The window
 # is 200 MB, as it was with a 40 MB tag cache and a 96 MB heap: the same user
 # RAM, all of it committed at start. What the made level keeps for the loader
-# is a file on the card (the game's h3_level.c spill). One build cannot be
-# both yet: the window is sized before the mode is known.
+# is a file on the card (the game's h3_level.c spill). One program cannot be
+# both: the window is sized when it is built (--vita-all-games builds one of
+# each).
 HALO3_DEVICE_WINDOW = {
     "low": "0x7A800000U",
     "high": "0x87000000U",
@@ -563,8 +564,9 @@ def add_arguments(parser: Any) -> None:
                         help="MCC maps and the Delta Guide's WORKSHOP section (HALO_MCC=1; a work in progress on "
                              "the Vita: MCC maps' textures are not drawn by its renderer yet)")
     parser.add_argument("--vita-halo2", action="store_true",
-                        help="the game's Halo 2 and Halo 3 modes (HALO_HALO2: port/linux/game/halo2), an experiment "
-                             "on the Vita: without Jolt's physics (the modes' own particle solver)")
+                        help="the game's Halo 2 and Halo 3 modes (HALO_HALO2: port/linux/game/halo2) in this one "
+                             "program, without Jolt's physics (the modes' own particle solver); the app's own "
+                             "programs for them: --vita-all-games")
     parser.add_argument("--vita-halo2-device", action="store_true",
                         help="with --vita-halo2: the memory window sized for a real Vita and Halo 2's multiplayer "
                              "maps (HALO2_DEVICE_WINDOW: a smaller game heap, tag cache and contiguous memory); "

@@ -18,7 +18,7 @@ they have there. Anything else fails the check, and so does:
   an Xbox program, a .suprx or .skprx (libshacccg.suprx above all: Sony's shader compiler is never shipped);
 - a file that starts as one of those does, whatever it is called (a Halo map's "head", an Xbox program's "XBEH", a
   Bink movie, an Xbox 360 package, a signed module that is not one of the three programs);
-- a VPK larger than the program and its few files can be.
+- a program, or a VPK, larger than the build's own can be.
 
 It prints every file with its size and SHA-256, so a build's log says exactly what a player would install. The build
 needs no game files and embeds none (the menus' files, the HUD's sheets and the fonts are the game repository's own:

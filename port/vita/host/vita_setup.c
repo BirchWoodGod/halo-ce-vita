@@ -796,8 +796,8 @@ the game's memory window is sized when a program is built, and each game
 has its own size). CHOOSE A GAME (setup/setup_pick.c) is shown by whichever
 program is started without a game named, when more than one can be started
 or when a game's menus asked for it (setup_show.txt's "pick": the settings'
-SWITCH GAME row, Other Games in Halo 2 and Halo 3, the Guide's SWITCH GAME,
-which all start eboot.bin again). A game this program plays is started here
+SWITCH GAME row, Other Games in Halo 2 and Halo 3, the Guide's SWITCH GAME:
+each starts this version's eboot.bin again). A game this program plays is started here
 (HALO_PACK_MENUS names Halo 2 or Halo 3 and the set of the player's files);
 another's program is started in this one's place, with the game named in
 game_pick.txt, which that program takes at its start and removes.
