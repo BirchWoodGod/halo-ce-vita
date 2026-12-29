@@ -59,6 +59,12 @@ button icons are not read from ui.map for a Custom Edition map's HUD
 messages (port/linux/game/ce_hud.c reads the file whole and inflates it,
 about 46 MB in all): a console whose heap halts when it is full leaves them
 out, and the messages draw no controller buttons
+HALO_CONSOLE_NO_MAP_SHARE_HOST (with HALO_CUSTOM_EDITION and the game list):
+the host's side of map sharing left out (port/linux/game/map_share_host.c:
+2.3 MB of streams' buffers kept whether sharing is on or not). A console
+that sets it hosts Custom Edition maps but sends none to a joiner who lacks
+the map (network.map_share does nothing there); joining and downloading from
+another host are not touched
 HALO_CONSOLE_MAP_BROWSER: a console's own map browser (MAP BROWSER under
 ONLINE GAMES, and the keyboard's search launch), its screen the port's
 maps_screen_open

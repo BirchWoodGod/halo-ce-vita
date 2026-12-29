@@ -34,7 +34,7 @@ Each request and each stream closed is logged, the peer's address through
 log_address (a tag for a public one).
 */
 
-#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION)
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE_NO_MAP_SHARE_HOST)
 
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
@@ -1236,7 +1236,7 @@ boolean map_share_host_downloading(
 
 /* (a build without Custom Edition maps, a console's game list: it never
 hosts one, so it has none to share, and keeps none of the streams' buffers,
-2.3 MB at the game list's 15 streams) */
+2.3 MB at the game list's 15 streams; or HALO_CONSOLE_NO_MAP_SHARE_HOST) */
 
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
