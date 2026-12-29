@@ -1469,7 +1469,12 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 			h3_hud_curve.project[1] = (h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) / h3_hud_curve.corners[1][1];
 		}
 	}
-	odst_curved = h3_hud.odst && !((h3_hud_setting("HALO_H3_HUD_WARP") && !atoi(h3_hud_setting("HALO_H3_HUD_WARP"))));
+	{
+		/* (ODST's curve: HALO_H3_HUD_WARP=0 flat, read here as the curve's own is read when it is made) */
+		char const *flat = h3_hud.odst ? h3_hud_setting("HALO_H3_HUD_WARP") : NULL;
+
+		odst_curved = h3_hud.odst && !(flat && !atoi(flat));
+	}
 #ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
 	/* (a point's place kept: the curve is three turns between corner directions for every corner of every strip of
 	every sprite, the same points each frame while the HUD stands still. Kept by the point for as long as everything
