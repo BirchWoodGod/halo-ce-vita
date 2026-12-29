@@ -176,6 +176,29 @@ static struct
 } h3c_melee[64];
 static long h3c_melee_count;
 
+/* each made biped's Halo 3 biped (its tag's name), kept while the level is loaded: its footsteps ask for it
+(h3_sound1.c). Begun again with each level's characters */
+static struct
+{
+	char name[64];
+	char path[128];
+} h3c_made[H3C_MAXIMUM_BIPEDS];
+static long h3c_made_count;
+
+char const *h3_characters_biped_h3_name(char const *biped_tag_name)
+{
+	long k;
+
+	if (!biped_tag_name || strncmp(biped_tag_name, "h3\\characters\\", 14))
+		return NULL;
+	for (k = 0; k < h3c_made_count; k++)
+	{
+		if (!strcmp(h3c_made[k].name, biped_tag_name + 14))
+			return h3c_made[k].path;
+	}
+	return NULL;
+}
+
 boolean h3_characters_melee_damage(char const *biped_tag_name, float *damage)
 {
 	long k;
@@ -1222,6 +1245,12 @@ H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache,
 				hit[0], hit[1], hit[2]);
 		}
 	}
+	if (h3c_made_count < (long)NUMBEROF(h3c_made))
+	{
+		snprintf(h3c_made[h3c_made_count].name, sizeof(h3c_made[h3c_made_count].name), "%s", biped->name);
+		snprintf(h3c_made[h3c_made_count].path, sizeof(h3c_made[h3c_made_count].path), "%s", path);
+		h3c_made_count++;
+	}
 	h3c.bipeds[h3c.biped_count] = biped;
 	return h3c.biped_count++;
 
@@ -1840,6 +1869,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 
 	h3c_free();
 	h3c_melee_count = 0;
+	h3c_made_count = 0;
 	memset(h3c_variant_points, 0, sizeof(h3c_variant_points));
 	/* (the falling damage's, every level's: h3c_falling_write) */
 	h3c_falling_cache = cache;

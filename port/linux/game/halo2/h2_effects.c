@@ -7384,6 +7384,13 @@ H2_ALIGN static short h2fx_surface_material(char const *name)
 	return NONE;
 }
 
+/* (h3_sound1.c) the k-th Halo 2 material name that stands for this
+engine's material type on an impact (h2fx_materials'), NULL past them */
+H2_ALIGN char const *h2_effects_material_stand_in(short type, long k)
+{
+	return h2fx_material_stand_in(type, k);
+}
+
 /* (h3_level.c) the same for a Halo 3 global material's name: Halo 3 names
 its materials as Halo 2 does */
 H2_ALIGN short h2_effects_surface_material(char const *name)

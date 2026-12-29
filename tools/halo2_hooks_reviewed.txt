@@ -136,6 +136,7 @@ source/effects/effects.c f47086e572bf13c4
 source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
 source/effects/particles.c 50baaa7a62c16a73
+source/effects/particles.c 83eb45dd44b3c355
 source/effects/particles.c 8d03253579835363
 source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c f691a3b815432a3e
@@ -404,6 +405,7 @@ source/interface/hud_messaging.c b6ecb587d0e02aa2
 source/interface/hud_messaging.c eda400db51a6d6b8
 source/interface/hud_nav_points.c 3dc1bc0b80b6a09a
 source/interface/hud_nav_points.c ff493b3ea82e6b72
+source/interface/hud_unit.c ad6f949b7a58fd14
 source/interface/interface.c 2058f4bb7e5b83d4
 source/interface/motion_sensor.c 159a5f783a431d07
 source/interface/motion_sensor.c 6542d352a671bdb5
@@ -430,6 +432,7 @@ source/items/items.c 352f8ae83f4bc99f
 source/items/items.c 7226a952c77d0594
 source/items/items.c 9abd46c670ed9386
 source/items/items.c bd6732dfdc56603f
+source/items/items.c d3fd2880db3d6311
 source/items/items.c f5008fb59409ec18
 source/items/projectiles.c 05be322bdf49d09b
 source/items/projectiles.c 0736cc41ec2f7762
@@ -457,6 +460,7 @@ source/items/projectiles.c d2cf725963d8aada
 source/items/projectiles.c d3bfddeb07eb412a
 source/items/projectiles.c df94fbdaec24c52d
 source/items/projectiles.c eb92f442040a7503
+source/items/projectiles.c efc3b22fa9d8da46
 source/items/projectiles.c f1dee2d9e1acbff7
 source/items/projectiles.c f4363694e692165e
 source/items/projectiles.c fdc2a147f9ddddc9
@@ -820,6 +824,7 @@ source/units/bipeds.c 8579490bbf2d4462
 source/units/bipeds.c 887c992d9869203f
 source/units/bipeds.c 8a2cb960e28ee311
 source/units/bipeds.c 90155f6a63effa72
+source/units/bipeds.c 949b334fba06218b
 source/units/bipeds.c 99d345046939164a
 source/units/bipeds.c 9bbc4c8b2badac0d
 source/units/bipeds.c 9bff98ed70aa1733
@@ -911,6 +916,7 @@ source/units/units.c cdb3289ebedf2a65
 source/units/units.c ce706b95474f8cfa
 source/units/units.c ce91fa6963835c4e
 source/units/units.c d954d5cbc71529e0
+source/units/units.c df575a79e50dee20
 source/units/units.c dfa5658194073105
 source/units/units.c e12b4019b9b9a78b
 source/units/units.c e3b32f2c4f907275
@@ -928,6 +934,7 @@ source/units/vehicles.c 22407bf01d2a49ca
 source/units/vehicles.c 39ab7b5f1280ddb6
 source/units/vehicles.c 5b9a53a86ea3dd39
 source/units/vehicles.c 69d5aca9cc668bf5
+source/units/vehicles.c 6ee0b3ec051fe777
 source/units/vehicles.c 8bab88b5e6224301
 source/units/vehicles.c a20e9ad329647eb4
 source/units/vehicles.c cc114c16335afda1
