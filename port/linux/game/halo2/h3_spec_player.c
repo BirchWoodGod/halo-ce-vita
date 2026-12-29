@@ -14,7 +14,9 @@ the other measured rules (h3_spec_rules.c).
   (measured; the busy gate 36);
 - after a switch (Y) the new weapon's first round comes in update 27 from
   the press - sniper 28, shotgun 30, rocket 33 (measured; the
-  switch animation's own timing agrees).
+  switch animation's own timing agrees);
+- a melee asked while zoomed leaves the zoom and strikes (not the other
+  measured rules' switch: Halo 3's own order, on every Halo 3 level).
 */
 
 #include "cseries.h"
@@ -24,6 +26,7 @@ the other measured rules (h3_spec_rules.c).
 #include "items/weapons.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 #include "tag_files/tag_groups.h"
 #include "h3_spec_rules.h"
 
@@ -286,8 +289,7 @@ static short sp_switch_ready(long weapon_index)
 	return 28;
 }
 
-/* (h3_spec_rules.c: a BR burst ends when a switch was asked -
-the press - since its last round) */
+/* (h3_spec_rules.c: a battle rifle's burst ends when a switch was asked - the press - since its last round) */
 boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 {
 	long i = sp_find(unit_index, FALSE);
@@ -295,6 +297,7 @@ boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 	return i != NONE && sp.request_tick[i] != NONE && sp.request_tick[i] >= tick;
 }
 
+/* (h3_spec_rules.c, a trigger about to fire: FALSE while its holder's throw or switch still keeps the weapon busy) */
 boolean h3_spec_player_may_fire(long weapon_index)
 {
 	struct object_datum *weapon = object_try_and_get(weapon_index);
@@ -323,4 +326,30 @@ boolean h3_spec_player_may_fire(long weapon_index)
 		return FALSE;
 	}
 	return TRUE;
+}
+
+/* (h2_spec_play.c, a player's action before anything acts on it) A melee asked while zoomed. This engine's strike
+is Halo 1's, which is refused while the unit is zoomed: the button did nothing and the scope stayed up. Halo 3 leaves
+the zoom and then starts the strike, when the strike can start at all - not during another, nor with a weapon that
+has none. So the unit is unzoomed here, and the action's own zoom with it (it would zoom the unit again before the
+strike is looked at): the strike starts in this update as from no zoom */
+boolean h3_level_direct_loaded(void);
+
+void h3_spec_player_melee_unzoom(long unit_index, void *player_action)
+{
+	struct player_action *action = (struct player_action *)player_action;
+	struct unit_datum *unit;
+
+	if (!h3_level_direct_loaded() || !TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit) ||
+		!(unit = unit_try_and_get(unit_index)) || unit->object.type != _object_type_biped ||
+		(unit->unit.current_zoom_level == NONE && action->desired_zoom_level == NONE) ||
+		((struct biped_datum const *)unit)->biped.player_melee_ticks)
+	{
+		return;
+	}
+	if (!weapon_prevents_melee_attack(unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index)))
+	{
+		unit_unzoom(unit_index);
+		action->desired_zoom_level = NONE;
+	}
 }
