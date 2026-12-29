@@ -19,6 +19,7 @@ HALO_H2_BETRAYAL_LOG=1: a line for each betrayal, prompt and boot.
 */
 
 #include "cseries.h"
+#include "halo_port_limits.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -39,17 +40,23 @@ unsigned long system_milliseconds(void);
 
 /* ---------- globals */
 
+enum
+{
+	H2_BETRAYAL_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
+	H2_BETRAYAL_MACHINES = HALO_PORT_MAXIMUM_NETWORK_MACHINES,
+};
+
 static struct
 {
 	/* a Halo 2 level's network game, hosted here */
 	boolean hosting;
 	/* each player's score and prompt, by absolute index, and the player
 	last seen in each slot (another one there starts from nothing) */
-	struct h2_betrayal_score scores[MAXIMUM_TRACKED_PLAYERS];
-	struct h2_betrayal_prompt prompts[MAXIMUM_TRACKED_PLAYERS];
-	long players[MAXIMUM_TRACKED_PLAYERS];
+	struct h2_betrayal_score scores[H2_BETRAYAL_PLAYERS];
+	struct h2_betrayal_prompt prompts[H2_BETRAYAL_PLAYERS];
+	long players[H2_BETRAYAL_PLAYERS];
 	/* each machine's boots asked for */
-	struct h2_betrayal_boots boots[MAXIMUM_TRACKED_PLAYERS];
+	struct h2_betrayal_boots boots[H2_BETRAYAL_MACHINES];
 } h2_betrayal;
 
 /* ---------- private code */
@@ -63,7 +70,7 @@ static long h2_betrayal_slot(long player_index)
 {
 	long absolute = player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
 
-	return absolute >= 0 && absolute < MAXIMUM_TRACKED_PLAYERS ? absolute : NONE;
+	return absolute >= 0 && absolute < H2_BETRAYAL_PLAYERS ? absolute : NONE;
 }
 
 static void h2_betrayal_slot_clear(long slot)
@@ -79,7 +86,7 @@ void h2_betrayal_game_start(void)
 	long slot;
 
 	memset(&h2_betrayal, 0, sizeof(h2_betrayal));
-	for (slot = 0; slot < MAXIMUM_TRACKED_PLAYERS; slot++)
+	for (slot = 0; slot < H2_BETRAYAL_PLAYERS; slot++)
 	{
 		h2_betrayal_prompt_reset(&h2_betrayal.prompts[slot]);
 		h2_betrayal.players[slot] = NONE;
@@ -117,7 +124,7 @@ void h2_betrayal_update(void)
 		if (alive && h2_betrayal.prompts[slot].betrayer != -1)
 			h2_betrayal_prompt_reset(&h2_betrayal.prompts[slot]);
 	}
-	for (slot = 0; slot < MAXIMUM_TRACKED_PLAYERS; slot++)
+	for (slot = 0; slot < H2_BETRAYAL_MACHINES; slot++)
 		h2_betrayal_boots_update(&h2_betrayal.boots[slot], now);
 }
 
@@ -168,9 +175,9 @@ boolean h2_betrayal_boot(long player_index)
 
 	if (slot == NONE || !asker || !betrayer)
 		return FALSE;
-	asker_machine = asker->machine_index;
-	betrayer_machine = betrayer->machine_index;
-	if (asker_machine < 0 || asker_machine >= MAXIMUM_TRACKED_PLAYERS || !h2_betrayal_can_boot(&h2_betrayal.boots[asker_machine]))
+	asker_machine = asker->network_player_data.machine_index;
+	betrayer_machine = betrayer->network_player_data.machine_index;
+	if (asker_machine < 0 || asker_machine >= H2_BETRAYAL_MACHINES || !h2_betrayal_can_boot(&h2_betrayal.boots[asker_machine]))
 		return FALSE;
 	/* (asked once: the prompt is spent whatever comes of it) */
 	h2_betrayal_prompt_reset(&h2_betrayal.prompts[slot]);
