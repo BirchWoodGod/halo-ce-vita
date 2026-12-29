@@ -78,6 +78,7 @@ interface font.
 #include "saved games/saved_game_files.h"
 #include "h3_menu_basic_look.h"
 #include "h3_match.h"
+#include "h3_social.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/interface.h"
@@ -154,6 +155,11 @@ enum
 	/* (MATCHMAKING: Delta's Halo 3 playlists, the 360's flow - h3_match.c) */
 	_basic_screen_matchmaking,
 	_basic_screen_playlists,
+	/* (FRIENDS: Delta's friends, a player's card - h3_social.c) */
+	_basic_screen_friends,
+	_basic_screen_player,
+	/* (FRIENDS' clan row: the clan's roster) */
+	_basic_screen_clan,
 	/* (Chupathingy's own front end's screens, h3_front_screens.inc: the campaign lobby and its SELECT MISSION and SELECT
 	DIFFICULTY, JOIN GAME, the Forge and Theater lobbies, SETTINGS' CONTROLS and DISPLAY tabs - APPEARANCE is PROFILE -,
 	SELECT GAME TYPE) */
@@ -189,6 +195,7 @@ enum
 	_basic_main_host_online,
 	_basic_main_direct,
 	_basic_main_matchmaking,
+	_basic_main_friends,
 	/* (Chupathingy's own front end's main menu: h3_front_screens.inc) */
 	_basic_main_custom,
 	_basic_main_join,
@@ -1516,6 +1523,26 @@ boolean menu_controls_up(void);
 #define BASIC_CONTROLS_PAGE 0
 #endif
 
+/* FRIENDS: the list and the card's actions, read each frame either is up (h3_social.c) */
+static struct
+{
+	struct h3_social_row rows[H3_SOCIAL_ROWS];
+	int count;
+	struct h3_social_row clan_rows[H3_SOCIAL_ROWS];
+	int clan_count;
+	short actions[H3_SOCIAL_ACTIONS];
+	int action_count;
+	/* (the card's screen came from: FRIENDS or the clan's) */
+	short card_from;
+} basic_social;
+
+static void basic_social_read(void)
+{
+	basic_social.count = h3_social_rows(basic_social.rows, H3_SOCIAL_ROWS);
+	basic_social.clan_count = h3_social_clan_rows(basic_social.clan_rows, H3_SOCIAL_ROWS);
+	basic_social.action_count = h3_social_actions(basic_social.actions, H3_SOCIAL_ACTIONS);
+}
+
 /* the main screen's rows: ONLINE GAMES only where it is offered, CONTROLS where the build has it, PROFILE last */
 static short main_rows(short *rows)
 {
@@ -1542,6 +1569,10 @@ static short main_rows(short *rows)
 			rows[count++] = _basic_main_direct;
 		}
 	}
+#if defined(HALO_GAME_BROWSER)
+	/* (Delta's friends, the 360's Y) */
+	rows[count++] = _basic_main_friends;
+#endif
 #if BASIC_CONTROLS_PAGE
 	rows[count++] = _basic_main_controls;
 #endif
@@ -1579,6 +1610,9 @@ static short row_count(void)
 	case _basic_screen_matchmaking: return NUMBER_OF_BASIC_MATCH_ROWS;
 	case _basic_screen_playlists: return h3_match_playlist_count();
 	case _basic_screen_direct: return (short)(1 + h3_net_saved_count());
+	case _basic_screen_friends: return (short)basic_social.count;
+	case _basic_screen_player: return (short)basic_social.action_count;
+	case _basic_screen_clan: return (short)basic_social.clan_count;
 	}
 	return 0;
 }
@@ -1611,6 +1645,14 @@ static void basic_accept(void)
 		{
 			platform_log("h3 menu: basic: PROFILE");
 			screen_open(_basic_screen_profile);
+			break;
+		}
+		if (focus == _basic_main_friends)
+		{
+			h3_social_screen(1);
+			basic_social_read();
+			platform_log("h3 menu: basic: FRIENDS (%d rows)", basic_social.count);
+			screen_open(_basic_screen_friends);
 			break;
 		}
 #if BASIC_CONTROLS_PAGE
@@ -1789,6 +1831,35 @@ static void basic_accept(void)
 			platform_log("h3 menu: basic: DIRECT IP: saved address %d %s", (int)focus, h3_net_join_saved((short)(focus - 1)) ?
 				"is looked for" : "is not joined");
 		break;
+	case _basic_screen_friends:
+	case _basic_screen_clan:
+	{
+		struct h3_social_row const *rows = basic.screen == _basic_screen_clan ? basic_social.clan_rows : basic_social.rows;
+		int count = basic.screen == _basic_screen_clan ? basic_social.clan_count : basic_social.count;
+
+		if (focus < 0 || focus >= count)
+			break;
+		if (rows[focus].flags & H3_SOCIAL_CLAN_ROW)
+		{
+			basic_social_read();
+			platform_log("h3 menu: basic: CLAN (%d rows)", basic_social.clan_count);
+			screen_open(_basic_screen_clan);
+			basic.focus[_basic_screen_clan] = 0;
+			break;
+		}
+		if (h3_social_card_open(&rows[focus]))
+		{
+			basic_social.card_from = basic.screen;
+			basic_social.action_count = h3_social_actions(basic_social.actions, H3_SOCIAL_ACTIONS);
+			screen_open(_basic_screen_player);
+			basic.focus[_basic_screen_player] = 0;
+		}
+		break;
+	}
+	case _basic_screen_player:
+		if (focus >= 0 && focus < basic_social.action_count)
+			h3_social_act(basic_social.actions[focus]);
+		break;
 	case _basic_screen_campaign:
 		if (focus >= 0 && focus < basic.odst_level_count)
 			odst_start(basic_odst_levels[basic.odst_levels[focus]].file, FALSE, NONE, basic_odst_levels[basic.odst_levels[focus]].title);
@@ -1893,6 +1964,16 @@ static void back(void)
 	case _basic_screen_firefight:
 		screen_open(_basic_screen_main);
 		break;
+	case _basic_screen_friends:
+		h3_social_screen(0);
+		screen_open(_basic_screen_main);
+		break;
+	case _basic_screen_player:
+		screen_open(basic_social.card_from == _basic_screen_clan ? _basic_screen_clan : _basic_screen_friends);
+		break;
+	case _basic_screen_clan:
+		screen_open(_basic_screen_friends);
+		break;
 	/* (MATCHMAKING's B: the leader's search stopped, as the 360's searching screen's B; else the main screen - a party
 	member's search, the leader's, goes on. SELECT PLAYLIST's: MATCHMAKING) */
 	case _basic_screen_matchmaking:
@@ -1986,7 +2067,7 @@ second the front end is shown; ";" parts, the next each time it is shown again a
 machine's player is in the lobby - on the games' list, until a game is listed */
 static short test_press(void)
 {
-	char const *script = getenv("HALO_TEST_H3_MENU");
+	char const *script = getenv("HALO_TEST_H3_MENU"), *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
 	static long done, segment = -1, held_ms;
 	static unsigned long shown;
 	long due, k, step;
@@ -2007,7 +2088,7 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
 	due = ((long)(system_milliseconds() - basic.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
@@ -2326,6 +2407,25 @@ static void list_draw(float x, float y, float width, short count, short focus, v
 		text_draw(FALSE, 9.0f, x + width + 6.0f, y + 22.0f * (float)(BASIC_ROWS_SHOWN - 1) + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "v");
 }
 
+static void friend_row(short k, char *text, long size, char *value, long value_size)
+{
+	snprintf(text, (size_t)size, "%s", basic_social.rows[k].name);
+	snprintf(value, (size_t)value_size, "%s", basic_social.rows[k].column);
+}
+
+static void clan_row(short k, char *text, long size, char *value, long value_size)
+{
+	snprintf(text, (size_t)size, "%s", basic_social.clan_rows[k].name);
+	snprintf(value, (size_t)value_size, "%s", basic_social.clan_rows[k].column);
+}
+
+static void action_row(short k, char *text, long size, char *value, long value_size)
+{
+	(void)value;
+	(void)value_size;
+	snprintf(text, (size_t)size, "%s", h3_social_action_name(basic_social.actions[k]));
+}
+
 static void map_row(short k, char *text, long size, char *value, long value_size)
 {
 	(void)value;
@@ -2540,6 +2640,18 @@ void h3_menu_basic_update(void)
 		screen_open(_basic_screen_lobby);
 		platform_log("h3 menu: basic: the custom games lobby for a game joined by its %s%s", basic.direct_lobby ? "address" : "invite",
 			basic.matched ? " (a match's)" : "");
+	}
+	/* (FRIENDS: the list and the card read, an action's answer and its line) */
+	{
+		char title[32], text[H3_SOCIAL_LINE];
+
+		if (basic.screen == _basic_screen_friends || basic.screen == _basic_screen_player || basic.screen == _basic_screen_clan)
+			basic_social_read();
+		h3_social_update();
+		if (h3_social_done() && basic.screen == _basic_screen_player)
+			screen_open(basic_social.card_from == _basic_screen_clan ? _basic_screen_clan : _basic_screen_friends);
+		if (h3_social_said(title, (int)sizeof(title), text, (int)sizeof(text)))
+			note(text);
 	}
 	/* (a refused join's reason: this front end's dialog) */
 	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
@@ -2802,7 +2914,7 @@ void h3_menu_basic_update(void)
 int h3_menu_basic_draw(void const *bounds)
 {
 	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES",
-		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST" };
+		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST", "FRIENDS", "PLAYER DETAILS", "CLAN" };
 	boolean odst = halo3odst_mode_active();
 	char const *game_title = odst ? "HALO 3: ODST" : "HALO 3";
 	short focus = basic.focus[basic.screen];
@@ -2845,7 +2957,7 @@ int h3_menu_basic_draw(void const *bounds)
 	case _basic_screen_main:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE",
-			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING" };
+			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING", "FRIENDS" };
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 
@@ -3073,6 +3185,41 @@ int h3_menu_basic_draw(void const *bounds)
 			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, detail);
 		}
 		break;
+	case _basic_screen_friends:
+		list_draw(x, y, 300.0f, (short)basic_social.count, focus, friend_row);
+		if (focus >= 0 && focus < basic_social.count)
+		{
+			char detail[H3_SOCIAL_LINE + 96];
+
+			h3_social_row_line(&basic_social.rows[focus], detail, (int)sizeof(detail));
+			text_draw(FALSE, 12.0f, 380.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic_social.rows[focus].name);
+			wrapped_width_draw(380.0f, y + 26.0f, 200.0f, 8, 10.0f, BASIC_DIM, detail);
+		}
+		break;
+	case _basic_screen_clan:
+	{
+		char title[64], detail[H3_SOCIAL_LINE + 96];
+
+		h3_social_clan_title(title, (int)sizeof(title));
+		text_draw(TRUE, 14.0f, x + 8.0f, y + 2.0f, UI_ALIGN_LEFT, BASIC_WHITE, title);
+		list_draw(x, y + 30.0f, 300.0f, (short)basic_social.clan_count, focus, clan_row);
+		h3_social_clan_line(focus >= 0 && focus < basic_social.clan_count ? &basic_social.clan_rows[focus] : NULL, detail,
+			(int)sizeof(detail));
+		wrapped_width_draw(380.0f, y + 34.0f, 200.0f, 8, 10.0f, BASIC_DIM, detail);
+		break;
+	}
+	case _basic_screen_player:
+	{
+		char name[H3_SOCIAL_NAME], status[96];
+
+		h3_social_card(name, (int)sizeof(name), status, (int)sizeof(status));
+		text_draw(TRUE, 14.0f, x + 8.0f, y + 2.0f, UI_ALIGN_LEFT, BASIC_WHITE, name);
+		wrapped_width_draw(x + 8.0f, y + 24.0f, 484.0f, 1, 10.0f, BASIC_DIM, status);
+		list_draw(x, y + 50.0f, 300.0f, (short)basic_social.action_count, focus, action_row);
+		if (focus >= 0 && focus < basic_social.action_count && !note_shown())
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, h3_social_action_line(basic_social.actions[focus]));
+		break;
+	}
 	case _basic_screen_browser:
 		if (!basic.listed_count)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Looking for games on the local network...");

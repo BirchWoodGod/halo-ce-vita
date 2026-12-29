@@ -498,6 +498,7 @@ port/linux/game/halo2/h3_objphys.c                                  modes/halo2 
 port/linux/game/halo2/h3_pause.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_report.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sandbox.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_social.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_armor.c                                    modes/halo2       halo2
