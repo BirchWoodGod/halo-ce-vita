@@ -3725,6 +3725,8 @@ boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, l
 			h2_medals_player_killed(killing_player_index, dead_player_index, friendly_fire,
 				killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0,
 				dead_unit ? dead_unit->unit.last_damage_category : 0);
+		if (!getenv("HALO_H2_NO_MEDAL_COUNTS"))
+			h2_medals_kill_extras(killing_player_index, dead_player_index, friendly_fire, victim_spree);
 	}
 	h2_hud_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire,
 		killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0, victim_spree);

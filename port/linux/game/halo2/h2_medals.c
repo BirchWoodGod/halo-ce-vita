@@ -445,6 +445,40 @@ void h2_medals_boarded(long player_index)
 		h2_medals_award(player_index, H2_MEDAL_BOARDED_VEHICLE);
 }
 
+/* (h2_hud.c h2_hud_kill_told, after the kill's medals) our extra medals of
+a kill (h2_medals_protocol.h): a kill of another player who is not a
+teammate; victim_spree is the dead player's kills in a row before it */
+void h2_medals_kill_extras(long killing_player_index, long dead_player_index, boolean friendly_fire, short victim_spree)
+{
+	struct player_datum *killer;
+	struct unit_datum *unit;
+	struct h2_medal_record *record;
+	int extra;
+
+	if (!h2_medals.counting || !h2_medals_level() || killing_player_index == NONE || dead_player_index == NONE ||
+		killing_player_index == dead_player_index || friendly_fire)
+	{
+		return;
+	}
+	killer = player_try_and_get(killing_player_index);
+	if (!killer || !(record = h2_medals_own(killing_player_index)))
+		return;
+	unit = killer->unit_index != NONE ? unit_try_and_get(killer->unit_index) : NULL;
+	for (extra = 0; extra < H2_EXTRA_MEDAL_COUNT; extra++)
+	{
+		boolean earned = extra == H2_EXTRA_MEDAL_KILLJOY ? victim_spree >= 5 :
+			!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+
+		if (!earned || record->extras[extra] >= 255)
+			continue;
+		record->extras[extra]++;
+		h2_medals.due = TRUE;
+		if (h2_medals_logging())
+			platform_log("h2 medals: player %ld: %s (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index),
+				h2_extra_medal_key(extra), (int)record->extras[extra]);
+	}
+}
+
 /* (damage.c, a killing blow to a player's head by damage that can make a
 head shot) the killer's Head Shots - another player's
 death, not their own */
