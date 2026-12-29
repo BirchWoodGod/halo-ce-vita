@@ -4323,7 +4323,7 @@ boolean pc_menu_setup_after_failed_menus(char const *map_name)
 /* "port setup open" (its A) */
 boolean pc_menu_setup_open(void)
 {
-#ifdef HALO_LAUNCHER
+#if defined(HALO_LAUNCHER) || defined(HALO_CONSOLE_GAME_PICKER_MENUS)
 	return launcher_restart_to_setup() != 0;
 #else
 	return FALSE;

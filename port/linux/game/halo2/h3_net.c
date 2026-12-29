@@ -26,7 +26,8 @@ up, and h3_menu.c opens the lobby it left.
   (the rows of SYSTEM LINK GAMES); one chosen is joined as this engine's own
   browser joins (h2_menu.c's AVAILABLE GAMES does the same).
 
-Halo 3 mode alone (halo3_mode_active); none of it in the Vita / null builds.
+Halo 3 mode alone (halo3_mode_active); none of it in the null build. The Vita
+runs it under the basic front end (h3_menu_basic.c).
 */
 
 #include "cseries.h"

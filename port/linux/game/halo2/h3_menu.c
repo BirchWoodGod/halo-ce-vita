@@ -141,8 +141,25 @@ boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return F
 void h3_menu_actor_held(char const *name, float const *position) { (void)name; (void)position; }
 short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
-void h3_menu_update(void) {}
-boolean h3_menu_wanted(void) { return FALSE; }
+/* (no front end drawn from mainmenu.map in these builds: the basic one, h3_menu_basic.c, is Halo 3's, and the lobby's
+network game under it is run here as the full front end runs it) */
+void h3_menu_update(void)
+{
+#if !defined(HALO_GXM_NULL)
+	h3_net_update();
+#endif
+}
+
+boolean h3_menu_wanted(void)
+{
+#if defined(HALO_GXM_NULL)
+	return FALSE;
+#else
+	char const *setting = getenv("HALO_H3_MENU");
+
+	return !(setting && !atoi(setting));
+#endif
+}
 void h3_menu_declined_reset(void) {}
 boolean h3_loading_level_begin(char const *name) { (void)name; return FALSE; }
 boolean h3_loading_active(void) { return FALSE; }

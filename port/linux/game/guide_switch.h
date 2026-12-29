@@ -3,13 +3,14 @@ GUIDE_SWITCH.H
 
 DELTA's SWITCH GAME section (guide_switch.c), the last of the Guide's
 (guide.c), in the Halo 2 / Halo 3 build (HALO_HALO2) with the setup screen
-(HALO_LAUNCHER, which ../src/launcher.h sets: include it first).
+(HALO_LAUNCHER, which ../src/launcher.h sets: include it first) or a console
+port's own screen that picks the game (HALO_CONSOLE_GAME_PICKER).
 */
 
 #ifndef GUIDE_SWITCH_H
 #define GUIDE_SWITCH_H
 
-#if defined(HALO_GUIDE) && defined(HALO_HALO2) && defined(HALO_LAUNCHER)
+#if defined(HALO_GUIDE) && defined(HALO_HALO2) && (defined(HALO_LAUNCHER) || defined(HALO_CONSOLE_GAME_PICKER))
 #define HALO_GUIDE_SWITCH 1
 
 /* whether it is listed (the setup screen offered: launcher.menu_entry) */
