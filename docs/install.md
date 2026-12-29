@@ -80,7 +80,7 @@ in another. On most systems they are the same folder.
 | Platform | Maps, settings and logs | Saves |
 | --- | --- | --- |
 | Windows | next to `chupathingy.exe` | `%APPDATA%\ChupathingyCE` |
-| Mac | `~/Library/Application Support/ChupathingyCE` | the same folder |
+| Mac | `~/Library/Application Support/ChupathingyCE` | `~/Library/Application Support/ChupathingyCE/saves` |
 | Linux, the AppImage | `~/.local/share/chupathingyce` | the same folder |
 | Linux, the zip | next to the `chupathingy` program | `~/.local/share/chupathingyce` |
 | Steam Deck | `~/.local/share/chupathingyce` | the same folder |
@@ -126,6 +126,17 @@ Beside `assets_halo`, the game keeps folders of its own:
 
 Until 0.8.0, `debug.txt` was beside `maps` (and on Windows `halo.log` beside
 the program). The game leaves an old one where it is.
+
+### Your saves
+
+Each profile has a folder in your save folder, under `u/UDATA/`. In it:
+
+- `savegame.bin`: Halo CE's campaign save.
+- `savegame_h2.bin`: Halo 2's, with its campaign progress in `campaign_h2.txt`.
+- `savegame_h3.bin`: Halo 3's, written by SAVE AND QUIT.
+- `savegame_odst.bin`: ODST's, written by SAVE AND QUIT.
+
+Each game keeps its own, so one never writes over another's.
 
 ## Which build
 
