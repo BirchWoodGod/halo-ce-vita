@@ -88,6 +88,12 @@ jobs:
           cc -Iport/vita/include port/vita/tests/vita_ctrl_ports_test.c port/vita/host/vita_ctrl_ports.c \
             -o "$RUNNER_TEMP/vita_ctrl_ports_test"
           "$RUNNER_TEMP/vita_ctrl_ports_test"
+      - name: The game folder's choice
+        run: |
+          cc -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -D_GNU_SOURCE -Iport/vita/include \
+            port/vita/tests/vita_folder_test.c port/vita/host/vita_folder.c -o "$RUNNER_TEMP/vita_folder_test"
+          mkdir "$RUNNER_TEMP/vita-folder-run"
+          (cd "$RUNNER_TEMP/vita-folder-run" && "$RUNNER_TEMP/vita_folder_test")
       - name: The VPK check
         run: python3 tools/vita_vpk_check.py --self-test
 
