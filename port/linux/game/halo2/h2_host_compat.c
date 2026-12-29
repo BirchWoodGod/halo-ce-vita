@@ -1539,6 +1539,19 @@ void h2_heap_ledger_detail(char const *what, int detail)
 		vita_host_memory_ledger(what);
 	}
 #endif
+#ifdef HALO_VITA
+	{
+		void h3_sound_pack_ledger(char const *what);
+
+		h3_sound_pack_ledger(what);
+	}
+	if (detail >= 2)
+	{
+		void platform_contiguous_ledger(char const *what);
+
+		platform_contiguous_ledger(what);
+	}
+#endif
 	if (detail >= 3)
 		h2_heap_census(what);
 }
