@@ -1051,6 +1051,30 @@ struct stubbs_activation_list
 
 static struct stubbs_activation_list *stubbs_activations;
 
+/* (the material types whose breakable surfaces have broken, kept with the
+game state beside the list: "the breakable surfaces broken", below) */
+static char const *const stubbs_material_type_names[] =
+{
+	"dirt", "sand", "stone", "concrete", "brick", "tile", "plaster", "metal (hollow)", "metal (thin)",
+	"metal (thick)", "glass", "plastic", "rubber", "vinyl", "cloth", "carpet", "wood", "leaves", "corn",
+	"grass", "water", "sewage", "mud", "force field", "german rip-start nylon", "sturdy glass", "unused3",
+	"unused4", "stubbs skin", "zombie skin", "human skin", "cop armor", "cop shield", "army armor", "fur",
+	"pee battle",
+};
+
+enum
+{
+	NUMBER_OF_STUBBS_MATERIAL_TYPES = sizeof(stubbs_material_type_names) / sizeof(stubbs_material_type_names[0]),
+};
+
+struct stubbs_broken_materials
+{
+	unsigned long types[(NUMBER_OF_STUBBS_MATERIAL_TYPES + 31) / 32];
+};
+
+static struct stubbs_broken_materials *stubbs_broken_materials;
+
+
 static boolean stubbs_function_activation(
 	char const *name,
 	short function_index,
@@ -1183,6 +1207,9 @@ void stubbs_functions_activation_initialize(
 	/* (and what the scripts say an object cannot do) */
 	stubbs_object_flags = game_state_malloc("stubbs object flags", "list", sizeof(*stubbs_object_flags));
 	csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
+	/* (and the material types whose breakable surfaces have broken) */
+	stubbs_broken_materials = game_state_malloc("stubbs broken materials", "mask", sizeof(*stubbs_broken_materials));
+	csmemset(stubbs_broken_materials, 0, sizeof(*stubbs_broken_materials));
 }
 
 void stubbs_functions_activation_initialize_for_new_map(
@@ -1244,6 +1271,52 @@ void stubbs_functions_activation_pvs(
 }
 #endif
 
+/* ---------- the breakable surfaces broken
+
+(breakable_surfaces_broken <material>) asks whether glass of a kind has
+been broken. As the retail game does (its breakable_surfaces_broken; the
+surfaces' break notes the type, and a new map or breakable_surfaces_reset
+forgets them all), a surface that breaks sets its material type's bit in a
+mask kept with the game state, so a saved game and a revert bring it back,
+and the question is true once any type whose name holds the text has its
+bit. The names are Stubbs's own material types, in its tags' order (its
+globals tag's materials block: Halo's list is another). The mask is
+allocated only in Stubbs mode, so Halo's game state is laid out as before. */
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
+void stubbs_functions_breakable_surface_broken(
+	long material_type)
+{
+	if (stubbs_broken_materials && material_type >= 0 && material_type < NUMBER_OF_STUBBS_MATERIAL_TYPES)
+		stubbs_broken_materials->types[material_type >> 5] |= 1ul << (material_type & 31);
+}
+
+void stubbs_functions_breakable_surfaces_reset(
+	void)
+{
+	if (stubbs_broken_materials)
+		csmemset(stubbs_broken_materials, 0, sizeof(*stubbs_broken_materials));
+}
+#endif
+
+static boolean stubbs_breakable_surfaces_broken(
+	char const *material)
+{
+	long type;
+
+	if (!stubbs_broken_materials || !material)
+		return FALSE;
+	for (type = 0; type < NUMBER_OF_STUBBS_MATERIAL_TYPES; type++)
+	{
+		if (strstr(stubbs_material_type_names[type], material) &&
+			(stubbs_broken_materials->types[type >> 5] & (1ul << (type & 31))))
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1271,7 +1344,7 @@ static boolean stubbs_function_query(
 
 	if (_stricmp(name, "objects_in_volume") && _stricmp(name, "object_is_instance") &&
 		_stricmp(name, "object_distance_to_camera_point") && _stricmp(name, "objects_distance") &&
-		_stricmp(name, "unit_get_weapon"))
+		_stricmp(name, "unit_get_weapon") && _stricmp(name, "breakable_surfaces_broken"))
 	{
 		return FALSE;
 	}
@@ -1348,6 +1421,14 @@ static boolean stubbs_function_query(
 			}
 		}
 		value = stubbs_real_bits(shortest);
+	}
+	/* (breakable_surfaces_broken <material>): whether a breakable surface
+	of a material type whose name holds the text has broken since the map
+	began or the surfaces were last reset (b30's zombies leave their room
+	once its "sturdy glass" is broken) */
+	else if (!_stricmp(name, "breakable_surfaces_broken"))
+	{
+		value = stubbs_breakable_surfaces_broken((char const *)xbox_pointer((unsigned long)arguments[0]));
 	}
 	/* (unit_get_weapon <unit>): "returns the weapon that the unit is
 	currently wielding" */
