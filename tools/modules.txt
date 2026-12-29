@@ -461,6 +461,7 @@ port/linux/game/halo2/h2_vehicles.c                                 modes/halo2 
 port/linux/game/halo2/h2_voice.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_weapon_counter.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_weapons.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_workshop_maps.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_xbox_tags.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h3_anim.c                                     modes/halo2       halo2

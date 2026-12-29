@@ -295,6 +295,149 @@ void halo2_mode_log(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/h2_map_storage.h"
+#include "halo2/h2_workshop_maps.h"
+#include "halo2/map_loaders.h"
+#include <pthread.h>
+
+#include "../include/halo_port_features.h"
+#if HALO_MCC
+int workshop_browser_opted_out(const char *id);
+int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long size);
+int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
+#endif
+boolean h2_cache_file_is_mcc(char const *path);
+unsigned long long vita_host_time_us(void);
+void platform_log(const char *format, ...);
+
+/* ---------- (port) MCC Workshop maps: <file>@<item id>
+
+A Halo 2 level named <file>@<item id> is that Workshop item's map, read where
+the item lies (h2_workshop_maps.h). It plays only when: its author hasn't
+asked that it stay in MCC (the map blacklist's Workshop ids,
+workshop_browser_opted_out); the item is installed and has the map; the
+mode's files are MCC's (a Workshop map is built on MCC's shared files); and
+the file is a Halo 2 MCC map this reader can read (h2_map_storage.h). Else
+it is refused with one plain line (halo2_mode_refuses_map). Halo 2 only:
+Halo 3's custom maps are found as before. The answers are kept 2 s (the
+menus and the HUD ask each frame) */
+
+enum { WORKSHOP_KEPT = 8, WORKSHOP_KEPT_US = 2000000 };
+
+struct halo2_mode_workshop
+{
+	char level[64];
+	boolean ok;
+	char folder[H2_WORKSHOP_FOLDER_SIZE];
+	char stem[H2_WORKSHOP_STEM_SIZE];
+	char why[H2_WORKSHOP_WHY_SIZE];
+	unsigned long long asked;
+};
+
+static struct halo2_mode_workshop const *halo2_mode_workshop_map(
+	char const *map_name)
+{
+	static struct halo2_mode_workshop kept[WORKSHOP_KEPT];
+	static unsigned next;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static struct halo2_mode_workshop answer;
+	char const *level = map_name && strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
+	char id[H2_WORKSHOP_ID_SIZE], stem[H2_WORKSHOP_STEM_SIZE], path[400], host[1024];
+	unsigned long long now = vita_host_time_us();
+	int found;
+	struct halo2_mode_workshop made;
+	long k;
+
+#if !HALO_MCC
+	/* (a build without MCC's maps, a console's: none of them) */
+	(void)kept, (void)next, (void)lock, (void)answer, (void)id, (void)stem, (void)path, (void)host, (void)now, (void)made,
+		(void)k, (void)found, (void)level;
+	return NULL;
+#else
+	if (halo2_mode_game() != 2 || !level || strlen(level) >= sizeof(made.level) ||
+		!h2_workshop_level_parse(level, id, stem, sizeof(stem)))
+	{
+		return NULL;
+	}
+	pthread_mutex_lock(&lock);
+	for (k = 0; k < WORKSHOP_KEPT; k++)
+	{
+		if (kept[k].asked && now - kept[k].asked < WORKSHOP_KEPT_US && !_stricmp(kept[k].level, level))
+		{
+			answer = kept[k];
+			pthread_mutex_unlock(&lock);
+			return &answer;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	memset(&made, 0, sizeof(made));
+	snprintf(made.level, sizeof(made.level), "%s", level);
+	if (workshop_browser_opted_out(id))
+		snprintf(made.why, sizeof(made.why), "Its author asked that it be played only in MCC.");
+	else if (!steam_workshop_item_folder(id, host, sizeof(host)))
+		snprintf(made.why, sizeof(made.why), "Workshop item %s is not installed.", id);
+	else if ((found = steam_workshop_item_map(id, stem, strlen(level) >= H2_WORKSHOP_LEVEL_LETTERS, host, sizeof(host))) != 1)
+		snprintf(made.why, sizeof(made.why), found ? "Workshop item %s has more than one map named %s." :
+			"Workshop item %s has no map named %s.", id, stem);
+	else if (snprintf(path, sizeof(path), "%sshared.map", HALO2_MODE_MAPS_PATH) >= (int)sizeof(path) ||
+		!h2_cache_file_is_mcc(path))
+	{
+		snprintf(made.why, sizeof(made.why), "Halo 2 Workshop maps play on Halo 2's MCC files.");
+	}
+	else
+	{
+		unsigned char header[H2_MAP_STORAGE_HEADER_SIZE];
+		long long size = -1;
+		FILE *file;
+
+		snprintf(made.folder, sizeof(made.folder), "%s", h2_workshop_level_folder(level));
+		snprintf(made.stem, sizeof(made.stem), "%s", level);
+		snprintf(path, sizeof(path), "%s%s.map", made.folder, made.stem);
+		if ((file = fopen(path, "rb")) != NULL)
+		{
+			if (fread(header, 1, sizeof(header), file) == sizeof(header) && fseek(file, 0, SEEK_END) == 0)
+				size = (long long)ftell(file);
+			fclose(file);
+		}
+		if (size < 0 || map_format_of_file(path) != _map_format_halo2_mcc)
+			snprintf(made.why, sizeof(made.why), "%s is not a Halo 2 MCC map.", stem);
+		else if (h2_map_storage(header, sizeof(header), (unsigned long long)size) == _h2_map_stored_none)
+			snprintf(made.why, sizeof(made.why), "%s is stored in a way this game can't read.", stem);
+		else
+			made.ok = TRUE;
+	}
+	if (!made.ok)
+		made.folder[0] = made.stem[0] = 0;
+	made.asked = now ? now : 1;
+	pthread_mutex_lock(&lock);
+	/* (each answer said once a run while it stays the same) */
+	for (k = 0; k < WORKSHOP_KEPT && (_stricmp(kept[k].level, level) || kept[k].ok != made.ok); k++)
+		;
+	if (k == WORKSHOP_KEPT)
+		platform_log("halo2: Workshop map %s: %s", level, made.ok ? "found in its item" : made.why);
+	for (k = 0; k < WORKSHOP_KEPT && _stricmp(kept[k].level, level); k++)
+		;
+	if (k == WORKSHOP_KEPT)
+		k = (long)(next++ % WORKSHOP_KEPT);
+	kept[k] = made;
+	answer = made;
+	pthread_mutex_unlock(&lock);
+	return &answer;
+#endif
+}
+
+/* (port) the file a level of this mode's is (path, its .map) and its stem:
+a stock or set map's in the mode's folder, or an MCC Workshop item's map in
+its item (halo2_mode_workshop_map). FALSE if the name is neither, or is a
+Workshop map that can't be played */
+static boolean halo2_mode_map_source(
+	char const *map_name,
+	char *path,
+	size_t size,
+	char const **stem);
+#endif
+
+#ifdef HALO_HALO2
 /* the map's file name in the mode's folder: the last part of a level's
 path (levels\test\zanzibar\zanzibar), less "@halo2" (the pack notation
 the menus' rows use); NULL for another pack's or family's map. The level
@@ -320,6 +463,17 @@ static char const *halo2_mode_file_name(
 		length = strlen(name);
 	else if (!_stricmp(at + 1, halo2_mode_game() == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID))
 		length = (size_t)(at - name);
+	/* (port: an MCC Workshop item's map, <file>@<item id>: its file's stem,
+	the level the mode makes; its folder is halo2_mode_map_source's) */
+	else if (halo2_mode_workshop_map(name))
+	{
+		struct halo2_mode_workshop const *workshop = halo2_mode_workshop_map(name);
+
+		if (!workshop->ok || strlen(workshop->stem) >= size)
+			return NULL;
+		snprintf(buffer, size, "%s", workshop->stem);
+		return buffer;
+	}
 	else
 		return NULL;
 	if (!length || length >= size)
@@ -327,6 +481,42 @@ static char const *halo2_mode_file_name(
 	memcpy(buffer, name, length);
 	buffer[length] = 0;
 	return buffer;
+}
+
+static boolean halo2_mode_map_source(
+	char const *map_name,
+	char *path,
+	size_t size,
+	char const **stem)
+{
+	static char file[64];
+	struct halo2_mode_workshop const *workshop;
+	char const *name;
+
+	if (stem)
+		*stem = NULL;
+	if (!map_name || !map_name[0])
+		return FALSE;
+	if ((workshop = halo2_mode_workshop_map(map_name)) != NULL)
+	{
+		if (!workshop->ok || snprintf(path, size, "%s%s.map", workshop->folder, workshop->stem) >= (int)size)
+			return FALSE;
+		if (stem)
+		{
+			snprintf(file, sizeof(file), "%s", workshop->stem);
+			*stem = file;
+		}
+		return TRUE;
+	}
+	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(path, size, "%s%s.map", halo2_mode_game() == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH, name) >=
+			(int)size)
+	{
+		return FALSE;
+	}
+	if (stem)
+		*stem = name;
+	return TRUE;
 }
 
 /* a cache header's name (0x20, 32 bytes) the map's as the game names it:
@@ -367,16 +557,21 @@ boolean halo2_mode_map_path(
 	long size)
 {
 #ifdef HALO_HALO2
-	char source[300], why[MAP_LOADER_WHY_SIZE], file[64];
+	char source[300], why[MAP_LOADER_WHY_SIZE], file[64], folder[300];
+	char const *stem;
 	short format;
 
-	char const *folder = halo2_mode_game() == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH;
-
-	if (!halo2_mode_active() || !(map_name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(source, sizeof(source), "%s%s.map", folder, map_name) >= (int)sizeof(source))
+	/* (the map's file: the mode's folder's, or an MCC Workshop item's,
+	halo2_mode_map_source; the folder its loader reads it and its shared
+	files from) */
+	if (!halo2_mode_active() || !halo2_mode_map_source(map_name, source, sizeof(source), &stem) || !stem ||
+		strlen(stem) >= sizeof(file))
 	{
 		return FALSE;
 	}
+	snprintf(file, sizeof(file), "%s", stem);
+	map_name = file;
+	snprintf(folder, sizeof(folder), "%.*s", (int)(strlen(source) - strlen(file) - 4), source);
 	format = map_format_of_file(source);
 	if (halo2_mode_game() == 3 ? (format != _map_format_halo3_mcc && format != _map_format_halo3_xbox360) :
 		(format != _map_format_halo2_mcc && format != _map_format_halo2_xbox))
@@ -878,8 +1073,9 @@ void halo2_mode_level_loaded(
 		}
 		return;
 	}
+	/* (installed: the level's own name asked, an MCC Workshop map's too) */
 	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		!halo2_mode_map_installed(name))
+		!halo2_mode_map_installed(map_name))
 	{
 		return;
 	}
@@ -1188,17 +1384,11 @@ boolean halo2_mode_map_installed(
 	char const *map_name)
 {
 #ifdef HALO_HALO2
-	char const *name;
-	char source[300], file[64];
+	char source[300];
 	short format;
 
-	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
+	if (!halo2_mode_active() || !halo2_mode_map_source(map_name, source, sizeof(source), NULL))
 		return FALSE;
-	if (snprintf(source, sizeof(source), "%s%s.map", halo3_mode_active() ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
-		name) >= (int)sizeof(source))
-	{
-		return FALSE;
-	}
 	format = map_format_of_file(source);
 	if (halo3_mode_active())
 		return halo3_mode_format_in_use(format);
@@ -1228,6 +1418,18 @@ boolean halo2_mode_refuses_map(
 	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
 	if (!_stricmp(name, "ui") || halo2_mode_map_installed(map_name))
 		return FALSE;
+	/* (an MCC Workshop map that can't be played: why, in one line) */
+	{
+		struct halo2_mode_workshop const *workshop = halo2_mode_workshop_map(map_name);
+
+		if (workshop && !workshop->ok)
+		{
+			error(_error_silent, "halo2: Workshop map %s refused: %s", map_name, workshop->why);
+			if (reason && reason_size > 0)
+				snprintf(reason, (size_t)reason_size, "%s", workshop->why);
+			return TRUE;
+		}
+	}
 	/* (Halo 3's, of the set of files not in use: said so) */
 	if (halo3_mode_active())
 	{
@@ -1276,10 +1478,17 @@ static boolean halo2_mode_custom_map_of(
 	struct mcc_custom_map *map)
 {
 	char source[300], path[1024], file[64];
-	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
+	char const *name;
 
-	if (!name || snprintf(source, sizeof(source), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
-		name) >= (int)sizeof(source))
+	/* (an MCC Workshop item's: its own file, halo2_mode_map_source) */
+	if (title == 2 && halo2_mode_workshop_map(map_name))
+	{
+		if (!halo2_mode_map_source(map_name, source, sizeof(source), NULL))
+			return FALSE;
+	}
+	else if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(source, sizeof(source), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
+			name) >= (int)sizeof(source))
 	{
 		return FALSE;
 	}
@@ -1406,8 +1615,15 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	struct map_loader_entry entry;
 	struct mcc_custom_map custom;
 
-	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
-		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
+		return FALSE;
+	/* (an MCC Workshop item's: its own file, halo2_mode_map_source) */
+	if (title == 2 && halo2_mode_workshop_map(map_name))
+	{
+		if (!halo2_mode_map_source(map_name, path, sizeof(path), NULL) || !map_loader_for_file(path, &entry))
+			return FALSE;
+	}
+	else if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		snprintf(path, sizeof(path), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
 			name) >= (int)sizeof(path) ||
 		!map_loader_for_file(path, &entry))
@@ -3392,11 +3608,10 @@ unsigned long halo2_mode_map_identity(
 	char const *name;
 	unsigned long kind, map_bits, shared_bits;
 
-	if (!halo2_mode_map_installed(map_name) || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(path, sizeof(path), "%s%s.map", folder, name) >= (int)sizeof(path))
-	{
+	(void)file;
+	/* (the map's own file: the mode's folder's, or an MCC Workshop item's) */
+	if (!halo2_mode_map_installed(map_name) || !halo2_mode_map_source(map_name, path, sizeof(path), &name) || !name)
 		return 0;
-	}
 	switch (map_format_of_file(path))
 	{
 	case _map_format_halo2_xbox: kind = IDENTITY_KIND_XBOX; break;
@@ -3406,7 +3621,18 @@ unsigned long halo2_mode_map_identity(
 	}
 	if (!(map_bits = identity_file_bits(path, IDENTITY_MAP_MASK)))
 		return 0;
-	snprintf(path, sizeof(path), "%sshared.map", folder);
+	/* (and the shared.map it plays with: an MCC Workshop item's own, when it
+	ships one, h2_resource_directory) */
+	if (h2_map_storage_workshop_folder(path))
+	{
+		char const *h2_resource_directory(char const *preferred, char const *file);
+		char map_folder[300];
+
+		snprintf(map_folder, sizeof(map_folder), "%.*s", (int)(strlen(path) - strlen(name) - 4), path);
+		snprintf(path, sizeof(path), "%sshared.map", h2_resource_directory(map_folder, "shared.map"));
+	}
+	else
+		snprintf(path, sizeof(path), "%sshared.map", folder);
 	/* (none: 0, as every copy without one has) */
 	shared_bits = identity_file_bits(path, IDENTITY_SHARED_MASK);
 	return kind << IDENTITY_KIND_SHIFT | map_bits << IDENTITY_MAP_SHIFT | shared_bits;
