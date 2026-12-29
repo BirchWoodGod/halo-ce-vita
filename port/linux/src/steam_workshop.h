@@ -53,7 +53,9 @@ struct steam_workshop_map
 struct steam_workshop_item_text
 {
 	char title[STEAM_WORKSHOP_TITLE_SIZE];
-	/* Engine is "Halo1" */
+	/* the game its Engine names (WORKSHOP_GAME_*, workshop_games.h; 0 for
+	another game's, as Halo2A's or Halo3ODST's), and whether that is Halo CE */
+	int game;
 	int halo1;
 	int has_campaign;
 	int map_count;
