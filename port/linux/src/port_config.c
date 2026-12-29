@@ -922,6 +922,10 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_console_gl,
 		"Show your ping at the top right in a network game, with \"Connection\n"
 		"problem\" when the host goes quiet. The host sees its slowest player's." },
+	{ "display.net_info", _config_boolean, "false", "HALO_NET_INFO", _environment_value,
+		_platform_all | _platform_console_gl,
+		"Show network info under the ping in a network game: the host's\n"
+		"updates lost, your game traffic up and down, and your NAT type." },
 	{ "display.show_quit_players", _config_boolean, "true", "HALO_SHOW_QUIT_PLAYERS", _environment_value,
 		_platform_all | _platform_xbox,
 		"Keep players who quit on the multiplayer scoreboard." },

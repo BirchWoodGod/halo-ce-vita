@@ -210,6 +210,7 @@ More settings with a row in the menus. The row is named first.
 | SCOREBOARD ICONS | `display.scoreboard_icons` | Platform logos and the Delta mark on the scoreboard (on by default). Off shows names and scores only. |
 | POWERUP TIMERS | `display.powerup_timers` | The seconds left on your camouflage, overshield and full spectrum vision. Off by default. |
 | PING METER | `display.ping_meter` | Your ping at the top right in a network game. Off by default. |
+| NET INFO | `display.net_info` | Under the ping in a network game: the host's updates lost, your game traffic up and down, and your NAT type. Off by default. |
 | HDR SETUP's rows | `display.hdr_tone_mapping`, `display.hdr_exposure`, `display.hdr_paper_white`, `display.hdr_peak`, `display.hdr_ui_nits` | TONE MAPPING (`"neutral"` by default), EXPOSURE, and for an HDR display HDR BRIGHTNESS, HDR PEAK and HUD BRIGHTNESS in nits (0, AUTO, asks the display). Desktop only. |
 | METAL HUD | `display.metal_hud` | Apple's Metal Performance HUD over the game, with the Metal renderer. Off by default. Mac only; read at start. |
 | RESOLUTION | `display.resolution`, `display.resolution_limit` | The fullscreen resolution on a computer (`"native"` by default). On Android, `resolution_limit` is how many lines the game draws (`"480"` by default). |
