@@ -11989,6 +11989,14 @@ boolean h3_campaign_net_group_entry(int which, unsigned char *entry)
 	return FALSE;
 }
 
+boolean h3_campaign_control_prompt(long unit_index, char *out, long size)
+{
+	(void)unit_index;
+	if (size > 0)
+		out[0] = 0;
+	return FALSE;
+}
+
 void h3_campaign_net_group_told(unsigned char const *entry)
 {
 	(void)entry;
