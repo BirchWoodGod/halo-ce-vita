@@ -17,6 +17,18 @@ Blocks carry a 16-byte header. Requests up to 64 KB come from power-of-two
 size classes with free lists; larger ones are rounded to 64 KB and reuse
 freed large blocks first fit. The game allocates mostly at start-up and map
 load, so this stays simple rather than clever.
+
+A console whose heap is a part of its window (HALO_WINDOW_TRANSLATED) has
+no range to spare: there a freed large block is joined with the freed large
+blocks beside it, goes back to the part never carved when it is the last,
+and a request takes the smallest freed block that holds it and leaves the
+rest of it free (XBOX_HEAP_JOINS_LARGE_BLOCKS). Without that a level's
+scratch of 5 MB, once freed, went whole to the next request of 70 KB, and
+a second level in the same run found no room. And when that heap is full
+all the same - blocks that stay, taken above a level's scratch, cut the
+freed room in two - a block comes from the lender, if the build has one
+(xbox_heap_set_lender: Halo 2 mode's heap, a chunk of this one with room
+to spare once a level is in), before the game is halted.
 */
 
 #include "platform.h"
@@ -35,6 +47,9 @@ as the heap grows: the console has no pages backed on first touch */
 #define XBOX_HEAP_END PLATFORM_CONTIGUOUS_BASE
 #define XBOX_HEAP_COMMIT_AS_USED
 #define HEAP_COMMIT_GRANULARITY 0x100000U
+/* its range is a few tens of MB that every level of a run shares: freed
+large blocks are joined and cut to size (the large blocks, below) */
+#define XBOX_HEAP_JOINS_LARGE_BLOCKS
 #else
 /* (above Custom Edition maps' tag cache and the room above it, platform.h) */
 #define XBOX_HEAP_BASE 0x42000000U
@@ -416,7 +431,111 @@ int xbox_heap_texture_cache_size_standard(void)
 }
 #endif
 
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+/* ---------- a console's lender: who gives a block, 16-byte aligned and
+inside the window, when the heap is full (take: NULL when it has none
+either), tells its blocks from the heap's (owns, asked at every free: no
+lock of its own), and takes them back */
+static struct xbox_heap_lender heap_lender;
+static size_t heap_lent_bytes;
+static unsigned int heap_lent_count;
+
+void xbox_heap_set_lender(struct xbox_heap_lender const *lender)
+{
+	pthread_mutex_lock(&heap_lock);
+	heap_lender = *lender;
+	pthread_mutex_unlock(&heap_lock);
+}
+
+/* ---------- the large blocks of a console's heap: the freed ones listed by
+address (the lock held in both) */
+
+/* a freed large block of capacity bytes or more: the smallest there is,
+cut to capacity when what is left over makes a large block of its own;
+NULL when none holds it */
+static struct heap_block *large_take(size_t capacity)
+{
+	struct free_node **link, **best = NULL;
+	struct heap_block *block;
+
+	for (link = &large_free; *link; link = &(*link)->next)
+	{
+		if (block_of(*link)->capacity >= capacity && (!best || block_of(*link)->capacity < block_of(*best)->capacity))
+			best = link;
+	}
+	if (!best)
+		return NULL;
+	block = block_of(*best);
+	if (block->capacity - capacity >= sizeof(*block) + 2 * LARGE_GRANULARITY)
+	{
+		struct heap_block *rest = (struct heap_block *)((unsigned char *)(block + 1) + capacity);
+		struct free_node *node = (struct free_node *)(rest + 1);
+
+		rest->capacity = block->capacity - capacity - sizeof(*rest);
+		rest->magic = HEAP_MAGIC;
+		rest->free = TRUE;
+		block->capacity = capacity;
+		/* (the rest takes the block's place in the list: the same place by address) */
+		node->next = (*best)->next;
+		*best = node;
+	}
+	else
+		*best = (*best)->next;
+	return block;
+}
+
+/* a large block freed: listed by its address, joined with the freed large
+block that ends where it starts and the one that starts where it ends; the
+last block of the carved part goes back to the part never carved */
+static void large_give(struct heap_block *block)
+{
+	struct free_node **link, *node = (struct free_node *)(block + 1);
+	struct heap_block *before = NULL;
+
+	for (link = &large_free; *link && *link < node; link = &(*link)->next)
+		before = block_of(*link);
+	node->next = *link;
+	*link = node;
+	if (node->next && (unsigned char *)(block + 1) + block->capacity == (unsigned char *)block_of(node->next))
+	{
+		struct heap_block *after = block_of(node->next);
+
+		block->capacity += sizeof(*after) + after->capacity;
+		node->next = node->next->next;
+		after->magic = 0;
+	}
+	if (before && (unsigned char *)(before + 1) + before->capacity == (unsigned char *)block)
+	{
+		before->capacity += sizeof(*block) + block->capacity;
+		((struct free_node *)(before + 1))->next = node->next;
+		block->magic = 0;
+		block = before;
+	}
+	if ((unsigned char *)(block + 1) + block->capacity == heap_next)
+	{
+		/* (the last of the list, by address) */
+		for (link = &large_free; *link != (struct free_node *)(block + 1); link = &(*link)->next)
+			;
+		*link = NULL;
+		block->magic = 0;
+		heap_next = (unsigned char *)block;
+	}
+}
+
+#endif
 static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker);
+
+#ifdef HALO_CONSOLE_WINDOW_LOW
+/* (debug, HALO_HEAP_LOG=n) the bytes from which a block is logged as it is taken and freed; 0: none */
+static long heap_log_from(void)
+{
+	static long log_from = -1;
+
+	if (log_from < 0)
+		log_from = getenv("HALO_HEAP_LOG") ? atol(getenv("HALO_HEAP_LOG")) * 1024 : 0;
+	return log_from;
+}
+#endif
 
 void *xbox_heap_allocate(size_t size, BOOL zero)
 {
@@ -429,6 +548,13 @@ void *xbox_heap_try_allocate(size_t size)
 {
 	return heap_allocate(size, FALSE, FALSE, __builtin_return_address(0));
 }
+
+/* (whether the carve halts a console whose heap is full: not while a lender may still answer) */
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+#define HEAP_HALTS(halt) ((halt) && !heap_lender.take)
+#else
+#define HEAP_HALTS(halt) (halt)
+#endif
 
 static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker)
 {
@@ -447,12 +573,16 @@ static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker)
 			}
 			else
 			{
-				block = carve((size_t)16 << index, halt);
+				block = carve((size_t)16 << index, HEAP_HALTS(halt));
 			}
 		}
 		else
 		{
 			size_t capacity = (size + LARGE_GRANULARITY - 1) & ~(size_t)(LARGE_GRANULARITY - 1);
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+
+			block = large_take(capacity);
+#else
 			struct free_node **link;
 
 			for (link = &large_free; *link; link = &(*link)->next)
@@ -464,13 +594,41 @@ static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker)
 					break;
 				}
 			}
+#endif
 			if (!block)
-				block = carve(capacity, halt);
+				block = carve(capacity, HEAP_HALTS(halt));
 		}
 	}
 	if (block)
 		block->free = FALSE;
 	pthread_mutex_unlock(&heap_lock);
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+	if (!block && halt && heap_lender.take)
+	{
+		void *lent = heap_lender.take(size ? size : 1);
+		static int told;
+
+		if (!lent)
+		{
+			platform_log("the Xbox heap is full and its lender has no room either: %u KB asked for, %u KB of %u KB used",
+				(unsigned int)(size >> 10), (unsigned int)(xbox_heap_used() >> 10),
+				(unsigned int)((size_t)(heap_end - (unsigned char *)xbox_pointer(heap_base)) >> 10));
+			abort();
+		}
+		pthread_mutex_lock(&heap_lock);
+		heap_lent_bytes += heap_lender.size(lent);
+		heap_lent_count++;
+		pthread_mutex_unlock(&heap_lock);
+		if (!told || (heap_log_from() > 0 && size >= (size_t)heap_log_from()))
+			platform_log("Xbox heap: %lu KB for %p at %p from the lender (the heap is full: %lu KB carved)%s",
+				(unsigned long)(size >> 10), asker, lent, (unsigned long)(xbox_heap_used() >> 10),
+				told ? "" : "; the later ones are not said");
+		told = 1;
+		if (zero)
+			memset(lent, 0, size);
+		return lent;
+	}
+#endif
 	if (!block)
 	{
 		if (halt)
@@ -479,15 +637,9 @@ static void *heap_allocate(size_t size, BOOL zero, BOOL halt, void *asker)
 	}
 #ifdef HALO_CONSOLE_WINDOW_LOW
 	/* (HALO_HEAP_LOG=n: each block of n KB or more, and who asked) */
-	{
-		static long log_from = -1;
-
-		if (log_from < 0)
-			log_from = getenv("HALO_HEAP_LOG") ? atol(getenv("HALO_HEAP_LOG")) * 1024 : 0;
-		if (log_from > 0 && size >= (size_t)log_from)
-			platform_log("Xbox heap: %lu KB for %p (%lu KB carved)", (unsigned long)(size >> 10), asker,
-				(unsigned long)((size_t)(heap_next - (unsigned char *)xbox_pointer(heap_base)) >> 10));
-	}
+	if (heap_log_from() > 0 && size >= (size_t)heap_log_from())
+		platform_log("Xbox heap: %lu KB for %p at %p (%lu KB carved)", (unsigned long)(size >> 10), asker, (void *)(block + 1),
+			(unsigned long)((size_t)(heap_next - (unsigned char *)xbox_pointer(heap_base)) >> 10));
 #endif
 	if (zero)
 		memset(block + 1, 0, size);
@@ -498,10 +650,22 @@ void xbox_heap_free(void *pointer)
 {
 	struct heap_block *block;
 	struct free_node *node = pointer;
+	size_t freed;
 	int index;
 
 	if (!pointer)
 		return;
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+	if (heap_lender.owns && heap_lender.owns(pointer))
+	{
+		pthread_mutex_lock(&heap_lock);
+		heap_lent_bytes -= heap_lender.size(pointer);
+		heap_lent_count--;
+		pthread_mutex_unlock(&heap_lock);
+		heap_lender.give(pointer);
+		return;
+	}
+#endif
 	block = block_of(pointer);
 	/* (checked under the lock: two threads freeing the same block would
 	both see it in use, and list it twice) */
@@ -513,6 +677,7 @@ void xbox_heap_free(void *pointer)
 		return;
 	}
 	index = small_class(block->capacity);
+	freed = (size_t)block->capacity;
 	block->free = TRUE;
 	if (index < SMALL_CLASS_COUNT && block->capacity == ((size_t)16 << index))
 	{
@@ -521,15 +686,160 @@ void xbox_heap_free(void *pointer)
 	}
 	else
 	{
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+		large_give(block);
+#else
 		node->next = large_free;
 		large_free = node;
+#endif
 	}
 	pthread_mutex_unlock(&heap_lock);
+#ifdef HALO_CONSOLE_WINDOW_LOW
+	if (heap_log_from() > 0 && freed >= (size_t)heap_log_from())
+		platform_log("Xbox heap: %lu KB freed at %p", (unsigned long)(freed >> 10), pointer);
+#else
+	(void)freed;
+#endif
 }
 
 size_t xbox_heap_capacity(void *pointer)
 {
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+	if (pointer && heap_lender.owns && heap_lender.owns(pointer))
+		return heap_lender.size(pointer);
+#endif
 	return pointer ? (size_t)block_of(pointer)->capacity : 0;
 }
+
+#ifdef HALO_CONSOLE_WINDOW_LOW
+/* (debug, HALO_HEAP_LEDGER=n) the heap's state in one line, for a ledger of
+what each level leaves behind: the bytes carved and the room never carved,
+the bytes in blocks in use, and the freed blocks waiting on the lists (the
+small classes' and the large ones, with the largest). detail 2: the freed
+large blocks one by one and the lines of the game that hold the most (a
+block the game's debug_malloc asked for names its file and line 16 bytes
+in, after GlobalAlloc's header). what: the moment, as the log names it */
+void xbox_heap_ledger(char const *what, int detail)
+{
+	enum { HOLDERS = 384, LISTED = 24, DEBUG_ALLOCATED = 0x2D2D2D3E };
+	struct debug_header
+	{
+		unsigned long signature;
+		void *next, *previous;
+		unsigned long size;
+		const char *file;
+		long line;
+	};
+	static struct
+	{
+		const char *file;
+		long line;
+		size_t bytes;
+		unsigned int count;
+	} holders[HOLDERS];
+	unsigned char *at, *base;
+	size_t used = 0, small_free_bytes = 0, large_free_bytes = 0, largest_free = 0, other = 0;
+	unsigned int used_count = 0, small_free_count = 0, large_free_count = 0, holder_count = 0, n, listed;
+
+	pthread_mutex_lock(&heap_lock);
+	if (!heap_next)
+	{
+		pthread_mutex_unlock(&heap_lock);
+		return;
+	}
+	base = xbox_pointer(heap_base);
+	if (detail >= 2)
+		memset(holders, 0, sizeof(holders));
+	for (at = base; at < heap_next; )
+	{
+		struct heap_block *block = (struct heap_block *)at;
+		size_t capacity = (size_t)block->capacity;
+
+		if (block->magic != HEAP_MAGIC)
+		{
+			platform_log("heap ledger (%s): a block without the heap's mark at %p: the walk ends", what, (void *)at);
+			break;
+		}
+		if (!block->free)
+		{
+			struct debug_header const *header = (struct debug_header const *)(at + sizeof(*block) + 16);
+
+			used += capacity;
+			used_count++;
+			if (detail >= 2)
+			{
+				const char *file = NULL;
+				long line = 0;
+
+				if (capacity >= 16 + sizeof(*header) && header->signature == DEBUG_ALLOCATED)
+				{
+					file = header->file;
+					line = header->line;
+				}
+				else
+					other += capacity;
+				for (n = 0; n < holder_count && (holders[n].file != file || holders[n].line != line); n++)
+					;
+				if (n < HOLDERS)
+				{
+					if (n == holder_count)
+					{
+						holders[n].file = file;
+						holders[n].line = line;
+						holder_count++;
+					}
+					holders[n].bytes += capacity;
+					holders[n].count++;
+				}
+			}
+		}
+		else if (small_class(capacity) < SMALL_CLASS_COUNT && capacity == ((size_t)16 << small_class(capacity)))
+		{
+			small_free_bytes += capacity;
+			small_free_count++;
+		}
+		else
+		{
+			large_free_bytes += capacity;
+			large_free_count++;
+			if (capacity > largest_free)
+				largest_free = capacity;
+			if (detail >= 2)
+				platform_log("heap ledger (%s): a freed block of %lu KB at 0x%08x", what, (unsigned long)(capacity >> 10),
+					(unsigned int)(heap_base + (size_t)(at - base)));
+		}
+		at += sizeof(*block) + capacity;
+	}
+	platform_log("heap ledger (%s): the game's heap: %lu KB carved of %lu KB (%lu KB never carved); in use %lu KB in %u "
+		"blocks; freed and waiting: %lu KB in %u large blocks (the largest %lu KB), %lu KB in %u small ones; from the "
+		"lender %lu KB in %u blocks", what,
+		(unsigned long)((size_t)(heap_next - base) >> 10), (unsigned long)((size_t)(heap_end - base) >> 10),
+		(unsigned long)((size_t)(heap_end - heap_next) >> 10), (unsigned long)(used >> 10), used_count,
+		(unsigned long)(large_free_bytes >> 10), large_free_count, (unsigned long)(largest_free >> 10),
+		(unsigned long)(small_free_bytes >> 10), small_free_count,
+#ifdef XBOX_HEAP_JOINS_LARGE_BLOCKS
+		(unsigned long)(heap_lent_bytes >> 10), heap_lent_count);
+#else
+		0UL, 0U);
+#endif
+	if (detail >= 2)
+	{
+		for (listed = 0; listed < LISTED; listed++)
+		{
+			unsigned int best = 0;
+
+			for (n = 1; n < holder_count; n++)
+				if (holders[n].bytes > holders[best].bytes)
+					best = n;
+			if (!holder_count || !holders[best].bytes)
+				break;
+			platform_log("heap ledger (%s): %lu KB in %u blocks for %s:%ld", what, (unsigned long)(holders[best].bytes >> 10),
+				holders[best].count, holders[best].file ? holders[best].file : "(not the game's malloc)", holders[best].line);
+			holders[best].bytes = 0;
+		}
+	}
+	pthread_mutex_unlock(&heap_lock);
+}
+#endif
 
 #endif /* HALO_64BIT */

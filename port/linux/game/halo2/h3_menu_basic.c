@@ -43,9 +43,7 @@ Xbox 360's is not in its build -, and with it:
   another version, or without the map it was made from) is listed dimmed with
   the port's reason, and is not chosen;
 - CAMPAIGN, a dimmed row with the port's words for a campaign none of whose
-  missions are on the console;
-- back from a game, the port starts the title again (console_game_restart):
-  its memory window is sized for one level's make.
+  missions are on the console.
 */
 
 #include "halo_console_features.h"
@@ -112,7 +110,6 @@ int launcher_restart_to_setup(void);
 int console_level_refused(int title, char const *level, char *why, unsigned long why_size);
 int console_level_without_map(int title, int index, char *level, unsigned long level_size, char *name, unsigned long name_size);
 char const *console_campaign_missing_words(void);
-int console_game_restart(void);
 #else
 #define BASIC_GAME_PICKER 0
 #endif
@@ -230,7 +227,6 @@ static struct
 	boolean maps_read;
 	boolean on;               /* shown this frame: this engine's main menu up, the front end wanted */
 	boolean declined;         /* B on the main screen: this engine's menus till the game is started again */
-	boolean played;           /* (a console's picker) a level has been up since the front end was last shown */
 	short screen;
 	short focus[NUMBER_OF_BASIC_SCREENS];
 	short game, map;
@@ -1378,20 +1374,13 @@ void h3_menu_basic_update(void)
 	short rows, input, scripted;
 
 	basic.on = h3_menu_basic_active() && main_menu_is_active() && game_in_progress();
-#if BASIC_GAME_PICKER
-	/* (a console whose memory window holds one level's make: back from a game, the port starts the title again
-	for the next - console_game_restart, halo_console_features.h; if it cannot, the front end as it is) */
-	if (h3_menu_basic_active() && !main_menu_is_active() && game_in_progress())
-		basic.played = TRUE;
-	if (basic.on && basic.played)
+#ifdef HALO_WINDOW_TRANSLATED
+	if (basic.on && !was_on)
 	{
-		basic.played = FALSE;
-		platform_log("h3 menu: basic: back from a game: the console starts Halo 3 again for the next one");
-		if (console_game_restart())
-		{
-			basic.on = FALSE;
-			return;
-		}
+		void h2_heap_ledger(char const *what);
+
+		/* (debug, HALO_HEAP_LEDGER: the memory at the front end - before the first level, and after each) */
+		h2_heap_ledger("Halo 3's front end shown");
 	}
 #endif
 	if (!basic.on)

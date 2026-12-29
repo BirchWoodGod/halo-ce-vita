@@ -402,6 +402,21 @@ leaves one already moved. */
 void *xbox_heap_allocate(size_t size, BOOL zero);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
+#ifdef HALO_WINDOW_TRANSLATED
+/* a console whose heap is a part of its window: who gives a block when the
+heap is full, before the game is halted (xbox_heap.c). take: size bytes,
+16-byte aligned, inside the window, or NULL; owns: whether a block is one
+of its own (asked at every free, so without a lock); size: a block's
+bytes; give: the block back */
+struct xbox_heap_lender
+{
+	void *(*take)(size_t size);
+	int (*owns)(void const *pointer);
+	size_t (*size)(void *pointer);
+	void (*give)(void *pointer);
+};
+void xbox_heap_set_lender(struct xbox_heap_lender const *lender);
+#endif
 
 /* debug.fixed_step (xbox_kernel.c): whether the performance counter moves a
 thirtieth of a second at each frame presented, and the present that moves

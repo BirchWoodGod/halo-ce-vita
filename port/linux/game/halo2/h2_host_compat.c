@@ -550,6 +550,15 @@ window */
 void *xbox_heap_try_allocate(size_t size);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
+/* (platform.h's, which this unit does not include) */
+struct xbox_heap_lender
+{
+	void *(*take)(size_t size);
+	int (*owns)(void const *pointer);
+	size_t (*size)(void *pointer);
+	void (*give)(void *pointer);
+};
+void xbox_heap_set_lender(struct xbox_heap_lender const *lender);
 
 enum
 {
@@ -1017,8 +1026,12 @@ void h2_heap_stage(char const *what)
 		(unsigned long)(scratch_peak >> 10), (unsigned long)(small >> 10), (unsigned long)(small_peak >> 10),
 		(unsigned long)(small_most >> 10), (unsigned long)(all_peak >> 10), (unsigned long)(all_most >> 10));
 	/* (HALO_HEAP_CENSUS_STAGE=text, with HALO_HEAP_LOG: the census at the stages whose names hold it) */
-	if (getenv("HALO_HEAP_CENSUS_STAGE") && strstr(what, getenv("HALO_HEAP_CENSUS_STAGE")))
-		h2_heap_census(what);
+	{
+		char const *census_stage = getenv("HALO_HEAP_CENSUS_STAGE");
+
+		if (census_stage && strstr(what, census_stage))
+			h2_heap_census(what);
+	}
 }
 
 static int h2_heap_in_window(void const *pointer)
@@ -1043,6 +1056,49 @@ static int h2_heap_owns(void const *pointer)
 	}
 	return 0;
 }
+
+/* ---------- the chunks lend to the game's own heap when it is full (xbox_heap.c's
+lender): the first chunk is most of the game's heap, and once a level is in
+most of the chunk is free, while the game's own load of the level - its
+culling's scratch of 5 MB - has what the chunk left it and no more. Before
+this the game halted there on the second level of a run */
+static void *h2_heap_take_from(size_t alignment, size_t size, int chunks_only);
+
+static void *h2_heap_lend_take(size_t size)
+{
+	return h2_heap_take_from(16, size, 1);
+}
+
+/* (no lock: a chunk's range is written once, before it is counted) */
+static int h2_heap_lend_owns(void const *pointer)
+{
+	int k, count = h2_heap_chunk_count;
+
+	for (k = 0; k < count; k++)
+	{
+		if ((unsigned char const *)pointer >= h2_heap_chunks[k] &&
+			(unsigned char const *)pointer < h2_heap_chunks[k] + h2_heap_chunk_sizes[k])
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static size_t h2_heap_lend_size(void *pointer)
+{
+	return tlsf_block_size(pointer);
+}
+
+static void h2_heap_lend_give(void *pointer)
+{
+	h2_heap_free(pointer);
+}
+
+static struct xbox_heap_lender const h2_heap_lender =
+{
+	h2_heap_lend_take, h2_heap_lend_owns, h2_heap_lend_size, h2_heap_lend_give
+};
 
 /* (the lock held) one more chunk */
 static int h2_heap_grow(void)
@@ -1086,6 +1142,8 @@ static int h2_heap_grow(void)
 	h2_heap_chunk_sizes[h2_heap_chunk_count++] = size;
 	platform_log("halo2: the heap has %d chunks of the game's heap, the last %lu MB (%lu KB in use)", h2_heap_chunk_count,
 		(unsigned long)(size >> 20), (unsigned long)(h2_heap_in_use >> 10));
+	if (h2_heap_chunk_count == 1)
+		xbox_heap_set_lender(&h2_heap_lender);
 	return 1;
 }
 
@@ -1395,6 +1453,99 @@ unsigned int h2_heap_address_for(void const *data, size_t size, void **copy)
 	}
 	memcpy(*copy, data, size);
 	return (unsigned int)(uintptr_t)*copy - xbox_address_space_base;
+}
+
+/* ---------- (debug, HALO_HEAP_LEDGER=n) what the memory is at a moment the
+log names - a menu shown, a level in, a level gone -, for a ledger of what
+each level leaves behind: this heap's chunks (in use, freed, the largest
+freed piece), its blocks outside the window, the game's own heap
+(xbox_heap.c) and the console's free memory. 2: the holders by line too */
+struct h2_heap_ledger_walk
+{
+	size_t used, free, largest;
+	unsigned int used_count, free_count;
+};
+
+static void h2_heap_ledger_block(void *pointer, size_t size, int used, void *user)
+{
+	struct h2_heap_ledger_walk *walk = user;
+
+	(void)pointer;
+	if (used)
+	{
+		walk->used += size;
+		walk->used_count++;
+	}
+	else
+	{
+		walk->free += size;
+		walk->free_count++;
+		if (size > walk->largest)
+			walk->largest = size;
+	}
+}
+
+int h2_heap_ledger_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_HEAP_LEDGER") ? atoi(getenv("HALO_HEAP_LEDGER")) : 0;
+	return on;
+}
+
+/* (detail: 1 the lines alone - the console's heartbeat asks so -, 0 as HALO_HEAP_LEDGER says) */
+void h2_heap_ledger_detail(char const *what, int detail)
+{
+	void xbox_heap_ledger(char const *what, int detail);
+	struct h2_heap_ledger_walk walk;
+	size_t outside = 0, scratch = 0;
+	unsigned int outside_count = 0, kept_count = 0;
+	int k;
+
+	if (!h2_heap_ledger_on())
+		return;
+	if (!detail)
+		detail = h2_heap_ledger_on();
+	memset(&walk, 0, sizeof(walk));
+	pthread_mutex_lock(&h2_heap_lock);
+	if (h2_heap_tlsf)
+	{
+		/* (the first chunk is the pool TLSF was made with; the later ones follow their own headers) */
+		tlsf_walk_pool(tlsf_get_pool(h2_heap_tlsf), h2_heap_ledger_block, &walk);
+		for (k = 1; k < h2_heap_chunk_count; k++)
+			tlsf_walk_pool(h2_heap_chunks[k], h2_heap_ledger_block, &walk);
+	}
+#ifdef HALO_VITA
+	outside = h2_heap_outside_in_use;
+	scratch = h2_heap_scratch.in_use;
+	for (k = 0; k < H2_HEAP_OUTSIDE_MAXIMUM; k++)
+		outside_count += h2_heap_outside[k].base != NULL;
+	for (k = 0; k < H2_HEAP_KEPT_MAXIMUM; k++)
+		kept_count += h2_heap_kept[k].base != NULL;
+#endif
+	platform_log("heap ledger (%s): the modes' heap: %d chunks; in use %lu KB in %u blocks; freed %lu KB in %u pieces (the "
+		"largest %lu KB); %lu KB in blocks of the game's heap's own; outside the window %lu KB in %u blocks, scratch %lu KB, "
+		"%u kept blocks", what, h2_heap_chunk_count, (unsigned long)(walk.used >> 10), walk.used_count,
+		(unsigned long)(walk.free >> 10), walk.free_count, (unsigned long)(walk.largest >> 10),
+		(unsigned long)(h2_heap_large_in_use >> 10), (unsigned long)(outside >> 10), outside_count,
+		(unsigned long)(scratch >> 10), kept_count);
+	pthread_mutex_unlock(&h2_heap_lock);
+	xbox_heap_ledger(what, detail);
+#ifdef HALO_VITA
+	{
+		void vita_host_memory_ledger(char const *what);
+
+		vita_host_memory_ledger(what);
+	}
+#endif
+	if (detail >= 3)
+		h2_heap_census(what);
+}
+
+void h2_heap_ledger(char const *what)
+{
+	h2_heap_ledger_detail(what, 0);
 }
 
 #else
