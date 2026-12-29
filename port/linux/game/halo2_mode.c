@@ -923,11 +923,9 @@ boolean halo2_mode_direct_header(
 		reads the header too, long before its load; the renderer makes the
 		level's listed pipelines then too) */
 		if (halo2_mode_level_loading)
-		{
 			game_loading_screen_h3_begin(name);
-			if (halo_gpu_level_loading)
-				halo_gpu_level_loading(name);
-		}
+		if (halo2_mode_level_loading && halo_gpu_level_loading)
+			halo_gpu_level_loading(name);
 		return TRUE;
 	}
 	if (!h2_level_direct_header(name, header))
