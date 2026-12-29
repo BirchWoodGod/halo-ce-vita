@@ -533,6 +533,20 @@ static boolean sw_laser_effect(long definition_index)
 	return name && !strncmp(name, "h2\\weapons\\h3_spartan_laser", strlen("h2\\weapons\\h3_spartan_laser")) && strstr(name, "detonation");
 }
 
+/* the object a Halo 3 laser's beam struck, and the update (NONE none):
+projectiles.c's line test, as the beam meets it */
+static long sw_laser_struck = NONE, sw_laser_struck_tick = NONE;
+
+void h3_spec_projectile_struck(long projectile_definition_index, long object_index)
+{
+	char const *name = projectile_definition_index != NONE ? tag_get_name(projectile_definition_index) : NULL;
+
+	if (!h3_spec_rules() || !name || strncmp(name, "h2\\weapons\\h3_spartan_laser", strlen("h2\\weapons\\h3_spartan_laser")))
+		return;
+	sw_laser_struck = object_index;
+	sw_laser_struck_tick = (long)game_time_get();
+}
+
 /* (damage.c area damage, an object in the area, before its damage: scale > 0)
 the multiplier on the effect's damage (1 none) */
 real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
@@ -557,8 +571,14 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 	target (55.4 an update). So a biped near the end takes the engine's own area damage (multiplier 1), one within
 	0.1 wu of it (scale 0.83 and more) the beam's 114; a vehicle the beam reaches is its target (measured).
 	An earlier fix that spared the shooter is withdrawn: the original game hurts him) */
-	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f)
+	/* (and the object the beam itself struck this update - Halo 3 passes the
+	struck object to its area damage: it is the beam's target wherever on it
+	the beam met it, as the beam's radius reaches its side) */
+	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f &&
+		!(object_index == sw_laser_struck && sw_laser_struck_tick == (long)game_time_get()))
+	{
 		multiplier = 1.0f;
+	}
 	/* (the next two updates: the same object, the same damage) */
 	for (k = 0; k < SW_LASER_MAXIMUM; k++)
 	{

@@ -3560,6 +3560,14 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 	if (trigger_count > 1 && w->second_barrel_index != NONE)
 	{
 		unsigned long second = triggers + sizeof(struct weapon_trigger_definition);
+		/* (a charged fire of several rounds - the laser's beam, five rounds of
+		0.04 battery -: one round of this engine's, released when the charge
+		is (h3_spec_weapons.c, which also deals the beam's five updates of
+		damage); its battery the five rounds' sum, 0.2 a fire, five fires a
+		battery as Halo 3's. Read as 0.04 a fire, the laser fired 25 times.
+		HALO_H3_LASER_FIRE_AGE=0: a round's, with the burst, as before) */
+		boolean one_fire = h3->charges && h3->shots[1] > 1 && w->rounds_loaded <= 0 &&
+			!(getenv("HALO_H3_LASER_FIRE_AGE") && !atoi(getenv("HALO_H3_LASER_FIRE_AGE")));
 
 		if (h3->charges)
 		{
@@ -3573,10 +3581,11 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 		if (w->heat[1] > 0.0f)
 			writef(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round)), h3->heat[1]);
 		if (w->rounds_loaded <= 0 && h3->age[1] > 0.0f)
-			writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)), h3->age[1]);
-		/* (its shots a fire - the laser's beam's five rounds at its rate -
-		a burst of this engine's, items/weapons.c, as the battle rifle's) */
-		if (h3->shots[1] > 1)
+			writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)),
+				one_fire ? h3->age[1] * (float)h3->shots[1] : h3->age[1]);
+		/* (its shots a fire a burst of this engine's, items/weapons.c, as the
+		battle rifle's) */
+		if (h3->shots[1] > 1 && !one_fire)
 		{
 			write32(region_at(r, second + offsetof(struct weapon_trigger_definition, port_burst_tag)), WEAPON_TRIGGER_BURST_TAG);
 			write16(region_at(r, second + offsetof(struct weapon_trigger_definition, burst_shots)), (unsigned short)h3->shots[1]);
@@ -3585,9 +3594,9 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 		if (h3->fires_nothing[1])
 			region_reference(r, second + offsetof(struct weapon_trigger_definition, projectile), 0, 0xFFFFFFFFUL);
 		if (getenv("HALO_H2_WEAPON_LOG") || getenv("HALO_H2_DEBUG"))
-			platform_log("h3 weapons: %s: second trigger: %scharging %.2f s, charged %.2f s, action %d, heat %.2f, age %.3f a round, %d rounds a fire",
+			platform_log("h3 weapons: %s: second trigger: %scharging %.2f s, charged %.2f s, action %d, heat %.2f, age %.3f a round, %d rounds a fire%s",
 				w->name, h3->charges ? "" : "no charge; ", h3->charging_time, h3->charged_time, (int)h3->overcharged_action, h3->heat[1],
-				h3->age[1], (int)(h3->shots[1] > 1 ? h3->shots[1] : 1));
+				h3->age[1], (int)(h3->shots[1] > 1 ? h3->shots[1] : 1), one_fire ? " (one round of their whole age)" : "");
 	}
 }
 
