@@ -2525,7 +2525,23 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		h3_spec_aim_falloff_note(w->name, h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 8),
 			h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x14));
 	}
-	w->movement_penalized = 0;
+	/* its movement penalties: when they count (0 always, 1 zoomed, 2 zoomed or reloading) and the share of the forward
+	and the sideways throttle they take - the carried turrets' and the missile pod's 0.4, none on the others. Values
+	that are no share are left out */
+	w->movement_penalized = h3_cache_read16(cache, address + H3W_WEAP_AUTOAIM + 0x30);
+	w->movement_penalty[0] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x34);
+	w->movement_penalty[1] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x38);
+	if (w->movement_penalized < 0 || w->movement_penalized > 2 || !(w->movement_penalty[0] >= 0.0f && w->movement_penalty[0] <= 1.0f) ||
+		!(w->movement_penalty[1] >= 0.0f && w->movement_penalty[1] <= 1.0f))
+	{
+		platform_log("h3 weapons: %s: movement penalty %d %g %g is no share of the throttle: none", w->name, (int)w->movement_penalized,
+			w->movement_penalty[0], w->movement_penalty[1]);
+		w->movement_penalized = 0;
+		w->movement_penalty[0] = w->movement_penalty[1] = 0.0f;
+	}
+	else if (w->movement_penalty[0] > 0.0f || w->movement_penalty[1] > 0.0f)
+		platform_log("h3 weapons: %s: movement penalty %.2f forward, %.2f sideways (mode %d)", w->name, w->movement_penalty[0],
+			w->movement_penalty[1], (int)w->movement_penalized);
 	w->ready_time = 0.0f;
 	w->ground_scale = 0.0f;
 	snprintf(h3->class_name, sizeof(h3->class_name), "%s", h3_cache_string(cache, h3_cache_read32(cache, address + H3W_WEAP_CLASS)));

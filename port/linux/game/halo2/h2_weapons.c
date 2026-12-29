@@ -9273,9 +9273,8 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 	/* (none read - a Halo 3 weapon's, h3_weapons.c -: the stand-in's kept) */
 	if (w->deviation >= 0.0f)
 		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.aim_assist_parameters.deviation_angle)), w->deviation);
-	/* (its movement penalties Halo 2's - none for any multiplayer weapon,
-	where the kit's rocket launcher's 0.25 stayed on the rocket launcher
-	and the Brute Shot) */
+	/* (its movement penalties its own game's, not the stand-in's: none for any Halo 2 multiplayer weapon, where the
+	kit's rocket launcher's 0.25 had stayed on the rocket launcher and the Brute Shot) */
 	if (getenv("HALO_H2_WEAPON_LOG"))
 		platform_log("h2 weapon fields: %s movement penalty %.2f %.2f -> %.2f %.2f (mode %d)", w->name,
 			readf(region_at(r, root + offsetof(struct weapon_definition, weapon.forward_movement_penalty))),
@@ -9283,6 +9282,9 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 			w->movement_penalty[0], w->movement_penalty[1], w->movement_penalized);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.forward_movement_penalty)), w->movement_penalty[0]);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.sideways_movement_penalty)), w->movement_penalty[1]);
+	/* (a Halo 3 weapon's: when its penalties count, its own too - the stand-in's stayed) */
+	if (w->h3)
+		write16(region_at(r, root + offsetof(struct weapon_definition, weapon.movement_penalty_mode)), (unsigned short)w->movement_penalized);
 	/* heat (Halo 2's plasma weapons) */
 	if (w->heat[1] > 0.0f)
 	{

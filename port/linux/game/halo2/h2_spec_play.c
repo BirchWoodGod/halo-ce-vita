@@ -1717,6 +1717,33 @@ boolean h2_spec_lowering_dropped(long weapon_index)
 	return TRUE;
 }
 
+/* a Halo 3 level's weapon in hand takes its share of its holder's throttle, forward and sideways, by its tag's rule
+(always; zoomed; zoomed or reloading - items/weapons.c's weapon_compute_movement_penalty, which nothing called):
+the carried turrets' and the missile pod's 0.4 of both, so a player carrying one runs at 0.6 of his speed. On foot
+only: a seat's throttle is its vehicle's. Halo 3 scales the throttle the same way, by one less the penalty, each
+way by its own. HALO_H3_WEAPON_MOVEMENT_PENALTY=0: none, as before */
+static void spec_h3_weapon_movement_penalty(long unit_index, struct player_action *action)
+{
+	real weapon_compute_movement_penalty(long weapon_index, boolean forward, boolean zoomed);
+	struct unit_datum *unit;
+	char const *setting;
+	long weapon_index;
+	boolean zoomed;
+
+	if (!h3_level_direct_loaded() || !(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index != NONE ||
+		unit->unit.current_weapon_index < 0 || unit->unit.current_weapon_index >= MAXIMUM_WEAPONS_PER_UNIT ||
+		(weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index]) == NONE || !object_try_and_get(weapon_index))
+	{
+		return;
+	}
+	setting = HALO_ENV_ONCE("HALO_H3_WEAPON_MOVEMENT_PENALTY");
+	if (setting && !atoi(setting))
+		return;
+	zoomed = action->desired_zoom_level != NONE;
+	action->throttle.i *= 1.0f - weapon_compute_movement_penalty(weapon_index, TRUE, zoomed);
+	action->throttle.j *= 1.0f - weapon_compute_movement_penalty(weapon_index, FALSE, zoomed);
+}
+
 /* (players.c, a player's action as the update queue gives it, before anything acts on it - the vehicle's
 seat, the pick-up, the reload the action button falls back to) */
 void h2_spec_player_action(long player_index, long unit_index, void *player_action)
@@ -1727,6 +1754,7 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 	unsigned long now_flags;
 	real now_trigger;
 
+	spec_h3_weapon_movement_penalty(unit_index, action);
 	/* (the energy sword's fire button swings it: h2_sword.c) */
 	h2_sword_player_action(unit_index, player_action);
 	/* (a Halo 3 level's melee asked while zoomed leaves the zoom: h3_spec_player.c) */
