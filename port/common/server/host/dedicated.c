@@ -84,6 +84,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #include "../../../linux/host/command_line.h"
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_conduct.h"
+#include "../../../linux/host/server_votes.h"
 #ifdef HALO_SERVER
 #include "../../../linux/host/combat_log.h"
 #include "../../../linux/host/server_combat.h"
@@ -1073,6 +1074,36 @@ static void initialize(
 				server_conduct_afk_minutes());
 		}
 	}
+#ifdef HALO_SERVER
+	/* the chat votes (server_votes.h): each kind off unless set */
+	{
+		int kinds = 0;
+
+		if (setting_flag("HALO_DEDICATED_VOTE_KICK", &settings, SERVER_SETTING_VOTE_KICK, FALSE))
+			kinds |= SERVER_VOTES_KICK;
+		if (setting_flag("HALO_DEDICATED_VOTE_SHUFFLE", &settings, SERVER_SETTING_VOTE_SHUFFLE, FALSE))
+			kinds |= SERVER_VOTES_SHUFFLE;
+		if (setting_flag("HALO_DEDICATED_VOTE_END_GAME", &settings, SERVER_SETTING_VOTE_END_GAME, FALSE))
+			kinds |= SERVER_VOTES_END_GAME;
+		server_votes_set_kinds(kinds);
+		server_votes_set_seconds((int)setting_number("HALO_DEDICATED_VOTE_SECONDS", &settings,
+			SERVER_SETTING_VOTE_SECONDS, server_votes_seconds()));
+		server_votes_set_percent((int)setting_number("HALO_DEDICATED_VOTE_PERCENT", &settings,
+			SERVER_SETTING_VOTE_PERCENT, server_votes_percent()));
+		server_votes_set_minimum_players((int)setting_number("HALO_DEDICATED_VOTE_MINIMUM_PLAYERS", &settings,
+			SERVER_SETTING_VOTE_MINIMUM_PLAYERS, server_votes_minimum_players()));
+		server_votes_set_cooldown((int)setting_number("HALO_DEDICATED_VOTE_COOLDOWN", &settings,
+			SERVER_SETTING_VOTE_COOLDOWN, server_votes_cooldown()));
+		server_votes_set_kick_ban_minutes((int)setting_number("HALO_DEDICATED_VOTE_KICK_BAN_MINUTES", &settings,
+			SERVER_SETTING_VOTE_KICK_BAN_MINUTES, server_votes_kick_ban_minutes()));
+		if (kinds)
+		{
+			error(_error_silent, "dedicated: chat votes on:%s%s%s, %d seconds, %d%% passes", (kinds & SERVER_VOTES_KICK) ?
+				" kick" : "", (kinds & SERVER_VOTES_SHUFFLE) ? " shuffle" : "", (kinds & SERVER_VOTES_END_GAME) ?
+				" end game" : "", server_votes_seconds(), server_votes_percent());
+		}
+	}
+#endif
 	/* Chupathingy maps' blacklist, before the first map is chosen: a map on
 	it is skipped (server_map_playable). The one kept from the last run is
 	read back at once; a fresh one is fetched in the background, waited for

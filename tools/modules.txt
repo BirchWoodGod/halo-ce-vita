@@ -254,6 +254,7 @@ port/common/server/host/server_moderation.c                         server      
 port/common/server/host/server_platform.c                           server            server-host
 port/common/server/host/server_reports.c                            server            director
 port/common/server/host/server_shared_bans.c                        server            director
+port/common/server/host/server_votes.c                              server            director
 port/common/server/host/server_windows.c                            server            server-host
 
 # port/common/ui/game
