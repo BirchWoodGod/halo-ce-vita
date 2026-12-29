@@ -31,6 +31,7 @@ Halo 3 mode alone (halo3_mode_active); none of it in the Vita / null builds.
 
 #include "cseries.h"
 #include "h3_net.h"
+#include "h3_coop.h"
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -46,6 +47,7 @@ boolean h3_net_join(long row) { (void)row; return FALSE; }
 boolean h3_net_join_invite(char const *invite, int open) { (void)invite; (void)open; return FALSE; }
 boolean h3_net_outside_join_take(void) { return FALSE; }
 long h3_net_players(struct h3_net_player *players, long maximum) { (void)players; (void)maximum; return 0; }
+short h3_net_lobby_most(boolean coop) { return coop ? H3_COOP_MAXIMUM_PLAYERS : H3_NET_LOBBY_MOST; }
 boolean h3_net_change_team(void) { return FALSE; }
 boolean h3_net_is_host(void) { return FALSE; }
 short h3_net_seconds_to_start(void) { return NONE; }
@@ -1244,6 +1246,18 @@ static struct network_game *lobby_game(void)
 	return network_game_client_get_game(client);
 }
 
+short h3_net_lobby_most(boolean coop)
+{
+	struct network_game const *game = lobby_game();
+	short most = H3_NET_LOBBY_MOST;
+
+	if (coop)
+		return H3_COOP_MAXIMUM_PLAYERS;
+	if (game && game->maximum_players > 0 && game->maximum_players < most)
+		most = (short)game->maximum_players;
+	return most;
+}
+
 long h3_net_players(struct h3_net_player *players, long maximum)
 {
 	struct network_game *game = lobby_game();
@@ -1280,13 +1294,13 @@ boolean h3_net_change_team(void)
 {
 	struct network_game *game = lobby_game();
 
-	struct h3_net_player players[16];
+	struct h3_net_player players[H3_NET_LOBBY_MOST];
 	long count, k;
 
 	if (!game || !game->variant.universal_variant.teams)
 		return FALSE;
 	/* (this machine's player to the team it is not on: NONE would be "the other team from the host's") */
-	count = h3_net_players(players, 16);
+	count = h3_net_players(players, NUMBEROF(players));
 	for (k = 0; k < count; k++)
 	{
 		if (players[k].local && !players[k].bot)
@@ -1759,8 +1773,8 @@ void h3_net_update(void)
 		}
 	}
 	{
-		struct h3_net_player players[16];
-		long count = h3_net_players(players, 16), k, said = count;
+		struct h3_net_player players[H3_NET_LOBBY_MOST];
+		long count = h3_net_players(players, NUMBEROF(players)), k, said = count;
 
 		/* (said again as the roster or a player's team changes: LB/RB seen in the log) */
 		for (k = 0; k < count; k++)
