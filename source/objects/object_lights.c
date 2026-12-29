@@ -973,6 +973,14 @@ long light_new(
 				|| definition->lens_flare.index != NONE);
 			light->cluster_reference = NONE;
 			light->parent_light_index = NONE;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+			/* port: no rasterizer light until a frame submits it. A tick
+			beside the render makes a light after the frame's lights were
+			gone through (lights_preprocess_scene), and an object lit by it
+			in that frame read the slot's old index: a light the frame never
+			submitted */
+			light->rasterizer_light_index = NONE;
+#endif
 			light_reconnect_to_map(light_index);
 			light->marker = lights_globals.marker - 1;
 		}
@@ -1002,6 +1010,10 @@ long light_new_unattached(
 		light->object_index = object_index;
 		light->intensity_scale = scale;
 		light->cluster_reference = NONE;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+		/* port: (as light_new) */
+		light->rasterizer_light_index = NONE;
+#endif
 		SET_FLAG(light->flags, _point_light_dynamic_bit, TRUE);
 		SET_FLAG(light->flags, _point_light_connects_to_map_bit, TRUE);
 		if (object_index == NONE)
@@ -3401,6 +3413,11 @@ void lights_prepare_for_object_dynamic(
 			long rasterizer_index =
 				light_get(lighting->point_light_indices[light_index])->rasterizer_light_index;
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+			/* (a tick beside the render: only a light this frame submitted) */
+			if (rasterizer_index >= rasterizer_lights.light_count)
+				rasterizer_index = NONE;
+#endif
 			if (rasterizer_index != NONE)
 				lighting->point_light_indices[kept++] = rasterizer_index;
 		}
