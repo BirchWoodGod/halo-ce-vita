@@ -92,7 +92,7 @@ As Halo's device_set_desired_position, a script's device_set_position of a contr
 that group follows); as Halo's control_toggle on a touch, the player's action button within H3D_CONTROL_REACH of a powered
 control toggles its group (type 0's rule: over a half -> 0, else 1; the control tag's type is not read, STAND-IN). 020's
 command-centre door (cave_a_door_command) opens only by its panel 020_01_c1a: the walker stood at it 25 s and was assisted.
-HALO_H3_CONTROLS=0: none, as before) */
+Each control's prompt is its tag's action string (h3_campaign_control_prompt). HALO_H3_CONTROLS=0: none, as before) */
 #define H3D_MAXIMUM_CONTROLS 256
 #define H3D_CONTROL_REACH 1.6f
 #define H3D_CONTROL_FRONT 0.05f
