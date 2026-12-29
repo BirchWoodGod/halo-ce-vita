@@ -31,6 +31,7 @@ Halo 3 mode alone (halo3_mode_active); none of it in the Vita / null builds.
 
 #include "cseries.h"
 #include "h3_net.h"
+#include "h3_coop.h"
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -46,6 +47,7 @@ boolean h3_net_join(long row) { (void)row; return FALSE; }
 boolean h3_net_join_invite(char const *invite, int open) { (void)invite; (void)open; return FALSE; }
 boolean h3_net_outside_join_take(void) { return FALSE; }
 long h3_net_players(struct h3_net_player *players, long maximum) { (void)players; (void)maximum; return 0; }
+short h3_net_lobby_most(boolean coop) { return coop ? H3_COOP_MAXIMUM_PLAYERS : H3_NET_LOBBY_MOST; }
 boolean h3_net_change_team(void) { return FALSE; }
 boolean h3_net_is_host(void) { return FALSE; }
 short h3_net_seconds_to_start(void) { return NONE; }
@@ -1230,6 +1232,18 @@ static struct network_game *lobby_game(void)
 	if ((h3n.mode != H3_NET_LOCAL && h3n.mode != H3_NET_SYSTEM_LINK && h3n.mode != H3_NET_JOINED) || !client)
 		return NULL;
 	return network_game_client_get_game(client);
+}
+
+short h3_net_lobby_most(boolean coop)
+{
+	struct network_game const *game = lobby_game();
+	short most = H3_NET_LOBBY_MOST;
+
+	if (coop)
+		return H3_COOP_MAXIMUM_PLAYERS;
+	if (game && game->maximum_players > 0 && game->maximum_players < most)
+		most = (short)game->maximum_players;
+	return most;
 }
 
 long h3_net_players(struct h3_net_player *players, long maximum)
