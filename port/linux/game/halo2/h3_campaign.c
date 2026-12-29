@@ -2422,9 +2422,9 @@ static void perspective_skip_update(void)
 
 static void h3cin_update(void)
 {
-	perspective_skip_update();
 	struct h3cin_scene const *scene = NULL;
 
+	perspective_skip_update();
 	if (h3cin.playing == NONE)
 		return;
 	h3cin.frame = h3s.clock - h3cin.started;
@@ -2553,8 +2553,8 @@ static void h3cin_update(void)
 	}
 }
 
-/* (camera_scripting.c, the scripted camera each frame) the cinematic's
-camera: its shot's frame from its anchor's place and facing */
+/* (h2_cinematics.c's camera hook, the scripted camera each frame) the
+cinematic's camera: its shot's frame from its anchor's place and facing */
 boolean h3_cinematics_camera_frame(real_point3d *position, real_vector3d *forward, real_vector3d *up, real *field_of_view)
 {
 	struct h3cin_scene const *scene = NULL;
