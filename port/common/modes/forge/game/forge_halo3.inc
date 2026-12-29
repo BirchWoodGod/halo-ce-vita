@@ -4,7 +4,8 @@ map (Halo 3 mode, forge_maps' halo3 entries) the palette is the map's own -
 its Map Variant palettes' vehicles, weapons, equipment, scenery and
 teleporters, by Halo 3's display names (h3_forge.h, kept as the level was
 made) -, not every tag of the level (the made level carries the kit's
-Halo CE stand-ins and its own instanced geometry as objects), and the budget
+Halo CE stand-ins and its own instanced geometry as objects, which the
+crosshair passes: forge_halo3_level_geometry), and the budget
 is Halo 3's as well: each kind's most a variant holds ("No more Fusion Coils:
 the map allows 4") and the money of the map's Sandbox Budget, at each kind's
 price. The object count (game.forge_objects) still holds.
