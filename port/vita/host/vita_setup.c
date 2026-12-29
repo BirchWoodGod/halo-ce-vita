@@ -820,12 +820,20 @@ asked nothing, as before. */
 static const char *const game_words[SETUP_PICK_GAMES] = { "halo", "halo2", "halo3" };
 static const char *const game_programs[SETUP_PICK_GAMES] = { "eboot.bin", "halo2.bin", "halo3.bin" };
 
+/* an unattended run (HALO_SETUP_ONLY_OWN=1 without HALO_SETUP_FIRST=1): read
+once, as the games' lists ask every frame */
 static int quiet_run(void)
 {
-	const char *only_own = getenv("HALO_SETUP_ONLY_OWN");
-	const char *forced = getenv("HALO_SETUP_FIRST");
+	static int quiet = -1;
 
-	return only_own && *only_own == '1' && !(forced && *forced == '1');
+	if (quiet < 0)
+	{
+		const char *only_own = getenv("HALO_SETUP_ONLY_OWN");
+		const char *forced = getenv("HALO_SETUP_FIRST");
+
+		quiet = only_own && *only_own == '1' && !(forced && *forced == '1');
+	}
+	return quiet;
 }
 
 static int game_program(int game, char *path, int size);
