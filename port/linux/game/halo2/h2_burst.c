@@ -54,6 +54,8 @@ shot count modulo the markers found). The marker last fired is kept in bits
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
+boolean h3_level_direct_loaded(void);
+
 enum
 {
 	H2_BURST_LEFT_SHIFT = 16,
@@ -482,7 +484,6 @@ where the heat loss a second made it 1.1.
 HALO_H2_OVERHEAT_LOSS_OLD=1: always the heat loss a second */
 H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
 {
-	boolean h3_level_direct_loaded(void);
 	real h2_weapon_overheated_heat_loss(long definition_index);
 	struct weapon_datum *weapon;
 	struct h2_weapon_fields const *fields;
@@ -511,7 +512,6 @@ HALO_H2_STAGGER_FIRE=0: as before) */
 H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count)
 {
 	boolean h2_rules_level(void);
-	boolean h3_level_direct_loaded(void);
 	struct weapon_datum *weapon;
 	struct unit_datum *owner;
 	struct weapon_trigger *trigger;
