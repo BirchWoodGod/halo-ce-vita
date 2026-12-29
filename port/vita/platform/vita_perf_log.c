@@ -248,16 +248,20 @@ static void perf_report(void)
 	n = perf_add(line, n, (int)sizeof(line), _halo_perf_hud_interface, _halo_perf_hud_widgets, per_frame);
 	vita_host_log(line);
 	vita_perf_log_layer(per_frame);
-	if (perf_calls(_halo_perf_probe_0) + perf_calls(_halo_perf_probe_1) + perf_calls(_halo_perf_probe_2) + perf_calls(_halo_perf_probe_3) +
-		perf_calls(_halo_perf_probe_4) + perf_calls(_halo_perf_probe_5) + perf_calls(_halo_perf_probe_6) + perf_calls(_halo_perf_probe_7))
 	{
+		unsigned long probe_calls = 0;
 		int probe;
 
-		n = snprintf(line, sizeof(line), "perf probes (ms/frame, calls a frame):");
 		for (probe = _halo_perf_probe_0; probe <= _halo_perf_probe_7; probe++)
-			n += snprintf(line + n, sizeof(line) - (size_t)n, " | %s %.2f %.1f", perf_phase_names[probe], perf_total(probe) * per_frame,
-				(double)perf_calls(probe) * per_frame);
-		vita_host_log(line);
+			probe_calls += perf_calls(probe);
+		if (probe_calls)
+		{
+			n = snprintf(line, sizeof(line), "perf probes (ms/frame, calls a frame):");
+			for (probe = _halo_perf_probe_0; probe <= _halo_perf_probe_7; probe++)
+				n += snprintf(line + n, sizeof(line) - (size_t)n, " | %s %.2f %.1f", perf_phase_names[probe], perf_total(probe) * per_frame,
+					(double)perf_calls(probe) * per_frame);
+			vita_host_log(line);
+		}
 	}
 	{
 		/* (host/vita_getenv.c) the settings' lookups since the last line, both threads' */
