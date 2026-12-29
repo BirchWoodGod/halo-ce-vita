@@ -5094,7 +5094,14 @@ static struct h3m_picture const *layout_picture(void)
 				for (y = 0; y < h2; y++)
 				{
 					for (x = 0; x < w2; x++)
-						memcpy(rgba + 4 * (y * w2 + x), rgba + 4 * ((size_t)(y * step) * (size_t)w + (size_t)(x * step)), 4);
+					{
+						/* (byte by byte: the first pixel's place is its own, and this unit's memcpy halts on a copy
+						over itself) */
+						unsigned char const *from = rgba + 4 * ((size_t)(y * step) * (size_t)w + (size_t)(x * step));
+						unsigned char *to = rgba + 4 * (y * w2 + x);
+
+						to[0] = from[0], to[1] = from[1], to[2] = from[2], to[3] = from[3];
+					}
 				}
 				w = w2, h = h2;
 			}
