@@ -11,7 +11,7 @@ leader searches for the whole squad; the matchmaking screen shows its
 stage (searching, then the game) and B leaves matchmaking. Here:
 
 - A playlist's row says this copy's level in it (Level 12), when the
-  site's Halo 2 playlists carry one (levels: h2_level_rules.h).
+  ratings service has one (levels: h2_level_rules.h).
 - The beta's XBOX LIVE (AVAILABLE GAMES) has a QUICK MATCH row for the
   same dialog, before FRIENDS, on a site with Halo 2 matchmaking.
 - The playlists are the site's Halo 2 ones (/v1/match?title=halo2: each

@@ -4512,7 +4512,31 @@ static struct
 	int polling;
 	unsigned long poll_time;
 	int logged_state;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1 };
+	/* (another title's copy, linked) this copy's level in each playlist, as
+	the ratings service last said (GET /v2/ratings/players/<account>), put
+	on the playlists each time they are kept; a site without the service
+	(404) isn't asked again this session */
+	int level_count;
+	char level_playlists[SOCIAL_MATCH_PLAYLISTS * 2][SOCIAL_MATCH_ID_SIZE];
+	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
+	int ratings_absent;
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, { "" }, { 0 }, 0 };
+
+/* (under the lock) the levels heard put on a set of playlists */
+static void match_levels_apply(struct social_match *match)
+{
+	int index, k;
+
+	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		match->playlists[index].level = 0;
+		for (k = 0; k < matchmaking.level_count; k++)
+		{
+			if (!strcmp(matchmaking.level_playlists[k], match->playlists[index].id))
+				match->playlists[index].level = matchmaking.levels[k];
+		}
+	}
+}
 
 static const char *match_state_word(int state)
 {
@@ -4582,8 +4606,56 @@ static void match_keep(const struct social_match *read)
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
 	}
+	match_levels_apply(&kept);
 	matchmaking.match = kept;
 	matchmaking.serial++;
+}
+
+/* (another title's copy, linked, after its playlists are listed) this
+copy's levels from the ratings service: GET /v2/ratings/players/<account>,
+the account the device certificate is for, a public read (a hidden record
+answers no levels to a read with no sign-in: none shown). Halo 1's copy
+doesn't ask: its asks stay as they were */
+static void update_match_levels(char *response, const char *title)
+{
+#ifdef HALO_DELTA_IDENTITY
+	unsigned char certificate[IDENTITY_DEVICE_MOST], issuer[IDENTITY_ISSUER_SIZE];
+	struct identity_device device;
+	char path[96], url[512], error[256];
+	char playlists[SOCIAL_MATCH_PLAYLISTS * 2][SOCIAL_MATCH_ID_SIZE];
+	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
+	int certificate_size = 0, status, count, k;
+
+	if (!browser_identity_card(NULL, certificate, &certificate_size, issuer, &device))
+		return;
+	memcpy(path, "/v2/ratings/players/", 20);
+	for (k = 0; k < IDENTITY_ID_SIZE; k++)
+		snprintf(path + 20 + 2 * k, sizeof(path) - 20 - 2 * k, "%02x", device.account[k]);
+	server_url(path, url, sizeof(url));
+	response[0] = 0;
+	status = posix_browser_request(url, NULL, NULL, response, SOCIAL_RESPONSE, error, sizeof(error));
+	count = status == 200 ? delta_profile_parse_ratings(response, title, playlists, levels,
+		SOCIAL_MATCH_PLAYLISTS * 2) : -1;
+	pthread_mutex_lock(&browser_lock);
+	if (status == 404 || status == 501)
+		matchmaking.ratings_absent = 1;
+	if (count >= 0)
+	{
+		matchmaking.level_count = count;
+		memcpy(matchmaking.level_playlists, playlists, sizeof(playlists));
+		memcpy(matchmaking.levels, levels, sizeof(levels));
+		match_levels_apply(&matchmaking.match);
+		matchmaking.serial++;
+	}
+	pthread_mutex_unlock(&browser_lock);
+	if (count >= 0)
+		platform_log("Matchmaking: levels in %d playlist%s", count, count == 1 ? "" : "s");
+	else if (status == 404 || status == 501)
+		platform_log("Matchmaking: no ranks on this site (%d); not asked again", status);
+#else
+	(void)response;
+	(void)title;
+#endif
 }
 
 static void update_match(void)
@@ -4653,6 +4725,8 @@ static void update_match(void)
 			matchmaking.serial++;
 		}
 		pthread_mutex_unlock(&browser_lock);
+		if (parsed && title && linked && !matchmaking.ratings_absent)
+			update_match_levels(response, title);
 		return;
 	}
 	if (polling)

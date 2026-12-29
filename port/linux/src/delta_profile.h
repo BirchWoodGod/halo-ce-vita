@@ -259,6 +259,12 @@ int delta_profile_parse_party(const char *text, struct social_state *state);
 /* /v1/match's answer (a GET's playlists, or a POST's state too) into
 match: 1, or 0 when it is not one */
 int delta_profile_parse_match(const char *text, struct social_match *match);
+/* GET /v2/ratings/players/{account_id}'s answer read ({"items": [{"title",
+"playlist", "level", ...}], ...}): each of the title's playlists with a
+level (1 to 50 as shown), up to most; the count, or -1 when it isn't that
+shape (a hidden record's empty items: 0) */
+int delta_profile_parse_ratings(const char *text, const char *title, char playlists[][SOCIAL_MATCH_ID_SIZE], int *levels,
+	int most);
 /* a string member of an answer's top ({"error", "reason"}: "reason") into
 text ("" for none) */
 void delta_profile_parse_text(const char *answer, const char *name, char *text, int size);

@@ -4,7 +4,7 @@ DELTA_PLAYLISTS.C
 Service 8, playlists (delta_playlists.h): the site's FIND GAME playlists
 and a dedicated server's own, read through the backend. Service 10's
 first part (delta_ratings.h) reads the same playlists: this copy's own
-Halo 2 level in each, as the site says it.
+Halo 2 level in each, as the ratings service says it.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -93,7 +93,8 @@ int delta_playlists_search(int title, const char *playlist, int players)
 	return DELTA_SERVICE_NOT_YET;
 }
 
-/* ---------- ratings (delta_ratings.h) */
+/* ---------- ratings (delta_ratings.h): the levels browser.c read from
+the ratings service, on the playlists */
 
 /* the site's playlists for this copy's title (NULL: none heard, or another
 title's asked for) */
