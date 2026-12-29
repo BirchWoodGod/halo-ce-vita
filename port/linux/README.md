@@ -40,7 +40,13 @@ To build:
   not need it: its own system root has one. Players need no 32-bit C++
   library either way.
 
-To start the game:
+To start the release (64-bit): glibc 2.31 or later (Debian 11, Ubuntu
+20.04, Fedora 32 and later), and the 64-bit OpenGL or Vulkan driver,
+PipeWire or PulseAudio, and X11 or Wayland libraries every desktop has. The
+zip and the AppImage bring their own SDL 3. The 32-bit packages below are
+only for building `ninja linux`, which is not released from 0.9.3a.
+
+#### 32-bit build (not released)
 
 - glibc 2.31 or later (32-bit), for the builds from GitHub Actions, which
   are built against glibc 2.31. They should start on Debian 11, Ubuntu
@@ -154,8 +160,9 @@ sound libraries to start. An SDL3 built by hand is found through
 against Debian 11's 64-bit glibc 2.31 and brings its own SDL3, as the 32-bit
 portable build does (refer to "Portable build"). It is not
 optimised with a profile (the committed profiles are the 32-bit build's).
-Its releases are their own download, `chupathingyce-linux64-release.zip`,
-which its self-updater asks for. It plays Halo PC's maps (`assets_halo/ce/`,
+Releases have it as `Chupathingy-<version>-Linux-x86_64.zip` and
+`Chupathingy-<version>-Linux-x86_64.AppImage`. The updater finds its file in
+the release's signed list, not by its name. It plays Halo PC's maps (`assets_halo/ce/`,
 `assets_halo/md/`, `assets_halo/pc/`) and plays with the 32-bit builds and the other ports over the
 network, and it is a dedicated server too (`server/README.md`).
 
@@ -164,7 +171,8 @@ network, and it is a dedicated server too (`server/README.md`).
 Enter `build/linux/chupathingy`. The small `halo` script beside it starts
 `chupathingy`, for shortcuts and scripts made before the rename in 0.9.0.
 
-On a Steam Deck, use the AppImage (`chupathingyce-linux64-release.AppImage`).
+On a Steam Deck, use the AppImage (`Chupathingy-<version>-Linux-x86_64.AppImage`),
+or the Steam Deck test build (`Chupathingy-<version>-SteamDeck.zip`).
 The steps are in [docs/install.md](../../docs/install.md#steam-deck).
 
 The game data is the folder that contains `assets_halo/maps`, from an Xbox disc image
@@ -1182,7 +1190,7 @@ the list gives for this platform and examines its size and SHA-256 against
 the list. A release from before version 0.8.0 has no list. For such a
 release, the game examines the signature of the zip (`<zip>.sig`).
 
-The AppImage (`chupathingyce-linux64-release.AppImage`) updates as one
+The AppImage (`Chupathingy-<version>-Linux-x86_64.AppImage`) updates as one
 file. The game downloads the new AppImage that the signed list names, checks
 its size and SHA-256, and puts it in place of the AppImage it runs from,
 with the same file name, so a renamed AppImage or a menu shortcut to it keeps

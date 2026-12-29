@@ -58,7 +58,7 @@ You need your own copy of each game. Chupathingy never includes or downloads Mic
 - **Halo 3: ODST (Alpha)**, Campaign and Firefight, offline, with two players on one screen.
 - **Halo: Combat Evolved**, the Xbox game: the campaign, co-op and every multiplayer map from your disc. It plays like the original, and every extra is a setting.
 - **Halo PC, Custom Edition and HaloMD maps**, beside the Xbox maps.
-- **MCC Workshop maps** and campaigns for Halo CE and Halo 2, and Halo 3 Workshop maps, from your Halo: The Master Chief Collection on Steam.
+- **MCC Workshop** maps and campaigns for Halo CE, and Workshop maps for Halo 2 and Halo 3, from your Halo: The Master Chief Collection on Steam.
 - **Halo CE+ Xbox**, VKMT's map pack, with its own menus.
 - **SPV3**, the SPV3 team's campaign mod.
 - **Stubbs the Zombie (Beta)**, all twelve levels, with two players on one screen if you like.
