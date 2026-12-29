@@ -1315,6 +1315,7 @@ static void forge_spawn_remove(struct forge_spawn *spawn);
 /* (forge_halo3.inc: Halo 3 Forge's palette and budget) */
 static boolean forge_halo3_palette_build(void);
 static boolean forge_halo3_built(void);
+static boolean forge_halo3_level_geometry(long object_index);
 static boolean forge_halo3_room(long tag_index, boolean quiet);
 static boolean forge_halo3_budget_words(char *words, int size);
 static boolean forge_halo3_item_words(long tag_index, char *words, int size);
@@ -2793,7 +2794,8 @@ static long forge_object_under_crosshair_at(
 		{
 			long hit = object_get_ultimate_parent(collision.object_index);
 
-			if (!forge_object_is_players(hit) && hit != forge_globals.held_object_index)
+			/* (a Halo 3 level's instanced geometry, made as objects, is the level's, as its structure is) */
+			if (!forge_object_is_players(hit) && hit != forge_globals.held_object_index && !forge_halo3_level_geometry(hit))
 				nearest_index = hit;
 		}
 	}
