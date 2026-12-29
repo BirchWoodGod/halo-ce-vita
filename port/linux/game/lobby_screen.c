@@ -3782,3 +3782,18 @@ void lobby_screen_render(void)
 }
 
 #endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_MPBOTS_PLAYLIST)
+/* (mpbots_playlist.inc's) the bots' playlist's next game: START GAME
+pressed for the players, and whether the countdown is let run (the players'
+CANCEL START stops the playlist) */
+void lobby_screen_playlist_start(void)
+{
+	if (!lobby.started)
+		start_game(TRUE);
+}
+
+boolean lobby_screen_playlist_started(void)
+{
+	return lobby.started;
+}
+#endif

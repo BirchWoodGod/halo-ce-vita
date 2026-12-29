@@ -21,6 +21,17 @@ where there is no setup screen to hold it: Android's (launcher.h) */
 #define SETTINGS_ALL_IN_GUIDE 1
 #endif
 
+/* (settings_rows.c) the bots' playlist's row and key, for the builds that
+have it (HALO_MPBOTS_PLAYLIST: port/linux/game/mpbots_playlist.inc), after
+BOT ROUTES */
+#ifdef HALO_MPBOTS_PLAYLIST
+#define SETTINGS_ROWS_MPBOTS_PLAYLIST { _in_network | _in_guide, "BOT PLAYLIST", "mpbots.playlist", _kind_words, NULL, NULL, 0, 0 },
+#define SETTINGS_LINES_MPBOTS_PLAYLIST "mpbots.playlist",
+#else
+#define SETTINGS_ROWS_MPBOTS_PLAYLIST
+#define SETTINGS_LINES_MPBOTS_PLAYLIST
+#endif
+
 /* where a row shows: the setup screen's tabs, and the Guide's SETTINGS */
 enum
 {

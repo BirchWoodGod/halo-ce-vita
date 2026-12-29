@@ -334,7 +334,7 @@ void mpbots_lobby_update(void)
 	long human_team, people, bots, wanted, bot_index;
 	boolean teams, ingame;
 	word state;
-
+	MPBOTS_PLAYLIST_UPDATE();
 	if (server != mpbots_lobby.server)
 	{
 		/* (a new game: no bot of the old one is in it) */
@@ -446,4 +446,7 @@ void mpbots_lobby_update(void)
 	}
 }
 
+#endif
+#if HALO_MPBOTS && defined(HALO_MPBOTS_PLAYLIST)
+#include "mpbots_playlist.inc"
 #endif

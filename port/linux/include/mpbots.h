@@ -76,4 +76,15 @@ game hosted): a dedicated server's game list and director count people
 without them (browser.c, dedicated.c) */
 long mpbots_lobby_bot_players(void);
 
+/* (mpbots_playlist.inc, builds with HALO_MPBOTS_PLAYLIST: the Vita's Halo
+CE program) a local game with bots goes on to its next map and game type by
+itself after the scores (mpbots.playlist); every frame, from
+mpbots_lobby_update */
+#ifdef HALO_MPBOTS_PLAYLIST
+void mpbots_playlist_update(void);
+#define MPBOTS_PLAYLIST_UPDATE() mpbots_playlist_update()
+#else
+#define MPBOTS_PLAYLIST_UPDATE() ((void)0)
+#endif
+
 #endif

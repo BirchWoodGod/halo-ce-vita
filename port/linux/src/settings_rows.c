@@ -486,7 +486,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_network | _in_guide, "BOT SKILL", "mpbots.skill", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT TEAMS", "mpbots.teams", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT VEHICLES", "mpbots.vehicles", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_network | _in_guide, "BOT ROUTES", "mpbots.routes", _kind_words, NULL, NULL, 0, 0 },
+	{ _in_network | _in_guide, "BOT ROUTES", "mpbots.routes", _kind_words, NULL, NULL, 0, 0 }, SETTINGS_ROWS_MPBOTS_PLAYLIST
 #endif
 	/* (the Guide's own, then the one it shares with Network) */
 #ifndef HALO_CONSOLE_HANDHELD_BUTTONS
@@ -1094,7 +1094,7 @@ static const char *const game_lines[] =
 	"game.mcc_campaigns",
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c) */
-	"#BOTS", "mpbots.count", "mpbots.public", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
+	"#BOTS", "mpbots.count", "mpbots.public", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes", SETTINGS_LINES_MPBOTS_PLAYLIST
 #endif
 	NULL
 };
