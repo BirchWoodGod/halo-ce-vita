@@ -134,6 +134,9 @@ static struct
 	boolean maps_for_forge;     /* SELECT MAP opened from the Forge lobby */
 	boolean quit_asked;
 	boolean clan_from_main;     /* CLAN opened from the main menu, not FRIENDS' clan row */
+	/* (ODST: its levels' descriptions, maps\info's, by basic_odst_levels' order; read once) */
+	boolean odst_read;
+	char odst_descriptions[BASIC_ODST_LEVELS][400];
 	/* the difficulty icons' sheet read (a campaign level's difficulty_large_ui), and whether that was tried */
 	boolean icons_tried;
 	unsigned char *icons;
@@ -153,10 +156,10 @@ static char const *front_end_setting(void)
 }
 
 /* whether this front end is the one up, not the basic one's own screens: Halo 3 mode's front end without mainmenu.map
-(h3_menu_basic_active), not ODST's, [halo3] front_end not "basic" */
+(h3_menu_basic_active) - Halo 3: ODST's too, its own rows -, [halo3] front_end not "basic" */
 boolean h3_front_ours(void)
 {
-	return h3_menu_basic_active() && !halo3odst_mode_active() && strcmp(front_end_setting(), "basic") != 0;
+	return h3_menu_basic_active() && strcmp(front_end_setting(), "basic") != 0;
 }
 
 /* ---------- the missions */
@@ -200,6 +203,31 @@ static void front_missions_read(void)
 		if (!strcmp(front.missions[k].file, "010_jungle"))
 			front.mission = k;
 	platform_log("h3 front: %d campaign missions in the files", (int)front.mission_count);
+}
+
+/* (ODST) its levels' descriptions, from maps\info as Halo 3's missions' (none where the file is not there) */
+static void front_odst_read(void)
+{
+	short k;
+
+	if (front.odst_read)
+		return;
+	front.odst_read = TRUE;
+	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+	{
+		char path[300];
+		unsigned char data[0x444];
+		FILE *file;
+
+		front.odst_descriptions[k][0] = 0;
+		snprintf(path, sizeof(path), "%sinfo\\%s.mapinfo", H3_MAPS_FOLDER, basic_odst_levels[k].file);
+		if ((file = fopen(path, "rb")) != NULL)
+		{
+			if (fread(data, 1, sizeof(data), file) == sizeof(data) && !memcmp(data + 0x30, "levl", 4))
+				utf8_of_be16(data + 0x344, 0x80, front.odst_descriptions[k], sizeof(front.odst_descriptions[k]));
+			fclose(file);
+		}
+	}
 }
 
 /* the difficulty icons: the files' own, a campaign level's difficulty_large_ui, each its sheet's sprite as the tag's
@@ -263,6 +291,15 @@ static short front_main_rows(short *rows)
 {
 	short count = 0;
 
+	/* (Halo 3: ODST, offline: its campaign and Firefight - the basic front end's lists -, SETTINGS and QUIT) */
+	if (halo3odst_mode_active())
+	{
+		rows[count++] = _basic_main_campaign;
+		rows[count++] = _basic_main_firefight;
+		rows[count++] = _basic_main_settings;
+		rows[count++] = _basic_main_quit;
+		return count;
+	}
 	rows[count++] = _basic_main_campaign;
 #if defined(HALO_GUIDE)
 	rows[count++] = _basic_main_matchmaking;
@@ -543,6 +580,14 @@ static boolean front_accept(void)
 		switch (row)
 		{
 		case _basic_main_campaign:
+		case _basic_main_firefight:
+			if (halo3odst_mode_active())
+			{
+				front_odst_read();
+				screen_open(row == _basic_main_campaign ? _basic_screen_campaign : _basic_screen_firefight);
+				platform_log("h3 front: ODST: %s", row == _basic_main_campaign ? "CAMPAIGN" : "FIREFIGHT");
+				return TRUE;
+			}
 			front_missions_read();
 			front_icons_read();
 			front.campaign_on = _front_on_this_pc;
@@ -1152,7 +1197,8 @@ static void front_card(float right)
 	ui_overlay_text(UI_FONT_ONLINE, 13.0f, right - 278.0f, 16.0f, UI_ALIGN_LEFT, FRONT_TEXT, "1 PLAYER");
 	online_plate(right - 260.0f, 38.0f, 220.0f, 18.0f, rgb);
 	ui_overlay_text(UI_FONT_ONLINE, 13.0f, right - 250.0f, 39.0f, UI_ALIGN_LEFT, 0xF4F6F8FFu, name[0] ? name : "No profile yet");
-	ui_overlay_text(UI_FONT_ONLINE, 11.0f, right - 48.0f, 41.0f, UI_ALIGN_RIGHT, 0xF4F6F8C0u, a.model ? "ELITE" : "SPARTAN");
+	if (!halo3odst_mode_active())
+		ui_overlay_text(UI_FONT_ONLINE, 11.0f, right - 48.0f, 41.0f, UI_ALIGN_RIGHT, 0xF4F6F8C0u, a.model ? "ELITE" : "SPARTAN");
 }
 
 /* a row: the orange bar when chosen, its text (and value at its right in ice blue), dimmed when it can't be chosen */
@@ -1413,7 +1459,12 @@ static void front_main_row_text(short row, char const **name, char const **line)
 
 	switch (row)
 	{
-	case _basic_main_campaign: *name = "CAMPAIGN"; *line = "Play the story alone or with up to three friends."; return;
+	case _basic_main_campaign:
+		*name = "CAMPAIGN";
+		*line = halo3odst_mode_active() ? "Find your squad in the city, alone or with up to three friends." :
+			"Play the story alone or with up to three friends.";
+		return;
+	case _basic_main_firefight: *name = "FIREFIGHT"; *line = "Hold out against wave after wave of the Covenant."; return;
 	case _basic_main_matchmaking:
 		h3_match_view(&view);
 		*name = "MATCHMAKING";
@@ -1518,7 +1569,10 @@ static int front_draw(boolean scene)
 			if (k == focus)
 				line = what;
 		}
-		ui_overlay_text_glow(UI_FONT_ONLINE_TITLE, 92.0f, right - 56.0f, 286.0f, UI_ALIGN_RIGHT, 0xF2F6FAFFu, 0x6EAAF040u, "HALO 3");
+		ui_overlay_text_glow(UI_FONT_ONLINE_TITLE, 92.0f, right - 56.0f, 286.0f, UI_ALIGN_RIGHT, 0xF2F6FAFFu, 0x6EAAF040u,
+			halo3odst_mode_active() ? "ODST" : "HALO 3");
+		if (halo3odst_mode_active())
+			ui_overlay_text(UI_FONT_ONLINE_TITLE, 26.0f, right - 60.0f, 258.0f, UI_ALIGN_RIGHT, FRONT_SOFT, "HALO 3");
 		ui_overlay_text(UI_FONT_ONLINE, 16.0f, right - 60.0f, 384.0f, UI_ALIGN_RIGHT, FRONT_TEXT, "C H U P A T H I N G Y");
 		snprintf(text, sizeof(text), "%s", updater_version() ? updater_version() : "");
 		ui_overlay_text(UI_FONT_ONLINE, 12.0f, right - 60.0f, 404.0f, UI_ALIGN_RIGHT, FRONT_SOFT, text);
@@ -1807,6 +1861,42 @@ static int front_draw(boolean scene)
 		front_pane(pane_x, y, pane_width, 90.0f, "SAVED FILMS", "Saved films aren't supported in this build yet.");
 		line = focus == _front_theater_film ? "Choose a film to watch." : "Start the film.";
 		a_word = NULL;
+		break;
+	/* (ODST's CAMPAIGN and FIREFIGHT: the basic front end's lists - its levels and arenas in the files -, in this front
+	end's look; A starts one, on Normal) */
+	case _basic_screen_campaign:
+	{
+		short players = h3_coop_lobby_count();
+
+		front_head(left, "CAMPAIGN");
+		front_card(right);
+		if (!basic.odst_level_count)
+			ui_overlay_text(UI_FONT_ONLINE, 12.0f, x + 10.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "No campaign levels are in your ODST files.");
+		front_list(x, y, width, basic.odst_level_count, focus, odst_level_row);
+		if (focus >= 0 && focus < basic.odst_level_count)
+		{
+			short level = basic.odst_levels[focus];
+
+			front_pane(pane_x, y, pane_width, 130.0f, basic_odst_levels[level].title,
+				front.odst_descriptions[level][0] ? front.odst_descriptions[level] : "");
+			snprintf(text, sizeof(text), players > 1 ? "%d players, split screen. Controllers 2 to 4: A to join, B to leave." :
+				"1 player. Controllers 2 to 4: A to join, B to leave.", (int)players);
+			front_wrapped(pane_x + 12.0f, y + 140.0f, pane_width - 24.0f, 3, text, FRONT_ICE);
+		}
+		line = "Each level starts from its beginning, on Normal.";
+		a_word = "Start";
+		break;
+	}
+	case _basic_screen_firefight:
+		front_head(left, "FIREFIGHT");
+		front_card(right);
+		if (!basic.odst_arena_count)
+			ui_overlay_text(UI_FONT_ONLINE, 12.0f, x + 10.0f, y + 6.0f, UI_ALIGN_LEFT, FRONT_DIM, "No Firefight maps are in your ODST files.");
+		front_list(x, y, width, basic.odst_arena_count, focus, odst_arena_row);
+		if (focus >= 0 && focus < basic.odst_arena_count)
+			front_pane(pane_x, y, pane_width, 90.0f, basic_odst_arenas[basic.odst_arenas[focus]].title, "Solo, on Normal.");
+		line = "Hold out as long as you can.";
+		a_word = "Start";
 		break;
 	/* (FRIENDS, CLAN and a player's card: the friends service's lists - h3_social.h -, in this front end's look) */
 	case _basic_screen_friends:

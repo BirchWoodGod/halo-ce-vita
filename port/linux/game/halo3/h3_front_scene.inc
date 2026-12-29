@@ -57,7 +57,7 @@ enum
 	/* (a shot's length, and its fades in and out to black) */
 	H3FS_SHOT_MS = 10000,
 	H3FS_FADE_MS = 700,
-	H3FS_SHOTS = 6,
+	H3FS_SHOTS = 8,
 	H3FS_CANDIDATES = 240,
 };
 /* (in world units: the room a camera place keeps on every side; the least, while a shot plays, before it cuts) */
@@ -69,13 +69,14 @@ enum
 static char const *const h3fs_levels[] =
 {
 	"riverworld", "deadlock", "snowbound", "guardian", "chill", "isolation", "zanzibar", "shrine",
-	"sidewinder", "spacecamp", "docks", "ghosttown", "s3d_edge", "s3d_waterfall", "construct",
+	"sidewinder", "spacecamp", "docks", "ghosttown", "s3d_edge", "s3d_waterfall", "s3d_turf", "construct",
 };
 
 /* a shot: the camera from start to end, looking from look_start to look_end */
 struct h3fs_shot
 {
 	real_point3d start, end, look_start, look_end;
+	boolean from_point;         /* (one of the level's own camera points: its camera kept nearer the level) */
 };
 
 static struct
@@ -184,7 +185,8 @@ char const *h3_front_scene_map(void)
 	static char const *answer;
 	int background;
 
-	if (!h3_front_ours() || (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
+	/* (Halo 3: ODST has no multiplayer level to put behind its menus: the plain backdrop) */
+	if (!h3_front_ours() || halo3odst_mode_active() || (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
 		return NULL;
 	background = h3fs_background();
 	/* (asked again only once a map has loaded since, the level last played or the setting changed: each ask looks
@@ -347,49 +349,132 @@ static boolean h3fs_shot_ok(struct h3fs_shot const *shot)
 		h3fs_sees(&middle, &look);
 }
 
-/* the scenario's own cutscene camera points as shots (FALSE: fewer than three pass) */
+/* the scenario's own cutscene camera points (scnr 0x434: their names at 4, 32 characters), as shots - FALSE: none pass.
+They are the level makers' own views, so they are not held to the sampled shots' room: a point is used where it is in
+the level (ground under it, nothing of the level within 1 unit), not looking straight down (the overview cameras) and
+its view not filled close up (no more than two of nine lines across it meeting the level within 6 units - a cutscene's
+close-up of a character who is not here). A point followed by the next of its run (Last Resort's tour_1, tour_2...:
+the same name but its last digits and letters, within 30 units) is a dolly from the one to the other, the view turning
+from the one's to the other's; else the camera pushes 3 units forward along its own view */
+enum
+{
+	H3FS_POINTS = 64,
+	H3FS_POINT_NAME = 32,
+};
+
+static boolean h3fs_point_ok(real_point3d const *at, float yaw, float pitch)
+{
+	static float const sides[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+	short k, a, b, near_hits = 0;
+
+	if (pitch < -1.2f || h3fs_ray(at, 0.0f, 0.0f, -300.0f) >= 1.0f)
+		return FALSE;
+	for (k = 0; k < 6; k++)
+		if (h3fs_ray(at, sides[k][0], sides[k][1], sides[k][2]) < 1.0f)
+			return FALSE;
+	for (a = -1; a <= 1; a++)
+		for (b = -1; b <= 1; b++)
+		{
+			float y2 = yaw + 0.42f * (float)a, p2 = pitch + 0.2f * (float)b;
+
+			near_hits += h3fs_ray(at, 6.0f * cosf(p2) * cosf(y2), 6.0f * cosf(p2) * sinf(y2), 6.0f * sinf(p2)) < 1.0f;
+		}
+	return near_hits <= 2;
+}
+
+/* a point's name without its last digits and letters after an underscore (tour_12a: tour) */
+static void h3fs_point_stem(char const *name, char *stem, size_t size)
+{
+	char const *last = strrchr(name, '_');
+
+	snprintf(stem, size, "%.*s", last ? (int)(last - name) : (int)strlen(name), name);
+}
+
 static boolean h3fs_shots_from_points(void)
 {
 	char why[160];
 	struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(h3fs.level), h3fs.level, why, sizeof(why));
-	long tag, count = 0, k;
+	long tag, count = 0, k, n, step, read = 0;
 	struct h3_cache_tag t;
 	unsigned long points = 0;
+	struct
+	{
+		char name[H3FS_POINT_NAME + 1];
+		real_point3d at;
+		float yaw, pitch;
+		boolean ok;
+	} point[H3FS_POINTS];
 
-	h3fs.shot_count = 0;
 	if (!cache)
 		return FALSE;
 	if ((tag = h3_cache_find_tag(cache, 'scnr', NULL)) != NONE && h3_cache_tag_get(cache, tag, &t) && t.address &&
 		h3_cache_block(cache, t.address + 0x434, 0x3C, &count, &points))
 	{
-		for (k = 0; k < count && h3fs.shot_count < H3FS_SHOTS; k++)
+		for (read = 0; read < count && read < H3FS_POINTS; read++)
 		{
-			unsigned long at = points + 0x3C * (unsigned long)k;
-			float position[3], yaw, pitch;
-			struct h3fs_shot shot;
-			float fi, fj, fk;
+			unsigned long at = points + 0x3C * (unsigned long)read;
+			float position[3];
 
-			if (!h3_cache_read(cache, at + 0x24, 12, position))
+			memset(point[read].name, 0, sizeof(point[read].name));
+			if (!h3_cache_read(cache, at + 4, H3FS_POINT_NAME, point[read].name) || !h3_cache_read(cache, at + 0x24, 12, position))
 				break;
-			yaw = h3_cache_readf(cache, at + 0x30);
-			pitch = h3_cache_readf(cache, at + 0x34);
-			fi = cosf(pitch) * cosf(yaw), fj = cosf(pitch) * sinf(yaw), fk = sinf(pitch);
-			/* (the camera pushing 3 units forward along its own view, looking 40 ahead) */
-			shot.start.x = position[0], shot.start.y = position[1], shot.start.z = position[2];
-			shot.end.x = position[0] + 3.0f * fi, shot.end.y = position[1] + 3.0f * fj, shot.end.z = position[2] + 3.0f * fk;
-			shot.look_start.x = shot.start.x + 40.0f * fi, shot.look_start.y = shot.start.y + 40.0f * fj, shot.look_start.z = shot.start.z + 40.0f * fk;
-			shot.look_end.x = shot.end.x + 40.0f * fi, shot.look_end.y = shot.end.y + 40.0f * fj, shot.look_end.z = shot.end.z + 40.0f * fk;
-			if (h3fs_openness(&shot.start) >= H3FS_CLEARANCE && h3fs_openness(&shot.end) >= H3FS_CLEARANCE)
-				h3fs.shots[h3fs.shot_count++] = shot;
+			point[read].at.x = position[0], point[read].at.y = position[1], point[read].at.z = position[2];
+			point[read].yaw = h3_cache_readf(cache, at + 0x30);
+			point[read].pitch = h3_cache_readf(cache, at + 0x34);
+			point[read].ok = h3fs_point_ok(&point[read].at, point[read].yaw, point[read].pitch);
 		}
 	}
 	h3_cache_close(cache);
-	if (h3fs.shot_count < 3)
+	/* (spread over the list: a level with many - Last Resort's 49 - has them along its cutscenes, one after another;
+	each pass over the list one further on, the ones between tried once the spread ones fail) */
+	step = read > H3FS_SHOTS ? read / H3FS_SHOTS : 1;
+	for (n = 0; n < read && h3fs.shot_count < H3FS_SHOTS; n++)
 	{
-		h3fs.shot_count = 0;
+		struct h3fs_shot shot;
+		char stem[H3FS_POINT_NAME + 1], next_stem[H3FS_POINT_NAME + 1];
+		float fi, fj, fk, di, dj, dk, d;
+
+		k = (n * step) % read + (n * step) / read;
+		if (k >= read)
+			break;
+		if (!point[k].ok)
+			continue;
+		fi = cosf(point[k].pitch) * cosf(point[k].yaw), fj = cosf(point[k].pitch) * sinf(point[k].yaw), fk = sinf(point[k].pitch);
+		shot.start = point[k].at;
+		shot.look_start.x = shot.start.x + 40.0f * fi, shot.look_start.y = shot.start.y + 40.0f * fj, shot.look_start.z = shot.start.z + 40.0f * fk;
+		h3fs_point_stem(point[k].name, stem, sizeof(stem));
+		next_stem[0] = 0;
+		if (k + 1 < read)
+			h3fs_point_stem(point[k + 1].name, next_stem, sizeof(next_stem));
+		di = k + 1 < read ? point[k + 1].at.x - shot.start.x : 0.0f, dj = k + 1 < read ? point[k + 1].at.y - shot.start.y : 0.0f;
+		dk = k + 1 < read ? point[k + 1].at.z - shot.start.z : 0.0f;
+		d = sqrtf(di * di + dj * dj + dk * dk);
+		if (k + 1 < read && point[k + 1].ok && stem[0] && !strcmp(stem, next_stem) && d > 2.0f && d < 30.0f &&
+			h3fs_sees(&shot.start, &point[k + 1].at))
+		{
+			float gi = cosf(point[k + 1].pitch) * cosf(point[k + 1].yaw), gj = cosf(point[k + 1].pitch) * sinf(point[k + 1].yaw);
+			float gk = sinf(point[k + 1].pitch);
+
+			shot.end = point[k + 1].at;
+			shot.look_end.x = shot.end.x + 40.0f * gi, shot.look_end.y = shot.end.y + 40.0f * gj, shot.look_end.z = shot.end.z + 40.0f * gk;
+		}
+		else
+		{
+			shot.end.x = shot.start.x + 3.0f * fi, shot.end.y = shot.start.y + 3.0f * fj, shot.end.z = shot.start.z + 3.0f * fk;
+			shot.look_end.x = shot.end.x + 40.0f * fi, shot.look_end.y = shot.end.y + 40.0f * fj, shot.look_end.z = shot.end.z + 40.0f * fk;
+		}
+		shot.from_point = TRUE;
+		h3fs.shots[h3fs.shot_count++] = shot;
+		platform_log("h3 front: the background %s: shot %d from its camera point %s%s", h3fs.level, (int)h3fs.shot_count - 1,
+			point[k].name, shot.end.x == point[(k + 1) % read].at.x && shot.end.y == point[(k + 1) % read].at.y ? " to the next" : "");
+	}
+	if (!h3fs.shot_count)
+	{
+		if (read)
+			platform_log("h3 front: the background %s: none of its %ld cutscene camera points used", h3fs.level, read);
 		return FALSE;
 	}
-	platform_log("h3 front: the background %s: %d shots from its %ld cutscene camera points", h3fs.level, (int)h3fs.shot_count, count);
+	platform_log("h3 front: the background %s: %d shots from its %ld cutscene camera points", h3fs.level, (int)h3fs.shot_count, read);
 	return TRUE;
 }
 
@@ -406,6 +491,7 @@ static void h3fs_shots_sampled(void)
 		boolean taken;
 	} candidates[H3FS_CANDIDATES];
 	short candidate_count = 0, s;
+	boolean close_pass = FALSE;
 	float spread = 0.0f;
 	real_point3d middle = { 0.0f, 0.0f, 0.0f };
 
@@ -478,31 +564,57 @@ static void h3fs_shots_sampled(void)
 		score = 0.5f * openness + 2.0f * (float)seen + 20.0f * depth - fabsf(elevation - 0.22f) * 10.0f;
 		{
 			struct h3fs_shot *shot = &candidates[candidate_count].shot;
-			/* (the dolly: across the view, a sixth of the distance, and a little nearer at its end) */
-			float side_i = -sinf(azimuth), side_j = cosf(azimuth), slide = distance / 6.0f;
+			/* (the move, one of four by the sampling's numbers: a dolly across the view, a sixth of the distance, a
+			little nearer at its end; a push in, a tenth of the way; a crane, rising a twelfth of the distance as it
+			nears; a turn about the target, an eighth of the way round) */
+			float side_i = -sinf(azimuth), side_j = cosf(azimuth), slide = distance / 6.0f, lean = 0.21f * distance;
+			unsigned long move = h3fs_next() % 4;
 
-			shot->start.x = camera.x - 0.5f * slide * side_i, shot->start.y = camera.y - 0.5f * slide * side_j, shot->start.z = camera.z;
-			shot->end.x = camera.x + 0.5f * slide * side_i - 0.05f * (camera.x - look.x);
-			shot->end.y = camera.y + 0.5f * slide * side_j - 0.05f * (camera.y - look.y);
-			shot->end.z = camera.z - 0.05f * (camera.z - look.z);
+			shot->start = camera, shot->end = camera;
+			shot->from_point = FALSE;
+			if (move == 0)
+			{
+				shot->start.x -= 0.5f * slide * side_i, shot->start.y -= 0.5f * slide * side_j;
+				shot->end.x += 0.5f * slide * side_i - 0.05f * (camera.x - look.x);
+				shot->end.y += 0.5f * slide * side_j - 0.05f * (camera.y - look.y);
+				shot->end.z -= 0.05f * (camera.z - look.z);
+			}
+			else if (move == 1)
+			{
+				shot->end.x -= 0.1f * (camera.x - look.x), shot->end.y -= 0.1f * (camera.y - look.y);
+				shot->end.z -= 0.1f * (camera.z - look.z);
+			}
+			else if (move == 2)
+			{
+				shot->start.z -= distance / 24.0f, shot->end.z += distance / 24.0f;
+				shot->end.x -= 0.04f * (camera.x - look.x), shot->end.y -= 0.04f * (camera.y - look.y);
+			}
+			else
+			{
+				float horizontal = distance * cosf(elevation), turn = 0.3927f;
+
+				shot->start.x = look.x + horizontal * cosf(azimuth - 0.5f * turn), shot->start.y = look.y + horizontal * sinf(azimuth - 0.5f * turn);
+				shot->end.x = look.x + horizontal * cosf(azimuth + 0.5f * turn), shot->end.y = look.y + horizontal * sinf(azimuth + 0.5f * turn);
+			}
 			/* (the target a little right of the frame's middle - the menu's rows are at the left -: the view turned 12
 			degrees to its left) */
-			float lean = 0.21f * distance;
-
 			shot->look_start = look;
 			shot->look_start.x -= lean * side_i, shot->look_start.y -= lean * side_j;
 			shot->look_end = shot->look_start;
-			shot->look_end.x += 0.15f * slide * side_i, shot->look_end.y += 0.15f * slide * side_j;
+			if (move == 0)
+				shot->look_end.x += 0.15f * slide * side_i, shot->look_end.y += 0.15f * slide * side_j;
 		}
 		candidates[candidate_count].score = score;
 		candidates[candidate_count].azimuth = azimuth;
 		candidates[candidate_count].taken = FALSE;
 		candidate_count++;
 	}
-	/* (the best, each from a side of its own - 50 degrees apart at least - whose whole path passes) */
+	/* (the best, each from a side of its own - the first six 50 degrees apart at least, the rest, and those the first
+	six's spacing leaves out, 25 degrees - whose whole path passes) */
 	for (s = h3fs.shot_count; s < H3FS_SHOTS; s++)
 	{
 		short best = NONE, c, t;
+		float apart_least = s < 6 && !close_pass ? 0.87f : 0.44f;
 
 		for (c = 0; c < candidate_count; c++)
 		{
@@ -516,10 +628,16 @@ static void h3fs_shots_sampled(void)
 
 				if (d > 3.14159265f)
 					d = 6.2831853f - d;
-				apart = !(candidates[t].taken && candidates[t].score > -1e29f && d < 0.87f);
+				apart = !(candidates[t].taken && candidates[t].score > -1e29f && d < apart_least);
 			}
 			if (apart)
 				best = c;
+		}
+		if (best == NONE && !close_pass && s < 6)
+		{
+			close_pass = TRUE;
+			s--;
+			continue;
 		}
 		if (best == NONE)
 			break;
@@ -544,18 +662,17 @@ static void h3fs_shots_make(void)
 	for (h3fs.random = 2166136261UL; *name; name++)
 		h3fs.random = (h3fs.random ^ (unsigned char)*name) * 16777619UL;
 	h3fs.relaxed = FALSE;
+	h3fs.shot_count = 0;
+	/* (the level's own camera points first; sampled shots after them, up to H3FS_SHOTS) */
 	h3fs.from_points = h3fs_shots_from_points();
-	if (!h3fs.from_points)
-	{
-		h3fs.shot_count = 0;
+	if (h3fs.shot_count < H3FS_SHOTS)
 		h3fs_shots_sampled();
-		/* (fewer than three: the looser sampling's added - no roof check, 2.4 units' room, up to 36 degrees up) */
-		if (h3fs.shot_count < 3)
-		{
-			h3fs.relaxed = TRUE;
-			h3fs_shots_sampled();
-			h3fs.relaxed = FALSE;
-		}
+	/* (fewer than four: the looser sampling's added - no roof check, 2.4 units' room, up to 36 degrees up) */
+	if (h3fs.shot_count < 4)
+	{
+		h3fs.relaxed = TRUE;
+		h3fs_shots_sampled();
+		h3fs.relaxed = FALSE;
 	}
 	h3fs.shot = 0;
 }
@@ -732,6 +849,26 @@ void h3_front_frame_taken(unsigned char const *pixels, long width, long height, 
 	h3fs.stills[k].height = out_height;
 	if (h3fs.still_count < k + 1)
 		h3fs.still_count = (short)(k + 1);
+#if !defined(HALO_RELEASE)
+	/* (tests: HALO_TEST_H3_FRONT_STILLS=<folder>: each still written there as <level>-<shot>.ppm, this engine's frame) */
+	{
+		char const *folder = getenv("HALO_TEST_H3_FRONT_STILLS");
+		char path[400];
+		FILE *file;
+
+		snprintf(path, sizeof(path), "%s/%s-%d.ppm", folder ? folder : "", h3fs.level, (int)k);
+#pragma push_macro("fopen")
+#undef fopen
+		if (folder && folder[0] && (file = fopen(path, "wb")) != NULL)
+#pragma pop_macro("fopen")
+		{
+			fprintf(file, "P6\n%ld %ld\n255\n", out_width, out_height);
+			for (y = 0; y < out_width * out_height; y++)
+				fwrite(out + y * 4, 1, 3, file);
+			fclose(file);
+		}
+	}
+#endif
 }
 
 /* (h3_front_screens.inc's backdrop, with no level up) the stills, in turn: each pushed in a little over a shot's time,
@@ -825,7 +962,7 @@ static void h3fs_camera_update(unsigned long now)
 	h3fs.relaxed = TRUE;
 	room = h3fs_openness(&position);
 	h3fs.relaxed = FALSE;
-	if (!still && room < H3FS_SAFETY && into > H3FS_FADE_MS && into < H3FS_SHOT_MS - H3FS_FADE_MS)
+	if (!still && room < (shot->from_point ? 0.5f : H3FS_SAFETY) && into > H3FS_FADE_MS && into < H3FS_SHOT_MS - H3FS_FADE_MS)
 	{
 		h3fs.shot_at = now - (H3FS_SHOT_MS - H3FS_FADE_MS);
 		platform_log("h3 front: the background's shot %d came near the level: the next", (int)h3fs.shot);
@@ -837,10 +974,10 @@ static void h3fs_camera_update(unsigned long now)
 
 Halo 3's front end's own sounds, which every Halo 3 level's map carries (sound\game_sfx\ui\...): played for the presses
 as Halo 3's front end plays them - the cursor's up and down, its sideways (a value or a tab changed), A, B, the error's
-(a row that refuses), the bumpers' (SETTINGS' tabs), and the party's when a player joins the lobby. While the
-background level is up each one's samples are copied once (h3_sound1_named_samples) and kept for the run, so that
-they play the same over the stills, with no Halo 3 level loaded (h3_sound1_kept_play); until then they play from the
-level (h3_sound1_play_named). Nothing is written anywhere. */
+(a row that refuses), the bumpers' (SETTINGS' tabs), and the party's when a player joins the lobby. While a Halo 3
+level is up - the background, or a game's - each one's samples are copied once (h3_sound1_named_samples) and kept for
+the run, so that they play the same over the stills, with no Halo 3 level loaded (h3_sound1_kept_play); until then
+they play from the level (h3_sound1_play_named). Nothing is written anywhere. */
 
 enum
 {
@@ -878,7 +1015,7 @@ static struct
 	signed char state;
 } h3fs_sounds[H3FS_SOUNDS];
 
-/* (each frame the background level is up) the sounds' samples kept, those made by now */
+/* (each frame a Halo 3 level is up) the sounds' samples kept, those made by now */
 static void h3fs_sounds_keep(void)
 {
 	static boolean said;
@@ -894,7 +1031,7 @@ static void h3fs_sounds_keep(void)
 			if (got != 0)
 				h3fs_sounds[k].state = got > 0 ? 1 : -1;
 			if (got < 0 && h3_sound1_active())
-				platform_log("h3 front: %s: not in the background level's map (no sound)", h3fs_sound_names[k]);
+				platform_log("h3 front: %s: not in the level's map (no sound)", h3fs_sound_names[k]);
 			if (got < 0 && !h3_sound1_active())
 				h3fs_sounds[k].state = 0;
 		}
@@ -905,7 +1042,7 @@ static void h3fs_sounds_keep(void)
 		said = TRUE;
 		for (k = 0, kept = 0; k < H3FS_SOUNDS; k++)
 			kept += h3fs_sounds[k].state > 0;
-		platform_log("h3 front: %d of the menus' %d sounds kept from the background level", (int)kept, (int)H3FS_SOUNDS);
+		platform_log("h3 front: %d of the menus' %d sounds kept from the level up", (int)kept, (int)H3FS_SOUNDS);
 	}
 }
 
