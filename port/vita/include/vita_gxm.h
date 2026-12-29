@@ -416,13 +416,13 @@ const char *vgxm_counts(void);
 tick and render times in milliseconds */
 void vgxm_overlay_set(float fps, float tick_ms, float render_ms);
 /* the performance overlay: 0 off, 1 the full one (frames per second, tick
-and render times, the cores' load), 2 frames per second only (XV_FPS, the
-settings panel's switch) */
+and render times, the cores' load), 2 frames per second only (VITA SETUP's
+FPS COUNTER, display.fps_counter; XV_FPS for a run) */
 void vgxm_overlay_enable(int enabled);
 /* the full overlay's RES line marks the dynamic resolution as running */
 void vgxm_overlay_dynamic(int dynamic);
 /* the frame's scale to the display: 0 smooth (bilinear), 1 sharp
-(nearest); HALO_UPSCALE_FILTER at start-up */
+(nearest); VITA SETUP's UPSCALE FILTER, display.upscale_filter */
 void vgxm_upscale_filter_set(int filter);
 /* the display's buffers: 3 (triple buffering, frame interpolation's: the
 third made the first time) or 2, from the next frame on */
