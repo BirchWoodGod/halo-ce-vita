@@ -98,6 +98,8 @@ static struct
 	long held;           /* (presses the hold took, for the log) */
 	short short_ticks;   /* (the dash's ticks the strike overlaps) */
 	boolean eased;       /* (the dash is Halo 2's ease, not the fixed step) */
+	boolean by_trigger;  /* (the swing asked now is the fire button's, not the melee button's) */
+	boolean plain;       /* (the strike to come is a Halo 3 hammer's melee button strike: no blast, no lunge) */
 	struct sword_ease ease;
 } sword[SWORD_PLAYERS];
 
@@ -155,18 +157,20 @@ the melee button's control, the trigger's let go */
 void h2_sword_player_action(long unit_index, void *player_action)
 {
 	struct player_action *action = (struct player_action *)player_action;
+	boolean trigger = TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f;
 	long slot;
 
 	if (!sword_switch_on() || sword_in_hand(unit_index) == NONE)
 		return;
+	if ((slot = sword_slot(unit_index)) != NONE)
+		sword[slot].by_trigger = trigger;
 	/* (Halo 2's hold after a lunge: neither button swings the sword until it is up) */
-	if ((slot = sword_slot(unit_index)) != NONE && sword[slot].unit == unit_index &&
+	if (slot != NONE && sword[slot].unit == unit_index &&
 		(long)game_time_get() < sword[slot].hold_until &&
 		/* (one left from a game before this one, whose clock began again: none) */
 		sword[slot].hold_until - (long)game_time_get() <= (long)(SWORD_LUNGE_HOLD_SECONDS * TICKS_PER_SECOND + 1.0f))
 	{
-		if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f ||
-			TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit))
+		if (trigger || TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit))
 		{
 			if (sword_logging() && !sword[slot].held++)
 				platform_log("h2 sword %ld: a swing held back, %ld ticks of the lunge's hold left", (long)game_time_get(),
@@ -177,7 +181,7 @@ void h2_sword_player_action(long unit_index, void *player_action)
 		action->primary_trigger = 0.0f;
 		return;
 	}
-	if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f)
+	if (trigger)
 	{
 		SET_FLAG(action->control_flags, _unit_control_use_equipment_bit, TRUE);
 		SET_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
@@ -324,6 +328,18 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	sword[slot].dashing = FALSE;
 	sword[slot].lunged = FALSE;
 	sword[slot].target = NONE;
+	/* (a Halo 3 level's gravity hammer struck with the melee button: Halo 3 gives the fire button's swing the weapon's
+	lunge damage and its explosion, and the melee button's strike the weapon's first melee damage alone - 80 points, a
+	Spartan's shield and 10 more, where the swing kills. HALO_H3_HAMMER_MELEE=0: every strike a swing, as before) */
+	sword[slot].plain = h3_level_direct_loaded() && !sword[slot].by_trigger && definition->weapon.port_melee_area_damage != NONE &&
+		definition->weapon.port_melee_area_damage != 0 && !(HALO_ENV_ONCE("HALO_H3_HAMMER_MELEE") && !atoi(HALO_ENV_ONCE("HALO_H3_HAMMER_MELEE")));
+	if (sword[slot].plain)
+	{
+		if (sword_logging())
+			platform_log("h2 sword %ld: the melee button's strike: no blast, no lunge", (long)game_time_get());
+		/* (not a swing: the level's other melee rules take it) */
+		return FALSE;
+	}
 	/* (no lunge with the battery gone, nor from a seat) */
 	target = weapon_get(weapon_index)->weapon.age < 1.0f && unit->object.parent_object_index == NONE ?
 		sword_lunge_target(biped_index, definition, &distance) : NONE;
@@ -614,8 +630,9 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 	if (sword_logging())
 		platform_log("h2 sword %ld: %s blow%s, battery %.0f%%", (long)game_time_get(), lunged ? "a lunge's" : "a swing's", hit ? " that met something" : "",
 			(1.0f - weapon->weapon.age) * 100.0f);
-	/* (a Halo 3 level's gravity hammer: its blast, then its hit) */
-	hammer_blast(unit_index, definition->weapon.port_melee_area_damage);
+	/* (a Halo 3 level's gravity hammer: its blast, then its hit - the melee button's strike has no blast) */
+	if (slot == NONE || sword[slot].unit != unit_index || !sword[slot].plain)
+		hammer_blast(unit_index, definition->weapon.port_melee_area_damage);
 	if (lunged && definition->weapon.port_lunge_damage != NONE && definition->weapon.port_lunge_damage != 0)
 		return definition->weapon.port_lunge_damage;
 	return damage_effect_index;
