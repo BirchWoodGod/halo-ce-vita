@@ -701,6 +701,8 @@ static char const *h3o_engine_name(short engine)
 	case 3: return "Oddball";
 	case 4: return "King of the Hill";
 	case 6: return "Assault";
+	/* (no game engine: a co-op game, h3_net_games lists no other) */
+	case 0: return "Campaign";
 	}
 	return "Unknown";
 }
