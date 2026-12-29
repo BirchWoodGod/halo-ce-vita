@@ -13,6 +13,11 @@ folder (ux0:data/warthog-vita-dev/):
 	OUTDIR/vitamaps/<title>/<level>/<level>.h3bind     the level's bind: the tables the make fills, as it left them
 	                                                    (h3_level.c, made_bind.h): with it the Vita loads the level with
 	                                                    no make at all
+	OUTDIR/vitamaps/<title>/<level>/<level>.h3sound    the level's sounds, decoded from the map's XMA2 and made Xbox
+	                                                    ADPCM (../halo3/h3_sound_pack.h; a third copy, which takes the
+	                                                    image and writes it as the level loads): the Vita has no XMA2
+	                                                    decoder. An Xbox 360 map's only; a level without it keeps the
+	                                                    stand-in sounds
 	OUTDIR/vitamaps/<title>/<level>/manifest.txt       what it was made from and with: the title (halo2, halo3), the
 	                                                    source map's set, name, size and check, the title's format, the
 	                                                    settings, the textures made smaller than the map has them, the
@@ -38,6 +43,7 @@ byte for byte ("wb": no line ends of the system's own).
 #include "cseries.h"
 #include "h3_vita_maps.h"
 #include "made_delta.h"
+#include "../halo3/h3_sound_pack.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -284,12 +290,13 @@ static char const *const vita_maps_reductions[] = {
 	"Forge's objects and the map variant palette's: not made (as a Vita whose Forge is off; it makes them itself when on)",
 };
 
-static void vita_maps_manifest(char const *folder, char const *level, char const *result, char const *image_result, double seconds)
+static void vita_maps_manifest(char const *folder, char const *level, char const *result, char const *image_result,
+	char const *sound_result, double seconds)
 {
 	char path[VITA_MAPS_ARGUMENT + 64], pack[VITA_MAPS_ARGUMENT + 64], image[VITA_MAPS_ARGUMENT + 64], bind[VITA_MAPS_ARGUMENT + 64];
-	char value[512];
-	unsigned long long pack_size = 0, image_size = 0, bind_size = 0;
-	unsigned long pack_sum = 0, image_sum = 0, bind_sum = 0;
+	char sound[VITA_MAPS_ARGUMENT + 64], value[512];
+	unsigned long long pack_size = 0, image_size = 0, bind_size = 0, sound_size = 0;
+	unsigned long pack_sum = 0, image_sum = 0, bind_sum = 0, sound_sum = 0;
 	FILE *file;
 	size_t i;
 	char const *at;
@@ -312,7 +319,11 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 	vita_maps_file_sum(image, &image_size, &image_sum);
 	if (image_size)
 		vita_maps_file_sum(bind, &bind_size, &bind_sum);
-	fprintf(file, "files h3pixels%s%s\n", image_size ? " h3level" : "", image_size && bind_size ? " h3bind" : "");
+	snprintf(sound, sizeof(sound), "%s/%s.h3sound", folder, level);
+	if (sound_result)
+		vita_maps_file_sum(sound, &sound_size, &sound_sum);
+	fprintf(file, "files h3pixels%s%s%s\n", image_size ? " h3level" : "", image_size && bind_size ? " h3bind" : "",
+		sound_size ? " h3sound" : "");
 	fprintf(file, "level %s\n", level);
 	vita_maps_result_value(result, "source_map", value, sizeof(value));
 	fprintf(file, "source_map %s\n", value);
@@ -337,6 +348,20 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 		fprintf(file, "bind_size %llu\n", bind_size);
 		fprintf(file, "bind_sum %08lx\n", bind_sum);
 	}
+	if (sound_size)
+	{
+		static char const *const keys[] = { "sound_version", "sound_permutations", "sound_made", "sound_failed", "sound_not_named",
+			"sound_xma_kb", "sound_seconds_44k", "sound_shared" };
+
+		fprintf(file, "sound %s.h3sound\n", level);
+		fprintf(file, "sound_size %llu\n", sound_size);
+		fprintf(file, "sound_sum %08lx\n", sound_sum);
+		for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+		{
+			vita_maps_result_value(sound_result, keys[i], value, sizeof(value));
+			fprintf(file, "%s %s\n", keys[i], value);
+		}
+	}
 	vita_maps_result_value(result, "pack_bitmaps", value, sizeof(value));
 	fprintf(file, "pack_bitmaps %s\n", value);
 	vita_maps_result_value(result, "pack_maps", value, sizeof(value));
@@ -348,6 +373,9 @@ static void vita_maps_manifest(char const *folder, char const *level, char const
 		fprintf(file, "setting %s=%s (%s)\n", vita_maps_settings[i][0], vita_maps_settings[i][1], vita_maps_settings[i][2]);
 	fprintf(file, "setting then HALO_H3_PIXEL_PACK=1 HALO_H3_LEVEL_IMAGE_WRITE=1 (a second make that reads the pack, as the Vita "
 		"does, and writes the tag image of what it leaves)\n");
+	if (sound_size)
+		fprintf(file, "setting then HALO_H3_PIXEL_PACK=1 HALO_H3_LEVEL_IMAGE=1 HALO_H3_SOUND_PACK_WRITE (a third that takes the "
+			"image and writes the sound pack as the level loads)\n");
 	for (i = 0; i < sizeof(vita_maps_reductions) / sizeof(vita_maps_reductions[0]); i++)
 		fprintf(file, "reduction %s\n", vita_maps_reductions[i]);
 	vita_maps_result_value(result, "textures_smaller", value, sizeof(value));
@@ -440,8 +468,9 @@ static void vita_maps_halo2_manifest(char const *folder, char const *level, char
 }
 
 /* one pass of a level's make by a copy of this program (pass 0: the make that writes the pixel pack; pass 1: a make
-that reads it, as the Vita does, and writes the tag image of what that make leaves), its progress shown from `from`
-to `to` percent; the copy's result file's text returned (NULL none), why set if it failed */
+that reads it, as the Vita does, and writes the tag image of what that make leaves; pass 2: a load that takes the image
+and writes the level's sound pack, h3_sound.c), its progress shown from `from` to `to` percent; the copy's result
+file's text returned (NULL none), why set if it failed */
 static char *vita_maps_copy(char const *self, char const *folder, char const *title, char const *level, int pass, int index,
 	int count, long timeout, int from_percent, int to_percent, char *why, size_t why_size)
 {
@@ -457,7 +486,7 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	char *result;
 
 #define VITA_MAPS_SET(name, value) snprintf(settings[set_count++], sizeof(settings[0]), "%s=%s", name, value)
-	snprintf(path, sizeof(path), "%s/make.result", folder);
+	snprintf(path, sizeof(path), "%s/%s", folder, pass == 2 ? "sound.result" : "make.result");
 	remove(path);
 	if (!strcmp(title, "halo2"))
 	{
@@ -474,7 +503,7 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	{
 		for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
 		{
-			if (pass == 1 && !strcmp(vita_maps_settings[i][0], "HALO_H3_PIXEL_PACK_WRITE"))
+			if (pass >= 1 && !strcmp(vita_maps_settings[i][0], "HALO_H3_PIXEL_PACK_WRITE"))
 				snprintf(settings[set_count++], sizeof(settings[0]), "%s", vita_maps_settings[i][0]);
 			else
 				VITA_MAPS_SET(vita_maps_settings[i][0], vita_maps_settings[i][1]);
@@ -484,10 +513,33 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 			VITA_MAPS_SET("HALO_H3_PIXEL_PACK", "1");
 			VITA_MAPS_SET("HALO_H3_LEVEL_IMAGE_WRITE", "1");
 		}
+		if (pass == 2)
+		{
+			char sound[VITA_MAPS_ARGUMENT + 64];
+
+			snprintf(sound, sizeof(sound), "%s/%s.h3sound", folder, level);
+			VITA_MAPS_SET("HALO_H3_PIXEL_PACK", "1");
+			VITA_MAPS_SET("HALO_H3_LEVEL_IMAGE", "1");
+			VITA_MAPS_SET("HALO_H3_SOUND_PACK_WRITE", sound);
+			VITA_MAPS_SET("HALO_H3_SOUND_PACK_LEVEL", level);
+			/* (the shared map's sounds: one pack for every level, vitamaps/halo3/sounds/) */
+			snprintf(sound, sizeof(sound), "%s/../sounds/shared.h3sound", folder);
+			VITA_MAPS_SET("HALO_H3_SOUND_PACK_SHARED", sound);
+			VITA_MAPS_SET("HALO_H3_SOUND_PACK_RESULT", path);
+		}
 		VITA_MAPS_SET("HALO_H3_PIXEL_PACK_FOLDER", folder);
 	}
-	VITA_MAPS_SET("HALO_H3_VITA_MAKE_RESULT", path);
-	VITA_MAPS_SET("HALO_H3_VITA_MAKE_EXIT", "1");
+	if (pass == 2)
+	{
+		/* (the level played on past its make, to its sounds' hook, which ends the copy) */
+		snprintf(settings[set_count++], sizeof(settings[0]), "HALO_H3_VITA_MAKE_RESULT");
+		snprintf(settings[set_count++], sizeof(settings[0]), "HALO_H3_VITA_MAKE_EXIT");
+	}
+	else
+	{
+		VITA_MAPS_SET("HALO_H3_VITA_MAKE_RESULT", path);
+		VITA_MAPS_SET("HALO_H3_VITA_MAKE_EXIT", "1");
+	}
 	snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=host:%s:slayer", level);
 	VITA_MAPS_SET("HALO_NETWORK_TEST_START", "3");
 	VITA_MAPS_SET("HALO_SOLO_GAME", "true");
@@ -520,7 +572,8 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	snprintf(path, sizeof(path), "%s/make.log", folder);
 	log = fopen(path, pass ? "ab" : "wb");
 	if (log && pass)
-		fprintf(log, "\n---------- the make that reads the pixel pack and writes the tag image\n");
+		fprintf(log, "\n---------- %s\n", pass == 2 ? "the load that takes the tag image and writes the sound pack" :
+			"the make that reads the pixel pack and writes the tag image");
 	for (;;)
 	{
 		char bytes[1024];
@@ -578,7 +631,7 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	posix_process_stop(copy);
 	if (log)
 		fclose(log);
-	snprintf(path, sizeof(path), "%s/make.result", folder);
+	snprintf(path, sizeof(path), "%s/%s", folder, pass == 2 ? "sound.result" : "make.result");
 	result = vita_maps_read_text(path);
 	if (result)
 	{
@@ -606,8 +659,10 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 result are the PC's, not in it) */
 static void vita_maps_delta_index(char const *folder, char const *title, char const *level)
 {
-	char names[4][300], here[VITA_MAPS_ARGUMENT + 80];
-	char const *list[5];
+	char names[5][300], here[VITA_MAPS_ARGUMENT + 80], path[VITA_MAPS_ARGUMENT + 400];
+	char const *list[6];
+	unsigned long long size = 0;
+	unsigned long sum = 0;
 	struct made_delta_index index;
 	int n = 0, k;
 
@@ -618,6 +673,10 @@ static void vita_maps_delta_index(char const *folder, char const *title, char co
 		snprintf(names[n++], sizeof(names[0]), "%s.h3pixels", level);
 		snprintf(names[n++], sizeof(names[0]), "%s.h3level", level);
 		snprintf(names[n++], sizeof(names[0]), "%s.h3bind", level);
+		/* (its sounds, when made) */
+		snprintf(path, sizeof(path), "%s/%s.h3sound", folder, level);
+		if (vita_maps_file_sum(path, &size, &sum) && size)
+			snprintf(names[n++], sizeof(names[0]), "%s.h3sound", level);
 	}
 	snprintf(names[n++], sizeof(names[0]), "manifest.txt");
 	for (k = 0; k < n; k++)
@@ -635,7 +694,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 {
 	char folder[VITA_MAPS_ARGUMENT + 64], path[VITA_MAPS_ARGUMENT + 128], why[600] = "";
 	double started = vita_maps_now();
-	char *result, *image_result = NULL;
+	char *result, *image_result = NULL, *sound_result = NULL;
 	int made = 0;
 
 	if (strcmp(title, "halo3") && strcmp(title, "halo2"))
@@ -657,6 +716,8 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	snprintf(path, sizeof(path), "%s/%s.h3level", folder, level);
 	remove(path);
 	snprintf(path, sizeof(path), "%s/%s.h3bind", folder, level);
+	remove(path);
+	snprintf(path, sizeof(path), "%s/%s.h3sound", folder, level);
 	remove(path);
 	printf("level %d/%d %s/%s: 0%%\n", index, count, title, level);
 	fflush(stdout);
@@ -698,7 +759,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		snprintf(path, sizeof(path), "%s/%s.h3pixels", folder, level);
 		if (!vita_maps_file_sum(path, &size, &sum) || !size)
 			snprintf(why, sizeof(why), "the level was made but no pixel pack was written (out of disk space?)");
-		else if (!(image_result = vita_maps_copy(self, folder, title, level, 1, index, count, timeout, 70, 100, why, sizeof(why))))
+		else if (!(image_result = vita_maps_copy(self, folder, title, level, 1, index, count, timeout, 70, 90, why, sizeof(why))))
 			;
 		else
 		{
@@ -709,12 +770,49 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 				made = 1;
 		}
 	}
+	/* (its sounds: a level without them is still made - the Vita keeps the stand-in sounds for it) */
+	if (made)
+	{
+		char sound_why[600] = "", sounds[VITA_MAPS_ARGUMENT + 64];
+
+		/* (the shared map's sounds' folder: its pack grows with each level made into it, and its own index is made again) */
+		snprintf(sounds, sizeof(sounds), "%s/vitamaps/%s/sounds", out, title);
+		if (!vita_maps_folder(sounds))
+			snprintf(sound_why, sizeof(sound_why), "the folder %s cannot be made", sounds);
+		else
+			sound_result = vita_maps_copy(self, folder, title, level, 2, index, count, timeout, 90, 100, sound_why, sizeof(sound_why));
+		snprintf(path, sizeof(path), "%s/%s.h3sound", folder, level);
+		if (!sound_result)
+		{
+			remove(path);
+			printf("note: %s/%s: no sound pack (%s): the Vita plays the stand-in sounds on it\n", title, level, sound_why);
+		}
+		else
+		{
+			static char const *const names[] = { "shared.h3sound", NULL };
+			struct made_delta_index shared_index;
+			unsigned long long shared_size = 0;
+			unsigned long shared_sum = 0;
+
+			snprintf(path, sizeof(path), "%s/shared.h3sound", sounds);
+			if (vita_maps_file_sum(path, &shared_size, &shared_sum) && shared_size)
+			{
+				snprintf(path, sizeof(path), "%s/", sounds);
+				made_delta_host_paths(1);
+				if (!made_delta_index_folder(path, names, &shared_index))
+					printf("note: %s: the folder's index (delta.idx) could not be written: a send sends every file whole\n", sounds);
+				made_delta_index_free(&shared_index);
+			}
+		}
+	}
 	if (made)
 	{
 		unsigned long long size = 0, image_size = 0, bind_size = 0;
 		unsigned long sum = 0;
 
-		vita_maps_manifest(folder, level, result, image_result, vita_maps_now() - started);
+		unsigned long long sound_size = 0;
+
+		vita_maps_manifest(folder, level, result, image_result, sound_result, vita_maps_now() - started);
 		vita_maps_delta_index(folder, title, level);
 		snprintf(path, sizeof(path), "%s/%s.h3pixels", folder, level);
 		vita_maps_file_sum(path, &size, &sum);
@@ -722,8 +820,11 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		vita_maps_file_sum(path, &image_size, &sum);
 		snprintf(path, sizeof(path), "%s/%s.h3bind", folder, level);
 		vita_maps_file_sum(path, &bind_size, &sum);
-		printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level, (double)(size + image_size + bind_size) /
-			(1024.0 * 1024.0),
+		snprintf(path, sizeof(path), "%s/%s.h3sound", folder, level);
+		if (sound_result)
+			vita_maps_file_sum(path, &sound_size, &sum);
+		printf("level %d/%d %s/%s: done (%.0f MB, %.0f s)\n", index, count, title, level,
+			(double)(size + image_size + bind_size + sound_size) / (1024.0 * 1024.0),
 			vita_maps_now() - started);
 	}
 	else
@@ -731,6 +832,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	fflush(stdout);
 	free(result);
 	free(image_result);
+	free(sound_result);
 	return made;
 }
 
