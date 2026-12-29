@@ -108,14 +108,6 @@ boolean h3_spec_multiplayer(void)
 
 /* ---------- damage kinds, by the made damage effect's name */
 
-/* (h3_weapons.c names a weapon's made effects "h2\weapons\h3_<weapon> <part>") */
-static boolean sr_named(long definition_index, char const *part)
-{
-	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
-
-	return name && strstr(name, part) != NULL;
-}
-
 /* a damage effect that takes the shield and nothing more. A melee is not one: Halo 3 spills what is left of any
 blow into the body, 1 to 1. A rifle's or a pistol's strike is 70 points, a full Spartan shield, so on a full shield it
 looks as if it stopped there; a heavier strike (72, 80, 90) or one on a shield partly gone goes on into the body */
