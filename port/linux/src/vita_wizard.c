@@ -14,7 +14,10 @@ new file is checked chunk by chunk before it takes the old one's place, and
 a patch put in where the file lies is behind a journal. So a card written
 here holds the bytes a Vita that took the same send over Wi-Fi would hold,
 and a send cut short leaves each level as it was (or pending, which the next
-send or the Vita finishes).
+send or the Vita finishes). The sounds every Halo 3 level shares (their own
+folder, vitamaps/halo3/sounds/: the engine's h3_sound_pack.h) go the same
+way, once, whenever a Halo 3 level is ticked; a level made later adds only
+its own sounds to them, and only those are sent.
 
 The player's own game files the Vita reads (the levels' maps and the shared
 maps beside them) and the install file go whole: under a name ending .part
@@ -876,8 +879,10 @@ static void game_folder_add(struct vw_plan *plan, struct vw_target *target, cons
 	posix_directory_close(directory);
 }
 
-/* a made level against the Vita's: the bytes a send would carry, by the two indexes alone */
-static void level_item(const struct vw_job *job, struct vw_target *target, struct vw_plan *plan, const struct vw_level *level)
+/* a made level (or the Halo 3 levels' shared sounds: kind) against the Vita's: the bytes a send would carry, by the two
+indexes alone */
+static void level_item(const struct vw_job *job, struct vw_target *target, struct vw_plan *plan, const struct vw_level *level,
+	int kind)
 {
 	struct made_delta_index here, card, next;
 	char local[VW_PATH], path[VW_PATH];
@@ -905,7 +910,7 @@ static void level_item(const struct vw_job *job, struct vw_target *target, struc
 		has_next = made_delta_index_parse(bytes, size, &next);
 		free(bytes);
 	}
-	if (!(item = item_add(plan, VW_ITEM_LEVEL, level->game, level->name, path, 0)))
+	if (!(item = item_add(plan, kind, level->game, level->name, path, 0)))
 		return;
 	snprintf(item->shown, sizeof(item->shown), "%s", level->shown[0] ? level->shown : level->name);
 	for (file = 0; file < here.file_count; file++)
@@ -996,7 +1001,23 @@ int vw_plan_build(const struct vw_job *job, struct vw_target *target, struct vw_
 	for (index = 0; index < job->level_count; index++)
 	{
 		if (job->levels[index].ticked && vw_game_title(job->levels[index].game))
-			level_item(job, target, plan, &job->levels[index]);
+			level_item(job, target, plan, &job->levels[index], VW_ITEM_LEVEL);
+	}
+	/* (the sounds every Halo 3 level shares - most of a level's sound is in the shared map - go with any Halo 3 level,
+	once: their own folder, sent as a level is; a make before them has none, and nothing is listed) */
+	for (index = 0; index < job->level_count; index++)
+	{
+		if (job->levels[index].ticked && job->levels[index].game == VW_GAME_HALO3)
+		{
+			struct vw_level sounds;
+
+			memset(&sounds, 0, sizeof(sounds));
+			sounds.game = VW_GAME_HALO3;
+			snprintf(sounds.name, sizeof(sounds.name), "sounds");
+			snprintf(sounds.shown, sizeof(sounds.shown), "%s", vw_text(VW_TEXT_PLAN_SOUNDS_WORDS));
+			level_item(job, target, plan, &sounds, VW_ITEM_SOUNDS);
+			break;
+		}
 	}
 	free(list);
 	for (index = 0; index < plan->count; index++)
@@ -1005,7 +1026,8 @@ int vw_plan_build(const struct vw_job *job, struct vw_target *target, struct vw_
 
 		plan->send_bytes += item->send_bytes;
 		/* (the room a card needs: a level's new files lie beside the old ones until they are checked) */
-		plan->room_bytes += item->kind == VW_ITEM_LEVEL && item->send_bytes ? item->bytes : item->send_bytes;
+		plan->room_bytes += (item->kind == VW_ITEM_LEVEL || item->kind == VW_ITEM_SOUNDS) && item->send_bytes ? item->bytes :
+			item->send_bytes;
 		if (item->kind == VW_ITEM_LEVEL)
 		{
 			plan->new_count += item->state == VW_ITEM_NEW;
@@ -1188,7 +1210,7 @@ int vw_plan_send(const struct vw_job *job, struct vw_target *target, struct vw_p
 		const struct vw_item *item = &plan->items[index];
 		char folder[VW_PATH], settle_why[MADE_DELTA_WHY];
 
-		if (item->kind != VW_ITEM_LEVEL)
+		if (item->kind != VW_ITEM_LEVEL && item->kind != VW_ITEM_SOUNDS)
 			continue;
 		snprintf(folder, sizeof(folder), "%svitamaps/%s/%s/", target->root, vw_game_title(item->game), item->name);
 		made_delta_settle(folder, settle_why, sizeof(settle_why));
@@ -1208,7 +1230,7 @@ int vw_plan_send(const struct vw_job *job, struct vw_target *target, struct vw_p
 			snprintf(why, (size_t)why_size, "stopped");
 			break;
 		}
-		if (item->kind == VW_ITEM_LEVEL)
+		if (item->kind == VW_ITEM_LEVEL || item->kind == VW_ITEM_SOUNDS)
 			ok = send_level(target, item, &state, why, why_size);
 		else
 		{

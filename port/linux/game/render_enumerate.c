@@ -47,6 +47,7 @@ render_enumerating says whether the window being drawn is one of these.
 #include "render/render_sprite.h"
 
 #include "render_enumerate.h"
+#include "structure_culling.h" /* (a console's walk beside the frame: its join) */
 
 #include <string.h>
 
@@ -192,6 +193,8 @@ void render_enumerate_structure(void)
 
 	if (!render_enumerating || !structure_bsp)
 		return;
+	/* (a console's walk beside the frame marks the same flags: over first) */
+	STRUCTURE_CULLING_CONSOLE_JOIN()
 	memset(render.environment_surface_flags, 0, sizeof(render.environment_surface_flags));
 	render.environment_surface_count = 0;
 	for (lightmap_index = 0; lightmap_index < structure_bsp->lightmaps.count; lightmap_index++)
