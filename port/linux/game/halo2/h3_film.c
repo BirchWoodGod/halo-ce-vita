@@ -455,6 +455,7 @@ static void h3_film_chunk_header(unsigned char *at, char const *type, long size,
 	h3_film_store_short(at + 10, (unsigned long)minor);
 }
 
+/* a level's file name, the end of its scenario path ("cyberdyne"): the film file's name and the flmh's map */
 static char const *h3_film_map_base(char const *map)
 {
 	char const *base = map;
@@ -468,6 +469,8 @@ static char const *h3_film_map_base(char const *map)
 	return base;
 }
 
+/* the game type's name for the film file's name: letters and digits, the rest '-' ("Team-Slayer"); "campaign" or
+"firefight" for those films */
 static void h3_film_variant_name(char *out, long size)
 {
 	struct network_game_server *server = global_network_game_server_get();
