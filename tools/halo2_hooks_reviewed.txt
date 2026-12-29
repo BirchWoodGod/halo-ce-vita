@@ -405,6 +405,7 @@ source/interface/motion_sensor.c c8e3dc43def376c7
 source/interface/motion_sensor.c dad3d56a81c06dbf
 source/interface/motion_sensor.c dfba7781399c6ca1
 source/interface/player_ui.c f8330a5733326da8
+source/interface/ui_widget.c 0b7db3c0de867b70
 source/interface/ui_widget.c 16cf9cd0da672d26
 source/interface/ui_widget.c 377e4cf1269ce117
 source/interface/ui_widget.c 67c16c9d4631a463

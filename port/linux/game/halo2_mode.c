@@ -3074,6 +3074,17 @@ int halo2_mode_menu_takes_pad(void)
 }
 
 #ifdef HALO_HALO2
+/* (ui_widget.c's menus check, Halo 2 and Halo 3 builds only) whether Halo 3's own front end - its main menu level's
+menus, Chupathingy's or the basic one over this engine's main menu, the shell standing in for the menus - has the
+keyboard: its keys are then the menus' (the arrows the d-pad, Enter A, Escape B, WASD the stick: xinput_sdl.c
+keyboard_gamepad), not the game's controls, which none of those menus reads. 0 in Halo 1 and Halo 2 */
+int halo2_mode_menu_takes_keyboard(void)
+{
+	boolean h3_menu_scene(void);
+
+	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in());
+}
+
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
 enum
 {
