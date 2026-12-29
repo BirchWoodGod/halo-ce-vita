@@ -51,15 +51,15 @@ import runs it on the zip the player picked: port/android/native64/
 android64_spv3.c; not the Android guest build, which has no SPV3 mode) */
 #if !defined(HALO_ANDROID) || defined(HALO_64BIT)
 
-#include "spv3_installer.h"
+#include "../../../../linux/src/spv3_installer.h"
 #ifdef HALO_SPV3_INSTALLER_STANDALONE
 /* (the host fuzz target, tools/tests/host_fuzz/spv3_release: the game's
 platform layer left out, its log the one thing used of it) */
 void platform_log(const char *format, ...);
 #else
-#include "platform.h"
+#include "../../../../linux/src/platform.h"
 #endif
-#include "posix.h"
+#include "../../../../linux/src/posix.h"
 #include "zlib_prefixed.h"
 
 #include <errno.h>
@@ -69,11 +69,11 @@ void platform_log(const char *format, ...);
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include "../game/content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 #ifndef HALO_SPV3_INSTALLER_STANDALONE
-#include "../game/content_sha256.h" /* a known Lua file's, spv3_installer_known_lua */
+#include "../../../../linux/game/content_sha256.h" /* a known Lua file's, spv3_installer_known_lua */
 #endif
-#include "../game/game_assets.h"
+#include "../../../../linux/game/game_assets.h"
 
 /* (SPV3's folder: assets_halo/spv3, game_assets.h) */
 #define SPV3_FOLDER GAME_ASSETS_SHOWN_SPV3 "/"
