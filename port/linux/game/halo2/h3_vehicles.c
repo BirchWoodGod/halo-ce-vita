@@ -2208,6 +2208,25 @@ H2_MAKE_STATE(h3v_made);
 H2_MAKE_STATE(h3v_made_kind);
 H2_MAKE_STATE(h3v_made_count);
 
+/* the Halo 3 weap tag of the gun a made Halo 3 vehicle's gunner fires - its child's unit weapon, or its own: h3v_gun_read
+- by the vehicle's tag name (its last part the kind's collection: warthog, behemoth, machinegun_turret); NONE none. The
+tag is the level's map's, kept with the made vehicles (a kept level's too) */
+long h3_vehicles_gun(char const *vehicle_name)
+{
+	char const *last = vehicle_name ? strrchr(vehicle_name, '\\') : NULL;
+	long i;
+
+	last = last ? last + 1 : vehicle_name;
+	for (i = 0; last && i < h3v_made_count; i++)
+	{
+		long kind = h3v_made_kind[i];
+
+		if (kind >= 0 && kind < (long)(sizeof(h2v_kinds) / sizeof(h2v_kinds[0])) && !strcmp(h2v_kinds[kind].collection, last))
+			return h3v_made[i].weapon;
+	}
+	return NONE;
+}
+
 /* the Halo 3 vehicles gathered into h2v.vehicles (h2_vehicles_gather, after
 its Halo 2 kinds, before the debris): those the level places (as a Halo 2
 kind: h2v_placed, HALO_H2_ALL_VEHICLES every one) */
