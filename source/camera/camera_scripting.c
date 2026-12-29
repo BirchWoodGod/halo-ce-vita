@@ -52,7 +52,7 @@ symbols in this file:
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "game/players.h" /* port: (scripted_camera_mark_cut) */
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 #include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
 #include "opensauce_survey.h" /* port: port/common/modes/opensauce/game/opensauce_survey.c */
 

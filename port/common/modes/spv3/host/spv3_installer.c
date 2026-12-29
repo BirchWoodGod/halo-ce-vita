@@ -3,7 +3,7 @@ SPV3_INSTALLER.C
 
 SPV3 (the SPV3 team's campaign for Custom Edition, on OpenSauce) put in place
 from the player's own copy of its release, for SPV3 mode
-(port/linux/game/spv3_mode.c), as the setup screen takes the Xbox disc image
+(port/common/modes/spv3/game/spv3_mode.c), as the setup screen takes the Xbox disc image
 and the Custom Edition installer (sdl_platform.c's import, launcher.c). The
 game never downloads SPV3 and no SPV3 file is part of it: the player brings
 the release.
