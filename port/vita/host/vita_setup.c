@@ -753,7 +753,7 @@ screen: the program started again, into it */
 left in setup_show.txt for the start that shows it. 0: it could not be */
 static int start_again_for(const char *word)
 {
-	char line[200];
+	char line[200], program[256];
 	FILE *file = fopen(SETUP_SHOW_FILE, "w");
 	int result;
 
@@ -762,9 +762,12 @@ static int start_again_for(const char *word)
 	fprintf(file, "%s\n", word);
 	fclose(file);
 	vita_host_log_flush();
-	/* (the installed program: it hands over to an update's, as at every
-	start) */
-	result = sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
+	/* (this version's own program: an update's slot's when this one runs
+	from a slot. Not the installed one, which would count the start as one
+	more of a version on trial: three screens asked for before the game has
+	drawn for a while would put a good version back) */
+	vita_update_app_file("eboot.bin", program, sizeof(program));
+	result = sceAppMgrLoadExec(program, NULL, NULL);
 	if (result >= 0)
 		sceKernelDelayThread(10 * 1000 * 1000);
 	snprintf(line, sizeof(line), "setup: the program could not be started again (0x%08x)", result);
@@ -1043,7 +1046,7 @@ int console_game_restart(void)
 	/* (the game's own program where the app has one, else this one: a
 	test version's eboot.bin) */
 	if (!game_program(game, path, sizeof(path)))
-		snprintf(path, sizeof(path), "app0:%s", game_programs[SETUP_PICK_HALO]);
+		vita_update_app_file(game_programs[SETUP_PICK_HALO], path, sizeof(path));
 	if (!game_file_write(GAME_PICK_FILE, game))
 		return 0;
 	snprintf(line, sizeof(line), "setup: %s starts again (%s)", game_words[game], path);

@@ -14,7 +14,9 @@ and a local feed (tools/vita_update_feed.py) for the release server.
 	update_test - release FILE stable|beta|nightly
 	update_test - name NAME
 
-The update folder is CARD/data/update and the slot folder CARD/app/update.
+The update folder is CARD/data/update and the slot folder CARD/app/update;
+the installed app's own files are CARD/app's, read by name alone ("installed
+<name>" in the audit).
 Every path the core hands the port is written to $UPDATE_TEST_AUDIT, and one
 outside those two folders ends the run with 99. $UPDATE_TEST_DIE=point[:n] ends the run with 77 at the n-th
 time the core reaches that point (a power cut), $UPDATE_TEST_FREE is the
@@ -362,10 +364,47 @@ static int port_fetch(const struct vita_update_request *request, struct vita_upd
 	return vita_update_http_fetch(&sockets, request, reply);
 }
 
+/* ---------- the installed app's files: CARD/app/<name>, read alone */
+
+static int installed_path(const char *name, char *path, size_t size)
+{
+	const char *file = getenv("UPDATE_TEST_AUDIT");
+	FILE *out = file ? fopen(file, "a") : NULL;
+
+	if (out)
+	{
+		fprintf(out, "installed %s\n", name);
+		fclose(out);
+	}
+	if (!vita_update_name_valid(name))
+	{
+		fprintf(stderr, "NOT A NAME OF THE INSTALLED APP'S: %s\n", name);
+		_exit(99);
+	}
+	return snprintf(path, size, "%.*s/%s", (int)(strlen(slot_root) - strlen("/update")), slot_root, name) < (int)size;
+}
+
+static long long port_installed_size(const char *name)
+{
+	char path[600];
+	struct stat status;
+
+	return installed_path(name, path, sizeof(path)) && !stat(path, &status) && S_ISREG(status.st_mode) ?
+		(long long)status.st_size : -1;
+}
+
+static void *port_installed_open(const char *name)
+{
+	char path[600];
+
+	return installed_path(name, path, sizeof(path)) ? fopen(path, "rb") : NULL;
+}
+
 static const struct vita_update_port port =
 {
 	root, slot_root, port_open, port_read, port_write, port_close, port_size, port_remove, port_rename, port_make_folder,
 	port_list, port_free_space, port_unix_seconds, port_fetch, port_log, port_saves_backup, port_test_point,
+	port_installed_size, port_installed_open,
 };
 
 static int progress(void *context, unsigned long long done, unsigned long long total)
@@ -499,7 +538,8 @@ int main(int argc, char **argv)
 	}
 	else
 		return 2;
-	printf("%s build %lu version %s requests %d wait_until %lld line %s\n", vita_update_result_name(result.result),
-		result.build, result.version[0] ? result.version : "-", result.requests, result.wait_until, result.line);
+	printf("%s build %lu version %s requests %d reused %d wait_until %lld line %s\n",
+		vita_update_result_name(result.result), result.build, result.version[0] ? result.version : "-", result.requests,
+		result.reused, result.wait_until, result.line);
 	return 0;
 }

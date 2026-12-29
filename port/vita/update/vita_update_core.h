@@ -20,6 +20,12 @@ How an update is kept safe:
   slot folder (update_path builds them all, from a fixed list of names and a
   list's file names of letters, digits, '.', '_' and '-'). It has no way to
   name the maps, the made levels or the saves.
+- An update holds every program of the app (eboot.bin, and the other games'
+  halo2.bin and halo3.bin) and its data files, and a slot is whole only with
+  them all. A file of the update that the card already has - in the other
+  slot by the journal's SHA-256, or in the installed app, which is only ever
+  read (installed_size, installed_open: a name, never a path) - is copied
+  into the slot and checked against the list, not downloaded.
 - The journal is two files written in turn, each with a sequence number and a
   sum: a write cut off by a power loss leaves the other one, so the journal is
   always the state before or after a step, never between.
@@ -133,6 +139,12 @@ struct vita_update_port
 	int (*saves_backup)(const char *folder, char *why, int why_size);
 	/* (tests) called at named steps: a test ends the run there */
 	void (*test_point)(const char *name);
+	/* a file of the installed app's by its name in the app (no folder), for
+	reading alone: its size, -1 when the app has none of that name; and the
+	file opened, for read and close. NULL: nothing of the installed app is
+	read */
+	long long (*installed_size)(const char *name);
+	void *(*installed_open)(const char *name);
 };
 
 struct vita_update_settings
@@ -263,6 +275,9 @@ struct vita_update_result
 	unsigned long long needed, free_bytes;
 	/* how many requests this call made */
 	int requests;
+	/* (a download) how many of the update's files were copied from what the
+	card already had */
+	int reused;
 	/* a plain line for the screen and the log */
 	char line[200];
 };
@@ -281,10 +296,12 @@ int vita_update_offer(const struct vita_update_port *port, const struct vita_upd
 /* the player said no to the offer: it is not asked about again at a start */
 void vita_update_decline(const struct vita_update_port *port, const struct vita_update_settings *settings);
 
-/* the offer's files downloaded into the slot the app is not running from
-(a download cut off before goes on from where it stopped) and checked;
-progress told as it goes (0 from it stops). _vita_update_ready when the slot
-is whole: it is started at the next launch */
+/* the offer's files put into the slot the app is not running from and
+checked: one the card already has (the other slot's or the installed app's,
+the same bytes by the list's SHA-256) is copied, the others are downloaded
+(a download cut off before goes on from where it stopped); progress told as
+it goes (0 from it stops). _vita_update_ready when the slot is whole: it is
+started at the next launch */
 typedef int (*vita_update_progress)(void *context, unsigned long long done, unsigned long long total);
 int vita_update_download(const struct vita_update_port *port, const struct vita_update_settings *settings,
 	vita_update_progress progress, void *context, struct vita_update_result *result);

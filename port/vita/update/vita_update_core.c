@@ -1748,13 +1748,234 @@ static int file_body(void *context, const unsigned char *data, unsigned long siz
 	return !body->progress || body->progress(body->context, *body->done, body->total);
 }
 
+/* how far a download is, for its progress line: the bytes the slot has of
+the update's total */
+struct file_pace
+{
+	unsigned long long done, total;
+	vita_update_progress progress;
+	void *context;
+};
+
+/* a file's SHA-256 as it is read to its end (the file is closed); 0 if it
+cannot be read */
+static int open_file_sha256(const struct vita_update_port *port, void *file, char hex[VITA_UPDATE_SHA256_SIZE])
+{
+	static unsigned char buffer[16 * 1024];
+	struct content_sha256 context;
+	unsigned char digest[CONTENT_SHA256_SIZE];
+	long count;
+
+	content_sha256_begin(&context);
+	while ((count = port->read(file, buffer, sizeof(buffer))) > 0)
+		content_sha256_add(&context, buffer, (size_t)count);
+	port->close(file);
+	if (count < 0)
+		return 0;
+	content_sha256_end(&context, digest);
+	hex_of(digest, hex);
+	return 1;
+}
+
+/* a file of the update that the card already has, copied to part in place
+of a download: the other slot's, when the journal says it holds that very
+file (its name, size and SHA-256), else the installed app's of that name
+and size, when its SHA-256 is the list's too (it is read once to know, and
+nothing is written until it is: a program of the next build is often the
+same size, and what a download left in part stays for it to go on from).
+The copy is hashed as it is written and kept only when it matches the
+list. 1: part is the file, checked; 0: it has to be downloaded (part is as
+it was, or gone); -1: stopped by the progress call */
+static int file_reuse(const struct vita_update_port *port, const struct journal *journal, int slot,
+	const struct vita_update_file *file, const char *part, struct file_pace *pace)
+{
+	static unsigned char buffer[16 * 1024];
+	const struct journal_slot *other = &journal->slots[slot == 0 ? 1 : 0];
+	struct content_sha256 context;
+	unsigned char digest[CONTENT_SHA256_SIZE];
+	char from[VITA_UPDATE_PATH_SIZE], sum[VITA_UPDATE_SHA256_SIZE];
+	const char *where = "the other slot";
+	unsigned long long copied = 0;
+	void *source = NULL, *copy;
+	long long had;
+	long count = 0;
+	int index, good = 1, stopped = 0;
+
+	for (index = 0; other->used && index < other->file_count && !source; index++)
+	{
+		if (!strcmp(other->files[index].name, file->name) && other->files[index].size == file->size &&
+			!strcmp(other->files[index].sha256, file->sha256) &&
+			update_path(port, from, sizeof(from), slot == 0 ? 1 : 0, file->name, NULL) &&
+			port->size(from) == (long long)file->size)
+		{
+			source = port->open(from, _vita_update_open_read);
+		}
+	}
+	if (!source && port->installed_size && port->installed_open && port->installed_size(file->name) == (long long)file->size)
+	{
+		source = port->installed_open(file->name);
+		if (source && (!open_file_sha256(port, source, sum) || strcmp(sum, file->sha256)))
+			return 0;
+		source = port->installed_open(file->name);
+		where = "the installed app";
+	}
+	if (!source)
+		return 0;
+	/* (what a download cut off before left of it is written over) */
+	had = port->size(part);
+	if (had > 0 && (unsigned long long)had <= file->size)
+		pace->done -= (unsigned long long)had;
+	copy = port->open(part, _vita_update_open_write);
+	if (!copy)
+	{
+		port->close(source);
+		return 0;
+	}
+	content_sha256_begin(&context);
+	while (good && (count = port->read(source, buffer, sizeof(buffer))) > 0)
+	{
+		if (copied + (unsigned long long)count > file->size || port->write(copy, buffer, (unsigned long)count) != count)
+			good = 0;
+		else
+		{
+			content_sha256_add(&context, buffer, (size_t)count);
+			copied += (unsigned long long)count;
+			pace->done += (unsigned long long)count;
+			if (pace->progress && !pace->progress(pace->context, pace->done, pace->total))
+				good = 0, stopped = 1;
+		}
+	}
+	port->close(source);
+	if (!port->close(copy) || count < 0 || copied != file->size)
+		good = 0;
+	content_sha256_end(&context, digest);
+	hex_of(digest, sum);
+	if (good && !strcmp(sum, file->sha256))
+	{
+		if (port->log)
+		{
+			char line[200];
+
+			snprintf(line, sizeof(line), "update: %s is the same as in %s: copied, not downloaded", file->name, where);
+			port->log(line);
+		}
+		test_point(port, "download-after-copy");
+		return 1;
+	}
+	port->remove(part);
+	pace->done -= copied;
+	return stopped ? -1 : 0;
+}
+
+/* a file of the update downloaded to part, going on from what part has, and
+checked against the list. 1: part is the file; 0: it is not, and why is in
+result */
+static int file_download(const struct vita_update_port *port, const struct vita_update_settings *settings,
+	const struct vita_update_list *list, const struct vita_update_file *file, const char *part, struct file_pace *pace,
+	struct vita_update_result *result)
+{
+	struct vita_update_request request;
+	struct vita_update_reply reply;
+	struct file_body body;
+	char url[VITA_UPDATE_URL_SIZE], file_sum[VITA_UPDATE_SHA256_SIZE];
+	long long have;
+	int attempt;
+
+	if (!asset_url(settings, list->tag, file->asset, "", url, sizeof(url)) || !url_allowed(settings, url))
+	{
+		result_set(result, _vita_update_refused, "The update was refused: a file's address is not one.");
+		return 0;
+	}
+	memset(&reply, 0, sizeof(reply));
+	memset(&body, 0, sizeof(body));
+	/* (twice at most: a server that takes no Range answers the whole
+	file, which is then asked for from its start) */
+	for (attempt = 0; attempt < 2; attempt++)
+	{
+		have = port->size(part);
+		if (have > (long long)file->size)
+		{
+			port->remove(part);
+			have = -1;
+		}
+		if (have == (long long)file->size)
+			break;
+		memset(&request, 0, sizeof(request));
+		memset(&reply, 0, sizeof(reply));
+		memset(&body, 0, sizeof(body));
+		body.port = port;
+		body.file = port->open(part, have > 0 ? _vita_update_open_append : _vita_update_open_write);
+		if (!body.file)
+		{
+			result_set(result, _vita_update_card, "The memory card could not be written.");
+			return 0;
+		}
+		body.room = file->size - (unsigned long long)(have > 0 ? have : 0);
+		body.done = &pace->done;
+		body.total = pace->total;
+		body.progress = pace->progress;
+		body.context = pace->context;
+		request.url = url;
+		request.offset = (unsigned long long)(have > 0 ? have : 0);
+		request.body = file_body;
+		request.context = &body;
+		result->requests++;
+		test_point(port, "download-before-file");
+		if (!port->fetch(&request, &reply))
+			reply.status = 0;
+		if (!port->close(body.file))
+			body.failed = 1;
+		if (request.offset && reply.status == 200)
+		{
+			/* (the whole file was the answer: none of it was taken) */
+			port->remove(part);
+			pace->done -= request.offset;
+			continue;
+		}
+		break;
+	}
+	test_point(port, "download-after-file");
+	have = port->size(part);
+	if (have != (long long)file->size)
+	{
+		if (body.over)
+		{
+			port->remove(part);
+			result_set(result, _vita_update_refused, "The update was refused: a file is not the size its list says.");
+			return 0;
+		}
+		if (body.failed)
+		{
+			result_set(result, _vita_update_card, "The memory card could not be written.");
+			return 0;
+		}
+		if (reply.status && reply.status != 200 && reply.status != 206)
+		{
+			say(port, "update: the server answered %s%llu for a file", "", (unsigned long long)reply.status);
+			if (reply.status == 416)
+				port->remove(part);
+		}
+		result_set(result, _vita_update_interrupted,
+			"The download stopped. Try again: it goes on from where it stopped.");
+		return 0;
+	}
+	if (!file_sha256(port, part, file_sum) || strcmp(file_sum, file->sha256))
+	{
+		port->remove(part);
+		say(port, "update: %s does not match its list's SHA-256: removed", file->name, 0);
+		result_set(result, _vita_update_refused, "The update was refused: a downloaded file does not match its list.");
+		return 0;
+	}
+	return 1;
+}
+
 int vita_update_download(const struct vita_update_port *port, const struct vita_update_settings *settings,
 	vita_update_progress progress, void *context, struct vita_update_result *result)
 {
 	static struct vita_update_list list;
 	struct journal journal;
 	char sum[VITA_UPDATE_SHA256_SIZE], path[VITA_UPDATE_PATH_SIZE], part[VITA_UPDATE_PATH_SIZE];
-	char url[VITA_UPDATE_URL_SIZE];
+	struct file_pace pace;
 	unsigned long long total = 0, done = 0, missing = 0;
 	long long free_bytes;
 	int slot, index;
@@ -1824,15 +2045,14 @@ int vita_update_download(const struct vita_update_port *port, const struct vita_
 	}
 	if (progress)
 		progress(context, done, total);
+	pace.done = done;
+	pace.total = total;
+	pace.progress = progress;
+	pace.context = context;
 	for (index = 0; index < list.file_count; index++)
 	{
 		const struct vita_update_file *file = &list.files[index];
-		struct vita_update_request request;
-		struct vita_update_reply reply;
-		struct file_body body;
-		char file_sum[VITA_UPDATE_SHA256_SIZE];
-		long long have;
-		int attempt;
+		int copied;
 
 		update_path(port, path, sizeof(path), slot, file->name, NULL);
 		update_path(port, part, sizeof(part), slot, file->name, ".part");
@@ -1840,91 +2060,16 @@ int vita_update_download(const struct vita_update_port *port, const struct vita_
 			continue;
 		if (port->size(path) >= 0)
 			port->remove(path);
-		if (!asset_url(settings, list.tag, file->asset, "", url, sizeof(url)) || !url_allowed(settings, url))
+		copied = file_reuse(port, &journal, slot, file, part, &pace);
+		if (copied < 0)
 		{
-			result_set(result, _vita_update_refused, "The update was refused: a file's address is not one.");
+			result_set(result, _vita_update_interrupted, "The download stopped. Try again: it goes on from where it stopped.");
 			return result->result;
 		}
-		memset(&reply, 0, sizeof(reply));
-		memset(&body, 0, sizeof(body));
-		/* (twice at most: a server that takes no Range answers the whole
-		file, which is then asked for from its start) */
-		for (attempt = 0; attempt < 2; attempt++)
-		{
-			have = port->size(part);
-			if (have > (long long)file->size)
-			{
-				port->remove(part);
-				have = -1;
-			}
-			if (have == (long long)file->size)
-				break;
-			memset(&request, 0, sizeof(request));
-			memset(&reply, 0, sizeof(reply));
-			memset(&body, 0, sizeof(body));
-			body.port = port;
-			body.file = port->open(part, have > 0 ? _vita_update_open_append : _vita_update_open_write);
-			if (!body.file)
-			{
-				result_set(result, _vita_update_card, "The memory card could not be written.");
-				return result->result;
-			}
-			body.room = file->size - (unsigned long long)(have > 0 ? have : 0);
-			body.done = &done;
-			body.total = total;
-			body.progress = progress;
-			body.context = context;
-			request.url = url;
-			request.offset = (unsigned long long)(have > 0 ? have : 0);
-			request.body = file_body;
-			request.context = &body;
-			result->requests++;
-			test_point(port, "download-before-file");
-			if (!port->fetch(&request, &reply))
-				reply.status = 0;
-			if (!port->close(body.file))
-				body.failed = 1;
-			if (request.offset && reply.status == 200)
-			{
-				/* (the whole file was the answer: none of it was taken) */
-				port->remove(part);
-				done -= request.offset;
-				continue;
-			}
-			break;
-		}
-		test_point(port, "download-after-file");
-		have = port->size(part);
-		if (have != (long long)file->size)
-		{
-			if (body.over)
-			{
-				port->remove(part);
-				result_set(result, _vita_update_refused, "The update was refused: a file is not the size its list says.");
-				return result->result;
-			}
-			if (body.failed)
-			{
-				result_set(result, _vita_update_card, "The memory card could not be written.");
-				return result->result;
-			}
-			if (reply.status && reply.status != 200 && reply.status != 206)
-			{
-				say(port, "update: the server answered %s%llu for a file", "", (unsigned long long)reply.status);
-				if (reply.status == 416)
-					port->remove(part);
-			}
-			result_set(result, _vita_update_interrupted,
-				"The download stopped. Try again: it goes on from where it stopped.");
+		if (copied)
+			result->reused++;
+		else if (!file_download(port, settings, &list, file, part, &pace, result))
 			return result->result;
-		}
-		if (!file_sha256(port, part, file_sum) || strcmp(file_sum, file->sha256))
-		{
-			port->remove(part);
-			say(port, "update: %s does not match its list's SHA-256: removed", file->name, 0);
-			result_set(result, _vita_update_refused, "The update was refused: a downloaded file does not match its list.");
-			return result->result;
-		}
 		if (!port->rename(part, path))
 		{
 			result_set(result, _vita_update_card, "The memory card could not be written.");
