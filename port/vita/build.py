@@ -319,6 +319,18 @@ CONSOLE_FEATURES = [
     "-DHALO_CONSOLE_PROMPT_BUTTON_NAMES",
 ]
 
+# --vita-ce-maps: the game's Custom Edition map loader, as a console has it
+# (the game's halo_port_features.h; warthog-xbox builds the same set for the
+# original Xbox): the map's bitmaps made the console's as they are read, its
+# tag cache the console's own, lent while such a map is loaded, and its model
+# data read through two small windows
+CE_MAPS_FEATURES = [
+    "-DHALO_CUSTOM_EDITION",
+    "-DHALO_CONSOLE_CE_BITMAPS",
+    "-DHALO_CONSOLE_CE_SHARED_TAG_CACHE",
+    "-DHALO_CONSOLE_CE_MODEL_DATA_WINDOWS",
+]
+
 # the game list and the Delta Guide (the desktop's game browser, its Online
 # Games and Link Profile, and the Guide over any screen), sized for the Vita:
 # on unless configure.py --vita-no-guide
@@ -564,6 +576,10 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-mcc", action="store_true",
                         help="MCC maps and the Delta Guide's WORKSHOP section (HALO_MCC=1; a work in progress on "
                              "the Vita: MCC maps' textures are not drawn by its renderer yet)")
+    parser.add_argument("--vita-ce-maps", action="store_true",
+                        help="the game's Custom Edition map loader (HALO_CUSTOM_EDITION: its ce_*.c) in the program, with "
+                             "the Vita's hooks for it (game/vita_ce_maps.c). A work in progress, off by default: "
+                             "without it the program is built exactly as before")
     parser.add_argument("--vita-halo2", action="store_true",
                         help="the game's Halo 2 and Halo 3 modes (HALO_HALO2: port/linux/game/halo2) in this one "
                              "program, without Jolt's physics (the modes' own particle solver); the app's own "
@@ -704,6 +720,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         for name, folder, window in GAME_PROGRAMS:
             arguments = argparse.Namespace(**vars(sln.args))
             arguments.vita_halo2 = True
+            # (--vita-ce-maps is the Halo: Combat Evolved program's alone)
+            arguments.vita_ce_maps = False
             setattr(arguments, window, True)
             programs.append((name, _program(once, sln, port, sdk, arguments, build_dir / folder, None)))
     _program(once, sln, port, sdk, sln.args, build_dir, programs)
@@ -835,9 +853,13 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
     if mcc and not guide:
         raise SystemExit("--vita-mcc: with the Guide only")
     halo2 = bool(getattr(args, "vita_halo2", False))
+    ce_maps = bool(getattr(args, "vita_ce_maps", False))
+    if ce_maps and halo2:
+        raise SystemExit("--vita-ce-maps: the Halo: Combat Evolved program only, not with --vita-halo2")
     defines = [*console_defines(sln), *CONSOLE_FEATURES, *(GUIDE_FEATURES if guide else []),
                *(["-DHALO_MCC=1", "-DMCC_MAPS_MAXIMUM=256"] if mcc else []),
-               *(["-DHALO_HALO2"] if halo2 else [])]
+               *(["-DHALO_HALO2"] if halo2 else []),
+               *(CE_MAPS_FEATURES if ce_maps else [])]
     # (the Halo 2 and Halo 3 modes' units allocate from the game's heap in
     # the window, where a 32-bit field can hold their pointers
     # (h2_host_compat.c): 128 MB of it in place of 48, a 256 MB window, and
@@ -983,6 +1005,9 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         overrides_left.discard(name)
         add(overrides_dir / name, "vita_cc", game_cflags)
     for source in sorted((port_dir / "game").glob("*.c")):
+        # (the Custom Edition map loader's hooks: with --vita-ce-maps only)
+        if source.name == "vita_ce_maps.c" and not ce_maps:
+            continue
         add(source, "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}" +
             (f" -iquote {_quote(game / LINUX_GAME / 'halo2')}" if halo2 else ""))
     add(game / CONSOLE_LINK / "console_link_panel.c", "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}")

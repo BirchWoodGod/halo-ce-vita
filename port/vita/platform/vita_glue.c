@@ -275,6 +275,9 @@ void test_input_hold_melee(int hold)
 	(void)hold;
 }
 
+/* (with the Custom Edition map loader, --vita-ce-maps, the game's own:
+map_families.c) */
+#ifndef HALO_CUSTOM_EDITION
 int map_family_find(int family, const char *map_name, char *path, unsigned long size)
 {
 	(void)family;
@@ -283,4 +286,5 @@ int map_family_find(int family, const char *map_name, char *path, unsigned long 
 	(void)size;
 	return 0;
 }
+#endif
 #endif
