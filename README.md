@@ -198,8 +198,9 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   (`port/assets/buttons_dark`).
 - Grifball: SlappyThePirate's "Grifball Beta" court, used with credit; the
   map isn't included.
-- Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Newtown by
-  Roger White), Overpass, Noto Sans and Hack (SIL OFL, public domain, MIT);
+- Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Halo Classic
+  Title by Aaron Summers, brought in by OpenRift), Overpass, Noto Sans and
+  Hack (SIL OFL, CC0, MIT);
   Kenney's Input Prompts (CC0).
 - Platform logos from [Simple Icons](https://simpleicons.org) (CC0) and
   Wikimedia Commons; the names and logos are their holders' trademarks, used

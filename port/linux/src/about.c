@@ -123,7 +123,7 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Steam link code (Milenko x Horrible Dev): MIT." },
 	{ _line_gap, NULL },
 	{ _line_text, "Cyborg Interface Gothic (fizzy): SIL OFL." },
-	{ _line_text, "Chupathingy Titles (Halo Classic Title by Aaron Summers, public domain): SIL OFL." },
+	{ _line_text, "Chupathingy Titles (Halo Classic Title by Aaron Summers, CC0; OpenRift): SIL OFL." },
 	{ _line_text, "Overpass: SIL OFL." },
 	{ _line_text, "Hack (the console): MIT and the Bitstream Vera License." },
 	{ _line_text, "Noto Sans (letters Cyborg lacks): SIL OFL." },
