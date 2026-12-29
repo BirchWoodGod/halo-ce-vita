@@ -1063,14 +1063,26 @@ static struct
 	long next;
 } sr_landings;
 
+/* (each update of a Halo 3 level) the landings are the game's: a new level, a game state load or time going back (a
+revert, a film's game started over) forgets them - kept past a revert, a landing at a tick held the same landing in the
+game played again to that tick */
 static void sr_falls(void)
 {
 	extern unsigned long halo_map_generation;
-	static unsigned long done = ~0UL;
+	static unsigned long done = ~0UL, epoch;
+	static long last_tick = -1;
+	long tick = (long)game_time_get();
+	boolean went_back = tick < last_tick;
 
-	if (done == halo_map_generation)
+	last_tick = tick;
+	if (done == halo_map_generation && epoch == h3_spec_load_epoch())
+	{
+		if (went_back)
+			memset(&sr_landings, 0, sizeof(sr_landings));
 		return;
+	}
 	done = halo_map_generation;
+	epoch = h3_spec_load_epoch();
 	memset(&sr_landings, 0, sizeof(sr_landings));
 	if (sr_fuse_log > 0 && !h3_spec_multiplayer())
 		platform_log("h3 spec: campaign falls: a player's landing hurts the shield from %.2f wu/s (115 x 0.4546 x (v - 8.648)), "
