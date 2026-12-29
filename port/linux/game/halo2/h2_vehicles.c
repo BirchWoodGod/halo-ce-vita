@@ -356,8 +356,9 @@ static struct h2v_seat_name const h3v_hornet_seats[] = { { "G-driver", "hornet_d
 static struct h2v_seat_name const h3v_chopper_seats[] = { { "G-driver", "chopper_d", NULL }, { NULL, NULL, NULL } };
 /* (the Prowler, objects\vehicles\mauler: a driver, two riders at its sides
 and its turret's gunner, on the stand-in Warthog's three seats and a copy;
-the Elephant, objects\levels\multi\shrine\behemoth: its driver; the
-Hornet's two riders on its skids; the troop Warthog's three in the back) */
+the Elephant, objects\levels\multi\shrine\behemoth: its driver, and its
+turret's gunner as a copy; the Hornet's two riders on its skids; the troop
+Warthog's three in the back) */
 static struct h2v_seat_name const h3v_mauler_seats[] =
 {
 	{ "W-driver", "mauler_d", NULL }, { "W-passenger", "mauler_p_l", NULL }, { "W-gunner", "mauler_g", NULL }, { NULL, NULL, NULL },
@@ -4508,9 +4509,9 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	if (!seats)
 		return;
 	memcpy(seats, region_at(r, from - r->link), sizeof(*seats) * (unsigned long)count);
-	/* (its seats past the stand-in's - the Shadow's gunner and riders:
-	copies of the stand-in seat named, a gunner's its weapon's, a rider's
-	neither driver nor gunner, third person) */
+	/* (its seats past the stand-in's - the Shadow's gunner and riders, the
+	Elephant turret's gunner: copies of the stand-in seat named, a gunner's
+	its weapon's, a rider's neither driver nor gunner, third person) */
 	if (h2v_kinds[v->kind].extra_seats)
 	{
 		struct h2v_seat_name const *n;
