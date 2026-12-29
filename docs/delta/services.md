@@ -33,7 +33,7 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | # | Key | Service | Today | Next |
 | --- | --- | --- | --- | --- |
 | 1 | `titles` | Titles: numbers, names, what each can do | live | |
-| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1's colors on the profile |
+| 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 1 colors and Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1 colors in the Delta Guide |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
 | 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
