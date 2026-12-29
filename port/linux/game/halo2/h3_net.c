@@ -119,6 +119,8 @@ boolean halo3_mode_active(void);
 boolean h3_menu_scene(void);
 boolean h3_menu_basic_active(void);
 boolean main_menu_is_active(void);
+/* (halo2_mode.c) whether Halo 3 mode runs without the Xbox's ui.map */
+boolean halo3_mode_without_ui_map(void);
 void forge_variant_build(struct game_variant *variant);
 long network_game_client_join_invite_host(char const *invite);
 /* (halo2_mode.c) why the mode refused the last join - the host's files, its map -, "" for none */
@@ -302,12 +304,8 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	player_ui_local_player_joined_multiplayer_game(0);
 	/* (no ui.map, nor Halo's other Xbox maps: the server begins on the lobby's map, not this engine's default,
 	carousel, which a machine joining it - this one's own client first - does not have, and is refused) */
-	{
-		boolean halo3_mode_without_ui_map(void);
-
-		if (halo3_mode_without_ui_map() && game && game->map[0] && cache_files_map_installed(game->map))
-			main_set_multiplayer_map_name(game->map);
-	}
+	if (halo3_mode_without_ui_map() && game && game->map[0] && cache_files_map_installed(game->map))
+		main_set_multiplayer_map_name(game->map);
 	game_engine_playlist_initialize();
 	network_game_accept_remote_connections(mode == H3_NET_SYSTEM_LINK);
 #if defined(HALO_GAME_BROWSER)
