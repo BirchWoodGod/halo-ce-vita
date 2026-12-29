@@ -86,6 +86,8 @@ enum
 	FILM_END_GAME_OVER = 1,
 	FILM_END_LEFT,
 	FILM_END_TOO_LONG,
+	/* another machine joined: what it sends the host isn't in a local film */
+	FILM_END_JOINED,
 };
 
 #define FILM_TAG(a, b, c, d) \
