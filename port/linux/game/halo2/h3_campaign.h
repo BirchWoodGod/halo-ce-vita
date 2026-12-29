@@ -109,6 +109,11 @@ void h3_campaign_clear(void);
 /* a tick of the game (hs_runtime.c) */
 void h3_campaign_update(void);
 
+/* (h2_ai_object_cannot_die, a Halo 3 level's) whether the mission's
+scripts pinned the object's vitality: ai_cannot_die, object_cannot_die */
+boolean h3_campaign_object_pinned(
+	long object_index);
+
 /* Halo 3's scenario kill triggers: read with the level (h3_level.c), applied
 each tick (hs_runtime.c) */
 struct h3_cache;
