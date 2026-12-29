@@ -323,6 +323,13 @@ onto) */
 #define MPBOTS_FIGHT_BALL_REACH 4.0f
 /* (... and how near it the bot is about to touch it) */
 #define MPBOTS_BALL_TAKE_REACH 1.0f
+/* (CTF on a Halo 2 level: how far from its nav point the enemy flag lies,
+across and below, for the flag to be the goal) */
+#define MPBOTS_FLAG_UNDER_NAV_ACROSS 1.5f
+#define MPBOTS_FLAG_UNDER_NAV_HEIGHT 2.5f
+/* (... where its own dropped flag stays until it resets: how near it a bot
+goes to guard it) */
+#define MPBOTS_FLAG_GUARD_REACH 15.0f
 boolean halo3_mode_active(void);
 boolean ai_nav_guide(long start_surface_index, long goal_surface_index, real reach, long now, real_point3d *way_point,
 	long *way_surface_index, long *way_hop_index);
@@ -1399,7 +1406,7 @@ static struct
 		/* ... Juggernaut: ticks a shot or a blow was held for a player in its way */
 		long h2_shots_held;
 		/* ... ticks a fighting bot walked onto a loose ball, and held its fire
-		at one (Oddball) */
+		at one (Oddball, CTF) */
 		long h2_ball_steps;
 		long h2_ball_holds;
 #endif
@@ -5847,6 +5854,21 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 		{
 			continue;
 		}
+#ifdef HALO_HALO2
+		/* (a Halo 2 level's stock CTF: the team's touch does not send its
+		dropped flag home, its reset time does; bots stood on it from across
+		the map. Guarded by those near, not stood on) */
+		if (h2_bots_ctf_flag_stays())
+		{
+			if (mpbots_distance3d(&flag->object.position, position) > MPBOTS_FLAG_GUARD_REACH)
+				continue;
+			surface_index = mpbots_surface_below(&flag->object.position, &ground);
+			if (surface_index == NONE)
+				continue;
+			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
+			return TRUE;
+		}
+#endif
 		surface_index = mpbots_surface_below(&flag->object.position, &ground);
 		if (surface_index == NONE)
 			continue;
@@ -5881,6 +5903,35 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 	}
 	return FALSE;
 }
+
+#ifdef HALO_HALO2
+/* (a Halo 2 level) whether a ball or flag the bot takes by touch lies loose
+within `across` of `point` and `height` above or below it, *where (if
+given) where: Oddball's ball; CTF's enemy flag, or its own lying away
+from home (its touch sends it back) */
+static boolean mpbots_takes_flag_at(struct mpbots_bot const *bot, real_point3d const *point, real across, real height,
+	real_point3d *where)
+{
+	long engine = game_engine_get_variant()->game_engine_index;
+	struct player_datum *player = player_get(bot->player_index);
+	real_point3d flag, stand;
+	short team_index;
+
+	if ((engine != game_engine_oddball && engine != game_engine_ctf) || mpbots_assault_game() ||
+		!h2_bots_loose_flag(point, across, height, &team_index, &flag))
+	{
+		return FALSE;
+	}
+	if (engine == game_engine_ctf && team_index == player->team_index &&
+		(h2_bots_ctf_flag_stays() || !mpbots_ctf_stand(team_index, &stand) || mpbots_distance3d(&flag, &stand) < 1.5f))
+	{
+		return FALSE;
+	}
+	if (where)
+		*where = flag;
+	return TRUE;
+}
+#endif
 
 /* port: vehicles' seats and the bots going for them */
 
@@ -6582,6 +6633,27 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
 			return;
 		}
+#ifdef HALO_HALO2
+		/* (CTF on a Halo 2 level: the enemy flag lying loose under the nav
+		point is the goal itself, stood on, and its ground the floor under
+		the flag: the first floor under the nav point, which floats over the
+		flag, can be a ledge over it - Beaver Creek's stands lie under a
+		walkway's slab a unit up, and bots stood on the slab over the flag
+		for minutes) */
+		if (game_engine_get_variant()->game_engine_index == game_engine_ctf && !bot->held_objective &&
+			mpbots_takes_flag_at(bot, &goals[nearest], MPBOTS_FLAG_UNDER_NAV_ACROSS, MPBOTS_FLAG_UNDER_NAV_HEIGHT, &ground))
+		{
+			real_point3d flag = ground;
+
+			surface_index = mpbots_surface_below(&flag, &ground);
+			if (surface_index != NONE)
+			{
+				mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
+				bot->goal_exact = TRUE;
+				return;
+			}
+		}
+#endif
 		/* (a nav point floats above its place) */
 		surface_index = mpbots_surface_below(&goals[nearest], &ground);
 		if (surface_index != NONE)
@@ -7541,25 +7613,17 @@ if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 #ifdef HALO_HALO2
 		/* (Oddball on a Halo 2 level: a loose ball a few steps away on its
 		floor is walked onto in the fight, as a player takes it; bots
-		strafed beside one for seconds while they fought over it. The
-		ball's tag must be readied, and the game gives no such weapon to a
-		player holding a trigger: at the ball, the triggers let go) */
+		strafed beside one for seconds while they fought over it. CTF: the
+		enemy flag, or its own lying away from home, the same. The triggers
+		let go at it: mpbots_bot_update) */
 		{
 			real_point3d ball;
 
-			if (game_engine_get_variant()->game_engine_index == game_engine_oddball && !bot->held_objective &&
-				h2_bots_loose_ball(&tick->position, MPBOTS_FIGHT_BALL_REACH, 1.2f, &ball))
+			if (!bot->held_objective && mpbots_takes_flag_at(bot, &tick->position, MPBOTS_FIGHT_BALL_REACH, 1.2f, &ball) &&
+				!h2_bots_walk_blocked(tick->player->unit_index, &tick->position, &ball))
 			{
-				if (!h2_bots_walk_blocked(tick->player->unit_index, &tick->position, &ball))
-				{
-					tick->move_direction = (real)atan2(ball.y - tick->position.y, ball.x - tick->position.x);
-					mpbots_globals.play.h2_ball_steps++;
-				}
-				if (mpbots_distance2d(&ball, &tick->position) < MPBOTS_BALL_TAKE_REACH)
-				{
-					tick->flags &= ~(FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit));
-					mpbots_globals.play.h2_ball_holds++;
-				}
+				tick->move_direction = (real)atan2(ball.y - tick->position.y, ball.x - tick->position.x);
+				mpbots_globals.play.h2_ball_steps++;
 			}
 		}
 #endif
@@ -10185,6 +10249,22 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	tick it took it) */
 	if (bot->held_objective && tick.unit && tick.unit->unit.current_weapon_index != NONE)
 		action->desired_weapon_index = tick.unit->unit.current_weapon_index;
+#ifdef HALO_HALO2
+	/* (a Halo 2 level's ball and flags are taken by touch, and their tags
+	must be readied: the game gives no such weapon to a player holding a
+	trigger, and a bot fighting at the enemy flag's stand was refused it
+	again and again. At one it takes, the triggers let go) */
+	{
+		unsigned long triggers = FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit);
+
+		if ((tick.flags & triggers) && vehicle_index == NONE && !bot->held_objective &&
+			mpbots_takes_flag_at(bot, &tick.position, MPBOTS_BALL_TAKE_REACH, 1.2f, NULL))
+		{
+			tick.flags &= ~triggers;
+			mpbots_globals.play.h2_ball_holds++;
+		}
+	}
+#endif
 	action->control_flags = tick.flags;
 	action->primary_trigger = TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit) ? 1.0f : 0.0f;
 	if (TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit))
@@ -10301,7 +10381,7 @@ static void mpbots_report(void)
 	if (mpbots_globals.play.h2_shots_held)
 		platform_log("mpbots: allies at tick %ld: shots and blows held for an ally %ld ticks", now, mpbots_globals.play.h2_shots_held);
 	if (mpbots_globals.play.h2_ball_steps)
-		platform_log("mpbots: oddball at tick %ld: a loose ball walked onto in a fight %ld ticks, fire held at one %ld ticks", now,
+		platform_log("mpbots: loose ball or flag at tick %ld: walked onto in a fight %ld ticks, fire held at one %ld ticks", now,
 			mpbots_globals.play.h2_ball_steps, mpbots_globals.play.h2_ball_holds);
 #endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "

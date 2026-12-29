@@ -114,6 +114,13 @@ long h2_bots_reaction_ticks(real reaction_seconds, real notice_seconds, real bea
 by no one, within `across` of `point` and `height` above or below it;
 *ball (if given) where */
 boolean h2_bots_loose_ball(real_point3d const *point, real across, real height, real_point3d *ball);
+/* ... the nearest such flag or ball, *team_index its team's (NONE for the
+ball) and *where (if given) where; FALSE for none */
+boolean h2_bots_loose_flag(real_point3d const *point, real across, real height, short *team_index, real_point3d *where);
+/* on a Halo 2 level in CTF whose flags must reset (MCC's stock CTF: a
+dropped flag goes home by its reset time, not by its team's touch):
+TRUE; FALSE on any other */
+boolean h2_bots_ctf_flag_stays(void);
 /* a map loaded: nothing seen yet */
 void h2_bots_new_map(void);
 /* the collision flags of a bot's sight test: on a Halo 2 level, `flags`

@@ -64,6 +64,20 @@ were written for Halo CE's levels; on these:
   h2_bots_loose_ball finds a loose ball near a place: the bot walks onto
   one that is its goal, in a fight onto one a few steps away, and lets go
   of its triggers at it.
+- CTF: a flag is taken by touch as the ball is, and its tag must be readied
+  too. A bot going for the enemy flag at its stand went to the ground under
+  the flag's nav point, which floats over the flag: the first floor under
+  it, which over Beaver Creek's stands is a walkway's slab a unit up, so
+  bots stood on the slab over the flag for minutes. And a bot fighting at
+  the stand kept its trigger held, so the game refused it the flag.
+  h2_bots_loose_flag finds a loose flag near a place and its team: the bot
+  walks onto the enemy flag itself, from the ground under the flag, in a
+  fight onto it a few steps away, and lets go of its triggers at it (and
+  at its own flag lying away from home, where its touch sends it back).
+  In MCC's stock CTF the flags must reset: a team's touch does not send its
+  dropped flag home, and bots of the team stood on it, all of them from
+  across the map, until it went home by itself. h2_bots_ctf_flag_stays
+  says so; then only those near go to it, to guard it.
 - Sight: the sight test's line passes through two-sided surfaces, which in
   Halo CE's levels are panes of glass. A Halo 2 level's are railings, grates
   and the thin panels of its walkways, and a shot stops at them: now and then
@@ -680,6 +694,40 @@ boolean h2_bots_loose_ball(real_point3d const *point, real across, real height, 
 		}
 	}
 	return FALSE;
+}
+
+boolean h2_bots_loose_flag(real_point3d const *point, real across, real height, short *team_index, real_point3d *where)
+{
+	struct object_iterator iterator;
+	struct object_datum *weapon;
+	real nearest = across * across;
+	boolean found = FALSE;
+
+	if (!h2_rules_level())
+		return FALSE;
+	object_iterator_new(&iterator, _object_mask_weapon, 0);
+	while ((weapon = object_iterator_next(&iterator)) != NULL)
+	{
+		real dx = weapon->object.position.x - point->x, dy = weapon->object.position.y - point->y,
+			dz = weapon->object.position.z - point->z;
+
+		if (weapon->object.parent_object_index == NONE && weapon_is_flag(iterator.index) &&
+			dx * dx + dy * dy < nearest && (real)fabs(dz) < height)
+		{
+			nearest = dx * dx + dy * dy;
+			found = TRUE;
+			*team_index = weapon->object.owner_team_index;
+			if (where)
+				*where = weapon->object.position;
+		}
+	}
+	return found;
+}
+
+boolean h2_bots_ctf_flag_stays(void)
+{
+	return h2_rules_level() && game_engine && game_engine_get_variant()->game_engine_index == game_engine_ctf &&
+		game_engine_get_variant()->game_engine_variant.ctf.flag_must_reset;
 }
 
 /* ---------- sight */
