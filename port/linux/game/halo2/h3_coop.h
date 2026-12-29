@@ -38,6 +38,8 @@ boolean h3_coop_campaign_level(char const *map_name);
 
 /* the campaign lobby (h3_menu.c): controllers 2 to 4 join with A or START and
 leave with B while it is up; the count it starts a mission with */
+/* (each front end's update) controllers 2 to 4 join (A, Start) and leave (B) while a lobby that takes them is up -
+the campaign's, a custom games lobby hosted here -; campaign_lobby: such a lobby is up */
 void h3_coop_lobby_update(boolean campaign_lobby);
 short h3_coop_lobby_count(void);
 /* the controllers joined (bit n: controller n), the first's not among them */
