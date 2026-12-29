@@ -1,4 +1,4 @@
-/* mpbots.h: computer players for multiplayer games (port/linux/game/mpbots.c)
+/* mpbots.h: computer players for multiplayer games (port/common/modes/mpbots/game/mpbots.c)
 
 A bot is a player whose controls come from code instead of a controller: it
 is in the lobby, the scores and the game's rules as any player is, spawns

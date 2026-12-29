@@ -2,8 +2,8 @@
 STUBBS_PLAYER.H
 
 Stubbs mode's player: the camera behind Stubbs and his HUD
-(port/linux/game/stubbs_player.c), and the image effects of the scripts'
-image_effect_* functions (port/linux/game/stubbs_image_effects.c). Each
+(port/common/modes/stubbs/game/stubbs_player.c), and the image effects of the scripts'
+image_effect_* functions (port/common/modes/stubbs/game/stubbs_image_effects.c). Each
 hook is called only in Stubbs mode (stubbs_mode_active); until a body is
 written, each does nothing.
 

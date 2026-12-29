@@ -81,7 +81,46 @@ struct h2_particle_style
 	float edge_fade[2];                         /* (Halo 3's) seen edge on, degrees: nothing of it to the second, whole the first past that; 0 and 0 never faded */
 	float motion_blur;                          /* (Halo 3's) drawn out along its direction by its flight in a frame times this (its motion blur
 	                                               translation scale); 0 not */
+	unsigned char acceleration;                 /* (Halo 3's, motion) its self acceleration: h3_particle_acceleration_add's number; 0 none */
 };
+
+/* a Halo 3 particle's self acceleration (its emitter's property: world units a second squared): a vector between
+two ends by a function of the particle. The function's value is kept sampled over its input (0..1) at its range
+input's 0 and 1 (its value is linear in its range input); what each input is, is one of H3_PARTICLE_INPUT_*.
+The level builder (h3_effects.inc) adds each to the level's table and writes its number in the particle's style;
+particles.c's motion hook (h2_particle_style_motion) asks for a particle's by its age and its own random numbers.
+Only the level's own table: cleared with each level made */
+enum
+{
+	H3_PARTICLE_ACCELERATION_SAMPLES = 32,
+	H3_PARTICLE_ACCELERATIONS = 255,
+
+	H3_PARTICLE_INPUT_AGE = 0,      /* the particle's age over its life, 0..1 */
+	H3_PARTICLE_INPUT_RANDOM,       /* a random number of the particle's own, 0..1, the same all its life */
+	H3_PARTICLE_INPUT_HELD,         /* not known as it flies: held at a half */
+};
+
+struct h3_particle_acceleration
+{
+	float from[3], to[3];
+	unsigned char input, range;             /* (H3_PARTICLE_INPUT_*) */
+	unsigned char input_number, range_number;   /* (the function's input numbers: two randoms of one number are one) */
+	unsigned char local;                    /* its particle system's coordinates are its effect's own, not the world's */
+	float low[H3_PARTICLE_ACCELERATION_SAMPLES], high[H3_PARTICLE_ACCELERATION_SAMPLES];
+};
+
+void h3_particle_accelerations_clear(void);
+/* its number in the table (one like it already there: that one's); 0 when the table is full */
+unsigned char h3_particle_acceleration_add(struct h3_particle_acceleration const *acceleration);
+/* the acceleration of a particle of that number at age (0..1 of its life), seed its own number (the same all its
+life): the first end turned toward the second by the function's value times the angle between them - past the second
+for a value over 1 -, its length from the first's to the second's by the value. *local (not NULL): whether it is
+in its effect's own coordinates. FALSE none of that number */
+int h3_particle_acceleration(unsigned char number, float age, unsigned long seed, float acceleration[3], int *local);
+/* (h2_particle_draw.c) the same for the particle whose translational velocity this is, added to it for dt seconds */
+void h3_particle_accelerate(unsigned char number, float velocity[3], float dt);
+/* (h2_particle_draw.c; a test's, HALO_H3_FX_ACCEL_LOG=2) the log's line for a particle with none */
+void h3_particle_motion_log(float const velocity[3], float dt);
 
 /* a Halo 2 particle's attached particle system (its prt3's "attached
 particle systems": the rocket's fallout sparks' flint, debris' smoke
@@ -173,9 +212,13 @@ long h2_particle_style_layers(void const *definition);
 /* whether a particle's mesh is drawn from both its sides (Halo 3's bubble shield's hexagons, seen from within as well) */
 int h2_particle_style_both_sides(void const *definition);
 
-/* how far towards the eye, a share of its distance, a soft particle (Halo 3's depth fade) is drawn, as much smaller: by its
-radius, so that a wall or floor it touches does not cut it straight across. 0 for any other */
-float h2_particle_style_nearer(void const *definition, float radius, float distance);
+/* how far towards the eye, a share of the way from at to eye, a soft particle (Halo 3's depth fade) is drawn, as much
+smaller: by its radius, so that a wall or floor it touches does not cut it straight across - but never past a surface
+between it and the eye. 0 for any other */
+float h2_particle_style_nearer(void const *definition, float radius, float const *at, float const *eye);
+/* (h2_particle_draw.c) that share of the way from at to eye, or less: short of the first surface of the level or its
+still objects on it */
+float h2_particle_nearer_unblocked(float share, float const *at, float const *eye);
 
 /* a Halo 2 particle's sort bias (its particle system's: render_particles.c
 draws its group as if that much farther from the camera, a negative one
@@ -184,7 +227,9 @@ float h2_particle_style_sort_bias(void const *definition);
 
 /* (particles.c, a free particle's physics) a Halo 2 particle's own
 movement: its velocity (world units a second) changed for dt seconds;
-FALSE for a particle without (this engine's point physics alone) */
+FALSE for a particle without (this engine's point physics alone). velocity
+is a particle datum's translational velocity, every caller's: a Halo 3
+particle's self acceleration is found from the particle it belongs to */
 int h2_particle_style_motion(void const *definition, float velocity[3], float dt);
 
 /* the quality tier (HALO_H2_EFFECTS; the platform's) */

@@ -183,6 +183,11 @@ without its widget */
 #define HALO_PORT_MAXIMUM_EFFECTS 2048 /* (256) */
 #define HALO_PORT_MAXIMUM_EFFECT_LOCATIONS 4096 /* (512) */
 #define HALO_PORT_MAXIMUM_PARTICLES 8192 /* (1024) */
+/* the frame's sprite, contrail and glow vertices (rasterizer.h: without
+this, eight a particle - 65536 here): a Halo 2 particle model is drawn a quad
+a triangle, up to 16384 vertices a run, and 03b's busiest frames filled four
+such runs and had no room for the contrails after them */
+#define HALO_PORT_MAXIMUM_DYNAMIC_UNLIT_VERTICES 262144 /* (4096) */
 #define HALO_PORT_MAXIMUM_PARTICLE_SYSTEMS 256 /* (64) */
 #define HALO_PORT_MAXIMUM_SYSTEM_PARTICLES 4096 /* (512) */
 #define HALO_PORT_MAXIMUM_CONTRAILS 1024 /* (256) */
@@ -353,15 +358,72 @@ the surfaces past it - whole clusters, the ground ahead at Valhalla, a lit
 hall at Guardian - were not drawn. That build draws the desktop's 32767
 (about 260 KB more: the surfaces' list and a 384 KB index buffer for the
 dynamic triangles); the Vita's Halo CE build keeps the Xbox's. */
+console with HALO_CONSOLE_XBOX_RENDER_SIZES.
+
+A Halo 3 level holds its instanced geometry as level surfaces, and one view
+of Ghost Town takes in more than 32767 of them: the farthest clusters were
+left undrawn. The 64-bit desktop builds with the Halo 2 and Halo 3 modes
+hold 131072 a frame (the count a long there, render/render.h) and four
+times the dynamic triangles; a Halo 3 level alone draws past 32767, every
+other game stops where a build without the modes does
+(RENDERED_ENVIRONMENT_SURFACES_LIMIT). */
 
 #if !(defined(HALO_ANDROID) && !defined(HALO_64BIT)) && !defined(HALO_XBOX_CONSOLE) && \
 	(!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) || (defined(HALO_VITA) && defined(HALO_HALO2)))
+#if defined(HALO_HALO2) && defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_CONSOLE) && \
+	!defined(HALO_SWITCH_CONSOLE) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_VITA) && !defined(HALO_PSP)
+#define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 131072 /* (16384) */
+#define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 262144 /* (32768) */
+#else
 #define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 32767 /* (16384) */
 #define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 65536 /* (32768) */
+#endif
 #else
 #define HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES 16384 /* (16384) */
 #define HALO_PORT_MAXIMUM_DYNAMIC_TRIANGLES 32768 /* (32768) */
 #endif
+/* ---------- a Halo 3 level's room
+
+Halo 3 mode makes a level from the player's map as it loads: its tags and
+its structure BSP go into the tag cache, and the BSP holds the level's
+instanced geometry as its own surfaces and vertices. Two sizes bound what
+a level can hold, both fixed when the game starts: the tag cache
+(cache/physical_memory_map.h, the game state right above it) and the
+surfaces a structure BSP may have (render/render.h, which sizes the
+per-surface flags).
+
+At 96 MB and 393216 surfaces three of the larger multiplayer levels did
+not fit with all of their instanced geometry, and pieces of them were
+missing. The 64-bit desktop clients and the 64-bit dedicated server, whose
+window is 1 GB of address space backed only where it is written
+(port/linux/src/platform.h), keep
+HALO_PORT_H3_TAG_CACHE_SIZE of it for the tag cache and hold
+HALO_PORT_H3_SURFACES_PER_STRUCTURE surfaces: room for every level's own
+count, with nothing left out. A level takes memory only for what it
+holds, so one that fit before uses what it did. The level maker has no
+budget of its own there (HALO_PORT_H3_WHOLE_LEVELS): what a level's data
+hold is what is made, and one that would still pass the room is made
+smaller as before.
+
+The dedicated server has the clients' sizes because a level's instanced
+geometry is its collision too: a server that made a level with less of it
+would stop players and shots at other places than its clients show.
+
+The other builds - 32-bit ones, the consoles and handhelds - keep the
+sizes they had. */
+
+#if defined(HALO_HALO2) && defined(HALO_64BIT) && !defined(HALO_ANDROID) && \
+	!defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && \
+	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_VITA) && !defined(HALO_PSP) && !defined(HALO_IOS) && \
+	!defined(HALO_TVOS) && !defined(HALO_WINDOW_REBASE) && !defined(HALO_WINDOW_TRANSLATED)
+#define HALO_PORT_H3_WHOLE_LEVELS
+#define HALO_PORT_H3_TAG_CACHE_SIZE 0x10000000UL
+#define HALO_PORT_H3_SURFACES_PER_STRUCTURE 0x100000
+#else
+#define HALO_PORT_H3_TAG_CACHE_SIZE 0x6000000UL
+#define HALO_PORT_H3_SURFACES_PER_STRUCTURE 0x60000
+#endif
+
 /* the dynamic triangles of a console above its memory baseline
 (halo_console_memory.h): the desktop builds' 65536, in its index buffer
 (192 KB more), made at the start; the baseline's stay the Xbox's */
@@ -399,6 +461,13 @@ drawing (160 bytes each on the heap, 100 KB more, made at the start); the
 baseline's stay the Xbox's */
 #ifdef HALO_XBOX_CONSOLE
 #define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS 1024
+#elif defined(HALO_HALO2)
+/* the builds with the Halo 2 and Halo 3 modes: a Halo 2 campaign level's
+frame (03b's streets, 05a's and 08b's halls, 06b's swamp) spends more than
+2048 groups and the rest of its glass and effects stopped drawing; 8192 in
+those modes (1.3 MB on the heap), the 2048 above for every other game
+(rasterizer_transparent_geometry.c) */
+#define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS 8192
 #else
 #define HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS HALO_PORT_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS
 #endif

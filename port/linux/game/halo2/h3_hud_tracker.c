@@ -90,12 +90,15 @@ static struct
 	float blip_window[4];
 } h3t;
 
-static char const *h3t_setting(char const *name)
+static char const *h3t_setting_of(char const *value)
 {
-	char const *value = getenv(name);
-
 	return value && *value ? value : NULL;
 }
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3t_setting(name) h3t_setting_of(HALO_ENV_TICK("" name))
 
 boolean h3_hud_tracker_enabled(void)
 {

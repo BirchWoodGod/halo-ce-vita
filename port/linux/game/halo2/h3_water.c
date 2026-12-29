@@ -58,6 +58,7 @@ player-physics biped wading is slowed by its depth over its standing height
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "h2_make_state.h"
 
 void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
@@ -103,6 +104,14 @@ static struct h3_water_density h3_water_density_staged[H3_WATER_DENSITIES], h3_w
 static long h3_water_density_staged_count, h3_water_density_live_count;
 static float h3_water_flotation_staged[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f }, h3_water_flotation_live[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f };
 static float h3_water_drag_staged[3] = { 0.5f, 2.0f, 1.65f }, h3_water_drag_live[3] = { 0.5f, 2.0f, 1.65f };
+/* (what a level's make stages: a dedicated server's kept level brings it
+back, and its load commits it as the make does - h2_make_state.h) */
+H2_MAKE_STATE(h3_water_staged);
+H2_MAKE_STATE(h3_water_staged_count);
+H2_MAKE_STATE(h3_water_density_staged);
+H2_MAKE_STATE(h3_water_density_staged_count);
+H2_MAKE_STATE(h3_water_flotation_staged);
+H2_MAKE_STATE(h3_water_drag_staged);
 
 struct h3_water_vehicle
 {
@@ -223,6 +232,10 @@ static struct
 static float h3_water_pattern_staged[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
 static float h3_water_pattern_live[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
 static long h3_water_pattern_staged_slices, h3_water_pattern_live_slices;
+H2_MAKE_STATE(h3_water_splash_staged);
+H2_MAKE_STATE(h3_water_splash_staged_valid);
+H2_MAKE_STATE(h3_water_pattern_staged);
+H2_MAKE_STATE(h3_water_pattern_staged_slices);
 
 static float h3_water_random(void)
 {
@@ -1866,7 +1879,7 @@ void h3_water_update(
 	device to debug.screenshot_directory (HALO_SCREENSHOT_DIR) as
 	w<tick>_<frame>.bmp) */
 	{
-		char const *shots = getenv("HALO_H3_WATER_SHOTS");
+		char const *shots = HALO_ENV_TICK("HALO_H3_WATER_SHOTS");
 		char event[16];
 		long delay, count, step;
 
@@ -1891,7 +1904,7 @@ void h3_water_update(
 	the nearest such vehicle's driver's seat; HALO_H3_WATER=0 too, for a run
 	without water) */
 	{
-		char const *place = getenv("HALO_H3_WATER_PLACE");
+		char const *place = HALO_ENV_TICK("HALO_H3_WATER_PLACE");
 		long tick;
 		float x, y, z, yaw;
 
@@ -1964,7 +1977,7 @@ void h3_water_update(
 				turned by its player's facing, not its object's) */
 				if (placed->object.type == _object_type_biped)
 				{
-					float pitch = getenv("HALO_H3_WATER_PITCH") ? (float)atof(getenv("HALO_H3_WATER_PITCH")) * 3.14159265f / 180.0f : 0.0f;
+					float pitch = HALO_ENV_TICK("HALO_H3_WATER_PITCH") ? (float)atof(HALO_ENV_TICK("HALO_H3_WATER_PITCH")) * 3.14159265f / 180.0f : 0.0f;
 					real_vector3d facing;
 
 					facing.i = forward.i * (real)cos(pitch), facing.j = forward.j * (real)cos(pitch), facing.k = (real)sin(pitch);
@@ -1981,7 +1994,7 @@ void h3_water_update(
 	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9); the HUD and the
 	first-person weapon go with the scripted camera) */
 	{
-		char const *view = getenv("HALO_H3_VIEW");
+		char const *view = HALO_ENV_TICK("HALO_H3_VIEW");
 		long tick;
 		float x, y, z, yaw, pitch, fov = 55.4f;
 
@@ -2008,7 +2021,7 @@ void h3_water_update(
 	the loose weapon or equipment nearest there whose tag's name has name
 	put there, at rest no more: a dropped weapon) */
 	{
-		char const *place = getenv("HALO_H3_WATER_ITEM");
+		char const *place = HALO_ENV_TICK("HALO_H3_WATER_ITEM");
 
 		for (; place && halo3_mode_active(); place = strchr(place, ';') ? strchr(place, ';') + 1 : NULL)
 		{

@@ -2,7 +2,7 @@
 SETTINGS_ROWS.H
 
 The settings rows the setup screen's Settings (launcher.c) and the Guide's
-SETTINGS (port/linux/game/guide.c) share: each a config.toml key, its label,
+SETTINGS (port/common/ui/game/guide.c) share: each a config.toml key, its label,
 its values and how a step changes it, so that the same setting reads and
 changes the same way wherever it shows (settings_rows.c). The rows are drawn
 with ui_style_setting (ui_overlay_style.c).
@@ -121,6 +121,11 @@ enum
 	/* (ALL: its lines are the Guide's own, from settings_all_*; the page's
 	are none) */
 	SETTINGS_PAGE_ALL,
+#endif
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's settings for the Deck: frame rates, the
+	battery's, HDR) */
+	SETTINGS_PAGE_STEAM_DECK,
 #endif
 	SETTINGS_PAGE_ABOUT,
 	/* (the Shadowrun prototype's mode's: shown only with it loaded,

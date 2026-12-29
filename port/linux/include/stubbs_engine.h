@@ -1,7 +1,7 @@
 /*
 STUBBS_ENGINE.H
 
-Stubbs the Zombie's engine systems (port/linux/game/stubbs_engine.c): his
+Stubbs the Zombie's engine systems (port/common/modes/stubbs/game/stubbs_engine.c): his
 special attacks (the hand first) and the two units a Stubbs player has, his
 own body (the origin) and the one he drives now (his hand, or a human the
 hand has taken). Called only in Stubbs mode (stubbs_mode_active), so Halo

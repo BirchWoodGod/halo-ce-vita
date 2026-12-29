@@ -1436,6 +1436,46 @@ static void client_chat_receive(struct delta_peer *peer, delta_u32 now, const st
 
 /* ---------- voice */
 
+/* (the game's own rules, as Halo 2 had them: its network voice's routing,
+read from the game's code for its behavior) */
+int delta_peer_voice_game_route(const struct delta_peer_voice_world *world, int speaker_machine, int listener_machine,
+	float range)
+{
+	const struct delta_peer_voice_member *speaker, *listener;
+	int same_side;
+	float dx, dy, dz;
+
+	if (!world || !valid_machine(speaker_machine) || !valid_machine(listener_machine) ||
+		speaker_machine == listener_machine)
+	{
+		return _delta_voice_route_none;
+	}
+	speaker = &world->members[speaker_machine];
+	listener = &world->members[listener_machine];
+	if (!speaker->present || !listener->present)
+		return _delta_voice_route_none;
+	if (!world->in_game)
+		return _delta_voice_route_global;
+	/* (a side: the team in a team game, everyone in co-op or a game
+	without teams) */
+	same_side = world->coop || !world->teams || speaker->team == listener->team;
+	/* (the dead talk with the dead of their side, and nobody alive hears
+	them) */
+	if (!speaker->alive)
+		return !listener->alive && same_side ? _delta_voice_route_global : _delta_voice_route_none;
+	/* (the living: their side by radio, the dead of it too) */
+	if (same_side)
+		return _delta_voice_route_global;
+	/* (and anyone near, an enemy too, from where they stand: the listener's
+	body if they died, where they fell) */
+	if (!listener->placed)
+		return _delta_voice_route_none;
+	dx = speaker->position[0] - listener->position[0];
+	dy = speaker->position[1] - listener->position[1];
+	dz = speaker->position[2] - listener->position[2];
+	return dx * dx + dy * dy + dz * dz <= range * range ? _delta_voice_route_proximity : _delta_voice_route_none;
+}
+
 int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const struct delta_peer_voice_world *world,
 	int speaker_machine, int listener_machine, int channel)
 {
@@ -1458,6 +1498,7 @@ int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const st
 	case _delta_voice_channel_team:
 	case _delta_voice_channel_proximity:
 	case _delta_voice_channel_everyone:
+	case _delta_voice_channel_game:
 		break;
 	default:
 		return _delta_voice_route_none;
@@ -1468,6 +1509,10 @@ int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const st
 		return rules->channels & DELTA_VOICE_LOBBY ? _delta_voice_route_global : _delta_voice_route_none;
 	switch (channel)
 	{
+	case _delta_voice_channel_game:
+		if (!(rules->channels & DELTA_VOICE_GAME))
+			return _delta_voice_route_none;
+		return delta_peer_voice_game_route(world, speaker_machine, listener_machine, (float)rules->proximity / 10.0f);
 	case _delta_voice_channel_everyone:
 		return rules->channels & DELTA_VOICE_EVERYONE ? _delta_voice_route_global : _delta_voice_route_none;
 	case _delta_voice_channel_team:
@@ -1520,6 +1565,7 @@ static int voice_channel_bit(int channel)
 	case _delta_voice_channel_proximity: return DELTA_VOICE_PROXIMITY;
 	case _delta_voice_channel_everyone: return DELTA_VOICE_EVERYONE;
 	case _delta_voice_channel_party: return DELTA_VOICE_PARTY;
+	case _delta_voice_channel_game: return DELTA_VOICE_GAME;
 	default: return 0;
 	}
 }

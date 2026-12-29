@@ -6,7 +6,7 @@ mods.json.gz, https://halomd.macgamingmods.com/mods/mods.json.gz):
     python3 tools/halomd_map_names.py mods.json.gz
 
 The menus' map list and the server browser name a map played as
-<file>@md by it (port/linux/game/ui_map_list.c). Only each map's file name
+<file>@md by it (port/common/ui/game/ui_map_list.c). Only each map's file name
 (its "identifier") and its name are taken: no map, art or other data of
 HaloMD's.
 """

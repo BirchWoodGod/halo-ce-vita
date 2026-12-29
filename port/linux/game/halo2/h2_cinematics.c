@@ -191,6 +191,10 @@ struct object_animation
 	the scene's own frame with their vehicle, and carrying them too would
 	move them twice) */
 	boolean anchored_here;
+	/* (a track of its root alone: its model's Halo 2 root inverse, placed
+	under the root - root_bind_read) */
+	boolean root_bound;
+	struct place root_bind;
 };
 
 /* ---------- globals */
@@ -214,7 +218,7 @@ static struct
 	short fov_ticks;
 	struct object_animation objects[MAXIMUM_OBJECT_ANIMATIONS];
 	long object_count;
-	long decoded, failed, objects_missing;
+	long decoded, failed, objects_missing, root_bound_logged;
 	boolean test_in_place;
 } h2_cine;
 
@@ -2426,6 +2430,15 @@ boolean h2_cinematics_camera_frame(real_point3d *position, real_vector3d *forwar
 	struct place place;
 	real degrees;
 
+	/* (Halo 3 mode: its scripts' camera_set camera - 130's credits -, h3_campaign.c) */
+	{
+		boolean halo3_mode_active(void);
+		boolean h3_campaign_camera_frame(real_point3d *position, real_vector3d *forward, real_vector3d *up, real *field_of_view);
+
+		if (halo3_mode_active() && h3_campaign_camera_frame(position, forward, up, field_of_view))
+			return TRUE;
+	}
+
 	if (!h2_cine.camera_active || !h2_cine.camera.frame_count)
 		return FALSE;
 	place_compose(&h2_cine.camera_anchor, track_place(&h2_cine.camera, track_frame(&h2_cine.camera, h2_cine.camera_start, FALSE)), &place);
@@ -2476,6 +2489,40 @@ static boolean node_names_match(char const *model, char const *animation)
 			return TRUE;
 	}
 	return TRUE;
+}
+
+/* an object's model's Halo 2 root inverse, when the level builder kept one
+('h2ib' at the model's 0x50, its forward, left, up and position after it:
+h2_level.c). Halo 2 draws a model's vertices, under a node animated, by
+the node's place and its inverse; this engine's level objects' vertices
+are the model's at its origin, so a track of the root alone places the
+object at the root's place and that inverse: 06a's Phantom interior, its
+root 1.49 wu above its origin, stood that much too high over the Arbiter
+and the Brutes, who rode in open space. HALO_H2_ROOT_BIND_OLD=1: the
+root's place, as before */
+static boolean root_bind_read(long object_index, struct place *bind)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	long model_index;
+	unsigned char const *words;
+	float m[12];
+
+	if (!object || getenv("HALO_H2_ROOT_BIND_OLD") ||
+		(model_index = object_definition_get(object->definition_index)->object.model.index) == NONE)
+	{
+		return FALSE;
+	}
+	words = (unsigned char const *)model_definition_get(model_index) + 0x50;
+	if (words[0] != 0x62 || words[1] != 0x69 || words[2] != 0x32 || words[3] != 0x68) /* 'h2ib' */
+		return FALSE;
+	memcpy(m, words + 4, sizeof(m));
+	bind->forward.i = m[0], bind->forward.j = m[1], bind->forward.k = m[2];
+	bind->left.i = m[3], bind->left.j = m[4], bind->left.k = m[5];
+	bind->up.i = m[6], bind->up.j = m[7], bind->up.k = m[8];
+	bind->position.x = m[9], bind->position.y = m[10], bind->position.z = m[11];
+	bind->scale = 1.0f;
+	return valid_real_vector3d_axes2(&bind->forward, &bind->up) && fabsf(bind->position.x) < 1000.0f &&
+		fabsf(bind->position.y) < 1000.0f && fabsf(bind->position.z) < 1000.0f;
 }
 
 /* an object animated (custom_animation_relative, scenery_animation_start
@@ -2542,6 +2589,14 @@ long h2_cinematics_object_animation(long object_index, long graph_handle, char c
 		animation->anchor.position.y -= here.forward.j * first.position.x + here.left.j * first.position.y + here.up.j * first.position.z;
 		animation->anchor.position.z -= here.forward.k * first.position.x + here.left.k * first.position.y + here.up.k * first.position.z;
 	}
+	/* (a track of its root alone, played relative to a cutscene's anchor:
+	its model's root inverse under the root) */
+	animation->root_bound = animation->track.node_count == 1 && !animation->anchored_here &&
+		root_bind_read(object_index, &animation->root_bind);
+	if (animation->root_bound && h2_cine.root_bound_logged++ < 32)
+		platform_log("h2 cinematics: %s: %s under its root by its model's root inverse (%.2f %.2f %.2f)", name,
+			tag_get_name(object_get(object_index)->definition_index), animation->root_bind.position.x, animation->root_bind.position.y,
+			animation->root_bind.position.z);
 	animation->start_time = game_time_get();
 	animation->loop = loop;
 	animation->in_place = h2_cine.test_in_place;
@@ -3345,6 +3400,12 @@ void h2_cinematics_update(void)
 		}
 		object_animation_follow_carrier(a);
 		place_compose(&a->anchor, track_place(&a->track, a->in_place ? 0 : animation_frame(a)), &place);
+		if (a->root_bound)
+		{
+			struct place root = place;
+
+			place_compose(&root, &a->root_bind, &place);
+		}
 		if (valid_real_vector3d_axes2(&place.forward, &place.up) && fabsf(place.position.x) < 5000.0f &&
 			fabsf(place.position.y) < 5000.0f && fabsf(place.position.z) < 5000.0f)
 		{

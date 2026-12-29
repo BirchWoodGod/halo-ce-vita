@@ -279,6 +279,16 @@ and nothing of it reaches the wire, only how much waits on this console. */
 	HALO_CONSOLE_MEMORY_EXTRAS(HALO_PORT_MAXIMUM_NETWORK_PLAYERS*0x800, HALO_PORT_MAXIMUM_NETWORK_PLAYERS*0x2000)
 /* a host's queue for each machine joined: its messages are small */
 #define NETWORK_CONNECTION_CLIENT_QUEUE_SIZE HALO_CONSOLE_MEMORY_EXTRAS(0x4000, 0x8000)
+/* a console that hosts fewer players than it joins (HALO_CONSOLE_HOST_PLAYERS:
+the original Xbox hosts 16 and joins 32): its server's incoming queue, and
+its own client's queues while it hosts, are those of the players it hosts,
+which are all that game has */
+#if defined(HALO_CONSOLE_HOST_PLAYERS) && HALO_CONSOLE_HOST_PLAYERS < HALO_PORT_MAXIMUM_NETWORK_PLAYERS
+#define NETWORK_CONNECTION_HOST_RELIABLE_QUEUE_SIZE \
+	HALO_CONSOLE_MEMORY_EXTRAS(HALO_CONSOLE_HOST_PLAYERS*0x1000, HALO_CONSOLE_HOST_PLAYERS*0x4000)
+#define NETWORK_CONNECTION_HOST_UNRELIABLE_QUEUE_SIZE \
+	HALO_CONSOLE_MEMORY_EXTRAS(HALO_CONSOLE_HOST_PLAYERS*0x800, HALO_CONSOLE_HOST_PLAYERS*0x2000)
+#endif
 #else
 #define NETWORK_CONNECTION_RELIABLE_QUEUE_SIZE 0x40000
 #define NETWORK_CONNECTION_UNRELIABLE_QUEUE_SIZE 0x20000
@@ -1244,7 +1254,11 @@ struct network_connection *network_connection_new(
 				connection = &server->connection;
 				reliable_queue_size = 0;
 				/* room for every machine's input datagrams between two idles */
+#ifdef NETWORK_CONNECTION_HOST_UNRELIABLE_QUEUE_SIZE
+				unreliable_queue_size = NETWORK_CONNECTION_HOST_UNRELIABLE_QUEUE_SIZE;
+#else
 				unreliable_queue_size = NETWORK_CONNECTION_UNRELIABLE_QUEUE_SIZE;
+#endif
 			}
 			else
 			{
@@ -1268,6 +1282,14 @@ struct network_connection *network_connection_new(
 			game's 0x640 held one, and what the host sent waited in the
 			socket, later every frame */
 			unreliable_queue_size = NETWORK_CONNECTION_UNRELIABLE_QUEUE_SIZE;
+#ifdef NETWORK_CONNECTION_HOST_RELIABLE_QUEUE_SIZE
+			/* (this machine's own client of the game it hosts) */
+			if (global_network_game_server_get())
+			{
+				reliable_queue_size = NETWORK_CONNECTION_HOST_RELIABLE_QUEUE_SIZE;
+				unreliable_queue_size = NETWORK_CONNECTION_HOST_UNRELIABLE_QUEUE_SIZE;
+			}
+#endif
 		}
 	}
 

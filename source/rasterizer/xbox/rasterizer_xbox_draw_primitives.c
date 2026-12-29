@@ -955,6 +955,31 @@ void _rasterizer_dynamic_vertices_delete(
 	return;
 }
 
+/* port: the vertices a dynamic vertex buffer was given and did not use,
+back to its group for the frame's next buffers: only the buffer the group
+gave last has them at the group's end (render_sprite.c's build_sprites_end,
+a Halo 2 level's: a run of sprites asks for its most - a particle model's
+every triangle for every particle - before it knows how many it draws) */
+void rasterizer_dynamic_vertices_give_back(
+	long dynamic_vertex_buffer_index,
+	long used_vertex_count)
+{
+	if (dynamic_vertex_buffer_index>=0 && dynamic_vertex_buffer_index<dynamic_vertices.buffer_count)
+	{
+		struct dynamic_vertex_buffer *buffer = &dynamic_vertices.buffers[dynamic_vertex_buffer_index];
+		struct dynamic_vertex_group *group = &dynamic_vertices.groups[buffer->type];
+
+		if (used_vertex_count>0 && used_vertex_count<buffer->vertex_count &&
+			buffer->vertex_start_index+buffer->vertex_count==group->vertex_count)
+		{
+			group->vertex_count = buffer->vertex_start_index+used_vertex_count;
+			buffer->vertex_count = used_vertex_count;
+		}
+	}
+
+	return;
+}
+
 /* port: how many more dynamic vertex buffers a frame may have
 (_rasterizer_dynamic_vertices_new keeps the last one back): each sprite
 group a run of particles makes takes one (render_particles) */

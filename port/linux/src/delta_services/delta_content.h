@@ -58,6 +58,12 @@ against this machine's (mine: 0 not known), for a game of title */
 int delta_content_check(int title, unsigned long host, unsigned long mine);
 /* whether a verdict keeps the player out */
 int delta_content_refused(int verdict);
+/* whether a verdict of the other kind of files (DELTA_CONTENT_OTHER_FILES)
+lets the player in all the same: Halo 2's Xbox and MCC files of a map
+measured to play the same on both (map_file: the map's file name, as
+"lockout"), whose tags the game's messages name by name (Project Ark's
+h2_tag_map.c). The level's play is checked again once it is loaded */
+int delta_content_other_set_playable(int title, unsigned long host, unsigned long mine, const char *map_file);
 /* the line the player reads for a verdict that keeps them out ("This
 server uses MCC's Halo 2 files. Yours are the Xbox files."), the map's
 name as shown (map_title) for another version of it: its length, 0 for a

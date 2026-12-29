@@ -130,7 +130,7 @@ symbols in this file:
 #include "opensauce_bsp_sets.h"
 #include "opensauce_scripts.h"
 #include "opensauce_transforms.h"
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "hs.h" /* port: hs_runtime_port_rebase_stacks (game_state_image_accept) */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
@@ -211,7 +211,7 @@ static game_state_before_load_proc before_load_procs[] =
 	object_bounds_cache_invalidate, HALO2(/* port: a Halo 2 level's physics props found again: their bodies are not these (ragdolls_props.c) */ ragdolls_props_reset,)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls let go: their bodies are not these
-	(port/linux/game/ragdolls.c) */
+	(port/common/modes/ragdolls/game/ragdolls.c) */
 	ragdolls_reset,
 #endif
 };
@@ -232,16 +232,16 @@ static game_state_after_load_proc after_load_procs[] =
 	director_initialize_for_saved_game,
 	scripted_hud_messages_clear,
 	/* port: Stubbs mode's region rows start again from the objects put back
-	(port/linux/game/stubbs_regions.c) */
+	(port/common/modes/stubbs/game/stubbs_regions.c) */
 	stubbs_regions_forget,
 	/* port: an OpenSauce map's transforms under way end where they stood
-	(port/linux/game/opensauce_transforms.c) */
+	(port/common/modes/opensauce/game/opensauce_transforms.c) */
 	opensauce_transforms_game_state_loaded,
 	/* port: an OpenSauce map's lightmap and sky sets as they were saved
-	(port/linux/game/opensauce_bsp_sets.c) */
+	(port/common/modes/opensauce/game/opensauce_bsp_sets.c) */
 	opensauce_bsp_sets_game_state_loaded,
 	/* port: an OpenSauce map's scripts' runtime values as they were saved
-	(port/linux/game/opensauce_scripts.c) */
+	(port/common/modes/opensauce/game/opensauce_scripts.c) */
 	opensauce_scripts_game_state_loaded
 };
 
@@ -479,6 +479,7 @@ void game_state_revert(
 		main_reset_map();
 	}
 	game_state_call_after_load_procs();
+	HALO2(if (HALO2_MODE()) { /* port: a Halo 2 level's scripts' state kept outside the game state (its cutscene animations and camera, hidden objects, kill volumes) let go: the objects it names are the checkpoint's now (h2_scripts.c) */ void h2_scripts_game_state_reverted(void); h2_scripts_game_state_reverted(); })
 	/* port: a skippable cutscene's checkpoint back (cinematics.c) */
 	cinematic_port_skip_note_loaded();
 
@@ -1150,7 +1151,7 @@ boolean game_state_image_accept(
 	{
 		struct data_array const *globals = game_state_image_pointer(image, hs_global_data);
 		/* (and OpenSauce's after the map's, on an OpenSauce map:
-		port/linux/game/opensauce_scripts.c) */
+		port/common/modes/opensauce/game/opensauce_scripts.c) */
 		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count(); HALO2({ boolean halo2_hs_threads_on_demand(void); if (halo2_hs_threads_on_demand()) scenario_count = 0x400 - hs_external_global_count; })
 
 		if (!game_state_image_hs_globals_valid(globals->count, hs_external_global_count, scenario_count))

@@ -1756,7 +1756,7 @@ void encounters_create_for_new_map(
 			create = TRUE;
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: none in a Forge game on a campaign mission
-		(port/linux/game/forge_ai.inc): its AI is the layout's */
+		(port/common/modes/forge/game/forge_ai.inc): its AI is the layout's */
 		if (forge_mission_off())
 			create = FALSE;
 #endif

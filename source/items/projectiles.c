@@ -401,7 +401,7 @@ void projectile_delete(
 /* port: a projectile told to go off at its next update, wherever it is (in
 flight, attached or at rest), as its own timer running out would have it.
 Halo never asks: Stubbs mode's gut grenade, set off by its button again
-(port/linux/game/stubbs_engine.c) */
+(port/common/modes/stubbs/game/stubbs_engine.c) */
 void projectile_detonate_soon(
 	long projectile_index)
 {

@@ -66,7 +66,7 @@ typedef char physical_memory_asia_tag_cache_below_game_state[
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's Xbox maps' tags are linked lower (Stubbs mode:
-port/linux/game/stubbs_mode.c) */
+port/common/modes/stubbs/game/stubbs_mode.c) */
 #include "stubbs_mode.h"
 #define TAG_CACHE_BASE_ADDRESS stubbs_mode_tag_cache_base(0x803A6000)
 /* port: (the Shadowrun prototype's: both builds' caches, its game state

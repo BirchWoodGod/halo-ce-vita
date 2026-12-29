@@ -44,8 +44,7 @@ import java.util.zip.ZipInputStream;
  * named as HaloMD's are (<name>_<number>.map), else in assets_halo/pc. Custom
  * Edition's resource maps (bitmaps.map, sounds.map, loc.map) go in
  * assets_halo/ce. An OpenSauce map (a .yelo file, or a Custom Edition map
- * with OpenSauce's header at 0x70) goes in assets_halo/os, in the 64-bit
- * build that plays them. An Xbox map (version 5) goes in assets_halo/maps,
+ * with OpenSauce's header at 0x70) goes in assets_halo/os. An Xbox map (version 5) goes in assets_halo/maps,
  * as the disc image's do (LauncherActivity: a maps folder copied from a
  * console or a computer, picked as files or as a .zip). A map replaces a file of the
  * same name in its folder; it is written under another name first and
@@ -596,7 +595,7 @@ final class MapImporter {
             && littleEndian(header, OPENSAUCE_HEADER) == OPENSAUCE_SIGNATURE);
         // (a mod's own menus need its own folder, with its maps: not here)
         if (version == CUSTOM_EDITION_VERSION && openSauce)
-            return Updater.native64() && !lower.equals("ui.yelo") ? "assets_halo/os" : null;
+            return !lower.equals("ui.yelo") ? "assets_halo/os" : null;
         if (version == CUSTOM_EDITION_VERSION)
             return "assets_halo/ce";
         if (version == HALO_PC_VERSION)

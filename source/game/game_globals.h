@@ -60,7 +60,7 @@ enum
 	NUMBER_OF_HALO_MATERIAL_TYPES,
 #ifdef HALO_STUBBS_LIMITS
 	/* port: the game's, with Stubbs the Zombie's two more (Stubbs mode's
-	tags are checked against these: port/linux/game/tag_schema_groups.c) */
+	tags are checked against these: port/common/content/game/tag_schema_groups.c) */
 	NUMBER_OF_MATERIAL_TYPES = NUMBER_OF_HALO_MATERIAL_TYPES + 2,
 #else
 	NUMBER_OF_MATERIAL_TYPES = NUMBER_OF_HALO_MATERIAL_TYPES,

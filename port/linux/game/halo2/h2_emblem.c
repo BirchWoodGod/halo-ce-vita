@@ -86,6 +86,14 @@ void platform_log(char const *format, ...);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 unsigned long system_milliseconds(void);
 int bots_player_is_bot(long player_index);
+int mpbots_player_is_bot(long player_index);
+
+/* whether a player is a bot: Halo 1's (bots.c, stubbed in Halo 2 mode) or
+the multiplayer bots' (mpbots.c), the ones a Halo 2 game has */
+static boolean h2_emblem_is_bot(long player_index)
+{
+	return bots_player_is_bot(player_index) || mpbots_player_is_bot(player_index);
+}
 boolean player_profile_emblem_get(long player_profile_index, byte *values);
 boolean player_profile_emblem_set(long player_profile_index, byte const *values);
 
@@ -984,7 +992,7 @@ boolean h2_emblem_player(long player_index, struct h2_emblem *emblem)
 	h2_emblem_default(emblem);
 	if (!player)
 		return FALSE;
-	if (bots_player_is_bot(player_index))
+	if (h2_emblem_is_bot(player_index))
 	{
 		h2_emblem_from_seed(h2_emblem_name_seed(player->name, NUMBEROF(player->name)), emblem);
 		return TRUE;
@@ -994,7 +1002,17 @@ boolean h2_emblem_player(long player_index, struct h2_emblem *emblem)
 		h2_emblem_local(player->local_player_index, emblem);
 		return TRUE;
 	}
-	return h2_emblem_network_player(&player->network_player_data, emblem);
+	if (h2_emblem_network_player(&player->network_player_data, emblem))
+		return TRUE;
+	/* (tests: HALO_H2_TEST_EMBLEMS=1 - another machine's player whose emblem
+	is not known, a test run's players, one from its name as a bot's; they
+	wore the default, white on the armour) */
+	if (HALO_ENV_ONCE("HALO_H2_TEST_EMBLEMS") && atoi(HALO_ENV_ONCE("HALO_H2_TEST_EMBLEMS")) != 0)
+	{
+		h2_emblem_from_seed(h2_emblem_name_seed(player->name, NUMBEROF(player->name)), emblem);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 /* ---------- objects */
@@ -1154,12 +1172,20 @@ no emblems' pack (its colours and teams' table not made - a card without
 textures.dat, a make that failed): the player's own swatch still, the
 team's this engine's, the secondary the biped's - never the appearance's
 colour for one the player chose (insider.5: violet in CUSTOMIZATION, the
-appearance's green on Turf) */
+appearance's green on Turf). known: the emblem is the player's own Halo 2
+appearance (this machine's profile, a bot's, another machine's sent over
+emblem_net): its colors worn as the original wears them - in free for all
+the primary and secondary its first two, in a team game the team's and its
+primary (Halo 2's game_engine_get_player_colors and
+player_get_appearance_colors, kirklandsig/halo2-decompiled). The swatch
+(the Halo profile's color, else the one the host gave) only for a player
+whose appearance is not known: it had a profile left at random wear the
+host's random color, not the one chosen in APPEARANCE */
 /* (h2_emblem_local_players_ready) the unit each local player's colours
 were last given to */
 static long h2_emblem_coloured_units[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 
-static void h2_emblem_armour_colours(long player_index, struct player_datum *player, struct h2_emblem const *emblem)
+static void h2_emblem_armour_colours(long player_index, struct player_datum *player, struct h2_emblem const *emblem, boolean known)
 {
 	struct object_datum *object = object_try_and_get_and_verify_type(player->unit_index, _object_mask_unit);
 	real_rgb_color primary, secondary, own;
@@ -1201,8 +1227,9 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 	clean = *emblem;
 	if (!h2_emblem_valid(&clean))
 		return;
-	/* (the player's own primary: its swatch, as chosen; else the appearance's) */
-	if (h2_emblem_player_swatch(player_index, player, &swatch))
+	/* (the player's own primary: the appearance's; for one whose appearance
+	is not known, its swatch if it has one) */
+	if (!known && h2_emblem_player_swatch(player_index, player, &swatch))
 		h2_emblem_rgb_to_real(swatch, &own);
 	else
 		h2_emblem_rgb_to_real(h2_emblem.header.colors[clean.colors[0]], &own);
@@ -1220,8 +1247,8 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 	object->object.base_change_colors[3] = object->object.outgoing_change_colors[3] = secondary;
 	if (getenv("HALO_H2_DEBUG"))
 	{
-		static long said[16];
-		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 15;
+		static long said[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) % HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 
 		if (said[absolute] != player->unit_index)
 		{
@@ -1231,6 +1258,21 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 				primary.red, primary.green, primary.blue, secondary.red, secondary.green, secondary.blue);
 		}
 	}
+}
+
+boolean h2_emblem_player_primary_rgb(long player_index, unsigned long *rgb)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct h2_emblem emblem;
+
+	if (!player)
+		return FALSE;
+	if (h2_emblem_load() && h2_emblem_player(player_index, &emblem) && h2_emblem_valid(&emblem))
+	{
+		*rgb = h2_emblem.header.colors[emblem.colors[0]];
+		return TRUE;
+	}
+	return h2_emblem_player_swatch(player_index, player, rgb);
 }
 
 /* ---------- the frame */
@@ -1290,7 +1332,7 @@ void h2_emblem_update(void)
 		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 		{
 			if (player->unit_index != NONE)
-				h2_emblem_armour_colours(iterator.datum_index, player, NULL);
+				h2_emblem_armour_colours(iterator.datum_index, player, NULL, FALSE);
 		}
 		return;
 	}
@@ -1306,10 +1348,11 @@ void h2_emblem_update(void)
 				struct h2_emblem emblem;
 				struct h2_emblem_look look;
 
-				h2_emblem_player(iterator.datum_index, &emblem);
+				boolean known = h2_emblem_player(iterator.datum_index, &emblem);
+
 				h2_emblem_look_of(&emblem, H2_EMBLEM_ARMOUR, &look);
 				h2_emblem_object_bind(player->unit_index, &look);
-				h2_emblem_armour_colours(iterator.datum_index, player, &emblem);
+				h2_emblem_armour_colours(iterator.datum_index, player, &emblem, known);
 			}
 		}
 	}

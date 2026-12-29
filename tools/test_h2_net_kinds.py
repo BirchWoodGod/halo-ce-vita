@@ -19,7 +19,7 @@ KINDS = GAME / "halo2" / "h2_net_kinds.c"
 MODE_KINDS = ("_distributed_message_props_states", "_distributed_message_h2_medals", "_distributed_message_h2_emblems",
               "_distributed_message_h2_dual_wield", "_distributed_message_h2_build_stamp",
               "_distributed_message_h3_appearance",
-              "_distributed_message_h3_equipment")
+              "_distributed_message_h3_equipment", "_distributed_message_h3_host_migration")
 
 
 def read(path):

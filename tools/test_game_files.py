@@ -596,7 +596,7 @@ def test_game_files(tmp_path):
     source.write_text(PROGRAM)
     binary = tmp_path / "game_files_check"
     sources = [SERVICES / "delta_config_files.c", SERVICES / "delta_services.c",
-               SRC / "game_files.c", ROOT / "port" / "linux" / "game" / "content_sha256.c",
+               SRC / "game_files.c", ROOT / "port" / "common" / "content" / "game" / "content_sha256.c",
                MONOCYPHER / "monocypher.c", MONOCYPHER / "monocypher-ed25519.c"]
     subprocess.run([compiler(), "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror",
                     "-Wno-unused-const-variable", f"-I{tmp_path}", f"-I{SERVICES}", f"-I{SRC}",
@@ -612,5 +612,5 @@ def test_the_game_list_thread_polls_it():
     browser = (SRC / "browser.c").read_text(encoding="utf-8")
     thread = browser[browser.index("static void *browser_thread("):browser.index("static void withdraw_at_exit(")]
     assert "delta_adapter_game_files_poll();" in thread
-    guide = (ROOT / "port" / "linux" / "game" / "guide.c").read_text(encoding="utf-8")
+    guide = (ROOT / "port" / "common" / "ui" / "game" / "guide.c").read_text(encoding="utf-8")
     assert "delta_config_files_poll" not in guide and "delta_config_files_fetch" not in guide

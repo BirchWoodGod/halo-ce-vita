@@ -147,9 +147,9 @@ symbols in this file:
 #include "text/text_group.h"
 #include "text/unicode.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
@@ -731,7 +731,7 @@ static void hud_message_text_place(
 
 #ifdef HALO_MEDAL_ICONS
 /* port: a kill's medals at the end of its line (display.medals,
-port/linux/game/medal_hud.c): after the ink of its last line drawn, with a
+port/common/ui/game/medal_hud.c): after the ink of its last line drawn, with a
 button icon's gap to it (the ink, not the font tag's advance, as above), as
 tall as the text and a little more, centered on it; the icons alone at the
 line's start. A line is drawn in one line's bounds: a text of more lines
@@ -1713,7 +1713,7 @@ long hud_get_font_index(
 }
 
 /* port: the HUD's smaller font (its split screen's), for text set beside
-the Shadowrun prototype's slot boxes (port/linux/game/shadowrun_buy_menu.c) */
+the Shadowrun prototype's slot boxes (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 long hud_get_small_font_index(
 	void)
 {
@@ -1736,6 +1736,20 @@ void hud_messaging_globals_update(
 	hud_messaging_globals->magic_number = 0;
 	return;
 }
+
+#ifdef HALO_PORT_CHAT
+/* port (#2974): whether a line has a Quake color code (a kill feed name's) */
+static boolean hud_message_port_has_codes(
+	wchar_t const *text)
+{
+	for (; text && *text; text++)
+	{
+		if (text[0] == L'^' && text[1])
+			return TRUE;
+	}
+	return FALSE;
+}
+#endif
 
 void hud_print_message(
 	short local_player_index,
@@ -1925,7 +1939,7 @@ void hud_messaging_update(
 				font->descending_height +
 				font->ascending_height;
 			/* port: Shadowrun mode's HUD has its top left where these start:
-			under it (port/linux/game/shadowrun_mode.c) */
+			under it (port/common/modes/shadowrun/game/shadowrun_mode.c) */
 			line_top = shadowrun_mode_hud_messages_top(line_top);
 		}
 		first_line_height = line_height;
@@ -2498,6 +2512,19 @@ void hud_messaging_update(
 				wchar_t const *words = message->text;
 
 				HALO2({ /* port: a Halo 2 line's picture at its start (its medal's: h2_hud.c), the words after it */ short h2_hud_message_picture(wchar_t c, long font_index, short x, short top, short line_height, real alpha); short across = h2_hud_message_picture(words[0], font_index, message_bounds.x0, message_bounds.y0, line_height, text_color.alpha); if (across) { words++; if (across > 0) message_bounds.x0 += across; } })
+#ifdef HALO_PORT_CHAT
+				/* port (#2974): a kill feed line's names with color codes
+				(game_engine.c's multiplayer_message) drawn in their colors,
+				as chat draws them; with chat.colors off, without the codes */
+				if (hud_message_port_has_codes(words))
+				{
+					void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color,
+						wchar_t const *name, boolean centered);
+
+					chat_draw_name(&message_bounds, font_index, &text_color, words, FALSE);
+				}
+				else
+#endif
 				rasterizer_draw_unicode_string(
 					&message_bounds,
 					NULL,

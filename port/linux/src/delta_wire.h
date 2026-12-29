@@ -607,6 +607,11 @@ enum delta_voice_channel
 	_delta_voice_channel_everyone = 3,
 	/* the player's party (the machines whose VOICE_UP says the same tag) */
 	_delta_voice_channel_party = 4,
+	/* the game's own rules, the host's to apply (Halo 2's: the team by
+	radio, anyone near from where the speaker stands, the dead with the
+	dead; delta_peer_voice_game_route). Only said to a host whose
+	VOICE_CONFIG has DELTA_VOICE_GAME */
+	_delta_voice_channel_game = 5,
 
 	NUMBER_OF_DELTA_VOICE_CHANNELS
 };
@@ -620,11 +625,14 @@ enum
 	DELTA_VOICE_PROXIMITY = 0x02,
 	DELTA_VOICE_EVERYONE = 0x04,
 	DELTA_VOICE_PARTY = 0x08,
-	DELTA_VOICE_CHANNELS = 0x0F,
+	/* the game's own rules (_delta_voice_channel_game); an older build
+	never says or offers it */
+	DELTA_VOICE_GAME = 0x20,
+	DELTA_VOICE_CHANNELS = 0x2F,
 	/* (VOICE_CONFIG's alone) everyone hears everyone outside a game: the
 	pregame lobby and the postgame */
 	DELTA_VOICE_LOBBY = 0x10,
-	DELTA_VOICE_KNOWN_CONFIG = 0x1F
+	DELTA_VOICE_KNOWN_CONFIG = 0x3F
 };
 
 /* VOICE_DOWN's routes: how the listener plays a frame */

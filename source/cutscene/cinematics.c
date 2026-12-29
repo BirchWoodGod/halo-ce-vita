@@ -77,9 +77,9 @@ symbols in this file:
 #include "text/draw_string.h"
 #include "text/font_group.h"
 #include "text/text_group.h"
-#include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
+#include "mcc_hud_draw.h" /* port: port/common/mcc/game/mcc_hud_draw.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -686,6 +686,9 @@ void cinematic_render(
 					/* port: MCC title layout uses the final screen anchor. */
 					mcc_hud_title_bounds(&wide_bounds, title->justification, title->text_flags);
 					cinematic_title_fit_descenders(&wide_bounds, font_index, (short)(title->style - 1));
+					/* port: an MCC title past the bottom moves up to fit */
+					mcc_hud_title_fit(&wide_bounds, mcc_hud_title_text(unicode_string_list_get_string(
+						help_text_tag_index, title->text_index)));
 					title_bounds = &wide_bounds;
 				}
 				/* port: an MCC title's line breaks as MCC counts them
@@ -729,7 +732,7 @@ void cinematic_render(
 }
 
 /* port: a chapter title's fade in, up and fade out times (Stubbs mode's
-cinematic_clear_title: port/linux/game/stubbs_functions.c); FALSE for none */
+cinematic_clear_title: port/common/modes/stubbs/game/stubbs_functions.c); FALSE for none */
 boolean cinematic_title_get_times(
 	short title_index,
 	real *fade_in_time,

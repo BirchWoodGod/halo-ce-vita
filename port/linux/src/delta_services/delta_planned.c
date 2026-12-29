@@ -2,7 +2,7 @@
 DELTA_PLANNED.C
 
 The services not built yet (stats v3, ranks, matchmaking bans,
-the inbox, file share, achievements): each call says DELTA_SERVICE_NOT_YET
+file share, achievements): each call says DELTA_SERVICE_NOT_YET
 with its outputs empty, so a title's menus show nothing rather than
 something made up. delta_service_not_yet() has the line a player reads.
 
@@ -16,7 +16,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta_stats.h"
 #include "delta_ratings.h"
 #include "delta_bans.h"
-#include "delta_inbox.h"
 #include "delta_file_share.h"
 #include "delta_achievements.h"
 
@@ -69,26 +68,6 @@ int delta_bans_matchmaking(int title, unsigned long long player, struct delta_ba
 	(void)player;
 	if (ban)
 		memset(ban, 0, sizeof(*ban));
-	return DELTA_SERVICE_NOT_YET;
-}
-
-/* ---------- inbox (delta_inbox.h) */
-
-int delta_inbox_messages(int title, struct delta_inbox_message *rows, int most)
-{
-	(void)title;
-	(void)rows;
-	(void)most;
-	return DELTA_SERVICE_NOT_YET;
-}
-
-int delta_inbox_clan(int title, char *clan, int size, int *level)
-{
-	(void)title;
-	if (clan && size > 0)
-		clan[0] = 0;
-	if (level)
-		*level = 0;
 	return DELTA_SERVICE_NOT_YET;
 }
 

@@ -170,7 +170,7 @@ def test_find_link_paths():
     # (a copy started for the link reads its own command line)
     assert "posix_command_line_argument" in function_body(browser, "int browser_find_take_link(")
 
-    game = ROOT / "port/linux/game"
+    game = ROOT / "port/common/ui/game"
     screens = (game / "menu_screens.c").read_text()
     assert "menu_find_game_link_update(menu_open)" in function_body(screens, "void menu_screens_update(")
     # (the link opens FIND GAME with the playlist chosen; only A searches)

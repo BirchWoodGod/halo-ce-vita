@@ -203,7 +203,7 @@ static boolean h3_hud_waypoints_setting(void)
 
 static boolean h3w_log_on(void)
 {
-	char const *value = getenv("HALO_H3_WAYPOINTS_LOG");
+	char const *value = HALO_ENV_TICK("HALO_H3_WAYPOINTS_LOG");
 
 	return value && *value && atoi(value) != 0;
 }
@@ -896,7 +896,7 @@ void h3_hud_waypoints_players(short local_player_index)
 	if (!h3w_active() || player_index == NONE || !(own = player_try_and_get(player_index)))
 		return;
 	/* (a test: HALO_H3_WAYPOINTS_SHEET=1 shows the whole sheet, white, twice its size, at the view's left) */
-	if (getenv("HALO_H3_WAYPOINTS_SHEET") && atoi(getenv("HALO_H3_WAYPOINTS_SHEET")))
+	if (HALO_ENV_TICK("HALO_H3_WAYPOINTS_SHEET") && atoi(HALO_ENV_TICK("HALO_H3_WAYPOINTS_SHEET")))
 	{
 		static float const white[3] = { 1.0f, 1.0f, 1.0f };
 		struct bitmap_data *texture = h3w_sheet(white);

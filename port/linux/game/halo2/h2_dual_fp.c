@@ -18,7 +18,8 @@ the left weapon (before, the reflected right arm was drawn: a right arm on
 the left side. HALO_H2_DUAL_FP_RIGHT_ARM=1: that).
 
 Drawn after the right weapon (first_person_weapons.c's first_person_weapon_draw,
-one HALO2 hook), with the same lighting and effect. Only on a Halo 2 level,
+one HALO2 hook), with the same lighting and effect. Only on a Halo 2 level or
+a Halo 3 level (whose weapons' graphs carry the same "first_person:dual:" set),
 only while the local player's unit holds a left weapon (h2_dual_wield.c).
 HALO_H2_DUAL_FP=0: not drawn.
 */
@@ -48,6 +49,7 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include <string.h>
 
 void platform_log(char const *format, ...);
+boolean h3_level_direct_loaded(void);
 void halo2_first_person_offset(struct weapon_definition const *weapon_definition, struct real_matrix4x3 *node_matrices, long node_count);
 
 enum
@@ -104,7 +106,7 @@ static boolean dual_fp_on(void)
 
 	if (answer < 0)
 		answer = getenv("HALO_H2_DUAL_FP") && !atoi(getenv("HALO_H2_DUAL_FP")) ? 0 : 1;
-	return answer == 1 && h2_scripts_level_fast();
+	return answer == 1 && (h2_scripts_level_fast() || h3_level_direct_loaded());
 }
 
 static boolean dual_fp_logging(void)

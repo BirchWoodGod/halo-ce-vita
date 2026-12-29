@@ -102,7 +102,7 @@ only the player under the reticle */
 #define HALO_CONSOLE_NO_PLAYER_NAMES
 #endif
 
-/* the tag schema and validator (port/linux/game/tag_validate.c): about
+/* the tag schema and validator (port/common/content/game/tag_validate.c): about
 170 KB of code and tables checking every map's tags as they load; a
 console plays its own retail maps, unchecked, as retail did */
 #ifndef HALO_CONSOLE_NO_TAG_VALIDATE
@@ -144,8 +144,8 @@ a console shakes once a tick, as retail */
 #define HALO_CONSOLE_NO_SMOOTH_SHAKE
 #endif
 
-/* the Controls screen (port/linux/game/controls_screen.c), the pause menu's
-CONTROLS and the controller's custom layout (port/linux/src/controller_layout.c):
+/* the Controls screen (port/common/ui/game/controls_screen.c), the pause menu's
+CONTROLS and the controller's custom layout (port/common/input/host/controller_layout.c):
 a console keeps its profile's layouts; the switch also leaves out
 controls.controller_layout and display.pause_controls */
 #ifndef HALO_CONSOLE_NO_CONTROLS
@@ -186,7 +186,7 @@ settings */
 #endif
 
 /* the debug camera flown by mouse and keyboard (source/camera/director.c,
-halo_linux_debug_camera_input in port/linux/src/xinput_sdl.c): a console
+halo_linux_debug_camera_input in port/common/input/host/xinput_sdl.c): a console
 has no mouse, and its controller flies the camera as before */
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
 #define HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
@@ -194,7 +194,7 @@ has no mouse, and its controller flies the camera as before */
 
 #endif /* HALO_CONSOLE || HALO_XBOX_CONSOLE */
 
-/* Forge, the layout editor (port/linux/game/forge.c, game.forge): its
+/* Forge, the layout editor (port/common/modes/forge/game/forge.c, game.forge): its
 hooks in the game's sources (the monitor's camera, the HUD, the layout's
 spawn points and flags). Every console, the Switch and the Wii U too,
 which set their own switch and not HALO_CONSOLE: none builds forge.c yet */
@@ -224,7 +224,7 @@ frames without decoding them */
 #endif
 #endif
 
-/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c; input.gyro_*): the
+/* gyro aiming (port/common/input/host/gyro_aim.c, xinput_sdl.c; input.gyro_*): the
 desktop builds' and Android's, and the Switch's, whose host reads its
 controllers' sensors itself; no other console's, and not the dedicated
 server's, which has no player at the machine. HALO_PORT_GYRO_SDL reads the
@@ -336,6 +336,16 @@ build to nothing (plasma_occlusion.c's fields alone are 130 KB) */
 #define HALO_CONSOLE_NO_LIGHT_EFFECTS
 #endif
 
+/* the Enhanced player shield (display.shield_look, port/linux/game/shield_look.c):
+a desktop's look, drawn on bgfx only; the original Xbox, the 360 and the Wii U
+keep Classic, the map's own. Its header gives empty hooks and its source
+builds to nothing (it asks the desktop's mods folder, port_mods.c, which no
+console builds) */
+#if (defined(HALO_CONSOLE) || defined(HALO_WIIU_CONSOLE) || defined(HALO_XBOX_CONSOLE) || \
+	defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_NO_SHIELD_LOOK)
+#define HALO_CONSOLE_NO_SHIELD_LOOK
+#endif
+
 /* an object's dark lights left out of the map's clusters (object_lights.c,
 light_port_connect_lit): an attached light whose function is at 0 and whose
 color there is black lights nothing and is not drawn, so it does not join
@@ -373,7 +383,7 @@ at 0 its source builds to nothing */
 #endif
 #endif
 
-/* the multiplayer bots (port/linux/game/mpbots*.c, port/linux/include/
+/* the multiplayer bots (port/common/modes/mpbots/game/mpbots*.c, port/linux/include/
 mpbots.h): the desktop builds' and Android's, on no console (any console's
 build, whichever switches it sets on its own). HALO_MPBOTS is 1 or 0; at 0
 the bots' sources build to nothing and the shared code's hooks are left
@@ -405,7 +415,7 @@ shared code calls into no-ops, and the MCC sources build to nothing */
 #endif
 #endif
 
-/* ragdolls (port/linux/game/ragdolls.c, display.ragdolls): a dead body's
+/* ragdolls (port/common/modes/ragdolls/game/ragdolls.c, display.ragdolls): a dead body's
 pose drawn from a rigid body ragdoll on Jolt Physics. The builds that
 compile Jolt (HALO_JOLT: the desktop build scripts set it), and on no
 console (any console's build, whichever switches it sets on its own) nor a

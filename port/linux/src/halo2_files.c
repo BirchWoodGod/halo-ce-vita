@@ -102,6 +102,21 @@ const char *halo2_files_set_folder_name(int game, const char *set)
 	return NULL;
 }
 
+
+/* ---------- one Play row for each game (halo2_files.h) */
+
+/* (plain C: tools/test_launcher_game_rows.py) */
+int halo2_files_row_choose(int wanted_mcc, int base_here, int mcc_here)
+{
+	return mcc_here && (wanted_mcc || !base_here);
+}
+/* (end of the plain C) */
+
+const char *halo2_files_menus_key(int game)
+{
+	return game == 2 ? "halo2.menus" : game == 3 ? "halo3.menus" : NULL;
+}
+
 #ifdef HALO_HALO2
 
 const char *config_string(const char *name);
@@ -139,7 +154,7 @@ static const char *const game_set_folders[3][3] =
 {
 	{ HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER },
 	{ HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER },
-	{ HALO3ODST_FILES_FOLDER, NULL, NULL },
+	{ HALO3ODST_FILES_FOLDER, HALO3ODST_FILES_FOLDER_XBOX360, NULL },
 };
 static const char *const game_mcc_folders[3] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER, HALO3ODST_FILES_MCC_FOLDER};
 static const char *const game_names[3] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3",
@@ -195,16 +210,16 @@ static int is_folder(const char *path)
 	return posix_stat(path, &information) == 0 && (information.flags & _posix_file_is_directory);
 }
 
-/* the kind (content_map_kind_of) of the folder's shared.map, or
-CONTENT_MAP_KIND_UNKNOWN when it has none or it is no cache file */
-static int shared_map_kind(const char *folder)
+/* the kind (content_map_kind_of) of a map of the folder, or
+CONTENT_MAP_KIND_UNKNOWN when it has none of that name or it is no cache file */
+static int map_kind(const char *folder, const char *name)
 {
 	static unsigned char header[CONTENT_MAP_KIND_HEADER_SIZE];
 	char on_disk[256], path[STEAM_WORKSHOP_PATH_SIZE];
 	FILE *file;
 	size_t got;
 
-	if (!posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) ||
+	if (!posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk)) ||
 		snprintf(path, sizeof(path), "%s/%s", folder, on_disk) >= (int)sizeof(path) || !(file = fopen(path, "rb")))
 	{
 		return CONTENT_MAP_KIND_UNKNOWN;
@@ -212,6 +227,12 @@ static int shared_map_kind(const char *folder)
 	got = fread(header, 1, sizeof(header), file);
 	fclose(file);
 	return content_map_kind_of(header, got, NULL);
+}
+
+/* the folder's shared.map's, which tells its set of files */
+static int shared_map_kind(const char *folder)
+{
+	return map_kind(folder, "shared.map");
 }
 
 /* whether a folder holds the game's maps: its shared.map is that game's
@@ -260,7 +281,10 @@ textures there; the Xbox's maps carry their own) */
 static void missing_of(int game, const char *folder, char *missing, size_t size)
 {
 	missing[0] = 0;
-	if (!has_file(folder, "mainmenu.map"))
+	/* (Halo 3's: one of the folder's own set, its shared.map's. The disc's
+	mainmenu.map in a folder of MCC's files is not the menu of MCC's maps,
+	and the game does not use it: halo2_mode.c) */
+	if (!has_file(folder, "mainmenu.map") || (game != 0 && map_kind(folder, "mainmenu.map") != shared_map_kind(folder)))
 		snprintf(missing, size, "mainmenu.map");
 	if (game == 0 && shared_map_kind(folder) == CONTENT_MAP_KIND_HALO2_MCC && !has_file(folder, "textures.dat"))
 	{
@@ -275,6 +299,77 @@ static void missing_of(int game, const char *folder, char *missing, size_t size)
 
 		snprintf(missing + used, size - used, "%sinfo", used ? ", " : "");
 	}
+}
+
+/* whether a name ends with an ending, in any case */
+static int ends_with(const char *name, const char *ending)
+{
+	size_t length = strlen(name), ending_length = strlen(ending);
+
+	return length >= ending_length && !strcasecmp(name + length - ending_length, ending);
+}
+
+/* what a folder that holds no maps holds instead, that a player may have
+put there: a disc image (.iso) the setup screen imports, or a Games on
+Demand package (its 00007000 folder, or the .data folder of Data0000 files
+beside the package) that must be unpacked first; looked at in the folder
+and in the folders right below it. A sentence for why, or 0 */
+static const char *holds_instead(const char *folder, int depth)
+{
+	void *entries = posix_directory_open(folder);
+	char name[256], path[STEAM_WORKSHOP_PATH_SIZE];
+	const char *instead = NULL;
+
+	while (entries && !instead && posix_directory_next(entries, name, sizeof(name)))
+	{
+		if (ends_with(name, ".iso"))
+			instead = "a disc image: add it in MAPS with ADD MAPS FROM A FILE";
+		else if (!strcmp(name, "00007000") || ends_with(name, ".data"))
+			instead = "a Games on Demand package: unpack it to a folder first";
+		else if (depth > 0 && snprintf(path, sizeof(path), "%s/%s", folder, name) < (int)sizeof(path) && is_folder(path))
+			instead = holds_instead(path, depth - 1);
+	}
+	if (entries)
+		posix_directory_close(entries);
+	return instead;
+}
+
+/* a folder right below one (or its maps folder) holding the game's maps:
+the disc's files kept in a folder of their own inside the pick's folder
+(maps_halo3_xbox360/Halo 3/maps/shared.map, as extracting a disc image to
+a folder of its name gives). 1 and its path in found, and its name below
+folder (shown_size bytes) in shown */
+static int search_below(int game, const char *folder, char *found, size_t size, char *shown, size_t shown_size)
+{
+	void *entries = posix_directory_open(folder);
+	char name[256], path[STEAM_WORKSHOP_PATH_SIZE], inner[STEAM_WORKSHOP_PATH_SIZE], on_disk[256], why[96];
+	int result = 0;
+
+	while (entries && !result && posix_directory_next(entries, name, sizeof(name)))
+	{
+		if (name[0] == '.' || snprintf(path, sizeof(path), "%s/%s", folder, name) >= (int)sizeof(path) ||
+			!is_folder(path))
+		{
+			continue;
+		}
+		if (holds_maps(game, path, why, sizeof(why)))
+		{
+			snprintf(found, size, "%s", path);
+			snprintf(shown, shown_size, "%s", name);
+			result = 1;
+		}
+		else if (posix_find_entry_case_insensitive(path, "maps", on_disk, sizeof(on_disk)) &&
+			snprintf(inner, sizeof(inner), "%s/%s", path, on_disk) < (int)sizeof(inner) && is_folder(inner) &&
+			holds_maps(game, inner, why, sizeof(why)))
+		{
+			snprintf(found, size, "%s", inner);
+			snprintf(shown, shown_size, "%s/%s", name, on_disk);
+			result = 1;
+		}
+	}
+	if (entries)
+		posix_directory_close(entries);
+	return result;
 }
 
 /* a folder below an MCC install (a game's folder, or one below it) holding
@@ -514,13 +609,16 @@ static void search(int game, int set)
 		for (place = 0; place < PLACE_COUNT && root && root[0]; place++)
 		{
 			char candidate[STEAM_WORKSHOP_PATH_SIZE], shown[sizeof(e->found_name)];
-			int kind, score;
+			int kind, score, deeper = 0;
 			size_t used;
 
 			if (!place_path(game, place, root, candidate, sizeof(candidate), shown, sizeof(shown)))
 				continue;
 			if (!holds_maps(game, candidate, why, sizeof(why)))
 			{
+				char below[STEAM_WORKSHOP_PATH_SIZE], below_shown[sizeof(e->found_name)];
+				const char *instead;
+
 				/* (a maps folder inside one is looked in next: no need to
 				say this one hasn't them, unless it is the one place) */
 				if (!(place % 2) && place + 1 < PLACE_COUNT &&
@@ -528,9 +626,26 @@ static void search(int game, int set)
 				{
 					continue;
 				}
-				used = strlen(tried);
-				snprintf(tried + used, sizeof(tried) - used, "%s%s: %s", used ? "; " : "", shown, why);
-				continue;
+				/* (the files in a folder of their own one down: the disc's,
+				extracted to a folder of its name) */
+				if (search_below(game, candidate, below, sizeof(below), below_shown, sizeof(below_shown)))
+				{
+					size_t length = strlen(shown);
+
+					snprintf(candidate, sizeof(candidate), "%s", below);
+					snprintf(shown + length, sizeof(shown) - length, "/%s", below_shown);
+					deeper = 1;
+				}
+				else
+				{
+					/* (no maps, but what a player may have put there
+					instead: said so) */
+					if (!strcmp(why, "no shared.map") && (instead = holds_instead(candidate, 2)) != NULL)
+						snprintf(why, sizeof(why), "%s", instead);
+					used = strlen(tried);
+					snprintf(tried + used, sizeof(tried) - used, "%s%s: %s", used ? "; " : "", shown, why);
+					continue;
+				}
 			}
 			kind = shared_map_kind(candidate);
 			/* (a set asked for: that set's files alone) */
@@ -550,7 +665,7 @@ static void search(int game, int set)
 				snprintf(best_shown, sizeof(best_shown), "%s", shown);
 				/* (the older single folder beside maps: the game's own
 				paths name it) */
-				best_in_place = place == place_older_single(game);
+				best_in_place = !deeper && place == place_older_single(game);
 			}
 		}
 		if (best_score >= 0)
@@ -994,6 +1109,38 @@ void halo2_files_forget(void)
 	}
 }
 
+/* a game's (2 or 3) base set: the console's */
+static const char *row_base_set(int game)
+{
+	return game == 3 ? HALO2_FILES_SET_XBOX360 : HALO2_FILES_SET_XBOX;
+}
+
+const char *halo2_files_row_set(int game)
+{
+	const char *wanted = halo2_files_menus_key(game) ? config_string(halo2_files_menus_key(game)) : NULL;
+
+	if (game != 2 && game != 3)
+		return NULL;
+	return halo2_files_row_choose(wanted && !strcasecmp(wanted, HALO2_FILES_SET_MCC),
+		halo2_files_set_folder(game, row_base_set(game), NULL, 1024),
+		halo2_files_set_folder(game, HALO2_FILES_SET_MCC, NULL, 1024)) ? HALO2_FILES_SET_MCC : row_base_set(game);
+}
+
+const char *halo2_files_row_pick(int game)
+{
+	const char *set = halo2_files_row_set(game);
+
+	return set ? halo2_files_pick_id(game, set) : NULL;
+}
+
+int halo2_files_row_choices(int game)
+{
+	if (game != 2 && game != 3)
+		return 0;
+	return halo2_files_set_folder(game, row_base_set(game), NULL, 1024) +
+		halo2_files_set_folder(game, HALO2_FILES_SET_MCC, NULL, 1024);
+}
+
 #else
 
 void halo2_files_move_sets(const char *root)
@@ -1012,6 +1159,24 @@ int halo2_files_set_local(int game, const char *set)
 {
 	(void)game;
 	(void)set;
+	return 0;
+}
+
+const char *halo2_files_row_set(int game)
+{
+	(void)game;
+	return NULL;
+}
+
+const char *halo2_files_row_pick(int game)
+{
+	(void)game;
+	return NULL;
+}
+
+int halo2_files_row_choices(int game)
+{
+	(void)game;
 	return 0;
 }
 

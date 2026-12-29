@@ -1,14 +1,49 @@
 # windows64_cc: $windows64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1392 units, 22 sets of flags (tools/compile_flags.py)
+# 1395 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk -DHALO_BGFX -Ibuild\bgfx\bgfx\include -Ibuild\bgfx\bx\include -Ibuild\bgfx\bgfx\3rdparty\glslang -Ibuild\bgfx\bgfx\3rdparty\spirv-cross -Ibuild\bgfx\bgfx\3rdparty\khronos
   build\windows64\generated\hud_hires_assets.c -> build\windows64\obj\build\windows64\generated\hud_hires_assets.o
   build\windows64\generated\ui_fonts.c -> build\windows64\obj\build\windows64\generated\ui_fonts.o
+  port\common\content\host\cabinet.c -> build\windows64\obj\port\common\content\host\cabinet.o
+  port\common\content\host\ce_installer.c -> build\windows64\obj\port\common\content\host\ce_installer.o
+  port\common\content\host\ce_map_checksum.c -> build\windows64\obj\port\common\content\host\ce_map_checksum.o
+  port\common\content\host\gametype_folder.c -> build\windows64\obj\port\common\content\host\gametype_folder.o
+  port\common\content\host\map_art.c -> build\windows64\obj\port\common\content\host\map_art.o
+  port\common\content\host\map_compressed.c -> build\windows64\obj\port\common\content\host\map_compressed.o
+  port\common\content\host\map_compressed_files.c -> build\windows64\obj\port\common\content\host\map_compressed_files.o
+  port\common\content\host\map_facts.c -> build\windows64\obj\port\common\content\host\map_facts.o
+  port\common\content\host\map_file_hash.c -> build\windows64\obj\port\common\content\host\map_file_hash.o
+  port\common\content\host\map_index.c -> build\windows64\obj\port\common\content\host\map_index.o
+  port\common\content\host\map_pack_folders.c -> build\windows64\obj\port\common\content\host\map_pack_folders.o
+  port\common\content\host\map_quick_check.c -> build\windows64\obj\port\common\content\host\map_quick_check.o
+  port\common\content\host\map_report.c -> build\windows64\obj\port\common\content\host\map_report.o
+  port\common\content\host\pc_disc.c -> build\windows64\obj\port\common\content\host\pc_disc.o
+  port\common\content\host\port_assets.c -> build\windows64\obj\port\common\content\host\port_assets.o
+  port\common\content\host\port_mods.c -> build\windows64\obj\port\common\content\host\port_mods.o
+  port\common\content\host\xiso.c -> build\windows64\obj\port\common\content\host\xiso.o
+  port\common\input\host\controller_layout.c -> build\windows64\obj\port\common\input\host\controller_layout.o
+  port\common\input\host\gyro_aim.c -> build\windows64\obj\port\common\input\host\gyro_aim.o
+  port\common\input\host\touch_input.c -> build\windows64\obj\port\common\input\host\touch_input.o
+  port\common\input\host\touch_menu.c -> build\windows64\obj\port\common\input\host\touch_menu.o
+  port\common\input\host\xinput_sdl.c -> build\windows64\obj\port\common\input\host\xinput_sdl.o
+  port\common\mcc\host\mcc_environment_shader_gl.c -> build\windows64\obj\port\common\mcc\host\mcc_environment_shader_gl.o
+  port\common\mcc\host\mcc_local_package.c -> build\windows64\obj\port\common\mcc\host\mcc_local_package.o
+  port\common\mcc\host\mcc_manifest.c -> build\windows64\obj\port\common\mcc\host\mcc_manifest.o
+  port\common\mcc\host\mcc_memory.c -> build\windows64\obj\port\common\mcc\host\mcc_memory.o
+  port\common\mcc\host\mcc_menu_metadata.c -> build\windows64\obj\port\common\mcc\host\mcc_menu_metadata.o
+  port\common\mcc\host\mcc_preview_image.c -> build\windows64\obj\port\common\mcc\host\mcc_preview_image.o
+  port\common\mcc\host\mcc_texture_bridge.c -> build\windows64\obj\port\common\mcc\host\mcc_texture_bridge.o
+  port\common\modes\forge\host\forge_store.c -> build\windows64\obj\port\common\modes\forge\host\forge_store.o
+  port\common\ui\host\guide_layout.c -> build\windows64\obj\port\common\ui\host\guide_layout.o
+  port\common\ui\host\launcher.c -> build\windows64\obj\port\common\ui\host\launcher.o
+  port\common\ui\host\lobby_layout.c -> build\windows64\obj\port\common\ui\host\lobby_layout.o
+  port\common\ui\host\menu_files.c -> build\windows64\obj\port\common\ui\host\menu_files.o
+  port\common\ui\host\menu_text_fit.c -> build\windows64\obj\port\common\ui\host\menu_text_fit.o
+  port\common\ui\host\title_tool.c -> build\windows64\obj\port\common\ui\host\title_tool.o
+  port\common\ui\host\ui_overlay_style.c -> build\windows64\obj\port\common\ui\host\ui_overlay_style.o
   port\linux\src\about.c -> build\windows64\obj\port\linux\src\about.o
-  port\linux\src\ark_files.c -> build\windows64\obj\port\linux\src\ark_files.o
   port\linux\src\browser.c -> build\windows64\obj\port\linux\src\browser.o
   port\linux\src\browser_ping.c -> build\windows64\obj\port\linux\src\browser_ping.o
-  port\linux\src\cabinet.c -> build\windows64\obj\port\linux\src\cabinet.o
   port\linux\src\capture.c -> build\windows64\obj\port\linux\src\capture.o
   port\linux\src\capture_clips_vaapi.c -> build\windows64\obj\port\linux\src\capture_clips_vaapi.o
   port\linux\src\ce_client.c -> build\windows64\obj\port\linux\src\ce_client.o
@@ -16,15 +51,12 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\ce_deltas.c -> build\windows64\obj\port\linux\src\ce_deltas.o
   port\linux\src\ce_game_state.c -> build\windows64\obj\port\linux\src\ce_game_state.o
   port\linux\src\ce_input.c -> build\windows64\obj\port\linux\src\ce_input.o
-  port\linux\src\ce_installer.c -> build\windows64\obj\port\linux\src\ce_installer.o
   port\linux\src\ce_join.c -> build\windows64\obj\port\linux\src\ce_join.o
-  port\linux\src\ce_map_checksum.c -> build\windows64\obj\port\linux\src\ce_map_checksum.o
   port\linux\src\ce_objects_read.c -> build\windows64\obj\port\linux\src\ce_objects_read.o
   port\linux\src\ce_reader.c -> build\windows64\obj\port\linux\src\ce_reader.o
   port\linux\src\ce_settings.c -> build\windows64\obj\port\linux\src\ce_settings.o
   port\linux\src\ce_wire.c -> build\windows64\obj\port\linux\src\ce_wire.o
   port\linux\src\clan_emblem.c -> build\windows64\obj\port\linux\src\clan_emblem.o
-  port\linux\src\controller_layout.c -> build\windows64\obj\port\linux\src\controller_layout.o
   port\linux\src\crash_report.c -> build\windows64\obj\port\linux\src\crash_report.o
   port\linux\src\d3d8_gl.c -> build\windows64\obj\port\linux\src\d3d8_gl.o
   port\linux\src\d3d8_resources.c -> build\windows64\obj\port\linux\src\d3d8_resources.o
@@ -43,9 +75,13 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\delta_services\adapters\halo2_core_stubs.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo2_core_stubs.o
   port\linux\src\delta_services\adapters\halo3_core_stubs.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo3_core_stubs.o
   port\linux\src\delta_services\adapters\halo_ce.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo_ce.o
+  port\linux\src\delta_services\delta_appearance.c -> build\windows64\obj\port\linux\src\delta_services\delta_appearance.o
+  port\linux\src\delta_services\delta_clans.c -> build\windows64\obj\port\linux\src\delta_services\delta_clans.o
   port\linux\src\delta_services\delta_config_files.c -> build\windows64\obj\port\linux\src\delta_services\delta_config_files.o
   port\linux\src\delta_services\delta_content.c -> build\windows64\obj\port\linux\src\delta_services\delta_content.o
   port\linux\src\delta_services\delta_identity.c -> build\windows64\obj\port\linux\src\delta_services\delta_identity.o
+  port\linux\src\delta_services\delta_inbox.c -> build\windows64\obj\port\linux\src\delta_services\delta_inbox.o
+  port\linux\src\delta_services\delta_party.c -> build\windows64\obj\port\linux\src\delta_services\delta_party.o
   port\linux\src\delta_services\delta_planned.c -> build\windows64\obj\port\linux\src\delta_services\delta_planned.o
   port\linux\src\delta_services\delta_playlists.c -> build\windows64\obj\port\linux\src\delta_services\delta_playlists.o
   port\linux\src\delta_services\delta_presence.c -> build\windows64\obj\port\linux\src\delta_services\delta_presence.o
@@ -61,47 +97,23 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\event_gzip.c -> build\windows64\obj\port\linux\src\event_gzip.o
   port\linux\src\event_log.c -> build\windows64\obj\port\linux\src\event_log.o
   port\linux\src\event_upload.c -> build\windows64\obj\port\linux\src\event_upload.o
-  port\linux\src\forge_store.c -> build\windows64\obj\port\linux\src\forge_store.o
   port\linux\src\game_files.c -> build\windows64\obj\port\linux\src\game_files.o
   port\linux\src\game_report.c -> build\windows64\obj\port\linux\src\game_report.o
-  port\linux\src\gametype_folder.c -> build\windows64\obj\port\linux\src\gametype_folder.o
   port\linux\src\gl_functions.c -> build\windows64\obj\port\linux\src\gl_functions.o
-  port\linux\src\guide_layout.c -> build\windows64\obj\port\linux\src\guide_layout.o
-  port\linux\src\gyro_aim.c -> build\windows64\obj\port\linux\src\gyro_aim.o
   port\linux\src\halo2_files.c -> build\windows64\obj\port\linux\src\halo2_files.o
   port\linux\src\halo_linker_common.c -> build\windows64\obj\port\linux\src\halo_linker_common.o
   port\linux\src\hud_hires.c -> build\windows64\obj\port\linux\src\hud_hires.o
   port\linux\src\identity.c -> build\windows64\obj\port\linux\src\identity.o
-  port\linux\src\launcher.c -> build\windows64\obj\port\linux\src\launcher.o
   port\linux\src\link_register.c -> build\windows64\obj\port\linux\src\link_register.o
-  port\linux\src\lobby_layout.c -> build\windows64\obj\port\linux\src\lobby_layout.o
   port\linux\src\log_address.c -> build\windows64\obj\port\linux\src\log_address.o
   port\linux\src\log_paths.c -> build\windows64\obj\port\linux\src\log_paths.o
   port\linux\src\log_send.c -> build\windows64\obj\port\linux\src\log_send.o
   port\linux\src\map_archive.c -> build\windows64\obj\port\linux\src\map_archive.o
-  port\linux\src\map_art.c -> build\windows64\obj\port\linux\src\map_art.o
-  port\linux\src\map_compressed.c -> build\windows64\obj\port\linux\src\map_compressed.o
-  port\linux\src\map_compressed_files.c -> build\windows64\obj\port\linux\src\map_compressed_files.o
   port\linux\src\map_download.c -> build\windows64\obj\port\linux\src\map_download.o
-  port\linux\src\map_facts.c -> build\windows64\obj\port\linux\src\map_facts.o
-  port\linux\src\map_file_hash.c -> build\windows64\obj\port\linux\src\map_file_hash.o
   port\linux\src\map_host_download.c -> build\windows64\obj\port\linux\src\map_host_download.o
-  port\linux\src\map_index.c -> build\windows64\obj\port\linux\src\map_index.o
-  port\linux\src\map_pack_folders.c -> build\windows64\obj\port\linux\src\map_pack_folders.o
-  port\linux\src\map_quick_check.c -> build\windows64\obj\port\linux\src\map_quick_check.o
   port\linux\src\map_repo.c -> build\windows64\obj\port\linux\src\map_repo.o
   port\linux\src\map_repo_game.c -> build\windows64\obj\port\linux\src\map_repo_game.o
-  port\linux\src\map_report.c -> build\windows64\obj\port\linux\src\map_report.o
   port\linux\src\map_share_files.c -> build\windows64\obj\port\linux\src\map_share_files.o
-  port\linux\src\mcc_environment_shader_gl.c -> build\windows64\obj\port\linux\src\mcc_environment_shader_gl.o
-  port\linux\src\mcc_local_package.c -> build\windows64\obj\port\linux\src\mcc_local_package.o
-  port\linux\src\mcc_manifest.c -> build\windows64\obj\port\linux\src\mcc_manifest.o
-  port\linux\src\mcc_memory.c -> build\windows64\obj\port\linux\src\mcc_memory.o
-  port\linux\src\mcc_menu_metadata.c -> build\windows64\obj\port\linux\src\mcc_menu_metadata.o
-  port\linux\src\mcc_preview_image.c -> build\windows64\obj\port\linux\src\mcc_preview_image.o
-  port\linux\src\mcc_texture_bridge.c -> build\windows64\obj\port\linux\src\mcc_texture_bridge.o
-  port\linux\src\menu_files.c -> build\windows64\obj\port\linux\src\menu_files.o
-  port\linux\src\menu_text_fit.c -> build\windows64\obj\port\linux\src\menu_text_fit.o
   port\linux\src\modern_lighting.c -> build\windows64\obj\port\linux\src\modern_lighting.o
   port\linux\src\networks.c -> build\windows64\obj\port\linux\src\networks.o
   port\linux\src\networks_game.c -> build\windows64\obj\port\linux\src\networks_game.o
@@ -117,13 +129,11 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\p2p_probe.c -> build\windows64\obj\port\linux\src\p2p_probe.o
   port\linux\src\p2p_signal.c -> build\windows64\obj\port\linux\src\p2p_signal.o
   port\linux\src\party_teams_plan.c -> build\windows64\obj\port\linux\src\party_teams_plan.o
-  port\linux\src\pc_disc.c -> build\windows64\obj\port\linux\src\pc_disc.o
   port\linux\src\plasma_model_shader.c -> build\windows64\obj\port\linux\src\plasma_model_shader.o
   port\linux\src\plasma_occlusion_gl.c -> build\windows64\obj\port\linux\src\plasma_occlusion_gl.o
   port\linux\src\playlist_download.c -> build\windows64\obj\port\linux\src\playlist_download.o
   port\linux\src\playlist_manifest.c -> build\windows64\obj\port\linux\src\playlist_manifest.o
   port\linux\src\port_folders.c -> build\windows64\obj\port\linux\src\port_folders.o
-  port\linux\src\port_mods.c -> build\windows64\obj\port\linux\src\port_mods.o
   port\linux\src\posix_modern_lighting_rt.c -> build\windows64\obj\port\linux\src\posix_modern_lighting_rt.o
   port\linux\src\posix_steam_bridge.c -> build\windows64\obj\port\linux\src\posix_steam_bridge.o
   port\linux\src\preview_cache.c -> build\windows64\obj\port\linux\src\preview_cache.o
@@ -146,11 +156,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\text_hires.c -> build\windows64\obj\port\linux\src\text_hires.o
   port\linux\src\thread_stop.c -> build\windows64\obj\port\linux\src\thread_stop.o
   port\linux\src\title_overrides.c -> build\windows64\obj\port\linux\src\title_overrides.o
-  port\linux\src\title_tool.c -> build\windows64\obj\port\linux\src\title_tool.o
-  port\linux\src\touch_input.c -> build\windows64\obj\port\linux\src\touch_input.o
-  port\linux\src\touch_menu.c -> build\windows64\obj\port\linux\src\touch_menu.o
   port\linux\src\ui_overlay.c -> build\windows64\obj\port\linux\src\ui_overlay.o
-  port\linux\src\ui_overlay_style.c -> build\windows64\obj\port\linux\src\ui_overlay_style.o
   port\linux\src\ui_point.c -> build\windows64\obj\port\linux\src\ui_point.o
   port\linux\src\update_manifest.c -> build\windows64\obj\port\linux\src\update_manifest.o
   port\linux\src\update_signature.c -> build\windows64\obj\port\linux\src\update_signature.o
@@ -176,8 +182,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\xgpu_shader_cache.c -> build\windows64\obj\port\linux\src\xgpu_shader_cache.o
   port\linux\src\xgpu_shader_keys.c -> build\windows64\obj\port\linux\src\xgpu_shader_keys.o
   port\linux\src\xgpu_text.c -> build\windows64\obj\port\linux\src\xgpu_text.o
-  port\linux\src\xinput_sdl.c -> build\windows64\obj\port\linux\src\xinput_sdl.o
-  port\linux\src\xiso.c -> build\windows64\obj\port\linux\src\xiso.o
   port\linux\src\xnet.c -> build\windows64\obj\port\linux\src\xnet.o
   port\windows\src\windows_crt.c -> build\windows64\obj\port\windows\src\windows_crt.o
 
@@ -195,7 +199,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\updater.c -> build\windows64\obj\port\linux\src\updater.o
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk -DHALO_BGFX -Ibuild\bgfx\bgfx\include -Ibuild\bgfx\bx\include -Ibuild\bgfx\bgfx\3rdparty\glslang -Ibuild\bgfx\bgfx\3rdparty\spirv-cross -Ibuild\bgfx\bgfx\3rdparty\khronos -Iport\third_party\stb
-  port\linux\src\posix_ui_font.c -> build\windows64\obj\port\linux\src\posix_ui_font.o
+  port\common\ui\host\posix_ui_font.c -> build\windows64\obj\port\common\ui\host\posix_ui_font.o
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 -Wall -Iport\third_party\mbedtls\include -Iport\third_party\mbedtls\library -D_CRT_SECURE_NO_WARNINGS -w
   port\third_party\mbedtls\library\aes.c -> build\windows64\obj\port\third_party\mbedtls\library\aes.o
@@ -595,34 +599,195 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu89 -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=implicit-int -Wno-error=return-type -ferror-limit=0 -Wno-everything -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=pointer-integer-compare -Werror=implicit-function-declaration -include port\windows\include\halo_windows_prefix.h -include build\windows64\halo_msvc_tags.h -Iport\windows\include\crt -Iport\windows\include -iquote port\linux\include -iquote port\linux\game -DDEBUG -Dxbox -Isource -Iport/third_party/stb -Isource/main -Isource/cseries -Isource/sound -Isource/bink -I"source/saved films" -I"source/saved games" -Isource/cache -Isource/units -Isource/text -Isource/tag_files -Isource/structures -Isource/shell -Isource/shaders -Isource/scenario -Isource/render -Isource/rasterizer -Isource/physics -Isource/objects -Isource/objects/widgets -Isource/networking -Isource/models -Isource/memory -Isource/memory/zlib -Isource/math -Isource/tool -Isource/items -Isource/interface -Isource/input -Isource/hs -Isource/game -Isource/effects -Isource/editor -Isource/dialogs -Isource/devices -Isource/cutscene -Isource/camera -Isource/bungie_net -Isource/bitmaps -Isource/ai -Iport\include\xdk
   build\windows64\inline_exports\source\ai\actor_looking.c -> build\windows64\obj\source\ai\actor_looking.o
   build\windows64\inline_exports\source\game\aim_assist.c -> build\windows64\obj\source\game\aim_assist.o
+  port\common\content\game\ce_bsp.c -> build\windows64\obj\port\common\content\game\ce_bsp.o
+  port\common\content\game\ce_functions.c -> build\windows64\obj\port\common\content\game\ce_functions.o
+  port\common\content\game\ce_gearbox_maps.c -> build\windows64\obj\port\common\content\game\ce_gearbox_maps.o
+  port\common\content\game\ce_hud.c -> build\windows64\obj\port\common\content\game\ce_hud.o
+  port\common\content\game\ce_map_checks.c -> build\windows64\obj\port\common\content\game\ce_map_checks.o
+  port\common\content\game\ce_models.c -> build\windows64\obj\port\common\content\game\ce_models.o
+  port\common\content\game\ce_repairs.c -> build\windows64\obj\port\common\content\game\ce_repairs.o
+  port\common\content\game\ce_resources.c -> build\windows64\obj\port\common\content\game\ce_resources.o
+  port\common\content\game\content_audio.c -> build\windows64\obj\port\common\content\game\content_audio.o
+  port\common\content\game\content_bitmap_format.c -> build\windows64\obj\port\common\content\game\content_bitmap_format.o
+  port\common\content\game\content_sha256.c -> build\windows64\obj\port\common\content\game\content_sha256.o
+  port\common\content\game\content_vorbis.c -> build\windows64\obj\port\common\content\game\content_vorbis.o
+  port\common\content\game\gametype_files.c -> build\windows64\obj\port\common\content\game\gametype_files.o
+  port\common\content\game\loading_picture.c -> build\windows64\obj\port\common\content\game\loading_picture.o
+  port\common\content\game\map_families.c -> build\windows64\obj\port\common\content\game\map_families.o
+  port\common\content\game\map_kind.c -> build\windows64\obj\port\common\content\game\map_kind.o
+  port\common\content\game\map_packs.c -> build\windows64\obj\port\common\content\game\map_packs.o
+  port\common\content\game\mod_hud_pictures.c -> build\windows64\obj\port\common\content\game\mod_hud_pictures.o
+  port\common\content\game\mod_sounds.c -> build\windows64\obj\port\common\content\game\mod_sounds.o
+  port\common\content\game\mods.c -> build\windows64\obj\port\common\content\game\mods.o
+  port\common\content\game\pal_tags.c -> build\windows64\obj\port\common\content\game\pal_tags.o
+  port\common\content\game\tag_schema_collision.c -> build\windows64\obj\port\common\content\game\tag_schema_collision.o
+  port\common\content\game\tag_schema_effects.c -> build\windows64\obj\port\common\content\game\tag_schema_effects.o
+  port\common\content\game\tag_schema_groups.c -> build\windows64\obj\port\common\content\game\tag_schema_groups.o
+  port\common\content\game\tag_schema_models.c -> build\windows64\obj\port\common\content\game\tag_schema_models.o
+  port\common\content\game\tag_schema_objects.c -> build\windows64\obj\port\common\content\game\tag_schema_objects.o
+  port\common\content\game\tag_schema_pc.c -> build\windows64\obj\port\common\content\game\tag_schema_pc.o
+  port\common\content\game\tag_schema_render.c -> build\windows64\obj\port\common\content\game\tag_schema_render.o
+  port\common\content\game\tag_schema_scenario.c -> build\windows64\obj\port\common\content\game\tag_schema_scenario.o
+  port\common\content\game\tag_validate.c -> build\windows64\obj\port\common\content\game\tag_validate.o
+  port\common\content\game\tag_validate_report.c -> build\windows64\obj\port\common\content\game\tag_validate_report.o
+  port\common\input\game\touch_game.c -> build\windows64\obj\port\common\input\game\touch_game.o
+  port\common\mcc\game\mcc_audio.c -> build\windows64\obj\port\common\mcc\game\mcc_audio.o
+  port\common\mcc\game\mcc_bitmaps.c -> build\windows64\obj\port\common\mcc\game\mcc_bitmaps.o
+  port\common\mcc\game\mcc_cache.c -> build\windows64\obj\port\common\mcc\game\mcc_cache.o
+  port\common\mcc\game\mcc_cache_format.c -> build\windows64\obj\port\common\mcc\game\mcc_cache_format.o
+  port\common\mcc\game\mcc_camera.c -> build\windows64\obj\port\common\mcc\game\mcc_camera.o
+  port\common\mcc\game\mcc_campaign.c -> build\windows64\obj\port\common\mcc\game\mcc_campaign.o
+  port\common\mcc\game\mcc_checkpoint.c -> build\windows64\obj\port\common\mcc\game\mcc_checkpoint.o
+  port\common\mcc\game\mcc_damage.c -> build\windows64\obj\port\common\mcc\game\mcc_damage.o
+  port\common\mcc\game\mcc_environment_shader.c -> build\windows64\obj\port\common\mcc\game\mcc_environment_shader.o
+  port\common\mcc\game\mcc_errors.c -> build\windows64\obj\port\common\mcc\game\mcc_errors.o
+  port\common\mcc\game\mcc_game_speed.c -> build\windows64\obj\port\common\mcc\game\mcc_game_speed.o
+  port\common\mcc\game\mcc_geometry.c -> build\windows64\obj\port\common\mcc\game\mcc_geometry.o
+  port\common\mcc\game\mcc_grenades.c -> build\windows64\obj\port\common\mcc\game\mcc_grenades.o
+  port\common\mcc\game\mcc_hud.c -> build\windows64\obj\port\common\mcc\game\mcc_hud.o
+  port\common\mcc\game\mcc_hud_draw.c -> build\windows64\obj\port\common\mcc\game\mcc_hud_draw.o
+  port\common\mcc\game\mcc_identity.c -> build\windows64\obj\port\common\mcc\game\mcc_identity.o
+  port\common\mcc\game\mcc_loading.c -> build\windows64\obj\port\common\mcc\game\mcc_loading.o
+  port\common\mcc\game\mcc_main.c -> build\windows64\obj\port\common\mcc\game\mcc_main.o
+  port\common\mcc\game\mcc_maps.c -> build\windows64\obj\port\common\mcc\game\mcc_maps.o
+  port\common\mcc\game\mcc_menu_preview.c -> build\windows64\obj\port\common\mcc\game\mcc_menu_preview.o
+  port\common\mcc\game\mcc_movement.c -> build\windows64\obj\port\common\mcc\game\mcc_movement.o
+  port\common\mcc\game\mcc_network.c -> build\windows64\obj\port\common\mcc\game\mcc_network.o
+  port\common\mcc\game\mcc_object_names.c -> build\windows64\obj\port\common\mcc\game\mcc_object_names.o
+  port\common\mcc\game\mcc_object_names_network.c -> build\windows64\obj\port\common\mcc\game\mcc_object_names_network.o
+  port\common\mcc\game\mcc_objects.c -> build\windows64\obj\port\common\mcc\game\mcc_objects.o
+  port\common\mcc\game\mcc_package.c -> build\windows64\obj\port\common\mcc\game\mcc_package.o
+  port\common\mcc\game\mcc_particles.c -> build\windows64\obj\port\common\mcc\game\mcc_particles.o
+  port\common\mcc\game\mcc_pause.c -> build\windows64\obj\port\common\mcc\game\mcc_pause.o
+  port\common\mcc\game\mcc_pause_runtime.c -> build\windows64\obj\port\common\mcc\game\mcc_pause_runtime.o
+  port\common\mcc\game\mcc_player.c -> build\windows64\obj\port\common\mcc\game\mcc_player.o
+  port\common\mcc\game\mcc_precache.c -> build\windows64\obj\port\common\mcc\game\mcc_precache.o
+  port\common\mcc\game\mcc_progress.c -> build\windows64\obj\port\common\mcc\game\mcc_progress.o
+  port\common\mcc\game\mcc_projectiles.c -> build\windows64\obj\port\common\mcc\game\mcc_projectiles.o
+  port\common\mcc\game\mcc_recording_control.c -> build\windows64\obj\port\common\mcc\game\mcc_recording_control.o
+  port\common\mcc\game\mcc_recordings.c -> build\windows64\obj\port\common\mcc\game\mcc_recordings.o
+  port\common\mcc\game\mcc_resources.c -> build\windows64\obj\port\common\mcc\game\mcc_resources.o
+  port\common\mcc\game\mcc_script_effects.c -> build\windows64\obj\port\common\mcc\game\mcc_script_effects.o
+  port\common\mcc\game\mcc_script_parameters.c -> build\windows64\obj\port\common\mcc\game\mcc_script_parameters.o
+  port\common\mcc\game\mcc_scripts.c -> build\windows64\obj\port\common\mcc\game\mcc_scripts.o
+  port\common\mcc\game\mcc_seats.c -> build\windows64\obj\port\common\mcc\game\mcc_seats.o
+  port\common\mcc\game\mcc_share_rules.c -> build\windows64\obj\port\common\mcc\game\mcc_share_rules.o
+  port\common\mcc\game\mcc_skulls.c -> build\windows64\obj\port\common\mcc\game\mcc_skulls.o
+  port\common\mcc\game\mcc_sprites.c -> build\windows64\obj\port\common\mcc\game\mcc_sprites.o
+  port\common\mcc\game\mcc_syntax.c -> build\windows64\obj\port\common\mcc\game\mcc_syntax.o
+  port\common\mcc\game\mcc_tag_validate.c -> build\windows64\obj\port\common\mcc\game\mcc_tag_validate.o
+  port\common\mcc\game\mcc_tags.c -> build\windows64\obj\port\common\mcc\game\mcc_tags.o
+  port\common\mcc\game\mcc_terminal.c -> build\windows64\obj\port\common\mcc\game\mcc_terminal.o
+  port\common\mcc\game\mcc_texture_cache.c -> build\windows64\obj\port\common\mcc\game\mcc_texture_cache.o
+  port\common\mcc\game\mcc_ui.c -> build\windows64\obj\port\common\mcc\game\mcc_ui.o
+  port\common\mcc\game\mcc_ui_teams.c -> build\windows64\obj\port\common\mcc\game\mcc_ui_teams.o
+  port\common\modes\forge\game\forge.c -> build\windows64\obj\port\common\modes\forge\game\forge.o
+  port\common\modes\forge\game\forge_ai_tags.c -> build\windows64\obj\port\common\modes\forge\game\forge_ai_tags.o
+  port\common\modes\forge\game\forge_files.c -> build\windows64\obj\port\common\modes\forge\game\forge_files.o
+  port\common\modes\forge\game\forge_menu.c -> build\windows64\obj\port\common\modes\forge\game\forge_menu.o
+  port\common\modes\mpbots\game\mpbots_lobby.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_lobby.o
+  port\common\modes\mpbots\game\mpbots_roles.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_roles.o
+  port\common\modes\mpbots\game\mpbots_routes.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_routes.o
+  port\common\modes\mpbots\game\mpbots_squads.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_squads.o
+  port\common\modes\mpbots\game\mpbots_vantage.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_vantage.o
+  port\common\modes\opensauce\game\lua_opensauce.c -> build\windows64\obj\port\common\modes\opensauce\game\lua_opensauce.o
+  port\common\modes\opensauce\game\opensauce_additive.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_additive.o
+  port\common\modes\opensauce\game\opensauce_bsp_sets.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_bsp_sets.o
+  port\common\modes\opensauce\game\opensauce_initc.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_initc.o
+  port\common\modes\opensauce\game\opensauce_map.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_map.o
+  port\common\modes\opensauce\game\opensauce_maps.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_maps.o
+  port\common\modes\opensauce\game\opensauce_mod_sets.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_mod_sets.o
+  port\common\modes\opensauce\game\opensauce_postprocess.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_postprocess.o
+  port\common\modes\opensauce\game\opensauce_scripts.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_scripts.o
+  port\common\modes\opensauce\game\opensauce_session.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_session.o
+  port\common\modes\opensauce\game\opensauce_shader_extensions.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_shader_extensions.o
+  port\common\modes\opensauce\game\opensauce_survey.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_survey.o
+  port\common\modes\opensauce\game\opensauce_transforms.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_transforms.o
+  port\common\modes\opensauce\game\opensauce_units.c -> build\windows64\obj\port\common\modes\opensauce\game\opensauce_units.o
+  port\common\modes\opensauce\game\tag_schema_opensauce.c -> build\windows64\obj\port\common\modes\opensauce\game\tag_schema_opensauce.o
+  port\common\modes\ragdolls\game\ragdolls.c -> build\windows64\obj\port\common\modes\ragdolls\game\ragdolls.o
+  port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
+  port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
+  port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
+  port\common\modes\shadowrun\game\shadowrun_content.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_content.o
+  port\common\modes\shadowrun\game\shadowrun_enemies.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_enemies.o
+  port\common\modes\shadowrun\game\shadowrun_functions.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_functions.o
+  port\common\modes\shadowrun\game\shadowrun_grapple.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_grapple.o
+  port\common\modes\shadowrun\game\shadowrun_layouts.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_layouts.o
+  port\common\modes\shadowrun\game\shadowrun_mode.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_mode.o
+  port\common\modes\shadowrun\game\shadowrun_network.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_network.o
+  port\common\modes\shadowrun\game\shadowrun_test_carry.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_test_carry.o
+  port\common\modes\shadowrun\game\tag_schema_shadowrun.c -> build\windows64\obj\port\common\modes\shadowrun\game\tag_schema_shadowrun.o
+  port\common\modes\stubbs\game\stubbs_campaign.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_campaign.o
+  port\common\modes\stubbs\game\stubbs_engine.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_engine.o
+  port\common\modes\stubbs\game\stubbs_functions.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_functions.o
+  port\common\modes\stubbs\game\stubbs_horde.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_horde.o
+  port\common\modes\stubbs\game\stubbs_image_effects.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_image_effects.o
+  port\common\modes\stubbs\game\stubbs_looks.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_looks.o
+  port\common\modes\stubbs\game\stubbs_mode.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_mode.o
+  port\common\modes\stubbs\game\stubbs_multiplayer.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_multiplayer.o
+  port\common\modes\stubbs\game\stubbs_player.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_player.o
+  port\common\modes\stubbs\game\stubbs_possession.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_possession.o
+  port\common\modes\stubbs\game\stubbs_regions.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_regions.o
+  port\common\modes\stubbs\game\stubbs_vegetation.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_vegetation.o
+  port\common\server\host\combat_log.c -> build\windows64\obj\port\common\server\host\combat_log.o
+  port\common\server\host\command_line.c -> build\windows64\obj\port\common\server\host\command_line.o
+  port\common\server\host\dedicated.c -> build\windows64\obj\port\common\server\host\dedicated.o
+  port\common\server\host\probe.c -> build\windows64\obj\port\common\server\host\probe.o
+  port\common\server\host\server_admin.c -> build\windows64\obj\port\common\server\host\server_admin.o
+  port\common\server\host\server_ce.c -> build\windows64\obj\port\common\server\host\server_ce.o
+  port\common\server\host\server_combat.c -> build\windows64\obj\port\common\server\host\server_combat.o
+  port\common\server\host\server_commands.c -> build\windows64\obj\port\common\server\host\server_commands.o
+  port\common\server\host\server_conduct.c -> build\windows64\obj\port\common\server\host\server_conduct.o
+  port\common\server\host\server_config.c -> build\windows64\obj\port\common\server\host\server_config.o
+  port\common\server\host\server_delta_only.c -> build\windows64\obj\port\common\server\host\server_delta_only.o
+  port\common\server\host\server_gamespy.c -> build\windows64\obj\port\common\server\host\server_gamespy.o
+  port\common\server\host\server_gametype_variant.c -> build\windows64\obj\port\common\server\host\server_gametype_variant.o
+  port\common\server\host\server_identity.c -> build\windows64\obj\port\common\server\host\server_identity.o
+  port\common\server\host\server_matchmaking.c -> build\windows64\obj\port\common\server\host\server_matchmaking.o
+  port\common\server\host\server_moderation.c -> build\windows64\obj\port\common\server\host\server_moderation.o
+  port\common\server\host\server_reports.c -> build\windows64\obj\port\common\server\host\server_reports.o
+  port\common\server\host\server_shared_bans.c -> build\windows64\obj\port\common\server\host\server_shared_bans.o
+  port\common\ui\game\console_shell.c -> build\windows64\obj\port\common\ui\game\console_shell.o
+  port\common\ui\game\controls_screen.c -> build\windows64\obj\port\common\ui\game\controls_screen.o
+  port\common\ui\game\duct_tape_logo.c -> build\windows64\obj\port\common\ui\game\duct_tape_logo.o
+  port\common\ui\game\follow_camera.c -> build\windows64\obj\port\common\ui\game\follow_camera.o
+  port\common\ui\game\guide.c -> build\windows64\obj\port\common\ui\game\guide.o
+  port\common\ui\game\guide_logs.c -> build\windows64\obj\port\common\ui\game\guide_logs.o
+  port\common\ui\game\guide_switch.c -> build\windows64\obj\port\common\ui\game\guide_switch.o
+  port\common\ui\game\halt_screen.c -> build\windows64\obj\port\common\ui\game\halt_screen.o
+  port\common\ui\game\hud_buttons.c -> build\windows64\obj\port\common\ui\game\hud_buttons.o
+  port\common\ui\game\lobby_screen.c -> build\windows64\obj\port\common\ui\game\lobby_screen.o
+  port\common\ui\game\medal_hud.c -> build\windows64\obj\port\common\ui\game\medal_hud.o
+  port\common\ui\game\menu_controls.c -> build\windows64\obj\port\common\ui\game\menu_controls.o
+  port\common\ui\game\menu_delta_profile.c -> build\windows64\obj\port\common\ui\game\menu_delta_profile.o
+  port\common\ui\game\menu_direct_ip.c -> build\windows64\obj\port\common\ui\game\menu_direct_ip.o
+  port\common\ui\game\menu_find_game.c -> build\windows64\obj\port\common\ui\game\menu_find_game.o
+  port\common\ui\game\menu_game_setup.c -> build\windows64\obj\port\common\ui\game\menu_game_setup.o
+  port\common\ui\game\menu_main.c -> build\windows64\obj\port\common\ui\game\menu_main.o
+  port\common\ui\game\menu_map_select.c -> build\windows64\obj\port\common\ui\game\menu_map_select.o
+  port\common\ui\game\menu_pictures.c -> build\windows64\obj\port\common\ui\game\menu_pictures.o
+  port\common\ui\game\menu_profile_edit.c -> build\windows64\obj\port\common\ui\game\menu_profile_edit.o
+  port\common\ui\game\menu_profiles.c -> build\windows64\obj\port\common\ui\game\menu_profiles.o
+  port\common\ui\game\menu_quit.c -> build\windows64\obj\port\common\ui\game\menu_quit.o
+  port\common\ui\game\menu_screens.c -> build\windows64\obj\port\common\ui\game\menu_screens.o
+  port\common\ui\game\menu_settings.c -> build\windows64\obj\port\common\ui\game\menu_settings.o
+  port\common\ui\game\menu_style.c -> build\windows64\obj\port\common\ui\game\menu_style.o
+  port\common\ui\game\powerup_timers.c -> build\windows64\obj\port\common\ui\game\powerup_timers.o
+  port\common\ui\game\ui_map_list.c -> build\windows64\obj\port\common\ui\game\ui_map_list.o
   port\linux\game\ai_nav.c -> build\windows64\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows64\obj\port\linux\game\ammo_counter_falloff.o
   port\linux\game\ammo_counter_lighting.c -> build\windows64\obj\port\linux\game\ammo_counter_lighting.o
-  port\linux\game\ark_mode.c -> build\windows64\obj\port\linux\game\ark_mode.o
   port\linux\game\audio_probe.c -> build\windows64\obj\port\linux\game\audio_probe.o
   port\linux\game\authored_emitter_lighting.c -> build\windows64\obj\port\linux\game\authored_emitter_lighting.o
   port\linux\game\browser_screen.c -> build\windows64\obj\port\linux\game\browser_screen.o
-  port\linux\game\ce_bsp.c -> build\windows64\obj\port\linux\game\ce_bsp.o
-  port\linux\game\ce_functions.c -> build\windows64\obj\port\linux\game\ce_functions.o
   port\linux\game\ce_game.c -> build\windows64\obj\port\linux\game\ce_game.o
-  port\linux\game\ce_gearbox_maps.c -> build\windows64\obj\port\linux\game\ce_gearbox_maps.o
-  port\linux\game\ce_hud.c -> build\windows64\obj\port\linux\game\ce_hud.o
-  port\linux\game\ce_map_checks.c -> build\windows64\obj\port\linux\game\ce_map_checks.o
-  port\linux\game\ce_models.c -> build\windows64\obj\port\linux\game\ce_models.o
   port\linux\game\ce_objects.c -> build\windows64\obj\port\linux\game\ce_objects.o
-  port\linux\game\ce_repairs.c -> build\windows64\obj\port\linux\game\ce_repairs.o
   port\linux\game\ce_replay.c -> build\windows64\obj\port\linux\game\ce_replay.o
-  port\linux\game\ce_resources.c -> build\windows64\obj\port\linux\game\ce_resources.o
   port\linux\game\ce_session.c -> build\windows64\obj\port\linux\game\ce_session.o
   port\linux\game\chat.c -> build\windows64\obj\port\linux\game\chat.o
   port\linux\game\conduct_rules.c -> build\windows64\obj\port\linux\game\conduct_rules.o
-  port\linux\game\console_shell.c -> build\windows64\obj\port\linux\game\console_shell.o
-  port\linux\game\content_audio.c -> build\windows64\obj\port\linux\game\content_audio.o
-  port\linux\game\content_bitmap_format.c -> build\windows64\obj\port\linux\game\content_bitmap_format.o
-  port\linux\game\content_sha256.c -> build\windows64\obj\port\linux\game\content_sha256.o
-  port\linux\game\content_vorbis.c -> build\windows64\obj\port\linux\game\content_vorbis.o
-  port\linux\game\controls_screen.c -> build\windows64\obj\port\linux\game\controls_screen.o
   port\linux\game\coop_enemies.c -> build\windows64\obj\port\linux\game\coop_enemies.o
   port\linux\game\coop_progress.c -> build\windows64\obj\port\linux\game\coop_progress.o
   port\linux\game\coop_scripts.c -> build\windows64\obj\port\linux\game\coop_scripts.o
@@ -633,128 +798,37 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\developer_flames.c -> build\windows64\obj\port\linux\game\developer_flames.o
   port\linux\game\direct_join.c -> build\windows64\obj\port\linux\game\direct_join.o
   port\linux\game\discord_game.c -> build\windows64\obj\port\linux\game\discord_game.o
-  port\linux\game\duct_tape_logo.c -> build\windows64\obj\port\linux\game\duct_tape_logo.o
-  port\linux\game\follow_camera.c -> build\windows64\obj\port\linux\game\follow_camera.o
-  port\linux\game\forge.c -> build\windows64\obj\port\linux\game\forge.o
-  port\linux\game\forge_ai_tags.c -> build\windows64\obj\port\linux\game\forge_ai_tags.o
-  port\linux\game\forge_files.c -> build\windows64\obj\port\linux\game\forge_files.o
-  port\linux\game\forge_menu.c -> build\windows64\obj\port\linux\game\forge_menu.o
   port\linux\game\game_events.c -> build\windows64\obj\port\linux\game\game_events.o
   port\linux\game\game_list_claims.c -> build\windows64\obj\port\linux\game\game_list_claims.o
   port\linux\game\game_stats.c -> build\windows64\obj\port\linux\game\game_stats.o
-  port\linux\game\gametype_files.c -> build\windows64\obj\port\linux\game\gametype_files.o
-  port\linux\game\guide.c -> build\windows64\obj\port\linux\game\guide.o
-  port\linux\game\guide_logs.c -> build\windows64\obj\port\linux\game\guide_logs.o
   port\linux\game\guide_record.c -> build\windows64\obj\port\linux\game\guide_record.o
-  port\linux\game\guide_switch.c -> build\windows64\obj\port\linux\game\guide_switch.o
   port\linux\game\guide_workshop.c -> build\windows64\obj\port\linux\game\guide_workshop.o
   port\linux\game\halo2_mode.c -> build\windows64\obj\port\linux\game\halo2_mode.o
-  port\linux\game\halt_screen.c -> build\windows64\obj\port\linux\game\halt_screen.o
   port\linux\game\headhunter.c -> build\windows64\obj\port\linux\game\headhunter.o
   port\linux\game\hit_sound.c -> build\windows64\obj\port\linux\game\hit_sound.o
   port\linux\game\host_evidence.c -> build\windows64\obj\port\linux\game\host_evidence.o
   port\linux\game\host_rules.c -> build\windows64\obj\port\linux\game\host_rules.o
-  port\linux\game\hud_buttons.c -> build\windows64\obj\port\linux\game\hud_buttons.o
   port\linux\game\hud_hires_tags.c -> build\windows64\obj\port\linux\game\hud_hires_tags.o
   port\linux\game\invite_prompt.c -> build\windows64\obj\port\linux\game\invite_prompt.o
   port\linux\game\late_join.c -> build\windows64\obj\port\linux\game\late_join.o
   port\linux\game\latency_meter.c -> build\windows64\obj\port\linux\game\latency_meter.o
   port\linux\game\lighting_config.c -> build\windows64\obj\port\linux\game\lighting_config.o
   port\linux\game\line_of_sight.c -> build\windows64\obj\port\linux\game\line_of_sight.o
-  port\linux\game\loading_picture.c -> build\windows64\obj\port\linux\game\loading_picture.o
   port\linux\game\loading_screen.c -> build\windows64\obj\port\linux\game\loading_screen.o
-  port\linux\game\lobby_screen.c -> build\windows64\obj\port\linux\game\lobby_screen.o
   port\linux\game\lua_chimera_api.c -> build\windows64\obj\port\linux\game\lua_chimera_api.o
   port\linux\game\lua_chimera_text.c -> build\windows64\obj\port\linux\game\lua_chimera_text.o
-  port\linux\game\lua_opensauce.c -> build\windows64\obj\port\linux\game\lua_opensauce.o
   port\linux\game\lua_sapp.c -> build\windows64\obj\port\linux\game\lua_sapp.o
   port\linux\game\lua_scripting.c -> build\windows64\obj\port\linux\game\lua_scripting.o
   port\linux\game\lua_twiddlings.c -> build\windows64\obj\port\linux\game\lua_twiddlings.o
   port\linux\game\lua_twiddlings_objects.c -> build\windows64\obj\port\linux\game\lua_twiddlings_objects.o
-  port\linux\game\map_families.c -> build\windows64\obj\port\linux\game\map_families.o
-  port\linux\game\map_kind.c -> build\windows64\obj\port\linux\game\map_kind.o
-  port\linux\game\map_packs.c -> build\windows64\obj\port\linux\game\map_packs.o
   port\linux\game\map_share_client.c -> build\windows64\obj\port\linux\game\map_share_client.o
   port\linux\game\map_share_host.c -> build\windows64\obj\port\linux\game\map_share_host.o
   port\linux\game\map_share_wire.c -> build\windows64\obj\port\linux\game\map_share_wire.o
-  port\linux\game\mcc_audio.c -> build\windows64\obj\port\linux\game\mcc_audio.o
-  port\linux\game\mcc_bitmaps.c -> build\windows64\obj\port\linux\game\mcc_bitmaps.o
-  port\linux\game\mcc_cache.c -> build\windows64\obj\port\linux\game\mcc_cache.o
-  port\linux\game\mcc_cache_format.c -> build\windows64\obj\port\linux\game\mcc_cache_format.o
-  port\linux\game\mcc_camera.c -> build\windows64\obj\port\linux\game\mcc_camera.o
-  port\linux\game\mcc_campaign.c -> build\windows64\obj\port\linux\game\mcc_campaign.o
-  port\linux\game\mcc_checkpoint.c -> build\windows64\obj\port\linux\game\mcc_checkpoint.o
-  port\linux\game\mcc_damage.c -> build\windows64\obj\port\linux\game\mcc_damage.o
-  port\linux\game\mcc_environment_shader.c -> build\windows64\obj\port\linux\game\mcc_environment_shader.o
-  port\linux\game\mcc_errors.c -> build\windows64\obj\port\linux\game\mcc_errors.o
-  port\linux\game\mcc_game_speed.c -> build\windows64\obj\port\linux\game\mcc_game_speed.o
-  port\linux\game\mcc_geometry.c -> build\windows64\obj\port\linux\game\mcc_geometry.o
-  port\linux\game\mcc_grenades.c -> build\windows64\obj\port\linux\game\mcc_grenades.o
-  port\linux\game\mcc_hud.c -> build\windows64\obj\port\linux\game\mcc_hud.o
-  port\linux\game\mcc_hud_draw.c -> build\windows64\obj\port\linux\game\mcc_hud_draw.o
-  port\linux\game\mcc_identity.c -> build\windows64\obj\port\linux\game\mcc_identity.o
-  port\linux\game\mcc_loading.c -> build\windows64\obj\port\linux\game\mcc_loading.o
-  port\linux\game\mcc_main.c -> build\windows64\obj\port\linux\game\mcc_main.o
-  port\linux\game\mcc_maps.c -> build\windows64\obj\port\linux\game\mcc_maps.o
-  port\linux\game\mcc_menu_preview.c -> build\windows64\obj\port\linux\game\mcc_menu_preview.o
-  port\linux\game\mcc_movement.c -> build\windows64\obj\port\linux\game\mcc_movement.o
-  port\linux\game\mcc_network.c -> build\windows64\obj\port\linux\game\mcc_network.o
-  port\linux\game\mcc_object_names.c -> build\windows64\obj\port\linux\game\mcc_object_names.o
-  port\linux\game\mcc_object_names_network.c -> build\windows64\obj\port\linux\game\mcc_object_names_network.o
-  port\linux\game\mcc_objects.c -> build\windows64\obj\port\linux\game\mcc_objects.o
-  port\linux\game\mcc_package.c -> build\windows64\obj\port\linux\game\mcc_package.o
-  port\linux\game\mcc_particles.c -> build\windows64\obj\port\linux\game\mcc_particles.o
-  port\linux\game\mcc_pause.c -> build\windows64\obj\port\linux\game\mcc_pause.o
-  port\linux\game\mcc_pause_runtime.c -> build\windows64\obj\port\linux\game\mcc_pause_runtime.o
-  port\linux\game\mcc_player.c -> build\windows64\obj\port\linux\game\mcc_player.o
-  port\linux\game\mcc_precache.c -> build\windows64\obj\port\linux\game\mcc_precache.o
-  port\linux\game\mcc_progress.c -> build\windows64\obj\port\linux\game\mcc_progress.o
-  port\linux\game\mcc_projectiles.c -> build\windows64\obj\port\linux\game\mcc_projectiles.o
-  port\linux\game\mcc_recording_control.c -> build\windows64\obj\port\linux\game\mcc_recording_control.o
-  port\linux\game\mcc_recordings.c -> build\windows64\obj\port\linux\game\mcc_recordings.o
-  port\linux\game\mcc_resources.c -> build\windows64\obj\port\linux\game\mcc_resources.o
-  port\linux\game\mcc_script_effects.c -> build\windows64\obj\port\linux\game\mcc_script_effects.o
-  port\linux\game\mcc_script_parameters.c -> build\windows64\obj\port\linux\game\mcc_script_parameters.o
-  port\linux\game\mcc_scripts.c -> build\windows64\obj\port\linux\game\mcc_scripts.o
-  port\linux\game\mcc_seats.c -> build\windows64\obj\port\linux\game\mcc_seats.o
-  port\linux\game\mcc_share_rules.c -> build\windows64\obj\port\linux\game\mcc_share_rules.o
-  port\linux\game\mcc_skulls.c -> build\windows64\obj\port\linux\game\mcc_skulls.o
-  port\linux\game\mcc_sprites.c -> build\windows64\obj\port\linux\game\mcc_sprites.o
-  port\linux\game\mcc_syntax.c -> build\windows64\obj\port\linux\game\mcc_syntax.o
-  port\linux\game\mcc_tag_validate.c -> build\windows64\obj\port\linux\game\mcc_tag_validate.o
-  port\linux\game\mcc_tags.c -> build\windows64\obj\port\linux\game\mcc_tags.o
-  port\linux\game\mcc_terminal.c -> build\windows64\obj\port\linux\game\mcc_terminal.o
-  port\linux\game\mcc_texture_cache.c -> build\windows64\obj\port\linux\game\mcc_texture_cache.o
-  port\linux\game\mcc_ui.c -> build\windows64\obj\port\linux\game\mcc_ui.o
-  port\linux\game\mcc_ui_teams.c -> build\windows64\obj\port\linux\game\mcc_ui_teams.o
   port\linux\game\mcc_workshop.c -> build\windows64\obj\port\linux\game\mcc_workshop.o
-  port\linux\game\medal_hud.c -> build\windows64\obj\port\linux\game\medal_hud.o
-  port\linux\game\menu_controls.c -> build\windows64\obj\port\linux\game\menu_controls.o
-  port\linux\game\menu_delta_profile.c -> build\windows64\obj\port\linux\game\menu_delta_profile.o
-  port\linux\game\menu_direct_ip.c -> build\windows64\obj\port\linux\game\menu_direct_ip.o
-  port\linux\game\menu_find_game.c -> build\windows64\obj\port\linux\game\menu_find_game.o
   port\linux\game\menu_functions.c -> build\windows64\obj\port\linux\game\menu_functions.o
-  port\linux\game\menu_game_setup.c -> build\windows64\obj\port\linux\game\menu_game_setup.o
-  port\linux\game\menu_main.c -> build\windows64\obj\port\linux\game\menu_main.o
-  port\linux\game\menu_map_select.c -> build\windows64\obj\port\linux\game\menu_map_select.o
-  port\linux\game\menu_pictures.c -> build\windows64\obj\port\linux\game\menu_pictures.o
-  port\linux\game\menu_profile_edit.c -> build\windows64\obj\port\linux\game\menu_profile_edit.o
-  port\linux\game\menu_profiles.c -> build\windows64\obj\port\linux\game\menu_profiles.o
-  port\linux\game\menu_quit.c -> build\windows64\obj\port\linux\game\menu_quit.o
-  port\linux\game\menu_screens.c -> build\windows64\obj\port\linux\game\menu_screens.o
-  port\linux\game\menu_settings.c -> build\windows64\obj\port\linux\game\menu_settings.o
-  port\linux\game\menu_style.c -> build\windows64\obj\port\linux\game\menu_style.o
   port\linux\game\menu_tags.c -> build\windows64\obj\port\linux\game\menu_tags.o
-  port\linux\game\mod_hud_pictures.c -> build\windows64\obj\port\linux\game\mod_hud_pictures.o
-  port\linux\game\mod_sounds.c -> build\windows64\obj\port\linux\game\mod_sounds.o
   port\linux\game\moderation_screen.c -> build\windows64\obj\port\linux\game\moderation_screen.o
   port\linux\game\modern_lighting_scene.c -> build\windows64\obj\port\linux\game\modern_lighting_scene.o
-  port\linux\game\mods.c -> build\windows64\obj\port\linux\game\mods.o
-  port\linux\game\mpbots_lobby.c -> build\windows64\obj\port\linux\game\mpbots_lobby.o
-  port\linux\game\mpbots_roles.c -> build\windows64\obj\port\linux\game\mpbots_roles.o
-  port\linux\game\mpbots_routes.c -> build\windows64\obj\port\linux\game\mpbots_routes.o
-  port\linux\game\mpbots_squads.c -> build\windows64\obj\port\linux\game\mpbots_squads.o
-  port\linux\game\mpbots_vantage.c -> build\windows64\obj\port\linux\game\mpbots_vantage.o
   port\linux\game\msvc_comdat.c -> build\windows64\obj\port\linux\game\msvc_comdat.o
   port\linux\game\muzzle_lighting.c -> build\windows64\obj\port\linux\game\muzzle_lighting.o
   port\linux\game\needler_lighting.c -> build\windows64\obj\port\linux\game\needler_lighting.o
@@ -769,20 +843,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\network_test.c -> build\windows64\obj\port\linux\game\network_test.o
   port\linux\game\object_bounds_cache.c -> build\windows64\obj\port\linux\game\object_bounds_cache.o
   port\linux\game\opence_welcome.c -> build\windows64\obj\port\linux\game\opence_welcome.o
-  port\linux\game\opensauce_additive.c -> build\windows64\obj\port\linux\game\opensauce_additive.o
-  port\linux\game\opensauce_bsp_sets.c -> build\windows64\obj\port\linux\game\opensauce_bsp_sets.o
-  port\linux\game\opensauce_initc.c -> build\windows64\obj\port\linux\game\opensauce_initc.o
-  port\linux\game\opensauce_map.c -> build\windows64\obj\port\linux\game\opensauce_map.o
-  port\linux\game\opensauce_maps.c -> build\windows64\obj\port\linux\game\opensauce_maps.o
-  port\linux\game\opensauce_mod_sets.c -> build\windows64\obj\port\linux\game\opensauce_mod_sets.o
-  port\linux\game\opensauce_postprocess.c -> build\windows64\obj\port\linux\game\opensauce_postprocess.o
-  port\linux\game\opensauce_scripts.c -> build\windows64\obj\port\linux\game\opensauce_scripts.o
-  port\linux\game\opensauce_session.c -> build\windows64\obj\port\linux\game\opensauce_session.o
-  port\linux\game\opensauce_shader_extensions.c -> build\windows64\obj\port\linux\game\opensauce_shader_extensions.o
-  port\linux\game\opensauce_survey.c -> build\windows64\obj\port\linux\game\opensauce_survey.o
-  port\linux\game\opensauce_transforms.c -> build\windows64\obj\port\linux\game\opensauce_transforms.o
-  port\linux\game\opensauce_units.c -> build\windows64\obj\port\linux\game\opensauce_units.o
-  port\linux\game\pal_tags.c -> build\windows64\obj\port\linux\game\pal_tags.o
   port\linux\game\party_teams.c -> build\windows64\obj\port\linux\game\party_teams.o
   port\linux\game\plasma_collision.c -> build\windows64\obj\port\linux\game\plasma_collision.o
   port\linux\game\plasma_collision_models.c -> build\windows64\obj\port\linux\game\plasma_collision_models.o
@@ -790,79 +850,23 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\plasma_falloff.c -> build\windows64\obj\port\linux\game\plasma_falloff.o
   port\linux\game\plasma_lighting.c -> build\windows64\obj\port\linux\game\plasma_lighting.o
   port\linux\game\plasma_occlusion.c -> build\windows64\obj\port\linux\game\plasma_occlusion.o
-  port\linux\game\powerup_timers.c -> build\windows64\obj\port\linux\game\powerup_timers.o
   port\linux\game\profile_names.c -> build\windows64\obj\port\linux\game\profile_names.o
   port\linux\game\profile_screen.c -> build\windows64\obj\port\linux\game\profile_screen.o
-  port\linux\game\ragdolls.c -> build\windows64\obj\port\linux\game\ragdolls.o
   port\linux\game\render_enumerate.c -> build\windows64\obj\port\linux\game\render_enumerate.o
   port\linux\game\render_interpolation.c -> build\windows64\obj\port\linux\game\render_interpolation.o
   port\linux\game\report_player.c -> build\windows64\obj\port\linux\game\report_player.o
   port\linux\game\rocket_lighting.c -> build\windows64\obj\port\linux\game\rocket_lighting.o
   port\linux\game\script_rcon.c -> build\windows64\obj\port\linux\game\script_rcon.o
   port\linux\game\server_browser.c -> build\windows64\obj\port\linux\game\server_browser.o
-  port\linux\game\shadowrun_abilities.c -> build\windows64\obj\port\linux\game\shadowrun_abilities.o
-  port\linux\game\shadowrun_buy_menu.c -> build\windows64\obj\port\linux\game\shadowrun_buy_menu.o
-  port\linux\game\shadowrun_console_link.c -> build\windows64\obj\port\linux\game\shadowrun_console_link.o
-  port\linux\game\shadowrun_content.c -> build\windows64\obj\port\linux\game\shadowrun_content.o
-  port\linux\game\shadowrun_enemies.c -> build\windows64\obj\port\linux\game\shadowrun_enemies.o
-  port\linux\game\shadowrun_functions.c -> build\windows64\obj\port\linux\game\shadowrun_functions.o
-  port\linux\game\shadowrun_grapple.c -> build\windows64\obj\port\linux\game\shadowrun_grapple.o
-  port\linux\game\shadowrun_layouts.c -> build\windows64\obj\port\linux\game\shadowrun_layouts.o
-  port\linux\game\shadowrun_mode.c -> build\windows64\obj\port\linux\game\shadowrun_mode.o
-  port\linux\game\shadowrun_network.c -> build\windows64\obj\port\linux\game\shadowrun_network.o
-  port\linux\game\shadowrun_test_carry.c -> build\windows64\obj\port\linux\game\shadowrun_test_carry.o
+  port\linux\game\shield_look.c -> build\windows64\obj\port\linux\game\shield_look.o
   port\linux\game\spv3_initc.c -> build\windows64\obj\port\linux\game\spv3_initc.o
   port\linux\game\spv3_mode.c -> build\windows64\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows64\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows64\obj\port\linux\game\structure_culling.o
-  port\linux\game\stubbs_campaign.c -> build\windows64\obj\port\linux\game\stubbs_campaign.o
-  port\linux\game\stubbs_engine.c -> build\windows64\obj\port\linux\game\stubbs_engine.o
-  port\linux\game\stubbs_functions.c -> build\windows64\obj\port\linux\game\stubbs_functions.o
-  port\linux\game\stubbs_horde.c -> build\windows64\obj\port\linux\game\stubbs_horde.o
-  port\linux\game\stubbs_image_effects.c -> build\windows64\obj\port\linux\game\stubbs_image_effects.o
-  port\linux\game\stubbs_looks.c -> build\windows64\obj\port\linux\game\stubbs_looks.o
-  port\linux\game\stubbs_mode.c -> build\windows64\obj\port\linux\game\stubbs_mode.o
-  port\linux\game\stubbs_multiplayer.c -> build\windows64\obj\port\linux\game\stubbs_multiplayer.o
-  port\linux\game\stubbs_player.c -> build\windows64\obj\port\linux\game\stubbs_player.o
-  port\linux\game\stubbs_possession.c -> build\windows64\obj\port\linux\game\stubbs_possession.o
-  port\linux\game\stubbs_regions.c -> build\windows64\obj\port\linux\game\stubbs_regions.o
-  port\linux\game\stubbs_vegetation.c -> build\windows64\obj\port\linux\game\stubbs_vegetation.o
-  port\linux\game\tag_schema_collision.c -> build\windows64\obj\port\linux\game\tag_schema_collision.o
-  port\linux\game\tag_schema_effects.c -> build\windows64\obj\port\linux\game\tag_schema_effects.o
-  port\linux\game\tag_schema_groups.c -> build\windows64\obj\port\linux\game\tag_schema_groups.o
-  port\linux\game\tag_schema_models.c -> build\windows64\obj\port\linux\game\tag_schema_models.o
-  port\linux\game\tag_schema_objects.c -> build\windows64\obj\port\linux\game\tag_schema_objects.o
-  port\linux\game\tag_schema_opensauce.c -> build\windows64\obj\port\linux\game\tag_schema_opensauce.o
-  port\linux\game\tag_schema_pc.c -> build\windows64\obj\port\linux\game\tag_schema_pc.o
-  port\linux\game\tag_schema_render.c -> build\windows64\obj\port\linux\game\tag_schema_render.o
-  port\linux\game\tag_schema_scenario.c -> build\windows64\obj\port\linux\game\tag_schema_scenario.o
-  port\linux\game\tag_schema_shadowrun.c -> build\windows64\obj\port\linux\game\tag_schema_shadowrun.o
-  port\linux\game\tag_validate.c -> build\windows64\obj\port\linux\game\tag_validate.o
-  port\linux\game\tag_validate_report.c -> build\windows64\obj\port\linux\game\tag_validate_report.o
   port\linux\game\team_change.c -> build\windows64\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\windows64\obj\port\linux\game\titles.o
-  port\linux\game\touch_game.c -> build\windows64\obj\port\linux\game\touch_game.o
-  port\linux\game\ui_map_list.c -> build\windows64\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\windows64\obj\port\linux\game\view_dark.o
   port\linux\game\voice_game.c -> build\windows64\obj\port\linux\game\voice_game.o
-  port\linux\host\combat_log.c -> build\windows64\obj\port\linux\host\combat_log.o
-  port\linux\host\command_line.c -> build\windows64\obj\port\linux\host\command_line.o
-  port\linux\host\dedicated.c -> build\windows64\obj\port\linux\host\dedicated.o
-  port\linux\host\probe.c -> build\windows64\obj\port\linux\host\probe.o
-  port\linux\host\server_admin.c -> build\windows64\obj\port\linux\host\server_admin.o
-  port\linux\host\server_ce.c -> build\windows64\obj\port\linux\host\server_ce.o
-  port\linux\host\server_combat.c -> build\windows64\obj\port\linux\host\server_combat.o
-  port\linux\host\server_commands.c -> build\windows64\obj\port\linux\host\server_commands.o
-  port\linux\host\server_conduct.c -> build\windows64\obj\port\linux\host\server_conduct.o
-  port\linux\host\server_config.c -> build\windows64\obj\port\linux\host\server_config.o
-  port\linux\host\server_delta_only.c -> build\windows64\obj\port\linux\host\server_delta_only.o
-  port\linux\host\server_gamespy.c -> build\windows64\obj\port\linux\host\server_gamespy.o
-  port\linux\host\server_gametype_variant.c -> build\windows64\obj\port\linux\host\server_gametype_variant.o
-  port\linux\host\server_identity.c -> build\windows64\obj\port\linux\host\server_identity.o
-  port\linux\host\server_matchmaking.c -> build\windows64\obj\port\linux\host\server_matchmaking.o
-  port\linux\host\server_moderation.c -> build\windows64\obj\port\linux\host\server_moderation.o
-  port\linux\host\server_reports.c -> build\windows64\obj\port\linux\host\server_reports.o
-  port\linux\host\server_shared_bans.c -> build\windows64\obj\port\linux\host\server_shared_bans.o
   source\ai\action_alert.c -> build\windows64\obj\source\ai\action_alert.o
   source\ai\action_avoid.c -> build\windows64\obj\source\ai\action_avoid.o
   source\ai\action_charge.c -> build\windows64\obj\source\ai\action_charge.o
@@ -1308,10 +1312,10 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   source\units\vehicles.c -> build\windows64\obj\source\units\vehicles.o
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu89 -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=implicit-int -Wno-error=return-type -ferror-limit=0 -Wno-everything -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=pointer-integer-compare -Werror=implicit-function-declaration -include port\windows\include\halo_windows_prefix.h -include build\windows64\halo_msvc_tags.h -Iport\windows\include\crt -Iport\windows\include -iquote port\linux\include -iquote port\linux\game -DDEBUG -Dxbox -Isource -Iport/third_party/stb -Isource/main -Isource/cseries -Isource/sound -Isource/bink -I"source/saved films" -I"source/saved games" -Isource/cache -Isource/units -Isource/text -Isource/tag_files -Isource/structures -Isource/shell -Isource/shaders -Isource/scenario -Isource/render -Isource/rasterizer -Isource/physics -Isource/objects -Isource/objects/widgets -Isource/networking -Isource/models -Isource/memory -Isource/memory/zlib -Isource/math -Isource/tool -Isource/items -Isource/interface -Isource/input -Isource/hs -Isource/game -Isource/effects -Isource/editor -Isource/dialogs -Isource/devices -Isource/cutscene -Isource/camera -Isource/bungie_net -Isource/bitmaps -Isource/ai -Iport\include\xdk -Iport\windows\include\posix
-  port\linux\game\mpbots.c -> build\windows64\obj\port\linux\game\mpbots.o
+  port\common\modes\mpbots\game\mpbots.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots.o
 
 flags: --target=x86_64-pc-windows-msvc -march=x86-64 -gcodeview -D_HAS_EXCEPTIONS=0 -D_CRT_SECURE_NO_WARNINGS -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -w -DNDEBUG -DHALO_JOLT -Iport\third_party\rukus -Iport\third_party\rukus\include
-  port\linux\game\physics_jolt.cpp -> build\windows64\obj\port\linux\game\physics_jolt.o
+  port\common\modes\ragdolls\game\physics_jolt.cpp -> build\windows64\obj\port\common\modes\ragdolls\game\physics_jolt.o
   port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.cpp -> build\windows64\obj\port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.o
   port\third_party\rukus\Jolt\Core\Color.cpp -> build\windows64\obj\port\third_party\rukus\Jolt\Core\Color.o
   port\third_party\rukus\Jolt\Core\Factory.cpp -> build\windows64\obj\port\third_party\rukus\Jolt\Core\Factory.o

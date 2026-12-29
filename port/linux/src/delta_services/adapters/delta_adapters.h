@@ -97,6 +97,19 @@ int ark_halo2_menu_join(const char *handle, char *line, int size);
 _WAITING, or _REFUSED and the site's line */
 int ark_halo2_menu_join_answer(char *link, int size, char *line, int line_size);
 
+/* the logon status Halo 2's sign-in screens read (its own codes), by how
+this copy's sign-in to Delta stands */
+enum
+{
+	ARK_LOGON_NO_ACCOUNT = 0,
+	ARK_LOGON_CONNECTION_ESTABLISHED = 1,
+	ARK_LOGON_UPDATE_REQUIRED = 3,
+	ARK_LOGON_CANNOT_ACCESS_SERVICE = 4,
+	ARK_LOGON_INVALID_USER = 6,
+	ARK_LOGON_PENDING = 10,
+};
+int ark_halo2_logon_status(void);
+
 /* Halo 3's, the same providers (ark_halo3.c); the game-side hooks that
 show them are Halo 3's front end's */
 void ark_halo3_menu_player(long profile_index, struct ark_menu_player *player);

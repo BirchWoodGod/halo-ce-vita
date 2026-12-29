@@ -648,6 +648,7 @@ symbols in this file:
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "networking/opence_wire.h" /* port: OpenCE's optional rules */
 
@@ -2210,7 +2211,7 @@ short unit_add_grenade_type_to_inventory(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: an OpenSauce map may give an actor variant one of its four
 	grenade types. With its globals listing them, the extra types' layer
-	above has them (port/linux/game/mcc_grenades.c); without, a third or
+	above has them (port/common/mcc/game/mcc_grenades.c); without, a third or
 	fourth is given none, logged (in SPV3 mode as its correction:
 	port/linux/game/spv3_mode.c) */
 	if (opensauce_map_active() && !VALID_INDEX(grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES))
@@ -3135,6 +3136,12 @@ boolean unit_can_enter_seat(
 	unit = unit_get(unit_index);
 	target_unit = unit_get(target_unit_index);
 
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's player who takes no seat (Infection's zombies:
+	game_modes.c) */
+	if (game_mode_refuses_seat(unit_index))
+		result = FALSE;
+#endif
 	if (unit_index==target_unit_index)
 	{
 		result = FALSE;
@@ -5808,7 +5815,7 @@ boolean unit_update(
 
 					unit->unit.desired_aiming_vector = gunner_unit->unit.desired_aiming_vector;
 					unit->unit.desired_looking_vector = gunner_unit->unit.desired_aiming_vector;
-					unit->unit.control_flags |= gunner_unit->unit.control_flags&UNIT_CONTROL_GUNNER_MASK;
+					unit->unit.control_flags |= gunner_unit->unit.control_flags&UNIT_CONTROL_GUNNER_MASK; HALO2({ extern void h2_vehicle_gunner_triggers(long vehicle_index, struct unit_datum *vehicle, struct unit_datum const *gunner); /* port: a Halo 2 or Halo 3 gun whose second trigger is on the melee button (the Banshee's bomb) fires it from its player gunner's melee, not his left trigger, which boosts it (h2_vehicle_boost.c) */ h2_vehicle_gunner_triggers(unit_index, unit, gunner_unit); })
 					unit->unit.primary_trigger = gunner_unit->unit.primary_trigger;
 				}
 			}
@@ -7313,7 +7320,7 @@ void unit_damage_aftermath(
 		}
 	}
 
-	if (TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit))
+	if (TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) HALO2(&& !__extension__ ({ boolean h2_spec_camo_damage(long, real, real, real); /* port: Halo 2's own rule on a Halo 2 level (h2_spec_play.c) */ h2_spec_camo_damage(unit_index, damage_definition->active_camouflage_damage, shield_damage, body_damage); })))
 	{
 		unit->unit.active_camouflage -=
 			damage_definition->active_camouflage_damage;
@@ -9398,7 +9405,7 @@ void unit_cause_player_melee_damage(
 	facing = &unit->unit.aiming_vector;
 #ifdef HALO_GAME_BROWSER
 	melee_reach = unit->unit.player_index!=NONE ?
-		game_engine_traits_melee_multiplier(unit->unit.player_index) : 1.f;
+		game_mode_melee_reach_multiplier(unit->unit.player_index) : 1.f;
 #endif
 
 	{
@@ -9430,7 +9437,7 @@ void unit_cause_player_melee_damage(
 					((real)outer_index * perpendicular.k + (real)inner_index * cross.k) * 0.1f;
 				HALO2({ boolean h2_spec_melee_pyramid_ray(long, long, long, real_vector3d *); /* port: a Halo 2 weapon's strike reaches over its damage pyramid (h2_spec_play.c) */ h2_spec_melee_pyramid_ray(unit_index, outer_index, inner_index, &ray); })
 #ifdef HALO_GAME_BROWSER
-				/* port: a Bomb game type's melee reach trait (game_engine_bomb.c) */
+				/* port: the traits' melee reach (game_modes.c: a Bomb game type's) */
 				if (melee_reach!=1.f)
 					scale_vector3d(&ray, melee_reach, &ray);
 #endif
@@ -9466,7 +9473,13 @@ void unit_cause_player_melee_damage(
 						struct object_datum *hit_object = object_get(hit_object_index);
 
 						if (hit_object->object.type!=_object_type_weapon &&
-							hit_object->object.parent_object_index!=NONE)
+							hit_object->object.parent_object_index!=NONE
+#ifdef HALO_GAME_BROWSER
+							/* port: a mode's blow that strikes the rider
+							itself (Infection's zombie: game_modes.c) */
+							&& !game_mode_melee_strikes_rider(unit_index, hit_object_index)
+#endif
+							)
 						{
 							hit_object_index = hit_object->object.parent_object_index;
 							hit_object = object_get(hit_object_index);
@@ -11368,6 +11381,10 @@ done:
 	return result;
 }
 
+/* port: the unit unit_animation_model_node_count was last asked for, named
+in unit_animation_get_fitting's message */
+static long unit_animation_fitting_unit_index = NONE;
+
 /* port: the nodes a unit's orientations hold: its model's, no more than a
 model can have (object_new sizes them from the model) */
 short unit_animation_model_node_count(
@@ -11377,6 +11394,7 @@ short unit_animation_model_node_count(
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
 	short model_node_count = 0;
 
+	unit_animation_fitting_unit_index = unit_index;
 	if (object_definition->object.model.index!=NONE)
 	{
 		model_node_count = (short)PIN(
@@ -11411,8 +11429,12 @@ struct animation *unit_animation_get_fitting(
 			if (!reported)
 			{
 				reported = TRUE;
-				error(_error_silent, "### ERROR animation '%s' has %d nodes, more than its model's %d; it is skipped",
-					animation->name, animation->node_count, model_node_count);
+				struct object_datum *unit = unit_animation_fitting_unit_index!=NONE ?
+					object_try_and_get(unit_animation_fitting_unit_index) : NULL;
+
+				error(_error_silent, "### ERROR animation '%s' of %s has %d nodes, more than its model's %d; it is skipped",
+					animation->name, unit ? tag_get_name(unit->definition_index) : "a unit",
+					animation->node_count, model_node_count);
 			}
 			animation = NULL;
 		}
@@ -12678,6 +12700,32 @@ void unit_network_forget_weapon(
 		unit->unit.current_weapon_index = NONE;
 	if (unit->unit.desired_weapon_index == slot || unit->unit.desired_weapon_index == NONE)
 		unit->unit.desired_weapon_index = unit_weapon_next_index(unit_index, NONE, 0);
+}
+
+/* port: the game modes layer's host-given weapons (source/game/game_modes.c):
+every weapon of the unit gone, the one in hand too (unit_delete_all_weapons
+keeps that one), each let go of as a drop lets go of it and then deleted,
+so the next one given is the unit's only weapon */
+void unit_port_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		if (unit->unit.current_weapon_index == slot)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		unit_drop_item(unit_index, weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+		object_delete(weapon_index);
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
 }
 
 /* port: a weapon a unit holds, let go of before a script moves it

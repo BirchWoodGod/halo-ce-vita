@@ -107,6 +107,15 @@ int update_manifest_find_channel(const char *text, size_t length, const char *ch
 	size_t name_size, unsigned long long *size, char *sha256, size_t sha256_size, char *main_name, size_t main_size,
 	char *error, size_t error_size);
 
+/* a list may also have "notes": what's new in its version, a few short
+lines for the player (signing.py writes them from the release's notes).
+Builds before 0.9.3a pass over them */
+#define UPDATE_NOTE_SIZE 120
+
+/* the list's notes (text, length bytes; its signature checked first), each
+as one plain line, into lines: how many (0 for none) */
+int update_manifest_notes(const char *text, size_t length, char lines[][UPDATE_NOTE_SIZE], int maximum);
+
 /* the order of two versions (above): 1 when a is newer than b, -1 when it is
 older, 0 when they are the same; *comparable 0 (and 0) when either is not a
 version of that shape */

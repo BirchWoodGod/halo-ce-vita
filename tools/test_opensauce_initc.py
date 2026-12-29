@@ -1,4 +1,4 @@
-"""OpenSauce's initc.txt (port/linux/game/opensauce_initc.c) runs as the
+"""OpenSauce's initc.txt (port/common/modes/opensauce/game/opensauce_initc.c) runs as the
 player's own init.txt does, so nothing the game fetches or imports may write
 one: a host, a map repository or a pack someone hands a player must never
 put commands in it.
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 ALLOWED = {
     "port/linux/game/spv3_initc.c",
-    "port/linux/game/opensauce_initc.c",
+    "port/common/modes/opensauce/game/opensauce_initc.c",
     "port/linux/src/spv3_installer.c",
 }
 LITERAL = re.compile(r'"[^"\n]*initc\.txt[^"\n]*"', re.IGNORECASE)
@@ -43,7 +43,7 @@ def test_only_its_runners_name_initc():
         if LITERAL.search(path.read_text(errors="replace")):
             named.add(path.relative_to(ROOT).as_posix())
     assert named <= ALLOWED, sorted(named - ALLOWED)
-    assert {"port/linux/game/spv3_initc.c", "port/linux/game/opensauce_initc.c"} <= named
+    assert {"port/linux/game/spv3_initc.c", "port/common/modes/opensauce/game/opensauce_initc.c"} <= named
 
 
 def test_installer_writes_only_spv3s_own():

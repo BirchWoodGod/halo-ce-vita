@@ -121,9 +121,9 @@ emblem and clan aren't in it; they change, and peers fetch them as today.
 **Account marks.** The capabilities field's top byte (bits 24 to 31,
 0xFF000000) holds account marks: facts the issuing network vouches for about
 the account: 0x01000000 `developer`, a developer of the issuing network's
-project; 0x02000000 `tester`, a tester of it; and 0x04000000 `owner`, its
+project; 0x02000000 `tester`, a tester of it; and 0x04000000 `lead`, its
 project lead ([registry.md](registry.md#device-certificates)). A
-certificate may carry more than one; Chupathingy draws the highest (owner,
+certificate may carry more than one; Chupathingy draws the highest (lead,
 then developer, then tester) as a white, red or blue flame on the helmet.
 - A mark grants nothing: no capability, no permission, and never a role for
   moderation or bans. It is display data, like the handle it rides with.
@@ -204,6 +204,10 @@ and signatures in lowercase hex):
   from now until the device should refresh (half the certificate's life).
   The account and handle follow the copy's link: a copy linked to a
   profile after it enrolled gets the profile's at its next refresh.
+- **Nameplates.** A certificate answer for a device that has `play` and a
+  handle may also carry `"nameplates"`: the hex of up to 4 CPLT grants
+  (below), one per title, for the account the certificate names.
+
 - **Refusals:** 400 a malformed request; 401 `{"error": "nonce"}` (get a
   new nonce) or `{"error": "signature"}`; 403 with `"revoked": true`,
   `"signed_out": true`, `"locked": true` or `"unknown_copy": true`; 404
@@ -320,6 +324,39 @@ refresh signature  f09ba64e6aa8ca29d8414d334dca2759d86d29f3757493a2b00be775a770f
 token signature    0c02b24be2e9caa6385ef49de7bf80cb0740c7a73085d8a267c1f7f87978f1e8
                    331b870581b254a5a258c85465b3130d5153e68646b300265f8ea304f0fd0901
 ```
+
+### Nameplates
+
+**CPLT, a nameplate grant** (format 1, 104 bytes; signed by the issuer
+that signs the device certificates, over `"chupathingy nameplate v1\n"` +
+bytes 0 to 39):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | magic `CPLT` |
+| 4 | 1 | format, 1 |
+| 5 | 1 | title: 2 Halo 2, 3 Halo 3 |
+| 6 | 1 | plate |
+| 7 | 1 | reserved, 0 |
+| 8 | 4 | issued |
+| 12 | 4 | expires |
+| 16 | 8 | the issuer's key ID |
+| 24 | 16 | account |
+| 40 | 64 | signature |
+
+- The plate is the lobby bar drawn behind the player's name. Halo 2's is
+  its account level, 0 to 7 (1 the plain bar; the lobby draws image
+  `level - 1` of the pregame lobby's item background for 2 to 7). Halo 3's
+  is the roster bar, 0 to 3 (0 plain, 1 Seventh Column, 2 Pro, 3 Bungie):
+  a mapping of the network's own, as nothing else carried it.
+- A grant lasts no longer than the certificate it came with, so a plate the
+  network takes away is gone within the certificate's life.
+- A plate is display data only: it grants nothing, as account marks don't.
+  A host takes a joiner's grant only in a game whose proofs are bound to it
+  (an internet game), from a player whose bound proof of the home network
+  names the grant's account, with the issuer chained to the home network's
+  root keys; anything else is the plain plate. The host tells the lobby
+  each player's plate.
 
 ## Devices
 

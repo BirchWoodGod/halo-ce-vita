@@ -25,8 +25,8 @@ symbols in this file:
 #include "memory/data.h"
 #include "units/units.h"
 #ifdef HALO_GAME_BROWSER
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 /* (game_engine_shadowrun.c: its engine's 0x98 and 0x9C money) */
 void game_engine_shadowrun_creature_killed(long dead_unit_index, long killing_object_index);
 void game_engine_shadowrun_assist(long player_index);

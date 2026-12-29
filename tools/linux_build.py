@@ -149,7 +149,7 @@ ZLIB_SOURCES = ("adler32.c", "crc32.c", "inffast.c", "inflate.c", "inftrees.c", 
 # the game's zlib names the same)
 ZLIB_DEFINES = ("-DZ_PREFIX", "-Dz_errmsg=z_port_errmsg")
 # Zstandard's decoder (port/third_party/zstd): what expands the Halo PC maps
-# compressed with Chimera's chimera-compress (port/linux/src/map_compressed.c)
+# compressed with Chimera's chimera-compress (port/common/content/host/map_compressed.c)
 ZSTD_DIR = Path("port/third_party/zstd")
 ZSTD_SOURCES = (
     "lib/common/debug.c", "lib/common/entropy_common.c", "lib/common/error_private.c",
@@ -169,11 +169,12 @@ STB_DIR = Path("port/third_party/stb")
 # Vulkan side path, port/linux/src/posix_modern_lighting_rt.c, which loads
 # libvulkan at run time and needs only the headers to build
 VULKAN_HEADERS_DIR = Path("port/third_party/vulkan-headers/include")
-# the ragdolls' physics (port/linux/game/ragdolls.c, display.ragdolls) and
-# Halo 2 mode's: Rukus, Chupathingy's physics module (port/third_party/rukus,
-# MIT, C++17: Jolt Physics and its C interface, include/rukus.h), and the C
-# faces on it (port/linux/game/physics_jolt.cpp, halo2/h2_physics_jolt.cpp),
-# native objects with the host's own C++ ABI, the game's units built with
+# the ragdolls' physics (port/common/modes/ragdolls/game/ragdolls.c,
+# display.ragdolls) and Halo 2 mode's: Rukus, Chupathingy's physics module
+# (port/third_party/rukus, MIT, C++17: Jolt Physics and its C interface,
+# include/rukus.h), and the C faces on it
+# (port/common/modes/ragdolls/game/physics_jolt.cpp,
+# port/linux/game/halo2/h2_physics_jolt.cpp), native objects with the host's own C++ ABI, the game's units built with
 # HALO_JOLT. Every unit Jolt's own build lists (Jolt/Jolt.cmake), with its
 # defaults: no debug renderer, profiler, object streams or asserts; one
 # thread (JobSystemSingleThreaded, Rukus's). Left out: its thread pool and its
@@ -195,18 +196,10 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
                   "-fno-strict-aliasing", "-D_GLIBCXX_GTHREAD_USE_WEAK=0", "-w"]
 
 
-# Project Ark (port/linux/game/ark_mode.c), an early mode: its units are
-# port/linux/game/ark's, built only with HALO_ARK (configure.py --ark, the
-# 32-bit Linux desktop build). Without it no unit of the game differs.
-ARK_DIR = PORT_DIR / "game" / "ark"
-# (what the mode's units, written for Project Ark's engine, take from this
-# one's in its place: force-included ahead of each of them)
-ARK_PORT_HEADER = ARK_DIR / "h2_port.h"
-
 # Halo 2 mode (port/linux/game/halo2_mode.c), Project Ark's Halo 2 as BirchWood
 # carried it on: its units are port/linux/game/halo2's, built only with
-# HALO_HALO2 (configure.py --halo2, off by default; never with --ark). Without
-# it no unit of the game differs.
+# HALO_HALO2 (configure.py --halo2, off by default). Without it no unit of
+# the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
 HALO2_DEFINES = ["-DHALO_HALO2"]
 # (and its WMA sounds' decoder: FFmpeg's WMA v1/v2 decoder, trimmed,
@@ -215,11 +208,21 @@ HALO2_DEFINES = ["-DHALO_HALO2"]
 WMA_DIR = Path("port/third_party/ffmpeg-wma")
 HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
 HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
+# (and its CELT sounds' decoder: Xiph's libcelt 0.11.0, BSD,
+# port/third_party/celt - MCC's Halo CE dialogue, music and streamed sounds,
+# FMOD's CELT banks: the library's files as sources.txt lists them, each with
+# celt_port.h first (its configuration and its names' celt011_ prefix, apart
+# from Opus's CELT), and the port's face on it, fsb_celt.c; native objects,
+# Halo 2 mode's only)
+CELT_DIR = Path("port/third_party/celt")
+CELT_FLAGS = ("-std=gnu11", "-O2", f"-include {CELT_DIR / 'celt_port.h'}", f"-I{CELT_DIR / 'libcelt'}", "-w")
 
 
-def ark_sources() -> List[Path]:
-    """Project Ark's units (the manifest's ark set: port/linux/game/ark)"""
-    return manifest().units("ark")
+def celt_sources() -> List[Path]:
+    """libcelt's sources (port/third_party/celt/sources.txt) and fsb_celt.c
+    (the manifest's halo2-celt set)"""
+    return ([CELT_DIR / line.strip() for line in (CELT_DIR / "sources.txt").read_text().splitlines() if line.strip()]
+            + manifest().units("halo2-celt"))
 
 
 def halo2_sources() -> List[Path]:
@@ -412,17 +415,17 @@ def musl_math_cflags(abi: str) -> str:
 # and 64-bit: windows_build.py) and Android (android_build.py). Only the
 # Xbox builds (Warthog) do not. With them the port's own menus' map list
 # and map packs' Xbox maps (maps_cex/<name>.map, <name>@cex:
-# port/linux/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
+# port/common/ui/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
 # original Xbox's build has too (port/xbox/build.py).
 CUSTOM_EDITION_DEFINES = ["-DHALO_CUSTOM_EDITION", "-DHALO_MAP_LIST"]
-# ... and the mods folder (port/linux/game/mods.c, mod_sounds.c and
-# port/linux/src/port_mods.c, which need SDL3 and tomlc17): the desktop
+# ... and the mods folder (port/common/content/game/mods.c, mod_sounds.c and
+# port/common/content/host/port_mods.c, which need SDL3 and tomlc17): the desktop
 # builds and Android. A console port that takes CUSTOM_EDITION_DEFINES (the
 # Switch) leaves it out until it builds those units too
 MODS_DEFINES = ["-DHALO_MODS"]
 # ... and on the desktop builds alone (Linux, macOS, Windows and the
 # dedicated server), those maps compressed with Chimera's chimera-compress
-# (port/linux/src/map_compressed.c, with ZSTD_SOURCES). The consoles that
+# (port/common/content/host/map_compressed.c, with ZSTD_SOURCES). The consoles that
 # play Halo PC maps (the Switch) leave them out, and need no zstd
 COMPRESSED_MAP_DEFINES = ["-DHALO_COMPRESSED_MAPS"]
 
@@ -445,14 +448,28 @@ def game_browser_defines(sln: Any) -> List[str]:
     # updates itself (port/linux/src/packaged_install.h)
     if getattr(sln, "packaged", False):
         defines.append("-DHALO_PACKAGED")
+    # configure.py --steam-deck: the Steam Deck's own build (docs/steamdeck.md)
+    if getattr(sln, "steam_deck", False):
+        defines.append("-DHALO_STEAM_DECK")
     return defines
+
+
+# the Steam Deck's processor (its APU's Zen 2 cores, 4 cores and 8 threads):
+# configure.py --steam-deck. -march implies the same -mtune. The game's
+# arithmetic is the same as the x86-64 build's: -ffp-contract=off keeps FMA
+# out of its sums (LP64_ABI_FLAGS, LINUX_ABI_FLAGS), and nothing is built
+# with fast-math, so only how fast it runs changes
+STEAM_DECK_MARCH = "-march=znver2"
 
 
 def march_flag(sln: Any) -> str:
     """The instruction set of the native x86 builds: this machine's
     (-march=native, the default), or with configure.py --portable the
     baseline every x86-64 processor has (SSE2), for builds that run on other
-    computers. The game stays 32-bit code either way."""
+    computers; with --steam-deck the Steam Deck's (STEAM_DECK_MARCH). The
+    game stays 32-bit code either way."""
+    if getattr(sln, "steam_deck", False):
+        return STEAM_DECK_MARCH
     return "-march=x86-64" if getattr(sln, "port_portable", False) else "-march=native"
 
 
@@ -699,9 +716,6 @@ class Linux32Units:
     # the ragdolls' Jolt Physics (JOLT_DEFINES): the desktop build's, not the
     # server's
     jolt: bool = False
-    # Project Ark's units (ARK_DIR, ark_sources): the 32-bit Linux desktop
-    # build's, unless configure.py --no-ark
-    ark: bool = False
     # Halo 2 mode (HALO2_DEFINES, halo2_sources): only with configure.py --halo2
     halo2: bool = False
 
@@ -777,8 +791,6 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         # the headers of the port's own game units (port/linux/game), for
         # the game sources that call them
         f"-iquote {Path(config['game_sources'])}",
-        # (and Project Ark's own, for the game sources' calls into it)
-        *([f"-iquote {ARK_DIR}"] if units.ark else []),
         # (and Halo 2 mode's own)
         *([f"-iquote {HALO2_DIR}"] if units.halo2 else []),
         game_defines_and_includes(config),
@@ -793,15 +805,13 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         add_object(source, game_cflags)
     for source in units.game_unit_sources:
         add_object(source, game_cflags)
-    # Project Ark's units (port/linux/game/ark), as port/linux/game's
-    if units.ark:
-        for source in ark_sources():
-            add_object(source, f"{game_cflags} -include {ARK_PORT_HEADER}")
     # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
     if units.halo2:
         for source in halo2_sources():
             add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
         add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
+        for source in celt_sources():
+            add_object(source, " ".join([abi, *CELT_FLAGS]))
     # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
         for source in director_sources():
@@ -1042,7 +1052,6 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          embedded_assets=embedded_assets, sysroot_flags=sysroot_cflags,
                          ffmpeg=(ffmpeg_cflags, ffmpeg_libs), lua=True,
                          jolt=getattr(sln, "with_ragdolls", True),
-                         ark=getattr(sln, "ark", False),
                          halo2=getattr(sln, "halo2", False),
                          # configure.py --window-rebase: the memory window wherever
                          # HALO_WINDOW_BASE puts it (source/cseries/xbox_address.h), to
@@ -1052,9 +1061,6 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          # which the game's own units (source/) take too
                          + (["-DHALO_PACKAGED"] if getattr(sln, "packaged", False) else [])
                          + (["-DHALO_CONSOLE_LIMITS"] if getattr(sln, "console_limits", False) else [])
-                         # configure.py --ark: Project Ark, an early mode
-                         # (port/linux/game/ark_mode.c); this build only for now
-                         + (["-DHALO_ARK"] if getattr(sln, "ark", False) else [])
                          + (["-DHALO_CONSOLE_TICK_OVERLAP"] if getattr(sln, "console_tick_overlap", False) else []))
 
     def emit(obj_dir: Path, output: Path, extra_cflags: List[str], extra_ldflags: List[str],
@@ -1077,7 +1083,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
         if sdl is not None:
             n.build(outputs=output.parent / sdl.libsdl.name, rule="linux_copy", inputs=sdl.libsdl)
 
-        # the tag validator (port/linux/game/tag_validate.c, tag_schema*.c)
+        # the tag validator (port/common/content/game/tag_validate.c, tag_schema*.c)
         # alone on map files: the game's objects of it, and a program that
         # reads maps (tools/map_validate.c)
         if validator is not None:

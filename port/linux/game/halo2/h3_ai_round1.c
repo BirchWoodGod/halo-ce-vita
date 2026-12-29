@@ -90,10 +90,10 @@ static void a1_switches(void)
 
 	if (a1.round >= 0)
 		return;
-	a1.round = !(getenv("HALO_H3_AI_ROUND1") && !atoi(getenv("HALO_H3_AI_ROUND1")));
+	a1.round = !(HALO_ENV_TICK("HALO_H3_AI_ROUND1") && !atoi(HALO_ENV_TICK("HALO_H3_AI_ROUND1")));
 	for (k = 0; k < 6; k++)
 		a1.steps[k] = a1.round && !(getenv(names[k]) && !atoi(getenv(names[k])));
-	a1.log = getenv("HALO_H3_AI1_LOG") ? atoi(getenv("HALO_H3_AI1_LOG")) : 0;
+	a1.log = HALO_ENV_TICK("HALO_H3_AI1_LOG") ? atoi(HALO_ENV_TICK("HALO_H3_AI1_LOG")) : 0;
 }
 
 /* a Halo 3 campaign level, these behaviours on and the step's switch on */
@@ -681,6 +681,7 @@ struct t1_task
 	seconds; 0 none - and whether that time is over, until the scripts reset the objective) */
 	float duration;
 	boolean timed_out;
+	boolean zone_follow;        /* (Firefight: a follow task given its objective's zone's areas, step 1) */
 };
 
 struct t1_task_area
@@ -1025,6 +1026,26 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 				ta->area = zone >= 0 && zone < zone_count && area >= 0 &&
 					t1.zone_first_area[zone] + area < (zone + 1 < zone_count ? t1.zone_first_area[zone + 1] : t1.area_count) ?
 					t1.zone_first_area[zone] + area : NONE;
+			}
+			/* (Firefight, ODST only: a follow task with no areas of its own - obj_survival's infantry_follow, hero_follow,
+			remaining_task, bonus_follow - follows the player through its objective's zone: every area of that zone is its, and
+			step 3 keeps the ones nearest the player, as for any follow task. Without them its actors had no places but their
+			spawn's and never came. HALO_ODST_FOLLOW_AREAS=0: as before) */
+			if (odst && t1.task_area_count == task->area_first && (task->follow == 1 || task->follow == 3) && objective->zone >= 0 &&
+				objective->zone < zone_count && !(HALO_ENV_TICK("HALO_ODST_FOLLOW_AREAS") && !atoi(HALO_ENV_TICK("HALO_ODST_FOLLOW_AREAS"))))
+			{
+				long first = t1.zone_first_area[objective->zone];
+				long last = objective->zone + 1 < zone_count ? t1.zone_first_area[objective->zone + 1] : t1.area_count;
+
+				for (a = first; a < last && t1.task_area_count < T1_MAXIMUM_TASK_AREAS; a++)
+				{
+					struct t1_task_area *ta = &t1.task_areas[t1.task_area_count++];
+
+					ta->type = 0;
+					ta->flags = 0;
+					ta->area = a;
+				}
+				task->zone_follow = TRUE;
 			}
 			task->area_count = (short)(t1.task_area_count - task->area_first);
 			task->berserk_script = task->command_script >= 0 && h3_campaign_script_mentions(task->command_script, "berserk");
@@ -1853,6 +1874,26 @@ static short t3_slot(long encounter, long area)
 	return NONE;
 }
 
+/* (Firefight's zone follow, below: this engine's actor takes firing positions within 15 wu of where it stands - actor_firing_position.c's
+maximum_allowable_range -, so a follow task's areas by the player alone leave an actor farther off where it is. Its areas are the
+nearest the player of those within 9 wu (HALO_ODST_FOLLOW_REACH) of the actor: a step toward the player each time it chooses, until it is
+there. t3_from: the actor whose areas are asked, NULL none) */
+enum { T3_ZONE_FOLLOW_AREAS = 4 };
+static real_point3d const *t3_from;
+
+static boolean t3_reachable(struct t1_area const *area)
+{
+	static float reach = -1.0f;
+	float dx, dy, dz;
+
+	if (reach < 0.0f)
+		reach = getenv("HALO_ODST_FOLLOW_REACH") ? (float)atof(getenv("HALO_ODST_FOLLOW_REACH")) : 9.0f;
+	if (!t3_from)
+		return TRUE;
+	dx = area->mean[0] - t3_from->x, dy = area->mean[1] - t3_from->y, dz = area->mean[2] - t3_from->z;
+	return dx * dx + dy * dy + dz * dz <= reach * reach;
+}
+
 /* the areas a task lets its actor use now: a follow / lead task only its areas nearest the player */
 static boolean t3_area_wanted(struct t1_task const *task, struct t1_task_area const *ta, real_point3d const *player, float nearest)
 {
@@ -1866,6 +1907,9 @@ static boolean t3_area_wanted(struct t1_task const *task, struct t1_task_area co
 	area = &t1.areas[ta->area];
 	d = sqrtf((area->mean[0] - player->x) * (area->mean[0] - player->x) + (area->mean[1] - player->y) * (area->mean[1] - player->y) +
 		(area->mean[2] - player->z) * (area->mean[2] - player->z));
+	/* (a zone's follow: its nearest few areas alone - nearest is the farthest of them, t3_nearest_area) */
+	if (task->zone_follow)
+		return area->position_count > 0 && d <= nearest && t3_reachable(area);
 	return d <= nearest + 2.0f * MAX(task->follow_radius, 1.5f) + 4.0f;
 }
 
@@ -1873,6 +1917,35 @@ static float t3_nearest_area(struct t1_task const *task, real_point3d const *pla
 {
 	float nearest = 1e9f;
 	long k;
+
+	/* (a zone's follow - Firefight -: the distance of its T3_ZONE_FOLLOW_AREAS-th nearest area with places) */
+	if (task->zone_follow)
+	{
+		float best[T3_ZONE_FOLLOW_AREAS];
+		int n = 0, j;
+
+		for (k = 0; k < task->area_count; k++)
+		{
+			struct t1_area const *area;
+			float d;
+
+			if (t1.task_areas[task->area_first + k].area == NONE)
+				continue;
+			area = &t1.areas[t1.task_areas[task->area_first + k].area];
+			if (area->position_count < 1 || !t3_reachable(area))
+				continue;
+			d = sqrtf((area->mean[0] - player->x) * (area->mean[0] - player->x) + (area->mean[1] - player->y) * (area->mean[1] - player->y) +
+				(area->mean[2] - player->z) * (area->mean[2] - player->z));
+			if (n == T3_ZONE_FOLLOW_AREAS && d >= best[n - 1])
+				continue;
+			if (n < T3_ZONE_FOLLOW_AREAS)
+				n++;
+			for (j = n - 1; j > 0 && best[j - 1] > d; j--)
+				best[j] = best[j - 1];
+			best[j] = d;
+		}
+		return n ? best[n - 1] : nearest;
+	}
 
 	for (k = 0; k < task->area_count; k++)
 	{
@@ -2027,7 +2100,11 @@ static void t3_position_check(long actor_index, long absolute)
 		{
 			struct firing_position_definition const *p = TAG_BLOCK_GET_ELEMENT(&definition->firing_positions, nearest, struct firing_position_definition);
 
-			actor_move_to_point(actor_index, &p->position, p->surface_index, NONE);
+			boolean moved = actor_move_to_point(actor_index, &p->position, p->surface_index, NONE);
+
+			if (a1.log >= 2 && t1.tasks[t1.actor_task[absolute]].zone_follow)
+				platform_log("h3 ai1: zone follow %lx walked to %.1f %.1f %.1f (surface %ld) from surface %ld: %d", (unsigned long)actor_index, p->position.x,
+					p->position.y, p->position.z, (long)p->surface_index, (long)actor->input.pathfinding_surface_index, (int)moved);
 			t1.walked++;
 		}
 		else
@@ -2085,6 +2162,7 @@ static void t3_update(long tick)
 			if (absolute < 0 || absolute >= MAXIMUM_ACTORS || e < 0 || e >= T1_ENCOUNTERS || t1.actor_task[absolute] == NONE)
 				continue;
 			task = &t1.tasks[t1.actor_task[absolute]];
+			t3_from = &actor->input.position.body_position;
 			nearest = have_player ? t3_nearest_area(task, &player) : 0.0f;
 			for (k = 0; k < task->area_count; k++)
 			{
@@ -2136,6 +2214,7 @@ static void t3_update(long tick)
 			continue;
 		}
 		task = &t1.tasks[t1.actor_task[absolute]];
+		t3_from = &actor->input.position.body_position;
 		nearest = have_player ? t3_nearest_area(task, &player) : 0.0f;
 		for (k = 0; k < task->area_count; k++)
 		{
@@ -2154,9 +2233,15 @@ static void t3_update(long tick)
 			mask = search;
 		t1.actor_mask[absolute] = mask;
 		t1.actor_search_mask[absolute] = search;
+		if (task->zone_follow && a1.log >= 2 && tick % 150 == 0)
+			platform_log("h3 ai1: zone follow %lx at %.1f %.1f %.1f: nearest %.1f mask %lx slots %d action %d position %d guard %d/%d",
+				(unsigned long)iterator.datum_index, t3_from->x, t3_from->y, t3_from->z, nearest, mask, (int)t1.slots_written[e],
+				(int)actor->state.action, (int)actor->firing_positions.current_position_index,
+				(int)actor->state.action_data.guard.guard_location_type, (int)actor->state.action_data.guard.guard_firing_position_index);
 		if (mask)
 			t3_position_check(iterator.datum_index, absolute);
 	}
+	t3_from = NULL;
 }
 
 /* (actor_firing_position.c actor_get_firing_position_group) an actor's firing position letters: its task's areas'

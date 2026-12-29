@@ -1,4 +1,4 @@
-"""The content converters' shared audio pieces (port/linux/game/content_audio.c):
+"""The content converters' shared audio pieces (port/common/content/game/content_audio.c):
 the Xbox ADPCM block encoder, read back by the mixer's decoder beside it, and
 the windowed-sinc rate converter MCC's Halo 1 sounds and Halo 2 mode's share.
 
@@ -108,7 +108,7 @@ def results(tmp_path_factory):
     (work / "driver.c").write_text(DRIVER)
     binary = work / "driver"
     subprocess.run([compiler, "-std=c99", "-Wall", "-Werror", "-I", str(GAME), "-o", str(binary),
-                    str(work / "driver.c"), str(GAME / "content_audio.c"), "-lm"], check=True)
+                    str(work / "driver.c"), str(ROOT / "port" / "common" / "content" / "game" / "content_audio.c"), "-lm"], check=True)
     lines = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.splitlines()
     return {tuple(line.split()[:2]) if line.startswith("adpcm") else line.split()[0]: line.split() for line in lines}
 

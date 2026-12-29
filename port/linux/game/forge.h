@@ -395,14 +395,6 @@ reached, no time limit, "Forge"), as forge_game_start plays it */
 void forge_variant_build(
 	struct game_variant *variant);
 
-/* the layout the session plays (loaded or last saved), "" for none */
-char const *forge_variant_title(
-	void);
-
-/* whether snapping is on: the object held on a grid and turned in steps */
-boolean forge_snap_enabled(
-	void);
-
 /* the properties of what the monitor holds (FALSE: nothing it placed) */
 boolean forge_properties_get(
 	struct forge_properties *properties);
@@ -424,14 +416,8 @@ void forge_map_resetting(
 void forge_map_reset(
 	void);
 
-/* whether a Forge game is played (the session, not a layout played), and
-whether its player is the monitor now */
+/* whether a Forge game is played (the session, not a layout played) */
 boolean forge_game_active(
-	void);
-boolean forge_monitor_active(
-	void);
-/* whether a layout is played (forge play) */
-boolean forge_variant_playing(
 	void);
 
 /* (hud.c) the Spartan's action prompt left undrawn for the monitor */
@@ -477,10 +463,6 @@ boolean forge_category_item(
 	short item_index,
 	struct forge_item *item);
 
-/* the budget: objects and markers placed (the layout's, gone in play or
-not) */
-short forge_budget_objects(
-	void);
 /* the most objects and markers a layout may hold (game.forge_objects,
 FORGE_MINIMUM_OBJECTS to FORGE_MAXIMUM_OBJECTS), and AI characters alive at
 once (game.forge_ai, FORGE_MINIMUM_AI to FORGE_MAXIMUM_AI): read as a Forge

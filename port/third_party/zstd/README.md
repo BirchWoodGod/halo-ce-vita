@@ -17,4 +17,4 @@ with `debug.c`, `entropy_common.c`, `error_private.c`, `fse_decompress.c`,
 release.
 
 The desktop builds use it to read Custom Edition maps compressed with
-Chimera's `chimera-compress` (`port/linux/src/map_compressed.c`).
+Chimera's `chimera-compress` (`port/common/content/host/map_compressed.c`).

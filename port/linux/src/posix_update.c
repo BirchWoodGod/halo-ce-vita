@@ -25,6 +25,7 @@ Built with the host's ABI, as the other posix_*.c.
 
 #include "update.h"
 #include "build_identity.h"
+#include "network_gate.h"
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
 #endif
@@ -603,6 +604,18 @@ int update_download(const char *url, const char *path, unsigned long long maximu
 {
 	int succeeded;
 
+	/* (internet play off: only the player's own Check Now and the update it
+	offers, network_gate.h) */
+#ifdef HALO_GAME_BROWSER
+	if (!network_request_allowed(url))
+#else
+	if (!network_online_allowed())
+#endif
+	{
+		if (error && error_size > 0)
+			snprintf(error, (size_t)error_size, "%s", NETWORK_GATE_REFUSED);
+		return 0;
+	}
 	/* (in turn with the game list's requests, which use the same Mbed TLS:
 	it has no locks of its own, and two threads setting up its PSA crypto
 	or drawing on its random generator at once crash it) */
@@ -717,35 +730,103 @@ int update_start_in_place_with(const char *path, const char *argument)
 	return 0;
 }
 #else
-/* the environment for the new game: an AppImage's AppRun put its own
-mount's libraries first in LD_LIBRARY_PATH, keeping the caller's in
-CHUPATHINGYCE_HOST_LD_LIBRARY_PATH, and that mount goes when this game
-quits; the new game's AppRun puts its own first again. The rest is this
-process's, so Steam's (SteamAppId, its overlay) and gamescope's go on */
+/* ---------- the environment a game started again gets
+
+An AppImage's AppRun put its own mount's libraries first in
+LD_LIBRARY_PATH, keeping the caller's in CHUPATHINGYCE_HOST_LD_LIBRARY_PATH,
+and that mount goes when this game quits; the new game's AppRun puts its own
+first again. The Workshop's Steam bridge sets SteamAppId and SteamGameId to
+MCC's for its own calls (posix_steam_bridge.c), keeping the ones this game
+started with in CHUPATHINGYCE_HOST_SteamAppId and CHUPATHINGYCE_HOST_SteamGameId
+("1:" and the value, or "0:" where there was none): the new game gets the
+ones it started with, as Steam's Game Mode (gamescope) knows the game's
+window by SteamGameId, and a game started again with MCC's lost its window.
+The rest is this process's, so Steam's overlay and gamescope's go on.
+(launch_environment_from is plain C: tools/test_launch_environment.py runs
+it) */
+#define LAUNCH_HOST_PREFIX "CHUPATHINGYCE_HOST_"
+#define LAUNCH_MADE_SIZE 8192
+
+static const char *const launch_kept[] = { "SteamAppId", "SteamGameId" };
+#define LAUNCH_KEPT_COUNT ((int)(sizeof(launch_kept) / sizeof(launch_kept[0])))
+
+/* whether entry is name's ("name=...") */
+static int launch_entry_named(const char *entry, const char *name)
+{
+	size_t length = strlen(name);
+
+	return !strncmp(entry, name, length) && entry[length] == '=';
+}
+
+/* the value of name in from, or NULL */
+static const char *launch_entry_find(char *const *from, const char *name)
+{
+	for (; from && *from; from++)
+	{
+		if (launch_entry_named(*from, name))
+			return *from + strlen(name) + 1;
+	}
+	return NULL;
+}
+
+/* from as the new game gets it, into to (maximum entries and its NULL), the
+entries this makes written into made: its count, or -1 when from needs no
+change (to untouched) */
+static int launch_environment_from(char *const *from, char **to, int maximum,
+	char (*made)[LAUNCH_MADE_SIZE])
+{
+	const char *host_library_path = launch_entry_find(from, LAUNCH_HOST_PREFIX "LD_LIBRARY_PATH");
+	const char *kept[LAUNCH_KEPT_COUNT];
+	char name[64];
+	int count = 0, index, which, any = host_library_path != NULL;
+
+	for (which = 0; which < LAUNCH_KEPT_COUNT; which++)
+	{
+		snprintf(name, sizeof(name), LAUNCH_HOST_PREFIX "%s", launch_kept[which]);
+		kept[which] = launch_entry_find(from, name);
+		if (kept[which])
+			any = 1;
+	}
+	if (!any)
+		return -1;
+	for (index = 0; from[index] && count < maximum - 1 - 1 - LAUNCH_KEPT_COUNT; index++)
+	{
+		int skip = launch_entry_named(from[index], LAUNCH_HOST_PREFIX "LD_LIBRARY_PATH") ||
+			(host_library_path && launch_entry_named(from[index], "LD_LIBRARY_PATH"));
+
+		for (which = 0; which < LAUNCH_KEPT_COUNT && !skip; which++)
+		{
+			snprintf(name, sizeof(name), LAUNCH_HOST_PREFIX "%s", launch_kept[which]);
+			skip = kept[which] && (launch_entry_named(from[index], launch_kept[which]) ||
+				launch_entry_named(from[index], name));
+		}
+		if (!skip)
+			to[count++] = from[index];
+	}
+	if (host_library_path && *host_library_path)
+	{
+		snprintf(made[0], LAUNCH_MADE_SIZE, "LD_LIBRARY_PATH=%s", host_library_path);
+		to[count++] = made[0];
+	}
+	for (which = 0; which < LAUNCH_KEPT_COUNT; which++)
+	{
+		if (kept[which] && !strncmp(kept[which], "1:", 2))
+		{
+			snprintf(made[1 + which], LAUNCH_MADE_SIZE, "%s=%s", launch_kept[which], kept[which] + 2);
+			to[count++] = made[1 + which];
+		}
+	}
+	to[count] = NULL;
+	return count;
+}
+
 static char **launch_environment(void)
 {
 	static char *environment[MAXIMUM_ENVIRONMENT + 1];
-	static char library_path[8192];
-	const char *host_library_path = getenv("CHUPATHINGYCE_HOST_LD_LIBRARY_PATH");
-	int count = 0, index;
+	static char made[1 + LAUNCH_KEPT_COUNT][LAUNCH_MADE_SIZE];
 
-	if (!host_library_path)
+	if (launch_environment_from(environ, environment, MAXIMUM_ENVIRONMENT + 1, made) < 0)
 		return environ;
-	for (index = 0; environ[index] && count < MAXIMUM_ENVIRONMENT - 1; index++)
-	{
-		if (!strncmp(environ[index], "LD_LIBRARY_PATH=", 16) ||
-			!strncmp(environ[index], "CHUPATHINGYCE_HOST_LD_LIBRARY_PATH=", 35))
-		{
-			continue;
-		}
-		environment[count++] = environ[index];
-	}
-	if (*host_library_path)
-	{
-		snprintf(library_path, sizeof(library_path), "LD_LIBRARY_PATH=%s", host_library_path);
-		environment[count++] = library_path;
-	}
-	environment[count] = NULL;
 	return environment;
 }
 
@@ -808,6 +889,22 @@ int update_can_start(const char *path, char *reason, int reason_size)
 	{
 		snprintf(reason, (size_t)reason_size, "it isn't executable");
 		return 0;
+	}
+	/* (a program, by its first bytes: an ELF file, or a script; an empty or
+	cut-short file is caught here, before the restart, and the old version
+	is put back: updater.c) */
+	{
+		unsigned char start[4] = { 0 };
+		FILE *file = fopen(path, "rb");
+		size_t got = file ? fread(start, 1, sizeof(start), file) : 0;
+
+		if (file)
+			fclose(file);
+		if (!(got == 4 && !memcmp(start, "\x7f" "ELF", 4)) && !(got >= 2 && start[0] == '#' && start[1] == '!'))
+		{
+			snprintf(reason, (size_t)reason_size, "it isn't a program");
+			return 0;
+		}
 	}
 	return 1;
 }

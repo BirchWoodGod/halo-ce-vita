@@ -23,7 +23,7 @@ extern unsigned long platform_contiguous_base;
 #else
 #define PLATFORM_CONTIGUOUS_BASE 0x80000000UL
 #endif
-#if defined(HALO_64BIT) && !defined(HALO_SERVER)
+#if defined(HALO_64BIT) && (!defined(HALO_SERVER) || defined(HALO_HALO2))
 #define PLATFORM_CONTIGUOUS_SIZE 0x40000000UL
 #else
 #define PLATFORM_CONTIGUOUS_SIZE 0x20000000UL

@@ -16,7 +16,8 @@ The rules (measured on the original games):
   (+-1.5, from object sizes; half tangent 0.4348), the same ratios.
 - the aim point: kept where the unzoomed view has it - the camera pitched up over the aim by
   atan(k x the half tangent), Halo 2 k = tan(4.95 deg) / 0.46947 (0.092 of the height under the middle), Halo 3
-  k = 7/32 (0.109; this port's unzoomed rule) -, so the picture zooms about the aim.
+  k = the unzoomed view's share (h3_first_person_aim_fraction: 0.224, 0.112 of the height) -, so the picture zooms
+  about the aim and the reticle stays where it was.
 - the timing, in updates from P, the update the zoom button goes down:
   Halo 2: zoom in - P+1 the weapon and the motion tracker gone, P+2 the scope (mask, label, marks), the view
     magnifying over ~5 updates as an S-curve (log magnification smoothstep from P+0.5 to P+5.5: the measured level
@@ -63,7 +64,6 @@ void platform_log(char const *format, ...);
 #define HUD1_H2_AIM_K (0.086600f / 0.46947f)   /* tan(4.95 deg) / the half tangent */
 #define HUD1_H3_HALF_TANGENT_WIDE 0.3989f
 #define HUD1_H3_HALF_TANGENT_NARROW 0.4348f
-#define HUD1_H3_AIM_K (7.0f / 32.0f)
 
 enum
 {
@@ -357,7 +357,11 @@ boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspe
 		hud1z[local_player_index].view_valid = TRUE;
 	}
 	*half = expf(shown_log);
-	*pitch = atanf((game == 2 ? HUD1_H2_AIM_K : HUD1_H3_AIM_K) * *half);
+	{
+		float h3_first_person_aim_fraction(short local_player_index);
+
+		*pitch = atanf((game == 2 ? HUD1_H2_AIM_K : h3_first_person_aim_fraction(local_player_index)) * *half);
+	}
 	if (hud1_zoom_logging() && hud1z[local_player_index].kind != HUD1_IDLE && progress < 1.0f)
 	{
 		static long last_tick = -1;

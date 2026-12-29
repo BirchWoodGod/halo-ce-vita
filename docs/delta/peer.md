@@ -172,7 +172,7 @@ Each platform has a policy row, the defaults its key starts from:
 | Steam Deck | 128 | 128 | 128 | 14 (16 GB) | yes |
 | Android | 128 | 128 | 128 | 11 (2 GB) | yes |
 | unknown | 128 | 128 | 128 | 0 | yes |
-| Xbox | 16 | 32 (16 on a stock build) | 128 | 6 (64 MB) | yes (4 players) |
+| Xbox | 16 (8 online) | 32 (16 on a stock build) | 128 | 6 (64 MB) | yes (4 players) |
 | Xbox 360, Wii U | 32 | 32 | 128 | 9, 10 (placeholders) | yes |
 | Switch | 16 | 16 | 128 | 12 (placeholder) | yes |
 | PSP, Vita | 16 | 16 | 128 | 6, 9 (placeholders) | no |
@@ -278,9 +278,9 @@ a later version may append):
 | 31 | ID_PROOF | client to host | version (1), local player (1, 0 to 3), certificate length (1: 0 withdraws the local player and nothing follows; else 148 to 168), name length (1, at most 20), flags (1: 0x01 bound), reserved (3), time (4, Unix seconds), signature (64), issuer certificate (CISS, 112), device certificate (CDEV, the length's bytes), name (the handle in the player's capitals: `A-Z a-z 0-9 _ -`) |
 | 32 | ID_CARD | host to client | version (1), machine index (1), local player (1, 0 to 3), certificate length (1: 0 withdraws the card and nothing follows; else 148 to 168), name length (1, at most 20), reserved (3), flags (1, the proof's), reserved (3), time (4, the proof's), nonce (32: the one the host challenged that machine's session with), signature (64), CISS (112), CDEV, name. At most 412 bytes |
 | 33 | PARTY_TAG | client to host | the party's tag (8; zeros: in no party); a longer payload is read as far as this build knows. Sent once both agreed to `party_teams`, at once when it changes, and every 5 seconds while in a party |
-| 34 | VOICE_UP | client to host | sequence (2, the speaker's own count), length (1, 0 to 255: the Opus frame's bytes; 0 none), channel (1: 0 none, 1 team, 2 proximity, 3 everyone, 4 party; none with no frame), hears (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party: the channels this machine plays; 0 none), reserved (3), then the frame (length bytes); with no frame, a party's tag (8) may follow (none: all 0 or left out). The length must be the bytes that came, exactly |
+| 34 | VOICE_UP | client to host | sequence (2, the speaker's own count), length (1, 0 to 255: the Opus frame's bytes; 0 none), channel (1: 0 none, 1 team, 2 proximity, 3 everyone, 4 party, 5 game; none with no frame), hears (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party, 0x20 game: the channels this machine plays; 0 none), reserved (3), then the frame (length bytes); with no frame, a party's tag (8) may follow (none: all 0 or left out). The length must be the bytes that came, exactly |
 | 35 | VOICE_DOWN | host to client | sequence (2, the speaker's), speaker's machine (1), speaker's player (1, the game's player list index; 255 none), route (1: 1 global, played as said; 2 proximity, played from where the speaker's player is), channel (1, as VOICE_UP's), length (1, 1 to 255), reserved (1), then the frame. The length must be the bytes that came, exactly |
-| 36 | VOICE_CONFIG | host to client | version (1; 1 now, 0 refused), channels (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party, the channels the host relays; 0x10 lobby, everyone hears everyone outside a game), flags (1: 0x01 this machine is muted), quality (1, 8 to 64 kbps), proximity (2, tenths of a world unit, 50 to 1000), reserved (2), a timed mute's seconds left (4; 0 none, or until the game ends); values past their ranges refused |
+| 36 | VOICE_CONFIG | host to client | version (1; 1 now, 0 refused), channels (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party, 0x20 game, the channels the host relays; 0x10 lobby, everyone hears everyone outside a game), flags (1: 0x01 this machine is muted), quality (1, 8 to 64 kbps), proximity (2, tenths of a world unit, 50 to 1000), reserved (2), a timed mute's seconds left (4; 0 none, or until the game ends); values past their ranges refused |
 | 37 | REPORT | client to host | sequence (4, above the session's last), target's machine (1), target's player (1, the absolute index of the player's datum in the host's player data, as the game's player datum index has it), reason (1: 1 cheating, 2 abuse in chat or voice, 3 griefing or betraying, 4 an offensive name, 5 something else), flags (1: 0x01 the reporter would attach a clip), reserved (16: zeros; a host ignores them) |
 | 38 | REPORT_RESULT | host to client | sequence (4, the REPORT's), result (1: 0 taken, 1 too soon, 2 no such player, 3 not taken here, 4 already reported), flags (1: 0x01 send the clip: the server is linked to the site), reserved (2), clip token (16, the host's: zeros without 0x01). A host before the token sent the first 8 bytes alone, and its 0x01 is read as no clip |
 | 39 | HOST_NUMBER | host to client, if both agreed to `mcc_maps` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), reserved (1), the network version the host's game is played at (2, little-endian; 0 refused), reserved (4). Sent at once when it changes, every second for the 20 seconds after, then every 5 seconds. When a host's lobby moves to an MCC map (its game at the MCC number, 44 from `chupa-44a`) or back, a client with `mcc_maps` plays the host's next settings record and messages at the new number without leaving (a record of another size from such a host is passed over, not fatal); the host sends its record again every 2 seconds for 20 seconds. A client that still has the map before never starts the game: the pregame load timeout drops it. Any other machine that joined at the old number is dropped with a notice |
@@ -467,7 +467,8 @@ The stock layout:
 | 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the host reads OpenCE's join features (from their version 45; hosts of wire `chupa-45a` and later always set it), or from an older GulchCE host the MCC network protocol ([below](#mcc-games)) |
 | 3 | the game's kind (version 37 and later: a game type in the low seven bits, 0 none, 1 SWAT, 2 Infection, 3 Gun Game; Hardcore in bit 7); 0 before 37 |
 | 4 | with the flag 0x08, the MCC network protocol's version; otherwise zero, but for the old layout below |
-| 5 to 16 | zero, but for the old layout below |
+| 5 to 15 | zero, but for the old layout below |
+| 16 | a Chupathingy host of Halo 2 or Halo 3: its title's number (2 or 3, [registry.md](registry.md#titles)), else zero |
 | 17 to 25 | the Delta tag, when the host speaks Delta |
 
 ### The tag
@@ -891,8 +892,8 @@ as before. Machines without Delta are never waited for.
 ## Game modes
 
 The game modes layer ([modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md)) plays OpenCE's game types by
-their version 35 rules: SWAT and Hardcore in this build, Gun Game and
-Infection to come. Nothing of a mode travels over Delta Peer: every rule
+their version 35 rules: SWAT, Hardcore, Gun Game and Infection in this
+build. Nothing of a mode travels over Delta Peer: every rule
 comes from the gametype's 16 further option bytes in the game settings
 record, which machines without Delta carry too, and from the engine's own state.
 Delta carries only who can play:
@@ -1175,6 +1176,18 @@ the site.
     Headphone 3D, and the room's echo.
   - **EVERYONE** (3): everyone in the game, only when the host allows it
     (off unless set).
+  - **GAME** (5): the game's own rules, the host's to apply, offered only
+    by a host whose VOICE_CONFIG has 0x20 (a Halo 2 host; an older build
+    never says or offers it, and a client says it to no other host).
+    Halo 2's, from its own voice routing: a living player is heard by
+    their side (their team; everyone in co-op or a game without teams)
+    globally, the dead of it too, and by anyone else whose player is
+    within the host's proximity (an enemy too: route 2, from where the
+    speaker stands; a dead listener hears from where they fell). A dead
+    player is heard only by the dead of their side. A player counts as
+    living for one second after they die. The proximity is Halo 2's: its
+    motion sensor's range and a unit and a half (9.5 world units). There
+    is nothing to pick in Halo 2 but GAME or PARTY.
   - Outside a game (the pregame lobby, the postgame) everyone hears
     everyone on any channel but party, if the host's lobby voice is on.
 - **The host's rules** go to each client that agreed to `voice` in
@@ -1206,7 +1219,9 @@ the site.
   MOD_ACTION 6, `sv_mute`, `/mute`) is muted in voice too: the host relays
   none of their frames and tells them in VOICE_CONFIG (flag 0x01, and the
   seconds left), so their game stops sending. A player's own mutes (the
-  chat log's, the Delta Guide's PLAYERS HERE) are their game's alone and never sent.
+  chat log's, the Delta Guide's PLAYERS HERE, Halo 2's VOICE) are their game's alone and never sent.
+  A player their profile blocks (FRIENDS' BLOCKED, by their verified
+  handle) is never played either, whatever the game.
 - **The codec** is Opus (our own copy of Xiph's release), set up as
   OpenCE's voice is, so that a frame could pass between the two unchanged:
   48 kHz mono, 20 ms frames, one a datagram, VOIP with the voice signal,

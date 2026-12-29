@@ -56,7 +56,7 @@ static struct sound_preferences default_sound_preferences =
 /* the channels' types (sound_dsound_xbox.c: 3D, stereo, 44 kHz, compressed):
 the Xbox's, of Xbox ADPCM (mono, mono 3D, stereo, stereo 44 kHz), then the
 port's, the same of 16-bit PCM, which Halo PC's Ogg Vorbis sounds play as
-(port/linux/game/ce_resources.c decodes them) */
+(port/common/content/game/ce_resources.c decodes them) */
 #ifdef HALO_HALO2
 /* (and the Halo 2 mode's: Xbox ADPCM mono at 44.1 kHz, 2D and 3D, which a
 Halo 2 map's sounds are, played as the map has them, and stereo 3D, 22.05

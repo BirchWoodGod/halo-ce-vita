@@ -32,6 +32,7 @@ checked allocator, whose free refuses what it did not give) */
 #undef realloc
 #undef calloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+boolean h3_level_odst(void);
 
 /* (the Vita tier - what a Halo 3 level's make allocates is the
 builder's own heap's, user RAM outside newlib's 48 MB C heap, as Halo 2's
@@ -808,6 +809,24 @@ H3_ALIGN static struct h2_graph *graph_make_from(struct h3_cache *cache, char co
 
 	if (why && why_size > 0)
 		why[0] = 0;
+	/* (Halo 3: ODST: its maps have no Spartan; the player is an ODST - the
+	Rookie's odst_recon, else the squad's odst graph - from the level's own map.
+	HALO_ODST_PLAYER_GRAPH=0: as Halo 3's) */
+	if (graph_name && cache && h3_level_odst() && !strcmp(biped_name, "spartan") &&
+		!(getenv("HALO_ODST_PLAYER_GRAPH") && !atoi(getenv("HALO_ODST_PLAYER_GRAPH"))))
+	{
+		static char const *const odst_graphs[] = { "objects\\characters\\odst_recon\\odst_recon", "objects\\characters\\odst\\odst" };
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			if (h3_cache_find_tag(cache, 'jmad', odst_graphs[k]) != NONE)
+			{
+				graph_name = odst_graphs[k];
+				break;
+			}
+		}
+	}
 	if (!graph_name)
 	{
 		why_set(why, why_size, "no Halo 3 graph for this biped");

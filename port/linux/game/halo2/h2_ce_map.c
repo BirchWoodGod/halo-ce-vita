@@ -12,7 +12,7 @@ game's own readers of those maps (h2_ce_map.h):
   structure BSPs, the resource maps' tags copied in and relocated, every
   bitmap, sound, model, shader, animation graph and HUD the game reads -
   with Halo PC's leniencies repaired as when it loads (ce_repairs.c);
-- an MCC map by the game's MCC reader (port/linux/game/mcc_cache_format.c,
+- an MCC map by the game's MCC reader (port/common/mcc/game/mcc_cache_format.c,
   mcc_cache_load): its header, tag index, scenario, BSPs and external
   bitmaps and sounds against the file.
 

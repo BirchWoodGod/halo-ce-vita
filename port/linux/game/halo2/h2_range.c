@@ -1030,6 +1030,19 @@ static void aim_point_of(struct range_thing const *thing, char const *aim, real_
 		point->z += (real)atof(aim + 2);
 		return;
 	}
+	/* (aim=s:W: W wu to the side of its middle, level, across the line from
+	the range's origin - a shot just off him, for the aim assist's pull) */
+	if (!strncmp(aim, "s:", 2))
+	{
+		real dx = point->x - R.origin.x, dy = point->y - R.origin.y, d = sqrtf(dx * dx + dy * dy), side = (real)atof(aim + 2);
+
+		if (d > 0.001f)
+		{
+			point->x += -dy / d * side;
+			point->y += dx / d * side;
+		}
+		return;
+	}
 	if (!strcmp(aim, "head"))
 		point->z += 0.45f * object->object.bounding_sphere_radius;
 	else if (!strcmp(aim, "feet"))
@@ -2705,6 +2718,18 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
+	if (!strcmp(word, "camo"))
+	{
+		/* "camo": the player's active camouflage on and full, as the powerup leaves it (a trace's line shows it) */
+		if (player_unit_get())
+		{
+			struct unit_datum *unit = unit_get(R.player_unit);
+
+			SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+			unit->unit.active_camouflage = 1.0f;
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "stand"))
 	{
 		/* "stand x y z yaw": the player put there (a place to look at or fire from) */
@@ -3125,7 +3150,7 @@ static boolean line_update(void)
 		/* (the unit's control flags, its melee ticks (bipeds), grenade throw state, the weapon's
 		trigger 0 state and flags - to see what a press inside a burst does) */
 		unsigned long ctl = 0, trig_flags = 0;
-		int melee_ticks = -1, throw_state = -1, trig_state = -1, no_melee = -1;
+		int melee_ticks = -1, throw_state = -1, trig_state = -1, no_melee = -1; float camo = -1.0f;
 
 		if (t > TR.ticks || TR.object_index == NONE || !(o = object_try_and_get(TR.object_index)))
 		{
@@ -3217,6 +3242,7 @@ static boolean line_update(void)
 			throw_state = u->unit.grenade_throw_state;
 			if (o->object.type == _object_type_biped)
 				melee_ticks = ((struct biped_datum *)u)->biped.player_melee_ticks;
+			camo = TEST_FLAG(u->unit.flags, _unit_active_camouflaged_bit) ? u->unit.active_camouflage : -1.0f;
 		}
 		snprintf(line, sizeof(line), "shield %.3f body %.3f at %.3f %.3f %.3f v %.3f %.3f %.3f rounds %ld %ld grenades %d %d mag %d %d"
 			" ctl %lx melee %d throw %d trig %d %lx nomelee %d",
@@ -3224,6 +3250,8 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		if (camo >= 0.0f)
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), " camo %.3f", (double)camo);
 		/* (a biped's seat: riding or not) */
 		if (o->object.type == _object_type_biped)
 			snprintf(line + strlen(line), sizeof(line) - strlen(line), " riding %s", o->object.parent_object_index != NONE ? "yes" : "no");

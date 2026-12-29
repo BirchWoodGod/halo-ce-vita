@@ -84,7 +84,8 @@ enum
 	every unit's left weapon, to its clients when it changes and twice a
 	second (h2_dual_wield.c). Kept whatever the build, as the two above.
 	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
-	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
+	56 a dedicated server's playlist there, h2_lobby_info.c, and 58 the
+	lobby's nameplates there, h2_nameplate.c) */
 	_distributed_message_h2_dual_wield = 55,
 	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
 	has loaded, reliably: a joiner of another build leaves and says why
@@ -105,6 +106,14 @@ enum
 	it; a build without it drops it as a kind it does not know and plays its
 	own equipment, as before. Kept whatever the build, as the ones above */
 	_distributed_message_h3_equipment = 62,
+	/* (Halo 3 mode) host migration (halo2/h3_host_migration.c,
+	network.host_migration, off by default): the host's roster to its
+	clients, reliably, when the machines change and every few seconds - the
+	game's key, and for each machine its index, its address as the host has
+	it and its place in the order the machines would take the game over in -
+	and the host's goodbye as it leaves. A build without it drops it as a
+	kind it does not know, and leaves the game when the host goes, as before */
+	_distributed_message_h3_host_migration = 63,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version
@@ -230,6 +239,25 @@ typedef char distributed_message_header_size_assert[
 typedef char distributed_message_header_game_time_offset_assert[
 	offsetof(struct distributed_message_header, game_time) == 4 ? 1 : -1];
 typedef char distributed_vector_size_assert[sizeof(struct distributed_vector) == 6 ? 1 : -1];
+
+/* (Halo 2 and Halo 3 modes, halo2/h2_tag_map.c) where the kinds' entries
+name tags: each such field goes on the wire as the tag's key, by its name,
+not this machine's index; an animation of a graph goes as its name's 16-bit
+key (its unit's graph, or the graph field before it). Each kind's module
+checks its offset */
+enum
+{
+	H2_TAG_MAP_OBJECT_CHANGE_DEFINITION = 8,
+	H2_TAG_MAP_DAMAGE_EVENT_DEFINITION = 8,
+	H2_TAG_MAP_HIT_REPORT_DEFINITION = 4,
+	H2_TAG_MAP_PICKUP_DEFINITION = 4,
+	H2_TAG_MAP_PROPS_STATE_DEFINITION = 4,
+	H2_TAG_MAP_ACTOR_STATE_SPEECH = 44,
+	H2_TAG_MAP_ACTOR_STATE_GRAPH = 48,
+	H2_TAG_MAP_ACTOR_STATE_ANIMATION = 52,
+	H2_TAG_MAP_DAMAGE_ANIMATION_UNIT = 0,
+	H2_TAG_MAP_DAMAGE_ANIMATION = 4,
+};
 
 /* ---------- macros */
 
@@ -358,6 +386,11 @@ later one: a client by its host's advertised version (one not known plays
 by the older rules), a host by the number it announces
 (delta_legacy_announce) */
 boolean network_rules_of_version(unsigned int version);
+/* the host's shield look permission (OpenCE's message 113): a dedicated
+server's allow_shield_look, set; a player's host's network.allow_shield_look;
+always in online co-op */
+void network_distributed_set_shield_look_allowed(boolean allowed);
+boolean network_distributed_host_allows_shield_look(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -425,6 +458,8 @@ void network_objects_handle_synchronized(void);
 checkpoint epoch (FALSE) or at its snapshot's end (TRUE) */
 boolean network_objects_client_synchronized(void);
 void network_objects_checkpoint_reset(boolean synchronized_again);
+/* (Halo 3 mode's host migration: this machine, a client until now, is the host) */
+void network_objects_take_over(void);
 void network_objects_handle_states(void const *entries, short count);
 void network_objects_handle_inventories(void const *entries, short count);
 /* (a client) its own player picked up the weapon, to ready once its unit has it */

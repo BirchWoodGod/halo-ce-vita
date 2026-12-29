@@ -98,11 +98,11 @@ void network_coop_note_surface_broken(short breakable_surface_index, real_point3
 void network_coop_note_scenery_animation(long object_index, long animation_graph_index, short animation_index,
 	short frame_index);
 
-/* player_control.c: whether the skip key should do anything, and the press.
-network_coop_vote_skip returns FALSE outside network co-op, where the
-cinematic is skipped as usual. */
+/* player_control.c: whether the skip key should do anything, and a local
+player's press. network_coop_vote_skip returns FALSE outside network co-op,
+where the cinematic is skipped as usual. */
 boolean network_coop_skip_offered(void);
-boolean network_coop_vote_skip(void);
+boolean network_coop_vote_skip(short local_player_index);
 /* main.c: after a co-op host reverts to its last saved state (to skip a
 cinematic, or because the mission failed); now is the game time before the
 revert */

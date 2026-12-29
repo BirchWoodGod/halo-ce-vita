@@ -1,7 +1,7 @@
 /*
 STUBBS_POSSESSION.H
 
-Stubbs the Zombie's possession (port/linux/game/stubbs_possession.c): his
+Stubbs the Zombie's possession (port/common/modes/stubbs/game/stubbs_possession.c): his
 thrown hand lands on a human's head and the player drives the human until
 he lets go, the human dies, or the hand is called home. Called only in
 Stubbs mode (stubbs_mode_active), so Halo never reaches any of it. The

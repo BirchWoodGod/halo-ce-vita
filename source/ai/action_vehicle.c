@@ -82,7 +82,7 @@ symbols in this file:
 #include "units/units.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 #include "map_kind.h" /* port: port/linux/include/map_kind.h */
 
 /* ---------- constants */
@@ -396,7 +396,7 @@ static boolean action_vehicle_evaluate_seat(
 			if (result)
 			{
 				/* port: on an OpenSauce map a biped's seats too
-				(port/linux/game/opensauce_units.c) */
+				(port/common/modes/opensauce/game/opensauce_units.c) */
 				struct unit_datum *vehicle = action_vehicle_port_seat_parent(vehicle_index) ?
 					action_vehicle_port_seat_parent(vehicle_index) : vehicle_get(vehicle_index);
 				real_vector2d to_seat_direction;
@@ -821,7 +821,7 @@ boolean action_vehicle_perform(
 		!actor->meta.swarm);
 
 	/* port: on an OpenSauce map a biped's seats too, and the actor is in
-	once it rides the biped it went for (port/linux/game/opensauce_units.c) */
+	once it rides the biped it went for (port/common/modes/opensauce/game/opensauce_units.c) */
 	if (!vehicle)
 		vehicle = action_vehicle_port_seat_parent(state_data->vehicle_index);
 	if (actor->input.vehicle_index != NONE ||

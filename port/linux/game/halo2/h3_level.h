@@ -28,7 +28,7 @@ enum
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags and tables - everything of a made level
 	but the modules below, which have versions of their own) */
-	H3_LEVEL_MAKE_VERSION = 32,
+	H3_LEVEL_MAKE_VERSION = 33,
 	/* A made level's modules (h3_level.c's "the made level's modules"): each one's key is the source map's, the
 	settings', its own version's and the keys of the modules it is made from, so a change to one maker is a new
 	version of that module alone and of the modules made from it - a level made before is taken but for those.

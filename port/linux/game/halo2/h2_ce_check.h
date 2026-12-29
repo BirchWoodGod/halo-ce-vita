@@ -4,7 +4,7 @@ H2_CE_CHECK.H
 (port) The tag check of the Custom Edition reader (scene_pack_ce.c), which
 builds Halo 2 mode's kit from a Custom Edition map or MCC's own Halo 1 map:
 what it gives the check, and the check (h2_ce_check.c), made of the game's
-own validator (port/linux/game/tag_validate.c, Halo PC's layout).
+own validator (port/common/content/game/tag_validate.c, Halo PC's layout).
 */
 
 #ifndef __H2_CE_CHECK_H

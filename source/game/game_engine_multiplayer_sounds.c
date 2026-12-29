@@ -163,7 +163,7 @@ static void _game_engine_play_multiplayer_sound(
 	game_globals = (struct game_globals_multiplayer_sound_view *)scenario_get_game_globals();
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: a campaign mission's globals have no multiplayer information (a
-	Forge game on one, port/linux/game/forge_ai.inc): no announcer */
+	Forge game on one, port/common/modes/forge/game/forge_ai.inc): no announcer */
 	if (game_globals->multiplayer_information.count <= 0)
 		return;
 #endif
@@ -258,7 +258,7 @@ void game_engine_play_multiplayer_sound(
 {
 #ifdef HALO_SERVER
 	/* port: Custom Edition players' clients hear the game's sounds as
-	Custom Edition's own server sends them (port/linux/host/server_ce.c) */
+	Custom Edition's own server sends them (port/common/server/host/server_ce.c) */
 	void server_ce_multiplayer_sound(long sound_index);
 
 	server_ce_multiplayer_sound(sound_index);

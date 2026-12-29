@@ -121,8 +121,8 @@ symbols in this file:
 #include "rasterizer/rasterizer_vertex_byte_order.h" /* port: (the surface walk's vertices) */
 #include "tag_files/tag_groups.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/common/modes/stubbs/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -457,7 +457,7 @@ static void structure_visibility_traverse_subclusters(
 		struct render_frustum *frustum;
 		long subcluster_index;
 
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 		{
 			break;
 		}
@@ -479,7 +479,7 @@ static void structure_visibility_traverse_subclusters(
 			long *surface_index_buffer;
 			long surface_list_index;
 
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+			if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 			{
 				break;
 			}
@@ -538,7 +538,7 @@ static void structure_visibility_traverse_subclusters(
 
 				if (!BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, *surface_index_buffer))
 				{
-					if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+					if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 					{
 						break;
 					}
@@ -622,7 +622,7 @@ static void structure_visibility_traverse_surface_lists(
 			{
 				long surface_index;
 
-				if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+				if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 				{
 					break;
 				}

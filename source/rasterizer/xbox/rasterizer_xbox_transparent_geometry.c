@@ -173,8 +173,8 @@ symbols in this file:
 #include "rasterizer/xbox/shader_transparent_chicago_preprocessor.h"
 
 #include "needler_lighting.h" /* port: port/linux/game/needler_lighting.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/common/modes/stubbs/game/stubbs_looks.c */
 
 /* ---------- constants */
 

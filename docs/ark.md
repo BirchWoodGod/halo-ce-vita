@@ -1,26 +1,37 @@
-# Project Ark (the `--ark` test build)
+# Project Ark
 
-Halo 2 and Halo 3 as they ship, in the 64-bit Windows, Mac and Linux builds
-and the Android app, are on [halo2.md](halo2.md). This page is about the older test build only.
+Project Ark is the name for Chupathingy's Halo 2 and Halo 3 compat layers.
+The code started as BirchWoodGod's and is relicensed to this project's license
+([permissions.md](permissions.md)). It lives in `port/linux/game/halo2` and
+`port/linux/game/halo2_mode.c`. It is built with `configure.py --halo2`: the
+64-bit desktop builds, the Android app and the Halo 2 server.
+[halo2.md](halo2.md) covers playing it.
 
-Project Ark is an early mode. Project Ark (Halo 2) plays Halo 2's maps from
-the player's own copy of Halo: The Master Chief Collection on this engine
-(`port/linux/game/ark_mode.c`, `port/linux/game/ark`). It is built only with
-`configure.py --ark` (the 32-bit Linux desktop build) and is not playable
-yet. Its code is BirchWoodGod's, relicensed to this project's license
-([permissions.md](permissions.md)).
+## The old test build
 
-Project Ark (Halo 3), the `halo3` id, finds the player's own Halo 3 maps
-(the Xbox 360 disc's or MCC's) but loads nothing of them yet: what is in, how
-to try it, and where its Halo 3 knowledge comes from:
-[ark-halo3.md](ark-halo3.md).
+Until 0.9.4 there was a second copy: the `--ark` test build of the 32-bit Linux
+game (`port/linux/game/ark`, `port/linux/game/ark_mode.c`,
+`port/linux/src/ark_files.c`). It came from a later snapshot of
+project-ark-dev than `halo2/` did. No release, CI job or console used it, and it
+was never playable, so it has been retired. `halo2/` is the one line. The parts
+of the old build still worth having moved into `halo2/`:
+
+- **The per-tick state trace** is `port/linux/game/halo2/h2_state_trace.c`
+  (`HALO_STATE_TRACE=<file>`, off by default). Compare two runs with
+  `python3 tools/state_trace_diff.py before.csv after.csv`.
+- **The Halo 3 map check** is `port/linux/game/halo2/h3_cache_check.c`. With
+  `HALO_H3_CACHE_CHECK=1` and Halo 3 mode on, it logs one line per map in the
+  Halo 3 folder: its kind, its tags, its scenario, and how many of a few tag
+  groups it holds. It is off by default.
+- **The worker threads' start under a lock**
+  (`port/linux/game/halo2/mt_pool.c`, `tools/test_worker_pool_start.py`).
+
+A `maps_ark` folder from the old build is left where it is.
 
 ## Where its Halo 2 knowledge comes from
 
 No Halo 2 file ships, and none is copied or written: the maps, bitmaps and
-sounds are read at run time from the player's own copy. The mode looks in a
-`maps_ark` folder in the data root first (a copy of, or a link to, MCC's
-Halo 2 maps folder), then in MCC's install in your Steam library.
+sounds are read at run time from the player's own copy.
 
 What the code knows of Halo 2 comes from:
 
@@ -43,3 +54,16 @@ binary, shader text or other data of Microsoft's is copied into the code.
 A few behaviors (Halo 2's bloom, some cinematic and script effects, an
 object's random constant and one medal) were matched to MCC's by watching
 it play.
+
+## Where its Halo 3 map reading comes from
+
+- **The player's own maps.** Every count and offset is checked against the
+  file.
+- **Public data-format maps.** Assembly's public Halo 3 plugin layouts (field
+  offsets and sizes) say where a tag's fields are. They are checked against the
+  maps. `tools/h3_x360_tables.py` writes `port/linux/game/halo2/h3_x360_tags.inc`
+  from them ([permissions.md](permissions.md) lists it).
+- **Xenia's description of the 360's tiled textures**: one function,
+  `tiled_offset` in `port/linux/game/halo2/h3_x360.c`, restates Xenia's
+  `GetTiledOffset2D` under its BSD-3-Clause license
+  (`LICENSES/BSD-3-Clause-Xenia.txt`).

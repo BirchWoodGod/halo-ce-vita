@@ -142,6 +142,9 @@ int main(void)
 		struct social_friend with = parsed.friends[index];
 
 		with.title = 0;
+		/* (and what they're doing, the lobby: read since) */
+		memset(with.activity, 0, sizeof(with.activity));
+		memset(with.lobby, 0, sizeof(with.lobby));
 		CHECK(!memcmp(&with, &old.friends[index], sizeof(with)), "the rest of a friend's row as before");
 	}
 
@@ -259,7 +262,7 @@ int main(void)
 }
 """
 
-SOURCES = [SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_titles.c",
+SOURCES = [SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_presence.c", SERVICES / "delta_titles.c",
            SERVICES / "delta_identity.c", SRC / "social.c", SRC / "discord_activity.c", SRC / "delta_profile.c"]
 
 
@@ -297,7 +300,7 @@ def test_halo2_friends_join_through_the_invite_join():
 
 
 def test_halo1_guide_names_titles_and_joins_its_own():
-    guide = (GAME / "guide.c").read_text(encoding="utf-8")
+    guide = (ROOT / "port" / "common" / "ui" / "game" / "guide.c").read_text(encoding="utf-8")
     assert "social_friend_status(" not in guide
     assert guide.count("social_friend_status_in(buddy, title_current()") == 2
     options = guide[guide.index("static short item_options("):guide.index("case _item_invite:", guide.index("static short item_options("))]

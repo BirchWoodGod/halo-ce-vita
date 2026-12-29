@@ -1,7 +1,7 @@
 /*
 GAMESPY_HARNESS.C
 
-port/linux/host/gamespy_listing.c alone, for tools/test_gamespy_listing.py:
+port/common/server/host/gamespy_listing.c alone, for tools/test_gamespy_listing.py:
 the listing started on a port with a list of masters, given a made-up
 server's state, until its standard input ends (then stopped, which sends
 the masters the last heartbeat). Its notices go to standard output.

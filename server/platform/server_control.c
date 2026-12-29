@@ -4,7 +4,7 @@ SERVER_CONTROL.C
 The dedicated server's console and control API (server/docs/admin.md): a
 thread of their own reads commands typed on the server's standard input
 and the API's HTTP requests, and queues them for the game's main thread,
-which runs them (port/linux/host/server_commands.c, each frame) and hands back
+which runs them (port/common/server/host/server_commands.c, each frame) and hands back
 their output. Nothing here touches the game: it is built with the host's
 ABI, and what crosses to the game's units is plain types.
 
@@ -123,9 +123,6 @@ enum
 	/* the control panel's accounts and invitations, at most */
 	MAXIMUM_ACCOUNTS = 64,
 	MAXIMUM_INVITES = 32,
-	/* the first owner's setup code is good this long (a new one each start
-	while there is no owner, or sv_account_setup) */
-	SETUP_SECONDS = 24 * 60 * 60,
 	/* the audit file's last lines a request hands out, at most */
 	AUDIT_LINES = 200,
 };
@@ -166,9 +163,11 @@ the server runs as alone */
 starts, taken out as the server stops or when the panel is off */
 #define LISTEN_FILE "control_listen.txt"
 #define ACCOUNTS_FILE "control_accounts.txt"
-/* the key the accounts' second factors are sealed with in ACCOUNTS_FILE: in
-the data folder, or where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a
-secrets mount, say, kept out of the data folder's backups) */
+/* the key the accounts' second factors are sealed with in ACCOUNTS_FILE,
+where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a secrets mount, say, kept
+out of the data folder's backups). With none set there is no key and no
+sealing: a key beside the file it seals keeps nobody out who can read the
+one. This name in the data folder is an older server's key, still read */
 #define TOTP_KEY_FILE "control_totp.key"
 /* the setup code, for an owner who cannot see the console (a container's
 volume, a service): written while there is no owner, deleted once there is */
@@ -309,11 +308,11 @@ static struct
 	/* the second factors' key could not be read where one must be
 	(load_totp_key): changes refuse */
 	int totp_key_missing;
-	/* the first owner's setup code (while there is no owner): its hash, and
-	until when it is good */
+	/* the first owner's setup code (while there is no owner): its hash. It
+	is good until the account is made (a new one each start, or
+	sv_account_setup): whoever can read it can read the token beside it */
 	int setup_active;
 	uint8_t setup_hash[32];
-	int64_t setup_expires;
 	/* the server started without a playlist for this setup
 	(server_control_setup_mode), and whether it still waits to host: until
 	the first owner finishes it (POST /v1/setup/start, sv_setup_start) */
@@ -884,13 +883,14 @@ static int accounts_have_sealed(void)
 	return found;
 }
 
-/* the key the second factors are sealed with (TOTP_KEY_FILE): read, or
-made (random, readable by the server's user only) where there is none;
-1, else 0 (they are kept in clear, as before). None is made where the
-key's file was set (HALO_DEDICATED_CONTROL_TOTP_KEY_FILE), or the accounts
-file has secrets sealed already: a key missing there is a mount or a
-backup gone, and a new one opens nothing. Then account changes refuse
-(panel.totp_key_missing) until it is back */
+/* the key the second factors are sealed with: read where
+HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (the host's own, made by them),
+or an older server's in the data folder (TOTP_KEY_FILE); 1, else 0 (no key
+file set: they are kept in the accounts file as they are, which is as
+private as a key beside it would be). None is ever made: a key missing
+where one was set, or where the accounts file has secrets sealed already,
+is a mount or a backup gone, and a new one opens nothing. Then account
+changes refuse (panel.totp_key_missing) until it is back */
 static int load_totp_key(void)
 {
 	const char *setting = getenv("HALO_DEDICATED_CONTROL_TOTP_KEY_FILE");
@@ -932,24 +932,6 @@ static int load_totp_key(void)
 			"No new key is made: put the key back and restart. Accounts with a second factor are left out, and "
 			"account changes refuse until then", path, strerror(errno));
 	}
-	else if (random_bytes(key, sizeof(key)))
-	{
-		int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-
-		control_hex_text(key, sizeof(key), text);
-		ok = fd >= 0 && write(fd, text, 2 * CONTROL_TOTP_KEY_BYTES) == 2 * CONTROL_TOTP_KEY_BYTES &&
-			write(fd, "\n", 1) == 1 && !fsync(fd);
-		if (fd >= 0)
-			close(fd);
-		if (ok)
-			notice("made %s, the key the control panel's second factors are sealed with: back it up with %s",
-				path, ACCOUNTS_FILE);
-		else
-		{
-			unlink(path);
-			notice("cannot write %s: second factors are kept in clear", path);
-		}
-	}
 	control_account_totp_key(ok ? key : NULL);
 	crypto_wipe(key, sizeof(key));
 	crypto_wipe(text, sizeof(text));
@@ -962,6 +944,8 @@ static void load_accounts(void)
 	char line[CONTROL_ACCOUNT_LINE + 2];
 	FILE *file;
 	struct stat information;
+	char recovery_id[CONTROL_ID_LENGTH + 1];
+	uint8_t recovery[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_HASH_BYTES];
 	int line_number = 0;
 	int clear = 0;
 	int sealing;
@@ -998,6 +982,18 @@ static void load_accounts(void)
 			panel.invite_count++;
 		else if (control_require_2fa_parse(line, &value))
 			panel.require_2fa = value;
+		else if (control_recovery_parse(line, recovery_id, recovery, &value))
+		{
+			/* (an account's recovery codes: the line after its own. One for
+			no account here is dropped at the next write) */
+			int account = account_with_id(recovery_id);
+
+			if (account >= 0)
+			{
+				memcpy(panel.accounts[account].recovery, recovery, sizeof(recovery));
+				panel.accounts[account].recovery_count = value;
+			}
+		}
 		else
 		{
 			panel.skipped++;
@@ -1061,12 +1057,14 @@ static int write_accounts(char *problem, size_t problem_size)
 	}
 	fprintf(out,
 		"# The ChupathingyCE Dedicated Server's control panel accounts (server/docs/moderation.md).\n"
-		"# Passwords are kept as Argon2id hashes; second factors' secrets are sealed with the key in\n"
-		"# " TOTP_KEY_FILE " (where there is one). Keep this file private, and back it up with that key.\n"
+		"# Passwords are kept as Argon2id hashes. Keep this file private: it holds the second factors'\n"
+		"# secrets (sealed, where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE names a key: back that key up too).\n"
 		"v1 require_2fa %d\n", panel.require_2fa ? 1 : 0);
 	for (index = 0; index < panel.count; index++)
 	{
 		if (control_account_line(&panel.accounts[index], line, sizeof(line)) > 0)
+			fprintf(out, "%s\n", line);
+		if (panel.accounts[index].has_totp && control_recovery_line(&panel.accounts[index], line, sizeof(line)) > 0)
 			fprintf(out, "%s\n", line);
 	}
 	for (index = 0; index < panel.invite_count; index++)
@@ -1144,7 +1142,6 @@ static void make_setup_code(void)
 	control_code_text("set_", bytes, code, sizeof(code));
 	crypto_wipe(bytes, sizeof(bytes));
 	control_code_hash(code, panel.setup_hash);
-	panel.setup_expires = (int64_t)time(NULL) + SETUP_SECONDS;
 	panel.setup_active = 1;
 	/* (on the console only: never in debug.txt, nor the log the API hands
 	out) */
@@ -1153,11 +1150,20 @@ static void make_setup_code(void)
 		"\n"
 		"    %s://%s/#setup=%s\n"
 		"\n"
-		"(through your SSH tunnel, or at the server's address) and make the owner's account\n"
-		"with this one-time code. It is good for 24 hours, and until the account is made;\n"
-		"sv_account_setup on this console makes a new one. The code is also in\n"
-		"%s in the data folder, until the account is made.\n"
+		"and make the owner's account: a name and a password. The link works once, until\n"
+		"the account is made, and is also in %s in the data folder.\n"
 		"\n", control.tls ? "https" : "http", control.listen_setting, code, SETUP_CODE_FILE);
+	if (control.listener_loopback)
+	{
+		/* (a server with no display: the one command its host needs) */
+		const char *port = strrchr(control.listen_setting, ':');
+
+		printf("The server is on another machine? Run this on your own computer first, and leave\n"
+			"it running while you use the panel (put your login and the server's address in):\n"
+			"\n"
+			"    ssh -N -L %s:127.0.0.1:%s you@your-server\n"
+			"\n", port ? port + 1 : "8080", port ? port + 1 : "8080");
+	}
 	if (control.tls)
 	{
 		printf("The panel's certificate is the server's own. Check that your browser shows this\n"
@@ -1757,8 +1763,10 @@ static int start_listener(const char *setting)
 			"control API is off");
 		return 0;
 	}
-	/* HTTPS beyond the machine (HALO_DEDICATED_CONTROL_TLS: auto, the
-	default; on, always; off, never, which a public address refuses) */
+	/* HALO_DEDICATED_CONTROL_TLS: auto, the default (HTTPS on a public
+	address and on every address, plain HTTP on this machine and on a
+	private address: a LAN's, Tailscale's); on, always; off, never, which a
+	public address refuses */
 	if (tls_setting && tls_setting[0] && truthy(tls_setting))
 		tls = 1;
 	else if (tls_setting && tls_setting[0] && falsy(tls_setting))
@@ -1772,7 +1780,7 @@ static int start_listener(const char *setting)
 		}
 	}
 	else
-		tls = !loopback;
+		tls = !loopback && !address_private(&address);
 	if (tls)
 	{
 		char problem[256];
@@ -1848,9 +1856,8 @@ static int start_listener(const char *setting)
 	}
 	else if (!loopback)
 	{
-		notice("WARNING: the control API and web admin page listen beyond this machine (%s) as plain HTTP "
-			"(HALO_DEDICATED_CONTROL_TLS=off): only on a private network such as Tailscale, or behind a TLS reverse "
-			"proxy", setting);
+		notice("the control API and web admin page listen on %s as plain HTTP, for this private network alone (a "
+			"LAN, Tailscale, or behind a TLS reverse proxy). HALO_DEDICATED_CONTROL_TLS=on makes it HTTPS", setting);
 	}
 	return 1;
 }
@@ -2330,7 +2337,8 @@ static void session_body(struct json_body *body, const struct control_web_sessio
 	{
 		const struct control_account *account = &panel.accounts[auth->account];
 
-		json_printf(body, ", \"totp\": %s, \"require_2fa\": %s, \"key\": ", account->has_totp ? "true" : "false",
+		json_printf(body, ", \"totp\": %s, \"recovery_codes\": %d, \"require_2fa\": %s, \"key\": ",
+			account->has_totp ? "true" : "false", account->has_totp ? account->recovery_count : 0,
 			panel.require_2fa ? "true" : "false");
 		if (account->has_key)
 		{
@@ -2391,7 +2399,7 @@ static void handle_login(struct connection *connection, struct control_request *
 	char token[CONTROL_MAXIMUM_TOKEN];
 	char user[CONTROL_ACCOUNT_NAME_SIZE + 8];
 	char password[CONTROL_PASSWORD_MAXIMUM + 2];
-	char code[16];
+	char code[CONTROL_RECOVERY_TEXT + 10];
 	char *outs[] = { token, user, password, code };
 	const size_t sizes[] = { sizeof(token), sizeof(user), sizeof(password), sizeof(code) };
 	char address[64];
@@ -2501,6 +2509,8 @@ static void handle_login(struct connection *connection, struct control_request *
 	}
 	if (panel.accounts[index].has_totp)
 	{
+		int second;
+
 		if (!code[0])
 		{
 			struct json_body body;
@@ -2510,8 +2520,19 @@ static void handle_login(struct connection *connection, struct control_request *
 			respond_json(connection, 401, &body, NULL);
 			return;
 		}
-		if (!control_totp_check(panel.accounts[index].totp_secret, code, (int64_t)time(NULL),
-			&panel.accounts[index].totp_last_step))
+		/* (the app's code, or one of the account's recovery codes, spent by
+		this) */
+		second = control_totp_check(panel.accounts[index].totp_secret, code, (int64_t)time(NULL),
+			&panel.accounts[index].totp_last_step);
+		if (!second && control_recovery_take(&panel.accounts[index], code))
+		{
+			second = 1;
+			notice("a web login with a recovery code: %s, from %s (%d left)", panel.accounts[index].name, address,
+				panel.accounts[index].recovery_count);
+			server_audit("web", panel.accounts[index].name, panel.accounts[index].role, "recovery_code", NULL, NULL, 1,
+				NULL);
+		}
+		if (!second)
 		{
 			control_limiter_failed(&control.limiter, connection->tag, now);
 			control_backoff_failed(&panel.backoff[index], connection->tag, now);
@@ -2527,7 +2548,8 @@ static void handle_login(struct connection *connection, struct control_request *
 			}
 			return;
 		}
-		/* (the step a code was taken at: kept, so it is not taken again) */
+		/* (the step a code was taken at, or the recovery code spent: kept, so
+		it is not taken again) */
 		{
 			char problem[256];
 
@@ -2586,7 +2608,7 @@ static void handle_setup(struct connection *connection, struct control_request *
 		return;
 	}
 	control_code_hash(code, hash);
-	if (owner_count() || !panel.setup_active || panel.setup_expires <= (int64_t)time(NULL) ||
+	if (owner_count() || !panel.setup_active ||
 		!control_code_valid("set_", code) || crypto_verify32(hash, panel.setup_hash))
 	{
 		char address[64];
@@ -2596,7 +2618,7 @@ static void handle_setup(struct connection *connection, struct control_request *
 		address_text(connection->address, address, sizeof(address));
 		notice("a wrong or spent setup code, from %s", address);
 		respond_error(connection, 403, owner_count() ? "the server has an owner already" :
-			"the setup code is not right, or has run out (sv_account_setup on the console makes a new one)", NULL);
+			"the setup code is not right (the newest is in control_setup_code.txt in the data folder)", NULL);
 		return;
 	}
 	if (!add_account(user, CONTROL_ROLE_OWNER, password, problem, sizeof(problem)))
@@ -2611,7 +2633,7 @@ static void handle_setup(struct connection *connection, struct control_request *
 	forget_setup_code_file();
 	notice("the control panel's owner account was made: %s", user);
 	server_audit("web", user, CONTROL_ROLE_OWNER, "setup", user, NULL, 1, NULL);
-	respond_ok(connection, "the owner's account is made: log in with it, and set up a second factor");
+	respond_ok(connection, "the owner's account is made: log in with it");
 }
 
 /* POST /v1/invite {"code", "user", "password"}: an account from an
@@ -2686,6 +2708,7 @@ static void handle_invite(struct connection *connection, struct control_request 
 		crypto_wipe(password, sizeof(password));
 		panel.accounts[account].has_totp = 0;
 		crypto_wipe(panel.accounts[account].totp_secret, sizeof(panel.accounts[account].totp_secret));
+		panel.accounts[account].recovery_count = 0;
 		remove_invite(index);
 		if (!write_accounts(problem, sizeof(problem)))
 		{
@@ -3063,6 +3086,8 @@ static void handle_account(struct connection *connection, struct control_request
 		char code[16];
 		char *outs[] = { code };
 		const size_t sizes[] = { sizeof(code) };
+		uint8_t recovery_random[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_BYTES];
+		char recovery_codes[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_TEXT + 1];
 		int64_t step = 0;
 
 		if (!body_fields(connection, request, names, outs, sizes, 1, 0))
@@ -3080,26 +3105,48 @@ static void handle_account(struct connection *connection, struct control_request
 			respond_error(connection, 400, "the code is not right: check the app's time, or begin again", NULL);
 			return;
 		}
+		if (!random_bytes(recovery_random, sizeof(recovery_random)))
+		{
+			respond_error(connection, 503, "no random bytes", NULL);
+			return;
+		}
 		memcpy(account->totp_secret, session->totp_secret, sizeof(account->totp_secret));
 		account->totp_last_step = step;
 		account->has_totp = 1;
+		control_recovery_make(account, recovery_random, recovery_codes);
+		crypto_wipe(recovery_random, sizeof(recovery_random));
 		if (!write_accounts(problem, sizeof(problem)))
 		{
 			account->has_totp = 0;
+			account->recovery_count = 0;
+			crypto_wipe(recovery_codes, sizeof(recovery_codes));
 			respond_error(connection, 500, problem, NULL);
 			return;
 		}
 		session->totp_pending = 0;
 		crypto_wipe(session->totp_secret, sizeof(session->totp_secret));
 		server_audit("web", account->name, account->role, "totp_enable", account->name, NULL, 1, NULL);
-		respond_ok(connection, "your second factor is on: logins ask for a code from now");
+		/* (the recovery codes: shown this once) */
+		{
+			struct json_body body;
+			int index;
+
+			json_begin(&body);
+			json_printf(&body, "{\"ok\": true, \"message\": \"your second factor is on: logins ask for a code from "
+				"now\", \"recovery_codes\": [");
+			for (index = 0; index < CONTROL_RECOVERY_CODES; index++)
+				json_printf(&body, "%s\"%s\"", index ? ", " : "", recovery_codes[index]);
+			json_printf(&body, "]}");
+			crypto_wipe(recovery_codes, sizeof(recovery_codes));
+			respond_json(connection, 200, &body, NULL);
+		}
 		return;
 	}
 	if (!strcmp(path, "/totp/disable"))
 	{
 		static const char *const names[] = { "password", "code" };
 		char password[CONTROL_PASSWORD_MAXIMUM + 2];
-		char code[16];
+		char code[CONTROL_RECOVERY_TEXT + 10];
 		char *outs[] = { password, code };
 		const size_t sizes[] = { sizeof(password), sizeof(code) };
 		int right;
@@ -3117,8 +3164,10 @@ static void handle_account(struct connection *connection, struct control_request
 			crypto_wipe(password, sizeof(password));
 			return;
 		}
+		/* (the app's code, or a recovery code: a lost phone's way out) */
 		right = control_account_check(account, password) > 0 && account->has_totp &&
-			control_totp_check(account->totp_secret, code, (int64_t)time(NULL), &account->totp_last_step);
+			(control_totp_check(account->totp_secret, code, (int64_t)time(NULL), &account->totp_last_step) ||
+			control_recovery_take(account, code));
 		crypto_wipe(password, sizeof(password));
 		if (!right)
 		{
@@ -3128,6 +3177,8 @@ static void handle_account(struct connection *connection, struct control_request
 		}
 		account->has_totp = 0;
 		crypto_wipe(account->totp_secret, sizeof(account->totp_secret));
+		account->recovery_count = 0;
+		crypto_wipe(account->recovery, sizeof(account->recovery));
 		if (!write_accounts(problem, sizeof(problem)))
 		{
 			respond_error(connection, 500, problem, NULL);
@@ -3771,6 +3822,17 @@ static void handle_request(struct connection *connection, struct control_request
 		/* (the permission checked here, and again by the main thread, which
 		has the last word) */
 		needed = control_command_permission(command, &changes);
+		if (needed == CONTROL_PERMISSION_CONSOLE)
+		{
+			/* (no role has it: said plainly, with where the command does
+			work, in place of "your role does not allow this") */
+			char problem[256];
+
+			snprintf(problem, sizeof(problem), "%.*s works on the server's console only, where it runs (a container's: "
+				"docker attach). The control panel's People tab manages accounts", (int)strcspn(command, " "), command);
+			respond_error(connection, 403, problem, NULL);
+			return;
+		}
 		if (needed && !require(connection, &auth, needed))
 			return;
 		if (query && (changes || !needed))
@@ -4732,6 +4794,17 @@ static void print_reach(int panel_wanted)
 		printf("  Control panel  did not start (the log says why).\n");
 	else
 		printf("  Control panel  off (HALO_DEDICATED_CONTROL=8080 turns it on).\n");
+	/* where a host's own files are: what to play is the first thing one
+	looks for, and none of it is in the save folder */
+	printf("\n"
+		"Where things live, in the data folder:\n"
+		"  Playlists      playlists/ (the server's own) and admin/playlists/ (yours). sv_playlists lists them.\n"
+		"  Game types     admin/gametypes/<name>.toml: custom game types, each built on slayer, ctf or another\n"
+		"                 built-in, and named in a playlist like one. sv_gametypes lists them, and\n"
+		"                 sv_gametype_new <name> <base> makes one. A game type made in the game can be\n"
+		"                 copied in from the player's save folder (gametypes/<name>.toml).\n"
+		"  Settings       admin/settings.toml (sv_set), under the server's environment.\n"
+		"  Help           help lists the commands by task: help playlists, help gametypes.\n");
 	printf("\n");
 	fflush(stdout);
 }
@@ -5154,6 +5227,7 @@ int server_control_cmd(const char *line)
 	const char *root = platform_data_root() && platform_data_root()[0] ? platform_data_root() : ".";
 	const char *body;
 	int status = 0;
+	int setup_start;
 	int length;
 	int fd;
 	FILE *file;
@@ -5208,6 +5282,11 @@ int server_control_cmd(const char *line)
 		fprintf(stderr, "chupathingyce-server cmd: the command is too long\n");
 		return 2;
 	}
+	/* (sv_setup_start: the first-run setup ended with no browser, by the
+	API's own request for it, which the kept token may make) */
+	while (*line == ' ')
+		line++;
+	setup_start = !strcmp(line, "sv_setup_start");
 	host_sockets_start();
 	fd = host_socket(address.ss_family, SOCK_STREAM, 0);
 	if (fd < 0 || connect(fd, (struct sockaddr *)&address, address_length))
@@ -5220,15 +5299,30 @@ int server_control_cmd(const char *line)
 			host_socket_close(fd);
 		return 1;
 	}
-	length = snprintf(request, sizeof(request),
-		"POST /v1/command HTTP/1.1\r\n"
-		"Host: %s\r\n"
-		"Authorization: Bearer %s\r\n"
-		"Content-Type: application/json\r\n"
-		"Content-Length: %d\r\n"
-		"Connection: close\r\n"
-		"\r\n"
-		"{\"command\": %s}", where, token, (int)strlen(command) + 13, command);
+	if (setup_start)
+	{
+		length = snprintf(request, sizeof(request),
+			"POST /v1/setup/start HTTP/1.1\r\n"
+			"Host: %s\r\n"
+			"Authorization: Bearer %s\r\n"
+			"Content-Type: application/json\r\n"
+			"Content-Length: 2\r\n"
+			"Connection: close\r\n"
+			"\r\n"
+			"{}", where, token);
+	}
+	else
+	{
+		length = snprintf(request, sizeof(request),
+			"POST /v1/command HTTP/1.1\r\n"
+			"Host: %s\r\n"
+			"Authorization: Bearer %s\r\n"
+			"Content-Type: application/json\r\n"
+			"Content-Length: %d\r\n"
+			"Connection: close\r\n"
+			"\r\n"
+			"{\"command\": %s}", where, token, (int)strlen(command) + 13, command);
+	}
 	crypto_wipe(token, sizeof(token));
 	{
 		int sent = 0;
@@ -5292,6 +5386,11 @@ int server_control_cmd(const char *line)
 			fputs(output, stdout);
 			if (output[0] && output[strlen(output) - 1] != '\n')
 				fputc('\n', stdout);
+		}
+		else if (output && setup_start && status == 200 && json_field_text(body, "message", output, size))
+		{
+			printf("%s\n", output);
+			ok = 1;
 		}
 		else if (output && json_field_text(body, "error", output, size))
 		{

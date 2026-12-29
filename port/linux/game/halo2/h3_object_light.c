@@ -102,12 +102,24 @@ static boolean dominant_direction(float const terms[][3], float d[3])
 	return TRUE;
 }
 
+#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+static float env_value_of(char const *value, float fallback)
+{
+	return value && *value ? (float)atof(value) : fallback;
+}
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define env_value(name, fallback) env_value_of(HALO_ENV_TICK("" name), (fallback))
+#else
 static float env_value(char const *name, float fallback)
 {
 	char const *value = getenv(name);
 
 	return value && *value ? (float)atof(value) : fallback;
 }
+#endif
 
 /* the directions an object's light is fitted at: its dominant light's d, behind it, and side, two square to it and to
 each other */
@@ -176,6 +188,8 @@ static void fit_lights(float const drawn[6][3], float const d[3], float most, st
 #include "tag_files/tag_groups.h"
 #include "game/players.h"
 #include "game/game_engine.h"
+#include "game/game_allegiance.h"
+#include "h3_frame.h"
 
 struct probe
 {
@@ -922,7 +936,70 @@ static boolean ground_light(float sh[4][3], float const intensity[3], float cons
 	return TRUE;
 }
 
+static boolean h3_object_light_own(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
+	float u, float v, float const ground[3]);
+
+/* (Halo 3: ODST's VISR: what the vision mode marks by its classes - an enemy, an ally, an item - in that class's
+color. ODST draws each class's outline from its stencil marks over the finished frame; this engine writes no such
+marks, so here the class's color is the object's own light (its ambient) while VISR is on: an enemy lit red, an
+ally green, a weapon blue, standing out of the environment's yellow outlines. Its strength HALO_ODST_VISR_MARK
+(0.6 of the class's color, its brightest part 1), a STAND-IN fitted by eye. The classes as the vision mode tag
+orders them, read from their colors (Tayari Plaza's): 0 items (blue), 1 allies (green), 2 enemies (red), 3 the
+environment (yellow), 4 the rest, left alone.
+The dead are not marked. HALO_ODST_VISR_MARK=0: none) */
+static int visr_class_of(long object_index)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	long player = local_player_get_player_index(0);
+	struct player_datum *p = player != NONE ? player_get(player) : NULL;
+	struct object_datum *own = p && p->unit_index != NONE ? object_try_and_get(p->unit_index) : NULL;
+
+	if (!object || object_index == (p ? p->unit_index : NONE))
+		return -1;
+	switch (object->object.type)
+	{
+		case _object_type_biped:
+		case _object_type_vehicle:
+			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || !own)
+				return -1;
+			/* (an empty vehicle: an item's) */
+			if (object->object.type == _object_type_vehicle && object->object.owner_team_index == NONE)
+				return 0;
+			if (game_team_is_enemy(own->object.owner_team_index, object->object.owner_team_index))
+				return 2;
+			return 1;
+		case _object_type_weapon:
+		case _object_type_equipment:
+			return object->object.parent_object_index == NONE ? 0 : -1;
+		default:
+			return -1;
+	}
+}
+
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
+	float u, float v, float const ground[3])
+{
+	boolean lit = h3_object_light_own(object_index, lighting, sampled, lightmap_bitmap, u, v, ground);
+	static float mark = -1.0f;
+	float color[3];
+	int cls;
+
+	if (mark < 0.0f)
+		mark = env_value("HALO_ODST_VISR_MARK", 0.6f);
+	if (mark > 0.0f && h3_frame_visr_on() && (cls = visr_class_of(object_index)) >= 0 && h3_frame_visr_class(cls, color))
+	{
+		float most = color[0] > color[1] ? (color[0] > color[2] ? color[0] : color[2]) : (color[1] > color[2] ? color[1] : color[2]);
+		int k;
+
+		if (most > 0.0f)
+			for (k = 0; k < 3; k++)
+				lighting->ambient_color.n[k] += mark * color[k] / most;
+		lit = TRUE;
+	}
+	return lit;
+}
+
+static boolean h3_object_light_own(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v, float const ground[3])
 {
 	static int on = -1, log_on, test_on;

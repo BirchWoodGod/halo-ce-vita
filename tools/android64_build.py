@@ -5,27 +5,24 @@ native AArch64 code (LP64) for Android with the NDK's clang and bionic, as
 the other 64-bit builds compile them (tools/lp64_build.py: HALO_64BIT and
 the `long` rewrite), and linked into libmain.so, the library SDL3's
 SDLActivity loads and whose SDL_main it calls. SDL3 and OpenGL ES 3 are
-called directly: there is no guest image, loader or import table, so the
-game's memory is not tied to the low 4 GB of the process, where ART's heap
-lives (port/android/README.md).
+called directly, and the game's memory is not tied to the low 4 GB of the
+process, where ART's heap lives (port/android/README.md).
 
 HALO_ANDROID selects what the Android port does differently from the
 desktop (OpenGL ES, touch controls, the app's storage); HALO_64BIT, the
-64-bit code paths. port/android/native64 holds what the guest build's host
-library did for it: the entry point, logging, the storage paths
-(android64_main.c); port/android/host/host_gl.c (OpenGL ES's helpers) and
-host_touch.c (the touch controls' state) are shared with it.
+64-bit code paths. port/android/native64 holds the entry point, logging and
+the storage paths (android64_main.c); port/android/host has OpenGL ES's
+helpers (host_gl.c), the touch controls' state (host_touch.c) and the Vulkan
+renderer's backend (host_vk*.c).
 
 The Xbox address space is wherever the process has 4 GB free
 (source/cseries/xbox_address.h, port/linux/src/xbox_memory.c), not at a
-fixed address: on some devices ART's heaps hold the guest build's fixed
-window at 0x80000000.
+fixed address: on some devices ART's heaps hold 0x80000000.
 
-The result, build/android64/jniLibs/arm64-v8a (libmain.so and the Android
-build's libSDL3.so) and build/android64/assets, is packaged by the app's
-Gradle module with -Pnative64 (``ninja android64_apk``;
-port/android/app/build.gradle): the same app, ID and key as the guest
-build's, built side by side with it.
+The result, build/android64/jniLibs/arm64-v8a (libmain.so and SDL3's
+libSDL3.so) and build/android64/assets, is packaged by the app's Gradle
+module (``ninja android64_apk``;
+port/android/app/build.gradle).
 """
 
 from pathlib import Path
@@ -33,6 +30,7 @@ from typing import Any, List
 
 from .android_build import (
     ANDROID_API,
+    ANDROID_SDL,
     GLSLANG_DIR,
     GLSLANG_TAG,
     SDL_DIR,
@@ -40,6 +38,7 @@ from .android_build import (
     fetch_third_party,
     fetch_vulkan_third_party,
     ndk_toolchain,
+    sdl3_rules,
     vulkan_rules,
 )
 from .bgfx_build import BgfxTarget, bgfx_available, bgfx_build, bgfx_include_flags
@@ -61,8 +60,6 @@ from .third_party_notices import ninja_build as ninja_notices
 PORT_DIR = Path("port/android")
 NATIVE_DIR = PORT_DIR / "native64"
 ANDROID64_TARGET = f"--target=aarch64-linux-android{ANDROID_API}"
-# the Android build's SDL3 (tools/android_build.py), an arm64-v8a library
-ANDROID_SDL = Path("build/android/sdl3-build/libSDL3.so")
 
 # bionic has no strict-ISO mode the game's headers could rely on; what the
 # game needs is declared, which -Werror=implicit-function-declaration checks
@@ -105,8 +102,8 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         return
     validation = bool(getattr(sln, "android_vulkan_validation", False))
     try:
-        # (SDL3, built by the Android build's rules; the Vulkan renderer's
-        # glslang and libadrenotools)
+        # (SDL3, built by sdl3_rules below; the Vulkan renderer's glslang
+        # and libadrenotools)
         fetch_third_party()
         fetch_vulkan_third_party(validation)
     except Exception as error:  # noqa: BLE001 - reported, the build left out
@@ -119,6 +116,7 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     cc = toolchain / "bin" / "clang"
 
     n.comment("Native 64-bit Android build (ninja android64); see port/android/README.md")
+    sdl3_rules(n, ndk)
     lp64 = Lp64Build(n, sln, "android64", _quote(cc))
     target_flags = [
         ANDROID64_TARGET,
@@ -155,7 +153,7 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     host = Lp64Host(
         name="android64",
         # Halo PC maps compressed with Chimera's chimera-compress (zstd), as
-        # the desktop builds read them (port/linux/src/map_compressed.c, #2080)
+        # the desktop builds read them (port/common/content/host/map_compressed.c, #2080)
         compressed_maps=True,
         target_flags=target_flags,
         game_flags=ANDROID64_GAME_FLAGS,
@@ -178,8 +176,7 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         halo2=getattr(sln, "halo2", False),
         excluded=set(lp64_excluded()),
         # the app's entry point and services (port/android/native64), and the
-        # OpenGL ES helpers and touch controls shared with the guest build's
-        # host library
+        # OpenGL ES helpers and touch controls (port/android/host)
         host_sources=[*modules.units("android64"), modules.find("host_gl.c"),
                       modules.find("host_touch.c"),
                       # the Vulkan renderer's backend
@@ -213,7 +210,7 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
                 # the library's own definitions first, as an executable's are
                 # (the game's names that bionic or SDL3 also define)
                 "-Wl,-Bsymbolic",
-                # 16 KB pages (Android 15 and later), as the guest build's
+                # 16 KB pages (Android 15 and later)
                 "-Wl,-z,max-page-size=16384",
                 "-Wl,--no-undefined",
                 # (the C++ runtime only for bgfx and Jolt, linked in: the
@@ -244,11 +241,11 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     n.build(outputs="android64", rule="phony",
             inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
 
-    # the app (port/android/app with -Pnative64, into its build-native64)
+    # the app (port/android/app, into its build-native64)
     apk = PORT_DIR / "app" / "build-native64" / "outputs" / "apk" / "debug" / "app-debug.apk"
     n.rule(
         name="android64_gradle",
-        command=(f"cd {PORT_DIR} && ./gradlew --console=plain -q -Pnative64 assembleDebug && "
+        command=(f"cd {PORT_DIR} && ./gradlew --console=plain -q assembleDebug && "
                  "touch app/build-native64/outputs/apk/debug/app-debug.apk"),
         description="ANDROID64 GRADLE $out",
         pool="console",

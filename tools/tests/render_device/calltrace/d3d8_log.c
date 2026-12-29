@@ -19,7 +19,7 @@ void *trace_map(unsigned long long at, unsigned long bytes);
 
 /* ---------- the block resources and their memory are made in */
 
-#define D3D8_LOG_BYTES (1 << 24)
+#define D3D8_LOG_BYTES (1 << 26)
 
 static unsigned char *d3d8_log_block;
 static unsigned long d3d8_log_used;
@@ -58,8 +58,8 @@ void d3d8_log_begin(void)
 
 static unsigned char d3d8_log_locked[1 << 16];
 
-/* a pointer by its place: in the block, in the lock memory (from 1 << 24
-on), or elsewhere (-2); none, -1 */
+/* a pointer by its place: in the block, in the lock memory (from the
+block's size on), or elsewhere (-2); none, -1 */
 long d3d8_log_place(void const *pointer)
 {
 	unsigned char const *at = pointer;
@@ -69,7 +69,7 @@ long d3d8_log_place(void const *pointer)
 	if (at >= d3d8_log_block && at < d3d8_log_block + D3D8_LOG_BYTES)
 		return (long)(at - d3d8_log_block);
 	if (at >= d3d8_log_locked && at < d3d8_log_locked + sizeof(d3d8_log_locked))
-		return (1L << 24) + (long)(at - d3d8_log_locked);
+		return (long)D3D8_LOG_BYTES + (long)(at - d3d8_log_locked);
 	return -2;
 }
 

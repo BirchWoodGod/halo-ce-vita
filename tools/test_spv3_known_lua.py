@@ -101,7 +101,7 @@ def known(tmp_path_factory):
                       .replace("@SHA@", hashlib.sha256(MADE_UP).hexdigest()))
     binary = directory / "known_lua"
     subprocess.run([compiler, "-std=c11", "-O1", "-Wall", "-Werror", "-I", str(ROOT / "port/linux/game"),
-                    "-o", str(binary), str(source), str(ROOT / "port/linux/game/content_sha256.c")],
+                    "-o", str(binary), str(source), str(ROOT / "port/common/content/game/content_sha256.c")],
                    check=True, capture_output=True, text=True)
 
     def ask(relative, data):

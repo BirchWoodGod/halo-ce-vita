@@ -35,6 +35,7 @@ tag fields 0): they are opened for their pages only.
 /* ---------- headers */
 
 #include "h3_cache.h"
+#include "../halo3/h3_tags.h"
 #include "h3_x360.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
@@ -47,6 +48,21 @@ tag fields 0): they are opened for their pages only.
 #undef free
 #undef realloc
 #undef calloc
+
+/* (h3_cache_pages_read's kept pages) a page's inflated bytes, tens of
+megabytes to a hundred and more, are the C library's: the 64-bit builds' heap
+in the Xbox address space below is for what 32-bit fields point to, and a
+page held there would take its room */
+static void *kept_bytes_alloc(size_t size)
+{
+	return malloc(size);
+}
+
+static void kept_bytes_free(void *pointer)
+{
+	free(pointer);
+}
+
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
@@ -87,6 +103,8 @@ enum
 	/* (h3_cache_pages_read) the pages it keeps access points of: those of
 	more bytes than this */
 	H3_ACCESS_PAGE_LEAST = 4 << 20,
+	/* (h3_cache_pages_read) the pages kept inflated at once */
+	H3_KEPT_MAXIMUM = 16,
 };
 
 /* ---------- structures */
@@ -109,8 +127,10 @@ struct h3_cache
 	char scenario[H3_CACHE_NAME_SIZE];
 	struct h3_file map;
 	unsigned long long virtual_base;
-	/* (an Xbox 360 map: its tag section rebuilt in MCC's layout, in memory) */
+	/* (an Xbox 360 map: its tag section rebuilt in MCC's layout, in memory;
+	ODST's, build 13895, by ODST's tables into MCC ODST's: h3x_header_is_odst) */
 	boolean x360;
+	boolean x360_odst;
 	struct h3x_section x;
 	boolean x_shared;       /* (x.data is the shared translation's: x360_shared) */
 	long resource_type_count;
@@ -141,6 +161,16 @@ struct h3_cache
 	long string_set_count;
 
 	/* the tag section's blocks read so far */
+	/* (h3_tags.h) the tag section in place - MCC's mapped from the file,
+	the 360's its translation - and its tag table; in_place: the reads
+	below are served from it (HALO_H3_MAPPED_TAGS=0: from the blocks, as
+	before, to compare) */
+	struct native_file_map section_map;
+	struct native_tags tags;
+	boolean tags_ready;
+	boolean in_place;
+	unsigned char const *section;
+
 	struct h3_block
 	{
 		unsigned long index;   /* the block's number + 1, 0 empty */
@@ -188,6 +218,26 @@ struct h3_cache
 	long access_count;
 	unsigned long access_bytes;         /* (the log) the points' windows */
 	unsigned long long access_inflated; /* (the log) bytes inflated by the range reads */
+	/* (h3_cache_pages_read) large raw deflate pages kept inflated as far as
+	they have been read, their stream held open to go on from there */
+	struct h3_kept
+	{
+		long page;
+		unsigned char *data;        /* the page's uncompressed size, made to made */
+		unsigned long size, made;
+		unsigned long read;         /* its compressed bytes read */
+		unsigned long age;
+		boolean open, failed;
+		z_stream stream;
+		unsigned char *in;
+	} kept[H3_KEPT_MAXIMUM];
+	long kept_count;
+	unsigned long kept_clock;
+	unsigned long long kept_bytes;
+	unsigned long long kept_served;     /* (the log) bytes given from them */
+	/* (the log) h3_cache_pages_read's bytes inflated, and the bytes it went past
+	at an access point without inflating them */
+	unsigned long long pages_inflated, pages_skipped;
 };
 
 /* ---------- the recorder (h3_cache_record_begin) */
@@ -243,8 +293,13 @@ H3_ALIGN static void record_note(struct h3_cache const *cache, unsigned int kind
 
 struct h3_access;
 H3_ALIGN static struct h3_access *access_of(struct h3_cache *cache, long page);
+H3_ALIGN static void kept_let_go_all(struct h3_cache *cache);
 H3_ALIGN static void access_add(struct h3_cache *cache, struct h3_access *a, unsigned long out, unsigned long in, int bits,
 	unsigned char const *circle, unsigned long circle_at);
+
+H3_ALIGN static void section_map(struct h3_cache *cache, char const *path);
+H3_ALIGN static void tags_table_mcc(struct h3_cache *cache, long group_count, unsigned long groups, unsigned long instances);
+H3_ALIGN static void tags_table_x360(struct h3_cache *cache, unsigned char const *header);
 
 H3_ALIGN static unsigned long le32(unsigned char const *p)
 {
@@ -435,10 +490,10 @@ H3_ALIGN static int request_compare(void const *a, void const *b)
 		return x->page < y->page ? -1 : 1;
 	if (x->offset != y->offset)
 		return x->offset < y->offset ? -1 : 1;
-	/* (two at one place - a level's bitmaps of 8 and 16 bytes there - in the
-	order they were asked for: qsort's order of equal keys follows the rest of
-	the array, and a request more or less elsewhere in it changed which one's
-	done call came first - the order a level's made bitmaps went to its file) */
+	/* (two reads of the same bytes - a bitmap's tinted copies - in the
+	order they were asked for: qsort's order of equals is the C library's
+	own, and a Mac made a level's bitmaps in another order than a Linux
+	server, their tags naming other offsets, #4383) */
 	return x < y ? -1 : x > y ? 1 : 0;
 }
 
@@ -489,6 +544,7 @@ static struct
 {
 	char name[32];
 	unsigned long section_size, section_offset;
+	boolean odst;
 	unsigned char *data;
 	unsigned long size;
 	long tag_count, map_tag_count, untranslated;
@@ -512,7 +568,7 @@ H3_ALIGN static boolean x360_shared_take(struct h3_cache *cache)
 	if (!x360_shared_wanted())
 		return FALSE;
 	pthread_mutex_lock(&x360_shared_lock);
-	if (x360_shared.data && !strcmp(x360_shared.name, cache->name) &&
+	if (x360_shared.data && !strcmp(x360_shared.name, cache->name) && x360_shared.odst == cache->x360_odst &&
 		x360_shared.section_size == cache->map.section_size[2] && x360_shared.section_offset == cache->map.section_offset[2])
 	{
 		unsigned long *groups = malloc((size_t)x360_shared.tag_count * sizeof(unsigned long) + 4);
@@ -564,6 +620,7 @@ H3_ALIGN static void x360_shared_offer(struct h3_cache *cache, unsigned long sec
 			memcpy(x360_shared.name, cache->name, sizeof(x360_shared.name));
 			x360_shared.section_size = section_size;
 			x360_shared.section_offset = section_offset;
+			x360_shared.odst = cache->x360_odst;
 			x360_shared.data = cache->x.data;
 			x360_shared.size = cache->x.size;
 			x360_shared.tag_count = cache->x.tag_count;
@@ -610,7 +667,7 @@ H3_ALIGN static void x360_shared_drop_other(struct h3_cache *cache)
 
 	pthread_mutex_lock(&x360_shared_lock);
 	if (x360_shared.data && x360_shared.references == 0 &&
-		(strcmp(x360_shared.name, cache->name) || x360_shared.section_size != cache->map.section_size[2] ||
+		(strcmp(x360_shared.name, cache->name) || x360_shared.odst != cache->x360_odst || x360_shared.section_size != cache->map.section_size[2] ||
 		x360_shared.section_offset != cache->map.section_offset[2]))
 	{
 		data = x360_shared.data;
@@ -634,6 +691,7 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	long i;
 
 	cache->x360 = TRUE;
+	cache->x360_odst = h3x_header_is_odst(header, H3X_HEADER_SIZE);
 	memcpy(cache->name, header + 0x18C, 31);
 	memcpy(cache->scenario, header + 0x1B0, sizeof(cache->scenario) - 1);
 	cache->virtual_base = 0;
@@ -651,7 +709,7 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 			why_set(why, why_size, "its tag section cannot be read");
 			return FALSE;
 		}
-		translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), &cache->x,
+		translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), cache->x360_odst, &cache->x,
 			why, why_size);
 		free(tags);
 		if (!translated)
@@ -663,8 +721,10 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	cache->tag_addresses = cache->x.tag_addresses;
 	cache->x.tag_groups = NULL;
 	cache->x.tag_addresses = NULL;
+	tags_table_x360(cache, header);
 	/* (the tag section's bounds are the translation's from here) */
 	cache->map.section_size[2] = cache->x.size;
+	cache->section = cache->x.data;
 
 	/* the names (count, data, size, offsets at 0x2B4) */
 	{
@@ -724,6 +784,152 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	return TRUE;
 }
 
+/* (h3_tags.h) whether the tag reads are served from the section in place:
+HALO_H3_MAPPED_TAGS=0 reads MCC's through the blocks instead, as before (the
+same bytes: to compare the two) */
+H3_ALIGN static boolean in_place_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_MAPPED_TAGS");
+
+	return !(setting && setting[0] && !atoi(setting));
+}
+
+/* (an MCC map) its tag section mapped in place from the file at path */
+H3_ALIGN static void section_map(struct h3_cache *cache, char const *path)
+{
+	if (!native_file_mapping_available() ||
+		!native_file_map_open(&cache->section_map, path, cache->map.section_offset[2], cache->map.section_size[2], TRUE))
+	{
+		return;
+	}
+	if (!cache->section_map.mapped)
+	{
+		/* (no mapping here: the blocks, as before, rather than a second copy) */
+		native_file_map_close(&cache->section_map);
+		return;
+	}
+	cache->section = cache->section_map.data;
+	cache->in_place = in_place_wanted();
+	if (getenv("HALO_H3_DEBUG"))
+		platform_log("h3 cache: %s: its tag section mapped in place (%lu KB)%s", cache->name, cache->map.section_size[2] / 1024,
+			cache->in_place ? "" : ", read through the blocks (HALO_H3_MAPPED_TAGS=0)");
+}
+
+/* (h3_cache_open, an MCC map, its index read) the tag table over the
+section in place: each tag's groups (the group table's three tags: its
+own, its parent's, its parent's parent), salt and definition. Halo 3's
+engine reads its tags the same way (Aaron Summers' Halo 3 decomp, commit
+f0728e3, tu/blamlibxbox/cache_files.cpp: tag_instance_try_and_get,
+tag_try_and_get_unsafe; include/tag_files/tag_types.h: cache_file_tag_instance
+and cache_file_tag_group) */
+H3_ALIGN static void tags_table_mcc(struct h3_cache *cache, long group_count, unsigned long groups, unsigned long instances)
+{
+	struct native_tag_pointer_rule rule;
+	long i;
+
+	if (!cache->section)
+		return;
+	rule.virtual_base = cache->virtual_base;
+	rule.shift = 2;
+	if (!native_tags_begin(&cache->tags, cache->section, cache->map.section_size[2], &rule, cache->tag_count))
+		return;
+	for (i = 0; i < cache->tag_count; i++)
+	{
+		struct native_tag_instance *instance = &cache->tags.instances[i];
+		unsigned char const *t = native_tag_bytes(&cache->tags, instances + 8 * (unsigned long)i, 8);
+		unsigned char const *g;
+		unsigned short group;
+
+		if (!t)
+			goto failed;
+		group = (unsigned short)(t[0] | (t[1] << 8));
+		instance->salt = (unsigned short)(t[2] | (t[3] << 8));
+		if (group == 0xFFFF || (long)group >= group_count || !(g = native_tag_bytes(&cache->tags, groups + 16 * (unsigned long)group, 16)))
+			continue;
+		instance->group_index = group;
+		instance->group_tags[0] = le32(g);
+		instance->group_tags[1] = le32(g + 4);
+		instance->group_tags[2] = le32(g + 8);
+		instance->offset = cache->tag_addresses[i] ? cache->tag_addresses[i] : NATIVE_TAG_NO_OFFSET;
+	}
+	cache->tags_ready = TRUE;
+	return;
+
+failed:
+	native_tags_end(&cache->tags);
+}
+
+/* (open_x360, the section translated) the tag table over the translation:
+the groups and salts from the 360 file's own index (big-endian: the
+group table 16 bytes a group, the tags 8 a tag), the definitions where the
+translation put them; the lightmap BSPs made from the sLdT tags (past the
+map's own tags) of the group 'Lbsp' alone, salt 0 as the translation's
+references to them name them */
+H3_ALIGN static void tags_table_x360(struct h3_cache *cache, unsigned char const *header)
+{
+	unsigned long base = be32(header + 0x2E8), index = be32(header + 0x10);
+	unsigned long size = cache->map.section_size[2], offset = cache->map.section_offset[2];
+	unsigned char head[16], *groups = NULL, *instances = NULL;
+	long group_count, count, i;
+	unsigned long groups_at, instances_at;
+	struct native_tag_pointer_rule rule;
+
+	rule.virtual_base = 0;
+	rule.shift = 2;
+	if (!cache->x.data || index < base || index - base > size - 16 ||
+		!file_read_at(cache->map.file, offset + (index - base), head, 16))
+	{
+		return;
+	}
+	group_count = (long)be32(head);
+	count = (long)be32(head + 8);
+	groups_at = be32(head + 4) - base;
+	instances_at = be32(head + 0xC) - base;
+	if (group_count <= 0 || group_count > 0x400 || count != cache->x.map_tag_count || be32(head + 4) < base || be32(head + 0xC) < base ||
+		groups_at > size || 16UL * (unsigned long)group_count > size - groups_at ||
+		instances_at > size || 8UL * (unsigned long)count > size - instances_at)
+	{
+		return;
+	}
+	groups = malloc(16UL * (unsigned long)group_count);
+	instances = malloc(8UL * (unsigned long)count);
+	if (!groups || !instances || !file_read_at(cache->map.file, offset + groups_at, groups, 16UL * (unsigned long)group_count) ||
+		!file_read_at(cache->map.file, offset + instances_at, instances, 8UL * (unsigned long)count) ||
+		!native_tags_begin(&cache->tags, cache->x.data, cache->x.size, &rule, cache->tag_count))
+	{
+		free(groups);
+		free(instances);
+		return;
+	}
+	for (i = 0; i < cache->tag_count; i++)
+	{
+		struct native_tag_instance *instance = &cache->tags.instances[i];
+
+		if (i < count)
+		{
+			unsigned char const *t = instances + 8 * i;
+			unsigned short group = (unsigned short)((t[0] << 8) | t[1]);
+
+			instance->salt = (unsigned short)((t[2] << 8) | t[3]);
+			if (group == 0xFFFF || (long)group >= group_count)
+				continue;
+			instance->group_index = group;
+			instance->group_tags[0] = be32(groups + 16 * group);
+			instance->group_tags[1] = be32(groups + 16 * group + 4);
+			instance->group_tags[2] = be32(groups + 16 * group + 8);
+		}
+		else
+		{
+			instance->salt = 0;
+			instance->group_tags[0] = cache->tag_groups[i];
+		}
+		instance->offset = cache->tag_addresses[i] ? cache->tag_addresses[i] : NATIVE_TAG_NO_OFFSET;
+	}
+	free(groups);
+	free(instances);
+	cache->tags_ready = TRUE;
+}
+
 /* ---------- public code */
 
 H3_ALIGN boolean h3_cache_file_is_halo3(char const *path)
@@ -774,6 +980,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	memcpy(cache->name, header + 0xC0, 31);
 	memcpy(cache->scenario, header + 0xE0, sizeof(cache->scenario) - 1);
 	cache->virtual_base = le64(header + 0x2E0);
+	section_map(cache, path);
 	index = (unsigned long)(le64(header + 0x2E8) - cache->virtual_base);
 	debug_mask = cache->map.masks[0];
 
@@ -829,6 +1036,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 		if (cache->tag_addresses[i] == 0xFFFFFFFFUL)
 			cache->tag_addresses[i] = 0;
 	}
+	tags_table_mcc(cache, group_count, (unsigned long)(groups_va - cache->virtual_base), (unsigned long)(tags_va - cache->virtual_base));
 
 	/* the names */
 	{
@@ -966,6 +1174,14 @@ resources:
 			cache->resource_type_count = count < 16 ? count : 16;
 		}
 	}
+	/* (the table's names: the cache's own) */
+	if (cache->tags_ready)
+	{
+		cache->tags.names = cache->names;
+		cache->tags.names_size = cache->names_size;
+		cache->tags.name_offsets = cache->name_offsets;
+		cache->tags.name_count = cache->name_offsets ? cache->tag_count : 0;
+	}
 	free(group_tags);
 	free(header);
 
@@ -985,6 +1201,9 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 
 	if (!cache)
 		return;
+	kept_let_go_all(cache);
+	native_tags_end(&cache->tags);
+	native_file_map_close(&cache->section_map);
 	file_close(&cache->map);
 	for (i = 0; i < H3_MAXIMUM_SHARED; i++)
 		file_close(&cache->shared[i]);
@@ -1033,6 +1252,8 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 		cache->scratch[i] = NULL;
 		cache->scratch_size[i] = 0;
 	}
+	native_file_map_release(&cache->section_map);
+	kept_let_go_all(cache);
 }
 
 H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
@@ -1118,6 +1339,11 @@ H3_ALIGN boolean h3_cache_read(struct h3_cache *cache, unsigned long address, un
 		memcpy(o, cache->x.data + address, size);
 		return TRUE;
 	}
+	if (cache->in_place)
+	{
+		memcpy(o, cache->section + address, size);
+		return TRUE;
+	}
 	while (size)
 	{
 		unsigned long block = address / H3_BLOCK_SIZE, within = address % H3_BLOCK_SIZE;
@@ -1142,6 +1368,14 @@ H3_ALIGN void const *h3_cache_at(struct h3_cache *cache, unsigned long address, 
 
 	if (size > H3_CACHE_AT_MAXIMUM)
 		return NULL;
+	/* (the section in place: the bytes where they lie, good until the
+	cache is closed) */
+	if (cache->in_place || cache->x360)
+	{
+		if (!cache->section || address > cache->map.section_size[2] || size > cache->map.section_size[2] - address)
+			return NULL;
+		return cache->section + address;
+	}
 	if (cache->scratch_size[slot] < size || !cache->scratch[slot])
 	{
 		unsigned long want = size < 256 ? 256 : size;
@@ -1162,6 +1396,12 @@ H3_ALIGN void const *h3_cache_at(struct h3_cache *cache, unsigned long address, 
 H3_ALIGN unsigned long h3_cache_read32(struct h3_cache *cache, unsigned long address)
 {
 	unsigned char b[4];
+
+	if ((cache->in_place || cache->x360) && cache->section && address <= cache->map.section_size[2] &&
+		cache->map.section_size[2] - address >= 4)
+	{
+		return le32(cache->section + address);
+	}
 
 	return h3_cache_read(cache, address, 4, b) ? le32(b) : 0;
 }
@@ -1356,7 +1596,7 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 	record_note(cache, H3_CACHE_NOTE_STRING, string_id, 0);
 	if (cache->x360)
 	{
-		index = h3x_string_index(string_id);
+		index = h3x_string_index(cache->x360_odst, string_id);
 		if (index < 0 || index >= cache->string_count || cache->string_offsets[index] < 0)
 			return "";
 		return cache->strings + cache->string_offsets[index];
@@ -1376,6 +1616,34 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 	if (index < 0 || index >= cache->string_count || cache->string_offsets[index] < 0)
 		return "";
 	return cache->strings + cache->string_offsets[index];
+}
+
+H3_ALIGN unsigned long h3_cache_string_id(struct h3_cache const *cache, char const *text)
+{
+	long index, set;
+	unsigned long first = 0, all = 0;
+
+	if (!text || !text[0] || cache->x360 || cache->string_set_count < 1)
+		return 0;
+	for (index = 0; index < cache->string_count; index++)
+		if (cache->string_offsets[index] >= 0 && !strcmp(cache->strings + cache->string_offsets[index], text))
+			break;
+	if (index >= cache->string_count)
+		return 0;
+	for (set = 0; set < cache->string_set_count; set++)
+		all += cache->string_sets[set];
+	/* (h3_cache_string's, undone: set 0's first part, then each set's in turn, then set 0's rest) */
+	if ((unsigned long)index < cache->string_sets[0])
+		return (unsigned long)index;
+	if ((unsigned long)index >= all)
+		return (unsigned long)index - all + cache->string_sets[0];
+	for (set = 0; set < cache->string_set_count; set++)
+	{
+		if ((unsigned long)index < first + cache->string_sets[set])
+			return set == 0 ? (unsigned long)index : ((unsigned long)set << 19) | ((unsigned long)index - first);
+		first += cache->string_sets[set];
+	}
+	return 0;
 }
 
 H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struct h3_resource *resource)
@@ -1553,6 +1821,254 @@ H3_ALIGN static boolean read_watch(struct h3_cache_read_control const *control, 
 	return TRUE;
 }
 
+/* (h3_cache_pages_read) a large raw deflate page kept inflated: the
+sandbox's models are read one after another, each its own pass over the
+same pages (Guardian's 134 MB bitmap page among them), and each pass
+inflated again from the access point before its first byte to its last -
+on MCC's files 20 s of a multiplayer level's make went to inflating the
+same bytes again. A page of more than H3_ACCESS_PAGE_LEAST bytes can be
+kept inflated as far as it has been asked for, its stream kept open to go
+on from there, and its requests given their bytes from it. Only for
+requests with no done call (a done call is made as its last byte comes, in
+the order the stream gives them). Let go when the cache is trimmed or
+closed, the oldest first past the budget: HALO_H3_PAGE_KEEP_MB (0, none,
+by default; never on the Vita). Kept, the pages held 700 MB of a Halo 3
+level's make on MCC's files; a pass now goes past the gaps between its
+requests at the page's access points instead (h3_cache_pages_read), with
+none kept */
+H3_ALIGN static unsigned long long kept_budget(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return 0;
+#else
+	enum { KEPT_DEFAULT_MB = 0 };
+	static long long budget = -1;
+
+	if (budget < 0)
+	{
+		char const *setting = getenv("HALO_H3_PAGE_KEEP_MB");
+
+		budget = (setting ? (long long)strtol(setting, NULL, 10) : (long long)KEPT_DEFAULT_MB) * 1024LL * 1024LL;
+		if (budget < 0)
+			budget = 0;
+	}
+	return (unsigned long long)budget;
+#endif
+}
+
+H3_ALIGN static void kept_let_go(struct h3_cache *cache, long index)
+{
+	struct h3_kept *k = &cache->kept[index];
+
+	if (k->open)
+		inflateEnd(&k->stream);
+	kept_bytes_free(k->data);
+	kept_bytes_free(k->in);
+	cache->kept_bytes -= k->size;
+	cache->kept[index] = cache->kept[--cache->kept_count];
+}
+
+H3_ALIGN static void kept_let_go_all(struct h3_cache *cache)
+{
+	if (cache->pages_inflated)
+		platform_log("h3 cache: %s: the pages' reads inflated %llu KB, went past %llu KB at access points", cache->name,
+			cache->pages_inflated / 1024, cache->pages_skipped / 1024);
+	cache->pages_inflated = cache->pages_skipped = 0;
+	if (cache->kept_count)
+		platform_log("h3 cache: %s: %ld pages kept inflated let go (%llu KB, %llu KB given from them)", cache->name, cache->kept_count,
+			cache->kept_bytes / 1024, cache->kept_served / 1024);
+	while (cache->kept_count)
+		kept_let_go(cache, cache->kept_count - 1);
+	cache->kept_served = 0;
+}
+
+/* the page's kept inflation for these requests (NULL: not kept - the
+stream read as before) */
+H3_ALIGN static struct h3_kept *kept_for(struct h3_cache *cache, long page, unsigned long size,
+	struct h3_page_request *const *requests, long count)
+{
+	unsigned long long budget = kept_budget();
+	struct h3_kept *k;
+	long i;
+
+	if (!budget || size <= H3_ACCESS_PAGE_LEAST || size > budget)
+		return NULL;
+	for (i = 0; i < count; i++)
+	{
+		if (requests[i]->done || !requests[i]->size)
+			return NULL;
+	}
+	for (i = 0; i < cache->kept_count; i++)
+	{
+		if (cache->kept[i].page == page)
+		{
+			cache->kept[i].age = ++cache->kept_clock;
+			return cache->kept[i].failed ? NULL : &cache->kept[i];
+		}
+	}
+	while (cache->kept_count && (cache->kept_count >= H3_KEPT_MAXIMUM || cache->kept_bytes + size > budget))
+	{
+		long oldest = 0;
+
+		for (i = 1; i < cache->kept_count; i++)
+		{
+			if (cache->kept[i].age < cache->kept[oldest].age)
+				oldest = i;
+		}
+		kept_let_go(cache, oldest);
+	}
+	k = &cache->kept[cache->kept_count];
+	memset(k, 0, sizeof(*k));
+	k->page = page;
+	k->size = size;
+	k->data = kept_bytes_alloc(size);
+	k->in = kept_bytes_alloc(H3_WINDOW);
+	if (!k->data || !k->in)
+	{
+		kept_bytes_free(k->data);
+		kept_bytes_free(k->in);
+		return NULL;
+	}
+	if (inflateInit2(&k->stream, -15) != Z_OK)
+	{
+		kept_bytes_free(k->data);
+		kept_bytes_free(k->in);
+		return NULL;
+	}
+	k->open = TRUE;
+	k->age = ++cache->kept_clock;
+	cache->kept_bytes += size;
+	cache->kept_count++;
+	return k;
+}
+
+/* the kept page inflated up to end (its stream gone on from where it
+stopped), its access points kept as the stream's reads keep them */
+H3_ALIGN static boolean kept_inflate_to(struct h3_cache *cache, struct h3_kept *k, struct h3_file *file, unsigned long offset,
+	unsigned long compressed, unsigned long end, struct h3_cache_read_control const *control, unsigned long *since, boolean *stopped)
+{
+	struct h3_access *a = getenv("HALO_H3_PAGE_POINTS_OFF") ? NULL : access_of(cache, k->page);
+
+	while (!k->failed && k->made < end && k->made < k->size)
+	{
+		unsigned long made;
+		int status;
+
+		if (k->stream.avail_in == 0)
+		{
+			unsigned long n = compressed > k->read ? (compressed - k->read < H3_WINDOW ? compressed - k->read : H3_WINDOW) : 0;
+
+			if (!read_watch(control, n, since))
+			{
+				*stopped = TRUE;
+				return FALSE;
+			}
+			if (!n || fseek(file->file, (long)(offset + k->read), SEEK_SET) != 0 || fread(k->in, 1, n, file->file) != n)
+			{
+				k->failed = TRUE;
+				break;
+			}
+			k->read += n;
+			k->stream.next_in = k->in;
+			k->stream.avail_in = (uInt)n;
+		}
+		k->stream.next_out = k->data + k->made;
+		k->stream.avail_out = (uInt)(k->size - k->made < H3_WINDOW ? k->size - k->made : H3_WINDOW);
+		status = inflate(&k->stream, a ? Z_BLOCK : Z_NO_FLUSH);
+		if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR)
+		{
+			k->failed = TRUE;
+			break;
+		}
+		made = (unsigned long)(k->stream.next_out - (k->data + k->made));
+		k->made += made;
+		if (a && (k->stream.data_type & 128) && !(k->stream.data_type & 64) &&
+			k->made >= (a->count ? a->points[a->count - 1].out : 0) + H3_ACCESS_SPAN)
+		{
+			unsigned long window = k->made < H3_ACCESS_WINDOW ? k->made : H3_ACCESS_WINDOW;
+
+			access_add(cache, a, k->made, k->read - k->stream.avail_in, k->stream.data_type & 7, k->data + k->made - window, 0);
+		}
+		if (status == Z_STREAM_END || (!made && status == Z_BUF_ERROR && k->stream.avail_in))
+			break;
+	}
+	return k->made >= end;
+}
+
+/* (h3_cache_pages_read) the last access point at or before out (NULL: none) */
+H3_ALIGN static struct h3_access_point const *point_before(struct h3_access const *a, unsigned long out)
+{
+	long lo = 0, hi = a->count - 1, found = NONE;
+
+	while (lo <= hi)
+	{
+		long middle = (lo + hi) / 2;
+
+		if (a->points[middle].out <= out)
+			found = middle, lo = middle + 1;
+		else
+			hi = middle - 1;
+	}
+	return found == NONE ? NULL : &a->points[found];
+}
+
+/* (h3_cache_pages_read) the first byte of the page still wanted by a request
+from first on (sorted by offset), at or after at: FALSE if none is */
+H3_ALIGN static boolean next_needed(struct h3_page_request *const *requests, long count, long first, unsigned long at,
+	unsigned long *needed)
+{
+	long i;
+
+	for (i = first; i < count; i++)
+	{
+		struct h3_page_request const *r = requests[i];
+
+		if (r->got || r->offset + r->size <= at)
+			continue;
+		*needed = r->offset > at ? r->offset : at;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* (h3_cache_pages_read) a page's raw deflate stream begun (again) at an
+access point (NULL: the page's start), the circle given its window */
+H3_ALIGN static boolean stream_begin(z_stream *stream, struct h3_file *file, unsigned long offset,
+	struct h3_access_point const *from, unsigned char *circle, unsigned long *at, unsigned long *read)
+{
+	if (inflateReset(stream) != Z_OK)
+		return FALSE;
+	stream->next_in = NULL;
+	stream->avail_in = 0;
+	*at = from ? from->out : 0;
+	*read = from ? from->in : 0;
+	if (!from)
+		return fseek(file->file, (long)offset, SEEK_SET) == 0;
+	if (fseek(file->file, (long)(offset + from->in - (from->bits ? 1 : 0)), SEEK_SET) != 0)
+		return FALSE;
+	if (from->bits)
+	{
+		int c = fgetc(file->file);
+
+		if (c == EOF || inflatePrime(stream, from->bits, c >> (8 - from->bits)) != Z_OK)
+			return FALSE;
+	}
+	if (from->window_size)
+	{
+		unsigned long n = from->window_size, start = (*at - n) % H3_ACCESS_WINDOW;
+		unsigned long part = H3_ACCESS_WINDOW - start < n ? H3_ACCESS_WINDOW - start : n;
+
+		if (inflateSetDictionary(stream, from->window, (uInt)n) != Z_OK)
+			return FALSE;
+		if (circle)
+		{
+			memcpy(circle + start, from->window, part);
+			memcpy(circle, from->window + part, n - part);
+		}
+	}
+	return TRUE;
+}
+
 H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_request *requests, long count, char *why,
 	long why_size, struct h3_cache_read_control const *control, boolean scratch);
 
@@ -1597,10 +2113,14 @@ H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_reques
 		struct h3_file *file;
 		unsigned long offset, compressed, size, end = 0;
 		long next;
+		struct h3_kept *kept;
 
 		for (last = first; last < count && sorted[last]->page == page; last++)
 		{
-			if (sorted[last]->offset + sorted[last]->size > end)
+			/* (a request whose end is past 32 bits is no page's) */
+			if (sorted[last]->offset + sorted[last]->size < sorted[last]->offset)
+				end = ~0UL;
+			else if (sorted[last]->offset + sorted[last]->size > end)
 				end = sorted[last]->offset + sorted[last]->size;
 		}
 		if (!page_get(cache, page, &file, &offset, &compressed, &size) || end > size)
@@ -1637,6 +2157,22 @@ H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_reques
 				}
 			}
 		}
+		else if ((kept = kept_for(cache, page, size, sorted + first, last - first)) != NULL)
+		{
+			/* (a large page kept inflated: kept_for) */
+			if (!kept_inflate_to(cache, kept, file, offset, compressed, end, control, &since_progress, &stopped))
+			{
+				why_set(why, why_size, stopped ? "it was stopped" : "a resource page cannot be inflated");
+				ok = FALSE;
+			}
+			else if (!requests_feed(sorted + 0, last, &next, 0, kept->data, end, scratch))
+			{
+				why_set(why, why_size, "out of memory");
+				ok = FALSE;
+			}
+			else
+				cache->kept_served += end;
+		}
 		else
 		{
 			/* raw deflate: inflated a window at a time up to the last byte
@@ -1649,48 +2185,38 @@ H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_reques
 			unsigned long read = 0, at = 0;
 			int status = Z_OK;
 			struct h3_access *a = size > H3_ACCESS_PAGE_LEAST && !getenv("HALO_H3_PAGE_POINTS_OFF") ? access_of(cache, page) : NULL;
-			struct h3_access_point const *from = NULL;
 			unsigned char *circle = a ? malloc(H3_ACCESS_WINDOW) : NULL;
 
 			if (!circle)
 				a = NULL;
-			for (i = a ? a->count - 1 : -1; i >= 0; i--)
-			{
-				if (a->points[i].out <= sorted[first]->offset)
-				{
-					from = &a->points[i];
-					break;
-				}
-			}
 			memset(&stream, 0, sizeof(stream));
 			if (inflateInit2(&stream, -15) != Z_OK)
 				ok = FALSE;
-			else if (from)
-			{
-				at = from->out;
-				read = from->in;
-				if (fseek(file->file, (long)(offset + from->in - (from->bits ? 1 : 0)), SEEK_SET) != 0)
-					ok = FALSE;
-				if (ok && from->bits)
-				{
-					int c = fgetc(file->file);
-
-					ok = c != EOF && inflatePrime(&stream, from->bits, c >> (8 - from->bits)) == Z_OK;
-				}
-				if (ok && from->window_size)
-				{
-					unsigned long n = from->window_size, start = (at - n) % H3_ACCESS_WINDOW;
-					unsigned long part = H3_ACCESS_WINDOW - start < n ? H3_ACCESS_WINDOW - start : n;
-
-					ok = inflateSetDictionary(&stream, from->window, (uInt)n) == Z_OK;
-					memcpy(circle + start, from->window, part);
-					memcpy(circle, from->window + part, n - part);
-				}
-			}
-			else if (fseek(file->file, (long)offset, SEEK_SET) != 0)
-				ok = FALSE;
+			else
+				ok = stream_begin(&stream, file, offset, a ? point_before(a, sorted[first]->offset) : NULL, circle, &at, &read);
 			while (ok && at < end && status != Z_STREAM_END)
 			{
+				unsigned long needed;
+
+				/* (a gap before the next byte wanted with an access point in
+				it: begun again there, the gap not inflated - a model's
+				requests are a few ranges spread over a page of a hundred
+				megabytes, read once more for each model) */
+				if (a && next_needed(sorted, last, next, at, &needed) && needed > at)
+				{
+					struct h3_access_point const *from = point_before(a, needed);
+
+					if (from && from->out > at)
+					{
+						cache->pages_skipped += from->out - at;
+						if (!stream_begin(&stream, file, offset, from, circle, &at, &read))
+						{
+							ok = FALSE;
+							break;
+						}
+						status = Z_OK;
+					}
+				}
 				if (stream.avail_in == 0)
 				{
 					unsigned long n = compressed - read < H3_WINDOW ? compressed - read : H3_WINDOW;
@@ -1743,6 +2269,7 @@ H3_ALIGN static boolean pages_read(struct h3_cache *cache, struct h3_page_reques
 						}
 					}
 					at += made;
+					cache->pages_inflated += made;
 				}
 				if (a && (stream.data_type & 128) && !(stream.data_type & 64) &&
 					at >= (a->count ? a->points[a->count - 1].out : 0) + H3_ACCESS_SPAN)
@@ -2008,6 +2535,16 @@ H3_ALIGN char const *h3_cache_locale_text_at(struct h3_cache *cache, long index,
 	if (string_id)
 		*string_id = cache->locale_ids[index];
 	return cache->locale_data + cache->locale_offsets[index];
+}
+
+H3_ALIGN struct native_tags *h3_cache_tags(struct h3_cache *cache)
+{
+	return cache && cache->tags_ready ? &cache->tags : NULL;
+}
+
+H3_ALIGN boolean h3_cache_in_place(struct h3_cache const *cache)
+{
+	return cache && (cache->in_place || (cache->x360 && cache->section));
 }
 
 /* ---------- the recorder (h3_cache.h) */

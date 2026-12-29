@@ -56,7 +56,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "units/units.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -102,7 +102,7 @@ static boolean action_flee_at_flee_position(
 
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs's scripted flee (ai_begin_flee, ai_begin_flee_with_cower_chance:
-port/linux/game/stubbs_functions.c), as the retail Stubbs game runs it. Its
+port/common/modes/stubbs/game/stubbs_functions.c), as the retail Stubbs game runs it. Its
 panic type is one Halo doesn't have (the retail game's own number for it),
 and a second one of ours marks a flee told to cower: one that never looks
 for a place to run to. Stubbs mode only */
@@ -503,7 +503,7 @@ boolean action_flee_setup(
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs's scripted flee set up as the retail game sets it up
 (ai_begin_flee and ai_begin_flee_with_cower_chance:
-port/linux/game/stubbs_functions.c): a place to run to unless told to cower;
+port/common/modes/stubbs/game/stubbs_functions.c): a place to run to unless told to cower;
 with none, the actor cowers in place for a moment by the chance given (the
 actor's own for ai_begin_flee), or else runs blindly as the flee begins.
 FALSE for a passenger, who doesn't flee. Stubbs mode only */

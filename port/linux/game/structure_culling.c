@@ -1045,7 +1045,7 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 		struct render_frustum const *frustum =
 			structures_use_pvs_for_vs || render.cluster_index == NONE ? &render.frustum : &rendered_cluster->frustum;
 		long b;
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 		{
 			break;
 		}
@@ -1062,7 +1062,7 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 			short bucket_reason = 0;
 			boolean triangle_facing;
 			long p;
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+			if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 			{
 				break;
 			}
@@ -1106,7 +1106,7 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 				{
 					continue;
 				}
-				if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+				if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 				{
 					break;
 				}

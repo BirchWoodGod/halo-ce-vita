@@ -215,7 +215,7 @@ H2_ALIGN static float h3a_roll(long tick, long actor_index, int kind)
 {
 	unsigned long h;
 
-	if (getenv("HALO_H3_BERSERK_SEEDED") && atoi(getenv("HALO_H3_BERSERK_SEEDED")))
+	if (HALO_ENV_TICK("HALO_H3_BERSERK_SEEDED") && atoi(HALO_ENV_TICK("HALO_H3_BERSERK_SEEDED")))
 		return h3a_random();
 	h = (unsigned long)tick * 2654435761UL ^ (unsigned long)actor_index * 2246822519UL ^ (unsigned long)(kind + 1) * 3266489917UL;
 	h ^= h >> 15;
@@ -416,8 +416,8 @@ H2_ALIGN static void h3a_berserk_update(void)
 		}
 		/* (test) HALO_H3_BERSERK_CHANCE=<0..1>: every roll's chance (a clip's
 		berserk made certain) */
-		if (getenv("HALO_H3_BERSERK_CHANCE"))
-			chance = (float)atof(getenv("HALO_H3_BERSERK_CHANCE"));
+		if (HALO_ENV_TICK("HALO_H3_BERSERK_CHANCE"))
+			chance = (float)atof(HALO_ENV_TICK("HALO_H3_BERSERK_CHANCE"));
 		if (h3a_roll(tick, iterator.datum_index, charge ? 0 : roll_leader ? 1 : kamikaze ? 2 : 3) >= chance)
 		{
 			if (h3b_log())
@@ -777,7 +777,7 @@ static boolean h3r_cinematic_wait(long tick)
 	boolean h3_campaign_cinematic_playing(void);
 	static long logged = -1;
 
-	if (getenv("HALO_H3_AI_RANGE_NO_WAIT") && atoi(getenv("HALO_H3_AI_RANGE_NO_WAIT")))
+	if (HALO_ENV_TICK("HALO_H3_AI_RANGE_NO_WAIT") && atoi(HALO_ENV_TICK("HALO_H3_AI_RANGE_NO_WAIT")))
 		return TRUE;
 	if (!h3_campaign_cinematic_playing() && global_structure_bsp_index == h3r.stood_bsp)
 		return TRUE;
@@ -1022,7 +1022,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		h3a_allies.commanded++;
 		return;
 	}
-	if (distance < H3A_JOIN || (getenv("HALO_H3_ALLY_JOIN") && !atoi(getenv("HALO_H3_ALLY_JOIN"))))
+	if (distance < H3A_JOIN || (HALO_ENV_TICK("HALO_H3_ALLY_JOIN") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_JOIN"))))
 	{
 		if (!h3a_allies.joined[absolute] && h3a_ally_log())
 			platform_log("h3 allies: actor %lx (%s) %.1f from the player: joins him", (unsigned long)actor_index, tag_get_name(unit->definition_index), distance);
@@ -1030,7 +1030,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	}
 	/* (a squad goes with the player once one of it has met him - its encounter marked; one of a joined
 	encounter joins too. HALO_H3_ALLY_SQUAD_JOIN=0: each actor by itself, as before) */
-	if (actor->meta.encounter_index != NONE && !(getenv("HALO_H3_ALLY_SQUAD_JOIN") && !atoi(getenv("HALO_H3_ALLY_SQUAD_JOIN"))))
+	if (actor->meta.encounter_index != NONE && !(HALO_ENV_TICK("HALO_H3_ALLY_SQUAD_JOIN") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_SQUAD_JOIN"))))
 	{
 		long e = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index);
 
@@ -1080,7 +1080,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	(measured). HALO_H3_ALLY_STUCK_TELEPORT=1: as before) */
 	if (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240 && distance <= 25.0f &&
 		!(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f) &&
-		!(getenv("HALO_H3_ALLY_STUCK_TELEPORT") && atoi(getenv("HALO_H3_ALLY_STUCK_TELEPORT"))))
+		!(HALO_ENV_TICK("HALO_H3_ALLY_STUCK_TELEPORT") && atoi(HALO_ENV_TICK("HALO_H3_ALLY_STUCK_TELEPORT"))))
 	{
 		h3a_allies.following[absolute] = FALSE;
 		h3a_allies.since[absolute] = game_time_get();
@@ -1092,7 +1092,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	teleport stays only for a fall; one that comes no nearer for 8 s that far stops and tries again 10 s on.
 	HALO_H3_ALLY_FAR_WALK=0: put beside him, as before) */
 	if (distance > 25.0f && !(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f) &&
-		!(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK"))))
+		!(HALO_ENV_TICK("HALO_H3_ALLY_FAR_WALK") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_FAR_WALK"))))
 	{
 		if (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240)
 		{
@@ -1112,7 +1112,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		if (!h3a_allies.following[absolute])
 			h3a_allies.far_walks++;
 	}
-	else if (!(getenv("HALO_H3_ALLY_TELEPORT") && !atoi(getenv("HALO_H3_ALLY_TELEPORT"))) &&
+	else if (!(HALO_ENV_TICK("HALO_H3_ALLY_TELEPORT") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_TELEPORT"))) &&
 		(distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240) ||
 		(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f)) &&
 		(game_time_get() - h3a_allies.since[absolute] > 150 || origin.z < h3a_allies.ground_z[absolute] - 3.0f))
@@ -1550,7 +1550,7 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 			continue;
 		object_get_origin(actor->meta.unit_index, &origin);
 		d = sqrtf(distance_squared3d(&origin, &at));
-		if (getenv("HALO_H3_ALLY_AWAKE_RANGE") && !atoi(getenv("HALO_H3_ALLY_AWAKE_RANGE")))
+		if (HALO_ENV_TICK("HALO_H3_ALLY_AWAKE_RANGE") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_AWAKE_RANGE")))
 			d = 0.0f;
 		if (e >= 0 && e < 1024 && d < nearest[e])
 			nearest[e] = d;
@@ -1559,7 +1559,7 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 		if (actor->meta.encounterless && a >= 0 && a < H3A_ALLIES_MAXIMUM &&
 			!game_team_is_enemy(actor->meta.team_index, player_object->object.owner_team_index))
 		{
-			boolean keep = h3a_allies.joined[a] && !(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK")));
+			boolean keep = h3a_allies.joined[a] && !(HALO_ENV_TICK("HALO_H3_ALLY_FAR_WALK") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_FAR_WALK")));
 
 			if ((d < H3A_AWAKE_NEAR || keep) && !actor->meta.force_active)
 			{
@@ -1582,7 +1582,7 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 		/* (a squad that joined the player and no command script runs stays awake however far behind -
 		before, it slept past 50 wu, and nothing brought it on: 040 and 100 ran 900 s with no ally near him) */
 		boolean keep = h3a_allies.joined_encounter[i] && !h3_campaign_encounter_commanded((short)i) &&
-			!(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK")));
+			!(HALO_ENV_TICK("HALO_H3_ALLY_FAR_WALK") && !atoi(HALO_ENV_TICK("HALO_H3_ALLY_FAR_WALK")));
 
 		if (game_team_is_enemy(encounter->team_index, player_object->object.owner_team_index))
 			continue;
@@ -1851,9 +1851,9 @@ H2_ALIGN static void h3_ai_update_body(void)
 		forward.j /= d;
 		object_set_position(unit, &place, &forward, &up);
 		/* (HALO_H3_AI_RANGE_VITALITY=0 keeps the player's own vitality - a hit's points as the game deals them) */
-		if (!getenv("HALO_H3_AI_RANGE_VITALITY") || atof(getenv("HALO_H3_AI_RANGE_VITALITY")) > 0.0)
-			unit_scripting_set_maximum_vitality(unit, getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f,
-				getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f);
+		if (!HALO_ENV_TICK("HALO_H3_AI_RANGE_VITALITY") || atof(HALO_ENV_TICK("HALO_H3_AI_RANGE_VITALITY")) > 0.0)
+			unit_scripting_set_maximum_vitality(unit, HALO_ENV_TICK("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(HALO_ENV_TICK("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f,
+				HALO_ENV_TICK("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(HALO_ENV_TICK("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f);
 		platform_log("h3 range: tick %ld: the player at %.2f %.2f %.2f facing %.1f deg, %.2f from the squad's middle; vitality 10000 / 10000", tick,
 			place.x, place.y, place.z, atan2f(forward.j, forward.i) * 57.29578f, d);
 		return;
@@ -1869,12 +1869,12 @@ H2_ALIGN static void h3_ai_update_body(void)
 		platform_log("h3 range: tick %ld: %s placed: %d of them", tick, h3r.squad, (int)ai_scripting_living_count((long)h3r.encounter));
 		/* (HALO_H3_AI_RANGE_ALSO=squad,squad..: those placed too, where they start - the allies of a matched fight, whom
 		the follow brings to the player) */
-		if (getenv("HALO_H3_AI_RANGE_ALSO"))
+		if (HALO_ENV_TICK("HALO_H3_AI_RANGE_ALSO"))
 		{
 			char list[256], *name, *save = NULL;
 			short i;
 
-			snprintf(list, sizeof(list), "%s", getenv("HALO_H3_AI_RANGE_ALSO"));
+			snprintf(list, sizeof(list), "%s", HALO_ENV_TICK("HALO_H3_AI_RANGE_ALSO"));
 			for (name = strtok_r(list, ",", &save); name; name = strtok_r(NULL, ",", &save))
 			{
 				for (i = 0; i < scenario->ai_encounters.count; i++)
@@ -1888,9 +1888,9 @@ H2_ALIGN static void h3_ai_update_body(void)
 					platform_log("h3 range: tick %ld: %s placed too: %d of them", tick, name, (int)ai_scripting_living_count((long)i));
 					/* (HALO_H3_AI_RANGE_ALSO_AT=squad@x,y,z@x,y,z;squad@..: its actors put at those places in
 					turn - where the original game had them when the fight began -, not left at their mission start for the follow to fetch) */
-					if (getenv("HALO_H3_AI_RANGE_ALSO_AT"))
+					if (HALO_ENV_TICK("HALO_H3_AI_RANGE_ALSO_AT"))
 					{
-						char const *spec = strstr(getenv("HALO_H3_AI_RANGE_ALSO_AT"), name);
+						char const *spec = strstr(HALO_ENV_TICK("HALO_H3_AI_RANGE_ALSO_AT"), name);
 						struct data_iterator actors;
 						struct actor_datum *actor;
 

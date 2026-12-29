@@ -180,7 +180,7 @@ symbols in this file:
 #include "physics/collision_usage.h"
 #include "props.h"
 #include "units/units.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 
 
 /* ---------- constants */
@@ -1105,7 +1105,7 @@ static boolean actor_look_decode_direction(
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: a Stubbs map's look at a point that isn't anywhere (a10's cop
 	cars under their recordings sit at -1e38): no look, not a halt (Stubbs
-	mode only: port/linux/game/stubbs_mode.c) */
+	mode only: port/common/modes/stubbs/game/stubbs_mode.c) */
 	if (result && stubbs_mode_active() && !valid_realcmp(magnitude_squared3d(direction), 1.0f))
 		return FALSE;
 #endif

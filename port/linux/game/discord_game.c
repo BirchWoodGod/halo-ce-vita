@@ -46,6 +46,9 @@ int browser_dedicated(void);
 #ifndef HALO_CONSOLE_NO_GUIDE
 /* (presence: browser.c; whether the game is a Delta one: delta_peer_game.c) */
 void browser_presence_playing(int playing);
+void browser_presence_activity(int title, int activity, int lobby);
+int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players);
+#include "titles.h"
 int delta_peer_game_on_delta(void);
 #endif
 
@@ -243,6 +246,13 @@ void discord_game_update(void)
 		game over the network: never an OpenCE host's) */
 		browser_presence_playing(game.screen != DISCORD_SCREEN_MENUS && network_game_get_game() &&
 			delta_peer_game_on_delta());
+		/* (and what the player is doing, Halo 1's: menus, campaign or
+		multiplayer - delta_presence.h; another title's says its own) */
+		if (title_current() == TITLE_HALO1)
+		{
+			browser_presence_activity(TITLE_HALO1, delta_adapter_halo_ce_activity(game.screen == DISCORD_SCREEN_MENUS,
+				game.screen == DISCORD_SCREEN_CAMPAIGN, network_game_get_game() != NULL, 1), 0);
+		}
 #endif
 	}
 	csmemset(&options, 0, sizeof(options));

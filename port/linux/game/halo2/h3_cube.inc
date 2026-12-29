@@ -174,6 +174,17 @@ H3_ALIGN static boolean h3cube_pair_place(struct build *build, long tag, long im
 	return TRUE;
 }
 
+/* (an MCC map's cube) which stored face is the atlas's face f: MCC keeps +x, +y, -x, -y, +z, -z, the atlas the
+360's +x, -x, +y, -y, +z, -z (h3cube_atlas_format). HALO_H3_MCC_CUBE_FACES=0: as stored, as before */
+H3_ALIGN static int h3cube_mcc_face(int f)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_MCC_CUBE_FACES") && !atoi(getenv("HALO_H3_MCC_CUBE_FACES")));
+	return on && (f == 1 || f == 2) ? 3 - f : f;
+}
+
 /* one cube image as the six faces side by side (B, G, R, A bytes: the store's format 11), NULL none; side, curve out */
 H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag, long image_index, int *side_out, int *curve_out,
 	int *format_out, int *image_curve_out);
@@ -219,11 +230,16 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	linear = malloc(top);
 	face = malloc(tw * bs * tw * bs * 4);
 	atlas = malloc(6 * side * side * 4);
-	/* (an MCC map's cube: not tiled, in its required page, the six faces' top levels one after another in D3D's
-	order, then each smaller level's six. Read as each face with its levels behind it, a cube with smaller levels -
-	Last Resort's 64-pixel ones, Valhalla's 128-pixel ones - came out as a mosaic of faces and levels. Read so, their
-	faces are the 360's own, but for the second and third, which come the other way round from the 360's (which of the
-	two is right is open). A shared resource is the 360's alone) */
+	/* (an MCC map's cube: not tiled, in its required page, the six faces' top levels one after another, then each
+	smaller level's six. Read as each face with its levels behind it, a cube with smaller levels - Last Resort's
+	64-pixel ones, Valhalla's 128-pixel ones - came out as a mosaic of faces and levels. A shared resource is the 360's
+	alone.
+	MCC's faces are the 360's, texel for texel, but in another order: +x, +y, -x, -y, +z, -z, where the 360 keeps
+	D3D's +x, -x, +y, -y, +z, -z (on Valhalla the 360's third face is the wall the level shows towards -y and its
+	fourth the open water towards +y; the cube is looked up with its y axis negated). The atlas is laid out in the
+	360's order, so MCC's second and third faces are read the other way round (h3cube_mcc_face). Read as stored, every
+	object on MCC's files reflected the -x side of its cube where it faced +y and the reverse - the Spartan's armour
+	in pale and dark patches the 360's files do not show) */
 	if (!h3_x360)
 	{
 		int k;
@@ -256,7 +272,8 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 
 		if (h3_x360 ? !have || !h3x_untile(bytes + start, have < tile ? have : tile, linear, surface, surface, block, block == 4 && bs == 1 ? 4 : 2) ||
 				!image_decode((unsigned short)format, fw, fw, linear, top, face) :
-			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)f * mip_bytes((unsigned short)format, side, side), chain, face))
+			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)h3cube_mcc_face(f) * mip_bytes((unsigned short)format, side, side),
+				chain, face))
 		{
 			ok = FALSE;
 			break;

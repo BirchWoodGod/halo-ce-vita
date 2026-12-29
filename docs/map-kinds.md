@@ -1,7 +1,7 @@
 # Map kinds
 
 Each map the game loads is decided once, as it opens, to be of one or more
-kinds (`port/linux/game/map_kind.c`). Everything that plays one kind its own
+kinds (`port/common/content/game/map_kind.c`). Everything that plays one kind its own
 way reads that one value. Before, each part decided for itself from the
 cache's version, OpenSauce's header, the MCC loader's state, the downloaded
 list or the mode, each at its own time.

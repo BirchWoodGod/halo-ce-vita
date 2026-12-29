@@ -2,7 +2,7 @@
 SHADOWRUN_NETWORK.H
 
 The Shadowrun prototype's game type in a network game
-(port/linux/game/shadowrun_network.c), in Shadowrun mode only. The host
+(port/common/modes/shadowrun/game/shadowrun_network.c), in Shadowrun mode only. The host
 decides everything (its rounds, money, purchases, essence, casts); its
 clients are sent its state over Delta Peer (SHADOWRUN_STATE, both ends in
 Shadowrun mode with the shadowrun capability) and send it their players'

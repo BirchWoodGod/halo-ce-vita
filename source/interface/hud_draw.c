@@ -113,7 +113,7 @@ symbols in this file:
 enum
 {
 	_hud_dont_scale_offset_bit = 0,
-	/* port: Halo PC's "use high resolution scale" (port/linux/game/ce_hud.c),
+	/* port: Halo PC's "use high resolution scale" (port/common/content/game/ce_hud.c),
 	which only a Custom Edition map's numbers keep: their digits are drawn
 	at half size, as Halo PC draws them (no Xbox map sets it) */
 	_hud_port_high_resolution_scale_bit = 2,
@@ -684,7 +684,7 @@ static short hud_multitexture_blend_code(
 
 #ifdef HALO_CUSTOM_EDITION
 #include "opensauce.h"
-#include "ce_gearbox_maps.h" /* port/linux/game/ce_gearbox_maps.c */
+#include "ce_gearbox_maps.h" /* port/common/content/game/ce_gearbox_maps.c */
 
 /* port: Halo PC picks the pixel shader of a three map overlay from a list of
 its 25 pairs of blending functions (add, dot, multiply, multiply 2x, subtract
@@ -692,7 +692,7 @@ for each of the two), but one place too early: it draws the pair before the
 one the tag asks for, and for add then add the first map alone. Chimera
 fixes the order for every map and keeps Halo PC's order only for a list of
 older Custom Edition maps (matched by name and tag checksum), and so do we:
-those on its list that rely on it (port/linux/game/ce_gearbox_maps.c, from
+those on its list that rely on it (port/common/content/game/ce_gearbox_maps.c, from
 Chimera's fix/multitexture_overlay_fix.cpp by SnowyMouse, Aerocatia and
 Cambidd; GPL-3.0). OpenSauce maps (SPV3's) were made against Halo PC's
 order, so we keep it for them too: their overlays are drawn with the pair
@@ -1112,7 +1112,7 @@ static void hud_draw_multitexture_overlay(
 	}
 	/* port: a map on Chimera's list that relies on Halo PC not drawing its
 	multitexture overlays draws none, as Chimera does
-	(port/linux/game/ce_gearbox_maps.c) */
+	(port/common/content/game/ce_gearbox_maps.c) */
 	if (ce_gearbox_map_relies_on(_ce_look_block_multitexture_overlays))
 		parameters.map[0] = NULL;
 #endif

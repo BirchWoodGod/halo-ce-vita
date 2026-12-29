@@ -41,7 +41,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict, Iterator, List, Tuple
 
-from .modules import manifest
+from .modules import MANIFEST, manifest
 
 # the game's root, where this file's tools/ is
 GAME_ROOT = Path(__file__).resolve().parent.parent
@@ -120,6 +120,15 @@ class ConsolePort:
         game's directory: a port asks it for the game's units by set, tag or
         name (units, tagged, find), wherever they are"""
         return manifest(self.game)
+
+    def console_units(self, *sets: str, tag: str = None) -> List[Path]:
+        """the units of these sets a console builds, wherever they are: the
+        manifest's, less those no console builds (its not-console tag: the
+        Delta services layer, port/linux/src/delta_services). A port takes
+        the port's game units, the platform layer and the rest from here
+        instead of listing a folder, so a file that moves to another folder
+        stays in its build"""
+        return self.manifest().units(*sets, tag=tag, without=("not-console",))
 
     def game_sources(self, config: Dict[str, Any]) -> List[Path]:
         """the game's C sources (the manifest's game set, as
@@ -275,7 +284,8 @@ def load_console_port(directory: Path) -> ConsolePort:
 def console_configure_inputs(ports: List[ConsolePort]) -> List[Path]:
     """Files whose change must re-run configure.py: this file, and each
     port's build.py and its own inputs."""
-    inputs = [relative(Path(__file__))]
+    # (and the module manifest, which the ports' units come from)
+    inputs = [relative(Path(__file__)), relative(GAME_ROOT / MANIFEST), relative(GAME_ROOT / "tools" / "modules.py")]
     for port in ports:
         inputs += [port.path("build.py"), *port.module.configure_inputs(port)]
     return inputs

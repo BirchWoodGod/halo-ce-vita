@@ -385,10 +385,10 @@ static void h3ru_report_draw(struct h3_report_ui_view const *view)
 	{
 		/* (Halo 3's is over the lobby's night; the engine draws nothing behind its report: a dark blue) */
 		h3pu_plain(0, 0, H3FU_FRAME_HEIGHT, H3FU_FRAME_WIDTH, 1.0f, 0.03f, 0.055f, 0.13f);
-		h3pu_bitmaps_draw(screen, "", 0);
+		h3pu_bitmaps_draw(screen, "", 0, NULL);
 		/* (the medal page: FIELD STATS' columns and buttons, whose last column is the medals') */
 		if (!view->summary)
-			h3pu_bitmaps_draw(screen, view->medals ? "page_fieldstats" : view->page, 0);
+			h3pu_bitmaps_draw(screen, view->medals ? "page_fieldstats" : view->page, 0, NULL);
 	}
 	else
 	{
@@ -482,7 +482,7 @@ static void h3ru_report_draw(struct h3_report_ui_view const *view)
 	}
 	/* under it Halo 3's TOP MEDALS (the screen's top_medals list: a line, the medal's picture, the
 player's name and the medal's under it), where the level's medals are read */
-	if (view->summary && h3_medals_count() > 0 && !(getenv("HALO_H3_REPORT_MEDALS") && !atoi(getenv("HALO_H3_REPORT_MEDALS"))))
+	if (view->summary && h3_medals_count() > 0 && !(HALO_ENV_TICK("HALO_H3_REPORT_MEDALS") && !atoi(HALO_ENV_TICK("HALO_H3_REPORT_MEDALS"))))
 	{
 		static float const label[4] = { 1.0f, 0.55f, 0.68f, 0.86f };
 		struct h3fu_list const *list = screen->read ? h3pu_list(screen, "top_medals") : NULL;

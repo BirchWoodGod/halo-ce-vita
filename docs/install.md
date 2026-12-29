@@ -2,7 +2,7 @@
 
 New here? [Getting started](play/getting-started.md) has the short version.
 
-How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-it).
+How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-started).
 
 ## Download
 
@@ -10,14 +10,14 @@ Get the latest release from the [Releases page](https://github.com/ChupathingyCE
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows (64-bit) | `chupathingyce-windows64-release.zip` | Windows 10 or later, 64-bit. |
-| Windows (32-bit) | `chupathingyce-windows-release.zip` | 64-bit Windows 10 or later. On a 32-bit Windows PC, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases). |
-| Linux (64-bit), AppImage | `chupathingyce-linux64-release.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
-| Linux (64-bit) | `chupathingyce-linux64-release.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
-| Linux (32-bit, older systems) | `chupathingyce-linux-release.zip` | glibc 2.31 or later (32-bit). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
-| Android | `chupathingyce-android64-release.zip` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
-| Mac | `chupathingyce-macos-release.zip` | macOS 13 or later, Apple silicon or Intel. |
-| FreeBSD (64-bit) | `chupathingyce-freebsd64-release.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
+| Windows | `Chupathingy-<version>-Windows-x64.zip` | Windows 10 or later, 64-bit. |
+| Linux, AppImage | `Chupathingy-<version>-Linux-x86_64.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
+| Linux, zip | `Chupathingy-<version>-Linux-x86_64.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
+| Android | `Chupathingy-<version>-Android-arm64.apk` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
+| Mac | `Chupathingy-<version>-macOS.zip` | macOS 13 or later, Apple silicon or Intel. |
+| FreeBSD | `Chupathingy-<version>-FreeBSD-x86_64.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
+
+Up to 0.9.3 the files were named by build, such as `chupathingyce-windows64-release.zip`. 0.9.3 was the last release with 32-bit Windows and Linux builds. On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) until [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) has its builds. The debug builds and the symbols for crash reports are on each release's `-debug` pre-release.
 
 The program is `chupathingy.exe` on Windows and `chupathingy` on Linux and
 FreeBSD. Until 0.9.0 it was `halo.exe` and `halo`. 0.9.0 and 0.9.1 also had a
@@ -29,6 +29,9 @@ script or Steam entry that starts `halo.exe` or `halo` at `chupathingy.exe`
 or `chupathingy`. The Mac app is still ChupathingyCE.
 
 The game checks for new releases when it starts and asks before updating. The Linux AppImage updates itself too: the new AppImage replaces the old file.
+
+RecompLauncher can install, update and start Chupathingy too. Every desktop
+download has a `recomplauncher.json` beside the game for it.
 The Windows and Linux builds are for x86 and x64 PCs; there are no ARM builds of
 the game for them yet.
 
@@ -57,11 +60,10 @@ Chupathingy doesn't include the game's maps, sounds or art. You need an Xbox
 disc image (`.iso` or `.xiso`) of Halo: Combat Evolved. Any region works.
 
 1. Start Chupathingy.
-2. The first time, the setup screen opens on **MAPS**. Pick **XBOX MAPS**,
-   then **ADD FROM MY DISC IMAGE**, and pick your image. (With the OpenGL
-   renderer, a Welcome screen asks instead: **COPY FROM MY XBOX DISC IMAGE**.)
+2. The first time, a Welcome screen (**ADD YOUR MAPS**) opens. Pick
+   **COPY FROM MY XBOX DISC IMAGE** and choose your image.
 3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB).
-   Then go to **PLAY**.
+   Then the game goes to **PLAY**.
 
 The same screen takes the Halo PC disc and the Custom Edition installer: see [docs/maps.md](maps.md#importing-at-first-start).
 

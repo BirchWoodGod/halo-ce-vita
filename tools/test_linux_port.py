@@ -203,7 +203,7 @@ MENU_INTEGER_ATTRIBUTES = {"auto_close", "auto_close_fade", "height", "index", "
 
 
 def test_menus_are_well_formed():
-    """What port/linux/src/menu_files.c and port/linux/game/menu_tags.c check
+    """What port/common/ui/host/menu_files.c and port/linux/game/menu_tags.c check
     when the game loads them, but the map's own names (paths with backslashes),
     which only the map has."""
     import json
@@ -308,7 +308,7 @@ def test_two_menu_sets():
     spinners = re.findall(r'setting="display\.menus" values="([^"]+)"',
                           "".join(path.read_text() for path in MENUS.rglob("*.xml")))
     assert spinners and all(values == "chupathingy|xbox" for values in spinners), spinners
-    guide = (root / "port/linux/game/guide.c").read_text()
+    guide = (root / "port/common/ui/game/guide.c").read_text()
     assert '"Gearbox menus were retired.",\n\t\t\t"You\'re on the Xbox menus now. MENU STYLE is in the Guide."' in guide
     # (and the Guide's SETTINGS has MENU STYLE, which the Xbox menus' MORE SETTINGS opens on: #1210)
     assert re.search(r'\{ _in_display \| _in_guide, "MENU STYLE", "display\.menus"', rows)
@@ -339,10 +339,10 @@ def test_menu_settings_exist():
     # (and the screenshot and clip keys, desktop-only and set in config.toml:
     # port/linux/src/capture.c)
     guide |= {"controls.screenshot", "controls.capture_buttons", "controls.clip"}
-    # (and Forge's monitor's keys, set in config.toml: port/linux/game/forge.c)
+    # (and Forge's monitor's keys, set in config.toml: port/common/modes/forge/game/forge.c)
     guide |= {"controls.forge_" + name for name in ("up", "down", "fast", "grab", "rotate", "nearer", "farther",
                                                    "copy", "delete", "upright", "speed", "nudge", "menu", "monitor")}
-    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/linux/src/xinput_sdl.c").read_text())) - guide
+    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/common/input/host/xinput_sdl.c").read_text())) - guide
     # (controls.controller_layout is the controller's, not a key's: controller_layout.c)
     assert controls == {name for name in known if name.startswith("controls.")} - {"controls.controller_layout"} - guide
     assert controls == set(re.findall(r'\{ "(controls\.[a-z_]+)", L"', functions))
@@ -408,7 +408,7 @@ def test_host_hears_of_failed_joins():
     assert "!peer->is_host && p2p.hosting" in timeout and "p2p.failed_joins++" in timeout
     take = re.search(r"^int p2p_take_failed_joins\(.*?^\}", p2p, re.M | re.S).group(0)
     assert "pthread_mutex_lock(&p2p_lock)" in take and "p2p.failed_joins = 0" in take
-    guide = (root / "port/linux/game/guide.c").read_text()
+    guide = (root / "port/common/ui/game/guide.c").read_text()
     note = re.search(r"^static void failed_joins_note\(.*?^\}", guide, re.M | re.S).group(0)
     assert "p2p_take_failed_joins()" in note and "JOIN_HINT_NO_CONNECTION" in note
     assert "JOIN_HOST_FAILED_ONE" in note and "JOIN_HOST_FAILED_SOME" in note
@@ -560,7 +560,7 @@ def test_p2p_signatures_and_listings(tmp_path):
     def build(name, *defines):
         program = tmp_path / name
         built = subprocess.run(["clang", *flags, *defines, "-O1", "-no-pie", "-Wl,--unresolved-symbols=ignore-all",
-                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/linux/game/content_sha256.c",
+                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/common/content/game/content_sha256.c",
                                 "port/linux/src/p2p_lobby.c", "port/linux/src/p2p_copies.c",
                                 "port/linux/src/delta_compat.c",
                                 "port/third_party/monocypher/monocypher.c",
@@ -638,7 +638,7 @@ def test_network_format_is_the_recorded_one():
     assert not problems, "\n".join(problems)
 
 
-# ---------- the tag validator (port/linux/game/tag_validate.c)
+# ---------- the tag validator (port/common/content/game/tag_validate.c)
 
 RETAIL_MAPS = Path("assets/maps")
 MAP_VALIDATE = Path("build/linux/map_validate")
@@ -681,7 +681,8 @@ def test_menus_quit_on_android():
     request = re.search(r"^void platform_request_quit\(.*?^\}", platform, re.M | re.S).group(0)
     assert re.search(r"#ifdef HALO_ANDROID\s*android_quit_requested = TRUE;\s*#else", request)
     pump = re.search(r"^void platform_pump_events\(.*?^\}", platform, re.M | re.S).group(0)
-    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*exit\(EXIT_SUCCESS\);", pump)
+    # (Android's quit's exit: PLATFORM_EXIT_SUCCESS, tools/test_android_quit_exit.py)
+    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*PLATFORM_EXIT_SUCCESS\(\);", pump)
     assert "SDL_PushEvent" not in (root / "port/android/host_imports.list").read_text()
 
 
@@ -689,7 +690,7 @@ def test_guide_test_steps_are_for_debug_builds_only():
     """debug.delta_test presses DELTA's buttons (accepting an invite,
     kicking from a clan): a release build (HALO_RELEASE) compiles that out
     and keeps the setting harmless"""
-    guide = (Path(__file__).resolve().parent.parent / "port/linux/game/guide.c").read_text()
+    guide = (Path(__file__).resolve().parent.parent / "port/common/ui/game/guide.c").read_text()
     gated = re.search(r"#ifdef HALO_RELEASE\nstatic void debug_steps\(void\)\n\{\n\}\n#else\n(.*?)\n#endif\n", guide, re.S)
     assert gated, "debug_steps has no empty release version"
     assert 'config_string("debug.delta_test")' in gated.group(1)

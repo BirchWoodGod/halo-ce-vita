@@ -89,6 +89,7 @@ update.h's: posix_update.c on Linux, win32_update.c on Windows.
 #include "platform.h"
 #include "port_config.h"
 #include "update.h"
+#include "network_gate.h"
 #include "update_manifest.h"
 #include "update_signature.h"
 
@@ -244,6 +245,28 @@ enum
 };
 
 static SDL_AtomicInt updater_state;
+/* whether the player started the check (Check Now): its downloads, and the
+update's it offers, are the player's own, made with internet play off too
+(network_gate.h) */
+static SDL_AtomicInt updater_player_started;
+
+static int updater_get(const char *url, const char *path, unsigned long long maximum, update_progress_proc progress,
+	void *context, char *error, int error_size)
+{
+	int succeeded;
+#ifdef HALO_GAME_BROWSER
+	int asked = SDL_GetAtomicInt(&updater_player_started);
+
+	if (asked)
+		network_player_asks_begin();
+#endif
+	succeeded = update_download(url, path, maximum, progress, context, error, error_size);
+#ifdef HALO_GAME_BROWSER
+	if (asked)
+		network_player_asks_end();
+#endif
+	return succeeded;
+}
 static char updater_latest_version[48];
 /* the latest release's made time (GitHub's created_at for it, its commit's
 date), when the newer version is that release: update_release_newer */
@@ -266,6 +289,14 @@ for the download (updater_find_file) */
 static int updater_latest_channel;
 static char *updater_feed_list;
 static size_t updater_feed_size;
+/* the newer version's what's new (its list's "notes", update_manifest.h),
+and whether its list has no file for this build (a release's: the player is
+told where to get it instead of asked to update). Published with the
+check's other results, under updater_lock */
+#define UPDATER_NOTES 5
+static char updater_notes[UPDATER_NOTES][UPDATE_NOTE_SIZE];
+static int updater_note_count;
+static int updater_latest_unavailable;
 /* (the check's results above, and updater_latest_version, are published by
 the check's thread under this lock, all at once at its end; an install
 takes its own copy of them under it, and refuses while a check runs) */
@@ -770,7 +801,7 @@ static int updater_latest_release(char *version, size_t size, char *made, size_t
 	made[0] = 0;
 	updater_path(path, sizeof(path), "update-check.json");
 	updater_url(url, sizeof(url), 1, "releases/latest");
-	if (!update_download(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, error, sizeof(error)))
+	if (!updater_get(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, error, sizeof(error)))
 	{
 		platform_log("update: could not check for a new version: %s", error);
 		return 0;
@@ -859,7 +890,7 @@ static int updater_feed(int channel, char *version, size_t size, char **list, si
 	updater_path(signature_path, sizeof(signature_path), file);
 	snprintf(file, sizeof(file), "%s/" UPDATE_MANIFEST, name);
 	updater_url(url, sizeof(url), 0, file);
-	if (!update_download(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!updater_get(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		platform_log("update: could not read the %s channel's list (%s)", name, reason);
 		return 0;
@@ -868,7 +899,7 @@ static int updater_feed(int channel, char *version, size_t size, char **list, si
 	update_delete_file(path);
 	snprintf(file, sizeof(file), "%s/" UPDATE_MANIFEST ".sig", name);
 	updater_url(url, sizeof(url), 0, file);
-	if (!text || !update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!text || !updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		platform_log("update: the %s channel's list has no signature (%s): not used", name, reason);
 		goto done;
@@ -898,6 +929,57 @@ done:
 	return found;
 }
 
+/* a release's list (v<version>/updates.json), downloaded during the check
+for its what's new and to see that it has this build's file: its signature
+checked as the install checks it (updater_find_file); NULL when it is not
+there or not to be used (a release before the lists: the install then
+decides, as before). SDL_free it */
+static char *updater_release_list(const char *version, size_t *list_size)
+{
+	char path[1200], signature_path[1200], url[512], file[200], reason[256] = "";
+	size_t length = 0, signature_length = 0;
+	char *text, *signature = NULL;
+
+	*list_size = 0;
+	updater_path(path, sizeof(path), "update-release.json");
+	updater_path(signature_path, sizeof(signature_path), "update-release.json.sig");
+	snprintf(file, sizeof(file), "v%s/" UPDATE_MANIFEST, version);
+	updater_url(url, sizeof(url), 0, file);
+	if (!updater_get(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
+	{
+		platform_log("update: could not read version %s's list (%s)", version, reason);
+		return NULL;
+	}
+	text = SDL_LoadFile(path, &length);
+	update_delete_file(path);
+	if (!text)
+		return NULL;
+	if (update_signature_required())
+	{
+		snprintf(file, sizeof(file), "v%s/" UPDATE_MANIFEST ".sig", version);
+		updater_url(url, sizeof(url), 0, file);
+		if (!updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+		{
+			platform_log("update: version %s's list has no signature (%s): not used", version, reason);
+			SDL_free(text);
+			return NULL;
+		}
+		signature = SDL_LoadFile(signature_path, &signature_length);
+		update_delete_file(signature_path);
+		if (!update_signature_check_document((const unsigned char *)text, length, signature,
+			signature ? signature_length : 0, reason, sizeof(reason)))
+		{
+			platform_log("update: version %s's list was not used: %s", version, reason);
+			SDL_free(signature);
+			SDL_free(text);
+			return NULL;
+		}
+		SDL_free(signature);
+	}
+	*list_size = length;
+	return text;
+}
+
 /* the last check's answer, for the setup screen's Updates: 1 a newer
 version, 0 this is the latest, -1 none (no answer) */
 static SDL_AtomicInt updater_answer;
@@ -913,8 +995,11 @@ static int SDLCALL updater_check_thread(void *context)
 	int unchecked = -1;
 	char *list = NULL, *best_list = NULL, *old_list;
 	size_t list_size = 0, best_size = 0;
+	char notes[UPDATER_NOTES][UPDATE_NOTE_SIZE];
+	int note_count = 0, unavailable = 0;
 
 	(void)context;
+	memset(notes, 0, sizeof(notes));
 	found = updater_latest_release(latest, sizeof(latest), made, sizeof(made));
 	/* (Testing and Nightly: each feed more stable than the chosen one too,
 	the newest of them all offered) */
@@ -996,8 +1081,48 @@ static int SDLCALL updater_check_thread(void *context)
 		platform_log("update: this is the latest version (%s)", HALO_VERSION);
 		state = _updater_handled;
 	}
+	/* (the newer version's what's new, from its list; and, for a release's,
+	whether the list has this build's file at all) */
+	if (state == _updater_available && updater_newer(latest, made))
+	{
+		if (best != _channel_release && best_list)
+		{
+			note_count = update_manifest_notes(best_list, best_size, notes, UPDATER_NOTES);
+		}
+		else if (best == _channel_release)
+		{
+			size_t release_size = 0;
+			char *release_list = updater_release_list(latest, &release_size);
+
+			if (release_list)
+			{
+				char tag[160], name[160], sha256[UPDATE_SHA256_TEXT_SIZE], main_name[160], reason[256] = "";
+				unsigned long long size = 0;
+
+				note_count = update_manifest_notes(release_list, release_size, notes, UPDATER_NOTES);
+				if (!UPDATER_DOWNLOAD_PAGE_ONLY && !updater_offer_64bit &&
+					update_manifest_find(release_list, release_size, latest, updater_platform, HALO_BUILD_FLAVOR,
+						updater_appimage ? "appimage" : "zip", tag, sizeof(tag), name, sizeof(name), &size, sha256,
+						sizeof(sha256), main_name, sizeof(main_name), reason, sizeof(reason)) != _update_manifest_found)
+				{
+					platform_log("update: version %s has no update for this build (%s)", latest, reason);
+					unavailable = 1;
+				}
+				SDL_free(release_list);
+			}
+		}
+	}
+	{
+		int index;
+
+		for (index = 0; index < note_count; index++)
+			platform_log("update: what's new in %s: %s", latest, notes[index]);
+	}
 	/* (published all at once: an install reads them only under the lock) */
 	updater_locked(1);
+	memcpy(updater_notes, notes, sizeof(notes));
+	updater_note_count = note_count;
+	updater_latest_unavailable = unavailable;
 	old_list = updater_feed_list;
 	updater_feed_list = best_list;
 	updater_feed_size = best_size;
@@ -1071,7 +1196,7 @@ static int SDLCALL updater_download_thread(void *context)
 {
 	struct updater_download *download = context;
 	char error[512] = "";
-	int succeeded = update_download(download->url, download->zip_path,
+	int succeeded = updater_get(download->url, download->zip_path,
 		updater_file.listed ? updater_file.size : MAXIMUM_UPDATE_SIZE, updater_download_progress, download, error,
 		sizeof(error));
 
@@ -1144,7 +1269,7 @@ static int updater_download_zip(const char *zip_path, char *error, size_t error_
 	if (updater_in_background)
 	{
 		char reason[512] = "";
-		int succeeded = update_download(download.url, download.zip_path,
+		int succeeded = updater_get(download.url, download.zip_path,
 			updater_file.listed ? updater_file.size : MAXIMUM_UPDATE_SIZE, updater_background_progress, NULL, reason,
 			sizeof(reason));
 
@@ -1297,7 +1422,7 @@ static int updater_unpack(const char *zip_path, char names[][256], int *executab
 		updater_partial_path(signature_path, sizeof(signature_path), signature_name);
 		snprintf(path, sizeof(path), "v%s/%s", updater_install_version, signature_name);
 		updater_url(url, sizeof(url), 0, path);
-		if (!update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+		if (!updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 		{
 			snprintf(error, error_size, "the new version's signature could not be downloaded (%s)", reason);
 			goto done;
@@ -1393,7 +1518,7 @@ static int updater_find_file(char *error, size_t error_size)
 	updater_partial_path(signature_path, sizeof(signature_path), UPDATE_MANIFEST ".sig");
 	snprintf(path, sizeof(path), "v%s/" UPDATE_MANIFEST, updater_install_version);
 	updater_url(url, sizeof(url), 0, path);
-	if (!update_download(url, manifest_path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
+	if (!updater_get(url, manifest_path, MAXIMUM_CHECK_SIZE, NULL, NULL, reason, sizeof(reason)))
 	{
 		/* (an AppImage updates only from the list: the zip is not one) */
 		if (updater_appimage)
@@ -1417,7 +1542,7 @@ static int updater_find_file(char *error, size_t error_size)
 	{
 		snprintf(path, sizeof(path), "v%s/" UPDATE_MANIFEST ".sig", updater_install_version);
 		updater_url(url, sizeof(url), 0, path);
-		if (!update_download(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
+		if (!updater_get(url, signature_path, MAXIMUM_SIGNATURE_SIZE, NULL, NULL, reason, sizeof(reason)))
 		{
 			snprintf(error, error_size, "the release's list of update files has no signature (%s)", reason);
 			goto done;
@@ -1703,6 +1828,189 @@ static int updater_put_in_place(char *start, size_t start_size, char *error, siz
 	return updater_fetch(error, error_size) && updater_swap(start, start_size, error, error_size);
 }
 
+/* ---------- the restart, made safe
+
+The old version's files stay beside the new ones as <name>.old until the
+new version has reached its menus (the setup screen or the main menu). If
+the new version can't be started, the old files are put back at once
+(updater_roll_back). If it starts but never gets that far, three starts in a
+row, the third puts the old files back and starts the old version
+(updater_settle). update.pending, beside the game, says which version was
+installed, over which files, and how many starts it has had. A console
+port's system side starts the new version its own way: none of this there */
+#if !defined(HALO_CONSOLE_SETUP_SCREENS) && !defined(HALO_PORT_UPDATE_PLATFORM)
+#define UPDATER_ROLLS_BACK 1
+#else
+#define UPDATER_ROLLS_BACK 0
+#endif
+static void updater_clean_up(void);
+#define UPDATER_PENDING "update.pending"
+#define UPDATER_PENDING_FORMAT "chupathingy-update-pending 1"
+/* (the start that puts the old version back) */
+#define UPDATER_ROLLBACK_START 3
+
+/* the new files taken out again and the old ones (<name>.old) put back:
+the AppImage's file, or the zip's files (updater_staged) */
+static int updater_roll_back_files(char names[][256], int count)
+{
+	char partial[1200];
+	int index;
+
+	updater_path(partial, sizeof(partial), UPDATE_DIRECTORY);
+	if (!update_make_directory(partial))
+		return 0;
+	if (updater_appimage)
+	{
+		char old_path[1300], new_path[1300];
+		int restored;
+
+		snprintf(old_path, sizeof(old_path), "%s.old", updater_executable);
+		updater_partial_path(new_path, sizeof(new_path), UPDATE_APPIMAGE_ASSET);
+		restored = SDL_GetPathInfo(old_path, NULL) && update_replace_file(updater_executable, old_path, new_path);
+		update_delete_file(new_path);
+		update_delete_file(partial);
+		return restored;
+	}
+	updater_put_back(names, count);
+	for (index = 0; index < count; index++)
+	{
+		char new_path[1200];
+
+		updater_partial_path(new_path, sizeof(new_path), names[index]);
+		update_delete_file(new_path);
+	}
+	update_delete_file(partial);
+	return 1;
+}
+
+#if UPDATER_ROLLS_BACK
+/* update.pending written (starts: how many the new version has had) */
+static void updater_write_pending(const char *version, int starts, char names[][256], int count)
+{
+	char path[1200], text[MAXIMUM_UPDATE_FILES * 270 + 200];
+	size_t used;
+	int index;
+
+	updater_path(path, sizeof(path), UPDATER_PENDING);
+	snprintf(text, sizeof(text), UPDATER_PENDING_FORMAT "\nversion %s\nstarts %d\n", version, starts);
+	for (index = 0; index < count && !updater_appimage; index++)
+	{
+		used = strlen(text);
+		snprintf(text + used, sizeof(text) - used, "file %s\n", names[index]);
+	}
+	if (!SDL_SaveFile(path, text, strlen(text)))
+		platform_log("update: could not write %s: the old version is not kept", path);
+}
+
+/* update.pending read: its version, starts and files; 0 if there is none,
+or it is not one */
+static int updater_read_pending(char *version, size_t version_size, int *starts, char names[][256], int *count)
+{
+	char path[1200];
+	size_t length = 0;
+	char *text, *line, *next;
+	int ok = 0;
+
+	*starts = 0;
+	*count = 0;
+	version[0] = 0;
+	updater_path(path, sizeof(path), UPDATER_PENDING);
+	text = SDL_LoadFile(path, &length);
+	if (!text)
+		return 0;
+	for (line = text; line && *line; line = next)
+	{
+		next = strchr(line, '\n');
+		if (next)
+			*next++ = 0;
+		if (!strcmp(line, UPDATER_PENDING_FORMAT))
+			ok = 1;
+		else if (!strncmp(line, "version ", 8))
+			snprintf(version, version_size, "%s", line + 8);
+		else if (!strncmp(line, "starts ", 7))
+			*starts = atoi(line + 7);
+		else if (!strncmp(line, "file ", 5) && *count < MAXIMUM_UPDATE_FILES && zip_name_allowed(line + 5))
+			snprintf(names[(*count)++], 256, "%s", line + 5);
+	}
+	SDL_free(text);
+	return ok && version[0];
+}
+
+static void updater_delete_pending(void)
+{
+	char path[1200];
+
+	updater_path(path, sizeof(path), UPDATER_PENDING);
+	update_delete_file(path);
+}
+
+/* at start-up: 1 when this is a new version that hasn't reached its menus
+yet (its old files kept); a third such start puts the old version back and
+starts it. 0 when there is nothing pending (the old files are cleaned up) */
+static int updater_settle(void)
+{
+	char version[sizeof(updater_latest_version)];
+	static char names[MAXIMUM_UPDATE_FILES][256];
+	int starts, count;
+
+	if (!updater_read_pending(version, sizeof(version), &starts, names, &count))
+	{
+		updater_delete_pending();
+		return 0;
+	}
+	if (strcmp(version, HALO_VERSION))
+	{
+		/* (the pending version is not this one: the old one is back) */
+		updater_delete_pending();
+		return 0;
+	}
+	starts++;
+	if (starts < UPDATER_ROLLBACK_START)
+	{
+		platform_log("update: version %s, start %d since it was installed; the old version is kept until the "
+			"menus", version, starts);
+		updater_write_pending(version, starts, names, count);
+		return 1;
+	}
+	platform_log("update: version %s never reached its menus in %d starts: putting the old version back", version,
+		starts - 1);
+	updater_delete_pending();
+	if (updater_roll_back_files(names, count))
+	{
+		if (update_launch(updater_executable))
+			exit(EXIT_SUCCESS);
+		platform_log("update: the old version is back; start it again");
+	}
+	else
+	{
+		platform_log("update: could not put the old version back");
+	}
+	return 1;
+}
+#endif
+
+/* the new version reached its menus: its old files are no longer needed */
+static void updater_confirm_started(void)
+{
+#if UPDATER_ROLLS_BACK
+	static int confirmed;
+
+	if (confirmed || !updater_directory[0] || UPDATER_DOWNLOAD_PAGE_ONLY)
+		return;
+	confirmed = 1;
+	{
+		char path[1200];
+
+		updater_path(path, sizeof(path), UPDATER_PENDING);
+		if (!SDL_GetPathInfo(path, NULL))
+			return;
+	}
+	platform_log("update: version %s reached its menus: the old version's files go", HALO_VERSION);
+	updater_delete_pending();
+	updater_clean_up();
+#endif
+}
+
 /* the new version, in place, started in this one's place (start: the
 program updater_put_in_place gave): on Linux this very process becomes it
 as it exits (update_start_in_place: the same process, so Steam and gamescope
@@ -1726,9 +2034,15 @@ static void updater_restart(const char *start, char *error, size_t error_size)
 	is its own, and starts the new version as before) */
 	if (!update_can_start(start, reason, (int)sizeof(reason)))
 	{
-		snprintf(error, error_size, "the new version is in place, but %s: start it again", reason);
+		if (updater_roll_back_files(updater_staged.names, updater_staged.count))
+			snprintf(error, error_size, "the new version can't start (%s), so the old one is back", reason);
+		else
+			snprintf(error, error_size, "the new version is in place, but %s: start it again", reason);
 		return;
 	}
+#if UPDATER_ROLLS_BACK
+	updater_write_pending(updater_install_version, 0, updater_staged.names, updater_staged.count);
+#endif
 	if (update_start_in_place(start))
 	{
 		platform_log("update: restarting as version %s in this same process as the game exits (should it end "
@@ -1740,6 +2054,14 @@ static void updater_restart(const char *start, char *error, size_t error_size)
 #endif
 	if (update_launch(start))
 		exit(EXIT_SUCCESS);
+#if UPDATER_ROLLS_BACK
+	updater_delete_pending();
+	if (updater_roll_back_files(updater_staged.names, updater_staged.count))
+	{
+		snprintf(error, error_size, "the new version could not be started, so the old one is back");
+		return;
+	}
+#endif
 	snprintf(error, error_size, "the new version is in place, but could not be started: start it again");
 }
 
@@ -1857,6 +2179,8 @@ static void updater_install_finish(int allowed)
 /* the setup screen's (launcher.c), every frame: no game runs before it */
 void updater_install_restart(void)
 {
+	/* (the setup screen: a new version got this far) */
+	updater_confirm_started();
 	updater_install_finish(1);
 }
 
@@ -1975,6 +2299,8 @@ static void updater_clean_up(void)
 	{
 		"halo.old", "halo.exe.old", "chupathingy.old", "chupathingy.exe.old", "SDL3.dll.old", "libSDL3.so.0.old",
 		"SDL3-LICENSE.txt.old", "mbedtls-LICENSE.txt.old", "LICENSE.txt.old", "THIRD-PARTY-NOTICES.txt.old",
+		/* (in the zips from 0.9.3) */
+		"brokers.txt.old", "recomplauncher.json.old",
 	};
 	char path[1300], signature_name[120];
 	size_t index;
@@ -2013,10 +2339,45 @@ static void updater_clean_up(void)
 
 /* ---------- the game's */
 
+/* first thing at start-up (sdl_platform.c), before the data and the setup
+screen: where the game is, and the last update's files settled (a new
+version's start counted, or the old files cleaned up). 0 when the game's
+folder is not known. Once; updater_start calls it too */
+int updater_prepare(void)
+{
+	static int prepared, known;
+	char *slash;
+
+	if (prepared)
+		return known;
+	prepared = 1;
+#ifdef HALO_CONSOLE_SETUP_SCREENS
+	return 0;
+#endif
+	if (UPDATER_DOWNLOAD_PAGE_ONLY || platform_packaged())
+		return 0;
+	/* (an AppImage: its file is the one replaced) */
+	updater_appimage = update_appimage_path(updater_executable, sizeof(updater_executable));
+	if (!updater_appimage && !update_executable_path(updater_executable, sizeof(updater_executable)))
+		return 0;
+	if (updater_appimage)
+		platform_log("update: running as an AppImage (%s)", updater_executable);
+	snprintf(updater_directory, sizeof(updater_directory), "%s", updater_executable);
+	slash = strrchr(updater_directory, PATH_SEPARATOR[0]);
+	if (!slash)
+		return 0;
+	*slash = 0;
+#if UPDATER_ROLLS_BACK
+	if (!updater_settle())
+#endif
+		updater_clean_up();
+	known = 1;
+	return 1;
+}
+
 /* at start-up (sdl_platform.c): looks for a new version, in the background */
 void updater_start(void)
 {
-	char *slash;
 	int packaged = platform_packaged();
 
 #ifdef HALO_CONSOLE_SETUP_SCREENS
@@ -2025,6 +2386,14 @@ void updater_start(void)
 	return;
 #endif
 
+	/* (RecompLauncher installs and updates the game: no check, and nothing
+	beside the game cleaned up or replaced) */
+	if (updater_launcher_managed())
+	{
+		platform_log("update: started by RecompLauncher (RECOMPLAUNCHER=1), which keeps the game up to date: "
+			"no update check");
+		return;
+	}
 	/* (the macOS application only offers the download page, and a packaged
 	install the package manager: no files of their own to find or clean up) */
 	if (UPDATER_DOWNLOAD_PAGE_ONLY || packaged)
@@ -2032,20 +2401,9 @@ void updater_start(void)
 		/* (the check's answer is kept in the save root while it is read) */
 		snprintf(updater_directory, sizeof(updater_directory), "%s", platform_save_root());
 	}
-	else
+	else if (!updater_prepare())
 	{
-		/* (an AppImage: its file is the one replaced) */
-		updater_appimage = update_appimage_path(updater_executable, sizeof(updater_executable));
-		if (!updater_appimage && !update_executable_path(updater_executable, sizeof(updater_executable)))
-			return;
-		if (updater_appimage)
-			platform_log("update: running as an AppImage (%s)", updater_executable);
-		snprintf(updater_directory, sizeof(updater_directory), "%s", updater_executable);
-		slash = strrchr(updater_directory, PATH_SEPARATOR[0]);
-		if (!slash)
-			return;
-		*slash = 0;
-		updater_clean_up();
+		return;
 	}
 	/* (not for builds other than a release's, the player's no, or runs nobody
 	is watching, but for a test with its answer; a packaged install's
@@ -2150,6 +2508,49 @@ void updater_console_check(void)
 }
 #endif
 
+/* the newer version's what's new as a dialog's paragraph ("What's new:"
+and a line each, then a blank line), or empty without any */
+static void updater_whats_new_text(char *text, size_t size)
+{
+	int index;
+	size_t used;
+
+	text[0] = 0;
+	updater_locked(1);
+	if (updater_note_count > 0)
+	{
+		snprintf(text, size, "What's new:\n");
+		for (index = 0; index < updater_note_count; index++)
+		{
+			used = strlen(text);
+			snprintf(text + used, size - used, "- %s\n", updater_notes[index]);
+		}
+		used = strlen(text);
+		snprintf(text + used, size - used, "\n");
+	}
+	updater_locked(0);
+}
+
+/* the newer version's what's new, a line at a time (the setup screen's and
+Settings' Updates): 1 and line index into line while there is one */
+int updater_whats_new(int index, char *line, int size)
+{
+	int found = 0;
+
+	if (line && size > 0)
+		line[0] = 0;
+	if (!updater_lock)
+		return 0;
+	updater_locked(1);
+	if (index >= 0 && index < updater_note_count && line && size > 0)
+	{
+		snprintf(line, (size_t)size, "%s", updater_notes[index]);
+		found = 1;
+	}
+	updater_locked(0);
+	return found;
+}
+
 /* the newer version's download page: the latest release's, or a feed's
 build's pre-release (its file's tag in the checked list: macOS) */
 static const char *updater_page(void)
@@ -2179,7 +2580,7 @@ static const char *updater_page(void)
 prerelease's, with its update key) */
 int updater_can_check(void)
 {
-	return UPDATER_LOOKS && !UPDATER_KEYLESS;
+	return UPDATER_LOOKS && !UPDATER_KEYLESS && !updater_launcher_managed();
 }
 
 /* the check started now, whatever update.auto says: 0 when this build never
@@ -2188,13 +2589,14 @@ int updater_check_now(void)
 {
 	SDL_Thread *thread;
 
-	if (!UPDATER_LOOKS || UPDATER_KEYLESS)
+	if (!UPDATER_LOOKS || UPDATER_KEYLESS || updater_launcher_managed())
 		return 0;
 	if (SDL_GetAtomicInt(&updater_state) == _updater_checking || updater_background_busy())
 		return 0;
 	if (!updater_directory[0])
 		snprintf(updater_directory, sizeof(updater_directory), "%s", platform_save_root());
 	updater_make_lock();
+	SDL_SetAtomicInt(&updater_player_started, 1);
 	SDL_SetAtomicInt(&updater_state, _updater_checking);
 	thread = SDL_CreateThread(updater_check_thread, "update check", NULL);
 	if (!thread)
@@ -2238,7 +2640,7 @@ nothing in a packaged install (0), else downloaded and started (this one
 then quits) */
 int updater_install(void)
 {
-	if (SDL_GetAtomicInt(&updater_answer) != 1 || platform_packaged() ||
+	if (SDL_GetAtomicInt(&updater_answer) != 1 || platform_packaged() || updater_launcher_managed() ||
 		SDL_GetAtomicInt(&updater_state) == _updater_checking)
 	{
 		return 0;
@@ -2276,7 +2678,7 @@ asked */
 int updater_ready(char *latest, int size)
 {
 	int ready = SDL_GetAtomicInt(&updater_answer) == 1 && SDL_GetAtomicInt(&updater_state) != _updater_checking &&
-		SDL_GetAtomicInt(&updater_state) != _updater_idle && !platform_packaged();
+		SDL_GetAtomicInt(&updater_state) != _updater_idle && !platform_packaged() && !updater_launcher_managed();
 
 	if (latest && size > 0)
 		snprintf(latest, (size_t)size, "%s", ready ? updater_latest_version : "");
@@ -2293,6 +2695,8 @@ int updater_install_begin(void)
 {
 	SDL_Thread *thread;
 
+	if (updater_launcher_managed())
+		return 0;
 	if (updater_background_busy())
 		return 1;
 #ifdef HALO_CONSOLE_SETUP_SCREENS
@@ -2434,7 +2838,7 @@ void updater_poll(SDL_Window *window)
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes" },
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No" },
 	};
-	char message[600];
+	char message[1400], whats_new[UPDATER_NOTES * (UPDATE_NOTE_SIZE + 4) + 16];
 	int answer = 0;
 	int fullscreen;
 	const char *test_answer = config_string("debug.update_answer");
@@ -2450,6 +2854,9 @@ void updater_poll(SDL_Window *window)
 	/* (the game asked only once the install is ready) */
 	if (updater_background.lock && SDL_GetAtomicInt(&updater_background_ready))
 		updater_install_finish(updater_restart_allowed());
+	/* (the main menu: a new version got this far, its old files go) */
+	if (updater_restart_allowed())
+		updater_confirm_started();
 #endif
 	if (SDL_GetAtomicInt(&updater_state) != _updater_available)
 		return;
@@ -2458,11 +2865,37 @@ void updater_poll(SDL_Window *window)
 	answers) */
 	if (platform_packaged())
 	{
+#ifdef HALO_STEAM_DECK
+		platform_log("update: %s is out (this is %s); the Steam Deck build: download its next one",
+			updater_latest_version, HALO_VERSION);
+		build_identity_watermark_update(updater_latest_version, "by downloading the Steam Deck build");
+#else
 		platform_log("update: %s is out (this is %s); a packaged install: update Chupathingy with your "
 			"package manager", updater_latest_version, HALO_VERSION);
 		build_identity_watermark_update(updater_latest_version, "Chupathingy with your package manager");
+#endif
 		return;
 	}
+	/* (a newer release with no file for this build, such as a 32-bit one
+	once those are no longer made: nothing to install, so nothing asked; the
+	main menu's version line says where to get it) */
+	updater_locked(1);
+	{
+		int unavailable = updater_latest_unavailable;
+
+		updater_locked(0);
+		if (unavailable && !updater_offer_64bit)
+		{
+			char note[160];
+
+			platform_log("update: %s is out (this is %s), with no update for this build: not asking",
+				updater_latest_version, HALO_VERSION);
+			snprintf(note, sizeof(note), "%s is out: get it from the release page", updater_latest_version);
+			build_identity_watermark_note(note);
+			return;
+		}
+	}
+	updater_whats_new_text(whats_new, sizeof(whats_new));
 	/* (an automated test's answer: debug.update_answer) */
 	if (test_answer[0])
 	{
@@ -2565,16 +2998,16 @@ void updater_poll(SDL_Window *window)
 	if (UPDATER_DOWNLOAD_PAGE_ONLY)
 	{
 		snprintf(message, sizeof(message),
-			"Chupathingy %s is out. You have %s.\n\n"
+			"Chupathingy %s is out. You have %s.\n\n%s"
 			"Open the download page?",
-			updater_latest_version, HALO_VERSION);
+			updater_latest_version, HALO_VERSION, whats_new);
 	}
 	else
 	{
 		snprintf(message, sizeof(message),
-			"Chupathingy %s is out. You have %s.\n\n"
+			"Chupathingy %s is out. You have %s.\n\n%s"
 			"Update now? Chupathingy will restart.",
-			updater_latest_version, HALO_VERSION);
+			updater_latest_version, HALO_VERSION, whats_new);
 	}
 	{
 		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, window, "Chupathingy: new version", message,
@@ -2617,6 +3050,19 @@ void updater_poll(SDL_Window *window)
 
 void updater_start(void)
 {
+}
+
+int updater_prepare(void)
+{
+	return 0;
+}
+
+int updater_whats_new(int index, char *line, int size)
+{
+	(void)index;
+	if (line && size > 0)
+		line[0] = 0;
+	return 0;
 }
 
 int updater_can_check(void)
@@ -2693,6 +3139,24 @@ int updater_gamescope(void)
 
 	return (wayland_display && wayland_display[0]) || (desktop && strstr(desktop, "gamescope")) ||
 		(steam_deck && !strcmp(steam_deck, "1") && gamepad_ui && !strcmp(gamepad_ui, "1"));
+}
+
+/* whether RecompLauncher started the game: it sets RECOMPLAUNCHER=1 for
+every game it starts, and installs and updates the game from our releases
+itself (recomplauncher.json). The game then never looks for an update, nor
+downloads or puts one in place, as two updaters on one game would fight;
+the Updates pages say so instead (UPDATER_LAUNCHER_LINE) */
+int updater_launcher_managed(void)
+{
+	static int managed = -1;
+
+	if (managed < 0)
+	{
+		const char *launcher = getenv("RECOMPLAUNCHER");
+
+		managed = launcher && !strcmp(launcher, "1");
+	}
+	return managed;
 }
 
 /* this build's version (HALO_VERSION: 0.5.0b, 0.5.0b-nightly.42, 0.5.0b-dev),

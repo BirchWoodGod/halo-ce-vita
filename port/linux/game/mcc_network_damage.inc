@@ -11,7 +11,7 @@ static void mcc_network_note_extra_grenade(long unit_index, short type)
     unit = object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
     if (!unit || unit->unit.player_index == NONE) return;
     player = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
-    if (player < 0 || player >= MAXIMUM_TRACKED_PLAYERS) return;
+    if (player < 0 || player >= DAMAGE_HOST_PLAYERS) return;
     for (index = 0; index < MAXIMUM_GRENADE_THROWS; ++index) {
         if (damage_players[player].throw_times[index] == NONE) { slot = index; break; }
         if (damage_players[player].throw_times[index] < damage_players[player].throw_times[slot]) slot = index;

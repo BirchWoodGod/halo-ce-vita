@@ -22,6 +22,8 @@ boolean h2_jolt_hull_touching(long vehicle_index);
 whole mass, given to the body before the next step */
 void h2_jolt_hull_push(long vehicle_index, real_vector3d const *acceleration, real_vector3d const *turning);
 
+/* a spin change the force model asks for, radians a second squared */
+void h2_jolt_hull_turn(long vehicle_index, real_vector3d const *angular_acceleration);
 /* (physics.c, ragdolls_props.c) whether the object has a hull */
 void h2_jolt_hull_kick(long vehicle_index, real_vector3d const *acceleration, real_vector3d const *turning);
 boolean h2_jolt_hull_of(long object_index);
@@ -31,5 +33,18 @@ void h2_jolt_hulls_tick(void);
 hulls' objects put on their bodies; what the step did noted */
 void h2_jolt_hulls_before_step(void);
 void h2_jolt_hulls_after_step(void);
+
+/* the physics engine of the hulls (halo2.physics_engine): this machine's
+setting, "rukus" TRUE; and what this map plays with now - a joiner's is its
+host's word, h2_net_stamp_host_physics */
+boolean h2_jolt_hull_setting(void);
+boolean h2_jolt_hull_engine_rukus(void);
+/* (h2_net_stamp.c) the host's word in its build stamp: these bits, -1 none
+heard (a host before it, or not a joiner) */
+enum
+{
+	H2_NET_STAMP_PHYSICS_RUKUS = 1,
+};
+int h2_net_stamp_host_physics(void);
 
 #endif

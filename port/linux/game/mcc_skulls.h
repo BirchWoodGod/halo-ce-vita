@@ -1,4 +1,4 @@
-/* MCC's skulls on MCC maps (port/linux/game/mcc_skulls.c).
+/* MCC's skulls on MCC maps (port/common/mcc/game/mcc_skulls.c).
 
 MCC Halo CE keeps every skull as an engine global a script can read and set,
 debug_ice_cream_flavor_status_<skull> (hs_doc of the MCC HEK; the Firefight

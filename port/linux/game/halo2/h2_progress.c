@@ -11,6 +11,10 @@ port: Halo 2's campaign progress for the profile (h2_progress.h).
 #include "saved games/game_state.h"
 #include "h2_campaign.h"
 #include "h2_progress.h"
+#include "h2_menu.h"
+#include "networking/network_client_manager.h"
+#include "networking/network_game_globals.h"
+#include "networking/network_server_manager.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -204,6 +208,54 @@ void h2_progress_level_begun(
 	h2_progress_save();
 	game_state_port_discard_h2_save();
 	platform_log("h2 progress: %s begun on difficulty %d: the saved game is let go", map_name ? map_name : "?", (int)difficulty);
+}
+
+/* (halo2_mode.c, each frame) a network co-op level won on this host: its
+next level started for every machine at once, once this one is back on Halo
+2's main menu in the pregame (Halo 2 goes on to the next level; it has no
+lobby between them) */
+static boolean h2_progress_coop_next;
+
+void h2_progress_coop_next_tick(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game_client *client = global_network_game_client_get();
+	short state_data = 0;
+
+	if (!h2_progress_coop_next)
+		return;
+	if (!server || !client)
+	{
+		h2_progress_coop_next = FALSE;
+		return;
+	}
+	/* (this machine back on Halo 2's main menu, its client in the pregame) */
+	if (!h2_menu_scene() || network_game_client_get_state(client, &state_data) != 2)
+		return;
+	h2_progress_coop_next = FALSE;
+	platform_log("h2 campaign: network co-op: the next level started for every machine");
+	network_game_server_pause_countdown(server, FALSE);
+	network_game_client_request_immediate_start();
+}
+
+/* (main.c) a network co-op level won on its host: the level marked won and
+every machine sent on to the next level (the campaign's last: back to the
+lobby on it); FALSE: not a Halo 2 campaign level */
+boolean h2_progress_coop_won(
+	char const *map_name)
+{
+	void network_game_server_port_cooperative_won(char const *next_map);
+	char const *next;
+
+	if (!halo2_mode_active() || h2_campaign_level_index(map_name) == NONE)
+		return FALSE;
+	h2_progress_level_won(map_name);
+	next = h2_campaign_next_level(map_name);
+	platform_log("h2 campaign: network co-op: %s won: %s", map_name, next ? next : "the campaign's end, the lobby on it");
+	network_game_server_port_cooperative_won(next);
+	h2_progress_coop_next = next != NULL;
+	return TRUE;
 }
 
 boolean h2_progress_campaign_won(

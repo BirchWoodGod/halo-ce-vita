@@ -69,6 +69,7 @@ HALO_H3_HUD=0: this engine's HUD as before.
 #include "h3_level.h"
 #include "h3_cache.h"
 #include "h3_spartan.h"
+#include "h3_survival.h"
 #include "h3_equipment.h"
 #include "h3_medals.h"
 #include "h3_forge_ui.h"
@@ -301,6 +302,25 @@ enum
 	CHUD_STATE_SANDBOX = 0x06 / 2,
 	/* (ODST's own words, kept after Halo 3's twenty: the map's 0x16..0x24) */
 	CHUD_STATE_ODST_PDA = 20 + (0x20 - 0x16) / 2,
+	/* (Firefight's ticker, ui\chud\survival_scoreboard: the map's 0x1C - bits 0..3 the round's backing, 9..13 the waves
+	reached: wave_1 0x3E00 .. wave_5 0x2000 -) */
+	CHUD_STATE_ODST_SURVIVAL_WAVE = 20 + (0x1C - 0x16) / 2,
+
+	/* (ODST Firefight's numbers, survival_scoreboard's texts: the timer 41, the score's change 42, the players' scores
+	43..46, the skulls' multiplier 48, the score lost 54, the set 61, the lives 64, the lives given 12 - read from the
+	MCC map's texts and their names) */
+	CHUD_INPUT_ODST_SURVIVAL_LIVES_GIVEN = 12,
+	CHUD_INPUT_ODST_SURVIVAL_TIMER = 41,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_CHANGE = 42,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_1 = 43,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_4 = 46,
+	CHUD_INPUT_ODST_SURVIVAL_SKULLS = 48,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_LOST = 54,
+	CHUD_INPUT_ODST_SURVIVAL_SET = 61,
+	CHUD_INPUT_ODST_SURVIVAL_LIVES = 64,
+	/* (the bonus round's: its time left, its points so far) */
+	CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME = 65,
+	CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE = 66,
 
 	CHUD_ITEM_BITMAP = 0,
 	CHUD_ITEM_TEXT,
@@ -427,6 +447,11 @@ static struct
 	long sandbox_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
+	/* (ODST Firefight, h3_survival.c) its score, set, waves and lives: ui\chud\survival_scoreboard (NONE: not a game of it) */
+	long survival_definition;
+	/* (and its line's words: h3_survival.c's events', in its order - the map's English for the event's string id, of the string
+	list multiplayer\in_game_survival_messages; "" none) */
+	char survival_event_words[32][64];
 	/* the game-start cards, multiplayer_globals' "<game type> Intro UI" chud definitions (NONE: none): by
 	H3_HUD_INTRO_* */
 	long intro_definitions[6];
@@ -490,10 +515,10 @@ static float getf(unsigned char const *p)
 	return f == f && fabsf(f) < 1.0e6f ? f : 0.0f;
 }
 
-static char const *h3_hud_setting(char const *name)
-{
-	return getenv(name);
-}
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3_hud_setting(name) HALO_ENV_TICK("" name)
 
 /* ---------- private code: textures */
 
@@ -860,7 +885,8 @@ static long definition_read(struct h3_cache *cache, long tag)
 				{
 					item->font = h3_cache_read16(cache, ia + 0x40);
 					item->string_id = h3_cache_read32(cache, ia + 0x44);
-					item->objective_text = item->string_id && !strcmp(h3_cache_string(cache, item->string_id), "chud_campaign_objective_text");
+					item->objective_text = item->string_id && (!strcmp(h3_cache_string(cache, item->string_id), "chud_campaign_objective_text") ||
+						(h3_hud.odst && !strcmp(h3_cache_string(cache, item->string_id), "chud_survival_objective_text")));
 				}
 				else
 				{
@@ -883,7 +909,8 @@ and middle, the grenades') */
 static boolean anchor_known(short anchor)
 {
 	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE ||
-		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11 || anchor == 29 || anchor == 30;
+		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11 || anchor == 29 || anchor == 30 ||
+		(anchor >= 31 && anchor <= 35 && h3_hud.odst && h3_hud.survival_definition != NONE);
 }
 
 /* whether an item can come to be drawn at all (what its sprite is read for) */
@@ -1163,6 +1190,7 @@ static void h3_hud_load(void)
 	h3_hud.generation = halo_map_generation;
 	h3_hud.sandbox_definition = NONE;
 	h3_hud.scoreboard_definition = NONE;
+	h3_hud.survival_definition = NONE;
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
@@ -1186,6 +1214,43 @@ static void h3_hud_load(void)
 			h3_hud.north = h3_cache_readf(cache, st.address + 0xC);
 	}
 	h3_hud.unit_definition = unit_tag != NONE ? definition_read(cache, unit_tag) : NONE;
+	if (h3_hud.odst && h3_survival_asked())
+	{
+		long survival_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\survival_scoreboard");
+
+		long k;
+
+		h3_hud.survival_definition = survival_tag != NONE ? definition_read(cache, survival_tag) : NONE;
+		long first = 0, range = 0;
+
+		h3_cache_unic_range(cache, h3_cache_find_tag(cache, 'unic', "multiplayer\\in_game_survival_messages"), &first, &range);
+		memset(h3_hud.survival_event_words, 0, sizeof(h3_hud.survival_event_words));
+		for (k = 0; k < h3_survival_event_count() && k < (long)NUMBEROF(h3_hud.survival_event_words); k++)
+		{
+			unsigned long id = h3_cache_string_id(cache, h3_survival_event_name(k));
+			char const *text = id && range > 0 ? h3_cache_locale_text(cache, id, first, range) : NULL;
+			char *out = h3_hud.survival_event_words[k];
+			int n = 0;
+
+			/* (its printable ASCII: a markup's <..> left out) */
+			for (; text && *text && n < (int)sizeof(h3_hud.survival_event_words[k]) - 1; text++)
+			{
+				if (*text == '<')
+				{
+					while (*text && *text != '>')
+						text++;
+					if (!*text)
+						break;
+					continue;
+				}
+				if ((unsigned char)*text >= 0x20 && (unsigned char)*text < 0x7F)
+					out[n++] = *text;
+			}
+			out[n] = 0;
+			if (h3_hud_setting("HALO_H3_HUD_LOG"))
+				platform_log("h3 hud: Firefight's event %s: string id %08lx, words \"%s\"", h3_survival_event_name(k), id, out);
+		}
+	}
 	/* (Forge's monitor HUD, a multiplayer map's) */
 	{
 		long sandbox_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\sandbox");
@@ -1430,6 +1495,13 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 		return;
 	}
 
+	if (h3_hud_objective_line && !h3_hud.odst)
+	{
+		*out_x = (0.5f * w + (x - 0.5f * w) * 0.925f) * h3_hud.view_scale;
+		*out_y = (0.5f * h + (y - 0.5f * h) * 0.8625f) * h3_hud.view_scale;
+		return;
+	}
+
 	if (!h3_hud_curve.made || h3_hud_curve.serial != h3_hud_load_serial || h3_hud_curve.pv1 != h3_pv1_enabled())
 	{
 		char const *setting = h3_hud_setting("HALO_H3_HUD_WARP");
@@ -1625,6 +1697,14 @@ static boolean anchor_point(short anchor, float *x, float *y)
 	case CHUD_ANCHOR_EQUIPMENT: *x = 37.0f, *y = 0.0f; break;
 	/* (the scoreboard's places - S.B. Friendly 10, S.B. Enemy 11 -: score_meter_draw's two bars' right
 	ends, the friendly over the enemy. Forge's budget bar hangs from the friendly's) */
+	/* (ODST Firefight's score display: 31 its top bar's, 32..35 the players' bars' - each bar right-justified at its point, its
+	emblem 160 to the left. STAND-IN: the canvas's top right corner for all five, the bars' own offsets under it - which
+	anchor is where in ODST is not read; solo shows the first bar alone) */
+	case 31: case 32: case 33: case 34: case 35:
+		if (!h3_hud.odst || h3_hud.survival_definition == NONE)
+			return FALSE;
+		*x = w, *y = 0.0f;
+		break;
 	/* (29, 30: the score display's markers beside its friendly and enemy bars, at their points) */
 	case 29: case 30:
 		if (!h3_hud_score_display_drawn)
@@ -1713,8 +1793,24 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_SCORE_FRIENDLY: return h3_hud_scores[0];
 	case CHUD_INPUT_SCORE_ENEMY: return h3_hud_scores[1];
 	case CHUD_INPUT_SCORE_MAXIMUM: return h3_hud_scores[2];
-	default: return 0.0f;
+	default: break;
 	}
+	/* (ODST Firefight's, h3_survival.c: the score, the set from 1, the lives) */
+	if (h3_hud.odst && h3_survival_state()->on)
+	{
+		struct h3_survival_state const *survival = h3_survival_state();
+
+		switch (input)
+		{
+		case CHUD_INPUT_ODST_SURVIVAL_SCORE_1: return (float)survival->score;
+		case CHUD_INPUT_ODST_SURVIVAL_SET: return (float)(survival->set < 0 ? 1 : survival->set + 1);
+		case CHUD_INPUT_ODST_SURVIVAL_LIVES: return (float)(survival->lives < 0 ? 0 : survival->lives);
+		case CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME: return (float)h3_survival_bonus_ticks_left() / 30.0f;
+		case CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE: return (float)(survival->bonus_timer_since != NONE ? survival->score - survival->bonus_score_start : 0);
+		default: break;
+		}
+	}
+	return 0.0f;
 }
 
 /* an input as a share of its whole (0..1): what an animation driven by it is
@@ -2198,11 +2294,20 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 				item->premultiplied = was_premultiplied;
 				return TRUE;
 			}
-			/* (the one let go to make room) */
-			texture_free(texture);
-			texture_free(through);
-			item->texture = NULL;
-			item->through = NULL;
+			/* (the one let go to make room: of the size the item's texels are, it is written again below rather than
+			freed and a new one made - a flashing meter let one go and made one with every frame) */
+			if (texture && item->texels && t_w == item->texture_width && t_h == item->texture_height)
+			{
+				item->texture = texture;
+				item->through = through;
+			}
+			else
+			{
+				texture_free(texture);
+				texture_free(through);
+				item->texture = NULL;
+				item->through = NULL;
+			}
 			item->made = FALSE;
 		}
 	}
@@ -3195,7 +3300,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
 	{
 		struct chud_widget const *widget = &h3_hud.widgets[w];
-		boolean widget_shown, objective;
+		boolean widget_shown, objective, survival_line = FALSE;
 		wchar_t const *objective_words = NULL;
 
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
@@ -3204,8 +3309,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		/* (a game-start card: its collections for this game, intro_draw) */
 		if (definition == h3_hud_intro_drawing && !intro_collection_wanted(widget->name))
 			continue;
-		/* (ODST: the widgets that "die on active" are its start-up lines) */
-		if (h3_hud.odst && (widget->base_flags & 1))
+		/* (ODST: the widgets that "die on active" are its start-up lines; not Firefight's score display's) */
+		if (h3_hud.odst && (widget->base_flags & 1) && definition != h3_hud.survival_definition)
 			continue;
 		widget_shown = state_holds(widget->state, values->state);
 		/* (the mission's objective line - the collection "campaign_objectives", a bar and its words -: its state
@@ -3213,6 +3318,45 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		objective = !strcmp(widget->name, "campaign_objectives");
 		if (objective)
 			widget_shown = h3_campaign_text_line(&objective_words);
+		/* (ODST Firefight's line - survival_state, a yellow bar and its words -: up while an event of the scripts' is,
+		h3_survival.c, its words the map's English for the event's string id) */
+		else if (h3_hud.odst && !strncmp(widget->name, "survival_state", 14))
+		{
+			static wchar_t survival_words[64];
+			long event = h3_survival_event_shown(NULL);
+			char const *words = event >= 0 && event < (long)NUMBEROF(h3_hud.survival_event_words) ? h3_hud.survival_event_words[event] : "";
+			long k;
+
+			if (widget_shown && words[0])
+			{
+				long n = 0;
+
+				/* (its token: the bonus round's target, the scripts') */
+				for (k = 0; words[k] && n < (long)NUMBEROF(survival_words) - 1; k++)
+				{
+					if (!strncmp(words + k, "#bonus_round_target_score", 25))
+					{
+						char number[16];
+						int d;
+
+						snprintf(number, sizeof(number), "%ld", h3_survival_state()->bonus_target);
+						for (d = 0; number[d] && n < (long)NUMBEROF(survival_words) - 1; d++)
+							survival_words[n++] = (wchar_t)number[d];
+						k += 24;
+						continue;
+					}
+					survival_words[n++] = (wchar_t)(unsigned char)words[k];
+				}
+				/* (its trailing space left out) */
+				while (n > 0 && survival_words[n - 1] == L' ')
+					n--;
+				survival_words[n] = 0;
+				objective_words = survival_words;
+				survival_line = TRUE;
+			}
+			else
+				widget_shown = FALSE;
+		}
 		if (!widget_shown && !animated)
 		{
 			if (log)
@@ -3272,6 +3416,15 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				alpha = 0.35f;
 			if (posed)
 				;
+			/* (Firefight's line: its parts rest clear - its animations bring them in, not played on ODST's HUD -: up whole
+			while the event is, faded in over its first quarter second and out over its last half) */
+			else if (survival_line)
+			{
+				long age = 0;
+
+				h3_survival_event_shown(&age);
+				alpha *= PIN(MIN((float)age / 8.0f, (float)(120 - age) / 15.0f), 0.0f, 1.0f);
+			}
 			else if (h3_hud.odst)
 				alpha *= item->rest_alpha;
 			/* (the widget's alpha scale on Simple and Really Simple sprites - the helmet's edges 0.25; where the scale is
@@ -3360,7 +3513,20 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				}
 				if ((item->render.input == CHUD_INPUT_PICKUP && !posed) || item->render.input == CHUD_INPUT_ZERO)
 					continue;
+				/* (Firefight's: the score, the set and the lives shown; the timer - no time limit read -, the score's
+				changes, the other players', the skulls' multiplier and the lives given are not kept: not shown) */
+				if (definition == h3_hud.survival_definition && item->render.input != CHUD_INPUT_ODST_SURVIVAL_SCORE_1 &&
+					item->render.input != CHUD_INPUT_ODST_SURVIVAL_SET && item->render.input != CHUD_INPUT_ODST_SURVIVAL_LIVES &&
+					item->render.input != CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME && item->render.input != CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE)
+					continue;
 				snprintf(text, sizeof(text), "%ld", (long)(value + 0.5f));
+				/* (the bonus round's time left: "0:42", rounded up) */
+				if (definition == h3_hud.survival_definition && item->render.input == CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME)
+				{
+					long seconds = (long)ceilf(value);
+
+					snprintf(text, sizeof(text), "%ld:%02ld", seconds / 60, seconds % 60);
+				}
 				/* (Forge's money left: "$2317", as Halo 3's budget meter) */
 				if (item->render.input == CHUD_INPUT_BUDGET_LEFT)
 					snprintf(text, sizeof(text), "$%ld", (long)(value + 0.5f));
@@ -3882,6 +4048,14 @@ int h3_hud_draw(
 		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
 		values.state[CHUD_STATE_UNIT] |= 0x0100;
 		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
+		/* (Firefight, h3_survival.c: the game engine word's survival bit - 0x8000; infection 0x1000, VIP 0x0800 and
+		juggernaut 0x0100 by the widgets that ask them - and the show word's 0x40, the two survival_state asks.
+		HALO_ODST_SURVIVAL_HUD=0: not shown) */
+		if (h3_survival_state()->on && !(h3_hud_setting("HALO_ODST_SURVIVAL_HUD") && !atoi(h3_hud_setting("HALO_ODST_SURVIVAL_HUD"))))
+		{
+			values.state[0] |= 0x8000;
+			values.state[0x0E / 2] |= 0x0040;
+		}
 	}
 
 	/* (tests: HALO_H3_HUD_BACKDROP=RRGGBB, the view filled with a colour
@@ -3912,6 +4086,18 @@ int h3_hud_draw(
 		h3_hud1_pass = 2;
 	}
 	definition_draw(local_player_index, h3_hud.unit_definition, &values);
+	/* (ODST Firefight: its ticker - the round's backing, the waves reached, the set, the lives - and the score) */
+	if (h3_hud.survival_definition != NONE && h3_survival_state()->on && !h3_hud1_zoomed &&
+		!(h3_hud_setting("HALO_ODST_SURVIVAL_HUD") && !atoi(h3_hud_setting("HALO_ODST_SURVIVAL_HUD"))))
+	{
+		struct h3_survival_state const *survival = h3_survival_state();
+		short round = survival->bonus ? 3 : (short)PIN(survival->round, 0, 2), wave = (short)PIN(survival->wave, 0, 4);
+
+		/* (bit 6: the bonus round's clock up - its widget's) */
+		values.state[CHUD_STATE_ODST_SURVIVAL_WAVE] = (unsigned short)((1 << round) | (survival->wave >= 0 && !survival->bonus ?
+			1 << (9 + wave) : 0) | (survival->bonus_timer_shown ? 1 << 6 : 0));
+		definition_draw(local_player_index, h3_hud.survival_definition, &values);
+	}
 	weapon_drawn = weapon_draw(local_player_index, weapon_index, &values, 0x0001);
 	if (left_weapon_index != NONE)
 		weapon_draw(local_player_index, left_weapon_index, &values, 0x0002);

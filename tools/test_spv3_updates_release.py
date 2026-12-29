@@ -17,7 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 UPDATES = (ROOT / "port" / "linux" / "src" / "spv3_updates.c").read_text(encoding="utf-8")
-LAUNCHER = (ROOT / "port" / "linux" / "src" / "launcher.c").read_text(encoding="utf-8")
+LAUNCHER = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 TARGET = json.loads((ROOT / "tools" / "tests" / "host_fuzz" / "spv3_release" / "target.json").read_text())
 
 

@@ -18,8 +18,7 @@ ninja            # the game for the computer you're on
 | `ninja windows` | `build/windows/chupathingy.exe` | [port/windows/README.md](../port/windows/README.md) |
 | `ninja windows64` | `build/windows64/chupathingy.exe`, the 64-bit game | [port/windows/README.md](../port/windows/README.md#64-bit) |
 | `ninja freebsd64` | `build/freebsd64/chupathingy`, on FreeBSD | [port/unix/README.md](../port/unix/README.md) |
-| `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#the-native-64-bit-build) |
-| `ninja android_apk` | the older Android build, no longer released | [port/android/README.md](../port/android/README.md) |
+| `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#build-and-install-the-app) |
 | `ninja server` | `build/server-<arch>/chupathingyce-server`, the dedicated server (Linux) | [server/docs/building.md](../server/docs/building.md) |
 | `ninja server-windows64` | `build/server-windows64/chupathingyce-server.exe`, the dedicated server for 64-bit Windows, on Windows | [server/docs/building.md](../server/docs/building.md) |
 
@@ -36,10 +35,9 @@ Useful `configure.py` options:
 | `--lto={full,thin,off}` | Link-time optimisation. `full` is the default; `thin` links in parallel. |
 | `--pgo[={use,train,off}]` | Profile-guided optimisation. `use` is the default (the profiles in `pgo/`); `train` records a new profile from a build that plays every campaign level, which needs the game data and a display. |
 | `--linux-cc BINARY`, `--compiler-launcher BINARY` | The compiler for the Linux builds and the server, and a program that runs each compile (ccache). |
-| `--halo2` | Halo 2 and Halo 3 modes (Project Ark's units). The 64-bit desktop releases, the Android app (android64) and a Halo 2 server are built with it. Off by default. Never with `--ark`. |
-| `--ark` | The 32-bit Linux build with the older Project Ark test build. Off by default. |
+| `--halo2` | Halo 2 and Halo 3 modes (Project Ark's units). The 64-bit desktop releases, the Android app (android64) and a Halo 2 server are built with it. Off by default. |
 | `--server-module DIR` | The dedicated server with a server module's units: every C file under `DIR`, with the defines in `DIR/server_module.json`. A module lives in its own repository with the game as a submodule. See [server/docs/building.md](../server/docs/building.md). |
-| `--android-ndk DIR`, `--android-guest-cc BINARY`, `--android-vulkan-validation` | The Android NDK, the clang for the older build's guest, and the Vulkan validation layer in the app (adds about 30 MB). |
+| `--android-ndk DIR`, `--android-guest-cc BINARY`, `--android-vulkan-validation` | The Android NDK, the clang for the Switch port's guest, and the Vulkan validation layer in the app (adds about 30 MB). |
 | `--console-limits`, `--window-rebase` | Desktop test builds of a console's side: [below](#desktop-test-builds-of-a-consoles-side). |
 
 `python3 configure.py --help` lists every option.
@@ -69,7 +67,7 @@ the build's generic side (`tools/console_build.py`).
 
 | Repository | Console | Status | Maintained by |
 | --- | --- | --- | --- |
-| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16, with Halo CE+ Xbox maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
+| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16 (8 online), with Halo CE+ Xbox maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
 | [ChupathingyCE/warthog-360](https://github.com/ChupathingyCE/warthog-360) | Xbox 360 | Test builds: RGH/JTAG or a softmod (BadUpdate, BadAvatar); testers play them on real consoles, multiplayer first, up to 32 players; [releases](https://github.com/ChupathingyCE/warthog-360/releases) | Milenko |
 | [ChupathingyCE/warthog-switch](https://github.com/ChupathingyCE/warthog-switch) | Switch | Working: boots and plays on Switch hardware; [releases](https://github.com/ChupathingyCE/warthog-switch/releases) | [thelinkin3000](https://github.com/thelinkin3000) |
 | [ChupathingyCE/warthog-wiiu](https://github.com/ChupathingyCE/warthog-wiiu) | Wii U | Plays on hardware and joins servers online; [public test builds](https://github.com/ChupathingyCE/warthog-wiiu/releases) | Milenko |

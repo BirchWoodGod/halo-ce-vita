@@ -307,7 +307,7 @@ static void test_update(unsigned long now)
 	static char const *at;
 
 	if (script == (char const *)-1)
-		script = getenv("HALO_TEST_H3_PAUSE");
+		script = HALO_ENV_TICK("HALO_TEST_H3_PAUSE");
 	if (!script || !strchr(script, ':'))
 		return;
 	if (!at && done_for != halo_map_generation && game_in_progress() && !h3_menu_scene() && game_time_get() >= atol(script))
@@ -364,6 +364,8 @@ boolean h3_pause_open(void)
 	{
 		h3_pause.view.player_color = (unsigned long)appearance.colors[0][0] << 16 | (unsigned long)appearance.colors[0][1] << 8 |
 			appearance.colors[0][2];
+		memcpy(h3_pause.view.emblem, appearance.emblem, sizeof(h3_pause.view.emblem));
+		h3_pause.view.has_emblem = TRUE;
 	}
 	rows_make();
 	/* (the press that opened it is not its first: held until let go) */

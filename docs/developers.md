@@ -24,11 +24,12 @@ The technical docs: how the game is built, how its parts work, and the formats o
 ## Mods and content
 
 - [mods.md](mods.md): the mods folder and sound tags.
+- [mod-assets.md](mod-assets.md): a mod's own medal icons, their keys and the SVG converter.
 - [chimera-lua.md](chimera-lua.md): Chimera Lua scripts.
 - [spv3.md](spv3.md): SPV3.
 - [mcc.md](mcc.md) and [mcc_maps.md](mcc_maps.md): MCC Workshop and MCC maps.
 - [halo2.md](halo2.md): Halo 2 and Halo 3 (Beta), Project Ark's modes.
-- [ark.md](ark.md) and [ark-halo3.md](ark-halo3.md): the older `--ark` test build of Project Ark.
+- [ark.md](ark.md): Project Ark, the Halo 2 and Halo 3 compat layers, and the retired `--ark` test build.
 - [features.md](features.md) and [known-issues.md](known-issues.md): what each game does, and the bugs we know about.
 - [forge.md](forge.md): Forge and its layout files.
 - [modes.md](modes.md), [bomb.md](bomb.md): game modes.

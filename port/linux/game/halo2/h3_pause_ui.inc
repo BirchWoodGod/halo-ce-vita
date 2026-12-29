@@ -9,6 +9,8 @@ screens, or whose strings are not read (MCC's), has the same menu built here:
 the same places, plain panels, the words below.
 */
 
+#include "h3_emblem.h"
+
 #ifdef HALO_GAME_BROWSER
 unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height);
 void posix_ui_image_free(unsigned char *pixels);
@@ -75,7 +77,57 @@ static struct
 	float width, height;
 	/* how far the pass's own space is right of the screen's left edge (the report's: h3_report_ui.inc) */
 	float shift;
+	/* the player's emblem (h3_emblem.h) as made for its six numbers: tried, and its texture (NULL: the files make none) */
+	boolean emblem_tried;
+	unsigned char emblem_numbers[6];
+	struct bitmap_data *emblem;
 } h3pu;
+
+/* the level's English strings read through its cache, where the map's own reader takes none (MCC's maps): the
+menu's words, help lines and button keys then come from the map as on the 360's files. Used in h3fs's place while the
+menu is read and drawn; none read with HALO_H3_PAUSE_CACHE_STRINGS=0 */
+static __typeof__(h3fs_sets[0]) h3pu_strings;
+static boolean h3pu_strings_used;
+
+static void h3pu_strings_read(struct h3_cache *cache)
+{
+	unsigned long id, size = 0, at = 0;
+	char const *text, *setting = getenv("HALO_H3_PAUSE_CACHE_STRINGS");
+	long count, i;
+
+	free(h3pu_strings.strings);
+	free(h3pu_strings.string_data);
+	memset(&h3pu_strings, 0, sizeof(h3pu_strings));
+	h3pu_strings_used = FALSE;
+	if (!cache || (setting && !atoi(setting)))
+		return;
+	for (count = 0; count < 65536 && (text = h3_cache_locale_text_at(cache, count, NULL)) != NULL; count++)
+		size += (unsigned long)strlen(text) + 1;
+	if (count <= 0 || !(h3pu_strings.strings = calloc((size_t)count, sizeof(*h3pu_strings.strings))) ||
+		!(h3pu_strings.string_data = malloc(size + 1)))
+	{
+		free(h3pu_strings.strings);
+		h3pu_strings.strings = NULL;
+		return;
+	}
+	for (i = 0; i < count && (text = h3_cache_locale_text_at(cache, i, &id)) != NULL; i++)
+	{
+		size_t length = strlen(text) + 1;
+
+		memcpy(h3pu_strings.string_data + at, text, length);
+		h3pu_strings.strings[i].id = id;
+		h3pu_strings.strings[i].offset = at;
+		at += (unsigned long)length;
+	}
+	h3pu_strings.string_data[at] = 0;
+	h3pu_strings.string_data_size = at;
+	h3pu_strings.string_count = i;
+	/* (as h3fs_load would leave it for this level: not read again while in use) */
+	h3pu_strings.tried = TRUE;
+	h3pu_strings.scenario_index = global_scenario_index;
+	h3pu_strings.generation = halo_map_generation;
+	h3pu_strings_used = i > 0;
+}
 
 /* ---------- private code: the load */
 
@@ -180,6 +232,7 @@ static void h3pu_load(boolean campaign)
 		return;
 	h3fu_discard();
 	texture_delete(h3pu.picture);
+	texture_delete(h3pu.emblem);
 	memset(&h3pu, 0, sizeof(h3pu));
 	h3pu.campaign = campaign;
 	h3fu.tried = TRUE;
@@ -191,11 +244,19 @@ static void h3pu_load(boolean campaign)
 	why[0] = 0;
 	cache = getenv("HALO_H3_PAUSE_TAGS") && !atoi(getenv("HALO_H3_PAUSE_TAGS")) ? NULL :
 		h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+	h3pu_strings_read(NULL);
 	if (cache)
 	{
-		/* (no strings read: the raw reader left empty, it finds nothing) */
+		/* (no strings read: the raw reader left empty, it finds nothing - the strings then read through the cache) */
 		if (!raw_open(&raw, name))
 			memset(&raw, 0, sizeof(raw));
+		if (!h3fs.string_count)
+			h3pu_strings_read(cache);
+		if (h3pu_strings_used)
+		{
+			h3fs_set = &h3pu_strings;
+			unic_cache = cache;
+		}
 		colors_read(cache);
 		for (s = 0; s < NUMBER_OF_H3PU_SCREENS; s++)
 		{
@@ -209,6 +270,8 @@ static void h3pu_load(boolean campaign)
 		}
 		h3pu_words_read(cache);
 		textures_read(cache);
+		h3fs_set = &h3fs_sets[0];
+		unic_cache = NULL;
 		raw_close(&raw);
 		h3_cache_close(cache);
 	}
@@ -221,8 +284,61 @@ static void h3pu_load(boolean campaign)
 	}
 	h3pu_picture_read(name);
 	h3fu.loaded = h3fu.white != NULL;
-	platform_log("h3 pause: %s: %d of %d of Halo 3's screens read, %ld textures, %ld strings%s%s", name, (int)read, (int)NUMBER_OF_H3PU_SCREENS,
-		h3fu.texture_count, h3fs.string_count, why[0] ? ": " : "", why);
+	platform_log("h3 pause: %s: %d of %d of Halo 3's screens read, %ld textures, %ld strings%s%s%s", name, (int)read, (int)NUMBER_OF_H3PU_SCREENS,
+		h3fu.texture_count, h3pu_strings_used ? h3pu_strings.string_count : h3fs.string_count, h3pu_strings_used ? " (through its cache)" : "",
+		why[0] ? ": " : "", why);
+}
+
+/* the player's emblem, made from the files' emblem sheets by h3_emblem.c (the front end's rule: the icon's three masks
+in the emblem's colours over its field, cut to the background's shape): from the files' mainmenu.map where there is one
+(a 360 level's sheet has no pixels of its own), else the level's map (MCC's files, which have no mainmenu.map). Made
+once for each emblem, let go with the level */
+static struct bitmap_data *h3pu_emblem(unsigned char const *numbers)
+{
+	struct h3_cache *cache;
+	char name[64], why[H3_CACHE_WHY_SIZE];
+	unsigned long palette[H3_EMBLEM_PALETTE], side = 0, n, i;
+	long palette_count = 0;
+	unsigned char *rgba = NULL, *bgra;
+
+	if (h3pu.emblem_tried && !memcmp(h3pu.emblem_numbers, numbers, sizeof(h3pu.emblem_numbers)))
+		return h3pu.emblem;
+	texture_delete(h3pu.emblem);
+	h3pu.emblem = NULL;
+	h3pu.emblem_tried = TRUE;
+	memcpy(h3pu.emblem_numbers, numbers, sizeof(h3pu.emblem_numbers));
+	for (i = 0; i < 2 && !rgba; i++)
+	{
+		if (i == 0)
+			snprintf(name, sizeof(name), "mainmenu");
+		else if (!level_map_name(name, sizeof(name)))
+			break;
+		if (!(cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why))))
+			continue;
+		if (palette_count <= 0)
+			palette_count = h3_emblem_palette(cache, palette, H3_EMBLEM_PALETTE);
+		rgba = h3_emblem_rgba(cache, numbers, palette, palette_count, &side);
+		h3_cache_close(cache);
+	}
+	if (!rgba)
+		return NULL;
+	n = side * side;
+	if ((bgra = malloc(4 * (size_t)n)) != NULL)
+	{
+		for (i = 0; i < n; i++)
+		{
+			unsigned char const *in = rgba + 4 * i;
+			unsigned char *out = bgra + 4 * i;
+
+			out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
+			if (ui_linear())
+				ui_linear_texel(out);
+		}
+		h3pu.emblem = texture_new((long)side, (long)side, bgra);
+		free(bgra);
+	}
+	h3_emblem_free(rgba);
+	return h3pu.emblem;
 }
 
 /* ---------- private code: the drawing */
@@ -269,8 +385,8 @@ static char const *h3pu_group(struct h3_pause_ui_view const *view)
 	return "";
 }
 
-/* a screen's bitmaps, by their depths; shown the hidden group drawn too */
-static void h3pu_bitmaps_draw(struct h3fu_screen const *screen, char const *shown, unsigned long player_color)
+/* a screen's bitmaps, by their depths; shown the hidden group drawn too; the player's emblem (NULL none) in its place */
+static void h3pu_bitmaps_draw(struct h3fu_screen const *screen, char const *shown, unsigned long player_color, struct bitmap_data *emblem)
 {
 	struct h3fu_bitmap const *order[H3FU_MAXIMUM_BITMAPS];
 	short count = 0, k;
@@ -298,9 +414,17 @@ static void h3pu_bitmaps_draw(struct h3fu_screen const *screen, char const *show
 			}
 			continue;
 		}
-		/* (the player's emblem: a sheet of masks the game colours, not drawn) */
+		/* (the player's emblem: the widget's bitmap is a sheet of masks the game colours, so the emblem made from the
+		emblem sheets is drawn in its place instead) */
 		if (!strcmp(b.name, "emblem"))
+		{
+			if (emblem && b.bounds[3] > b.bounds[1] && b.bounds[2] > b.bounds[0])
+			{
+				quad_draw(emblem, h3fu_left + h3fu_scale * (float)b.bounds[1], h3fu_top + h3fu_scale * (float)b.bounds[0],
+					h3fu_left + h3fu_scale * (float)b.bounds[3], h3fu_top + h3fu_scale * (float)b.bounds[2], 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0);
+			}
 			continue;
+		}
 		if (!strcmp(b.name, "base_color"))
 		{
 			int c;
@@ -426,7 +550,17 @@ static void h3pu_row_draw(struct h3fu_list const *list, float top, float left, f
 		h3pu_bar_draw(list, top, left, width);
 	bounds[0] = (short)(top + (t ? t->bounds[0] : 2)), bounds[1] = (short)(left + (t ? t->bounds[1] : 0));
 	bounds[2] = (short)(top + (t ? t->bounds[2] : 35)), bounds[3] = (short)(left + (t ? t->bounds[3] : 391));
+	/* (the row's bar - the skin's, else this menu's -, for words drawn in this engine's font: engine_text_draw) */
+	{
+		struct h3fu_bitmap const *bar = list && list->skin_bitmap_count > 0 ? &list->skin_bitmaps[0] : NULL;
+		float bar_top = top + (bar && bar->bounds[2] > bar->bounds[0] ? (float)bar->bounds[0] : 0.0f);
+		float bar_high = bar && bar->bounds[2] > bar->bounds[0] ? (float)(bar->bounds[2] - bar->bounds[0]) : (float)H3PU_ROW_HEIGHT;
+
+		engine_row_bar[0] = h3fu_top + h3fu_scale * bar_top;
+		engine_row_bar[1] = h3fu_scale * bar_high;
+	}
 	text_draw_ascii(words, bounds, focused ? h3pu_lit : h3pu_ice, (t ? t->flags : FLAG(3)) | FLAG(18), t ? t->font : 1);
+	engine_row_bar[1] = 0.0f;
 }
 
 static void h3pu_legend_draw(struct h3fu_screen const *screen)
@@ -438,9 +572,20 @@ static void h3pu_legend_draw(struct h3fu_screen const *screen)
 	if (screen->legend_present)
 	{
 		float argb[4];
+		wchar_t text[H3FU_TEXT];
+		long n;
 
+		/* (without Halo 3's fonts - MCC's files have no font package - the buttons' pictures, U+E100 to U+E103, are
+		their letters, as this menu's own legend has them: this engine's font has no such pictures) */
+		for (n = 0; screen->legend_text[n] && n < H3FU_TEXT - 1; n++)
+		{
+			wchar_t c = screen->legend_text[n];
+
+			text[n] = !h3_font_ready() && c >= 0xE100 && c <= 0xE103 ? (wchar_t)"ABXY"[c - 0xE100] : c;
+		}
+		text[n] = 0;
 		text_color(&screen->legend, 1.0f, argb);
-		text_draw(screen->legend_text, screen->legend.bounds, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
+		text_draw(text, screen->legend.bounds, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
 	}
 	else if (h3_font_ready())
 		text_draw(words, bounds, h3pu_lit, FLAG(3) | FLAG(18), 1);
@@ -460,8 +605,8 @@ static void h3pu_menu_draw(struct h3_pause_ui_view const *view)
 
 	if (!built)
 	{
-		h3pu_bitmaps_draw(frame, "", view->player_color);
-		h3pu_bitmaps_draw(pane, shown, view->player_color);
+		h3pu_bitmaps_draw(frame, "", view->player_color, view->has_emblem ? h3pu_emblem(view->emblem) : NULL);
+		h3pu_bitmaps_draw(pane, shown, view->player_color, NULL);
 	}
 	else
 	{
@@ -473,6 +618,16 @@ static void h3pu_menu_draw(struct h3_pause_ui_view const *view)
 		h3pu_plain(H3PU_FRAME_TOP, H3PU_FRAME_LEFT, 100, H3FU_FRAME_WIDTH, 0.8f, 0.001f, 0.001f, 0.003f);
 		h3pu_plain(572, H3PU_FRAME_LEFT, 610, H3FU_FRAME_WIDTH, 0.8f, 0.001f, 0.001f, 0.003f);
 		h3pu_plain((short)(top + 70), (short)(left + 323), (short)(top + 470), (short)(left + 799), 0.5f, 0.002f, 0.009f, 0.04f);
+	}
+	/* (built: the player's emblem where the start menu's strip has it, 4 60 36 92 from the frame's corner) */
+	if (built && view->has_emblem)
+	{
+		struct bitmap_data *emblem = h3pu_emblem(view->emblem);
+
+		if (emblem)
+			quad_draw(emblem, h3fu_left + h3fu_scale * (float)(H3PU_FRAME_LEFT + 60), h3fu_top + h3fu_scale * (float)(H3PU_FRAME_TOP + 4),
+				h3fu_left + h3fu_scale * (float)(H3PU_FRAME_LEFT + 92), h3fu_top + h3fu_scale * (float)(H3PU_FRAME_TOP + 36), 0.0f, 0.0f, 1.0f, 1.0f,
+				0xFFFFFFFF, 0);
 	}
 	/* the player's name on the strip */
 	bounds[0] = H3PU_FRAME_TOP + 8, bounds[1] = H3PU_FRAME_LEFT + 100, bounds[2] = H3PU_FRAME_TOP + 40, bounds[3] = H3PU_FRAME_LEFT + 774;
@@ -515,7 +670,7 @@ static void h3pu_question_draw(struct h3_pause_ui_view const *view)
 
 	if (screen->read)
 	{
-		h3pu_bitmaps_draw(screen, "", 0);
+		h3pu_bitmaps_draw(screen, "", 0, NULL);
 		for (k = 0; k < screen->text_count; k++)
 		{
 			if (!strcmp(screen->texts[k].name, "title"))
@@ -588,9 +743,12 @@ boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view)
 	h3fu_left = 0.5f * (h3pu.width - h3fu_scale * (float)H3FU_FRAME_WIDTH);
 	h3fu_top = 0.5f * (h3pu.height - h3fu_scale * (float)H3FU_FRAME_HEIGHT);
 	h3fu_set = &h3fu_sets[H3FU_SET_PAUSE];
+	if (h3pu_strings_used)
+		h3fs_set = &h3pu_strings;
 	h3pu_menu_draw(view);
 	if (view->message[0])
 		h3pu_question_draw(view);
+	h3fs_set = &h3fs_sets[0];
 	h3fu_set = &h3fu_sets[H3FU_SET_FORGE];
 	return TRUE;
 }

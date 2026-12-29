@@ -2,7 +2,7 @@
 SHADOWRUN_TEST_CARRY.H
 
 A test's switch (HALO_SHADOWRUN_TEST_CARRY): the first local player walks
-the artifact to its capture point (port/linux/game/shadowrun_test_carry.c).
+the artifact to its capture point (port/common/modes/shadowrun/game/shadowrun_test_carry.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

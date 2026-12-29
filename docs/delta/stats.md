@@ -61,7 +61,8 @@ ignored.
  "game": {"id" (32 hex, random), "part", "final", "invite"?, "playlist"? (a
           dedicated server's playlist file's name), "map", "map_info"?
           (the map's facts, below), "engine",
-          "gametype", "teams", "score_limit", "started", "ended" (unix),
+          "gametype", "title"? ("halo2" or "halo3": Project Ark's games;
+          Halo 1's say none), "teams", "score_limit", "started", "ended" (unix),
           "end_reason": score|time|admin|empty|error|other, "team_scores"?},
  "players": [{"name", "client", "platform"?, "team", "bot", "color"?
               (armor, 0-17),
@@ -169,7 +170,7 @@ RECORD shows your top medals with their icons, names and counts.
 map the game was played on, for the site's map catalog: what the map is and
 its shape, so the site can list maps beyond the Xbox's that it can't read
 itself. The host fills it in from the map it loaded
-(`port/linux/game/game_events.c`, built by `port/linux/src/map_report.c`).
+(`port/linux/game/game_events.c`, built by `port/common/content/host/map_report.c`).
 It holds facts about the map only. Nothing about players, machines or
 addresses is in it, and no picture or file content.
 

@@ -269,6 +269,8 @@ long player_ui_get_active_player_profile(void);
 long player_ui_get_active_player_profile(void) { return 0; }
 long player_ui_local_player_wants_to_play_multiplayer(void);
 long player_ui_local_player_wants_to_play_multiplayer(void) { return 0; }
+long player_ui_get_active_player_profile_index(void);
+long player_ui_get_active_player_profile_index(void) { return -1; }
 long profile_names_local_game_name(void);
 long profile_names_local_game_name(void) { return 0; }
 long transport_client_start(void);
@@ -343,3 +345,6 @@ unsigned char shadowrun_network_console_host(void) { return 0; }
 /* (Shadowrun mode, shadowrun_mode.c: off; the listing's log line is Shadowrun's) */
 unsigned char shadowrun_mode_active(void);
 unsigned char shadowrun_mode_active(void) { return 0; }
+/* (the Guide's: no Delta match here) */
+unsigned char guide_match_in_game(void);
+unsigned char guide_match_in_game(void) { return 0; }

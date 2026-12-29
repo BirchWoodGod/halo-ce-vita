@@ -1,4 +1,4 @@
-"""The probe's answer (port/linux/host/probe.c: `probe: {...}`) is read by
+"""The probe's answer (port/common/server/host/probe.c: `probe: {...}`) is read by
 other programs as UTF-8 JSON, whatever the game it reached calls itself. A
 game's name is UTF-16 and can hold half a surrogate pair; a map's name is
 bytes of no set encoding. Both came out as bytes that are not UTF-8, and
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-PROBE = (ROOT / "port" / "linux" / "host" / "probe.c").read_text(encoding="utf-8")
+PROBE = (ROOT / "port" / "common" / "server" / "host" / "probe.c").read_text(encoding="utf-8")
 
 
 def function(source, name):

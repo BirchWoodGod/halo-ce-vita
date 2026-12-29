@@ -60,6 +60,7 @@ skips what it does not know.
 #include "delta_key.h"
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
+#include "posix.h"
 #define DELTA_FETCHES
 #elif defined(HALO_CONSOLE_HTTPS)
 #include "console_https.h"
@@ -1295,18 +1296,30 @@ static void delta_cache_write(const char *signed_table, int size)
 	int ok;
 
 	delta_cache_path(path, sizeof(path));
+#ifdef HALO_GAME_BROWSER
+	/* (a temporary named for this copy of the game, put over the old file
+	in one step: posix_replace_file, which Windows' rename can't do) */
+	if (!posix_temporary_path(path, temporary, sizeof(temporary)))
+		return;
+#else
 	snprintf(temporary, sizeof(temporary), "%s.new", path);
+#endif
 	file = fopen(temporary, "wb");
 	if (!file)
 		return;
 	ok = fwrite(signed_table, 1, (size_t)size, file) == (size_t)size;
 	ok = fclose(file) == 0 && ok;
-	/* (Windows does not rename over a file) */
+#ifdef HALO_GAME_BROWSER
+	ok = ok && posix_replace_file(temporary, path) == 0;
+#else
+	/* (a console's file layer, without the desktop's: its rename may not
+	replace a file) */
 	if (ok && rename(temporary, path) != 0)
 	{
 		remove(path);
 		ok = rename(temporary, path) == 0;
 	}
+#endif
 	if (!ok)
 	{
 		remove(temporary);

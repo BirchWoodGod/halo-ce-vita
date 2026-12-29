@@ -242,3 +242,58 @@ def test_server_clients_at_other_ticks(tmp_path):
 def test_server_clients_apart(tmp_path):
     assert not server_steps(tmp_path, 36, 10.0)["same_game"]["pass"]
     assert not server_steps(tmp_path, 30, 10.0)["same_game"]["pass"]
+
+
+def test_copies_run_under_the_wrap(tmp_path, quick, monkeypatch):
+    # (CROSSPLAY_WRAP: each copy's command is the wrap's, then its folder and its game)
+    wrap = program(tmp_path / "wrap", '#!/bin/sh\necho "wrapped in $1"\nexec "$2"\n')
+    monkeypatch.setattr(crossplay_test, "WRAP", [str(wrap)])
+    linux, ours = build(tmp_path)
+    status, result, logs = run(tmp_path, linux / "opence", ours)
+    host = logs / "host-theirs"
+    out = (host / "out.log").read_text()
+    assert f"wrapped in {host}" in out and "opence running" in out
+    assert result["directions"][0]["steps"]["stability"]["pass"]
+
+
+class _Lines:
+    def __init__(self, lines):
+        self.lines = lines
+
+    def out(self):
+        return self.lines
+
+
+def test_server_mode_game_type_file(tmp_path):
+    """A mode game on our server: the mode and the file's settings, read from
+    the game type file, and checked on our client's lines"""
+    path = tmp_path / "infect_fast.toml"
+    path.write_text('base = "infection"\nname = "Infect fast"\n\n[infection]\nzombie_speed = 175\n')
+    args = argparse.Namespace(server_gametype="slayer", server_gametype_file=str(path))
+    mode, settings = crossplay_test.server_mode_of(args)
+    assert mode == "infection" and settings["zombie_speed"] == "175"
+    assert crossplay_test.server_gametype_name(args) == "infect_fast"
+    line = ("network test: infection: tick {tick} phase 2 player {player} role {role} team {team} score 0 "
+        "speed {speed} alive weapons {weapons} skulls {skulls} shields 0.00")
+    good = [line.format(tick=30 * n, player=0, role=2, team=1, speed="1.75", weapons=1, skulls=1) for n in range(5)] + \
+        [line.format(tick=30 * n, player=1, role=1, team=0, speed="1.00", weapons=2, skulls=0) for n in range(5)]
+    steps = {}
+    crossplay_test.check_server_mode(_Lines(good), mode, settings, steps)
+    assert steps["mode"]["pass"], steps
+    slow = [text.replace("speed 1.75", "speed 1.50") for text in good]
+    crossplay_test.check_server_mode(_Lines(slow), mode, settings, steps)
+    assert not steps["mode"]["pass"], "the file's zombie speed is checked"
+
+    args = argparse.Namespace(server_gametype="gun_game", server_gametype_file=None)
+    mode, settings = crossplay_test.server_mode_of(args)
+    assert mode == "gun_game" and settings == {}
+    gun = 'network test: gun game: tick {tick} player 0 score 0 of 8 level\'s weapon "{weapon}" holds 1: "{weapon}"'
+    crossplay_test.check_server_mode(_Lines([gun.format(tick=t, weapon="rocket launcher") for t in (30, 60)]),
+        mode, {}, steps)
+    assert steps["mode"]["pass"], steps
+    crossplay_test.check_server_mode(_Lines([gun.format(tick=t, weapon="pistol") for t in (30, 60)]),
+        mode, {}, steps)
+    assert not steps["mode"]["pass"], "strongest first starts at the rocket launcher"
+    crossplay_test.check_server_mode(_Lines([gun.format(tick=t, weapon="pistol") for t in (30, 60)]),
+        mode, {"weapon_order": "weakest"}, steps)
+    assert steps["mode"]["pass"], steps

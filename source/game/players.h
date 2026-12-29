@@ -472,6 +472,11 @@ boolean player_name_valid(
 	wchar_t const *name,
 	long count);
 
+/* port: the game modes layer's (game_modes.c): a player's unit in the
+player's color as it is now */
+void player_port_recolor_unit(
+	long player_index);
+
 /* ---------- globals */
 
 extern struct data_array *player_data;

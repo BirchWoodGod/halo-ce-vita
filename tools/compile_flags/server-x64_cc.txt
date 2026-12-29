@@ -1,16 +1,49 @@
 # server-x64_cc: $server-x64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1137 units, 19 sets of flags (tools/compile_flags.py)
+# 1141 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/platform_msvc_semantics.h -Ibuild/server-x64/lp64/port/linux/src -Ibuild/server-x64/lp64/port/linux/include -Ibuild/server-x64/lp64/port/third_party/tomlc17 -Ibuild/server-x64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/source/cseries -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -idirafter build/server-x64/lp64/port/include/xdk
   build/server-x64/generated/hud_hires_assets.c -> build/server-x64/obj/build/server-x64/generated/hud_hires_assets.o
   build/server-x64/generated/ui_fonts.c -> build/server-x64/obj/build/server-x64/generated/ui_fonts.o
+  build/server-x64/lp64/port/common/content/host/cabinet.c -> build/server-x64/obj/port/common/content/host/cabinet.o
+  build/server-x64/lp64/port/common/content/host/ce_installer.c -> build/server-x64/obj/port/common/content/host/ce_installer.o
+  build/server-x64/lp64/port/common/content/host/ce_map_checksum.c -> build/server-x64/obj/port/common/content/host/ce_map_checksum.o
+  build/server-x64/lp64/port/common/content/host/gametype_folder.c -> build/server-x64/obj/port/common/content/host/gametype_folder.o
+  build/server-x64/lp64/port/common/content/host/map_art.c -> build/server-x64/obj/port/common/content/host/map_art.o
+  build/server-x64/lp64/port/common/content/host/map_compressed.c -> build/server-x64/obj/port/common/content/host/map_compressed.o
+  build/server-x64/lp64/port/common/content/host/map_compressed_files.c -> build/server-x64/obj/port/common/content/host/map_compressed_files.o
+  build/server-x64/lp64/port/common/content/host/map_facts.c -> build/server-x64/obj/port/common/content/host/map_facts.o
+  build/server-x64/lp64/port/common/content/host/map_file_hash.c -> build/server-x64/obj/port/common/content/host/map_file_hash.o
+  build/server-x64/lp64/port/common/content/host/map_index.c -> build/server-x64/obj/port/common/content/host/map_index.o
+  build/server-x64/lp64/port/common/content/host/map_pack_folders.c -> build/server-x64/obj/port/common/content/host/map_pack_folders.o
+  build/server-x64/lp64/port/common/content/host/map_quick_check.c -> build/server-x64/obj/port/common/content/host/map_quick_check.o
+  build/server-x64/lp64/port/common/content/host/map_report.c -> build/server-x64/obj/port/common/content/host/map_report.o
+  build/server-x64/lp64/port/common/content/host/pc_disc.c -> build/server-x64/obj/port/common/content/host/pc_disc.o
+  build/server-x64/lp64/port/common/content/host/port_assets.c -> build/server-x64/obj/port/common/content/host/port_assets.o
+  build/server-x64/lp64/port/common/content/host/port_mods.c -> build/server-x64/obj/port/common/content/host/port_mods.o
+  build/server-x64/lp64/port/common/content/host/xiso.c -> build/server-x64/obj/port/common/content/host/xiso.o
+  build/server-x64/lp64/port/common/input/host/controller_layout.c -> build/server-x64/obj/port/common/input/host/controller_layout.o
+  build/server-x64/lp64/port/common/input/host/gyro_aim.c -> build/server-x64/obj/port/common/input/host/gyro_aim.o
+  build/server-x64/lp64/port/common/input/host/touch_input.c -> build/server-x64/obj/port/common/input/host/touch_input.o
+  build/server-x64/lp64/port/common/input/host/touch_menu.c -> build/server-x64/obj/port/common/input/host/touch_menu.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_environment_shader_gl.c -> build/server-x64/obj/port/common/mcc/host/mcc_environment_shader_gl.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_local_package.c -> build/server-x64/obj/port/common/mcc/host/mcc_local_package.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_manifest.c -> build/server-x64/obj/port/common/mcc/host/mcc_manifest.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_memory.c -> build/server-x64/obj/port/common/mcc/host/mcc_memory.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_menu_metadata.c -> build/server-x64/obj/port/common/mcc/host/mcc_menu_metadata.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_preview_image.c -> build/server-x64/obj/port/common/mcc/host/mcc_preview_image.o
+  build/server-x64/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/server-x64/obj/port/common/mcc/host/mcc_texture_bridge.o
+  build/server-x64/lp64/port/common/modes/forge/host/forge_store.c -> build/server-x64/obj/port/common/modes/forge/host/forge_store.o
+  build/server-x64/lp64/port/common/ui/host/guide_layout.c -> build/server-x64/obj/port/common/ui/host/guide_layout.o
+  build/server-x64/lp64/port/common/ui/host/lobby_layout.c -> build/server-x64/obj/port/common/ui/host/lobby_layout.o
+  build/server-x64/lp64/port/common/ui/host/menu_files.c -> build/server-x64/obj/port/common/ui/host/menu_files.o
+  build/server-x64/lp64/port/common/ui/host/menu_text_fit.c -> build/server-x64/obj/port/common/ui/host/menu_text_fit.o
+  build/server-x64/lp64/port/common/ui/host/title_tool.c -> build/server-x64/obj/port/common/ui/host/title_tool.o
+  build/server-x64/lp64/port/common/ui/host/ui_overlay_style.c -> build/server-x64/obj/port/common/ui/host/ui_overlay_style.o
   build/server-x64/lp64/port/linux/src/about.c -> build/server-x64/obj/port/linux/src/about.o
-  build/server-x64/lp64/port/linux/src/ark_files.c -> build/server-x64/obj/port/linux/src/ark_files.o
   build/server-x64/lp64/port/linux/src/bink_ffmpeg.c -> build/server-x64/obj/port/linux/src/bink_ffmpeg.o
   build/server-x64/lp64/port/linux/src/bink_null.c -> build/server-x64/obj/port/linux/src/bink_null.o
   build/server-x64/lp64/port/linux/src/browser.c -> build/server-x64/obj/port/linux/src/browser.o
   build/server-x64/lp64/port/linux/src/browser_ping.c -> build/server-x64/obj/port/linux/src/browser_ping.o
-  build/server-x64/lp64/port/linux/src/cabinet.c -> build/server-x64/obj/port/linux/src/cabinet.o
   build/server-x64/lp64/port/linux/src/capture_clips.c -> build/server-x64/obj/port/linux/src/capture_clips.o
   build/server-x64/lp64/port/linux/src/capture_clips_vaapi.c -> build/server-x64/obj/port/linux/src/capture_clips_vaapi.o
   build/server-x64/lp64/port/linux/src/ce_client.c -> build/server-x64/obj/port/linux/src/ce_client.o
@@ -18,15 +51,12 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/ce_deltas.c -> build/server-x64/obj/port/linux/src/ce_deltas.o
   build/server-x64/lp64/port/linux/src/ce_game_state.c -> build/server-x64/obj/port/linux/src/ce_game_state.o
   build/server-x64/lp64/port/linux/src/ce_input.c -> build/server-x64/obj/port/linux/src/ce_input.o
-  build/server-x64/lp64/port/linux/src/ce_installer.c -> build/server-x64/obj/port/linux/src/ce_installer.o
   build/server-x64/lp64/port/linux/src/ce_join.c -> build/server-x64/obj/port/linux/src/ce_join.o
-  build/server-x64/lp64/port/linux/src/ce_map_checksum.c -> build/server-x64/obj/port/linux/src/ce_map_checksum.o
   build/server-x64/lp64/port/linux/src/ce_objects_read.c -> build/server-x64/obj/port/linux/src/ce_objects_read.o
   build/server-x64/lp64/port/linux/src/ce_reader.c -> build/server-x64/obj/port/linux/src/ce_reader.o
   build/server-x64/lp64/port/linux/src/ce_settings.c -> build/server-x64/obj/port/linux/src/ce_settings.o
   build/server-x64/lp64/port/linux/src/ce_wire.c -> build/server-x64/obj/port/linux/src/ce_wire.o
   build/server-x64/lp64/port/linux/src/clan_emblem.c -> build/server-x64/obj/port/linux/src/clan_emblem.o
-  build/server-x64/lp64/port/linux/src/controller_layout.c -> build/server-x64/obj/port/linux/src/controller_layout.o
   build/server-x64/lp64/port/linux/src/crash_report.c -> build/server-x64/obj/port/linux/src/crash_report.o
   build/server-x64/lp64/port/linux/src/d3d8_gl.c -> build/server-x64/obj/port/linux/src/d3d8_gl.o
   build/server-x64/lp64/port/linux/src/d3d8_resources.c -> build/server-x64/obj/port/linux/src/d3d8_resources.o
@@ -45,9 +75,13 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/delta_services/adapters/halo2_core_stubs.c -> build/server-x64/obj/port/linux/src/delta_services/adapters/halo2_core_stubs.o
   build/server-x64/lp64/port/linux/src/delta_services/adapters/halo3_core_stubs.c -> build/server-x64/obj/port/linux/src/delta_services/adapters/halo3_core_stubs.o
   build/server-x64/lp64/port/linux/src/delta_services/adapters/halo_ce.c -> build/server-x64/obj/port/linux/src/delta_services/adapters/halo_ce.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_appearance.c -> build/server-x64/obj/port/linux/src/delta_services/delta_appearance.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_clans.c -> build/server-x64/obj/port/linux/src/delta_services/delta_clans.o
   build/server-x64/lp64/port/linux/src/delta_services/delta_config_files.c -> build/server-x64/obj/port/linux/src/delta_services/delta_config_files.o
   build/server-x64/lp64/port/linux/src/delta_services/delta_content.c -> build/server-x64/obj/port/linux/src/delta_services/delta_content.o
   build/server-x64/lp64/port/linux/src/delta_services/delta_identity.c -> build/server-x64/obj/port/linux/src/delta_services/delta_identity.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_inbox.c -> build/server-x64/obj/port/linux/src/delta_services/delta_inbox.o
+  build/server-x64/lp64/port/linux/src/delta_services/delta_party.c -> build/server-x64/obj/port/linux/src/delta_services/delta_party.o
   build/server-x64/lp64/port/linux/src/delta_services/delta_planned.c -> build/server-x64/obj/port/linux/src/delta_services/delta_planned.o
   build/server-x64/lp64/port/linux/src/delta_services/delta_playlists.c -> build/server-x64/obj/port/linux/src/delta_services/delta_playlists.o
   build/server-x64/lp64/port/linux/src/delta_services/delta_presence.c -> build/server-x64/obj/port/linux/src/delta_services/delta_presence.o
@@ -63,47 +97,24 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/event_gzip.c -> build/server-x64/obj/port/linux/src/event_gzip.o
   build/server-x64/lp64/port/linux/src/event_log.c -> build/server-x64/obj/port/linux/src/event_log.o
   build/server-x64/lp64/port/linux/src/event_upload.c -> build/server-x64/obj/port/linux/src/event_upload.o
-  build/server-x64/lp64/port/linux/src/forge_store.c -> build/server-x64/obj/port/linux/src/forge_store.o
   build/server-x64/lp64/port/linux/src/game_files.c -> build/server-x64/obj/port/linux/src/game_files.o
   build/server-x64/lp64/port/linux/src/game_report.c -> build/server-x64/obj/port/linux/src/game_report.o
-  build/server-x64/lp64/port/linux/src/gametype_folder.c -> build/server-x64/obj/port/linux/src/gametype_folder.o
   build/server-x64/lp64/port/linux/src/gl_functions.c -> build/server-x64/obj/port/linux/src/gl_functions.o
-  build/server-x64/lp64/port/linux/src/guide_layout.c -> build/server-x64/obj/port/linux/src/guide_layout.o
-  build/server-x64/lp64/port/linux/src/gyro_aim.c -> build/server-x64/obj/port/linux/src/gyro_aim.o
   build/server-x64/lp64/port/linux/src/halo2_files.c -> build/server-x64/obj/port/linux/src/halo2_files.o
   build/server-x64/lp64/port/linux/src/halo_linker_common.c -> build/server-x64/obj/port/linux/src/halo_linker_common.o
   build/server-x64/lp64/port/linux/src/hud_hires.c -> build/server-x64/obj/port/linux/src/hud_hires.o
   build/server-x64/lp64/port/linux/src/identity.c -> build/server-x64/obj/port/linux/src/identity.o
   build/server-x64/lp64/port/linux/src/link_register.c -> build/server-x64/obj/port/linux/src/link_register.o
-  build/server-x64/lp64/port/linux/src/lobby_layout.c -> build/server-x64/obj/port/linux/src/lobby_layout.o
   build/server-x64/lp64/port/linux/src/log_address.c -> build/server-x64/obj/port/linux/src/log_address.o
   build/server-x64/lp64/port/linux/src/log_paths.c -> build/server-x64/obj/port/linux/src/log_paths.o
   build/server-x64/lp64/port/linux/src/log_send.c -> build/server-x64/obj/port/linux/src/log_send.o
   build/server-x64/lp64/port/linux/src/map_archive.c -> build/server-x64/obj/port/linux/src/map_archive.o
-  build/server-x64/lp64/port/linux/src/map_art.c -> build/server-x64/obj/port/linux/src/map_art.o
-  build/server-x64/lp64/port/linux/src/map_compressed.c -> build/server-x64/obj/port/linux/src/map_compressed.o
-  build/server-x64/lp64/port/linux/src/map_compressed_files.c -> build/server-x64/obj/port/linux/src/map_compressed_files.o
   build/server-x64/lp64/port/linux/src/map_download.c -> build/server-x64/obj/port/linux/src/map_download.o
-  build/server-x64/lp64/port/linux/src/map_facts.c -> build/server-x64/obj/port/linux/src/map_facts.o
-  build/server-x64/lp64/port/linux/src/map_file_hash.c -> build/server-x64/obj/port/linux/src/map_file_hash.o
   build/server-x64/lp64/port/linux/src/map_host_download.c -> build/server-x64/obj/port/linux/src/map_host_download.o
-  build/server-x64/lp64/port/linux/src/map_index.c -> build/server-x64/obj/port/linux/src/map_index.o
-  build/server-x64/lp64/port/linux/src/map_pack_folders.c -> build/server-x64/obj/port/linux/src/map_pack_folders.o
-  build/server-x64/lp64/port/linux/src/map_quick_check.c -> build/server-x64/obj/port/linux/src/map_quick_check.o
   build/server-x64/lp64/port/linux/src/map_repo.c -> build/server-x64/obj/port/linux/src/map_repo.o
   build/server-x64/lp64/port/linux/src/map_repo_game.c -> build/server-x64/obj/port/linux/src/map_repo_game.o
-  build/server-x64/lp64/port/linux/src/map_report.c -> build/server-x64/obj/port/linux/src/map_report.o
   build/server-x64/lp64/port/linux/src/map_share_files.c -> build/server-x64/obj/port/linux/src/map_share_files.o
-  build/server-x64/lp64/port/linux/src/mcc_environment_shader_gl.c -> build/server-x64/obj/port/linux/src/mcc_environment_shader_gl.o
-  build/server-x64/lp64/port/linux/src/mcc_local_package.c -> build/server-x64/obj/port/linux/src/mcc_local_package.o
-  build/server-x64/lp64/port/linux/src/mcc_manifest.c -> build/server-x64/obj/port/linux/src/mcc_manifest.o
-  build/server-x64/lp64/port/linux/src/mcc_memory.c -> build/server-x64/obj/port/linux/src/mcc_memory.o
-  build/server-x64/lp64/port/linux/src/mcc_menu_metadata.c -> build/server-x64/obj/port/linux/src/mcc_menu_metadata.o
-  build/server-x64/lp64/port/linux/src/mcc_preview_image.c -> build/server-x64/obj/port/linux/src/mcc_preview_image.o
-  build/server-x64/lp64/port/linux/src/mcc_texture_bridge.c -> build/server-x64/obj/port/linux/src/mcc_texture_bridge.o
   build/server-x64/lp64/port/linux/src/memory_watch.c -> build/server-x64/obj/port/linux/src/memory_watch.o
-  build/server-x64/lp64/port/linux/src/menu_files.c -> build/server-x64/obj/port/linux/src/menu_files.o
-  build/server-x64/lp64/port/linux/src/menu_text_fit.c -> build/server-x64/obj/port/linux/src/menu_text_fit.o
   build/server-x64/lp64/port/linux/src/modern_lighting.c -> build/server-x64/obj/port/linux/src/modern_lighting.o
   build/server-x64/lp64/port/linux/src/msvc_crt.c -> build/server-x64/obj/port/linux/src/msvc_crt.o
   build/server-x64/lp64/port/linux/src/msvc_wide.c -> build/server-x64/obj/port/linux/src/msvc_wide.o
@@ -121,13 +132,11 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/p2p_probe.c -> build/server-x64/obj/port/linux/src/p2p_probe.o
   build/server-x64/lp64/port/linux/src/p2p_signal.c -> build/server-x64/obj/port/linux/src/p2p_signal.o
   build/server-x64/lp64/port/linux/src/party_teams_plan.c -> build/server-x64/obj/port/linux/src/party_teams_plan.o
-  build/server-x64/lp64/port/linux/src/pc_disc.c -> build/server-x64/obj/port/linux/src/pc_disc.o
   build/server-x64/lp64/port/linux/src/plasma_model_shader.c -> build/server-x64/obj/port/linux/src/plasma_model_shader.o
   build/server-x64/lp64/port/linux/src/plasma_occlusion_gl.c -> build/server-x64/obj/port/linux/src/plasma_occlusion_gl.o
   build/server-x64/lp64/port/linux/src/playlist_download.c -> build/server-x64/obj/port/linux/src/playlist_download.o
   build/server-x64/lp64/port/linux/src/playlist_manifest.c -> build/server-x64/obj/port/linux/src/playlist_manifest.o
   build/server-x64/lp64/port/linux/src/port_folders.c -> build/server-x64/obj/port/linux/src/port_folders.o
-  build/server-x64/lp64/port/linux/src/port_mods.c -> build/server-x64/obj/port/linux/src/port_mods.o
   build/server-x64/lp64/port/linux/src/preview_cache.c -> build/server-x64/obj/port/linux/src/preview_cache.o
   build/server-x64/lp64/port/linux/src/retry_backoff.c -> build/server-x64/obj/port/linux/src/retry_backoff.o
   build/server-x64/lp64/port/linux/src/save_folder.c -> build/server-x64/obj/port/linux/src/save_folder.o
@@ -146,11 +155,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/steam_workshop.c -> build/server-x64/obj/port/linux/src/steam_workshop.o
   build/server-x64/lp64/port/linux/src/thread_stop.c -> build/server-x64/obj/port/linux/src/thread_stop.o
   build/server-x64/lp64/port/linux/src/title_overrides.c -> build/server-x64/obj/port/linux/src/title_overrides.o
-  build/server-x64/lp64/port/linux/src/title_tool.c -> build/server-x64/obj/port/linux/src/title_tool.o
-  build/server-x64/lp64/port/linux/src/touch_input.c -> build/server-x64/obj/port/linux/src/touch_input.o
-  build/server-x64/lp64/port/linux/src/touch_menu.c -> build/server-x64/obj/port/linux/src/touch_menu.o
   build/server-x64/lp64/port/linux/src/ui_overlay.c -> build/server-x64/obj/port/linux/src/ui_overlay.o
-  build/server-x64/lp64/port/linux/src/ui_overlay_style.c -> build/server-x64/obj/port/linux/src/ui_overlay_style.o
   build/server-x64/lp64/port/linux/src/ui_point.c -> build/server-x64/obj/port/linux/src/ui_point.o
   build/server-x64/lp64/port/linux/src/update_manifest.c -> build/server-x64/obj/port/linux/src/update_manifest.o
   build/server-x64/lp64/port/linux/src/update_signature.c -> build/server-x64/obj/port/linux/src/update_signature.o
@@ -169,12 +174,11 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/xgpu_shader_cache.c -> build/server-x64/obj/port/linux/src/xgpu_shader_cache.o
   build/server-x64/lp64/port/linux/src/xgpu_shader_keys.c -> build/server-x64/obj/port/linux/src/xgpu_shader_keys.o
   build/server-x64/lp64/port/linux/src/xgpu_text.c -> build/server-x64/obj/port/linux/src/xgpu_text.o
-  build/server-x64/lp64/port/linux/src/xiso.c -> build/server-x64/obj/port/linux/src/xiso.o
   build/server-x64/lp64/port/linux/src/xnet.c -> build/server-x64/obj/port/linux/src/xnet.o
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/platform_msvc_semantics.h -Ibuild/server-x64/lp64/port/linux/src -Ibuild/server-x64/lp64/port/linux/include -Ibuild/server-x64/lp64/port/third_party/tomlc17 -Ibuild/server-x64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/source/cseries -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -idirafter build/server-x64/lp64/port/include/xdk -DHALO_VERSION=\"<v>\" -DHALO_RELEASE_BUILD=0 -DHALO_BUILD_FLAVOR=\"debug\" -DHALO_CHANNEL=\"dev\" -DHALO_COMMIT=\"<v>\"
-  build/server-x64/lp64/port/linux/host/server_input.c -> build/server-x64/obj/port/linux/host/server_input.o
-  build/server-x64/lp64/port/linux/host/server_platform.c -> build/server-x64/obj/port/linux/host/server_platform.o
+  build/server-x64/lp64/port/common/server/host/server_input.c -> build/server-x64/obj/port/common/server/host/server_input.o
+  build/server-x64/lp64/port/common/server/host/server_platform.c -> build/server-x64/obj/port/common/server/host/server_platform.o
   build/server-x64/lp64/port/linux/src/build_identity.c -> build/server-x64/obj/port/linux/src/build_identity.o
   build/server-x64/lp64/port/linux/src/port_config.c -> build/server-x64/obj/port/linux/src/port_config.o
 
@@ -215,34 +219,196 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   port/third_party/musl-math/src/tan.c -> build/server-x64/obj/port/third_party/musl-math/src/tan.o
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu89 -D__STRICT_ANSI__ -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=implicit-int -Wno-error=return-type -D_ISOC99_SOURCE -ferror-limit=0 -Wno-everything -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=pointer-integer-compare -Werror=implicit-function-declaration -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/halo_msvc_semantics.h -DDEBUG -Dxbox -Ibuild/server-x64/lp64/port/linux/include -iquote build/server-x64/lp64/port/linux/game -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/port/third_party/stb -Ibuild/server-x64/lp64/source/main -Ibuild/server-x64/lp64/source/cseries -Ibuild/server-x64/lp64/source/sound -Ibuild/server-x64/lp64/source/bink -I"build/server-x64/lp64/source/saved films" -I"build/server-x64/lp64/source/saved games" -Ibuild/server-x64/lp64/source/cache -Ibuild/server-x64/lp64/source/units -Ibuild/server-x64/lp64/source/text -Ibuild/server-x64/lp64/source/tag_files -Ibuild/server-x64/lp64/source/structures -Ibuild/server-x64/lp64/source/shell -Ibuild/server-x64/lp64/source/shaders -Ibuild/server-x64/lp64/source/scenario -Ibuild/server-x64/lp64/source/render -Ibuild/server-x64/lp64/source/rasterizer -Ibuild/server-x64/lp64/source/physics -Ibuild/server-x64/lp64/source/objects -Ibuild/server-x64/lp64/source/objects/widgets -Ibuild/server-x64/lp64/source/networking -Ibuild/server-x64/lp64/source/models -Ibuild/server-x64/lp64/source/memory -Ibuild/server-x64/lp64/source/memory/zlib -Ibuild/server-x64/lp64/source/math -Ibuild/server-x64/lp64/source/tool -Ibuild/server-x64/lp64/source/items -Ibuild/server-x64/lp64/source/interface -Ibuild/server-x64/lp64/source/input -Ibuild/server-x64/lp64/source/hs -Ibuild/server-x64/lp64/source/game -Ibuild/server-x64/lp64/source/effects -Ibuild/server-x64/lp64/source/editor -Ibuild/server-x64/lp64/source/dialogs -Ibuild/server-x64/lp64/source/devices -Ibuild/server-x64/lp64/source/cutscene -Ibuild/server-x64/lp64/source/camera -Ibuild/server-x64/lp64/source/bungie_net -Ibuild/server-x64/lp64/source/bitmaps -Ibuild/server-x64/lp64/source/ai -idirafter source -idirafter port/third_party/stb -idirafter source/main -idirafter source/cseries -idirafter source/sound -idirafter source/bink -idirafter "source/saved films" -idirafter "source/saved games" -idirafter source/cache -idirafter source/units -idirafter source/text -idirafter source/tag_files -idirafter source/structures -idirafter source/shell -idirafter source/shaders -idirafter source/scenario -idirafter source/render -idirafter source/rasterizer -idirafter source/physics -idirafter source/objects -idirafter source/objects/widgets -idirafter source/networking -idirafter source/models -idirafter source/memory -idirafter source/memory/zlib -idirafter source/math -idirafter source/tool -idirafter source/items -idirafter source/interface -idirafter source/input -idirafter source/hs -idirafter source/game -idirafter source/effects -idirafter source/editor -idirafter source/dialogs -idirafter source/devices -idirafter source/cutscene -idirafter source/camera -idirafter source/bungie_net -idirafter source/bitmaps -idirafter source/ai -idirafter build/server-x64/lp64/port/include/xdk
+  build/server-x64/lp64/port/common/content/game/ce_bsp.c -> build/server-x64/obj/port/common/content/game/ce_bsp.o
+  build/server-x64/lp64/port/common/content/game/ce_functions.c -> build/server-x64/obj/port/common/content/game/ce_functions.o
+  build/server-x64/lp64/port/common/content/game/ce_gearbox_maps.c -> build/server-x64/obj/port/common/content/game/ce_gearbox_maps.o
+  build/server-x64/lp64/port/common/content/game/ce_hud.c -> build/server-x64/obj/port/common/content/game/ce_hud.o
+  build/server-x64/lp64/port/common/content/game/ce_map_checks.c -> build/server-x64/obj/port/common/content/game/ce_map_checks.o
+  build/server-x64/lp64/port/common/content/game/ce_models.c -> build/server-x64/obj/port/common/content/game/ce_models.o
+  build/server-x64/lp64/port/common/content/game/ce_repairs.c -> build/server-x64/obj/port/common/content/game/ce_repairs.o
+  build/server-x64/lp64/port/common/content/game/ce_resources.c -> build/server-x64/obj/port/common/content/game/ce_resources.o
+  build/server-x64/lp64/port/common/content/game/content_audio.c -> build/server-x64/obj/port/common/content/game/content_audio.o
+  build/server-x64/lp64/port/common/content/game/content_bitmap_format.c -> build/server-x64/obj/port/common/content/game/content_bitmap_format.o
+  build/server-x64/lp64/port/common/content/game/content_sha256.c -> build/server-x64/obj/port/common/content/game/content_sha256.o
+  build/server-x64/lp64/port/common/content/game/content_vorbis.c -> build/server-x64/obj/port/common/content/game/content_vorbis.o
+  build/server-x64/lp64/port/common/content/game/gametype_files.c -> build/server-x64/obj/port/common/content/game/gametype_files.o
+  build/server-x64/lp64/port/common/content/game/loading_picture.c -> build/server-x64/obj/port/common/content/game/loading_picture.o
+  build/server-x64/lp64/port/common/content/game/map_families.c -> build/server-x64/obj/port/common/content/game/map_families.o
+  build/server-x64/lp64/port/common/content/game/map_kind.c -> build/server-x64/obj/port/common/content/game/map_kind.o
+  build/server-x64/lp64/port/common/content/game/map_packs.c -> build/server-x64/obj/port/common/content/game/map_packs.o
+  build/server-x64/lp64/port/common/content/game/mod_hud_pictures.c -> build/server-x64/obj/port/common/content/game/mod_hud_pictures.o
+  build/server-x64/lp64/port/common/content/game/mod_sounds.c -> build/server-x64/obj/port/common/content/game/mod_sounds.o
+  build/server-x64/lp64/port/common/content/game/mods.c -> build/server-x64/obj/port/common/content/game/mods.o
+  build/server-x64/lp64/port/common/content/game/pal_tags.c -> build/server-x64/obj/port/common/content/game/pal_tags.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_collision.c -> build/server-x64/obj/port/common/content/game/tag_schema_collision.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_effects.c -> build/server-x64/obj/port/common/content/game/tag_schema_effects.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_groups.c -> build/server-x64/obj/port/common/content/game/tag_schema_groups.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_models.c -> build/server-x64/obj/port/common/content/game/tag_schema_models.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_objects.c -> build/server-x64/obj/port/common/content/game/tag_schema_objects.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_pc.c -> build/server-x64/obj/port/common/content/game/tag_schema_pc.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_render.c -> build/server-x64/obj/port/common/content/game/tag_schema_render.o
+  build/server-x64/lp64/port/common/content/game/tag_schema_scenario.c -> build/server-x64/obj/port/common/content/game/tag_schema_scenario.o
+  build/server-x64/lp64/port/common/content/game/tag_validate.c -> build/server-x64/obj/port/common/content/game/tag_validate.o
+  build/server-x64/lp64/port/common/content/game/tag_validate_report.c -> build/server-x64/obj/port/common/content/game/tag_validate_report.o
+  build/server-x64/lp64/port/common/input/game/touch_game.c -> build/server-x64/obj/port/common/input/game/touch_game.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_audio.c -> build/server-x64/obj/port/common/mcc/game/mcc_audio.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_bitmaps.c -> build/server-x64/obj/port/common/mcc/game/mcc_bitmaps.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_cache.c -> build/server-x64/obj/port/common/mcc/game/mcc_cache.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_cache_format.c -> build/server-x64/obj/port/common/mcc/game/mcc_cache_format.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_camera.c -> build/server-x64/obj/port/common/mcc/game/mcc_camera.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_campaign.c -> build/server-x64/obj/port/common/mcc/game/mcc_campaign.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_checkpoint.c -> build/server-x64/obj/port/common/mcc/game/mcc_checkpoint.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_damage.c -> build/server-x64/obj/port/common/mcc/game/mcc_damage.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_environment_shader.c -> build/server-x64/obj/port/common/mcc/game/mcc_environment_shader.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_errors.c -> build/server-x64/obj/port/common/mcc/game/mcc_errors.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_game_speed.c -> build/server-x64/obj/port/common/mcc/game/mcc_game_speed.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_geometry.c -> build/server-x64/obj/port/common/mcc/game/mcc_geometry.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_grenades.c -> build/server-x64/obj/port/common/mcc/game/mcc_grenades.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_hud.c -> build/server-x64/obj/port/common/mcc/game/mcc_hud.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_hud_draw.c -> build/server-x64/obj/port/common/mcc/game/mcc_hud_draw.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_identity.c -> build/server-x64/obj/port/common/mcc/game/mcc_identity.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_loading.c -> build/server-x64/obj/port/common/mcc/game/mcc_loading.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_main.c -> build/server-x64/obj/port/common/mcc/game/mcc_main.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_maps.c -> build/server-x64/obj/port/common/mcc/game/mcc_maps.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_menu_preview.c -> build/server-x64/obj/port/common/mcc/game/mcc_menu_preview.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_movement.c -> build/server-x64/obj/port/common/mcc/game/mcc_movement.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_network.c -> build/server-x64/obj/port/common/mcc/game/mcc_network.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_object_names.c -> build/server-x64/obj/port/common/mcc/game/mcc_object_names.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_object_names_network.c -> build/server-x64/obj/port/common/mcc/game/mcc_object_names_network.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_objects.c -> build/server-x64/obj/port/common/mcc/game/mcc_objects.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_package.c -> build/server-x64/obj/port/common/mcc/game/mcc_package.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_particles.c -> build/server-x64/obj/port/common/mcc/game/mcc_particles.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_pause.c -> build/server-x64/obj/port/common/mcc/game/mcc_pause.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_pause_runtime.c -> build/server-x64/obj/port/common/mcc/game/mcc_pause_runtime.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_player.c -> build/server-x64/obj/port/common/mcc/game/mcc_player.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_precache.c -> build/server-x64/obj/port/common/mcc/game/mcc_precache.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_progress.c -> build/server-x64/obj/port/common/mcc/game/mcc_progress.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_projectiles.c -> build/server-x64/obj/port/common/mcc/game/mcc_projectiles.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_recording_control.c -> build/server-x64/obj/port/common/mcc/game/mcc_recording_control.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_recordings.c -> build/server-x64/obj/port/common/mcc/game/mcc_recordings.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_resources.c -> build/server-x64/obj/port/common/mcc/game/mcc_resources.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_script_effects.c -> build/server-x64/obj/port/common/mcc/game/mcc_script_effects.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_script_parameters.c -> build/server-x64/obj/port/common/mcc/game/mcc_script_parameters.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_scripts.c -> build/server-x64/obj/port/common/mcc/game/mcc_scripts.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_seats.c -> build/server-x64/obj/port/common/mcc/game/mcc_seats.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_share_rules.c -> build/server-x64/obj/port/common/mcc/game/mcc_share_rules.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_skulls.c -> build/server-x64/obj/port/common/mcc/game/mcc_skulls.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_sprites.c -> build/server-x64/obj/port/common/mcc/game/mcc_sprites.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_syntax.c -> build/server-x64/obj/port/common/mcc/game/mcc_syntax.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_tag_validate.c -> build/server-x64/obj/port/common/mcc/game/mcc_tag_validate.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_tags.c -> build/server-x64/obj/port/common/mcc/game/mcc_tags.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_terminal.c -> build/server-x64/obj/port/common/mcc/game/mcc_terminal.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_texture_cache.c -> build/server-x64/obj/port/common/mcc/game/mcc_texture_cache.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_ui.c -> build/server-x64/obj/port/common/mcc/game/mcc_ui.o
+  build/server-x64/lp64/port/common/mcc/game/mcc_ui_teams.c -> build/server-x64/obj/port/common/mcc/game/mcc_ui_teams.o
+  build/server-x64/lp64/port/common/modes/forge/game/forge.c -> build/server-x64/obj/port/common/modes/forge/game/forge.o
+  build/server-x64/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/server-x64/obj/port/common/modes/forge/game/forge_ai_tags.o
+  build/server-x64/lp64/port/common/modes/forge/game/forge_files.c -> build/server-x64/obj/port/common/modes/forge/game/forge_files.o
+  build/server-x64/lp64/port/common/modes/forge/game/forge_menu.c -> build/server-x64/obj/port/common/modes/forge/game/forge_menu.o
+  build/server-x64/lp64/port/common/modes/mpbots/game/mpbots.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots.o
+  build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_roles.o
+  build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_routes.o
+  build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_squads.o
+  build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/lua_opensauce.c -> build/server-x64/obj/port/common/modes/opensauce/game/lua_opensauce.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_additive.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_additive.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_bsp_sets.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_bsp_sets.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_initc.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_initc.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_map.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_map.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_maps.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_maps.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_mod_sets.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_mod_sets.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_postprocess.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_postprocess.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_scripts.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_scripts.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_session.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_session.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_shader_extensions.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_shader_extensions.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_survey.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_survey.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_transforms.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_transforms.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_units.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_units.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/tag_schema_opensauce.c -> build/server-x64/obj/port/common/modes/opensauce/game/tag_schema_opensauce.o
+  build/server-x64/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/server-x64/obj/port/common/modes/ragdolls/game/ragdolls.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_content.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_content.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_enemies.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_enemies.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_functions.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_functions.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_grapple.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_grapple.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_layouts.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_layouts.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_mode.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_mode.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_network.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_test_carry.o
+  build/server-x64/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/server-x64/obj/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_campaign.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_engine.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_functions.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_horde.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_horde.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_image_effects.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_image_effects.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_looks.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_looks.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_mode.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_mode.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_multiplayer.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_multiplayer.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_player.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_player.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_possession.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_possession.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_regions.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_regions.o
+  build/server-x64/lp64/port/common/modes/stubbs/game/stubbs_vegetation.c -> build/server-x64/obj/port/common/modes/stubbs/game/stubbs_vegetation.o
+  build/server-x64/lp64/port/common/server/host/combat_log.c -> build/server-x64/obj/port/common/server/host/combat_log.o
+  build/server-x64/lp64/port/common/server/host/command_line.c -> build/server-x64/obj/port/common/server/host/command_line.o
+  build/server-x64/lp64/port/common/server/host/dedicated.c -> build/server-x64/obj/port/common/server/host/dedicated.o
+  build/server-x64/lp64/port/common/server/host/probe.c -> build/server-x64/obj/port/common/server/host/probe.o
+  build/server-x64/lp64/port/common/server/host/server_admin.c -> build/server-x64/obj/port/common/server/host/server_admin.o
+  build/server-x64/lp64/port/common/server/host/server_ce.c -> build/server-x64/obj/port/common/server/host/server_ce.o
+  build/server-x64/lp64/port/common/server/host/server_combat.c -> build/server-x64/obj/port/common/server/host/server_combat.o
+  build/server-x64/lp64/port/common/server/host/server_commands.c -> build/server-x64/obj/port/common/server/host/server_commands.o
+  build/server-x64/lp64/port/common/server/host/server_conduct.c -> build/server-x64/obj/port/common/server/host/server_conduct.o
+  build/server-x64/lp64/port/common/server/host/server_config.c -> build/server-x64/obj/port/common/server/host/server_config.o
+  build/server-x64/lp64/port/common/server/host/server_delta_only.c -> build/server-x64/obj/port/common/server/host/server_delta_only.o
+  build/server-x64/lp64/port/common/server/host/server_gamespy.c -> build/server-x64/obj/port/common/server/host/server_gamespy.o
+  build/server-x64/lp64/port/common/server/host/server_gametype_variant.c -> build/server-x64/obj/port/common/server/host/server_gametype_variant.o
+  build/server-x64/lp64/port/common/server/host/server_identity.c -> build/server-x64/obj/port/common/server/host/server_identity.o
+  build/server-x64/lp64/port/common/server/host/server_matchmaking.c -> build/server-x64/obj/port/common/server/host/server_matchmaking.o
+  build/server-x64/lp64/port/common/server/host/server_moderation.c -> build/server-x64/obj/port/common/server/host/server_moderation.o
+  build/server-x64/lp64/port/common/server/host/server_reports.c -> build/server-x64/obj/port/common/server/host/server_reports.o
+  build/server-x64/lp64/port/common/server/host/server_shared_bans.c -> build/server-x64/obj/port/common/server/host/server_shared_bans.o
+  build/server-x64/lp64/port/common/ui/game/console_shell.c -> build/server-x64/obj/port/common/ui/game/console_shell.o
+  build/server-x64/lp64/port/common/ui/game/controls_screen.c -> build/server-x64/obj/port/common/ui/game/controls_screen.o
+  build/server-x64/lp64/port/common/ui/game/duct_tape_logo.c -> build/server-x64/obj/port/common/ui/game/duct_tape_logo.o
+  build/server-x64/lp64/port/common/ui/game/follow_camera.c -> build/server-x64/obj/port/common/ui/game/follow_camera.o
+  build/server-x64/lp64/port/common/ui/game/guide.c -> build/server-x64/obj/port/common/ui/game/guide.o
+  build/server-x64/lp64/port/common/ui/game/guide_logs.c -> build/server-x64/obj/port/common/ui/game/guide_logs.o
+  build/server-x64/lp64/port/common/ui/game/guide_switch.c -> build/server-x64/obj/port/common/ui/game/guide_switch.o
+  build/server-x64/lp64/port/common/ui/game/halt_screen.c -> build/server-x64/obj/port/common/ui/game/halt_screen.o
+  build/server-x64/lp64/port/common/ui/game/hud_buttons.c -> build/server-x64/obj/port/common/ui/game/hud_buttons.o
+  build/server-x64/lp64/port/common/ui/game/lobby_screen.c -> build/server-x64/obj/port/common/ui/game/lobby_screen.o
+  build/server-x64/lp64/port/common/ui/game/medal_hud.c -> build/server-x64/obj/port/common/ui/game/medal_hud.o
+  build/server-x64/lp64/port/common/ui/game/menu_controls.c -> build/server-x64/obj/port/common/ui/game/menu_controls.o
+  build/server-x64/lp64/port/common/ui/game/menu_delta_profile.c -> build/server-x64/obj/port/common/ui/game/menu_delta_profile.o
+  build/server-x64/lp64/port/common/ui/game/menu_direct_ip.c -> build/server-x64/obj/port/common/ui/game/menu_direct_ip.o
+  build/server-x64/lp64/port/common/ui/game/menu_find_game.c -> build/server-x64/obj/port/common/ui/game/menu_find_game.o
+  build/server-x64/lp64/port/common/ui/game/menu_game_setup.c -> build/server-x64/obj/port/common/ui/game/menu_game_setup.o
+  build/server-x64/lp64/port/common/ui/game/menu_main.c -> build/server-x64/obj/port/common/ui/game/menu_main.o
+  build/server-x64/lp64/port/common/ui/game/menu_map_select.c -> build/server-x64/obj/port/common/ui/game/menu_map_select.o
+  build/server-x64/lp64/port/common/ui/game/menu_pictures.c -> build/server-x64/obj/port/common/ui/game/menu_pictures.o
+  build/server-x64/lp64/port/common/ui/game/menu_profile_edit.c -> build/server-x64/obj/port/common/ui/game/menu_profile_edit.o
+  build/server-x64/lp64/port/common/ui/game/menu_profiles.c -> build/server-x64/obj/port/common/ui/game/menu_profiles.o
+  build/server-x64/lp64/port/common/ui/game/menu_quit.c -> build/server-x64/obj/port/common/ui/game/menu_quit.o
+  build/server-x64/lp64/port/common/ui/game/menu_screens.c -> build/server-x64/obj/port/common/ui/game/menu_screens.o
+  build/server-x64/lp64/port/common/ui/game/menu_settings.c -> build/server-x64/obj/port/common/ui/game/menu_settings.o
+  build/server-x64/lp64/port/common/ui/game/menu_style.c -> build/server-x64/obj/port/common/ui/game/menu_style.o
+  build/server-x64/lp64/port/common/ui/game/powerup_timers.c -> build/server-x64/obj/port/common/ui/game/powerup_timers.o
+  build/server-x64/lp64/port/common/ui/game/ui_map_list.c -> build/server-x64/obj/port/common/ui/game/ui_map_list.o
   build/server-x64/lp64/port/linux/game/ai_nav.c -> build/server-x64/obj/port/linux/game/ai_nav.o
   build/server-x64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/server-x64/obj/port/linux/game/ambient_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/ammo_counter_falloff.c -> build/server-x64/obj/port/linux/game/ammo_counter_falloff.o
   build/server-x64/lp64/port/linux/game/ammo_counter_lighting.c -> build/server-x64/obj/port/linux/game/ammo_counter_lighting.o
-  build/server-x64/lp64/port/linux/game/ark_mode.c -> build/server-x64/obj/port/linux/game/ark_mode.o
   build/server-x64/lp64/port/linux/game/audio_probe.c -> build/server-x64/obj/port/linux/game/audio_probe.o
   build/server-x64/lp64/port/linux/game/authored_emitter_lighting.c -> build/server-x64/obj/port/linux/game/authored_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/browser_screen.c -> build/server-x64/obj/port/linux/game/browser_screen.o
-  build/server-x64/lp64/port/linux/game/ce_bsp.c -> build/server-x64/obj/port/linux/game/ce_bsp.o
-  build/server-x64/lp64/port/linux/game/ce_functions.c -> build/server-x64/obj/port/linux/game/ce_functions.o
   build/server-x64/lp64/port/linux/game/ce_game.c -> build/server-x64/obj/port/linux/game/ce_game.o
-  build/server-x64/lp64/port/linux/game/ce_gearbox_maps.c -> build/server-x64/obj/port/linux/game/ce_gearbox_maps.o
-  build/server-x64/lp64/port/linux/game/ce_hud.c -> build/server-x64/obj/port/linux/game/ce_hud.o
-  build/server-x64/lp64/port/linux/game/ce_map_checks.c -> build/server-x64/obj/port/linux/game/ce_map_checks.o
-  build/server-x64/lp64/port/linux/game/ce_models.c -> build/server-x64/obj/port/linux/game/ce_models.o
   build/server-x64/lp64/port/linux/game/ce_objects.c -> build/server-x64/obj/port/linux/game/ce_objects.o
-  build/server-x64/lp64/port/linux/game/ce_repairs.c -> build/server-x64/obj/port/linux/game/ce_repairs.o
   build/server-x64/lp64/port/linux/game/ce_replay.c -> build/server-x64/obj/port/linux/game/ce_replay.o
-  build/server-x64/lp64/port/linux/game/ce_resources.c -> build/server-x64/obj/port/linux/game/ce_resources.o
   build/server-x64/lp64/port/linux/game/ce_session.c -> build/server-x64/obj/port/linux/game/ce_session.o
   build/server-x64/lp64/port/linux/game/chat.c -> build/server-x64/obj/port/linux/game/chat.o
   build/server-x64/lp64/port/linux/game/conduct_rules.c -> build/server-x64/obj/port/linux/game/conduct_rules.o
-  build/server-x64/lp64/port/linux/game/console_shell.c -> build/server-x64/obj/port/linux/game/console_shell.o
-  build/server-x64/lp64/port/linux/game/content_audio.c -> build/server-x64/obj/port/linux/game/content_audio.o
-  build/server-x64/lp64/port/linux/game/content_bitmap_format.c -> build/server-x64/obj/port/linux/game/content_bitmap_format.o
-  build/server-x64/lp64/port/linux/game/content_sha256.c -> build/server-x64/obj/port/linux/game/content_sha256.o
-  build/server-x64/lp64/port/linux/game/content_vorbis.c -> build/server-x64/obj/port/linux/game/content_vorbis.o
-  build/server-x64/lp64/port/linux/game/controls_screen.c -> build/server-x64/obj/port/linux/game/controls_screen.o
   build/server-x64/lp64/port/linux/game/coop_enemies.c -> build/server-x64/obj/port/linux/game/coop_enemies.o
   build/server-x64/lp64/port/linux/game/coop_progress.c -> build/server-x64/obj/port/linux/game/coop_progress.o
   build/server-x64/lp64/port/linux/game/coop_scripts.c -> build/server-x64/obj/port/linux/game/coop_scripts.o
@@ -253,129 +419,37 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/developer_flames.c -> build/server-x64/obj/port/linux/game/developer_flames.o
   build/server-x64/lp64/port/linux/game/direct_join.c -> build/server-x64/obj/port/linux/game/direct_join.o
   build/server-x64/lp64/port/linux/game/discord_game.c -> build/server-x64/obj/port/linux/game/discord_game.o
-  build/server-x64/lp64/port/linux/game/duct_tape_logo.c -> build/server-x64/obj/port/linux/game/duct_tape_logo.o
-  build/server-x64/lp64/port/linux/game/follow_camera.c -> build/server-x64/obj/port/linux/game/follow_camera.o
-  build/server-x64/lp64/port/linux/game/forge.c -> build/server-x64/obj/port/linux/game/forge.o
-  build/server-x64/lp64/port/linux/game/forge_ai_tags.c -> build/server-x64/obj/port/linux/game/forge_ai_tags.o
-  build/server-x64/lp64/port/linux/game/forge_files.c -> build/server-x64/obj/port/linux/game/forge_files.o
-  build/server-x64/lp64/port/linux/game/forge_menu.c -> build/server-x64/obj/port/linux/game/forge_menu.o
   build/server-x64/lp64/port/linux/game/game_events.c -> build/server-x64/obj/port/linux/game/game_events.o
   build/server-x64/lp64/port/linux/game/game_list_claims.c -> build/server-x64/obj/port/linux/game/game_list_claims.o
   build/server-x64/lp64/port/linux/game/game_stats.c -> build/server-x64/obj/port/linux/game/game_stats.o
-  build/server-x64/lp64/port/linux/game/gametype_files.c -> build/server-x64/obj/port/linux/game/gametype_files.o
-  build/server-x64/lp64/port/linux/game/guide.c -> build/server-x64/obj/port/linux/game/guide.o
-  build/server-x64/lp64/port/linux/game/guide_logs.c -> build/server-x64/obj/port/linux/game/guide_logs.o
   build/server-x64/lp64/port/linux/game/guide_record.c -> build/server-x64/obj/port/linux/game/guide_record.o
-  build/server-x64/lp64/port/linux/game/guide_switch.c -> build/server-x64/obj/port/linux/game/guide_switch.o
   build/server-x64/lp64/port/linux/game/guide_workshop.c -> build/server-x64/obj/port/linux/game/guide_workshop.o
   build/server-x64/lp64/port/linux/game/halo2_mode.c -> build/server-x64/obj/port/linux/game/halo2_mode.o
-  build/server-x64/lp64/port/linux/game/halt_screen.c -> build/server-x64/obj/port/linux/game/halt_screen.o
   build/server-x64/lp64/port/linux/game/headhunter.c -> build/server-x64/obj/port/linux/game/headhunter.o
   build/server-x64/lp64/port/linux/game/hit_sound.c -> build/server-x64/obj/port/linux/game/hit_sound.o
   build/server-x64/lp64/port/linux/game/host_evidence.c -> build/server-x64/obj/port/linux/game/host_evidence.o
   build/server-x64/lp64/port/linux/game/host_rules.c -> build/server-x64/obj/port/linux/game/host_rules.o
-  build/server-x64/lp64/port/linux/game/hud_buttons.c -> build/server-x64/obj/port/linux/game/hud_buttons.o
   build/server-x64/lp64/port/linux/game/hud_hires_tags.c -> build/server-x64/obj/port/linux/game/hud_hires_tags.o
   build/server-x64/lp64/port/linux/game/invite_prompt.c -> build/server-x64/obj/port/linux/game/invite_prompt.o
   build/server-x64/lp64/port/linux/game/late_join.c -> build/server-x64/obj/port/linux/game/late_join.o
   build/server-x64/lp64/port/linux/game/latency_meter.c -> build/server-x64/obj/port/linux/game/latency_meter.o
   build/server-x64/lp64/port/linux/game/lighting_config.c -> build/server-x64/obj/port/linux/game/lighting_config.o
   build/server-x64/lp64/port/linux/game/line_of_sight.c -> build/server-x64/obj/port/linux/game/line_of_sight.o
-  build/server-x64/lp64/port/linux/game/loading_picture.c -> build/server-x64/obj/port/linux/game/loading_picture.o
   build/server-x64/lp64/port/linux/game/loading_screen.c -> build/server-x64/obj/port/linux/game/loading_screen.o
-  build/server-x64/lp64/port/linux/game/lobby_screen.c -> build/server-x64/obj/port/linux/game/lobby_screen.o
   build/server-x64/lp64/port/linux/game/lua_chimera_api.c -> build/server-x64/obj/port/linux/game/lua_chimera_api.o
   build/server-x64/lp64/port/linux/game/lua_chimera_text.c -> build/server-x64/obj/port/linux/game/lua_chimera_text.o
-  build/server-x64/lp64/port/linux/game/lua_opensauce.c -> build/server-x64/obj/port/linux/game/lua_opensauce.o
   build/server-x64/lp64/port/linux/game/lua_sapp.c -> build/server-x64/obj/port/linux/game/lua_sapp.o
   build/server-x64/lp64/port/linux/game/lua_scripting.c -> build/server-x64/obj/port/linux/game/lua_scripting.o
   build/server-x64/lp64/port/linux/game/lua_twiddlings.c -> build/server-x64/obj/port/linux/game/lua_twiddlings.o
   build/server-x64/lp64/port/linux/game/lua_twiddlings_objects.c -> build/server-x64/obj/port/linux/game/lua_twiddlings_objects.o
-  build/server-x64/lp64/port/linux/game/map_families.c -> build/server-x64/obj/port/linux/game/map_families.o
-  build/server-x64/lp64/port/linux/game/map_kind.c -> build/server-x64/obj/port/linux/game/map_kind.o
-  build/server-x64/lp64/port/linux/game/map_packs.c -> build/server-x64/obj/port/linux/game/map_packs.o
   build/server-x64/lp64/port/linux/game/map_share_client.c -> build/server-x64/obj/port/linux/game/map_share_client.o
   build/server-x64/lp64/port/linux/game/map_share_host.c -> build/server-x64/obj/port/linux/game/map_share_host.o
   build/server-x64/lp64/port/linux/game/map_share_wire.c -> build/server-x64/obj/port/linux/game/map_share_wire.o
-  build/server-x64/lp64/port/linux/game/mcc_audio.c -> build/server-x64/obj/port/linux/game/mcc_audio.o
-  build/server-x64/lp64/port/linux/game/mcc_bitmaps.c -> build/server-x64/obj/port/linux/game/mcc_bitmaps.o
-  build/server-x64/lp64/port/linux/game/mcc_cache.c -> build/server-x64/obj/port/linux/game/mcc_cache.o
-  build/server-x64/lp64/port/linux/game/mcc_cache_format.c -> build/server-x64/obj/port/linux/game/mcc_cache_format.o
-  build/server-x64/lp64/port/linux/game/mcc_camera.c -> build/server-x64/obj/port/linux/game/mcc_camera.o
-  build/server-x64/lp64/port/linux/game/mcc_campaign.c -> build/server-x64/obj/port/linux/game/mcc_campaign.o
-  build/server-x64/lp64/port/linux/game/mcc_checkpoint.c -> build/server-x64/obj/port/linux/game/mcc_checkpoint.o
-  build/server-x64/lp64/port/linux/game/mcc_damage.c -> build/server-x64/obj/port/linux/game/mcc_damage.o
-  build/server-x64/lp64/port/linux/game/mcc_environment_shader.c -> build/server-x64/obj/port/linux/game/mcc_environment_shader.o
-  build/server-x64/lp64/port/linux/game/mcc_errors.c -> build/server-x64/obj/port/linux/game/mcc_errors.o
-  build/server-x64/lp64/port/linux/game/mcc_game_speed.c -> build/server-x64/obj/port/linux/game/mcc_game_speed.o
-  build/server-x64/lp64/port/linux/game/mcc_geometry.c -> build/server-x64/obj/port/linux/game/mcc_geometry.o
-  build/server-x64/lp64/port/linux/game/mcc_grenades.c -> build/server-x64/obj/port/linux/game/mcc_grenades.o
-  build/server-x64/lp64/port/linux/game/mcc_hud.c -> build/server-x64/obj/port/linux/game/mcc_hud.o
-  build/server-x64/lp64/port/linux/game/mcc_hud_draw.c -> build/server-x64/obj/port/linux/game/mcc_hud_draw.o
-  build/server-x64/lp64/port/linux/game/mcc_identity.c -> build/server-x64/obj/port/linux/game/mcc_identity.o
-  build/server-x64/lp64/port/linux/game/mcc_loading.c -> build/server-x64/obj/port/linux/game/mcc_loading.o
-  build/server-x64/lp64/port/linux/game/mcc_main.c -> build/server-x64/obj/port/linux/game/mcc_main.o
-  build/server-x64/lp64/port/linux/game/mcc_maps.c -> build/server-x64/obj/port/linux/game/mcc_maps.o
-  build/server-x64/lp64/port/linux/game/mcc_menu_preview.c -> build/server-x64/obj/port/linux/game/mcc_menu_preview.o
-  build/server-x64/lp64/port/linux/game/mcc_movement.c -> build/server-x64/obj/port/linux/game/mcc_movement.o
-  build/server-x64/lp64/port/linux/game/mcc_network.c -> build/server-x64/obj/port/linux/game/mcc_network.o
-  build/server-x64/lp64/port/linux/game/mcc_object_names.c -> build/server-x64/obj/port/linux/game/mcc_object_names.o
-  build/server-x64/lp64/port/linux/game/mcc_object_names_network.c -> build/server-x64/obj/port/linux/game/mcc_object_names_network.o
-  build/server-x64/lp64/port/linux/game/mcc_objects.c -> build/server-x64/obj/port/linux/game/mcc_objects.o
-  build/server-x64/lp64/port/linux/game/mcc_package.c -> build/server-x64/obj/port/linux/game/mcc_package.o
-  build/server-x64/lp64/port/linux/game/mcc_particles.c -> build/server-x64/obj/port/linux/game/mcc_particles.o
-  build/server-x64/lp64/port/linux/game/mcc_pause.c -> build/server-x64/obj/port/linux/game/mcc_pause.o
-  build/server-x64/lp64/port/linux/game/mcc_pause_runtime.c -> build/server-x64/obj/port/linux/game/mcc_pause_runtime.o
-  build/server-x64/lp64/port/linux/game/mcc_player.c -> build/server-x64/obj/port/linux/game/mcc_player.o
-  build/server-x64/lp64/port/linux/game/mcc_precache.c -> build/server-x64/obj/port/linux/game/mcc_precache.o
-  build/server-x64/lp64/port/linux/game/mcc_progress.c -> build/server-x64/obj/port/linux/game/mcc_progress.o
-  build/server-x64/lp64/port/linux/game/mcc_projectiles.c -> build/server-x64/obj/port/linux/game/mcc_projectiles.o
-  build/server-x64/lp64/port/linux/game/mcc_recording_control.c -> build/server-x64/obj/port/linux/game/mcc_recording_control.o
-  build/server-x64/lp64/port/linux/game/mcc_recordings.c -> build/server-x64/obj/port/linux/game/mcc_recordings.o
-  build/server-x64/lp64/port/linux/game/mcc_resources.c -> build/server-x64/obj/port/linux/game/mcc_resources.o
-  build/server-x64/lp64/port/linux/game/mcc_script_effects.c -> build/server-x64/obj/port/linux/game/mcc_script_effects.o
-  build/server-x64/lp64/port/linux/game/mcc_script_parameters.c -> build/server-x64/obj/port/linux/game/mcc_script_parameters.o
-  build/server-x64/lp64/port/linux/game/mcc_scripts.c -> build/server-x64/obj/port/linux/game/mcc_scripts.o
-  build/server-x64/lp64/port/linux/game/mcc_seats.c -> build/server-x64/obj/port/linux/game/mcc_seats.o
-  build/server-x64/lp64/port/linux/game/mcc_share_rules.c -> build/server-x64/obj/port/linux/game/mcc_share_rules.o
-  build/server-x64/lp64/port/linux/game/mcc_skulls.c -> build/server-x64/obj/port/linux/game/mcc_skulls.o
-  build/server-x64/lp64/port/linux/game/mcc_sprites.c -> build/server-x64/obj/port/linux/game/mcc_sprites.o
-  build/server-x64/lp64/port/linux/game/mcc_syntax.c -> build/server-x64/obj/port/linux/game/mcc_syntax.o
-  build/server-x64/lp64/port/linux/game/mcc_tag_validate.c -> build/server-x64/obj/port/linux/game/mcc_tag_validate.o
-  build/server-x64/lp64/port/linux/game/mcc_tags.c -> build/server-x64/obj/port/linux/game/mcc_tags.o
-  build/server-x64/lp64/port/linux/game/mcc_terminal.c -> build/server-x64/obj/port/linux/game/mcc_terminal.o
-  build/server-x64/lp64/port/linux/game/mcc_texture_cache.c -> build/server-x64/obj/port/linux/game/mcc_texture_cache.o
-  build/server-x64/lp64/port/linux/game/mcc_ui.c -> build/server-x64/obj/port/linux/game/mcc_ui.o
-  build/server-x64/lp64/port/linux/game/mcc_ui_teams.c -> build/server-x64/obj/port/linux/game/mcc_ui_teams.o
   build/server-x64/lp64/port/linux/game/mcc_workshop.c -> build/server-x64/obj/port/linux/game/mcc_workshop.o
-  build/server-x64/lp64/port/linux/game/medal_hud.c -> build/server-x64/obj/port/linux/game/medal_hud.o
-  build/server-x64/lp64/port/linux/game/menu_controls.c -> build/server-x64/obj/port/linux/game/menu_controls.o
-  build/server-x64/lp64/port/linux/game/menu_delta_profile.c -> build/server-x64/obj/port/linux/game/menu_delta_profile.o
-  build/server-x64/lp64/port/linux/game/menu_direct_ip.c -> build/server-x64/obj/port/linux/game/menu_direct_ip.o
-  build/server-x64/lp64/port/linux/game/menu_find_game.c -> build/server-x64/obj/port/linux/game/menu_find_game.o
   build/server-x64/lp64/port/linux/game/menu_functions.c -> build/server-x64/obj/port/linux/game/menu_functions.o
-  build/server-x64/lp64/port/linux/game/menu_game_setup.c -> build/server-x64/obj/port/linux/game/menu_game_setup.o
-  build/server-x64/lp64/port/linux/game/menu_main.c -> build/server-x64/obj/port/linux/game/menu_main.o
-  build/server-x64/lp64/port/linux/game/menu_map_select.c -> build/server-x64/obj/port/linux/game/menu_map_select.o
-  build/server-x64/lp64/port/linux/game/menu_pictures.c -> build/server-x64/obj/port/linux/game/menu_pictures.o
-  build/server-x64/lp64/port/linux/game/menu_profile_edit.c -> build/server-x64/obj/port/linux/game/menu_profile_edit.o
-  build/server-x64/lp64/port/linux/game/menu_profiles.c -> build/server-x64/obj/port/linux/game/menu_profiles.o
-  build/server-x64/lp64/port/linux/game/menu_quit.c -> build/server-x64/obj/port/linux/game/menu_quit.o
-  build/server-x64/lp64/port/linux/game/menu_screens.c -> build/server-x64/obj/port/linux/game/menu_screens.o
-  build/server-x64/lp64/port/linux/game/menu_settings.c -> build/server-x64/obj/port/linux/game/menu_settings.o
-  build/server-x64/lp64/port/linux/game/menu_style.c -> build/server-x64/obj/port/linux/game/menu_style.o
   build/server-x64/lp64/port/linux/game/menu_tags.c -> build/server-x64/obj/port/linux/game/menu_tags.o
-  build/server-x64/lp64/port/linux/game/mod_hud_pictures.c -> build/server-x64/obj/port/linux/game/mod_hud_pictures.o
-  build/server-x64/lp64/port/linux/game/mod_sounds.c -> build/server-x64/obj/port/linux/game/mod_sounds.o
   build/server-x64/lp64/port/linux/game/moderation_screen.c -> build/server-x64/obj/port/linux/game/moderation_screen.o
   build/server-x64/lp64/port/linux/game/modern_lighting_scene.c -> build/server-x64/obj/port/linux/game/modern_lighting_scene.o
-  build/server-x64/lp64/port/linux/game/mods.c -> build/server-x64/obj/port/linux/game/mods.o
-  build/server-x64/lp64/port/linux/game/mpbots.c -> build/server-x64/obj/port/linux/game/mpbots.o
-  build/server-x64/lp64/port/linux/game/mpbots_lobby.c -> build/server-x64/obj/port/linux/game/mpbots_lobby.o
-  build/server-x64/lp64/port/linux/game/mpbots_roles.c -> build/server-x64/obj/port/linux/game/mpbots_roles.o
-  build/server-x64/lp64/port/linux/game/mpbots_routes.c -> build/server-x64/obj/port/linux/game/mpbots_routes.o
-  build/server-x64/lp64/port/linux/game/mpbots_squads.c -> build/server-x64/obj/port/linux/game/mpbots_squads.o
-  build/server-x64/lp64/port/linux/game/mpbots_vantage.c -> build/server-x64/obj/port/linux/game/mpbots_vantage.o
   build/server-x64/lp64/port/linux/game/msvc_comdat.c -> build/server-x64/obj/port/linux/game/msvc_comdat.o
   build/server-x64/lp64/port/linux/game/muzzle_lighting.c -> build/server-x64/obj/port/linux/game/muzzle_lighting.o
   build/server-x64/lp64/port/linux/game/needler_lighting.c -> build/server-x64/obj/port/linux/game/needler_lighting.o
@@ -390,20 +464,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/network_test.c -> build/server-x64/obj/port/linux/game/network_test.o
   build/server-x64/lp64/port/linux/game/object_bounds_cache.c -> build/server-x64/obj/port/linux/game/object_bounds_cache.o
   build/server-x64/lp64/port/linux/game/opence_welcome.c -> build/server-x64/obj/port/linux/game/opence_welcome.o
-  build/server-x64/lp64/port/linux/game/opensauce_additive.c -> build/server-x64/obj/port/linux/game/opensauce_additive.o
-  build/server-x64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/server-x64/obj/port/linux/game/opensauce_bsp_sets.o
-  build/server-x64/lp64/port/linux/game/opensauce_initc.c -> build/server-x64/obj/port/linux/game/opensauce_initc.o
-  build/server-x64/lp64/port/linux/game/opensauce_map.c -> build/server-x64/obj/port/linux/game/opensauce_map.o
-  build/server-x64/lp64/port/linux/game/opensauce_maps.c -> build/server-x64/obj/port/linux/game/opensauce_maps.o
-  build/server-x64/lp64/port/linux/game/opensauce_mod_sets.c -> build/server-x64/obj/port/linux/game/opensauce_mod_sets.o
-  build/server-x64/lp64/port/linux/game/opensauce_postprocess.c -> build/server-x64/obj/port/linux/game/opensauce_postprocess.o
-  build/server-x64/lp64/port/linux/game/opensauce_scripts.c -> build/server-x64/obj/port/linux/game/opensauce_scripts.o
-  build/server-x64/lp64/port/linux/game/opensauce_session.c -> build/server-x64/obj/port/linux/game/opensauce_session.o
-  build/server-x64/lp64/port/linux/game/opensauce_shader_extensions.c -> build/server-x64/obj/port/linux/game/opensauce_shader_extensions.o
-  build/server-x64/lp64/port/linux/game/opensauce_survey.c -> build/server-x64/obj/port/linux/game/opensauce_survey.o
-  build/server-x64/lp64/port/linux/game/opensauce_transforms.c -> build/server-x64/obj/port/linux/game/opensauce_transforms.o
-  build/server-x64/lp64/port/linux/game/opensauce_units.c -> build/server-x64/obj/port/linux/game/opensauce_units.o
-  build/server-x64/lp64/port/linux/game/pal_tags.c -> build/server-x64/obj/port/linux/game/pal_tags.o
   build/server-x64/lp64/port/linux/game/party_teams.c -> build/server-x64/obj/port/linux/game/party_teams.o
   build/server-x64/lp64/port/linux/game/plasma_collision.c -> build/server-x64/obj/port/linux/game/plasma_collision.o
   build/server-x64/lp64/port/linux/game/plasma_collision_models.c -> build/server-x64/obj/port/linux/game/plasma_collision_models.o
@@ -411,79 +471,23 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/plasma_falloff.c -> build/server-x64/obj/port/linux/game/plasma_falloff.o
   build/server-x64/lp64/port/linux/game/plasma_lighting.c -> build/server-x64/obj/port/linux/game/plasma_lighting.o
   build/server-x64/lp64/port/linux/game/plasma_occlusion.c -> build/server-x64/obj/port/linux/game/plasma_occlusion.o
-  build/server-x64/lp64/port/linux/game/powerup_timers.c -> build/server-x64/obj/port/linux/game/powerup_timers.o
   build/server-x64/lp64/port/linux/game/profile_names.c -> build/server-x64/obj/port/linux/game/profile_names.o
   build/server-x64/lp64/port/linux/game/profile_screen.c -> build/server-x64/obj/port/linux/game/profile_screen.o
-  build/server-x64/lp64/port/linux/game/ragdolls.c -> build/server-x64/obj/port/linux/game/ragdolls.o
   build/server-x64/lp64/port/linux/game/render_enumerate.c -> build/server-x64/obj/port/linux/game/render_enumerate.o
   build/server-x64/lp64/port/linux/game/render_interpolation.c -> build/server-x64/obj/port/linux/game/render_interpolation.o
   build/server-x64/lp64/port/linux/game/report_player.c -> build/server-x64/obj/port/linux/game/report_player.o
   build/server-x64/lp64/port/linux/game/rocket_lighting.c -> build/server-x64/obj/port/linux/game/rocket_lighting.o
   build/server-x64/lp64/port/linux/game/script_rcon.c -> build/server-x64/obj/port/linux/game/script_rcon.o
   build/server-x64/lp64/port/linux/game/server_browser.c -> build/server-x64/obj/port/linux/game/server_browser.o
-  build/server-x64/lp64/port/linux/game/shadowrun_abilities.c -> build/server-x64/obj/port/linux/game/shadowrun_abilities.o
-  build/server-x64/lp64/port/linux/game/shadowrun_buy_menu.c -> build/server-x64/obj/port/linux/game/shadowrun_buy_menu.o
-  build/server-x64/lp64/port/linux/game/shadowrun_console_link.c -> build/server-x64/obj/port/linux/game/shadowrun_console_link.o
-  build/server-x64/lp64/port/linux/game/shadowrun_content.c -> build/server-x64/obj/port/linux/game/shadowrun_content.o
-  build/server-x64/lp64/port/linux/game/shadowrun_enemies.c -> build/server-x64/obj/port/linux/game/shadowrun_enemies.o
-  build/server-x64/lp64/port/linux/game/shadowrun_functions.c -> build/server-x64/obj/port/linux/game/shadowrun_functions.o
-  build/server-x64/lp64/port/linux/game/shadowrun_grapple.c -> build/server-x64/obj/port/linux/game/shadowrun_grapple.o
-  build/server-x64/lp64/port/linux/game/shadowrun_layouts.c -> build/server-x64/obj/port/linux/game/shadowrun_layouts.o
-  build/server-x64/lp64/port/linux/game/shadowrun_mode.c -> build/server-x64/obj/port/linux/game/shadowrun_mode.o
-  build/server-x64/lp64/port/linux/game/shadowrun_network.c -> build/server-x64/obj/port/linux/game/shadowrun_network.o
-  build/server-x64/lp64/port/linux/game/shadowrun_test_carry.c -> build/server-x64/obj/port/linux/game/shadowrun_test_carry.o
+  build/server-x64/lp64/port/linux/game/shield_look.c -> build/server-x64/obj/port/linux/game/shield_look.o
   build/server-x64/lp64/port/linux/game/spv3_initc.c -> build/server-x64/obj/port/linux/game/spv3_initc.o
   build/server-x64/lp64/port/linux/game/spv3_mode.c -> build/server-x64/obj/port/linux/game/spv3_mode.o
   build/server-x64/lp64/port/linux/game/stats_log.c -> build/server-x64/obj/port/linux/game/stats_log.o
   build/server-x64/lp64/port/linux/game/structure_culling.c -> build/server-x64/obj/port/linux/game/structure_culling.o
-  build/server-x64/lp64/port/linux/game/stubbs_campaign.c -> build/server-x64/obj/port/linux/game/stubbs_campaign.o
-  build/server-x64/lp64/port/linux/game/stubbs_engine.c -> build/server-x64/obj/port/linux/game/stubbs_engine.o
-  build/server-x64/lp64/port/linux/game/stubbs_functions.c -> build/server-x64/obj/port/linux/game/stubbs_functions.o
-  build/server-x64/lp64/port/linux/game/stubbs_horde.c -> build/server-x64/obj/port/linux/game/stubbs_horde.o
-  build/server-x64/lp64/port/linux/game/stubbs_image_effects.c -> build/server-x64/obj/port/linux/game/stubbs_image_effects.o
-  build/server-x64/lp64/port/linux/game/stubbs_looks.c -> build/server-x64/obj/port/linux/game/stubbs_looks.o
-  build/server-x64/lp64/port/linux/game/stubbs_mode.c -> build/server-x64/obj/port/linux/game/stubbs_mode.o
-  build/server-x64/lp64/port/linux/game/stubbs_multiplayer.c -> build/server-x64/obj/port/linux/game/stubbs_multiplayer.o
-  build/server-x64/lp64/port/linux/game/stubbs_player.c -> build/server-x64/obj/port/linux/game/stubbs_player.o
-  build/server-x64/lp64/port/linux/game/stubbs_possession.c -> build/server-x64/obj/port/linux/game/stubbs_possession.o
-  build/server-x64/lp64/port/linux/game/stubbs_regions.c -> build/server-x64/obj/port/linux/game/stubbs_regions.o
-  build/server-x64/lp64/port/linux/game/stubbs_vegetation.c -> build/server-x64/obj/port/linux/game/stubbs_vegetation.o
-  build/server-x64/lp64/port/linux/game/tag_schema_collision.c -> build/server-x64/obj/port/linux/game/tag_schema_collision.o
-  build/server-x64/lp64/port/linux/game/tag_schema_effects.c -> build/server-x64/obj/port/linux/game/tag_schema_effects.o
-  build/server-x64/lp64/port/linux/game/tag_schema_groups.c -> build/server-x64/obj/port/linux/game/tag_schema_groups.o
-  build/server-x64/lp64/port/linux/game/tag_schema_models.c -> build/server-x64/obj/port/linux/game/tag_schema_models.o
-  build/server-x64/lp64/port/linux/game/tag_schema_objects.c -> build/server-x64/obj/port/linux/game/tag_schema_objects.o
-  build/server-x64/lp64/port/linux/game/tag_schema_opensauce.c -> build/server-x64/obj/port/linux/game/tag_schema_opensauce.o
-  build/server-x64/lp64/port/linux/game/tag_schema_pc.c -> build/server-x64/obj/port/linux/game/tag_schema_pc.o
-  build/server-x64/lp64/port/linux/game/tag_schema_render.c -> build/server-x64/obj/port/linux/game/tag_schema_render.o
-  build/server-x64/lp64/port/linux/game/tag_schema_scenario.c -> build/server-x64/obj/port/linux/game/tag_schema_scenario.o
-  build/server-x64/lp64/port/linux/game/tag_schema_shadowrun.c -> build/server-x64/obj/port/linux/game/tag_schema_shadowrun.o
-  build/server-x64/lp64/port/linux/game/tag_validate.c -> build/server-x64/obj/port/linux/game/tag_validate.o
-  build/server-x64/lp64/port/linux/game/tag_validate_report.c -> build/server-x64/obj/port/linux/game/tag_validate_report.o
   build/server-x64/lp64/port/linux/game/team_change.c -> build/server-x64/obj/port/linux/game/team_change.o
   build/server-x64/lp64/port/linux/game/titles.c -> build/server-x64/obj/port/linux/game/titles.o
-  build/server-x64/lp64/port/linux/game/touch_game.c -> build/server-x64/obj/port/linux/game/touch_game.o
-  build/server-x64/lp64/port/linux/game/ui_map_list.c -> build/server-x64/obj/port/linux/game/ui_map_list.o
   build/server-x64/lp64/port/linux/game/view_dark.c -> build/server-x64/obj/port/linux/game/view_dark.o
   build/server-x64/lp64/port/linux/game/voice_game.c -> build/server-x64/obj/port/linux/game/voice_game.o
-  build/server-x64/lp64/port/linux/host/combat_log.c -> build/server-x64/obj/port/linux/host/combat_log.o
-  build/server-x64/lp64/port/linux/host/command_line.c -> build/server-x64/obj/port/linux/host/command_line.o
-  build/server-x64/lp64/port/linux/host/dedicated.c -> build/server-x64/obj/port/linux/host/dedicated.o
-  build/server-x64/lp64/port/linux/host/probe.c -> build/server-x64/obj/port/linux/host/probe.o
-  build/server-x64/lp64/port/linux/host/server_admin.c -> build/server-x64/obj/port/linux/host/server_admin.o
-  build/server-x64/lp64/port/linux/host/server_ce.c -> build/server-x64/obj/port/linux/host/server_ce.o
-  build/server-x64/lp64/port/linux/host/server_combat.c -> build/server-x64/obj/port/linux/host/server_combat.o
-  build/server-x64/lp64/port/linux/host/server_commands.c -> build/server-x64/obj/port/linux/host/server_commands.o
-  build/server-x64/lp64/port/linux/host/server_conduct.c -> build/server-x64/obj/port/linux/host/server_conduct.o
-  build/server-x64/lp64/port/linux/host/server_config.c -> build/server-x64/obj/port/linux/host/server_config.o
-  build/server-x64/lp64/port/linux/host/server_delta_only.c -> build/server-x64/obj/port/linux/host/server_delta_only.o
-  build/server-x64/lp64/port/linux/host/server_gamespy.c -> build/server-x64/obj/port/linux/host/server_gamespy.o
-  build/server-x64/lp64/port/linux/host/server_gametype_variant.c -> build/server-x64/obj/port/linux/host/server_gametype_variant.o
-  build/server-x64/lp64/port/linux/host/server_identity.c -> build/server-x64/obj/port/linux/host/server_identity.o
-  build/server-x64/lp64/port/linux/host/server_matchmaking.c -> build/server-x64/obj/port/linux/host/server_matchmaking.o
-  build/server-x64/lp64/port/linux/host/server_moderation.c -> build/server-x64/obj/port/linux/host/server_moderation.o
-  build/server-x64/lp64/port/linux/host/server_reports.c -> build/server-x64/obj/port/linux/host/server_reports.o
-  build/server-x64/lp64/port/linux/host/server_shared_bans.c -> build/server-x64/obj/port/linux/host/server_shared_bans.o
   build/server-x64/lp64/source/ai/action_alert.c -> build/server-x64/obj/source/ai/action_alert.o
   build/server-x64/lp64/source/ai/action_avoid.c -> build/server-x64/obj/source/ai/action_avoid.o
   build/server-x64/lp64/source/ai/action_charge.c -> build/server-x64/obj/source/ai/action_charge.o
@@ -932,11 +936,11 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -g -Wall -Werror=incompatible-pointer-types -Werror=int-conversion -Iport/linux/src -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -DHALO_GAME_BROWSER
   build/server-x64/generated/webui_assets.c -> build/server-x64/obj/build/server-x64/generated/webui_assets.o
-  port/linux/host/backtrace.c -> build/server-x64/obj/port/linux/host/backtrace.o
-  port/linux/host/ce_messages.c -> build/server-x64/obj/port/linux/host/ce_messages.o
-  port/linux/host/ce_transport.c -> build/server-x64/obj/port/linux/host/ce_transport.o
-  port/linux/host/gamespy_listing.c -> build/server-x64/obj/port/linux/host/gamespy_listing.o
-  port/linux/host/sdl_headless.c -> build/server-x64/obj/port/linux/host/sdl_headless.o
+  port/common/server/host/backtrace.c -> build/server-x64/obj/port/common/server/host/backtrace.o
+  port/common/server/host/ce_messages.c -> build/server-x64/obj/port/common/server/host/ce_messages.o
+  port/common/server/host/ce_transport.c -> build/server-x64/obj/port/common/server/host/ce_transport.o
+  port/common/server/host/gamespy_listing.c -> build/server-x64/obj/port/common/server/host/gamespy_listing.o
+  port/common/server/host/sdl_headless.c -> build/server-x64/obj/port/common/server/host/sdl_headless.o
   port/linux/src/posix_crash.c -> build/server-x64/obj/port/linux/src/posix_crash.o
   port/linux/src/posix_files.c -> build/server-x64/obj/port/linux/src/posix_files.o
   port/linux/src/posix_mcc_preview.c -> build/server-x64/obj/port/linux/src/posix_mcc_preview.o
@@ -978,7 +982,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -std=gnu11 -D_GNU_S
   port/linux/src/posix_upnp.c -> build/server-x64/obj/port/linux/src/posix_upnp.o
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -g -Wall -Werror=incompatible-pointer-types -Werror=int-conversion -Iport/linux/src -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -DHALO_GAME_BROWSER -Iport/third_party/stb
-  port/linux/src/posix_ui_font.c -> build/server-x64/obj/port/linux/src/posix_ui_font.o
+  port/common/ui/host/posix_ui_font.c -> build/server-x64/obj/port/common/ui/host/posix_ui_font.o
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -g -Wall -Werror=incompatible-pointer-types -Werror=int-conversion -Iport/linux/src -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -DHALO_GAME_BROWSER -Iport/third_party/vulkan-headers/include
   port/linux/src/posix_modern_lighting_rt.c -> build/server-x64/obj/port/linux/src/posix_modern_lighting_rt.o

@@ -245,6 +245,7 @@ symbols in this file:
 #include "game.h"
 #include "game/game_globals.h"
 #include "game_engine.h"
+#include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "input.h"
 #include "interface/hud.h"
 #include "interface/hud_messaging.h"
@@ -289,14 +290,14 @@ symbols in this file:
 #include "cseries/errors.h"
 #include "networking/network_messages.h"
 #endif
-#include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "mcc_seats.h" /* port: port/common/mcc/game/mcc_seats.c */
 #include "lua_sapp.h" /* port: a server script's block_all_objects (port/linux/game/lua_sapp.c) */
 #if HALO_MPBOTS
-#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#include "mpbots.h" /* port: port/common/modes/mpbots/game/mpbots.c */
 #endif
-#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_abilities.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_network.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -628,7 +629,7 @@ void players_initialize_for_new_map(
 		NONE,
 		sizeof(machine_to_player_table));
 #if HALO_MPBOTS
-	/* port: the multiplayer bots' map (port/linux/game/mpbots.c) */
+	/* port: the multiplayer bots' map (port/common/modes/mpbots/game/mpbots.c) */
 	mpbots_initialize_for_new_map();
 #endif
 
@@ -1472,6 +1473,19 @@ static void players_coop_color_unit(
 	}
 }
 
+/* port: the game modes layer's (game_modes.c): a player's unit in the
+player's color as it is now (its team's in a team game), where the unit's
+colors are not driven by a function */
+void player_port_recolor_unit(
+	long player_index)
+{
+	struct player_datum *player = player_get(player_index);
+	real_rgb_color storage;
+
+	if (player->unit_index != NONE)
+		players_coop_color_unit(player->unit_index, game_engine_player_get_change_color(&storage, player_index));
+}
+
 static void player_spawn(
 	long player_index)
 {
@@ -1548,7 +1562,7 @@ static void player_spawn(
 		starting_location = players_coop_spawn_location(&spawn_location);
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: a Forge game's or a layout's player spawn points
-		(port/linux/game/forge_spawns.inc): one of them, else the map's own,
+		(port/common/modes/forge/game/forge_spawns.inc): one of them, else the map's own,
 		or (each that fits blocked) none this tick */
 		if (!starting_location)
 		{
@@ -1564,6 +1578,7 @@ static void player_spawn(
 #endif
 		if (!starting_location && starting_location_index != NONE)
 			starting_location = player_get_starting_location(starting_location_index);
+		HALO2({ /* port: a Halo 2 campaign's third and fourth co-op players a step behind the first two (h2_rules.c) */ extern boolean h2_rules_spawn_location_spread(long, struct player_starting_location const *, struct player_starting_location *); struct player_starting_location h2_spread; if (h2_rules_spawn_location_spread(player_index, starting_location, &h2_spread)) { spawn_location = h2_spread; starting_location = &spawn_location; } })
 		if (starting_location)
 		{
 			game_globals = scenario_get_game_globals();
@@ -1575,7 +1590,7 @@ static void player_spawn(
 			{
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: a campaign mission's globals have no multiplayer
-				information (a Forge game on one, port/linux/game/forge_ai.inc):
+				information (a Forge game on one, port/common/modes/forge/game/forge_ai.inc):
 				its players are the campaign's unit */
 				if (game_engine_running() && game_globals->multiplayer_information.count > 0)
 #else
@@ -2816,6 +2831,35 @@ static long players_coop_unit_where(
 	return found_index;
 }
 
+#ifdef HALO_HALO2
+/* port: a Halo 2 campaign's network co-op player at its own starting
+location, at the level's start, not on the teammate (h2_rules.c); FALSE
+where it isn't one, or there was no room there */
+static boolean h2_coop_start_teleport(
+	long player_index,
+	long teammate_unit_index)
+{
+	extern boolean h2_rules_coop_start_position(long, long, real_point3d *);
+	real_point3d position;
+
+	/* (NONE: the first other player's unit in the game) */
+	if (teammate_unit_index == NONE)
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		data_iterator_new(&iterator, player_data);
+		while ((other = data_iterator_next(&iterator)) != NULL && teammate_unit_index == NONE)
+		{
+			if (iterator.datum_index != player_index && other->unit_index != NONE)
+				teammate_unit_index = other->unit_index;
+		}
+	}
+	return h2_rules_coop_start_position(player_index, teammate_unit_index, &position) &&
+		player_teleport(player_index, NONE, &position);
+}
+#endif
+
 /* the teammate a network co-op respawn is for, while player_spawn makes
 the player (players_respawn_network_coop), else NONE */
 static long players_coop_spawn_beside_index = NONE;
@@ -2892,6 +2936,7 @@ static boolean players_respawn_network_coop(
 			result = FALSE;
 		/* (beside the safe teammate, else any with room; with none, left
 		behind the teammate, where player_spawn put them) */
+		else if (HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, safe_unit_index), FALSE)) {}
 		else if (!player_teleport(iterator.datum_index, safe_unit_index,
 				&object_get(safe_unit_index)->object.bounding_sphere_center) &&
 			!player_place_beside_teammate(iterator.datum_index))
@@ -3083,7 +3128,9 @@ static void players_coop_rescue_stranded(
 		teammate_index = players_coop_unit_where(players_coop_unit_grounded);
 		if (teammate_index == NONE)
 			teammate_index = players_coop_unit_where(players_coop_unit_in_structure);
-		if (teammate_index != NONE)
+		if (teammate_index != NONE && HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, teammate_index), FALSE))
+			rescued = TRUE;
+		else if (teammate_index != NONE)
 		{
 			rescued = player_teleport(iterator.datum_index, teammate_index,
 				&object_get(teammate_index)->object.bounding_sphere_center);
@@ -4301,6 +4348,12 @@ static void player_examine_nearby_item(
 	}
 
 	equipment = equipment_try_and_get(item_index);
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's player who takes no grenades and no equipment
+	(Infection's zombies: game_modes.c) */
+	if (equipment && game_mode_refuses_equipment(player_index))
+		equipment = NULL;
+#endif
 	if (equipment)
 	{
 		equipment_definition = equipment_definition_get(equipment->definition_index);
@@ -4892,7 +4945,7 @@ void players_update_before_game(
 	{
 #if HALO_MPBOTS
 		/* port: the multiplayer bots' controls this tick
-		(port/linux/game/mpbots.c), in place of what their queues held */
+		(port/common/modes/mpbots/game/mpbots.c), in place of what their queues held */
 		mpbots_update_actions(actions);
 #endif
 		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
@@ -4979,7 +5032,9 @@ void players_update_before_game(
 						else if (players_coop_may_spawn())
 						{
 							player_spawn(iterator.datum_index);
-							player_place_beside_teammate(iterator.datum_index);
+							HALO2({ /* port: a Halo 2 campaign's co-op player who joins in progress carries a teammate's weapons (h2_rules.c) */ extern void h2_rules_coop_join_weapons(long, long); h2_rules_coop_join_weapons(iterator.datum_index, NONE); })
+							if (!HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, NONE), FALSE))
+								player_place_beside_teammate(iterator.datum_index);
 						}
 					}
 					else if (!players_globals->all_dead)
@@ -5031,8 +5086,14 @@ void players_update_before_game(
 					HALO2({ extern boolean h2_assault_carrier_action(long, long, unsigned long *, real *, short *); /* port: Halo 2's Assault, the bomb carrier's controls as Halo 2's - the weapon swap drops the bomb, the trigger swings it, no grenades - in place of the rule below (h2_assault.c) */ if (h2_assault_carrier_action(player->unit_index, weapon_index, &action->control_flags, &action->primary_trigger, &action->desired_weapon_index)) weapon_index = NONE; })
 					if (weapon_index != NONE && weapon_must_be_readied(weapon_index))
 					{
-						if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) ||
+						if ((TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) ||
 							TEST_FLAG(action->control_flags, _unit_control_weapon_secondary_trigger_bit))
+#ifdef HALO_GAME_BROWSER
+							/* port: (but a weapon a mode's player does not let
+							go of, Infection's skull: game_modes.c) */
+							&& !game_mode_keeps_weapon(iterator.datum_index, weapon_index)
+#endif
+							)
 						{
 							unit_drop_current_weapon(player->unit_index, TRUE);
 						}

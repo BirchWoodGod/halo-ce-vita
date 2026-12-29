@@ -94,6 +94,9 @@ void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_heard(int allowed) { (void)allowed; }
 void opence_wire_shield_look_new_game(void);
 void opence_wire_shield_look_new_game(void) { }
+/* (no machine joined with the lobby bit, so no 113 is sent) */
+int opence_wire_host_machine_reads_shield_look(long machine_index);
+int opence_wire_host_machine_reads_shield_look(long machine_index) { (void)machine_index; return 0; }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
@@ -205,8 +208,8 @@ long game_engine_objective_weapon_deleted(void);
 long game_engine_objective_weapon_deleted(void) { return 0; }
 long game_engine_read_network_state(void);
 long game_engine_read_network_state(void) { return 0; }
-long game_engine_traits_active(void);
-long game_engine_traits_active(void) { return 0; }
+long game_mode_traits_active(void);
+long game_mode_traits_active(void) { return 0; }
 long game_mode_no_aim_assist(void);
 long game_mode_no_aim_assist(void) { return 0; }
 long game_engine_write_network_state(void);
@@ -618,10 +621,10 @@ void *tag_get_name(void);
 void *tag_get_name(void) { return distributed_stubs_zero; }
 void *update_server_update_actions(void);
 void *update_server_update_actions(void) { return distributed_stubs_zero; }
-float game_engine_traits_gravity_multiplier(void);
-float game_engine_traits_gravity_multiplier(void) { return 0.0f; }
-float game_engine_traits_jump_multiplier(void);
-float game_engine_traits_jump_multiplier(void) { return 0.0f; }
+float game_mode_gravity_multiplier(void);
+float game_mode_gravity_multiplier(void) { return 0.0f; }
+float game_mode_jump_multiplier(void);
+float game_mode_jump_multiplier(void) { return 0.0f; }
 float object_get_maximum_body_vitality(void);
 float object_get_maximum_body_vitality(void) { return 0.0f; }
 long halo_linux_fopen(void);

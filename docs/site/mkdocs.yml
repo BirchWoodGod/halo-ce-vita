@@ -1,0 +1,103 @@
+# The player and host guides at docs.chupathingy.org.
+# Build: pip install -r docs/site/requirements.txt && mkdocs build --strict -f docs/site/mkdocs.yml
+site_name: Chupathingy Docs
+site_url: https://docs.chupathingy.org/
+site_description: Your Halo content, everywhere. Player and host guides for Chupathingy.
+repo_url: https://github.com/ChupathingyCE/chupathingyce
+repo_name: ChupathingyCE/chupathingyce
+edit_uri: edit/main/docs/site/pages/
+docs_dir: pages
+
+theme:
+  name: material
+  custom_dir: overrides
+  favicon: assets/mark.svg
+  font: false
+  # (one dark look, as the site: its colors are assets/site.css's)
+  palette:
+    scheme: slate
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.action.edit
+
+# The site's frame around the guides (overrides/partials/header.html and
+# footer.html): its menu and foot, with each section's address as it is today.
+extra:
+  site:
+    home: https://chupathingy.org/
+    download: https://chupathingy.org/download/
+    kofi: https://ko-fi.com/milenko
+    patreon: https://www.patreon.com/c/chupathingy
+    menu:
+      - {name: News, href: "https://chupathingy.org/news/"}
+      - {name: Games, href: "https://chupathingy.org/games/"}
+      - {name: Play, href: "https://stats.chupathingy.org/"}
+      - {name: Stats, href: "https://stats.chupathingy.org/stats"}
+      - {name: Players, href: "https://stats.chupathingy.org/players"}
+      - {name: Servers, href: "https://stats.chupathingy.org/servers"}
+      - {name: Docs, href: "https://docs.chupathingy.org/", here: true}
+    foot:
+      - name: Play
+        links:
+          - {name: Find a game, href: "https://stats.chupathingy.org/"}
+          - {name: Download, href: "https://chupathingy.org/download/"}
+          - {name: Games, href: "https://chupathingy.org/games/"}
+          - {name: Maps, href: "https://stats.chupathingy.org/maps"}
+      - name: Stats
+        links:
+          - {name: Overview, href: "https://stats.chupathingy.org/stats"}
+          - {name: Leaderboards, href: "https://stats.chupathingy.org/leaders"}
+          - {name: Records, href: "https://stats.chupathingy.org/records"}
+          - {name: Medals, href: "https://stats.chupathingy.org/medals"}
+      - name: Players
+        links:
+          - {name: Players, href: "https://stats.chupathingy.org/players"}
+          - {name: Clans, href: "https://stats.chupathingy.org/clans"}
+          - {name: Account, href: "https://stats.chupathingy.org/profile"}
+      - name: Servers
+        links:
+          - {name: Servers, href: "https://stats.chupathingy.org/servers"}
+          - {name: Playlists, href: "https://stats.chupathingy.org/playlists"}
+          - {name: Vote, href: "https://stats.chupathingy.org/vote"}
+          - {name: Host a server, href: "https://stats.chupathingy.org/host"}
+      - name: Chupathingy
+        links:
+          - {name: News, href: "https://chupathingy.org/news/"}
+          - {name: Docs, href: "https://docs.chupathingy.org/"}
+          - {name: About, href: "https://chupathingy.org/about/"}
+          - {name: Help desk, href: "https://chupathingy.org/help/"}
+          - {name: Privacy, href: "https://stats.chupathingy.org/privacy"}
+          - {name: GitHub, href: "https://github.com/ChupathingyCE/chupathingyce"}
+          - {name: Discord, href: "https://discord.gg/chupathingy"}
+
+extra_css:
+  - assets/site.css
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+  - admonition
+  - attr_list
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Playing: playing.md
+  - Halo 2 and Halo 3: halo2-and-halo3.md
+  - Games and Modes: games-and-modes.md
+  - Maps: maps.md
+  - Online: online.md
+  - Settings: settings.md
+  - Controls: controls.md
+  - Hosting and Servers: hosting-and-servers.md
+  - Mods and Lua: mods-and-lua.md
+  - Consoles: consoles.md
+  - Troubleshooting and FAQ: troubleshooting-and-faq.md
+  - Reporting Bugs: reporting-bugs.md

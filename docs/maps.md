@@ -24,7 +24,7 @@ maps_halo2_mcc/      Halo 2 (MCC): MCC's halo2/h2_maps_win64_dx11
 maps_halo2_xbox/     Halo 2 (Xbox): the Xbox game's maps
 maps_halo3_mcc/      Halo 3 (MCC): MCC's halo3/maps, with its info folder
 maps_halo3_xbox360/  Halo 3 (Xbox 360): the Xbox 360 game's maps
-maps_ark/      the older --ark test build of Project Ark
+maps_ark/      the retired --ark test build of Project Ark (left where it is)
 ```
 
 An older `maps_halo2` or `maps_halo3` folder is moved into the right one of
@@ -104,6 +104,15 @@ Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in 
 - **A `maps` folder inside works too.** Copy the disc's or MCC's `maps`
   folder whole into the pick's folder (`maps_halo3_xbox360/maps/shared.map`)
   and it's found.
+- **So does a whole disc, one folder down.** A disc extracted to a folder of
+  its own name, put inside the pick's folder, is found too:
+  `maps_halo3_xbox360/Halo 3/maps/shared.map`, with `default.xex` beside
+  `maps`. Only one folder down, and only the one holding that game's files.
+- **What isn't found, the row says.** A pick's folder that holds an `.iso`
+  (add it with ADD MAPS FROM A FILE instead), a Games on Demand package
+  (its `00007000` folder or `Data0000` files: unpack it first), MCC's files,
+  or a `shared.map` with none of Halo 3's levels is passed over, and the
+  pick's help line in PLAY says what was found there.
 - **Inside `assets_halo` works too.** The game also looks for the same
   folders in `assets_halo` (`assets_halo/maps_halo2_xbox`), and for
   `assets_halo/halo2` or `assets_halo/halo3`.
@@ -123,9 +132,10 @@ Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in 
 
 ### What they need of Halo's maps
 
-Both games need one file of Halo's: `bloodgulch.map` from your Halo Xbox
-maps, in `assets_halo/maps`. Its effects and sounds are the kit both games
-use. Custom Edition's and MCC's `bloodgulch.map` can't make the kit yet.
+Both games need one file of Halo's: `bloodgulch.map`. Its effects and
+sounds are the kit both games use. The Xbox map in `assets_halo/maps` is
+taken first, then Custom Edition's in `assets_halo/ce` (with its `bitmaps.map`, `sounds.map`
+and `loc.map` beside it), then MCC's own Halo map.
 Nothing else of Halo's is needed. The setup screen opens without Halo's
 Xbox maps, and the picks say what they're missing.
 
@@ -161,7 +171,7 @@ Each pick's row in PLAY says what it has:
 
 | Row says | What it means |
 | --- | --- |
-| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo. Or add your disc image in MAPS." |
+| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo. Or add your disc image in MAPS." When the folder is there but its files aren't the pick's, it says what it found: "Looked in maps_halo3_xbox360: none of Halo 3's own levels. It needs the Xbox 360 maps folder's files." |
 | bloodgulch.map needed | The files are here, but not Halo's `bloodgulch.map` (the Xbox's, Custom Edition's or MCC's): "Halo 2 needs Halo's bloodgulch.map: from your Xbox maps in assets_halo/maps, or Custom Edition's, or MCC's." |
 | Ready | It plays. A help line may say what the files lack, below. |
 
@@ -244,7 +254,7 @@ It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **AB
 - SPV3, and OpenSauce mods with their own menus, on the 64-bit desktop builds.
 - Stubbs the Zombie (Beta), if you put your own Stubbs Xbox maps in `assets_stubbs/maps`.
 - Shadowrun, if you add your own Shadowrun maps.
-- Halo 2 (MCC), Halo 2 (Xbox), Halo 3 (MCC) and Halo 3 (Xbox 360), on the 64-bit Windows, Mac and Linux builds
+- Halo 2 and Halo 3, from their Xbox (Xbox 360) files or MCC's, on the 64-bit Windows, Mac and Linux builds
   and the Android app ([below](#halo-2-and-halo-3-files)).
 
 Once you have more than one, the game asks once whether to pick each time or always play the one you have.

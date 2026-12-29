@@ -78,6 +78,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULT_MAP = "bloodgulch"
+# the game type every run hosts (--variant: any built-in's name, as
+# debug.network_test takes it: ctf, grifball, gun_game, ...)
+VARIANT = "slayer"
 # the stock maps --save-golden and --golden play, one game each
 GOLDEN_MAPS = ("bloodgulch", "hangemhigh", "chillout", "prisoner", "damnation", "sidewinder")
 DEFAULT_TICKS = 900  # 30 seconds of play
@@ -251,7 +254,7 @@ def play(binary, maps, work, name, mode, inputs, game_map, ticks, seed, local_pl
     env = copy_environment(folder, maps, address)
     hashes = os.path.join(folder, "hashes.txt")
     env.update({
-        "HALO_NETWORK_TEST": f"host:{game_map}:slayer",
+        "HALO_NETWORK_TEST": f"host:{game_map}:{VARIANT}",
         # (split screen players join the lobby a second apart, from its
         # second second: network_test.c)
         "HALO_NETWORK_TEST_START": str(HOST_START + local_players),
@@ -552,10 +555,13 @@ def test_recording_keeps_the_host_rule():
 
 
 def main():
+    global VARIANT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", default=os.path.join(ROOT, "build", "linux", "chupathingy"))
     parser.add_argument("--maps", required=True, help="a folder of the stock Xbox maps")
     parser.add_argument("--map", default=DEFAULT_MAP)
+    parser.add_argument("--variant", default=VARIANT,
+        help="the built-in game type the runs host (slayer; ctf, grifball, gun_game, ...)")
     parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--local-players", type=int, default=1, help="split screen players, 1 to 4")
@@ -581,6 +587,7 @@ def main():
     parser.add_argument("--drawn", action="store_true",
         help="draw every run offscreen with OpenGL (the render runs beside the tick)")
     args = parser.parse_args()
+    VARIANT = args.variant
     if args.save_golden or args.golden:
         try:
             if args.save_golden:

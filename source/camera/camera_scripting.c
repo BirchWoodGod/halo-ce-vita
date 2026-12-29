@@ -53,8 +53,8 @@ symbols in this file:
 #include "tag_files/tag_groups.h"
 #include "game/players.h" /* port: (scripted_camera_mark_cut) */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
-#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
-#include "opensauce_survey.h" /* port: port/linux/game/opensauce_survey.c */
+#include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
+#include "opensauce_survey.h" /* port: port/common/modes/opensauce/game/opensauce_survey.c */
 
 /* ---------- constants */
 

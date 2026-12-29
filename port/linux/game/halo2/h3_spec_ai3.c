@@ -307,8 +307,8 @@ H2_ALIGN void h3_ai3_unit_damaged(long unit_index, long owner_index, unsigned lo
 	a3.u[slot].berserk_roll_tick = tick;
 	distance = a3_distance((struct object_datum *)unit, owner);
 	chance = distance <= 3.0f ? 0.40f : distance >= 10.0f ? 0.05f : 0.40f + (0.05f - 0.40f) * (distance - 3.0f) / 7.0f;
-	if (getenv("HALO_H3_AI3_BERSERK_CHANCE"))
-		chance = (real)atof(getenv("HALO_H3_AI3_BERSERK_CHANCE"));
+	if (HALO_ENV_TICK("HALO_H3_AI3_BERSERK_CHANCE"))
+		chance = (real)atof(HALO_ENV_TICK("HALO_H3_AI3_BERSERK_CHANCE"));
 	a3.rolls++;
 	if (a3_roll(tick, unit_index, 1) >= chance)
 	{
@@ -1356,8 +1356,8 @@ static void a3_packs_update(long tick)
 		{
 			real chance = 1.0f / 30.0f;
 
-			if (getenv("HALO_H3_AI3_KAMIKAZE_CHANCE"))
-				chance = (real)atof(getenv("HALO_H3_AI3_KAMIKAZE_CHANCE"));
+			if (HALO_ENV_TICK("HALO_H3_AI3_KAMIKAZE_CHANCE"))
+				chance = (real)atof(HALO_ENV_TICK("HALO_H3_AI3_KAMIKAZE_CHANCE"));
 			a3.e[e].drawn = TRUE;
 			if (a3_roll(tick, e, 2) < chance)
 			{

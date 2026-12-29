@@ -9,7 +9,7 @@ keeps the native arrays and footer version 4 (chester's fix, OpenCE
 8966499338, e76e48daae, bfc8de645f).
 
 mcc_checkpoint_prepare_encounters and the checksums are taken from
-port/linux/game/mcc_checkpoint.c and compiled with stand-ins; the engine's
+port/common/mcc/game/mcc_checkpoint.c and compiled with stand-ins; the engine's
 use of the bounds is checked in source/ai/encounters.c and encounters.h."""
 import re
 import shutil
@@ -19,11 +19,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-CHECKPOINT = (ROOT / "port" / "linux" / "game" / "mcc_checkpoint.c").read_text(encoding="latin-1")
+CHECKPOINT = (ROOT / "port" / "common" / "mcc" / "game" / "mcc_checkpoint.c").read_text(encoding="latin-1")
 FOOTER = (ROOT / "port" / "linux" / "game" / "mcc_checkpoint_footer.inl").read_text(encoding="latin-1")
 ENCOUNTERS = (ROOT / "source" / "ai" / "encounters.c").read_text(encoding="latin-1")
 ENCOUNTERS_H = (ROOT / "source" / "ai" / "encounters.h").read_text(encoding="latin-1")
-CACHE = (ROOT / "port" / "linux" / "game" / "mcc_cache.c").read_text(encoding="latin-1")
+CACHE = (ROOT / "port" / "common" / "mcc" / "game" / "mcc_cache.c").read_text(encoding="latin-1")
 
 
 def function(source, signature):

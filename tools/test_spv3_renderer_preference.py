@@ -1,5 +1,5 @@
 """Tests when SPV3 mode starts again on the bgfx renderer
-(port/linux/src/launcher.c's spv3_renderer_preferred, taken from the source
+(port/common/ui/host/launcher.c's spv3_renderer_preferred, taken from the source
 and compiled alone): only in SPV3 mode, only from OpenGL, only when the
 player never chose a renderer, and once a run. config.toml is never written
 for it.
@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "launcher.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 
 # (mode, renderer, chosen, tried): starts again
 CASES = {

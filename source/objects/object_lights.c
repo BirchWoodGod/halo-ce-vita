@@ -202,6 +202,7 @@ symbols in this file:
 #include "items/weapon_export_function_mode.h"
 #include "units/unit_definitions.h"
 #endif
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* port: port/linux/src (halo.log) */
 void platform_log(const char *format, ...);
@@ -830,6 +831,7 @@ void lights_dispose(
 	void)
 {
 	plasma_lighting_forget(); /* port: the Light effects' lights go with the array */
+	shield_look_reset(); /* port: the shield look's arcs go with the map (shield_look.c) */
 	cluster_partition_delete(&light_cluster_partition);
 
 	return;
@@ -839,6 +841,7 @@ void lights_initialize_for_new_map(
 	void)
 {
 	plasma_lighting_forget(); /* port: no light of the Light effects crosses maps */
+	shield_look_reset(); /* port: (shield_look.c) */
 	light_port_glow_definition = NONE - 1;
 	data_make_valid(light_data);
 	lights_game_globals->render_lights = TRUE;
@@ -852,6 +855,7 @@ void lights_dispose_from_old_map(
 	void)
 {
 	plasma_lighting_forget();
+	shield_look_reset(); /* port: (shield_look.c) */
 	light_port_glow_definition = NONE - 1;
 	data_make_invalid(light_data);
 	cluster_partition_make_invalid(&light_cluster_partition);
@@ -3425,8 +3429,9 @@ void lights_prepare_for_object_dynamic(
 	}
 #ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
 	/* port: a unit (a player, an AI, a vehicle and who rides it, drawn with
-	its lighting) is lit by the Light effects no more than a little, and not
-	through a wall (plasma_lighting_unit_light); so is anything a biped rides */
+	its lighting) is lit by the game's own lights as on the Xbox and by the
+	Light effects' added glows at a third, and not through a wall
+	(plasma_lighting_unit_light); so is anything a biped rides */
 	if (TEST_FLAG(_object_mask_unit, object_get(object_index)->object.type) ||
 		light_port_carries_biped(object_index))
 	{
@@ -3500,6 +3505,7 @@ static void build_distant_lights(
 		object_light_ambient_base, 1.0f);
 	lighting->shadow_color.blue = PIN(1.0f - lighting->distant_lights[0].color.blue * 1.3f + ambient,
 		object_light_ambient_base, 1.0f);
+	HALO2({ /* port: on a Halo 2 level the shadow is cast along the lightmap's light at the object, as Halo 2's (h2_shadows.h); drawing only */ extern void h2_shadows_retail_direction(float *shadow_vector, float const *incident); h2_shadows_retail_direction(&lighting->shadow_vector.i, &radiosity_normal->i); })
 	HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, radiosity_accuracy, diffuse_color, radiosity_normal); if (TEST_FLAG(flags, _distant_lighting_brighten_bit))
 	{
 		brighten_real_rgb_color(&lighting->ambient_color, 0.2f);

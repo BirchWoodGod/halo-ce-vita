@@ -1,4 +1,4 @@
-"""The worker threads of port/linux/game/ark/mt_pool.c are started by the
+"""The worker threads of port/linux/game/halo2/mt_pool.c are started by the
 first call of halo_mt_workers, and more than one thread may make that call.
 Before, a call that came while the workers were being started got the count
 so far (none, or some), and two first calls at once could each start a set.
@@ -15,10 +15,12 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-POOL = ROOT / "port/linux/game/ark/mt_pool.c"
+POOL = ROOT / "port/linux/game/halo2/mt_pool.c"
 
 HARNESS = r"""
 #include <pthread.h>
+/* (mt_pool.c takes uintptr_t from the build's forced header, h2_port.h) */
+#include <stdint.h>
 #include <stdio.h>
 #include <unistd.h>
 static int made;

@@ -1,10 +1,13 @@
 name: Build
 
-# Every platform's build: Linux (32- and 64-bit), Windows (32- and 64-bit),
-# macOS, Android (64-bit), FreeBSD (64-bit), and the dedicated server (Linux
-# x86, x64 and arm64, its container, and Windows x64), uploaded as
-# artifacts. tools/ci_build.py does each build. Pull requests are not built
-# here: pr.yml has their quick checks (docs/ci.md).
+# Every platform's build: Linux (64-bit, and 32-bit for the tests only),
+# the Steam Deck's own (a test build, not released yet), Windows (64-bit),
+# macOS, Android (64-bit), FreeBSD (64-bit), and the
+# dedicated server (Linux x86, x64 and arm64, its container, and Windows
+# x64), uploaded as artifacts. The 32-bit desktop builds are not released
+# from 0.9.3a; the x86 server stays for the Xbox maps' servers.
+# tools/ci_build.py does each build. Pull requests are not built here:
+# pr.yml has their quick checks (docs/ci.md).
 #
 # When it runs (pushes to main build nothing):
 # - ChupathingyCE/command's nightly, test builds and releases: started with
@@ -163,7 +166,7 @@ jobs:
           retention-days: 3
 
   linux:
-    # 32-bit, with clang 22 from apt.llvm.org (pgo/'s profiles need that
+    # 32-bit (the tests' build, not released), with clang 22 from apt.llvm.org (pgo/'s profiles need that
     # major version), linked against Debian 11's glibc 2.31
     # (tools/linux_sysroot.py) so it starts on older distributions
     needs: gate
@@ -191,7 +194,7 @@ jobs:
             build/downloads
             build/linux/third_party
             build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/sdl-patches/**', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py linux debug
@@ -199,9 +202,9 @@ jobs:
         run: python3 tools/ci_build.py linux release
       - name: glibc 2.31
         run: python3 tools/linux_glibc_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux-debug) dist/chupathingyce-linux-release
-      - uses: ./.ci/.github/actions/upload
-        with:
-          name: linux
+      # (no artifact: the 32-bit desktop builds are not released from 0.9.3a;
+      # this build is the tests' tree, and keeps the shared code 32-bit clean
+      # for the consoles)
       # (the configured and built tree, for linux-tests: kept a day)
       - name: Pack the build for the tests
         run: |
@@ -262,7 +265,7 @@ jobs:
             build/downloads
             build/linux64/third_party
             build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/sdl-patches/**', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py linux64 debug
@@ -285,6 +288,52 @@ jobs:
       - uses: ./.ci/.github/actions/upload
         with:
           name: linux64
+
+  steamdeck:
+    # the Steam Deck's own build (tools/ci_build.py steamdeck: ninja linux64
+    # with --steam-deck, Zen 2 code and the Deck's defaults; docs/steamdeck.md),
+    # as linux64 is built, against Debian 11's glibc 2.31: the Steam Linux
+    # Runtime's (sniper's) own, so it starts in it and on SteamOS. A test
+    # build: ChupathingyCE/command takes its artifact only when its
+    # manifest says so, and a run started by hand goes on without it
+    # (continue-on-error) while it is one. Release only: no debug build
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
+    steps:
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/apt
+        with:
+          preset: linux64
+      - uses: ./.ci/.github/actions/caches
+        with:
+          name: steamdeck-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux64/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Release
+        run: python3 tools/ci_build.py steamdeck release
+      - name: glibc 2.31
+        run: python3 tools/linux_glibc_check.py dist/chupathingyce-steamdeck-release
+      - name: Player files
+        run: python3 tools/package_check.py dist/chupathingyce-steamdeck-release
+      # (the libraries the game and its SDL3 link to, found in the Steam Linux
+      # Runtime's container: Steam runs a game there when it is given the
+      # runtime as its compatibility tool)
+      - name: Steam Linux Runtime (sniper)
+        run: |
+          docker run --rm -v "$PWD/dist/chupathingyce-steamdeck-release:/deck:ro" \
+            registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest \
+            sh -c 'cat /etc/os-release | head -3; ldd /deck/chupathingy /deck/libSDL3.so.0 | tee /tmp/ldd.txt; ! grep -q "not found" /tmp/ldd.txt'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chupathingyce-steamdeck-release
+          path: dist/chupathingyce-steamdeck-release
+          retention-days: 3
 
   freebsd64:
     # in a FreeBSD virtual machine on GitHub's Linux runner (vmactions),
@@ -359,6 +408,11 @@ jobs:
           name: server-linux-${{ matrix.arch }}
           release-artifact: chupathingyce-server-linux-${{ matrix.arch }}
           release-path: dist/chupathingyce-server-linux-${{ matrix.arch }}
+      # the Halo 2/3 server (the Halo 2 server image's): compiled and linked
+      # only, after the upload so that dist/ keeps the plain server
+      - name: Halo 2 server links
+        if: matrix.arch == 'x64'
+        run: python3 tools/ci_build.py server-x64 release --alpine --halo2
 
   server-container:
     # the servers in server/deploy/Dockerfile's image, for each architecture
@@ -532,36 +586,6 @@ jobs:
           debug-artifact: chupathingyce-android64-debug-testkey
           release-artifact: chupathingyce-android64-release-unsigned
 
-  windows:
-    needs: gate
-    runs-on: windows-2025
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - *checkout-commit
-      - *ci-actions
-      - uses: ./.ci/.github/actions/windows-toolchain
-      - uses: ./.ci/.github/actions/caches
-        with:
-          name: windows
-          downloads: |
-            build/downloads
-            build/windows/third_party
-            build/windows/ffmpeg
-            build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/windows_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-      - name: Debug
-        if: env.BUILD_DEBUG == 'true'
-        run: python tools/ci_build.py windows debug
-      - name: Release
-        run: python tools/ci_build.py windows release
-      - uses: ./.ci/.github/actions/upload
-        with:
-          name: windows
-          debug-symbols: "true"
-
   windows64:
     needs: gate
     runs-on: windows-2025
@@ -646,7 +670,7 @@ jobs:
     # key that ends in a commit or a file hash) are deleted, and every cache
     # a pull request left. main's newest of each is always kept, so the
     # repository stays under its 10 GB and main's are not the ones evicted.
-    needs: [linux, linux-tests, linux64, freebsd64, server, server-windows, android64, windows, windows64, macos]
+    needs: [linux, linux-tests, linux64, freebsd64, server, server-windows, android64, windows64, macos]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.version == '' || contains(inputs.version, '-nightly.')) && (inputs.commit == '' || inputs.commit == github.sha) && github.repository == 'ChupathingyCE/chupathingyce' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -1,8 +1,9 @@
 /*
 H2_JOLT_HULL.C
 
-port: a Halo 2 jeep's or tank's hull (the Warthog, the Gauss Warthog, the
-Scorpion) as a Jolt rigid body: a compound of its physics model's convex
+port: a Halo 2 jeep's, tank's or hovering vehicle's hull (the Warthog, the
+Gauss Warthog, the Scorpion; the Ghost, the Spectre, the Wraith - not yet the
+Banshee) as a Jolt rigid body: a compound of its physics model's convex
 shapes with their mass, centre of mass and inertia (h2_vehicles.c
 h2v_hull_read), in the props' Jolt world (h2_physics_jolt.cpp) with the
 level's mesh. Nothing of
@@ -11,14 +12,20 @@ Havok's: the rigid body is Jolt's, the forces Bungie's game side
 a wheel's contact is a sphere test against the world, as Halo 2's is a test of
 its own -; units stay on the game's collision too (physics.c's splatter).
 
-HALO_H2_JOLT_HULLS=1 turns it on (only a build with Jolt has it; 0 or no
-Jolt: the engine's physics, the stand-in's mass points as the hull).
+The setting halo2.physics_engine "rukus" turns it on (HALO_H2_PHYSICS_ENGINE
+for a test; the older test name HALO_H2_JOLT_HULLS=1 too). "classic", the
+default, or a build without Jolt: the engine's physics, the stand-in's mass
+points as the hull. It is read as each map starts, never under a moving
+vehicle. A joiner of a network game plays as its host does: the host says
+which in its build stamp (h2_net_stamp.c), and a host that says nothing
+plays classic.
 
 A tick:
 - vehicle_update: h2_jolt_hull_begin puts the last step's pose and velocities
   on the object, through a sweep of its mass points against what the world
   of Jolt does not hold (machines, the props, physics_hull_move); the force
-  model runs on that and pushes the body (h2_jolt_hull_push).
+  model runs on that and pushes the body (h2_jolt_hull_push), and a hovering
+  vehicle's controller turns it (h2_jolt_hull_turn).
 - h2_jolt_hulls_before_step: what else moved the object since - a teleport, a
   blast's impulse, the brake, the network, the sweep - goes on the body. The
   vehicle's at-rest flag sleeps the body; a body riding on another object
@@ -52,8 +59,12 @@ hull sees it; HALO_H2_HULL_LOG=1 logs each new body and contact.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 void platform_log(char const *format, ...);
+/* port/linux/src/port_config.c */
+const char *config_string(const char *name);
+extern unsigned long halo_map_generation;
 
 #ifdef HALO_JOLT
 
@@ -92,6 +103,9 @@ static struct
 	int on;
 	long scenario;
 	boolean halo2;
+	/* (the map and the host's word the choice was made for) */
+	unsigned long decided_generation;
+	int decided_host;
 	struct h2jh_hull hulls[H2_PHYSICS_JOLT_HULLS];
 } h2jh = { -1, NONE };
 
@@ -104,25 +118,64 @@ static int h2jh_log(void)
 	return level;
 }
 
+/* this machine's setting: halo2.physics_engine (HALO_H2_PHYSICS_ENGINE),
+"rukus" or "classic"; HALO_H2_JOLT_HULLS=1, the older test name, is
+"rukus" */
+boolean h2_jolt_hull_setting(void)
+{
+	char const *setting = getenv("HALO_H2_PHYSICS_ENGINE");
+	char const *old = getenv("HALO_H2_JOLT_HULLS");
+
+	if (!setting || !*setting)
+		setting = config_string("halo2.physics_engine");
+	if (setting && *setting)
+		return !strcasecmp(setting, "rukus");
+	return old && atoi(old) != 0;
+}
+
 static boolean h2jh_enabled(void)
 {
-	if (h2jh.on < 0)
+	/* (a joiner: its host's word, -1 none yet) */
+	int host = game_connection() == _game_connection_network_client ? h2_net_stamp_host_physics() : -1;
+
+	if (h2jh.on < 0 || h2jh.decided_generation != halo_map_generation || h2jh.decided_host != host)
 	{
-		char const *setting = getenv("HALO_H2_JOLT_HULLS");
+		int was = h2jh.on;
+		int on;
+		int i;
 
-		h2jh.on = setting && atoi(setting) != 0;
-		if (h2jh.on)
+		if (game_connection() == _game_connection_network_client)
+			on = host > 0 && (host & H2_NET_STAMP_PHYSICS_RUKUS) != 0;
+		else
+			on = h2_jolt_hull_setting();
+		h2jh.decided_generation = halo_map_generation;
+		h2jh.decided_host = host;
+		if (on != was)
 		{
-			int i;
-
+			/* (off: the bodies of the hulls there were let go; on: none yet) */
 			for (i = 0; i < H2_PHYSICS_JOLT_HULLS; i++)
+			{
+				if (was > 0 && h2jh.hulls[i].object != NONE && h2jh.hulls[i].generation == h2_physics_jolt_generation())
+					h2_physics_jolt_remove_body(h2jh.hulls[i].body);
 				h2jh.hulls[i].object = NONE;
-			h2_physics_jolt_hull_material(getenv("HALO_H2_HULL_FRICTION") ? (float)atof(getenv("HALO_H2_HULL_FRICTION")) : 0.6f,
-				getenv("HALO_H2_HULL_RESTITUTION") ? (float)atof(getenv("HALO_H2_HULL_RESTITUTION")) : 0.0f);
-			platform_log("h2 vehicles: rigid hulls on Jolt");
+			}
+			if (on)
+			{
+				h2_physics_jolt_hull_material(getenv("HALO_H2_HULL_FRICTION") ? (float)atof(getenv("HALO_H2_HULL_FRICTION")) : 0.6f,
+					getenv("HALO_H2_HULL_RESTITUTION") ? (float)atof(getenv("HALO_H2_HULL_RESTITUTION")) : 0.0f);
+			}
+			if (on || was > 0)
+				platform_log("h2 vehicles: %s%s", on ? "rigid hulls on Rukus (halo2.physics_engine \"rukus\")" : "the engine's physics (classic)",
+					game_connection() == _game_connection_network_client ? ", as the host plays" : "");
 		}
+		h2jh.on = on;
 	}
 	return h2jh.on > 0;
+}
+
+boolean h2_jolt_hull_engine_rukus(void)
+{
+	return h2jh_enabled();
 }
 
 static struct h2jh_hull *h2jh_get(long object_index)
@@ -242,7 +295,14 @@ static struct h2jh_hull *h2jh_make(long vehicle_index, struct object_datum *obje
 		desc.inertia[c] = d->hull_inertia[c] * H2JH_METRES * H2JH_METRES;
 	h2jh_metres(&object->object.position, desc.position);
 	ragdolls_props_jolt_quaternion(&object->object.forward, &object->object.up, desc.rotation);
-	desc.linear_damping = d->hull_linear_damping;
+	/* (its linear damping: the classic path's, 0.05 a second on the Warthog,
+	when the hull's own is less. The hull's is 0 on the Warthog, and with it
+	the Warthog came off the level faster than the original game - 7.08 and
+	7.63 wu/s at 3 and 4 s against 6.58 and 7.40, past its 7.65 top on the
+	level - and lost nothing in the air; with the classic's it keeps to
+	that curve as the classic path does, and loses its 0.3 wu/s a second in
+	the air as it does) */
+	desc.linear_damping = d->hull_linear_damping > d->linear_damping ? d->hull_linear_damping : d->linear_damping;
 	desc.angular_damping = d->hull_angular_damping;
 	desc.gravity_factor = physics->gravity_scale;
 	desc.slot = (int)(hull - h2jh.hulls);
@@ -332,7 +392,7 @@ boolean h2_jolt_hull_begin(long vehicle_index, struct h2vp_definition const *d, 
 	real_vector3d forward, up, arm, swing, velocity, spin;
 	real speed = H2JH_METRES * (real)TICKS_PER_SECOND;
 
-	if (!h2jh_enabled() || d->hull_shape_count <= 0 || d->hull_mass <= 0.0f || (d->type != 0 && d->type != 1) || !ragdolls_props_hull_world())
+	if (!h2jh_enabled() || d->hull_shape_count <= 0 || d->hull_mass <= 0.0f || !(d->type == 0 || d->type == 1 || d->type == 4) || !ragdolls_props_hull_world())
 		return FALSE;
 	hull = h2jh_get(vehicle_index);
 	if (hull && (hull->generation != h2_physics_jolt_generation() || hull->definition_index != object->definition_index))
@@ -484,6 +544,24 @@ void h2_jolt_hull_push(long vehicle_index, real_vector3d const *acceleration, re
 	turn[2] = turning->k * angular;
 	h2_physics_jolt_add_impulse(hull->body, impulse, NULL);
 	h2_physics_jolt_add_angular_impulse(hull->body, turn);
+}
+
+/* a turn the force model asks for as an angular acceleration, radians a
+second squared - a Ghost's, a Spectre's or a Wraith's controller's -: the classic path
+puts it as its inertia's torque, so its spin changes by just that; here on
+the body's spin as it is */
+void h2_jolt_hull_turn(long vehicle_index, real_vector3d const *angular_acceleration)
+{
+	struct h2jh_hull const *hull = h2jh_get(vehicle_index);
+	float linear[3], angular[3];
+
+	if (!hull || hull->out_of_world || hull->resting)
+		return;
+	h2_physics_jolt_get_velocity(hull->body, linear, angular);
+	angular[0] += angular_acceleration->i * H2JH_DT;
+	angular[1] += angular_acceleration->j * H2JH_DT;
+	angular[2] += angular_acceleration->k * H2JH_DT;
+	h2_physics_jolt_set_velocity(hull->body, linear, angular);
 }
 
 /* a push that wakes it: a dead Ghost's effects' */
@@ -649,6 +727,16 @@ void h2_jolt_hulls_tick(void)
 
 #else // HALO_JOLT
 
+boolean h2_jolt_hull_setting(void)
+{
+	return FALSE;
+}
+
+boolean h2_jolt_hull_engine_rukus(void)
+{
+	return FALSE;
+}
+
 boolean h2_jolt_hull_begin(long vehicle_index, struct h2vp_definition const *definition, struct physics_definition const *physics)
 {
 	return FALSE;
@@ -668,6 +756,10 @@ void h2_jolt_hull_push(long vehicle_index, real_vector3d const *acceleration, re
 }
 
 void h2_jolt_hull_kick(long vehicle_index, real_vector3d const *acceleration, real_vector3d const *turning)
+{
+}
+
+void h2_jolt_hull_turn(long vehicle_index, real_vector3d const *angular_acceleration)
 {
 }
 

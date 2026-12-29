@@ -199,6 +199,9 @@ enum
 	/* (the handles this player blocks: FRIENDS' BLOCKED) */
 	SOCIAL_MAXIMUM_BLOCKED = 500, /* (the site keeps up to 500) */
 	SOCIAL_MAXIMUM_INVITES = 20,
+	/* a presence's activity and lobby keys, as the site sends them
+	("matchmaking", "invite") */
+	SOCIAL_PRESENCE_KEY_SIZE = 16,
 };
 
 /* a friend's game, as the game list has it (none when not listed) */
@@ -232,6 +235,18 @@ struct social_friend
 	from before titles does, and for a friend not online or who hides it;
 	-1: one this build doesn't know) */
 	int title;
+	/* their party, as the site shows it to friends (party_size 0: none, or
+	not said): its size and largest, its title, whether this player is in
+	it and whether it takes them now */
+	int party_size;
+	int party_largest;
+	int party_title;
+	int party_with_you;
+	int party_joinable;
+	/* what they're doing and who their lobby takes, as their copy says it
+	("custom", "friends"; "" not said: a site or a copy from before) */
+	char activity[SOCIAL_PRESENCE_KEY_SIZE];
+	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
 };
 
 /* a friend request to this player */
@@ -251,7 +266,65 @@ struct social_invite
 	long long time;
 	long long expires;
 	struct social_game game;
+	/* the title of the game it leads to (titles.h's; 0: Halo 1's, or a
+	site that says none) */
+	int title;
 };
+
+/* ---------- messages (the site's /v1/social/messages, and "messages" in
+the state: newer sites'): everything waiting for this player's answer -
+friend requests, game invites, party invites and clan recruits - as one
+list, newest first, with what this player has read (kept on Delta, so the
+count is the same on every copy). Text only; by handle, never an address
+or a player ID */
+
+enum
+{
+	SOCIAL_MAXIMUM_MESSAGES = 24,
+	/* "friend:<handle>:<time>", "invite:<ID>", "party:<ID>:<time>",
+	"clan:<ID>:<time>" */
+	SOCIAL_MESSAGE_ID_SIZE = 64,
+	SOCIAL_MESSAGE_TEXT_SIZE = 96,
+};
+
+/* a message's kind (the site's "kind") */
+enum
+{
+	SOCIAL_MESSAGE_OTHER = 0,
+	SOCIAL_MESSAGE_FRIEND_REQUEST,
+	SOCIAL_MESSAGE_GAME_INVITE,
+	SOCIAL_MESSAGE_PARTY_INVITE,
+	SOCIAL_MESSAGE_CLAN_INVITE,
+};
+
+struct social_message
+{
+	char id[SOCIAL_MESSAGE_ID_SIZE];
+	int kind;
+	char from[SOCIAL_HANDLE_SIZE];
+	char display[SOCIAL_TAG_SIZE];
+	long long time;
+	long long expires;
+	int unread;
+	/* the site's plain line ("Wants to be your friend.") */
+	char text[SOCIAL_MESSAGE_TEXT_SIZE];
+	/* a game invite's: its pending invite's ID, the title it leads to
+	(titles.h's; 0 Halo 1's or not said, -1 one not known here) */
+	char invite[SOCIAL_INVITE_ID_SIZE];
+	int title;
+	/* a clan recruit's: the clan's name and tag */
+	char clan[SOCIAL_GAME_TEXT_SIZE];
+	char clan_tag[12];
+};
+
+/* a kind by the site's word ("friend_request"): SOCIAL_MESSAGE_* */
+int social_message_kind(const char *kind);
+/* whether text is a message's ID as the site makes them (sent back as it
+is) */
+int social_message_id_valid(const char *id);
+/* POST /v1/social/messages: a message read, accepted or declined
+(action "read", "accept", "decline") by its ID; -1 when not valid */
+int social_message_fields(char *fields, int size, const char *action, const char *id);
 
 /* ---------- parties (the site's /v1/party, and the party in the state):
 up to SOCIAL_PARTY_LARGEST players who follow their leader into games */
@@ -303,6 +376,8 @@ struct social_party_go
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char reason[16];
 	char error[96];
+	/* the leader's game's title (titles.h's; 0: Halo 1's, or not said) */
+	int title;
 };
 
 struct social_party
@@ -319,6 +394,9 @@ struct social_party
 	struct social_party_member members[SOCIAL_PARTY_LARGEST];
 	char tag[SOCIAL_PARTY_TAG_SIZE];
 	struct social_party_go go;
+	/* what the party plays, its leader's title (titles.h's; 0: not said, a
+	site from before titled parties: Halo 1's) */
+	int title;
 };
 
 /* a friend's invite to their party */
@@ -330,6 +408,8 @@ struct social_party_invite
 	int size;
 	long long time;
 	long long expires;
+	/* the party's title (titles.h's; 0: Halo 1's) */
+	int title;
 };
 
 /* ---------- RECENT: the Delta players this player shared a game with
@@ -387,6 +467,10 @@ struct social_state
 	char blocked[SOCIAL_MAXIMUM_BLOCKED][SOCIAL_HANDLE_SIZE];
 	int invite_count;
 	struct social_invite invites[SOCIAL_MAXIMUM_INVITES];
+	/* the invites kept on Delta until answered (pending_invites: newer
+	sites'), newest first; their IDs are the short-lived ones' */
+	int pending_count;
+	struct social_invite pending[SOCIAL_MAXIMUM_INVITES];
 	/* the party this player is in (has 0: none), and invites to others */
 	struct social_party party;
 	int party_invite_count;
@@ -394,6 +478,12 @@ struct social_state
 	/* RECENT as the site says, newest first */
 	int recent_count;
 	struct social_recent recent[SOCIAL_MAXIMUM_RECENT];
+	/* the messages (messages_said: the site sent them - a site from before
+	doesn't), newest first, and how many are unread */
+	int messages_said;
+	int message_count;
+	int messages_unread;
+	struct social_message messages[SOCIAL_MAXIMUM_MESSAGES];
 };
 
 /* the name a profile shows: its display name, else its handle */
@@ -455,6 +545,12 @@ int social_clan_rank(const char *rank);
 another rank (the leader anyone but themself, an officer members) */
 int social_clan_can_invite(const char *rank);
 int social_clan_can_kick(const char *rank, const char *their_rank);
+/* a new clan's name and tag as the site's rules take them (clans.py's
+NAME_PATTERN and TAG_PATTERN): a name 2 to 32 letters, digits, spaces and
+' . & _ -, starting with a letter or digit; a tag 2 to 8 letters and
+digits. 1 if so */
+int social_clan_name_valid(const char *name);
+int social_clan_tag_valid(const char *tag);
 /* a member's line: their rank, then their game's line, "In a game",
 "Online" or "Offline" ("Officer \xC2\xB7 Online"); "You \xC2\xB7 Leader"
 for the player's own */
@@ -509,8 +605,15 @@ void social_toast_forget(struct social_toast_queue *queue, int kind, const char 
 /* the requests' members besides the key (browser.c's game_request): -1
 when they do not fit, or for a handle the site could not have given. The
 state asks for the profile's clan too ("clan": DELTA's CLAN, its roster
-with presence; a site from before it leaves it out) */
+with presence; a site from before it leaves it out) and the invites kept
+until answered ("pending": a site from before leaves them out) */
 int social_state_fields(char *fields, int size, const char *cursor, int limit);
+/* POST /v1/social/invites: a pending invite answered (action "accept" or
+"decline") by its ID (social_invite_id_valid); -1 when not valid */
+int social_pending_fields(char *fields, int size, const char *action, const char *id);
+/* whether text is an invite's ID as the site makes them: 1 to 39 of 0-9
+and a-f */
+int social_invite_id_valid(const char *id);
 /* action: "accept", "decline", "remove", "block" or "request"
 (/v1/game/friends) */
 int social_action_fields(char *fields, int size, const char *action, const char *handle);
@@ -580,7 +683,8 @@ const char *social_party_rule_next(const char *rule, int direction);
 /* /v1/party's request members besides the key: an action ("create",
 "invite" a handle, "accept" or "decline" a party ID, "join" a code,
 "leave", "kick" or "lead" a member ID, "rule" (who can join), "code" (a
-new party code), "go" an invite), with this copy's name (a quote or a
+new party code), "go" an invite, "join_friend" a friend's handle: the
+party they're in), with this copy's name (a quote or a
 backslash in it left out) and platform; -1 when something is not
 what the site could take, or does not fit */
 int social_party_fields(char *fields, int size, const char *action, const char *value, const char *name,

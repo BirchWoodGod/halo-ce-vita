@@ -31,6 +31,12 @@ enum
 	GESTALT_RANGE_BLOCK = 5,
 	GESTALT_PERMUTATION_BLOCK = 6,
 	GESTALT_CHUNK_BLOCK = 12,
+	GESTALT_PROMOTION_BLOCK = 13,
+	XBOX_PROMOTION_BLOCK = 9,
+	/* (a promotion: its stages (count, address), its counters (count,
+	address) and three times; a stage 16 bytes) */
+	PROMOTION_BYTES = 28,
+	PROMOTION_STAGE_BYTES = 16,
 
 	PLAYBACK_BYTES = 56,
 	SCALE_BYTES = 20,
@@ -78,7 +84,7 @@ struct h2_gestalt
 	struct h2_cache const *cache;
 	/* (the Xbox's layout: above) */
 	boolean is_xbox;
-	long playback_block, scale_block, range_block, permutation_block;
+	long playback_block, scale_block, range_block, permutation_block, promotion_block;
 	struct
 	{
 		unsigned long count;
@@ -154,6 +160,7 @@ struct h2_gestalt *h2_gestalt_open(
 			gestalt->scale_block = GESTALT_SCALE_BLOCK;
 			gestalt->range_block = GESTALT_RANGE_BLOCK;
 			gestalt->permutation_block = GESTALT_PERMUTATION_BLOCK;
+			gestalt->promotion_block = GESTALT_PROMOTION_BLOCK;
 			if (h2_map_source_kind(cache) == _h2_map_source_xbox)
 			{
 				gestalt->is_xbox = TRUE;
@@ -163,6 +170,7 @@ struct h2_gestalt *h2_gestalt_open(
 				gestalt->scale_block = XBOX_SCALE_BLOCK;
 				gestalt->range_block = XBOX_RANGE_BLOCK;
 				gestalt->permutation_block = XBOX_PERMUTATION_BLOCK;
+				gestalt->promotion_block = XBOX_PROMOTION_BLOCK;
 				/* (one chunk list, every language's) */
 				gestalt->languages[0].count = gestalt->block[XBOX_CHUNK_BLOCK].count;
 				gestalt->languages[0].address = gestalt->block[XBOX_CHUNK_BLOCK].address;
@@ -332,6 +340,7 @@ boolean h2_gestalt_sound(
 	sound->first_range = le16s(p + 8);
 	sound->range_count = (signed char)p[10];
 	sound->scale_index = (signed char)p[11];
+	sound->promotion_index = (signed char)p[12];
 	sound->maximum_play_ms = (long)le32(p + 16);
 	sound->source_rate = h2_gestalt_codec_rate(sound->codec);
 	if (!gestalt->is_xbox && p[3] < gestalt->codec_count)
@@ -394,6 +403,42 @@ boolean h2_gestalt_scale(
 #undef FLOAT_AT
 	scale->pitch_lower_cents = le16s(p + 8);
 	scale->pitch_upper_cents = le16s(p + 10);
+	return TRUE;
+}
+
+boolean h2_gestalt_promotion(
+	struct h2_gestalt const *gestalt,
+	long index,
+	struct h2_snd_promotion *promotion)
+{
+	unsigned char const *p = element(gestalt, gestalt->promotion_block, index, PROMOTION_BYTES);
+	unsigned long count;
+	unsigned long k;
+	unsigned char const *q;
+
+	if (!p)
+		return FALSE;
+	count = le32(p);
+	if (count < 1 || count > H2_SOUND_PROMOTION_STAGES)
+		return FALSE;
+	q = (unsigned char const *)h2_cache_at(gestalt->cache, le32(p + 4), count * PROMOTION_STAGE_BYTES);
+	if (!q)
+		return FALSE;
+	promotion->stage_count = (long)count;
+	for (k = 0; k < count; k++)
+	{
+		struct h2_snd_promotion_stage *stage = &promotion->stages[k];
+		unsigned char const *r = q + k * PROMOTION_STAGE_BYTES;
+		unsigned long bits = le32(r + 4);
+
+		stage->pitch_range = le16s(r);
+		stage->count = le16s(r + 2);
+		memcpy(&stage->duration, &bits, sizeof(stage->duration));
+		stage->threshold = (long)le32(r + 8);
+		stage->increment = (long)le32(r + 12);
+		if (!(stage->duration >= 0.f && stage->duration < 3600.f) || stage->threshold < 0 || stage->increment < 0)
+			return FALSE;
+	}
 	return TRUE;
 }
 

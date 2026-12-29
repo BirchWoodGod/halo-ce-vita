@@ -143,7 +143,7 @@ void h3_foliage_render(int primary)
 				if (f && f->valid && f->level.sun_intensity[k] > most)
 					most = f->level.sun_intensity[k];
 			for (k = 0; k < 3; k++)
-				view.sun_colour[k] = most > 0.0f && getenv("HALO_H3_FOLIAGE_SUN_LIGHT") && atoi(getenv("HALO_H3_FOLIAGE_SUN_LIGHT")) ?
+				view.sun_colour[k] = most > 0.0f && HALO_ENV_TICK("HALO_H3_FOLIAGE_SUN_LIGHT") && atoi(HALO_ENV_TICK("HALO_H3_FOLIAGE_SUN_LIGHT")) ?
 					f->level.sun_intensity[k] / most : 0.0f;
 		}
 		view.bake_exposure = f && f->valid && f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;

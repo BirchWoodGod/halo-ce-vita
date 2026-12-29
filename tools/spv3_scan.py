@@ -79,7 +79,8 @@ def fourcc(value):
 def game_tables(source):
     """the script function and external global names this source tree has"""
     functions, globals_ = set(), set()
-    for path in list((source / "source/hs").glob("*.c")) + list((source / "port/linux/game").glob("*.c")):
+    for path in (list((source / "source/hs").glob("*.c")) + list((source / "port/linux/game").glob("*.c")) +
+                 list((source / "port/common").rglob("*.c"))):
         if path.name.startswith("stubbs"):
             continue
         text = path.read_text(errors="replace")

@@ -563,7 +563,7 @@ extern boolean rasterizer_model_cortana_hack;
 
 #ifdef HALO_CUSTOM_EDITION
 /* port: a Custom Edition map's model shader's multipurpose map set from the
-copy port/linux/game/ce_models.c made of its bitmap (one also drawn as a
+copy port/common/content/game/ce_models.c made of its bitmap (one also drawn as a
 base or detail map, its channels kept there), whose texture samples Halo
 PC's channels: FALSE when there is none, and the map is set as it always is
 (rasterizer_set_texture). A shader flagged with the Xbox's order (MCC's
@@ -1923,7 +1923,7 @@ void _rasterizer_model_draw(
 #ifdef HALO_CUSTOM_EDITION
 				/* port: a Custom Edition map's multipurpose map whose bitmap is
 				also drawn another way is drawn from a copy in Halo PC's
-				channels (port/linux/game/ce_models.c), unless the shader is
+				channels (port/common/content/game/ce_models.c), unless the shader is
 				flagged with the Xbox's order */
 				if (!rasterizer_set_ce_multipurpose_texture(shader_model, shader_permutation_index))
 #endif

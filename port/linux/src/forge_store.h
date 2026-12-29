@@ -94,19 +94,6 @@ int forge_store_delete(
 	char const *map_name,
 	char const *file_name);
 
-/* a layout's title changed (its file name kept); 1, or 0 with why */
-int forge_store_rename(
-	char const *map_name,
-	char const *file_name,
-	char const *title,
-	char *why,
-	int why_size);
-
-/* whether a layout's file is there */
-int forge_store_exists(
-	char const *map_name,
-	char const *file_name);
-
 /* the date now, "YYYY-MM-DD HH:MM" */
 void forge_store_date_now(
 	char *date,

@@ -3,11 +3,11 @@
   "harness": "tools/tests/host_fuzz/mod_sound/mod_sound_fuzz.c",
   "game_sources": [
     {
-      "source": "port/linux/game/mods.c",
+      "source": "port/common/content/game/mods.c",
       "append": "tools/tests/host_fuzz/mod_sound/mod_sound_stubs.c"
     },
-    "port/linux/game/mod_sounds.c",
-    "port/linux/game/content_vorbis.c"
+    "port/common/content/game/mod_sounds.c",
+    "port/common/content/game/content_vorbis.c"
   ],
   "max_len": 262144,
   "game_flags": [

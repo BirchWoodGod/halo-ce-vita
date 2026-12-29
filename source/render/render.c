@@ -109,6 +109,7 @@ void developer_flames_render(void);
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* ---------- constants */
 
@@ -942,8 +943,11 @@ static void render_window(
 		HALO_PERF_END(_halo_perf_world_lights_setup);
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		HALO_PERF_BEGIN(_halo_perf_objects_models);
+		HALO2_HOOK_SUN_SHADOWS_BEGIN(rasterizer_camera, rasterizer_target == _render_target_primary)
+		HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		render_objects();
 		HALO_PERF_END(_halo_perf_objects_models);
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 		/* port: with OpenSauce's motion blur on, the depth the objects
 		leave, for it to keep them sharp (opensauce_postprocess.c; a no-op
 		otherwise) */
@@ -961,8 +965,10 @@ static void render_window(
 		HALO_PERF_END(_halo_perf_world_structure_setup);
 		HALO2(HALO2_DRAW_LABEL("structure", NULL))
 		HALO_PERF_BEGIN(_halo_perf_world_lightmaps);
+		HALO2_HOOK_SUN_SHADOWS_CAST(2)
 		structure_render_lightmaps();
 		HALO_PERF_END(_halo_perf_world_lightmaps);
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
 		{
@@ -1567,6 +1573,7 @@ void render_frame(
 	parameters.game_time_sec = (real)game_time_get() * (1.0f / TICKS_PER_SECOND);
 #endif
 	rasterizer_frame_begin(&parameters);
+	shield_look_update(); /* port: the shield look, one choice for every view of the frame */
 	rasterizer_windows_begin();
 
 	for (window_index = 0; window_index < window_count; window_index++)

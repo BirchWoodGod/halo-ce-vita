@@ -85,6 +85,9 @@ symbols in this file:
 #include "text/text_group.h"
 #include "text/unicode.h"
 #include "units/units.h"
+#ifdef HALO_GAME_BROWSER
+#include "game/game_modes.h" /* port: a mode that keeps the scores (docs/modes.md) */
+#endif
 
 /* ---------- constants */
 
@@ -473,6 +476,11 @@ static void slayer_engine_player_killed_player(
 {
 	struct player_datum *dead_player = player_get(dead_player_index);
 
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode that keeps the scores itself (Infection: game_modes.c) */
+	if (game_mode_owns_scores())
+		return;
+#endif
 	/* (a client of the distributed netcode has the host's scores,
 	game_engine_slayer_read_network_state: its copy of a kill may come before
 	or after the state with it, and would count twice) */
@@ -497,7 +505,7 @@ static void slayer_engine_player_killed_player(
 		}
 		else
 		{
-			slayer_engine_adjust_score(killing_player_index, -1);
+			slayer_engine_adjust_score(killing_player_index, HALO2_ELSE(__extension__ ({ extern long h3_gametypes_slayer_penalty(long killing_player_index, long dead_player_index); /* port: one of Halo 3's built-in variants: its own points for a suicide or a betrayal (h3_gametypes.c) */ HALO2_MODE() ? h3_gametypes_slayer_penalty(killing_player_index, dead_player_index) : -1; }), -1));
 		}
 	}
 
@@ -668,6 +676,10 @@ static void slayer_player_update(
 
 	/* (a client ends the game when the host has) */
 	if (!network_game_distributed_client() &&
+#ifdef HALO_GAME_BROWSER
+		/* port: (not where a mode ends its own game: game_modes.c) */
+		!game_mode_ends_own_game() &&
+#endif
 		slayer_get_score(index, _get_score_team) >=
 		game_engine_get_variant()->universal_variant.score_to_win)
 	{
@@ -849,6 +861,47 @@ void game_engine_slayer_network_state_byte_swap(
 		return;
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, globals.team_score, globals.individual_score, sizeof(long));
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, speeds, speeds, sizeof(word));
+}
+#endif
+
+/* port: the game modes layer's (game_modes.c): a player's own Slayer score,
+and the host's change of it (Gun Game's level is the score) */
+long game_engine_slayer_player_score(
+	long player_index)
+{
+	return slayer_get_score(player_index, _get_score_individual);
+}
+
+void game_engine_slayer_adjust_player_score(
+	long player_index,
+	long score_delta)
+{
+	if (score_delta && !network_game_distributed_client())
+		slayer_engine_adjust_score(player_index, score_delta);
+}
+
+/* port: a team's score (the automated network test logs it) */
+long game_engine_slayer_team_score(
+	long team_index)
+{
+	return VALID_INDEX(team_index, NUMBEROF(slayer_globals.team_score)) ? slayer_globals.team_score[team_index] : 0;
+}
+
+#ifdef HALO_GAME_BROWSER
+/* port: a mode's own scores (Infection's, from its state: game_modes.c):
+each player's by absolute index, and the two teams' */
+void game_engine_slayer_mode_scores(
+	long const *individual_scores,
+	long count,
+	long first_team_score,
+	long second_team_score)
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(slayer_globals.individual_score); index++)
+		slayer_globals.individual_score[index] = individual_scores[index];
+	slayer_globals.team_score[0] = first_team_score;
+	slayer_globals.team_score[1] = second_team_score;
 }
 #endif
 

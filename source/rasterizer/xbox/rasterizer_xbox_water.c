@@ -609,6 +609,8 @@ void rasterizer_water_build_bumpmap(
 	return;
 }
 
+HALO2(boolean rasterizer_halo2_water_reflection_2d(struct shader_transparent_water_definition const *water);)
+
 void rasterizer_water_draw(
 	struct transparent_geometry_group const *group)
 {
@@ -908,7 +910,7 @@ void rasterizer_water_draw(
 				D3DTEXF_LINEAR);
 			rasterizer_set_texture(
 				3,
-				2,
+				HALO2(rasterizer_halo2_water_reflection_2d(water) ? 0 :) 2,
 				0,
 				water->reflection_map.index,
 				group->shader_permutation_index);
@@ -2175,6 +2177,16 @@ void rasterizer_halo2_water_begin(struct transparent_geometry_group const *group
 	image - a renderer that sets the slots alone draws the water as before) */
 	halo3_water_pass = !halo2_water_pass && TEST_FLAG(water->flags, _shader_transparent_water_h3_pass_bit) && halo3_mode_active() &&
 		halo_custom_fragment_program && halo_custom_fragment_extra && halo_custom_fragment_image && rasterizer_halo2_copy_screen();
+}
+
+/* (rasterizer_water_draw) whether the reflection map, bound
+before Halo 2's pass takes the draw, is a pool's own 2D map: bound as a 2D
+texture, not asked for as a cube - the pass binds it again as its kind
+(h2_water_pass_draw); asked as a cube, 07a's garden and Gravemind pools
+logged "2d texture expected cube map" every frame */
+boolean rasterizer_halo2_water_reflection_2d(struct shader_transparent_water_definition const *water)
+{
+	return halo2_water_pass && water->reflection_map.index != NONE && !h2_water_reflection_cube(water);
 }
 
 boolean rasterizer_halo2_water_draw(struct transparent_geometry_group const *group,

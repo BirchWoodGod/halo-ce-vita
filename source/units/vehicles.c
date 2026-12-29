@@ -165,7 +165,7 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "units/unit_definitions.h"
 #include "units/vehicle_definitions.h"
-#include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "mcc_objects.h" /* port: port/common/mcc/game/mcc_objects.c */
 
 /* ---------- constants */
 
@@ -1549,7 +1549,7 @@ static void update_human_plane_physics(
 		factor = !TEST_FLAG(vehicle->vehicle.flags, 2) ? (TEST_FLAG(vehicle->vehicle.flags, 3) ? 1.0f : 0.75f) : 0.25f;
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* (port: a Pelican or dropship a player flies in Forge climbs,
-		holds and descends as a player's: port/linux/game/forge_flyable.inc) */
+		holds and descends as a player's: port/common/modes/forge/game/forge_flyable.inc) */
 		{
 			real forge_flyable_lift(long vehicle_index, real factor);
 
@@ -1649,7 +1649,7 @@ static void update_human_plane_physics(
 		physics_update(vehicle_index, NULL, mass_points, &force, &torque);
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* (port: a Pelican or dropship a player flies in Forge kept from
-		passing through the ground: port/linux/game/forge_flyable.inc) */
+		passing through the ground: port/common/modes/forge/game/forge_flyable.inc) */
 		{
 			void forge_flyable_sweep(long vehicle_index);
 

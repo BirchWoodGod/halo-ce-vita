@@ -455,7 +455,7 @@ static void h3m_read(struct h3_cache *cache)
 static void h3m_load(void)
 {
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
-	char const *setting = getenv("HALO_H3_MEDALS");
+	char const *setting = HALO_ENV_TICK("HALO_H3_MEDALS");
 	struct h3_cache *cache;
 	char why[H3_CACHE_WHY_SIZE];
 

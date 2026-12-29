@@ -550,6 +550,26 @@ boolean h2_font_is_halo2(long font_index)
 	return FALSE;
 }
 
+/* (ui_widget.c) where a prompt's button's middle goes on a text line in
+font `font_index`, made from Halo 2's font file, from the line's cursor
+(draw_unicode_string_compute_bounds: its top the ascent above the
+baseline): Halo 2's button glyph's (conduit-13's U+E45A, 34x34, its origin
+the ascent) top is the line's ascent, its foot a sixteenth of the ascent
+below the baseline, so its middle 17/32 of the ascent down from the
+ascent's line. FALSE in another font */
+boolean h2_font_button_middle(long font_index, rectangle2d const *cursor, real *middle)
+{
+	struct font_header *font;
+
+	if (!h2_font_is_halo2(font_index) || !cursor || !middle)
+		return FALSE;
+	font = font_definition_get(font_index);
+	if (font->ascending_height <= 0)
+		return FALSE;
+	*middle = (real)cursor->y0 + (real)font->ascending_height * 17.0f / 32.0f;
+	return TRUE;
+}
+
 boolean h2_font_files_xbox(void)
 {
 	return h2f_fonts_units >= 2;
@@ -802,6 +822,51 @@ static boolean h2f_file_advances(char const *directory, char const *name, long g
 	return TRUE;
 }
 
+/* a glyph's ink's middle across, in its own pixels from its picture's left
+(each column weighed by its coverage); below 0 where it has no picture */
+static real h2f_glyph_middle(unsigned char const *data, long size, unsigned char const *r)
+{
+	long w = (long)h2f_read16(r + 4), h = (long)h2f_read16(r + 6), i;
+	unsigned long pixels_size = h2f_read16(r + 2), offset = h2f_read32(r + 12);
+	unsigned short *texels;
+	real sum = 0.0f, weighed = 0.0f;
+
+	if (!w || !h || w > 256 || h > 256 || offset > (unsigned long)size || pixels_size > (unsigned long)size - offset || !(texels = calloc((size_t)(w * h), 2)))
+		return -1.0f;
+	h2f_font_decode(data + offset, (long)pixels_size, texels, w * h);
+	for (i = 0; i < w * h; i++)
+	{
+		real coverage = (real)((texels[i] >> 12) & 0xF);
+
+		sum += coverage;
+		weighed += coverage * ((real)(i % w) + 0.5f);
+	}
+	free(texels);
+	return sum > 0.0f ? weighed / sum : -1.0f;
+}
+
+/* a font file, whole (free it): NULL no such file */
+static unsigned char *h2f_file_read(char const *directory, char const *name, long *size)
+{
+	char path[1200];
+	unsigned char *data = NULL;
+	FILE *file;
+
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	if (!(file = fopen(path, "rb")))
+		return NULL;
+	fseek(file, 0, SEEK_END);
+	*size = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	if (*size <= H2F_FONT_GLYPHS || !(data = malloc((size_t)*size)) || fread(data, 1, (size_t)*size, file) != (size_t)*size)
+	{
+		free(data);
+		data = NULL;
+	}
+	fclose(file);
+	return data;
+}
+
 /* the family's file for `wanted` screen pixels of ascent: the smallest of
 the family's sizes at least that tall (within 3%), else its tallest; FALSE
 none */
@@ -1040,6 +1105,9 @@ static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct 
 	/* (the font's own size's advances, when another size draws it) */
 	short base_advances[512];
 	boolean base_spacing = FALSE;
+	/* (the font's own size's file, where the Xbox disc's Conduit is laid out as that size is: below) */
+	unsigned char *base_data = NULL;
+	long base_size = 0;
 	long size, k, x = 1, y = 1, row = 0, page_height, page_width = H2_FONT_ATLAS_WIDTH;
 	short base_ascent, chosen_ascent;
 	real s;
@@ -1065,6 +1133,8 @@ static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct 
 	{
 		long base_letters = h2f_file_letters_advance(directory, name), chosen_letters = h2f_file_letters_advance(directory, chosen);
 
+		real by_ascent = s;
+
 		if (base_letters > 0 && chosen_letters > 0)
 			s = scale * (real)base_letters / (real)chosen_letters;
 		/* (and each character's advance kept within what the font's own
@@ -1074,10 +1144,27 @@ static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct 
 		same - conduit-16's t is 7 of its pixels to conduit-13's 5, a gap
 		after it, its c and k a pixel narrower) */
 		base_spacing = glyphs <= (long)NUMBEROF(base_advances) && h2f_file_advances(directory, name, glyphs, base_advances);
+		/* (the Xbox disc's Conduit: laid out as the font's own size is, each
+		letter stepping on by that size's advance, its ink's middle where
+		that size's is. The Xbox drew the size itself, so that is the
+		spacing it had; held only near it, a bigger size's own origins
+		still opened its words - conduit-16's e starts a pixel in where
+		conduit-13's starts at the pen, "splatt ered".
+		HALO_H2_FONT_STEPS_OLD: held near it as before, a test) */
+		if (base_spacing && h2_font_files_xbox() && !strncmp(name, "conduit", 7) && !getenv("HALO_H2_FONT_STEPS_OLD"))
+			base_data = h2f_file_read(directory, name, &base_size);
+		/* (and at its own height, by the ascents: stepping as the font's own
+		size does, it has no need to be made smaller to keep its letters
+		apart, and at that size its ink is as wide as the font's own) */
+		if (base_data)
+			s = by_ascent;
 	}
 	snprintf(path, sizeof(path), "%s/%s", directory, chosen);
 	if (!(file = fopen(path, "rb")))
+	{
+		free(base_data);
 		return FALSE;
+	}
 	fseek(file, 0, SEEK_END);
 	size = ftell(file);
 	fseek(file, 0, SEEK_SET);
@@ -1085,6 +1172,7 @@ static boolean h2f_atlas_make(long table_index, real scale, long glyphs, struct 
 	{
 		fclose(file);
 		free(data);
+		free(base_data);
 		return FALSE;
 	}
 	fclose(file);
@@ -1120,6 +1208,22 @@ place:
 			g->origin_x += 0.5f * (advance - g->advance);
 			g->advance = advance;
 		}
+		g->origin_step = g->origin_x > 0.0f ? g->origin_x : 0.0f;
+		if (base_data && base_spacing && k < 95 + 96 && base_advances[k] != 0x7FFF)
+		{
+			unsigned long base_index = h2f_read32(base_data + H2F_FONT_INDEX + 4 * h2f_glyph_char(k));
+
+			if (H2F_FONT_GLYPHS + 16UL * base_index + 16 <= (unsigned long)base_size)
+			{
+				unsigned char const *b = base_data + H2F_FONT_GLYPHS + 16 * base_index;
+				real base_origin = (real)(short)h2f_read16(b + 8);
+				real base_middle = h2f_glyph_middle(base_data, base_size, b), middle = h2f_glyph_middle(data, size, r);
+
+				g->advance = (real)base_advances[k] * scale;
+				g->origin_step = base_origin > 0.0f ? base_origin * scale : 0.0f;
+				g->origin_x = base_middle >= 0.0f && middle >= 0.0f ? (base_origin + base_middle) * scale - middle * s : base_origin * scale;
+			}
+		}
 		g->origin_y = (real)(short)h2f_read16(r + 10) * s;
 		if (!w || !h || w > 256 || h > 256)
 			continue;
@@ -1151,6 +1255,7 @@ place:
 	if (page_height > page_width || !(page = calloc((size_t)(page_width * page_height), 4)))
 	{
 		free(data);
+		free(base_data);
 		return FALSE;
 	}
 	for (k = 0; k < glyphs; k++)
@@ -1169,7 +1274,7 @@ place:
 		h = (long)h2f_read16(r + 6);
 		pixels_size = h2f_read16(r + 2);
 		offset = h2f_read32(r + 12);
-		if (offset + pixels_size > (unsigned long)size)
+		if (offset > (unsigned long)size || pixels_size > (unsigned long)size - offset)
 			continue;
 		texels = calloc((size_t)(w * h), 2);
 		alpha = malloc((size_t)(w * h));
@@ -1197,6 +1302,7 @@ place:
 		free(out);
 	}
 	free(data);
+	free(base_data);
 	atlas->height = (short)page_height;
 	atlas->bgra = page;
 	platform_log("h2 font: table font %ld (%s) at %.3f: made from %s at %.3f, %dx%ld", table_index, name, scale, chosen, s,

@@ -82,8 +82,26 @@ void *steam_bridge_platform_library_symbol(void *library, const char *name)
 	return library ? dlsym(library, name) : NULL;
 }
 
+/* the value name had before the bridge first set it, kept for a game
+started again (posix_update.c's launch_environment: "1:" and the value, or
+"0:" where there was none). Steam's Game Mode knows the game's window by
+SteamGameId; a game started again with MCC's lost it */
+static void app_id_keep(const char *name)
+{
+	char saved[64], value[512];
+	const char *before = getenv(name);
+
+	snprintf(saved, sizeof(saved), "CHUPATHINGYCE_HOST_%s", name);
+	if (getenv(saved))
+		return;
+	snprintf(value, sizeof(value), "%s%s", before ? "1:" : "0:", before ? before : "");
+	setenv(saved, value, 1);
+}
+
 void steam_bridge_platform_set_app_id(const char *app_id)
 {
+	app_id_keep("SteamAppId");
+	app_id_keep("SteamGameId");
 	setenv("SteamAppId", app_id, 1);
 	setenv("SteamGameId", app_id, 1);
 }

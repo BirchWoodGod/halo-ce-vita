@@ -2,7 +2,7 @@
 SHADOWRUN_ABILITIES.H
 
 The Shadowrun prototype's magic and tech on its units
-(port/linux/game/shadowrun_abilities.c), in Shadowrun mode only: what a
+(port/common/modes/shadowrun/game/shadowrun_abilities.c), in Shadowrun mode only: what a
 player's unit owns (its executable's unit object 0x490 on), the magic or
 grenade it has selected (0x534), its essence (0xA74) and the casts.
 

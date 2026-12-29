@@ -20,11 +20,12 @@ The speed governor and the rest:
   Chopper's and the Wraith's in bursts (peak in 0.4 / 0.8 s, back over 1.5 /
   1.8 s, the next 4.0 / 4.2 s after), the Banshee's 12.5;
 - the Banshee's tricks: A + the stick sideways a barrel roll, A +
-  the stick back a loop, each 1.8 s;
+  the stick back a loop, each 1.8 s, the next 2.2 s after one began;
 - the vehicles' own turn limits (Ghost 136, Prowler 132, Wraith 47,
-  Scorpion 45.5, Hornet 92, Banshee 127 deg/s; the Warthog, Mongoose and
+  Scorpion 45.5, Hornet 92 deg/s; the Warthog, Mongoose and
   Chopper turn as fast as the camera: their measured highest, 144 / 174 /
-  180).
+  180; the Banshee too - 127 with the stick -, as the game's fighter
+  control has no limit past its tag's turn rate).
 Further rules:
 - part stick asks the measured plateau, nothing past it and at a
   full stick only the measured excess downhill; reverse from rest by
@@ -157,9 +158,11 @@ static struct sv_rule const sv_rules[] =
 	{ "behemoth", SV_GROUND, { { 0, 0 }, { 0.71f, 0.79f }, { 1, 1.23f }, { 2, 1.57f }, { 3, 1.58f } }, 5,
 		1.5f / 0.8f, 1.5f / 0.17f, 1.55f, 11.0f, TRUE, SV_BOOST_NONE, 0, 0, 0, 0, 0 },
 	/* Banshee: cruise 4.84 with the stick (3.7 = 0.75 of 5.0 without), never backwards, 12.5 with LT in ~0.6 s;
-	turn 127 */
+	turn 127 measured with the stick, no limit of its own: the game turns a fighter toward the aim at its tag's
+	turn rate (540 deg/s for a half turn) and no cap past it, so a mouse turned it faster than any stick - the
+	hold here turned it back each update and it lagged the aim (the "camera's": 0) */
 	{ "banshee", SV_BANSHEE, { { 0, 0 }, { 0.5f, 4.84f } }, 2,
-		0.0f, 0.0f, 0.0f, 127.0f, FALSE, SV_BOOST_HELD, 12.5f, 0, 0, 0, 0.6f },
+		0.0f, 0.0f, 0.0f, 0.0f, FALSE, SV_BOOST_HELD, 12.5f, 0, 0, 0, 0.6f },
 	/* Hornet: 5.68/7.80/8.57/8.94/9.00, top 9.00 exactly (4 of 5 trials); eases out released (7.8 -> 1.0 in 2 s: x0.36 a second), brake 8.7
 	in 0.56 s, reverse 8.85; turn 92 */
 	{ "hornet", SV_HORNET, { { 0, 0 }, { 0.61f, 4.5f }, { 1, 5.68f }, { 2, 7.80f }, { 3, 8.57f }, { 5, 8.94f }, { 8, 9.0f } }, 7,
@@ -256,6 +259,7 @@ static struct
 	long wall_until[SV_MAXIMUM_VEHICLES];   /* no push before this tick (the world stopped it) */
 	long boost_since[SV_MAXIMUM_VEHICLES];  /* the tick LT went down (NONE up) */
 	long trick_start[SV_MAXIMUM_VEHICLES];  /* the Banshee's trick (NONE none) */
+	long trick_last[SV_MAXIMUM_VEHICLES];   /* the tick its last trick began (NONE none yet) */
 	short trick[SV_MAXIMUM_VEHICLES];       /* 1 roll left, 2 roll right, 3 loop */
 	real bias[SV_MAXIMUM_VEHICLES];         /* wu/s the force model adds back each tick while held at a cap */
 	boolean capping[SV_MAXIMUM_VEHICLES];   /* held at a cap last tick */
@@ -344,13 +348,24 @@ static boolean sv_heading_hold(void)
 	return hold;
 }
 
+/* (the Banshee's turn and tricks as the game's fighter control has them, h3_vehicles.c and h2_vehicle_physics.c
+too; HALO_H3_FIGHTER_TAG=0: as before - a 127 deg/s cap, a trick on any half stick) */
+static boolean sv_fighter_tag(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_FIGHTER_TAG") && !atoi(getenv("HALO_H3_FIGHTER_TAG")));
+	return on;
+}
+
 /* the turn cap held (deg/s): the vehicle's own limit. The Warthog, Mongoose and Chopper "turn as fast as the camera
 moves" (the camera's fastest swing 150 deg/s); their measured highest 0.5-s rates 144 / 174 / 180 are what
 is held here. The measurements do not say whether the rates are a peak or a held turn (not yet confirmed
 against the original game) */
 static real sv_yaw_cap(struct sv_rule const *rule)
 {
-	return rule->yaw_cap_degrees;
+	return rule->kind == SV_BANSHEE && !sv_fighter_tag() ? 127.0f : rule->yaw_cap_degrees;
 }
 
 /* (every rule table reset on a new map and when time goes back) */
@@ -395,6 +410,7 @@ static long sv_slot(long vehicle_index, long tick)
 	sv.wall_until[i] = 0;
 	sv.boost_since[i] = NONE;
 	sv.trick_start[i] = NONE;
+	sv.trick_last[i] = NONE;
 	sv.trick[i] = 0;
 	sv.bias[i] = 0.0f;
 	sv.capping[i] = FALSE;
@@ -449,22 +465,38 @@ over the trick, the whole turn 360 deg) */
 #define SV_TRICK_SECONDS 1.8f
 /* (the loop as measured: inverted at ~1.5 s, upright by ~2.5 s - longer than the disc's 1.8: 2.8 s, its half at 1.4) */
 #define SV_LOOP_SECONDS 2.8f
+#define SV_TRICK_GAP_SECONDS 2.2f
 static boolean sv_banshee_trick(long vehicle_index, struct unit_datum *vehicle, struct unit_datum *driver, long slot, long tick,
 	real *speed)
 {
 
 
-	if (sv.trick_start[slot] == NONE && driver && TEST_FLAG(driver->unit.control_flags, _unit_control_jump_bit))
+	/* (the game's choice of trick, as the force model's (h2_vehicle_physics.c): A with the stick pushed far - past
+	0.75 along it or 0.7 across -, back (144..216 degrees) a loop, else a roll to that side, none within 5 degrees
+	of straight ahead; and none until 2.2 s after the last began (the tag's maximum trick frequency). It was any
+	sideways half stick, or back, at once again: the two disagreed, one rolling the Banshee while the other held
+	it level) */
+	if (sv.trick_start[slot] == NONE && driver && TEST_FLAG(driver->unit.control_flags, _unit_control_jump_bit) &&
+		(sv.trick_last[slot] == NONE || !sv_fighter_tag() || tick - sv.trick_last[slot] > (long)(SV_TRICK_GAP_SECONDS * TICKS_PER_SECOND + 0.5f)))
 	{
-		if (vehicle->unit.throttle.j > 0.5f || vehicle->unit.throttle.j < -0.5f)
-			sv.trick[slot] = vehicle->unit.throttle.j > 0.0f ? 1 : 2;
-		else if (vehicle->unit.throttle.i < -0.5f)
-			sv.trick[slot] = 3;
-		else
-			sv.trick[slot] = 0;
+		real i = vehicle->unit.throttle.i, j = vehicle->unit.throttle.j;
+
+		sv.trick[slot] = 0;
+		if (!sv_fighter_tag())
+			sv.trick[slot] = j > 0.5f || j < -0.5f ? (j > 0.0f ? 1 : 2) : i < -0.5f ? 3 : 0;
+		else if (fabs(i) > 0.75f || fabs(j) > 0.7f)
+		{
+			real direction = (real)fmod(atan2(j, i) + 4.0 * _pi, 2.0 * _pi);
+
+			if (direction >= 2.5132742f && direction <= 3.7699113f)
+				sv.trick[slot] = 3;
+			else if (direction >= 0.08726646f && direction <= 6.195919f)
+				sv.trick[slot] = direction <= 2.5132742f ? 1 : 2;
+		}
 		if (sv.trick[slot])
 		{
 			sv.trick_start[slot] = tick;
+			sv.trick_last[slot] = tick;
 			if (sv.log)
 				platform_log("h3 spec vehicle %ld banshee: trick %s", tick, sv.trick[slot] == 3 ? "loop" : "roll");
 		}
@@ -552,7 +584,12 @@ boolean h3_spec_vehicle_boosting(long vehicle_index)
 {
 	struct unit_datum *vehicle, *driver;
 	struct sv_rule const *rule;
+	boolean h3vp_fighter_flying(long vehicle_index, real *boost);
+	real boost;
 
+	/* (Halo 3's fighter: its own boost's timer, a trick's boost too) */
+	if (h3vp_fighter_flying(vehicle_index, &boost))
+		return boost > 0.0f;
 	return sv_on() && vehicle_index != NONE && (vehicle = (struct unit_datum *)object_try_and_get(vehicle_index)) != NULL &&
 		vehicle->object.type == _object_type_vehicle && (rule = sv_rule_of(vehicle->definition_index)) != NULL && rule->boost != SV_BOOST_NONE &&
 		(driver = sv_player_driver(vehicle)) != NULL && (TEST_FLAG(driver->unit.control_flags, _unit_control_crouch_modifier_bit) ||
@@ -579,6 +616,14 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		boolean vehphys1_handles(long vehicle_index);
 
 		if (vehphys1_handles(vehicle_index))
+			return;
+	}
+	/* (h2_vehicle_physics.c h3vp_fighter: the Banshee flies by Halo 3's own fighter - its speeds, turn, tricks and
+	boost are the original's: no governor; HALO_H3_FIGHTER=0 as before) */
+	{
+		boolean h3vp_fighter_flying(long vehicle_index, real *boost);
+
+		if (h3vp_fighter_flying(vehicle_index, NULL))
 			return;
 	}
 	/* (HALO_H3_SPEC_VEHICLE_LOG=1 with the rules off: the speeds logged, not held) */
@@ -843,7 +888,7 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	/* the vehicle's own turn limit, while it is driven (not a spin from a blast: only a
 	turn the driver's stick or camera asks, i.e. while the stick is pushed; and only upright, on the ground or
 	flying - not a vehicle tumbling) */
-	if (apply && rule->yaw_cap_degrees > 0.0f && (fabs(input) > 0.1f || fabs(vehicle->unit.throttle.j) > 0.1f) &&
+	if (apply && sv_yaw_cap(rule) > 0.0f && (fabs(input) > 0.1f || fabs(vehicle->unit.throttle.j) > 0.1f) &&
 		vehicle->object.up.k > SV_YAW_UPRIGHT_UP && (grounded || aircraft))
 	{
 		real cap = sv_yaw_cap(rule) * 0.017453292f / TICKS_PER_SECOND;
@@ -889,10 +934,17 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	sv.yaw[slot] = atan2f(vehicle->object.forward.j, vehicle->object.forward.i);
 	sv.yaw_tick[slot] = tick;
 	if (sv.log)
-		platform_log("h3 spec vehicle %ld %s: input %.2f %.2f boost %.2f ground %d grade %.3f speed %.3f -> %.3f%s%s%s yaw %.1f deg/s up %.2f", tick,
-			rule->name, input, vehicle->unit.throttle.j, boost, (int)grounded, grade, v, wanted, pushed ? " pushed" : "",
+	{
+		/* (its speed to its left, level: a strafe's) */
+		real_vector3d left;
+
+		cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+		platform_log("h3 spec vehicle %ld %s: input %.2f %.2f boost %.2f ground %d grade %.3f speed %.3f -> %.3f%s%s%s yaw %.1f deg/s up %.2f left %.2f",
+			tick, rule->name, input, vehicle->unit.throttle.j, boost, (int)grounded, grade, v, wanted, pushed ? " pushed" : "",
 			capping ? " held" : "", tick < sv.wall_until[slot] ? " (stopped by the world)" : "",
-			vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k);
+			vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k,
+			dot_product3d(&vehicle->object.translational_velocity, &left) * TICKS_PER_SECOND);
+	}
 }
 
 /* ---------- vehicle damage (as measured in the Xbox 360 game under Xenia)
@@ -1353,6 +1405,7 @@ thrown out; the hijacker takes nothing. Before, the rider left unhurt. Dealt as 
 damage with its amount set to those points, the hijacker its owner. HALO_H3_BOARDING_HIT=0: none */
 #define SB_BOARDING_HIT_POINTS 75.0f
 #include "scenario/scenario.h"
+#include "h2_make_state.h"
 /* (the game globals' falling damage block: no shared header declares it; physics.c, damage.c and bipeds.c keep the same copy) */
 struct sb_falling_damage
 {
@@ -1726,6 +1779,9 @@ struct sw_triangle
 
 static struct sw_triangle sw_staged[SW_MAXIMUM_TRIANGLES], sw_live[SW_MAXIMUM_TRIANGLES];
 static long sw_staged_count, sw_live_count;
+/* (a dedicated server's kept level brings the staged walls back; its load commits them - h2_make_state.h) */
+H2_MAKE_STATE(sw_staged);
+H2_MAKE_STATE(sw_staged_count);
 static int sw_off = -1;
 
 static boolean sw_on(void)
@@ -1922,7 +1978,7 @@ static void sw_walls(long object_index, struct object_datum *object)
 	real_vector3d *u = &object->object.translational_velocity;
 	long i, entry = NONE;
 	int mode;
-	boolean flyer = FALSE, roof = FALSE;
+	boolean flyer = FALSE, roof = FALSE, beach_only = FALSE;
 	struct sv_rule const *rule;
 
 	if (!sw_live_count || !(mode = sw_walls_on()))
@@ -1934,6 +1990,8 @@ static void sw_walls(long object_index, struct object_datum *object)
 		entry = sw_map_entry(&roof);
 		if (roof && !flyer)
 			return;
+		/* (asked once an object, not for each triangle: it compares the map's name) */
+		beach_only = sw_highground_beach_only();
 	}
 	for (i = 0; i < sw_live_count; i++)
 	{
@@ -1949,7 +2007,7 @@ static void sw_walls(long object_index, struct object_datum *object)
 		round the base cliffs were not measured; this build's walk round the base met one at (-34, 1, 17), inside the play
 		space - left out until it is confirmed to act in the original game. HALO_H3_SPEC_WALLS=highground-all:
 		the whole entry) */
-		if (mode == 2 && sw_highground_beach_only() && t->sphere[1] > -30.0f)
+		if (beach_only && t->sphere[1] > -30.0f)
 			continue;
 		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach)
 			continue;

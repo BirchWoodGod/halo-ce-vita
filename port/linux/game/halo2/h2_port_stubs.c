@@ -243,6 +243,7 @@ boolean game_state_persistent_storage_exists(void)
 }
 
 #include "title_profile.h"
+#include "appearance_sync.h"
 
 /* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
 the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags
@@ -271,7 +272,10 @@ boolean player_profile_emblem_set(long player_profile_index, byte const *values)
 
 	snprintf(text, sizeof(text), "%u %u %u %u %u %u %u %u", values[0], values[1], values[2], values[3], values[4], values[5],
 		values[6], values[7]);
-	return title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text);
+	if (!title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text))
+		return FALSE;
+	appearance_sync_edited(player_profile_index, TITLE_PROFILE_HALO2);
+	return TRUE;
 }
 
 /* (Ark's physical_memory_map.c) the large tag cache's relocation bits: this
@@ -395,17 +399,9 @@ int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 	entry->score_limit = game->score_limit;
 	entry->bots = game->bots;
 	entry->compatible = !game->joins_locked;
-	/* (its files' tag, and when they are not this copy's - MCC's and the
-	Xbox's - it says so before joining: the join's own check's line) */
+	/* (its files' tag: on either set, joined with this copy's own files, the
+	join's own check saying when they can't be - browser.h) */
 	snprintf(entry->files, sizeof(entry->files), "%s", browser_files_tag(game->files) ? browser_files_tag(game->files) : "");
-	if (!game->joins_locked && browser_files_differ(game, TITLE_HALO2, entry->rules, (int)sizeof(entry->rules)))
-		entry->compatible = 0;
-	/* (files this copy has too, under their own pick: joined by starting
-	again in it, h2_menu_offline_join) */
-	else if (!game->joins_locked)
-		browser_files_switch(game, TITLE_HALO2, entry->rules, (int)sizeof(entry->rules));
-	if (!entry->rules[0])
-		snprintf(entry->rules, sizeof(entry->rules), "%s", game->gametype[0] ? game->gametype : "Halo 2");
 	entry->locked = game->locked;
 	entry->halo2 = 1;
 	entry->engine = game->engine;
@@ -423,39 +419,12 @@ int h2_menu_offline_status(char *text, int size)
 	return 0;
 }
 
-/* a listed game on the other set of this title's files, which this copy has
-too (browser.h's browser_files_switch): started again in that set's pick,
-which joins it, and 1; 0 for any other game (joined here as ever) */
-char const *p2p_invite_link_digits(char const *text);
-
-int halo2_mode_join_switches(char const *invite)
-{
-	static struct browser_game games[BROWSER_MAXIMUM_GAMES];
-	char const *digits;
-	int count, k, title = halo2_mode_game();
-
-	if (!invite || !invite[0] || !title)
-		return 0;
-	digits = p2p_invite_link_digits(invite) ? p2p_invite_link_digits(invite) : invite;
-	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
-	for (k = 0; k < count; k++)
-	{
-		char const *pick;
-
-		if (strcmp(games[k].invite, digits) && strcmp(games[k].invite, invite))
-			continue;
-		pick = browser_files_switch(&games[k], title, NULL, 0);
-		return pick && halo2_mode_switch_to_files(pick, games[k].invite, 0);
-	}
-	return 0;
-}
-
 int h2_menu_offline_join(char const *id, char const *password)
 {
 	(void)password;
 	if (!id || !id[0])
 		return 0;
-	return halo2_mode_join_switches(id) || browser_join(id, 0);
+	return browser_join(id, 0);
 }
 
 /* (Ark's carnage_report.c: its postgame statistics, which this engine
@@ -527,9 +496,102 @@ boolean player_ui_assign_player1_profile(void);
 boolean pc_menu_profile_edit_begin(void);
 void player_ui_end_editing_profile(void);
 
+#include "saved games/player_profile.h"
+
+void player_profiles_enumerate_available_to_local_player_index(short local_player_index, word *number_of_profiles,
+	long *player_profile_indices, boolean include_default_profiles);
+void saved_game_file_get_useable_untitled_profile_name(wchar_t *display_name);
+long player_profile_new(short local_player_index, wchar_t *name);
+void player_ui_set_active_player_profile(short local_player_index, long profile_index, struct player_profile *profile);
+
+/* whether a profile here has that name already */
+static boolean profile_name_taken(wchar_t const *name)
+{
+	long indices[32];
+	word count = NUMBEROF(indices), k;
+
+	player_profiles_enumerate_available_to_local_player_index(0, &count, indices, FALSE);
+	for (k = 0; k < count; k++)
+	{
+		struct player_profile profile;
+		int c;
+
+		if (!player_profile_get(indices[k], &profile))
+			continue;
+		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c] == name[c] && name[c]; c++)
+			;
+		if (c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c] == name[c])
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* a new profile's name: the untitled one this engine's menus give ("New001"), from Halo's own strings; in Halo 2 and
+Halo 3 mode those are not loaded (their levels are the games' own), and the name came back empty - the profile was made
+with no name, which the menus showed as PLAYER, and no second one could be made -: "Player 1", "Player 2", ... the first
+not taken */
+void halo2_mode_untitled_profile_name(wchar_t *name)
+{
+	int number;
+
+	saved_game_file_get_useable_untitled_profile_name(name);
+	name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1] = 0;
+	if (name[0])
+		return;
+	for (number = 1; number < 100; number++)
+	{
+		char text[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+		int c;
+
+		snprintf(text, sizeof(text), "Player %d", number);
+		for (c = 0; text[c]; c++)
+			name[c] = (wchar_t)text[c];
+		name[c] = 0;
+		if (!profile_name_taken(name))
+			return;
+	}
+}
+
+void player_ui_remember_player1_profile(boolean save);
+void saved_game_file_remember_player1_last_used_profile_directory(char const *directory_path);
+
+/* player 1's profile remembered as the one last played, by its folder as it is now (a renamed profile's folder is a new
+one: Halo kept the old, which was gone, and the next start took the first profile instead) */
+void halo2_mode_profile_remember(void)
+{
+	long index = player_ui_get_active_player_profile_index(0);
+	char path[300];
+
+	if (index == NONE || !player_profile_get_enclosing_directory_path(index, path) || !path[0])
+		return;
+	player_ui_remember_player1_profile(FALSE);
+	saved_game_file_remember_player1_last_used_profile_directory(path);
+}
+
+/* a new profile made with that name and made player 1's (NONE: none could be made) */
+long halo2_mode_profile_new(void)
+{
+	wchar_t name[128];
+	long index;
+	struct player_profile profile;
+
+	halo2_mode_untitled_profile_name(name);
+	index = player_profile_new(0, name);
+	if (index != NONE && player_profile_get(index, &profile))
+	{
+		player_ui_set_active_player_profile(0, index, &profile);
+		halo2_mode_profile_remember();
+	}
+	return index;
+}
+
 boolean menus_campaign_profile_ensure(void)
 {
 	if (player_ui_get_active_player_profile_index(0) != NONE || player_ui_assign_player1_profile())
+		return TRUE;
+	/* (Halo 2 and Halo 3 mode: one made with a name of its own - Halo's untitled names come from strings their levels do not
+	load) */
+	if (halo2_mode_profile_new() != NONE)
 		return TRUE;
 	if (!pc_menu_profile_edit_begin())
 		return FALSE;

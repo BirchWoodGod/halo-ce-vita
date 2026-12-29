@@ -1,7 +1,7 @@
 /*
 GAME_ENGINE_SHADOWRUN.C
 
-port: the Shadowrun prototype's game type (port/linux/game/shadowrun_mode.c),
+port: the Shadowrun prototype's game type (port/common/modes/shadowrun/game/shadowrun_mode.c),
 in Shadowrun mode only: game_engine_variant_cleanup gives no other variant
 its index. Two teams (RNA red, Lineage blue) play rounds: a buy phase at
 each round's start, then the round, which a team wins by leaving the other
@@ -2158,7 +2158,7 @@ struct game_engine shadowrun_engine =
 	shadowrun_engine_player_may_spawn,
 };
 
-/* port: (a test's walk, port/linux/game/shadowrun_test_carry.c) the first
+/* port: (a test's walk, port/common/modes/shadowrun/game/shadowrun_test_carry.c) the first
 capture point's position; FALSE when the map has none */
 boolean game_engine_shadowrun_capture_point_position(
 	real_point3d *point)

@@ -272,6 +272,10 @@ struct event_log_game
 	char platform[24];
 	/* a dedicated server's playlist (its file's name: "slayer"), "" none */
 	char playlist[EVENT_LOG_NAME_SIZE];
+	/* the game's title, as its listing and its report say it (titles.h's
+	titles_report_key: "halo2", "halo3"); "" for Halo 1 and the titles
+	that say none, whose batches say none, as before */
+	char title[16];
 	/* the game's unix time at its start (unsigned: no 64-bit member) */
 	unsigned int start_time;
 };
@@ -370,6 +374,11 @@ network.events_folder if set, and sent to the game list on a thread of its
 own, again later if it could not be (the latest part of a game replaces
 the one before it, waiting) */
 void event_upload_submit(char *json, size_t length, char const *game_id);
+/* a Halo 2 or Halo 3 game's full results (port/linux/game/halo2/
+title_results.h): POST /v1/title_results, the same way; and whether a host
+sends them (network.report_hosted_games, with its games listed) */
+void event_upload_submit_title_results(char *json, size_t length, char const *game_id);
+int title_results_upload_enabled(void);
 /* a moderator's action from another thread (Delta Control's recorder),
 kept until the game's thread takes it (event_upload_moderation_drain:
 event_log_moderation for each); thread-safe */

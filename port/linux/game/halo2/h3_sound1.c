@@ -657,13 +657,15 @@ static boolean s1_log(int level)
 	return s1.log >= level;
 }
 
-/* (tests: a switch read once - HALO_H3_SOUND1_NO_BED, _NO_DETAILS) */
-static boolean s1_test_switch(char const *name)
+/* (tests: a switch - HALO_H3_SOUND1_NO_BED, _NO_DETAILS. Its text is read
+from the environment once, and again when the settings change, by the line
+that asks: HALO_ENV_TICK. The name is a string literal) */
+static boolean s1_test_switch_of(char const *v)
 {
-	char const *v = getenv(name);
-
 	return v && atoi(v);
 }
+
+#define s1_test_switch(name) s1_test_switch_of(HALO_ENV_TICK("" name))
 
 /* ---------- private code: the gestalt and the sounds' tags */
 

@@ -49,15 +49,19 @@ The host also makes up for scripts written for one player: vitality they
 set on player0 is set on every player (a10's shields), and a Pelican's
 Warthog drop brings more Warthogs in a larger game.
 
-Skipping a cutscene is a vote. Pressing the skip key during a skippable
-cutscene votes (a client sends its vote to the host every tick), and the
-host skips once more than half the machines have voted. The skip itself is
+Skipping a cutscene is a vote. Each player pressing the skip key during a
+skippable cutscene votes (a client sends its players' votes to the host
+every tick), and the host skips once more than half the players have voted. The skip itself is
 the campaign's: the host reverts to the state saved when the cutscene began
 and the script carries on past it. Clients catch up through the object,
 device and name syncs. The host keeps its clock running through the revert,
 because the netcode needs it to only go forward (network_coop_reverted).
 A failed mission (game_lost, or the scripts' game_revert) reverts the same
 way, rather than leaving the players stuck in the failure's cutscene.
+In Halo 2 mode so does everyone being dead, as in its campaign (Halo 1's
+co-op respawns everyone where they were at the checkpoint instead), and
+each revert has every client take the host's objects again
+(network_objects_h2_reverted): what died since is alive again there too.
 
 Objects (scenery and devices) that aren't synced by network_objects.c are
 found on a client by their scenario name, or, unnamed, by their object
@@ -446,10 +450,14 @@ struct distributed_coop_object_looks_message
 	struct distributed_coop_object_look looks[MAXIMUM_OBJECT_LOOKS_PER_MESSAGE];
 };
 
-/* a client's vote to skip the cinematic, sent every tick while it stands */
+/* a client's votes to skip the cinematic, sent every tick while they stand */
 struct distributed_coop_skip_vote
 {
+	/* a bit for each local player that voted (an older client: 1 for its vote) */
 	byte voted;
+	/* pad[0]: its local players (an older client sends 0: one vote). The
+	field keeps its name so the record of the wire stays the same: the
+	bytes are, and an older host ignores them (network_format.py) */
 	byte pad[3];
 };
 
@@ -571,17 +579,21 @@ static struct
 /* client: the object names that differed from the host's last time */
 static byte client_names_differing[OBJECT_NAME_BYTES];
 
-/* The cutscene skip vote. The host records when it last heard from each
-client that is showing the cutscene, and when that client last voted. A
-client keeps the host's latest tally for display. */
+/* The cutscene skip vote, one for each player. The host records when it
+last heard from each client that is showing the cutscene, how many players
+it has, and when it last voted and with how many of them. A client keeps the
+host's latest tally for display. */
 static struct
 {
-	boolean voted;
+	/* a bit for each local player that voted */
+	byte voted;
 	boolean offered;
 	short votes;
 	short voters;
 	long client_heard_times[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	long client_vote_times[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	byte client_votes[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	byte client_players[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	/* host: no voting before this game time (set after a skip) */
 	long cooldown_until;
 	/* host: the vote passed and main_skip_cinematic was called once */
@@ -1499,18 +1511,32 @@ static void skip_vote_clear(
 {
 	short index;
 
-	skip_vote.voted = FALSE;
+	skip_vote.voted = 0;
 	skip_vote.votes = 0;
 	for (index = 0; index < NUMBEROF(skip_vote.client_vote_times); index++)
 	{
 		skip_vote.client_heard_times[index] = NONE;
 		skip_vote.client_vote_times[index] = NONE;
+		skip_vote.client_votes[index] = 0;
+		skip_vote.client_players[index] = 0;
 	}
 }
 
+/* the votes in a mask of local players' votes, at most players */
+static short skip_vote_count(
+	byte voted,
+	short players)
+{
+	short count = 0;
+
+	for (; voted; voted &= (byte)(voted - 1))
+		count++;
+	return MIN(count, players);
+}
+
 /* host: counts the votes to skip the cinematic, and skips when more than
-half the machines showing it have voted (one still loading, or joined since
-it began, has no say until it shows it) */
+half the players of the machines showing it have voted (a machine still
+loading, or joined since it began, has no say until it shows it) */
 static void host_count_skip_votes(
 	void)
 {
@@ -1542,19 +1568,21 @@ static void host_count_skip_votes(
 	/* already requested: main.c skips at the end of this frame */
 	if (skip_vote.requested)
 		return;
-	/* the host votes too, unless it is a dedicated server with no player */
-	skip_vote.voters = local_player_get_next(NONE) != NONE ? 1 : 0;
-	skip_vote.votes = skip_vote.voted ? 1 : 0;
+	/* the host's players vote too (a dedicated server has none) */
+	skip_vote.voters = local_player_get_next(NONE) != NONE ? local_player_count() : 0;
+	skip_vote.votes = skip_vote_count(skip_vote.voted, skip_vote.voters);
 	for (index = 0; index < machine_count; index++)
 	{
-		long heard_time = skip_vote.client_heard_times[machine_indices[index]];
-		long vote_time = skip_vote.client_vote_times[machine_indices[index]];
+		long machine_index = machine_indices[index];
+		long heard_time = skip_vote.client_heard_times[machine_index];
+		long vote_time = skip_vote.client_vote_times[machine_index];
+		short players = MAX(1, skip_vote.client_players[machine_index]);
 
 		if (heard_time == NONE || now - heard_time > SKIP_VOTE_HELD_TICKS)
 			continue;
-		skip_vote.voters++;
+		skip_vote.voters += players;
 		if (vote_time != NONE && now - vote_time <= SKIP_VOTE_HELD_TICKS)
-			skip_vote.votes++;
+			skip_vote.votes += skip_vote_count(skip_vote.client_votes[machine_index], players);
 	}
 	if (skip_vote.votes * 2 > skip_vote.voters)
 	{
@@ -2116,6 +2144,7 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)
@@ -2263,6 +2292,10 @@ void network_coop_checkpoint_reset(
 		return;
 	client_stop_script_sounds();
 	client_cinematic_end();
+	/* (the host's camera is given back to the director before the record
+	of it is cleared: else the director stays scripted, held at the
+	cutscene's last shot, and the next "own camera" changes nothing) */
+	client_host_camera_set(FALSE);
 	coop_spectate_reset();
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
@@ -2982,11 +3015,12 @@ boolean network_coop_skip_offered(
 }
 
 boolean network_coop_vote_skip(
-	void)
+	short local_player_index)
 {
 	if (!coop_host() && !coop_client())
 		return FALSE;
-	skip_vote.voted = TRUE;
+	if (local_player_index >= 0 && local_player_index < 8)
+		skip_vote.voted |= (byte)(1 << local_player_index);
 	return TRUE;
 }
 
@@ -3022,6 +3056,7 @@ void network_coop_reverted(
 	}
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
+	HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
 }
@@ -3047,7 +3082,8 @@ boolean network_coop_skip_vote_status(
 		return FALSE;
 	*votes = skip_vote.votes;
 	*voters = skip_vote.voters;
-	*voted = skip_vote.voted;
+	/* (every player here voted) */
+	*voted = skip_vote_count(skip_vote.voted, local_player_count()) >= local_player_count();
 	return TRUE;
 }
 
@@ -3102,13 +3138,14 @@ void network_coop_client_tick(
 	/* sent every tick while a skip is offered, voted or not, because the
 	host only counts machines it hears from */
 	if (!network_coop_skip_offered())
-		skip_vote.voted = FALSE;
+		skip_vote.voted = 0;
 	else
 	{
 		struct distributed_coop_skip_vote_message message;
 
 		csmemset(&message.vote, 0, sizeof(message.vote));
 		message.vote.voted = skip_vote.voted;
+		message.vote.pad[0] = (byte)PIN(local_player_count(), 1, 8);
 		distributed_send(&message, _distributed_message_coop_skip_vote, 1, (word)sizeof(message), _distributed_to_host);
 	}
 }
@@ -3311,6 +3348,8 @@ void network_coop_handle_skip_vote(
 		return;
 	skip_vote.client_heard_times[machine_index] = game_time_get();
 	skip_vote.client_vote_times[machine_index] = vote->voted ? game_time_get() : NONE;
+	skip_vote.client_votes[machine_index] = vote->voted;
+	skip_vote.client_players[machine_index] = vote->pad[0];
 }
 
 void network_coop_handle_device_groups(

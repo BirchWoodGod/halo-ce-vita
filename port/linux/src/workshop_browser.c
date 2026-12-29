@@ -783,9 +783,13 @@ static int title_look(int title)
 
 	if (!known)
 		return 0;
-	if (title == STEAM_TITLE_HALO1)
-		return workshop.mcc_count > 0;
+	if (title == STEAM_TITLE_HALO1 && workshop.mcc_count > 0)
+		return 1;
 #ifdef HALO_HALO2
+	/* (Halo CE: also MCC's install as the setup screen's rows find it, its
+	halo1/maps/bloodgulch.map, below. The Workshop tab's own count of MCC's
+	libraries is only made once that tab opens, so on the setup screen MCC's
+	install found through Steam still said "Link Steam first") */
 	/* (MCC's set alone: the Xbox or Xbox 360 files are their own rows' on PLAY) */
 	if (title == STEAM_TITLE_HALO2)
 		return halo2_files_set_folder(2, HALO2_FILES_SET_MCC, NULL, 1024);

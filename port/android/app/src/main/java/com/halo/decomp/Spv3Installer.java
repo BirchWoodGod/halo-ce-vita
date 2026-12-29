@@ -15,9 +15,6 @@ import java.io.IOException;
  * maps into assets_halo/spv3 and its Lua scripts into lua/spv3, reading the
  * zip where it is: nothing is copied first. A second run resumes or repairs.
  * Then the launcher asks which to play (LauncherActivity).
- *
- * The native 64-bit build only: the older build's library has none of this,
- * and the zip is then left alone as any other.
  */
 final class Spv3Installer {
     private Spv3Installer() {
@@ -49,7 +46,7 @@ final class Spv3Installer {
 
     /** whether the document is SPV3's release zip (false where this build can't install it) */
     static boolean isRelease(Activity activity, Uri uri) {
-        if (!Updater.native64() || !load())
+        if (!load())
             return false;
         try (ParcelFileDescriptor descriptor = activity.getContentResolver().openFileDescriptor(uri, "r")) {
             return descriptor != null && nativeIsRelease(descriptor.getFd());
@@ -65,7 +62,7 @@ final class Spv3Installer {
     /** installs SPV3 from the zip: null once done, else what went wrong, for the player */
     static String install(Activity activity, Uri uri, File dataRoot, Progress progress) {
         if (!load())
-            return "SPV3 needs the 64-bit build of the app.";
+            return "SPV3 couldn't be installed: the game's library didn't load.";
         try (ParcelFileDescriptor descriptor = activity.getContentResolver().openFileDescriptor(uri, "r")) {
             if (descriptor == null)
                 return "The zip could not be opened.";

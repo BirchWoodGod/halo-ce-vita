@@ -1,7 +1,7 @@
 /*
 STUBBS_LOOKS.H
 
-Stubbs mode's looks (port/linux/game/stubbs_looks.c): what its maps' tags
+Stubbs mode's looks (port/common/modes/stubbs/game/stubbs_looks.c): what its maps' tags
 need, beyond their layouts, to be drawn as the retail game drew them. Called
 only in Stubbs mode.
 

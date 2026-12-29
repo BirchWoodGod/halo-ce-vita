@@ -28,6 +28,12 @@ host takes it as its own player's take would, and tells its clients every unit's
 and twice a second. A client holds the left weapons its host says, and only those: it fires them with the triggers
 as the host does, and never lets one go by itself.
 
+On a Halo 3 level made from the player's files the same table and the same rules run: the six weapons its files flag
+"can be dual wielded" pair, the left one is held at the biped's "left hand" marker, and the first-person and
+third-person "dual" animations are the files'. What the files do not say is not yet measured on Halo 3, so Halo 2's
+measured rules stand in there, each named below (DW_H3_...); the pad's bumpers are the exception
+(h3_dual_wield_bumpers).
+
 HALO_H2_DUAL_WIELD=0: none of it. HALO_H2_DUAL_WIELD_LOG=1: a line per change. Tests only: HALO_H2_DUAL_WIELD_TEST=2
 (the player's unit given a copy of the pairing weapon in hand, once), =3 (that and h2_ai.c's =1), =4 (a host: a
 client's take finds a copy of its right weapon at its feet - or, with HALO_H2_DUAL_WIELD_TEST_LEFT=<part of a tag's name>,
@@ -53,6 +59,7 @@ another weapon that pairs), =5 (a network client: its players ask every 3 second
 #include "models/model_animation_definitions.h"
 #include "h2_level_fast.h"
 #include "network_distributed.h"
+#include "halo_keyboard.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -60,6 +67,9 @@ another weapon that pairs), =5 (a network client: its players ask every 3 second
 
 void platform_log(char const *format, ...);
 boolean network_game_distributed_client(void);
+boolean h3_level_direct_loaded(void);
+void h2_dual_wield_rebuild(void);
+void h2_dual_wield_reload_keys(long unit_index, boolean left, boolean right);
 /* (units.c, exported for this file by HALO2 hooks there) */
 void unit_drop_item_h2(long unit_index, long item_index);
 boolean unit_set_or_test_seat_and_weapon_label_h2(long unit_index, char const *seat_label, char const *weapon_label, boolean change_flag);
@@ -72,7 +82,18 @@ enum
 	DW_PADS = 4,
 	/* (the weapon is taken 8 updates after the press; `held` counts the press's own update as 1) */
 	DW_TAKE_HOLD = 9,
+	/* STAND-INS on a Halo 3 level, where none of these is measured yet: Halo 2's measured values and rules.
+	- the hold before a take (the same 8 updates), and the reach of a take (DW_REACH below, ~0.54 wu);
+	- the strike (B) drops the left weapon in the same update, then the right one strikes; no grenade is thrown while
+	  two weapons are held (the grenade control is the left weapon's trigger), nor while that trigger stays held after
+	  the left weapon goes (h2_dual_wield_holds_grenade);
+	- a seat entered drops the left weapon after its rounds top up the right one's reserve; death drops it;
+	- both triggers pressed in one update: the left fires first, the right an update later */
+	DW_H3_TAKE_HOLD = DW_TAKE_HOLD,
 };
+
+/* a take's reach, origin to origin (Halo 2's, measured: ~0.54 wu; Halo 3's stand-in) */
+#define DW_REACH 0.54f
 
 /* one entry per unit (by its absolute index) holding a left weapon */
 struct dw_entry
@@ -85,6 +106,10 @@ struct dw_entry
 	while they are fresh the left weapon reloads by its own key, not by the reload control (0: X reloads both) */
 	unsigned char reload_keys;
 	long reload_time;
+	/* (the log's: each hand's rounds and battery at the last update, a shot told by their change) */
+	short log_rounds[2];
+	real log_age[2];
+	long log_weapon[2];
 };
 
 enum
@@ -104,8 +129,10 @@ static unsigned char dw_pad_state[DW_PADS];
 /* Y is down by the keyboard's left hand key alone, not by the switch weapon button or key (halo2_mode.c) */
 static boolean dw_pad_key[DW_PADS];
 boolean halo2_mode_controls_dual_key(short controller_index);
+unsigned long halo2_mode_controls_keys_down(short controller_index);
 
 static void dw_net_reset(void);
+static void dw_rebuild_keeping_network(void);
 static void dw_network_ask(long player_index, boolean drop);
 static void dw_network_ask_again(long player_index);
 static void dw_client_table_hold(long unit_index);
@@ -145,10 +172,16 @@ static int dw_test_mode(void)
 	return mode;
 }
 
-/* only on a Halo 2 level: CE and Halo 3 levels never see this table */
+/* a Halo 3 level made from the player's files: its weapons carry the same "can be dual wielded" flag */
+static boolean dw_halo3(void)
+{
+	return h3_level_direct_loaded();
+}
+
+/* only on a Halo 2 or a Halo 3 level: a CE level never sees this table */
 static boolean dw_active(void)
 {
-	return dw_switch_on() && h2_scripts_level_fast();
+	return dw_switch_on() && (h2_scripts_level_fast() || dw_halo3());
 }
 
 static struct dw_entry *dw_entry_of(long unit_index)
@@ -332,7 +365,8 @@ static void dw_worn_out(long weapon_index)
 /* (units.c, a weapon swapped out) the same for a weapon of a single wielder: TRUE keeps an empty one there */
 boolean h2_dual_wield_stays_dropped(long weapon_index)
 {
-	return dw_active() && dual_wield_weapon_pairs(weapon_index) && weapon_get(weapon_index)->weapon.age < 1.0f;
+	/* (Halo 2's own rule for a single wielder's weapon: a Halo 3 level keeps the engine's) */
+	return dw_active() && !dw_halo3() && dual_wield_weapon_pairs(weapon_index) && weapon_get(weapon_index)->weapon.age < 1.0f;
 }
 
 /* the left weapon put away with the unit's other weapons; FALSE: no slot for it */
@@ -598,6 +632,27 @@ static void dw_test_gift(long unit_index)
 		object_delete(copy);
 }
 
+/* (a Halo 3 level: each unit's update, and a message of the kind before it is read) the table kept true without the
+Halo 2 level's own callers: cleared for another map - before anything is read from or put in it -, and made again from
+the objects when the game's time went back (a revert, a new round; the takes' numbers and the host's last table stay,
+since the other machines' did) */
+static void dw_halo3_watch(void)
+{
+	static unsigned long seen_generation;
+	static long seen_scenario = NONE, seen_time;
+	long now = (long)game_time_get();
+
+	if (seen_generation != halo_map_generation || seen_scenario != global_scenario_index)
+	{
+		seen_generation = halo_map_generation;
+		seen_scenario = global_scenario_index;
+		h2_dual_wield_rebuild();
+	}
+	else if (now < seen_time)
+		dw_rebuild_keeping_network();
+	seen_time = now;
+}
+
 /* (units.c unit_update, after the right weapon's controls) the left weapon's */
 void h2_dual_wield_unit_update(long unit_index)
 {
@@ -609,6 +664,8 @@ void h2_dual_wield_unit_update(long unit_index)
 
 	if (!dw_active())
 		return;
+	if (dw_halo3())
+		dw_halo3_watch();
 	if (network_game_distributed_client())
 	{
 		if (unit_get(unit_index)->unit.player_index != NONE)
@@ -723,6 +780,35 @@ void h2_dual_wield_unit_update(long unit_index)
 	if (unit->object.type == _object_type_biped && ((struct biped_datum *)unit)->biped.player_melee_ticks > 0)
 		flags |= FLAG(_weapon_control_user_busy_bit);
 	weapon_owner_update(left, flags, fire ? 1.0f : 0.0f);
+	if (dw_logging())
+	{
+		long hands[2];
+		int hand;
+
+		hands[0] = right;
+		hands[1] = left;
+		for (hand = 0; hand < 2; hand++)
+		{
+			struct weapon_datum *w = weapon_get(hands[hand]);
+
+			if (entry->log_weapon[hand] == hands[hand] &&
+				(w->weapon.magazines[0].rounds_loaded < entry->log_rounds[hand] || w->weapon.age > entry->log_age[hand]))
+			{
+				platform_log("h2 dual wield %ld: unit %08lx shot: %s %s, rounds %d, battery %.3f", (long)game_time_get(),
+					(unsigned long)unit_index, hand ? "left" : "right", tag_get_name(w->definition_index),
+					(int)w->weapon.magazines[0].rounds_loaded, 1.0f - w->weapon.age);
+			}
+			else if (entry->log_weapon[hand] == hands[hand] && w->weapon.magazines[0].rounds_loaded > entry->log_rounds[hand])
+			{
+				platform_log("h2 dual wield %ld: unit %08lx reloaded: %s %s, rounds %d, reserve %d", (long)game_time_get(),
+					(unsigned long)unit_index, hand ? "left" : "right", tag_get_name(w->definition_index),
+					(int)w->weapon.magazines[0].rounds_loaded, (int)w->weapon.magazines[0].rounds_total);
+			}
+			entry->log_weapon[hand] = hands[hand];
+			entry->log_rounds[hand] = w->weapon.magazines[0].rounds_loaded;
+			entry->log_age[hand] = w->weapon.age;
+		}
+	}
 	if (dw_logging() && (left_down || right_down) && (game_time_get() % 15) == 0)
 	{
 		struct weapon_datum *l = weapon_get(left), *r = weapon_get(right);
@@ -734,10 +820,56 @@ void h2_dual_wield_unit_update(long unit_index)
 	dw_animation_type(unit_index, TRUE);
 }
 
-/* (units.c, the grenade throw) no grenades while dual (the player's, measured; an AI's the same, INFERRED) */
+/* LT_HOLD: a player who loses his left weapon with LT held (dropped, or gone) throws no grenade until he lets LT go,
+Halo 2's rule (read in Kirk's Halo 2 decompilation, the gamepad's dual fire button; our own code): while dual LT is the
+left weapon's trigger and its press is remembered; with one weapon again, LT is the grenade's only once released.
+TRUE: LT held back this update */
+boolean h2_dual_wield_lt_blocked(boolean dual, boolean down, boolean *held)
+{
+	if (dual)
+	{
+		*held = down;
+		return TRUE;
+	}
+	if (*held && down)
+		return TRUE;
+	*held = FALSE;
+	return FALSE;
+}
+
+/* (units.c, the grenade throw) no grenades while dual (the player's, measured; an AI's the same, INFERRED), nor
+while LT stays held from then (LT_HOLD; HALO_H2_SPEC_DUAL_LT_HOLD=0: a grenade as soon as the left weapon is gone) */
 boolean h2_dual_wield_holds_grenade(long unit_index)
 {
-	return dual_wield_units_ever && dual_wield_left_weapon(unit_index) != NONE;
+	static struct { long unit; boolean held; } lt[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static int on = -1;
+	struct unit_datum *unit;
+	boolean dual;
+	long slot;
+
+	if (!dual_wield_units_ever)
+		return FALSE;
+	dual = dual_wield_left_weapon(unit_index) != NONE;
+	if (on < 0)
+	{
+		char const *own = getenv("HALO_H2_SPEC_DUAL_LT_HOLD"), *all = getenv("HALO_H2_SPEC_PLAY");
+
+		on = own && *own ? atoi(own) != 0 : !(all && *all && !atoi(all));
+	}
+	if (!on || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
+		return dual;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) % HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
+	if (lt[slot].unit != unit_index)
+		lt[slot].unit = unit_index, lt[slot].held = FALSE;
+	{
+		boolean blocked = h2_dual_wield_lt_blocked(dual, TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) != 0,
+			&lt[slot].held);
+
+		if (!dual && blocked && dw_logging() && game_time_get() % 15 == 0)
+			platform_log("h2 dual wield %ld: unit %08lx: LT still held from the left weapon: no grenade until it is let go", (long)game_time_get(),
+				(unsigned long)unit_index);
+		return blocked;
+	}
 }
 
 /* ---------- the player's pick-up: each hand's answer, as retail Halo 2's (from Kirk's Halo 2 decompilation, GPL-3,
@@ -966,7 +1098,7 @@ static long dw_weapon_to_take(long unit_index)
 	struct object_iterator iterator;
 	struct object_datum *object;
 	long right, chosen = NONE;
-	real nearest = 0.54f * 0.54f; /* (~0.54 wu, origin to origin) */
+	real nearest = DW_REACH * DW_REACH;
 
 	if (!unit || unit->object.type != _object_type_biped || unit->object.parent_object_index != NONE ||
 		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
@@ -1054,7 +1186,7 @@ struct dw_net_message
 	unsigned char entries[DW_NET_ENTRIES][DW_NET_ENTRY_SIZE];
 };
 
-static struct
+static struct dw_net_state
 {
 	/* (the host) the last table's checksum, and when it went */
 	unsigned long sent_checksum;
@@ -1079,6 +1211,17 @@ static struct
 static void dw_net_reset(void)
 {
 	memset(&dw_net, 0, sizeof(dw_net));
+}
+
+/* the table made again from the objects, the network's numbers and the host's last table kept: a rebuild on this
+machine alone must not start its takes' numbers again (the host takes each number once) */
+static void dw_rebuild_keeping_network(void)
+{
+	static struct dw_net_state kept;
+
+	kept = dw_net;
+	h2_dual_wield_rebuild();
+	dw_net = kept;
 }
 
 unsigned short h2_dual_wield_network_entry_size(void)
@@ -1318,6 +1461,8 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 			(int)dw_active(), (int)game_connection());
 	if (!dw_active() || !h2_net_kinds_on())
 		return;
+	if (dw_halo3())
+		dw_halo3_watch();
 	if (machine_index == NONE)
 	{
 		boolean held[DW_TABLE_SIZE];
@@ -1516,6 +1661,57 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 			*take = TRUE;
 		if (dw_logging())
 			platform_log("h2 dual wield %ld: Y held %d updates within reach: the take asked", (long)game_time_get(), (int)held);
+	}
+	return TRUE;
+}
+
+/* (player_control.c, each update's reading of a pad on a Halo 3 level) Halo 3's pad has a bumper for each hand: the
+left one (the grenade switch) and the right one (action and reload). With a weapon that pairs in the right hand and one
+in reach on the ground, the left bumper held takes it into the left hand (*take, as Y's take); while two weapons are
+held the left bumper reloads the left weapon alone and the right bumper the right one alone (h2_dual_wield_reload_keys).
+STAND-IN: the bumpers' roles are Halo 3's printed controls', not measured; the hold is DW_H3_TAKE_HOLD. TRUE: the left
+bumper is the left hand's this update, and switches no grenade. Not on a Halo 2 level */
+boolean h3_dual_wield_bumpers(long unit_index, short pad, byte left_bumper, byte right_bumper, boolean *take)
+{
+	static boolean asked[DW_PADS];
+	struct unit_datum *unit;
+	unsigned long keys;
+
+	*take = FALSE;
+	if (pad < 0 || pad >= DW_PADS)
+		return FALSE;
+	/* (the keyboard's keys for the same controls are not bumpers: its reload key reloads both weapons unless the
+	left one's has a key, and its left hand has its own key - halo2_mode.c) */
+	keys = halo2_mode_controls_keys_down(pad);
+	if (keys & (1UL << HALO_KEYBOARD_SWITCH_GRENADE))
+		left_bumper = 0;
+	if (keys & (1UL << HALO_KEYBOARD_RELOAD | 1UL << HALO_KEYBOARD_ACTION))
+		right_bumper = 0;
+	if (!left_bumper)
+		asked[pad] = FALSE;
+	if (!dw_active() || !dw_halo3() || unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
+		return FALSE;
+	if (dual_wield_left_weapon(unit_index) != NONE)
+	{
+		/* (the hold that took the weapon is not yet a reload: the bumper let go first) */
+		boolean left = left_bumper != 0 && !asked[pad];
+
+		if (left || right_bumper)
+			h2_dual_wield_reload_keys(unit_index, left, right_bumper != 0);
+		return left_bumper != 0;
+	}
+	if (!left_bumper || dw_weapon_to_take(unit_index) == NONE)
+		return FALSE;
+	if (!asked[pad] && left_bumper >= DW_H3_TAKE_HOLD)
+	{
+		asked[pad] = TRUE;
+		if (network_game_distributed_client())
+			dw_network_ask(unit->unit.player_index, FALSE);
+		else
+			*take = TRUE;
+		if (dw_logging())
+			platform_log("h2 dual wield %ld: the left bumper held %d updates within reach: the take asked", (long)game_time_get(),
+				(int)left_bumper);
 	}
 	return TRUE;
 }

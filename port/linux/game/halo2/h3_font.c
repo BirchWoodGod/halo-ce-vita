@@ -316,7 +316,7 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 			if (entry + 8 > size || (long)(le32(file + entry) >> 16) != font_index)
 				continue;
 			character = at + le32(file + entry + 4);
-			if (character + 12 > size)
+			if (character > size || size - character < 12)
 				continue;
 			g = &font->glyphs[font->glyph_count];
 			g->character = (unsigned short)(le32(file + entry) & 0xFFFF);
@@ -372,8 +372,10 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 				continue;
 			}
 			character = at + le32(file + entry + 4);
+			if (character > size || size - character < 12)
+				continue;
 			packed = le16(file + character + 2);
-			if (character + 12 + packed > size || !g->width || !g->height)
+			if (packed > size - character - 12 || !g->width || !g->height)
 				continue;
 			unpack(file + character + 12, (long)packed, alpha, (long)g->width * g->height);
 			for (gy = 0; gy < g->height; gy++)
@@ -436,7 +438,8 @@ static long h3f_file_blocks(unsigned char const *file, long size, unsigned long 
 	long blocks = (long)le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 12);
 
 	*table = le32(file + 8 + 16 * H3F_MAXIMUM_FONTS + 8);
-	if (*table + 8UL * (unsigned long)blocks > (unsigned long)size || blocks < 1 || (unsigned long)(blocks + 1) * H3F_BLOCK > (unsigned long)size)
+	if (blocks < 1 || (unsigned long)blocks >= (unsigned long)size / H3F_BLOCK || *table > (unsigned long)size ||
+		8UL * (unsigned long)blocks > (unsigned long)size - *table || (unsigned long)(blocks + 1) * H3F_BLOCK > (unsigned long)size)
 		blocks = 0;
 	return blocks;
 }
@@ -667,7 +670,7 @@ static void h3f_load(void)
 		struct h3f_font *font = &h3f.fonts[k];
 		unsigned long header = le32(file + 8 + 12 * k), pairs;
 
-		if (header + 0x15C > (unsigned long)size)
+		if (header > (unsigned long)size || (unsigned long)size - header < 0x15C)
 			continue;
 		snprintf(font->name, sizeof(font->name), "%.31s", (char const *)file + header + 4);
 		font->ascend = (short)le16(file + header + 0x24);

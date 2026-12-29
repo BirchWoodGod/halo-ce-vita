@@ -1,0 +1,117 @@
+name: Console gates
+
+# The consoles built from a pull request, before a game bump takes it to
+# them (docs/ci.md, "Console gates"): a change in the shared code, the
+# platform layer or the build lists can break a console that pr.yml never
+# builds. Only when the pull request touches what the consoles build.
+#
+# - Wii U: built here, in devkitPro's devkitPPC container, as
+#   warthog-wiiu's own build.yml does, with this pull request's merge
+#   commit as its game. No SDK and no secret, so forks' pull requests get
+#   it too.
+# - Original Xbox and Xbox 360: their SDK is only on the self-hosted
+#   xbox-sdk runner, which never runs a pull request's code. So this job
+#   starts each console repository's own Build on its main with
+#   game-ref=<this pull request's head> and waits for it
+#   (tools/console_gates.py); the Xbox's also reports its size against
+#   warthog-xbox's baseline. Needs the CONSOLE_GATES_TOKEN secret (Actions
+#   read and write on warthog-xbox and warthog-360); without it, it says
+#   so and passes. Not for forks: the console repositories only build a
+#   commit on one of the game's branches.
+#
+# Not a required check: ci-ok doesn't wait for it.
+on:
+  pull_request:
+    paths:
+      - "source/**"
+      - "port/common/**"
+      - "port/linux/**"
+      - "port/console/**"
+      - "port/include/**"
+      - "port/third_party/**"
+      - "configure.py"
+      - "tools/console_build.py"
+      - "tools/modules.txt"
+      - "tools/modules.py"
+      - ".github/workflows/console-gates.yml"
+      - "tools/console_gates.py"
+  workflow_dispatch:
+    inputs:
+      game-ref:
+        description: The game commit or branch to build (empty, this run's)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wiiu:
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkitppc:latest
+    timeout-minutes: 60
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITPPC: /opt/devkitpro/devkitPPC
+      # (warthog-wiiu's build.yml has the same two lines)
+      CAFEGLSL_URL: https://github.com/Exzap/CafeGLSL/releases/download/v1.0.0-rc1/cafeglsl-1.0.0-rc1-wiiu-ppc.tar.xz
+      CAFEGLSL_SHA256: 4c18928e9f0c56d041352d6b676c8bdd5b9f89a9c0f61b25fa56207a45aec0fc
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3 ninja-build git zip unzip curl xz-utils ca-certificates gcc libc6-dev
+          git config --global --add safe.directory '*'
+
+      - name: Install CafeGLSL
+        run: |
+          curl -fsSL -o cafeglsl.tar.xz "$CAFEGLSL_URL"
+          echo "$CAFEGLSL_SHA256  cafeglsl.tar.xz" | sha256sum -c -
+          mkdir /opt/cafeglsl
+          tar -xJf cafeglsl.tar.xz -C /opt/cafeglsl --strip-components=1
+          rm cafeglsl.tar.xz
+
+      # the port at warthog-wiiu's main, and this game in its submodule's place
+      - uses: actions/checkout@v4
+        with:
+          repository: ChupathingyCE/warthog-wiiu
+          ref: main
+          path: wiiu
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.game-ref }}
+          path: wiiu/chupathingyce
+
+      - name: Host tests
+        working-directory: wiiu
+        run: CC=gcc sh port/wiiu/tests/run.sh
+
+      - name: Configure
+        working-directory: wiiu
+        run: python3 chupathingyce/configure.py --console-port port/wiiu --cafeglsl /opt/cafeglsl --console-no-debug-asserts --console-players 32
+
+      - name: Build
+        working-directory: wiiu
+        run: ninja wiiu
+
+  sdk:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/console_gates.py
+          sparse-checkout-cone-mode: false
+      - name: Original Xbox and Xbox 360
+        env:
+          GH_TOKEN: ${{ secrets.CONSOLE_GATES_TOKEN }}
+          GAME_REF: ${{ github.event.pull_request.head.sha || inputs.game-ref || github.sha }}
+        run: >-
+          python3 tools/console_gates.py --game-ref "$GAME_REF" --console xbox --console xbox360
+          --size-report-only --timeout 4800 --summary "$GITHUB_STEP_SUMMARY"

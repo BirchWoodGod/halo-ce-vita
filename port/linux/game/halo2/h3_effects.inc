@@ -168,6 +168,7 @@ static struct
 		boolean placed, upright;    /* (h3fx_sheet_placing_set) */
 		float center[2];
 		float black;            /* (h3-gren1: its black point's cut, 0 none - h3fx_black_cut) */
+		long image;             /* (the base map's image it is made of: h3fx_sheet_image, 0 its first) */
 		boolean rows_known;
 		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
 	} keys[H2FX_MAXIMUM_SHEETS];
@@ -201,6 +202,8 @@ static boolean h3fx_scale_b_flies;
 /* (h3_sandbox.c: the level's bake exposure - the light the frame is drawn at - set
 before the sandbox is gathered; 0 not known: 1) */
 float h3fx1_bake_exposure;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3fx1_bake_exposure);
 
 /* the switches, each on unless set to 0 (HALO_H3_FX1=0: all off, the level as before them):
 - HALO_H3_FX1_LIGHTS: a Halo 3 light (an effect's, a weapon's) at its tag's radius - its maximum distance,
@@ -215,12 +218,13 @@ float h3fx1_bake_exposure;
   shot hits;
 - HALO_H3_FX1_DECALS: the decals of Halo 3's effects (a material effect's bullet hole, a grenade's scorch)
   made, at their tag's size and lifespan, and the stand-in's decals never kept beside them */
-H2_ALIGN static boolean h3fx_knob(char const *name);
+H2_ALIGN static boolean h3fx_knob_of(char const *v);
 
-H2_ALIGN static boolean h3fx1_on(char const *name)
-{
-	return h3fx_knob("HALO_H3_FX1") && h3fx_knob(name);
-}
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3fx_knob(name) h3fx_knob_of(HALO_ENV_TICK("" name))
+#define h3fx1_on(name) (h3fx_knob("HALO_H3_FX1") && h3fx_knob(name))
 
 /* ---------- private code: functions */
 
@@ -239,10 +243,8 @@ H2_ALIGN static long h3fx_find_named(unsigned long group, char const *name)
 }
 
 /* an on/off knob: on unless set to 0 */
-H2_ALIGN static boolean h3fx_knob(char const *name)
+H2_ALIGN static boolean h3fx_knob_of(char const *v)
 {
-	char const *v = getenv(name);
-
 	return !v || atoi(v) != 0;
 }
 
@@ -564,6 +566,12 @@ u along the strip, its v across it -, the sheet's one sprite the strip (this
 engine's sprite is its bounds times its bitmap's width: a long thin quad,
 drawn parallel to its direction). albedo H3FX_ALBEDO_DISTORTION: a
 distortion map's offsets' size, a grey (additive) */
+/* (the next sheet's base map's image - a bitmap of several images, one shown at a time: a decal whose frame its
+"holiday" input picks; 0 its first) */
+static long h3fx_sheet_image;
+void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, unsigned char **pixels, unsigned long *width,
+	unsigned long *height);
+
 H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palette, long alpha, short albedo, short blend, float palette_v,
 	float strip)
 {
@@ -606,7 +614,8 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f && fabsf(k->black - h3fx_black_cut) < 0.01f && k->light == h3fx_sheet_light &&
 			fabsf(k->gain[0] - h3fx_sheet_gain[0]) < 0.01f && fabsf(k->gain[1] - h3fx_sheet_gain[1]) < 0.01f &&
 			fabsf(k->gain[2] - h3fx_sheet_gain[2]) < 0.01f && k->placed == h3fx_sheet_placed && k->upright == h3fx_sheet_upright &&
-			fabsf(k->center[0] - h3fx_sheet_center[0]) < 0.01f && fabsf(k->center[1] - h3fx_sheet_center[1]) < 0.01f)
+			fabsf(k->center[0] - h3fx_sheet_center[0]) < 0.01f && fabsf(k->center[1] - h3fx_sheet_center[1]) < 0.01f &&
+			k->image == h3fx_sheet_image)
 			return (short)i;
 	}
 	/* (h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
@@ -714,6 +723,22 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	h3_bitmaps_two_channel = albedo == H3FX_ALBEDO_DISTORTION;
 	h3_bitmaps_read_rgba(cache, tags, 3, pixels, widths, heights);
 	h3_bitmaps_two_channel = FALSE;
+	/* (another image of the base map than its first: read in the first's place; not read, the first stays) */
+	if (h3fx_sheet_image > 0)
+	{
+		unsigned char *frame = NULL;
+		unsigned long frame_w = 0, frame_h = 0;
+
+		h3_bitmap_image_read_rgba(cache, base, h3fx_sheet_image, &frame, &frame_w, &frame_h);
+		if (frame && frame_w > 0 && frame_h > 0)
+		{
+			h3_bitmap_free(pixels[0]);
+			pixels[0] = frame;
+			widths[0] = frame_w, heights[0] = frame_h;
+		}
+		else
+			h3_bitmap_free(frame);
+	}
 	/* (a distortion ring's map not read - the 360's two-channel maps are
 	interleaved textures, not read here -: a ring's offsets made, outward
 	about three quarters out) */
@@ -1130,6 +1155,7 @@ sheet_bitmap:
 	}
 	s->real_sequence_count = s->sequence_count;
 	h3fx.keys[h2fx.sheet_count].base = base;
+	h3fx.keys[h2fx.sheet_count].image = h3fx_sheet_image;
 	h3fx.keys[h2fx.sheet_count].palette = palette;
 	h3fx.keys[h2fx.sheet_count].alpha = alpha;
 	h3fx.keys[h2fx.sheet_count].albedo = albedo;
@@ -1441,7 +1467,7 @@ H2_ALIGN static void h3fx_movements(unsigned long emitter, float *gravity, float
 
 	*gravity = *drag = 0.0f;
 	*collides = FALSE;
-	if (!h3_cache_block(cache, emitter + H3FXT_EMITTER_MOVEMENTS, 0x18, &count, &movements))
+	if (!h3_cache_block(cache, emitter + h3fxt_emitter_at(H3FXT_EMITTER_MOVEMENTS), 0x18, &count, &movements))
 		return;
 	for (k = 0; k < count && k < 8; k++)
 	{
@@ -1466,6 +1492,76 @@ H2_ALIGN static void h3fx_movements(unsigned long emitter, float *gravity, float
 				*drag = value < 0.0f ? 0.0f : value > 20.0f ? 20.0f : value;
 		}
 	}
+}
+
+/* what an emitter's function's input is as a particle of it flies (h2_particle_styles.h's H3_PARTICLE_INPUT_*, by
+Assembly's names for the numbers): the particle's age; a random number - the particle's random and its correlations
+(2, 4..7), and the system's and location's (3, 8, 9, 16) and the numbers past the named ones (21 on: seen as range
+inputs alone), which are given the particle's own here, a stand-in: one a system in the original; the rest (the
+system's age, the emission time, the level of detail, the effect's scales...) held at a half, a stand-in */
+H2_ALIGN static unsigned char h3fx_input_kind(unsigned char input)
+{
+	if (input == 0)
+		return H3_PARTICLE_INPUT_AGE;
+	if ((input >= 2 && input <= 9) || input == 0x10 || input >= 0x15)
+		return H3_PARTICLE_INPUT_RANDOM;
+	return H3_PARTICLE_INPUT_HELD;
+}
+
+/* an emitter's particles' self acceleration (its property 0x188 and the two vectors after it, 0x1A8 and 0x1B4: world
+units a second squared) added to the level's table: *number its number there, 0 when it has none; local: its system's
+coordinates are its effect's own (the vector is in them: a grav lift's sparks sped along the lift). The property's
+function says where between the two vectors a particle's acceleration is: 0 the first, 1 the second - an emitter
+with one constant acceleration has it in the first, the function 0 (a smoke blown aside: 2 0 -0.2), or in the second,
+the function 1. Read as a turn from the first's direction to the second's with the length going from the one's to
+the other's (h3_particle_acceleration), a stand-in for what lies between and past the ends, by what the maps hold:
+pairs of equal length a little off opposite (0.25 -0.25 0 and -0.246 0.25 0) or a quarter turn apart (0 1 0 and
+1 0 0) under functions that range over -1..1 or 0..4, a particle's random number their range input - every level
+direction as a turn, one side only as a straight line between. FALSE: the table is full */
+H2_ALIGN static boolean h3fx_self_acceleration(struct h3fxt_emitter const *e, boolean local, unsigned char *number)
+{
+	struct h3fxt_function const *f = &e->acceleration;
+	struct h3_particle_acceleration a;
+	float inputs[32], most = 0.0f;
+	int i, k;
+
+	*number = 0;
+	memset(&a, 0, sizeof(a));
+	for (k = 0; k < 3; k++)
+	{
+		if (!(fabsf(e->acceleration_from[k]) < 1000.0f) || !(fabsf(e->acceleration_to[k]) < 1000.0f))
+			return TRUE;
+		a.from[k] = e->acceleration_from[k];
+		a.to[k] = e->acceleration_to[k];
+		most += fabsf(a.from[k]) + fabsf(a.to[k]);
+	}
+	if (!(most > 0.0f))
+		return TRUE;
+	a.input = h3fx_input_kind(f->input);
+	a.input_number = f->input;
+	a.range = f->range == f->input ? a.input : h3fx_input_kind(f->range);
+	a.range_number = f->range;
+	a.local = local != 0;
+	for (k = 0; f->present && k < H3_PARTICLE_ACCELERATION_SAMPLES; k++)
+	{
+		float x = (float)k / (float)(H3_PARTICLE_ACCELERATION_SAMPLES - 1);
+
+		for (i = 0; i < 32; i++)
+			inputs[i] = 0.5f;
+		inputs[f->input & 31] = x;
+		if (f->range != f->input)
+			inputs[f->range & 31] = 0.0f;
+		a.low[k] = h3fxt_value(f, inputs, 32, 0, H3FXT_RULE_UNCLAMPED);
+		if (f->range != f->input)
+			inputs[f->range & 31] = 1.0f;
+		a.high[k] = h3fxt_value(f, inputs, 32, 0, H3FXT_RULE_UNCLAMPED);
+		if (!(fabsf(a.low[k]) < 64.0f))
+			a.low[k] = 0.0f;
+		if (!(fabsf(a.high[k]) < 64.0f))
+			a.high[k] = 0.0f;
+	}
+	*number = h3_particle_acceleration_add(&a);
+	return *number != 0;
 }
 
 static int h3fx_emitter_refused;
@@ -1775,6 +1871,39 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	h3fx_function_made(&read_particle.alpha, &p_alpha);
 	h3fx_function_made(&read_particle.frame, &frame);
 	h3fx_function_made(&read_particle.palette, &palette_anim);
+	/* (a periodic rate by the game's time - input 0xC: paper blown along a street in gusts, the hub's 0..12 a second
+	times a wave from -2 to 1.2 every 20 seconds, none for most of each wave. An emitter's count here is one number
+	for its event, read at inputs 0 and 1 - both in the wave's trough, so the emitter was left out whole. STAND-IN: its
+	mean over one period, what is under nothing counted as nothing - as many pieces as the original over a period,
+	steadily and not in gusts. Only where the two inputs read nothing: Halo 3 has 935 such rates - the energy sword's
+	blade, a shield going down, sparks -, whose counts stay as they were. HALO_H3_FX_PERIODIC_RATE=0: as before) */
+	if (rate.present && rate.type == 3 && read_emitter.rate.input == 0xC && !(rate.flags & 1) && rate.data_count >= 4 &&
+		rate.data[0] > 0.0001f && h3fx_knob("HALO_H3_FX_PERIODIC_RATE"))
+	{
+		float sum = 0.0f, period = 1.0f / rate.data[0], read[2];
+		int q;
+
+		h2fx_bounds(&rate, 0.0f, read);
+		for (q = 0; q < 64 && read[1] <= 0.0f; q++)
+		{
+			float at = h2fx_scalar(&rate, period * ((float)q + 0.5f) / 64.0f, 0.5f, 0.0f);
+
+			sum += at > 0.0f ? at : 0.0f;
+		}
+		sum /= 64.0f;
+		if (sum > 0.0f)
+		{
+			if (h3fx.debug)
+				platform_log("h3 effects: %s: a periodic rate by the game's time (every %.1f s): its mean %.2f a second",
+					h3_cache_tag_name(cache, prt3), period, sum);
+			memset(&rate, 0, sizeof(rate));
+			rate.present = TRUE;
+			rate.type = 1;
+			rate.minimum = rate.maximum = sum;
+			rate.data[0] = 0.0f, rate.data[1] = 1.0f;
+			rate.data_count = 2;
+		}
+	}
 	/* (a rate of the effect's B scale while that scale runs over a round's flight: its mean over the flight,
 	h3fx_scale_b_flies) */
 	if (h3fx_scale_b_flies && rate.present && read_emitter.rate.input == 14)
@@ -2421,12 +2550,25 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	}
 	if (m->physics != _h2fx_physics_debris && m->physics != _h2fx_physics_light)
 	{
-		float up = h3_cache_readf(cache, emitter + 0x1A8 + 8), a[2];
+		float up = read_emitter.acceleration_from[2], a[2];
+		/* (its self acceleration: the vector its emitter gives each particle, as it flies - a smoke's rise, a
+		spark's drift aside, paper blown along a street. HALO_H3_FX_SELF_ACCELERATION=0: the first vector's up
+		times its function's middle value alone, as before - nothing sideways, and none where the function's
+		value is 0 at the first vector) */
+		boolean own = h3fx_knob("HALO_H3_FX_SELF_ACCELERATION") && h3fx_self_acceleration(&read_emitter,
+			h3_cache_read16(cache, system + H3FXT_SYSTEM_COORDINATE) == 1, &m->style.acceleration);
 
 		h2fx_bounds(&accel, 0.0f, a);
 		m->physics = _h2fx_physics_drift;
 		m->style.flags |= H2_PARTICLE_STYLE_MOTION;
-		m->style.gravity = accel.present ? -0.5f * (a[0] + a[1]) * (up != 0.0f ? up : 0.0f) / 3.0f : 0.0f;
+		m->style.gravity = !own && accel.present ? -0.5f * (a[0] + a[1]) * (up != 0.0f ? up : 0.0f) / 3.0f : 0.0f;
+		if (h3fx.debug && own && m->style.acceleration)
+			platform_log("h3 effects: %s: self acceleration %d: %.3f %.3f %.3f to %.3f %.3f %.3f, function type %d input %d range %d, "
+				"%.3f..%.3f", h3_cache_tag_name(cache, prt3), (int)m->style.acceleration, read_emitter.acceleration_from[0],
+				read_emitter.acceleration_from[1], read_emitter.acceleration_from[2], read_emitter.acceleration_to[0],
+				read_emitter.acceleration_to[1], read_emitter.acceleration_to[2], (int)read_emitter.acceleration.type,
+				(int)read_emitter.acceleration.input, (int)read_emitter.acceleration.range, read_emitter.acceleration.minimum,
+				read_emitter.acceleration.maximum);
 		m->style.gravity += moved_gravity;
 		if (m->style.gravity < -2.0f)
 			m->style.gravity = -2.0f;
@@ -2848,6 +2990,101 @@ H2_ALIGN static long h3fx_light_parts(struct h2fx_effect *e, short event, unsign
 /* decal systems whose decal the sheet table refused (h3fx_sheet_refused): their effects keep has_decals off */
 static long h3fx1_decals_refused;
 
+void halo_local_date(int *month, int *day);
+
+/* whether a render method's bitmap's frame is picked by the "holiday" input, and how many images its base map has -
+Valhalla's wall messages, levels\\shared\\decals\\human\\military\\datedecal: ten images, the function's range 0..9.
+The input is named in an animated parameter: the render method's own (its parameters at 0x1C, 0x3C each; a
+parameter's animated parameters at 0x30) in an Xbox 360 map, and its postprocess's overlays (the postprocess at
+0x28, its overlays at 0x5C) in both - an MCC map keeps no parameters. Either list's entry is 0x24: its kind at 0
+- 7 the frame index -, the input's name at 4 */
+H2_ALIGN static boolean h3fx1_holiday_listed(unsigned long block_field)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long count, k;
+	unsigned long animated;
+
+	if (!h3_cache_block(cache, block_field, 0x24, &count, &animated))
+		return FALSE;
+	for (k = 0; k < count && k < 16; k++)
+	{
+		unsigned long at = animated + 0x24 * (unsigned long)k;
+
+		if (h3_cache_read32(cache, at) == 7 && !strcmp(h3_cache_string(cache, h3_cache_read32(cache, at + 4)), "holiday"))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+H2_ALIGN static boolean h3fx1_decal_holiday(unsigned long rm, long *frames)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long count, image_count, i, base;
+	unsigned long parameters, post, images;
+	struct h3_cache_tag t;
+	boolean found = FALSE;
+
+	*frames = 0;
+	if (h3_cache_block(cache, rm + H3FXT_RM_POSTPROCESS, 0x8C, &count, &post) && count >= 1)
+		found = h3fx1_holiday_listed(post + 0x5C);
+	if (!found && h3_cache_block(cache, rm + 0x1C, 0x3C, &count, &parameters))
+	{
+		for (i = 0; i < count && i < 64 && !found; i++)
+			found = h3fx1_holiday_listed(parameters + 0x3C * (unsigned long)i + 0x30);
+	}
+	if (!found)
+		return FALSE;
+	base = h3fx_rm_bitmap(rm, "base_map");
+	if (base != NONE && h3_cache_tag_get(cache, base, &t) && h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images))
+		*frames = image_count;
+	return TRUE;
+}
+
+/* The frame Halo 3's "holiday" input picks on a date. The map's data gives the input's name and the frames (ten on
+Valhalla's wall message, its function's range 0..9) but not the days: those are the game's own, in no file read
+here. The days below are MEASURED: the original run with its clock set to that day's noon, the wall looked at, and
+its message matched to a frame of the map's bitmap. Frames 2, 3, 7 and 9 have not been seen on any day tried
+(February 14, June 15, December 12, 24, 26 and 31 show the wall with no message): their days are still to
+be found, and until then no day picks them. Any other day: frame 0, no message */
+H2_ALIGN static long h3_holiday_of_date(int month, int day)
+{
+	static struct { int month, day; long frame; } const days[] =
+	{
+		{ 1, 1, 1 },
+		{ 7, 4, 4 },
+		{ 7, 7, 5 },
+		{ 10, 31, 6 },
+		{ 12, 25, 8 },
+	};
+	unsigned long i;
+
+	for (i = 0; i < NUMBEROF(days); i++)
+	{
+		if (days[i].month == month && days[i].day == day)
+			return days[i].frame;
+	}
+	return 0;
+}
+
+/* the frame the "holiday" input picks on the local date (halo_local_date: HALO_DATE=MM-DD another day's), of frames;
+0 the everyday one. HALO_H3_HOLIDAY_FRAME=n: that frame whatever the day (to see each) */
+H2_ALIGN static long h3fx1_holiday_frame(long frames)
+{
+	char const *forced = getenv("HALO_H3_HOLIDAY_FRAME");
+	long frame;
+
+	if (forced && *forced)
+		frame = atol(forced);
+	else
+	{
+		int month = 0, day = 0;
+
+		halo_local_date(&month, &day);
+		frame = h3_holiday_of_date(month, day);
+	}
+	return frame > 0 && frame < frames ? frame : 0;
+}
+
 /* one decal of a Halo 3 decal system (its entry at entry, 0x74 each - see h3fx1_decal_for) made this engine's decal
 (build->decals', NONE); flags the system's (its offset 0) */
 H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_cache_tag const *t, unsigned long entry, long which, long count)
@@ -2890,7 +3127,17 @@ H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_c
 		sheet = NONE;
 	}
 	else
+	{
+		/* (its base map's image the "holiday" input picks today) */
+		long frames = 0, frame = h3fx1_decal_holiday(rm, &frames) ? h3fx1_holiday_frame(frames) : 0;
+
+		h3fx_sheet_image = frame;
 		sheet = h3fx_sheet_for(build, base, palettized ? palette : NONE, alpha, albedo, bake, 0.5f, 0.0f);
+		h3fx_sheet_image = 0;
+		if (frames > 0)
+			platform_log("h3 effects: decal %s: its base map's frame by the \"holiday\" input: %ld of %ld", h3_cache_tag_name(cache, tag),
+				frame, frames);
+	}
 	if (h3fx.debug || getenv("HALO_H3_FX1_LOG"))
 		platform_log("h3 fx1: decal system %s: decal %ld of %ld: albedo '%s' blend '%s', base %s palette %s alpha %s: sheet %d",
 			h3_cache_tag_name(cache, tag), which, count, albedo_name, blend_name, base != NONE ? h3_cache_tag_name(cache, base) : "none",
@@ -3348,6 +3595,9 @@ H2_ALIGN static void h3fx_volume_profiles(unsigned long volume, struct h3fx_ligh
 
 /* a new emitter of a system part (h2fx.emitters', its fields as a still
 self-illuminated sprite's of one count), NULL */
+/* (h3fx_system_parts': the event's systems are a one-tick loop's, each tick's sprites replacing the last tick's) */
+static boolean h3fx_system_one_generation;
+
 H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, short sheet, short blend, unsigned long part, short location,
 	float life, float rgb[3], float alpha, float fade_end, struct h3fx_light const *light)
 {
@@ -3377,6 +3627,7 @@ H2_ALIGN static struct h2fx_emitter *h3fx_system_emitter(short event, long tag, 
 	if (getenv("HALO_H3_FX_LIFE") && atof(getenv("HALO_H3_FX_LIFE")) > 0.0)
 		life *= (float)atof(getenv("HALO_H3_FX_LIFE"));
 	m->life[0] = m->life[1] = life;
+	m->one_generation = h3fx_system_one_generation;
 	m->physics = _h2fx_physics_drift;
 	m->count[0] = m->count[1] = 1;
 	m->repeat = 1;
@@ -3440,6 +3691,12 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	/* (a loop of one tick makes them anew each: held longer, three lay over one another) */
 	boolean each_tick = made_for->loop_start != NONE && event >= made_for->loop_start && h3fx_knob("HALO_H3_FX_STEADY");
 	float held = event_duration > 0.034f && event_duration < h3fx_longest_event() ? event_duration : h3fx_contrails_ribbons ? 0.05f : each_tick ? 0.034f : 0.1f;
+	/* (a one-tick loop's sprites are made by the game's ticks and aged by the frames drawn: at 0.034 s how many ticks'
+	sprites lay over one another in a frame went with the frame rate - one at 30 and 60 frames a second, none or one at
+	45, one or two at 20: a grav lift's shaft of light flickered, and two renderers at two frame rates drew it thin
+	and wide. Now each tick's sprites replace the last tick's as they are made, and last long enough to be there in
+	every frame until the next tick's are. HALO_H3_FX_ONE_GENERATION=0: as before) */
+	boolean one_generation = each_tick && held == 0.034f && !h3fx_contrails_ribbons && h3fx_knob("HALO_H3_FX_ONE_GENERATION");
 	long k;
 	/* (an event with a first-person-only beam (its part's camera mode 1) and a
 	third-person-only one - the laser's firing_1p, 0.2 wu thick, and firing_3p, 0.5 wu -: this engine has no "third
@@ -3463,6 +3720,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				beam_view = TRUE;
 		}
 	}
+	if (one_generation)
+		held = 0.1f;
+	h3fx_system_one_generation = one_generation;
 	for (k = 0; k < count; k++)
 	{
 		unsigned long q = parts + H3FXT_PART_SIZE * (unsigned long)k, systems;
@@ -3677,6 +3937,8 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				m = h3fx_system_emitter(event, tag, sheet, blend, q, location, life, rgb, alpha, 0.0f, &light);
 				if (!m)
 					continue;
+				/* (a contrail's profiles stay behind for their own life) */
+				m->one_generation = FALSE;
 				/* (its profiles left behind over the event, in the world) */
 				if (!(number >= 1.0f))
 					number = 1.0f;
@@ -3811,6 +4073,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 		if (!made)
 			(*left_out)++;
 	}
+	h3fx_system_one_generation = FALSE;
 }
 
 H2_ALIGN static short h3fx_effect_for(struct build *build, long tag);
@@ -4568,13 +4831,13 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 
 			if (flags & ((1U << 5) | (1U << 7)))
 				continue;
-			if (!h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, H3FXT_EMITTER_SIZE, &emitter_count, &emitters))
+			if (!h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, h3fxt_emitter_size(cache), &emitter_count, &emitters))
 				continue;
 			for (j = 0; j < emitter_count; j++)
 			{
 				long before = h2fx.emitter_count;
 
-				if (!h3fx_emitter_make(build, e, (short)h2fx.effect_count, base, system, emitters + H3FXT_EMITTER_SIZE * (unsigned long)j,
+				if (!h3fx_emitter_make(build, e, (short)h2fx.effect_count, base, system, emitters + h3fxt_emitter_size(cache) * (unsigned long)j,
 					o->duration[1]))
 				{
 					h2fx.left_out_emitters++;
@@ -5405,20 +5668,31 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		platform_log("h3 effects: %ld of the equipment's effects made", made);
 }
 
-/* the scenario's effect scenery (its placements 0x1B0, 0x54 each: its palette's index 0, flags 4 - 1 and 8 not placed
-by itself -, position 8, yaw, pitch and roll 0x14; its palette 0x1BC, 0x30 each): an object with no model, whose attached
-effects run where it stands, along its up. The effect's loop alone, played again as it ends (h3_equipment.c) */
+/* the scenario's effect scenery (its placements 0x1B0, 0x54 each: its palette's index 0, its name's index 2, flags 4 -
+1 not placed by itself: a script makes it; 8 never placed -, position 8, yaw, pitch and roll 0x14, its editor folder
+0x42; its palette 0x1BC, 0x10 each): an object with no model, whose attached effects (the tag's attachments 0xBC, 0x20
+each: the reference first) run where it stands, along its up. The effect's loop alone, played again as it ends
+(h3_equipment.c). One a script makes waits for the script's object_create of its name or its folder
+(h3_level_effects_scripted). HALO_H3_FX_SCRIPTED_SCENERY=0: those left out, as before.
+Halo 3: ODST's scenario has both blocks 0x34 later, and its attachments are 0x24 each, a flags word before the
+reference (Assembly's ODSTMCC plugins, checked against the maps: the hub's 161 placements, all made by scripts,
+folder by folder) */
 H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
-	long placement_count, palette_count, attachment_count, i, k, placed = 0;
+	long placement_count, palette_count, attachment_count, i, k, placed = 0, waiting = 0;
 	unsigned long placements, palette, attachments;
+	unsigned long later = h3fxt_odst() ? 0x34 : 0, attachment_size = h3fxt_odst() ? 0x24 : 0x20;
+	unsigned long attachment_reference = h3fxt_odst() ? 4 : 0;
+	boolean scripted_wanted = h3fx_knob("HALO_H3_FX_SCRIPTED_SCENERY");
+	/* (a test's, HALO_H3_FX_SCRIPTED_SCENERY=2: those played from the level's start, whatever the scripts do) */
+	boolean scripted_at_once = getenv("HALO_H3_FX_SCRIPTED_SCENERY") && atoi(getenv("HALO_H3_FX_SCRIPTED_SCENERY")) == 2;
 	struct h3_cache_tag scenario;
 
 	h3_level_effects_clear();
 	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario) ||
-		!h3_cache_block(cache, scenario.address + 0x1B0, 0x54, &placement_count, &placements) ||
-		!h3_cache_block(cache, scenario.address + 0x1BC, 0x10, &palette_count, &palette))
+		!h3_cache_block(cache, scenario.address + 0x1B0 + later, 0x54, &placement_count, &placements) ||
+		!h3_cache_block(cache, scenario.address + 0x1BC + later, 0x10, &palette_count, &palette))
 	{
 		return;
 	}
@@ -5426,17 +5700,19 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 	{
 		unsigned long at = placements + 0x54 * (unsigned long)i;
 		long kind = h3_cache_read16(cache, at), object;
+		unsigned long placement_flags = h3_cache_read32(cache, at + 4);
+		boolean scripted = (placement_flags & 9) == 1;
 		float point[3], angles[3], up[3];
 		struct h3_cache_tag t;
 
 		if (h3fx.debug)
 			platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
 				(unsigned long)h3_cache_read32(cache, at + 4));
-		if (kind < 0 || kind >= palette_count || (h3_cache_read32(cache, at + 4) & 9))
+		if (kind < 0 || kind >= palette_count || ((placement_flags & 9) && !(scripted && scripted_wanted)))
 			continue;
 		object = h3_cache_reference(cache, palette + 0x10 * (unsigned long)kind);
 		if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != 'efsc' ||
-			!h3_cache_block(cache, t.address + 0xBC, 0x20, &attachment_count, &attachments))
+			!h3_cache_block(cache, t.address + 0xBC, attachment_size, &attachment_count, &attachments))
 		{
 			continue;
 		}
@@ -5450,7 +5726,7 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 		up[2] = cosf(angles[1]) * cosf(angles[2]);
 		for (k = 0; k < attachment_count; k++)
 		{
-			unsigned long a = attachments + 0x20 * (unsigned long)k;
+			unsigned long a = attachments + attachment_size * (unsigned long)k + attachment_reference;
 			long tag = h3_cache_reference(cache, a);
 			struct h3_cache_tag e;
 			short effect, loop;
@@ -5467,12 +5743,166 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 			if (effect == NONE)
 				continue;
 			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
-			h3_level_effect_add(h2fx.effects[effect].name, point, up);
+			if (scripted && !scripted_at_once)
+			{
+				h3_level_effect_add_scripted(h2fx.effects[effect].name, point, up, h3_cache_read16(cache, at + 2), h3_cache_read16(cache, at + 0x42));
+				waiting++;
+			}
+			else
+				h3_level_effect_add(h2fx.effects[effect].name, point, up);
 			placed++;
 		}
 	}
 	if (placed)
-		platform_log("h3 effects: %ld of the level's effect scenery made", placed);
+		platform_log("h3 effects: %ld of the level's effect scenery made (%ld of them for the scripts to make)", placed, waiting);
+}
+
+/* a dated decal as an effect that loops: its base map's frame of the day a sprite lying across the effect's
+forward, the decal's radius either way, alpha blended, made again each tick the loop runs and one tick's alone alive
+(h3fx_system_emitter's one generation). Halo 3 projects a decal onto whatever is under it; this engine's decals lie
+on the level's own surfaces only, and both of Valhalla's dated ones are on instances it draws as objects - so a
+flat sprite stands in, right on a flat wall and a flat patch on a curved rock. STAND-IN: not lit by the level's
+light as Halo 3's decal is (drawn before its lighting) */
+H2_ALIGN static short h3fx_dated_decal_effect(struct build *build, long tag, unsigned long entry)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h2fx_effect *e;
+	struct h2fx_emitter *m;
+	struct h3fx_light light;
+	float white[3] = { 1.0f, 1.0f, 1.0f }, radius = h3_cache_readf(cache, entry + 0x48), gain;
+	long frames = 0, frame, base = h3fx_rm_bitmap(entry + 8, "base_map"), i;
+	char name[sizeof(e->name)];
+	char const *blend_name = "";
+	short sheet, blend = H3FX_BLEND_ALPHA_BLEND;
+
+	snprintf(name, sizeof(name), "h3\\%s dated", tag_short_name(h3_cache_tag_name(cache, tag)));
+	for (i = 0; i < h2fx.effect_count; i++)
+	{
+		if (!strcmp(h2fx.effects[i].name, name))
+			return (short)i;
+	}
+	if (base == NONE || !h3fx1_decal_holiday(entry + 8, &frames) ||
+		!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)))
+	{
+		return NONE;
+	}
+	frame = h3fx1_holiday_frame(frames);
+	/* (its blend mode's: additive on Valhalla's - the message's light added over the wall -, else alpha blended) */
+	h3fx_rm_option(entry + 8, "blend_mode", &blend_name);
+	if (!strcmp(blend_name, "additive"))
+		blend = H3FX_BLEND_ADDITIVE;
+	h3fx_sheet_image = frame;
+	sheet = h3fx_sheet_for(build, base, NONE, NONE, H3FX_ALBEDO_DIFFUSE, blend, 0.5f, 0.0f);
+	h3fx_sheet_image = 0;
+	platform_log("h3 effects: dated decal %s: its base map %s's frame by the \"holiday\" input: %ld of %ld (sheet %d, blend '%s')",
+		h3_cache_tag_name(cache, tag), h3_cache_tag_name(cache, base), frame, frames, (int)sheet, blend_name);
+	if (sheet == NONE)
+		return NONE;
+	if (!(radius > 0.0f) || radius > 50.0f)
+		radius = 0.3f;
+	e = &h2fx.effects[h2fx.effect_count];
+	memset(e, 0, sizeof(*e));
+	snprintf(e->name, sizeof(e->name), "%s", name);
+	e->first_emitter = h2fx.emitter_count;
+	e->first_part = h2fx.part_count;
+	e->loop_start = 0;
+	e->events[0].duration[0] = e->events[0].duration[1] = 1.0f / 30.0f;
+	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->event_count = 1;
+	h2fx_location(e, "");
+	e->has_lights = e->has_decals = TRUE;
+	memset(&light, 0, sizeof(light));
+	light.layers = 1;
+	m = h3fx_system_emitter(0, tag, sheet, blend, 0, 0, 0.1f, white, 1.0f, 1.0f, &light);
+	if (!m)
+		return NONE;
+	m->one_generation = TRUE;
+	m->environment = m->disposition = m->camera_mode = 0;
+	m->layers = 1;
+	m->soft_add = FALSE;
+	/* (across its direction, the effect's forward; no turn of its own) */
+	m->orientation = 2;
+	m->spins = FALSE;
+	m->velocity[0] = m->velocity[1] = 0.001f;
+	m->radius[0] = m->radius[1] = radius;
+	/* (HALO_H3_DATE_DECAL_LIGHT=n: its colours times n - a test) */
+	gain = getenv("HALO_H3_DATE_DECAL_LIGHT") ? (float)atof(getenv("HALO_H3_DATE_DECAL_LIGHT")) : 1.0f;
+	for (i = 0; i < H2_PARTICLE_STYLE_SAMPLES; i++)
+	{
+		int c;
+
+		m->style.alpha[i] = 1.0f;
+		for (c = 0; c < 3; c++)
+			m->style.color[i][c] = h2fx_clamp01(gain);
+	}
+	h2fx.emitter_count++;
+	e = &h2fx.effects[h2fx.effect_count];
+	e->emitter_count = 1;
+	return (short)h2fx.effect_count++;
+}
+
+/* the scenario's placed decals (0x348, 0x24 each: its palette's index 0, a rotation 4 - i j k w -, its place 0x14,
+a scale 0x20; the palette 0x354, a decal system each) whose frame the "holiday" input picks: each an effect of
+the level's own (h3_level_effect_add: played where it is, for as long as the level is) at its place, a little off
+the surface, along the rotation's third axis - the way the surface faces at both of Valhalla's. The other placed
+decals are not drawn yet: these alone. HALO_H3_DATE_DECALS=0: none */
+H2_ALIGN static void h3fx_level_decals(struct build *build)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long placement_count, palette_count, i, placed = 0;
+	unsigned long placements, palette;
+	struct h3_cache_tag scenario;
+
+	if (!h3fx_knob("HALO_H3_DATE_DECALS") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario) ||
+		!h3_cache_block(cache, scenario.address + 0x348, 0x24, &placement_count, &placements) ||
+		!h3_cache_block(cache, scenario.address + 0x354, 0x10, &palette_count, &palette))
+	{
+		return;
+	}
+	for (i = 0; i < placement_count; i++)
+	{
+		unsigned long at = placements + 0x24 * (unsigned long)i, entries;
+		long kind = h3_cache_read16(cache, at), tag, entry_count, frames = 0;
+		struct h3_cache_tag t;
+		float point[3], q[4], axis[3], into[3], off = getenv("HALO_H3_DATE_DECAL_OFF") ? (float)atof(getenv("HALO_H3_DATE_DECAL_OFF")) : 0.02f;
+		short effect;
+		int k;
+
+		if (kind < 0 || kind >= palette_count)
+			continue;
+		tag = h3_cache_reference(cache, palette + 0x10 * (unsigned long)kind);
+		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'decs' || !t.address ||
+			!h3_cache_block(cache, t.address + 0x14, 0x74, &entry_count, &entries) || entry_count < 1 ||
+			!h3fx1_decal_holiday(entries + 8, &frames))
+		{
+			continue;
+		}
+		effect = h3fx_dated_decal_effect(build, tag, entries);
+		if (effect == NONE)
+			continue;
+		for (k = 0; k < 4; k++)
+			q[k] = h3_cache_readf(cache, at + 4 + 4 * (unsigned long)k);
+		for (k = 0; k < 3; k++)
+			point[k] = h3_cache_readf(cache, at + 0x14 + 4 * (unsigned long)k);
+		/* (the rotation's third axis: the quaternion turning 0 0 1) */
+		axis[0] = 2.0f * (q[0] * q[2] + q[3] * q[1]);
+		axis[1] = 2.0f * (q[1] * q[2] - q[3] * q[0]);
+		axis[2] = 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1]);
+		for (k = 0; k < 3; k++)
+			point[k] += off * axis[k];
+		/* (the effect's forward into the surface: this engine's sprite across a direction reads the right way round
+		from behind that direction - facing out, the message was mirrored) */
+		for (k = 0; k < 3; k++)
+			into[k] = -axis[k];
+		h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+		h3_level_effect_add(h2fx.effects[effect].name, point, into);
+		platform_log("h3 effects: placed decal %ld: %s at %.2f %.2f %.2f, rotation %.3f %.3f %.3f %.3f, facing %.2f %.2f %.2f: %s",
+			i, h3_cache_tag_name(cache, tag), point[0], point[1], point[2], q[0], q[1], q[2], q[3], axis[0], axis[1], axis[2],
+			h2fx.effects[effect].name);
+		placed++;
+	}
+	if (placed)
+		platform_log("h3 effects: %ld of the level's %ld placed decals drawn (those of a date)", placed, placement_count);
 }
 
 /* (h3-fx1) an effect of nothing (one event, no particles, no lights or decals of its own) made in a place
@@ -6226,6 +6656,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 	h3fx.build = NULL;
 	h3fx_equipment_purposes(build);
 	h3fx_scenery_purposes(build);
+	h3fx_level_decals(build);
 	h3fx_powerup_purposes(build);
 	h3fx.build = NULL;
 }
@@ -6424,14 +6855,28 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	h2_effects_dispose();
 	free(h3fx.native);
 	memset(&h3fx, 0, sizeof(h3fx));
+	h3_particle_accelerations_clear();
 	h3_screen_effects_clear();
 	h3_effects_water_impacts = FALSE;
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;
 	h3fx.cache = cache;
 	h2fx_halo3 = TRUE;
-	h3fx_float_add = h3_frame_enabled() && h3fx_knob("HALO_H3_FX_FLOAT_ADD");
-	h3fx_linear = h3fx_float_add && h3_frame_particles_linear();
+	/* (the sheets, particles and effects made for the frame pass on every
+	machine, whether this one draws it or not. They are tags of the level: a
+	joiner makes the level's objects at the host's tag indices (h2_net_stamp.c),
+	so every machine must make the same tags from the same map, as Halo 3 reads
+	the one tag table of the map's file on each - scenario_tags_load, Aaron
+	Summers' Halo 3 decomp, commit f0728e3, blamlibxbox/cache_files.cpp; its
+	joiner with another map digest is let go, simulation_view.cpp. Made by
+	h3_frame_enabled - false on a dedicated server, which has no device, and
+	on a renderer that cannot run the pass - the added particles' lights came
+	to other sheets: Guardian's server made 645 bitmaps, its joiner 573, and
+	every tag after them, the players' bipeds among them, sat 72 places on.
+	A machine without the pass draws these sheets as they are.
+	HALO_H3_FX_FLOAT_ADD=0, HALO_H3_FX_LINEAR=0: tests, another tag set) */
+	h3fx_float_add = h3fx_knob("HALO_H3_FX_FLOAT_ADD");
+	h3fx_linear = h3fx_float_add && h3fx_knob("HALO_H3_FX_LINEAR");
 	h2fx_range_ends = h3fx_knob("HALO_H3_FX_RANGE_ENDS");
 	h3fx.x360 = h3_cache_is_x360(cache);
 	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));

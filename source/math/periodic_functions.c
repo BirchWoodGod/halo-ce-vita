@@ -241,7 +241,7 @@ real periodic_function_evaluate(
 	if (function_type == _periodic_function_one)
 		return 1.0f;
 	/* a function there is none of (a Halo PC map's tag may name one:
-	port/linux/game/ce_functions.c makes the fields it knows valid ones) is
+	port/common/content/game/ce_functions.c makes the fields it knows valid ones) is
 	the first, one, as a zeroed field is: never a table past the last */
 	if (function_type < 0 || function_type >= NUMBER_OF_PERIODIC_FUNCTIONS)
 		return 1.0f;

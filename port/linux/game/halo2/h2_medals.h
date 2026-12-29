@@ -31,6 +31,8 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 level's: category as it is) */
 struct damage_data;
 short h2_medals_damage_marks(long unit_index, struct damage_data const *damage, short category);
+/* (title_results_game.c) whether the player carried a flag at the last tick */
+boolean h2_medals_carrying(long player_index);
 /* (game_engine_ctf.c) a flag taken from its stand or returned */
 void h2_medals_flag_grabbed(long player_index);
 void h2_medals_flag_returned(long player_index);

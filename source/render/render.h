@@ -28,7 +28,7 @@ enum
 	135892 before any instance, about 361000 with them -: three times the room in a build with the modes
 	(HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD) */
 #ifdef HALO_HALO2
-	MAXIMUM_SURFACES_PER_STRUCTURE = 0x60000,
+	MAXIMUM_SURFACES_PER_STRUCTURE = HALO_PORT_H3_SURFACES_PER_STRUCTURE,
 #else
 	MAXIMUM_SURFACES_PER_STRUCTURE = 0x20000,
 #endif
@@ -44,6 +44,18 @@ enum
 	MAXIMUM_LENS_FLARES_PER_LIGHT = 8,
 	MAXIMUM_QUEUED_LENS_FLARES = 8,
 };
+
+/* port: a frame's count of level surfaces: a short, as the original's, but a long in a build that holds more than a
+short counts (halo_port_capacity.h: the builds with the Halo 2 and Halo 3 modes). There only a Halo 3 level draws
+past 32767; a Halo 1 or Halo 2 game stops at 32767 as in a build without the modes */
+#if HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES > 32767
+typedef long rendered_surface_count;
+#define RENDERED_ENVIRONMENT_SURFACES_LIMIT() \
+	(HALO2_MODE() && h3_level_direct_loaded() ? MAXIMUM_RENDERED_ENVIRONMENT_SURFACES : 32767)
+#else
+typedef short rendered_surface_count;
+#define RENDERED_ENVIRONMENT_SURFACES_LIMIT() MAXIMUM_RENDERED_ENVIRONMENT_SURFACES
+#endif
 
 /* ---------- macros */
 
@@ -115,7 +127,7 @@ struct render_globals
 	long: 16 KB of the console's image, not 512 */
 	unsigned long environment_surface_flags[BIT_VECTOR_SIZE_IN_LONGS(MAXIMUM_SURFACES_PER_STRUCTURE)];
 #endif
-	short environment_surface_count;
+	rendered_surface_count environment_surface_count;
 	long environment_surface_indices[MAXIMUM_RENDERED_ENVIRONMENT_SURFACES];
 };
 

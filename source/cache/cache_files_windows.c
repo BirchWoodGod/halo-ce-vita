@@ -191,7 +191,7 @@ symbols in this file:
 #ifdef HALO_CUSTOM_EDITION
 #include "main/console.h"
 #endif
-/* port: the map families' names and files (port/linux/game/map_families.c):
+/* port: the map families' names and files (port/common/content/game/map_families.c):
 a pack's Xbox maps, <file>@<pack>, are read from maps_<pack> */
 #include "halo_map_families.h"
 #include "halo_join_reasons.h"
@@ -457,12 +457,12 @@ static short cached_map_files_find_map(
 
 static struct cache_file_runtime_globals cache_file_globals;
 
-#if defined(HALO_ARK) || defined(HALO_HALO2)
-#include "ark_direct.h" /* port: Halo 2 mode's or Project Ark's levels made as they load */
+#if defined(HALO_HALO2)
+#include "ark_direct.h" /* port: Halo 2 mode's levels made as they load */
 #endif
 #ifdef ARK_DIRECT_LEVELS
 /* port: a Project Ark level (Halo 3's) is made in memory as it loads, from
-the player's own map read in place (port/linux/game/ark_mode.c): its slot holds the
+the player's own map read in place (port/linux/game/halo2_mode.c): its slot holds the
 header the mode made, and no file of it - nothing is copied into the slot's
 cache file, nor read from it. Its reads are the mode's (the level's virtual
 file); its tags are made into the tag cache (cache_files.c) */
@@ -487,14 +487,14 @@ static void direct_slot_release(
 Edition maps (version 609), played as <name>@ce, HaloMD's (Halo PC
 retail's version 7), played as <name>@md, and Halo PC retail's own maps
 (version 7), played as <name>@pc, each found in its family's folders
-(port/linux/game/map_families.c). Such a map is read where it is, not
+(port/common/content/game/map_families.c). Such a map is read where it is, not
 copied into one of the Xbox's cache slots and decompressed (it is not
 compressed): it has a slot of its own, after theirs, which every read goes
 through as theirs do (cache_files.c loads its tags into its own tag cache,
 platform.h) */
 #include "halo_map_families.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
-#include "opensauce_maps.h" /* port: port/linux/game/opensauce_maps.c */
+#include "opensauce_maps.h" /* port: port/common/modes/opensauce/game/opensauce_maps.c */
 #ifdef HALO_CONSOLE_LOAD_TIMING
 #include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
 #endif
@@ -514,7 +514,7 @@ ce_map_cache_version to that map's while it reads it, then back to this
 while the map loaded is still the one in use */
 static long ce_loaded_map_version;
 /* each request's file, if not the map's: a Custom Edition map's resource
-map, for its indexed tags' pixels and samples (port/linux/game/ce_resources.c) */
+map, for its indexed tags' pixels and samples (port/common/content/game/ce_resources.c) */
 static HANDLE ce_request_files[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
 /* (a decoded sound's read, told when it finishes: ce_resources.c) */
 static long ce_request_sound_reads[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
@@ -526,10 +526,10 @@ boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long t
 boolean ce_map_check_stale(void);
 long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
 	unsigned long file_size);
-/* the map open's checksum as Halo PC computes it (port/linux/game/ce_map_checks.c) */
+/* the map open's checksum as Halo PC computes it (port/common/content/game/ce_map_checks.c) */
 boolean ce_map_checked_crc32(unsigned long *crc);
 void ce_map_checked_crc32_forget(void);
-/* the version of the map checked or loaded (port/linux/game/ce_resources.c) */
+/* the version of the map checked or loaded (port/common/content/game/ce_resources.c) */
 extern long ce_map_cache_version;
 
 /* ce_map_cache_version once a check is over: the loaded map's while one is
@@ -596,7 +596,7 @@ static boolean ce_map_open(
 	ce_map_refused_open = FALSE;
 #endif
 	/* (the map open, unless a load found it changed since it was checked:
-	then it is opened and checked again, port/linux/game/ce_map_checks.c) */
+	then it is opened and checked again, port/common/content/game/ce_map_checks.c) */
 	if (ce_map_file.file && !_stricmp(ce_map_name, map_name) && !ce_map_check_stale() &&
 		opensauce_maps_header_online_allows(map_name, &ce_map_file.header))
 	{
@@ -706,7 +706,7 @@ static boolean ce_map_open(
 			"The %s map %.63s can't be played: it isn't a map this game can read.", map_family_kind(family), file_name);
 	}
 	/* every offset, count and size in it that the port reads checked, before
-	it has a slot (port/linux/game/ce_map_checks.c). A 64 MB console checks it
+	it has a slot (port/common/content/game/ce_map_checks.c). A 64 MB console checks it
 	as it loads instead (ce_map_check_deferred): its tag cache is the Xbox's,
 	which the menus' map is in until then */
 	else if ((ce_map_cache_version = header.version,
@@ -798,7 +798,7 @@ boolean ce_map_check_deferred(
 #endif
 
 /* the map open in that slot, or NULL: its own sounds' samples are read
-from it as its tags load (port/linux/game/ce_resources.c) */
+from it as its tags load (port/common/content/game/ce_resources.c) */
 HANDLE cache_files_ce_map_file(
 	void)
 {
@@ -810,7 +810,7 @@ HANDLE cache_files_ce_map_file(
 /* port: whether a Custom Edition, HaloMD or Halo PC map (<name>@ce, ...) is
 there and not refused, opened as loading it would (ce_map_open); TRUE for
 any other map. The dedicated server asks before it plays one: a map refused
-as it loads stops on the damaged disc error (port/linux/host/dedicated.c) */
+as it loads stops on the damaged disc error (port/common/server/host/dedicated.c) */
 boolean cache_files_map_can_open(
 	const char *map_name)
 {
@@ -1653,7 +1653,7 @@ short cache_file_read(
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's AI characters' pixels and samples, kept from the
-	campaign map they came from (port/linux/game/forge_ai_tags.c), served at
+	campaign map they came from (port/common/modes/forge/game/forge_ai_tags.c), served at
 	once as an MCC map's are */
 	{
 		extern boolean forge_ai_tags_read(long tag_index, long offset, long size, void *buffer, boolean *read);
@@ -2336,7 +2336,7 @@ static void cache_file_get_map_path(
 	}
 #ifdef ARK_DIRECT_LEVELS
 	/* (Project Ark: a map of the game it plays, prepared to be made as it
-	loads: port/linux/game/ark_mode.c) */
+	loads: port/linux/game/halo2_mode.c) */
 	else
 		ark_direct_map_path(map_name, path, MAXIMUM_MAP_PATH_LENGTH);
 #endif

@@ -1,7 +1,7 @@
 /*
 LOBBY_LAYOUT.H
 
-The game lobby's layout (port/linux/game/lobby_screen.c), in the menus'
+The game lobby's layout (port/common/ui/game/lobby_screen.c), in the menus'
 640x480 units: where the band, the player list (one column, or a team's
 on each side when the players don't fit one), the map card, the facts and
 the menu go for a screen of a given width (640 at 4:3, wider for the

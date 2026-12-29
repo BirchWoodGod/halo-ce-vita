@@ -391,6 +391,380 @@ char const *network_rules_modes_unplayed(unsigned needed)
 	return unplayed ? network_rules_modes_name(unplayed) : NULL;
 }
 
+/* ---------- the game modes' rules: Gun Game */
+
+int network_rules_gun_game_list(unsigned has, int order, uint8_t *list)
+{
+	int length = 0;
+	int index;
+
+	for (index = 0; index < NETWORK_RULES_GUN_GAME_WEAPONS; index++)
+	{
+		int weapon = order == NETWORK_RULES_WEAPON_ORDER_WEAKEST ? NETWORK_RULES_GUN_GAME_WEAPONS - 1 - index : index;
+
+		if (has & (1u << weapon))
+			list[length++] = (uint8_t)weapon;
+	}
+	return length;
+}
+
+void network_rules_gun_game_shuffle(uint8_t *list, int length, unsigned (*random)(void *context, unsigned count),
+	void *context)
+{
+	int index;
+
+	for (index = length - 1; index > 0; index--)
+	{
+		unsigned other = random(context, (unsigned)index + 1);
+		uint8_t kept;
+
+		if (other > (unsigned)index)
+			other = (unsigned)index;
+		kept = list[index];
+		list[index] = list[other];
+		list[other] = kept;
+	}
+}
+
+int network_rules_gun_game_level(long score, int length)
+{
+	if (length <= 0 || score < 0)
+		return 0;
+	return score >= length ? length - 1 : (int)score;
+}
+
+int network_rules_gun_game_spent(int holds_rounds, int rounds_loaded, int rounds_carried, float battery_used,
+	long age_ticks, int ticks_per_second)
+{
+	if (holds_rounds)
+		return rounds_loaded <= 0 && rounds_carried <= 0;
+	return battery_used >= 1.0f && age_ticks >= ticks_per_second;
+}
+
+long network_rules_gun_game_death_score(long score, int melee, int friendly_fire, int suicide, int demotes)
+{
+	if (melee && !friendly_fire && !suicide && demotes && score > 0)
+		score--;
+	return score < 0 ? 0 : score;
+}
+
+
+/* ---------- Infection */
+
+static uint32_t infection_u32(uint8_t const *bytes)
+{
+	return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
+static void infection_put_u32(uint8_t *bytes, uint32_t value)
+{
+	bytes[0] = (uint8_t)value;
+	bytes[1] = (uint8_t)(value >> 8);
+	bytes[2] = (uint8_t)(value >> 16);
+	bytes[3] = (uint8_t)(value >> 24);
+}
+
+uint32_t network_rules_infection_identity(uint8_t const *name, unsigned machine, unsigned controller,
+	unsigned list_index)
+{
+	uint32_t hash = 2166136261u;
+	int index;
+
+	for (index = 0; index < NETWORK_RULES_INFECTION_NAME_UNITS; index++)
+	{
+		hash ^= (uint32_t)name[index * 2] | (uint32_t)name[index * 2 + 1] << 8;
+		hash *= 16777619u;
+	}
+	hash = (hash ^ (machine & 0xFF)) * 16777619u;
+	hash = (hash ^ (controller & 0xFF)) * 16777619u;
+	hash = (hash ^ (list_index & 0xFF)) * 16777619u;
+	return hash ? hash : 1;
+}
+
+void network_rules_infection_write(struct network_rules_infection_state const *state, uint8_t *bytes)
+{
+	int slot;
+
+	memset(bytes, 0, NETWORK_RULES_INFECTION_STATE_SIZE);
+	infection_put_u32(bytes + 0x00, (uint32_t)state->game);
+	infection_put_u32(bytes + 0x04, (uint32_t)state->revision);
+	infection_put_u32(bytes + 0x08, (uint32_t)state->phase);
+	infection_put_u32(bytes + 0x0C, (uint32_t)state->phase_tick);
+	infection_put_u32(bytes + 0x10, (uint32_t)state->winner);
+	for (slot = 0; slot < NETWORK_RULES_INFECTION_SLOTS; slot++)
+	{
+		uint8_t *entry = bytes + NETWORK_RULES_INFECTION_HEADER_SIZE + slot * NETWORK_RULES_INFECTION_ENTRY_SIZE;
+
+		infection_put_u32(entry + 0, state->entries[slot].identity);
+		infection_put_u32(entry + 4, (uint32_t)state->entries[slot].score);
+		entry[8] = state->entries[slot].role;
+	}
+}
+
+int network_rules_infection_read(uint8_t const *bytes, size_t size, int32_t game, int first, int32_t last_revision,
+	struct network_rules_infection_state *state)
+{
+	struct network_rules_infection_state read;
+	int slot;
+
+	if (!bytes || size != NETWORK_RULES_INFECTION_STATE_SIZE)
+		return 0;
+	read.game = (int32_t)infection_u32(bytes + 0x00);
+	read.revision = (int32_t)infection_u32(bytes + 0x04);
+	read.phase = (int32_t)infection_u32(bytes + 0x08);
+	read.phase_tick = (int32_t)infection_u32(bytes + 0x0C);
+	read.winner = (int32_t)infection_u32(bytes + 0x10);
+	if (read.game != game || read.revision < 0 || (!first && read.revision < last_revision))
+		return 0;
+	if (read.phase < 0 || read.phase >= NETWORK_RULES_INFECTION_PHASES || read.phase_tick < 0)
+		return 0;
+	if (read.winner < NETWORK_RULES_INFECTION_NO_WINNER || read.winner > 1 ||
+		(read.winner != NETWORK_RULES_INFECTION_NO_WINNER && read.phase != NETWORK_RULES_INFECTION_FINISHED))
+	{
+		return 0;
+	}
+	for (slot = 0; slot < NETWORK_RULES_INFECTION_SLOTS; slot++)
+	{
+		uint8_t const *entry = bytes + NETWORK_RULES_INFECTION_HEADER_SIZE + slot * NETWORK_RULES_INFECTION_ENTRY_SIZE;
+
+		read.entries[slot].identity = infection_u32(entry + 0);
+		read.entries[slot].score = (int32_t)infection_u32(entry + 4);
+		read.entries[slot].role = entry[8];
+		if (read.entries[slot].score < 0 || read.entries[slot].score > NETWORK_RULES_INFECTION_MAXIMUM_SCORE ||
+			read.entries[slot].role >= NETWORK_RULES_INFECTION_ROLES || entry[9] || entry[10] || entry[11] ||
+			(read.entries[slot].role && !read.entries[slot].identity))
+		{
+			return 0;
+		}
+	}
+	*state = read;
+	return 1;
+}
+
+struct network_rules_infection_entry const *network_rules_infection_entry_of(
+	struct network_rules_infection_state const *state, int slot, uint32_t identity)
+{
+	if (slot < 0 || slot >= NETWORK_RULES_INFECTION_SLOTS || !identity || state->entries[slot].identity != identity)
+		return NULL;
+	return &state->entries[slot];
+}
+
+long network_rules_infection_team_score(struct network_rules_infection_state const *state, int role)
+{
+	long score = 0;
+	int slot;
+
+	for (slot = 0; slot < NETWORK_RULES_INFECTION_SLOTS; slot++)
+	{
+		if (state->entries[slot].role == role)
+			score += state->entries[slot].score;
+	}
+	return score;
+}
+
+int network_rules_infection_role_team(int role)
+{
+	return role == NETWORK_RULES_INFECTION_HUMAN ? 0 : role == NETWORK_RULES_INFECTION_ZOMBIE ? 1 : -1;
+}
+
+long network_rules_infection_ticks_left(struct network_rules_infection_state const *state, long limit_ticks,
+	long tick)
+{
+	long left = limit_ticks;
+
+	if (limit_ticks <= 0)
+		return 0;
+	if (state->phase >= NETWORK_RULES_INFECTION_ACTIVE && tick > state->phase_tick)
+		left = limit_ticks - (tick - state->phase_tick);
+	return left < 0 ? 0 : left;
+}
+
+int network_rules_infection_blow_strikes_rider(struct network_rules_infection_blow const *blow)
+{
+	return blow->phase == NETWORK_RULES_INFECTION_ACTIVE && blow->striker_role == NETWORK_RULES_INFECTION_ZOMBIE &&
+		blow->striker_holds_skull && blow->rider_role == NETWORK_RULES_INFECTION_HUMAN && blow->rider_alive &&
+		blow->rider_in_vehicle_seat && !blow->seat_hidden;
+}
+
+/* (every change of the state is a revision) */
+static void infection_changed(struct network_rules_infection_round *round)
+{
+	if (round->state.revision < 0x7FFFFFFF)
+		round->state.revision++;
+}
+
+static void infection_phase(struct network_rules_infection_round *round, int phase, long tick)
+{
+	round->state.phase = phase;
+	round->state.phase_tick = (int32_t)(tick < 0 ? 0 : tick);
+	infection_changed(round);
+}
+
+static int infection_count(struct network_rules_infection_round const *round, int role)
+{
+	int count = 0;
+	int slot;
+
+	for (slot = 0; slot < NETWORK_RULES_INFECTION_SLOTS; slot++)
+		count += round->state.entries[slot].role == role;
+	return count;
+}
+
+static void infection_over(struct network_rules_infection_round *round, int winner, long tick)
+{
+	round->state.winner = winner;
+	infection_phase(round, NETWORK_RULES_INFECTION_FINISHED, tick);
+}
+
+void network_rules_infection_round_new(struct network_rules_infection_round *round, int32_t game, int first_zombies,
+	int countdown_seconds, long limit_ticks, int ticks_per_second, long tick)
+{
+	memset(round, 0, sizeof(*round));
+	round->state.game = game;
+	round->state.winner = NETWORK_RULES_INFECTION_NO_WINNER;
+	round->state.phase = NETWORK_RULES_INFECTION_WAITING;
+	round->state.phase_tick = (int32_t)(tick < 0 ? 0 : tick);
+	round->first_zombies = first_zombies < 1 ? 1 : first_zombies;
+	round->countdown_ticks = (long)(countdown_seconds < 0 ? 0 : countdown_seconds) * ticks_per_second;
+	round->limit_ticks = limit_ticks < 0 ? 0 : limit_ticks;
+}
+
+void network_rules_infection_round_joined(struct network_rules_infection_round *round, int slot, uint32_t identity)
+{
+	struct network_rules_infection_entry *entry;
+
+	if (slot < 0 || slot >= NETWORK_RULES_INFECTION_SLOTS)
+		return;
+	entry = &round->state.entries[slot];
+	entry->identity = identity ? identity : 1;
+	entry->score = 0;
+	entry->role = round->state.phase >= NETWORK_RULES_INFECTION_ACTIVE ? NETWORK_RULES_INFECTION_ZOMBIE :
+		NETWORK_RULES_INFECTION_HUMAN;
+	infection_changed(round);
+}
+
+void network_rules_infection_round_left(struct network_rules_infection_round *round, int slot)
+{
+	if (slot < 0 || slot >= NETWORK_RULES_INFECTION_SLOTS || !round->state.entries[slot].role)
+		return;
+	memset(&round->state.entries[slot], 0, sizeof(round->state.entries[slot]));
+	infection_changed(round);
+}
+
+int network_rules_infection_round_killed(struct network_rules_infection_round *round, int dead_slot,
+	int killer_slot)
+{
+	struct network_rules_infection_entry *dead, *killer = NULL;
+	int turned = 0;
+
+	if (round->state.phase != NETWORK_RULES_INFECTION_ACTIVE || dead_slot < 0 ||
+		dead_slot >= NETWORK_RULES_INFECTION_SLOTS)
+	{
+		return 0;
+	}
+	dead = &round->state.entries[dead_slot];
+	if (!dead->role)
+		return 0;
+	if (killer_slot >= 0 && killer_slot < NETWORK_RULES_INFECTION_SLOTS && killer_slot != dead_slot &&
+		round->state.entries[killer_slot].role)
+	{
+		killer = &round->state.entries[killer_slot];
+	}
+	if (killer && killer->role != dead->role)
+	{
+		if (killer->score < NETWORK_RULES_INFECTION_MAXIMUM_SCORE)
+			killer->score++;
+		infection_changed(round);
+	}
+	/* (a human's death by anything but another human) */
+	if (dead->role == NETWORK_RULES_INFECTION_HUMAN && (!killer || killer->role == NETWORK_RULES_INFECTION_ZOMBIE))
+	{
+		dead->role = NETWORK_RULES_INFECTION_ZOMBIE;
+		infection_changed(round);
+		turned = 1;
+	}
+	return turned;
+}
+
+void network_rules_infection_round_abandon(struct network_rules_infection_round *round, long tick)
+{
+	if (round->state.phase != NETWORK_RULES_INFECTION_FINISHED)
+		infection_over(round, NETWORK_RULES_INFECTION_NO_WINNER, tick);
+}
+
+int network_rules_infection_round_tick(struct network_rules_infection_round *round, long tick,
+	uint8_t const *alive, int has_ball, unsigned (*random)(void *context, unsigned count), void *context,
+	uint8_t *picked, int *picked_count)
+{
+	uint8_t living[NETWORK_RULES_INFECTION_SLOTS];
+	int living_count = 0;
+	int slot;
+
+	*picked_count = 0;
+	for (slot = 0; slot < NETWORK_RULES_INFECTION_SLOTS; slot++)
+	{
+		if (alive[slot] && round->state.entries[slot].role)
+			living[living_count++] = (uint8_t)slot;
+	}
+	switch (round->state.phase)
+	{
+	case NETWORK_RULES_INFECTION_WAITING:
+		if (living_count < 2)
+			break;
+		infection_phase(round, NETWORK_RULES_INFECTION_COUNTDOWN, tick);
+		return NETWORK_RULES_INFECTION_COUNTING;
+	case NETWORK_RULES_INFECTION_COUNTDOWN:
+		if (tick - round->state.phase_tick < round->countdown_ticks)
+			break;
+		/* (the players it counted down for are gone or dead: wait again) */
+		if (living_count < 2)
+		{
+			infection_phase(round, NETWORK_RULES_INFECTION_WAITING, tick);
+			break;
+		}
+		if (!has_ball)
+		{
+			infection_over(round, NETWORK_RULES_INFECTION_NO_WINNER, tick);
+			return NETWORK_RULES_INFECTION_OVER;
+		}
+		{
+			int count = living_count - 1 < round->first_zombies ? living_count - 1 : round->first_zombies;
+
+			if (count > 16)
+				count = 16;
+			while (*picked_count < count)
+			{
+				unsigned choice = random(context, (unsigned)living_count);
+
+				if (choice >= (unsigned)living_count)
+					choice = (unsigned)living_count - 1;
+				picked[(*picked_count)++] = living[choice];
+				round->state.entries[living[choice]].role = NETWORK_RULES_INFECTION_ZOMBIE;
+				living[choice] = living[--living_count];
+			}
+		}
+		infection_phase(round, NETWORK_RULES_INFECTION_ACTIVE, tick);
+		return NETWORK_RULES_INFECTION_PICKED;
+	case NETWORK_RULES_INFECTION_ACTIVE:
+		{
+			int humans = infection_count(round, NETWORK_RULES_INFECTION_HUMAN);
+			int zombies = infection_count(round, NETWORK_RULES_INFECTION_ZOMBIE);
+
+			/* (the last human turned beats the clock on the same tick) */
+			if (!humans && !zombies)
+				infection_over(round, NETWORK_RULES_INFECTION_NO_WINNER, tick);
+			else if (!humans)
+				infection_over(round, 1, tick);
+			else if (!zombies || (round->limit_ticks > 0 && tick - round->state.phase_tick >= round->limit_ticks))
+				infection_over(round, 0, tick);
+			else
+				break;
+			return NETWORK_RULES_INFECTION_OVER;
+		}
+	}
+	return NETWORK_RULES_INFECTION_NOTHING;
+}
+
 char const *network_rules_kind_name(int kind, int engine, int short_form)
 {
 	static char const *const modes[][2] = {
@@ -499,6 +873,16 @@ int network_rules_shield_effects_read(uint8_t const *message, int size, int from
 		return 0;
 	*effects = (int)content_u16le(message + 8);
 	return 1;
+}
+
+void network_rules_shield_look_write(uint8_t *message, int allowed, int32_t game_time)
+{
+	put16(message, (NETWORK_RULES_SHIELD_LOOK_SIZE << 4) | (NETWORK_RULES_MESSAGE_TYPE_DATA << 2));
+	message[2] = NETWORK_RULES_SHIELD_LOOK_KIND;
+	message[3] = 1;
+	put32(message + 4, (uint32_t)game_time);
+	put16(message + 8, allowed ? 1u : 0u);
+	put16(message + 10, 0);
 }
 
 int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed)
@@ -1248,6 +1632,11 @@ int network_rules_snapshot_due(int never_sent, int again_due, int players_change
 	return never_sent || again_due || players_changed || sent_epoch != epoch;
 }
 
+int network_rules_client_keeps_object(int revives, int unit, int dead_here, int dead_on_host)
+{
+	return !(revives && unit && dead_here && !dead_on_host);
+}
+
 int network_rules_host_takes(uint32_t epoch, uint32_t host_epoch, int kind, int size, int count, int from_stream,
 	int in_batch)
 {
@@ -1547,4 +1936,40 @@ int network_rules_unit_part_bytes(struct network_rules_layout const *layout, uns
 float network_rules_rider_ejection_up(struct network_rules_layout const *layout)
 {
 	return (float)layout->rider_ejection_up / 1000.0f;
+}
+
+void network_rules_guest_name(uint16_t *name, int size, int guest)
+{
+	int length = 0, room;
+
+	if (!name || guest < 1 || guest > 9 || size < 5)
+		return;
+	while (length < size - 1 && name[length])
+		length++;
+	/* (" [n]": four letters, then the 0) */
+	room = size - 1 - 4;
+	if (length > room)
+		length = room;
+	while (length > 0 && name[length - 1] == ' ')
+		length--;
+	name[length++] = ' ';
+	name[length++] = '[';
+	name[length++] = (uint16_t)('0' + guest);
+	name[length++] = ']';
+	name[length] = 0;
+}
+
+int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_loaded, uint32_t timeout, uint32_t grace)
+{
+	if (since_loaded < grace && grace > timeout)
+		return silence > grace;
+	return silence > timeout;
+}
+
+int network_rules_first_frames_timed_out(uint32_t silence, uint32_t since_loaded, int first_frames_over,
+	uint32_t timeout, uint32_t grace, uint32_t limit, uint32_t window)
+{
+	if (!first_frames_over && since_loaded < window && limit > grace)
+		return silence > limit;
+	return network_rules_loaded_machine_timed_out(silence, since_loaded, timeout, grace);
 }

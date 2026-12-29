@@ -1,4 +1,4 @@
-"""Runs the disc image reader (port/linux/src/xiso.c) on small Xbox disc
+"""Runs the disc image reader (port/common/content/host/xiso.c) on small Xbox disc
 images made here (XDVDFS, at each place a disc puts its game partition:
 an xiso's 0, the original Xbox's XGD1, the Xbox 360's XGD2 and XGD3), through
 port/linux/tests/xiso_tool.c: Halo's import as it was, Halo 2's and Halo 3's
@@ -23,7 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "port" / "linux" / "src"
-SOURCES = [SRC / "xiso.c", SRC / "posix_files.c", ROOT / "port" / "linux" / "tests" / "xiso_tool.c"]
+SOURCES = [ROOT / "port" / "common" / "content" / "host" / "xiso.c", SRC / "posix_files.c", ROOT / "port" / "linux" / "tests" / "xiso_tool.c"]
 
 SECTOR = 2048
 XGD1, XGD2, XGD3 = 0x18300000, 0x0FD90000, 0x02080000

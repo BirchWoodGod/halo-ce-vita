@@ -1,7 +1,7 @@
 /*
 RAGDOLLS_PROPS.H
 
-Physics props (ragdolls_props.c; graphics.h2_physics, HALO_H2_PHYSICS): a
+Physics props (ragdolls_props.c; halo2.physics, HALO_H2_PHYSICS): a
 Halo 2 level's loose objects - its crates (Halo 2's 'bloc' objects: drums,
 tires, pallets, packing crates, the dumpster, concrete chunks, fusion
 coils) - move as rigid bodies, knocked by explosions, shots, players and

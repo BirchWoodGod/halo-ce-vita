@@ -148,6 +148,44 @@ final class Halo2Files {
         return modes;
     }
 
+    /**
+     * the folders the game makes Halo 2's and Halo 3's kit from, in its order
+     * (halo2_files.c's halo2_files_kit_source: d:\maps, d:\maps_ce and
+     * d:\mcc\halo1\maps), each by its name now and the one before 0.9.3
+     */
+    private static final String[] KIT_FOLDERS = { "assets_halo/maps", "maps", "assets_halo/ce", "maps_ce",
+        "mcc/halo1/maps" };
+
+    /** the map the kit is made of (halo2_files.h's HALO2_FILES_KIT_MAP) */
+    static final String KIT_MAP = "bloodgulch.map";
+
+    /**
+     * whether the data folder has Halo's bloodgulch.map where the game makes
+     * Halo 2's and Halo 3's kit from it. Without it their modes can't load
+     * their main menu, so the launcher says so rather than start them
+     */
+    static boolean kitMapPresent(File dataRoot) {
+        for (String path : KIT_FOLDERS) {
+            String[] names = new File(dataRoot, path).list();
+            if (names == null)
+                continue;
+            for (String name : names) {
+                if (name.equalsIgnoreCase(KIT_MAP) && new File(new File(dataRoot, path), name).isFile())
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /** whether a --mode id is one of Halo 2's or Halo 3's sets (modes) */
+    static boolean isMode(String id) {
+        for (int kind : KINDS) {
+            if (modeId(kind).equals(id))
+                return true;
+        }
+        return false;
+    }
+
     /** whether the game never reads a file of a set's folder: left out of an import */
     static boolean unused(String name) {
         return name.equalsIgnoreCase("sounds_remastered.dat");

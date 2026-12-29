@@ -91,6 +91,11 @@ struct service_record_game
 };
 
 void service_record_clear(struct service_record *record);
+/* the record's file in a profile's folder for a title (its report key,
+titles.h: "halo2", "halo3"; NULL or "" for Halo 1, whose file is
+SERVICE_RECORD_FILE_NAME as ever), into name (size bytes): each title keeps
+its own record, so no title's games are counted in another's */
+void service_record_file_name(char const *title, char *name, int size);
 /* a game added to the record */
 void service_record_add_game(struct service_record *record, struct service_record_game const *game);
 

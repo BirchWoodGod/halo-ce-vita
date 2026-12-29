@@ -283,6 +283,17 @@ long player_models_first_profile(void)
 	if (held && held_changes == changes)
 		return held_index;
 	profile_index = player_ui_get_player1_last_used_profile_index();
+	/* (a game started with no profile in use - a test's, a host's straight
+	from the command line - has the engine's memory of the last one cleared
+	as the map loads (player_ui_remember_player1_profile with none in use):
+	the folder the save keeps for it, then) */
+	if (profile_index == NONE)
+	{
+		char directory[0x100] = { 0 };
+
+		if (saved_game_file_retrieve_player1_last_used_profile_directory(directory) && directory[0])
+			profile_index = saved_game_file_find_profile_index_for_directory_path(directory, _saved_game_file_type_player_profile);
+	}
 	/* (none chosen yet, and the memory card holds one profile: that one) */
 	if (profile_index == NONE)
 	{
@@ -424,9 +435,9 @@ boolean player_models_enabled(
 		if (setting && *setting)
 			enabled = strcmp(setting, "0") && _stricmp(setting, "false");
 		else
-			enabled = config_boolean("menus.player_models") ? 1 : 0;
-		platform_log("player models: %s", enabled ? "on (menus.player_models, HALO_PLAYER_MODELS)" :
-			"off (1.1.1: every player the Spartan; menus.player_models or HALO_PLAYER_MODELS=1 turns them on)");
+			enabled = config_boolean("halo2.player_models") ? 1 : 0;
+		platform_log("player models: %s", enabled ? "on (halo2.player_models, HALO_PLAYER_MODELS)" :
+			"off (1.1.1: every player the Spartan; halo2.player_models or HALO_PLAYER_MODELS=1 turns them on)");
 	}
 	return enabled ? TRUE : FALSE;
 }
@@ -806,7 +817,7 @@ boolean player_models_command(
 		return player_looks_command(arguments + 5 + (arguments[5] == ' ' ? 1 : 0));
 	if (!player_models_enabled() && (!strcmp(word, "scan") || !strcmp(word, "list") || !strcmp(word, "choose")))
 	{
-		platform_log("player models: off (menus.player_models, HALO_PLAYER_MODELS=1)");
+		platform_log("player models: off (halo2.player_models or HALO_PLAYER_MODELS=1 turns them on)");
 		return TRUE;
 	}
 	if (!strcmp(word, "scan"))

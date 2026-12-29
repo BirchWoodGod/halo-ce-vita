@@ -50,6 +50,17 @@ in Halo 2's campaign: this engine's won map, as before */
 boolean h2_progress_campaign_won(
 	char const *map_name);
 
+/* a network co-op level won on its host (main.c): marked won, and every
+machine sent on to the next level (h2_progress_coop_next_due starts it from
+Halo 2's main menu); FALSE for a map not in Halo 2's campaign */
+boolean h2_progress_coop_won(
+	char const *map_name);
+
+/* (each frame) a won co-op level's next level started on its host, once
+it is back on Halo 2's main menu */
+void h2_progress_coop_next_tick(
+	void);
+
 /* a level begun from the menu's New Campaign or Select Level: the saved
 game is let go (Halo 2 warns that the saved progress is lost) */
 void h2_progress_level_begun(

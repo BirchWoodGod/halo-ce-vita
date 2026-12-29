@@ -876,15 +876,38 @@ static long long file_resume(const char *path, const struct sc_manifest *manifes
 	return ok ? kept : -1;
 }
 
-static int file_write_at(const char *path, unsigned long long offset, const void *data, size_t length)
+/* whether the last write failed because the disk (or the player's quota) is full */
+static int disk_full_error(int error)
+{
+#ifdef EDQUOT
+	if (error == EDQUOT)
+		return 1;
+#endif
+	return error == ENOSPC;
+}
+
+/* the chunk written into its file; 0 when it couldn't be, *full then set
+when the disk filled up (a file made at its size is sparse on most file
+systems, so the room checked at the start can still run out) */
+static int file_write_at(const char *path, unsigned long long offset, const void *data, size_t length, int *full)
 {
 	FILE *handle = fopen(path, "r+b");
-	int ok;
+	int ok, error = 0;
 
+	*full = 0;
 	if (!handle)
 		return 0;
+	errno = 0;
 	ok = file_seek(handle, offset) && fwrite(data, 1, length, handle) == length;
-	ok &= fclose(handle) == 0;
+	if (!ok)
+		error = errno;
+	if (fclose(handle) != 0)
+	{
+		if (ok)
+			error = errno;
+		ok = 0;
+	}
+	*full = !ok && disk_full_error(error);
 	return ok;
 }
 
@@ -1093,7 +1116,7 @@ static void *fetch_thread(void *context)
 		const struct sc_chunk *chunk;
 		const struct sc_file *file;
 		char path[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64], request[128], hex[41], error[192], why[128];
-		int index, attempt, done = 0, last_status = 0, at, retrying = 0;
+		int index, attempt, done = 0, last_status = 0, at, retrying = 0, full = 0;
 
 		pthread_mutex_lock(&download->lock);
 		index = download->failed ? -1 : download->next_chunk < download->manifest.chunk_count ?
@@ -1197,9 +1220,11 @@ static void *fetch_thread(void *context)
 		}
 		/* (inside its file, as the manifest was checked for: never past it) */
 		if (chunk->offset > file->size || chunk->size > file->size - chunk->offset ||
-			!file_path(download, file, path, sizeof(path)) || !file_write_at(path, chunk->offset, plain, chunk->size))
+			!file_path(download, file, path, sizeof(path)) ||
+			!file_write_at(path, chunk->offset, plain, chunk->size, &full))
 		{
-			download_fail(download, STEAM_CONTENT_FAILED, "a file could not be written");
+			download_fail(download, full ? STEAM_CONTENT_DISK_FULL : STEAM_CONTENT_FAILED,
+				full ? "the disk filled up" : "a file could not be written");
 			break;
 		}
 		pthread_mutex_lock(&download->lock);

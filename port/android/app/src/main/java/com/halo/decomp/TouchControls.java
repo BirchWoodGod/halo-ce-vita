@@ -38,7 +38,7 @@ import android.widget.Toast;
  * through port/android/host/host_touch.c, as port 0's controller.
  *
  * It shows only in a game, never over the menus or a cinematic (which take
- * taps themselves, port/linux/src/touch_input.c), and with
+ * taps themselves, port/common/input/host/touch_input.c), and with
  * input.touch_controls = "auto" only on a touchscreen while no controller
  * is connected. While hidden it lets every finger through to the game.
  *
@@ -153,7 +153,7 @@ public final class TouchControls extends View implements SensorEventListener, In
     private static native void nativeState(int lx, int ly, int rx, int ry,
                                           int lt, int rt, int buttons);
 
-    /** the game's _touch_scene_* bits (port/linux/src/touch_input.c) */
+    /** the game's _touch_scene_* bits (port/common/input/host/touch_input.c) */
     private static native int nativeScene();
     private static final int SCENE_KNOWN = 1, SCENE_MENUS = 2, SCENE_ON = 4, SCENE_OFF = 8, SCENE_TALK = 16;
     private int scene;

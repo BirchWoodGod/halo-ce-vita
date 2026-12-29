@@ -1548,6 +1548,12 @@ void h2_heap_ledger(char const *what)
 	h2_heap_ledger_detail(what, 0);
 }
 
+/* (halo2_mode.c, a dedicated server's) nothing given back on a windowed console */
+unsigned long h2_heap_trim(void)
+{
+	return 0;
+}
+
 #else
 
 /* the heap's ranges, as Xbox addresses */
@@ -1676,6 +1682,7 @@ void *h2_heap_calloc(size_t count, size_t size)
 	return pointer;
 }
 
+/* (h2_heap.h) a level make's scratch: the heap's own on a computer */
 void *h2_heap_scratch_malloc(size_t size)
 {
 	return h2_heap_malloc(size);
@@ -1757,6 +1764,57 @@ unsigned int h2_heap_address_for(void const *data, size_t size, void **copy)
 	return (unsigned int)((uintptr_t)*copy - (uintptr_t)XBOX_ADDRESS_SPACE_BASE);
 }
 
+
+#ifndef _WIN32
+#include <unistd.h>
+/* (the C library may declare madvise only for _GNU_SOURCE or _BSD_SOURCE;
+MADV_DONTNEED is 4 on Linux, the BSDs and macOS) */
+int madvise(void *address, size_t length, int advice);
+#ifndef MADV_DONTNEED
+#define MADV_DONTNEED 4
+#endif
+
+/* (h2_heap_trim) a free block's pages given back: those wholly inside it past
+its free-list links (its first 16 bytes) and short of the next block's link
+to it (its last 8) - TLSF's own words in a free block */
+static void h2_heap_trim_block(void *pointer, size_t size, int used, void *user)
+{
+	uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE) - 1;
+	uintptr_t start = ((uintptr_t)pointer + 16 + page) & ~page;
+	uintptr_t end = ((uintptr_t)pointer + size - 8) & ~page;
+
+	if (used || size < 64 * 1024 || end <= start)
+		return;
+	if (madvise((void *)start, end - start, MADV_DONTNEED) == 0)
+		*(size_t *)user += end - start;
+}
+
+/* (a dedicated server, after a level loads: h2_map_source_headless) the heap's
+free blocks' memory given back to the system. TLSF keeps what was freed
+resident, so a level's make - a Halo 3 level's peaks past a gigabyte - kept
+its peak for as long as the server ran. A page given back reads as zeros;
+a free block's bytes are nobody's (calloc clears its own). The KB given back */
+unsigned long h2_heap_trim(void)
+{
+	size_t given = 0;
+	int k;
+
+	pthread_mutex_lock(&h2_heap_lock);
+	for (k = 0; h2_heap_tlsf && k < h2_heap_ranges_mapped; k++)
+	{
+		pool_t pool = k ? (pool_t)xbox_pointer(h2_heap_ranges[k].base) : tlsf_get_pool(h2_heap_tlsf);
+
+		tlsf_walk_pool(pool, h2_heap_trim_block, &given);
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	return (unsigned long)(given >> 10);
+}
+#else
+unsigned long h2_heap_trim(void)
+{
+	return 0;
+}
+#endif
 #endif
 
 char *h2_heap_strdup(char const *text)

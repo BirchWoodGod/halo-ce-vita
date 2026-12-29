@@ -1,0 +1,182 @@
+diff --git a/src/joystick/hidapi/SDL_hidapi_steamdeck.c b/src/joystick/hidapi/SDL_hidapi_steamdeck.c
+--- a/src/joystick/hidapi/SDL_hidapi_steamdeck.c
++++ b/src/joystick/hidapi/SDL_hidapi_steamdeck.c
+@@ -79,6 +79,12 @@
+     STEAMDECK_HBUTTON_QAM           = 0x00040000,
+ } SteamDeckButtons;
+ 
++// How often the lizard mode watchdog is fed from its own thread. Feeding it
++// takes three feature reports (about 8 ms over USB); done from the update
++// path, that held up the thread that pumps events, a stalled frame every few
++// seconds in a game that keeps Steam Input off.
++#define STEAMDECK_WATCHDOG_INTERVAL_MS 2000
++
+ typedef struct
+ {
+     Uint32 update_rate_us;
+@@ -86,6 +92,17 @@
+     Uint64 last_button_state;
+     Uint8 watchdog_counter;
+ 
++    // The watchdog's own thread, and the lock it holds while it talks to the
++    // controller. The update path only tries the lock: while the thread
++    // holds it, that update is skipped and its reports wait in the kernel's
++    // queue for the next one. Without the thread, the update path feeds the
++    // watchdog itself, as before.
++    SDL_hid_device *dev;
++    SDL_Mutex *lock;
++    SDL_Semaphore *watchdog_wake;
++    SDL_Thread *watchdog_thread;
++    SDL_AtomicInt watchdog_quit;
++
+     bool left_touch_down;
+     float left_touch_x;
+     float left_touch_y;
+@@ -156,8 +173,66 @@
+     SDL_hid_get_feature_report(dev, buffer, sizeof(buffer));
+ 
+     return true;
++}
++
++static int SDLCALL HIDAPI_DriverSteamDeck_WatchdogThread(void *data)
++{
++    SDL_DriverSteamDeck_Context *ctx = (SDL_DriverSteamDeck_Context *)data;
++
++    while (!SDL_GetAtomicInt(&ctx->watchdog_quit)) {
++        SDL_WaitSemaphoreTimeout(ctx->watchdog_wake, STEAMDECK_WATCHDOG_INTERVAL_MS);
++        if (SDL_GetAtomicInt(&ctx->watchdog_quit)) {
++            break;
++        }
++        SDL_LockMutex(ctx->lock);
++        FeedDeckLizardWatchdog(ctx->dev);
++        SDL_UnlockMutex(ctx->lock);
++    }
++    return 0;
++}
++
++static void HIDAPI_DriverSteamDeck_StartWatchdog(SDL_HIDAPI_Device *device)
++{
++    SDL_DriverSteamDeck_Context *ctx = (SDL_DriverSteamDeck_Context *)device->context;
++
++    ctx->dev = device->dev;
++    ctx->lock = SDL_CreateMutex();
++    ctx->watchdog_wake = SDL_CreateSemaphore(0);
++    if (ctx->lock && ctx->watchdog_wake) {
++        SDL_SetAtomicInt(&ctx->watchdog_quit, 0);
++        ctx->watchdog_thread = SDL_CreateThread(HIDAPI_DriverSteamDeck_WatchdogThread, "SDL_SteamDeckWatchdog", ctx);
++    }
++    if (!ctx->watchdog_thread) {
++        // (fed from the update path instead)
++        if (ctx->lock) {
++            SDL_DestroyMutex(ctx->lock);
++            ctx->lock = NULL;
++        }
++        if (ctx->watchdog_wake) {
++            SDL_DestroySemaphore(ctx->watchdog_wake);
++            ctx->watchdog_wake = NULL;
++        }
++    }
+ }
+ 
++static void HIDAPI_DriverSteamDeck_StopWatchdog(SDL_DriverSteamDeck_Context *ctx)
++{
++    if (ctx->watchdog_thread) {
++        SDL_SetAtomicInt(&ctx->watchdog_quit, 1);
++        SDL_SignalSemaphore(ctx->watchdog_wake);
++        SDL_WaitThread(ctx->watchdog_thread, NULL);
++        ctx->watchdog_thread = NULL;
++    }
++    if (ctx->lock) {
++        SDL_DestroyMutex(ctx->lock);
++        ctx->lock = NULL;
++    }
++    if (ctx->watchdog_wake) {
++        SDL_DestroySemaphore(ctx->watchdog_wake);
++        ctx->watchdog_wake = NULL;
++    }
++}
++
+ static void HIDAPI_DriverSteamDeck_HandleState(SDL_HIDAPI_Device *device,
+                                                SDL_Joystick *joystick,
+                                                ValveInReport_t *pInReport)
+@@ -349,7 +424,11 @@
+ 
+     HIDAPI_SetDeviceName(device, "Steam Deck");
+ 
+-    return HIDAPI_JoystickConnected(device, NULL);
++    if (!HIDAPI_JoystickConnected(device, NULL)) {
++        return false;
++    }
++    HIDAPI_DriverSteamDeck_StartWatchdog(device);
++    return true;
+ }
+ 
+ static int HIDAPI_DriverSteamDeck_GetDevicePlayerIndex(SDL_HIDAPI_Device *device, SDL_JoystickID instance_id)
+@@ -378,7 +457,12 @@
+         return false;
+     }
+ 
+-    if (ctx->watchdog_counter++ > 200) {
++    if (ctx->lock) {
++        // (the watchdog's thread is talking to the controller: read next time)
++        if (!SDL_TryLockMutex(ctx->lock)) {
++            return true;
++        }
++    } else if (ctx->watchdog_counter++ > 200) {
+         ctx->watchdog_counter = 0;
+         if (!FeedDeckLizardWatchdog(device->dev))
+             return false;
+@@ -391,6 +475,9 @@
+ 
+         if (r < 0) {
+             // Failed to read from controller
++            if (ctx->lock) {
++                SDL_UnlockMutex(ctx->lock);
++            }
+             HIDAPI_JoystickDisconnected(device, device->joysticks[0]);
+             return false;
+         } else if (r == 64 &&
+@@ -401,6 +488,9 @@
+         }
+     } while (r > 0);
+ 
++    if (ctx->lock) {
++        SDL_UnlockMutex(ctx->lock);
++    }
+     return true;
+ }
+ 
+@@ -427,6 +517,7 @@
+ 
+ static bool HIDAPI_DriverSteamDeck_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
+ {
++    SDL_DriverSteamDeck_Context *ctx = (SDL_DriverSteamDeck_Context *)device->context;
+     int rc;
+     Uint8 buffer[HID_FEATURE_REPORT_BYTES + 1] = { 0 };
+     FeatureReportMsg *msg = (FeatureReportMsg *)(buffer + 1);
+@@ -439,7 +530,13 @@
+     msg->payload.simpleRumble.nLeftGain = 2;
+     msg->payload.simpleRumble.nRightGain = 0;
+ 
++    if (ctx->lock) {
++        SDL_LockMutex(ctx->lock);
++    }
+     rc = SDL_hid_send_feature_report(device->dev, buffer, sizeof(buffer));
++    if (ctx->lock) {
++        SDL_UnlockMutex(ctx->lock);
++    }
+     if (rc != sizeof(buffer))
+         return false;
+     return true;
+@@ -478,6 +575,11 @@
+ 
+ static void HIDAPI_DriverSteamDeck_FreeDevice(SDL_HIDAPI_Device *device)
+ {
++    SDL_DriverSteamDeck_Context *ctx = (SDL_DriverSteamDeck_Context *)device->context;
++
++    if (ctx) {
++        HIDAPI_DriverSteamDeck_StopWatchdog(ctx);
++    }
+ }
+ 
+ SDL_HIDAPI_DeviceDriver SDL_HIDAPI_DriverSteamDeck = {

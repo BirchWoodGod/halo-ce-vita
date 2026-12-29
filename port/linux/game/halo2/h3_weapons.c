@@ -75,6 +75,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_gren1.h"
 #include "h3_forge_ui.h"
 #include "h3_spec_rules.h"
+#include "h2_make_state.h"
 
 /* ---------- constants */
 
@@ -121,6 +122,7 @@ enum
 	0x30, a second trigger was garbage: the Banshee's bomb trigger and the
 	Hornet's missile trigger, both primary barrel 1, read as barrel 0) */
 	H3W_TRIGGER_SIZE = 0x90,
+	H3W_TRIGGER_INPUT = 0x4,
 	H3W_TRIGGER_SECONDARY_BARREL = 0xA,
 	H3W_TRIGGER_CHARGING_TIME = 0x1C,
 	H3W_TRIGGER_CHARGED_TIME = 0x20,
@@ -380,6 +382,12 @@ static struct
 	long count;
 	struct { char name[H3_SPARTAN_NAME_SIZE]; long bitmap; } made[H3W_MAXIMUM_BITMAPS];
 } h3w_bitmaps;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3w_bitmaps);
+/* (h3_sandbox.c) the bytes the build's DXT-encoded multipurpose maps would
+have had as A8R8G8B8, less theirs: what its maps would have come to
+gathered without h3_spartan_multipurpose_compact */
+static unsigned long h3w_compact_saved;
 
 /* (h3_sandbox.c: a Halo 3 level made from its own map) the level being
 made: on, its map, and the tag paths its scenario's palettes name - what it
@@ -543,6 +551,9 @@ H2_ALIGN static long h3w_bitmap(struct build *build, struct h3_spartan *sp, shor
 	}
 	snprintf(path, sizeof(path), "h3\\bitmaps\\%s", b->name);
 	made = bitmap_made(build, path, b->width, b->height, b->format, b->mipmaps, 0, pixels, b->size);
+	/* (h3_sandbox.c's budget: a DXT-encoded multipurpose map's bytes as A8R8G8B8) */
+	if (made != NONE && b->full_size > b->size)
+		h3w_compact_saved += b->full_size - b->size;
 	if (made != NONE && b->memo)
 	{
 		build->bitmaps[made].memo = b->memo == H3_SPARTAN_MEMO_TAKEN ? BITMAP_MEMO_TAKEN : BITMAP_MEMO_NOTED;
@@ -854,7 +865,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 			its regions, h3_characters.c - is no new one: counted, it let the
 			read's head and hands go to their parents, a Marine's helmet left
 			on his neck) */
-			if (c && !(getenv("HALO_H3_DAMAGE_REGIONS") && !atoi(getenv("HALO_H3_DAMAGE_REGIONS"))))
+			if (c && !(HALO_ENV_TICK("HALO_H3_DAMAGE_REGIONS") && !atoi(HALO_ENV_TICK("HALO_H3_DAMAGE_REGIONS"))))
 			{
 				char name[32];
 
@@ -939,7 +950,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 			n = (short)m->node_count++;
 		}
 		node_map[i] = n;
-		if (getenv("HALO_H3_NODE_LOG") && strstr(h3_cache_tag_name(cache, mode_tag), getenv("HALO_H3_NODE_LOG")))
+		if (HALO_ENV_TICK("HALO_H3_NODE_LOG") && strstr(h3_cache_tag_name(cache, mode_tag), HALO_ENV_TICK("HALO_H3_NODE_LOG")))
 		{
 			float const *q = (float const *)(c + 0x18), *tr = (float const *)(c + 0xC);
 
@@ -979,7 +990,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 					long q;
 					boolean copy = FALSE;
 
-					for (q = 0; q < m->marker_count && !copy && !(getenv("HALO_H3_MARKER_COPIES") && atoi(getenv("HALO_H3_MARKER_COPIES"))); q++)
+					for (q = 0; q < m->marker_count && !copy && !(HALO_ENV_TICK("HALO_H3_MARKER_COPIES") && atoi(HALO_ENV_TICK("HALO_H3_MARKER_COPIES"))); q++)
 						copy = m->markers[q].node == o->node && !strcmp(m->markers[q].name, o->name) &&
 							!memcmp(m->markers[q].translation, o->translation, sizeof(o->translation)) &&
 							!memcmp(m->markers[q].rotation, o->rotation, sizeof(o->rotation));
@@ -2449,6 +2460,8 @@ static struct
 	char slot_name[24][48];
 	long slot_count, slot_unlisted;
 } h3w_dt;
+/* (a dedicated server's kept level brings it back - not the cache it was read from, the make's own key: h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(h3w_dt, read, slot_unlisted);
 #define H3W_ARMOR_CLASS_COUNT 15
 static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT];
 
@@ -2996,6 +3009,19 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		w->rate_times[1] = h3_cache_readf(cache, b + 0x10);
 		w->burst_shots = h3_cache_read16(cache, b + H3W_BARREL_SHOTS);
 		w->burst_recovery = h3_cache_readf(cache, b + 0x20);
+		/* (a single shot's barrel paced by its fire recovery has no rate of
+		its own: the files give it 30 rounds a second - MCC's; the 360's 0,
+		which the 360 reader writes as MCC's -, a round a tick, which limits
+		nothing. Read as no rate, so the recovery times its shots, as Halo
+		2's single shots' does: taken as a rate, the magnum, the carbine and
+		the sniper rifle fired again as fast as the trigger was pulled. A
+		recovery shorter than a tick paces nothing, and such a barrel keeps
+		its 30 a second: a vehicle's horn) */
+		if (w->rounds_per_second == (float)TICKS_PER_SECOND && w->rounds_per_second_maximum == (float)TICKS_PER_SECOND &&
+			w->burst_shots <= 1 && w->burst_recovery * (float)TICKS_PER_SECOND >= 1.0f)
+		{
+			w->rounds_per_second = w->rounds_per_second_maximum = 0.0f;
+		}
 		w->rounds_between_tracers = h3_cache_read16(cache, b + 0x2E);
 		w->error_times[0] = h3_cache_readf(cache, b + 0x38);
 		w->error_times[1] = h3_cache_readf(cache, b + 0x3C);

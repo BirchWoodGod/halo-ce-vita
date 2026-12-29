@@ -31,6 +31,8 @@ enum
 {
 	H3X_HEADER_SIZE = 0x3000,
 	H3X_VERSION = 11,
+	/* (the build's text: 11855.07.08.20.2317.halo3_ship, ODST's 13895.09.04.27.2201.atlas_relea) */
+	H3X_BUILD_OFFSET = 0x11C,
 };
 
 /* the translated tag section */
@@ -54,14 +56,25 @@ boolean h3x_translate(
 	unsigned long tags_size,
 	unsigned long virtual_base,
 	unsigned long index_address,
+	boolean odst,
 	struct h3x_section *section,
 	char *why,
 	long why_size);
 void h3x_section_free(
 	struct h3x_section *section);
 
-/* a 360 string id's place in the string table (NONE: none) */
+/* whether a 360 header (size bytes of it) is Halo 3: ODST's, build 13895:
+its tags are read by ODST's tables (h3_x360_odst_tags.inc) into MCC ODST's
+layout, and its string ids by ODST's sets. Halo 3's own discs and the
+Mythic map pack's (build 12065, Halo 3's layout) are not */
+boolean h3x_header_is_odst(
+	unsigned char const *header,
+	unsigned long size);
+
+/* a 360 string id's place in the string table (NONE: none), by its game's
+sets (odst: h3x_header_is_odst) */
 long h3x_string_index(
+	boolean odst,
 	unsigned long string_id);
 
 /* a resource's control (big-endian, as read) made little-endian, by the

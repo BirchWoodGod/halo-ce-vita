@@ -207,6 +207,9 @@ const char *config_launcher_mode_named(void);
 /* whether the player answered how to start (launcher.mode set, or an
 older file's launcher.mode_choice) */
 int config_launcher_mode_answered(void);
+/* whether the player chose "ask each time" (launcher.mode written "ask"),
+not only left it at its default */
+int config_launcher_mode_asks_chosen(void);
 /* a choice made ("ask", or a mode's id): launcher.mode written, and an
 older file's launcher.mode_choice commented out where it is (nothing
 added); and with a mode, its launcher.default_mode too. Whether it was

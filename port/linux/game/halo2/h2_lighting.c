@@ -56,6 +56,8 @@ h2_level.c frees) */
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
+/* (h3_level.c) whether levels are made as the Vita makes them */
+boolean h3_level_vita_make(void);
 
 /* ---------- globals */
 
@@ -138,8 +140,6 @@ long h2_lighting_lightmap_shift(void)
 	return 1;
 #else
 	/* (and a PC making the Vita's level files: the Vita's halves, h3_vita_maps.c) */
-	boolean h3_level_vita_make(void);
-
 	return HALO_ENV_ONCE("HALO_H2_LIGHTMAP_SHIFT_OLD") || h3_level_vita_make() ? 1 : 0;
 #endif
 }
@@ -1546,8 +1546,6 @@ boolean h2_lighting_baked_objects(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 		enabled = setting && atoi(setting) != 0;
 #else
-		boolean h3_level_vita_make(void);
-
 		enabled = h3_level_vita_make() ? setting && atoi(setting) != 0 : !setting || atoi(setting) != 0;
 #endif
 	}

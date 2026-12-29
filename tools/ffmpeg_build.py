@@ -8,8 +8,7 @@ five libraries (LGPL, no GPL parts) for the build the port makes, static: the
 tools/linux_sysroot.py), the 64-bit Linux build, each architecture of the
 macOS application and the two Windows builds (clang for the MSVC target, as
 the game itself is built: tools/windows_build.py; FFmpeg's configure and make
-run under MSYS2's shell there). The Android guest's is tools/android_ffmpeg.py, through
-that build's own pipeline.
+run under MSYS2's shell there), and the 64-bit Android app (the NDK's clang).
 
 Only what the movies use is built: the Bink demuxer, its video and audio
 decoders, the file protocol, swscale (the frame to the texture's BGRA) and

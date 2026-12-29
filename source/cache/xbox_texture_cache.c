@@ -824,7 +824,7 @@ static void texture_cache_initialize_hardware_format(
 	}
 #ifdef HALO_CUSTOM_EDITION
 	/* port: a Custom Edition map's HUD meter, its channels Halo PC's
-	(port/linux/game/ce_hud.c) */
+	(port/common/content/game/ce_hud.c) */
 	{
 		extern boolean ce_hud_bitmap_is_meter(void const *bitmap);
 
@@ -832,7 +832,7 @@ static void texture_cache_initialize_hardware_format(
 			texture->Common |= D3DCOMMON_PORT_PC_METER;
 	}
 	/* port: a Custom Edition map's bitmap in MCC's high-quality compression,
-	made DXT5's format: its blocks BC7's (port/linux/game/ce_repairs.c) */
+	made DXT5's format: its blocks BC7's (port/common/content/game/ce_repairs.c) */
 	{
 		extern boolean cache_file_tags_are_ce(void);
 		extern boolean ce_bitmap_is_bc7(void const *bitmap);
@@ -841,7 +841,7 @@ static void texture_cache_initialize_hardware_format(
 			texture->Format = (texture->Format & ~D3DFORMAT_FORMAT_MASK) | (D3DFMT_PORT_BC7 << D3DFORMAT_FORMAT_SHIFT);
 	}
 	/* port: a Custom Edition map's model multipurpose map, its channels
-	Halo PC's (port/linux/game/ce_models.c) */
+	Halo PC's (port/common/content/game/ce_models.c) */
 	{
 		extern boolean ce_models_bitmap_is_multipurpose(void const *bitmap);
 

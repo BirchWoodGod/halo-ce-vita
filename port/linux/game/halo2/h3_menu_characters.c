@@ -850,7 +850,7 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 		}
 		/* (Halo 3's 30 frames a second) */
 		character_show(character, (float)fmod((double)milliseconds * 0.03 * (double)speed, (double)character->frame_count));
-		if (getenv("HALO_H3_MENU_IDLE_LOG") && character->shown && milliseconds - logged > 1000)
+		if (HALO_ENV_TICK("HALO_H3_MENU_IDLE_LOG") && character->shown && milliseconds - logged > 1000)
 		{
 			logged = milliseconds;
 			platform_log("h3 menu: %s's idle at frame %.1f of %ld", character->name, fmod((double)milliseconds * 0.03 * (double)speed,
@@ -1559,7 +1559,7 @@ void h3_menu_characters_draw(void)
 		}
 		set = pixel_lobby_light(place, way, &reach);
 		key = reach * (set == 1 ? pixel_setting("HALO_H3_MENU_PL_KEY", 1.6f) : pixel_setting("HALO_H3_MENU_PL_KEY_CAMPAIGN", 1.6f));
-		if (getenv("HALO_H3_MENU_PL_LOG"))
+		if (HALO_ENV_TICK("HALO_H3_MENU_PL_LOG"))
 		{
 			static int logged;
 
@@ -1624,7 +1624,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	real_vector3d forward, left, up = { { 0.0f, 0.0f, 1.0f } };
 	real_point3d target;
 	float (*u)[4] = uniforms, yaw, pitch, exposure;
-	unsigned long primary = appearance_known ? appearance_now.primary : getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+	unsigned long primary = appearance_known ? appearance_now.primary : HALO_ENV_TICK("HALO_H3_PLAYER_COLOR") ? strtoul(HALO_ENV_TICK("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
 	long object_index = NONE, c, i;
 	int k;
 
@@ -1643,10 +1643,10 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 			views[0][2] = 0.80f, views[0][4] = 0.13f;
 			views[1][0] = 30.0f, views[1][1] = 5.0f, views[1][2] = 1.05f, views[1][4] = 0.10f;
 		}
-		if (getenv("HALO_H3_MENU_CARD_CAMERA"))
-			sscanf(getenv("HALO_H3_MENU_CARD_CAMERA"), "%f %f %f %f %f", &views[0][0], &views[0][1], &views[0][2], &views[0][3], &views[0][4]);
-		if (getenv("HALO_H3_MENU_CARD_CAMERA_ELITE"))
-			sscanf(getenv("HALO_H3_MENU_CARD_CAMERA_ELITE"), "%f %f %f %f %f", &views[1][0], &views[1][1], &views[1][2], &views[1][3], &views[1][4]);
+		if (HALO_ENV_TICK("HALO_H3_MENU_CARD_CAMERA"))
+			sscanf(HALO_ENV_TICK("HALO_H3_MENU_CARD_CAMERA"), "%f %f %f %f %f", &views[0][0], &views[0][1], &views[0][2], &views[0][3], &views[0][4]);
+		if (HALO_ENV_TICK("HALO_H3_MENU_CARD_CAMERA_ELITE"))
+			sscanf(HALO_ENV_TICK("HALO_H3_MENU_CARD_CAMERA_ELITE"), "%f %f %f %f %f", &views[1][0], &views[1][1], &views[1][2], &views[1][3], &views[1][4]);
 	}
 	view = views[species ? 1 : 0];
 	card_species = species ? 1 : 0;
@@ -1803,7 +1803,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	}
 	pixel_object_draw(object_index, u, TRUE);
 	/* (and what it holds) */
-	if (getenv("HALO_H3_MENU_CARD_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_MENU_CARD_LOG"))
 	{
 		static int logged;
 

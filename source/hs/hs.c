@@ -2852,7 +2852,7 @@ symbols in this file:
 #include "mcc_scripts.h"
 #include "mcc_syntax.h"
 #include "lua_scripting.h" /* port: Lua's execute_script functions (port/linux/game/lua_scripting.c) */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 
 /* ---------- constants */
 
@@ -3393,7 +3393,7 @@ struct hud_waypoint_arrow_definition
 typedef void (*hs_token_enumerator)(
 	void);
 
-/* port: the mods folder's console functions (port/linux/game/mods.c) */
+/* port: the mods folder's console functions (port/common/content/game/mods.c) */
 #ifdef HALO_MODS
 #define HS_MODS_FUNCTIONS 3
 #else
@@ -3675,7 +3675,7 @@ boolean hs_scenario_postprocess(
 #define MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO 19001
 /* port: OpenSauce's maps' (1.5 times as many: blam_memory_upgrades.hpp), read
 for a map read with OpenSauce's memory upgrades, and in SPV3 mode
-(port/linux/game/opensauce_maps.c); the tables kept per node below are sized
+(port/common/modes/opensauce/game/opensauce_maps.c); the tables kept per node below are sized
 for them */
 #define OPENSAUCE_HS_SYNTAX_NODES_PER_SCENARIO 28501
 #if defined(HALO_64BIT) && !defined(HALO_WINDOW_TRANSLATED)
@@ -13828,7 +13828,7 @@ static struct hs_function_definition const physics_get_gravity_definition=
 
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
-folder: port/linux/game/mods.c), at the console */
+folder: port/common/content/game/mods.c), at the console */
 void mods_reload(void);
 void mods_enable(boolean enabled);
 void mods_list(void);
@@ -13883,12 +13883,12 @@ long const hs_function_table_count= 418;
 #endif
 
 /* port: OpenSauce's functions and globals (a map with an OpenSauce header
-only: port/linux/game/opensauce_scripts.c); a build without them gets the
+only: port/common/modes/opensauce/game/opensauce_scripts.c); a build without them gets the
 header's empty ones, which hs_scenario_postprocess counts too */
 #include "opensauce_scripts.h"
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's functions, a table of their own after Halo's
-(Stubbs mode only: port/linux/game/stubbs_functions.c) */
+(Stubbs mode only: port/common/modes/stubbs/game/stubbs_functions.c) */
 #include "stubbs_mode.h"
 #include "stubbs_functions.h"
 #include "stubbs_campaign.h" /* (the map_name allowance) */
@@ -16016,7 +16016,7 @@ short hs_find_global_by_name(
 		}
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 		/* port: OpenSauce's and Halo PC's that an OpenSauce map's scripts
-		use, after the scenario's (port/linux/game/opensauce_scripts.c) */
+		use, after the scenario's (port/common/modes/opensauce/game/opensauce_scripts.c) */
 		global_index = opensauce_script_global_find(name);
 		if (global_index != NONE)
 			return (short)(scenario->hs_globals.count + global_index) & ~0x8000;
@@ -17959,7 +17959,7 @@ boolean hs_scenario_postprocess(
 	whose globals aren't so runs no scripts. The shipped maps' all are, and
 	have far fewer */
 	/* port: (and room for OpenSauce's, on an OpenSauce map:
-	port/linux/game/opensauce_scripts.c) */
+	port/common/modes/opensauce/game/opensauce_scripts.c) */
 	if (scenario->hs_globals.count<0 ||
 		scenario->hs_globals.count>MAXIMUM_HS_GLOBALS-hs_external_global_count-opensauce_script_global_count())
 	{
@@ -18199,7 +18199,7 @@ static boolean hs_expression_names_cheat(
 	return FALSE;
 }
 
-boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 static boolean hs_compile_and_evaluate_command(
 	char const *expression);
@@ -18266,7 +18266,7 @@ static boolean hs_compile_and_evaluate_command(
 		return FALSE;
 	}
 	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
-	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
+	(port/common/modes/shadowrun/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())
 	{
 		/* port: the prototype's cheats, Halo's debug teleport and every
@@ -18313,7 +18313,7 @@ static boolean hs_compile_and_evaluate_command(
 		}
 		/* port: the Shadowrun prototype's unused content: "shadowrun_spawn
 		<tag path>|list" and "shadowrun_recording <name>|list [object]"
-		(port/linux/game/shadowrun_abilities.c) */
+		(port/common/modes/shadowrun/game/shadowrun_abilities.c) */
 		{
 			char const *text = hs_host_player_command(expression, "shadowrun_spawn");
 			boolean shadowrun_abilities_spawn_command(char const *arguments);
@@ -18326,7 +18326,7 @@ static boolean hs_compile_and_evaluate_command(
 				return TRUE;
 		}
 		/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
-		<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
+		<type>" (its 0xB0EE0: port/common/modes/shadowrun/game/shadowrun_abilities.c) */
 		{
 			char const *text = hs_host_player_command(expression, "ai_drop_equipment_when_dead");
 
@@ -18338,7 +18338,7 @@ static boolean hs_compile_and_evaluate_command(
 			}
 		}
 		/* port: the Shadowrun prototype's "cheats_loadout <n>" (its 0xAFFB0:
-		port/linux/game/shadowrun_abilities.c), no script's there */
+		port/common/modes/shadowrun/game/shadowrun_abilities.c), no script's there */
 		{
 			char const *text = hs_host_player_command(expression, "cheats_loadout");
 
@@ -18352,7 +18352,7 @@ static boolean hs_compile_and_evaluate_command(
 	}
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls' commands ("ragdolls stats", and with
-	debug.ragdolls the tests': port/linux/game/ragdolls.c), which are no
+	debug.ragdolls the tests': port/common/modes/ragdolls/game/ragdolls.c), which are no
 	script's */
 	{
 		char const *text = hs_host_player_command(expression, "ragdolls");
@@ -18363,7 +18363,7 @@ static boolean hs_compile_and_evaluate_command(
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's commands ("forge start bloodgulch", "forge spawn <name>"
-	...: port/linux/game/forge.c), which are no script's; a local game's
+	...: port/common/modes/forge/game/forge.c), which are no script's; a local game's
 	alone (forge.c refuses the rest) */
 	{
 		char const *text = hs_host_player_command(expression, "forge");

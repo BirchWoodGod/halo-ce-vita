@@ -1,7 +1,7 @@
 /*
 MAP_VALIDATE.C
 
-The tag validator (port/linux/game/tag_validate.c) run alone on map files,
+The tag validator (port/common/content/game/tag_validate.c) run alone on map files,
 as the game runs it when a map loads: each map's tag data is read (and
 inflated) to where the game reads it, its tags checked, then each of its
 structure bsps where it loads. Prints every correction and refusal, then a
@@ -118,7 +118,7 @@ typedef char verify_cache_file_header_size[sizeof(struct cache_file_header) == C
 typedef char verify_scenario_structure_bsp_reference_size[
 	sizeof(struct scenario_structure_bsp_reference) == 0x20 ? 1 : -1];
 
-/* ---------- the validator's (port/linux/game/tag_validate.c) */
+/* ---------- the validator's (port/common/content/game/tag_validate.c) */
 
 unsigned char tag_validate_tags_in(void *tag_header, long tag_data_size, unsigned long tag_cache_size,
 	long file_length, char const *map_name);
@@ -243,7 +243,7 @@ unsigned char halo2_mode_pixels_range_contains(long offset, long size)
 }
 #endif
 
-/* (the modes' hooks, port/linux/game/map_kind.c: the validator alone never
+/* (the modes' hooks, port/common/content/game/map_kind.c: the validator alone never
 runs a mode, Stubbs mode with its animation data block among them, so none
 is on and none owns data) */
 unsigned char map_kind_owns_data(void const *address, long size)

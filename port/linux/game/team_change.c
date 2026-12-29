@@ -17,7 +17,11 @@ pregame lobby, and so does a host by default: it is the host's to allow.
 - **The pause menu offers it only where the host allows it.** A client
   knows its host's rule from HOST_RULES (host_rules.c); an older
   Chupathingy host, which says no rule but takes team changes, is asked as
-  before, and OpenCE's never.
+  before. An OpenCE host moves a player who asks in a team game on a Custom
+  Edition or MCC map whose game type has auto team balance off, as OpenCE's
+  own CHOOSE TEAM asks: the stock player settings message with the other
+  team (team_change_route.h). An older OpenCE host leaves it, and the player
+  is told the team didn't change.
 - **Through the game, as Halo PC did.** The host kills the player's unit at
   once, as nobody's kill: no death, suicide or betrayal is counted and no
   respawn penalty is added; their score stays theirs, and the team scores
@@ -40,8 +44,10 @@ A player already dead (waiting to respawn) changes at once.
 */
 
 #include "cseries.h"
+#include "cache/cache_files.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h"
 #include "game/players.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
@@ -55,8 +61,15 @@ A player already dead (waiting to respawn) changes at once.
 #include "chat.h"
 #endif
 #include "host_rules.h"
+#include "ce_session.h"
+#include "mcc_cache.h"
+#ifdef HALO_GAME_BROWSER
+#include "game/game_modes.h"
+#include "network_rules.h"
+#endif
 
 #include "team_change.h"
+#include "team_change_route.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -66,6 +79,7 @@ int config_boolean(char const *name);
 char const *config_string(char const *name);
 long config_integer(char const *name);
 void platform_log(char const *format, ...);
+unsigned long system_milliseconds(void);
 /* (network_server_manager_internal.h's) */
 struct network_game *network_game_server_get_game(struct network_game_server *server);
 
@@ -76,6 +90,9 @@ enum
 	TEAM_CHANGE_COOLDOWN = 10,
 	/* the most the margin may be */
 	TEAM_CHANGE_MAXIMUM_MARGIN = 16,
+	/* an OpenCE host's answer (the player on the new team) waited for this
+	many seconds */
+	TEAM_CHANGE_SETTINGS_WAIT = 5,
 	TEAM_CHANGE_PLAYERS = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 };
 
@@ -107,6 +124,13 @@ static struct
 	boolean asked;
 	unsigned int results_seen;
 	boolean team_host_set;
+	/* the client: an ask sent to an OpenCE host (the stock player settings
+	message), its player's slot, the team asked for, and until when it is
+	waited for (system milliseconds) */
+	boolean settings_asked;
+	long settings_slot;
+	short settings_team;
+	unsigned long settings_until;
 } team_change;
 
 /* ---------- the rule */
@@ -161,7 +185,8 @@ so a round plays out (a round-based game type's: Bomb's) */
 static boolean team_change_waits_for_respawn(void)
 {
 #ifdef HALO_GAME_BROWSER
-	return game_engine_bomb_rounds();
+	/* (the game modes layer's team rule: source/game/game_modes.c) */
+	return game_mode_team_change_waits();
 #else
 	return FALSE;
 #endif
@@ -218,6 +243,11 @@ static int team_change_decide(long player_index, short team, boolean forced, sho
 		return _delta_team_refused_not_now;
 	if (!game_engine_has_teams() || network_coop_active())
 		return _delta_team_refused_no_teams;
+#ifdef HALO_GAME_BROWSER
+	/* (a mode whose rules set the teams: source/game/game_modes.c) */
+	if (!forced && !game_mode_team_change_allowed())
+		return _delta_team_refused_no_teams;
+#endif
 	if (!player || !change || player->quit_out_of_game || !VALID_INDEX(player->team_index, 2))
 		return _delta_team_refused_player;
 	current = effective_team(player_index, player);
@@ -514,36 +544,132 @@ static void team_change_show(int result, int team, int seconds)
 #endif
 }
 
-/* whether the game's host takes its players' team changes: this machine's
-rule when it hosts; a client's host's as HOST_RULES said it, or, from a host
-that says no rules, whether it takes them over Delta Peer at all (an older
-Chupathingy's; OpenCE's never) */
-static boolean team_change_host_allows(void)
+/* what this machine knows of the game's host, for team_change_route_of */
+static void team_change_facts(struct network_game const *game, struct team_change_facts *facts)
 {
 #ifdef HALO_GAME_BROWSER
+	extern boolean network_game_client_host_speaks_delta(void);
+	byte const *options = game_mode_options_get();
 	int policy;
 #endif
 
-	if (global_network_game_server_get())
-		return team_change_host_policy() != _team_change_off;
+	csmemset(facts, 0, sizeof(*facts));
+	facts->teams = game && game->variant.universal_variant.teams;
+	facts->auto_team_balance = game && game->variant_options.auto_team_balance;
+	facts->custom_edition_or_mcc_map = cache_file_tags_are_ce() || mcc_cache_tags_loaded();
+	facts->hosting = global_network_game_server_get() != NULL;
+	facts->own_rule_allows = team_change_host_policy() != _team_change_off;
+	facts->custom_edition_server = ce_session_active();
+	/* (the builds without the game list, the consoles': no OpenCE host's
+	route, as before) */
+	facts->host_speaks_delta = TRUE;
 #ifdef HALO_GAME_BROWSER
-	if (host_rules_team_change(&policy))
-		return policy != _team_change_off;
-	return delta_peer_game_team_ready() != 0;
-#else
-	return FALSE;
+	facts->infection = options && options[0] == NETWORK_RULES_MODE_INFECTION;
+	facts->rules_heard = host_rules_team_change(&policy);
+	facts->rules_allow = facts->rules_heard && policy != _team_change_off;
+	facts->delta_team_ready = delta_peer_game_team_ready() != 0;
+	facts->host_speaks_delta = network_game_client_host_speaks_delta();
 #endif
+}
+
+static struct network_game *team_change_game(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game_client *client = global_network_game_client_get();
+
+	return server ? network_game_server_get_game(server) : client ? network_game_client_get_game(client) : NULL;
+}
+
+static int team_change_route(void)
+{
+	struct network_game *game = team_change_game();
+	struct team_change_facts facts;
+
+	if (!game || network_coop_active())
+		return _team_change_route_none;
+	team_change_facts(game, &facts);
+	return team_change_route_of(&facts);
 }
 
 boolean team_change_pause_offered(void)
 {
-	struct network_game_server *server = global_network_game_server_get();
-	struct network_game_client *client = global_network_game_client_get();
-	struct network_game *game = server ? network_game_server_get_game(server) :
-		client ? network_game_client_get_game(client) : NULL;
+	return config_boolean("display.pause_change_teams") && team_change_route() != _team_change_route_none;
+}
 
-	return game && game->variant.universal_variant.teams && !network_coop_active() &&
-		config_boolean("display.pause_change_teams") && team_change_host_allows();
+/* (a client of an OpenCE host) the player's record, as the host has it,
+with the other team, in the stock player settings message: the host moves
+them (kills their unit as nobody's kill, and they respawn on the new team) */
+static boolean team_change_ask_settings(long player_index)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
+	struct player_datum *player = player_get(player_index);
+	long slot = player->network_player_data.player_list_index;
+	struct network_player record;
+
+	if (!game || !VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) || !network_player_is_valid(&game->players[slot]) ||
+		!VALID_INDEX(game->players[slot].team_index, 2) ||
+		game->players[slot].machine_index != network_game_client_get_machine_index(client))
+	{
+		team_change_show(_delta_team_refused_not_now, 0, 0);
+		return FALSE;
+	}
+	record = game->players[slot];
+	record.team_index = (char)(1 - record.team_index);
+	if (!network_game_client_update_local_player_data(client, &record))
+	{
+		team_change_show(_delta_team_refused_not_now, 0, 0);
+		return FALSE;
+	}
+	team_change.settings_asked = TRUE;
+	team_change.settings_slot = slot;
+	team_change.settings_team = record.team_index;
+	team_change.settings_until = system_milliseconds() + TEAM_CHANGE_SETTINGS_WAIT * 1000;
+	platform_log("team change: asked the host (the player settings message) for the %s team",
+		record.team_index ? "blue" : "red");
+	return TRUE;
+}
+
+/* (a client of an OpenCE host) whether the host put the player on the team
+asked for, else, once the wait is over, that it didn't */
+static void team_change_settings_update(void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = client ? network_game_client_get_game(client) : NULL;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	boolean moved = FALSE;
+
+	if (!team_change.settings_asked)
+		return;
+	if (!game || !player_data || !game_engine_running())
+	{
+		team_change.settings_asked = FALSE;
+		return;
+	}
+	/* (the team reaches this machine with the player's new unit) */
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!player->quit_out_of_game && player->network_player_data.player_list_index == team_change.settings_slot &&
+			player->team_index == team_change.settings_team)
+		{
+			moved = TRUE;
+		}
+	}
+	if (moved)
+	{
+		team_change.settings_asked = FALSE;
+		team_change_show(_delta_team_changed, team_change.settings_team, 0);
+	}
+	else if ((long)(system_milliseconds() - team_change.settings_until) >= 0)
+	{
+		team_change.settings_asked = FALSE;
+		platform_log("team change: the host didn't change the player's team");
+#ifdef HALO_GAME_BROWSER
+		chat_note("The host didn't change your team");
+#endif
+	}
 }
 
 boolean team_change_ask(short local_player_index)
@@ -566,6 +692,8 @@ boolean team_change_ask(short local_player_index)
 		team_change_show(result, team_now, (int)seconds);
 		return TRUE;
 	}
+	if (team_change_route() == _team_change_route_settings)
+		return team_change_ask_settings(player_index);
 #ifdef HALO_GAME_BROWSER
 	if (delta_peer_game_team_ready())
 	{
@@ -649,7 +777,9 @@ void team_change_update(void)
 			team_change.players[index].last_time = NONE;
 		}
 		team_change.asked = FALSE;
+		team_change.settings_asked = FALSE;
 	}
+	team_change_settings_update();
 #ifdef HALO_GAME_BROWSER
 	if (team_change.asked)
 	{

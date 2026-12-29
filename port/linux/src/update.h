@@ -102,6 +102,10 @@ int updater_install(void);
 /* "release", "nightly" or "dev" */
 const char *updater_channel(void);
 
+/* the newer version's what's new (its list's notes), a line at a time: 1
+and line index into line while there is one */
+int updater_whats_new(int index, char *line, int size);
+
 /* ---------- an install from the game's own pages (the setup screen's
 UPDATES, the menus' Settings > Network Setup > Updates), with no window or dialog:
 what is shown is the page's, so it works under gamescope (the Steam Deck's
@@ -137,6 +141,12 @@ it, once no game is in progress (updater_restart_allowed, menu_functions.c) */
 void updater_install_restart(void);
 /* whether the game runs under gamescope (updater.c) */
 int updater_gamescope(void);
+/* whether RecompLauncher started the game (RECOMPLAUNCHER=1), which keeps it
+up to date: no update check, download or install then, and the Updates
+pages show UPDATER_LAUNCHER_LINE in their place (updater.c) */
+int updater_launcher_managed(void);
+#define UPDATER_LAUNCHER_LINE "RecompLauncher keeps this up to date"
+#define UPDATER_LAUNCHER_LABEL "RECOMPLAUNCHER KEEPS THIS UP TO DATE"
 
 /* where the main menu's version line says to update under gamescope ("0.9.1
 is out: update in Settings > Network Setup > Updates"), in place of the question

@@ -2,7 +2,7 @@
 MODS.H
 
 The mods' tags played over a map's (mods.c), and the files they come from
-(port/linux/src/port_mods.c).
+(port/common/content/host/port_mods.c).
 */
 
 #ifndef __MODS_H

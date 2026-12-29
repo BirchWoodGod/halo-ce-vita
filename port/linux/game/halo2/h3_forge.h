@@ -6,7 +6,7 @@ own Map Variant palettes - its vehicles, weapons, equipment, scenery and
 teleporters, each with its display name, the most a map variant may hold
 (0 or less: no limit of its own) and its price -, and the map's Sandbox
 Budget, kept as the level is made (h3_level.c) with the made tag each entry
-became. The port's Forge (port/linux/game/forge.c) offers these on a Halo 3
+became. The port's Forge (port/common/modes/forge/game/forge.c) offers these on a Halo 3
 map instead of every tag of the level, and counts the budget in Halo 3's
 money as well as its own object count.
 

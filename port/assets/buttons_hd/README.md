@@ -4,7 +4,7 @@ DKrumpp's HD controller buttons: the original Xbox controller's (the
 Duke's), and the PlayStation's and the Switch's face buttons, each in two
 looks. He drew the gem look (white rim, gradient) for menus and the flat look
 for in-game prompts, and that's how the game uses them
-(`port/linux/src/ui_overlay.c`, `port/linux/game/hud_buttons.c`):
+(`port/linux/src/ui_overlay.c`, `port/common/ui/game/hud_buttons.c`):
 
 - `input.button_style`: AUTO (the controller you use), DUKE, XBOX,
   PLAYSTATION or SWITCH.

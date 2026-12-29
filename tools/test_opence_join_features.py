@@ -123,7 +123,7 @@ def test_join_word_and_layout_of_45(tmp_path):
 
 
 def code_files():
-    for folder in ("source", "port/linux/src", "port/linux/game", "port/linux/include"):
+    for folder in ("source", "port/common", "port/linux/src", "port/linux/game", "port/linux/include"):
         for path in (ROOT / folder).rglob("*"):
             if path.suffix in (".c", ".h", ".inl", ".cpp") and path.is_file():
                 yield path

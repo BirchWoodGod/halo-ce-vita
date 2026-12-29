@@ -908,6 +908,15 @@ H2_ALIGN boolean h2_animation_blocks_decode(struct h2_animation_pose *poses, uns
 		codec_decode(&out, data + static_size, animated_size, flags + static_flags_size, animated_flags_size / 3, node_count, map, NULL);
 }
 
+/* whether an animation of this type takes its static data: not an
+overlay (Halo 2's animation_sample_clip_nodes samples the static data of
+a base animation; an overlay's nodes it does not animate are left as the
+pose under it). HALO_H2_OVERLAY_STATIC=1: an overlay's too, as before */
+H2_ALIGN static boolean static_data_used(short type)
+{
+	return type != ANIMATION_OVERLAY || HALO_ENV_ONCE("HALO_H2_OVERLAY_STATIC");
+}
+
 /* an animation of a graph (graph's index into the graph's list) decoded,
 its nodes the model's, the nodes it does not set at defaults (NULL: rest) */
 H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long index, struct decoded *out)
@@ -981,7 +990,11 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 			}
 		}
 	}
-	if ((dd && !codec_decode(out, d, dd, d + dd + comp, sf ? sf / 3 : af / 3, j->node_count, j->node_to_model,
+	/* (an overlay's static data left out: Halo 2 samples it for a base
+	animation alone - an overlay is its animated data over the pose under
+	it, the decompilation's animation_sample_clip_nodes; here its static
+	data was added as a change too - static_data_used) */
+	if ((dd && static_data_used(out->type) && !codec_decode(out, d, dd, d + dd + comp, sf ? sf / 3 : af / 3, j->node_count, j->node_to_model,
 			graph->report.codec_counts)) ||
 		!codec_decode(out, d + dd, comp, d + dd + comp + sf, af / 3, j->node_count, j->node_to_model, graph->report.codec_counts))
 	{
@@ -3664,7 +3677,7 @@ H2_ALIGN unsigned long h2_graph_write(
 	{
 		unsigned char *o = host->at(c, nodes + CE_NODE_SIZE * i);
 
-		memcpy(o, graph->node_names[i], 31);
+		strncpy((char *)o, graph->node_names[i], 31);
 		write16(o + 0x20, graph->next_siblings[i]);
 		write16(o + 0x22, graph->first_children[i]);
 		write16(o + 0x24, graph->parents[i]);
@@ -3679,7 +3692,7 @@ H2_ALIGN unsigned long h2_graph_write(
 
 		/* (an alias written whole: blocks are never shared) */
 		seat_offsets[i] = s;
-		memcpy(host->at(c, s), seat->label, 31);
+		strncpy((char *)host->at(c, s), seat->label, 31);
 		memcpy(host->at(c, s + 0x20), seat->looking, 24);
 		index_block(host, s + 0x40, seat->animations, CE_SEAT_ANIMATIONS);
 		host->block(c, s + 0x4C, 0, CE_IK_SIZE);
@@ -3692,7 +3705,7 @@ H2_ALIGN unsigned long h2_graph_write(
 				unsigned long w = classes + CE_CLASS_SIZE * k, types;
 				long t;
 
-				memcpy(host->at(c, w), class->label, 31);
+				strncpy((char *)host->at(c, w), class->label, 31);
 				if (strcmp(class->label, "unarmed"))
 					memcpy(host->at(c, w + 0x40), "right hand", 11);
 				memcpy(host->at(c, w + 0x60), class->aiming, 24);
@@ -3701,7 +3714,7 @@ H2_ALIGN unsigned long h2_graph_write(
 				units.c uses it where the weapon has it and the unit's
 				Halo 2 biped names it; else the weapon's origin, as before) */
 				if (strcmp(class->label, "unarmed") && graph->grip_marker[0])
-					memcpy(host->at(c, w + 0x20), graph->grip_marker, 31);
+					strncpy((char *)host->at(c, w + 0x20), graph->grip_marker, 31);
 				/* (Halo 2's weapon IK: the unit's hand on the weapon's
 				marker - units.c, unit_animation_weapon_ik) */
 				{
@@ -3710,14 +3723,14 @@ H2_ALIGN unsigned long h2_graph_write(
 
 					for (p = 0; p < class->ik_count && !host->failed(c); p++)
 					{
-						memcpy(host->at(c, ik + CE_IK_SIZE * p), class->ik[p][0], 31);
-						memcpy(host->at(c, ik + CE_IK_SIZE * p + 0x20), class->ik[p][1], 31);
+						strncpy((char *)host->at(c, ik + CE_IK_SIZE * p), class->ik[p][0], 31);
+						strncpy((char *)host->at(c, ik + CE_IK_SIZE * p + 0x20), class->ik[p][1], 31);
 					}
 				}
 				types = host->block(c, w + 0xB0, class->type_count, CE_TYPE_SIZE);
 				for (t = 0; t < class->type_count && !host->failed(c); t++)
 				{
-					memcpy(host->at(c, types + CE_TYPE_SIZE * t), class->types[t].label, 31);
+					strncpy((char *)host->at(c, types + CE_TYPE_SIZE * t), class->types[t].label, 31);
 					index_block(host, types + CE_TYPE_SIZE * t + 0x30, class->types[t].animations, CE_TYPE_ANIMATIONS);
 				}
 			}
@@ -3763,7 +3776,7 @@ H2_ALIGN unsigned long h2_graph_write(
 		unsigned char *o = host->at(c, at);
 		int k;
 
-		memcpy(o, a->name, 31);
+		strncpy((char *)o, a->name, 31);
 		write16(o + 0x20, a->type);
 		write16(o + 0x22, a->frame_count);
 		write16(o + 0x24, a->frame_size);
@@ -4412,7 +4425,8 @@ H2_ALIGN boolean h2_animation_source_decode(struct h2_animation_source const *s,
 			p->scale = 1.0f;
 		}
 	}
-	return (!s->dd || codec_decode(&out, d, s->dd, d + s->dd + s->comp, s->sf ? s->sf / 3 : s->af / 3, s->node_count, s->map, NULL)) &&
+	return (!s->dd || !static_data_used(s->type) ||
+			codec_decode(&out, d, s->dd, d + s->dd + s->comp, s->sf ? s->sf / 3 : s->af / 3, s->node_count, s->map, NULL)) &&
 		codec_decode(&out, d + s->dd, s->comp, d + s->dd + s->comp + s->sf, s->af / 3, s->node_count, s->map, NULL);
 }
 

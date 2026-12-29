@@ -43,7 +43,7 @@ The last DIRECT_JOIN_SAVED_MOST addresses are kept in the save folder's
 direct_ip.txt (an address and a name a line, a tab between), on this
 machine alone, for the screen's list.
 
-Passwords: the game's join has none (port/linux/host/server_commands.c: a
+Passwords: the game's join has none (port/common/server/host/server_commands.c: a
 system link join carries no password), so neither has this; a game with a
 password is joined from Online Games or its invite, which ask for it. A
 host refuses a direct join to a game with a password from the internet
@@ -114,6 +114,13 @@ boolean create_global_network_game_client(void);
 void game_connection_set(short connection);
 boolean main_menu_is_active(void);
 boolean game_in_progress(void);
+#ifdef HALO_HALO2
+/* (Halo 3 mode: halo2/h3_net.c) whether its front end is up and a join may begin from it; the join begun, which its
+custom games lobby takes from here */
+boolean halo3_mode_active(void);
+boolean h3_net_front_end_ready(void);
+void h3_net_address_joined(void);
+#endif
 
 /* ---------- globals */
 
@@ -286,6 +293,11 @@ static void join_first_player(void)
 	long profile_index = player_ui_get_player1_last_used_profile_index();
 
 	player_ui_local_player_joined_multiplayer_game(0);
+#ifdef HALO_HALO2
+	/* (Halo 3 mode: the profile its front end plays with, where one is picked) */
+	if (halo3_mode_active() && player_ui_get_active_player_profile_index(0) != NONE)
+		return;
+#endif
 	if (profile_index == NONE || !TEST_FLAG(profile_index, _saved_game_file_index_valid_bit))
 	{
 		long profile_indices[100];
@@ -335,6 +347,15 @@ static void joined(void)
 {
 	finish();
 	status_set(STATUS_JOINING);
+#ifdef HALO_HALO2
+	/* (Halo 3 mode: the lobby is Halo 3's front end's - the custom games lobby, opened for the game as for one picked
+	in its lists -, not this engine's lobby screen, which its front end does not show) */
+	if (h3_net_front_end_ready())
+	{
+		h3_net_address_joined();
+		return;
+	}
+#endif
 	ui_widgets_close_all();
 	lobby_screen_joined_from_list();
 	ui_widget_load_by_name_or_tag(
@@ -360,7 +381,12 @@ boolean direct_join_start(
 	if (client && network_game_client_get_state(client, NULL) != 0)
 		client_state = network_game_client_get_state(client, NULL);
 	if (global_network_game_server_get() || (client_state != NONE && client_state != 0) ||
-		(game_in_progress() && !main_menu_is_active()))
+		(game_in_progress() && !main_menu_is_active()
+#ifdef HALO_HALO2
+		/* (Halo 3's own front end is a level of its own, played while its menus are up) */
+		&& !h3_net_front_end_ready()
+#endif
+		))
 	{
 		status_set(STATUS_IN_GAME);
 		return FALSE;
@@ -498,6 +524,31 @@ static void command_line_connect(void)
 {
 	char text[DIRECT_JOIN_TEXT_SIZE];
 
+#ifdef HALO_HALO2
+	/* (Halo 3 mode with its front end: begun once the front end is up - its own level loaded, where it has one -,
+	so that the join is the front end's: its lobby opened for the game. Before, it began on this engine's main menu
+	and the front end never knew of it) */
+	{
+		boolean halo2_mode_front_end_joins(void);
+
+		if (!command_line_done && halo2_mode_front_end_joins())
+		{
+			boolean h3_net_join_address(char const *text);
+			char address[DIRECT_JOIN_TEXT_SIZE];
+
+			if (!h3_net_front_end_ready() || game_connection() != _game_connection_local)
+				return;
+			command_line_done = TRUE;
+			if (!direct_command_line_address(address, sizeof(address)))
+				return;
+			platform_log("direct join: an address from the command line, joined from Halo 3's front end");
+			if (!h3_net_join_address(address))
+				platform_log("direct join: not joined (%s)", direct_join.status);
+			csmemset(address, 0, sizeof(address));
+			return;
+		}
+	}
+#endif
 	if (command_line_done || !main_menu_is_active())
 		return;
 #ifdef HALO_HALO2

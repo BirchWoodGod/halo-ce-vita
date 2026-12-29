@@ -504,4 +504,33 @@ the universal settings, packed) and game_flags (the game type, 1 CTF to 5
 Race, and its own settings, packed) */
 void ce_status_flags(const struct ce_game_settings *settings, char *player_flags, int size, unsigned int *game_flags);
 
+/* a weapon set in Custom Edition's numbers (Halo PC's: normal to human 0
+to 9, then covenant, classic and heavy) from ours (game_engine.c's, which
+has the Xbox's No Grenades at 10, before those three), and back. No
+Grenades, which Custom Edition doesn't have, goes as normal; a number that
+is none of them comes back as normal. In the header: the game's Custom
+Edition client (ce_session.c) maps them too, without this file */
+enum
+{
+	CE_WEAPON_SETS = 13,
+	/* (game_engine.c's: No Grenades, the Xbox's, then Halo PC's covenant,
+	classic and heavy) */
+	CE_OUR_WEAPON_SET_NO_GRENADES = 10,
+	CE_OUR_WEAPON_SET_HEAVY = 13,
+};
+
+static inline unsigned int ce_weapon_set_to_ce(long weapon_set)
+{
+	if (weapon_set < 0 || weapon_set > CE_OUR_WEAPON_SET_HEAVY || weapon_set == CE_OUR_WEAPON_SET_NO_GRENADES)
+		return 0;
+	return (unsigned int)(weapon_set < CE_OUR_WEAPON_SET_NO_GRENADES ? weapon_set : weapon_set - 1);
+}
+
+static inline long ce_weapon_set_from_ce(unsigned int weapon_set)
+{
+	if (weapon_set >= CE_WEAPON_SETS)
+		return 0;
+	return weapon_set < CE_OUR_WEAPON_SET_NO_GRENADES ? (long)weapon_set : (long)weapon_set + 1;
+}
+
 #endif

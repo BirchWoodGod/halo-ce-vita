@@ -159,10 +159,14 @@ struct h3_frame_level
 	int visr_valid;
 	float visr_color[3], visr_radius;
 	int visr_exposure_valid;
-	float visr_minimum, visr_maximum;
+	float visr_minimum, visr_maximum, visr_target;
+	float visr_classes[5][3];
 };
 /* (ODST) VISR on or off - the HUD sets it from the player's flashlight */
 void h3_frame_visr_set(int on);
+/* (ODST) VISR on now, and a class's color (the vision mode's: 0..4) */
+int h3_frame_visr_on(void);
+int h3_frame_visr_class(int class_index, float rgb[3]);
 /* (h3_menu.c: the atmosphere over the sky's pixels under the horizon, to a plane at that height - see sky_ground) */
 void h3_frame_sky_ground_set(int on, float height, float scale);
 /* (h3_menu_effects.inc: what that atmosphere leaves of a sky pixel's light along a ray from the eye, as the last frame's pass drew it) */

@@ -297,6 +297,13 @@ int posix_replace_file(const char *from, const char *to)
 	return fail();
 }
 
+int posix_temporary_path(const char *path, char *temporary, posix_ulong size)
+{
+	int length = snprintf(temporary, size, "%s.%lu.new", path, (unsigned long)GetCurrentProcessId());
+
+	return length > 0 && (posix_ulong)length < size;
+}
+
 int posix_make_directory(const char *path)
 {
 	return CreateDirectoryA(path, NULL) ? 0 : fail();

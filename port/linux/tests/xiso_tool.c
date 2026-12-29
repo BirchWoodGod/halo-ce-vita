@@ -1,7 +1,7 @@
 /*
 XISO_TOOL.C
 
-The disc image reader (port/linux/src/xiso.c) from the command line, for
+The disc image reader (port/common/content/host/xiso.c) from the command line, for
 tools/test_xiso_import.py, which runs it on images it makes:
 
 	xiso_tool game <image>                  prints the game's number (xiso_game)

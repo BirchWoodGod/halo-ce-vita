@@ -225,7 +225,8 @@ A version word below 0xFF00: a network version.
 | 2 | 0x08 | `mcc` | from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire `chupa-45a` and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | OpenCE's join features; the MCC network protocol (from GulchCE) | in use: OpenCE 45 hosts and Chupathingy hosts from `chupa-45a` set it; the MCC meaning only from older GulchCE builds |
 | 3 |  | `kind` | the game's kind (version 37 and later), 0 before | the game protocol | in use |
 | 4 |  | `mcc_version` | with the flag 0x08, the MCC network protocol's version | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
-| 5 to 16 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |
+| 5 to 15 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |
+| 16 |  | `title` | a Chupathingy host of Halo 2 or Halo 3 says its title's number ([Titles](#titles): 2 or 3), which a list believes before anything else; 0 from every other host, Halo 1's included (none said: Halo 1, or the Shadowrun prototype by its engine). Written only past the old Delta layout's wire text (byte 15 zero). OpenCE's machines leave and ignore it | Chupathingy (titles) | in use |
 | 17 to 25 |  | `delta_tag` | the Delta tag ([peer.md](peer.md#the-tag)): layout 1 a build of Chupathingy's code and its wire, layout 2 another project's host ([Projects](#projects)) | Delta | in use |
 
 ### Content Evolved's modded games
@@ -287,7 +288,8 @@ a browser keeps every byte as it came, including the ones it doesn't read.
 | 0 | `kind` | the game's kind, from network version 37: an OpenCE game type in the low seven bits and Hardcore in bit 7 ([versioning.md](versioning.md#legacy-versions)). A host that announces an older number, and a closed listing, send 0 | OpenCE | in use |
 | 1 | `mod_version` | with flag 64, Content Evolved's mod version, the low byte of its advertisement's version word; 0 otherwise | Content Evolved (Watanoge) | in use |
 | 2 | `map_source` | Content Evolved's map source: where the host's map comes from, in Content Evolved's own numbering (its documentation is the reference); 0 from every other host | Content Evolved (Watanoge) | in use |
-| 3 to 7 |  | none yet: a host sends 0 |  | reserved |
+| 3 to 6 |  | none yet: a host sends 0 |  | reserved |
+| 7 | `title` | a Chupathingy host of Halo 2 or Halo 3 says its title's number ([Titles](#titles): 2 or 3), which a browser believes before anything else; 0 from every other host, Halo 1's and OpenCE's included (none said: Halo 1, or the Shadowrun prototype by its engine). OpenCE's browsers keep it as it came and read nothing from it | Chupathingy (titles) | in use |
 
 ### How to ask for a flag or a stamp byte
 
@@ -439,7 +441,7 @@ for a certificate that chains to the root keys of the network that set it.
 | --- | --- | --- |
 | 0x01000000 | `developer` | a developer of the issuing network's project |
 | 0x02000000 | `tester` | a tester of the issuing network's project |
-| 0x04000000 | `owner` | the issuing network's project lead |
+| 0x04000000 | `lead` | the issuing network's project lead |
 
 ## Report reasons
 
@@ -513,7 +515,7 @@ line feed and part of the label.
 
 ## Titles
 
-Internal to Chupathingy for now: not in the spec. Which game a copy plays
+In the spec: [registry.md](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#titles). Which game a copy plays
 (`port/linux/include/titles.h`). One Delta profile plays every title; each
 title keeps its own lists, games and stats. A request or record that says
 no title is Halo 1. Numbers are never reused.
@@ -525,14 +527,30 @@ no title is Halo 1. Numbers are never reused.
 | 2 | `halo2` | Project Ark (Halo 2): the `ark` mode |
 | 3 | `halo3` | Project Ark (Halo 3): the `halo3` mode |
 | 4 | `stubbs` | Stubbs the Zombie: the `stubbs` mode |
-| 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Shadowthingy Xbox build |
+| 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Xbox Shadowrun build |
 | 6 | `halo3odst` | Project Ark (Halo 3: ODST): the `halo3` mode on ODST's maps, hidden and offline (never listed or reported) |
-| 7 | `reach` | Halo: Reach: reserved, hidden (no mode plays it yet) |
+| 7 | `reserved7` | reserved |
 
 The services that carry titles, and what each title can do on Delta:
 [services.md](services.md). No Delta Peer message or capability bit is
-added for titles: the title rides in the site's request fields and the
-closed bit above.
+added for titles: the title rides in the site's request fields, the closed
+bit above, and the number a Halo 2 or Halo 3 host says in its LAN
+advertisement (byte 16) and its internet listing (stamp byte 7). A list
+believes the title a game says; a game that says none is Halo 1's (or the
+Shadowrun prototype's, by its engine), never told by its map's name.
+
+## Title results
+
+In the spec: [registry.md](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#title-results). The versions of a Halo 2
+or Halo 3 game's full results document, `POST /v1/title_results`
+([title-results.md](title-results.md)). A version only adds fields; the
+services keep every field, known or not. Halo 1 sends none: its events
+batch ([stats.md](stats.md)) and the Legacy wire are unchanged.
+
+| Title | Version | Status | What |
+| --- | --- | --- | --- |
+| `halo2` | 1 | in use | everything Halo 2 sent its stats services; the services keep it whole |
+| `halo3` | 1 | in use | the same document: the shared fields now; Halo 3's own (its 51 statistics, 58 medals, 61 damage types, carry events) are added as Halo 3's collection lands |
 
 ## Other numbers
 

@@ -78,6 +78,21 @@ int main(int argc, char **argv)
 
 	if (argc < 2)
 		return 2;
+	/* each title its own file: Halo 1's as ever */
+	{
+		char name[64];
+
+		service_record_file_name(NULL, name, (int)sizeof(name));
+		check(!strcmp(name, SERVICE_RECORD_FILE_NAME), "Halo 1's record keeps its file");
+		service_record_file_name("", name, (int)sizeof(name));
+		check(!strcmp(name, SERVICE_RECORD_FILE_NAME), "no title is Halo 1's");
+		service_record_file_name("halo2", name, (int)sizeof(name));
+		check(!strcmp(name, "service_record_halo2.txt"), "Halo 2's record is its own file");
+		service_record_file_name("halo3", name, (int)sizeof(name));
+		check(!strcmp(name, "service_record_halo3.txt"), "Halo 3's record is its own file");
+		service_record_file_name("../x", name, (int)sizeof(name));
+		check(!strcmp(name, SERVICE_RECORD_FILE_NAME), "a title that is no key names no other file");
+	}
 	snprintf(path, sizeof(path), "%s/service_record.txt", argv[1]);
 	snprintf(temporary, sizeof(temporary), "%s.tmp", path);
 	snprintf(bad, sizeof(bad), "%s.bad", path);

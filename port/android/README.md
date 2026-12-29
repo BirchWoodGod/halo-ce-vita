@@ -1,18 +1,20 @@
 # Android
 
-The Android download is the native 64-bit build: see "The native 64-bit
-build" below (`ninja android64_apk`). The rest of this page starts with the
-older build, which is no longer released.
+The Android app is the native 64-bit build (`ninja android64_apk`). It
+builds the game as native 64-bit code (LP64) for 64-bit ARM Android
+(arm64-v8a), as the Linux x86-64, Windows x64 and macOS builds do
+(`HALO_64BIT`, `tools/lp64_build.py`). The game and the platform layer are
+in `libmain.so`, which calls SDL3 and its renderer directly (bgfx on Vulkan
+by default, OpenGL ES 3 as the fallback: refer to "Graphics: OpenGL ES and
+Vulkan"). `port/android/native64/android64_main.c` is its entry point
+(`SDL_main`). The touch controls (`host/host_touch.c`), the OpenGL ES
+helpers (`host/host_gl.c`) and the Vulkan renderer (`host/host_vk*.c`) are
+in `port/android/host`.
 
-`ninja android` builds the game for 64-bit ARM Android (arm64-v8a).
-`ninja android_apk` makes an app from it:
-`port/android/app/build/outputs/apk/debug/app-debug.apk`.
-
-The older build shows its graphics with OpenGL ES 3. (The 64-bit app draws
-with bgfx on Vulkan by default: refer to "Graphics: OpenGL ES and Vulkan".)
-It plays sound through SDL3 (AAudio). It accepts input from game controllers, for example a PlayStation
-5 DualSense on Bluetooth, and from the touchscreen (refer to "Controls"). The app needs Android 9 (API 28) or later. It
-operates on 64-bit-only devices, for example the Pixel 9 Pro XL.
+It plays sound through SDL3 (AAudio). It accepts input from game
+controllers, for example a PlayStation 5 DualSense on Bluetooth, and from
+the touchscreen (refer to "Controls"). The app needs Android 9 (API 28) or
+later. It operates on 64-bit-only devices, for example the Pixel 9 Pro XL.
 
 The Android build uses the platform layer of the Linux build
 (`port/linux/src`). Refer to [port/linux/README.md](../linux/README.md).
@@ -22,70 +24,44 @@ The Android build uses the platform layer of the Linux build
 You do not need the Xbox SDK. You need the tools of the Linux build (Python,
 ninja) and these items:
 
-- A clang with the `arm64_32` target, for example the clang of the system.
-  The option `--android-guest-cc` of `configure.py` selects a different
-  compiler.
 - The Android NDK. `configure.py` looks for it in `ANDROID_NDK_HOME`, then
   in `$ANDROID_HOME/ndk`, `~/Android/Sdk/ndk` and `/opt/android-sdk/ndk`.
   The option `--android-ndk` selects a different NDK.
 - CMake, and a JDK 17 or later for Gradle.
-- A network connection for the first build. `configure.py` downloads musl
-  1.2.5 and SDL 3.4.16 to `build/android/third_party`. Gradle downloads the
-  Android Gradle Plugin.
+- A network connection for the first build. `configure.py` downloads SDL
+  3.4.16, glslang and libadrenotools to `build/android/third_party`.
+  Gradle downloads the Android Gradle Plugin.
+
+<a id="the-native-64-bit-build"></a>
+<a id="the-native-64-bit-build-experimental"></a>
 
 ## Build and install the app
 
 1. Go to the root folder of the repository.
 2. Enter `python configure.py`.
-3. Enter `ninja android_apk`.
+3. Enter `ninja android64_apk`.
 4. Connect the device with adb.
-5. Enter `adb install -r port/android/app/build/outputs/apk/debug/app-debug.apk`.
+5. Enter `adb install -r port/android/app/build-native64/outputs/apk/debug/app-debug.apk`.
 
-`ninja android` builds only the game image and the native libraries.
+`ninja android64` builds only the native libraries and the assets. The APK
+is the Gradle module in `port/android/app`.
 
 The app is `dev.horrible.chupathingyce`, and its name on the device is
-Chupathingy. Refer to "App ID, signing and versions".
-
-<a id="the-native-64-bit-build-experimental"></a>
-
-## The native 64-bit build
-
-`ninja android64` builds the game as native 64-bit code (LP64), as the
-Linux x86-64, Windows x64 and macOS builds do (`HALO_64BIT`,
-`tools/lp64_build.py`). It has no guest image and no host loader: the game
-and the platform layer are in `libmain.so`, which calls SDL3 and its
-renderer directly (bgfx on Vulkan by default, OpenGL ES 3 as the fallback). `port/android/native64/android64_main.c` is its entry point
-(`SDL_main`) and does the work of `host_main.c`. The touch controls
-(`host/host_touch.c`) and the OpenGL ES helpers (`host/host_gl.c`) are
-shared with the usual build.
-
-`ninja android64_apk` makes the app:
-`port/android/app/build-native64/outputs/apk/debug/app-debug.apk`. It is
-the same Gradle module built with `-Pnative64`, so the two builds' APKs
-sit side by side. It is the same app: the same ID
-(`dev.horrible.chupathingyce`), name, key and version code. Either build
-installs over the other and keeps the data folder and the saves. Its
-updates come from the release asset `chupathingyce-android64-<config>.zip`.
-Since 0.9.0a the 64-bit app is the only Android download. CI no longer builds
-the usual build's `chupathingyce-android-<config>.zip`; its code stays here
-(refer to "Updates").
+Chupathingy. Refer to "App ID, signing and versions". From 0.9.3a a release
+has the signed APK itself, `Chupathingy-<version>-Android-arm64.apk`, and the
+app's updater installs it (kind `apk` in `updates.json`). Builds before
+0.9.3a update from `chupathingyce-android64-release.zip`, the APK in a zip,
+which is on the release's `-debug` pre-release from 0.9.3a.
 
 The game does not use fixed addresses. Its Xbox address space (4 GB,
 `source/cseries/xbox_address.h`) is reserved wherever the process has room,
-aligned to 4 GB (`port/linux/src/xbox_memory.c`). ART's spaces cannot be
-in the way, as they can be at `0x80000000` for the usual build (refer to
-"The fixed addresses"). The log shows the address, for example `Xbox
-address space at 0x7200000000`. If the reservation fails, the game shows a
-message and writes the process's mappings to the log.
+aligned to 4 GB (`port/linux/src/xbox_memory.c`). The log shows the address,
+for example `Xbox address space at 0x7200000000`. If the reservation fails,
+the game shows a message and writes the process's mappings to the log.
 
-The native build has the memory window and texture cache of the desktop
-builds, and it plays Halo PC maps as they do. Kernels with 16 KB pages
-(Android 15 and later) are supported.
-
-To build and install it:
-
-1. Enter `ninja android64_apk`.
-2. Enter `adb install -r port/android/app/build-native64/outputs/apk/debug/app-debug.apk`.
+The app has the memory window and texture cache of the desktop builds, and
+it plays Halo PC maps as they do. Kernels with 16 KB pages (Android 15 and
+later) are supported.
 
 Releases and nightlies write a crash report as the Linux build does (refer
 to "Crash reports" in [port/linux/README.md](../linux/README.md#crash-reports)),
@@ -258,7 +234,7 @@ The buttons at the top of the screen:
   - "General": the phone's vibration (on by default; it follows the
     vibration setting of the game's profile), aiming with the phone's
     gyroscope (off by default; its motion goes through the same filter as
-    a controller's gyro aim, `port/linux/src/gyro_aim.c`, with the
+    a controller's gyro aim, `port/common/input/host/gyro_aim.c`, with the
     default deadzone of 0.75 degrees a second, and turns the view by
     `input.gyro_sensitivity_*` and `input.gyro_invert_*` as a controller's
     does; `input.gyro_aim`, `input.gyro_horizontal_axis` and
@@ -313,7 +289,6 @@ These settings are only for Android:
 | `display.resolution_limit` | The lines the game draws at, scaled up to the display. `"480"` (the default): the game's own. `"720"`, `"900"`, `"1080"` (or any number between): sharper, but more work for the GPU and the battery. `"native"`: the display's own. Never more than the display has. Video Setup's Resolution sets it, and a change applies at once. |
 | `display.stats_log` | `false` (the default): `true` writes a line a second to the log with the frame rate, the mode, the map, the renderer and the size of the 3D view, for a bug report or to compare two builds. |
 | `display.texture_decode` | Where the compressed (DXT) textures of the maps are unpacked. `"auto"` (the default): by the game on Adreno graphics (Snapdragon), whose driver draws them with dark speckles, and by the driver on other graphics. `"gpu"`: by the driver. `"cpu"`: by the game, as they load (more memory, as on Mali). |
-| `debug.sample_seconds` | Refer to "Find problems". |
 
 ## Internet play
 
@@ -411,8 +386,8 @@ never signed with a debug key.
 
 Where each build gets its signature:
 
-- Your computer: `ninja android_apk` and `tools/ci_build.py android` use
-  `keystore.properties` if it is present.
+- Your computer: `ninja android64_apk` and `tools/ci_build.py android64`
+  use `keystore.properties` if it is present.
 - Pull requests (`.github/workflows/build.yml` of this repository): there
   is no key, because forks have no secrets. The artifacts are
   `chupathingyce-android-debug-testkey.apk` (the debug key of the runner)
@@ -478,127 +453,6 @@ The changes are in `#ifdef HALO_ANDROID` in `rasterizer_xbox.c`, `render.c`,
 
 ## How the port operates
 
-### ILP32 code
-
-The data of the game contains 32-bit pointers. The cache files have the
-layout of the Xbox memory. The saved games are copies of the memory.
-Direct3D resources contain 32-bit physical addresses. Current Android
-devices cannot execute 32-bit ARM code. 64-bit pointers change the layout of
-the structures that the game reads from its files.
-
-Thus the game is ILP32 AArch64 code: 64-bit ARM instructions with 32-bit
-`int`, `long` and pointers, in a 64-bit app.
-
-### The guest image
-
-The guest is the game, the platform layer and a small runtime:
-
-1. clang compiles the guest for `arm64_32-apple-watchos`, the only ILP32
-   AArch64 target of clang. The options `-U__APPLE__` and
-   `-fno-define-target-os-macros` hide the Darwin environment.
-2. `tools/android_asm_convert.py` changes the Mach-O assembly to ELF
-   assembly. It renames symbols, but keeps string literals (`.ascii`,
-   `.asciz`) byte for byte: they hold tables as well as text.
-3. The AArch64 assembler makes the objects.
-4. `ld.lld` links the objects with `guest/guest.ld` to a static image,
-   `build/android/halo_guest.elf`, at a fixed address above the Xbox memory
-   (`include/halo_android_abi.h`).
-
-The APK contains the image as an asset.
-
-The C library of the guest is a part of musl for a new `arm64_32`
-architecture (`guest/libc/arch/arm64_32`). It has ILP32 types and a 32-bit
-`time_t`, as in the MSVC runtime of the game. Its system calls go to the
-host (`syscall_arch.h`). `guest/runtime/guest_thread.c` makes the threads
-and supplies the thread pointer and TLS.
-
-### The host library
-
-`libmain.so` is an arm64 NDK library. The activity of SDL3 starts it
-(`app/.../HaloActivity.java`). The host library:
-
-- Reserves the address space of the guest below 4 GB: the Xbox memory at
-  `0x80000000`, the image, and pools for the memory of the guest
-  (`host/host_memory.c`). Refer to "The fixed addresses".
-- Loads the image and fills its import table (`host/host_loader.c`).
-- Starts the `main` of the game and each guest thread on a stack in guest
-  memory, because ILP32 code keeps stack addresses in 32-bit registers
-  (`host/host_thread.c`).
-- Gives the audio callback of SDL to a thread with a guest stack
-  (`host/host_sdl.c`).
-- Does the calls of the guest: system calls (`host/host_syscall.c`), SDL
-  (`host/host_sdl.c`), OpenGL ES (`host/host_gl.c`), and the file and socket
-  functions of `port/linux/src/posix_*.c`.
-
-The guest calls the host through stubs (`tools/android_imports.py`). The
-two ABIs use the same registers for 32-bit integers, floats and pointers.
-`tools/android_gl_stubs.py` makes the OpenGL ES stubs from
-`port/linux/src/gl.h`. `tools/android_posix_stubs.py` makes the stubs of the
-`posix_*` functions, which copy the `errno` of the host.
-
-### The fixed addresses
-
-The guest needs the Xbox memory at `0x80000000` to `0x88000000` and the
-image above it, to `0x8c000000`. The cache files contain pointers to these
-addresses. The Java runtime of Android (ART) also reserves its spaces below
-4 GB. On some devices, for example handhelds with a large Java heap (the
-AYN Thor, the Retroid Pocket), ART's large object space covers
-`0x80000000`. ART fills that space from its bottom, so the part at
-`0x80000000` is usually empty.
-
-Thus:
-
-1. The game operates in a process of its own (`:game`), with a fresh Java
-   heap. The launcher, the import of a disc image and an earlier game do
-   not leave objects there.
-2. At the start of that process, `HaloApplication` loads `libmain.so`. Its
-   `JNI_OnLoad` reserves the fixed addresses before the Java side
-   allocates large objects.
-3. If ART's large object space is in the way, the host takes back only the
-   part that covers the fixed addresses, and only if no page of it is in
-   use (`/proc/self/pagemap`, or `mincore` and the swap of that part if
-   the device refuses `pagemap`). The host never takes the other spaces of
-   ART. Kernels older than 4.17 (for example the Galaxy S10 on Android 12)
-   take `MAP_FIXED_NOREPLACE` as a hint, and the host then also tries this
-   step. Older ART (Android 9) backs the space with ashmem
-   (`/dev/ashmem/dalvik-free list large object space`); then only `mincore`
-   decides, because it sees the pages of the ashmem file.
-
-If the addresses are not available, the game shows a message, and writes
-the mappings below 4 GB to `memory_map.txt` in the data folder and to the
-log. At the next start, while that file is there, the app offers the native
-64-bit build of the same version (refer to "The native 64-bit build"), which
-needs no fixed address: a release build downloads it from the release and
-installs it over this one, and other builds open the release page. "Try
-again" starts the game as usual. A start that works removes the file.
-
-The Halo PC maps contain pointers to their own tag cache, at `0x40440000`
-to `0x41b40000`. The host also reserves this range at the start, in the
-same way, but the game can start without it. It also reserves the 4.75 MB
-above it, to `0x42000000`, if that is free, for the converted models and
-level of the largest maps (`port/linux/src/platform.h`); without it, those
-maps are refused. ART's main space starts at
-`0x12c00000` and is as large as the Java heap of the device
-(`dalvik.vm.heapsize`). If that heap is larger than about 700 MB, the main
-space covers the range, and the host does not take it. Then the game does
-not list or load Halo PC maps, and the log shows `cannot reserve Custom
-Edition maps' tag cache`.
-
-To test the reclaim on any device, set a system property before you start
-the game. The app then puts a stand-in for ART's large object space over
-the fixed addresses:
-
-- `adb shell setprop debug.halo.art_overlap idle`: the stand-in is empty
-  at `0x80000000`. The log shows `reclaimed idle ART range`, and the game
-  starts.
-- `adb shell setprop debug.halo.art_overlap busy`: a page at `0x80100000`
-  is in use. The game shows the message and writes `memory_map.txt`.
-- Add `-nopagemap` to either value (`idle-nopagemap`) to test as on a
-  device that refuses `/proc/self/pagemap`. Add `-swapped`
-  (`idle-nopagemap-swapped`) to also move the objects of the stand-in to
-  swap; with `busy`, the page in the fixed addresses too.
-- `adb shell setprop debug.halo.art_overlap ""`: normal operation.
-
 ### OpenGL ES
 
 The renderer (`port/linux/src/d3d8_gl.c`) uses OpenGL ES 3.0, and some
@@ -622,82 +476,30 @@ functions of OpenGL ES 3.2 if they are available:
   the query buffer of desktop OpenGL. A read of the counters themselves
   waits for the GPU, which halved the frame rate on Turnip (Zink).
 
-### Calling conventions
+### The Switch port's guest
 
-Some files of the game declare a function differently from its definition,
-or call a function without a prototype. On 32-bit x86, this has no effect.
-The guest ABI passes floating-point arguments in their own registers and
-variadic arguments on the stack. Thus such a call gives incorrect values.
-
-`tools/android_abi_check.py` compares each declaration with its definition
-in the LLVM IR. The problems are repaired:
-
-- `hs.c` declared the red component of the script fades as `long`.
-- Some files call `error`, `console_printf` or `terminal_printf` without a
-  prototype. `include/halo_android_variadic_prototypes.h` gives the
-  prototypes.
-
-`guest/runtime/guest_misc.c` supplies the Darwin library functions that the
-target calls (`__sincos_stret`, `__exp10f`). The guest compiles without
-floating-point contraction, as on x86.
-
-### Game source changes
-
-The x86 inline assembly is replaced by C (refer to
-[port/linux/README.md](../linux/README.md#game-source-changes)).
-These changes are in `#ifdef HALO_ANDROID`:
-
-- Seven `#pragma bss_seg(".bss")` lines are removed. The Darwin target does
-  not accept them.
-- A stack walker follows the AArch64 frame records. Thus the log of an
-  assertion (`debug.txt`) shows the call sites.
-
-The musl of the guest uses its C math, not the AArch64 assembly. The only
-assembly of the port is necessary:
-
-- The import stubs. A 32-bit guest cannot keep or go to a 64-bit host
-  address.
-- The symbol aliases in `guest/libc/src_include/features.h`. The Darwin
-  target does not accept alias attributes.
+The older Android build ran the game as ILP32 AArch64 code (32-bit
+pointers) in a guest image under a small host loader. It is no longer built
+here, but the Switch port still builds that guest from this repository:
+`port/android/guest` (its runtime, its musl architecture and linker
+script), `port/android/host_imports.list`,
+`include/halo_android_variadic_prototypes.h`, the guest flags and musl lists
+in `tools/android_build.py` and the stub and assembly generators
+`tools/android_asm_convert.py`, `android_gl_stubs.py`, `android_imports.py`
+and `android_posix_stubs.py`. Change them with the Switch port's build in
+mind.
 
 ## Find problems
 
 - Enter `adb logcat -s chupathingyce` to see the log of the port and the errors of
   the game. `files/logs/debug.txt` is the log of the game.
-- If the guest code stops, the log shows the registers and the frame chain.
-  To find the functions, enter
-  `llvm-symbolizer --obj=build/android/halo_guest.elf <address>`.
-- Set `sample_seconds = <seconds>` in `[debug]` of `config.toml`. The log
-  then shows the program counter and the frame chain of each guest thread
-  at this interval. This finds hangs on devices without root access.
 - Set `gl_debug = true` in `[debug]` of `config.toml`. The log then shows
   the OpenGL ES errors.
 
 ## Limits
 
-The limits of memory, fixed addresses and page size are the usual build's.
-The native 64-bit build has the desktop's memory and needs no fixed
-address (refer to "The native 64-bit build").
-
 - Bink video is decoded with FFmpeg behind the Bink calls the game makes
-  (`port/linux/src/bink_ffmpeg.c`, as on Linux and macOS), built for the
-  guest (`tools/android_ffmpeg.py`) and for the 64-bit app
-  (`tools/ffmpeg_build.py`). A missing or unreadable movie is skipped.
-- The Xbox memory is the 128 MB of a development kit, not the 512 MB of the
-  computer builds. Thus the texture cache is 44 MB, not 256 MB
-  (`port/linux/include/halo_port_capacity.h`). This is sufficient for the
-  Xbox maps and for most Halo PC maps (Portent draws 23 MB of textures in
-  a frame). Foundation draws up to 66 MB in a frame: some surfaces then
-  show incorrect textures. A larger Xbox memory needs a different address
-  for the guest image, which more devices could refuse.
-- Halo PC maps need the range at `0x40440000` (refer to "The fixed
-  addresses"). Devices with a Java heap larger than about 700 MB do not
-  play them.
-- The device must let the app reserve the fixed guest addresses, from
-  `0x80000000` to `0x8c000000`. If ART uses them, the app shows a message
-  (refer to "The fixed addresses").
+  (`port/linux/src/bink_ffmpeg.c`, as on Linux and macOS), built by
+  `tools/ffmpeg_build.py`. A missing or unreadable movie is skipped.
 - The size of the touch controls follows the height of the screen. On a
   tablet they are larger than on a phone.
-- Kernels with 16 KB pages (a developer option of Android 15) do not
-  operate with this build. The Xbox memory uses 4 KB pages. The native
-  64-bit build supports them.

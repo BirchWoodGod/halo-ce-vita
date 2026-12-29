@@ -826,7 +826,7 @@ static boolean h3hm_curve_at(float x, float y, float *cx, float *cy)
 	float unit = h3_hud_parts_scale();
 	int step;
 
-	if (unit <= 0.0f || (getenv("HALO_H3_HUD_MESSAGES_FLAT") && atoi(getenv("HALO_H3_HUD_MESSAGES_FLAT"))))
+	if (unit <= 0.0f || (HALO_ENV_TICK("HALO_H3_HUD_MESSAGES_FLAT") && atoi(HALO_ENV_TICK("HALO_H3_HUD_MESSAGES_FLAT"))))
 		return FALSE;
 	*cx = x / unit, *cy = y / unit;
 	for (step = 0; step < 6; step++)

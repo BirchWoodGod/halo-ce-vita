@@ -114,6 +114,11 @@ int posix_stream_owner_only(void *stream);
 MoveFileExA with MOVEFILE_REPLACE_EXISTING on Windows, whose rename never
 replaces one); 0 on success */
 int posix_replace_file(const char *from, const char *to);
+/* the temporary file beside path that a write replacing it goes to before
+posix_replace_file puts it in place: path.<this process's id>.new, so two
+copies of the game writing one file never write the same temporary; 0
+when it doesn't fit in size */
+int posix_temporary_path(const char *path, char *temporary, posix_ulong size);
 
 /* directory enumeration; the handle is opaque */
 void *posix_directory_open(const char *path);

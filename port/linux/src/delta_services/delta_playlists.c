@@ -24,8 +24,9 @@ int delta_playlists_list(int title, struct delta_playlist *rows, int most)
 	const struct delta_services_backend *backend = delta_services_backend();
 	int index, count = 0;
 
-	/* (the site's playlists say no title: Halo CE's) */
-	if (titles_known(title) != TITLE_HALO1)
+	/* (the site lists this copy's own title's playlists alone - each title
+	its own list -: another title's are not heard here) */
+	if (titles_known(title) != delta_title_current())
 		return DELTA_SERVICE_NOT_YET;
 	if (!backend->match_state || !backend->match_state(&match, &serial))
 		return DELTA_SERVICE_OFFLINE;
@@ -35,7 +36,7 @@ int delta_playlists_list(int title, struct delta_playlist *rows, int most)
 		struct delta_playlist *out = &rows[count++];
 
 		memset(out, 0, sizeof(*out));
-		out->title = TITLE_HALO1;
+		out->title = titles_known(title);
 		delta_services_copy(out->id, (int)sizeof(out->id), from->id);
 		delta_services_copy(out->name, (int)sizeof(out->name), from->name);
 		out->teams = from->teams;

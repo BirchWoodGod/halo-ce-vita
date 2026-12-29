@@ -1,5 +1,5 @@
 """tools/state_trace_diff.py, the comparison of two per-tick state traces
-(port/linux/game/ark/ark_state_trace.c writes them), on made-up traces:
+(port/linux/game/halo2/h2_state_trace.c writes them), on made-up traces:
 identical runs agree, and a planted difference is found at its first tick
 and field."""
 import json

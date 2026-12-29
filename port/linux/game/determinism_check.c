@@ -399,7 +399,7 @@ static unsigned long long determinism_hash(
 
 /* every object's index, tag, parent, position, velocities, facing and
 vitality, into hash; count, how many there are (a statement block: the
-tick's check, and Project Ark's state trace, determinism_check_objects_hash) */
+tick's check's) */
 #define HASH_OBJECTS(hash, count) \
 	{ \
 		struct object_iterator objects; \
@@ -435,11 +435,6 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
-#ifdef HALO_ARK
-	/* (Project Ark's builds: the per-tick state trace, HALO_STATE_TRACE, with
-	or without the check - port/linux/game/ark/ark_state_trace.c) */
-	{ void ark_state_trace_tick(void); ark_state_trace_tick(); }
-#endif
 #ifdef HALO_HALO2
 	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
 	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
@@ -543,27 +538,6 @@ boolean determinism_check_replaying(
 {
 	return determinism_active() && determinism_globals.mode == _determinism_replay;
 }
-
-#ifdef HALO_ARK
-/* (Project Ark's state trace, port/linux/game/ark/ark_state_trace.c) the
-check's hash, and its hash of every object */
-unsigned long long determinism_check_hash(
-	unsigned long long hash,
-	void const *data,
-	size_t size)
-{
-	return determinism_hash(hash, data, size);
-}
-
-unsigned long long determinism_check_objects_hash(
-	long *count)
-{
-	unsigned long long objects_hash = DETERMINISM_HASH_START;
-
-	HASH_OBJECTS(objects_hash, *count)
-	return objects_hash;
-}
-#endif
 
 #else
 

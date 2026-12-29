@@ -41,7 +41,7 @@ from pathlib import Path
 # the first sector (32 bits), the size (32 bits), the attributes (0x10: a
 # directory), the name's length and the name. The entries form a binary tree
 # from the table's first one. A file is one run of sectors. The game's own
-# reader is port/linux/src/xiso.c; this one is the same walk in Python.
+# reader is port/common/content/host/xiso.c; this one is the same walk in Python.
 
 SECTOR_SIZE = 2048
 VOLUME_SECTOR = 32

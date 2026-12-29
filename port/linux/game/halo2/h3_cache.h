@@ -201,6 +201,11 @@ char const *h3_cache_string(
 	struct h3_cache const *cache,
 	unsigned long string_id);
 
+/* (the other way) a string id by its text: 0 not one */
+unsigned long h3_cache_string_id(
+	struct h3_cache const *cache,
+	char const *text);
+
 /* a string list's (unic) English range of the map's strings: its first
 string and how many (FALSE: not one) */
 boolean h3_cache_unic_range(

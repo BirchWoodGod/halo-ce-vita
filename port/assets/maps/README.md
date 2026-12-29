@@ -83,7 +83,7 @@ The fingerprint is the one a host sends as the map's version and a joining
 player's game compares: FNV-1a (32 bits) over the file's size (4 bytes,
 little endian) and 16 samples of at most 64 KB at `size / 16 * i` (the
 first at the start of the file), 1 in place of 0. `tools/xbox_mod_maps.py`
-computes it, and `port/linux/game/map_packs.c` the same.
+computes it, and `port/common/content/game/map_packs.c` the same.
 
 ## Adding a pack
 

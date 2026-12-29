@@ -373,6 +373,19 @@ int main(void)
 		look[0] = 0xC4;
 		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "not a data message: dropped");
 	}
+	/* ... and our hosts' own 113, as OpenCE's: the same bytes, read back */
+	{
+		static const unsigned char look_good[12] = { 0xC8, 0x00, 113, 1, 0x10, 0x20, 0, 0, 1, 0, 0, 0 };
+		unsigned char look[12];
+		int allowed = -1;
+
+		network_rules_shield_look_write(look, 1, 0x2010);
+		CHECK(!memcmp(look, look_good, sizeof(look)), "our 113 (allowed) is OpenCE's bytes");
+		network_rules_shield_look_write(look, 0, 0x2010);
+		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 0, "our 113 (not allowed) reads back");
+		network_rules_shield_look_write(look, 7, 0);
+		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 1, "any other value is sent as 1");
+	}
 
 	printf("%d failures\n", failures);
 	return failures != 0;
@@ -452,12 +465,12 @@ def test_only_operators_turn_hosting_on():
     dedicated server (its settings) and the network test; a player's host
     never does, whatever its gametype says"""
     callers = []
-    for folder in ("source", "port/linux/game", "port/linux/src", "port/linux/host"):
+    for folder in ("source", "port/common", "port/linux/game", "port/linux/src", "port/linux/host"):
         for path in (ROOT / folder).rglob("*.c"):
             if re.search(r"opence_wire_host_configure\(\s*(?!int)\S", path.read_text(encoding="latin-1")):
                 callers.append(str(path.relative_to(ROOT)))
-    assert sorted(callers) == ["port/linux/game/network_test.c", "port/linux/host/dedicated.c",
-                               "port/linux/host/server_admin.c"], callers
+    assert sorted(callers) == ["port/common/server/host/dedicated.c", "port/common/server/host/server_admin.c",
+                               "port/linux/game/network_test.c"], callers
     game = read("source/networking/opence_wire_game.c")
     rule = re.search(r"int opence_wire_host_round_rule\(.*?\n\}", game, re.S).group(0)
     assert "if (!opence_wire_host.hosts_rules)\n\t\treturn 0;" in rule
@@ -527,3 +540,14 @@ def test_shield_look_reaches_its_reader():
     assert reset > 0
     rules = read("port/linux/game/network_rules.h")
     assert re.search(r"#define NETWORK_RULES_SHIELD_LOOK_KIND 113\b", rules)
+
+
+def test_kill_feed_policy_dropped_quietly():
+    """OpenCE 1.1.1's kill feed policy (114) is dropped before the
+    unknown-kind path, so it neither warns nor logs"""
+    source = read("port/linux/game/network_distributed.c")
+    feed = source.index("if (header.type == NETWORK_RULES_KILL_FEED_KIND)\n\t\treturn;")
+    unknown = source.index("if (!distributed_kind_known(header.type))")
+    assert feed < unknown
+    rules = read("port/linux/game/network_rules.h")
+    assert re.search(r"#define NETWORK_RULES_KILL_FEED_KIND 114\b", rules)

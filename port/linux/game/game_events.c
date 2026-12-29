@@ -62,6 +62,7 @@ Called each frame from game_stats_update (main.c).
 #include "../src/event_log.h"
 #include "../src/delta_maps.h"
 #include "delta.h"
+#include "titles.h"
 #include "../src/map_report.h"
 #include "../src/posix.h"
 #if HALO_MPBOTS
@@ -69,6 +70,11 @@ Called each frame from game_stats_update (main.c).
 #endif
 
 #include "network_damage_checks.h"
+#ifdef HALO_HALO2
+/* (a Halo 2 or Halo 3 game's full results: told every blow, shot and
+death too, whether Delta Stats records or not; Halo 1's games send none) */
+#include "halo2/title_results.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,13 +96,13 @@ int delta_peer_player_platform(int player_index);
 long distributed_player_ping(short player_index);
 long game_engine_report_lines(struct browser_report_player *players, long maximum);
 #ifdef HALO_SERVER
-/* the dedicated server's combat log (port/linux/host/server_combat.c): told
+/* the dedicated server's combat log (port/common/server/host/server_combat.c): told
 every shot, hit and kill too, whether Delta Stats records or not */
 void server_combat_damage(long object_index, long definition_index, long owner_player_index, long owner_object_index,
 	short category, int area_of_effect, int headshot, float amount, int killing);
 void server_combat_shots(long owner_object_index, long weapon_definition_index, short count);
 void server_combat_player_killed(long killing_player_index, long dead_player_index, int friendly_fire);
-/* (port/linux/host/server_conduct.c) a hit counted against the team damage
+/* (port/common/server/host/server_conduct.c) a hit counted against the team damage
 limit when it is a teammate's */
 void server_conduct_team_damage(long owner_player_index, long victim_object_index);
 #endif
@@ -563,6 +569,10 @@ static void begin_game(long tick)
 		if (dot)
 			*dot = 0;
 	}
+	/* (Project Ark's games say their title, "halo2" or "halo3"; Halo 1's
+	none: titles.h) */
+	if (titles_report_key(title_current()))
+		snprintf(game.title, sizeof(game.title), "%s", titles_report_key(title_current()));
 	if (browser_dedicated())
 		snprintf(game.platform + strlen(game.platform), sizeof(game.platform) - strlen(game.platform), "%s",
 			game.platform[0] ? "-server" : "server");
@@ -573,6 +583,16 @@ static void begin_game(long tick)
 	csmemset(game_events.players, 0, sizeof(game_events.players));
 	for (index = 0; index < MAXIMUM_TRACKED; index++)
 		game_events.players[index].slot = EVENT_LOG_NONE;
+	/* (the dedicated server's minute starts over with the game: its frames
+	were measured only while a game was recorded, so the first frame of this
+	one was measured from the last of the one before, and after hours empty
+	that gap was the slowest frame, past an int as hundredths, and Delta Stats
+	refused the whole game; game issue #4390) */
+	game_events.health_time = 0;
+	game_events.frame_time = 0;
+	game_events.frames = 0;
+	game_events.frame_sum = 0.0;
+	game_events.frame_most = 0.0;
 	game_events.recording = TRUE;
 	game_events.map_info_done = FALSE;
 	/* (and its file's hash begun, for the batch's map facts) */
@@ -1126,6 +1146,11 @@ void game_events_damage(
 	if (amount > 0.0f)
 		server_conduct_team_damage(owner_player_index, object_index);
 #endif
+#ifdef HALO_HALO2
+	title_results_damage(object_index, definition_index,
+		owner_player_index != NONE ? owner_player_index : player_of_object(owner_object_index), owner_object_index, headshot,
+		killing);
+#endif
 	if (!game_events.recording)
 		return;
 	if (killing)
@@ -1170,6 +1195,9 @@ void game_events_shots(
 #ifdef HALO_SERVER
 	server_combat_shots(owner_object_index, weapon_definition_index, count);
 #endif
+#ifdef HALO_HALO2
+	title_results_shots(player_of_object(owner_object_index), weapon_definition_index, count);
+#endif
 	if (!game_events.recording || count <= 0)
 		return;
 	slot = slot_of(player_of_object(owner_object_index));
@@ -1193,6 +1221,9 @@ void game_events_player_killed(
 
 #ifdef HALO_SERVER
 	server_combat_player_killed(killing_player_index, dead_player_index, friendly_fire);
+#endif
+#ifdef HALO_HALO2
+	title_results_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
 	if (!game_events.recording || dead_player_index == NONE)
 		return;
@@ -1273,6 +1304,10 @@ void game_events_update(
 	boolean hosting = game_connection() == _game_connection_network_server;
 	boolean running = game_engine_running() && hosting;
 
+#ifdef HALO_HALO2
+	title_results_update();
+#endif
+
 	if (!running)
 	{
 		/* (a game that stopped without its end: the server's game torn
@@ -1295,7 +1330,7 @@ void game_events_update(
 #if HALO_MPBOTS
 	/* (a game with the multiplayer bots in it, or one they were in, is never
 	recorded: bots are no players of Delta Stats. One recording when a bot
-	joins is let go unsent: port/linux/game/mpbots.c) */
+	joins is let go unsent: port/common/modes/mpbots/game/mpbots.c) */
 	if (mpbots_game_has_bots())
 	{
 		if (game_events.recording)

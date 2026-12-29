@@ -1,7 +1,7 @@
 /*
 SHADOWRUN_BUY_MENU.H
 
-The Shadowrun prototype's buy menu (port/linux/game/shadowrun_buy_menu.c)
+The Shadowrun prototype's buy menu (port/common/modes/shadowrun/game/shadowrun_buy_menu.c)
 and its HUD (the selected magic, essence), in Shadowrun mode's game type
 only, and the game type's money it spends
 (source/game/game_engine_shadowrun.c).

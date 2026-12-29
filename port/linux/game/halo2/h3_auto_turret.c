@@ -794,7 +794,7 @@ static void h3at_detach_update(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	if (game_connection() == _game_connection_network_client || (getenv("HALO_H3_TURRET_DETACH") && !atoi(getenv("HALO_H3_TURRET_DETACH"))))
+	if (game_connection() == _game_connection_network_client || (HALO_ENV_TICK("HALO_H3_TURRET_DETACH") && !atoi(HALO_ENV_TICK("HALO_H3_TURRET_DETACH"))))
 		return;
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)

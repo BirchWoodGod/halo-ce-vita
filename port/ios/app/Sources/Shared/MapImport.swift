@@ -1,6 +1,6 @@
 /*
 Imports what the player picks: an Xbox disc image, through the engine's own
-extractor (chupathingyce's port/linux/src/xiso.c, in libhalo.a), or .map
+extractor (chupathingyce's port/common/content/host/xiso.c, in libhalo.a), or .map
 files and .zip archives of them, as the Android launcher's MapImporter.java
 does, Xbox maps included, so that a zip of the maps folder of the player's
 own disc can stand in for the disc image.

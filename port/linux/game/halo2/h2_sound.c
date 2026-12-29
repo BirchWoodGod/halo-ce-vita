@@ -81,13 +81,15 @@ time, never all of it. This engine's looping sounds play them
 alternate. A cutscene's score (the scripts' sounds of Halo 2's music classes)
 is a music sound too. HALO_H2_MUSIC_DUMP=1 logs the looping sounds,
 HALO_H2_LOOP_TEST="<seconds>:<name>" starts one, HALO_H2_MUSIC_SOLO=1 silences
-all but the music (tests).
+all but the music, HALO_H2_SOUND_BURST starts a sound many times (tests).
 
 HALO_H2_SOUND=0 leaves the stand-ins; HALO_H2_SOUND_DUMP=1 logs every sound
 tag of the level (name, class, permutations, rate) and each row's outcome;
 HALO_H2_SOUND_DUMP=3 also each sound as it starts and each loop twice a
 second (its pitch range, the rate it plays at, gain, distances, placed or
-not, and how far from the camera).
+not, and how far from the camera). HALO_SOUND_SOURCE_LOG=1 logs, on a Halo 2
+or Halo 3 level, whether each sound that plays is the title's own or a Halo 1
+stand-in's (h2_sound_source_log).
 */
 
 /* ---------- headers */
@@ -373,6 +375,10 @@ struct pending_sound
 	/* (block 2's: what the sound's scale adds) */
 	struct h2_snd_scale scale;
 	boolean have_scale;
+	/* (its promotion: h2_gestalt_promotion; the map it is in, 0 or 1) */
+	struct h2_snd_promotion promotion;
+	boolean have_promotion;
+	long promotion_cache;
 	int out_channels;
 	long out_rate;
 	long permutation_first;
@@ -918,6 +924,210 @@ static long pitch_ranges_kept(
 			return 0;
 	}
 	return snd_ranges_told_apart(gestalt, &candidates[0].snd, ranges);
+}
+
+/* the same for a promoted sound: its candidates all one name's, its
+ranges no more than H2_SOUND_PITCH_RANGES, whatever their pitch bounds */
+static long promotion_ranges_kept(
+	struct h2_gestalt const *gestalt,
+	struct candidate const *candidates,
+	long count,
+	struct h2_snd_range *ranges)
+{
+	struct h2_snd const *snd = &candidates[0].snd;
+	long i;
+
+	if (!gestalt || snd->range_count < 2 || snd->range_count > H2_SOUND_PITCH_RANGES || !setting("HALO_H2_SOUND_PITCH_RANGES", 1))
+		return 0;
+	for (i = 0; i < count; i++)
+	{
+		if (candidates[i].name != candidates[0].name)
+			return 0;
+	}
+	for (i = 0; i < snd->range_count; i++)
+	{
+		if (!h2_gestalt_range(gestalt, snd->first_range + i, &ranges[i]) || ranges[i].permutation_count < 1)
+			return 0;
+		if (!ranges[i].have_pitch)
+		{
+			ranges[i].natural_pitch_cents = 0;
+			ranges[i].bend_lower_cents = ranges[i].pitch_lower_cents = -32768;
+			ranges[i].bend_upper_cents = ranges[i].pitch_upper_cents = 32767;
+		}
+	}
+	return snd->range_count;
+}
+
+/* Halo 2's promotions, as the stand-ins have them: how often a sound may
+start. Each start adds every stage's increment it reaches to that stage's
+counter (they lose one a millisecond); a stage with a count whose counter
+has reached its threshold is passed (its counter back to 0) for the next.
+The stage reached is the start's: it plays from that stage's pitch range
+(a casing, a few, many), and holds for the stage's duration, in which a
+start that reaches no later stage is not played. A sound of an earlier
+stage that started as a later one did gives way to it, and among a sound's
+like voices at its class's limit one of an earlier stage gives way first
+(sound_manager.c). Sounds of one Halo 2 promotion share it, as in Halo 2.
+HALO_H2_SOUND_PROMOTION=0: none, as before. */
+enum
+{
+	MAXIMUM_PROMOTIONS = 64
+};
+
+struct promotion_state
+{
+	long cache;
+	short index;
+	struct h2_snd_promotion definition;
+	long counters[H2_SOUND_PROMOTION_STAGES];
+	long active_stage;
+	long previous_check_time;
+	long end_time;
+};
+
+static struct promotion_state promotions[MAXIMUM_PROMOTIONS];
+static long promotion_count;
+/* (a stand-in's promotion, by its tag index's low 16 bits: its index in
+promotions plus 1, 0 none; and whether its stages' ranges are its own) */
+static unsigned char promotion_of_tag[0x10000];
+static unsigned char promotion_ranges_of_tag[0x10000 / 8];
+
+static void promotion_register(
+	long tag_index,
+	long cache,
+	short index,
+	struct h2_snd_promotion const *definition,
+	boolean own_ranges)
+{
+	long i;
+
+	for (i = 0; i < promotion_count; i++)
+	{
+		if (promotions[i].cache == cache && promotions[i].index == index)
+			break;
+	}
+	if (i == promotion_count)
+	{
+		if (promotion_count >= MAXIMUM_PROMOTIONS)
+			return;
+		memset(&promotions[i], 0, sizeof(promotions[i]));
+		promotions[i].cache = cache;
+		promotions[i].index = index;
+		promotions[i].definition = *definition;
+		promotions[i].active_stage = NONE;
+		promotion_count++;
+	}
+	promotion_of_tag[tag_index & 0xffff] = (unsigned char)(i + 1);
+	if (own_ranges)
+		promotion_ranges_of_tag[(tag_index & 0xffff) >> 3] |= (unsigned char)(1 << (tag_index & 7));
+}
+
+static struct promotion_state *promotion_get(long definition_index)
+{
+	unsigned char k;
+
+	if (!h2_sound_globals.loaded || definition_index == NONE)
+		return NULL;
+	k = promotion_of_tag[definition_index & 0xffff];
+	return k && k <= promotion_count ? &promotions[k - 1] : NULL;
+}
+
+/* (the stage a start reaches; whether it is held back) - the stage alone,
+with no state changed, is promotion_stage_reach's first part */
+static long promotion_check(
+	struct promotion_state *state,
+	long now,
+	boolean *held)
+{
+	struct h2_snd_promotion const *d = &state->definition;
+	long elapsed, i;
+
+	if (state->end_time <= now)
+	{
+		state->active_stage = NONE;
+		state->end_time = 0;
+	}
+	elapsed = now - state->previous_check_time;
+	for (i = 0; i < d->stage_count; i++)
+	{
+		state->counters[i] -= elapsed;
+		if (state->counters[i] < 0)
+			state->counters[i] = 0;
+	}
+	for (i = 0; i < d->stage_count; i++)
+	{
+		state->counters[i] += d->stages[i].increment;
+		if (d->stages[i].count <= 0 || state->counters[i] < d->stages[i].threshold || i >= d->stage_count - 1)
+			break;
+		state->counters[i] = 0;
+	}
+	*held = i <= state->active_stage && now < state->end_time;
+	if (i >= state->active_stage && !*held)
+	{
+		state->active_stage = i;
+		state->end_time = (long)(d->stages[i].duration * 1000.f + (float)now);
+	}
+	state->previous_check_time = now;
+	return i;
+}
+
+/* (sound_manager.c, a sound starting at `now`, ms) FALSE when its
+promotion holds it back; else its stage (NONE: it has no promotion) and the
+pitch range it plays from (NONE: its own choice) */
+boolean h2_sound_promotion_start(
+	long definition_index,
+	long now,
+	short *stage,
+	short *pitch_range)
+{
+	struct promotion_state *state = promotion_get(definition_index);
+	boolean held;
+	long i;
+
+	*stage = NONE;
+	*pitch_range = NONE;
+	if (!state)
+		return TRUE;
+	i = promotion_check(state, now, &held);
+	if (held)
+	{
+		if (setting("HALO_H2_SOUND_DUMP", 0) >= 2)
+			platform_log("h2 sound: %s held back by its promotion (stage %ld, stage %ld holds)", tag_get_name(definition_index), i, state->active_stage);
+		return FALSE;
+	}
+	*stage = (short)i;
+	if (promotion_ranges_of_tag[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7)))
+	{
+		short range = state->definition.stages[i].pitch_range;
+		struct sound_definition const *d = (struct sound_definition const *)tag_get(SOUND_DEFINITION_TAG, definition_index);
+
+		*pitch_range = range == NONE ? 0 : range;
+		if (*pitch_range < 0 || *pitch_range >= d->pitch_ranges.count)
+			*pitch_range = NONE;
+	}
+	if (setting("HALO_H2_SOUND_DUMP", 0) >= 2)
+		platform_log("h2 sound: %s promotion stage %ld, pitch range %d", tag_get_name(definition_index), i, (int)*pitch_range);
+	return TRUE;
+}
+
+/* (sound_manager.c) whether a sound that has not started gives way to a
+later stage's that started with it (Halo 2's stop of an earlier stage) */
+boolean h2_sound_promotion_superseded(
+	long definition_index,
+	short stage,
+	long start_time)
+{
+	struct promotion_state *state = promotion_get(definition_index);
+
+	return state && stage != NONE && stage < state->active_stage && start_time == state->previous_check_time &&
+		start_time < state->end_time;
+}
+
+/* (sound_manager.c) whether a sound's stages tell its voices apart */
+boolean h2_sound_promotion_has(
+	long definition_index)
+{
+	return promotion_get(definition_index) != NULL;
 }
 
 static long cap_index(long i, long count)
@@ -1491,12 +1701,65 @@ real h2_sound_doppler_factor(
 	return sound_class < SOUND_CLASS_COUNT ? classes.doppler[sound_class] : 1.f;
 }
 
-static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
+/* the tag of `group` the globals' sound globals name (Halo 2's globals
+tag, its sound globals block at +0xC0: the sound classes' reference at +0,
+the sound effects' at +8, the sound mix's at +0x10, each 8 bytes - as the
+Xbox's Halo 2 reads them), the classic one of MCC's two; its map (0 or 1)
+to *which. NONE: none named
+(HALO_H2_SOUND_GLOBALS_REFERENCE=0: never, the first by its name as before) */
+enum
+{
+	GLOBALS_SOUND_GLOBALS = 0xC0,
+	SOUND_GLOBALS_CLASSES = 0x0,
+	SOUND_GLOBALS_MIX = 0x10,
+	SOUND_GLOBALS_BYTES = 0x18
+};
+
+static long sound_globals_reference(struct h2_caches const *caches, unsigned long offset, unsigned long group, long *which)
 {
 	long c;
-	float *minimum = classes->minimum, *maximum = classes->maximum;
 
-	memset(classes, 0, sizeof(*classes));
+	if (!setting("HALO_H2_SOUND_GLOBALS_REFERENCE", 1))
+		return NONE;
+	for (c = 0; c < 2; c++)
+	{
+		long matg, count, tag;
+		unsigned long elements;
+		struct h2_cache_tag t;
+
+		if (!caches->cache[c] || (matg = h2_cache_tag_find(caches->cache[c], 'matg', "globals\\globals")) == NONE ||
+			!h2_cache_tag_get(caches->cache[c], matg, &t) || !t.address ||
+			!h2_cache_block(caches->cache[c], t.address + GLOBALS_SOUND_GLOBALS, SOUND_GLOBALS_BYTES, &count, &elements) || count < 1)
+		{
+			continue;
+		}
+		tag = h2_cache_reference(caches->cache[c], elements + offset);
+		/* (MCC's globals name its remastered sound's tag, under
+		sound_remastered\, with the classic one beside it under sound\: this
+		engine plays the classic sounds, so it takes the classic tag) */
+		if (tag != NONE && !strncmp(h2_cache_tag_name(caches->cache[c], tag), "sound_remastered\\", 17))
+		{
+			char classic[160];
+			long twin;
+
+			snprintf(classic, sizeof(classic), "sound\\%s", h2_cache_tag_name(caches->cache[c], tag) + 17);
+			if ((twin = h2_cache_tag_find(caches->cache[c], group, classic)) != NONE)
+				tag = twin;
+		}
+		if (tag != NONE && h2_cache_tag_get(caches->cache[c], tag, &t) && t.group_tag == group && t.address && t.size)
+		{
+			*which = c;
+			return tag;
+		}
+	}
+	return NONE;
+}
+
+/* (the tags of a group, with the one named marked: HALO_H2_SOUND_DUMP=1) */
+static void sound_globals_tags_log(struct h2_caches const *caches, unsigned long group, long which, long chosen)
+{
+	long c;
+
 	for (c = 0; c < 2; c++)
 	{
 		long count, i;
@@ -1508,8 +1771,41 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 		{
 			struct h2_cache_tag t;
 
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == group)
+				platform_log("h2 sound: %s tag %s in %s.map, %lu bytes%s", group == 'sncl' ? "sound classes" : "sound mix",
+					h2_cache_tag_name(caches->cache[c], i), h2_cache_name(caches->cache[c]), (unsigned long)t.size,
+					c == which && i == chosen ? " (the one used)" : "");
+		}
+	}
+}
+
+static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
+{
+	long c;
+	float *minimum = classes->minimum, *maximum = classes->maximum;
+	long named_which = NONE;
+	long named = sound_globals_reference(caches, SOUND_GLOBALS_CLASSES, 'sncl', &named_which);
+
+	memset(classes, 0, sizeof(*classes));
+	if (setting("HALO_H2_SOUND_DUMP", 0))
+		sound_globals_tags_log(caches, 'sncl', named_which, named);
+	for (c = 0; c < 2; c++)
+	{
+		long count, i;
+
+		if (!caches->cache[c])
+			continue;
+		if (named != NONE && c != named_which)
+			continue;
+		count = h2_cache_tag_count(caches->cache[c]);
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+
+			if (named != NONE && i != named)
+				continue;
 			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'sncl' && t.address && t.size &&
-				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_classes"))
+				(named != NONE || !strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_classes")))
 			{
 				long entries;
 				unsigned long elements;
@@ -1545,6 +1841,12 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
 						u.bits = (unsigned long)p[72] | (unsigned long)p[73] << 8 | (unsigned long)p[74] << 16 | (unsigned long)p[75] << 24;
 						classes->doppler[k] = u.value >= 0.f && u.value <= 8.f ? u.value : 1.f;
+						if (setting("HALO_H2_SOUND_DUMP", 0))
+							platform_log("h2 sound: %s class %ld: %d a tag, %d an object, preemption %ld ms, priority %d, distances %.2f..%.2f, "
+								"gain %.1f..%.1f dB, reverb %.1f dB, Doppler %.2f", h2_cache_tag_name(caches->cache[c], i), k,
+								(int)classes->per_tag[k], (int)classes->per_object[k], classes->preemption[k], (int)classes->priority[k],
+								minimum[k], maximum[k], classes->gain_lower_db[k], classes->gain_upper_db[k], classes->reverb_db[k],
+								classes->doppler[k]);
 					}
 					classes->read = TRUE;
 					return;
@@ -1554,42 +1856,85 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 	}
 }
 
-/* Halo 2's sound mix (the maps' sound\sound_mix, 0x58 bytes on the Xbox and
-in MCC's alike): its "stereo to 3D" gain (dB, +0x2C), the gain each channel
-of a stereo sound placed in the world goes into its one 3D voice at (the
-SDL mixer sums them there: dsound_sdl_stereo_3d_gain). FALSE: none read */
+/* Halo 2's sound mix (the sound mix tag the globals name, else the maps'
+sound\sound_mix; 0x58 bytes on the Xbox and in MCC's alike), all of it,
+in dB but the times: six gains Halo 2's mix does not take (+0); the levels Halo 2 gives
+its sound processor's sends (+0x18: the direct front and rear, the split
+front and rear, the mono send, the stereo to 3D gain, one more (+0x30), the surround and stereo center mixes' front and center levels,
+the stereo send); and the master fade's times (s, +0x48: out, in, the
+music's out). Of these this engine's mixer has the stereo to 3D gain: the
+gain each channel of a stereo sound placed in the world goes into its one
+3D voice at (the SDL mixer sums them there: dsound_sdl_stereo_3d_gain);
+the rest are logged (HALO_H2_SOUND_DUMP=1), for a mixer that has their
+sends - a center speaker, a rear pair - and the master fade. */
+enum
+{
+	SOUND_MIX_BYTES = 0x58,
+	SOUND_MIX_FIELDS = SOUND_MIX_BYTES / 4,
+	SOUND_MIX_STEREO_TO_3D = 0x2C / 4
+};
+
+static char const *const sound_mix_field_names[SOUND_MIX_FIELDS] =
+{
+	"+0x00", "+0x04", "+0x08", "+0x0C", "+0x10", "+0x14", "direct front", "direct rear", "split front", "split rear",
+	"mono send", "stereo to 3D", "+0x30", "surround center mix: front", "surround center mix: center",
+	"stereo center mix: front", "stereo center mix: center", "stereo send", "master fade out (s)", "master fade in (s)",
+	"music fade out (s)", "(unused)"
+};
+
+static float sound_mix[SOUND_MIX_FIELDS];
 static float mix_stereo_to_3d_db;
 static boolean mix_read;
 
 static void sound_mix_read(struct h2_caches const *caches)
 {
 	long c;
+	long named_which = NONE;
+	long named = sound_globals_reference(caches, SOUND_GLOBALS_MIX, 'snmx', &named_which);
+	boolean dump = setting("HALO_H2_SOUND_DUMP", 0) != 0;
 
 	mix_read = FALSE;
+	if (dump)
+		sound_globals_tags_log(caches, 'snmx', named_which, named);
 	for (c = 0; c < 2; c++)
 	{
 		long count, i;
 
-		if (!caches->cache[c])
+		if (!caches->cache[c] || (named != NONE && c != named_which))
 			continue;
 		count = h2_cache_tag_count(caches->cache[c]);
 		for (i = 0; i < count; i++)
 		{
 			struct h2_cache_tag t;
 
-			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= 0x58 &&
-				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix"))
+			if (named != NONE && i != named)
+				continue;
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= SOUND_MIX_BYTES &&
+				(named != NONE || !strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix")))
 			{
-				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, 0x58);
-				union { unsigned long bits; float value; } u;
+				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, SOUND_MIX_BYTES);
+				long k;
 
 				if (!p)
 					continue;
-				u.bits = (unsigned long)p[0x2C] | (unsigned long)p[0x2D] << 8 | (unsigned long)p[0x2E] << 16 | (unsigned long)p[0x2F] << 24;
-				if (!(u.value >= -64.f && u.value <= 12.f))
+				for (k = 0; k < SOUND_MIX_FIELDS; k++)
+				{
+					unsigned long bits = (unsigned long)p[4 * k] | (unsigned long)p[4 * k + 1] << 8 |
+						(unsigned long)p[4 * k + 2] << 16 | (unsigned long)p[4 * k + 3] << 24;
+					uint32_t bits32 = (uint32_t)bits;
+
+					memcpy(&sound_mix[k], &bits32, sizeof(sound_mix[k]));
+				}
+				if (!(sound_mix[SOUND_MIX_STEREO_TO_3D] >= -64.f && sound_mix[SOUND_MIX_STEREO_TO_3D] <= 12.f))
 					continue;
-				mix_stereo_to_3d_db = u.value;
+				mix_stereo_to_3d_db = sound_mix[SOUND_MIX_STEREO_TO_3D];
 				mix_read = TRUE;
+				if (dump)
+				{
+					for (k = 0; k < SOUND_MIX_FIELDS; k++)
+						platform_log("h2 sound: the sound mix %s: %s %.2f", h2_cache_tag_name(caches->cache[c], i), sound_mix_field_names[k],
+							sound_mix[k]);
+				}
 				return;
 			}
 		}
@@ -2547,7 +2892,7 @@ static void object_loops_update(void)
 			continue;
 		kind = &h2_object_loops.kinds[kind_index];
 		distance = listeners_distance(&object->object.position);
-		if (TEST_FLAG(_object_mask_device, FLAG(object->object.type)))
+		if (TEST_FLAG(_object_mask_device, object->object.type))
 		{
 			struct device_datum const *device = (struct device_datum const *)object;
 
@@ -4573,6 +4918,21 @@ void h2_sounds_map_loaded(
 				p->snd = snd;
 				p->have_playback = h2_gestalt_playback(caches.gestalt[which], snd.playback_index, &p->playback);
 				p->have_scale = h2_gestalt_scale(caches.gestalt[which], snd.scale_index, &p->scale);
+				p->have_promotion = setting("HALO_H2_SOUND_PROMOTION", 1) &&
+					h2_gestalt_promotion(caches.gestalt[which], snd.promotion_index, &p->promotion);
+				p->promotion_cache = which;
+				if (dump && snd.promotion_index != NONE)
+				{
+					char line[256];
+					long k, used = 0;
+
+					for (k = 0; p->have_promotion && k < p->promotion.stage_count; k++)
+						used += snprintf(line + used, sizeof(line) - (size_t)used, " [range %d count %d %.2f s threshold %ld increment %ld]",
+							(int)p->promotion.stages[k].pitch_range, (int)p->promotion.stages[k].count, p->promotion.stages[k].duration,
+							p->promotion.stages[k].threshold, p->promotion.stages[k].increment);
+					platform_log("h2 sound: %s promotion %d (%d ranges):%s", names[n], (int)snd.promotion_index, (int)snd.range_count,
+						p->have_promotion ? line : " not read");
+				}
 			}
 			/* ("1:", the first range's only, was for an engine before its
 			ranges were kept: they are now, all of them) */
@@ -4623,6 +4983,10 @@ void h2_sounds_map_loaded(
 		each range's */
 		p->range_count = row->kind != ROW_MUSIC && row->kind != ROW_VESSEL ?
 			pitch_ranges_kept(caches.gestalt[candidates[0].which], candidates, candidate_count, p->ranges) : 0;
+		/* (a promoted sound whose ranges are alike - shell casings, rocks -
+		keeps them too: its promotion's stages pick among them) */
+		if (!p->range_count && p->have_promotion && row->kind != ROW_MUSIC && row->kind != ROW_VESSEL)
+			p->range_count = promotion_ranges_kept(caches.gestalt[candidates[0].which], candidates, candidate_count, p->ranges);
 		order_count = 0;
 		if (p->range_count)
 		{
@@ -4818,6 +5182,9 @@ void h2_sounds_map_loaded(
 		pitch_fade_count = 0;
 		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
 		memset(doppler_class, 0xFF, sizeof(doppler_class));
+		memset(promotion_of_tag, 0, sizeof(promotion_of_tag));
+		memset(promotion_ranges_of_tag, 0, sizeof(promotion_ranges_of_tag));
+		promotion_count = 0;
 		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
 			struct pending_sound *p = &pending[i];
@@ -4959,6 +5326,14 @@ void h2_sounds_map_loaded(
 					}
 					pitch_fade_count++;
 				}
+			}
+			if (p->have_promotion && !chained)
+			{
+				promotion_register(p->tag_index, p->promotion_cache, p->snd.promotion_index, &p->promotion,
+					p->range_count > 1 && d->pitch_ranges.count == p->range_count);
+				if (dump)
+					platform_log("h2 sound: %s: promotion %d, %ld stages, %s", tag_get_name(p->tag_index), (int)p->snd.promotion_index,
+						p->promotion.stage_count, p->range_count > 1 && d->pitch_ranges.count == p->range_count ? "its ranges kept" : "one range");
 			}
 			d->sample_rate = p->out_rate == 44100 ? 1 : 0;
 			d->encoding = p->out_channels == 2 ? 1 : 0;
@@ -5774,6 +6149,41 @@ void h2_sounds_update(
 		last_tick = tick;
 	}
 	palette_update();
+	/* (test: HALO_H2_SOUND_BURST="<seconds>:<count>:<every ms>:<sound tag>"
+	starts the sound unplaced `count` times, one each `every` ms from then:
+	what a shower of casings or a vehicle's gravel asks for, for the
+	promotions; logged with HALO_H2_SOUND_DUMP=2) */
+	{
+		static long burst_started = -1, burst_tag = NONE;
+		static double burst_at, burst_every;
+		static long burst_count;
+		char const *burst = HALO_ENV_ONCE("HALO_H2_SOUND_BURST");
+
+		if (burst && burst_started < 0)
+		{
+			double seconds = 0.0, every = 0.0;
+			long count = 0;
+			int used = 0;
+
+			burst_started = 0;
+			if (sscanf(burst, "%lf:%ld:%lf:%n", &seconds, &count, &every, &used) == 3 && used > 0 &&
+				(burst_tag = tag_loaded(SOUND_DEFINITION_TAG, burst + used)) != NONE)
+			{
+				burst_at = seconds;
+				burst_count = count;
+				burst_every = every / 1000.0;
+			}
+			else
+			{
+				platform_log("h2 sound: HALO_H2_SOUND_BURST: no such sound in %s", burst);
+			}
+		}
+		while (burst_tag != NONE && burst_started < burst_count && h2_sound_globals.time >= burst_at + (double)burst_started * burst_every)
+		{
+			unspatialized_impulse_sound_new_gain(burst_tag, 1.f, 1.f);
+			burst_started++;
+		}
+	}
 	/* (test: HALO_H2_LOOP_TEST="<seconds>:<looping sound>[;<seconds>:[stop=|alt=|noalt=|scale=<x>=]<looping sound>...]"
 	starts each then, as sound_looping_start would - a cue the level's play
 	does not reach headless -, or stops it / sets its alternate / its scale
@@ -6806,6 +7216,41 @@ boolean h2_sound_cache_load(
 			(double)took / 1000.0, (unsigned long)job.bytes);
 	}
 	return TRUE;
+}
+
+/* (HALO_SOUND_SOURCE_LOG=1: on a Halo 2 or Halo 3 level, where each sound
+that starts on a channel comes from - the title's own maps, or the Halo 1
+kit's stand-in, whose own Halo 1 samples then play: each tag the first time
+it plays and every 50th time after, with its count; a silenced one, gain 0,
+is not counted: sound_manager.c) */
+void h2_sound_source_log(
+	long definition_index,
+	struct sound_permutation const *permutation,
+	real gain)
+{
+	static int on = -1;
+	static unsigned short counts[0x10000];
+	boolean halo2_mode_active(void);
+	boolean halo3_mode_active(void);
+	struct sound_definition const *d;
+	unsigned short *count;
+	char const *source;
+
+	if (on < 0)
+		on = getenv("HALO_SOUND_SOURCE_LOG") && atoi(getenv("HALO_SOUND_SOURCE_LOG")) != 0;
+	if (!on || definition_index == NONE || !permutation || gain <= 0.f || !halo2_mode_active())
+		return;
+	d = sound_definition_get(definition_index);
+	if (h2_sound_permutation_is_h2(permutation))
+		source = halo3_mode_active() ? "halo 3" : "halo 2";
+	else
+		source = "HALO 1";
+	count = &counts[definition_index & 0xffff];
+	if (*count < 0xffff)
+		(*count)++;
+	if (*count == 1 || *count % 50 == 0)
+		platform_log("sound source: %s: %s (class %d, played %u)", source, tag_get_name(definition_index), d ? (int)d->sound_class : -1,
+			(unsigned)*count);
 }
 
 /* (HALO_H2_SOUND_DUMP=3: each sound as its channel starts - its pitch

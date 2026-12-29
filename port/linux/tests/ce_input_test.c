@@ -3,7 +3,7 @@ CE_INPUT_TEST.C
 
 Our player's client updates to a Custom Edition server (port/linux/src/
 ce_input.c), read back by our dedicated server's reader of a real
-client's updates (port/linux/host/ce_messages.c) and by our own payload
+client's updates (port/common/server/host/ce_messages.c) and by our own payload
 reader (ce_reader.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors

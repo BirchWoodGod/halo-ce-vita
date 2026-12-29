@@ -14,7 +14,7 @@ import java.util.Locale;
 /**
  * Copies the maps folder out of an Xbox disc image (an "xiso", or a whole
  * disc's ".iso"), as the desktop games do: a Java port of
- * port/linux/src/xiso.c, whose reader is based on the XISO reader in
+ * port/common/content/host/xiso.c, whose reader is based on the XISO reader in
  * Milenko's Theseus project (GPL-3.0-or-later). xiso.c describes the disc's
  * file system (XDVDFS): 2048-byte sectors, a volume descriptor in sector 32
  * that gives the root directory's sector and size, and directories whose
@@ -75,7 +75,7 @@ final class XisoExtractor {
 
     /* the name a maps folder entry is written as: the disc's loading picture
     is kept as xbox_loading.tga (the game shows Chupathingy's own unless
-    display.xbox_loading_picture is on: port/linux/game/loading_picture.c) */
+    display.xbox_loading_picture is on: port/common/content/game/loading_picture.c) */
     private static String outputName(Entry entry) {
         if (!entry.directory && entry.path.equalsIgnoreCase("loading.tga"))
             return "xbox_loading.tga";

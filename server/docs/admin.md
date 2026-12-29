@@ -251,7 +251,8 @@ and keeps hosting without it.
 | `8080` | `127.0.0.1:8080`, this machine only |
 | `127.0.0.1:8080` | the same |
 | `[::1]:8080` | IPv6's loopback |
-| `0.0.0.0:8443`, `192.0.2.10:8443` | every address, or that one: beyond this machine, HTTPS only ([moderation.md](moderation.md#remote-access-safely)). |
+| `0.0.0.0:8443`, `192.0.2.10:8443` | every address, or a public one: HTTPS only ([moderation.md](moderation.md#remote-access-safely)). |
+| `192.168.1.20:8080` | that address of your LAN (or Tailscale's): plain HTTP, for that network alone. |
 
 On the loopback address it is plain HTTP: reach it through an SSH tunnel
 (below), or put a reverse proxy with TLS in front. Beyond the loopback
@@ -550,8 +551,8 @@ it once in its log.
   (no other site's page can send it), `Path=/`, and `Secure` when the
   reverse proxy says the request came over HTTPS. The server keeps only a
   keyed hash of the id, compared in constant time.
-- A session ends after 30 minutes without anything done (the page's own
-  polling does not count), 12 hours after its login, on **Log out**, when
+- A session ends after 12 hours without anything done (the page's own
+  polling does not count), 7 days after its login, on **Log out**, when
   the server restarts, or when its token is rotated or removed. At most 32
   at once.
 - Every change (a command, logout) needs the session's CSRF token in an

@@ -125,7 +125,9 @@ H3_ALIGN static void neighbours_read(struct build *build, struct h3_page_request
 	unsigned char const *b;
 
 	neighbours_close();
-	if (wanted <= 0 || h3_odst || !level_zone_mask_count)
+	/* (Halo 3: ODST's files too - its zone sets read where they are, level_clusters_read: ONI Alpha Site's start
+	is on a bridge whose deck is the next BSP's, drawn now. HALO_ODST_NEIGHBOURS=0: none, as before) */
+	if (wanted <= 0 || (h3_odst && getenv("HALO_ODST_NEIGHBOURS") && !atoi(getenv("HALO_ODST_NEIGHBOURS"))) || !level_zone_mask_count)
 		return;
 	if (wanted > NEIGHBOURS_MAXIMUM)
 		wanted = NEIGHBOURS_MAXIMUM;

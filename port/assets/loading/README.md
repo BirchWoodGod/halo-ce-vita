@@ -1,7 +1,7 @@
 # Loading picture
 
 `chupathingy_loading.tga` is Chupathingy's loading picture
-(`port/linux/game/loading_picture.c`). `display.xbox_loading_picture` is on
+(`port/common/content/game/loading_picture.c`). `display.xbox_loading_picture` is on
 by default, so the loading screen shows the Xbox's own picture when the
 maps folder has one (`xbox_loading.tga`, or a PAL disc's `loading.tga`),
 and this one otherwise. With the setting off, it always shows this one.

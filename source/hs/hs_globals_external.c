@@ -926,7 +926,7 @@ typedef char verify_hs_external_global_definition_size[
 /* ---------- globals */
 
 /* port: and MCC's skulls, which its maps' scripts set and read
-(port/linux/game/mcc_skulls.c), after everything else so that no index a
+(port/common/mcc/game/mcc_skulls.c), after everything else so that no index a
 map was compiled with moves */
 #if !defined(HALO_MCC) || HALO_MCC
 #define HS_EXTERNAL_GLOBAL_MCC_COUNT MCC_SKULL_COUNT
@@ -2483,7 +2483,7 @@ struct hs_external_global_definition *hs_external_globals[443 + HS_EXTERNAL_GLOB
 	&rasterizer_frame_drop_ms_definition,
 #endif
 #if !defined(HALO_MCC) || HALO_MCC
-	/* port: MCC's skulls (port/linux/game/mcc_skulls.c), in its hs_doc's order */
+	/* port: MCC's skulls (port/common/mcc/game/mcc_skulls.c), in its hs_doc's order */
 	&mcc_skull_definitions[0], &mcc_skull_definitions[1], &mcc_skull_definitions[2],
 	&mcc_skull_definitions[3], &mcc_skull_definitions[4], &mcc_skull_definitions[5],
 	&mcc_skull_definitions[6], &mcc_skull_definitions[7], &mcc_skull_definitions[8],

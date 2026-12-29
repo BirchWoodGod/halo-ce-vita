@@ -161,14 +161,47 @@ show and overshield.
   said. A host that never sends it allows none.
 - **A client of ours** reads it (`network_rules_shield_look_read`), keeps the
   value for the game (`opence_wire_shield_look_allowed`: back to "not
-  allowed" at each new game) and logs it when it changes. Builds before this
-  one drop it as a kind they don't know, with one log line a run, which does
-  no harm. This build draws only the stock look, so nothing changes on
-  screen; enhanced shields read the permission when they land.
-- **A host of ours** sends no 113 yet, so OpenCE's players on our hosts draw
-  Classic, which is also the Xbox's look.
+  allowed" at each new game) and logs it when it changes. Builds before
+  0.9.3a drop it as a kind they don't know, with one log line a run, which
+  does no harm. A player who picks Enhanced (`display.shield_look`) sees it
+  only where the host allows it.
+- **A host of ours** sends it too (`network_rules_shield_look_write`, the
+  same 12 bytes): when a client reports ready, to everyone when it changes,
+  and again at each new game. It goes only to machines that joined with the
+  lobby bit (0x2000 in the join word: OpenCE 46 and our own clients), so a
+  Legacy 44 client never sees a kind it doesn't know. The value is
+  `network.allow_shield_look` on a player's host and `allow_shield_look` on a
+  dedicated server, both off by default: Classic, the Xbox's look, for
+  everyone until the host says otherwise.
 - No wire ID and no table change: a machine that reads it and one that drops
   it play the same game.
+
+### OpenCE 1.1.0d to 1.1.1a (build-642 to build-695)
+
+Still network version 46, hosts still advertising 44. Every change on the
+wire is optional and needs no new wire ID or table row:
+
+- **Kill feed policy** (1.1.1): distributed message 114, host to client,
+  shaped like 113 (1 lets each player's own setting show a feed of
+  everyone's kills, 0 turns it off). This build has no such feed, so a
+  client of ours drops 114 unread and unlogged (`NETWORK_RULES_KILL_FEED_KIND`).
+  Our hosts send none, which their clients read as "each player's own".
+- **Killed by an AI enemy** (1.1.1): a dead player's state sets bit 4 (a
+  living player's shield-depleted bit) when no player's biped killed them,
+  and the killing blow sets a flag of its own, for their bystander feed. A
+  client of ours reads a dead player's state without bit 4 and reads a
+  blow's flags 0 to 2 only, so both are ignored. Our hosts leave them clear.
+- **Vehicle boost pushes** (1.1.1): the host marks bit 4 of a damage
+  aftermath event's kill flags so their driver's client predicts the push.
+  Our clients read kill flags only on killing blows and static targets.
+- **Looping sound stops** (co-op): their host may send a stop again under a
+  fresh event number. Our clients take it as any other event.
+- **Custom Edition maps with punctuation** in their file names: their
+  clients now take names like `custom_maps\bob's map`. Ours already did
+  (`network_game_client_map_name_is_valid`), both ways.
+- Map sharing's Community Maps choice, MCC Custom Edition resource maps and
+  the rest are on the joiner's machine or inside the map sharing exchange
+  as before.
 
 ### Headhunter, Multi-Hill King and starting grenades
 
@@ -350,6 +383,23 @@ first player's.
 
 ## Tests
 
+The Legacy wire's tests run on every pull request, in their own step
+(`.github/actions/linux-tests`, "Legacy wire"): a change that breaks Halo 1
+with OpenCE's 44, 45 or 46 fails its pull request.
+
+- `tools/test_legacy_wire.py`: a game with each Legacy number, both ways
+  (this build joining their host of 44, 45 and 46, with the built-in
+  maximum and the published table's, and their client of each joining this
+  build): the join request and its version word, the host's answer, 44's
+  settings record in its pieces, a game update each way, a chat line each
+  way (UTF-8 where the join offered it), the client's and the host's leave.
+  Each message is the game's codec's, sent over a UDP socket on 127.0.0.1
+  and read back at the other end (`tools/tests/legacy_wire_loopback.c`).
+  The Legacy side is written from this page, not from their code. It also
+  runs `tools/test_network_messages.py`: every message's bytes against
+  upstream's table. It doesn't play the connection layer, a map or a real
+  OpenCE build: the cross-play gate does that (the command repository's
+  `crossplay.yml` with `tools/crossplay_test.py`, on the Linux test box).
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
   admission, the seat rule, the rules table), the
   join request's bytes on the wire, and checks that the client and `units.c`
@@ -369,7 +419,11 @@ first player's.
   writes the host's roster preview to the log.
 - `tools/test_opence_wire.py` also reads the shield look permission (113:
   allowed, not allowed, and each malformed form dropped) and checks that a
-  host's 113 reaches its reader before the unknown-kind path.
+  host's 113 reaches its reader before the unknown-kind path, and that our
+  own 113 is the same bytes as OpenCE's.
+- `tools/test_shield_look.py`: Classic by default, the host's permission,
+  113 only to machines with the lobby bit, the recharge flare's timing and
+  the stock noise's hashes.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
 - Cross-play matrix, black box, on our Linux test box in network namespaces

@@ -250,9 +250,9 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-#include "shadowrun_enemies.h" /* port: port/linux/game/shadowrun_enemies.c */
+#include "shadowrun_enemies.h" /* port: port/common/modes/shadowrun/game/shadowrun_enemies.c */
 #define SHADOWRUN_TELEPORT_DODGES(actor_index) shadowrun_enemies_teleport_dodges(actor_index)
 #define SHADOWRUN_TELEPORT_DODGE shadowrun_enemies_teleport_dodge
 #define SHADOWRUN_ESCAPE_DISTANCE(actor_index, untested) shadowrun_enemies_escape_distance(actor_index, untested)
@@ -4227,7 +4227,7 @@ boolean actor_action_handle_vehicle_exit(
 				prop->enemy &&
 				/* port: not an enemy boarding the actor's own seat,
 				OpenSauce's (only on an OpenSauce map:
-				port/linux/game/opensauce_units.c) */
+				port/common/modes/opensauce/game/opensauce_units.c) */
 				!opensauce_units_boarder_of(actor->meta.unit_index, prop->unit_index) &&
 				prop->vehicle_index == actor->input.vehicle_index)
 			{

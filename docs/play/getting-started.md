@@ -17,14 +17,20 @@ Pick your device:
 
 ## The first start
 
-The first time you start Chupathingy, it opens the setup screen on **MAPS**.
+The first time you start Chupathingy, and any time it can't find your Xbox maps, it opens the **ADD YOUR MAPS** (Welcome) screen. It has four buttons:
 
-![The setup screen's MAPS page, before any maps are added](../screenshots/setup-maps.png)
+- **COPY FROM MY XBOX DISC IMAGE**: pick your disc image. You can also pick a Halo PC CD image or the Custom Edition installer.
+- **MAKE THE FOLDERS, I'LL ADD THE FILES**: makes the maps folders for you and opens them. Put the maps in, then press **CHECK AGAIN**.
+- **ADD HALO PC OR CUSTOM EDITION TOO**: pick a Halo PC CD image or the Custom Edition installer.
+- **I ALREADY HAVE A MAPS FOLDER**: pick the folder that holds your `maps` folder.
 
-1. Pick **XBOX MAPS**.
-2. Pick **ADD FROM MY DISC IMAGE** and choose your disc image. You can also drop the disc image on the window.
-3. Wait while it copies the maps. It needs about 2 GB of space.
-4. Go to **PLAY** and pick **PLAY**.
+To get going:
+
+1. Pick **COPY FROM MY XBOX DISC IMAGE** and choose your disc image (`.iso` or `.xiso`).
+2. Wait while it copies the maps. It needs about 2 GB of space.
+3. When the Xbox maps are in, the game goes to **PLAY**. Pick **PLAY**.
+
+At the bottom, **CHECK AGAIN** looks for your maps again, **OPEN FOLDER** opens the game's folder and **QUIT** closes the game.
 
 With more than one way to play, such as SPV3 or Stubbs the Zombie, **PLAY** lists each one. **START WITH** picks the one the game starts with next time, or **ASK EACH TIME**.
 
@@ -36,19 +42,19 @@ Halo PC and Custom Edition maps go in folders of their own. See [Your maps](your
 
 You need Windows 10 or later.
 
-1. Download `chupathingyce-windows64-release.zip`.
+1. Download `Chupathingy-<version>-Windows-x64.zip`.
 2. Unzip it into a folder you can write to, such as `Documents\Chupathingy`. Don't use `Program Files`.
 3. Start `chupathingy.exe`.
 4. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
 5. Add your maps ([The first start](#the-first-start)).
 
-On an older 32-bit PC, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) instead.
+On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
 
 ## Mac
 
 You need macOS 13 or later. Apple silicon and Intel Macs both work.
 
-1. Download `chupathingyce-macos-release.zip` and open it.
+1. Download `Chupathingy-<version>-macOS.zip` and open it.
 2. Move **ChupathingyCE** to your Applications folder and open it.
 3. If macOS won't open it, go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. You only do this once.
 4. Add your maps ([The first start](#the-first-start)).
@@ -59,20 +65,20 @@ On a Mac, F3 is Mission Control. Press the backslash key (`\`) to open the Delta
 
 You need a 64-bit PC with a 2020 or newer distribution (glibc 2.31 or later, such as Ubuntu 20.04 or Debian 11).
 
-1. Download `chupathingyce-linux64-release.AppImage`.
-2. Make it executable. Right-click it, open **Properties** and allow it to run as a program. Or run `chmod +x chupathingyce-linux64-release.AppImage`.
+1. Download `Chupathingy-<version>-Linux-x86_64.AppImage`.
+2. Make it executable. Right-click it, open **Properties** and allow it to run as a program. Or run `chmod +x Chupathingy-*-Linux-x86_64.AppImage`.
 3. Start it.
 4. Add your maps ([The first start](#the-first-start)).
 
 The AppImage updates itself. Your maps and settings go in `~/.local/share/chupathingyce`.
 
-There is also a zip of the 64-bit build, and a 32-bit build for older PCs. Both are on the Releases page.
+There is also a zip, `Chupathingy-<version>-Linux-x86_64.zip`, if you want a folder.
 
 ## Steam Deck
 
 The Linux AppImage runs on the Steam Deck. Do the first start in Desktop Mode: Game Mode can't show the file picker.
 
-1. In Desktop Mode, download `chupathingyce-linux64-release.AppImage`.
+1. In Desktop Mode, download `Chupathingy-<version>-Linux-x86_64.AppImage`.
 2. Right-click it, open **Properties**, then **Permissions**, and check **Is executable**.
 3. Copy your disc image to the Deck.
 4. Start the AppImage and add your maps ([The first start](#the-first-start)).
@@ -81,14 +87,16 @@ The Linux AppImage runs on the Steam Deck. Do the first start in Desktop Mode: G
 
 The Steam button opens Steam's menu, not the Delta Guide. Open the Guide from the pause menu's **DELTA** instead.
 
+There is also a test build made for the Deck, `Chupathingy-<version>-SteamDeck.zip`, with the Deck's own defaults and a STEAM DECK page in the Guide. To set it up, see [The Steam Deck build](../steamdeck.md).
+
 When a new version is out, the main menu says so. Install it in **SETTINGS > NETWORK SETUP > UPDATES**. It works in Game Mode.
 
 ## Android
 
 You need Android 9 or later on a 64-bit phone, tablet or handheld.
 
-1. Download `chupathingyce-android64-release.zip` and unzip it.
-2. Install the `.apk` inside. Your phone may ask you to allow installs from your browser or file manager first.
+1. Download `Chupathingy-<version>-Android-arm64.apk`.
+2. Open it to install it. Your phone may ask you to allow installs from your browser or file manager first.
 3. Copy your disc image to the phone.
 4. Start Chupathingy, press the button and pick your disc image.
 5. Wait while it copies the maps (about 1.8 GB). Then the game starts. You can delete the disc image afterwards.
@@ -100,7 +108,7 @@ Touch controls work, and so does a controller. A new version installs over the o
 You need FreeBSD 15 or later, 64-bit (amd64).
 
 1. Install SDL3: `pkg install sdl3`.
-2. Download `chupathingyce-freebsd64-release.zip` and unzip it.
+2. Download `Chupathingy-<version>-FreeBSD-x86_64.zip` and unzip it.
 3. Start `chupathingy`.
 4. Add your maps ([The first start](#the-first-start)).
 

@@ -31,7 +31,7 @@ unevenly, so its words are tracked as its letters are). A selected menu
 item uses its unselected picture's layout (the same letters, read more
 surely). titles.json records where each letter went, which
 tools/title_font.py's spacing is measured from, and the title tool
-(port/linux/src/title_tool.c) places its letters by: with display.title_font
+(port/common/ui/host/title_tool.c) places its letters by: with display.title_font
 = "halo" it makes the "from_files" titles (from_files) on the player's
 machine from the player's own ui.map, in its own lettering, which is never
 shipped as a font or as pictures.
@@ -146,7 +146,7 @@ BACKGROUNDS = {
 
 
 def from_files(tag: str) -> bool:
-    """Whether the title tool (port/linux/src/title_tool.c,
+    """Whether the title tool (port/common/ui/host/title_tool.c,
     display.title_font = "halo") makes the title from the player's own
     ui.map: the screens' headers, a bright text on a dark plate (the main
     menu's items, in a glow or flat, and the carnage report's panel, are

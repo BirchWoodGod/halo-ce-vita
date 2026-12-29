@@ -89,7 +89,7 @@ order and spelling: at most count of them into files, and how many */
 int map_archive_listing_files(const char *listing, unsigned int size, const char *name,
 	char files[][MAP_ARCHIVE_LISTING_NAME_SIZE], int count);
 
-/* any archive's entries (a tag archive's: port/linux/src/port_mods.c),
+/* any archive's entries (a tag archive's: port/common/content/host/port_mods.c),
 each one's name as the archive spells it and its unpacked size to proc,
 which returns 0 to stop: 1 when the directory was read, 0 with error when
 it is damaged, split, ZIP64, over 8192 entries, or any entry names a path

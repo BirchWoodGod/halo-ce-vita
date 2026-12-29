@@ -1,7 +1,7 @@
 /*
 HALO_KEYBOARD.H
 
-The keyboard and mouse's own controls (port/linux/src/xinput_sdl.c): in the
+The keyboard and mouse's own controls (port/common/input/host/xinput_sdl.c): in the
 game they do not drive the first controller, as they do in the menus, but
 the player's actions themselves, by the bindings in config.toml's
 [controls] (Settings > Controls Setup changes them). The game takes them
@@ -109,7 +109,7 @@ int halo_keyboard_prompts_player(int local_player_index);
 #endif
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size);
 
-/* Forge's monitor's keys (port/linux/game/forge.c): config.toml's
+/* Forge's monitor's keys (port/common/modes/forge/game/forge.c): config.toml's
 controls.forge_*, each up to two keys, mouse buttons or wheel turns named as
 the actions' are, read with them. Only Forge reads them, and only while its
 player is the monitor, so they may share keys with the actions (Space flies

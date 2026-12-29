@@ -36,6 +36,7 @@ HALO_GAME_BROWSER; network.protocol = "opence" turns all of it off.
 #include "identity_key.h"
 #include "networks_game.h"
 #include "delta_profile.h"
+#include "armor_unlock_rules.h"
 #include <time.h>
 /* (port/linux/game/profile_names.c's: the account a local player of this
 machine proves as: 0 none, 1 the copy's own, 2 the one in account) */
@@ -172,6 +173,10 @@ static int local_platform(void)
 	return _delta_platform_xbox360;
 #elif defined(HALO_WIIU_CONSOLE)
 	return _delta_platform_wiiu;
+#elif defined(HALO_STEAM_DECK)
+	/* (the Steam Deck's own build, configure.py --steam-deck: SteamOS, 5,
+	the number for the platform with a build of its own, in either mode) */
+	return _delta_platform_steam_deck;
 #elif defined(_WIN32)
 	/* (the Windows build under Proton on the Deck: Steam sets SteamDeck=1
 	there too) */
@@ -623,6 +628,265 @@ int delta_peer_game_linked_name(int choice, const unsigned char *account, char *
 	(void)account;
 	(void)name;
 	(void)size;
+	return 0;
+#endif
+}
+
+/* nameplates (docs/delta/link.md, "Nameplates"): the plate behind a
+player's name in a title's lobby, a grant (CPLT) of the network's issuer
+for the player's account. A local player's grant is the one that came with
+this copy's certificate, for the account its Halo profile proves as; the
+host takes a player's plate only when the grant checks against the home
+network's root keys and names the account the player proved, on Delta */
+
+/* (a player's checked card: defined below, with the machine queries) */
+int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
+
+int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_device device;
+	struct identity_nameplate nameplate;
+	unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+	char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+	int choice, certificate_size, tag_length;
+
+	choice = profile_names_local_account(local_player, account);
+	if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
+	{
+		const char *log = getenv("HALO_NAMEPLATE_LOG");
+
+		/* (HALO_NAMEPLATE_LOG=2 alone: said every time a lobby asks) */
+		if (log && log[0] == '2')
+			platform_log("nameplate: local player %d: no certificate it proves with (profile %d)", local_player, choice);
+		return 0;
+	}
+	if (!browser_identity_nameplate(title, grant, issuer) ||
+		!identity_parse_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &nameplate) ||
+		memcmp(nameplate.account, device.account, IDENTITY_ID_SIZE))
+	{
+		return 0;
+	}
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_NAMEPLATE_TEST_TAMPER=N sends plate N in the
+	grant's place, its signature as it was, for the host to refuse) */
+	if (getenv("HALO_NAMEPLATE_TEST_TAMPER"))
+		grant[6] = (unsigned char)atoi(getenv("HALO_NAMEPLATE_TEST_TAMPER"));
+#endif
+	return 1;
+#else
+	(void)local_player;
+	(void)title;
+	(void)grant;
+	(void)issuer;
+	return 0;
+#endif
+}
+
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+/* (HALO_NAMEPLATE_LOG: why a grant was not taken, never its bytes) */
+static void nameplate_say(int machine_index, int local_player, const char *why)
+{
+	if (getenv("HALO_NAMEPLATE_LOG"))
+		platform_log("nameplate: machine %d player %d: %s: plain", machine_index, local_player, why);
+}
+#endif
+
+int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
+	const unsigned char *issuer_data)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_issuer issuer;
+	struct identity_nameplate nameplate;
+	unsigned char account[IDENTITY_ID_SIZE];
+	const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+	time_t now = time(NULL);
+	int root_count;
+	int unbound = 0;
+
+	if (now <= 0 || !grant || !issuer_data || !delta_peer_game_on_delta())
+		return -1;
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_NAMEPLATE_TEST_UNBOUND=1 takes a system link
+	game's unbound proofs, for loopback tests, which host no internet game) */
+	unbound = getenv("HALO_NAMEPLATE_TEST_UNBOUND") != NULL;
+#endif
+	/* (plates in a bound game alone - an internet game's, its proofs bound
+	to its host -: on system link and offline, everyone's plain, the host's
+	own players too) */
+	if (!delta_game.peer.moderation_binding_length && !unbound)
+		return -1;
+	if (own)
+	{
+		struct identity_device device;
+		unsigned char certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		int choice, certificate_size, tag_length;
+
+		choice = profile_names_local_account(local_player, account);
+		if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
+		{
+			nameplate_say(machine_index, local_player, "no certificate of its own to check it by");
+			return -1;
+		}
+		memcpy(account, device.account, sizeof(account));
+	}
+	else
+	{
+		struct delta_peer_identity identity;
+
+		/* (a bound proof of this network's alone: an unbound card could be
+		another game's, replayed) */
+		if (!delta_peer_game_player_identity(machine_index, local_player, &identity) || (!identity.bound && !unbound) ||
+			identity.other_network)
+		{
+			nameplate_say(machine_index, local_player, "no bound proof of this network's");
+			return -1;
+		}
+		memcpy(account, identity.account, sizeof(account));
+	}
+	roots = networks_home_roots(&root_count);
+	if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+			IDENTITY_OK ||
+		identity_check_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &issuer, (unsigned long)now, &nameplate) != IDENTITY_OK ||
+		nameplate.title != title || memcmp(nameplate.account, account, sizeof(account)) || nameplate.plate < 0 ||
+		nameplate.plate > 7)
+	{
+		nameplate_say(machine_index, local_player, "a grant that doesn't check");
+		return -1;
+	}
+	return nameplate.plate;
+#else
+	(void)machine_index;
+	(void)local_player;
+	(void)own;
+	(void)title;
+	(void)grant;
+	(void)issuer_data;
+	return -1;
+#endif
+}
+
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY) && defined(HALO_IDENTITY_TEST_KEY)
+/* (a test's build alone, identity_key.h's root keys a test's: never the real
+keys) HALO_ARMOR_STAFF_TEST names, for each of this machine's local players
+in turn, split by ";", a file of a test-signed issuer certificate and device
+certificate in hex, a line each (developer_flames.c's HALO_DEVELOPER_FLAMES_TEST
+files), or nothing for none: that player's own certificate, checked as one */
+static FILE *staff_test_open(const char *path)
+{
+#pragma push_macro("fopen")
+#undef fopen
+	return fopen(path, "r");
+#pragma pop_macro("fopen")
+}
+
+static int staff_test_card(int local_player, unsigned long *capabilities)
+{
+	const char *list = getenv("HALO_ARMOR_STAFF_TEST");
+	char path[512], line[2][1024];
+	unsigned char issuer_data[IDENTITY_ISSUER_SIZE], device_data[IDENTITY_DEVICE_MOST];
+	struct identity_issuer issuer;
+	struct identity_device device;
+	FILE *file;
+	size_t path_length;
+	int length[2], index;
+
+	for (index = 0; list && index < local_player; index++)
+	{
+		list = strchr(list, ';');
+		if (list)
+			list++;
+	}
+	if (!list || !(path_length = strcspn(list, ";")) || path_length >= sizeof(path))
+		return 0;
+	memcpy(path, list, path_length);
+	path[path_length] = 0;
+	if (!(file = staff_test_open(path)))
+		return 0;
+	for (index = 0; index < 2; index++)
+	{
+		if (!fgets(line[index], sizeof(line[index]), file))
+			line[index][0] = 0;
+		length[index] = (int)strcspn(line[index], "\r\n");
+	}
+	fclose(file);
+	if (length[0] != 2 * IDENTITY_ISSUER_SIZE || length[1] % 2 || length[1] / 2 > IDENTITY_DEVICE_MOST ||
+		!identity_unhex(line[0], length[0], issuer_data, IDENTITY_ISSUER_SIZE) ||
+		!identity_unhex(line[1], length[1], device_data, length[1] / 2) ||
+		identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE,
+			(const unsigned char (*)[IDENTITY_KEY_SIZE])identity_root_keys, IDENTITY_ROOT_KEY_COUNT,
+			(unsigned long)time(NULL), &issuer) != IDENTITY_OK ||
+		identity_check_device(device_data, length[1] / 2, &issuer, (unsigned long)time(NULL), &device) != IDENTITY_OK)
+	{
+		return 0;
+	}
+	*capabilities = device.capabilities;
+	return 1;
+}
+#endif
+
+/* armor unlocks (docs/delta/link.md, "Device identity": account marks; Halo
+3's staff armor, port/linux/src/armor_unlock_rules.h): whether a player of
+the game proves staff - an account mark (developer, tester, owner) on a
+device certificate of this build's own network, checked against the home
+network's root keys. own: one of this machine's, local_player its local
+player, from its own certificate (offline too); else the machine's player as
+its checked card says. In a game whose proofs are bound to its host (an
+internet game's) the card must be bound; on system link, where none are, a
+checked card of this network's counts unbound (Milenko, 12-26: signed proofs
+are trusted there). Nothing that doesn't check is staff */
+int delta_peer_game_player_staff(int machine_index, int local_player, int own)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	unsigned long capabilities = 0;
+
+	if (own)
+	{
+		struct identity_device device;
+		struct identity_issuer issuer;
+		struct identity_device checked;
+		unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], issuer_data[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+		int choice, certificate_size, tag_length, root_count;
+		time_t now = time(NULL);
+
+#ifdef HALO_IDENTITY_TEST_KEY
+		if (getenv("HALO_ARMOR_STAFF_TEST"))
+			return staff_test_card(local_player, &capabilities) && armor_unlock_marked(capabilities);
+#endif
+		choice = profile_names_local_account(local_player, account);
+		if (now <= 0 ||
+			!local_certificate(choice, account, certificate, &certificate_size, issuer_data, &device, tag, &tag_length))
+		{
+			return 0;
+		}
+		roots = networks_home_roots(&root_count);
+		if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+				IDENTITY_OK ||
+			identity_check_device(certificate, certificate_size, &issuer, (unsigned long)now, &checked) != IDENTITY_OK)
+		{
+			return 0;
+		}
+		capabilities = checked.capabilities;
+	}
+	else
+	{
+		struct delta_peer_identity identity;
+
+		if (!delta_peer_game_player_identity(machine_index, local_player, &identity) || identity.other_network ||
+			(!identity.bound && delta_game.peer.moderation_binding_length))
+		{
+			return 0;
+		}
+		capabilities = (unsigned long)identity.capabilities;
+	}
+	return armor_unlock_marked(capabilities);
+#else
+	(void)machine_index;
+	(void)local_player;
+	(void)own;
 	return 0;
 #endif
 }

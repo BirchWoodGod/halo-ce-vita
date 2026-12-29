@@ -24,7 +24,7 @@ symbols in this file:
 #include "actions.h"
 
 #include "actors.h"
-#include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "mcc_seats.h" /* port: port/common/mcc/game/mcc_seats.c */
 
 /* ---------- constants */
 

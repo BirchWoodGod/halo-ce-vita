@@ -1,7 +1,7 @@
 /*
 STUBBS_CAMPAIGN.H
 
-Stubbs mode's campaign (port/linux/game/stubbs_campaign.c): its levels, in
+Stubbs mode's campaign (port/common/modes/stubbs/game/stubbs_campaign.c): its levels, in
 its own order, and how one leads to the next. Each hook is called only in
 Stubbs mode (stubbs_mode_active), so Halo's campaign never reaches it.
 
