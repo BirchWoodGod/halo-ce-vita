@@ -3366,8 +3366,9 @@ void halo2_mode_join_refusal_clear(void)
 	halo2_mode_join_refusal_text[0] = 0;
 }
 
-/* a refused join's line said (Halo 2's front end: its error dialog; Halo
-3's: its own dialog, else the message box) */
+/* a refused join's line said (Halo 2's front end: its own error dialog,
+which shows in a full screen game too; Halo 3's front end: its own dialog;
+without the front end, the message box) */
 static void halo2_mode_join_refusal_say(
 	char const *message)
 {
@@ -3464,20 +3465,8 @@ static boolean identity_refused(
 	}
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
 		(int)sizeof(message));
-	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
-	/* (Halo 2's front end: its own error dialog, which shows in a full
-	screen game too; Halo 3's: the message box) */
-	if (halo2_mode_game() == 2)
-	{
-		void h2_menu_join_refused(char const *text);
-
-		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
-		h2_menu_join_refused(message);
-	}
-	/* (Halo 3's front end: its own dialog; without the front end, the message box) */
-	else if (!halo2_mode_join_message(message))
-		platform_show_message(JOIN_FAILED_TITLE, message);
+	halo2_mode_join_refusal_say(message);
 	return TRUE;
 }
 #endif

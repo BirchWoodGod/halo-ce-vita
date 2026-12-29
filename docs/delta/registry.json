@@ -1426,7 +1426,7 @@
       { "offset": 4, "size": 8, "name": "workshop_id", "meaning": "the package's Workshop item; 0 for a map with no package" },
       { "offset": 12, "size": 6, "name": "mod_version", "meaning": "ModVersion: major, minor, patch, 2 bytes each; 0 with no package" },
       { "offset": 18, "size": 2, "name": "zero", "meaning": "0" },
-      { "offset": 20, "size": 32, "name": "digest", "meaning": "SHA-256 of \"MCC custom map 1\", the file's size (8 bytes), every byte of the .map file and its package metadata digest (docs/mcc.md, Halo 2 and Halo 3 custom maps)" },
+      { "offset": 20, "size": 32, "name": "digest", "meaning": "SHA-256 of \"MCC custom map 1\", the file's size (8 bytes), every byte of the .map file and its package metadata digest: SHA-256 of \"MCC package metadata 1\", then ModInfo.json and the map's JSON sorted by lowercase path, each as its path, a zero byte, its length (4 bytes) and its bytes; all zeros with no package" },
       { "offset": 52, "size": 12, "name": "zero", "meaning": "0" }
     ]
   },

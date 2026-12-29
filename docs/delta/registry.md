@@ -398,8 +398,14 @@ A custom map's whole identity, in the record's map name, bytes 64 to 127
 | 4 | 8 | the package's Workshop item; 0 for a map with no package |
 | 12 | 6 | ModVersion: major, minor, patch, 2 bytes each; 0 with no package |
 | 18 | 2 | 0 |
-| 20 | 32 | SHA-256 of "MCC custom map 1", the file's size (8 bytes), every byte of the .map file and its package metadata digest ([mcc.md](../mcc.md#halo-2-and-halo-3-custom-maps)) |
+| 20 | 32 | SHA-256 of "MCC custom map 1", the file's size (8 bytes), every byte of the .map file and its package metadata digest (below) |
 | 52 | 12 | 0 |
+
+The package metadata digest is SHA-256 of "MCC package metadata 1", then
+the package's `ModInfo.json` and the map's own JSON (its `MultiplayerMaps`
+entry), sorted by path (lowercase, `/` separators), each as its path, a zero
+byte, its length (4 bytes) and its bytes. It is all zeros for a map with no
+package.
 
 A new layout takes the next number. A copy that doesn't know a layout
 treats it as no custom identity, and refuses the game.
