@@ -2085,13 +2085,13 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 	}
 }
 
-/* a text drawn in its bounds (units, the origin added), justified as its
-flags say (bit 0 left, bit 1 right, else centred), its top the bounds',
-its words wrapped at the bounds' width ("\r\n" and "|n" breaks kept) */
 /* (where the last text drawn ended - the top of the line
 after its last, in its bounds' units: texts laid out one under another) */
 static real h2_menu_text_end;
 
+/* a text drawn in its bounds (units, the origin added), justified as its
+flags say (bit 0 left, bit 1 right, else centred), its top the bounds',
+its words wrapped at the bounds' width ("\r\n" and "|n" breaks kept) */
 static void h2_menu_draw_text(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *text, real x, real y,
 	real alpha)
 {
