@@ -36,9 +36,11 @@ start and stop eased, about H3FS_SHOT_MS long, faded in and out to the next.
 - The camera is never inside the level: a shot whose path or place fails a
   check is not used, and a camera that comes within H3FS_SAFETY of the level
   while a shot plays cuts to the next.
-- [halo3] menu_background: "level" (the default), "still" (the first shot
-  held), "plain" (no level: this engine's main menu's own map stays under our
-  backdrop).
+- [halo3] menu_background: "level" (the default: the level when the menus
+  first come up, its stills - below - at each return after that, so the
+  menus are back at once), "live" (the level at every return, made again
+  each time: 12 to 22 s), "still" (the first shot held), "plain" (no level:
+  this engine's main menu's own map stays under our backdrop).
 
 Nothing of the level is changed: it is loaded and drawn as any.
 */
@@ -63,7 +65,7 @@ enum
 #define H3FS_SAFETY 1.5f
 
 /* the open-air levels, in the order one is picked when none was played: Halo 3's own maps first, then the map packs'.
-(The level is made again at each return to the menus: 12 to 22 s on its own thread) */
+(A level is made each time it is loaded: 12 to 22 s on its own thread) */
 static char const *const h3fs_levels[] =
 {
 	"riverworld", "deadlock", "snowbound", "guardian", "chill", "isolation", "zanzibar", "shrine",
@@ -93,9 +95,28 @@ static struct
 	float fade;
 	/* (a level with few open places - High Ground, Last Resort -: a second, looser sampling) */
 	boolean relaxed;
+	/* the stills: each shot's frame as drawn, read back once (h3fs_stills_take), shown in the level's place at every
+	return to the menus after the first; the level they are of; the shot being taken (NONE none) and the frames
+	since its camera was set; the frame asked of the renderer */
+	struct
+	{
+		unsigned char *pixels;
+		long width, height;
+	} stills[H3FS_SHOTS];
+	short still_count;
+	char stills_level[H3FS_LEVEL_NAME];
+	short taking, taking_frames;   /* (taking: 1 + the shot, 0 none) */
+	boolean frame_wanted;
+	/* (a game's last frame, 0 none since the menus were last up) */
+	unsigned long game_left_at;
+	/* (the stills shown now, in the level's place: since when, which) */
+	boolean stills_shown;
+	unsigned long still_at;
+	short still;
 } h3fs = { "", "", "", NONE, -1 };
 
-/* [halo3] menu_background: 0 level, 1 still, 2 plain */
+/* [halo3] menu_background: 0 level (its stills at the returns after the first), 1 still, 2 plain, 3 live (the level
+at every return) */
 static int h3fs_background(void)
 {
 	char const *value = config_string("halo3.menu_background");
@@ -104,6 +125,8 @@ static int h3fs_background(void)
 		return 2;
 	if (value && !strcmp(value, "still"))
 		return 1;
+	if (value && !strcmp(value, "live"))
+		return 3;
 	return 0;
 }
 
@@ -172,8 +195,22 @@ char const *h3_front_scene_map(void)
 	snprintf(asked_last, sizeof(asked_last), "%s", h3fs.last_played);
 	asked_background = (char)background;
 	answer = NULL;
+	h3fs.still_at = 0;
 	if (background == 2)
+	{
+		h3fs.stills_shown = FALSE;
 		return NULL;
+	}
+	/* (a return to the menus with the background level's stills taken: those shown, no level made - the level took 12
+	to 22 s to make again at each return) */
+	if (background == 0 && h3fs.still_count > 0)
+	{
+		if (!h3fs.stills_shown)
+			platform_log("h3 front: the background %s's %d stills in its place: no level made", h3fs.stills_level, (int)h3fs.still_count);
+		h3fs.stills_shown = TRUE;
+		return NULL;
+	}
+	h3fs.stills_shown = FALSE;
 	h3fs_pick(h3fs.level, sizeof(h3fs.level));
 	if (!h3fs.level[0])
 	{
@@ -197,18 +234,44 @@ boolean h3_front_scene_up(void)
 	return !_stricmp(level, h3fs.level);
 }
 
-/* (each frame) a multiplayer level played is remembered for the next background */
+/* (each frame) a multiplayer level played is remembered for the next background; the time of a game's last frame (how
+long the menus took to come back is said with it: h3fs_returned) */
 static void h3fs_remember_played(void)
 {
 	char level[H3FS_LEVEL_NAME + 8];
 
 	if (main_menu_is_active() || !game_in_progress() || !game_engine_running())
 		return;
+	h3fs.game_left_at = system_milliseconds() | 1;
+#if !defined(HALO_RELEASE)
+	/* (tests: HALO_TEST_H3_FRONT_LEAVE=<ticks>: each game left that far in, as the pause menu's LEAVE GAME leaves it) */
+	{
+		static unsigned long left_generation = (unsigned long)-1;
+		char const *ticks = getenv("HALO_TEST_H3_FRONT_LEAVE");
+
+		if (ticks && atol(ticks) > 0 && (long)game_time_get() >= atol(ticks) && left_generation != halo_map_generation)
+		{
+			left_generation = halo_map_generation;
+			platform_log("h3 front: test: the game left at tick %ld (HALO_TEST_H3_FRONT_LEAVE)", (long)game_time_get());
+			network_game_client_local_player_quit(0);
+		}
+	}
+#endif
 	h3fs_scenario_level(level, sizeof(level));
 	if (level[0] && strlen(level) < H3FS_LEVEL_NAME && _stricmp(level, h3fs.last_played) && halo2_mode_multiplayer_map(level))
 		snprintf(h3fs.last_played, sizeof(h3fs.last_played), "%s", level);
 }
 
+
+/* (the front end shown again) how long after the game's last frame, and over what */
+static void h3fs_returned(void)
+{
+	if (!h3fs.game_left_at)
+		return;
+	platform_log("h3 front: back in the menus %lu ms after the game's last frame, over %s", system_milliseconds() - h3fs.game_left_at,
+		h3fs.stills_shown ? "the background's stills" : h3fs.map[0] && h3_front_scene_map() ? "the background level" : "the plain backdrop");
+	h3fs.game_left_at = 0;
+}
 
 /* ---------- the shots */
 
@@ -503,57 +566,19 @@ static float h3fs_fade_now(void)
 	return h3fs.fade;
 }
 
-/* (each frame the front end is up over the background level) the camera on its shot */
-static void h3fs_camera_update(unsigned long now)
+/* the camera at a share t of a shot's path, eased in and out (a smoother step) */
+static void h3fs_camera_on(struct h3fs_shot const *shot, float t)
 {
-	struct h3fs_shot const *shot;
 	real_point3d position, look;
 	real_vector3d forward, up, side;
-	float t, eased, length, room;
-	unsigned long into;
-	boolean still = h3fs_background() == 1;
+	float eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f), length;
 
-	if (h3fs.scenario != global_scenario_index || h3fs.generation != (long)halo_map_generation)
-	{
-		h3fs.scenario = global_scenario_index;
-		h3fs.generation = (long)halo_map_generation;
-		h3fs_shots_make();
-		h3fs.shot_at = now;
-	}
-	if (h3fs.shot_count <= 0)
-	{
-		h3fs.fade = 0.0f;
-		return;
-	}
-	into = now - h3fs.shot_at;
-	if (!still && into >= H3FS_SHOT_MS)
-	{
-		h3fs.shot = (short)((h3fs.shot + 1) % h3fs.shot_count);
-		h3fs.shot_at = now;
-		into = 0;
-	}
-	shot = &h3fs.shots[h3fs.shot];
-	t = still ? 0.5f : (float)into / (float)H3FS_SHOT_MS;
-	/* (eased in and out: a smoother step) */
-	eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
 	position.x = shot->start.x + eased * (shot->end.x - shot->start.x);
 	position.y = shot->start.y + eased * (shot->end.y - shot->start.y);
 	position.z = shot->start.z + eased * (shot->end.z - shot->start.z);
 	look.x = shot->look_start.x + eased * (shot->look_end.x - shot->look_start.x);
 	look.y = shot->look_start.y + eased * (shot->look_end.y - shot->look_start.y);
 	look.z = shot->look_start.z + eased * (shot->look_end.z - shot->look_start.z);
-	/* (the fades: from black as a shot begins, to black as it ends) */
-	h3fs.fade = still ? 0.0f : into < H3FS_FADE_MS ? 1.0f - (float)into / (float)H3FS_FADE_MS :
-		into > H3FS_SHOT_MS - H3FS_FADE_MS ? (float)(into - (H3FS_SHOT_MS - H3FS_FADE_MS)) / (float)H3FS_FADE_MS : 0.0f;
-	/* (a camera come too near the level - a moving object, a door - cuts to the next shot, under black) */
-	h3fs.relaxed = TRUE;
-	room = h3fs_openness(&position);
-	h3fs.relaxed = FALSE;
-	if (!still && room < H3FS_SAFETY && into > H3FS_FADE_MS && into < H3FS_SHOT_MS - H3FS_FADE_MS)
-	{
-		h3fs.shot_at = now - (H3FS_SHOT_MS - H3FS_FADE_MS);
-		platform_log("h3 front: the background's shot %d came near the level: the next", (int)h3fs.shot);
-	}
 	forward.i = look.x - position.x, forward.j = look.y - position.y, forward.k = look.z - position.z;
 	length = sqrtf(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
 	if (length <= 0.0f)
@@ -571,4 +596,338 @@ static void h3fs_camera_update(unsigned long now)
 		up.i = -up.i, up.j = -up.j, up.k = -up.k;
 	director_script_camera(TRUE);
 	scripted_camera_set_camera_point_absolute(&position, &forward, &up, 60.0f * 0.01745329f, 0);
+}
+
+/* where a shot's camera is at a share t of its path */
+static void h3fs_camera_place(struct h3fs_shot const *shot, float t, real_point3d *position)
+{
+	float eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+
+	position->x = shot->start.x + eased * (shot->end.x - shot->start.x);
+	position->y = shot->start.y + eased * (shot->end.y - shot->start.y);
+	position->z = shot->start.z + eased * (shot->end.z - shot->start.z);
+}
+
+/* ---------- the stills
+
+Each shot's frame, as the renderer drew it (without the menus over it: d3d8_gl.c's and d3d8_bgfx.inl's present read the
+back buffer back when h3_front_frame_wanted says so), made smaller and kept for the run. Taken once the level is up,
+the camera set on each shot's middle under the black the menus are drawn over, then the shots played as before. At
+each return to the menus after that the stills are shown in the level's place (h3_front_scene_map: no level made),
+each pushed in slowly and faded to the next as the shots are. Nothing is written anywhere. */
+
+enum
+{
+	/* (the frames a camera is left on its shot before its frame is asked for - the first's longer, as the level's
+	textures settle -, and the frames the taking may take at most) */
+	H3FS_TAKE_FIRST_FRAMES = 30,
+	H3FS_TAKE_FRAMES = 3,
+	H3FS_TAKE_MOST = 240,
+	/* (a still's height at most, in pixels: the overlay's picture is drawn from its art atlas's last 512 rows in a frame
+	that also draws art - the difficulty icons -, so one this high is never made smaller there) */
+	H3FS_STILL_HEIGHT = 512,
+};
+
+static void h3fs_stills_forget(void)
+{
+	short k;
+
+	/* (this engine's free halts on NULL) */
+	for (k = 0; k < H3FS_SHOTS; k++)
+	{
+		if (h3fs.stills[k].pixels)
+			free(h3fs.stills[k].pixels);
+		h3fs.stills[k].pixels = NULL;
+	}
+	h3fs.still_count = 0;
+	h3fs.stills_level[0] = 0;
+}
+
+/* (the level's shots made) its stills taken, unless they are */
+static void h3fs_stills_begin(void)
+{
+	if (!_stricmp(h3fs.stills_level, h3fs.level) && h3fs.still_count >= h3fs.shot_count)
+		return;
+	h3fs_stills_forget();
+	snprintf(h3fs.stills_level, sizeof(h3fs.stills_level), "%s", h3fs.level);
+	h3fs.taking = h3fs.shot_count > 0 ? 1 : 0;
+	h3fs.taking_frames = 0;
+	h3fs.frame_wanted = FALSE;
+}
+
+/* (each frame, while they are taken) the camera on the shot being taken, its frame asked for; FALSE once all are */
+static boolean h3fs_stills_take(unsigned long now)
+{
+	short k = (short)(h3fs.taking - 1);
+	short settle = k == 0 ? H3FS_TAKE_FIRST_FRAMES : H3FS_TAKE_FRAMES;
+
+	if (!h3fs.taking)
+		return FALSE;
+	h3fs.taking_frames++;
+	if (k < h3fs.shot_count && h3fs.taking_frames > settle && !h3fs.frame_wanted && h3fs.stills[k].pixels)
+		k++, h3fs.taking++, h3fs.taking_frames = 0, settle = H3FS_TAKE_FRAMES;
+	if (k >= h3fs.shot_count || h3fs.taking_frames > H3FS_TAKE_MOST)
+	{
+		platform_log("h3 front: the background %s: %d of its %d shots' stills taken", h3fs.level, (int)h3fs.still_count,
+			(int)h3fs.shot_count);
+		h3fs.taking = 0;
+		h3fs.frame_wanted = FALSE;
+		h3fs.shot = 0;
+		h3fs.shot_at = now;
+		return FALSE;
+	}
+	h3fs.fade = 1.0f;
+	h3fs_camera_on(&h3fs.shots[k], 0.5f);
+	if (h3fs.taking_frames == settle)
+		h3fs.frame_wanted = TRUE;
+	return TRUE;
+}
+
+/* (d3d8_gl.c's and d3d8_bgfx.inl's present) whether this frame's picture is wanted */
+int h3_front_frame_wanted(void)
+{
+	return h3fs.frame_wanted;
+}
+
+/* (and the picture, its rows from the top: RGBA, or BGRA) kept as the still of the shot being taken, no more than
+H3FS_STILL_HEIGHT high (each of its pixels the mean of those it covers) */
+void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra)
+{
+	short k = (short)(h3fs.taking - 1);
+	long out_width, out_height, x, y;
+	unsigned char *out;
+
+	h3fs.frame_wanted = FALSE;
+	if (k < 0 || k >= H3FS_SHOTS || !pixels || width < 16 || height < 16)
+		return;
+	out_height = height > H3FS_STILL_HEIGHT ? H3FS_STILL_HEIGHT : height;
+	out_width = (long)((double)width * (double)out_height / (double)height + 0.5);
+	if (!(out = malloc((size_t)out_width * (size_t)out_height * 4)))
+		return;
+	for (y = 0; y < out_height; y++)
+	{
+		long y0 = y * height / out_height, y1 = (y + 1) * height / out_height;
+
+		for (x = 0; x < out_width; x++)
+		{
+			long x0 = x * width / out_width, x1 = (x + 1) * width / out_width, sum[3] = { 0, 0, 0 }, n = 0, i, j;
+
+			for (j = y0; j < y1; j++)
+				for (i = x0; i < x1; i++)
+				{
+					unsigned char const *p = pixels + ((size_t)j * (size_t)width + (size_t)i) * 4;
+
+					sum[0] += p[bgra ? 2 : 0], sum[1] += p[1], sum[2] += p[bgra ? 0 : 2], n++;
+				}
+			out[(y * out_width + x) * 4 + 0] = (unsigned char)(n ? sum[0] / n : 0);
+			out[(y * out_width + x) * 4 + 1] = (unsigned char)(n ? sum[1] / n : 0);
+			out[(y * out_width + x) * 4 + 2] = (unsigned char)(n ? sum[2] / n : 0);
+			out[(y * out_width + x) * 4 + 3] = 0xFF;
+		}
+	}
+	if (h3fs.stills[k].pixels)
+		free(h3fs.stills[k].pixels);
+	h3fs.stills[k].pixels = out;
+	h3fs.stills[k].width = out_width;
+	h3fs.stills[k].height = out_height;
+	if (h3fs.still_count < k + 1)
+		h3fs.still_count = (short)(k + 1);
+}
+
+/* (h3_front_screens.inc's backdrop, with no level up) the stills, in turn: each pushed in a little over a shot's time,
+faded from and to black as the shots are; FALSE when there are none */
+static boolean h3fs_stills_draw(float left, float right, unsigned long now)
+{
+#if defined(HALO_GAME_BROWSER)
+	unsigned long into;
+	float t, zoom, width, height, x, y, fade;
+	short k;
+
+	if (!h3fs.stills_shown || h3fs.still_count <= 0)
+		return FALSE;
+	/* (each return to the menus goes on from the next still) */
+	if (!h3fs.still_at)
+		h3fs.still_at = now | 1, h3fs.still = (short)((h3fs.still + 1) % h3fs.still_count);
+	into = now - h3fs.still_at;
+	if (h3fs_background() != 1 && into >= H3FS_SHOT_MS)
+	{
+		h3fs.still = (short)((h3fs.still + 1) % h3fs.still_count);
+		h3fs.still_at = now | 1;
+		into = 0;
+	}
+	k = h3fs.still;
+	if (!h3fs.stills[k].pixels)
+		return FALSE;
+	t = h3fs_background() == 1 ? 0.0f : (float)into / (float)H3FS_SHOT_MS;
+	t = t * t * (3.0f - 2.0f * t);
+	/* (the picture over the whole window at its aspect, a little larger as it goes on, drifting to one side - the
+	other with the next) */
+	zoom = 1.0f + 0.06f * t;
+	height = 480.0f * zoom;
+	width = height * (float)h3fs.stills[k].width / (float)h3fs.stills[k].height;
+	if (width < (right - left) * zoom)
+	{
+		width = (right - left) * zoom;
+		height = width * (float)h3fs.stills[k].height / (float)h3fs.stills[k].width;
+	}
+	x = 0.5f * (left + right) - 0.5f * width + ((k & 1) ? -1.0f : 1.0f) * 0.25f * (width - (right - left)) * (2.0f * t - 1.0f);
+	y = 240.0f - 0.5f * height;
+	ui_overlay_picture(0x48334653 + k, h3fs.stills[k].pixels, (int)h3fs.stills[k].width, (int)h3fs.stills[k].height, x, y,
+		width, height, 0xFFFFFFFFu);
+	fade = h3fs_background() == 1 ? 0.0f : into < H3FS_FADE_MS ? 1.0f - (float)into / (float)H3FS_FADE_MS :
+		into > H3FS_SHOT_MS - H3FS_FADE_MS ? (float)(into - (H3FS_SHOT_MS - H3FS_FADE_MS)) / (float)H3FS_FADE_MS : 0.0f;
+	h3fs.fade = fade;
+	return TRUE;
+#else
+	(void)left, (void)right, (void)now;
+	return FALSE;
+#endif
+}
+
+/* (each frame the front end is up over the background level) the camera on its shot */
+static void h3fs_camera_update(unsigned long now)
+{
+	struct h3fs_shot const *shot;
+	real_point3d position;
+	float t, room;
+	unsigned long into;
+	boolean still = h3fs_background() == 1;
+
+	if (h3fs.scenario != global_scenario_index || h3fs.generation != (long)halo_map_generation)
+	{
+		h3fs.scenario = global_scenario_index;
+		h3fs.generation = (long)halo_map_generation;
+		h3fs_shots_make();
+		h3fs.shot_at = now;
+		h3fs_stills_begin();
+	}
+	if (h3fs.shot_count <= 0)
+	{
+		h3fs.fade = 0.0f;
+		return;
+	}
+	if (h3fs_stills_take(now))
+		return;
+	into = now - h3fs.shot_at;
+	if (!still && into >= H3FS_SHOT_MS)
+	{
+		h3fs.shot = (short)((h3fs.shot + 1) % h3fs.shot_count);
+		h3fs.shot_at = now;
+		into = 0;
+	}
+	shot = &h3fs.shots[h3fs.shot];
+	t = still ? 0.5f : (float)into / (float)H3FS_SHOT_MS;
+	/* (the fades: from black as a shot begins, to black as it ends) */
+	h3fs.fade = still ? 0.0f : into < H3FS_FADE_MS ? 1.0f - (float)into / (float)H3FS_FADE_MS :
+		into > H3FS_SHOT_MS - H3FS_FADE_MS ? (float)(into - (H3FS_SHOT_MS - H3FS_FADE_MS)) / (float)H3FS_FADE_MS : 0.0f;
+	/* (a camera come too near the level - a moving object, a door - cuts to the next shot, under black) */
+	h3fs_camera_place(shot, t, &position);
+	h3fs.relaxed = TRUE;
+	room = h3fs_openness(&position);
+	h3fs.relaxed = FALSE;
+	if (!still && room < H3FS_SAFETY && into > H3FS_FADE_MS && into < H3FS_SHOT_MS - H3FS_FADE_MS)
+	{
+		h3fs.shot_at = now - (H3FS_SHOT_MS - H3FS_FADE_MS);
+		platform_log("h3 front: the background's shot %d came near the level: the next", (int)h3fs.shot);
+	}
+	h3fs_camera_on(shot, t);
+}
+
+/* ---------- the menus' sounds
+
+Halo 3's front end's own sounds, which every Halo 3 level's map carries (sound\game_sfx\ui\...): played for the presses
+as Halo 3's front end plays them - the cursor's up and down, its sideways (a value or a tab changed), A, B, the error's
+(a row that refuses), the bumpers' (SETTINGS' tabs), and the party's when a player joins the lobby. While the
+background level is up each one's samples are copied once (h3_sound1_named_samples) and kept for the run, so that
+they play the same over the stills, with no Halo 3 level loaded (h3_sound1_kept_play); until then they play from the
+level (h3_sound1_play_named). Nothing is written anywhere. */
+
+enum
+{
+	_h3fs_sound_cursor = 0,
+	_h3fs_sound_cursor_side,
+	_h3fs_sound_accept,
+	_h3fs_sound_back,
+	_h3fs_sound_error,
+	_h3fs_sound_left_bumper,
+	_h3fs_sound_right_bumper,
+	_h3fs_sound_party_up,
+	H3FS_SOUNDS
+};
+
+static char const *const h3fs_sound_names[H3FS_SOUNDS] =
+{
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\cursor_vertical",
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\cursor_horzontal",
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\a_button",
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\b_button",
+	"sound\\game_sfx\\ui\\error",
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\bumpers\\left_bumper",
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\bumpers\\right_bumper",
+	"sound\\game_sfx\\ui\\button_based_ui_sounds\\party_up",
+};
+
+static struct
+{
+	short *pcm;
+	unsigned long frames;
+	int channels;
+	long rate;
+	float gain;
+	/* (0 not kept yet, 1 kept, -1 not in the map) */
+	signed char state;
+} h3fs_sounds[H3FS_SOUNDS];
+
+/* (each frame the background level is up) the sounds' samples kept, those made by now */
+static void h3fs_sounds_keep(void)
+{
+	static boolean said;
+	short k, kept = 0;
+
+	for (k = 0; k < H3FS_SOUNDS; k++)
+	{
+		if (!h3fs_sounds[k].state)
+		{
+			int got = h3_sound1_named_samples(h3fs_sound_names[k], &h3fs_sounds[k].pcm, &h3fs_sounds[k].frames,
+				&h3fs_sounds[k].channels, &h3fs_sounds[k].rate, &h3fs_sounds[k].gain);
+
+			if (got != 0)
+				h3fs_sounds[k].state = got > 0 ? 1 : -1;
+			if (got < 0 && h3_sound1_active())
+				platform_log("h3 front: %s: not in the background level's map (no sound)", h3fs_sound_names[k]);
+			if (got < 0 && !h3_sound1_active())
+				h3fs_sounds[k].state = 0;
+		}
+		kept += h3fs_sounds[k].state != 0;
+	}
+	if (!said && kept == H3FS_SOUNDS)
+	{
+		said = TRUE;
+		for (k = 0, kept = 0; k < H3FS_SOUNDS; k++)
+			kept += h3fs_sounds[k].state > 0;
+		platform_log("h3 front: %d of the menus' %d sounds kept from the background level", (int)kept, (int)H3FS_SOUNDS);
+	}
+}
+
+/* a menu sound played (h3_menu_basic.c, for a press) */
+static void h3fs_sound(short which)
+{
+	static unsigned char said[H3FS_SOUNDS];
+	boolean played = FALSE, kept;
+
+	if (which < 0 || which >= H3FS_SOUNDS)
+		return;
+	kept = h3fs_sounds[which].state > 0;
+	if (kept)
+		played = h3_sound1_kept_play(h3fs_sounds[which].pcm, h3fs_sounds[which].frames, h3fs_sounds[which].channels,
+			h3fs_sounds[which].rate, h3fs_sounds[which].gain);
+	else if (h3_sound1_active())
+		played = h3_sound1_play_named(h3fs_sound_names[which]) >= 0;
+	/* (each one's first play, and whether it was the kept samples or the level's) */
+	if (!said[which] || (kept && said[which] == 1))
+	{
+		said[which] = kept ? 2 : 1;
+		platform_log("h3 front: %s %s%s", h3fs_sound_names[which] + 18, kept ? "played (kept)" : "played (the level's)",
+			played ? "" : ": nothing played");
+	}
 }

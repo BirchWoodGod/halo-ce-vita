@@ -137,6 +137,7 @@ static struct
 	boolean icons_tried;
 	unsigned char *icons;
 	unsigned long icons_width, icons_height;
+	float icon_cells[4][4];     /* (each difficulty's sprite: left, right, top, bottom, 0..1 of the sheet) */
 	unsigned long started_at;
 } front = { FALSE, 0, { { "" } }, 1, 1, _front_on_network, _front_on_this_pc, FALSE, _front_tab_appearance };
 
@@ -200,10 +201,9 @@ static void front_missions_read(void)
 	platform_log("h3 front: %d campaign missions in the files", (int)front.mission_count);
 }
 
-/* the difficulty icons: the files' own, a campaign level's difficulty_large_ui - one sheet (808 x 344 on MCC's files):
-two rows of five cells, the top row's a shadow, Normal, Heroic, Legendary and Easy, the bottom row's their outlines. The
-cells' places are a STAND-IN measured from the sheet (the tag's sprite table is not read); a sheet of another size is
-not cut, and our own marks are drawn */
+/* the difficulty icons: the files' own, a campaign level's difficulty_large_ui, each its sheet's sprite as the tag's
+first sequence places it (Easy, Normal, Heroic, Legendary: its sprites in order, as Halo 3's own front end draws the
+sheet - h3_menu.c). Where the tag has no such sequence our own marks are drawn */
 static void front_icons_read(void)
 {
 	short k;
@@ -221,18 +221,27 @@ static void front_icons_read(void)
 			continue;
 		if ((tag = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\pregame_lobby\\difficulty_large_ui")) != NONE)
 		{
+			struct h3fxt_sprite sprites[8];
+			long sequences = h3fxt_sequence_count(cache, tag), count = sequences > 0 ? h3fxt_sprites(cache, tag, 0, 0, sprites, 8) : 0, j;
 			unsigned char *pixels = NULL;
 			unsigned long width = 0, height = 0;
 
-			h3_bitmap_image_read_rgba(cache, tag, 0, &pixels, &width, &height);
-			if (pixels && width == 808 && height == 344 && (front.icons = malloc(width * height * 4)) != NULL)
+			for (j = 0; j < count && j < 8; j++)
+				platform_log("h3 front: %s's difficulty icons: sequence 0's sprite %ld at %.4f..%.4f across, %.4f..%.4f down", front.missions[k].file,
+					j, sprites[j].bounds[0], sprites[j].bounds[1], sprites[j].bounds[2], sprites[j].bounds[3]);
+			if (count >= 4)
+				h3_bitmap_image_read_rgba(cache, tag, 0, &pixels, &width, &height);
+			if (pixels && width && height && (front.icons = malloc(width * height * 4)) != NULL)
 			{
 				memcpy(front.icons, pixels, width * height * 4);
 				front.icons_width = width;
 				front.icons_height = height;
+				for (j = 0; j < 4; j++)
+					memcpy(front.icon_cells[j], sprites[j].bounds, sizeof(front.icon_cells[j]));
 			}
-			else if (pixels)
-				platform_log("h3 front: %s's difficulty icons are %lux%lu, not the sheet known: our own marks", front.missions[k].file, width, height);
+			else if (count < 4)
+				platform_log("h3 front: %s's difficulty icons: %ld sequences, %ld sprites in the first: our own marks", front.missions[k].file,
+					sequences, count);
 			if (pixels)
 				h3_bitmap_free(pixels);
 		}
@@ -459,8 +468,8 @@ static void front_setting_step(char const *key, char const *const *values, short
 
 static char const *const front_style_values[] = { "auto", "chupathingy", "basic" };
 static char const *const front_style_names[] = { "Automatic", "Chupathingy", "Basic" };
-static char const *const front_background_values[] = { "level", "still", "plain" };
-static char const *const front_background_names[] = { "Live Level", "Still View", "Plain" };
+static char const *const front_background_values[] = { "level", "live", "still", "plain" };
+static char const *const front_background_names[] = { "Live Level", "Live Every Time", "Still View", "Plain" };
 
 static short front_value_index(char const *key, char const *const *values, short count)
 {
@@ -690,7 +699,7 @@ static boolean front_accept(void)
 		else if (focus == _front_display_style)
 			front_setting_step("halo3.front_end", front_style_values, 3, 1);
 		else
-			front_setting_step("halo3.menu_background", front_background_values, 3, 1);
+			front_setting_step("halo3.menu_background", front_background_values, 4, 1);
 		return TRUE;
 	}
 	return FALSE;
@@ -821,10 +830,67 @@ static boolean front_move(short input, short rows)
 		else if (*focus == _front_display_style)
 			front_setting_step("halo3.front_end", front_style_values, 3, (short)(input == _basic_left ? -1 : 1));
 		else
-			front_setting_step("halo3.menu_background", front_background_values, 3, (short)(input == _basic_left ? -1 : 1));
+			front_setting_step("halo3.menu_background", front_background_values, 4, (short)(input == _basic_left ? -1 : 1));
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* ---------- the sounds (h3_front_scene.inc's: Halo 3's front end's own)
+
+(each frame, after the press of the frame, if any) the sound of what it did: the cursor's for a move up or down (the
+focus or the screen changed), the sideways one for a value or a choice changed with left or right, the bumpers' for
+SETTINGS' tabs, the error's for a press answered with a note (a row that refuses, something not in this build), else
+A's and B's; and the party's when the lobby has a player more than this machine's own */
+static void front_press_sound(struct front_press const *before)
+{
+	static long lobby_players = -1;
+	boolean moved = basic.screen != before->screen || basic.focus[basic.screen] != before->focus;
+
+	if (basic.screen == _basic_screen_lobby || basic.screen == _basic_screen_campaign3)
+	{
+		struct h3_net_player players[16];
+		long count = h3_net_mode() != H3_NET_NONE ? h3_net_players(players, 16) : 0;
+
+		if (lobby_players >= 1 && count > lobby_players)
+			h3fs_sound(_h3fs_sound_party_up);
+		lobby_players = count;
+	}
+	else
+		lobby_players = -1;
+	if (before->input == NONE)
+		return;
+	if (basic.note_at != before->note_at && (before->input == _basic_accept || before->input == _basic_left ||
+		before->input == _basic_right))
+	{
+		h3fs_sound(_h3fs_sound_error);
+		return;
+	}
+	switch (before->input)
+	{
+	case _basic_up:
+	case _basic_down:
+		if (moved || before->side)
+			h3fs_sound(_h3fs_sound_cursor);
+		break;
+	case _basic_left:
+	case _basic_right:
+		if (before->side || moved)
+			h3fs_sound(_h3fs_sound_cursor_side);
+		break;
+	case _basic_tab_left:
+	case _basic_tab_right:
+		if (moved)
+			h3fs_sound(before->input == _basic_tab_left ? _h3fs_sound_left_bumper : _h3fs_sound_right_bumper);
+		break;
+	case _basic_accept:
+		h3fs_sound(_h3fs_sound_accept);
+		break;
+	case _basic_back:
+		if (moved || before->dialog || before->quit)
+			h3fs_sound(_h3fs_sound_back);
+		break;
+	}
 }
 
 /* ---------- drawn: the pieces
@@ -965,14 +1031,15 @@ static void front_window(float *left, float *right)
 	*right = 320.0f + half;
 }
 
-/* behind everything: the level under a deep blue haze, darker on the left where the rows are (the script's haze_light:
-the scene stays bright on the right), or, with no level up, a plain navy */
+/* behind everything: the level (or its stills) under a deep blue haze, darker on the left where the rows are (the
+script's haze_light: the scene stays bright on the right), or, with neither, a plain navy */
 static void front_backdrop(boolean scene)
 {
 	float left, right;
 
 	front_window(&left, &right);
-	if (!scene)
+	/* (no level up: its stills, where they were taken - h3_front_scene.inc -, else a plain navy) */
+	if (!scene && !h3fs_stills_draw(left, right, system_milliseconds()))
 	{
 		ui_overlay_gradient(left, 0.0f, right - left, 480.0f, 0.0f, online_rgba(0x08122Cu, 1.0f), online_rgba(0x02060Fu, 1.0f));
 		return;
@@ -1224,18 +1291,18 @@ static void front_roster(float x, float y, float width)
 		ui_overlay_text(UI_FONT_ONLINE, 12.0f, x, y + 26.0f, UI_ALIGN_LEFT, FRONT_ICE, "Just you, for now.");
 }
 
-/* a difficulty's mark: the files' own icon, else ours (one to four bars) */
+/* a difficulty's mark: the files' own icon (its sprite, kept at its shape in a square of size), else ours (one to four
+bars) */
 static void front_difficulty_mark(short difficulty, float x, float y, float size)
 {
-	/* (the sheet's cell of each, Easy to Legendary: the top row's fifth, second, third and fourth) */
-	static short const cells[4] = { 4, 1, 2, 3 };
-
 	if (difficulty >= 0 && difficulty < 4 && front.icons)
 	{
-		float u0 = (float)cells[difficulty] / 5.0f, ratio = (161.6f / 172.0f);
+		float const *cell = front.icon_cells[difficulty];
+		float across = (cell[1] - cell[0]) * (float)front.icons_width, down = (cell[3] - cell[2]) * (float)front.icons_height;
+		float ratio = down > 0.0f ? across / down : 1.0f, w = ratio <= 1.0f ? size * ratio : size, h = ratio <= 1.0f ? size : size / ratio;
 
-		ui_overlay_art_part(FRONT_ART_KEY, front.icons, (int)front.icons_width, (int)front.icons_height, u0, 0.0f, u0 + 0.2f, 0.5f,
-			x + 0.5f * size * (1.0f - ratio), y, size * ratio, size, 0xFFFFFFFFu);
+		ui_overlay_art_part(FRONT_ART_KEY, front.icons, (int)front.icons_width, (int)front.icons_height, cell[0], cell[2], cell[1],
+			cell[3], x + 0.5f * (size - w), y + 0.5f * (size - h), w, h, 0xFFFFFFFFu);
 		return;
 	}
 	{
@@ -1730,7 +1797,7 @@ static int front_draw(boolean scene)
 		{
 			"How bright Halo 3's picture is.",
 			"Automatic: Halo 3's own menus when your files have them, else these. Takes effect at the next start.",
-			"What is behind the menus: a live level from your files, held still, or plain.",
+			"What is behind the menus: a live level from your files (its views after a game, so the menus are back at once), live every time, held still, or plain.",
 		};
 		int brightness = h3_menu_brightness_step(0);
 
@@ -1741,7 +1808,7 @@ static int front_draw(boolean scene)
 		front_setting(x, y + 14.0f + FRONT_ROW_STEP, 420.0f, focus == _front_display_style, "MENU STYLE",
 			front_style_names[front_value_index("halo3.front_end", front_style_values, 3)]);
 		front_setting(x, y + 14.0f + 2 * FRONT_ROW_STEP, 420.0f, focus == _front_display_background, "MENU BACKGROUND",
-			front_background_names[front_value_index("halo3.menu_background", front_background_values, 3)]);
+			front_background_names[front_value_index("halo3.menu_background", front_background_values, 4)]);
 		line = focus >= 0 && focus < NUMBER_OF_FRONT_DISPLAY_ROWS ? lines[focus] : NULL;
 		a_word = "Change";
 		tabs = TRUE;
@@ -1834,12 +1901,13 @@ static boolean front_back(void) { return FALSE; }
 static boolean front_move(short input, short rows) { (void)input; (void)rows; return FALSE; }
 static short front_row_count(void) { return NONE; }
 static short front_main_rows(short *rows) { (void)rows; return 0; }
-static int front_draw(boolean scene) { (void)scene; (void)h3fs_fade_now; return FALSE; }
+static int front_draw(boolean scene) { (void)scene; (void)h3fs_fade_now; (void)h3fs_stills_draw; return FALSE; }
 static boolean front_quit_asked(void) { return FALSE; }
 static void front_quit_answer(boolean quit) { (void)quit; }
 static void front_tab_step(short delta) { (void)delta; }
 static boolean front_maps_for_forge(void) { return FALSE; }
 static boolean front_campaign_here(void) { return FALSE; }
 static boolean front_lobby_kept_campaign(void) { return FALSE; }
+static void front_press_sound(struct front_press const *before) { (void)before; (void)h3fs_sound; }
 
 #endif

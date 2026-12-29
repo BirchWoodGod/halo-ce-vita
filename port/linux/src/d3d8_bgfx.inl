@@ -841,6 +841,10 @@ static struct
 	/* a player's screenshot taken from the back buffer (bg_capture's
 	readback), as the HDR10 window cannot be read as 8 bits */
 	BOOL capture_for_shot;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end's still of its background level: the same readback, handed to h3_front_scene.inc) */
+	BOOL capture_for_menu;
+#endif
 	/* the quads that are drawn every frame, kept out of the frame's transient
 	vertices: when a busy view used those up, the present drew only its
 	clear, and the whole window went black (#1047). The present's is the
@@ -10660,6 +10664,21 @@ static void bg_present(void)
 		}
 	}
 #endif
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end, h3_front_scene.inc: its background level's frame as drawn, without the overlay, read back
+	once a shot to be shown again as a still while the menus come back - asked for only there; asked again next frame
+	while another read-back is under way) */
+	{
+		int h3_front_frame_wanted(void);
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+
+		if (back_buffer && !bg.capture_pending && h3_front_frame_wanted() && bg_capture_frame(back_buffer))
+		{
+			bg.capture_for_shot = FALSE;
+			bg.capture_for_menu = TRUE;
+		}
+	}
+#endif
 #ifdef HALO_CAPTURE
 	/* (a player's screenshot: the window as shown, so only a frame that
 	goes to it with a picture, which bg_blit leaves out of a minimized
@@ -10755,6 +10774,18 @@ static void bg_present(void)
 	}
 	if (frame_number >= bg.capture_ready && bg.capture_pending)
 	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (bg.capture_for_menu)
+		{
+			void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra);
+
+			h3_front_frame_taken(bg.capture_pixels, (long)bg.capture_width, (long)bg.capture_height, TRUE);
+			bg.capture_pending = FALSE;
+			bg.capture_for_menu = FALSE;
+		}
+		else
+		{
+#endif
 #ifdef HALO_CAPTURE
 		if (bg.capture_for_shot)
 		{
@@ -10779,6 +10810,9 @@ static void bg_present(void)
 			(uint32_t)(bg.capture_width * bg.capture_height * 4), false);
 		bg.capture_pending = FALSE;
 		bg.capture_for_shot = FALSE;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		}
+#endif
 	}
 #ifdef HALO_CAPTURE
 	if (bg.shot_pending && bg.shot_pixels)

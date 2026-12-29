@@ -96,6 +96,28 @@ not in the map or nothing played */
 long h3_sound1_play_named(
 	char const *tag_name);
 
+/* (Halo 3's own front end, h3_front_scene.inc) a sound of the level's map by its
+tag's name: its first take's samples (16-bit, its channels interleaved) copied
+for the caller, who keeps them past the level, and its level as it would play
+unplaced (the class's, the sound's, the take's and the mix's gains): 1 given, 0
+asked for (not made yet: ask again later), -1 none (not in the map, nothing
+plays here) */
+int h3_sound1_named_samples(
+	char const *tag_name,
+	short **pcm,
+	unsigned long *frames,
+	int *channels,
+	long *rate,
+	float *gain);
+/* samples so kept played unplaced, on the front pair, at that gain - a Halo 3
+level loaded or not: FALSE when no voice is free */
+boolean h3_sound1_kept_play(
+	short const *pcm,
+	unsigned long frames,
+	int channels,
+	long rate,
+	float gain);
+
 /* whether a script function is one of the sound calls played here */
 boolean h3_sound1_script_function(
 	char const *name);

@@ -2589,8 +2589,10 @@ static const struct config_setting config_settings[] =
 	{ "halo3.menu_background", _config_string, "\"level\"", "HALO_H3_MENU_BACKGROUND", _environment_value,
 		_platform_desktop | _platform_when_used,
 		"Behind Chupathingy's own Halo 3 menus: \"level\" (the default) a live\n"
-		"multiplayer level of your files, the camera turning slowly over it;\n"
-		"\"still\" the same held still; \"plain\" none. At the next return to the menus." },
+		"multiplayer level of your files, the camera turning slowly over it,\n"
+		"and its views after a game, so the menus are back at once; \"live\" the\n"
+		"level every time (made again at each return); \"still\" the level held\n"
+		"still; \"plain\" none. At the next return to the menus." },
 	{ "halo3.menu_background_map", _config_string, "\"\"", "HALO_H3_MENU_BACKGROUND_MAP", _environment_value,
 		_platform_desktop | _platform_when_used,
 		"The multiplayer level behind Chupathingy's own Halo 3 menus, by its map's\n"
@@ -6335,7 +6337,7 @@ static const struct
 	{ "halo2.menus", { "xbox", "mcc", NULL }, "\"xbox\"" },
 	{ "halo3.menus", { "xbox360", "mcc", NULL }, "\"xbox360\"" },
 	{ "halo3.front_end", { "auto", "chupathingy", "basic", NULL }, "\"auto\"" },
-	{ "halo3.menu_background", { "level", "still", "plain", NULL }, "\"level\"" },
+	{ "halo3.menu_background", { "level", "live", "still", "plain", NULL }, "\"level\"" },
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },

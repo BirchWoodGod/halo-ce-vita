@@ -68,6 +68,9 @@ interface font.
 #include "game/game_engine.h"
 #include "tag_files/tag_groups.h"
 #include "h3_cache.h"
+#include "h3_sound1.h"
+#include "networking/network_game_globals.h"
+#include "h3_fx_tags.h"
 #include "player_models.h"
 #include "title_profile.h"
 #include "interface/player_ui.h"
@@ -119,6 +122,8 @@ unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int
 boolean h3_front_ours(void) { return FALSE; }
 char const *h3_front_scene_map(void) { return NULL; }
 boolean h3_front_scene_up(void) { return FALSE; }
+int h3_front_frame_wanted(void) { return FALSE; }
+void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra) { (void)pixels; (void)width; (void)height; (void)bgra; }
 
 #else
 
@@ -417,6 +422,10 @@ static short front_row_count(void);
 static short front_main_rows(short *rows);
 static int front_draw(boolean scene);
 static void h3fs_camera_update(unsigned long now);
+static boolean h3fs_stills_draw(float left, float right, unsigned long now);
+static void h3fs_sounds_keep(void);
+static void h3fs_sound(short which);
+static void h3fs_returned(void);
 static float h3fs_fade_now(void);
 static void h3fs_remember_played(void);
 static boolean front_quit_asked(void);
@@ -425,6 +434,15 @@ static void front_tab_step(short delta);
 static boolean front_maps_for_forge(void);
 static boolean front_campaign_here(void);
 static boolean front_lobby_kept_campaign(void);
+/* (a press on Chupathingy's own front end: the screen, the focus, the dialogs and the note before it; the press, and
+whether it changed a value sideways) */
+struct front_press
+{
+	short screen, focus, input;
+	boolean dialog, quit, side;
+	unsigned long note_at;
+};
+static void front_press_sound(struct front_press const *before);
 
 /* ---------- private code: the maps */
 
@@ -2410,8 +2428,8 @@ static void direct_row(short k, char *text, long size, char *value, long value_s
 
 /* ---------- Chupathingy's own front end (port/linux/game/halo3) */
 
-#include "../halo3/h3_front_screens.inc"
 #include "../halo3/h3_front_scene.inc"
+#include "../halo3/h3_front_screens.inc"
 
 /* ---------- public code */
 
@@ -2489,6 +2507,7 @@ void h3_menu_basic_update(void)
 	unsigned long now = system_milliseconds();
 	boolean was_on = basic.on;
 	short rows, input, scripted;
+	struct front_press before;
 
 	h3fs_remember_played();
 	basic.on = h3_menu_basic_active() && main_menu_is_active() && game_in_progress();
@@ -2564,6 +2583,8 @@ void h3_menu_basic_update(void)
 			screen_open(_basic_screen_main);
 		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" :
 			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : "the main screen");
+		if (h3_front_ours())
+			h3fs_returned();
 	}
 	/* (an invite's lobby: whether its host's game was reached - its map known) */
 	if ((basic.online_lobby || basic.direct_lobby) && !basic.online_reached && h3_net_mode() == H3_NET_JOINED)
@@ -2663,10 +2684,21 @@ void h3_menu_basic_update(void)
 #endif
 	/* (Chupathingy's own front end over its level: the camera on its path) */
 	if (h3_front_ours() && h3_front_scene_up())
+	{
 		h3fs_camera_update(now);
+		h3fs_sounds_keep();
+	}
 	scripted = test_press();
 	if (basic.screen == _basic_screen_profile && basic.naming)
 		name_keys();
+	/* (Chupathingy's own front end: what a press did, for its sound - h3_front_scene.inc) */
+	before.screen = basic.screen;
+	before.focus = basic.focus[basic.screen];
+	before.dialog = basic.dialog_on;
+	before.quit = front_quit_asked();
+	before.note_at = basic.note_at;
+	before.input = NONE;
+	before.side = FALSE;
 	if (basic.password.on && !basic.dialog_on)
 		h3_net_password_keys(&basic.password);
 	if (basic.address.on && !basic.dialog_on)
@@ -2677,6 +2709,7 @@ void h3_menu_basic_update(void)
 
 		if (!pressed(input, now) && scripted != input)
 			continue;
+		before.input = input;
 		/* (the dialog: A or B reads it; nothing else is pressed under it) */
 		if (basic.dialog_on)
 		{
@@ -2726,7 +2759,10 @@ void h3_menu_basic_update(void)
 			break;
 		}
 		if (h3_front_ours() && input <= _basic_right && front_move(input, rows))
+		{
+			before.side = input == _basic_left || input == _basic_right;
 			break;
+		}
 		switch (input)
 		{
 		case _basic_up:
@@ -2739,12 +2775,15 @@ void h3_menu_basic_update(void)
 			break;
 		case _basic_left:
 		case _basic_right:
+			before.side = TRUE;
 			if (basic.screen == _basic_screen_lobby && h3_net_is_host())
 				option_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
 			else if (basic.screen == _basic_screen_profile && basic.focus[basic.screen] == _basic_profile_which)
 				profile_step((short)(input == _basic_left ? -1 : 1));
 			else if (basic.screen == _basic_screen_profile && basic.focus[basic.screen] >= _basic_profile_model)
 				look_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
+			else
+				before.side = FALSE;
 			break;
 		case _basic_accept:
 			basic_accept();
@@ -2756,6 +2795,8 @@ void h3_menu_basic_update(void)
 		/* (one press a frame: the screen may have changed under the rest) */
 		break;
 	}
+	if (h3_front_ours())
+		front_press_sound(&before);
 }
 
 int h3_menu_basic_draw(void const *bounds)
