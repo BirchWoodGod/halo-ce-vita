@@ -61,6 +61,9 @@ void hud_buttons_view_origin(
 char const *config_string(char const *name);
 #ifdef HALO_HANDHELD_PROMPT_BUTTONS
 int platform_gamepad_prompt_button(short gamepad_button);
+/* (the port's) the word for a control the overlay has no picture of (a D-pad direction, a touch zone, a paired
+controller's bumper), drawn on a key cap; NULL for none */
+char const *platform_gamepad_prompt_label(short gamepad_button);
 #endif
 
 /* how much of the map's picture's box a button fills */
@@ -94,6 +97,7 @@ boolean hud_buttons_draw(
 	real screen_height = (real)(screen->screen_bounds.y1 - screen->screen_bounds.y0);
 	char const *setting = config_string("input.hud_buttons");
 	int button = hud_buttons_ui_button(icon_index);
+	char const *label = NULL;
 	real scale, size, drawn, layout_x, layout_y;
 	unsigned int shade;
 
@@ -102,8 +106,10 @@ boolean hud_buttons_draw(
 	(the menus' fixed one while a menu has the pad), none where the overlay has no picture of it) */
 	setting = "hd";
 	button = platform_gamepad_prompt_button(icon_index);
+	if (button < 0)
+		label = platform_gamepad_prompt_label(icon_index);
 #endif
-	if (button < 0 || !setting || strcmp(setting, "hd") || screen_width <= 0.0f || screen_height <= 0.0f ||
+	if ((button < 0 && !label) || !setting || strcmp(setting, "hd") || screen_width <= 0.0f || screen_height <= 0.0f ||
 		height <= 0.0f)
 	{
 		return FALSE;
@@ -114,13 +120,16 @@ boolean hud_buttons_draw(
 	/* (a little inside the map's picture's box, as its button is drawn in
 	it, so the words either side keep their gap) */
 	size = height * scale * HUD_BUTTONS_FILL;
-	drawn = ui_overlay_hud_button_width(button, size);
+	drawn = label ? ui_overlay_key_width(label, size) : ui_overlay_hud_button_width(button, size);
 	layout_x = 320.0f + ((real)render.camera.viewport_bounds.x0 + x - screen_width * 0.5f) * scale +
 		(width * scale - drawn) * 0.5f;
 	layout_y = ((real)render.camera.viewport_bounds.y0 + top) * scale + (height * scale - size) * 0.5f;
 	shade = (unsigned int)(PIN(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
 	ui_overlay_layer(0);
-	ui_overlay_hud_button(button, size, layout_x, layout_y, 0xFFFFFF00U | shade);
+	if (label)
+		ui_overlay_key(label, size, layout_x, layout_y, 0xFFFFFF00U | shade);
+	else
+		ui_overlay_hud_button(button, size, layout_x, layout_y, 0xFFFFFF00U | shade);
 	return TRUE;
 }
 

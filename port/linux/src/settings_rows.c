@@ -368,6 +368,12 @@ static const char *const anti_aliasing_names[] = { "OFF", "FXAA", "SMAA", "SSAA 
 	NULL };
 #endif
 
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+#define SETTINGS_ROWS_HANDHELD_CHOICES 1
+#include "settings_rows_handheld.inc"
+#undef SETTINGS_ROWS_HANDHELD_CHOICES
+#endif
+
 static const struct settings_row settings_rows[] =
 {
 	{ _in_display, "DISPLAY MODE", "display.mode", _kind_words, NULL, NULL, 0, 1 },
@@ -530,6 +536,11 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 #endif
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+#define SETTINGS_ROWS_HANDHELD_ROWS 1
+#include "settings_rows_handheld.inc"
+#undef SETTINGS_ROWS_HANDHELD_ROWS
+#endif
 #ifndef HALO_CONSOLE_HANDHELD_BUTTONS
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
 #endif
@@ -914,6 +925,10 @@ static int row_shown(int row)
 {
 	if (config_setting_kind(settings_rows[row].key) < 0)
 		return 0;
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+	if (!handheld_row_shown(settings_rows[row].key))
+		return 0;
+#endif
 	/* (Steam's link: where the built-in Steam download is, and something opens it) */
 	if ((settings_rows[row].kind == _kind_steam_link || settings_rows[row].kind == _kind_folder) &&
 		(!steam_link_available() || !steam_link_action))
@@ -1085,6 +1100,11 @@ static const char *const sound_lines[] =
 };
 static const char *const game_lines[] =
 {
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+#define SETTINGS_ROWS_HANDHELD_LINES 1
+#include "settings_rows_handheld.inc"
+#undef SETTINGS_ROWS_HANDHELD_LINES
+#endif
 	"game.forge",
 	"#MOUSE", "input.mouse_sensitivity",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
@@ -1462,6 +1482,9 @@ void settings_row_reset(const struct settings_row *row)
 {
 	if (row->kind == _kind_steam_link || forced(row))
 		return;
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+	handheld_row_reset(row->key);
+#endif
 	if (row->kind == _kind_preset)
 	{
 		/* (the preset back to its default, and each setting it sets back
