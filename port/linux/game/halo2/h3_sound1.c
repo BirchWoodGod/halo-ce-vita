@@ -1144,27 +1144,45 @@ static void *worker(void *unused)
 no voice plays (on the game's thread) */
 static void decoded_trim(void)
 {
+	enum { TRIM_CANDIDATES = 64 };
+	long candidates[TRIM_CANDIDATES];
+
 	while (s1.decoded_bytes > s1.decoded_limit)
 	{
-		long p, oldest = NONE;
+		long p, k, count = 0;
 
+		/* (one pass over the permutations finds the oldest no voice plays -
+		up to 64, in age order -, let go oldest first: a pass for each one let
+		go cost 7 ms a frame on the Vita when a small budget let go a dozen) */
 		for (p = 0; p < s1.permutation_count; p++)
 		{
 			struct s1_permutation const *q = &s1.permutations[p];
 
-			if (q->state == 2 && !q->users && (oldest == NONE || q->used_at < s1.permutations[oldest].used_at))
-				oldest = p;
+			if (q->state != 2 || q->users ||
+				(count == TRIM_CANDIDATES && q->used_at >= s1.permutations[candidates[TRIM_CANDIDATES - 1]].used_at))
+			{
+				continue;
+			}
+			k = count < TRIM_CANDIDATES ? count++ : TRIM_CANDIDATES - 1;
+			for (; k > 0 && s1.permutations[candidates[k - 1]].used_at > q->used_at; k--)
+				candidates[k] = candidates[k - 1];
+			candidates[k] = p;
 		}
-		if (oldest == NONE)
+		if (!count)
 			return;
-		pthread_mutex_lock(&s1.lock);
-		s1.trimmed++;
-		s1_trims_frame++;
-		s1.decoded_bytes -= S1_HELD_BYTES(&s1.permutations[oldest]);
-		S1_SAMPLES_FREE(s1.permutations[oldest].pcm);
-		s1.permutations[oldest].pcm = NULL;
-		s1.permutations[oldest].state = 0;
-		pthread_mutex_unlock(&s1.lock);
+		for (k = 0; k < count && s1.decoded_bytes > s1.decoded_limit; k++)
+		{
+			struct s1_permutation *q = &s1.permutations[candidates[k]];
+
+			pthread_mutex_lock(&s1.lock);
+			s1.trimmed++;
+			s1_trims_frame++;
+			s1.decoded_bytes -= S1_HELD_BYTES(q);
+			S1_SAMPLES_FREE(q->pcm);
+			q->pcm = NULL;
+			q->state = 0;
+			pthread_mutex_unlock(&s1.lock);
+		}
 	}
 }
 
