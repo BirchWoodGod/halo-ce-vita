@@ -195,7 +195,6 @@ struct forge_net_marker_sent
 	boolean seen;
 };
 
-/* (the host) an object a client holds: kept where it was taken until that machine lets it go */
 /* (the host) a machine's group being asked for: which (0 none), the host's own undo group it is, the objects placed
 for it so far and whether one of it was refused - a group is placed whole or not at all */
 #define FORGE_NET_GROUP_MACHINES 16
@@ -208,6 +207,7 @@ struct forge_net_group
 	boolean failed;
 };
 
+/* (the host) an object a client holds: kept where it was taken until that machine lets it go */
 struct forge_net_held
 {
 	long object_index;
@@ -652,7 +652,6 @@ static void forge_net_map_taken(
 	gone->told = FALSE;
 }
 
-/* (the host, every few ticks) what changed of the layout since it was last told, told to every client */
 /* (the host) the layout's options as an entry */
 static void forge_net_put_options(struct forge_net_out *out)
 {
@@ -790,6 +789,7 @@ static void forge_net_group_fail(
 	forge_placed_update();
 }
 
+/* (the host, every few ticks) what changed of the layout since it was last told, told to every client */
 static void forge_net_host_look(
 	void)
 {
@@ -1508,8 +1508,6 @@ static struct forge_placed *forge_net_client_take(long object_index, long tag_in
 	return forge_globals.placed_count > 0 ? &forge_globals.placed[forge_globals.placed_count - 1] : NULL;
 }
 
-/* (a client) one of the map's own objects of the host's index, made here at the same index as the map loaded: NONE
-when this machine's is not of that tag */
 /* the object of a tag of that hash nearest a point (within a metre), none of the layout's: one of the map's found
 where it is, not by its index */
 static long forge_net_object_near(real_point3d const *point, unsigned long hash)
