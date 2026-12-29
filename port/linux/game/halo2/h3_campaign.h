@@ -61,6 +61,9 @@ void h3_campaign_net_group_told(
 	unsigned char const *entry);
 /* (mpbots.c) the index'th switch a computer player shut in by its door may go to and press (FALSE past the last):
 the place it is pressed from (x, y, z), and the door it opens (NONE for none) */
+/* (h2_hud.c) the prompt of the control a player's unit would press now, its control's own words in UTF-8 (Halo 3's
+button token in them); FALSE: none */
+boolean h3_campaign_control_prompt(long unit_index, char *out, long size);
 boolean h3_campaign_bot_switch(
 	long index,
 	float *place,
