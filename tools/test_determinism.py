@@ -120,6 +120,7 @@ HOST_RULES_LINES = (b"host rules: weapons and powerups respawn every 5 s", b"hos
 DISPLAY_EXTRAS = {
     "HALO_DEATH_CAMERA": "body",
     "HALO_AUTO_SCOREBOARD": "always",
+    "HALO_REPLAY_CAMERA": "true",
     "HALO_SIMPLE_COLORS": "true",
 }
 
@@ -362,6 +363,12 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
         extra_env=replay_env)
     replay_b = play(binary, maps, work, "replay-b", "replay", inputs, game_map, ticks, seed, local_players,
         extra_env=replay_env)
+    if display_extras:
+        for name in ("record", "replay-a", "replay-b"):
+            with open(os.path.join(work, name, "out.log"), "rb") as output:
+                enabled = b"determinism: replay camera enabled" in output.read()
+            if enabled != (name != "record"):
+                raise RuntimeError(f"{name}: unexpected replay camera state")
     if air_turn_aim:
         for name in ("record", "replay-a", "replay-b"):
             with open(os.path.join(work, name, "out.log"), "rb") as output:

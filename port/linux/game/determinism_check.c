@@ -86,6 +86,7 @@ every path under the data root) */
 #endif
 
 /* the platform layer's (port/linux/src/port_config.c) */
+int config_boolean(char const *name);
 const char *config_string(char const *name);
 long config_integer(char const *name);
 void platform_log(char const *format, ...);
@@ -134,6 +135,10 @@ static struct
 	long ticks_done;
 	boolean started;
 	boolean finished;
+	/* The cameras consume this tick's aim after the next tick is read. */
+	boolean replay_camera;
+	boolean have_facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	real_euler_angles2d facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	/* a replay's next tick, read ahead */
 	boolean have_next;
 	struct determinism_tick_header next;
@@ -246,6 +251,11 @@ static void determinism_read_settings(
 		}
 		/* (the recording's rules, over this copy's config.toml) */
 		host_rules_set_air_turn_aim(TEST_FLAG(rules, _determinism_rule_air_turn_aim_bit) ? TRUE : FALSE);
+		if (config_boolean("debug.replay_camera"))
+		{
+			determinism_globals.replay_camera = TRUE;
+			platform_log("determinism: replay camera enabled");
+		}
 		determinism_globals.mode = _determinism_replay;
 		determinism_read_next();
 	}
@@ -291,6 +301,7 @@ void determinism_check_game_load(
 	{
 		void network_game_set_random_seed(long random_seed);
 
+		memset(determinism_globals.have_facing, 0, sizeof(determinism_globals.have_facing));
 		*random_seed = determinism_globals.seed;
 		/* (and the network game's, which the host took from the clock: the
 		multiplayer bots seed their own numbers from it as they join the
@@ -299,6 +310,24 @@ void determinism_check_game_load(
 		first random choice, about 5 s in on Guardian) */
 		network_game_set_random_seed((long)determinism_globals.seed);
 	}
+}
+
+/* Only the view reads these angles. The controls and the actions the
+simulation sees stay the same with the replay camera on or off. */
+real_euler_angles2d const *determinism_camera_facing(
+	short local_player_index)
+{
+	long player_index, slot;
+
+	if (!determinism_globals.replay_camera || determinism_globals.finished || main_menu_is_active())
+		return NULL;
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index == NONE)
+		return NULL;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	if (slot < 0 || slot >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS || !determinism_globals.have_facing[slot])
+		return NULL;
+	return &determinism_globals.facing[slot];
 }
 
 /* the tick's actions recorded, or the recording's put in their place */
@@ -367,12 +396,23 @@ static boolean determinism_actions(
 	{
 		long index;
 
+		/* Hold the last aim between queue updates. On an update forget
+		players that left, so their slots can be reused. */
+		if (determinism_globals.replay_camera && determinism_globals.next.dequeued)
+			memset(determinism_globals.have_facing, 0, sizeof(determinism_globals.have_facing));
 		for (index = 0; index < determinism_globals.next.action_count; index++)
 		{
 			long absolute_index = determinism_globals.next_actions[index].player_absolute_index;
 
 			if (absolute_index >= 0 && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			{
 				actions[absolute_index] = determinism_globals.next_actions[index].action;
+				if (determinism_globals.replay_camera && determinism_globals.next.dequeued)
+				{
+					determinism_globals.facing[absolute_index] = actions[absolute_index].desired_facing;
+					determinism_globals.have_facing[absolute_index] = TRUE;
+				}
+			}
 		}
 		dequeued = determinism_globals.next.dequeued ? TRUE : FALSE;
 	}

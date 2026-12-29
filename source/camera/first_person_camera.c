@@ -141,7 +141,19 @@ void first_person_camera_update(
 	unit_index = player_control_get_unit_index(action->local_player_index);
 	match_assert("c:\\halo\\SOURCE\\camera\\first_person_camera.c", 157, camera);
 	match_assert("c:\\halo\\SOURCE\\camera\\first_person_camera.c", 158, result);
-	player_control_get_facing_direction(action->local_player_index, &facing_direction);
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	{
+		real_euler_angles2d const *aim = determinism_camera_facing(action->local_player_index);
+
+		if (aim)
+			player_aiming_vector_from_facing(local_player_get_player_index(action->local_player_index),
+				&facing_direction, aim);
+		else
+#endif
+			player_control_get_facing_direction(action->local_player_index, &facing_direction);
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	}
+#endif
 	first_person_camera_for_unit_and_vector(unit_index, &facing_direction, &result->command);
 	result->command.field_of_view = player_control_get_field_of_view(action->local_player_index);
 	if (camera->field_of_view != result->command.field_of_view)
