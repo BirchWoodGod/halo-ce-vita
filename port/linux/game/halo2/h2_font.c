@@ -1336,11 +1336,7 @@ struct h2_font_atlas_glyph const *h2_font_atlas_glyph(struct h2_font_atlas const
 	return atlas && k != NONE ? &atlas->glyphs[k] : NULL;
 }
 
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 float halo_screen_pixel_scale(void);
-#else
-#define halo_screen_pixel_scale() 1.0f
-#endif
 
 struct h2_font_atlas const *h2_font_tag_atlas(long font_index, struct bitmap_data **page, real *pixels)
 {
