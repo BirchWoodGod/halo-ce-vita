@@ -23,6 +23,7 @@ A %s or %d is filled by the screen; the comment says with what.
 #define WORDS_PC_SHORT "on your PC open " WORDS_PC_APP ", then Maps, then Set Up Your Vita"
 /* where these screens are later (tools/vita_menus.py's rows) */
 #define WORDS_SETTINGS_GAMES "Settings, Network Setup, Your Games"
+#define WORDS_SETTINGS_FOLDER "Settings, Network Setup, Game Folder"
 #define WORDS_SETTINGS_SAVES "Settings, Network Setup, Copy Old Saves"
 
 /* ---------- YOUR GAMES */
@@ -155,5 +156,41 @@ the matter, then the one thing to do */
 #define WORDS_FAILED_WRITE "The saves could not be written to the memory card, so nothing was copied."
 #define WORDS_FAILED_CHECK "A copied save did not match the old one, so nothing was kept."
 #define WORDS_FAILED_DO "Try again: " WORDS_SETTINGS_SAVES ". Your old saves are untouched."
+
+/* ---------- GAME FOLDER (setup_folder.c). This screen is about the Vita's
+cards, so it names them as the Vita's file managers do (ux0:, uma0:, imc0:) */
+
+#define WORDS_FOLDER_TITLE "GAME FOLDER"
+#define WORDS_FOLDER_UNDER "Where Warthog looks for your maps and levels."
+#define WORDS_FOLDER_AUTO "Automatic"
+#define WORDS_FOLDER_UX0 "Memory card (ux0:)"
+#define WORDS_FOLDER_UMA0 "SD2Vita (uma0:)"
+#define WORDS_FOLDER_IMC0 "Internal storage (imc0:)"
+#define WORDS_FOLDER_CHOSEN "CHOSEN"
+/* the card Automatic uses now ("ux0:") */
+#define WORDS_FOLDER_AUTO_NOW "The first that has your games: now %s"
+#define WORDS_FOLDER_NOT_THERE "Not found on this Vita"
+#define WORDS_FOLDER_HAS_FILES "Has game files"
+#define WORDS_FOLDER_NO_FILES "No game files yet"
+/* after either: the card's free space ("12,345 MB") */
+#define WORDS_FOLDER_FREE "  -  %s free"
+/* the folder ("uma0:data/warthog-vita") */
+#define WORDS_FOLDER_WILL "Choose this, and Warthog looks for its game files in %s."
+#define WORDS_FOLDER_WILL_AUTO "Warthog looks on each card for its game files. Now it would use %s."
+#define WORDS_FOLDER_DONE "Warthog now looks for its game files in %s."
+/* the card ("uma0:") */
+#define WORDS_FOLDER_WHY_NOT_THERE "%s was not found on this Vita, so it cannot be chosen. If it is a card, put it in, then open " \
+	"this screen again: " WORDS_SETTINGS_FOLDER "."
+#define WORDS_FOLDER_NOTHING_MOVED "Nothing is moved or deleted. Copy the maps folder there yourself, and the levels from your PC " \
+	"(vitamaps and the maps_halo folders)."
+#define WORDS_FOLDER_SAVES_STAY "Your saves and settings stay on the memory card whichever you choose."
+#define WORDS_FOLDER_NOT_KEPT "The choice could not be saved to the memory card, so Warthog looks where it did before."
+#define WORDS_FOLDER_NOT_KEPT_DO "Free some space on the memory card, then try again: " WORDS_SETTINGS_FOLDER "."
+/* at a start without the chosen card: the card ("uma0:"), the folder used this time */
+#define WORDS_FOLDER_CARD_GONE "%s was not found, so this time Warthog looks for its game files in %s."
+#define WORDS_FOLDER_CARD_GONE_DO "Your choice is kept: put the card in and start Warthog again. To change it: " \
+	WORDS_SETTINGS_FOLDER "."
+#define WORDS_BUTTON_CHOOSE "Choose"
+#define WORDS_BUTTON_BACK "Back"
 
 #endif

@@ -16,6 +16,12 @@ port/vita/build.py), never the released Halo CE Vita's folder:
     logs/          the game's log (debug.txt)
     halo.log       this side's log; halo-prev.log the run before's
     env.txt        optional NAME=value lines set in the environment first
+
+The game files - maps/, the Halo 2 and Halo 3 map files, the levels compiled
+from them on a PC (vitamaps/), the Xbox's cache drives, the shader cache -
+are in the game folder, which is that folder unless the player chose, or the
+start found, its like on uma0: or imc0: (include/vita_folder.h). config.toml,
+saves/, logs/, the logs and env.txt are in the data folder on ux0: always.
 */
 
 #include <psp2/kernel/clib.h>
@@ -38,6 +44,7 @@ port/vita/build.py), never the released Halo CE Vita's folder:
 #include <string.h>
 #include <time.h>
 
+#include "vita_folder.h"
 #include "vita_host.h"
 #include "vita_update.h"
 #include "vita_version.h"
@@ -1335,6 +1342,43 @@ static void stderr_early(void)
 void console_setup_start(void);
 void console_setup_after_data(const char *data_root);
 int vita_setup_maps(void);
+void vita_setup_folder_asked(void);
+
+/* the game folder chosen (host/vita_folder.c: the player's choice, else the
+first card with game files) and handed to the game: its data root, and -
+when the folder is not the data folder on ux0: - where the settings stay
+and where the Xbox's cache drives go (the port's port_config.c and
+xbox_files.c overrides). The saves and the logs stay in the data folder
+whatever is chosen. env.txt's test switches: HALO_GAME_FOLDER (auto, ux0,
+uma0, imc0: in place of the player's choice) and HALO_FOLDER_ABSENT
+("uma0,imc0": cards taken as not mounted). Called again when the GAME
+FOLDER screen changed the choice, before anything has read the folder */
+void vita_host_game_folder_choose(void)
+{
+	static int root_set;
+	const char *asked = getenv("HALO_GAME_FOLDER");
+	char why[320], message[480];
+
+	vita_folder_absent_set(getenv("HALO_FOLDER_ABSENT"));
+	vita_folder_start(asked && *asked ? vita_folder_choice_parse(asked) : -1, why, sizeof(why));
+	snprintf(message, sizeof(message), "vita: game folder %s: %s", vita_folder(), why);
+	vita_host_log(message);
+	/* (env.txt's own data root is left alone) */
+	if (!root_set && getenv("HALO_DATA_ROOT") && *getenv("HALO_DATA_ROOT"))
+		return;
+	root_set = 1;
+	setenv("HALO_DATA_ROOT", vita_folder(), 1);
+	if (vita_folder_is_home())
+	{
+		unsetenv("HALO_CONFIG_ROOT");
+		unsetenv("HALO_CACHE_DRIVES_ROOT");
+	}
+	else
+	{
+		setenv("HALO_CONFIG_ROOT", VITA_DATA_DIRECTORY, 1);
+		setenv("HALO_CACHE_DRIVES_ROOT", vita_folder(), 1);
+	}
+}
 
 int main(int argc, char **argv)
 {
@@ -1380,12 +1424,15 @@ int main(int argc, char **argv)
 	/* the clocks the game needs as floors, raised to (vita_clocks.c) */
 	vita_host_clocks_start();
 
-	setenv("HALO_DATA_ROOT", VITA_DATA_DIRECTORY, 0);
 	setenv("HALO_SAVE_ROOT", VITA_DATA_DIRECTORY "/saves", 0);
 	setenv("HALO_LOG_ROOT", VITA_DATA_DIRECTORY "/logs", 0);
 	/* the Vita's 16:9 screen: 480 lines of 848 columns */
 	setenv("HALO_DISPLAY_WIDTH", "848", 0);
 	read_environment_file();
+	/* the game folder (vita_folder.h): the data folder, or its like on
+	uma0: or imc0:, and the game's data root (env.txt's HALO_DATA_ROOT goes
+	first, as before) */
+	vita_host_game_folder_choose();
 	memory_hold();
 	if (getenv("HALO_MEMORY_LOW") && atoi(getenv("HALO_MEMORY_LOW")))
 	{
@@ -1411,22 +1458,32 @@ int main(int argc, char **argv)
 	Vita's, Project Ark's), or a disc image's maps copied in. env.txt's
 	HALO_MAPS_ROOT goes first */
 	console_setup_start();
+	vita_setup_folder_asked();
 	if (!getenv("HALO_MAPS_ROOT") || !*getenv("HALO_MAPS_ROOT"))
 		vita_setup_maps();
-	snprintf(message, sizeof(message), "vita: maps from %s",
-		getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") : VITA_DATA_DIRECTORY "/maps");
+	if (getenv("HALO_MAPS_ROOT") && *getenv("HALO_MAPS_ROOT"))
+		snprintf(message, sizeof(message), "vita: maps from %s", getenv("HALO_MAPS_ROOT"));
+	else
+		snprintf(message, sizeof(message), "vita: maps from %s/maps", vita_folder());
 	vita_host_log(message);
-	console_setup_after_data(VITA_DATA_DIRECTORY);
+	console_setup_after_data(vita_folder());
 	{
 		/* the card's free space, for whoever reads the log before putting a
-		large file there (a level's files, a test's) */
-		uint64_t maximum = 0, free_bytes = 0;
+		large file there (a level's files, a test's): ux0:, and the game
+		folder's card when that is another */
+		const char *devices[2] = { "ux0:", vita_folder_is_home() ? NULL : vita_folder_device() };
+		int index;
 
-		if (sceAppMgrGetDevInfo("ux0:", &maximum, &free_bytes) >= 0 && maximum)
+		for (index = 0; index < 2 && devices[index]; index++)
 		{
-			snprintf(message, sizeof(message), "vita: the card (ux0:): %lu MB free of %lu MB",
-				(unsigned long)(free_bytes >> 20), (unsigned long)(maximum >> 20));
-			vita_host_log(message);
+			uint64_t maximum = 0, free_bytes = 0;
+
+			if (sceAppMgrGetDevInfo(devices[index], &maximum, &free_bytes) >= 0 && maximum)
+			{
+				snprintf(message, sizeof(message), "vita: the card (%s): %lu MB free of %lu MB", devices[index],
+					(unsigned long)(free_bytes >> 20), (unsigned long)(maximum >> 20));
+				vita_host_log(message);
+			}
 		}
 	}
 	snprintf(message, sizeof(message), "vita: arm %d MHz, bus %d MHz, gpu %d MHz, xbar %d MHz",

@@ -43,6 +43,7 @@ each frame's presentation.
 #include <string.h>
 
 #include "vita_controls.h"
+#include "vita_folder.h"
 #include "vita_gxm.h"
 #include "vita_compare.h"
 #include "vita_host.h"
@@ -95,11 +96,19 @@ static void buffer_sizes_configure(void);
 #define WORKER_RING_SIZE worker_ring_size
 #define PATCHER_BUFFER_SIZE patcher_buffer_size
 #define PATCHER_USSE_SIZE patcher_usse_size
-/* (Warthog) the data folder of this build (port/vita/build.py), never Halo CE
-Vita's: its shader cache and its retired copies are this app's alone */
-#define SHADER_PARENT VITA_DATA_DIRECTORY
+/* (Warthog) the game folder of this build (the data folder, port/vita/build.py,
+or its like on uma0: or imc0:: vita_folder.h; chosen before the renderer
+starts), never Halo CE Vita's: its shader cache and its retired copies are
+this app's alone */
+#define SHADER_PARENT vita_folder()
 #define SHADER_NAME "shaders"
-#define SHADER_DIRECTORY SHADER_PARENT "/" SHADER_NAME
+/* "<game folder>/shaders" and a file in it (name: "/x.gxp", or "" for the
+folder itself) */
+static const char *shader_path(char *path, size_t size, const char *name)
+{
+	snprintf(path, size, "%s/" SHADER_NAME "%s", SHADER_PARENT, name);
+	return path;
+}
 /* the GPU's cores, each counting a visibility test's samples into its own
 part of the buffer (sceGxmSetVisibilityBuffer's stride per core) */
 #define VISIBILITY_CORES 4
@@ -1555,7 +1564,7 @@ static SceGxmProgram *cache_read(uint64_t hash)
 	uint32_t size = 0;
 	enum vshc_result result;
 
-	snprintf(path, sizeof(path), SHADER_DIRECTORY "/%016llx.gxp", (unsigned long long)hash);
+	snprintf(path, sizeof(path), "%s/" SHADER_NAME "/%016llx.gxp", SHADER_PARENT, (unsigned long long)hash);
 	if (sceIoGetstat(path, &stat) < 0 || stat.st_size <= 0)
 		return NULL;
 	file = sceIoOpen(path, SCE_O_RDONLY, 0);
@@ -1681,14 +1690,17 @@ v1.1.0). The old folder is removed later, in the background
 well (cache_read), so a file of another build is never used either way. */
 static void shader_cache_check(void)
 {
-	static const char id_path[] = SHADER_DIRECTORY "/" VSHC_ID_FILE_NAME;
+	char folder[128], id_path[160], id_temporary[160];
 	char contents[64], text[64], old_ids[64];
 	SceUID file;
 	int length = 0, created, index = 0;
 	unsigned long long before = sceKernelGetProcessTimeWide();
 	enum vshc_retire_result result = VSHC_RETIRE_RENAMED;
 
-	created = sceIoMkdir(SHADER_DIRECTORY, 0777) >= 0;
+	shader_path(folder, sizeof(folder), "");
+	shader_path(id_path, sizeof(id_path), "/" VSHC_ID_FILE_NAME);
+	shader_path(id_temporary, sizeof(id_temporary), "/" VSHC_ID_FILE_NAME ".tmp");
+	created = sceIoMkdir(folder, 0777) >= 0;
 	if (!created && (file = sceIoOpen(id_path, SCE_O_RDONLY, 0)) >= 0)
 	{
 		length = sceIoRead(file, contents, sizeof(contents) - 1);
@@ -1712,11 +1724,10 @@ static void shader_cache_check(void)
 				"the folder cannot be renamed or marked: its old files stay (each refused when read)",
 			(sceKernelGetProcessTimeWide() - before) / 1000.0);
 		if (result == VSHC_RETIRE_RENAMED)
-			log_line("gxm: old shader cache now " SHADER_DIRECTORY VSHC_OLD_FOLDER_SUFFIX "%d", index);
+			log_line("gxm: old shader cache now %s" VSHC_OLD_FOLDER_SUFFIX "%d", folder, index);
 	}
 	vshc_id_text(text, sizeof(text), &shader_ids);
-	if ((file = sceIoOpen(SHADER_DIRECTORY "/" VSHC_ID_FILE_NAME ".tmp", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC,
-		0666)) >= 0)
+	if ((file = sceIoOpen(id_temporary, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666)) >= 0)
 	{
 		int written = sceIoWrite(file, text, strlen(text));
 
@@ -1724,10 +1735,10 @@ static void shader_cache_check(void)
 		if (written == (int)strlen(text))
 		{
 			sceIoRemove(id_path);
-			sceIoRename(SHADER_DIRECTORY "/" VSHC_ID_FILE_NAME ".tmp", id_path);
+			sceIoRename(id_temporary, id_path);
 		}
 		else
-			sceIoRemove(SHADER_DIRECTORY "/" VSHC_ID_FILE_NAME ".tmp");
+			sceIoRemove(id_temporary);
 	}
 }
 
@@ -1845,8 +1856,8 @@ static void cache_write_file(uint64_t hash, const SceGxmProgram *program)
 
 	/* written under another name and renamed into place, so a reader
 	never sees a partial file */
-	snprintf(path, sizeof(path), SHADER_DIRECTORY "/%016llx.gxp", (unsigned long long)hash);
-	snprintf(temporary, sizeof(temporary), SHADER_DIRECTORY "/%016llx.tmp", (unsigned long long)hash);
+	snprintf(path, sizeof(path), "%s/" SHADER_NAME "/%016llx.gxp", SHADER_PARENT, (unsigned long long)hash);
+	snprintf(temporary, sizeof(temporary), "%s/" SHADER_NAME "/%016llx.tmp", SHADER_PARENT, (unsigned long long)hash);
 	vshc_header_make(header, &shader_ids, hash, program, size);
 	file = sceIoOpen(temporary, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
 	if (file < 0)

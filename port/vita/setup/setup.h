@@ -78,6 +78,13 @@ struct setup_places
 	int image_folder_count;
 	/* the file the player's choice of a maps folder elsewhere is kept in */
 	const char *choice_file;
+	/* the card the data folder is on when that is not the memory card
+	("uma0:"), named where a screen says how much room a copy needs; NULL
+	on the memory card */
+	const char *card;
+	/* the screens offer GAME FOLDER (square): this Vita has another card
+	the game's files could be on */
+	int folder_offered;
 };
 
 enum
@@ -88,6 +95,9 @@ enum
 	SETUP_MAPS_ELSEWHERE,
 	/* the player quit */
 	SETUP_MAPS_QUIT,
+	/* the player asked for GAME FOLDER (places.folder_offered): the host
+	shows it and looks for the maps again */
+	SETUP_MAPS_FOLDER,
 };
 
 /* the maps found (or offered and copied, or chosen); maps_root the folder
@@ -155,6 +165,38 @@ struct save_import;
 struct save_import_system;
 int setup_old_saves(const struct setup_system *system, struct save_import *import,
 	const struct save_import_system *save_system, int asked, unsigned long long milliseconds);
+
+/* GAME FOLDER (setup_folder.c): the card Warthog looks for the player's game
+files on - the memory card, an SD2Vita's uma0:, imc0: - or automatic. Each
+card with what it has and its free space; one that is not mounted is shown
+so and cannot be chosen. The screen says what will be looked for and where;
+nothing is moved, deleted or written here (the host keeps the choice).
+Returns the row chosen when it is not folder->choice, else -1 (back, or the
+same again) */
+enum
+{
+	SETUP_FOLDER_AUTO,
+	SETUP_FOLDER_UX0,
+	SETUP_FOLDER_UMA0,
+	SETUP_FOLDER_IMC0,
+	SETUP_FOLDER_ROWS
+};
+
+struct setup_folder
+{
+	/* the player's choice now (a row) */
+	int choice;
+	/* the cards, by row (SETUP_FOLDER_AUTO's is not used) */
+	struct
+	{
+		/* "uma0:", and Warthog's folder on it ("uma0:data/warthog-vita") */
+		const char *device, *folder;
+		/* the card is mounted; its folder has game files */
+		int present, has_files;
+	} cards[SETUP_FOLDER_ROWS];
+};
+
+int setup_game_folder(const struct setup_system *system, const struct setup_folder *folder);
 
 /* the screens' memory given back (the picture, the letters) */
 void setup_release(void);

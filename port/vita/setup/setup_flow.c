@@ -15,6 +15,11 @@ player, and a disc image's maps copied with the screen up.
 	                                              it needs, where a disc image
 	                                              can go
 
+On a Vita with another card the game's files could be on (an SD2Vita's
+uma0:, imc0:: places.folder_offered) both screens offer GAME FOLDER
+(setup_folder.c) on square: the flow ends with SETUP_MAPS_FOLDER, and the
+host shows that screen and starts the flow again in the folder chosen.
+
 A disc image is checked by the game's own disc reader (port/linux/src/
 xiso.c, xiso_check_image): Halo's title ID in default.xbe and an Xbox
 ui.map, else the reason is shown. Its maps are copied by the same reader on
@@ -445,8 +450,8 @@ static void notice_wait(struct flow *flow, const char *title, const char *first,
 static void draw_missing(struct flow *flow)
 {
 	const struct setup_system *system = flow->system;
-	const int glyph[] = { SETUP_GLYPH_TRIANGLE, setup_back_glyph(system) };
-	const char *const label[] = { "Look again", "Quit" };
+	const int glyph[] = { SETUP_GLYPH_TRIANGLE, setup_back_glyph(system), SETUP_GLYPH_SQUARE };
+	const char *const label[] = { "Look again", "Quit", "Game folder" };
 	char text[1024];
 	float baseline;
 	int index, shown = 0;
@@ -493,15 +498,15 @@ static void draw_missing(struct flow *flow)
 		baseline += 23.0f;
 		shown++;
 	}
-	setup_prompts(2, glyph, label);
+	setup_prompts(flow->places->folder_offered ? 3 : 2, glyph, label);
 	setup_present(system);
 }
 
 static void draw_choices(struct flow *flow)
 {
 	const struct setup_system *system = flow->system;
-	const int glyph[] = { setup_confirm_glyph(system), SETUP_GLYPH_TRIANGLE, setup_back_glyph(system) };
-	const char *const label[] = { "Select", "Look again", "Quit" };
+	const int glyph[] = { setup_confirm_glyph(system), SETUP_GLYPH_TRIANGLE, setup_back_glyph(system), SETUP_GLYPH_SQUARE };
+	const char *const label[] = { "Select", "Look again", "Quit", "Game folder" };
 	int index, row;
 
 	if (!setup_draw_begin(system->version))
@@ -542,7 +547,7 @@ static void draw_choices(struct flow *flow)
 	if (flow->top + VISIBLE_ROWS < flow->count)
 		setup_draw_text(SETUP_FONT_TEXT, 18.0f, SETUP_WIDTH - 60.0f, LIST_TOP + VISIBLE_ROWS * ROW_HEIGHT + 4.0f,
 			SETUP_ALIGN_RIGHT, SETUP_COLOR_FAINT, "MORE BELOW");
-	setup_prompts(3, glyph, label);
+	setup_prompts(flow->places->folder_offered ? 4 : 3, glyph, label);
 	setup_present(system);
 }
 
@@ -785,8 +790,14 @@ static int has_room(struct flow *flow, const struct candidate *candidate)
 		return 1;
 	megabytes(needed, need, sizeof(need));
 	megabytes((unsigned long long)free_bytes, have, sizeof(have));
-	snprintf(first, sizeof(first), "The maps need %s on the memory card, and it has %s free.", need, have);
-	notice_wait(flow, "NOT ENOUGH SPACE", first, "Free some space, then choose the disc image again.", 0);
+	/* (the card the copy goes to: the memory card, or the game folder's) */
+	if (flow->places->card)
+		snprintf(first, sizeof(first), "The maps need %s on %s, and it has %s free.", need, flow->places->card, have);
+	else
+		snprintf(first, sizeof(first), "The maps need %s on the memory card, and it has %s free.", need, have);
+	notice_wait(flow, "NOT ENOUGH SPACE", first, flow->places->folder_offered ?
+		"Free some space, then choose the disc image again. Or choose another card: Game folder." :
+		"Free some space, then choose the disc image again.", 0);
 	return 0;
 }
 
@@ -865,6 +876,12 @@ int setup_find_maps(const struct setup_system *system, const struct setup_places
 		if (fresh & setup_back_button(flow->system))
 		{
 			log_line(system, "setup: the player quit%s%s", NULL, NULL);
+			break;
+		}
+		if ((fresh & SETUP_BUTTON_SQUARE) && places->folder_offered)
+		{
+			log_line(system, "setup: the player asked for the game folder's screen%s%s", NULL, NULL);
+			result = SETUP_MAPS_FOLDER;
 			break;
 		}
 		if (fresh & SETUP_BUTTON_TRIANGLE)

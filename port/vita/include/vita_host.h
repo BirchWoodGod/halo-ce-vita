@@ -267,6 +267,10 @@ const char *vita_host_window_report(void);
 /* (Warthog) the data folder (VITA_DATA_DIRECTORY: ux0:data/warthog-vita for a release, -dev for
 the dev builds) */
 const char *vita_host_data_directory(void);
+/* (Warthog) the game folder chosen for this run (vita_folder.h: the data folder, or its like on
+uma0: or imc0:) and handed to the game as its data root; again after the GAME FOLDER screen changed
+the choice (vita_main.c) */
+void vita_host_game_folder_choose(void);
 
 /* (debug) a line to the UDP log, HALO_UDP_LOG (vita_net.c) */
 void vita_host_udp_line(const char *text);

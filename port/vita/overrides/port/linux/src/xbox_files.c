@@ -1742,17 +1742,41 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		if (drive != 'd')
 		{
 			struct posix_file_information information;
+			const char *drives_root = platform_save_root();
 
+#ifdef HALO_VITA_CONSOLE
+			/* (the Vita) what the game makes from the maps on z:\ - the
+			map cache files, z:\cache000.map and the rest, and the Halo 2
+			and Halo 3 modes' own, z:\halo2\: hundreds of MB - beside the
+			maps when the game folder is on another card than the saves
+			(HALO_CACHE_DRIVES_ROOT, port/vita/host/vita_main.c). The
+			profiles, the checkpoint and the rest of z:\ stay with the
+			saves */
+			if (drive == 'z')
+			{
+				const char *cache_root = getenv("HALO_CACHE_DRIVES_ROOT");
+				const char *rest = cursor + 2;
+
+				while (*rest == '\\' || *rest == '/')
+					rest++;
+				if (cache_root && *cache_root && ((!strncasecmp(rest, "halo2", 5) && (rest[5] == '\\' || rest[5] == '/' ||
+					!rest[5])) || (!strncasecmp(rest, "cache", 5) && !strpbrk(rest, "\\/") && strlen(rest) > 4 &&
+					!strcasecmp(rest + strlen(rest) - 4, ".map"))))
+				{
+					drives_root = cache_root;
+				}
+			}
+#endif
 			if (save_drive_folder[0])
 			{
 				/* (a mode's own folder: platform_save_drive_folder) */
-				snprintf(resolved, sizeof(resolved), "%s/%s", platform_save_root(), save_drive_folder);
+				snprintf(resolved, sizeof(resolved), "%s/%s", drives_root, save_drive_folder);
 				if (posix_stat(resolved, &information) != 0)
 					posix_make_directory(resolved);
-				snprintf(resolved, sizeof(resolved), "%s/%s/%c", platform_save_root(), save_drive_folder, drive);
+				snprintf(resolved, sizeof(resolved), "%s/%s/%c", drives_root, save_drive_folder, drive);
 			}
 			else
-				snprintf(resolved, sizeof(resolved), "%s/%c", platform_save_root(), drive);
+				snprintf(resolved, sizeof(resolved), "%s/%c", drives_root, drive);
 			/* every Xbox drive always exists; create its directory on first use */
 			if (posix_stat(resolved, &information) != 0)
 				posix_make_directory(resolved);

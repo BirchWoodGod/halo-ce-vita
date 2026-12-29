@@ -7,6 +7,9 @@ halo_console_features.h) over the setup screens (port/vita/setup), before
 the game's renderer starts.
 
 	console_setup_start          main, before the maps are looked for
+	vita_setup_folder_asked      main: GAME FOLDER, when the settings' row
+	                             asked for it (setup_game_folder), before
+	                             the maps are looked for there
 	vita_setup_maps              main: the maps found, offered, copied
 	                             (setup_find_maps); the Vita's part of what
 	                             platform_offer_game_data and
@@ -19,8 +22,8 @@ the game's renderer starts.
 	                             the updater's part before the game
 	                             (vita_updater_console_check:
 	                             host/vita_update.c)
-	console_port_screen          the settings' SWITCH GAME, YOUR GAMES and
-	                             COPY OLD SAVES rows
+	console_port_screen          the settings' SWITCH GAME, YOUR GAMES,
+	                             COPY OLD SAVES and GAME FOLDER rows
 	                             (HALO_CONSOLE_PORT_SCREENS): the game
 	                             started again, into that screen
 	launcher_restart_to_setup,
@@ -89,6 +92,7 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 #include "setup_games.h"
 #include "setup_screens.h"
 #include "setup_words.h"
+#include "vita_folder.h"
 #include "vita_host.h"
 #include "vita_update.h"
 #include "vita_version.h"
@@ -109,6 +113,7 @@ void console_setup_notice(const char *first, const char *second);
 int console_setup_update_question(const char *latest, const char *current);
 void vita_updater_console_check(void);
 int vita_setup_maps(void);
+void vita_setup_folder_asked(void);
 void vita_setup_display_release(void);
 void vita_host_awake_hold(int on);
 
@@ -584,35 +589,201 @@ static void screens_done(void)
 
 /* ---------- the first start */
 
+/* the game folder's card when it is not ux0: ("uma0:"), for a screen that
+says where a copy goes; NULL on ux0:, the memory card */
+static const char *game_card(void)
+{
+	return strcmp(vita_folder_device(), "ux0:") ? vita_folder_device() : NULL;
+}
+
+/* where the maps and the disc images are looked for (setup_find_maps): on
+ux0: as ever, and the same folders on uma0: and imc0: when those cards are
+mounted (an SD2Vita kept as uma0:, a PS TV's or a Vita 2000's imc0:). A dev
+build reads the release's maps too, and Halo CE Vita's (1.1.x) and Project
+Ark's (1.2.0) where they are */
+static struct
+{
+	char text[32][VITA_FOLDER_SIZE];
+	const char *maps[2 * 12];
+	const char *images[12];
+	int text_count, maps_count, image_count;
+} looked;
+
+static const char *looked_text(const char *device, const char *rest)
+{
+	char *text = looked.text[looked.text_count < 31 ? looked.text_count++ : 31];
+
+	snprintf(text, VITA_FOLDER_SIZE, "%s%s", device, rest);
+	return text;
+}
+
+static void looked_maps(const char *folder, const char *name)
+{
+	if (looked.maps_count < 12 && strcmp(folder, vita_folder()))
+	{
+		looked.maps[looked.maps_count * 2] = looked_text(folder, "/maps");
+		looked.maps[looked.maps_count * 2 + 1] = name;
+		looked.maps_count++;
+	}
+}
+
+static void looked_image(const char *folder)
+{
+	int index;
+
+	for (index = 0; index < looked.image_count; index++)
+	{
+		if (!strcmp(looked.images[index], folder))
+			return;
+	}
+	if (looked.image_count < 12)
+		looked.images[looked.image_count++] = folder;
+}
+
+static void looked_make(void)
+{
+	const int release = !strcmp(VITA_DATA_DIRECTORY, RELEASE_DATA_DIRECTORY);
+	char line[200];
+	int choice;
+
+	memset(&looked, 0, sizeof(looked));
+	looked_image(vita_folder());
+	looked_image(VITA_DATA_DIRECTORY);
+	if (!release)
+		looked_image(RELEASE_DATA_DIRECTORY);
+	for (choice = VITA_FOLDER_UX0; choice < VITA_FOLDER_CHOICES; choice++)
+	{
+		const char *device = vita_folder_device_of_choice(choice);
+
+		if (!vita_folder_card_present(choice, vita_folder_path_exists, NULL))
+			continue;
+		if (choice != VITA_FOLDER_UX0)
+		{
+			snprintf(line, sizeof(line), "setup: %s is mounted: its maps folders and disc images are looked for too", device);
+			log_text(line);
+		}
+		/* (Warthog's own on another card than the game folder's, and a dev
+		build's on any) */
+		if (!release)
+			looked_maps(looked_text(device, strchr(RELEASE_DATA_DIRECTORY, ':') + 1), "Warthog's maps");
+		looked_maps(vita_folder_of_choice(choice), "Warthog's maps");
+		looked_maps(looked_text(device, "data/haloce-vita"), "Halo CE Vita's maps");
+		looked_maps(looked_text(device, "data/project-ark"), "Project Ark's maps");
+		looked_image(looked_text(device, "data"));
+		looked_image(device);
+	}
+}
+
+/* GAME FOLDER (setup/setup_folder.c) shown, the player's choice kept
+(host/vita_folder.c) and the game folder chosen again by it
+(vita_host_game_folder_choose): only before the maps are looked for, when
+nothing has read the folder yet. 1: the choice changed */
+static int game_folder_screen(void)
+{
+	struct setup_folder folder;
+	char line[200];
+	int row, chosen;
+
+	memset(&folder, 0, sizeof(folder));
+	folder.choice = vita_folder_choice_read();
+	for (row = SETUP_FOLDER_UX0; row < SETUP_FOLDER_ROWS; row++)
+	{
+		/* (the rows are the folder's choices: VITA_FOLDER_UX0 ...) */
+		folder.cards[row].device = vita_folder_device_of_choice(row);
+		folder.cards[row].folder = vita_folder_of_choice(row);
+		folder.cards[row].present = vita_folder_card_present(row, vita_folder_path_exists, NULL);
+		folder.cards[row].has_files = folder.cards[row].present &&
+			vita_folder_has_game_files(row, vita_folder_path_exists, NULL);
+	}
+	chosen = setup_game_folder(vita_system(), &folder);
+	if (chosen < 0)
+		return 0;
+	if (!vita_folder_choice_write(chosen))
+	{
+		snprintf(line, sizeof(line), "setup: the game folder's choice could not be written (%s)", VITA_FOLDER_CHOICE_FILE);
+		log_text(line);
+		setup_notice_titled(vita_system(), WORDS_FOLDER_TITLE, WORDS_FOLDER_NOT_KEPT, WORDS_FOLDER_NOT_KEPT_DO, 0);
+		return 0;
+	}
+	snprintf(line, sizeof(line), "setup: the game folder's choice kept: %s (%s)", vita_folder_choice_word(chosen),
+		VITA_FOLDER_CHOICE_FILE);
+	log_text(line);
+	vita_host_game_folder_choose();
+	return 1;
+}
+
+/* whether this Vita has another card than ux0: mounted */
+static int other_card_present(void)
+{
+	return vita_folder_card_present(VITA_FOLDER_UMA0, vita_folder_path_exists, NULL) ||
+		vita_folder_card_present(VITA_FOLDER_IMC0, vita_folder_path_exists, NULL);
+}
+
+static int file_has_line(const char *path, const char *word);
+static int quiet_run(void);
+
+/* the game folder's screens at a start, before the maps are looked for in
+the folder chosen: the settings' GAME FOLDER row's screen
+(console_port_screen: setup_show.txt's "folder"); else, when the card the
+player chose is not mounted at this start, a notice that says so and where
+Warthog looks this time (not in an unattended run) */
+void vita_setup_folder_asked(void)
+{
+	const char *test = getenv("HALO_GAME_FOLDER");
+	const int choice = test && *test ? vita_folder_choice_parse(test) : vita_folder_choice_read();
+
+	if (file_has_line(VITA_DATA_DIRECTORY "/setup_show.txt", "folder"))
+	{
+		sceIoRemove(VITA_DATA_DIRECTORY "/setup_show.txt");
+		log_text("setup: the settings asked for the game folder's screen");
+		game_folder_screen();
+		screens_done();
+	}
+	else if (choice > VITA_FOLDER_AUTO && !vita_folder_card_present(choice, vita_folder_path_exists, NULL) && !quiet_run())
+	{
+		char first[300];
+
+		snprintf(first, sizeof(first), WORDS_FOLDER_CARD_GONE, vita_folder_device_of_choice(choice), vita_folder());
+		setup_notice_titled(vita_system(), WORDS_FOLDER_TITLE, first, WORDS_FOLDER_CARD_GONE_DO, 20000);
+		screens_done();
+	}
+}
+
 int vita_setup_maps(void)
 {
-	/* (a dev build reads the release's maps too, and Halo CE Vita's (1.1.x)
-	and Project Ark's (1.2.0) where they are) */
-	static const char *const others[] =
-	{
-		RELEASE_DATA_DIRECTORY "/maps", "Warthog's maps",
-		"ux0:data/haloce-vita/maps", "Halo CE Vita's maps",
-		"ux0:data/project-ark/maps", "Project Ark's maps",
-	};
-	static const char *const images_dev[] = { VITA_DATA_DIRECTORY, RELEASE_DATA_DIRECTORY, "ux0:data", "ux0:" };
-	static const char *const images[] = { VITA_DATA_DIRECTORY, "ux0:data", "ux0:" };
-	const int release = !strcmp(VITA_DATA_DIRECTORY, RELEASE_DATA_DIRECTORY);
 	const char *only_own = getenv("HALO_SETUP_ONLY_OWN");
 	struct setup_places places;
 	char root[512] = "";
 	int result;
 
-	memset(&places, 0, sizeof(places));
-	places.data_folder = VITA_DATA_DIRECTORY;
-	places.maps_folders = release ? others + 2 : others;
-	places.maps_folder_count = only_own && *only_own == '1' ? 0 : release ? 2 : 3;
-	places.image_folders = release ? images : images_dev;
-	places.image_folder_count = release ? 3 : 4;
-	places.choice_file = VITA_DATA_DIRECTORY "/maps_source.txt";
-	result = setup_find_maps(vita_system(), &places, root, sizeof(root));
+	do
+	{
+		looked_make();
+		memset(&places, 0, sizeof(places));
+		places.data_folder = vita_folder();
+		places.card = game_card();
+		places.folder_offered = other_card_present();
+		places.maps_folders = looked.maps;
+		places.maps_folder_count = only_own && *only_own == '1' ? 0 : looked.maps_count;
+		places.image_folders = looked.images;
+		places.image_folder_count = looked.image_count;
+		places.choice_file = VITA_DATA_DIRECTORY "/maps_source.txt";
+		result = setup_find_maps(vita_system(), &places, root, sizeof(root));
+		/* (GAME FOLDER asked for from the maps screens: shown, and the maps
+		looked for again, in the folder chosen) */
+		if (result == SETUP_MAPS_FOLDER)
+			game_folder_screen();
+	}
+	while (result == SETUP_MAPS_FOLDER);
 	screens_done();
 	if (result == SETUP_MAPS_ELSEWHERE)
+	{
+		char line[600];
+
 		setenv("HALO_MAPS_ROOT", root, 1);
+		snprintf(line, sizeof(line), "setup: the maps are read from %s", root);
+		log_text(line);
+	}
 	else if (result == SETUP_MAPS_QUIT)
 	{
 		vita_host_log("vita: no maps, the player quit from the setup");
@@ -779,7 +950,7 @@ static int start_again_for(const char *word)
 int console_port_screen(const char *row)
 {
 	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" :
-		strstr(row, "port_screen_pick") ? "pick" : NULL;
+		strstr(row, "port_screen_pick") ? "pick" : strstr(row, "port_screen_folder") ? "folder" : NULL;
 	char line[200];
 
 	snprintf(line, sizeof(line), "setup: the settings' row %s: %s", row, word ? "starting again for its screen" :
@@ -848,10 +1019,13 @@ the Halo 2 and Halo 3 modes that has their programs beside it - the ones it
 was built beside (build.py reads them from the game's headers) */
 static void games_places(struct setup_games_places *places, unsigned long *versions)
 {
+	static char own_maps[VITA_FOLDER_SIZE + 8];
+
 	memset(places, 0, sizeof(*places));
-	places->data_folder = VITA_DATA_DIRECTORY;
-	places->halo_maps = getenv("HALO_MAPS_ROOT") && *getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") :
-		VITA_DATA_DIRECTORY "/maps";
+	/* (the game folder: the maps and the levels compiled on a PC are there) */
+	places->data_folder = vita_folder();
+	vita_folder_path(own_maps, sizeof(own_maps), "maps");
+	places->halo_maps = getenv("HALO_MAPS_ROOT") && *getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") : own_maps;
 #ifdef HALO_HALO2
 	vita_made_level_versions(versions);
 	places->versions = versions;

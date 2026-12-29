@@ -3778,6 +3778,15 @@ static void config_path(char *path, size_t size)
 	stick, and anything beside the executable with it) */
 	const char *root = getenv("HALO_DATA_ROOT");
 
+#ifdef HALO_VITA_CONSOLE
+	/* (the Vita) the settings stay in the data folder on ux0: when the
+	game's files are on another card (HALO_CONFIG_ROOT,
+	port/vita/host/vita_main.c) */
+	const char *settings_root = getenv("HALO_CONFIG_ROOT");
+
+	if (settings_root && *settings_root)
+		root = settings_root;
+#endif
 	snprintf(path, size, "%s/config.toml", root && *root ? root : ".");
 #else
 	/* the executable's folder, with its separator */

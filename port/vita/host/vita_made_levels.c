@@ -29,12 +29,9 @@ such level to look at.
 #include <string.h>
 
 #include "setup_games.h"
+#include "vita_folder.h"
 #include "vita_host.h"
 #include "vita_update.h"
-
-#ifndef VITA_DATA_DIRECTORY
-#define VITA_DATA_DIRECTORY "ux0:data/warthog-vita"
-#endif
 
 #ifdef HALO_HALO2
 
@@ -44,17 +41,18 @@ void vita_made_level_versions(unsigned long *versions);
 
 int vita_made_levels_check(char *listed, int listed_size, int *made_here)
 {
+	/* (in the game folder: vita_folder.h) */
 	static const struct
 	{
 		const char *folder, *title;
 		int number;
 	} titles[] =
 	{
-		{ VITA_DATA_DIRECTORY "/vitamaps/halo3", "Halo 3", SETUP_GAMES_HALO3 },
-		{ VITA_DATA_DIRECTORY "/vitamaps/halo2", "Halo 2", SETUP_GAMES_HALO2 },
+		{ "vitamaps/halo3", "Halo 3", SETUP_GAMES_HALO3 },
+		{ "vitamaps/halo2", "Halo 2", SETUP_GAMES_HALO2 },
 	};
 	unsigned long versions[SETUP_GAMES_VERSIONS];
-	char line[400];
+	char line[400], folder[VITA_FOLDER_SIZE + 24];
 	unsigned int title;
 	int count = 0, length = 0;
 
@@ -63,7 +61,7 @@ int vita_made_levels_check(char *listed, int listed_size, int *made_here)
 	vita_made_level_versions(versions);
 	for (title = 0; title < sizeof(titles) / sizeof(*titles); title++)
 	{
-		DIR *directory = opendir(titles[title].folder);
+		DIR *directory = opendir(vita_folder_path(folder, sizeof(folder), titles[title].folder));
 		struct dirent *entry;
 
 		while (directory && (entry = readdir(directory)) != NULL)
@@ -73,7 +71,7 @@ int vita_made_levels_check(char *listed, int listed_size, int *made_here)
 			/* (a level's folder is its name: no dot in it) */
 			if (strchr(entry->d_name, '.') || strlen(entry->d_name) > 48)
 				continue;
-			state = setup_games_level_made(titles[title].number, titles[title].folder, entry->d_name, versions);
+			state = setup_games_level_made(titles[title].number, folder, entry->d_name, versions);
 			if (!state)
 				continue;
 			snprintf(line, sizeof(line), "levels: %s's %s was made for another version of Warthog: %s", titles[title].title,

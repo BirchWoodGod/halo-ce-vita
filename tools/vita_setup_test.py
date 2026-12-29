@@ -14,7 +14,8 @@ Cases: nothing found; another app's maps folder chosen and kept; a disc
 image copied (the loading picture kept as xbox_loading.tga); a copy
 cancelled part way; too little space; discs that aren't Halo's Xbox disc
 (another title, Halo PC's maps, a CD image); the update screens; Japan's
-buttons (circle confirms).
+buttons (circle confirms); GAME FOLDER (a card chosen, a card that is not
+mounted, left as it was) and the maps screens on a Vita with another card.
 """
 
 import argparse
@@ -50,7 +51,7 @@ def build(work):
                     "-I", str(GAME / "port/third_party/stb"),
                     str(ROOT / "port/vita/tests/setup_test.c"), str(ROOT / "port/vita/setup/setup_flow.c"),
                     str(ROOT / "port/vita/setup/setup_draw.c"), str(ROOT / "port/vita/setup/setup_first.c"),
-                    str(ROOT / "port/vita/setup/setup_pick.c"),
+                    str(ROOT / "port/vita/setup/setup_pick.c"), str(ROOT / "port/vita/setup/setup_folder.c"),
                     str(ROOT / "port/vita/setup/setup_games.c"), str(ROOT / "port/vita/setup/save_import.c"),
                     str(ROOT / "port/vita/setup/save_settings.c"), str(folder / "setup_fonts.c"),
                     str(OVERRIDES / "xiso.c"), str(GAME / "port/linux/src/posix_files.c"),
@@ -76,7 +77,7 @@ class Case:
         self.data.mkdir(parents=True)
         self.card.mkdir()
 
-    def run(self, script, maps=(), images=None, environment=None, mode="maps"):
+    def run(self, script, maps=(), images=None, environment=None, mode="maps", extra=()):
         shots = self.folder / "shots"
         shots.mkdir(exist_ok=True)
         command = [str(self.program), mode]
@@ -88,6 +89,7 @@ class Case:
                 command += ["--images", str(folder)]
         else:
             command += [str(shots), script]
+        command += list(extra)
         env = dict(os.environ)
         env.update(environment or {})
         result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=900)
@@ -250,6 +252,43 @@ def main():
     make_image(case.card / "halo.iso", "--fake")
     result = case.run("wait:150,shot:choices,press:cross", environment={"SETUP_TEST_CIRCLE_CONFIRMS": "1"})
     check(result.get("result") == "quit", "circle confirms: cross is back")
+    case.finish()
+
+    # GAME FOLDER: an SD2Vita with game files, no imc0:; the bar starts on the
+    # choice (automatic), a card that is not mounted cannot be chosen, uma0:
+    # can, and the screen says what follows
+    case = Case(program, work, shots, "folder")
+    result = case.run("wait:150,shot:auto,press:down,press:down,press:down,wait:100,shot:not-there,press:cross,wait:100,"
+                      "press:up,wait:100,shot:uma0,press:cross,wait:150,shot:chosen,press:cross",
+                      mode="folder", extra=["0", "110", "010"], environment={"SETUP_TEST_FREE_MB": "58123"})
+    check(result.get("chosen") == "2", "game folder: imc0: not mounted cannot be chosen, uma0: chosen")
+    check("uma0: uma0:data/warthog-vita: Has game files  -  58,123 MB free" in case.log, "game folder: what a card has, and its room")
+    check("imc0: imc0:data/warthog-vita: Not found on this Vita" in case.log, "game folder: a card that is not there said so")
+    check("Warthog now looks for its game files in uma0:data/warthog-vita." in case.log, "game folder: what follows is said")
+    result = case.run("wait:150,shot:kept,press:circle", mode="folder", extra=["2", "110", "010"])
+    check(result.get("chosen") == "-1" and "left as it was" in case.log, "game folder: back leaves the choice")
+    result = case.run("wait:150,press:cross", mode="folder", extra=["2", "110", "010"])
+    check(result.get("chosen") == "-1", "game folder: the same card again changes nothing")
+    # (the choice names a card that is gone: the bar on automatic, which says the card in use)
+    result = case.run("wait:150,shot:gone,press:down,press:cross,wait:150,press:cross", mode="folder", extra=["2", "100", "100"])
+    check(result.get("chosen") == "1", "game folder: the chosen card gone, the memory card chosen")
+    check(case.written() == [], "game folder: nothing written by the screen")
+    case.finish()
+
+    # a Vita with another card: the maps screens offer GAME FOLDER, and too
+    # little space names the card the copy goes to
+    case = Case(program, work, shots, "other-card")
+    result = case.run("wait:150,shot:missing,press:square", extra=["--folder"])
+    check(result.get("result") == "folder" and "asked for the game folder's screen" in case.log,
+          "another card: MAPS NOT FOUND offers the game folder")
+    result = case.run("wait:150,press:square,wait:100,press:circle")
+    check(result.get("result") == "quit", "no other card: square does nothing")
+    make_image(case.card / "halo.iso", "--fake", "--fake-size", str(300 << 20))
+    result = case.run("wait:150,shot:choices,press:cross,wait:200,shot:no-space,press:cross,wait:150,press:square",
+                      environment={"SETUP_TEST_FREE_MB": "500"}, extra=["--card", "uma0:", "--folder"])
+    check(result.get("result") == "folder" and "on uma0:, and it has 500 MB free" in case.log,
+          "another card: too little space names the card, then the game folder")
+    check(case.written() == [], "another card: nothing written")
     case.finish()
 
     shutil.rmtree(work / "build")

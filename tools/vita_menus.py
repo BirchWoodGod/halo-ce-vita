@@ -46,8 +46,10 @@ replaces one, as on every platform.
   written for them.
 - Network Setup's own list ends with SWITCH GAME (CHOOSE A GAME,
   port/vita/setup/setup_pick.c), YOUR GAMES and COPY OLD SAVES, the first
-  start's screens again (port/vita/setup/setup_first.c): rows that act
-  (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS).
+  start's screens again (port/vita/setup/setup_first.c), and GAME FOLDER
+  (port/vita/setup/setup_folder.c: the maps on the memory card, an
+  SD2Vita's uma0: or imc0:): rows that act (the game's menu_functions.c,
+  HALO_CONSOLE_PORT_SCREENS).
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
   DELTA row for the consoles too: the game puts the row before QUIT when
   delta.menu_item is on, the Vita's default, as there is no Guide button,
@@ -122,6 +124,8 @@ VITA_SETUP_ROWS = [
                          "What is ready to play. Warthog starts again to show it.", None),
     port_settings.Action("COPY OLD SAVES:", "port_screen_saves", "port console screen",
                          "Copy profiles from older Halo apps. Warthog starts again.", None),
+    port_settings.Action("GAME FOLDER:", "port_screen_folder", "port console screen",
+                         "Which card holds your maps. Warthog starts again.", None),
 ]
 # help texts that name what a TV console has
 HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}

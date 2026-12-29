@@ -5,8 +5,9 @@ The first start's flow and screens (port/vita/setup) on Linux, for
 tools/vita_setup_test.py: the same code the Vita runs, its pictures written
 to PNG files and its buttons pressed from a script.
 
-	setup_test maps DATA SHOTS SCRIPT [--maps FOLDER LABEL]... [--images FOLDER]...
+	setup_test maps DATA SHOTS SCRIPT [--maps FOLDER LABEL]... [--images FOLDER]... [--card DEVICE] [--folder]
 	setup_test update SHOTS SCRIPT
+	setup_test folder SHOTS SCRIPT CHOICE PRESENT FILES
 	setup_test games DATA SHOTS SCRIPT [--halo-maps FOLDER] [--versions A,B,C,D,E,F] [--wifi ADDRESS] [--timeout MS]
 	                 [--pick GAMES] [--first GAME]
 	setup_test saves DATA SHOTS SCRIPT [--asked] [--timeout MS] [--free BYTES] SOURCE=APP...
@@ -20,8 +21,15 @@ The script is steps separated by commas:
 	waitpartial:MB      until DATA/maps.partial holds MB megabytes
 
 SETUP_TEST_FREE_MB stands for the card's free space. The result is printed
-("result own", "result elsewhere FOLDER", "result quit"), and the log to
-standard error.
+("result own", "result elsewhere FOLDER", "result quit", "result folder"), and
+the log to standard error. --card is the card the data folder is on when it
+is not the memory card ("uma0:"); --folder, a Vita with another card: the
+screens offer GAME FOLDER.
+
+folder shows GAME FOLDER: CHOICE the player's choice now (0 automatic, 1
+ux0:, 2 uma0:, 3 imc0:), PRESENT and FILES three digits each, 0 or 1, for
+ux0:, uma0: and imc0: (mounted; has game files). "chosen N" is the row
+chosen, -1 when it was left as it was.
 
 games shows YOUR GAMES over DATA (its vitamaps and maps_halo* folders):
 --versions are the build's six maker versions (setup_games.h; without them
@@ -324,7 +332,8 @@ int main(int argc, char **argv)
 	struct setup_places places;
 	char root[600] = "";
 	char choice[700];
-	int maps_count = 0, image_count = 0, index, result;
+	const char *card = NULL;
+	int maps_count = 0, image_count = 0, folder_offered = 0, index, result;
 
 	memset(&system, 0, sizeof(system));
 	system.present = present;
@@ -353,6 +362,33 @@ int main(int argc, char **argv)
 		setup_notice(&system, "The update failed, and the game goes on as it was:",
 			"The download was cut short (the test's own failure).");
 		buttons();
+		setup_release();
+		return 0;
+	}
+	if (argc >= 7 && !strcmp(argv[1], "folder"))
+	{
+		static const char *const devices[SETUP_FOLDER_ROWS] = { NULL, "ux0:", "uma0:", "imc0:" };
+		static const char *const folders[SETUP_FOLDER_ROWS] = { NULL, "ux0:data/warthog-vita", "uma0:data/warthog-vita",
+			"imc0:data/warthog-vita" };
+		struct setup_folder folder;
+
+		test.shots = argv[2];
+		script_read(argv[3]);
+		memset(&folder, 0, sizeof(folder));
+		folder.choice = atoi(argv[4]);
+		if (strlen(argv[5]) != 3 || strlen(argv[6]) != 3)
+			return 2;
+		for (index = SETUP_FOLDER_UX0; index < SETUP_FOLDER_ROWS; index++)
+		{
+			folder.cards[index].device = devices[index];
+			folder.cards[index].folder = folders[index];
+			folder.cards[index].present = argv[5][index - 1] == '1';
+			folder.cards[index].has_files = argv[6][index - 1] == '1';
+		}
+		printf("chosen %d\n", setup_game_folder(&system, &folder));
+		while (test.step < test.count && !strncmp(test.steps[test.step], "shot:", 5))
+			buttons();
+		printf("steps %d of %d\n", test.step, test.count);
 		setup_release();
 		return 0;
 	}
@@ -460,8 +496,10 @@ int main(int argc, char **argv)
 	}
 	if (argc < 5 || strcmp(argv[1], "maps"))
 	{
-		fprintf(stderr, "usage: setup_test maps DATA SHOTS SCRIPT [--maps FOLDER LABEL]... [--images FOLDER]...\n"
-			"       setup_test update SHOTS SCRIPT\n");
+		fprintf(stderr, "usage: setup_test maps DATA SHOTS SCRIPT [--maps FOLDER LABEL]... [--images FOLDER]... [--card DEVICE] "
+			"[--folder]\n"
+			"       setup_test update SHOTS SCRIPT\n"
+			"       setup_test folder SHOTS SCRIPT CHOICE PRESENT FILES\n");
 		return 2;
 	}
 	test.data = argv[2];
@@ -476,11 +514,17 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[index], "--images") && index + 1 < argc && image_count < 16)
 			images[image_count++] = argv[++index];
+		else if (!strcmp(argv[index], "--card") && index + 1 < argc)
+			card = argv[++index];
+		else if (!strcmp(argv[index], "--folder"))
+			folder_offered = 1;
 		else
 			return 2;
 	}
 	snprintf(choice, sizeof(choice), "%s/maps_source.txt", test.data);
 	memset(&places, 0, sizeof(places));
+	places.card = card;
+	places.folder_offered = folder_offered;
 	places.data_folder = test.data;
 	places.maps_folders = maps;
 	places.maps_folder_count = maps_count / 2;
@@ -496,8 +540,8 @@ int main(int argc, char **argv)
 		else
 			test.step++;
 	}
-	printf("result %s%s%s\n", result == SETUP_MAPS_OWN ? "own" : result == SETUP_MAPS_ELSEWHERE ? "elsewhere" : "quit",
-		root[0] ? " " : "", root);
+	printf("result %s%s%s\n", result == SETUP_MAPS_OWN ? "own" : result == SETUP_MAPS_ELSEWHERE ? "elsewhere" :
+		result == SETUP_MAPS_FOLDER ? "folder" : "quit", root[0] ? " " : "", root);
 	printf("steps %d of %d\n", test.step, test.count);
 	setup_release();
 	free(test.last);
