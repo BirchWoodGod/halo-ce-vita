@@ -28,9 +28,9 @@ the lobby on, for the machines still in it.
 
 #include "h3_appearance.h"
 #include "h3_armor.h"
-#include "appearance_sync.h"
+#include "../appearance_sync.h"
 #include "h2_emblem_protocol.h"
-#include "title_profile.h"
+#include "../title_profile.h"
 #include "player_models.h"
 #include "network_distributed.h"
 #include "network_wire.h"

@@ -143,11 +143,15 @@ does; new members may be added and readers skip what they don't know.
 
 Each title's look is kept on the Delta profile, so it comes back on any
 device the profile signs in on (delta_services/delta_appearance.c, and
-game/halo2/appearance_sync.c for Halo 2 and Halo 3).
+game/appearance_sync.c: Halo 1's color in every build, Halo 2 and Halo 3
+with the Halo 2 mode).
 
 - **On the device** it stays where it is: the profile's `titles.txt`
   (Halo 2's `appearance`, Halo 3's `model`, `armor`, `colors` and
-  `emblem`), plus `synced <serial>` and `edited 1` per title.
+  `emblem`), plus `synced <serial>` and `edited 1` per title. Halo 1's
+  `color` is the profile's own armor color (an index, 0-17); `titles.txt`
+  keeps the one last seen, so a color picked in Halo 1's screens counts as
+  an edit. A random color isn't a look and doesn't go up.
 - **On the site** one look per profile and title, with a serial:
   `POST /v1/game/appearance` with the copy's key or device token. `{}`
   reads every title's `{"title", "serial", "look"}`; `{"title",
@@ -159,7 +163,7 @@ game/halo2/appearance_sync.c for Halo 2 and Halo 3).
   play off: nothing is sent, and the edits wait.
 - Looks are public, like a gamercard (`/v1/profiles/<id>`'s `looks`).
 - Nothing changes on any wire: in a match the host still decides, and
-  Halo 1's requests are as they were.
+  Halo 1's Legacy wire and its other requests are as they were.
 
 ## Game files
 

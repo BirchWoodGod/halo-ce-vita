@@ -326,6 +326,7 @@ port/linux/game/ai_nav.c                                            gameplay    
 port/linux/game/ambient_emitter_lighting.c                          render            port-game
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
+port/linux/game/appearance_sync.c                                   delta             port-game
 port/linux/game/audio_probe.c                                       debug-tools       port-game
 port/linux/game/authored_emitter_lighting.c                         render            port-game
 port/linux/game/browser_screen.c                                    online-core       port-game
@@ -350,7 +351,6 @@ port/linux/game/game_list_claims.c                                  online-core 
 port/linux/game/game_stats.c                                        services          port-game
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/appearance_sync.c                             modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/fsb_celt.c                                    modes/halo2       halo2-celt
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
@@ -557,7 +557,6 @@ port/linux/game/halo2/h3_ai_round2.c                                modes/halo2 
 port/linux/game/halo2/h3_foliage.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sound1.c                                   modes/halo2       halo2
 port/linux/game/halo2/hud1_zoom.c                                   modes/halo2       halo2
-port/linux/game/halo2/title_profile.c                               modes/halo2       halo2
 
 # port/linux/game/halo3
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
@@ -623,6 +622,7 @@ port/linux/game/spv3_mode.c                                         modes/spv3  
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
 port/linux/game/team_change.c                                       online-core       port-game
+port/linux/game/title_profile.c                                     delta             port-game
 port/linux/game/titles.c                                            online-core       port-game
 port/linux/game/view_dark.c                                         render            port-game
 port/linux/game/voice_game.c                                        delta             port-game

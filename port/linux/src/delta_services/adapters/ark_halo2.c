@@ -31,7 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../delta_titles.h"
 #include "delta_adapters.h"
 #include "ark_menu.h"
-#include "../../../game/halo2/title_profile.h"
+#include "../../../game/title_profile.h"
 #include "../../port_config.h"
 #include "network_service.h"
 

@@ -62,7 +62,7 @@ interface font.
 #include "h3_appearance.h"
 #include "h3_cache.h"
 #include "player_models.h"
-#include "title_profile.h"
+#include "../title_profile.h"
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
 #include "saved games/saved_game_files.h"
