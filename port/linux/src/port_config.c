@@ -3006,7 +3006,9 @@ static const struct config_setting config_settings[] =
 		"writes each tick's player actions to the file. \"replay:<file>\" plays\n"
 		"them back in place of the controllers. Leave it empty for none." },
 	{ "debug.replay_camera", _config_boolean, "false", "HALO_REPLAY_CAMERA", _environment_value, _platform_all,
-		"Follow each local player's recorded aim in first-person and following cameras during replay." },
+		"With debug.determinism replaying: the first-person and following\n"
+		"cameras look where each local player's recording aims, not where the\n"
+		"live controls do." },
 	{ "debug.determinism_hashes", _config_string, "\"\"", "HALO_DETERMINISM_HASHES", _environment_value,
 		_platform_all,
 		"With debug.determinism: a file that gets a line of hashes of the game's\n"
