@@ -667,17 +667,17 @@
       ]
     },
     {
-      "name": "Chupathingy Titles and Newtown",
-      "use": "The menus' titles: Newtown by Roger White (public domain), respaced as Chupathingy Titles.",
+      "name": "Chupathingy Titles and Halo Classic Title",
+      "use": "The menus' titles: Halo Classic Title by Aaron Summers (public domain, CC0 1.0), prepared for the menus as Chupathingy Titles.",
       "source": "port/assets/fonts",
       "copyright": [
-        "Copyright 2026 The OpenCE Project Authors, for its changes to Newtown's spacing",
-        "Newtown: copyright (c) Roger White, 1994, released by its author into the public domain"
+        "Copyright 2026 OpenRift and The Chupathingy Project Authors, for Chupathingy Titles' changes to Halo Classic Title",
+        "Halo Classic Title: by Aaron Summers, 2026, dedicated by its author to the public domain (CC0 1.0)"
       ],
-      "license": "SIL Open Font License 1.1 (Chupathingy Titles); public domain (Newtown)",
+      "license": "SIL Open Font License 1.1 (Chupathingy Titles); CC0 1.0 (Halo Classic Title)",
       "files": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
-        "port/assets/fonts/Newtown-LICENSE.txt"
+        "port/assets/fonts/Classic-Title-LICENSE.txt"
       ],
       "packages": [
         "game",
@@ -686,8 +686,8 @@
       "covers": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
         "port/assets/fonts/ChupathingyTitles-Regular.ttf",
-        "port/assets/fonts/Newtown-LICENSE.txt",
-        "port/assets/fonts/Newtown-Regular.ttf"
+        "port/assets/fonts/Classic-Title-LICENSE.txt",
+        "port/assets/fonts/classic_title.ttf"
       ]
     },
     {
