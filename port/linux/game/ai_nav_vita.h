@@ -83,6 +83,14 @@ static void *nav_vita_realloc(void *memory, size_t size)
 #define malloc(size) nav_vita_malloc(size)
 #define free(memory) nav_vita_free(memory)
 #define realloc(memory, size) nav_vita_realloc(memory, size)
+
+/* the bots' path search thread asks for the fourth core (the app's Fourth
+core helpers at All async; Off, its default, leaves the thread on cores 0-2),
+as Halo CE Vita 1.1.3's did */
+int vita_host_fourth_core_join(const char *role, int level);
+#define NAV_VITA_HELPER_THREAD() ((void)vita_host_fourth_core_join("bot paths", 2))
+#else
+#define NAV_VITA_HELPER_THREAD() ((void)0)
 #endif
 
 #endif

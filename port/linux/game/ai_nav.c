@@ -2480,7 +2480,7 @@ static __thread boolean ai_nav_helper_thread_flag;
 
 void ai_nav_helper_thread(void)
 {
-	ai_nav_helper_thread_flag = TRUE;
+	ai_nav_helper_thread_flag = TRUE; NAV_VITA_HELPER_THREAD();
 }
 
 static boolean ai_nav_actor_surface_added(struct structure_bsp const *structure, long surface_index)
