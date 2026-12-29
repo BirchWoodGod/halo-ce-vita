@@ -95,25 +95,33 @@ Warthog about each (`console_level_refused`):
 Each game needs its own memory layout, fixed when a program is built, so the
 package holds a program for each: `eboot.bin` (Halo CE), `halo2.bin`
 (`--vita-halo2 --vita-halo2-device`) and `halo3.bin` (`--vita-halo2
---vita-halo3-device`). Build the two game programs first, then the package:
+--vita-halo3-device`). One configure builds the three and the package:
 
 ```sh
-configure.py --console-port port/vita ... --vita-halo2 --vita-halo2-device && ninja vita   # keep build/vita/eboot.bin as halo2.bin
-configure.py --console-port port/vita ... --vita-halo2 --vita-halo3-device && ninja vita   # ... as halo3.bin
-configure.py --console-port port/vita ... --vita-game-program halo2.bin=FILE --vita-game-program halo3.bin=FILE && ninja vita
+python3 tools/vita_package.py            # or:
+configure.py --console-port port/vita --release --vita-all-games && ninja vita
 ```
 
-The same title ID, data folder and `--vita-build-number` for all three.
+`--vita-all-games` builds the two game programs in `build/vita/halo2/` and
+`build/vita/halo3/` beside `eboot.bin`, with the same title ID, data folder,
+version and `--vita-build-number`, and puts them in `warthog.vpk`. (A program
+built somewhere else can still be given by name: `--vita-game-program
+halo2.bin=FILE`.) A program for Halo 2 or Halo 3 has the game's own way of
+hosting from its menus and none of a test build's switches, unless
+`--vita-test-runs` is given.
+
 CHOOSE A GAME runs in `eboot.bin`; for Halo 2 or Halo 3 it writes the game's
 word to `game_pick.txt` and starts that program in its place
 (`sceAppMgrLoadExec`), which takes the file, removes it and goes straight to
 the game. Leaving a game for the screen starts `eboot.bin` again.
 
-An update's list must name `halo2.bin` and `halo3.bin` beside `eboot.bin`
-(`tools/vita_update_sign.py make ... eboot.bin shaders.pak halo2.bin
-halo3.bin`): a program is only started from where the running one is, so an
-update that leaves them out shows Halo 2 and Halo 3 as not in the app until
-the next one.
+The three are one version, and an update holds all three
+(`tools/vita_update_sign.py make --package build/vita/package.json` lists
+`halo2.bin` and `halo3.bin` beside `eboot.bin`). A program is only started
+from where the running one is: a version that runs from an update's slot
+starts the slot's `halo2.bin`, `halo3.bin` and, to show a screen again, the
+slot's `eboot.bin`. An update that left a program out would show that game as
+not in the app until the next one.
 
 A program built alone with a game's layout (a test version: a dev build's
 `eboot.bin`) shows the screen itself, plays Halo CE and its own game, and

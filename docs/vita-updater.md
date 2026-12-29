@@ -121,7 +121,8 @@ The files of a release, as `tools/vita_update_sign.py make` writes them:
 | --- | --- |
 | `warthog-vita-update.json` | the list of the update's files |
 | `warthog-vita-update.json.sig` | the list's signature: 128 hex digits and a line feed |
-| `warthog-vita-b<build>-eboot.bin` | the program |
+| `warthog-vita-b<build>-eboot.bin` | the program (Halo: Combat Evolved, and the screens every start shows) |
+| `warthog-vita-b<build>-halo2.bin`, `-halo3.bin` | the other two games' programs |
 | `warthog-vita-b<build>-shaders.pak` | the shipped shader programs |
 | (`warthog.vpk`) | for a first install with VitaShell; the updater does not use it |
 
@@ -139,7 +140,9 @@ Files are downloaded from `<downloads>/<tag>/<asset>`.
   "tag": "vita-b13",
   "minimum_updater": 1,
   "files": [
-    {"name": "eboot.bin", "asset": "warthog-vita-b13-eboot.bin", "size": 14432403, "sha256": "<64 hex digits>"},
+    {"name": "eboot.bin", "asset": "warthog-vita-b13-eboot.bin", "size": 14495091, "sha256": "<64 hex digits>"},
+    {"name": "halo2.bin", "asset": "warthog-vita-b13-halo2.bin", "size": 18996185, "sha256": "<64 hex digits>"},
+    {"name": "halo3.bin", "asset": "warthog-vita-b13-halo3.bin", "size": 18995759, "sha256": "<64 hex digits>"},
     {"name": "shaders.pak", "asset": "warthog-vita-b13-shaders.pak", "size": 1038248, "sha256": "<64 hex digits>"}
   ]
 }
@@ -149,8 +152,9 @@ Files are downloaded from `<downloads>/<tag>/<asset>`.
 - `channel`: `stable`, `beta` or `nightly`, as the release's tag says.
 - `build`: the order of versions. An update is a list whose build is higher
   than the running program's (`configure.py --vita-build-number`). **It must be
-  the number the eboot.bin was built with**; a program that says another
-  number never passes its trial and is put back.
+  the number every program in the list was built with** (`--vita-all-games`
+  gives the three the same one); a program that says another number does not
+  find itself in the slot, never passes its trial and is put back.
 - `version`: what the player is shown.
 - `tag`: the release the files are on.
 - `minimum_updater`: the lowest updater version that may install this (now
@@ -160,9 +164,11 @@ Files are downloaded from `<downloads>/<tag>/<asset>`.
   writes. See "Saves" below.
 - `files`: each file's name in the app, its asset, its size and its SHA-256.
   A name is letters, digits, `.`, `_` and `-`, with no folder. `eboot.bin` must
-  be there. Other files are the app's own data files that the program reads by
-  name (`shaders.pak`); a file a list leaves out is read from the installed
-  app.
+  be there. The others are the other games' programs (`halo2.bin`,
+  `halo3.bin`) and the app's own data files that a program reads by name
+  (`shaders.pak`). A data file a list leaves out is read from the installed
+  app; a program it leaves out is not started at all (CHOOSE A GAME shows
+  that game as not in the app), since the installed one is another version.
 
 Unknown keys are passed over, so a later list can add to this.
 
@@ -208,18 +214,24 @@ again.
 
 ### Signing a release
 
-1. Build with the next build number:
-   `configure.py --console-port port/vita --release --vita-build-number 13`,
-   then `ninja vita`.
-2. Make the assets:
+1. Build the three programs and the package with the next build number:
+   `python3 tools/vita_package.py --build-number 13 --unsafe` (which is
+   `configure.py --console-port port/vita --release --vita-all-games
+   --vita-unsafe --vita-build-number 13`, `ninja vita` and the VPK check).
+   `--unsafe` is what lets the app keep an update in its own folder ("What a
+   Vita app can replace of itself", below); a build without it is installed
+   and updated with VitaShell alone.
+2. Make the assets, from the build's own description of itself
+   (`build/vita/package.json`: the title ID, the build number, the version,
+   the save format and the files, written when the build is configured, so
+   none of them is typed a second time):
 
    ```sh
    python3 tools/vita_update_sign.py make --key ~/keys/warthog-vita-release.pem \
-       --out release-b13 --app WRTV00001 --build 13 --version "0.9.3 (build 13)" \
-       --channel stable \
-       build/vita/eboot.bin build/vita/app0/shaders.pak
+       --out release-b13 --package build/vita/package.json --channel stable
    ```
 
+   (`tools/vita_package.py --key KEY --out DIR` does steps 1 to 3 in one.)
    It names the tag: `vita-b13`. With `--channel beta` or `--channel nightly`
    the tag is `vita-b13-beta` or `vita-b13-nightly`, and the release is
    published as a prerelease.
@@ -241,8 +253,9 @@ from a clean checkout with the public VitaSDK and no game files:
 - by hand, on any branch, with a build number and a channel
   (`gh workflow run vita.yml --ref <branch> -f release_build=13 -f release_channel=beta`).
 
-Its `release-files` job builds `--release --vita-unsafe --vita-build-number N`,
-runs `tools/vita_vpk_check.py` on the VPK (below), makes and verifies the
+Its `release-files` job builds the three programs with
+`tools/vita_package.py --unsafe --build-number N`, which runs
+`tools/vita_vpk_check.py` on the VPK (below), then makes and verifies the
 assets, and uploads them with `warthog.vpk` and a list of their SHA-256 sums
 as the run's `warthog-vita-release-files` artifact. **It publishes nothing**:
 it has read access alone, creates no release and no tag, and step 4 stays a
@@ -260,10 +273,14 @@ every way but the signature, which no app accepts. A run on a fork, which has
 no secrets, is always that.
 
 `tools/vita_vpk_check.py warthog.vpk` lists every file of a VPK with its size
-and SHA-256 and fails unless they are exactly the program, `sce_sys/param.sfo`
-and the files the repository keeps under `port/vita/sce_sys` and
-`port/vita/app0`: no map, made level, sound, disc image or system module
-(`libshacccg.suprx` above all), by name or by how a file starts. Every build
+and SHA-256 and fails unless they are exactly the app's programs
+(`eboot.bin`, `halo2.bin`, `halo3.bin`), `sce_sys/param.sfo` and the files the
+repository keeps under `port/vita/sce_sys` and `port/vita/app0`: no map, made
+level, sound, disc image or system module (`libshacccg.suprx` above all), by
+name or by how a file starts. A program must be a homebrew program as VitaSDK
+makes one (a self-signed application for the Vita's processor with nothing
+encrypted, made with the same rights as `eboot.bin`), and with `--package
+build/vita/package.json` it must be, byte for byte, the one the build made. Every build
 of the workflow runs it before anything is uploaded.
 
 ## On the card
@@ -285,10 +302,11 @@ only place the system starts a program from):
 
 | Path | What |
 | --- | --- |
-| `a/`, `b/` | the two slots: an update's files; `<name>.part` while one downloads |
+| `a/`, `b/` | the two slots: an update's files (the three programs and `shaders.pak`); `<name>.part` while one downloads |
 
-The installed app's own files (`eboot.bin`, `shaders.pak`, `sce_sys/`) are
-never written. Neither is anything else: the core builds every path from one
+The installed app's own files (the three programs, `shaders.pak`, `sce_sys/`)
+are never written. They are read: by name alone, through `app0:`, when an
+update's file may be the same as the installed one (below). Neither is anything else: the core builds every path from one
 of the two folders, a slot's letter and a name with no folder in it
 (`update_path`), and the Vita's file functions refuse any path outside the two
 folders a second time (`inside`). The maps, the made levels (`vitamaps`) and
@@ -298,6 +316,32 @@ Deleting both `update` folders puts the app back to what the VPK installed. A
 VPK installed with VitaShell replaces the app's folder, the slot folder with
 it; the journal then names files that are gone, and the installed program
 simply goes on.
+
+## Size, and files that did not change
+
+An update is the three programs and `shaders.pak`: about 53 MB. Before a
+download the card's free space is checked against what is still missing and
+4 MB more, and a download that stops goes on from where it stopped, file by
+file (`Range`); a file already whole in the slot is not asked for again.
+
+A file of the update that the card already has is copied, not downloaded:
+
+- from the other slot (the version that runs, or the one before), when the
+  journal says that slot holds a file of that name, size and SHA-256;
+- else from the installed app, when its file of that name has that size.
+
+The copy is hashed as it is written and kept only if it matches the list's
+SHA-256, exactly as a download is; one that does not match is dropped and the
+file is downloaded. So a slot always holds every file of its version, checked,
+and going back to it needs nothing from anywhere else.
+
+**What this saves today: `shaders.pak` (1 MB), when it did not change.** Each
+program has the build number compiled in (it is how a program knows it is the
+slot's), so the three programs differ in every release even when their code
+did not change, and all three are downloaded. Making an unchanged program's
+bytes the same from one build to the next (the build number kept beside the
+program, not in it) is the step that would make a Halo 3-only release a
+19 MB download; it is not built.
 
 ## Saves
 
@@ -348,9 +392,17 @@ the journal (`vita_update_boot`):
 3. Otherwise this program goes on.
 
 The slot's program reads the same journal, sees it is the one that starts, and
-goes on. It reads its own files (`shaders.pak`) from its slot.
+goes on. It reads its own files (`shaders.pak`) from its slot, and starts the
+other games' programs from its slot (`halo2.bin`, `halo3.bin`: CHOOSE A
+GAME), each of which finds itself in the slot the same way. When a game's
+menus ask for a screen of the start again (SWITCH GAME, YOUR GAMES), the
+program started is this version's own `eboot.bin`, the slot's: not the
+installed one, which would count one more start of a version on trial.
 
-A version on trial is kept once it has drawn 300 frames (`vita_update_boot_ok`).
+A version on trial is kept once one of its programs has drawn 300 frames
+(`vita_update_boot_ok`). The three programs are one version: they are
+downloaded, checked, started, kept and put back together. A slot with one
+program missing, or one that fails its SHA-256, is never the one that starts.
 Each start on trial is counted first. After two starts in a row that never got
 that far, the installed program marks the build as bad, goes back to the slot
 before (or to itself), and tells the player. A bad build is remembered and not
