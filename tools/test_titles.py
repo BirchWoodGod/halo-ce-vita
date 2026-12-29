@@ -427,11 +427,11 @@ def test_listing_says_the_files():
         assert line in header
     tags = source[source.index("const char *browser_files_tag("):source.index("static void announce(")]
     assert 'return "MCC";' in tags and 'return "Xbox";' in tags and 'return "360";' in tags
-    assert "DELTA_CONTENT_OTHER_FILES" in tags
+    # (the lists show the set as a tag alone; the join's own check says when it can't be joined)
     stubs = (ROOT / "port/linux/game/halo2/h2_port_stubs.c").read_text(encoding="utf-8")
-    assert "browser_files_differ(game, TITLE_HALO2, entry->rules" in stubs
+    assert "browser_files_tag(game->files)" in stubs
     basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
-    assert "browser_files_differ(&games[k], TITLE_HALO3" in basic
+    assert "browser_files_tag(games[k].files)" in basic
 
 
 def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():

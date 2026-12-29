@@ -980,6 +980,14 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 				p->slide[3] = h3_cache_readf(cache, at + 0x28);
 			}
 			p->flying_torque_scale = h3_cache_readf(cache, at + 0x34);
+			/* (the whole block as it is, for Halo 3's own fighter, h2_vehicle_physics.c h3vp_fighter) */
+			{
+				int f;
+
+				for (f = 0; f < (int)NUMBEROF(p->h3_fighter); f++)
+					p->h3_fighter[f] = h3_cache_readf(cache, at + 4 * (unsigned long)f);
+				p->has_h3_fighter = 1;
+			}
 			memcpy(v->slide, p->slide, sizeof(v->slide));
 			{
 				char line[512];

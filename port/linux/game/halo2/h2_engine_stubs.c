@@ -340,13 +340,6 @@ void halo_custom_edition_memory_free(void *address)
 	(void)address;
 }
 
-/* (port/linux/src/fsb_celt.c) */
-size_t fsb_celt_decoder_bytes(int channels)
-{
-	(void)channels;
-	return 0;
-}
-
 /* (emblem_net_player: h2_emblem_net.c) */
 
 /* (port/linux/game/custom_edition_geometry.c) */
@@ -657,25 +650,6 @@ long game_engine_in_game_ranking(long *player_indices, long *places, boolean *ti
 	(void)places;
 	(void)tied;
 	(void)maximum;
-	return 0;
-}
-
-/* (port/linux/src/fsb_celt.c) */
-int fsb_celt_decoder_start(void *memory, size_t bytes, int channels)
-{
-	(void)memory;
-	(void)bytes;
-	(void)channels;
-	return 0;
-}
-
-/* (port/linux/src/fsb_celt.c) */
-int fsb_celt_decode(void *decoder, uint8_t const *payload, uint32_t payload_bytes, int16_t *pcm)
-{
-	(void)decoder;
-	(void)payload;
-	(void)payload_bytes;
-	(void)pcm;
 	return 0;
 }
 

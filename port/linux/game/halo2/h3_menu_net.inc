@@ -77,11 +77,6 @@ struct h3o_online
 	boolean closed;
 	/* (it has a password: joined once the password line's opens its invite) */
 	boolean locked;
-	/* (its files when not this copy's: the line saying so; or, with those files here too under their own pick, that
-	pick and its line - browser.h's browser_files_differ, browser_files_switch) */
-	char files_differ[200];
-	char files_pick[16];
-	char files_switch[48];
 };
 
 static struct
@@ -513,7 +508,7 @@ static void h3o_online_fill(void)
 	{
 		struct h3_net_listed *row = &h3o.listed[h3o.listed_count];
 		struct h3o_online *online = &h3o.online[h3o.listed_count];
-		char const *file = strrchr(games[k].map, '\\'), *pick;
+		char const *file = strrchr(games[k].map, '\\');
 		long c;
 
 		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]) ||
@@ -538,11 +533,10 @@ static void h3o_online_fill(void)
 		row->maximum = (short)(games[k].maximum_players > 16 ? 16 : games[k].maximum_players);
 		online->closed = games[k].joins_locked;
 		online->locked = games[k].locked;
-		browser_files_differ(&games[k], TITLE_HALO3, online->files_differ, (int)sizeof(online->files_differ));
-		pick = browser_files_switch(&games[k], TITLE_HALO3, online->files_switch, (int)sizeof(online->files_switch));
-		snprintf(online->files_pick, sizeof(online->files_pick), "%s", pick ? pick : "");
 		row->open = !online->closed;
-		row->compatible = !online->files_differ[0];
+		/* (on either set of Halo 3's files: joined with this copy's own, the join's own check saying when they
+		can't be) */
+		row->compatible = TRUE;
 		h3o.listed_count++;
 	}
 #else
@@ -554,19 +548,8 @@ static void h3o_online_fill(void)
 /* a row's game joined by its invite - the row's own, or the one its password opened */
 static boolean h3o_online_join_invite(short row, char const *invite)
 {
-	struct h3o_online const *online = &h3o.online[row];
 	boolean halo2_mode_join_invite(char const *link, int open);
 
-	/* (on the other set of Halo 3's files, which this copy has too: started again in that set's pick, which joins it) */
-	if (online->files_pick[0])
-	{
-		platform_log("h3 menu: xbox live: joining the listed game \"%s\" with the %s pick", h3o.listed[row].leader, online->files_pick);
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_switch);
-		if (halo2_mode_switch_to_files(online->files_pick, invite, 0))
-			return TRUE;
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
-		return FALSE;
-	}
 	platform_log("h3 menu: xbox live: joining the listed game \"%s\"", h3o.listed[row].leader);
 	if (!halo2_mode_join_invite(invite, 0))
 	{
@@ -620,11 +603,6 @@ static boolean h3o_online_join(short row)
 	if (online->closed)
 	{
 		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game takes no new players now.");
-		return FALSE;
-	}
-	if (online->files_differ[0])
-	{
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_differ);
 		return FALSE;
 	}
 	if (online->locked)
@@ -689,7 +667,6 @@ static void h3o_online_description(short focus, wchar_t *out, long size)
 		struct h3o_online const *online = &h3o.online[focus];
 		char password[3 * H3_NET_PASSWORD_LENGTH + 96];
 		char const *line = h3o.live_note[0] && (h3o.live_note_row == NONE || h3o.live_note_row == focus) ? h3o.live_note : online->closed ? "That game takes no new players now." :
-			online->files_differ[0] ? online->files_differ : online->files_switch[0] ? online->files_switch :
 			online->locked ? "This game has a password." : "";
 
 		/* (its password being typed: the line, and how - or that the last one was wrong) */
