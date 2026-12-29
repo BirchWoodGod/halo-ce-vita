@@ -2058,15 +2058,20 @@ static boolean h3_ai_nav_learn_on(void)
 	return !(setting && !atoi(setting));
 }
 
+boolean h3_ai_instance_object(long definition_index)
+{
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+
+	return name && !strncmp(name, "h3\\instances\\", 13);
+}
+
 boolean h3_ai_nav_object_tested(long definition_index)
 {
 	char const *setting = getenv("HALO_H3_NAV_OBJECTS");
-	char const *name;
 
-	if (!h3_ai_nav_learn_on() || (setting && atof(setting) == 0.0) || definition_index == NONE)
+	if (!h3_ai_nav_learn_on() || (setting && atof(setting) == 0.0))
 		return FALSE;
-	name = tag_get_name(definition_index);
-	return name && !strncmp(name, "h3\\instances\\", 13);
+	return h3_ai_instance_object(definition_index);
 }
 
 boolean h3_ai_nav_learn_full_stops(void)

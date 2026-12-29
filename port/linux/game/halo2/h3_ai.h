@@ -94,6 +94,9 @@ the learnt list (32) in the first minute, after which every failure learnt "some
 kept, and the bot walked with no path. FALSE elsewhere, with HALO_H3_NAV_OBJECTS=0 (not tested), and
 with HALO_H3_NAV_LEARN=0 (the older rule: learnt as any scenery) */
 boolean h3_ai_nav_object_tested(long definition_index);
+/* whether the object's kind is a piece of a Halo 3 level's instanced geometry placed as an object ("h3\\instances\\...":
+scenery or, past the scenery's kinds, a machine): part of the level, which never moves, opens or is used */
+boolean h3_ai_instance_object(long definition_index);
 /* whether mpbots.c's learnt list, full, stops learning (the path then taken without the
 avoidance, as when nothing new is learnt) rather than counting what it can't keep, and whether that path
 is the search's own steps (the surfaces' entry points, four at a time) rather than the smoothing's
