@@ -3826,7 +3826,7 @@ boolean unit_should_autopick_weapon(
 	{
 		result = FALSE;
 	}
-	HALO2({ extern boolean h3_level_direct_loaded(void); if (h3_level_direct_loaded() && TEST_FLAG(weapon_definition->weapon.flags, _weapon_doesnt_count_toward_maximum_bit)) result = FALSE; /* port: a Halo 3 level's support weapon (a turret, the missile pod, the flamethrower) is taken with the action button alone, never by walking over it */ })
+	HALO2({ extern boolean h3_support_weapon_definition(long definition_index); if (h3_support_weapon_definition(weapon->definition_index)) result = FALSE; /* port: a Halo 3 level's support weapon (a turret, the missile pod, the flamethrower; not the game's objectives) is taken with the action button alone, never by walking over it (h3_auto_turret.c) */ })
 
 	return result;
 }
@@ -4486,7 +4486,7 @@ static void player_examine_nearby_item(
 		else if (!current_weapon_does_not_count &&
 			unit_approve_weapon_swap(player->unit_index, weapon_item_index))
 		{
-			HALO2({ extern boolean h3_level_direct_loaded(void); if (h3_level_direct_loaded() && TEST_FLAG(weapon_definition->weapon.flags, _weapon_doesnt_count_toward_maximum_bit)) { player_set_action_result(player_index, _player_action_result_add_weapon_to_inventory, weapon_item_index, NONE); return; } /* port: a Halo 3 level's support weapon is taken on top of the two weapons, not swapped for the one in hand */ })
+			HALO2({ extern boolean h3_support_weapon_definition(long definition_index); if (h3_support_weapon_definition(weapon->definition_index)) { player_set_action_result(player_index, _player_action_result_add_weapon_to_inventory, weapon_item_index, NONE); return; } /* port: a Halo 3 level's support weapon is taken on top of the two weapons, not swapped for the one in hand (h3_auto_turret.c) */ })
 			current_weapon = weapon_try_and_get(current_weapon_index);
 			/* (port: with more than two slots, into an empty one while it
 			carries none of its kind) */
