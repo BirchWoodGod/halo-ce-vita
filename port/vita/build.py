@@ -207,6 +207,10 @@ CONSOLE_FEATURES = [
     # the port's own screens opened from the settings (host/vita_setup.c's
     # console_port_screen: YOUR GAMES, COPY OLD SAVES)
     "-DHALO_CONSOLE_PORT_SCREENS",
+    # the port's own bug report, a folder of logs on the card
+    # (host/vita_report.c): the Guide's SAVE REPORT row where SEND MY LOGS
+    # is on the desktops, whose upload the consoles' HTTPS client can't make
+    "-DHALO_CONSOLE_PORT_REPORT",
     # the port's own CHOOSE A GAME (setup/setup_pick.c, host/vita_setup.c):
     # the game's menus ask for it where the desktop's ask for the setup
     # screen, and ask the port which of the card's levels can be started

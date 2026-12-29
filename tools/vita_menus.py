@@ -47,7 +47,9 @@ replaces one, as on every platform.
 - Network Setup's own list ends with SWITCH GAME (CHOOSE A GAME,
   port/vita/setup/setup_pick.c), YOUR GAMES and COPY OLD SAVES, the first
   start's screens again (port/vita/setup/setup_first.c): rows that act
-  (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS).
+  (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS). SAVE REPORT, the
+  last, writes a folder of logs for a bug report (port/vita/host/
+  vita_report.c), as the Guide's row of that name does.
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
   DELTA row for the consoles too: the game puts the row before QUIT when
   delta.menu_item is on, the Vita's default, as there is no Guide button,
@@ -122,6 +124,10 @@ VITA_SETUP_ROWS = [
                          "What is ready to play. Warthog starts again to show it.", None),
     port_settings.Action("COPY OLD SAVES:", "port_screen_saves", "port console screen",
                          "Copy profiles from older Halo apps. Warthog starts again.", None),
+    # (no screen: port/vita/host/vita_report.c writes the folder, and the
+    # Guide's toast says where it is)
+    port_settings.Action("SAVE REPORT:", "port_screen_report", "port console screen",
+                         "Write the logs to a folder on the memory card,\nto send with a bug report.", None),
 ]
 # help texts that name what a TV console has
 HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}

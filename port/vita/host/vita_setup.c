@@ -23,6 +23,8 @@ the game's renderer starts.
 	                             COPY OLD SAVES rows
 	                             (HALO_CONSOLE_PORT_SCREENS): the game
 	                             started again, into that screen
+	                             (and SAVE REPORT, which starts
+	                             nothing again: host/vita_report.c)
 	launcher_restart_to_setup,
 	console_game_picker_offered,
 	console_level_refused, console_level_without_map,
@@ -90,6 +92,7 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 #include "setup_screens.h"
 #include "setup_words.h"
 #include "vita_host.h"
+#include "vita_report.h"
 #include "vita_update.h"
 #include "vita_version.h"
 
@@ -781,6 +784,14 @@ int console_port_screen(const char *row)
 	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" :
 		strstr(row, "port_screen_pick") ? "pick" : NULL;
 	char line[200];
+
+	/* (SAVE REPORT: no screen and no new start; the report is written
+	beside the game and the Guide's toast says where - vita_report.c) */
+	if (strstr(row, "port_screen_report"))
+	{
+		vita_host_log("setup: the settings' row SAVE REPORT");
+		return console_port_report_start();
+	}
 
 	snprintf(line, sizeof(line), "setup: the settings' row %s: %s", row, word ? "starting again for its screen" :
 		"no screen of that name");

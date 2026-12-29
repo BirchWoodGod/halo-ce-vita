@@ -93,6 +93,12 @@ jobs:
           cc -Iport/vita/include port/vita/tests/vita_controls_test.c port/vita/host/vita_controls.c \
             -o "$RUNNER_TEMP/vita_controls_test"
           "$RUNNER_TEMP/vita_controls_test"
+      - name: Save report's files
+        run: |
+          mkdir "$RUNNER_TEMP/report-work"
+          cc -Iport/vita/include port/vita/tests/vita_report_test.c port/vita/host/vita_report_files.c \
+            -o "$RUNNER_TEMP/vita_report_test"
+          "$RUNNER_TEMP/vita_report_test" "$RUNNER_TEMP/report-work"
       - name: The VPK check
         run: python3 tools/vita_vpk_check.py --self-test
 
