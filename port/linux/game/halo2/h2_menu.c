@@ -1365,6 +1365,105 @@ static void h2_menu_video_additions(struct h2_menu_file_screen *screen)
 		screen->list_visible = (short)screen->item_count;
 }
 
+/* the pause's row of this project's, in the campaign's GAME PAUSED and a
+multiplayer game's GAME MENU: the first-person view's width
+(display.field_of_view), after the row that opens the settings - left and
+right step it, A too, and the view behind the menu follows at once.
+Halo 2 has none: its list is the rows of campaign_pause_screen_create in
+Kirk's Halo 2 decompilation (Continue, Revert, Restart, Controller Settings,
+Save and Quit), whose panel has the room for a sixth */
+#define H2_MENU_FIELD_OF_VIEW_ROW "ark_field_of_view"
+#define H2_MENU_FIELD_OF_VIEW_SETTING "display.field_of_view"
+/* (the widths the settings screens' FIELD OF VIEW offers, settings_rows.c) */
+static short const h2_menu_field_of_view_choices[] = { 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120 };
+
+static void h2_menu_field_of_view_addition(struct h2_menu_file_screen *screen)
+{
+	int config_setting_kind(char const *name);
+	long at, k;
+
+	if (screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS ||
+		config_setting_kind(H2_MENU_FIELD_OF_VIEW_SETTING) < 0)
+	{
+		return;
+	}
+	for (at = 0; at < screen->item_count && strcmp(screen->item_ids[at], "settings") &&
+		strcmp(screen->item_ids[at], "controller_settings"); at++)
+		;
+	at = at < screen->item_count ? at + 1 : screen->item_count;
+	for (k = screen->item_count; k > at; k--)
+	{
+		memcpy(screen->items[k], screen->items[k - 1], sizeof(screen->items[0]));
+		memcpy(screen->item_ids[k], screen->item_ids[k - 1], sizeof(screen->item_ids[0]));
+		memcpy(screen->descriptions[k], screen->descriptions[k - 1], sizeof(screen->descriptions[0]));
+	}
+	/* (its words with the setting's value: h2_menu_field_of_view_words) */
+	screen->items[at][0] = 0;
+	snprintf(screen->item_ids[at], sizeof(screen->item_ids[0]), "%s", H2_MENU_FIELD_OF_VIEW_ROW);
+	screen->descriptions[at][0] = 0;
+	screen->item_count++;
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+}
+
+/* the setting's degrees, as the row shows and steps them */
+static long h2_menu_field_of_view(void)
+{
+	double config_real(const char *name);
+	double degrees = config_real(H2_MENU_FIELD_OF_VIEW_SETTING);
+
+	/* (0: a build without the setting; past its range, what is drawn) */
+	return degrees > 0.0 ? (long)(PIN(degrees, 50.0, 120.0) + 0.5) : 70;
+}
+
+/* the row's words, "Field of View: 70", as the pause opens and at each step */
+static void h2_menu_field_of_view_words(struct h2_menu_file_screen *screen)
+{
+	long k;
+
+	for (k = 0; k < screen->item_count; k++)
+	{
+		if (!strcmp(screen->item_ids[k], H2_MENU_FIELD_OF_VIEW_ROW))
+		{
+			snprintf(screen->items[k], H2_MENU_WORDS, "%s: %ld", h2_menu_words(N_("Field of View")),
+				h2_menu_field_of_view());
+		}
+	}
+}
+
+/* a step of the row: to the next width up or down, at once and kept. A goes
+round from the widest to the narrowest, left and right stop there */
+static boolean h2_menu_field_of_view_step(struct h2_menu_file_screen *screen, int step, boolean round)
+{
+	int config_write(char const *name, char const *value);
+	long const count = (long)NUMBEROF(h2_menu_field_of_view_choices);
+	long degrees = h2_menu_field_of_view(), next, k;
+	boolean written;
+	char value[16];
+
+	/* (from a width typed into config.toml too: the next one past it) */
+	if (step > 0)
+	{
+		for (k = 0; k < count && h2_menu_field_of_view_choices[k] <= degrees; k++)
+			;
+		k = k < count ? k : round ? 0 : count - 1;
+	}
+	else
+	{
+		for (k = count - 1; k > 0 && h2_menu_field_of_view_choices[k] >= degrees; k--)
+			;
+	}
+	next = h2_menu_field_of_view_choices[k];
+	/* (left stops at the narrowest, below it too) */
+	if (next == degrees || (step < 0 && next > degrees))
+		return FALSE;
+	snprintf(value, sizeof(value), "%ld", next);
+	written = config_write(H2_MENU_FIELD_OF_VIEW_SETTING, value) != 0;
+	platform_log("h2 pause: field of view %s: %s", value, written ? "written" : "not written");
+	h2_menu_field_of_view_words(screen);
+	return written;
+}
+
 /* the Lighting row's value: display.lighting's word, or Custom */
 static char const *h2_menu_lighting_value(void)
 {
@@ -1603,6 +1702,8 @@ static void h2_menu_load(void)
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
 		h2_menu_video_additions(&f->screens[H2_MENU_SCREEN_VIDEO]);
+		h2_menu_field_of_view_addition(&f->screens[H2_MENU_SCREEN_MP_PAUSE]);
+		h2_menu_field_of_view_addition(&f->screens[H2_MENU_SCREEN_SP_PAUSE]);
 		h2_menu_hide_unavailable(f);
 		h2_menu_messages_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
 		h2_menu_online_games_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
@@ -6420,6 +6521,8 @@ static void h2_menu_pause_choose(short screen, char const *id)
 {
 	if (!strcmp(id, "continue"))
 		h2_menu_pause_close("continue");
+	else if (!strcmp(id, H2_MENU_FIELD_OF_VIEW_ROW))
+		h2_menu_field_of_view_step(&h2_menu.file->screens[screen], 1, TRUE);
 	else if ((!strcmp(id, "settings") || !strcmp(id, "controller_settings")) &&
 		h2_menu.file->screens[H2_MENU_SCREEN_CONTROLLER].item_count > 0)
 	{
@@ -9692,6 +9795,15 @@ made again as the Delta state comes) */
 			h2_menu_sound(_h2_menu_sound_cursor);
 		}
 	}
+	/* (the pause's Field of View: left and right step it) */
+	if ((screen == H2_MENU_SCREEN_SP_PAUSE || screen == H2_MENU_SCREEN_MP_PAUSE) && count > 0 &&
+		!strcmp(s->item_ids[*focus], H2_MENU_FIELD_OF_VIEW_ROW))
+	{
+		int step = h2_menu_pressed(_h2_menu_right, now) ? 1 : h2_menu_pressed(_h2_menu_left, now) ? -1 : 0;
+
+		if (step && h2_menu_field_of_view_step(&h2_menu.file->screens[screen], step, FALSE))
+			h2_menu_sound(_h2_menu_sound_cursor);
+	}
 	if (count > 0 && h2_menu_pressed(_h2_menu_up, now))
 	{
 		long next = *focus > 0 ? *focus - 1 : wraps ? count - 1 : 0;
@@ -10643,6 +10755,7 @@ boolean h2_menu_pause_open(void)
 		return FALSE;
 	if (screen == H2_MENU_SCREEN_MP_PAUSE)
 		h2_menu_pause_team_row();
+	h2_menu_field_of_view_words(&h2_menu.file->screens[screen]);
 	h2_menu.pause = TRUE;
 	h2_menu.leaving = FALSE;
 	h2_menu.depth = 1;
