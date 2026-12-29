@@ -3069,19 +3069,26 @@ static boolean h2_menu_console_campaign_ready(void)
 	return FALSE;
 }
 
-/* why the port refuses the item, said to the player; FALSE: it does not */
+/* why the port refuses the item, in its words; FALSE: it does not */
+static boolean h2_menu_console_refusal(short screen, char const *id, char *why, unsigned long why_size)
+{
+	why[0] = 0;
+	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "campaign") && !h2_menu_console_campaign_ready())
+	{
+		snprintf(why, why_size, "%s", console_campaign_missing_words());
+		return TRUE;
+	}
+	return (screen == H2_MENU_SCREEN_MAP_SELECT || screen == H2_MENU_SCREEN_LEVELS) &&
+		console_level_refused(2, id, why, why_size);
+}
+
+/* ... said to the player when the item is chosen (the screens show it for the focused row too: h2_menu_draw_screen) */
 static boolean h2_menu_console_refusal_said(short screen, char const *id)
 {
 	char why[160];
 
-	why[0] = 0;
-	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "campaign") && !h2_menu_console_campaign_ready())
-		snprintf(why, sizeof(why), "%s", console_campaign_missing_words());
-	else if ((screen != H2_MENU_SCREEN_MAP_SELECT && screen != H2_MENU_SCREEN_LEVELS) ||
-		!console_level_refused(2, id, why, sizeof(why)))
-	{
+	if (!h2_menu_console_refusal(screen, id, why, sizeof(why)))
 		return FALSE;
-	}
 	platform_log("h2 menu: %s: %s", id, why);
 #ifdef HALO_GUIDE
 	{
@@ -4008,7 +4015,17 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				h2_menu_draw_text(frame, &shown, named, 0.0f, 0.0f, 1.0f);
 			}
 			else if (focus >= 0 && focus < count)
+			{
+#ifdef HALO_CONSOLE_GAME_PICKER
+				/* (a level the console's port refuses: its reason where the level's description is) */
+				char why[160];
+
+				if (h2_menu_console_refusal(index, screen->item_ids[focus], why, sizeof(why)))
+					h2_menu_draw_text(frame, &shown, why, 0.0f, 0.0f, 1.0f);
+				else
+#endif
 				h2_menu_draw_text(frame, &shown, screen->descriptions[focus], 0.0f, 0.0f, 1.0f);
+			}
 		}
 		else if (!t->words[0] && (index == H2_MENU_SCREEN_KEYBOARD || index == H2_MENU_SCREEN_ERROR || index == H2_MENU_SCREEN_CONFIRM))
 		{
@@ -4531,6 +4548,16 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	}
 	if (index == H2_MENU_SCREEN_MAIN && h2_menu_motion_on && !h2_menu_motion_out)
 		h2_menu_game_files_note(bars, now);
+#ifdef HALO_CONSOLE_GAME_PICKER
+	/* (the main menu has no description: CAMPAIGN's reason under the list while the bar is on it) */
+	if (index == H2_MENU_SCREEN_MAIN && !h2_menu_motion_out && h2_menu.focus[index] >= 0 && h2_menu.focus[index] < screen->item_count)
+	{
+		char why[160];
+
+		if (h2_menu_console_refusal(index, screen->item_ids[h2_menu.focus[index]], why, sizeof(why)))
+			h2_menu_lobby_text(bars, h2_menu_font_named("conduit"), 0, -330, -520, -440, 520, 0.95f, 0.85f, 0.55f, why);
+	}
+#endif
 	/* (APPEARANCE: the profile's emblem, whole, in the
 	square at the upper left, its name beside it, and each colour row's
 	colour at the row's right - where the Xbox shows them (public captures);
