@@ -530,6 +530,14 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"Seconds before a player may start another chat vote" },
 	{ "vote_kick_ban_minutes", SERVER_FIELD_INTEGER, 0, 1440, "HALO_DEDICATED_VOTE_KICK_BAN_MINUTES",
 		"Minutes a player voted out is kept out (0: a kick alone)" },
+	{ "map_vote", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_MAP_VOTE",
+		"Players vote on the next game as the carnage report shows" },
+	{ "map_vote_choices", SERVER_FIELD_INTEGER, 2, 6, "HALO_DEDICATED_MAP_VOTE_CHOICES",
+		"Games the vote on the next game offers" },
+	{ "map_vote_seconds", SERVER_FIELD_INTEGER, 5, 60, "HALO_DEDICATED_MAP_VOTE_SECONDS",
+		"Seconds the vote on the next game lasts" },
+	{ "map_vote_revotes", SERVER_FIELD_INTEGER, 0, 3, "HALO_DEDICATED_MAP_VOTE_REVOTES",
+		"Times players may vote for new choices (0: no Revote)" },
 };
 
 /* ---------- private code */
