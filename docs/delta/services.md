@@ -80,7 +80,19 @@ version: which files it has (the Xbox's, MCC's or the Xbox 360's) and a
 digest of the map and of shared.map. A joining copy with other files is
 told before the game starts, in one line ("This server uses MCC's Halo 2
 files. Yours are the Xbox files."). A host that sends none is checked for
-nothing, and older copies ignore it.
+nothing on a stock map, and older copies ignore it.
+
+A custom map (a Workshop item's, or any map that isn't the title's own) is
+checked in full: the host sends its Workshop item, its ModVersion and a
+SHA-256 over the whole map file and the package's metadata, after the map's
+name in the record (`delta_content_custom_check`; the layout is in
+[registry.md](registry.md#project-ark-map-identity)). A joining copy is
+told which differs: another item, another version ("This server has version
+1.0.1 of Coldsnap. Yours is 1.0.0."), another copy, or a stock map of the
+same name on one side. A game on a custom map whose host sends no custom
+identity, an older build's, is never joined: "This server's custom map
+can't be checked. The host needs a newer version of the game." An older
+copy sees a custom map's identity as other files and stays out too.
 
 Halo 2's Xbox and MCC files are let into one game on the maps measured to
 play the same (`delta_content_other_set_playable`: the twelve the Xbox

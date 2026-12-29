@@ -222,7 +222,15 @@ whose host is not on this network (system link plays: the host's address
 private, link-local or loopback - network_rules_address_is_local); online
 games not yet (the player is told) */
 struct network_game_client;
+/* (map_name: the game record's map name field, 128 bytes, a custom map's
+whole identity in its last 64: halo2_mode_map_name_identity) */
 boolean halo2_mode_join_refused(char const *map_name, unsigned long version, struct network_game_client *client);
+/* (cache_files_map_choose) a host's game record's map name (size bytes):
+on a custom map, its whole identity after the name (bytes 64 to 127: its
+Workshop item, ModVersion and the SHA-256 of the whole map file and its
+package's metadata, delta_content_custom_pack), else those bytes cleared.
+Nothing outside the modes */
+void halo2_mode_map_name_identity(char *map_name, long size);
 
 /* (builds with the modes) Halo 3 mode with its front end in use: a refused join's reason is taken for the front
 end's own dialog (TRUE); FALSE: the caller says it as before, in the system's message box */
@@ -235,7 +243,10 @@ game record (cache_files_map_version): which files it is (its top 4 bits:
 1 the Xbox's, 2 MCC's, 3 the Xbox 360's) and a digest of the map file and
 of its shared.map, so a client of other files is told before the game
 starts (halo2_mode_join_refused) rather than never loading the level. 0 for
-any other map, or outside those modes; a host of 0 is checked for nothing */
+any other map, or outside those modes; a host of 0 is checked for nothing,
+except on a custom map. A custom map's has its top bit set (8 above its
+files' kind) and its 16 map bits from its whole digest; 0 if it can't be
+read whole */
 unsigned long halo2_mode_map_identity(char const *map_name);
 
 /* whether a machine from elsewhere is kept out of this one's game: in Halo
