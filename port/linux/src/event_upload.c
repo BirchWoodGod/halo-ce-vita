@@ -42,6 +42,9 @@ their own name (results-<game>): sent, kept and tried again as a batch is.
 #include "event_log.h"
 #include "titles.h"
 #include "network_service.h"
+#include "delta_services/delta_services.h"
+#include "delta_services/delta_titles.h"
+#include "delta_services/delta_config_files.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -309,9 +312,21 @@ int event_upload_enabled(void)
 		upload_allowed();
 }
 
+/* a network.events_ setting: the player's or the operator's own, else the
+network's (its game files' network.json, for this copy's title), else the
+built-in one */
+static long events_setting(const char *setting, const char *name)
+{
+	long long value;
+
+	if (!config_chosen(setting) && delta_config_setting(delta_title_current(), NULL, name, &value) == DELTA_SERVICE_OK)
+		return (long)value;
+	return config_integer(setting);
+}
+
 int event_upload_event_limit(void)
 {
-	long limit = config_integer("network.events_limit");
+	long limit = events_setting("network.events_limit", "events_limit");
 
 	return limit < EVENT_LOG_MINIMUM_EVENTS ? EVENT_LOG_MINIMUM_EVENTS :
 		limit > EVENT_LOG_MAXIMUM_EVENTS ? EVENT_LOG_MAXIMUM_EVENTS : (int)limit;
@@ -319,7 +334,7 @@ int event_upload_event_limit(void)
 
 int event_upload_position_seconds(void)
 {
-	long seconds = config_integer("network.events_positions");
+	long seconds = events_setting("network.events_positions", "events_positions");
 
 	return seconds < 0 ? 0 : seconds > 60 ? 60 : (int)seconds;
 }
