@@ -197,12 +197,12 @@ static const char *const guide_key_choices[] = { "F3, Backslash", "Backslash", "
 static const char *const guide_key_choices[] = { "F3", "F4", "F5", "F6", "F7", "F8", NULL };
 #endif
 #if HALO_MPBOTS
-/* the multiplayer bots' (port/linux/game/mpbots.c): a split screen game's
-count, and a hosted game's */
-static const char *const mpbots_count_choices[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-	"13", "14", "15", NULL };
-static const char *const mpbots_count_names[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-	"13", "14", "15", NULL };
+#define B(count) (MPBOTS_MENUS_MOST >= (count) ? #count : NULL) /* (a NULL ends a list: the most the menus offer) */
+static const char *const mpbots_count_choices[] = { "0", B(1), B(2), B(3), B(4), B(5), B(6), B(7), B(8), B(9), B(10),
+	B(11), B(12), B(13), B(14), B(15), NULL }; /* the multiplayer bots' count (mpbots.c), and the rows' names for it */
+static const char *const mpbots_count_names[] = { "OFF", B(1), B(2), B(3), B(4), B(5), B(6), B(7), B(8), B(9), B(10),
+	B(11), B(12), B(13), B(14), B(15), NULL };
+#undef B
 #endif
 /* display.theme's: the Guide's and the setup screen's colors (ui_style_theme) */
 /* (in the order the row shows them; the words, not the order, are saved) */
@@ -2171,7 +2171,7 @@ static const struct
 	  "1024|2048|4096|8192|16384", NULL, " MB" },
 
 	/* ---- mpbots */
-	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", MPBOTS_MENUS_RANGE, "0=NONE", NULL },
 	{ "mpbots.public", "BOTS IN PUBLIC GAMES", "Bots in the public internet games you host too.", NULL, NULL, NULL },
 	{ "mpbots.teams", "BOT TEAMS", "Even spreads them, Against puts them on the other team.", NULL, NULL, NULL },
 	{ "mpbots.skill", "BOT SKILL", "How well the bots play.", NULL, NULL, NULL },

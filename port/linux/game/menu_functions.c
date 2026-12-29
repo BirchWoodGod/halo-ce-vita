@@ -4687,7 +4687,7 @@ port_config.c has them), and the most of them (mpbots.count) */
 static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary" };
 static char const *const host_bot_teams[] = { "even", "against" };
 static char const *const host_bot_routes[] = { "direct", "lanes", "mixed" };
-#define HOST_BOTS_MOST 15
+#define HOST_BOTS_MOST MPBOTS_MENUS_MOST
 
 /* GAME SETUP's nested lists (none: its own rows) */
 enum

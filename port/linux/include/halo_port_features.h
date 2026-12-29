@@ -387,6 +387,16 @@ out */
 #endif
 #endif
 
+/* the most bots the menus offer (the lobby's BOTS row, GAME SETUP's BOTS
+and the settings' BOTS row): mpbots.h's MPBOTS_MAXIMUM, or what a build
+that lets fewer join (MPBOTS_WANTED_MOST) sets here with it */
+#ifndef MPBOTS_MENUS_MOST
+#define MPBOTS_MENUS_MOST 15
+#endif
+#define MPBOTS_MENUS_TEXT_(count) #count
+#define MPBOTS_MENUS_TEXT(count) MPBOTS_MENUS_TEXT_(count)
+#define MPBOTS_MENUS_RANGE "0:" MPBOTS_MENUS_TEXT(MPBOTS_MENUS_MOST) ":1"
+
 /* Halo MCC maps (port/linux/game/mcc_*.c, docs/mcc_maps.md): the desktop
 builds' and Android's, by a list of their systems, and on no console (any
 console's build, whichever switches it sets on its own: the original Xbox

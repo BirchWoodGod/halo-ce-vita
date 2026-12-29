@@ -1322,8 +1322,8 @@ static void change_bots(short step, boolean wrap)
 	long was = config_integer("mpbots.count");
 	long count = was + step;
 
-	if (count < 0 || count > MPBOTS_MAXIMUM)
-		count = wrap ? 0 : PIN(count, 0, MPBOTS_MAXIMUM);
+	if (count < 0 || count > MPBOTS_MENUS_MOST)
+		count = wrap ? 0 : PIN(count, 0, MPBOTS_MENUS_MOST);
 	if (count == was)
 		return;
 	snprintf(text, sizeof(text), "%ld", count);
