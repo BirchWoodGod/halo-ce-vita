@@ -4549,13 +4549,14 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	if (index == H2_MENU_SCREEN_MAIN && h2_menu_motion_on && !h2_menu_motion_out)
 		h2_menu_game_files_note(bars, now);
 #ifdef HALO_CONSOLE_GAME_PICKER
-	/* (the main menu has no description: CAMPAIGN's reason under the list while the bar is on it) */
+	/* (the main menu has no description: CAMPAIGN's reason under the list - clear of its last row and of the
+	version at the right - while the bar is on it) */
 	if (index == H2_MENU_SCREEN_MAIN && !h2_menu_motion_out && h2_menu.focus[index] >= 0 && h2_menu.focus[index] < screen->item_count)
 	{
 		char why[160];
 
 		if (h2_menu_console_refusal(index, screen->item_ids[h2_menu.focus[index]], why, sizeof(why)))
-			h2_menu_lobby_text(bars, h2_menu_font_named("conduit"), 0, -330, -520, -440, 520, 0.95f, 0.85f, 0.55f, why);
+			h2_menu_lobby_text(bars, h2_menu_font_named("conduit"), 0, -372, -310, -470, 310, 0.95f, 0.85f, 0.55f, why);
 	}
 #endif
 	/* (APPEARANCE: the profile's emblem, whole, in the
