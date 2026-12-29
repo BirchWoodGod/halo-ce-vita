@@ -75,7 +75,8 @@ static const char bg_h3f_light_source[] =
 	"#define mode_level h3f[7].x\n"
 	"#define mode_sky h3f[7].y\n"
 	"#define mode_debug h3f[7].z\n"
-	"#define exposures h3f[8]\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most (0 none) */
+	"#define sky_card_floor h3f[7].w\n" /* a sky pixel's light past this is a card's own, not held to exposures.w (0 none) */
+	"#define exposures h3f[8]\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most shown (h3_frame.c's sky_most; 0 none) */
 	"#define visr h3f[9]\n"
 	"#define visr_color h3f[10]\n"
 	"#define sky_ground h3f[11]\n"
@@ -208,7 +209,12 @@ static const char bg_h3f_light_source[] =
 	"	float made = d < 1.0 ? exposures.x : exposures.z;\n"
 	"	c = c * extinction + inscatter * made + added;\n"
 	"	c *= exposures.y / made;\n"
-	"	if (d >= 1.0 && exposures.w > 0.0) c = min(c, vec3(exposures.w));\n"
+	/* (but for a card's own light - h3_frame.c's sky_card_floor: what the pixel holds past it) */
+	"	if (d >= 1.0 && exposures.w > 0.0)\n"
+	"	{\n"
+	"		vec3 card = sky_card_floor > 0.0 ? max(c - vec3(sky_card_floor), vec3(0.0)) : vec3(0.0);\n"
+	"		c = min(c - card, vec3(exposures.w)) + card;\n"
+	"	}\n"
 	"	if (visr.x > 0.0 && d < 1.0)\n"
 	"	{\n"
 	"		float lx = -6.0 * view_depth;\n"
@@ -831,6 +837,7 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 	values[7][0] = (float)parameters->level.on;
 	values[7][1] = (float)parameters->sky_inscatter;
 	values[7][2] = (float)parameters->debug;
+	values[7][3] = parameters->sky_card_floor;
 	values[8][0] = parameters->bake_exposure;
 	values[8][1] = parameters->exposure;
 	values[8][2] = parameters->sky_bake_exposure;

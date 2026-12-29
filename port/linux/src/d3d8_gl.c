@@ -10710,7 +10710,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec4 a_heights[2];\n"      /* sea level, rayleigh height, mie height, g */
 		"uniform vec4 a_distances[2];\n"    /* distance bias, maximum thickness */
 		"uniform int mode_level, mode_sky, mode_debug;\n"
-		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most (0 none) */
+		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most shown (h3_frame.c's sky_most; 0 none) */
 		"uniform vec4 visr, visr_color;\n"   /* (ODST's VISR: on, radius; its outline color) */
 		"uniform sampler2D before;\n"      /* (the frame before its effects) */
 		"uniform int has_before;\n"
@@ -10719,6 +10719,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int has_particles;\n"
 		"uniform float effects_bloom_all;\n"
 		"uniform float particles_linear;\n" /* (1: a Halo 3 level's particles add their light, not its root - h3_frame.h) */ /* (1: everything drawn after the effects' mark blooms past white) */
+		"uniform float sky_card_floor;\n"   /* (a sky pixel's light past this is a card's own, not held to exposures.w; 0 none) */
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10828,7 +10829,12 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	c = c * extinction + inscatter * made + added;\n"
 		"	c *= exposures.y / made;\n"
 		/* (a sky pixel no brighter than the frame's range - h3_frame.c's sky_most) */
-		"	if (d >= 1.0 && exposures.w > 0.0) c = min(c, vec3(exposures.w));\n"
+		/* (but for a card's own light - h3_frame.c's sky_card_floor: what the pixel holds past it) */
+		"	if (d >= 1.0 && exposures.w > 0.0)\n"
+		"	{\n"
+		"		vec3 card = sky_card_floor > 0.0 ? max(c - vec3(sky_card_floor), vec3(0.0)) : vec3(0.0);\n"
+		"		c = min(c - card, vec3(exposures.w)) + card;\n"
+		"	}\n"
 		"	if (visr.x > 0.0 && d < 1.0)\n"
 		"	{\n"
 		"		float lx = -6.0 * view_depth, ly = -6.0 * view_depth;\n"
@@ -11321,6 +11327,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 		float exposures[4] = { parameters->bake_exposure, parameters->exposure, parameters->sky_bake_exposure, parameters->sky_most };
 
 		glUniform4fv(glGetUniformLocation(program, "exposures"), 1, exposures);
+		glUniform1f(glGetUniformLocation(program, "sky_card_floor"), parameters->sky_card_floor);
 		glUniform4fv(glGetUniformLocation(program, "visr"), 1, parameters->visr);
 		glUniform4fv(glGetUniformLocation(program, "visr_color"), 1, parameters->visr_color);
 	}

@@ -1276,6 +1276,13 @@ void h3_frame_render(void)
 		float range = setting_float("HALO_H3_SKY_RANGE", 4.0f);
 
 		parameters.sky_most = range > 0.0f && !h3_menu_scene() ? range * parameters.exposure / parameters.bake_exposure : 0.0f;
+		/* (a sky's cards of their own light - a sun's disc, tens of times white by its tag (h3_sky_cards.h) - are not the
+		sky that bound was set for: Halo 3's soft glow round its sun is the bloom of that light, and held to the bound
+		the glow was next to nothing. The sky's other layers are 8-bit maps, none past white at the sky's own exposure;
+		what a sky pixel holds past that is a card's light, and is shown as it is, over the bound.
+		HALO_H3_SKY_CARDS_BOUND=1: bound as the rest, as before) */
+		parameters.sky_card_floor = parameters.sky_most > 0.0f && f->sky_cards && !setting_on("HALO_H3_SKY_CARDS_BOUND", FALSE) ?
+			parameters.exposure / parameters.sky_bake_exposure : 0.0f;
 	}
 	parameters.bloom_point = f->bloom_point;
 	parameters.bloom_inherent = f->bloom_inherent;
@@ -1384,6 +1391,7 @@ void h3_frame_render(void)
 	{
 		parameters.exposure *= exp2f(level_stops);
 		parameters.sky_most *= exp2f(level_stops);
+		parameters.sky_card_floor *= exp2f(level_stops);
 	}
 	/* (an added Halo 3 particle's light is made at the bake's exposure: the next frame's shown at this one's -
 	the pass adds the effects as drawn) */
