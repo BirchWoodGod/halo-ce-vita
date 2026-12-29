@@ -117,6 +117,10 @@ there and the debug view is off. Nothing elsewhere */
 void structure_culling_console_dispose(void);
 void structure_culling_console_built(struct structure_bsp *structure);
 boolean structure_culling_console_walk(struct structure_bsp *structure, real_plane3d *planes, short const *order);
+/* the walk may run beside the frame on a thread of its own: over, and its surfaces marked, when this returns (before
+anything reads render.environment_surface_flags or its count, and before the next visibility) */
+void structure_culling_console_join(void);
+#define STRUCTURE_CULLING_CONSOLE_JOIN() structure_culling_console_join();
 #define STRUCTURE_CULLING_CONSOLE_DISPOSE() structure_culling_console_dispose();
 #define STRUCTURE_CULLING_CONSOLE_BUILT(structure) structure_culling_console_built(structure);
 #define STRUCTURE_CULLING_CONSOLE_WALK(structure, planes, order, section) \
@@ -125,6 +129,7 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 #define STRUCTURE_CULLING_CONSOLE_DISPOSE()
 #define STRUCTURE_CULLING_CONSOLE_BUILT(structure)
 #define STRUCTURE_CULLING_CONSOLE_WALK(structure, planes, order, section)
+#define STRUCTURE_CULLING_CONSOLE_JOIN()
 #endif
 
 /* (structure_culling.c) whether a structure BSP's tables are built as it loads: always, but on the Vita's Halo 2/3

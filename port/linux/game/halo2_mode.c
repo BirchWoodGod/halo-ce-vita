@@ -3207,7 +3207,14 @@ wchar_t const *halo2_mode_prompt_button_text(
 
 	if (halo2_mode_game() == 0 || (button != CONTROLLER_BUTTON_BLACK && button != CONTROLLER_BUTTON_WHITE))
 		return NULL;
-#ifdef HALO_CONSOLE_PROMPT_BUTTON_NAMES
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+	/* (a handheld: no word - the message's icon is drawn as its own shoulder button, as its face buttons are) */
+	(void)text;
+	(void)name;
+	(void)kind;
+	(void)k;
+	return NULL;
+#elif defined(HALO_CONSOLE_PROMPT_BUTTON_NAMES)
 	/* (a console whose buttons are its own and can be moved: the control the button is on now, by the console's
 	name for it) */
 	(void)kind;
@@ -3222,9 +3229,11 @@ wchar_t const *halo2_mode_prompt_button_text(
 		kind = CONTROLLER_KIND_XBOX_360;
 	name = controller_layout_button_name(kind, button);
 #endif
+#ifndef HALO_HANDHELD_PROMPT_BUTTONS
 	for (k = 0; name[k] && k < (int)NUMBEROF(text) - 1; k++)
 		text[k] = (wchar_t)(unsigned char)name[k];
 	text[k] = 0;
 	return text;
+#endif
 }
 #endif

@@ -59,6 +59,9 @@ void hud_buttons_view_origin(
 #include <string.h>
 
 char const *config_string(char const *name);
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+int platform_gamepad_prompt_button(short gamepad_button);
+#endif
 
 /* how much of the map's picture's box a button fills */
 #define HUD_BUTTONS_FILL 0.86f
@@ -95,8 +98,10 @@ boolean hud_buttons_draw(
 	unsigned int shade;
 
 #ifdef HALO_HANDHELD_PROMPT_BUTTONS
-	/* (a handheld's own buttons: always, whatever the setting) */
+	/* (a handheld's own buttons: always, whatever the setting - the one the player's layout puts the Xbox button on
+	(the menus' fixed one while a menu has the pad), none where the overlay has no picture of it) */
 	setting = "hd";
+	button = platform_gamepad_prompt_button(icon_index);
 #endif
 	if (button < 0 || !setting || strcmp(setting, "hd") || screen_width <= 0.0f || screen_height <= 0.0f ||
 		height <= 0.0f)

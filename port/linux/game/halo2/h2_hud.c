@@ -954,7 +954,7 @@ static real h2_hud_view_scale(real height)
 {
 	real s = height / 960.0f, pixels = (real)halo_ui_pixel_scale();
 
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+#ifndef HALO_VITA
 	if (pixels > 0.0f && s * pixels < 1.0f && local_player_count() <= 1)
 		s = 1.0f / pixels;
 #else
@@ -1535,7 +1535,7 @@ static real h2_hud_font_width(char const *text, real height, real tracking)
 time left -, d3d8_gxm.c's "text a frame" line) */
 unsigned long h2_hud_text_stats_strings, h2_hud_text_stats_quads, h2_hud_text_stats_draws;
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 enum { H2_HUD_FONT_QUADS = 256 };
 /* (the batches drawn so far: h2_hud_font_draw's cache keeps a string only
 if none was drawn while its quads were worked out) */
@@ -1627,7 +1627,7 @@ static void h2_hud_font_stroke(struct bitmap_data *white, real const (*points)[2
 			vertices[k].texture_coordinates.x = vertices[k].texture_coordinates.y = 0.5f;
 			vertices[k].color = color;
 		}
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 		/* (one state, one draw: h2_hud_font_flush. Each quad its own draw
 		was 11 ms of the Vita's frame: 330 of them a frame) */
 		if (h2_hud_font_quads.white && (h2_hud_font_quads.white != white || h2_hud_font_quads.count >= H2_HUD_FONT_QUADS))
@@ -1645,7 +1645,7 @@ static void h2_hud_font_stroke(struct bitmap_data *white, real const (*points)[2
 	}
 }
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 /* (perf/vita-draw-cost) a string's stroke quads kept while it is drawn the
 same: the same text, point, height, justification, colour, tracking and
 white bitmap make the same quads (h2_hud_font_draw is a pure function of
@@ -1739,7 +1739,7 @@ static void h2_hud_font_draw_timed(char const *text, real x, real y, real height
 
 static void h2_hud_font_draw(char const *text, real x, real y, real height, long justification, pixel32 color, real tracking)
 {
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 	if (HALO_ENV_ONCE("HALO_GPU_STATS") || HALO_ENV_ONCE("HALO_RENDER_PROFILE"))
 	{
 		unsigned long long from = vita_host_time_us();
@@ -1760,7 +1760,7 @@ static void h2_hud_font_draw_timed(char const *text, real x, real y, real height
 	long white_tag = h2_hud_tag("h2\\hud\\white");
 	struct bitmap_data *white = white_tag != NONE ? h2_hud_bitmap(white_tag) : NULL;
 	real width;
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 	int cache_mode = white ? h2_hud_text_cache_mode() : 0;
 	boolean cached = FALSE;
 	struct h2_hud_text_cache_entry *entry = cache_mode ?
@@ -1815,7 +1815,7 @@ static void h2_hud_font_draw_timed(char const *text, real x, real y, real height
 		}
 		x += (h2_font_glyphs[glyph].advance + tracking) * height;
 	}
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 	/* (the quads worked out: kept while they are the one batch they began
 	as - none flushed on the way, so the batch holds them all) */
 	if (entry && h2_hud_font_flush_count == flushes_from && h2_hud_font_quads.count <= H2_HUD_TEXT_CACHE_QUADS)
@@ -1862,11 +1862,7 @@ left, 1 centred, 2 right) at the HUD's scale: FALSE not drawn (no font).
 (The HUD's units are the 480 lines' (h2_hud_view_scale); the font is made
 at the display's pixels, halo_screen_pixel_scale, and each glyph put on
 the display's whole pixels) */
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 float halo_screen_pixel_scale(void);
-#else
-#define halo_screen_pixel_scale() 1.0f
-#endif
 
 static boolean h2_hud_text_draw(long table_index, char const *text, real x, real baseline, real scale, long justification, pixel32 color)
 {
@@ -3020,7 +3016,7 @@ static void h2_hud_mp_load(void)
 				attempt == 0 ? "shared" : h2_hud.level, why);
 			continue;
 		}
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#ifdef HALO_VITA
 		/* (the Vita, as the sound loader's reads, h2_sound.c: the map's
 		inflated pieces to a budget, in the memory window - kept whole in
 		the C heap, the walk over shared.map's tags and its strings ran out

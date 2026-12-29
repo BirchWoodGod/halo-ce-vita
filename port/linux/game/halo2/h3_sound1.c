@@ -408,6 +408,8 @@ static struct
 	long made_count;
 	unsigned long decoded_bytes, decoded_limit, decoded_peak, trimmed;
 	unsigned long pool_full;    /* (no FFmpeg: reads put off for want of room in the pool) */
+	unsigned long dropped_unmade;           /* (voices let go waiting for samples never made in time) */
+	unsigned long opened_late, late_ticks;  /* (voices that waited for their samples, and the updates they waited) */
 	unsigned long clock;
 	/* sounds read */
 	struct s1_sound *sounds;
@@ -3225,6 +3227,7 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 	not lying side by side) */
 	{
 		char const *pool_kb = getenv("HALO_H3_SOUND1_POOL_KB");
+		/* (2 MB: with 1 MB, Guardian with 4 bots let four times as many sounds go unplayed, their samples not read in time) */
 		unsigned long bytes = (pool_kb && atoi(pool_kb) >= 256 ? (unsigned long)atoi(pool_kb) : 2048UL) << 10;
 
 		if (!h3_sound_pool_make(bytes))
@@ -3441,6 +3444,7 @@ void h3_sound1_level_unloaded(void)
 	s1.wait_us_total = 0;
 	s1.decoded_peak = 0;
 	s1.trimmed = 0;
+	s1.dropped_unmade = s1.opened_late = s1.late_ticks = 0;
 	memset(s1.frame_over, 0, sizeof(s1.frame_over));
 	memset(s1_part_max, 0, sizeof(s1_part_max));
 	memset(s1_part_frame, 0, sizeof(s1_part_frame));
@@ -3539,11 +3543,17 @@ static void h3_sound1_update_locked(real dt)
 			if (q->state == 3 || (s1.ticks - v->started_tick > 90 && v->role != _role_track))
 			{
 				/* (never made, or made too late to matter for an impulse) */
+				s1.dropped_unmade++;
 				voice_free(i);
 				continue;
 			}
 			if (!permutation_ready(v->permutation))
 				continue;
+			if (s1.ticks > v->started_tick)
+			{
+				s1.opened_late++;
+				s1.late_ticks += (unsigned long)(s1.ticks - v->started_tick);
+			}
 			v->waiting = FALSE;
 			{
 				boolean opened;
@@ -3624,6 +3634,13 @@ static void h3_sound1_update_locked(real dt)
 				s1.decoded_bytes / 1024, s1.started, s1.made, s1.ce_silenced, s1_part_max[0] / 1000.0, s1_part_max[1] / 1000.0,
 				s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0, s1_part_max[5] / 1000.0,
 				s1_part_max[6] / 1000.0, s1_part_max[7] / 1000.0, s1_part_max[8] / 1000.0, s1_part_max[9] / 1000.0);
+#if !defined(HALO_BINK_FFMPEG)
+			/* (the pool: what its size costs) */
+			platform_log("h3 sound1: %s: the sound pool %lu KB: %lu permutations made, %lu let go, %lu reads put off for want of "
+				"room; %lu sounds started late (%.1f updates on average), %lu let go waiting for their samples", s1.map,
+				h3_sound_pool_size() >> 10, s1.made, s1.trimmed, s1.pool_full, s1.opened_late,
+				s1.opened_late ? (double)s1.late_ticks / (double)s1.opened_late : 0.0, s1.dropped_unmade);
+#endif
 		}
 	}
 }

@@ -1554,7 +1554,7 @@ static void view_card(struct vw_flow *flow, struct vw_view *view)
 static void plan_words(const struct vw_flow *flow, char *out, int size)
 {
 	const struct vw_plan *plan = &flow->plan;
-	int files[VW_GAME_COUNT] = { 0, 0, 0 }, app = 0, index, parts = 0, game;
+	int files[VW_GAME_COUNT] = { 0, 0, 0 }, app = 0, sounds = 0, index, parts = 0, game;
 
 	for (index = 0; index < plan->count; index++)
 	{
@@ -1562,6 +1562,8 @@ static void plan_words(const struct vw_flow *flow, char *out, int size)
 			continue;
 		if (plan->items[index].kind == VW_ITEM_APP)
 			app = 1;
+		else if (plan->items[index].kind == VW_ITEM_SOUNDS)
+			sounds = 1;
 		else if (plan->items[index].kind == VW_ITEM_GAME_FILE)
 			files[plan->items[index].game] = 1;
 	}
@@ -1572,6 +1574,8 @@ static void plan_words(const struct vw_flow *flow, char *out, int size)
 	if (plan->changed_count)
 		snprintf(out + strlen(out), (size_t)size - strlen(out), "%s%d changed level%s", parts++ ? ", " : "", plan->changed_count,
 			plan->changed_count == 1 ? "" : "s");
+	if (sounds)
+		snprintf(out + strlen(out), (size_t)size - strlen(out), "%s%s", parts++ ? ", " : "", vw_text(VW_TEXT_PLAN_SOUNDS_WORDS));
 	for (game = 0; game < VW_GAME_COUNT; game++)
 	{
 		if (files[game])
@@ -1628,6 +1632,15 @@ static void view_plan(struct vw_flow *flow, struct vw_view *view)
 		vw_size_text(item->send_bytes, size, sizeof(size));
 		if (item->kind == VW_ITEM_APP)
 			made = row(view, VW_ACT_INFO, vw_text(VW_TEXT_PLAN_APP), vw_text(VW_TEXT_PLAN_APP_HELP));
+		else if (item->kind == VW_ITEM_SOUNDS)
+		{
+			char whole[32];
+
+			vw_size_text(item->bytes, whole, sizeof(whole));
+			snprintf(help, sizeof(help), vw_text(VW_TEXT_PLAN_SOUNDS_HELP), whole);
+			made = row(view, VW_ACT_INFO, vw_text(VW_TEXT_PLAN_SOUNDS), help);
+			snprintf(made->tag, sizeof(made->tag), "H3");
+		}
 		else
 		{
 			char whole[32];
@@ -1639,8 +1652,9 @@ static void view_plan(struct vw_flow *flow, struct vw_view *view)
 			made = row(view, VW_ACT_INFO, label, help);
 			snprintf(made->tag, sizeof(made->tag), "%s", item->game == VW_GAME_HALO2 ? "H2" : "H3");
 		}
-		snprintf(made->value, sizeof(made->value), "%s%s%s", item->kind == VW_ITEM_LEVEL ? vw_text(item->state == VW_ITEM_NEW ?
-			VW_TEXT_PLAN_NEW : VW_TEXT_PLAN_CHANGED) : "", item->kind == VW_ITEM_LEVEL ? ", " : "", size);
+		snprintf(made->value, sizeof(made->value), "%s%s%s", item->kind == VW_ITEM_LEVEL || item->kind == VW_ITEM_SOUNDS ?
+			vw_text(item->state == VW_ITEM_NEW ? VW_TEXT_PLAN_NEW : VW_TEXT_PLAN_CHANGED) : "",
+			item->kind == VW_ITEM_LEVEL || item->kind == VW_ITEM_SOUNDS ? ", " : "", size);
 		made->gap = view->row_count == 2;
 	}
 	for (game = 0; game < VW_GAME_COUNT; game++)
