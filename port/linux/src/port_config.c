@@ -2073,6 +2073,11 @@ static const struct config_setting config_settings[] =
 		"become the host. The host's bots, the lobby and the scores move too.\n"
 		"LAN games only for now. Off ends the game when the host leaves." },
 #endif
+	{ "network.delta_only", _config_boolean, "false", "HALO_NET_DELTA_ONLY", _environment_value,
+		_platform_all | _platform_server,
+		"In games you host, take only players whose game speaks Delta. Others\n"
+		"are refused when they join, and the game list says Delta only. Off\n"
+		"lets everyone in, as ever." },
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
 		"In games you host, players who join a game in progress watch until\n"

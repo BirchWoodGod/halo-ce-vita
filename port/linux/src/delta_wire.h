@@ -701,7 +701,10 @@ enum
 	/* a shot fired while turned in mid-air goes where the player aims (the
 	180 glitch fixed: network.air_turn_aim). Without it the Xbox's shot */
 	DELTA_WIRE_HOST_AIR_TURN_AIM = 0x10,
-	DELTA_WIRE_HOST_KNOWN_FLAGS = 0x1F
+	/* the host takes Delta machines only (network.delta_only): a machine
+	without the join mark is refused at its join */
+	DELTA_WIRE_HOST_DELTA_ONLY = 0x20,
+	DELTA_WIRE_HOST_KNOWN_FLAGS = 0x3F
 };
 
 /* TRAITS's game kinds: what the traits are for */

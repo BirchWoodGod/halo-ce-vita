@@ -1436,6 +1436,11 @@
       "value": 16,
       "name": "air_turn_aim",
       "meaning": "a shot fired while turned around in mid-air goes where the player aims"
+    },
+    {
+      "value": 32,
+      "name": "delta_only",
+      "meaning": "the host takes Delta machines only: a machine without Delta is refused at its join"
     }
   ],
   "game_modes": [

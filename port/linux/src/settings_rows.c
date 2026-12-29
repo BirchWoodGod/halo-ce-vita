@@ -2362,6 +2362,8 @@ static const struct
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
 	{ "network.late_join_hold", "LATE JOINERS WAIT", "Players who join late watch until the next game.", NULL, NULL,
 	  NULL },
+	{ "network.delta_only", "DELTA ONLY", "Only players whose game speaks Delta can join games you host.", NULL,
+	  NULL, NULL },
 #ifdef HALO_HALO2
 	{ "network.host_migration", "HOST MIGRATION", "Halo 3 LAN games go on with a new host when the host leaves.", NULL,
 	  NULL, NULL },

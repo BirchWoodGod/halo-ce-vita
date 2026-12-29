@@ -173,6 +173,16 @@ int host_rules_joins_locked_now(void)
 	return host_rules.joins_locked ? 1 : 0;
 }
 
+boolean host_rules_delta_only(void)
+{
+	return config_boolean("network.delta_only") ? TRUE : FALSE;
+}
+
+int host_rules_delta_only_now(void)
+{
+	return host_rules_delta_only() ? 1 : 0;
+}
+
 boolean host_rules_host_late_join_hold(void)
 {
 	if (host_rules.late_join_hold_set)
@@ -371,6 +381,8 @@ void host_rules_update(void)
 		rules.flags |= DELTA_WIRE_HOST_JOINS_LOCKED;
 	if (host_rules_host_air_turn_aim())
 		rules.flags |= DELTA_WIRE_HOST_AIR_TURN_AIM;
+	if (host_rules_delta_only())
+		rules.flags |= DELTA_WIRE_HOST_DELTA_ONLY;
 	rules.team_change = (unsigned char)(policy == _team_change_allow ? DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW :
 		policy == _team_change_balanced ? DELTA_WIRE_HOST_TEAM_CHANGE_BALANCED : DELTA_WIRE_HOST_TEAM_CHANGE_OFF);
 	rules.team_change_margin = (unsigned char)(margin < 0 ? 0 : margin > DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN ?

@@ -964,9 +964,18 @@ static struct network_game_server_settings_machine
 	unsigned joined_number;
 } network_game_server_settings_machines[MAXIMUM_NETWORK_MACHINE_COUNT];
 
+/* port: whether the join request being handled had the join mark (it will
+say HELLO), for the Delta-only refusal (network_server_manager.c) */
+boolean network_game_server_join_request_marked(void);
+
 /* the join mark of the join request being handled, for
 network_game_server_settings_machine_joined */
 static boolean network_game_server_join_marked;
+
+boolean network_game_server_join_request_marked(void)
+{
+	return network_game_server_join_marked;
+}
 
 static long network_game_server_settings_slot(
 	struct network_game_server *server,

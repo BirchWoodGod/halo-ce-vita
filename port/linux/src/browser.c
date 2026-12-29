@@ -2996,6 +2996,7 @@ key, architecture, build, capabilities and its game's machines by platform
 (counts only). A list from before them ignores them */
 /* (host_rules.c's: whether this host takes no new machines now) */
 int host_rules_joins_locked_now(void);
+int host_rules_delta_only_now(void);
 
 static void host_fields(char *form, int size, const struct hosted_game *game)
 {
@@ -3022,6 +3023,9 @@ static void host_fields(char *form, int size, const struct hosted_game *game)
 	/* (joins locked: sv_lock, a moderator's LOCK; the list shows it) */
 	if (host_rules_joins_locked_now())
 		form_add(form, size, "locked", "1");
+	/* (Delta machines only: network.delta_only; the list labels it) */
+	if (host_rules_delta_only_now())
+		form_add(form, size, "delta_only", "1");
 	if (!game->has_delta || !game->delta.delta)
 		return;
 	text[0] = 0;
