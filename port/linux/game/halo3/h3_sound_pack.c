@@ -310,6 +310,36 @@ done:
 	return ok;
 }
 
+/* (the decoder's tables made once, on this thread, before any decoding thread: the build's FFmpeg has no threads of its
+own, so its "once" is a plain flag, and two threads opening their first decoders at once made the tables twice -
+"incorrect codes", an assertion in vlc.c) */
+static void maker_decoder_tables(void)
+{
+	static boolean made;
+	const AVCodec *codec;
+	AVCodecContext *context;
+	uint8_t extra[34];
+
+	if (made || !(codec = avcodec_find_decoder(AV_CODEC_ID_XMA2)) || !(context = avcodec_alloc_context3(codec)))
+		return;
+	memset(extra, 0, sizeof(extra));
+	extra[0] = 1;
+	extra[2] = 4;
+	extra[12] = 1;
+	extra[31] = 4;
+	extra[32] = 1;
+	context->sample_rate = 44100;
+	av_channel_layout_default(&context->ch_layout, 1);
+	context->block_align = XMA_PACKET;
+	if ((context->extradata = av_mallocz(sizeof(extra) + AV_INPUT_BUFFER_PADDING_SIZE)) != NULL)
+	{
+		memcpy(context->extradata, extra, sizeof(extra));
+		context->extradata_size = sizeof(extra);
+		made = avcodec_open2(context, codec, NULL) >= 0;
+	}
+	avcodec_free_context(&context);
+}
+
 static void *maker_thread(void *context)
 {
 	struct maker_batch *batch = context;
@@ -531,6 +561,16 @@ static int shared_compare(void const *a, void const *b)
 	return x->key < y->key ? -1 : x->key > y->key ? 1 : 0;
 }
 
+/* (the data's order: the old pack's entries where they were, then the new ones as they were added) */
+static int shared_data_compare(void const *a, void const *b)
+{
+	struct shared_entry const *x = *(struct shared_entry const *const *)a, *y = *(struct shared_entry const *const *)b;
+
+	if (x->old != y->old)
+		return x->old ? -1 : 1;
+	return x->at < y->at ? -1 : x->at > y->at ? 1 : 0;
+}
+
 /* bytes copied from one file's place to another's end */
 static boolean file_copy(FILE *from, unsigned long long at, unsigned long bytes, FILE *to)
 {
@@ -549,7 +589,9 @@ static boolean file_copy(FILE *from, unsigned long long at, unsigned long bytes,
 	return TRUE;
 }
 
-/* the shared pack written again at path: the old one's entries and the new ones (their bytes in added), in keys' order */
+/* the shared pack written again at path: the old one's entries and the new ones (their bytes in added); the index in
+keys' order, the data with the old entries' bytes first, in their old order, and the new ones after them - so the file a
+card has is the new one's chunks but for the index and the end, and a send carries little more than what was added */
 static boolean shared_write(char const *path, struct shared_entry *entries, long count, FILE *old, FILE *added,
 	unsigned long shared_size, unsigned long shared_check, char *why, long why_size)
 {
@@ -557,32 +599,44 @@ static boolean shared_write(char const *path, struct shared_entry *entries, long
 	char temporary[700];
 	unsigned char header[SOUND_PACK_HEADER], raw[PACK_FOOTER_BYTES], *index, *q;
 	unsigned long data_offset = SOUND_PACK_HEADER + (unsigned long)count * SHARED_PACK_ENTRY, data_bytes = 0, footer[PACK_FOOTER_WORDS];
-	FILE *file;
+	struct shared_entry **order = NULL;
+	FILE *file = NULL;
 	long k;
 	boolean ok = FALSE;
 
 	qsort(entries, (size_t)count, sizeof(*entries), shared_compare);
 	snprintf(temporary, sizeof(temporary), "%s.new", path);
-	if (!(index = malloc(count ? (size_t)count * SHARED_PACK_ENTRY : 1)) || !(file = platform_host_fopen(temporary, "wb")))
+	if (!(index = malloc(count ? (size_t)count * SHARED_PACK_ENTRY : 1)) || !(order = malloc(count ? (size_t)count * sizeof(*order) : 1)) ||
+		!(file = platform_host_fopen(temporary, "wb")))
 	{
 		free(index);
+		free(order);
 		snprintf(why, (size_t)why_size, "%s cannot be written", temporary);
 		return FALSE;
 	}
 	if (fseek(file, (long)data_offset, SEEK_SET) != 0)
 		goto done;
-	for (k = 0, q = index; k < count; k++)
+	for (k = 0; k < count; k++)
+		order[k] = &entries[k];
+	qsort(order, (size_t)count, sizeof(*order), shared_data_compare);
+	for (k = 0; k < count; k++)
 	{
-		struct shared_entry *e = &entries[k];
+		struct shared_entry *e = order[k];
 
 		if (!file_copy(e->old ? old : added, e->at, e->bytes, file))
 			goto done;
+		e->offset = data_bytes;
+		data_bytes += e->bytes;
+	}
+	for (k = 0, q = index; k < count; k++)
+	{
+		struct shared_entry const *e = &entries[k];
+
 		pack_put(&q, e->key, 8);
-		put32(&q, data_bytes);
+		put32(&q, e->offset);
 		put32(&q, e->bytes);
 		put32(&q, e->frames);
 		put32(&q, e->format);
-		data_bytes += e->bytes;
 	}
 	q = header;
 	put32(&q, SHARED_PACK_MAGIC);
@@ -611,6 +665,7 @@ done:
 	if (fclose(file) != 0)
 		ok = FALSE;
 	free(index);
+	free(order);
 	if (!ok)
 	{
 		snprintf(why, (size_t)why_size, "%s cannot be written (out of disk space?)", temporary);
@@ -759,6 +814,7 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 				e->failed = e->read_failed = TRUE;
 			end++;
 		}
+		maker_decoder_tables();
 		memset(&batch, 0, sizeof(batch));
 		batch.entries = entries;
 		batch.next = k;
