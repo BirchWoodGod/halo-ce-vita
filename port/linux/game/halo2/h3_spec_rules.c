@@ -614,15 +614,21 @@ enum
 	H3_SEAT_HOLD_TICKS = 14,
 };
 
-void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+static boolean seat_hold_off(void)
 {
 	static int off = -1;
-	struct unit_datum *unit;
-	struct player_datum *player;
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_HOLD") && !atoi(getenv("HALO_H3_SEAT_HOLD"));
-	if (off || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
+	return off;
+}
+
+void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+{
+	struct unit_datum *unit;
+	struct player_datum *player;
+
+	if (seat_hold_off() || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
 		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index != NONE || unit->unit.player_index == NONE ||
 		!(player = player_try_and_get(unit->unit.player_index)) ||
 		(player->action_result != _player_action_result_enter_vehicle && player->action_result != _player_action_result_evict_from_vehicle))
@@ -632,6 +638,17 @@ void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, un
 	SET_FLAG(*unit_control_flags, _unit_control_action_bit, FALSE);
 	if (held_ticks == 1 && !action_only)
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_reload_bit, TRUE);
+}
+
+/* (hud.c, the seat prompt) whether the unit's seat - the one its player's action would take, an empty one or a rider's
+it boards - is taken only with the button held, as above: the prompt then says "Hold", as Halo 3's own does ("Hold RB
+to ride in Warthog"), not the stand-in message's "Press". A unit already in a seat changes seats at the press */
+boolean h3_spec_seat_held(long unit_index)
+{
+	struct unit_datum *unit;
+
+	return !seat_hold_off() && h3_spec_rules() && unit_index != NONE && (unit = unit_try_and_get(unit_index)) != NULL &&
+		unit->object.parent_object_index == NONE;
 }
 
 /* ---------- semi-automatic and burst weapons: the fastest a shot follows
