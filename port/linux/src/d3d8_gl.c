@@ -11187,6 +11187,128 @@ static void h3_frame_keep(void)
 	xgpu_gl_state_invalidate();
 }
 
+/* the meter's and its grid's read-backs: copied into a ring of pixel buffers
+and read a few frames on, once the GPU is through with them (a fence), rather
+than read at once, which waited for the GPU to finish the frame so far. A
+reading counts at the exposure of the frame it was made in, as the bgfx pass's
+(h3_frame_bgfx.inl) */
+#define H3_FRAME_READS 4
+#define H3_FRAME_READ_BYTES ((H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y + 1) * 4 * sizeof(float))
+typedef GLsync (GLAPIENTRY *h3_frame_fence_sync_proc)(GLenum condition, GLbitfield flags);
+typedef GLenum (GLAPIENTRY *h3_frame_client_wait_sync_proc)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+typedef void (GLAPIENTRY *h3_frame_delete_sync_proc)(GLsync sync);
+
+static struct
+{
+	BOOL looked_up;
+	h3_frame_fence_sync_proc fence_sync;
+	h3_frame_client_wait_sync_proc client_wait_sync;
+	h3_frame_delete_sync_proc delete_sync;
+	GLuint buffers[H3_FRAME_READS];
+	GLsync fences[H3_FRAME_READS];
+	/* (a slot's copy: made, its age in frames, with the grid, at which exposure) */
+	BOOL pending[H3_FRAME_READS], cells[H3_FRAME_READS];
+	unsigned long frames[H3_FRAME_READS], made[H3_FRAME_READS];
+	float exposure[H3_FRAME_READS];
+	unsigned long count;
+	/* the last reading, and the exposure it was read at */
+	BOOL measured_valid, cells_valid;
+	float measured[2], measured_exposure;
+	float cell_values[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
+} h3_frame_reads;
+
+/* the readings the GPU is through with, oldest first (or, without fences,
+three frames on): the newest kept */
+static void h3_frame_reads_take(void)
+{
+	int slot;
+
+	for (;;)
+	{
+		int oldest = -1;
+		const float *mapped;
+		GLenum state;
+
+		for (slot = 0; slot < H3_FRAME_READS; slot++)
+		{
+			if (h3_frame_reads.pending[slot] && (oldest < 0 || h3_frame_reads.made[slot] < h3_frame_reads.made[oldest]))
+				oldest = slot;
+		}
+		if (oldest < 0)
+			return;
+		slot = oldest;
+		if (h3_frame_reads.fences[slot])
+		{
+			/* (the ring full: the oldest waited for, a second at most - a lost context must not hang the game) */
+			state = h3_frame_reads.client_wait_sync(h3_frame_reads.fences[slot], GL_SYNC_FLUSH_COMMANDS_BIT,
+				h3_frame_reads.frames[slot] >= H3_FRAME_READS - 1 ? 1000000000ULL : 0);
+			if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED && state != GL_WAIT_FAILED)
+				return;
+			h3_frame_reads.delete_sync(h3_frame_reads.fences[slot]);
+			h3_frame_reads.fences[slot] = NULL;
+		}
+		else if (h3_frame_reads.frames[slot] < 3)
+			return;
+		h3_frame_reads.pending[slot] = FALSE;
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[slot]);
+		mapped = (const float *)glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)H3_FRAME_READ_BYTES, GL_MAP_READ_BIT);
+		if (mapped)
+		{
+			const float *texel = mapped + H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y * 4;
+			int x, y;
+
+			if (texel[2] > 1e-6f)
+			{
+				h3_frame_reads.measured[0] = texel[0] / texel[2];
+				h3_frame_reads.measured[1] = log2f(0.00001f + texel[1] / texel[2]);
+				h3_frame_reads.measured_exposure = h3_frame_reads.exposure[slot];
+				h3_frame_reads.measured_valid = TRUE;
+				h3_frame_reads.cells_valid = h3_frame_reads.cells[slot];
+				/* (rows from the top, as the 360's texture and its weight map) */
+				for (y = 0; h3_frame_reads.cells[slot] && y < H3_FRAME_CELLS_Y; y++)
+					for (x = 0; x < H3_FRAME_CELLS_X; x++)
+						h3_frame_reads.cell_values[(H3_FRAME_CELLS_Y - 1 - y) * H3_FRAME_CELLS_X + x] =
+							mapped[(y * H3_FRAME_CELLS_X + x) * 4];
+			}
+			glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+		}
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	}
+}
+
+/* a free slot for this frame's readings, bound as the pixel pack buffer (its
+buffer made the first time), or -1 with none free */
+static int h3_frame_reads_slot(void)
+{
+	int slot;
+
+	if (!h3_frame_reads.looked_up)
+	{
+		h3_frame_reads.looked_up = TRUE;
+		h3_frame_reads.fence_sync = (h3_frame_fence_sync_proc)gl_function_extra("glFenceSync");
+		h3_frame_reads.client_wait_sync = (h3_frame_client_wait_sync_proc)gl_function_extra("glClientWaitSync");
+		h3_frame_reads.delete_sync = (h3_frame_delete_sync_proc)gl_function_extra("glDeleteSync");
+		if (!h3_frame_reads.fence_sync || !h3_frame_reads.client_wait_sync || !h3_frame_reads.delete_sync)
+			h3_frame_reads.fence_sync = NULL;
+	}
+	for (slot = 0; slot < H3_FRAME_READS; slot++)
+	{
+		if (!h3_frame_reads.pending[slot])
+			break;
+	}
+	if (slot >= H3_FRAME_READS)
+		return -1;
+	if (!h3_frame_reads.buffers[slot])
+	{
+		glGenBuffers(1, &h3_frame_reads.buffers[slot]);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[slot]);
+		glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)H3_FRAME_READ_BYTES, NULL, GL_STREAM_READ);
+	}
+	else
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[slot]);
+	return slot;
+}
+
 static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, float measured[2])
 {
 	struct render_target_entry *back_buffer, *depth;
@@ -11194,7 +11316,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	GLuint program;
 	float scale_x, scale_y;
 	float sky_ground[4];
-	int i;
+	int i, read_slot;
 
 #ifdef HALO_BGFX
 	if (bg_active())
@@ -11341,12 +11463,16 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glUniform2f(glGetUniformLocation(program, "curve"), parameters->bloom_point, parameters->bloom_inherent);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 
-	/* Halo 3's meter grid: the cells drawn into the meter's texture (it is drawn over below) and read back */
-	if (parameters->meter_cells)
-	{
-		float cells[H3_FRAME_CELLS_Y][H3_FRAME_CELLS_X][4];
-		int x, y;
+	/* (the readings made a few frames ago that are in now; this frame's slot) */
+	for (i = 0; i < H3_FRAME_READS; i++)
+		h3_frame_reads.frames[i] += h3_frame_reads.pending[i] ? 1 : 0;
+	h3_frame_reads_take();
+	read_slot = h3_frame_reads_slot();
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
+	/* Halo 3's meter grid: the cells drawn into the meter's texture (it is drawn over below) and read back */
+	if (parameters->meter_cells && read_slot >= 0)
+	{
 		program = h3_frame_state.programs[H3_FRAME_CELLS_PROGRAM];
 		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(h3_frame_state.meter, 0));
 		glViewport(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y);
@@ -11355,11 +11481,10 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 		glUniform2f(glGetUniformLocation(program, "source_size"), (float)((width >> 2) > 0 ? width >> 2 : 1), (float)((height >> 2) > 0 ? height >> 2 : 1));
 		glUniform2f(glGetUniformLocation(program, "cell_count"), (float)H3_FRAME_CELLS_X, (float)H3_FRAME_CELLS_Y);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
-		glReadPixels(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y, GL_RGBA, GL_FLOAT, cells);
-		/* (rows from the top, as the 360's texture and its weight map) */
-		for (y = 0; y < H3_FRAME_CELLS_Y; y++)
-			for (x = 0; x < H3_FRAME_CELLS_X; x++)
-				parameters->meter_cells[(H3_FRAME_CELLS_Y - 1 - y) * H3_FRAME_CELLS_X + x] = cells[y][x][0];
+		/* (into the slot's buffer, read when the GPU is through: h3_frame_reads_take) */
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[read_slot]);
+		glReadPixels(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y, GL_RGBA, GL_FLOAT, NULL);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 	}
 
 	/* the meter: the source's intensity, its last mip read back */
@@ -11373,14 +11498,31 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindSampler(0, 0);
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.meter);
 	glGenerateMipmap(GL_TEXTURE_2D);
+	if (read_slot >= 0)
 	{
-		float texel[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[read_slot]);
+		glGetTexImage(GL_TEXTURE_2D, H3_FRAME_METER_LEVEL, GL_RGBA, GL_FLOAT,
+			(void *)(H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y * 4 * sizeof(float)));
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+		h3_frame_reads.fences[read_slot] = h3_frame_reads.fence_sync ?
+			h3_frame_reads.fence_sync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : NULL;
+		h3_frame_reads.pending[read_slot] = TRUE;
+		h3_frame_reads.cells[read_slot] = parameters->meter_cells != NULL;
+		h3_frame_reads.exposure[read_slot] = parameters->exposure;
+		h3_frame_reads.frames[read_slot] = 0;
+		h3_frame_reads.made[read_slot] = ++h3_frame_reads.count;
+	}
+	/* (the last reading, as its frame's light reads at this frame's exposure) */
+	if (h3_frame_reads.measured_valid && h3_frame_reads.measured_exposure > 0.0f && parameters->exposure > 0.0f)
+	{
+		float ratio = parameters->exposure / h3_frame_reads.measured_exposure;
 
-		glGetTexImage(GL_TEXTURE_2D, H3_FRAME_METER_LEVEL, GL_RGBA, GL_FLOAT, texel);
-		if (texel[2] > 1e-6f)
+		measured[0] = h3_frame_reads.measured[0] + log2f(ratio);
+		measured[1] = h3_frame_reads.measured[1] + log2f(ratio);
+		if (parameters->meter_cells && h3_frame_reads.cells_valid)
 		{
-			measured[0] = texel[0] / texel[2];
-			measured[1] = log2f(0.00001f + texel[1] / texel[2]);
+			for (i = 0; i < H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y; i++)
+				parameters->meter_cells[i] = h3_frame_reads.cell_values[i] * ratio;
 		}
 	}
 	glBindSampler(0, h3_frame_state.linear);

@@ -337,7 +337,9 @@ static void bg_blit_2d(bgfx_view_id_t view, bgfx_texture_handle_t destination, u
 	bgfx_blit(view, &to, &from);
 }
 
-/* a read-back of the texture's top mip level into data */
+/* a read-back of the texture's top mip level into data, there by the frame
+number it returns (bgfx reads it at the end of the next frame's submit, the
+GPU through with it by then rather than waited for: tools/bgfx-patches/0012) */
 static uint32_t bg_read_texture(bgfx_texture_handle_t texture, void *data)
 {
 	bgfx_texture_region_t region = { 0 };
@@ -10921,6 +10923,10 @@ extern char bgfx_gpu_name[256];
 the frame's first timestamp on Windows (game issue #939), and nothing else
 reads it */
 extern int bgfx_vk_gpu_timer;
+/* whether bgfx's texture read-backs (bg_read_texture) wait for the GPU at
+once, as before the bgfx patch 0012, rather than being read at the end of the
+next frame's submit: HALO_BGFX_READ_WAITS=1, to compare the two */
+extern int bgfx_read_texture_waits;
 
 /* this frame's shader and vertex work, for debug.gpu_stats's slow frames
 (D3DDevice_Present, after the frame); the next frame's starts. Pipelines are
@@ -12293,6 +12299,7 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		platform_log("bgfx: debug.gpu_capture needs MTL_CAPTURE_ENABLED=1 in the environment the game starts with");
 #endif
 	bgfx_vk_gpu_timer = config_boolean("debug.gpu_stats");
+	bgfx_read_texture_waits = getenv("HALO_BGFX_READ_WAITS") && atoi(getenv("HALO_BGFX_READ_WAITS")) > 0;
 	if (!bgfx_init(&init))
 	{
 		platform_log("bgfx: %s does not start", bgfx_get_renderer_name(init.type));
