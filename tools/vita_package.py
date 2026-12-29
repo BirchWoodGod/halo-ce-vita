@@ -61,7 +61,7 @@ def main() -> int:
     run([sys.executable, "chupathingyce/configure.py", "--console-port", "port/vita", "--vita-all-games",
          *([] if arguments.dev else ["--release"]), "--vita-build-number", arguments.build_number,
          *(["--vita-unsafe"] if arguments.unsafe else []), *(["--vita-preview"] if arguments.preview else []),
-         *(["--vita-version-suffix", arguments.version_suffix] if arguments.version_suffix else []), *arguments.configure])
+         *([f"--vita-version-suffix={arguments.version_suffix}"] if arguments.version_suffix else []), *arguments.configure])
     run(["ninja", *(["-j", arguments.jobs] if arguments.jobs else []), "vita"])
     described = json.loads((ROOT / "build/vita/package.json").read_text(encoding="utf-8"))
     vpk = ROOT / described["vpk"]
