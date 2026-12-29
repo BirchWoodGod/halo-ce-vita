@@ -101,13 +101,13 @@ The Welcome screen also takes Halo PC or Custom Edition (**ADD HALO PC OR CUSTOM
 | **Consoles, in testing** | [Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme) and [Switch](https://github.com/ChupathingyCE/warthog-switch#readme), as homebrew. |
 | **Community ports** | [Xbox Series](https://github.com/ChupathingyCE/warthog-UWP#readme), [PS3](https://github.com/ChupathingyCE/warthog-ps3), PSP, Vita, PS4 and PS5. |
 
-Halo CE runs on all of them. Halo 2, Halo 3, Halo 3: ODST and Shadowrun need Windows, Mac or Linux. Halo 2 and Halo 3 are early on Android, and Stubbs the Zombie plays there too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
+Halo CE runs on all of them. Halo 2 and Halo 3 run on Windows, Mac, Linux and Android (early on Android). Halo 3: ODST and Shadowrun need Windows, Mac or Linux, and Stubbs the Zombie plays on Android too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
 
 ## Compatibility
 
-- Halo CE plays with Legacy players (OpenCE-compatible clients) in both directions. Every pull request runs a test game against them.
+- Halo CE plays with Legacy players (OpenCE-compatible clients) in both directions. Every pull request runs a wire test, and a game against a real OpenCE build runs every night.
 - For Halo 2 and Halo 3, play on the same version as the host, with the same set of files: MCC, Xbox or Xbox 360.
-- Every desktop build is 64-bit. On a 32-bit PC, stay on 0.9.3.
+- Every desktop build is 64-bit. On a 32-bit PC, stay on 0.9.3: its updater offers 0.9.3a, then stops without changing anything.
 - Your saves, profiles and settings carry over when you update.
 
 The tables are in [docs/compatibility.md](docs/compatibility.md).
