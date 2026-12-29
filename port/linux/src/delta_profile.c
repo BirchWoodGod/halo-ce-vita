@@ -1799,8 +1799,6 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 			playlist->largest_party = int_value(reader);
 		else if (!strcmp(key, "searching"))
 			playlist->searching = int_value(reader);
-		else if (!strcmp(key, "level"))
-			playlist->level = int_value(reader);
 		else if (!strcmp(key, "required_level"))
 			playlist->required_level = int_value(reader);
 		else if (!strcmp(key, "always_listed"))
@@ -1825,10 +1823,7 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 	}
 	if (playlist->searching < 0)
 		playlist->searching = 0;
-	/* (Halo 2's ranges: levels 1 to 50, else none; access levels 0 to 7,
-	a higher requirement the highest) */
-	if (playlist->level < 0 || playlist->level > 50)
-		playlist->level = 0;
+	/* (Halo 2's access levels 0 to 7, a higher requirement the highest) */
 	if (playlist->required_level < 0)
 		playlist->required_level = 0;
 	if (playlist->required_level > 7)
@@ -1903,6 +1898,63 @@ static void read_match_found(struct reader *reader, struct social_match *match)
 		else
 			skip_value(reader, 1);
 	}
+}
+
+int delta_profile_parse_ratings(const char *text, const char *title, char playlists[][SOCIAL_MATCH_ID_SIZE], int *levels,
+	int most)
+{
+	struct reader reader;
+	char key[32];
+	int first = 1, found = 0, count = 0;
+
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!title || !take(&reader, '{'))
+		return -1;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		int item_first = 1;
+
+		if (!strcmp(key, "items") && take(&reader, '['))
+		{
+			found = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				char field[32], its_title[16] = "", playlist[SOCIAL_MATCH_ID_SIZE] = "";
+				int level = 0, field_first = 1;
+
+				if (!take(&reader, '{'))
+				{
+					skip_value(&reader, 0);
+					continue;
+				}
+				while (!reader.failed && member(&reader, field, sizeof(field), &field_first))
+				{
+					if (!strcmp(field, "title"))
+						text_value(&reader, its_title, sizeof(its_title));
+					else if (!strcmp(field, "playlist"))
+						text_value(&reader, playlist, sizeof(playlist));
+					else if (!strcmp(field, "level"))
+						level = int_value(&reader);
+					else
+						skip_value(&reader, 1);
+				}
+				/* (this title's alone, a level Halo 2 shows: 1 to 50) */
+				if (!reader.failed && !strcmp(its_title, title) && playlist[0] && level >= 1 && level <= 50 &&
+					count < most)
+				{
+					memcpy(playlists[count], playlist, sizeof(playlist));
+					levels[count] = level;
+					count++;
+				}
+			}
+		}
+		else
+			skip_value(&reader, 1);
+	}
+	if (reader.failed || !found)
+		return -1;
+	return count;
 }
 
 int delta_profile_parse_match(const char *text, struct social_match *match)

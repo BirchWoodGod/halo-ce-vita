@@ -11,7 +11,7 @@ leader searches for the whole squad; the matchmaking screen shows its
 stage (searching, then the game) and B leaves matchmaking. Here:
 
 - A playlist's row says this copy's level in it (Level 12), when the
-  site's Halo 2 playlists carry one (levels: h2_level_rules.h).
+  ratings service has one (levels: h2_level_rules.h).
 - A playlist with a required level above the profile's access level (its
   Delta plate grant's Bungie.net level, 1 without one) is not listed
   unless it is always listed, as Halo 2 hid them; the site refuses a party
