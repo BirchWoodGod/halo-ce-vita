@@ -777,9 +777,10 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 	}
 	{
 		char const *setting = getenv("HALO_H3_SOUND_PACK_THREADS");
+		int wanted = setting ? atoi(setting) : 0;
 
-		if (setting && atoi(setting) > 0)
-			threads = atoi(setting) > 32 ? 32 : atoi(setting);
+		if (wanted > 0)
+			threads = wanted > 32 ? 32 : wanted;
 	}
 	/* (in batches of about 16 MB of XMA2: read on this thread - the cache is
 	one reader -, decoded on threads; the level's own written in the index's
