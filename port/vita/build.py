@@ -897,8 +897,10 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         # split screen game with bots goes on to its next map and game type
         # after the scores (mpbots.playlist, chupathingyce
         # port/linux/game/mpbots_playlist.inc)
+        # (the one cap: the most that join, and the most the menus' BOTS
+        # rows offer)
         defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", f"-DMPBOTS_WANTED_MOST={ce_bots_most}",
-                    "-DHALO_MPBOTS_PLAYLIST"]
+                    f"-DMPBOTS_MENUS_MOST={ce_bots_most}", "-DHALO_MPBOTS_PLAYLIST"]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
