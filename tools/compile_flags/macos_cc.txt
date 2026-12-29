@@ -34,6 +34,8 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/mcc/host/mcc_preview_image.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_preview_image.o
   build/macos/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_texture_bridge.o
   build/macos/lp64/port/common/modes/forge/host/forge_store.c -> build/macos/obj-arm64/port/common/modes/forge/host/forge_store.o
+  build/macos/lp64/port/common/modes/spv3/host/spv3_installer.c -> build/macos/obj-arm64/port/common/modes/spv3/host/spv3_installer.o
+  build/macos/lp64/port/common/modes/spv3/host/spv3_updates.c -> build/macos/obj-arm64/port/common/modes/spv3/host/spv3_updates.o
   build/macos/lp64/port/common/ui/host/guide_layout.c -> build/macos/obj-arm64/port/common/ui/host/guide_layout.o
   build/macos/lp64/port/common/ui/host/launcher.c -> build/macos/obj-arm64/port/common/ui/host/launcher.o
   build/macos/lp64/port/common/ui/host/lobby_layout.c -> build/macos/obj-arm64/port/common/ui/host/lobby_layout.o
@@ -144,8 +146,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/service_record.c -> build/macos/obj-arm64/port/linux/src/service_record.o
   build/macos/lp64/port/linux/src/settings_rows.c -> build/macos/obj-arm64/port/linux/src/settings_rows.o
   build/macos/lp64/port/linux/src/social.c -> build/macos/obj-arm64/port/linux/src/social.o
-  build/macos/lp64/port/linux/src/spv3_installer.c -> build/macos/obj-arm64/port/linux/src/spv3_installer.o
-  build/macos/lp64/port/linux/src/spv3_updates.c -> build/macos/obj-arm64/port/linux/src/spv3_updates.o
   build/macos/lp64/port/linux/src/steam_bridge_api.c -> build/macos/obj-arm64/port/linux/src/steam_bridge_api.o
   build/macos/lp64/port/linux/src/steam_bridge_cmd.c -> build/macos/obj-arm64/port/linux/src/steam_bridge_cmd.o
   build/macos/lp64/port/linux/src/steam_bridge_find.c -> build/macos/obj-arm64/port/linux/src/steam_bridge_find.o
@@ -345,6 +345,8 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_network.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
   build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/macos/lp64/port/common/modes/spv3/game/spv3_initc.c -> build/macos/obj-arm64/port/common/modes/spv3/game/spv3_initc.o
+  build/macos/lp64/port/common/modes/spv3/game/spv3_mode.c -> build/macos/obj-arm64/port/common/modes/spv3/game/spv3_mode.o
   build/macos/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_campaign.o
   build/macos/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_engine.o
   build/macos/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/macos/obj-arm64/port/common/modes/stubbs/game/stubbs_functions.o
@@ -486,8 +488,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-arm64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-arm64/port/linux/game/server_browser.o
   build/macos/lp64/port/linux/game/shield_look.c -> build/macos/obj-arm64/port/linux/game/shield_look.o
-  build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-arm64/port/linux/game/spv3_initc.o
-  build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-arm64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-arm64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-arm64/port/linux/game/structure_culling.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
@@ -1463,6 +1463,8 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/mcc/host/mcc_preview_image.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_preview_image.o
   build/macos/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_texture_bridge.o
   build/macos/lp64/port/common/modes/forge/host/forge_store.c -> build/macos/obj-x86_64/port/common/modes/forge/host/forge_store.o
+  build/macos/lp64/port/common/modes/spv3/host/spv3_installer.c -> build/macos/obj-x86_64/port/common/modes/spv3/host/spv3_installer.o
+  build/macos/lp64/port/common/modes/spv3/host/spv3_updates.c -> build/macos/obj-x86_64/port/common/modes/spv3/host/spv3_updates.o
   build/macos/lp64/port/common/ui/host/guide_layout.c -> build/macos/obj-x86_64/port/common/ui/host/guide_layout.o
   build/macos/lp64/port/common/ui/host/launcher.c -> build/macos/obj-x86_64/port/common/ui/host/launcher.o
   build/macos/lp64/port/common/ui/host/lobby_layout.c -> build/macos/obj-x86_64/port/common/ui/host/lobby_layout.o
@@ -1573,8 +1575,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/service_record.c -> build/macos/obj-x86_64/port/linux/src/service_record.o
   build/macos/lp64/port/linux/src/settings_rows.c -> build/macos/obj-x86_64/port/linux/src/settings_rows.o
   build/macos/lp64/port/linux/src/social.c -> build/macos/obj-x86_64/port/linux/src/social.o
-  build/macos/lp64/port/linux/src/spv3_installer.c -> build/macos/obj-x86_64/port/linux/src/spv3_installer.o
-  build/macos/lp64/port/linux/src/spv3_updates.c -> build/macos/obj-x86_64/port/linux/src/spv3_updates.o
   build/macos/lp64/port/linux/src/steam_bridge_api.c -> build/macos/obj-x86_64/port/linux/src/steam_bridge_api.o
   build/macos/lp64/port/linux/src/steam_bridge_cmd.c -> build/macos/obj-x86_64/port/linux/src/steam_bridge_cmd.o
   build/macos/lp64/port/linux/src/steam_bridge_find.c -> build/macos/obj-x86_64/port/linux/src/steam_bridge_find.o
@@ -1774,6 +1774,8 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_network.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
   build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
+  build/macos/lp64/port/common/modes/spv3/game/spv3_initc.c -> build/macos/obj-x86_64/port/common/modes/spv3/game/spv3_initc.o
+  build/macos/lp64/port/common/modes/spv3/game/spv3_mode.c -> build/macos/obj-x86_64/port/common/modes/spv3/game/spv3_mode.o
   build/macos/lp64/port/common/modes/stubbs/game/stubbs_campaign.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_campaign.o
   build/macos/lp64/port/common/modes/stubbs/game/stubbs_engine.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_engine.o
   build/macos/lp64/port/common/modes/stubbs/game/stubbs_functions.c -> build/macos/obj-x86_64/port/common/modes/stubbs/game/stubbs_functions.o
@@ -1915,8 +1917,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-x86_64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-x86_64/port/linux/game/server_browser.o
   build/macos/lp64/port/linux/game/shield_look.c -> build/macos/obj-x86_64/port/linux/game/shield_look.o
-  build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-x86_64/port/linux/game/spv3_initc.o
-  build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-x86_64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-x86_64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-x86_64/port/linux/game/structure_culling.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o

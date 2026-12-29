@@ -214,6 +214,14 @@ port/common/modes/shadowrun/game/shadowrun_network.c                modes/shadow
 port/common/modes/shadowrun/game/shadowrun_test_carry.c             modes/shadowrun   port-game
 port/common/modes/shadowrun/game/tag_schema_shadowrun.c             modes/shadowrun   port-game       validator
 
+# port/common/modes/spv3/game
+port/common/modes/spv3/game/spv3_initc.c                            modes/spv3        port-game
+port/common/modes/spv3/game/spv3_mode.c                             modes/spv3        port-game
+
+# port/common/modes/spv3/host
+port/common/modes/spv3/host/spv3_installer.c                        modes/spv3        platform
+port/common/modes/spv3/host/spv3_updates.c                          modes/spv3        platform
+
 # port/common/modes/stubbs/game
 port/common/modes/stubbs/game/stubbs_campaign.c                     modes/stubbs      port-game
 port/common/modes/stubbs/game/stubbs_engine.c                       modes/stubbs      port-game
@@ -618,8 +626,6 @@ port/linux/game/rocket_lighting.c                                   render      
 port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
 port/linux/game/shield_look.c                                       render            port-game
-port/linux/game/spv3_initc.c                                        modes/spv3        port-game
-port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
 port/linux/game/team_change.c                                       online-core       port-game
@@ -751,8 +757,6 @@ port/linux/src/server_names.c                                       online-core 
 port/linux/src/service_record.c                                     delta             platform
 port/linux/src/settings_rows.c                                      ui                platform
 port/linux/src/social.c                                             delta             platform
-port/linux/src/spv3_installer.c                                     modes/spv3        platform
-port/linux/src/spv3_updates.c                                       modes/spv3        platform
 port/linux/src/steam_bridge_api.c                                   steam             platform
 port/linux/src/steam_bridge_cmd.c                                   steam             platform
 port/linux/src/steam_bridge_find.c                                  steam             platform

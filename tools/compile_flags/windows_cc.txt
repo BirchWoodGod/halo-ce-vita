@@ -34,6 +34,8 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\mcc\host\mcc_preview_image.c -> build\windows\obj\port\common\mcc\host\mcc_preview_image.o
   port\common\mcc\host\mcc_texture_bridge.c -> build\windows\obj\port\common\mcc\host\mcc_texture_bridge.o
   port\common\modes\forge\host\forge_store.c -> build\windows\obj\port\common\modes\forge\host\forge_store.o
+  port\common\modes\spv3\host\spv3_installer.c -> build\windows\obj\port\common\modes\spv3\host\spv3_installer.o
+  port\common\modes\spv3\host\spv3_updates.c -> build\windows\obj\port\common\modes\spv3\host\spv3_updates.o
   port\common\ui\host\guide_layout.c -> build\windows\obj\port\common\ui\host\guide_layout.o
   port\common\ui\host\launcher.c -> build\windows\obj\port\common\ui\host\launcher.o
   port\common\ui\host\lobby_layout.c -> build\windows\obj\port\common\ui\host\lobby_layout.o
@@ -145,8 +147,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\src\service_record.c -> build\windows\obj\port\linux\src\service_record.o
   port\linux\src\settings_rows.c -> build\windows\obj\port\linux\src\settings_rows.o
   port\linux\src\social.c -> build\windows\obj\port\linux\src\social.o
-  port\linux\src\spv3_installer.c -> build\windows\obj\port\linux\src\spv3_installer.o
-  port\linux\src\spv3_updates.c -> build\windows\obj\port\linux\src\spv3_updates.o
   port\linux\src\steam_bridge_api.c -> build\windows\obj\port\linux\src\steam_bridge_api.o
   port\linux\src\steam_bridge_cmd.c -> build\windows\obj\port\linux\src\steam_bridge_cmd.o
   port\linux\src\steam_bridge_find.c -> build\windows\obj\port\linux\src\steam_bridge_find.o
@@ -710,6 +710,8 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\shadowrun\game\shadowrun_network.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_network.o
   port\common\modes\shadowrun\game\shadowrun_test_carry.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_test_carry.o
   port\common\modes\shadowrun\game\tag_schema_shadowrun.c -> build\windows\obj\port\common\modes\shadowrun\game\tag_schema_shadowrun.o
+  port\common\modes\spv3\game\spv3_initc.c -> build\windows\obj\port\common\modes\spv3\game\spv3_initc.o
+  port\common\modes\spv3\game\spv3_mode.c -> build\windows\obj\port\common\modes\spv3\game\spv3_mode.o
   port\common\modes\stubbs\game\stubbs_campaign.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_campaign.o
   port\common\modes\stubbs\game\stubbs_engine.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_engine.o
   port\common\modes\stubbs\game\stubbs_functions.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_functions.o
@@ -851,8 +853,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\script_rcon.c -> build\windows\obj\port\linux\game\script_rcon.o
   port\linux\game\server_browser.c -> build\windows\obj\port\linux\game\server_browser.o
   port\linux\game\shield_look.c -> build\windows\obj\port\linux\game\shield_look.o
-  port\linux\game\spv3_initc.c -> build\windows\obj\port\linux\game\spv3_initc.o
-  port\linux\game\spv3_mode.c -> build\windows\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows\obj\port\linux\game\structure_culling.o
   port\linux\game\team_change.c -> build\windows\obj\port\linux\game\team_change.o
