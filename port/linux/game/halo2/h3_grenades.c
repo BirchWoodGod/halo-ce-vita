@@ -408,6 +408,7 @@ void h3_grenades_gather(
 	{
 		struct h3g_kind *kind = &type->kinds[k];
 		long thrown = kind->effect, attachment_count, j;
+		boolean every_update = FALSE;
 		unsigned long attachments;
 		struct h3_cache_tag u;
 
@@ -438,12 +439,23 @@ void h3_grenades_gather(
 					{
 						h3g_damage_read(cache, jpt, &kind->damage);
 						kind->fire = TRUE;
+						/* (a damage part made every update - its flags' bit 5, Halo 3's effects make such a part
+						each update of its event, not once at the event's start -: the fire's damage every update.
+						The firebomb's burn has it: its 0.5..1.0 points came once in the loop's 4 s here, 15..30 a
+						second in Halo 3. HALO_H3_FIRE_EVERY_UPDATE=0: once an event, as before) */
+						if ((h3_cache_read16(cache, parts + 0x60 * (unsigned long)p + 8) & (1 << 5)) &&
+							!(getenv("HALO_H3_FIRE_EVERY_UPDATE") && !atoi(getenv("HALO_H3_FIRE_EVERY_UPDATE"))))
+						{
+							every_update = TRUE;
+						}
 					}
 				}
 			}
 		}
 		if (kind->fire && !(kind->interval >= 0.1f))
 			kind->interval = 0.5f;
+		if (kind->fire && every_update)
+			kind->interval = 1.0f / (float)TICKS_PER_SECOND;
 		/* (the parts' cones are 0 - the way each goes is its location's, the
 		grenade's markers, not read here -: a stand-in spread. A fragment
 		within 45 degrees of the axis; a fire thing one of several fanned
