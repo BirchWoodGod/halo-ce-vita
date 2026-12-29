@@ -856,8 +856,7 @@ static struct
 	real full, lower;   /* wu: full damage to `full`, the lower bound from `lower` */
 } const sw_falloff[] =
 {
-	/* (the data's 2..4 by the
-	distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
+	/* (the data's 2..4 by the distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
 	measured pellets, by the distance from the eye to the dummy: 2 wu 7.27
 	(13 pellets), 3 wu 5.48-5.55, 4 wu 3.6-3.9 (
 	scale 0.09-0.13), 5 wu 3.0 (the lower bound) - one straight line,
@@ -959,13 +958,13 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	}
 	/* (measured: every other Halo 3 round full - this engine scales an impact by
 	the projectile's speed between its initial and final velocity, which took
-	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
+	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu. The
+	flamethrower's stream too: it slows from 12 to 2 wu/s within 2 units, so the
+	engine's scale left its 7 points at 0.8 a hit from there on. Halo 3 scales
+	an impact by the distance flown where the projectile's flag asks it - the
+	shotgun's and the Mauler's - and by nothing else) */
 	if (i == 2)
-	{
-		if (!sw_on(_sw_falloff))
-			return scale;
-		return strstr(name, "h3_flamethrower") ? scale : 1.0f;   /* (the flamethrower: not measured - the engine's) */
-	}
+		return sw_on(_sw_falloff) ? 1.0f : scale;
 	/* (PELLETS without FALLOFF did
 	15 pellets of 10 at any range - the shotgun's falloff goes with its
 	pellets; the mauler's with FALLOFF alone) */
