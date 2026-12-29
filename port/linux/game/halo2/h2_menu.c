@@ -87,6 +87,9 @@ skin's words' height below the one before.
 #include "rasterizer/rasterizer_cinematics.h"
 #include "networking/network_game_globals.h"
 #include "saved games/game_state.h"
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+#include "../hud_buttons.h"
+#endif
 #include "h2_scripts.h"
 #include "custom_edition_maps.h"
 #include "interface/ui_widget.h"
@@ -2061,6 +2064,17 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 			real gy = frame->y - (baseline + (real)g->origin_y) * frame->scale;
 			real gs = g->scale > 0 ? (real)g->scale : 1.0f;
 
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+			/* (a handheld: the A, B, X and Y pictures as its own buttons, drawn by the overlay in the picture's box) */
+			if (c >= H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH && c < H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH + 4 &&
+				hud_buttons_draw((short)(c - (H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH)), gx, gy, (real)g->width * gs * frame->scale,
+					(real)g->height * gs * frame->scale, (real)(color >> 24) / 255.0f))
+			{
+				pen += (real)g->advance;
+				sharp_pen += (real)g->advance * frame->scale * pixels;
+				continue;
+			}
+#endif
 			h2_menu_quad(page, gx, gy, gx + (real)g->width * gs * frame->scale, gy + (real)g->height * gs * frame->scale,
 				(real)g->x / (real)font->page_width, (real)g->y / (real)font->page_height,
 				(real)(g->x + g->width) / (real)font->page_width, (real)(g->y + g->height) / (real)font->page_height, glyph_color,
