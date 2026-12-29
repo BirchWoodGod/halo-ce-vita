@@ -36,6 +36,10 @@ engine's tag name) on the structure's collision material material_index.
 FALSE: no room, the line left out */
 unsigned char h3_impact_effects_add(char const *projectile, long material_index, char const *effect);
 
+/* (the make) projectile shows effect as well - the line's second effect, the weapon's own impact - on the
+structure's collision material material_index, or (NONE) on anything with no line of its own */
+unsigned char h3_impact_effects_add_second(char const *projectile, long material_index, char const *effect);
+
 /* how many lines there are */
 long h3_impact_effects_count(void);
 
@@ -43,5 +47,8 @@ long h3_impact_effects_count(void);
 structure's collision material material_index: Halo 3's for that surface, or
 chosen where there is no line (or its tag is not loaded) */
 long h3_impact_effect(long projectile_definition_index, long material_index, long chosen);
+
+/* the second effect a projectile shows where it lands (material_index NONE: not on the structure), NONE */
+long h3_impact_second_effect(long projectile_definition_index, long material_index);
 
 #endif

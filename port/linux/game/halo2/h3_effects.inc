@@ -4813,6 +4813,30 @@ H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *mat
 	return NONE;
 }
 
+/* the same line's second effect (0x10: the weapon's own impact, shown with the material's - Aaron Summers' Halo 3 decomp,
+summers-aaron/halo-3, commit fd0106503afb: source/effects/material_effect_types.h second_effect), NONE */
+H2_ALIGN static long h3fx_material_second_effect(long foot, long event, char const *material)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag t;
+	long count, k;
+	unsigned long events, effects;
+
+	if (foot == NONE || !h3_cache_tag_get(cache, foot, &t) || !h3_cache_block(cache, t.address, 0x24, &count, &events) || event >= count ||
+		!h3_cache_block(cache, events + 0x24 * (unsigned long)event + 0x18, 0x28, &count, &effects))
+	{
+		return NONE;
+	}
+	for (k = 0; k < count; k++)
+	{
+		unsigned long at = effects + 0x28 * (unsigned long)k;
+
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, at + 0x20)), material))
+			return h3_cache_reference(cache, at + 0x10);
+	}
+	return NONE;
+}
+
 /* set while a grenade's projectile is made: its bounces too */
 static boolean h3fx_gren1_grenade;
 
@@ -4883,6 +4907,13 @@ H2_ALIGN static char const *h3fx_material_parent(char const *material)
 	return NULL;
 }
 
+/* whether there is room for one more effect made for the surfaces' own impacts: the places table's last 300 and the last
+80 sprite sheets are kept for what is made after (a full table leaves a stand-in's effect in, or an effect's emitter out) */
+H2_ALIGN static boolean h3fx_surface_room(void)
+{
+	return h2fx.target_count + 300 < h2fx_maximum_targets() && h2fx.sheet_count + 80 < H2FX_MAXIMUM_SHEETS;
+}
+
 /* a made projectile's impact on each collision material of the level's structure (sbsp 0x28, 0x18 each, its global
 material's index at 0x10): Halo 3's own for that surface's material - its line in the projectile's material effects
 (event 15), else its parent's, and so up, as Halo 3 looks it up (Aaron Summers' Halo 3 decomp, summers-aaron/halo-3,
@@ -4899,6 +4930,18 @@ H2_ALIGN static void h3fx_surface_impacts(struct build *build, long foot, char c
 
 	if (foot == NONE || !h3fx_knob("HALO_H3_FX_SURFACE_IMPACTS"))
 		return;
+	/* (the line's second effect - the weapon's own impact, a rifle round's small flash, on every material - shown with
+	the material's: none was. The default material's for what is not a structure's surface) */
+	{
+		long second = h3fx_material_second_effect(foot, 15, "default_material");
+		short made = second != NONE && h3fx_surface_room() ? h3fx_effect_made(build, second) : NONE;
+
+		if (made != NONE)
+		{
+			h2fx_target_add(_h2fx_target_named, 0, "", 0, made);
+			h3_impact_effects_add_second(name, NONE, h2fx.effects[made].name);
+		}
+	}
 	for (i = 0; i < tags; i++)
 	{
 		if (h3_cache_tag_get(cache, i, &t) && t.group_tag == 'sbsp' && t.address)
@@ -4932,8 +4975,7 @@ H2_ALIGN static void h3fx_surface_impacts(struct build *build, long foot, char c
 		}
 		if (effect == NONE)
 			continue;
-		/* (the places table's last 300 kept for what is made after: a full table leaves the stand-in's effects in) */
-		if (h2fx.target_count + 300 >= h2fx_maximum_targets())
+		if (!h3fx_surface_room())
 			break;
 		made = h3fx_effect_made(build, effect);
 		if (made == NONE)
@@ -4942,6 +4984,16 @@ H2_ALIGN static void h3fx_surface_impacts(struct build *build, long foot, char c
 		h2fx_target_add(_h2fx_target_named, 0, "", 0, made);
 		if (h3_impact_effects_add(name, i, h2fx.effects[made].name))
 			made_lines++;
+		{
+			long second = material ? h3fx_material_second_effect(foot, 15, material) : NONE;
+			short second_made = second != NONE && h3fx_surface_room() ? h3fx_effect_made(build, second) : NONE;
+
+			if (second_made != NONE)
+			{
+				h2fx_target_add(_h2fx_target_named, 0, "", 0, second_made);
+				h3_impact_effects_add_second(name, i, h2fx.effects[second_made].name);
+			}
+		}
 		if (h3fx.debug)
 			platform_log("h3 effects: %s on collision material %ld (%s%s%s): %s", name, i, own ? own : "", material != own ? " by " : "",
 				material != own && material ? material : "", h2fx.effects[made].name);
@@ -4998,8 +5050,9 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 				{
 					unsigned long x = effects + 0x28 * (unsigned long)q;
 
-					platform_log("h3 gren1:     %s: %s", h3_cache_string(cache, h3_cache_read32(cache, x + 0x20)),
-						h3_cache_tag_name(cache, h3_cache_reference(cache, x)));
+					platform_log("h3 gren1:     %s: %s; second %s; sweetener mode %d", h3_cache_string(cache, h3_cache_read32(cache, x + 0x20)),
+						h3_cache_tag_name(cache, h3_cache_reference(cache, x)), h3_cache_tag_name(cache, h3_cache_reference(cache, x + 0x10)),
+						(int)(h3_cache_read32(cache, x + 0x24) >> 16 & 0xFF));
 				}
 			}
 		}

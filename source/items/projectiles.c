@@ -1823,7 +1823,7 @@ static void projectile_collision(
 				marker_points,
 				marker_forwards,
 				effect_scale,
-				material_effect_scale);
+				material_effect_scale); HALO2({ extern boolean h3_level_direct_loaded(void); extern long h3_impact_second_effect(long projectile_definition_index, long material_index); /* port: on a Halo 3 level, the weapon's own impact effect with the material's - its material effects line's second effect (port/linux/game/halo3/h3_impact_effects.c) */ if (h3_level_direct_loaded() && collision->type == _collision_result_structure && response != _projectile_material_response_reflect && response != _projectile_material_response_attach) { long h3_second = h3_impact_second_effect(projectile->definition_index, collision->material_index); if (h3_second != NONE) projectile_effect_new(projectile_index, h3_second, collision, marker_points, marker_forwards, effect_scale, material_effect_scale); } })
 		}
 
 		if (!TEST_FLAG(projectile->projectile.flags, _projectile_counting_down_bit) &&
