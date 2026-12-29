@@ -85,5 +85,76 @@ int main(void)
 	now += VITA_CTRL_PORT_INFO_US;
 	vita_ctrl_ports_read(&ports, &layer, now, &first);
 	check("a pad gone: its player has none", !vita_ctrl_ports_player(&ports, 1, &own) && !own.buttons);
+
+	/* a paired pad's bumpers kept apart, and whose controls are played */
+	memset(&ports, 0, sizeof(ports));
+	types[2] = 0;
+	pads[0].buttons = 0;
+	pads[1].buttons = VITA_CTRL_L1 | 0x200;
+	pads[1].lx = 128;
+	now += VITA_CTRL_PORT_INFO_US;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("full: L1 apart from L2, R2 as R", first.full == (VITA_CTRL_L1 | 0x200) && first.buttons == (0x100 | 0x200));
+	check("full: the paired pad is the one played", first.paired);
+	pads[1].buttons = 0;
+	pads[0].buttons = 0x100;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("full: the Vita's own L is L, and the Vita is played", first.full == 0x100 && !first.paired);
+	pads[0].buttons = 0;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("full: nobody pressing: as it was", !first.paired);
+	/* (a PS TV: port 0 is the first controller again, its L1 as L) */
+	ports.tv = 1;
+	pads[0].buttons = 0x100 | 0x4000;
+	pads[1].buttons = VITA_CTRL_L1 | 0x4000;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("PS TV: port 0's copy left out", first.full == (VITA_CTRL_L1 | 0x4000) && first.buttons == (0x100 | 0x4000) &&
+		first.paired);
+	pads[0].buttons = pads[1].buttons = 0;
+
+	/* a worn stick's rest: learnt while it lies still, and measured from there */
+	memset(&ports, 0, sizeof(ports));
+	pads[0].lx = 93;
+	pads[0].rx = 155;
+	pads[1].lx = 128;
+	now += VITA_CTRL_PORT_INFO_US;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: off, the stick as the port gives it", first.lx == 93 && first.rx == 155);
+	ports.rest_on = 1;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: not learnt at once", first.lx == 93);
+	pads[0].lx = 94;
+	now += VITA_STICK_REST_US;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: learnt after lying still (93-94 and 155)", first.lx >= 127 && first.lx <= 129 && first.rx == 128);
+	pads[0].lx = 0;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: the left end is still the end", first.lx == 0);
+	pads[0].lx = 255;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: the right end is still the end", first.lx == 255);
+	pads[0].lx = 93 + 81;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: halfway to the right end is halfway", first.lx >= 190 && first.lx <= 193);
+	/* (a thumb holding the stick far out is no rest) */
+	pads[0].lx = 30;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	now += VITA_STICK_REST_LONG_US * 2;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: a stick held far out is not learnt", ports.rest[0][0].centre[0] >= 93 && ports.rest[0][0].centre[0] <= 94);
+	/* (a stick held a little way for a moment is not either; held there long, it is: the first rest was wrong) */
+	pads[0].lx = 110;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	now += VITA_STICK_REST_US * 2;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: elsewhere for a moment is not learnt", ports.rest[0][0].centre[0] <= 94);
+	now += VITA_STICK_REST_LONG_US;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: elsewhere for long is", ports.rest[0][0].centre[0] == 110);
+	/* (a resting worn stick no longer keeps a paired pad's stick out) */
+	pads[0].lx = 110;
+	pads[1].lx = 255;
+	vita_ctrl_ports_read(&ports, &layer, now, &first);
+	check("rest: the paired pad's stick takes the stick", first.lx == 255);
 	return failures != 0;
 }

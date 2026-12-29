@@ -487,7 +487,7 @@ OLD_SETTINGS = {
     "HALO_TOUCH_REAR_GUARD": "strong", "HALO_TOUCH_TOP_LEFT": "black", "HALO_TOUCH_TOP_RIGHT": "off",
     "HALO_TOUCH_LEFT_EDGE": "off", "HALO_TOUCH_RIGHT_EDGE": "off", "HALO_TOUCH_REAR_LEFT": "lt",
     "HALO_TOUCH_REAR_RIGHT": "off", "HALO_GYRO": "zoomed", "HALO_GYRO_SENS": "200", "HALO_GYRO_INVERT_Y": "1",
-    "HALO_CHAT": "0", "HALO_CHAT_FILTER": "0", "HALO_NET_HOST_PUBLIC": "false", "HALO_NET_COOP_PUBLIC": "true",
+    "HALO_GYRO_BUTTON": "r", "HALO_GYRO_TURN": "roll", "HALO_GYRO_ASSIST": "0", "HALO_CHAT": "0", "HALO_CHAT_FILTER": "0", "HALO_NET_HOST_PUBLIC": "false", "HALO_NET_COOP_PUBLIC": "true",
     "HALO_NET_BLOCK_MOUSE_AIM_ASSIST": "true", "HALO_XBOX_A": "cross", "HALO_XBOX_B": "r", "HALO_XBOX_X": "square",
     "HALO_CROUCH_TOGGLE": "0", "HALO_NET_LOBBY_NAME": "my game", "HALO_SETTINGS_END": "1",
 }
@@ -495,8 +495,9 @@ CONVERTED = {
     "display.brightness": "7", "display.field_of_view": "90.00", "audio.volume": "0.80", "audio.effects_volume": "0.50",
     "input.rear_touch_guard": '"strong"', "input.touch_top_left": '"black"', "input.touch_rear_left": '"lt"',
     "input.gyro_aim": '"zoom"', "input.gyro_sensitivity_horizontal": "2.00", "input.gyro_invert_vertical": "true",
+    "input.gyro_button": '"r"', "input.gyro_horizontal_axis": '"roll"', "input.gyro_aim_assist": "false",
     "chat.enabled": "false", "chat.filter": '"show"', "network.host_public": "false", "network.coop_public": "true",
-    "network.block_mouse_aim_assist": "true",
+    "network.block_mouse_aim_assist": "true", "vita_buttons_halo.melee": '"r"', "input.crouch_toggle": "false",
 }
 WARTHOG_CONFIG = """# Chupathingy settings
 config_version = 2
@@ -549,9 +550,9 @@ def test_settings_table_names_warthog_settings():
     """every setting the conversion writes is one Warthog's settings declare"""
     declared = PORT_CONFIG.read_text()
     source = (SETUP / "save_settings.c").read_text()
-    table = source[source.index("} settings[] ="):source.index("/* the buttons' rows")]
-    rows = [line.split('"') for line in table.splitlines() if line.strip().startswith('{ "HALO_')]
-    assert len(rows) == 20
+    table = source[source.index("} settings[] ="):source.index("/* rows that are no setting")]
+    rows = [line.split('"') for line in table.splitlines() if line.strip().startswith(('{ "HALO_', '{ "XV_'))]
+    assert len(rows) == 38
     for row in rows:
         assert f'"{row[5]}.{row[7]}"' in declared, f"{row[5]}.{row[7]}"
 
@@ -565,13 +566,13 @@ def test_settings_converted(program, tmp_path):
     run = Run(program, "copy", data, sources_of(tmp_path))
     # (two the player set in Warthog already: music_volume is at the old default anyway, touch_rear_left is kept)
     assert run.number("settings_converted") == len(CONVERTED) - 1 and run.number("settings_kept") == 1
-    assert run.number("buttons_left") == 2 and run.number("settings_left") == 2
+    assert run.number("buttons_left") == 0 and run.number("settings_left") == 2
     wanted = dict(CONVERTED, **{"input.touch_rear_left": '"rt"', "audio.music_volume": "0.3", "input.touch_controls": '"on"'})
     text = (data / "config.toml").read_text()
     assert live_settings(text) == wanted
     # nothing else of the file changed: its notes, its version line, the defaults left commented
     assert "# The field of view.\nfield_of_view = 90.00\n# brightness of the 3D picture, 0 to 10\nbrightness = 7\n" in text and "config_version = 2\n" in text
-    assert '# language = ""\n' in text and text.count("\n") == WARTHOG_CONFIG.count("\n") + 4
+    assert '# language = ""\n' in text and text.count("\n") == WARTHOG_CONFIG.count("\n") + 10
     assert (data / "config.toml.before-import").read_text() == WARTHOG_CONFIG
     assert (ark / "settings.txt").read_bytes() == settings_text(OLD_SETTINGS)
 
@@ -591,7 +592,7 @@ def test_settings_defaults_and_bad_values_left(program, tmp_path):
     ark = tmp_path / "project-ark"
     add_profile(ark, "Chief")
     values = {"HALO_SETTINGS_BUILD": "1.1.2", "HALO_BRIGHTNESS": "5", "HALO_FIELD_OF_VIEW": "70", "HALO_CHAT": "1",
-              "HALO_GYRO": "hold", "HALO_GYRO_SENS": "150", "HALO_TOUCH_TOP_LEFT": "sideways", "HALO_VOLUME": "loud",
+              "HALO_GYRO": "tilt", "HALO_GYRO_SENS": "150", "HALO_TOUCH_TOP_LEFT": "sideways", "HALO_VOLUME": "loud",
               "HALO_NET_HOST_PUBLIC": "true", "HALO_XBOX_A": "cross", "HALO_SETTINGS_END": "1"}
     write(ark / "settings.txt", settings_text(values))
     data = tmp_path / "warthog-vita"

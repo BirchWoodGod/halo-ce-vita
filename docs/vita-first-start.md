@@ -161,9 +161,9 @@ the settings.
 - Anything that is no save: maps, map cache files, the built-in profiles
   and game types, logs, the old `data/config.toml`.
 - Project Ark's game-mode Forge layouts (versions 8 to 10, or the mode
-  block's flag) and newer versions than Warthog reads; the buttons the
-  player moved (they are settings Warthog's file does not have); the other
-  rows of the old settings panel. The last screen lists what was left.
+  block's flag) and newer versions than Warthog reads; the rows of the old
+  settings panel that Warthog has no setting for. (The buttons the player
+  moved, the crouch choice and the sticks' rows are carried over.) The last screen lists what was left.
 
 ### How the copy is kept safe
 
