@@ -3269,6 +3269,13 @@ static char const *controls_page_view(struct widget_instance *list)
 	tools/switch_menus.py in its port) */
 	if (spinner_shown(list, "page_spinner") == 2)
 		return "gyro";
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+	/* (a handheld's own two pages after it, its port's rows: its buttons, its sticks) */
+	if (spinner_shown(list, "page_spinner") == 3)
+		return "handheldbuttons";
+	if (spinner_shown(list, "page_spinner") == 4)
+		return "handheldsticks";
+#endif
 #endif
 #line 2814
 	return spinner_shown(list, "page_spinner") == 1 ? "buttons" : "gamepad";
@@ -3407,7 +3414,7 @@ static void controls_page_update(struct widget_instance *list)
 		line = "Choose the controller's settings, buttons or gyro.";
 #elif defined(HALO_CONSOLE_HANDHELD_BUTTONS)
 		/* (the second page is the handheld's own) */
-		line = "Choose the controller's settings, touch or gyro.";
+		line = "Choose the controller's settings, touch, gyro, buttons or sticks.";
 #else
 #line 2888
 		line = "Choose the controller's settings or buttons.";
@@ -3474,6 +3481,12 @@ static boolean controls_page_defaults(struct widget_instance *widget)
 	settings_each_in_view(list, "gamepad", setting_default_show);
 #ifdef HALO_PORT_GYRO_AIM
 	settings_each_in_view(list, "gyro", setting_default_show);
+#endif
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+	/* (a handheld's own pages but the gyroscope's: its touch zones, buttons and sticks as shipped) */
+	settings_each_in_view(list, "buttons", setting_default_show);
+	settings_each_in_view(list, "handheldbuttons", setting_default_show);
+	settings_each_in_view(list, "handheldsticks", setting_default_show);
 #endif
 #line 2940
 #ifndef HALO_CONSOLE_NO_CONTROLS

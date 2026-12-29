@@ -3902,6 +3902,39 @@ static struct
 	boolean looked;
 } pk = { ~0UL, NONE, 0 };
 
+/* a hover vehicle's placement as the level's scenario has it (the made
+scenario's vehicles: position, then yaw, pitch and roll as placed), for a
+level loaded without the make that keeps h3_level.c's list (one bound from
+the PC's made files, as on the Vita): the same place and turn the make's
+list gives */
+static boolean pk_scenario_placement(real_point3d const *found, real_point3d *position, real_vector3d *forward, real_vector3d *up)
+{
+	struct scenario *scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
+	long k;
+
+	if (!scenario)
+		return FALSE;
+	for (k = 0; k < scenario->vehicles.count; k++)
+	{
+		unsigned char const *placed = (unsigned char const *)tag_block_get_element_with_size(&scenario->vehicles, k, 120);
+		real_point3d point;
+		real_euler_angles3d angles;
+		real dx, dy;
+
+		if (!placed)
+			continue;
+		memcpy(&point, placed + 0x08, sizeof(point));
+		memcpy(&angles, placed + 0x14, sizeof(angles));
+		dx = point.x - found->x, dy = point.y - found->y;
+		if (dx * dx + dy * dy >= 1.0f || (fabsf(angles.pitch) < 0.001f && fabsf(angles.roll) < 0.001f))
+			continue;
+		*position = point;
+		vectors3d_from_euler_angles3d(forward, up, &angles);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 static void pk_update(void)
 {
 	extern unsigned long halo_map_generation;
@@ -3957,6 +3990,10 @@ static void pk_update(void)
 						break;
 					}
 				}
+				/* (no list - a level bound from made files -: the scenario's own placement) */
+				if (!n)
+					pk_scenario_placement(&object->object.position, &pk.held[pk.count].position, &pk.held[pk.count].forward,
+						&pk.held[pk.count].up);
 			}
 			pk.held[pk.count].body = object->object.body_vitality;
 			pk.held[pk.count].shield = object->object.shield_vitality;

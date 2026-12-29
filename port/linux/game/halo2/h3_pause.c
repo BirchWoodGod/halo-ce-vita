@@ -176,7 +176,12 @@ static void row_do(char const *id)
 	}
 	/* (opened by the main loop, this menu gone) */
 	else if (!strcmp(id, "controls_settings"))
+#ifdef HALO_CONSOLE_HANDHELD_BUTTONS
+		/* (a handheld: its own buttons in this game, the port's setting) */
+		h3_pause.settings = "vita_buttons_halo3.preset";
+#else
 		h3_pause.settings = "input.button_style";
+#endif
 	else if (!strcmp(id, "voice_settings"))
 		h3_pause.settings = "audio.voice_chat";
 	else if (!strcmp(id, "display_settings"))
