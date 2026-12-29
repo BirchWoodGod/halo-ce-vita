@@ -1446,6 +1446,13 @@ static float panel_alpha(float alpha)
 
 /* ---------- public code */
 
+/* (h3_warm.c, the loading screen still up) a game's score display and scoreboard read now, as their first draw reads them */
+void h3_hud_scoreboard_read(void)
+{
+	if (h3_hud_scoreboard_enabled() && game_engine && game_engine->get_player_score && game_engine_running())
+		h3sb_load();
+}
+
 int h3_hud_scoreboard_draw(long player_index, float alpha)
 {
 	struct h3sb_row rows[H3SB_MAXIMUM_ROWS];

@@ -561,6 +561,7 @@ port/linux/game/halo2/title_profile.c                               modes/halo2 
 
 # port/linux/game/halo3
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
+port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
 
 port/linux/game/halo2_mode.c                                        modes/halo2       port-game
 port/linux/game/headhunter.c                                        gameplay          port-game

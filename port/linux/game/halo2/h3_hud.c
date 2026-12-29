@@ -3985,6 +3985,12 @@ int h3_hud_sandbox_draw(
 
 #endif
 
+/* (h3_warm.c, the loading screen still up) the level's HUD read now, as its first draw reads it */
+void h3_hud_read(void)
+{
+	h3_hud_load();
+}
+
 /* ---------- the HUD's parts in files of their own (h3_hud_parts.h) */
 
 boolean h3_hud_parts_ready(void)
