@@ -109,6 +109,7 @@ skin's words' height below the one before.
 #include "h2_voice.h"
 
 void browser_presence_activity(int title, int activity, int lobby);
+void browser_presence_detail(char const *detail);
 #include "units/units.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
@@ -7016,6 +7017,22 @@ static void h2_menu_presence_update(void)
 		activity = DELTA_ACTIVITY_MENUS;
 	if (activity == DELTA_ACTIVITY_CUSTOM && global_network_game_server_get())
 		lobby = h2_menu_social.lobby_privacy;
+	/* (and what more, Halo 3's way - online_rich_presence.cpp's mode, map and
+	difficulty: the campaign's difficulty, a playlist's name. Halo 2's own
+	presence said only the state and lobby, online_logon.cpp:online_presence_build.
+	Only with debug.presence_detail until it is checked) */
+	{
+		char const *detail = "";
+
+		if (config_boolean("debug.presence_detail"))
+		{
+			if (activity == DELTA_ACTIVITY_CAMPAIGN)
+				detail = delta_presence_difficulty_words(h2_menu.difficulty);
+			else if (activity == DELTA_ACTIVITY_MATCHMAKING && playlist)
+				detail = playlist;
+		}
+		browser_presence_detail(detail);
+	}
 	browser_presence_activity(TITLE_HALO2, activity, lobby);
 }
 

@@ -503,6 +503,38 @@ int discord_activity_status_line(const struct discord_activity_game *game, char 
 	return length;
 }
 
+int discord_activity_presence_detail(const struct discord_activity_game *game, char *text, int size)
+{
+	char map_name[DISCORD_ACTIVITY_TEXT_SIZE], art[160];
+	int mode = game->mode >= 0 && game->mode < NUMBER_OF_DISCORD_MODES ? game->mode : DISCORD_MODE_NONE;
+	int length;
+
+	if (size <= 0)
+		return -1;
+	switch (game->screen)
+	{
+	case DISCORD_SCREEN_CAMPAIGN:
+		length = snprintf(text, (size_t)size, "%s%s", game->coop ? "Co-op, " : "",
+			difficulties[game->difficulty >= 0 && game->difficulty < 4 ? game->difficulty : 1]);
+		break;
+	case DISCORD_SCREEN_MULTIPLAYER:
+		map_describe(game, map_name, sizeof(map_name), art, sizeof(art));
+		length = snprintf(text, (size_t)size, "%s%s on %s", game->teams && mode == DISCORD_MODE_SLAYER ? "Team " : "",
+			modes[mode].name, map_name);
+		break;
+	default:
+		length = 0;
+		text[0] = 0;
+		break;
+	}
+	if (length < 0 || length >= size)
+	{
+		text[0] = 0;
+		return -1;
+	}
+	return length;
+}
+
 int discord_activity_player_shares(const struct discord_activity_game *game)
 {
 	/* (in its multiplayer game over the network, not its lobby or menus) */

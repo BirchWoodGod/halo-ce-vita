@@ -202,6 +202,9 @@ enum
 	/* a presence's activity and lobby keys, as the site sends them
 	("matchmaking", "invite") */
 	SOCIAL_PRESENCE_KEY_SIZE = 16,
+	/* a presence's detail ("Slayer on Blood Gulch", "Heroic"), its end
+	included */
+	SOCIAL_PRESENCE_DETAIL_SIZE = 65,
 };
 
 /* a friend's game, as the game list has it (none when not listed) */
@@ -247,6 +250,9 @@ struct social_friend
 	("custom", "friends"; "" not said: a site or a copy from before) */
 	char activity[SOCIAL_PRESENCE_KEY_SIZE];
 	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
+	/* the detail their copy says with it ("Heroic", "Slayer on Blood
+	Gulch"; "" not said) */
+	char detail[SOCIAL_PRESENCE_DETAIL_SIZE];
 };
 
 /* a friend request to this player */

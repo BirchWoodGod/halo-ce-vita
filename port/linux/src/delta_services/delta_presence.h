@@ -93,6 +93,16 @@ int delta_presence_fields(char *fields, int size, int title, int activity, const
 /* the same with who the lobby takes (DELTA_LOBBY_*: "lobby", not for Halo 1) */
 int delta_presence_fields_lobby(char *fields, int size, int title, int activity, const char *invite, int lobby);
 
+/* a detail a copy may say with its activity: 1 to 64 bytes of printable
+text (UTF-8 past ASCII), no quote, backslash or control character */
+int delta_presence_detail_plain(const char *detail);
+/* fields with ", \"detail\": \"<detail>\"" added (any title): the new
+length; length as it is for no detail or one that isn't plain; -1 when it
+doesn't fit (fields then empty). length: fields' length now */
+int delta_presence_add_detail(char *fields, int size, int length, const char *detail);
+/* a campaign difficulty's words (0 Easy to 3 Legendary; "" for another) */
+const char *delta_presence_difficulty_words(int difficulty);
+
 /* whether fields go now: 1 when they differ from the last sent and
 DELTA_PRESENCE_GAP has passed since it went (or nothing went yet), or
 DELTA_PRESENCE_HEARTBEAT has; then they count as sent. now: a millisecond

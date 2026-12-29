@@ -158,6 +158,11 @@ Blood Gulch · 11/16", "Campaign · Halo", "In the menus"; its length, or -1
 if it does not fit */
 int discord_activity_status_line(const struct discord_activity_game *game, char *text, int size);
 
+/* what more a friend sees with the activity (delta_presence.h's detail):
+"Heroic" or "Co-op, Heroic" in the campaign, "Slayer on Blood Gulch" in
+multiplayer, "" in the menus; its length, or -1 if it does not fit */
+int discord_activity_presence_detail(const struct discord_activity_game *game, char *text, int size);
+
 /* a map's name as the status lines show it ("Blood Gulch"; a campaign
 level's with campaign set; "a custom map" for one with no name) */
 void discord_activity_map_name(const char *map, int campaign, char *text, int size);

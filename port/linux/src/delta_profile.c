@@ -1150,6 +1150,9 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 			text_value(reader, buddy->activity, sizeof(buddy->activity));
 		else if (!strcmp(key, "lobby"))
 			text_value(reader, buddy->lobby, sizeof(buddy->lobby));
+		/* (what more their copy says: newer sites') */
+		else if (!strcmp(key, "detail"))
+			text_value(reader, buddy->detail, sizeof(buddy->detail));
 		else
 			skip_value(reader, 1);
 	}

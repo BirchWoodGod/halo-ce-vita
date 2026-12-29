@@ -256,7 +256,9 @@ static void friend_line(const struct social_friend *buddy, int title, char *text
 	if (!buddy->online || activity == DELTA_ACTIVITY_NONE || (buddy->title && titles_known(buddy->title) !=
 		titles_known(title)) || (buddy->playing && buddy->game.listed))
 		return;
-	snprintf(line, sizeof(line), "%s%s", delta_presence_activity_words(activity),
+	/* (with what more their copy said: "Campaign, Heroic") */
+	snprintf(line, sizeof(line), "%s%s%s%s", delta_presence_activity_words(activity),
+		delta_presence_detail_plain(buddy->detail) ? ", " : "", delta_presence_detail_plain(buddy->detail) ? buddy->detail : "",
 		lobby == DELTA_LOBBY_INVITE ? " \xC2\xB7 Invite only" : lobby == DELTA_LOBBY_FRIENDS ? " \xC2\xB7 Friends only" :
 		lobby == DELTA_LOBBY_CLOSED ? " \xC2\xB7 Closed" : "");
 	delta_services_copy(text, size, line);

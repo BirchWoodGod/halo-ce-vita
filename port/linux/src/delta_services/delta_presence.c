@@ -134,6 +134,44 @@ int delta_presence_fields_lobby(char *fields, int size, int title, int activity,
 	return length + added;
 }
 
+int delta_presence_detail_plain(const char *detail)
+{
+	size_t length;
+
+	if (!detail || !detail[0])
+		return 0;
+	for (length = 0; detail[length]; length++)
+	{
+		unsigned char c = (unsigned char)detail[length];
+
+		if (length >= 64 || c < 0x20 || c == 0x7f || c == '"' || c == '\\')
+			return 0;
+	}
+	return 1;
+}
+
+int delta_presence_add_detail(char *fields, int size, int length, const char *detail)
+{
+	int added;
+
+	if (!fields || length < 0 || !delta_presence_detail_plain(detail))
+		return length;
+	added = snprintf(fields + length, (size_t)(size - length), ", \"detail\": \"%s\"", detail);
+	if (added < 0 || added >= size - length)
+	{
+		fields[0] = 0;
+		return -1;
+	}
+	return length + added;
+}
+
+const char *delta_presence_difficulty_words(int difficulty)
+{
+	static const char *const words[] = { "Easy", "Normal", "Heroic", "Legendary" };
+
+	return difficulty >= 0 && difficulty < 4 ? words[difficulty] : "";
+}
+
 int delta_presence_due(struct delta_presence_schedule *schedule, const char *fields, unsigned long now)
 {
 	int changed;

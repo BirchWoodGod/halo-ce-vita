@@ -47,6 +47,7 @@ int browser_dedicated(void);
 /* (presence: browser.c; whether the game is a Delta one: delta_peer_game.c) */
 void browser_presence_playing(int playing);
 void browser_presence_activity(int title, int activity, int lobby);
+void browser_presence_detail(const char *detail);
 int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players);
 #include "titles.h"
 int delta_peer_game_on_delta(void);
@@ -250,6 +251,17 @@ void discord_game_update(void)
 		multiplayer - delta_presence.h; another title's says its own) */
 		if (title_current() == TITLE_HALO1)
 		{
+			char detail[80];
+
+			/* (and what more: "Slayer on Blood Gulch", "Heroic" - only with
+			debug.presence_detail until it is checked; the Legacy wire never
+			hears of it) */
+			if (!config_boolean("debug.presence_detail") || discord_activity_presence_detail(&game, detail,
+				(int)sizeof(detail)) < 0)
+			{
+				detail[0] = 0;
+			}
+			browser_presence_detail(detail);
 			browser_presence_activity(TITLE_HALO1, delta_adapter_halo_ce_activity(game.screen == DISCORD_SCREEN_MENUS,
 				game.screen == DISCORD_SCREEN_CAMPAIGN, network_game_get_game() != NULL, 1), 0);
 		}

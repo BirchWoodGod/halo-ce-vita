@@ -515,6 +515,10 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* what more the player is doing, said with the activity ("Heroic", "Slayer
+on Blood Gulch"; "" none: delta_presence_add_detail). The titles say it
+only with debug.presence_detail on, until it is checked */
+void browser_presence_detail(const char *detail);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,

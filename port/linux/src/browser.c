@@ -305,6 +305,8 @@ static struct
 	int presence_title;
 	int presence_activity;
 	int presence_lobby;
+	/* (and what more it says: browser_presence_detail, "" none) */
+	char presence_detail[SOCIAL_PRESENCE_DETAIL_SIZE];
 	unsigned long presence_activity_said;
 	struct delta_presence_schedule presence_schedule;
 
@@ -3941,6 +3943,7 @@ static void update_presence(void)
 		with the game's invite when it has one; the site's last word
 		waited out as below) */
 		int lobby = browser.presence_lobby, title = browser.presence_title;
+		char detail[SOCIAL_PRESENCE_DETAIL_SIZE];
 		int choices = (inputs.share ? 1 : 0) | (inputs.linked ? 2 : 0) | (inputs.hidden ? 4 : 0);
 
 		if (choices != browser.presence.choices)
@@ -3957,9 +3960,10 @@ static void update_presence(void)
 			pthread_mutex_unlock(&browser_lock);
 			return;
 		}
+		memcpy(detail, browser.presence_detail, sizeof(detail));
 		pthread_mutex_unlock(&browser_lock);
-		if (delta_presence_fields_lobby(fields, sizeof(fields), title, activity,
-			inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby) < 0)
+		if (delta_presence_add_detail(fields, sizeof(fields), delta_presence_fields_lobby(fields, sizeof(fields), title,
+			activity, inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby), detail) < 0)
 			return;
 		pthread_mutex_lock(&browser_lock);
 		if (!delta_presence_due(&browser.presence_schedule, fields, p2p_now()))
@@ -6265,6 +6269,14 @@ void browser_presence_activity(int title, int activity, int lobby)
 	browser.presence_activity = activity;
 	browser.presence_lobby = lobby;
 	browser.presence_activity_said = p2p_now() | 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_presence_detail(const char *detail)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	snprintf(browser.presence_detail, sizeof(browser.presence_detail), "%s", detail ? detail : "");
 	pthread_mutex_unlock(&browser_lock);
 }
 
