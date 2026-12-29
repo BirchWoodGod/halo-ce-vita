@@ -289,8 +289,7 @@ static short sp_switch_ready(long weapon_index)
 	return 28;
 }
 
-/* (h3_spec_rules.c: a BR burst ends when a switch was asked -
-the press - since its last round) */
+/* (h3_spec_rules.c: a battle rifle's burst ends when a switch was asked - the press - since its last round) */
 boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 {
 	long i = sp_find(unit_index, FALSE);
@@ -298,6 +297,7 @@ boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 	return i != NONE && sp.request_tick[i] != NONE && sp.request_tick[i] >= tick;
 }
 
+/* (h3_spec_rules.c, a trigger about to fire: FALSE while its holder's throw or switch still keeps the weapon busy) */
 boolean h3_spec_player_may_fire(long weapon_index)
 {
 	struct object_datum *weapon = object_try_and_get(weapon_index);
