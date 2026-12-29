@@ -32,6 +32,18 @@ HALO_TEST_H3_MENU="d,a,w,h,...": scripted presses, as h3_menu.c's.
 
 Drawn with the overlay's text where there is one, else in this engine's
 interface font.
+
+A console whose port's own screens pick the game (HALO_CONSOLE_GAME_PICKER,
+halo_console_features.h) has this front end whatever its files hold - the
+Xbox 360's is not in its build -, and with it:
+
+- B on the main screen asks the port for its picker (launcher_restart_to_setup)
+  in place of this engine's menus, which are another game's there;
+- a level the port says cannot be started (console_level_refused: sent by
+  another version, or without the map it was made from) is listed dimmed with
+  the port's reason, and is not chosen;
+- CAMPAIGN, a dimmed row with the port's words for a campaign none of whose
+  missions are on the console.
 */
 
 #include "halo_console_features.h"
@@ -70,7 +82,7 @@ int h3_menu_basic_draw(void const *bounds);
 char const *h3_menu_basic_map_title(char const *file);
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);
 
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+#if defined(HALO_GXM_NULL)
 
 boolean h3_menu_basic_active(void) { return FALSE; }
 boolean h3_menu_basic_shown(void) { return FALSE; }
@@ -91,6 +103,16 @@ boolean halo2_mode_join_invite(char const *link, int open);
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
 int config_write_string(char const *name, char const *value);
+
+#ifdef HALO_CONSOLE_GAME_PICKER
+#define BASIC_GAME_PICKER 1
+int launcher_restart_to_setup(void);
+int console_level_refused(int title, char const *level, char *why, unsigned long why_size);
+int console_level_without_map(int title, int index, char *level, unsigned long level_size, char *name, unsigned long name_size);
+char const *console_campaign_missing_words(void);
+#else
+#define BASIC_GAME_PICKER 0
+#endif
 
 enum
 {
@@ -113,6 +135,7 @@ enum
 	_basic_main_find,
 	_basic_main_online,
 	_basic_main_controls,
+	_basic_main_campaign,
 	NUMBER_OF_BASIC_MAIN_ROWS,
 
 	_basic_lobby_game = 0,
@@ -195,6 +218,7 @@ struct basic_map
 	char file[32];
 	char title[100];         /* UTF-8, at most 32 characters of the file's */
 	char description[400];   /* UTF-8, at most 128 */
+	char refused[160];       /* (a console's picker) why it cannot be started, in the port's words; none: it can */
 };
 
 static struct
@@ -221,7 +245,7 @@ static struct
 	unsigned long next_repeat[NUMBER_OF_BASIC_INPUTS];
 	boolean pushed[NUMBER_OF_BASIC_INPUTS];
 	unsigned long shown_at;
-	char note[96];
+	char note[160];
 	unsigned long note_at;
 } basic;
 
@@ -401,6 +425,8 @@ static boolean maps_folder_has(char const *name)
 #endif
 }
 
+static short map_of_file(char const *name);
+
 static void maps_read(void)
 {
 	boolean named_by_files = FALSE;
@@ -421,12 +447,36 @@ static void maps_read(void)
 			maps_folder_has("fonts") && maps_folder_has("images") ? "" :
 			" (without fonts, this engine's font; without images, no map pictures)");
 	}
-	qsort(basic.maps, (size_t)basic.map_count, sizeof(basic.maps[0]), map_compare);
-	/* (the lobby's first map: Valhalla where it is there, as a new lobby's on the Xbox 360 is its own first) */
-	basic.map = 0;
+#if BASIC_GAME_PICKER
+	/* (the port's word on each level, and the levels sent to it whose map is not in the files: listed, not started) */
 	for (k = 0; k < basic.map_count; k++)
 	{
-		if (!strcmp(basic.maps[k].file, "riverworld"))
+		if (!console_level_refused(3, basic.maps[k].file, basic.maps[k].refused, sizeof(basic.maps[k].refused)))
+			basic.maps[k].refused[0] = 0;
+	}
+	for (k = 0; basic.map_count < BASIC_MAXIMUM_MAPS; k++)
+	{
+		struct basic_map *map = &basic.maps[basic.map_count];
+
+		memset(map, 0, sizeof(*map));
+		if (!console_level_without_map(3, k, map->file, sizeof(map->file), map->title, sizeof(map->title)))
+			break;
+		if (map_of_file(map->file) != NONE)
+			continue;
+		if (!console_level_refused(3, map->file, map->refused, sizeof(map->refused)))
+			continue;
+		basic.map_count++;
+	}
+#endif
+	qsort(basic.maps, (size_t)basic.map_count, sizeof(basic.maps[0]), map_compare);
+	/* (the lobby's first map: Valhalla where it is there, as a new lobby's on the Xbox 360 is its own first; never one
+	that cannot be started) */
+	basic.map = NONE;
+	for (k = 0; k < basic.map_count; k++)
+	{
+		if (basic.maps[k].refused[0])
+			continue;
+		if (basic.map == NONE || !strcmp(basic.maps[k].file, "riverworld"))
 			basic.map = k;
 	}
 	platform_log("h3 menu: the basic front end: %d multiplayer maps named by %s", (int)basic.map_count,
@@ -684,7 +734,7 @@ static void screen_open(short screen)
 {
 	basic.screen = screen;
 	if (screen == _basic_screen_maps)
-		basic.focus[screen] = basic.map;
+		basic.focus[screen] = (short)(basic.map != NONE ? basic.map : 0);
 	else if (screen == _basic_screen_lobby)
 		basic.focus[screen] = h3_net_mode() == H3_NET_JOINED ? 0 : _basic_lobby_start;
 	else if (screen == _basic_screen_browser)
@@ -700,17 +750,32 @@ boolean menu_controls_up(void);
 #define BASIC_CONTROLS_PAGE 0
 #endif
 
-/* the main screen's row at a place: ONLINE GAMES only where it is offered, CONTROLS after it */
+/* the main screen's row at a place: ONLINE GAMES only where it is offered, CONTROLS after it where the build has the
+page, then a console's CAMPAIGN */
 static short main_row(short place)
 {
-	return (short)(place >= _basic_main_online && !online_offered() ? place + 1 : place);
+	if (place >= _basic_main_online && !online_offered())
+		place++;
+	if (place >= _basic_main_controls && !BASIC_CONTROLS_PAGE)
+		place++;
+	return place;
+}
+
+/* (a console's picker) why the main screen's CAMPAIGN is not opened: the port's words */
+static char const *campaign_refused(void)
+{
+#if BASIC_GAME_PICKER
+	return console_campaign_missing_words();
+#else
+	return "";
+#endif
 }
 
 static short row_count(void)
 {
 	switch (basic.screen)
 	{
-	case _basic_screen_main: return (short)(_basic_main_online + (online_offered() ? 1 : 0) + BASIC_CONTROLS_PAGE);
+	case _basic_screen_main: return (short)(_basic_main_online + (online_offered() ? 1 : 0) + BASIC_CONTROLS_PAGE + BASIC_GAME_PICKER);
 	case _basic_screen_lobby: return h3_net_mode() == H3_NET_JOINED ? 0 : NUMBER_OF_BASIC_LOBBY_ROWS;
 	case _basic_screen_maps: return basic.map_count;
 	case _basic_screen_browser: return (short)basic.listed_count;
@@ -736,11 +801,17 @@ static void basic_accept(void)
 			break;
 		}
 #endif
+		if (focus == _basic_main_campaign)
+		{
+			note(campaign_refused());
+			break;
+		}
 		if (focus == _basic_main_host)
 		{
-			if (!basic.map_count)
+			if (basic.map == NONE)
 			{
-				note("No Halo 3 multiplayer maps were found.");
+				/* (none that can be started: the first one's reason, where the port gave one) */
+				note(basic.map_count ? basic.maps[0].refused : "No Halo 3 multiplayer maps were found.");
 				break;
 			}
 			lobby_game(&game);
@@ -779,6 +850,11 @@ static void basic_accept(void)
 		}
 		break;
 	case _basic_screen_maps:
+		if (focus >= 0 && focus < basic.map_count && basic.maps[focus].refused[0])
+		{
+			note(basic.maps[focus].refused);
+			break;
+		}
 		if (focus >= 0 && focus < basic.map_count)
 		{
 			basic.map = focus;
@@ -846,6 +922,14 @@ static void back(void)
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
+#if BASIC_GAME_PICKER
+		/* (this engine's menus are another game's on a console that picks the game on its port's screen: that
+		screen, the game started again on it) */
+		platform_log("h3 menu: basic: B: the console's game picker");
+		if (!launcher_restart_to_setup())
+			note("The list of games could not be opened.");
+		break;
+#endif
 		/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
 		if (halo3_mode_without_ui_map())
 		{
@@ -1075,9 +1159,9 @@ static void row_draw(float x, float y, float width, boolean focused, boolean ena
 {
 	if (focused && !(basic_look && h3_menu_basic_look_band(x, y, width, 20.0f)))
 		rect_draw(x, y, width, 20.0f, BASIC_BAR);
-	text_draw(FALSE, 12.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, focused ? BASIC_WHITE : enabled ? BASIC_TEXT : BASIC_DIM, text);
+	text_draw(FALSE, 12.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, !enabled ? BASIC_DIM : focused ? BASIC_WHITE : BASIC_TEXT, text);
 	if (value)
-		text_draw(FALSE, 12.0f, x + width - 8.0f, y + 4.0f, UI_ALIGN_RIGHT, focused ? BASIC_WHITE : enabled ? BASIC_TEXT : BASIC_DIM, value);
+		text_draw(FALSE, 12.0f, x + width - 8.0f, y + 4.0f, UI_ALIGN_RIGHT, !enabled ? BASIC_DIM : focused ? BASIC_WHITE : BASIC_TEXT, value);
 }
 
 static float prompt_draw(float x, float y, int button, char const *key, char const *text)
@@ -1092,19 +1176,33 @@ static float prompt_draw(float x, float y, int button, char const *key, char con
 		return x + ui_overlay_text(UI_FONT_MENU, 10.0f, x, y + 2.0f, UI_ALIGN_LEFT, BASIC_TEXT, text) + 16.0f;
 	}
 #endif
-	(void)button;
 	{
 		char line[64];
+		float width = 110.0f;
 
+#if defined(HALO_VITA)
+		/* (no keyboard there: the button by its name, which is longer) */
+		key = button == UI_BUTTON_A ? "CROSS" : "CIRCLE";
+		width = 170.0f;
+#else
+		(void)button;
+#endif
 		snprintf(line, sizeof(line), "%s: %s", key, text);
 		text_draw(FALSE, 10.0f, x, y, UI_ALIGN_LEFT, BASIC_TEXT, line);
-		x += 110.0f;
+		x += width;
 	}
 	return x;
 }
 
 /* a description wrapped at spaces, `columns` characters a line at most */
+static void wrapped_draw_in(float x, float y, long columns, long lines, float size, unsigned int rgba, char const *text);
+
 static void wrapped_draw(float x, float y, long columns, long lines, char const *text)
+{
+	wrapped_draw_in(x, y, columns, lines, 10.0f, BASIC_DIM, text);
+}
+
+static void wrapped_draw_in(float x, float y, long columns, long lines, float size, unsigned int rgba, char const *text)
 {
 	char line[160];
 	long at = 0, length = (long)strlen(text), n;
@@ -1129,7 +1227,7 @@ static void wrapped_draw(float x, float y, long columns, long lines, char const 
 				take--;
 		}
 		snprintf(line, sizeof(line), "%.*s", (int)take, text + at);
-		text_draw(FALSE, 10.0f, x, y + 14.0f * (float)n, UI_ALIGN_LEFT, BASIC_DIM, line);
+		text_draw(FALSE, size, x, y + (size + 4.0f) * (float)n, UI_ALIGN_LEFT, rgba, line);
 		at += take;
 		while (text[at] == ' ')
 			at++;
@@ -1176,6 +1274,9 @@ static void roster_draw(float x, float y)
 	}
 }
 
+/* (a list's row callback clears it for a row that is listed but cannot be chosen: drawn dimmed) */
+static boolean list_row_enabled;
+
 static void list_draw(float x, float y, float width, short count, short focus, void (*row)(short k, char *text, long size, char *value, long value_size))
 {
 	short first = 0, k;
@@ -1187,8 +1288,9 @@ static void list_draw(float x, float y, float width, short count, short focus, v
 		char text[128], value[64];
 
 		text[0] = value[0] = 0;
+		list_row_enabled = TRUE;
 		row(k, text, sizeof(text), value, sizeof(value));
-		row_draw(x, y + 22.0f * (float)(k - first), width, k == focus, TRUE, text, value[0] ? value : NULL);
+		row_draw(x, y + 22.0f * (float)(k - first), width, k == focus, list_row_enabled, text, value[0] ? value : NULL);
 	}
 	if (first > 0)
 		text_draw(FALSE, 9.0f, x + width + 6.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "^");
@@ -1201,6 +1303,7 @@ static void map_row(short k, char *text, long size, char *value, long value_size
 	(void)value;
 	(void)value_size;
 	snprintf(text, (size_t)size, "%s", basic.maps[k].title);
+	list_row_enabled = !basic.maps[k].refused[0];
 }
 
 static void online_row(short k, char *text, long size, char *value, long value_size)
@@ -1234,6 +1337,14 @@ boolean h3_menu_basic_active(void)
 
 	if (!halo3_mode_active() || !h3_menu_wanted() || (mission && mission[0]))
 		return FALSE;
+#if defined(HALO_VITA)
+	/* (the Xbox 360's front end, h3_menu.c, is not in this build: this one whatever the files hold) */
+	if (!basic.looked)
+	{
+		basic.looked = basic.without_menu_map = TRUE;
+		platform_log("h3 menu: the basic front end (custom games from maps\\info)");
+	}
+#endif
 	if (!basic.looked)
 	{
 		FILE *file = fopen(H3_MAPS_FOLDER "mainmenu.map", "rb");
@@ -1363,9 +1474,10 @@ int h3_menu_basic_draw(void const *bounds)
 	(void)bounds;
 	if (!h3_menu_basic_shown())
 		return FALSE;
-#if defined(HALO_GAME_BROWSER)
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_VITA)
 	basic_overlay = ui_overlay_available() != 0;
 #else
+	/* (the Vita: in this engine's interface font, drawn with the menus' own pass at the display's size) */
 	basic_overlay = FALSE;
 #endif
 	basic_look = basic_overlay && h3_menu_basic_look_on();
@@ -1397,10 +1509,21 @@ int h3_menu_basic_draw(void const *bounds)
 #if BASIC_CONTROLS_PAGE
 		row_draw(x, y + (online_offered() ? 66.0f : 44.0f), 260.0f, main_row(focus) == _basic_main_controls, TRUE, "CONTROLS", NULL);
 #endif
-		if (basic_look)
-			h3_menu_basic_look_card(496.0f, y, 72.0f);
-		snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
-		text_draw(FALSE, 10.0f, x + 8.0f, y + (BASIC_CONTROLS_PAGE ? 104.0f : 82.0f), UI_ALIGN_LEFT, BASIC_DIM, line);
+		{
+			float rows = 2.0f + (online_offered() ? 1.0f : 0.0f) + (float)BASIC_CONTROLS_PAGE;
+
+#if BASIC_GAME_PICKER
+			row_draw(x, y + 22.0f * rows, 260.0f, main_row(focus) == _basic_main_campaign, FALSE, "CAMPAIGN", NULL);
+			if (main_row(focus) == _basic_main_campaign)
+				wrapped_draw(x + 8.0f, y + 22.0f * rows + 60.0f, 64, 3, campaign_refused());
+			rows += 1.0f;
+#endif
+			if (basic_look)
+				h3_menu_basic_look_card(496.0f, y, 72.0f);
+			snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
+			text_draw(FALSE, 10.0f, x + 8.0f, BASIC_GAME_PICKER ? y + 22.0f * rows + 16.0f : y + (BASIC_CONTROLS_PAGE ? 104.0f : 82.0f),
+				UI_ALIGN_LEFT, BASIC_DIM, line);
+		}
 		break;
 	case _basic_screen_lobby:
 	{
@@ -1475,7 +1598,10 @@ int h3_menu_basic_draw(void const *bounds)
 		if (focus >= 0 && focus < basic.map_count)
 		{
 			text_draw(FALSE, 12.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.maps[focus].title);
-			wrapped_draw(340.0f, y + 26.0f, 40, 8, basic.maps[focus].description);
+			if (basic.maps[focus].refused[0])
+				wrapped_draw_in(340.0f, y + 26.0f, 40, 8, 10.0f, 0xFFD27FFFu, basic.maps[focus].refused);
+			else
+				wrapped_draw(340.0f, y + 26.0f, 40, 8, basic.maps[focus].description);
 		}
 		break;
 	case _basic_screen_browser:
@@ -1489,16 +1615,23 @@ int h3_menu_basic_draw(void const *bounds)
 		list_draw(x, y, 500.0f, (short)basic.online_count, focus, online_row);
 		break;
 	}
-	if (basic.note[0] && system_milliseconds() - basic.note_at < 5000)
-		text_draw(FALSE, 11.0f, x + 8.0f, 388.0f, UI_ALIGN_LEFT, 0xFFD27FFFu, basic.note);
+	/* (a long one - a console's reason - on two lines, the first where the one line is) */
+	if (basic.note[0] && system_milliseconds() - basic.note_at < (strlen(basic.note) > 72 ? 9000UL : 5000UL))
+	{
+		if (strlen(basic.note) > 72)
+			wrapped_draw_in(x + 8.0f, 376.0f, 72, 2, 11.0f, 0xFFD27FFFu, basic.note);
+		else
+			text_draw(FALSE, 11.0f, x + 8.0f, 388.0f, UI_ALIGN_LEFT, 0xFFD27FFFu, basic.note);
+	}
 	{
 		float px = x;
 
 		if (!(basic.screen == _basic_screen_lobby && h3_net_mode() == H3_NET_JOINED))
 			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ? "Join Game" : "Select");
 		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
-		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
-			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" : "Back");
+		if (basic.screen != _basic_screen_main || BASIC_GAME_PICKER || !halo3_mode_without_ui_map())
+			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen != _basic_screen_main ? basic.screen == _basic_screen_lobby ? "Leave" : "Back" :
+				BASIC_GAME_PICKER ? "Other Games" : "Halo's Menus");
 	}
 	return TRUE;
 }

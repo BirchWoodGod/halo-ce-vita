@@ -42,6 +42,10 @@ extern boolean pc_menu_setup_offered(void);
 boolean h2_menu_scene(void);
 boolean h3_menu_scene(void);
 boolean main_menu_is_active(void);
+#ifdef HALO_CONSOLE_GAME_PICKER
+int launcher_restart_to_setup(void);
+int console_game_picker_offered(void);
+#endif
 
 enum
 {
@@ -117,7 +121,12 @@ boolean guide_switch_front_end_up(void)
 
 boolean guide_switch_shown(void)
 {
+#ifdef HALO_CONSOLE_GAME_PICKER
+	/* (a console: its port's picker, when it has more than one game to offer) */
+	return console_game_picker_offered() != 0;
+#else
 	return pc_menu_setup_offered();
+#endif
 }
 
 void guide_switch_open(void)
@@ -144,7 +153,11 @@ void guide_switch_activate(boolean in_game, void (*message)(char const *text))
 	/* (Chupathingy starts again on the setup screen's Play, and this one
 	quits) */
 	if (!launcher_restart_to_setup() && message)
+#ifdef HALO_CONSOLE_GAME_PICKER
+		message("The list of games could not be opened.");
+#else
 		message("The setup screen didn't start.");
+#endif
 }
 
 char const *guide_switch_prompt(boolean in_game)

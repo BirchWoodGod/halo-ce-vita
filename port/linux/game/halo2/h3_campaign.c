@@ -11099,6 +11099,11 @@ void h3_kill_volumes_update(void)
 {
 }
 
+/* (h3_net.c, the front end's level put in again after a game: no such level in these builds) */
+void h3_campaign_level_objects_make(void)
+{
+}
+
 boolean h3_campaign_encounter_commanded(short encounter)
 {
 	(void)encounter;

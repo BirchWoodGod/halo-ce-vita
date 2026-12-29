@@ -3026,6 +3026,55 @@ static boolean h2_menu_campaign_asked(void)
 	return asked != 0;
 }
 
+/* a console whose port's own screens pick the game (HALO_CONSOLE_GAME_PICKER, halo_console_features.h): the port's
+word on each level sent to it. A level it says cannot be started - sent by another version, or without the map it was
+made from - is greyed in MAP SELECT and the level select, and A says the port's reason; CAMPAIGN on the main menu is
+open when a campaign level there can be started, and says the port's words when none can */
+#ifdef HALO_CONSOLE_GAME_PICKER
+int console_level_refused(int title, char const *level, char *why, unsigned long why_size);
+char const *console_campaign_missing_words(void);
+/* (the level select's items as the menu file made them: h2_menu_campaign_refresh) */
+static struct h2_menu_file_screen h2_menu_master[2];
+
+static boolean h2_menu_console_campaign_ready(void)
+{
+	struct h2_menu_file_screen const *levels = h2_menu_campaign_master_valid ? &h2_menu_master[1] :
+		&h2_menu.file->screens[H2_MENU_SCREEN_LEVELS];
+	long k;
+
+	for (k = 0; k < levels->item_count; k++)
+	{
+		if (!console_level_refused(2, levels->item_ids[k], NULL, 0))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* why the port refuses the item, said to the player; FALSE: it does not */
+static boolean h2_menu_console_refusal_said(short screen, char const *id)
+{
+	char why[160];
+
+	why[0] = 0;
+	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "campaign") && !h2_menu_console_campaign_ready())
+		snprintf(why, sizeof(why), "%s", console_campaign_missing_words());
+	else if ((screen != H2_MENU_SCREEN_MAP_SELECT && screen != H2_MENU_SCREEN_LEVELS) ||
+		!console_level_refused(2, id, why, sizeof(why)))
+	{
+		return FALSE;
+	}
+	platform_log("h2 menu: %s: %s", id, why);
+#ifdef HALO_GUIDE
+	{
+		void guide_toast(char const *title, char const *line);
+
+		guide_toast("HALO 2", why);
+	}
+#endif
+	return TRUE;
+}
+#endif
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -3061,6 +3110,12 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
 	}
+#ifdef HALO_CONSOLE_GAME_PICKER
+	if ((screen == H2_MENU_SCREEN_MAP_SELECT || screen == H2_MENU_SCREEN_LEVELS) && console_level_refused(2, id, NULL, 0))
+		return TRUE;
+	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "campaign"))
+		return !h2_menu_console_campaign_ready();
+#endif
 	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && ((!strcmp(id, "campaign") && !h2_menu_campaign_asked()) || !strcmp(id, "splitscreen") ||
 #ifndef HALO_VITA
 		/* (the Vita keeps SYSTEM LINK: its Create New Game is the one way
@@ -5632,6 +5687,9 @@ static void h2_menu_choose(short screen, long item)
 	platform_log("h2 menu: %s chosen (\"%s\")", id, s->items[item]);
 	if (h2_menu_item_unavailable(screen, id))
 	{
+#ifdef HALO_CONSOLE_GAME_PICKER
+		h2_menu_console_refusal_said(screen, id);
+#endif
 		platform_log("h2 menu: %s is not available here (greyed)", id);
 		h2_menu_sound(_h2_menu_sound_error);
 		return;

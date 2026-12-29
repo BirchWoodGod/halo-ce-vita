@@ -461,6 +461,23 @@ HALO_CONSOLE_PORT_SCREENS
 	changes and hands the row's name to the port's console_port_screen; 0
 	from it is the menus' error sound. Only at the main menu with no
 	network game, as the port may start the game again to show its screen
+HALO_CONSOLE_GAME_PICKER
+	a console whose port's own start-up screens pick the game - Halo: Combat
+	Evolved, Halo 2 or Halo 3 - as the desktop's setup screen does
+	(launcher.c's Play list), in the Halo 2 / Halo 3 build. The port defines
+	launcher_restart_to_setup (the game started again on its picker: nonzero
+	once that has begun) and console_game_picker_offered (whether the picker
+	has more than one game to offer). With it the Guide lists SWITCH GAME
+	(guide_switch.c), Halo 2's main menu and Halo 3's basic front end
+	(h2_menu.c, h3_menu_basic.c) go to the picker where they would show this
+	engine's own menus, which are another game's there, and both ask the
+	port about the levels sent to it: console_level_refused (a level of
+	title 2 or 3 by its file's name: nonzero when it cannot be started,
+	with why in plain words), console_level_without_map (the levels sent
+	whose map is not in the title's files, by index from 0, each with the
+	name players know it by: 0 past the last) and
+	console_campaign_missing_words (what a campaign with no mission on the
+	console says)
 HALO_PORT_UPDATE_SCRIPT, HALO_PORT_UPDATE_RESTART_EXIT_CODE
 	the launch script an update replaces with the game, and the code the
 	game exits with after an update for that script to start the new
