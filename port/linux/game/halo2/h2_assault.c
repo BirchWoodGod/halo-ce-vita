@@ -938,6 +938,11 @@ static long h2a_bomb_definition(void)
 	return tag_loaded(WEAPON_DEFINITION_TAG, "h2\\weapons\\assault_bomb");
 }
 
+long h2_assault_bomb_definition(void)
+{
+	return h2a_bomb_definition();
+}
+
 static void h2a_bomb_create(long slot)
 {
 	struct scenario_netgame_flag flag;

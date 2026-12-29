@@ -791,13 +791,38 @@ static long h3at_detached_weapon(char const *vehicle_name)
 	return NONE;
 }
 
-/* whether a weapon is a Halo 3 support weapon (h3_weapons.c: carried on top of the two weapons, this engine's
-"doesn't count toward maximum") */
+/* whether a kind of weapon is a Halo 3 support weapon (h3_weapons.c: carried on top of the two weapons, this engine's
+"doesn't count toward maximum") on a Halo 3 level. The game's objectives - the flag, the ball, Assault's bomb - are
+"doesn't count toward maximum" too, and taken by walking over them: not those */
+boolean h3_support_weapon_definition(long definition_index)
+{
+	long h2_assault_bomb_definition(void);
+	struct game_globals *globals;
+
+	if (definition_index == NONE || !h3_level_direct_loaded() ||
+		!TEST_FLAG(weapon_definition_get(definition_index)->weapon.flags, _weapon_doesnt_count_toward_maximum_bit) ||
+		definition_index == h2_assault_bomb_definition())
+	{
+		return FALSE;
+	}
+	globals = scenario_get_game_globals();
+	if (globals && globals->multiplayer_information.count > 0)
+	{
+		struct game_globals_multiplayer_information const *information =
+			TAG_BLOCK_GET_ELEMENT(&globals->multiplayer_information, 0, struct game_globals_multiplayer_information);
+
+		if (definition_index == information->flag.index || definition_index == information->ball.index)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* whether a weapon is a Halo 3 support weapon (above) */
 static boolean h3at_support_weapon(long weapon_index)
 {
 	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 
-	return weapon && TEST_FLAG(weapon_definition_get(weapon->definition_index)->weapon.flags, _weapon_doesnt_count_toward_maximum_bit);
+	return weapon && h3_support_weapon_definition(weapon->definition_index);
 }
 
 /* (a player holding a support weapon) Halo 3 holds it alone - it is never put away on the back -, and a switch of
@@ -807,7 +832,9 @@ static void h3at_support_update(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	if (game_connection() == _game_connection_network_client || (HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS") && !atoi(HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS"))))
+	char const *setting = HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS");
+
+	if (game_connection() == _game_connection_network_client || (setting && !atoi(setting)))
 		return;
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
@@ -932,6 +959,12 @@ long h3_auto_turrets_effect(long k)
 
 void h3_auto_turrets_update(void)
 {
+}
+
+boolean h3_support_weapon_definition(long definition_index)
+{
+	(void)definition_index;
+	return FALSE;
 }
 
 #endif
