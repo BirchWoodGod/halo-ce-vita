@@ -157,20 +157,20 @@ the melee button's control, the trigger's let go */
 void h2_sword_player_action(long unit_index, void *player_action)
 {
 	struct player_action *action = (struct player_action *)player_action;
+	boolean trigger = TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f;
 	long slot;
 
 	if (!sword_switch_on() || sword_in_hand(unit_index) == NONE)
 		return;
 	if ((slot = sword_slot(unit_index)) != NONE)
-		sword[slot].by_trigger = TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f;
+		sword[slot].by_trigger = trigger;
 	/* (Halo 2's hold after a lunge: neither button swings the sword until it is up) */
 	if (slot != NONE && sword[slot].unit == unit_index &&
 		(long)game_time_get() < sword[slot].hold_until &&
 		/* (one left from a game before this one, whose clock began again: none) */
 		sword[slot].hold_until - (long)game_time_get() <= (long)(SWORD_LUNGE_HOLD_SECONDS * TICKS_PER_SECOND + 1.0f))
 	{
-		if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f ||
-			TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit))
+		if (trigger || TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit))
 		{
 			if (sword_logging() && !sword[slot].held++)
 				platform_log("h2 sword %ld: a swing held back, %ld ticks of the lunge's hold left", (long)game_time_get(),
@@ -181,7 +181,7 @@ void h2_sword_player_action(long unit_index, void *player_action)
 		action->primary_trigger = 0.0f;
 		return;
 	}
-	if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) || action->primary_trigger > 0.0f)
+	if (trigger)
 	{
 		SET_FLAG(action->control_flags, _unit_control_use_equipment_bit, TRUE);
 		SET_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
