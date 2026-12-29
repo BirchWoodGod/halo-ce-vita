@@ -1773,14 +1773,13 @@ void WINAPI D3DDevice_BlockUntilVerticalBlank(void)
 
 /* ---------- GL helpers */
 
-GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
+/* a shader's text handed to the driver, as it compiles here: Halo 2 mode's
+own texts with this context's #version line. The shader cache's warming
+and the loading screen's compiles hand theirs over this way too
+(xgpu_shader_cache.c), so that a text kept from an earlier run compiles as
+it did then */
+void xgpu_shader_source(GLuint shader, GLenum type, const char *source)
 {
-	GLuint shader = glCreateShader(type);
-	GLint status = 0;
-#ifdef HALO_BGFX
-	double start = stats_seconds();
-#endif
-
 #ifdef HALO_HALO2
 	/* (Halo 2 mode's own shaders are written with 4.5's #version line: on a
 	context that takes an older one (macOS's 4.1, an older driver) they take
@@ -1806,10 +1805,23 @@ GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
 				"\tgl_Position.y = -gl_Position.y;\n\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n}\n";
 		}
 		glShaderSource(shader, count, parts, NULL);
+		return;
 	}
-	else
+#else
+	(void)type;
 #endif
 	glShaderSource(shader, 1, &source, NULL);
+}
+
+GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
+{
+	GLuint shader = glCreateShader(type);
+	GLint status = 0;
+#ifdef HALO_BGFX
+	double start = stats_seconds();
+#endif
+
+	xgpu_shader_source(shader, type, source);
 	glCompileShader(shader);
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
 #ifdef HALO_BGFX
@@ -9245,7 +9257,7 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 			return;
 		}
 	}
-	halo2_custom_fragment.fragment = xgpu_compile_shader(GL_FRAGMENT_SHADER, source, "Halo 2 pass fragment");
+	halo2_custom_fragment.fragment = xgpu_shader_cache_compile(GL_FRAGMENT_SHADER, source, "Halo 2 pass fragment");
 	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
 	{
 		halo2_custom_shaders[halo2_custom_shader_count].source = source;
@@ -9902,7 +9914,7 @@ static GLuint halo2_custom_shader_get(GLenum type, const char *source, const cha
 		if (halo2_custom_shaders[i].source == source)
 			return halo2_custom_shaders[i].shader;
 	}
-	shader = xgpu_compile_shader(type, source, what);
+	shader = xgpu_shader_cache_compile(type, source, what);
 	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
 	{
 		halo2_custom_shaders[halo2_custom_shader_count].source = source;
@@ -9934,6 +9946,12 @@ static void halo2_custom_pair_set(const char *vertex_source, const char *fragmen
 extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
 	const float *uniforms, int vec4_count);
 
+#ifdef HALO_SHADER_PREP
+/* (halo2_mode.c's: a level's load begins; d3d8_shader_prep.inl) */
+extern void (*halo_gpu_level_loading)(const char *name);
+static void prep_level_loading(const char *name);
+#endif
+
 /* (installed once OpenGL is ready, never under bgfx: their callers take a
 NULL pointer as no device that can run them) */
 void halo2_custom_fragment_install(void)
@@ -9953,6 +9971,9 @@ void halo2_custom_fragment_install(void)
 	halo_h3t4_vram_mb = h3t4_vram_mb;
 	halo_h3t4_no_swizzle = 0;
 	halo_h3t4_passes = NULL;
+#ifdef HALO_SHADER_PREP
+	halo_gpu_level_loading = prep_level_loading;
+#endif
 }
 
 /* the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
@@ -9976,7 +9997,8 @@ static GLuint vertex_shader_extra_get(struct vertex_shader_object *program, BOOL
 		nv2a_vertex_extra_output = 1;
 		source = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count, mask, NULL, FALSE);
 		nv2a_vertex_extra_output = 0;
-		program->extra_shader[variant] = source ? xgpu_compile_shader(GL_VERTEX_SHADER, source, "Halo 3 object vertex") : 0;
+		program->extra_shader[variant] = source ?
+			xgpu_shader_cache_compile(GL_VERTEX_SHADER, source, "Halo 3 object vertex") : 0;
 		program->extra_mask_plus_one[variant] = mask + 1;
 		free(source);
 	}
