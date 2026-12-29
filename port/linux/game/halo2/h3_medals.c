@@ -19,7 +19,8 @@ plugins give them, checked on both sets of files):
   section (h3_cache_locale_text); the players' and teams' names are put in
   for #cause_player, #effect_player, #cause_team and #effect_team.
 - the HUD globals (chgd): its first skin's medal sheet (a bitmap, 0x15C)
-  and medal names (0x16C, a string id each). A medal's number is its place
+  and medal names (0x16C, a string id each; each one's words the map's
+  English strings', h3_medals_words). A medal's number is its place
   in that list, its picture the sheet's sequence of that number. The medal
   scale and width are the skin's first attributes' (0x74: 0x4C, 0x50).
 
