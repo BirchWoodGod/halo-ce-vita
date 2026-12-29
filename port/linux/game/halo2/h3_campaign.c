@@ -10335,7 +10335,11 @@ void h3_campaign_update(void)
 		static int open = -1;
 
 		if (open < 0)
-			open = !(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN")));
+		{
+			char const *setting = getenv("HALO_H3_SEAMS_OPEN");
+
+			open = !(setting && !atoi(setting));
+		}
 		if (open && global_structure_bsp_index >= 0)
 		{
 			long *bits = (long *)breakable_surface_flags_get();
