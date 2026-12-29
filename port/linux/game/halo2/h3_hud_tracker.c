@@ -110,10 +110,9 @@ static real h3t_range(void)
 	return 25.0f / 3.048f;
 }
 
-/* the blip's look from the chud globals: its scales, its radius and its sprite */
-static void h3t_read(void)
+/* the blip's look from the chud globals of the level's map (cache; NULL: none): its scales, its radius and its sprite */
+static void h3t_read_from(struct h3_cache *cache)
 {
-	struct h3_cache *cache = h3_hud_parts_cache();
 	long tag = cache ? h3_cache_find_tag(cache, 'chgd', NULL) : NONE, count = 0, sequences_count = 0, sprites_count = 0;
 	struct h3_cache_tag t;
 	unsigned long bipeds = 0, curvatures = 0, sequences = 0, sprites = 0;
@@ -173,6 +172,16 @@ static void h3t_read(void)
 	}
 	platform_log("h3 hud tracker: blip radius %.1f, scales %.2f %.2f, sprite %s (%.3f..%.3f, %.3f..%.3f)", h3t.blip_radius, h3t.medium_scale,
 		h3t.large_scale, h3t.blip ? "read" : "not read (a plain dot)", h3t.blip_window[0], h3t.blip_window[1], h3t.blip_window[2], h3t.blip_window[3]);
+}
+
+/* (the map opened for the read is closed after it: left open, each level of a run kept its map's file and tables, and
+an Xbox 360 map's translated tags, for good) */
+static void h3t_read(void)
+{
+	struct h3_cache *cache = h3_hud_parts_cache();
+
+	h3t_read_from(cache);
+	h3_cache_close(cache);
 }
 
 static struct h3t_unit *h3t_unit_of(long object_index, long now)

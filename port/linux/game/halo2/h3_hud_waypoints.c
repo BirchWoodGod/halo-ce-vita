@@ -286,14 +286,12 @@ static long h3w_bitmap_find(struct h3_cache *cache, unsigned long globals, unsig
 	return NONE;
 }
 
+static void h3w_read(struct h3_cache *cache);
+
 static void h3w_load(void)
 {
 	struct h3_cache *cache;
-	struct h3_cache_tag t;
-	long globals_tag, bitmap_tag, biped_count = 0, sequence_count = 0, s, k;
-	unsigned long bipeds = 0, sequences = 0, field = 0;
-	unsigned char *pixels = NULL;
-	unsigned long width = 0, height = 0;
+	long k;
 
 	if (h3w.tried && h3w.serial == h3_hud_parts_serial())
 		return;
@@ -305,6 +303,21 @@ static void h3w_load(void)
 		h3w.fired[k].first = h3w.fired[k].last = NONE;
 	if (!h3_hud_parts_ready() || (cache = h3_hud_parts_cache()) == NULL)
 		return;
+	/* (the map opened for the read is closed after it: left open, each level of a run kept its map's file and
+	tables, and an Xbox 360 map's translated tags, for good) */
+	h3w_read(cache);
+	h3_cache_close(cache);
+}
+
+/* (h3w_load) the waypoints' colours, sheet and sprites from the level's map */
+static void h3w_read(struct h3_cache *cache)
+{
+	struct h3_cache_tag t;
+	long globals_tag, bitmap_tag, biped_count = 0, sequence_count = 0, s, k;
+	unsigned long bipeds = 0, sequences = 0, field = 0;
+	unsigned char *pixels = NULL;
+	unsigned long width = 0, height = 0;
+
 	globals_tag = h3_cache_find_tag(cache, 'chgd', NULL);
 	if (globals_tag == NONE || !h3_cache_tag_get(cache, globals_tag, &t))
 	{
