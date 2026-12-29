@@ -842,7 +842,7 @@ long structure_culling_gather_pairings(long const *list, long list_count, boolea
 /* (the names in parentheses: a build whose header makes these no-op macros,
 as the original Xbox's does, still compiles this file) */
 void (structure_culling_dispose)(void)
-{
+{ STRUCTURE_CULLING_CONSOLE_DISPOSE()
 	/* debug_free rejects NULL, including before the first bsp load */
 	if (structure_culling.allocation)
 	{
@@ -1037,7 +1037,7 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 	if (TEST_FLAG(structure_culling_tests, _structure_culling_near_first_bit))
 	{
 		structure_culling_order_clusters(order, distances, render.rendered_cluster_count);
-	}
+	} STRUCTURE_CULLING_CONSOLE_WALK(structure, planes, order, section)
 	for (c = 0; c < render.rendered_cluster_count; ++c)
 	{
 		struct rendered_cluster const *rendered_cluster = rendered_cluster_get(order[c]);
@@ -1316,7 +1316,7 @@ void (structure_culling_structure_bsp_loaded)(void)
 		"disagree with their vertex normals",
 		structure_culling.bucket_count, structure_culling.from_subclusters ? "subclusters" : "surface lists",
 		structure_culling.split_count, structure_culling.surface_count, structure_culling.bytes,
-		structure_culling.build_milliseconds, structure_culling.disagree_count, structure_culling.triangle_count);
+		structure_culling.build_milliseconds, structure_culling.disagree_count, structure_culling.triangle_count); STRUCTURE_CULLING_CONSOLE_BUILT(structure)
 }
 
 #if defined(HALO_VITA) && defined(HALO_HALO2)
@@ -1333,3 +1333,5 @@ long structure_culling_h3_tests(long tests, long enabled)
 	return h3_level_direct_loaded() && !(setting && *setting && !atoi(setting)) ? enabled : tests;
 }
 #endif
+
+#include "structure_culling_console.inc" /* port: a console's shorter walk, after everything above */

@@ -109,6 +109,24 @@ long structure_culling_h3_tests(long tests, long enabled);
 #define STRUCTURE_CULLING_TESTS(tests, enabled) (tests)
 #endif
 
+/* (structure_culling_console.inc, at the end of structure_culling.c) a console whose processor is what holds its frame
+(HALO_CONSOLE_LEVEL_WALKS) walks the buckets a shorter way that submits the same surfaces: its own tables made after
+the culling's, let go with them, and the walk taken in place of the one in structure_culling_traverse while they are
+there and the debug view is off. Nothing elsewhere */
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+void structure_culling_console_dispose(void);
+void structure_culling_console_built(struct structure_bsp *structure);
+boolean structure_culling_console_walk(struct structure_bsp *structure, real_plane3d *planes, short const *order);
+#define STRUCTURE_CULLING_CONSOLE_DISPOSE() structure_culling_console_dispose();
+#define STRUCTURE_CULLING_CONSOLE_BUILT(structure) structure_culling_console_built(structure);
+#define STRUCTURE_CULLING_CONSOLE_WALK(structure, planes, order, section) \
+	if (structure_culling_console_walk((structure), (planes), (order))) { profile_exit((*(section))); return TRUE; }
+#else
+#define STRUCTURE_CULLING_CONSOLE_DISPOSE()
+#define STRUCTURE_CULLING_CONSOLE_BUILT(structure)
+#define STRUCTURE_CULLING_CONSOLE_WALK(structure, planes, order, section)
+#endif
+
 /* (structure_culling.c) whether a structure BSP's tables are built as it loads: always, but on the Vita's Halo 2/3
 build only while a test is on - a Halo 2 level's culling is off there, as Halo CE's, and the tables' build takes a
 scratch sized for the worst case from the game's heap: 7.4 MB at Outskirts' first BSP and 8.4 MB at its intro's,
