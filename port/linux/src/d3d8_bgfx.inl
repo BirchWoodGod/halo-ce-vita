@@ -907,6 +907,21 @@ static struct
 	unsigned long stat_vertex_made, stat_vertex_dropped, minute_vertex_made, minute_vertex_dropped;
 	/* and the kept ranges converted again in place (BG_VERTEX_DYNAMIC_MAXIMUM) */
 	unsigned long stat_vertex_updated, minute_vertex_updated;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* a Halo 3 level's: the cache's room (bg_vertex_cache_budget), the
+	bytes it refused for want of room this frame, and the split screen's
+	views (bg_view_transient_limit): this frame's transient bytes by view
+	(4: outside the views), the view whose share is set, where its share
+	starts and ends, the bytes each view's draws asked for this frame and the
+	last, the frame's view count; the heaviest frame since debug.gpu_stats's
+	last line, by view; draws left out by view, and the vertices drawn from a
+	copy another draw streamed this frame */
+	unsigned long vertex_budget, vertex_refused;
+	unsigned long view_bytes[5], view_share_frame, view_share_start, view_share_end, view_peak[5], view_peak_total;
+	unsigned long view_wanted[5], view_wanted_last[5];
+	int view_share, view_count;
+	unsigned long stat_view_left_out[5], stat_shared_vertices;
+#endif
 	/* a map's first frame drawn through every shader (render_enumerate.c):
 	its draws, those left out for room (bg_enumerate_room), and the
 	pipelines bgfx had made when it was done, to count those made in play */
@@ -5017,6 +5032,14 @@ struct bg_vertex_entry
 	written again (up to 2) */
 	double used_seconds;
 	unsigned char rewrites, draws, rewritten;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* a range streamed for want of room: the copy this frame streamed
+	first (frame + 1; 0 none), its streams' newest write when it was made,
+	and the registers' values made into it (bg_vertex_stream_share) */
+	unsigned long streamed_frame, streamed_generation;
+	bgfx_transient_vertex_buffer_t streamed;
+	float streamed_attributes[XGPU_VERTEX_ATTRIBUTE_COUNT][4];
+#endif
 };
 
 /* the declaration's registers that come from streams this draw */
@@ -5175,7 +5198,7 @@ static BOOL bg_vertex_room_on(void)
 /* once a frame; whether any room was made */
 static BOOL bg_vertex_cache_make_room(void)
 {
-	static unsigned long made_frame = ~0UL;
+	static unsigned long made_frame = (unsigned long)-1;
 	unsigned long bucket, before = bg.vertex_kept;
 
 	if (made_frame == bg.frame || !bg_vertex_room_on())
@@ -5193,6 +5216,311 @@ static BOOL bg_vertex_cache_make_room(void)
 	}
 	return bg.vertex_kept < before;
 }
+
+/* a Halo 3 level in split screen (game issue #4479). Each view draws the
+level again, so a level whose geometry is past the cache's room streams it
+once a view: past the frame's transient ceiling the frame's last draws are
+left out, and those were the later views whole and their HUDs (Waterfall
+on MCC's files in two and four views, Last Resort in four: 256 MB, a
+quarter to all of the second to fourth views' draws left out; a Workshop
+map with a cluster of a million surfaces in two). Three parts, each for a
+Halo 3 level only, HALO_BGFX_VIEW_ROOM=0 turning all three off:
+- the cache's room grows from what the frames refuse for want of it, by
+  what a frame refused, while the GPU says it has the memory: up to an
+  eighth of the GPU's memory budget (bgfx's gpuMemoryMax: Vulkan's device
+  heaps, Direct3D 12's budget, Metal's working set), 2 GB at most, and only
+  while less than half of that budget is in use. A GPU that gives no number
+  keeps the 512 MB, and so does Android. HALO_BGFX_VERTEX_CACHE_MB sets the room (64 to 3072),
+  and it does not grow then;
+- a range refused for room that another draw of the frame streamed already
+  (another view's, or another pass's) is drawn from that copy, not streamed
+  again, while its streams are unwritten since (memory_watch: its pages are
+  watched from its first copy) and the registers it reads from outside its
+  streams have the values made into it. A range the game writes again
+  within BG_VERTEX_REWRITE_FRAMES of its last copy is left to stream as one
+  the game keeps writing (BG_VERTEX_VOLATILE_FRAMES), not watched;
+- the transient ceiling is shared by the views: a view's draws may take all
+  of it but what the views still to come asked for in the last frame (a
+  quarter and 1 MB more), each of those held to its even part of the
+  ceiling. A view's draws past its share are left out, not the views after
+  it; the HUD's draws (drawn as immediate vertices) may still take the rest
+  of the ceiling. A range drawn for the first time is kept at once, not
+  streamed, past an even part of its view's share (bg_view_keep_point). */
+#define BG_VERTEX_BUDGET_MAXIMUM (2048UL << 20)
+#define BG_VERTEX_BUDGET_GPU_FRACTION 8
+int h3_frame_view_index(void);
+int h3_frame_view_count(void);
+#ifdef HALO_SHADER_PREP
+int render_enumerate_active(void);
+#endif
+
+static BOOL bg_view_room_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		const char *setting = SDL_getenv("HALO_BGFX_VIEW_ROOM");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on && !bg.vertex_keep_every && halo3_mode_active();
+}
+
+/* the room set by HALO_BGFX_VERTEX_CACHE_MB, 0 none */
+static unsigned long bg_vertex_budget_set(void)
+{
+	static long set = -1;
+
+	if (set < 0)
+	{
+		const char *text = SDL_getenv("HALO_BGFX_VERTEX_CACHE_MB");
+
+		set = text && atoi(text) >= 64 && atoi(text) <= 3072 ? (long)atoi(text) : 0;
+		if (set)
+			platform_log("bgfx: the vertex cache has %ld MB (HALO_BGFX_VERTEX_CACHE_MB)", set);
+	}
+	return (unsigned long)set << 20;
+}
+
+static unsigned long bg_vertex_cache_budget(void)
+{
+	if (!bg_view_room_on())
+		return BG_VERTEX_CACHE_BUDGET;
+	if (bg_vertex_budget_set())
+		return bg_vertex_budget_set();
+	return bg.vertex_budget > BG_VERTEX_CACHE_BUDGET ? bg.vertex_budget : BG_VERTEX_CACHE_BUDGET;
+}
+
+/* (bg_present, at the frame's end) the room grown by what the frame
+refused, while the GPU has the memory */
+static void bg_vertex_budget_grow(void)
+{
+	const bgfx_stats_t *stats;
+	unsigned long refused = bg.vertex_refused, budget, ceiling, step;
+	int64_t memory, used;
+
+	bg.vertex_refused = 0;
+#ifdef HALO_ANDROID
+	/* (a phone's GPU memory is the system's: its 512 MB, as the transient
+	ceiling there is smaller too) */
+	refused = 0;
+#endif
+	if (!refused || !bg_view_room_on() || bg_vertex_budget_set())
+		return;
+	stats = bgfx_get_stats();
+	memory = stats->gpuMemoryMax;
+	used = stats->gpuMemoryUsed;
+	budget = bg_vertex_cache_budget();
+	if (memory <= 0 || used < 0)
+		return;
+	ceiling = (unsigned long)(memory / BG_VERTEX_BUDGET_GPU_FRACTION);
+	if (ceiling > BG_VERTEX_BUDGET_MAXIMUM)
+		ceiling = BG_VERTEX_BUDGET_MAXIMUM;
+	/* (by what was refused, in steps of 64 MB) */
+	step = (refused + (64UL << 20) - 1) & ~((64UL << 20) - 1);
+	if (budget >= ceiling || used + (int64_t)step > memory / 2)
+		return;
+	bg.vertex_budget = budget + step < ceiling ? budget + step : ceiling;
+	platform_log("bgfx: the vertex cache grows to %lu MB: the level's geometry is past it (GPU memory %lld of %lld MB "
+		"in use)", bg.vertex_budget >> 20, (long long)(used >> 20), (long long)(memory >> 20));
+}
+
+/* the newest write to a range's streams (memory_watch_generation), found
+again only once a watched page was written (memory_watch_serial) */
+static unsigned long bg_vertex_entry_newest(struct bg_vertex_entry *entry)
+{
+	unsigned long serial = memory_watch_serial(), newest = 0, stream;
+
+	if (entry->watched_serial && entry->watched_serial == serial)
+		return entry->watched_generation;
+	for (stream = 0; stream < 16; stream++)
+	{
+		if (entry->address[stream])
+		{
+			unsigned long generation = memory_watch_generation(entry->address[stream],
+				entry->stride[stream] ? entry->stride[stream] * entry->vertex_count : 64);
+
+			if (generation > newest)
+				newest = generation;
+		}
+	}
+	entry->watched_serial = serial;
+	entry->watched_generation = newest;
+	return newest;
+}
+
+/* the draw's range refused for room (bg_vertex_cache_get): bg_draw draws
+it from the copy another draw streamed this frame (bg_vertex_stream_reused)
+or streams it and keeps the copy for the frame's later draws */
+static struct bg_vertex_entry *bg_vertex_stream_entry;
+static BOOL bg_vertex_stream_reused;
+
+static void bg_vertex_stream_share(struct bg_vertex_entry *entry, unsigned short inputs)
+{
+	unsigned long index;
+
+	if (!bg_view_room_on()
+#ifdef HALO_SHADER_PREP
+		|| render_enumerate_active()
+#endif
+		)
+		return;
+	bg_vertex_stream_entry = entry;
+	if (entry->streamed_frame != bg.frame + 1 || bg_vertex_entry_newest(entry) > entry->streamed_generation)
+		return;
+	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
+	{
+		if ((inputs & (1U << index)) &&
+			memcmp(entry->streamed_attributes[index], device.attributes[index], 4 * sizeof(float)))
+			return;
+	}
+	bg_vertex_stream_reused = TRUE;
+}
+
+/* (before the range streams) its pages watched from here; the newest write
+to them, for the copy. FALSE: the game wrote it again since its last copy,
+shortly after it: left to stream, not watched */
+static BOOL bg_vertex_stream_watch(struct bg_vertex_entry *entry, unsigned long *generation)
+{
+	unsigned long stream;
+
+	if (entry->streamed_frame && bg.frame + 1 - entry->streamed_frame <= BG_VERTEX_REWRITE_FRAMES &&
+		bg_vertex_entry_newest(entry) > entry->streamed_generation)
+	{
+		entry->volatile_frame = bg.frame;
+		entry->streamed_frame = 0;
+		return FALSE;
+	}
+	for (stream = 0; stream < 16; stream++)
+	{
+		if (entry->address[stream])
+			memory_watch_protect(entry->address[stream],
+				entry->stride[stream] ? entry->stride[stream] * entry->vertex_count : 64);
+	}
+	entry->watched_serial = 0;
+	*generation = bg_vertex_entry_newest(entry);
+	return TRUE;
+}
+
+static void bg_vertex_stream_keep(struct bg_vertex_entry *entry, const bgfx_transient_vertex_buffer_t *vertices,
+	unsigned long generation)
+{
+	entry->streamed = *vertices;
+	entry->streamed_frame = bg.frame + 1;
+	entry->streamed_generation = generation;
+	memcpy(entry->streamed_attributes, device.attributes, sizeof(entry->streamed_attributes));
+}
+
+/* where the transient bytes the draw may take end: its view's share of
+the ceiling in split screen (the HUD's immediate vertices, one view, and
+outside the views: the ceiling); *start where the view's share began */
+static unsigned long bg_view_share_end(BOOL immediate, unsigned long *start)
+{
+	unsigned long cap = bg_transient_cap();
+	int view, views;
+
+	*start = 0;
+	if (!bg_view_room_on())
+		return cap;
+	view = h3_frame_view_index();
+	views = h3_frame_view_count();
+	bg.view_count = views;
+	if (immediate || views <= 1 || view < 0 || view >= views || view >= 4)
+		return cap;
+	if (view != bg.view_share || bg.view_share_frame != bg.frame + 1)
+	{
+		unsigned long reserve = 0, even = cap / (unsigned long)views, wanted;
+		int later;
+
+		bg.view_share = view;
+		bg.view_share_frame = bg.frame + 1;
+		bg.view_share_start = bg.transient_bytes;
+		for (later = view + 1; later < views && later < 4; later++)
+		{
+			wanted = bg.view_wanted_last[later] + bg.view_wanted_last[later] / 4 + (1UL << 20);
+			reserve += wanted < even ? wanted : even;
+		}
+		bg.view_share_end = cap > reserve ? cap - reserve : 0;
+	}
+	*start = bg.view_share_start;
+	return bg.view_share_end;
+}
+
+static int bg_view_slot(void)
+{
+	int view = h3_frame_view_index();
+
+	return view >= 0 && view < 4 ? view : 4;
+}
+
+/* (bg_draw, each draw before its transient bytes are taken) the most the
+frame may have taken with them; what the draw asks for counted for its view */
+static unsigned long bg_view_transient_limit(BOOL immediate, unsigned long need)
+{
+	unsigned long start;
+
+	if (bg_view_room_on())
+		bg.view_wanted[bg_view_slot()] += need;
+	return bg_view_share_end(immediate, &start);
+}
+
+/* (bg_vertex_cache_get) the point past which a range drawn for the first
+time is kept at once: half of the ceiling with one view; in split screen
+an even part of the view's share with the views after it (a quarter of
+the first view's of four, then a third, a half, the last's half), so that
+the frame a place is first seen in leaves the later views room */
+static unsigned long bg_view_keep_point(void)
+{
+	unsigned long start, end = bg_view_share_end(FALSE, &start);
+	int view = h3_frame_view_index(), views = h3_frame_view_count(), parts = 2;
+
+	if (bg_view_room_on() && views > 1 && view >= 0 && view < views && view < 4)
+		parts = views - view + 1;
+	return end > start ? start + (end - start) / (unsigned long)parts : start;
+}
+
+/* (bg_present) the frame's transient bytes by view, for debug.gpu_stats */
+static void bg_view_frame_end(void)
+{
+	unsigned long total = 0;
+	int slot;
+
+	for (slot = 0; slot < 5; slot++)
+		total += bg.view_bytes[slot];
+	if (total > bg.view_peak_total)
+	{
+		bg.view_peak_total = total;
+		memcpy(bg.view_peak, bg.view_bytes, sizeof(bg.view_peak));
+	}
+	memset(bg.view_bytes, 0, sizeof(bg.view_bytes));
+	memcpy(bg.view_wanted_last, bg.view_wanted, sizeof(bg.view_wanted_last));
+	memset(bg.view_wanted, 0, sizeof(bg.view_wanted));
+}
+
+static void bg_view_stats_log(void)
+{
+	if (!bg_view_room_on())
+		return;
+	platform_log("bgfx frame %lu: transient vertices and indices: the most in a frame %.1f MB of %lu (views %.1f, %.1f, %.1f, "
+		"%.1f, outside them %.1f; %d views); draws left out past a view's share %lu, %lu, %lu, %lu, %lu; vertices drawn "
+		"from a copy streamed this frame %lu; vertex cache room %lu MB", device.frame, bg.view_peak_total / 1048576.0,
+		bg_transient_cap() >> 20, bg.view_peak[0] / 1048576.0, bg.view_peak[1] / 1048576.0, bg.view_peak[2] / 1048576.0,
+		bg.view_peak[3] / 1048576.0, bg.view_peak[4] / 1048576.0, bg.view_count, bg.stat_view_left_out[0] / 60,
+		bg.stat_view_left_out[1] / 60, bg.stat_view_left_out[2] / 60, bg.stat_view_left_out[3] / 60,
+		bg.stat_view_left_out[4] / 60, bg.stat_shared_vertices / 60, bg_vertex_cache_budget() >> 20);
+	bg.view_peak_total = 0;
+	memset(bg.view_peak, 0, sizeof(bg.view_peak));
+	memset(bg.stat_view_left_out, 0, sizeof(bg.stat_view_left_out));
+	bg.stat_shared_vertices = 0;
+}
+#define BG_VERTEX_BUDGET_NOW bg_vertex_cache_budget()
+#define BG_TRANSIENT_LIMIT(immediate, need) bg_view_transient_limit(immediate, need)
+#define BG_STREAM_REUSED bg_vertex_stream_reused
+#else
+#define BG_VERTEX_BUDGET_NOW BG_VERTEX_CACHE_BUDGET
+#define BG_TRANSIENT_LIMIT(immediate, need) bg_transient_cap()
+#define BG_STREAM_REUSED 0
 #endif
 
 /* whether a kept range was made with the current values of the registers
@@ -5320,14 +5648,20 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 			&& !render_enumerate_active()
 #endif
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-			&& !(bg.transient_bytes + vertex_count * BG_VERTEX_BYTES > bg_transient_cap() / 2 && bg_vertex_room_on())
+			&& !(bg.transient_bytes + vertex_count * BG_VERTEX_BYTES > bg_view_keep_point() && bg_vertex_room_on())
 #endif
 		) || (bg.vertex_kept >= BG_VERTEX_KEPT_MAXIMUM
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 			&& !(bg_vertex_cache_make_room() && bg.vertex_kept < BG_VERTEX_KEPT_MAXIMUM)
 #endif
 		)))
+	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (entry->draws >= 2 && !replace_variant)
+			bg_vertex_stream_share(entry, inputs);
+#endif
 		return none;
+	}
 	/* (its streams' pages scanned only once a watched page has been written
 	since the last scan: memory_watch_serial) */
 	watch_serial = memory_watch_serial();
@@ -5389,12 +5723,19 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		}
 	}
 	if (!BGFX_HANDLE_IS_VALID(entry->dynamic) &&
-		bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_CACHE_BUDGET
+		bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES > BG_VERTEX_BUDGET_NOW
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-		&& !(bg_vertex_cache_make_room() && bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES <= BG_VERTEX_CACHE_BUDGET)
+		&& !(bg_vertex_cache_make_room() && bg.vertex_cache_bytes + vertex_count * BG_VERTEX_BYTES <= BG_VERTEX_BUDGET_NOW)
 #endif
 		)
+	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		bg.vertex_refused += vertex_count * BG_VERTEX_BYTES;
+		if (!replace_variant)
+			bg_vertex_stream_share(entry, inputs);
+#endif
 		return none;
+	}
 	/* protect first, so a write racing with the conversion is noticed */
 	generation = 0;
 	for (stream = 0; stream < 16; stream++)
@@ -5470,7 +5811,7 @@ static BOOL bg_enumerate_repeat(bgfx_program_handle_t program, uint64_t state, u
 	uint32_t back_stencil)
 {
 	static uint64_t *slots;
-	static unsigned long frame = ~0UL, used;
+	static unsigned long frame = (unsigned long)-1, used;
 	uint64_t key = state;
 	unsigned long index;
 
@@ -5530,7 +5871,7 @@ shown half of the uniform space and of the transient buffers there were
 when the pass started */
 static BOOL bg_enumerate_room(unsigned long uniform_bytes, unsigned long vertices, unsigned long indices)
 {
-	static unsigned long frame = ~0UL;
+	static unsigned long frame = (unsigned long)-1;
 	static uint32_t vertices_at_start, indices_at_start;
 
 	if (frame != bg.frame)
@@ -6759,6 +7100,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 #endif
 	/* (a Halo 2 pass draws with GLSL of its own, a pair's vertex program
 	among it, which may read any register: all of them count) */
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg_vertex_stream_entry = NULL;
+	bg_vertex_stream_reused = FALSE;
+#endif
 	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
 		cached = bg_vertex_cache_get(declaration, h2_pass ? 0xffff : program->bg_vertex_inputs, first, vertex_count,
 			&cached_dynamic);
@@ -6795,12 +7140,25 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	/* a frame past the ceiling on its transient bytes: the draw is left out
 	(bg_transient_cap) */
-	transient_need = (BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) ? 0 :
+	transient_need = (BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) || BG_STREAM_REUSED ? 0 :
 		(unsigned long)vertex_count * BG_VERTEX_BYTES) + generated * sizeof(WORD);
-	if (bg.transient_bytes + transient_need > bg_transient_cap())
+	if (bg.transient_bytes + transient_need > BG_TRANSIENT_LIMIT(immediate, transient_need))
 	{
 		static BOOL capped;
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		static BOOL view_capped;
+
+		if (bg.transient_bytes + transient_need <= bg_transient_cap())
+		{
+			if (!view_capped)
+				platform_log("bgfx: a split screen frame passed view %d's share of its %lu MB of transient vertices "
+					"and indices (the share ends at %lu MB); that view's draws past it are left out, the other views "
+					"keep theirs", bg.view_share + 1, bg_transient_cap() >> 20, bg.view_share_end >> 20);
+			view_capped = TRUE;
+		}
+		else
+#endif
 		if (!capped)
 			platform_log("bgfx: a frame passed %lu MB of transient vertices and indices (HALO_BGFX_TRANSIENT_CAP_MB); "
 				"its draws past it are left out", bg_transient_cap() >> 20);
@@ -6821,7 +7179,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	let go after its submit (bgfx keeps them until the frame is drawn), as
 	OpenGL streams any amount. Slower than the transient ones, so only past
 	them; left out only if bgfx has no buffer left to give */
-	if (!starved && !BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
+	if (!starved && !BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) && !BG_STREAM_REUSED &&
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)(vertex_count + BG_OVERLAY_RESERVE_VERTICES), &bg.layout) <
 			vertex_count + BG_OVERLAY_RESERVE_VERTICES)
 	{
@@ -6864,6 +7222,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 			bgfx_destroy_vertex_buffer(own_vertices);
 		draw_list_skip("no buffer");
 		bg.stat_starved++;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (bg_view_room_on())
+			bg.stat_view_left_out[bg_view_slot()]++;
+#endif
 		bgfx_discard(BGFX_DISCARD_ALL);
 		bg.skipped++;
 		return;
@@ -6872,6 +7234,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bg.stat_overflow++;
 	bg.uniform_bytes += uniform_bytes;
 	bg.transient_bytes += transient_need;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	if (bg_view_room_on())
+		bg.view_bytes[bg_view_slot()] += transient_need;
+#endif
 
 	/* the vertices: every input register, from the declaration's elements or
 	the current values the declaration leaves out (immediate vertices are
@@ -6891,8 +7257,21 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bgfx_set_vertex_buffer(0, own_vertices, 0, (uint32_t)vertex_count);
 		bg.stat_streamed_vertices += vertex_count;
 	}
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	else if (bg_vertex_stream_reused)
+	{
+		bgfx_set_transient_vertex_buffer(0, &bg_vertex_stream_entry->streamed, 0, (uint32_t)vertex_count);
+		bg.stat_cached_vertices += vertex_count;
+		bg.stat_shared_vertices += vertex_count;
+	}
+#endif
 	else
 	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		unsigned long generation = 0;
+		BOOL share = bg_vertex_stream_entry && bg_vertex_stream_watch(bg_vertex_stream_entry, &generation);
+
+#endif
 		bgfx_alloc_transient_vertex_buffer(&vertices, (uint32_t)vertex_count, &bg.layout);
 		if (immediate)
 			memcpy(vertices.data, device.immediate_vertices, vertex_count * BG_VERTEX_BYTES);
@@ -6900,6 +7279,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 			bg_vertices_convert(vertices.data, declaration, first, vertex_count);
 		bgfx_set_transient_vertex_buffer(0, &vertices, 0, (uint32_t)vertex_count);
 		bg.stat_streamed_vertices += vertex_count;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (share)
+			bg_vertex_stream_keep(bg_vertex_stream_entry, &vertices, generation);
+#endif
 	}
 	if (BGFX_HANDLE_IS_VALID(own_indices))
 		bgfx_set_index_buffer(own_indices, 0, (uint32_t)generated);
@@ -10816,6 +11199,9 @@ static void bg_present(void)
 			bg.stat_streamed_vertices / 60, bg.vertex_cache_bytes >> 20, bg.vertex_kept, bg.stat_vertex_made,
 			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
 			(unsigned)stats->numDynamicVertexBuffers, bg.pipelines_made - bg.pipelines_at_map);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		bg_view_stats_log();
+#endif
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
@@ -10833,6 +11219,10 @@ static void bg_present(void)
 		bg.pipelines_at_map = bg.pipelines_made;
 	}
 	/* the next frame's */
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg_view_frame_end();
+	bg_vertex_budget_grow();
+#endif
 	bg.vertex_now = stats_seconds();
 	if (bg.frame % 60 == 0)
 		bg_vertex_cache_trim();
