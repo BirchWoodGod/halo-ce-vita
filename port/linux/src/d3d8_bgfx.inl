@@ -5198,7 +5198,7 @@ static BOOL bg_vertex_room_on(void)
 /* once a frame; whether any room was made */
 static BOOL bg_vertex_cache_make_room(void)
 {
-	static unsigned long made_frame = ~0UL;
+	static unsigned long made_frame = (unsigned long)-1;
 	unsigned long bucket, before = bg.vertex_kept;
 
 	if (made_frame == bg.frame || !bg_vertex_room_on())
@@ -5811,7 +5811,7 @@ static BOOL bg_enumerate_repeat(bgfx_program_handle_t program, uint64_t state, u
 	uint32_t back_stencil)
 {
 	static uint64_t *slots;
-	static unsigned long frame = ~0UL, used;
+	static unsigned long frame = (unsigned long)-1, used;
 	uint64_t key = state;
 	unsigned long index;
 
@@ -5871,7 +5871,7 @@ shown half of the uniform space and of the transient buffers there were
 when the pass started */
 static BOOL bg_enumerate_room(unsigned long uniform_bytes, unsigned long vertices, unsigned long indices)
 {
-	static unsigned long frame = ~0UL;
+	static unsigned long frame = (unsigned long)-1;
 	static uint32_t vertices_at_start, indices_at_start;
 
 	if (frame != bg.frame)
