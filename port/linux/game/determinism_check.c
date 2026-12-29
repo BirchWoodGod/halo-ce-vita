@@ -32,8 +32,8 @@ work):
 
 After debug.determinism_ticks ticks (0: never) the game quits; a replay also
 quits when its recording runs out. Off by default; nothing of it runs
-without the setting. A console's build leaves it out
-(HALO_CONSOLE_NO_NETWORK_TEST, halo_port_features.h).
+without the setting. A console's build leaves it out (halo_port_features.h:
+HALO_CONSOLE_NO_NETWORK_TEST, and a build with the network test for menus alone).
 
 Called from players_update_before_game (players.c), game_load (game.c) and
 the tick loop (game_time.c).

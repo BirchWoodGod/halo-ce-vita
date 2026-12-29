@@ -124,8 +124,8 @@ debug.network_test_local_players) takes its own out the same way.
 Called from the main loop every frame (main.c).
 */
 
-/* port: none of this in a console's build (halo_port_features.h) but
-network_test_update, which does nothing there */
+/* port: a console's build has none of this but network_test_update (nothing
+there), or all of it for its menus' hosted games: halo_port_features.h */
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
 #include "cseries.h"
