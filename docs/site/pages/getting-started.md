@@ -17,7 +17,7 @@ You need two things:
 | FreeBSD | `Chupathingy-<version>-FreeBSD-x86_64.zip` | FreeBSD 15 or later, amd64 |
 | Consoles | see [Consoles](consoles.md) | |
 
-On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
+On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now: its updater offers 0.9.3a, then stops without changing anything. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
 
 ## Install it
 

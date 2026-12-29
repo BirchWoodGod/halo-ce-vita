@@ -9169,6 +9169,7 @@ static void unit_melee_sound(
 	struct material_definition *material_definition =
 		scenario_material_definition_get(material_type); HALO2({ struct unit_datum *unit = unit_get(unit_index); long weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index); if (weapon_index!=NONE && TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit)) { extern boolean h2_sound_play_at(char const *h2_name, real_point3d const *position); boolean character = (material_type>=11 && material_type<=26) || material_type==30 || material_type==32; if (h2_sound_play_at(character ? "weapons\\energy_sword\\sword_impact_character" : "weapons\\energy_sword\\sword_impact_env", &unit->object.bounding_sphere_center)) { return; } } })
 
+	HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_melee_hit(long, short); /* port: a Halo 3 melee hit plays the struck one's or the surface's own melee sound (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_melee_hit(unit_index, material_type); })
 	if (material_definition->melee_hit_sound.index!=NONE)
 	{
 		object_impulse_sound_new(

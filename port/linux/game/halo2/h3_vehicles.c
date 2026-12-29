@@ -101,7 +101,9 @@ enum
 	H3V_SEAT_MARKER = 0x8,
 	H3V_SEAT_ENTRY_MARKER = 0xC,
 	H3V_SEAT_TURNOVER = 0x24,
+	H3V_SEAT_CAMERA_FLAGS = 0x68,
 	H3V_SEAT_CAMERA_MARKER = 0x6C,
+	H3V_SEAT_CAMERA_AUTO_LEVEL = 0x74,
 	H3V_SEAT_CAMERA_PITCH = 0x78,
 	H3V_SEAT_CAMERA_TRACKS = 0x80,
 	H3V_SEAT_YAW = 0xB4,
@@ -267,6 +269,11 @@ H2_ALIGN static boolean h3v_seat_read(struct h3_cache *cache, unsigned long at, 
 		seat->camera_marker[0] = 0;
 	seat->camera_pitch[0] = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_PITCH);
 	seat->camera_pitch[1] = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_PITCH + 4);
+	/* (the camera's flags and auto level, s_unit_camera: player_control.cpp's player_control_modify_desired_angles
+	reads them) */
+	seat->camera_flags = (unsigned short)h3_cache_read16(cache, at + H3V_SEAT_CAMERA_FLAGS);
+	seat->camera_auto_level = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_AUTO_LEVEL);
+	seat->camera_halo3 = TRUE;
 	seat->maximum_relative_velocity = h3_cache_readf(cache, at + H3V_SEAT_RELATIVE_VELOCITY);
 	if (turnover)
 		*turnover = h3_cache_readf(cache, at + H3V_SEAT_TURNOVER);
@@ -1975,8 +1982,13 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		long c;
 
 		for (c = 0; c < v->model.marker_count; c++)
-			if (strstr(v->model.markers[c].name, "enter"))
-				platform_log("h3 vehicles: %s marker '%s' (node %d)", v->name, v->model.markers[c].name, (int)v->model.markers[c].node);
+			if (strstr(v->model.markers[c].name, "enter") || (atoi(getenv("HALO_H3_SEAT_LOG")) >= 3 &&
+				(!strcmp(v->model.markers[c].name, "driver") || !strcmp(v->model.markers[c].name, "passenger") ||
+				!strcmp(v->model.markers[c].name, "gunner") || strstr(v->model.markers[c].name, "camera"))))
+				platform_log("h3 vehicles: %s marker '%s' (node %d) at %.3f %.3f %.3f turned %.3f %.3f %.3f %.3f", v->name, v->model.markers[c].name,
+					(int)v->model.markers[c].node, v->model.markers[c].translation[0], v->model.markers[c].translation[1],
+					v->model.markers[c].translation[2], v->model.markers[c].rotation[0], v->model.markers[c].rotation[1],
+					v->model.markers[c].rotation[2], v->model.markers[c].rotation[3]);
 	}
 	h2v_native_begin(v);
 	h3v_model_unturn_root(v);
@@ -1997,9 +2009,10 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 
 			if (!h3v_seat_read(cache, block + H3V_SEAT_SIZE * (unsigned long)i, seat, &turnover))
 				continue;
-			platform_log("h3 vehicles: %s seat %s: marker '%s' flags %lx, turnover %.2f, entry radius %.2f, maximum relative velocity %.2f, camera '%s' pitch %.1f..%.1f, %ld track points",
+			platform_log("h3 vehicles: %s seat %s: marker '%s' flags %lx, turnover %.2f, entry radius %.2f, maximum relative velocity %.2f, camera '%s' pitch %.1f..%.1f (flags %x, auto level %.1f), %ld track points",
 				v->name, seat->label, seat->marker, seat->flags, turnover, seat->entry_radius, seat->maximum_relative_velocity, seat->camera_marker,
-				seat->camera_pitch[0] * 57.29578f, seat->camera_pitch[1] * 57.29578f, seat->camera_point_count);
+				seat->camera_pitch[0] * 57.29578f, seat->camera_pitch[1] * 57.29578f, (unsigned)seat->camera_flags,
+				seat->camera_auto_level * 57.29578f, seat->camera_point_count);
 			v->seat_count++;
 		}
 	}
@@ -2022,8 +2035,8 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 				;
 			if (q < v->seat_count)
 				continue;
-			platform_log("h3 vehicles: %s child seat %s (%s): marker '%s' camera '%s' pitch %.1f..%.1f, %ld track points", v->name, seat->label,
-				tag_short_name(h3_cache_tag_name(cache, h3->child_vehi[i])), seat->marker, seat->camera_marker, seat->camera_pitch[0] * 57.29578f,
+			platform_log("h3 vehicles: %s child seat %s (%s): marker '%s' flags %lx camera '%s' pitch %.1f..%.1f, %ld track points", v->name, seat->label,
+				tag_short_name(h3_cache_tag_name(cache, h3->child_vehi[i])), seat->marker, seat->flags, seat->camera_marker, seat->camera_pitch[0] * 57.29578f,
 				seat->camera_pitch[1] * 57.29578f, seat->camera_point_count);
 			if (seat->camera_point_count > 0)
 				seat->track_slot = v->seat_track_count++;
@@ -2048,10 +2061,11 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			v->seats[i].track_slot = v->seat_track_count++;
 	}
 	/* each seat's entry marker in the made model's frame: its place, and its forward - the quaternion's
-	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged) */
-	for (i = 0; i < v->seat_count; i++)
+	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged);
+	its child objects' seats too, whose entry markers are on their pieces (the Elephant turret's gunner) */
+	for (i = 0; i < v->seat_count + v->child_seat_count; i++)
 	{
-		struct h2v_seat *seat = &v->seats[i];
+		struct h2v_seat *seat = i < v->seat_count ? &v->seats[i] : &v->child_seats[i - v->seat_count];
 		char name[40];
 		long c;
 		int q;
@@ -2206,6 +2220,25 @@ static long h3v_made_count;
 H2_MAKE_STATE(h3v_made);
 H2_MAKE_STATE(h3v_made_kind);
 H2_MAKE_STATE(h3v_made_count);
+
+/* the Halo 3 weap tag of the gun a made Halo 3 vehicle's gunner fires - its child's unit weapon, or its own: h3v_gun_read
+- by the vehicle's tag name (its last part the kind's collection: warthog, behemoth, machinegun_turret); NONE none. The
+tag is the level's map's, kept with the made vehicles (a kept level's too) */
+long h3_vehicles_gun(char const *vehicle_name)
+{
+	char const *last = vehicle_name ? strrchr(vehicle_name, '\\') : NULL;
+	long i;
+
+	last = last ? last + 1 : vehicle_name;
+	for (i = 0; last && i < h3v_made_count; i++)
+	{
+		long kind = h3v_made_kind[i];
+
+		if (kind >= 0 && kind < (long)(sizeof(h2v_kinds) / sizeof(h2v_kinds[0])) && !strcmp(h2v_kinds[kind].collection, last))
+			return h3v_made[i].weapon;
+	}
+	return NONE;
+}
 
 /* the Halo 3 vehicles gathered into h2v.vehicles (h2_vehicles_gather, after
 its Halo 2 kinds, before the debris): those the level places (as a Halo 2

@@ -166,6 +166,8 @@ static struct
 	long left_out_sheets, function_types[16];
 	long refused_sheets;        /* (sheets the table's maximum refused - logged each) */
 	long lenses_made;           /* lens flares made this engine's */
+	boolean level_materials_known;
+	short level_materials[64];  /* (h3fx_level_material_of_type: by this engine's material type, the Halo 3 global material its level surfaces use most, NONE none) */
 	struct build *build;        /* (the make's, while h3fx_purposes runs: h3fx_light_parts' lens flares' sheets) */
 	/* (each emitter's look over its life as this engine's particle tag holds
 	it: fade in and out, radius from and to - h3_effects_native_write) */
@@ -456,6 +458,7 @@ at the frame's exposure - h3_frame.c, h3fx_added_power) */
 static boolean h3fx_float_add;
 static boolean h3fx_linear;                  /* (h3_frame_particles_linear: added ones draw their light itself) */
 int h3_frame_particles_linear(void);
+#include "../halo3/h3_impact_effects.h"
 
 H2_ALIGN static void h3fx_sheet_gain_set(float const gain[3], boolean light)
 {
@@ -4787,10 +4790,136 @@ H2_ALIGN static short h3fx_effect_made(struct build *build, long tag)
 	return made;
 }
 
-/* a Halo 3 material effects (foot) tag's effect for an event and a
-material name (its effects block 0x18: 0x28 each, the effect at 0, the
-material's name sid at 0x20), NONE */
+/* Halo 3's own choice of a material effects (foot) tag's effect, as its game code makes it (material_effects.cpp's
+material_effect_find_material and material_effect_resolve_effect_type; Aaron Summers' (summers-aaron) Halo 3 decomp,
+commit f0728e3, read for the behaviour): the event, or where it has no effects its fallback's (fizzle and
+overpenetrate an impact's, a bounce a fizzle's, a ricochet a bounce's); then the effects of that event (its block at
+0x18) searched for the material by its index (0x24 of each), and for its parent (the global material's 0x8), and the
+parent's parent, until one is found. Halo 3 finds a material's effect by that chain, not by name: Valhalla's
+forerunner metal (hard_metal_solid_for) takes its parent's entry where the tag has none of its own, and a level
+surface of a material the tag has no entry for its family's. The global materials: matg 0x464 (0x170 each: the name's sid at 0, the parent's index
+at 8). NONE: none */
+enum { H3FX_EVENT_IMPACT = 15, H3FX_EVENT_FIZZLE = 16, H3FX_EVENT_OVERPENETRATE = 17, H3FX_EVENT_BOUNCE = 19, H3FX_EVENT_RICOCHET = 20 };
+
+H2_ALIGN static boolean h3fx_global_materials(unsigned long *materials, long *count)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long matg = h3_cache_find_tag(cache, 'matg', NULL);
+	struct h3_cache_tag t;
+
+	return matg != NONE && h3_cache_tag_get(cache, matg, &t) && t.address && h3_cache_block(cache, t.address + 0x464, 0x170, count, materials);
+}
+
+/* a global material's index by its name, NONE */
+H2_ALIGN static long h3fx_global_material_named(char const *name)
+{
+	unsigned long materials;
+	long count, i;
+
+	if (!name || !h3fx_global_materials(&materials, &count))
+		return NONE;
+	for (i = 0; i < count; i++)
+	{
+		if (!strcmp(h3_cache_string(h3fx.cache, h3_cache_read32(h3fx.cache, materials + 0x170 * (unsigned long)i)), name))
+			return i;
+	}
+	return NONE;
+}
+
+/* the globals' water material (matg 0x498, its name's sid at 0x494: Halo 3's projectile_create_water_effects plays a
+round's effects there as it crosses a water surface), NONE */
+H2_ALIGN static long h3fx_water_material(void)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long matg = h3_cache_find_tag(cache, 'matg', NULL), count;
+	unsigned long materials;
+	struct h3_cache_tag t;
+	short index;
+
+	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3fx_global_materials(&materials, &count))
+		return NONE;
+	index = (short)h3_cache_read16(cache, t.address + 0x498);
+	if (index >= 0 && index < count)
+		return index;
+	return h3fx_global_material_named(h3_cache_string(cache, h3_cache_read32(cache, t.address + 0x494)));
+}
+
+/* the event's effects block (its count and elements), FALSE none */
+H2_ALIGN static boolean h3fx_foot_event(long foot, long event, long *count, unsigned long *effects)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag t;
+	long event_count;
+	unsigned long events;
+
+	*count = 0;
+	return foot != NONE && event >= 0 && h3_cache_tag_get(cache, foot, &t) && h3_cache_block(cache, t.address, 0x24, &event_count, &events) &&
+		event < event_count && h3_cache_block(cache, events + 0x24 * (unsigned long)event + 0x18, 0x28, count, effects);
+}
+
+H2_ALIGN static long h3fx_event_fallback(long event)
+{
+	return event == H3FX_EVENT_FIZZLE || event == H3FX_EVENT_OVERPENETRATE ? H3FX_EVENT_IMPACT : event == H3FX_EVENT_BOUNCE ? H3FX_EVENT_FIZZLE :
+		event == H3FX_EVENT_RICOCHET ? H3FX_EVENT_BOUNCE : NONE;
+}
+
+/* (*via: the material whose entry it is - the material or a parent -, NONE) */
+H2_ALIGN static long h3fx_material_effect_of(long foot, long event, long material, long *via)
+{
+	struct h3_cache *cache = h3fx.cache;
+	unsigned long materials, effects = 0;
+	long material_count, count = 0, current, k, steps;
+
+	if (via)
+		*via = NONE;
+	if (material == NONE || !h3fx_global_materials(&materials, &material_count))
+		return NONE;
+	for (; event != NONE; event = h3fx_event_fallback(event))
+	{
+		if (h3fx_foot_event(foot, event, &count, &effects) && count > 0)
+			break;
+	}
+	if (event == NONE)
+		return NONE;
+	for (current = material, steps = 0; current >= 0 && current < material_count && steps < 32; steps++)
+	{
+		for (k = 0; k < count; k++)
+		{
+			if ((short)h3_cache_read16(cache, effects + 0x28 * (unsigned long)k + 0x24) == (short)current)
+			{
+				if (via)
+					*via = current;
+				return h3_cache_reference(cache, effects + 0x28 * (unsigned long)k);
+			}
+		}
+		current = (short)h3_cache_read16(cache, materials + 0x170 * (unsigned long)current + 8);
+	}
+	return NONE;
+}
+
+/* a material effects tag's effect for an event and a material's name (the name's sid at 0x20 of each line), NONE: the
+surfaces' own table goes by the collision material's name and its parents' (h3fx_surface_impacts) */
 H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *material)
+{
+	struct h3_cache *cache = h3fx.cache;
+	unsigned long effects;
+	long count, k;
+
+	if (!material || !h3fx_foot_event(foot, event, &count, &effects))
+		return NONE;
+	for (k = 0; k < count; k++)
+	{
+		unsigned long at = effects + 0x28 * (unsigned long)k;
+
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, at + 0x20)), material))
+			return h3_cache_reference(cache, at);
+	}
+	return NONE;
+}
+
+/* the same line's second effect (0x10: the weapon's own impact, shown with the material's - Aaron Summers' Halo 3 decomp,
+summers-aaron/halo-3, commit fd0106503afb: source/effects/material_effect_types.h second_effect), NONE */
+H2_ALIGN static long h3fx_material_second_effect(long foot, long event, char const *material)
 {
 	struct h3_cache *cache = h3fx.cache;
 	struct h3_cache_tag t;
@@ -4807,9 +4936,86 @@ H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *mat
 		unsigned long at = effects + 0x28 * (unsigned long)k;
 
 		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, at + 0x20)), material))
-			return h3_cache_reference(cache, at);
+			return h3_cache_reference(cache, at + 0x10);
 	}
 	return NONE;
+}
+
+/* the Halo 3 global material the level's own surfaces use most for this engine's material type: each structure BSP's
+collision materials (sbsp 0x28, 0x18 each, the global material's index at 0x10) made this engine's types as the level
+is (h2_effects_surface_material), counted; the lowest index of the most. Read from the map alone, the same on every
+machine. NONE: no surface of that type */
+short h2_effects_surface_material(char const *name);
+
+H2_ALIGN static long h3fx_level_material_of_type(long type)
+{
+	struct h3_cache *cache = h3fx.cache;
+	unsigned long materials;
+	long material_count, t, i, k, *uses, best[64];
+
+	if (!h3fx.level_materials_known)
+	{
+		h3fx.level_materials_known = TRUE;
+		for (k = 0; k < 64; k++)
+			h3fx.level_materials[k] = NONE, best[k] = 0;
+		if (!h3fx_global_materials(&materials, &material_count) || material_count <= 0 || !(uses = calloc((size_t)material_count, sizeof(long))))
+			return NONE;
+		for (t = 0; t < h3_cache_tag_count(cache); t++)
+		{
+			struct h3_cache_tag tag;
+			unsigned long elements;
+			long count;
+			short index;
+
+			if (!h3_cache_tag_get(cache, t, &tag) || tag.group_tag != 'sbsp' || !tag.address ||
+				!h3_cache_block(cache, tag.address + 0x28, 0x18, &count, &elements))
+			{
+				continue;
+			}
+			for (k = 0; k < count; k++)
+				if ((index = (short)h3_cache_read16(cache, elements + 0x18 * (unsigned long)k + 0x10)) >= 0 && index < material_count)
+					uses[index]++;
+		}
+		for (i = 0; i < material_count; i++)
+		{
+			short ce = uses[i] ? h2_effects_surface_material(h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)i))) : NONE;
+
+			if (ce >= 0 && ce < 64 && uses[i] > best[ce])
+				h3fx.level_materials[ce] = (short)i, best[ce] = uses[i];
+		}
+		free(uses);
+	}
+	return type >= 0 && type < 64 ? h3fx.level_materials[type] : NONE;
+}
+
+/* the Halo 3 global material that stands for this engine's material type on an impact: the globals' water material for
+the water's types (18 and 28: a round crossing the surface); else the level's own of that type (h3fx_level_material_of_type:
+Valhalla's forerunner metal, hard_metal_solid_for, for type 7); else the first of the type's Halo 2 names
+(h2fx_materials') that Halo 3 has - its effect then found by Halo 3's chain above. NONE none of them */
+H2_ALIGN static long h3fx_material_for_type(long m)
+{
+	long k, material;
+
+	if (h2fx_materials[m].ce == 28 || h2fx_materials[m].ce == 18)
+		return h3fx_water_material();
+	material = h3fx_level_material_of_type(h2fx_materials[m].ce);
+	for (k = 0; k < 3 && h2fx_materials[m].h2[k] && material == NONE; k++)
+		material = h3fx_global_material_named(h2fx_materials[m].h2[k]);
+	return material;
+}
+
+/* a projectile's effect on this engine's material type (its h2fx_materials row m) for an event, as Halo 3 picks it -
+over the water, the event an overpenetration (Halo 3's crossing) -, else the default material's: NONE none */
+H2_ALIGN static long h3fx_type_effect(long foot, long event, long m, long *via)
+{
+	long material = h3fx_material_for_type(m), effect;
+
+	if (material != NONE && (h2fx_materials[m].ce == 28 || h2fx_materials[m].ce == 18) && event == H3FX_EVENT_IMPACT)
+		event = H3FX_EVENT_OVERPENETRATE;
+	effect = h3fx_material_effect_of(foot, event, material, via);
+	if (effect == NONE && material == NONE)
+		effect = h3fx_material_effect_of(foot, event, h3fx_global_material_named("default_material"), via);
+	return effect;
 }
 
 /* set while a grenade's projectile is made: its bounces too */
@@ -4845,19 +5051,128 @@ H2_ALIGN static short h3fx_effect_of_nothing(void)
 in its material effects' impacts */
 H2_ALIGN static boolean h3fx_projectile_hits_bare(long detonation, long foot, char const *name)
 {
-	long m, k;
+	long m;
 
 	if (detonation != NONE || foot == NONE || strncmp(name, "h2\\weapons\\", 11))
 		return FALSE;
 	for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
 	{
-		for (k = 0; k < 3 && h2fx_materials[m].h2[k]; k++)
+		if (h3fx_type_effect(foot, H3FX_EVENT_IMPACT, m, NULL) != NONE)
+			return FALSE;
+	}
+	return h3fx_material_effect_of(foot, H3FX_EVENT_IMPACT, h3fx_global_material_named("default_material"), NULL) == NONE;
+}
+
+/* a global material's (its name) parent's name in the map's globals (matg materials 0x464, 0x170 each: its name at 0, its
+parent's at 4), NULL */
+H2_ALIGN static char const *h3fx_material_parent(char const *material)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long count, i;
+	unsigned long elements;
+
+	if (!h3fx_global_materials(&elements, &count))
+		return NULL;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long at = elements + 0x170 * (unsigned long)i;
+		char const *name = h3_cache_string(cache, h3_cache_read32(cache, at));
+
+		if (name && !strcmp(name, material))
+			return h3_cache_string(cache, h3_cache_read32(cache, at + 4));
+	}
+	return NULL;
+}
+
+/* whether there is room for one more effect made for the surfaces' own impacts: the places table's last 300 and the last
+80 sprite sheets are kept for what is made after (a full table leaves a stand-in's effect in, or an effect's emitter out) */
+H2_ALIGN static boolean h3fx_surface_room(void)
+{
+	return h2fx.target_count + 300 < h2fx_maximum_targets() && h2fx.sheet_count + 80 < H2FX_MAXIMUM_SHEETS;
+}
+
+/* a made projectile's impact on each collision material of the level's structure (sbsp 0x28, 0x18 each, its global
+material's index at 0x10): Halo 3's own for that surface's material - its line in the projectile's material effects
+(event 15), else its parent's, and so up, as Halo 3 looks it up (Aaron Summers' Halo 3 decomp, summers-aaron/halo-3,
+commit fd0106503afb: source/effects/material_effects.cpp, source/items/projectiles.cpp) - left for the impact to ask for
+(h3_impact_effects.h). This engine's 33 material types alone gave Valhalla's Forerunner metal the thick metal's effect
+and its glass the stone's. A map of one structure only: a collision material's index is its structure's.
+HALO_H3_FX_SURFACE_IMPACTS=0: by the type alone, as before */
+H2_ALIGN static void h3fx_surface_impacts(struct build *build, long foot, char const *name)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long tags = h3_cache_tag_count(cache), sbsp = NONE, structures = 0, count, i, made_lines = 0;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	if (foot == NONE || !h3fx_knob("HALO_H3_FX_SURFACE_IMPACTS"))
+		return;
+	/* (the line's second effect - the weapon's own impact, a rifle round's small flash, on every material - shown with
+	the material's: none was. The default material's for what is not a structure's surface) */
+	{
+		long second = h3fx_material_second_effect(foot, 15, "default_material");
+		short made = second != NONE && h3fx_surface_room() ? h3fx_effect_made(build, second) : NONE;
+
+		if (made != NONE)
 		{
-			if (h3fx_material_effect(foot, 15, h2fx_materials[m].h2[k]) != NONE)
-				return FALSE;
+			h2fx_target_add(_h2fx_target_named, 0, "", 0, made);
+			h3_impact_effects_add_second(name, NONE, h2fx.effects[made].name);
 		}
 	}
-	return h3fx_material_effect(foot, 15, "default_material") == NONE;
+	for (i = 0; i < tags; i++)
+	{
+		if (h3_cache_tag_get(cache, i, &t) && t.group_tag == 'sbsp' && t.address)
+		{
+			sbsp = i;
+			structures++;
+		}
+	}
+	if (structures != 1 || !h3_cache_tag_get(cache, sbsp, &t) || !h3_cache_block(cache, t.address + 0x28, 0x18, &count, &elements))
+		return;
+	for (i = 0; i < count; i++)
+	{
+		short global = (short)h3_cache_read16(cache, elements + 0x18 * (unsigned long)i + 0x10);
+		long materials_count = 0, effect = NONE, depth;
+		unsigned long materials = 0;
+		char const *material, *own;
+		short made;
+
+		if (global < 0 || !h3fx_global_materials(&materials, &materials_count) || global >= materials_count)
+			continue;
+		own = material = h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)global));
+		for (depth = 0; material && material[0] && effect == NONE && depth < 8; depth++)
+		{
+			effect = h3fx_material_effect(foot, 15, material);
+			if (effect == NONE)
+				material = h3fx_material_parent(material);
+		}
+		if (effect == NONE)
+			continue;
+		if (!h3fx_surface_room())
+			break;
+		made = h3fx_effect_made(build, effect);
+		if (made == NONE)
+			continue;
+		/* (found by its name when a round lands: a tag of the level's) */
+		h2fx_target_add(_h2fx_target_named, 0, "", 0, made);
+		if (h3_impact_effects_add(name, i, h2fx.effects[made].name))
+			made_lines++;
+		{
+			long second = material ? h3fx_material_second_effect(foot, 15, material) : NONE;
+			short second_made = second != NONE && h3fx_surface_room() ? h3fx_effect_made(build, second) : NONE;
+
+			if (second_made != NONE)
+			{
+				h2fx_target_add(_h2fx_target_named, 0, "", 0, second_made);
+				h3_impact_effects_add_second(name, i, h2fx.effects[second_made].name);
+			}
+		}
+		if (h3fx.debug)
+			platform_log("h3 effects: %s on collision material %ld (%s%s%s): %s", name, i, own ? own : "", material != own ? " by " : "",
+				material != own && material ? material : "", h2fx.effects[made].name);
+	}
+	if (made_lines)
+		platform_log("h3 effects: %s: its impact on %ld of the structure's %ld collision materials by the surface's own material", name, made_lines, count);
 }
 
 /* a Halo 3 projectile's effects in the places of this engine's projectile
@@ -4908,8 +5223,9 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 				{
 					unsigned long x = effects + 0x28 * (unsigned long)q;
 
-					platform_log("h3 gren1:     %s: %s", h3_cache_string(cache, h3_cache_read32(cache, x + 0x20)),
-						h3_cache_tag_name(cache, h3_cache_reference(cache, x)));
+					platform_log("h3 gren1:     %s: %s; second %s; sweetener mode %d", h3_cache_string(cache, h3_cache_read32(cache, x + 0x20)),
+						h3_cache_tag_name(cache, h3_cache_reference(cache, x)), h3_cache_tag_name(cache, h3_cache_reference(cache, x + 0x10)),
+						(int)(h3_cache_read32(cache, x + 0x24) >> 16 & 0xFF));
 				}
 			}
 		}
@@ -4937,12 +5253,24 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 	}
 	for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
 	{
-		long effect = NONE, k;
+		long effect, via = NONE, k;
 
-		for (k = 0; k < 3 && h2fx_materials[m].h2[k] && effect == NONE; k++)
-			effect = h3fx_material_effect(foot, 15, h2fx_materials[m].h2[k]);
-		if (effect == NONE)
-			effect = h3fx_material_effect(foot, 15, "default_material");
+		/* (Halo 3's choice: h3fx_type_effect. It was by name - the type's Halo 2 names, else default_material -: the
+		water's types matched no name Halo 3 has, and every round that crossed the river or a pool played
+		impact_bullet_medium\default there - a white burst and orange sparks -, not Halo 3's water) */
+		effect = h3fx_type_effect(foot, H3FX_EVENT_IMPACT, m, &via);
+		if (h3fx.debug && foot != NONE)
+		{
+			unsigned long materials;
+			long material_count;
+
+			platform_log("h3 effects: %s: material type %d: %s (by %s): %s", name, (int)h2fx_materials[m].ce,
+				h3fx_material_for_type(m) != NONE && h3fx_global_materials(&materials, &material_count) ?
+				h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)h3fx_material_for_type(m))) : "none",
+				via != NONE && h3fx_global_materials(&materials, &material_count) ?
+				h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)via)) : "none",
+				effect != NONE ? h3_cache_tag_name(cache, effect) : "none");
+		}
 		/* (HALO_H3_FX_TEST_IMPACT=<an effe's name>: every impact that one -
 		a test's, to see an effect where the bullets hit) */
 		if (getenv("HALO_H3_FX_TEST_IMPACT") && h3fx_find_named('effe', getenv("HALO_H3_FX_TEST_IMPACT")) != NONE)
@@ -4961,7 +5289,18 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 			h2fx.targets[k].event = 15;
 		if (airborne != NONE || ground != NONE)
 			h2fx_target_add(_h2fx_target_projectile_detonation, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
+		/* (a round's ricochet - the stand-in's potential response a reflection, a bullet glancing off stone -
+		Halo 3's ricochet effect type, or the bounce's, fizzle's or impact's its tag falls back on: projectiles.cpp's
+		response 5 and 6 play _effect_type_ricochet. It played none) */
+		if (!h3fx_gren1_grenade && (effect = h3fx_type_effect(foot, H3FX_EVENT_RICOCHET, m, NULL)) != NONE)
+		{
+			k = h2fx.target_count;
+			h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
+			if (h2fx.target_count > k)
+				h2fx.targets[k].event = H3FX_EVENT_RICOCHET;
+		}
 	}
+	h3fx_surface_impacts(build, foot, name);
 	/* (a grenade's bounces and sticking - its material effects'
 	events 19 and 18, as Halo 2's numbering - from Halo 3's, in place of the
 	stand-in's Custom Edition reflections (the kit frag's "dirt reflection",
@@ -4976,12 +5315,8 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 		{
 			for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
 			{
-				long effect = NONE, k;
+				long effect = h3fx_type_effect(foot, events[e], m, NULL), k;
 
-				for (k = 0; k < 3 && h2fx_materials[m].h2[k] && effect == NONE; k++)
-					effect = h3fx_material_effect(foot, events[e], h2fx_materials[m].h2[k]);
-				if (effect == NONE)
-					effect = h3fx_material_effect(foot, events[e], "default_material");
 				if (effect == NONE)
 				{
 					platform_log("h3 gren1: %s: no Halo 3 %s effect for material %d (%s): the stand-in's kept", name,
@@ -6708,6 +7043,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	memset(&h3fx, 0, sizeof(h3fx));
 	h3_particle_accelerations_clear();
 	h3_screen_effects_clear();
+	h3_impact_effects_clear();
 	h3_effects_water_impacts = FALSE;
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;

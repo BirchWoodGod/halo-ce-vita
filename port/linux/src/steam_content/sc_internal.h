@@ -66,6 +66,8 @@ enum
 	SC_RESULT_ACCOUNT_LOGON_DENIED = 63,
 	SC_RESULT_TRY_ANOTHER_CM = 48,
 	SC_RESULT_NOT_LOGGED_ON = 21,
+	SC_RESULT_RATE_LIMIT = 84,
+	SC_RESULT_LOGON_THROTTLE = 87,
 };
 
 struct sc_message
@@ -129,6 +131,22 @@ int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const c
 <branch>/gid, or an older text's manifests/<branch> "<gid>". 1 with it, 2
 when only an encrypted one is there, 0 none */
 int sc_appinfo_manifest(const char *text, size_t length, uint32_t depot, const char *branch, uint64_t *manifest);
+
+/* the CM calls a download's logon makes, through this table: the real CM
+(sc_cm.c) unless a test has put a stand-in in its place */
+struct sc_cm_ops
+{
+	int (*connect)(struct sc_cm *cm, const volatile int *cancel);
+	int (*logon)(struct sc_cm *cm, const char *account, const char *refresh_token, uint32_t login_id);
+	int (*receive)(struct sc_cm *cm, struct sc_message *message, int timeout_ms);
+	int (*call)(struct sc_cm *cm, const char *method, const void *body, size_t length, int authed,
+		unsigned char **response, size_t *response_length, int *eresult);
+	int (*depot_key)(struct sc_cm *cm, uint32_t depot, uint32_t app, unsigned char key[32]);
+	int (*depot_manifest)(struct sc_cm *cm, uint32_t app, uint32_t depot, const char *branch, uint64_t *manifest,
+		char *why, size_t why_size);
+	void (*close)(struct sc_cm *cm);
+};
+extern struct sc_cm_ops sc_cm_ops;
 
 /* ---------- the system's secret store (sc_secret.c) */
 
@@ -204,6 +222,13 @@ int sc_name_safe(const char *name);
 server's rest (first, longest), in milliseconds */
 extern int sc_retry_wait_first, sc_retry_wait_most;
 extern int sc_server_rest_first, sc_server_rest_most;
+/* after a refused logon, how long before the next one is tried (first,
+longest, doubling with each refusal in a row); how long the logged-on CM
+connection is kept once no item is left, for the next one asked; and the
+host (with :port) and TLS of the item details call */
+extern int sc_logon_rest_first, sc_logon_rest_most, sc_session_linger;
+extern const char *sc_details_host;
+extern int sc_details_tls;
 
 /* an item's content, as a download fetches it once the logon has given the
 depot key, the content servers ("host" or "host:port") and the manifest

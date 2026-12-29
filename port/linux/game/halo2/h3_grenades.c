@@ -44,7 +44,8 @@ projectiles (no projectile of their own is made): they are not networked,
 not seen by AI, and their directions are drawn about one axis (the parts'
 locations - the grenade's markers - not read). Their damage borrows the
 level's frag grenade damage effect for its other fields (its materials,
-screen shake), as h3_equipment.c's explosions do.
+screen shake), as h3_equipment.c's explosions do: the widest one that deals
+damage and is not the one a stuck grenade deals its carrier.
 */
 
 #include "cseries.h"
@@ -407,6 +408,7 @@ void h3_grenades_gather(
 	{
 		struct h3g_kind *kind = &type->kinds[k];
 		long thrown = kind->effect, attachment_count, j;
+		boolean every_update = FALSE;
 		unsigned long attachments;
 		struct h3_cache_tag u;
 
@@ -437,12 +439,23 @@ void h3_grenades_gather(
 					{
 						h3g_damage_read(cache, jpt, &kind->damage);
 						kind->fire = TRUE;
+						/* (a damage part made every update - its flags' bit 5, Halo 3's effects make such a part
+						each update of its event, not once at the event's start -: the fire's damage every update.
+						The firebomb's burn has it: its 0.5..1.0 points came once in the loop's 4 s here, 15..30 a
+						second in Halo 3. HALO_H3_FIRE_EVERY_UPDATE=0: once an event, as before) */
+						if ((h3_cache_read16(cache, parts + 0x60 * (unsigned long)p + 8) & (1 << 5)) &&
+							!(getenv("HALO_H3_FIRE_EVERY_UPDATE") && !atoi(getenv("HALO_H3_FIRE_EVERY_UPDATE"))))
+						{
+							every_update = TRUE;
+						}
 					}
 				}
 			}
 		}
 		if (kind->fire && !(kind->interval >= 0.1f))
 			kind->interval = 0.5f;
+		if (kind->fire && every_update)
+			kind->interval = 1.0f / (float)TICKS_PER_SECOND;
 		/* (the parts' cones are 0 - the way each goes is its location's, the
 		grenade's markers, not read here -: a stand-in spread. A fragment
 		within 45 degrees of the axis; a fire thing one of several fanned
@@ -561,11 +574,16 @@ static void h3g_resolve(void)
 		}
 		platform_log("h3 grenades: %s %s", type->made, type->made_tag != NONE ? "watched" : "not made: nothing done");
 	}
-	/* (a loaded damage effect the damage borrows the rest of: the level's widest frag's) */
+	/* (a loaded damage effect the damage borrows the rest of: the widest of the level's frag grenade's that deals
+	damage. The widest of them all is the kit's frag "shock wave", which deals none: its material modifiers are 0, so
+	a spike's fragments and a firebomb's fires hit and took nothing. Nor the one a grenade stuck to a unit deals that
+	unit. HALO_H3_GRENADE_DAMAGING=0: the widest whatever it deals, as before) */
 	{
 		struct tag_iterator tags;
 		long tag;
 		float widest = 0.0f;
+		char const *setting = getenv("HALO_H3_GRENADE_DAMAGING");
+		boolean damaging = !(setting && !atoi(setting));
 
 		tag_iterator_new(&tags, DAMAGE_EFFECT_DEFINITION_TAG);
 		while ((tag = tag_iterator_next(&tags)) != NONE)
@@ -573,8 +591,21 @@ static void h3g_resolve(void)
 			struct damage_effect_definition *definition = damage_effect_definition_get(tag);
 			char const *name = tag_get_name(tag);
 
+			if (damaging && (!(definition->damage.damage_upper_bound > 0.0f) || (name && strstr(name, "attached"))))
+				continue;
 			if (definition->cutoff_radius > widest && name && strstr(name, "frag"))
 				widest = definition->cutoff_radius, h3g.base_damage_tag = tag;
+		}
+		if (h3g_log())
+		{
+			struct damage_effect_definition const *base =
+				h3g.base_damage_tag != NONE ? damage_effect_definition_get(h3g.base_damage_tag) : NULL;
+
+			platform_log("h3 grenades: damage through %s (damage %.1f, material modifiers %.2f %.2f %.2f %.2f)",
+				base ? tag_get_name(h3g.base_damage_tag) : "nothing (no damage effect loaded)",
+				base ? base->damage.damage_upper_bound : 0.0f,
+				base ? base->damage.material_modifiers[0] : 0.0f, base ? base->damage.material_modifiers[1] : 0.0f,
+				base ? base->damage.material_modifiers[2] : 0.0f, base ? base->damage.material_modifiers[3] : 0.0f);
 		}
 	}
 }

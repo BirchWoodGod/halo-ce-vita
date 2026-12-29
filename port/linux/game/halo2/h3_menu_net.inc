@@ -174,7 +174,7 @@ static void h3o_game(struct h3_net_game *out)
 
 	h3o_defaults();
 	memset(out, 0, sizeof(*out));
-	snprintf(out->map, sizeof(out->map), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+	snprintf(out->map, sizeof(out->map), "levels\\multi\\%s\\%s", map_file(h3m.map), map_file(h3m.map));
 	snprintf(out->variant, sizeof(out->variant), "%s", h3o_variant(game));
 	out->score_to_win = h3o.score[game];
 	out->time_limit = h3o.time_limit;
@@ -701,6 +701,8 @@ static char const *h3o_engine_name(short engine)
 	case 3: return "Oddball";
 	case 4: return "King of the Hill";
 	case 6: return "Assault";
+	/* (no game engine: a co-op game, h3_net_games lists no other) */
+	case 0: return "Campaign";
 	}
 	return "Unknown";
 }
@@ -710,9 +712,9 @@ static void h3o_map_name(char const *file, wchar_t *out, long size)
 {
 	short k;
 
-	for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
+	for (k = 0; k < map_count(); k++)
 	{
-		if (!_stricmp(h3m_maps[k], file))
+		if (!_stricmp(map_file(k), file))
 		{
 			memcpy(out, h3m.map_names[k], sizeof(wchar_t) * (size_t)MIN(size, 48));
 			out[size - 1] = 0;

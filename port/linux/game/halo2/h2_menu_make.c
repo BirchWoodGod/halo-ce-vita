@@ -444,6 +444,11 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 	}
 	/* (the folder of the map being made - no Halo 2 level may have been
 loaded yet: a join's lobby made first) */
+	/* (an MCC Workshop item's map: MCC's own folder's, its main menu's -
+an item ships no fonts) */
+	if (h2_cache_is_workshop(build->cache))
+		snprintf(guest, sizeof(guest), "%smainmenu.map", h2_maps_directory_of("mainmenu"));
+	else
 	{
 		char const *directory = h2_maps_directory_of(h2_cache_name(build->cache));
 
@@ -1661,6 +1666,200 @@ H2_ALIGN static long h2m_campaign_level_picture(struct h2_cache *level)
 	return h2_cache_reference(level, campaign + 8);
 }
 
+/* ---- (port) MCC Workshop maps in the map select and the level select (workshop_map_list.h) */
+
+#include "workshop_map_list.h"
+#ifdef HALO_GAME_BROWSER
+unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height);
+void posix_ui_image_free(unsigned char *pixels);
+#endif
+
+/* (the largest picture side read: MCC's loading screens are up to 2560 wide, 4K ones seen) */
+enum { H2M_WORKSHOP_PICTURE_LARGEST = 4096 };
+
+/* text into out (size bytes), cut where it doesn't fit, never inside a UTF-8 character */
+H2_ALIGN static void h2m_copy_utf8(char *out, size_t size, char const *text)
+{
+	size_t length = strlen(text);
+
+	if (!size)
+		return;
+	if (length >= size)
+	{
+		length = size - 1;
+		while (length && ((unsigned char)text[length] & 0xC0) == 0x80)
+			length--;
+	}
+	memcpy(out, text, length);
+	out[length] = 0;
+}
+
+/* a Workshop row's picture - its item's first of Large, Thumbnail and
+LoadingScreen that decodes (PNG, JPEG) -, cut to the placeholder's shape
+from its middle and made its size, a bitmap of the build's named path
+(made a texture now when the menu is made at load): its index (NONE: none,
+and the placeholder, the unknown map's question mark, stays) */
+H2_ALIGN static long h2m_workshop_picture(struct build *build, struct workshop_map_entry const *entry, unsigned short width,
+	unsigned short height, char *path, long path_size)
+{
+#ifdef HALO_GAME_BROWSER
+	unsigned char *rgba = NULL, *canvas, *out;
+	unsigned long cw, ch, x, y;
+	int w = 0, h = 0, p;
+	long made;
+	double crop_w, crop_h, left, top;
+
+	if (!width || !height || width > 1024 || height > 1024)
+		return NONE;
+	for (p = 0; p < WORKSHOP_MAP_LIST_PICTURES && !rgba; p++)
+	{
+		long size = 0;
+		unsigned char *data = workshop_map_list_read_file(entry->pictures[p], &size);
+
+		if (data)
+		{
+			rgba = posix_ui_image_decode_up_to(data, (int)size, H2M_WORKSHOP_PICTURE_LARGEST, &w, &h);
+			workshop_map_list_free_file(data);
+		}
+	}
+	if (!rgba)
+		return NONE;
+	for (cw = 1; cw < width; cw *= 2)
+		;
+	for (ch = 1; ch < height; ch *= 2)
+		;
+	if (!(canvas = calloc(cw * ch * 4, 1)))
+	{
+		posix_ui_image_free(rgba);
+		return NONE;
+	}
+	/* (the middle of the picture in the placeholder's shape, each texel the
+	average of the picture's pixels under it) */
+	crop_w = (double)w, crop_h = (double)w * height / width;
+	if (crop_h > h)
+		crop_h = (double)h, crop_w = (double)h * width / height;
+	left = ((double)w - crop_w) / 2.0, top = ((double)h - crop_h) / 2.0;
+	for (y = 0; y < height; y++)
+	{
+		long y0 = (long)(top + crop_h * y / height), y1 = (long)(top + crop_h * (y + 1) / height);
+
+		if (y1 <= y0)
+			y1 = y0 + 1;
+		for (x = 0; x < width; x++)
+		{
+			long x0 = (long)(left + crop_w * x / width), x1 = (long)(left + crop_w * (x + 1) / width), sx, sy;
+			unsigned long sum[3] = { 0, 0, 0 }, n = 0;
+			unsigned char *texel = canvas + 4 * (y * cw + x);
+
+			if (x1 <= x0)
+				x1 = x0 + 1;
+			for (sy = y0; sy < y1 && sy < h; sy++)
+			{
+				for (sx = x0; sx < x1 && sx < w; sx++)
+				{
+					unsigned char const *in = rgba + 4 * ((size_t)sy * (size_t)w + (size_t)sx);
+
+					sum[0] += in[0], sum[1] += in[1], sum[2] += in[2], n++;
+				}
+			}
+			if (!n)
+				n = 1;
+			/* (B8G8R8A8, opaque) */
+			texel[0] = (unsigned char)(sum[2] / n), texel[1] = (unsigned char)(sum[1] / n), texel[2] = (unsigned char)(sum[0] / n);
+			texel[3] = 255;
+		}
+	}
+	posix_ui_image_free(rgba);
+	snprintf(path, (size_t)path_size, "h2\\menu\\workshop %.40s", entry->level);
+	if (h2m.at_load)
+	{
+		/* (its texture made now, whatever the menu makes of the map's own: no tag of the map's to make it from later) */
+		if (h2m_texture.proc && h2m_texture.proc(h2m_texture.context, path, (unsigned short)cw, (unsigned short)ch, canvas))
+		{
+			h2m_texture.given++;
+			h2m_texture.bytes += cw * ch * 4;
+		}
+		else
+			h2m_texture.failed++;
+		free(canvas);
+		made = bitmap_made(build, path, (unsigned short)cw, (unsigned short)ch, 11, 0, 0, NULL, cw * ch * 4);
+	}
+	else
+	{
+		if (!(out = malloc(cw * ch * 4)))
+		{
+			free(canvas);
+			return NONE;
+		}
+		swizzle_into(out, canvas, cw, ch, 4);
+		free(canvas);
+		made = bitmap_made(build, path, (unsigned short)cw, (unsigned short)ch, 11, 0, 0, out, cw * ch * 4);
+	}
+	return made;
+#else
+	(void)build, (void)entry, (void)width, (void)height, (void)path, (void)path_size;
+	return NONE;
+#endif
+}
+
+/* the installed Workshop maps' rows after the stock ones: the map select's
+multiplayer maps (each played by its level, <file>@<item id>), the level
+select's campaign items (each its first level's scenario path, which the
+level select loads; its next levels its item's, h2_campaign.c). A row's
+name, description and picture are its item's; one with no picture keeps
+the unknown map's question mark. Maps the game can't play aren't listed,
+as a map not in the folder isn't (halo2_mode_workshop_maps) */
+H2_ALIGN static void h2m_workshop_items(struct build *build, struct h2_menu_file *menu, short index,
+	struct h2_menu_file_screen *screen, boolean multiplayer)
+{
+	static struct workshop_map_entry entries[WORKSHOP_MAP_LIST_MOST];
+	long count = halo2_mode_workshop_maps(2, entries, WORKSHOP_MAP_LIST_MOST), k, b, added = 0;
+
+	/* (the screen's placeholder picture: the map select's unknown map - the lobby's Zanzibar on the
+	Xbox's files -, the level select's load_level) */
+	for (b = 0; b < menu->bitmap_count; b++)
+	{
+		if (menu->bitmaps[b].owner == index && !menu->bitmaps[b].unused &&
+			(strstr(menu->bitmaps[b].tag, multiplayer ? "unknown_map" : "load_level_load_level") ||
+			(multiplayer && strstr(menu->bitmaps[b].tag, "temp_map_mp_"))))
+		{
+			break;
+		}
+	}
+	for (k = 0; k < count && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
+	{
+		struct workshop_map_entry const *entry = &entries[k];
+		long row = screen->item_count;
+
+		if (entry->campaign == multiplayer)
+			continue;
+		h2m_copy_utf8(screen->items[row], H2_MENU_WORDS, entry->name[0] ? entry->name : entry->stem);
+		h2m_copy_utf8(screen->descriptions[row], H2_MENU_DESCRIPTION, entry->description);
+		if (multiplayer)
+			snprintf(screen->item_ids[row], sizeof(screen->item_ids[row]), "%s", entry->level);
+		else
+			snprintf(screen->item_ids[row], sizeof(screen->item_ids[row]), "scenarios\\solo\\%s\\%s", entry->level, entry->level);
+		screen->item_count++;
+		added++;
+		if (b < menu->bitmap_count && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS)
+		{
+			struct h2_menu_file_bitmap *bitmap = &menu->bitmaps[menu->bitmap_count];
+
+			*bitmap = menu->bitmaps[b];
+			if (h2m_workshop_picture(build, entry, menu->bitmaps[b].width, menu->bitmaps[b].height, bitmap->tag,
+				sizeof(bitmap->tag)) != NONE)
+			{
+				/* (its row's, bound now: the rows are in their order) */
+				bitmap->unused = (short)(row + 1);
+				bitmap->tag_other[0] = 0;
+				menu->bitmap_count++;
+			}
+		}
+	}
+	if (added)
+		platform_log("h2 menu: %s: %ld Workshop %s after the stock ones", screen->name, added, multiplayer ? "maps" : "campaigns");
+}
+
 H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *menu, short index, struct h2_menu_file_screen *screen,
 	boolean multiplayer)
 {
@@ -1788,6 +1987,8 @@ H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *m
 			}
 		}
 	}
+	/* (port: the installed MCC Workshop maps, after the stock ones) */
+	h2m_workshop_items(build, menu, index, screen, multiplayer);
 	/* (the pictures to their items, as they now are) */
 	for (l = 0; l < menu->bitmap_count; l++)
 	{
