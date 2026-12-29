@@ -328,7 +328,10 @@ A file of the update that the card already has is copied, not downloaded:
 
 - from the other slot (the version that runs, or the one before), when the
   journal says that slot holds a file of that name, size and SHA-256;
-- else from the installed app, when its file of that name has that size.
+- else from the installed app, when its file of that name has that size and,
+  read through once, that SHA-256. Nothing is written before that is known:
+  the next build's program is often the same size as the installed one, and a
+  download's `.part` file must stay for the download to go on from.
 
 The copy is hashed as it is written and kept only if it matches the list's
 SHA-256, exactly as a download is; one that does not match is dropped and the
@@ -490,11 +493,24 @@ every file matched its signed list.
 **Proven in Vita3K:** the hand-over (`sceAppMgrLoadExec` of
 `app0:update/<slot>/eboot.bin`, and back to `app0:eboot.bin`), the slot's own
 `shaders.pak` read from its slot, every step in the table above, and the
-question, progress and notice screens.
+question, progress and notice screens. With the app of three programs,
+installed from its VPK by the emulator's own installer: an update of the
+three found and taken, and CHOOSE A GAME then starting Halo 3, Halo 2 and
+Halo: Combat Evolved each from the slot's program, a level of each played, in
+one sitting; `shaders.pak` copied from the installed app and from the other
+slot, and a program the installed app has copied from it (19 MB, not asked of
+the server); a download cut in the second program going on from its byte; a
+bad hash on `halo3.bin` refusing the update, with nothing of it started at the
+next start; a version that never said it started well put back after two
+starts, the three programs of the version before running again. The card's
+maps, made levels and saves were hashed around each of these: no byte of them
+changed but what the games themselves save.
 **Only a real Vita can prove:** that an unsafe build may write
 `ux0:app/<title ID>/update/` and a safe one may not (Vita3K lets both); that
-the system starts the slot's eboot.bin (the same call, on the device); how
-long the second load takes; that `sceIoSyncByFd` puts the journal on the card
+the system starts the slot's eboot.bin, and the slot's `halo2.bin` and
+`halo3.bin` from it (the same call, on the device); that the system reads
+`app0:` files of the size of a program while the app runs (the copy of an
+unchanged file); how long the second load takes; that `sceIoSyncByFd` puts the journal on the card
 before the next step; the real network (the TLS handshake with GitHub's
 hosts, their redirects, the download's speed, `Range` from GitHub's file
 host).
@@ -504,12 +520,20 @@ host).
 - `python3 -m pytest tools/test_vita_update.py`: the core as 64-bit and
   32-bit programs on a PC, against `tools/vita_update_feed.py` on 127.0.0.1.
   It makes its own key for the run. Every test hashes the card's map, made
-  level and save folders before and after, and checks that no path the core
-  handed its port was outside the update folder.
+  level and save folders and the installed app's files before and after, and
+  checks that no path the core handed its port was outside the update folder
+  and the slot folder (the installed app's files are asked for by name). The
+  tests of an app of three programs: taken and each program started from the
+  slot; a program that did not change copied from the installed app and from
+  the other slot; a cut in the second program gone on with, the first not
+  asked for again; a bad hash on `halo3.bin` refusing the whole update; a
+  slot without one of its programs never started; the three going back
+  together; the card's room.
 - `tools/vita_update_feed.py DIR [PORT]` stands in for the Releases API and
   the downloads, with switches (`DIR/state.json`) to cut a download, change a
   byte, break the signature, answer 403, ignore `Range`, redirect, answer
-  chunked, or not answer at all. It logs every request.
+  chunked, or not answer at all; `"only": "halo3.bin"` keeps a cut or a
+  changed byte to the files of that name. It logs every request.
 - A Vita test build: `configure.py ... --vita-update-test --vita-build-number N`.
   It takes the test key and `http://` addresses, and env.txt's
   `HALO_UPDATE_API`, `HALO_UPDATE_REPOSITORY`, `HALO_UPDATE_TEST_DIE=<step>[:n]`

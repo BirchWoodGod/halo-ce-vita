@@ -44,20 +44,21 @@ screen at the start, **CHOOSE A GAME**, picks one.
 | Halo 2 | multiplayer maps with up to 4 bots; campaign levels start and play, less tested | Xbox files, made into Vita levels on your PC |
 | Halo 3 | multiplayer maps with up to 4 bots; slow (see [Known problems](#known-problems)) | Xbox 360 files, made into Vita levels on your PC |
 
-What "measured" means below: on a PS Vita 2000, unless a line says Vita3K
-(the emulator). A PS TV has not been tried.
+Numbers below are measured on a PS Vita 2000 unless a line says "the
+emulator" (Vita3K). What has only been proven in the emulator, or not at all,
+is said where it comes up, and listed under [Known problems](#known-problems).
 
 ## What you need
 
-- **A PS Vita on firmware 3.60 to 3.74 with HENkaku or Ensō, and VitaShell.**
-  Warthog is developed on a PS Vita 2000.
-- **A PS TV should work the same way but nobody has started Warthog on one
-  yet.** Whether it needs a whitelist plugin is not known: the package asks
-  for nothing PS TV-specific, and homebrew usually starts there without one.
-  If the PS TV says the app is not compatible, a whitelist plugin (DolcePolce
-  is the usual one) is the thing to try. On a PS TV the first controller is
-  Player 1; there is no touch screen, so the touch buttons and gyro aiming
-  are not there.
+- **A PS Vita or PS TV on firmware 3.60 to 3.74 with HENkaku or Ensō, and
+  VitaShell.** Warthog is developed and measured on a PS Vita 2000.
+- **Not yet tried on a PS TV.** Whether a PS TV needs a whitelist plugin to
+  start Warthog is not known. What we can say from the code: the package
+  asks for nothing PS TV-specific, and its controls are read the PS TV's way
+  too (the first controller is Player 1). If the PS TV says the app is not
+  compatible, a whitelist plugin (DolcePolce is the usual one) is the thing
+  to try. A PS TV has no touch screen or motion sensor, so the touch buttons
+  and gyro aiming are not there.
 - **The system's shader compiler on your Vita, `ur0:data/libshacccg.suprx`.**
   It is Sony's file, so Warthog never includes it; most Vitas set up for
   homebrew already have it (many homebrew games need it, and their guides
@@ -66,9 +67,11 @@ What "measured" means below: on a PS Vita 2000, unless a line says Vita3K
   inside the app (`shaders.pak`), and anything else is compiled on the Vita
   the first time it is drawn and kept in `shaders/` on the card. Without the
   file Warthog still starts, and whatever needs a program that is not in the
-  app is simply not drawn. How much that is on a Vita without the file has
-  not been measured on a device; if something is missing on screen, check
-  `halo.log` for "no libshacccg.suprx".
+  app is simply not drawn. In our emulator runs of the three games the app
+  had 1,151 programs and about 30 more were compiled along the way, so
+  expect a few things missing without the file. What exactly is missing on
+  a real Vita without it has not been looked at; if something is not drawn,
+  check `halo.log` for "no libshacccg.suprx".
 - **Your own game files.** Warthog never provides maps, disc images or other
   game data, and never links to them. Don't share yours.
   - Halo: Combat Evolved: the original Xbox disc's `maps` folder (`ui.map`,
@@ -131,7 +134,7 @@ or Project Ark's `ux0:data/project-ark/maps/`): nothing to copy.
 
 Start Warthog. The first start shows what it found:
 
-- **Copy the maps from <your image>**: Warthog checks it's Halo's Xbox disc
+- **Copy the maps from** *your image*: Warthog checks it's Halo's Xbox disc
   and that the card has room, then copies the maps folder (about 1.8 GB)
   into `ux0:data/warthog-vita/maps/`. Keep Warthog open while it copies (the
   PS button is off until it's done); Circle cancels, and a cancelled copy
@@ -218,7 +221,8 @@ the app, so switching takes a few seconds.
 
 ## Updates
 
-Warthog can update itself, without VitaShell.
+Warthog can update itself, without VitaShell, when its copy was built to (the
+last point below).
 
 - **Settings > Network Setup > Updates** has CHECK FOR UPDATES (on or off),
   CHANNEL, CHECK NOW and, when there is one, INSTALL UPDATE.
