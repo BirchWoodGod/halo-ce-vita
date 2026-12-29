@@ -521,6 +521,7 @@ port/linux/game/halo2/h3_spec_weapons.c                             modes/halo2 
 port/linux/game/halo2/h3_vehicle_stall.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_survival.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_vehicles.c                                 modes/halo2       halo2
+port/linux/game/halo2/h3_vita_maps.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_water.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_weapon_camera.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_camo.c                                     modes/halo2       halo2
@@ -528,6 +529,9 @@ port/linux/game/halo2/h3_weapons.c                                  modes/halo2 
 port/linux/game/halo2/h3_x360.c                                     modes/halo2       halo2
 port/linux/game/halo2/lang.c                                        modes/halo2       halo2
 port/linux/game/halo2/map_loaders.c                                 modes/halo2       halo2
+port/linux/game/halo2/made_bind.c                                   modes/halo2       halo2
+port/linux/game/halo2/made_delta.c                                  modes/halo2       halo2
+port/linux/game/halo2/vita_maps_send.c                              modes/halo2       halo2
 port/linux/game/halo2/mcc_content.c                                 modes/halo2       halo2
 port/linux/game/halo2/mcc_custom_map.c                              modes/halo2       halo2
 port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2
@@ -568,6 +572,7 @@ port/linux/game/halo2/workshop_map_list.c                           modes/halo2 
 port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
 port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
+port/linux/game/halo3/h3_sound_pack.c                               modes/halo3       halo2
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
 port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
 
@@ -748,6 +753,7 @@ port/linux/src/posix_files.c                                        platform/cor
 port/linux/src/posix_mcc_preview.c                                  mcc               platform        host-abi windows-headers
 port/linux/src/posix_modern_lighting_rt.c                           render            platform        host-abi vulkan-headers
 port/linux/src/posix_net.c                                          online-core       platform        host-abi
+port/linux/src/posix_process.c                                      modes/halo2       platform        host-abi
 port/linux/src/posix_steam_bridge.c                                 steam             platform        host-abi
 port/linux/src/posix_update.c                                       services          platform        host-abi tls
 port/linux/src/posix_upnp.c                                         online-core       platform        host-abi upnp
@@ -785,6 +791,12 @@ port/linux/src/update_manifest.c                                    services    
 port/linux/src/update_signature.c                                   services          platform
 port/linux/src/updater.c                                            services          platform        version not-server
 port/linux/src/va_loader/va_loader.c                                services          va-loader
+port/linux/src/vita_wizard.c                                        modes/halo2       platform        not-server
+port/linux/src/vita_wizard_flow.c                                   modes/halo2       platform        not-server
+port/linux/src/vita_wizard_linux.c                                  modes/halo2       platform        not-server
+port/linux/src/vita_wizard_net.c                                    modes/halo2       platform        not-server
+port/linux/src/vita_wizard_page.c                                   ui                platform        not-server
+port/linux/src/vita_wizard_text.c                                   modes/halo2       platform        not-server
 port/linux/src/voice.c                                              delta             platform        voice not-server
 port/linux/src/voice_jitter.c                                       delta             platform
 port/linux/src/vrr.c                                                render            platform
@@ -806,6 +818,7 @@ port/linux/src/xnet.c                                               online-core 
 # port/macos/src
 port/macos/src/macos_discord.c                                      platform/macos    macos
 port/macos/src/macos_video.c                                        platform/macos    macos
+port/macos/src/macos_vita_wizard.c                                  platform/macos    macos
 
 # port/unix/src
 port/unix/src/unix_host.c                                           platform/unix     unix
@@ -820,10 +833,12 @@ port/windows/src/win32_memory_watch.c                               platform/win
 port/windows/src/win32_net.c                                        platform/windows  windows         win32
 port/windows/src/win32_p2p.c                                        platform/windows  windows         win32
 port/windows/src/win32_posix.c                                      platform/windows  windows         win32
+port/windows/src/win32_process.c                                    platform/windows  windows         win32
 port/windows/src/win32_steam_bridge.c                               platform/windows  windows         win32
 port/windows/src/win32_steam_workshop.c                             platform/windows  windows         win32
 port/windows/src/win32_update.c                                     platform/windows  windows         win32
 port/windows/src/win32_upnp.c                                       platform/windows  windows         win32 upnp
+port/windows/src/win32_vita_wizard.c                                platform/windows  windows         win32
 port/windows/src/win32_window.c                                     platform/windows  windows         win32
 port/windows/src/windows_crt.c                                      platform/windows  windows
 
