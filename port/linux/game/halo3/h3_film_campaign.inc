@@ -42,8 +42,9 @@ A film ends where the game is another one: the mission won, the level
 started over, the game left. The next game is the next film, as Halo 3's.
 
 The campaign's own settings are in the chunk cfcg, after cfst: the
-difficulty, whether it is Firefight. Films with it are version 3; a
-multiplayer film is as it was (version 2, none of these records).
+difficulty, whether it is Firefight. Films with it are version 4 (the
+Theater's multiplayer films are version 3); a multiplayer film has none
+of these records.
 */
 
 void main_revert_map(void);

@@ -125,8 +125,8 @@ void posix_directory_close(void *directory);
 enum
 {
 	H3_FILM_VERSION = 2,
-	/* a campaign film's (h3_film_campaign.inc: its chunk, its records) */
-	H3_FILM_VERSION_CAMPAIGN = 3,
+	/* a campaign film's (h3_film_campaign.inc: its chunk, its records): 4, as the Theater's multiplayer films are 3 */
+	H3_FILM_VERSION_CAMPAIGN = 4,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
 	/* the recent films kept */
