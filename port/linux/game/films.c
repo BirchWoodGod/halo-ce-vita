@@ -77,12 +77,6 @@ enum
 	FILM_PRUNE_MOST = 512,
 };
 
-/* INFO's host rules (determinism_check.c's) */
-enum
-{
-	_film_rule_air_turn_aim_bit = 0,
-};
-
 static struct
 {
 	/* films.record: 0 not read, 1 on, -1 off */
@@ -411,7 +405,207 @@ void film_record_game_end(
 	film_tidy_folder(TRUE);
 }
 
+/* ---------- playback */
+
+enum
+{
+	/* the largest film read */
+	FILM_READ_MOST = 64 * 1024 * 1024,
+};
+
+static struct
+{
+	unsigned char *bytes;
+	unsigned long size;
+	/* the next chunk, and the block of ticks being read */
+	unsigned long offset;
+	unsigned char const *block;
+	unsigned long block_size;
+	unsigned long block_used;
+	long block_tick;
+	long block_ticks_left;
+	struct film_actions actions;
+	struct film_tick tick;
+} film_reader;
+
+int film_file_is_film(
+	char const *path)
+{
+	unsigned char preamble[FILM_PREAMBLE_SIZE];
+	FILE *file = fopen(path, "rb");
+	int result = 0;
+
+	if (file)
+	{
+		result = fread(preamble, 1, sizeof(preamble), file) == sizeof(preamble) &&
+			!memcmp(preamble, "HFILM1", 6);
+		fclose(file);
+	}
+	return result;
+}
+
+void film_reader_close(
+	void)
+{
+	free(film_reader.bytes);
+	csmemset(&film_reader, 0, sizeof(film_reader));
+}
+
+int film_reader_open(
+	char const *path,
+	unsigned long *seed,
+	long *rules)
+{
+	FILE *file = fopen(path, "rb");
+	unsigned long offset = FILM_PREAMBLE_SIZE, tag, size;
+	unsigned char const *bytes;
+	boolean have_build = FALSE, have_info = FALSE;
+
+	film_reader_close();
+	if (!file)
+		return FALSE;
+	film_reader.bytes = (unsigned char *)malloc(FILM_READ_MOST);
+	if (film_reader.bytes)
+		film_reader.size = (unsigned long)fread(film_reader.bytes, 1, FILM_READ_MOST, file);
+	fclose(file);
+	if (!film_reader.bytes || !film_preamble_valid(film_reader.bytes, film_reader.size))
+	{
+		platform_log("films: %s is not a film this machine plays", path);
+		film_reader_close();
+		return FALSE;
+	}
+	/* (the chunks before the ticks: this build's, and its seed) */
+	while (film_chunk_next(film_reader.bytes, film_reader.size, &offset, &tag, &bytes, &size) > 0 &&
+		tag != FILM_TAG_TICKS)
+	{
+		if (tag == FILM_TAG_BUILD)
+		{
+			unsigned long length = (unsigned long)strnlen((char const *)bytes, size);
+
+			have_build = length + 13 <= size && !strcmp((char const *)bytes, build_identity()) &&
+				film_get32(bytes + length + 1) == sizeof(struct player_action) &&
+				film_get32(bytes + length + 5) == offsetof(struct network_game, local_data) &&
+				film_get32(bytes + length + 9) == HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
+			if (!have_build)
+				platform_log("films: %s was made with %.*s, not this build", path, (int)length, (char const *)bytes);
+		}
+		else if (tag == FILM_TAG_INFO && size >= 24)
+		{
+			have_info = film_get32(bytes) == FILM_TITLE_HALO1;
+			*seed = film_get32(bytes + 16);
+			*rules = (long)film_get32(bytes + 20);
+		}
+		film_reader.offset = offset;
+	}
+	if (!have_build || !have_info)
+	{
+		film_reader_close();
+		return FALSE;
+	}
+	film_actions_reset(&film_reader.actions);
+	return TRUE;
+}
+
+int film_reader_next(
+	long *tick,
+	int *dequeued,
+	long *count,
+	long *players,
+	struct player_action *actions,
+	int *has_hash,
+	unsigned long long *hash)
+{
+	long index;
+	int used;
+
+	if (!film_reader.bytes)
+		return FALSE;
+	/* (the next block of ticks; any other chunk passed over) */
+	while (film_reader.block_ticks_left <= 0)
+	{
+		unsigned long tag, size;
+		unsigned char const *bytes;
+
+		if (film_chunk_next(film_reader.bytes, film_reader.size, &film_reader.offset, &tag, &bytes, &size) <= 0)
+			return FALSE;
+		if (tag != FILM_TAG_TICKS || size < 8)
+			continue;
+		film_reader.block_tick = (long)film_get32(bytes);
+		film_reader.block_ticks_left = (long)film_get32(bytes + 4);
+		film_reader.block = bytes + 8;
+		film_reader.block_size = size - 8;
+		film_reader.block_used = 0;
+	}
+	used = film_tick_decode(&film_reader.actions, film_reader.block + film_reader.block_used,
+		film_reader.block_size - film_reader.block_used, &film_reader.tick);
+	if (used < 0)
+	{
+		platform_log("films: a block of ticks is damaged: the film ends here");
+		film_reader.block_ticks_left = 0;
+		film_reader.offset = film_reader.size;
+		return FALSE;
+	}
+	film_reader.block_used += (unsigned long)used;
+	*tick = film_reader.block_tick++;
+	film_reader.block_ticks_left--;
+	*dequeued = (film_reader.tick.flags & FILM_TICK_DEQUEUED) != 0;
+	*has_hash = (film_reader.tick.flags & FILM_TICK_HASH) != 0;
+	*hash = film_reader.tick.hash;
+	*count = 0;
+	for (index = 0; index < film_reader.tick.count; index++)
+	{
+		if (film_reader.tick.players[index] >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			continue;
+		players[*count] = film_reader.tick.players[index];
+		csmemcpy(&actions[*count], film_reader.tick.actions[index], FILM_ACTION_SIZE);
+		(*count)++;
+	}
+	return TRUE;
+}
+
 #else
+
+int film_file_is_film(
+	char const *path)
+{
+	(void)path;
+	return 0;
+}
+
+int film_reader_open(
+	char const *path,
+	unsigned long *seed,
+	long *rules)
+{
+	(void)path;
+	(void)seed;
+	(void)rules;
+	return 0;
+}
+
+int film_reader_next(
+	long *tick,
+	int *dequeued,
+	long *count,
+	long *players,
+	struct player_action *actions,
+	int *has_hash,
+	unsigned long long *hash)
+{
+	(void)tick;
+	(void)dequeued;
+	(void)count;
+	(void)players;
+	(void)actions;
+	(void)has_hash;
+	(void)hash;
+	return 0;
+}
+
+void film_reader_close(
+	void)
+{
+}
 
 void film_record_game_start(
 	struct network_game const *game)

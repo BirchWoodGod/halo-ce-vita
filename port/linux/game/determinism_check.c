@@ -7,7 +7,10 @@ HALO_DETERMINISM), for tools/test_determinism.py:
 - "record:<file>" writes each game tick's player actions (every player's,
   as players_update_before_game takes them from the update queue) to <file>;
 - "replay:<file>" plays a recording's actions back in place of the queue's,
-  tick by tick, so the same game runs again without anyone's input.
+  tick by tick, so the same game runs again without anyone's input. The
+  file may be a film (films.c): its seed and host rules are taken from
+  it, and each state hash it has is checked against the game's ("film
+  drift" in the hashes, and the log, where they differ).
 
 Either way the game's random seed is debug.determinism_seed (written in the
 recording, and taken from it on replay), as are the host's rules that change
@@ -139,6 +142,14 @@ static struct
 	boolean replay_camera;
 	boolean have_facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	real_euler_angles2d facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	/* a replay of a film (films.c), and its next tick's state hash */
+	boolean film;
+	boolean next_has_hash;
+	unsigned long long next_hash;
+	/* the tick being run's hash from the film, checked at its end */
+	boolean check_hash;
+	unsigned long long check_hash_value;
+	long film_drifts;
 	/* a replay's next tick, read ahead */
 	boolean have_next;
 	struct determinism_tick_header next;
@@ -171,6 +182,27 @@ static boolean determinism_read_next(
 	long index;
 
 	determinism_globals.have_next = FALSE;
+	if (determinism_globals.film)
+	{
+		long players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		static struct player_action actions[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+		int dequeued, has_hash;
+
+		if (!film_reader_next(&determinism_globals.next.tick, &dequeued, &determinism_globals.next.action_count,
+			players, actions, &has_hash, &determinism_globals.next_hash))
+		{
+			return FALSE;
+		}
+		determinism_globals.next.dequeued = dequeued ? 1 : 0;
+		determinism_globals.next_has_hash = has_hash ? TRUE : FALSE;
+		for (index = 0; index < determinism_globals.next.action_count; index++)
+		{
+			determinism_globals.next_actions[index].player_absolute_index = players[index];
+			determinism_globals.next_actions[index].action = actions[index];
+		}
+		determinism_globals.have_next = TRUE;
+		return TRUE;
+	}
 	if (!file ||
 		fread(&determinism_globals.next, sizeof(determinism_globals.next), 1, file) != 1 ||
 		determinism_globals.next.action_count < 0 ||
@@ -230,34 +262,52 @@ static void determinism_read_settings(
 		long rules = 0;
 		boolean first_version = FALSE;
 
-		determinism_globals.inputs = fopen(setting + 7, "rb");
-		if (determinism_globals.inputs &&
-			fread(header, sizeof(header), 1, determinism_globals.inputs) == 1)
+		/* (a film: its seed and rules, its ticks read as they come) */
+		if (film_file_is_film(setting + 7))
 		{
-			first_version = !strncmp(header, DETERMINISM_MAGIC_1, sizeof(header));
+			if (!film_reader_open(setting + 7, &determinism_globals.seed, &rules))
+				exit(2);
+			determinism_globals.film = TRUE;
+			host_rules_set_air_turn_aim(TEST_FLAG(rules, _film_rule_air_turn_aim_bit) ? TRUE : FALSE);
+			if (config_boolean("debug.replay_camera"))
+			{
+				determinism_globals.replay_camera = TRUE;
+				platform_log("determinism: replay camera enabled");
+			}
+			determinism_globals.mode = _determinism_replay;
+			determinism_read_next();
 		}
-		if (!determinism_globals.inputs ||
-			(!first_version && strncmp(header, DETERMINISM_MAGIC, sizeof(header))) ||
-			fread(sizes, sizeof(sizes), 1, determinism_globals.inputs) != 1 ||
-			sizes[0] != sizeof(struct player_action) ||
-			sizes[1] != HALO_PORT_MAXIMUM_NETWORK_PLAYERS ||
-			fread(&determinism_globals.seed, sizeof(determinism_globals.seed), 1, determinism_globals.inputs) != 1 ||
-			(!first_version && fread(&rules, sizeof(rules), 1, determinism_globals.inputs) != 1))
+		else
 		{
-			platform_log("determinism: %s is not a recording of this build", setting + 7);
-			/* (stopped: a replay with nothing to replay played on with no
-			input, its ticks never counted, until the check's time limit) */
-			exit(2);
+			determinism_globals.inputs = fopen(setting + 7, "rb");
+			if (determinism_globals.inputs &&
+				fread(header, sizeof(header), 1, determinism_globals.inputs) == 1)
+			{
+				first_version = !strncmp(header, DETERMINISM_MAGIC_1, sizeof(header));
+			}
+			if (!determinism_globals.inputs ||
+				(!first_version && strncmp(header, DETERMINISM_MAGIC, sizeof(header))) ||
+				fread(sizes, sizeof(sizes), 1, determinism_globals.inputs) != 1 ||
+				sizes[0] != sizeof(struct player_action) ||
+				sizes[1] != HALO_PORT_MAXIMUM_NETWORK_PLAYERS ||
+				fread(&determinism_globals.seed, sizeof(determinism_globals.seed), 1, determinism_globals.inputs) != 1 ||
+				(!first_version && fread(&rules, sizeof(rules), 1, determinism_globals.inputs) != 1))
+			{
+				platform_log("determinism: %s is not a recording of this build", setting + 7);
+				/* (stopped: a replay with nothing to replay played on with no
+				input, its ticks never counted, until the check's time limit) */
+				exit(2);
+			}
+			/* (the recording's rules, over this copy's config.toml) */
+			host_rules_set_air_turn_aim(TEST_FLAG(rules, _determinism_rule_air_turn_aim_bit) ? TRUE : FALSE);
+			if (config_boolean("debug.replay_camera"))
+			{
+				determinism_globals.replay_camera = TRUE;
+				platform_log("determinism: replay camera enabled");
+			}
+			determinism_globals.mode = _determinism_replay;
+			determinism_read_next();
 		}
-		/* (the recording's rules, over this copy's config.toml) */
-		host_rules_set_air_turn_aim(TEST_FLAG(rules, _determinism_rule_air_turn_aim_bit) ? TRUE : FALSE);
-		if (config_boolean("debug.replay_camera"))
-		{
-			determinism_globals.replay_camera = TRUE;
-			platform_log("determinism: replay camera enabled");
-		}
-		determinism_globals.mode = _determinism_replay;
-		determinism_read_next();
 	}
 	else
 	{
@@ -415,6 +465,9 @@ static boolean determinism_actions(
 			}
 		}
 		dequeued = determinism_globals.next.dequeued ? TRUE : FALSE;
+		/* (the film's hash of the state after this tick) */
+		determinism_globals.check_hash = determinism_globals.next_has_hash;
+		determinism_globals.check_hash_value = determinism_globals.next_hash;
 	}
 	determinism_read_next();
 	return dequeued;
@@ -581,6 +634,18 @@ void determinism_check_tick_end(
 		}
 	}
 	determinism_hash_state(&hashes);
+	if (determinism_globals.check_hash)
+	{
+		determinism_globals.check_hash = FALSE;
+		if (determinism_globals.check_hash_value != hashes.all)
+		{
+			if (!determinism_globals.film_drifts++)
+				platform_log("films: the game is not the film's from tick %ld", tick);
+			if (determinism_globals.hashes)
+				fprintf(determinism_globals.hashes, "# film drift at tick %ld: film %016llx\n", tick,
+					determinism_globals.check_hash_value);
+		}
+	}
 	if (determinism_globals.hashes)
 	{
 		fprintf(determinism_globals.hashes, "%ld %016llx rng=%08lx players=%016llx objects=%016llx scores=%016llx count=%ld\n",
