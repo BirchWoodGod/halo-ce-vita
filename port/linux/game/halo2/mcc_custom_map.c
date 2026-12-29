@@ -10,12 +10,24 @@ SPDX-License-Identifier: GPL-3.0-or-later
 */
 
 #include "mcc_custom_map.h"
+#include "../content_sha256.h"
 #include "../../src/mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+/* (a map file may be past 2 GB: Windows' long is 32 bits) */
+#ifdef _WIN32
+long long __cdecl _ftelli64(FILE *file);
+int __cdecl _fseeki64(FILE *file, long long offset, int origin);
+#define file_tell(file) _ftelli64(file)
+#define file_seek(file, offset, origin) _fseeki64((file), (offset), (origin))
+#else
+#define file_tell(file) ((long long)ftell(file))
+#define file_seek(file, offset, origin) fseek((file), (offset), (origin))
+#endif
 
 /* (the C library's own files: these are host paths, never the game's
 d:\ paths that the port's fopen takes - h2_port.h, halo_linux_prefix.h) */
@@ -577,8 +589,8 @@ static long long file_size(char const *path)
 
 	if (!file)
 		return -1;
-	if (!fseek(file, 0, SEEK_END))
-		size = (long long)ftell(file);
+	if (!file_seek(file, 0, SEEK_END))
+		size = file_tell(file);
 	fclose(file);
 	return size;
 }
@@ -614,5 +626,196 @@ int mcc_custom_map_find(int title, char const *path, char const *language, struc
 		mcc_custom_map_kept[index].read_at = now;
 		mcc_custom_map_kept[index].map = *map;
 	}
+	return 1;
+}
+
+/* ---------- digests */
+
+/* a file's bytes whole (at most MCC_CUSTOM_MAP_MAXIMUM_JSON), as they are:
+NULL if it can't be read. The caller frees them */
+static unsigned char *read_bytes(char const *path, int *length)
+{
+	FILE *file = fopen(path, "rb");
+	unsigned char *bytes;
+	size_t got;
+
+	*length = 0;
+	if (!file)
+		return NULL;
+	bytes = (unsigned char *)malloc(MCC_CUSTOM_MAP_MAXIMUM_JSON + 1);
+	if (!bytes)
+	{
+		fclose(file);
+		return NULL;
+	}
+	got = fread(bytes, 1, MCC_CUSTOM_MAP_MAXIMUM_JSON + 1, file);
+	fclose(file);
+	if (got > MCC_CUSTOM_MAP_MAXIMUM_JSON)
+	{
+		free(bytes);
+		return NULL;
+	}
+	*length = (int)got;
+	return bytes;
+}
+
+int mcc_custom_map_metadata_digest(struct mcc_custom_map const *map, unsigned char digest[32])
+{
+	char paths[2][MCC_CUSTOM_MAP_RELATIVE_SIZE], file[MCC_CUSTOM_MAP_PATH_SIZE];
+	unsigned char *bytes[2] = { NULL, NULL };
+	int sizes[2] = { 0, 0 }, order[2] = { 0, 1 }, index, made = 0;
+	struct content_sha256 sha;
+	char *c;
+
+	memset(digest, 0, 32);
+	if (!map->package[0] || !map->map_json[0] ||
+		!entry_path(map->package, "ModInfo.json", file, sizeof(file)) || !(bytes[0] = read_bytes(file, &sizes[0])) ||
+		!package_file(map->package, map->map_json, file, sizeof(file)) || !(bytes[1] = read_bytes(file, &sizes[1])))
+	{
+		goto done;
+	}
+	strcpy(paths[0], "modinfo.json");
+	strcpy(paths[1], map->map_json);
+	for (c = paths[1]; *c; c++)
+		*c = *c == '\\' ? '/' : lower(*c);
+	/* (by path, bytewise) */
+	if (strcmp(paths[0], paths[1]) > 0)
+	{
+		order[0] = 1;
+		order[1] = 0;
+	}
+	content_sha256_begin(&sha);
+	content_sha256_add(&sha, "MCC package metadata 1", 22);
+	for (index = 0; index < 2; index++)
+	{
+		int which = order[index];
+		unsigned char length[4];
+
+		length[0] = (unsigned char)sizes[which];
+		length[1] = (unsigned char)(sizes[which] >> 8);
+		length[2] = (unsigned char)(sizes[which] >> 16);
+		length[3] = (unsigned char)(sizes[which] >> 24);
+		content_sha256_add(&sha, paths[which], strlen(paths[which]) + 1);
+		content_sha256_add(&sha, length, 4);
+		content_sha256_add(&sha, bytes[which], (size_t)sizes[which]);
+	}
+	content_sha256_end(&sha, digest);
+	made = 1;
+done:
+	free(bytes[0]);
+	free(bytes[1]);
+	return made;
+}
+
+enum
+{
+	/* (a kept digest's file checked by its size and this many bytes of each end) */
+	MCC_CUSTOM_MAP_SAMPLE = 0x10000,
+	MCC_CUSTOM_MAP_READ = 1 << 20,
+	MCC_CUSTOM_MAP_DIGESTS = 8,
+};
+
+static struct
+{
+	int used;
+	char path[MCC_CUSTOM_MAP_PATH_SIZE];
+	long long size;
+	unsigned char sample[32], metadata[32], digest[32];
+} mcc_custom_map_digests[MCC_CUSTOM_MAP_DIGESTS];
+static int mcc_custom_map_digest_next;
+
+/* the file's size and a digest of its first and last MCC_CUSTOM_MAP_SAMPLE
+bytes: 0 if it can't be read */
+static int file_sample(FILE *file, long long *size, unsigned char sample[32], unsigned char *buffer)
+{
+	struct content_sha256 sha;
+	size_t got;
+
+	if (file_seek(file, 0, SEEK_END) || (*size = file_tell(file)) < 0 || file_seek(file, 0, SEEK_SET))
+		return 0;
+	content_sha256_begin(&sha);
+	got = fread(buffer, 1, MCC_CUSTOM_MAP_SAMPLE, file);
+	content_sha256_add(&sha, buffer, got);
+	if (*size > MCC_CUSTOM_MAP_SAMPLE)
+	{
+		if (file_seek(file, -MCC_CUSTOM_MAP_SAMPLE, SEEK_END))
+			return 0;
+		got = fread(buffer, 1, MCC_CUSTOM_MAP_SAMPLE, file);
+		content_sha256_add(&sha, buffer, got);
+	}
+	content_sha256_end(&sha, sample);
+	return 1;
+}
+
+int mcc_custom_map_digest(char const *path, struct mcc_custom_map const *map, unsigned char digest[32])
+{
+	unsigned char sample[32], metadata[32], size_bytes[8];
+	unsigned char *buffer;
+	struct content_sha256 sha;
+	long long size = 0, total = 0;
+	FILE *file;
+	int index, k, ok = 1;
+
+	memset(digest, 0, 32);
+	if (!path || !map || strlen(path) >= MCC_CUSTOM_MAP_PATH_SIZE || !(file = fopen(path, "rb")))
+		return 0;
+	if (!(buffer = (unsigned char *)malloc(MCC_CUSTOM_MAP_READ)))
+	{
+		fclose(file);
+		return 0;
+	}
+	mcc_custom_map_metadata_digest(map, metadata);
+	if (!file_sample(file, &size, sample, buffer))
+		ok = 0;
+	for (index = 0; ok && index < MCC_CUSTOM_MAP_DIGESTS; index++)
+	{
+		if (mcc_custom_map_digests[index].used && mcc_custom_map_digests[index].size == size &&
+			!strcmp(mcc_custom_map_digests[index].path, path) &&
+			!memcmp(mcc_custom_map_digests[index].sample, sample, 32) &&
+			!memcmp(mcc_custom_map_digests[index].metadata, metadata, 32))
+		{
+			memcpy(digest, mcc_custom_map_digests[index].digest, 32);
+			free(buffer);
+			fclose(file);
+			return 1;
+		}
+	}
+	if (ok && file_seek(file, 0, SEEK_SET))
+		ok = 0;
+	if (ok)
+	{
+		content_sha256_begin(&sha);
+		content_sha256_add(&sha, "MCC custom map 1", 16);
+		for (k = 0; k < 8; k++)
+			size_bytes[k] = (unsigned char)((unsigned long long)size >> (8 * k));
+		content_sha256_add(&sha, size_bytes, 8);
+		for (;;)
+		{
+			size_t got = fread(buffer, 1, MCC_CUSTOM_MAP_READ, file);
+
+			if (!got)
+				break;
+			content_sha256_add(&sha, buffer, got);
+			total += (long long)got;
+		}
+		ok = !ferror(file) && total == size;
+		content_sha256_add(&sha, metadata, 32);
+		content_sha256_end(&sha, digest);
+	}
+	free(buffer);
+	fclose(file);
+	if (!ok)
+	{
+		memset(digest, 0, 32);
+		return 0;
+	}
+	index = mcc_custom_map_digest_next;
+	mcc_custom_map_digest_next = (mcc_custom_map_digest_next + 1) % MCC_CUSTOM_MAP_DIGESTS;
+	mcc_custom_map_digests[index].used = 1;
+	strcpy(mcc_custom_map_digests[index].path, path);
+	mcc_custom_map_digests[index].size = size;
+	memcpy(mcc_custom_map_digests[index].sample, sample, 32);
+	memcpy(mcc_custom_map_digests[index].metadata, metadata, 32);
+	memcpy(mcc_custom_map_digests[index].digest, digest, 32);
 	return 1;
 }

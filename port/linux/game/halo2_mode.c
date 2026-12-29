@@ -3314,6 +3314,43 @@ static unsigned long identity_file_bits(
 
 void h2_tag_map_set_other_set(boolean other_set);
 
+/* a custom map's whole identity (map_name's file in the mode's folder):
+FALSE for a stock map, or one that can't be read */
+static boolean halo2_mode_custom_identity(
+	char const *map_name,
+	struct delta_content_custom *custom)
+{
+	int title = halo2_mode_game() == 3 ? 3 : 2;
+	struct mcc_custom_map map;
+	char source[300], path[1024], file[64];
+	char const *name;
+	unsigned long system_milliseconds(void);
+	unsigned long started;
+
+	memset(custom, 0, sizeof(*custom));
+	if (!halo2_mode_map_custom(map_name) || !halo2_mode_custom_map_of(title, map_name, &map) ||
+		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(source, sizeof(source), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH, name) >=
+		(int)sizeof(source))
+	{
+		return FALSE;
+	}
+	platform_translate_path(source, path, sizeof(path));
+	started = system_milliseconds();
+	if (!mcc_custom_map_digest(path, &map, custom->digest))
+	{
+		platform_log("halo%d: the custom map %s couldn't be read whole: no identity", title, name);
+		return FALSE;
+	}
+	if (system_milliseconds() - started > 250)
+		platform_log("halo%d: the custom map %s read whole for its identity in %lu ms", title, name,
+			system_milliseconds() - started);
+	custom->title = title;
+	custom->workshop_id = map.workshop_id;
+	memcpy(custom->version, map.version, sizeof(custom->version));
+	return TRUE;
+}
+
 /* why the mode refused the last join (halo2_mode_join_refused: the host's
 files are not this machine's, its map is not here), as the player was told;
 "" for none. Halo 3's front ends say it on their game lists (h3_net.c) */
@@ -3327,6 +3364,65 @@ char const *halo2_mode_join_refusal(void)
 void halo2_mode_join_refusal_clear(void)
 {
 	halo2_mode_join_refusal_text[0] = 0;
+}
+
+/* a refused join's line said (Halo 2's front end: its own error dialog,
+which shows in a full screen game too; Halo 3's front end: its own dialog;
+without the front end, the message box) */
+static void halo2_mode_join_refusal_say(
+	char const *message)
+{
+	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
+	if (halo2_mode_game() == 2)
+	{
+		void h2_menu_join_refused(char const *text);
+
+		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
+		h2_menu_join_refused(message);
+	}
+	else if (!halo2_mode_join_message(message))
+		platform_show_message(JOIN_FAILED_TITLE, message);
+}
+
+/* (identity_refused) a game on a custom map - the host's identity has the
+custom bit, or this machine's map of the name is custom -: its whole
+identity (the record's map name's last 64 bytes: map_name is that field)
+against this machine's. A host that sent none is refused, a map not here is
+left to the join's own check (it isn't in the player's files) */
+static boolean custom_identity_refused(
+	char const *map_name,
+	unsigned long version)
+{
+	int title = halo2_mode_game() == 3 ? TITLE_HALO3 : TITLE_HALO2;
+	struct delta_content_custom host, mine;
+	boolean host_sent, mine_custom;
+	unsigned long identity;
+	char message[192], shown[MCC_CUSTOM_MAP_NAME_SIZE], file[64];
+	char const *name;
+	int verdict;
+
+	if (!halo2_mode_map_installed(map_name))
+		return FALSE;
+	host_sent = delta_content_custom_unpack(map_name, &host);
+	mine_custom = halo2_mode_custom_identity(map_name, &mine);
+	identity = halo2_mode_map_identity(map_name);
+	verdict = delta_content_custom_check(title, version, host_sent ? &host : NULL, identity,
+		mine_custom ? &mine : NULL);
+	if (!delta_content_refused(verdict))
+	{
+		platform_log("halo%d: the game's custom map %s is this machine's: Workshop item %llu, version %u.%u.%u (%08lx)",
+			title, map_name, mine.workshop_id, mine.version[0], mine.version[1], mine.version[2], identity);
+		return FALSE;
+	}
+	name = halo2_mode_file_name(map_name, file, sizeof(file));
+	if (!halo2_mode_custom_map_text(map_name, shown, (long)sizeof(shown), NULL, 0))
+		snprintf(shown, sizeof(shown), "%s", name ? halo2_mode_title_map_title(title, name) : map_name);
+	delta_content_custom_refusal(title, verdict, version, host_sent ? &host : NULL, identity,
+		mine_custom ? &mine : NULL, shown, message, (int)sizeof(message));
+	platform_log("halo%d: not joining the game on the custom map %s (verdict %d): its files are %08lx%s, ours %08lx: %s",
+		title, map_name, verdict, version, host_sent ? "" : " with no custom identity", identity, message);
+	halo2_mode_join_refusal_say(message);
+	return TRUE;
 }
 
 /* whether a host's map identity (version: halo2_mode_map_identity on the
@@ -3344,6 +3440,10 @@ static boolean identity_refused(
 	int verdict;
 
 	h2_tag_map_set_other_set(FALSE);
+	/* (a custom map, the host's or this machine's of the name: its whole
+	identity checked, never joined unchecked) */
+	if (((unsigned long)version & DELTA_CONTENT_CUSTOM) || halo2_mode_map_custom(map_name))
+		return custom_identity_refused(map_name, version);
 	/* (an older host's 0: nothing to check, and no file read) */
 	if (!version || !(version >> DELTA_CONTENT_KIND_SHIFT))
 		return FALSE;
@@ -3365,20 +3465,8 @@ static boolean identity_refused(
 	}
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
 		(int)sizeof(message));
-	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
-	/* (Halo 2's front end: its own error dialog, which shows in a full
-	screen game too; Halo 3's: the message box) */
-	if (halo2_mode_game() == 2)
-	{
-		void h2_menu_join_refused(char const *text);
-
-		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
-		h2_menu_join_refused(message);
-	}
-	/* (Halo 3's front end: its own dialog; without the front end, the message box) */
-	else if (!halo2_mode_join_message(message))
-		platform_show_message(JOIN_FAILED_TITLE, message);
+	halo2_mode_join_refusal_say(message);
 	return TRUE;
 }
 #endif
@@ -3404,15 +3492,45 @@ unsigned long halo2_mode_map_identity(
 	case _map_format_halo3_xbox360: kind = IDENTITY_KIND_XBOX360; break;
 	default: return 0;
 	}
-	if (!(map_bits = identity_file_bits(path, IDENTITY_MAP_MASK)))
-		return 0;
+	/* (a custom map: its whole digest's first bits, and the custom bit; its
+	whole identity rides in the record's map name, halo2_mode_map_name_identity) */
+	{
+		struct delta_content_custom custom;
+
+		if (halo2_mode_custom_identity(map_name, &custom))
+		{
+			map_bits = ((unsigned long)custom.digest[0] << 8 | custom.digest[1]) & IDENTITY_MAP_MASK;
+			kind |= DELTA_CONTENT_CUSTOM >> IDENTITY_KIND_SHIFT;
+		}
+		else if (halo2_mode_map_custom(map_name))
+			return 0;
+		else if (!(map_bits = identity_file_bits(path, IDENTITY_MAP_MASK)))
+			return 0;
+	}
 	snprintf(path, sizeof(path), "%sshared.map", folder);
 	/* (none: 0, as every copy without one has) */
 	shared_bits = identity_file_bits(path, IDENTITY_SHARED_MASK);
-	return kind << IDENTITY_KIND_SHIFT | map_bits << IDENTITY_MAP_SHIFT | shared_bits;
+	return (kind << IDENTITY_KIND_SHIFT | map_bits << IDENTITY_MAP_SHIFT | shared_bits) & 0xFFFFFFFFUL;
 #else
 	(void)map_name;
 	return 0;
+#endif
+}
+
+void halo2_mode_map_name_identity(
+	char *map_name,
+	long size)
+{
+#ifdef HALO_HALO2
+	struct delta_content_custom custom;
+
+	/* (outside the modes nothing is touched: Halo 1's record is as it was) */
+	if (!halo2_mode_active() || !map_name || size < DELTA_CONTENT_CUSTOM_OFFSET + DELTA_CONTENT_CUSTOM_SIZE)
+		return;
+	delta_content_custom_pack(map_name, halo2_mode_custom_identity(map_name, &custom) ? &custom : NULL);
+#else
+	(void)map_name;
+	(void)size;
 #endif
 }
 

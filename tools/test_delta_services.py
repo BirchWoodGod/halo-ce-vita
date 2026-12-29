@@ -342,6 +342,94 @@ int main(void)
 		CHECK(delta_content_map_sets(TITLE_HALO2, "ts", text, sizeof(text)) == DELTA_SERVICE_NOT_YET, "map sets: not yet");
 	}
 
+	/* ---------- content: custom maps (their whole identity in the map name) */
+	{
+		struct delta_content_custom host, mine, got;
+		unsigned long stock = delta_content_identity(DELTA_CONTENT_KIND_MCC, 0x1234, 0x56);
+		unsigned long custom = DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_MCC, 0xABCD, 0x56);
+		char name[128];
+		int k;
+
+		memset(&host, 0, sizeof(host));
+		host.title = TITLE_HALO3;
+		host.workshop_id = 3837531017ull;
+		host.version[0] = 1; host.version[1] = 0; host.version[2] = 1;
+		for (k = 0; k < 32; k++)
+			host.digest[k] = (unsigned char)(k * 7 + 1);
+		mine = host;
+		memset(name, 0x5A, sizeof(name));
+		strcpy(name, "levels\\multi\\coldsnap\\coldsnap");
+		CHECK(delta_content_custom_pack(name, &host) == 1, "packed");
+		CHECK(!strcmp(name, "levels\\multi\\coldsnap\\coldsnap"), "the name itself kept");
+		CHECK((unsigned char)name[64] == 'C' && (unsigned char)name[65] == 'M' && name[66] == 1 && name[67] == TITLE_HALO3,
+			"its marks");
+		CHECK((unsigned char)name[68] == (3837531017ull & 0xFF) && name[76] == 1 && name[78] == 0 && name[80] == 1,
+			"little-endian id and version");
+		for (k = 116; k < 128 && !name[k]; k++)
+			;
+		CHECK(k == 128, "zeros after the digest");
+		CHECK(delta_content_custom_unpack(name, &got) == 1 && !memcmp(&got, &host, sizeof(got)), "unpacked the same");
+		CHECK(delta_content_custom_pack(name, NULL) == 0 && !delta_content_custom_unpack(name, &got), "cleared: none");
+		memset(name, 'x', 70);
+		name[70] = 0;
+		CHECK(delta_content_custom_pack(name, &host) == 0 && name[64] == 'x', "a name too long: nothing written");
+		CHECK(!delta_content_custom_unpack(NULL, &got) && !delta_content_custom_unpack(name, &got), "nothing to read");
+
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_SAME, "the same map");
+		CHECK(delta_content_custom_check(TITLE_HALO3, stock, NULL, stock, NULL) == DELTA_CONTENT_SAME,
+			"stock on both: the stock check");
+		CHECK(delta_content_custom_check(TITLE_HALO3, 0, NULL, stock, NULL) == DELTA_CONTENT_NOT_CHECKED,
+			"stock, an older host: as before");
+		CHECK(delta_content_custom_check(TITLE_HALO3, 0, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"custom, a host of 0: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"the custom bit with no identity: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO2, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"another title's identity: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, stock, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_STOCK,
+			"a stock host, a custom map here");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, stock, NULL) == DELTA_CONTENT_CUSTOM_STOCK,
+			"a custom host, the stock map here");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, 0, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"ours unread: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host,
+			DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 0xABCD, 0x56), &mine) ==
+			DELTA_CONTENT_OTHER_FILES, "another set");
+		mine.workshop_id = 1;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_ITEM,
+			"another item");
+		mine = host;
+		mine.version[2] = 0;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_VERSION,
+			"another version");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_OTHER_VERSION, custom, &host, custom, &mine,
+			"Coldsnap", text, sizeof(text));
+		CHECK(!strcmp(text, "This server has version 1.0.1 of Coldsnap. Yours is 1.0.0."), "the version line");
+		mine = host;
+		mine.digest[31] ^= 1;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_COPY,
+			"another copy");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom ^ 1, &host) == DELTA_CONTENT_OTHER_SHARED,
+			"another shared.map");
+		CHECK(delta_content_custom_check(TITLE_HALO1, custom, &host, custom, &host) == DELTA_CONTENT_NOT_CHECKED,
+			"Halo CE: its own check");
+		for (k = DELTA_CONTENT_CUSTOM_UNCHECKED; k <= DELTA_CONTENT_CUSTOM_OTHER_COPY; k++)
+			CHECK(delta_content_refused(k) && delta_content_custom_refusal(TITLE_HALO3, k, custom, &host, custom, &mine,
+				"Coldsnap", text, sizeof(text)) > 0, "each custom verdict refuses, with a line");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_UNCHECKED, 0, NULL, custom, &mine, "Coldsnap",
+			text, sizeof(text));
+		CHECK(!strcmp(text, "This server's custom map can't be checked. The host needs a newer version of the game."),
+			"the unchecked line");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_OTHER_ITEM, custom, &host, custom, &mine,
+			"Coldsnap", text, sizeof(text));
+		CHECK(!strcmp(text, "This server's Coldsnap is a different map (Workshop item 3837531017)."), "the item line");
+		delta_content_refusal(TITLE_HALO3, DELTA_CONTENT_OTHER_FILES, custom,
+			DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1), "Coldsnap", text,
+			sizeof(text));
+		CHECK(!strcmp(text, "This server uses MCC's Halo 3 files. Yours are the Xbox 360 files."),
+			"the custom bit kept out of the files' line");
+	}
+
 	/* ---------- social */
 	{
 		struct delta_social_friend rows[8];
