@@ -5514,6 +5514,29 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 
 	if (answered_generation >= CONFIG_DEFAULTS_GENERATION)
 		return;
+	/* (a file with no config_version that holds none of the game's settings,
+	named or commented out, is no older version's: every version wrote all
+	of its settings, as values before config_version and commented out
+	since. It is a file made by hand - a test's one line, a note - and like
+	a new file it takes this version's defaults and is not asked. Read as an
+	old file, it kept every changed default at its old value, a hosted game
+	waiting for a second player among them, with no one to answer) */
+	if (version.type == TOML_UNKNOWN)
+	{
+		size_t index;
+		int held = 0;
+
+		for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS && !held; index++)
+		{
+			held = toml_seek(table, config_settings[index].name).type != TOML_UNKNOWN ||
+				config_text_has_commented_key(text, config_settings[index].name);
+		}
+		if (!held)
+		{
+			platform_log("settings: config.toml holds none of the game's settings: it takes this version's defaults, as a new file does");
+			return;
+		}
+	}
 	for (old = 0; old < NUMBER_OF_CONFIG_OLD_DEFAULTS; old++)
 	{
 		long index = config_old_defaults[old].change ? config_setting_index(config_old_defaults[old].name) : -1;
