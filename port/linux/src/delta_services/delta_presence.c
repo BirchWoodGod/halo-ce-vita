@@ -134,6 +134,21 @@ int delta_presence_fields_lobby(char *fields, int size, int title, int activity,
 	return length + added;
 }
 
+int delta_presence_add_voice(char *fields, int size, int length, int title, int voice)
+{
+	int added;
+
+	if (!fields || length < 0 || !voice || !delta_title_field(titles_known(title)))
+		return length;
+	added = snprintf(fields + length, (size_t)(size - length), ", \"voice\": true");
+	if (added < 0 || added >= size - length)
+	{
+		fields[0] = 0;
+		return -1;
+	}
+	return length + added;
+}
+
 int delta_presence_due(struct delta_presence_schedule *schedule, const char *fields, unsigned long now)
 {
 	int changed;

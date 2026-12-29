@@ -93,6 +93,12 @@ int delta_presence_fields(char *fields, int size, int title, int activity, const
 /* the same with who the lobby takes (DELTA_LOBBY_*: "lobby", not for Halo 1) */
 int delta_presence_fields_lobby(char *fields, int size, int title, int activity, const char *invite, int lobby);
 
+/* fields with ", \"voice\": true" added for a title other than Halo 1 whose
+player has voice chat on (Halo 2's friend record's voice flag; nothing for
+Halo 1 or with voice off, so those are as they were): the new length, or
+-1 when it doesn't fit (fields then empty). length: fields' length now */
+int delta_presence_add_voice(char *fields, int size, int length, int title, int voice);
+
 /* whether fields go now: 1 when they differ from the last sent and
 DELTA_PRESENCE_GAP has passed since it went (or nothing went yet), or
 DELTA_PRESENCE_HEARTBEAT has; then they count as sent. now: a millisecond

@@ -515,6 +515,9 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* whether this player's voice chat is on, said with the activity (another
+title's only: Halo 2's friend record's voice flag, delta_presence.h) */
+void browser_presence_voice(int on);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,

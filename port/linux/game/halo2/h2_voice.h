@@ -34,5 +34,8 @@ int h2_voice_lobby_speaker(struct network_player const *player, float *alpha, fl
 /* each frame (h2_menu.c): the test builds' HALO_TEST_VOICE_MUTE, a game
 name muted here once that player is in the game */
 void h2_voice_update(void);
+/* whether this player's voice chat is on (Halo 2's friend record's voice
+flag, which friends see): 0 in a build without voice */
+int h2_voice_on(void);
 
 #endif

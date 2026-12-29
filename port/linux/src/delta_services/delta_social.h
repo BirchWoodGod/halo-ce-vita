@@ -59,7 +59,7 @@ enum
 enum
 {
 	DELTA_FRIEND_ONLINE = 1 << 0,
-	/* (voice chat: later) */
+	/* online with their voice chat on (the friends state's "voice") */
 	DELTA_FRIEND_VOICE = 1 << 1,
 	DELTA_FRIEND_PLAYING = 1 << 2,
 	DELTA_FRIEND_JOINABLE = 1 << 3,

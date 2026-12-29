@@ -247,6 +247,9 @@ struct social_friend
 	("custom", "friends"; "" not said: a site or a copy from before) */
 	char activity[SOCIAL_PRESENCE_KEY_SIZE];
 	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
+	/* their voice chat is on (Halo 2's friend record's voice flag), as
+	their copy says it: 0 not said, as a site or a copy from before */
+	int voice;
 };
 
 /* a friend request to this player */
