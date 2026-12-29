@@ -276,6 +276,7 @@ CONSOLE_FEATURES = [
     # sets alike only when another draw changed one (the shared
     # rasterizer_xbox_models.c; platform/d3d8_gxm.c's halo_d3d_state_serial)
     "-DHALO_CONSOLE_MODEL_PARTS",
+    "-DHALO_CONSOLE_SCREEN_QUAD_RUNS",
     # a checkpoint revert, a core or a saved game read straight into the
     # game state, as the Xbox did: the 48 MB heap has no room for a second
     # copy of the native builds' 20 MB state (source/saved games/
@@ -1133,7 +1134,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     vpk = build_dir / "warthog.vpk"
     n.rule(name="vita_link",
            command=("$vita_sdk_bin/arm-vita-eabi-gcc -Wl,-q,--defsym=__sce_headroom=0x1000 "
-                    "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelAllocMemBlock,--wrap=sceKernelExitProcess,--wrap=D3DTexture_LockRect" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
+                    "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelAllocMemBlock,--wrap=sceKernelExitProcess,--wrap=D3DTexture_LockRect,--wrap=getenv,--wrap=setenv,--wrap=unsetenv,--wrap=putenv" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
                     # (the counters' records name every function, so none
                     # is left out, those with parts the Vita has not too:
                     # nothing calls these)
