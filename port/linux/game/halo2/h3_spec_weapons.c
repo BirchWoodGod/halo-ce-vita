@@ -899,6 +899,25 @@ real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocit
 	return sw_impact.update_speed;
 }
 
+/* (projectiles.c projectile_collision, a test's: HALO_H3_IMPACT_LOG=1) each hit a round makes in Halo 3 mode - the round,
+what it hit (the collision's kind), the surface's material type, the response taken (its potential one or not), the
+effect it plays (none under the impact speed's floor), where it hit */
+void h3_spec_impact_log(long projectile_index, short collision_type, short material_type, short response, boolean potential,
+	long effect_index, real impact_velocity, real_point3d const *point)
+{
+	extern boolean halo3_mode_active(void);
+	static int on = -1;
+	struct object_datum *projectile;
+
+	if (on < 0)
+		on = getenv("HALO_H3_IMPACT_LOG") && atoi(getenv("HALO_H3_IMPACT_LOG")) ? 1 : 0;
+	if (!on || !halo3_mode_active() || !(projectile = object_try_and_get(projectile_index)))
+		return;
+	platform_log("h3 impact: %s hit kind %d material %d: response %d%s, effect %s, speed %.3f at %.2f %.2f %.2f",
+		tag_get_name(projectile->definition_index), (int)collision_type, (int)material_type, (int)response, potential ? " (potential)" : "",
+		effect_index != NONE ? tag_get_name(effect_index) : "none", impact_velocity, point->x, point->y, point->z);
+}
+
 /* (projectiles.c projectile_collision) whether a round a bounce left under its minimum speed flies on all the same. Halo 3
 reckons the bounced speed from the speed the round had as the update began, and lets it be a little under the minimum:
 spikes (25 units a second at the muzzle, 12 at the least, a floor that keeps 0.65 of the speed along it and 0.3 of the speed

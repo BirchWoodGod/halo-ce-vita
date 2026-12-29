@@ -1989,17 +1989,23 @@ void h3_water_update(
 		}
 		}
 	}
-	/* (a test's, for views matched with a 360 capture: HALO_H3_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that
+	/* (a test's, for views matched with a 360 capture: HALO_H3_VIEW="tick:x:y:z:yaw:pitch[:fov];..." - from that
 	tick on, the camera held at x y z (the eye, as Xenia's camera block holds it) facing yaw/pitch degrees, the
-	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9); the HUD and the
-	first-person weapon go with the scripted camera) */
+	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9), until the next
+	entry's tick; the HUD and the first-person weapon go with the scripted camera) */
 	{
-		char const *view = HALO_ENV_TICK("HALO_H3_VIEW");
-		long tick;
-		float x, y, z, yaw, pitch, fov = 55.4f;
+		char const *view = HALO_ENV_TICK("HALO_H3_VIEW"), *entry;
+		long tick = NONE, at_tick;
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f, fov = 55.4f;
 
-		if (view && halo3_mode_active() && sscanf(view, "%ld:%f:%f:%f:%f:%f:%f", &tick, &x, &y, &z, &yaw, &pitch, &fov) >= 6 &&
-			game_time_get() >= tick)
+		for (entry = halo3_mode_active() ? view : NULL; entry; entry = strchr(entry, ';') ? strchr(entry, ';') + 1 : NULL)
+		{
+			float ex, ey, ez, eyaw, epitch, efov = 55.4f;
+
+			if (sscanf(entry, "%ld:%f:%f:%f:%f:%f:%f", &at_tick, &ex, &ey, &ez, &eyaw, &epitch, &efov) >= 6 && game_time_get() >= at_tick)
+				tick = at_tick, x = ex, y = ey, z = ez, yaw = eyaw, pitch = epitch, fov = efov;
+		}
+		if (tick != NONE)
 		{
 			void director_script_camera(boolean scripted);
 			void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward,

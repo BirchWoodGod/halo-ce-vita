@@ -1814,6 +1814,7 @@ static void projectile_collision(
 		for (marker_index = 0; marker_index < NUMBER_OF_EFFECT_MARKERS; marker_index++)
 			marker_points[marker_index] = collision->point;
 
+		HALO2({ extern void h3_spec_impact_log(long projectile_index, short collision_type, short material_type, short response, boolean potential, long effect_index, real impact_velocity, real_point3d const *point); /* port: a test's log of each hit's response and effect, HALO_H3_IMPACT_LOG=1 (h3_spec_weapons.c) */ h3_spec_impact_log(projectile_index, collision->type, material_type, response, effect_definition_index != material_response->default_effect.index || response != material_response->default_response, effect_definition_index, impact_velocity, &collision->point); })
 		if (impact_velocity > 1.0f / 120.0f)
 		{
 			projectile_effect_new(

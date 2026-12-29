@@ -6654,7 +6654,17 @@ H2_ALIGN static void h2fx_target_write(struct region *r, unsigned long instances
 					/* (the stand-in's response the way it goes: Halo 2's event
 					of it - a bounce's 19, sticking's 18, the rest's 15; a
 					timed one's detonation on it, 15) */
-					if (t->kind == _h2fx_target_projectile_material && (h2fx_response_event(type) == t->event ||
+					if (t->kind == _h2fx_target_projectile_material && t->event == 20)
+					{
+						/* (a ricochet, Halo 3's event 20: the potential response's effect where that
+						response is a reflection - a round glancing off) */
+						if ((short)read16(region_at(r, response + offsetof(struct projectile_material_response_definition, potential_response))) ==
+							_projectile_material_response_reflect)
+						{
+							fields[field_count++] = response + offsetof(struct projectile_material_response_definition, potential_effect);
+						}
+					}
+					else if (t->kind == _h2fx_target_projectile_material && (h2fx_response_event(type) == t->event ||
 						(t->event == 17 && type == _projectile_material_response_overpenetrate)))
 					{
 						fields[field_count++] = response + offsetof(struct projectile_material_response_definition, default_effect);
