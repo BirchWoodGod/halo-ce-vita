@@ -1954,9 +1954,6 @@ boolean h3_film_save(struct h3_film_entry const *entry)
 	return TRUE;
 }
 
-/* (the mission's film played: its entry, for a restart) */
-static struct h3_film_entry h3_film_theater_entry;
-
 /* the Theater's START FILM: the film's game hosted on this machine alone, its lobby the film's, and played (a
 mission's film: its level started as a solo game) */
 boolean h3_film_theater_play(struct h3_film_entry const *entry)
@@ -2008,8 +2005,6 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 		h3_film.seek_target = NONE;
 		h3_film.clip_start_pending = FALSE;
 		snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", base, base);
-		if (entry != &h3_film_theater_entry)
-			h3_film_theater_entry = *entry;
 		main_set_difficulty((short)h3_film.campaign.difficulty);
 		h3_coop_solo_start();
 		h3_film.level_pending = TRUE;
@@ -2116,14 +2111,11 @@ boolean h3_film_theater_seek(long tick)
 
 	if (!h3_film_theater_active() || !h3_film.started)
 		return FALSE;
-	/* (a mission's film: only from its start again - RESTART FILM -, its level loaded again) */
+	/* (a mission's film is watched from its start alone: its level loaded again in place - RESTART FILM - was another
+	game from its first save on, the main loop's save wait not begun again with it; it is started again from the
+	Theater's lobby) */
 	if (h3_film_is_campaign())
-	{
-		if (tick > h3_film_theater_first_tick())
-			return FALSE;
-		platform_log("film: %s from its start again (its level loaded again)", h3_film.film_file);
-		return h3_film_theater_play(&h3_film_theater_entry);
-	}
+		return FALSE;
 	tick = PIN(tick, first, MAX(first, h3_film.length));
 	if (tick == h3_film_now() && h3_film.seek_target == NONE)
 		return FALSE;
