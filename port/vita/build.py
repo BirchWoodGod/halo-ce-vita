@@ -153,9 +153,17 @@ HALO2_DEVICE_WINDOW = {
 # is a file on the card (the game's h3_level.c spill). One program cannot be
 # both: the window is sized when it is built (--vita-all-games builds one of
 # each).
+# 8 MB of the heap went to the contiguous memory (80 MB and 120 MB, the
+# window still 200 MB): the tag cache, the game state, the texture cache and
+# the level's buffers left 2.8 MB of the 112 in a match on Guardian with 4
+# bots, where Halo 3's pause screen wants 3.9 MB and its carnage report more
+# (they were refused, and this engine's report shown), while a level made on
+# a PC uses 23 MB of the modes' chunk. The chunk is 64 MB now (a level's
+# make on the Vita peaks at 61), and the game's own heap borrows from it
+# when it is full.
 HALO3_DEVICE_WINDOW = {
-    "low": "0x7A800000U",
-    "high": "0x87000000U",
+    "low": "0x7B000000U",
+    "high": "0x87800000U",
     "tag_cache": "0x3000000UL",
 }
 
