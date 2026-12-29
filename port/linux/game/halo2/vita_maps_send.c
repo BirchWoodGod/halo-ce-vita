@@ -24,15 +24,10 @@ data folder (ux0:/data/warthog-vita-dev/). The exit status: 0 every level sent, 
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(HALO_LINUX) && !defined(_WIN32) && !defined(HALO_VITA) && !defined(__ANDROID__) && !defined(HALO_XBOX_CONSOLE)
+#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(__ANDROID__) && !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 
-#include <arpa/inet.h>
-#include <dirent.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <sys/types.h>
-#include <unistd.h>
+/* (the sockets, the folders' lists and the clock: the same calls on Linux, Windows, macOS and FreeBSD) */
+#include "../../src/posix.h"
 
 /* (the computer's own paths: this unit's fopen and remove are not the modes' Xbox paths, h2_port.h) */
 #undef fopen
@@ -42,7 +37,19 @@ enum
 {
 	SEND_LINE = 1024,
 	SEND_PATH = 1200,
-	SEND_TIMEOUT_SECONDS = 30
+	SEND_TIMEOUT_SECONDS = 30,
+	/* (Winsock's numbers, which posix.h's calls take on every system) */
+	SEND_AF_INET = 2,
+	SEND_SOCK_STREAM = 1
+};
+
+/* (Winsock's sockaddr_in, as posix.h's calls take it) */
+struct send_address
+{
+	unsigned short family;
+	unsigned char port[2];
+	unsigned char ip[4];
+	unsigned char zero[8];
 };
 
 struct send_ftp
@@ -52,39 +59,68 @@ struct send_ftp
 	int code;
 };
 
+/* seconds since this program first asked */
 static double send_now(void)
 {
-	struct timeval t;
+	static unsigned long first;
+	static int asked;
+	unsigned long now = posix_process_milliseconds();
 
-	gettimeofday(&t, NULL);
-	return t.tv_sec + t.tv_usec * 1e-6;
+	if (!asked)
+	{
+		asked = 1;
+		first = now;
+	}
+	return (double)((now - first) & 0xFFFFFFFFUL) / 1000.0;
+}
+
+/* whether the socket can be read (or written) within the timeout */
+static int send_wait(int s, int for_write)
+{
+	int list[1], count = 1;
+
+	list[0] = s;
+	if (for_write)
+		return posix_socket_select(NULL, NULL, list, &count, NULL, NULL, SEND_TIMEOUT_SECONDS, 0, 0) > 0 && count == 1;
+	return posix_socket_select(list, &count, NULL, NULL, NULL, NULL, SEND_TIMEOUT_SECONDS, 0, 0) > 0 && count == 1;
+}
+
+/* bytes read: more than 0; 0 the other end closed; -1 none came in time, or the connection failed */
+static int send_receive(int s, void *buffer, int size)
+{
+	return send_wait(s, 0) ? posix_socket_recv(s, buffer, size, 0) : -1;
+}
+
+/* bytes written: more than 0; else none could be in time, or the connection failed */
+static int send_some(int s, void const *bytes, int size)
+{
+	return send_wait(s, 1) ? posix_socket_send(s, bytes, size, 0) : -1;
 }
 
 /* (the Vita's address as its FTP server shows it: a dotted quad; "localhost" the computer's own) */
 static int send_connect(char const *host, int port)
 {
-	struct sockaddr_in address;
-	struct timeval timeout;
+	struct send_address address, peer;
 	unsigned a, b, c, d;
-	int s;
+	int s, peer_size = (int)sizeof(peer);
 
 	if (!strcmp(host, "localhost"))
 		host = "127.0.0.1";
 	if (sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 || c > 255 || d > 255 || port <= 0 || port > 65535)
 		return -1;
 	memset(&address, 0, sizeof(address));
-	address.sin_family = AF_INET;
-	address.sin_port = htons((unsigned short)port);
-	address.sin_addr.s_addr = htonl((a << 24) | (b << 16) | (c << 8) | d);
-	if ((s = socket(AF_INET, SOCK_STREAM, 0)) < 0)
+	address.family = SEND_AF_INET;
+	address.port[0] = (unsigned char)(port >> 8);
+	address.port[1] = (unsigned char)port;
+	address.ip[0] = (unsigned char)a, address.ip[1] = (unsigned char)b, address.ip[2] = (unsigned char)c, address.ip[3] = (unsigned char)d;
+	if ((s = posix_socket(SEND_AF_INET, SEND_SOCK_STREAM, 0)) < 0)
 		return -1;
-	timeout.tv_sec = SEND_TIMEOUT_SECONDS;
-	timeout.tv_usec = 0;
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-	setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-	if (connect(s, (struct sockaddr *)&address, sizeof(address)))
+	/* (begun without waiting, then waited for: every later step waits its own timeout, send_wait) */
+	posix_socket_set_nonblocking(s, 1);
+	posix_socket_connect(s, &address, (int)sizeof(address));
+	if (!send_wait(s, 1) || posix_socket_getpeername(s, &peer, &peer_size) != 0)
 	{
-		close(s);
+		posix_socket_close(s);
 		return -1;
 	}
 	return s;
@@ -99,7 +135,7 @@ static int send_reply(struct send_ftp *ftp)
 	ftp->code = 0;
 	for (;;)
 	{
-		ssize_t got = recv(ftp->control, &c, 1, 0);
+		int got = send_receive(ftp->control, &c, 1);
 
 		if (got <= 0)
 			return 0;
@@ -124,11 +160,17 @@ static int send_reply(struct send_ftp *ftp)
 static int send_command(struct send_ftp *ftp, char const *format, char const *argument)
 {
 	char line[SEND_LINE + 16];
-	int n = snprintf(line, sizeof(line) - 2, format, argument ? argument : "");
+	int n = snprintf(line, sizeof(line) - 2, format, argument ? argument : ""), done = 0;
 
 	memcpy(line + n, "\r\n", 3);
-	if (send(ftp->control, line, (size_t)n + 2, 0) != n + 2)
-		return 0;
+	while (done < n + 2)
+	{
+		int sent = send_some(ftp->control, line + done, n + 2 - done);
+
+		if (sent <= 0)
+			return 0;
+		done += sent;
+	}
 	return send_reply(ftp);
 }
 
@@ -151,8 +193,7 @@ static unsigned char *send_get(struct send_ftp *ftp, char const *path, unsigned 
 {
 	unsigned char *data = NULL, buffer[65536];
 	unsigned long used = 0, capacity = 0;
-	int data_socket = send_passive(ftp), code;
-	ssize_t got;
+	int data_socket = send_passive(ftp), code, got;
 
 	*size = 0;
 	if (data_socket < 0)
@@ -160,10 +201,10 @@ static unsigned char *send_get(struct send_ftp *ftp, char const *path, unsigned 
 	code = send_command(ftp, "RETR %s", path);
 	if (code != 150 && code != 125)
 	{
-		close(data_socket);
+		posix_socket_close(data_socket);
 		return NULL;
 	}
-	while ((got = recv(data_socket, buffer, sizeof(buffer), 0)) > 0)
+	while ((got = send_receive(data_socket, buffer, (int)sizeof(buffer))) > 0)
 	{
 		if (used + (unsigned long)got > capacity)
 		{
@@ -177,7 +218,7 @@ static unsigned char *send_get(struct send_ftp *ftp, char const *path, unsigned 
 		memcpy(data + used, buffer, (size_t)got);
 		used += (unsigned long)got;
 	}
-	close(data_socket);
+	posix_socket_close(data_socket);
 	if (send_reply(ftp) != 226 || got < 0)
 	{
 		free(data);
@@ -205,7 +246,7 @@ static int send_put(struct send_ftp *ftp, char const *local, char const *path, u
 	code = send_command(ftp, "STOR %s", path);
 	if (code != 150 && code != 125)
 	{
-		close(data_socket);
+		posix_socket_close(data_socket);
 		fclose(file);
 		return 0;
 	}
@@ -215,7 +256,7 @@ static int send_put(struct send_ftp *ftp, char const *local, char const *path, u
 
 		while (ok && done < got)
 		{
-			ssize_t n = send(data_socket, buffer + done, got - done, 0);
+			int n = send_some(data_socket, buffer + done, (int)(got - done));
 
 			if (n <= 0)
 				ok = 0;
@@ -224,7 +265,7 @@ static int send_put(struct send_ftp *ftp, char const *local, char const *path, u
 		}
 	}
 	fclose(file);
-	close(data_socket);
+	posix_socket_close(data_socket);
 	return send_reply(ftp) == 226 && ok;
 }
 
@@ -367,25 +408,25 @@ int vita_maps_send_main(int argc, char const *const *argv)
 
 		for (t = 0; t < 2; t++)
 		{
-			DIR *d;
-			struct dirent *e;
+			void *d;
+			char name[256];
 
 			snprintf(titles_path, sizeof(titles_path), "%s/vitamaps/%s", argv[2], titles[t]);
-			if (!(d = opendir(titles_path)))
+			if (!(d = posix_directory_open(titles_path)))
 				continue;
-			while ((e = readdir(d)) != NULL && count < 128)
+			while (count < 128 && posix_directory_next(d, name, sizeof(name)))
 			{
 				FILE *index;
 
-				snprintf(level_path, sizeof(level_path), "%s/%s/delta.idx", titles_path, e->d_name);
-				if (e->d_name[0] == '.' || !(index = fopen(level_path, "rb")))
+				snprintf(level_path, sizeof(level_path), "%s/%s/delta.idx", titles_path, name);
+				if (name[0] == '.' || !(index = fopen(level_path, "rb")))
 					continue;
 				fclose(index);
 				snprintf(levels[count][0], sizeof(levels[0][0]), "%s", titles[t]);
-				snprintf(levels[count][1], sizeof(levels[0][1]), "%s", e->d_name);
+				snprintf(levels[count][1], sizeof(levels[0][1]), "%s", name);
 				count++;
 			}
-			closedir(d);
+			posix_directory_close(d);
 		}
 	}
 	if (!count)
@@ -399,7 +440,7 @@ int vita_maps_send_main(int argc, char const *const *argv)
 	{
 		printf("error: no FTP server answered at %s:%d (on the Vita: VitaShell, SELECT for its FTP server)\n", host, port);
 		if (ftp.control >= 0)
-			close(ftp.control);
+			posix_socket_close(ftp.control);
 		return 1;
 	}
 	if (send_command(&ftp, "USER %s", "anonymous") == 331)
@@ -407,7 +448,7 @@ int vita_maps_send_main(int argc, char const *const *argv)
 	if (send_command(&ftp, "TYPE I", NULL) != 200)
 	{
 		printf("error: the FTP server at %s:%d would not take binary files (%s)\n", host, port, ftp.reply);
-		close(ftp.control);
+		posix_socket_close(ftp.control);
 		return 1;
 	}
 	made_delta_host_paths(1);
@@ -427,7 +468,7 @@ int vita_maps_send_main(int argc, char const *const *argv)
 		}
 	}
 	send_command(&ftp, "QUIT", NULL);
-	close(ftp.control);
+	posix_socket_close(ftp.control);
 	printf("%d of %d level%s sent (%.1f s)\n", sent, count, count == 1 ? "" : "s", send_now() - started);
 	return sent == count ? 0 : 1;
 }

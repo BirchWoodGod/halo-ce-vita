@@ -89,10 +89,26 @@ folder, or from beside the program; it does not download it.
 | The screens, the plan, the send | tested | built in CI, not run | built in CI, not run |
 | Removable drives | `/proc/mounts` + `/sys/block/*/removable`, `/run/media`, `/media` | `GetDriveType` (run under Wine) | `/Volumes` + Disk Arbitration (not run) |
 | Steam | the app's finder + the home folder's (Flatpak and Snap too) | the registry + Program Files | `~/Library/Application Support/Steam`, CrossOver's and Whisky's bottles |
-| The make | yes | not yet: `--make-vita-maps` is not built for Windows | yes (not run) |
+| The make | tested with the games | built; the maker tested in CI with a stand-in for the game, never run with a game | built; as Windows |
 
 On a Mac the first screen offers the player's own files first: Steam there has
 no Master Chief Collection.
+
+The maker (`chupathingy --make-vita-maps`, `port/linux/game/halo2/h3_vita_maps.c`)
+runs a copy of the program for each level through `posix.h`'s
+`posix_process_*`: `port/linux/src/posix_process.c` on Linux, macOS and
+FreeBSD, `port/windows/src/win32_process.c` on Windows. A copy never outlives
+its maker, so a make stopped from the page leaves nothing writing into the
+folder the next make uses: Linux's kernel ends the copy with its parent,
+Windows ends it with the job object the maker holds, and on the other
+systems a small fork of the maker runs the copy and ends it when the maker
+is gone. `tools/test_vita_maps_maker.py` runs the maker on the three systems
+with a stand-in for the copy (`.github/workflows/vita-maker-tests.yml`).
+What it cannot show is a level made from a game's files on Windows or macOS
+being the bytes a Linux make gives: that needs the games, which no CI has.
+On Windows the maker's and the copy's paths are in the system's own code
+page, as the game's other files' are: a folder with characters outside it
+is not found.
 
 ## For tests
 

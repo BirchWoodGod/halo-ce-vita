@@ -56,6 +56,9 @@ static void *counted_calloc(size_t count, size_t size)
 #endif
 #define realloc counted_realloc
 #define calloc counted_calloc
+/* (the make's scratch, which the output is taken from on a console: the same counted heap here) */
+#define h2_heap_scratch_malloc(size) counted_realloc(NULL, size)
+#define h2_heap_scratch_calloc(count, size) counted_calloc(count, size)
 """
 
 HARNESS = r"""

@@ -238,8 +238,11 @@ def test_mcc_network_hooks_are_halo_mccs():
 def test_workshop_play_hooks_are_the_guides():
     """the Delta Guide's Workshop PLAY's hooks in the shared code (the
     pause menu's QUIT, a lobby ended, a solo campaign, the screen it opened)
-    build only where the Guide and MCC maps are: no console builds them"""
+    build only where the Guide and MCC maps are: no console builds them
+    (but the two of ui_widget.c, which a console with the Guide has)"""
     gate = "#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)"
+    # (the two that say which screen is up are a console's too when it has the Guide: its overlay's menus ask them)
+    console_guide = "#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC || defined(HALO_CONSOLE_GUIDE))"
     for path, names in (("source/interface/ui_widget_event_handler_functions.c",
                          ("void ui_widget_port_quit_to_main_menu(", "void ui_widget_port_end_network_game(",
                           "void ui_widget_port_campaign_solo(")),
@@ -251,6 +254,9 @@ def test_workshop_play_hooks_are_the_guides():
         for name in names:
             at = text.index(name)
             start = text.rfind(gate, 0, at)
+            if path == "source/interface/ui_widget.c":
+                at = text.rindex(name)
+                start = text.rfind(console_guide, 0, at)
             assert start != -1, "{} in {} isn't gated".format(name, path)
             # (the gate still open at the function: its own #if ... #endif inside it counted)
             depth = 0

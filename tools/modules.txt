@@ -767,6 +767,7 @@ port/linux/src/posix_files.c                                        platform/cor
 port/linux/src/posix_mcc_preview.c                                  mcc               platform        host-abi windows-headers
 port/linux/src/posix_modern_lighting_rt.c                           render            platform        host-abi vulkan-headers
 port/linux/src/posix_net.c                                          online-core       platform        host-abi
+port/linux/src/posix_process.c                                      modes/halo2       platform        host-abi
 port/linux/src/posix_steam_bridge.c                                 steam             platform        host-abi
 port/linux/src/posix_ui_font.c                                      ui                platform        host-abi stb
 port/linux/src/posix_update.c                                       services          platform        host-abi tls
@@ -853,6 +854,7 @@ port/windows/src/win32_memory_watch.c                               platform/win
 port/windows/src/win32_net.c                                        platform/windows  windows         win32
 port/windows/src/win32_p2p.c                                        platform/windows  windows         win32
 port/windows/src/win32_posix.c                                      platform/windows  windows         win32
+port/windows/src/win32_process.c                                    platform/windows  windows         win32
 port/windows/src/win32_steam_bridge.c                               platform/windows  windows         win32
 port/windows/src/win32_steam_workshop.c                             platform/windows  windows         win32
 port/windows/src/win32_update.c                                     platform/windows  windows         win32

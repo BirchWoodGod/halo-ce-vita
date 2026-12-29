@@ -25,7 +25,8 @@ Whisky is in a bottle's own Steam folder, which is looked in as well.
 
 #include "../../linux/src/vita_wizard.h"
 
-#ifdef HALO_HALO2
+/* (built whatever the game's modes: the Mac's own units are compiled without the modes' switch, and the page's units,
+which are, ask for these) */
 
 int vw_os_own_files_first(void)
 {
@@ -119,5 +120,3 @@ int vw_os_drives(char (*roots)[VW_PATH], char (*labels)[VW_NAME], int maximum)
 		CFRelease(session);
 	return count;
 }
-
-#endif
