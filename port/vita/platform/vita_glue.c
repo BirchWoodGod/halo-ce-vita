@@ -251,7 +251,7 @@ void __wrap_D3DTexture_LockRect(D3DTexture *texture, UINT level, D3DLOCKED_RECT 
 	}
 }
 
-#ifdef HALO_CONSOLE_TEST_RUNS
+#if defined(HALO_CONSOLE_TEST_RUNS) || defined(HALO_CONSOLE_MENU_HOST)
 /* (port/linux/game/network_test.c's players hold a button through the
 desktop's input, xinput_sdl.c, and look for a map in its families' folders:
 neither is here, and a test run presses its buttons from HALO_PAD_FILE) */

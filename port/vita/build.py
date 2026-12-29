@@ -23,6 +23,8 @@ pointers. VitaSDK's GCC links the whole, against its newlib, SDL3 and the
 system's stub libraries.
 """
 
+import argparse
+import json
 import os
 import re
 import shlex
@@ -66,6 +68,19 @@ DEV_TITLE_ID = "WRTD00001"
 DEV_DATA_DIRECTORY = "ux0:data/warthog-vita-dev"
 TITLE = "Warthog"
 DEV_TITLE = "Warthog Dev"
+
+# --vita-all-games: the other games' programs, each built with its game's
+# memory window in a folder of its own under build/vita and put in the
+# package under its name (name, folder, the window's option). eboot.bin
+# plays Halo: Combat Evolved; CHOOSE A GAME starts the others
+# (host/vita_setup.c)
+GAME_PROGRAMS = (
+    ("halo2.bin", "halo2", "vita_halo2_device"),
+    ("halo3.bin", "halo3", "vita_halo3_device"),
+)
+# what the build says of itself, for the tools that make a release from it
+# (tools/vita_update_sign.py make --package, tools/vita_package.py)
+PACKAGE_DESCRIPTION = "package.json"
 
 # the CPU and the game's MSVC ABI on 32-bit ARM (clang)
 TARGET_FLAGS = [
@@ -539,7 +554,9 @@ def add_arguments(parser: Any) -> None:
                              "(host/vita_alignment_check.c)")
     parser.add_argument("--vita-test-runs", action="store_true",
                         help="a test build whose runs repeat: HALO_FIXED_STEP=1 moves the game's clock a tick a frame, "
-                             "and HALO_NETWORK_TEST plays automated games (HALO_CONSOLE_TEST_RUNS)")
+                             "HALO_NETWORK_TEST plays automated games, and the card's file calls are timed "
+                             "(HALO_CONSOLE_TEST_RUNS). Without it a --vita-halo2 build has the network test's host "
+                             "for its menus' games alone (HALO_CONSOLE_MENU_HOST)")
     parser.add_argument("--vita-no-guide", action="store_true",
                         help="leave out the game list and the Delta Guide (GUIDE_FEATURES)")
     parser.add_argument("--vita-mcc", action="store_true",
@@ -555,6 +572,11 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-halo3-device", action="store_true",
                         help="with --vita-halo2: the memory window sized for a real Vita and Halo 3's multiplayer "
                              "maps (HALO3_DEVICE_WINDOW); not with --vita-halo2-device")
+    parser.add_argument("--vita-all-games", action="store_true",
+                        help="the whole app from this one configure: eboot.bin (Halo: Combat Evolved) and, built beside "
+                             "it with their own memory windows, halo2.bin (--vita-halo2 --vita-halo2-device) and "
+                             "halo3.bin (--vita-halo3-device), all three in warthog.vpk with one version, build "
+                             "number and title ID. Not with --vita-halo2 or --vita-game-program")
     parser.add_argument("--vita-game-program", metavar="NAME=FILE", action="append",
                         help="another game's program put in the package beside eboot.bin: halo2.bin=FILE (an eboot.bin "
                              "built with --vita-halo2 --vita-halo2-device) and halo3.bin=FILE (--vita-halo3-device), "
@@ -619,12 +641,48 @@ def made_level_versions(game: Path) -> str:
     return ",".join(values)
 
 
-def vita_version(sln: Any) -> str:
+def vita_version(sln: Any, args: Any = None) -> str:
     """the version the Vita says it is: the game's VERSION and the Vita's
     build count after it, as the other Warthog ports say theirs ("0.9.1a
     (build 7)" on the Switch)"""
-    number = getattr(sln.args, "vita_build_number", 1)
+    number = getattr(args or sln.args, "vita_build_number", 1)
     return f"{base_version()} (build {number})"
+
+
+def app_version() -> str:
+    """param.sfo's APP_VER ("NN.NN": what the LiveArea shows), from the game's
+    VERSION as vita_version's is: 0.9.3 is 00.93. It has no room for the
+    build count, which the app's own screens say"""
+    found = re.match(r"(\d+)\.(\d+)\.(\d+)", base_version())
+    if not found or int(found.group(1)) > 99 or int(found.group(2)) > 9 or int(found.group(3)) > 9:
+        raise SystemExit(f"Vita: the game's version {base_version()!r} does not fit param.sfo's APP_VER")
+    return f"{int(found.group(1)):02d}.{found.group(2)}{found.group(3)}"
+
+
+class _Once:
+    """build.ninja's writer for an app of several programs: a rule, and a
+    file made once for all of them (the generated headers and sources), is
+    written the first time it is asked for and passed over after"""
+
+    def __init__(self, writer: Writer) -> None:
+        self.writer = writer
+        self.rules: Set[str] = set()
+        self.outputs: Set[str] = set()
+
+    def rule(self, **arguments: Any) -> None:
+        if arguments["name"] not in self.rules:
+            self.rules.add(arguments["name"])
+            self.writer.rule(**arguments)
+
+    def build(self, **arguments: Any) -> None:
+        outputs = arguments["outputs"]
+        key = " ".join(str(output) for output in (outputs if isinstance(outputs, (list, tuple)) else [outputs]))
+        if key not in self.outputs:
+            self.outputs.add(key)
+            self.writer.build(**arguments)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.writer, name)
 
 
 def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
@@ -632,21 +690,43 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     if not sdk:
         _missing(n, "VitaSDK (--vitasdk DIR or VITASDK; port/vita/README.md)")
         return
+    once = _Once(n)
+    build_dir: Path = sln.build_dir / "vita"
+    programs = []
+    if getattr(sln.args, "vita_all_games", False):
+        if (getattr(sln.args, "vita_game_program", None) or
+                any(getattr(sln.args, name, False) for name in ("vita_halo2", "vita_halo2_device", "vita_halo3_device"))):
+            raise SystemExit("--vita-all-games builds the Halo 2 and Halo 3 programs itself: not with --vita-halo2, "
+                             "--vita-halo2-device, --vita-halo3-device or --vita-game-program")
+        for name, folder, window in GAME_PROGRAMS:
+            arguments = argparse.Namespace(**vars(sln.args))
+            arguments.vita_halo2 = True
+            setattr(arguments, window, True)
+            programs.append((name, _program(once, sln, port, sdk, arguments, build_dir / folder, None)))
+    _program(once, sln, port, sdk, sln.args, build_dir, programs)
+
+
+def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_dir: Path,
+             programs: Optional[List[Any]]) -> Path:
+    """one program's build, its eboot.bin's path returned: with args'
+    options, in build_dir. programs: None for another game's program
+    (--vita-all-games), which is built and no more; else the package is
+    made around this one, with those programs (name, eboot.bin) in it"""
     game = port.game
     port_dir = port.root
     TLSF_DIR = port_dir / "third_party" / "tlsf"
     sysroot = sdk / "arm-vita-eabi"
-    build_dir: Path = sln.build_dir / "vita"
     obj_dir = build_dir / "obj"
-    gen_dir = build_dir / "gen"
+    # (what tools generate from the repositories' own files: once, for every program)
+    gen_dir = sln.build_dir / "vita" / "gen"
     prefix_header = port_dir / "include" / "halo_vita_prefix.h"
     semantics_header = gen_dir / "halo_msvc_semantics.h"
     platform_semantics_header = gen_dir / "platform_msvc_semantics.h"
     release = bool(getattr(sln, "port_release", False))
-    title_id = getattr(sln.args, "vita_title_id", None) or (RELEASE_TITLE_ID if release else DEV_TITLE_ID)
+    title_id = getattr(args, "vita_title_id", None) or (RELEASE_TITLE_ID if release else DEV_TITLE_ID)
     if not re.fullmatch(r"[A-Z]{4}\d{5}", title_id):
         raise SystemExit(f"--vita-title-id {title_id!r}: four capital letters and five digits")
-    data_directory = getattr(sln.args, "vita_data_folder", None) or (
+    data_directory = getattr(args, "vita_data_folder", None) or (
         RELEASE_DATA_DIRECTORY if release else DEV_DATA_DIRECTORY)
     if not re.fullmatch(r"ux0:data/[A-Za-z0-9_.-]{1,48}", data_directory):
         raise SystemExit(f"--vita-data-folder {data_directory!r}: a folder in ux0:data")
@@ -654,7 +734,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     n.comment(f"Vita app: {title_id} ({title}), data in {data_directory}")
 
     n.comment("PlayStation Vita build (ninja vita); see port/vita/README.md")
-    n.variable("vita_cc", getattr(sln.args, "vita_cc", "clang"))
+    n.variable("vita_cc", getattr(args, "vita_cc", "clang"))
     n.variable("vita_sdk_bin", _quote(sdk / "bin"))
     n.rule(name="vita_cc", command="$vita_cc -MMD -MF $out.d $cflags -c $in -o $out",
            description="VITA CC $out", depfile="$out.d", deps="gcc")
@@ -718,8 +798,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the module too, before its calls to them are resolved
     lto = getattr(sln, "port_lto", "off") != "off"
     split_wraps = (*FRAME_SPLIT_WRAPPED, *(FRAME_SPLIT_OBJECTS_WRAPPED
-                                         if getattr(sln.args, "vita_frame_split", None) == "objects" else ()))
-    pass_wraps = split_wraps if getattr(sln.args, "vita_frame_split", False) else RENDER_PASS_WRAPPED
+                                         if getattr(args, "vita_frame_split", None) == "objects" else ()))
+    pass_wraps = split_wraps if getattr(args, "vita_frame_split", False) else RENDER_PASS_WRAPPED
     lto_wraps = ["D3DTexture_LockRect", *pass_wraps]
     n.rule(name="vita_lto",
            command=("ld.lld -r -m armelf_linux_eabi --lto-O2 -mllvm -mcpu=cortex-a9 -mllvm -float-abi=hard "
@@ -731,16 +811,16 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     clang_implicit = [prefix_header, semantics_header, platform_semantics_header, *xdk_headers]
 
     def add(source: Path, rule: str, cflags: str, implicit: List[Path] = ()) -> None:
-        obj = (obj_dir / source.relative_to(build_dir) if build_dir in source.parents
+        obj = (obj_dir / "gen" / source.name if gen_dir in source.parents
                else port.output_path(obj_dir, source)).with_suffix(".o")
         (clang_objects if rule == "vita_cc" and lto else objects).append(obj)
         n.build(outputs=obj, rule=rule, inputs=source,
                 implicit=(clang_implicit if rule == "vita_cc" else []) + list(implicit),
                 variables={"cflags": cflags + (" -flto" if rule == "vita_cc" and lto else "")})
 
-    guide = not getattr(sln.args, "vita_no_guide", False)
-    standin = bool(getattr(sln.args, "vita_delta_standin", False))
-    update_test = bool(getattr(sln.args, "vita_update_test", False))
+    guide = not getattr(args, "vita_no_guide", False)
+    standin = bool(getattr(args, "vita_delta_standin", False))
+    update_test = bool(getattr(args, "vita_update_test", False))
     if update_test and title_id == RELEASE_TITLE_ID:
         raise SystemExit(f"--vita-update-test: never the release's app ({RELEASE_TITLE_ID}), whose updates are "
                          "signed with the release key alone")
@@ -748,10 +828,10 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # optimisation: it is never the release's app)
     if standin and ((release and not update_test) or not guide):
         raise SystemExit("--vita-delta-standin: a dev build with the Guide only")
-    mcc = bool(getattr(sln.args, "vita_mcc", False))
+    mcc = bool(getattr(args, "vita_mcc", False))
     if mcc and not guide:
         raise SystemExit("--vita-mcc: with the Guide only")
-    halo2 = bool(getattr(sln.args, "vita_halo2", False))
+    halo2 = bool(getattr(args, "vita_halo2", False))
     defines = [*console_defines(sln), *CONSOLE_FEATURES, *(GUIDE_FEATURES if guide else []),
                *(["-DHALO_MCC=1", "-DMCC_MAPS_MAXIMUM=256"] if mcc else []),
                *(["-DHALO_HALO2"] if halo2 else [])]
@@ -759,8 +839,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the window, where a 32-bit field can hold their pointers
     # (h2_host_compat.c): 128 MB of it in place of 48, a 256 MB window, and
     # a C heap of 24 MB in place of 40, host/vita_main.c)
-    halo2_device = bool(getattr(sln.args, "vita_halo2_device", False))
-    halo3_device = bool(getattr(sln.args, "vita_halo3_device", False))
+    halo2_device = bool(getattr(args, "vita_halo2_device", False))
+    halo3_device = bool(getattr(args, "vita_halo3_device", False))
     if (halo2_device or halo3_device) and not halo2:
         raise SystemExit("--vita-halo2-device, --vita-halo3-device: with --vita-halo2 only")
     if halo2_device and halo3_device:
@@ -804,23 +884,28 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # A dev build keeps them, to stop at the first that fails
     if release and "-DHALO_CONSOLE_NO_DEBUG_ASSERTS" not in defines:
         defines.append("-DHALO_CONSOLE_NO_DEBUG_ASSERTS")
-    if getattr(sln.args, "vita_test_runs", False):
+    if getattr(args, "vita_test_runs", False):
         defines.append("-DHALO_CONSOLE_TEST_RUNS")
+    elif halo2:
+        # (Halo 2's menus host their games through the network test's host:
+        # that unit built for them alone, none of the tests' settings read -
+        # the game's halo_port_features.h)
+        defines.append("-DHALO_CONSOLE_MENU_HOST")
     # (the Halo 2 and Halo 3 programs: a host with no other machine in its game
     # runs three ticks a frame at most - the game slows where its ticks cost
     # more than the Vita has, in place of a frame a second; game_time.c)
-    if getattr(sln.args, "vita_halo2", False):
+    if getattr(args, "vita_halo2", False):
         defines.append("-DHALO_CONSOLE_HOST_ALONE_TICKS=3")
     # (--vita-perf-log: the game's own frame timing hooks, halo_perf_log.h, on;
     # platform/vita_perf_log.c keeps the times, HALO_PERF_LOG=n in env.txt logs them)
-    if getattr(sln.args, "vita_perf_log", False):
+    if getattr(args, "vita_perf_log", False):
         defines.append("-DHALO_PERF_LOG")
     sysroot_flags = [f"--sysroot={_quote(sysroot)}", f"-isystem {_quote(sysroot / 'include')}"]
     abi = " ".join([*TARGET_FLAGS, *ABI_FLAGS, *sysroot_flags, *defines])
     # (the game's own version, which its network and Delta read, and the
     # Vita's, which its screens and halo.log say)
     version_define = (f"'-DHALO_VERSION=\"{version()}\"' "
-                      f"'-DHALO_VITA_VERSION_TEXT=\"{vita_version(sln)}\"'")
+                      f"'-DHALO_VITA_VERSION_TEXT=\"{vita_version(sln, args)}\"'")
     file_names = f"-fmacro-prefix-map={_quote(game.as_posix() + '/')}=" if game != Path(".") else ""
     sdk_flags = f"-idirafter {_quote(game / XDK_INCLUDE)}"
     config = port.load_port_config()
@@ -843,9 +928,9 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the Vita's own profile, or one named with configure.py --pgo-profile
     # (the game's pgo/ profiles are the desktops')
     profile = getattr(sln, "port_pgo_profile", None)
-    record = getattr(sln.args, "vita_pgo_record", None)
-    alignment_check = bool(getattr(sln.args, "vita_alignment_check", False))
-    if not profile and VITA_PROFILE.is_file() and not alignment_check and not getattr(sln.args, "vita_frame_split", None):
+    record = getattr(args, "vita_pgo_record", None)
+    alignment_check = bool(getattr(args, "vita_alignment_check", False))
+    if not profile and VITA_PROFILE.is_file() and not alignment_check and not getattr(args, "vita_frame_split", None):
         profile = VITA_PROFILE
     profile_flags = ""
     if record:
@@ -862,14 +947,14 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         name = port.game_relative(source)
         if name == "source/shell/shell_xbox.c":
             cflags += " -Dmain=halo_main"
-        if (getattr(sln.args, "vita_aligned", "none") == "hot" and name.startswith(VITA_ALIGNED_DIRS) and
+        if (getattr(args, "vita_aligned", "none") == "hot" and name.startswith(VITA_ALIGNED_DIRS) and
                 name not in VITA_ALIGNED_EXCEPTIONS):
             cflags = cflags.replace(" -fmax-type-align=1 ", " ")
             if alignment_check:
                 cflags += ALIGNMENT_CHECK_FLAGS
         # (--vita-frame-split funcs: the render's units timed function by
         # function on the game thread, platform/vita_frame_split.c)
-        if getattr(sln.args, "vita_frame_split", None) == "funcs" and name.startswith(FRAME_SPLIT_FUNCS_DIRS):
+        if getattr(args, "vita_frame_split", None) == "funcs" and name.startswith(FRAME_SPLIT_FUNCS_DIRS):
             cflags += " -finstrument-functions-after-inlining"
         add(override_of(source), "vita_cc", cflags)
     for source in sorted((game / LINUX_GAME).glob("*.c")):
@@ -969,7 +1054,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the port's units in the platform layer's terms: the Vita's Direct3D
     # device on GXM and its Cg translators, which read the game's xgpu.h
     # with the Vita's own pixel shader key (include/vita_xgpu_game.h)
-    frame_split = bool(getattr(sln.args, "vita_frame_split", False))
+    frame_split = bool(getattr(args, "vita_frame_split", False))
     for source in sorted((port_dir / "platform").glob("*.c")):
         if source.name == "vita_alignment_test.c":
             if alignment_check:
@@ -980,11 +1065,11 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if source.name == "vita_render_pass.c" and frame_split:
             continue
         instrument = (" -finstrument-functions-after-inlining"
-                      if getattr(sln.args, "vita_frame_split", None) in ("device", "funcs") and source.name in DEVICE_SOURCES
+                      if getattr(args, "vita_frame_split", None) in ("device", "funcs") and source.name in DEVICE_SOURCES
                       else "")
-        if source.name == "vita_frame_split.c" and getattr(sln.args, "vita_frame_split", None) == "objects":
+        if source.name == "vita_frame_split.c" and getattr(args, "vita_frame_split", None) == "objects":
             instrument += " -DVITA_FRAME_SPLIT_OBJECTS"
-        if source.name == "vita_frame_split.c" and getattr(sln.args, "vita_frame_split", None) == "funcs":
+        if source.name == "vita_frame_split.c" and getattr(args, "vita_frame_split", None) == "funcs":
             instrument += " -DVITA_FRAME_SPLIT_FUNCS"
         add(source, "vita_cc", f"{platform_cflags} -I{_quote(port_dir / 'host')} "
                                f"-include {_quote(port_dir / 'include' / 'vita_xgpu_game.h')} "
@@ -1050,10 +1135,10 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # its own game; the emulator's 256 MB one both)
     program_games = 1 if not halo2 else 3 if halo2_device else 5 if halo3_device else 7
     host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
-                           (["-DVITA_FILE_TIMES"] if getattr(sln.args, "vita_test_runs", False) else []) + [
+                           (["-DVITA_FILE_TIMES"] if getattr(args, "vita_test_runs", False) else []) + [
         f"-DVITA_PROGRAM_GAMES={program_games}", f"-DVITA_MADE_LEVEL_VERSIONS={made_level_versions(game)}"] +
-                           (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) or
-                            getattr(sln.args, "vita_halo3_device", False) else []) + [
+                           (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(args, "vita_halo2_device", False) or
+                            getattr(args, "vita_halo3_device", False) else []) + [
         version_define,
         f"'-DVITA_TITLE_ID=\"{title_id}\"'",
         f"'-DVITA_DATA_DIRECTORY=\"{data_directory}\"'",
@@ -1064,8 +1149,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         f"-I{_quote(game / 'port' / 'console' / 'https')}",
         *(["-DVITA_GAME_LIST"] if guide else []),
         *(["-DVITA_DELTA_STANDIN", "-DCONSOLE_HTTPS_TESTS"] if standin else []),
-        f"-DVITA_BUILD_NUMBER={int(getattr(sln.args, 'vita_build_number', 1))}",
-        f"-DVITA_SAVE_FORMAT={int(getattr(sln.args, 'vita_save_format', 1))}",
+        f"-DVITA_BUILD_NUMBER={int(getattr(args, 'vita_build_number', 1))}",
+        f"-DVITA_SAVE_FORMAT={int(getattr(args, 'vita_save_format', 1))}",
         f"-I{_quote(port_dir / 'update')}",
         f"-I{_quote(game / 'port' / 'linux' / 'game')}",
         *(["-DVITA_UPDATE_TEST"] if update_test else []),
@@ -1138,17 +1223,16 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
                     # is left out, those with parts the Vita has not too:
                     # nothing calls these)
                     + ("-Wl,--unresolved-symbols=ignore-all " if record else "") +
-                    f"-Wl,-Map,{_quote(build_dir / 'warthog.map')} -o $out @$out.rsp $libs"),
+                    "-Wl,-Map,$map -o $out @$out.rsp $libs"),
            description="VITA LINK $out", rspfile="$out.rsp", rspfile_content="$in_newline")
     n.rule(name="vita_velf", command="$vita_sdk_bin/vita-elf-create $in $out", description="VITA VELF $out")
-    safe = "" if getattr(sln.args, "vita_unsafe", False) else "-s "
+    safe = "" if getattr(args, "vita_unsafe", False) else "-s "
     # (a test build: the card's file calls timed by path, host/vita_file_times.c)
     file_wraps = (("sceIoOpen", "sceIoClose", "sceIoGetstat", "sceIoRead", "sceIoPread", "sceIoWrite", "sceIoPwrite")
-                  if getattr(sln.args, "vita_test_runs", False) else ())
+                  if getattr(args, "vita_test_runs", False) else ())
     n.rule(name="vita_eboot", command=f"$vita_sdk_bin/vita-make-fself {safe}-c $in $out", description="VITA EBOOT $out")
-    app_version = "00.92"
     n.rule(name="vita_sfo",
-           command=(f"$vita_sdk_bin/vita-mksfoex -s TITLE_ID={title_id} -s APP_VER={app_version} "
+           command=(f"$vita_sdk_bin/vita-mksfoex -s TITLE_ID={title_id} -s APP_VER={app_version()} "
                     f"-d ATTRIBUTE2=12 {shlex.quote(title)} $out"),
            description="VITA SFO $out")
     n.rule(name="vita_vpk", command="$vita_sdk_bin/vita-pack-vpk -s $sfo -b $eboot $assets $out",
@@ -1159,10 +1243,15 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         objects.insert(0, lto_object)
     n.build(outputs=elf, rule="vita_link", inputs=objects, implicit_outputs=[build_dir / "warthog.map"],
             variables={"libs": " ".join(f"-l{lib}" for lib in VITA_LIBRARIES),
+                       "map": _quote(build_dir / "warthog.map"),
                        "wraps": "-Wl," + ",".join(f"--wrap={name}" for name in (*pass_wraps, *file_wraps))})
     n.build(outputs=velf, rule="vita_velf", inputs=elf)
     n.build(outputs=eboot, rule="vita_eboot", inputs=velf)
-    n.build(outputs=sfo, rule="vita_sfo", implicit=[port_dir / "build.py"])
+    if programs is None:
+        n.build(outputs=f"vita_{build_dir.name}", rule="phony", inputs=[eboot])
+        n.newline()
+        return eboot
+    n.build(outputs=sfo, rule="vita_sfo", implicit=[port_dir / "build.py", game / "VERSION"])
     assets = []
     asset_files = []
     for asset in sorted((port_dir / "sce_sys").rglob("*")) if (port_dir / "sce_sys").is_dir() else []:
@@ -1186,14 +1275,34 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # the other games' programs, each built on its own with its game's memory
     # window (--vita-halo2-device, --vita-halo3-device) and put beside
     # eboot.bin: CHOOSE A GAME starts them (host/vita_setup.c)
-    for program in getattr(sln.args, "vita_game_program", None) or []:
+    for program in getattr(args, "vita_game_program", None) or []:
         name, _, path = program.partition("=")
-        if name not in ("halo2.bin", "halo3.bin") or not path:
+        if name not in [known[0] for known in GAME_PROGRAMS] or not path:
             raise SystemExit("--vita-game-program: halo2.bin=FILE or halo3.bin=FILE")
-        assets.append(f"-a {_quote(Path(path).resolve())}={name}")
-        asset_files.append(Path(path).resolve())
+        programs.append((name, Path(path).resolve()))
+    for name, path in programs:
+        assets.append(f"-a {_quote(path)}={name}")
+        asset_files.append(path)
+    # what this build is, for the tools that make a release of it: the files
+    # an update holds (the programs and app0's files, not sce_sys: the system
+    # reads that from the installed app alone) and the one version of them all
+    description = {
+        "app": title_id,
+        "title": title,
+        "version": vita_version(sln, args),
+        "build": int(getattr(args, "vita_build_number", 1)),
+        "save_format": int(getattr(args, "vita_save_format", 1)),
+        "app_version": app_version(),
+        "vpk": vpk.as_posix(),
+        "files": {"eboot.bin": eboot.as_posix(), **{name: Path(os.path.relpath(path)).as_posix() for name, path in programs},
+                  **{asset.name: asset.as_posix() for asset in asset_files
+                     if asset.parent == build_dir / "app0" or asset.parent == port_dir / "app0"}},
+    }
+    build_dir.mkdir(parents=True, exist_ok=True)
+    (build_dir / PACKAGE_DESCRIPTION).write_text(json.dumps(description, indent=2) + "\n", encoding="utf-8")
     n.build(outputs=vpk, rule="vita_vpk", inputs=[eboot, sfo], implicit=asset_files,
             variables={"sfo": _quote(sfo), "eboot": _quote(eboot), "assets": " ".join(assets)})
     n.build(outputs="vita", rule="phony", inputs=[vpk])
     n.build(outputs="vita_objects", rule="phony", inputs=objects)
     n.newline()
+    return eboot
