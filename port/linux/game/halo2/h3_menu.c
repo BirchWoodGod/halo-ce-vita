@@ -5001,6 +5001,7 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 its "mapi" chunk - size at 0x40, data at 0x44) */
 
 #ifdef HALO_GAME_BROWSER
+unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);
 unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height);
 unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height);
 void posix_ui_image_free(unsigned char *pixels);
@@ -5017,7 +5018,7 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 	{
 		char path[512];
 		FILE *file;
-		unsigned char header[0x44], *data = NULL, *rgba = NULL, *bgra;
+		unsigned char header[0x44], *data = NULL, *rgba = NULL, *bgra, *copied = NULL;
 		unsigned long size = 0;
 		int w = 0, h = 0;
 		long x, y;
@@ -5033,6 +5034,16 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 				;
 			if (m < h3m_workshop_count)
 				rgba = workshop_map_list_picture(&h3m_workshop[m], 1024, posix_ui_image_decode_up_to, &w, &h);
+			/* (not this front end's - the loading screen after the basic front end -: the basic front end's picture of it,
+			a copy) */
+			else
+			{
+				int serial = 0;
+				unsigned char const *shown = h3_menu_basic_map_picture(name + 2, &w, &h, &serial);
+
+				if (shown && w > 0 && h > 0 && (copied = malloc((size_t)w * (size_t)h * 4)) != NULL)
+					memcpy(copied, shown, (size_t)w * (size_t)h * 4), rgba = copied;
+			}
 			picture->cut = TRUE;
 		}
 		else if ((file = fopen(path, "rb")) != NULL)
@@ -5067,7 +5078,9 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 				free(bgra);
 			}
 		}
-		if (rgba)
+		if (copied)
+			free(copied);
+		else if (rgba)
 			posix_ui_image_free(rgba);
 		platform_log("h3 menu: picture %s: %dx%d%s", name, w, h, picture->bitmap ? "" : " (not read)");
 	}
