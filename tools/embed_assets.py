@@ -96,6 +96,8 @@ PROMPT_FONTS = {"steam_deck": UI_FONTS / "input_steam_deck.ttf",
                 "steam_controller": UI_FONTS / "input_steam_controller.ttf",
                 "wiiu": UI_FONTS / "input_wiiu.ttf"}
 UI_FONT_FILES += list(PROMPT_FONTS.values())
+# (then the Online menu style's faces, Saira Semi Condensed: Medium, Regular)
+UI_FONT_FILES += [FONT_ASSETS / "SairaSemiCondensed-Medium.ttf", FONT_ASSETS / "SairaSemiCondensed-Regular.ttf"]
 # the controller's button icons the overlay's prompts draw (port/assets/prompts,
 # tools/prompt_assets.py), in ui_overlay.c's order: A, B, X, Y, Start, LT, RT,
 # LB, RB, Back

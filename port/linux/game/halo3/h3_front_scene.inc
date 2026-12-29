@@ -6,21 +6,39 @@ included by halo2/h3_menu_basic.c): a multiplayer level of the player's own
 Halo 3 files, loaded as this engine's main menu loads its map - the shell
 level halo2_mode.c already loads when there is no ui.map (no player made in
 it, no game variant run; every return to the menus comes back to it) - and
-seen through a camera of our own, high over the level's middle, turning
-slowly about it.
+seen through slow cinematic shots of our own, in the manner of a game's
+attract camera: each shot a gentle dolly along a short straight path, its
+start and stop eased, about H3FS_SHOT_MS long, faded in and out to the next.
 
-- Which level ([halo3] menu_background_map, else the one last played): one
-  of the open-air levels below, where its map is in the files in use. A
-  level that is enclosed (The Pit, Foundry, Epitaph...) would show its roof.
-- The camera's path from the level itself, once it is loaded: the middle and
-  the spread of its players' starting places (the made scenario's players
-  block - Halo 3's spawn points), the camera at 0.85 of the spread from the
-  middle and above the highest of them by 0.8 of it (22 at least: cliffs and
-  towers stand well above where players start), looking down; brought in
-  where the level stands in its way at that height; one turn in
-  H3FS_TURN_MS. "still": held at its first place.
-- [halo3] menu_background: "level" (the default), "still", "plain" (no
-  level: this engine's main menu's own map stays under our backdrop).
+- Which level ([halo3] menu_background_map, else the open-air level last
+  played, else the first of the list below in the files in use). An
+  enclosed level (The Pit, Foundry, Epitaph...) would show its roof.
+- The shots, made once the level is up, from the level itself:
+  - the scenario's own cutscene camera points (scnr 0x434, 0x3C each: name
+    4, position 0x24, yaw 0x30, pitch 0x34, as h3_campaign.c reads them),
+    where the level has three or more that pass the checks below: each one
+    a shot, the camera pushing gently forward along its own view;
+  - else shots chosen by sampling: a target among the players' starting
+    places (Halo 3's spawn points: where the game is played), a camera
+    30..100 units from it at 6..22 degrees up, kept only if it is in the
+    open (nothing within H3FS_CLEARANCE on six sides, ground below it, no
+    roof just over it) and sees its target, its frame not filled by
+    anything nearer than half the way to the target; scored by how open
+    it is, how deep its view is and how many other starting places it
+    sees; the best few, each from a different side, then each one's dolly
+    path checked the same way; the target a little right of the frame's
+    middle, clear of the menu's rows. A level where fewer than three pass
+    (High Ground, Last Resort) gets a looser second sampling: no roof
+    check, 0.6 of the room, up to 36 degrees up.
+  The level's names, places and pictures are not kept anywhere: the shots
+  are made again each time the level is (the same ones: the sampling's
+  numbers start from the level's name).
+- The camera is never inside the level: a shot whose path or place fails a
+  check is not used, and a camera that comes within H3FS_SAFETY of the level
+  while a shot plays cuts to the next.
+- [halo3] menu_background: "level" (the default), "still" (the first shot
+  held), "plain" (no level: this engine's main menu's own map stays under our
+  backdrop).
 
 Nothing of the level is changed: it is loaded and drawn as any.
 */
@@ -33,18 +51,29 @@ void scripted_camera_set_camera_point_absolute(real_point3d const *position, rea
 
 enum
 {
-	/* (one turn of the camera about the level's middle) */
-	H3FS_TURN_MS = 240000,
 	H3FS_LEVEL_NAME = 40,
+	/* (a shot's length, and its fades in and out to black) */
+	H3FS_SHOT_MS = 10000,
+	H3FS_FADE_MS = 700,
+	H3FS_SHOTS = 6,
+	H3FS_CANDIDATES = 240,
 };
+/* (in world units: the room a camera place keeps on every side; the least, while a shot plays, before it cuts) */
+#define H3FS_CLEARANCE 4.0f
+#define H3FS_SAFETY 1.5f
 
 /* the open-air levels, in the order one is picked when none was played: Halo 3's own maps first, then the map packs'.
-Valhalla first: wide open, its middle seen from above. Guardian's spawn points sit close around its towers, which
-fill the view. (The level is made again at each return to the menus, 14 to 22 s on its own thread for either) */
+(The level is made again at each return to the menus: 12 to 22 s on its own thread) */
 static char const *const h3fs_levels[] =
 {
 	"riverworld", "deadlock", "snowbound", "guardian", "chill", "isolation", "zanzibar", "shrine",
 	"sidewinder", "spacecamp", "docks", "ghosttown", "s3d_edge", "s3d_waterfall", "construct",
+};
+
+/* a shot: the camera from start to end, looking from look_start to look_end */
+struct h3fs_shot
+{
+	real_point3d start, end, look_start, look_end;
 };
 
 static struct
@@ -52,20 +81,19 @@ static struct
 	char last_played[H3FS_LEVEL_NAME];
 	char level[H3FS_LEVEL_NAME];
 	char map[128];
-	/* the camera's path, read from the level once it is up (scenario: the one read) */
+	/* the shots, made once the level is up (scenario, generation: the level they were made for) */
 	long scenario;
 	long generation;
-	boolean path_known;
-	real_point3d middle;
-	float radius, height;
-	/* (how far out the camera is now, a share of its path's: eased in where the level stands between it and the middle) */
-	float reach;
-	/* (how far above its path the camera is risen: where something of the level stands between it and the middle - a
-	bridge, a tower's top -, it rises slowly until the middle is seen, and comes back down as slowly once it is) */
-	float lift;
-	unsigned long since;
-	boolean logged;
-} h3fs = { "", "", "", NONE, -1, FALSE };
+	struct h3fs_shot shots[H3FS_SHOTS];
+	short shot_count, shot;
+	boolean from_points;
+	unsigned long shot_at;
+	unsigned long random;
+	/* (the black over the scene, 0 to 1: the fades between shots; h3_front_screens.inc draws it) */
+	float fade;
+	/* (a level with few open places - High Ground, Last Resort -: a second, looser sampling) */
+	boolean relaxed;
+} h3fs = { "", "", "", NONE, -1 };
 
 /* [halo3] menu_background: 0 level, 1 still, 2 plain */
 static int h3fs_background(void)
@@ -181,124 +209,356 @@ static void h3fs_remember_played(void)
 		snprintf(h3fs.last_played, sizeof(h3fs.last_played), "%s", level);
 }
 
-/* the camera's path from the level's players' starting places; FALSE: none (the camera left as it is) */
-static boolean h3fs_path_read(void)
+
+/* ---------- the shots */
+
+static unsigned long h3fs_next(void)
 {
-	struct scenario *scenario = global_scenario_get();
-	struct tag_block *players = scenario ? &scenario->players : NULL;
-	float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f }, sum[3] = { 0.0f, 0.0f, 0.0f };
-	long k, count = players ? players->count : 0;
+	h3fs.random = h3fs.random * 1103515245UL + 12345UL;
+	return (h3fs.random >> 8) & 0xFFFFFF;
+}
 
-	if (count <= 0)
-		return FALSE;
-	for (k = 0; k < count; k++)
+static float h3fs_unit(void)
+{
+	return (float)h3fs_next() / (float)0x1000000;
+}
+
+/* where a line from a point meets the level or an object standing in it: its share of the way (1: nowhere). Invisible
+surfaces - a level's ceilings and walls that keep the players in - are not in the way of a camera */
+static float h3fs_ray(real_point3d const *from, float i, float j, float k)
+{
+	struct collision_result hit;
+	real_vector3d out;
+
+	out.i = i, out.j = j, out.k = k;
+	if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_back_facing_surfaces_bit) |
+		FLAG(_collision_test_ignore_invisible_surfaces_bit) |
+		FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | _collision_test_objects_sight_blocking_flags,
+		from, &out, NONE, &hit))
 	{
-		struct player_starting_location const *at = TAG_BLOCK_GET_ELEMENT(players, k, struct player_starting_location);
-		float p[3];
-		int c;
+		return hit.t;
+	}
+	return 1.0f;
+}
 
-		p[0] = at->position.x, p[1] = at->position.y, p[2] = at->position.z;
-		for (c = 0; c < 3; c++)
+/* how open a place is: the nearest of the level along the six sides, up to 4 x H3FS_CLEARANCE; 0 when there is no
+ground under it within 300 units (outside the level) or a roof just over it */
+static float h3fs_openness(real_point3d const *at)
+{
+	static float const sides[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+	float reach = 4.0f * H3FS_CLEARANCE, least = reach;
+	short k;
+
+	if (h3fs_ray(at, 0.0f, 0.0f, -300.0f) >= 1.0f || (!h3fs.relaxed && h3fs_ray(at, 0.0f, 0.0f, 3.0f * H3FS_CLEARANCE) < 1.0f))
+		return 0.0f;
+	for (k = 0; k < 6; k++)
+	{
+		float t = h3fs_ray(at, sides[k][0] * reach, sides[k][1] * reach, sides[k][2] * reach);
+
+		if (t * reach < least)
+			least = t * reach;
+	}
+	return least;
+}
+
+/* whether one place sees another, nothing of the level between (the last unit left out: a target on the ground) */
+static boolean h3fs_sees(real_point3d const *from, real_point3d const *to)
+{
+	float i = to->x - from->x, j = to->y - from->y, k = to->z - from->z;
+	float length = sqrtf(i * i + j * j + k * k);
+
+	return length <= 1.0f || h3fs_ray(from, i, j, k) >= 1.0f - 1.0f / length;
+}
+
+/* a shot's path checked: its two ends and its middle in the open, each seeing its target */
+static boolean h3fs_shot_ok(struct h3fs_shot const *shot)
+{
+	real_point3d middle, look;
+
+	middle.x = 0.5f * (shot->start.x + shot->end.x), middle.y = 0.5f * (shot->start.y + shot->end.y), middle.z = 0.5f * (shot->start.z + shot->end.z);
+	look.x = 0.5f * (shot->look_start.x + shot->look_end.x), look.y = 0.5f * (shot->look_start.y + shot->look_end.y);
+	look.z = 0.5f * (shot->look_start.z + shot->look_end.z);
+	float clearance = h3fs.relaxed ? 0.6f * H3FS_CLEARANCE : H3FS_CLEARANCE;
+
+	return h3fs_openness(&shot->start) >= clearance && h3fs_openness(&shot->end) >= clearance && h3fs_openness(&middle) >= clearance && h3fs_sees(&shot->start, &shot->look_start) && h3fs_sees(&shot->end, &shot->look_end) &&
+		h3fs_sees(&middle, &look);
+}
+
+/* the scenario's own cutscene camera points as shots (FALSE: fewer than three pass) */
+static boolean h3fs_shots_from_points(void)
+{
+	char why[160];
+	struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(h3fs.level), h3fs.level, why, sizeof(why));
+	long tag, count = 0, k;
+	struct h3_cache_tag t;
+	unsigned long points = 0;
+
+	h3fs.shot_count = 0;
+	if (!cache)
+		return FALSE;
+	if ((tag = h3_cache_find_tag(cache, 'scnr', NULL)) != NONE && h3_cache_tag_get(cache, tag, &t) && t.address &&
+		h3_cache_block(cache, t.address + 0x434, 0x3C, &count, &points))
+	{
+		for (k = 0; k < count && h3fs.shot_count < H3FS_SHOTS; k++)
 		{
-			sum[c] += p[c];
-			if (p[c] < low[c])
-				low[c] = p[c];
-			if (p[c] > high[c])
-				high[c] = p[c];
+			unsigned long at = points + 0x3C * (unsigned long)k;
+			float position[3], yaw, pitch;
+			struct h3fs_shot shot;
+			float fi, fj, fk;
+
+			if (!h3_cache_read(cache, at + 0x24, 12, position))
+				break;
+			yaw = h3_cache_readf(cache, at + 0x30);
+			pitch = h3_cache_readf(cache, at + 0x34);
+			fi = cosf(pitch) * cosf(yaw), fj = cosf(pitch) * sinf(yaw), fk = sinf(pitch);
+			/* (the camera pushing 3 units forward along its own view, looking 40 ahead) */
+			shot.start.x = position[0], shot.start.y = position[1], shot.start.z = position[2];
+			shot.end.x = position[0] + 3.0f * fi, shot.end.y = position[1] + 3.0f * fj, shot.end.z = position[2] + 3.0f * fk;
+			shot.look_start.x = shot.start.x + 40.0f * fi, shot.look_start.y = shot.start.y + 40.0f * fj, shot.look_start.z = shot.start.z + 40.0f * fk;
+			shot.look_end.x = shot.end.x + 40.0f * fi, shot.look_end.y = shot.end.y + 40.0f * fj, shot.look_end.z = shot.end.z + 40.0f * fk;
+			if (h3fs_openness(&shot.start) >= H3FS_CLEARANCE && h3fs_openness(&shot.end) >= H3FS_CLEARANCE)
+				h3fs.shots[h3fs.shot_count++] = shot;
 		}
 	}
-	h3fs.middle.x = sum[0] / (float)count;
-	h3fs.middle.y = sum[1] / (float)count;
-	h3fs.middle.z = sum[2] / (float)count;
-	h3fs.radius = 0.5f * sqrtf((high[0] - low[0]) * (high[0] - low[0]) + (high[1] - low[1]) * (high[1] - low[1]));
-	if (h3fs.radius < 8.0f)
-		h3fs.radius = 8.0f;
-	/* (high over the highest starting place: a level's cliffs and towers stand well above where its players start) */
-	h3fs.height = high[2] + (0.8f * h3fs.radius > 22.0f ? 0.8f * h3fs.radius : 22.0f);
-	h3fs.reach = 1.0f;
-	h3fs.lift = 0.0f;
-	platform_log("h3 front: the background %s: %ld starting places, middle %.1f %.1f %.1f, the camera %.1f out and at %.1f",
-		h3fs.level, count, h3fs.middle.x, h3fs.middle.y, h3fs.middle.z, 0.85f * h3fs.radius, h3fs.height);
+	h3_cache_close(cache);
+	if (h3fs.shot_count < 3)
+	{
+		h3fs.shot_count = 0;
+		return FALSE;
+	}
+	platform_log("h3 front: the background %s: %d shots from its %ld cutscene camera points", h3fs.level, (int)h3fs.shot_count, count);
 	return TRUE;
 }
 
-/* (each frame the front end is up over the background level) the camera placed on its path */
+/* shots chosen by sampling around the players' starting places */
+static void h3fs_shots_sampled(void)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct tag_block *players = scenario ? &scenario->players : NULL;
+	long count = players ? players->count : 0, n, k;
+	struct
+	{
+		struct h3fs_shot shot;
+		float score, azimuth;
+		boolean taken;
+	} candidates[H3FS_CANDIDATES];
+	short candidate_count = 0, s;
+	float spread = 0.0f;
+	real_point3d middle = { 0.0f, 0.0f, 0.0f };
+
+	if (count <= 0)
+		return;
+	for (k = 0; k < count; k++)
+	{
+		struct player_starting_location const *at = TAG_BLOCK_GET_ELEMENT(players, k, struct player_starting_location);
+
+		middle.x += at->position.x / (float)count, middle.y += at->position.y / (float)count, middle.z += at->position.z / (float)count;
+	}
+	for (k = 0; k < count; k++)
+	{
+		struct player_starting_location const *at = TAG_BLOCK_GET_ELEMENT(players, k, struct player_starting_location);
+		float dx = at->position.x - middle.x, dy = at->position.y - middle.y, d = sqrtf(dx * dx + dy * dy);
+
+		if (d > spread)
+			spread = d;
+	}
+	for (n = 0; n < H3FS_CANDIDATES * 4 && candidate_count < H3FS_CANDIDATES; n++)
+	{
+		struct player_starting_location const *target = TAG_BLOCK_GET_ELEMENT(players, (long)(h3fs_next() % (unsigned long)count),
+			struct player_starting_location);
+		float azimuth = 6.2831853f * h3fs_unit(), elevation = (6.0f + (h3fs.relaxed ? 30.0f : 16.0f) * h3fs_unit()) * 0.01745329f;
+		float distance = 30.0f + (spread > 30.0f ? (spread < 100.0f ? spread : 100.0f) - 30.0f : 0.0f) * h3fs_unit();
+		float depth = 0.0f;
+		short near_hits = 0;
+		real_point3d camera, look;
+		float openness, score;
+		long seen = 0;
+
+		look.x = target->position.x, look.y = target->position.y, look.z = target->position.z + 1.5f;
+		camera.x = look.x + distance * cosf(elevation) * cosf(azimuth);
+		camera.y = look.y + distance * cosf(elevation) * sinf(azimuth);
+		camera.z = look.z + distance * sinf(elevation);
+		if ((openness = h3fs_openness(&camera)) < (h3fs.relaxed ? 0.6f * H3FS_CLEARANCE : H3FS_CLEARANCE) || !h3fs_sees(&camera, &look))
+			continue;
+		/* (what the frame holds: nine lines across the view out to 200 units - a view filled by something nearer than
+		half the way to its target, a cliff face or a wall, is not one; a deep view scores) */
+		{
+			float fi = look.x - camera.x, fj = look.y - camera.y, fk = look.z - camera.z;
+			float yaw = atan2f(fj, fi), pitch = atan2f(fk, sqrtf(fi * fi + fj * fj));
+			short a, b;
+
+			for (a = -1; a <= 1; a++)
+				for (b = -1; b <= 1; b++)
+				{
+					float y2 = yaw + 0.42f * (float)a, p2 = pitch + 0.2f * (float)b;
+					float t = h3fs_ray(&camera, 200.0f * cosf(p2) * cosf(y2), 200.0f * cosf(p2) * sinf(y2), 200.0f * sinf(p2));
+
+					depth += t / 9.0f;
+					near_hits += 200.0f * t < 0.5f * distance;
+				}
+		}
+		if (near_hits > (h3fs.relaxed ? 3 : 1))
+			continue;
+		/* (the other starting places it sees in front of it: the level's play space in frame) */
+		for (k = 0; k < count && k < 24; k++)
+		{
+			struct player_starting_location const *other = TAG_BLOCK_GET_ELEMENT(players, (k * count) / (count < 24 ? count : 24),
+				struct player_starting_location);
+			real_point3d o;
+			float fi = look.x - camera.x, fj = look.y - camera.y, oi, oj;
+
+			o.x = other->position.x, o.y = other->position.y, o.z = other->position.z + 1.5f;
+			oi = o.x - camera.x, oj = o.y - camera.y;
+			if (fi * oi + fj * oj > 0.6f * sqrtf((fi * fi + fj * fj) * (oi * oi + oj * oj)) && h3fs_sees(&camera, &o))
+				seen++;
+		}
+		score = 0.5f * openness + 2.0f * (float)seen + 20.0f * depth - fabsf(elevation - 0.22f) * 10.0f;
+		{
+			struct h3fs_shot *shot = &candidates[candidate_count].shot;
+			/* (the dolly: across the view, a sixth of the distance, and a little nearer at its end) */
+			float side_i = -sinf(azimuth), side_j = cosf(azimuth), slide = distance / 6.0f;
+
+			shot->start.x = camera.x - 0.5f * slide * side_i, shot->start.y = camera.y - 0.5f * slide * side_j, shot->start.z = camera.z;
+			shot->end.x = camera.x + 0.5f * slide * side_i - 0.05f * (camera.x - look.x);
+			shot->end.y = camera.y + 0.5f * slide * side_j - 0.05f * (camera.y - look.y);
+			shot->end.z = camera.z - 0.05f * (camera.z - look.z);
+			/* (the target a little right of the frame's middle - the menu's rows are at the left -: the view turned 12
+			degrees to its left) */
+			float lean = 0.21f * distance;
+
+			shot->look_start = look;
+			shot->look_start.x -= lean * side_i, shot->look_start.y -= lean * side_j;
+			shot->look_end = shot->look_start;
+			shot->look_end.x += 0.15f * slide * side_i, shot->look_end.y += 0.15f * slide * side_j;
+		}
+		candidates[candidate_count].score = score;
+		candidates[candidate_count].azimuth = azimuth;
+		candidates[candidate_count].taken = FALSE;
+		candidate_count++;
+	}
+	/* (the best, each from a side of its own - 50 degrees apart at least - whose whole path passes) */
+	for (s = h3fs.shot_count; s < H3FS_SHOTS; s++)
+	{
+		short best = NONE, c, t;
+
+		for (c = 0; c < candidate_count; c++)
+		{
+			boolean apart = TRUE;
+
+			if (candidates[c].taken || (best != NONE && candidates[c].score <= candidates[best].score))
+				continue;
+			for (t = 0; t < candidate_count && apart; t++)
+			{
+				float d = fabsf(candidates[t].azimuth - candidates[c].azimuth);
+
+				if (d > 3.14159265f)
+					d = 6.2831853f - d;
+				apart = !(candidates[t].taken && candidates[t].score > -1e29f && d < 0.87f);
+			}
+			if (apart)
+				best = c;
+		}
+		if (best == NONE)
+			break;
+		candidates[best].taken = TRUE;
+		if (h3fs_shot_ok(&candidates[best].shot))
+			h3fs.shots[h3fs.shot_count++] = candidates[best].shot;
+		else
+		{
+			candidates[best].score = -1e30f;
+			s--;
+		}
+	}
+	platform_log("h3 front: the background %s: %d shots chosen from %d open places about its %ld starting places", h3fs.level,
+		(int)h3fs.shot_count, (int)candidate_count, count);
+}
+
+static void h3fs_shots_make(void)
+{
+	char const *name = h3fs.level;
+
+	/* (the same shots each time: the sampling's numbers from the level's name) */
+	for (h3fs.random = 2166136261UL; *name; name++)
+		h3fs.random = (h3fs.random ^ (unsigned char)*name) * 16777619UL;
+	h3fs.relaxed = FALSE;
+	h3fs.from_points = h3fs_shots_from_points();
+	if (!h3fs.from_points)
+	{
+		h3fs.shot_count = 0;
+		h3fs_shots_sampled();
+		/* (fewer than three: the looser sampling's added - no roof check, 2.4 units' room, up to 36 degrees up) */
+		if (h3fs.shot_count < 3)
+		{
+			h3fs.relaxed = TRUE;
+			h3fs_shots_sampled();
+			h3fs.relaxed = FALSE;
+		}
+	}
+	h3fs.shot = 0;
+}
+
+/* (h3_front_screens.inc) the black over the scene now, 0 to 1 */
+static float h3fs_fade_now(void)
+{
+	return h3fs.fade;
+}
+
+/* (each frame the front end is up over the background level) the camera on its shot */
 static void h3fs_camera_update(unsigned long now)
 {
-	real_point3d position;
+	struct h3fs_shot const *shot;
+	real_point3d position, look;
 	real_vector3d forward, up, side;
-	float angle, length;
+	float t, eased, length, room;
+	unsigned long into;
+	boolean still = h3fs_background() == 1;
 
 	if (h3fs.scenario != global_scenario_index || h3fs.generation != (long)halo_map_generation)
 	{
 		h3fs.scenario = global_scenario_index;
 		h3fs.generation = (long)halo_map_generation;
-		h3fs.path_known = h3fs_path_read();
-		h3fs.since = now;
+		h3fs_shots_make();
+		h3fs.shot_at = now;
 	}
-	if (!h3fs.path_known)
-		return;
-	angle = h3fs_background() == 1 ? 0.0f : 6.2831853f * (float)((now - h3fs.since) % H3FS_TURN_MS) / (float)H3FS_TURN_MS;
-	position.x = h3fs.middle.x + 0.85f * h3fs.radius * cosf(angle);
-	position.y = h3fs.middle.y + 0.85f * h3fs.radius * sinf(angle);
-	position.z = h3fs.height + h3fs.lift;
-	/* (the camera never inside the level: where the level line out to it - from over the middle at the camera's own
-	height - meets the level or an object standing in it - a tower, a cliff -, the camera comes in to just short of it, at
-	once, and back out slowly as the way clears. Tested at its height, not from the middle below: a valley's own slopes
-	would pull it down to the ground) */
+	if (h3fs.shot_count <= 0)
 	{
-		struct collision_result hit;
-		real_point3d from;
-		real_vector3d out;
-		float wanted = 1.0f, ease = h3fs_background() == 1 ? 1.0f : 0.03f;
-
-		from.x = h3fs.middle.x, from.y = h3fs.middle.y, from.z = position.z;
-		out.i = position.x - from.x, out.j = position.y - from.y, out.k = position.z - from.z;
-		if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_back_facing_surfaces_bit) |
-			FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | _collision_test_objects_sight_blocking_flags,
-			&from, &out, NONE, &hit))
-		{
-			float length = sqrtf(out.i * out.i + out.j * out.j + out.k * out.k);
-
-			wanted = hit.t - (length > 0.0f ? 3.0f / length : 0.0f);
-			if (wanted < 0.25f)
-				wanted = 0.25f;
-		}
-		/* (in at once - never through a wall -, back out slowly) */
-		if (wanted < h3fs.reach)
-			h3fs.reach = wanted;
-		else
-			h3fs.reach += ease * (wanted - h3fs.reach);
-		position.x = from.x + h3fs.reach * out.i;
-		position.y = from.y + h3fs.reach * out.j;
-		position.z = from.z + h3fs.reach * out.k;
-		/* (the view to the middle: blocked in its nearer two thirds, the camera rises; clear, it comes down) */
-		{
-			real_point3d to;
-			real_vector3d view;
-			boolean blocked;
-
-			to.x = h3fs.middle.x, to.y = h3fs.middle.y, to.z = h3fs.middle.z + 3.0f;
-			view.i = to.x - position.x, view.j = to.y - position.y, view.k = to.z - position.z;
-			blocked = collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_back_facing_surfaces_bit) |
-				FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | _collision_test_objects_sight_blocking_flags,
-				&position, &view, NONE, &hit) && hit.t < 0.66f;
-			if (blocked && h3fs.lift < 0.8f * h3fs.radius)
-				h3fs.lift += (h3fs_background() == 1 ? 0.05f : 0.004f) * h3fs.radius;
-			else if (!blocked && h3fs.lift > 0.0f)
-				h3fs.lift -= 0.001f * h3fs.radius;
-			if (h3fs.lift < 0.0f)
-				h3fs.lift = 0.0f;
-		}
+		h3fs.fade = 0.0f;
+		return;
 	}
-	forward.i = h3fs.middle.x - position.x;
-	forward.j = h3fs.middle.y - position.y;
-	forward.k = h3fs.middle.z - position.z;
+	into = now - h3fs.shot_at;
+	if (!still && into >= H3FS_SHOT_MS)
+	{
+		h3fs.shot = (short)((h3fs.shot + 1) % h3fs.shot_count);
+		h3fs.shot_at = now;
+		into = 0;
+	}
+	shot = &h3fs.shots[h3fs.shot];
+	t = still ? 0.5f : (float)into / (float)H3FS_SHOT_MS;
+	/* (eased in and out: a smoother step) */
+	eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+	position.x = shot->start.x + eased * (shot->end.x - shot->start.x);
+	position.y = shot->start.y + eased * (shot->end.y - shot->start.y);
+	position.z = shot->start.z + eased * (shot->end.z - shot->start.z);
+	look.x = shot->look_start.x + eased * (shot->look_end.x - shot->look_start.x);
+	look.y = shot->look_start.y + eased * (shot->look_end.y - shot->look_start.y);
+	look.z = shot->look_start.z + eased * (shot->look_end.z - shot->look_start.z);
+	/* (the fades: from black as a shot begins, to black as it ends) */
+	h3fs.fade = still ? 0.0f : into < H3FS_FADE_MS ? 1.0f - (float)into / (float)H3FS_FADE_MS :
+		into > H3FS_SHOT_MS - H3FS_FADE_MS ? (float)(into - (H3FS_SHOT_MS - H3FS_FADE_MS)) / (float)H3FS_FADE_MS : 0.0f;
+	/* (a camera come too near the level - a moving object, a door - cuts to the next shot, under black) */
+	h3fs.relaxed = TRUE;
+	room = h3fs_openness(&position);
+	h3fs.relaxed = FALSE;
+	if (!still && room < H3FS_SAFETY && into > H3FS_FADE_MS && into < H3FS_SHOT_MS - H3FS_FADE_MS)
+	{
+		h3fs.shot_at = now - (H3FS_SHOT_MS - H3FS_FADE_MS);
+		platform_log("h3 front: the background's shot %d came near the level: the next", (int)h3fs.shot);
+	}
+	forward.i = look.x - position.x, forward.j = look.y - position.y, forward.k = look.z - position.z;
 	length = sqrtf(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
 	if (length <= 0.0f)
 		return;
 	forward.i /= length, forward.j /= length, forward.k /= length;
-	/* (up: square to forward, in its vertical plane) */
 	side.i = forward.j, side.j = -forward.i, side.k = 0.0f;
 	up.i = side.j * forward.k - side.k * forward.j;
 	up.j = side.k * forward.i - side.i * forward.k;
@@ -310,10 +570,5 @@ static void h3fs_camera_update(unsigned long now)
 	if (up.k < 0.0f)
 		up.i = -up.i, up.j = -up.j, up.k = -up.k;
 	director_script_camera(TRUE);
-	scripted_camera_set_camera_point_absolute(&position, &forward, &up, 70.0f * 0.01745329f, 0);
-	if (!h3fs.logged)
-	{
-		h3fs.logged = TRUE;
-		platform_log("h3 front: the background's camera at %.1f %.1f %.1f", position.x, position.y, position.z);
-	}
+	scripted_camera_set_camera_point_absolute(&position, &forward, &up, 60.0f * 0.01745329f, 0);
 }

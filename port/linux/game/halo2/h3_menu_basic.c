@@ -417,6 +417,7 @@ static short front_row_count(void);
 static short front_main_rows(short *rows);
 static int front_draw(boolean scene);
 static void h3fs_camera_update(unsigned long now);
+static float h3fs_fade_now(void);
 static void h3fs_remember_played(void);
 static boolean front_quit_asked(void);
 static void front_quit_answer(boolean quit);
