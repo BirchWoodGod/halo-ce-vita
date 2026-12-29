@@ -120,6 +120,34 @@ def constants(tree):
     return values
 
 
+# (the releases a sync must hold: 0.9.3a's fixes - a profile's saves kept apart, each game its own - are on a release
+# branch, and main took them back only later)
+RELEASED = ("v0.9.3a",)
+
+
+def released_contained(engine, against_ref, label):
+    """(c) whether against_ref, and the engine, hold every tag of RELEASED (fetched from Chupathingy when missing)"""
+    every = True
+    for tag in RELEASED:
+        local = f"refs/remotes/vita-sync-check/{tag}"
+        have = subprocess.run(["git", "-C", engine, "rev-parse", "--verify", "--quiet", f"{local}^{{commit}}"],
+                              capture_output=True, text=True)
+        if have.returncode:
+            subprocess.run(["git", "-C", engine, "fetch", "--quiet", "--no-tags", MAIN_URL, f"+refs/tags/{tag}:{local}"],
+                           capture_output=True, text=True)
+        def holds(ref):
+            return subprocess.run(["git", "-C", engine, "merge-base", "--is-ancestor", local, ref],
+                                  capture_output=True).returncode == 0
+        in_against, in_engine = holds(against_ref), holds("HEAD")
+        if not in_against:
+            every = False
+            print(f"(c) {tag} NOT CONTAINED in {label}: merge the {tag} tag too")
+        else:
+            print(f"(c) {tag} contained in {label}")
+        print(f"    the engine {'holds' if in_engine else 'does not hold'} {tag}")
+    return every
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--engine", default=os.path.join(ROOT, "chupathingyce"), help="the Vita's engine (the submodule)")
@@ -164,6 +192,7 @@ def main():
         behind = count.stdout.strip() if count.returncode == 0 else None
     if behind is not None:
         print(f"(a) the engine is {behind} commits behind {label}")
+    released_missing = against_ref is not None and not released_contained(args.engine, against_ref, label)
     mine, theirs = constants(engine), constants(against)
     missing = [name for name, value in mine.items() if value is None]
     differ = [(name, mine[name], theirs.get(name)) for name in mine if mine[name] != theirs.get(name)]
@@ -175,6 +204,8 @@ def main():
     print(f"(b) {'MATCH' if not differ else 'MISMATCH'}: the made files' numbers, the engine against {label}")
     for name, here, there in differ:
         print(f"    MISMATCH {name}: the engine {here}, {label} {there}")
+    if released_missing and args.against:
+        return 1
     return 1 if differ else 0
 
 
