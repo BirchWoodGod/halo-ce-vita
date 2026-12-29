@@ -56,6 +56,8 @@ struct pad_step
 {
 	/* whose it is: 0 the first player's (the Vita's) */
 	int player;
+	/* pressed on the simulated paired controller (HALO_PAD_PAIRED) */
+	int paired;
 	unsigned int buttons;
 	/* the touch zones (a bit each) */
 	unsigned int touch;
@@ -84,6 +86,9 @@ static void pad_step_add_key(struct pad_step *step, const char *name)
 		{ "v", SCE_CTRL_TRIANGLE }, { "up", SCE_CTRL_UP }, { "down", SCE_CTRL_DOWN },
 		{ "left", SCE_CTRL_LEFT }, { "right", SCE_CTRL_RIGHT }, { "start", SCE_CTRL_START },
 		{ "select", SCE_CTRL_SELECT }, { "l", SCE_CTRL_LTRIGGER }, { "r", SCE_CTRL_RTRIGGER },
+		/* (a paired controller's own: its triggers are the Vita's L and R bits there) */
+		{ "l1", SCE_CTRL_L1 }, { "r1", SCE_CTRL_R1 }, { "l2", SCE_CTRL_LTRIGGER }, { "r2", SCE_CTRL_RTRIGGER },
+		{ "l3", SCE_CTRL_L3 }, { "r3", SCE_CTRL_R3 },
 	};
 	int index;
 
@@ -169,6 +174,11 @@ static void pad_script_poll(unsigned long long now)
 		}
 		if (*token >= '2' && *token <= '4')
 			step->player = *token++ - '1';
+		else if (*token == 'p')
+		{
+			step->paired = 1;
+			token++;
+		}
 		for (key = strtok_r(token, "+", &key_end); key; key = strtok_r(NULL, "+", &key_end))
 			pad_step_add_key(step, key);
 	}
@@ -183,6 +193,9 @@ static float pad_script_gyro[3];
 
 /* the other players' pads, as the script has them */
 static struct vita_host_pad pad_script_players[4];
+/* (debug) HALO_PAD_PAIRED=1: a controller paired on port 1, which answers what the script's steps that begin
+with p press on it (pl1, pr2+x, pw: its buttons by a DualShock's names, its sticks as the Vita's) */
+static struct vita_host_pad pad_script_paired;
 
 /* (debug) the Halo 2/3 probes' held pad ("gp hold", "@aim pad": test_input_hold_pad in vita_halo2.c): the
 sticks (-1 to 1, up positive) and the buttons held for that many reads of the first player's pad - buttons 1 the
@@ -235,6 +248,8 @@ static void pad_script_apply(struct vita_host_pad *pad, unsigned long long now)
 		pad_script_players[player].lx = pad_script_players[player].ly = 128;
 		pad_script_players[player].rx = pad_script_players[player].ry = 128;
 	}
+	memset(&pad_script_paired, 0, sizeof(pad_script_paired));
+	pad_script_paired.lx = pad_script_paired.ly = pad_script_paired.rx = pad_script_paired.ry = 128;
 	pad_script_touch = 0;
 	pad_script_gyro_set = 0;
 	while (pad_step_index < pad_step_count)
@@ -246,6 +261,8 @@ static void pad_script_apply(struct vita_host_pad *pad, unsigned long long now)
 		{
 			if (step->player)
 				pad = &pad_script_players[step->player];
+			else if (step->paired)
+				pad = &pad_script_paired;
 			pad->buttons |= step->buttons;
 			pad_script_touch = step->touch;
 			pad_script_gyro_set = step->gyro_set;
@@ -614,6 +631,32 @@ static void ctrl_sample_latched(struct vita_ctrl_sample *sample, const SceCtrlDa
 		ctrl_newest[slot] = data[newest].timeStamp;
 }
 
+/* (debug) HALO_PAD_REST=lx,ly,rx,ry: the Vita's own sticks as worn ones give them, resting at these values in
+place of 128 (an emulator's rest in the middle): each value moved by as much, held at the ends */
+static void ctrl_test_rest(struct vita_ctrl_sample *sample)
+{
+	static int read, shift[4];
+	unsigned char *axes[4] = { &sample->lx, &sample->ly, &sample->rx, &sample->ry };
+	int index;
+
+	if (!read)
+	{
+		const char *text = getenv("HALO_PAD_REST");
+		int rest[4] = { 128, 128, 128, 128 };
+
+		read = 1;
+		if (text && sscanf(text, "%d,%d,%d,%d", &rest[0], &rest[1], &rest[2], &rest[3]) >= 1)
+			for (index = 0; index < 4; index++)
+				shift[index] = rest[index] - 128;
+	}
+	for (index = 0; index < 4; index++)
+	{
+		int value = *axes[index] + shift[index];
+
+		*axes[index] = (unsigned char)(value < 0 ? 0 : value > 255 ? 255 : value);
+	}
+}
+
 static int ctrl_read_vita(struct vita_ctrl_sample *sample)
 {
 	SceCtrlData data[CTRL_SAMPLES];
@@ -627,13 +670,33 @@ static int ctrl_read_vita(struct vita_ctrl_sample *sample)
 		ctrl_sample_latched(sample, data, result > CTRL_SAMPLES ? CTRL_SAMPLES : result, 0);
 	else
 		ctrl_sample_from(sample, &data[0]);
+	ctrl_test_rest(sample);
 	return result;
+}
+
+static int ctrl_test_paired(void)
+{
+	static int paired = -1;
+
+	if (paired < 0)
+		paired = getenv("HALO_PAD_PAIRED") && atoi(getenv("HALO_PAD_PAIRED"));
+	return paired;
 }
 
 static int ctrl_read_port(int port, struct vita_ctrl_sample *sample)
 {
 	SceCtrlData data[CTRL_SAMPLES];
 	int result, index;
+
+	if (port == 1 && ctrl_test_paired())
+	{
+		sample->buttons = pad_script_paired.buttons;
+		sample->lx = pad_script_paired.lx ? pad_script_paired.lx : 128;
+		sample->ly = pad_script_paired.ly ? pad_script_paired.ly : 128;
+		sample->rx = pad_script_paired.rx ? pad_script_paired.rx : 128;
+		sample->ry = pad_script_paired.ry ? pad_script_paired.ry : 128;
+		return 1;
+	}
 
 	memset(data, 0, sizeof(data));
 	for (index = 0; index < CTRL_SAMPLES; index++)
@@ -655,6 +718,11 @@ static int ctrl_port_types(unsigned char types[VITA_CTRL_PORTS])
 	result = sceCtrlGetControllerPortInfo(&info);
 	for (port = 0; port < VITA_CTRL_PORTS; port++)
 		types[port] = info.port[port];
+	if (ctrl_test_paired())
+	{
+		types[1] = SCE_CTRL_TYPE_DS4;
+		return 0;
+	}
 	return result;
 }
 
@@ -714,6 +782,10 @@ static void ctrl_players_read(void)
 		return;
 	settings_read = 1;
 	settings_seen = halo_settings_generation;
+	/* (the settings' Stick centre: each stick from where it rests, unless off) */
+	ctrl_ports.rest_on = strcmp(config_string("input.stick_centre"), "off") != 0;
+	/* ((debug) HALO_PAD_TV=1: as a PS TV) */
+	ctrl_ports.tv = sceKernelGetModel() == SCE_KERNEL_MODEL_VITATV || (getenv("HALO_PAD_TV") && atoi(getenv("HALO_PAD_TV")));
 	if (strcmp(config_string("input.paired_controllers"), "own"))
 		ctrl_ports.own_first = 0;
 	else
@@ -731,6 +803,8 @@ int vita_host_player_pad_read(int player, struct vita_host_pad *pad)
 		script_players = getenv("HALO_PAD_PLAYERS") ? atoi(getenv("HALO_PAD_PLAYERS")) : 0;
 	memset(pad, 0, sizeof(*pad));
 	pad->buttons = sample.buttons;
+	pad->full = sample.full;
+	pad->paired = sample.paired;
 	pad->lx = sample.lx;
 	pad->ly = sample.ly;
 	pad->rx = sample.rx;
@@ -778,14 +852,22 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 	ctrl_players_read();
 	vita_ctrl_ports_read(&ctrl_ports, &ctrl_layer, now, &data);
 	pad->buttons = data.buttons;
+	pad->full = data.full;
+	pad->paired = data.paired;
 	pad->lx = data.lx;
 	pad->ly = data.ly;
 	pad->rx = data.rx;
 	pad->ry = data.ry;
 
 	pad_script_poll(now);
-	pad_script_apply(pad, now);
-	test_hold_apply(pad);
+	{
+		unsigned long before = pad->buttons;
+
+		pad_script_apply(pad, now);
+		test_hold_apply(pad);
+		/* (what a test presses on the Vita's own buttons) */
+		pad->full |= pad->buttons & ~before;
+	}
 	pad->touch = touch_read(now, &touches_started);
 	gyro_read(now, pad->gyro);
 	/* (a finger coming down is input too; one left resting on the rear

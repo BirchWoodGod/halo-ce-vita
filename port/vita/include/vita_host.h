@@ -190,6 +190,9 @@ unsigned long vita_movie_detect_pitch(const unsigned char *luma, unsigned long r
 #define VITA_BUTTON_LEFT 0x00000080UL
 #define VITA_BUTTON_L 0x00000100UL
 #define VITA_BUTTON_R 0x00000200UL
+/* (a paired DualShock's bumpers, where they are kept apart from its triggers, which are L and R: vita_ctrl_ports.h) */
+#define VITA_BUTTON_L1 0x00000400UL
+#define VITA_BUTTON_R1 0x00000800UL
 #define VITA_BUTTON_TRIANGLE 0x00001000UL
 #define VITA_BUTTON_CIRCLE 0x00002000UL
 #define VITA_BUTTON_CROSS 0x00004000UL
@@ -199,6 +202,10 @@ struct vita_host_pad
 {
 	unsigned long buttons;
 	unsigned char lx, ly, rx, ry;
+	/* the buttons with a paired controller's bumpers kept apart (VITA_BUTTON_L1 and R1; `buttons` has them as L
+	and R), and whether a paired controller is the one being played (vita_ctrl_ports.h) */
+	unsigned long full;
+	int paired;
 	/* the touch zones held (a bit per VITA_ZONE_*, vita_controls.h) */
 	unsigned long touch;
 	/* the angles the Vita turned since the last read (radians about its x,

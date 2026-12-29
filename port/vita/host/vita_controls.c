@@ -102,6 +102,70 @@ static const unsigned long button_bits[VITA_BUTTON_CHOICES] = {
 	VITA_BUTTON_UP, VITA_BUTTON_DOWN, VITA_BUTTON_LEFT, VITA_BUTTON_RIGHT, VITA_BUTTON_SELECT, 0,
 };
 
+/* ---------- each game's buttons (vita_controls.h) */
+
+/* the settings of a game's actions, in VITA_XBOX_*'s order (the action each
+is in Halo's default layout) */
+#define ACTION_VARIABLES(section, light) \
+	{ NULL, section ".jump", section ".melee", section ".action", section ".switch_weapon", section ".switch_grenade", \
+		section "." light, section ".grenade", section ".fire", section ".crouch", section ".zoom", \
+		section ".scoreboard" }
+
+static const char *const action_variables[3][VITA_XBOX_COUNT] = {
+	ACTION_VARIABLES("vita_buttons_halo", "flashlight"),
+	ACTION_VARIABLES("vita_buttons_halo2", "flashlight"),
+	ACTION_VARIABLES("vita_buttons_halo3", "equipment"),
+};
+
+static int game_row(int game)
+{
+	return game == VITA_GAME_HALO2 ? 1 : game == VITA_GAME_HALO3 ? 2 : 0;
+}
+
+const char *vita_preset_variable(int game)
+{
+	return game == VITA_GAME_HALO2 ? "vita_buttons_halo2.preset" : game == VITA_GAME_HALO3 ?
+		"vita_buttons_halo3.preset" : NULL;
+}
+
+const char *vita_action_variable(int game, int xbox_button)
+{
+	return xbox_button > VITA_XBOX_OFF && xbox_button < VITA_XBOX_COUNT ?
+		action_variables[game_row(game)][xbox_button] : NULL;
+}
+
+int vita_preset_named(const char *value)
+{
+	static const char *const values[VITA_PRESET_COUNT] = { VITA_PRESET_VALUES };
+	int preset;
+
+	for (preset = 0; value && preset < VITA_PRESET_COUNT; preset++)
+		if (strcmp(value, values[preset]) == 0)
+			return preset;
+	return VITA_PRESET_VITA;
+}
+
+unsigned long vita_preset_button(int preset, int xbox_button)
+{
+	if (xbox_button <= VITA_XBOX_OFF || xbox_button >= VITA_XBOX_COUNT)
+		return 0;
+	/* (Jumper: jump and the grenade change places) */
+	if (preset == VITA_PRESET_JUMPER && xbox_button == VITA_XBOX_A)
+		return VITA_BUTTON_L;
+	if (preset == VITA_PRESET_JUMPER && xbox_button == VITA_XBOX_LEFT_TRIGGER)
+		return VITA_BUTTON_CROSS;
+	return vita_xbox_defaults[xbox_button];
+}
+
+int vita_preset_zone(int preset, int zone)
+{
+	if (preset == VITA_PRESET_REAR_TOUCH && zone == VITA_ZONE_REAR_LEFT)
+		return VITA_XBOX_LEFT_STICK;
+	if (preset == VITA_PRESET_REAR_TOUCH && zone == VITA_ZONE_REAR_RIGHT)
+		return VITA_XBOX_RIGHT_STICK;
+	return VITA_XBOX_OFF;
+}
+
 int vita_touch_zone_at(int panel, int x, int y)
 {
 	int zone;
@@ -232,19 +296,116 @@ const char *vita_xbox_button_name(int xbox_button)
 	return "None";
 }
 
+/* the settings' Crouch: Toggle unless input.crouch_toggle (HALO_CROUCH_TOGGLE) says Hold */
+static int crouch_toggle_setting(void)
+{
+	return config_boolean("input.crouch_toggle");
+}
+
 void vita_controls_config_load(struct vita_controls_config *config)
 {
-	const char *toggle = getenv("HALO_CROUCH_TOGGLE");
-	int index;
+	vita_controls_config_load_game(config, VITA_GAME_HALO, NULL);
+}
 
-	for (index = 0; index < VITA_ZONE_COUNT; index++)
-		config->zone_xbox[index] = vita_xbox_named(config_string(vita_touch_variables[index]));
-	for (index = 0; index < VITA_XBOX_COUNT; index++)
-		config->xbox_button[index] = vita_xbox_variables[index] ?
-			vita_button_named(getenv(vita_xbox_variables[index]), vita_xbox_defaults[index]) :
-			vita_xbox_defaults[index];
-	/* (on unless set to 0, as vita_pad.c read it) */
-	config->crouch_toggle = toggle ? atoi(toggle) != 0 : 1;
+void vita_controls_config_load_game(struct vita_controls_config *config, int game, const unsigned char *layout)
+{
+	/* the game's control (a layout table's entry) each row is in Halo's default layout: jump, melee, action,
+	switch weapon, switch grenade, flashlight, grenade, fire, crouch, zoom, back */
+	static const int row_control[VITA_XBOX_COUNT] = { -1, 0, 4, 2, 3, 1, 5, 6, 7, 10, 11, 9 };
+	/* the Xbox button (a VITA_XBOX_*) of the game's numbering: the analog eight, the D-pad's four and Start
+	(none here), Back, the sticks' clicks */
+	static const int xbox_of_game_button[16] = {
+		VITA_XBOX_A, VITA_XBOX_B, VITA_XBOX_X, VITA_XBOX_Y, VITA_XBOX_BLACK, VITA_XBOX_WHITE, VITA_XBOX_LEFT_TRIGGER,
+		VITA_XBOX_RIGHT_TRIGGER, VITA_XBOX_OFF, VITA_XBOX_OFF, VITA_XBOX_OFF, VITA_XBOX_OFF, VITA_XBOX_OFF,
+		VITA_XBOX_BACK, VITA_XBOX_LEFT_STICK, VITA_XBOX_RIGHT_STICK,
+	};
+	int own = game == VITA_GAME_HALO2 || game == VITA_GAME_HALO3;
+	int preset = own ? vita_preset_named(config_string(vita_preset_variable(game))) : VITA_PRESET_VITA;
+	int target[VITA_XBOX_COUNT];
+	int row, zone;
+
+	/* the Xbox button each row presses: itself in Halo, the game's layout's for the row's action in the others */
+	for (row = 0; row < VITA_XBOX_COUNT; row++)
+	{
+		int button = own && layout && row_control[row] >= 0 ? layout[row_control[row]] : -1;
+
+		target[row] = button >= 0 && button < 16 && xbox_of_game_button[button] != VITA_XBOX_OFF ?
+			xbox_of_game_button[button] : row;
+	}
+	memset(config, 0, sizeof(*config));
+	for (row = VITA_XBOX_A; row < VITA_XBOX_COUNT; row++)
+	{
+		unsigned long button = own ? vita_preset_button(preset, row) : vita_xbox_defaults[row];
+
+		/* (the row's setting: a button's name, "default" for the above; Halo's, an env.txt's older variable over it) */
+		button = vita_button_named(config_string(vita_action_variable(game, row)), button);
+		if (!own)
+			button = vita_button_named(getenv(vita_xbox_variables[row]), button);
+		config->xbox_button[target[row]] = button;
+	}
+	for (zone = 0; zone < VITA_ZONE_COUNT; zone++)
+	{
+		int row_of_zone = vita_xbox_named(config_string(vita_touch_variables[zone]));
+
+		if (row_of_zone == VITA_XBOX_OFF && own)
+			row_of_zone = vita_preset_zone(preset, zone);
+		config->zone_xbox[zone] = row_of_zone == VITA_XBOX_OFF ? VITA_XBOX_OFF : target[row_of_zone];
+	}
+	config->crouch_toggle = crouch_toggle_setting();
+	config->crouch_xbox = target[VITA_XBOX_LEFT_STICK];
+}
+
+/* the Xbox buttons held (held[VITA_XBOX_*]) as the controller's, crouch through the toggle */
+static void controls_output(const struct vita_controls_config *config, struct vita_controls_state *state, int *held,
+	struct vita_controls_output *output)
+{
+	int crouch = config->crouch_xbox > VITA_XBOX_OFF && config->crouch_xbox < VITA_XBOX_COUNT ? config->crouch_xbox :
+		VITA_XBOX_LEFT_STICK;
+	int xbox;
+
+	/* crouch is held on the Xbox; Toggle (the settings' Crouch) makes a
+	press crouch and the next one stand */
+	if (config->crouch_toggle)
+	{
+		if (held[crouch] && !state->crouch_was_down)
+			state->crouched = !state->crouched;
+		state->crouch_was_down = held[crouch];
+		held[crouch] = state->crouched;
+	}
+	else
+		state->crouch_was_down = held[crouch];
+	if (held[VITA_XBOX_LEFT_STICK]) output->digital |= VITA_PAD_LEFT_THUMB;
+	if (held[VITA_XBOX_RIGHT_STICK]) output->digital |= VITA_PAD_RIGHT_THUMB;
+	if (held[VITA_XBOX_BACK]) output->digital |= VITA_PAD_BACK;
+	/* (A to the right trigger: the analog buttons in order) */
+	for (xbox = VITA_XBOX_A; xbox <= VITA_XBOX_RIGHT_TRIGGER; xbox++)
+		output->analog[xbox - VITA_XBOX_A] = held[xbox] ? 255 : 0;
+}
+
+/* the menus' fixed layout: D-pad, A B X Y, the triggers (in a Halo 2 or Halo 3 game's own menus the bumpers
+too); the crouch toggle starts over standing */
+static void controls_menus(const struct vita_controls_config *config, struct vita_controls_state *state,
+	unsigned long buttons, int menus, struct vita_controls_output *output)
+{
+	state->crouched = 0;
+	state->crouch_was_down = (buttons & (config->xbox_button[config->crouch_xbox > VITA_XBOX_OFF &&
+		config->crouch_xbox < VITA_XBOX_COUNT ? config->crouch_xbox : VITA_XBOX_LEFT_STICK] | VITA_BUTTON_L3)) != 0;
+	if (buttons & VITA_BUTTON_SELECT) output->digital |= VITA_PAD_BACK;
+	if (buttons & VITA_BUTTON_UP) output->digital |= VITA_PAD_DPAD_UP;
+	if (buttons & VITA_BUTTON_DOWN) output->digital |= VITA_PAD_DPAD_DOWN;
+	if (buttons & VITA_BUTTON_LEFT) output->digital |= VITA_PAD_DPAD_LEFT;
+	if (buttons & VITA_BUTTON_RIGHT) output->digital |= VITA_PAD_DPAD_RIGHT;
+	output->analog[0] = (buttons & VITA_BUTTON_CROSS) ? 255 : 0;
+	output->analog[1] = (buttons & VITA_BUTTON_CIRCLE) ? 255 : 0;
+	output->analog[2] = (buttons & VITA_BUTTON_SQUARE) ? 255 : 0;
+	output->analog[3] = (buttons & VITA_BUTTON_TRIANGLE) ? 255 : 0;
+	output->analog[6] = (buttons & VITA_BUTTON_L) ? 255 : 0;
+	output->analog[7] = (buttons & VITA_BUTTON_R) ? 255 : 0;
+	if (menus == VITA_MAP_TITLE_MENUS)
+	{
+		output->analog[4] = (buttons & (VITA_BUTTON_R | VITA_BUTTON_R1)) ? 255 : 0;
+		output->analog[5] = (buttons & (VITA_BUTTON_L | VITA_BUTTON_L1)) ? 255 : 0;
+	}
 }
 
 void vita_controls_map(const struct vita_controls_config *config, struct vita_controls_state *state,
@@ -258,21 +419,7 @@ void vita_controls_map(const struct vita_controls_config *config, struct vita_co
 		output->digital |= VITA_PAD_START;
 	if (menus)
 	{
-		/* the menus' fixed layout: D-pad, A B X Y, the triggers; the
-		crouch toggle starts over standing */
-		state->crouched = 0;
-		state->crouch_was_down = (buttons & (config->xbox_button[VITA_XBOX_LEFT_STICK] | VITA_BUTTON_L3)) != 0;
-		if (buttons & VITA_BUTTON_SELECT) output->digital |= VITA_PAD_BACK;
-		if (buttons & VITA_BUTTON_UP) output->digital |= VITA_PAD_DPAD_UP;
-		if (buttons & VITA_BUTTON_DOWN) output->digital |= VITA_PAD_DPAD_DOWN;
-		if (buttons & VITA_BUTTON_LEFT) output->digital |= VITA_PAD_DPAD_LEFT;
-		if (buttons & VITA_BUTTON_RIGHT) output->digital |= VITA_PAD_DPAD_RIGHT;
-		output->analog[0] = (buttons & VITA_BUTTON_CROSS) ? 255 : 0;
-		output->analog[1] = (buttons & VITA_BUTTON_CIRCLE) ? 255 : 0;
-		output->analog[2] = (buttons & VITA_BUTTON_SQUARE) ? 255 : 0;
-		output->analog[3] = (buttons & VITA_BUTTON_TRIANGLE) ? 255 : 0;
-		output->analog[6] = (buttons & VITA_BUTTON_L) ? 255 : 0;
-		output->analog[7] = (buttons & VITA_BUTTON_R) ? 255 : 0;
+		controls_menus(config, state, buttons, menus, output);
 		return;
 	}
 	/* in play: each Xbox button held by its Vita button or by a zone set
@@ -289,23 +436,68 @@ void vita_controls_map(const struct vita_controls_config *config, struct vita_co
 		held[VITA_XBOX_LEFT_STICK] = 1;
 	if (buttons & VITA_BUTTON_R3)
 		held[VITA_XBOX_RIGHT_STICK] = 1;
-	/* the left stick's click is crouch, held, on the Xbox; Toggle (the
-	panel's Crouch) makes a press crouch and the next one stand */
-	if (config->crouch_toggle)
+	controls_output(config, state, held, output);
+}
+
+void vita_controls_map_pad(const struct vita_controls_config *config, struct vita_controls_state *state,
+	unsigned long buttons, int menus, struct vita_controls_output *output)
+{
+	int held[VITA_XBOX_COUNT];
+
+	memset(output, 0, sizeof(*output));
+	if (buttons & VITA_BUTTON_START)
+		output->digital |= VITA_PAD_START;
+	if (menus)
 	{
-		if (held[VITA_XBOX_LEFT_STICK] && !state->crouch_was_down)
-			state->crouched = !state->crouched;
-		if (state->crouched)
-			output->digital |= VITA_PAD_LEFT_THUMB;
+		controls_menus(config, state, buttons, menus, output);
+		return;
 	}
-	else if (held[VITA_XBOX_LEFT_STICK])
-		output->digital |= VITA_PAD_LEFT_THUMB;
-	state->crouch_was_down = held[VITA_XBOX_LEFT_STICK];
-	if (held[VITA_XBOX_RIGHT_STICK]) output->digital |= VITA_PAD_RIGHT_THUMB;
-	if (held[VITA_XBOX_BACK]) output->digital |= VITA_PAD_BACK;
-	/* (A to the right trigger: the analog buttons in order) */
-	for (xbox = VITA_XBOX_A; xbox <= VITA_XBOX_RIGHT_TRIGGER; xbox++)
-		output->analog[xbox - VITA_XBOX_A] = held[xbox] ? 255 : 0;
+	memset(held, 0, sizeof(held));
+	held[VITA_XBOX_A] = (buttons & VITA_BUTTON_CROSS) != 0;
+	held[VITA_XBOX_B] = (buttons & VITA_BUTTON_CIRCLE) != 0;
+	held[VITA_XBOX_X] = (buttons & VITA_BUTTON_SQUARE) != 0;
+	held[VITA_XBOX_Y] = (buttons & VITA_BUTTON_TRIANGLE) != 0;
+	held[VITA_XBOX_BLACK] = (buttons & VITA_BUTTON_R1) != 0;
+	held[VITA_XBOX_WHITE] = (buttons & VITA_BUTTON_L1) != 0;
+	held[VITA_XBOX_LEFT_TRIGGER] = (buttons & VITA_BUTTON_L) != 0;
+	held[VITA_XBOX_RIGHT_TRIGGER] = (buttons & VITA_BUTTON_R) != 0;
+	held[VITA_XBOX_LEFT_STICK] = (buttons & VITA_BUTTON_L3) != 0;
+	held[VITA_XBOX_RIGHT_STICK] = (buttons & VITA_BUTTON_R3) != 0;
+	held[VITA_XBOX_BACK] = (buttons & VITA_BUTTON_SELECT) != 0;
+	controls_output(config, state, held, output);
+}
+
+/* ---------- the sticks' dead zone (vita_controls.h) */
+
+int vita_dead_zone_named(const char *value, int *extra)
+{
+	int percent = value ? atoi(value) : 0;
+
+	*extra = 0;
+	if (value && strcmp(value, "small") == 0)
+		return VITA_DEAD_ZONE_SMALL;
+	if (value && strcmp(value, "medium") == 0)
+		return VITA_DEAD_ZONE_MEDIUM;
+	*extra = percent < 0 ? 0 : percent > 99 ? 99 : percent;
+	return VITA_DEAD_ZONE_XBOX;
+}
+
+int vita_dead_zone_axis(int value, int dead_zone, int game_range)
+{
+	static const int per_mille[VITA_DEAD_ZONE_COUNT] = { VITA_DEAD_ZONE_PER_MILLE };
+	int size = value < 0 ? -value : value, dead, result;
+
+	if (dead_zone < 0 || dead_zone >= VITA_DEAD_ZONE_COUNT || dead_zone == VITA_DEAD_ZONE_XBOX || game_range <= 0 ||
+		game_range >= 32767)
+		return value;
+	if (size > 32767)
+		size = 32767;
+	dead = 32767 * per_mille[dead_zone] / 1000;
+	if (size <= dead)
+		return 0;
+	/* (just past the game's own range at the dead zone's end, 32767 at the stick's) */
+	result = game_range + 1 + (int)((long long)(size - dead) * (32767 - game_range - 1) / (32767 - dead));
+	return value < 0 ? -result : result;
 }
 
 /* ---------- button icons */
