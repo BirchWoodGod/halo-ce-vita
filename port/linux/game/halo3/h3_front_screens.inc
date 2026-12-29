@@ -8,10 +8,11 @@ the custom games lobby and its options, the LAN and online lists, DIRECT IP,
 matchmaking, the profile and its look. What is ours here: the screens' flow
 - Halo 3's front end's: the main menu's CAMPAIGN, MATCHMAKING, CUSTOM GAMES,
 FORGE, THEATER and SETTINGS, and the lobbies they open - and how all of it
-is drawn: this engine's own look (ui_overlay_style.c, the Guide's and Setup's
-glass, rows and prompts) over a level of the player's files as the live
-background (h3_front_scene.inc). The words are ours; the names, descriptions,
-emblems, colours and armour choices are the player's files' own.
+is drawn: the Online menu style of the owner's Halo CE Vita (navy panels,
+orange bars, Saira Semi Condensed: the pieces below) over a level of the
+player's files as the live background (h3_front_scene.inc). The words are
+ours; the names, descriptions, emblems, colours and armour choices are the
+player's files' own.
 
 [halo3] front_end: "auto" (Halo 3's own front end where the files have
 mainmenu.map, else this one), "chupathingy" (this one, whatever the files),
