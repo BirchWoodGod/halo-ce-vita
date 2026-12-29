@@ -20,7 +20,7 @@ names are Assembly's Halo 3 plugins', a reference, where they still hold):
   shares a bit with the player's state): 0x04 the biped (1 Spartan, 2 Elite),
   0x0A the screen's layout (bit 0 a whole 720-line screen), 0x10 the sensor's
   range (bit 1 25 m), 0x16 the zoom (bit 0 none, 1 and 2 its levels), 0x18 the
-  hands (bit 0 one weapon, 1 two), 0x1A the unit (bit 0 the sensor, 2..5 the
+  hands (bit 0 none, 1 one weapon, 2 two), 0x1A the unit (bit 0 the sensor, 2..5 the
   grenade chosen, 12..14 overshields, 15 shields), 0x1E the weapon's place
   (bit 0 the right hand, 1 the left, 2 the back), 0x24 the grenade kinds
   carried (bits 8..11), 0x26 the weapon's kind of ammunition;
@@ -3812,8 +3812,12 @@ int h3_hud_draw(
 		values.state[CHUD_STATE_ZOOM] = (unsigned short)(level == NONE ? 1 : level == 0 ? 2 : 4);
 		h3_hud1_zoomed = level != NONE;
 	}
-	/* (bit 0 no weapon in hand - the unarmed crosshair -, bit 1 one) */
-	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index != NONE ? 2 : 1);
+	/* (bit 0 no weapon in hand - the unarmed crosshair -, bit 1 one, bit 2 two: while a second weapon is
+	held Halo 3 sets the two-weapon bit in place of the one-weapon bit. The Spartan HUD's grenade widgets ask
+	for bit 0 or 1, so they go while dual wielding and the left weapon's rounds take their corner, as in
+	Halo 3. HALO_H3_HUD_DUAL_HANDS=0: the one-weapon bit while dual wielding too, as before) */
+	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index == NONE ? 1 :
+		left_weapon_index != NONE && !(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS") && !atoi(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS"))) ? 4 : 2);
 	/* (the unit: the sensor, the grenade chosen, shields; bit 7 is set of
 	everything the Spartan's HUD shows in play; bit 8 the helmet's edges, which
 	the tag test shows in the campaign and not in a multiplayer game) */
