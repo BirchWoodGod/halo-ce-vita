@@ -3946,6 +3946,25 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	}
 	else if (server_game)
 		snprintf(text, sizeof(text), "The game starts soon");
+	/* (a host that waits for a second player - game.start_with_one_player
+	off, as on the Xbox: a second machine, or split screen's second player,
+	the engine's own rule, server_has_enough_machines - says so in Halo 2's
+	words, its "%d more player(s) needed", where it said "Waiting for you to
+	start the game" over a START GAME that did nothing) */
+	else if (host && !network_game_solo_game() &&
+		(network_game_is_splitscreen_local() ? game->player_count < 2 : game->machine_count < 2))
+	{
+		char const *words = h2_menu_lobby_words("players_needed");
+		char const *number = strstr(words, "%d");
+
+		if (number)
+			snprintf(text, sizeof(text), "%.*s1%s", (int)(number - words), words, number + 2);
+		/* (the menu's file left the count's token out) */
+		else if (words[0])
+			snprintf(text, sizeof(text), "1%s%s", words[0] == ' ' ? "" : " ", words);
+		else
+			snprintf(text, sizeof(text), "1 more player(s) needed");
+	}
 	else
 		snprintf(text, sizeof(text), "%s", h2_menu_lobby_words(host ? "game_start_when_you_get_off_your_ass" : "not_squad_leader"));
 	/* (the joiner's "Waiting for  to start the game" - the
