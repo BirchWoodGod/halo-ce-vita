@@ -32643,6 +32643,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 
 struct bitmap_data;
 void *_texture_cache_bitmap_get_hardware_format(struct bitmap_data *bitmap, boolean block, boolean load);
+unsigned long tag_get_group_tag(long tag_index);
 
 /* (scenario.c, the game thread: a structure BSP of a direct Halo 3 level
 loaded) the level's native bitmaps asked of the texture cache, as Halo
@@ -32673,7 +32674,9 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		unsigned char const *group;
 		struct bitmap_data *data;
 
-		if (!native.records[i].tag_datum)
+		/* (a part switched to as the level loads - a saved game taken: the engine's switch to its structure BSP - holds
+		other tags where an earlier part's records point: only a bitmap still there is asked) */
+		if (!native.records[i].tag_datum || tag_get_group_tag((long)native.records[i].tag_datum) != 'bitm')
 			continue;
 		group = tag_get('bitm', (long)native.records[i].tag_datum);
 		/* (its bitmaps block: count at 0x60, its first element's address at 0x64 - bitmap_write's) */
