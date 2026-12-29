@@ -11,9 +11,8 @@ rule here off (the level plays by this engine's own rules).
 
 The rules here:
 - damage that breaks the shield goes on to the body 1:1, at the body's own
-  rate (measured), except a rifle or
-  pistol melee and the Banshee bomb, which stop at the shield
-  (measured);
+  rate (measured) - a melee's too -, except the Banshee bomb, which stops
+  at the shield (measured);
 - an explosion's distance to a biped is measured to its body capsule's
   surface, from outside or inside (measured: a
   Spartan's axis 0.16-0.55 above its feet, radius 0.175);
@@ -109,36 +108,18 @@ boolean h3_spec_multiplayer(void)
 
 /* ---------- damage kinds, by the made damage effect's name */
 
-/* (h3_weapons.c names a weapon's made effects "h2\weapons\h3_<weapon> <part>") */
-static boolean sr_named(long definition_index, char const *part)
-{
-	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
-
-	return name && strstr(name, part) != NULL;
-}
-
-/* measured: a rifle-class (AR, BR, SMG, sniper,
-shotgun, spike rifle ...) or pistol-class (magnum, plasma pistol, needler)
-melee takes the whole shield and nothing more; the heavy ones (Spartan
-laser, rocket launcher, gravity hammer) and the sword spill */
+/* a damage effect that takes the shield and nothing more. A melee is not one: Halo 3 spills what is left of any
+blow into the body, 1 to 1. A rifle's or a pistol's strike is 70 points, a full Spartan shield, so on a full shield it
+looks as if it stopped there; a heavier strike (72, 80, 90) or one on a shield partly gone goes on into the body */
 boolean h3_spec_damage_stops_at_shield(long definition_index)
 {
 	char const *name;
-	size_t length;
 
 	if (definition_index == NONE || !h3_spec_rules())
 		return FALSE;
 	name = tag_get_name(definition_index);
-	if (!name)
-		return FALSE;
 	/* measured: the Banshee bomb, no spill-over outside the body (its spike zone kills) */
-	if (strstr(name, "banshee") && strstr(name, "bomb"))
-		return !sr_spike_on;
-	length = strlen(name);
-	if (strncmp(name, "h2\\weapons\\h3_", 14) || length < 6 || strcmp(name + length - 6, " melee"))
-		return FALSE;
-	return !strstr(name, "rocket_launcher") && !strstr(name, "spartan_laser") && !strstr(name, "gravity_hammer") &&
-		!strstr(name, "energy_blade") && !strstr(name, "missile_pod") && !strstr(name, "brute_shot");
+	return name && strstr(name, "banshee") && strstr(name, "bomb") && !sr_spike_on;
 }
 
 /* ---------- explosions */
