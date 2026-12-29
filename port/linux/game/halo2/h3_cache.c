@@ -1755,7 +1755,7 @@ H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struc
 	control_offset = le32(e + 0x14);
 	resource->control_size = le32(e + 0x18);
 	location = (short)(e[0x22] | (e[0x23] << 8));
-	resource->root = le32(e + 0x24) & 0x0FFFFFFFUL;
+	resource->root = le32(e + 0x24) & 0x1FFFFFFFUL;
 	if (control_offset > cache->info_size || resource->control_size > cache->info_size - control_offset ||
 		!h3_cache_block(cache, cache->resources + H3_ZONE_RESOURCE_SIZE * index + 0x28, 8, &fixup_count, &fixups))
 	{
@@ -1863,8 +1863,16 @@ H3_ALIGN boolean h3_resource_pointer(struct h3_resource const *resource, unsigne
 	if (!resource->control || offset + 4 > resource->control_size)
 		return FALSE;
 	v = le32(resource->control + offset);
-	*kind = v >> 28;
-	*target = v & 0x0FFFFFFFUL;
+	/* (a fixup's type is its top three bits and its offset the other 29,
+	as Halo 3 splits it: 1 the control, 2 the page's data, 3 the optional
+	page's - c_tag_resource_cache_file_datum_handler::
+	get_permanent_resource_root_address, e_tag_resource_fixup_type. Kinds
+	2, 4 and 6 here are those types doubled, as when the top four bits
+	were read: they agree for every offset under 256 MB. An Editing Kit
+	level's geometry can pass it - Koi Swamp's index buffers start at 335
+	MB, and read as kind 5 they were none) */
+	*kind = (v >> 29) << 1;
+	*target = v & 0x1FFFFFFFUL;
 	if (*kind == 2 && *target >= resource->control_size)
 		return FALSE;
 	return *kind == 2 || *kind == 4 || *kind == 6;
