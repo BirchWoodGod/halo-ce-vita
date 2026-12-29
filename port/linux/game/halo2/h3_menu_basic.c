@@ -1195,14 +1195,7 @@ static float prompt_draw(float x, float y, int button, char const *key, char con
 	return x;
 }
 
-/* a description wrapped at spaces, `columns` characters a line at most */
-static void wrapped_draw_in(float x, float y, long columns, long lines, float size, unsigned int rgba, char const *text);
-
-static void wrapped_draw(float x, float y, long columns, long lines, char const *text)
-{
-	wrapped_draw_in(x, y, columns, lines, 10.0f, BASIC_DIM, text);
-}
-
+/* text wrapped at spaces, `columns` characters a line at most, in a size and colour */
 static void wrapped_draw_in(float x, float y, long columns, long lines, float size, unsigned int rgba, char const *text)
 {
 	char line[160];
@@ -1234,6 +1227,12 @@ static void wrapped_draw_in(float x, float y, long columns, long lines, float si
 		while (text[at] == ' ')
 			at++;
 	}
+}
+
+/* a description: small and dim */
+static void wrapped_draw(float x, float y, long columns, long lines, char const *text)
+{
+	wrapped_draw_in(x, y, columns, lines, 10.0f, BASIC_DIM, text);
 }
 
 static char const *host_game_label(struct h3_net_game const *game)
