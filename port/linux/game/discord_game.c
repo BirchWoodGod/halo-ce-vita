@@ -52,6 +52,13 @@ int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, in
 int delta_peer_game_on_delta(void);
 #endif
 
+#ifdef HALO_HALO2
+/* (Halo 3 mode: halo2_mode.c; its levels' own names: halo3/h3_level_names.c) */
+boolean halo3_mode_active(void);
+int halo2_mode_menu_scene(void);
+#include "halo3/h3_level_names.h"
+#endif
+
 enum
 {
 	LOOK_INTERVAL = 1000,
@@ -186,6 +193,25 @@ static void look(struct discord_activity_game *game)
 		game->coop = network_game || game_is_cooperative();
 		/* (a network game's name is a multiplayer one's) */
 		game->server_name[0] = 0;
+#ifdef HALO_HALO2
+		/* (Halo 3 mode: its front end's level, mainmenu, is the menus - a matchmaking lobby's too -, and a mission is
+		named as its own .mapinfo names it, "Sierra 117", not by its file, 010_jungle) */
+		if (halo3_mode_active())
+		{
+			char const *name;
+
+			if (halo2_mode_menu_scene() || h3_level_is_main_menu(game->map))
+			{
+				csmemset(game, 0, sizeof(*game));
+				platform_name(game->platform, sizeof(game->platform));
+				game->where = config_boolean("network.online") ? DISCORD_WHERE_ONLINE : DISCORD_WHERE_OFFLINE;
+				game->screen = DISCORD_SCREEN_MENUS;
+				return;
+			}
+			if ((name = h3_level_display_name(game->map)) != NULL)
+				snprintf(game->map_name, sizeof(game->map_name), "%s", name);
+		}
+#endif
 	}
 	else
 	{
