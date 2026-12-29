@@ -3203,6 +3203,14 @@ wchar_t const *halo2_mode_prompt_button_text(
 
 	if (halo2_mode_game() == 0 || (button != CONTROLLER_BUTTON_BLACK && button != CONTROLLER_BUTTON_WHITE))
 		return NULL;
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+	/* (a handheld: no word - the message's icon is drawn as its own shoulder button, as its face buttons are) */
+	(void)text;
+	(void)name;
+	(void)kind;
+	(void)k;
+	return NULL;
+#else
 	kind = platform_gamepad_describe(-1, NULL, 0);
 	if (kind == CONTROLLER_KIND_DUKE || kind == CONTROLLER_KIND_CONTROLLER_S)
 		return NULL;
@@ -3213,5 +3221,6 @@ wchar_t const *halo2_mode_prompt_button_text(
 		text[k] = (wchar_t)(unsigned char)name[k];
 	text[k] = 0;
 	return text;
+#endif
 }
 #endif
