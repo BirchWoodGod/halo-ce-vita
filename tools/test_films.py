@@ -4,7 +4,10 @@ A game is recorded twice with the determinism check's scripted bot, once
 with films.record on and once off: the hashes of every tick must be the
 same (the recorder only reads the game), and the film the first left must
 be whole: its preamble, its build, its start, its ticks in blocks that add
-up to the END chunk's count.
+up to the END chunk's count. Then the film is played back through the
+check's replay (debug.determinism = "replay:<film>"): every tick must hash
+as the recording's, and the film's own hashes must match the game's (no
+"film drift").
 
 Needs a Linux (or macOS) build and the stock Xbox maps, as
 tools/test_determinism.py (whose copies it runs). Under pytest it is
@@ -88,6 +91,10 @@ def run(binary, maps, work, game_map=determinism.DEFAULT_MAP, ticks=determinism.
     if glob.glob(os.path.join(work, "films-off", "saves", "films", "*")):
         problems.append("films off: a film was written")
     determinism.log(f"film {os.path.basename(films[0])}: {os.path.getsize(films[0])} bytes, {film_ticks} ticks")
+    played = determinism.play(binary, maps, work, "film-played", "replay", os.path.abspath(films[0]), game_map,
+        ticks, seed, extra_env={"HALO_FILMS_RECORD": "false"})
+    problems += determinism.compare("films on", determinism.read_hashes(on), "the film played",
+        determinism.read_hashes(played))
     return problems, films[0]
 
 
@@ -118,7 +125,7 @@ def main():
     if problems:
         determinism.log(f"FAILED (runs in {args.work})")
         return 1
-    determinism.log("passed: the same game with films on and off, and the film whole")
+    determinism.log("passed: the same game with films on and off, the film whole, and played back the same")
     return 0
 
 
