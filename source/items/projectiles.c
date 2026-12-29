@@ -2214,6 +2214,48 @@ void projectile_attached_detonation_damage(
 	}
 }
 
+/* (Halo 3 mode) a projectile with a collision radius that hit something on
+its line also hits an object nearer than that within its radius: Halo 3
+moves it as a sphere of that radius and stops at the first thing the sphere
+meets. This engine's test tries the radius only when the line meets nothing,
+so the Spartan laser's beam (radius 0.15), aimed at a target standing in
+front of the ground or Valhalla's river, passed beside the target's middle
+and burst on what lay behind. The side lines are this engine's own (the
+objects only, as projectile_collision_test_line's).
+HALO_H3_PROJECTILE_RADIUS_NEARER=0: as before */
+static void projectile_collision_fat_nearer_halo3(
+	long projectile_index,
+	real_point3d const *new_position,
+	struct collision_result *collision)
+{
+	extern boolean h3_level_direct_loaded(void);
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+	struct projectile_definition const *definition = projectile_definition_get(projectile->definition_index);
+	char const *setting = getenv("HALO_H3_PROJECTILE_RADIUS_NEARER");
+	real_vector3d forward, left;
+	short side;
+
+	if (!h3_level_direct_loaded() || (setting && !atoi(setting)) || definition->projectile.collision_radius < _real_epsilon)
+		return;
+	vector_from_points3d(&projectile->object.position, new_position, &forward);
+	if (normalize3d(cross_product3d(global_up3d, &forward, &left)) == 0.0f)
+		left = *global_left3d;
+	for (side = 0; side < 2; side++)
+	{
+		real radius = side ? -definition->projectile.collision_radius : definition->projectile.collision_radius;
+		real_point3d from, to;
+		struct collision_result fat;
+
+		point_from_line3d(&projectile->object.position, &left, radius, &from);
+		point_from_line3d(new_position, &left, radius, &to);
+		if (collision_test_line(_collision_test_for_projectiles_fat_flags, &from, &to, projectile->projectile.ignore_object_index, &fat) &&
+			fat.type == _collision_result_object && fat.t < collision->t)
+		{
+			*collision = fat;
+		}
+	}
+}
+
 /* (Halo 3 mode: Project Ark's projectiles.c) a Halo 3 level's deployed
 bubble shield is a surface to projectiles alone (h3_equipment.c: FALSE at
 once where none stands): met before whatever else the line meets, it is
@@ -2230,6 +2272,14 @@ boolean projectile_collision_test_line_halo3(
 
 	if (!halo3_mode_active())
 		return hit;
+	if (hit)
+		projectile_collision_fat_nearer_halo3(projectile_index, new_position, collision);
+	if (hit && collision->type == _collision_result_object)
+	{
+		extern void h3_spec_projectile_struck(long projectile_definition_index, long object_index);
+
+		h3_spec_projectile_struck(projectile_get(projectile_index)->definition_index, collision->object_index);
+	}
 	return h3_equipment_projectile_line(&projectile_get(projectile_index)->object.position, new_position, hit, collision) ||
 		hit;
 }
