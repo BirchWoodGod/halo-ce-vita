@@ -5,7 +5,9 @@ A Halo 3 scenario's vehicle, weapon, equipment, scenery and crate placements eac
 Two of them are kept here, by the placement's position, for the game to ask as it makes the map's objects:
 
 - the symmetry at 0 (0 every game, 1 symmetric games only, 2 asymmetric games only): the object is made only in
-  games whose rules match;
+  games whose rules match. The game's item spawns and vehicle placements ask as they make theirs; the map's scenery
+  and crates, which the level makes whatever the game, are taken away as the game starts when placed for the other
+  kind (h3_placement_rules_update), on every machine alike;
 - a weapon's spare clips at 8, when a map variant is laid over the map: the weapon is made with a loaded magazine and
   that many more. A map's own placement leaves a weapon the rounds its tag gives it.
 
@@ -31,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../halo2/h3_forge.h"
 #include "../halo2/h3_level.h"
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "objects/objects.h"
@@ -61,6 +64,10 @@ enum
 	/* (a level opens its map more than once, and an export opens another map's file beside the one played) */
 	MAXIMUM_MAPS = 4,
 	SPARE_CLIPS_NONE = -1,
+	/* (the map's scenery and crates of the other kind of game: how many are taken away, and how long a joined
+	machine waits for its host's word that the game is a Forge game, which shows them all) */
+	MAXIMUM_TAKEN = 256,
+	TAKEN_CLIENT_WAIT_TICKS = 90,
 };
 
 /* (how near a made object's place is to its placement's: the level keeps a placement's position as it is read) */
@@ -73,6 +80,8 @@ struct placement_rule
 	float position[3];
 	/* 1 symmetric games only, 2 asymmetric games only, 0 every game */
 	unsigned char symmetry;
+	/* (a scenery or crate placement: made by the level, not by the game) */
+	boolean scenery;
 	short spare_clips;
 };
 
@@ -91,16 +100,28 @@ static struct
 	pthread_mutex_t lock;
 	unsigned long stamp;
 	struct placement_map maps[MAXIMUM_MAPS];
-} placement_rules = { PTHREAD_MUTEX_INITIALIZER, 0, { { { 0 }, 0, 0, { { { 0 }, 0, 0 } } } } };
+} placement_rules = { PTHREAD_MUTEX_INITIALIZER, 0, { { { 0 }, 0, 0, { { { 0 }, 0, 0, 0 } } } } };
 
-/* the scenario's placement blocks: where each is, its elements' size, whether it holds weapons */
-static struct { unsigned long placements, size; boolean weapons; char const *word; } const placement_blocks[] =
+/* (the game's thread) the loaded map's scenery and crates that have a symmetry, found as its first tick runs; taken
+away at `due` if the game is of the other kind */
+static struct
 {
-	{ 0xE4, 0xA8, FALSE, "vehicles" },
-	{ 0x114, 0xA8, TRUE, "weapons" },
-	{ 0xFC, 0x8C, FALSE, "equipment" },
-	{ 0xB4, 0xB4, FALSE, "scenery" },
-	{ 0x5BC, 0xB0, FALSE, "crates" },
+	boolean pending, found;
+	long due;
+	long count;
+	long objects[MAXIMUM_TAKEN];
+	unsigned char symmetry[MAXIMUM_TAKEN];
+} placement_taken;
+
+/* the scenario's placement blocks: where each is, its elements' size, whether it holds weapons, whether the level
+makes its objects itself */
+static struct { unsigned long placements, size; boolean weapons, scenery; char const *word; } const placement_blocks[] =
+{
+	{ 0xE4, 0xA8, FALSE, FALSE, "vehicles" },
+	{ 0x114, 0xA8, TRUE, FALSE, "weapons" },
+	{ 0xFC, 0x8C, FALSE, FALSE, "equipment" },
+	{ 0xB4, 0xB4, FALSE, TRUE, "scenery" },
+	{ 0x5BC, 0xB0, FALSE, TRUE, "crates" },
 };
 
 /* ---------- code */
@@ -155,6 +176,7 @@ void h3_placement_rules_read(
 				continue;
 			}
 			rule.symmetry = (unsigned char)(get32(mp + MULTIPLAYER_SYMMETRY) == 1 ? 1 : get32(mp + MULTIPLAYER_SYMMETRY) == 2 ? 2 : 0);
+			rule.scenery = placement_blocks[b].scenery;
 			for (k = 0; k < 3; k++)
 			{
 				unsigned int word = (unsigned int)get32(head + PLACEMENT_POSITION + 4 * k);
@@ -285,6 +307,72 @@ boolean h3_placement_rules_vehicle_withheld(
 	return h3_placement_rules_withheld(((struct scenario_object_datum const *)placement)->position.n);
 }
 
+void h3_placement_rules_map_loaded(
+	void)
+{
+	memset(&placement_taken, 0, sizeof(placement_taken));
+	placement_taken.pending = TRUE;
+}
+
+void h3_placement_rules_update(
+	void)
+{
+	extern int h3_gametypes_rules_symmetric(void);
+	extern boolean forge_game_active(void);
+	long i, taken = 0;
+	boolean symmetric;
+
+	if (!placement_taken.pending || !h3_level_direct_loaded() || !game_engine_running())
+		return;
+	if (!placement_taken.found)
+	{
+		/* (now, while each stands where its placement put it) */
+		struct object_iterator iterator;
+		struct object_datum *object;
+
+		placement_taken.found = TRUE;
+		placement_taken.due = (long)game_time_get() + (game_connection() == _game_connection_network_client ? TAKEN_CLIENT_WAIT_TICKS : 0);
+		object_iterator_new(&iterator, _object_mask_scenery, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL && placement_taken.count < MAXIMUM_TAKEN)
+		{
+			struct placement_rule rule;
+
+			if (object->object.parent_object_index != NONE || !placement_rule_at(&object->object.position.x, &rule) || !rule.scenery ||
+				!rule.symmetry)
+			{
+				continue;
+			}
+			placement_taken.objects[placement_taken.count] = iterator.index;
+			placement_taken.symmetry[placement_taken.count++] = rule.symmetry;
+		}
+		if (!placement_taken.count)
+			placement_taken.pending = FALSE;
+	}
+	if (!placement_taken.pending || (long)game_time_get() < placement_taken.due)
+		return;
+	placement_taken.pending = FALSE;
+	/* (a Forge game shows every object) */
+	if (forge_game_active())
+		return;
+	symmetric = h3_gametypes_rules_symmetric() != 0;
+	for (i = 0; i < placement_taken.count; i++)
+	{
+		struct object_datum *object = object_try_and_get(placement_taken.objects[i]);
+
+		if (!object || (symmetric ? placement_taken.symmetry[i] != 2 : placement_taken.symmetry[i] != 1))
+			continue;
+		if (placement_rules_logged())
+			platform_log("h3 placement rules: %s at %.2f %.2f %.2f is for %s games only: taken away in this %s game",
+				tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+				symmetric ? "asymmetric" : "symmetric", symmetric ? "symmetric" : "asymmetric");
+		object_delete(placement_taken.objects[i]);
+		taken++;
+	}
+	if (taken || placement_rules_logged())
+		platform_log("h3 placement rules: %ld of the map's %ld scenery and crates with a symmetry taken away in this %s game", taken,
+			placement_taken.count, symmetric ? "symmetric" : "asymmetric");
+}
+
 void h3_placement_rules_item_made(
 	float const *position,
 	long item_index)
@@ -345,6 +433,14 @@ boolean h3_placement_rules_vehicle_withheld(void const *placement)
 {
 	(void)placement;
 	return FALSE;
+}
+
+void h3_placement_rules_map_loaded(void)
+{
+}
+
+void h3_placement_rules_update(void)
+{
 }
 
 void h3_placement_rules_item_made(float const *position, long item_index)

@@ -422,8 +422,11 @@ void h3_gameplay_map_loaded(void)
 	/* (the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c) */
 	void h3_weapons_grenade_damage_apply(void);
+	void h3_placement_rules_map_loaded(void);
 
 	h3_weapons_grenade_damage_apply();
+	/* (the map's scenery and crates placed for the other kind of game: h3_placement_rules.c) */
+	h3_placement_rules_map_loaded();
 	if (getenv("HALO_H3_GRAVITY") && !atoi(getenv("HALO_H3_GRAVITY")))
 		return;
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
@@ -4455,6 +4458,7 @@ long h3_gameplay_powerup_in_reach(long unit_index, short n)
 
 void h3_gameplay_update(void)
 {
+	h3_placement_rules_update();
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
 	Guardian's player spawning with no weapon) */
 	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */

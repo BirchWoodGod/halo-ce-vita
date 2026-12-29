@@ -34,6 +34,13 @@ boolean h3_placement_rules_withheld(
 boolean h3_placement_rules_vehicle_withheld(
 	void const *placement);
 
+/* (the game's thread) a map loaded; each tick: the map's scenery and crates placed for the other kind of game taken
+away as the game starts - a joined machine a moment later, once it knows the game is not a Forge game */
+void h3_placement_rules_map_loaded(
+	void);
+void h3_placement_rules_update(
+	void);
+
 /* (an item spawn's item just made at a point) a weapon's rounds as the map variant's spare clips say */
 void h3_placement_rules_item_made(
 	float const *position,
