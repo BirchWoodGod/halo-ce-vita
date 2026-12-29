@@ -453,4 +453,13 @@ HALO_CONSOLE_PORT_SCREENS): the rows that open them */
 #define HALO_PORT_SCREEN_FUNCTION_NAMES
 #endif
 
+/* a console whose port's own screens pick the game (halo_console_features.h's
+HALO_CONSOLE_GAME_PICKER), in the Halo 2 / Halo 3 build: the menus' way to
+the setup screen (menu_functions.c's pc_menu_setup_open) is the port's
+launcher_restart_to_setup */
+#if defined(HALO_CONSOLE_GAME_PICKER) && defined(HALO_HALO2)
+#define HALO_CONSOLE_GAME_PICKER_MENUS 1
+int launcher_restart_to_setup(void);
+#endif
+
 #endif /* __HALO_PORT_FEATURES_H */
