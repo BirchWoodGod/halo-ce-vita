@@ -6690,6 +6690,54 @@ static const struct record_targets *record_targets_current(const D3DSurface *col
 
 static void stream_commit_held(void);
 
+/* The frame counter's numbers (VITA SETUP's FPS COUNTER; Halo CE Vita's
+main.c measured them around its own loop): a frame is the time from one
+present to the next; the game's share runs from the last present's return
+to the frame's first drawing command, the drawing's from there to the
+present. Averaged over half a second, for numbers that can be read */
+static struct
+{
+	unsigned long long present, presented, drawing, window;
+	float frame_sum, game_sum, drawing_sum;
+	unsigned long frames;
+	float frame_ms, game_ms, drawing_ms;
+} frame_clock;
+
+void halo_frame_timing_recent(float *frame_ms, float *tick_ms, float *render_ms)
+{
+	*frame_ms = frame_clock.frame_ms;
+	*tick_ms = frame_clock.game_ms;
+	*render_ms = frame_clock.drawing_ms;
+}
+
+/* (a present begins) */
+static void frame_clock_present(void)
+{
+	unsigned long long now = vita_host_time_us();
+
+	if (frame_clock.present && now > frame_clock.present)
+	{
+		unsigned long long drawing = frame_clock.drawing ? frame_clock.drawing : now;
+
+		frame_clock.frame_sum += (now - frame_clock.present) / 1000.0f;
+		frame_clock.game_sum += drawing > frame_clock.presented ? (drawing - frame_clock.presented) / 1000.0f : 0.0f;
+		frame_clock.drawing_sum += (now - drawing) / 1000.0f;
+		frame_clock.frames++;
+		if (now - frame_clock.window >= 500000ull)
+		{
+			frame_clock.frame_ms = frame_clock.frame_sum / frame_clock.frames;
+			frame_clock.game_ms = frame_clock.game_sum / frame_clock.frames;
+			frame_clock.drawing_ms = frame_clock.drawing_sum / frame_clock.frames;
+			frame_clock.frame_sum = frame_clock.game_sum = frame_clock.drawing_sum = 0.0f;
+			frame_clock.frames = 0;
+			frame_clock.window = now;
+		}
+	}
+	else
+		frame_clock.window = now;
+	frame_clock.present = now;
+}
+
 static struct render_record *command_begin(unsigned long kind)
 {
 	struct render_record *command;
@@ -6703,6 +6751,8 @@ static struct render_record *command_begin(unsigned long kind)
 		worker_start();
 	if (!commands)
 		return NULL;
+	if (!frame_clock.drawing)
+		frame_clock.drawing = vita_host_time_us();
 	if (worker_enabled)
 	{
 		while (!ring_has_room(0))
@@ -11453,6 +11503,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 
 		vita_ui_overlay_present();
 
+		frame_clock_present();
 		halo_frame_timing_recent(&frame_ms, &tick_ms, &render_ms);
 		vgxm_overlay_set(frame_ms > 0.0f ? 1000.0f / frame_ms : 0.0f, tick_ms, render_ms);
 		{
@@ -11582,6 +11633,8 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 			platform_log("trace: present %lu drained", device.frame);
 		frame_drain_us = vita_host_time_us() - before;
 		present_wait_time += frame_drain_us;
+		frame_clock.presented = vita_host_time_us();
+		frame_clock.drawing = 0;
 		/* the next frame's ring: every snapshot is written anew */
 		vgxm_ring_next(device.frame + 1);
 		index_reuse_frame_end();

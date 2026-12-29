@@ -49,12 +49,6 @@ const char *halo_render_phase_names[64];
 /* a screenshot's name, asked for by Halo CE Vita's console command */
 char halo_screenshot_name[64];
 
-/* the frame timing line's numbers (Halo CE Vita's main.c measured them) */
-void halo_frame_timing_recent(float *frame_ms, float *tick_ms, float *render_ms)
-{
-	*frame_ms = *tick_ms = *render_ms = 0.0f;
-}
-
 /* a test run that must repeat exactly (Halo CE Vita's main.c,
 HALO_REPEATABLE): never on Warthog */
 int halo_repeatable_run(void)
