@@ -670,6 +670,111 @@ static BOOL pages_free(unsigned int first, unsigned int count)
 	return TRUE;
 }
 
+#if defined(HALO_VITA_CONSOLE)
+/* ---------- (debug, HALO_HEAP_LEDGER=2 or more) who holds the contiguous
+room: each block's asker - the caller of platform_contiguous_alloc, or what
+the Direct3D layer says of its resource with platform_contiguous_note (its
+kind, and who asked Direct3D for it) -, added up by platform_contiguous_ledger */
+static struct contiguous_asker
+{
+	void *asker;
+	int kind;
+} *contiguous_askers;
+
+/* (the lock held) */
+static int contiguous_ledger_on(void)
+{
+	static int asked;
+
+	if (!asked)
+	{
+		const char *setting = getenv("HALO_HEAP_LEDGER");
+
+		asked = 1;
+		if (setting && atoi(setting) >= 2)
+			contiguous_askers = calloc(CONTIGUOUS_PAGE_COUNT, sizeof(*contiguous_askers));
+	}
+	return contiguous_askers != NULL;
+}
+
+void platform_contiguous_note(void *address, void *asker, int kind)
+{
+	pthread_mutex_lock(&arena_lock);
+	if (contiguous_ledger_on() && platform_is_contiguous(address))
+	{
+		unsigned long first = contiguous_page(address);
+
+		contiguous_askers[first].asker = asker;
+		contiguous_askers[first].kind = kind;
+	}
+	pthread_mutex_unlock(&arena_lock);
+}
+
+void platform_contiguous_ledger(char const *what)
+{
+	enum { GROUPS = 256, LISTED = 28 };
+	static struct
+	{
+		void *asker;
+		int kind;
+		unsigned long pages, blocks, largest;
+	} groups[GROUPS];
+	static const char *const kinds[] = { "a block", "textures", "vertex buffers", "index buffers", "other Direct3D resources" };
+	unsigned long page, used = 0, n, listed, free_pages = 0, run = 0, longest = 0;
+
+	pthread_mutex_lock(&arena_lock);
+	if (!contiguous_ledger_on())
+	{
+		pthread_mutex_unlock(&arena_lock);
+		return;
+	}
+	memset(groups, 0, sizeof(groups));
+	for (page = 0; page < CONTIGUOUS_PAGE_COUNT; page++)
+	{
+		unsigned long count = block_page_count[page];
+
+		if (page_protection[page])
+			run = 0;
+		else if (free_pages++, ++run > longest)
+			longest = run;
+		if (!count)
+			continue;
+		for (n = 0; n < used && (groups[n].asker != contiguous_askers[page].asker || groups[n].kind != contiguous_askers[page].kind); n++)
+			;
+		if (n == GROUPS)
+			continue;
+		if (n == used)
+		{
+			groups[n].asker = contiguous_askers[page].asker;
+			groups[n].kind = contiguous_askers[page].kind;
+			used++;
+		}
+		groups[n].pages += count;
+		groups[n].blocks++;
+		if (count > groups[n].largest)
+			groups[n].largest = count;
+	}
+	platform_log("contiguous ledger (%s): %lu KB in use of %lu KB, %lu KB free, the longest free run %lu KB", what,
+		contiguous_pages_in_use * (PAGE_SIZE_BYTES / 1024), (unsigned long)CONTIGUOUS_PAGE_COUNT * (PAGE_SIZE_BYTES / 1024),
+		free_pages * (PAGE_SIZE_BYTES / 1024), longest * (PAGE_SIZE_BYTES / 1024));
+	for (listed = 0; listed < LISTED; listed++)
+	{
+		unsigned long best = 0;
+
+		for (n = 1; n < used; n++)
+			if (groups[n].pages > groups[best].pages)
+				best = n;
+		if (!used || !groups[best].pages)
+			break;
+		platform_log("contiguous ledger (%s): %lu KB in %lu blocks (the largest %lu KB): %s for %p", what,
+			groups[best].pages * (PAGE_SIZE_BYTES / 1024), groups[best].blocks, groups[best].largest * (PAGE_SIZE_BYTES / 1024),
+			kinds[groups[best].kind >= 0 && groups[best].kind < 5 ? groups[best].kind : 0], groups[best].asker);
+		groups[best].pages = 0;
+	}
+	pthread_mutex_unlock(&arena_lock);
+}
+#endif
+
 void *platform_contiguous_alloc(unsigned long size, unsigned long alignment,
 	unsigned long physical_address, DWORD protect)
 {
@@ -803,6 +908,11 @@ void *platform_contiguous_alloc(unsigned long size, unsigned long alignment,
 	}
 	if (physical_address == PLATFORM_ANY_PHYSICAL_ADDRESS && first < contiguous_lowest_any)
 		contiguous_lowest_any = first;
+	if (contiguous_ledger_on())
+	{
+		contiguous_askers[first].asker = __builtin_return_address(0);
+		contiguous_askers[first].kind = 0;
+	}
 	contiguous_pages_in_use += count;
 	if (contiguous_pages_in_use > contiguous_pages_most)
 		contiguous_pages_most = contiguous_pages_in_use;

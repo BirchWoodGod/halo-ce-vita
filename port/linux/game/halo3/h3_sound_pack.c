@@ -1387,6 +1387,37 @@ void *h3_sound_pool_alloc(unsigned long bytes)
 	return given;
 }
 
+/* (debug, the console's memory ledger - HALO_HEAP_LEDGER) the pool and the open packs at a moment the log names */
+void h3_sound_pack_ledger(char const *what)
+{
+	unsigned long at = 0, used = 0, blocks = 0, largest_free = 0;
+
+	if (pool.base)
+	{
+		pthread_mutex_lock(&pool.lock);
+		while (at < pool.size)
+		{
+			unsigned long head = *(unsigned long *)(pool.base + at), size = head & ~1UL;
+
+			if (!size)
+				break;
+			if (head & 1)
+			{
+				used += size;
+				blocks++;
+			}
+			else if (size > largest_free)
+				largest_free = size;
+			at += size;
+		}
+		pthread_mutex_unlock(&pool.lock);
+	}
+	platform_log("heap ledger (%s): the sound pool %lu KB (outside the window, kept from level to level): %lu KB in %lu "
+		"sounds, the largest free piece %lu KB; the level's sound pack %s, the shared one %s, %ld entries (%lu KB of tables)",
+		what, pool.size >> 10, used >> 10, blocks, largest_free >> 10, pack.file ? "open" : "closed",
+		pack.shared ? "open" : "closed", pack.count, (unsigned long)pack.count * 2 * sizeof(unsigned long) >> 10);
+}
+
 void h3_sound_pool_free(void *pointer)
 {
 	unsigned char *p = pointer;
