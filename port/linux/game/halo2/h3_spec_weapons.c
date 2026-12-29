@@ -61,6 +61,7 @@ and after, in points) logged - for probing these rules.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "made_bind.h"
 
 void platform_log(char const *format, ...);
 extern unsigned long halo_map_generation;
@@ -1218,4 +1219,11 @@ boolean h3_spec_damage_class_scale(void const *definition, struct damage_resista
 		return FALSE;
 	*damage *= (real)modifiers->multiplier[armor_class] * (1.0f / 1024.0f);
 	return TRUE;
+}
+
+/* (the bind, made_bind.h: a level loaded with no make) the made weapons' aim falloff starts as the make noted them,
+the aim's state the make left */
+void h3_spec_weapons_bind(struct made_bind *bind)
+{
+	MADE_BIND_PLAIN(bind, sw_aim);
 }
