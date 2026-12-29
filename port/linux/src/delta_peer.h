@@ -28,6 +28,7 @@ game state; its limits only make a host take fewer players.
 #ifndef HALO_DELTA_PEER_H
 #define HALO_DELTA_PEER_H
 
+#include "delta_chat_strikes.h"
 #include "delta_wire.h"
 #include "halo_console_features.h"
 
@@ -575,9 +576,11 @@ struct delta_peer_host_chat
 	int has_last;
 	delta_u32 last_fingerprint;
 	delta_u32 last_time;
-	/* its lines refused until then, once it said too much too fast */
+	/* its lines refused until then, once it said too much too fast; and
+	its pauses, which grow with repeat spam (delta_peer_set_chat_grows) */
 	int paused;
 	delta_u32 paused_until;
+	struct delta_chat_strikes strikes;
 	/* CHAT_CONFIG as last sent, and when */
 	int config_sent;
 	struct delta_wire_chat_config config;
@@ -958,6 +961,9 @@ struct delta_peer
 	unsigned char chat_flags;
 	/* (milliseconds a machine's chat pauses past the rate; 0: none) */
 	delta_u32 chat_cooldown;
+	/* each pause twice the last within a quiet stretch, and long lines
+	counting for two (delta_chat_strikes.h; off unless set) */
+	int chat_grows;
 	int chat_dirty;
 	unsigned char chat_muted[DELTA_PEER_MAXIMUM_MACHINES];
 	delta_u32 chat_mute_until[DELTA_PEER_MAXIMUM_MACHINES];
@@ -1232,6 +1238,9 @@ void delta_peer_set_chat_mode(struct delta_peer *peer, int mode, int flags);
 (past DELTA_PEER_CHAT_SAY_RATE and _BURST): its lines refused, CHAT_REFUSED
 saying how long; 0: each line past the rate refused alone */
 void delta_peer_set_chat_cooldown(struct delta_peer *peer, int seconds);
+/* (the host) whether each pause past the cooldown is twice the last within
+a quiet stretch, and a long line counts for two (delta_chat_strikes.h) */
+void delta_peer_set_chat_grows(struct delta_peer *peer, int grows);
 /* (host) a machine's lines not relayed: for minutes (0: until it leaves
 the game), or relayed again (mute 0) */
 void delta_peer_chat_mute(struct delta_peer *peer, delta_u32 now, int machine_index, int mute, int minutes);

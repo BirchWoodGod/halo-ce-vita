@@ -759,6 +759,9 @@ static void initialize(
 		if (cooldown > SERVER_SETTINGS_MAXIMUM_CHAT_COOLDOWN)
 			cooldown = SERVER_SETTINGS_MAXIMUM_CHAT_COOLDOWN;
 		chat_host_set_cooldown((int)cooldown);
+		/* (pauses that grow with repeat spam: off unless set) */
+		chat_host_set_cooldown_grows(setting_flag("HALO_DEDICATED_CHAT_COOLDOWN_GROWS", &settings,
+			SERVER_SETTING_CHAT_COOLDOWN_GROWS, FALSE));
 		if ((!welcome || !welcome[0]) && settings.set[SERVER_SETTING_WELCOME])
 			welcome = settings.welcome;
 		/* (a donated server's welcome is its network's line alone:

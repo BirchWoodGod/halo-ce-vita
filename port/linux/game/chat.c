@@ -256,6 +256,8 @@ static struct
 	server's) */
 	boolean host_cooldown_set;
 	int host_cooldown;
+	/* each pause twice the last (delta_chat_strikes.h) */
+	boolean host_cooldown_grows;
 	/* a dedicated server's welcome (empty: none), and the machines sent it
 	since their player joined */
 	char host_welcome[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
@@ -1052,6 +1054,7 @@ static void host_settings(void)
 	chat.host_filtering = filtering;
 	delta_peer_game_set_chat_mode(mode, filtering ? DELTA_CHAT_CONFIG_FILTERED : 0);
 	delta_peer_game_set_chat_cooldown(chat.host_cooldown_set ? chat.host_cooldown : DELTA_PEER_CHAT_COOLDOWN / 1000);
+	delta_peer_game_set_chat_grows(chat.host_cooldown_grows);
 }
 
 /* the welcome, sent once to each machine whose player joined since (a
@@ -1186,6 +1189,17 @@ void chat_host_set_cooldown(int seconds)
 	chat.host_cooldown_set = TRUE;
 	chat.host_cooldown = seconds < 0 ? 0 : seconds;
 	delta_peer_game_set_chat_cooldown(chat.host_cooldown);
+}
+
+void chat_host_set_cooldown_grows(int grows)
+{
+	chat.host_cooldown_grows = grows ? TRUE : FALSE;
+	delta_peer_game_set_chat_grows(chat.host_cooldown_grows);
+}
+
+int chat_host_cooldown_grows(void)
+{
+	return chat.host_cooldown_grows;
 }
 
 int chat_host_cooldown(void)
@@ -1514,8 +1528,8 @@ static void bridge_up(long machine_index, void const *entry, int size)
 		reason = _delta_chat_refused_bad_text;
 	else
 	{
-		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
-			line.text, length, &paused);
+		reason = delta_chat_bridge_take_grows(&chat.bridge_budgets[machine], now,
+			(delta_u32)chat_host_cooldown() * 1000u, chat.host_cooldown_grows, line.text, length, &paused);
 		if (!reason)
 		{
 			struct player_datum *speaker = distributed_player((short)line.player);
@@ -1659,8 +1673,8 @@ static void bridge_lobby_up(long machine_index, void const *entry, int size)
 		reason = _delta_chat_refused_bad_text;
 	else
 	{
-		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
-			line.text, length, &paused);
+		reason = delta_chat_bridge_take_grows(&chat.bridge_budgets[machine], now,
+			(delta_u32)chat_host_cooldown() * 1000u, chat.host_cooldown_grows, line.text, length, &paused);
 		if (!reason)
 			reason = host_line(machine, line.player, scope, line.text, length);
 	}
