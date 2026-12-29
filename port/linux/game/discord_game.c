@@ -56,6 +56,7 @@ int delta_peer_game_on_delta(void);
 /* (Halo 3 mode: halo2_mode.c; its levels' own names: halo3/h3_level_names.c) */
 boolean halo3_mode_active(void);
 int halo2_mode_menu_scene(void);
+void platform_log(char const *format, ...);
 #include "halo3/h3_level_names.h"
 #endif
 
@@ -267,6 +268,20 @@ void discord_game_update(void)
 
 		look(&game);
 		discord_game.game = game;
+#ifdef HALO_HALO2
+		/* (Halo 3 mode: the status line the Guide's card and Discord show, logged as it changes) */
+		if (halo3_mode_active())
+		{
+			static char said[DISCORD_ACTIVITY_TEXT_SIZE * 2];
+			char line[DISCORD_ACTIVITY_TEXT_SIZE * 2];
+
+			if (discord_activity_status_line(&game, line, sizeof(line)) >= 0 && strcmp(line, said))
+			{
+				snprintf(said, sizeof(said), "%s", line);
+				platform_log("h3: status line: %s", line);
+			}
+		}
+#endif
 #ifndef HALO_CONSOLE_NO_GUIDE
 		/* (and the site, about once a minute, while this copy plays a Delta
 		game over the network: never an OpenCE host's) */
