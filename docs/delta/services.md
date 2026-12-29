@@ -57,11 +57,16 @@ tunnel reaches every peer), host migration for dedicated servers.
 | `halo_ce.c` | Halo CE | today's calls (the game list, the friends state, the site's playlists); Halo CE plays exactly as before |
 | `ark_halo2.c` | Project Ark (Halo 2) | its menus ask directly: the player's name (the Delta Tag when signed in), friends, the playlist, ranks |
 | `ark_halo3.c` | Project Ark (Halo 3) | the same providers with Halo 3's title; Halo 3's front end shows them |
-| `halo2_core_stubs.c` | a native Halo 2 core | each of its 94 XOnline and 11 XNet calls mapped to one service and how it answers |
-| `halo3_core_stubs.c` | a native Halo 3 core (started) | its user, session, friends, Guide, voice, content and achievement calls, mapped the same way |
+| `halo2_core_stubs.c` | a native Halo 2 core (not wired) | each of its 94 XOnline and 11 XNet calls mapped to one service and how it answers |
+| `halo3_core_stubs.c` | a native Halo 3 core (started, not wired) | its user, session, friends, Guide, voice, content and achievement calls, mapped the same way |
 
-The stub tables hold call names and the answer each gets, nothing more:
-the services are our own, written against what the games ask for.
+The stub tables are a plan for native cores, and nothing in the game calls
+them yet: no native Halo 2 or Halo 3 core exists. Halo 2 and Halo 3 modes
+run on the Halo 1 engine and reach the services through Project Ark's
+adapters and the engine's own calls. The services' tests read the tables
+to check that each row names a real service. They hold call names and the
+answer each gets, nothing more: the services are our own, written against
+what the games ask for.
 
 ### Identity for the games
 
