@@ -229,6 +229,7 @@ struct h3c_location
 	float position[3];
 	float facing;
 	short variant;
+	short conditions[4];    /* (ODST: its fire team's Firefight round range and set range - {0, 0} any -, h3c_odst_conditions) */
 };
 
 struct h3c_squad
@@ -1452,6 +1453,19 @@ H2_ALIGN static long h3c_weapon_paths(struct h3_cache *cache, struct h3_sandbox_
 	return n;
 }
 
+/* (ODST) the Firefight round and set ranges of the fire team (or spawn point) whose place h3c_odst_location adds next: a spawn
+condition's words 2..5 (the ODST decomp ee05873, squad_definitions.h s_odst_spawn_conditions: a difficulty mask, then the round
+range, then the set range) */
+static short h3c_odst_conditions[4];
+
+H2_ALIGN static void h3c_odst_conditions_read(struct h3_cache *cache, unsigned long conditions)
+{
+	int k;
+
+	for (k = 0; k < 4; k++)
+		h3c_odst_conditions[k] = conditions ? (short)h3_cache_read16(cache, conditions + 4 + 2 * (unsigned long)k) : 0;
+}
+
 /* (ODST) a starting location of the squad being gathered: its character and
 weapon by the palettes' indices, at a place; whether it was kept */
 H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes,
@@ -1493,6 +1507,7 @@ H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *
 	if (variant == NONE)
 		return FALSE;
 	o->variant = variant;
+	memcpy(o->conditions, h3c_odst_conditions, sizeof(o->conditions));
 	if (s->team == NONE)
 		s->team = h3c.characters[character].team;
 	s->location_count++;
@@ -1633,6 +1648,7 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		return;
 	name[31] = 0;
 	h3c.squads_seen++;
+	h3c_odst_conditions_read(cache, 0);
 	/* (Firefight: its survival squads alone - sq_sur_..: the mission's own are never placed -, and those past the encounters'
 	limit kept as spares, placed in a finished squad's encounter: sc120 has 167 of them, its bosses' and bonus round's last.
 	HALO_ODST_SURVIVAL_SQUADS=0: in order, as before) */
@@ -1707,6 +1723,10 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		}
 		character_index = (short)read16(l + 0x32);
 		weapon_index = (short)read16(l + 0x34);
+		/* (the point's fire team's conditions, else the point's own) */
+		h3c_odst_conditions_read(cache, cell);
+		if (!h3c_odst_conditions[0] && !h3c_odst_conditions[1] && !h3c_odst_conditions[2] && !h3c_odst_conditions[3])
+			h3c_odst_conditions_read(cache, points + 0x90UL * (unsigned long)n);
 		if (character_index == NONE)
 			character_index = h3c_odst_choice(cache, cell, 0x14);
 		if (weapon_index == NONE)
@@ -1736,6 +1756,7 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		}
 		memcpy(origin, f + 0x10, 12);
 		memcpy(&facing, f + 0x20, 4);
+		h3c_odst_conditions_read(cache, cell);
 		/* (Firefight: a wave squad off the map, waiting for its Phantom: at a drop point - h3c_odst_drop_point. HALO_ODST_DROP_POINTS=0
 		not) */
 		if (firefight && k == 0 && palettes->in_level && !palettes->in_level(palettes->context, origin) &&
@@ -1812,6 +1833,25 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		else if (vehicle_cells)
 			h3c.squads_vehicle++;
 		return;
+	}
+	h3c_odst_conditions_read(cache, 0);
+	/* (Firefight: places whose fire team plays only some rounds or sets - sc100's Bugger squads: four Buggers in round 1, a captain and
+	three after - given to the scripts' side, which places those whose ranges hold. HALO_ODST_SPAWN_CONDITIONS=0: every place always) */
+	if (firefight && !(getenv("HALO_ODST_SPAWN_CONDITIONS") && !atoi(getenv("HALO_ODST_SPAWN_CONDITIONS"))))
+	{
+		boolean bounded = FALSE;
+
+		for (n = 0; n < s->location_count && !bounded; n++)
+			bounded = s->locations[n].conditions[0] || s->locations[n].conditions[1] || s->locations[n].conditions[2] ||
+				s->locations[n].conditions[3];
+		if (bounded)
+		{
+			short conditions[H3C_MAXIMUM_LOCATIONS][4];
+
+			for (n = 0; n < s->location_count; n++)
+				memcpy(conditions[n], s->locations[n].conditions, sizeof(conditions[n]));
+			h3_campaign_squad_conditions(s->h3_index, s->location_count, conditions);
+		}
 	}
 	if (s == &spare)
 	{

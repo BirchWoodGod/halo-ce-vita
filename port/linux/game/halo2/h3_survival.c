@@ -898,6 +898,10 @@ void h3_survival_event(char const *name) { (void)name; }
 long h3_survival_event_count(void) { return 0; }
 char const *h3_survival_event_name(long event) { (void)event; return NULL; }
 long h3_survival_event_shown(long *ticks) { (void)ticks; return NONE; }
+boolean h3_survival_type_lists_template(short type, long template_tag) { (void)type; (void)template_tag; return FALSE; }
+char const *h3_survival_type_name(short type) { (void)type; return NULL; }
+long h3_survival_type_templates(short type) { (void)type; return 0; }
+long h3_survival_type_template(short type, long j, short *most, short *fewest) { (void)type; (void)j; *most = *fewest = 0; return NONE; }
 boolean h3_survival_death(void) { return FALSE; }
 long h3_survival_bonus_ticks_left(void) { return 0; }
 

@@ -18,6 +18,9 @@ The scripts ask the wave's type (survival_mode_get_wave_squad) and give it to ai
 a wave's types a wave plays is not known: a wave kind's list in order (the round's first main wave
 its first type, the next its second) - a STAND-IN. A wave kind of the variant with kind 0 plays its
 types in that order too; MCC may pick at random for its other kind (2).
+
+Each of an ODST level's squads names a squad template (the squad's 0x50), so ai_place_wave places
+the wave's group's squads whose template the type lists (h3_campaign.c survival_wave_typed).
 */
 
 enum
@@ -35,6 +38,7 @@ static struct
 		char name[32];
 		long template_count;
 		char templates[H3VW_TEMPLATES][48];
+		long template_tags[H3VW_TEMPLATES];
 		unsigned long words[H3VW_TEMPLATES];
 	} types[H3VW_TYPES];
 } h3vw;
@@ -71,6 +75,7 @@ static void h3vw_read(struct h3_cache *cache)
 			char const *leaf = template_name ? strrchr(template_name, '\\') : NULL;
 
 			snprintf(h3vw.types[k].templates[j], sizeof(h3vw.types[k].templates[j]), "%s", leaf ? leaf + 1 : template_name ? template_name : "?");
+			h3vw.types[k].template_tags[j] = template_tag;
 			h3vw.types[k].words[j] = h3_cache_read32(cache, templates + 0x28 * (unsigned long)j + 0x1C);
 		}
 		h3vw.types[k].template_count = j;
@@ -81,9 +86,16 @@ static void h3vw_read(struct h3_cache *cache)
 	if (log_on())
 	{
 		for (k = 0; k < h3vw.count; k++)
-			platform_log("h3 survival: wave squad type %ld %s: %ld templates (%s%s%s%s)", k, h3vw.types[k].name, h3vw.types[k].template_count,
-				h3vw.types[k].templates[0], h3vw.types[k].template_count > 1 ? ", " : "", h3vw.types[k].template_count > 1 ? h3vw.types[k].templates[1] : "",
-				h3vw.types[k].template_count > 2 ? ", .." : "");
+		{
+			char list[H3VW_TEMPLATES * 60];
+			long length = 0, j;
+
+			list[0] = 0;
+			for (j = 0; j < h3vw.types[k].template_count; j++)
+				length += snprintf(list + length, sizeof(list) - (size_t)length, "%s%s %08lx", j ? ", " : "", h3vw.types[k].templates[j],
+					h3vw.types[k].words[j]);
+			platform_log("h3 survival: wave squad type %ld %s: %ld templates (%s)", k, h3vw.types[k].name, h3vw.types[k].template_count, list);
+		}
 	}
 }
 
@@ -119,4 +131,43 @@ static void h3vw_wave_log(short type)
 		h3vw.read && type < h3vw.count ? h3vw.types[type].templates[0] : "",
 		h3vw.read && type < h3vw.count && h3vw.types[type].template_count > 1 ? ", " : "",
 		h3vw.read && type < h3vw.count && h3vw.types[type].template_count > 1 ? h3vw.types[type].templates[1] : "");
+}
+
+/* whether a wave squad type lists a squad template (its tag); FALSE: the type is not in the map's list, or has no templates */
+boolean h3_survival_type_lists_template(short type, long template_tag)
+{
+	long j;
+
+	/* (no game variant: the scripts' type is the 0 survival_mode_get_wave_squad answers then, not a choice) */
+	if (!h3vv.read || !h3vw.read || type < 0 || type >= h3vw.count || template_tag == NONE)
+		return FALSE;
+	for (j = 0; j < h3vw.types[type].template_count; j++)
+	{
+		if (h3vw.types[type].template_tags[j] == template_tag)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* a wave squad type's templates (0: not in the map's list), and template j's tag and the most and fewest squads of it a wave
+places: the first two of its four bytes, read so - a STAND-IN reading, not verified: in every two-template type of MCC's files
+the first bytes add up to 8 (5 + 3, 6 + 2, 4 + 4) and the second is never above the first */
+long h3_survival_type_templates(short type)
+{
+	return h3vv.read && h3vw.read && type >= 0 && type < h3vw.count ? h3vw.types[type].template_count : 0;
+}
+
+long h3_survival_type_template(short type, long j, short *most, short *fewest)
+{
+	if (j < 0 || j >= h3_survival_type_templates(type))
+		return NONE;
+	*most = (short)((h3vw.types[type].words[j] >> 24) & 0xFF);
+	*fewest = (short)((h3vw.types[type].words[j] >> 16) & 0xFF);
+	return h3vw.types[type].template_tags[j];
+}
+
+/* a wave squad type's name (NULL: not in the map's list) */
+char const *h3_survival_type_name(short type)
+{
+	return h3vw.read && type >= 0 && type < h3vw.count ? h3vw.types[type].name : NULL;
 }

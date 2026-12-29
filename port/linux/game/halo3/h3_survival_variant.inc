@@ -23,9 +23,8 @@ read here by comparing the 35 files MCC ships against what their names say:
 A skull unit is 64 bits: 48 not read, Halo 3's nine primary skulls (an integer of 9 bits, bit n
 skull n: iron, black eye, tough luck, catch, fog, famine, thunderstorm, tilt, mythic), 7 bits
 (the secondary skulls, none set in any file: not read). A wave is a 2-bit kind (not known), its
-squad count (8 bits), five squad types (8 bits each) and 7 bits. Which squads a squad type
-names is not known yet: the waves' squads are still picked from the level's own survival squads
-by the wave's kind.
+squad count (8 bits), five squad types (8 bits each) and 7 bits. A squad type's squads are the
+level's survival squads whose squad template the type lists (h3_survival_waves.inc).
 
 classic's skulls come out as ODST's Firefight plays: round 1 Tough Luck, round 2 and Catch, round
 3 and Black Eye; set 2 Tilt, set 3 and Famine, set 4 and Mythic; its lives 7.

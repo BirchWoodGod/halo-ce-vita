@@ -143,4 +143,12 @@ here - a life taken and the player made again at a start, or none left and he st
 boolean h3_survival_death(void);
 long h3_survival_bonus_ticks_left(void);
 
+/* (h3_campaign.c, ai_place_wave) whether the wave squad type the scripts give lists the squad template template_tag (a tag
+index): the survival globals' list. FALSE: the type is not in it, or names no templates */
+boolean h3_survival_type_lists_template(short type, long template_tag);
+char const *h3_survival_type_name(short type);
+/* its templates' count, and template j's tag (NONE none) with the most and fewest squads of it a wave places */
+long h3_survival_type_templates(short type);
+long h3_survival_type_template(short type, long j, short *most, short *fewest);
+
 #endif /* __H3_SURVIVAL_H */
