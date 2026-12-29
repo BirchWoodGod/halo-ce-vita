@@ -200,7 +200,7 @@ enum projectile_detonation_timer_starts
 enum projectile_potential_response_flags
 {
 	_projectile_potential_response_only_against_units_bit = 0,
-	/* port: MCC's (H1A tools), read on an MCC map alone */
+	/* port: MCC's (H1A tools) and Halo 3's: read on an MCC map and on a Halo 3 level alone */
 	_projectile_potential_response_never_against_units_bit,
 	NUMBER_OF_PROJECTILE_POTENTIAL_RESPONSE_FLAGS,
 };
