@@ -441,7 +441,11 @@ H3_ALIGN static int request_compare(void const *a, void const *b)
 		return x->page < y->page ? -1 : 1;
 	if (x->offset != y->offset)
 		return x->offset < y->offset ? -1 : 1;
-	return 0;
+	/* (two reads of the same bytes - a bitmap's tinted copies - in the
+	order they were asked for: qsort's order of equals is the C library's
+	own, and a Mac made a level's bitmaps in another order than a Linux
+	server, their tags naming other offsets, #4383) */
+	return x < y ? -1 : x > y ? 1 : 0;
 }
 
 /* the bytes [at, at + size) of a page's data given to the requests that

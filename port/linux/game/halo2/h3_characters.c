@@ -58,6 +58,9 @@ long h3_weapons_extra_grenade_count(void);
 #include "units/biped_definitions.h"
 #include "physics/collision_model_definitions.h"
 
+/* (the make's sorts and float maths the same on every machine, #4383) */
+#include "h3_make_portable.h"
+
 /* (h3_level.c) this engine's collision BSP (0x60 bytes at field of the
 region) from a Halo 3 one in the map's tag data (its eight blocks at
 address); FALSE if it cannot be */

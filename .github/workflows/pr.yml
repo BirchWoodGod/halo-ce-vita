@@ -92,6 +92,14 @@ jobs:
           docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src -e HALO_H2_ALLOCATORS_REQUIRED=1 -e HALO_H2_ALLOCATORS_TARGETS=server-x64 -e PYTHONDONTWRITEBYTECODE=1 alpine:3.22
           sh -c "apk add --no-cache -q clang lld llvm musl-dev linux-headers python3 py3-pytest samurai &&
           python3 -m pytest -q -rs -p no:cacheprovider tools/test_h2_allocators.py"
+      # (the Halo 3 make's sorts and float maths, h3_make_portable.h: the
+      # same bytes every run and with every C library, musl's here -
+      # tools/test_h3_make_stable.py; the make itself needs maps)
+      - name: Halo 3 make is the same every run
+        run: >-
+          docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src -e PYTHONDONTWRITEBYTECODE=1 alpine:3.22
+          sh -c "apk add --no-cache -q clang musl-dev python3 py3-pytest &&
+          python3 -m pytest -q -rs -p no:cacheprovider tools/test_h3_make_stable.py"
       # the server again without link-time optimization (the debug
       # configuration, as a developer's `ninja server-x64` builds with
       # --lto=off): the release builds above drop code that is never reached

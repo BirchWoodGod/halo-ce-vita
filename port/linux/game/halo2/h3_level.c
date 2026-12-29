@@ -109,6 +109,9 @@ make's: h2_build_heap.h; the desktop's PC tier as before) */
 #define H2_BUILD_HEAP_WRAP
 #include "h2_build_heap.h"
 
+/* (the make's sorts and float maths the same on every machine, #4383) */
+#include "h3_make_portable.h"
+
 #define H3_ALIGN __attribute__((force_align_arg_pointer))
 
 void platform_log(char const *format, ...);
@@ -11465,9 +11468,13 @@ static boolean menu_decorators_last(struct build const *build)
 
 H3_ALIGN static int surface_ref_compare(void const *a, void const *b)
 {
-	float x = ((struct surface_ref const *)a)->center, y = ((struct surface_ref const *)b)->center;
+	struct surface_ref const *p = a, *q = b;
 
-	return x < y ? -1 : x > y ? 1 : 0;
+	/* (equal centres by their surface: qsort's order of equals is the C
+	library's own, and differs between machines) */
+	if (p->center != q->center)
+		return p->center < q->center ? -1 : 1;
+	return p->surface < q->surface ? -1 : p->surface > q->surface ? 1 : 0;
 }
 
 H3_ALIGN static int material_compare(void const *a, void const *b)
@@ -13121,6 +13128,12 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		struct material *m = &build->materials[i];
 		short const *clusters = (short const *)m->clusters.data;
 		float const *bounds = (float const *)m->bounds.data;
+		/* (each surface's every field set, the ones a material puts in more
+		clusters too: theirs was left as the heap had it, and a surface whose
+		byte said "last" was sorted after the rest - its cluster's subclusters
+		came out in another order from one make to the next) */
+		boolean last = menu_decorators_last(build) && m->shader >= 0 &&
+			!strncmp(build->shaders[m->shader].path, "h3\\shaders\\decorator", 19);
 
 		for (k = 0; k < m->triangle_count; k++)
 		{
@@ -13130,10 +13143,10 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			if (c < 0 || c >= build->cluster_count || !cluster_surfaces[c])
 				continue;
 			s = &cluster_surfaces[c][cluster_surface_counts[c]++];
+			memset(s, 0, sizeof(*s));
 			s->surface = material_first[i] + k;
 			memcpy(s->bounds, bounds + 6 * k, sizeof(s->bounds));
-			s->last = menu_decorators_last(build) && m->shader >= 0 &&
-				!strncmp(build->shaders[m->shader].path, "h3\\shaders\\decorator", 19);
+			s->last = last;
 		}
 		for (k = 0; k < (long)(m->more_clusters.size / (2 * sizeof(long))); k++)
 		{
@@ -13143,8 +13156,10 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			if (c < 0 || c >= build->cluster_count || !cluster_surfaces[c] || t < 0 || t >= m->triangle_count)
 				continue;
 			s = &cluster_surfaces[c][cluster_surface_counts[c]++];
+			memset(s, 0, sizeof(*s));
 			s->surface = material_first[i] + t;
 			memcpy(s->bounds, bounds + 6 * t, sizeof(s->bounds));
+			s->last = last;
 		}
 		bytes_free(&m->more_clusters);
 		bytes_free(&m->clusters);
