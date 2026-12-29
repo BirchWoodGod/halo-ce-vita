@@ -56,14 +56,32 @@ struct structure_culling_console_triangles
 	float center_x[4], center_y[4], center_z[4], radius[4];
 };
 
+/* a bucket as the walk reads it, everything it asks of one side by side: the box as its middle and half its size, the
+cone, its pairings, the first bucket after those split from its subcluster and, in the first of them, their box
+together */
 struct structure_culling_console_bucket
 {
-	/* the first bucket after this one that is split from another subcluster */
+	float center[3], extent[3];
+	float source_center[3], source_extent[3];
+	float cone_center[3], cone_radius, cone_axis[3], cone_cutoff, cone_sine;
+	real_rectangle3d const *source_bounds;
+	long first_pairing;
+	long pairing_count;
 	long source_end;
-	/* (the first bucket of those split from one subcluster) their bounds together */
-	real_rectangle3d source_bounds;
-	/* the bounds are those of the bucket's own triangles, every one of them tested */
+	boolean facing_eligible;
+	/* the box is that of the bucket's own triangles, every one of them tested */
 	boolean bounds_exact;
+};
+
+/* a box this far inside a plane (world units) before it is taken as inside, and this far outside before it is taken
+as outside: more than the arithmetic's error, on the side that keeps a surface */
+#define STRUCTURE_CULLING_CONSOLE_BOX_MARGIN 0.01f
+
+/* the view's six planes for the boxes' test, a plane a place (two spare, zero): the normals, their sizes, the
+distances */
+struct structure_culling_console_planes
+{
+	float i[8], j[8], k[8], d[8], size_i[8], size_j[8], size_k[8];
 };
 
 static struct
@@ -219,20 +237,50 @@ void structure_culling_console_built(struct structure_bsp *structure)
 		struct structure_culling_console_bucket *built = &structure_culling_console.buckets[b];
 		boolean joined = bucket->source_bounds && b + 1 < structure_culling.bucket_count &&
 			structure_culling.buckets[b + 1].source_bounds == bucket->source_bounds;
+		real_rectangle3d together = bucket->bounds;
+		short axis;
 
-		built->source_end = joined ? structure_culling_console.buckets[b + 1].source_end : b + 1;
-		built->source_bounds = bucket->bounds;
-		if (joined)
+		if (!(b > 0 && structure_culling.buckets[b - 1].source_bounds && structure_culling.buckets[b - 1].source_bounds == bucket->source_bounds))
 		{
-			real_rectangle3d const *box = &structure_culling_console.buckets[b + 1].source_bounds;
-			real_point3d low;
-			real_point3d high;
+			/* (the first of a subcluster's buckets: the bounds of all of them, which follow it) */
+			long other;
 
-			low.x = box->x0, low.y = box->y0, low.z = box->z0;
-			high.x = box->x1, high.y = box->y1, high.z = box->z1;
-			structure_culling_bounds_add(&built->source_bounds, &low);
-			structure_culling_bounds_add(&built->source_bounds, &high);
+			for (other = b + 1; other < structure_culling.bucket_count && bucket->source_bounds &&
+				structure_culling.buckets[other].source_bounds == bucket->source_bounds; ++other)
+			{
+				real_rectangle3d const *box = &structure_culling.buckets[other].bounds;
+				real_point3d low;
+				real_point3d high;
+
+				low.x = box->x0, low.y = box->y0, low.z = box->z0;
+				high.x = box->x1, high.y = box->y1, high.z = box->z1;
+				structure_culling_bounds_add(&together, &low);
+				structure_culling_bounds_add(&together, &high);
+			}
 		}
+		for (axis = 0; axis < 3; ++axis)
+		{
+			real const *bounds = &bucket->bounds.x0 + axis * 2;
+			real const *all = &together.x0 + axis * 2;
+
+			/* (half the size a little over: the middle and the half are rounded) */
+			built->center[axis] = 0.5f * (bounds[0] + bounds[1]);
+			built->extent[axis] = 0.5f * (bounds[1] - bounds[0]) * 1.0001f + 0.0005f;
+			built->source_center[axis] = 0.5f * (all[0] + all[1]);
+			built->source_extent[axis] = 0.5f * (all[1] - all[0]) * 1.0001f + 0.0005f;
+		}
+		built->cone_center[0] = bucket->cone.center.x, built->cone_center[1] = bucket->cone.center.y;
+		built->cone_center[2] = bucket->cone.center.z;
+		built->cone_radius = bucket->cone.radius;
+		built->cone_axis[0] = bucket->cone.axis.i, built->cone_axis[1] = bucket->cone.axis.j, built->cone_axis[2] = bucket->cone.axis.k;
+		built->cone_cutoff = bucket->cone.cutoff;
+		built->cone_sine = bucket->cone.cutoff > 0.0f && bucket->cone.cutoff < 1.0f ?
+			square_root(1.0f - bucket->cone.cutoff * bucket->cone.cutoff) : 0.0f;
+		built->source_bounds = bucket->source_bounds;
+		built->first_pairing = bucket->first_pairing;
+		built->pairing_count = bucket->pairing_count;
+		built->source_end = joined ? structure_culling_console.buckets[b + 1].source_end : b + 1;
+		built->facing_eligible = bucket->facing_eligible;
 		/* (a bucket with a pairing that is not testable has its subcluster's bounds, not its triangles') */
 		built->bounds_exact = bucket->pairing_count > 0;
 		for (p = bucket->first_pairing; p < bucket->first_pairing + bucket->pairing_count; ++p)
@@ -248,50 +296,137 @@ void structure_culling_console_built(struct structure_bsp *structure)
 		structure_culling.pairing_count, structure_culling.bucket_count);
 }
 
-/* structure_culling_box_test by each plane's two deciding corners: 0 outside, 1 across a plane, 2 inside all six;
-*crossed: the planes some corner is outside of */
-static short structure_culling_console_box_test(real_plane3d const planes[6], real_rectangle3d const *box, unsigned long *crossed)
+#ifdef STRUCTURE_CULLING_CONSOLE_NEON
+/* a bit for each of four places whose mask is set */
+static inline unsigned long structure_culling_console_bits(uint32x4_t mask)
+{
+	static const uint32_t place[4] = { 1, 2, 4, 8 };
+	uint32x4_t bits = vandq_u32(mask, vld1q_u32(place));
+	uint32x2_t sum = vadd_u32(vget_low_u32(bits), vget_high_u32(bits));
+
+	return vget_lane_u32(vpadd_u32(sum, sum), 0);
+}
+#endif
+
+static void structure_culling_console_planes_set(struct structure_culling_console_planes *set, real_plane3d const planes[6])
 {
 	short plane_index;
-	unsigned long mask = 0;
+
+	memset(set, 0, sizeof(*set));
+	for (plane_index = 0; plane_index < 6; ++plane_index)
+	{
+		set->i[plane_index] = planes[plane_index].n.i;
+		set->j[plane_index] = planes[plane_index].n.j;
+		set->k[plane_index] = planes[plane_index].n.k;
+		set->d[plane_index] = planes[plane_index].d;
+		set->size_i[plane_index] = fabsf(planes[plane_index].n.i);
+		set->size_j[plane_index] = fabsf(planes[plane_index].n.j);
+		set->size_k[plane_index] = fabsf(planes[plane_index].n.k);
+	}
+}
+
+/* a box against the six planes, by its middle's distance and its reach along each plane's normal: 0 outside one of
+them (by the margin), 2 inside all six (by the margin), else 1; *crossed: the planes it is not surely inside of */
+static inline short structure_culling_console_box_test(struct structure_culling_console_planes const *planes,
+	float const *center, float const *extent, unsigned long *crossed)
+{
+	unsigned long outside = 0;
+	unsigned long across = 0;
+#ifdef STRUCTURE_CULLING_CONSOLE_NEON
+	short half;
+
+	for (half = 0; half < 8; half += 4)
+	{
+		float32x4_t distance = vmulq_n_f32(vld1q_f32(planes->i + half), center[0]);
+		float32x4_t reach = vmulq_n_f32(vld1q_f32(planes->size_i + half), extent[0]);
+
+		distance = vmlaq_n_f32(distance, vld1q_f32(planes->j + half), center[1]);
+		distance = vmlaq_n_f32(distance, vld1q_f32(planes->k + half), center[2]);
+		distance = vsubq_f32(distance, vld1q_f32(planes->d + half));
+		reach = vmlaq_n_f32(reach, vld1q_f32(planes->size_j + half), extent[1]);
+		reach = vmlaq_n_f32(reach, vld1q_f32(planes->size_k + half), extent[2]);
+		outside |= structure_culling_console_bits(
+			vcgtq_f32(vsubq_f32(distance, reach), vdupq_n_f32(STRUCTURE_CULLING_CONSOLE_BOX_MARGIN))) << half;
+		across |= structure_culling_console_bits(
+			vcgtq_f32(vaddq_f32(distance, reach), vdupq_n_f32(-STRUCTURE_CULLING_CONSOLE_BOX_MARGIN))) << half;
+	}
+#else
+	short plane_index;
 
 	for (plane_index = 0; plane_index < 6; ++plane_index)
 	{
-		real_plane3d const *plane = &planes[plane_index];
-		real_point3d inner;
-		real_point3d outer;
+		float distance = planes->i[plane_index] * center[0] + planes->j[plane_index] * center[1] +
+			planes->k[plane_index] * center[2] - planes->d[plane_index];
+		float reach = planes->size_i[plane_index] * extent[0] + planes->size_j[plane_index] * extent[1] +
+			planes->size_k[plane_index] * extent[2];
 
-		if (plane->n.i > 0.0f) { inner.x = box->x0; outer.x = box->x1; } else { inner.x = box->x1; outer.x = box->x0; }
-		if (plane->n.j > 0.0f) { inner.y = box->y0; outer.y = box->y1; } else { inner.y = box->y1; outer.y = box->y0; }
-		if (plane->n.k > 0.0f) { inner.z = box->z0; outer.z = box->z1; } else { inner.z = box->z1; outer.z = box->z0; }
-		if (plane3d_distance_to_point(plane, &inner) > 0.0f)
+		if (distance - reach > STRUCTURE_CULLING_CONSOLE_BOX_MARGIN)
 		{
-			return 0;
+			outside |= 1UL << plane_index;
 		}
-		if (plane3d_distance_to_point(plane, &outer) > 0.0f)
+		if (distance + reach > -STRUCTURE_CULLING_CONSOLE_BOX_MARGIN)
 		{
-			mask |= 1UL << plane_index;
+			across |= 1UL << plane_index;
 		}
 	}
-	*crossed = mask;
-	return mask ? 1 : 2;
+#endif
+	if (outside & 0x3F)
+	{
+		return 0;
+	}
+	*crossed = across & 0x3F;
+	return *crossed ? 1 : 2;
+}
+
+/* structure_culling_cone_facing from the bucket's own copy of its cone, the verdicts a hair's width more cautious:
+away only when every triangle of the cone surely faces away */
+static inline short structure_culling_console_cone_facing(struct structure_culling_console_bucket const *bucket,
+	float const *camera)
+{
+	float view[3], length, sine, cosine, bound, dot, slack;
+
+	view[0] = camera[0] - bucket->cone_center[0];
+	view[1] = camera[1] - bucket->cone_center[1];
+	view[2] = camera[2] - bucket->cone_center[2];
+	length = sqrtf(view[0] * view[0] + view[1] * view[1] + view[2] * view[2]);
+	if (bucket->cone_cutoff <= 0.0f || length <= bucket->cone_radius)
+	{
+		return _structure_culling_facing_mixed;
+	}
+	sine = bucket->cone_radius / length;
+	cosine = sqrtf(1.0f - sine * sine);
+	if (bucket->cone_cutoff * cosine - bucket->cone_sine * sine <= 0.0f)
+	{
+		return _structure_culling_facing_mixed;
+	}
+	bound = length * (bucket->cone_sine * cosine + bucket->cone_cutoff * sine);
+	dot = bucket->cone_axis[0] * view[0] + bucket->cone_axis[1] * view[1] + bucket->cone_axis[2] * view[2];
+	slack = 0.0001f * length + 0.0001f;
+	if (dot < -bound - slack)
+	{
+		return _structure_culling_facing_away;
+	}
+	if (dot > bound + slack)
+	{
+		return _structure_culling_facing_toward;
+	}
+	return _structure_culling_facing_mixed;
 }
 
 /* the triangles of a four that are left out (a bit each): behind their plane where the facing is tested, their sphere
 outside one of the crossed planes where the view's planes are */
-static unsigned long structure_culling_console_four_out(struct structure_culling_console_triangles const *four,
-	real_point3d const *camera, boolean facing, real_plane3d const *planes, unsigned long crossed)
+static inline unsigned long structure_culling_console_four_out(struct structure_culling_console_triangles const *four,
+	float const *camera, boolean facing, struct structure_culling_console_planes const *planes, unsigned long crossed)
 {
 #ifdef STRUCTURE_CULLING_CONSOLE_NEON
 	uint32x4_t out = vdupq_n_u32(0);
-	uint32_t lanes[4];
 
 	if (facing)
 	{
-		float32x4_t side = vmulq_n_f32(vld1q_f32(four->normal_i), camera->x);
+		float32x4_t side = vmulq_n_f32(vld1q_f32(four->normal_i), camera[0]);
 
-		side = vmlaq_n_f32(side, vld1q_f32(four->normal_j), camera->y);
-		side = vmlaq_n_f32(side, vld1q_f32(four->normal_k), camera->z);
+		side = vmlaq_n_f32(side, vld1q_f32(four->normal_j), camera[1]);
+		side = vmlaq_n_f32(side, vld1q_f32(four->normal_k), camera[2]);
 		side = vsubq_f32(side, vld1q_f32(four->normal_d));
 		out = vcltq_f32(side, vdupq_n_f32(-STRUCTURE_CULLING_CONSOLE_FACING_MARGIN));
 	}
@@ -299,42 +434,42 @@ static unsigned long structure_culling_console_four_out(struct structure_culling
 	{
 		float32x4_t x = vld1q_f32(four->center_x), y = vld1q_f32(four->center_y), z = vld1q_f32(four->center_z);
 		float32x4_t radius = vld1q_f32(four->radius);
+		short plane_index;
 
-		for (; crossed; ++planes, crossed >>= 1)
+		for (plane_index = 0; crossed; ++plane_index, crossed >>= 1)
 		{
 			if (crossed & 1)
 			{
-				float32x4_t distance = vmulq_n_f32(x, planes->n.i);
+				float32x4_t distance = vmulq_n_f32(x, planes->i[plane_index]);
 
-				distance = vmlaq_n_f32(distance, y, planes->n.j);
-				distance = vmlaq_n_f32(distance, z, planes->n.k);
-				distance = vsubq_f32(distance, vdupq_n_f32(planes->d));
+				distance = vmlaq_n_f32(distance, y, planes->j[plane_index]);
+				distance = vmlaq_n_f32(distance, z, planes->k[plane_index]);
+				distance = vsubq_f32(distance, vdupq_n_f32(planes->d[plane_index]));
 				out = vorrq_u32(out, vcgtq_f32(distance, radius));
 			}
 		}
 	}
-	vst1q_u32(lanes, out);
-	return (lanes[0] & 1) | (lanes[1] & 2) | (lanes[2] & 4) | (lanes[3] & 8);
+	return structure_culling_console_bits(out);
 #else
 	unsigned long out = 0;
 	short lane;
 
 	for (lane = 0; lane < 4; ++lane)
 	{
-		if (facing && four->normal_i[lane] * camera->x + four->normal_j[lane] * camera->y + four->normal_k[lane] * camera->z -
+		if (facing && four->normal_i[lane] * camera[0] + four->normal_j[lane] * camera[1] + four->normal_k[lane] * camera[2] -
 			four->normal_d[lane] < -STRUCTURE_CULLING_CONSOLE_FACING_MARGIN)
 		{
 			out |= 1UL << lane;
 		}
 		else if (crossed)
 		{
-			real_plane3d const *plane = planes;
 			unsigned long mask;
+			short plane_index;
 
-			for (mask = crossed; mask; ++plane, mask >>= 1)
+			for (mask = crossed, plane_index = 0; mask; ++plane_index, mask >>= 1)
 			{
-				if ((mask & 1) && four->center_x[lane] * plane->n.i + four->center_y[lane] * plane->n.j +
-					four->center_z[lane] * plane->n.k - plane->d > four->radius[lane])
+				if ((mask & 1) && four->center_x[lane] * planes->i[plane_index] + four->center_y[lane] * planes->j[plane_index] +
+					four->center_z[lane] * planes->k[plane_index] - planes->d[plane_index] > four->radius[lane])
 				{
 					out |= 1UL << lane;
 					break;
@@ -348,18 +483,32 @@ static unsigned long structure_culling_console_four_out(struct structure_culling
 
 /* the clusters' walk of structure_culling_traverse (planes: its six, the far plane set; order: its clusters' order).
 FALSE: not taken, the caller's own walk runs */
+#if defined(__GNUC__)
+__attribute__((hot))
+#endif
 boolean structure_culling_console_walk(struct structure_bsp *structure, real_plane3d *planes, short const *order)
 {
 	boolean bucket_facing_test = TEST_FLAG(structure_culling_tests, _structure_culling_bucket_facing_bit);
 	boolean triangle_facing_test = TEST_FLAG(structure_culling_tests, _structure_culling_triangle_facing_bit);
 	boolean triangle_frustum_test = TEST_FLAG(structure_culling_tests, _structure_culling_triangle_frustum_bit);
+	struct structure_culling_console_planes plane_set;
+	struct structure_culling_pairing const *pairings = structure_culling.pairings;
+	unsigned long surface_count = (unsigned long)structure->surfaces.count;
+	long submitted = render.environment_surface_count;
+	long tested = 0;
+	long buckets = 0;
+	float camera[3];
 	short c;
 
 	if (!structure_culling_console.block || structure_culling_debug_enabled)
 	{
 		return FALSE;
 	}
-	for (c = 0; c < render.rendered_cluster_count; ++c)
+	camera[0] = render.camera.position.x, camera[1] = render.camera.position.y, camera[2] = render.camera.position.z;
+	/* (the six planes are the same for every cluster: the view's five and the caller's far plane) */
+	memcpy(planes, render.frustum.world_planes, _structure_culling_frustum_plane_far * sizeof(*planes));
+	structure_culling_console_planes_set(&plane_set, planes);
+	for (c = 0; c < render.rendered_cluster_count && submitted < MAXIMUM_RENDERED_ENVIRONMENT_SURFACES; ++c)
 	{
 		struct rendered_cluster const *rendered_cluster = rendered_cluster_get(order[c]);
 		struct structure_culling_cluster const *cluster = &structure_culling.clusters[rendered_cluster->cluster_index];
@@ -367,38 +516,45 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 			structures_use_pvs_for_vs || render.cluster_index == NONE ? &render.frustum : &rendered_cluster->frustum;
 		unsigned long crossed;
 		long end = cluster->first_bucket + cluster->bucket_count;
-		/* (the buckets split from one subcluster, from source_first to source_end: all inside the six planes) */
+		/* (the buckets split from one subcluster end at source_end: all of them inside the six planes) */
 		long source_end = 0;
 		boolean source_inside = FALSE;
 		long b;
 
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
-		{
-			break;
-		}
-		memcpy(planes, render.frustum.world_planes, _structure_culling_frustum_plane_far * sizeof(*planes));
-		if (!cluster->bucket_count || !structure_culling_console_box_test(planes, &cluster->bounds, &crossed))
+		if (!cluster->bucket_count)
 		{
 			continue;
 		}
-		for (b = cluster->first_bucket; b < end; ++b)
 		{
-			struct structure_culling_bucket const *bucket = &structure_culling.buckets[b];
-			struct structure_culling_console_bucket const *console_bucket = &structure_culling_console.buckets[b];
+			/* (the cluster's bounds are its buckets' together) */
+			float center[3], extent[3];
+			short axis;
+
+			for (axis = 0; axis < 3; ++axis)
+			{
+				real const *bounds = &cluster->bounds.x0 + axis * 2;
+
+				center[axis] = 0.5f * (bounds[0] + bounds[1]);
+				extent[axis] = 0.5f * (bounds[1] - bounds[0]) * 1.0001f + 0.0005f;
+			}
+			if (!structure_culling_console_box_test(&plane_set, center, extent, &crossed))
+			{
+				continue;
+			}
+		}
+		for (b = cluster->first_bucket; b < end && submitted < MAXIMUM_RENDERED_ENVIRONMENT_SURFACES; ++b)
+		{
+			struct structure_culling_console_bucket const *bucket = &structure_culling_console.buckets[b];
 			short facing = _structure_culling_facing_mixed;
 			short box;
 			boolean triangle_facing;
 			long p;
 			long last;
 
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
-			{
-				break;
-			}
 			if (b >= source_end)
 			{
 				/* (the first bucket of a subcluster's, or one of no subcluster) */
-				source_end = console_bucket->source_end;
+				source_end = bucket->source_end;
 				source_inside = FALSE;
 				if (bucket->source_bounds && !render_frustum_cube_visible(frustum, bucket->source_bounds, FALSE))
 				{
@@ -407,7 +563,7 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 				}
 				if (source_end > b + 1)
 				{
-					box = structure_culling_console_box_test(planes, &console_bucket->source_bounds, &crossed);
+					box = structure_culling_console_box_test(&plane_set, bucket->source_center, bucket->source_extent, &crossed);
 					if (!box)
 					{
 						b = source_end - 1;
@@ -416,7 +572,7 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 					source_inside = box == 2;
 				}
 			}
-			HALO_PERF_COUNT(_halo_perf_culling_buckets, 1);
+			++buckets;
 			if (source_inside)
 			{
 				box = 2;
@@ -424,19 +580,19 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 			}
 			else
 			{
-				box = structure_culling_console_box_test(planes, &bucket->bounds, &crossed);
+				box = structure_culling_console_box_test(&plane_set, bucket->center, bucket->extent, &crossed);
 				if (!box)
 				{
 					continue;
 				}
-				if (!console_bucket->bounds_exact)
+				if (!bucket->bounds_exact)
 				{
 					crossed = 0x3F;
 				}
 			}
 			if (bucket->facing_eligible && (bucket_facing_test || triangle_facing_test))
 			{
-				facing = structure_culling_cone_facing(&bucket->cone, &render.camera.position);
+				facing = structure_culling_console_cone_facing(bucket, camera);
 				if (facing == _structure_culling_facing_away && bucket_facing_test)
 				{
 					continue;
@@ -448,38 +604,44 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 				crossed = 0;
 			}
 			last = bucket->first_pairing + bucket->pairing_count;
+			if (triangle_facing || crossed)
+			{
+				tested += bucket->pairing_count;
+			}
 			for (p = bucket->first_pairing; p < last; )
 			{
 				/* (the four this pairing is in: its triangles from p to the four's end or the bucket's) */
 				long four_end = MIN((p | 3) + 1, last);
 				unsigned long out = triangle_facing || crossed ?
-					structure_culling_console_four_out(&structure_culling_console.triangles[p >> 2], &render.camera.position,
-						triangle_facing, planes, crossed) : 0;
+					structure_culling_console_four_out(&structure_culling_console.triangles[p >> 2], camera, triangle_facing,
+						&plane_set, crossed) : 0;
 
-				HALO_PERF_COUNT(_halo_perf_culling_triangles, triangle_facing || crossed ? four_end - p : 0);
 				for (; p < four_end; ++p)
 				{
-					long surface_index = structure_culling.pairings[p].surface_index;
+					unsigned long surface_index = (unsigned long)pairings[p].surface_index;
 
-					if ((out & (1UL << (p & 3))) || (unsigned long)surface_index >= (unsigned long)structure->surfaces.count ||
+					if ((out & (1UL << (p & 3))) || surface_index >= surface_count ||
 						BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, surface_index))
 					{
 						continue;
 					}
-					if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+					if (submitted >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
 					{
 						p = last;
 						break;
 					}
-					HALO_PERF_COUNT(_halo_perf_culling_pairings, 1);
 					BIT_VECTOR_SET_FLAG(render.environment_surface_flags, surface_index, TRUE);
-					++render.environment_surface_count;
-					++structure_culling_submitted;
+					++submitted;
 				}
 			}
 		}
 	}
-	HALO_PERF_COUNT(_halo_perf_structure_surfaces, render.environment_surface_count);
+	structure_culling_submitted += submitted - render.environment_surface_count;
+	render.environment_surface_count = (short)submitted;
+	HALO_PERF_COUNT(_halo_perf_culling_buckets, buckets);
+	HALO_PERF_COUNT(_halo_perf_culling_triangles, tested);
+	HALO_PERF_COUNT(_halo_perf_culling_pairings, submitted);
+	HALO_PERF_COUNT(_halo_perf_structure_surfaces, submitted);
 	return TRUE;
 }
 
