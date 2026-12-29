@@ -1469,6 +1469,9 @@ HALO_H3_FP_SCALE=1 undo each; HALO_H3_FP_VIEW_LOG=1 logs the view. */
 static float h3_fp_view_pitch[4];
 static float h3_fp_view_half_height_tangent[4];
 static float h3_fp_view_weapon_ratio[4] = { 1.0f, 1.0f, 1.0f, 1.0f };   /* (the unzoomed view's tangent over rfix2's) */
+/* (how far under the middle the aim sits, a share of the half height: the unzoomed view's, kept for a zoom - -1 not
+made yet) */
+static float h3_fp_view_aim_fraction[4] = { -1.0f, -1.0f, -1.0f, -1.0f };
 
 static float h3_fp_env_of(char const *value, float fallback)
 {
@@ -1564,6 +1567,7 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 	/* (HZ-4: unzoomed the aim sits 0.112 of the height under the middle - the camera 5.10 degrees over the aim on the
 	measured view; rfix2's 7/32 with its view) */
 	fraction = h3_fp_env("HALO_H3_RETICLE", h3_fp_view_weapon_ratio[local_player_index] != 1.0f ? 0.224f : 7.0f / 32.0f);
+	h3_fp_view_aim_fraction[local_player_index] = fraction > 0.0f && fraction < 1.0f ? fraction : 0.0f;
 	if (fraction > 0.0f && fraction < 1.0f)
 	{
 		real_vector3d left, turned_forward, turned_up;
@@ -1599,6 +1603,27 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 float h3_first_person_view_pitch(short local_player_index)
 {
 	return local_player_index >= 0 && local_player_index < 4 ? h3_fp_view_pitch[local_player_index] : 0.0f;
+}
+
+/* (hud1_zoom.c) how far under the middle the aim sits, a share of the half height, zoomed as unzoomed: the
+unzoomed view's (0.224 on the measured view, rfix2's 7/32 without it, HALO_H3_RETICLE; 0 none). The original keeps
+one share for every field of view: its camera is turned up by atan(the view's half tangent x the vertical view
+offset - the globals' player control crosshair location -) and its crosshair anchor is where the aim projects,
+that share of the half height under the middle, zoomed or not (observer.cpp observer_result_compute_parameters,
+chud_draw.cpp's crosshair and reticle anchors, first_person_camera.cpp c_first_person_camera::update: Aaron Summers
+(summers-aaron), Halo 3 decomp, commit f0728e3). Before, a zoom used 7/32 while the measured view had 0.224, so the
+reticle and the HUD hung from it moved up as a zoom began and stayed there while zoomed */
+float h3_first_person_aim_fraction(short local_player_index)
+{
+	if (local_player_index >= 0 && local_player_index < 4 && h3_fp_view_aim_fraction[local_player_index] >= 0.0f)
+		return h3_fp_view_aim_fraction[local_player_index];
+	{
+		/* (no unzoomed frame drawn yet, a level that starts zoomed: the unzoomed rule's own) */
+		float fraction = h3_fp_env("HALO_H3_RETICLE", h3_fp_env("HALO_H3_FOV_ACROSS_WIDTH", 1.0f) != 0.0f &&
+			h3_fp_env("HALO_H3_FOV_MEASURED", 1.0f) != 0.0f ? 0.224f : 7.0f / 32.0f);
+
+		return fraction > 0.0f && fraction < 1.0f ? fraction : 0.0f;
+	}
 }
 
 /* the lowered reticle's drop in pixels for a view half_height pixels high (h3_hud.c) */
