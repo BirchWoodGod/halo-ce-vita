@@ -171,6 +171,10 @@ In Halo 3 mode (`--mode halo3`, the Xbox 360 disc's maps), Forge edits Halo 3's 
 - **No AI characters** on a Halo 3 map: the campaign maps Forge brings characters from are the Xbox's Halo CE missions. The AI, CAMPAIGN VEHICLES and CAMPAIGN OBJECTS categories are empty.
 - **Teleporters:** the Halo 3 pads (Sender Node, Receiver Node, Two-Way Node in TELEPORTERS) take players: the first sender to the first receiver, the second to the second, and two-way nodes in pairs, both ways. Halo 3's own channel setting isn't there yet, so pairs follow the order they were placed in.
 
+## Halo 2 maps
+
+Halo 2 had no Forge, so on Halo 2's maps it's an extra you turn on: `game.forge_halo2` in `config.toml` (`HALO_FORGE_HALO2=1`), off by default. With it on, in Halo 2 mode (`--mode halo2`, the Xbox or MCC files), Forge edits Halo 2's multiplayer maps, the disc's and the map packs': Lockout, Ascension, Midship, Ivory Tower, Beaver Creek, Burial Mounds, Colossus, Coagulation, Zanzibar, Headlong, Waterworks, Foundation, Containment, Warlock, Turf, Gemini, Sanctuary, Relic, Terminal, Elongation, Uplift, District, Backwash, Desolation and Tombstone, the ones you have. Start one from the console for now (`forge start lockout`); Halo 2's menus don't have a FORGE row yet. Layouts are saved per map as on any other. Halo 2's own palette and names come next; for now the palette is the level's objects.
+
 ## From the console
 
 - `forge start bloodgulch` starts a Forge game of Blood Gulch (any of the Xbox multiplayer maps or the campaign missions, by its short name: `beavercreek`, `hangemhigh`, `longest`, `a30`, `b30`...).

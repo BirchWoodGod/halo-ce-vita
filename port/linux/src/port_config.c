@@ -2621,6 +2621,12 @@ static const struct config_setting config_settings[] =
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
 		"console's forge commands. Local games only. On by default on the\n"
 		"computers. FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
+#ifdef HALO_HALO2
+	{ "game.forge_halo2", _config_boolean, "false", "HALO_FORGE_HALO2", _environment_value, _platform_desktop,
+		"Halo 2 mode only: Forge on Halo 2's multiplayer maps, the console's\n"
+		"forge commands for now. Halo 2 had no Forge. Off by default. See\n"
+		"docs/forge.md." },
+#endif
 	/* (forge.h FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the console's
 	tables keeps the console's numbers) */
 #ifdef HALO_CONSOLE_LIMITS
