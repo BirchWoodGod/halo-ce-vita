@@ -1,0 +1,241 @@
+name: Vita
+
+# The Vita app built from a clean checkout, on GitHub's own Linux runners:
+#
+# - tests: the host tests (the updater's core against a stand-in for the
+#   release list, the first start's screens, the controller ports) and the
+#   VPK check's own test;
+# - vpk: warthog.vpk built with the public VitaSDK (vdpm), each kind of
+#   build; what is in it listed in the log and checked
+#   (tools/vita_vpk_check.py: only the program, its description and this
+#   repository's own files for it; no game data, no system module), and
+#   only then uploaded to the run;
+# - release-files: on a release's tag (vita-b<build>, -beta, -nightly:
+#   docs/vita-updater.md), or by hand with a build number, the release
+#   build and the files a release has: the VPK, the update's files, their
+#   list and its signature. They are uploaded to the run and nowhere else:
+#   this workflow creates no release and no tag, and has no permission to.
+#
+# The build needs no game files and no secret. The list is signed with the
+# release key when the repository has it as the secret VITA_UPDATE_KEY (the
+# private key's PEM text: docs/vita-updater.md, "Keys"); without it, with a
+# key made for the run and thrown away, which no app accepts.
+#
+# Everything a run of a public repository logs or uploads is public: no
+# step reads a game's files, and none is on the runner.
+on:
+  push:
+    branches:
+      - "birchwood-vita-*"
+      # (the game's branches live in the same repository under these names)
+      - "!**-chupathingy"
+    tags:
+      - "vita-b*"
+  workflow_dispatch:
+    inputs:
+      release_build:
+        description: Also make a release's files with this build number (empty, none), to this run only
+        type: string
+        default: ""
+      release_channel:
+        description: The channel of those files
+        type: choice
+        options: [stable, beta, nightly]
+        default: beta
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vita-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # (the SDK's release series the app is developed with, and the clang)
+  VITASDK_CHANNEL: "2026.08"
+  LLVM_MAJOR: "23"
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - &game
+        name: The game (the submodule's commit)
+        run: |
+          # (from this repository first: a fork keeps the game's branch
+          # beside the app's, and the commit may not be upstream yet)
+          commit=$(git ls-tree HEAD chupathingyce | awk '{ print $3 }')
+          upstream=$(git config -f .gitmodules submodule.chupathingyce.url)
+          git init -q chupathingyce
+          git -C chupathingyce fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$commit" \
+            || git -C chupathingyce fetch -q --depth 1 "$upstream" "$commit"
+          git -C chupathingyce checkout -q FETCH_HEAD
+          git -C chupathingyce log -1 --format='the game: %H %s'
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends gcc gcc-multilib python3-pytest
+      - name: The updater's core
+        run: python3 -m pytest -q -rs tools/test_vita_update.py
+      - name: The first start's screens
+        run: python3 tools/vita_setup_test.py "$RUNNER_TEMP/setup-work" "$RUNNER_TEMP/setup-shots"
+      - name: The controller ports
+        run: |
+          cc -Iport/vita/include port/vita/tests/vita_ctrl_ports_test.c port/vita/host/vita_ctrl_ports.c \
+            -o "$RUNNER_TEMP/vita_ctrl_ports_test"
+          "$RUNNER_TEMP/vita_ctrl_ports_test"
+      - name: The VPK check
+        run: python3 tools/vita_vpk_check.py --self-test
+
+  vpk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the release build (WRTV00001)
+          - kind: release
+            options: --release
+          # the release build with the Halo 2 and Halo 3 modes, a real Vita's
+          # memory window (--vita-test-runs: the modes' menus start their games
+          # through the network test's host, which a console build has only
+          # with it; without it the modes do not compile)
+          - kind: release-halo2
+            options: --release --vita-halo2 --vita-halo3-device --vita-test-runs
+          # a dev build (WRTD00001), as a push's quick check that it still builds
+          - kind: dev
+            options: ""
+    name: vpk (${{ matrix.kind }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - *game
+      - &toolchain
+        name: clang and ninja
+        env:
+          APT_PACKAGES: clang-${{ env.LLVM_MAJOR }} lld-${{ env.LLVM_MAJOR }} llvm-${{ env.LLVM_MAJOR }} ninja-build python3-fonttools
+          APT_CACHE: ${{ runner.temp }}/apt
+        run: |
+          # (the game's own installer: apt.llvm.org's clang, its key pinned)
+          timeout 1200 bash chupathingyce/.github/actions/apt/install.sh
+          echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
+          "/usr/lib/llvm-$LLVM_MAJOR/bin/clang" --version | head -n 1
+      - &vitasdk
+        name: VitaSDK
+        run: |
+          # (the public SDK, by its own package manager: https://github.com/vitasdk/vdpm)
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          git clone -q --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" log -1 --format='vdpm: %H'
+          "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$VITASDK"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          # (with no one to ask: pacman's own switch for that, when vdpm's install wants an answer)
+          "$VITASDK/bin/vdpm" install sdl3 < /dev/null \
+            || "$VITASDK/bin/vdpm" pacman -- --noscriptlet --sync --needed --noconfirm sdl3
+          "$VITASDK/bin/vdpm" status
+          "$VITASDK/bin/vdpm" list
+          "$VITASDK/bin/arm-vita-eabi-gcc" --version | head -n 1
+      - name: Build
+        run: |
+          python3 chupathingyce/configure.py --console-port port/vita ${{ matrix.options }}
+          ninja vita
+      - name: What is in the VPK
+        run: |
+          ls -l build/vita/warthog.vpk
+          sha256sum build/vita/warthog.vpk
+          python3 tools/vita_vpk_check.py build/vita/warthog.vpk
+      # (after the check, and the VPK alone: the build's own output)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warthog-vita-${{ matrix.kind }}
+          path: build/vita/warthog.vpk
+          if-no-files-found: error
+          retention-days: 7
+
+  release-files:
+    # What a release has, made and checked, and left on this run: nothing
+    # here publishes. A person makes the release, from these files.
+    if: startsWith(github.ref, 'refs/tags/vita-b') || (github.event_name == 'workflow_dispatch' && inputs.release_build != '')
+    needs: [tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - *game
+      - *toolchain
+      - *vitasdk
+      - name: The build number and the channel
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/vita-b') }}
+          INPUT_BUILD: ${{ inputs.release_build }}
+          INPUT_CHANNEL: ${{ inputs.release_channel }}
+        run: |
+          # (a tag says both: vita-b13, vita-b13-beta, vita-b13-nightly)
+          if [ "$IS_TAG" = true ]; then
+            case "$REF_NAME" in
+              *-beta) channel=beta; number=${REF_NAME%-beta} ;;
+              *-nightly) channel=nightly; number=${REF_NAME%-nightly} ;;
+              *) channel=stable; number=$REF_NAME ;;
+            esac
+            number=${number##*b}
+          else
+            channel=${INPUT_CHANNEL:-beta}; number=$INPUT_BUILD
+          fi
+          case "$number" in ""|*[!0-9]*) echo "::error::no build number in '$REF_NAME' / '$INPUT_BUILD'"; exit 1 ;; esac
+          version="$(python3 -c "import sys; sys.path.insert(0, 'chupathingyce'); from tools.version import base_version; print(base_version())") (build $number)"
+          echo "RELEASE_BUILD=$number" >> "$GITHUB_ENV"
+          echo "RELEASE_CHANNEL=$channel" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "build $number, channel $channel, version $version"
+      - name: Build
+        run: |
+          # (--vita-unsafe: the updater keeps an update's files in the app's own folder)
+          python3 chupathingyce/configure.py --console-port port/vita \
+            --release --vita-unsafe --vita-build-number "$RELEASE_BUILD"
+          ninja vita
+      - name: What is in the VPK
+        run: |
+          sha256sum build/vita/warthog.vpk
+          python3 tools/vita_vpk_check.py build/vita/warthog.vpk
+      - name: The update's files, their list and its signature
+        env:
+          VITA_UPDATE_KEY: ${{ secrets.VITA_UPDATE_KEY }}
+        run: |
+          # (the key is a file outside the checkout for as long as this step runs)
+          key="$RUNNER_TEMP/update-key.pem"
+          if [ -n "$VITA_UPDATE_KEY" ]; then
+            (umask 077; printf '%s\n' "$VITA_UPDATE_KEY" > "$key")
+            echo "signing with the repository's release key (VITA_UPDATE_KEY)"
+            signed_with="the repository's release key"
+          else
+            python3 tools/vita_update_sign.py keygen "$key" > /dev/null
+            echo "::warning::no VITA_UPDATE_KEY secret: the list is signed with a key made for this run, which no app accepts"
+            signed_with="a key made for this run and thrown away (NOT the release key: no app takes this update)"
+          fi
+          public=$(python3 tools/vita_update_sign.py public "$key" | sed -n 's/^as hex.*: //p')
+          python3 tools/vita_update_sign.py make --key "$key" --out release --app WRTV00001 \
+            --build "$RELEASE_BUILD" --version "$RELEASE_VERSION" --channel "$RELEASE_CHANNEL" \
+            build/vita/eboot.bin build/vita/app0/shaders.pak
+          rm -f "$key"
+          python3 tools/vita_update_sign.py verify --public "$public" release
+          cp build/vita/warthog.vpk release/warthog.vpk
+          {
+            echo "Warthog Vita $RELEASE_VERSION, channel $RELEASE_CHANNEL"
+            echo "commit $GITHUB_SHA"
+            echo "signed with: $signed_with; public half $public"
+            echo
+            (cd release && sha256sum -- *)
+          } > "$RUNNER_TEMP/release-files.txt"
+          cat "$RUNNER_TEMP/release-files.txt"
+          mv "$RUNNER_TEMP/release-files.txt" release/release-files.txt
+      # (to the run: a release is made by a person, from these)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warthog-vita-release-files
+          path: release
+          if-no-files-found: error
+          retention-days: 7

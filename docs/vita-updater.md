@@ -231,6 +231,41 @@ again.
 A list uploaded again to the same release is fetched again (its asset id
 changes).
 
+### Built on GitHub
+
+`.github/workflows/vita.yml` does steps 1 to 3 on GitHub's own Linux runners,
+from a clean checkout with the public VitaSDK and no game files:
+
+- on a push of a tag that names a release (`vita-b13`, `vita-b13-beta`,
+  `vita-b13-nightly`): the build number and the channel are the tag's;
+- by hand, on any branch, with a build number and a channel
+  (`gh workflow run vita.yml --ref <branch> -f release_build=13 -f release_channel=beta`).
+
+Its `release-files` job builds `--release --vita-unsafe --vita-build-number N`,
+runs `tools/vita_vpk_check.py` on the VPK (below), makes and verifies the
+assets, and uploads them with `warthog.vpk` and a list of their SHA-256 sums
+as the run's `warthog-vita-release-files` artifact. **It publishes nothing**:
+it has read access alone, creates no release and no tag, and step 4 stays a
+person's. The files are downloaded from the run and uploaded to the release
+by hand.
+
+The key: the job signs with the repository secret **`VITA_UPDATE_KEY`**, the
+whole text of the release key's `.pem` file (Settings > Secrets and variables
+> Actions > New repository secret; the name exactly so). Only the maintainer
+adds it; it is never in the tree, and the job writes it to a file outside the
+checkout for the one step that signs and deletes it there. Without the secret
+the job makes a key for the run, signs with it, says so in the log and in
+`release-files.txt`, and throws the key away: the files are then right in
+every way but the signature, which no app accepts. A run on a fork, which has
+no secrets, is always that.
+
+`tools/vita_vpk_check.py warthog.vpk` lists every file of a VPK with its size
+and SHA-256 and fails unless they are exactly the program, `sce_sys/param.sfo`
+and the files the repository keeps under `port/vita/sce_sys` and
+`port/vita/app0`: no map, made level, sound, disc image or system module
+(`libshacccg.suprx` above all), by name or by how a file starts. Every build
+of the workflow runs it before anything is uploaded.
+
 ## On the card
 
 Everything the updater writes is in two folders.
