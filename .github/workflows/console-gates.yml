@@ -21,21 +21,6 @@ name: Console gates
 #
 # Not a required check: ci-ok doesn't wait for it.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "source/**"
-      - "port/common/**"
-      - "port/linux/**"
-      - "port/console/**"
-      - "port/include/**"
-      - "port/third_party/**"
-      - "configure.py"
-      - "tools/console_build.py"
-      - "tools/modules.txt"
-      - "tools/modules.py"
-      - ".github/workflows/console-gates.yml"
-      - "tools/console_gates.py"
   workflow_dispatch:
     inputs:
       game-ref:

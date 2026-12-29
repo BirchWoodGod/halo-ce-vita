@@ -2,15 +2,17 @@
 
 | Workflow | When | What |
 |---|---|---|
-| PR (`pr.yml`) | every push to a pull request that is ready for review (a draft gets none; marking it ready starts it) | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up. Beside it, outside `ci-ok`: the 64-bit Windows release build (`windows64`, Halo 2 mode and LTO), whose link alone catches a symbol two units define on Windows |
+| PR (`pr.yml`) | a pull request that is ready for review, on each push (a draft gets none; marking it ready starts it) | one check: does it build (the 32-bit Linux release build, no tests). `ci-ok` sums it up |
 | Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, the Steam Deck's own build (a test build, released from 0.9.3a: [steamdeck.md](steamdeck.md)), Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
-| iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
+| iOS (`ios.yml`) | by hand on any branch | the iPhone and iPad app and the Apple TV's, unsigned |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
-| Console gates (`console-gates.yml`) | a pull request that changes what the consoles build (`source/`, `port/common/`, `port/linux/`, `port/console/`, `port/include/`, `port/third_party/`, the build lists), and by hand | the Wii U built here, and the original Xbox and Xbox 360 built in their own repositories with the pull request's head as their game. Not part of `ci-ok`: [Console gates](#console-gates) |
-| Compile flags (`compile-flags.yml`) | a pull request that changes the build tools (macOS and Windows), a push to `main`, and by hand | holds every unit's compile flags against `tools/compile_flags/` |
+| Console gates (`console-gates.yml`) | by hand on any branch | the Wii U build, and the Original Xbox and Xbox 360 builds through their own repositories |
+| Compile flags (`compile-flags.yml`) | by hand on any branch | holds every unit's compile flags against `tools/compile_flags/` |
 | Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader (a bounded run) |
 | Server image (`server-image.yml`) | when a release is published, and by hand | pushes the server's container image |
 | board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a pull request's areas (`.github/labeler.yml`) when it is opened or reopened (not on later pushes) |
+
+**Where CI runs:** only where something is packaged: the nightly and the release Builds run every platform and the tests. A pull request gets one build check, nothing more. Everything else runs by hand when a change needs it (`gh workflow run <workflow> --ref <branch>`).
 
 ## Pull requests
 
