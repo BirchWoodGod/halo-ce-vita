@@ -832,7 +832,9 @@ static void h3at_support_update(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	if (game_connection() == _game_connection_network_client || (HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS") && !atoi(HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS"))))
+	char const *setting = HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS");
+
+	if (game_connection() == _game_connection_network_client || (setting && !atoi(setting)))
 		return;
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
