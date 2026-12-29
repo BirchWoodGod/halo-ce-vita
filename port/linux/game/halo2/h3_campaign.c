@@ -2357,7 +2357,8 @@ static struct h3cin_frame const *h3cin_frame_now(struct h3cin_scene const **scen
 	if (h3cin.playing == NONE)
 		return NULL;
 	c = &h3cin.list[h3cin.playing];
-	left = h3cin.frame;
+	/* (held before its first frame while the first scene's structure BSP is made - h3cin_update -: the first frame) */
+	left = h3cin.frame > 0 ? h3cin.frame : 0;
 	for (k = 0; k < c->scene_count; k++)
 	{
 		struct h3cin_scene const *scene = c->scenes[k];
@@ -2455,14 +2456,61 @@ static void h3cin_update(void)
 
 		if (s->bsp == NONE)
 		{
-			float p[3];
+			float p[3], camera[3] = { 0.0f, 0.0f, 0.0f };
+			long n, camera_bsp = NONE;
 
 			memcpy(p, s->anchor, sizeof(p));
 			s->bsp = s->anchored ? h3_level_point_bsp(p, 0xFFFFFFFFUL) : -2;
 			if (s->bsp == NONE)
 				s->bsp = -2;
-			platform_log("h3 cinematics: scene %s: its anchor %.1f %.1f %.1f in structure BSP %ld", s->name, s->anchor[0], s->anchor[1],
-				s->anchor[2], s->bsp);
+			/* (the structure BSP the scene's camera shows - it is in, else the first it looks into along its view, else
+			the one under it, up to 1000 units -: a scene's anchor need not be where it is filmed. The Ark's first scene, 070la01_estab, is
+			anchored at the scenario's origin, inside the ship's BSP, and its camera is over the desert: that BSP put in,
+			the picture was black. HALO_H3_CINEMATIC_CAMERA_BSP=0: the anchor's alone, as before) */
+			for (n = 0; s->anchored && n < s->shot_count; n++)
+			{
+				struct h3cin_frame const *f;
+				float c = cosf(s->anchor_yaw), sn = sinf(s->anchor_yaw), look[3], at[3];
+				long step;
+
+				if (!s->shots[n].frame_count || !s->shots[n].frames)
+					continue;
+				f = &s->shots[n].frames[0];
+				camera[0] = s->anchor[0] + c * f->position[0] - sn * f->position[1];
+				camera[1] = s->anchor[1] + sn * f->position[0] + c * f->position[1];
+				camera[2] = s->anchor[2] + f->position[2];
+				look[0] = c * f->forward[0] - sn * f->forward[1];
+				look[1] = sn * f->forward[0] + c * f->forward[1];
+				look[2] = f->forward[2];
+				for (step = 0; step <= 125 && camera_bsp == NONE; step++)
+				{
+					at[0] = camera[0] + look[0] * 8.0f * (float)step;
+					at[1] = camera[1] + look[1] * 8.0f * (float)step;
+					at[2] = camera[2] + look[2] * 8.0f * (float)step;
+					camera_bsp = h3_level_point_bsp(at, 0xFFFFFFFFUL);
+				}
+				/* (a camera in the open looking at the sky: the ground under it) */
+				for (step = 1; step <= 125 && camera_bsp == NONE; step++)
+				{
+					at[0] = camera[0];
+					at[1] = camera[1];
+					at[2] = camera[2] - 8.0f * (float)step;
+					camera_bsp = h3_level_point_bsp(at, 0xFFFFFFFFUL);
+				}
+				break;
+			}
+			platform_log("h3 cinematics: scene %s: its anchor %.1f %.1f %.1f in structure BSP %ld; its first camera at %.1f %.1f %.1f shows BSP %ld",
+				s->name, s->anchor[0], s->anchor[1], s->anchor[2], s->bsp, camera[0], camera[1], camera[2], camera_bsp);
+			/* (a camera in none - out over the sky's own scenery, as 070la01_estab's and 070la03_load_'s -: the
+			structure BSP the cinematic began in, the level's own ground under its sky) */
+			if (s->anchored && camera_bsp == NONE && h3cin.return_bsp >= 0)
+				camera_bsp = h3cin.return_bsp;
+			if (camera_bsp != NONE && camera_bsp != s->bsp && !(HALO_ENV_TICK("HALO_H3_CINEMATIC_CAMERA_BSP") &&
+				!atoi(HALO_ENV_TICK("HALO_H3_CINEMATIC_CAMERA_BSP"))))
+			{
+				platform_log("h3 cinematics: scene %s: structure BSP %ld put in for its camera", s->name, camera_bsp);
+				s->bsp = camera_bsp;
+			}
 		}
 		if (s->bsp >= 0 && s->bsp != h3_level_parts_installed())
 		{
@@ -2532,6 +2580,23 @@ boolean h3_cinematics_camera_frame(real_point3d *position, real_vector3d *forwar
 	up->i = c * f->up[0] - s * f->up[1];
 	up->j = s * f->up[0] + c * f->up[1];
 	up->k = f->up[2];
+	/* (the camera takes unit axes at right angles - an invalid camera command halts the game -: the shot's as
+	stored, made exact; a frame without two such axes is not used) */
+	{
+		real length = magnitude3d(forward), along;
+
+		if (!(length > 0.001f))
+			return FALSE;
+		scale_vector3d(forward, 1.0f / length, forward);
+		along = dot_product3d(forward, up);
+		up->i -= forward->i * along;
+		up->j -= forward->j * along;
+		up->k -= forward->k * along;
+		length = magnitude3d(up);
+		if (!(length > 0.001f))
+			return FALSE;
+		scale_vector3d(up, 1.0f / length, up);
+	}
 	*field_of_view = f->fov > 0.05f && f->fov < 3.0f ? f->fov : 70.0f * 3.14159265f / 180.0f;
 	return fabsf(position->x) < 5000.0f && fabsf(position->y) < 5000.0f && fabsf(position->z) < 5000.0f;
 }
