@@ -76,7 +76,7 @@ static const char bg_h3f_light_source[] =
 	"#define mode_sky h3f[7].y\n"
 	"#define mode_debug h3f[7].z\n"
 	"#define sky_card_floor h3f[7].w\n" /* a sky pixel's light past this is a card's own, not held to exposures.w (0 none) */
-	"#define exposures h3f[8]\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most (0 none) */
+	"#define exposures h3f[8]\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most shown (h3_frame.c's sky_most; 0 none) */
 	"#define visr h3f[9]\n"
 	"#define visr_color h3f[10]\n"
 	"#define sky_ground h3f[11]\n"

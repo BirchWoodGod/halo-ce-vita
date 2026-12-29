@@ -30643,34 +30643,38 @@ part_things_done:
 		/* (before the dome's picture goes: what its added layers have behind them) */
 		f->sky_dome_light = build->sky_dome_image && sky_layers_own(build) ? sky_background_light(build) : 0.0f;
 		f->sky_cards = FALSE;
-		for (i = 0; i < build->shader_count; i++)
 		{
-			struct shader const *sh = &build->shaders[i];
-			int k;
+			/* (read once for every layer) */
+			float const sky_exposure = sky_exposure_of(build), lit_scale = env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
 
-			if (sh->sky_light_index <= 0)
-				continue;
-			if (sh->sky_card)
+			for (i = 0; i < build->shader_count; i++)
 			{
-				float lit[3] = { 0.0f, 0.0f, 0.0f };
+				struct shader const *sh = &build->shaders[i];
+				int k;
 
-				for (k = 0; k < 3; k++)
+				if (sh->sky_light_index <= 0)
+					continue;
+				if (sh->sky_card)
 				{
-					if (sh->sky_light_sum[3] > 0.0f)
-						lit[k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f) * sh->sky_card_albedo[k];
-					f->sky_layer_lights[sh->sky_light_index][k] = (sh->sky_card_light[k] + lit[k]) * sky_exposure_of(build);
+					float lit[3] = { 0.0f, 0.0f, 0.0f };
+
+					for (k = 0; k < 3; k++)
+					{
+						if (sh->sky_light_sum[3] > 0.0f)
+							lit[k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * lit_scale * sh->sky_card_albedo[k];
+						f->sky_layer_lights[sh->sky_light_index][k] = (sh->sky_card_light[k] + lit[k]) * sky_exposure;
+					}
+					f->sky_cards = TRUE;
+					platform_log("h3 level: sky layer %s: a card of its own light, %.3f %.3f %.3f, lit %.3f %.3f %.3f (at the sky's exposure %.3f %.3f %.3f)",
+						sh->path, sh->sky_card_light[0], sh->sky_card_light[1], sh->sky_card_light[2], lit[0], lit[1], lit[2],
+						f->sky_layer_lights[sh->sky_light_index][0], f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
+					continue;
 				}
-				f->sky_cards = TRUE;
-				platform_log("h3 level: sky layer %s: a card of its own light, %.3f %.3f %.3f, lit %.3f %.3f %.3f (at the sky's exposure %.3f %.3f %.3f)",
-					sh->path, sh->sky_card_light[0], sh->sky_card_light[1], sh->sky_card_light[2], lit[0], lit[1], lit[2],
-					f->sky_layer_lights[sh->sky_light_index][0], f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
-				continue;
+				for (k = 0; k < 3; k++)
+					f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure * lit_scale;
+				platform_log("h3 level: sky layer %s: lit by its vertices' colours, %.3f %.3f %.3f", sh->path, f->sky_layer_lights[sh->sky_light_index][0],
+					f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
 			}
-			for (k = 0; k < 3; k++)
-				f->sky_layer_lights[sh->sky_light_index][k] = sh->sky_light_sum[k] / sh->sky_light_sum[3] * sky_exposure_of(build) *
-					env_float("HALO_H3_SKY_LAYER_LIGHT", 1.8f);
-			platform_log("h3 level: sky layer %s: lit by its vertices' colours, %.3f %.3f %.3f", sh->path, f->sky_layer_lights[sh->sky_light_index][0],
-				f->sky_layer_lights[sh->sky_light_index][1], f->sky_layer_lights[sh->sky_light_index][2]);
 		}
 	}
 	free(build->sky_dome_image);

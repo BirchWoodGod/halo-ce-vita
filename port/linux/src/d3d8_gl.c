@@ -10710,7 +10710,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec4 a_heights[2];\n"      /* sea level, rayleigh height, mie height, g */
 		"uniform vec4 a_distances[2];\n"    /* distance bias, maximum thickness */
 		"uniform int mode_level, mode_sky, mode_debug;\n"
-		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most (0 none) */
+		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most shown (h3_frame.c's sky_most; 0 none) */
 		"uniform vec4 visr, visr_color;\n"   /* (ODST's VISR: on, radius; its outline color) */
 		"uniform sampler2D before;\n"      /* (the frame before its effects) */
 		"uniform int has_before;\n"
