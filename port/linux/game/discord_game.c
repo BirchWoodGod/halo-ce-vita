@@ -2,12 +2,14 @@
 DISCORD_GAME.C
 
 What the game is doing, for its activity on Discord (port/linux/src/
-discord_activity.h, p2p_discord.c): the menus, the campaign (its level,
-difficulty and whether others play it too) or a multiplayer game (its game
-type, map, network game's name and players, a team game's score), when it
-began, and the player's discord settings. Looked at once a second; the p2p
-thread sends what changed. The same look says whether this copy plays a
-Delta game, for its presence on the site (browser_presence_playing).
+discord_activity.h, p2p_discord.c) and the Guide's status line: the menus,
+the campaign (its level, difficulty and whether others play it too) or a
+multiplayer game (its game type, map, network game's name and players, a
+team game's score), when it began, and the player's discord settings. A
+Halo 3 level is named as its own .mapinfo names it (halo3/h3_level_names.c).
+Looked at once a second; the p2p thread sends what changed. The same look
+says whether this copy plays a Delta game, for its presence on the site
+(browser_presence_playing).
 
 Scores shown are the team games' that count in points: Capture the Flag,
 Slayer and Race (Oddball and King of the Hill count time, or kills, as the
