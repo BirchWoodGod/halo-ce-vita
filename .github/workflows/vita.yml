@@ -88,6 +88,11 @@ jobs:
           cc -Iport/vita/include port/vita/tests/vita_ctrl_ports_test.c port/vita/host/vita_ctrl_ports.c \
             -o "$RUNNER_TEMP/vita_ctrl_ports_test"
           "$RUNNER_TEMP/vita_ctrl_ports_test"
+      - name: Each game's buttons
+        run: |
+          cc -Iport/vita/include port/vita/tests/vita_controls_test.c port/vita/host/vita_controls.c \
+            -o "$RUNNER_TEMP/vita_controls_test"
+          "$RUNNER_TEMP/vita_controls_test"
       - name: The VPK check
         run: python3 tools/vita_vpk_check.py --self-test
 

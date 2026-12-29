@@ -226,6 +226,54 @@ extern const char *const vita_xbox_variables[VITA_XBOX_COUNT];
 /* each Xbox button's Vita button as shipped (the README's layout) */
 extern const unsigned long vita_xbox_defaults[VITA_XBOX_COUNT];
 
+/* ---------- each game's buttons
+
+Halo keeps the table above (vita_xbox_defaults; each button moved by its
+setting, as Halo CE Vita's Button layout page moved it). Halo 2 and Halo 3
+have their own, by ACTION: the rows above are then what the button does in
+Halo's default layout (A is jump, X is action and reload, White is the
+flashlight, which is Halo 3's equipment), and the Xbox button pressed is the
+one the game's own layout has that action on (Halo 3's action is its right
+bumper, the Xbox's Black; its equipment X). So Square reloads in all three,
+and a touch zone set to RELOAD reloads in all three.
+
+A game's buttons are a preset's, and any action's own setting over it:
+	Vita        Halo CE Vita's places (the table above)
+	Rear touch  the same, and the rear pad's left half crouches, its right
+	            half zooms (where no zone setting says otherwise)
+	Jumper      L jumps, Cross throws the grenade */
+enum
+{
+	VITA_GAME_HALO = 0,
+	VITA_GAME_HALO2 = 2,
+	VITA_GAME_HALO3 = 3,
+};
+
+enum
+{
+	VITA_PRESET_VITA,
+	VITA_PRESET_REAR_TOUCH,
+	VITA_PRESET_JUMPER,
+	VITA_PRESET_COUNT
+};
+#define VITA_PRESET_VALUES "vita", "rear_touch", "jumper"
+
+/* a game's preset setting (NULL for Halo, which has none), and the setting
+of the button of one of its actions (a VITA_XBOX_*; NULL for Off): a
+VITA_BUTTON_VALUES name, or "default" for the preset's (Halo: as shipped) */
+const char *vita_preset_variable(int game);
+const char *vita_action_variable(int game, int xbox_button);
+int vita_preset_named(const char *value);
+/* a preset's button for an action, and its zones' actions */
+unsigned long vita_preset_button(int preset, int xbox_button);
+int vita_preset_zone(int preset, int zone);
+
+/* the game's twelve controls (input_abstraction.c's _game_control_*,
+controller_layout.h's CONTROLLER_ACTION_*) and the game's numbering of the
+Xbox buttons (CONTROLLER_BUTTON_*: the analog eight, the D-pad's four,
+Start, Back, the sticks' clicks), as a layout table has them */
+#define VITA_LAYOUT_ACTIONS 12
+
 /* ---------- the mapping */
 
 struct vita_controls_config
@@ -233,13 +281,20 @@ struct vita_controls_config
 	/* each zone's Xbox button, and each Xbox button's Vita button */
 	int zone_xbox[VITA_ZONE_COUNT];
 	unsigned long xbox_button[VITA_XBOX_COUNT];
-	/* HALO_CROUCH_TOGGLE */
+	/* the settings' Crouch (input.crouch_toggle, HALO_CROUCH_TOGGLE), and the
+	Xbox button crouch is on (the left stick's click, unless the game's
+	layout has it elsewhere) */
 	int crouch_toggle;
+	int crouch_xbox;
 };
 
-/* the zones' Xbox buttons and the Xbox buttons' Vita buttons from the
-environment (the panel's settings), defaults for what is unset */
+/* Halo's: the zones' Xbox buttons and the Xbox buttons' Vita buttons from
+the settings, defaults for what is unset */
 void vita_controls_config_load(struct vita_controls_config *config);
+/* a game's: its preset and its actions' settings, each on the Xbox button
+the game's layout (VITA_LAYOUT_ACTIONS entries; NULL: Halo's default) has
+the action on. VITA_GAME_HALO: vita_controls_config_load */
+void vita_controls_config_load_game(struct vita_controls_config *config, int game, const unsigned char *layout);
 
 /* what the mapping remembers between frames (the crouch toggle) */
 struct vita_controls_state
@@ -265,13 +320,55 @@ struct vita_controls_output
 	unsigned char analog[8];
 };
 
+/* `menus`: in play, in the game's menus, or in a Halo 2 or Halo 3 game's
+own menus, where L and R are the bumpers too (they change tabs there) */
+enum
+{
+	VITA_MAP_PLAY,
+	VITA_MAP_MENUS,
+	VITA_MAP_TITLE_MENUS,
+};
+
 /* the Xbox controller's buttons for the Vita's buttons and the touch zones
 held. In the game's menus the layout is fixed (the D-pad is the D-pad,
 Cross and Circle A and B) and the touch zones do nothing; in play each Xbox
-button is its Vita button's or a zone's (the left stick's click through the
-crouch toggle) */
+button is its Vita button's or a zone's (crouch through the crouch toggle) */
 void vita_controls_map(const struct vita_controls_config *config, struct vita_controls_state *state,
 	unsigned long buttons, unsigned long touch, int menus, struct vita_controls_output *output);
+
+/* a paired controller played as the Xbox's, button for button (the
+settings' Paired layout "original", Halo 2 and Halo 3): `buttons` with its
+bumpers as VITA_BUTTON_L1 and R1, its triggers as VITA_BUTTON_L and R, its
+sticks' clicks as VITA_BUTTON_L3 and R3. Cross Circle Square Triangle are A
+B X Y, L1 and R1 White and Black, the D-pad nothing in play; crouch through
+the crouch toggle */
+void vita_controls_map_pad(const struct vita_controls_config *config, struct vita_controls_state *state,
+	unsigned long buttons, int menus, struct vita_controls_output *output);
+
+/* ---------- the sticks' dead zone (their rest: vita_ctrl_ports.h)
+
+The settings' Stick dead zone (input.stick_dead_zone): how far a stick is
+pushed before the game moves. "xbox" hands the game the stick as it is (the
+game's own dead range, each axis by itself: 27% of the way, Halo 3's left
+stick 24%); "5", "10" and "15" take that share off around the rest first
+(Halo CE Vita's Stick deadzone: for a stick that drifts); "small" and
+"medium" start the game's range at their own, smaller share of each axis, so
+that the whole way past it is the game's whole range */
+enum
+{
+	VITA_DEAD_ZONE_SMALL,
+	VITA_DEAD_ZONE_MEDIUM,
+	VITA_DEAD_ZONE_XBOX,
+	VITA_DEAD_ZONE_COUNT
+};
+/* (per mille of the way from the rest to the end) */
+#define VITA_DEAD_ZONE_PER_MILLE 120, 200, 0
+/* the setting read: the dead zone, and *extra the percent taken off around the rest (0 to 99) */
+int vita_dead_zone_named(const char *value, int *extra);
+/* an axis (-32767..32767, the rest at 0) for the game, whose own dead range
+is game_range (of 32767): the dead zone's share dead, the game's range
+starting where it ends. VITA_DEAD_ZONE_XBOX: the axis as it is */
+int vita_dead_zone_axis(int value, int dead_zone, int game_range);
 
 /* ---------- button icons
 

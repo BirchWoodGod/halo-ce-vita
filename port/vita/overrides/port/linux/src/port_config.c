@@ -1216,7 +1216,19 @@ static const struct config_setting config_settings[] =
 		"a PS TV the first is Player 1's)." },
 	{ "input.gyro_aim", _config_string, "\"false\"", "HALO_GYRO_AIM", _environment_value, _platform_desktop,
 		"Aim by turning the Vita: \"true\" always, \"zoom\" only while zoomed in\n"
-		"with a scope, \"false\" never. Changes at once." },
+		"with a scope, \"hold\" only while input.gyro_button is held (which\n"
+		"then does nothing else in play), \"false\" never. Changes at once." },
+	{ "input.gyro_button", _config_string, "\"l\"", "HALO_GYRO_BUTTON", _environment_value, _platform_desktop,
+		"The button input.gyro_aim \"hold\" aims with while it is held: \"cross\",\n"
+		"\"circle\", \"square\", \"triangle\", \"l\", \"r\", \"up\", \"down\",\n"
+		"\"left\", \"right\" (the D-pad) or \"select\"." },
+	{ "input.gyro_horizontal_axis", _config_string, "\"yaw\"", "HALO_GYRO_TURN", _environment_value,
+		_platform_desktop,
+		"What turns the view left and right: \"yaw\", turning the Vita, or\n"
+		"\"roll\", tilting it like a steering wheel." },
+	{ "input.gyro_aim_assist", _config_boolean, "true", "HALO_GYRO_ASSIST", _environment_value, _platform_desktop,
+		"The stick's aim assist while the gyroscope aims. With false, no aim\n"
+		"assist at all while input.gyro_aim is on." },
 	{ "input.gyro_sensitivity_horizontal", _config_real, "1.0", "HALO_GYRO_SENSITIVITY_HORIZONTAL",
 		_environment_value, _platform_desktop,
 		"How far the view turns with the Vita, when input.gyro_aim is on. 1\n"
@@ -1225,6 +1237,111 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_desktop,
 		"Invert the gyroscope's up and down. With true, tilting the Vita up\n"
 		"looks down. The stick's invert is separate." },
+	{ "input.stick_centre", _config_string, "\"halo2_3\"", "HALO_STICK_CENTRE", _environment_value, _platform_desktop,
+		"Where a stick rests: \"auto\" learns it while the stick lies still and\n"
+		"measures from there (a worn stick rests off its middle, and would walk\n"
+		"or turn by itself); \"off\" takes the middle; \"halo2_3\" learns it in\n"
+		"Halo 2 and Halo 3 and takes the middle in Halo. Changes at once." },
+	{ "input.stick_dead_zone", _config_string, "\"xbox\"", "XV_DEADZONE", _environment_value, _platform_desktop,
+		"How far a stick is pushed before the game moves: \"xbox\" is the game's\n"
+		"own (27% of the way), \"small\" 12% and \"medium\" 20%; \"5\", \"10\" or\n"
+		"\"15\" add that much to the Xbox's, for a stick that drifts." },
+	{ "input.look_sensitivity", _config_integer, "100", "XV_LOOK_SENS", _environment_value, _platform_desktop,
+		"How far the look stick counts as pushed, in percent: 50 to 200. The\n"
+		"game's own LOOK SENSITIVITY sets its top speed." },
+	{ "input.invert_look", _config_boolean, "false", "XV_INVERT_Y", _environment_value, _platform_desktop,
+		"Reverse the look stick's up and down, on top of the game's own setting." },
+	{ "input.crouch_toggle", _config_boolean, "true", "HALO_CROUCH_TOGGLE", _environment_value, _platform_desktop,
+		"Crouch: true, a press crouches and the next one stands; false, crouch\n"
+		"while the button is held." },
+	{ "input.paired_layout", _config_string, "\"original\"", "HALO_PAIRED_LAYOUT", _environment_value,
+		_platform_desktop,
+		"A paired controller in Halo 2 and Halo 3: \"original\", the Xbox\n"
+		"controller button for button (L1 and R1 the bumpers, L2 and R2 the\n"
+		"triggers, L3 and R3 crouch and zoom), or \"vita\", as the Vita's own\n"
+		"buttons. Halo plays it as the Vita's buttons either way." },
+	{ "vita_buttons_halo2.preset", _config_string, "\"vita\"", "HALO_VITA_BUTTONS_HALO2", _environment_value,
+		_platform_desktop,
+		"Halo 2's buttons on the Vita: \"vita\" (Halo's places: Square reloads,\n"
+		"the D-pad zooms, crouches, switches grenades and lights the flashlight),\n"
+		"\"rear_touch\" (the same, and the rear touch pad crouches and zooms) or\n"
+		"\"jumper\" (L jumps, Cross throws the grenade)." },
+	{ "vita_buttons_halo2.jump", _config_string, "\"default\"", "HALO_VITA_HALO2_A", _environment_value, _platform_desktop,
+		"The Vita button of each action in Halo 2, in play: \"cross\", \"circle\",\n"
+		"\"square\", \"triangle\", \"l\", \"r\", \"up\", \"down\", \"left\", \"right\" (the\n"
+		"D-pad), \"select\" or \"none\"; \"default\" is the preset's. Jump." },
+	{ "vita_buttons_halo2.melee", _config_string, "\"default\"", "HALO_VITA_HALO2_B", _environment_value, _platform_desktop,
+		"Melee." },
+	{ "vita_buttons_halo2.action", _config_string, "\"default\"", "HALO_VITA_HALO2_X", _environment_value, _platform_desktop,
+		"Action and reload." },
+	{ "vita_buttons_halo2.switch_weapon", _config_string, "\"default\"", "HALO_VITA_HALO2_Y", _environment_value, _platform_desktop,
+		"Switch weapon." },
+	{ "vita_buttons_halo2.switch_grenade", _config_string, "\"default\"", "HALO_VITA_HALO2_BLACK", _environment_value, _platform_desktop,
+		"Switch grenade type." },
+	{ "vita_buttons_halo2.flashlight", _config_string, "\"default\"", "HALO_VITA_HALO2_WHITE", _environment_value, _platform_desktop,
+		"The flashlight." },
+	{ "vita_buttons_halo2.grenade", _config_string, "\"default\"", "HALO_VITA_HALO2_LEFT_TRIGGER", _environment_value, _platform_desktop,
+		"Throw a grenade." },
+	{ "vita_buttons_halo2.fire", _config_string, "\"default\"", "HALO_VITA_HALO2_RIGHT_TRIGGER", _environment_value, _platform_desktop,
+		"Fire." },
+	{ "vita_buttons_halo2.crouch", _config_string, "\"default\"", "HALO_VITA_HALO2_LEFT_STICK", _environment_value, _platform_desktop,
+		"Crouch." },
+	{ "vita_buttons_halo2.zoom", _config_string, "\"default\"", "HALO_VITA_HALO2_RIGHT_STICK", _environment_value, _platform_desktop,
+		"Zoom." },
+	{ "vita_buttons_halo2.scoreboard", _config_string, "\"default\"", "HALO_VITA_HALO2_BACK", _environment_value, _platform_desktop,
+		"The scoreboard." },
+	{ "vita_buttons_halo3.preset", _config_string, "\"vita\"", "HALO_VITA_BUTTONS_HALO3", _environment_value,
+		_platform_desktop,
+		"Halo 3's buttons on the Vita: \"vita\", \"rear_touch\" or \"jumper\", as\n"
+		"Halo 2's. Square is action and reload, D-pad right uses equipment." },
+	{ "vita_buttons_halo3.jump", _config_string, "\"default\"", "HALO_VITA_HALO3_A", _environment_value, _platform_desktop,
+		"The Vita button of each action in Halo 3, in play: \"cross\", \"circle\",\n"
+		"\"square\", \"triangle\", \"l\", \"r\", \"up\", \"down\", \"left\", \"right\" (the\n"
+		"D-pad), \"select\" or \"none\"; \"default\" is the preset's. Jump." },
+	{ "vita_buttons_halo3.melee", _config_string, "\"default\"", "HALO_VITA_HALO3_B", _environment_value, _platform_desktop,
+		"Melee." },
+	{ "vita_buttons_halo3.action", _config_string, "\"default\"", "HALO_VITA_HALO3_X", _environment_value, _platform_desktop,
+		"Action and reload." },
+	{ "vita_buttons_halo3.switch_weapon", _config_string, "\"default\"", "HALO_VITA_HALO3_Y", _environment_value, _platform_desktop,
+		"Switch weapon." },
+	{ "vita_buttons_halo3.switch_grenade", _config_string, "\"default\"", "HALO_VITA_HALO3_BLACK", _environment_value, _platform_desktop,
+		"Switch grenade type." },
+	{ "vita_buttons_halo3.equipment", _config_string, "\"default\"", "HALO_VITA_HALO3_WHITE", _environment_value, _platform_desktop,
+		"Use equipment." },
+	{ "vita_buttons_halo3.grenade", _config_string, "\"default\"", "HALO_VITA_HALO3_LEFT_TRIGGER", _environment_value, _platform_desktop,
+		"Throw a grenade." },
+	{ "vita_buttons_halo3.fire", _config_string, "\"default\"", "HALO_VITA_HALO3_RIGHT_TRIGGER", _environment_value, _platform_desktop,
+		"Fire." },
+	{ "vita_buttons_halo3.crouch", _config_string, "\"default\"", "HALO_VITA_HALO3_LEFT_STICK", _environment_value, _platform_desktop,
+		"Crouch." },
+	{ "vita_buttons_halo3.zoom", _config_string, "\"default\"", "HALO_VITA_HALO3_RIGHT_STICK", _environment_value, _platform_desktop,
+		"Zoom." },
+	{ "vita_buttons_halo3.scoreboard", _config_string, "\"default\"", "HALO_VITA_HALO3_BACK", _environment_value, _platform_desktop,
+		"The scoreboard." },
+	{ "vita_buttons_halo.jump", _config_string, "\"default\"", "HALO_XBOX_A", _environment_value, _platform_desktop,
+		"The Vita button of each action in Halo, in play: \"cross\", \"circle\",\n"
+		"\"square\", \"triangle\", \"l\", \"r\", \"up\", \"down\", \"left\", \"right\" (the\n"
+		"D-pad), \"select\" or \"none\"; \"default\" is as shipped. Jump." },
+	{ "vita_buttons_halo.melee", _config_string, "\"default\"", "HALO_XBOX_B", _environment_value, _platform_desktop,
+		"Melee." },
+	{ "vita_buttons_halo.action", _config_string, "\"default\"", "HALO_XBOX_X", _environment_value, _platform_desktop,
+		"Action and reload." },
+	{ "vita_buttons_halo.switch_weapon", _config_string, "\"default\"", "HALO_XBOX_Y", _environment_value, _platform_desktop,
+		"Switch weapon." },
+	{ "vita_buttons_halo.switch_grenade", _config_string, "\"default\"", "HALO_XBOX_BLACK", _environment_value, _platform_desktop,
+		"Switch grenade type." },
+	{ "vita_buttons_halo.flashlight", _config_string, "\"default\"", "HALO_XBOX_WHITE", _environment_value, _platform_desktop,
+		"The flashlight." },
+	{ "vita_buttons_halo.grenade", _config_string, "\"default\"", "HALO_XBOX_LEFT_TRIGGER", _environment_value, _platform_desktop,
+		"Throw a grenade." },
+	{ "vita_buttons_halo.fire", _config_string, "\"default\"", "HALO_XBOX_RIGHT_TRIGGER", _environment_value, _platform_desktop,
+		"Fire." },
+	{ "vita_buttons_halo.crouch", _config_string, "\"default\"", "HALO_XBOX_LEFT_STICK", _environment_value, _platform_desktop,
+		"Crouch." },
+	{ "vita_buttons_halo.zoom", _config_string, "\"default\"", "HALO_XBOX_RIGHT_STICK", _environment_value, _platform_desktop,
+		"Zoom." },
+	{ "vita_buttons_halo.scoreboard", _config_string, "\"default\"", "HALO_XBOX_BACK", _environment_value, _platform_desktop,
+		"The scoreboard." },
 #endif
 #ifdef HALO_CONSOLE_NATIVE_RENDERER
 #ifdef HALO_CONSOLE_NATIVE_RENDERER_FIRST
@@ -6477,7 +6594,14 @@ static const struct
 #ifdef HALO_VITA_CONSOLE
 	{ "input.rear_touch_guard", { "off", "light", "normal", "strong", NULL }, "\"normal\"" },
 	{ "input.paired_controllers", { "first", "own", NULL }, "\"first\"" },
-	{ "input.gyro_aim", { "true", "zoom", "false", NULL }, "\"false\"" },
+	{ "input.gyro_aim", { "true", "zoom", "hold", "false", NULL }, "\"false\"" },
+	{ "input.gyro_button", { "cross", "circle", "square", "triangle", "l", "r", "up", "down", "left", "right", "select",
+		NULL }, "\"l\"" },
+	{ "input.gyro_horizontal_axis", { "yaw", "roll", NULL }, "\"yaw\"" },
+	{ "input.stick_centre", { "halo2_3", "auto", "off", NULL }, "\"halo2_3\"" },
+	{ "input.paired_layout", { "original", "vita", NULL }, "\"original\"" },
+	{ "vita_buttons_halo2.preset", { "vita", "rear_touch", "jumper", NULL }, "\"vita\"" },
+	{ "vita_buttons_halo3.preset", { "vita", "rear_touch", "jumper", NULL }, "\"vita\"" },
 #endif
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
