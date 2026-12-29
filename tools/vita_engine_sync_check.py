@@ -130,8 +130,10 @@ def main():
     engine = Tree(args.engine)
     behind = None
     if not args.no_fetch and not args.against:
-        fetched = subprocess.run(["git", "-C", args.engine, "fetch", "--quiet", "--no-tags", MAIN_URL, f"+main:{FETCHED}"],
-                                 capture_output=True, text=True)
+        # (VITA_SYNC_FETCH_FILTER=tree:0 - CI's, in a partial clone -: main's commits alone, its files as read)
+        fetch_filter = [f"--filter={os.environ['VITA_SYNC_FETCH_FILTER']}"] if os.environ.get("VITA_SYNC_FETCH_FILTER") else []
+        fetched = subprocess.run(["git", "-C", args.engine, "fetch", "--quiet", "--no-tags", *fetch_filter, MAIN_URL,
+                                  f"+main:{FETCHED}"], capture_output=True, text=True)
         if fetched.returncode:
             print("could not fetch Chupathingy's main: " + fetched.stderr.strip()[:200])
     against_ref = None

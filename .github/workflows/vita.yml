@@ -91,6 +91,27 @@ jobs:
       - name: The VPK check
         run: python3 tools/vita_vpk_check.py --self-test
 
+  # (report only: how far the Vita's engine is behind Chupathingy's main, and whether the level files a desktop
+  # Chupathingy of main makes are ones the Vita takes - tools/vita_engine_sync_check.py)
+  engine-sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: The game's commit, its history as commits alone
+        run: |
+          commit=$(git ls-tree HEAD chupathingyce | awk '{ print $3 }')
+          upstream=$(git config -f .gitmodules submodule.chupathingyce.url)
+          git init -q chupathingyce
+          git -C chupathingyce fetch -q --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$commit" \
+            || git -C chupathingyce fetch -q --filter=tree:0 "$upstream" "$commit"
+          git -C chupathingyce checkout -q FETCH_HEAD
+      - name: The engine against Chupathingy's main
+        env:
+          VITA_SYNC_FETCH_FILTER: "tree:0"
+        run: python3 tools/vita_engine_sync_check.py
+
   vpk:
     strategy:
       fail-fast: false
