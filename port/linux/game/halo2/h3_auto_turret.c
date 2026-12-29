@@ -772,7 +772,8 @@ static void h3at_update(long index, long now)
 Halo 3's machine gun turret and plasma cannon: their gunner presses melee
 ("Press [melee] to detach turret") and carries the gun away as a weapon of
 its own - the vehicle's detached weapon, with its own rounds -, in third
-person as the missile pod. The host's alone, as a pickup is. The stand goes
+person as the missile pod, a support weapon on top of the two weapons
+(h3at_support_update). The host's alone, as a pickup is. The stand goes
 with the gun: here gun and stand are one vehicle model.
 HALO_H3_TURRET_DETACH=0: not, as before */
 static struct
