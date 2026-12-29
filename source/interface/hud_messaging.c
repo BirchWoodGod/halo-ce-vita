@@ -153,7 +153,7 @@ symbols in this file:
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
-#ifdef HALO_HD_BUTTONS
+#if defined(HALO_HD_BUTTONS) || defined(HALO_HANDHELD_PROMPT_BUTTONS)
 #include "../../port/linux/game/hud_buttons.h" /* port: input.hud_buttons */
 #endif
 
@@ -853,7 +853,7 @@ static void render_state_bitmap(
 		scale = local_player_count() > 1 ? 0.75f : 1.0f;
 		point.x = (short)(HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) && icon->offset.x < 0 ? 0 : icon->offset.x, icon->offset.x) * scale + cursor_bounds->x0 + hud_message_icon_shift);
 		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale);
-#ifdef HALO_HD_BUTTONS
+#if defined(HALO_HD_BUTTONS) || defined(HALO_HANDHELD_PROMPT_BUTTONS)
 		/* port: a button in HD where the map's picture goes, at its size
 		(input.hud_buttons); the words after it keep their places */
 		{

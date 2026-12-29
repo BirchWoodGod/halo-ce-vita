@@ -48,8 +48,10 @@ linear); this engine draws the HUD on the finished screen, so it is a STAND-IN: 
 stored space (its colour x its alpha, x 32, then the output ramp) and drawn src x 1 + dst x (1 - alpha). Exact over
 black; over a lit scene the screen value under the sprite is used as it is, not taken back to the stored space first
 (known gap: a HUD target of its own composited at the end would fix it). ODST keeps the square root and plain
-alpha blending (no ODST measurement). The numbers are this engine's stroke
-font (h2_hud_font.inc): Halo 3's fonts are not in the maps.
+alpha blending (no ODST measurement). The numbers and words are drawn with
+Halo 3's fonts where the player's files have the font package (h3_font.c:
+the fonts are not in the maps), else with this engine's stroke font
+(h2_hud_font.inc).
 
 The helmet's curve is the 360's, as measured (h3_hud_warp).
 
@@ -60,7 +62,7 @@ h3_hud_anims.c (HALO_H3_HUD_ANIMS=0: none, each widget at rest as before).
 Not Halo 3's (stated): scopes; the scoreboard, medals, messages, waypoints;
 the numbers' font; the blips are this engine's.
 
-PC only (HALO_H3_HUD=0: this engine's HUD as before).
+HALO_H3_HUD=0: this engine's HUD as before.
 */
 
 #include "cseries.h"
@@ -147,7 +149,7 @@ boolean h3_pv1_enabled(void)
 
 #if defined(HALO_GXM_NULL) || (defined(HALO_VITA) && defined(HALO_VITA_NO_H3_HUD))
 
-/* (the Vita and the null build: Halo 3 levels are the desktop's) */
+/* (the null build, and a Vita build made without Halo 3's HUD) */
 int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget) { (void)local_player_index; (void)sandbox_state; (void)spent; (void)budget; return FALSE; }
 int h3_hud_draw(short local_player_index, long unit_index)
 {
