@@ -59,6 +59,8 @@ void chat_set_op_check(int (*check)(int machine_index, int slot, char const *tex
 /* a note of this machine's own in the chat (as its refusals are): what
 came of the player's ask to change teams (team_change.c) */
 void chat_note(char const *text);
+/* (network_test.c's) a line said to everyone, as a player typed it */
+void chat_test_say(char const *text);
 
 /* (network_distributed.c) one of OpenCE's chat messages
 (_distributed_message_chat_up, _down or _config; delta_chat_bridge.h): its
