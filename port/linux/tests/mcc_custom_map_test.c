@@ -125,6 +125,31 @@ int main(int argc, char **argv)
 	CHECK(mcc_custom_map_find(3, path, "en", &map) && map.workshop_id == 3837531017ULL, "kept once");
 	CHECK(mcc_custom_map_find(3, path, "en", &map) && map.workshop_id == 3837531017ULL, "kept twice");
 
+	/* the digests (their values checked by tools/test_mcc_custom_map.py) */
+	{
+		unsigned char metadata[32], digest[32], again[32];
+		char const *names[3] = { "set/coldsnap.map", "stock/loose.map", "set/linked.map" };
+		int k, n;
+
+		for (n = 0; n < 3; n++)
+		{
+			path_of(path, sizeof(path), root, names[n]);
+			CHECK(mcc_custom_map_read(3, path, NULL, &map), "read for its digest");
+			mcc_custom_map_metadata_digest(&map, metadata);
+			CHECK(mcc_custom_map_digest(path, &map, digest), "a whole digest");
+			CHECK(mcc_custom_map_digest(path, &map, again) && !memcmp(digest, again, 32), "kept the same");
+			printf("digest %s ", names[n]);
+			for (k = 0; k < 32; k++)
+				printf("%02x", metadata[k]);
+			printf(" ");
+			for (k = 0; k < 32; k++)
+				printf("%02x", digest[k]);
+			printf("\n");
+		}
+		path_of(path, sizeof(path), root, "missing.map");
+		CHECK(!mcc_custom_map_digest(path, &map, digest), "no file: no digest");
+	}
+
 	printf("%s\n", failures ? "FAILED" : "ok");
 	return failures ? 1 : 0;
 }

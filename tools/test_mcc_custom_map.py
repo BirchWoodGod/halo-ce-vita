@@ -9,9 +9,11 @@ SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 """
+import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 
@@ -88,12 +90,35 @@ def test_mcc_custom_map(tmp_path):
          "-fsanitize=address,undefined",
          str(ROOT / "port" / "linux" / "tests" / "mcc_custom_map_test.c"),
          str(ROOT / "port" / "linux" / "game" / "halo2" / "mcc_custom_map.c"),
+         str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"),
          "-o", str(binary)],
         capture_output=True, text=True,
     )
     assert build.returncode == 0, build.stdout + build.stderr
     result = subprocess.run([str(binary), str(tmp_path)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+    # (the digests, made here as docs/mcc.md says)
+    expected = {
+        "set/coldsnap.map": (coldsnap / "maps" / "coldsnap.map", coldsnap, "multiplayer/coldsnap.json"),
+        "stock/loose.map": (stock / "loose.map", None, None),
+        "set/linked.map": (stock / "loose.map", chained, "multiplayer/wstest.json"),
+    }
+    lines = [line.split() for line in result.stdout.splitlines() if line.startswith("digest ")]
+    assert len(lines) == 3
+    for _, name, metadata, digest in lines:
+        file, package, map_json = expected[name]
+        want = bytes(32)
+        if package:
+            files = sorted([("modinfo.json", (package / "ModInfo.json").read_bytes()),
+                            (map_json.lower(), (package / map_json).read_bytes())])
+            sha = hashlib.sha256(b"MCC package metadata 1")
+            for path, data in files:
+                sha.update(path.encode() + b"\0" + struct.pack("<I", len(data)) + data)
+            want = sha.digest()
+        assert metadata == want.hex(), name
+        data = file.read_bytes()
+        whole = hashlib.sha256(b"MCC custom map 1" + struct.pack("<Q", len(data)) + data + want).hexdigest()
+        assert digest == whole, name
 
 
 def test_stock_keyed_places_ask():

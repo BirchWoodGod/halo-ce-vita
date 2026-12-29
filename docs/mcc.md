@@ -242,6 +242,25 @@ These maps are refused with one plain line, before anything is drawn:
 - its stored pages point into a `shared.map` with sections, which means the
   item expects a `shared.map` it doesn't ship.
 
+### Joining a game on a custom map
+
+A custom map is checked in full before a join. The host sends its Workshop
+item, its `ModVersion` and a digest of the whole map: SHA-256 over the text
+`MCC custom map 1`, the file's size (8 bytes, little-endian), every byte of
+the `.map` file, then the package's metadata digest. The metadata digest is
+made the way Halo 1's MCC maps' is (`MCC package metadata 1`, above), over
+`ModInfo.json` and the map's own JSON; it is all zeros for a map with no
+package. A joining player with another item, another version or another
+copy of the map is told which, and doesn't join. So is one whose map of
+that name is stock while the host's is custom, or the reverse.
+
+A game on a custom map whose host sends no custom identity (an older
+build) is never joined. Games on stock maps from older builds still join.
+The layout is in [delta/registry.md](delta/registry.md#project-ark-map-identity).
+
+The host and the joining player each read the whole map once and keep its
+digest while the file's size and first and last 64 KB stay the same.
+
 ## Where the files are
 
 - Installed by Steam itself: Steam's own Workshop folder,

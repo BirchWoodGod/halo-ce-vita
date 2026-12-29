@@ -97,4 +97,18 @@ int mcc_custom_map_read(int title, char const *path, char const *language, struc
 /* the same, kept: read again when the file's size changes, or after a few seconds */
 int mcc_custom_map_find(int title, char const *path, char const *language, struct mcc_custom_map *map);
 
+/* (joins: halo2_mode_map_identity) SHA-256 of the map's package metadata,
+made as Halo 1's MCC maps' is (docs/mcc.md): the text "MCC package metadata
+1", then ModInfo.json and the map's JSON, sorted by their paths (lower case,
+/ separators), each as its path, a zero byte, its length (4 bytes,
+little-endian) and its bytes. All zero for a map with no package or no JSON
+of its own: 1 if made */
+int mcc_custom_map_metadata_digest(struct mcc_custom_map const *map, unsigned char digest[32]);
+
+/* the map's whole digest: SHA-256 over the text "MCC custom map 1", the
+file's size (8 bytes, little-endian), every byte of the file at path, then
+the metadata digest (above). Kept for the path while the file's size and
+its first and last 64 KB stay the same. 0 if the file can't be read */
+int mcc_custom_map_digest(char const *path, struct mcc_custom_map const *map, unsigned char digest[32]);
+
 #endif
