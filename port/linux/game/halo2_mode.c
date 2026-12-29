@@ -2294,8 +2294,11 @@ void halo2_mode_menu_update(void)
 	if (halo2_mode_game() == 3)
 	{
 		void h3_loading_watch(void);
+		void h3_level_settle_update(void);
 
 		h3_loading_watch();
+		/* (a console's level a few seconds in: its map's translation let go, halo3/h3_settle.c) */
+		h3_level_settle_update();
 	}
 	/* (tests: HALO_H2_DUMP_MAP_PICTURES, halo2/h2_map_picture.c) */
 	{
