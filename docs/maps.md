@@ -278,9 +278,8 @@ a short code to paste in Discord with your report.
 
 ## Halo PC maps
 
-Every Chupathingy build also plays Halo PC multiplayer maps: Windows
-(32-bit and 64-bit), Mac, Linux (32-bit and 64-bit), FreeBSD, Android and the
-dedicated server. The original Xbox test builds play Custom Edition maps too,
+Every Chupathingy build also plays Halo PC multiplayer maps: Windows, Mac,
+Linux, FreeBSD, Android and the dedicated server. The original Xbox test builds play Custom Edition maps too,
 and their map browser (MAP BROWSER under ONLINE GAMES) downloads them. Each kind has a folder of its own in
 `assets_halo`, beside the Xbox maps:
 
