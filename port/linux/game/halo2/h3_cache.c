@@ -24,6 +24,12 @@ file at 4 - NONE this map, else a shared file's index - the offset in the
 file's resource section at 8, compressed and uncompressed sizes at 0xC and
 0x10: raw deflate when they differ), locations at 0x3C (0x10 each:
 required and optional page, their offsets at 4 and 8).
+A map built with the Editing Kit has no play tag's data: its zone holds
+the same layout inline at 0x1C (the gestalt's layout table, the CC0 Halo 3
+decomp's s_cache_file_resource_gestalt: zone 0x1C + k is the play tag's
++k), and its pages' offsets are the file's own, not the resource
+section's (measured on the Workshop's maps: each page inflates to its size
+at the offset alone, and none at the section's start plus the offset).
 A string id's index is its low 19 bits, its set the 8 bits above them: the
 sets' sizes are a table in the debug section (its count at 0x40, its offset
 at 0x44); set 0's first size are the global table's first, set 0 past them
@@ -189,6 +195,7 @@ struct h3_cache
 	unsigned long info_size;
 	unsigned long pages;
 	long page_count;
+	boolean pages_in_file;          /* (the zone's layout: the pages' offsets the file's) */
 	unsigned long locations;
 	long location_count;
 	unsigned long sizes;            /* (the play tag's part sizes: 0x24, 0x10 each) */
@@ -425,6 +432,20 @@ H3_ALIGN static boolean page_get(struct h3_cache *cache, long page, struct h3_fi
 		return FALSE;
 	*compressed = le32(p + 0xC);
 	*size = le32(p + 0x10);
+	/* (the zone's layout: the map's own pages at their file offsets, inside
+	its resource section all the same) */
+	if (cache->pages_in_file && shared < 0)
+	{
+		unsigned long at = le32(p + 8);
+
+		if (at < (*file)->section_offset[1] || at - (*file)->section_offset[1] > (*file)->section_size[1] ||
+			*compressed > (*file)->section_size[1] - (at - (*file)->section_offset[1]))
+		{
+			return FALSE;
+		}
+		*offset = at;
+		return TRUE;
+	}
 	*offset = (*file)->section_offset[1] + le32(p + 8);
 	if (le32(p + 8) > (*file)->section_size[1] || *compressed > (*file)->section_size[1] - le32(p + 8))
 		return FALSE;
@@ -1068,15 +1089,20 @@ resources:
 		long play = h3_cache_find_tag(cache, 'play', NULL);
 		long shared_count;
 		unsigned long shared;
+		unsigned long layout;
 
-		if (zone == NONE || play == NONE ||
+		/* (the play tag's layout; with no play tag's data, a map built
+		with the Editing Kit's, the zone's own at 0x1C - its pages' offsets
+		the file's) */
+		cache->pages_in_file = play == NONE;
+		layout = play != NONE ? cache->tag_addresses[play] : zone != NONE ? cache->tag_addresses[zone] + 0x1C : 0;
+		if (zone == NONE || !layout ||
 			!h3_cache_block(cache, cache->tag_addresses[zone] + 0x64, H3_ZONE_RESOURCE_SIZE, &cache->resource_count,
 				&cache->resources) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x18, H3_PLAY_PAGE_SIZE, &cache->page_count, &cache->pages) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x3C, H3_PLAY_LOCATION_SIZE, &cache->location_count,
-				&cache->locations) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x0C, H3_PLAY_SHARED_SIZE, &shared_count, &shared) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x24, 0x10, &cache->size_count, &cache->sizes))
+			!h3_cache_block(cache, layout + 0x18, H3_PLAY_PAGE_SIZE, &cache->page_count, &cache->pages) ||
+			!h3_cache_block(cache, layout + 0x3C, H3_PLAY_LOCATION_SIZE, &cache->location_count, &cache->locations) ||
+			!h3_cache_block(cache, layout + 0x0C, H3_PLAY_SHARED_SIZE, &shared_count, &shared) ||
+			!h3_cache_block(cache, layout + 0x24, 0x10, &cache->size_count, &cache->sizes))
 		{
 			why_set(why, why_size, "its resources are damaged");
 			goto failed;

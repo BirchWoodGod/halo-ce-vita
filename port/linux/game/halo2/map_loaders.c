@@ -78,8 +78,10 @@ static void header_string(unsigned char const *h, long n, long offset, long size
 	out[i] = 0;
 }
 
+/* type_offset: Halo 3's scenario type (a 16-bit word, big-endian if
+big_endian), -1 for none */
 LOADER_ALIGN static boolean describe_as(char const *path, struct map_loader_entry *entry, short format,
-	long name_offset, long scenario_offset)
+	long name_offset, long scenario_offset, long type_offset, boolean big_endian)
 {
 	static unsigned char header[HEADER_BYTES];
 	long n = header_read(path, header);
@@ -91,13 +93,19 @@ LOADER_ALIGN static boolean describe_as(char const *path, struct map_loader_entr
 	header_string(header, n, name_offset, 32, entry->name, sizeof(entry->name));
 	if (scenario_offset >= 0)
 		header_string(header, n, scenario_offset, 256, entry->scenario, sizeof(entry->scenario));
+	entry->scenario_type = NONE;
+	if (type_offset >= 0 && type_offset + 2 <= n)
+	{
+		entry->scenario_type = big_endian ? (short)((header[type_offset] << 8) | header[type_offset + 1]) :
+			(short)(header[type_offset] | (header[type_offset + 1] << 8));
+	}
 	return TRUE;
 }
 
 /* Halo 1: the name at 0x20; played as it is */
 LOADER_ALIGN static boolean halo1_describe(char const *path, struct map_loader_entry *entry)
 {
-	return describe_as(path, entry, _map_format_halo1, 0x20, -1);
+	return describe_as(path, entry, _map_format_halo1, 0x20, -1, -1, FALSE);
 }
 
 LOADER_ALIGN static boolean halo1_resolve(char const *maps_directory, char const *name, char *path, long path_size,
@@ -112,12 +120,12 @@ LOADER_ALIGN static boolean halo1_resolve(char const *maps_directory, char const
 and 0xD0): a cache file made from it (h2_level.c) */
 LOADER_ALIGN static boolean halo2_xbox_describe(char const *path, struct map_loader_entry *entry)
 {
-	return describe_as(path, entry, _map_format_halo2_xbox, 0x198, 0x1BC);
+	return describe_as(path, entry, _map_format_halo2_xbox, 0x198, 0x1BC, -1, FALSE);
 }
 
 LOADER_ALIGN static boolean halo2_mcc_describe(char const *path, struct map_loader_entry *entry)
 {
-	return describe_as(path, entry, _map_format_halo2_mcc, 0xB0, 0xD0);
+	return describe_as(path, entry, _map_format_halo2_mcc, 0xB0, 0xD0, -1, FALSE);
 }
 
 LOADER_ALIGN static boolean halo2_resolve(char const *maps_directory, char const *name, char *path, long path_size,
@@ -151,19 +159,19 @@ LOADER_ALIGN static boolean halo2_resolve(char const *maps_directory, char const
 	return FALSE;
 }
 
-/* Halo 3 (MCC): named (0xC0: the name; 0xE0: the scenario); on PC, with the
+/* Halo 3 (MCC): named (0xC0: the name; 0xE0: the scenario; 0x18: its type); on PC, with the
 test switch HALO_H3_LEVELS, a direct level - made in memory as it loads from
 the MCC map and shared.map, no level file (h3_level.h); no menu lists it yet */
 LOADER_ALIGN static boolean halo3_mcc_describe(char const *path, struct map_loader_entry *entry)
 {
-	return describe_as(path, entry, _map_format_halo3_mcc, 0xC0, 0xE0);
+	return describe_as(path, entry, _map_format_halo3_mcc, 0xC0, 0xE0, 0x18, FALSE);
 }
 
-/* Halo 3 (Xbox 360): the name at 0x18C, the scenario at 0x1B0; read as
+/* Halo 3 (Xbox 360): the name at 0x18C, the scenario at 0x1B0, its type at 0x13C; read as
 MCC's (h3_x360.h), the same direct level */
 LOADER_ALIGN static boolean halo3_xbox360_describe(char const *path, struct map_loader_entry *entry)
 {
-	return describe_as(path, entry, _map_format_halo3_xbox360, 0x18C, 0x1B0);
+	return describe_as(path, entry, _map_format_halo3_xbox360, 0x18C, 0x1B0, 0x13C, TRUE);
 }
 
 LOADER_ALIGN static boolean halo3_resolve(char const *maps_directory, char const *name, char *path, long path_size,
