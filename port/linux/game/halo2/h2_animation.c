@@ -3676,7 +3676,7 @@ H2_ALIGN unsigned long h2_graph_write(
 	{
 		unsigned char *o = host->at(c, nodes + CE_NODE_SIZE * i);
 
-		memcpy(o, graph->node_names[i], 31);
+		strncpy((char *)o, graph->node_names[i], 31);
 		write16(o + 0x20, graph->next_siblings[i]);
 		write16(o + 0x22, graph->first_children[i]);
 		write16(o + 0x24, graph->parents[i]);
@@ -3691,7 +3691,7 @@ H2_ALIGN unsigned long h2_graph_write(
 
 		/* (an alias written whole: blocks are never shared) */
 		seat_offsets[i] = s;
-		memcpy(host->at(c, s), seat->label, 31);
+		strncpy((char *)host->at(c, s), seat->label, 31);
 		memcpy(host->at(c, s + 0x20), seat->looking, 24);
 		index_block(host, s + 0x40, seat->animations, CE_SEAT_ANIMATIONS);
 		host->block(c, s + 0x4C, 0, CE_IK_SIZE);
@@ -3704,7 +3704,7 @@ H2_ALIGN unsigned long h2_graph_write(
 				unsigned long w = classes + CE_CLASS_SIZE * k, types;
 				long t;
 
-				memcpy(host->at(c, w), class->label, 31);
+				strncpy((char *)host->at(c, w), class->label, 31);
 				if (strcmp(class->label, "unarmed"))
 					memcpy(host->at(c, w + 0x40), "right hand", 11);
 				memcpy(host->at(c, w + 0x60), class->aiming, 24);
@@ -3713,7 +3713,7 @@ H2_ALIGN unsigned long h2_graph_write(
 				units.c uses it where the weapon has it and the unit's
 				Halo 2 biped names it; else the weapon's origin, as before) */
 				if (strcmp(class->label, "unarmed") && graph->grip_marker[0])
-					memcpy(host->at(c, w + 0x20), graph->grip_marker, 31);
+					strncpy((char *)host->at(c, w + 0x20), graph->grip_marker, 31);
 				/* (Halo 2's weapon IK: the unit's hand on the weapon's
 				marker - units.c, unit_animation_weapon_ik) */
 				{
@@ -3722,14 +3722,14 @@ H2_ALIGN unsigned long h2_graph_write(
 
 					for (p = 0; p < class->ik_count && !host->failed(c); p++)
 					{
-						memcpy(host->at(c, ik + CE_IK_SIZE * p), class->ik[p][0], 31);
-						memcpy(host->at(c, ik + CE_IK_SIZE * p + 0x20), class->ik[p][1], 31);
+						strncpy((char *)host->at(c, ik + CE_IK_SIZE * p), class->ik[p][0], 31);
+						strncpy((char *)host->at(c, ik + CE_IK_SIZE * p + 0x20), class->ik[p][1], 31);
 					}
 				}
 				types = host->block(c, w + 0xB0, class->type_count, CE_TYPE_SIZE);
 				for (t = 0; t < class->type_count && !host->failed(c); t++)
 				{
-					memcpy(host->at(c, types + CE_TYPE_SIZE * t), class->types[t].label, 31);
+					strncpy((char *)host->at(c, types + CE_TYPE_SIZE * t), class->types[t].label, 31);
 					index_block(host, types + CE_TYPE_SIZE * t + 0x30, class->types[t].animations, CE_TYPE_ANIMATIONS);
 				}
 			}
@@ -3775,7 +3775,7 @@ H2_ALIGN unsigned long h2_graph_write(
 		unsigned char *o = host->at(c, at);
 		int k;
 
-		memcpy(o, a->name, 31);
+		strncpy((char *)o, a->name, 31);
 		write16(o + 0x20, a->type);
 		write16(o + 0x22, a->frame_count);
 		write16(o + 0x24, a->frame_size);
