@@ -3772,6 +3772,11 @@ boolean guide_match_found(char *map, int map_size, char *game_type, int game_typ
 	return found;
 }
 
+boolean guide_match_battle_rifles(void)
+{
+	return match_state() == SOCIAL_MATCH_FOUND && !strcmp(guide.match.loadout, "br");
+}
+
 boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party)
 {
 	struct social_match_playlist const *playlist;

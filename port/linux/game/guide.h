@@ -126,6 +126,8 @@ boolean guide_match_joining(void);
 them: "lockout", "slayer"), and whether it was joined: TRUE while a game
 is found */
 boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined);
+/* the game found starts with the battle rifle (Halo 2, Halo 3: the match's "loadout") */
+boolean guide_match_battle_rifles(void);
 /* a playlist's size: teams (0 free for all), the fewest and most
 players, the largest party it takes; FALSE past the last */
 boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party);

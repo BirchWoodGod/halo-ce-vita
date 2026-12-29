@@ -1872,6 +1872,8 @@ static void read_match_found(struct reader *reader, struct social_match *match)
 			text_value(reader, match->map, sizeof(match->map));
 		else if (!strcmp(key, "game_type"))
 			text_value(reader, match->game_type, sizeof(match->game_type));
+		else if (!strcmp(key, "loadout"))
+			text_value(reader, match->loadout, sizeof(match->loadout));
 		else if (!strcmp(key, "team"))
 		{
 			space(reader);

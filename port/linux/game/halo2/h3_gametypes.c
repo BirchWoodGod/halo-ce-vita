@@ -1022,6 +1022,18 @@ static struct h3gt_traits const *h3gt_traits_of(long player_index)
 	return h3gt_traits_of_role(h3gt_role(player_index));
 }
 
+/* (h2_match_loadout.c, a matchmaking game's battle rifle start) whether a player's role or the built-in variant gives him
+weapons of its own: a zombie's sword, a VIP's magnum, a trait set's weapons */
+boolean h3_gametypes_gives_weapons(long player_index)
+{
+	struct h3gt_traits const *traits;
+
+	if (!h3_level_direct_loaded() || player_index == NONE)
+		return FALSE;
+	traits = h3gt_traits_of(player_index);
+	return traits->loadout || traits->sword_only || traits->magnum;
+}
+
 /* the weapon definition made of the level's weapon tag of that path (NONE: none): a tag here has the level's
 tag's last name, with "h3_" before it */
 static long h3gt_find_weapon_path(char const *path)

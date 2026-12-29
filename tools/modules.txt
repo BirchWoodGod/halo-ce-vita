@@ -405,6 +405,7 @@ port/linux/game/halo2/h2_machine_riders.c                           modes/halo2 
 port/linux/game/halo2/h2_map_picture.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_map_source.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_match.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_match_loadout.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_materials.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_materials_render.c                         modes/halo2       halo2
 port/linux/game/halo2/h2_medals.c                                   modes/halo2       halo2

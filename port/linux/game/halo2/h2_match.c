@@ -220,8 +220,8 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 	snprintf(shown->header, sizeof(shown->header), "%s", h2_match.quick ? "QUICK MATCH" : "OPTIMATCH");
 	if (guide_match_found(map, sizeof(map), game_type, sizeof(game_type), &joined))
 	{
-		snprintf(line, sizeof(line), "%s on %s. %s", h2_match_name(game_type), h2_match_name(map),
-			joined ? "Joined." : "Joining the game...");
+		snprintf(line, sizeof(line), "%s on %s%s. %s", h2_match_name(game_type), h2_match_name(map),
+			guide_match_battle_rifles() ? ", BR starts" : "", joined ? "Joined." : "Joining the game...");
 		count = h2_match_row(shown, count, "MATCH FOUND", "mfound", line);
 		if (h2_match.said != 2)
 			platform_log("h2 match: found %s on %s", game_type, map), h2_match.said = 2;

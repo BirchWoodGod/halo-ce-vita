@@ -298,8 +298,8 @@ void h3_match_view(struct h3_match_view *view)
 			snprintf(view->status, sizeof(view->status), "Searching... %s. %d searching.", view->time, view->searching);
 		break;
 	case _h3_match_found:
-		snprintf(view->status, sizeof(view->status), "Game found: %s on %s. %s", view->game_type, view->map,
-			view->joined ? "Joined." : "Joining...");
+		snprintf(view->status, sizeof(view->status), "Game found: %s on %s%s. %s", view->game_type, view->map,
+			guide_match_battle_rifles() ? ", BR starts" : "", view->joined ? "Joined." : "Joining...");
 		break;
 	default:
 		snprintf(view->status, sizeof(view->status), "%s", view->no_game ? "No game found. Try again." :
