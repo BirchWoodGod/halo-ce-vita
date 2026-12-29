@@ -78,13 +78,15 @@ struct h3_film_entry
 	short players;
 };
 
-/* why a film can't be played here ("" when it can): an Xbox 360's own film, one of the other set of files, another build's */
+/* why a film can't be played here ("" when it can): an Xbox 360's own film, Firefight's, Forge's, one of the other set
+of files, another build's */
 char const *h3_film_unplayable_reason(struct h3_film_entry const *entry);
 /* the films in both folders, recent first, each newest first; the count */
 long h3_film_list(struct h3_film_entry *entries, long maximum);
 /* a recent film kept: copied to the saved folder */
 boolean h3_film_save(struct h3_film_entry const *entry);
-/* START FILM: the film's game hosted on this machine alone (its lobby the film's) and played */
+/* START FILM: the film's game hosted on this machine alone (its lobby the film's) and played; a mission's film, its
+level started as a solo game */
 boolean h3_film_theater_play(struct h3_film_entry const *entry);
 /* the Theater's film being played (from START FILM until it is left), and once its game is under way */
 boolean h3_film_theater_active(void);

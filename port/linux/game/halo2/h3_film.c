@@ -1954,7 +1954,8 @@ boolean h3_film_save(struct h3_film_entry const *entry)
 /* (the mission's film played: its entry, for a restart) */
 static struct h3_film_entry h3_film_theater_entry;
 
-/* the Theater's START FILM: the film's game hosted on this machine alone, its lobby the film's, and played */
+/* the Theater's START FILM: the film's game hosted on this machine alone, its lobby the film's, and played (a
+mission's film: its level started as a solo game) */
 boolean h3_film_theater_play(struct h3_film_entry const *entry)
 {
 	char path[H3_FILM_PATH];
