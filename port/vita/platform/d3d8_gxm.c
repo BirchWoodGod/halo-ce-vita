@@ -11063,7 +11063,7 @@ HALO_SHARP_UI (the settings panel's Video row Sharp interface; on unless
 "0"): the frame's interface - the HUD, the menus, the text, the screen
 flashes, the letterbox - is drawn at the display's resolution, 960x544,
 whatever the render scale. The game marks where a window's 3D picture ends
-(rasterizer_xbox.c rasterizer_interface_begin); a record here tells the
+(render.c render_interface_begin); a record here tells the
 worker, which scales the 3D picture up to the display's size there
 instead of at the present, into the interface layer (a 960x544 target of
 its own, copied to the display at the present), and draws the back
@@ -11106,12 +11106,35 @@ int halo_d3d_backdrop_reuse_supported(void)
 /* (the frame the interface began in: once a frame) */
 static unsigned long interface_frame = (unsigned long)-1;
 
+/* (the titles whose interface is split from the picture: Halo 2 and Halo 3 games and their menus. A Halo 1 game's
+frame stays whole, as it has been drawn since the game's 0.9 - HALO_SHARP_UI_CE=1 splits it too) */
+static int interface_split_title(void)
+{
+	static int halo1 = -1;
+
+	if (halo1 < 0)
+	{
+		const char *setting = getenv("HALO_SHARP_UI_CE");
+
+		halo1 = setting && atoi(setting) != 0;
+	}
+#ifdef HALO_HALO2
+	{
+		unsigned char halo2_mode_active(void);
+
+		if (halo2_mode_active())
+			return 1;
+	}
+#endif
+	return halo1;
+}
+
 void halo_d3d_interface_begin(void)
 {
 	a2_sync();
 	struct render_record *command;
 
-	if (!device.gpu_ready || interface_frame == device.frame || !sharp_interface_enabled())
+	if (!device.gpu_ready || interface_frame == device.frame || !sharp_interface_enabled() || !interface_split_title())
 		return;
 	/* (only while the game draws into the back buffer: the record names it) */
 	if (!device.render_target || device.render_target->Data != device.back_buffer.Data)
@@ -11343,9 +11366,11 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		/* (vita_gxm.c's Halo 3 screen curve: whether this frame is a Halo 3 level's, read here on the game's thread) */
 		unsigned char h3_level_direct_loaded(void);
 		unsigned char h3_menu_scene(void);
-		extern volatile int vgxm_h3_screen_level;
+		extern volatile int vgxm_h3_screen_level, vgxm_interface_title_split;
 
 		vgxm_h3_screen_level = h3_level_direct_loaded() && !h3_menu_scene();
+		/* (the interface split at 100% too in these titles: vita_gxm.c's interface_full_scale) */
+		vgxm_interface_title_split = interface_split_title() && sharp_interface_enabled();
 	}
 #endif
 
