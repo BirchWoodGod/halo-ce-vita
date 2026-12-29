@@ -1074,6 +1074,16 @@ struct stubbs_broken_materials
 
 static struct stubbs_broken_materials *stubbs_broken_materials;
 
+/* (whether the scripts have co-op respawns off, kept with the game state
+too: "co-op respawns the scripts ask for", below) */
+struct stubbs_coop_respawn
+{
+	boolean disabled;
+	byte pad[3];
+};
+
+static struct stubbs_coop_respawn *stubbs_coop_respawn;
+
 
 static boolean stubbs_function_activation(
 	char const *name,
@@ -1210,6 +1220,9 @@ void stubbs_functions_activation_initialize(
 	/* (and the material types whose breakable surfaces have broken) */
 	stubbs_broken_materials = game_state_malloc("stubbs broken materials", "mask", sizeof(*stubbs_broken_materials));
 	csmemset(stubbs_broken_materials, 0, sizeof(*stubbs_broken_materials));
+	/* (and whether the scripts have co-op respawns off) */
+	stubbs_coop_respawn = game_state_malloc("stubbs coop respawn", "switch", sizeof(*stubbs_coop_respawn));
+	csmemset(stubbs_coop_respawn, 0, sizeof(*stubbs_coop_respawn));
 }
 
 void stubbs_functions_activation_initialize_for_new_map(
@@ -1219,6 +1232,8 @@ void stubbs_functions_activation_initialize_for_new_map(
 		stubbs_activations->count = 0;
 	if (stubbs_object_flags)
 		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
+	if (stubbs_coop_respawn)
+		stubbs_coop_respawn->disabled = FALSE;
 	stubbs_object_flags_full_logged = FALSE;
 }
 
@@ -1313,6 +1328,73 @@ static boolean stubbs_breakable_surfaces_broken(
 		{
 			return TRUE;
 		}
+	}
+	return FALSE;
+}
+
+/* ---------- co-op respawns the scripts ask for
+
+(player_enable_respawn <boolean>) stops and allows the co-op respawn of a
+dead player (a40 turns it off while the hand is alone in the station), and
+(player_force_respawn) brings the dead back at once, safe or not, before a
+level moves its players on (a30, a40, a50, b10, c50). As the retail game
+does (its players_respawn_coop and player_force_respawn): while respawns
+are off, an unforced respawn fails with a reason of its own (5, which the
+HUD has no words for); a forced one runs Halo's respawn with its "the last
+one failed" flag set for the call, which is what skips Halo's checks for
+enemies and danger, when someone is dead and not everyone is. The switch is
+kept with the game state, so a saved game and a revert bring it back, in an
+allocation only Stubbs mode makes. */
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+boolean stubbs_functions_respawn_disabled(
+	void)
+{
+	return stubbs_coop_respawn && stubbs_coop_respawn->disabled;
+}
+#endif
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_respawn(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	if (!_stricmp(name, "player_enable_respawn"))
+	{
+		long *arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+		if (!arguments)
+			return TRUE;
+		if (stubbs_coop_respawn)
+			stubbs_coop_respawn->disabled = !(boolean)arguments[0];
+		hs_return(thread_index, 0);
+		return TRUE;
+	}
+	if (!_stricmp(name, "player_force_respawn"))
+	{
+		if (!players_are_all_dead())
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+			boolean someone_dead = FALSE;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = data_iterator_next(&iterator)) != NULL)
+			{
+				if (player->unit_index == NONE)
+					someone_dead = TRUE;
+			}
+			if (someone_dead)
+			{
+				players_globals->respawn_failed = TRUE;
+				players_respawn_coop();
+				players_globals->respawn_failed = FALSE;
+			}
+		}
+		hs_return(thread_index, 0);
+		return TRUE;
 	}
 	return FALSE;
 }
@@ -1545,6 +1627,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_respawn(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
