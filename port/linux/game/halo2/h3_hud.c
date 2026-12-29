@@ -262,6 +262,10 @@ enum
 	CHUD_STATE_SENSOR_RANGE = 0x10 / 2,
 	CHUD_STATE_ZOOM = 0x16 / 2,
 	CHUD_STATE_HANDS = 0x18 / 2,
+	/* (the hands word's bits) */
+	CHUD_HANDS_NONE = 0x0001,
+	CHUD_HANDS_ONE = 0x0002,
+	CHUD_HANDS_TWO = 0x0004,
 	CHUD_STATE_UNIT = 0x1A / 2,
 	CHUD_STATE_AUTOAIM = 0x1C / 2,
 	CHUD_STATE_WEAPON_PLACE = 0x1E / 2,
@@ -3816,8 +3820,9 @@ int h3_hud_draw(
 	held Halo 3 sets the two-weapon bit in place of the one-weapon bit. The Spartan HUD's grenade widgets ask
 	for bit 0 or 1, so they go while dual wielding and the left weapon's rounds take their corner, as in
 	Halo 3. HALO_H3_HUD_DUAL_HANDS=0: the one-weapon bit while dual wielding too, as before) */
-	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index == NONE ? 1 :
-		left_weapon_index != NONE && !(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS") && !atoi(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS"))) ? 4 : 2);
+	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index == NONE ? CHUD_HANDS_NONE :
+		left_weapon_index != NONE && !(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS") && !atoi(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS"))) ?
+		CHUD_HANDS_TWO : CHUD_HANDS_ONE);
 	/* (the unit: the sensor, the grenade chosen, shields; bit 7 is set of
 	everything the Spartan's HUD shows in play; bit 8 the helmet's edges, which
 	the tag test shows in the campaign and not in a multiplayer game) */
@@ -3974,7 +3979,7 @@ int h3_hud_sandbox_draw(
 	values.state[CHUD_STATE_SCREEN] = 0x0001;
 	values.state[CHUD_STATE_SENSOR_RANGE] = 0x0002;
 	values.state[CHUD_STATE_ZOOM] = 0x0001;
-	values.state[CHUD_STATE_HANDS] = 0x0001;
+	values.state[CHUD_STATE_HANDS] = CHUD_HANDS_NONE;
 	values.state[CHUD_STATE_UNIT] = 0x0001 | 0x0080;
 	values.state[CHUD_STATE_AUTOAIM] = 0x0001;
 	values.state[CHUD_STATE_LOCK] = 0x0001;
