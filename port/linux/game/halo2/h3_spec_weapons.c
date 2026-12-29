@@ -856,8 +856,7 @@ static struct
 	real full, lower;   /* wu: full damage to `full`, the lower bound from `lower` */
 } const sw_falloff[] =
 {
-	/* (the data's 2..4 by the
-	distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
+	/* (the data's 2..4 by the distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
 	measured pellets, by the distance from the eye to the dummy: 2 wu 7.27
 	(13 pellets), 3 wu 5.48-5.55, 4 wu 3.6-3.9 (
 	scale 0.09-0.13), 5 wu 3.0 (the lower bound) - one straight line,
