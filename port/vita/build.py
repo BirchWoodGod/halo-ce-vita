@@ -78,6 +78,57 @@ GAME_PROGRAMS = (
     ("halo2.bin", "halo2", "vita_halo2_device"),
     ("halo3.bin", "halo3", "vita_halo3_device"),
 )
+# --vita-preview: the first public beta (owner, 12-29): Halo 2 and Halo 3
+# multiplayer with bots, their campaigns greyed; the four Halo 3 maps whose
+# level does not fit the device's tag cache yet hidden (High Ground,
+# Isolation, Last Resort, Snowbound); Halo 3 with 2 bots by default and 3 at
+# most (its frame rate with 4); Halo 3 labelled early access; the beta
+# channel. Each is its own switch, given explicitly to override it
+PREVIEW = {
+    "vita_campaign": "off",
+    "vita_h3_hidden_maps": "deadlock,isolation,snowbound,zanzibar",
+    "vita_h3_bots": "2,3",
+    "vita_h3_label": "early-access",
+    "vita_update_channel": "beta",
+}
+PREVIEW_PLAIN = {"vita_campaign": "on", "vita_h3_hidden_maps": "", "vita_h3_bots": "0,4", "vita_h3_label": "none",
+                 "vita_update_channel": "stable"}
+
+
+def preview_settings(args: Any) -> dict:
+    """the preview switches' values: each as given, else --vita-preview's, else the plain build's"""
+    chosen = {}
+    for name, plain in PREVIEW_PLAIN.items():
+        value = getattr(args, name, None)
+        if value is None:
+            value = PREVIEW[name] if getattr(args, "vita_preview", False) else plain
+        chosen[name] = value
+    if not re.fullmatch(r"[a-z0-9_]*(,[a-z0-9_]+)*", chosen["vita_h3_hidden_maps"]):
+        raise SystemExit("--vita-h3-hidden-maps: map file names, comma separated (deadlock,zanzibar)")
+    found = re.fullmatch(r"(\d+),(\d+)", chosen["vita_h3_bots"])
+    if not found or int(found.group(1)) > int(found.group(2)) or int(found.group(2)) > 15:
+        raise SystemExit("--vita-h3-bots DEFAULT,MOST: 0 <= DEFAULT <= MOST <= 15")
+    return chosen
+
+
+def preview_defines(args: Any, halo3_program: bool) -> List[str]:
+    """the preview switches as the game's and the host's defines"""
+    chosen = preview_settings(args)
+    defines = [f"-DVITA_UPDATE_CHANNEL={['stable', 'beta', 'nightly'].index(chosen['vita_update_channel'])}"]
+    if chosen["vita_campaign"] == "off":
+        defines.append("-DVITA_CAMPAIGN_OFF=1")
+    if chosen["vita_h3_hidden_maps"]:
+        defines.append(f"'-DVITA_H3_HIDDEN_MAPS=\"{chosen['vita_h3_hidden_maps']}\"'")
+    if chosen["vita_campaign"] == "off" or chosen["vita_h3_hidden_maps"]:
+        defines.append("-DHALO_CONSOLE_LEVELS_CLOSED")
+    if chosen["vita_h3_label"] == "early-access":
+        defines.append("-DVITA_H3_EARLY_ACCESS=1")
+    if halo3_program:
+        default, most = chosen["vita_h3_bots"].split(",")
+        defines.append(f"'-DVITA_MPBOTS_COUNT_DEFAULT=\"{int(default)}\"'")
+    return defines
+
+
 # what the build says of itself, for the tools that make a release from it
 # (tools/vita_update_sign.py make --package, tools/vita_package.py)
 PACKAGE_DESCRIPTION = "package.json"
@@ -600,6 +651,26 @@ def add_arguments(parser: Any) -> None:
                         help="the eboot.bin made without the safe flag (vita-make-fself -s): an app that may write "
                              "its own folder, where the updater keeps an update's files (host/vita_update.c). "
                              "VitaShell asks before it installs such an app")
+    # the preview / beta switches (each one line to turn back: docs/vita-preview.md)
+    parser.add_argument("--vita-preview", action="store_true",
+                        help="the first public beta's shape, each part its own switch below unless given: "
+                             + ", ".join(f"--{name.replace('_', '-')} {value}" for name, value in PREVIEW.items()))
+    parser.add_argument("--vita-campaign", choices=["on", "off"],
+                        help="off: Halo 2's and Halo 3's campaigns greyed, \"Campaign coming in a later update\", and no "
+                             "campaign level ever loaded (VITA_CAMPAIGN_OFF; default on)")
+    parser.add_argument("--vita-h3-hidden-maps", metavar="FILE,FILE",
+                        help="Halo 3 maps left off every list and never loaded, by file name (VITA_H3_HIDDEN_MAPS; "
+                             "default none)")
+    parser.add_argument("--vita-h3-bots", metavar="DEFAULT,MOST",
+                        help="the Halo 3 program's bots: those a game starts with when nobody set mpbots.count, and "
+                             "the most that join (default 0,4)")
+    parser.add_argument("--vita-h3-label", choices=["none", "early-access"],
+                        help="the label beside Halo 3 on CHOOSE A GAME (default none)")
+    parser.add_argument("--vita-update-channel", choices=["stable", "beta", "nightly"],
+                        help="the updater's channel until the player picks one (default stable)")
+    parser.add_argument("--vita-version-suffix", metavar="TEXT", default="",
+                        help="put after the game's version where the Vita shows it and in the update's list, "
+                             "\"-beta.1\": 0.9.3-beta.1 (build N); the network's version is the game's own")
     parser.add_argument("--vita-update-test", action="store_true",
                         help="a build for the updater's tests: it takes updates signed with the test key "
                              "(include/halo_port_update_keys.h) from http:// addresses too, and reads the tests' "
@@ -649,7 +720,8 @@ def vita_version(sln: Any, args: Any = None) -> str:
     build count after it, as the other Warthog ports say theirs ("0.9.1a
     (build 7)" on the Switch)"""
     number = getattr(args or sln.args, "vita_build_number", 1)
-    return f"{base_version()} (build {number})"
+    suffix = getattr(args or sln.args, "vita_version_suffix", "") or ""
+    return f"{base_version()}{suffix} (build {number})"
 
 
 def app_version() -> str:
@@ -879,7 +951,8 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
             # fps median with 4, at 27 and 32 with 8 (the lowest 10 s 16-19).
             # The Halo 3 device build has them too (the same bots' code).
             # mpbots.count is 0 unless set
-            defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", "-DMPBOTS_WANTED_MOST=4"]
+            most = int(preview_settings(args)["vita_h3_bots"].split(",")[1]) if halo3_device else 4
+            defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", f"-DMPBOTS_WANTED_MOST={most}"]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
@@ -899,6 +972,9 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
     # more than the Vita has, in place of a frame a second; game_time.c)
     if getattr(args, "vita_halo2", False):
         defines.append("-DHALO_CONSOLE_HOST_ALONE_TICKS=3")
+    # (the preview switches: build.py's PREVIEW)
+    preview = preview_defines(args, halo3_device)
+    defines += preview
     # (--vita-perf-log: the game's own frame timing hooks, halo_perf_log.h, on;
     # platform/vita_perf_log.c keeps the times, HALO_PERF_LOG=n in env.txt logs them)
     if getattr(args, "vita_perf_log", False):
@@ -1138,7 +1214,8 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
     # its own game; the emulator's 256 MB one both)
     program_games = 1 if not halo2 else 3 if halo2_device else 5 if halo3_device else 7
     host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
-                           (["-DVITA_FILE_TIMES"] if getattr(args, "vita_test_runs", False) else []) + [
+                           (["-DVITA_FILE_TIMES", "-DVITA_TEST_RUNS"] if getattr(args, "vita_test_runs", False) else []) +
+                           preview + [
         f"-DVITA_PROGRAM_GAMES={program_games}", f"-DVITA_MADE_LEVEL_VERSIONS={made_level_versions(game)}"] +
                            (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(args, "vita_halo2_device", False) or
                             getattr(args, "vita_halo3_device", False) else []) + [
@@ -1296,6 +1373,7 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         "build": int(getattr(args, "vita_build_number", 1)),
         "save_format": int(getattr(args, "vita_save_format", 1)),
         "app_version": app_version(),
+        "switches": preview_settings(args),
         "vpk": vpk.as_posix(),
         "files": {"eboot.bin": eboot.as_posix(), **{name: Path(os.path.relpath(path)).as_posix() for name, path in programs},
                   **{asset.name: asset.as_posix() for asset in asset_files

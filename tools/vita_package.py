@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds the whole Vita app in one command: the three programs and the package.
 
-    python3 tools/vita_package.py [--dev] [--build-number N] [--unsafe] [--out DIR] [--jobs N]
+    python3 tools/vita_package.py [--dev] [--build-number N] [--unsafe] [--preview] [--version-suffix TEXT]
+                                  [--out DIR] [--jobs N]
                                   [--key KEY.pem [--channel stable|beta|nightly]]
                                   [-- more configure.py options]
 
@@ -45,6 +46,10 @@ def main() -> int:
     parser.add_argument("--dev", action="store_true", help="a dev build (WRTD00001, asserts on) instead of the release's")
     parser.add_argument("--build-number", type=int, default=1)
     parser.add_argument("--unsafe", action="store_true", help="the app may write its own folder (the updater's slots)")
+    parser.add_argument("--preview", action="store_true",
+                        help="the first public beta's switches (configure.py --vita-preview: port/vita/build.py PREVIEW)")
+    parser.add_argument("--version-suffix", default="",
+                        help="after the version where the Vita shows it, \"-beta.1\" (--vita-version-suffix)")
     parser.add_argument("--out", type=Path, help="where the VPK and its lists are copied")
     parser.add_argument("--jobs", type=int, help="ninja's -j")
     parser.add_argument("--key", type=Path, help="the update's files too, signed with this key (with --out)")
@@ -55,7 +60,8 @@ def main() -> int:
         parser.error("--key needs --out")
     run([sys.executable, "chupathingyce/configure.py", "--console-port", "port/vita", "--vita-all-games",
          *([] if arguments.dev else ["--release"]), "--vita-build-number", arguments.build_number,
-         *(["--vita-unsafe"] if arguments.unsafe else []), *arguments.configure])
+         *(["--vita-unsafe"] if arguments.unsafe else []), *(["--vita-preview"] if arguments.preview else []),
+         *(["--vita-version-suffix", arguments.version_suffix] if arguments.version_suffix else []), *arguments.configure])
     run(["ninja", *(["-j", arguments.jobs] if arguments.jobs else []), "vita"])
     described = json.loads((ROOT / "build/vita/package.json").read_text(encoding="utf-8"))
     vpk = ROOT / described["vpk"]

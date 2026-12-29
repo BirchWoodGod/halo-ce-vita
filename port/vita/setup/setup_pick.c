@@ -38,6 +38,14 @@ struct pick_screen
 	int focus;
 };
 
+/* (build.py: an early access label beside Halo 3, the campaigns off) */
+#ifndef VITA_H3_EARLY_ACCESS
+#define VITA_H3_EARLY_ACCESS 0
+#endif
+#ifndef VITA_CAMPAIGN_OFF
+#define VITA_CAMPAIGN_OFF 0
+#endif
+
 static const char *const game_names[SETUP_PICK_GAMES] = { WORDS_GAME_HALO, WORDS_GAME_HALO2, WORDS_GAME_HALO3 };
 
 int setup_pick_startable(const struct setup_pick *pick, const struct setup_games *games, int game)
@@ -137,12 +145,24 @@ static void pick_draw(struct pick_screen *screen)
 			setup_draw_selection(52, top - 4, SETUP_WIDTH - 104, PICK_ROW_HEIGHT - 6);
 		setup_draw_text(SETUP_FONT_TEXT, 28.0f, 72.0f, (float)top + 33.0f, SETUP_ALIGN_LEFT, can ? SETUP_COLOR_TEXT :
 			SETUP_COLOR_TEXT_DIM, game_names[game]);
+#if VITA_H3_EARLY_ACCESS
+		/* (an early access build: said beside Halo 3's name) */
+		if (game == SETUP_PICK_HALO3)
+			setup_draw_text(SETUP_FONT_TEXT, 19.0f, 176.0f, (float)top + 31.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_LABEL,
+				WORDS_PICK_EARLY_ACCESS);
+#endif
 		setup_draw_fitted(21.0f, 420.0f, (float)top + 31.0f, SETUP_WIDTH - 420.0f - 76.0f, color, text);
 	}
 	if (startable)
 	{
 		snprintf(text, sizeof(text), "%s: %s", game_names[screen->focus], WORDS_PICK_READY_HINT);
 		setup_draw_text(SETUP_FONT_TEXT, 20.0f, 62.0f, 382.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_STATUS, text);
+#if VITA_CAMPAIGN_OFF
+		/* (the campaigns off in this build: what Halo 2 and Halo 3 have in it) */
+		if (screen->focus != SETUP_PICK_HALO)
+			setup_draw_text(SETUP_FONT_TEXT, 20.0f, 62.0f, 408.0f, SETUP_ALIGN_LEFT, SETUP_COLOR_TEXT,
+				WORDS_PICK_MULTIPLAYER_ONLY);
+#endif
 	}
 	else
 	{

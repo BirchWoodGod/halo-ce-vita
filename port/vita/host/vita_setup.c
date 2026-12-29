@@ -1035,10 +1035,19 @@ int console_game_picker_offered(void)
 	return !quiet_run();
 }
 
+#ifndef VITA_CAMPAIGN_OFF
+#define VITA_CAMPAIGN_OFF 0
+#endif
+
 const char *console_campaign_missing_words(void)
 {
+#if VITA_CAMPAIGN_OFF
+	return WORDS_CAMPAIGN_LATER;
+#else
 	return WORDS_CAMPAIGN_MISSING;
+#endif
 }
+
 
 #ifdef HALO_HALO2
 /* the card's levels, looked at once a run (the game asks every frame a list
@@ -1071,6 +1080,29 @@ static const char *level_file_name(const char *level)
 	return slash ? slash + 1 : level;
 }
 
+/* a level this build keeps closed (the game's HALO_CONSOLE_LEVELS_CLOSED, setup_games_level_closed): the campaigns'
+while they are off, Halo 3's maps that do not fit yet. An unattended test run of a --vita-test-runs build starts
+what its script names */
+int console_level_closed(int title, const char *level, int campaign, char *why, unsigned long why_size)
+{
+	const char *words = NULL;
+	int closed;
+
+	if (why && why_size)
+		why[0] = 0;
+	if ((title != 2 && title != 3) || !level)
+		return 0;
+#ifdef VITA_TEST_RUNS
+	if (quiet_run())
+		return 0;
+#endif
+	closed = setup_games_level_closed(title == 2 ? SETUP_GAMES_HALO2 : SETUP_GAMES_HALO3, level_file_name(level),
+		campaign, &words);
+	if (closed && why && why_size)
+		snprintf(why, why_size, "%s.", words ? words : "");
+	return closed;
+}
+
 int console_level_refused(int title, const char *level, char *why, unsigned long why_size)
 {
 	const struct setup_games *games;
@@ -1081,7 +1113,12 @@ int console_level_refused(int title, const char *level, char *why, unsigned long
 	if (why && why_size)
 		why[0] = 0;
 	/* (an unattended run starts what its script names, made on the Vita or not) */
-	if ((title != 2 && title != 3) || !level || quiet_run())
+	if ((title != 2 && title != 3) || !level)
+		return 0;
+	/* (a level this build keeps closed: its words, whatever is on the card) */
+	if (console_level_closed(title, level, -1, why, why_size))
+		return 1;
+	if (quiet_run())
 		return 0;
 	games = levels_scanned();
 	name = level_file_name(level);
@@ -1093,7 +1130,8 @@ int console_level_refused(int title, const char *level, char *why, unsigned long
 			continue;
 		if (made->state == SETUP_LEVEL_READY)
 			return 0;
-		words = made->state == SETUP_LEVEL_SEND_AGAIN ? WORDS_LEVEL_WHY_SEND_AGAIN : WORDS_LEVEL_WHY_NO_MAP;
+		words = made->state == SETUP_LEVEL_SEND_AGAIN ? WORDS_LEVEL_WHY_SEND_AGAIN : made->state == SETUP_LEVEL_CLOSED ?
+			WORDS_CAMPAIGN_LATER "." : WORDS_LEVEL_WHY_NO_MAP;
 		break;
 	}
 	if (why && why_size)

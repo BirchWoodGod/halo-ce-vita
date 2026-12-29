@@ -64,6 +64,7 @@ static const char *const title_names[SETUP_GAMES_TITLES] = { WORDS_GAME_HALO2, W
 unsigned int setup_games_title_status(const struct setup_games *games, int title, char *text, size_t size)
 {
 	const int ready = games->ready[title], again = games->send_again[title], no_map = games->no_map[title];
+	const int closed = games->closed[title];
 	size_t length = 0;
 
 	text[0] = 0;
@@ -72,7 +73,7 @@ unsigned int setup_games_title_status(const struct setup_games *games, int title
 		snprintf(text, size, "%s", WORDS_GAME_NOT_IN_VERSION);
 		return SETUP_COLOR_TEXT_DIM;
 	}
-	if (!ready && !again && !no_map)
+	if (!ready && !again && !no_map && !closed)
 	{
 		snprintf(text, size, "%s", WORDS_GAME_NO_LEVELS);
 		return SETUP_COLOR_TEXT_DIM;
@@ -84,8 +85,11 @@ unsigned int setup_games_title_status(const struct setup_games *games, int title
 		length += (size_t)snprintf(text + length, size - length, length ? ", " WORDS_COUNT_SEND_AGAIN :
 			WORDS_COUNT_SEND_AGAIN, again);
 	if (no_map && length < size)
-		snprintf(text + length, size - length, length ? ", " WORDS_COUNT_NO_MAP : WORDS_COUNT_NO_MAP, no_map);
-	return again || no_map ? SETUP_COLOR_WARNING : SETUP_COLOR_GOOD;
+		length += (size_t)snprintf(text + length, size - length, length ? ", " WORDS_COUNT_NO_MAP : WORDS_COUNT_NO_MAP,
+			no_map);
+	if (closed && length < size)
+		snprintf(text + length, size - length, length ? ", " WORDS_COUNT_CLOSED : WORDS_COUNT_CLOSED, closed);
+	return again || no_map ? SETUP_COLOR_WARNING : ready ? SETUP_COLOR_GOOD : SETUP_COLOR_TEXT_DIM;
 }
 
 static void games_look(struct games_screen *screen)
@@ -110,7 +114,8 @@ static void games_look(struct games_screen *screen)
 
 		snprintf(line, sizeof(line), "setup: your games: %s %s (%s): %s", title_names[level->title], level->folder,
 			level->name, level->state == SETUP_LEVEL_READY ? "ready" : level->state == SETUP_LEVEL_SEND_AGAIN ?
-			"made for another version" : "its map is not on the card");
+			"made for another version" : level->state == SETUP_LEVEL_CLOSED ? "closed in this build" :
+			"its map is not on the card");
 		log_text(screen->system, line);
 	}
 }
@@ -166,6 +171,14 @@ static void games_draw_levels(struct games_screen *screen)
 		setup_draw_fitted(21.0f, 66.0f, at, 300.0f, SETUP_COLOR_TEXT, level->name);
 		setup_draw_text(SETUP_FONT_TEXT, 19.0f, 380.0f, at, SETUP_ALIGN_LEFT, SETUP_COLOR_TEXT_DIM,
 			title_names[level->title]);
+		if (level->state == SETUP_LEVEL_CLOSED)
+		{
+			const char *why = NULL;
+
+			setup_games_level_closed(level->title, level->folder, -1, &why);
+			setup_draw_fitted(19.0f, 500.0f, at, SETUP_WIDTH - 500.0f - 60.0f, SETUP_COLOR_TEXT_DIM, why ? why : "");
+			continue;
+		}
 		setup_draw_text(SETUP_FONT_TEXT, 19.0f, 500.0f, at, SETUP_ALIGN_LEFT, level->state == SETUP_LEVEL_READY ?
 			SETUP_COLOR_GOOD : SETUP_COLOR_WARNING, level->state == SETUP_LEVEL_READY ? WORDS_LEVEL_READY :
 			level->state == SETUP_LEVEL_SEND_AGAIN ? WORDS_LEVEL_SEND_AGAIN : WORDS_LEVEL_NO_MAP);

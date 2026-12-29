@@ -299,6 +299,22 @@ chosen it, so nothing is asked (config_new_defaults_pending). */
 #define UPDATE_CHANNEL_DEFAULT "\"release\""
 #endif
 
+/* the Vita's own updater's default channel: the build's (build.py
+--vita-update-channel: VITA_UPDATE_CHANNEL 0 stable, 1 beta, 2 nightly) */
+#if defined(VITA_UPDATE_CHANNEL) && VITA_UPDATE_CHANNEL == 2
+#define VITA_UPDATE_CHANNEL_DEFAULT "\"nightly\""
+#elif defined(VITA_UPDATE_CHANNEL) && VITA_UPDATE_CHANNEL == 1
+#define VITA_UPDATE_CHANNEL_DEFAULT "\"beta\""
+#else
+#define VITA_UPDATE_CHANNEL_DEFAULT "\"stable\""
+#endif
+
+/* the bots a game starts with when nobody has set mpbots.count: the
+build's (build.py --vita-h3-bots for the Halo 3 program), else none */
+#ifndef VITA_MPBOTS_COUNT_DEFAULT
+#define VITA_MPBOTS_COUNT_DEFAULT "0"
+#endif
+
 /* A game you host starts with only you by default (the older
 debug.solo_game, from Mootjuh, was the same setting: config_renamed). The
 dedicated server keeps waiting for a second player: it never needs this. */
@@ -2086,7 +2102,7 @@ static const struct config_setting config_settings[] =
 		"Off plays as the Xbox did: the shot leaves at an angle." },
 #if HALO_MPBOTS
 	/* ---- the multiplayer bots (port/linux/game/mpbots.c, mpbots_lobby.c) */
-	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
+	{ "mpbots.count", _config_integer, VITA_MPBOTS_COUNT_DEFAULT, "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
 		"Computer players (bots) in a split screen multiplayer game, or in a\n"
 		"system link game you host: 0 (the default) to 15 join its lobby with\n"
 		"the players, as far as the game has room. In a game you host, the\n"
@@ -2394,7 +2410,7 @@ static const struct config_setting config_settings[] =
 	{ "update.auto", _config_boolean, "true", "HALO_UPDATE_AUTO", _environment_value, _platform_all,
 		"Look for a new version when Warthog starts: one small request, and\n"
 		"nothing is downloaded until you say so." },
-	{ "update.channel", _config_string, "\"stable\"", "HALO_UPDATE_CHANNEL", _environment_value, _platform_all,
+	{ "update.channel", _config_string, VITA_UPDATE_CHANNEL_DEFAULT, "HALO_UPDATE_CHANNEL", _environment_value, _platform_all,
 		"Which versions to update to: \"stable\", \"beta\" (new versions first,\n"
 		"tested on a Vita; may have bugs) or \"nightly\" (every build that passes\n"
 		"the automatic checks). Beta also takes stable versions, nightly takes\n"
@@ -6258,7 +6274,7 @@ static const struct
 	{ "update.channel", { "release", "testing", "nightly", NULL }, "\"release\"" },
 #endif
 #ifdef HALO_CONSOLE_PORT_UPDATER
-	{ "update.channel", { "stable", "beta", "nightly", NULL }, "\"stable\"" },
+	{ "update.channel", { "stable", "beta", "nightly", NULL }, VITA_UPDATE_CHANNEL_DEFAULT },
 #endif
 };
 
