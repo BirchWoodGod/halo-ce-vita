@@ -11,7 +11,9 @@ writes, every n frames presented, to halo.log:
         objects; the physics and the collision tests wherever in the tick);
   perf bipeds: the bipeds' update's parts, a tick;
   perf counts: draws, objects and models drawn a frame; objects and bipeds
-        updated a tick.
+        updated a tick;
+  thread-times, core-load: the busy threads' run times a frame and each
+        core's busy share (host/vita_fourth_core.c).
 
 The tick runs on a thread of its own beside the render
 (HALO_CONSOLE_TICK_OVERLAP), so each thread keeps its own phases: a thread
@@ -246,16 +248,20 @@ static void perf_report(void)
 	n = perf_add(line, n, (int)sizeof(line), _halo_perf_hud_interface, _halo_perf_hud_widgets, per_frame);
 	vita_host_log(line);
 	vita_perf_log_layer(per_frame);
-	if (perf_calls(_halo_perf_probe_0) + perf_calls(_halo_perf_probe_1) + perf_calls(_halo_perf_probe_2) + perf_calls(_halo_perf_probe_3) +
-		perf_calls(_halo_perf_probe_4) + perf_calls(_halo_perf_probe_5) + perf_calls(_halo_perf_probe_6) + perf_calls(_halo_perf_probe_7))
 	{
+		unsigned long probe_calls = 0;
 		int probe;
 
-		n = snprintf(line, sizeof(line), "perf probes (ms/frame, calls a frame):");
 		for (probe = _halo_perf_probe_0; probe <= _halo_perf_probe_7; probe++)
-			n += snprintf(line + n, sizeof(line) - (size_t)n, " | %s %.2f %.1f", perf_phase_names[probe], perf_total(probe) * per_frame,
-				(double)perf_calls(probe) * per_frame);
-		vita_host_log(line);
+			probe_calls += perf_calls(probe);
+		if (probe_calls)
+		{
+			n = snprintf(line, sizeof(line), "perf probes (ms/frame, calls a frame):");
+			for (probe = _halo_perf_probe_0; probe <= _halo_perf_probe_7; probe++)
+				n += snprintf(line + n, sizeof(line) - (size_t)n, " | %s %.2f %.1f", perf_phase_names[probe], perf_total(probe) * per_frame,
+					(double)perf_calls(probe) * per_frame);
+			vita_host_log(line);
+		}
 	}
 	{
 		/* (host/vita_getenv.c) the settings' lookups since the last line, both threads' */
@@ -288,6 +294,9 @@ static void perf_report(void)
 		(double)halo_perf_counters[_halo_perf_bipeds_dead_updated] * per_tick);
 	vita_host_log(line);
 
+	/* the watched threads' run times a frame and the cores' busy shares (host/vita_fourth_core.c) */
+	vita_host_thread_times_report(perf_frames);
+
 	/* (the other thread may be inside a phase: its start and depth stay) */
 	for (index = 0; index < PERF_THREADS; index++)
 	{
@@ -317,6 +326,8 @@ void halo_perf_frame(void)
 
 			snprintf(line, sizeof(line), "perf: timing on, lines every %lu frames (HALO_PERF_LOG): times in ms", perf_period);
 			vita_host_log(line);
+			/* (the game's thread, for the threads' run times with each report) */
+			vita_host_thread_watch("game");
 			halo_perf_log_on = 1;
 		}
 	}

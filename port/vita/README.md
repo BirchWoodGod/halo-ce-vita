@@ -115,19 +115,17 @@ started.
 
 ## Known problems
 
-- Slow: b30 about 13 frames a second (worst 9) where Halo CE Vita 1.1.3
-  runs 28; Blood Gulch alone 33. The game thread is busy the whole frame
-  (`--vita-frame-split`): the drawing takes as long as Halo CE Vita's (about
-  36 ms in the beach fight), but the game's two ticks a frame (about 24 ms
-  each) run on the same thread, where Halo CE Vita ran its tick on a thread
-  of its own; at two ticks a frame the game runs slower than real time.
-  The tick thread is upstream's ChupathingyCE/chupathingyce#1548.
+- Halo CE is not at a steady 30 frames a second everywhere on a PS Vita:
+  measured on the device, the menu runs at 48, Blood Gulch at 37, b30 at 32
+  with 24 as the landing begins, c10 between 25 and 36.
 - Each checkpoint stops the picture for about 1.3 s: the game state the
   Vita builds with is the desktop's 20 MB, and the game writes all of it to
   the memory card at once (the Xbox wrote 3.3 MB).
-- Not yet: movies, Custom Edition maps, an updater. Online Games, Link
-  Profile and the Delta Guide are in the build but little tested online.
-  Text chat has no keyboard yet (nothing opens it from the pad).
+- Not yet: movies, Custom Edition maps. Online Games, Link Profile and the
+  Delta Guide are in the build but little tested online.
+- Text chat: typed lines use the system keyboard and the D-pad says the
+  quick lines, but the chat settings page is not shown yet, and chat has
+  not been run on a PS Vita.
 - Programs come from `app0/shaders.pak`. One it lacks needs the system's own
   compiler, `libshacccg.suprx`; without it what uses the program isn't drawn.
   Known: `d2829152e73577a1`, a fill of one colour drawn as b30, c10 and c40
