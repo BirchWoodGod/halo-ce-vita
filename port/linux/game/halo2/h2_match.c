@@ -6,10 +6,12 @@ H2_MATCH.C
 
 Halo 2's own (its Xbox Live menu's first two rows): Quick Match searches
 the playlist last played at once; OptiMatch lists the playlists and
-searches the one picked (levels come with ranks). The squad's
+searches the one picked, each with the player's level in it. The squad's
 leader searches for the whole squad; the matchmaking screen shows its
 stage (searching, then the game) and B leaves matchmaking. Here:
 
+- A playlist's row says this copy's level in it (Level 12), when the
+  site's Halo 2 playlists carry one (levels: h2_level_rules.h).
 - The beta's XBOX LIVE (AVAILABLE GAMES) has a QUICK MATCH row for the
   same dialog, before FRIENDS, on a site with Halo 2 matchmaking.
 - The playlists are the site's Halo 2 ones (/v1/match?title=halo2: each
@@ -269,8 +271,18 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 			for (n = 0; words[n]; n++)
 				words[n] = (char)((words[n] >= 'a' && words[n] <= 'z') ? words[n] - 32 : words[n]);
 			snprintf(id, sizeof(id), "mplaylist:%d", (int)k);
-			snprintf(line, sizeof(line), "%s%s", value,
-				count_lines > 0 && k == 0 ? ". No game found last time: try again." : "");
+			/* (this copy's level in it, when the site says one: Halo 2's
+			1 to 50) */
+			{
+				int level = 0, required = 0;
+				boolean always = FALSE;
+				char shown[16] = "";
+
+				if (guide_match_playlist_levels(k, &level, &required, &always) && level > 0)
+					snprintf(shown, sizeof(shown), "Level %d. ", level);
+				snprintf(line, sizeof(line), "%s%s%s", shown, value,
+					count_lines > 0 && k == 0 ? ". No game found last time: try again." : "");
+			}
 			count = h2_match_row(shown, count, words, id, line);
 		}
 		if (!count)

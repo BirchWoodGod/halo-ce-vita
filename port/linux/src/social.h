@@ -938,6 +938,14 @@ struct social_match_playlist
 	/* the map sets one of which a player needs to play it (none: anyone) */
 	int need_count;
 	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
+	/* (Halo 2's hopper rules, members only its playlists have: 0 each
+	when the site leaves them out) this copy's player's level in it, 1 to
+	50 as shown ("level", a signed answer's; 0 none yet); the access level
+	(0 to 7) a player needs to see and search it ("required_level"), and
+	whether it is listed to everyone anyway ("always_listed") */
+	int level;
+	int required_level;
+	int always_listed;
 };
 
 struct social_match
