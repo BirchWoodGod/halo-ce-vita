@@ -1582,11 +1582,21 @@ static int front_draw(boolean scene)
 	case _basic_screen_main:
 	{
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = front_main_rows(rows);
-		float column_top = 440.0f - 12.0f - (float)FRONT_ROW_STEP * (float)count - 12.0f, column_width = 236.0f;
+		float column_top = 440.0f - 12.0f - (float)FRONT_ROW_STEP * (float)count - 12.0f, column_width = 236.0f, panel_width = column_width;
 
-		/* (Halo 3's main menu column, lower left, on its navy panel; the title at the right; the nameplate at the top
-		right) */
-		online_panel(x - 4.0f, column_top, column_width, 446.0f - column_top, 0.80f);
+		/* (Halo 3's main menu column, lower left, on its navy panel - as wide as the rows' longest help line under them
+		(front_line's, at left + 44) needs -; the title at the right; the nameplate at the top right) */
+		for (k = 0; k < count; k++)
+		{
+			char const *name, *what;
+			float needed;
+
+			front_main_row_text(rows[k], &name, &what);
+			needed = left + 44.0f + ui_overlay_text_width(UI_FONT_ONLINE, FT(12.0f), what) + 10.0f - (x - 4.0f);
+			if (needed > panel_width)
+				panel_width = needed;
+		}
+		online_panel(x - 4.0f, column_top, panel_width, 446.0f - column_top, 0.80f);
 		for (k = 0; k < count; k++)
 		{
 			char const *name, *what;
