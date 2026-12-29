@@ -61,8 +61,17 @@ console has no local machine to reach it from */
 
 /* the automated network tests' bots (port/linux/game/network_test.c):
 run from a desktop's debug settings, or in a console's build for test runs
-(HALO_CONSOLE_TEST_RUNS: these, and debug.fixed_step's repeatable frames) */
-#if !defined(HALO_CONSOLE_TEST_RUNS) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
+(HALO_CONSOLE_TEST_RUNS: these, and debug.fixed_step's repeatable frames).
+HALO_CONSOLE_MENU_HOST: a console whose Halo 2 menus host their games (the
+unit's network_test_request, called by h2_menu.c) in a build that is not
+for test runs. The unit is built for that alone
+(HALO_CONSOLE_NETWORK_TEST_MENU_ONLY): none of the tests' settings is read,
+so nothing is hosted, joined or played by itself, and the determinism check
+stays out (determinism_check.c) */
+#if defined(HALO_CONSOLE_MENU_HOST) && !defined(HALO_CONSOLE_TEST_RUNS)
+#define HALO_CONSOLE_NETWORK_TEST_MENU_ONLY
+#endif
+#if !defined(HALO_CONSOLE_TEST_RUNS) && !defined(HALO_CONSOLE_MENU_HOST) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
 #define HALO_CONSOLE_NO_NETWORK_TEST
 #endif
 

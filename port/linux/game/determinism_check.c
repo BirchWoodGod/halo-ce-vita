@@ -70,7 +70,7 @@ static void determinism_fixed_step_seeds(
 }
 #endif
 
-#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+#if !defined(HALO_CONSOLE_NO_NETWORK_TEST) && !defined(HALO_CONSOLE_NETWORK_TEST_MENU_ONLY)
 
 #include <stdio.h>
 #include <stdlib.h>

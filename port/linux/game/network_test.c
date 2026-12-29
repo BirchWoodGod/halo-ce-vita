@@ -481,6 +481,17 @@ static boolean network_test_variant(
 	return TRUE;
 }
 
+/* port: a console's build that has this unit only for its menus' hosted
+games (HALO_CONSOLE_NETWORK_TEST_MENU_ONLY, halo_port_features.h) reads none
+of the tests' settings: each is as if never set, whatever config.toml or the
+environment says */
+#ifdef HALO_CONSOLE_NETWORK_TEST_MENU_ONLY
+#define config_string(name) ""
+#define config_real(name) 0.0
+#define config_boolean(name) 0
+#define config_integer(name) 0
+#endif
+
 static void network_test_read_settings(
 	void)
 {
@@ -627,6 +638,13 @@ static void network_test_read_settings(
 	if (network_test.mode != _network_test_off)
 		platform_log("network test: %s", setting);
 }
+
+#ifdef HALO_CONSOLE_NETWORK_TEST_MENU_ONLY
+#undef config_string
+#undef config_real
+#undef config_boolean
+#undef config_integer
+#endif
 
 /* download: the map downloaded once the main menu is up, the result logged,
 and the game quit */
