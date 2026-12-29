@@ -214,5 +214,9 @@ shader): 0 the frame's setting, 1 none, 2 + n the level's setting n; its high by
 enum { H3_SKY_LAYER_SHADER_WORD = 0x26, H3_SKY_LAYER_FRAME = 0, H3_SKY_LAYER_NONE = 1, H3_SKY_LAYER_SETTING = 2 };
 /* (the renderer can draw a sky's layer through its own atmosphere: h3_level.c makes the sky's maps for it) */
 int h3_sky_layers_enabled(void);
+/* the player's view being drawn (0 to 3; -1 between views, and outside a level's) and the frame's views: the bgfx
+renderer shares a split screen frame's transient vertices among the views (d3d8_bgfx.inl) */
+int h3_frame_view_index(void);
+int h3_frame_view_count(void);
 
 #endif

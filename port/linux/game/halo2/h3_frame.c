@@ -276,6 +276,16 @@ int h3_frame_pass_drawing(void)
 	return h3_frame_enabled() && main_get_window_count() <= 1;
 }
 
+int h3_frame_view_index(void)
+{
+	return global_window_parameters.window_index;
+}
+
+int h3_frame_view_count(void)
+{
+	return main_get_window_count();
+}
+
 int h3_frame_atmosphere_enabled(void)
 {
 	return h3_frame_enabled() && frame_state.atmosphere;
