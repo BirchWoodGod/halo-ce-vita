@@ -345,6 +345,7 @@ port/linux/game/determinism_check.c                                 debug-tools 
 port/linux/game/developer_flames.c                                  delta             port-game
 port/linux/game/direct_join.c                                       online-core       port-game
 port/linux/game/discord_game.c                                      services          port-game
+port/linux/game/films.c                                             delta             port-game
 port/linux/game/game_events.c                                       services          port-game
 port/linux/game/game_list_claims.c                                  online-core       port-game
 port/linux/game/game_stats.c                                        services          port-game

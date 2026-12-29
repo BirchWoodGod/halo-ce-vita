@@ -173,6 +173,9 @@ long global_network_game_server_get(void) { return 0; }
 long late_join_player_added(void);
 long late_join_player_added(void) { return 0; }
 /* (network co-op's campaign progress: port/linux/game/coop_progress.c) */
+/* (films of your last games: port/linux/game/films.c) */
+long film_record_game_start(void);
+long film_record_game_start(void) { return 0; }
 long coop_progress_client_level_started(void);
 long coop_progress_client_level_started(void) { return 0; }
 long coop_progress_client_round_ended(void);

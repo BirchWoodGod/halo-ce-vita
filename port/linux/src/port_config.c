@@ -1785,6 +1785,15 @@ static const struct config_setting config_settings[] =
 		"How many seconds a clip keeps, from 5 to 120. Read when Chupathingy\n"
 		"starts." },
 #endif
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	/* ---- films */
+	{ "films.record", _config_boolean, "false", "HALO_FILMS_RECORD", _environment_value, _platform_desktop,
+		"Record films of your last games in the films folder, beside your\n"
+		"saves: split screen and games with bots for now. Read when\n"
+		"Chupathingy starts." },
+	{ "films.keep", _config_integer, "25", "HALO_FILMS_KEEP", _environment_value, _platform_desktop,
+		"How many recorded films are kept. The oldest go first." },
+#endif
 
 	/* ---- chat */
 	{ "chat.enabled", _config_boolean, "true", "HALO_CHAT", _environment_value, _platform_all | _platform_xbox,

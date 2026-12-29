@@ -956,6 +956,12 @@ boolean network_game_create_game_objects(
 	{
 		game->local_data.game_objects_loaded = TRUE;
 		game_initialize_for_new_map();
+		/* port: a film of the game, with films.record (port/linux/game/films.c) */
+		{
+			void film_record_game_start(struct network_game const *game);
+
+			film_record_game_start(game);
+		}
 
 		/* (the players stay in their slots, which are their datums:
 		network_game_spawn_player) */
