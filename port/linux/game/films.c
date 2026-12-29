@@ -106,6 +106,29 @@ static struct
 	boolean failed;
 } film_globals;
 
+/* the title this game is: Halo 1's, Halo 2 mode's (its Xbox or MCC files),
+or 0 for one films don't record (Halo 3 mode: its own saved films) */
+static long film_title(
+	long *file_set)
+{
+	*file_set = 0;
+#ifdef HALO_HALO2
+	if (HALO2_MODE())
+	{
+		boolean halo3_mode_active(void);
+		const char *halo2_files_set(void);
+		const char *set = halo2_files_set();
+
+		if (halo3_mode_active())
+			return 0;
+		*file_set = set && !strcmp(set, "mcc") ? FILM_FILE_SET_MCC : set && !strcmp(set, "xbox") ?
+			FILM_FILE_SET_XBOX : 0;
+		return FILM_TITLE_HALO2;
+	}
+#endif
+	return FILM_TITLE_HALO1;
+}
+
 static boolean film_enabled(
 	void)
 {
@@ -262,15 +285,18 @@ void film_record_game_start(
 	char name[FILM_NAME_SIZE];
 	time_t now;
 	struct tm *local;
+	long title, file_set;
 
 	if (!film_enabled())
 		return;
 	/* (one left from a game that never ended here) */
 	if (film_globals.file)
 		film_record_game_end();
-	/* (a game this machine runs alone, a multiplayer one, Halo 1's) */
+	/* (a game this machine runs alone, a multiplayer one, Halo 1's or Halo 2
+	mode's) */
+	title = film_title(&file_set);
 	if (!game || game_connection() != _game_connection_network_server || !network_game_port_hosting_local() ||
-		!game->variant.game_engine_index || HALO2_MODE())
+		!game->variant.game_engine_index || !title)
 	{
 		return;
 	}
@@ -318,13 +344,13 @@ void film_record_game_start(
 	network_game_create_game_objects gives it a host's game) */
 	csmemcpy(&start, game, offsetof(struct network_game, local_data));
 	start.random_seed = (unsigned long)network_game_get_random_seed();
-	film_put32(info, FILM_TITLE_HALO1);
+	film_put32(info, (unsigned long)title);
 	film_put32(info + 4, FILM_KIND_LOCAL);
 	film_put64(info + 8, (unsigned long long)now);
 	film_put32(info + 16, start.random_seed);
 	film_put32(info + 20, host_rules_host_air_turn_aim() ? FLAG(_film_rule_air_turn_aim_bit) : 0);
 	film_put32(info + 24, (unsigned long)game_time_get());
-	film_put32(info + 28, 0);
+	film_put32(info + 28, (unsigned long)file_set);
 	film_write_chunk(FILM_TAG_INFO, info, sizeof(info));
 	film_write_chunk(FILM_TAG_GAME, &start, (unsigned long)offsetof(struct network_game, local_data));
 	film_write_chunk(FILM_TAG_MODE, game_mode_options_get(), GAME_MODE_OPTIONS_SIZE);
@@ -492,9 +518,15 @@ int film_reader_open(
 			if (!have_build)
 				platform_log("films: %s was made with %.*s, not this build", path, (int)length, (char const *)bytes);
 		}
-		else if (tag == FILM_TAG_INFO && size >= 24)
+		else if (tag == FILM_TAG_INFO && size >= 32)
 		{
-			have_info = film_get32(bytes) == FILM_TITLE_HALO1;
+			long file_set, title = film_title(&file_set);
+
+			/* (a film plays in its own title, on the same set of files) */
+			have_info = title && film_get32(bytes) == (unsigned long)title &&
+				film_get32(bytes + 28) == (unsigned long)file_set;
+			if (!have_info)
+				platform_log("films: %s is another game's film", path);
 			*seed = film_get32(bytes + 16);
 			*rules = (long)film_get32(bytes + 20);
 		}
