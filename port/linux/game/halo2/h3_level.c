@@ -3585,7 +3585,13 @@ H3_ALIGN static long splash_particle(struct build *build, long prt3, struct h3_w
 		if (m->sprite_count == 1)
 			m->sprite_count = 0;
 	}
-	return bitmap != NONE ? bitmap_for(build, bitmap) : NONE;
+	/* (a sprite's shape is its alpha, and a bitmap nothing asks the alpha of is made without one. An Xbox 360 map's
+	sprites are grey ones, drawn with their grey as the alpha; an MCC map holds the same sprites as colour and alpha,
+	and made without the alpha they were drawn as whole squares that came and went with the splashes) */
+	i = bitmap != NONE ? bitmap_for(build, bitmap) : NONE;
+	if (i != NONE && !m->grey)
+		build->bitmaps[i].needs_alpha = TRUE;
+	return i;
 }
 
 /* a movement's physics parameters (its movements block: 0x18 each - 0 type,
