@@ -2231,11 +2231,17 @@ static void projectile_collision_fat_nearer_halo3(
 	extern boolean h3_level_direct_loaded(void);
 	struct projectile_datum *projectile = projectile_get(projectile_index);
 	struct projectile_definition const *definition = projectile_definition_get(projectile->definition_index);
-	char const *setting = getenv("HALO_H3_PROJECTILE_RADIUS_NEARER");
+	static int nearer = -1;
 	real_vector3d forward, left;
 	short side;
 
-	if (!h3_level_direct_loaded() || (setting && !atoi(setting)) || definition->projectile.collision_radius < _real_epsilon)
+	if (nearer < 0)
+	{
+		char const *setting = getenv("HALO_H3_PROJECTILE_RADIUS_NEARER");
+
+		nearer = !(setting && !atoi(setting));
+	}
+	if (!nearer || !h3_level_direct_loaded() || definition->projectile.collision_radius < _real_epsilon)
 		return;
 	vector_from_points3d(&projectile->object.position, new_position, &forward);
 	if (normalize3d(cross_product3d(global_up3d, &forward, &left)) == 0.0f)
