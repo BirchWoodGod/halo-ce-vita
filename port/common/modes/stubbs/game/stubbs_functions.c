@@ -1484,6 +1484,45 @@ static boolean stubbs_function_help_text(
 	return TRUE;
 }
 
+/* ---------- an object's function set by a script
+
+(object_set_function_value <object> <function> <real>) sets one of an
+object's four functions, "a" to "d", for objects whose tag feeds a function
+from nothing (b30: how bright each generator's and the dam's lightning
+is). As the retail game does (its object_set_function_value): the name
+must be one letter, the value is kept between 0 and 1, and it is written
+to the object's incoming function value, which the object's own functions
+then read as they do a value of Halo's (objects.c). */
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_object_function(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	struct object_datum *object;
+	char const *function;
+
+	if (_stricmp(name, "object_set_function_value"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	object = arguments[0] != NONE ? object_try_and_get(arguments[0]) : NULL;
+	function = (char const *)xbox_pointer((unsigned long)arguments[1]);
+	if (object && function && function[0] >= 'a' && function[0] <= 'd' && !function[1])
+	{
+		real value;
+
+		memcpy(&value, &arguments[2], sizeof(value));
+		object->object.incoming_function_values[function[0] - 'a'] = PIN(value, 0.f, 1.f);
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1716,6 +1755,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_respawn(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_help_text(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_object_function(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{
