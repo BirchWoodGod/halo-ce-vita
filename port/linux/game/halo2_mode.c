@@ -277,6 +277,26 @@ boolean halo3_mode_sky_depth(
 	}
 	return setting && halo3_mode_active();
 }
+
+/* the near plane the depth-tested sky is drawn with: Halo CE's own sky near (1/256, what its sky draw without depth
+sets). The made sky model stands round the eye at a small fraction of its size (render_sky.c's 1/1024 of the made
+model's), so a near layer - Guardian's tree bark and branches, 24 to 103 units from the sky's middle - came inside the
+scene's near plane (1/16) and was clipped away whole. HALO_H3_SKY_NEAR: another near plane; 0 the scene's, as before */
+float halo3_mode_sky_z_near(
+	void)
+{
+	static float setting = -1.0f;
+
+	if (setting < 0.0f)
+	{
+		char const *value = getenv("HALO_H3_SKY_NEAR");
+
+		setting = value ? (float)atof(value) : 1.0f / 256.0f;
+		if (setting < 0.0f)
+			setting = 0.0f;
+	}
+	return halo3_mode_sky_depth() ? setting : 0.0f;
+}
 #endif
 
 void halo2_mode_log(

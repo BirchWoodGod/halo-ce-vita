@@ -23712,6 +23712,8 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	short *shaders, *saved_shaders;
 	long saved_count;
 	float matrix[13];
+	/* (tests: HALO_H3_SKY_MODEL_SCALE - the made sky model's size) */
+	float model_scale = env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f);
 
 	if (sky_tag == NONE || !build->sky_geometry.mesh_count || !h3_cache_tag_get(cache, sky_tag, &t) ||
 		!h3_cache_block(cache, t.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
@@ -23985,7 +23987,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			a 1024th - render_sky.c - behind every cluster that has it) */
 			struct model_made mesh;
 
-			if (model_make(build, &s, env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f), &mesh, 128.0f))
+			if (model_make(build, &s, model_scale, &mesh, 128.0f))
 			{
 				struct model_part_made *grown;
 
@@ -24023,17 +24025,17 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 						if (length < 1e-4f)
 						{
 							c[0] = c[1] = 0.0f;
-							c[2] = (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f);
+							c[2] = (float)(sum / used) * model_scale;
 						}
 						else
 						{
-							float r = (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f) / length;
+							float r = (float)(sum / used) * model_scale / length;
 
 							c[0] *= r, c[1] *= r, c[2] *= r;
 						}
 						if (HALO_ENV_TICK("HALO_H3_SKY_DEBUG"))
 							platform_log("h3 sky: part %ld shader %d: centroid %.1f %.1f %.1f (mean distance %.1f)", j, (int)mesh.parts[j].shader,
-								c[0], c[1], c[2], (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f));
+								c[0], c[1], c[2], (float)(sum / used) * model_scale);
 					}
 				}
 				grown = realloc(build->sky_model.parts,
