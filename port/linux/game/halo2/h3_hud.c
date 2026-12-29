@@ -3701,6 +3701,19 @@ static boolean weapon_draw_hud(short local_player_index, long weapon_index, long
 	return TRUE;
 }
 
+/* a vehicle of vehicle_seats_read's by its tag's last part; NONE none */
+static long vehicle_find(char const *name)
+{
+	long v;
+
+	for (v = 0; v < h3_hud.vehicle_count; v++)
+	{
+		if (!strcmp(h3_hud.vehicles[v].name, name))
+			return v;
+	}
+	return NONE;
+}
+
 /* (h3_hud_draw) a seated unit's seat as the vehicles' tags give it (vehicle_seats_read): its own HUD (NONE none) and
 whether its rider keeps his weapons. The made vehicle is named after its Halo 3 vehicle (h2\\vehicles\\warthog: warthog);
 a seat the vehicle's own tag does not hold is one of the vehicles it attaches (the Warthog's gunner seat is its
@@ -3715,7 +3728,7 @@ static boolean seat_hud_find(struct unit_datum const *unit, long *seat_hud, bool
 		{ "W-driver", "warthog_d" }, { "W-passenger", "warthog_p" }, { "W-gunner", "warthog_g" }, { "G-driver", "ghost_d" },
 	};
 	char const *name, *last, *label;
-	long owner = NONE, found = NONE, v, k, c;
+	long found = NONE, v, k, c;
 
 	if ((h3_hud_setting("HALO_H3_HUD_SEATS") && !atoi(h3_hud_setting("HALO_H3_HUD_SEATS"))) ||
 		unit->object.parent_object_index == NONE || unit->unit.parent_seat_index == NONE ||
@@ -3739,28 +3752,20 @@ static boolean seat_hud_find(struct unit_datum const *unit, long *seat_hud, bool
 	}
 	last = strrchr(name, '\\');
 	last = last ? last + 1 : name;
-	for (v = 0; v < h3_hud.vehicle_count && strcmp(h3_hud.vehicles[v].name, last); v++)
-		;
-	if (v == h3_hud.vehicle_count)
+	if ((v = vehicle_find(last)) == NONE)
 		return FALSE;
 	/* (the seat on the vehicle itself, else on one it attaches) */
 	for (c = -1; c < h3_hud.vehicles[v].child_count && found == NONE; c++)
 	{
-		long o = v;
+		long o = c < 0 ? v : vehicle_find(h3_hud.vehicles[v].children[c]);
 
-		if (c >= 0)
-		{
-			for (o = 0; o < h3_hud.vehicle_count && strcmp(h3_hud.vehicles[o].name, h3_hud.vehicles[v].children[c]); o++)
-				;
-			if (o == h3_hud.vehicle_count)
-				continue;
-		}
+		if (o == NONE)
+			continue;
 		for (k = h3_hud.vehicles[o].first_seat; k < h3_hud.vehicles[o].first_seat + h3_hud.vehicles[o].seat_count; k++)
 		{
 			if (!strcmp(h3_hud.seats[k].label, label))
 			{
 				found = k;
-				owner = o;
 				break;
 			}
 		}
