@@ -245,5 +245,7 @@ struct h2vp_definition
 it has none (not a Halo 2 level, or HALO_H2_STOCK_VEHICLE_PHYSICS) */
 struct h2vp_definition const *h2_vehicle_physics_definition(long definition_index);
 struct h2vp_definition const *h2_vehicle_physics_definition_made(long definition_index);
+/* a Halo 2 level's fighter running a trick (the boost held through it) */
+boolean h2_vehicle_physics_trick_running(long vehicle_index);
 
 #endif

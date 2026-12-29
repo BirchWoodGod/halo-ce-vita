@@ -394,8 +394,11 @@ void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts)
 	if (!(parts & H2VB_PART_BOOST) || !unit || unit->object.type != _object_type_vehicle || (slot = h2vb_slot(unit_index, TRUE)) == NONE)
 		return;
 	kind = &h2vb.kinds[h2vb.vehicles[slot].kind];
-	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE && TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) &&
-		unit->unit.throttle.i > 0.1f && unit->object.body_vitality > 0.0f &&
+	/* (a fighter's trick holds it too, as the button does - Halo 2's unit_update_control_input, Kirk's
+	halo2-decompiled, unit_object_type.cpp: boosting is a vehicle performing a trick, or control bit 11) */
+	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE &&
+		((TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) && unit->unit.throttle.i > 0.1f) ||
+		h2_vehicle_physics_trick_running(unit_index)) && unit->object.body_vitality > 0.0f &&
 		(h2vb.vehicles[slot].dead_until == NONE || now >= h2vb.vehicles[slot].dead_until) &&
 		h2vb.vehicles[slot].held_ticks < (long)(kind->peak_seconds * TICKS_PER_SECOND);
 	if (held)
