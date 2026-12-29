@@ -277,6 +277,7 @@ source/game/player_control.c f1dee2d9e1acbff7
 source/game/player_control.c fa3c63d2b2622d47
 source/game/player_queues_new.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
+source/game/players.c 0b000908adeda332
 source/game/players.c 0e35da8875e7453c
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
@@ -286,6 +287,7 @@ source/game/players.c 4f4ca37b7eac4688
 source/game/players.c 52cac20ccc43b139
 source/game/players.c 641b1f795c74e5c1
 source/game/players.c 656e1eb8118274db
+source/game/players.c 7076b658c566da36
 source/game/players.c 714db0db23afcc92
 source/game/players.c 7ce6e48b9b3466c1
 source/game/players.c 7e1e6e4bd6b58290

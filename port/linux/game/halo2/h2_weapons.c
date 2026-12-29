@@ -9837,6 +9837,10 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 			beam rifle - bit 5 in both games) */
 			if (w->h2_flags & (1UL << _weapon_aim_assists_only_when_zoomed_bit))
 				flags |= FLAG(_weapon_aim_assists_only_when_zoomed_bit);
+			/* (a Halo 3 support weapon - a turret torn off its stand, the missile pod, the flamethrower -: carried
+			on top of the two weapons, as this engine's "doesn't count toward maximum" (h3_weapons.c)) */
+			if (w->h3 && (w->h2_flags & (1UL << _weapon_doesnt_count_toward_maximum_bit)))
+				flags |= FLAG(_weapon_doesnt_count_toward_maximum_bit);
 			write32(region_at(r, root + offsetof(struct weapon_definition, weapon.flags)), flags);
 		}
 		/* (Halo 2's first-person weapon offset: forward, left, up) */
