@@ -565,8 +565,16 @@ static boolean play_sees(real_point3d const *eye, real_point3d const *point, lon
 	struct collision_result collision;
 	real_vector3d to;
 
+	static int cover = -1;
+
+	/* (Firefight: scenery and machines block his sight too - an ODST level's instanced geometry is scenery here, and the last
+	of a wave stands behind it: he shot into it for minutes. HALO_H3_PLAY_SEE_COVER=0: the structure alone, as the campaign's) */
+	if (cover < 0)
+		cover = !(getenv("HALO_H3_PLAY_SEE_COVER") && !atoi(getenv("HALO_H3_PLAY_SEE_COVER")));
 	vector_from_points3d(eye, point, &to);
-	return !collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), eye, &to, ignore, &collision);
+	return !collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		(cover && h3_survival_state()->on ? FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) : 0), eye, &to, ignore, &collision);
 }
 
 /* the nearest living enemy he sees within 40 units (NONE) */
