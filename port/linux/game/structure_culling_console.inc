@@ -534,7 +534,8 @@ struct structure_culling_console_job
 	struct render_frustum frustum;
 	boolean whole_frustum;
 	boolean bucket_facing_test, triangle_facing_test, triangle_frustum_test;
-	/* the triangles two fours on asked for ahead of their test (HALO_STRUCTURE_CULLING_PREFETCH=0: not) */
+	/* the triangles two fours on, their pairings and the bucket four on asked for ahead of their tests: a level's
+	tables are more than the processor's caches hold (HALO_STRUCTURE_CULLING_PREFETCH=0: not) */
 	boolean prefetch;
 	float camera[3];
 	short order[MAXIMUM_RENDERED_CLUSTERS];
@@ -609,6 +610,15 @@ static boolean structure_culling_console_slice(struct structure_culling_console_
 			long p;
 			long last;
 
+#if defined(__GNUC__)
+			if (job->prefetch)
+			{
+				/* (the bucket four on: its boxes and its cone) */
+				__builtin_prefetch((char const *)(bucket + 4));
+				__builtin_prefetch((char const *)(bucket + 4) + 32);
+				__builtin_prefetch((char const *)(bucket + 4) + 64);
+			}
+#endif
 			if (b >= source_end)
 			{
 				/* (the first bucket of a subcluster's, or one of no subcluster: where a slice may end) */
@@ -682,6 +692,12 @@ static boolean structure_culling_console_slice(struct structure_culling_console_
 				{
 					unsigned long surface_index = (unsigned long)pairings[p].surface_index;
 
+#if defined(__GNUC__)
+					if (job->prefetch && !(p & 3))
+					{
+						__builtin_prefetch(&pairings[p + 16]);
+					}
+#endif
 					if (surface_index < surface_count && !BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, surface_index))
 					{
 						BIT_VECTOR_SET_FLAG(render.environment_surface_flags, surface_index, TRUE);
@@ -705,7 +721,7 @@ static boolean structure_culling_console_slice(struct structure_culling_console_
 					__builtin_prefetch((char const *)(four + 2) + 32);
 					__builtin_prefetch((char const *)(four + 2) + 64);
 					__builtin_prefetch((char const *)(four + 2) + 96);
-					__builtin_prefetch(&pairings[p + 8]);
+					__builtin_prefetch(&pairings[p + 16]);
 				}
 #endif
 				structure_culling_console_four_out(four, view, triangle_facing, crossed, out);
@@ -757,14 +773,16 @@ the objects; at the join (structure_culling_console_join, before the structure's
 visibility) the game's thread tells the walk's thread to stop at its slice's end and walks what is left itself, so
 it never waits for more than a slice. A walk the thread had not taken up by then is the game's thread's whole. The
 surfaces are the same either way: one thread at a time walks, in the same order.
-HALO_STRUCTURE_CULLING_BESIDE=0: the walk where it starts, on the game's thread. HALO_STRUCTURE_CULLING_CORE (0-2;
-1, the render worker's, by default; -1 any) and HALO_STRUCTURE_CULLING_PRIORITY (64-191, a higher number the lesser;
-150 by default): the thread's place. The render worker replays the objects' draws while the walk runs, and the
-tick has the third core for the frame's first half: at the worker's priority or under it the walk got 3 of its 18
-ms a frame (Guardian's widest view on the device) and the game's thread walked the rest; over it the walk is done
-by the join, and the worker, a few ms late, is waited for at the present.
+HALO_STRUCTURE_CULLING_BESIDE=0: the walk where it starts, on the game's thread. HALO_STRUCTURE_CULLING_CORE (0-2: the
+thread on that core and every walk handed to it; -1 any core; by default the tick's core, and each walk handed over
+or not: structure_culling_console_beside_choose) and HALO_STRUCTURE_CULLING_PRIORITY (64-191, a higher number the
+lesser; 150 by default): the thread's place. The render worker replays the objects' draws while the walk runs, and
+the tick has the third core for the frame's first half: at their priority or under it the walk got 3 of its 18 ms a
+frame (Guardian's widest view on the device) and the game's thread walked the rest; over it the walk is done by the
+join.
 In a timing build the spare timers 0 to 2 are the walk on its thread, the game's thread's wait at the join and its
-own share of the walk */
+own share of the walk; HALO_STRUCTURE_CULLING_REPORT=1 writes a line every 600 walks: how many were handed to the
+thread, taken up and ended by it */
 
 static struct structure_culling_console_job structure_culling_console_job;
 
@@ -775,6 +793,18 @@ void vita_host_thread_watch(const char *role);
 int vita_host_wake_create(const char *name);
 int vita_host_wake_wait(int id, unsigned long timeout_us);
 void vita_host_wake_signal(int id);
+unsigned long long vita_host_time_us(void);
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+#include "tick_overlap.h"
+#endif
+
+/* the core the walk's thread is on unless the setting names one: the tick's */
+#define STRUCTURE_CULLING_CONSOLE_TICK_CORE 2
+/* the walk goes to its thread while the tick's updates and the walk together end this long before the frame does
+(microseconds; the last frames' average, and the last frame's own by no more than this the other way), and after a
+frame without that room it stays on the game's thread for this many frames */
+#define STRUCTURE_CULLING_CONSOLE_ROOM_US 3000
+#define STRUCTURE_CULLING_CONSOLE_HOLD_FRAMES 60
 
 enum
 {
@@ -794,9 +824,73 @@ static struct
 	volatile int stop;
 	/* the thread sleeps, and the game's thread sleeps at the join */
 	volatile int thread_sleeps, game_sleeps;
-	/* walks handed over, taken up by the thread, ended by it; joins that waited for a slice */
-	unsigned long posted, beside, whole, waited;
+	/* walks, those handed over, taken up by the thread, ended by it; joins that waited for a slice */
+	unsigned long walks, posted, beside, whole, waited;
+	/* the setting's core (-2: the tick's, the walks chosen one by one: structure_culling_console_beside_choose);
+	whether the last walk was handed over */
+	int core_setting;
+	boolean beside_last;
+	/* (microseconds) when the last walk was handed over, a frame from one hand-over to the next, the tick's updates
+	a frame without the walk's time on their core (the last two averaged over a few frames), the last walk */
+	unsigned long long posted_us;
+	unsigned long frame_us, tick_us;
+	volatile unsigned long walk_us;
+	int hold;
+	/* a line every 600 walks: how many the thread took up and where (HALO_STRUCTURE_CULLING_REPORT=1) */
+	boolean report;
 } structure_culling_console_thread;
+
+/* Where the next walk runs when the setting leaves it open: on its thread on the tick's core, or on the game's
+thread as without a thread (FALSE). On its thread the walk is over the tick (it would get no time under it: the
+tick's update starts with the frame) and delays the update by its own length. That costs nothing while the update
+and the walk together still end before the frame does - a game alone, whose updates are short. Where the updates
+fill the frame - a game with bots - the frame would wait for the walk as before and for the delayed update too, so
+there the walk stays on the game's thread. (On the render worker's core, HALO_STRUCTURE_CULLING_CORE=1, the walk
+delays the worker instead and the game's thread waits for the worker at the present: 4-5 ms of the 17 gained in
+Guardian's widest view alone, and with 4 bots a game at half the frame rate it has without the thread: measured on
+the device, not chosen.) */
+static boolean structure_culling_console_beside_choose(void)
+{
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	unsigned long long now = vita_host_time_us();
+	unsigned long walk = __atomic_load_n(&structure_culling_console_thread.walk_us, __ATOMIC_RELAXED);
+	unsigned long tick = (unsigned long)halo_tick_overlap_last_us();
+	unsigned long frame = structure_culling_console_thread.posted_us ?
+		(unsigned long)(now - structure_culling_console_thread.posted_us) : 0;
+
+	structure_culling_console_thread.posted_us = now;
+	/* (the last update's time holds the walk's when the walk ran on its core) */
+	if (structure_culling_console_thread.beside_last)
+	{
+		tick = tick > walk ? tick - walk : 0;
+	}
+	if (!frame || frame > 500000)
+	{
+		/* (the first frame, a load, a pause: nothing known) */
+		structure_culling_console_thread.frame_us = structure_culling_console_thread.tick_us = 0;
+		structure_culling_console_thread.hold = STRUCTURE_CULLING_CONSOLE_HOLD_FRAMES;
+		return FALSE;
+	}
+	structure_culling_console_thread.frame_us = structure_culling_console_thread.frame_us ?
+		(structure_culling_console_thread.frame_us * 7 + frame) / 8 : frame;
+	structure_culling_console_thread.tick_us = structure_culling_console_thread.tick_us ?
+		(structure_culling_console_thread.tick_us * 7 + tick) / 8 : tick;
+	if (structure_culling_console_thread.tick_us + walk + STRUCTURE_CULLING_CONSOLE_ROOM_US > structure_culling_console_thread.frame_us ||
+		tick + walk > frame + STRUCTURE_CULLING_CONSOLE_ROOM_US)
+	{
+		structure_culling_console_thread.hold = STRUCTURE_CULLING_CONSOLE_HOLD_FRAMES;
+	}
+	else if (structure_culling_console_thread.hold > 0)
+	{
+		--structure_culling_console_thread.hold;
+	}
+	return !structure_culling_console_thread.hold;
+#else
+	return FALSE;
+#endif
+}
+
+static void structure_culling_console_report(void);
 
 static void structure_culling_console_thread_main(void *unused)
 {
@@ -818,12 +912,18 @@ static void structure_culling_console_thread_main(void *unused)
 			__atomic_store_n(&structure_culling_console_thread.thread_sleeps, 0, __ATOMIC_SEQ_CST);
 			continue;
 		}
-		HALO_PERF_BEGIN(_halo_perf_probe_0);
-		while (!__atomic_load_n(&structure_culling_console_thread.stop, __ATOMIC_SEQ_CST) &&
-			structure_culling_console_slice(&structure_culling_console_job))
 		{
+			unsigned long long started = vita_host_time_us();
+
+			HALO_PERF_BEGIN(_halo_perf_probe_0);
+			while (!__atomic_load_n(&structure_culling_console_thread.stop, __ATOMIC_SEQ_CST) &&
+				structure_culling_console_slice(&structure_culling_console_job))
+			{
+			}
+			HALO_PERF_END(_halo_perf_probe_0);
+			/* (a walk stopped at the join is no shorter than this) */
+			__atomic_store_n(&structure_culling_console_thread.walk_us, (unsigned long)(vita_host_time_us() - started), __ATOMIC_RELAXED);
 		}
-		HALO_PERF_END(_halo_perf_probe_0);
 		/* (the walk is the game's thread's again: over, or stopped at a slice's end) */
 		__atomic_store_n(&structure_culling_console_thread.state, _structure_culling_console_taken, __ATOMIC_SEQ_CST);
 		if (__atomic_load_n(&structure_culling_console_thread.game_sleeps, __ATOMIC_SEQ_CST))
@@ -841,19 +941,23 @@ static boolean structure_culling_console_post(void)
 		char const *setting = getenv("HALO_STRUCTURE_CULLING_BESIDE");
 		char const *core_setting = getenv("HALO_STRUCTURE_CULLING_CORE");
 		char const *priority_setting = getenv("HALO_STRUCTURE_CULLING_PRIORITY");
-		int core = core_setting ? atoi(core_setting) : 1;
+		char const *report_setting = getenv("HALO_STRUCTURE_CULLING_REPORT");
+		int core = core_setting ? atoi(core_setting) : -2;
 		int priority = priority_setting ? atoi(priority_setting) : 150;
 
 		structure_culling_console_thread.thread = -1;
+		structure_culling_console_thread.report = report_setting && *report_setting == '1';
 		if (!(setting && *setting == '0'))
 		{
 			structure_culling_console_thread.wake_thread = vita_host_wake_create("culling walk");
 			structure_culling_console_thread.wake_game = vita_host_wake_create("culling walk: the join");
 			if (structure_culling_console_thread.wake_thread >= 0 && structure_culling_console_thread.wake_game >= 0 &&
 				vita_host_thread_start_stack("culling walk", structure_culling_console_thread_main, NULL,
-					core >= 0 && core <= 2 ? core : -1, priority >= 64 && priority <= 191 ? priority : 150, 64 * 1024) >= 0)
+					core == -2 ? STRUCTURE_CULLING_CONSOLE_TICK_CORE : core >= 0 && core <= 2 ? core : -1,
+					priority >= 64 && priority <= 191 ? priority : 150, 64 * 1024) >= 0)
 			{
 				structure_culling_console_thread.thread = 1;
+				structure_culling_console_thread.core_setting = core;
 			}
 		}
 		error(_error_silent, "structure culling: the walk %s", structure_culling_console_thread.thread > 0 ?
@@ -862,6 +966,15 @@ static boolean structure_culling_console_post(void)
 	if (structure_culling_console_thread.thread < 0)
 	{
 		return FALSE;
+	}
+	++structure_culling_console_thread.walks;
+	if (structure_culling_console_thread.core_setting == -2)
+	{
+		structure_culling_console_thread.beside_last = structure_culling_console_beside_choose();
+		if (!structure_culling_console_thread.beside_last)
+		{
+			return FALSE;
+		}
 	}
 	++structure_culling_console_thread.posted;
 	__atomic_store_n(&structure_culling_console_thread.stop, 0, __ATOMIC_SEQ_CST);
@@ -916,18 +1029,35 @@ void structure_culling_console_join(void)
 	HALO_PERF_END(_halo_perf_probe_2);
 	__atomic_store_n(&structure_culling_console_thread.state, _structure_culling_console_idle, __ATOMIC_SEQ_CST);
 	structure_culling_console_finish(&structure_culling_console_job);
-#ifdef HALO_PERF_LOG
-	if (halo_perf_log_on && structure_culling_console_thread.posted >= 600)
+	structure_culling_console_report();
+}
+
+/* the game's thread's own walk timed as the thread's is, and the report's line */
+#define STRUCTURE_CULLING_CONSOLE_WALK_TIMED(walk) \
+	{ \
+		unsigned long long started = vita_host_time_us(); \
+		walk \
+		__atomic_store_n(&structure_culling_console_thread.walk_us, (unsigned long)(vita_host_time_us() - started), __ATOMIC_RELAXED); \
+		structure_culling_console_report(); \
+	}
+
+static void structure_culling_console_report(void)
+{
+	if (structure_culling_console_thread.report && structure_culling_console_thread.walks >= 600)
 	{
-		error(_error_silent, "structure culling: of %lu walks the thread took up %lu and ended %lu; %lu joins waited for a slice",
-			structure_culling_console_thread.posted, structure_culling_console_thread.beside, structure_culling_console_thread.whole,
-			structure_culling_console_thread.waited);
-		structure_culling_console_thread.posted = structure_culling_console_thread.beside = 0;
+		error(_error_silent, "structure culling: of %lu walks %lu handed to the thread, which took up %lu and ended %lu; %lu joins "
+			"waited for a slice (a frame %lu us, the tick's updates %lu, the walk %lu)",
+			structure_culling_console_thread.walks, structure_culling_console_thread.posted, structure_culling_console_thread.beside,
+			structure_culling_console_thread.whole, structure_culling_console_thread.waited,
+			structure_culling_console_thread.frame_us, structure_culling_console_thread.tick_us,
+			(unsigned long)structure_culling_console_thread.walk_us);
+		structure_culling_console_thread.walks = structure_culling_console_thread.posted = structure_culling_console_thread.beside = 0;
 		structure_culling_console_thread.whole = structure_culling_console_thread.waited = 0;
 	}
-#endif
 }
 #else
+#define STRUCTURE_CULLING_CONSOLE_WALK_TIMED(walk) walk
+
 static boolean structure_culling_console_post(void)
 {
 	return FALSE;
@@ -980,9 +1110,10 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 	job->tested = job->buckets = 0;
 	if (!structure_culling_console_post())
 	{
-		while (structure_culling_console_slice(job))
-		{
-		}
+		STRUCTURE_CULLING_CONSOLE_WALK_TIMED(
+			while (structure_culling_console_slice(job))
+			{
+			})
 		structure_culling_console_finish(job);
 	}
 	return TRUE;
