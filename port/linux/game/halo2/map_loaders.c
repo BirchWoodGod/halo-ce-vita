@@ -10,6 +10,7 @@
 #include "map_loaders.h"
 #include "h2_level.h"
 #include "h3_level.h"
+#include "h2_map_storage.h"
 #include "../content_map_header.h"
 
 #ifndef _WIN32
@@ -147,8 +148,9 @@ LOADER_ALIGN static boolean halo2_resolve(char const *maps_directory, char const
 		return FALSE;
 	}
 	/* (what every Halo 2 level shares - the levels folder, the emblems' pack -
-	made once per card if missing, before the first level: h2_level.h) */
-	h2_level_first_start(maps_directory, name);
+	made once per card if missing, before the first level: h2_level.h - from
+	MCC's own folder, never an MCC Workshop item's, h2_map_storage.h) */
+	h2_level_first_start(h2_map_storage_workshop_folder(maps_directory) ? H2_MAPS_FOLDER : maps_directory, name);
 	/* (HALO_H2_DIRECT: no level file - the level made as it loads from the
 	MCC map, h2_level.h; the path is the map's own) */
 	if (h2_level_direct_enabled())

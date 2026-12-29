@@ -105,6 +105,12 @@ const struct steam_workshop_map *steam_workshop_map(int index);
 /* the folder holding the .map files of an item (the package folder of mcc_maps\<item id>); 1 and the path, or 0
 if no scanned map belongs to that id */
 int steam_workshop_package_folder(const char *item_id, char *folder, unsigned long size);
+/* any game's Workshop item folder by its id (a Halo 2 or Halo 3 item's too): 1 and its host path, read in place
+and never written; 0 if no library the catalog scans has it */
+int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long size);
+/* a Halo 2 level's map in that item: the .map file stem names, three folders deep, any case; with cut (a name
+cut short) the one map it starts when none has it whole. 1 and its host path, 0 none, -1 more than one */
+int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
 /* Resolve an MCC-relative package/shared resource in place; zero keeps the existing path.
  * Explicit data-root packages/files and beside-level resources retain precedence. */
 int steam_workshop_resource_path(const char *request, const char *data_root, char *path, unsigned long size);
@@ -135,6 +141,8 @@ int steam_workshop_item_title(const char *item_id, char *title, unsigned long si
 the shared code calls do nothing, their arguments unevaluated */
 #define steam_workshop_package_folder(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
 #define steam_workshop_resource_path(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), 0)
+#define steam_workshop_item_folder(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
+#define steam_workshop_item_map(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), 0)
 #endif
 
 #endif

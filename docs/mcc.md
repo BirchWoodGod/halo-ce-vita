@@ -161,6 +161,53 @@ and `Description`, in your language where the JSON has it, else
 pictures, title-table entry or map fixes. A map listed in its item's
 `MultiplayerMaps` is a multiplayer map wherever its scenario sits.
 
+### Playing a Halo 2 Workshop map in place
+
+A Halo 2 Workshop map plays straight from its item folder in your Steam
+library (`steamapps/workshop/content/976730/<id>/`, the game's own library
+included). Nothing is copied. Its level is named `<file>@<item id>`, for
+example `megacoag@3115799164`. A long file name is cut short to fit 31
+letters, and the item's one map that the name starts is the one played.
+The `.map` file can be anywhere up to three folders deep in the item
+(`maps`, `Maps`, `halo2`, ...).
+
+A Workshop map plays on Halo 2's MCC files. Its shared files come from the
+files the item has, not from `ModInfo.json`:
+
+- **The item ships `shared.map`** (its own changed one, or a stock copy):
+  that folder is used for `shared.map`, `textures.dat`, `mainmenu.map` and
+  the sounds, but only for that item's own maps. The game looks in
+  `halo2/h2_maps_win64_dx11/`, then `h2_maps_win64_dx11/`, then `maps/`.
+  Any file the item doesn't ship comes from MCC's folder.
+- **The item ships `textures.dat` only:** that `textures.dat`, with MCC's
+  for the rest.
+- **Anything else** (most items): MCC's files.
+
+The map file is read as its header says. A map stored whole (its header's
+size is the file's size) is read as it is, even when it still carries a
+chunk table from the map it was made from. A compressed map is read chunk
+by chunk, including chunks whose zlib stream has no end. A map stored
+whole may keep its bitmaps inside itself instead of in `textures.dat`. The
+game checks where the first bitmaps' pixels are and reads them from there.
+
+These maps are refused with one plain line, before anything is drawn:
+
+- the author asked for the map to stay in MCC (the map blocklist's
+  Workshop ids);
+- the item isn't installed, has no map of that name, or has two;
+- Halo 2's files aren't MCC's;
+- the file isn't a Halo 2 MCC map, or its header matches neither layout;
+- its tags that live in `shared.map` don't match the `shared.map` it plays
+  with (same index, group, handle and name), so it was made for another one;
+- its bitmaps aren't in the `textures.dat` it plays with (made for an older
+  one);
+- its bitmaps are inside a compressed map. These aren't read yet. Halo 2
+  XL's larger campaign levels are like this.
+
+A Workshop campaign level plays as the stock level it replaces (its
+scripts, co-op and its next level). The next level is the item's own when
+the item has one.
+
 ### Joining a game on a custom map
 
 A custom map is checked in full before a join. The host sends its Workshop

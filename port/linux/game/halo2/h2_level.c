@@ -99,6 +99,8 @@ const char *cache_files_map_directory(void);
 #include "tag_files/tag_files.h"
 #include "objects/damage_resistances.h"
 #include "h2_campaign.h"
+#include "h2_map_storage.h"
+#include "h2_workshop_maps.h"
 
 #include "tag_relocate.h"
 
@@ -23392,7 +23394,8 @@ H2_ALIGN static void kit_compact_free(struct kit_compact *c)
 /* ---------- public code */
 
 /* whether a level's name is a plain file name - letters, digits, '_',
-'-' and '.' but never "..", at most 63 of them: never a path. A name
+'-', '.' and '@' (an MCC Workshop item's level, <file>@<item id>:
+h2_workshop_maps.h) but never "..", at most 63 of them: never a path. A name
 another machine sends (a host's game settings, a listing) reaches the
 functions that open maps_directory/name.map */
 H2_ALIGN boolean h2_level_name_plain(
@@ -23407,7 +23410,7 @@ H2_ALIGN boolean h2_level_name_plain(
 		char c = name[k];
 
 		if (k >= 63 || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
-			c == '.'))
+			c == '.' || c == '@'))
 		{
 			return FALSE;
 		}
@@ -30704,6 +30707,20 @@ char const *h2_maps_directory_of(char const *name)
 	char path[512];
 	boolean in_h2_folder = FALSE;
 
+	/* (port) an MCC Workshop item's level: its own folder; while one is in
+	play, the shared maps its item ships (h2_resource_directory) - never
+	its main menu, which is MCC's */
+	if (name && name[0] && h2_workshop_level_folder(name))
+		return h2_workshop_level_folder(name);
+	if (name && name[0] && h2_map_storage_workshop_folder(h2_level_last_maps_directory))
+	{
+		if (!strcasecmp(name, "shared") || !strcasecmp(name, "single_player_shared"))
+		{
+			snprintf(path, sizeof(path), "%s.map", name);
+			return h2_resource_directory(H2_MAPS_FOLDER, path);
+		}
+	}
+
 	if (name && name[0] && h2_map_probe_cache_enabled() && strlen(name) < sizeof(h2_maps_directory_cache[0].name))
 	{
 		unsigned long long now = vita_host_time_us();
@@ -30750,7 +30767,7 @@ being read - else Halo 2's own folder, else the maps folder: a card or a
 folder set up partly one way and partly the other (the maps in maps\\,
 the .dat files in halo2\\maps - a play script's layout) reads them all.
 `preferred` when none has it */
-char const *h2_resource_directory(char const *preferred, char const *file)
+static char const *resource_directory_found(char const *preferred, char const *file)
 {
 	char const *folders[3];
 	char path[512];
@@ -30768,6 +30785,20 @@ char const *h2_resource_directory(char const *preferred, char const *file)
 		}
 	}
 	return preferred;
+}
+
+/* (port) an MCC Workshop item's map (its folder d:\maps_halo2_workshop\...,
+h2_map_storage.h) reads the shared files its item ships from the item, the
+rest from MCC's: h2_workshop_maps.h. While one is the level in play, the
+shared files asked for in Halo 2's own folder are its too (the HUD's, the
+sounds', the textures' readers ask there for the level's) */
+char const *h2_resource_directory(char const *preferred, char const *file)
+{
+	if (h2_map_storage_workshop_folder(preferred))
+		return h2_workshop_base_folder(preferred, file, resource_directory_found(H2_MAPS_FOLDER, file));
+	if (preferred && !strcmp(preferred, H2_MAPS_FOLDER) && h2_map_storage_workshop_folder(h2_level_last_maps_directory))
+		return h2_workshop_base_folder(h2_level_last_maps_directory, file, resource_directory_found(preferred, file));
+	return resource_directory_found(preferred, file);
 }
 
 char const *h2_maps_directory(void)

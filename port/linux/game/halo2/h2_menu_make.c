@@ -444,6 +444,11 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 	}
 	/* (the folder of the map being made - no Halo 2 level may have been
 loaded yet: a join's lobby made first) */
+	/* (an MCC Workshop item's map: MCC's own folder's, its main menu's -
+an item ships no fonts) */
+	if (h2_cache_is_workshop(build->cache))
+		snprintf(guest, sizeof(guest), "%smainmenu.map", h2_maps_directory_of("mainmenu"));
+	else
 	{
 		char const *directory = h2_maps_directory_of(h2_cache_name(build->cache));
 
