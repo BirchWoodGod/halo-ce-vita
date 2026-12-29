@@ -1029,9 +1029,21 @@ static int gpu_stats_enabled(void);
 
 /* (the clock is read only for the statistics: a read is a 0.7 us system
 call on the Vita, and the draw calls came in and out through here) */
+#ifdef HALO_PERF_LOG
+/* (a --vita-perf-log build: the time and the draws by the render's part, vita_perf_log.c) */
+extern int halo_perf_log_on;
+void vita_perf_log_layer_time(unsigned long long microseconds);
+void vita_perf_log_layer_draw(void);
+#define LAYER_PERF_ON halo_perf_log_on
+#define LAYER_PERF_DRAW() do { if (halo_perf_log_on) vita_perf_log_layer_draw(); } while (0)
+#else
+#define LAYER_PERF_ON 0
+#define LAYER_PERF_DRAW() ((void)0)
+#endif
+
 static void layer_enter(void)
 {
-	if (!layer_depth++ && gpu_stats_enabled())
+	if (!layer_depth++ && (gpu_stats_enabled() || LAYER_PERF_ON))
 		layer_entered = vita_host_time_us();
 }
 
@@ -1039,8 +1051,14 @@ static void layer_leave(void)
 {
 	if (!--layer_depth && layer_entered)
 	{
-		layer_time += vita_host_time_us() - layer_entered;
+		unsigned long long spent = vita_host_time_us() - layer_entered;
+
+		layer_time += spent;
 		layer_entered = 0;
+#ifdef HALO_PERF_LOG
+		if (halo_perf_log_on)
+			vita_perf_log_layer_time(spent);
+#endif
 	}
 }
 
@@ -9982,6 +10000,7 @@ static void draw_vertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UI
 
 void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UINT vertex_count)
 {
+	LAYER_PERF_DRAW();
 	if (a2_logging() && a2_draw_handed(A2_OP_DRAW, primitive_type, start_vertex, vertex_count, NULL))
 		return;
 	a2_sync();
@@ -10579,6 +10598,7 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 
 void WINAPI D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_count, CONST WORD *index_data)
 {
+	LAYER_PERF_DRAW();
 	if (a2_logging() && a2_draw_handed(A2_OP_DRAW_INDEXED, primitive_type, 0, vertex_count, index_data))
 		return;
 	a2_sync();
@@ -10848,6 +10868,7 @@ static void immediate_end(void)
 
 void WINAPI D3DDevice_End(void)
 {
+	LAYER_PERF_DRAW();
 	a2_sync();
 	layer_enter();
 	immediate_end();

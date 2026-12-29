@@ -65,6 +65,11 @@ static const char *const perf_phase_names[NUMBER_OF_HALO_PERF_PHASES] = {
 	"bipeds", "vehicles", "weapons", "items", "projectiles", "other_types", "damage", "nodes", "functions", "lights",
 	"activation", "garbage",
 	"local", "remote", "unit", "movement", "physics", "animation", "collision",
+	"visibility", "sky", "lights_setup", "structure_setup", "lightmaps", "lights", "decals", "textures", "shine", "fog",
+	"detail_objects", "debug",
+	"first_person", "models", "shadows", "markers",
+	"interface", "flash", "widgets",
+	"p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7",
 };
 
 /* the calling thread's record (the last one for a fifth thread) */
@@ -124,6 +129,49 @@ void halo_perf_render_part(int phase)
 int halo_perf_render_part_now(void)
 {
 	return halo_perf_log_on ? perf_thread()->render_part : -1;
+}
+
+/* the renderer's layer (d3d8_gxm.c): the time the game's thread spent inside
+its calls, and its draws, by the render's part running */
+enum { PERF_LAYER_PARTS = _halo_perf_render_hud - _halo_perf_render_world + 2 };
+static unsigned long long perf_layer_time[PERF_LAYER_PARTS];
+static unsigned long perf_layer_calls[PERF_LAYER_PARTS], perf_layer_draws[PERF_LAYER_PARTS];
+
+static int perf_layer_part(void)
+{
+	int part = perf_thread()->render_part;
+
+	return part >= _halo_perf_render_world && part <= _halo_perf_render_hud ? part - _halo_perf_render_world : PERF_LAYER_PARTS - 1;
+}
+
+void vita_perf_log_layer_time(unsigned long long microseconds)
+{
+	int part = perf_layer_part();
+
+	perf_layer_time[part] += microseconds;
+	perf_layer_calls[part]++;
+}
+
+void vita_perf_log_layer_draw(void)
+{
+	perf_layer_draws[perf_layer_part()]++;
+}
+
+static void vita_perf_log_layer(double per_frame)
+{
+	static char line[600];
+	int n, part;
+
+	n = snprintf(line, sizeof(line), "perf layer (the renderer's calls on the game's thread: ms/frame, calls, draws a frame):");
+	for (part = 0; part < PERF_LAYER_PARTS; part++)
+		n += snprintf(line + n, sizeof(line) - (size_t)n, " | %s %.2f %.0f %.0f",
+			part == PERF_LAYER_PARTS - 1 ? "other" : perf_phase_names[_halo_perf_render_world + part],
+			(double)perf_layer_time[part] / 1000.0 * per_frame, (double)perf_layer_calls[part] * per_frame,
+			(double)perf_layer_draws[part] * per_frame);
+	vita_host_log(line);
+	memset(perf_layer_time, 0, sizeof(perf_layer_time));
+	memset(perf_layer_calls, 0, sizeof(perf_layer_calls));
+	memset(perf_layer_draws, 0, sizeof(perf_layer_draws));
 }
 
 static double perf_total(int phase)
@@ -188,6 +236,43 @@ static void perf_report(void)
 
 	n = snprintf(line, sizeof(line), "perf bipeds (ms/tick):");
 	n = perf_add(line, n, (int)sizeof(line), _halo_perf_bipeds_local, _halo_perf_bipeds_collision, per_tick);
+	vita_host_log(line);
+
+	n = snprintf(line, sizeof(line), "perf world (ms/frame, inside world):");
+	n = perf_add(line, n, (int)sizeof(line), _halo_perf_world_visibility, _halo_perf_world_debug, per_frame);
+	n += snprintf(line + n, sizeof(line) - (size_t)n, "; objects:");
+	n = perf_add(line, n, (int)sizeof(line), _halo_perf_objects_first_person, _halo_perf_objects_markers, per_frame);
+	n += snprintf(line + n, sizeof(line) - (size_t)n, "; hud:");
+	n = perf_add(line, n, (int)sizeof(line), _halo_perf_hud_interface, _halo_perf_hud_widgets, per_frame);
+	vita_host_log(line);
+	vita_perf_log_layer(per_frame);
+	if (perf_calls(_halo_perf_probe_0) + perf_calls(_halo_perf_probe_1) + perf_calls(_halo_perf_probe_2) + perf_calls(_halo_perf_probe_3) +
+		perf_calls(_halo_perf_probe_4) + perf_calls(_halo_perf_probe_5) + perf_calls(_halo_perf_probe_6) + perf_calls(_halo_perf_probe_7))
+	{
+		int probe;
+
+		n = snprintf(line, sizeof(line), "perf probes (ms/frame, calls a frame):");
+		for (probe = _halo_perf_probe_0; probe <= _halo_perf_probe_7; probe++)
+			n += snprintf(line + n, sizeof(line) - (size_t)n, " | %s %.2f %.1f", perf_phase_names[probe], perf_total(probe) * per_frame,
+				(double)perf_calls(probe) * per_frame);
+		vita_host_log(line);
+	}
+	{
+		/* (host/vita_getenv.c) the settings' lookups since the last line, both threads' */
+		extern unsigned long vita_getenv_calls, vita_getenv_asked;
+		static unsigned long calls_before, asked_before;
+
+		snprintf(line, sizeof(line), "perf settings: a frame: lookups %.0f, of them asked of the library %.0f",
+			(double)(vita_getenv_calls - calls_before) * per_frame, (double)(vita_getenv_asked - asked_before) * per_frame);
+		vita_host_log(line);
+		calls_before = vita_getenv_calls;
+		asked_before = vita_getenv_asked;
+	}
+	snprintf(line, sizeof(line), "perf culling: a frame: buckets %.0f, pairings %.0f, triangles %.0f, surfaces %.0f",
+		(double)halo_perf_counters[_halo_perf_culling_buckets] * per_frame,
+		(double)halo_perf_counters[_halo_perf_culling_pairings] * per_frame,
+		(double)halo_perf_counters[_halo_perf_culling_triangles] * per_frame,
+		(double)halo_perf_counters[_halo_perf_structure_surfaces] * per_frame);
 	vita_host_log(line);
 
 	snprintf(line, sizeof(line), "perf counts: a frame: draws %.0f, objects %.0f, models %.0f (%.0f at the high detail), texture loads %.2f, "
