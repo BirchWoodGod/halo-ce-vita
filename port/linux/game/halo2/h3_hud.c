@@ -198,10 +198,13 @@ enum
 	CHUD_RENDER_SIZE = 0x40,
 	CHUD_ATTRIBUTES_SIZE = 0x64,
 
-	CHUD_MAXIMUM_DEFINITIONS = 64,
-	CHUD_MAXIMUM_WIDGETS = 640,
-	CHUD_MAXIMUM_ITEMS = 2400,
-	CHUD_MAXIMUM_SOURCES = 96,
+	/* (room for a large Workshop map's: Hugetowers has 105 chud definitions
+	and 158 weapons and equipment. At 64, 47 of the weapons and equipment
+	read last had no HUD of their own) */
+	CHUD_MAXIMUM_DEFINITIONS = 192,
+	CHUD_MAXIMUM_WIDGETS = 1280,
+	CHUD_MAXIMUM_ITEMS = 4800,
+	CHUD_MAXIMUM_SOURCES = 192,
 
 	/* the anchors */
 	CHUD_ANCHOR_TOP_LEFT = 0,
@@ -1138,8 +1141,6 @@ static void globals_read(struct h3_cache *cache)
 		h3_hud.scale[1], h3_hud.sensor_offset[0], h3_hud.sensor_offset[1], h3_hud.sensor_radius, h3_hud.grenade_spacing);
 }
 
-char const *h3_maps_directory_of(char const *name);
-
 /* (each load: what is worked out of the globals once - the curve - is worked out again) */
 static unsigned long h3_hud_load_serial;
 
@@ -1164,7 +1165,7 @@ static void h3_hud_load(void)
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
-	cache = h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+	cache = h3_level_map_open(scenario + 3, why, sizeof(why));
 	if (!cache)
 	{
 		platform_log("h3 hud: %s: %s: this engine's HUD", scenario + 3, why);
@@ -4005,7 +4006,7 @@ struct h3_cache *h3_hud_parts_cache(void)
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded())
 		return NULL;
 	why[0] = 0;
-	return h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+	return h3_level_map_open(scenario + 3, why, sizeof(why));
 }
 
 float h3_hud_parts_width(void)

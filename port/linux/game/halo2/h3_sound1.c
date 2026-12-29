@@ -3103,7 +3103,7 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 		s1.worker_cache = NULL;
 		if (!(own && !atoi(own)) && map_name)
 		{
-			s1.worker_cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+			s1.worker_cache = h3_level_map_open(map_name, why, sizeof(why));
 			if (s1.worker_cache && !h3_cache_translation_shared(s1.worker_cache, cache))
 			{
 				h3_cache_close(s1.worker_cache);

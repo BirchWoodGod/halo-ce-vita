@@ -31955,6 +31955,51 @@ char const *h3_maps_directory_of(char const *name)
 	return cache_files_map_directory();
 }
 
+/* (port) the name the level's map opens by: an MCC Workshop level's,
+<file>@<item id>, when name is the level made from that item by its bare
+name; else name. The readers that open the level's map again (its HUD,
+medals, Forge lines, sounds, lifts) name it by its scenario, h3\<name>, or by
+its file's stem: neither carries the item id. Before, they read the stock
+map of that name (Joust's sandbox, shrine), or no map (Hugetowers,
+Municipality: Halo CE's HUD stood in for Halo 3's). Halo 3 draws a unit's
+HUD from the level's own tags, the first of its unit's hud interfaces, and
+nothing when there is none (chud.cpp, chud_hud_interface_index: Aaron
+Summers (summers-aaron), Halo 3 decomp, commit f0728e3) */
+static char const *h3_level_map_name(char const *name)
+{
+	static char names[4][sizeof(direct.name)];
+	static unsigned next;
+	char id[H2_WORKSHOP_ID_SIZE], stem[H2_WORKSHOP_STEM_SIZE];
+	char const *answer = name;
+	size_t length;
+
+	if (!name || !name[0] || strchr(name, '@'))
+		return name;
+	pthread_mutex_lock(&direct.lock);
+	if (direct.made && h2_workshop_level_parse(direct.name, id, stem, sizeof(stem)) && h3_workshop_level_folder(direct.name))
+	{
+		length = strlen(stem);
+		/* (its stem as written, or cut short to fit a level's 31 letters,
+		h2_workshop_level_name: then the start of the name) */
+		if (!strcasecmp(stem, name) ||
+			(strlen(direct.name) + 1 >= H2_WORKSHOP_LEVEL_LETTERS && length && !strncasecmp(stem, name, length)))
+		{
+			char *kept = names[next++ % 4];
+
+			snprintf(kept, sizeof(names[0]), "%s", direct.name);
+			answer = kept;
+		}
+	}
+	pthread_mutex_unlock(&direct.lock);
+	return answer;
+}
+
+struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size)
+{
+	name = h3_level_map_name(name);
+	return h3_cache_open(h3_maps_directory_of(name), name, why, why_size);
+}
+
 H3_ALIGN static boolean direct_file_exists(char const *path)
 {
 	FILE *file = fopen(path, "rb");

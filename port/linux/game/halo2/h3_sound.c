@@ -56,7 +56,7 @@ HALO_H3_SOUND=0: the stand-ins as before.
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
-char const *h3_maps_directory_of(char const *name);
+struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size);
 
 /* ---------- constants */
 
@@ -380,7 +380,7 @@ void h3_sounds_map_loaded(char const *map_name)
 		return;
 	}
 #endif
-	h3_sound.cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+	h3_sound.cache = h3_level_map_open(map_name, why, sizeof(why));
 	if (!h3_sound.cache)
 	{
 		platform_log("h3 sound: %s: %s", map_name, why);

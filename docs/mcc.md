@@ -229,6 +229,9 @@ ships), a stored page's offset counts from the end of the file's header.
 An item's FMOD sound banks (`.fsb`) aren't read. Its maps play without
 their own sounds, and the log says so once per item.
 
+The HUD, medals, Forge lines and sound tags come from the item's own map,
+even when MCC has a stock map with the same file name (Joust's `sandbox`).
+
 These maps are refused with one plain line, before anything is drawn:
 
 - the author asked for the map to stay in MCC (the map blocklist's
