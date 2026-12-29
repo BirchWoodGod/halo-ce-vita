@@ -55,6 +55,7 @@ which files wait on which pull request.
 | Folder | What |
 | --- | --- |
 | `host/vita_main.c` | the process, the data folder, `env.txt`, the log thread, the game's thread (16 MB stack), the watchdog |
+| `host/vita_folder.c` | the game folder: the data folder, or its like on `uma0:` or `imc0:` (docs/vita-first-start.md, GAME FOLDER; from Halo CE Vita 1.1.3) |
 | `host/vita_memory.c` | the Xbox window (one 128 MB block, made before the platform layer's constructors) and `mmap` over it |
 | `host/vita_gxm.c`, `platform/d3d8_gxm.c`, `vita_textures.c`, `nv2a_*_cg.c` | the Direct3D device on GXM (in d3d8_gl.c's place), its Cg translators, texture cache and shader cache; `app0/shaders.pak` the shipped programs |
 | `host/vita_input.c`, `vita_controls.c`, `vita_ctrl_ports.c`, `platform/vita_pad.c`, `vita_xinput.c` | buttons, sticks, touch zones, the rear pad's guard, gyro aiming, as XInput |
@@ -82,7 +83,8 @@ to the UDP log), `HALO_LOCK_TRACE=n` (the first n texture locks),
 `HALO_HANG_CRASH`, `HALO_CRASH_AT`, `HALO_CRASH_AT_FRAME` (a deliberate crash
 for a dump), `HALO_NO_GAME`, `HALO_NO_NET`, and the game's own
 (`HALO_SCREENSHOT_DIR`, `HALO_SCREENSHOT_EVERY`, `HALO_NULL_RENDERER`,
-`HALO_FRAME_TIMES`). `init.txt` in the data folder runs console commands at
+`HALO_FRAME_TIMES`). `init.txt` in the game folder (the data folder unless
+the game files are on another card) runs console commands at
 the start (`map_name levels\test\bloodgulch\bloodgulch`).
 
 A test build made with `--vita-frame-split` (configure.py) times the game

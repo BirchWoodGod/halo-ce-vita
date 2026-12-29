@@ -287,6 +287,12 @@ of the workflow runs it before anything is uploaded.
 
 Everything the updater writes is in two folders.
 
+Both are on `ux0:` always. A player's game folder may be on another card
+(`uma0:`, `imc0:`: docs/vita-first-start.md, GAME FOLDER); the updater's
+files do not follow it, as a program can only be started from the app's own
+folder on `ux0:`, and its free-space check is `ux0:`'s. The saves it backs up
+stay on `ux0:` too.
+
 The update folder, `ux0:data/warthog-vita/update/` (in the app's data folder;
 `warthog-vita-dev` for a dev build):
 

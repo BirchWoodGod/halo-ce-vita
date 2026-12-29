@@ -37,6 +37,14 @@ again. `#ifdef HALO_VITA_CONSOLE` only. Upstream PR candidate: a
 `paths.maps` setting every build could use (a maps folder apart from the
 data root).
 
+And, when the game folder is on another card than the saves
+(`port/vita/include/vita_folder.h`: an SD2Vita's `uma0:`, or `imc0:`), what
+the game makes from the maps on `z:\` - the map cache files
+(`z:\cache000.map` ...) and the Halo 2 and Halo 3 modes' caches
+(`z:\halo2\`), hundreds of MB - goes beside the maps
+(`HALO_CACHE_DRIVES_ROOT`); the profiles, the checkpoint and the rest of
+`z:\` stay in the save root on `ux0:`. `#ifdef HALO_VITA_CONSOLE` only.
+
 ## source/objects/objects.c, objects.h, source/saved games/game_state.c
 
 A still prop's node matrices left as they are when nothing they are made
@@ -59,6 +67,10 @@ the port's (`tools/vita_menus.py`). Upstream PR candidate, prepared:
 `birchwood-vita-settings-rows`). The structure culling default this file
 held before is upstream now (#1572). The collision overrides (#1620, #1624),
 #1626 and #1583 went when upstream merged them.
+
+`config.toml` stays in the data folder on `ux0:` when the game's data root is
+the game folder on another card (`HALO_CONFIG_ROOT`, set by
+`port/vita/host/vita_main.c`; `#ifdef HALO_VITA_CONSOLE` only).
 
 ## port/linux/src/xiso.c, xiso.h
 

@@ -127,6 +127,74 @@ A program built alone with a game's layout (a test version: a dev build's
 `eboot.bin`) shows the screen itself, plays Halo CE and its own game, and
 says of the other that it is not in this test version.
 
+## GAME FOLDER
+
+For players whose memory card has no room for the maps: the game files can be
+on the card an SD2Vita mounts as `uma0:` (the official card staying `ux0:`),
+or on `imc0:` (the internal storage of a PS TV or a Vita 2000). Halo CE Vita
+1.1.3 had this as its Game folder setting; the code that chooses is its
+(`port/vita/host/vita_folder.c`).
+
+The game folder has the data folder's name on each card:
+`ux0:data/warthog-vita`, `uma0:data/warthog-vita`, `imc0:data/warthog-vita`
+(`warthog-vita-dev` for a dev build). It holds what is large:
+
+| In the game folder | What |
+| --- | --- |
+| `maps/` | Halo: Combat Evolved's maps (a disc image's maps are copied here) |
+| `maps_halo2_*/`, `maps_halo3_*/`, `vitamaps/` | the Halo 2 and Halo 3 files and levels the PC sends |
+| `z/` | what the game makes from the maps: the map cache files, the Halo 2 and Halo 3 caches (on `ux0:` these are in `saves/z/`, as before) |
+| `shaders/` | the shader cache |
+
+The saves, `config.toml`, the logs, `env.txt` and the app's small state files
+**stay in the data folder on `ux0:`** whatever is chosen (Halo CE Vita moved
+them with the folder). They are small, every Vita has `ux0:`, and so a player
+who changes the folder, or starts once without the SD2Vita in, still has
+every profile and setting. The updater's files stay on `ux0:` too: its
+programs can only be started from the app's own folder there.
+
+Which folder is used is chosen at each start, before the maps are looked for:
+
+1. The player's choice, kept in `game_folder.txt` in the data folder on
+   `ux0:` (one word: `ux0`, `uma0` or `imc0`; no file is Automatic). A card
+   named there that is not mounted is not used: that start says so on a
+   screen, goes on as Automatic, and the choice is kept for the start the
+   card is back.
+2. Automatic: the first of `ux0:`, `uma0:`, `imc0:` whose folder has game
+   files (an Xbox `maps/ui.map`, `vitamaps/`, a `maps_halo` folder); else the
+   first whose folder exists; else `ux0:`.
+
+`halo.log` says which and why (`vita: game folder uma0:data/warthog-vita:
+auto: game files are there`). A player with everything on `ux0:` gets the
+folder they always had.
+
+The game's data root is the game folder, so the few other things the game
+reads there follow it too: a `menus/` folder of the player's own menu
+files, and the debug `init.txt`.
+
+The screen, **GAME FOLDER**, is in Settings > Network Setup (Warthog starts
+again to show it), and on a Vita with one of those cards mounted the first
+start's maps screens offer it on Square. It lists Automatic and the three
+cards, each with whether it has game files and its free space; a card that is
+not mounted is shown dimmed as not found and cannot be chosen. Under the list
+it says where Warthog will look. **Choosing never moves or deletes a file**:
+the player copies `maps/` (and `vitamaps/` and the `maps_halo` folders) to
+the new folder with VitaShell or over USB. The choice applies at once, to the
+start that showed the screen.
+
+The first start's search for the maps (`SET UP WARTHOG`, `MAPS NOT FOUND`)
+looks on every mounted card: Warthog's, Halo CE Vita's and Project Ark's maps
+folders in `data/` of `ux0:`, `uma0:` and `imc0:`, and disc images in each
+card's root and `data/`. A disc image's maps are copied into the game folder,
+and the free space checked and named is that card's.
+
+Test switches (`env.txt`): `HALO_GAME_FOLDER=auto|ux0|uma0|imc0` (in place
+of the player's choice) and `HALO_FOLDER_ABSENT=uma0,imc0` (cards taken as
+not mounted; Vita3K always has all three).
+
+Not tested on a Vita with an SD2Vita or on a PS TV (Vita3K only, where
+`uma0:` and `imc0:` are folders beside `ux0:`).
+
 ## COPY YOUR OLD SAVES?
 
 Warthog looks for profiles in `ux0:data/project-ark` (Project Ark),
