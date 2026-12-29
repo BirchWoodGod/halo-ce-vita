@@ -74,6 +74,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_hud_parts.h"
 #include "h3_hud_anims.h"
 #include "h3_campaign.h"
+#include "h3_vehicles.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -432,7 +433,7 @@ static struct
 	unsigned long scoreboard_variant_string, scoreboard_time_string;
 	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
 	long weapon_count;
-	struct { char name[48]; long definition; } weapons[CHUD_MAXIMUM_DEFINITIONS];
+	struct { char name[48]; long definition, tag; } weapons[CHUD_MAXIMUM_DEFINITIONS];
 	/* the globals' */
 	float colors[32][3];
 	float warp_angle, warp_amount, warp_direction;
@@ -1337,6 +1338,7 @@ static void h3_hud_load(void)
 		name = h3_cache_tag_name(cache, i);
 		last = strrchr(name, '\\');
 		snprintf(h3_hud.weapons[h3_hud.weapon_count].name, sizeof(h3_hud.weapons[0].name), "%s", last ? last + 1 : name);
+		h3_hud.weapons[h3_hud.weapon_count].tag = i;
 		h3_hud.weapons[h3_hud.weapon_count++].definition = definition;
 	}
 	sprites_read(cache);
@@ -3525,14 +3527,23 @@ static long weapon_definition(long definition_index)
 }
 
 /* (FALSE: the weapon has no Halo 3 HUD - a stand-in of the kit's) */
+static boolean weapon_draw_hud(short local_player_index, long weapon_index, long hud, struct chud_values *values, unsigned short place);
+
 static boolean weapon_draw(short local_player_index, long weapon_index, struct chud_values *values, unsigned short place)
 {
 	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+
+	return weapon && weapon_draw_hud(local_player_index, weapon_index, weapon_definition(weapon->definition_index), values, place);
+}
+
+/* a weapon's values drawn by the Halo 3 HUD hud (NONE: FALSE, none) */
+static boolean weapon_draw_hud(short local_player_index, long weapon_index, long hud, struct chud_values *values, unsigned short place)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 	struct weapon_definition *definition;
-	long hud;
 	boolean magazine;
 
-	if (!weapon || (hud = weapon_definition(weapon->definition_index)) == NONE)
+	if (!weapon || hud == NONE)
 		return FALSE;
 	definition = weapon_definition_get(weapon->definition_index);
 	magazine = definition->weapon.magazines.count > 0 && definition->weapon.heat_loss_per_second <= 0.0f;
@@ -3714,7 +3725,7 @@ int h3_hud_draw(
 {
 	struct unit_datum *unit;
 	struct chud_values values;
-	long weapon_index = NONE, left_weapon_index;
+	long weapon_index = NONE, left_weapon_index, gunner_hud = NONE;
 	float width, height;
 	boolean weapon_drawn;
 	boolean campaign = !game_engine_running();
@@ -3890,7 +3901,32 @@ int h3_hud_draw(
 			1 << (9 + wave) : 0) | (survival->bonus_timer_shown ? 1 << 6 : 0));
 		definition_draw(local_player_index, h3_hud.survival_definition, &values);
 	}
-	weapon_drawn = weapon_draw(local_player_index, weapon_index, &values, 0x0001);
+	/* (a gunner - the Warthog's, the Elephant turret's, a mounted turret's: the gun of the vehicle he sits in, by
+	its Halo 3 weapon's HUD - its reticle, rounds and heat -, the gun Halo 3 makes his. He holds no weapon of his own
+	there, so nothing was drawn: no reticle. HALO_H3_HUD_GUNNER=0: as before) */
+	{
+		struct object_datum *vehicle = unit->object.parent_object_index != NONE ? object_try_and_get(unit->object.parent_object_index) : NULL;
+		struct unit_datum *vehicle_unit = (struct unit_datum *)vehicle;
+		char const *setting = h3_hud_setting("HALO_H3_HUD_GUNNER");
+
+		if (vehicle && vehicle->object.type == _object_type_vehicle && vehicle_unit->unit.gunner_object_index == unit_index &&
+			vehicle_unit->unit.current_weapon_index != NONE && !(setting && !atoi(setting)))
+		{
+			long gun = h3_vehicles_gun(tag_get_name(vehicle->definition_index)), k;
+
+			for (k = 0; gun != NONE && k < h3_hud.weapon_count; k++)
+			{
+				if (h3_hud.weapons[k].tag == gun)
+				{
+					weapon_index = vehicle_unit->unit.weapon_object_indices[vehicle_unit->unit.current_weapon_index];
+					gunner_hud = h3_hud.weapons[k].definition;
+					break;
+				}
+			}
+		}
+	}
+	weapon_drawn = gunner_hud != NONE ? weapon_draw_hud(local_player_index, weapon_index, gunner_hud, &values, 0x0001) :
+		weapon_draw(local_player_index, weapon_index, &values, 0x0001);
 	if (left_weapon_index != NONE)
 		weapon_draw(local_player_index, left_weapon_index, &values, 0x0002);
 	/* (the weapon on the back: its HUD's backpack widgets) */
