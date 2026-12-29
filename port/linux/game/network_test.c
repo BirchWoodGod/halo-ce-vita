@@ -2522,7 +2522,7 @@ static void network_test_say(
 	network_test.say_next = end ? (long)(end - list + 1) : (long)strlen(list);
 	if (line[0])
 	{
-		error(_error_silent, "network test: says %s", line);
+		platform_log("network test: says %s", line);
 		chat_test_say(line);
 	}
 }
