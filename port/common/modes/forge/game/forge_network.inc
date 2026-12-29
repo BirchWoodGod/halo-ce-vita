@@ -10,6 +10,12 @@ joined (_distributed_message_h3_forge_edits, network_distributed.c).
   server) is a Forge game of the map when game.forge_hosted is on and the
   map is a Halo 3 multiplayer map Forge has (forge_net_map_loaded). Off, as
   before: a network game is never Forge's.
+- With game.forge_hosted off, a hosted game of such a map is played on a
+  saved layout when game.forge_game_layout names one of the map's
+  (forge_net.played): the game is the lobby's game type, with its own
+  menus and scores, nobody has the monitor, and the host tells its layout
+  as a Forge game's is told, to machines that only follow it. The Forge
+  game's entry says so (58), and the host takes no asking in such a game.
 - The host keeps what it has told (forge_net.sent): each tick it looks over
   its layout and tells what changed - an object placed (once it is let go),
   one moved (where it was let go, once it has come to rest), its properties,
@@ -87,7 +93,8 @@ with the marker flag, its id at 12).
 The Forge game's entry (FORGE_NET_GAME) holds at 4 the map's short name's
 hash, at 20 the Halo 3 budget, at 12 the host's layout count and at 28 the
 hash of the map variant file the host plays (0 none: h3_map_variant_net.c,
-which tells it to the joiners before they load).
+which tells it to the joiners before they load), and at 58 whether the
+layout is played, not edited (1).
 */
 
 #ifdef HALO_HALO2
@@ -247,6 +254,9 @@ static struct
 {
 	/* (forge_net_map_loaded) game.forge_hosted, read as the map loads; the map's name */
 	boolean hosted_setting;
+	/* a hosted game played on a saved layout (game.forge_game_layout; a client: its host's word): the layout told
+	and followed, nobody editing it */
+	boolean played;
 	char scenario[256];
 	/* (the host) */
 	struct forge_net_sent sent[FORGE_MAXIMUM_OBJECTS];
@@ -309,14 +319,21 @@ char const *config_string(char const *name);
 static boolean forge_net_host_allowed(
 	void)
 {
-	return forge_net.hosted_setting && halo3_mode_active() && game_connection() == _game_connection_network_server &&
-		!network_game_is_splitscreen_local();
+	return (forge_net.hosted_setting || forge_net.played) && halo3_mode_active() &&
+		game_connection() == _game_connection_network_server && !network_game_is_splitscreen_local();
 }
 
 static boolean forge_net_host(
 	void)
 {
-	return forge_net_host_allowed() && forge_globals.game_active && !forge_globals.playing;
+	return forge_net_host_allowed() && forge_globals.game_active && (!forge_globals.playing || forge_net.played);
+}
+
+/* a network game played on the host's layout, on its host or on a machine that follows it */
+static boolean forge_net_played(
+	void)
+{
+	return forge_net.played && forge_globals.game_active && forge_globals.playing;
 }
 
 static boolean forge_net_client(
@@ -1433,7 +1450,8 @@ static void forge_net_client_start(
 	if (!forge_enabled() && config_set("game.forge", "true"))
 		platform_log("forge: network: Forge turned on for this run (game.forge) for the host's Forge game");
 	forge_net.client_active = TRUE;
-	forge_globals.playing = FALSE;
+	forge_net.played = entry[58] == 1;
+	forge_globals.playing = forge_net.played;
 	forge_globals.variant_pending = FALSE;
 	csstrncpy(forge_globals.game_map, forge_maps[map_index].path, sizeof(forge_globals.game_map) - 1);
 	forge_globals.game_map[sizeof(forge_globals.game_map) - 1] = 0;
@@ -1443,6 +1461,10 @@ static void forge_net_client_start(
 	forge_globals.palette_built = FALSE;
 	forge_palette_ready();
 	forge_map_objects_active = 1;
+	if (forge_net.played)
+		platform_log("forge: network: the host's game of %s is played on a layout (%ld layout objects): this machine "
+			"follows it", forge_globals.game_map, (long)forge_net_get32(entry + 12));
+	else
 	platform_log("forge: network: the host's Forge game of %s heard (%ld layout objects, budget $%.0f): this machine "
 		"edits it with the host", forge_globals.game_map, (long)forge_net_get32(entry + 12), forge_net_get_real(entry + 20));
 	/* (the map variant: the host's, told before this machine loaded - else its objects are not the host's) */
@@ -2189,6 +2211,57 @@ static void forge_net_client_ask_marker_delete(
 	platform_log("forge: network: asked the host to delete marker #%ld", id);
 }
 
+/* the layout a setting names (".hmv" or not, as the console's "forge start" takes it), read: FALSE with why */
+static boolean forge_net_layout_read(
+	short map_index,
+	char const *setting,
+	char *layout,
+	size_t layout_size,
+	char *why,
+	int why_size)
+{
+	snprintf(layout, layout_size, "%s", setting ? setting : "");
+	if (layout[0] && !strstr(layout, FORGE_FILE_EXTENSION) && strlen(layout) + strlen(FORGE_FILE_EXTENSION) < layout_size)
+		strcat(layout, FORGE_FILE_EXTENSION);
+	forge_globals.variant_title[0] = 0;
+	forge_globals.variant_file[0] = 0;
+	return layout[0] && forge_layout_read(map_index, layout, why, why_size);
+}
+
+/* (forge_net_map_loaded, the host) a game played on the saved layout game.forge_game_layout names: the lobby's game.
+Hosted for others (network), the layout is placed once the map is up and told to every machine; a game of this
+machine's own players has it as a layout played from the console has. A layout that does not read leaves the game
+the map's own */
+static void forge_net_map_loaded_played(
+	short map_index,
+	char const *scenario_name,
+	boolean network)
+{
+	char layout[FORGE_FILE_NAME_SIZE];
+	char why[FORGE_LINE_SIZE];
+
+	why[0] = 0;
+	if (!forge_net_layout_read(map_index, config_string("game.forge_game_layout"), layout, sizeof(layout), why, (int)sizeof(why)))
+	{
+		forge_net.played = FALSE;
+		forge_globals.variant_pending = FALSE;
+		platform_log("forge: the game's layout %s is not read (%s): %s is played as it is", layout, why, scenario_name);
+		return;
+	}
+	if (!forge_enabled() && config_set("game.forge", "true"))
+		platform_log("forge: Forge turned on for this run (game.forge) for a game played on a layout");
+	forge_globals.playing = TRUE;
+	csstrncpy(forge_globals.game_map, forge_maps[map_index].path, sizeof(forge_globals.game_map) - 1);
+	forge_globals.game_map[sizeof(forge_globals.game_map) - 1] = 0;
+	forge_globals.game_requested = TRUE;
+	forge_limits_read();
+	forge_net.played = network;
+	forge_net.layout_after_load = network;
+	platform_log(network ? "forge: %s hosted for others is played on the layout \"%s\" (%s, game.forge_game_layout): told to "
+		"the machines that join" : "forge: %s is played on the layout \"%s\" (%s, game.forge_game_layout)", scenario_name,
+		forge_globals.variant_title, layout);
+}
+
 /* (forge_map_loaded) the last map's network state let go; a Halo 3 multiplayer map hosted for others with
 game.forge_hosted on is a Forge game of it */
 static void forge_net_map_loaded(
@@ -2204,11 +2277,30 @@ static void forge_net_map_loaded(
 	if (!halo3_mode_active())
 		return;
 	forge_net.hosted_setting = config_boolean("game.forge_hosted") != 0;
-	if (!forge_net_host_allowed() || !scenario_name)
+	/* (game.forge_game_layout: a hosted game played on a saved layout, when the game is not a Forge game) */
+	forge_net.played = !forge_net.hosted_setting && config_string("game.forge_game_layout") &&
+		config_string("game.forge_game_layout")[0];
+	map_index = scenario_name ? forge_map_of_level(scenario_name) : NONE;
+	if (map_index != NONE && (!forge_map_is_halo3(map_index) || forge_maps[map_index].campaign))
+		map_index = NONE;
+	if (!forge_net_host_allowed() || map_index == NONE)
+	{
+		boolean wanted = forge_net.played;
+
+		forge_net.played = FALSE;
+		/* (the lobby's game of this machine's own players, hosted as split screen; never over a Forge game asked for) */
+		if (wanted && map_index != NONE && !forge_globals.game_requested && game_connection() == _game_connection_network_server &&
+			network_game_is_splitscreen_local())
+		{
+			forge_net_map_loaded_played(map_index, scenario_name, FALSE);
+		}
 		return;
-	map_index = forge_map_of_level(scenario_name);
-	if (map_index == NONE || !forge_map_is_halo3(map_index) || forge_maps[map_index].campaign)
+	}
+	if (forge_net.played)
+	{
+		forge_net_map_loaded_played(map_index, scenario_name, TRUE);
 		return;
+	}
 	if (!forge_enabled() && config_set("game.forge", "true"))
 		platform_log("forge: Forge turned on for this run (game.forge) for a Forge game hosted for others");
 	forge_globals.playing = FALSE;
@@ -2227,13 +2319,9 @@ static void forge_net_map_loaded(
 
 		forge_globals.variant_title[0] = 0;
 		forge_globals.variant_file[0] = 0;
-		/* (its name, ".hmv" or not, as the console's "forge start" takes it) */
-		snprintf(layout, sizeof(layout), "%s", setting ? setting : "");
-		if (layout[0] && !strstr(layout, FORGE_FILE_EXTENSION) && strlen(layout) + strlen(FORGE_FILE_EXTENSION) < sizeof(layout))
-			strcat(layout, FORGE_FILE_EXTENSION);
-		if (layout[0])
+		if (setting && setting[0])
 		{
-			if (forge_layout_read(map_index, layout, why, (int)sizeof(why)))
+			if (forge_net_layout_read(map_index, setting, layout, sizeof(layout), why, (int)sizeof(why)))
 			{
 				forge_net.layout_after_load = TRUE;
 				platform_log("forge: the hosted Forge game starts from the layout \"%s\" (%s)", forge_globals.variant_title,
@@ -2323,7 +2411,8 @@ void forge_network_host_tick(
 		{
 			forge_globals.game_requested = FALSE;
 			forge_palette_ready();
-			platform_log("forge: the Forge game of %s starts (no player here: the clients edit it)", forge_globals.game_map);
+			platform_log(forge_net.played ? "forge: the game of %s on its layout starts (no player here)" :
+				"forge: the Forge game of %s starts (no player here: the clients edit it)", forge_globals.game_map);
 			if (forge_globals.variant_pending)
 			{
 				forge_globals.variant_pending = FALSE;
@@ -2359,6 +2448,7 @@ void forge_network_send_all(
 	forge_net_put32(entry + 12, (unsigned long)forge_net.sent_count);
 	forge_net_put_real(entry + 20, h3_forge_budget());
 	forge_net_put32(entry + 28, h3_map_variant_net_told_hash());
+	entry[58] = (unsigned char)(forge_net.played ? 1 : 0);
 	for (index = 0; index < forge_net.gone_count; index++)
 		forge_net_put_gone(&out, &forge_net.gone[index]);
 	for (index = 0; index < forge_net.sent_count; index++)
@@ -2399,7 +2489,7 @@ void forge_network_handle(
 			if (entry[0] < FORGE_NET_ASK_PLACE)
 				forge_net_client_heard(entry);
 		}
-		else if (machine_index != NONE && forge_net_host() && entry[0] >= FORGE_NET_ASK_PLACE)
+		else if (machine_index != NONE && forge_net_host() && !forge_net.played && entry[0] >= FORGE_NET_ASK_PLACE)
 		{
 			forge_net.asking = TRUE;
 			forge_net.asker = machine_index;

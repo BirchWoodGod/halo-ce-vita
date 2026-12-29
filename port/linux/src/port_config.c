@@ -2662,6 +2662,12 @@ static const struct config_setting config_settings[] =
 		"name in the map's Forge folder) a hosted Forge game starts from, on a\n"
 		"map it was saved on; every machine that joins gets it. Empty: the\n"
 		"map (and its map variant) as it is. See docs/forge.md." },
+	{ "game.forge_game_layout", _config_string, "\"\"", "HALO_FORGE_GAME_LAYOUT", _environment_value, _platform_all,
+		"Halo 3 mode, with game.forge_hosted off: the saved Forge layout (its\n"
+		"file's name in the map's Forge folder) a custom game you start or host\n"
+		"for others is played on, on a map it was saved on. The host places it\n"
+		"and every machine that joins gets it; nobody edits it. Empty, or a map\n"
+		"with no such layout: the map as it is. See docs/forge.md." },
 	{ "game.forge_halo3_menus", _config_boolean, "true", "HALO_FORGE_HALO3_MENUS", _environment_value, _platform_all,
 		"Halo 3 mode: Forge on a Halo 3 map uses Halo 3's own Forge screens and\n"
 		"HUD, read from the map (the object menu, the item properties, the\n"

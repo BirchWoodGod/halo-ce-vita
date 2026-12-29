@@ -7563,6 +7563,10 @@ static boolean h3o_lobby_start(void)
 		return FALSE;
 	}
 	h3o_game(&game);
+	/* (OPTIONS' LAYOUT: the saved Forge layout a game hosted for others is played on, for this run; the row never
+	touched leaves the setting as it is) */
+	if (h3m_forge_layout_of(game.map) || h3m_forge_layout.map[0])
+		config_set("game.forge_game_layout", h3m_forge_layout_of(game.map) ? h3m_forge_layout_of(game.map) : "");
 	if (h3_net_is_host())
 	{
 		h3_net_set_game(&game);

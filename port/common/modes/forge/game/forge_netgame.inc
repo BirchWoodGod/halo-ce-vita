@@ -131,9 +131,11 @@ or a layout played, of the loaded map */
 static boolean forge_netgame_wanted(
 	void)
 {
-	/* (a local game's only: a network game, hosted or joined, always has
-	the map's own flags, whatever Forge last did) */
-	return forge_globals.game_active && forge_decides();
+	/* (the machine that decides the game's, and a machine that follows a
+	network game played on its host's layout - forge_network.inc -, whose
+	game type draws by the same flags; a joined Forge game's client keeps
+	the map's own) */
+	return forge_globals.game_active && (forge_decides() || forge_net_client_plays());
 }
 
 static boolean forge_spawn_is_teleporter(

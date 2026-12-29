@@ -226,7 +226,7 @@ static void forge_map_made_add(
 	short at;
 	short free_at = NONE;
 
-	if (!forge_globals.game_active || forge_globals.playing || object_index == NONE)
+	if (!forge_globals.game_active || (forge_globals.playing && !forge_net_played()) || object_index == NONE)
 		return;
 	/* (a slot of an object gone is used again) */
 	for (at = 0; at < forge_map_objects.made_count; at++)
@@ -405,7 +405,9 @@ void forge_map_placement_made(
 	short category;
 	long index;
 
-	if (!forge_map_objects_active || !forge_globals.game_active || forge_globals.playing)
+	/* (a Forge game's; and a network game played on a layout, whose host takes the layout's away once they are made -
+	forge_network.inc) */
+	if (!forge_map_objects_active || !forge_globals.game_active || (forge_globals.playing && !forge_net_played()))
 		return;
 	if (forge_map_placement_find(placement, &category, &index))
 		forge_map_made_add(category, index, object_index);

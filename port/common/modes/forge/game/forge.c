@@ -334,6 +334,7 @@ struct forge_transform;
 static boolean forge_net_host_allowed(void);
 static boolean forge_net_client(void);
 static boolean forge_net_host(void);
+static boolean forge_net_played(void);
 static boolean forge_net_client_ask_place(long tag_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up);
 static boolean forge_net_client_ask_move(long object_index);
@@ -395,8 +396,17 @@ static boolean forge_decides(
 		return FALSE;
 	return forge_connection_local();
 }
+
+/* whether this machine follows a network game played on its host's layout */
+static boolean forge_net_client_plays(
+	void)
+{
+	return forge_net_client() && forge_net_played();
+}
 #else
 #define forge_decides forge_connection_local
+#define forge_net_client_plays() FALSE
+#define forge_net_played() FALSE
 #endif
 
 /* game_engine.c's built-in game types */
@@ -5015,7 +5025,10 @@ static void forge_session_update(
 		{
 			forge_globals.game_requested = FALSE;
 			forge_palette_ready();
-			platform_log("forge: the layout \"%s\" is played on %s", forge_globals.variant_title, forge_globals.game_map);
+			if (forge_globals.variant_title[0])
+				platform_log("forge: the layout \"%s\" is played on %s", forge_globals.variant_title, forge_globals.game_map);
+			else
+				platform_log("forge: the host's layout is played on %s", forge_globals.game_map);
 			if (forge_globals.variant_pending)
 			{
 				forge_globals.variant_pending = FALSE;
@@ -6653,6 +6666,23 @@ void forge_update(
 	if (forge_globals.game_active && forge_globals.playing)
 	{
 		forge_globals.round_requested = FALSE;
+#ifdef HALO_HALO2
+		/* (a network game played on its host's layout: a joined machine follows the host's word; a host with no
+		player of its own keeps its placed spots in forge_network_host_tick - forge_network.inc) */
+		if (forge_net_client())
+		{
+			forge_net_client_update();
+			forge_placed_update();
+			forge_physics_update();
+			return;
+		}
+		if (!forge_globals.game_requested && forge_net_played() &&
+			local_player_get_player_index(forge_globals.local_player_index) == NONE)
+		{
+			forge_item_life_update();
+			return;
+		}
+#endif
 		if (!forge_globals.game_requested && local_player_get_player_index(forge_globals.local_player_index) != NONE &&
 			forge_connection_local())
 		{

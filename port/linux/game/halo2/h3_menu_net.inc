@@ -295,6 +295,9 @@ static void h3o_rows_make(boolean forge)
 		h3o.rows[h3o.row_count++] = _h3o_teams;
 	h3o.rows[h3o.row_count++] = _h3o_general;
 	h3o.rows[h3o.row_count++] = _h3o_bots_page;
+	/* (a map with saved Forge layouts: the one a game hosted for others is played on) */
+	if (h3o_layouts_list() > 0)
+		h3o.rows[h3o.row_count++] = _h3o_layout;
 }
 
 /* whether a row's value is changed with left and right (its arrows drawn): not a category's, not NUMBER OF ROUNDS */
@@ -445,7 +448,10 @@ static void h3o_row_description(short row, wchar_t *out, long size)
 		text = "Computer players who join your game.";
 		break;
 	case _h3o_bot_skill: text = "How well the bots play."; break;
-	case _h3o_layout: text = "A layout saved in Forge to start from. With its lobby camera set, the lobby shows that view of the map."; break;
+	case _h3o_layout:
+		text = h3o.forge ? "A layout saved in Forge to start from. With its lobby camera set, the lobby shows that view of the map." :
+			"A layout saved in Forge to play this game on. Players who join your game get it from you.";
+		break;
 	}
 	wide_from_ascii(out, size, text);
 }
