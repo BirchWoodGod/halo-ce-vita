@@ -125,6 +125,7 @@ HALO_H2_VEHICLE_LOG: each driven vehicle's state every 5 ticks.
 
 void platform_log(char const *format, ...);
 real h2_vehicle_boost_scale(long vehicle_index);
+boolean h2_vehicle_boost_capable(long vehicle_index);
 
 /* ---------- constants */
 
@@ -1379,14 +1380,29 @@ static real h2vp_trick_fraction(struct h2vp_vehicle const *s)
 	return fraction * fraction;
 }
 
-/* the trick the fighter's controls ask for: the brake held and the
-stick pushed far - back (144..216 degrees) a loop, else a roll to that
-side; none */
+/* a trick running: begun and not yet as long as its length (vehicle_is_performing_trick, vehicles.cpp: true
+from its first tick, where the fraction is still 0) */
+static boolean h2vp_trick_running(struct h2vp_vehicle const *s)
+{
+	real duration = s->trick == H2VP_TRICK_LOOP ? H2VP_TRICK_LOOP_SECONDS : s->trick ? H2VP_TRICK_ROLL_SECONDS : 0.0f;
+
+	if (h2vp_h3_fighter() && s->trick)
+		duration = H2VP_H3_TRICK_SECONDS;
+	return s->trick != H2VP_TRICK_NONE && s->trick_ticks * H2VP_DT < duration;
+}
+
+/* the trick the fighter's controls ask for: the brake (the jump button) held, the boost not, and the
+stick pushed far - back (144..216 degrees) a loop, else a roll to that side, none within 5 degrees of
+straight ahead. Halo 2's vehicle_get_requested_trick (Kirk's halo2-decompiled, vehicles.cpp, retail
+0xf4360): driving flag 3 (the brake, from the jump bit) and not control bit 11 (the boost, this port's
+crouch bit on the vehicle, as h2_vehicle_boost.c reads it). It is no double tap: the button is read
+held, each tick, once the last trick's wait is over */
 static unsigned char h2vp_trick_asked(struct vehicle_datum const *vehicle, boolean brake_control)
 {
 	real throttle = vehicle->unit.throttle.i, steering = vehicle->unit.throttle.j, direction;
 
-	if (!brake_control || (fabs(throttle) <= 0.75f && fabs(steering) <= 0.7f))
+	if (!brake_control || TEST_FLAG(vehicle->unit.control_flags, _unit_control_crouch_modifier_bit) ||
+		(fabs(throttle) <= 0.75f && fabs(steering) <= 0.7f))
 		return H2VP_TRICK_NONE;
 	direction = (real)fmod(atan2(steering, throttle) + 4.0 * H2VP_PI, 2.0 * H2VP_PI);
 	if (direction >= 2.5132742f && direction <= 3.7699113f)
@@ -1687,6 +1703,24 @@ static boolean h3vp_fighter_on(void)
 static boolean h3vp_fighter_definition(struct h2vp_definition const *d)
 {
 	return d && h2vp.halo3 && d->type == H2VP_VEHICLE_TYPE_FIGHTER && d->has_h3_fighter && h3vp_fighter_on();
+}
+
+/* (h2_vehicle_boost.c) a Halo 2 level's fighter running a trick: Halo 2's unit_update_control_input (Kirk's
+halo2-decompiled, unit_object_type.cpp) holds the boost through it, as the boost button does */
+boolean h2_vehicle_physics_trick_running(long vehicle_index)
+{
+	long i;
+
+	if (!h2vp.halo2 || vehicle_index == NONE)
+		return FALSE;
+	for (i = 0; i < H2VP_MAXIMUM_VEHICLES; i++)
+	{
+		struct h2vp_vehicle const *s = &h2vp.vehicles[i];
+
+		if (s->vehicle == vehicle_index && s->definition && s->definition->type == H2VP_VEHICLE_TYPE_FIGHTER)
+			return h2vp_trick_running(s);
+	}
+	return FALSE;
 }
 
 /* (h3_spec_vehicles.c, h2_vehicle_boost.c) whether the vehicle flew by Halo 3's fighter this tick or the last
@@ -2452,16 +2486,39 @@ boolean h2_vehicle_physics_update(
 	/* (the controls: the jump button the brake, as the stand-in's) */
 	brake_control = TEST_FLAG(vehicle->unit.control_flags, _unit_control_jump_bit) != 0;
 	/* (a fighter's throttle is at least the fighter throttle, 0.4:
-	the stick let go or pulled back still flies the Banshee
-	forward at 0.4 of its maximum forward speed - it neither stops nor backs
-	up -, a push past it flies it faster, to its 4.5 wu/s, and its boost
-	(peak power 2.5) past that. Not a ceiling too (anything outside 0..0.4
-	made 0.4) - the tags say so:
+	the stick let go still flies the Banshee forward at 0.4 of its maximum
+	forward speed, a push past it flies it faster, to its 4.5 wu/s, and its
+	boost (peak power 2.5) past that. Not a ceiling too (anything outside
+	0..0.4 made 0.4) - the tags say so:
 	the Banshee's strafe is 3.5 wu/s and the Ghost flies 5.0, so a 1.8 wu/s
 	Banshee that strafes faster than it flies, and boosts to 4.5 while a
 	Ghost boosts to 8.25, is not Halo 2's - a floor of 0.4 is) */
-	if (d->type == H2VP_VEHICLE_TYPE_FIGHTER && !h3_fighter && vehicle->unit.throttle.i < H2VP_FIGHTER_THROTTLE)
+	if (d->type == H2VP_VEHICLE_TYPE_FIGHTER && !h3_fighter && vehicle->unit.throttle.i >= 0.0f &&
+		vehicle->unit.throttle.i < H2VP_FIGHTER_THROTTLE)
+	{
 		vehicle->unit.throttle.i = H2VP_FIGHTER_THROTTLE;
+	}
+	/* (only a throttle of 0 up to 0.4 is raised: Halo 2's vehicle_update_controls, Kirk's halo2-decompiled,
+	vehicles.cpp, retail 0xef4f0, pins the throttle to 0..0.4 and sets 0.4 only where the pin left it as it
+	was. The stick pulled back stays back: the Banshee, its reverse speed 0, slows toward a stop, and A with
+	the stick back asks for the loop - raised to 0.4 it never could.
+	And a trick holds the boost and flies on the trick's own input, whatever the stick: full ahead for the
+	loop, full left or right for a roll with the slide at its fastest that way, there; so a roll's sideways
+	lunge, the juke, keeps its whole strength after the stick is let go) */
+	if (d->type == H2VP_VEHICLE_TYPE_FIGHTER && !h3_fighter && h2vp_trick_running(s) && h2_vehicle_boost_capable(vehicle_index))
+	{
+		set_real_vector3d(&vehicle->unit.throttle, 1.0f, 0.0f, 0.0f);
+		if (s->trick == H2VP_TRICK_LEFT)
+		{
+			set_real_vector3d(&vehicle->unit.throttle, 0.0f, 1.0f, 0.0f);
+			s->turn = (real)fabs(d->slide[0]);
+		}
+		else if (s->trick == H2VP_TRICK_RIGHT)
+		{
+			set_real_vector3d(&vehicle->unit.throttle, 0.0f, -1.0f, 0.0f);
+			s->turn = -(real)fabs(d->slide[1]);
+		}
+	}
 	throttle = vehicle->unit.throttle.i;
 	power = vehicle->unit.seat_power[0];
 
