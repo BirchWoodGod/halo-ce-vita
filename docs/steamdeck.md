@@ -84,8 +84,7 @@ That's `configure.py --portable --release --halo2 --steam-deck` and `ninja
 linux64`, into `dist/chupathingyce-steamdeck-release`. Like the Linux build,
 it's built against Debian 11's glibc 2.31, which is what the Steam Linux
 Runtime 3 (sniper) has. The Build workflow's `steamdeck` job checks that its
-libraries load in sniper's container. The release leaves it out until the
-command repository's manifest turns it on.
+libraries load in sniper's container. 
 
 ## What only a real Deck can test
 
