@@ -74,6 +74,7 @@ def binary(tmp_path_factory):
          str(ROOT / "port" / "linux" / "tests" / "workshop_map_list_test.c"),
          str(ROOT / "port" / "linux" / "game" / "halo2" / "workshop_map_list.c"),
          str(ROOT / "port" / "linux" / "game" / "halo2" / "mcc_custom_map.c"),
+         str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"),
          "-o", str(out)],
         capture_output=True, text=True,
     )
