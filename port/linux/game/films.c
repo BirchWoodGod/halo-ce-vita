@@ -471,7 +471,9 @@ int film_file_is_film(
 void film_reader_close(
 	void)
 {
-	free(film_reader.bytes);
+	/* (the game's free takes no NULL) */
+	if (film_reader.bytes)
+		free(film_reader.bytes);
 	csmemset(&film_reader, 0, sizeof(film_reader));
 }
 
@@ -484,13 +486,19 @@ int film_reader_open(
 	unsigned long offset = FILM_PREAMBLE_SIZE, tag, size;
 	unsigned char const *bytes;
 	boolean have_build = FALSE, have_info = FALSE;
+	long length;
 
 	film_reader_close();
 	if (!file)
 		return FALSE;
-	film_reader.bytes = (unsigned char *)malloc(FILM_READ_MOST);
-	if (film_reader.bytes)
-		film_reader.size = (unsigned long)fread(film_reader.bytes, 1, FILM_READ_MOST, file);
+	/* (the whole film, at most FILM_READ_MOST) */
+	length = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+	if (length > 0 && length <= FILM_READ_MOST && fseek(file, 0, SEEK_SET) == 0)
+	{
+		film_reader.bytes = (unsigned char *)malloc((size_t)length);
+		if (film_reader.bytes)
+			film_reader.size = (unsigned long)fread(film_reader.bytes, 1, (size_t)length, file);
+	}
 	fclose(file);
 	if (!film_reader.bytes || !film_preamble_valid(film_reader.bytes, film_reader.size))
 	{
