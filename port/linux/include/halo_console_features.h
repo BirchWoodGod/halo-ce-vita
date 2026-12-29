@@ -477,7 +477,10 @@ HALO_CONSOLE_GAME_PICKER
 	whose map is not in the title's files, by index from 0, each with the
 	name players know it by: 0 past the last) and
 	console_campaign_missing_words (what a campaign with no mission on the
-	console says)
+	console says). Halo 3's basic front end, shown again after a game, asks
+	the port to start the title again with console_game_restart (nonzero
+	once that has begun): the Vita's Halo 3 window is sized for one
+	level's make, and a second level in the same run filled its heap
 HALO_PORT_UPDATE_SCRIPT, HALO_PORT_UPDATE_RESTART_EXIT_CODE
 	the launch script an update replaces with the game, and the code the
 	game exits with after an update for that script to start the new
