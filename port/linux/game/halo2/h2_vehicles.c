@@ -364,6 +364,8 @@ static struct h2v_seat_name const h3v_mauler_seats[] =
 };
 static struct h2v_seat_name const h3v_mauler_extra_seats[] = { { "W-passenger", "mauler_p_r", "mauler_p_r" }, { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_behemoth_seats[] = { { "scorpion-driver", "behemoth_d", NULL }, { NULL, NULL, NULL } };
+/* (the Elephant's turret's gunner: its child behemoth_turret's seat, at that turret's "gunner" marker) */
+static struct h2v_seat_name const h3v_behemoth_extra_seats[] = { { "scorpion-driver", "behemoth_g", "gunner" }, { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_hornet_extra_seats[] =
 {
 	{ "G-driver", "hornet_p_l", "hornet_p_l" }, { "G-driver", "hornet_p_r", "hornet_p_r" }, { NULL, NULL, NULL },
@@ -625,7 +627,7 @@ static struct h2v_kind
 	{
 		"behemoth", "vehicles\\scorpion\\scorpion_mp", NULL, 0, NULL,
 		{ { "objects\\levels\\multi\\shrine\\behemoth\\behemoth", { 0.0f, 0.0f, 0.0f } } },
-		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_behemoth_seats, TRUE, NULL, TRUE,
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_behemoth_seats, TRUE, h3v_behemoth_extra_seats, TRUE,
 	},
 	{
 		"warthog_troop", "vehicles\\warthog\\warthog", NULL, 0, NULL,
@@ -4545,26 +4547,46 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			model has the marker - the Shadow gunner's creep_g_camera, above
 			the turret: the stand-in Ghost driver's camera put it inside the
 			hull) */
-			for (k = 0; k < v->seat_count && strcmp(v->seats[k].label, n->h2); k++)
-				;
-			if (k < v->seat_count && v->seats[k].camera_marker[0])
 			{
-				float place[3];
+				/* (a Halo 3 seat of its own or of a child object - the Elephant turret's gunner) */
+				struct h2v_seat const *own = h2v_camera_seat(v, NONE, n->h2);
 
-				if (h2v_marker_place(&v->model, v->seats[k].camera_marker, place))
+				if (own && own->camera_marker[0])
 				{
-					snprintf(seats[count].camera.marker_name, sizeof(seats[count].camera.marker_name), "%s", v->seats[k].camera_marker);
-					if (v->seats[k].camera_pitch[1] > v->seats[k].camera_pitch[0])
+					float place[3];
+
+					if (h2v_marker_place(&v->model, own->camera_marker, place))
 					{
-						seats[count].camera.pitch_minimum = v->seats[k].camera_pitch[0];
-						seats[count].camera.pitch_maximum = v->seats[k].camera_pitch[1];
+						snprintf(seats[count].camera.marker_name, sizeof(seats[count].camera.marker_name), "%s", own->camera_marker);
+						if (own->camera_pitch[1] > own->camera_pitch[0])
+						{
+							seats[count].camera.pitch_minimum = own->camera_pitch[0];
+							seats[count].camera.pitch_maximum = own->camera_pitch[1];
+						}
 					}
+					if (getenv("HALO_H2_DEBUG"))
+						platform_log("h2 vehicles: %s seat %s: camera '%s' %s", v->name, n->h2, own->camera_marker,
+							seats[count].camera.marker_name[0] && !strcmp(seats[count].camera.marker_name, own->camera_marker) ? "used" : "not on the model");
 				}
-				if (getenv("HALO_H2_DEBUG"))
-					platform_log("h2 vehicles: %s seat %s: camera '%s' %s", v->name, n->h2, v->seats[k].camera_marker,
-						seats[count].camera.marker_name[0] && !strcmp(seats[count].camera.marker_name, v->seats[k].camera_marker) ? "used" : "not on the model");
 			}
 			count++;
+		}
+		/* (a Halo 3 vehicle whose gun is a child's - the Elephant's chaingun is its turret's unit weapon -: that
+		child's seat, made here, fires and aims it; the seats of the vehicle itself have no gun of their own, so
+		their copies of the stand-in's driver-and-gunner seat are not gunners: the driver drove and shot) */
+		if (h2v_kinds[v->kind].h3)
+		{
+			boolean child_gunner = FALSE;
+
+			for (i = extra_first; i < count; i++)
+			{
+				for (k = 0; k < v->child_seat_count && strcmp(v->child_seats[k].label, seats[i].label); k++)
+					;
+				if (k < v->child_seat_count && (seats[i].flags & (1UL << _unit_seat_gunner_bit)))
+					child_gunner = TRUE;
+			}
+			for (i = 0; i < base_count && child_gunner; i++)
+				seats[i].flags &= ~(1UL << _unit_seat_gunner_bit);
 		}
 	}
 	/* (the anti-personnel turret: the stand-in Warthog's gunner's seat
@@ -4801,6 +4823,19 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 				seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
 				memcpy(&seats[i].unused[3], &v->child_seats[k].entry_radius, sizeof(float));
 				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle, h2v_kinds[v->kind].h3);
+				/* (a seat made past the stand-in's - the Elephant turret's gunner -: its entry marker and cone, as a
+				seat of the vehicle's own; the stand-in's gunner seats keep the stand-in's entrance) */
+				if (extra_first != NONE && i >= extra_first && v->child_seats[k].entry_marker[0] && v->child_seats[k].entry_found)
+				{
+					long e = h3_seat_entry_register(v->child_seats[k].entry_marker, v->child_seats[k].cone_angle,
+						v->child_seats[k].entry_radius, v->child_seats[k].entry_place, v->child_seats[k].entry_forward);
+
+					if (e != NONE)
+					{
+						seats[i].unused[6] = e;
+						seats[i].unused[7] = (long)UNIT_SEAT_H3_ENTRY_MAGIC;
+					}
+				}
 			}
 		}
 		/* (a Halo 2 Warthog's and Ghost's seats keep the stand-in's labels - W-driver... - and match none of Halo 2's
