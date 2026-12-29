@@ -31,7 +31,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable, List
 
 # (compared in lower case: Windows and macOS do not tell case apart)
-PLAYER_FOLDERS = {"u", "logs", "cache", "private", "gametypes", "screenshots", "clips", "forge", "crashes", "maps",
+PLAYER_FOLDERS = {"u", "logs", "cache", "private", "gametypes", "screenshots", "clips", "forge", "films", "crashes", "maps",
                   "update.partial"}
 PLAYER_FILES = {"debug.txt", "halo.log"}
 
