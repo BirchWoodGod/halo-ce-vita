@@ -2755,6 +2755,57 @@ H2_ALIGN static long described_image(struct build *build, long tag)
 	return image_of(build, count);
 }
 
+/* the name a Halo 2 bitmap tag's bitmap is made under: the tag's short
+name, and where an earlier bitmap tag of the map has the same short name,
+its folder too. The made bitmaps are found by name (the texture sidecar's
+entries, the recipes that make them again at load), and two tags of one
+short name were one bitmap to those: MCC's shared map holds every weapon,
+the Brute plasma rifle's red bitmaps\plasma_rifle beside the plasma
+rifle's blue one, and the sidecar gave the plasma rifle the red texture on
+every MCC map. The Xbox maps hold only their own level's weapons. The name
+depends on the map's tags alone, not on what a build made first, so a
+bitmap made again alone gets the same one */
+H2_ALIGN static void bitmap_tag_name(struct h2_cache *cache, long tag, char *name, size_t size)
+{
+	char const *full = h2_cache_tag_name(cache, tag);
+	char const *short_name = tag_short_name(full);
+	long i;
+
+	snprintf(name, size, "%s", short_name);
+	for (i = 0; i < tag; i++)
+	{
+		struct h2_cache_tag t;
+		char const *other;
+
+		if (!h2_cache_tag_get(cache, i, &t) || t.group_tag != 'bitm' || (other = h2_cache_tag_name(cache, i)) == NULL ||
+			strcmp(tag_short_name(other), short_name))
+		{
+			continue;
+		}
+		/* (with its two folders: the Brute plasma rifle's is
+		"plasma_rifle of brute_plasma_rifle bitmaps") */
+		{
+			char folder[128], *c;
+			char const *end = short_name > full ? short_name - 1 : full, *start;
+			int levels = 0;
+
+			for (start = end; start > full; start--)
+			{
+				if (start[-1] == '\\' && ++levels == 2)
+					break;
+			}
+			snprintf(folder, sizeof(folder), "%.*s", (int)(end - start), start);
+			for (c = folder; *c; c++)
+			{
+				if (*c == '\\')
+					*c = ' ';
+			}
+			snprintf(name, size, "%s of %s", short_name, folder);
+		}
+		break;
+	}
+}
+
 /* (a bitmap repeated tile_u times across: its own) */
 H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned char tile_u)
 {
@@ -2764,6 +2815,7 @@ H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned ch
 	unsigned char const *image;
 	struct bitmap *b;
 	char path[256];
+	char name[160];
 
 	struct bitmap described;
 
@@ -2788,10 +2840,11 @@ H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned ch
 	if (tile_u > 1 && !(b->format >= 14 && b->format <= 16))
 		tile_u = 1;
 	b->tile_u = tile_u;
+	bitmap_tag_name(build->cache, tag, name, sizeof(name));
 	if (tile_u > 1)
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s x%d", tag_short_name(h2_cache_tag_name(build->cache, tag)), tile_u);
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s x%d", name, tile_u);
 	else
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s", tag_short_name(h2_cache_tag_name(build->cache, tag)));
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s", name);
 	/* (an image past the first: its own) */
 	b->image = (unsigned char)described_image(build, tag);
 	if (b->image)
