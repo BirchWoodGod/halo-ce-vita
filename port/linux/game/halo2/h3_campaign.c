@@ -5729,15 +5729,17 @@ static void survival_wave_place(short type, unsigned long group_value, long coun
 				arena = (char)('a' + k);
 	}
 	/* (the game variant's squad type for the wave, as the scripts give it: the squads whose template it lists - sc100's
-	sq_sur_wave01_01 names sq_sur_grunt, which the type "grunts" lists. Which of them, and how many of each of a type's templates:
-	at random, a STAND-IN - the wave tag's four bytes for each template are not read. No such squad: by family, below, as before.
-	HALO_H3_SURVIVAL_TYPED=0: by family always) */
+	sq_sur_wave01_01 names sq_sur_grunt, which the type "grunts" lists. How many of each of a type's templates: survival_wave_typed's
+	order, from the wave tag's first two bytes for each template read as most and fewest (a STAND-IN reading). No such squad: by
+	family, below, as before. HALO_H3_SURVIVAL_TYPED=0: by family always) */
 	if (type != NONE && !(HALO_ENV_TICK("HALO_H3_SURVIVAL_TYPED") && !atoi(HALO_ENV_TICK("HALO_H3_SURVIVAL_TYPED"))))
 	{
 		member_count = survival_wave_typed(type, group_value, members, H3S_WAVE_MEMBERS);
 		if (member_count > 0)
 		{
-			snprintf(family, sizeof(family), "type %d %s", (int)type, h3_survival_type_name(type) ? h3_survival_type_name(type) : "?");
+			char const *name = h3_survival_type_name(type);
+
+			snprintf(family, sizeof(family), "type %d %s", (int)type, name ? name : "?");
 			ordered = TRUE;
 			goto place;
 		}
