@@ -768,6 +768,9 @@ struct h2v_vehicle
 		unsigned long flags;
 		char camera_marker[32];     /* (0x60, as h2w_name writes it) its camera's marker */
 		float camera_pitch[2];      /* (0x6C, 0x70) its camera's pitch range */
+		unsigned short camera_flags; /* (Halo 3's, 0x68: bit 0 its pitch range in the world, not the vehicle's frame) */
+		boolean camera_halo3;       /* (camera_flags and camera_auto_level read: a Halo 3 seat) */
+		float camera_auto_level;    /* (Halo 3's, 0x74: the pitch its look levels to while moving) */
 		/* (0x74, its first camera track's control points - a position and an
 		orientation each -, h2v_seat_track_write; track_slot its tag's place
 		among the vehicle's seat tracks, h2v_seat_track_tag; NONE none) */
@@ -5079,6 +5082,40 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 		if (getenv("HALO_H2_DEBUG"))
 			platform_log("h2 vehicles: %s seat %s (%s): Halo 2's camera '%s', its track", v->name, ((struct unit_seat *)region_at(r, at))->label,
 				label, h2->camera_marker);
+	}
+	/* (a Halo 3 seat's camera: its auto level, and its flags in unused2[2] under UNIT_SEAT_H3_CAMERA_MAGIC, for
+	player_control.c's look (h3_spec_player.c) - every seat with a Halo 3 seat of its label, the driver's too, whose
+	camera track the loop above leaves the stand-in's) */
+	for (i = 0; i < count + boarded && !r->b.failed; i++)
+	{
+		static char const *const labels[][2] =
+		{
+			{ "W-driver", "warthog_d" }, { "W-passenger", "warthog_p" }, { "W-gunner", "warthog_g" }, { "G-driver", "ghost_d" },
+		};
+		struct unit_seat *seat = (struct unit_seat *)region_at(r, to + sizeof(*seats) * (unsigned long)i);
+		char const *label = seat->label;
+		struct h2v_seat const *h3;
+		long l;
+
+		for (l = 0; l < (long)(sizeof(labels) / sizeof(labels[0])); l++)
+		{
+			if (!strcmp(label, labels[l][0]))
+				label = labels[l][1];
+		}
+		h3 = h2v_camera_seat(v, NONE, label);
+		if (!h3 || !h3->camera_halo3)
+			continue;
+		seat->camera.pitch_autolevel = h3->camera_auto_level;
+		if (h3->camera_pitch[1] > h3->camera_pitch[0])
+		{
+			seat->camera.pitch_minimum = h3->camera_pitch[0];
+			seat->camera.pitch_maximum = h3->camera_pitch[1];
+		}
+		seat->unused2[2] = (long)(UNIT_SEAT_H3_CAMERA_MAGIC | h3->camera_flags);
+		if (getenv("HALO_H2_DEBUG"))
+			platform_log("h3 vehicles: %s seat %s: Halo 3's camera flags %x, pitch %.1f..%.1f, auto level %.1f", v->name, seat->label,
+				(unsigned)h3->camera_flags, seat->camera.pitch_minimum * 57.29578f, seat->camera.pitch_maximum * 57.29578f,
+				seat->camera.pitch_autolevel * 57.29578f);
 	}
 	if (getenv("HALO_H2_DEBUG"))
 		platform_log("h2 vehicles: %s: %ld seats, %ld boarding seats", v->name, count, boarded);

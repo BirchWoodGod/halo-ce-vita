@@ -4525,6 +4525,12 @@ void h3_gameplay_update(void)
 
 			h3_spec_player_update();
 		}
+		{
+			/* (a player inside the level dies, as in Halo 3: h3_spec_physics.c) */
+			void h3_phys_illegal_positions(void);
+
+			h3_phys_illegal_positions();
+		}
 	}
 	pk_update();
 	gp_update();
