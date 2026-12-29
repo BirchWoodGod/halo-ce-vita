@@ -233,6 +233,7 @@ source/game/game_engine_king.c 441e0d059334621a
 source/game/game_engine_king.c 4f443aa4835394c8
 source/game/game_engine_king.c 61375a6df992f335
 source/game/game_engine_king.c e6830a4cb3d29cb7
+source/game/game_engine_king.c f1dee2d9e1acbff7
 source/game/game_engine_oddball.c 16e8397f72aa332c
 source/game/game_engine_oddball.c 19574b4509daa51a
 source/game/game_engine_oddball.c 19b71bad958898e1
