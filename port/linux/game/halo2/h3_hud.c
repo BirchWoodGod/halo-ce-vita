@@ -431,7 +431,7 @@ static struct
 	H3_HUD_INTRO_* */
 	long intro_definitions[6];
 	unsigned long scoreboard_variant_string, scoreboard_time_string;
-	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
+	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part), its HUD, and its weap tag (the map's) */
 	long weapon_count;
 	struct { char name[48]; long definition, tag; } weapons[CHUD_MAXIMUM_DEFINITIONS];
 	/* the globals' */
