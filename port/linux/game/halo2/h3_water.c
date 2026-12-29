@@ -1380,8 +1380,27 @@ static struct h3_water_vehicle const *h3_water_vehicle_values(long definition_in
 	return w;
 }
 
-/* an effect's parts but sounds and its particles made "air only" (those
-anywhere): how many */
+/* an effect's parts but sounds and damage, and its particles, made "air
+only" (those anywhere): how many. Its damage stays as it is: Halo 3 deals a
+projectile's detonation damage itself wherever it detonates, in water too
+(its projectile code calls the area damage with the projectile's detonation
+damage effect, no test of the surroundings); made "air only" here, a grenade
+that went off in the water - Valhalla's river is a few centimetres deep at
+its banks - hurt nobody. HALO_H3_WATER_DAMAGE_AIR_ONLY=1: the damage too, as
+before */
+static boolean h3_water_damage_air_only(void)
+{
+	static int air_only = -1;
+
+	if (air_only < 0)
+	{
+		char const *e = getenv("HALO_H3_WATER_DAMAGE_AIR_ONLY");
+
+		air_only = e && atoi(e);
+	}
+	return air_only != 0;
+}
+
 static long h3_water_effect_air_only(long effect)
 {
 	struct effect_definition *definition;
@@ -1400,8 +1419,11 @@ static long h3_water_effect_air_only(long effect)
 		{
 			struct effect_part_definition *part = TAG_BLOCK_GET_ELEMENT(&event->parts, k, struct effect_part_definition);
 
-			if (part->reference.group_tag != 'snd!' && part->environment == 0)
+			if (part->reference.group_tag != 'snd!' && part->environment == 0 &&
+				(part->reference.group_tag != 'jpt!' || h3_water_damage_air_only()))
+			{
 				part->environment = 1, made++;
+			}
 		}
 		for (k = 0; k < event->particles.count; k++)
 		{
