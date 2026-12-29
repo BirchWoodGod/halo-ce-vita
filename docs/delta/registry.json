@@ -410,6 +410,38 @@
       "note": "the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released"
     }
   ],
+  "capabilities_2": {
+    "status": "proposal",
+    "description": "Delta Peer's second capability word (peer.md, Capability registry): the first word's 32 bits are all spoken for, so new features take bits 32 to 63 here. It rides in new trailing bytes of HELLO and WELCOME (the machine's word and the agreed one) and after ROSTER's entries (the room's word); a machine before it sends none, read as 0, and a machine that doesn't know a bit ignores it. The same rules as the first word: a bit is never reused. Every bit here is a proposal until the feature that uses it ships",
+    "bits": [
+      {
+        "bit": 32,
+        "name": "fire_events",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports"
+      },
+      {
+        "bit": 33,
+        "name": "unit_changes",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change"
+      },
+      {
+        "bit": 34,
+        "name": "bandwidth",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227)"
+      }
+    ]
+  },
+  "title_features": {
+    "status": "proposal",
+    "description": "a title's own feature field in HELLO and WELCOME (peer.md, Capability registry): 32 bits whose meaning belongs to the title the game plays (titles), so Halo 2 and Halo 3 features never spend Delta's capability bits. A machine sends its own and the host the agreed field; a machine before it sends none, read as 0. Halo 1 sends 0. No bit is assigned yet: a title's first bit is asked for like any number",
+    "rows": []
+  },
   "wires": {
     "current": "chupa-45a",
     "console_floor": "chupa-32a",

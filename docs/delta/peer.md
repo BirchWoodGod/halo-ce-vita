@@ -137,6 +137,30 @@ Machines share what both sides of each pair agreed to: the host puts a
 machine's platform or profile in a client's roster only if both that machine
 and that client agreed to the capability.
 
+### The second capability word
+
+The first word is full, so bits 32 to 63 go in a second word, with a
+title's own feature field beside it ([registry.md](registry.md#the-second-capability-word)).
+Both ride in new trailing bytes, so a machine before them reads the fields
+it knows and sends none (read as 0):
+
+- **HELLO**, after its local players and reserved bytes: the machine's
+  second word (4) and its title features (4).
+- **WELCOME**, after its game modes: the host's second word (4), the
+  agreed second word (4), the host's title features (4) and the agreed
+  title features (4).
+- **ROSTER**, after its entries: the room's second word (4), when it fits
+  in the datagram. The entries keep their 36 bytes; a machine's own second
+  word is the agreed one from its WELCOME.
+
+The second word works like the first: the agreed word is what both
+offered, the room's is the host's ANDed with every machine's agreed word
+(0 while one has no Delta), and a bit is never reused. Title features are
+agreed the same way, but a bit's meaning is the title's: a Halo 2 game
+reads them by Halo 2's list, a Halo 3 game by Halo 3's. This is Delta
+Peer's own socket: the Legacy wire, and what a Legacy machine sees, don't
+change.
+
 ## Room-wide capabilities
 
 A room-wide capability is on only while every machine in the game has it:
@@ -245,10 +269,10 @@ a later version may append):
 
 | Type | Name | Way | Payload |
 | --- | --- | --- | --- |
-| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0); then, from 0.9.3, its local players (1: the players it may play with, 1 to 4, its first and each other controller that could join it by split screen; 0 or none sent, not said) and reserved (3). See "Late joiners' other players" |
-| 2 | WELCOME | host to client | host's capabilities (4), agreed (4), legacy number (2), host's machine index (1; 255 none), build length (1), legacy table serial (4), platform key (8), build; then, from `chupa-44b`, the game modes the host plays (4, as HELLO's) |
+| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0); then, from 0.9.3, its local players (1: the players it may play with, 1 to 4, its first and each other controller that could join it by split screen; 0 or none sent, not said) and reserved (3); then its second capability word (4) and title features (4). See "Late joiners' other players" and "The second capability word" |
+| 2 | WELCOME | host to client | host's capabilities (4), agreed (4), legacy number (2), host's machine index (1; 255 none), build length (1), legacy table serial (4), platform key (8), build; then, from `chupa-44b`, the game modes the host plays (4, as HELLO's); then the host's second capability word (4), the agreed second word (4), the host's title features (4) and the agreed title features (4) |
 | 3 | LEGACY | host to client | none (the header's major is the host's) |
-| 4 | ROSTER | host to client | room capabilities (4), room's player limit (1), reserved (3), entry count (1, at most 32), reserved (3), then 36-byte entries: machine index (1), flags (1: 0x01 Delta, 0x02 platform key present, 0x04 profile present), reserved (2), agreed capabilities (4), platform key (8), profile revision (4), player ID (16) |
+| 4 | ROSTER | host to client | room capabilities (4), room's player limit (1), reserved (3), entry count (1, at most 32), reserved (3), then 36-byte entries: machine index (1), flags (1: 0x01 Delta, 0x02 platform key present, 0x04 profile present), reserved (2), agreed capabilities (4), platform key (8), profile revision (4), player ID (16); then, when it fits, the room's second capability word (4) |
 | 5 | BYE | either | none |
 | 6 | PROFILE | client to host | profile revision (4), player ID (16) |
 | 7 | TABLE | either | serial (4), the signed table's whole size (4, at most 16513), offset (4, a multiple of 1024), length (2: 1024, or the rest), reserved (2), the piece's bytes |
@@ -351,10 +375,10 @@ checks every block below against them byte for byte, so this page can't
 drift from the code. The session is 0x1234abcd in each.
 
 A port's HELLO: an N64 with machine index 2, playing network version 44,
-offering `platform` alone and taking no tables, with one local player (52 bytes):
+offering `platform` alone and taking no tables, with one local player (60 bytes):
 
 ```hex golden_hello_port
-44 50 01 01 28 00 00 00 cd ab 34 12   header: HELLO, 40 bytes of payload, session 0x1234abcd
+44 50 01 01 30 00 00 00 cd ab 34 12   header: HELLO, 48 bytes of payload, session 0x1234abcd
 01 00 00 00                           capabilities: platform
 2c 00                                 network version 44
 02                                    machine index 2
@@ -364,12 +388,14 @@ ff ff ff ff                           legacy table serial: takes no tables
 6e 36 34 2d 70 6f 72 74 20 30 2e 31   build "n64-port 0.1"
 00 00 00 00                           game modes: none
 01 00 00 00                           local players: 1, reserved
+00 00 00 00                           second capability word: none
+00 00 00 00                           title features: none
 ```
 
-A dedicated server's WELCOME to it (52 bytes):
+A dedicated server's WELCOME to it (68 bytes):
 
 ```hex golden_welcome
-44 50 01 02 28 00 00 00 cd ab 34 12   header: WELCOME, 40 bytes of payload
+44 50 01 02 38 00 00 00 cd ab 34 12   header: WELCOME, 56 bytes of payload
 df ed fb 03                           the host's capabilities
 01 00 00 00                           agreed: platform
 2c 00                                 network version 44
@@ -379,12 +405,16 @@ ff                                    the host's machine index: none (a dedicate
 03 01 02 80 80 80 0c 00               platform key: pc_linux, v1, dedicated, 128/128/128, 4 GB
 30 2e 39 2e 32 20 73 65 72 76 65 72   build "0.9.2 server"
 03 00 00 00                           game modes: SWAT, Hardcore
+00 00 00 00                           the host's second capability word: none
+00 00 00 00                           agreed second word: none
+00 00 00 00                           the host's title features: none
+00 00 00 00                           agreed title features: none
 ```
 
-A ROSTER of two machines, the room kept to the N64's 8 players (96 bytes):
+A ROSTER of two machines, the room kept to the N64's 8 players (100 bytes):
 
 ```hex golden_roster
-44 50 01 04 54 00 00 00 cd ab 34 12   header: ROSTER, 84 bytes of payload
+44 50 01 04 58 00 00 00 cd ab 34 12   header: ROSTER, 88 bytes of payload
 01 00 00 00                           room capabilities: platform
 08                                    room's player limit: 8
 00 00 00                              reserved
@@ -400,6 +430,7 @@ A ROSTER of two machines, the room kept to the N64's 8 players (96 bytes):
 11 01 00 00 08 10 03 00               platform key: n64
 00 00 00 00                           profile revision: none
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   player ID: none
+00 00 00 00                           the room's second capability word: none
 ```
 
 LEGACY from a host of major 2, and a BYE (header only):

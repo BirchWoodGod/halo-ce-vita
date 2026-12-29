@@ -110,6 +110,27 @@ never carries: retired ones, and the game list's own.
 | 30 | `script_rcon` | proposal |  | the scripts' rcon: a host sends a script's line for one player (SCRIPT_LINE, 44); a client sends its scripts' rcon command (SCRIPT_COMMAND, 45). Offered by builds with Lua once that side's scripts are set; a machine without it gets the line as the server's chat line. Built in Chupathingy, not released |
 | 31 | `shadowrun` | proposal |  | the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released |
 
+### The second capability word
+
+The first word's 32 bits are all spoken for. New features take bits 32 to
+63, in a second word that rides in new trailing bytes of HELLO, WELCOME
+and ROSTER ([peer.md](peer.md#the-second-capability-word)). A machine
+before it sends none, read as 0. Every bit here is a proposal: the
+numbers are held for these features, and change status when one ships.
+
+| Bit | Name | Status | Ports never send | Note |
+| --- | --- | --- | --- | --- |
+| 32 | `fire_events` | proposal |  | Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports |
+| 33 | `unit_changes` | proposal |  | Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change |
+| 34 | `bandwidth` | proposal |  | one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227) |
+
+### Title features
+
+A title's own 32-bit feature field, beside the second word in HELLO and
+WELCOME. Its bits mean what the title the game plays ([Titles](#titles))
+says, so Halo 2 and Halo 3 features never spend Delta's capability bits.
+Halo 1 sends 0. No bit is assigned yet.
+
 ## Wire IDs
 
 A wire ID names a revision of Chupathingy's game code
