@@ -2975,6 +2975,13 @@ void h2_spec_dual_projectile(long weapon_index, long owner_index, long projectil
 	struct h2_weapon_fields const *fields;
 	real scale;
 
+	/* (HALO_H2_VEHICLE_TRIGGER_LOG=1: each round a vehicle's gun fires, h2_vehicle_boost.c's log's) */
+	if (HALO_ENV_ONCE("HALO_H2_VEHICLE_TRIGGER_LOG") && owner_index != NONE && object_try_and_get(owner_index) &&
+		object_get(owner_index)->object.type == _object_type_vehicle && object_try_and_get(projectile_index))
+	{
+		platform_log("h2 vehicle triggers %ld: %s fires %s", (long)game_time_get(), tag_get_name(object_get(owner_index)->definition_index),
+			tag_get_name(object_get(projectile_index)->definition_index));
+	}
 	if (factor <= 0.0f || (fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index)) == NULL)
 		return;
 	/* (the fields' scale is 1 where the tag gives none) */

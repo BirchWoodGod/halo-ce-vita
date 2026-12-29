@@ -352,6 +352,7 @@ port/linux/game/guide_record.c                                      delta       
 port/linux/game/guide_workshop.c                                    workshop          port-game
 port/linux/game/halo2/appearance_sync.c                             modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
+port/linux/game/halo2/fsb_celt.c                                    modes/halo2       halo2-celt
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_aim.c                                      modes/halo2       halo2

@@ -1265,9 +1265,10 @@ boolean scene_pack_recipe_mcc_fallback(
 	{
 		char version[24];
 
-		/* (".celt": MCC's dialogue and music in the packs, made from its CELT
-		banks - packs built before without them are built again) */
-		snprintf(version, sizeof(version), "mcc%s.celt", scene_pack_custom_edition_builder_version());
+		/* (".celt2": MCC's dialogue and music in the packs, decoded from its
+		CELT banks - packs built before without them, silent where this build
+		had no decoder, are built again) */
+		snprintf(version, sizeof(version), "mcc%s.celt2", scene_pack_custom_edition_builder_version());
 		recipe->hash = fnv_bytes(recipe->hash, version, strlen(version) + 1);
 	}
 	return TRUE;

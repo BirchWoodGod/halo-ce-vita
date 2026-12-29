@@ -294,14 +294,9 @@ struct basic_online
 	boolean closed;
 	/* (it has a password: joined once the password line's opens its invite) */
 	boolean locked;
-	/* (its files' tag, "MCC" or "360", and when they are not this copy's,
-	the line saying so: browser.h's browser_files_differ) */
+	/* (its files' tag, "MCC" or "360": joined with this copy's own files,
+	whichever they are - the join's own check says when they can't be) */
 	char files[8];
-	char files_differ[BASIC_NOTE];
-	/* (or, with those files here too under their own pick, that pick, which
-	the join starts again in, and its line: browser.h's browser_files_switch) */
-	char files_pick[16];
-	char files_switch[48];
 };
 
 struct basic_map
@@ -812,12 +807,6 @@ static void online_fill(void)
 		row->closed = games[k].joins_locked;
 		row->locked = games[k].locked;
 		snprintf(row->files, sizeof(row->files), "%s", browser_files_tag(games[k].files) ? browser_files_tag(games[k].files) : "");
-		browser_files_differ(&games[k], TITLE_HALO3, row->files_differ, (int)sizeof(row->files_differ));
-		{
-			char const *pick = browser_files_switch(&games[k], TITLE_HALO3, row->files_switch, (int)sizeof(row->files_switch));
-
-			snprintf(row->files_pick, sizeof(row->files_pick), "%s", pick ? pick : "");
-		}
 		basic.online_count++;
 	}
 #else
@@ -927,16 +916,6 @@ static void online_join(short row, char const *invite)
 {
 	struct basic_online const *game = &basic.online[row];
 
-	/* (on the other set of Halo 3's files, which this copy has too: started
-	again in that set's pick, which joins it) */
-	if (game->files_pick[0])
-	{
-		platform_log("h3 menu: basic: joining the listed game \"%s\" with the %s pick", game->name, game->files_pick);
-		note(game->files_switch);
-		if (!halo2_mode_switch_to_files(game->files_pick, invite, 0))
-			note_stay("That game could not be joined.");
-		return;
-	}
 	/* (joined by its invite, as one picked in another title's list: the lobby opens once the join has begun) */
 	platform_log("h3 menu: basic: joining the listed game \"%s\"", game->name);
 	if (!halo2_mode_join_invite(invite, 0))
@@ -1670,11 +1649,6 @@ static void basic_accept(void)
 			note("That game takes no new players now.");
 			break;
 		}
-		if (basic.online[focus].files_differ[0])
-		{
-			note(basic.online[focus].files_differ);
-			break;
-		}
 		/* (a game with a password: its line asks for it) */
 		if (basic.online[focus].locked)
 		{
@@ -2175,7 +2149,7 @@ static void online_row(short k, char *text, long size, char *value, long value_s
 	if (game->bots > 0)
 		snprintf(value + strlen(value), (size_t)value_size - strlen(value), " +%d bot%s", (int)game->bots, game->bots == 1 ? "" : "s");
 	snprintf(value + strlen(value), (size_t)value_size - strlen(value), "%s",
-		game->closed ? "  CLOSED" : game->files_differ[0] ? "  OTHER FILES" : game->locked ? "  PASSWORD" : "");
+		game->closed ? "  CLOSED" : game->locked ? "  PASSWORD" : "");
 }
 
 /* ONLINE GAMES' line under its list for the focused game: why it can't be joined, or how it is */
@@ -2188,11 +2162,8 @@ static char const *online_line(short focus, char *line, long size)
 		return line;
 	if (game->closed)
 		snprintf(line, (size_t)size, "That game takes no new players now.");
-	else if (game->files_differ[0])
-		snprintf(line, (size_t)size, "%s", game->files_differ);
-	else
-		snprintf(line, (size_t)size, "%s%s%s", game->files_switch, game->files_switch[0] && game->locked ? " " : "",
-			game->locked ? "This game has a password." : "");
+	else if (game->locked)
+		snprintf(line, (size_t)size, "This game has a password.");
 	return line;
 }
 

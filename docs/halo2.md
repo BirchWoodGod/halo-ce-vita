@@ -26,8 +26,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    here, that one plays. `--mode halo2` or `launcher.mode = "halo2"` plays
    the row; `--mode halo2_mcc` or `--mode halo2_xbox` plays that set for
    the run. An older `launcher.mode` naming one of those moves into
-   `halo2.menus`. A listed game on your other set joins by playing that
-   set.
+   `halo2.menus`. A listed game on your other set joins with your own
+   files: on the twelve Xbox maps, Xbox and MCC players play together.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
    and map select and its pregame lobby, and its pause menu in a game - all
@@ -40,7 +40,9 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    your own `bloodgulch.map` once a run, in memory too: the Xbox map in
    `maps` if you have it, else Halo Custom Edition's in `maps_ce`, else
    MCC's own Halo 1 map. From MCC's map, the sounds kept in its CELT banks
-   (dialogue and music) are silent.
+   (dialogue and music) are decoded with CELT 0.11.0 as they load
+   (port/third_party/celt); MCC's 4- and 6-channel music streams stay
+   silent.
 
 ## What works
 
@@ -80,8 +82,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
   crane, the hanging lights, the awnings) swing. Midship's platform floats
   in its phantom volume: struck, it dips and tilts, and comes back to where
   the level has it. The machine that runs the game moves them and tells its
-  clients where they are. A build without Jolt moves them with a small
-  particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
+  clients where they are; dedicated servers run Jolt too, as players' games
+  do. A build without Jolt moves them with a small particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
   the level placed it.
 - Split screen, with each player's own profile.
 - Multiplayer plays the Xbox's last title update's numbers (weapon spread,

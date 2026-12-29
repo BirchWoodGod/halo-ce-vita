@@ -709,6 +709,17 @@ struct h2v_vehicle
 	float gun2_rate, gun2_velocity, gun2_gravity, gun2_guided;
 	float gun2_range;           /* (a Halo 3 second barrel's projectile: its maximum range; 0 the stand-in's) */
 	long gun2_projectile;       /* (Halo 2's: its damage and effects, h2w_projectile_write) */
+	short gun2_input;           /* the input of the trigger that fires the second barrel, Halo 2's and Halo 3's trigger
+	                               @4: 0 the right trigger, 1 the left, 2 the melee button (the Banshee's bomb's); NONE none read */
+	boolean gun2_no_boost_fire; /* its weapon tag's "cannot fire while boosting" (Halo 2's and Halo 3's weap flag 19) */
+	/* (a Halo 3 second barrel's) its projectile's detonation damage, Halo 3's (h3_vehicles.c h3v_gun_read): its radii
+	(falloff, cutoff, core), damage (minimum, lower, upper), acceleration, flags (bit 0 "does not hurt owner"), side
+	effect and multipliers on a Spartan's shield and body; gun2_h3_damage_read FALSE: none, the kit rocket's own */
+	boolean gun2_h3_damage_read;
+	float gun2_h3_radius[3], gun2_h3_damage[3], gun2_h3_acceleration, gun2_h3_spartan[2];
+	unsigned long gun2_h3_flags;
+	short gun2_h3_side_effect;
+	char gun2_h3_damage_name[64];
 	boolean own_gun;            /* (a Halo 3 vehicle) a gun of its own though its kind has none: the stand-in's copied, as a
 	                               kind's gun is - the Banshee's and the Hornet's, for their second barrel's trigger */
 	float gun_damage[3];
@@ -948,6 +959,56 @@ H2_ALIGN static boolean h2v_gun_own(struct h2v_vehicle const *v)
 H2_ALIGN static boolean h2v_bomb_made(struct h2v_vehicle const *v)
 {
 	return v->gun2_rate > 0.0f && h2v_gun_own(v);
+}
+
+/* the input of the Halo 2 gun's trigger that fires its second barrel (weap
+0x2C8, 0x40 each: @4 the input - 0 the right trigger, 1 the left, 2 the melee
+button -, @8 the primary barrel, @0xA the secondary): the trigger whose
+primary barrel is the second, else one whose secondary barrel is. Halo 2
+fires a trigger from the button its input names (weapons.cpp's trigger update,
+the input @4 picking one of three presses, which unit_update_weapon_control
+sets from the right trigger's, the left trigger's and the B button's bits -
+Kirk's halo2-decompiled, unit_object_type.cpp, retail 0xc58f0). Logged with
+the gun's "cannot fire while boosting" flag (0x12C bit 19) and the bomb's
+damage's "does not hurt owner" (jpt! @0x14 bit 0) */
+H2_ALIGN static void h2v_gun2_input_read(struct h2_cache *cache, struct h2v_vehicle *v, long gun, unsigned long gun_address,
+	unsigned long projectile_address)
+{
+	long trigger_count, k, found = NONE;
+	unsigned long triggers;
+	long detonation = h2_cache_reference(cache, projectile_address + 0x100), impact = h2_cache_reference(cache, projectile_address + 0x148);
+	struct h2_cache_tag d;
+	unsigned long detonation_flags = 0, impact_flags = 0;
+
+	v->gun2_input = NONE;
+	v->gun2_no_boost_fire = (h2_cache_read32(cache, gun_address + 0x12C) & (1UL << 19)) != 0;
+	if (h2_cache_block(cache, gun_address + 0x2C8, 0x40, &trigger_count, &triggers) && trigger_count > 0)
+	{
+		for (k = 0; k < trigger_count && found == NONE; k++)
+		{
+			if ((short)h2w_read_short(cache, triggers + 0x40 * (unsigned long)k + 8) == 1)
+				found = k;
+		}
+		for (k = 0; k < trigger_count && found == NONE; k++)
+		{
+			if ((short)h2w_read_short(cache, triggers + 0x40 * (unsigned long)k + 0xA) == 1)
+				found = k;
+		}
+		if (found != NONE)
+			v->gun2_input = (short)h2w_read_short(cache, triggers + 0x40 * (unsigned long)found + 4);
+	}
+	if (detonation != NONE && h2_cache_tag_get(cache, detonation, &d))
+		detonation_flags = h2_cache_read32(cache, d.address + 0x14);
+	if (impact != NONE && h2_cache_tag_get(cache, impact, &d))
+		impact_flags = h2_cache_read32(cache, d.address + 0x14);
+	platform_log("h2 vehicles: %s: its second barrel's trigger %ld of %ld, input %d (%s); the gun %s fire while boosting; "
+		"its detonation's damage %s %s the owner, its impact's %s %s",
+		v->name, found, trigger_count, (int)v->gun2_input,
+		v->gun2_input == 0 ? "right trigger" : v->gun2_input == 1 ? "left trigger" : v->gun2_input == 2 ? "melee" : "none",
+		v->gun2_no_boost_fire ? "cannot" : "can",
+		detonation != NONE ? h2_cache_tag_name(cache, detonation) : "none", (detonation_flags & 1) ? "spares" : "hurts",
+		impact != NONE ? h2_cache_tag_name(cache, impact) : "none", (impact_flags & 1) ? "spares the owner" : "hurts the owner");
+	(void)gun;
 }
 
 H2_ALIGN static long h2v_tag_named(struct h2_cache *cache, unsigned long group, char const *name)
@@ -3068,6 +3129,9 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 	v->gun_detonation_tag = NONE;
 	v->gun2_impact_tag = NONE;
 	v->gun2_projectile = NONE;
+	v->gun2_input = NONE;
+	v->gun2_no_boost_fire = FALSE;
+	v->gun2_h3_damage_read = FALSE;
 	snprintf(v->name, sizeof(v->name), "%s", k->collection);
 	h2w_model_begin(&v->model);
 	v->model.levels = TRUE;
@@ -3468,6 +3532,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 					v->gun2_projectile = getenv("HALO_H2_BOMB_KIT_DAMAGE") ? NONE : projectile2;
 					platform_log("h2 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s", v->name,
 						v->gun2_rate, h2_cache_tag_name(cache, projectile2), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f);
+					h2v_gun2_input_read(cache, v, gun, t.address, p2.address);
 				}
 			}
 			/* (the Scorpion's machine gun, its stand-in's second trigger:
@@ -3516,7 +3581,8 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			}
 		}
 	}
-	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
+	/* (1 its second trigger on melee; 2 too where its gun cannot fire while boosting, h2_vehicle_gunner_triggers) */
+	v->physics.secondary_on_melee = v->gun2_rate > 0.0f && v->gun2_input == 2 ? 1 | (v->gun2_no_boost_fire ? 2 : 0) : 0;
 	if (getenv("HALO_H2_DEBUG"))
 		fprintf(stderr, "h2 vehicles: %s: model %ld (%ld nodes, %ld markers, %ld parts)%s gun %.1f..%.1f/s %.0f wu/s damage %.0f..%.0f radius %.1f\n",
 			v->name, v->model.model, v->model.node_count, v->model.marker_count, build->models[v->model.model].part_count,
@@ -3940,6 +4006,7 @@ H2_ALIGN static boolean h3v_turret_solid(struct h2v_vehicle const *v)
 }
 
 H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v);
+H2_ALIGN static boolean h3v_bomb_damage_write(struct region *r, unsigned long root, struct h2v_vehicle const *v);
 
 H2_ALIGN static long h2v_tags(struct h2v_vehicle const *v)
 {
@@ -6774,6 +6841,31 @@ Halo 2's is) */
 								h2w_projectile_read(build->cache, v->gun2_projectile, &p2);
 								snprintf(bomb_name, sizeof(bomb_name), "h2\\vehicles\\%s gun bomb", v->name);
 								h2w_projectile_write(build, r, instances, bomb, &p2, bomb_index + 1, bomb_index + 2 - H2W_SLOT_DETONATION_DAMAGE, bomb_name);
+							}
+							/* (Halo 3's: the kit rocket's explosion copied - its own, not the rocket
+							launcher's - with Halo 3's detonation damage on it, h3v_bomb_damage_write) */
+							else if (v->gun2_h3_damage_read)
+							{
+								long stand_in_effect = (short)read16(region_at(r, bomb + offsetof(struct projectile_definition, projectile.effect) + 12));
+								long stand_in_damage = h2w_effect_damage_part(r, instances, stand_in_effect);
+								long detonations = bomb_index + 2 - H2W_SLOT_DETONATION_DAMAGE;
+								unsigned long from = stand_in_damage >= 0 ? h2w_root(r, instances, stand_in_damage) : 0;
+
+								if (from && stand_in_effect >= 0)
+								{
+									unsigned long damage_root = h2w_tag_copy(r, from, sizeof(struct damage_effect_definition), 'jpt!');
+
+									if (!r->b.failed)
+									{
+										write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (detonations + H2W_SLOT_DETONATION_DAMAGE) + 20),
+											r->link + damage_root);
+										h3v_bomb_damage_write(r, damage_root, v);
+										h2w_effect_damage_copy(r, instances, stand_in_effect, detonations + H2W_SLOT_DETONATION_EFFECT,
+											tag_id(detonations + H2W_SLOT_DETONATION_DAMAGE));
+										region_reference(r, bomb + offsetof(struct projectile_definition, projectile.effect), 'effe',
+											tag_id(detonations + H2W_SLOT_DETONATION_EFFECT));
+									}
+								}
 							}
 							/* (its tags none was made for: empty) */
 							for (bomb_k = 1; bomb_k < H2V_BOMB_TAGS && !r->b.failed; bomb_k++)
