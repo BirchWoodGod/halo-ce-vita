@@ -447,6 +447,25 @@
       ]
     },
     {
+      "name": "Xenia (the Xbox 360's texture layout)",
+      "use": "Reading Xbox 360 textures in Halo 3 mode: the tiled layout's block offsets (port/linux/game/halo2/h3_x360.c, tiled_offset, after Xenia's GetTiledOffset2D) and the CTX1 normal maps' layout (port/linux/game/halo2/h3_level.c).",
+      "source": "https://github.com/xenia-project/xenia",
+      "copyright": [
+        "Copyright (c) 2015, Ben Vanik."
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/notices/xenia-LICENSE.txt"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/linux/game/halo2/h3_x360.c"
+      ]
+    },
+    {
       "name": "Chupathingy's Steam link code",
       "use": "The Steam content client and the Steam bridge, which Chupathingy offers under MIT so other projects can reuse them.",
       "source": "https://github.com/ChupathingyCE/chupathingyce (port/linux/src/steam_content and the Steam bridge)",
