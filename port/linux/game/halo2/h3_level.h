@@ -317,7 +317,8 @@ void h3_menu_characters_draw(void);
 
 /* the campaign tells the front end a mission is under way (its name as in levels\solo: "030_outskirts";
 the difficulty 0..3): kept with Halo 3's profile, the main menu then shows RESUME SOLO GAME, which
-starts that mission at that difficulty. Call it when a mission starts or a checkpoint is taken. */
+starts that mission at that difficulty. The menus call it when they start a mission, h3_campaign.c as each
+mission begins. */
 void h3_menu_campaign_saved(char const *mission, short difficulty);
 /* the front end's settings as the game takes them (h3_menu.c; the profile's file is read when first
 asked): whether subtitles are shown (SUBTITLES: automatic and enabled yes - this mode showed them
