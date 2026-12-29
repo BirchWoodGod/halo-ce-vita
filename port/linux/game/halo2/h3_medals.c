@@ -235,7 +235,6 @@ static struct
 extern unsigned long halo_map_generation;
 void platform_log(char const *format, ...);
 boolean h3_hud_messages_line(short local_player_index, wchar_t const *text, long entry);
-char const *h3_maps_directory_of(char const *name);
 
 /* ---------- private code */
 
@@ -468,7 +467,7 @@ static void h3m_load(void)
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || h3_level_direct_odst() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
-	cache = h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+	cache = h3_level_map_open(scenario + 3, why, sizeof(why));
 	if (!cache)
 	{
 		platform_log("h3 medals: %s: %s: Halo CE's lines", scenario + 3, why);

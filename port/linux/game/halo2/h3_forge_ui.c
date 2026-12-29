@@ -572,7 +572,7 @@ static void cache_lines_read(char const *name)
 	if (getenv("HALO_H3_MCC_PICKUP_LINES") && !atoi(getenv("HALO_H3_MCC_PICKUP_LINES")))
 		return;
 	why[0] = 0;
-	if (!(cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why))))
+	if (!(cache = h3_level_map_open(name, why, sizeof(why))))
 	{
 		platform_log("h3 forge ui: %s: %s: no strings", name, why);
 		return;
@@ -1392,7 +1392,7 @@ static void h3fu_load(void)
 	slash = strrchr(scenario, '\\');
 	snprintf(name, sizeof(name), "%s", scenario + 3);
 	why[0] = 0;
-	cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+	cache = h3_level_map_open(name, why, sizeof(why));
 	if (!cache)
 	{
 		platform_log("h3 forge ui: %s: %s: the port's Forge menu", name, why);

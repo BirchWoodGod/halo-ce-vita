@@ -78,6 +78,12 @@ before). Looked at only with HALO_H3_LEVELS on */
 /* the folder Halo 3's map `name` is in: H3_MAPS_FOLDER if it is there, else
 the maps folder */
 char const *h3_maps_directory_of(char const *name);
+/* the level's map `name` opened again (h3_cache.h), by the name its scenario
+or file's stem gives (h3\<name>): an MCC Workshop level's own map, in its
+item's folder, when name is the level made from it; else
+h3_cache_open(h3_maps_directory_of(name), name). NULL and why if not */
+struct h3_cache;
+struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size);
 
 /* (cache_files.c, a direct Halo 3 level made) the tag cache room it came to,
 kept in memory (no file): the next prepare of that level writes it at the
