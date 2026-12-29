@@ -30,3 +30,12 @@ update's list, `0.9.3-beta.1 (build 20)`. The version the network and Delta read
   CAMPAIGN row greyed with them; the hidden maps are not in its map list. YOUR GAMES lists a closed level that is on
   the card with its words, and counts it apart ("1 for a later update").
 - A `--vita-test-runs` build's unattended runs (`HALO_SETUP_ONLY_OWN=1`) start whatever their script names.
+
+## The engine's version (HALO_VERSION)
+
+The version the network and Delta read, and the main menus show in their corner, is the engine's
+(`chupathingyce/tools/version.py`: `HALO_VERSION` from the environment at configure time, else `<VERSION>-dev`). It is
+not the Vita's product version. Rule for a release: on an engine synced to a desktop Chupathingy release (or its main),
+configure with `HALO_VERSION` set to exactly the string that desktop build reports for it (the release's tag, else
+main's tip), so the Vita meets the PCs it plays with as the same engine; on an older engine leave it unset
+(`<VERSION>-dev`). A rebuild of the same release (the key swap) gives the same `HALO_VERSION`.
