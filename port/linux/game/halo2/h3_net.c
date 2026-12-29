@@ -1282,13 +1282,13 @@ boolean h3_net_change_team(void)
 {
 	struct network_game *game = lobby_game();
 
-	struct h3_net_player players[16];
+	struct h3_net_player players[H3_NET_LOBBY_MOST];
 	long count, k;
 
 	if (!game || !game->variant.universal_variant.teams)
 		return FALSE;
 	/* (this machine's player to the team it is not on: NONE would be "the other team from the host's") */
-	count = h3_net_players(players, 16);
+	count = h3_net_players(players, NUMBEROF(players));
 	for (k = 0; k < count; k++)
 	{
 		if (players[k].local && !players[k].bot)
@@ -1761,8 +1761,8 @@ void h3_net_update(void)
 		}
 	}
 	{
-		struct h3_net_player players[16];
-		long count = h3_net_players(players, 16), k, said = count;
+		struct h3_net_player players[H3_NET_LOBBY_MOST];
+		long count = h3_net_players(players, NUMBEROF(players)), k, said = count;
 
 		/* (said again as the roster or a player's team changes: LB/RB seen in the log) */
 		for (k = 0; k < count; k++)
