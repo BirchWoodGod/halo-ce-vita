@@ -649,6 +649,19 @@ static short map_of_file(char const *name)
 	return NONE;
 }
 
+/* (a co-op game's) whether a campaign level's map is in this machine's Halo 3 files */
+static boolean basic_campaign_map_here(char const *file)
+{
+	char path[160];
+	FILE *map;
+
+	snprintf(path, sizeof(path), H3_MAPS_FOLDER "%s.map", file);
+	map = fopen(path, "rb");
+	if (map)
+		fclose(map);
+	return map != NULL;
+}
+
 /* ---------- public code: a map's name and picture for this engine's lobby (browser_screen.c)
 
 After a game started outside Halo 3's front end (a split screen game this engine's lobby made) the lobby's card
@@ -1459,7 +1472,7 @@ static void basic_accept(void)
 			note(basic.listed[focus].open ? "That game is another version's." : "That game is closed.");
 			break;
 		}
-		if (map_of_file(basic.listed[focus].map) == NONE)
+		if (map_of_file(basic.listed[focus].map) == NONE && !(basic.listed[focus].coop && basic_campaign_map_here(basic.listed[focus].map)))
 		{
 			note("That game's map isn't in your Halo 3 files.");
 			break;
@@ -2146,7 +2159,8 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 	struct h3_net_listed const *game = &basic.listed[k];
 	short map = map_of_file(game->map);
 
-	snprintf(text, (size_t)size, "%s  -  %s", game->leader[0] ? game->leader : "Player", map != NONE ? basic.maps[map].title : game->map);
+	snprintf(text, (size_t)size, "%s  -  %s%s", game->leader[0] ? game->leader : "Player", map != NONE ? basic.maps[map].title : game->map,
+		game->coop ? " (CO-OP)" : "");
 	/* (Halo 3's games hold 16 players: this engine advertises its own most) */
 	snprintf(value, (size_t)value_size, "%d/%d%s", (int)game->players, (int)(game->maximum > 16 ? 16 : game->maximum),
 		game->playing ? "  IN GAME" : "");

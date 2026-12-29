@@ -58,7 +58,8 @@ struct h3_net_listed
 {
 	char leader[H3_NET_NAME];    /* the host's game name - its party leader */
 	char map[48];
-	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb) */
+	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb; 0 co-op) */
+	boolean coop;                /* a co-op game of a campaign level (its lobby: CAMPAIGN's, h3_coop.c): no game engine */
 	short players, maximum;
 	boolean open, playing, compatible;
 	/* (the game itself: its host's session key id and address, as advertised - two hosts may have one name) */
