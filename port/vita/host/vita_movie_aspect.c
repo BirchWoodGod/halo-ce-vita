@@ -222,9 +222,9 @@ float vita_movie_choose_aspect(float file_aspect, const char **source, unsigned 
 {
 	float pixels = width && height ? (float)width / (float)height : 0.0f;
 
-	/* (issue #8: a 960x544 copy flagged 16:9, setdar=16/9, has a track header
-	of 967x544 - 1.778, within 1% of its pixels' 1.765 - and was then shown
-	at the player's aspect ratio, 4:3 on the Vita. The track header is the
+	/* (a 960x544 copy flagged 16:9, setdar=16/9, has a track header of
+	967x544 - 1.778, within 1% of its pixels' 1.765 - and must not then be
+	shown at the player's aspect ratio, 4:3 on the Vita. The track header is the
 	file's own word on its shape: the player's is used only without it) */
 	if (strcmp(*source, "its size") || !pixels)
 		return file_aspect;

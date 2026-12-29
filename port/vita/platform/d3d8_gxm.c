@@ -10956,17 +10956,17 @@ void WINAPI D3DDevice_SetVertexDataColor(INT reg, D3DCOLOR color)
 
 /* ---------- the movies
 
-bink_vita.c (and the harness's bink_null.c, HALO_TEST_MOVIE) write each
-movie frame into memory of the renderer's own that the GPU reads as it is
+bink_vita.c writes each movie
+frame into memory of the renderer's own that the GPU reads as it is
 (vita_gxm.c vgxm_movie_memory: user RAM mapped uncached, or CDRAM), a ring
 of up to four frames so that the CPU writes one the GPU is not reading
 (the GPU runs up to two frames behind the worker, a frame behind the
 game). The game's quad over its movie texture is not drawn (record_draw,
-halo_d3d_movie_game_texture): the frame is drawn at the present, over the picture, at
-the display's resolution, by the renderer's built-in blit programs - no
+halo_d3d_movie_game_texture): the frame is drawn at the present, over the
+picture, at the display's resolution, by the renderer's built-in blit programs - no
 program of the game's combiners, which a Vita without the shader compiler
-could not make (the movie's fragment program, e038da4e6676a9c4, was not in
-shaders.pak: black with the sound playing, 1.1.0 to 1.1.1-insider.11). */
+could not make (without the movie's fragment program, e038da4e6676a9c4, in
+shaders.pak, the game's quad is black with the sound playing). */
 #define MOVIE_BUFFERS 4
 
 static struct

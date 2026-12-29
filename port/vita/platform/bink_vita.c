@@ -31,8 +31,8 @@ goes and what draws it:
           drawn by the game's own quad, where and at the size the game
           puts it - whose fragment program
           (e038da4e6676a9c4) must be in shaders.pak or compiled on the
-          device: on a Vita without the shader compiler it was not, and the
-          movies were black with their sound playing (1.1.0 on).
+          device: on a Vita without the shader compiler and without it in
+          shaders.pak, the movies are black with their sound playing.
 The first two fall back to legacy when the renderer has no memory for them.
 HALO_NO_MOVIES=1 skips every movie.
 halo.log says which path a movie took, where its frames are and of what

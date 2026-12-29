@@ -3,7 +3,7 @@
 # MP4s made with ffmpeg: square pixels 4:3 and 16:9, 640x480 flagged 16:9
 # (ffmpeg -aspect), the same with the moov box first (faststart), a
 # 16:9 flag set only on the H.264 stream's pixels (setsar), and 960x544
-# with setdar=16/9 (issue #8: a track header within 1% of the pixels', which
+# with setdar=16/9 (a track header within 1% of the pixels', which
 # must still win over a player that says 4:3); the picture sizes the files
 # give (640x360 decodes to 640x368 on the Vita: the padding rows are cut) and
 # what is kept of decoded frames; the decoder row pitch found in frames of

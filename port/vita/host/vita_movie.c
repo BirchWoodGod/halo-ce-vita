@@ -15,8 +15,8 @@ that is not a multiple of 64, where the hardware decoder may pad further
 (an 848x480 copy showed black on the Vita while 640 and 960 wide ones
 played) - by what the picture says (vita_movie_detect_pitch), and the rows
 the decoder adds to fill its last 16-pixel macroblock (640x360 decodes to
-640x368) are cut by the picture size the file gives. bink_playback.c scales
-the picture to fit the screen at its display shape.
+640x368) are cut by the picture size the file gives. bink_vita.c fits the
+picture to the screen at its display shape.
 */
 
 #include <psp2/audioout.h>
@@ -101,10 +101,10 @@ static unsigned long frame_room(const void *address)
 /* ---------- the player's memory */
 
 /* the player's own allocations (its state, the demuxer's buffers): the C
-heap's, else - the C heap full or too broken up, as on beta.2's main menu
-after a long session (Oct 8: newlib's 48 MB had ~6 MB left by the menus,
-and sceAvPlayerInit, which says nothing but NULL, failed for each attract
-movie) - whole pages of a memory block of their own, at most
+heap's, else - the C heap full or too broken up, as on the main menu
+after a long session (sceAvPlayerInit, which says nothing but NULL, then
+fails for each attract movie) - whole pages of a memory block of their
+own, at most
 MAXIMUM_OWN_BLOCKS of them at a time; the counts for the log */
 #define MAXIMUM_OWN_BLOCKS 64
 #define MAXIMUM_OWN_BLOCK_SIZE (32u << 20)
@@ -561,12 +561,12 @@ int vita_movie_open(const char *path, unsigned long *width, unsigned long *heigh
 	/* Held at its first frame until the game draws it (vita_movie_copy).
 	The player runs on its own clock and its sound thread plays at once,
 	while the picture waits for the game's next frame: the first frames of
-	the game's start can take seconds (1.1.1-insider.21's first frame after
-	the intro opened took 6 s on the owner's Vita, the saved game files'
-	mutex held while the game's 27 game types were written), and the
-	intro's sound ran on over a black screen until the picture caught up
-	(xal, insider.21). Without a first frame (a player that gave none in
-	2 s) it plays at once, as before */
+	the game's start can take seconds (6 s was measured on a Vita, the
+	saved game files' mutex held while the game's game types were
+	written), and the intro's sound would run on over a black screen
+	until the picture caught up.
+	Without a first frame (a player that gave none in 2 s) it plays at
+	once */
 	movie.opened_us = vita_host_time_us();
 	movie_memory.heap_playing = (long)mallinfo().uordblks;
 	if (movie.frame_valid && sceAvPlayerPause(movie.player) >= 0)
@@ -589,8 +589,8 @@ int vita_movie_open(const char *path, unsigned long *width, unsigned long *heigh
 	*width = movie.width;
 	*height = movie.height;
 	{
-		/* the shape it is shown at (issue #6: movies converted 16:9 for
-		another port, 640x480 pixels flagged 16:9, played 4:3): the file's
+		/* the shape it is shown at (movies converted 16:9 for another
+		port, 640x480 pixels flagged 16:9, must not play 4:3): the file's
 		display size, else (no track header) the player's own idea of it
 		when that differs from the pixels', else the pixels'.
 		HALO_MOVIE_ASPECT=<w:h or a number> forces one, e.g. 16:9 for a
@@ -652,7 +652,7 @@ int vita_movie_poll(void)
 	}
 	/* (port) no picture at all yet, seconds after the open: the player
 	plays its sound over a black screen (a file converted in a form it does
-	not show - three players after updating, Nov 2026); ended here, the
+	not show); ended here, the
 	game skips it as a missing one, and the log says why */
 	if (!movie.pictured && vita_host_time_us() - movie.opened_us > MOVIE_NO_PICTURE_US)
 	{
