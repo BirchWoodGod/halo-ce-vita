@@ -31,7 +31,7 @@ code.
   why; with no game left the playlist does nothing (as Off).
 - The order: each round of the list shuffled (the seed logged), no map
   twice in a row where the list has another.
-- The flow: at the scores the playlist waits MPBOTS_PLAYLIST_SCORES_SECONDS
+- The flow: at the scores the playlist waits MPBOTS_PLAYLIST_SCORES_MS
   and goes back to the lobby as the host's A does there
   (network_game_server_reset_to_pregame); in the lobby (lobby_screen.c's
   local state, its countdown held) the next game's map and game type are
@@ -221,7 +221,6 @@ static struct
 	short state;
 	unsigned long state_time;
 	/* the game set up in the lobby */
-	short next;
 	struct game_variant variant;
 	struct game_variant_options options;
 	char last_map[MPBOTS_PLAYLIST_MAP_NAME_CHARACTERS + 1];
@@ -603,7 +602,6 @@ static boolean mpbots_playlist_set_next(struct network_game_server *server)
 		player_ui_set_game_variant_options(&mpbots_playlist.options);
 		network_game_server_change_game_variant(server, &mpbots_playlist.variant);
 		snprintf(mpbots_playlist.last_map, sizeof(mpbots_playlist.last_map), "%s", game->map);
-		mpbots_playlist.next = (short)(game - mpbots_playlist.games);
 		platform_log("bots playlist: next game %ld: %s %s%s, %d min", mpbots_playlist.played + 1, game->map,
 			mpbots_playlist_gametypes[game->gametype].name, game->vehicles ? "+vehicles" : "",
 			MPBOTS_PLAYLIST_TIME_LIMIT);
@@ -649,7 +647,6 @@ void mpbots_playlist_update(void)
 				platform_log("bots playlist: split screen left after %ld games", mpbots_playlist.played);
 			mpbots_playlist.made = FALSE;
 			mpbots_playlist.stopped = FALSE;
-			mpbots_playlist.next = NONE;
 			mpbots_playlist.played = 0;
 			mpbots_playlist.last_map[0] = 0;
 			mpbots_playlist_set_state(_mpbots_playlist_state_idle);
