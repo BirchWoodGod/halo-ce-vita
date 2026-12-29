@@ -67,6 +67,11 @@ enum
 {
 	MAP_INDEX_BLOCK_SHA256,
 	MAP_INDEX_BLOCK_MAP_HASH,
+	/* kind "workshop": an MCC Steam Workshop item whose author asked that it
+	not be played outside MCC, by its Workshop id. Its "hash" is the id's
+	decimal digits, zeros before them to 64 (still 64 hex digits, so a build
+	that doesn't know the kind passes the entry over) */
+	MAP_INDEX_BLOCK_WORKSHOP,
 };
 
 /* a mirror's status */
@@ -162,6 +167,12 @@ is on a checked index's blacklist: 1 with its entry in block (NULL: not
 wanted), else 0 */
 int map_index_blacklisted(const char *document, size_t size, const unsigned char *sha256,
 	const unsigned char *map_hash, struct map_index_block *block);
+
+/* whether a Steam Workshop item (its id: 1 to 20 digits) is on a checked
+index's blacklist (kind "workshop"): 1 with its entry in block (NULL: not
+wanted), else 0 */
+int map_index_workshop_blacklisted(const char *document, size_t size, const char *workshop_id,
+	struct map_index_block *block);
 
 /* the mirror list, checked as map_index_check checks the index (over
 MAP_MIRRORS_CONTEXT) */

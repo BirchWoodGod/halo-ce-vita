@@ -572,7 +572,7 @@ static void cache_lines_read(char const *name)
 	if (getenv("HALO_H3_MCC_PICKUP_LINES") && !atoi(getenv("HALO_H3_MCC_PICKUP_LINES")))
 		return;
 	why[0] = 0;
-	if (!(cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why))))
+	if (!(cache = h3_level_map_open(name, why, sizeof(why))))
 	{
 		platform_log("h3 forge ui: %s: %s: no strings", name, why);
 		return;
@@ -1392,7 +1392,7 @@ static void h3fu_load(void)
 	slash = strrchr(scenario, '\\');
 	snprintf(name, sizeof(name), "%s", scenario + 3);
 	why[0] = 0;
-	cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+	cache = h3_level_map_open(name, why, sizeof(why));
 	if (!cache)
 	{
 		platform_log("h3 forge ui: %s: %s: the port's Forge menu", name, why);
@@ -1650,8 +1650,21 @@ static short text_font(short font, wchar_t const *text)
 
 	tries[0] = font;
 	tries[1] = 1;
+	/* (no font package - MCC's files -: this engine's font, but a text with a button's picture in our own one, which
+	draws the buttons from MCC's icon package: the engine's has no such characters) */
 	if (!h3_font_ready())
-		return NONE;
+	{
+		boolean button = FALSE;
+
+		for (k = 0; text[k]; k++)
+		{
+			if (text[k] != ' ' && text[k] != '\n' && !h3_font_has(H3_FONT_OURS, text[k]))
+				return NONE;
+			if (text[k] >= 0xE000 && text[k] < 0xF900)
+				button = TRUE;
+		}
+		return button ? H3_FONT_OURS : NONE;
+	}
 	for (t = 0; t < 2; t++)
 	{
 		for (k = 0; text[k]; k++)

@@ -461,6 +461,11 @@ unsigned long game_state_port_revert_count(
 void game_state_revert(
 	void)
 {
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
+	void determinism_campaign_revert(void);
+
+	determinism_campaign_revert();
+#endif
 	game_state_revert_count++;
 	if (!game_state_globals.saved_game_valid && !recover_saved_games_hack)
 	{
@@ -1350,6 +1355,13 @@ void game_state_try_and_load_from_persistent_storage(
 		game_state_call_after_load_procs();
 		game_state_save();
 	}
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	{
+		void determinism_campaign_loaded(boolean loaded);
+
+		determinism_campaign_loaded(image != NULL);
+	}
+#endif
 #else
 	/* port: a file never saved to (its stored checksum zero: the zeroes it
 	was made with) holds no saved game. Retail read all of it to find its

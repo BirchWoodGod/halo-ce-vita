@@ -478,7 +478,9 @@ def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
     assert "browser_host_listing(&status)" in net
     basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
     live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
-    assert "h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game)" in basic
+    # (HOST GAME with no network: a local lobby, BirchWood's host-offline)
+    assert ("h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : network ? H3_NET_SYSTEM_LINK : H3_NET_LOCAL, "
+            "&game)") in basic
     assert "h3_net_host(H3_NET_LISTED, &game)" in live
     for text in (basic, live):
         assert "h3_net_listing_line()" in text

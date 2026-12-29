@@ -164,9 +164,18 @@ static boolean h2_save_campaign_level(void)
 		h2_campaign_level_index(tag_get_name(global_scenario_index)) != NONE;
 }
 
+/* (game_state_xbox.c) the profile's save file in Halo 2 and Halo 3 modes:
+never Halo CE's savegame.bin, which a Halo 3 mission's SAVE AND QUIT
+(h3_pause.c) and a Halo 2 multiplayer level's header read used to write over
+or open. Halo 3's is savegame_h3.bin (ODST's savegame_odst.bin), written by
+SAVE AND QUIT and read back when the mission starts again; Halo 2's is
+savegame_h2.bin */
 char const *halo2_save_file_name(void)
 {
-	return h2_save_chosen == 2 || h2_save_campaign_level() ? "savegame_h2.bin" : "savegame.bin";
+	boolean halo3_mode_active(void);
+	boolean halo3odst_mode_active(void);
+
+	return halo3odst_mode_active() ? "savegame_odst.bin" : halo3_mode_active() ? "savegame_h3.bin" : "savegame_h2.bin";
 }
 
 int halo2_checkpoint_to_profile(int begin)
@@ -616,9 +625,13 @@ int test_input_main_menu_ready(void)
 2 map's, Halo 2's own name for it (halo2_mode.c's table), else its file's
 name; NULL for none */
 char const *halo2_mode_map_title(char const *file);
+boolean halo2_mode_custom_map_text(char const *map_name, char *name, long name_size, char *description, long description_size);
 char const *custom_edition_maps_level_title(char const *level_name)
 {
 	static char file[64];
+	/* (an MCC Workshop map's, <file>@<item id>: its item's own name, kept for the name asked again each frame) */
+	static char workshop_level[64], workshop_title[128];
+	static int workshop_named;
 	char const *name = level_name;
 	char const *separator;
 	size_t length;
@@ -627,6 +640,19 @@ char const *custom_edition_maps_level_title(char const *level_name)
 		return NULL;
 	if ((separator = strrchr(level_name, '\\')) != NULL)
 		name = separator + 1;
+	if (strchr(name, '@') && strlen(name) < sizeof(workshop_level))
+	{
+		if (strcmp(workshop_level, name))
+		{
+			char description[8];
+
+			snprintf(workshop_level, sizeof(workshop_level), "%s", name);
+			workshop_named = halo2_mode_custom_map_text(name, workshop_title, (long)sizeof(workshop_title), description,
+				(long)sizeof(description)) && workshop_title[0];
+		}
+		if (workshop_named)
+			return workshop_title;
+	}
 	length = strcspn(name, "@");
 	if (length >= sizeof(file))
 		length = sizeof(file) - 1;

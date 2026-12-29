@@ -121,6 +121,10 @@ units.c's unit_seat_boarding_target */
 facing angle's cosine in unused[4], this in unused[5]: units.c's
 unit_find_nearby_seat, h2_vehicles.c's h2v_seat_facing_write */
 #define UNIT_SEAT_FACING_MAGIC 0x46414345UL
+/* port: (a made Halo 3 level's vehicles) its unused2[2] this in the high half and its Halo 3 camera's flags in the
+low half (bit 0: the pitch range in the world, not the vehicle's frame): player_control.c's look, through
+h3_spec_player.c's h3_spec_player_look */
+#define UNIT_SEAT_H3_CAMERA_MAGIC 0x48330000UL
 /* port: (a made Halo 2 level's tank) a boarding seat on its hull, whose
 boarder beats on the hatch or drops a grenade in rather than throwing the
 rider out (the Wraith's, the Scorpion's): its unused[0] this and the seat

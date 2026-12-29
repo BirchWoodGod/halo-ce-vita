@@ -2516,6 +2516,9 @@ void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
 {
+	void determinism_campaign_update(boolean menu_loaded);
+
+	determinism_campaign_update(main_menu_loaded);
 	if (!network_test.checked)
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)

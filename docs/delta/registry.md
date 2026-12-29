@@ -369,6 +369,47 @@ last. There is no MCC family: `mcc_maps` carries no map identity.
 | 3 | `halo_pc`: Halo PC retail |
 | 4 | `pack`: an Xbox map pack's map |
 
+## Project Ark map identity
+
+A Project Ark (Halo 2 and Halo 3) host's map identity in the game record
+([services.md](services.md#content-checks-for-project-ark)). Halo 1's
+record is not changed.
+
+The map version (32 bits):
+
+| Bits | What |
+| --- | --- |
+| 31 | a custom map: its whole identity follows its name (below) |
+| 28 to 30 | the files' kind: 1 the Xbox's (Halo 2), 2 MCC's, 3 the Xbox 360's (Halo 3) |
+| 12 to 27 | 16 bits of the map's digest (a custom map's: the first two bytes of its whole digest) |
+| 0 to 11 | 12 bits of shared.map's digest |
+
+0 is an older host's: checked for nothing on a stock map, refused on a
+custom one.
+
+A custom map's whole identity, in the record's map name, bytes 64 to 127
+(the name itself ends before byte 64). Numbers are little-endian:
+
+| Offset | Size | What |
+| --- | --- | --- |
+| 0 | 2 | "CM" |
+| 2 | 1 | layout: 1 |
+| 3 | 1 | title: 2 (Halo 2) or 3 (Halo 3) |
+| 4 | 8 | the package's Workshop item; 0 for a map with no package |
+| 12 | 6 | ModVersion: major, minor, patch, 2 bytes each; 0 with no package |
+| 18 | 2 | 0 |
+| 20 | 32 | SHA-256 of "MCC custom map 1", the file's size (8 bytes), every byte of the .map file and its package metadata digest (below) |
+| 52 | 12 | 0 |
+
+The package metadata digest is SHA-256 of "MCC package metadata 1", then
+the package's `ModInfo.json` and the map's own JSON (its `MultiplayerMaps`
+entry), sorted by path (lowercase, `/` separators), each as its path, a zero
+byte, its length (4 bytes) and its bytes. It is all zeros for a map with no
+package.
+
+A new layout takes the next number. A copy that doesn't know a layout
+treats it as no custom identity, and refuses the game.
+
 ## Host rules flags
 
 HOST_RULES's flags byte ([peer.md](peer.md#host-rules)): what a host lets

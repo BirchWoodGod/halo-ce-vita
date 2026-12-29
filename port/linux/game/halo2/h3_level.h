@@ -27,7 +27,9 @@ enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags and tables - everything of a made level
-	but the modules below, which have versions of their own) */
+	but the modules below, which have versions of their own). (29: a product's detail read over its footprint,
+	h3_footprint.inc; 30: a round's impact effects by Halo 3's material chain, the water's its crossing's; 33: the
+	PS Vita's make - its pixel pack, tag image and bind - with the make of 30) */
 	H3_LEVEL_MAKE_VERSION = 33,
 	/* A made level's modules (h3_level.c's "the made level's modules"): each one's key is the source map's, the
 	settings', its own version's and the keys of the modules it is made from, so a change to one maker is a new
@@ -86,6 +88,12 @@ before). Looked at only with HALO_H3_LEVELS on */
 /* the folder Halo 3's map `name` is in: H3_MAPS_FOLDER if it is there, else
 the maps folder */
 char const *h3_maps_directory_of(char const *name);
+/* the level's map `name` opened again (h3_cache.h), by the name its scenario
+or file's stem gives (h3\<name>): an MCC Workshop level's own map, in its
+item's folder, when name is the level made from it; else
+h3_cache_open(h3_maps_directory_of(name), name). NULL and why if not */
+struct h3_cache;
+struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size);
 
 /* (cache_files.c, a direct Halo 3 level made) the tag cache room it came to,
 kept in memory (no file): the next prepare of that level writes it at the
@@ -373,7 +381,8 @@ void h3_menu_characters_draw(void);
 
 /* the campaign tells the front end a mission is under way (its name as in levels\solo: "030_outskirts";
 the difficulty 0..3): kept with Halo 3's profile, the main menu then shows RESUME SOLO GAME, which
-starts that mission at that difficulty. Call it when a mission starts or a checkpoint is taken. */
+starts that mission at that difficulty. The menus call it when they start a mission, h3_campaign.c as each
+mission begins. */
 void h3_menu_campaign_saved(char const *mission, short difficulty);
 /* the front end's settings as the game takes them (h3_menu.c; the profile's file is read when first
 asked): whether subtitles are shown (SUBTITLES: automatic and enabled yes - this mode showed them

@@ -217,7 +217,10 @@ scaled by the level's difficulty table as Halo CE's campaign scales its
 actors (mpbots_skill_normal's note): how soon it reacts, how large its aim
 error is and how fast that settles, how fast it turns, how tight its shots
 must be before it fires, its bursts and pauses, grenades and blows, and its
-damage to players and how much players' damage hurts it.
+damage to players and how much players' damage hurts it. On a Halo 2 level
+the reactions, the aim and how long a target stays in mind are that level's
+own (halo2/h2_bots.c's h2_bots_skill), and no skill deals a player more than
+the game's damage or takes less.
 
 Squads (port, team games: mpbots_squads.c): two attackers or roamers to a
 squad, on one lane; in CTF an attacker ahead of its partner holds for it
@@ -234,9 +237,10 @@ alone, which no other machine sees: no message of the network protocol
 changes.
 
 Bots are never players of the statistics: a game with bots in it, or one
-they were in since its map loaded, is not recorded for Delta Stats
-(game_events.c: a recording under way when one joins is let go unsent) and
-no game list report is sent of it (game_engine.c).
+they were in since its map loaded, is recorded for Delta Stats with each
+bot's line marked "bot", which the site counts for no player, leaderboard or
+record, and a game of bots alone is not sent (game_events.c, event_log.c:
+game issue #4423); no game list report is sent of it (game_engine.c).
 
 The path searches - the part a bot's tick spends most of its time in - run
 on a helper thread of their own (on the cores the system gives it), on the
@@ -314,6 +318,19 @@ unsigned long long platform_microseconds(void);
 
 #ifdef HALO_HALO2
 #include "../../../../linux/game/halo2/h3_ai.h"
+#include "../../../../linux/game/halo2/h2_bots.h"
+/* (Oddball on a Halo 2 level: how near a fighting bot a loose ball is walked
+onto) */
+#define MPBOTS_FIGHT_BALL_REACH 4.0f
+/* (... and how near it the bot is about to touch it) */
+#define MPBOTS_BALL_TAKE_REACH 1.0f
+/* (CTF on a Halo 2 level: how far from its nav point the enemy flag lies,
+across and below, for the flag to be the goal) */
+#define MPBOTS_FLAG_UNDER_NAV_ACROSS 1.5f
+#define MPBOTS_FLAG_UNDER_NAV_HEIGHT 2.5f
+/* (... where its own dropped flag stays until it resets: how near it a bot
+goes to guard it) */
+#define MPBOTS_FLAG_GUARD_REACH 15.0f
 boolean halo3_mode_active(void);
 boolean ai_nav_guide(long start_surface_index, long goal_surface_index, real reach, long now, real_point3d *way_point,
 	long *way_surface_index, long *way_hop_index);
@@ -619,6 +636,17 @@ struct mpbots_skill_definition
 	real feet_chance;
 	real damage_to_players;
 	real vitality;
+#ifdef HALO_HALO2
+	/* a Halo 2 level's (h2_bots.c's h2_bots_skill; 0 elsewhere): how many
+	ticks old the sight of its target it aims by is, and how many ticks out of
+	sight make a target a new one, turned to and reacted to again */
+	short h2_sight_delay_ticks;
+	short h2_memory_ticks;
+	/* ... how long it takes to notice a target behind it, on top of its
+	reaction, and how many ticks of a target's motion it judges it by */
+	real h2_notice_seconds;
+	short h2_motion_ticks;
+#endif
 };
 
 /* port (players found Easy too tough): the skills scale as Halo CE's own difficulty scales its AI. Normal is the bots'
@@ -762,6 +790,32 @@ static void mpbots_skills_build(void)
 		definition->feet_chance = burst_error > 0.0f ? MIN(normal->feet_chance / burst_error, 1.0f) : 1.0f;
 		definition->damage_to_players = mpbots_difficulty_value(_mpbots_difficulty_enemy_damage, skill);
 		definition->vitality = vitality > 0.0f ? vitality : 1.0f;
+#ifdef HALO_HALO2
+		/* (a Halo 2 level: its own reactions, aim and memory - h2_bots.c) */
+		{
+			struct h2_bots_skill h2;
+
+			if (h2_bots_skill(skill, &h2))
+			{
+				definition->reaction_seconds = h2.reaction_seconds;
+				definition->aim_error_degrees = h2.aim_error_degrees;
+				definition->aim_settle_seconds = h2.aim_settle_seconds;
+				definition->tremble_scale = h2.tremble_scale;
+				definition->turn_degrees_per_tick = h2.turn_degrees_per_tick;
+				definition->fire_cone = h2.fire_cone;
+				definition->lead = h2.lead;
+				definition->head_chance = h2.head_chance;
+				/* (no more than the game's own damage: Easy keeps the difficulty
+				table's handicap, Heroic and Legendary lose its bonus) */
+				definition->damage_to_players = MIN(definition->damage_to_players, 1.0f);
+				definition->vitality = MIN(definition->vitality, 1.0f);
+				definition->h2_sight_delay_ticks = h2.sight_delay_ticks;
+				definition->h2_memory_ticks = h2.memory_ticks;
+				definition->h2_notice_seconds = h2.notice_seconds;
+				definition->h2_motion_ticks = h2.motion_ticks;
+			}
+		}
+#endif
 	}
 	mpbots_skills_built = TRUE;
 	platform_log("mpbots: skills from the level's difficulty table: %s",
@@ -868,6 +922,12 @@ struct mpbots_bot
 	/* the goal must be stood on (a flag stand, a flag to return): the last
 	bit walked straight */
 	boolean goal_exact;
+	/* King: the hill's nav point it was last shown, and the ground and
+	surface under it (NONE for none yet): where it stays while it is on the
+	hill */
+	real_point3d hill_nav_point;
+	real_point3d hill_point;
+	long hill_surface_index;
 	short roam_index;
 	/* the roaming place is towards an enemy (looked at again sooner) */
 	boolean hunting;
@@ -947,6 +1007,25 @@ struct mpbots_bot
 	the goal's surface (+ 1, 0 none) a search to the goal itself came back short of */
 	boolean path_guided;
 	long guide_surface;
+	/* a Halo 2 level (h2_bots.h): the tick it walked straight on with no
+	path's step under it, and the tick and the way its path last led it */
+	long h2_straight_tick;
+	long h2_escape_tick;
+	long h2_led_tick;
+	real h2_led_direction;
+	/* ... King: the tick it last held the hill (mpbots_king_stays) */
+	long h2_hill_tick;
+	/* ... the ticks from its target's first sight to its first shot, drawn
+	at that sight (h2_bots_reaction_ticks; 0 none) */
+	long h2_reaction_ticks;
+	/* ... a jump or drop it took as a shortcut (mpbots_jump_shortcut; the
+	hop's index and one, 0 for none), the walk it had to that goal before,
+	and the hops whose landing left it no nearer, not taken again a while */
+	long h2_hop_tried;
+	real h2_hop_tried_walk;
+	real_point3d h2_hop_tried_goal;
+	long h2_hop_no_gain[4];
+	long h2_hop_no_gain_tick[4];
 #endif
 	long climb_until_tick;
 	long climb_start_tick;
@@ -1336,6 +1415,22 @@ static struct
 		long retreats;
 		long cover_crouch_seconds;
 		long push_seconds;
+#ifdef HALO_HALO2
+		/* a Halo 2 level (h2_bots.h): ticks a bot off its path was kept from
+		walking off the level, jumps and drops that ended off it, and paths
+		whose smoothed step no biped walks */
+		long h2_footing_kept;
+		long h2_hops_fell;
+		long h2_steps_blocked;
+		/* ... King: ticks a bot holding the hill was kept within it */
+		long h2_hill_kept;
+		/* ... Juggernaut: ticks a shot or a blow was held for a player in its way */
+		long h2_shots_held;
+		/* ... ticks a fighting bot walked onto a loose ball or flag, and held
+		its fire at one (Oddball, CTF) */
+		long h2_loose_steps;
+		long h2_loose_holds;
+#endif
 		/* port: seconds of aim at the head, and at the feet */
 		long aim_spots[3];
 		/* port: the fights in numbers (mpbots_damage_dealt): ticks the bots
@@ -3003,6 +3098,11 @@ static long mpbots_paths_learn(real_point3d const *position, real_point3d const 
 			continue;
 		if (halo3_mode_active() && mpbots_paths.learned_count >= (long)NUMBEROF(mpbots_paths.learned) && h3_ai_nav_learn_full_stops())
 			break;
+		/* (a Halo 2 level's own pieces - its railings, panes and trims are
+		scenery here - are never learnt: one beside a walkway closed the
+		walkway, h2_bots.c) */
+		if (h2_bots_level_piece(iterator.index))
+			continue;
 #endif
 
 		/* (not what the bot or its goal stands on or in: a flag's stand, a
@@ -3635,6 +3735,9 @@ void mpbots_initialize_for_new_map(void)
 	csmemset(&mpbots_globals.play, 0, sizeof(mpbots_globals.play));
 	/* (the skills from this level's difficulty table) */
 	mpbots_skills_built = FALSE;
+#ifdef HALO_HALO2
+	h2_bots_new_map();
+#endif
 	mpbots_powerups.count = 0;
 	mpbots_powerups.found_tick = NONE;
 	mpbots_spawns.prepared = FALSE;
@@ -4437,6 +4540,31 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 	long region = ai_nav_region(search->start_surface_index);
 	real walk, best_through = REAL_MAX;
 
+#ifdef HALO_HALO2
+	/* (a Halo 2 level: the walk from where the last shortcut landed it measured
+	against the walk it had before - the straight line from a drop's landing
+	says nothing of the floors between, and a bot under its goal's floor
+	walked back up to the same drop and took it again) */
+	if (bot->h2_hop_tried && bot->hop_index == NONE && search->purpose == _mpbots_search_for_path &&
+		search->radius <= MPBOTS_PATH_RADIUS && mpbots_distance3d(&search->goal_point, &bot->goal_point) <= 0.5f)
+	{
+		if (mpbots_distance3d(&search->goal_point, &bot->h2_hop_tried_goal) < 2.0f &&
+			h2_bots_shortcut_no_gain(bot->h2_hop_tried_walk,
+				mpbots_search_walk(state, search->goal_surface_index, &search->goal_point)))
+		{
+			long slot, oldest = 0;
+
+			for (slot = 0; slot < (long)NUMBEROF(bot->h2_hop_no_gain); slot++)
+			{
+				if (bot->h2_hop_no_gain_tick[slot] < bot->h2_hop_no_gain_tick[oldest])
+					oldest = slot;
+			}
+			bot->h2_hop_no_gain[oldest] = bot->h2_hop_tried;
+			bot->h2_hop_no_gain_tick[oldest] = now;
+		}
+		bot->h2_hop_tried = 0;
+	}
+#endif
 	if (bot->jump_weighed_serial == bot->goal_serial || region == NONE || bot->hop_index != NONE ||
 		search->purpose != _mpbots_search_for_path || search->radius > MPBOTS_PATH_RADIUS ||
 		mpbots_distance3d(&search->goal_point, &bot->goal_point) > 0.5f ||
@@ -4456,6 +4584,22 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 
 		if (!ai_nav_hop_usable(hop_index, now) || ai_nav_region(hop->exit_surface_index) != region)
 			continue;
+#ifdef HALO_HALO2
+		{
+			long slot;
+
+			for (slot = 0; slot < (long)NUMBEROF(bot->h2_hop_no_gain); slot++)
+			{
+				if (bot->h2_hop_no_gain[slot] == hop_index + 1 && bot->h2_hop_no_gain_tick[slot] &&
+					h2_bots_shortcut_left(now - bot->h2_hop_no_gain_tick[slot]))
+				{
+					break;
+				}
+			}
+			if (slot < (long)NUMBEROF(bot->h2_hop_no_gain))
+				continue;
+		}
+#endif
 		entrance = mpbots_search_walk(state, hop->entrance_surface_index, &hop->entrance);
 		if (entrance < 0.0f)
 			continue;
@@ -4472,6 +4616,11 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 	bot->hop_serial = bot->goal_serial;
 	bot->hop_take_tick = 0;
 	bot->hop_jump_tick = 0;
+#ifdef HALO_HALO2
+	bot->h2_hop_tried = best + 1;
+	bot->h2_hop_tried_walk = walk;
+	bot->h2_hop_tried_goal = search->goal_point;
+#endif
 	mpbots_globals.play.jump_shortcuts++;
 	if (mpbots_tracing())
 		platform_log("mpbots: trace bot %ld takes hop %ld (kind %d) as a shortcut: %.0f against the walk %.0f",
@@ -4900,6 +5049,52 @@ static boolean mpbots_path_unsmoothed(struct path_state *state, real_point3d con
 	return TRUE;
 }
 
+#ifdef HALO_HALO2
+/* a Halo 2 level: a path of the search's own steps (each surface's entry
+point), each as far on as a biped walks to straight over the ground
+(h2_bots_walk_blocked), in place of one whose smoothing made a straight step
+of a way that turns between floors; four steps at most, a new search as
+they end. TRUE when made */
+static boolean mpbots_path_walked(struct path_state *state, long unit_index, real_point3d const *start, struct path_result *path)
+{
+	struct path_step raw_steps[64];
+	short raw_step_count, step = 0, count = 0;
+	boolean steps_finish_path;
+	real_point3d endpoint;
+	real_point3d const *from = start;
+	struct path_result result;
+
+	if (!mpbots_path_raw_steps(state, raw_steps, &raw_step_count, &steps_finish_path, &endpoint))
+		return FALSE;
+	csmemset(&result, 0, sizeof(result));
+	while (step < raw_step_count && count < (short)NUMBEROF(result.steps))
+	{
+		short next = step, ahead;
+
+		for (ahead = step + 1; ahead < raw_step_count && ahead <= step + 12; ahead++)
+		{
+			if (h2_bots_walk_blocked(unit_index, from, &raw_steps[ahead].point))
+				break;
+			next = ahead;
+		}
+		/* (not a first step it stands on already) */
+		if (count || next + 1 >= raw_step_count || mpbots_distance2d(&raw_steps[next].point, start) > MPBOTS_STEP_REACHED)
+			result.steps[count++] = raw_steps[next];
+		from = &raw_steps[next].point;
+		step = next + 1;
+	}
+	if (!count)
+		return FALSE;
+	result.valid = TRUE;
+	result.steps_finish_path = steps_finish_path && step >= raw_step_count;
+	result.step_count = (char)count;
+	result.endpoint.point = endpoint;
+	result.endpoint.surface_index = result.steps[count - 1].surface_index;
+	*path = result;
+	return TRUE;
+}
+#endif
+
 /* a search's answer made a path: the way to the goal (or as near as the
 search came), else through a teleporter when the goal is on ground the
 search does not walk to; when the path's obstacle avoidance finds no way,
@@ -5037,6 +5232,34 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 			{
 				mpbots_globals.search_unsmoothed++;
 			}
+#ifdef HALO_HALO2
+			/* (a Halo 2 level: a step a biped cannot walk straight - the
+			smoothing's line from one floor to another, which the bot walked
+			into the wall under its goal's floor and back, over and over:
+			the search's own steps instead, mpbots_path_walked) */
+			else if (path.valid && search->radius <= MPBOTS_PATH_RADIUS && !bot->via_teleporter)
+			{
+				real_point3d const *from = &search->start_point;
+				short step;
+
+				for (step = 0; step < (short)path.step_count; step++)
+				{
+					if (h2_bots_walk_blocked(search->unit_index, from, &path.steps[step].point))
+						break;
+					from = &path.steps[step].point;
+				}
+				if (step < (short)path.step_count)
+				{
+					struct path_result walked = path;
+
+					if (mpbots_path_walked(&search->state_memory, search->unit_index, &search->start_point, &walked))
+					{
+						path = walked;
+						mpbots_globals.play.h2_steps_blocked++;
+					}
+				}
+			}
+#endif
 			/* port: (to a teleporter's entrance, the shortcut: onto it at
 			the path's end, as onto the last way's; on it already, onto it) */
 			if (entrance && reached)
@@ -5159,14 +5382,20 @@ static boolean mpbots_line_of_sight(long unit_index, real_point3d const *eye, re
 	unsigned long long started = mpbots_profile.enabled > 0 ? mpbots_time_us() : 0;
 	boolean hit;
 	long vehicle_index = mpbots_unit_vehicle(unit_index);
+	unsigned long flags = _collision_test_for_line_of_sight_flags;
 
+#ifdef HALO_HALO2
+	/* (a Halo 2 level's two-sided surfaces stop a shot and the sight with
+	it, h2_bots.c) */
+	flags = h2_bots_sight_flags(flags);
+#endif
 	vector.i = point->x - eye->x;
 	vector.j = point->y - eye->y;
 	vector.k = point->z - eye->z;
 	/* port: riding, its own vehicle (a Warthog's gun before its gunner's
 	eyes) and the riders in it are no wall: the ray ignores the vehicle, and
 	with it everything riding it (object_test_vector) */
-	hit = collision_test_vector(_collision_test_for_line_of_sight_flags, eye, &vector,
+	hit = collision_test_vector(flags, eye, &vector,
 		vehicle_index != NONE ? vehicle_index : unit_index, &collision);
 	if (started)
 	{
@@ -5191,6 +5420,17 @@ static boolean mpbots_is_enemy(struct player_datum *player, struct player_datum 
 		return FALSE;
 	if (game_engine_has_teams() && player->team_index == other->team_index)
 		return FALSE;
+#ifdef HALO_HALO2
+	/* (Juggernaut on a Halo 2 level: only the juggernaut is anyone's enemy,
+	and everyone is his; a kill between the others is a betrayal -
+	h2_rules.c, the same rule the game's allegiance test asks) */
+	{
+		extern boolean h2_rules_juggernaut_allies(short team_a, short team_b);
+
+		if (h2_rules_juggernaut_allies(player->team_index, other->team_index))
+			return FALSE;
+	}
+#endif
 	return TRUE;
 }
 
@@ -5433,6 +5673,20 @@ stand - the flags change bases (ctf_engine_initialize_for_new_map's flag
 slots), so a team takes the flag lying at its own base and runs it to the
 other's (the bots took it and stood on the stand they took it from, issue
 #40). FALSE for none */
+/* Halo 2's Assault (a CTF variant: h2_assault.c) is the running game: its
+bomb is a flag among the weapons, but it goes to the other team's plate, not
+home, and its goals are the game type's own (assault_bot_goals) */
+static boolean mpbots_assault_game(void)
+{
+#ifdef HALO_HALO2
+	extern boolean assault_active(void);
+
+	return assault_active();
+#else
+	return FALSE;
+#endif
+}
+
 static boolean mpbots_ctf_stand(long team_index, real_point3d *position)
 {
 	struct scenario *scenario = global_scenario_get();
@@ -5553,7 +5807,7 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 	long chase_index = NONE, escort_index = NONE;
 	long flag_index, flag_position = 0;
 
-	if (game_engine_get_variant()->game_engine_index != game_engine_ctf ||
+	if (game_engine_get_variant()->game_engine_index != game_engine_ctf || mpbots_assault_game() ||
 		!mpbots_ctf_stand(player->team_index, &stand))
 	{
 		return FALSE;
@@ -5619,6 +5873,21 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 		{
 			continue;
 		}
+#ifdef HALO_HALO2
+		/* (a Halo 2 level's stock CTF: the team's touch does not send its
+		dropped flag home, its reset time does; bots stood on it from across
+		the map. Guarded by those near, not stood on) */
+		if (h2_bots_ctf_flag_stays())
+		{
+			if (mpbots_distance3d(&flag->object.position, position) > MPBOTS_FLAG_GUARD_REACH)
+				continue;
+			surface_index = mpbots_surface_below(&flag->object.position, &ground);
+			if (surface_index == NONE)
+				continue;
+			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
+			return TRUE;
+		}
+#endif
 		surface_index = mpbots_surface_below(&flag->object.position, &ground);
 		if (surface_index == NONE)
 			continue;
@@ -5653,6 +5922,35 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 	}
 	return FALSE;
 }
+
+#ifdef HALO_HALO2
+/* (a Halo 2 level) whether a ball or flag the bot takes by touch lies loose
+within `across` of `point` and `height` above or below it, *where (if
+given) where: Oddball's ball; CTF's enemy flag, or its own lying away
+from home (its touch sends it back) */
+static boolean mpbots_takes_flag_at(struct mpbots_bot const *bot, real_point3d const *point, real across, real height,
+	real_point3d *where)
+{
+	long engine = game_engine_get_variant()->game_engine_index;
+	struct player_datum *player = player_get(bot->player_index);
+	real_point3d flag, stand;
+	short team_index;
+
+	if ((engine != game_engine_oddball && engine != game_engine_ctf) || mpbots_assault_game() ||
+		!h2_bots_loose_flag(point, across, height, &team_index, &flag))
+	{
+		return FALSE;
+	}
+	if (engine == game_engine_ctf && team_index == player->team_index &&
+		(h2_bots_ctf_flag_stays() || !mpbots_ctf_stand(team_index, &stand) || mpbots_distance3d(&flag, &stand) < 1.5f))
+	{
+		return FALSE;
+	}
+	if (where)
+		*where = flag;
+	return TRUE;
+}
+#endif
 
 /* port: vehicles' seats and the bots going for them */
 
@@ -6297,6 +6595,45 @@ static boolean mpbots_spawn_goal(struct mpbots_bot *bot, struct unit_datum *unit
 
 /* where the bot goes: the game's nav points for it, the enemy last seen, or
 about the map (port: or a vehicle it goes for, or a powerup) */
+/* King on a Halo 2 level: a bot on the hill (the game shows it the hill's nav
+point only while it is off it) stays there, on the ground under the nav point
+it was last shown, and fights from it; it left for the map's weapons or after
+an enemy within a second or two of stepping on, and nobody held a hill. TRUE
+when set */
+static boolean mpbots_king_stays(struct mpbots_bot *bot, long player_index)
+{
+#ifdef HALO_HALO2
+	extern boolean h2_rules_level(void);
+	extern boolean territories_active(void);
+	real_point3d goals[4];
+	long now_tick = game_time_get();
+
+	if (game_engine_get_variant()->game_engine_index != game_engine_king || !h2_rules_level() || territories_active())
+		return FALSE;
+	if (game_engine_port_player_goals(player_index, goals, NUMBEROF(goals)) > 0)
+	{
+		/* (off the hill: where it is, kept; the ground under it looked for
+		when the nav point has moved) */
+		if (bot->hill_surface_index == NONE || mpbots_distance3d(&bot->hill_nav_point, &goals[0]) > 0.05f)
+		{
+			bot->hill_nav_point = goals[0];
+			bot->hill_surface_index = mpbots_surface_below(&goals[0], &bot->hill_point);
+		}
+		return FALSE;
+	}
+	if (bot->hill_surface_index == NONE)
+		return FALSE;
+	mpbots_set_goal(bot, _mpbots_goal_objective, &bot->hill_point, bot->hill_surface_index);
+	bot->goal_exact = TRUE;
+	bot->h2_hill_tick = now_tick;
+	return TRUE;
+#else
+	(void)bot;
+	(void)player_index;
+	return FALSE;
+#endif
+}
+
 static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_point3d const *position, boolean fighting)
 {
 	real_point3d goals[8];
@@ -6311,6 +6648,10 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 		return;
 	/* port: a health pack when hurt, an overshield or camouflage near: before
 	the game's goals, but for the flag or the ball it carries */
+	/* (King on a Halo 2 level: the hill it holds first - an overshield near
+	took it off the hill; FALSE at once in any other game) */
+	if (mpbots_king_stays(bot, player_index))
+		return;
 	if (!bot->held_objective && mpbots_powerup_goal(bot, unit_get(player_get(player_index)->unit_index), position, fighting))
 		return;
 	/* port: the map's item spawns: a power weapon, an overshield, camouflage
@@ -6377,6 +6718,27 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
 			return;
 		}
+#ifdef HALO_HALO2
+		/* (CTF on a Halo 2 level: the enemy flag lying loose under the nav
+		point is the goal itself, stood on, and its ground the floor under
+		the flag: the first floor under the nav point, which floats over the
+		flag, can be a ledge over it - Beaver Creek's stands lie under a
+		walkway's slab a unit up, and bots stood on the slab over the flag
+		for minutes) */
+		if (game_engine_get_variant()->game_engine_index == game_engine_ctf && !bot->held_objective &&
+			mpbots_takes_flag_at(bot, &goals[nearest], MPBOTS_FLAG_UNDER_NAV_ACROSS, MPBOTS_FLAG_UNDER_NAV_HEIGHT, &ground))
+		{
+			real_point3d flag = ground;
+
+			surface_index = mpbots_surface_below(&flag, &ground);
+			if (surface_index != NONE)
+			{
+				mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
+				bot->goal_exact = TRUE;
+				return;
+			}
+		}
+#endif
 		/* (a nav point floats above its place) */
 		surface_index = mpbots_surface_below(&goals[nearest], &ground);
 		if (surface_index != NONE)
@@ -6384,7 +6746,22 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
 			/* (a hill is to be stood in, not beside: Chiron TL34's is a
 			metre across, and a bot a metre from its middle held nothing) */
-			bot->goal_exact = game_engine_get_variant()->game_engine_index == game_engine_king;
+			bot->goal_exact = game_engine_get_variant()->game_engine_index == game_engine_king ||
+				(bot->held_objective && mpbots_assault_game());
+#ifdef HALO_HALO2
+			/* (a Halo 2 level's ball lying loose is taken by touch, closer
+			than a bot stops short of its goal: on Lockout bots stood 0.9
+			units from one for ten seconds. Walked onto, as a hill is) */
+			{
+				short ball_team_index;
+
+				if (game_engine_get_variant()->game_engine_index == game_engine_oddball && !bot->held_objective &&
+					h2_bots_loose_flag(&goals[nearest], 1.5f, 1.5f, &ball_team_index, NULL))
+				{
+					bot->goal_exact = TRUE;
+				}
+			}
+#endif
 			return;
 		}
 	}
@@ -6498,6 +6875,21 @@ static void mpbots_hop_end(struct mpbots_bot *bot, long hop_index, long unit_ind
 		ai_nav_region(surface_index) == ai_nav_region(hop->exit_surface_index) &&
 		ai_nav_region(hop->entrance_surface_index) != ai_nav_region(hop->exit_surface_index)));
 
+#ifdef HALO_HALO2
+	/* (a Halo 2 level: a jump or drop that ended far under its landing - off
+	the level - is worth four that went well, and with none to its name is
+	not gone for again: one beside Lockout's flag dropped three carriers in
+	a match, having gone well once) */
+	if (hop && !taken && h2_bots_hop_fell(&ground, &hop->exit))
+	{
+		struct ai_nav_hop *fell = ai_nav_hop_get(hop_index);
+
+		fell->successes = fell->successes >= 4 ? fell->successes - 4 : 0;
+		if (!fell->successes && fell->failures < 2)
+			fell->failures = 2;
+		mpbots_globals.play.h2_hops_fell++;
+	}
+#endif
 	ai_nav_hop_result(hop_index, taken, now);
 	if (mpbots_tracing() && hop)
 		platform_log("mpbots: trace bot %ld hop %ld (kind %d) %s at (%.1f %.1f %.1f), landing (%.1f %.1f %.1f)",
@@ -6582,6 +6974,9 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 	if (now < bot->escape_until_tick)
 	{
 		*direction = bot->escape_direction;
+#ifdef HALO_HALO2
+		bot->h2_escape_tick = now;
+#endif
 		return TRUE;
 	}
 	/* port: taking a hop (ai_nav.c) */
@@ -6602,6 +6997,9 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 		if (now < bot->climb_until_tick && distance > 1.0f)
 		{
 			*direction = (real)atan2(bot->goal_point.y - position->y, bot->goal_point.x - position->x);
+#ifdef HALO_HALO2
+			bot->h2_straight_tick = now;
+#endif
 			return TRUE;
 		}
 		bot->climb_until_tick = 0;
@@ -6730,6 +7128,9 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 				bot->climb_until_tick = now + TICKS_PER_SECOND * 3;
 				bot->climb_best_distance = mpbots_distance3d(&bot->goal_point, position);
 				*direction = (real)atan2(bot->goal_point.y - position->y, bot->goal_point.x - position->x);
+#ifdef HALO_HALO2
+				bot->h2_straight_tick = now;
+#endif
 				return TRUE;
 			}
 			/* (the whole way walked: there, or at the teleporter) */
@@ -6834,6 +7235,9 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 	if (mpbots_distance2d(&bot->goal_point, position) < 1.0f)
 		return FALSE;
 	*direction = (real)atan2(bot->goal_point.y - position->y, bot->goal_point.x - position->x);
+#ifdef HALO_HALO2
+	bot->h2_straight_tick = now;
+#endif
 	return TRUE;
 }
 
@@ -6852,6 +7256,7 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 	bot->target_player_index = NONE;
 	bot->target_last_surface_index = NONE;
 	bot->goal_surface_index = NONE;
+	bot->hill_surface_index = NONE;
 	bot->goal_serial = serial + 1;
 	bot->random = 0x2545F491UL * (unsigned long)(bot_index + 1) ^ (unsigned long)network_game_get_random_seed();
 	/* port: (debug) HALO_MPBOT_SEED=<n>: the bots' numbers otherwise, for runs
@@ -6927,11 +7332,35 @@ static void mpbots_bot_look(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			long surface_index;
 
 			/* (a new target: the aim's error as it first turns to it) */
-			if (target != bot->target_player_index || tick->now - bot->target_seen_tick > TICKS_PER_SECOND * 2)
+			long forgotten_ticks = TICKS_PER_SECOND * 2;
+
+#ifdef HALO_HALO2
+			/* (a Halo 2 level: sooner out of mind, h2_bots.c) */
+			if (tick->skill->h2_memory_ticks > 0)
+				forgotten_ticks = tick->skill->h2_memory_ticks;
+#endif
+			if (target != bot->target_player_index || tick->now - bot->target_seen_tick > forgotten_ticks)
 			{
 				real error = tick->skill->aim_error_degrees * MPBOTS_DEGREES;
 
 				bot->target_first_seen_tick = tick->now;
+#ifdef HALO_HALO2
+				/* (a Halo 2 level: a reaction of its own each time, longer for a
+				target outside its view, h2_bots.c) */
+				bot->h2_reaction_ticks = 0;
+				if (tick->skill->h2_memory_ticks > 0)
+				{
+					real_point3d const *eye = mpbots_tick_eye(tick);
+					real bearing = mpbots_angle_difference((real)atan2(target_object->object.position.y - eye->y,
+						target_object->object.position.x - eye->x), bot->yaw);
+
+					bot->h2_reaction_ticks = h2_bots_reaction_ticks(tick->skill->reaction_seconds, tick->skill->h2_notice_seconds,
+						bearing, mpbots_random_real(bot));
+				}
+				/* (the one it was fighting, back in sight: half the reaction) */
+				if (tick->skill->h2_memory_ticks > 0 && target == bot->target_player_index)
+					bot->target_first_seen_tick -= (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND) / 2;
+#endif
 				bot->aim_error_yaw = mpbots_random_signed(bot) * error;
 				bot->aim_error_pitch = mpbots_random_signed(bot) * error * 0.6f;
 			}
@@ -7033,6 +7462,17 @@ static void mpbots_aim_spot(struct mpbots_bot *bot, struct mpbots_tick *tick, lo
 	}
 }
 
+/* the ticks from a target's first sight to a bot's first shot: its skill's
+reaction (a Halo 2 level: its own, drawn at that sight) */
+static long mpbots_reaction_ticks(struct mpbots_bot const *bot, struct mpbots_skill_definition const *skill)
+{
+#ifdef HALO_HALO2
+	if (skill->h2_memory_ticks > 0 && bot->h2_reaction_ticks > 0)
+		return bot->h2_reaction_ticks;
+#endif
+	return (long)(skill->reaction_seconds * TICKS_PER_SECOND);
+}
+
 /* fighting the target seen in the last half second: aim (turning at its
 speed, leading, an error that settles), fire, a grenade, a blow, strafing */
 static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
@@ -7041,7 +7481,7 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	struct player_datum *target_player = player_get(bot->target_player_index);
 	struct object_datum *target_object = object_get(target_player->unit_index);
 	real_point3d aim_point = target_object->object.bounding_sphere_center;
-	long reaction_ticks = (long)(skill->reaction_seconds * TICKS_PER_SECOND);
+	long reaction_ticks = mpbots_reaction_ticks(bot, skill);
 	long now = tick->now;
 	real desired_yaw, desired_pitch, dx, dy, dz, horizontal, turn, yaw_off, pitch_off, cone;
 	real settle = (real)exp(-1.0f / (skill->aim_settle_seconds * TICKS_PER_SECOND) * 1.1f);
@@ -7066,6 +7506,26 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			aim_point.z += target_object->object.translational_velocity.k * ticks * skill->lead;
 		}
 	}
+#ifdef HALO_HALO2
+	/* a Halo 2 level: it aims by the target as it saw it a moment ago - where
+	it was then and how it moved - and, the target out of sight, at where that
+	motion left it, not at the target behind the wall (h2_bots.c) */
+	if (skill->h2_sight_delay_ticks > 0)
+	{
+		real_vector3d place, motion;
+		real lead_ticks = 0.0f;
+
+		if (tick->weapon_index != NONE && skill->lead > 0.0f && mpbots_projectile_speed(tick->weapon_index) > 0.01f)
+			lead_ticks = MIN(tick->target_distance / mpbots_projectile_speed(tick->weapon_index), 30.0f) * skill->lead;
+		if (h2_bots_target_seen((long)(bot - mpbots_globals.bots), target_player->unit_index, now, now - bot->target_seen_tick <= 3,
+				skill->h2_sight_delay_ticks, skill->h2_motion_ticks, &place, &motion))
+		{
+			aim_point.x += place.i + motion.i * lead_ticks;
+			aim_point.y += place.j + motion.j * lead_ticks;
+			aim_point.z += place.k + motion.k * lead_ticks;
+		}
+	}
+#endif
 	dx = aim_point.x - tick->eye.x;
 	dy = aim_point.y - tick->eye.y;
 	dz = aim_point.z - tick->eye.z;
@@ -7114,12 +7574,51 @@ static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			tick->flags |= FLAG(_unit_control_weapon_primary_trigger_bit);
 		}
 	}
+#ifdef HALO_HALO2
+	/* (a Halo 2 level's flag or ball in hand: no trigger, which lets it go;
+	a carrier that saw an enemy dropped it within a second or two. The blow
+	close up is all it fights with, as a player's who keeps it) */
+	{
+		extern boolean h2_rules_level(void);
+
+		if (bot->held_objective && h2_rules_level())
+			tick->flags &= ~FLAG(_unit_control_weapon_primary_trigger_bit);
+	}
+	/* (Juggernaut on a Halo 2 level: no shot with a player who is not the
+	juggernaut in the line of fire, along where it faces - h2_bots.c) */
+	if (TEST_FLAG(tick->flags, _unit_control_weapon_primary_trigger_bit) && h2_bots_juggernaut_allies_game())
+	{
+		real_point3d facing_point = tick->eye;
+
+		facing_point.x += (real)(cos(bot->yaw) * cos(bot->pitch)) * tick->target_distance;
+		facing_point.y += (real)(sin(bot->yaw) * cos(bot->pitch)) * tick->target_distance;
+		facing_point.z += (real)sin(bot->pitch) * tick->target_distance;
+		if (h2_bots_juggernaut_hold_fire(tick->player->unit_index, target_player->unit_index, &tick->eye, &facing_point,
+				mpbots_weapon_precision(tick->weapon_index) == _mpbots_precision_heavy))
+		{
+			tick->flags &= ~FLAG(_unit_control_weapon_primary_trigger_bit);
+			mpbots_globals.play.h2_shots_held++;
+		}
+	}
+#endif
 	/* a blow close up */
 if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 	{
 		tick->flags |= FLAG(_unit_control_use_equipment_bit);
 		bot->melee_tick = now + (long)(TICKS_PER_SECOND * skill->melee_rest_seconds + 0.5f);
 	}
+#ifdef HALO_HALO2
+	/* (Juggernaut on a Halo 2 level: no blow with a player who is not the
+	juggernaut within its reach in front - a blow lands on whoever is nearest,
+	and in the crowd about the juggernaut that was one of the others; every
+	kill of an ally by a living bot was a blow, h2_bots.c) */
+	if (TEST_FLAG(tick->flags, _unit_control_use_equipment_bit) &&
+		h2_bots_juggernaut_hold_blow(tick->player->unit_index, target_player->unit_index, &tick->eye, bot->yaw))
+	{
+		tick->flags &= ~FLAG(_unit_control_use_equipment_bit);
+		mpbots_globals.play.h2_shots_held++;
+	}
+#endif
 	/* (port: grenades are mpbots_grenade_update's, by the fight's situation) */
 	/* strafing, to a side for a while; nearer or further to keep its
 	weapon's distance; a jump now and then. Port: as a player strafes - from
@@ -7200,6 +7699,23 @@ if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 			(real)cos(to_target) * forward + (real)cos(to_target + MPBOTS_PI * 0.5f) * side);
 		tick->moving = TRUE;
 		tick->throttle_scale = 1.0f;
+#ifdef HALO_HALO2
+		/* (Oddball on a Halo 2 level: a loose ball a few steps away on its
+		floor is walked onto in the fight, as a player takes it; bots
+		strafed beside one for seconds while they fought over it. CTF: the
+		enemy flag, or its own lying away from home, the same. The triggers
+		let go at it: mpbots_bot_update) */
+		{
+			real_point3d ball;
+
+			if (!bot->held_objective && mpbots_takes_flag_at(bot, &tick->position, MPBOTS_FIGHT_BALL_REACH, 1.2f, &ball) &&
+				!h2_bots_walk_blocked(tick->player->unit_index, &tick->position, &ball))
+			{
+				tick->move_direction = (real)atan2(ball.y - tick->position.y, ball.x - tick->position.x);
+				mpbots_globals.play.h2_loose_steps++;
+			}
+		}
+#endif
 	}
 	if (mpbots_random_real(bot) < skill->jump_chance * (now - bot->hurt_tick < 10 ? 3.0f : 1.0f) / TICKS_PER_SECOND)
 		tick->flags |= FLAG(_unit_control_jump_bit);
@@ -7263,8 +7779,14 @@ static boolean mpbots_grenade_friendly(struct player_datum *player, real_point3d
 {
 	struct data_iterator iterator;
 	struct player_datum *other;
+	boolean juggernaut_allies = FALSE;
 
-	if (!game_engine_has_teams())
+#ifdef HALO_HALO2
+	/* (Juggernaut on a Halo 2 level: everyone but the juggernaut is on the
+	thrower's side, h2_bots.c) */
+	juggernaut_allies = h2_bots_juggernaut_allies_game();
+#endif
+	if (!game_engine_has_teams() && !juggernaut_allies)
 		return FALSE;
 	data_iterator_new(&iterator, player_data);
 	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
@@ -7273,7 +7795,9 @@ static boolean mpbots_grenade_friendly(struct player_datum *player, real_point3d
 		real_vector3d to, along;
 		real length, t;
 
-		if (other == player || other->unit_index == NONE || other->team_index != player->team_index)
+		if (other == player || other->unit_index == NONE)
+			continue;
+		if (juggernaut_allies ? mpbots_is_enemy(player, other) : other->team_index != player->team_index)
 			continue;
 		object = object_get(other->unit_index);
 		if (mpbots_distance3d(&object->object.position, point) < 4.0f)
@@ -7362,7 +7886,7 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 		long target_weapon;
 
 		if (!target || target->unit_index == NONE || now - bot->target_seen_tick > TICKS_PER_SECOND * 5 / 2 ||
-			now - bot->target_first_seen_tick < (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND))
+			now - bot->target_first_seen_tick < mpbots_reaction_ticks(bot, tick->skill))
 		{
 			return;
 		}
@@ -7408,6 +7932,20 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 		{
 			real flight = MIN(distance / 0.6f, 45.0f) * tick->skill->lead;
 
+#ifdef HALO_HALO2
+			/* (a Halo 2 level's grenade goes off a set time after the
+			throw, wherever it lands: led by that time - h2_bots.c) */
+			{
+				struct game_globals *globals = scenario_get_game_globals();
+
+				if (globals && type >= 0 && type < globals->grenades.count)
+				{
+					flight = h2_bots_grenade_lead(
+						TAG_BLOCK_GET_ELEMENT(&globals->grenades, type, struct game_globals_grenade)->projectile.index, flight,
+						tick->skill->lead);
+				}
+			}
+#endif
 			point.x += target_object->object.translational_velocity.i * flight;
 			point.y += target_object->object.translational_velocity.j * flight;
 		}
@@ -7457,6 +7995,10 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 
 		tick->move_direction = direction;
 		tick->moving = TRUE;
+#ifdef HALO_HALO2
+		bot->h2_led_tick = tick->now;
+		bot->h2_led_direction = direction;
+#endif
 		bot->yaw += PIN(off, -turn, turn);
 		bot->pitch += PIN(-bot->pitch, -0.05f, 0.05f);
 		/* (port: not onto a vehicle before it: a bot jumping its way to a
@@ -7957,6 +8499,26 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->path.steps[(long)bot->path.step_index].point.z, now - bot->path_tick, (int)bot->shortcut_phase);
 			bot->path.valid = FALSE;
 			bot->unstick_jump = FALSE;
+#ifdef HALO_HALO2
+			/* (a Halo 2 level: a machine or scenery walked into is learnt to be
+			in the way then, not only when no path is built round it - its
+			machines carry no obstacle flag, and Zanzibar's shut house gate held
+			the bots walking into it a hundred times a game: h2_bots.c) */
+			{
+				long into = tick->object->object.parent_object_index == NONE ?
+					h2_bots_walked_into(tick->player->unit_index, &tick->position, tick->move_direction) : NONE;
+
+				/* (past the list of those learnt - Zanzibar's crates and drums
+				filled it as every game started - closed all the same) */
+				if (into != NONE && !mpbots_paths_learned(into) && !mpbots_object_holds(object_get(into), &bot->goal_point))
+				{
+					if (mpbots_paths.learned_count < (long)NUMBEROF(mpbots_paths.learned))
+						mpbots_paths_close_object(into, "walked into");
+					else
+						ai_nav_close_object(into, "walked into");
+				}
+			}
+#endif
 			/* (stuck again and again going for the same goal: a second free
 			between starts stuck_count over each time, so the third-stuck
 			give-up never came. The fourth stuck within 20 s of the one before
@@ -8822,7 +9384,7 @@ static void mpbots_bot_drive(struct mpbots_bot *bot, struct mpbots_tick *tick, l
 	/* (the gun the driver's, an enemy in sight before it as it drives on:
 	fired) */
 	if (gunner && bot->target_player_index != NONE && now - bot->target_seen_tick <= TICKS_PER_SECOND / 2 &&
-		now - bot->target_first_seen_tick >= (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND))
+		now - bot->target_first_seen_tick >= mpbots_reaction_ticks(bot, tick->skill))
 	{
 		struct object_datum *target = object_get(player_get(bot->target_player_index)->unit_index);
 
@@ -9652,7 +10214,13 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 			struct object_datum *item;
 
 			if (mpbots_follow_path(bot, tick.player->unit_index, &tick.position, &direction))
+			{
 				tick.move_direction = direction;
+#ifdef HALO_HALO2
+				bot->h2_led_tick = tick.now;
+				bot->h2_led_direction = direction;
+#endif
+			}
 			/* port: (at a powerup: on to it, still fighting) */
 			else if (bot->goal_kind == _mpbots_goal_item &&
 				(item = object_try_and_get_and_verify_type(bot->item_index, _object_mask_item)) != NULL &&
@@ -9676,6 +10244,72 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		mpbots_bot_unstick(bot, &tick);
 	}
 	mpbots_profile_part(_mpbots_part_walk, &started);
+
+#ifdef HALO_HALO2
+	/* King on a Halo 2 level: holding the hill, its strafe kept within the
+	hill's outline, and no jump, which lifts it out of the hill's height */
+	if (vehicle_index == NONE && bot->h2_hill_tick == tick.now)
+	{
+		short keep = tick.moving && (bot->h2_led_tick != tick.now || tick.move_direction != bot->h2_led_direction) ?
+			h2_bots_hill_keep(tick.player->unit_index, &tick.move_direction) : 0;
+
+		tick.flags &= ~FLAG(_unit_control_jump_bit);
+		if (keep)
+		{
+			mpbots_globals.play.h2_hill_kept++;
+			bot->strafe_sign = -bot->strafe_sign;
+			bot->strafe_until_tick = tick.now + TICKS_PER_SECOND / 2;
+			if (keep == 2)
+				tick.moving = FALSE;
+		}
+	}
+	/* a Halo 2 level, on foot, off its path (a strafe, a step back, getting
+	unstuck, straight on where a path ended short): not off the level - the
+	way turned to one with ground under it, or stood; a strafe goes the
+	other way next, a walk straight on is given up (h2_bots.c) */
+	if (tick.moving && vehicle_index == NONE && tick.object->object.parent_object_index == NONE &&
+		(bot->h2_led_tick != tick.now || bot->h2_straight_tick == tick.now || bot->h2_escape_tick == tick.now ||
+			tick.move_direction != bot->h2_led_direction))
+	{
+		boolean straight = bot->h2_straight_tick == tick.now && bot->h2_led_tick == tick.now &&
+			tick.move_direction == bot->h2_led_direction;
+		short footing = h2_bots_footing(tick.player->unit_index, &tick.position, &tick.move_direction);
+
+		if (footing)
+		{
+			mpbots_globals.play.h2_footing_kept++;
+			tick.flags &= ~FLAG(_unit_control_jump_bit);
+			if (tick.fighting)
+			{
+				bot->strafe_sign = -bot->strafe_sign;
+				bot->strafe_until_tick = tick.now + TICKS_PER_SECOND / 2;
+			}
+			/* (straight on to its goal: stood, and the walk given up) */
+			if (footing == 2 || straight)
+				tick.moving = FALSE;
+			if (straight && bot->climb_until_tick)
+				bot->climb_until_tick = tick.now;
+		}
+	}
+	/* (and no jump, on its path or off it, that carries it off the level:
+	one in a fight or over a low wall cleared the railing; a hop's own jump
+	is pressed after this) */
+	if (tick.moving && vehicle_index == NONE && TEST_FLAG(tick.flags, _unit_control_jump_bit) &&
+		!h2_bots_jump_lands(tick.player->unit_index, &tick.position, tick.move_direction))
+	{
+		tick.flags &= ~FLAG(_unit_control_jump_bit);
+		mpbots_globals.play.h2_footing_kept++;
+	}
+	/* (a drop being taken: off its edge slowly when it is a tall one, and
+	no further than its landing - h2_bots.c) */
+	if (tick.moving && vehicle_index == NONE && bot->hop_index != NONE && bot->hop_take_tick)
+	{
+		struct ai_nav_hop const *hop = ai_nav_hop_get(bot->hop_index);
+
+		if (hop && hop->kind == _ai_nav_hop_drop && !hop->needs_jump)
+			tick.throttle_scale *= h2_bots_drop_pace(&tick.position, &hop->edge, &hop->exit);
+	}
+#endif
 
 	if (tick.moving)
 	{
@@ -9744,6 +10378,28 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		tick.flags &= ~(bot->previous_control_flags & pressed);
 		bot->previous_control_flags = tick.flags;
 	}
+	/* (the flag, the ball or the bomb in hand is asked for again, as a
+	player's controls ask for the weapon held: an action asking for no weapon
+	is the weapon switch that lets Halo 2's bomb go, and a bot dropped it the
+	tick it took it) */
+	if (bot->held_objective && tick.unit && tick.unit->unit.current_weapon_index != NONE)
+		action->desired_weapon_index = tick.unit->unit.current_weapon_index;
+#ifdef HALO_HALO2
+	/* (a Halo 2 level's ball and flags are taken by touch, and their tags
+	must be readied: the game gives no such weapon to a player holding a
+	trigger, and a bot fighting at the enemy flag's stand was refused it
+	again and again. At one it takes, the triggers let go) */
+	{
+		unsigned long triggers = FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit);
+
+		if ((tick.flags & triggers) && vehicle_index == NONE && !bot->held_objective &&
+			mpbots_takes_flag_at(bot, &tick.position, MPBOTS_BALL_TAKE_REACH, 1.2f, NULL))
+		{
+			tick.flags &= ~triggers;
+			mpbots_globals.play.h2_loose_holds++;
+		}
+	}
+#endif
 	action->control_flags = tick.flags;
 	action->primary_trigger = TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit) ? 1.0f : 0.0f;
 	if (TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit))
@@ -9848,6 +10504,21 @@ static void mpbots_report(void)
 		mpbots_globals.play.goals_unreachable, mpbots_globals.play.fight_blocks, mpbots_globals.play.walk_jumps,
 		mpbots_globals.play.jump_shortcuts, mpbots_globals.play.retreats, mpbots_globals.play.cover_crouch_seconds,
 		mpbots_globals.play.push_seconds, mpbots_globals.play.aim_spots[_mpbots_aim_head], mpbots_globals.play.aim_spots[_mpbots_aim_feet]);
+#ifdef HALO_HALO2
+	if (mpbots_globals.play.h2_footing_kept || mpbots_globals.play.h2_hops_fell || mpbots_globals.play.h2_steps_blocked)
+	{
+		platform_log("mpbots: footing at tick %ld: kept from walking off the level %ld ticks; jumps and drops that ended "
+			"off the level %ld; paths with a step no biped walks %ld", now, mpbots_globals.play.h2_footing_kept,
+			mpbots_globals.play.h2_hops_fell, mpbots_globals.play.h2_steps_blocked);
+	}
+	if (mpbots_globals.play.h2_hill_kept)
+		platform_log("mpbots: hill at tick %ld: kept within the hill %ld ticks", now, mpbots_globals.play.h2_hill_kept);
+	if (mpbots_globals.play.h2_shots_held)
+		platform_log("mpbots: allies at tick %ld: shots and blows held for an ally %ld ticks", now, mpbots_globals.play.h2_shots_held);
+	if (mpbots_globals.play.h2_loose_steps)
+		platform_log("mpbots: loose ball or flag at tick %ld: walked onto in a fight %ld ticks, fire held at one %ld ticks", now,
+			mpbots_globals.play.h2_loose_steps, mpbots_globals.play.h2_loose_holds);
+#endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
 		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],
 		mpbots_globals.play.trigger_ticks, mpbots_globals.play.hits_on_bots, (double)mpbots_globals.play.damage_to_bots,

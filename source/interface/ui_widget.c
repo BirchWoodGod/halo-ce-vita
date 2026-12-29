@@ -2733,9 +2733,10 @@ void display_error_when_main_menu_loaded(
 
 #ifdef HALO_HALO2
 /* port: the error queued for the main menu, taken off it (NONE: none was):
-(Halo 3 mode's host migration, port/linux/game/halo2/h3_host_migration.c,
-which alone calls it) the game whose lost connection queued it goes on with
-another host */
+Halo 3 mode's host migration (port/linux/game/halo2/h3_host_migration.c: the
+game whose lost connection queued it goes on with another host), and a
+join left for its Workshop map (port/linux/game/halo2/h2_workshop_join.c:
+its front end's dialog says what happens instead) */
 short ui_widget_port_take_main_menu_error(
 	void)
 {
@@ -9913,6 +9914,7 @@ static boolean ui_mouse_menus_active(
 		return TRUE;
 #endif
 	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
+	HALO2({ /* port: Halo 3's own front end has the keyboard as menus (halo2_mode.c) */ boolean halo3_mode_active(void); int halo2_mode_menu_takes_keyboard(void); if (halo3_mode_active() && halo2_mode_menu_takes_keyboard()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 

@@ -1909,10 +1909,18 @@ unsigned long cache_files_map_choose(
 			return version;
 		}
 	}
-#else
-	(void)size;
 #endif
-	return cache_files_map_version(map_name);
+	{
+		unsigned long chosen = cache_files_map_version(map_name);
+
+#ifdef HALO_HALO2
+		/* port: a Halo 2 or Halo 3 custom map's whole identity after its
+		name (port/linux/game/halo2_mode.c); outside the modes nothing */
+		halo2_mode_map_name_identity(map_name, size);
+#endif
+		(void)size;
+		return chosen;
+	}
 }
 
 #ifdef HALO_MAP_LIST
