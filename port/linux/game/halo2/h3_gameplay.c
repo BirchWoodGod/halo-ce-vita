@@ -544,6 +544,37 @@ static void h3_seat_model_to_world(long vehicle_index, float const *place, float
 	}
 }
 
+/* (players.c, a player's look at a vehicle near him) Halo 3 offers a seat whatever the player's own speed and the
+vehicle's spin: each seat is held to its own maximum speed of the player against the vehicle instead (below). The
+engine's rule - no seat while the player moves at 3 wu/s or more, or while the vehicle turns at 0.1 rad a tick or
+more - dropped a parked Banshee's seat on the ticks it rocked, and the action button held for it picked up the weapon
+at the player's feet. HALO_H3_SEAT_SPEED=0: the engine's rule, as before */
+boolean h3_gameplay_seat_speed_rules(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_SPEED") && !atoi(getenv("HALO_H3_SEAT_SPEED"));
+	return !off && h3_gameplay_boarding_level_any();
+}
+
+/* (the seat's maximum speed of the unit against the vehicle, h2_vehicles.c's h3v_seat_speed_write: TRUE within it,
+or a seat with none) */
+static boolean h3_gameplay_seat_speed_within(struct object_datum const *unit, long vehicle_index, struct unit_seat const *seat)
+{
+	struct object_datum const *vehicle = object_try_and_get(vehicle_index);
+	real maximum;
+	real_vector3d relative;
+
+	if (!vehicle || (unsigned long)seat->unused2[1] != UNIT_SEAT_BOARDING_SPEED_MAGIC)
+		return TRUE;
+	memcpy(&maximum, &seat->unused2[0], sizeof(maximum));
+	relative.i = unit->object.translational_velocity.i - vehicle->object.translational_velocity.i;
+	relative.j = unit->object.translational_velocity.j - vehicle->object.translational_velocity.j;
+	relative.k = unit->object.translational_velocity.k - vehicle->object.translational_velocity.k;
+	return magnitude3d(&relative) <= maximum;
+}
+
 real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit_seat const *seat)
 {
 	static int off = -1;
@@ -556,6 +587,12 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"));
+	/* (a seat held to its speed - h3_gameplay_seat_speed_rules -: none offered past it, with an entry marker or not) */
+	if (h3_gameplay_seat_speed_rules() && (unit = object_try_and_get(unit_index)) != NULL &&
+		!h3_gameplay_seat_speed_within(unit, vehicle_index, seat))
+	{
+		return 1.0e30f;
+	}
 	if (off || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC || !h3_gameplay_boarding_level_any() ||
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !(unit = object_try_and_get(unit_index)) ||
 		!object_try_and_get(vehicle_index))
@@ -5007,6 +5044,11 @@ long h3_gameplay_powerup_in_reach(long unit_index, short n)
 boolean h3_gameplay_death_is_own(long dead_unit_index)
 {
 	(void)dead_unit_index;
+	return FALSE;
+}
+
+boolean h3_gameplay_seat_speed_rules(void)
+{
 	return FALSE;
 }
 

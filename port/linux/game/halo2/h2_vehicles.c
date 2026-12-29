@@ -4457,6 +4457,20 @@ boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *r
 	return TRUE;
 }
 
+/* (port, Halo 3 mode) a Halo 3 seat's maximum speed of the unit entering it against the vehicle - the disc's
+"maximum relative velocity", wu/s: 3.0 the Warthog's and Banshee's drivers, 3.5 their passengers and the boarding
+seats, 6.0 the Banshee's rear - kept a tick's in the seat's unused2 words 0 and 1 (UNIT_SEAT_BOARDING_SPEED_MAGIC, the
+word Halo 2's boarding seats keep theirs in) for h3_gameplay.c's h3_gameplay_seat_candidate */
+static void h3v_seat_speed_write(struct unit_seat *seat, float speed, boolean h3)
+{
+	float per_tick = speed / 30.0f;
+
+	if (!h3 || !(speed > 0.0f) || (unsigned long)seat->unused2[1] == UNIT_SEAT_BOARDING_SPEED_MAGIC)
+		return;
+	memcpy(&seat->unused2[0], &per_tick, sizeof(per_tick));
+	seat->unused2[1] = (long)UNIT_SEAT_BOARDING_SPEED_MAGIC;
+}
+
 /* (port, Halo 3 mode) a Halo 3 seat's entry marker facing
 angle - the disc's: "angle from unit facing the marker must be", the
 Warthog driver's 70 degrees, the Mongoose's 50 - kept in the seat's unused
@@ -4775,6 +4789,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			/* (and its entry radius: units.c's unit_find_nearby_seat) */
 			memcpy(&seats[i].unused[3], &v->seats[k].entry_radius, sizeof(float));
 			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle, h2v_kinds[v->kind].h3);
+			h3v_seat_speed_write(&seats[i], v->seats[k].maximum_relative_velocity, h2v_kinds[v->kind].h3);
 			/* (h3-camp10, spec DV-13: a Halo 3 seat's entry marker and cone, for units.c's unit_find_nearby_seat) */
 			if (h2v_kinds[v->kind].h3 && v->seats[k].entry_marker[0] && v->seats[k].entry_found)
 			{
@@ -4799,6 +4814,7 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			{
 				seats[i].unused[1] = (long)v->child_seats[k].flags;
 				seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
+				h3v_seat_speed_write(&seats[i], v->child_seats[k].maximum_relative_velocity, h2v_kinds[v->kind].h3);
 				memcpy(&seats[i].unused[3], &v->child_seats[k].entry_radius, sizeof(float));
 				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle, h2v_kinds[v->kind].h3);
 			}
