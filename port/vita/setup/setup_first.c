@@ -61,7 +61,7 @@ struct games_screen
 static const char *const title_names[SETUP_GAMES_TITLES] = { WORDS_GAME_HALO2, WORDS_GAME_HALO3 };
 
 /* a title's line: "2 levels ready, 1 to send again" */
-static unsigned int title_status(const struct setup_games *games, int title, char *text, size_t size)
+unsigned int setup_games_title_status(const struct setup_games *games, int title, char *text, size_t size)
 {
 	const int ready = games->ready[title], again = games->send_again[title], no_map = games->no_map[title];
 	size_t length = 0;
@@ -216,7 +216,7 @@ static void games_draw(struct games_screen *screen)
 	for (title = 0; title < SETUP_GAMES_TITLES; title++)
 	{
 		const float baseline = 206.0f + (float)(title * 29);
-		const unsigned int color = title_status(games, title, text, sizeof(text));
+		const unsigned int color = setup_games_title_status(games, title, text, sizeof(text));
 
 		setup_draw_text(SETUP_FONT_TEXT, 23.0f, 66.0f, baseline, SETUP_ALIGN_LEFT, SETUP_COLOR_TEXT, title_names[title]);
 		setup_draw_text(SETUP_FONT_TEXT, 21.0f, 380.0f, baseline, SETUP_ALIGN_LEFT, color, text);

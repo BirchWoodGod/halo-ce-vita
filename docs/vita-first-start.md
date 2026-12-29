@@ -41,6 +41,84 @@ Setup, Vita) and this Vita's Wi-Fi address, or says that Wi-Fi is not
 connected and that a memory card needs none. Triangle looks again. The
 screen reads a few bytes of each level's files and writes nothing.
 
+## CHOOSE A GAME
+
+One screen picks the game, as the desktop app's setup screen does: **Halo:
+Combat Evolved**, **Halo 2**, **Halo 3**, each with YOUR GAMES' line for it.
+Cross starts the game the bar is on; Triangle opens YOUR GAMES and comes
+back. Code: `port/vita/setup/setup_pick.c`, `host/vita_setup.c` ("the game
+chosen").
+
+It is shown:
+
+- at a start, when more than one game can be started. With Halo CE alone
+  (no Halo 2 or Halo 3 level ready) Warthog goes straight to Halo CE, and
+  YOUR GAMES says how to add levels;
+- when a game's menus ask for it. Warthog starts again on it from
+  **Settings > Network Setup > SWITCH GAME** in Halo CE, **OTHER GAMES** on
+  Halo 2's main menu (QUIT, where the player's files have that row),
+  **Other Games** (circle) on Halo 3's first screen, and the Delta Guide's
+  SWITCH GAME.
+
+A game that cannot be started stays in the list, dimmed, and the screen
+says why and the one thing to do:
+
+| The game's line | Under the list |
+| --- | --- |
+| No levels on this Vita yet | "Halo 2 has no levels on this Vita yet. To send levels: on your PC open Chupathingy, then Maps, then Set Up Your Vita." |
+| 1 to send again, 1 without the original map | "No Halo 3 level on this Vita is ready to play. Send your levels again: on your PC open ..." |
+| Not in this test version of Warthog | "This test version of Warthog cannot start Halo 2. Install the full Warthog to play it." |
+
+The screen waits for the player and holds nothing awake: the Vita dims and
+suspends by its own standby setting, as in a menu. The game played last is
+where the bar starts (`last_game.txt`).
+
+### The games' own menus
+
+Halo 2 opens on its own main menu (from the player's `mainmenu.map`). Halo 3
+opens on its custom games screen (the game's `h3_menu_basic.c`: HOST GAME,
+FIND GAME, ONLINE GAMES, CAMPAIGN; the Xbox 360's front end is not in the
+Vita's build). Both list a title's levels from the player's files and ask
+Warthog about each (`console_level_refused`):
+
+- a level compiled on a PC and ready starts;
+- one made for another version, one whose original map is not on the card,
+  and a map with no compiled level are listed dimmed, and choosing one says
+  why ("This level was made for another version of Warthog. Send it again
+  from your PC: Chupathingy, Maps, Set Up Your Vita.");
+- CAMPAIGN is dimmed while no campaign level on the card can be started:
+  "Not on this Vita yet. Make and send it from your PC: Chupathingy, Maps,
+  Set Up Your Vita."
+
+### One app, three programs
+
+Each game needs its own memory layout, fixed when a program is built, so the
+package holds a program for each: `eboot.bin` (Halo CE), `halo2.bin`
+(`--vita-halo2 --vita-halo2-device`) and `halo3.bin` (`--vita-halo2
+--vita-halo3-device`). Build the two game programs first, then the package:
+
+```sh
+configure.py --console-port port/vita ... --vita-halo2 --vita-halo2-device && ninja vita   # keep build/vita/eboot.bin as halo2.bin
+configure.py --console-port port/vita ... --vita-halo2 --vita-halo3-device && ninja vita   # ... as halo3.bin
+configure.py --console-port port/vita ... --vita-game-program halo2.bin=FILE --vita-game-program halo3.bin=FILE && ninja vita
+```
+
+The same title ID, data folder and `--vita-build-number` for all three.
+CHOOSE A GAME runs in `eboot.bin`; for Halo 2 or Halo 3 it writes the game's
+word to `game_pick.txt` and starts that program in its place
+(`sceAppMgrLoadExec`), which takes the file, removes it and goes straight to
+the game. Leaving a game for the screen starts `eboot.bin` again.
+
+An update's list must name `halo2.bin` and `halo3.bin` beside `eboot.bin`
+(`tools/vita_update_sign.py make ... eboot.bin shaders.pak halo2.bin
+halo3.bin`): a program is only started from where the running one is, so an
+update that leaves them out shows Halo 2 and Halo 3 as not in the app until
+the next one.
+
+A program built alone with a game's layout (a test version: a dev build's
+`eboot.bin`) shows the screen itself, plays Halo CE and its own game, and
+says of the other that it is not in this test version.
+
 ## COPY YOUR OLD SAVES?
 
 Warthog looks for profiles in `ux0:data/project-ark` (Project Ark),
@@ -100,7 +178,9 @@ the settings.
 | File | What |
 | --- | --- |
 | `first_start.txt` | which of the two screens have been shown (`games`, `saves`); delete it to see them again |
-| `setup_show.txt` | left by a settings row for the start that shows its screen, which removes it |
+| `setup_show.txt` | left by a settings row or a game's menu for the start that shows its screen (`games`, `saves`, `pick`), which removes it |
+| `game_pick.txt` | the game CHOOSE A GAME hands to another program, which removes it |
+| `last_game.txt` | the game chosen last |
 | `saves/import.tmp/` | a copy in progress; gone when it is done |
 | `saves-replaced/` | Warthog's own profiles that an old one took the place of |
 | `config.toml.before-import` | the settings as they were before old values were brought in |
@@ -109,6 +189,9 @@ the settings.
 
 `HALO_SETUP_FIRST=1` shows both screens at this start whatever was shown
 before. `HALO_SETUP_ONLY_OWN=1` (unattended runs) shows neither and looks in
-no other app's folder. `HALO_SETUP_WIFI=<address>` or `off` stands for the
+no other app's folder; it shows no CHOOSE A GAME either, and the games' lists
+then dim nothing. A run whose env.txt names the game (`HALO_PACK_MENUS`)
+is not asked. `HALO_PAD_FILE`'s steps (x c z v, up down left right, start)
+are pressed on the setup screens too. `HALO_SETUP_WIFI=<address>` or `off` stands for the
 Wi-Fi address. `HALO_SETUP_PAD` and `HALO_SETUP_SHOTS` press buttons and
 keep pictures, as for the other setup screens.

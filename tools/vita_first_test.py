@@ -19,6 +19,11 @@ files; levels made by another version; a level whose map is gone or is
 another copy; a long list scrolled; a build without the two modes; nobody
 at the buttons.
 
+Cases, CHOOSE A GAME (port/vita/setup/setup_pick.c): all three games ready;
+the bar on the game played last; YOUR GAMES opened from it; no level; levels
+not ready; a test version with one of the two games; Halo's program alone;
+Halo CE's maps gone; circle confirms.
+
 Cases, the old saves (the folders tools/test_vita_saves.py makes): profiles
 of two apps found and copied, one name Warthog has, one damaged; a name
 clash picked; not now; nobody there; nothing found, at a start and from the
@@ -125,7 +130,8 @@ class Card:
         return sorted((str(path.relative_to(self.folder)), path.stat().st_size if path.is_file() else -1)
                       for path in self.folder.rglob("*") if "shots" not in path.relative_to(self.folder).parts)
 
-    def games(self, script: str, versions=VERSIONS, wifi: str = None, timeout: int = 0):
+    def games(self, script: str, versions=VERSIONS, wifi: str = None, timeout: int = 0, pick: int = None,
+              first: int = None):
         shots = self.folder / "shots"
         shots.mkdir(exist_ok=True)
         command = [str(self.program), "games", str(self.data), str(shots), script, "--halo-maps", str(self.data / "maps")]
@@ -135,6 +141,10 @@ class Card:
             command += ["--wifi", wifi]
         if timeout:
             command += ["--timeout", str(timeout)]
+        if pick is not None:
+            command += ["--pick", str(pick)]
+        if first is not None:
+            command += ["--first", str(first)]
         before = self.tree()
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
         check(result.returncode == 0, f"{self.name}: the screen ran")
@@ -236,6 +246,79 @@ def games_cases(program: Path, work: Path, shots: Path):
     check(result.get("steps") == "3 of 3", "circle confirms: the screen left with circle")
 
 
+def pick_cases(program: Path, work: Path, shots: Path):
+    """CHOOSE A GAME: the three games, which can be started, why the others cannot"""
+    ALL, HALO2_TEST, HALO3_TEST = 7, 3, 5
+
+    def ready_card(name):
+        card = Card(program, work, shots, name)
+        halo3_map(card.data, "guardian", "Guardian")
+        halo3_level(card.data, "guardian")
+        halo2_level(card.data, "lockout", halo2_map(card.data, "lockout", "Lockout"))
+        return card
+
+    # every game ready: the bar starts on Halo: Combat Evolved; down twice, Halo 3 chosen
+    card = ready_card("pick-all")
+    result = card.games("wait:150,shot:halo,press:down,wait:100,shot:halo2,press:down,wait:100,shot:halo3,press:cross", pick=ALL)
+    check(result.get("startable") == "1 1 1" and result.get("picked") == "2", "pick: all three can be started, Halo 3 chosen")
+    check("Halo 3: 1 level ready (can be started)" in card.log, "pick: Halo 3's line says its level is ready")
+    # the game played last is where the bar starts
+    card = ready_card("pick-last")
+    result = card.games("wait:150,shot:first,press:cross", pick=ALL, first=1)
+    check(result.get("picked") == "1", "pick: the bar starts on the game played last")
+    # Triangle opens YOUR GAMES and comes back
+    card = ready_card("pick-your-games")
+    result = card.games("wait:150,press:triangle,wait:150,shot:your-games,press:cross,wait:150,shot:back,press:cross", pick=ALL)
+    check(result.get("picked") == "0" and result.get("steps") == "8 of 8", "pick: Your Games opened and closed, Halo chosen")
+
+    # no Halo 2 or Halo 3 level: both dimmed with what to do, and cross on them does nothing
+    card = Card(program, work, shots, "pick-none")
+    result = card.games("wait:150,press:down,wait:100,shot:halo2,press:cross,wait:100,press:down,wait:100,shot:halo3,"
+                        "press:cross,wait:100,press:up,press:up,wait:100,press:cross", pick=ALL)
+    check(result.get("startable") == "1 0 0" and result.get("picked") == "0", "pick, no levels: only Halo can be started")
+    check("Halo 2: No levels on this Vita yet (cannot be started)" in card.log, "pick, no levels: said of Halo 2")
+
+    # levels to send again and without their map: not ready, said with the counts
+    card = Card(program, work, shots, "pick-stale")
+    halo3_map(card.data, "guardian", "Guardian")
+    halo3_level(card.data, "guardian", versions=(VERSIONS[0] + 1,) + VERSIONS[1:])
+    halo3_level(card.data, "chill")
+    halo2_level(card.data, "lockout", halo2_map(card.data, "lockout", "Lockout"))
+    result = card.games("wait:150,press:down,press:down,wait:100,shot:halo3,press:cross,wait:100,press:up,wait:100,press:cross",
+                        pick=ALL)
+    check(result.get("startable") == "1 1 0" and result.get("picked") == "1", "pick, stale: Halo 3 cannot be started, Halo 2 can")
+    check("Halo 3: 1 to send again, 1 without the original map (cannot be started)" in card.log,
+          "pick, stale: Halo 3's line counts what is wrong")
+
+    # a test version that holds one of the two games: the other says so
+    card = ready_card("pick-halo3-test")
+    result = card.games("wait:150,press:down,wait:100,shot:halo2,press:cross,wait:100,press:down,wait:100,press:cross",
+                        pick=HALO3_TEST)
+    check(result.get("startable") == "1 0 1" and result.get("picked") == "2", "pick, Halo 3's test version: Halo 2 not in it")
+    card = ready_card("pick-halo2-test")
+    result = card.games("wait:150,press:down,press:down,wait:100,shot:halo3,press:up,wait:100,press:cross", pick=HALO2_TEST)
+    check(result.get("startable") == "1 1 0" and result.get("picked") == "1", "pick, Halo 2's test version: Halo 3 not in it")
+    # a build without the two modes and no program for them
+    card = ready_card("pick-halo-only")
+    result = card.games("wait:150,press:down,wait:100,shot:halo2,press:up,wait:100,press:cross", pick=1, versions=None)
+    check(result.get("startable") == "1 0 0", "pick, Halo's program alone: the others not in the app")
+
+    # Halo CE's maps gone: said, the others still chosen
+    card = Card(program, work, shots, "pick-no-halo", halo=False)
+    halo3_map(card.data, "guardian", "Guardian")
+    halo3_level(card.data, "guardian")
+    result = card.games("wait:150,shot:halo3-first,press:up,press:up,wait:100,shot:halo,press:cross,wait:100,press:down,"
+                        "press:down,wait:100,press:cross", pick=ALL)
+    check(result.get("startable") == "0 0 1" and result.get("picked") == "2", "pick, no Halo CE maps: Halo 3 chosen")
+
+    # Japan's buttons: circle confirms
+    card = ready_card("pick-circle")
+    os.environ["SETUP_TEST_CIRCLE_CONFIRMS"] = "1"
+    result = card.games("wait:150,press:cross,wait:100,shot:still,press:circle", pick=ALL)
+    del os.environ["SETUP_TEST_CIRCLE_CONFIRMS"]
+    check(result.get("picked") == "0" and result.get("steps") == "5 of 5", "pick, circle confirms: cross does nothing")
+
+
 def saves_cases(program: Path, work: Path, shots: Path):
     import test_vita_saves as saves
 
@@ -323,6 +406,7 @@ def main():
     shots.mkdir(parents=True, exist_ok=True)
     program = vita_setup_test.build(work)
     games_cases(program, work, shots)
+    pick_cases(program, work, shots)
     saves_cases(program, work, shots)
     print(f"{len(FAILURES)} failed" if FAILURES else "all passed")
     sys.exit(1 if FAILURES else 0)

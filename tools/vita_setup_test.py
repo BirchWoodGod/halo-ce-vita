@@ -50,6 +50,7 @@ def build(work):
                     "-I", str(GAME / "port/third_party/stb"),
                     str(ROOT / "port/vita/tests/setup_test.c"), str(ROOT / "port/vita/setup/setup_flow.c"),
                     str(ROOT / "port/vita/setup/setup_draw.c"), str(ROOT / "port/vita/setup/setup_first.c"),
+                    str(ROOT / "port/vita/setup/setup_pick.c"),
                     str(ROOT / "port/vita/setup/setup_games.c"), str(ROOT / "port/vita/setup/save_import.c"),
                     str(ROOT / "port/vita/setup/save_settings.c"), str(folder / "setup_fonts.c"),
                     str(OVERRIDES / "xiso.c"), str(GAME / "port/linux/src/posix_files.c"),

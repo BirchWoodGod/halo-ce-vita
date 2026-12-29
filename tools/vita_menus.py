@@ -44,8 +44,9 @@ replaces one, as on every platform.
   menu_functions.c, HALO_CONSOLE_PORT_UPDATER). The game's own rows there
   are the desktop's. Network Setup's file (ce/...network_setup.xml) is
   written for them.
-- Network Setup's own list ends with YOUR GAMES and COPY OLD SAVES, the
-  first start's screens again (port/vita/setup/setup_first.c): rows that act
+- Network Setup's own list ends with SWITCH GAME (CHOOSE A GAME,
+  port/vita/setup/setup_pick.c), YOUR GAMES and COPY OLD SAVES, the first
+  start's screens again (port/vita/setup/setup_first.c): rows that act
   (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS).
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
   DELTA row for the consoles too: the game puts the row before QUIT when
@@ -115,6 +116,8 @@ VITA_UPDATE_ROWS = [
 # which hands the row's name to port/vita/host/vita_setup.c's
 # console_port_screen
 VITA_SETUP_ROWS = [
+    port_settings.Action("SWITCH GAME:", "port_screen_pick", "port console screen",
+                         "Choose Halo, Halo 2 or Halo 3. Warthog starts again.", None),
     port_settings.Action("YOUR GAMES:", "port_screen_games", "port console screen",
                          "What is ready to play. Warthog starts again to show it.", None),
     port_settings.Action("COPY OLD SAVES:", "port_screen_saves", "port console screen",
