@@ -72,6 +72,8 @@ static void determinism_fixed_step_seeds(
 
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
+#include "main/main.h"
+#include "saved games/game_state.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,6 +125,9 @@ struct determinism_action
 
 static struct
 {
+	boolean campaign_requested;
+	boolean checkpoint_loaded;
+	long last_tick;
 	boolean read;
 	long mode;
 	FILE *inputs;
@@ -286,6 +291,54 @@ static boolean determinism_active(
 	return determinism_globals.mode != _determinism_off && !determinism_globals.finished;
 }
 
+/* tools/bench.py stages a private copy under the isolated save root. */
+boolean determinism_campaign_active(
+	void)
+{
+	return determinism_globals.campaign_requested;
+}
+
+void determinism_campaign_update(
+	boolean menu_loaded)
+{
+	struct game_state_header header;
+	int config_boolean(char const *name);
+
+	if (!menu_loaded || !determinism_active() || !config_boolean("debug.campaign_checkpoint"))
+		return;
+	if (determinism_globals.started)
+		determinism_finish("returned to menu");
+	if (determinism_globals.campaign_requested)
+		return;
+	determinism_globals.campaign_requested = TRUE;
+	if (!game_state_read_persistent_storage_header(&header, sizeof(header)) ||
+		!header.checksum || !memchr(header.map_name, 0, sizeof(header.map_name)) ||
+		header.player_count != 1 || header.difficulty < 0 || header.difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
+		determinism_finish("invalid campaign checkpoint");
+	game_connection_set(_game_connection_local);
+	main_set_difficulty(header.difficulty);
+	main_set_map_name(header.map_name);
+	main_menu_switch_to_single_player();
+}
+
+void determinism_campaign_loaded(
+	boolean loaded)
+{
+	if (!determinism_campaign_active())
+		return;
+	if (!loaded || determinism_globals.started)
+		determinism_finish("checkpoint rejected or reloaded");
+	determinism_globals.checkpoint_loaded = TRUE;
+	platform_log("determinism: campaign checkpoint loaded");
+}
+
+void determinism_campaign_revert(
+	void)
+{
+	if (determinism_campaign_active() && determinism_globals.started)
+		determinism_finish("checkpoint revert");
+}
+
 /* game_load: every game of the check plays from the same seed */
 void determinism_check_game_load(
 	unsigned long *random_seed)
@@ -345,8 +398,16 @@ boolean determinism_check_actions(
 #endif
 	if (!determinism_active() || main_menu_is_active())
 		return dequeued;
-	determinism_globals.started = TRUE;
 	tick = game_time_get();
+	if (determinism_campaign_active())
+	{
+		if (!determinism_globals.checkpoint_loaded)
+			determinism_finish("checkpoint not loaded");
+		if (determinism_globals.started && tick != determinism_globals.last_tick + 1)
+			determinism_finish("campaign tick discontinuity");
+		determinism_globals.last_tick = tick;
+	}
+	determinism_globals.started = TRUE;
 	if (determinism_globals.mode == _determinism_record)
 	{
 		struct determinism_tick_header header;
