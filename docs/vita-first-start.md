@@ -55,9 +55,10 @@ It is shown:
   (no Halo 2 or Halo 3 level ready) Warthog goes straight to Halo CE, and
   YOUR GAMES says how to add levels;
 - when a game's menus ask for it. Warthog starts again on it from
-  **Settings > Network Setup > SWITCH GAME** in Halo CE, **QUIT** on Halo
-  2's main menu, **Other Games** (circle) on Halo 3's first screen, and the
-  Delta Guide's SWITCH GAME.
+  **Settings > Network Setup > SWITCH GAME** in Halo CE, **OTHER GAMES** on
+  Halo 2's main menu (QUIT, where the player's files have that row),
+  **Other Games** (circle) on Halo 3's first screen, and the Delta Guide's
+  SWITCH GAME.
 
 A game that cannot be started stays in the list, dimmed, and the screen
 says why and the one thing to do:

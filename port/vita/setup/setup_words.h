@@ -85,7 +85,7 @@ the matter, then the one thing to do */
 #define WORDS_PICK_DO_HALO_MISSING "Close Warthog and put the maps back, then open it again."
 /* the line under a game that can be started, and the last line */
 #define WORDS_PICK_READY_HINT "Press the button below to start it."
-#define WORDS_PICK_LATER "To come back here: in Halo, " WORDS_PICK_SETTINGS ". In Halo 2, Quit. In Halo 3, Other Games."
+#define WORDS_PICK_LATER "To come back here: in Halo, " WORDS_PICK_SETTINGS ". In Halo 2 and Halo 3, Other Games."
 #define WORDS_BUTTON_PLAY "Play"
 #define WORDS_BUTTON_YOUR_GAMES "Your Games"
 /* the other game's program did not start (%s: the game) */
