@@ -95,3 +95,80 @@ def test_the_fighters_rules_are_halo_3s():
     for text in ("fabs(throttle) > 0.75f || fabs(steering) > 0.7f", "angle >= 2.5132742f && angle <= 3.7699113f",
                  "angle >= 0.08726646f && angle <= 6.195919f"):
         assert text in asked, text
+
+
+# ---- the bomb on its own button (#4444) ----
+#
+# Both originals fire a weapon trigger from the press its tag's input names
+# (Halo 2: Kirk's halo2-decompiled, weapons.cpp, the trigger's input @4;
+# Halo 3: Aaron Summers' decomp, commit f0728e3, weapons.cpp weapon_update,
+# trigger_down[input]). The Banshee's bomb trigger has input 2, the B button;
+# the left trigger is the boost. This engine's secondary trigger was the left
+# trigger's, so a boost fired the bomb.
+
+H2VEHICLES = (HALO2 / "h2_vehicles.c").read_text(encoding="latin-1")
+BOOST = (HALO2 / "h2_vehicle_boost.c").read_text(encoding="latin-1")
+WEAPONS3 = (HALO2 / "h3_weapons.c").read_text(encoding="latin-1")
+UNITS = (ROOT / "source/units/units.c").read_text(encoding="latin-1")
+
+
+def function_body(text, signature):
+    start = text.index(signature)
+    return text[start:text.index("\n}\n", start)]
+
+
+def test_the_trigger_input_is_read_from_the_weapon_tag():
+    # Halo 3: s_weapon_trigger_definition's input at +4
+    assert re.search(r"H3W_TRIGGER_INPUT = 0x4,", WEAPONS3)
+    assert "triggers + H3W_TRIGGER_INPUT" in VEHICLES
+    assert "v->gun2_input = secondary_input;" in VEHICLES
+    # Halo 2: the weap triggers at 0x2C8, 0x40 each, the input at +4
+    body = function_body(H2VEHICLES, "H2_ALIGN static void h2v_gun2_input_read(")
+    for text in ("0x2C8", "0x40", "+ 4"):
+        assert text in body, text
+
+
+def test_only_a_melee_input_puts_the_trigger_on_melee():
+    line = "v->physics.secondary_on_melee = v->gun2_rate > 0.0f && v->gun2_input == 2 ? 1 | (v->gun2_no_boost_fire ? 2 : 0) : 0;"
+    assert line in VEHICLES
+    assert line in H2VEHICLES
+
+
+def test_a_gun_that_cannot_fire_while_boosting_holds_its_bomb():
+    # weap flag 19 (Halo 2's Banshee gun has it, Halo 3's not): Kirk's
+    # weapons.cpp and Aaron's weapon_barrel_can_fire check it against the boost
+    assert "v->gun2_no_boost_fire = (h2_cache_read32(cache, gun_address + 0x12C) & (1UL << 19)) != 0;" in H2VEHICLES
+    assert "v->gun2_no_boost_fire = (h3_cache_read32(cache, t.address + H3W_WEAP_FLAGS) & (1UL << 19)) != 0;" in VEHICLES
+    body = function_body(BOOST, "void h2_vehicle_gunner_triggers(")
+    assert "secondary_on_melee & 2) &&\n\t\th2_vehicle_boost_value(vehicle_index) > 0.0f" in body
+
+
+def test_the_vehicle_takes_its_secondary_trigger_from_the_gunners_melee():
+    body = function_body(BOOST, "void h2_vehicle_gunner_triggers(")
+    assert "gunner->unit.player_index == NONE || !h2_vehicle_secondary_on_melee(vehicle_index)" in body
+    assert "TEST_FLAG(gunner->unit.control_flags, _unit_control_use_equipment_bit)" in body
+    assert "SET_FLAG(vehicle->unit.control_flags, _unit_control_weapon_secondary_trigger_bit, now)" in body
+    # (only Halo 2 and Halo 3 levels: a Halo 1 level's vehicles untouched)
+    on = function_body(BOOST, "boolean h2_vehicle_secondary_on_melee(long vehicle_index)")
+    assert "h2vb.halo3" in on and '"h2\\\\", 3' in on
+
+
+def test_units_calls_it_after_the_gunner_mask():
+    mask = UNITS.index("UNIT_CONTROL_GUNNER_MASK")
+    call = UNITS.index("h2_vehicle_gunner_triggers(unit_index, unit, gunner_unit);")
+    assert mask < call < mask + 2000
+    assert UNITS.rfind("HALO2({", 0, call) > mask
+
+
+def test_the_halo3_bomb_carries_halo3s_damage_and_hurts_its_owner():
+    # Halo 3's banshee_bomb_explosion: 140 out to 0.75..1.5, its "does not
+    # hurt owner" bit clear (damage.cpp area_effect_damage_consider_object
+    # skips the owner only with that bit), so the flags are copied as read.
+    assert "v->gun2_h3_flags = dj.flags;" in VEHICLES
+    body = function_body(VEHICLES, "H2_ALIGN static boolean h3v_bomb_damage_write(")
+    assert "j.flags = v->gun2_h3_flags;" in body
+    assert "h3w_jpt_write(r, root, &j);" in body
+    # (written on the bomb's own copy of the kit rocket's explosion, not the
+    # rocket launcher's own damage tag)
+    assert "h2w_tag_copy(r, from, sizeof(struct damage_effect_definition), 'jpt!')" in H2VEHICLES
+    assert "h3v_bomb_damage_write(r, damage_root, v);" in H2VEHICLES

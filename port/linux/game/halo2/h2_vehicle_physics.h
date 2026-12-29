@@ -202,7 +202,8 @@ struct h2vp_definition
 	float pitch_limits[2];
 	long has_yaw_limits;
 	/* (its gun's second trigger on the melee button - the Banshee's fuel
-	rod bomb, Halo 2's trigger input "melee attack") */
+	rod bomb, Halo 2's trigger input "melee attack": bit 0; bit 1 its
+	gun "cannot fire while boosting", weap flag 19 - Halo 2's Banshee's) */
 	long secondary_on_melee;
 	/* (its hatch or canopy: Halo 2's "combat:opening" and "combat:closing"
 	lengths, seconds - the graph's hatch overlay played open while a rider
