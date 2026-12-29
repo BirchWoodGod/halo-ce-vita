@@ -7355,6 +7355,27 @@ static boolean checkpoint_restore(void)
 	return TRUE;
 }
 
+/* (a campaign mission begun) the front end's RESUME SOLO GAME set to it: a mission the game went on to by
+itself - Arrival's end loads Sierra 117 - is the one resumed, as one started from the lobby is. Not for a film
+played back, a network co-op joiner's copy or a level outside Halo 3's campaign (Firefight, ODST) */
+void h3_menu_campaign_saved(char const *mission, short difficulty);
+
+static void resume_point_note(void)
+{
+	char const *next;
+	boolean listed;
+
+	if (h3s_odst || h3_survival_state()->on || game_connection() == _game_connection_film_playback ||
+		game_connection() == _game_connection_network_client)
+	{
+		return;
+	}
+	next = mission_next(h3s.map);
+	listed = next != NULL || !strcmp(h3s.map, "130_epilogue");
+	if (listed)
+		h3_menu_campaign_saved(h3s.map, (short)game_difficulty_level_get());
+}
+
 static void campaign_start(void)
 {
 	long i;
@@ -7408,6 +7429,7 @@ static void campaign_start(void)
 			script_start(i);
 	}
 	h3s.started = TRUE;
+	resume_point_note();
 }
 
 /* (the level's make) what the mission's scripts name, counted once: the
