@@ -98,7 +98,7 @@ int console_overlay_draw(const void *vertices, int count, int vertex_bytes, cons
 	int dirty_top, int dirty_bottom, const unsigned char *icons, int icon_size, int icon_count,
 	const unsigned char *picture, int picture_width, int picture_height, int picture_serial,
 	const unsigned char *plasma, int plasma_width, int plasma_height, int plasma_serial, const float plasma_shift[8],
-	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height,
+	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height, int medals_serial,
 	const float cutouts[4][4], int window_width, int window_height)
 {
 	struct vgxm_ui_overlay frame;
@@ -107,6 +107,7 @@ int console_overlay_draw(const void *vertices, int count, int vertex_bytes, cons
 	(void)medals;
 	(void)medals_width;
 	(void)medals_height;
+	(void)medals_serial;
 	(void)window_width;
 	(void)window_height;
 	memset(&frame, 0, sizeof(frame));
