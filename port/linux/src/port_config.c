@@ -2891,6 +2891,12 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_flip", _config_real, "0.0", "HALO_NETWORK_TEST_FLIP", _environment_value, _platform_all,
+		"Seconds into a test game for the host to turn the vehicle under its\n"
+		"last player over (the one they sit in, else the nearest) and stand\n"
+		"them beside it, where the flip prompt shows. 0 never does. For\n"
+		"automated tests only: it changes the game itself, so never leave it\n"
+		"set on a host." },
 	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
 		_platform_all,
 		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
