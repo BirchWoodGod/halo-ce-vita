@@ -1390,9 +1390,15 @@ its banks - hurt nobody. HALO_H3_WATER_DAMAGE_AIR_ONLY=1: the damage too, as
 before */
 static boolean h3_water_damage_air_only(void)
 {
-	char const *e = getenv("HALO_H3_WATER_DAMAGE_AIR_ONLY");
+	static int air_only = -1;
 
-	return e && atoi(e);
+	if (air_only < 0)
+	{
+		char const *e = getenv("HALO_H3_WATER_DAMAGE_AIR_ONLY");
+
+		air_only = e && atoi(e);
+	}
+	return air_only != 0;
 }
 
 static long h3_water_effect_air_only(long effect)
