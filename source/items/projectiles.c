@@ -200,7 +200,7 @@ enum projectile_detonation_timer_starts
 enum projectile_potential_response_flags
 {
 	_projectile_potential_response_only_against_units_bit = 0,
-	/* port: MCC's (H1A tools), read on an MCC map alone */
+	/* port: MCC's (H1A tools) and Halo 3's: read on an MCC map and on a Halo 3 level alone */
 	_projectile_potential_response_never_against_units_bit,
 	NUMBER_OF_PROJECTILE_POTENTIAL_RESPONSE_FLAGS,
 };
@@ -1656,7 +1656,7 @@ static void projectile_collision(
 			(collision->type == _collision_result_object &&
 				object_try_and_get_and_verify_type(collision->object_index, _object_mask_unit))) &&
 		(!TEST_FLAG(material_response->potential_flags, _projectile_potential_response_never_against_units_bit) ||
-			!mcc_cache_tags_loaded() ||
+			(!mcc_cache_tags_loaded() HALO2(&& !__extension__ ({ boolean h3_level_direct_loaded(void); /* port: a Halo 3 projectile's "never against units" stands, as on MCC's Halo 1 tags: the fuel rod bolt's bounce is one */ h3_level_direct_loaded(); }))) ||
 			!(collision->type == _collision_result_object &&
 				object_try_and_get_and_verify_type(collision->object_index, _object_mask_unit))) &&
 		real_random() >= material_response->potential_skip_fraction)
