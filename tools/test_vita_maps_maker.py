@@ -404,12 +404,13 @@ int main(void)
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the Mac's own file, with the Mac's headers")
 def test_the_macs_drives_and_steam_folders_build_and_list(tmp_path):
-    """macos_vita_wizard.c compiles with the system's headers and no warning, links against Core Foundation and Disk
-    Arbitration, and lists the drives of whatever Mac this is (a test machine has none to offer: the boot disk is
-    not removable) and the folders Steam may be in"""
+    """macos_vita_wizard.c, compiled as the Mac's build compiles its own units (with none of the game's switches),
+    compiles with the system's headers and no warning, links against Core Foundation and Disk Arbitration, and lists
+    the drives of whatever Mac this is (a test machine has none to offer: the boot disk is not removable) and the
+    folders Steam may be in"""
     (tmp_path / "drives.c").write_text(MAC_DRIVES)
     binary = tmp_path / "drives"
-    result = subprocess.run([compiler(), "-std=gnu11", "-O1", "-g", "-Wall", "-DHALO_HALO2",
+    result = subprocess.run([compiler(), "-std=gnu11", "-O1", "-g", "-Wall",
                              "-I", str(SRC), "-o", str(binary), str(tmp_path / "drives.c"),
                              str(ROOT / "port" / "macos" / "src" / "macos_vita_wizard.c"), "-framework", "CoreFoundation",
                              "-framework", "DiskArbitration"], capture_output=True, text=True)
