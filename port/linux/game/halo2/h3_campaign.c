@@ -7362,17 +7362,13 @@ void h3_menu_campaign_saved(char const *mission, short difficulty);
 
 static void resume_point_note(void)
 {
-	char const *next;
-	boolean listed;
-
 	if (h3s_odst || h3_survival_state()->on || game_connection() == _game_connection_film_playback ||
 		game_connection() == _game_connection_network_client)
 	{
 		return;
 	}
-	next = mission_next(h3s.map);
-	listed = next != NULL || !strcmp(h3s.map, "130_epilogue");
-	if (listed)
+	/* (a mission of Halo 3's list: one with a next, or the last) */
+	if (mission_next(h3s.map) || !strcmp(h3s.map, "130_epilogue"))
 		h3_menu_campaign_saved(h3s.map, (short)game_difficulty_level_get());
 }
 
