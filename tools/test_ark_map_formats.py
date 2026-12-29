@@ -40,6 +40,7 @@ typedef unsigned char boolean;
 STUB_LEVELS = r"""
 struct h2_level_build_result { char why[160]; };
 #define H2_LEVEL_NO_TEXTURES "no textures"
+#define H2_MAPS_FOLDER "d:\\maps_halo2\\"
 boolean h2_level_direct_enabled(void);
 boolean h2_level_direct_prepare(char const *, char const *, char *, long, char *, long);
 boolean h2_level_cache_path(char const *, char const *, char *, long, struct h2_level_build_result *);
@@ -150,6 +151,7 @@ def program(tmp_path_factory):
     work.mkdir()
     shutil.copy(HALO2 / "map_loaders.c", work / "map_loaders.c")
     shutil.copy(HALO2 / "map_loaders.h", work / "map_loaders.h")
+    shutil.copy(HALO2 / "h2_map_storage.h", work / "h2_map_storage.h")
     shutil.copy(GAME / "content_map_header.h", top / "content_map_header.h")
     shutil.copy(GAME / "content_bytes.h", top / "content_bytes.h")
     (work / "cseries.h").write_text(STUB_CSERIES)
