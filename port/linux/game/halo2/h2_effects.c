@@ -137,7 +137,7 @@ enum
 	H2FX_ENTRY_COUNT = 250,
 	H2FX_MAXIMUM_SOURCES = 2,           /* Halo 2 effects merged into one (an impact and its sweetener) */
 	H2FX_MAXIMUM_TARGETS_CAPPED = 1200, /* (the Vita's) */
-	H2FX_MAXIMUM_TARGETS = 2400,        /* (512 was full once grenades' bounces were made: Zanzibar 512+) */
+	H2FX_MAXIMUM_TARGETS = 3600,        /* (512 was full once grenades' bounces were made: Zanzibar 512+; 2400 once a Halo 3 round had its ricochets and its surfaces' own impacts: Valhalla 2400+) */
 	H2FX_FUNCTION_FLOATS = 40,
 
 	/* this engine's effect (effects.c's layouts) */
