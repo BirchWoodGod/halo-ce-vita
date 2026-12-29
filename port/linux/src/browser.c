@@ -64,7 +64,6 @@ title with or without Delta Peer's identity) */
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
 #include "delta_services/delta_presence.h"
-#include "delta_services/delta_content.h"
 #include "delta_services/adapters/delta_adapters.h"
 
 #include <stdarg.h>
@@ -3113,76 +3112,6 @@ const char *browser_files_tag(const char *files)
 	if (!strcmp(files, HALO2_FILES_SET_XBOX360))
 		return "360";
 	return NULL;
-}
-
-/* (a set's kind in a map identity, delta_content.h; 0 for none) */
-static unsigned long files_kind(const char *files)
-{
-	if (!files)
-		return 0;
-	if (!strcmp(files, HALO2_FILES_SET_MCC))
-		return DELTA_CONTENT_KIND_MCC;
-	if (!strcmp(files, HALO2_FILES_SET_XBOX))
-		return DELTA_CONTENT_KIND_XBOX;
-	if (!strcmp(files, HALO2_FILES_SET_XBOX360))
-		return DELTA_CONTENT_KIND_XBOX360;
-	return 0;
-}
-
-/* a set of files as players read it ("Xbox", "Xbox 360", "MCC"): the game's
-one row on PLAY plays it with HALO 2 MENUS or HALO 3 MENUS set to it */
-static void files_pick_name(int title, const char *files, char *text, size_t size)
-{
-	(void)title;
-	snprintf(text, size, "%s", browser_files_tag(files) ?
-		(!strcmp(files, HALO2_FILES_SET_XBOX360) ? "Xbox 360" : browser_files_tag(files)) : files);
-}
-
-const char *browser_files_switch(const struct browser_game *game, int title, char *text, int size)
-{
-	unsigned long host = files_kind(game->files), mine = files_kind(browser_files_set(title));
-	const char *pick;
-
-	if (text && size > 0)
-		text[0] = 0;
-	if (!host || !mine || host == mine || (title != TITLE_HALO2 && title != TITLE_HALO3))
-		return NULL;
-	pick = halo2_files_pick_id(title, game->files);
-	if (!pick || !halo2_files_set_folder(title, game->files, NULL, 1024))
-		return NULL;
-	if (text && size > 0)
-		snprintf(text, (size_t)size, "Joins with your %s files.", !strcmp(game->files, HALO2_FILES_SET_XBOX360) ?
-			"Xbox 360" : browser_files_tag(game->files));
-	return pick;
-}
-
-int browser_files_differ(const struct browser_game *game, int title, char *text, int size)
-{
-	unsigned long host = files_kind(game->files), mine = files_kind(browser_files_set(title));
-
-	if (text && size > 0)
-		text[0] = 0;
-	/* (either not said: nothing to tell, the join's own check stands) */
-	if (!host || !mine || host == mine)
-		return 0;
-	/* (its files are here too, under their own pick: joined by starting
-	again in it, browser_files_switch) */
-	if (browser_files_switch(game, title, NULL, 0))
-		return 0;
-	if (text && size > 0)
-	{
-		char pick[32];
-		int used;
-
-		delta_content_refusal(title, DELTA_CONTENT_OTHER_FILES, host << DELTA_CONTENT_KIND_SHIFT,
-			mine << DELTA_CONTENT_KIND_SHIFT, NULL, text, size);
-		/* (and the pick that plays them, for a player who gets them) */
-		files_pick_name(title, game->files, pick, sizeof(pick));
-		used = (int)strlen(text);
-		if (used < size - 1)
-			snprintf(text + used, (size_t)(size - used), " They play with the %s files.", pick);
-	}
-	return 1;
 }
 
 static void announce(const char *invite, const struct hosted_game *game)

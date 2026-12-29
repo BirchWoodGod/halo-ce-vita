@@ -72,7 +72,6 @@ void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
 int halo2_files_pick(const char *id, const char **set);
-const char *halo2_files_pick_id(int game, const char *set);
 int halo2_files_set_folder(int game, const char *set, char *path, unsigned long size);
 const char *halo2_files_set(void);
 const char *halo3_files_set(void);
@@ -1729,14 +1728,9 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	boolean ui_online_games_start_network(void);
 	void h2_menu_join_from_outside(int system_link);
 	unsigned long system_milliseconds(void);
-	int halo2_mode_join_switches(char const *invite);
 	char const *start;
 	long length = 0;
 
-	/* (a listed game on the other set of this title's files, which this copy
-	has too: started again in that set's pick, which joins it - h2_port_stubs.c) */
-	if (link && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && halo2_mode_join_switches(link))
-		return TRUE;
 	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
 	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
 	{
@@ -2304,37 +2298,6 @@ boolean halo2_mode_switch_to_title(
 		text[0] ? text : NULL) != 0;
 #else
 	(void)title;
-	(void)link;
-	(void)address;
-	return FALSE;
-#endif
-}
-
-boolean halo2_mode_switch_to_files(
-	char const *pick,
-	char const *link,
-	unsigned long address)
-{
-#if defined(HALO_HALO2) && defined(HALO_LAUNCHER)
-	char text[24];
-	char const *set = NULL;
-	int title = halo2_files_pick(pick, &set);
-
-	if (!title || !set || !halo2_files_set_folder(title, set, NULL, 1024))
-	{
-		platform_log("halo2: no %s files here to join that game with", pick ? pick : "?");
-		return FALSE;
-	}
-	text[0] = 0;
-	if (address)
-	{
-		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
-			(address >> 8) & 0xFF, address & 0xFF);
-	}
-	platform_log("halo%d: the game plays the %s files: starting again in the %s pick to join it", title, set, pick);
-	return launcher_switch_title(pick, link, text[0] ? text : NULL) != 0;
-#else
-	(void)pick;
 	(void)link;
 	(void)address;
 	return FALSE;
@@ -3331,8 +3294,16 @@ boolean halo2_mode_join_refused(
 				name ? halo2_mode_title_map_title(game, name) : map_name, game);
 			snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
-			/* (Halo 3's front end: its own dialog) */
-			if (!halo2_mode_join_message(message))
+			/* (Halo 2's front end: its own error dialog, as identity_refused's;
+			Halo 3's: its own dialog) */
+			if (game == 2)
+			{
+				void h2_menu_join_refused(char const *text);
+
+				platform_log("%s: %s", JOIN_FAILED_TITLE, message);
+				h2_menu_join_refused(message);
+			}
+			else if (!halo2_mode_join_message(message))
 				platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}

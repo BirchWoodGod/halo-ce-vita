@@ -980,6 +980,14 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 				p->slide[3] = h3_cache_readf(cache, at + 0x28);
 			}
 			p->flying_torque_scale = h3_cache_readf(cache, at + 0x34);
+			/* (the whole block as it is, for Halo 3's own fighter, h2_vehicle_physics.c h3vp_fighter) */
+			{
+				int f;
+
+				for (f = 0; f < (int)NUMBEROF(p->h3_fighter); f++)
+					p->h3_fighter[f] = h3_cache_readf(cache, at + 4 * (unsigned long)f);
+				p->has_h3_fighter = 1;
+			}
 			memcpy(v->slide, p->slide, sizeof(v->slide));
 			{
 				char line[512];
@@ -1185,7 +1193,7 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	struct h3_cache_tag t, pt, jt;
 	long count, trigger_count;
 	unsigned long barrels, triggers, barrel;
-	short primary = 0, secondary = NONE;
+	short primary = 0, secondary = NONE, secondary_input = NONE;
 
 	h3->weapon = weapon;
 	if (weapon == NONE || !h3_cache_tag_get(cache, weapon, &t) || t.group_tag != 'weap' ||
@@ -1197,12 +1205,15 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	{
 		primary = h3_cache_read16(cache, triggers + 8);
 		secondary = h3_cache_read16(cache, triggers + H3W_TRIGGER_SECONDARY_BARREL);
+		if (secondary != NONE)
+			secondary_input = h3_cache_read16(cache, triggers + H3W_TRIGGER_INPUT);
 		/* (a second trigger's own barrel: the Banshee's bomb, the Hornet's missiles;
 		HALO_H3_VEHICLE_SECOND_TRIGGER=0: none, as before) */
 		if (trigger_count > 1 && secondary == NONE &&
 			!(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER") && !atoi(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER"))))
 		{
 			secondary = h3_cache_read16(cache, triggers + H3W_TRIGGER_SIZE + 8);
+			secondary_input = h3_cache_read16(cache, triggers + H3W_TRIGGER_SIZE + H3W_TRIGGER_INPUT);
 			/* (its bomb is a second trigger on its gun: a gun of its own, the stand-in's
 			copied - the stand-in's is the other vehicles' too) */
 			if (secondary >= 0 && secondary < count && secondary != (primary >= 0 && primary < count ? primary : 0) &&
@@ -1304,10 +1315,74 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 			/* (its damage Halo 3's: h2w_projectile_write takes a Halo 2 tag;
 			the kit rocket's detonation stands in - flagged) */
 			v->gun2_projectile = NONE;
-			platform_log("h3 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s, range %.1f (its damage the kit rocket's: flagged)",
-				v->name, v->gun2_rate, tag_short_name(h3_cache_tag_name(cache, projectile2)), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f, v->gun2_range);
+			/* (the trigger's input, @4: 0 the right trigger, 1 the left, 2 the melee button. Halo 3 fires a trigger
+			from the press its input names - weapon_update's trigger_down[trigger_definition->input], set by
+			units.cpp's unit_update_weapons from the unit's control bits 18, 19 and 31, which player_control.cpp's
+			player_control_get_controller_input sets from the right trigger, the left trigger and, in a seat, B;
+			Aaron Summers' (summers-aaron) Halo 3 decomp, commit f0728e3, objectslibxbox/weapons.cpp,
+			objectslibxbox/units.cpp, blamlibxbox/player_control.cpp. The Banshee's bomb is on B) */
+			v->gun2_input = secondary_input;
+			v->gun2_no_boost_fire = (h3_cache_read32(cache, t.address + H3W_WEAP_FLAGS) & (1UL << 19)) != 0;
+			{
+				long detonation = h3_cache_reference(cache, pt.address + H3W_PROJ_DETONATION_DAMAGE);
+				long impact = h3_cache_reference(cache, pt.address + H3W_PROJ_IMPACT_DAMAGE);
+				struct h3w_jpt dj, ij;
+				boolean has_detonation = h3w_jpt_read(cache, detonation, &dj), has_impact = h3w_jpt_read(cache, impact, &ij);
+
+				/* (its detonation's damage Halo 3's - 140 out to 1.5 wu for the Banshee's bomb, hurting its owner
+				as every other -, on the bomb's own copy of the kit rocket's explosion, h2_vehicles.c: the kit's
+				Halo 1 rocket explosion reached farther and hurt more, a bomb bursting on a wall killed the
+				pilot. HALO_H3_BOMB_KIT_DAMAGE=1: the kit rocket's, as before) */
+				if (has_detonation && !getenv("HALO_H3_BOMB_KIT_DAMAGE"))
+				{
+					v->gun2_h3_damage_read = TRUE;
+					memcpy(v->gun2_h3_radius, dj.radius, sizeof(v->gun2_h3_radius));
+					memcpy(v->gun2_h3_damage, dj.damage, sizeof(v->gun2_h3_damage));
+					v->gun2_h3_acceleration = dj.acceleration;
+					v->gun2_h3_flags = dj.flags;
+					v->gun2_h3_side_effect = dj.side_effect;
+					v->gun2_h3_spartan[0] = dj.spartan[0];
+					v->gun2_h3_spartan[1] = dj.spartan[1];
+					snprintf(v->gun2_h3_damage_name, sizeof(v->gun2_h3_damage_name), "%s", dj.name);
+				}
+				platform_log("h3 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s, range %.1f (its damage %s); "
+					"its trigger's input %d (%s); the gun %s fire while boosting; its detonation %s %.1f..%.1f out to %.2f..%.2f, flags %lx (%s the owner), its impact %s %.1f",
+					v->name, v->gun2_rate, tag_short_name(h3_cache_tag_name(cache, projectile2)), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f, v->gun2_range,
+					v->gun2_h3_damage_read ? "its detonation's, on the kit rocket's explosion" : "the kit rocket's",
+					(int)secondary_input, secondary_input == 0 ? "right trigger" : secondary_input == 1 ? "left trigger" : secondary_input == 2 ? "melee" : "none",
+					(h3_cache_read32(cache, t.address + H3W_WEAP_FLAGS) & (1UL << 19)) ? "cannot" : "can",
+					has_detonation ? dj.name : "none", dj.damage[1], dj.damage[2], dj.radius[0], dj.radius[1], has_detonation ? dj.flags : 0UL,
+					(has_detonation && (dj.flags & 1)) ? "spares" : "hurts", has_impact ? ij.name : "none", ij.damage[2]);
+			}
 		}
 	}
+}
+
+/* (h2_vehicles.c, the bomb's tags) a Halo 3 second barrel's detonation
+damage written on the bomb's own copy of the kit rocket's explosion at root:
+Halo 3's radii, damage, acceleration, flags and Spartan multipliers
+(h3w_jpt_write); FALSE: none read, the copy left the kit's */
+H2_ALIGN static boolean h3v_bomb_damage_write(struct region *r, unsigned long root, struct h2v_vehicle const *v)
+{
+	struct h3w_jpt j;
+
+	if (!v->gun2_h3_damage_read)
+		return FALSE;
+	memset(&j, 0, sizeof(j));
+	j.valid = TRUE;
+	j.tag = NONE;
+	memcpy(j.radius, v->gun2_h3_radius, sizeof(j.radius));
+	memcpy(j.damage, v->gun2_h3_damage, sizeof(j.damage));
+	j.acceleration = v->gun2_h3_acceleration;
+	j.flags = v->gun2_h3_flags;
+	j.side_effect = v->gun2_h3_side_effect;
+	j.spartan[0] = v->gun2_h3_spartan[0];
+	j.spartan[1] = v->gun2_h3_spartan[1];
+	snprintf(j.name, sizeof(j.name), "%s", v->gun2_h3_damage_name);
+	h3w_jpt_write(r, root, &j);
+	platform_log("h3 vehicles: %s: its bomb's detonation Halo 3's %s: %.1f..%.1f out to %.2f..%.2f, %s its owner", v->name, j.name,
+		j.damage[1], j.damage[2], j.radius[0], j.radius[1], (j.flags & 1) ? "sparing" : "hurting");
+	return TRUE;
 }
 
 /* ---------- private code: the graph */
@@ -1787,6 +1862,9 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	v->blip_size = -1;
 	v->gun_sound = NONE;
 	v->gun_damage_tag = v->gun_detonation_tag = v->gun2_impact_tag = v->gun2_projectile = NONE;
+	v->gun2_input = NONE;
+	v->gun2_no_boost_fire = FALSE;
+	v->gun2_h3_damage_read = FALSE;
 	v->h2_collision = v->h2_render_model = NONE;
 	snprintf(v->name, sizeof(v->name), "%s", k->collection);
 	snprintf(h3->h3_name, sizeof(h3->h3_name), "%s", tag_short_name(k->pieces[0].render_model));
@@ -2054,7 +2132,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			/* (the turrets somebody mounts: solid, and broken by damage) */
 			!strcmp(v->name, "machinegun_turret") || !strcmp(v->name, "plasma_cannon") || !strcmp(v->name, "shade"));
 	}
-	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
+	v->physics.secondary_on_melee = v->gun2_rate > 0.0f && v->gun2_input == 2 ? 1 | (v->gun2_no_boost_fire ? 2 : 0) : 0;
 	/* its vitality (the hlmt's damage info) */
 	if (h3_cache_block(cache, ht.address + H3V_HLMT_DAMAGE_INFO, 4, &count, &block) && count > 0)
 		v->vitality = h3_cache_readf(cache, block + H3V_DAMAGE_INFO_VITALITY);

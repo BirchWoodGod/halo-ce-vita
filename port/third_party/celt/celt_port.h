@@ -1,12 +1,14 @@
 /*
 CELT_PORT.H
 
-(port) Included before every file of libcelt 0.11 (PORT.md) and before its
-celt.h wherever the game uses it: the library's external names given a
-celt011_ prefix, so that they do not meet Opus's CELT of the same names
-(port/third_party/opus: ec_dec_init, quant_all_bands and the rest are in
-both, and differ), and its allocations made from the port's own (FMOD's
-mode for MCC's banks is made once, fsb_celt.c: nothing is freed).
+(port) Included before every file of libcelt 0.11.0 (README.md) and before
+its celt.h wherever the game uses it (fsb_celt.c): the library's external
+names given a celt011_ prefix, so that they do not meet Opus's CELT of the
+same names (port/third_party/opus: ec_dec_init, quant_all_bands and the rest
+are in both, and differ), and its allocations made from the port's own
+(FMOD's mode for MCC's banks is made once, fsb_celt.c: nothing is freed).
+The library's own files are as Xiph released them; this is the only place
+its build is set.
 
 Generated from the names the library's objects define (nm); a name
 defined by a configuration this build does not use is harmless here.
@@ -15,7 +17,10 @@ defined by a configuration this build does not use is harmless here.
 #ifndef __CELT_PORT_H
 #define __CELT_PORT_H
 
-/* the library's configuration (its config.h, which it is not given) */
+/* the library's configuration (its config.h, which it is not given):
+floating point, the custom modes only (FMOD's, 44100 Hz with 512 samples a
+frame, is one; the static modes are left out), and the pitch postfilter on,
+as FMOD's encoder had it */
 #ifndef CELT_BUILD
 #define CELT_BUILD 1
 #endif
@@ -25,18 +30,17 @@ defined by a configuration this build does not use is harmless here.
 #ifndef CUSTOM_MODES
 #define CUSTOM_MODES 1
 #endif
-/* the configuration FMOD's frames are decoded with (the one Opus's
-integration of CELT 0.11 used, and the only one that decodes every frame of
-MCC's banks): the pitch postfilter on, and the decoder's signalling a
-setting (fsb_celt.c switches it off: FMOD's frames carry no
-table-of-contents byte). Built without it, the postfilter is off and the
-signalling always on, and two frames of five in a dialogue stream do not
-decode */
-#ifndef OPUS_BUILD
-#define OPUS_BUILD 1
+#ifndef CUSTOM_MODES_ONLY
+#define CUSTOM_MODES_ONLY 1
 #endif
 #ifndef ENABLE_POSTFILTER
 #define ENABLE_POSTFILTER 1
+#endif
+#ifndef HAVE_LRINTF
+#define HAVE_LRINTF 1
+#endif
+#ifndef HAVE_LRINT
+#define HAVE_LRINT 1
 #endif
 
 /* allocation: celt011_alloc (zeroed memory) and celt011_free, the port's */
@@ -46,6 +50,12 @@ decode */
 #define celt_free celt011_free
 void *celt011_alloc(int size);
 void celt011_free(void *pointer);
+
+/* (entcode.h calls ec_ilog before it declares it, where no count of leading
+zeros is found for it, as with clang outside glibc: declared here first) */
+#include <stdint.h>
+#define ec_ilog celt011_ec_ilog
+int celt011_ec_ilog(uint32_t value);
 
 #define alg_quant celt011_alg_quant
 #define alg_unquant celt011_alg_unquant
@@ -75,6 +85,7 @@ void celt011_free(void *pointer);
 #define _celt_lpc celt011__celt_lpc
 #define celt_mode_create celt011_celt_mode_create
 #define celt_mode_destroy celt011_celt_mode_destroy
+#define celt_mode_info celt011_celt_mode_info
 #define celt_strerror celt011_celt_strerror
 #define clt_mdct_backward celt011_clt_mdct_backward
 #define clt_mdct_clear celt011_clt_mdct_clear
@@ -100,7 +111,6 @@ void celt011_free(void *pointer);
 #define ec_enc_init celt011_ec_enc_init
 #define ec_encode celt011_ec_encode
 #define ec_encode_bin celt011_ec_encode_bin
-#define ec_enc_patch_initial_bits celt011_ec_enc_patch_initial_bits
 #define ec_enc_shrink celt011_ec_enc_shrink
 #define ec_enc_uint celt011_ec_enc_uint
 #define ec_laplace_decode celt011_ec_laplace_decode
@@ -128,18 +138,12 @@ void celt011_free(void *pointer);
 #define quant_coarse_energy celt011_quant_coarse_energy
 #define quant_energy_finalise celt011_quant_energy_finalise
 #define quant_fine_energy celt011_quant_fine_energy
+#define remove_doubling celt011_remove_doubling
 #define renormalise_vector celt011_renormalise_vector
 #define spreading_decision celt011_spreading_decision
 #define stereo_itheta celt011_stereo_itheta
 #define unquant_coarse_energy celt011_unquant_coarse_energy
 #define unquant_energy_finalise celt011_unquant_energy_finalise
 #define unquant_fine_energy celt011_unquant_fine_energy
-
-/* (and those OPUS_BUILD makes external) */
-#define celt_decode_with_ec celt011_celt_decode_with_ec
-#define celt_decode_with_ec_float celt011_celt_decode_with_ec_float
-#define celt_encode_with_ec celt011_celt_encode_with_ec
-#define celt_encode_with_ec_float celt011_celt_encode_with_ec_float
-#define remove_doubling celt011_remove_doubling
 
 #endif

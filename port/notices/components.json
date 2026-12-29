@@ -367,6 +367,25 @@
       ]
     },
     {
+      "name": "CELT",
+      "use": "Halo 2 and Halo 3 modes: the CELT sounds of MCC's Halo CE banks (dialogue, music and streamed sounds), decoded as they load.",
+      "source": "https://downloads.xiph.org/releases/celt/celt-0.11.0.tar.gz (release 0.11.0: its library files, unchanged; port/third_party/celt/README.md)",
+      "copyright": [
+        "Copyright 2001-2011 Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Xiph.Org Foundation, Gregory Maxwell, Mark Borgerding, and other contributors"
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/third_party/celt/COPYING"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/celt"
+      ]
+    },
+    {
       "name": "libva headers",
       "use": "Clips on Linux (F10): the VAAPI headers FFmpeg's H.264 encoder is built with. libva itself is the system's own, loaded when clips start, and is not in the download.",
       "source": "https://github.com/intel/libva (release 2.22.0: its headers, from the release tarball, tools/ffmpeg_build.py)",

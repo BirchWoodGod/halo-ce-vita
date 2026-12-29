@@ -386,7 +386,7 @@ static void game_apply(void)
 		memset(name, 0, sizeof(name));
 		memset(&profile, 0, sizeof(profile));
 		player_ui_get_active_player_profile(0, &profile);
-		memcpy(name, profile.player_name, sizeof(name) - sizeof(wchar_t));
+		memcpy(name, profile.player_name, MIN(sizeof(name) - sizeof(wchar_t), sizeof(profile.player_name)));
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 		{
 			extern boolean profile_names_local_game_name(long local_player, wchar_t *name, long size);

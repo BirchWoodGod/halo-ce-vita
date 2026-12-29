@@ -75,6 +75,7 @@ What Custom Edition holds otherwise, and what the pack holds instead:
 #include "h2_ce_map.h"
 #include "ogg_sound.h"
 #include "xbox_adpcm_encoder.h"
+#include "fsb_celt.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
 #include <math.h>
@@ -230,8 +231,12 @@ struct scene_pack_ce
 	long bitmaps_halved;
 	long permutations_transcoded;
 	long permutations_truncated;
-	/* (port) MCC's CELT streams left out (silent): scene_pack_ce_permutation_write */
+	/* (port) MCC's CELT streams decoded into the pack, and those left out
+	(silent): scene_pack_ce_permutation_write */
 	long permutations_silent;
+	long permutations_transcoded_celt;
+	/* (a CELT stream that would not decode said, once) */
+	boolean celt_failure_said;
 	/* (port) MCC's own map's structure bsps as the map links them, and the
 	one read's vertices in the file (the menus' backdrop from MCC's a30:
 	scene_pack_ce_structure_bsp, scene_pack_ce_bsp_material_buffers) */
@@ -451,6 +456,7 @@ static char const *const resource_map_names[NUMBER_OF_RESOURCE_MAP_TYPES] = { NU
 boolean (*scene_pack_ce_mcc_sound_open)(unsigned long combined_offset, unsigned long bank_bytes, char *reason,
 	long reason_size) = NULL;
 void (*scene_pack_ce_mcc_sound_close)(void) = NULL;
+int (*scene_pack_ce_mcc_celt_read)(int bank, uint32_t offset, uint32_t size, void *buffer) = NULL;
 
 /* (port) the sound effects' bank of MCC's own maps, which have no sounds.map
 (the game's MCC sounds): its path (mcc_sound.h's) */
@@ -802,8 +808,11 @@ void scene_pack_ce_close(
 
 	if (!ce)
 		return;
+	if (ce->permutations_transcoded_celt)
+		platform_log("scene packs: %s.map: %ld sounds of MCC's CELT banks decoded into the pack", ce->name,
+			ce->permutations_transcoded_celt);
 	if (ce->permutations_silent)
-		platform_log("scene packs: %s.map: %ld sounds of MCC's CELT banks left silent (no reader of them here)",
+		platform_log("scene packs: %s.map: %ld sounds of MCC's CELT banks left silent",
 			ce->name, ce->permutations_silent);
 	ce_file_close(&ce->map);
 	for (type = 0; type < NUMBER_OF_RESOURCE_MAP_TYPES; type++)
@@ -2289,6 +2298,84 @@ static int ogg_read(void *context, uint32_t offset, uint32_t size, void *buffer)
 	return ce_combined_read(reader->ce, reader->offset + offset, size, buffer);
 }
 
+#ifdef HALO_HALO2
+/* (port) a stream of one of MCC's CELT banks (`bank`, the stream at
+`reader`'s offset and size in the bank's file) decoded (fsb_celt.h) and
+made `output_bytes` of Xbox ADPCM of `channels` at `rate`: FALSE (said once
+a map) when there is no reader of the banks or the stream does not decode */
+static boolean celt_stream_encode(struct scene_pack_ce *ce, int bank, struct pcm_reader const *reader, int channels,
+	long rate, unsigned char *output, unsigned long output_bytes)
+{
+	struct xbox_adpcm_encoder encoder;
+	struct xbox_adpcm_rate rate_state;
+	uint8_t payload[FSB_CELT_MAXIMUM_PAYLOAD_BYTES];
+	int16_t pcm[FSB_CELT_FRAME_SAMPLES * 2];
+	void *decoder = NULL;
+	unsigned long at = 0;
+	char const *failure = NULL;
+
+	if (!scene_pack_ce_mcc_celt_read)
+		failure = "no reader of MCC's CELT banks";
+	else if (!fsb_celt_decoder_bytes(channels) || !(decoder = malloc(FSB_CELT_DECODER_MAXIMUM_BYTES)) ||
+		!fsb_celt_decoder_start(decoder, FSB_CELT_DECODER_MAXIMUM_BYTES, channels))
+	{
+		failure = "no CELT decoder";
+	}
+	else if (!xbox_adpcm_encoder_begin(&encoder, output, (uint32_t)output_bytes, channels) ||
+		!xbox_adpcm_rate_begin(&rate_state, &encoder, FSB_CELT_RATE, rate))
+	{
+		failure = "a rate or channel count not taken";
+	}
+	/* (each frame an 8-byte header and its payload; FMOD pads a stream to
+	its alignment after the last frame: what is not a header ends it) */
+	while (!failure && at + FSB_CELT_HEADER_BYTES <= reader->size && !encoder.full)
+	{
+		uint8_t header[FSB_CELT_HEADER_BYTES];
+		uint32_t length;
+		int frame;
+
+		if (!scene_pack_ce_mcc_celt_read(bank, (uint32_t)(reader->offset + at), FSB_CELT_HEADER_BYTES, header))
+		{
+			failure = "the bank cannot be read";
+			break;
+		}
+		if (header[0] != 0x17 || header[1] != 0xC3 || header[2] != 0x0D || header[3] != 0xF3)
+			break;
+		length = (uint32_t)header[4] | (uint32_t)header[5] << 8 | (uint32_t)header[6] << 16 | (uint32_t)header[7] << 24;
+		if (!length || length > FSB_CELT_MAXIMUM_PAYLOAD_BYTES || length > reader->size - at - FSB_CELT_HEADER_BYTES)
+			failure = "a damaged frame";
+		else if (!scene_pack_ce_mcc_celt_read(bank, (uint32_t)(reader->offset + at + FSB_CELT_HEADER_BYTES), length, payload))
+			failure = "the bank cannot be read";
+		else if (fsb_celt_decode(decoder, payload, length, pcm) != FSB_CELT_FRAME_SAMPLES)
+			failure = "a frame that does not decode";
+		if (failure)
+			break;
+		for (frame = 0; frame < FSB_CELT_FRAME_SAMPLES; frame++)
+		{
+			int values[XBOX_ADPCM_MAXIMUM_CHANNELS];
+
+			values[0] = pcm[channels * frame];
+			values[1] = channels == 2 ? pcm[2 * frame + 1] : values[0];
+			xbox_adpcm_rate_frame(&rate_state, values);
+		}
+		at += FSB_CELT_HEADER_BYTES + length;
+	}
+	if (!failure)
+	{
+		xbox_adpcm_rate_finish(&rate_state);
+		xbox_adpcm_encoder_finish(&encoder);
+	}
+	if (decoder)
+		free(decoder);
+	if (failure && !ce->celt_failure_said)
+	{
+		ce->celt_failure_said = TRUE;
+		platform_log("scene packs: %s.map: a sound of MCC's CELT banks is silent: %s", ce->name, failure);
+	}
+	return failure == NULL;
+}
+#endif
+
 boolean scene_pack_ce_permutation_write(
 	struct scene_pack_ce *ce,
 	void *permutation_bytes,
@@ -2336,18 +2423,39 @@ boolean scene_pack_ce_permutation_write(
 		unsigned long block_bytes = (unsigned long)OGG_SOUND_ADPCM_BLOCK_BYTES * (unsigned long)channels;
 
 #ifdef HALO_HALO2
-		/* (port) this game's packs have no reader of MCC's CELT banks
-		(Halo 2 mode's kit, scene_packs.c's load and its tag check take
-		samples in the pack's data only): the stream is left out and the
+		/* (port) this game's packs take samples in the pack's data only
+		(Halo 2 mode's kit, scene_packs.c's load and its tag check): the
+		stream is decoded here (fsb_celt.h) and made the Xbox ADPCM its
+		permutation's buffer size says, at the tag's rate (h2_ce_mcc_sounds.c
+		set both), written as the map's own are below. Without a reader of
+		the banks, or a stream that does not decode, it is left out and the
 		permutation is silent, as a sound the game cannot decode plays */
-		(void)block_bytes;
-		permutation.compression = SOUND_COMPRESSION_XBOX_ADPCM;
-		permutation.sample_buffer_size = 0;
-		permutation.samples.size = 0;
-		permutation.samples.file_offset = 0;
-		ce->permutations_silent++;
-		memcpy(permutation_bytes, &permutation, sizeof(permutation));
-		return TRUE;
+		output_bytes = permutation.sample_buffer_size > 0 ? (unsigned long)permutation.sample_buffer_size : 0;
+		if (output_bytes > OGG_SOUND_MAXIMUM_ADPCM_BYTES)
+		{
+			output_bytes = OGG_SOUND_MAXIMUM_ADPCM_BYTES / block_bytes * block_bytes;
+			ce->permutations_truncated++;
+		}
+		output = output_bytes ? malloc(output_bytes) : NULL;
+		if (!output || !celt_stream_encode(ce, (int)(compression & 0xFF), &reader, channels, rate, output, output_bytes))
+		{
+			if (output)
+				free(output);
+			permutation.compression = SOUND_COMPRESSION_XBOX_ADPCM;
+			permutation.sample_buffer_size = 0;
+			permutation.samples.size = 0;
+			permutation.samples.file_offset = 0;
+			ce->permutations_silent++;
+			memcpy(permutation_bytes, &permutation, sizeof(permutation));
+			return TRUE;
+		}
+		/* (now samples of the pack's data, rebased with the rest:
+		scene_pack.c's rebase_visit) */
+		permutation.samples.pad &= ~(unsigned long)CUSTOM_EDITION_SAMPLES_MCC_CELT_FLAG;
+		written = output_bytes;
+		ce->permutations_transcoded++;
+		ce->permutations_transcoded_celt++;
+		goto write;
 #endif
 		if (permutation.sample_buffer_size > OGG_SOUND_MAXIMUM_ADPCM_BYTES)
 		{
@@ -2507,6 +2615,9 @@ boolean scene_pack_ce_permutation_write(
 		}
 		ce->permutations_transcoded++;
 	}
+#ifdef HALO_HALO2
+write:
+#endif
 	if (written && written < (unsigned long)OGG_SOUND_ADPCM_BLOCK_BYTES * (unsigned long)channels)
 		written = 0;
 	if (written && fwrite(output, 1, written, data) != written)
