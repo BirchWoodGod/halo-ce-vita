@@ -2117,6 +2117,18 @@ static const struct config_setting config_settings[] =
 		"The ways the bots go to their goals: \"direct\" (the shortest way),\n"
 		"\"lanes\" (the attackers spread over the map's side lanes, flanking) or\n"
 		"\"mixed\" (most direct, a few on the side lanes)." },
+#ifdef HALO_MPBOTS_PLAYLIST
+	/* (port/linux/game/mpbots_playlist.inc: Halo CE Vita 1.1.3's bots.playlist) */
+	{ "mpbots.playlist", _config_string, "\"off\"", "HALO_MPBOTS_PLAYLIST", _environment_value, _platform_all,
+		"A split screen game with bots goes on to its next map and game type by\n"
+		"itself after the scores: \"off\" (the default), \"small\" (the small\n"
+		"maps), \"big\" (Blood Gulch, Sidewinder, Boarding Action), \"all\" or\n"
+		"\"custom\" (mpbots.playlist_file). CANCEL START in the lobby stops it." },
+	{ "mpbots.playlist_file", _config_string, "\"bots_playlist.txt\"", "HALO_MPBOTS_PLAYLIST_FILE", _environment_value,
+		_platform_all,
+		"The custom playlist's file in the data folder: a game a line, a map and\n"
+		"a game type (\"bloodgulch ctf+vehicles\"); # starts a comment." },
+#endif
 #endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
@@ -6220,6 +6232,9 @@ static const struct
 	{ "mpbots.skill", { "easy", "normal", "heroic", "legendary", NULL }, "\"normal\"" },
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
 	{ "mpbots.routes", { "direct", "lanes", "mixed", NULL }, "\"direct\"" },
+#ifdef HALO_MPBOTS_PLAYLIST
+	{ "mpbots.playlist", { "off", "small", "big", "all", "custom", NULL }, "\"off\"" },
+#endif
 #endif
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },
 	{ "tuning.effects", { "full", "reduced", "minimal", NULL }, NULL },

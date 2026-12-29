@@ -92,6 +92,15 @@ static const struct setting
 	{ "HALO_NET_HOST_PUBLIC", "true", "network", "host_public", KIND_BOOLEAN, 0, 0, NULL },
 	{ "HALO_NET_COOP_PUBLIC", "false", "network", "coop_public", KIND_BOOLEAN, 0, 0, NULL },
 	{ "HALO_NET_BLOCK_MOUSE_AIM_ASSIST", "false", "network", "block_mouse_aim_assist", KIND_BOOLEAN, 0, 0, NULL },
+	/* (Halo CE Vita's offline bots: its Multiplayer tab's Bot rows. Online
+	bots, HALO_BOTS_ONLINE, has no match: Warthog's games you host take
+	mpbots.count's bots, its public ones with mpbots.public) */
+	{ "HALO_BOTS", "0", "mpbots", "count", KIND_INTEGER, 0, 15, NULL },
+	{ "HALO_BOT_SKILL", "normal", "mpbots", "skill", KIND_WORD, 0, 0, "easy normal heroic legendary" },
+	{ "HALO_BOT_TEAMS", "even", "mpbots", "teams", KIND_WORD, 0, 0, "even against" },
+	{ "HALO_BOT_VEHICLES", "1", "mpbots", "vehicles", KIND_BOOLEAN, 0, 0, NULL },
+	{ "HALO_BOT_ROUTES", "direct", "mpbots", "routes", KIND_WORD, 0, 0, "direct lanes mixed" },
+	{ "HALO_BOT_PLAYLIST", "off", "mpbots", "playlist", KIND_WORD, 0, 0, "off small big all custom" },
 };
 
 /* the buttons' rows and what each has untouched */

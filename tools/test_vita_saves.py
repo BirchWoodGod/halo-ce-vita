@@ -551,7 +551,7 @@ def test_settings_table_names_warthog_settings():
     source = (SETUP / "save_settings.c").read_text()
     table = source[source.index("} settings[] ="):source.index("/* the buttons' rows")]
     rows = [line.split('"') for line in table.splitlines() if line.strip().startswith('{ "HALO_')]
-    assert len(rows) == 20
+    assert len(rows) == 26
     for row in rows:
         assert f'"{row[5]}.{row[7]}"' in declared, f"{row[5]}.{row[7]}"
 
@@ -585,6 +585,23 @@ def test_settings_first_start_no_config(program, tmp_path):
     assert run.number("settings_converted") == len(CONVERTED)
     assert live_settings((data / "config.toml").read_text()) == CONVERTED
     assert not (data / "config.toml.before-import").exists()
+
+
+def test_settings_bots(program, tmp_path):
+    """Halo CE Vita's Bot rows: those the player changed, as Warthog's mpbots settings"""
+    old = tmp_path / "haloce-vita"
+    add_profile(old, "Chief")
+    values = {"HALO_SETTINGS_BUILD": "1.1.3", "HALO_BOTS": "7", "HALO_BOT_SKILL": "legendary", "HALO_BOT_TEAMS": "even",
+              "HALO_BOT_VEHICLES": "0", "HALO_BOT_ROUTES": "lanes", "HALO_BOT_PLAYLIST": "big", "HALO_BOTS_ONLINE": "full",
+              "HALO_SETTINGS_END": "1"}
+    write(old / "settings.txt", settings_text(values))
+    data = tmp_path / "warthog-vita"
+    run = Run(program, "copy", data, sources_of(tmp_path))
+    # (Bot teams at the old default left out; Online bots has no match)
+    assert run.number("settings_converted") == 5 and run.number("settings_left") == 1
+    assert live_settings((data / "config.toml").read_text()) == {
+        "mpbots.count": "7", "mpbots.skill": '"legendary"', "mpbots.vehicles": "false", "mpbots.routes": '"lanes"',
+        "mpbots.playlist": '"big"'}
 
 
 def test_settings_defaults_and_bad_values_left(program, tmp_path):

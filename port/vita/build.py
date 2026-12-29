@@ -159,6 +159,9 @@ HALO3_DEVICE_WINDOW = {
     "tag_cache": "0x3000000UL",
 }
 
+# the most multiplayer bots in Halo: Combat Evolved's program (--vita-ce-bots)
+CE_BOTS_MOST = 15
+
 # what the Vita asks of the shared code (the game's
 # port/linux/include/halo_console_features.h lists each capability)
 CONSOLE_FEATURES = [
@@ -575,6 +578,9 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-halo3-device", action="store_true",
                         help="with --vita-halo2: the memory window sized for a real Vita and Halo 3's multiplayer "
                              "maps (HALO3_DEVICE_WINDOW); not with --vita-halo2-device")
+    parser.add_argument("--vita-ce-bots", metavar="N", type=int, default=CE_BOTS_MOST,
+                        help=f"the most multiplayer bots in Halo: Combat Evolved's program (default {CE_BOTS_MOST}); "
+                             "0 leaves the bots and their map navigation out of it")
     parser.add_argument("--vita-all-games", action="store_true",
                         help="the whole app from this one configure: eboot.bin (Halo: Combat Evolved) and, built beside "
                              "it with their own memory windows, halo2.bin (--vita-halo2 --vita-halo2-device) and "
@@ -880,6 +886,19 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
             # The Halo 3 device build has them too (the same bots' code).
             # mpbots.count is 0 unless set
             defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", "-DMPBOTS_WANTED_MOST=4"]
+    ce_bots_most = getattr(args, "vita_ce_bots", CE_BOTS_MOST)
+    if ce_bots_most < 0 or ce_bots_most > 15:
+        raise SystemExit("--vita-ce-bots: 0 to 15")
+    if not halo2 and ce_bots_most:
+        # Halo: Combat Evolved's program: the multiplayer bots and their map
+        # navigation, as Halo CE Vita 1.1.3 had them (BOTS in the lobby and
+        # GAME SETUP, skill, teams, vehicles, routes; bots in a game this
+        # Vita hosts). mpbots.count is 0 unless set. And 1.1.3's playlist: a
+        # split screen game with bots goes on to its next map and game type
+        # after the scores (mpbots.playlist, chupathingyce
+        # port/linux/game/mpbots_playlist.inc)
+        defines += ["-DHALO_MPBOTS=1", "-DHALO_AI_NAV=1", f"-DMPBOTS_WANTED_MOST={ce_bots_most}",
+                    "-DHALO_MPBOTS_PLAYLIST"]
     # a release build is the release-style build too: the debug decomp's
     # asserts compiled out as retail compiled them out, but for the memory
     # checks (configure.py --console-no-debug-asserts), and the busiest
