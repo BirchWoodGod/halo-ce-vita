@@ -1943,11 +1943,7 @@ static void h2_menu_button_key_targets(struct h2_menu_frame const *frame, struct
 /* (a line's shadow being drawn: its words alone, no button icon's) */
 static boolean h2_menu_line_shadow;
 
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 float halo_screen_pixel_scale(void);
-#else
-#define halo_screen_pixel_scale() 1.0f
-#endif
 
 /* (the menus' words at the display's pixels: the menu's canvas is drawn
 scaled to the window - 1.125 times MCC's fonts at 1080 lines, 0.75 at 720;

@@ -1862,11 +1862,7 @@ left, 1 centred, 2 right) at the HUD's scale: FALSE not drawn (no font).
 (The HUD's units are the 480 lines' (h2_hud_view_scale); the font is made
 at the display's pixels, halo_screen_pixel_scale, and each glyph put on
 the display's whole pixels) */
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 float halo_screen_pixel_scale(void);
-#else
-#define halo_screen_pixel_scale() 1.0f
-#endif
 
 static boolean h2_hud_text_draw(long table_index, char const *text, real x, real baseline, real scale, long justification, pixel32 color)
 {
