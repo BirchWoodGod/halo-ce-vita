@@ -1257,8 +1257,21 @@ short h3_net_lobby_most(boolean coop)
 
 	if (coop)
 		return H3_COOP_MAXIMUM_PLAYERS;
-	if (game && game->maximum_players > 0 && game->maximum_players < most)
+	if (!game || game->maximum_players <= 0)
+		return most;
+	/* (a game's own most below the slots every game has - a server's, as its host set it, past 16 too -; the slots
+	themselves are a game that set none, a Halo 3 lobby's 16 while it holds no more) */
+	if (game->maximum_players < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 		most = (short)game->maximum_players;
+	else
+	{
+		long slot, players = 0;
+
+		for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+			players += network_player_is_valid(&game->players[slot]) ? 1 : 0;
+		if (players > most)
+			most = (short)game->maximum_players;
+	}
 	return most;
 }
 
