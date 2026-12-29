@@ -673,6 +673,13 @@ HALO_CONSOLE_INTERFACE_SPLIT
 	(halo_d3d_interface_begin, the port's own) draws what follows at the
 	display's resolution, over the scaled picture. Not the loading screen,
 	whose frames are read back out of the back buffer
+HALO_CONSOLE_PROMPT_BUTTON_NAMES
+	a console whose own controls the player can move the game's buttons
+	between: a Halo 2 or Halo 3 prompt that names a bumper in words
+	("Press RB to ...", halo2_mode.c halo2_mode_prompt_button_text) asks
+	the console for the name of the control the button is on now
+	(halo_console_prompt_button_name, the port's own; NULL on none: the
+	map's picture is drawn)
 HALO_PORT_WIDE_INTERFACE
 	(not set by a port) a build whose interface can be wider than 640
 	columns: every native build, and a console with
