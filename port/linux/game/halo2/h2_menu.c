@@ -5078,7 +5078,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	char const *button_words = index == H2_MENU_SCREEN_PCR && h2_menu_buttons_shown ? h2_menu_buttons_shown : screen->buttons;
 
 	if (button_words[0] && skin && !h2_menu_motion_out && (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause))))
+		index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause))
 	{
 		for (k = 0; k < f->text_count; k++)
 		{
