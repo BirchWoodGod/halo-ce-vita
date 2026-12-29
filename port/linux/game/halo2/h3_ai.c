@@ -1966,42 +1966,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 	}
 }
 
-/* mpbots.c's path learning on a Halo 3 level (h3_ai.h) */
-static boolean h3_ai_nav_learn_on(void)
-{
-	char const *setting = getenv("HALO_H3_NAV_LEARN");
-
-	return !(setting && !atoi(setting));
-}
-
-boolean h3_ai_nav_object_tested(long definition_index)
-{
-	char const *setting = getenv("HALO_H3_NAV_OBJECTS");
-	char const *name;
-
-	if (!h3_ai_nav_learn_on() || (setting && atof(setting) == 0.0) || definition_index == NONE)
-		return FALSE;
-	name = tag_get_name(definition_index);
-	return name && !strncmp(name, "h3\\instances\\", 13);
-}
-
-boolean h3_ai_nav_learn_full_stops(void)
-{
-	return h3_ai_nav_learn_on();
-}
-
 #else
-
-boolean h3_ai_nav_object_tested(long definition_index)
-{
-	(void)definition_index;
-	return FALSE;
-}
-
-boolean h3_ai_nav_learn_full_stops(void)
-{
-	return FALSE;
-}
 
 void h3_ai_sources_reset(void)
 {
@@ -2078,6 +2043,36 @@ boolean h3_ai_unit_berserk_seat(long unit_index)
 }
 
 #endif
+
+/* mpbots.c's path learning on a Halo 3 level (h3_ai.h): in every build with the bots, the handhelds'
+too - without it each failed avoidance beside a level's instanced geometry learnt an object the full
+list never kept, the search was asked again, and the bots walked with no path */
+#include <stdlib.h>
+#include <string.h>
+char *tag_get_name(long tag_index);
+
+static boolean h3_ai_nav_learn_on(void)
+{
+	char const *setting = getenv("HALO_H3_NAV_LEARN");
+
+	return !(setting && !atoi(setting));
+}
+
+boolean h3_ai_nav_object_tested(long definition_index)
+{
+	char const *setting = getenv("HALO_H3_NAV_OBJECTS");
+	char const *name;
+
+	if (!h3_ai_nav_learn_on() || (setting && atof(setting) == 0.0) || definition_index == NONE)
+		return FALSE;
+	name = tag_get_name(definition_index);
+	return name && !strncmp(name, "h3\\instances\\", 13);
+}
+
+boolean h3_ai_nav_learn_full_stops(void)
+{
+	return h3_ai_nav_learn_on();
+}
 
 /* The engine's own path searches on a Halo 3 level with added floors (ai_nav.h): path.c's and bipeds.c's
 calls, here so that a build without the navigation module still links. */
