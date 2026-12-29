@@ -1718,8 +1718,10 @@ char const *h3_film_unplayable_reason(struct h3_film_entry const *entry)
 		return "";
 	if (entry->xbox360)
 		return "Recorded on an Xbox 360: it can't be played here.";
-	if (entry->campaign)
-		return "A campaign or Firefight film: the Theater does not play those yet.";
+	if (entry->survival)
+		return "A Firefight film: the Theater does not play those yet.";
+	if (entry->local_game)
+		return "A Forge film: its edits are not in the film, so the Theater can't play it.";
 	if (entry->other_files)
 		return !strcmp(entry->files, "mcc") ? "Recorded with the MCC files: it plays only with them, not with the Xbox 360 files in use." :
 			!strcmp(entry->files, "xbox360") ? "Recorded with the Xbox 360 files: it plays only with them, not with the MCC files in use." :
@@ -1775,10 +1777,17 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 			entry->seconds = (long)h3_film_read_long(metadata + 0xD8);
 			entry->engine = (long)h3_film_read_long(metadata + 0xE4);
 		}
-		/* (a campaign or Firefight film's settings: its playback needs the main loop's own records played between
-		ticks, which this Theater does not play yet) */
+		/* (a campaign or Firefight film's settings: a mission's film plays from its level's start, Firefight's not yet) */
 		else if (!memcmp(header, "cfcg", 4))
+		{
+			struct h3_film_campaign_setup campaign;
+
 			entry->campaign = TRUE;
+			if (chunk_size - H3_FILM_BLF_HEADER == (long)sizeof(campaign) && fread(&campaign, 1, sizeof(campaign), file) == sizeof(campaign))
+				entry->survival = campaign.survival != 0;
+			else
+				entry->survival = TRUE;
+		}
 		else if (!memcmp(header, "flmh", 4) && chunk_size >= 0xF930)
 		{
 			unsigned char bytes[8];
@@ -1830,11 +1839,16 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 		/* (a film of the other set of files - MCC's, the Xbox 360's - plays another map's tags: not in step here) */
 		entry->other_files = !halo3odst_mode_active() && entry->files[0] && halo3_files_set() &&
 			strcmp(entry->files, halo3_files_set()) != 0;
-		entry->playable = !entry->xbox360 && !entry->other_files && !entry->campaign && setup.version == H3_FILM_VERSION &&
+		/* (a mission's film - version 4, its cfcg - is played from its level's start as a solo game; a game's -
+		version 3 - in the lobby the Theater hosts for it, and only a hosted game's: a game of this machine alone,
+		Forge's, has no lobby to host again) */
+		entry->local_game = !entry->campaign && !setup.has_network_game;
+		entry->playable = !entry->xbox360 && !entry->other_files && !entry->survival && !(entry->campaign && halo3odst_mode_active()) &&
+			setup.version == (entry->campaign ? H3_FILM_VERSION_CAMPAIGN : H3_FILM_VERSION) &&
 			setup.action_size == (long)sizeof(struct player_action) &&
 			setup.network_game_size == (long)sizeof(struct network_game) &&
 			setup.network_player_size == (long)sizeof(struct network_player) &&
-			setup.title == (halo3odst_mode_active() ? 4 : 3) && setup.has_network_game;
+			setup.title == (halo3odst_mode_active() ? 4 : 3) && (entry->campaign || setup.has_network_game);
 	}
 	if (entry->clip && entry->clip_ticks > 0)
 		entry->seconds = entry->clip_ticks / 30;
@@ -1937,6 +1951,9 @@ boolean h3_film_save(struct h3_film_entry const *entry)
 	return TRUE;
 }
 
+/* (the mission's film played: its entry, for a restart) */
+static struct h3_film_entry h3_film_theater_entry;
+
 /* the Theater's START FILM: the film's game hosted on this machine alone, its lobby the film's, and played */
 boolean h3_film_theater_play(struct h3_film_entry const *entry)
 {
@@ -1969,6 +1986,33 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 	h3_film.restart_pending = FALSE;
 	h3_film.speed = 1.0f;
 	h3_film.cut = h3_film.stream_begin;
+	if (h3_net_mode() != H3_NET_NONE)
+		h3_net_leave("the Theater's film");
+	/* (a mission's film: its level started as a solo game at the film's difficulty - the film's own records play
+	the main loop's saves, reverts and switches between its ticks, h3_film_campaign.inc -, from its start: a clip
+	of one is not made, nor is it sought through) */
+	if (h3_film_is_campaign())
+	{
+		void main_set_map_name(char const *map_name);
+		void main_set_difficulty(short difficulty);
+		void h3_coop_solo_start(void);
+
+		char level[H3_FILM_PATH];
+		char const *base = h3_film_map_base(h3_film.setup.map_name);
+
+		snprintf(h3_film.film_file, sizeof(h3_film.film_file), "%s", entry->file);
+		h3_film.seek_target = NONE;
+		h3_film.clip_start_pending = FALSE;
+		snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", base, base);
+		if (entry != &h3_film_theater_entry)
+			h3_film_theater_entry = *entry;
+		main_set_difficulty((short)h3_film.campaign.difficulty);
+		h3_coop_solo_start();
+		main_set_map_name(level);
+		h3_film.hosted_at = system_milliseconds();
+		platform_log("film: the Theater plays %s (%s, a mission's film, %ld ticks)", entry->file, level, h3_film.length);
+		return TRUE;
+	}
 	/* (a clip: its ticks before its start run unseen - h3_film_theater_frame) */
 	h3_film.seek_target = NONE;
 	h3_film.clip_start_pending = h3_film.is_clip && h3_film.clip.start_tick > 0;
@@ -1982,8 +2026,6 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 		snprintf(game.map, sizeof(game.map), "levels\\multi\\%s\\%s", base, base);
 	}
 	snprintf(game.variant, sizeof(game.variant), "slayer");
-	if (h3_net_mode() != H3_NET_NONE)
-		h3_net_leave("the Theater's film");
 	if (!h3_net_host(H3_NET_LOCAL, &game))
 	{
 		platform_log("film: the Theater can't host %s's game", entry->file);
@@ -2069,6 +2111,14 @@ boolean h3_film_theater_seek(long tick)
 
 	if (!h3_film_theater_active() || !h3_film.started)
 		return FALSE;
+	/* (a mission's film: only from its start again - RESTART FILM -, its level loaded again) */
+	if (h3_film_is_campaign())
+	{
+		if (tick > h3_film_theater_first_tick())
+			return FALSE;
+		platform_log("film: %s from its start again (its level loaded again)", h3_film.film_file);
+		return h3_film_theater_play(&h3_film_theater_entry);
+	}
 	tick = PIN(tick, first, MAX(first, h3_film.length));
 	if (tick == h3_film_now() && h3_film.seek_target == NONE)
 		return FALSE;
@@ -2092,6 +2142,13 @@ void h3_film_theater_leave(void)
 	h3_film.at_end = FALSE;
 	platform_log("film: the Theater leaves %s (%ld of %ld checks matched, %ld restarts)", h3_film.film_file,
 		h3_film.checks - h3_film.checks_failed, h3_film.checks, h3_film.restarts);
+	if (h3_film_is_campaign())
+	{
+		void main_goto_main_menu(void);
+
+		main_goto_main_menu();
+		return;
+	}
 	network_game_client_local_player_quit(0);
 }
 
@@ -2246,7 +2303,7 @@ boolean h3_film_theater_save_clip(long start_tick, long end_tick, wchar_t const 
 	boolean ok;
 
 	if (!h3_film_theater_active() || !h3_film.started || end_tick <= start_tick || end_tick != h3_film_now() ||
-		h3_film.seek_target != NONE)
+		h3_film.seek_target != NONE || h3_film_is_campaign())
 	{
 		return FALSE;
 	}
