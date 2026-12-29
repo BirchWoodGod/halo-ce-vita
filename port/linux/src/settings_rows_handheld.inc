@@ -3,10 +3,9 @@ SETTINGS_ROWS_HANDHELD.INC
 
 A handheld's own controls in the Guide's SETTINGS (settings_rows.c includes
 this three times: the rows' values, the rows, and their places on the GAME
-page): its sticks, a paired
-controller's layout, and its buttons in the game being played - each game
-has its own, so the rows of the other games are left out
-(handheld_row_shown). The settings are the port's: a build whose
+page): its sticks, a paired controller's layout, and its buttons in the game
+being played. Each game has its own buttons, so the other games' rows are
+left out (handheld_row_shown). The settings are the port's: a build whose
 port_config.c has none of them shows none of the rows (row_shown).
 */
 
