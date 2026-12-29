@@ -277,6 +277,20 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 		mode = H3_NET_SYSTEM_LINK;
 	if (mode != H3_NET_LOCAL && mode != H3_NET_SYSTEM_LINK)
 		return FALSE;
+	/* (a machine with no network - no address but loopback, so its link reads as down - can't keep a lobby open to
+	other machines: the server's network check closes it as it opens, "Can't join this game. The network connection
+	was lost." That lobby is hosted on this machine alone, as LOCAL's, where its bots and split screen still play; one
+	for the game list is refused) */
+	if (mode == H3_NET_SYSTEM_LINK && !transport_network_available())
+	{
+		if (listed)
+		{
+			platform_log("h3 net: no lobby for the game list: this machine has no network");
+			return FALSE;
+		}
+		platform_log("h3 net: this machine has no network: the System Link lobby is hosted on this machine alone");
+		mode = H3_NET_LOCAL;
+	}
 	if (h3n.mode != H3_NET_NONE)
 		h3_net_leave("another lobby hosted");
 	/* (as this engine's lobby makes its game - network_test.c's server without a lobby screen -: the playlist begun,

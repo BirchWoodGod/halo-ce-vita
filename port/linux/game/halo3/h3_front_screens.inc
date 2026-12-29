@@ -368,6 +368,12 @@ static boolean front_lobby_host(short on)
 			"Couldn't host the game.");
 		return FALSE;
 	}
+	/* (no network on this machine: h3_net_host made the lobby this PC's alone, and PLAY ON says so) */
+	if (on != _front_on_this_pc && h3_net_mode() == H3_NET_LOCAL)
+	{
+		on = _front_on_this_pc;
+		note("No network was found, so the game is on this PC.");
+	}
 	front.play_on = on;
 	platform_log("h3 front: CUSTOM GAMES: hosted on %s: %s on %s", on == _front_on_this_pc ? "this PC" :
 		on == _front_on_online ? "online" : "the local network", game.variant, game.map);
@@ -400,6 +406,14 @@ static void front_campaign_play_on(short on)
 		if (!h3_net_host(H3_NET_SYSTEM_LINK, &game))
 		{
 			note("Couldn't open the game to your network.");
+			return;
+		}
+		/* (no network on this machine: the mission stays this PC's) */
+		if (h3_net_mode() == H3_NET_LOCAL)
+		{
+			h3_net_leave("no network for the campaign lobby");
+			note("No network was found, so the mission is played on this PC.");
+			platform_log("h3 front: CAMPAIGN: PLAY ON this PC (no network)");
 			return;
 		}
 		front.campaign_on = _front_on_network;
