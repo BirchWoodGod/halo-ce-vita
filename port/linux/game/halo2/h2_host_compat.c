@@ -1026,8 +1026,12 @@ void h2_heap_stage(char const *what)
 		(unsigned long)(scratch_peak >> 10), (unsigned long)(small >> 10), (unsigned long)(small_peak >> 10),
 		(unsigned long)(small_most >> 10), (unsigned long)(all_peak >> 10), (unsigned long)(all_most >> 10));
 	/* (HALO_HEAP_CENSUS_STAGE=text, with HALO_HEAP_LOG: the census at the stages whose names hold it) */
-	if (getenv("HALO_HEAP_CENSUS_STAGE") && strstr(what, getenv("HALO_HEAP_CENSUS_STAGE")))
-		h2_heap_census(what);
+	{
+		char const *census_stage = getenv("HALO_HEAP_CENSUS_STAGE");
+
+		if (census_stage && strstr(what, census_stage))
+			h2_heap_census(what);
+	}
 }
 
 static int h2_heap_in_window(void const *pointer)
