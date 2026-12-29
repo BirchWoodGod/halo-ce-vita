@@ -23,6 +23,9 @@ enum sound_class
 {
 	_sound_class_unit_dialog = 19,
 	_sound_class_music = 32,
+	_sound_class_ambient_nature = 33,
+	_sound_class_ambient_machinery = 34,
+	_sound_class_ambient_computers = 35,
 	_sound_class_scripted_dialog_to_player = 44,
 	_sound_class_scripted_other = 45,
 	_sound_class_scripted_dialog_to_other = 46,

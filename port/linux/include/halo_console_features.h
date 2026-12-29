@@ -851,6 +851,14 @@ HALO_CONSOLE_WAITED_VISIBILITY_TESTS
 	the frame's list, as the Xbox game did. Every other build's counts come
 	back frames later, so each flare keeps a slot of its own and reads only
 	counts of its own tests (rasterizer_lights.c)
+HALO_CONSOLE_SOUND_CLASS_VOLUMES
+	a port whose settings have volumes by sound class besides the music's
+	and the effects': the voices' (audio.dialogue_volume: the units'
+	dialogue and the scripts') and the levels' ambience's
+	(audio.ambience_volume), each on top of audio.effects_volume, and the
+	main menu's music's (audio.menu_music_volume) on top of
+	audio.music_volume (source/sound/sound_manager.c). The port's settings
+	declare the three, 1.0 by default
 HALO_PORT_FRAMES_BETWEEN_TICKS
 	(not set by a port) a build that can draw several frames a tick: every
 	native build, and a console with HALO_CONSOLE_FRAME_RATE. What the Xbox

@@ -1257,7 +1257,49 @@ static real sound_manager_port_volume(
 			music_volume, effects_volume);
 #endif
 	}
+#ifdef HALO_CONSOLE_SOUND_CLASS_VOLUMES
+	{
+		/* a console port's own volumes by sound class, as Halo CE Vita had
+		them: the voices (the units' dialogue and the scripts') and the
+		levels' ambience each on top of the effects volume, and the main
+		menu's music on top of the music volume (audio.dialogue_volume,
+		audio.ambience_volume, audio.menu_music_volume, which the port's
+		settings declare). All 1 by default: the two volumes as they are */
+		extern boolean main_menu_is_active(void);
+		static unsigned long class_read_at = (unsigned long)-1;
+		static real dialogue_volume = 1.f;
+		static real ambience_volume = 1.f;
+		static real menu_music_volume = 1.f;
+
+		if (class_read_at != read_at)
+		{
+			class_read_at = read_at;
+			dialogue_volume = PIN((real)config_real("audio.dialogue_volume"), 0.f, 1.f);
+			ambience_volume = PIN((real)config_real("audio.ambience_volume"), 0.f, 1.f);
+			menu_music_volume = PIN((real)config_real("audio.menu_music_volume"), 0.f, 1.f);
+			error(_error_silent, "sound: volumes: music %.2f, effects %.2f, dialogue %.2f, ambience %.2f, menu music %.2f",
+				music_volume, effects_volume, dialogue_volume, ambience_volume, menu_music_volume);
+		}
+		switch (class_index)
+		{
+		case _sound_class_music:
+			return main_menu_is_active() ? music_volume * menu_music_volume : music_volume;
+		case _sound_class_unit_dialog:
+		case _sound_class_scripted_dialog_to_player:
+		case _sound_class_scripted_dialog_to_other:
+		case _sound_class_scripted_dialog_force_unspatialized:
+			return effects_volume * dialogue_volume;
+		case _sound_class_ambient_nature:
+		case _sound_class_ambient_machinery:
+		case _sound_class_ambient_computers:
+			return effects_volume * ambience_volume;
+		default:
+			return effects_volume;
+		}
+	}
+#else
 	return class_index == _sound_class_music ? music_volume : effects_volume;
+#endif
 }
 
 static real sound_manager_master_gain(
