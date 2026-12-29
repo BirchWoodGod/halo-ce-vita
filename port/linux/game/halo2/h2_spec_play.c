@@ -2810,12 +2810,10 @@ static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, 
 	boolean second = FALSE;
 	short k1;
 
-	/* (a Halo 3 level's energy sword and gravity hammer lunge as Halo 2's sword does - h2_sword.c; none of the other
-	melee rules here are Halo 3's) */
+	/* (a Halo 3 level's energy sword and gravity hammer lunge as Halo 2's sword does - h2_sword.c; the melee rules
+	below this block are Halo 2's alone) */
 	if (!spec_level())
 	{
-		extern boolean h3_level_direct_loaded(void);
-
 		/* (and any other weapon's strike goes at the enemy in its reach, Halo 3's own rule: spec_h3_melee) */
 		if (h3_level_direct_loaded() && (unit = unit_try_and_get(biped_index)) != NULL && unit->unit.player_index != NONE &&
 			!h2_sword_melee_start(biped_index, weapon_index, ticks, attack_tick) && spec_h3_melee() && sw.lunge)
