@@ -45,6 +45,7 @@ int delta_playlists_list(int title, struct delta_playlist *rows, int most)
 		out->maximum_players = from->maximum;
 		out->largest_party = from->largest_party;
 		out->searching = from->searching;
+		out->playing = from->playing;
 	}
 	return count;
 }

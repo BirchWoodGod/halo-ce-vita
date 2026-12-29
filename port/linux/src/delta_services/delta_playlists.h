@@ -53,8 +53,10 @@ struct delta_playlist
 	int minimum_players;
 	int maximum_players;
 	int largest_party;
-	/* players searching it now */
+	/* players searching it now, and in its games now (0: the site doesn't
+	say) */
 	int searching;
+	int playing;
 };
 
 /* the playlists for a title, up to most: the count (0 none), or

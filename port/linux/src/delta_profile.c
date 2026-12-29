@@ -1799,6 +1799,8 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 			playlist->largest_party = int_value(reader);
 		else if (!strcmp(key, "searching"))
 			playlist->searching = int_value(reader);
+		else if (!strcmp(key, "playing"))
+			playlist->playing = int_value(reader);
 		else if (!strcmp(key, "needs") && take(reader, '['))
 		{
 			int item_first = 1;
@@ -1819,6 +1821,8 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 	}
 	if (playlist->searching < 0)
 		playlist->searching = 0;
+	if (playlist->playing < 0)
+		playlist->playing = 0;
 }
 
 static void read_match_search(struct reader *reader, struct social_match *match)

@@ -935,6 +935,9 @@ struct social_match_playlist
 	int largest_party;
 	/* players searching it now */
 	int searching;
+	/* players in its games now (the site's "playing"; 0 when it doesn't
+	say): with those searching, its players, Halo 3's hopper population */
+	int playing;
 	/* the map sets one of which a player needs to play it (none: anyone) */
 	int need_count;
 	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
