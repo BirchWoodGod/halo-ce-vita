@@ -78,6 +78,13 @@ were written for Halo CE's levels; on these:
   dropped flag home, and bots of the team stood on it, all of them from
   across the map, until it went home by itself. h2_bots_ctf_flag_stays
   says so; then only those near go to it, to guard it.
+- Routes: the bots' routes leave out the floor under every machine, but
+  the searches only under one that is a pathfinding obstacle. Beaver
+  Creek's two-way teleporters stand two units behind the flag stands, so
+  the floor under each flag was left out, the bases' ground was taken to be
+  the walkway's slab over it, and the routes found no way between the
+  bases. h2_bots_machine_open lets the routes take machines as the
+  searches do.
 - Sight: the sight test's line passes through two-sided surfaces, which in
   Halo CE's levels are panes of glass. A Halo 2 level's are railings, grates
   and the thin panels of its walkways, and a shot stops at them: now and then
@@ -102,6 +109,8 @@ Every function here answers for a Halo 2 level alone (h2_rules_level).
 #include "physics/collisions.h"
 #include "tag_files/tag_groups.h"
 
+#include "devices/devices.h"
+#include "devices/device_definitions.h"
 #include "items/projectiles.h"
 #include "items/weapons.h"
 #include "items/projectile_definitions.h"
@@ -728,6 +737,18 @@ boolean h2_bots_ctf_flag_stays(void)
 {
 	return h2_rules_level() && game_engine && game_engine_get_variant()->game_engine_index == game_engine_ctf &&
 		game_engine_get_variant()->game_engine_variant.ctf.flag_must_reset;
+}
+
+boolean h2_bots_machine_open(long object_index)
+{
+	struct object_datum *object;
+	struct machine_definition const *definition;
+
+	if (!h2_rules_level() || !(object = object_try_and_get_and_verify_type(object_index, _object_mask_machine)))
+		return FALSE;
+	definition = machine_definition_get(object->definition_index);
+	return !TEST_FLAG(definition->machine.flags, _machine_is_pathfinding_obstacle_bit) ||
+		TEST_FLAG(definition->machine.flags, _machine_is_elevator_bit);
 }
 
 /* ---------- sight */

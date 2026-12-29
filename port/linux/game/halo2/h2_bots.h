@@ -121,6 +121,10 @@ boolean h2_bots_loose_flag(real_point3d const *point, real across, real height, 
 dropped flag goes home by its reset time, not by its team's touch):
 TRUE; FALSE on any other */
 boolean h2_bots_ctf_flag_stays(void);
+/* on a Halo 2 level, whether a machine leaves the walkable floor under it to
+the bots' routes: it is no pathfinding obstacle, or an elevator (as the
+searches' walkable copy takes machines, ai_nav.c); FALSE on any other */
+boolean h2_bots_machine_open(long object_index);
 /* a map loaded: nothing seen yet */
 void h2_bots_new_map(void);
 /* the collision flags of a bot's sight test: on a Halo 2 level, `flags`
