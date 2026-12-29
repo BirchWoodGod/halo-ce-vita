@@ -4174,6 +4174,16 @@ static struct
 	char message[H2_MENU_DESCRIPTION];
 } h2_menu_confirm;
 
+/* (h2_menu_choice_open) a question of the game's own in the choice dialog,
+its answer kept for the asker: NONE until there is one, the answer's index,
+or count for B (or the dialog gone another way) */
+static struct
+{
+	boolean open;
+	int count;
+	int answer;
+} h2_menu_choice;
+
 
 /* (the virtual keyboard's, below) */
 static char h2_menu_key_character(char const *id);
@@ -6188,6 +6198,13 @@ static void h2_menu_open(short screen)
 
 static void h2_menu_back(void)
 {
+	/* (B on a question of h2_menu_choice_open's: its last answer, the one
+	that changes nothing) */
+	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CONFIRM && h2_menu_choice.open)
+	{
+		h2_menu_choice.answer = h2_menu_choice.count;
+		h2_menu_choice.open = FALSE;
+	}
 	/* (Quick Match's and OptiMatch's B: the leader's search cancelled -
 	Halo 2's B left matchmaking -, and the dialog closed) */
 	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
@@ -7366,6 +7383,14 @@ static void h2_menu_choose(short screen, long item)
 	/* (the main menu's row chosen last: focused when the menu is shown again) */
 	if (screen == H2_MENU_SCREEN_MAIN)
 		snprintf(h2_menu_main_chosen, sizeof(h2_menu_main_chosen), "%s", id);
+	/* (a question of h2_menu_choice_open's: its answer kept) */
+	if (screen == H2_MENU_SCREEN_CONFIRM && h2_menu_choice.open && !strncmp(id, "choice_", 7))
+	{
+		h2_menu_choice.answer = atoi(id + 7);
+		h2_menu_choice.open = FALSE;
+		h2_menu_back();
+		return;
+	}
 	/* (the choice dialog's answer: its first the deed, its second back) */
 	if (screen == H2_MENU_SCREEN_CONFIRM)
 	{
@@ -8167,6 +8192,77 @@ int h2_menu_party_ask(char const *title, char const *message, char const *yes, c
 	/* (the first answer focused: an invite's Join Party) */
 	h2_menu.focus[H2_MENU_SCREEN_CONFIRM] = 0;
 	return 1;
+}
+
+/* (h2_workshop_join.c) a question of the game's own in the choice dialog's
+look, with up to three answers (words), over the screen up: 1 if asked,
+0 when the menu can't show it now (asked again later) */
+int h2_menu_choice_open(char const *title, char const *message, char const *const *words, int count)
+{
+	struct h2_menu_file_screen *screen;
+	int k;
+
+	if (!h2_menu.loaded || !h2_menu.file || !h2_menu_scene() || h2_menu.leaving || h2_menu.lobby_loading ||
+		count < 1 || count > 3)
+	{
+		return 0;
+	}
+	/* (one already up: its words changed in place) */
+	if (h2_menu_screen() == H2_MENU_SCREEN_CONFIRM && !h2_menu_choice.open)
+		return 0;
+	screen = &h2_menu.file->screens[H2_MENU_SCREEN_CONFIRM];
+	snprintf(screen->header, sizeof(screen->header), "%s", title);
+	for (k = 0; k < count; k++)
+	{
+		snprintf(screen->items[k], H2_MENU_WORDS, "%s", words[k]);
+		snprintf(screen->item_ids[k], 96, "choice_%d", k);
+		screen->descriptions[k][0] = 0;
+	}
+	screen->item_count = (short)count;
+	/* (every answer shown: the dialog's list holds two rows, and has room for a third) */
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+	snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", message);
+	h2_menu_confirm.chosen = h2_menu_confirm.other = NULL;
+	h2_menu_choice.count = count;
+	h2_menu_choice.answer = NONE;
+	if (!h2_menu_choice.open || h2_menu_screen() != H2_MENU_SCREEN_CONFIRM)
+	{
+		h2_menu_choice.open = TRUE;
+		platform_log("h2 menu: asked: %s", title);
+		h2_menu_open(H2_MENU_SCREEN_CONFIRM);
+	}
+	h2_menu.focus[H2_MENU_SCREEN_CONFIRM] = 0;
+	return 1;
+}
+
+int h2_menu_choice_answer(void)
+{
+	/* (the dialog gone without an answer - the main menu loaded again under
+	it -: the last answer's) */
+	if (h2_menu_choice.open && (!h2_menu.loaded || h2_menu.depth < 1 || h2_menu_screen() != H2_MENU_SCREEN_CONFIRM))
+	{
+		h2_menu_choice.open = FALSE;
+		h2_menu_choice.answer = h2_menu_choice.count;
+	}
+	return h2_menu_choice.open ? NONE : h2_menu_choice.answer;
+}
+
+void h2_menu_choice_text(char const *message)
+{
+	if (h2_menu_choice.open)
+		snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", message);
+}
+
+void h2_menu_choice_close(void)
+{
+	if (h2_menu_choice.open && h2_menu.depth > 0 && h2_menu_screen() == H2_MENU_SCREEN_CONFIRM)
+	{
+		h2_menu_choice.open = FALSE;
+		h2_menu_back();
+	}
+	h2_menu_choice.open = FALSE;
+	h2_menu_choice.answer = NONE;
 }
 
 /* (XBOX LIVE's X) the PARTY dialog, in CAMPAIGN OPTIONS' look */

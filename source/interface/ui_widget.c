@@ -2733,9 +2733,10 @@ void display_error_when_main_menu_loaded(
 
 #ifdef HALO_HALO2
 /* port: the error queued for the main menu, taken off it (NONE: none was):
-(Halo 3 mode's host migration, port/linux/game/halo2/h3_host_migration.c,
-which alone calls it) the game whose lost connection queued it goes on with
-another host */
+Halo 3 mode's host migration (port/linux/game/halo2/h3_host_migration.c: the
+game whose lost connection queued it goes on with another host), and a
+join left for its Workshop map (port/linux/game/halo2/h2_workshop_join.c:
+its front end's dialog says what happens instead) */
 short ui_widget_port_take_main_menu_error(
 	void)
 {

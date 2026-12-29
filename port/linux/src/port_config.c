@@ -3147,6 +3147,17 @@ static const struct config_setting config_settings[] =
 		"\"<item id>\" or \"<item id>:<seconds>\" after the main menu or a game\n"
 		"is up (4 by default); \":lobby\" after it: in a lobby this machine\n"
 		"hosts, \":game\": in a game. For tests. Debug builds only. Leave it empty for none." },
+	{ "debug.workshop_join_answer", _config_string, "\"\"", "HALO_WORKSHOP_JOIN_ANSWER", _environment_value,
+		_platform_desktop,
+		"Halo 2 and Halo 3: a join's Workshop question answered by itself after\n"
+		"4 seconds, its screenshot taken first: \"yes\", \"always\", \"no\", or\n"
+		"\"cancel\" (yes, then the download cancelled). For tests. Debug builds\n"
+		"only. Leave it empty for none." },
+	{ "debug.workshop_opted_out", _config_string, "\"\"", "HALO_WORKSHOP_OPTED_OUT", _environment_value,
+		_platform_desktop,
+		"Workshop item ids, by commas, taken as if their authors had asked that\n"
+		"they stay in MCC (the map blocklist's opt-out list). For tests. Debug\n"
+		"builds only. Leave it empty for none." },
 	{ "debug.workshop_steamcmd", _config_boolean, "false", "HALO_WORKSHOP_STEAMCMD", _environment_set_is_true,
 		_platform_desktop,
 		"Workshop downloads with steamcmd (paths.steamcmd) instead of the game's own\n"

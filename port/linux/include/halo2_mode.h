@@ -232,6 +232,13 @@ end's own dialog (TRUE); FALSE: the caller says it as before, in the system's me
 boolean halo2_mode_join_message(char const *text);
 /* (builds with the modes) whether joins are made from Halo 3's front end, which then opens its lobby for them */
 boolean halo2_mode_front_end_joins(void);
+/* (builds with the modes) a refused join's line said as the mode says its own: Halo 2's error dialog, Halo 3's front
+end's dialog, else the system's message box (halo2/h2_workshop_join.c's lines) */
+void halo2_mode_join_refusal_show(char const *message);
+/* why the mode refused the last join, as the player was told ("" none) */
+char const *halo2_mode_join_refusal(void);
+/* whether the mode's files are MCC's, which a Halo 2 or Halo 3 Workshop map plays on */
+boolean halo2_mode_workshop_files_mcc(void);
 
 /* a Halo 2 or Halo 3 mode map's identity, the version a host sends in its
 game record (cache_files_map_version): which files it is (its top 4 bits:
