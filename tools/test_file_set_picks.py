@@ -70,21 +70,24 @@ def test_bare_ids_still_name_the_game():
     assert "halo2_files_pick(launcher.modes[index].id, NULL) == game" in find
 
 
-def test_join_across_sets_switches_picks():
-    browser = read(BROWSER)
-    switch = function(browser, "const char *browser_files_switch(")
-    assert "halo2_files_set_folder(title, game->files, NULL, 1024)" in switch
-    assert "Joins with your %s files." in switch
-    differ = function(browser, "int browser_files_differ(")
-    assert "browser_files_switch(game, title, NULL, 0)" in differ and "They play with the %s files." in differ
+def test_join_across_sets_joins_with_own_files():
+    # (a listed Halo 2 or Halo 3 game on the other set of files - MCC's and the Xbox's or the Xbox 360's - is
+    # joined with this copy's own files, never by starting again in the other set's pick; the join's own check,
+    # halo2_mode.c's identity_refused, lets it in or says why not. A game of another title still starts again
+    # in that title's mode: halo2_mode_switch_to_title)
+    sources = [read(BROWSER), read(MODE), read(STUBS), read(H2_MENU), read(H3_BASIC),
+               (ROOT / "port/linux/game/halo2/h3_menu_net.inc").read_text(encoding="utf-8"),
+               (ROOT / "port/linux/src/browser.h").read_text(encoding="utf-8"),
+               (ROOT / "port/linux/include/halo2_mode.h").read_text(encoding="utf-8")]
+    for text in sources:
+        for gone in ("browser_files_switch", "browser_files_differ", "halo2_mode_switch_to_files",
+                     "halo2_mode_join_switches", "starting again in the %s pick"):
+            assert gone not in text
     mode = read(MODE)
-    assert "launcher_switch_title(pick, link," in function(mode, "boolean halo2_mode_switch_to_files(")
-    assert "halo2_mode_join_switches(link)" in function(mode, "boolean halo2_mode_join_invite(char const *link, int open)")
-    assert "halo2_mode_switch_to_files(pick, games[k].invite, 0)" in read(STUBS)
-    assert "halo2_mode_join_switches(entry->id)" in read(H2_MENU)
-    # (the row's own invite, or the one its password opened)
-    assert "halo2_mode_switch_to_files(game->files_pick, invite, 0)" in function(
-        read(H3_BASIC), "static void online_join(short row, char const *invite)")
+    assert "launcher_switch_title(title == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID" in function(
+        mode, "boolean halo2_mode_switch_to_title(")
+    assert "delta_content_other_set_playable(title, version, mine, name)" in function(mode, "static boolean identity_refused(")
+    assert "return browser_join(id, 0);" in read(STUBS)
 
 
 def test_halo3_front_end_and_maps_follow_the_set_in_use():

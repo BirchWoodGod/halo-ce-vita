@@ -58,6 +58,7 @@ player-physics biped wading is slowed by its depth over its standing height
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "h2_make_state.h"
 
 void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
@@ -103,6 +104,14 @@ static struct h3_water_density h3_water_density_staged[H3_WATER_DENSITIES], h3_w
 static long h3_water_density_staged_count, h3_water_density_live_count;
 static float h3_water_flotation_staged[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f }, h3_water_flotation_live[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f };
 static float h3_water_drag_staged[3] = { 0.5f, 2.0f, 1.65f }, h3_water_drag_live[3] = { 0.5f, 2.0f, 1.65f };
+/* (what a level's make stages: a dedicated server's kept level brings it
+back, and its load commits it as the make does - h2_make_state.h) */
+H2_MAKE_STATE(h3_water_staged);
+H2_MAKE_STATE(h3_water_staged_count);
+H2_MAKE_STATE(h3_water_density_staged);
+H2_MAKE_STATE(h3_water_density_staged_count);
+H2_MAKE_STATE(h3_water_flotation_staged);
+H2_MAKE_STATE(h3_water_drag_staged);
 
 struct h3_water_vehicle
 {
@@ -223,6 +232,10 @@ static struct
 static float h3_water_pattern_staged[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
 static float h3_water_pattern_live[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
 static long h3_water_pattern_staged_slices, h3_water_pattern_live_slices;
+H2_MAKE_STATE(h3_water_splash_staged);
+H2_MAKE_STATE(h3_water_splash_staged_valid);
+H2_MAKE_STATE(h3_water_pattern_staged);
+H2_MAKE_STATE(h3_water_pattern_staged_slices);
 
 static float h3_water_random(void)
 {
@@ -1367,8 +1380,27 @@ static struct h3_water_vehicle const *h3_water_vehicle_values(long definition_in
 	return w;
 }
 
-/* an effect's parts but sounds and its particles made "air only" (those
-anywhere): how many */
+/* an effect's parts but sounds and damage, and its particles, made "air
+only" (those anywhere): how many. Its damage stays as it is: Halo 3 deals a
+projectile's detonation damage itself wherever it detonates, in water too
+(its projectile code calls the area damage with the projectile's detonation
+damage effect, no test of the surroundings); made "air only" here, a grenade
+that went off in the water - Valhalla's river is a few centimetres deep at
+its banks - hurt nobody. HALO_H3_WATER_DAMAGE_AIR_ONLY=1: the damage too, as
+before */
+static boolean h3_water_damage_air_only(void)
+{
+	static int air_only = -1;
+
+	if (air_only < 0)
+	{
+		char const *e = getenv("HALO_H3_WATER_DAMAGE_AIR_ONLY");
+
+		air_only = e && atoi(e);
+	}
+	return air_only != 0;
+}
+
 static long h3_water_effect_air_only(long effect)
 {
 	struct effect_definition *definition;
@@ -1387,8 +1419,11 @@ static long h3_water_effect_air_only(long effect)
 		{
 			struct effect_part_definition *part = TAG_BLOCK_GET_ELEMENT(&event->parts, k, struct effect_part_definition);
 
-			if (part->reference.group_tag != 'snd!' && part->environment == 0)
+			if (part->reference.group_tag != 'snd!' && part->environment == 0 &&
+				(part->reference.group_tag != 'jpt!' || h3_water_damage_air_only()))
+			{
 				part->environment = 1, made++;
+			}
 		}
 		for (k = 0; k < event->particles.count; k++)
 		{
@@ -1976,17 +2011,23 @@ void h3_water_update(
 		}
 		}
 	}
-	/* (a test's, for views matched with a 360 capture: HALO_H3_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that
+	/* (a test's, for views matched with a 360 capture: HALO_H3_VIEW="tick:x:y:z:yaw:pitch[:fov];..." - from that
 	tick on, the camera held at x y z (the eye, as Xenia's camera block holds it) facing yaw/pitch degrees, the
-	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9); the HUD and the
-	first-person weapon go with the scripted camera) */
+	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9), until the next
+	entry's tick; the HUD and the first-person weapon go with the scripted camera) */
 	{
-		char const *view = HALO_ENV_TICK("HALO_H3_VIEW");
-		long tick;
-		float x, y, z, yaw, pitch, fov = 55.4f;
+		char const *view = HALO_ENV_TICK("HALO_H3_VIEW"), *entry;
+		long tick = NONE, at_tick;
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f, fov = 55.4f;
 
-		if (view && halo3_mode_active() && sscanf(view, "%ld:%f:%f:%f:%f:%f:%f", &tick, &x, &y, &z, &yaw, &pitch, &fov) >= 6 &&
-			game_time_get() >= tick)
+		for (entry = halo3_mode_active() ? view : NULL; entry; entry = strchr(entry, ';') ? strchr(entry, ';') + 1 : NULL)
+		{
+			float ex, ey, ez, eyaw, epitch, efov = 55.4f;
+
+			if (sscanf(entry, "%ld:%f:%f:%f:%f:%f:%f", &at_tick, &ex, &ey, &ez, &eyaw, &epitch, &efov) >= 6 && game_time_get() >= at_tick)
+				tick = at_tick, x = ex, y = ey, z = ez, yaw = eyaw, pitch = epitch, fov = efov;
+		}
+		if (tick != NONE)
 		{
 			void director_script_camera(boolean scripted);
 			void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward,

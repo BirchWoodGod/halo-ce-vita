@@ -30,7 +30,10 @@ release once, for its headers (below).
 Against musl, the server is one static program, which runs on any Linux of
 its architecture whatever its C library and its version: what the releases
 ship. Against glibc it is an ordinary program that needs only the C library
-(no SDL, no OpenGL, no sound libraries), for working on it.
+(no SDL, no OpenGL, no sound libraries), for working on it. A server with
+Halo 2 mode (`--halo2`) also has Jolt Physics for Halo 2's loose props, as
+the players' games do, and so the C++ library: statically linked with musl
+(Alpine's `libstdc++-dev`), the system's with glibc.
 
 `configure.py` links statically when the machine's C library is musl, so a
 release's server is built in Alpine Linux, in Docker, by the script the

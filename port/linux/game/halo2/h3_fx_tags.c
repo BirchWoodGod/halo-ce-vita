@@ -38,6 +38,9 @@ map can be compared without their structures being alike.
 #include <stdlib.h>
 #include <string.h>
 
+/* (the make's sorts and float maths the same on every machine, #4383) */
+#include "h3_make_portable.h"
+
 void platform_log(const char *format, ...);
 
 /* ---------- public code: the fingerprint */

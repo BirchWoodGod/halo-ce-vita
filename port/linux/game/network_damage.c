@@ -384,6 +384,9 @@ struct distributed_damage_event
 typedef char distributed_damage_event_size_assert[sizeof(struct distributed_damage_event) == 0x6C ? 1 : -1];
 typedef char distributed_damage_event_damage_offset_assert[
 	offsetof(struct distributed_damage_event, damage) == 8 ? 1 : -1];
+/* (the damage's definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+typedef char distributed_damage_event_definition_offset_assert[offsetof(struct distributed_damage_event, damage) +
+	offsetof(struct distributed_damage, definition_index) == H2_TAG_MAP_DAMAGE_EVENT_DEFINITION ? 1 : -1];
 
 struct distributed_hit_report
 {
@@ -405,6 +408,8 @@ struct distributed_hit_report
 typedef char distributed_hit_report_size_assert[sizeof(struct distributed_hit_report) == 0x6C ? 1 : -1];
 typedef char distributed_hit_report_host_time_offset_assert[
 	offsetof(struct distributed_hit_report, host_time) == 0x68 ? 1 : -1];
+typedef char distributed_hit_report_definition_offset_assert[offsetof(struct distributed_hit_report, damage) +
+	offsetof(struct distributed_damage, definition_index) == H2_TAG_MAP_HIT_REPORT_DEFINITION ? 1 : -1];
 
 struct distributed_damage_event_message
 {
@@ -3243,6 +3248,26 @@ static boolean distributed_hit_region(
 	return TRUE;
 }
 
+/* whether the point is within reach of the target's sphere where the report
+has the target: its center as far from where the report has it as the
+host's center is from its origin now (a level object's origin can be far
+from where it stands: Halo 3's placed scenery and machines, game issue
+#4391; the line of sight check measures from the same center) */
+static boolean distributed_point_near_target_center(
+	struct distributed_hit_report const *report,
+	struct object_datum const *target,
+	real_point3d const *point,
+	real reach)
+{
+	real_point3d origin, center;
+
+	object_get_origin(report->object_index, &origin);
+	center.x = report->target_position.x + target->object.bounding_sphere_center.x - origin.x;
+	center.y = report->target_position.y + target->object.bounding_sphere_center.y - origin.y;
+	center.z = report->target_position.z + target->object.bounding_sphere_center.z - origin.z;
+	return distributed_distance_squared(point, &center) <= reach * reach;
+}
+
 /* whether the host takes the report, which it makes the damage as the
 host deals it (the cheaper checks first, and the report paid for before the
 history is looked through: a flood of reports costs its sender no more than
@@ -3372,13 +3397,17 @@ static boolean distributed_report_valid(
 	blow's) */
 	if (!(report->damage.scale >= 0.0f && report->damage.scale <= (melee ? REPORT_MAXIMUM_MELEE_SCALE : 1.0f)))
 		REPORT_REFUSED("scale");
-	/* the origin at the target (an explosion's within its reach) */
+	/* the origin at the target (an explosion's within its reach), from the
+	target's origin or its sphere's center */
 	definition = damage_effect_definition_get(report->damage.definition_index);
 	reach = target->object.bounding_sphere_radius + REPORT_IMPACT_TOLERANCE;
 	if (area)
 		reach += definition->cutoff_radius;
-	if (!(distributed_distance_squared(&report->damage.origin, &report->target_position) <= reach * reach))
+	if (!(distributed_distance_squared(&report->damage.origin, &report->target_position) <= reach * reach) &&
+		!distributed_point_near_target_center(report, target, &report->damage.origin, reach))
+	{
 		REPORT_REFUSED("origin");
+	}
 	/* what only a grenade of theirs deals, from one the host saw them throw
 	that has not gone off: its explosion once (the explosion's other objects
 	that tick come free, distributed_report_paid, and its other damage takes

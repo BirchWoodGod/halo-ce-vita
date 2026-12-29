@@ -831,7 +831,7 @@ static real h2f_glyph_middle(unsigned char const *data, long size, unsigned char
 	unsigned short *texels;
 	real sum = 0.0f, weighed = 0.0f;
 
-	if (!w || !h || w > 256 || h > 256 || offset + pixels_size > (unsigned long)size || !(texels = calloc((size_t)(w * h), 2)))
+	if (!w || !h || w > 256 || h > 256 || offset > (unsigned long)size || pixels_size > (unsigned long)size - offset || !(texels = calloc((size_t)(w * h), 2)))
 		return -1.0f;
 	h2f_font_decode(data + offset, (long)pixels_size, texels, w * h);
 	for (i = 0; i < w * h; i++)
@@ -1274,7 +1274,7 @@ place:
 		h = (long)h2f_read16(r + 6);
 		pixels_size = h2f_read16(r + 2);
 		offset = h2f_read32(r + 12);
-		if (offset + pixels_size > (unsigned long)size)
+		if (offset > (unsigned long)size || pixels_size > (unsigned long)size - offset)
 			continue;
 		texels = calloc((size_t)(w * h), 2);
 		alpha = malloc((size_t)(w * h));

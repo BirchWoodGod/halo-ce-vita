@@ -2775,6 +2775,9 @@ static int real_devices_ignored(void)
 		const char *setting = config_string("debug.determinism");
 
 		known = 1;
+		/* Only a manual campaign capture takes live input. */
+		if (setting && !strncmp(setting, "record:", 7) && config_boolean("debug.campaign_checkpoint"))
+			return 0;
 		ignored = setting && setting[0];
 	}
 	return ignored;

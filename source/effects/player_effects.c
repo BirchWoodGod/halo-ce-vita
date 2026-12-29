@@ -653,6 +653,7 @@ void player_effect_update(
 			csmemset(player_effect_get(local_player_index), 0, sizeof(struct player_effect_datum));
 			rumble_player_clear(local_player_index);
 		}
+		HALO2(else { struct screen_flash_definition h2_flash; boolean h2_damage_screen_flash_take(short, struct screen_flash_definition *); /* port: a Halo 2 hit's flash, the shields' state after it (h2_damage.c) */ if (h2_damage_screen_flash_take(local_player_index, &h2_flash)) player_effect_update_screen_flash(local_player_index, player_effect_get(local_player_index), &h2_flash, h2_flash.max_intensity, 1.0f); })
 	}
 
 	return;
@@ -1407,7 +1408,7 @@ void player_effect_start(
 		struct damage_effect_definition *definition =
 			damage_effect_definition_get(damage->definition_index);
 		struct player_effect_datum *effect = player_effect_get(local_player_index);
-		HALO2(boolean h2_damage_rules(void); /* port: a Halo 2 blast past its damage radius (area_of_effect_cause_damage: no damage, below 0) shakes the view and does not flash it */ if (total_damage >= 0.0f || !h2_damage_rules()))
+		HALO2(boolean h2_damage_screen_flash(long, long, real, real); /* port: Halo 2's own flash for a hit, started at the tick's end (h2_damage.c) */ if (!h2_damage_screen_flash(player_index, damage->definition_index, scale, total_damage)))
 		player_effect_update_screen_flash(
 			local_player_index,
 			effect,

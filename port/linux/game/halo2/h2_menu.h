@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 31,   /* (31: the pregame lobby bar's seven images, the nameplates; 30: the co-op sign-in screen; 29: the button icons stepped on at the size they are drawn, h2_menu_icon_fit; 28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
+	H2_MENU_FILE_VERSION = 32,   /* (32: the UI globals' tint; 31: the pregame lobby bar's seven images, the nameplates; 30: the co-op sign-in screen; 29: the button icons stepped on at the size they are drawn, h2_menu_icon_fit; 28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	/* Halo 2's nameplates: the pregame lobby's item_background images */
 	H2_MENU_NAMEPLATES = 7,
@@ -354,6 +354,8 @@ struct h2_menu_file
 				       effects\screen_effects\desaturate's shader's colour): red, green,
 				       blue, and 1 (0: none) */
 	float projection;           /* the UI's projection plane's distance (wigl 0x64; 0 none) */
+	float tint[4];              /* what Halo 2 lays over the view behind a screen (wigl 0x6C, the UI
+				       globals' tint): alpha, red, green, blue; alpha 0 none */
 	long motion_count;
 	struct h2_menu_file_motion motions[H2_MENU_MAXIMUM_MOTIONS];
 	struct h2_menu_file_screen screens[H2_MENU_SCREENS];

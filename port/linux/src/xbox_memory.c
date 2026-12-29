@@ -752,6 +752,61 @@ void platform_contiguous_free(void *address)
 	pthread_mutex_unlock(&arena_lock);
 }
 
+#if defined(HALO_64BIT) && !defined(_WIN32)
+/* (the C library may declare madvise only for _GNU_SOURCE or _BSD_SOURCE;
+MADV_DONTNEED is 4 on Linux, the BSDs and macOS) */
+int madvise(void *address, size_t length, int advice);
+#ifndef MADV_DONTNEED
+#define MADV_DONTNEED 4
+#endif
+
+/* (a dedicated server, after a level loads: h2_map_source_headless) the free
+pages' memory given back to the system. A freed block's pages stay resident
+on the 64-bit builds until a block takes them again - which zeroes them
+(clear_block) -, so what a level's make freed, 100-200 MB of a Halo 3
+level's, stayed the server's for as long as it ran. Their contents are
+nobody's: given back, a page reads as zeros, as a new block's would. The KB
+given back */
+unsigned long platform_contiguous_trim(void)
+{
+	uintptr_t mask = platform_host_page_size - 1;
+	unsigned long page = 0, run, given = 0;
+
+	pthread_mutex_lock(&arena_lock);
+	if (!arena_reserved)
+	{
+		pthread_mutex_unlock(&arena_lock);
+		return 0;
+	}
+	while (page < CONTIGUOUS_PAGE_COUNT)
+	{
+		if (page_protection[page])
+		{
+			page++;
+			continue;
+		}
+		for (run = page; run < CONTIGUOUS_PAGE_COUNT && !page_protection[run]; run++)
+			;
+		{
+			uintptr_t from = (uintptr_t)xbox_pointer(PLATFORM_CONTIGUOUS_BASE + page * PAGE_SIZE_BYTES);
+			uintptr_t to = (uintptr_t)xbox_pointer(PLATFORM_CONTIGUOUS_BASE + run * PAGE_SIZE_BYTES);
+			uintptr_t start = (from + mask) & ~mask, end = to & ~mask;
+
+			if (end > start && madvise((void *)start, end - start, MADV_DONTNEED) == 0)
+				given += (unsigned long)((end - start) >> 10);
+		}
+		page = run;
+	}
+	pthread_mutex_unlock(&arena_lock);
+	return given;
+}
+#else
+unsigned long platform_contiguous_trim(void)
+{
+	return 0;
+}
+#endif
+
 /* Write into contiguous memory the way the Xbox's DVD and hard disk do:
 by DMA, regardless of the CPU's page protection (the game guards its read
 buffers PAGE_READONLY while the drive fills them). */

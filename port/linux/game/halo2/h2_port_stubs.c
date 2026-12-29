@@ -159,9 +159,18 @@ static boolean h2_save_campaign_level(void)
 		h2_campaign_level_index(tag_get_name(global_scenario_index)) != NONE;
 }
 
+/* (game_state_xbox.c) the profile's save file in Halo 2 and Halo 3 modes:
+never Halo CE's savegame.bin, which a Halo 3 mission's SAVE AND QUIT
+(h3_pause.c) and a Halo 2 multiplayer level's header read used to write over
+or open. Halo 3's is savegame_h3.bin (ODST's savegame_odst.bin), written by
+SAVE AND QUIT and read back when the mission starts again; Halo 2's is
+savegame_h2.bin */
 char const *halo2_save_file_name(void)
 {
-	return h2_save_chosen == 2 || h2_save_campaign_level() ? "savegame_h2.bin" : "savegame.bin";
+	boolean halo3_mode_active(void);
+	boolean halo3odst_mode_active(void);
+
+	return halo3odst_mode_active() ? "savegame_odst.bin" : halo3_mode_active() ? "savegame_h3.bin" : "savegame_h2.bin";
 }
 
 int halo2_checkpoint_to_profile(int begin)
@@ -392,17 +401,9 @@ int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 	entry->score_limit = game->score_limit;
 	entry->bots = game->bots;
 	entry->compatible = !game->joins_locked;
-	/* (its files' tag, and when they are not this copy's - MCC's and the
-	Xbox's - it says so before joining: the join's own check's line) */
+	/* (its files' tag: on either set, joined with this copy's own files, the
+	join's own check saying when they can't be - browser.h) */
 	snprintf(entry->files, sizeof(entry->files), "%s", browser_files_tag(game->files) ? browser_files_tag(game->files) : "");
-	if (!game->joins_locked && browser_files_differ(game, TITLE_HALO2, entry->rules, (int)sizeof(entry->rules)))
-		entry->compatible = 0;
-	/* (files this copy has too, under their own pick: joined by starting
-	again in it, h2_menu_offline_join) */
-	else if (!game->joins_locked)
-		browser_files_switch(game, TITLE_HALO2, entry->rules, (int)sizeof(entry->rules));
-	if (!entry->rules[0])
-		snprintf(entry->rules, sizeof(entry->rules), "%s", game->gametype[0] ? game->gametype : "Halo 2");
 	entry->locked = game->locked;
 	entry->halo2 = 1;
 	entry->engine = game->engine;
@@ -420,39 +421,12 @@ int h2_menu_offline_status(char *text, int size)
 	return 0;
 }
 
-/* a listed game on the other set of this title's files, which this copy has
-too (browser.h's browser_files_switch): started again in that set's pick,
-which joins it, and 1; 0 for any other game (joined here as ever) */
-char const *p2p_invite_link_digits(char const *text);
-
-int halo2_mode_join_switches(char const *invite)
-{
-	static struct browser_game games[BROWSER_MAXIMUM_GAMES];
-	char const *digits;
-	int count, k, title = halo2_mode_game();
-
-	if (!invite || !invite[0] || !title)
-		return 0;
-	digits = p2p_invite_link_digits(invite) ? p2p_invite_link_digits(invite) : invite;
-	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
-	for (k = 0; k < count; k++)
-	{
-		char const *pick;
-
-		if (strcmp(games[k].invite, digits) && strcmp(games[k].invite, invite))
-			continue;
-		pick = browser_files_switch(&games[k], title, NULL, 0);
-		return pick && halo2_mode_switch_to_files(pick, games[k].invite, 0);
-	}
-	return 0;
-}
-
 int h2_menu_offline_join(char const *id, char const *password)
 {
 	(void)password;
 	if (!id || !id[0])
 		return 0;
-	return halo2_mode_join_switches(id) || browser_join(id, 0);
+	return browser_join(id, 0);
 }
 
 /* (Ark's carnage_report.c: its postgame statistics, which this engine
@@ -644,9 +618,13 @@ int test_input_main_menu_ready(void)
 2 map's, Halo 2's own name for it (halo2_mode.c's table), else its file's
 name; NULL for none */
 char const *halo2_mode_map_title(char const *file);
+boolean halo2_mode_custom_map_text(char const *map_name, char *name, long name_size, char *description, long description_size);
 char const *custom_edition_maps_level_title(char const *level_name)
 {
 	static char file[64];
+	/* (an MCC Workshop map's, <file>@<item id>: its item's own name, kept for the name asked again each frame) */
+	static char workshop_level[64], workshop_title[128];
+	static int workshop_named;
 	char const *name = level_name;
 	char const *separator;
 	size_t length;
@@ -655,6 +633,19 @@ char const *custom_edition_maps_level_title(char const *level_name)
 		return NULL;
 	if ((separator = strrchr(level_name, '\\')) != NULL)
 		name = separator + 1;
+	if (strchr(name, '@') && strlen(name) < sizeof(workshop_level))
+	{
+		if (strcmp(workshop_level, name))
+		{
+			char description[8];
+
+			snprintf(workshop_level, sizeof(workshop_level), "%s", name);
+			workshop_named = halo2_mode_custom_map_text(name, workshop_title, (long)sizeof(workshop_title), description,
+				(long)sizeof(description)) && workshop_title[0];
+		}
+		if (workshop_named)
+			return workshop_title;
+	}
 	length = strcspn(name, "@");
 	if (length >= sizeof(file))
 		length = sizeof(file) - 1;
