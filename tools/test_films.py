@@ -1,10 +1,12 @@
 """Films of your last games (port/linux/game/films.c), in the game.
 
-A game is recorded twice with the determinism check's scripted bot, once
-with films.record on and once off: the hashes of every tick must be the
-same (the recorder only reads the game), and the film the first left must
-be whole: its preamble, its build, its start, its ticks in blocks that add
-up to the END chunk's count. Then the film is played back through the
+A game is recorded with the determinism check's scripted bot and
+films.record on, then its inputs replayed twice, with films off and on:
+every tick's hashes must be the same in all three (the recorder only reads
+the game; two live games are never the same, so it is their replays that
+are compared), and the film the recording left must be whole: its
+preamble, its build, its start, its ticks in blocks that add up to the END
+chunk's count. Then the film is played back through the
 check's replay (debug.determinism = "replay:<film>"): every tick must hash
 as the recording's, and the film's own hashes must match the game's (no
 "film drift").
@@ -76,9 +78,14 @@ def run(binary, maps, work, game_map=determinism.DEFAULT_MAP, ticks=determinism.
     inputs = os.path.join(os.path.abspath(work), "inputs.bin")
     on = determinism.play(binary, maps, work, "films-on", "record", inputs, game_map, ticks, seed,
         extra_env={"HALO_FILMS_RECORD": "true"})
-    off = determinism.play(binary, maps, work, "films-off", "record", inputs + ".off", game_map, ticks, seed,
+    off = determinism.play(binary, maps, work, "films-off", "replay", inputs, game_map, ticks, seed,
         extra_env={"HALO_FILMS_RECORD": "false"})
-    problems = determinism.compare("films on", determinism.read_hashes(on), "films off", determinism.read_hashes(off))
+    again = determinism.play(binary, maps, work, "films-on-again", "replay", inputs, game_map, ticks, seed,
+        extra_env={"HALO_FILMS_RECORD": "true"})
+    problems = determinism.compare("films on", determinism.read_hashes(on), "replayed, films off",
+        determinism.read_hashes(off))
+    problems += determinism.compare("replayed, films off", determinism.read_hashes(off), "replayed, films on",
+        determinism.read_hashes(again))
     films = glob.glob(os.path.join(work, "films-on", "saves", "films", "*.film"))
     if len(films) != 1:
         return problems + [f"films on: {len(films)} films written"], None
