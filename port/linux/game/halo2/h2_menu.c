@@ -455,8 +455,6 @@ captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earl
 #define H2_MENU_APPEARANCE_SWATCH_TALL 36.0f
 /* (a colour row's value: left of its swatch) */
 #define H2_MENU_APPEARANCE_VALUE_SHIFT (-104.0f)
-/* (MCC's files: APPEARANCE's rows apart, h2_menu_draw_screen) */
-#define H2_MENU_APPEARANCE_MCC_ROW 40.0f
 /* (APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
 CHOOSE EMBLEM BACKGROUND, PLAYER MODEL: each a dialog of its own over
 APPEARANCE's lower half, in its list's place, the emblem, the name bar and
@@ -468,11 +466,12 @@ captures) */
 #define H2_MENU_CHOOSER_SWATCH_TOP 66.0f
 #define H2_MENU_CHOOSER_SWATCH_WIDE 100.0f
 #define H2_MENU_CHOOSER_SWATCH_TALL 44.0f
-/* (the Xbox's campaign pause: the tint over the game) */
-#define H2_MENU_PAUSE_TINT_ALPHA 0.86f
-#define H2_MENU_PAUSE_TINT_RED 0.0f
-#define H2_MENU_PAUSE_TINT_GREEN 0.08f
-#define H2_MENU_PAUSE_TINT_BLUE 0.42f
+/* (a paused game under its pause: half black - window_manager_render's
+fill, 0x7F000000 - Kirk's Halo 2 decompilation, window_manager.cpp) */
+#define H2_MENU_PAUSE_FILL_ALPHA (127.0f / 255.0f)
+/* (the choice dialog - error_dialog_ok_cancel -: its title's line, in
+units, at the top of the screen's one words' box, its message under it) */
+#define H2_MENU_CONFIRM_TITLE_HEIGHT 60
 /* (a player row's bar: its player's colour at this strength) */
 #define H2_MENU_ROW_TINT 0.8f
 #define H2_MENU_POPUP_SCREEN(index) ((index) == H2_MENU_SCREEN_LOOK_SENSITIVITY || (index) == H2_MENU_SCREEN_INVERT_LOOK || \
@@ -3430,7 +3429,10 @@ static void h2_menu_lobby_speaker(struct h2_menu_frame const *frame, long row, s
 	long k, seen = 0;
 	float alpha, tint[3];
 
-	if ((setting && !atoi(setting)) || !h2_menu_xbox())
+	/* (MCC's files too: its tag has a speaker a row, beside each row as
+	the Xbox's has them - the list's left edge, as the retail captures show
+	it) */
+	if (setting && !atoi(setting))
 		return;
 	/* (Delta voice: bright while the player talks, dim while not, red
 	while muted here - h2_voice.c) */
@@ -4310,6 +4312,28 @@ static void h2_menu_signin_draw_text(struct h2_menu_frame const *frame, long tex
 	h2_menu_draw_text(frame, &shown, words, 0.0f, 0.0f, 1.0f);
 }
 
+/* the choice dialog's words' box (top, left, bottom, right; NULL none):
+its screen's one text without words of its own. Halo 2's dialog puts its
+title in the screen's first text widget - its header - and its message in
+the third, the pane's own text block, the box (Kirk's Halo 2
+decompilation, dialog_screens.cpp: find_child(6, 0) the title,
+find_child(6, 2) the message). error_dialog_ok_cancel has that one block,
+at the dialog's top (MCC's 140 -250 -80 240, the Xbox's 72 -122 -19 122),
+so the title takes the box's first line and the message the rest, above
+the choices */
+static short const *h2_menu_confirm_message_box(void)
+{
+	struct h2_menu_file const *f = h2_menu.file;
+	long k;
+
+	for (k = 0; k < f->text_count; k++)
+	{
+		if (f->texts[k].owner == H2_MENU_SCREEN_CONFIRM && !f->texts[k].words[0] && !f->texts[k].description)
+			return f->texts[k].bounds;
+	}
+	return NULL;
+}
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -4324,12 +4348,6 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	long count = screen->item_count, visible = screen->list_visible > 0 ? screen->list_visible : count, first = 0, i, k;
 	long focus = h2_menu.focus[index];
 	real height = skin && skin->item_height > 0 ? (real)skin->item_height : 50.0f;
-
-	/* (APPEARANCE on MCC's files: its seven rows - playlist_listing's
-	skin, 43 units a row by its words' bounds - 40 apart, so the last,
-	Emblem Background, sits inside the list's frame, not across its edge) */
-	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_xbox() && height > H2_MENU_APPEARANCE_MCC_ROW)
-		height = H2_MENU_APPEARANCE_MCC_ROW;
 
 	/* (the co-op sign-in: no list - its items are its quarters' words,
 	h2_menu_signin_draw_text -; its header and button key in the default
@@ -4507,7 +4525,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			if (index == H2_MENU_SCREEN_ERROR)
 				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.error);
 			else if (index == H2_MENU_SCREEN_CONFIRM)
+			{
 				snprintf(text, sizeof(text), "%s", h2_menu_confirm.message);
+				/* (under the title, which takes the box's first line) */
+				if (screen->header[0] && !h2_menu_shell_screen(index))
+					shown.bounds[0] = (short)(shown.bounds[0] - H2_MENU_CONFIRM_TITLE_HEIGHT);
+			}
 			else if (first && h2_menu_keyboard.naming)
 			{
 				/* (the name, and its cursor at its place fading in and out, as the
@@ -4677,10 +4700,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			shown.color[0] = 1.0f;
 			h2_menu_draw_text(frame, &shown, t->words, 0.0f, 0.0f, 1.0f);
 		}
-		else if (h2_menu_xbox() && (H2_MENU_POPUP_SCREEN(index) || H2_MENU_CHOOSER_SCREEN(index) || t->pane > 0 ||
-			index == H2_MENU_SCREEN_APPEARANCE))
+		else if ((h2_menu_xbox() && (H2_MENU_POPUP_SCREEN(index) || H2_MENU_CHOOSER_SCREEN(index) || t->pane > 0)) ||
+			index == H2_MENU_SCREEN_APPEARANCE)
 		{
-			/* (the Xbox's popup: its subheader, whose alpha Halo 2's code sets) */
+			/* (the Xbox's popup: its subheader, whose alpha Halo 2's code sets;
+			APPEARANCE's help text on either set - MCC's tag leaves it as
+			unseen as the Xbox's does, so it never showed there) */
 			struct h2_menu_file_text shown = *t;
 
 			shown.color[0] = 1.0f;
@@ -4741,6 +4766,22 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (the Xbox's popup: inside its dialog, at its top left) */
 				if (h2_menu_xbox() && H2_MENU_POPUP_SCREEN(index))
 					header.bounds[0] = 194, header.bounds[2] = 146, header.bounds[1] = -244, header.bounds[3] = 400;
+				/* (the choice dialog over a game: its title at the top of its
+				words' box, the message under it - h2_menu_confirm_message_box;
+				over the main menu its title is in the shell's top bar, as
+				every shell screen's) */
+				if (index == H2_MENU_SCREEN_CONFIRM && !h2_menu_shell_screen(index))
+				{
+					short const *box = h2_menu_confirm_message_box();
+
+					if (box)
+					{
+						header.bounds[0] = box[0];
+						header.bounds[2] = (short)(box[0] - H2_MENU_CONFIRM_TITLE_HEIGHT);
+						header.bounds[1] = box[1];
+						header.bounds[3] = box[3];
+					}
+				}
 				if (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
 					(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause)))
 				{
@@ -5040,9 +5081,24 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 		struct h2_emblem emblem;
 		struct bitmap_data *whole, *white = h2_hud_white_bitmap();
 		char name[64];
+		real emblem_top = H2_MENU_APPEARANCE_EMBLEM_TOP;
 
 		h2_menu_fade = list_fade;
 		h2_menu_appearance_shown(&emblem);
+		/* (MCC's files: the square's top level with the name bar's, as the
+		Xbox's are (its bar's top 332, the square's 335). MCC's tag moved
+		the bar and the help text up 50 units or so, the square stayed, so
+		the bar floated above it) */
+		if (!h2_menu_xbox() && screen->player_skin >= 0 && screen->player_skin < f->skin_count)
+		{
+			real left, top, right, bottom;
+
+			if (h2_menu_owner_rect((unsigned char)(H2_MENU_OWNER_SKIN | screen->player_skin), (real)screen->player_x,
+				(real)screen->player_y, &left, &top, &right, &bottom))
+			{
+				emblem_top = top;
+			}
+		}
 		if ((whole = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
 		{
 			/* (the whole emblem's texture keeps a border of nothing, a sixth of
@@ -5050,9 +5106,9 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			shows it) */
 			real cut = 0.5f * (1.0f - H2_MENU_APPEARANCE_EMBLEM_TALL / H2_MENU_APPEARANCE_EMBLEM_SIZE) / 1.2f;
 
-			h2_menu_quad(whole, frame->x + H2_MENU_APPEARANCE_EMBLEM_LEFT * frame->scale, frame->y - H2_MENU_APPEARANCE_EMBLEM_TOP * frame->scale,
+			h2_menu_quad(whole, frame->x + H2_MENU_APPEARANCE_EMBLEM_LEFT * frame->scale, frame->y - emblem_top * frame->scale,
 				frame->x + (H2_MENU_APPEARANCE_EMBLEM_LEFT + H2_MENU_APPEARANCE_EMBLEM_SIZE) * frame->scale,
-				frame->y - (H2_MENU_APPEARANCE_EMBLEM_TOP - H2_MENU_APPEARANCE_EMBLEM_TALL) * frame->scale, 1.0f / 12.0f, 1.0f / 12.0f + cut,
+				frame->y - (emblem_top - H2_MENU_APPEARANCE_EMBLEM_TALL) * frame->scale, 1.0f / 12.0f, 1.0f / 12.0f + cut,
 				11.0f / 12.0f, 11.0f / 12.0f - cut, h2_menu_color(h2_menu_fade, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 		}
 		h2_menu_profile_name(name, sizeof(name));
@@ -5186,6 +5242,25 @@ static void h2_menu_sound(short which)
 
 	if (tag != NONE)
 		scripted_sound_new(tag, NONE, 1.0f);
+}
+
+/* (ui_widget.c's ui_play_audio_feedback_sound) a screen of this engine's -
+the server list, a profile prompt, the Guide's - played over a Halo 2
+level: its cursor, forward, back and error are Halo 2's own list sounds,
+as Halo 2 plays its user interface globals' sounds for every screen of its
+own (ui_play_sound: move focus, choose, go back, error), never Halo 1's;
+none where the level does not carry them (TRUE: nothing else to play) */
+boolean h2_menu_feedback_sound(short audio_feedback)
+{
+	static short const which[] = { NONE, _h2_menu_sound_cursor, _h2_menu_sound_forward, _h2_menu_sound_back, _h2_menu_sound_error };
+	boolean halo2_mode_active(void);
+	boolean halo3_mode_active(void);
+
+	if (!halo2_mode_active() || halo3_mode_active())
+		return FALSE;
+	if (audio_feedback > 0 && audio_feedback < (short)NUMBEROF(which))
+		h2_menu_sound(which[audio_feedback]);
+	return TRUE;
 }
 
 boolean sound_try_and_get(long sound_index);
@@ -8352,7 +8427,9 @@ static char const *h2_menu_browser_column(long item, long column)
 		case 0:
 			return entry->name;
 		case 1:
-			return entry->map;
+			/* (the map's name, as the map select says it: the list gives
+			its file's) */
+			return h2_menu_map_title(entry->map, FALSE);
 		case 2:
 			return !entry->compatible ? "can't join" : entry->locked ? "password" : entry->gametype;
 		case 4:
@@ -8419,15 +8496,34 @@ static void h2_menu_browser_choose(long item)
 }
 
 /* XBOX LIVE's ONLINE GAMES (and OptiMatch without Delta matchmaking): the
-game list's Halo 2 games, on the files' own screen for it - MCC's (Vista's)
-LIVE GAME BROWSER; the Xbox's files have none, and there the online search
-is retail's own: AVAILABLE GAMES, System Link's screen, which retail opens
-online too (Kirk's Halo 2 decompilation: the squad browser's online load) */
+game list's Halo 2 games on System Link's screen in its online mode, on
+both sets of files, as retail opens the squad browser online too (Kirk's
+Halo 2 decompilation, network_session_screens.cpp: the squad browser's
+online load). MCC's files have a LIVE GAME BROWSER screen of their own, but
+it is Halo 2 Vista's frame alone - no header bar, no button key, its
+columns' words, description and map card code Vista drew and the tags
+don't hold -, while their NETWORK GAME BROWSER (network_squad_browser) has
+Vista's whole frame: the header and button key bars, the column headers
+Host | Game Name, Map, Gametype, Variant, Players, Status, the help box and
+the map card, which h2_menu_squad_online_fill fills. Its header is the Live
+screen's own words there, LIVE GAME BROWSER. The files' Live screen is
+opened only when there is no squad browser */
+static char h2_menu_squad_header[H2_MENU_WORDS];
+
+static void h2_menu_squad_header_set(boolean online)
+{
+	struct h2_menu_file_screen *squad = &h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER];
+	char const *live = h2_menu.file->screens[H2_MENU_SCREEN_BROWSER].header;
+
+	if (!h2_menu_squad_header[0])
+		snprintf(h2_menu_squad_header, sizeof(h2_menu_squad_header), "%s", squad->header);
+	snprintf(squad->header, sizeof(squad->header), "%s", online && live[0] ? live : h2_menu_squad_header);
+}
+
 static void h2_menu_online_games_open(void)
 {
 	h2_menu.game_kind = 2;
-	if (!h2_menu.file->screens[H2_MENU_SCREEN_BROWSER].header[0] &&
-		h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].header[0])
+	if (h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].header[0])
 	{
 		h2_menu_squad_open_online();
 		return;
@@ -8564,9 +8660,15 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 				entry->teams ? "Teams" : "Free for all", entry->dedicated ? ", dedicated server" : "",
 				!entry->compatible ? "closed" : entry->locked ? "with a password" : entry->players >= entry->maximum &&
 				entry->maximum > 0 ? "full" : "open");
-			/* (the help box: why it can't be joined, when it can't) */
+			/* (the help box: why it can't be joined, when it can't; else
+			the game in a line - its game type and map, its players, its
+			host -, as System Link's says what its row does) */
 			if (!entry->compatible && entry->rules[0])
 				snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s", entry->rules);
+			else
+				snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s on %s. %s, %s.", type,
+					h2_menu_map_title(entry->map, FALSE), entry->players_line,
+					entry->dedicated ? "on a dedicated server" : "hosted by a player");
 		}
 		else
 		{
@@ -8752,6 +8854,7 @@ filled:
 
 static void h2_menu_squad_open(void)
 {
+	h2_menu_squad_header_set(FALSE);
 	h2_menu_squad_online.on = FALSE;
 	h2_menu_squad_search(TRUE);
 	h2_menu_squad_fill();
@@ -8761,6 +8864,7 @@ static void h2_menu_squad_open(void)
 static void h2_menu_squad_open_online(void)
 {
 	h2_menu_squad_search(FALSE);
+	h2_menu_squad_header_set(TRUE);
 	h2_menu_squad_online.on = TRUE;
 	h2_menu_squad_online.refreshed = 0;
 	h2_menu_squad.said = NONE;
@@ -9512,20 +9616,31 @@ int h2_menu_draw(void)
 			return FALSE;
 		h2_menu_frame_get(&frame);
 		h2_menu_pointer_begin(h2_menu_pointer_margin());
-		/* (the Xbox's pause: the game under it tinted blue, as
-		the retail game's campaign pause - its capture's mean about 0, 25,
-		120 with the level faint through it; the multiplayer GAME MENU's the
-		same, as Halo 2 Vista's capture shows it - no Xbox one was found) */
-		if (h2_menu.stack[0] == H2_MENU_SCREEN_SP_PAUSE || h2_menu.stack[0] == H2_MENU_SCREEN_MP_PAUSE)
+		/* (the game under its pause, as Halo 2 draws it (Kirk's Halo 2
+		decompilation): a game whose time is paused and that has a screen up
+		filled half black first (window_manager.cpp, window_manager_render:
+		window_fill_background(0x7F000000)) - the campaign's pause; then, in
+		campaign and multiplayer, the screen's window channel lays the UI
+		globals' tint over the view as strong as the screen has faded in
+		(window_channels.cpp, c_window_channel::render; the tint wigl 0x6C:
+		0.85 of 0, 0.078, 0.173, a dark navy, on both sets of files). This
+		was a brighter blue of its own (0.86 of 0, 0.08, 0.42) */
 		{
 			struct bitmap_data *white = h2_menu_white();
 			real half = h2_menu_half_width(&frame) + 2.0f;
+			real const *tint = h2_menu.file->tint;
 
-			if (white)
+			if (white && game_time_get_paused())
 			{
 				h2_menu_quad(white, frame.x - half * frame.scale, frame.y - 482.0f * frame.scale, frame.x + half * frame.scale,
-					frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(H2_MENU_PAUSE_TINT_ALPHA, H2_MENU_PAUSE_TINT_RED,
-					H2_MENU_PAUSE_TINT_GREEN, H2_MENU_PAUSE_TINT_BLUE), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+					frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(H2_MENU_PAUSE_FILL_ALPHA, 0.0f, 0.0f, 0.0f),
+					H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+			}
+			if (white && tint[0] > 0.0f)
+			{
+				h2_menu_quad(white, frame.x - half * frame.scale, frame.y - 482.0f * frame.scale, frame.x + half * frame.scale,
+					frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(MIN(tint[0], 1.0f), tint[1], tint[2],
+					tint[3]), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 			}
 		}
 		h2_menu_motion_on = TRUE;
@@ -10779,6 +10894,11 @@ void h2_menu_model_render(struct render_camera const *main_camera)
 	if (h2_menu_model.object == NONE || !h2_menu_model_wanted() || !(object = object_try_and_get(h2_menu_model.object)))
 		return;
 	h2_menu_frame_get(&frame);
+	/* (MCC's files: its place at the screen's scale, as APPEARANCE's own
+	pieces are drawn (h2_menu_draw_screen), so the model stands where the
+	Xbox's does among them - not over the corner piece at its feet) */
+	if (!h2_menu_xbox() && !h2_menu.pause)
+		frame.scale *= H2_MENU_VISTA_MAIN_SCALE;
 	camera = *main_camera;
 	camera.viewport_bounds.x0 = (short)(frame.x + (real)(H2_MENU_MODEL_X - H2_MENU_MODEL_VIEW_WIDE / 2) * frame.scale);
 	camera.viewport_bounds.x1 = (short)(frame.x + (real)(H2_MENU_MODEL_X + H2_MENU_MODEL_VIEW_WIDE / 2) * frame.scale);

@@ -121,9 +121,9 @@ emblem and clan aren't in it; they change, and peers fetch them as today.
 **Account marks.** The capabilities field's top byte (bits 24 to 31,
 0xFF000000) holds account marks: facts the issuing network vouches for about
 the account: 0x01000000 `developer`, a developer of the issuing network's
-project; 0x02000000 `tester`, a tester of it; and 0x04000000 `owner`, its
+project; 0x02000000 `tester`, a tester of it; and 0x04000000 `lead`, its
 project lead ([registry.md](registry.md#device-certificates)). A
-certificate may carry more than one; Chupathingy draws the highest (owner,
+certificate may carry more than one; Chupathingy draws the highest (lead,
 then developer, then tester) as a white, red or blue flame on the helmet.
 - A mark grants nothing: no capability, no permission, and never a role for
   moderation or bans. It is display data, like the handle it rides with.

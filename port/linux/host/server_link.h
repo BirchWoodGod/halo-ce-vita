@@ -124,6 +124,48 @@ else not 0, and why in words */
 int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsigned char *account, int *slot,
 	int *team, int *players, int *profile, const char **why);
 
+/* ---------- donated servers (server_matchmaking.c; docs/delta/control.md,
+Donated servers): plain types too */
+
+enum
+{
+	SERVER_LINK_DONATE_STATE_SIZE = 16,
+	SERVER_LINK_DONATE_LINE_SIZE = 128,
+	SERVER_LINK_DONATE_WANTED = 64,
+	SERVER_LINK_DONATE_MAP_SIZE = 64,
+	SERVER_LINK_DONATE_PROBLEMS = 8,
+	SERVER_LINK_DONATE_PROBLEM_SIZE = 64,
+	SERVER_LINK_DONATE_INVITE_SIZE = 10,
+};
+
+struct server_link_donate
+{
+	/* pending, approved, suspended, rejected, wrong_network, invite, off */
+	char state[SERVER_LINK_DONATE_STATE_SIZE];
+	/* the line the players are shown ("" until staff approved it) */
+	char line[SERVER_LINK_DONATE_LINE_SIZE];
+	int wanted_count;
+	char wanted[SERVER_LINK_DONATE_WANTED][SERVER_LINK_DONATE_MAP_SIZE];
+	int problem_count;
+	char problems[SERVER_LINK_DONATE_PROBLEMS][SERVER_LINK_DONATE_PROBLEM_SIZE];
+};
+
+/* (the main thread's) the network's latest word on this donated server, if
+it said anything since last asked: 1 and it in donate, else 0 */
+int server_link_take_donate(struct server_link_donate *donate);
+/* (at start, before the link begins) the donate settings checked: the
+network's domain, the donor's handle and the invite as the site takes them,
+and the link's address the network's (HALO_DEDICATED_LINK_URL, else
+https:// and the domain, set here). 1 and the invite as the site writes it
+(SERVER_LINK_DONATE_INVITE_SIZE), else 0 and why in words */
+int server_link_donate_check(const char *domain, const char *handle, const char *invite, char *clean_invite,
+	char *why, int why_size);
+/* whether a map's name is one the site may ask a digest of */
+int server_link_donate_map_valid(const char *name);
+/* a player's address as a donated server's files keep it, in place: its last
+part "x" (control_link_mask_address) */
+void server_link_mask_address(char *text);
+
 /* matchmaking's admission rules (control_link_protocol.c's): one header for
 both sides, plain types */
 #include "server_match_rules.h"

@@ -45,8 +45,8 @@ the map and level pictures (maps\images\*.blf) are not drawn; the custom game
 is started on this machine as a level with the variant (no lobby on the
 network).
 
-B on the main menu: this engine's main menu (its menus the fallback); the
-front end is not asked for again until the game is restarted.
+B on the main menu keeps it up: it is Halo 3 mode's main menu, as Halo 2
+mode's is (another game is picked from the Guide's SWITCH).
 HALO_H3_MENU=0: no front end (Halo 3 mode starts 005_intro as before).
 HALO_TEST_H3_MENU="u,d,a,b,w,...": scripted presses (w: none), one each 1.5 s
 (HALO_TEST_H3_MENU_STEP_MS) from the menu's fourth second (tests: these go to
@@ -124,8 +124,8 @@ short h3_menu_camera_track(float *frame);
 int h3_menu_draw(void);
 void h3_menu_update(void);
 boolean h3_menu_wanted(void);
-void h3_menu_declined_reset(void);
 #include "h3_loading.h"
+#include "h3_armor.h"
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
 boolean halo3_mode_active(void);
 /* (h3_menu_scene.c: the scene's life - its explosions, banshees and cruisers) */
@@ -155,7 +155,6 @@ short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
-void h3_menu_declined_reset(void) {}
 boolean h3_loading_level_begin(char const *name) { (void)name; return FALSE; }
 boolean h3_loading_active(void) { return FALSE; }
 void h3_loading_draw(float progress) { (void)progress; }
@@ -183,7 +182,6 @@ void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, uns
 void director_script_camera(boolean scripted);
 void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward, real_vector3d const *up,
 	real field_of_view, word transition_time);
-void main_goto_main_menu(void);
 long halo_screen_width(void);
 
 /* ---------- constants */
@@ -764,7 +762,7 @@ struct h3m_camera
 
 static struct
 {
-	boolean tried, loaded, declined, asked;
+	boolean tried, loaded, asked;
 	long scenario_index;
 	unsigned long generation;
 	struct h3m_screen screens[NUMBER_OF_H3M_SCREENS];
@@ -863,6 +861,10 @@ struct h3m_option
 {
 	char const *name, *description;
 	char key[24];
+	/* (an armour part's: its own name and description, which LOCKED takes the place of while its player can't
+	prove it - armour_locks_refresh) */
+	char const *own_name, *own_description;
+	boolean locked;
 };
 
 struct h3m_spinner
@@ -874,6 +876,8 @@ struct h3m_spinner
 static struct h3m_spinner h3m_spinners[H3M_PANE_SLOTS][H3M_PANE_ROWS];
 /* (the armour parts of each species: head, left shoulder, right shoulder, body) */
 static struct h3m_spinner h3m_armor[2][4];
+/* (the map's LOCKED and its description: a piece its player can't wear, as Halo 3's list named it) */
+static char const *h3m_locked_name, *h3m_locked_description;
 
 /* Halo 3's own settings and the player's look, kept beside the engine's profile (its folder's
 halo3_profile.txt; with no profile, the save root's private folder's): each pane's rows' chosen
@@ -2488,9 +2492,14 @@ static void screen_read(struct h3_cache *cache, struct h3m_raw *raw, long tag, s
 
 /* ---------- private code: Halo 3's settings and the player's look, kept with the profile */
 
+static void armour_locks_refresh(void);
+
 static struct h3m_spinner *spinner_of(short slot, short row)
 {
 	struct h3m_spinner *spinner;
+
+	if (slot == _h3m_slot_model)
+		armour_locks_refresh();
 
 	if (slot < 0 || slot >= H3M_PANE_SLOTS || row < 0 || row >= H3M_PANE_ROWS)
 		return NULL;
@@ -2503,6 +2512,39 @@ static short *option_of(short slot, short row)
 	if (slot == _h3m_slot_model && row >= 1 && row <= 4)
 		return &h3p.armor[h3p.options[_h3m_slot_model][0] ? 1 : 0][row - 1];
 	return &h3p.options[slot][row];
+}
+
+/* each armour part's pieces its player can't prove named LOCKED, with LOCKED's description (h3_armor.c: player 1's
+proofs, checked again every so often); the others their own */
+/* (when the locks were last looked at; 0: at the next ask - the parts just read) */
+static unsigned long h3m_armour_locks_at;
+
+static void armour_locks_refresh(void)
+{
+	unsigned long at = h3m_armour_locks_at;
+	unsigned long now = system_milliseconds();
+	unsigned proofs;
+	short species, region, i;
+
+	if (at && now - at < 500)
+		return;
+	h3m_armour_locks_at = now ? now : 1;
+	proofs = h3_armor_proofs_local(0);
+	for (species = 0; species < 2; species++)
+		for (region = 0; region < 4; region++)
+			for (i = 0; i < h3m_armor[species][region].count; i++)
+			{
+				struct h3m_option *option = &h3m_armor[species][region].options[i];
+				boolean locked = strcmp(option->key, "default") && !h3_armor_open(species, option->key, proofs);
+
+				if (!option->own_name)
+					continue;
+				if (locked != option->locked && getenv("HALO_H3_ARMOR_LOG"))
+					platform_log("h3 armor: menu: %s %d: %s %s", species ? "elite" : "spartan", (int)region, option->key, locked ? "locked" : "open");
+				option->locked = locked;
+				option->name = locked ? h3m_locked_name : option->own_name;
+				option->description = locked ? (h3m_locked_description ? h3m_locked_description : option->own_description) : option->own_description;
+			}
 }
 
 /* a row's chosen option, within its spinner's */
@@ -2993,6 +3035,8 @@ static void appearance_apply(void)
 
 	if (!h3p.appearance_chosen)
 		return;
+	/* (the locks as they are now: the preview can come before the ARMOR pane is ever asked for) */
+	armour_locks_refresh();
 	memset(&a, 0, sizeof(a));
 	a.species = h3p.options[_h3m_slot_model][0] ? 1 : 0;
 	a.primary = profile_color(0);
@@ -3015,6 +3059,9 @@ static void appearance_apply(void)
 
 			chosen = chosen < 0 || chosen >= spinner->count ? 0 : chosen;
 			key = spinner->count > 0 ? spinner->options[chosen].key : "default";
+			/* (a locked piece: the first, base, shown in its place, as Halo 3's preview did) */
+			if (spinner->count > 0 && spinner->options[chosen].locked)
+				key = "default";
 			/* (the part's permutation: the model's whose name holds the option's - "cobra" in "mp_cobra") */
 			for (i = 1; strcmp(key, "default") && i < count; i++)
 			{
@@ -3669,6 +3716,25 @@ static void spinners_read(struct h3_cache *cache)
 				platform_log("h3 menu: spinner %d.%d option %d: %s", (int)rows[k][0], (int)rows[k][1], (int)n,
 					h3m_spinners[rows[k][0]][rows[k][1]].options[n].name ? h3m_spinners[rows[k][0]][rows[k][1]].options[n].name : "?");
 	}
+	/* (each part's own name kept, and the map's LOCKED found: Halo 3's list's name and description for a piece not
+	unlocked, start_menu_settings_appearance_model.cpp's c_model_customization_selections_datasource) */
+	for (species = 0; species < 2; species++)
+		for (region = 0; region < 4; region++)
+			for (i = 0; i < h3m_armor[species][region].count; i++)
+			{
+				struct h3m_option *option = &h3m_armor[species][region].options[i];
+
+				option->own_name = option->name;
+				option->own_description = option->description;
+				option->locked = FALSE;
+			}
+	h3m_armour_locks_at = 0;
+	h3m_locked_name = screen_string_raw(model, h3_cache_string_id(cache, "locked"));
+	h3m_locked_description = screen_string_raw(model, h3_cache_string_id(cache, "locked_description"));
+	if (!h3m_locked_name)
+		h3m_locked_name = "LOCKED";
+	if (getenv("HALO_H3_ARMOR_LOG"))
+		platform_log("h3 armor: the menu's locked piece: \"%s\"", h3m_locked_name);
 	platform_log("h3 menu: armour: Spartan %d %d %d %d, Elite %d %d %d %d parts; %d colours, %d emblems, %d backgrounds", (int)h3m_armor[0][0].count,
 		(int)h3m_armor[0][1].count, (int)h3m_armor[0][2].count, (int)h3m_armor[0][3].count, (int)h3m_armor[1][0].count, (int)h3m_armor[1][1].count,
 		(int)h3m_armor[1][2].count, (int)h3m_armor[1][3].count, (int)h3m_spinners[_h3m_slot_colors][0].count,
@@ -7986,11 +8052,15 @@ static boolean accept(void)
 			screen_open(_h3m_screen_searching, 0);
 			break;
 		}
-		/* (it can't search: the Guide where that is fixed - internet play's setting, PARTY) */
+		/* (it can't search: no playlist for these files, XBOX LIVE GAMES - the server list -; else the Guide where
+		that is fixed - internet play's setting, PARTY) */
 		if (view.state != _h3_match_ready)
 		{
 			platform_log("h3 menu: matchmaking: can't search: %s", view.status);
-			accepted = h3_match_help() != 0;
+			if (h3_match_server_list())
+				h3o_live_list_open();
+			else
+				accepted = h3_match_help() != 0;
 			break;
 		}
 		if (focus == 2)
@@ -8113,9 +8183,17 @@ static boolean accept(void)
 			emblem_icon_toggle();
 			break;
 		}
-		/* (a row being changed: A keeps its new value - saved with the profile) */
+		/* (a row being changed: A keeps its new value - saved with the profile; on a LOCKED piece it does nothing, as
+		on Halo 3's list) */
 		if (h3m.editing)
 		{
+			struct h3m_spinner const *spinner = spinner_of(slot, focus);
+
+			if (slot == _h3m_slot_model && focus >= 1 && focus <= 4 && spinner && spinner->options[option_value(slot, focus)].locked)
+			{
+				accepted = FALSE;
+				break;
+			}
 			h3m.editing = FALSE;
 			profile_changed(slot, *option_of(slot, focus) != h3m.edit_before);
 			break;
@@ -8343,20 +8421,9 @@ static void back(void)
 		screen_close();
 		return;
 	}
-	/* (no ui.map: this engine's main menu has nothing of its own to show, halo2_mode.c - B stays here) */
-	{
-		boolean halo3_mode_without_ui_map(void);
-
-		if (halo3_mode_without_ui_map())
-		{
-			platform_log("h3 menu: B on the main menu: no ui.map, no other menus to go back to");
-			return;
-		}
-	}
-	platform_log("h3 menu: back to this engine's main menu");
-	h3m.declined = TRUE;
-	director_script_camera(FALSE);
-	main_goto_main_menu();
+	/* (the main menu: Halo 3 mode's main menu, with no other behind it - B keeps it up, as Halo 2 mode's main
+	menu does; another game is picked from the Guide's SWITCH) */
+	platform_log("h3 menu: B on the main menu: it stays (it is the main menu)");
 }
 
 /* ---------- public code */
@@ -8463,12 +8530,7 @@ boolean h3_menu_wanted(void)
 {
 	char const *setting = HALO_ENV_TICK("HALO_H3_MENU");
 
-	return !h3m.declined && !(setting && !atoi(setting));
-}
-
-void h3_menu_declined_reset(void)
-{
-	h3m.declined = FALSE;
+	return !(setting && !atoi(setting));
 }
 
 void h3_menu_update(void)

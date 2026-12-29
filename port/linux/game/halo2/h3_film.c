@@ -60,6 +60,9 @@ What a film records and plays back:
   each check compared; halo3.film_verify quits at the film's end, 0 when
   every check matched, 3 when one did not.
 
+A campaign mission or a game of Firefight is recorded too: what its film
+keeps besides is in ../halo3/h3_film_campaign.inc.
+
 Halo 1 and Halo 2 are not touched: every entry here returns at once
 outside Halo 3 and ODST.
 */
@@ -78,6 +81,8 @@ outside Halo 3 and ODST.
 #include "networking/network_server_manager_internal.h"
 #include "networking/network_server_message_handler.h"
 #include "objects/damage.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
 #include "units/units.h"
 #include "../host_rules.h"
 #include "../network_distributed.h"
@@ -124,6 +129,8 @@ void posix_directory_close(void *directory);
 enum
 {
 	H3_FILM_VERSION = 3,
+	/* a campaign film's (h3_film_campaign.inc: its chunk, its records): 4, as the Theater's multiplayer films are 3 */
+	H3_FILM_VERSION_CAMPAIGN = 4,
 	/* a check every this many ticks */
 	H3_FILM_CHECK_TICKS = 30,
 	/* the recent films kept */
@@ -162,6 +169,13 @@ enum
 	/* a bot got into a vehicle's seat (the bots seat themselves, as the AI does, not with the action
 	button), in the tick's players' update, after the tick's record: unit, vehicle, seat (4 each) */
 	_h3_film_record_seat = 'S',
+	/* (a campaign film, h3_film_campaign.inc; each between two ticks) a pass of the main loop's start that had
+	something asked of it: what (4), the structure BSP asked for (2), the game's tick after it (4) */
+	_h3_film_record_pass = 'M',
+	/* a step of the main loop's wait for a safe moment to save */
+	_h3_film_record_save_step = 's',
+	/* the player's press that skips a cutscene */
+	_h3_film_record_skip = 'K',
 };
 
 enum
@@ -222,6 +236,21 @@ struct h3_film_clip
 	char film[256];
 };
 
+/* cfcg: a campaign film's own settings (h3_film_campaign.inc) */
+struct h3_film_campaign_setup
+{
+	long version;
+	/* 1: a campaign level's film */
+	long campaign;
+	long difficulty;
+	/* a game of Firefight */
+	long survival;
+	/* its players at the start, and the structure BSP it began on */
+	long players;
+	long structure_bsp;
+	long reserved[10];
+};
+
 static struct
 {
 	boolean read;
@@ -244,6 +273,7 @@ static struct
 	boolean failed;
 	boolean exit_hooked;
 	struct h3_film_setup setup;
+	struct h3_film_campaign_setup campaign;
 	/* (the recorded tick's queue flag, until its actions come) */
 	boolean tick_open;
 	/* inside a tick (its actions taken, its end not yet) */
@@ -316,6 +346,23 @@ static boolean h3_film_title(void)
 }
 
 static boolean h3_film_load_file(char const *path);
+/* (h3_film_campaign.inc) */
+static boolean h3_film_game_on(void);
+static boolean h3_film_is_campaign(void);
+static void h3_film_campaign_begin(void);
+static void h3_film_campaign_write_chunk(void);
+static boolean h3_film_campaign_read_chunk(unsigned char const *chunk, long chunk_size);
+static void h3_film_campaign_playback_frame(void);
+static void h3_film_campaign_playback_started(void);
+static void h3_film_campaign_tick_begins(long tick);
+static void h3_film_mismatch(long tick, char const *what);
+static void h3_film_apply_client_records(long kind);
+static long h3_film_peek(void);
+static long h3_film_get_byte(void);
+static boolean h3_film_get(void *data, long size);
+static unsigned long h3_film_read_long(unsigned char const *at);
+static void h3_film_finish(char const *why);
+static void h3_film_end_playback(char const *why);
 
 static void h3_film_read_settings(void)
 {
@@ -422,6 +469,11 @@ static void h3_film_variant_name(char *out, long size)
 	long index;
 
 	snprintf(out, (size_t)size, "game");
+	if (h3_film_is_campaign())
+	{
+		snprintf(out, (size_t)size, "%s", h3_film.campaign.survival ? "firefight" : "campaign");
+		return;
+	}
 	if (!game)
 		return;
 	for (index = 0; index < size - 1 && index < (long)NUMBEROF(game->variant.human_readable_game_description) &&
@@ -481,12 +533,12 @@ static void h3_film_write_head(long ticks, long file_size)
 	/* athr: the build */
 	h3_film_chunk_header(author, "athr", H3_FILM_AUTHOR_SIZE, 3, 1);
 	snprintf((char *)author + 0xC, 16, "chupathingy");
-	snprintf((char *)author + 0x24, 28, "chupathingy film %d", H3_FILM_VERSION);
+	snprintf((char *)author + 0x24, 28, "chupathingy film %ld", h3_film.setup.version);
 	/* flmh: Halo 3's film header, network version 0 (no Xbox 360 film's), no game options */
 	h3_film_chunk_header(header, "flmh", H3_FILM_HEADER_SIZE, 10, 1);
-	snprintf((char *)header + 0x10, 32, "chupathingy film %d", H3_FILM_VERSION);
+	snprintf((char *)header + 0x10, 32, "chupathingy film %ld", h3_film.setup.version);
 	h3_film_store_long(header + 0x30, 0);
-	h3_film_store_long(header + 0x34, H3_FILM_VERSION);
+	h3_film_store_long(header + 0x34, (unsigned long)h3_film.setup.version);
 	h3_film_store_long(header + 0x40, (unsigned long)NONE);
 	h3_film_store_long(header + 0x50, (unsigned long)MIN((long)strlen(map), 60));
 	memcpy(header + 0x54, map, (size_t)MIN((long)strlen(map), 60));
@@ -505,6 +557,7 @@ static void h3_film_write_setup(void)
 	h3_film_chunk_header(header, "cfst", H3_FILM_BLF_HEADER + (long)sizeof(h3_film.setup), 1, 1);
 	h3_film_put(header, sizeof(header));
 	h3_film_put(&h3_film.setup, sizeof(h3_film.setup));
+	h3_film_campaign_write_chunk();
 	/* flmd: its size when the film ends */
 	h3_film_chunk_header(header, "flmd", 0, 1, 1);
 	h3_film_put(header, sizeof(header));
@@ -632,6 +685,12 @@ static void h3_film_finish(char const *why)
 static void h3_film_at_exit(void)
 {
 	h3_film_finish("the game quit");
+	/* (a film still playing: how far it got, said without another exit) */
+	if (h3_film.mode == _h3_film_playing && h3_film.started && !h3_film.ended)
+	{
+		h3_film.verify = FALSE;
+		h3_film_end_playback("the game quit");
+	}
 }
 
 /* the machine this one is in the game: its first local player's, NONE when it has none */
@@ -654,7 +713,7 @@ static boolean h3_film_should_record(void)
 {
 	struct network_game_server *server = global_network_game_server_get();
 
-	if (!h3_film.record || !h3_film_title() || main_menu_is_active() || !game_in_progress() || !game_engine_running())
+	if (!h3_film.record || !h3_film_title() || !h3_film_game_on())
 		return FALSE;
 	if (determinism_check_active())
 		return FALSE;
@@ -694,6 +753,7 @@ static void h3_film_begin(void)
 		h3_film.setup.has_network_game = 1;
 		h3_film.setup.game = *game;
 	}
+	h3_film_campaign_begin();
 	h3_film.setup.bot_skill = mpbots_skill();
 	{
 		long index;
@@ -855,6 +915,7 @@ static boolean h3_film_load_file(char const *path)
 	boolean have_setup = FALSE;
 
 	h3_film.stream_end = 0;
+	csmemset(&h3_film.campaign, 0, sizeof(h3_film.campaign));
 	if (!file)
 	{
 		platform_log("film: can't open %s", path);
@@ -918,6 +979,11 @@ static boolean h3_film_load_file(char const *path)
 			memcpy(&h3_film.setup, chunk + H3_FILM_BLF_HEADER, sizeof(h3_film.setup));
 			have_setup = TRUE;
 		}
+		if (!memcmp(chunk, "cfcg", 4) && !h3_film_campaign_read_chunk(chunk, chunk_size))
+		{
+			platform_log("film: %s is of another build (its campaign settings)", path);
+			return FALSE;
+		}
 		if (!memcmp(chunk, "flmd", 4))
 		{
 			h3_film.cursor = at + H3_FILM_BLF_HEADER;
@@ -927,7 +993,8 @@ static boolean h3_film_load_file(char const *path)
 			break;
 		at += chunk_size;
 	}
-	if (!have_setup || !h3_film.stream_end || h3_film.setup.version != H3_FILM_VERSION ||
+	if (!have_setup || !h3_film.stream_end ||
+		h3_film.setup.version != (h3_film_is_campaign() ? H3_FILM_VERSION_CAMPAIGN : H3_FILM_VERSION) ||
 		h3_film.setup.action_size != (long)sizeof(struct player_action) ||
 		h3_film.setup.network_game_size != (long)sizeof(struct network_game) ||
 		h3_film.setup.network_player_size != (long)sizeof(struct network_player))
@@ -1265,6 +1332,15 @@ void h3_film_client_state_end(void)
 	h3_film.client_state = FALSE;
 }
 
+/* a record with its size before it (h3_film_get_sized reads it): the type, the size's two bytes, the record */
+static void h3_film_put_sized(long type, void const *data, long size)
+{
+	h3_film_put_byte(type);
+	h3_film_put_byte(size & 0xFF);
+	h3_film_put_byte(size >> 8);
+	h3_film_put(data, size);
+}
+
 void h3_film_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity, real blend_distance)
 {
@@ -1288,10 +1364,7 @@ void h3_film_reconcile(long object_index, real_point3d const *position, real_vec
 		record.angular_velocity = *angular_velocity;
 	}
 	record.blend_distance = blend_distance;
-	h3_film_put_byte(_h3_film_record_reconcile);
-	h3_film_put_byte(sizeof(record) & 0xFF);
-	h3_film_put_byte(sizeof(record) >> 8);
-	h3_film_put(&record, sizeof(record));
+	h3_film_put_sized(_h3_film_record_reconcile, &record, sizeof(record));
 }
 
 void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
@@ -1311,10 +1384,7 @@ void h3_film_report_damage(struct damage_data const *damage, long object_index, 
 		record.normal = *normal;
 	record.damage = *damage;
 	record.damage.material_response = NULL;
-	h3_film_put_byte(h3_film.in_tick ? _h3_film_record_damage : _h3_film_record_damage_between);
-	h3_film_put_byte(sizeof(record) & 0xFF);
-	h3_film_put_byte(sizeof(record) >> 8);
-	h3_film_put(&record, sizeof(record));
+	h3_film_put_sized(h3_film.in_tick ? _h3_film_record_damage : _h3_film_record_damage_between, &record, sizeof(record));
 }
 
 /* ---------- the hooks */
@@ -1352,7 +1422,7 @@ boolean h3_film_dequeued(boolean dequeued)
 	{
 		long type;
 
-		if (h3_film.ended || main_menu_is_active() || !game_in_progress() || !game_engine_running())
+		if (h3_film.ended || !h3_film_game_on())
 			return dequeued;
 		tick = game_time_get();
 		if (!h3_film.started)
@@ -1366,7 +1436,12 @@ boolean h3_film_dequeued(boolean dequeued)
 				platform_log("film: the game is at tick %ld, the film began at %ld", tick, h3_film.setup.start_tick);
 			if (game && memcmp(&game->variant, &h3_film.setup.game.variant, sizeof(game->variant)))
 				platform_log("film: the game's variant is not the film's");
+			h3_film_campaign_playback_started();
 		}
+		h3_film_campaign_tick_begins(tick);
+		if (h3_film.ended)
+			return dequeued;
+		h3_film.in_tick = TRUE;
 		if (tick != h3_film.expected_tick)
 		{
 			char what[64];
@@ -1493,10 +1568,11 @@ void h3_film_tick_end(void)
 				h3_film_put(record, sizeof(record));
 			}
 		}
-		if (!game_engine_running() || game_engine_postgame_mode() != 0)
+		if (!h3_film_is_campaign() && (!game_engine_running() || game_engine_postgame_mode() != 0))
 			h3_film_finish("the game ended");
 		return;
 	}
+	h3_film.in_tick = FALSE;
 	if (h3_film.mode != _h3_film_playing || h3_film.ended || !h3_film.started)
 		return;
 	tick = game_time_get() - 1;
@@ -1547,10 +1623,14 @@ void h3_film_frame(void)
 	if (h3_film.mode == _h3_film_recording && (main_menu_is_active() || !game_in_progress()))
 		h3_film_finish("the game was left");
 	/* (the game over: its scores may come up with no tick to end) */
-	if (h3_film.mode == _h3_film_recording && (!game_engine_running() || game_engine_postgame_mode() != 0))
+	if (h3_film.mode == _h3_film_recording && !h3_film_is_campaign() &&
+		(!game_engine_running() || game_engine_postgame_mode() != 0))
+	{
 		h3_film_finish("the game ended");
+	}
 	if (h3_film.mode == _h3_film_playing)
 	{
+		h3_film_campaign_playback_frame();
 		h3_film_playback_lobby();
 		if (h3_film.theater)
 			h3_film_theater_frame();
@@ -2351,3 +2431,7 @@ static void h3_film_theater_test(void)
 		}
 	}
 }
+
+/* ---------- a campaign level's film */
+
+#include "../halo3/h3_film_campaign.inc"

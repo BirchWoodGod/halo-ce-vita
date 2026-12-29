@@ -4109,6 +4109,7 @@ static void play_sound_tag(
 void ui_play_audio_feedback_sound(
 	short audio_feedback)
 {
+	HALO2({ extern boolean h2_menu_feedback_sound(short); /* port: Halo 2 mode's own interface sounds for this engine's screens (h2_menu.c) */ if (h2_menu_feedback_sound(audio_feedback)) return; })
 	switch (audio_feedback)
 	{
 	case _ui_audio_feedback_cursor:
@@ -12525,6 +12526,9 @@ void process_ui_widgets(
 	/* port: the Chupathingy menus' settings pages on the overlay, over the
 	settings or Delta Profile's screen they were opened from */
 	menu_screens_update(widget_globals.active_widgets[0] != NULL);
+	/* port: attract mode's countdown held under the overlay's screens,
+	which take the frame before attract_mode_should_start runs */
+	attract_mode_hold_update();
 	if (menu_screens_active())
 	{
 #ifdef HALO_GAME_BROWSER

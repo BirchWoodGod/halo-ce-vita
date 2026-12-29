@@ -128,6 +128,11 @@ by its resolve (halo2_mode_map_path) and made in memory as it loads: no
 file holds it. FALSE outside the mode or for any other map */
 boolean halo2_mode_direct_header(char const *map_name, void *header);
 
+/* (game.c) a map's blocking load begun (on) and over (off): a Halo 3
+level's loading screen goes up for it, not for the lobby's precache, which
+reads the level's header while the host's countdown runs */
+void halo2_mode_level_load(char const *map_name, boolean on);
+
 /* (cache_files_windows.c) size bytes at offset of the loading level's
 virtual file (its kit's data, BSP stubs, pixels), into buffer */
 boolean halo2_mode_direct_read(unsigned long offset, unsigned long size, void *buffer);

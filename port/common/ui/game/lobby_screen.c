@@ -394,6 +394,9 @@ struct lobby_target
 	short button;
 	short row;
 	short menu;
+	/* a menu row's arrows (BOTS'): where a click on them starts and the
+	middle between them (0: none) */
+	float arrow_left, arrow_middle;
 };
 
 static struct
@@ -714,6 +717,8 @@ static void add_target(float x0, float y0, float x1, float y1, short button, sho
 		target->button = button;
 		target->row = row;
 		target->menu = menu;
+		target->arrow_left = 0.0f;
+		target->arrow_middle = 0.0f;
 	}
 }
 
@@ -3148,11 +3153,19 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer)
 			press(target->button, 0);
 		else if (target->menu != NONE)
 		{
+			/* (on BOTS' arrows: the left one's side of its count one fewer,
+			the right one's one more) */
+			short arrow = (short)ui_style_setting_arrow_step(target->arrow_left, target->arrow_middle,
+				(float)pointer->click_x);
+
+			boolean again = lobby.menu_selected == target->menu;
+
 			lobby.pane = _pane_menu;
-			if (lobby.menu_selected == target->menu)
+			lobby.menu_selected = target->menu;
+			if (arrow && menu_row_steps())
+				change_bots(arrow, FALSE);
+			else if (again)
 				press(_gamepad_analog_button_a, 0);
-			else
-				lobby.menu_selected = target->menu;
 		}
 		else if (target->row != NONE)
 		{
@@ -3566,6 +3579,14 @@ static void draw_menu(void)
 			fitted(row->note, r.width * 0.45f, NOTE_SIZE, text, sizeof(text));
 			note_width = ui_overlay_text(UI_FONT_MENU, NOTE_SIZE, r.x + r.width - 8, y + (height - NOTE_SIZE) * 0.5f + 0.5f,
 				UI_ALIGN_RIGHT, COLOR_DIM, text) + 8;
+			/* (BOTS' count between its arrows: a click on them steps it) */
+			if (row->action == _menu_bots && row->on && lobby.target_count > 0)
+			{
+				struct lobby_target *target = &lobby.targets[lobby.target_count - 1];
+
+				target->arrow_left = r.x + r.width - note_width - 4;
+				target->arrow_middle = r.x + r.width - 8 - (note_width - 8) * 0.5f;
+			}
 		}
 		fitted(row->label, r.width - 20 - note_width, MENU_SIZE, text, sizeof(text));
 		ui_overlay_text_glow(UI_FONT_MENU, MENU_SIZE, r.x + 10, y + (height - MENU_SIZE) * 0.5f + 0.5f, UI_ALIGN_LEFT,

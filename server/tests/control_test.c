@@ -2399,6 +2399,135 @@ static void test_link_extras(int rounds)
 }
 
 /* matchmaking: the site's reservation in a poll, and its tickets */
+/* donated servers: the site's answer, and the checks of what the host sets */
+static void test_link_donate(int rounds)
+{
+	static struct control_link_poll poll;
+	static const char approved[] = "{\"commands\": [], \"donate\": {\"state\": \"approved\", \"line\": "
+		"\"This matchmaking server was donated by Grif.\", \"want\": [\"bloodgulch\", \"dangercanyon@ce\", "
+		"\"BAD name\", \"x@\"], \"problems\": [\"build\"]}}";
+	char text[512];
+	char invite[CONTROL_LINK_DONATE_INVITE_SIZE];
+	char address[64];
+	int index;
+
+	CHECK(control_link_parse_poll(approved, sizeof(approved) - 1, &poll) && poll.has_donate);
+	CHECK(!strcmp(poll.donate.state, "approved") &&
+		!strcmp(poll.donate.line, "This matchmaking server was donated by Grif."));
+	/* (names that are not a map's are left out, the rest kept) */
+	CHECK(poll.donate.wanted_count == 2 && !strcmp(poll.donate.wanted[0], "bloodgulch") &&
+		!strcmp(poll.donate.wanted[1], "dangercanyon@ce"));
+	CHECK(poll.donate.problem_count == 1 && !strcmp(poll.donate.problems[0], "build"));
+	/* (the line only with the server approved) */
+	snprintf(text, sizeof(text), "{\"donate\": {\"state\": \"pending\", \"line\": \"donated by Grif\"}}");
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_donate && !poll.donate.line[0]);
+	/* (a state that is not one: no donate at all; the rest of the answer stands) */
+	snprintf(text, sizeof(text), "{\"match_cancel\": \"00112233445566778899aabbccddeeff\", \"donate\": "
+		"{\"state\": \"owner\"}}");
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_donate && poll.match_cancel[0]);
+	snprintf(text, sizeof(text), "{\"donate\": \"approved\"}");
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_donate);
+	CHECK(control_link_parse_poll("{\"commands\": []}", 16, &poll) && !poll.has_donate);
+	/* (a line of two lines is no line) */
+	snprintf(text, sizeof(text), "{\"donate\": {\"state\": \"approved\", \"line\": \"a\\nb\"}}");
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_donate && !poll.donate.line[0]);
+	/* (more wants than kept: the first ones) */
+	{
+		static char many[8192];
+		int length = snprintf(many, sizeof(many), "{\"donate\": {\"state\": \"pending\", \"want\": [");
+		for (index = 0; index < CONTROL_LINK_DONATE_WANTED + 10; index++)
+			length += snprintf(many + length, sizeof(many) - (size_t)length, "%s\"m%d\"", index ? ", " : "", index);
+		snprintf(many + length, sizeof(many) - (size_t)length, "]}}");
+		CHECK(control_link_parse_poll(many, strlen(many), &poll) && poll.donate.wanted_count == CONTROL_LINK_DONATE_WANTED &&
+			!strcmp(poll.donate.wanted[0], "m0"));
+	}
+	/* domains */
+	CHECK(control_link_donate_domain_valid("chupathingy.org") && control_link_donate_domain_valid("127.0.0.1:18390") &&
+		control_link_donate_domain_valid("stats.example-net.org"));
+	CHECK(!control_link_donate_domain_valid("") && !control_link_donate_domain_valid("Chupathingy.org") &&
+		!control_link_donate_domain_valid(".org") && !control_link_donate_domain_valid("a.org.") &&
+		!control_link_donate_domain_valid("a.org:") && !control_link_donate_domain_valid("a.org:123456") &&
+		!control_link_donate_domain_valid("a.org/x") && !control_link_donate_domain_valid("https://a.org") &&
+		!control_link_donate_domain_valid(NULL));
+	CHECK(control_link_donate_url_matches("https://chupathingy.org", "chupathingy.org") &&
+		control_link_donate_url_matches("https://Chupathingy.ORG/", "chupathingy.org") &&
+		control_link_donate_url_matches("http://127.0.0.1:18390", "127.0.0.1:18390"));
+	CHECK(control_link_donate_url_matches("https://stats.chupathingy.org", "chupathingy.org") &&
+		control_link_donate_url_matches("https://a.b.chupathingy.org/v1", "chupathingy.org"));
+	CHECK(!control_link_donate_url_matches("https://chupathingy.org.example.com", "chupathingy.org") &&
+		!control_link_donate_url_matches("https://xchupathingy.org", "chupathingy.org") &&
+		!control_link_donate_url_matches("https://chupathingy.org", "stats.chupathingy.org") &&
+		!control_link_donate_url_matches("http://127.0.0.1:18391", "127.0.0.1:18390") &&
+		!control_link_donate_url_matches("chupathingy.org", "chupathingy.org"));
+	/* handles */
+	CHECK(control_link_donate_handle_valid("Grif") && control_link_donate_handle_valid("Blue Team_2.0-x") &&
+		control_link_donate_handle_valid("abcdefghijklmnopqrstuvwx"));
+	CHECK(!control_link_donate_handle_valid("") && !control_link_donate_handle_valid(" Grif") &&
+		!control_link_donate_handle_valid("Grif ") && !control_link_donate_handle_valid("abcdefghijklmnopqrstuvwxy") &&
+		!control_link_donate_handle_valid("<b>") && !control_link_donate_handle_valid("a\"b") &&
+		!control_link_donate_handle_valid("caf\xc3\xa9"));
+	/* invites */
+	CHECK(control_link_donate_invite_clean("abcd-efgh", invite) && !strcmp(invite, "ABCD-EFGH"));
+	CHECK(control_link_donate_invite_clean("23456789", invite) && !strcmp(invite, "2345-6789"));
+	CHECK(!control_link_donate_invite_clean("ABCD-EFG", invite) && !control_link_donate_invite_clean("ABCD-EFGHJ", invite) &&
+		!control_link_donate_invite_clean("ABCD-EFG0", invite) && !control_link_donate_invite_clean("AB-CDEFGH", invite) &&
+		!control_link_donate_invite_clean("", invite) && !control_link_donate_invite_clean("ABCD EFGH", invite));
+	/* map names */
+	CHECK(control_link_donate_map_valid("bloodgulch") && control_link_donate_map_valid("dangercanyon@ce") &&
+		control_link_donate_map_valid("burial_mounds"));
+	CHECK(!control_link_donate_map_valid("") && !control_link_donate_map_valid("@ce") &&
+		!control_link_donate_map_valid("a@") && !control_link_donate_map_valid("a@b@c") &&
+		!control_link_donate_map_valid("../ui") && !control_link_donate_map_valid("Blood"));
+	/* addresses masked */
+	snprintf(address, sizeof(address), "203.0.113.57");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "203.0.113.x"));
+	snprintf(address, sizeof(address), "203.0.113.57:2302");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "203.0.113.x:2302"));
+	snprintf(address, sizeof(address), "2001:db8:1:2:3:4:5:6");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "2001:db8:1::x"));
+	snprintf(address, sizeof(address), "[2001:db8:1:2::9]:2302");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "[2001:db8:1::x]:2302"));
+	snprintf(address, sizeof(address), "2001:db8::9");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "2001:db8::x"));
+	snprintf(address, sizeof(address), "fe80::1:2:3%%eth0");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "fe80::1:x"));
+	snprintf(address, sizeof(address), "addr#3f2a9c:2302");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "addr#3f2a9c:2302"));
+	snprintf(address, sizeof(address), "unknown");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "unknown"));
+	snprintf(address, sizeof(address), "1.2.3");
+	control_link_mask_address(address);
+	CHECK(!strcmp(address, "1.2.3"));
+	/* (random answers: never past the arrays, never a line on its own) */
+	for (index = 0; index < rounds; index++)
+	{
+		int length = (int)(sizeof(approved) - 1);
+		int at;
+
+		memcpy(text, approved, (size_t)length);
+		for (at = 0; at < 3; at++)
+			text[random_next() % (unsigned int)length] = (char)(32 + random_next() % 95);
+		if (control_link_parse_poll(text, (size_t)length, &poll) && poll.has_donate)
+		{
+			CHECK(poll.donate.wanted_count <= CONTROL_LINK_DONATE_WANTED &&
+				poll.donate.problem_count <= CONTROL_LINK_DONATE_PROBLEMS);
+			CHECK(!poll.donate.line[0] || !strcmp(poll.donate.state, "approved"));
+		}
+		snprintf(address, sizeof(address), "%u.%u.%u.%u:%u", random_next() % 256, random_next() % 256, random_next() % 256, random_next() % 256,
+			random_next() % 65536);
+		control_link_mask_address(address);
+		CHECK(strchr(address, 'x') != NULL);
+	}
+}
+
 static void test_link_match(int rounds)
 {
 	static const char answer[] = "{\"commands\": [], \"match\": {\"id\": \"00112233445566778899aabbccddeeff\", "
@@ -2651,6 +2780,7 @@ int main(int argc, char **argv)
 	test_roles_cache(rounds);
 	test_link_extras(rounds);
 	test_link_match(rounds / 10 + 1);
+	test_link_donate(rounds / 10 + 1);
 	test_match_admission();
 	test_match_room();
 	test_names();

@@ -835,7 +835,8 @@ void game_loading_screen_h3_begin(char const *name)
 		return;
 	snprintf(h3e.name, sizeof(h3e.name), "%s", name ? name : "");
 	h3_load_progress_begin();
-	/* (the lobby's wait before the load, then its first steps: a little of the bar) */
+	/* (up as the load begins - halo2_mode_level_load, not over the lobby's
+	countdown -, its first steps before the make: a little of the bar) */
 	h3_load_step("open", 0.0f, 0.01f, 3000.0f);
 	h2e.began = system_milliseconds();
 	h2e.last_frame = 0;
@@ -876,9 +877,17 @@ the 16 ms between frames - the first frame takes seconds, and the screen
 shows what it last drew */
 void h3_loading_first_frame_shown(void)
 {
+	int k;
+
 	h3_load_step("first frame", H3LP_FIRST_FRAME, H3LP_FIRST_FRAME, 1.0f);
-	h2e.last_frame = 0;
-	game_loading_screen_frame(h3_load_progress());
+	/* (shown twice: bgfx puts a frame on the screen as the next one begins -
+	shown once, the screen kept the wait's last frame over the whole first
+	frame, the bar at 83% on an MCC map for as long as its shaders took) */
+	for (k = 0; k < 2; k++)
+	{
+		h2e.last_frame = 0;
+		game_loading_screen_frame(h3_load_progress());
+	}
 }
 
 /* (halo2_mode.c, a window's HUD) the level's first frame: the screen drawn

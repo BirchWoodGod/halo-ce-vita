@@ -38,9 +38,19 @@ their ticket's team: TRUE if any moved (the lobby is sent again) */
 boolean server_matchmaking_pregame(struct network_game *game);
 
 /* (server_commands.c) the "match" member of the status the server tells the
-site, into text (size bytes): its length, 0 when not in the mode */
+site (and a donated server's "donate" member after it), into text (size
+bytes): its length, 0 when not in the mode */
 long server_matchmaking_status_json(char *text, long size);
 /* whether the status changed since the site was last told (and forgotten) */
 boolean server_matchmaking_status_changed(void);
+
+/* whether the server is donated to a network's matchmaking (HALO_DEDICATED_
+DONATE, with matchmaking mode): it takes matches only once the network's
+staff approved it, its welcome is the network's line alone, and its files
+keep players' addresses masked */
+boolean server_matchmaking_donated(void);
+/* a player's address as text, masked in place on a donated server (its last
+part "x": server_link_mask_address), left as it is otherwise */
+void server_matchmaking_mask_address(char *text);
 
 #endif

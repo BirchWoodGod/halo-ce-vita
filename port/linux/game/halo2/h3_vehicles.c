@@ -2185,7 +2185,7 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 			continue;
 		if (!getenv("HALO_H2_STANDIN_VEHICLE_GRAPH"))
 			v->graph = h3v_graph_make(build, cache, v, h3);
-		v->tag = h2_vehicles_tag_count() - h2v.blast_count;
+		v->tag = h2_vehicles_tag_count() - h2v.blast_count - h2v.object_blast_count;
 		h3v_made_kind[h3v_made_count++] = k;
 		h2v.vehicles[h2v.count++] = v;
 	}

@@ -109,6 +109,10 @@ struct h3_spartan_bitmap
 	unsigned short mipmaps;
 	unsigned char *pixels;
 	unsigned long size;
+	/* (a multipurpose map DXT-encoded for a sandbox past its budget,
+	h3_spartan_multipurpose_compact) the bytes it has as A8R8G8B8 with its
+	mips, as it is made otherwise; 0: as made */
+	unsigned long full_size;
 };
 
 /* a material as this engine's model shaders and Halo 2's per-pixel model pass

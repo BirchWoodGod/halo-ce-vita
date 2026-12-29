@@ -1180,11 +1180,29 @@ static boolean game_precache_map(
 	return TRUE;
 }
 
+/* port: a blocking precache - a map's load - marked for Halo 3 mode, whose
+level's own loading screen goes up for it and not for the lobby's precache
+before it, which reads the level's header while the host's countdown runs
+(halo2_mode.c) */
+static boolean game_precache_map_marked(
+	char *map_name,
+	boolean blocking,
+	boolean refusable)
+{
+	boolean result;
+
+	HALO2(void halo2_mode_level_load(char const *map_name, boolean on); if (blocking) halo2_mode_level_load(map_name, TRUE);)
+	result = game_precache_map(map_name, blocking, refusable);
+	HALO2(if (blocking) halo2_mode_level_load(map_name, FALSE);)
+
+	return result;
+}
+
 boolean game_precache_new_map(
 	char *map_name,
 	boolean blocking)
 {
-	return game_precache_map(map_name, blocking, FALSE);
+	return game_precache_map_marked(map_name, blocking, FALSE);
 }
 
 /* port: a map precached, blocking, as game_precache_new_map does, but a map
@@ -1194,7 +1212,7 @@ Based on work by goatbutt and the OpenH1 team. */
 boolean game_precache_new_map_refusable(
 	char *map_name)
 {
-	return game_precache_map(map_name, TRUE, TRUE);
+	return game_precache_map_marked(map_name, TRUE, TRUE);
 }
 
 void game_dispose_from_old_map(
@@ -1371,6 +1389,10 @@ static unsigned long game_loading_screen_hold_milliseconds(
 	loads its main menu between games with no wait (else three holds, one for each of its precaches, about 12 s of
 	black after a network game) */
 	HALO2(if (HALO2_MODE() && !_stricmp(map_name, HALO2_SHELL_MAP("levels\\ui\\ui"))) return 0;)
+	/* port: nor a Halo 3 level: made as it loads, for seconds, its own screen
+	up over the make (h2_loading.c), as Halo 3's was, with no wait of the disc's
+	before it - held, the 4 s came before the make began, the network silent */
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) return 0;)
 #ifdef HALO_GAME_BROWSER
 	{ boolean dedicated_server_active(void);
 	  boolean probe_active(void);

@@ -667,6 +667,7 @@ void object_destroy(
 		struct collision_model *collision_model;
 
 		collision_model = collision_model_definition_get(collision_model_index);
+		HALO2(extern boolean h2_explosive_blast(long object_index, long effect_index); if (!h2_explosive_blast(object_index, collision_model->resistance.body_destroyed_effect.index)))
 		damage_effect_new_on_object(
 			collision_model->resistance.body_destroyed_effect.index,
 			object_index);

@@ -146,10 +146,11 @@ boolean h2_hud1_enabled(void)
 }
 
 /* while a zoomed weapon's scope is drawn: the middle's widgets laid out in Halo 2's own 640x480
-HUD - a unit of the HUD file h2_hud1_scope_unit pixels, a 4:3 frame the view's height, centred - and that frame
-stretched across a wider view as the console stretches its 640x480 picture to 16:9 (h2_hud1_scope_stretch times
-about the view's middle, h2_hud_quad_shaded; at most 16:9's 4/3). 0 / 1: not (the classic HUD's own layout) */
-static real h2_hud1_scope_unit, h2_hud1_scope_stretch = 1.0f, h2_hud1_scope_middle;
+HUD - a unit of the HUD file h2_hud1_scope_unit pixels, a 4:3 frame the view's height, centred. Not stretched
+across a wider view: Halo 2 draws a widget's image the same number of pixels wide and high (new_hud_draw_bitmap_widget,
+its axes (1, 0) and (0, 1), no term for the screen's shape), so the scope stays round at any window shape, as on a
+4:3 screen and in MCC (#4349). 0: not (the classic HUD's own layout) */
+static real h2_hud1_scope_unit;
 /* the update after a zoom's press, before its scope: the motion tracker and its shield already gone */
 static boolean h2_hud1_tracker_hidden;
 
@@ -1062,11 +1063,6 @@ static void h2_hud_quad_shaded(struct bitmap_data *bitmap, real x0, real y0, rea
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
 	short k;
 
-	if (h2_hud1_scope_stretch != 1.0f)
-	{
-		x0 = h2_hud1_scope_middle + (x0 - h2_hud1_scope_middle) * h2_hud1_scope_stretch;
-		x1 = h2_hud1_scope_middle + (x1 - h2_hud1_scope_middle) * h2_hud1_scope_stretch;
-	}
 	for (k = 0; k < 4; k++)
 	{
 		boolean right_side = ((k + 1) & 2) != 0, bottom = k > 1;
@@ -1271,8 +1267,11 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 		w = (real)f->width * scale;
 		h = (real)f->height * scale;
 		/* (on the aim point - the middle's widget point -, one bitmap texel a unit of the 640x480 HUD
-		(h2_hud1_scope_unit: the scale above is it), the edge texel out past the screen however it is stretched
-		(retail's quads are 11 times the bitmap); alpha blended in the bitmap's own colour) */
+		(h2_hud1_scope_unit: the scale above is it) across and down alike, so the scope is round; the edge texel
+		out past the screen (retail's quads: flag 0x10 extends the image ten widths left and ten heights up,
+		new_hud_draw_bitmap_widget); alpha blended in the bitmap's own colour - black, its alpha 0x7D-0x84 past
+		the ring in the battle rifle's, sniper's, beam rifle's and carbine's masks, about half the view's light
+		kept around the scope) */
 		if (h2_hud1_scope_unit > 0.0f)
 		{
 			real far = 4.0f * (x1 > y1 ? x1 : y1);
@@ -4388,16 +4387,6 @@ hud_list:
 			gone already) */
 			if (h2_hud1_tracker_hidden && (!strncmp(widget->file.name, "motion_tracker", 14) || !strncmp(widget->file.name, "shield", 6)))
 				continue;
-			/* (the scope's middle stretched with the 640x480 HUD across a wide view; the corners as they are) */
-			h2_hud1_scope_stretch = 1.0f;
-			if (h2_hud1_scope_unit > 0.0f && widget->file.anchor != H2_HUD_ANCHOR_TOP_RIGHT && widget->file.anchor != H2_HUD_ANCHOR_TOP_LEFT &&
-				widget->file.anchor != H2_HUD_ANCHOR_BOTTOM_LEFT && widget->file.anchor != H2_HUD_ANCHOR_BOTTOM_RIGHT)
-			{
-				real aspect = (real)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0) /
-					(real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
-
-				h2_hud1_scope_stretch = PIN(aspect * 0.75f, 1.0f, 4.0f / 3.0f);
-			}
 			if (getenv("HALO_H2_HUD_LOG") && (game_time_get() % 10) == 0)
 				platform_log("h2 hud: %s drawn (unit %04x weapon %04x; type %d shader %d inputs %02x %02x %02x %02x special %ld)", widget->file.name,
 					state->unit, state->weapon, widget->file.type, widget->file.shader, widget->file.inputs[0], widget->file.inputs[1],
@@ -4427,7 +4416,6 @@ hud_list:
 			}
 		}
 	}
-	h2_hud1_scope_stretch = 1.0f;
 }
 
 short h2_hud_waypoint_count(void)
@@ -4751,10 +4739,8 @@ int h2_hud_draw(
 		state.unit |= level == NONE ? 1 << 6 : level == 0 ? 1 << 7 : 1 << 8;
 		/* (the scope's layout while its level is drawn) */
 		h2_hud1_scope_unit = 0.0f;
-		h2_hud1_scope_stretch = 1.0f;
 		if (h2_hud1_enabled() && level != NONE)
 		{
-			real width = (real)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
 			real height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
 
 			if (height > 0.0f)
@@ -4762,7 +4748,6 @@ int h2_hud_draw(
 				/* (the HUD file's units are MCC's 1280x960 - twice Halo 2's 640x480 -, its images drawn twice their
 				size (unused[0], the shift): one bitmap texel a 640x480 pixel) */
 				h2_hud1_scope_unit = height / 960.0f;
-				h2_hud1_scope_middle = 0.5f * width;
 			}
 		}
 	}
@@ -4993,7 +4978,6 @@ int h2_hud_draw(
 	}
 	/* (the scope's layout for this HUD's widgets alone) */
 	h2_hud1_scope_unit = 0.0f;
-	h2_hud1_scope_stretch = 1.0f;
 	return TRUE;
 }
 

@@ -2,7 +2,7 @@
 
 Chupathingy plays Halo: Combat Evolved on your PC, Mac, Steam Deck, phone and a growing list of consoles, all in the same online games. It plays like the Xbox game, and everything extra is a setting.
 
-Halo 2 (Beta) and Halo 3 (Beta) multiplayer are new in 0.9.3.
+Halo 2 (Beta) and Halo 3 (Beta) play too, from your Xbox and Xbox 360 discs or from MCC. 0.9.3a adds their campaign co-op, the full Halo 2 menu, and matchmaking on the Xbox and Xbox 360 files. What plays on which platform is on [Compatibility](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/compatibility.md).
 
 You need your own copy of each game. Chupathingy never includes or downloads Microsoft's files.
 
@@ -43,4 +43,4 @@ These pages are the short version, and each one links to the full docs in the re
 
 Chupathingy was started by [Milenko](https://github.com/MrMilenko). The contributors, testers and the projects we build on are listed in the [README's credits](https://github.com/ChupathingyCE/chupathingyce#credits).
 
-It isn't made by or endorsed by Microsoft, Xbox Game Studios, Bungie or Halo Studios. Halo and Xbox are trademarks of their companies. These pages cover 0.9.3.
+It isn't made by or endorsed by Microsoft, Xbox Game Studios, Bungie or Halo Studios. Halo and Xbox are trademarks of their companies. These pages cover 0.9.3a.

@@ -34,8 +34,8 @@ The Steam Deck's build (steamdeck) is ninja linux64 configured with
 updates of its own. It goes into dist/chupathingyce-steamdeck-<config>
 with the Linux build's files and the Deck's launcher, chupathingy-deck.sh
 (port/linux/steamdeck), which Steam's "Add a Non-Steam Game" starts. It is a
-test build: the release does not publish it until the command repository's
-manifest says so.
+test build, published from 0.9.3a as Chupathingy-<version>-SteamDeck.zip
+while the command repository's manifest says so.
 
 The dedicated server (server-x86, server-x64, server-arm64:
 tools/server_build.py) is built against musl, so that it is one static

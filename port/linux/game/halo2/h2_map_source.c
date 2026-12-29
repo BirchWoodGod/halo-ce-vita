@@ -259,6 +259,23 @@ void h2_map_source_log(
 		off[0] ? off : "none");
 }
 
+boolean dedicated_server_active(void); /* (port/common/server/host/dedicated.c) */
+
+boolean h2_map_source_headless(void)
+{
+	static int headless = -1;
+
+	if (headless < 0)
+	{
+		char const *setting = getenv("HALO_H2_HEADLESS");
+
+		headless = dedicated_server_active() && !(setting && !atoi(setting));
+		platform_log("h2 map source: %s", headless ? "a dedicated server: levels made without what only a screen needs" :
+			"levels made in full");
+	}
+	return headless != 0;
+}
+
 /* ---------- public code: vertex buffers */
 
 static short source_read16(unsigned char const *p)

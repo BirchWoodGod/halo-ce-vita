@@ -300,6 +300,8 @@ static struct
 		float x0, y0, x1, y1;
 		short kind;
 		short index;
+		/* a setting's arrows (ui_style_setting_arrows; 0: none) */
+		float arrow_left, arrow_middle;
 	} targets[MAXIMUM_TARGETS];
 	short target_count;
 } forge_menu = { _screen_none };
@@ -316,7 +318,19 @@ static void target_add(float x0, float y0, float x1, float y1, short kind, short
 	forge_menu.targets[forge_menu.target_count].y1 = y1;
 	forge_menu.targets[forge_menu.target_count].kind = kind;
 	forge_menu.targets[forge_menu.target_count].index = index;
+	forge_menu.targets[forge_menu.target_count].arrow_left = 0.0f;
+	forge_menu.targets[forge_menu.target_count].arrow_middle = 0.0f;
 	forge_menu.target_count++;
+}
+
+/* the target just added is a setting's row: the arrows ui_style_setting
+drew on it */
+static void target_arrows(void)
+{
+	if (!forge_menu.target_count)
+		return;
+	ui_style_setting_arrows(&forge_menu.targets[forge_menu.target_count - 1].arrow_left,
+		&forge_menu.targets[forge_menu.target_count - 1].arrow_middle);
 }
 
 static void sound(short which)
@@ -1225,6 +1239,7 @@ static void render_lobby(void)
 				ui_style_setting(x, y, width, OPTION_HEIGHT, 0.9f, "GAME TYPE", NULL, game_types[forge_menu.game_type].name,
 					on);
 				target_add(x, y, x + width, y + OPTION_HEIGHT, _target_pane, row);
+				target_arrows();
 			}
 			else if (row == 0)
 			{
@@ -1333,6 +1348,7 @@ static void side_setting(float y, boolean on, char const *label, char const *val
 {
 	ui_style_setting(SIDE_LEFT, y, SIDE_RIGHT - SIDE_LEFT, SIDE_ROW_HEIGHT, 0.9f, label, NULL, value, on);
 	target_add(SIDE_LEFT, y, SIDE_RIGHT, y + SIDE_ROW_HEIGHT, _target_list, index);
+	target_arrows();
 }
 
 /* the box at the bottom: a title and up to three lines */
@@ -2008,12 +2024,17 @@ void forge_menu_pointer(
 	for (index = forge_menu.target_count - 1; index >= 0; index--)
 	{
 		float x = (float)pointer->click_x, y = (float)pointer->click_y;
+		/* (on a setting's arrows: the left one's side of its value back, the
+		right one's on) */
+		short arrow;
 
 		if (x < forge_menu.targets[index].x0 || x >= forge_menu.targets[index].x1 || y < forge_menu.targets[index].y0 ||
 			y >= forge_menu.targets[index].y1)
 		{
 			continue;
 		}
+		arrow = (short)ui_style_setting_arrow_step(forge_menu.targets[index].arrow_left,
+			forge_menu.targets[index].arrow_middle, x);
 		switch (forge_menu.targets[index].kind)
 		{
 		case _target_tab:
@@ -2032,10 +2053,11 @@ void forge_menu_pointer(
 			short row = forge_menu.targets[index].index;
 			short *chosen = forge_menu.screen == _screen_lobby ? &forge_menu.map_row : &forge_menu.list_row[forge_menu.tab];
 
-			/* (a click on the row chosen: A; on another, chosen) */
+			/* (a click on the row chosen: A; on another, chosen; on its
+			arrows, chosen and stepped) */
 			if (*chosen == row && !forge_menu.pane)
 			{
-				handle(GUIDE_INPUT_A);
+				handle(arrow < 0 ? GUIDE_INPUT_LEFT : arrow > 0 ? GUIDE_INPUT_RIGHT : GUIDE_INPUT_A);
 			}
 			else
 			{
@@ -2045,6 +2067,8 @@ void forge_menu_pointer(
 				forge_menu.pane_first = 0;
 				disarm();
 				sound(SOUND_CURSOR);
+				if (arrow)
+					handle(arrow < 0 ? GUIDE_INPUT_LEFT : GUIDE_INPUT_RIGHT);
 			}
 			break;
 		}
@@ -2055,7 +2079,7 @@ void forge_menu_pointer(
 				break;
 			if (forge_menu.pane && forge_menu.pane_row == forge_menu.targets[index].index)
 			{
-				handle(GUIDE_INPUT_A);
+				handle(arrow < 0 ? GUIDE_INPUT_LEFT : arrow > 0 ? GUIDE_INPUT_RIGHT : GUIDE_INPUT_A);
 			}
 			else
 			{
@@ -2063,6 +2087,8 @@ void forge_menu_pointer(
 				forge_menu.pane_row = forge_menu.targets[index].index;
 				disarm();
 				sound(SOUND_CURSOR);
+				if (arrow)
+					handle(arrow < 0 ? GUIDE_INPUT_LEFT : GUIDE_INPUT_RIGHT);
 			}
 			break;
 		case _target_prompt:

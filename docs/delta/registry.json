@@ -598,7 +598,7 @@
     "map_share_tcp": 5153
   },
   "titles": {
-    "status": "internal",
+    "status": "in use",
     "description": "which game a copy plays (port/linux/include/titles.h). One Delta profile plays every title; each title keeps its own lists, games and stats. Not said, or 0: Halo 1. Numbers are never reused",
     "rows": [
       { "value": 0, "key": "unknown", "meaning": "not said: read as halo1" },
@@ -608,7 +608,7 @@
       { "value": 4, "key": "stubbs", "meaning": "Stubbs the Zombie: the stubbs mode" },
       { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Xbox Shadowrun build" },
       { "value": 6, "key": "halo3odst", "meaning": "Project Ark (Halo 3: ODST): the halo3 mode on ODST's maps, hidden and offline (never listed or reported)" },
-      { "value": 7, "key": "reach", "meaning": "Halo: Reach: reserved, hidden (no mode plays it yet)" }
+      { "value": 7, "key": "reserved7", "meaning": "reserved" }
     ]
   },
   "title_results": [
@@ -1574,7 +1574,7 @@
     },
     {
       "value": 67108864,
-      "name": "owner",
+      "name": "lead",
       "meaning": "the issuing network's project lead"
     }
   ],

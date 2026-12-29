@@ -1366,7 +1366,7 @@ static void render_object(
 				size_fraction = PIN(size_fraction, 0.f, 1.f);
 				darkness_fraction = PIN(darkness_fraction, 0.f, 1.f);
 
-				HALO2({ /* port: its place among a Halo 2 view's four shadows and its distance's fade (h2_shadows.h) */ extern float h2_shadows_view_alpha(long object_index); size_fraction *= h2_shadows_view_alpha(data->object_index); if (size_fraction <= 0.0f) return; })
+				HALO2({ /* port: its place among a Halo 2 view's four shadows and its distance's fade (h2_shadows.h) */ extern float h2_shadows_view_alpha(long object_index, struct render_lighting const *lighting); size_fraction *= h2_shadows_view_alpha(data->object_index, data->lighting); if (size_fraction <= 0.0f) return; })
 				if (render_object_shadow_begin(data, darkness_fraction * size_fraction))
 				{
 					render_object_list(data, NULL, data->object_index);
@@ -1410,6 +1410,7 @@ static void render_object(
 			if (editor_preprocess_rendered_object(data->object_index, data->lighting))
 			{
 				struct render_model_effect model_effect;
+				int sun_casting = 0;
 
 				model_effect.type = _render_model_effect_type_none;
 				model_effect.modifier_shader = NULL;
@@ -1423,7 +1424,10 @@ static void render_object(
 						&object->object.bounding_sphere_center) >
 						definition->object.bounding_radius;
 
+				(void)sun_casting;
+				HALO2_HOOK_SUN_SHADOWS_OBJECT_BEGIN(sun_casting, data->lighting)
 				render_object_list(data, &model_effect, data->object_index);
+				HALO2_HOOK_SUN_SHADOWS_OBJECT_END(sun_casting)
 			}
 		}
 	}

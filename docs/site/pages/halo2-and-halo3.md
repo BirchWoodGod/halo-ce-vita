@@ -1,6 +1,6 @@
 # Halo 2 and Halo 3 (beta)
 
-Halo 2 and Halo 3 multiplayer run through Project Ark, our layer for them that started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work. Physics run on Rukus, our own physics module, built on Jolt Physics.
+Halo 2 and Halo 3 run through Project Ark, our layer for them that started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work. Physics run on Rukus, our own physics module, built on Jolt Physics.
 
 Both are betas, so expect missing effects and rough edges.
 
@@ -56,7 +56,9 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 
 ### Halo 2
 
-- Halo 2's own title, main menu, lobby and pause menu, read from your files.
+- Halo 2's own title, full main menu, lobby and pause menu, read from your files.
+- Campaign co-op for up to four players in split screen, from Halo 2's sign-in screen, or over the network.
+- Matchmaking from **XBOX LIVE**, with Quick Match and OptiMatch.
 - Mouse, keyboard and controller all work. On the keyboard, Left Shift dual wields.
 - Maps: Lockout, Midship, Zanzibar, Ascension, Coagulation, Beaver Creek and the rest.
 - Game types: Slayer, Capture the Flag, Assault, Oddball, King of the Hill, Territories and Juggernaut.
@@ -68,12 +70,14 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 
 - Maps such as Guardian, Valhalla, The Pit, Snowbound, Sandtrap, Sandbox, Longshore, Edge and Icebox, with equipment, powerups and turrets.
 - Custom games: host one on your local network (System Link), find one there, or join a Halo 3 game from the game list.
+- Matchmaking, in the menus of both sets of files.
+- Dual wielding, and campaign co-op for 2 to 4 players in split screen or over the network.
 - The menus are stand-ins for now. With MCC's files you get our own basic screens. With the Xbox 360 files you get Halo 3's own screens, in our font.
 - With the Xbox 360 files, Halo 3's menus open the campaign too. It's early.
 
 ### Halo 3: ODST (Alpha)
 
-With ODST's files from MCC (or its maps in `maps_halo3odst`, beside `assets_halo`), **Halo 3: ODST (Alpha)** shows in PLAY. Its menu has **CAMPAIGN** and **FIREFIGHT**, solo and offline. It's early. Expect rough edges.
+With ODST's files from MCC (or its maps in `maps_halo3odst`, beside `assets_halo`), **Halo 3: ODST (Alpha)** shows in PLAY. Its menu has **CAMPAIGN** and **FIREFIGHT**, offline, with two players in split screen if you like. It's early. Expect rough edges.
 
 ## Playing online
 
@@ -91,10 +95,9 @@ To run a Halo 2 or Halo 3 server, see [Hosting and Servers](hosting-and-servers.
 
 ## Not there yet
 
-- **Halo 2:** **CAMPAIGN**, **SPLIT SCREEN** and **SYSTEM LINK** are grayed out on the main menu in this beta. So are a few settings rows the engine sets elsewhere, such as resolution and the Xbox Live profile.
-- **Halo 2:** you can't host a game from the menus yet. Online games are on dedicated servers.
-- **Halo 3:** **MATCHMAKING** and **THEATER** are left off.
-- **Halo 3: ODST:** loose debris doesn't move, and some of it hangs in the air. The sky doesn't move, its clouds look blocky, and its seams show.
+- **Halo 2:** a few settings rows the engine sets elsewhere, such as resolution and the Xbox Live profile, are grayed out.
+- **Halo 3:** **THEATER** isn't there yet.
+- **Co-op:** in Halo 3, every player is the Chief for now.
 - Both: some effects and sounds are missing. Dialogue and music kept in MCC's sound banks are silent.
 
 ## Platforms
