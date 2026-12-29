@@ -17,7 +17,12 @@ is the battle rifle, and its secondary stays what the game would have given.
   the secondary left at the map's default being the map's starting profile's
   second weapon - none on the multiplayer maps.
 So a new body's weapon in hand becomes the battle rifle, and the weapon it
-holds besides stays (none if that was the battle rifle). A player whose
+holds besides stays (none if that was the battle rifle). On Halo 2's maps,
+whose starting equipment gives most game types the SMG alone, the SMG goes
+besides the rifle: the BR and SMG start players knew from its matchmaking
+(the variants themselves came from Bungie's servers, not the files). On
+Halo 3's, whose starting profile is the assault rifle alone, the rifle is
+alone too: the default trait set's secondary weapon is none. A player whose
 Halo 3 role or built-in variant gives weapons of its own (a zombie's sword, a
 VIP's magnum, a set's loadout) keeps them. Host only: the weapons are the
 host's objects, which every machine is sent.
@@ -213,6 +218,10 @@ static void give_battle_rifle(long player_index, long unit_index)
 		return;
 	object = secondary != NONE ? object_try_and_get(secondary) : NULL;
 	secondary_definition = object ? object->definition_index : NONE;
+	/* (Halo 2: a start of one weapon - the SMG of most of its maps - keeps it besides the rifle, the BR and SMG
+	start of its matchmaking games) */
+	if (secondary_definition == NONE && h2_rules_level() && primary != NONE && (object = object_try_and_get(primary)) != NULL)
+		secondary_definition = object->definition_index;
 	if (secondary_definition == rifle)
 		secondary_definition = NONE;
 	unit_delete_all_weapons(unit_index);
@@ -245,7 +254,7 @@ void h2_match_loadout_update(void)
 	data_iterator_new(&iterator, player_data);
 	while (data_iterator_next(&iterator))
 	{
-		struct player_datum *player = (struct player_datum *)iterator.data;
+		struct player_datum *player = player_get(iterator.datum_index);
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
 
 		if (absolute < 0 || absolute >= MATCH_LOADOUT_PLAYERS || player->unit_index == NONE ||

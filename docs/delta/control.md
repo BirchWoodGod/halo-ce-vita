@@ -225,9 +225,12 @@ older server never shows `status.match`, so it never gets one.
   server never gets one. Bots need no ticket and are never in the result.
   `HALO_DEDICATED_MATCHMAKING_BOTS=false` turns them off on a server.
 - **Loadout.** `"loadout": "br"` (Halo 2, Halo 3): the battle rifle
-  start. Each new body has the battle rifle in hand, and the game type's
-  other weapon stays (the SMG where Halo 2's map gives one; none on Halo
-  3's maps), as the originals' battle rifle variants did. A Halo 3 role
+  start. Each new body has the battle rifle in hand and keeps the game
+  type's other weapon. On Halo 2's maps, which start most game types with
+  the SMG alone, the SMG goes beside it: the BR and SMG start of Halo 2's
+  matchmaking. On Halo 3's maps, which start with the assault rifle
+  alone, the battle rifle is alone too, as Halo 3's own variants with a
+  battle rifle primary left it. A Halo 3 role
   with weapons of its own (a zombie's sword, a VIP's magnum) keeps them.
   Left out, the game type's own weapons. An older server doesn't read it
   and plays the game type's own; a Halo 1 game never has it.
