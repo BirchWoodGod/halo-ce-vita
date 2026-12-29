@@ -7,6 +7,8 @@ TITLE_PROFILE.C
 #include "cseries.h"
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include "game/game.h"
 #include "saved games/player_profile.h"
 #include "title_profile.h"
 
@@ -34,8 +36,21 @@ static boolean title_profile_path(long player_profile_index, char *path, size_t 
 	return TRUE;
 }
 
-/* the file's lines read (their count; 0 with no file) */
-static long title_profile_read(long player_profile_index, char lines[TITLE_PROFILE_LINES][TITLE_PROFILE_LINE])
+/* the file as it was last read, kept: a game asks for a player's fields every tick (the appearance its
+network sends), and each ask found the profile's folder and read the file again - on a memory card about 0.2 s
+of every tick. Read again for another profile, after a write here (title_profile_set), and outside a game - where
+profiles are made, renamed and deleted - once it is two seconds old */
+static struct
+{
+	volatile long lock;
+	boolean valid;
+	long player_profile_index;
+	long count;
+	time_t read_at;
+	char lines[TITLE_PROFILE_LINES][TITLE_PROFILE_LINE];
+} title_profile_kept;
+
+static long title_profile_read_file(long player_profile_index, char lines[TITLE_PROFILE_LINES][TITLE_PROFILE_LINE])
 {
 	char path[300];
 	FILE *file;
@@ -54,6 +69,41 @@ static long title_profile_read(long player_profile_index, char lines[TITLE_PROFI
 	}
 	fclose(file);
 	return count;
+}
+
+/* the file's lines read (their count; 0 with no file) */
+static long title_profile_read(long player_profile_index, char lines[TITLE_PROFILE_LINES][TITLE_PROFILE_LINE])
+{
+	time_t now = time(NULL);
+	long count;
+
+	if (player_profile_index == NONE)
+		return 0;
+	while (__sync_lock_test_and_set(&title_profile_kept.lock, 1))
+		;
+	if (!title_profile_kept.valid || title_profile_kept.player_profile_index != player_profile_index ||
+		(!game_in_progress() && (now < title_profile_kept.read_at || now - title_profile_kept.read_at >= 2)))
+	{
+		title_profile_kept.valid = FALSE;
+		title_profile_kept.count = title_profile_read_file(player_profile_index, title_profile_kept.lines);
+		title_profile_kept.player_profile_index = player_profile_index;
+		title_profile_kept.read_at = now;
+		title_profile_kept.valid = TRUE;
+	}
+	count = title_profile_kept.count;
+	if (count > 0)
+		memcpy(lines, title_profile_kept.lines, (size_t)count * TITLE_PROFILE_LINE);
+	__sync_lock_release(&title_profile_kept.lock);
+	return count;
+}
+
+/* (after a write: the next ask reads the file) */
+static void title_profile_forget(void)
+{
+	while (__sync_lock_test_and_set(&title_profile_kept.lock, 1))
+		;
+	title_profile_kept.valid = FALSE;
+	__sync_lock_release(&title_profile_kept.lock);
 }
 
 /* the line's value when it is the game's field's, else NULL */
@@ -167,5 +217,6 @@ boolean title_profile_set(long player_profile_index, int title, char const *fiel
 	for (k = 0; k < count; k++)
 		fprintf(file, "%s\n", lines[k]);
 	fclose(file);
+	title_profile_forget();
 	return TRUE;
 }

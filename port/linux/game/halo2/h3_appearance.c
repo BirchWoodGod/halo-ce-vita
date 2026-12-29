@@ -37,6 +37,7 @@ the lobby on, for the machines still in it.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
@@ -233,6 +234,8 @@ void h3_appearance_profile_get(long profile_index, struct h3_appearance *appeara
 		*appearance = wanted;
 }
 
+static void h3_appearance_kept_forget(void);
+
 boolean h3_appearance_profile_set(long profile_index, struct h3_appearance const *appearance)
 {
 	char text[TITLE_PROFILE_VALUE_LENGTH];
@@ -249,6 +252,7 @@ boolean h3_appearance_profile_set(long profile_index, struct h3_appearance const
 	title_profile_set(profile_index, TITLE_PROFILE_HALO3, "colors", text);
 	snprintf(text, sizeof(text), "%u %u %u %u %u %u", appearance->emblem[0], appearance->emblem[1], appearance->emblem[2],
 		appearance->emblem[3], appearance->emblem[4], appearance->emblem[5]);
+	h3_appearance_kept_forget();
 	return title_profile_set(profile_index, TITLE_PROFILE_HALO3, "emblem", text);
 }
 
@@ -290,21 +294,78 @@ static void h3_appearance_test_profile(void)
 		h3_appearance_profile_set(profile_index, &appearance) ? "kept in its store" : "not kept");
 }
 
+/* a local player's appearance as last read, kept: the game asks for it every tick (what its network sends, the
+model's parts), and finding the profile (the memory card's list of saved files, the last profile used) and reading
+its store are files read each time - on a memory card about 0.2 s of every tick. Read again when the player's
+active profile changes, after the store is written here (h3_appearance_profile_set), at a game's start, and outside
+a game - where profiles are made and deleted - once it is two seconds old */
+static struct
+{
+	boolean valid;
+	boolean in_game;
+	long active_profile_index;
+	time_t read_at;
+	struct h3_appearance appearance;
+} h3_appearance_kept[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+static volatile long h3_appearance_kept_lock;
+
+static void h3_appearance_kept_forget(void)
+{
+	int k;
+
+	while (__sync_lock_test_and_set(&h3_appearance_kept_lock, 1))
+		;
+	for (k = 0; k < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; k++)
+		h3_appearance_kept[k].valid = FALSE;
+	__sync_lock_release(&h3_appearance_kept_lock);
+}
+
 void h3_appearance_local(short local_player_index, struct h3_appearance *appearance)
 {
 	char name[32];
 	char const *test;
+	boolean keep = local_player_index >= 0 && local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
+	boolean in_game = game_in_progress();
+	long active_profile_index = player_ui_get_active_player_profile_index(local_player_index);
+	time_t now = time(NULL);
 
+	if (keep)
+	{
+		boolean kept;
+
+		/* (the tick's thread and the frame's both ask) */
+		while (__sync_lock_test_and_set(&h3_appearance_kept_lock, 1))
+			;
+		kept = h3_appearance_kept[local_player_index].valid && h3_appearance_kept[local_player_index].in_game == in_game &&
+			h3_appearance_kept[local_player_index].active_profile_index == active_profile_index &&
+			(in_game || (now >= h3_appearance_kept[local_player_index].read_at &&
+				now - h3_appearance_kept[local_player_index].read_at < 2));
+		if (kept)
+			*appearance = h3_appearance_kept[local_player_index].appearance;
+		__sync_lock_release(&h3_appearance_kept_lock);
+		if (kept)
+			return;
+	}
 	if (local_player_index == 0)
 		h3_appearance_test_profile();
-	h3_appearance_profile_get(local_player_index == 0 ? player_models_first_profile() :
-		player_ui_get_active_player_profile_index(local_player_index), appearance);
+	h3_appearance_profile_get(local_player_index == 0 ? player_models_first_profile() : active_profile_index, appearance);
 	snprintf(name, sizeof(name), "HALO_H3_APPEARANCE_%d", (int)local_player_index + 1);
 	test = getenv(name);
 	if (!test)
 		test = getenv("HALO_H3_APPEARANCE");
 	if (test)
 		h3_appearance_parse(test, appearance);
+	if (keep)
+	{
+		while (__sync_lock_test_and_set(&h3_appearance_kept_lock, 1))
+			;
+		h3_appearance_kept[local_player_index].appearance = *appearance;
+		h3_appearance_kept[local_player_index].in_game = in_game;
+		h3_appearance_kept[local_player_index].active_profile_index = active_profile_index;
+		h3_appearance_kept[local_player_index].read_at = now;
+		h3_appearance_kept[local_player_index].valid = TRUE;
+		__sync_lock_release(&h3_appearance_kept_lock);
+	}
 }
 
 static struct h3_appearance const *h3_appearance_table_get(int machine, int controller)
