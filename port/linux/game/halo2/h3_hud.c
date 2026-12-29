@@ -104,6 +104,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_hud_scoreboard.h"
 #include "h3_hud_tracker.h"
 #include "h3_font.h"
+#include "h3_frame.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -372,6 +373,7 @@ struct chud_item
 	unsigned char *through_texels;
 	long made_width, made_height, texture_width, texture_height;
 	float made_key[4];
+	float made_ramp;            /* (the display ramp its colours were encoded by: hud_ramp_key) */
 	boolean made;
 	boolean premultiplied;      /* (PV-1 stand-in) its texels made premultiplied in stored space: drawn src x 1 */
 	/* its animations (h3_hud_anims.c; NONE: not played), and its base flags (bit 3: its appearing is played again
@@ -1915,35 +1917,24 @@ static boolean h3_hud_gamma(void)
 
 /* (as measured on the 360: a HUD colour c is stored 32 x c, linearly, in the 10-bit float target (3-bit exponent, bias 3, 7-bit
 mantissa, below 0.25 without the hidden bit; 1 and over clip at code 1023); the screen shows its 10 bits as a plain
-0..1023 number through the game's gamma ramp (its table, linear between). So c reaches the screen as
-ramp(code(32 c)): 1 -> 1.0, 0.5 -> 0.668, 0.25 -> 0.440, 0.125 -> 0.285. HALO_H3_PV1=0: the square root, as before.
-ODST: the square root too - this was measured on Halo 3 only) */
+0..1023 number through the game's display ramp, the same as the level's picture (h3_frame_display_ramp, at the player's
+brightness setting). So c reaches the screen as ramp(code(32 c)): at the default 1 -> 1.0, 0.5 -> 0.701, 0.25 -> 0.491,
+0.125 -> 0.344. HALO_H3_PV1=0: the square root, as before. ODST: the square root too - this was measured on Halo 3 only) */
 static float hud_encode(float c)
 {
-	static float const ramp[34] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
-		0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
-		0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f };
-	float y, v, t, f;
-	int e, i;
-
 	if (!h3_pv1_enabled() || h3_hud.odst)
 		return sqrtf(c > 0.0f ? c : 0.0f);
-	y = (c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c) * 32.0f;
-	if (y < 0.25f)
-		v = y * 512.0f;
-	else
-	{
-		e = (int)floorf(log2f(y));
-		e = e > 4 ? 4 : e;
-		v = 128.0f * (float)(e + 3) + fminf((y / exp2f((float)e) - 1.0f) * 128.0f, 127.0f);
-	}
-	/* (code 1023, the top: the ramp's last entry, 1.0 - so white is 255, not 254) */
-	if (v >= 1023.0f)
+	/* (code 1023, the top - 32 c from 31.875 -: white is 255 on the 360's screen, not 254) */
+	if (c >= 31.875f / 32.0f)
 		return 1.0f;
-	t = v / 32.0f;
-	i = (int)t > 31 ? 31 : (int)t;
-	f = t - (float)i;
-	return ramp[i] + (ramp[i + 1] - ramp[i]) * f;
+	return h3_frame_display_ramp(c);
+}
+
+/* (what the encoded colours depend on besides the colour: the ramp's exponent - the brightness setting - and its
+BT.709 re-encode) */
+static float hud_ramp_key(void)
+{
+	return h3_frame_ramp_exponent() * (h3_frame_ramp_bt709() ? -1.0f : 1.0f);
 }
 
 /* (the 360's sprites blend in the stored space. STAND-IN, see the header: the sprite's colour x its alpha is
@@ -2002,10 +1993,11 @@ static float hud_through(float e, float a)
 	static float table[HUD_THROUGH_STEPS + 1][HUD_THROUGH_STEPS + 1];
 	static boolean made;
 	static int made_pv1 = -1;
+	static float made_ramp;
 	float fe, fa, m0, m1;
 	int ie, ia;
 
-	if (!made || made_pv1 != (int)h3_pv1_enabled())
+	if (!made || made_pv1 != (int)h3_pv1_enabled() || made_ramp != hud_ramp_key())
 	{
 		float scene[HUD_THROUGH_SAMPLES + 1], sum_dd = 0.0f;
 		int i, j, k;
@@ -2037,6 +2029,7 @@ static float hud_through(float e, float a)
 		}
 		made = TRUE;
 		made_pv1 = (int)h3_pv1_enabled();
+		made_ramp = hud_ramp_key();
 	}
 	e = e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e;
 	a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
@@ -2237,6 +2230,15 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	key[1] = dynamic ? (item->render.output_scalar[1] == 6 ? scalar[1] : floorf(scalar[1] + 0.5f)) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
 	key[3] = dynamic ? values->flash : 0.0f;
+	/* (the display ramp changed - the brightness setting -: every texture of the item made again, none made before
+	drawn) */
+	if (item->made_ramp != hud_ramp_key())
+	{
+		item->made = FALSE;
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+			item->made_before[k].width = -1;
+		item->made_ramp = hud_ramp_key();
+	}
 	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
 		item->premultiplied == premultiplied)
 		return item->texture != NULL;

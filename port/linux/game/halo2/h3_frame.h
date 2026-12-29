@@ -43,6 +43,9 @@ struct halo_h3_frame_parameters
 	float effects_bloom;            /* the light the effects add, times this more, into the bloom's source (0: as before) */
 	float tone[4];                  /* the tone curve: its white (the clamp), linear, quadratic, cubic */
 	float display_power;            /* the display's encode: the frame's light to this power */
+	/* (display_power -3, the Xbox 360's output: its display ramp's exponent, 1 / (the brightness setting's scale x 1.95)
+	- h3_frame_display_ramp; [1] > 0: that ramp re-encoded as the 360 sends it to a BT.709 television) */
+	float ramp[2];
 	float meter_center;             /* the exposure meter's weight toward the view's middle (0 even) */
 	int debug;
 	/* (Halo 3: ODST's VISR, hud_camera_nightvision: on, the radius its
@@ -116,6 +119,14 @@ int h3_frame_enabled(void);
 int h3_frame_particles_linear(void);
 /* (the main menu's picture from the data rather than the older tuned one - h3_frame.c) */
 int h3_frame_menu_from_data(void);
+/* the Xbox 360's output transfer for a toned value c (0..1): the value x 32 in its 10-bit float target, those 10
+bits read as 0..1023, then the game's display ramp at the player's brightness setting - the screen's value, 0..1.
+The frame pass's composite does the same (d3d8_gl.c, h3_frame_bgfx.inl); the HUD encodes its colours by it */
+float h3_frame_display_ramp(float c);
+/* (the ramp's exponent at the brightness setting now, and whether it is re-encoded for a BT.709 television; the
+ramp's values change only when these do) */
+float h3_frame_ramp_exponent(void);
+int h3_frame_ramp_bt709(void);
 
 /* (h3_level.c) the made level's values for the pass */
 enum { H3_FRAME_SETTINGS = 16, H3_FRAME_CLUSTERS = 512, H3_SKY_LAYER_LIGHTS = 32 };

@@ -10960,8 +10960,15 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int debug;\n"
 		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, the screen's power or 0, -; filter; floor) */
 		"uniform float bloom_alpha;\n"
-		"uniform vec4 ramp[9];\n"           /* (the game's gamma ramp at v = 0, 32 .. 992, and 1 at 1024) */
-		"float ramp_at(int i) { return ramp[i >> 2][i & 3]; }\n"
+		"uniform vec2 ramp;\n"              /* (the display ramp's exponent; y > 0: re-encoded for a BT.709 television) */
+		/* (the display ramp's steps k (0..128): the 10-bit code 8 k decoded to the toned value, to the exponent; 1 past
+		the last - h3_frame.c's h3_frame_display_ramp) */
+		"vec3 ramp_step(vec3 k)\n"
+		"{\n"
+		"	vec3 e = floor(k / 16.0), m = 8.0 * k - 128.0 * e;\n"
+		"	vec3 v = (min(e, vec3(1.0)) + m / 128.0) * exp2(max(e, vec3(1.0)) - 8.0);\n"
+		"	return mix(pow(max(v, vec3(1e-30)), vec3(ramp.x)), vec3(1.0), step(vec3(127.5), k)) * step(vec3(0.5), k);\n"
+		"}\n"
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
@@ -10977,8 +10984,13 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		/* (with the 360's transfer each surface's light is clipped at white before the bloom is added,
 		as the 360's visible frame shows) */
 		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c = (display.x < -2.5 ? min(c, tone.xxx) : c) * frame_share + bloom;\n"
-		"	if (debug == 0 || debug == 2 || debug == 3)\n"
+		/* (debug 6: a strip of eight known toned values, 0.002 0.005 0.01 0.02 0.05 0.18 0.5 1 from the left, through the
+		encode alone - a test of the display ramp) */
+		"	bool strip = debug == 6;\n"
+		"	if (debug == 0 || debug == 2 || debug == 3 || strip)\n"
 		"	{\n"
+		"		if (!strip)\n"
+		"		{\n"
 		/* (a screen effect, in the order of the 360's own final_composite pixel shader - its
 		microcode in the game's files: the frame and its bloom, a color matrix (c229..c231: the
 		effect's saturation, filter and floor as one matrix), then the color times
@@ -10999,30 +11011,41 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		c = min(max(c, vec3(0.0)), tone.xxx);\n"
 		"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
 		"		c = max(c, vec3(0.0));\n"
+		"		}\n"
+		"		else\n"
+		"		{\n"
+		"			float b = floor(clamp(texcoord.x, 0.0, 0.9999) * 8.0);\n"
+		"			c = vec3(b < 0.5 ? 0.002 : b < 1.5 ? 0.005 : b < 2.5 ? 0.01 : b < 3.5 ? 0.02 : b < 4.5 ? 0.05 : b < 5.5 ? 0.18 : b < 6.5 ? 0.5 : 1.0);\n"
+		"		}\n"
 		/* (display.x < 0: the Xbox 360's own piecewise encode - the four lines of the game's
 		custom_gamma_correct shader's literals -, darker than sRGB under 1/16 of white) */
 		/* (screen_effect.z > 0: the screen under a screen effect - the picture's light to that power, then
 		encoded; h3_frame.c says where the power is from) */
-		"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
+		"		if (!strip && screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
 		/* (display.x < -1.5: BT.709's encode - h3_frame.c) */
 		/* (display.x < -2.5: the 360's output transfer - the toned value times 32 in its
 		10-bit float target (3-bit exponent biased 3, 7-bit mantissa, under 0.25 without the hidden bit), those 10 bits read
-		as 0..1023, then the game's gamma ramp (its 32-step table, linear between) - no sRGB encode) */
+		as 0..1023, then the game's display ramp (128 steps, linear between) - no sRGB encode) */
 		"		if (display.x < -2.5)\n"
 		"		{\n"
 		"			vec3 y = clamp(c, 0.0, 1.0) * 32.0;\n"
 		"			vec3 e = min(floor(log2(max(y, vec3(0.25)))), vec3(4.0));\n"
 		"			vec3 v = mix(128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, vec3(127.0)), y * 512.0, step(y, vec3(0.25)));\n"
-		"			vec3 t = min(v, vec3(1023.0)) / 32.0;\n"
-		"			ivec3 i = ivec3(min(floor(t), vec3(31.0)));\n"
-		"			vec3 f = t - vec3(i);\n"
-		"			c = vec3(mix(ramp_at(i.x), ramp_at(i.x + 1), f.x), mix(ramp_at(i.y), ramp_at(i.y + 1), f.y), mix(ramp_at(i.z), ramp_at(i.z + 1), f.z));\n"
+		"			vec3 t = min(v, vec3(1023.0)) / 8.0;\n"
+		"			vec3 i = min(floor(t), vec3(127.0));\n"
+		"			c = mix(ramp_step(i), ramp_step(i + 1.0), t - i);\n"
+		"			if (ramp.y > 0.0)\n"
+		"			{\n"
+		"				vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));\n"
+		"				c = mix(4.5 * l, 1.099 * pow(l, vec3(0.45)) - 0.099, step(vec3(0.018), l));\n"
+		"			}\n"
 		"		}\n"
 		"		else if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
 		"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
-		/* (screen_floor.a: the player's brightness setting, a power of the encoded picture; 0 none) */
+		/* (screen_floor.a: the player's brightness setting as a power of the encoded picture, with an encode other than
+		the 360's (whose ramp takes it); 0 none) */
 		"		if (screen_floor.a > 0.0) c = pow(max(c, vec3(0.0)), vec3(screen_floor.a));\n"
 		/* (the encoded picture dithered by a triangular half step of the 8-bit
 		screen: a smooth sky - the main menu's - showed its steps as bands) */
@@ -11424,13 +11447,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform4fv(glGetUniformLocation(program, "tone"), 1, parameters->tone);
 	glUniform2f(glGetUniformLocation(program, "display"), parameters->display_power, parameters->bloom_intensity);
-	{
-		static float const ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
-			0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
-			0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f, 1.0f, 1.0f };
-
-		glUniform4fv(glGetUniformLocation(program, "ramp"), 9, ramp);
-	}
+	glUniform2f(glGetUniformLocation(program, "ramp"), parameters->ramp[0], parameters->ramp[1]);
 	glUniform4fv(glGetUniformLocation(program, "screen_effect"), 1, parameters->screen_effect);
 	glUniform4fv(glGetUniformLocation(program, "screen_filter"), 1, parameters->screen_filter);
 	glUniform4fv(glGetUniformLocation(program, "screen_floor"), 1, parameters->screen_floor);
