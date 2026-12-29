@@ -620,24 +620,28 @@ static const char *const gyro_mode_values[VITA_GYRO_MODES] = { "off", "on", "zoo
 
 void vita_gyro_config_load(struct vita_gyro_config *config)
 {
-	/* (the game's settings for the Vita, input.gyro_*: port_config.c; the
-	older names, HALO_GYRO's, still win for a test's env.txt) */
+	/* (the game's settings for the Vita, input.gyro_*: port_config.c, Halo
+	CE Vita's Gyro settings page's rows; the older names, HALO_GYRO's, still
+	win for a test's env.txt. HALO_GYRO_BUTTON, HALO_GYRO_TURN and
+	HALO_GYRO_ASSIST are the settings' own variables) */
 	const char *aim = config_string("input.gyro_aim");
 	const char *mode = getenv("HALO_GYRO") ? getenv("HALO_GYRO") :
-		!strcmp(aim, "true") ? "on" : !strcmp(aim, "zoom") ? "zoomed" : "off";
+		!strcmp(aim, "true") ? "on" : !strcmp(aim, "zoom") ? "zoomed" : !strcmp(aim, "hold") ? "hold" : "off";
 	char sensitivity_text[16];
 	const char *sensitivity = getenv("HALO_GYRO_SENS");
 	const char *invert = getenv("HALO_GYRO_INVERT_Y") ? getenv("HALO_GYRO_INVERT_Y") :
 		config_boolean("input.gyro_invert_vertical") ? "1" : "0";
-	const char *turn = getenv("HALO_GYRO_TURN");
-	const char *assist = getenv("HALO_GYRO_ASSIST");
+	const char *turn = config_string("input.gyro_horizontal_axis");
 	int index, percent;
 
 	config->mode = VITA_GYRO_OFF;
 	for (index = 0; mode && index < VITA_GYRO_MODES; index++)
 		if (strcmp(mode, gyro_mode_values[index]) == 0)
 			config->mode = index;
-	config->button = vita_button_named(getenv("HALO_GYRO_BUTTON"), VITA_BUTTON_L);
+	config->button = vita_button_named(config_string("input.gyro_button"), VITA_BUTTON_L);
+	/* (none: Hold would aim with nothing held) */
+	if (!config->button)
+		config->button = VITA_BUTTON_L;
 	if (!sensitivity)
 	{
 		/* (input.gyro_sensitivity_horizontal: 1 is the Vita's own turn,
@@ -651,7 +655,7 @@ void vita_gyro_config_load(struct vita_gyro_config *config)
 	config->sensitivity = percent / 100.0f;
 	config->invert_y = invert ? atoi(invert) != 0 : 0;
 	config->turn = turn && strcmp(turn, "roll") == 0 ? VITA_GYRO_TURN_ROLL : VITA_GYRO_TURN_YAW;
-	config->assist = assist ? atoi(assist) != 0 : 1;
+	config->assist = config_boolean("input.gyro_aim_assist");
 }
 
 int vita_gyro_unassisted(const struct vita_gyro_config *config)

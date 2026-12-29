@@ -107,6 +107,7 @@ int main(void)
 	struct vita_controls_config config;
 	struct vita_controls_state state;
 	struct vita_controls_output output;
+	struct vita_gyro_config gyro;
 	int extra;
 
 	/* Halo: the table as shipped */
@@ -262,5 +263,26 @@ int main(void)
 		vita_dead_zone_axis(-32767, VITA_DEAD_ZONE_SMALL, 9000) == -32767);
 	check("medium: Halo 3's left stick's own range", vita_dead_zone_axis(6600, VITA_DEAD_ZONE_MEDIUM, 7849) > 7849 &&
 		vita_dead_zone_axis(6600, VITA_DEAD_ZONE_MEDIUM, 7849) < 7950);
+
+	/* the gyro's rows (Halo CE Vita's Gyro settings page) */
+	vita_gyro_config_load(&gyro);
+	check("gyro: off, L its button, turn, assist on, by default", gyro.mode == VITA_GYRO_OFF &&
+		gyro.button == VITA_BUTTON_L && gyro.turn == VITA_GYRO_TURN_YAW && gyro.assist);
+	set("input.gyro_aim", "hold");
+	set("input.gyro_button", "r");
+	set("input.gyro_horizontal_axis", "roll");
+	set("input.gyro_aim_assist", "false");
+	vita_gyro_config_load(&gyro);
+	check("gyro: While holding, on R, tilt, assist off", gyro.mode == VITA_GYRO_HOLD && gyro.button == VITA_BUTTON_R &&
+		gyro.turn == VITA_GYRO_TURN_ROLL && !gyro.assist && vita_gyro_unassisted(&gyro));
+	check("gyro: While holding aims only while held", vita_gyro_active(&gyro, VITA_BUTTON_R, 0) &&
+		!vita_gyro_active(&gyro, VITA_BUTTON_L, 0) && !vita_gyro_active(&gyro, VITA_BUTTON_R, 1));
+	set("input.gyro_button", "none");
+	vita_gyro_config_load(&gyro);
+	check("gyro: no button is L", gyro.button == VITA_BUTTON_L);
+	set("input.gyro_aim", "zoom");
+	vita_gyro_config_load(&gyro);
+	check("gyro: Only on zoom", gyro.mode == VITA_GYRO_ZOOMED);
+	setting_count = 0;
 	return failures != 0;
 }

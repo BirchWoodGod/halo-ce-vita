@@ -161,12 +161,22 @@ VITA_TOUCH_ROWS = [
 ]
 # and the third, GYRO
 VITA_GYRO_ROWS = [
-    ("GYRO AIM:", "input.gyro_aim", port_settings.ON_OFF + [("ONLY ON ZOOM", "zoom")],
-     "Turn the view by turning the Vita,\nalways, or only while zoomed in.", None, "vita_gyro_aim"),
+    ("GYRO AIM:", "input.gyro_aim", port_settings.ON_OFF + [("ONLY ON ZOOM", "zoom"), ("WHILE HOLDING", "hold")],
+     "Turn the view by turning the Vita: always,\nwhile zoomed in, or while GYRO BUTTON is held.", None,
+     "vita_gyro_aim"),
+    ("GYRO BUTTON:", "input.gyro_button",
+     [("CROSS", "cross"), ("CIRCLE", "circle"), ("SQUARE", "square"), ("TRIANGLE", "triangle"), ("L", "l"),
+      ("R", "r"), ("D-PAD UP", "up"), ("D-PAD DOWN", "down"), ("D-PAD LEFT", "left"), ("D-PAD RIGHT", "right"),
+      ("SELECT", "select")],
+     "While holding: aims while held,\nand does nothing else in play.", None, "vita_gyro_button"),
     ("GYRO SENSITIVITY:", "input.gyro_sensitivity_horizontal", GYRO_SENSITIVITIES,
      "How far the view turns.\n1 is the Vita's own turn.", None, "vita_gyro_sensitivity"),
     ("GYRO INVERT VERTICAL:", "input.gyro_invert_vertical", port_settings.YES_NO,
      "Tilting the Vita up looks down.", None, "vita_gyro_invert"),
+    ("GYRO TURNING:", "input.gyro_horizontal_axis", [("TURN", "yaw"), ("TILT", "roll")],
+     "Turn the Vita left and right,\nor tilt it like a steering wheel.", None, "vita_gyro_turning"),
+    ("GYRO AIM ASSIST:", "input.gyro_aim_assist", port_settings.ON_OFF,
+     "Off: no aim assist at all\nwhile the gyro is on.", None, "vita_gyro_assist"),
 ]
 # the fourth, BUTTONS: Halo's buttons, the Vita button of each action as Halo
 # CE Vita's Button layout page had them (port/vita/host/vita_controls.c:

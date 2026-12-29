@@ -1178,7 +1178,19 @@ static const struct config_setting config_settings[] =
 		"a PS TV the first is Player 1's)." },
 	{ "input.gyro_aim", _config_string, "\"false\"", "HALO_GYRO_AIM", _environment_value, _platform_desktop,
 		"Aim by turning the Vita: \"true\" always, \"zoom\" only while zoomed in\n"
-		"with a scope, \"false\" never. Changes at once." },
+		"with a scope, \"hold\" only while input.gyro_button is held (which\n"
+		"then does nothing else in play), \"false\" never. Changes at once." },
+	{ "input.gyro_button", _config_string, "\"l\"", "HALO_GYRO_BUTTON", _environment_value, _platform_desktop,
+		"The button input.gyro_aim \"hold\" aims with while it is held: \"cross\",\n"
+		"\"circle\", \"square\", \"triangle\", \"l\", \"r\", \"up\", \"down\",\n"
+		"\"left\", \"right\" (the D-pad) or \"select\"." },
+	{ "input.gyro_horizontal_axis", _config_string, "\"yaw\"", "HALO_GYRO_TURN", _environment_value,
+		_platform_desktop,
+		"What turns the view left and right: \"yaw\", turning the Vita, or\n"
+		"\"roll\", tilting it like a steering wheel." },
+	{ "input.gyro_aim_assist", _config_boolean, "true", "HALO_GYRO_ASSIST", _environment_value, _platform_desktop,
+		"The stick's aim assist while the gyroscope aims. With false, no aim\n"
+		"assist at all while input.gyro_aim is on." },
 	{ "input.gyro_sensitivity_horizontal", _config_real, "1.0", "HALO_GYRO_SENSITIVITY_HORIZONTAL",
 		_environment_value, _platform_desktop,
 		"How far the view turns with the Vita, when input.gyro_aim is on. 1\n"
@@ -6334,7 +6346,10 @@ static const struct
 #ifdef HALO_VITA_CONSOLE
 	{ "input.rear_touch_guard", { "off", "light", "normal", "strong", NULL }, "\"normal\"" },
 	{ "input.paired_controllers", { "first", "own", NULL }, "\"first\"" },
-	{ "input.gyro_aim", { "true", "zoom", "false", NULL }, "\"false\"" },
+	{ "input.gyro_aim", { "true", "zoom", "hold", "false", NULL }, "\"false\"" },
+	{ "input.gyro_button", { "cross", "circle", "square", "triangle", "l", "r", "up", "down", "left", "right", "select",
+		NULL }, "\"l\"" },
+	{ "input.gyro_horizontal_axis", { "yaw", "roll", NULL }, "\"yaw\"" },
 	{ "input.stick_centre", { "auto", "off", NULL }, "\"auto\"" },
 	{ "input.paired_layout", { "original", "vita", NULL }, "\"original\"" },
 	{ "vita_buttons_halo2.preset", { "vita", "rear_touch", "jumper", NULL }, "\"vita\"" },
