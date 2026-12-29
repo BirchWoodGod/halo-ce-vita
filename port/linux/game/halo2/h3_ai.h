@@ -97,6 +97,10 @@ boolean h3_ai_nav_object_tested(long definition_index);
 /* whether the object's kind is a piece of a Halo 3 level's instanced geometry placed as an object ("h3\\instances\\...":
 scenery or, past the scenery's kinds, a machine): part of the level, which never moves, opens or is used */
 boolean h3_ai_instance_object(long definition_index);
+/* (machine_update) whether a machine of that kind skips a door's search for bipeds about it: an instance kind on the
+Vita, where 127 of them searching were 8.5 of Guardian's 22 ms tick. Nowhere else: with MCC's files a replay of
+Guardian on a PC plays apart from tick 868 without the search (with the Xbox 360's it plays the same) */
+boolean h3_ai_instance_machine_no_door(long definition_index);
 /* whether mpbots.c's learnt list, full, stops learning (the path then taken without the
 avoidance, as when nothing new is learnt) rather than counting what it can't keep, and whether that path
 is the search's own steps (the surfaces' entry points, four at a time) rather than the smoothing's

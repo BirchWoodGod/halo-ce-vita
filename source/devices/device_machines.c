@@ -216,7 +216,7 @@ boolean machine_update(
 
 	if (!TEST_FLAG(machine->machine.flags, _machine_does_not_operate_automatically_bit) &&
 		definition->machine.type == _machine_type_door &&
-		((game_time_get() + machine_index) & 3) == 0 HALO2(&& !__extension__ ({ boolean h3_level_direct_loaded(void); boolean h3_ai_instance_object(long definition_index); /* port: a Halo 3 level's instanced geometry placed as machines is no door: nothing opens, and each one's search for bipeds about it every fourth tick was most of the objects' update on a level with a hundred of them */ h3_level_direct_loaded() && h3_ai_instance_object(machine->definition_index); })))
+		((game_time_get() + machine_index) & 3) == 0 HALO2(&& !__extension__ ({ boolean h3_level_direct_loaded(void); boolean h3_ai_instance_machine_no_door(long definition_index); /* port: on a handheld a Halo 3 level's instanced geometry placed as machines is no door: each one's search for bipeds about it every fourth tick was most of the objects' update on a level with a hundred of them */ h3_level_direct_loaded() && h3_ai_instance_machine_no_door(machine->definition_index); })))
 	{
 		real automatic_activation_radius;
 

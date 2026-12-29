@@ -2071,6 +2071,16 @@ boolean h3_ai_instance_object(long definition_index)
 	return name && !strncmp(name, "h3\\instances\\", 13);
 }
 
+boolean h3_ai_instance_machine_no_door(long definition_index)
+{
+#ifdef HALO_VITA
+	return h3_ai_instance_object(definition_index);
+#else
+	(void)definition_index;
+	return FALSE;
+#endif
+}
+
 boolean h3_ai_nav_object_tested(long definition_index)
 {
 	static signed char tested = -1;

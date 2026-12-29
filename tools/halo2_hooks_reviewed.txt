@@ -107,7 +107,7 @@ source/camera/director.c e47442e3c3fad241
 source/camera/following_camera.c 2371144049295ddb
 source/camera/following_camera.c 6ff46f03cf6e8d35
 source/camera/following_camera.c e8dccea12082d6fa
-source/devices/device_machines.c 224dd8601592d2cc
+source/devices/device_machines.c 02c8aeccf5e5dfea
 source/devices/device_machines.c 2b49562788eb6a1e
 source/devices/device_machines.c 6535871b2c7eba96
 source/devices/device_machines.c d3268d77813c3746
