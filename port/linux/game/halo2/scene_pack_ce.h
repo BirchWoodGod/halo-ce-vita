@@ -206,4 +206,10 @@ extern boolean (*scene_pack_ce_mcc_sound_open)(unsigned long combined_offset, un
 	long reason_size);
 extern void (*scene_pack_ce_mcc_sound_close)(void);
 
+/* (port) the reads of MCC's CELT banks (mcc_sound_celt_read), which the
+game gives (scene_packs.c): the kit's dialogue, music and streamed sounds of
+MCC's own maps decoded as the pack is written (fsb_celt.h). NULL: they are
+silent */
+extern int (*scene_pack_ce_mcc_celt_read)(int bank, uint32_t offset, uint32_t size, void *buffer);
+
 #endif

@@ -54,6 +54,7 @@ each stall logged.
 
 #include "cseries.h"
 #include "h3_vehicle_stall.h"
+#include "h2_make_state.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -155,6 +156,8 @@ static struct
 	long resolved_scenario;
 	struct h3vs_stalled stalled[H3VS_MAXIMUM_STALLED];
 } h3vs;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3vs);
 
 /* ---------- private code */
 

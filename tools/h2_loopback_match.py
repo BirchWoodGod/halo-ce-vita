@@ -199,8 +199,13 @@ def main():
                         "sends, HALO_NET_KIND_LOG=1)")
     parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
     parser.add_argument("--client-h2-maps", help="the clients' Halo 2 maps folder when not the server's (an Xbox "
-                        "one, say, against a server on MCC's: the join is refused, saying which files differ)")
+                        "one, say, against a server on MCC's: on a map measured to play the same on both, the "
+                        "client joins, the game's messages naming tags by name; on another the join is refused, "
+                        "saying which files differ); folders separated by commas, one a client in turn (the last "
+                        "for the rest): \"XBOX,MCC\" puts the two sets side by side")
     parser.add_argument("--h3-maps", help="the folder of the Halo 3 maps (riverworld.map, ...): --title 3")
+    parser.add_argument("--client-h3-maps", help="--client-h2-maps for --title 3: the clients' Halo 3 maps folder "
+                        "(an Xbox 360 one against a server on MCC's, say)")
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--map", help="the server's map (default zanzibar; riverworld with --title 3)")
     parser.add_argument("--gametype", default="slayer")
@@ -373,7 +378,9 @@ def main():
         print(f"the server's invite: {invite[:24] + '...' if invite else 'none'}", flush=True)
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
-        client_maps = (title_maps[0], args.client_h2_maps) if args.client_h2_maps and args.title == 2 else title_maps
+        client_set = args.client_h3_maps if args.title == 3 else args.client_h2_maps if args.title == 2 else None
+        client_h2 = [folder_name for folder_name in (client_set or "").split(",") if folder_name]
+        client_maps = ((title_maps[0], client_h2[min(number, len(client_h2)) - 1]) if client_h2 else title_maps)
         data = data_folder(folder, args.halo_maps, client_maps, None)
         extra = {
             **listed,

@@ -23,7 +23,7 @@ Each game has its own list. Halo 1's ONLINE GAMES shows Halo 1 games only.
 - **Halo 2 (Beta):** pick **XBOX LIVE** on Halo 2's main menu. It opens the Halo 2 games in the game list.
 - **Halo 3 (Beta):** with MCC's files, **ONLINE GAMES** on the custom games screen lists the Halo 3 games online. **HOST GAME** and **FIND GAME** there are for your local network.
 
-Each game in those lists shows its set of files: MCC, Xbox or 360. You join on a map your own files have. Halo 2 and Halo 3 maps never download from a host. A game on your other set of files joins by switching to that pick.
+Each game in those lists shows its set of files: MCC, Xbox or 360. You join on a map your own files have. Halo 2 and Halo 3 maps never download from a host. You join with your own files, whichever set the host plays. Halo 2's Xbox and MCC players play together on the twelve Xbox maps. A Halo 3 game on the other set is refused for now.
 
 More: [Halo 2 and Halo 3](halo2-and-halo3.md).
 

@@ -72,6 +72,8 @@ static void determinism_fixed_step_seeds(
 
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
+#include "main/main.h"
+#include "saved games/game_state.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,6 +86,7 @@ every path under the data root) */
 #endif
 
 /* the platform layer's (port/linux/src/port_config.c) */
+int config_boolean(char const *name);
 const char *config_string(char const *name);
 long config_integer(char const *name);
 void platform_log(char const *format, ...);
@@ -122,6 +125,9 @@ struct determinism_action
 
 static struct
 {
+	boolean campaign_requested;
+	boolean checkpoint_loaded;
+	long last_tick;
 	boolean read;
 	long mode;
 	FILE *inputs;
@@ -132,14 +138,19 @@ static struct
 	long ticks_done;
 	boolean started;
 	boolean finished;
+	/* The cameras consume this tick's aim after the next tick is read. */
+	boolean replay_camera;
+	boolean have_facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	real_euler_angles2d facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	/* a replay's next tick, read ahead */
 	boolean have_next;
 	struct determinism_tick_header next;
 	struct determinism_action next_actions[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 } determinism_globals;
 
-static void determinism_finish(
-	char const *reason)
+static void determinism_end(
+	char const *reason,
+	int status)
 {
 	if (determinism_globals.inputs)
 		fclose(determinism_globals.inputs);
@@ -152,7 +163,22 @@ static void determinism_finish(
 	determinism_globals.positions = NULL;
 	determinism_globals.finished = TRUE;
 	platform_log("determinism: %s after %ld ticks", reason, determinism_globals.ticks_done);
-	exit(EXIT_SUCCESS);
+	exit(status);
+}
+
+/* the run ends as planned: the recording or replay's end, a revert or reload */
+static void determinism_finish(
+	char const *reason)
+{
+	determinism_end(reason, EXIT_SUCCESS);
+}
+
+/* the run couldn't start as asked (a campaign checkpoint that isn't one, or
+wasn't loaded): a non-zero exit, so a tool sees it without reading the log */
+static void determinism_fail(
+	char const *reason)
+{
+	determinism_end(reason, EXIT_FAILURE);
 }
 
 static boolean determinism_read_next(
@@ -242,6 +268,11 @@ static void determinism_read_settings(
 		}
 		/* (the recording's rules, over this copy's config.toml) */
 		host_rules_set_air_turn_aim(TEST_FLAG(rules, _determinism_rule_air_turn_aim_bit) ? TRUE : FALSE);
+		if (config_boolean("debug.replay_camera"))
+		{
+			determinism_globals.replay_camera = TRUE;
+			platform_log("determinism: replay camera enabled");
+		}
 		determinism_globals.mode = _determinism_replay;
 		determinism_read_next();
 	}
@@ -276,6 +307,60 @@ static boolean determinism_active(
 	return determinism_globals.mode != _determinism_off && !determinism_globals.finished;
 }
 
+/* tools/bench.py stages a private copy under the isolated save root. */
+boolean determinism_campaign_active(
+	void)
+{
+	return determinism_globals.campaign_requested;
+}
+
+void determinism_campaign_update(
+	boolean menu_loaded)
+{
+	struct game_state_header header;
+	int config_boolean(char const *name);
+
+	if (!menu_loaded || !determinism_active() || !config_boolean("debug.campaign_checkpoint"))
+		return;
+	if (determinism_globals.started)
+		determinism_finish("returned to menu");
+	if (determinism_globals.campaign_requested)
+		return;
+	determinism_globals.campaign_requested = TRUE;
+	if (!game_state_read_persistent_storage_header(&header, sizeof(header)) ||
+		!header.checksum || !memchr(header.map_name, 0, sizeof(header.map_name)) ||
+		header.player_count != 1 || header.difficulty < 0 || header.difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
+	{
+		/* (it exits: main_set_map_name never sees a name with no end) */
+		determinism_fail("invalid campaign checkpoint");
+		return;
+	}
+	game_connection_set(_game_connection_local);
+	main_set_difficulty(header.difficulty);
+	main_set_map_name(header.map_name);
+	main_menu_switch_to_single_player();
+}
+
+void determinism_campaign_loaded(
+	boolean loaded)
+{
+	if (!determinism_campaign_active())
+		return;
+	if (!loaded)
+		determinism_fail("checkpoint rejected");
+	if (determinism_globals.started)
+		determinism_finish("checkpoint reloaded");
+	determinism_globals.checkpoint_loaded = TRUE;
+	platform_log("determinism: campaign checkpoint loaded");
+}
+
+void determinism_campaign_revert(
+	void)
+{
+	if (determinism_campaign_active() && determinism_globals.started)
+		determinism_finish("checkpoint revert");
+}
+
 /* game_load: every game of the check plays from the same seed */
 void determinism_check_game_load(
 	unsigned long *random_seed)
@@ -287,6 +372,7 @@ void determinism_check_game_load(
 	{
 		void network_game_set_random_seed(long random_seed);
 
+		memset(determinism_globals.have_facing, 0, sizeof(determinism_globals.have_facing));
 		*random_seed = determinism_globals.seed;
 		/* (and the network game's, which the host took from the clock: the
 		multiplayer bots seed their own numbers from it as they join the
@@ -295,6 +381,24 @@ void determinism_check_game_load(
 		first random choice, about 5 s in on Guardian) */
 		network_game_set_random_seed((long)determinism_globals.seed);
 	}
+}
+
+/* Only the view reads these angles. The controls and the actions the
+simulation sees stay the same with the replay camera on or off. */
+real_euler_angles2d const *determinism_camera_facing(
+	short local_player_index)
+{
+	long player_index, slot;
+
+	if (!determinism_globals.replay_camera || determinism_globals.finished || main_menu_is_active())
+		return NULL;
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index == NONE)
+		return NULL;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	if (slot < 0 || slot >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS || !determinism_globals.have_facing[slot])
+		return NULL;
+	return &determinism_globals.facing[slot];
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
@@ -316,8 +420,16 @@ boolean determinism_check_actions(
 #endif
 	if (!determinism_active() || main_menu_is_active())
 		return dequeued;
-	determinism_globals.started = TRUE;
 	tick = game_time_get();
+	if (determinism_campaign_active())
+	{
+		if (!determinism_globals.checkpoint_loaded)
+			determinism_fail("checkpoint not loaded");
+		if (determinism_globals.started && tick != determinism_globals.last_tick + 1)
+			determinism_finish("campaign tick discontinuity");
+		determinism_globals.last_tick = tick;
+	}
+	determinism_globals.started = TRUE;
 	if (determinism_globals.mode == _determinism_record)
 	{
 		struct determinism_tick_header header;
@@ -364,12 +476,23 @@ boolean determinism_check_actions(
 	{
 		long index;
 
+		/* Hold the last aim between queue updates. On an update forget
+		players that left, so their slots can be reused. */
+		if (determinism_globals.replay_camera && determinism_globals.next.dequeued)
+			memset(determinism_globals.have_facing, 0, sizeof(determinism_globals.have_facing));
 		for (index = 0; index < determinism_globals.next.action_count; index++)
 		{
 			long absolute_index = determinism_globals.next_actions[index].player_absolute_index;
 
 			if (absolute_index >= 0 && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			{
 				actions[absolute_index] = determinism_globals.next_actions[index].action;
+				if (determinism_globals.replay_camera && determinism_globals.next.dequeued)
+				{
+					determinism_globals.facing[absolute_index] = actions[absolute_index].desired_facing;
+					determinism_globals.have_facing[absolute_index] = TRUE;
+				}
+			}
 		}
 		dequeued = determinism_globals.next.dequeued ? TRUE : FALSE;
 	}

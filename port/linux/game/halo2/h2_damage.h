@@ -142,6 +142,12 @@ short h2_damage_vehicle_material_type(char const *name);
 
 /* whether a Halo 2 level is being played (its rules apply) */
 boolean h2_damage_rules(void);
+/* (player_effects.c) Halo 2's screen flash for a player's hit: kept as
+the hit starts its player effect (FALSE: not a Halo 2 level), started at
+the tick's end */
+struct screen_flash_definition;
+boolean h2_damage_screen_flash(long player_index, long definition_index, float scale, float total_damage);
+boolean h2_damage_screen_flash_take(short local_player_index, struct screen_flash_definition *flash);
 /* (damage.c) an object's body took damage (stuns its regeneration) */
 void h2_damage_body_damaged(long object_index, real damage);
 /* (damage.c, each tick) an object's body regenerates */

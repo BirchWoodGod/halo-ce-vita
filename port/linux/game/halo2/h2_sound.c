@@ -2892,7 +2892,7 @@ static void object_loops_update(void)
 			continue;
 		kind = &h2_object_loops.kinds[kind_index];
 		distance = listeners_distance(&object->object.position);
-		if (TEST_FLAG(_object_mask_device, FLAG(object->object.type)))
+		if (TEST_FLAG(_object_mask_device, object->object.type))
 		{
 			struct device_datum const *device = (struct device_datum const *)object;
 

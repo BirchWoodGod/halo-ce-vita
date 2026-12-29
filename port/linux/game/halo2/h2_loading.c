@@ -58,6 +58,7 @@ Vita's shaders.pak lacks.
 #include "halo2_mode.h"
 #include "h3_loading.h"
 #include "h3_level.h"
+#include "../halo3/h3_warm.h"
 
 void platform_log(const char *format, ...);
 
@@ -835,7 +836,8 @@ void game_loading_screen_h3_begin(char const *name)
 		return;
 	snprintf(h3e.name, sizeof(h3e.name), "%s", name ? name : "");
 	h3_load_progress_begin();
-	/* (the lobby's wait before the load, then its first steps: a little of the bar) */
+	/* (up as the load begins - halo2_mode_level_load, not over the lobby's
+	countdown -, its first steps before the make: a little of the bar) */
 	h3_load_step("open", 0.0f, 0.01f, 3000.0f);
 	h2e.began = system_milliseconds();
 	h2e.last_frame = 0;
@@ -876,9 +878,17 @@ the 16 ms between frames - the first frame takes seconds, and the screen
 shows what it last drew */
 void h3_loading_first_frame_shown(void)
 {
+	int k;
+
 	h3_load_step("first frame", H3LP_FIRST_FRAME, H3LP_FIRST_FRAME, 1.0f);
-	h2e.last_frame = 0;
-	game_loading_screen_frame(h3_load_progress());
+	/* (shown twice: bgfx puts a frame on the screen as the next one begins -
+	shown once, the screen kept the wait's last frame over the whole first
+	frame, the bar at 83% on an MCC map for as long as its shaders took) */
+	for (k = 0; k < 2; k++)
+	{
+		h2e.last_frame = 0;
+		game_loading_screen_frame(h3_load_progress());
+	}
 }
 
 /* (halo2_mode.c, a window's HUD) the level's first frame: the screen drawn
@@ -892,7 +902,11 @@ boolean h3_loading_cover_draw(void)
 	/* (the first frame's every pass covered - the unseen ones first, the
 	frame's own last -, then a few frames more) */
 	if (h3e.cover_frame == NONE)
+	{
 		h3e.cover_frame = render.frame_index;
+		/* (the HUD's own reads made under the screen, not in the first frame after it: h3_warm.c) */
+		h3_warm_hud();
+	}
 	else if (render.frame_index != h3e.cover_frame && !h3e.cover_shown_ms)
 		h3e.cover_shown_ms = now ? now : 1;
 	if (!h3_loading_active() || (h3e.cover_shown_ms && now - h3e.cover_shown_ms >= H3E_COVER_MS))
@@ -1211,7 +1225,6 @@ void h2_loading_cover_draw(void)
 /* ---------- a level's build */
 
 boolean game_loading_screen_h2_begin(char const *map_name);
-void game_loading_screen_frame(real progress);
 void game_loading_screen_end(void);
 boolean game_loading_screen_up_here(void);
 int halo_thread_index(void);

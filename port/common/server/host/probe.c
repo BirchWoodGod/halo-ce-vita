@@ -24,7 +24,8 @@ It runs without a window, sound or a player, as the dedicated server
 The line: {"ok": true, "name": ..., "map": ..., "engine": "slayer",
 "players": 3, "maximum_players": 12, "open": true, "teams": false,
 "network_version": 20, "compatible": true, "machines": 3, "score_limit":
-25, "in_progress": true}, or {"ok": false, "error": ...}.
+25, "in_progress": true, "answer_milliseconds": 180}, or {"ok": false,
+"error": ...}.
 
 That is all a game's advertisement holds: no player's name or score. Those
 travel only to machines that have joined the game, which the probe never
@@ -297,6 +298,17 @@ static void report(
 		advertisement->has_teams ? "true" : "false", (unsigned int)advertisement->network_version,
 		advertisement->compatible ? "true" : "false", advertisement->machine_count, advertisement->score_limit,
 		advertisement->in_progress ? "true" : "false");
+	/* (how long the host took to answer from the tunnel's join, in
+	milliseconds: the round trips of the tunnel's start and the host's
+	advertisement, to a frame. A field older readers ignore; a donated
+	server's network keeps it as its check's time) */
+	{
+		size_t length = strlen(json);
+
+		if (length > 1)
+			snprintf(json + length - 1, sizeof(json) - (length - 1), ", \"answer_milliseconds\": %lu}",
+				system_milliseconds() - probe.join_time);
+	}
 	/* (an MCC map's Steam Workshop item: fields older readers ignore) */
 	{
 		struct mcc_workshop_item item;

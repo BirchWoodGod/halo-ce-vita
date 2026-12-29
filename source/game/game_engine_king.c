@@ -1160,6 +1160,18 @@ static boolean king_point_inside_hill(
 	return inside;
 }
 
+#ifdef HALO_HALO2
+/* port: whether a point is within the hill in play, by player_inside_hill's
+test (the bots on a Halo 2 level, which keep to the hill as they fight:
+h2_bots.c; asked by them alone, so no game's state changes) */
+boolean game_engine_king_point_on_hill(
+	real_point3d const *position)
+{
+	return king_point_inside_hill(position, king_globals.hill_point_count, king_globals.convex_hull,
+		king_globals.hill_top, king_globals.hill_bottom);
+}
+#endif
+
 static boolean player_inside_hill(
 	long player_index)
 {

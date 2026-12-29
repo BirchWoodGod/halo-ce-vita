@@ -162,7 +162,8 @@ int steam_content_sign_in_poll(char *qr_text, int size, int *error);
 void steam_content_sign_in_cancel(void);
 
 /* the item downloaded into library/steamapps/workshop/content/976730/<id>/
-(queued: one item at a time; its progress through steam_content_progress).
+(queued: one item at a time, all on one logon while they keep coming; its
+progress through steam_content_progress).
 0 when not signed in or the id or folder is bad */
 int steam_content_get_item(unsigned long long id, const char *library);
 /* an MCC title's files: a depot of MCC (app 976730; Steam gives its key
@@ -183,6 +184,10 @@ int steam_content_get_depot(unsigned depot, const char *const *parts, int part_c
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
 void steam_content_cancel(unsigned long long id);
+/* minutes until Steam is asked for a logon again, after it refused one
+(too many in a while); 0 when not waiting. Items asked for meanwhile fail
+with no logon of their own */
+int steam_content_logon_rest(void);
 /* 0 when the stored token is linked but only in the private file (no
 secret store took it), so the program can say so; 1 otherwise */
 int steam_content_store_secure(void);

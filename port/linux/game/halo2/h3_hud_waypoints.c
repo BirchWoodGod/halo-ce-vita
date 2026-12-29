@@ -867,6 +867,12 @@ boolean h3_hud_waypoints_point(short local_player_index, real_point3d const *pos
 
 /* (hud.c) whether a Halo 3 level's waypoints draw the players' markers and
 names, in place of this engine's triangles and names over their heads */
+/* (h3_warm.c, the loading screen still up) the waypoints' sheet read now, where a game draws them */
+void h3_hud_waypoints_read(void)
+{
+	(void)h3w_active();
+}
+
 int h3_hud_waypoints_players_drawn(void)
 {
 	return h3w_active();

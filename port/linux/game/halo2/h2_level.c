@@ -99,6 +99,8 @@ const char *cache_files_map_directory(void);
 #include "tag_files/tag_files.h"
 #include "objects/damage_resistances.h"
 #include "h2_campaign.h"
+#include "h2_map_storage.h"
+#include "h2_workshop_maps.h"
 
 #include "tag_relocate.h"
 
@@ -741,6 +743,9 @@ struct object_made
 	float stage_health[3], stage_fuse[3], death_delay;
 	long stage_effect[3];
 	char stage_marker[16];
+	/* (its blast's area damage: Halo 2's damage effect the response that ends it deals, the fusion coils'
+	fusion_coil_explosion - h2_vehicles.c makes it "h2\\objects\\NAME blast"; NONE: none) */
+	long blast_damage;
 	float glow_color[3];
 	long render_model;      /* Halo 2's render model tag (its nodes) */
 	struct h2_objanim *anim;    /* (a machine or control: Halo 2's device, nodes, animation, collision) */
@@ -17638,6 +17643,7 @@ H2_ALIGN static void object_stages_read(struct build *build, struct object_made 
 	}
 	o->death_delay = 0.0f;
 	o->stage_marker[0] = 0;
+	o->blast_damage = NONE;
 	if (!h2_cache_block(cache, info + 0xBC, 0x38, &section_count, &sections))
 		return;
 	for (s = 0; s < section_count; s++)
@@ -17660,10 +17666,19 @@ H2_ALIGN static void object_stages_read(struct build *build, struct object_made 
 			long effect = NONE, variants, regions, permutations, states, q, at;
 			unsigned long variant, region, permutation, list;
 
+			/* (the response that ends it - a section destroyed with the body: its area damage (0x14), dealt at its
+			end, as Halo 2's damage_destroy_region_permutation deals a stage's area damage) */
 			if ((flags & 2) && ends)
 			{
 				if (delay > o->death_delay)
 					o->death_delay = delay;
+				if (o->blast_damage == NONE)
+				{
+					o->blast_damage = h2_cache_reference(cache, a + 0x14);
+					/* (at its damage marker (0x28) - Lockout's power module's 'core' - where no stage names one) */
+					if (o->blast_damage != NONE && !o->stage_marker[0])
+						h2_cache_string(cache, h2_cache_read32(cache, a + 0x28), o->stage_marker, sizeof(o->stage_marker));
+				}
 				continue;
 			}
 			if (health <= 0.0f)
@@ -23379,7 +23394,8 @@ H2_ALIGN static void kit_compact_free(struct kit_compact *c)
 /* ---------- public code */
 
 /* whether a level's name is a plain file name - letters, digits, '_',
-'-' and '.' but never "..", at most 63 of them: never a path. A name
+'-', '.' and '@' (an MCC Workshop item's level, <file>@<item id>:
+h2_workshop_maps.h) but never "..", at most 63 of them: never a path. A name
 another machine sends (a host's game settings, a listing) reaches the
 functions that open maps_directory/name.map */
 H2_ALIGN boolean h2_level_name_plain(
@@ -23394,7 +23410,7 @@ H2_ALIGN boolean h2_level_name_plain(
 		char c = name[k];
 
 		if (k >= 63 || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
-			c == '.'))
+			c == '.' || c == '@'))
 		{
 			return FALSE;
 		}
@@ -25392,6 +25408,7 @@ static struct
 	each), their pixels texture-source records: h2_texture_sidecar.c */
 	unsigned char *sidecar;
 	long sidecar_count;
+	unsigned long tags_room;        /* (the kept level's: h2_level_direct_keep_save) the room the tags were made in */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
 
 /* a range of the virtual file at offset: its bytes memory's (taken: freed at
@@ -30690,6 +30707,20 @@ char const *h2_maps_directory_of(char const *name)
 	char path[512];
 	boolean in_h2_folder = FALSE;
 
+	/* (port) an MCC Workshop item's level: its own folder; while one is in
+	play, the shared maps its item ships (h2_resource_directory) - never
+	its main menu, which is MCC's */
+	if (name && name[0] && h2_workshop_level_folder(name))
+		return h2_workshop_level_folder(name);
+	if (name && name[0] && h2_map_storage_workshop_folder(h2_level_last_maps_directory))
+	{
+		if (!strcasecmp(name, "shared") || !strcasecmp(name, "single_player_shared"))
+		{
+			snprintf(path, sizeof(path), "%s.map", name);
+			return h2_resource_directory(H2_MAPS_FOLDER, path);
+		}
+	}
+
 	if (name && name[0] && h2_map_probe_cache_enabled() && strlen(name) < sizeof(h2_maps_directory_cache[0].name))
 	{
 		unsigned long long now = vita_host_time_us();
@@ -30736,7 +30767,7 @@ being read - else Halo 2's own folder, else the maps folder: a card or a
 folder set up partly one way and partly the other (the maps in maps\\,
 the .dat files in halo2\\maps - a play script's layout) reads them all.
 `preferred` when none has it */
-char const *h2_resource_directory(char const *preferred, char const *file)
+static char const *resource_directory_found(char const *preferred, char const *file)
 {
 	char const *folders[3];
 	char path[512];
@@ -30754,6 +30785,20 @@ char const *h2_resource_directory(char const *preferred, char const *file)
 		}
 	}
 	return preferred;
+}
+
+/* (port) an MCC Workshop item's map (its folder d:\maps_halo2_workshop\...,
+h2_map_storage.h) reads the shared files its item ships from the item, the
+rest from MCC's: h2_workshop_maps.h. While one is the level in play, the
+shared files asked for in Halo 2's own folder are its too (the HUD's, the
+sounds', the textures' readers ask there for the level's) */
+char const *h2_resource_directory(char const *preferred, char const *file)
+{
+	if (h2_map_storage_workshop_folder(preferred))
+		return h2_workshop_base_folder(preferred, file, resource_directory_found(H2_MAPS_FOLDER, file));
+	if (preferred && !strcmp(preferred, H2_MAPS_FOLDER) && h2_map_storage_workshop_folder(h2_level_last_maps_directory))
+		return h2_workshop_base_folder(h2_level_last_maps_directory, file, resource_directory_found(preferred, file));
+	return resource_directory_found(preferred, file);
 }
 
 char const *h2_maps_directory(void)
@@ -30898,7 +30943,9 @@ unsigned long h2_level_build_switches(void)
 		(getenv("HALO_H2_XBOX_CONSTANTS_OLD") ? 8UL : 0UL) |
 		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL) |
 		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL) |
-		(!h2_bugfix1_switch("GLASS_PASS") ? 64UL : 0UL);
+		(!h2_bugfix1_switch("GLASS_PASS") ? 64UL : 0UL) |
+		/* (MCC's own words where the Xbox's change play: h2_xbox_tags.c) */
+		(getenv("HALO_H2_MCC_FLAGS") && atoi(getenv("HALO_H2_MCC_FLAGS")) ? 128UL : 0UL);
 }
 
 /* this build's Halo 2 compatibility, as a join and a listing say it
@@ -31080,6 +31127,21 @@ boolean h2_level_kit_pack_open(struct scene_pack_info *info, FILE **file)
 {
 	h2_level_folder_create();
 	return kit_open(NULL, cache_files_map_directory(), info, file);
+}
+
+/* (a dedicated server's level keep, h2_level_keep.c: the kit is part of a
+kept level's key, so it is made - if it is not there yet - before the key
+is) */
+int h2_level_kit_ready(void)
+{
+	struct scene_pack_info info;
+	FILE *file = NULL;
+
+	if (!h2_level_kit_pack_open(&info, &file))
+		return 0;
+	if (file)
+		fclose(file);
+	return 1;
 }
 
 boolean h2_level_first_start(char const *maps_directory, char const *name)
@@ -31836,7 +31898,8 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 	sink.kind = _level_sink_direct;
 	sink.tags_base = tags;
 	sink.tags_room = room;
-	sink.keep_pixels = !(pixels_setting && !strcmp(pixels_setting, "0"));
+	/* (a dedicated server draws none of them: h2_map_source_headless) */
+	sink.keep_pixels = !(pixels_setting && !strcmp(pixels_setting, "0")) && !h2_map_source_headless();
 	sink.header = direct.header;
 	memset(&result, 0, sizeof(result));
 	h2_build_heap_begin();
@@ -31861,6 +31924,7 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 		return FALSE;
 	}
 	qsort(direct.ranges, (size_t)direct.range_count, sizeof(*direct.ranges), direct_range_compare);
+	direct.tags_room = room;
 	direct.made = TRUE;
 	memcpy(header, direct.header, CACHE_HEADER_SIZE);
 	pthread_mutex_unlock(&direct.lock);
@@ -31982,6 +32046,210 @@ boolean h2_level_direct_sidecar(unsigned char const **entries, long *count)
 	*entries = direct.made ? direct.sidecar : NULL;
 	*count = direct.made ? direct.sidecar_count : 0;
 	return *entries && *count > 0;
+}
+
+/* ---------- a direct level kept (a dedicated server's: h2_level_keep.h)
+
+What a direct level is once made: its tags in the tag cache, its header,
+and its virtual file's ranges - the bytes kept in memory, the kit pack's
+places, the zeros - and the sidecar's entries. Written to a kept level as
+they are, and put back in place of a make */
+#include "h2_level_keep.h"
+
+enum
+{
+	KEEP_RANGE_SIZE = 32,
+	KEEP_PART_TAGS = H2_LEVEL_KEEP_PART('t', 'a', 'g', 's'),
+	KEEP_PART_RANGES = H2_LEVEL_KEEP_PART('r', 'a', 'n', 'g'),
+	KEEP_PART_RANGE_BYTES = H2_LEVEL_KEEP_PART('r', 'd', 'a', 't'),
+	KEEP_PART_SIDECAR = H2_LEVEL_KEEP_PART('s', 'i', 'd', 'e'),
+	KEEP_PART_DIRECT = H2_LEVEL_KEEP_PART('d', 'i', 'r', 'h')
+};
+
+int h2_level_direct_keep_inputs(char const *name, unsigned char const *tags, char *maps_directory,
+	unsigned long maps_directory_size, unsigned long long *link, unsigned long *words, int words_room)
+{
+	char const *folder;
+	int n = 0;
+
+	pthread_mutex_lock(&direct.lock);
+	folder = direct.prepared && name && !strcasecmp(direct.name, name) ? direct.maps_directory : NULL;
+	snprintf(maps_directory, maps_directory_size, "%s", folder ? folder : h2_maps_directory_of(name));
+	pthread_mutex_unlock(&direct.lock);
+	*link = (unsigned long long)H2_XA(tags);
+	if (words_room < 16)
+		return 0;
+	words[n++] = H2_LEVEL_BUILDER_VERSION;
+	words[n++] = H2_WEAPONS_BUILDER_VERSION;
+	words[n++] = H2_OBJANIM_BUILDER_VERSION;
+	words[n++] = H2_MATERIALS_BUILDER_VERSION;
+	words[n++] = SCENE_PACK_BUILDER_VERSION;
+	words[n++] = H2_HUD_FILE_VERSION;
+	words[n++] = H2_MENU_FILE_VERSION;
+	words[n++] = H2_MAKE_VERSION;
+	words[n++] = h2_effects_signature();
+	words[n++] = h2_lighting_build_key();
+	words[n++] = h2_caps_level_word();
+	words[n++] = (unsigned long)model_lod();
+	words[n++] = h2_level_build_switches();
+	words[n++] = kit_sound_dats(maps_directory);
+	words[n++] = h2_level_network_compat(maps_directory);
+	words[n++] = h2_map_source_headless() ? 1 : 0;
+	return n;
+}
+
+/* the furthest byte of the tag cache a make wrote: its last that is not the fill's 0xCD (cache_files.c) */
+H2_ALIGN static unsigned long keep_tags_extent(unsigned char const *tags, unsigned long room)
+{
+	unsigned long end = room;
+
+	while (end >= 8 && read32(tags + end - 4) == 0xCDCDCDCDUL && read32(tags + end - 8) == 0xCDCDCDCDUL)
+		end -= 8;
+	while (end && tags[end - 1] == 0xCD)
+		end--;
+	return (end + 7) & ~7UL;
+}
+
+int h2_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char const *tags, unsigned long written)
+{
+	unsigned char words[KEEP_RANGE_SIZE];
+	unsigned long extent;
+	long k;
+	int ok;
+
+	(void)written;
+	pthread_mutex_lock(&direct.lock);
+	if (!direct.made)
+	{
+		pthread_mutex_unlock(&direct.lock);
+		return FALSE;
+	}
+	extent = keep_tags_extent(tags, direct.tags_room);
+	ok = h2_level_keep_part(writer, KEEP_PART_TAGS, tags, extent);
+	memset(words, 0, sizeof(words));
+	write32(words, direct.end);
+	write32(words + 4, extent);
+	write32(words + 8, direct.tags_room);
+	ok = ok && h2_level_keep_part(writer, KEEP_PART_DIRECT, words, sizeof(words));
+	ok = ok && h2_level_keep_part_open(writer, KEEP_PART_RANGES);
+	for (k = 0; ok && k < direct.range_count; k++)
+	{
+		struct direct_range const *r = &direct.ranges[k];
+
+		memset(words, 0, sizeof(words));
+		write32(words, r->offset);
+		write32(words + 4, r->size);
+		/* (memory of either kind kept as bytes; the pack's by its place) */
+		write32(words + 8, r->kind == _direct_range_window ? _direct_range_memory : r->kind);
+		write32(words + 12, r->pack_offset);
+		ok = h2_level_keep_part_add(writer, words, sizeof(words));
+	}
+	ok = ok && h2_level_keep_part_close(writer);
+	ok = ok && h2_level_keep_part_open(writer, KEEP_PART_RANGE_BYTES);
+	for (k = 0; ok && k < direct.range_count; k++)
+	{
+		struct direct_range const *r = &direct.ranges[k];
+
+		if (r->kind == _direct_range_memory || r->kind == _direct_range_window)
+			ok = h2_level_keep_part_add(writer, r->memory, r->size);
+	}
+	ok = ok && h2_level_keep_part_close(writer);
+	if (ok && direct.sidecar && direct.sidecar_count > 0)
+		ok = h2_level_keep_part(writer, KEEP_PART_SIDECAR, direct.sidecar,
+			(unsigned long long)direct.sidecar_count * H2_TEXTURE_SIDECAR_ENTRY_SIZE);
+	pthread_mutex_unlock(&direct.lock);
+	return ok;
+}
+
+int h2_level_direct_keep_load(struct h2_level_keep_reader const *reader, char const *name, unsigned char *tags,
+	unsigned long room, void *header)
+{
+	unsigned long long head_size, tags_size, ranges_size, bytes_size, sidecar_size, direct_size;
+	unsigned char const *head = h2_level_keep_part_find(reader, H2_LEVEL_KEEP_PART('h', 'e', 'a', 'd'), &head_size);
+	unsigned char const *made = h2_level_keep_part_find(reader, KEEP_PART_TAGS, &tags_size);
+	unsigned char const *table = h2_level_keep_part_find(reader, KEEP_PART_RANGES, &ranges_size);
+	unsigned char const *bytes = h2_level_keep_part_find(reader, KEEP_PART_RANGE_BYTES, &bytes_size);
+	unsigned char const *sidecar = h2_level_keep_part_find(reader, KEEP_PART_SIDECAR, &sidecar_size);
+	unsigned char const *words = h2_level_keep_part_find(reader, KEEP_PART_DIRECT, &direct_size);
+	struct direct_range *ranges = NULL;
+	unsigned char *sidecar_copy = NULL;
+	long count, k;
+	unsigned long long at = 0;
+	char path[512];
+	FILE *pack;
+
+	if (!head || head_size != CACHE_HEADER_SIZE || !made || tags_size > room || !table || ranges_size % KEEP_RANGE_SIZE ||
+		!words || direct_size != KEEP_RANGE_SIZE || (sidecar && sidecar_size % H2_TEXTURE_SIDECAR_ENTRY_SIZE))
+	{
+		return FALSE;
+	}
+	/* (its slot kept from an earlier load: prepared again, as its make would be - h2_level_direct_make) */
+	if (name && (!direct.prepared || strcasecmp(direct.name, name)))
+	{
+		char again[512], why[192];
+
+		why[0] = 0;
+		if (!h2_level_direct_prepare(h2_maps_directory_of(name), name, again, sizeof(again), why, sizeof(why)))
+			return FALSE;
+	}
+	if (!direct.prepared || !name || strcasecmp(direct.name, name))
+		return FALSE;
+	/* (everything had first, so that nothing is half in place) */
+	count = (long)(ranges_size / KEEP_RANGE_SIZE);
+	ranges = count ? (realloc)(NULL, (size_t)count * sizeof(*ranges)) : NULL;
+	if (count && !ranges)
+		return FALSE;
+	for (k = 0; k < count; k++)
+	{
+		unsigned char const *w = table + (unsigned long long)k * KEEP_RANGE_SIZE;
+		struct direct_range *r = &ranges[k];
+
+		r->offset = read32(w);
+		r->size = read32(w + 4);
+		r->kind = (short)read32(w + 8);
+		r->pack_offset = read32(w + 12);
+		r->memory = NULL;
+		if (r->kind == _direct_range_memory)
+		{
+			if (at + r->size > bytes_size || !(r->memory = malloc(r->size)))
+				break;
+			memcpy(r->memory, bytes + at, r->size);
+			at += r->size;
+		}
+		else if (r->kind != _direct_range_zeros && r->kind != _direct_range_pack)
+			break;
+	}
+	if (k == count && sidecar && sidecar_size && (sidecar_copy = malloc((size_t)sidecar_size)) != NULL)
+		memcpy(sidecar_copy, sidecar, (size_t)sidecar_size);
+	h2_level_folder_file("h2kit.pack", path, sizeof(path));
+	pack = k == count && at == bytes_size && (!sidecar || sidecar_copy) ? fopen(path, "rb") : NULL;
+	if (!pack)
+	{
+		while (--k >= 0)
+			if (ranges[k].kind == _direct_range_memory)
+				free(ranges[k].memory);
+		(free)(ranges);
+		free(sidecar_copy);
+		return FALSE;
+	}
+	pthread_mutex_lock(&direct.lock);
+	direct_ranges_free();
+	direct.ranges = ranges;
+	direct.range_count = direct.range_capacity = count;
+	direct.end = read32(words);
+	direct.kept_bytes = (unsigned long)at;
+	direct.pack = pack;
+	direct.sidecar = sidecar_copy;
+	direct.sidecar_count = sidecar_copy ? (long)(sidecar_size / H2_TEXTURE_SIDECAR_ENTRY_SIZE) : 0;
+	direct.tags_room = room;
+	memcpy(direct.header, head, CACHE_HEADER_SIZE);
+	memcpy(tags, made, (size_t)tags_size);
+	direct.made = TRUE;
+	memcpy(header, direct.header, CACHE_HEADER_SIZE);
+	pthread_mutex_unlock(&direct.lock);
+	platform_log("h2 level: %s: the kept level in place: tags %lu KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in "
+		"memory", name, (unsigned long)(tags_size / 1024), direct.end / 1024, direct.range_count, direct.kept_bytes / 1024);
+	return TRUE;
 }
 
 /* (the compare tool's own scratch: on the harness pages of its own, not

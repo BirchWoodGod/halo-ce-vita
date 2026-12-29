@@ -463,8 +463,6 @@ void h3_gameplay_map_loaded(void)
 
 void platform_log(char const *format, ...);
 
-#include <math.h>
-
 /* (units.c's unit_find_nearby_seat) whether a Halo 3 seat's entrance is
 within its facing angle (the retail game's seat field, h2_vehicles.c wrote its
 cosine) of the unit's facing, on the level - a player beside two vehicles
@@ -544,6 +542,37 @@ static void h3_seat_model_to_world(long vehicle_index, float const *place, float
 	}
 }
 
+/* (players.c, a player's look at a vehicle near him) Halo 3 offers a seat whatever the player's own speed and the
+vehicle's spin: each seat is held to its own maximum speed of the player against the vehicle instead (below). The
+engine's rule - no seat while the player moves at 3 wu/s or more, or while the vehicle turns at 0.1 rad a tick or
+more - dropped a parked Banshee's seat on the ticks it rocked, and the action button held for it picked up the weapon
+at the player's feet. HALO_H3_SEAT_SPEED=0: the engine's rule, as before */
+boolean h3_gameplay_seat_speed_rules(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_SPEED") && !atoi(getenv("HALO_H3_SEAT_SPEED"));
+	return !off && h3_gameplay_boarding_level_any();
+}
+
+/* (the seat's maximum speed of the unit against the vehicle, h2_vehicles.c's h3v_seat_speed_write: TRUE within it,
+or a seat with none) */
+static boolean h3_gameplay_seat_speed_within(struct object_datum const *unit, long vehicle_index, struct unit_seat const *seat)
+{
+	struct object_datum const *vehicle = object_try_and_get(vehicle_index);
+	real maximum;
+	real_vector3d relative;
+
+	if (!vehicle || (unsigned long)seat->unused2[1] != UNIT_SEAT_BOARDING_SPEED_MAGIC)
+		return TRUE;
+	memcpy(&maximum, &seat->unused2[0], sizeof(maximum));
+	relative.i = unit->object.translational_velocity.i - vehicle->object.translational_velocity.i;
+	relative.j = unit->object.translational_velocity.j - vehicle->object.translational_velocity.j;
+	relative.k = unit->object.translational_velocity.k - vehicle->object.translational_velocity.k;
+	return magnitude3d(&relative) <= maximum;
+}
+
 real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit_seat const *seat)
 {
 	static int off = -1;
@@ -556,6 +585,12 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"));
+	/* (a seat held to its speed - h3_gameplay_seat_speed_rules -: none offered past it, with an entry marker or not) */
+	if (h3_gameplay_seat_speed_rules() && (unit = object_try_and_get(unit_index)) != NULL &&
+		!h3_gameplay_seat_speed_within(unit, vehicle_index, seat))
+	{
+		return 1.0e30f;
+	}
 	if (off || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC || !h3_gameplay_boarding_level_any() ||
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !(unit = object_try_and_get(unit_index)) ||
 		!object_try_and_get(vehicle_index))
@@ -1898,8 +1933,9 @@ static boolean gp_test_command(char const *command)
 			if (!tag || !strstr(tag, name))
 				continue;
 			found = object_get_marker_by_name(it.index, marker, &m, 1);
-			platform_log("gp %ld: marker %s '%s': %d found, node %d at %.2f %.2f %.2f", (long)game_time_get(), tag, marker, (int)found,
-				(int)m.node_index, m.matrix.position.x, m.matrix.position.y, m.matrix.position.z);
+			platform_log("gp %ld: marker %s '%s': %d found, node %d at %.2f %.2f %.2f forward %.3f %.3f %.3f up %.3f %.3f %.3f", (long)game_time_get(), tag,
+				marker, (int)found, (int)m.node_index, m.matrix.position.x, m.matrix.position.y, m.matrix.position.z, m.matrix.forward.i,
+				m.matrix.forward.j, m.matrix.forward.k, m.matrix.up.i, m.matrix.up.j, m.matrix.up.k);
 		}
 	}
 	else if (!strncmp(command, "nodes ", 6))
@@ -3449,6 +3485,115 @@ static boolean gp_test_command(char const *command)
 		gp.watch_ticks = n;
 		gp.watch_last_parent = -2;
 	}
+	else if (!strncmp(command, "botdummy", 8))
+	{
+		/* ("botdummy [D]": the nearest living biped of another player - a bot - put D wu (6) in front of the player,
+		facing him, and taken as the dummy: its hits logged as the dummy's, the target of lookdummy) */
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long found = NONE;
+		real best = 1e9f;
+		float d = 6.0f;
+
+		sscanf(command + 8, "%f", &d);
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			real distance = distance3d(&object->object.position, &unit->object.position);
+
+			if (iterator.index != unit_index && object->object.parent_object_index == NONE && !TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
+				((struct unit_datum *)object)->unit.player_index != NONE && distance < best)
+			{
+				best = distance;
+				found = iterator.index;
+			}
+		}
+		if (found == NONE)
+			platform_log("gp botdummy: no bot");
+		else
+		{
+			real fi = unit->unit.aiming_vector.i, fj = unit->unit.aiming_vector.j, f = sqrtf(fi * fi + fj * fj);
+			real_point3d at = unit->object.position;
+			real_vector3d facing, up = { 0.0f, 0.0f, 1.0f };
+
+			if (f < 0.01f)
+				fi = 1.0f, fj = 0.0f, f = 1.0f;
+			fi /= f, fj /= f;
+			at.x += fi * d;
+			at.y += fj * d;
+			at.z += 0.3f;
+			facing.i = -fi, facing.j = -fj, facing.k = 0.0f;
+			object_set_position(found, &at, &facing, &up);
+			object_get(found)->object.translational_velocity.i = object_get(found)->object.translational_velocity.j = 0.0f;
+			gp.dummy = found;
+			gp.dummy_shield = object_get(found)->object.shield_vitality;
+			gp.dummy_body = object_get(found)->object.body_vitality;
+			platform_log("gp %ld botdummy: %lx (player %lx) put %.2f in front", (long)game_time_get(), (unsigned long)found,
+				(unsigned long)((struct unit_datum *)object_get(found))->unit.player_index, d);
+		}
+	}
+	else if (!strcmp(command, "seatpose"))
+	{
+		/* ("seatpose": the seated player's seat - label, marker -, whether he is drawn, and in the vehicle's
+		frame (forward, left, up from its origin) where his unit, his root node, the seat's marker and the camera are) */
+		struct object_datum *vehicle = unit->object.parent_object_index != NONE ? object_try_and_get(unit->object.parent_object_index) : NULL;
+
+		if (!vehicle)
+			platform_log("gp %ld seatpose: not seated", (long)game_time_get());
+		else
+		{
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats,
+				unit->unit.parent_seat_index, struct unit_seat);
+			struct object_marker marker;
+			struct observer_result const *camera = observer_get_camera(0);
+			real_matrix4x3 const *root = object_get_node_matrix(unit_index, 0);
+			real_vector3d left;
+			real_point3d const *points[4];
+			real local[4][3];
+			boolean have_marker = object_get_marker_by_name(unit->object.parent_object_index, seat->marker_name, &marker, 1) > 0;
+			int k;
+
+			cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+			points[0] = &unit->object.position;
+			points[1] = &root->position;
+			points[2] = have_marker ? &marker.matrix.position : &vehicle->object.position;
+			points[3] = &camera->position;
+			for (k = 0; k < 4; k++)
+			{
+				real_vector3d d;
+
+				vector_from_points3d(&vehicle->object.position, points[k], &d);
+				local[k][0] = dot_product3d(&d, &vehicle->object.forward);
+				local[k][1] = dot_product3d(&d, &left);
+				local[k][2] = dot_product3d(&d, &vehicle->object.up);
+			}
+			{
+				/* (its body's highest and lowest node, up from the vehicle's origin, and how many nodes it has) */
+				short node_count = model_definition_get(object_definition_get(unit->definition_index)->object.model.index)->nodes.count, q;
+				real top = -1e9f, bottom = 1e9f;
+
+				for (q = 0; q < node_count; q++)
+				{
+					real_vector3d d;
+					real up;
+
+					vector_from_points3d(&vehicle->object.position, &object_get_node_matrix(unit_index, q)->position, &d);
+					up = dot_product3d(&d, &vehicle->object.up);
+					if (up > top)
+						top = up;
+					if (up < bottom)
+						bottom = up;
+				}
+				platform_log("gp %ld seatpose: body nodes %d up %.2f..%.2f", (long)game_time_get(), (int)node_count, bottom, top);
+			}
+			platform_log("gp %ld seatpose: %s seat %d '%s' marker '%s'%s flags %lx state %d drawn %d | unit %.2f %.2f %.2f root %.2f %.2f %.2f "
+				"marker %.2f %.2f %.2f camera %.2f %.2f %.2f (forward, left, up)", (long)game_time_get(), gp_short_name(vehicle->definition_index),
+				(int)unit->unit.parent_seat_index, seat->label, seat->marker_name, have_marker ? "" : " (not on the model)",
+				(unsigned long)seat->flags, (int)unit->unit.animation.state, !TEST_FLAG(unit->object.flags, _object_invisible_bit),
+				local[0][0], local[0][1], local[0][2], local[1][0], local[1][1], local[1][2], local[2][0], local[2][1], local[2][2],
+				local[3][0], local[3][1], local[3][2]);
+		}
+	}
 	else if (!strncmp(command, "dummy ", 6))
 	{
 		/* ("dummy D [YAW]": a biped of the player's kind D in
@@ -4525,6 +4670,12 @@ void h3_gameplay_update(void)
 
 			h3_spec_player_update();
 		}
+		{
+			/* (a player inside the level dies, as in Halo 3: h3_spec_physics.c) */
+			void h3_phys_illegal_positions(void);
+
+			h3_phys_illegal_positions();
+		}
 	}
 	pk_update();
 	gp_update();
@@ -5007,6 +5158,11 @@ long h3_gameplay_powerup_in_reach(long unit_index, short n)
 boolean h3_gameplay_death_is_own(long dead_unit_index)
 {
 	(void)dead_unit_index;
+	return FALSE;
+}
+
+boolean h3_gameplay_seat_speed_rules(void)
+{
 	return FALSE;
 }
 
