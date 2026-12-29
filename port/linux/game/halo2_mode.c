@@ -297,7 +297,10 @@ void halo2_mode_log(
 #ifdef HALO_HALO2
 /* the map's file name in the mode's folder: the last part of a level's
 path (levels\test\zanzibar\zanzibar), less "@halo2" (the pack notation
-the menus' rows use); NULL for another pack's or family's map */
+the menus' rows use); NULL for another pack's or family's map. The level
+names this mode plays are made from file names, so this is the file's
+name, never the map's own scenario path or header name, which a custom map
+may share with a stock one (halo2_mode_map_custom) */
 static char const *halo2_mode_file_name(
 	char const *map_name,
 	char *buffer,
@@ -348,6 +351,8 @@ static void halo2_mode_header_name(
 
 #ifdef HALO_HALO2
 #include "halo2/map_loaders.h"
+#include "halo2/mcc_custom_map.h"
+#include "halo2/lang.h"
 #ifdef HALO_HALO2
 #include "halo2/h3_pause.h"
 #endif
@@ -1256,6 +1261,138 @@ boolean halo2_mode_refuses_map(
 #endif
 }
 
+#ifdef HALO_HALO2
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+char const *cache_file_loaded_map_name(void);
+
+/* what map_name's file (a level name's last part, or a file's stem) in a
+title's (2, 3) folder is: a stock map, or a custom map with its package
+(halo2/mcc_custom_map.h); FALSE if the name is no file's. Its identity is
+the package and the file's stem, never the header's name or scenario path:
+Coldsnap's header says snowbound and it is still Coldsnap */
+static boolean halo2_mode_custom_map_of(
+	int title,
+	char const *map_name,
+	struct mcc_custom_map *map)
+{
+	char source[300], path[1024], file[64];
+	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
+
+	if (!name || snprintf(source, sizeof(source), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
+		name) >= (int)sizeof(source))
+	{
+		return FALSE;
+	}
+	platform_translate_path(source, path, sizeof(path));
+	if (!mcc_custom_map_find(title, path, lang_current(), map))
+		return FALSE;
+	/* (said once a run for each custom map) */
+	if (map->custom)
+	{
+		static char said[32][MCC_CUSTOM_MAP_STEM_SIZE + 4];
+		static int said_count;
+		int k;
+
+		for (k = 0; k < said_count && (said[k][0] != (char)title || strcmp(said[k] + 1, map->stem)); k++)
+			;
+		if (k == said_count && said_count < 32)
+		{
+			said[said_count][0] = (char)title;
+			snprintf(said[said_count] + 1, MCC_CUSTOM_MAP_STEM_SIZE + 3, "%s", map->stem);
+			said_count++;
+			if (map->package[0])
+				platform_log("halo%d: %s is a custom map, not a stock one: \"%s\", Workshop item %llu, version %u.%u.%u%s", title,
+					map->stem, map->name, map->workshop_id, map->version[0], map->version[1], map->version[2],
+					map->map_json[0] ? "" : " (no map JSON names it)");
+			else
+				platform_log("halo%d: %s is a custom map, not a stock one (no package beside it)", title, map->stem);
+		}
+	}
+	return TRUE;
+}
+#endif
+
+boolean halo2_mode_map_custom(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	struct mcc_custom_map map;
+
+	return halo2_mode_active() && halo2_mode_map_installed(map_name) &&
+		halo2_mode_custom_map_of(halo3_mode_active() ? 3 : 2, map_name, &map) && map.custom;
+#else
+	(void)map_name;
+	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+/* text into out (size bytes), cut where it doesn't fit, never inside a
+UTF-8 character */
+static void halo2_mode_copy_utf8(
+	char *out,
+	long size,
+	char const *text)
+{
+	size_t length = strlen(text);
+
+	if (!out || size <= 0)
+		return;
+	if (length >= (size_t)size)
+	{
+		length = (size_t)size - 1;
+		while (length && ((unsigned char)text[length] & 0xC0) == 0x80)
+			length--;
+	}
+	memcpy(out, text, length);
+	out[length] = 0;
+}
+#endif
+
+boolean halo2_mode_custom_map_text(
+	char const *map_name,
+	char *name,
+	long name_size,
+	char *description,
+	long description_size)
+{
+#ifdef HALO_HALO2
+	struct mcc_custom_map map;
+
+	if (!halo2_mode_map_custom(map_name) || !halo2_mode_custom_map_of(halo3_mode_active() ? 3 : 2, map_name, &map))
+		return FALSE;
+	halo2_mode_copy_utf8(name, name_size, map.name[0] ? map.name : map.stem);
+	halo2_mode_copy_utf8(description, description_size, map.description);
+	return TRUE;
+#else
+	(void)map_name;
+	(void)name;
+	(void)name_size;
+	(void)description;
+	(void)description_size;
+	return FALSE;
+#endif
+}
+
+boolean halo2_mode_loaded_map_custom(
+	void)
+{
+#ifdef HALO_HALO2
+	static unsigned long generation = 0xFFFFFFFFUL;
+	static boolean custom;
+
+	/* (asked again once another map loads) */
+	if (generation != halo_map_generation)
+	{
+		generation = halo_map_generation;
+		custom = halo2_mode_map_custom(cache_file_loaded_map_name());
+	}
+	return halo2_mode_active() && custom;
+#else
+	return FALSE;
+#endif
+}
+
 /* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
 maps in the player's files of that title, whichever game this copy plays now
 (the game list's games: titles.c; a Halo 3 mode server's playlist) */
@@ -1267,6 +1404,7 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	char const *name;
 	char path[300], file[64];
 	struct map_loader_entry entry;
+	struct mcc_custom_map custom;
 
 	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
 		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
@@ -1283,12 +1421,18 @@ static boolean halo2_mode_title_files_multiplayer_map(
 		under levels\ui) */
 		if (!halo3_mode_format_in_use(entry.format))
 			return FALSE;
+		/* (a custom map listed in its package's MultiplayerMaps is one, wherever
+		its scenario's path is: Koi Swamp's is levels\mod_levels\...) */
+		if (halo2_mode_custom_map_of(title, map_name, &custom) && custom.custom && custom.map_json[0])
+			return TRUE;
 		return entry.scenario[0] && (strstr(entry.scenario, "\\multi\\") != NULL || strstr(entry.scenario, "\\dlc\\") != NULL);
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 	{
 		return FALSE;
 	}
+	if (halo2_mode_custom_map_of(title, map_name, &custom) && custom.custom && custom.map_json[0])
+		return TRUE;
 	/* (a campaign level's scenario is under scenarios\solo; the shared maps
 	hold none) */
 	return entry.scenario[0] && !strstr(entry.scenario, "\\solo\\");
@@ -1394,11 +1538,45 @@ static struct
 
 /* a listed game's map as its title's menus name it: Halo 3's (3) or Halo
 2's (else), by file; a map not known is named by its file */
+#ifdef HALO_HALO2
+/* a custom map's own name (its JSON's Title), kept a while for the caller;
+NULL for a stock map or one with no name. A custom map never takes a stock
+map's name, even with a stock map's file name */
+static char const *halo2_mode_custom_map_title(
+	int title,
+	char const *file,
+	boolean *custom)
+{
+	static char names[4][MCC_CUSTOM_MAP_NAME_SIZE];
+	static int next;
+	struct mcc_custom_map map;
+	char *name;
+
+	*custom = FALSE;
+	if (!file || !file[0] || !halo2_mode_custom_map_of(title, file, &map) || !map.custom)
+		return NULL;
+	*custom = TRUE;
+	if (!map.name[0])
+		return NULL;
+	name = names[next];
+	next = (next + 1) % 4;
+	snprintf(name, MCC_CUSTOM_MAP_NAME_SIZE, "%s", map.name);
+	return name;
+}
+#endif
+
 char const *halo2_mode_title_map_title(
 	int title,
 	char const *file)
 {
 	size_t index;
+#ifdef HALO_HALO2
+	boolean custom;
+	char const *named;
+
+	if (title == 3 && ((named = halo2_mode_custom_map_title(3, file, &custom)) != NULL || custom))
+		return named ? named : file;
+#endif
 
 	if (title != 3)
 		return halo2_mode_map_title(file);
@@ -1412,6 +1590,13 @@ char const *halo2_mode_map_title(
 	char const *file)
 {
 	size_t index;
+#ifdef HALO_HALO2
+	boolean custom;
+	char const *named = halo2_mode_custom_map_title(2, file, &custom);
+
+	if (named || custom)
+		return named ? named : file;
+#endif
 
 	for (index = 0; file && index < sizeof(halo2_mode_titles) / sizeof(*halo2_mode_titles); index++)
 		if (!_stricmp(halo2_mode_titles[index].file, file))

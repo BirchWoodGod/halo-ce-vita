@@ -73,6 +73,7 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "units/vehicles.h"
 #include "tag_files/tag_groups.h"
 #include "h3_spec_rules.h"
+#include "halo2_mode.h"
 #include "h3_vehicle_stall.h"
 #include "game/players.h"
 #include "units/unit_definitions.h"
@@ -1803,7 +1804,8 @@ static long sw_map_entry(boolean *roof)
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 
 	*roof = FALSE;
-	if (!scenario)
+	/* (the stock maps' alone: a custom map's scenario may have a stock map's name, halo2_mode.h) */
+	if (!scenario || halo2_mode_loaded_map_custom())
 		return NONE;
 	if (strstr(scenario, "riverworld") || strstr(scenario, "deadlock"))
 		return 0;
@@ -1830,7 +1832,7 @@ static boolean sw_map_named(void)
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 	char const *maps = sw_walls_maps[0] ? sw_walls_maps : SW_DEFAULT_MAPS;
 
-	if (!scenario)
+	if (!scenario || halo2_mode_loaded_map_custom())
 		return FALSE;
 	if (strstr(scenario, "riverworld"))
 		return strstr(maps, "valhalla") != NULL;
@@ -1847,7 +1849,8 @@ static boolean sw_highground_beach_only(void)
 	extern long global_scenario_index;
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 
-	return scenario && strstr(scenario, "deadlock") && !strstr(sw_walls_maps, "highground-all");
+	return scenario && strstr(scenario, "deadlock") && !strstr(sw_walls_maps, "highground-all") &&
+		!halo2_mode_loaded_map_custom();
 }
 
 static int sw_walls_on(void)

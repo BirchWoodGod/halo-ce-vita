@@ -4265,7 +4265,8 @@ static boolean map_order_made;
 too, which were listed unseen: a folder may lack one, or hold the other set's (MCC's map in a folder of the disc's) */
 static boolean map_installed(short map)
 {
-	return halo2_mode_multiplayer_map(h3m_maps[map]);
+	/* (a custom map whose file has a stock map's name is not that map: it isn't listed as it) */
+	return halo2_mode_multiplayer_map(h3m_maps[map]) && !halo2_mode_map_custom(h3m_maps[map]);
 }
 
 /* the maps listed, in their names' order */
