@@ -12,6 +12,10 @@ stage (searching, then the game) and B leaves matchmaking. Here:
 
 - A playlist's row says this copy's level in it (Level 12), when the
   site's Halo 2 playlists carry one (levels: h2_level_rules.h).
+- A playlist with a required level above the profile's access level (its
+  Delta plate grant's Bungie.net level, 1 without one) is not listed
+  unless it is always listed, as Halo 2 hid them; the site refuses a party
+  with a member under it (A party member can't play this playlist).
 - The beta's XBOX LIVE (AVAILABLE GAMES) has a QUICK MATCH row for the
   same dialog, before FRIENDS, on a site with Halo 2 matchmaking.
 - The playlists are the site's Halo 2 ones (/v1/match?title=halo2: each
@@ -42,6 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries.h"
 #include "../guide.h"
 #include "h2_match.h"
+#include "h2_level_rules.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +94,8 @@ char const *h2_match_line(void)
 #else
 
 void platform_log(char const *format, ...);
+/* (delta_peer.h's: a local player's checked plate in a title, -1 none) */
+int delta_peer_game_local_plate(int local_player, int title);
 
 static struct
 {
@@ -151,6 +158,28 @@ static boolean h2_match_any(short access)
 	return access != _guide_match_not_answering && access != _guide_match_no_playlists;
 }
 
+/* the profile's access level, Halo 2's Bungie.net level (0 to 7): its
+Delta plate grant's, else 1, the plain one everyone had */
+static int h2_match_access_level(void)
+{
+	int plate = delta_peer_game_local_plate(0, 2);
+
+	return plate >= 0 ? plate : 1;
+}
+
+/* whether a playlist is listed to this profile: Halo 2 hid a playlist
+above the player's access level unless it was always listed
+(settings_and_options_screens.cpp, c_playlist_saved_game_file_list::fill) */
+static boolean h2_match_listed(short index)
+{
+	int level = 0, required = 0;
+	boolean always = FALSE;
+
+	if (!guide_match_playlist_levels(index, &level, &required, &always))
+		return FALSE;
+	return h2_playlist_listed(required, always, h2_match_access_level()) != 0;
+}
+
 /* these files' set as players read it ("Xbox", "MCC") */
 static char const *h2_match_files_name(void)
 {
@@ -185,7 +214,8 @@ int h2_match_open(int quick)
 	h2_match.quick = quick != 0;
 	h2_match.said = -1;
 	/* (Quick Match: the playlist last searched, at once) */
-	if (quick && access == _guide_match_open && h2_match.last[0] && (index = h2_match_find(h2_match.last)) != NONE)
+	if (quick && access == _guide_match_open && h2_match.last[0] && (index = h2_match_find(h2_match.last)) != NONE &&
+		h2_match_listed(index))
 		h2_match_search(index, h2_match.last);
 	platform_log("h2 match: %s", quick ? "quick match" : "optimatch");
 	return 1;
@@ -266,6 +296,9 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 			char words[H2_MENU_WORDS];
 			size_t n;
 
+			/* (a playlist above this profile's access level: not listed) */
+			if (!h2_match_listed(k))
+				continue;
 			guide_match_playlist(k, name, sizeof(name), value, sizeof(value));
 			snprintf(words, sizeof(words), "%s", name);
 			for (n = 0; words[n]; n++)
@@ -311,9 +344,9 @@ int h2_match_choose(char const *id)
 	if (!strncmp(id, "mplaylist:", 10))
 	{
 		short index = (short)atoi(id + 10);
-		char name[48], value[48];
+		char name[48] = "", value[48] = "";
 
-		if (!guide_match_playlist(index, name, sizeof(name), value, sizeof(value)))
+		if (!h2_match_listed(index) || !guide_match_playlist(index, name, sizeof(name), value, sizeof(value)))
 		{
 			platform_log("h2 match: %s can't be searched (%s)", name, value);
 			return 0;

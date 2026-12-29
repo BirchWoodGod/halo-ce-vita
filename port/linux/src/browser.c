@@ -4529,6 +4529,9 @@ static const char *match_refusal(const char *reason, int status)
 		return "Party too big";
 	if (!strcmp(reason, "needs_maps"))
 		return "Missing maps";
+	/* (Halo 2's required level: a member's access level under it) */
+	if (!strcmp(reason, "level"))
+		return "A party member can't play this playlist.";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
 	/* (another title's playlist, or a party member in another game) */
