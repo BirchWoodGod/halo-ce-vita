@@ -82,6 +82,8 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
 #include "memory/data.h"
+#include "models/model_definitions.h"
+#include "objects/object_definitions.h"
 #include <stdio.h>
 
 #include <math.h>
@@ -2237,6 +2239,42 @@ boolean h3_chase_camera_cut(long unit_index)
 		sc_rule_of(unit->object.parent_object_index, unit->unit.parent_seat_index) != NULL;
 }
 
+/* the point the measured camera is placed from: Halo 3's object origin of the vehicle. The measured
+positions are relative to the original's origin, and the original's root node sits at its default place from it
+(a parked Warthog's hull at its 0.42 over the origin, measured). A made vehicle's origin is its stand-in's: its
+root node is put elsewhere from it (the Warthog's hull 0.32 lower and 0.13 further back), so the measured camera
+sat that much higher and nearer the vehicle's own model. The root's default place taken off the root's own place
+gives the original's origin in the made vehicle. HALO_H3_CAMERA_ORIGIN=0: the made vehicle's origin, as before */
+static void sc_camera_origin(long vehicle_index, real_point3d *origin)
+{
+	static int off = -1;
+	struct object_datum *vehicle = object_get(vehicle_index);
+	long model_index = object_definition_get(vehicle->definition_index)->object.model.index;
+	struct model const *model;
+
+	*origin = vehicle->object.position;
+	if (off < 0)
+		off = getenv("HALO_H3_CAMERA_ORIGIN") && !atoi(getenv("HALO_H3_CAMERA_ORIGIN"));
+	if (off || model_index == NONE)
+		return;
+	model = model_definition_get(model_index);
+	if (!model || model->nodes.count < 1)
+		return;
+	{
+		struct model_node const *root = TAG_BLOCK_GET_ELEMENT(&model->nodes, 0, struct model_node);
+		real_matrix4x3 const *node = object_get_node_matrix(vehicle_index, 0);
+		real_vector3d left;
+
+		cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+		origin->x = node->position.x - (vehicle->object.forward.i * root->default_translation.x + left.i * root->default_translation.y +
+			vehicle->object.up.i * root->default_translation.z);
+		origin->y = node->position.y - (vehicle->object.forward.j * root->default_translation.x + left.j * root->default_translation.y +
+			vehicle->object.up.j * root->default_translation.z);
+		origin->z = node->position.z - (vehicle->object.forward.k * root->default_translation.x + left.k * root->default_translation.y +
+			vehicle->object.up.k * root->default_translation.z);
+	}
+}
+
 /* (following_camera.c) the driver's camera of a Halo 3 vehicle, as
 measured; FALSE: the stock track */
 boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch, real yaw, real_point3d *position,
@@ -2245,6 +2283,7 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	struct sc_rule const *rule = sc_on() ? sc_rule_of(vehicle_index, seat_index) : NULL;
 	struct sc_track const *track;
 	struct object_datum *vehicle;
+	real_point3d origin;
 	real p, behind, above, d, c, speed;
 	real low, high;
 
@@ -2286,9 +2325,10 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	}
 	/* never behind an obstacle - pulled toward its pivot until the
 	line from the pivot is clear (inferred; the pivot's height,
-	half the level camera's over the origin, is inferred: not measured) */
+	half the level camera's over Halo 3's origin, is inferred: not measured) */
+	sc_camera_origin(vehicle_index, &origin);
 	{
-		real_point3d pivot = vehicle->object.position;
+		real_point3d pivot = origin;
 		real_vector3d line;
 		struct collision_result collision;
 		real length;
@@ -2339,7 +2379,7 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	casts from there back to the camera) */
 	d = behind > 0.0f ? behind / MAX(c, 0.2f) : 0.0f;
 	d = MAX(d, 0.6f);
-	*position = vehicle->object.position;
+	*position = origin;
 	offset->i = -behind + d * c;
 	offset->j = 0.0f;
 	offset->k = above + d * forward->k;
