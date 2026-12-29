@@ -721,6 +721,13 @@ static boolean ce_hud_xbox_button_icons(
 	if (ce_xbox_button_icons.read)
 		return ce_xbox_button_icons.ready;
 	ce_xbox_button_icons.read = TRUE;
+#ifdef HALO_CONSOLE_CE_NO_XBOX_BUTTON_ICONS
+	/* (a console with no memory to read ui.map whole and inflate it, 46 MB
+	for the Xbox's: halo_port_features.h) */
+	error(_error_silent, "Custom Edition maps: the Xbox's button icons are not read on this console; HUD messages "
+		"draw no controller buttons");
+	return FALSE;
+#endif
 	snprintf(path, sizeof(path), "%sui.map", cache_files_map_directory());
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)

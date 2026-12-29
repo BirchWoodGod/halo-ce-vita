@@ -168,8 +168,15 @@ void *tag_block_get_element_with_size(struct tag_block const *block, long index,
 /* port: where a Custom Edition map's tags are (ce_map_checks.h's
 CE_IMAGE_TAG_CACHE_BASE and _SIZE, which ce_map_checks.c checks these
 against), for the inline TAG_BLOCK_GET_ELEMENT */
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+/* (a console that moves the map's tags into the Xbox tag cache as it reads
+them: halo_port_features.h) */
+#define TAG_GROUPS_CE_TAG_CACHE_BASE 0x803A6000UL
+#define TAG_GROUPS_CE_TAG_CACHE_SIZE 0x01600000UL
+#else
 #define TAG_GROUPS_CE_TAG_CACHE_BASE 0x40440000UL
 #define TAG_GROUPS_CE_TAG_CACHE_SIZE 0x01700000UL
+#endif
 #endif
 
 #ifdef HALO_CONSOLE_INLINE_ACCESSORS

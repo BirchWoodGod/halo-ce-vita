@@ -43,6 +43,22 @@ HALO_CONSOLE_CE_MODEL_DATA_WINDOWS (with HALO_CUSTOM_EDITION): a Custom
 Edition map's model data (a Halo 2 map's is 14 MB) read through two small
 windows as its models are checked and made, not whole: a console's memory
 may have no room for it on top of the map (port/linux/game/ce_map_checks.h)
+HALO_CONSOLE_CE_MOVED_TAG_CACHE (with HALO_CONSOLE_CE_SHARED_TAG_CACHE): a
+console that cannot have memory where a Custom Edition map links its tags
+(the Vita) moves them into the Xbox tag cache as it reads them: the tag cache
+is the Xbox's, at its address and of its size, and the port's
+platform_ce_tags_read and platform_ce_bsp_read move the tags and each
+structure BSP (and say where each BSP goes) before anything reads them
+(port/linux/game/ce_map_checks.h)
+HALO_CE_MCC_MAPS (with HALO_CONSOLE_CE_MOVED_TAG_CACHE): an MCC Halo CE map
+(cache version 13) in Halo PC's maps folder is played as one of Halo PC's:
+its tags are linked elsewhere (the port moves them) and its BSPs' vertices
+are a block of the file of their own (port/linux/game/ce_bsp.c)
+HALO_CONSOLE_CE_NO_XBOX_BUTTON_ICONS (with HALO_CUSTOM_EDITION): the Xbox's
+button icons are not read from ui.map for a Custom Edition map's HUD
+messages (port/linux/game/ce_hud.c reads the file whole and inflates it,
+about 46 MB in all): a console whose heap halts when it is full leaves them
+out, and the messages draw no controller buttons
 HALO_CONSOLE_MAP_BROWSER: a console's own map browser (MAP BROWSER under
 ONLINE GAMES, and the keyboard's search launch), its screen the port's
 maps_screen_open

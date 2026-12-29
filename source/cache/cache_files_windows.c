@@ -493,6 +493,9 @@ compressed): it has a slot of its own, after theirs, which every read goes
 through as theirs do (cache_files.c loads its tags into its own tag cache,
 platform.h) */
 #include "halo_map_families.h"
+#ifdef HALO_CE_MCC_MAPS
+#include "content_map_header.h" /* port: the cache versions */
+#endif
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: port/linux/game/opensauce_maps.c */
 #ifdef HALO_CONSOLE_LOAD_TIMING
@@ -661,6 +664,13 @@ static boolean ce_map_open(
 	file_size = GetFileSize(file, NULL);
 	if (!ReadFile(file, &header, sizeof(header), &bytes_read, NULL))
 		bytes_read = 0;
+#ifdef HALO_CE_MCC_MAPS
+	/* (an MCC map among Halo PC's, cache version 13: read as Halo PC's from
+	here, its tags moved from where it links them and its BSPs' vertices
+	read from their own block as it loads: map_families.c, ce_bsp.c) */
+	if (bytes_read == sizeof(header) && family == _map_family_halo_pc && header.version == CONTENT_MAP_VERSION_MCC)
+		header.version = CONTENT_MAP_VERSION_HALO_PC;
+#endif
 	/* (a map built by Invader may give its length as 0, which Halo PC's
 	engine did not read: beavercreek_rev_beta's; the file's own then, which
 	every offset in it is checked against: ce_map_check) */

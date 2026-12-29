@@ -18,8 +18,10 @@ structure BSPs, and the reason a map is refused.
 
 enum
 {
+#ifndef HALO_CONSOLE_CE_MOVED_TAG_CACHE
 	/* (cache_files.c's: where a Custom Edition map's tags are) */
 	CE_IMAGE_TAG_CACHE_BASE = 0x40440000,
+#endif
 	CE_TAG_INSTANCE_SIZE = 0x20,
 	/* the most one allocation of the port's converted models and level takes
 	(ce_resources_allocate): a strip of a part's most triangles (ce_models.c),
@@ -34,7 +36,20 @@ loaded, OpenSauce's for a map read with its memory upgrades:
 map_kind_tag_cache_size, port/linux/game/opensauce_maps.c) */
 #include "map_kind.h"
 #include "content_map_header.h"
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+/* a console that cannot have the map's tags where the map links them (the
+Vita: no memory at an address of its choosing) moves them into the Xbox tag
+cache as it reads them, with their structure BSPs (the port's
+platform_ce_tags_read and platform_ce_bsp_read, called before anything here
+or in cache_files.c reads what was read): the tag cache is the Xbox's then,
+at its address and of its size (halo_port_features.h) */
+#define CE_IMAGE_TAG_CACHE_BASE 0x803A6000UL
+#define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01600000UL
+boolean platform_ce_tags_read(void *tags, unsigned long size);
+boolean platform_ce_bsp_read(void *bsp, unsigned long size, unsigned long base_address);
+#else
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL
+#endif
 #define CE_IMAGE_TAG_CACHE_SIZE (map_kind_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
 
 /* the room above the tag cache for the port's converted models and level

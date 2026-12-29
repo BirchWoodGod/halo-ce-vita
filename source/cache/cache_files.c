@@ -235,7 +235,16 @@ read as Custom Edition's are, their stock bitmaps' and sounds' data from
 Custom Edition's resource maps, port/linux/game/ce_resources.c). Which
 version is which family: port/linux/game/content_map_header.h */
 #define CACHE_FILE_VERSION_IS_PC(version) content_map_version_is_halo_pc((uint32_t)(version))
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+/* port: a console that moves the map's tags into the Xbox tag cache as it
+reads them (the port's platform_ce_tags_read and platform_ce_bsp_read:
+port/linux/game/ce_map_checks.h) */
+#define CE_TAG_CACHE_BASE 0x803A6000U
+boolean platform_ce_tags_read(void *tags, unsigned long size);
+boolean platform_ce_bsp_read(void *bsp, unsigned long size, unsigned long base_address);
+#else
 #define CE_TAG_CACHE_BASE CONTENT_MAP_TAG_BASE_HALO_PC
+#endif
 /* port: Custom Edition's, or OpenSauce's larger one for a map read with its
 memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
@@ -249,7 +258,11 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
 #include "shadowrun_content.h" /* port: port/linux/game/shadowrun_content.c */
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+#define CE_TAG_CACHE_STOCK_SIZE 0x01600000UL
+#else
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
+#endif
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
 (port/linux/game/ce_map_checks.c) */
@@ -2456,7 +2469,14 @@ long scenario_tags_load(
 			checked again when it is next opened */
 			if (read_complete != TRUE || ce_header->signature != CACHE_FILE_TAG_HEADER_SIGNATURE ||
 				!ce_map_loaded_tags_unchanged(tag_cache_base_address,
-					(unsigned long)cache_file_globals.header.tag_data_size))
+					(unsigned long)cache_file_globals.header.tag_data_size)
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+				/* port: (and moved to the tag cache from where the map links
+				them, as they were when they were checked) */
+				|| !platform_ce_tags_read(tag_cache_base_address,
+					(unsigned long)cache_file_globals.header.tag_data_size)
+#endif
+				)
 			{
 				error(_error_silent, "Custom Edition map %s: %s: the map is not loaded", scenario_name,
 					read_complete != TRUE ? "its tags could not be read" :
@@ -3173,6 +3193,51 @@ boolean scenario_structure_bsp_load(
 				(unsigned long)reference->structure_bsp.index);
 			return FALSE;
 		}
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+		/* port: (and moved to where it was read from where the map links it,
+		as it was when it was checked) */
+		if (map_kind_is(MAP_KIND_HALO_PC) && read_complete == TRUE &&
+			!platform_ce_bsp_read(xbox_pointer(reference->base_address), (unsigned long)reference->file_size,
+				(unsigned long)reference->base_address))
+		{
+			error(_error_silent, "Custom Edition map: structure BSP %08lx could not be moved; it is not loaded",
+				(unsigned long)reference->structure_bsp.index);
+			return FALSE;
+		}
+#endif
+#ifdef HALO_CE_MCC_MAPS
+		/* port: an MCC map's vertices, a block of the file of their own
+		(port/linux/game/ce_bsp.c), read for ce_bsp_loaded below */
+		if (map_kind_is(MAP_KIND_HALO_PC) && read_complete == TRUE)
+		{
+			extern boolean ce_bsp_vertex_block_begin(void *header, unsigned long *offset, unsigned long *size,
+				void **block);
+			extern void ce_bsp_vertex_block_end(void);
+			unsigned long vertices_offset, vertices_size;
+			void *vertices;
+			boolean vertices_read = TRUE;
+
+			if (!ce_bsp_vertex_block_begin(xbox_pointer(reference->base_address), &vertices_offset, &vertices_size,
+				&vertices))
+			{
+				vertices_read = FALSE;
+			}
+			else if (vertices)
+			{
+				cache_file_read(NONE, (long)vertices_offset, (long)vertices_size, vertices, &vertices_read, TRUE);
+				while (!vertices_read)
+					SwitchToThread();
+				CACHE_FILE_READ_SEEN();
+			}
+			if (vertices_read != TRUE)
+			{
+				ce_bsp_vertex_block_end();
+				error(_error_silent, "Custom Edition map: structure BSP %08lx's vertices could not be read; it is not "
+					"loaded", (unsigned long)reference->structure_bsp.index);
+				return FALSE;
+			}
+		}
+#endif
 #endif
 		/* port: a bsp that did not all read, or whose header's pointers
 		leave what was read, is not loaded */

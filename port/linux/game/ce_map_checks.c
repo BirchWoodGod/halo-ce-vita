@@ -677,7 +677,12 @@ static boolean ce_bsps_check(
 			*end_free = reference.base_address;
 		bsp.base = reference.base_address;
 		bsp.size = reference.file_size;
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+		/* (checked where it loads, in the tag cache, where the port moves it) */
+		bsp.data = xbox_pointer(reference.base_address);
+#else
 		bsp.data = malloc(reference.file_size);
+#endif
 		if (!bsp.data)
 		{
 			ce_refusal_explain_memory();
@@ -692,10 +697,35 @@ static boolean ce_bsps_check(
 				ce_checking_digests.crc32_bsps_models = ce_map_crc32_add(ce_checking_digests.crc32_bsps_models,
 					bsp.data, reference.file_size);
 			}
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+			valid = platform_ce_bsp_read(bsp.data, reference.file_size, reference.base_address);
+#endif
+#ifdef HALO_CE_MCC_MAPS
+			/* (an MCC map's vertices, a block of the file of their own
+			that its header gives the size and place of: ce_bsp.c) */
+			if (valid)
+			{
+				unsigned long words[3];
+
+				memcpy(words, bsp.data, sizeof(words));
+				if (words[1] && !ce_range_within(words[2], words[1], file_size))
+				{
+					ce_refuse("structure BSP %ld's vertices (%lu bytes at %lu) are not in the file", index, words[1],
+						words[2]);
+					valid = FALSE;
+				}
+			}
+#endif
+#if defined(HALO_CONSOLE_CE_MOVED_TAG_CACHE) || defined(HALO_CE_MCC_MAPS)
+			valid = valid && ce_bsp_check(&bsp, &bytes);
+#else
 			valid = ce_bsp_check(&bsp, &bytes);
+#endif
 		}
+#ifndef HALO_CONSOLE_CE_MOVED_TAG_CACHE
 		if (bsp.data)
 			free(bsp.data);
+#endif
 		if (!valid)
 			return ce_refuse("structure BSP %ld could not be read", index);
 		if (bytes > *bsp_bytes)
@@ -747,7 +777,11 @@ static boolean ce_map_check_tags(
 	first 22 MB, the Xbox tag cache's pages: port/xbox's xbox_ce_files.c) */
 	if (platform_ce_alias)
 	{
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+		image.data = xbox_pointer(CE_IMAGE_TAG_CACHE_BASE);
+#else
 		image.data = (byte *)CE_IMAGE_TAG_CACHE_BASE;
+#endif
 		memset(image.data, 0xcd, CE_ALIAS_CACHE_SIZE);
 	}
 	else
@@ -771,6 +805,15 @@ static boolean ce_map_check_tags(
 		ce_digest(image.data, tag_data_size, ce_checking_digests.tags);
 		ce_checking_digests.crc32_tags = ce_map_crc32_add(0, image.data, tag_data_size);
 	}
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+	/* (moved to the tag cache from where the map links them, once they are
+	hashed: a console that moves them checks them in the tag cache itself) */
+	if (!platform_ce_alias || !platform_ce_tags_read(image.data, tag_data_size))
+	{
+		ce_refuse("its tags could not be moved to the tag cache");
+		goto done;
+	}
+#endif
 	memcpy(&header, image.data, sizeof(header));
 	if (header.signature != CE_TAG_HEADER_SIGNATURE)
 	{
