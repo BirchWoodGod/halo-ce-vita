@@ -142,6 +142,21 @@ def main():
         label = args.against
     else:
         against_ref = args.against or FETCHED
+        # (a tag or branch of Chupathingy not in this repository yet - the 0.9.3b tag on its day -: fetched first)
+        known = subprocess.run(["git", "-C", args.engine, "rev-parse", "--verify", "--quiet", f"{against_ref}^{{commit}}"],
+                               capture_output=True, text=True)
+        if known.returncode and args.against:
+            local = f"refs/remotes/vita-sync-check/{args.against.replace('/', '-')}"
+            for remote_ref in (f"refs/tags/{args.against}", f"refs/heads/{args.against}", args.against):
+                got = subprocess.run(["git", "-C", args.engine, "fetch", "--quiet", "--no-tags", MAIN_URL,
+                                      f"+{remote_ref}:{local}"], capture_output=True, text=True)
+                if got.returncode == 0:
+                    print(f"fetched {remote_ref} from Chupathingy as {local}")
+                    against_ref = local
+                    break
+            else:
+                print(f"{args.against}: not in this repository and not fetched from {MAIN_URL}")
+                return 2
         against = Tree(args.engine, against_ref)
         label = against_ref
         count = subprocess.run(["git", "-C", args.engine, "rev-list", "--count", f"HEAD..{against_ref}"],
@@ -158,6 +173,8 @@ def main():
         print("not found in the engine: " + ", ".join(missing))
         return 2
     print(f"(b) {'MATCH' if not differ else 'MISMATCH'}: the made files' numbers, the engine against {label}")
+    for name, here, there in differ:
+        print(f"    MISMATCH {name}: the engine {here}, {label} {there}")
     return 1 if differ else 0
 
 
