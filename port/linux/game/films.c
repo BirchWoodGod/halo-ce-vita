@@ -30,8 +30,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "film_rules.h"
 #include "game/game.h"
+#include "game/game_modes.h"
 #include "game/players.h"
+#include "interface/ui_widget.h"
 #include "main/main.h"
+#include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "host_rules.h"
