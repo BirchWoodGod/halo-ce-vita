@@ -329,6 +329,14 @@ CE_MAPS_FEATURES = [
     "-DHALO_CONSOLE_CE_BITMAPS",
     "-DHALO_CONSOLE_CE_SHARED_TAG_CACHE",
     "-DHALO_CONSOLE_CE_MODEL_DATA_WINDOWS",
+    # (and the Vita's own: the map's tags moved into the Xbox tag cache as
+    # they are read, game/vita_ce_tags.c, and MCC's Halo CE maps read among
+    # Halo PC's)
+    "-DHALO_CONSOLE_CE_MOVED_TAG_CACHE",
+    "-DHALO_CE_MCC_MAPS",
+    # (the Xbox's button icons for such a map's HUD messages would be read
+    # from ui.map whole and inflated, 46 MB: left out)
+    "-DHALO_CONSOLE_CE_NO_XBOX_BUTTON_ICONS",
 ]
 
 # the game list and the Delta Guide (the desktop's game browser, its Online
@@ -1006,7 +1014,7 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         add(overrides_dir / name, "vita_cc", game_cflags)
     for source in sorted((port_dir / "game").glob("*.c")):
         # (the Custom Edition map loader's hooks: with --vita-ce-maps only)
-        if source.name == "vita_ce_maps.c" and not ce_maps:
+        if source.name in ("vita_ce_maps.c", "vita_ce_tags.c", "vita_ce_bitmaps.c") and not ce_maps:
             continue
         add(source, "vita_cc", f"{game_cflags} -I{_quote(game / CONSOLE_LINK)}" +
             (f" -iquote {_quote(game / LINUX_GAME / 'halo2')}" if halo2 else ""))
