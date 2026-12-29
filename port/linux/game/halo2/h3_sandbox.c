@@ -807,7 +807,7 @@ static struct made_bind_layout const sandbox_bind_h3p = MADE_BIND_LAYOUT(sandbox
 typedef __typeof__(h3fx) sandbox_bind_h3fx_type;
 static struct made_bind_field const sandbox_bind_h3fx_fields[] = {
 	MADE_BIND_FIELD(sandbox_bind_h3fx_type, cache, MADE_BIND_POINTER),
-	MADE_BIND_RUN(sandbox_bind_h3fx_type, x360, lenses_made),
+	MADE_BIND_RUN(sandbox_bind_h3fx_type, x360, level_materials),
 	MADE_BIND_FIELD(sandbox_bind_h3fx_type, build, MADE_BIND_POINTER),
 	MADE_BIND_FIELD(sandbox_bind_h3fx_type, native, MADE_BIND_POINTER),
 };
@@ -816,7 +816,7 @@ static struct made_bind_layout const sandbox_bind_h3fx = MADE_BIND_LAYOUT(sandbo
 typedef __typeof__(h3w_dt) sandbox_bind_h3w_dt_type;
 static struct made_bind_field const sandbox_bind_h3w_dt_fields[] = {
 	MADE_BIND_FIELD(sandbox_bind_h3w_dt_type, cache, MADE_BIND_POINTER),
-	MADE_BIND_RUN(sandbox_bind_h3w_dt_type, read, slot_unlisted),
+	MADE_BIND_RUN(sandbox_bind_h3w_dt_type, map, slot_unlisted),
 };
 static struct made_bind_layout const sandbox_bind_h3w_dt = MADE_BIND_LAYOUT(sandbox_bind_h3w_dt_type, sandbox_bind_h3w_dt_fields);
 
