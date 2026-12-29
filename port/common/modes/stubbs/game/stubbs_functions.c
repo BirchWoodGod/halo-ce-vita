@@ -29,6 +29,7 @@ and return none, 0 or false.
 #include "scenario/scenario_definitions.h"
 #include "units/unit_definitions.h"
 #include "game/players.h"
+#include "interface/hud.h"
 #include "units/units.h"
 #include "saved games/game_state.h"
 #include "structures/structure_bsp_definitions.h"
@@ -1399,6 +1400,90 @@ static boolean stubbs_function_respawn(
 	return FALSE;
 }
 
+/* ---------- help text for one player
+
+(show_hud_help_text_for_player <boolean> <unit>) shows or hides the HUD's
+help text for the player who drives the unit (a40 and b30, for each of two
+players). As the retail game does (its show_hud_help_text_for_player and
+show_hud_help_text): the HUD's scripted globals keep a bit for each local
+player after Halo's "show the help text" switch, in the two bytes Halo
+leaves unused there (so the game state is laid out as before). Showing for
+a player sets his bit and the switch; hiding clears the bit and, with no
+bit left, the switch. Halo's own show_hud_help_text sets or clears all four
+with the switch (hud.c). A player is drawn the text only with his bit set
+(hud_messaging.c). */
+
+static unsigned short stubbs_help_text_players(void)
+{
+	unsigned short players;
+
+	memcpy(&players, hud_scripted_globals->pad, sizeof(players));
+	return players;
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
+boolean stubbs_functions_help_text_hidden_from(
+	short local_player_index)
+{
+	unsigned short players = stubbs_help_text_players();
+
+	/* (no bit at all with the switch on is a game that began with the text
+	shown, or one saved before the bits were kept: everyone's) */
+	return players && local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS &&
+		!(players & (1u << local_player_index));
+}
+
+void stubbs_functions_help_text_shown_to_all(
+	boolean show)
+{
+	unsigned short players = show ? (1u << MAXIMUM_LOCAL_PLAYERS) - 1 : 0;
+
+	memcpy(hud_scripted_globals->pad, &players, sizeof(players));
+}
+#endif
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_help_text(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	long player_index;
+
+	if (_stricmp(name, "show_hud_help_text_for_player"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	player_index = arguments[1] != NONE ? player_index_from_unit_index(arguments[1]) : NONE;
+	if (player_index != NONE)
+	{
+		short local_player_index = ((struct player_datum *)datum_get(player_data, player_index))->local_player_index;
+
+		if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		{
+			unsigned short players = stubbs_help_text_players();
+
+			if ((boolean)arguments[0])
+			{
+				players |= 1u << local_player_index;
+				hud_scripted_globals->show_hud_help_text = TRUE;
+			}
+			else
+			{
+				players &= ~(1u << local_player_index);
+				if (!players)
+					hud_scripted_globals->show_hud_help_text = FALSE;
+			}
+			memcpy(hud_scripted_globals->pad, &players, sizeof(players));
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1629,6 +1714,8 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_respawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_help_text(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{

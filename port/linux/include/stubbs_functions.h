@@ -73,6 +73,11 @@ void stubbs_functions_breakable_surfaces_reset(void);
 /* (players.c's players_respawn_coop: the scripts have co-op respawns off,
 player_enable_respawn) */
 boolean stubbs_functions_respawn_disabled(void);
+/* (hud_messaging.c: the scripts show the help text to other players only,
+show_hud_help_text_for_player) */
+boolean stubbs_functions_help_text_hidden_from(short local_player_index);
+/* (hud.c: Halo's show_hud_help_text, for every player) */
+void stubbs_functions_help_text_shown_to_all(boolean show);
 #else
 /* (a console leaves Stubbs mode out, HALO_CONSOLE_NO_STUBBS in
 halo_console_features.h: empty ones here) */
@@ -88,6 +93,8 @@ static __inline boolean stubbs_functions_object_cannot(long object_index, short 
 static __inline void stubbs_functions_breakable_surface_broken(long material_type) { (void)material_type; }
 static __inline void stubbs_functions_breakable_surfaces_reset(void) { }
 static __inline boolean stubbs_functions_respawn_disabled(void) { return FALSE; }
+static __inline boolean stubbs_functions_help_text_hidden_from(short local_player_index) { (void)local_player_index; return FALSE; }
+static __inline void stubbs_functions_help_text_shown_to_all(boolean show) { (void)show; }
 static __inline boolean stubbs_functions_name_placed_on_demand(short object_name_index) { (void)object_name_index; return FALSE; }
 static __inline void stubbs_functions_activation_pvs(unsigned long *pvs) { (void)pvs; }
 static __inline void stubbs_functions_activation_initialize(void) { }
