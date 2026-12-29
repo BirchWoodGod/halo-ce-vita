@@ -221,7 +221,8 @@ def tool(work, minder=False):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "harness.c").write_text(HARNESS)
     # (the game's header the maker includes for its types, of which it uses none)
-    (folder / "cseries.h").write_text("/* (the test's: the maker uses nothing of the game's) */\n")
+    (folder / "cseries.h").write_text("/* (the test's: the maker uses nothing of the game's but the type the sound pack's\n"
+                                      "header declares its functions with) */\ntypedef unsigned char boolean;\n")
     binary = folder / ("makertool.exe" if WINDOWS_HOST else "makertool")
     common = [HALO2 / "h3_vita_maps.c", HALO2 / "vita_maps_send.c", HALO2 / "made_delta.c",
               *[ZLIB / name for name in ZLIB_SOURCES]]
@@ -303,7 +304,8 @@ def test_levels_are_made_and_told_line_by_line(binary, tmp_path):
         assert b"\ntitle " + title + b"\n" in manifest and b"\nsource_size 12345\n" in manifest
         assert b"\nsource_check 0badf00d\n" in manifest and b"\nformat 7\n" in manifest
         log = (folder / "make.log").read_bytes()
-        assert b"\r" not in log and b"vita make progress: 100\n" in log and log.endswith(b"stand-in copy done\n")
+        # (a Halo 3 level's log goes on with the sound pack's load, which the stand-in copy does not make)
+        assert b"\r" not in log and b"vita make progress: 100\n" in log and b"stand-in copy done\n" in log
     manifest = (halo3 / "manifest.txt").read_text()
     assert "files h3pixels h3level h3bind\n" in manifest and "pack_size 200000\n" in manifest
     assert "image_size 150000\n" in manifest and "bind_size 4000\n" in manifest
