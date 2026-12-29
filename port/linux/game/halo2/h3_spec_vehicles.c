@@ -2217,14 +2217,15 @@ static void sc_camera_origin(long vehicle_index, real_point3d *origin)
 {
 	static int off = -1;
 	struct object_datum *vehicle = object_get(vehicle_index);
+	long model_index = object_definition_get(vehicle->definition_index)->object.model.index;
 	struct model const *model;
 
 	*origin = vehicle->object.position;
 	if (off < 0)
 		off = getenv("HALO_H3_CAMERA_ORIGIN") && !atoi(getenv("HALO_H3_CAMERA_ORIGIN"));
-	if (off || object_definition_get(vehicle->definition_index)->object.model.index == NONE)
+	if (off || model_index == NONE)
 		return;
-	model = model_definition_get(object_definition_get(vehicle->definition_index)->object.model.index);
+	model = model_definition_get(model_index);
 	if (!model || model->nodes.count < 1)
 		return;
 	{
@@ -2292,7 +2293,7 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	}
 	/* never behind an obstacle - pulled toward its pivot until the
 	line from the pivot is clear (inferred; the pivot's height,
-	half the level camera's over the origin, is inferred: not measured) */
+	half the level camera's over Halo 3's origin, is inferred: not measured) */
 	sc_camera_origin(vehicle_index, &origin);
 	{
 		real_point3d pivot = origin;
