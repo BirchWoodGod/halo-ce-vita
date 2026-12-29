@@ -16,7 +16,7 @@ import test_determinism as determinism
 
 def checkpoint_info(path, campaign):
     if path.stat().st_size != 20 * 1024 * 1024:
-        raise ValueError("expected a 20 MiB Xbox savegame.bin")
+        raise ValueError("expected the Xbox Halo 1 build's savegame.bin (20 MiB); a Halo 2 mode or other build's save won't do")
     data = bytearray(path.read_bytes())
     name = data[4:260].split(b"\0")[0].decode("ascii").lower()
     players, difficulty, map_crc = struct.unpack_from("<hhI", data, 0x124)

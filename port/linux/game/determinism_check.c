@@ -148,8 +148,9 @@ static struct
 	struct determinism_action next_actions[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 } determinism_globals;
 
-static void determinism_finish(
-	char const *reason)
+static void determinism_end(
+	char const *reason,
+	int status)
 {
 	if (determinism_globals.inputs)
 		fclose(determinism_globals.inputs);
@@ -162,7 +163,22 @@ static void determinism_finish(
 	determinism_globals.positions = NULL;
 	determinism_globals.finished = TRUE;
 	platform_log("determinism: %s after %ld ticks", reason, determinism_globals.ticks_done);
-	exit(EXIT_SUCCESS);
+	exit(status);
+}
+
+/* the run ends as planned: the recording or replay's end, a revert or reload */
+static void determinism_finish(
+	char const *reason)
+{
+	determinism_end(reason, EXIT_SUCCESS);
+}
+
+/* the run couldn't start as asked (a campaign checkpoint that isn't one, or
+wasn't loaded): a non-zero exit, so a tool sees it without reading the log */
+static void determinism_fail(
+	char const *reason)
+{
+	determinism_end(reason, EXIT_FAILURE);
 }
 
 static boolean determinism_read_next(
@@ -314,7 +330,11 @@ void determinism_campaign_update(
 	if (!game_state_read_persistent_storage_header(&header, sizeof(header)) ||
 		!header.checksum || !memchr(header.map_name, 0, sizeof(header.map_name)) ||
 		header.player_count != 1 || header.difficulty < 0 || header.difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
-		determinism_finish("invalid campaign checkpoint");
+	{
+		/* (it exits: main_set_map_name never sees a name with no end) */
+		determinism_fail("invalid campaign checkpoint");
+		return;
+	}
 	game_connection_set(_game_connection_local);
 	main_set_difficulty(header.difficulty);
 	main_set_map_name(header.map_name);
@@ -326,8 +346,10 @@ void determinism_campaign_loaded(
 {
 	if (!determinism_campaign_active())
 		return;
-	if (!loaded || determinism_globals.started)
-		determinism_finish("checkpoint rejected or reloaded");
+	if (!loaded)
+		determinism_fail("checkpoint rejected");
+	if (determinism_globals.started)
+		determinism_finish("checkpoint reloaded");
 	determinism_globals.checkpoint_loaded = TRUE;
 	platform_log("determinism: campaign checkpoint loaded");
 }
@@ -402,7 +424,7 @@ boolean determinism_check_actions(
 	if (determinism_campaign_active())
 	{
 		if (!determinism_globals.checkpoint_loaded)
-			determinism_finish("checkpoint not loaded");
+			determinism_fail("checkpoint not loaded");
 		if (determinism_globals.started && tick != determinism_globals.last_tick + 1)
 			determinism_finish("campaign tick discontinuity");
 		determinism_globals.last_tick = tick;

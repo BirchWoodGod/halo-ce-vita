@@ -19,7 +19,10 @@ recording. Add `--ticks 900` for at most 30 seconds of simulation. Use a new
 directory each time. Keep its original `savegame.bin` and `inputs.bin`
 together. The bundle also has per-tick hashes, player positions and metadata.
 Each launch gets its own data, configuration and save folders under `--work`.
-The original save and existing bundles are left alone.
+The original save and existing bundles are left alone. Checkpoints the game
+writes during a recording go to the staged copy in the run's own save
+folder, so the bundle's `savegame.bin` stays the one the segment started
+from.
 
 ## Replay
 
