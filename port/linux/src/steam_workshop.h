@@ -111,6 +111,9 @@ int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long 
 /* a Halo 2 level's map in that item: the .map file stem names, three folders deep, any case; with cut (a name
 cut short) the one map it starts when none has it whole. 1 and its host path, 0 none, -1 more than one */
 int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
+/* the Workshop content folders (<library>/steamapps/workshop/content/976730) of the libraries the catalog scans,
+host paths, at most maximum: how many (Halo 2's and Halo 3's map pickers, workshop_map_list.c) */
+int steam_workshop_content_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE], int maximum);
 /* how many of the item's files, four folders deep, have names that end with `ending` (any case): a Halo 3
 item's FMOD banks (".fsb") or a changed "halo3.dll"; 0 if none or the item isn't installed */
 int steam_workshop_item_files(const char *item_id, const char *ending);
@@ -147,6 +150,7 @@ the shared code calls do nothing, their arguments unevaluated */
 #define steam_workshop_item_folder(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
 #define steam_workshop_item_map(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), 0)
 #define steam_workshop_item_files(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define steam_workshop_content_folders(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
 #endif
 
 #endif

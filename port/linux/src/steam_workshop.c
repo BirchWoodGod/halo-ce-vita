@@ -898,6 +898,30 @@ int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long 
 	return 1;
 }
 
+/* port: the Workshop content folders of the libraries the catalog scans (the game's own only with STEAM'S MCC
+MAPS off), for Halo 2's and Halo 3's map pickers (workshop_map_list.c): how many were written */
+int steam_workshop_content_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE], int maximum)
+{
+	char (*paths)[STEAM_WORKSHOP_PATH_SIZE];
+	int count, index, written = 0, enabled = discovery_enabled();
+
+	if (!enabled || maximum <= 0)
+		return 0;
+	paths = malloc(sizeof(*paths) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	if (!paths)
+		return 0;
+	count = libraries(paths, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	for (index = 0; index < count && written < maximum; index++)
+	{
+		if (enabled == 2 && strcmp(paths[index], own_library))
+			continue;
+		if (join(folders[written], STEAM_WORKSHOP_PATH_SIZE, paths[index], CONTENT_FOLDER) && is_directory(folders[written]))
+			written++;
+	}
+	free(paths);
+	return written;
+}
+
 /* (steam_workshop_item_map) a folder's .map files, depth folders below too: those `stem` names - the same, any
 case, or with cut its start - counted, the first's host path kept; shared files are no level's */
 static int item_maps_named(const char *folder, int depth, const char *stem, int cut, char *found, unsigned long size)

@@ -111,4 +111,20 @@ the metadata digest (above). Kept for the path while the file's size and
 its first and last 64 KB stay the same. 0 if the file can't be read */
 int mcc_custom_map_digest(char const *path, struct mcc_custom_map const *map, unsigned char digest[32]);
 
+/* (workshop_map_list.c) a package-relative path (/ or \ between plain
+names, never absolute or "..") found in package, each part in any case: its
+host path into out (size); 0 if it isn't there */
+int mcc_custom_map_package_path(char const *package, char const *relative, char *out, unsigned long size);
+
+/* a JSON file's text (NUL ended, a byte order mark left out) and its length;
+NULL if it can't be read or is over MCC_CUSTOM_MAP_MAXIMUM_JSON. Freed with
+mcc_custom_map_free_text */
+char *mcc_custom_map_read_text(char const *path, int *length);
+void mcc_custom_map_free_text(char *text);
+
+/* a localized text of the JSON's root (member: Title, Description) in the
+player's language, else Neutral, into out (size); 0 if neither is there */
+int mcc_custom_map_localized(char const *text, int length, char const *member, char const *language, char *out,
+	unsigned long size);
+
 #endif

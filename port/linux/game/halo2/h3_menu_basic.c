@@ -79,6 +79,7 @@ interface font.
 #if defined(HALO_GAME_BROWSER)
 #include "../../src/browser.h"
 #include "titles.h"
+#include "workshop_map_list.h"
 #endif
 
 #ifndef _WIN32
@@ -192,7 +193,8 @@ enum
 	_basic_lobby_start,
 	NUMBER_OF_BASIC_LOBBY_ROWS,
 
-	BASIC_MAXIMUM_MAPS = 64,
+	/* (the stock maps and map packs', then the Workshop's: workshop_map_list.h) */
+	BASIC_MAXIMUM_MAPS = 64 + WORKSHOP_MAP_LIST_MOST,
 	BASIC_LISTED_GAMES = 9,
 	BASIC_ONLINE_GAMES = 32,
 	BASIC_ROWS_SHOWN = 12,
@@ -303,7 +305,12 @@ struct basic_map
 	char file[32];
 	char title[100];         /* UTF-8, at most 32 characters of the file's */
 	char description[400];   /* UTF-8, at most 128 */
+	/* (port) an MCC Workshop map's: its row in basic_workshop, + 1 (0: none) */
+	short workshop;
 };
+
+/* (port) the installed Workshop maps the game can play, listed after the others (maps_read) */
+static struct workshop_map_entry basic_workshop[WORKSHOP_MAP_LIST_MOST];
 
 static struct
 {
@@ -567,6 +574,43 @@ static boolean maps_folder_has(char const *name)
 #endif
 }
 
+/* a UTF-8 text into out, cut at a whole character */
+static void utf8_copy(char *out, size_t size, char const *text)
+{
+	size_t length = strlen(text);
+
+	if (length >= size)
+	{
+		length = size - 1;
+		while (length > 0 && ((unsigned char)text[length] & 0xC0) == 0x80)
+			length--;
+	}
+	memcpy(out, text, length);
+	out[length] = 0;
+}
+
+/* (port) the Workshop's maps after the others, in their list's order (halo2_mode_workshop_maps: the ones the game
+can't play and their authors' opted out left out) */
+static void workshop_maps_add(void)
+{
+	int count = halo2_mode_workshop_maps(3, basic_workshop, WORKSHOP_MAP_LIST_MOST), k;
+
+	for (k = 0; k < count && basic.map_count < BASIC_MAXIMUM_MAPS; k++)
+	{
+		struct basic_map *map = &basic.maps[basic.map_count];
+		struct workshop_map_entry const *entry = &basic_workshop[k];
+
+		if (strlen(entry->level) >= sizeof(map->file))
+			continue;
+		memset(map, 0, sizeof(*map));
+		snprintf(map->file, sizeof(map->file), "%s", entry->level);
+		utf8_copy(map->title, sizeof(map->title), entry->name[0] ? entry->name : entry->stem);
+		utf8_copy(map->description, sizeof(map->description), entry->description);
+		map->workshop = (short)(k + 1);
+		basic.map_count++;
+	}
+}
+
 static void maps_read(void)
 {
 	boolean named_by_files = FALSE;
@@ -590,6 +634,7 @@ static void maps_read(void)
 	else
 		maps_list(H3_MAPS_FOLDER, ".map", custom_map_found);
 	qsort(basic.maps, (size_t)basic.map_count, sizeof(basic.maps[0]), map_compare);
+	workshop_maps_add();
 	/* (the lobby's first map: Valhalla where it is there, as a new lobby's on the Xbox 360 is its own first) */
 	basic.map = 0;
 	for (k = 0; k < basic.map_count; k++)
@@ -689,6 +734,7 @@ above) and its picture the one Halo 3's loading screen and pause show, maps\imag
 
 #if defined(HALO_GAME_BROWSER)
 unsigned char *posix_ui_image_decode(const unsigned char *data, int size, int *width, int *height);
+unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height);
 void posix_ui_image_free(unsigned char *pixels);
 char const *h3_maps_directory_of(char const *name);
 #endif
@@ -730,7 +776,13 @@ unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int
 		memset(&picture, 0, sizeof(picture));
 		snprintf(picture.file, sizeof(picture.file), "%s", file);
 		snprintf(path, sizeof(path), "%simages\\m_%s.blf", h3_maps_directory_of(file), file);
-		if ((in = fopen(path, "rb")) != NULL)
+		/* (port: a Workshop map's, its item's own picture) */
+		if (basic.maps[map_of_file(file)].workshop)
+		{
+			picture.pixels = workshop_map_list_picture(&basic_workshop[basic.maps[map_of_file(file)].workshop - 1], 1024,
+				posix_ui_image_decode_up_to, &picture.width, &picture.height);
+		}
+		else if ((in = fopen(path, "rb")) != NULL)
 		{
 			if (fread(header, 1, sizeof(header), in) == sizeof(header) && !memcmp(header + 0x30, "mapi", 4) &&
 				(size = ((unsigned long)header[0x40] << 24) | ((unsigned long)header[0x41] << 16) |
@@ -2105,9 +2157,10 @@ static void list_draw(float x, float y, float width, short count, short focus, v
 
 static void map_row(short k, char *text, long size, char *value, long value_size)
 {
-	(void)value;
-	(void)value_size;
 	snprintf(text, (size_t)size, "%s", basic.maps[k].title);
+	/* (port: a Workshop map's mark) */
+	if (basic.maps[k].workshop)
+		snprintf(value, (size_t)value_size, "WORKSHOP");
 }
 
 static void online_row(short k, char *text, long size, char *value, long value_size)
