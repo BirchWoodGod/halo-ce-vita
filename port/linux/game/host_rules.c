@@ -175,7 +175,16 @@ int host_rules_joins_locked_now(void)
 
 boolean host_rules_delta_only(void)
 {
-	return config_boolean("network.delta_only") ? TRUE : FALSE;
+#if defined(HALO_SERVER) && defined(HALO_GAME_BROWSER)
+	/* (a dedicated server's delta_only: server_delta_only.c drops the
+	Legacy machines; this only says so) */
+	extern boolean server_delta_only(void);
+
+	return server_delta_only();
+#else
+	/* (a player's host takes everyone) */
+	return FALSE;
+#endif
 }
 
 int host_rules_delta_only_now(void)

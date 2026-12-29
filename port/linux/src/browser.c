@@ -3023,8 +3023,10 @@ static void host_fields(char *form, int size, const struct hosted_game *game)
 	/* (joins locked: sv_lock, a moderator's LOCK; the list shows it) */
 	if (host_rules_joins_locked_now())
 		form_add(form, size, "locked", "1");
-	/* (Delta machines only: network.delta_only; the list labels it) */
-	if (host_rules_delta_only_now())
+	/* (Delta machines only: a dedicated server's delta_only, which drops
+	Legacy machines; the list labels the game. Never when hosted with the
+	legacy protocol alone, where delta_only lets everyone in) */
+	if (host_rules_delta_only_now() && game->has_delta && game->delta.delta)
 		form_add(form, size, "delta_only", "1");
 	if (!game->has_delta || !game->delta.delta)
 		return;

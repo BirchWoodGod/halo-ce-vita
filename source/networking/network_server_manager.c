@@ -957,8 +957,6 @@ boolean network_distributed_banned(unsigned long address, char const *hardware_i
 #ifdef HALO_GAME_BROWSER
 /* (port/linux/game/host_rules.c's: whether the host takes no new machines now) */
 boolean host_rules_joins_locked(void);
-boolean host_rules_delta_only(void);
-boolean network_game_server_join_request_marked(void);
 /* (port/linux/src/p2p.c's: whether the game hosted has a password) */
 int p2p_hosting_has_password(void);
 #endif
@@ -3049,18 +3047,6 @@ boolean network_game_server_accept_client_machine_into_game(
 			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && host_rules_joins_locked())
 		{
 			network_event("refusing a machine @ %s: joins are locked (sv_lock)", transport_address_to_string(&address));
-			network_game_server_refusal_code = _rejection_code_game_is_closed;
-			return FALSE;
-		}
-		/* (and, with network.delta_only, none without the join mark: a
-		machine that won't speak Delta. Refused as a closed game, which a
-		Legacy player's game already shows; docs/delta/peer.md, Host rules) */
-		if (!network_game_server_client_machine_is_local(server, machine) &&
-			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && host_rules_delta_only() &&
-			!network_game_server_join_request_marked())
-		{
-			network_event("refusing a machine @ %s: the game takes Delta machines only (network.delta_only)",
-				transport_address_to_string(&address));
 			network_game_server_refusal_code = _rejection_code_game_is_closed;
 			return FALSE;
 		}
