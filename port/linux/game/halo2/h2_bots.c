@@ -61,7 +61,7 @@ were written for Halo CE's levels; on these:
   game gives it to no player holding a trigger. A bot stopped short of a
   loose ball as of any goal, and in a fight it only strafed and fired, so
   bots stood or fought a step from a ball lying loose for seconds.
-  h2_bots_loose_ball finds a loose ball near a place: the bot walks onto
+  h2_bots_loose_flag finds a loose ball near a place: the bot walks onto
   one that is its goal, in a fight onto one a few steps away, and lets go
   of its triggers at it.
 - CTF: a flag is taken by touch as the ball is, and its tag must be readied
@@ -70,7 +70,7 @@ were written for Halo CE's levels; on these:
   it, which over Beaver Creek's stands is a walkway's slab a unit up, so
   bots stood on the slab over the flag for minutes. And a bot fighting at
   the stand kept its trigger held, so the game refused it the flag.
-  h2_bots_loose_flag finds a loose flag near a place and its team: the bot
+  h2_bots_loose_flag finds a loose flag near a place, and its team: the bot
   walks onto the enemy flag itself, from the ground under the flag, in a
   fight onto it a few steps away, and lets go of its triggers at it (and
   at its own flag lying away from home, where its touch sends it back).
@@ -696,30 +696,6 @@ boolean h2_bots_target_seen(long bot_index, long target_unit_index, long now, bo
 }
 
 /* ---------- the game's own objects */
-
-boolean h2_bots_loose_ball(real_point3d const *point, real across, real height, real_point3d *ball)
-{
-	struct object_iterator iterator;
-	struct object_datum *weapon;
-
-	if (!h2_rules_level())
-		return FALSE;
-	object_iterator_new(&iterator, _object_mask_weapon, 0);
-	while ((weapon = object_iterator_next(&iterator)) != NULL)
-	{
-		real dx = weapon->object.position.x - point->x, dy = weapon->object.position.y - point->y,
-			dz = weapon->object.position.z - point->z;
-
-		if (weapon->object.parent_object_index == NONE && weapon_is_flag(iterator.index) &&
-			dx * dx + dy * dy < across * across && (real)fabs(dz) < height)
-		{
-			if (ball)
-				*ball = weapon->object.position;
-			return TRUE;
-		}
-	}
-	return FALSE;
-}
 
 boolean h2_bots_loose_flag(real_point3d const *point, real across, real height, short *team_index, real_point3d *where)
 {

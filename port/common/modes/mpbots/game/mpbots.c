@@ -1405,10 +1405,10 @@ static struct
 		long h2_hill_kept;
 		/* ... Juggernaut: ticks a shot or a blow was held for a player in its way */
 		long h2_shots_held;
-		/* ... ticks a fighting bot walked onto a loose ball, and held its fire
-		at one (Oddball, CTF) */
-		long h2_ball_steps;
-		long h2_ball_holds;
+		/* ... ticks a fighting bot walked onto a loose ball or flag, and held
+		its fire at one (Oddball, CTF) */
+		long h2_loose_steps;
+		long h2_loose_holds;
 #endif
 		/* port: seconds of aim at the head, and at the feet */
 		long aim_spots[3];
@@ -6667,10 +6667,14 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			/* (a Halo 2 level's ball lying loose is taken by touch, closer
 			than a bot stops short of its goal: on Lockout bots stood 0.9
 			units from one for ten seconds. Walked onto, as a hill is) */
-			if (game_engine_get_variant()->game_engine_index == game_engine_oddball && !bot->held_objective &&
-				h2_bots_loose_ball(&goals[nearest], 1.5f, 1.5f, NULL))
 			{
-				bot->goal_exact = TRUE;
+				short ball_team_index;
+
+				if (game_engine_get_variant()->game_engine_index == game_engine_oddball && !bot->held_objective &&
+					h2_bots_loose_flag(&goals[nearest], 1.5f, 1.5f, &ball_team_index, NULL))
+				{
+					bot->goal_exact = TRUE;
+				}
 			}
 #endif
 			return;
@@ -7623,7 +7627,7 @@ if (tick->target_distance < 1.1f && now >= bot->melee_tick)
 				!h2_bots_walk_blocked(tick->player->unit_index, &tick->position, &ball))
 			{
 				tick->move_direction = (real)atan2(ball.y - tick->position.y, ball.x - tick->position.x);
-				mpbots_globals.play.h2_ball_steps++;
+				mpbots_globals.play.h2_loose_steps++;
 			}
 		}
 #endif
@@ -10281,7 +10285,7 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 			mpbots_takes_flag_at(bot, &tick.position, MPBOTS_BALL_TAKE_REACH, 1.2f, NULL))
 		{
 			tick.flags &= ~triggers;
-			mpbots_globals.play.h2_ball_holds++;
+			mpbots_globals.play.h2_loose_holds++;
 		}
 	}
 #endif
@@ -10400,9 +10404,9 @@ static void mpbots_report(void)
 		platform_log("mpbots: hill at tick %ld: kept within the hill %ld ticks", now, mpbots_globals.play.h2_hill_kept);
 	if (mpbots_globals.play.h2_shots_held)
 		platform_log("mpbots: allies at tick %ld: shots and blows held for an ally %ld ticks", now, mpbots_globals.play.h2_shots_held);
-	if (mpbots_globals.play.h2_ball_steps)
+	if (mpbots_globals.play.h2_loose_steps)
 		platform_log("mpbots: loose ball or flag at tick %ld: walked onto in a fight %ld ticks, fire held at one %ld ticks", now,
-			mpbots_globals.play.h2_ball_steps, mpbots_globals.play.h2_ball_holds);
+			mpbots_globals.play.h2_loose_steps, mpbots_globals.play.h2_loose_holds);
 #endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
 		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],

@@ -110,12 +110,10 @@ reaction, a few up to half as long again, none much sooner), and the
 skill's `notice_seconds` more the further outside its view the target
 was; else the reaction as it is */
 long h2_bots_reaction_ticks(real reaction_seconds, real notice_seconds, real bearing, real chance);
-/* on a Halo 2 level, whether the game's ball (or a flag) lies loose, held
-by no one, within `across` of `point` and `height` above or below it;
-*ball (if given) where */
-boolean h2_bots_loose_ball(real_point3d const *point, real across, real height, real_point3d *ball);
-/* ... the nearest such flag or ball, *team_index its team's (NONE for the
-ball) and *where (if given) where; FALSE for none */
+/* on a Halo 2 level, whether the game's ball or a flag lies loose, held by
+no one, within `across` of `point` and `height` above or below it: the
+nearest, *team_index its owner team and *where (if given) where; FALSE for
+none, or on any other level */
 boolean h2_bots_loose_flag(real_point3d const *point, real across, real height, short *team_index, real_point3d *where);
 /* on a Halo 2 level in CTF whose flags must reset (MCC's stock CTF: a
 dropped flag goes home by its reset time, not by its team's touch):
