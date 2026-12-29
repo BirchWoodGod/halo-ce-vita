@@ -4,3 +4,4 @@ build.ninja
 .ninja_log
 __pycache__/
 *.pyc
+.ninja_lock

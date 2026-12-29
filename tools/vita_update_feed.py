@@ -10,6 +10,7 @@ DIR/state.json (read at every request; all optional):
   "status": 429 | 500 ...     every API request answers that
   "cut_after": N              a file download's answer is closed after N bytes of its body (the list and .sig are sent whole)
   "bad_hash": true            a file download has one byte changed
+  "only": "halo3.bin"         cut_after and bad_hash are for the files whose asset name ends so, not for every file
   "bad_signature": true       the list's .sig has one digit changed
   "latest_prerelease": true   /releases/latest answers the newest release even when it is a prerelease
   "no_range": true            Range is ignored (the whole file, 200)
@@ -148,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
             small = name.endswith(".json") or name.endswith(".sig")
             if state.get("bad_signature") and name.endswith(".sig"):
                 data = (b"0" if data[:1] != b"0" else b"1") + data[1:]
+            if state.get("only") and not name.endswith(state["only"]):
+                small = True
             if state.get("bad_hash") and not small:
                 data = data[:len(data) // 2] + bytes([data[len(data) // 2] ^ 0x55]) + data[len(data) // 2 + 1:]
             status, headers, start = 200, {"Content-Type": "application/octet-stream", "Accept-Ranges": "bytes"}, 0

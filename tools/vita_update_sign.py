@@ -25,6 +25,13 @@ and the steps of a release.
         the saves folder before it starts a version whose N is higher than
         the running one's. A file is given as PATH,
         or as NAME=PATH when the app's name for it is not the path's last part
+    vita_update_sign.py make --key KEY.pem --out DIR --package build/vita/package.json
+            [--channel stable|beta|nightly] [--tag TAG] [--minimum-updater 1]
+        the same, of a build as it describes itself (port/vita/build.py writes
+        package.json when the build is configured): its title ID, build
+        number, version, save format and every file an update holds -
+        eboot.bin, the other games' programs (halo2.bin, halo3.bin) and
+        shaders.pak - so that none of them is typed a second time
     vita_update_sign.py verify --public HEX DIR
         checks DIR's list against the key and every file against the list
 
@@ -134,8 +141,31 @@ def asset_name(build: int, name: str) -> str:
     return f"warthog-vita-b{build}-{name}"
 
 
+def package_read(arguments) -> None:
+    """--package: the build's own description in place of --app, --build, --version, --save-format and the files"""
+    described = json.loads(Path(arguments.package).read_text(encoding="utf-8"))
+    for given in ("app", "build", "version"):
+        if getattr(arguments, given) is not None:
+            raise SystemExit(f"--{given} is the package's: not with --package")
+    if arguments.files or arguments.save_format:
+        raise SystemExit("the files and the save format are the package's: not with --package")
+    arguments.app = described["app"]
+    arguments.build = int(described["build"])
+    arguments.version = described["version"]
+    arguments.save_format = int(described.get("save_format", 0))
+    # (the paths are from where the build was configured: the folder build/ is in)
+    root = Path(arguments.package).resolve().parent
+    while root != root.parent and not all((root / path).is_file() for path in described["files"].values()):
+        root = root.parent
+    arguments.files = [f"{name}={root / path}" for name, path in described["files"].items()]
+
+
 def make(arguments) -> int:
     out = Path(arguments.out)
+    if arguments.package:
+        package_read(arguments)
+    elif arguments.app is None or arguments.build is None or arguments.version is None or not arguments.files:
+        raise SystemExit("make needs --package, or --app, --build, --version and the files")
     if not APP.match(arguments.app):
         raise SystemExit(f"not a title ID: {arguments.app!r}")
     if not VERSION.match(arguments.version):
@@ -221,14 +251,15 @@ def main() -> int:
     making = commands.add_parser("make")
     making.add_argument("--key", type=Path, required=True)
     making.add_argument("--out", required=True)
-    making.add_argument("--app", required=True)
-    making.add_argument("--build", type=int, required=True)
-    making.add_argument("--version", required=True)
+    making.add_argument("--package")
+    making.add_argument("--app")
+    making.add_argument("--build", type=int)
+    making.add_argument("--version")
     making.add_argument("--tag")
     making.add_argument("--channel", choices=("stable", "beta", "nightly"), default="stable")
     making.add_argument("--minimum-updater", type=int, default=1)
     making.add_argument("--save-format", type=int, default=0)
-    making.add_argument("files", nargs="+")
+    making.add_argument("files", nargs="*")
     checking = commands.add_parser("verify")
     checking.add_argument("--public", required=True)
     checking.add_argument("folder")

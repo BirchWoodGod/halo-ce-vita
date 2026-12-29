@@ -6,15 +6,17 @@ name: Vita
 #   release list, the first start's screens, the controller ports) and the
 #   VPK check's own test;
 # - vpk: warthog.vpk built with the public VitaSDK (vdpm), each kind of
-#   build; what is in it listed in the log and checked
-#   (tools/vita_vpk_check.py: only the program, its description and this
-#   repository's own files for it; no game data, no system module), and
-#   only then uploaded to the run;
+#   build - the release's is the whole app, its three programs from the one
+#   command (tools/vita_package.py) -; what is in it listed in the log and
+#   checked (tools/vita_vpk_check.py: only the app's programs, as this build
+#   made them, its description and this repository's own files for it; no
+#   game data, no system module), and only then uploaded to the run;
 # - release-files: on a release's tag (vita-b<build>, -beta, -nightly:
 #   docs/vita-updater.md), or by hand with a build number, the release
-#   build and the files a release has: the VPK, the update's files, their
-#   list and its signature. They are uploaded to the run and nowhere else:
-#   this workflow creates no release and no tag, and has no permission to.
+#   build and the files a release has: the VPK, the update's files (the
+#   three programs and the shader programs), their list and its signature.
+#   They are uploaded to the run and nowhere else: this workflow creates no
+#   release and no tag, and has no permission to.
 #
 # The build needs no game files and no secret. The list is signed with the
 # release key when the repository has it as the secret VITA_UPDATE_KEY (the
@@ -94,21 +96,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # the release build (WRTV00001)
+          # the release's package (WRTV00001): eboot.bin, halo2.bin and
+          # halo3.bin, by the one command
           - kind: release
-            options: --release
-          # the release build with the Halo 2 and Halo 3 modes, a real Vita's
-          # memory window (--vita-test-runs: the modes' menus start their games
-          # through the network test's host, which a console build has only
-          # with it; without it the modes do not compile)
-          - kind: release-halo2
+            options: all-games
+          # one program with the Halo 2 and Halo 3 modes, a real Vita's
+          # memory window for Halo 3 and the test runs' switches: the kind
+          # the automated runs use
+          - kind: halo3-test-runs
             options: --release --vita-halo2 --vita-halo3-device --vita-test-runs
-          # a dev build (WRTD00001), as a push's quick check that it still builds
+          # a dev build (WRTD00001) of Halo: Combat Evolved's program alone,
+          # as a push's quick check that it still builds
           - kind: dev
             options: ""
     name: vpk (${{ matrix.kind }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - *game
@@ -140,13 +143,19 @@ jobs:
           "$VITASDK/bin/arm-vita-eabi-gcc" --version | head -n 1
       - name: Build
         run: |
-          python3 chupathingyce/configure.py --console-port port/vita ${{ matrix.options }}
-          ninja vita
+          if [ "${{ matrix.options }}" = all-games ]; then
+            # (it runs the check below itself too, and stops if it fails)
+            python3 tools/vita_package.py
+          else
+            python3 chupathingyce/configure.py --console-port port/vita ${{ matrix.options }}
+            ninja vita
+          fi
       - name: What is in the VPK
         run: |
           ls -l build/vita/warthog.vpk
           sha256sum build/vita/warthog.vpk
-          python3 tools/vita_vpk_check.py build/vita/warthog.vpk
+          cat build/vita/package.json
+          python3 tools/vita_vpk_check.py build/vita/warthog.vpk --package build/vita/package.json
       # (after the check, and the VPK alone: the build's own output)
       - uses: actions/upload-artifact@v4
         with:
@@ -161,7 +170,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/vita-b') || (github.event_name == 'workflow_dispatch' && inputs.release_build != '')
     needs: [tests]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - *game
@@ -186,21 +195,20 @@ jobs:
             channel=${INPUT_CHANNEL:-beta}; number=$INPUT_BUILD
           fi
           case "$number" in ""|*[!0-9]*) echo "::error::no build number in '$REF_NAME' / '$INPUT_BUILD'"; exit 1 ;; esac
-          version="$(python3 -c "import sys; sys.path.insert(0, 'chupathingyce'); from tools.version import base_version; print(base_version())") (build $number)"
           echo "RELEASE_BUILD=$number" >> "$GITHUB_ENV"
           echo "RELEASE_CHANNEL=$channel" >> "$GITHUB_ENV"
-          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
-          echo "build $number, channel $channel, version $version"
+          echo "build $number, channel $channel"
       - name: Build
         run: |
-          # (--vita-unsafe: the updater keeps an update's files in the app's own folder)
-          python3 chupathingyce/configure.py --console-port port/vita \
-            --release --vita-unsafe --vita-build-number "$RELEASE_BUILD"
-          ninja vita
+          # (the three programs, the package and its check, by the one command.
+          # --unsafe: the updater keeps an update's files in the app's own folder)
+          python3 tools/vita_package.py --unsafe --build-number "$RELEASE_BUILD"
+          echo "RELEASE_VERSION=$(python3 -c "import json; print(json.load(open('build/vita/package.json'))['version'])")" >> "$GITHUB_ENV"
       - name: What is in the VPK
         run: |
           sha256sum build/vita/warthog.vpk
-          python3 tools/vita_vpk_check.py build/vita/warthog.vpk
+          cat build/vita/package.json
+          python3 tools/vita_vpk_check.py build/vita/warthog.vpk --package build/vita/package.json
       - name: The update's files, their list and its signature
         env:
           VITA_UPDATE_KEY: ${{ secrets.VITA_UPDATE_KEY }}
@@ -217,9 +225,9 @@ jobs:
             signed_with="a key made for this run and thrown away (NOT the release key: no app takes this update)"
           fi
           public=$(python3 tools/vita_update_sign.py public "$key" | sed -n 's/^as hex.*: //p')
-          python3 tools/vita_update_sign.py make --key "$key" --out release --app WRTV00001 \
-            --build "$RELEASE_BUILD" --version "$RELEASE_VERSION" --channel "$RELEASE_CHANNEL" \
-            build/vita/eboot.bin build/vita/app0/shaders.pak
+          # (the title ID, the build number, the version and the files are the build's own: package.json)
+          python3 tools/vita_update_sign.py make --key "$key" --out release \
+            --package build/vita/package.json --channel "$RELEASE_CHANNEL"
           rm -f "$key"
           python3 tools/vita_update_sign.py verify --public "$public" release
           cp build/vita/warthog.vpk release/warthog.vpk

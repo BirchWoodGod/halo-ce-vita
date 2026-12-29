@@ -7,7 +7,8 @@ card and tools/vita_update_feed.py for the GitHub Releases API, on 127.0.0.1 onl
     python3 -m pytest tools/test_vita_update.py
 
 Each test hashes the card's map, made-level and save folders and the installed app's files before and after, and reads
-the list of every path the core handed its port: none may lie outside the update folder and the slot folder."""
+the list of every path the core handed its port: none may lie outside the update folder and the slot folder (a file of
+the installed app's is asked for by its name alone, and only read)."""
 import hashlib
 import json
 import os
@@ -141,6 +142,10 @@ class World:
             for line in self.audit.read_text().splitlines():
                 call, path = line.split(" ", 1)
                 assert ".." not in path
+                if call == "installed":
+                    # (a file of the installed app's, read by its name alone)
+                    assert "/" not in path and not path.startswith("."), line
+                    continue
                 if call == "backup":
                     # (the saves' copy: only ever inside a saves-backup-... folder beside the saves)
                     assert path.startswith(str(self.card / "data" / "saves-backup-")), line
@@ -199,6 +204,7 @@ class World:
         out = self.run(command, build, channel, self.api, REPOSITORY, *(["manual"] if manual else []), **more)
         words = out.split()
         return {"result": words[0], "build": int(words[2]), "requests": int(words[words.index("requests") + 1]),
+                "reused": int(words[words.index("reused") + 1]),
                 "line": out.split(" line ", 1)[1] if " line " in out else "", "text": out} if words else {}
 
     def check(self, build, **more):
@@ -684,3 +690,186 @@ def test_no_room_for_the_saves_copy_refuses_the_update(world):
     world.release(7, save_format=2)
     assert world.check(6)["result"] == "newer" and world.download(6)["result"] == "ready"
     assert world.boot(5, save_format=2, full=True)["backup_made"] == 0 and not list(data.glob("saves-backup-*"))
+
+
+# ---------- an app of three programs (eboot.bin, halo2.bin, halo3.bin: port/vita/build.py --vita-all-games)
+
+PROGRAMS = ("eboot.bin", "halo2.bin", "halo3.bin")
+
+
+def three(build, **same):
+    """an update's files: the three programs and the shaders, each this build's own; same: a name's bytes given"""
+    files = {"eboot.bin": payload(build, 300000), "halo2.bin": payload(build + 2000, 260000),
+             "halo3.bin": payload(build + 3000, 280000), "shaders.pak": payload(build + 1000, 40000)}
+    files.update({name.replace("_", "."): data for name, data in same.items()})
+    return files
+
+
+def downloads(world, since=0):
+    """the update's files asked of the server since a count of requests, by the app's name for each"""
+    return [line.split(" -> ")[0].rsplit("-", 1)[-1] for line in world.requests()[since:] if "/releases/download/" in line
+            and ".json" not in line]
+
+
+def test_three_programs_taken_and_each_started_from_the_slot(world):
+    files = world.release(6, files=three(6))
+    assert world.check(5)["result"] == "newer"
+    got = world.download(5)
+    assert (got["result"], got["requests"], got["reused"]) == ("ready", 4, 0)
+    assert sorted(downloads(world)) == sorted(files)
+    for name, data in files.items():
+        assert (world.slots / "a" / name).read_bytes() == data
+    assert "a=build 6 (4 files)" in world.describe()
+    boot = world.boot(5)
+    assert boot["action"] == "chain" and boot["path"] == str(world.slots / "a" / "eboot.bin")
+    # each of the slot's programs is this build: started, it finds itself in the slot (its files' folder) and goes on
+    for _ in PROGRAMS:
+        assert world.boot(6)["from_slot"] == 1
+    assert world.ok(6) == 1
+    assert world.boot(5)["action"] == "chain" and "(trial)" not in world.describe()
+
+
+def test_a_program_that_did_not_change_is_copied_not_downloaded(world):
+    # the installed app has the two other programs; build 6 changes eboot.bin and halo3.bin alone
+    installed = three(5)
+    for name in ("halo2.bin", "halo3.bin"):
+        (world.card / "app" / name).write_bytes(installed[name])
+    world.before = tree_hash(world.card / "data") + tree_hash(world.card / "app")
+    files = world.release(6, files=three(6, halo2_bin=installed["halo2.bin"]))
+    assert world.check(5)["result"] == "newer"
+    since = len(world.requests())
+    got = world.download(5)
+    assert (got["result"], got["requests"], got["reused"]) == ("ready", 3, 1)
+    assert sorted(downloads(world, since)) == ["eboot.bin", "halo3.bin", "shaders.pak"]
+    assert "halo2.bin is the same as in the installed app" in world.log
+    for name, data in files.items():
+        assert (world.slots / "a" / name).read_bytes() == data
+    assert world.boot(5)["action"] == "chain" and world.boot(6)["from_slot"] == 1 and world.ok(6) == 1
+    # build 7 changes eboot.bin alone: the rest comes from the slot that runs, and nothing but eboot.bin is asked for
+    files = world.release(7, files=three(7, halo2_bin=files["halo2.bin"], halo3_bin=files["halo3.bin"],
+                                         shaders_pak=files["shaders.pak"]))
+    assert world.check(6)["result"] == "newer"
+    since = len(world.requests())
+    got = world.download(6)
+    assert (got["result"], got["requests"], got["reused"]) == ("ready", 1, 3)
+    assert downloads(world, since) == ["eboot.bin"]
+    assert world.log.count("is the same as in the other slot") == 3
+    for name, data in files.items():
+        assert (world.slots / "b" / name).read_bytes() == data
+    assert world.boot(5)["path"].endswith("/b/eboot.bin")
+
+
+def test_an_installed_file_of_the_same_size_but_other_bytes_is_downloaded(world):
+    files = three(6)
+    (world.card / "app" / "halo2.bin").write_bytes(payload(77, len(files["halo2.bin"])))
+    world.before = tree_hash(world.card / "data") + tree_hash(world.card / "app")
+    world.release(6, files=files)
+    assert world.check(5)["result"] == "newer"
+    # (the next build's program is often the size of the installed one: its download, cut off, still goes on from
+    # where it stopped - the installed file is read and found another, and the part file is not touched)
+    world.switch(cut_after=100000, only="halo2.bin")
+    assert world.download(5)["result"] == "interrupted"
+    assert (world.slots / "a" / "halo2.bin.part").stat().st_size == 100000
+    world.switch()
+    since = len(world.requests())
+    got = world.download(5)
+    assert (got["result"], got["reused"]) == ("ready", 0)
+    assert "halo2.bin -> 206 range=bytes=100000-" in world.requests()[since]
+    assert (world.slots / "a" / "halo2.bin").read_bytes() == files["halo2.bin"]
+    # a copy cut off (the power) leaves a part file the next try writes over
+    world.release(7, files=three(7, halo2_bin=files["halo2.bin"]))
+    assert world.check(5, manual=True)["result"] == "newer"
+    (world.card / "app" / "halo2.bin").unlink()
+    (world.card / "app" / "halo3.bin").write_bytes(three(7)["halo3.bin"])
+    world.before = tree_hash(world.card / "data") + tree_hash(world.card / "app")
+    world.download(5, die="download-after-copy", code=77)
+    assert "(filling)" in world.describe() and world.boot(5)["action"] == "continue"
+    again = world.download(5)
+    assert again["result"] == "ready"
+    assert (world.slots / "a" / "halo3.bin").read_bytes() == three(7)["halo3.bin"]
+
+
+def test_three_programs_cut_in_the_middle_goes_on(world):
+    files = world.release(6, files=three(6))
+    assert world.check(5)["result"] == "newer"
+    # the second program's download is cut: the first is whole in the slot, the second a part
+    world.switch(cut_after=100000, only="halo2.bin")
+    assert world.download(5)["result"] == "interrupted"
+    assert (world.slots / "a" / "eboot.bin").read_bytes() == files["eboot.bin"]
+    assert (world.slots / "a" / "halo2.bin.part").stat().st_size == 100000
+    assert not (world.slots / "a" / "halo3.bin").exists()
+    assert world.boot(5)["action"] == "continue" and "(filling)" in world.describe()
+    world.switch()
+    since = len(world.requests())
+    assert world.download(5)["result"] == "ready"
+    asked = [line for line in world.requests()[since:] if "/releases/download/" in line]
+    # the first program is not asked for again; the second from where it stopped
+    assert not any("eboot.bin" in line for line in asked)
+    assert "halo2.bin -> 206 range=bytes=100000-" in asked[0]
+    for name, data in files.items():
+        assert (world.slots / "a" / name).read_bytes() == data
+    assert world.boot(5)["action"] == "chain"
+
+
+def test_a_bad_hash_on_one_program_refuses_the_whole_update(world):
+    world.release(6, files=three(6))
+    assert world.check(5)["result"] == "newer"
+    world.switch(bad_hash=True, only="halo3.bin")
+    bad = world.download(5)
+    assert bad["result"] == "refused" and "does not match" in bad["line"]
+    assert "halo3.bin does not match its list's SHA-256" in world.log
+    assert not (world.slots / "a" / "halo3.bin").exists() and not (world.slots / "a" / "halo3.bin.part").exists()
+    # the slot is not whole: never the one that starts, however often the app is started
+    for _ in range(3):
+        assert world.boot(5) == {"action": "continue", "path": "-", "from_slot": 0, "rolled_back": 0,
+                                 "rolled_back_build": 0, "first_start": 1}
+    assert "(filling)" in world.describe() and "active -" in world.describe()
+    assert world.download(5)["result"] == "refused"
+    world.switch()
+    assert world.download(5)["result"] == "ready" and world.boot(5)["action"] == "chain"
+
+
+@pytest.mark.parametrize("name", ["halo2.bin", "halo3.bin"])
+def test_a_slot_without_one_of_its_programs_never_starts(world, name):
+    world.release(6, files=three(6))
+    assert world.check(5)["result"] == "newer" and world.download(5)["result"] == "ready"
+    # downloaded and checked, then one program lost (or changed) before the swap: the swap's own check refuses the slot
+    data = bytearray((world.slots / "a" / name).read_bytes())
+    data[-1] ^= 1
+    (world.slots / "a" / name).write_bytes(data)
+    assert world.boot(5)["action"] == "continue"
+    assert f"slot file {name} does not match its SHA-256" in world.log
+    assert "active -" in world.describe() and "staged -" in world.describe()
+    # taken again and kept; then the program lost from the slot that runs: the installed app goes on, and says so
+    assert world.check(5, manual=True)["result"] == "newer" and world.download(5)["result"] == "ready"
+    assert world.boot(5)["action"] == "chain" and world.boot(6)["from_slot"] == 1 and world.ok(6) == 1
+    (world.slots / "a" / name).unlink()
+    back = world.boot(5)
+    assert (back["action"], back["path"], back["rolled_back"], back["rolled_back_build"]) == ("continue", "-", 1, 6)
+
+
+def test_three_programs_go_back_together(world):
+    first = world.install(5, 6, files=three(6))
+    second = world.release(7, files=three(7))
+    assert world.check(6)["result"] == "newer" and world.download(6)["result"] == "ready"
+    # two starts of build 7 that never say they started well (whichever of its programs was started)
+    for _ in range(2):
+        assert world.boot(5)["path"].endswith("/b/eboot.bin")
+        assert world.boot(7)["from_slot"] == 1
+    back = world.boot(5)
+    assert (back["action"], back["rolled_back"], back["rolled_back_build"]) == ("chain", 1, 7)
+    assert back["path"].endswith("/a/eboot.bin")
+    # the slot gone back to holds build 6's three programs, whole, and build 7's are not the ones started
+    for name in PROGRAMS:
+        assert (world.slots / "a" / name).read_bytes() == first[name] != second[name]
+    assert world.boot(6)["from_slot"] == 1 and "active a" in world.describe() and "bad 7" in world.describe()
+
+
+def test_card_space_for_three_programs(world):
+    files = three(6)
+    world.release(6, files=files)
+    assert world.check(5)["result"] == "newer"
+    total = sum(len(data) for data in files.values())
+    full = world.download(5, free=total + (4 << 20) - 1)
+    assert full["result"] == "no-space" and not (world.slots / "a" / "eboot.bin.part").exists()
+    assert world.download(5, free=total + (4 << 20))["result"] == "ready"

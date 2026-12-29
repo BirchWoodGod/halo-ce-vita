@@ -578,10 +578,36 @@ static int port_fetch(const struct vita_update_request *request, struct vita_upd
 	return vita_update_https_fetch(request, reply);
 }
 
+/* the installed app's own files, by name: read from app0:, where nothing
+can be written */
+static int installed_path(const char *name, char *path, int size)
+{
+	return vita_update_name_valid(name) && snprintf(path, (size_t)size, "app0:%s", name) < size;
+}
+
+static long long port_installed_size(const char *name)
+{
+	char path[VITA_UPDATE_NAME_SIZE + 8];
+	SceIoStat status;
+
+	if (!installed_path(name, path, sizeof(path)) || sceIoGetstat(path, &status) < 0 || SCE_S_ISDIR(status.st_mode))
+		return -1;
+	return (long long)status.st_size;
+}
+
+static void *port_installed_open(const char *name)
+{
+	char path[VITA_UPDATE_NAME_SIZE + 8];
+	SceUID file = installed_path(name, path, sizeof(path)) ? sceIoOpen(path, SCE_O_RDONLY, 0) : -1;
+
+	return file < 0 ? NULL : (void *)(file + 1);
+}
+
 static const struct vita_update_port update_port =
 {
 	UPDATE_ROOT, SLOT_ROOT, port_open, port_read, port_write, port_close, port_size, port_remove, port_rename, port_make_folder,
 	port_list, port_free_space, port_unix_seconds, port_fetch, log_text, port_saves_backup, port_test_point,
+	port_installed_size, port_installed_open,
 };
 
 /* ---------- starting */
@@ -695,10 +721,12 @@ static void status_set(int check_state, int install_state, const struct vita_upd
 
 static void result_log(const char *what, const struct vita_update_result *result)
 {
-	char line[400];
+	char line[400], copied[48] = "";
 
-	snprintf(line, sizeof(line), "update: %s: %s (%d request%s)%s%s", what, vita_update_result_name(result->result),
-		result->requests, result->requests == 1 ? "" : "s", result->line[0] ? ": " : "", result->line);
+	if (result->reused)
+		snprintf(copied, sizeof(copied), ", %d file%s copied on the card", result->reused, result->reused == 1 ? "" : "s");
+	snprintf(line, sizeof(line), "update: %s: %s (%d request%s%s)%s%s", what, vita_update_result_name(result->result),
+		result->requests, result->requests == 1 ? "" : "s", copied, result->line[0] ? ": " : "", result->line);
 	log_text(line);
 }
 
