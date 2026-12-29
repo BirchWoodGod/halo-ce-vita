@@ -957,8 +957,8 @@ static void front_press_sound(struct front_press const *before)
 
 	if (basic.screen == _basic_screen_lobby || basic.screen == _basic_screen_campaign3)
 	{
-		struct h3_net_player players[16];
-		long count = h3_net_mode() != H3_NET_NONE ? h3_net_players(players, 16) : 0;
+		struct h3_net_player players[H3_NET_LOBBY_MOST];
+		long count = h3_net_mode() != H3_NET_NONE ? h3_net_players(players, NUMBEROF(players)) : 0;
 
 		if (lobby_players >= 1 && count > lobby_players)
 			h3fs_sound(_h3fs_sound_party_up);
@@ -1379,8 +1379,8 @@ static void front_game_row(short k, char *text, long size, char *value, long val
 nameplates (the team's colour, else the host's own) */
 static void front_roster(float x, float y, float width, boolean coop)
 {
-	struct h3_net_player players[16];
-	long count = h3_net_players(players, 16), k;
+	struct h3_net_player players[H3_NET_LOBBY_MOST];
+	long count = h3_net_players(players, NUMBEROF(players)), k;
 	char line[64];
 
 	online_across(x - 24.0f, y - 2.0f, width + 24.0f, 20.0f, 0x040916u, 0.0f, 0.55f, 0.65f);

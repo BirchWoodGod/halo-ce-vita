@@ -1508,6 +1508,8 @@ int h2_menu_lobby_shown(void);
 boolean h2_menu_shell_standing_in(void);
 boolean h3_menu_basic_active(void);
 boolean h3_menu_basic_shown(void);
+/* (h3_menu.c) whether the level up is Halo 3's own front end's, mainmenu.map */
+boolean h3_menu_scene(void);
 int h3_menu_basic_draw(void const *bounds);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
@@ -2101,7 +2103,6 @@ int halo2_mode_environment_overbright(void)
 	HALO_H3_FRAME=0 have no exposure, tone curve or transfer to take the doubled light back) */
 	if (halo2_mode_game() == 3)
 	{
-		boolean h3_menu_scene(void);
 		int h3_frame_pass_drawing(void);
 
 		return round5 && !h3_menu_scene() && h3_frame_pass_drawing() && h2_lighting_overbright();
@@ -2539,7 +2540,6 @@ static boolean h3_shell_standing_in(void)
 {
 	extern boolean main_menu_is_active(void);
 	boolean h3_menu_wanted(void);
-	boolean h3_menu_scene(void);
 	boolean h3_net_lobby_kept(boolean *forge);
 	unsigned long system_milliseconds(void);
 	char const *mission = getenv("HALO_H3_START_MISSION");
@@ -2820,8 +2820,6 @@ the tests' games too, which have no front end) */
 int halo2_mode_menu_scene(void)
 {
 #ifdef HALO_HALO2
-	boolean h3_menu_scene(void);
-
 	/* (Halo 3's main menu scene: h3_menu.c) */
 	if (halo2_mode_game() == 3)
 		return h3_menu_scene();
@@ -3060,7 +3058,6 @@ int halo2_mode_menu_takes_pad(void)
 {
 #ifdef HALO_HALO2
 	boolean h2_menu_takes_pad(void);
-	boolean h3_menu_scene(void);
 	boolean h3_pause_has_controller(short gamepad_index);
 	boolean h3_report_up(void);
 
@@ -3080,8 +3077,6 @@ keyboard: its keys are then the menus' (the arrows the d-pad, Enter A, Escape B,
 keyboard_gamepad), not the game's controls, which none of those menus reads. 0 in Halo 1 and Halo 2 */
 int halo2_mode_menu_takes_keyboard(void)
 {
-	boolean h3_menu_scene(void);
-
 	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in());
 }
 

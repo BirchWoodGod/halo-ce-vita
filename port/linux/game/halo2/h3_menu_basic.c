@@ -2103,8 +2103,8 @@ static short test_press(void)
 		return NONE;
 	if (*p == 'h')
 	{
-		struct h3_net_player players[16];
-		long count = h3_net_players(players, 16), j, others = 0;
+		struct h3_net_player players[H3_NET_LOBBY_MOST];
+		long count = h3_net_players(players, NUMBEROF(players)), j, others = 0;
 
 		for (j = 0; j < count; j++)
 			others += !players[j].local && !players[j].bot;
@@ -2366,8 +2366,8 @@ static char const *host_game_label(struct h3_net_game const *game)
 
 static void roster_draw(float x, float y)
 {
-	struct h3_net_player players[16];
-	long count = h3_net_players(players, 16), k;
+	struct h3_net_player players[H3_NET_LOBBY_MOST];
+	long count = h3_net_players(players, NUMBEROF(players)), k;
 	char line[64];
 
 	snprintf(line, sizeof(line), "%ld %s (%d max)", count, count == 1 ? "Player" : "Players", (int)h3_net_lobby_most(FALSE));

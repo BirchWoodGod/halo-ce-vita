@@ -43,7 +43,6 @@ the lobby on, for the machines still in it.
 
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
-int bots_player_is_bot(long player_index);
 int delta_peer_game_machine_is_bot(int machine_index);
 
 /* ---------- constants */
@@ -415,8 +414,7 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 	if (!player)
 		return FALSE;
 	/* (the multiplayer bots: this machine's own, or a host's as a joiner's Delta link tells it) */
-	if (bots_player_is_bot(player_index) ||
-		(player->local_player_index == NONE && delta_peer_game_machine_is_bot((int)player->network_player_data.machine_index)))
+	if (player->local_player_index == NONE && delta_peer_game_machine_is_bot((int)player->network_player_data.machine_index))
 	{
 		h3_appearance_bot(player_index, appearance);
 		/* (tests: every bot's) */
