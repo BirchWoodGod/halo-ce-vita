@@ -101,7 +101,9 @@ enum
 	H3V_SEAT_MARKER = 0x8,
 	H3V_SEAT_ENTRY_MARKER = 0xC,
 	H3V_SEAT_TURNOVER = 0x24,
+	H3V_SEAT_CAMERA_FLAGS = 0x68,
 	H3V_SEAT_CAMERA_MARKER = 0x6C,
+	H3V_SEAT_CAMERA_AUTO_LEVEL = 0x74,
 	H3V_SEAT_CAMERA_PITCH = 0x78,
 	H3V_SEAT_CAMERA_TRACKS = 0x80,
 	H3V_SEAT_YAW = 0xB4,
@@ -267,6 +269,11 @@ H2_ALIGN static boolean h3v_seat_read(struct h3_cache *cache, unsigned long at, 
 		seat->camera_marker[0] = 0;
 	seat->camera_pitch[0] = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_PITCH);
 	seat->camera_pitch[1] = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_PITCH + 4);
+	/* (the camera's flags and auto level, s_unit_camera: player_control.cpp's player_control_modify_desired_angles
+	reads them) */
+	seat->camera_flags = (unsigned short)h3_cache_read16(cache, at + H3V_SEAT_CAMERA_FLAGS);
+	seat->camera_auto_level = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_AUTO_LEVEL);
+	seat->camera_halo3 = TRUE;
 	seat->maximum_relative_velocity = h3_cache_readf(cache, at + H3V_SEAT_RELATIVE_VELOCITY);
 	if (turnover)
 		*turnover = h3_cache_readf(cache, at + H3V_SEAT_TURNOVER);
@@ -1997,9 +2004,10 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 
 			if (!h3v_seat_read(cache, block + H3V_SEAT_SIZE * (unsigned long)i, seat, &turnover))
 				continue;
-			platform_log("h3 vehicles: %s seat %s: marker '%s' flags %lx, turnover %.2f, entry radius %.2f, maximum relative velocity %.2f, camera '%s' pitch %.1f..%.1f, %ld track points",
+			platform_log("h3 vehicles: %s seat %s: marker '%s' flags %lx, turnover %.2f, entry radius %.2f, maximum relative velocity %.2f, camera '%s' pitch %.1f..%.1f (flags %x, auto level %.1f), %ld track points",
 				v->name, seat->label, seat->marker, seat->flags, turnover, seat->entry_radius, seat->maximum_relative_velocity, seat->camera_marker,
-				seat->camera_pitch[0] * 57.29578f, seat->camera_pitch[1] * 57.29578f, seat->camera_point_count);
+				seat->camera_pitch[0] * 57.29578f, seat->camera_pitch[1] * 57.29578f, (unsigned)seat->camera_flags,
+				seat->camera_auto_level * 57.29578f, seat->camera_point_count);
 			v->seat_count++;
 		}
 	}

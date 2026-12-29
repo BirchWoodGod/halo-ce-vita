@@ -4269,6 +4269,7 @@ static void biped_update_moving(
 		{
 			new_biped_position.z -= physics.width;
 		}
+		HALO2({ void h3_phys_push_clip(long, real_point3d *); /* port: a Halo 3 biped's move stops at the level (h3_spec_physics.c, #4464) */ h3_phys_push_clip(biped_index, &new_biped_position); })
 		object_translate(biped_index, &new_biped_position, NULL);
 
 		biped->biped.support_surface_index = physics.support_surface_index;

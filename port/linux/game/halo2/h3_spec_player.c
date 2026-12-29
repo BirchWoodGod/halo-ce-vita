@@ -24,6 +24,7 @@ the other measured rules (h3_spec_rules.c).
 #include "items/weapons.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "h3_spec_rules.h"
 
@@ -323,4 +324,80 @@ boolean h3_spec_player_may_fire(long weapon_index)
 		return FALSE;
 	}
 	return TRUE;
+}
+
+/* ---------- a seat's look (player_control.c's player_control_modify_desired_angles) */
+
+boolean h3_level_direct_loaded(void);
+
+/* whether the camera of this unit's seat is a Halo 3 seat's on a Halo 3 level, its camera's flags in *flags.
+Halo 3's player_control_modify_desired_angles (player_control.cpp 0x215568) takes the camera's pitch range as it is,
+in the world: Halo 1's turned the range, and the level its look settles at, by the vehicle's pitch along the look
+(its "tilt"), so a Banshee whose nose was held up by a cliff dragged its pilot's look up with it, the fighter seeking
+that look - and climbing the cliff (#4458) */
+boolean h3_spec_player_seat_look(long unit_index, short seat_index, unsigned long *flags)
+{
+	struct object_datum *unit = unit_index != NONE ? object_try_and_get(unit_index) : NULL;
+	struct unit_definition *definition;
+	struct unit_seat const *seat;
+	unsigned long stamp;
+
+	if (!unit || seat_index == NONE || !h3_level_direct_loaded())
+		return FALSE;
+	definition = (struct unit_definition *)object_definition_get(unit->definition_index);
+	if (!definition || seat_index < 0 || seat_index >= definition->unit.seats.count)
+		return FALSE;
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+	stamp = (unsigned long)seat->unused2[2];
+	if ((stamp & 0xFFFF0000UL) != UNIT_SEAT_H3_CAMERA_MAGIC)
+		return FALSE;
+	if (flags)
+		*flags = stamp & 0xFFFFUL;
+	return TRUE;
+}
+
+/* (the look's auto level while moving) Halo 3 counts the camera unit's speed up to 3 wu/s (0.1 a tick), less any
+early mover's under it (none on a multiplayer level): the share of Halo 1's speed it keeps */
+real h3_spec_player_level_speed_scale(long unit_index, short seat_index, real speed)
+{
+	if (!h3_spec_player_seat_look(unit_index, seat_index, NULL) || speed <= 0.1f)
+		return 1.0f;
+	return 0.1f / speed;
+}
+
+/* (after the look's pitch is held to the range) Halo 3, for a seat's camera without flag 0 and with a range, turns
+the look into the vehicle's frame and holds its pitch there to the range, then turns it back (player_control.cpp,
+the end of player_control_modify_desired_angles). The world's range is the same one as is: a look within both is
+left alone */
+void h3_spec_player_seat_look_clamp(long unit_index, short seat_index, long player_unit_index, real_euler_angles2d *look)
+{
+	struct object_datum *unit;
+	struct unit_definition *definition;
+	struct unit_seat const *seat;
+	unsigned long flags = 0;
+	real_matrix4x3 basis;
+	real_vector3d view, local;
+	real_euler_angles2d angles;
+
+	if (!h3_spec_player_seat_look(unit_index, seat_index, &flags) || (flags & 1) || unit_index == player_unit_index)
+		return;
+	unit = object_get(unit_index);
+	definition = (struct unit_definition *)object_definition_get(unit->definition_index);
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+	if (seat->camera.pitch_minimum == 0.0f && seat->camera.pitch_maximum == 0.0f)
+		return;
+	matrix4x3_rotation_from_vectors(&basis, &unit->object.forward, &unit->object.up);
+	basis.position = *global_origin3d;
+	vector3d_from_euler_angles2d(&view, look);
+	matrix4x3_inverse_transform_vector(&basis, &view, &local);
+	euler_angles2d_from_vector3d(&angles, &local);
+	if (angles.pitch <= seat->camera.pitch_maximum && angles.pitch >= seat->camera.pitch_minimum)
+		return;
+	angles.pitch = PIN(angles.pitch, seat->camera.pitch_minimum, seat->camera.pitch_maximum);
+	vector3d_from_euler_angles2d(&local, &angles);
+	matrix4x3_transform_vector(&basis, &local, &view);
+	euler_angles2d_from_vector3d(look, &view);
+	if (look->yaw < 0.0f)
+		look->yaw += 2.0f * (real)_pi;
+	look->pitch = PIN(look->pitch, -1.492256522f, 1.492256522f);
 }
