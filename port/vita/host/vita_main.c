@@ -1029,6 +1029,7 @@ is the old way (unattended test runs). */
 
 extern volatile unsigned long long vita_host_last_input_us;
 extern volatile unsigned long long vita_host_last_pad_read_us;
+extern volatile unsigned long long vita_host_last_input_what;
 extern volatile int vita_host_cutscene_playing;
 static volatile int awake_holds;
 
@@ -1064,6 +1065,7 @@ static void awake_thread(void *unused)
 	int always = setting && atoi(setting);
 	unsigned long long started = sceKernelGetProcessTimeWide();
 	const char *last = "";
+	unsigned int input_seconds = 0;
 
 	(void)unused;
 	for (;;)
@@ -1072,15 +1074,27 @@ static void awake_thread(void *unused)
 
 		if (reason)
 			sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
-		/* (the log says each change but input's coming and going) */
+		/* (input that never stops is not a person: what it is, once a minute) */
+		input_seconds = reason && !strcmp(reason, "input") ? input_seconds + 1 : 0;
+		if (input_seconds && input_seconds % 60 == 0)
+		{
+			char message[160];
+			unsigned long long what = vita_host_last_input_what;
+
+			snprintf(message, sizeof(message), "awake: input for %u s without a pause: the pad's word 0x%08x%s, "
+				"sticks %u %u %u %u", input_seconds, (unsigned int)(what >> 32) & 0x7FFFFFFFu,
+				what >> 63 ? ", a touch" : "", (unsigned int)(what >> 24) & 255, (unsigned int)(what >> 16) & 255,
+				(unsigned int)(what >> 8) & 255, (unsigned int)what & 255);
+			vita_host_log(message);
+		}
+		/* (the log says each change but input's coming: its going is said) */
 		if ((reason ? reason : "") != last && !(reason && !strcmp(reason, "input")))
 		{
 			char message[128];
 
 			snprintf(message, sizeof(message), reason ? "awake: the system's standby held off: %s" :
 				"awake: the system's standby left to its own setting", reason);
-			if (strcmp(last, "input") || reason)
-				vita_host_log(message);
+			vita_host_log(message);
 			last = reason ? reason : "";
 		}
 		else if (reason && !strcmp(reason, "input"))

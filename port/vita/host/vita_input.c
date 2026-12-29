@@ -277,6 +277,11 @@ volatile unsigned long long vita_host_last_input_us;
 it is inside a load), and whether a cutscene was playing then: what
 vita_main.c's awake thread goes by */
 volatile unsigned long long vita_host_last_pad_read_us;
+/* what the last input was, for the awake thread's log: the pad's whole word
+in the high half (bit 63: a touch), the four stick values in the low */
+volatile unsigned long long vita_host_last_input_what;
+/* (select to square: the buttons a person presses) */
+#define INPUT_BUTTONS 0xFFFFul
 volatile int vita_host_cutscene_playing;
 unsigned char cinematic_in_progress(void);
 unsigned char game_time_initialized(void);
@@ -767,9 +772,17 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 	gyro_read(now, pad->gyro);
 	/* (a finger coming down is input too; one left resting on the rear
 	pad is not, after its first frame; the gyroscope never is) */
-	if (data.buttons || pad->buttons || stick_moved(data.lx) || stick_moved(data.ly) || stick_moved(data.rx) ||
-		stick_moved(data.ry) || touches_started || !vita_host_last_input_us)
+	/* (the pad's word also carries states that are nobody's press: headphones
+	in, the volume keys, input taken by the system; only the buttons count) */
+	if ((data.buttons & INPUT_BUTTONS) || (pad->buttons & INPUT_BUTTONS) || stick_moved(data.lx) ||
+		stick_moved(data.ly) || stick_moved(data.rx) || stick_moved(data.ry) || touches_started ||
+		!vita_host_last_input_us)
+	{
 		vita_host_last_input_us = now;
+		vita_host_last_input_what = ((unsigned long long)(data.buttons | pad->buttons) << 32) |
+			((unsigned long long)data.lx << 24) | ((unsigned long long)data.ly << 16) |
+			((unsigned long long)data.rx << 8) | data.ry | (touches_started ? 1ull << 63 : 0);
+	}
 	vita_host_cutscene_playing = game_time_initialized() && cinematic_in_progress();
 	vita_host_last_pad_read_us = now;
 	for (player = 1; player < 4; player++)
