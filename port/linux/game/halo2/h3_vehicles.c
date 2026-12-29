@@ -2048,10 +2048,11 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			v->seats[i].track_slot = v->seat_track_count++;
 	}
 	/* each seat's entry marker in the made model's frame: its place, and its forward - the quaternion's
-	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged) */
-	for (i = 0; i < v->seat_count; i++)
+	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged);
+	its child objects' seats too, whose entry markers are on their pieces (the Elephant turret's gunner) */
+	for (i = 0; i < v->seat_count + v->child_seat_count; i++)
 	{
-		struct h2v_seat *seat = &v->seats[i];
+		struct h2v_seat *seat = i < v->seat_count ? &v->seats[i] : &v->child_seats[i - v->seat_count];
 		char name[40];
 		long c;
 		int q;
