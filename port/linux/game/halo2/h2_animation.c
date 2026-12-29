@@ -1916,7 +1916,7 @@ H2_ALIGN static long screen_frames(struct h2_graph *graph, unsigned long screens
 H2_ALIGN static long screen_index(struct h2_graph *graph, unsigned char const *e, unsigned long screens, long count)
 {
 	long used = e[LAYOUT(graph)->screen_used], own = (signed char)e[LAYOUT(graph)->a_screen], frames;
-	char const *setting = getenv("HALO_H3_AIM_OWN_SCREEN");
+	char const *setting = HALO_ENV_ONCE("HALO_H3_AIM_OWN_SCREEN");
 
 	if (used == own || !LAYOUT(graph)->names_loose || (setting && !atoi(setting)))
 		return used;
