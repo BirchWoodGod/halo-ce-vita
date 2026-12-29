@@ -284,6 +284,15 @@ HALO_CONSOLE_MODEL_PARTS
 	function, alpha reference, the stages' addressing and filters) only when
 	another draw may have changed one since the last part (source/rasterizer/
 	xbox/rasterizer_xbox_models.c). What is drawn is the same
+HALO_CONSOLE_SCREEN_QUAD_RUNS
+	a console whose HUD's draws hold its frame: a Halo 3 HUD's quads that
+	follow one another with the same texture and blend (a sprite's strips
+	along the helmet's curve) are drawn as one run, with the screen quad's
+	set-up made once (rasterizer_psuedo_dynamic_screen_quad_run_draw,
+	source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c; h3_hud.c), and a
+	point's place through the helmet's curve is kept from frame to frame
+	while what it is worked out from stays the same (h3_hud_warp). What is
+	drawn, and its order, is the same
 HALO_CONSOLE_RENDER_TIMING
 	a console that logs where a frame's time goes: the renderer tells it
 	when the game enters and leaves the device's draws, clears and present

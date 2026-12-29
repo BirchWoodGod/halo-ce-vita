@@ -245,6 +245,22 @@ static void screen_geometry_alpha_kill(
 static void screen_geometry_draw_quad(
 	struct dynamic_screen_vertex const *vertices);
 
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+/* port: a run of screen quads that share everything but their vertices (a
+HUD sprite's strips along the helmet's curve) drawn with one set-up, one draw
+of the device for each quad: rasterizer_psuedo_dynamic_screen_quad_run_draw,
+below. The quad draw's own vertices are then the run's first four of four a
+quad */
+static long screen_quad_run_count;
+static void screen_geometry_draw_quad_run(
+	struct dynamic_screen_vertex const *vertices,
+	long quad_count);
+#define SCREEN_GEOMETRY_DRAW_QUADS(vertices) \
+	(screen_quad_run_count > 1 ? screen_geometry_draw_quad_run((vertices), screen_quad_run_count) : screen_geometry_draw_quad(vertices))
+#else
+#define SCREEN_GEOMETRY_DRAW_QUADS(vertices) screen_geometry_draw_quad(vertices)
+#endif
+
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_CONSOLE_CE_BITMAPS)
 /* the port's: whether a Custom Edition HUD meter's bitmap still has Halo
 PC's channels (halo_port_features.h, HALO_CONSOLE_CE_BITMAPS) */
@@ -737,7 +753,7 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 	(port/linux/src/d3d8_gl.c, xgpu_tone_map.h) */
 	halo_hdr_draw_kind(meter && (meter->flash_color & 0x00FFFFFF) && !meter->flash_color_is_negative ?
 		HALO_HDR_KIND_HUD_GLOW : HALO_HDR_KIND_NONE);
-	screen_geometry_draw_quad(vertices);
+	SCREEN_GEOMETRY_DRAW_QUADS(vertices);
 	halo_hdr_draw_kind(HALO_HDR_KIND_NONE);
 
 	/* port: a meter's stages past the Xbox's four (the smoothed edges' and a
@@ -1004,3 +1020,33 @@ static void screen_geometry_draw_quad(
 
 	return;
 }
+
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+/* port: the run's quads one after another with the set-up the first one made
+(the frame memory holds one quad's vertices at a time) */
+static void screen_geometry_draw_quad_run(
+	struct dynamic_screen_vertex const *vertices,
+	long quad_count)
+{
+	long quad_index;
+
+	for (quad_index = 0; quad_index < quad_count; quad_index++)
+	{
+		screen_geometry_draw_quad(vertices + quad_index * NUMBER_OF_VERTICES_PER_QUADRILATERAL);
+	}
+
+	return;
+}
+
+void rasterizer_psuedo_dynamic_screen_quad_run_draw(
+	struct rasterizer_dynamic_screen_geometry_parameters *parameters,
+	struct dynamic_screen_vertex *vertices,
+	long quad_count)
+{
+	screen_quad_run_count = quad_count;
+	_rasterizer_psuedo_dynamic_screen_quad_draw(parameters, vertices);
+	screen_quad_run_count = 0;
+
+	return;
+}
+#endif

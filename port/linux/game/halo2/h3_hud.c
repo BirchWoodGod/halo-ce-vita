@@ -1397,9 +1397,31 @@ wide for the canvas's 616, its middle 172.5 under the view's for the canvas's 20
 widget is laid so is not known) */
 static boolean h3_hud_objective_line;
 
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+/* (h3_hud_warp, halo_console_features.h) the points' places kept, and what they were worked out from */
+enum { H3_HUD_WARP_KEPT_BITS = 11 };
+static struct h3_hud_warp_kept
+{
+	unsigned int key[2];
+	float out[2];
+	boolean used;
+} h3_hud_warp_kept[1 << H3_HUD_WARP_KEPT_BITS];
+static struct h3_hud_warp_inputs
+{
+	float size[5], corners[4][3], curve[3], basis[9][2];
+	boolean odst, odst_curved, flat;
+} h3_hud_warp_kept_for;
+#endif
+
 static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 {
 	float w = h3_hud.view_width, h = h3_hud.resolution[1];
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+	struct h3_hud_warp_inputs now;
+	struct h3_hud_warp_kept *kept;
+	unsigned int key[2];
+#endif
+	boolean odst_curved;
 
 	if (h3_hud_objective_line && !h3_hud.odst)
 	{
@@ -1447,7 +1469,34 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 			h3_hud_curve.project[1] = (h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) / h3_hud_curve.corners[1][1];
 		}
 	}
-	if (h3_hud.odst && !((h3_hud_setting("HALO_H3_HUD_WARP") && !atoi(h3_hud_setting("HALO_H3_HUD_WARP")))))
+	odst_curved = h3_hud.odst && !((h3_hud_setting("HALO_H3_HUD_WARP") && !atoi(h3_hud_setting("HALO_H3_HUD_WARP"))));
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+	/* (a point's place kept: the curve is three turns between corner directions for every corner of every strip of
+	every sprite, the same points each frame while the HUD stands still. Kept by the point for as long as everything
+	the place is worked out from is the same; a point not kept is worked out as before) */
+	memset(&now, 0, sizeof(now));
+	now.size[0] = w, now.size[1] = h, now.size[2] = h3_hud.view_scale, now.size[3] = h3_hud.scale[0], now.size[4] = h3_hud.scale[1];
+	now.odst = h3_hud.odst, now.odst_curved = odst_curved, now.flat = h3_hud_curve.flat;
+	memcpy(now.corners, h3_hud_curve.corners, sizeof(now.corners));
+	now.curve[0] = h3_hud_curve.offset_z, now.curve[1] = h3_hud_curve.project[0], now.curve[2] = h3_hud_curve.project[1];
+	if (odst_curved)
+		memcpy(now.basis, h3_hud.basis, sizeof(now.basis));
+	if (memcmp(&now, &h3_hud_warp_kept_for, sizeof(now)))
+	{
+		h3_hud_warp_kept_for = now;
+		memset(h3_hud_warp_kept, 0, sizeof(h3_hud_warp_kept));
+	}
+	memcpy(&key[0], &x, 4);
+	memcpy(&key[1], &y, 4);
+	kept = &h3_hud_warp_kept[(unsigned int)((key[0] * 2654435761U) ^ (key[1] * 2246822519U)) >> (32 - H3_HUD_WARP_KEPT_BITS)];
+	if (kept->used && kept->key[0] == key[0] && kept->key[1] == key[1])
+	{
+		*out_x = kept->out[0];
+		*out_y = kept->out[1];
+		return;
+	}
+#endif
+	if (odst_curved)
 	{
 		/* (ODST's HUD transform, INFERRED - not measured: the canvas's point, -1..1 across and down, a
 		biquadratic of the globals' nine basis pairs - x2y2, x2y, x2, xy2, xy,
@@ -1484,6 +1533,11 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 	}
 	*out_x = x * h3_hud.view_scale;
 	*out_y = y * h3_hud.view_scale;
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+	kept->used = TRUE;
+	kept->key[0] = key[0], kept->key[1] = key[1];
+	kept->out[0] = *out_x, kept->out[1] = *out_y;
+#endif
 }
 
 /* an anchor's point on the canvas: its corners, edges and middle, the
@@ -2285,6 +2339,9 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied, short blend);
 
+static void quad_vertices(float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color, boolean premultiplied,
+	struct dynamic_screen_vertex *vertices);
+
 static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
 	boolean premultiplied)
 {
@@ -2298,6 +2355,29 @@ static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2
 {
 	struct dynamic_screen_vertex vertices[4];
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+
+	quad_vertices(corners, u0, v0, u1, v1, color, premultiplied, vertices);
+	csmemset(&parameters, 0, sizeof(parameters));
+	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+	parameters.framebuffer_blend_function = blend;
+	parameters.map[0] = bitmap;
+	if (h3_hud_setting("HALO_H3_HUD_QUAD_LOG"))
+	{
+		static int told;
+
+		if (told++ < 40)
+			platform_log("h3 hud: quad %.0f %.0f .. %.0f %.0f, colour %08lx, blend %d, texture %p (%d x %d, hardware %lx)", corners[0][0],
+				corners[0][1], corners[2][0], corners[2][1], (unsigned long)color, (int)blend, (void *)bitmap, bitmap ? bitmap->width : 0,
+				bitmap ? bitmap->height : 0, bitmap ? (unsigned long)bitmap->hardware_format : 0UL);
+	}
+	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+}
+
+/* a quad's four vertices (top left, top right, bottom right, bottom left), its colour through the HUD's fade */
+static void quad_vertices(float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color, boolean premultiplied,
+	struct dynamic_screen_vertex *vertices)
+{
 	short k;
 
 	if (h3_hud_fade < 1.0f)
@@ -2316,22 +2396,25 @@ static void quad_draw_blend(struct bitmap_data *bitmap, float const (*corners)[2
 		vertices[k].texture_coordinates.y = k >= 2 ? v1 : v0;
 		vertices[k].color = color;
 	}
+}
+
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+/* (halo_console_features.h) a sprite's strips as one run: quads that follow one another with one texture and blend */
+void rasterizer_psuedo_dynamic_screen_quad_run_draw(struct rasterizer_dynamic_screen_geometry_parameters *parameters,
+	struct dynamic_screen_vertex *vertices, long quad_count);
+
+static void quad_run_draw(struct bitmap_data *bitmap, struct dynamic_screen_vertex *vertices, long quad_count, short blend)
+{
+	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+
 	csmemset(&parameters, 0, sizeof(parameters));
 	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
 	parameters.framebuffer_blend_function = blend;
 	parameters.map[0] = bitmap;
-	if (h3_hud_setting("HALO_H3_HUD_QUAD_LOG"))
-	{
-		static int told;
-
-		if (told++ < 40)
-			platform_log("h3 hud: quad %.0f %.0f .. %.0f %.0f, colour %08lx, blend %d, texture %p (%d x %d, hardware %lx)", corners[0][0],
-				corners[0][1], corners[2][0], corners[2][1], (unsigned long)color, (int)blend, (void *)bitmap, bitmap ? bitmap->width : 0,
-				bitmap ? bitmap->height : 0, bitmap ? (unsigned long)bitmap->hardware_format : 0UL);
-	}
-	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+	rasterizer_psuedo_dynamic_screen_quad_run_draw(&parameters, vertices, quad_count);
 }
+#endif
 
 /* (the animations', h3_hud_anims.c: definition_draw sets them for a sprite and puts them back) the window of its
 texture a sprite is drawn with - where it starts and its share, across and down - and its turn (radians, clockwise)
@@ -2365,9 +2448,16 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 	colour added, the scene x (1 - its alpha) -, so the target's alpha is written as before; see hud_through. A fading
 	sprite as before alone) */
 	boolean two = item->premultiplied && item->through && alpha >= 1.0f && h3_hud_fade >= 1.0f;
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+	struct dynamic_screen_vertex run_through[16 * 4], run_texture[16 * 4];
+	boolean run;
+#endif
 
 	if (strips > 16)
 		strips = 16;
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+	run = strips > 1 && !h3_hud_setting("HALO_H3_HUD_QUAD_LOG") && !(h3_hud_setting("HALO_H3_HUD_QUAD_RUNS") && !atoi(h3_hud_setting("HALO_H3_HUD_QUAD_RUNS")));
+#endif
 	for (s = 0; s < strips; s++)
 	{
 		float f0 = (float)s / (float)strips, f1 = (float)(s + 1) / (float)strips;
@@ -2381,6 +2471,18 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		item_corner(xb, y0, &corners[1][0], &corners[1][1]);
 		item_corner(xb, y1, &corners[2][0], &corners[2][1]);
 		item_corner(xa, y1, &corners[3][0], &corners[3][1]);
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+		/* (the strips lie side by side and share their edges' corners: all of the first pass, then all of the second,
+		colours every pixel as strip by strip does) */
+		if (run)
+		{
+			if (two)
+				quad_vertices((float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0xFFFFFFFFUL, FALSE, &run_through[4 * s]);
+			quad_vertices((float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, two || item->premultiplied,
+				&run_texture[4 * s]);
+			continue;
+		}
+#endif
 		if (two)
 		{
 			quad_draw_blend(item->through, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, 0xFFFFFFFFUL, FALSE, 2);
@@ -2389,6 +2491,14 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		else
 			quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? vb : va, ub, mirror_y ? va : vb, color, item->premultiplied);
 	}
+#ifdef HALO_CONSOLE_SCREEN_QUAD_RUNS
+	if (run)
+	{
+		if (two)
+			quad_run_draw(item->through, run_through, strips, 2);
+		quad_run_draw(item->texture, run_texture, strips, two || item->premultiplied ? 7 : 0);
+	}
+#endif
 }
 
 /* (ODST's compass) a rectangle of the canvas drawn with a window of an item's
