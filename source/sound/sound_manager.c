@@ -1235,8 +1235,10 @@ static short sound_definition_promote(
 	return result;
 }
 
-/* port: config.toml's audio.music_volume and audio.effects_volume, read
-again when Settings changes them */
+/* port: the volume the settings give a sound of this class: config.toml's
+audio.music_volume for the music and audio.effects_volume for the rest (and
+a console port's volumes by class on top of them, below), read again when
+Settings changes them */
 double config_real(const char *name);
 unsigned long config_changes(void);
 
