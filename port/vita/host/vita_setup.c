@@ -1112,12 +1112,12 @@ int console_level_refused(int title, const char *level, char *why, unsigned long
 
 	if (why && why_size)
 		why[0] = 0;
-	/* (an unattended run starts what its script names, made on the Vita or not) */
 	if ((title != 2 && title != 3) || !level)
 		return 0;
 	/* (a level this build keeps closed: its words, whatever is on the card) */
 	if (console_level_closed(title, level, -1, why, why_size))
 		return 1;
+	/* (an unattended run starts what its script names, made on the Vita or not) */
 	if (quiet_run())
 		return 0;
 	games = levels_scanned();
