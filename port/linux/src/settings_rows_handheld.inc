@@ -11,7 +11,8 @@ port_config.c has none of them shows none of the rows (row_shown).
 
 #ifdef SETTINGS_ROWS_HANDHELD_CHOICES
 
-static const char *const handheld_centre_choices[] = { "auto", "off", NULL };
+static const char *const handheld_centre_choices[] = { "halo2_3", "auto", "off", NULL };
+static const char *const handheld_centre_names[] = { "HALO 2 AND 3", "AUTO", "OFF", NULL };
 static const char *const handheld_dead_zone_choices[] = { "small", "medium", "xbox", "5", "10", "15", NULL };
 static const char *const handheld_dead_zone_names[] = { "SMALL", "MEDIUM", "XBOX", "XBOX +5%", "XBOX +10%", "XBOX +15%",
 	NULL };
@@ -106,7 +107,7 @@ static void handheld_row_reset(const char *key)
 	{ _in_guide, "INVERT LOOK STICK", "input.invert_look", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "STICK DEAD ZONE", "input.stick_dead_zone", _kind_choices, handheld_dead_zone_choices,
 		handheld_dead_zone_names, 0, 0 },
-	{ _in_guide, "STICK CENTRE", "input.stick_centre", _kind_choices, handheld_centre_choices, NULL, 0, 0 },
+	{ _in_guide, "STICK CENTRE", "input.stick_centre", _kind_choices, handheld_centre_choices, handheld_centre_names, 0, 0 },
 #undef HANDHELD_BUTTON_ROWS
 
 #endif
