@@ -146,7 +146,7 @@ the settings.
 | the player's own game types (`saves/u/UDATA/<id>/` with `blam.lst`) | the same place, unless Warthog has one of that name |
 | `saves/t/player_models.txt`, `saves/z/lastprof.txt`, `lastmpvr.txt`, `lastmpmp.txt`, `last_solo.txt`, `saves/gametypes/*.toml` | the same place, only where Warthog has no such file (a last-used profile or game type only if it came across) |
 | Forge layouts, `forge/<map>/<name>.hmv` (a Warthog Dev's: `saves/forge/`), versions 1 to 7 and 11 to 16 without a game-mode block | `saves/forge/<map>/`, only where Warthog has no layout of that name |
-| `settings.txt`: brightness, field of view, the three volumes, the touch zones and the rear touch guard, gyro aiming, its sensitivity and vertical direction, chat and its filter, the three network choices | `config.toml`, only a value the player had changed in the old app, and only a setting not already chosen in Warthog. Warthog's file is kept as `config.toml.before-import` |
+| `settings.txt`: brightness, field of view, the three volumes, the dialogue, ambience and menu music volumes, the aspect ratio, the upscale filter, the dynamic resolution's minimum, the FPS counter, the touch zones and the rear touch guard, gyro aiming, its sensitivity and vertical direction, chat and its filter, the three network choices | `config.toml`, only a value the player had changed in the old app, and only a setting not already chosen in Warthog. Warthog's file is kept as `config.toml.before-import` |
 
 ### What is never copied
 

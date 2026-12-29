@@ -551,7 +551,7 @@ def test_settings_table_names_warthog_settings():
     source = (SETUP / "save_settings.c").read_text()
     table = source[source.index("} settings[] ="):source.index("/* the buttons' rows")]
     rows = [line.split('"') for line in table.splitlines() if line.strip().startswith('{ "HALO_')]
-    assert len(rows) == 20
+    assert len(rows) == 27
     for row in rows:
         assert f'"{row[5]}.{row[7]}"' in declared, f"{row[5]}.{row[7]}"
 
@@ -599,6 +599,30 @@ def test_settings_defaults_and_bad_values_left(program, tmp_path):
     run = Run(program, "copy", data, sources_of(tmp_path))
     assert run.number("settings_converted") == 0 and run.number("buttons_left") == 0 and run.number("settings_left") == 3
     assert (data / "config.toml").read_text() == WARTHOG_CONFIG and not (data / "config.toml.before-import").exists()
+
+
+def test_settings_vita_setup_rows(program, tmp_path):
+    """VITA SETUP's rows the old panel had: the changed ones come across as the page's settings; the render
+    resolution and the fourth core's helpers do not"""
+    ark = tmp_path / "project-ark"
+    add_profile(ark, "Chief")
+    values = {"HALO_SETTINGS_BUILD": "1.1.3", "HALO_RENDER_SCALE": "0.5", "HALO_DYNAMIC_RES_MIN": "0.75",
+              "HALO_DISPLAY_WIDTH": "640", "HALO_UPSCALE_FILTER": "1", "HALO_CPU3_AUX": "1", "HALO_FRAMERATE_COUNTER": "1",
+              "HALO_DIALOGUE_VOLUME": "0.6", "HALO_AMBIENCE_VOLUME": "1.0", "HALO_MENU_MUSIC": "50", "HALO_SETTINGS_END": "1"}
+    write(ark / "settings.txt", settings_text(values))
+    data = tmp_path / "warthog-vita"
+    run = Run(program, "copy", data, sources_of(tmp_path))
+    assert run.number("settings_converted") == 6 and run.number("settings_left") == 2
+    assert live_settings((data / "config.toml").read_text()) == {
+        "display.dynamic_resolution_minimum": "0.75", "display.aspect": '"4:3"', "display.upscale_filter": '"sharp"',
+        "display.fps_counter": '"fps"', "audio.dialogue_volume": "0.60", "audio.menu_music_volume": "0.50"}
+    # (the old app's untouched values: none is brought)
+    untouched = dict(values, HALO_DYNAMIC_RES_MIN="0.625", HALO_DISPLAY_WIDTH="848", HALO_UPSCALE_FILTER="0",
+                     HALO_FRAMERATE_COUNTER="0", HALO_DIALOGUE_VOLUME="1.0", HALO_MENU_MUSIC="30")
+    write(ark / "settings.txt", settings_text(untouched))
+    other = tmp_path / "warthog-vita-2"
+    run = Run(program, "copy", other, sources_of(tmp_path))
+    assert run.number("settings_converted") == 0 and not (other / "config.toml").exists()
 
 
 def test_settings_cut_file_uses_the_one_before(program, tmp_path):

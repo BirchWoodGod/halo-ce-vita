@@ -73,9 +73,19 @@ static const struct setting
 {
 	{ "HALO_BRIGHTNESS", "5", "display", "brightness", KIND_INTEGER, 0, 10, NULL },
 	{ "HALO_FIELD_OF_VIEW", "70", "display", "field_of_view", KIND_REAL, 50, 120, NULL },
+	/* (VITA SETUP's rows; the render resolution and the fourth core's helpers, which were tuned to the old
+	app's speed, are left for the player to set again) */
+	{ "HALO_DISPLAY_WIDTH", "848", "display", "aspect", KIND_WORD, 0, 0, "848=16:9 640=4:3" },
+	{ "HALO_UPSCALE_FILTER", "0", "display", "upscale_filter", KIND_WORD, 0, 0, "0=smooth 1=sharp" },
+	{ "HALO_DYNAMIC_RES_MIN", "0.625", "display", "dynamic_resolution_minimum", KIND_REAL, 0.5, 0.75, NULL },
+	{ "HALO_FRAMERATE_COUNTER", "0", "display", "fps_counter", KIND_WORD, 0, 0, "0=off 1=fps" },
 	{ "HALO_VOLUME", "1.0", "audio", "volume", KIND_REAL, 0, 1, NULL },
 	{ "HALO_MUSIC_VOLUME", "1.0", "audio", "music_volume", KIND_REAL, 0, 1, NULL },
 	{ "HALO_EFFECTS_VOLUME", "1.0", "audio", "effects_volume", KIND_REAL, 0, 1, NULL },
+	{ "HALO_DIALOGUE_VOLUME", "1.0", "audio", "dialogue_volume", KIND_REAL, 0, 1, NULL },
+	{ "HALO_AMBIENCE_VOLUME", "1.0", "audio", "ambience_volume", KIND_REAL, 0, 1, NULL },
+	/* (a percentage there, 30 untouched: the music under the old app's own menus) */
+	{ "HALO_MENU_MUSIC", "30", "audio", "menu_music_volume", KIND_HUNDREDTHS, 0, 100, NULL },
 	{ "HALO_TOUCH_REAR_GUARD", "normal", "input", "rear_touch_guard", KIND_WORD, 0, 0, "off light normal strong" },
 	{ "HALO_TOUCH_TOP_LEFT", "off", "input", "touch_top_left", KIND_WORD, 0, 0, TOUCH_WORDS },
 	{ "HALO_TOUCH_TOP_RIGHT", "off", "input", "touch_top_right", KIND_WORD, 0, 0, TOUCH_WORDS },
