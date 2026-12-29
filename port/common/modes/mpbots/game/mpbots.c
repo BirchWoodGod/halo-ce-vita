@@ -409,6 +409,15 @@ saw no further from the turret than this; and the most turrets kept */
 #define MPBOTS_TURRET_REACH 12.0f
 #define MPBOTS_TURRET_RANGE 60.0f
 #define MPBOTS_MAXIMUM_TURRETS 16
+/* port: (a Halo 3 level) the places below a turret where a bot going for it
+gave it up, kept for every bot this long (the most kept at once), and how
+near one a bot below the seat leaves that turret be; and the seconds a bot
+may be further than 5 units from the turret it goes for before it gives it up
+(Halo 3's k_vehicle_enter_timeout_seconds: actors.cpp, actor_vehicle_update) */
+#define MPBOTS_TURRET_FAILURES 8
+#define MPBOTS_TURRET_FAILURE_SECONDS 120
+#define MPBOTS_TURRET_FAILURE_REACH 8.0f
+#define MPBOTS_TURRET_ENTER_SECONDS 10
 /* port: teleporters as shortcuts (mpbots_shortcut_weigh): taken when the way
 through (the walk to the entrance, and from the exit to the goal) is no more
 than this share of the walk, and this many units shorter at least; a bot
@@ -1010,6 +1019,8 @@ struct mpbots_bot
 	real vehicle_near_distance;
 	long vehicle_near_tick;
 	real_point3d vehicle_near_point;
+	/* (and the ticks it has been further than 5 units from it) */
+	long vehicle_far_ticks;
 	long vehicle_avoid_index;
 	long vehicle_avoid_until_tick;
 	/* port: the vehicle it goes for is a turret (its gunner's seat, with no
@@ -1274,6 +1285,15 @@ static struct
 	once a second, a walk of the vehicles), in the objects' order */
 	long turret_count;
 	long turret_indices[MPBOTS_MAXIMUM_TURRETS];
+	/* port: (a Halo 3 level) where bots going for a turret gave it up below
+	it, and until when each is kept (mpbots_turret_failure_note) */
+	struct
+	{
+		long vehicle_index;
+		real_point3d point;
+		long until_tick;
+	} turret_failures[MPBOTS_TURRET_FAILURES];
+	long turret_failure_skips;
 	/* port: the bots' play (debug.txt's play line, each minute): the times
 	stuck while fighting and while walking with no path; grenades thrown,
 	jumps (fighting, and otherwise: getting unstuck, a ledge, a ladder);
@@ -3610,6 +3630,8 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.turret_kills = 0;
 	mpbots_globals.turret_fire_ticks = 0;
 	mpbots_globals.turret_count = 0;
+	csmemset(mpbots_globals.turret_failures, 0, sizeof(mpbots_globals.turret_failures));
+	mpbots_globals.turret_failure_skips = 0;
 	csmemset(&mpbots_globals.play, 0, sizeof(mpbots_globals.play));
 	/* (the skills from this level's difficulty table) */
 	mpbots_skills_built = FALSE;
@@ -3774,6 +3796,7 @@ static void mpbots_shortcut_drop(struct mpbots_bot *bot, char const *why);
 static void mpbots_vehicle_forget(struct mpbots_bot *bot);
 static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
 static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
+static void mpbots_turret_give_up(struct mpbots_bot *bot, real_point3d const *position, char const *why, real away, boolean note);
 
 /* port: a goal the bot finds no way to (ai_nav.c: no hop joins its
 region to the bot's): given up, and not gone for again a while - an item
@@ -5083,13 +5106,8 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 		if (bot->goal_kind == _mpbots_goal_vehicle && bot->vehicle_turret && !reached && !bot->via_teleporter &&
 			state->heap_count <= 1 && state->node_count < PATH_NODE_LIST_SIZE && halo3_mode_active())
 		{
-			struct object_datum *turret = object_try_and_get(bot->vehicle_index);
-
-			mpbots_globals.vehicle_giveups++;
-			platform_log("mpbots: bot %ld gave up on %s (no way up to it)", (long)(bot - mpbots_globals.bots) + 1,
-				turret ? tag_get_name(turret->definition_index) : "a turret");
-			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
-			mpbots_vehicle_forget(bot);
+			mpbots_turret_give_up(bot, &search->start_point, "no way up to it",
+				mpbots_distance3d(&search->start_point, &search->goal_point), TRUE);
 			bot->path.valid = FALSE;
 		}
 		/* (an item it finds no way to: another, and not this one a while) */
@@ -5711,6 +5729,72 @@ static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, lon
 {
 	bot->vehicle_avoid_index = vehicle_index;
 	bot->vehicle_avoid_until_tick = game_time_get() + ticks;
+}
+
+/* port: (a Halo 3 level) a place below a turret where a bot going for it gave
+it up, kept a while for every bot: Valhalla's machine gun turret on its rock,
+gone for from the low ground south of it, where the way the searches know up
+the rock's side is one a Spartan does not climb. Each bot gave it up there by
+itself, and the next bot went the same way and jumped at the same rock: five
+bots in under seven minutes of a game with 15, each a turn of up to 13 s. The place again
+(within 2 units): kept longer; else a free slot, or the one kept least long */
+static void mpbots_turret_failure_note(long vehicle_index, real_point3d const *point)
+{
+	long now = game_time_get();
+	long index, slot = 0;
+
+	for (index = 0; index < MPBOTS_TURRET_FAILURES; index++)
+	{
+		if (mpbots_globals.turret_failures[index].until_tick > now &&
+			mpbots_globals.turret_failures[index].vehicle_index == vehicle_index &&
+			mpbots_distance2d(&mpbots_globals.turret_failures[index].point, point) < 2.0f)
+		{
+			slot = index;
+			break;
+		}
+		if (mpbots_globals.turret_failures[index].until_tick < mpbots_globals.turret_failures[slot].until_tick)
+			slot = index;
+	}
+	mpbots_globals.turret_failures[slot].vehicle_index = vehicle_index;
+	mpbots_globals.turret_failures[slot].point = *point;
+	mpbots_globals.turret_failures[slot].until_tick = now + TICKS_PER_SECOND * MPBOTS_TURRET_FAILURE_SECONDS;
+}
+
+/* port: whether a bot at the point is within `reach` of a place below the
+turret where one gave it up (on the same ground: within 2 units of its
+height; a bot up on the rock is not) */
+static boolean mpbots_turret_failure_near(long vehicle_index, real_point3d const *point, real reach)
+{
+	long now = game_time_get();
+	long index;
+
+	for (index = 0; index < MPBOTS_TURRET_FAILURES; index++)
+	{
+		if (mpbots_globals.turret_failures[index].until_tick > now &&
+			mpbots_globals.turret_failures[index].vehicle_index == vehicle_index &&
+			mpbots_distance2d(&mpbots_globals.turret_failures[index].point, point) < reach &&
+			fabs(mpbots_globals.turret_failures[index].point.z - point->z) < 2.0f)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* port: (a Halo 3 level) a turret given up on the way: left be by this bot a
+while, as any vehicle it gave up on, and (`note`: given up below it) the place
+noted for the others */
+static void mpbots_turret_give_up(struct mpbots_bot *bot, real_point3d const *position, char const *why, real away, boolean note)
+{
+	struct object_datum *turret = object_try_and_get(bot->vehicle_index);
+
+	mpbots_globals.vehicle_giveups++;
+	platform_log("mpbots: bot %ld gave up on %s (%s), %.1f away", (long)(bot - mpbots_globals.bots) + 1,
+		turret ? tag_get_name(turret->definition_index) : "a turret", why, away);
+	if (note)
+		mpbots_turret_failure_note(bot->vehicle_index, position);
+	mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
+	mpbots_vehicle_forget(bot);
 }
 
 /* port: going for a vehicle: the goal its seat's entrance (worked out again
@@ -8168,6 +8252,7 @@ static void mpbots_vehicle_consider(struct mpbots_bot *bot, struct mpbots_tick *
 	/* (the walk there: some 2 units a second, and a while; 25 s at least) */
 	bot->vehicle_deadline_tick = now + TICKS_PER_SECOND * (long)MAX(25.0f, best_distance / 1.6f + 8.0f);
 	bot->vehicle_near_tick = 0;
+	bot->vehicle_far_ticks = 0;
 	bot->vehicle_presses = 0;
 	bot->vehicle_press_tick = 0;
 	mpbots_vehicle_goal(bot, unit_index);
@@ -8219,6 +8304,13 @@ static void mpbots_turret_consider(struct mpbots_bot *bot, struct mpbots_tick *t
 		{
 			continue;
 		}
+		/* port: (a Halo 3 level: not from where another bot gave it up below it a while ago - the way it
+		knows from there is one it does not climb; from another side, as any) */
+		if (halo3_mode_active() && mpbots_turret_failure_near(vehicle_index, &tick->position, MPBOTS_TURRET_FAILURE_REACH))
+		{
+			mpbots_globals.turret_failure_skips++;
+			continue;
+		}
 		seat_index = mpbots_turret_seat(vehicle_index);
 		if (seat_index == NONE || mpbots_seat_occupant(vehicle_index, seat_index) != NONE ||
 			mpbots_seat_claimer(vehicle_index, seat_index, bot) ||
@@ -8240,6 +8332,7 @@ static void mpbots_turret_consider(struct mpbots_bot *bot, struct mpbots_tick *t
 	bot->vehicle_tick = now;
 	bot->vehicle_deadline_tick = now + TICKS_PER_SECOND * 25;
 	bot->vehicle_near_tick = 0;
+	bot->vehicle_far_ticks = 0;
 	bot->vehicle_presses = 0;
 	bot->vehicle_press_tick = 0;
 	mpbots_vehicle_goal(bot, unit_index);
@@ -8298,6 +8391,27 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 		mpbots_vehicle_forget(bot);
 		return;
 	}
+	/* port: (a Halo 3 turret: given up as Halo 3's AI gives up a seat it goes for - actors.cpp,
+	actor_vehicle_update, its "entering" state: a timer that runs while the actor is further than 5 units
+	from the vehicle (distance squared 25), and at k_vehicle_enter_timeout_seconds, 10 s, the vehicle let
+	go -, and at once where another bot gave it up below it, the way up from there one it does not
+	climb. Not the 25 s of any vehicle, bot after bot. Halo 1 games as before) */
+	if (bot->vehicle_turret && halo3_mode_active())
+	{
+		if (mpbots_distance3d(&vehicle->object.position, position) > 5.0f)
+			bot->vehicle_far_ticks++;
+		if (bot->vehicle_far_ticks > TICKS_PER_SECOND * MPBOTS_TURRET_ENTER_SECONDS)
+		{
+			mpbots_turret_give_up(bot, position, "not near it in 10 s", mpbots_distance3d(target, position),
+				(boolean)(target->z - position->z > 1.5f));
+			return;
+		}
+		if (target->z - position->z > 1.5f && mpbots_turret_failure_near(bot->vehicle_index, position, 1.5f))
+		{
+			mpbots_turret_give_up(bot, position, "where another gave it up", mpbots_distance3d(target, position), TRUE);
+			return;
+		}
+	}
 	if (now > bot->vehicle_deadline_tick || bot->vehicle_presses > 10)
 	{
 		/* (port: debug.txt's; every bot leaving it be a while too was
@@ -8328,11 +8442,7 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 		}
 		else if (now - bot->vehicle_near_tick > TICKS_PER_SECOND * 4 && target->z - position->z > 1.5f)
 		{
-			mpbots_globals.vehicle_giveups++;
-			platform_log("mpbots: bot %ld gave up on %s (stuck below it), %.1f away", (long)(bot - mpbots_globals.bots) + 1,
-				tag_get_name(vehicle->definition_index), away);
-			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
-			mpbots_vehicle_forget(bot);
+			mpbots_turret_give_up(bot, position, "stuck below it", away, TRUE);
 			return;
 		}
 	}
@@ -9128,7 +9238,7 @@ static void mpbots_vehicle_census(void)
 	platform_log("mpbots: vehicles at tick %ld: %ld of %ld bots riding (%ld driving, %ld gunning, %ld passengers), %ld going to one; "
 		"vehicles %ld, %ld with riders; driven %.0f units; in %ld (driver %ld, gunner %ld, passenger %ld), out %ld (flipped %ld, "
 		"stuck %ld, at the goal %ld, no driver %ld, other %ld, no enemy %ld, hurt %ld), righted %ld; kills riding %ld (driving %ld), "
-		"%.1f s of gunners' and passengers' fire; %ld path searches driving; turrets %ld, manned %ld times, %.1f s of their fire, %ld kills from one; "
+		"%.1f s of gunners' and passengers' fire; %ld path searches driving; turrets %ld, manned %ld times, %.1f s of their fire, %ld kills from one, %ld times left be where one gave up; "
 		"in by kind: tank %ld, jeep %ld, scout %ld; first in at tick %ld; %.0f s riding; %ld seats taken over, %ld given up on the way%s", now,
 		riding[_mpbots_seat_driver] + riding[_mpbots_seat_gunner] + riding[_mpbots_seat_passenger], alive,
 		riding[_mpbots_seat_driver], riding[_mpbots_seat_gunner], riding[_mpbots_seat_passenger], going, vehicles, occupied,
@@ -9141,7 +9251,7 @@ static void mpbots_vehicle_census(void)
 		mpbots_globals.vehicle_flips, mpbots_globals.riding_kills[0] + mpbots_globals.riding_kills[1], mpbots_globals.riding_kills[0],
 		(double)mpbots_globals.riding_fire_ticks / TICKS_PER_SECOND, mpbots_globals.driving_searches,
 		mpbots_globals.turret_count, mpbots_globals.turret_entries, (double)mpbots_globals.turret_fire_ticks / TICKS_PER_SECOND,
-		mpbots_globals.turret_kills, mpbots_globals.vehicle_entries_by_kind[0], mpbots_globals.vehicle_entries_by_kind[1],
+		mpbots_globals.turret_kills, mpbots_globals.turret_failure_skips, mpbots_globals.vehicle_entries_by_kind[0], mpbots_globals.vehicle_entries_by_kind[1],
 		mpbots_globals.vehicle_entries_by_kind[2], mpbots_globals.first_entry_tick, (double)mpbots_globals.riding_ticks / TICKS_PER_SECOND,
 		mpbots_globals.vehicle_take_overs, mpbots_globals.vehicle_giveups, mpbots_vehicles_enabled() ? "" : " (bots take no vehicles: mpbots.vehicles false)");
 }
