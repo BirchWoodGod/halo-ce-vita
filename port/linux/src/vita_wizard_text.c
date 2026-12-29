@@ -245,6 +245,13 @@ static const char *const texts[VW_TEXT_COUNT] =
 		"line is only a list: there is nothing to press.)",
 	/* (the level's size on the Vita) */
 	[VW_TEXT_PLAN_LEVEL_HELP] = "Takes %s on the Vita's memory card. (This line is only a list: there is nothing to press.)",
+	[VW_TEXT_PLAN_SOUNDS] = "HALO 3 SOUNDS",
+	/* (their size on the Vita) */
+	[VW_TEXT_PLAN_SOUNDS_HELP] = "The sounds that all your Halo 3 levels share, made from your own game. Sent once for all of "
+		"them; a new level adds only its own. Takes %s on the Vita's memory card. (This line is only a list: there is nothing "
+		"to press.)",
+	/* (in the plan's sentence and while sending) */
+	[VW_TEXT_PLAN_SOUNDS_WORDS] = "Halo 3's sounds",
 	/* (the room needed, the room free) */
 	[VW_TEXT_PLAN_NO_ROOM] = "The memory card doesn't have enough room: this needs %s and the card has %s free.",
 	[VW_TEXT_PLAN_NO_ROOM_DO] = "Press BACK until you reach PICK YOUR LEVELS and untick some levels, or make room on the card. "
