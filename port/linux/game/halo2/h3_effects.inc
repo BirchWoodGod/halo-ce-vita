@@ -5068,11 +5068,10 @@ parent's at 4), NULL */
 H2_ALIGN static char const *h3fx_material_parent(char const *material)
 {
 	struct h3_cache *cache = h3fx.cache;
-	long matg = h3_cache_find_tag(cache, 'matg', NULL), count, i;
+	long count, i;
 	unsigned long elements;
-	struct h3_cache_tag t;
 
-	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3_cache_block(cache, t.address + 0x464, 0x170, &count, &elements))
+	if (!h3fx_global_materials(&elements, &count))
 		return NULL;
 	for (i = 0; i < count; i++)
 	{
@@ -5133,17 +5132,13 @@ H2_ALIGN static void h3fx_surface_impacts(struct build *build, long foot, char c
 	for (i = 0; i < count; i++)
 	{
 		short global = (short)h3_cache_read16(cache, elements + 0x18 * (unsigned long)i + 0x10);
-		long matg = global >= 0 ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, materials_count = 0, effect = NONE, depth;
+		long materials_count = 0, effect = NONE, depth;
 		unsigned long materials = 0;
-		struct h3_cache_tag g;
 		char const *material, *own;
 		short made;
 
-		if (matg == NONE || !h3_cache_tag_get(cache, matg, &g) || !g.address || !h3_cache_block(cache, g.address + 0x464, 0x170, &materials_count, &materials) ||
-			global >= materials_count)
-		{
+		if (global < 0 || !h3fx_global_materials(&materials, &materials_count) || global >= materials_count)
 			continue;
-		}
 		own = material = h3_cache_string(cache, h3_cache_read32(cache, materials + 0x170 * (unsigned long)global));
 		for (depth = 0; material && material[0] && effect == NONE && depth < 8; depth++)
 		{
