@@ -435,7 +435,7 @@ static void h3tu_pad_draw(struct h3_theater_view const *view)
 	wchar_t const *status = L"";
 	short e, place = 0;
 
-	h3pu_bitmaps_draw(screen, "", 0);
+	h3pu_bitmaps_draw(screen, "", 0, NULL);
 	/* (the datasource's elements in its order, each one the Theater shows at the list's next place) */
 	for (e = 0; list && e < h3tu.element_count && place < list->rows; e++)
 	{
