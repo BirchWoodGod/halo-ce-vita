@@ -3786,6 +3786,11 @@ boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *ma
 	return TRUE;
 }
 
+boolean guide_match_elsewhere(void)
+{
+	return guide.match_known && guide.match.seat == SOCIAL_SEAT_ELSEWHERE && guide.match.seat_busy;
+}
+
 boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
 {
 	boolean on = match_state() == SOCIAL_MATCH_SEARCHING;

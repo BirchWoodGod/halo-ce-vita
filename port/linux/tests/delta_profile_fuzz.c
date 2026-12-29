@@ -60,6 +60,21 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 		}
 	}
 	{
+		char platform[SOCIAL_SEAT_PLATFORM_SIZE];
+		int seat, busy;
+
+		/* (a seat read is one of the three, its platform inside its field
+		and only for elsewhere) */
+		if (delta_profile_parse_seat(text, &seat, &busy, platform, (int)sizeof(platform)))
+		{
+			if ((seat != SOCIAL_SEAT_HERE && seat != SOCIAL_SEAT_FREE && seat != SOCIAL_SEAT_ELSEWHERE) ||
+				strlen(platform) >= sizeof(platform) || (seat != SOCIAL_SEAT_ELSEWHERE && platform[0]))
+				__builtin_trap();
+		}
+		else if (seat != SOCIAL_SEAT_UNKNOWN || busy || platform[0])
+			__builtin_trap();
+	}
+	{
 		char fields[384];
 		int length;
 

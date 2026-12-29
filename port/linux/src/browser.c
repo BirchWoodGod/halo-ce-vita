@@ -4512,7 +4512,10 @@ static struct
 	int polling;
 	unsigned long poll_time;
 	int logged_state;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1 };
+	/* the site has no seat for profiles on two machines (404): not asked
+	again this session */
+	int seat_absent;
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0 };
 
 static const char *match_state_word(int state)
 {
@@ -4529,6 +4532,10 @@ static const char *match_refusal(const char *reason, int status)
 		return "Party too big";
 	if (!strcmp(reason, "needs_maps"))
 		return "Missing maps";
+	/* (one profile on two machines: the other one is searching or in a
+	party; this one stays signed in) */
+	if (!strcmp(reason, "other_machine"))
+		return "You're playing on another machine.";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
 	/* (another title's playlist, or a party member in another game) */
@@ -4546,6 +4553,10 @@ of a POST too */
 static void match_keep(const struct social_match *read)
 {
 	struct social_match kept = matchmaking.match;
+	int seat = kept.seat, seat_busy = kept.seat_busy;
+	char seat_platform[SOCIAL_SEAT_PLATFORM_SIZE];
+
+	memcpy(seat_platform, kept.seat_platform, sizeof(seat_platform));
 
 	if (read->playlist_count || !read->has_state)
 	{
@@ -4582,8 +4593,42 @@ static void match_keep(const struct social_match *read)
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
 	}
+	/* (the seat is browser.c's own ask's, not /v1/match's) */
+	kept.seat = seat;
+	kept.seat_busy = seat_busy;
+	memcpy(kept.seat_platform, seat_platform, sizeof(kept.seat_platform));
 	matchmaking.match = kept;
 	matchmaking.serial++;
+}
+
+/* (another title's copy, linked, after its playlists are listed) which of
+the profile's machines holds its seat: POST /v1/social/seat {} reads it,
+changing nothing (docs: one machine at a time); a site without it (404)
+isn't asked again. Halo 1's copy doesn't ask: its asks stay as they were */
+static void update_match_seat(char *response)
+{
+	char error[256], platform[SOCIAL_SEAT_PLATFORM_SIZE];
+	int status, no_key, value = SOCIAL_SEAT_UNKNOWN, busy = 0;
+
+	response[0] = 0;
+	status = site_request("/v1/social/seat", "", response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	platform[0] = 0;
+	if (status != 200 || !delta_profile_parse_seat(response, &value, &busy, platform, (int)sizeof(platform)))
+		value = SOCIAL_SEAT_UNKNOWN, busy = 0;
+	pthread_mutex_lock(&browser_lock);
+	if (status == 404)
+		matchmaking.seat_absent = 1;
+	if (matchmaking.match.seat != value || matchmaking.match.seat_busy != busy ||
+		strcmp(matchmaking.match.seat_platform, platform))
+	{
+		if (value == SOCIAL_SEAT_ELSEWHERE && busy && !(matchmaking.match.seat == value && matchmaking.match.seat_busy))
+			platform_log("Matchmaking: this profile is playing on another machine");
+		matchmaking.match.seat = value;
+		matchmaking.match.seat_busy = busy;
+		snprintf(matchmaking.match.seat_platform, sizeof(matchmaking.match.seat_platform), "%s", platform);
+		matchmaking.serial++;
+	}
+	pthread_mutex_unlock(&browser_lock);
 }
 
 static void update_match(void)
@@ -4653,6 +4698,8 @@ static void update_match(void)
 			matchmaking.serial++;
 		}
 		pthread_mutex_unlock(&browser_lock);
+		if (parsed && title && linked && !matchmaking.seat_absent)
+			update_match_seat(response);
 		return;
 	}
 	if (polling)
