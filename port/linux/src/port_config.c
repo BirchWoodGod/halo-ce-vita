@@ -3185,7 +3185,8 @@ static const struct config_setting config_settings[] =
 		"the main menu." },
 	{ "debug.gpu_flush_draws", _config_integer, "-1", "HALO_GPU_FLUSH_DRAWS", _environment_value, _platform_desktop,
 		"Flush the GPU every this many draws. -1 means every 3 on Intel with\n"
-		"Mesa. 0 never does." },
+		"Mesa from Gen12 (Tiger Lake) on, and on Intel graphics it doesn't\n"
+		"know. 0 never does." },
 	{ "debug.gpu_visibility_readback", _config_string, "\"auto\"", "HALO_GPU_VISIBILITY_READBACK", _environment_value, _platform_desktop,
 		"How lens flare and light glow tests get their results. auto reads\n"
 		"them on the CPU except on NVIDIA. cpu or buffer forces one." },
