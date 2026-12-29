@@ -29,6 +29,10 @@ back sets its lobby up */
 void h3_film_frame(void);
 /* whether a film is being played back (the bots then think nothing: the film plays them) */
 boolean h3_film_playing(void);
+/* (h3_campaign.c, a cinematic's scene whose structure BSP's part is being made) a mission's film's say on the switch:
+1 switch now (waiting for the part), 0 hold the scene, -1 as ever; and the switch made, for the film being recorded */
+long h3_film_cinematic_part_switch(void);
+void h3_film_cinematic_part_switched(void);
 /* (mpbots.c) whether a machine plays one of the film's bots: the game plays it as a bot */
 boolean h3_film_machine_is_bot(long machine_index);
 /* (network_damage.c) whether a machine plays one of the film's joined machines: its players' hits
@@ -61,6 +65,9 @@ struct h3_film_entry
 	boolean campaign, survival;
 	/* a game of this machine alone, not hosted (Forge's): its edits are not in the film, so it does not play */
 	boolean local_game;
+	/* a mission's film begun past its level's start - a saved game taken, RESUME's -: that state is not in the film, so it
+	does not play */
+	boolean resumed;
 	/* its file's name in its folder */
 	char file[256];
 	/* its chdr's name and description */

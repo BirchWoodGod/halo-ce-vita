@@ -2465,6 +2465,8 @@ static void h3cin_update(void)
 		}
 		if (s->bsp >= 0 && s->bsp != h3_level_parts_installed())
 		{
+			long h3_film_cinematic_part_switch(void);
+			void h3_film_cinematic_part_switched(void);
 			int state = h3_level_part_request_urgent(s->bsp);
 
 			/* (the tick the scene's part was published at depended on
@@ -2472,8 +2474,11 @@ static void h3cin_update(void)
 			determinism check - HALO_DETERMINISM, or HALO_H3_PARTS_WAIT=1 - the game waits for the part here, as a
 			teleport's switch and the return switch do: the switch at the tick the scene asks, every run. Play
 			otherwise holds the frame while the game ticks, as before; HALO_H3_SPEC_RULES=0 too) */
+			/* (a mission's film played back: at the film's tick, h3_film_campaign.inc) */
+			long film = h3_film_cinematic_part_switch();
+
 			if (state != 2 && state != 3 && h3_spec_rules() && ((HALO_ENV_TICK("HALO_DETERMINISM") && *HALO_ENV_TICK("HALO_DETERMINISM")) ||
-				(HALO_ENV_TICK("HALO_H3_PARTS_WAIT") && atoi(HALO_ENV_TICK("HALO_H3_PARTS_WAIT")))))
+				(HALO_ENV_TICK("HALO_H3_PARTS_WAIT") && atoi(HALO_ENV_TICK("HALO_H3_PARTS_WAIT"))) || film == 1))
 			{
 				unsigned long long waited = vita_host_time_us();
 
@@ -2483,11 +2488,15 @@ static void h3cin_update(void)
 					(vita_host_time_us() - waited) / 1e3, s->bsp);
 			}
 
+			/* (the film's game switched later: the frame held until then) */
+			if (film == 0 && state == 2)
+				state = 1;
 			if (state == 2)
 			{
 				unsigned long long began = vita_host_time_us();
 
 				scenario_switch_structure_bsp((short)h3_level_part_scenario_index(s->bsp));
+				h3_film_cinematic_part_switched();
 				platform_log("h3 cinematics: scene %s: switched to its structure BSP %ld in %.0f ms (tick %ld, the cinematic's frame %ld)", s->name, s->bsp,
 					(vita_host_time_us() - began) / 1e3, (long)game_time_get(), h3cin.frame);
 			}

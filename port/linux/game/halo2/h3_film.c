@@ -176,6 +176,9 @@ enum
 	_h3_film_record_save_step = 's',
 	/* the player's press that skips a cutscene */
 	_h3_film_record_skip = 'K',
+	/* (a campaign film, version 2 of its chunk; in the tick, after its record) a cinematic's scene switched to the
+	structure BSP it was waiting for */
+	_h3_film_record_part = 'B',
 };
 
 enum
@@ -1725,6 +1728,8 @@ char const *h3_film_unplayable_reason(struct h3_film_entry const *entry)
 		return "A Firefight film: the Theater does not play those yet.";
 	if (entry->local_game)
 		return "A Forge film: its edits are not in the film, so the Theater can't play it.";
+	if (entry->resumed)
+		return "Recorded in a resumed game: the saved game it began from is not in the film, so the Theater can't play it.";
 	if (entry->other_files)
 		return !strcmp(entry->files, "mcc") ? "Recorded with the MCC files: it plays only with them, not with the Xbox 360 files in use." :
 			!strcmp(entry->files, "xbox360") ? "Recorded with the Xbox 360 files: it plays only with them, not with the MCC files in use." :
@@ -1846,7 +1851,11 @@ static boolean h3_film_entry_read(short folder, char const *name, struct h3_film
 		version 3 - in the lobby the Theater hosts for it, and only a hosted game's: a game of this machine alone,
 		Forge's, has no lobby to host again) */
 		entry->local_game = !entry->campaign && !setup.has_network_game;
-		entry->playable = !entry->xbox360 && !entry->other_files && !entry->survival && !(entry->campaign && halo3odst_mode_active()) &&
+		/* (a mission's film plays from its level's start: one begun past it was of a saved game taken - RESUME's -, whose
+		state the film does not hold) */
+		entry->resumed = entry->campaign && setup.start_tick != 0;
+		entry->playable = !entry->xbox360 && !entry->other_files && !entry->survival && !entry->resumed &&
+			!(entry->campaign && halo3odst_mode_active()) &&
 			setup.version == (entry->campaign ? H3_FILM_VERSION_CAMPAIGN : H3_FILM_VERSION) &&
 			setup.action_size == (long)sizeof(struct player_action) &&
 			setup.network_game_size == (long)sizeof(struct network_game) &&
@@ -1995,6 +2004,7 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 	if (h3_film_is_campaign())
 	{
 		void main_set_map_name(char const *map_name);
+		void main_disallow_persistent_storage(void);
 		void main_set_difficulty(short difficulty);
 		void h3_coop_solo_start(void);
 
@@ -2009,6 +2019,9 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 		h3_coop_solo_start();
 		h3_film.level_pending = TRUE;
 		main_set_map_name(level);
+		/* (from the level's own start, as the film began: a saved game of the level - SAVE AND QUIT's - is not taken, its
+		clock, objects and players another game's) */
+		main_disallow_persistent_storage();
 		h3_film.hosted_at = system_milliseconds();
 		platform_log("film: the Theater plays %s (%s, a mission's film, %ld ticks)", entry->file, level, h3_film.length);
 		return TRUE;

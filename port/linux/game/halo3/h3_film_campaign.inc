@@ -93,7 +93,8 @@ enum
 
 enum
 {
-	H3_FILM_CAMPAIGN_CHUNK_VERSION = 1,
+	/* (2: a cinematic's switch to a scene's structure BSP is in the stream, 'B'; a version 1 film plays without them) */
+	H3_FILM_CAMPAIGN_CHUNK_VERSION = 2,
 	/* a pass's record after its type: requests (4), structure BSP (2), the tick after it (4) */
 	H3_FILM_PASS_SIZE = 10,
 };
@@ -173,7 +174,7 @@ static boolean h3_film_campaign_read_chunk(unsigned char const *chunk, long chun
 	if (chunk_size - H3_FILM_BLF_HEADER != (long)sizeof(h3_film.campaign))
 		return FALSE;
 	memcpy(&h3_film.campaign, chunk + H3_FILM_BLF_HEADER, sizeof(h3_film.campaign));
-	return h3_film.campaign.version == H3_FILM_CAMPAIGN_CHUNK_VERSION;
+	return h3_film.campaign.version >= 1 && h3_film.campaign.version <= H3_FILM_CAMPAIGN_CHUNK_VERSION;
 }
 
 /* (playback, each frame until the film's first tick) the campaign's settings the film's, for whatever starts its level */
@@ -235,9 +236,10 @@ static void h3_film_campaign_tick_begins(long tick)
 	if (!h3_film_is_campaign())
 		return;
 	type = h3_film_next_between();
-	while (type == _h3_film_record_pass || type == _h3_film_record_save_step)
+	while (type == _h3_film_record_pass || type == _h3_film_record_save_step || type == _h3_film_record_part)
 	{
 		h3_film_mismatch(tick, type == _h3_film_record_pass ? "the film's pass of the main loop was not made before this tick" :
+			type == _h3_film_record_part ? "the film's cinematic switched its structure BSP in the tick before, this one did not" :
 			"the film's step of the save's wait was not made before this tick");
 		if (h3_film.ended)
 			return;
@@ -447,4 +449,29 @@ boolean h3_film_skip_asked(void)
 		return FALSE;
 	}
 	return h3_film_campaign_playing() && !h3_film_campaign.applying_skip;
+}
+
+/* (h3_campaign.c, a cinematic's scene waiting for its structure BSP's part, made on a worker) The tick the part is
+ready at is the worker's wall-clock time, and the scene holds its frame, and its script, until it is: so the same
+mission played again switched some ticks earlier or later, and was another game from there. A film of it keeps the
+tick of the switch ('B', in the tick); played back, the scene holds until the film's tick and switches there, the
+game waiting for the part when it is not made yet. 1: switch now (the part waited for); 0: hold, not yet; -1: as
+ever (no film of a mission, or one of version 1) */
+long h3_film_cinematic_part_switch(void)
+{
+	if (!h3_film.read || !h3_film_title() || !h3_film_campaign_playing() || h3_film.campaign.version < 2)
+		return -1;
+	if (h3_film_peek() != _h3_film_record_part)
+		return 0;
+	h3_film_get_byte();
+	platform_log("film: the cinematic's structure BSP switched at tick %ld, as recorded", (long)game_time_get());
+	return 1;
+}
+
+/* (h3_campaign.c) the scene switched to its structure BSP: kept in the film being recorded */
+void h3_film_cinematic_part_switched(void)
+{
+	if (!h3_film.read || !h3_film_title() || !h3_film_campaign_recording() || !h3_film.in_tick)
+		return;
+	h3_film_put_byte(_h3_film_record_part);
 }
