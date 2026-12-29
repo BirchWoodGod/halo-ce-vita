@@ -133,6 +133,7 @@ static struct
 	short forge_map;            /* a basic.maps index */
 	boolean maps_for_forge;     /* SELECT MAP opened from the Forge lobby */
 	boolean quit_asked;
+	boolean clan_from_main;     /* CLAN opened from the main menu, not FRIENDS' clan row */
 	/* the difficulty icons' sheet read (a campaign level's difficulty_large_ui), and whether that was tried */
 	boolean icons_tried;
 	unsigned char *icons;
@@ -252,6 +253,12 @@ static void front_icons_read(void)
 
 /* ---------- the rows of each of this front end's screens */
 
+/* whether Delta is on (network.online): FRIENDS and CLAN shown */
+static boolean front_delta_on(void)
+{
+	return config_boolean("network.online") != 0;
+}
+
 static short front_main_rows(short *rows)
 {
 	short count = 0;
@@ -264,6 +271,12 @@ static short front_main_rows(short *rows)
 	rows[count++] = _basic_main_join;
 	rows[count++] = _basic_main_forge;
 	rows[count++] = _basic_main_theater;
+	/* (Delta's friends and clan - h3_social.h -, where Delta is on) */
+	if (front_delta_on())
+	{
+		rows[count++] = _basic_main_friends;
+		rows[count++] = _basic_main_clan;
+	}
 	rows[count++] = _basic_main_settings;
 	rows[count++] = _basic_main_quit;
 	return count;
@@ -559,6 +572,16 @@ static boolean front_accept(void)
 			basic.focus[_basic_screen_theater] = _front_theater_film;
 			platform_log("h3 front: THEATER");
 			return TRUE;
+		case _basic_main_friends:
+		case _basic_main_clan:
+			h3_social_screen(1);
+			basic_social_read();
+			front.clan_from_main = row == _basic_main_clan;
+			screen_open(row == _basic_main_clan ? _basic_screen_clan : _basic_screen_friends);
+			basic.focus[basic.screen] = 0;
+			platform_log("h3 front: %s (%d rows)", row == _basic_main_clan ? "CLAN" : "FRIENDS",
+				row == _basic_main_clan ? basic_social.clan_count : basic_social.count);
+			return TRUE;
 		case _basic_main_settings:
 			front_tab_open(front.tab);
 			platform_log("h3 front: SETTINGS");
@@ -675,6 +698,9 @@ static boolean front_accept(void)
 	case _basic_screen_theater:
 		note("Saved films aren't supported in this build yet.");
 		return TRUE;
+	case _basic_screen_friends:
+		front.clan_from_main = FALSE;
+		return FALSE;
 	case _basic_screen_controls:
 #if BASIC_CONTROLS_PAGE
 		if (focus == _front_controls_page)
@@ -754,6 +780,14 @@ static boolean front_back(void)
 	case _basic_screen_theater:
 	case _basic_screen_controls:
 	case _basic_screen_display:
+		screen_open(_basic_screen_main);
+		return TRUE;
+	/* (CLAN opened from the main menu: back to it) */
+	case _basic_screen_clan:
+		if (!front.clan_from_main)
+			return FALSE;
+		h3_social_screen(0);
+		front.clan_from_main = FALSE;
 		screen_open(_basic_screen_main);
 		return TRUE;
 	case _basic_screen_profile:
@@ -1390,6 +1424,8 @@ static void front_main_row_text(short row, char const **name, char const **line)
 	case _basic_main_join: *name = "JOIN GAME"; *line = "Join a friend on your network, online, or by address."; return;
 	case _basic_main_forge: *name = "FORGE"; *line = "Edit a map: place, move and remove objects."; return;
 	case _basic_main_theater: *name = "THEATER"; *line = "Watch your saved films. Not supported in this build yet."; return;
+	case _basic_main_friends: *name = "FRIENDS"; *line = "Your Delta friends: where they are, invites and requests."; return;
+	case _basic_main_clan: *name = "CLAN"; *line = "Your Delta clan: its members, ranks and recruits."; return;
 	case _basic_main_settings: *name = "SETTINGS"; *line = "Controls, appearance and display."; return;
 	case _basic_main_quit: *name = "QUIT"; *line = "Close the game."; return;
 	}
@@ -1772,6 +1808,45 @@ static int front_draw(boolean scene)
 		line = focus == _front_theater_film ? "Choose a film to watch." : "Start the film.";
 		a_word = NULL;
 		break;
+	/* (FRIENDS, CLAN and a player's card: the friends service's lists - h3_social.h -, in this front end's look) */
+	case _basic_screen_friends:
+	case _basic_screen_clan:
+	{
+		boolean clan = basic.screen == _basic_screen_clan;
+		struct h3_social_row const *rows = clan ? basic_social.clan_rows : basic_social.rows;
+		short count = (short)(clan ? basic_social.clan_count : basic_social.count);
+		char title[64], detail[H3_SOCIAL_LINE + 96];
+
+		if (clan)
+			h3_social_clan_title(title, (int)sizeof(title));
+		front_head(left, clan ? (title[0] ? title : "CLAN") : "FRIENDS");
+		front_card(right);
+		front_list(x, y, width, count, focus, clan ? clan_row : friend_row);
+		if (focus >= 0 && focus < count)
+		{
+			if (clan)
+				h3_social_clan_line(&rows[focus], detail, (int)sizeof(detail));
+			else
+				h3_social_row_line(&rows[focus], detail, (int)sizeof(detail));
+			front_pane(pane_x, y, pane_width, 150.0f, rows[focus].name, detail);
+		}
+		line = clan ? "A on a member for their card." : "A on a friend for their card; the first row is your clan.";
+		break;
+	}
+	case _basic_screen_player:
+	{
+		char name[H3_SOCIAL_NAME], status[96];
+
+		h3_social_card(name, (int)sizeof(name), status, (int)sizeof(status));
+		front_head(left, "PLAYER DETAILS");
+		front_card(right);
+		front_list(x, y, width, (short)basic_social.action_count, focus, action_row);
+		front_pane(pane_x, y, pane_width, 110.0f, name, focus >= 0 && focus < basic_social.action_count ?
+			h3_social_action_line(basic_social.actions[focus]) : status);
+		ui_overlay_text(UI_FONT_ONLINE, 12.0f, pane_x + 12.0f, y + 116.0f, UI_ALIGN_LEFT, FRONT_ICE, status);
+		line = "A to do it.";
+		break;
+	}
 	case _basic_screen_controls:
 	{
 		static char const *const names[NUMBER_OF_FRONT_CONTROLS_ROWS] = { "BUTTONS AND KEYS", "MORE SETTINGS" };
