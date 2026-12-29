@@ -1,4 +1,4 @@
-/* tag_relocate.h: moving cache file data off the Xbox tag cache address (port/linux/src/tag_relocate.c) */
+/* tag_relocate.h: moving cache file data off the Xbox tag cache address (tag_relocate.c, beside it) */
 #ifndef HALO_TAG_RELOCATE_H
 #define HALO_TAG_RELOCATE_H
 
