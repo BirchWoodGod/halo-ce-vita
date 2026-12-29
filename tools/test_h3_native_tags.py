@@ -891,7 +891,16 @@ def test_mcc_maps_player_hands_are_the_stock_arms(binary):
     hands are the arms the weapons were made with before, by name: no stock
     map's first person changes"""
     maps = folder("HALO_H3_MCC_MAPS")
-    names = sorted(p.stem for p in Path(maps).glob("*.map") if p.stem not in ("shared", "campaign", "mainmenu"))
+    import struct
+
+    def multiplayer(path):
+        # (the header's scenario type at 0x18: 1 for a multiplayer level; the
+        # campaign's levels, 0, have no multiplayer representations)
+        with open(path, "rb") as file:
+            header = file.read(0x1A)
+        return len(header) == 0x1A and struct.unpack_from("<h", header, 0x18)[0] == 1
+
+    names = sorted(p.stem for p in Path(maps).glob("*.map") if multiplayer(p))
     if not names:
         pytest.skip("no maps")
     for name in names:
