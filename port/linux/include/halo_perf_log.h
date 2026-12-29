@@ -113,6 +113,47 @@ enum halo_perf_phase
 	_halo_perf_bipeds_physics,
 	_halo_perf_bipeds_animation,
 	_halo_perf_bipeds_collision,
+	/* the render's world part split (render_window), each inside world: the
+	visibility (the clusters and surfaces in view), the sky, the lights'
+	setup for the scene, the structure's surfaces sorted and its lightmap
+	pass, the dynamic lights' passes, the decals' layers, the structure's
+	texture pass, its shine and reflections, the fog, the detail objects,
+	and the debug and editor drawing after the scene */
+	_halo_perf_world_visibility,
+	_halo_perf_world_sky,
+	_halo_perf_world_lights_setup,
+	_halo_perf_world_structure_setup,
+	_halo_perf_world_lightmaps,
+	_halo_perf_world_lights,
+	_halo_perf_world_decals,
+	_halo_perf_world_textures,
+	_halo_perf_world_shine,
+	_halo_perf_world_fog,
+	_halo_perf_world_detail_objects,
+	_halo_perf_world_debug,
+	/* the render's objects part split: the first-person weapon's update,
+	the objects' models (render_objects), their shadows, and the game
+	type's and Forge's markers */
+	_halo_perf_objects_first_person,
+	_halo_perf_objects_models,
+	_halo_perf_objects_shadows,
+	_halo_perf_objects_markers,
+	/* the render's HUD part split: the HUD itself (interface_draw_screen),
+	the screen flash, and the menus' widgets with the interface's begin
+	and end */
+	_halo_perf_hud_interface,
+	_halo_perf_hud_flash,
+	_halo_perf_hud_widgets,
+	/* spare timers for a search: placed by hand around what is looked at,
+	in a test build, and taken out again (they nest in anything) */
+	_halo_perf_probe_0,
+	_halo_perf_probe_1,
+	_halo_perf_probe_2,
+	_halo_perf_probe_3,
+	_halo_perf_probe_4,
+	_halo_perf_probe_5,
+	_halo_perf_probe_6,
+	_halo_perf_probe_7,
 	NUMBER_OF_HALO_PERF_PHASES
 };
 
@@ -148,6 +189,13 @@ enum halo_perf_counter
 	ticks it left unrun (game_time.c) */
 	_halo_perf_tick_guard_frames,
 	_halo_perf_tick_guard_ticks_left,
+	/* the structure culling's walk (structure_culling_traverse): the buckets
+	looked at, the surfaces in the buckets kept, the triangles tested one by
+	one, and the surfaces the frame's structure passes then draw */
+	_halo_perf_culling_buckets,
+	_halo_perf_culling_pairings,
+	_halo_perf_culling_triangles,
+	_halo_perf_structure_surfaces,
 	NUMBER_OF_HALO_PERF_COUNTERS
 };
 

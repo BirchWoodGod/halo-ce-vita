@@ -857,7 +857,9 @@ static void render_window(
 	parameters.fog = render.fog;
 
 	HALO_PERF_RENDER_PART(_halo_perf_render_world);
+	HALO_PERF_BEGIN(_halo_perf_world_visibility);
 	structure_visibility_compute();
+	HALO_PERF_END(_halo_perf_world_visibility);
 #ifdef HALO_SHADER_PREP
 	/* port: a map's first frame drawn through every material's surfaces
 	(port/linux/game/render_enumerate.c) */
@@ -897,13 +899,17 @@ static void render_window(
 		else
 #endif
 		{
+			HALO_PERF_BEGIN(_halo_perf_world_sky);
 			render_sky();
 			/* port: (Halo 3 mode) the depth its sky wrote cleared: the scene is drawn over it */
 			if (halo3_mode_sky_depth())
 				rasterizer_sky_depth_clear();
+			HALO_PERF_END(_halo_perf_world_sky);
 		}
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
+		HALO_PERF_BEGIN(_halo_perf_objects_first_person);
 		first_person_weapon_render_update();
+		HALO_PERF_END(_halo_perf_objects_first_person);
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		/* port: the first-person weapon's transparent parts are drawn
 		among the opaque scene, blended over the sky where nothing else is:
@@ -928,9 +934,13 @@ static void render_window(
 		}
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
+		HALO_PERF_BEGIN(_halo_perf_world_lights_setup);
 		lights_preprocess_scene();
+		HALO_PERF_END(_halo_perf_world_lights_setup);
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
+		HALO_PERF_BEGIN(_halo_perf_objects_models);
 		render_objects();
+		HALO_PERF_END(_halo_perf_objects_models);
 		/* port: with OpenSauce's motion blur on, the depth the objects
 		leave, for it to keep them sharp (opensauce_postprocess.c; a no-op
 		otherwise) */
@@ -941,9 +951,13 @@ static void render_window(
 		render_enumerate_models();
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
+		HALO_PERF_BEGIN(_halo_perf_world_structure_setup);
 		structure_render_preprocess();
+		HALO_PERF_END(_halo_perf_world_structure_setup);
 		HALO2(HALO2_DRAW_LABEL("structure", NULL))
+		HALO_PERF_BEGIN(_halo_perf_world_lightmaps);
 		structure_render_lightmaps();
+		HALO_PERF_END(_halo_perf_world_lightmaps);
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
 		{
@@ -958,14 +972,19 @@ static void render_window(
 		/* port: display.ray_tracing's
 		traced shadows take the projected ones' place */
 		HALO2(HALO2_DRAW_LABEL("object_shadow", NULL))
+		HALO_PERF_BEGIN(_halo_perf_objects_shadows);
 		if (!modern_lighting_replaces_object_shadows())
 			render_object_shadows();
+		HALO_PERF_END(_halo_perf_objects_shadows);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		HALO2(HALO2_DRAW_LABEL("light_diffuse", NULL))
+		HALO_PERF_BEGIN(_halo_perf_world_lights);
 		lights_render_diffuse();
+		HALO_PERF_END(_halo_perf_world_lights);
 
 		if (decals)
 		{
+			HALO_PERF_BEGIN(_halo_perf_world_decals);
 			rasterizer_decals_begin(_decal_layer_light);
 			for (rendered_cluster_index = 0;
 				rendered_cluster_index < render.rendered_cluster_count;
@@ -974,10 +993,12 @@ static void render_window(
 				rasterizer_decals_draw(rendered_cluster_get(rendered_cluster_index)->cluster_index);
 			}
 			rasterizer_decals_end();
+			HALO_PERF_END(_halo_perf_world_decals);
 		}
 
 		if (decals)
 		{
+			HALO_PERF_BEGIN(_halo_perf_world_decals);
 			rasterizer_decals_begin(_decal_layer_alpha_tested);
 			for (rendered_cluster_index = 0;
 				rendered_cluster_index < render.rendered_cluster_count;
@@ -986,12 +1007,16 @@ static void render_window(
 				rasterizer_decals_draw(rendered_cluster_get(rendered_cluster_index)->cluster_index);
 			}
 			rasterizer_decals_end();
+			HALO_PERF_END(_halo_perf_world_decals);
 		}
 
+		HALO_PERF_BEGIN(_halo_perf_world_textures);
 		structure_render_diffuse_texture();
+		HALO_PERF_END(_halo_perf_world_textures);
 
 		if (decals)
 		{
+			HALO_PERF_BEGIN(_halo_perf_world_decals);
 			rasterizer_decals_begin(_decal_layer_primary);
 			for (rendered_cluster_index = 0;
 				rendered_cluster_index < render.rendered_cluster_count;
@@ -1000,10 +1025,12 @@ static void render_window(
 				rasterizer_decals_draw(rendered_cluster_get(rendered_cluster_index)->cluster_index);
 			}
 			rasterizer_decals_end();
+			HALO_PERF_END(_halo_perf_world_decals);
 		}
 
 		if (decals)
 		{
+			HALO_PERF_BEGIN(_halo_perf_world_decals);
 			rasterizer_decals_begin(_decal_layer_secondary);
 			for (rendered_cluster_index = 0;
 				rendered_cluster_index < render.rendered_cluster_count;
@@ -1012,6 +1039,7 @@ static void render_window(
 				rasterizer_decals_draw(rendered_cluster_get(rendered_cluster_index)->cluster_index);
 			}
 			rasterizer_decals_end();
+			HALO_PERF_END(_halo_perf_world_decals);
 		}
 
 		/* port: the lighting passes over
@@ -1021,13 +1049,16 @@ static void render_window(
 
 		/* port: (tuning.effects = "reduced" leaves the shine and the
 		reflections out) */
+		HALO_PERF_BEGIN(_halo_perf_world_lights);
 		if (render_tuning_draws(_render_tuning_specular_bit))
 			lights_render_specular();
+		HALO_PERF_END(_halo_perf_world_lights);
 		/* port: the view before the
 		level's shine, for the traced reflections (the dynamic lights' shine,
 		a muzzle flash's, is not a surface's) */
 		if (rasterizer_target == _render_target_primary)
 			modern_lighting_shine(rasterizer_camera);
+		HALO_PERF_BEGIN(_halo_perf_world_shine);
 		if (render_tuning_draws(_render_tuning_specular_bit))
 			structure_render_specular_lightmaps();
 		if (render_tuning_draws(_render_tuning_reflections_bit))
@@ -1036,14 +1067,19 @@ static void render_window(
 			structure_render_reflection_mirrors();
 			structure_render_reflections();
 		}
+		HALO_PERF_END(_halo_perf_world_shine);
 		if (rasterizer_target == _render_target_primary)
 			modern_lighting_reflections(rasterizer_camera);
 		HALO_PERF_RENDER_PART(_halo_perf_render_transparent); HALO3_HOOK_FOLIAGE(rasterizer_target == _render_target_primary);
 		structure_render_transparent_geometry();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
+		HALO_PERF_BEGIN(_halo_perf_world_fog);
 		structure_render_fog();
+		HALO_PERF_END(_halo_perf_world_fog);
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
+		HALO_PERF_BEGIN(_halo_perf_objects_markers);
 		game_engine_post_rasterize_objects();
+		HALO_PERF_END(_halo_perf_objects_markers);
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: Forge's markers (port/linux/game/forge_markers.inc) */
 		{
@@ -1083,6 +1119,7 @@ static void render_window(
 
 		if (decals)
 		{
+			HALO_PERF_BEGIN(_halo_perf_world_decals);
 			rasterizer_decals_begin(_decal_layer_water);
 			for (rendered_cluster_index = 0;
 				rendered_cluster_index < render.rendered_cluster_count;
@@ -1091,15 +1128,20 @@ static void render_window(
 				rasterizer_decals_draw(rendered_cluster_get(rendered_cluster_index)->cluster_index);
 			}
 			rasterizer_decals_end();
+			HALO_PERF_END(_halo_perf_world_decals);
 		}
 
+		HALO_PERF_BEGIN(_halo_perf_world_detail_objects);
 		if (render_tuning_draws(_render_tuning_detail_objects_bit))
 			structure_render_detail_objects();
+		HALO_PERF_END(_halo_perf_world_detail_objects);
 		HALO_PERF_RENDER_PART(_halo_perf_render_transparent);
 		rasterizer_transparent_geometry_draw(FALSE);
 		rasterizer_transparent_geometry_stop();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
+		HALO_PERF_BEGIN(_halo_perf_world_fog);
 		structure_render_fog_screen();
+		HALO_PERF_END(_halo_perf_world_fog);
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
 		HALO2(HALO2_DRAW_LABEL("lens_flare_then_post", NULL))
 		rasterizer_lens_flares_draw(); HALO2_HOOK_BLOOM(rasterizer_target == _render_target_primary);
@@ -1133,8 +1175,12 @@ static void render_window(
 
 			/* (the HUD in the interface's units: interface_draw_screen) */
 			HALO2(HALO2_DRAW_LABEL("hud", NULL))
+			HALO_PERF_BEGIN(_halo_perf_hud_interface);
 			interface_draw_screen();
+			HALO_PERF_END(_halo_perf_hud_interface);
+			HALO_PERF_BEGIN(_halo_perf_hud_flash);
 			rasterizer_screen_flash();
+			HALO_PERF_END(_halo_perf_hud_flash);
 			/* port: an OpenSauce map's post-processing after the HUD, and after
 			the menus */
 			if (rasterizer_target == _render_target_primary)
@@ -1143,6 +1189,7 @@ static void render_window(
 					rasterizer_camera->viewport_bounds.x0, rasterizer_camera->viewport_bounds.y0,
 					rasterizer_camera->viewport_bounds.x1, rasterizer_camera->viewport_bounds.y1);
 			}
+			HALO_PERF_BEGIN(_halo_perf_hud_widgets);
 			render_interface_bounds(&rasterizer_camera->viewport_bounds, &bounds);
 			render_interface_begin(TRUE);
 #if !defined(HALO_CONSOLE_ANAMORPHIC_SCREEN) && !defined(HALO_XBOX_CONSOLE)
@@ -1153,6 +1200,7 @@ static void render_window(
 #endif
 			render_ui_widgets(local_player_index, &bounds);
 			render_interface_end(TRUE);
+			HALO_PERF_END(_halo_perf_hud_widgets);
 			if (rasterizer_target == _render_target_primary)
 			{
 				opensauce_postprocess_render_stage(_opensauce_pp_stage_post_ui, rasterizer_frustum,
@@ -1163,11 +1211,13 @@ static void render_window(
 	}
 
 	HALO_PERF_RENDER_PART(_halo_perf_render_world);
+	HALO_PERF_BEGIN(_halo_perf_world_debug);
 	bink_playback_render();
 	render_camera_debug_frustum(&render.camera, &render.frustum);
 	render_debug();
 	editor_render();
 	rasterizer_debug_draw();
+	HALO_PERF_END(_halo_perf_world_debug);
 	rasterizer_window_end();
 	HALO_PERF_RENDER_PART(_halo_perf_render_setup);
 	profile_render_window_end();
