@@ -2675,6 +2675,15 @@ static void test_match_admission(void)
 	CHECK(control_link_match_pending(1, 0, 0, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
 	CHECK(control_link_match_pending(1, 1, 1, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
 	/* (no-shows: only after the whole wait, never for a player kept out) */
+	/* (a match still filling takes later players: every one taken kept,
+	more of them, within the most) */
+	CHECK(control_link_match_grows(1, 1, 2, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(0, 1, 2, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(1, 0, 2, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(1, 1, 1, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(1, 1, 2, 2, 2, 2, 16));
+	CHECK(!control_link_match_grows(1, 1, 2, 2, 17, 17, 32));
+	CHECK(!control_link_match_grows(1, 1, 2, 2, 3, 9, 8));
 	CHECK(control_link_match_no_show(0, 1, 0));
 	CHECK(!control_link_match_no_show(1, 1, 0));
 	CHECK(!control_link_match_no_show(0, 0, 0));

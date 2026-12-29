@@ -755,14 +755,58 @@ static void refuse(
 }
 
 /* a reservation the site gave */
+/* the site's reservation again for the match taken, with players who
+searched later (control_link_match_grows) */
+static void grow_match(
+	struct server_link_match const *match)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	int index, kept = 0, players = 0;
+	boolean same_setup;
+
+	if (match->player_count <= matchmaking.match.player_count)
+		return;
+	same_setup = !strcmp(match->playlist, matchmaking.match.playlist) && !strcmp(match->map, matchmaking.match.map) &&
+		!strcmp(match->game_type, matchmaking.match.game_type) && match->teams == matchmaking.match.teams;
+	for (index = 0; index < matchmaking.match.player_count && index < match->player_count; index++)
+	{
+		if (!memcmp(&match->players[index], &matchmaking.match.players[index], sizeof(match->players[index])))
+			kept++;
+	}
+	for (index = 0; index < match->player_count; index++)
+		players += match->players[index].players;
+	if (!control_link_match_grows(matchmaking.state == _state_waiting || matchmaking.state == _state_playing,
+		same_setup, kept, matchmaking.match.player_count, match->player_count, players,
+		game ? (int)game->maximum_players : 0))
+	{
+		error(_error_silent, "matchmaking: the site's match again with %d machines, not taken", match->player_count);
+		return;
+	}
+	error(_error_silent, "matchmaking: the match grew from %d to %d machines (later searchers)",
+		matchmaking.match.player_count, match->player_count);
+	matchmaking.match.player_count = match->player_count;
+	memcpy(matchmaking.match.players, match->players, sizeof(matchmaking.match.players));
+	matchmaking.match.bots = match->bots;
+	matchmaking.changed = TRUE;
+}
+
 static void take_match(
 	struct server_link_match const *match)
 {
 	char reason[160];
 	unsigned long now = (unsigned long)time(NULL);
 
-	/* (the site sends it with each answer until the status shows it) */
-	if (!strcmp(match->id, matchmaking.match.id) || !strcmp(match->id, matchmaking.refused_id) ||
+	/* (the match taken, again: more players, who searched later, fill its
+	open places, and the bots make room: server_matchmaking_bots counts
+	the reserved places. Else nothing new: the site sends it with each
+	answer until the status shows it) */
+	if (!strcmp(match->id, matchmaking.match.id))
+	{
+		grow_match(match);
+		return;
+	}
+	if (!strcmp(match->id, matchmaking.refused_id) ||
 		!strcmp(match->id, matchmaking.done_id))
 	{
 		return;
@@ -1574,7 +1618,11 @@ long server_matchmaking_status_json(
 	if (matchmaking.bots)
 		put(text, size, &length, ", \"bots\": true");
 	if (matchmaking.state != _state_idle)
+	{
 		put(text, size, &length, ", \"id\": \"%s\"", matchmaking.match.id);
+		/* (the places taken, so the site sees a grown match was: #4128) */
+		put(text, size, &length, ", \"places\": %d", matchmaking.match.player_count);
+	}
 	if ((matchmaking.state == _state_waiting || matchmaking.state == _state_playing) && matchmaking.invite[0])
 		put(text, size, &length, ", \"invite\": \"%s\"", matchmaking.invite);
 	if (matchmaking.state == _state_waiting || matchmaking.state == _state_playing)
