@@ -157,7 +157,6 @@ enum
 when the mode is picked (Halo until then, and always in a build without the
 modes) */
 void controller_layout_set_game(int game);
-int controller_layout_game(void);
 
 /* a game's button layouts (Halo: CONTROLLER_PRESET_COUNT) */
 int controller_layout_game_preset_count(int game);

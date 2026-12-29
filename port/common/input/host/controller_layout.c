@@ -398,11 +398,6 @@ void controller_layout_set_game(int game)
 	layout_game = known_game(game);
 }
 
-int controller_layout_game(void)
-{
-	return layout_game;
-}
-
 int controller_layout_game_preset_count(int game)
 {
 	switch (known_game(game))
