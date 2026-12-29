@@ -7896,6 +7896,31 @@ boolean network_game_server_port_machine_is_virtual(
 		network_game_server_client_machine_is_virtual(&server->client_machines[machine_index]);
 }
 
+#ifdef HALO_CONSOLE_HOST_ALONE_TICKS
+/* whether the game this machine hosts has no other machine in it: its own
+client, and the virtual machines (a server's own player, the bots'), which
+run here. Nobody else's clock follows this host's then (game_time.c's
+HALO_CONSOLE_HOST_ALONE_TICKS) */
+boolean network_game_server_port_alone(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	long index, connected = 0;
+
+	if (!server)
+		return FALSE;
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		if (server->client_machines[index].machine_index == index &&
+			!network_game_server_client_machine_is_virtual(&server->client_machines[index]))
+		{
+			connected++;
+		}
+	}
+	return connected <= 1;
+}
+#endif
+
 /* a new virtual machine in the lowest free slot (as a connection takes
 one), named, at the address its client comes from (host byte order, for
 the address limit and the log); its index, or NONE: no free slot, the game

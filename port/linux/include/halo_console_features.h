@@ -711,6 +711,14 @@ HALO_CONSOLE_HOST_PLAYERS
 	Xbox hosts 16, on LAN or online, and joins games of up to 32 in its
 	builds of 32 (network_server_manager.c's hosted maximum; docs/delta/peer.md,
 	"Platform policy"). Without it a host takes as many as its tables hold
+HALO_CONSOLE_HOST_ALONE_TICKS
+	the most ticks a frame runs on a host with no other machine in its game
+	(its own players and bots: game_time_update, source/game/game_time.c;
+	a second's without it, as any host). A console whose tick can cost more
+	than its 33 ms gives it (the Vita's Halo 2 and Halo 3 programs: 3): the
+	game then slows while that lasts, where a second's ticks a frame made
+	every frame take a second. With another machine in the game the host
+	keeps the second's: their clocks follow its own
 HALO_CONSOLE_CLIENT_GUARD_TICKS
 	the most ticks a client's frame runs once the spiral guard is on
 	(game_time_client_guard_cap, source/game/game_time.c; 5 without it),

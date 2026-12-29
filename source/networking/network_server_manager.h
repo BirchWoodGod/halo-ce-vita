@@ -155,6 +155,8 @@ boolean network_game_server_port_add_virtual_player(
 	short primary_color_index);
 void network_game_server_port_remove_virtual_machine(
 	long machine_index);
+boolean network_game_server_port_alone(
+	void);
 boolean network_game_server_port_machine_is_virtual(
 	long machine_index);
 /* port: the machines in the game (the test host's lobby: network_test.c) */

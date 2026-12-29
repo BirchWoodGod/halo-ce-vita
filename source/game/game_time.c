@@ -486,6 +486,16 @@ void game_time_start(
 	return;
 }
 
+#ifdef HALO_CONSOLE_HOST_ALONE_TICKS
+/* port: this machine hosts, and no other machine is in its game
+(network_server_manager.c) */
+static boolean connection_is_server_alone(
+	void)
+{
+	return game_connection() == _game_connection_network_server && network_game_server_port_alone();
+}
+#endif
+
 /* port: the client's spiral guard. A client of the distributed netcode
 ran every tick a frame was due, up to a second's. On a machine that can't
 simulate the game's 30 ticks a second (an original Xbox in a game of more
@@ -632,6 +642,16 @@ void game_time_update(
 				/* (the distributed netcode: every machine ticks on its own
 				clock, and the host waits for nobody) */
 				connection = TICKS_PER_SECOND;
+#ifdef HALO_CONSOLE_HOST_ALONE_TICKS
+				/* port: a host with no other machine in its game (its own
+				players and bots) runs a few ticks a frame at most, as a local
+				game does: a tick that costs more than its 33 ms - a handheld
+				with bots in a fight - then slows the game for as long as it
+				lasts, where a second's ticks a frame made each frame take
+				over a second (and so be due a second's again) */
+				if (connection_is_server_alone())
+					connection = HALO_CONSOLE_HOST_ALONE_TICKS;
+#endif
 				break;
 			case _game_connection_local:
 				connection = 7;
