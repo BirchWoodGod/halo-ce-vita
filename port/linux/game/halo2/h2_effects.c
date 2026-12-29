@@ -1129,7 +1129,7 @@ H2_ALIGN static long h2fx_image(struct build *build, long tag, long image)
 	{
 		return NONE;
 	}
-	snprintf(b->path, sizeof(b->path), "h2\\bitmaps\\%s %ld", tag_short_name(h2_cache_tag_name(build->cache, tag)), image);
+	snprintf(b->path, sizeof(b->path), "h2\\bitmaps\\%s %ld", h2_made_tag_name(build->cache, tag), image);
 	/* (its usage marks which image it is: written as 0 - h2_effects_bitmaps_write) */
 	b->usage = (unsigned short)(0x80 + image);
 	return build->bitmap_count++;
