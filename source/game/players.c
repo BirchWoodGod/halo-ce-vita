@@ -4219,12 +4219,12 @@ static void player_examine_nearby_vehicle(
 			if (!unit_overcharged(player->unit_index))
 			{
 				unit = unit_get(player->unit_index); HALO2(if (h2_boarding_rules() && (magnitude_squared3d(&unit->object.translational_velocity) >= 0.01f || magnitude_squared3d(&((struct players_vehicle_datum *)vehicle_get(vehicle_index))->object.angular_velocity) >= 0.01f)) { short h2_seat_index = NONE; if (unit_find_nearby_seat(player->unit_index, vehicle_index, &h2_seat_index) == _unit_nearby_seat_occupied && h2_seat_index != NONE && unit_seat_boarding_target(vehicle_index, h2_seat_index) != NONE) player_set_action_result(player_index, _player_action_result_evict_from_vehicle, vehicle_index, h2_seat_index); })
-				if (magnitude_squared3d(&unit->object.translational_velocity) < 0.01f)
+				if (magnitude_squared3d(&unit->object.translational_velocity) < 0.01f HALO2(|| __extension__ ({ boolean h3_gameplay_seat_speed_rules(void); /* port: a Halo 3 level holds each seat to its own maximum speed of the player against the vehicle (h3_gameplay.c) */ h3_gameplay_seat_speed_rules(); })))
 				{
 					if (magnitude_squared3d(
 						&((struct players_vehicle_datum *)vehicle_get(
 							vehicle_index))->object.angular_velocity) <
-						0.01f)
+						0.01f HALO2(|| __extension__ ({ boolean h3_gameplay_seat_speed_rules(void); /* port: and does not ask the vehicle's spin (h3_gameplay.c) */ h3_gameplay_seat_speed_rules(); })))
 					{
 						short seat_index;
 
