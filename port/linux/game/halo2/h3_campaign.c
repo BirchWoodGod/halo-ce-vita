@@ -12337,6 +12337,14 @@ boolean h3_recycling_test_command(char const *command)
 	return FALSE;
 }
 
+boolean h3_campaign_bot_switch(long index, float *place, long *door)
+{
+	(void)index;
+	(void)place;
+	(void)door;
+	return FALSE;
+}
+
 void h3_kill_volumes_update(void)
 {
 }

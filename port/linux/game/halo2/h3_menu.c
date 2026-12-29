@@ -154,6 +154,8 @@ boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return F
 void h3_menu_actor_held(char const *name, float const *position) { (void)name; (void)position; }
 short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
+/* (the basic front end's SCREEN BRIGHTNESS: the picture as drawn, no settings pane to keep it) */
+int h3_menu_brightness_step(int delta) { (void)delta; return 2; }
 /* (no front end drawn from mainmenu.map in these builds: the basic one, h3_menu_basic.c, is Halo 3's, and the lobby's
 network game under it is run here as the full front end runs it) */
 void h3_menu_update(void)
