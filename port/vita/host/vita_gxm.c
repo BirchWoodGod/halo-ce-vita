@@ -989,13 +989,10 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 	gxm.overlay_fragment = vgxm_shader_get(overlay_fragment_source, 1);
 	gxm.text_vertex = vgxm_shader_get(text_vertex_source, 0);
 	gxm.text_fragment = vgxm_shader_get(text_fragment_source, 1);
-	{
-		const char *setting = getenv("XV_FPS");
-
-		gxm.overlay_programs = gxm.overlay_vertex && gxm.overlay_fragment;
-		/* (1: the full overlay, 2: frames per second only) */
-		gxm.overlay_enabled = setting && gxm.overlay_programs ? atoi(setting) : 0;
-	}
+	/* (the frame counter and the upscale filter are the game's settings,
+	display.fps_counter and display.upscale_filter, handed over as the first
+	frame is presented and at each change: d3d8_gxm.c's overlay_settings_apply) */
+	gxm.overlay_programs = gxm.overlay_vertex && gxm.overlay_fragment;
 	if (!gxm.clear_vertex || !gxm.clear_fragment || !gxm.blit_vertex || !gxm.blit_fragment)
 	{
 		log_line("gxm: the built-in programs do not compile");
@@ -1003,11 +1000,6 @@ int vgxm_initialize(void *arena, unsigned long arena_size)
 	}
 	memory_stage("after the shipped shaders");
 	shader_precompile();
-	{
-		const char *setting = getenv("HALO_UPSCALE_FILTER");
-
-		gxm.upscale_filter = setting && atoi(setting) == 1;
-	}
 	gxm.ready = 1;
 	vita_host_log_memory("with the renderer up");
 	log_line("gxm: ready: %ux%u display, %u MB rings, %u MB texture pool (made as it fills), window %p (%lu MB) mapped",

@@ -48,6 +48,25 @@ replaces one, as on every platform.
   port/vita/setup/setup_pick.c), YOUR GAMES and COPY OLD SAVES, the first
   start's screens again (port/vita/setup/setup_first.c): rows that act
   (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS).
+- VITA SETUP, a page of the Vita's own (VITA_SETUP_ROWS): what Halo CE
+  Vita's settings panel had that the game's pages have no row for, each a
+  setting the game declares for the Vita (port_config.c's HALO_VITA_CONSOLE
+  block): the brightness and the frame counter, the render resolution, the
+  dynamic resolution's minimum, the aspect ratio and the upscale filter
+  (port/vita/platform/d3d8_gxm.c), the fourth core's helpers
+  (port/vita/host/vita_fourth_core.c) and the volumes of the voices, the
+  ambience and the main menu's music (the game's sound_manager.c,
+  HALO_CONSOLE_SOUND_CLASS_VOLUMES). Its page is one of the pages' file's
+  own, as Delta Profile's PRIVACY is; its title's picture is this
+  repository's (port/vita/menus, EXTRA_FILES: drawn as the game's tools
+  draw its titles). SETTINGS (chupathingy/settings.xml) opens it from the
+  row where the desktop has ADVANCED SETUP, which no console has: the
+  list's seventh place, whose words and picture the game's code gives the
+  row there. For that the game must find no ADVANCED SETUP row at all (a
+  child named setup_entry: menu_tags.c then counts the rows after it a
+  place higher), so the PC style's settings screen, which the Vita never
+  shows, is written without its ADVANCED SETUP button too
+  (ce/...player_profile_edit.xml).
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
   DELTA row for the consoles too: the game puts the row before QUIT when
   delta.menu_item is on, the Vita's default, as there is no Guide button,
@@ -73,6 +92,8 @@ VIDEO = f"ce/{VIDEO_NAME}"
 NETWORK_NAME = f"{port_settings.PE}/network_setup".replace("/", ".") + ".xml"
 NETWORK = f"ce/{NETWORK_NAME}"
 MAIN_MENU = "chupathingy/main_menu.xml"
+SETTINGS = "chupathingy/settings.xml"
+PROFILE_EDIT = f"ce/{port_settings.PE}".replace("/", ".").replace("ce.", "ce/", 1) + ".xml"
 # the main menu's DELTA row and its picture (each an element's name)
 DELTA_ROW = ("chupathingy/main_menu/menu_delta", "chupathingy/main_menu_delta")
 
@@ -123,6 +144,52 @@ VITA_SETUP_ROWS = [
     port_settings.Action("COPY OLD SAVES:", "port_screen_saves", "port console screen",
                          "Copy profiles from older Halo apps. Warthog starts again.", None),
 ]
+# VITA SETUP: the page's folder (its widgets' names), its title's bitmap and
+# the picture's file below the menus folder (EXTRA_FILES)
+VITA_SETUP = "vita_setup"
+VITA_SETUP_HEADER = "chupathingy/vita/header_vita_setup"
+VITA_SETUP_HEADER_PNG = f"ce/port/{VITA_SETUP_HEADER}.png"
+# its rows: Halo CE Vita's labels and help where it had the row. The render
+# resolution is a share of RESOLUTION's lines, used while DYNAMIC RESOLUTION
+# (Video Setup's rows) is off; the volumes are on top of Audio Setup's
+VITA_SETUP_ROWS = [
+    ("BRIGHTNESS:", "display.brightness", [(str(step), str(step)) for step in range(11)],
+     "Lifts or deepens the 3D picture.\n5 is as drawn.", None),
+    ("FPS COUNTER:", "display.fps_counter", [("OFF", "off"), ("ON", "fps"), ("DETAILED", "full")],
+     "Frames per second, at the top right.\nDetailed adds the frame's times and the cores.", None),
+    ("RENDER RESOLUTION:", "display.render_scale",
+     [("100%", "1"), ("88%", "0.875"), ("75%", "0.75"), ("63%", "0.625"), ("50%", "0.5")],
+     "With DYNAMIC RESOLUTION off: how much of\nRESOLUTION is drawn. Lower is faster, softer.", None),
+    ("DYNAMIC MINIMUM:", "display.dynamic_resolution_minimum", [("50%", "0.5"), ("63%", "0.625"), ("75%", "0.75")],
+     "The lowest DYNAMIC RESOLUTION goes\nin heavy scenes.", None),
+    ("ASPECT RATIO:", "display.aspect", [("16:9", "16:9"), ("4:3", "4:3")],
+     "4:3: the Xbox's framing, black bars.", None),
+    ("UPSCALE FILTER:", "display.upscale_filter", [("SMOOTH", "smooth"), ("SHARP", "sharp")],
+     "Scaling to the screen: Sharp = crisp pixels.", None),
+    ("FOURTH CORE HELPERS:", "tuning.fourth_core_helpers", [("OFF", "off"), ("AUDIO", "audio"), ("ALL ASYNC", "all")],
+     "Needs CapUnlocker: audio, or all background\nwork. Takes effect on restart.", None),
+    ("DIALOGUE VOLUME:", "audio.dialogue_volume", port_settings.VOLUMES,
+     "Voices: the characters and the story.\nOn top of EFFECTS VOLUME.", None),
+    ("AMBIENCE VOLUME:", "audio.ambience_volume", port_settings.VOLUMES,
+     "The levels' ambience: wind, machines, computers.\nOn top of EFFECTS VOLUME.", None),
+    ("MENU MUSIC:", "audio.menu_music_volume", port_settings.VOLUMES,
+     "The main menu's music.\nOn top of MUSIC VOLUME.", None),
+]
+VITA_SETUP_SPEC = {
+    "screen": "vita_settings_screen",
+    "header": ("header_vita_setup", VITA_SETUP_HEADER),
+    # (ten rows, and two help lines under them clear of the buttons' bar)
+    "spacing": 27,
+    "help_top": 350,
+    "rows": VITA_SETUP_ROWS,
+}
+# SETTINGS' row that opens it, in ADVANCED SETUP's place (a row of the
+# desktop's: chupathingy/setup_entry.xml), and the row's words
+VITA_SETUP_ITEM = "chupathingy/settings/vita_setup_item"
+VITA_SETUP_WORDS = "Adjust the Vita's screen,\\nspeed and sound settings.\\n\\nCurrent Profile:"
+# files of this repository's own embedded beside the game's: by their paths
+# below the menus folder, where each is (tools/vita_embed_assets.py)
+EXTRA_FILES = {VITA_SETUP_HEADER_PNG: ROOT / "port" / "vita" / "menus" / VITA_SETUP_HEADER_PNG}
 # help texts that name what a TV console has
 HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}
 # (the gyro rows' widgets named apart from the desktop's GYRO page's, which
@@ -258,6 +325,58 @@ def main_menu_for_vita() -> list:
     return lines
 
 
+def replace_one(lines: list, name: str, old: str, new) -> list:
+    """the lines with the one line that has old changed: old made new, or
+    with new None the line left out"""
+    found = [index for index, line in enumerate(lines) if old in line]
+    if len(found) != 1:
+        sys.exit(f"{name}: {old!r} is in {len(found)} lines, not the one this expects (tools/vita_menus.py)")
+    index = found[0]
+    return lines[:index] + ([] if new is None else [lines[index].replace(old, new)]) + lines[index + 1:]
+
+
+def settings_for_vita() -> list:
+    """the game's SETTINGS with VITA SETUP's row in ADVANCED SETUP's place:
+    the row, its words, and no picture (as VIDEO SETUP and AUDIO SETUP)"""
+    lines = (MENUS / SETTINGS).read_text().split("\n")
+    lines = replace_one(lines, SETTINGS, '<child widget="chupathingy/settings/setup_entry"/>',
+                        f'<child widget="{VITA_SETUP_ITEM}"/>')
+    lines = replace_one(lines, SETTINGS, 'text="Opens the setup screen.\\nChupathingy restarts.\\n\\nCurrent Profile:"',
+                        f'text="{VITA_SETUP_WORDS}"')
+    lines = replace_one(lines, SETTINGS,
+                        '<frame map="ui\\shell\\main_menu\\multiplayer_type_select\\mp_options" index="3" '
+                        'width="420" height="210" x="22" y="0"/>',
+                        '<frame png="ce/port/blank__0.png" width="4" height="4"/>')
+    screen = f"{port_settings.CHUPATHINGY}/{VITA_SETUP}_screen"
+    row = port_settings._widget(
+        VITA_SETUP_ITEM,
+        [("type", "text"), ("left", 51), ("top", 276), ("width", 232), ("height", 32),
+         ("bitmap", "bitmaps/list_item_bkd"), ("text", "VITA SETUP"), ("font", "ui\\large_ui"),
+         ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 5)],
+        [f'<on event="a" open="{screen}"/>', f'<on event="start" open="{screen}"/>',
+         '<on event="left_mouse" run="mouse emit accept event"/>'])
+    end = lines.index("</menus>")
+    return lines[:end] + row + lines[end:]
+
+
+def profile_edit_for_vita() -> list:
+    """the PC style's settings screen without its ADVANCED SETUP button (the
+    module's text: no row named setup_entry in any of the Vita's menus)"""
+    lines = (MENUS / PROFILE_EDIT).read_text().split("\n")
+    return replace_one(lines, PROFILE_EDIT, '<child widget="gearbox/setup_entry"', None)
+
+
+def settings_pages_for_vita() -> list:
+    """the pages' file with VITA SETUP's page, and its title's bitmap"""
+    port_settings.CHUPATHINGY_ONLY[VITA_SETUP] = VITA_SETUP_SPEC
+    lines = port_settings.chupathingy_settings_pages()
+    bitmap = [f'\t<bitmap{port_settings.attributes([("name", VITA_SETUP_HEADER)])}>',
+              f'\t\t<frame{port_settings.attributes([("png", VITA_SETUP_HEADER_PNG), ("width", 512), ("height", 64)])}/>',
+              "\t</bitmap>"]
+    end = lines.index("</menus>")
+    return lines[:end] + bitmap + lines[end:]
+
+
 def files() -> dict:
     """the files, by their paths below the menus folder"""
     port_settings.CONTROLLER_PAGES = list(VITA_PAGES)
@@ -268,11 +387,13 @@ def files() -> dict:
             spec, *((VITA_VIDEO_ROWS, {"advanced": VITA_ADVANCED_ROWS}) if folder == "video_settings" else
                     (VITA_SETUP_ROWS, {"updates": VITA_UPDATE_ROWS}) if folder == "network_setup" else ([], {})))
     return {
-        SETTINGS_PAGES: port_settings.chupathingy_settings_pages(),
+        SETTINGS_PAGES: settings_pages_for_vita(),
         VIDEO: port_settings.settings_files()[VIDEO_NAME],
         CONTROLS: port_settings.settings_files()[CONTROLS_NAME],
         NETWORK: port_settings.settings_files()[NETWORK_NAME],
         MAIN_MENU: main_menu_for_vita(),
+        SETTINGS: settings_for_vita(),
+        PROFILE_EDIT: profile_edit_for_vita(),
     }
 
 

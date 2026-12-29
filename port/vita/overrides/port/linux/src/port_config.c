@@ -1149,6 +1149,42 @@ static const struct config_setting config_settings[] =
 		"Draw fewer pixels while the graphics chip can't finish a frame in time\n"
 		"for 30 a second, down to 62.5% of the lines and columns, and more again\n"
 		"once it can. The menus and the HUD stay sharp. Changes at once." },
+	/* (the VITA SETUP page's rows, tools/vita_menus.py: Halo CE Vita's
+	settings, each over the switch env.txt still sets for a run) */
+	{ "display.render_scale", _config_real, "1.0", "HALO_RENDER_SCALE", _environment_value, _platform_desktop,
+		"The share of display.resolution_limit's lines and columns drawn while\n"
+		"display.dynamic_resolution is false: 1.0, 0.875, 0.75, 0.625 or 0.5.\n"
+		"Lower is faster and softer. Changes at once." },
+	{ "display.dynamic_resolution_minimum", _config_real, "0.625", "HALO_DYNAMIC_RES_MIN", _environment_value,
+		_platform_desktop,
+		"The lowest display.dynamic_resolution goes in heavy scenes: 0.5, 0.625\n"
+		"or 0.75 of the lines and columns. Changes at once." },
+	{ "display.aspect", _config_string, "\"16:9\"", NULL, _environment_value, _platform_desktop,
+		"The picture's shape: \"16:9\", the Vita's screen, or \"4:3\", the Xbox's\n"
+		"framing between black bars. Changes at once." },
+	{ "display.upscale_filter", _config_string, "\"smooth\"", "HALO_UPSCALE_FILTER", _environment_value,
+		_platform_desktop,
+		"How the picture is scaled to the screen: \"smooth\" or \"sharp\" (crisp\n"
+		"pixels). Changes at once." },
+	{ "display.fps_counter", _config_string, "\"off\"", "XV_FPS", _environment_value, _platform_desktop,
+		"The frame counter over the picture: \"off\", \"fps\" (frames a second)\n"
+		"or \"full\" (the frame's times, the cores and the memory too). Changes\n"
+		"at once." },
+	{ "tuning.fourth_core_helpers", _config_string, "\"off\"", "HALO_CPU3_AUX", _environment_value, _platform_desktop,
+		"Background work on the Vita's fourth core, which the system gives a\n"
+		"game only with a kernel plugin such as CapUnlocker: \"off\", \"audio\"\n"
+		"(the sound mixer) or \"all\" (the mixer, the display queue, the shader\n"
+		"compiler and the texture decoder). Without the plugin nothing moves and\n"
+		"halo.log says so. Read when Warthog starts." },
+	{ "audio.dialogue_volume", _config_real, "1.0", "HALO_DIALOGUE_VOLUME", _environment_value, _platform_desktop,
+		"The volume of voices, the characters' and the story's, from 0.0 to 1.0,\n"
+		"on top of audio.effects_volume." },
+	{ "audio.ambience_volume", _config_real, "1.0", "HALO_AMBIENCE_VOLUME", _environment_value, _platform_desktop,
+		"The volume of the levels' ambience (wind, machines, computers), from\n"
+		"0.0 to 1.0, on top of audio.effects_volume." },
+	{ "audio.menu_music_volume", _config_real, "1.0", "HALO_MENU_MUSIC_VOLUME", _environment_value, _platform_desktop,
+		"The volume of the main menu's music, from 0.0 to 1.0, on top of\n"
+		"audio.music_volume." },
 	{ "input.touch_controls", _config_string, "\"on\"", "HALO_TOUCH_CONTROLS", _environment_value, _platform_desktop,
 		"The touch screen's and the rear touch pad's buttons: \"on\" or \"off\"." },
 	{ "input.rear_touch_guard", _config_string, "\"normal\"", "HALO_TOUCH_REAR_GUARD", _environment_value,

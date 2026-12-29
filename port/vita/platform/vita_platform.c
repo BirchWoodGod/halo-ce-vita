@@ -100,6 +100,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		return result == 0;
 	if (!platform_sdl_initialize())
 		platform_log("SDL is not up: no sound");
+	/* (Fourth core helpers' level, the game's setting, read here on the
+	game's thread before the renderer's threads ask for it) */
+	vita_host_fourth_core_level();
 	arena = vita_host_arena(&size);
 	result = arena ? vgxm_initialize(arena, size) : -1;
 	if (result != 0)

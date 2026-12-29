@@ -13,24 +13,26 @@ Vita3K refuses it too (SCE_KERNEL_ERROR_ILLEGAL_CPU_AFFINITY_MASK). So each
 helper asks, reads its mask back, and stays where it was when refused or
 given another mask.
 
-"Fourth core helpers" (HALO_CPU3_AUX, Graphics > Performance; read at
-start-up) has the levels of Bruno Santana's modified build, whose setting
-this follows (he found the fourth core usable with CapUnlocker, and the
-whole tick there too much for it: the fourth core above 90% and the game at
-10-15 FPS). Off. Audio (1): the sound mixer (SDL's audio thread) there.
-All async (2): the mixer and the work no frame waits for each time - GXM's
-display queue thread, which does little but at priority 64 puts one of the
-game's threads off each time it wakes (HALO_FOURTH_CORE_DISPLAY=0 leaves
-it on cores 0-2, a test), the cache file thread (the map's texture and
-sound reads), the map decompression's copy, the checkpoint writer, the
-shader compiler's background compiles, the old shader cache's clean-up and
-the log's writer. The system's processes share the fourth core (about
-10-15% of it while a game plays, as reported when the plugin came out): a
-helper there is late at worst - a sound read or a mix late, the reason the
-sound mixer's line says how late the audio device's calls came and how
-long the game waited for the mixer's lock. The game's thread, the render
-worker and the tick stay on cores 0-2. HALO_AUDIO_CORE (0-3) places the
-mixer whatever the level.
+"Fourth core helpers" (VITA SETUP's row, tuning.fourth_core_helpers;
+env.txt's HALO_CPU3_AUX for a run; read at start-up) has the levels of
+Bruno Santana's modified build of Halo CE Vita, whose setting this follows
+(he found the fourth core usable with CapUnlocker, and the whole tick there
+too much for it: the fourth core above 90% and the game at 10-15 FPS).
+Off, the default until the hardware says what the others are worth.
+Audio (1): the sound mixer (SDL's audio thread, moved as it is made:
+vita_main.c's sceKernelCreateThread) there. All async (2): the mixer and
+the work no frame waits for each time - GXM's display queue thread, which
+does little but at priority 64 puts one of the game's threads off each
+time it wakes (HALO_FOURTH_CORE_DISPLAY=0 leaves it on cores 0-2, a test),
+the shader compiler's background compiles, the old shader cache's clean-up
+and the texture decoder. (Halo CE Vita also moved its cache file thread,
+its map decompression, its checkpoint writer, its log writer and its bots'
+path search: this port's game has no such threads of the port's.) The
+system's processes share the fourth core (about 10-15% of it while a game
+plays, as reported when the plugin came out): a helper there is late at
+worst. The game's thread, the render worker and the tick stay on cores
+0-2. HALO_AUDIO_CORE (0-2, 4-6) places the mixer on the game's cores
+whatever the level, when it is not moved.
 
 The run times: the threads named here (the helpers and the game's busy
 threads: the game thread, the render worker, the tick, the mixer, the
@@ -71,19 +73,23 @@ static SceKernelSystemInfo previous_system;
 static unsigned long long previous_report;
 static int have_previous_system;
 
-/* Fourth core helpers' level: 0 off, 1 audio, 2 all async (HALO_CPU3_AUX,
-read once) */
+/* (the game's settings: port_config.c) */
+const char *config_string(const char *name);
+
+/* Fourth core helpers' level: 0 off, 1 audio, 2 all async (VITA SETUP's
+FOURTH CORE HELPERS, tuning.fourth_core_helpers: "off", "audio" or "all";
+env.txt's HALO_CPU3_AUX sets it for a run, by its number as before; read
+once, by the renderer's start on the game's thread, before any helper asks) */
 int vita_host_fourth_core_level(void)
 {
 	static int level = -1;
 
 	if (level < 0)
 	{
-		const char *setting = getenv("HALO_CPU3_AUX");
+		const char *setting = config_string("tuning.fourth_core_helpers");
+		int read = !strcmp(setting, "audio") ? 1 : !strcmp(setting, "all") ? 2 : atoi(setting);
 
-		level = setting ? atoi(setting) : 0;
-		if (level < 0 || level > 2)
-			level = level < 0 ? 0 : 2;
+		level = read < 0 ? 0 : read > 2 ? 2 : read;
 	}
 	return level;
 }
@@ -122,6 +128,33 @@ static int watch(const char *role, int fourth)
 void vita_host_thread_watch(const char *role)
 {
 	watch(role, 0);
+}
+
+/* a thread made but not yet started (the sound mixer, which SDL makes:
+vita_main.c's sceKernelCreateThread) onto the fourth core: asked, its mask
+read back, and put back as it was when refused or given another mask, as
+the calling thread's below. 3 when it moved, -1 when it stays */
+int vita_host_fourth_core_move_thread(int thread, const char *role)
+{
+	int before = sceKernelGetThreadCpuAffinityMask(thread);
+	int result = sceKernelChangeThreadCpuAffinityMask(thread, FOURTH_CORE_MASK);
+	int after = sceKernelGetThreadCpuAffinityMask(thread);
+	char message[200];
+
+	if (result >= 0 && after == FOURTH_CORE_MASK)
+	{
+		snprintf(message, sizeof(message), "fourth core: %s on core 3 (affinity 0x%x, was 0x%x)", role, (unsigned)after,
+			(unsigned)before);
+		vita_host_log(message);
+		return 3;
+	}
+	if (after != before && before >= 0)
+		sceKernelChangeThreadCpuAffinityMask(thread, before);
+	snprintf(message, sizeof(message), "fourth core: %s (0x%08x, asked 0x%x, given 0x%x): %s stays on cores 0-2 "
+		"(affinity 0x%x)", result < 0 ? "not allowed" : "another mask", (unsigned)result, FOURTH_CORE_MASK, (unsigned)after,
+		role, (unsigned)before);
+	vita_host_log(message);
+	return -1;
 }
 
 /* the calling thread onto the fourth core, whatever the setting: 3 when it
@@ -167,8 +200,8 @@ int vita_host_fourth_core_join(const char *role, int level)
 	{
 		char message[200];
 
-		snprintf(message, sizeof(message), "fourth core: %s stays on cores 0-2 (Graphics > Performance > Fourth core "
-			"helpers: %s)", role, vita_host_fourth_core_level() ? "Audio" : "Off");
+		snprintf(message, sizeof(message), "fourth core: %s stays on cores 0-2 (VITA SETUP > FOURTH CORE HELPERS: "
+			"%s)", role, vita_host_fourth_core_level() ? "Audio" : "Off");
 		vita_host_log(message);
 		watch(role, 0);
 		return -1;

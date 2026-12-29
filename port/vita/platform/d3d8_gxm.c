@@ -95,13 +95,24 @@ int halo_menus_minimum_width(void);
 laid out for: the default 16:9's, which they are then exactly as in it */
 #define SCREEN_MENUS_WIDTH 848
 
+/* (host/vita_main.c) whether env.txt names HALO_DISPLAY_WIDTH: then it is
+the width, as before, whatever display.aspect says */
+int vita_host_display_width_named(void);
+
 static long screen_width_wanted(void)
 {
 	const char *display = getenv("HALO_DISPLAY_WIDTH");
 	long width = config_integer("display.screen_width");
 
 	if (width <= 0)
-		width = display ? atol(display) : 640;
+	{
+		/* (VITA SETUP's ASPECT RATIO, display.aspect: the Xbox's 640 columns
+		between black bars, or the screen's 848) */
+		if (!vita_host_display_width_named())
+			width = !strcmp(config_string("display.aspect"), "4:3") ? 640 : 848;
+		else
+			width = display ? atol(display) : 640;
+	}
 	if (width < 640)
 		width = 640;
 	if (width > 1024)
@@ -117,6 +128,10 @@ long halo_screen_width(void)
 	if (!screen_width)
 	{
 		screen_width = screen_width_wanted();
+		/* (the game's own readers of the variable, Halo 2's cinematics, see
+		the 4:3 screen the setting starts with) */
+		if (!vita_host_display_width_named() && !strcmp(config_string("display.aspect"), "4:3"))
+			setenv("HALO_DISPLAY_WIDTH", "640", 1);
 		platform_log("screen: %ldx%d", screen_width, SCREEN_HEIGHT);
 	}
 	return screen_width;
@@ -289,6 +304,26 @@ static void clocks_governor(void)
 		lower_since = 0;
 }
 
+/* VITA SETUP's FPS COUNTER and UPSCALE FILTER (display.fps_counter,
+display.upscale_filter; env.txt's XV_FPS and HALO_UPSCALE_FILTER set them
+for a run, by their numbers as before: 1 the full overlay, 2 frames per
+second only; 1 sharp), handed to the renderer when the settings change */
+static void overlay_settings_apply(void)
+{
+	const char *counter = config_string("display.fps_counter"), *filter = config_string("display.upscale_filter");
+	int overlay = !strcmp(counter, "full") ? 1 : !strcmp(counter, "fps") ? 2 : atoi(counter);
+	int sharp = !strcmp(filter, "sharp") || atoi(filter) == 1;
+	static int overlay_set = -1, sharp_set = -1;
+
+	if (overlay != overlay_set || sharp != sharp_set)
+		platform_log("screen: frame counter %s, upscale filter %s", overlay == 2 ? "fps" : overlay ? "full" : "off",
+			sharp ? "sharp" : "smooth");
+	overlay_set = overlay;
+	sharp_set = sharp;
+	vgxm_overlay_enable(overlay);
+	vgxm_upscale_filter_set(sharp);
+}
+
 long halo_screen_commit(void)
 {
 	a2_sync();
@@ -328,6 +363,7 @@ long halo_screen_commit(void)
 	{
 		width_tried = wanted;
 		settings_seen = generation;
+		overlay_settings_apply();
 		screen_settings_apply();
 		dynres_configure();
 	}
@@ -7527,8 +7563,9 @@ static float screen_targets_make_scaled(float from, float to, long old_width, lo
 }
 
 /* the render scale the settings ask for: display.resolution_limit's lines
-over the game's 480 ("544": the Vita's screen, 544/480), or HALO_RENDER_SCALE
-(a test's: a number, or "dynamic", the targets at the full size) */
+over the game's 480 ("544": the Vita's screen, 544/480), display.render_scale
+of them with the dynamic resolution off, or HALO_RENDER_SCALE (a test's: a
+number, or "dynamic", the targets at the full size) */
 static float screen_scale_setting(int *dynamic)
 {
 	const char *setting = getenv("HALO_RENDER_SCALE");
@@ -7539,7 +7576,17 @@ static float screen_scale_setting(int *dynamic)
 		return *dynamic ? 1.0f : (float)atof(setting);
 	}
 	*dynamic = config_boolean("display.dynamic_resolution") != 0;
-	return !strcmp(config_string("display.resolution_limit"), "544") ? VGXM_RENDER_SCALE_MAXIMUM : 1.0f;
+	{
+		float lines = !strcmp(config_string("display.resolution_limit"), "544") ? VGXM_RENDER_SCALE_MAXIMUM : 1.0f;
+		/* (VITA SETUP's RENDER RESOLUTION, display.render_scale: a fixed
+		share of those lines, while the dynamic resolution is off - with it
+		on the targets are the full size and each frame takes its own share) */
+		float share = *dynamic ? 1.0f : (float)config_real("display.render_scale");
+
+		if (!(share >= 0.5f && share < 1.0f))
+			return lines;
+		return lines * share < 0.5f ? 0.5f : lines * share;
+	}
 }
 
 static void screen_settings_apply(void)
@@ -7772,13 +7819,13 @@ static int dynres_level_of(float scale)
 /* (the game's thread) */
 static void dynres_configure(void)
 {
-	const char *scale = getenv("HALO_RENDER_SCALE"), *minimum = getenv("HALO_DYNAMIC_RES_MIN");
 	int dynamic_setting;
 	const char *force = getenv("HALO_DYNRES_FORCE"), *cycle = getenv("HALO_DYNRES_CYCLE");
 	const char *sim = getenv("HALO_DYNRES_SIM"), *budget = getenv("HALO_DYNRES_BUDGET");
 	const char *cap = getenv("HALO_FRAME_CAP"), *timing = getenv("HALO_FRAME_TIMING");
-	/* (the floor: Halo CE Vita's Balanced, 62.5%, unless a test names one) */
-	int floor = minimum ? dynres_level_of((float)atof(minimum)) : DYNRES_UNITS * 5 / 8, fight_floor;
+	/* (the floor: VITA SETUP's DYNAMIC MINIMUM, display.dynamic_resolution_minimum
+	or a test's HALO_DYNAMIC_RES_MIN; Halo CE Vita's Balanced, 62.5%, by default) */
+	int floor = dynres_level_of((float)config_real("display.dynamic_resolution_minimum")), fight_floor;
 	int enabled, forced = force && atoi(force) > 0 ? dynres_level_of(atoi(force) / 100.0f) : 0;
 	float budget_ms = cap && atoi(cap) > 0 ? 1000.0f / (float)atoi(cap) : 1000.0f / 30.0f;
 

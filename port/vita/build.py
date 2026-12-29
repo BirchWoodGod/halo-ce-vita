@@ -208,6 +208,10 @@ CONSOLE_FEATURES = [
     "-DHALO_CONSOLE_PARTICLE_TICKS",
     "-DHALO_CONSOLE_LIGHT_LIMITS",
     "-DHALO_CONSOLE_LOG_THROTTLE",
+    # VITA SETUP's DIALOGUE VOLUME, AMBIENCE VOLUME and MENU MUSIC, as Halo CE
+    # Vita had them (the game's source/sound/sound_manager.c; the settings
+    # are overrides/port/linux/src/port_config.c's)
+    "-DHALO_CONSOLE_SOUND_CLASS_VOLUMES",
     # a Direct3D device of its own (platform/d3d8_gxm.c): the menus' art and the
     # high-res HUD read by it, not uploaded through OpenGL
     "-DHALO_CONSOLE_HOST_ART",
@@ -764,7 +768,8 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
             variables={"scan": f"--inlines {_quote(game / XDK_INCLUDE)}"})
     hud_assets = gen_dir / "hud_hires_assets.c"
     n.build(outputs=hud_assets, rule="vita_embed_assets",
-            implicit=[game / "tools" / "embed_assets.py", game / "tools" / "port_settings.py", embed_tool, menus_tool])
+            implicit=[game / "tools" / "embed_assets.py", game / "tools" / "port_settings.py", embed_tool, menus_tool,
+                      *sorted((port_dir / "menus").rglob("*.png"))])
 
     # The port's overrides of the game's files (port/vita/overrides, laid out
     # as the game is), compiled in the game file's place with its flags, so

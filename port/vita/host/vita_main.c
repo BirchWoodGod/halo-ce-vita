@@ -814,6 +814,15 @@ void __wrap_abort(void)
 
 /* ---------- start-up */
 
+/* whether env.txt names the screen's width (HALO_DISPLAY_WIDTH): the
+renderer then takes it, whatever the aspect ratio's setting says */
+static int display_width_named;
+
+int vita_host_display_width_named(void)
+{
+	return display_width_named;
+}
+
 /* env.txt: NAME=value lines set in the environment before the game reads
 it (a test's switches); # starts a comment */
 static void read_environment_file(void)
@@ -924,6 +933,10 @@ SceUID __wrap_sceKernelCreateThread(const char *name, SceKernelThreadEntry entry
 			affinity = masks[core];
 	}
 	thread = __real_sceKernelCreateThread(name, entry, priority, stack, attributes, affinity, options);
+	/* Fourth core helpers, Audio and All async: the mixer there, where the
+	system allows it (vita_fourth_core.c; refused, it stays as it was made) */
+	if (thread >= 0 && name && !strncmp(name, "SDLAudio", 8) && vita_host_fourth_core_level() >= 1)
+		vita_host_fourth_core_move_thread(thread, "sound mixer");
 	/* (debug, HALO_STACK_LOG) the stack painted before the thread starts, but
 	for a page at each end: stacks_log reads how deep the thread has been */
 	if (thread >= 0 && stack >= 256 * 1024 && getenv("HALO_STACK_LOG") && atoi(getenv("HALO_STACK_LOG")))
@@ -1383,9 +1396,11 @@ int main(int argc, char **argv)
 	setenv("HALO_DATA_ROOT", VITA_DATA_DIRECTORY, 0);
 	setenv("HALO_SAVE_ROOT", VITA_DATA_DIRECTORY "/saves", 0);
 	setenv("HALO_LOG_ROOT", VITA_DATA_DIRECTORY "/logs", 0);
-	/* the Vita's 16:9 screen: 480 lines of 848 columns */
-	setenv("HALO_DISPLAY_WIDTH", "848", 0);
 	read_environment_file();
+	/* the Vita's 16:9 screen: 480 lines of 848 columns, unless env.txt names
+	a width (vita_host_display_width_named: display.aspect then has no say) */
+	display_width_named = getenv("HALO_DISPLAY_WIDTH") != NULL;
+	setenv("HALO_DISPLAY_WIDTH", "848", 0);
 	memory_hold();
 	if (getenv("HALO_MEMORY_LOW") && atoi(getenv("HALO_MEMORY_LOW")))
 	{

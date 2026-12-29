@@ -49,9 +49,13 @@ int vita_host_memory_window_made(void);
 
 /* ---------- the fourth core (port/vita/host/vita_fourth_core.c) */
 
-/* Fourth core helpers' level (HALO_CPU3_AUX, read at start-up): 0 off,
-1 audio, 2 all async */
+/* Fourth core helpers' level (tuning.fourth_core_helpers, or env.txt's
+HALO_CPU3_AUX; read once, at start-up): 0 off, 1 audio, 2 all async */
 int vita_host_fourth_core_level(void);
+/* a thread not yet started onto the fourth core, whatever the setting: 3
+when it moved, -1 when it stays as it was made (the sound mixer, which the
+audio library makes) */
+int vita_host_fourth_core_move_thread(int thread, const char *role);
 /* the calling thread onto the fourth core (affinity 0x80000) if Fourth core
 helpers is at `level` or above and the system allows it (a kernel plugin
 such as CapUnlocker): 3 when it moved, -1 when it stays where it was;

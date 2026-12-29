@@ -8,9 +8,12 @@ embed_assets.py reads the menus' files from the game's port/assets/menus,
 by the list there (menus.json). This runs it with that folder's files as
 they are but the ones tools/vita_menus.py writes, which take the game's
 place under the same names, so the Vita's rows are in the program and
-nothing has to be copied to the memory card.
+nothing has to be copied to the memory card. The files of this repository's
+own that the Vita's menus name (vita_menus.EXTRA_FILES: VITA SETUP's title)
+are added to the folder and its list.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -35,10 +38,20 @@ def main() -> None:
     for name in vita_files:
         if name not in listed:
             sys.exit(f"{name}: not one of the game's menu files (menus.json)")
-    for name in [*listed, "menus.json"]:
+    # (the files of this repository's own, vita_menus.EXTRA_FILES: added to
+    # the folder and to its list)
+    extra = {name: path.read_bytes() for name, path in vita_menus.EXTRA_FILES.items()}
+    for name in extra:
+        if name in listed:
+            sys.exit(f"{name}: one of the game's menu files already (menus.json)")
+    menu_list = json.loads((game_menus / "menus.json").read_text())
+    menu_list["files"] = [*menu_list["files"], *sorted(extra)]
+    for name in [*listed, *sorted(extra), "menus.json"]:
         path = merged / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = vita_files[name].encode() if name in vita_files else (game_menus / name).read_bytes()
+        data = (vita_files[name].encode() if name in vita_files else extra[name] if name in extra else
+                (json.dumps(menu_list, indent=1) + "\n").encode() if name == "menus.json" else
+                (game_menus / name).read_bytes())
         if not path.is_file() or path.read_bytes() != data:
             path.write_bytes(data)
     # (an absolute folder: the module joins it to the game's root, which
