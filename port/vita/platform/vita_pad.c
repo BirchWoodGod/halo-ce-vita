@@ -21,14 +21,15 @@ through vita_pad_gyro_look (port/linux/src/xinput_sdl.c halo_linux_mouse_look)
 and adds it to the facing change as mouse aim is added, divided by the
 zoom. In hold mode the gyro button only aims, in play.
 
-The game's button icons (the panel's Button icons): vita_pad_button_glyph
-tells the HUD (source/interface/hud_draw.c) the Vita button an Xbox button
-is on now, the menus' or play's, with the settings read here.
+The game's button prompts: platform_gamepad_prompt_button tells the
+engine's handheld prompts (hud_buttons.c) the Vita button an Xbox button is
+on now, the menus' or play's, with the settings read here.
 */
 
 #include "platform.h"
 #include "vita_controls.h"
 #include "vita_host.h"
+#include "ui_overlay.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -63,11 +64,9 @@ extern volatile unsigned long halo_settings_generation;
 /* the zoom level of a local player, NONE (-1) unzoomed (source/game/player_control.c) */
 extern short player_control_get_zoom_level(short local_player_index);
 
-/* the button icons' settings (the panel's Button icons, vita_controls.h):
-whether they are PlayStation's, and the layout they follow, copied where
-the settings are read (the pad's reader, which the panel's changes reach
-first) for the HUD that draws them (vita_pad_button_glyph) */
-static volatile int icons_playstation;
+/* the layout the button prompts follow (vita_controls.h), copied where the
+settings are read (the pad's reader, which the panel's changes reach first)
+for the prompts that draw them (platform_gamepad_prompt_button) */
 static struct vita_controls_config icons_controls;
 
 /* the gyro's settings, and what it turned that the game has not taken */
@@ -139,23 +138,28 @@ static int pad_in_menus(void)
 	return vita_menus_active;
 }
 
-/* (the game's button icons, source/interface/hud_draw.c) the glyph of
-the Vita button an Xbox button (the game's numbering, 0 to 15) is on now,
-in the menus or in play: VITA_GLYPH_NONE while the icons are the Xbox's or
-the button is on none */
-int vita_pad_button_glyph(short gamepad_button)
+/* (the engine's handheld prompts, hud_buttons.c) the overlay's picture
+(UI_BUTTON_*) of the Vita button an Xbox button (the game's numbering, 0 to
+15) is on now - the menus' fixed layout while a menu has the pad, else the
+player's own -, whatever the button icons setting; -1 where the overlay has
+no picture of that Vita button (the D-pad's up and down, a touch zone) or
+the button is on none: the prompt keeps the map's picture or its word */
+int platform_gamepad_prompt_button(short gamepad_button)
 {
-	if (!icons_playstation)
-		return VITA_GLYPH_NONE;
-	return vita_button_glyph(&icons_controls, gamepad_button, pad_in_menus() || command_menu_pad);
-}
-
-/* (the score hint, source/interface/hud_draw.c hud_vita_score_hint) the
-glyph of the Vita button an Xbox button is on in play, whatever the button
-icons are; VITA_GLYPH_NONE if on none, or before the settings are read */
-int vita_pad_play_button_glyph(short gamepad_button)
-{
-	return vita_button_glyph(&icons_controls, gamepad_button, 0);
+	switch (vita_button_glyph(&icons_controls, gamepad_button, pad_in_menus() || command_menu_pad))
+	{
+	case VITA_GLYPH_CROSS: return UI_BUTTON_A;
+	case VITA_GLYPH_CIRCLE: return UI_BUTTON_B;
+	case VITA_GLYPH_SQUARE: return UI_BUTTON_X;
+	case VITA_GLYPH_TRIANGLE: return UI_BUTTON_Y;
+	case VITA_GLYPH_L: return UI_BUTTON_LEFT_SHOULDER;
+	case VITA_GLYPH_R: return UI_BUTTON_RIGHT_SHOULDER;
+	case VITA_GLYPH_LEFT: return UI_BUTTON_DPAD_LEFT;
+	case VITA_GLYPH_RIGHT: return UI_BUTTON_DPAD_RIGHT;
+	case VITA_GLYPH_START: return UI_BUTTON_START;
+	case VITA_GLYPH_SELECT: return UI_BUTTON_BACK;
+	default: return -1;
+	}
 }
 
 /* (the engine's HALO_CONSOLE_PROMPT_BUTTON_NAMES: a Halo 2 or Halo 3 prompt's bumper, "Press .. to drive") the Vita
@@ -286,7 +290,6 @@ void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 		vita_controls_config_load(&controls);
 		vita_gyro_config_load(&gyro_config);
 		icons_controls = controls;
-		icons_playstation = vita_button_icons_playstation();
 	}
 	vita_host_pad_read(&pad);
 #ifdef HALO_GAME_BROWSER
