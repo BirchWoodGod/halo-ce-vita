@@ -357,8 +357,7 @@ surfaces, Guardian's 54,000) passed the Xbox's 16384 in common views, and
 the surfaces past it - whole clusters, the ground ahead at Valhalla, a lit
 hall at Guardian - were not drawn. That build draws the desktop's 32767
 (about 260 KB more: the surfaces' list and a 384 KB index buffer for the
-dynamic triangles); the Vita's Halo CE build keeps the Xbox's. */
-console with HALO_CONSOLE_XBOX_RENDER_SIZES.
+dynamic triangles); the Vita's Halo CE build keeps the Xbox's.
 
 A Halo 3 level holds its instanced geometry as level surfaces, and one view
 of Ghost Town takes in more than 32767 of them: the farthest clusters were
