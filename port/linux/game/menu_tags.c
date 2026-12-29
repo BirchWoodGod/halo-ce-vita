@@ -3828,6 +3828,11 @@ static int pc_menu_key_cap_button(
 	used, a pad's too) */
 	boolean modern = menu_tags.loaded && menu_tags.chupathingy;
 
+#ifdef HALO_HANDHELD_PROMPT_BUTTONS
+	/* (a handheld: its own buttons in every menu's legends, in the Xbox's pictures' place - and where a PC ui.map has
+	no picture, only the "=" after it) */
+	modern = TRUE;
+#endif
 	if (bitmap_tag_index == NONE)
 		return -1;
 	name = tag_get_name(bitmap_tag_index);

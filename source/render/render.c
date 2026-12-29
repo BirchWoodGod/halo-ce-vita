@@ -574,9 +574,24 @@ static void render_interface_rectangle(
 }
 #endif
 
+#ifdef HALO_CONSOLE_INTERFACE_SPLIT
+/* port: a console that draws the 3D picture smaller than its display and
+scales it up: where a frame's interface begins, what the game draws into
+the back buffer from then on goes to the display at its own resolution
+(the console's halo_d3d_interface_begin; a second call in a frame does
+nothing). One window only: a split screen stays in the picture. Held back
+for the loading screen, whose frames are read back out of the back buffer */
+void halo_d3d_interface_begin(void);
+static boolean render_interface_split_held;
+#endif
+
 void render_interface_begin(
 	boolean centered)
 {
+#ifdef HALO_CONSOLE_INTERFACE_SPLIT
+	if (!render_interface_split_held && main_get_window_count() <= 1)
+		halo_d3d_interface_begin();
+#endif
 #ifdef HALO_CONSOLE_ANAMORPHIC_SCREEN
 	if (!render_interface.active)
 	{
@@ -707,7 +722,17 @@ void render_frame_pregame(
 		rectangle2d bounds;
 
 		render_interface_bounds(&window->rasterizer_camera.viewport_bounds, &bounds);
+#ifdef HALO_CONSOLE_INTERFACE_SPLIT
+		{
+			real loading_progress;
+
+			render_interface_split_held = game_map_loading_in_progress(&loading_progress);
+		}
+#endif
 		render_interface_begin(TRUE);
+#ifdef HALO_CONSOLE_INTERFACE_SPLIT
+		render_interface_split_held = FALSE;
+#endif
 		/* port: (Halo 2 mode's loading screen up - a level's tags being made:
 		no menu drawn, it would read the scenario being loaded) */
 		HALO2(boolean h2_loading_active(void); if (!h2_loading_active()))
@@ -1525,7 +1550,13 @@ void render_frame(
 
 	HALO_PERF_RENDER_PART(_halo_perf_render_end);
 
+#ifdef HALO_CONSOLE_INTERFACE_SPLIT
+	render_interface_split_held = TRUE;
+#endif
 	render_interface_begin(TRUE);
+#ifdef HALO_CONSOLE_INTERFACE_SPLIT
+	render_interface_split_held = FALSE;
+#endif
 	progress_bar_eachframe();
 	render_interface_end(TRUE);
 	rasterizer_windows_end();

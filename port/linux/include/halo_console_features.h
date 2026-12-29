@@ -682,6 +682,14 @@ HALO_CONSOLE_ANAMORPHIC_SCREEN
 	wide screen lays them out, in the wider units, between
 	rasterizer_interface_begin and rasterizer_interface_end (render.c,
 	rasterizer_xbox.c), so that they look right once stretched
+HALO_CONSOLE_INTERFACE_SPLIT
+	a console that draws the 3D picture at a render scale and scales it up
+	to its display: the game says where a frame's interface begins
+	(render.c render_interface_begin - the HUD, the screen flash, the
+	menus, a window without a player), and the console's renderer
+	(halo_d3d_interface_begin, the port's own) draws what follows at the
+	display's resolution, over the scaled picture. Not the loading screen,
+	whose frames are read back out of the back buffer
 HALO_PORT_WIDE_INTERFACE
 	(not set by a port) a build whose interface can be wider than 640
 	columns: every native build, and a console with
@@ -1108,6 +1116,13 @@ the prompts they have */
 #endif
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_HD_BUTTONS) && !defined(HALO_SERVER)
 #define HALO_HD_BUTTONS 1
+#endif
+/* a handheld whose buttons are its own (HALO_CONSOLE_HANDHELD_BUTTONS) and that has the overlay: every prompt's button -
+the menus' legends, the HUD's messages, Halo 3's texts' button characters - is drawn by the overlay as that handheld's
+button (its prompt scheme's glyphs: no art of DKrumpp's, no setting), never as the Xbox's picture from the player's
+files, and where those files have no picture at all (a PC ui.map's legends) */
+#if defined(HALO_CONSOLE_HANDHELD_BUTTONS) && defined(HALO_GAME_BROWSER) && !defined(HALO_HD_BUTTONS)
+#define HALO_HANDHELD_PROMPT_BUTTONS 1
 #endif
 
 /* screenshots and clips (port/linux/src/capture.c): the desktop builds'
