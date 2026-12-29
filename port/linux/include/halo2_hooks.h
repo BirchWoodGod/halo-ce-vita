@@ -401,6 +401,11 @@ and the opaque passes of the objects and the level cast into it (port/linux/game
 	{ struct render_camera; void h2_sun_shadows_begin(struct render_camera const *, int); \
 	h2_sun_shadows_begin((camera), (primary) ? 1 : 0); }
 #define HALO2_HOOK_SUN_SHADOWS_CAST(kind) { void h2_sun_shadows_cast(int); h2_sun_shadows_cast(kind); }
+/* (render_objects.c, a root object's draw) one the sun does not light kept out of the map (h2_sun_shadows.h) */
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_BEGIN(casting, lighting) \
+	{ struct render_lighting; int h2_sun_shadows_object_begin(struct render_lighting const *); \
+	(casting) = h2_sun_shadows_object_begin(lighting); }
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_END(casting) { void h2_sun_shadows_object_end(int); h2_sun_shadows_object_end(casting); }
 
 #define HALO2_HOOK_BLOOM(primary) \
 	{ boolean halo2_mode_active(void); boolean halo3_mode_active(void); void h2_bloom_render(void); void h3_frame_render(void); \
@@ -608,6 +613,8 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_TOOL_MAXIMUMS(header)
 #define HALO2_HOOK_SUN_SHADOWS_BEGIN(camera, primary)
 #define HALO2_HOOK_SUN_SHADOWS_CAST(kind)
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_BEGIN(casting, lighting)
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_END(casting)
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_EFFECTS_BEGIN(primary)
 #define HALO2_HOOK_PARTICLES_END(primary)

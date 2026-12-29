@@ -857,9 +857,10 @@ int server_platform_reach(char *text, int size, int json)
 #ifdef HALO_HALO2
 /* ---------- Halo 2 mode's (configure.py --halo2), where the desktop's
 units that give them are not in the server: no test pad (xinput_sdl.c's),
-no Jolt Physics (physics_jolt.c's clock, which Halo 3 mode's physics times
-itself by) and no Opus (Halo 2's sound banks, which no one hears here: a
-stream that can't be decoded is skipped, h2_sound_codec.c) */
+Jolt Physics' clock (physics_jolt.cpp's, which Halo 3 mode's physics times
+itself by) where the server is built without Jolt (HALO_JOLT:
+tools/server_build.py), and no Opus (Halo 2's sound banks, which no one
+hears here: a stream that can't be decoded is skipped, h2_sound_codec.c) */
 #include <time.h>
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads)
@@ -872,6 +873,7 @@ void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, in
 	(void)reads;
 }
 
+#ifndef HALO_JOLT
 unsigned int physics_jolt_clock_us(void)
 {
 	struct timespec now;
@@ -879,6 +881,7 @@ unsigned int physics_jolt_clock_us(void)
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	return (unsigned int)((unsigned long long)now.tv_sec * 1000000ull + (unsigned long long)now.tv_nsec / 1000ull);
 }
+#endif
 
 int opus_decoder_get_size(int channels)
 {

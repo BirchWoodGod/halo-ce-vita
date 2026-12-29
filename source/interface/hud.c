@@ -624,6 +624,7 @@ static void hud_show_action_response(
 			1,
 			hud_vehicle_name_index(player->action_object_index),
 			FALSE); HALO2({ /* port: a Halo 3 vehicle's seat prompt names the Halo 3 vehicle, not its stand-in ("driver seat of Ghost" on a Wraith; h3_spec_vehicles.c) */ wchar_t const *h3_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); wchar_t const *h2_tail = h2_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle); hud_h2_prompt_tail_set(render.local_player_index, h2_tail ? h2_tail : h3_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle)); })
+		HALO2({ /* port: Halo 3 takes this seat with the button held, and its prompt says so - "Hold RB to drive Warthog", not "Press" (h3_spec_rules.c) */ boolean halo3_mode_active(void); boolean h3_spec_seat_held(long unit_index); void hud_h3_prompt_hold_set(short local_player_index, boolean hold); if (halo3_mode_active()) hud_h3_prompt_hold_set(render.local_player_index, h3_spec_seat_held(player->unit_index)); })
 		return;
 	}
 

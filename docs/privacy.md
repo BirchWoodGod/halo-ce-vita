@@ -11,8 +11,8 @@ You can turn each of these off on the setup screen's NETWORK tab, on the PRIVACY
 | Setting | Turns off |
 | --- | --- |
 | `report_joined_games = false` | Reports of games you join |
-| `report_events = false` | Match details of games you host |
-| `report_hosted_games = false` | All reports of games you host (they stay listed) |
+| `report_events = false` | Delta Stats of games you host (Halo 2 and Halo 3 full results still go with the carnage report) |
+| `report_hosted_games = false` | All reports of games you host, Halo 2 and Halo 3 full results included (they stay listed) |
 | `list_hosted_games = false` | Listing your hosted games, and their reports |
 
 The full list of what the site keeps is on [stats.chupathingy.org/delta#tracked](https://stats.chupathingy.org/delta#tracked).
@@ -57,7 +57,7 @@ For each device the site keeps its device ID and public key, the copy it enrolle
 
 ## Games you host
 
-Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Setup has `report_hosted_games` (HOSTED GAME STATS), `report_events` (DELTA STATS) and `report_joined_games` (JOINED GAME STATS). The setup screen's Network tab has those and `list_hosted_games` as LIST MY GAMES.
+Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent, and so are Halo 2 and Halo 3 games' full results, which travel with it. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Setup has `report_hosted_games` (HOSTED GAME STATS), `report_events` (DELTA STATS) and `report_joined_games` (JOINED GAME STATS). The setup screen's Network tab has those and `list_hosted_games` as LIST MY GAMES.
 
 ## Voice chat
 

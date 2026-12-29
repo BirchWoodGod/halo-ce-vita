@@ -36,6 +36,8 @@ The Vita, its null build and Android default to off.
 
 #include "cseries.h"
 
+struct render_lighting;
+
 enum
 {
 	_h2_shadows_off,
@@ -59,7 +61,7 @@ object's share of its shadow, 0 none to 1 whole - its place among the four
 and its distance's fade; in split screen too (HALO_H2_SPLIT_SCREEN_SHADOWS=0: none, as the Xbox) */
 void h2_shadows_view_begin(long const *object_indices, short object_count, float (*object_pixels)(long object_index),
 	unsigned char (*object_is_first_person)(long object_index));
-float h2_shadows_view_alpha(long object_index);
+float h2_shadows_view_alpha(long object_index, struct render_lighting const *lighting);
 
 /* (h2_weapons.c, as a level loads) the distance a loaded definition's
 shadow begins to fade at, from its Halo 2 model's tag; none below 0 */

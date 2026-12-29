@@ -2276,7 +2276,7 @@ static void player_control_modify_desired_angles(
 			pitch_minimum = camera_info.camera->pitch_minimum;
 			pitch_maximum = camera_info.camera->pitch_maximum;
 
-			if (camera_info.seat_index != NONE && unit->object.up.k > 0.2f)
+			if (camera_info.seat_index != NONE && unit->object.up.k > 0.2f HALO2(&& !__extension__ ({ boolean h3_spec_player_seat_look(long, short, unsigned long *); /* port: a Halo 3 seat's range is not tilted with the vehicle (h3_spec_player.c, #4458) */ h3_spec_player_seat_look(camera_info.unit_index, camera_info.seat_index, NULL); })))
 			{
 				real_euler_angles2d look_angles;
 				real_vector3d look_vector;
@@ -2315,7 +2315,7 @@ static void player_control_modify_desired_angles(
 				interpolate_scalar(
 					&player->desired_angles.pitch,
 					pitch_autolevel,
-					error * 0.08f * magnitude3d(&unit->object.translational_velocity));
+					error * 0.08f * magnitude3d(&unit->object.translational_velocity) HALO2(* __extension__ ({ real h3_spec_player_level_speed_scale(long, short, real); /* port: Halo 3 counts at most 3 wu/s */ h3_spec_player_level_speed_scale(camera_info.unit_index, camera_info.seat_index, magnitude3d(&unit->object.translational_velocity)); })));
 			}
 			else
 			{
@@ -2323,7 +2323,7 @@ static void player_control_modify_desired_angles(
 					&player->desired_angles.pitch,
 					pitch_autolevel,
 					error * constants->look_autolevel_scale *
-						magnitude3d(&unit->object.translational_velocity));
+						magnitude3d(&unit->object.translational_velocity) HALO2(* __extension__ ({ real h3_spec_player_level_speed_scale(long, short, real); /* port: Halo 3 counts at most 3 wu/s */ h3_spec_player_level_speed_scale(camera_info.unit_index, camera_info.seat_index, magnitude3d(&unit->object.translational_velocity)); })));
 			}
 			match_assert_valid_real(
 				"c:\\halo\\SOURCE\\game\\player_control.c",
@@ -2340,6 +2340,7 @@ static void player_control_modify_desired_angles(
 		player->desired_angles.pitch,
 		player->pitch_minimum,
 		player->pitch_maximum);
+	HALO2({ void h3_spec_player_seat_look_clamp(long, short, long, real_euler_angles2d *); /* port: a Halo 3 seat's range in the vehicle's frame (h3_spec_player.c) */ h3_spec_player_seat_look_clamp(camera_info.unit_index, camera_info.seat_index, player->unit_index, &player->desired_angles); })
 
 	return;
 }

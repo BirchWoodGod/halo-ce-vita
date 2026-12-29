@@ -394,8 +394,11 @@ void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts)
 	if (!(parts & H2VB_PART_BOOST) || !unit || unit->object.type != _object_type_vehicle || (slot = h2vb_slot(unit_index, TRUE)) == NONE)
 		return;
 	kind = &h2vb.kinds[h2vb.vehicles[slot].kind];
-	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE && TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) &&
-		unit->unit.throttle.i > 0.1f && unit->object.body_vitality > 0.0f &&
+	/* (a fighter's trick holds it too, as the button does - Halo 2's unit_update_control_input, Kirk's
+	halo2-decompiled, unit_object_type.cpp: boosting is a vehicle performing a trick, or control bit 11) */
+	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE &&
+		((TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) && unit->unit.throttle.i > 0.1f) ||
+		h2_vehicle_physics_trick_running(unit_index)) && unit->object.body_vitality > 0.0f &&
 		(h2vb.vehicles[slot].dead_until == NONE || now >= h2vb.vehicles[slot].dead_until) &&
 		h2vb.vehicles[slot].held_ticks < (long)(kind->peak_seconds * TICKS_PER_SECOND);
 	if (held)
@@ -677,23 +680,79 @@ boolean h2_vehicle_rider_boosting(long unit_index)
 		h2_vehicle_boost_value(unit->object.parent_object_index) > 0.0f;
 }
 
-/* (player_control.c) whether the unit is the gunner of a vehicle whose
-gun's second trigger is on the melee button (the Banshee's fuel rod bomb:
-force model values' secondary_on_melee) */
-boolean h2_vehicle_secondary_on_melee(long unit_index)
+/* (units.c, a vehicle taking its gunner's controls) a Halo 2 or Halo 3
+vehicle whose gun's second barrel is fired by a trigger on the melee button
+(the Banshee's fuel rod bomb: force model values' secondary_on_melee, the
+trigger's input read from its weapon tag, h2_vehicles.c and h3_vehicles.c):
+its secondary trigger is its gunner's melee, never his left trigger - the
+left trigger boosts it, and this engine's secondary trigger was the left
+trigger's (player_control.c) so a boost fired the bomb too.
+
+Both originals fire a weapon's trigger from the press its input names: a
+vehicle takes its gunner's weapon bits (Halo 2's 16-31, Halo 3's 18-31), and
+of those the left trigger's drives a trigger of input 1 and the B button's,
+set only in a seat, a trigger of input 2. The boost is another bit, 11 (the
+left trigger's too), from the driver.
+- Halo 2: Kirk's halo2-decompiled, unit_object_type.cpp unit_update_control_input
+  (retail 0xc49b0) and unit_update_weapon_control (0xc58f0): bits 16, 17, 29
+  to the weapon's presses 0, 1, 2; player_control_gamepad_input.cpp: 17 the
+  left trigger, 29 B; weapons.cpp: the trigger's input @4 picks the press.
+- Halo 3: Aaron Summers (summers-aaron), Halo 3 decomp, commit f0728e3:
+  objectslibxbox/units.cpp unit_update_control (the gunner's 0xfffc0000) and
+  unit_update_weapons (18, 19, 31 to trigger_down 0, 1, 2), blamlibxbox/
+  player_control.cpp player_control_get_controller_input (19 the left
+  trigger, 31 B in a seat, 11 the left trigger for the boost),
+  objectslibxbox/weapons.cpp weapon_update (trigger_down[input]).
+An AI gunner pulls the secondary trigger itself: left as it is. */
+boolean h2_vehicle_secondary_on_melee(long vehicle_index)
 {
-	struct object_datum *unit = object_try_and_get(unit_index), *parent;
+	struct object_datum *vehicle = object_try_and_get(vehicle_index);
 	struct h2vp_definition const *definition;
 
-	h2vb_level();
-	if (!h2vb.halo2 || !unit || unit->object.parent_object_index == NONE ||
-		(parent = object_try_and_get(unit->object.parent_object_index)) == NULL || parent->object.type != _object_type_vehicle ||
-		((struct unit_datum *)parent)->unit.gunner_object_index != unit_index)
-	{
+	if (!vehicle || vehicle->object.type != _object_type_vehicle)
 		return FALSE;
-	}
-	definition = h2_vehicle_physics_definition(parent->definition_index);
+	h2vb_level();
+	if (!h2vb.halo3 && !(global_scenario_index != NONE && !strncmp(tag_get_name(global_scenario_index), "h2\\", 3)))
+		return FALSE;
+	definition = h2_vehicle_physics_definition_made(vehicle->definition_index);
 	return definition && definition->secondary_on_melee;
+}
+
+/* (units.c, just after the vehicle took its gunner's weapon controls) its
+secondary trigger its player gunner's melee where its gun's second trigger
+is on the melee button (h2_vehicle_secondary_on_melee). HALO_H2_VEHICLE_TRIGGER_LOG=1:
+each change of it logged */
+void h2_vehicle_gunner_triggers(long vehicle_index, struct unit_datum *vehicle, struct unit_datum const *gunner)
+{
+	boolean before, now;
+
+	if (gunner->unit.player_index == NONE || !h2_vehicle_secondary_on_melee(vehicle_index))
+		return;
+	before = TEST_FLAG(vehicle->unit.control_flags, _unit_control_weapon_secondary_trigger_bit);
+	now = TEST_FLAG(gunner->unit.control_flags, _unit_control_use_equipment_bit);
+	/* (a gun that "cannot fire while boosting" - Halo 2's Banshee's, weap flag 19 - holds its bomb while the boost
+	is on: Kirk's weapons.cpp checks the flag against the vehicle's boost before a barrel fires; Halo 3's Banshee's
+	gun can, Aaron's weapons.cpp weapon_barrel_can_fire. h2_vehicle_boost_update_parts' own clear runs before
+	this vehicle takes its gunner's bits) */
+	if (now && (h2_vehicle_physics_definition_made(vehicle->definition_index)->secondary_on_melee & 2) &&
+		h2_vehicle_boost_value(vehicle_index) > 0.0f)
+	{
+		now = FALSE;
+	}
+	SET_FLAG(vehicle->unit.control_flags, _unit_control_weapon_secondary_trigger_bit, now);
+	if (HALO_ENV_ONCE("HALO_H2_VEHICLE_TRIGGER_LOG"))
+	{
+		static long last_vehicle = NONE;
+		static boolean last, last_before;
+
+		if (last_vehicle != vehicle_index || last != now || last_before != before)
+			platform_log("h2 vehicle triggers %ld: %s %08lx: its secondary trigger %s (melee %s, left trigger %s)", (long)game_time_get(),
+				tag_get_name(vehicle->definition_index), (unsigned long)vehicle_index, now ? "pulled" : "let go", now ? "down" : "up",
+				before ? "down" : "up");
+		last_vehicle = vehicle_index;
+		last = now;
+		last_before = before;
+	}
 }
 
 /* (effects, sounds) the vehicle's boost: 0 none .. 1 full */

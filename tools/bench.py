@@ -174,8 +174,8 @@ def main():
     parser.add_argument("--renderer", action="append", choices=["gl", "bgfx", "d3d11", "d3d12", "bgfx-gl"],
         help="the renderer(s) to measure (default: gl and bgfx)")
     parser.add_argument("--runs", type=int, default=1)
-    parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)
-    parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP, help="ticks left out at the start")
+    parser.add_argument("--ticks", type=int)
+    parser.add_argument("--warmup", type=int, help="ticks left out at the start")
     parser.add_argument("--seed", type=int, default=determinism.DEFAULT_SEED)
     parser.add_argument("--size", default=DEFAULT_SIZE, help="the window's size")
     parser.add_argument("--inputs", help="a recording to play (default: record one in --work)")
@@ -183,9 +183,27 @@ def main():
     parser.add_argument("--json", help="a file to write the results to")
     parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
         help="a setting's environment variable for every run (more than once: each)")
+    parser.add_argument("--campaign", help="solo Xbox campaign level, e.g. b40")
+    parser.add_argument("--checkpoint", help="a matching solo savegame.bin")
+    parser.add_argument("--record", metavar="DIR", help="record live campaign input in a new directory")
+    parser.add_argument("--cooldown", type=int, default=0, help="seconds before each campaign launch")
+    parser.add_argument("--dismiss-at-tick", type=int, help="press A once if paused here (relative campaign tick)")
+    parser.add_argument("--no-replay-camera", action="store_true", help="allow a stationary view for diagnostics")
     args = parser.parse_args()
     settings = dict(item.split("=", 1) for item in args.env)
     binaries = args.binary or [default_binary()]
+    if args.campaign:
+        import campaign_bench
+        try:
+            return campaign_bench.run(args, binaries, settings, summarize)
+        except (OSError, RuntimeError, ValueError) as error:
+            parser.error(str(error))
+    if args.record or args.checkpoint or args.cooldown or args.dismiss_at_tick is not None or args.no_replay_camera:
+        parser.error("campaign options require --campaign")
+    if args.ticks is None:
+        args.ticks = DEFAULT_TICKS
+    if args.warmup is None:
+        args.warmup = DEFAULT_WARMUP
     renderers = args.renderer or ["gl", "bgfx"]
     if not os.path.exists(os.path.join(args.maps, f"{args.map}.map")):
         determinism.log(f"bench: no {args.map}.map in {args.maps}")

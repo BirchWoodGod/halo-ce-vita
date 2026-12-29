@@ -2999,10 +2999,16 @@ static const struct config_setting config_settings[] =
 		"lets the console's ragdolls tests run in a local game\n"
 		"(port/linux/game/ragdolls.c). 0 for none." },
 #endif
+	{ "debug.campaign_checkpoint", _config_boolean, "false", "HALO_CAMPAIGN_CHECKPOINT", _environment_value, _platform_all,
+		"With debug.determinism, start from u:\\bench\\savegame.bin. Record from real devices." },
 	{ "debug.determinism", _config_string, "\"\"", "HALO_DETERMINISM", _environment_value, _platform_all,
 		"The input replay check (tools/test_determinism.py). \"record:<file>\"\n"
 		"writes each tick's player actions to the file. \"replay:<file>\" plays\n"
 		"them back in place of the controllers. Leave it empty for none." },
+	{ "debug.replay_camera", _config_boolean, "false", "HALO_REPLAY_CAMERA", _environment_value, _platform_all,
+		"With debug.determinism replaying: the first-person and following\n"
+		"cameras look where each local player's recording aims, not where the\n"
+		"live controls do." },
 	{ "debug.determinism_hashes", _config_string, "\"\"", "HALO_DETERMINISM_HASHES", _environment_value,
 		_platform_all,
 		"With debug.determinism: a file that gets a line of hashes of the game's\n"
@@ -3147,6 +3153,17 @@ static const struct config_setting config_settings[] =
 		"\"<item id>\" or \"<item id>:<seconds>\" after the main menu or a game\n"
 		"is up (4 by default); \":lobby\" after it: in a lobby this machine\n"
 		"hosts, \":game\": in a game. For tests. Debug builds only. Leave it empty for none." },
+	{ "debug.workshop_join_answer", _config_string, "\"\"", "HALO_WORKSHOP_JOIN_ANSWER", _environment_value,
+		_platform_desktop,
+		"Halo 2 and Halo 3: a join's Workshop question answered by itself after\n"
+		"4 seconds, its screenshot taken first: \"yes\", \"always\", \"no\", or\n"
+		"\"cancel\" (yes, then the download cancelled). For tests. Debug builds\n"
+		"only. Leave it empty for none." },
+	{ "debug.workshop_opted_out", _config_string, "\"\"", "HALO_WORKSHOP_OPTED_OUT", _environment_value,
+		_platform_desktop,
+		"Workshop item ids, by commas, taken as if their authors had asked that\n"
+		"they stay in MCC (the map blocklist's opt-out list). For tests. Debug\n"
+		"builds only. Leave it empty for none." },
 	{ "debug.workshop_steamcmd", _config_boolean, "false", "HALO_WORKSHOP_STEAMCMD", _environment_set_is_true,
 		_platform_desktop,
 		"Workshop downloads with steamcmd (paths.steamcmd) instead of the game's own\n"
@@ -3174,7 +3191,8 @@ static const struct config_setting config_settings[] =
 		"the main menu." },
 	{ "debug.gpu_flush_draws", _config_integer, "-1", "HALO_GPU_FLUSH_DRAWS", _environment_value, _platform_desktop,
 		"Flush the GPU every this many draws. -1 means every 3 on Intel with\n"
-		"Mesa. 0 never does." },
+		"Mesa from Gen12 (Tiger Lake) on, and on Intel graphics it doesn't\n"
+		"know. 0 never does." },
 	{ "debug.gpu_visibility_readback", _config_string, "\"auto\"", "HALO_GPU_VISIBILITY_READBACK", _environment_value, _platform_desktop,
 		"How lens flare and light glow tests get their results. auto reads\n"
 		"them on the CPU except on NVIDIA. cpu or buffer forces one." },

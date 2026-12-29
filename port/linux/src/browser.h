@@ -159,16 +159,12 @@ const char *browser_files_set(int title);
 /* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
 when not said */
 const char *browser_files_tag(const char *files);
-/* whether a listed game's files are said and not this copy's for its
-title: then the line the player reads ("This server uses MCC's Halo 2
-files. Yours are the Xbox files.") into text, and 1 */
-int browser_files_differ(const struct browser_game *game, int title, char *text, int size);
-/* whether a listed game's files are not this copy's, but this copy has them
-too under their own Play pick (halo2_files.h): that pick's id, which the
-join starts again in (halo2_mode_switch_to_files), and the line the player
-reads ("Joins with your Xbox files.") into text; NULL when not so (then
-browser_files_differ says why it can't be joined, if it can't) */
-const char *browser_files_switch(const struct browser_game *game, int title, char *text, int size);
+/* A listed game on another set of its title's files than this copy's
+(MCC's and the Xbox's, MCC's and the Xbox 360's) is joined with this copy's
+own files, as any other: the tag above is all the list says of them. The
+join's own check (halo2_mode.c's, delta_content_other_set_playable) lets it
+in on a map measured to play the same on both, and otherwise says why not
+("This server uses MCC's Halo 3 files. Yours are the Xbox 360 files.") */
 
 /* a listed game's badge as players read it ("Official server"; NULL for none) */
 const char *browser_badge_name(int badge);

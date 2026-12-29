@@ -21,6 +21,8 @@ length, by which the cache file's reads name it.
 #include "h2_texture_source.h"
 #include "h2_level.h"
 #include "h2_cache.h"
+#include "h2_map_source.h"
+#include "h2_workshop_maps.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -452,7 +454,11 @@ void h2_texture_source_map_loaded(char const *map_name)
 		h2_texture_source.count = (long)count;
 	}
 	free(table);
-	snprintf(dat_path, sizeof(dat_path), "%stextures.dat", h2_resource_directory(H2_MAPS_FOLDER, "textures.dat"));
+	/* (an MCC Workshop map whose pixels are in itself: its own file,
+	h2_cache_textures_in_map) */
+	snprintf(dat_path, sizeof(dat_path), "%s%s.map", h2_maps_directory_of(map_name), map_name);
+	if (!h2_cache_textures_in_map(dat_path))
+		snprintf(dat_path, sizeof(dat_path), "%stextures.dat", h2_resource_directory(H2_MAPS_FOLDER, "textures.dat"));
 	h2_texture_source.file = dat_count ? fopen(dat_path, "rb") : NULL;
 	{
 		void h2_file_unbuffered(FILE *file);
@@ -485,7 +491,9 @@ void h2_texture_source_map_loaded(char const *map_name)
 				(char const *)h2_texture_source.params + first->reference + H2_TEXTURE_SOURCE_DERIVED_MAP);
 			snprintf(file, sizeof(file), "%s.map", name);
 			why[0] = 0;
-			h2_texture_source.base = h2_cache_open(h2_resource_directory(H2_MAPS_FOLDER, file), name, why, (long)sizeof(why));
+			/* (an MCC Workshop level's: its own folder, h2_maps_directory_of) */
+			h2_texture_source.base = h2_cache_open(h2_workshop_level_folder(name) ? h2_maps_directory_of(name) :
+				h2_resource_directory(H2_MAPS_FOLDER, file), name, why, (long)sizeof(why));
 			if (!h2_texture_source.base)
 				platform_log("h2 textures: %s.map cannot be read for its derived bitmaps: %s", name, why);
 			else
@@ -1171,7 +1179,8 @@ static void derived_characters_ahead(void)
 	char const *setting = getenv("HALO_H2_DERIVED_CHARACTERS_AHEAD");
 	long i, queued = 0;
 
-	if (setting && !strcmp(setting, "0"))
+	/* (a dedicated server draws none: h2_map_source_headless) */
+	if ((setting && !strcmp(setting, "0")) || h2_map_source_headless())
 		return;
 	pthread_mutex_lock(source_lock());
 	for (i = 0; i < h2_texture_source.count && h2_texture_source.parked_count < PARKED_MAXIMUM / 2; i++)

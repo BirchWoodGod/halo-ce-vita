@@ -43,6 +43,9 @@ struct halo_h3_frame_parameters
 	float effects_bloom;            /* the light the effects add, times this more, into the bloom's source (0: as before) */
 	float tone[4];                  /* the tone curve: its white (the clamp), linear, quadratic, cubic */
 	float display_power;            /* the display's encode: the frame's light to this power */
+	/* (display_power -3, the Xbox 360's output: its display ramp's exponent, 1 / (the brightness setting's scale x 1.95)
+	- h3_frame_display_ramp; [1] > 0: that ramp re-encoded as the 360 sends it to a BT.709 television) */
+	float ramp[2];
 	float meter_center;             /* the exposure meter's weight toward the view's middle (0 even) */
 	int debug;
 	/* (Halo 3: ODST's VISR, hud_camera_nightvision: on, the radius its
@@ -64,6 +67,9 @@ struct halo_h3_frame_parameters
 	/* (the most exposed light a sky pixel is shown at - the frame's one range, what a level surface
 	can be shown at; 0 none) */
 	float sky_most;
+	/* (a sky with cards of their own light - a sun's disc: what a sky pixel holds past this is a card's light, and
+	is shown as it is, over sky_most; 0 none) */
+	float sky_card_floor;
 	/* (Halo 3's own meter - its exposure_downsample's grid. Not NULL: the pass also writes here the frame's
 	intensity (as the meter's, before the bloom) averaged over each of H3_FRAME_CELLS_X x H3_FRAME_CELLS_Y equal
 	cells, rows from the top; h3_frame.c weighs and logs them) */
@@ -102,6 +108,10 @@ void h3_frame_effects_begin(void);
 over the bake's while the pass adds the effects as drawn (its light made at the bake's: h3_effects.inc), else 1.
 HALO_H3_FX_PARTICLE_EXPOSURE=0: 1 */
 float h3_frame_particle_scale(void);
+/* a Halo 3 level's added surface (shader_transparent_chicago extra flag 13) drawn as its light at the frame's exposure,
+for the pass to add to the level's light: its combiners changed, TRUE when it is - the caller then writes the frame's alpha */
+struct pixel_shader_definition;
+boolean h3_frame_added_light(struct pixel_shader_definition *pixel);
 extern void (*halo_h3_frame_effects_mark)(void);
 /* whether the pass draws the level's atmosphere (h3_level.c: then the made
 level has no fog of this engine's) */
@@ -112,6 +122,14 @@ int h3_frame_enabled(void);
 int h3_frame_particles_linear(void);
 /* (the main menu's picture from the data rather than the older tuned one - h3_frame.c) */
 int h3_frame_menu_from_data(void);
+/* the Xbox 360's output transfer for a toned value c (0..1): the value x 32 in its 10-bit float target, those 10
+bits read as 0..1023, then the game's display ramp at the player's brightness setting - the screen's value, 0..1.
+The frame pass's composite does the same (d3d8_gl.c, h3_frame_bgfx.inl); the HUD encodes its colours by it */
+float h3_frame_display_ramp(float c);
+/* (the ramp's exponent at the brightness setting now, and whether it is re-encoded for a BT.709 television; the
+ramp's values change only when these do) */
+float h3_frame_ramp_exponent(void);
+int h3_frame_ramp_bt709(void);
 
 /* (h3_level.c) the made level's values for the pass */
 enum { H3_FRAME_SETTINGS = 16, H3_FRAME_CLUSTERS = 512, H3_SKY_LAYER_LIGHTS = 32 };
@@ -131,6 +149,8 @@ struct h3_frame_level
 	float sky_dome_light;
 	/* (3) what lights each lit layer whose map holds no light (a shader's word's high byte; 0: 1 1 1) */
 	float sky_layer_lights[H3_SKY_LAYER_LIGHTS][3];
+	/* (3) a layer is a card of its own light (h3_sky_cards.h): its light is not held to the frame's range */
+	int sky_cards;
 	float sky_radius[H3_SKY_RADIUS_BINS];
 	float bake_exposure, sky_bake_exposure;
 	/* the brightest broad sky layer's mean light at exposure 1 (0: not known) */
@@ -214,5 +234,9 @@ shader): 0 the frame's setting, 1 none, 2 + n the level's setting n; its high by
 enum { H3_SKY_LAYER_SHADER_WORD = 0x26, H3_SKY_LAYER_FRAME = 0, H3_SKY_LAYER_NONE = 1, H3_SKY_LAYER_SETTING = 2 };
 /* (the renderer can draw a sky's layer through its own atmosphere: h3_level.c makes the sky's maps for it) */
 int h3_sky_layers_enabled(void);
+/* the player's view being drawn (0 to 3; -1 between views, and outside a level's) and the frame's views: the bgfx
+renderer shares a split screen frame's transient vertices among the views (d3d8_bgfx.inl) */
+int h3_frame_view_index(void);
+int h3_frame_view_count(void);
 
 #endif

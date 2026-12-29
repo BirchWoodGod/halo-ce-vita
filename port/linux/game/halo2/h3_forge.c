@@ -8,6 +8,7 @@ tags are looked up by Forge (forge.c) by the made names kept here.
 
 #include <stdio.h>
 #include <string.h>
+#include "h2_make_state.h"
 
 #include "h3_forge.h"
 
@@ -20,6 +21,8 @@ static struct
 	struct h3_forge_entry entries[H3_FORGE_MAXIMUM_ENTRIES];
 	long count;
 } h3_forge;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3_forge);
 
 void h3_forge_clear(void)
 {

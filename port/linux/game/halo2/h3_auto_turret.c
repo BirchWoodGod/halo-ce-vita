@@ -59,6 +59,7 @@ HALO_H3_AUTO_TURRETS=0: none; HALO_H3_AUTO_TURRET_LOG=1: what they do.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -771,7 +772,8 @@ static void h3at_update(long index, long now)
 Halo 3's machine gun turret and plasma cannon: their gunner presses melee
 ("Press [melee] to detach turret") and carries the gun away as a weapon of
 its own - the vehicle's detached weapon, with its own rounds -, in third
-person as the missile pod. The host's alone, as a pickup is. The stand goes
+person as the missile pod, a support weapon on top of the two weapons
+(h3at_support_update). The host's alone, as a pickup is. The stand goes
 with the gun: here gun and stand are one vehicle model.
 HALO_H3_TURRET_DETACH=0: not, as before */
 static struct
@@ -787,6 +789,70 @@ static long h3at_detached_weapon(char const *vehicle_name)
 	if (strstr(vehicle_name, "plasma_cannon"))
 		return tag_loaded('weap', "h2\\weapons\\h3_plasma_cannon");
 	return NONE;
+}
+
+/* whether a kind of weapon is a Halo 3 support weapon (h3_weapons.c: carried on top of the two weapons, this engine's
+"doesn't count toward maximum") on a Halo 3 level. The game's objectives - the flag, the ball, Assault's bomb - are
+"doesn't count toward maximum" too, and taken by walking over them: not those */
+boolean h3_support_weapon_definition(long definition_index)
+{
+	long h2_assault_bomb_definition(void);
+	struct game_globals *globals;
+
+	if (definition_index == NONE || !h3_level_direct_loaded() ||
+		!TEST_FLAG(weapon_definition_get(definition_index)->weapon.flags, _weapon_doesnt_count_toward_maximum_bit) ||
+		definition_index == h2_assault_bomb_definition())
+	{
+		return FALSE;
+	}
+	globals = scenario_get_game_globals();
+	if (globals && globals->multiplayer_information.count > 0)
+	{
+		struct game_globals_multiplayer_information const *information =
+			TAG_BLOCK_GET_ELEMENT(&globals->multiplayer_information, 0, struct game_globals_multiplayer_information);
+
+		if (definition_index == information->flag.index || definition_index == information->ball.index)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* whether a weapon is a Halo 3 support weapon (above) */
+static boolean h3at_support_weapon(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+
+	return weapon && h3_support_weapon_definition(weapon->definition_index);
+}
+
+/* (a player holding a support weapon) Halo 3 holds it alone - it is never put away on the back -, and a switch of
+weapons drops it where he stands and brings out his weapon; HALO_H3_SUPPORT_WEAPONS=0: put away as any weapon */
+static void h3at_support_update(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	char const *setting = HALO_ENV_TICK("HALO_H3_SUPPORT_WEAPONS");
+
+	if (game_connection() == _game_connection_network_client || (setting && !atoi(setting)))
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit = player->unit_index != NONE ? (struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+		short current;
+
+		if (!unit || unit->object.parent_object_index != NONE || (current = unit->unit.current_weapon_index) == NONE ||
+			unit->unit.desired_weapon_index == current || unit->unit.desired_weapon_index == NONE ||
+			!h3at_support_weapon(unit->unit.weapon_object_indices[current]))
+		{
+			continue;
+		}
+		if (h3at_log())
+			platform_log("h3 turret: player %ld switches: %s dropped", (long)(iterator.absolute_index % 16),
+				tag_get_name(object_get(unit->unit.weapon_object_indices[current])->definition_index));
+		unit_drop_current_weapon(player->unit_index, TRUE);
+	}
 }
 
 static void h3at_detach_update(void)
@@ -829,8 +895,9 @@ static void h3at_detach_update(void)
 			platform_log("h3 turret: player %ld: %s not made", p, tag_get_name(weapon_tag));
 			continue;
 		}
-		/* (both hands full: the one in hand left where he stands, as a pickup swaps it) */
-		if (unit->unit.weapon_object_indices[0] != NONE && unit->unit.weapon_object_indices[1] != NONE)
+		/* (both hands full: the one in hand left where he stands, as a pickup swaps it - but a support weapon is
+		carried on top of the two) */
+		if (unit->unit.weapon_object_indices[0] != NONE && unit->unit.weapon_object_indices[1] != NONE && !h3at_support_weapon(weapon_index))
 			unit_drop_current_weapon(unit_index, TRUE);
 		if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_starting))
 		{
@@ -849,7 +916,10 @@ void h3_auto_turrets_update(void)
 	long now, i;
 
 	if (h3_level_direct_loaded())
+	{
 		h3at_detach_update();
+		h3at_support_update();
+	}
 	if (!h3at.count || !h3_level_direct_loaded())
 		return;
 	now = game_time_get();
@@ -889,6 +959,12 @@ long h3_auto_turrets_effect(long k)
 
 void h3_auto_turrets_update(void)
 {
+}
+
+boolean h3_support_weapon_definition(long definition_index)
+{
+	(void)definition_index;
+	return FALSE;
 }
 
 #endif

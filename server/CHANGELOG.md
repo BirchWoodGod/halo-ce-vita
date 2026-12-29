@@ -11,6 +11,9 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- Halo 2 servers move crates and other loose props with the same physics
+  as players' games (Jolt), so a crate rests where players see it. On
+  Elongation, crates no longer catch on a belt's end over the shaft.
 - Custom game types are easier to find. The control panel has a Game
   types tab: make one from a built-in, change every setting with real
   controls, delete it, or import a file saved by the game. Play and the

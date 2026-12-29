@@ -76,6 +76,7 @@ enum
 	H2M_SKIN_DOWN_ARROW = 0x10,
 	H2M_SKIN_ANIMATIONS = 0x14,
 	H2M_WIGL_PROJECTION = 0x64,
+	H2M_WIGL_TINT = 0x6C,
 	H2M_WIGL_MOTIONS = 0x120,
 	H2M_MOTION_SIZE = 0x2C,
 	H2M_KEYFRAME_SIZE = 0x14,
@@ -443,6 +444,11 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 	}
 	/* (the folder of the map being made - no Halo 2 level may have been
 loaded yet: a join's lobby made first) */
+	/* (an MCC Workshop item's map: MCC's own folder's, its main menu's -
+an item ships no fonts) */
+	if (h2_cache_is_workshop(build->cache))
+		snprintf(guest, sizeof(guest), "%smainmenu.map", h2_maps_directory_of("mainmenu"));
+	else
 	{
 		char const *directory = h2_maps_directory_of(h2_cache_name(build->cache));
 
@@ -1027,6 +1033,19 @@ H2_ALIGN static void h2m_motions(struct build *build, struct h2_menu_file *menu)
 
 		menu->projection = p ? readf(p) : 0.0f;
 	}
+	/* (the tint laid over the view behind a screen: wigl 0x6C, alpha, red,
+	green, blue - Kirk's Halo 2 decompilation, window_channels.h's
+	s_ui_globals_definition tint, which c_window_channel::render fills
+	behind a screen as strong as the screen has faded in) */
+	{
+		unsigned char const *p = h2_cache_at(cache, globals.address + H2M_WIGL_TINT, 16);
+		int c;
+
+		for (c = 0; c < 4; c++)
+			menu->tint[c] = p ? readf(p + 4 * c) : 0.0f;
+		platform_log("h2 menu: the screens' tint %.3f (alpha) %.3f %.3f %.3f (%s)", menu->tint[0], menu->tint[1], menu->tint[2],
+			menu->tint[3], h2_cache_tag_name(cache, wigl));
+	}
 	if (!h2_cache_block(cache, globals.address + H2M_WIGL_MOTIONS, H2M_MOTION_SIZE, &count, &motions))
 		return;
 	for (k = 0; k < count && menu->motion_count < H2_MENU_MAXIMUM_MOTIONS; k++)
@@ -1148,6 +1167,36 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 			}
 		}
 		if (high - low > made->item_height && high - low < 2 * made->item_height + 16)
+			made->item_height = (short)(high - low);
+	}
+	/* (MCC's files: a row as tall as everything in it - its words' bounds
+	and every bitmap but those flagged out of the list's sizing (flags bit
+	0) -, as Halo 2 stacks a list's rows: list_layout_items steps down by
+	widget_get_child_bounds, each skin bitmap standing up from the row's
+	point, widget_group_build_children. The words alone left APPEARANCE's
+	and the setting lists' rows shorter than their own backgrounds, so they
+	ran into each other. The game browsers' rows, laid out by h2_menu.c's
+	browser code, keep theirs) */
+	else if (h2_map_source_layout(cache)->menu_units < 2 && menu->text_count > first_text && !strstr(made->name, "game_browser"))
+	{
+		short low = 32767, high = -32768;
+
+		for (k = first_text; k < menu->text_count; k++)
+		{
+			low = MIN(low, MIN(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+			high = MAX(high, MAX(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+		}
+		for (k = first_bitmap; k < menu->bitmap_count; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &menu->bitmaps[k];
+
+			if (b->tag[0] && !(b->flags & 1) && b->y != 9999)
+			{
+				low = MIN(low, b->y);
+				high = MAX(high, (short)(b->y + b->height));
+			}
+		}
+		if (high - low > made->item_height)
 			made->item_height = (short)(high - low);
 	}
 	/* (its scroll arrows: the arrows bitmap's first image up, its second
@@ -1617,6 +1666,200 @@ H2_ALIGN static long h2m_campaign_level_picture(struct h2_cache *level)
 	return h2_cache_reference(level, campaign + 8);
 }
 
+/* ---- (port) MCC Workshop maps in the map select and the level select (workshop_map_list.h) */
+
+#include "workshop_map_list.h"
+#ifdef HALO_GAME_BROWSER
+unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, int largest, int *width, int *height);
+void posix_ui_image_free(unsigned char *pixels);
+#endif
+
+/* (the largest picture side read: MCC's loading screens are up to 2560 wide, 4K ones seen) */
+enum { H2M_WORKSHOP_PICTURE_LARGEST = 4096 };
+
+/* text into out (size bytes), cut where it doesn't fit, never inside a UTF-8 character */
+H2_ALIGN static void h2m_copy_utf8(char *out, size_t size, char const *text)
+{
+	size_t length = strlen(text);
+
+	if (!size)
+		return;
+	if (length >= size)
+	{
+		length = size - 1;
+		while (length && ((unsigned char)text[length] & 0xC0) == 0x80)
+			length--;
+	}
+	memcpy(out, text, length);
+	out[length] = 0;
+}
+
+/* a Workshop row's picture - its item's first of Large, Thumbnail and
+LoadingScreen that decodes (PNG, JPEG) -, cut to the placeholder's shape
+from its middle and made its size, a bitmap of the build's named path
+(made a texture now when the menu is made at load): its index (NONE: none,
+and the placeholder, the unknown map's question mark, stays) */
+H2_ALIGN static long h2m_workshop_picture(struct build *build, struct workshop_map_entry const *entry, unsigned short width,
+	unsigned short height, char *path, long path_size)
+{
+#ifdef HALO_GAME_BROWSER
+	unsigned char *rgba = NULL, *canvas, *out;
+	unsigned long cw, ch, x, y;
+	int w = 0, h = 0, p;
+	long made;
+	double crop_w, crop_h, left, top;
+
+	if (!width || !height || width > 1024 || height > 1024)
+		return NONE;
+	for (p = 0; p < WORKSHOP_MAP_LIST_PICTURES && !rgba; p++)
+	{
+		long size = 0;
+		unsigned char *data = workshop_map_list_read_file(entry->pictures[p], &size);
+
+		if (data)
+		{
+			rgba = posix_ui_image_decode_up_to(data, (int)size, H2M_WORKSHOP_PICTURE_LARGEST, &w, &h);
+			workshop_map_list_free_file(data);
+		}
+	}
+	if (!rgba)
+		return NONE;
+	for (cw = 1; cw < width; cw *= 2)
+		;
+	for (ch = 1; ch < height; ch *= 2)
+		;
+	if (!(canvas = calloc(cw * ch * 4, 1)))
+	{
+		posix_ui_image_free(rgba);
+		return NONE;
+	}
+	/* (the middle of the picture in the placeholder's shape, each texel the
+	average of the picture's pixels under it) */
+	crop_w = (double)w, crop_h = (double)w * height / width;
+	if (crop_h > h)
+		crop_h = (double)h, crop_w = (double)h * width / height;
+	left = ((double)w - crop_w) / 2.0, top = ((double)h - crop_h) / 2.0;
+	for (y = 0; y < height; y++)
+	{
+		long y0 = (long)(top + crop_h * y / height), y1 = (long)(top + crop_h * (y + 1) / height);
+
+		if (y1 <= y0)
+			y1 = y0 + 1;
+		for (x = 0; x < width; x++)
+		{
+			long x0 = (long)(left + crop_w * x / width), x1 = (long)(left + crop_w * (x + 1) / width), sx, sy;
+			unsigned long sum[3] = { 0, 0, 0 }, n = 0;
+			unsigned char *texel = canvas + 4 * (y * cw + x);
+
+			if (x1 <= x0)
+				x1 = x0 + 1;
+			for (sy = y0; sy < y1 && sy < h; sy++)
+			{
+				for (sx = x0; sx < x1 && sx < w; sx++)
+				{
+					unsigned char const *in = rgba + 4 * ((size_t)sy * (size_t)w + (size_t)sx);
+
+					sum[0] += in[0], sum[1] += in[1], sum[2] += in[2], n++;
+				}
+			}
+			if (!n)
+				n = 1;
+			/* (B8G8R8A8, opaque) */
+			texel[0] = (unsigned char)(sum[2] / n), texel[1] = (unsigned char)(sum[1] / n), texel[2] = (unsigned char)(sum[0] / n);
+			texel[3] = 255;
+		}
+	}
+	posix_ui_image_free(rgba);
+	snprintf(path, (size_t)path_size, "h2\\menu\\workshop %.40s", entry->level);
+	if (h2m.at_load)
+	{
+		/* (its texture made now, whatever the menu makes of the map's own: no tag of the map's to make it from later) */
+		if (h2m_texture.proc && h2m_texture.proc(h2m_texture.context, path, (unsigned short)cw, (unsigned short)ch, canvas))
+		{
+			h2m_texture.given++;
+			h2m_texture.bytes += cw * ch * 4;
+		}
+		else
+			h2m_texture.failed++;
+		free(canvas);
+		made = bitmap_made(build, path, (unsigned short)cw, (unsigned short)ch, 11, 0, 0, NULL, cw * ch * 4);
+	}
+	else
+	{
+		if (!(out = malloc(cw * ch * 4)))
+		{
+			free(canvas);
+			return NONE;
+		}
+		swizzle_into(out, canvas, cw, ch, 4);
+		free(canvas);
+		made = bitmap_made(build, path, (unsigned short)cw, (unsigned short)ch, 11, 0, 0, out, cw * ch * 4);
+	}
+	return made;
+#else
+	(void)build, (void)entry, (void)width, (void)height, (void)path, (void)path_size;
+	return NONE;
+#endif
+}
+
+/* the installed Workshop maps' rows after the stock ones: the map select's
+multiplayer maps (each played by its level, <file>@<item id>), the level
+select's campaign items (each its first level's scenario path, which the
+level select loads; its next levels its item's, h2_campaign.c). A row's
+name, description and picture are its item's; one with no picture keeps
+the unknown map's question mark. Maps the game can't play aren't listed,
+as a map not in the folder isn't (halo2_mode_workshop_maps) */
+H2_ALIGN static void h2m_workshop_items(struct build *build, struct h2_menu_file *menu, short index,
+	struct h2_menu_file_screen *screen, boolean multiplayer)
+{
+	static struct workshop_map_entry entries[WORKSHOP_MAP_LIST_MOST];
+	long count = halo2_mode_workshop_maps(2, entries, WORKSHOP_MAP_LIST_MOST), k, b, added = 0;
+
+	/* (the screen's placeholder picture: the map select's unknown map - the lobby's Zanzibar on the
+	Xbox's files -, the level select's load_level) */
+	for (b = 0; b < menu->bitmap_count; b++)
+	{
+		if (menu->bitmaps[b].owner == index && !menu->bitmaps[b].unused &&
+			(strstr(menu->bitmaps[b].tag, multiplayer ? "unknown_map" : "load_level_load_level") ||
+			(multiplayer && strstr(menu->bitmaps[b].tag, "temp_map_mp_"))))
+		{
+			break;
+		}
+	}
+	for (k = 0; k < count && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
+	{
+		struct workshop_map_entry const *entry = &entries[k];
+		long row = screen->item_count;
+
+		if (entry->campaign == multiplayer)
+			continue;
+		h2m_copy_utf8(screen->items[row], H2_MENU_WORDS, entry->name[0] ? entry->name : entry->stem);
+		h2m_copy_utf8(screen->descriptions[row], H2_MENU_DESCRIPTION, entry->description);
+		if (multiplayer)
+			snprintf(screen->item_ids[row], sizeof(screen->item_ids[row]), "%s", entry->level);
+		else
+			snprintf(screen->item_ids[row], sizeof(screen->item_ids[row]), "scenarios\\solo\\%s\\%s", entry->level, entry->level);
+		screen->item_count++;
+		added++;
+		if (b < menu->bitmap_count && menu->bitmap_count < H2_MENU_MAXIMUM_BITMAPS)
+		{
+			struct h2_menu_file_bitmap *bitmap = &menu->bitmaps[menu->bitmap_count];
+
+			*bitmap = menu->bitmaps[b];
+			if (h2m_workshop_picture(build, entry, menu->bitmaps[b].width, menu->bitmaps[b].height, bitmap->tag,
+				sizeof(bitmap->tag)) != NONE)
+			{
+				/* (its row's, bound now: the rows are in their order) */
+				bitmap->unused = (short)(row + 1);
+				bitmap->tag_other[0] = 0;
+				menu->bitmap_count++;
+			}
+		}
+	}
+	if (added)
+		platform_log("h2 menu: %s: %ld Workshop %s after the stock ones", screen->name, added, multiplayer ? "maps" : "campaigns");
+}
+
 H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *menu, short index, struct h2_menu_file_screen *screen,
 	boolean multiplayer)
 {
@@ -1744,6 +1987,8 @@ H2_ALIGN static void h2m_level_items(struct build *build, struct h2_menu_file *m
 			}
 		}
 	}
+	/* (port: the installed MCC Workshop maps, after the stock ones) */
+	h2m_workshop_items(build, menu, index, screen, multiplayer);
 	/* (the pictures to their items, as they now are) */
 	for (l = 0; l < menu->bitmap_count; l++)
 	{
@@ -1866,6 +2111,61 @@ H2_ALIGN static void h2m_lobby_texts(struct h2_cache *cache, struct h2_menu_file
 
 /* a screen widget's first pane into the menu: its bitmaps and texts, its
 list (and the list's skin), its header, its items */
+/* (MCC's files: XBOX LIVE's screen, xbox_live_main_menu) a screen MCC's
+mainmenu.map keeps as the Xbox's: Halo 2 Vista laid out every other game
+shell screen again in MCC's units (1280x960, the Xbox's twice), but its
+XBOX LIVE screen is the Xbox's tag as it was - its list at -256 95, its
+corner piece at -284 153 and its art at 108 194, the very numbers of the
+Xbox's mainmenu.map, in the Xbox's 640x480 units -, with MCC's images
+(twice the Xbox's texels: the corner 256x512 against 128x256, the art
+512x512 against 256x256) and MCC's fonts. Drawn in MCC's units it was a
+cluster half its size, its words' box a few words wide. Its own widgets'
+places and its words' bounds - not its images' scale nor its fonts, MCC's
+already - made MCC's units, when they lie within the Xbox's screen (a
+screen laid out again does not) */
+H2_ALIGN static void h2m_xbox_laid_out(struct h2_menu_file *menu, struct h2_menu_file_screen *screen, long first_bitmap,
+	long first_text)
+{
+	long k, i;
+
+#define H2M_XBOX_X(v) ((v) == 9999 || ((v) >= -320 && (v) <= 320))
+#define H2M_XBOX_Y(v) ((v) == 9999 || ((v) >= -240 && (v) <= 240))
+	if (!H2M_XBOX_X(screen->list_x) || !H2M_XBOX_Y(screen->list_y))
+		return;
+	for (k = first_bitmap; k < menu->bitmap_count && k < H2_MENU_MAXIMUM_BITMAPS; k++)
+	{
+		if (!H2M_XBOX_X(menu->bitmaps[k].x) || !H2M_XBOX_Y(menu->bitmaps[k].y))
+			return;
+	}
+	for (k = first_text; k < menu->text_count && k < H2_MENU_MAXIMUM_TEXTS; k++)
+	{
+		short const *b = menu->texts[k].bounds;
+
+		if (!H2M_XBOX_Y(b[0]) || !H2M_XBOX_X(b[1]) || !H2M_XBOX_Y(b[2]) || !H2M_XBOX_X(b[3]))
+			return;
+	}
+#undef H2M_XBOX_X
+#undef H2M_XBOX_Y
+	screen->list_x = (short)(screen->list_x * 2);
+	screen->list_y = (short)(screen->list_y * 2);
+	for (k = first_bitmap; k < menu->bitmap_count && k < H2_MENU_MAXIMUM_BITMAPS; k++)
+	{
+		if (menu->bitmaps[k].x != 9999)
+			menu->bitmaps[k].x = (short)(menu->bitmaps[k].x * 2);
+		if (menu->bitmaps[k].y != 9999)
+			menu->bitmaps[k].y = (short)(menu->bitmaps[k].y * 2);
+	}
+	for (k = first_text; k < menu->text_count && k < H2_MENU_MAXIMUM_TEXTS; k++)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			if (menu->texts[k].bounds[i] != 9999)
+				menu->texts[k].bounds[i] = (short)(menu->texts[k].bounds[i] * 2);
+		}
+	}
+	platform_log("h2 menu: %s: the Xbox's layout, in MCC's units (list at %d %d)", screen->name, screen->list_x, screen->list_y);
+}
+
 H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *menu, char const *fonts, short index)
 {
 	struct h2_cache *cache = build->cache;
@@ -1875,6 +2175,8 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 	struct h2_cache_tag t;
 	unsigned long panes, blocks;
 	unsigned char const *p;
+
+	long first_bitmap = menu->bitmap_count, first_text = menu->text_count;
 
 	snprintf(screen->name, sizeof(screen->name), "%s", screen_name);
 	if (wgit == NONE || !h2_cache_tag_get(cache, wgit, &t) ||
@@ -2079,6 +2381,32 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		screen->list_delay = read16(p + 0xE);
 		screen->list_skin = (short)h2m_skin(build, menu, fonts, read16(p + 4));
 	}
+	/* (MCC's EDIT PLAYER: its list against its bracket, global_bitmaps_bl_01,
+	as the Xbox's tag places it - the list's point 32 pixels under the
+	bracket's top, 24 in from its left (Xbox: bracket -266 -15, list -242
+	-47), in units at the bracket's render scale. MCC's tag has the x so
+	(-600 at 1.2, list -540) but the list 210 units down, so its rows hung
+	below the bracket's foot) */
+	if (index == H2_MENU_SCREEN_PLAYER && h2_map_source_layout(cache)->menu_units < 2)
+	{
+		for (k = 0; k < menu->bitmap_count; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &menu->bitmaps[k];
+
+			if (b->owner == (unsigned char)index && strstr(b->tag, "global_bitmaps_bl_01"))
+			{
+				float scale = b->scale[1] > 0.0f ? b->scale[1] : 1.0f;
+				short y = (short)((float)b->y - 64.0f * scale);
+
+				if (screen->list_y < y)
+				{
+					platform_log("h2 menu: %s: its list at %d %d against its bracket, not %d", screen->name, screen->list_x, y, screen->list_y);
+					screen->list_y = y;
+				}
+				break;
+			}
+		}
+	}
 	if (index == H2_MENU_SCREEN_LEVELS || index == H2_MENU_SCREEN_MAP_SELECT)
 		h2m_level_items(build, menu, index, screen, index == H2_MENU_SCREEN_MAP_SELECT);
 	for (k = 0; k < (long)NUMBEROF(h2m_items) && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
@@ -2173,6 +2501,8 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 				platform_log("h2 menu: %s string %s: %s", screen->name, name, words);
 		}
 	}
+	if (h2_map_source_layout(cache)->menu_units < 2 && index == H2_MENU_SCREEN_LIVE)
+		h2m_xbox_laid_out(menu, screen, first_bitmap, first_text);
 	platform_log("h2 menu: %s: header \"%s\", %ld items, list at %d %d (%d visible, skin %d)", screen->name, screen->header,
 		screen->item_count, screen->list_x, screen->list_y, screen->list_visible, screen->list_skin);
 	return TRUE;

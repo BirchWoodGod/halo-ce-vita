@@ -10,7 +10,7 @@ What each build of the game has. FreeBSD has what the Linux build has, bgfx incl
 | Updates itself | Yes | Opens the download page | Yes, the AppImage too | Yes |
 | Halo PC (Custom Edition) maps | Yes | Yes | Yes | Yes, see [docs/maps.md](maps.md#halo-pc-maps) |
 | HaloMD maps | Yes | Yes | Yes | Yes, see [docs/maps.md](maps.md#halo-pc-maps) |
-| Renderer | Direct3D 12 (64-bit default), then Vulkan and Direct3D 11; OpenGL as the fallback | Metal (default), OpenGL as the fallback | Vulkan (64-bit default), OpenGL as the fallback | Vulkan (default), OpenGL ES as the fallback |
+| Renderer | Direct3D 12 (default), then Vulkan and Direct3D 11; OpenGL as the fallback | Metal (default), OpenGL as the fallback | Vulkan (default), OpenGL as the fallback | Vulkan (default), OpenGL ES as the fallback |
 | The Delta Guide: friends, parties, clans, service record | Yes | Yes | Yes | Yes |
 | Voice chat | Yes | Yes | Yes | Yes |
 | Light effects (`display.light_effects`) | Yes | Yes | Yes | Yes, with bgfx (not the OpenGL ES fallback) |
@@ -24,8 +24,8 @@ What each build of the game has. FreeBSD has what the Linux build has, bgfx incl
 | Screenshots (F9) | Yes | Yes | Yes | Not yet |
 | Clips (F10, `clips.enabled`) | Yes, encoded in software for now | Yes, hardware H.264 | Yes, H.264 on the GPU where its driver has an encoder (VAAPI: Intel, AMD), else encoded in software | Not yet |
 
-Some defaults differ by platform: anti-aliasing is MSAA 2x on 64-bit
-computers and off on 32-bit ones and Android, and the Mac starts in a window
+Some defaults differ by platform: anti-aliasing is MSAA 2x on computers and off on
+Android, and the Mac starts in a window
 instead of fullscreen. The movies are the ones on your disc's `bink` folder,
 which the first-start import copies; a movie that is missing is skipped. On a Steam Deck in Game Mode, the game
 shows no system dialogs (they can crash there): the main menu's version line

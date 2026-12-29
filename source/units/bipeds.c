@@ -2122,6 +2122,7 @@ static void biped_make_footstep(
 
 		if (object_get_marker_by_name(biped_index, contact_point->marker_name, &marker, 1))
 		{
+			HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_footstep(long, short, real_point3d const *); /* port: a Halo 3 level's step plays its own biped's material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_footstep(biped_index, event_index, &marker.matrix.position); })
 			material_effect_new_from_point(
 				definition->biped.material_effects.index,
 				event_index,
@@ -4269,6 +4270,7 @@ static void biped_update_moving(
 		{
 			new_biped_position.z -= physics.width;
 		}
+		HALO2({ void h3_phys_push_clip(long, real_point3d *); /* port: a Halo 3 biped's move stops at the level (h3_spec_physics.c, #4464) */ h3_phys_push_clip(biped_index, &new_biped_position); })
 		object_translate(biped_index, &new_biped_position, NULL);
 
 		biped->biped.support_surface_index = physics.support_surface_index;
