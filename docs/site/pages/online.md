@@ -56,7 +56,7 @@ Everyone on the same Wi-Fi or network sees the game. The lobby's **BOTS** row ad
 For a game the list can't see, such as a friend's server.
 
 1. Pick **MULTIPLAYER > SYSTEM LINK PLAY**, then your profile.
-2. Pick **DIRECT IP**, the first row.
+2. Pick **DIRECT IP**, the last row of the list, or press **X**.
 3. Enter the host's address under **SERVER ADDRESS**. Add `:port` if the host doesn't use port 5150.
 4. Pick **JOIN GAME**.
 
