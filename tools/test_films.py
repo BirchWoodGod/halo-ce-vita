@@ -21,8 +21,6 @@ import os
 import struct
 import sys
 
-import pytest
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_determinism as determinism  # noqa: E402
 
@@ -102,6 +100,8 @@ def test_films(tmp_path):
     binary = os.environ.get("HALO_DETERMINISM_BINARY")
     maps = os.environ.get("HALO_DETERMINISM_MAPS")
     if not binary or not maps:
+        import pytest
+
         pytest.skip("needs HALO_DETERMINISM_BINARY and HALO_DETERMINISM_MAPS")
     problems, _ = run(binary, maps, str(tmp_path))
     assert not problems, problems
