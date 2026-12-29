@@ -757,7 +757,10 @@ it never waits for more than a slice. A walk the thread had not taken up by then
 surfaces are the same either way: one thread at a time walks, in the same order.
 HALO_STRUCTURE_CULLING_BESIDE=0: the walk where it starts, on the game's thread. HALO_STRUCTURE_CULLING_CORE (0-2;
 1, the render worker's, by default; -1 any) and HALO_STRUCTURE_CULLING_PRIORITY (64-191, a higher number the lesser;
-165 by default: under the game's other threads, which then take the core when they have work): the thread's place.
+150 by default): the thread's place. The render worker replays the objects' draws while the walk runs, and the
+tick has the third core for the frame's first half: at the worker's priority or under it the walk got 3 of its 18
+ms a frame (Guardian's widest view on the device) and the game's thread walked the rest; over it the walk is done
+by the join, and the worker, a few ms late, is waited for at the present.
 In a timing build the spare timers 0 to 2 are the walk on its thread, the game's thread's wait at the join and its
 own share of the walk */
 
@@ -837,7 +840,7 @@ static boolean structure_culling_console_post(void)
 		char const *core_setting = getenv("HALO_STRUCTURE_CULLING_CORE");
 		char const *priority_setting = getenv("HALO_STRUCTURE_CULLING_PRIORITY");
 		int core = core_setting ? atoi(core_setting) : 1;
-		int priority = priority_setting ? atoi(priority_setting) : 165;
+		int priority = priority_setting ? atoi(priority_setting) : 150;
 
 		structure_culling_console_thread.thread = -1;
 		if (!(setting && *setting == '0'))
@@ -846,7 +849,7 @@ static boolean structure_culling_console_post(void)
 			structure_culling_console_thread.wake_game = vita_host_wake_create("culling walk: the join");
 			if (structure_culling_console_thread.wake_thread >= 0 && structure_culling_console_thread.wake_game >= 0 &&
 				vita_host_thread_start_stack("culling walk", structure_culling_console_thread_main, NULL,
-					core >= 0 && core <= 2 ? core : -1, priority >= 64 && priority <= 191 ? priority : 165, 64 * 1024) >= 0)
+					core >= 0 && core <= 2 ? core : -1, priority >= 64 && priority <= 191 ? priority : 150, 64 * 1024) >= 0)
 			{
 				structure_culling_console_thread.thread = 1;
 			}
