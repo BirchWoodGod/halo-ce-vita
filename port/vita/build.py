@@ -291,6 +291,11 @@ CONSOLE_FEATURES = [
     # update writes them (halo_console_features.h; HALO_RENDER_VIEW=0 in
     # env.txt reads them live, _VERIFY=1 checks, _AB=n alternates)
     "-DHALO_CONSOLE_RENDER_VIEW",
+    # the game says where a frame's interface begins (render.c
+    # render_interface_begin): the HUD and the menus drawn at the display's
+    # 960x544 over the scaled picture (platform/d3d8_gxm.c's
+    # halo_d3d_interface_begin, the Sharp interface)
+    "-DHALO_CONSOLE_INTERFACE_SPLIT",
 ]
 
 # the game list and the Delta Guide (the desktop's game browser, its Online

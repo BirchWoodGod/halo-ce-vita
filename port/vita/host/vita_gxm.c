@@ -660,6 +660,8 @@ static const char blit_h3_fragment_source[] =
 
 /* (d3d8_gxm.c's present, on the game's thread: this frame is a Halo 3 level's, not its main menu's) */
 volatile int vgxm_h3_screen_level;
+/* (the same: this frame is a Halo 2 or Halo 3 game's or their menus' - interface_full_scale) */
+volatile int vgxm_interface_title_split;
 /* (the program, made at its first use: 0 not tried, -1 failed) */
 static long blit_h3_fragment;
 static float blit_h3_coefficients[8];
@@ -7143,6 +7145,10 @@ static int interface_full_scale(const struct target *source)
 #ifdef HALO_HALO2
 	/* (a Halo 3 level's screen curve: the picture alone takes it, the interface drawn after, at any scale) */
 	if (h3_screen_curve_on())
+		return 0;
+	/* (a Halo 2 or Halo 3 game: its HUD and menus at the display's 960x544 at every scale - at 100% the back buffer is
+	848x480 and the present would scale them up with the picture -, as the desktop draws them at its window's pixels) */
+	if (vgxm_interface_title_split)
 		return 0;
 #endif
 	return !split_anyway && source->scale_x <= 0.0f && source->scale_y <= 0.0f;

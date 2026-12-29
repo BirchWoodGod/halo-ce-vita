@@ -125,6 +125,20 @@ int vita_pad_gyro_unassisted(short gamepad_index)
 	return gamepad_index == 0 && vita_gyro_unassisted(&gyro_config);
 }
 
+/* whether the first player's pad is in menus: the game's own (vita_menus_active), or - a Halo 2 or Halo 3 game - that
+title's own, which are no widgets of the game's: its main menu, pause menu and dialogs, lobby and report
+(halo2_mode.c). The D-pad steps through them instead of being the stick clicks and the white and black buttons */
+static int pad_in_menus(void)
+{
+#ifdef HALO_HALO2
+	int halo2_mode_menu_takes_pad(void);
+
+	if (halo2_mode_menu_takes_pad())
+		return 1;
+#endif
+	return vita_menus_active;
+}
+
 /* (the game's button icons, source/interface/hud_draw.c) the glyph of
 the Vita button an Xbox button (the game's numbering, 0 to 15) is on now,
 in the menus or in play: VITA_GLYPH_NONE while the icons are the Xbox's or
@@ -133,7 +147,7 @@ int vita_pad_button_glyph(short gamepad_button)
 {
 	if (!icons_playstation)
 		return VITA_GLYPH_NONE;
-	return vita_button_glyph(&icons_controls, gamepad_button, vita_menus_active || command_menu_pad);
+	return vita_button_glyph(&icons_controls, gamepad_button, pad_in_menus() || command_menu_pad);
 }
 
 /* (the score hint, source/interface/hud_draw.c hud_vita_score_hint) the
@@ -278,8 +292,8 @@ void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 	vita_pad_raw_touch = pad.touch;
 	/* the gyro, in play: in hold mode its button only aims */
 	vita_gyro_accumulate(&gyro_state, &gyro_config, pad.gyro,
-		vita_gyro_active(&gyro_config, pad.buttons, vita_menus_active || vita_guide_capturing));
-	if (gyro_config.mode == VITA_GYRO_HOLD && !vita_menus_active && !vita_guide_capturing)
+		vita_gyro_active(&gyro_config, pad.buttons, pad_in_menus() || vita_guide_capturing));
+	if (gyro_config.mode == VITA_GYRO_HOLD && !pad_in_menus() && !vita_guide_capturing)
 		pad.buttons &= ~gyro_config.button;
 	/* the buttons and the touch zones held as the Xbox's buttons
 	(vita_controls.c): crouch is the left stick's click, which the Vita
@@ -294,11 +308,11 @@ void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 		struct vita_controls_config flying = controls;
 
 		flying.crouch_toggle = 0;
-		vita_controls_map(&flying, &controls_state, pad.buttons, 0, vita_menus_active, &output);
+		vita_controls_map(&flying, &controls_state, pad.buttons, 0, pad_in_menus(), &output);
 	}
 	else
 		vita_controls_map(&controls, &controls_state, pad.buttons, pad.touch,
-			vita_menus_active || command_menu_pad || vita_guide_capturing, &output);
+			pad_in_menus() || command_menu_pad || vita_guide_capturing, &output);
 	gamepad->wButtons |= (WORD)output.digital;
 	for (index = 0; index < 8; index++)
 		gamepad->bAnalogButtons[index] = output.analog[index];
