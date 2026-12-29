@@ -292,7 +292,15 @@ static void h3mf_length(struct h3_film_entry const *entry, char *out, long size)
 /* a film's name: its chdr's, else its file's */
 static void h3mf_name(struct h3_film_entry const *entry, wchar_t *out, long size)
 {
+	char const *title = h3_level_display_name(entry->map);
+	long k;
+
 	h3mf_wide(out, size, entry->name, NUMBEROF(entry->name));
+	/* (a film named by its level's file, as this build named them before, "070_waste": its level's own name) */
+	for (k = 0; title && entry->map[k] && k < size - 1 && out[k] && (entry->map[k] | 0x20) == (out[k] | 0x20); k++)
+		;
+	if (title && k > 0 && !entry->map[k] && !out[k])
+		wide_from_utf8(out, size, title);
 	if (!out[0])
 		wide_from_ascii(out, size, entry->file);
 }

@@ -96,6 +96,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "halo2_mode.h"
 #include "mpbots.h"
 #include "../../src/port_folders.h"
+#include "../halo3/h3_level_names.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "camera/director.h"

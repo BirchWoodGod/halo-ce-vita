@@ -90,6 +90,7 @@ outside Halo 3 and ODST.
 #include "h3_appearance.h"
 #include "h3_film.h"
 #include "h3_theater.h"
+#include "../halo3/h3_level_names.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -492,6 +493,27 @@ static void h3_film_variant_name(char *out, long size)
 		out[index] = 0;
 }
 
+/* the game type's name as its variant has it, "Team Slayer", for the film list's text (ASCII: the description is) */
+static void h3_film_variant_title(char *out, long size)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long index;
+
+	snprintf(out, (size_t)size, "A game");
+	if (!game)
+		return;
+	for (index = 0; index < size - 1 && index < (long)NUMBEROF(game->variant.human_readable_game_description) &&
+		game->variant.human_readable_game_description[index]; index++)
+	{
+		wchar_t c = game->variant.human_readable_game_description[index];
+
+		out[index] = c >= ' ' && c < 0x7F ? (char)c : '?';
+	}
+	if (index > 0)
+		out[index] = 0;
+}
+
 /* the start of the file (_blf, chdr, athr, flmh): written empty at the
 start, again with the film's length at its end */
 static void h3_film_write_head(long ticks, long file_size)
@@ -503,13 +525,10 @@ static void h3_film_write_head(long ticks, long file_size)
 	unsigned char *header = author + H3_FILM_AUTHOR_SIZE;
 	unsigned char *metadata = content + 0x10;
 	char const *map = h3_film_map_base(h3_film.setup.map_name);
-	char variant[32];
 	char description[128];
-	long index;
 	boolean odst = h3_film.setup.title == 4;
 
 	csmemset(head, 0, sizeof(head));
-	h3_film_variant_name(variant, sizeof(variant));
 	/* _blf: its byte order mark, -2 as this machine writes it, and the file's name */
 	h3_film_chunk_header(start, "_blf", H3_FILM_START_SIZE, 1, 2);
 	h3_film_store_short(start + 0xC, 0xFFFE);
@@ -517,14 +536,34 @@ static void h3_film_write_head(long ticks, long file_size)
 	/* chdr: the film list's (saved_game_item_metadata: name, description,
 	file type 11, size, date, length, game type) */
 	h3_film_chunk_header(content, "chdr", H3_FILM_CONTENT_SIZE, 9, 2);
+	/* (named by its level as the level's own .mapinfo names it - "The Pit", "The Ark" -, its file's name only where the
+	level has none; the description "Slayer on The Pit", a mission's its name) */
 	{
-		char name[16];
+		char const *title = h3_level_display_name(map);
+		unsigned char const *at = (unsigned char const *)(title ? title : map);
+		long written = 0;
 
-		snprintf(name, sizeof(name), "%s", map);
-		for (index = 0; index < 15 && name[index]; index++)
-			h3_film_store_short(metadata + 0x8 + index * 2, (unsigned char)name[index]);
+		while (*at && written < 15)
+		{
+			unsigned long c = *at++;
+
+			/* (UTF-8 to the 16-bit characters the name is: two and three byte sequences) */
+			if (c >= 0xE0 && at[0] && at[1])
+				c = ((c & 0x0F) << 12) | ((unsigned long)(at[0] & 0x3F) << 6) | (at[1] & 0x3F), at += 2;
+			else if (c >= 0xC0 && at[0])
+				c = ((c & 0x1F) << 6) | (at[0] & 0x3F), at += 1;
+			h3_film_store_short(metadata + 0x8 + written++ * 2, c);
+		}
+		if (h3_film_is_campaign())
+			snprintf(description, sizeof(description), "%s", title ? title : map);
+		else
+		{
+			char game_type[48];
+
+			h3_film_variant_title(game_type, sizeof(game_type));
+			snprintf(description, sizeof(description), "%s on %s", game_type, title ? title : map);
+		}
 	}
-	snprintf(description, sizeof(description), "%s on %s", variant, map);
 	memcpy(metadata + 0x28, description, strlen(description));
 	h3_film_store_long(metadata + 0xB8, 11);
 	h3_film_store_quad(metadata + 0xC8, (unsigned long long)file_size);
