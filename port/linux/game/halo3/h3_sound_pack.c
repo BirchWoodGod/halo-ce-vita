@@ -105,6 +105,7 @@ the maker's batches are larger than the 64-bit builds' Xbox window heap) */
 
 void platform_log(char const *format, ...);
 char const *h3_maps_directory_of(char const *name);
+unsigned long long vita_host_time_us(void);
 
 /* ---------- constants */
 
@@ -167,6 +168,7 @@ struct maker_entry
 	unsigned char *adpcm;
 	unsigned long adpcm_bytes;
 	boolean wanted;             /* (to be decoded: own, or shared and not in the shared pack yet) */
+	unsigned long decode_us;    /* (its decoding's time, on its thread) */
 	boolean failed, read_failed;
 	/* (a shared one: where its bytes are, in the old shared pack or the file of the new ones) */
 	boolean have;
@@ -321,8 +323,14 @@ static void *maker_thread(void *context)
 		pthread_mutex_unlock(&batch->lock);
 		if (k == NONE)
 			break;
-		if (batch->entries[k].xma && !entry_make(&batch->entries[k]))
-			batch->entries[k].failed = TRUE;
+		if (batch->entries[k].xma)
+		{
+			unsigned long long t0 = vita_host_time_us();
+
+			if (!entry_make(&batch->entries[k]))
+				batch->entries[k].failed = TRUE;
+			batch->entries[k].decode_us = (unsigned long)(vita_host_time_us() - t0);
+		}
 		free(batch->entries[k].xma);
 		batch->entries[k].xma = NULL;
 	}
@@ -620,7 +628,7 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 	unsigned long class_bytes[64], class_frames[64], class_count[64], read_failed = 0, own_bytes = 0, added_bytes = 0;
 	unsigned long data_bytes = 0, xma_bytes = 0, frames = 0, map_size = 0, map_check = 0, shared_size = 0, shared_check = 0;
 	unsigned long data_offset, footer[PACK_FOOTER_WORDS];
-	unsigned long long added_at = 0;
+	unsigned long long added_at = 0, started = vita_host_time_us(), decode_us = 0, decoded_frames = 0;
 	struct maker_entry *entries = NULL;
 	struct shared_entry *old = NULL, *merged = NULL;
 	unsigned char *index = NULL, header[SOUND_PACK_HEADER], raw[PACK_FOOTER_BYTES], *q;
@@ -798,6 +806,11 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 			}
 			free(e->adpcm);
 			e->adpcm = NULL;
+			if (e->decode_us)
+			{
+				decode_us += e->decode_us;
+				decoded_frames += e->frames;
+			}
 			q = index + (unsigned long)k * SOUND_PACK_ENTRY;
 			if (e->have && e->shared)
 			{
@@ -913,9 +926,11 @@ boolean h3_sound_pack_write(struct h3_cache *cache, char const *map_name, char c
 	snprintf(summary, (size_t)summary_size,
 		"sound_version %d\nsound_permutations %ld\nsound_made %ld\nsound_failed %ld\nsound_not_named %ld\nsound_kb %lu\nsound_xma_kb %lu\n"
 		"sound_seconds_44k %.0f\nsound_shared %lu %08lx\nsound_read_failed %lu\nsound_own_kb %lu\nsound_in_shared %ld\n"
-		"sound_shared_added %ld %lu\nsound_shared_entries %ld\n", (int)H3_SOUND_PACK_VERSION, count, made, failed, count - gathered,
-		(data_offset + data_bytes + PACK_FOOTER_BYTES) / 1024, xma_bytes / 1024, (double)frames / 44100.0, shared_size, shared_check,
-		read_failed, own_bytes / 1024, shared_named, added_count, added_bytes / 1024, merged_count);
+		"sound_shared_added %ld %lu\nsound_shared_entries %ld\nsound_make_seconds %.1f\nsound_decode %.1f s for %.0f s of sound (%d threads)\n",
+		(int)H3_SOUND_PACK_VERSION, count, made, failed, count - gathered, (data_offset + data_bytes + PACK_FOOTER_BYTES) / 1024,
+		xma_bytes / 1024, (double)frames / 44100.0, shared_size, shared_check, read_failed, own_bytes / 1024, shared_named,
+		added_count, added_bytes / 1024, merged_count, (double)(vita_host_time_us() - started) / 1e6, (double)decode_us / 1e6,
+		(double)decoded_frames / 44100.0, threads);
 	for (k = 0; k < 64; k++)
 	{
 		size_t used = strlen(summary);
