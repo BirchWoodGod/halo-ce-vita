@@ -587,6 +587,7 @@ static struct
 	boolean gathered;
 	/* (a level without scripts - a multiplayer level: its machines alone are run, h3_campaign_devices.inc) */
 	boolean devices_alone;
+	boolean other_map_said;  /* (campaign_other_map logged) */
 	boolean started;
 	long last_tick;
 	/* (its own clock: the game's time begins again with each structure BSP) */
@@ -10371,10 +10372,44 @@ static void ground_drive_update(void)
 	}
 }
 
+/* whether another map than the level the scripts were read from is in: going to the main menu keeps the Halo 3
+level's scripts and its made level while the menu's own map (ui) is in */
+static boolean campaign_other_map(void)
+{
+	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	char const *base = name;
+
+	if (!name || !h3s.map[0])
+		return FALSE;
+	for (; *name; name++)
+	{
+		if (*name == '\\' || *name == '/')
+			base = name + 1;
+	}
+	return strcasecmp(base, h3s.map) != 0;
+}
+
 void h3_campaign_update(void)
 {
 	long tick, i;
 	real_point3d point;
+
+	/* (another map in - the main menu's, after SAVE AND QUIT -: nothing of the level's scripts runs on it. SAVE AND QUIT
+	reverts to the checkpoint before it writes the save, and that revert was taken here on the menu's map: the level's
+	squads placed in its encounters - a halt, "#48 is not a valid index", or a fault in encounter_update_status. Its
+	revert is dropped: the level's next load begins its scripts again. HALO_H3_CAMPAIGN_OTHER_MAP=1: as before) */
+	if (h3s.gathered && campaign_other_map() &&
+		!(HALO_ENV_TICK("HALO_H3_CAMPAIGN_OTHER_MAP") && atoi(HALO_ENV_TICK("HALO_H3_CAMPAIGN_OTHER_MAP"))))
+	{
+		if (!h3s.other_map_said)
+		{
+			h3s.other_map_said = TRUE;
+			platform_log("h3 campaign: %s's scripts held: another map is in (%s)", h3s.map, tag_get_name(global_scenario_index));
+		}
+		h3s.checkpoint.reverts_seen = game_state_port_revert_count();
+		h3s.checkpoint.saves_seen = game_state_port_checkpoints_saved();
+		return;
+	}
 
 	/* (the seam sealers' surfaces - breakable surface 254, h3_level.c - kept broken: the player walks from one
 	structure BSP into the next as in Halo 3. HALO_H3_SEAMS_OPEN=0: walls, as before) */
@@ -10383,7 +10418,11 @@ void h3_campaign_update(void)
 		static int open = -1;
 
 		if (open < 0)
-			open = !(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN")));
+		{
+			char const *setting = getenv("HALO_H3_SEAMS_OPEN");
+
+			open = !(setting && !atoi(setting));
+		}
 		if (open && global_structure_bsp_index >= 0)
 		{
 			long *bits = (long *)breakable_surface_flags_get();
