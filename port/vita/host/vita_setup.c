@@ -23,7 +23,8 @@ the game's renderer starts.
 	                             COPY OLD SAVES rows
 	                             (HALO_CONSOLE_PORT_SCREENS): the game
 	                             started again, into that screen
-	launcher_restart_to_setup, console_game_picker_offered,
+	launcher_restart_to_setup, console_game_restart,
+	console_game_picker_offered,
 	console_level_refused, console_level_without_map,
 	console_campaign_missing_words
 	                             CHOOSE A GAME asked for by a game's menus,
@@ -1024,6 +1025,37 @@ int launcher_restart_to_setup(void)
 {
 	vita_host_log("setup: the game's menus ask for the list of games: starting again for it");
 	return start_again_for("pick");
+}
+
+/* Halo 2 or Halo 3 started again as it is now, in a program of its own
+again: the game named in game_pick.txt for the start that takes it. 0: it
+could not be */
+int console_game_restart(void)
+{
+	const char *named = getenv("HALO_PACK_MENUS");
+	const int game = named && !strncmp(named, "halo3", 5) ? SETUP_PICK_HALO3 : named && !strncmp(named, "halo2", 5) ?
+		SETUP_PICK_HALO2 : SETUP_PICK_HALO;
+	char path[256], line[320];
+	int result;
+
+	if (game == SETUP_PICK_HALO)
+		return 0;
+	/* (the game's own program where the app has one, else this one: a
+	test version's eboot.bin) */
+	if (!game_program(game, path, sizeof(path)))
+		snprintf(path, sizeof(path), "app0:%s", game_programs[SETUP_PICK_HALO]);
+	if (!game_file_write(GAME_PICK_FILE, game))
+		return 0;
+	snprintf(line, sizeof(line), "setup: %s starts again (%s)", game_words[game], path);
+	vita_host_log(line);
+	vita_host_log_flush();
+	result = sceAppMgrLoadExec(path, NULL, NULL);
+	if (result >= 0)
+		sceKernelDelayThread(10 * 1000 * 1000);
+	sceIoRemove(GAME_PICK_FILE);
+	snprintf(line, sizeof(line), "setup: %s could not be started again (0x%08x)", game_words[game], result);
+	vita_host_log(line);
+	return 0;
 }
 
 int console_game_picker_offered(void)
