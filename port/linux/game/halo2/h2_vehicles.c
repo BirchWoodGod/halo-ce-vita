@@ -4516,6 +4516,8 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	short targets[MAXIMUM_BOARDED_SEATS];
 	short kinds[MAXIMUM_BOARDED_SEATS];
 	struct unit_seat *seats;
+	/* (HALO_H3_SEAT_VIEW=0: a Halo 3 seat's view and weapons the stand-in's) */
+	boolean seat_view = !(getenv("HALO_H3_SEAT_VIEW") && !atoi(getenv("HALO_H3_SEAT_VIEW")));
 
 	if (count <= 0 || count > 16 || !from)
 		return;
@@ -4854,6 +4856,20 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 					}
 				}
 			}
+		}
+		/* (a Halo 3 seat's view and weapons its own seat's: its flags' bits 4 and 5 - third person camera, allows
+		weapons (Halo 3's camera and weapon code test those two) - are this engine's. The stand-in's
+		were kept: the Mongoose's passenger rode in first person (Halo 3's is a third person seat) and the
+		Hornet's riders could not fire theirs) */
+		if (h2v_kinds[v->kind].h3 && (unsigned long)seats[i].unused[2] == UNIT_SEAT_H2_FLAGS_MAGIC && seat_view)
+		{
+			unsigned long view = 0x30UL;
+			unsigned long flags = (seats[i].flags & ~view) | ((unsigned long)seats[i].unused[1] & view);
+
+			if (flags != seats[i].flags)
+				platform_log("h3 vehicles: %s seat %s: flags %lx -> %lx (Halo 3's view and weapons)", v->name, seats[i].label,
+					(unsigned long)seats[i].flags, flags);
+			seats[i].flags = flags;
 		}
 		/* (a Halo 2 Warthog's and Ghost's seats keep the stand-in's labels - W-driver... - and match none of Halo 2's
 		by name: their facing angle from Halo 2's seat of that place) */

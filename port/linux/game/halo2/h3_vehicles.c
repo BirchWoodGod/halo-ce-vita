@@ -1975,8 +1975,13 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		long c;
 
 		for (c = 0; c < v->model.marker_count; c++)
-			if (strstr(v->model.markers[c].name, "enter"))
-				platform_log("h3 vehicles: %s marker '%s' (node %d)", v->name, v->model.markers[c].name, (int)v->model.markers[c].node);
+			if (strstr(v->model.markers[c].name, "enter") || (atoi(getenv("HALO_H3_SEAT_LOG")) >= 3 &&
+				(!strcmp(v->model.markers[c].name, "driver") || !strcmp(v->model.markers[c].name, "passenger") ||
+				!strcmp(v->model.markers[c].name, "gunner") || strstr(v->model.markers[c].name, "camera"))))
+				platform_log("h3 vehicles: %s marker '%s' (node %d) at %.3f %.3f %.3f turned %.3f %.3f %.3f %.3f", v->name, v->model.markers[c].name,
+					(int)v->model.markers[c].node, v->model.markers[c].translation[0], v->model.markers[c].translation[1],
+					v->model.markers[c].translation[2], v->model.markers[c].rotation[0], v->model.markers[c].rotation[1],
+					v->model.markers[c].rotation[2], v->model.markers[c].rotation[3]);
 	}
 	h2v_native_begin(v);
 	h3v_model_unturn_root(v);
@@ -2022,8 +2027,8 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 				;
 			if (q < v->seat_count)
 				continue;
-			platform_log("h3 vehicles: %s child seat %s (%s): marker '%s' camera '%s' pitch %.1f..%.1f, %ld track points", v->name, seat->label,
-				tag_short_name(h3_cache_tag_name(cache, h3->child_vehi[i])), seat->marker, seat->camera_marker, seat->camera_pitch[0] * 57.29578f,
+			platform_log("h3 vehicles: %s child seat %s (%s): marker '%s' flags %lx camera '%s' pitch %.1f..%.1f, %ld track points", v->name, seat->label,
+				tag_short_name(h3_cache_tag_name(cache, h3->child_vehi[i])), seat->marker, seat->flags, seat->camera_marker, seat->camera_pitch[0] * 57.29578f,
 				seat->camera_pitch[1] * 57.29578f, seat->camera_point_count);
 			if (seat->camera_point_count > 0)
 				seat->track_slot = v->seat_track_count++;

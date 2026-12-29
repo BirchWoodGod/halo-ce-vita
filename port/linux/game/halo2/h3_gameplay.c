@@ -3485,6 +3485,115 @@ static boolean gp_test_command(char const *command)
 		gp.watch_ticks = n;
 		gp.watch_last_parent = -2;
 	}
+	else if (!strncmp(command, "botdummy", 8))
+	{
+		/* ("botdummy [D]": the nearest living biped of another player - a bot - put D wu (6) in front of the player,
+		facing him, and taken as the dummy: its hits logged as the dummy's, the target of lookdummy) */
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long found = NONE;
+		real best = 1e9f;
+		float d = 6.0f;
+
+		sscanf(command + 8, "%f", &d);
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			real distance = distance3d(&object->object.position, &unit->object.position);
+
+			if (iterator.index != unit_index && object->object.parent_object_index == NONE && !TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
+				((struct unit_datum *)object)->unit.player_index != NONE && distance < best)
+			{
+				best = distance;
+				found = iterator.index;
+			}
+		}
+		if (found == NONE)
+			platform_log("gp botdummy: no bot");
+		else
+		{
+			real fi = unit->unit.aiming_vector.i, fj = unit->unit.aiming_vector.j, f = sqrtf(fi * fi + fj * fj);
+			real_point3d at = unit->object.position;
+			real_vector3d facing, up = { 0.0f, 0.0f, 1.0f };
+
+			if (f < 0.01f)
+				fi = 1.0f, fj = 0.0f, f = 1.0f;
+			fi /= f, fj /= f;
+			at.x += fi * d;
+			at.y += fj * d;
+			at.z += 0.3f;
+			facing.i = -fi, facing.j = -fj, facing.k = 0.0f;
+			object_set_position(found, &at, &facing, &up);
+			object_get(found)->object.translational_velocity.i = object_get(found)->object.translational_velocity.j = 0.0f;
+			gp.dummy = found;
+			gp.dummy_shield = object_get(found)->object.shield_vitality;
+			gp.dummy_body = object_get(found)->object.body_vitality;
+			platform_log("gp %ld botdummy: %lx (player %lx) put %.2f in front", (long)game_time_get(), (unsigned long)found,
+				(unsigned long)((struct unit_datum *)object_get(found))->unit.player_index, d);
+		}
+	}
+	else if (!strcmp(command, "seatpose"))
+	{
+		/* ("seatpose": the seated player's seat - label, marker -, whether he is drawn, and in the vehicle's
+		frame (forward, left, up from its origin) where his unit, his root node, the seat's marker and the camera are) */
+		struct object_datum *vehicle = unit->object.parent_object_index != NONE ? object_try_and_get(unit->object.parent_object_index) : NULL;
+
+		if (!vehicle)
+			platform_log("gp %ld seatpose: not seated", (long)game_time_get());
+		else
+		{
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats,
+				unit->unit.parent_seat_index, struct unit_seat);
+			struct object_marker marker;
+			struct observer_result const *camera = observer_get_camera(0);
+			real_matrix4x3 const *root = object_get_node_matrix(unit_index, 0);
+			real_vector3d left;
+			real_point3d const *points[4];
+			real local[4][3];
+			boolean have_marker = object_get_marker_by_name(unit->object.parent_object_index, seat->marker_name, &marker, 1) > 0;
+			int k;
+
+			cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+			points[0] = &unit->object.position;
+			points[1] = &root->position;
+			points[2] = have_marker ? &marker.matrix.position : &vehicle->object.position;
+			points[3] = &camera->position;
+			for (k = 0; k < 4; k++)
+			{
+				real_vector3d d;
+
+				vector_from_points3d(&vehicle->object.position, points[k], &d);
+				local[k][0] = dot_product3d(&d, &vehicle->object.forward);
+				local[k][1] = dot_product3d(&d, &left);
+				local[k][2] = dot_product3d(&d, &vehicle->object.up);
+			}
+			{
+				/* (its body's highest and lowest node, up from the vehicle's origin, and how many nodes it has) */
+				short node_count = model_definition_get(object_definition_get(unit->definition_index)->object.model.index)->nodes.count, q;
+				real top = -1e9f, bottom = 1e9f;
+
+				for (q = 0; q < node_count; q++)
+				{
+					real_vector3d d;
+					real up;
+
+					vector_from_points3d(&vehicle->object.position, &object_get_node_matrix(unit_index, q)->position, &d);
+					up = dot_product3d(&d, &vehicle->object.up);
+					if (up > top)
+						top = up;
+					if (up < bottom)
+						bottom = up;
+				}
+				platform_log("gp %ld seatpose: body nodes %d up %.2f..%.2f", (long)game_time_get(), (int)node_count, bottom, top);
+			}
+			platform_log("gp %ld seatpose: %s seat %d '%s' marker '%s'%s flags %lx state %d drawn %d | unit %.2f %.2f %.2f root %.2f %.2f %.2f "
+				"marker %.2f %.2f %.2f camera %.2f %.2f %.2f (forward, left, up)", (long)game_time_get(), gp_short_name(vehicle->definition_index),
+				(int)unit->unit.parent_seat_index, seat->label, seat->marker_name, have_marker ? "" : " (not on the model)",
+				(unsigned long)seat->flags, (int)unit->unit.animation.state, !TEST_FLAG(unit->object.flags, _object_invisible_bit),
+				local[0][0], local[0][1], local[0][2], local[1][0], local[1][1], local[1][2], local[2][0], local[2][1], local[2][2],
+				local[3][0], local[3][1], local[3][2]);
+		}
+	}
 	else if (!strncmp(command, "dummy ", 6))
 	{
 		/* ("dummy D [YAW]": a biped of the player's kind D in
