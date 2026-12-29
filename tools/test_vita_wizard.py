@@ -552,8 +552,19 @@ for number, level in enumerate(levels, 1):
         f.write(body[:150000] + mark + body[150000 + len(mark):])
     if title == "halo3":
         open(os.path.join(out, name + ".h3pixels"), "wb").write(rng.randbytes(200000))
+        open(os.path.join(out, name + ".h3sound"), "wb").write(rng.randbytes(30000))
     open(os.path.join(out, "manifest.txt"), "w").write(f"title {title}\nlevel {name}\n")
     subprocess.run([tool, "index", out], check=True)
+    if title == "halo3":
+        # (the shared map's sounds: one pack for every level made into the folder, each make adding what it lacks at its end)
+        sounds = os.path.join(folder, "vitamaps", "halo3", "sounds")
+        os.makedirs(sounds, exist_ok=True)
+        pack = os.path.join(sounds, "shared.h3sound")
+        have = open(pack, "rb").read() if os.path.exists(pack) else b""
+        mark = b"sounds of " + name.encode() + b"\n"
+        if mark not in have:
+            open(pack, "wb").write(have + mark + random.Random(name).randbytes(120000))
+        subprocess.run([tool, "index", sounds], check=True)
     print(f"{where}: 90%", flush=True)
     print(f"{where}: done (1 MB, 0 s)", flush=True)
 '''
@@ -1027,9 +1038,53 @@ def test_a_card_written_here_is_what_the_vita_settles_to(tmp_path):
     out = run(binary, "send", *send_arguments(made, f"card:{waiting}", halo2, halo3), env={"VW_TEST_PACKAGE": str(package)}).stdout
     assert "plan new 0 changed 0 same 2 send 0" in out and "sent 1" in out, out
     assert tree(waiting) == tree(card)
-    for title, name in (("halo2", "lockout"), ("halo3", "guardian")):
+    # (and the Halo 3 levels' shared sounds, which the Vita settles when it opens a Halo 3 level)
+    for title, name in (("halo2", "lockout"), ("halo3", "guardian"), ("halo3", "sounds")):
         run(binary, "settle", vita / "data" / "warthog-vita" / "vitamaps" / title / name)
     assert tree(vita) == tree(card), "the card written here is not what the Vita holds after the same send"
+
+
+def test_halo3_sounds_go_once_with_the_halo3_levels(tmp_path):
+    """the sounds every Halo 3 level shares go with the first Halo 3 level, once; a Halo 2 send has none; a level made
+    later adds only its own to them, and a send carries that and not the whole; the card's copy is the made one"""
+    binary = tool(tmp_path)
+    halo2, halo3 = sources_and_levels(tmp_path)
+    made = tmp_path / "made"
+    make(binary, made, halo2, "halo2", ["lockout"])
+    card = vita_card(tmp_path / "card")
+    halo2_only = [made, f"card:{card}", "data/warthog-vita", f"1=xbox={halo2}", "halo2:lockout"]
+    out = run(binary, "send", *halo2_only).stdout
+    assert " sounds " not in out and "sent 1" in out, out
+    make(binary, made, halo3, "halo3", ["guardian"])
+    whole = (made / "vitamaps/halo3/sounds/shared.h3sound").stat().st_size
+    out = run(binary, "send", *send_arguments(made, f"card:{card}", halo2, halo3)).stdout
+    sounds = [line.split() for line in out.splitlines() if line.startswith("item 3 ")]
+    assert len(sounds) == 1 and sounds[0][2:4] == ["new", "sounds"] and int(sounds[0][5]) >= whole, out
+    assert "plan new 1 changed 0 same 1" in out and "sent 1" in out, out
+    data = card / "data" / "warthog-vita" / "vitamaps" / "halo3" / "sounds"
+    assert (data / "shared.h3sound").read_bytes() == (made / "vitamaps/halo3/sounds/shared.h3sound").read_bytes()
+    # (two Halo 3 levels ticked: still one sounds item)
+    make(binary, made, halo3, "halo3", ["chill"])
+    grown = (made / "vitamaps/halo3/sounds/shared.h3sound").stat().st_size
+    arguments = send_arguments(made, f"card:{card}", halo2, halo3) + ["halo3:chill"]
+    out = run(binary, "plan", *arguments).stdout
+    sounds = [line.split() for line in out.splitlines() if line.startswith("item 3 ")]
+    assert len(sounds) == 1 and sounds[0][2:4] == ["changed", "sounds"], out
+    assert int(sounds[0][4]) == grown and 0 < int(sounds[0][5]) < grown * 3 // 4, f"the whole pack sent again: {sounds}"
+    out = run(binary, "send", *arguments).stdout
+    assert "plan new 1 changed 0 same 2" in out and "sent 1" in out, out
+    assert (data / "shared.h3sound").read_bytes() == (made / "vitamaps/halo3/sounds/shared.h3sound").read_bytes()
+    assert not list(data.glob("*.dpatch")) and not list(data.glob("*.dnew")) and not (data / "delta.idx.next").exists()
+    # over the connection: the folder waits for the Vita's settle like a level's
+    vita = vita_card(tmp_path / "vita")
+    server = Server(vita)
+    out = run(binary, "send", *send_arguments(made, f"wifi:127.0.0.1:{server.port}", halo2, halo3)).stdout
+    server.close()
+    assert "sent 1" in out, out
+    waiting = vita / "data/warthog-vita/vitamaps/halo3/sounds"
+    assert (waiting / "delta.idx.next").is_file()
+    run(binary, "settle", waiting)
+    assert (waiting / "shared.h3sound").read_bytes() == (made / "vitamaps/halo3/sounds/shared.h3sound").read_bytes()
 
 
 def test_a_second_send_carries_only_what_changed(tmp_path):
@@ -1085,7 +1140,7 @@ def test_a_send_cut_off_breaks_nothing_and_the_next_one_finishes(tmp_path):
         assert part.name[:-5] not in listed, "a file in part is listed as there"
     out = run(binary, "send", *send_arguments(made, target, halo2, halo3)).stdout
     assert "sent 1" in out
-    for title, name in (("halo2", "lockout"), ("halo3", "guardian")):
+    for title, name in (("halo2", "lockout"), ("halo3", "guardian"), ("halo3", "sounds")):
         run(binary, "settle", data / "vitamaps" / title / name)
     whole = tree(vita)
     # (the list of what is there, added to by the second send: one whole line a file)
@@ -1183,11 +1238,14 @@ def test_the_screens_first_run_then_update(tmp_path):
     assert "VITA CARD" in seen[6]["text"] and "PHOTOS" not in str(seen[6]) and "isn't on it yet" in seen[6]["text"]
     plan = seen[7]
     assert "4 new levels" in plan["text"] and "Warthog's install file" in plan["text"] and plan["first"].startswith("SEND NOW")
+    assert "Halo 3's sounds" in plan["text"] and any(row.startswith("HALO 3 SOUNDS | New, ") for row in plan["rows"]), plan
     done = seen[8]
     assert done["heading"] == "VITA GUIDE, STEP 6 OF 6: DONE" and "1. Tell this PC" in done["text"] and "warthog-vita, then install" in done["text"]
     data = card / "data" / "warthog-vita"
     assert (data / "vitamaps/halo2/lockout/lockout.map").is_file() and (data / "vitamaps/halo3/chill/chill.h3level").is_file()
     assert (data / "maps_halo2_mcc/lockout.map").is_file() and (data / "maps_halo3_xbox360/guardian.map").is_file()
+    assert (data / "vitamaps/halo3/sounds/shared.h3sound").read_bytes() == \
+        (root / "warthog-vita-maps/vitamaps/halo3/sounds/shared.h3sound").read_bytes()
     assert tree(card, "data/warthog-vita/") == untouched
     assert not (stick / "data").exists()
     memory = (root / "vita-setup.txt").read_text()
@@ -1204,6 +1262,7 @@ def test_the_screens_first_run_then_update(tmp_path):
     seen = screens(flow(binary, root, ["show", "first", "tick", "show", "first", "show", "first", "show"], env).stdout)
     assert "4 of your levels need making again" in seen[0]["text"]
     assert seen[2]["screen"] == 15 and "4 changed levels" in seen[2]["text"] and "new level" not in seen[2]["text"]
+    assert "sounds" not in seen[2]["text"] and not any("SOUNDS" in row for row in seen[2]["rows"]), "unchanged sounds listed"
     assert "install file" not in seen[2]["text"] and "files" not in seen[2]["text"].split("Only what changed")[1]
     assert seen[2]["heading"] == "VITA GUIDE, STEP 3 OF 4: SEND"
     for level in ("halo2/lockout/lockout.map", "halo3/guardian/guardian.h3level"):

@@ -223,7 +223,8 @@ enum
 {
 	VW_ITEM_APP,       /* the install file, for the first install */
 	VW_ITEM_GAME_FILE, /* one of the player's own game files that the Vita reads */
-	VW_ITEM_LEVEL      /* a made level */
+	VW_ITEM_LEVEL,     /* a made level */
+	VW_ITEM_SOUNDS     /* the sounds every Halo 3 level shares (vitamaps/halo3/sounds/: the engine's h3_sound_pack.h) */
 };
 
 enum
@@ -461,6 +462,9 @@ enum
 	VW_TEXT_PLAN_GAME_FILES,
 	VW_TEXT_PLAN_GAME_FILES_HELP,
 	VW_TEXT_PLAN_LEVEL_HELP,
+	VW_TEXT_PLAN_SOUNDS,
+	VW_TEXT_PLAN_SOUNDS_HELP,
+	VW_TEXT_PLAN_SOUNDS_WORDS,
 	VW_TEXT_PLAN_NO_ROOM,
 	VW_TEXT_PLAN_NO_ROOM_DO,
 	VW_TEXT_PLAN_FAILED,
