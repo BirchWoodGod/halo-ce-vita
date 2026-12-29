@@ -2053,9 +2053,15 @@ char *tag_get_name(long tag_index);
 
 static boolean h3_ai_nav_learn_on(void)
 {
-	char const *setting = getenv("HALO_H3_NAV_LEARN");
+	static signed char on = -1;
 
-	return !(setting && !atoi(setting));
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_NAV_LEARN");
+
+		on = !(setting && !atoi(setting));
+	}
+	return on;
 }
 
 boolean h3_ai_instance_object(long definition_index)
@@ -2067,9 +2073,15 @@ boolean h3_ai_instance_object(long definition_index)
 
 boolean h3_ai_nav_object_tested(long definition_index)
 {
-	char const *setting = getenv("HALO_H3_NAV_OBJECTS");
+	static signed char tested = -1;
 
-	if (!h3_ai_nav_learn_on() || (setting && atof(setting) == 0.0))
+	if (tested < 0)
+	{
+		char const *setting = getenv("HALO_H3_NAV_OBJECTS");
+
+		tested = !(setting && atof(setting) == 0.0);
+	}
+	if (!h3_ai_nav_learn_on() || !tested)
 		return FALSE;
 	return h3_ai_instance_object(definition_index);
 }
