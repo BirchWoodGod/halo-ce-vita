@@ -37,6 +37,7 @@ HALO_STRUCTURE_CULLING_CONSOLE=0: that walk always.
 
 #ifdef HALO_CONSOLE_LEVEL_WALKS
 
+#include <stdint.h>
 #include "halo_perf_log.h"
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
@@ -413,22 +414,58 @@ static inline short structure_culling_console_cone_facing(struct structure_culli
 	return _structure_culling_facing_mixed;
 }
 
-/* the triangles of a four that are left out (a bit each): behind their plane where the facing is tested, their sphere
-outside one of the crossed planes where the view's planes are */
-static inline unsigned long structure_culling_console_four_out(struct structure_culling_console_triangles const *four,
-	float const *camera, boolean facing, struct structure_culling_console_planes const *planes, unsigned long crossed)
+/* what the triangles' test takes from the view, set once a walk: the camera and the six planes, each number in all
+four places where the processor has NEON (a number put there for every four cost more than the test) */
+struct structure_culling_console_view
 {
 #ifdef STRUCTURE_CULLING_CONSOLE_NEON
-	uint32x4_t out = vdupq_n_u32(0);
+	float32x4_t camera[3], margin;
+	float32x4_t plane_i[6], plane_j[6], plane_k[6], plane_d[6];
+#else
+	float camera[3];
+	struct structure_culling_console_planes const *planes;
+#endif
+};
+
+static void structure_culling_console_view_set(struct structure_culling_console_view *view, float const *camera,
+	struct structure_culling_console_planes const *planes)
+{
+#ifdef STRUCTURE_CULLING_CONSOLE_NEON
+	short index;
+
+	for (index = 0; index < 3; ++index)
+	{
+		view->camera[index] = vdupq_n_f32(camera[index]);
+	}
+	view->margin = vdupq_n_f32(-STRUCTURE_CULLING_CONSOLE_FACING_MARGIN);
+	for (index = 0; index < 6; ++index)
+	{
+		view->plane_i[index] = vdupq_n_f32(planes->i[index]);
+		view->plane_j[index] = vdupq_n_f32(planes->j[index]);
+		view->plane_k[index] = vdupq_n_f32(planes->k[index]);
+		view->plane_d[index] = vdupq_n_f32(planes->d[index]);
+	}
+#else
+	view->camera[0] = camera[0], view->camera[1] = camera[1], view->camera[2] = camera[2];
+	view->planes = planes;
+#endif
+}
+
+/* the triangles of a four that are left out (out[n] not zero): behind their plane where the facing is tested, their
+sphere outside one of the crossed planes where the view's planes are */
+static inline void structure_culling_console_four_out(struct structure_culling_console_triangles const *four,
+	struct structure_culling_console_view const *view, boolean facing, unsigned long crossed, uint32_t out[4])
+{
+#ifdef STRUCTURE_CULLING_CONSOLE_NEON
+	uint32x4_t left = vdupq_n_u32(0);
 
 	if (facing)
 	{
-		float32x4_t side = vmulq_n_f32(vld1q_f32(four->normal_i), camera[0]);
+		float32x4_t side = vmulq_f32(vld1q_f32(four->normal_i), view->camera[0]);
 
-		side = vmlaq_n_f32(side, vld1q_f32(four->normal_j), camera[1]);
-		side = vmlaq_n_f32(side, vld1q_f32(four->normal_k), camera[2]);
-		side = vsubq_f32(side, vld1q_f32(four->normal_d));
-		out = vcltq_f32(side, vdupq_n_f32(-STRUCTURE_CULLING_CONSOLE_FACING_MARGIN));
+		side = vmlaq_f32(side, vld1q_f32(four->normal_j), view->camera[1]);
+		side = vmlaq_f32(side, vld1q_f32(four->normal_k), view->camera[2]);
+		left = vcltq_f32(vsubq_f32(side, vld1q_f32(four->normal_d)), view->margin);
 	}
 	if (crossed)
 	{
@@ -440,26 +477,26 @@ static inline unsigned long structure_culling_console_four_out(struct structure_
 		{
 			if (crossed & 1)
 			{
-				float32x4_t distance = vmulq_n_f32(x, planes->i[plane_index]);
+				float32x4_t distance = vmulq_f32(x, view->plane_i[plane_index]);
 
-				distance = vmlaq_n_f32(distance, y, planes->j[plane_index]);
-				distance = vmlaq_n_f32(distance, z, planes->k[plane_index]);
-				distance = vsubq_f32(distance, vdupq_n_f32(planes->d[plane_index]));
-				out = vorrq_u32(out, vcgtq_f32(distance, radius));
+				distance = vmlaq_f32(distance, y, view->plane_j[plane_index]);
+				distance = vmlaq_f32(distance, z, view->plane_k[plane_index]);
+				left = vorrq_u32(left, vcgtq_f32(vsubq_f32(distance, view->plane_d[plane_index]), radius));
 			}
 		}
 	}
-	return structure_culling_console_bits(out);
+	vst1q_u32(out, left);
 #else
-	unsigned long out = 0;
+	struct structure_culling_console_planes const *planes = view->planes;
 	short lane;
 
 	for (lane = 0; lane < 4; ++lane)
 	{
-		if (facing && four->normal_i[lane] * camera[0] + four->normal_j[lane] * camera[1] + four->normal_k[lane] * camera[2] -
-			four->normal_d[lane] < -STRUCTURE_CULLING_CONSOLE_FACING_MARGIN)
+		out[lane] = 0;
+		if (facing && four->normal_i[lane] * view->camera[0] + four->normal_j[lane] * view->camera[1] +
+			four->normal_k[lane] * view->camera[2] - four->normal_d[lane] < -STRUCTURE_CULLING_CONSOLE_FACING_MARGIN)
 		{
-			out |= 1UL << lane;
+			out[lane] = 1;
 		}
 		else if (crossed)
 		{
@@ -471,13 +508,12 @@ static inline unsigned long structure_culling_console_four_out(struct structure_
 				if ((mask & 1) && four->center_x[lane] * planes->i[plane_index] + four->center_y[lane] * planes->j[plane_index] +
 					four->center_z[lane] * planes->k[plane_index] - planes->d[plane_index] > four->radius[lane])
 				{
-					out |= 1UL << lane;
+					out[lane] = 1;
 					break;
 				}
 			}
 		}
 	}
-	return out;
 #endif
 }
 
@@ -492,6 +528,7 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 	boolean triangle_facing_test = TEST_FLAG(structure_culling_tests, _structure_culling_triangle_facing_bit);
 	boolean triangle_frustum_test = TEST_FLAG(structure_culling_tests, _structure_culling_triangle_frustum_bit);
 	struct structure_culling_console_planes plane_set;
+	struct structure_culling_console_view view;
 	struct structure_culling_pairing const *pairings = structure_culling.pairings;
 	unsigned long surface_count = (unsigned long)structure->surfaces.count;
 	long submitted = render.environment_surface_count;
@@ -508,6 +545,7 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 	/* (the six planes are the same for every cluster: the view's five and the caller's far plane) */
 	memcpy(planes, render.frustum.world_planes, _structure_culling_frustum_plane_far * sizeof(*planes));
 	structure_culling_console_planes_set(&plane_set, planes);
+	structure_culling_console_view_set(&view, camera, &plane_set);
 	for (c = 0; c < render.rendered_cluster_count && submitted < MAXIMUM_RENDERED_ENVIRONMENT_SURFACES; ++c)
 	{
 		struct rendered_cluster const *rendered_cluster = rendered_cluster_get(order[c]);
@@ -608,19 +646,33 @@ boolean structure_culling_console_walk(struct structure_bsp *structure, real_pla
 			{
 				tested += bucket->pairing_count;
 			}
+			if (!triangle_facing && !crossed)
+			{
+				/* (nothing to test: every pairing of the bucket) */
+				for (p = bucket->first_pairing; p < last && submitted < MAXIMUM_RENDERED_ENVIRONMENT_SURFACES; ++p)
+				{
+					unsigned long surface_index = (unsigned long)pairings[p].surface_index;
+
+					if (surface_index < surface_count && !BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, surface_index))
+					{
+						BIT_VECTOR_SET_FLAG(render.environment_surface_flags, surface_index, TRUE);
+						++submitted;
+					}
+				}
+				continue;
+			}
 			for (p = bucket->first_pairing; p < last; )
 			{
 				/* (the four this pairing is in: its triangles from p to the four's end or the bucket's) */
 				long four_end = MIN((p | 3) + 1, last);
-				unsigned long out = triangle_facing || crossed ?
-					structure_culling_console_four_out(&structure_culling_console.triangles[p >> 2], camera, triangle_facing,
-						&plane_set, crossed) : 0;
+				uint32_t out[4];
 
+				structure_culling_console_four_out(&structure_culling_console.triangles[p >> 2], &view, triangle_facing, crossed, out);
 				for (; p < four_end; ++p)
 				{
 					unsigned long surface_index = (unsigned long)pairings[p].surface_index;
 
-					if ((out & (1UL << (p & 3))) || surface_index >= surface_count ||
+					if (out[p & 3] || surface_index >= surface_count ||
 						BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, surface_index))
 					{
 						continue;
