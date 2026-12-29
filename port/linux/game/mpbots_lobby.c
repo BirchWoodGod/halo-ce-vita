@@ -241,6 +241,51 @@ static long mpbots_lobby_room(struct network_game *game)
 	return MAX(room, 0);
 }
 
+#if defined(HALO_HALO2) && defined(HALO_CONSOLE)
+/* (a console's Halo 2 and Halo 3 modes) the most bots a map takes, where its
+free memory takes fewer than the BOTS setting: HALO_MPBOTS_MAP_MOST in the
+environment (env.txt on the Vita), else the build's MPBOTS_MAP_MOST, a list
+of map:most by the map's file name, "riverworld:1,shrine:2"; a map not in
+it takes the setting */
+#include <stdlib.h>
+
+#ifndef MPBOTS_MAP_MOST
+#define MPBOTS_MAP_MOST ""
+#endif
+static long mpbots_lobby_map_most(char const *map_path, long wanted)
+{
+	char const *list = getenv("HALO_MPBOTS_MAP_MOST"), *name, *at;
+	size_t length;
+
+	if (!list)
+		list = MPBOTS_MAP_MOST;
+	if (!wanted || !*list || !map_path || !*map_path)
+		return wanted;
+	name = map_path;
+	for (at = map_path; *at; at++)
+	{
+		if (*at == '\\' || *at == '/')
+			name = at + 1;
+	}
+	length = strlen(name);
+	for (at = list; *at;)
+	{
+		char const *colon = strchr(at, ':'), *comma = strchr(at, ',');
+
+		if (!comma)
+			comma = at + strlen(at);
+		if (colon && colon < comma && (size_t)(colon - at) == length && !strncmp(at, name, length))
+		{
+			long most = atol(colon + 1);
+
+			return most >= 0 && most < wanted ? most : wanted;
+		}
+		at = *comma ? comma + 1 : comma;
+	}
+	return wanted;
+}
+#endif
+
 /* the most bots the game takes now (0: none) */
 static long mpbots_lobby_wanted(struct network_game_server *server, struct network_game *game, long people, long bots)
 {
@@ -251,6 +296,9 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 	(void)server;
 	if (!refused)
 		wanted = mpbots_wanted_count();
+#if defined(HALO_HALO2) && defined(HALO_CONSOLE)
+	wanted = mpbots_lobby_map_most(game->map.name, wanted);
+#endif
 	/* (a hosted game: people first. The bots in it and the room left: BOTS
 	at 15 fills a 16 player game, as split screen's does; public games take
 	no bots at all. A dedicated server keeps a slot free for the next
