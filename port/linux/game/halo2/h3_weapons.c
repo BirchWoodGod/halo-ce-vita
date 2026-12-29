@@ -1811,7 +1811,12 @@ the explosion's 160 - explosion_small's 0.5 on both. HALO_H3_DAMAGE_TABLE=0:
 the stand-in's modifiers, as before. */
 static struct
 {
+	/* the map whose table this is: its open cache and its name. The cache's address alone was taken for the map:
+	a later level's cache opened where an earlier one had been freed was given the earlier map's table - Guardian
+	made after the main menu got the main menu's multipliers (x1 on the Spartan where Guardian's are x0.5), in some
+	processes and not others, as the allocator gave the address back or not */
 	void const *cache;
+	char map[64];
 	boolean read;
 	unsigned long table;        /* (table 0's groups block's element address, its count) */
 	long group_count;
@@ -1895,7 +1900,7 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 	out[0] = out[1] = -1.0f;
 	if (getenv("HALO_H3_DAMAGE_TABLE") && !atoi(getenv("HALO_H3_DAMAGE_TABLE")))
 		return;
-	if (h3w_dt.cache != cache)
+	if (h3w_dt.cache != cache || strcmp(h3w_dt.map, h3_cache_name(cache) ? h3_cache_name(cache) : ""))
 	{
 		long matg = h3_cache_find_tag(cache, 'matg', NULL), count, i, k;
 		unsigned long tables, elements;
@@ -1903,6 +1908,7 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 
 		memset(&h3w_dt, 0, sizeof(h3w_dt));
 		h3w_dt.cache = cache;
+		snprintf(h3w_dt.map, sizeof(h3w_dt.map), "%s", h3_cache_name(cache) ? h3_cache_name(cache) : "");
 		if (matg != NONE && h3_cache_tag_get(cache, matg, &t) && t.address &&
 			h3_cache_block(cache, t.address + 0x3EC, 0xC, &count, &tables) && count > 0 &&
 			h3_cache_block(cache, tables, 0x10, &h3w_dt.group_count, &h3w_dt.table) &&
@@ -3202,6 +3208,8 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 
 	h3w_bitmaps.count = 0;
 	h3w_grenades_made = FALSE;
+	/* (the damage table read again for this level's map) */
+	memset(&h3w_dt, 0, sizeof(h3w_dt));
 	{
 		long a, b, c;
 
