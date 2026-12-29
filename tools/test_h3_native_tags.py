@@ -29,6 +29,7 @@ file's) is opened and its page read, as one shaped like a stock map's.
 Nothing is written; the maps are read in place. Skipped without the folders:
 no map is fetched from anywhere."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +44,7 @@ NATIVE = ROOT / "port/common/native/game"
 ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
 REWRITTEN = {"h3_cache.c", "h3_cache.h", "h3_x360.c", "h3_x360.h", "h3_x360_tags.inc", "h3_x360_odst_tags.inc",
-             "h2_heap.h", "h2_build_heap.h"}
+             "h2_heap.h", "h2_build_heap.h", "h2_workshop_maps.h"}
 UNITS = [HALO2 / "h3_cache.c", HALO2 / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
 MAPS = ["guardian", "riverworld", "sandbox", "cyberdyne", "chill"]
 
@@ -70,6 +71,14 @@ HARNESS = r"""
 void platform_log(char const *format, ...)
 {
 	(void)format;
+}
+
+/* (h2_workshop_maps.c's: a map's shared files beside it, as outside an MCC
+Workshop item) */
+char const *h3_workshop_shared_folder(char const *map_folder, char const *file)
+{
+	(void)file;
+	return map_folder;
 }
 
 static double now_ms(void)
@@ -318,6 +327,23 @@ int main(int argc, char **argv)
 		free(out);
 		h3_cache_close(cache);
 	}
+	/* the pages in shared files checked: "check" dir name */
+	if (argc == 4 && !strcmp(argv[1], "check"))
+	{
+		char why[256] = "";
+		struct h3_cache *cache = h3_cache_open(argv[2], argv[3], why, sizeof(why));
+		struct h3_cache_shared_check check;
+
+		if (!cache)
+			printf("refused %s\n", why);
+		else
+		{
+			h3_cache_shared_pages_check(cache, &check);
+			printf("check shared %ld stored %ld sampled %ld failed %ld zone %d sectioned %d\n", check.shared_pages,
+				check.stored_pages, check.sampled, check.failed, (int)check.zone_layout, (int)check.stored_in_sectioned);
+			h3_cache_close(cache);
+		}
+	}
 	if (argc == 4 && !strcmp(argv[1], "section"))
 		section_check(argv[2], argv[3]);
 	/* damaged maps: each opened, if it opens at all, and closed, without a
@@ -465,6 +491,18 @@ def test_x360_maps_in_place(binary, name):
         assert placements(text) == placements(run(binary, "map", str(Path(mcc)) + "/", name))
 
 
+def test_mcc_maps_shared_pages_check_clean(binary):
+    """every stock MCC multiplayer map's pages in shared files read cleanly
+    against MCC's own shared.map: the Workshop check refuses none of them"""
+    maps = folder("HALO_H3_MCC_MAPS")
+    names = sorted(p.stem for p in Path(maps).glob("*.map") if p.stem not in ("shared", "campaign", "mainmenu"))
+    if not names:
+        pytest.skip("no maps")
+    for name in names:
+        text = run(binary, "check", maps, name)
+        assert re.search(r"check shared \d+ stored \d+ sampled \d+ failed 0 zone 0 sectioned 0", text), (name, text)
+
+
 def damaged_maps(directory: Path):
     """made-up maps whose headers and tables lie: MCC's and the Xbox 360's
     headers with their signatures right and every other word of the header
@@ -591,3 +629,125 @@ def test_a_made_layout_keeps_its_pages_inside(checked_binary, tmp_path, page_at)
     layout_map(tmp_path / "made.map", False, page_at, PAYLOAD)
     text = run(checked_binary, "page", str(tmp_path) + "/", "made", "0", "0", "0x40")
     assert "unread" in text, text
+
+
+def shared_map(path: Path, sections: bool, data_at: int, data: bytes, size: int):
+    """a made-up shared.map: a header alone and data at file offset data_at;
+    with sections, MCC's layout (its resource section from 0x5000 to the
+    end), else an all-zero section table (the survey's Ultimate Smash and
+    Joust)"""
+    import struct
+    out = bytearray(size)
+    struct.pack_into("<4sI", out, 0, b"daeh", 13)
+    struct.pack_into("<4s", out, 0x3FFC, b"toof")
+    if sections:
+        struct.pack_into("<IIIIII", out, 0x4DC, 0x4000, 0x100, 0x5000, size - 0x5000, 0, 0)
+    out[data_at:data_at + len(data)] = data
+    path.write_bytes(bytes(out))
+
+
+def shared_page_map(path: Path, play: bool, page_at: int, packed: int, size: int, codec: int):
+    """a made-up MCC Halo 3 map (as layout_map) whose one page is in shared
+    file 0, maps\\shared.map: at page_at, packed and size bytes, codec index
+    codec (-1: none, stored)"""
+    import struct
+    debug_at, resource_at, tags_at, tags_size = 0x4000, 0x5000, 0x6000, 0x1000
+    base = 0x50000000
+    data = bytearray(tags_at + tags_size)
+
+    def put(at, fmt, *values):
+        struct.pack_into("<" + fmt, data, at, *values)
+
+    def pointer(address):
+        return (base + address) >> 2
+
+    def block(at, count, address):
+        put(tags_at + at, "II", count, pointer(address) if count else 0)
+
+    put(0, "4sI", b"daeh", 13)
+    put(0x3FFC, "4s", b"toof")
+    put(0x18, "h", 1)
+    data[0xC0:0xC4] = b"made"
+    put(0x20, "IIII", 0, debug_at, 0, debug_at)
+    put(0x30, "IIII", 0, debug_at, 0, debug_at)
+    put(0x40, "II", 1, debug_at)
+    put(0x2E0, "QQ", base, base)
+    put(0x4DC, "IIIIII", debug_at, 0x100, resource_at, 0x1000, tags_at, tags_size)
+    put(tags_at, "IIQIIQ", 2, 0, base + 0x40, 2, 0, base + 0x80)
+    put(tags_at + 0x40, "4s", b"enoz")
+    put(tags_at + 0x50, "4s", b"yalp")
+    put(tags_at + 0x80, "hHI", 0, 0xE000, pointer(0x200))
+    put(tags_at + 0x88, "hHI", 1, 0xE001, pointer(0x500) if play else 0)
+    layout = 0x500 if play else 0x200 + 0x1C
+    block(layout + 0x0C, 1, 0xA00)
+    block(layout + 0x18, 1, 0x600)
+    block(layout + 0x3C, 1, 0x700)
+    block(0x200 + 0x64, 1, 0x800)
+    put(tags_at + 0x200 + 0x148, "I", 0x10)
+    put(tags_at + 0x200 + 0x154, "I", pointer(0x900))
+    data[tags_at + 0xA00:tags_at + 0xA00 + 15] = b"maps\\shared.map"
+    put(tags_at + 0x600 + 3, "bhHIII", codec, 0, 0, page_at, packed, size)
+    put(tags_at + 0x700, "hhII", 0, -1, 0, 0)
+    path.write_bytes(bytes(data))
+
+
+def test_stored_shared_pages_read_in_their_file(binary, tmp_path):
+    """an Editing Kit map whose page is stored (codec -1) in its own
+    shared.map, whose section table is all zero: read at its offset past
+    the header (0x4000), inside that file, and the check finds nothing wrong"""
+    shared_map(tmp_path / "shared.map", False, 0x9000, PAYLOAD, 0xA000)
+    shared_page_map(tmp_path / "made.map", False, 0x5000, len(PAYLOAD), len(PAYLOAD), -1)
+    text = run(binary, "page", str(tmp_path) + "/", "made", "0", "0x10", "0x40")
+    assert f"page {PAYLOAD[0x10:0x50].hex()}" in text, text
+    text = run(binary, "check", str(tmp_path) + "/", "made")
+    assert "check shared 1 stored 1 sampled 1 failed 0 zone 1 sectioned 0" in text, text
+
+
+@pytest.mark.parametrize("page_at,packed,size", [
+    (0x5FF0, 0x80, 0x80),     # (past the shared file's end)
+    (0xFFFFFFF0, 0x80, 0x80), # (an offset that wraps)
+    (0x5000, 0x40, 0x80),     # (stored, but its packed size isn't its size)
+])
+def test_stored_shared_pages_stay_inside(checked_binary, tmp_path, page_at, packed, size):
+    """a stored page that would read outside its shared file, or whose sizes
+    disagree, is not read, and the check counts it as failed"""
+    shared_map(tmp_path / "shared.map", False, 0x9000, PAYLOAD, 0xA000)
+    shared_page_map(tmp_path / "made.map", False, page_at, packed, size, -1)
+    text = run(checked_binary, "page", str(tmp_path) + "/", "made", "0", "0", "0x40")
+    assert "unread" in text, text
+    text = run(checked_binary, "check", str(tmp_path) + "/", "made")
+    assert "sampled 1 failed 1" in text, text
+
+
+def test_stored_shared_page_counts_from_the_header_end(binary, tmp_path):
+    """a stored page's offset 0 is the byte after the header, never the
+    header (Joust's maps keep 4-byte pages at 0 and 0x58000: the 1-pixel
+    bitmaps at file offsets 0x4000 and 0x5C000)"""
+    shared_map(tmp_path / "shared.map", False, 0x4000, PAYLOAD, 0xA000)
+    shared_page_map(tmp_path / "made.map", False, 0, len(PAYLOAD), len(PAYLOAD), -1)
+    text = run(binary, "page", str(tmp_path) + "/", "made", "0", "0", "0x40")
+    assert f"page {PAYLOAD[:0x40].hex()}" in text, text
+
+
+def test_stored_page_in_mccs_layout_is_flagged(binary, tmp_path):
+    """a stored page at a file offset in a shared file that has a section
+    table (MCC's own shared.map) can't be told right: the check says so"""
+    shared_map(tmp_path / "shared.map", True, 0x9000, PAYLOAD, 0xA000)
+    shared_page_map(tmp_path / "made.map", False, 0x9000, len(PAYLOAD), len(PAYLOAD), -1)
+    text = run(binary, "check", str(tmp_path) + "/", "made")
+    assert "failed 0 zone 1 sectioned 1" in text, text
+
+
+@pytest.mark.parametrize("right", [True, False])
+def test_shared_pages_checked_against_their_shared_map(binary, tmp_path, right):
+    """the play tag's layout (a stock or B map's): a compressed page in
+    shared.map inflates on the shared.map it was made for, and fails on
+    another (the check's \"made for a different shared.map\")"""
+    import zlib
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = packer.compress(PAYLOAD * 64) + packer.flush()
+    other = bytes((11 * i + 5) & 0xFF for i in range(len(packed)))
+    shared_map(tmp_path / "shared.map", True, 0x5000 + 0x100, packed if right else other, 0x8000)
+    shared_page_map(tmp_path / "made.map", True, 0x100, len(packed), len(PAYLOAD) * 64, 0)
+    text = run(binary, "check", str(tmp_path) + "/", "made")
+    assert f"check shared 1 stored 0 sampled 1 failed {0 if right else 1} zone 0" in text, text

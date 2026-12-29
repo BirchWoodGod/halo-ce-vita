@@ -27,6 +27,13 @@ which don't match the files (220 items surveyed):
 A map whose tags don't line up with the shared.map chosen is refused when
 it is opened (h2_cache.c's mcc_shared_tags_match).
 
+Halo 3's Workshop maps the same way: the level <file>@<item id>, its
+folder d:\maps_halo3_workshop\<id>\, its shared files (shared.map and
+campaign.map) the item's own when it ships shared.map (in halo3\maps\ or
+maps\), else MCC's (272 items surveyed: 85.7% ship no base and keep every
+page in the map itself; 8.8% ship their own shared.map, which their maps
+read clean only against).
+
 Plain C over the game's file paths (d:\...) and the port's directory reads.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -73,5 +80,21 @@ char const *h2_workshop_base_folder(char const *map_folder, char const *file, ch
 
 /* whether the item of Workshop folder `map_folder` ships its own shared.map */
 int h2_workshop_has_own_shared(char const *map_folder);
+
+/* Halo 3's: a Workshop level's folder, d:\maps_halo3_workshop\<item id>\ */
+char const *h3_workshop_level_folder(char const *level);
+
+/* Halo 3's: the folder a map in Workshop folder `map_folder` reads shared file
+`file` (shared.map, campaign.map) from: its item's when the item ships it,
+else `stock` (MCC's) */
+char const *h3_workshop_base_folder(char const *map_folder, char const *file, char const *stock);
+
+/* Halo 3's: whether the item ships its own shared.map */
+int h3_workshop_has_own_shared(char const *map_folder);
+
+/* (h3_cache.c) the folder a Halo 3 map in `map_folder` reads shared file
+`file` from: a Workshop item's map's h3_workshop_base_folder (MCC's Halo 3
+folder the stock one), any other map's own folder */
+char const *h3_workshop_shared_folder(char const *map_folder, char const *file);
 
 #endif

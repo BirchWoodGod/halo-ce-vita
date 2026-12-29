@@ -63,12 +63,16 @@ libraries and reads it in place) */
 #define H2_MAP_WORKSHOP_FOLDER "maps_halo2_workshop"
 #define H2_MAP_WORKSHOP_PATH "d:\\" H2_MAP_WORKSHOP_FOLDER "\\"
 
+/* Halo 3's the same way: d:\maps_halo3_workshop\<item id>\... */
+#define H3_MAP_WORKSHOP_FOLDER "maps_halo3_workshop"
+#define H3_MAP_WORKSHOP_PATH "d:\\" H3_MAP_WORKSHOP_FOLDER "\\"
+
 /* ---------- code */
 
-/* whether a folder (the game's name for it) is in an MCC Workshop item */
-static inline int h2_map_storage_workshop_folder(char const *folder)
+/* whether a folder (the game's name for it) starts with prefix (any case,
+either separator) and an item's id */
+static inline int h2_map_storage_folder_under(char const *folder, char const *prefix)
 {
-	static char const prefix[] = H2_MAP_WORKSHOP_PATH;
 	unsigned long k;
 
 	if (!folder)
@@ -85,6 +89,18 @@ static inline int h2_map_storage_workshop_folder(char const *folder)
 			return 0;
 	}
 	return folder[k] >= '0' && folder[k] <= '9';
+}
+
+/* whether a folder (the game's name for it) is in a Halo 2 MCC Workshop item */
+static inline int h2_map_storage_workshop_folder(char const *folder)
+{
+	return h2_map_storage_folder_under(folder, H2_MAP_WORKSHOP_PATH);
+}
+
+/* whether a folder is in a Halo 3 MCC Workshop item */
+static inline int h3_map_storage_workshop_folder(char const *folder)
+{
+	return h2_map_storage_folder_under(folder, H3_MAP_WORKSHOP_PATH);
 }
 
 static inline unsigned long h2_map_storage_le32(unsigned char const *p)

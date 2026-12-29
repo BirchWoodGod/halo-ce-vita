@@ -2,7 +2,8 @@
 H2_MAP_STORAGE_TEST.C
 
 The rules an MCC Halo 2 map's file is read by (h2_map_storage.h) and the
-names of MCC Workshop levels (h2_workshop_maps.c), on headers and chunks
+names of MCC Workshop levels and their base folders, Halo 2's and Halo 3's
+(h2_workshop_maps.c), on headers and chunks
 made here and zlib streams tools/test_h2_map_storage.py wrote: one whole,
 one without its end, one damaged. No game assets.
 
@@ -251,6 +252,45 @@ static void test_base_folders(void)
 	CHECK(!h2_workshop_has_own_shared("d:\\maps_halo2_workshop\\500\\"));
 }
 
+/* Halo 3's: an item that ships shared.map keeps it in halo3\maps\ (23 of
+the 24 surveyed) or maps\; its campaign.map with it when it ships one (20
+items: a 16 KB stub), MCC's when it doesn't; textures.dat alone is no base */
+static void test_h3_base_folders(void)
+{
+	char const *stock = "d:\\maps_halo3\\";
+
+	CHECK(h3_workshop_level_folder("koi_swamp@3853849156") &&
+		!strcmp(h3_workshop_level_folder("koi_swamp@3853849156"), "d:\\maps_halo3_workshop\\3853849156\\"));
+	CHECK(h3_workshop_level_folder("sandbox@3853849156") == h3_workshop_level_folder("koi_swamp@3853849156"));
+	CHECK(!h3_workshop_level_folder("guardian@halo3"));
+	CHECK(h3_map_storage_workshop_folder(h3_workshop_level_folder("koi_swamp@3853849156")));
+	CHECK(!h2_map_storage_workshop_folder(h3_workshop_level_folder("koi_swamp@3853849156")));
+	CHECK(!h3_map_storage_workshop_folder(h2_workshop_level_folder("megacoag@3115799164")));
+	CHECK(!h3_map_storage_workshop_folder("d:\\maps_halo3\\"));
+	/* (a map outside an item: its own folder, as before) */
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3\\", "shared.map"), "d:\\maps_halo3\\"));
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\somewhere\\", "campaign.map"), "d:\\somewhere\\"));
+	/* (A and B: no base, MCC's) */
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3_workshop\\100\\", "shared.map"), stock));
+	CHECK(!h3_workshop_has_own_shared("d:\\maps_halo3_workshop\\100\\"));
+	/* (C: halo3\maps\ with both files, over maps\) */
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3_workshop\\600\\", "shared.map"),
+		"d:\\maps_halo3_workshop\\600\\halo3\\maps\\"));
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3_workshop\\600\\", "CAMPAIGN.MAP"),
+		"d:\\maps_halo3_workshop\\600\\halo3\\maps\\"));
+	CHECK(h3_workshop_has_own_shared("d:\\maps_halo3_workshop\\600\\"));
+	/* (shared.map alone in maps\: campaign.map MCC's) */
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3_workshop\\700\\", "shared.map"),
+		"d:\\maps_halo3_workshop\\700\\maps\\"));
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3_workshop\\700\\", "campaign.map"), stock));
+	/* (textures.dat alone is Halo 2's rule, not Halo 3's) */
+	CHECK(!strcmp(h3_workshop_shared_folder("d:\\maps_halo3_workshop\\800\\", "shared.map"), stock));
+	CHECK(!h3_workshop_has_own_shared("d:\\maps_halo3_workshop\\800\\"));
+	/* (the same id under Halo 2's folder is another item's look-up) */
+	CHECK(!strcmp(h2_workshop_base_folder("d:\\maps_halo2_workshop\\600\\", "shared.map", "d:\\maps_halo2\\"),
+		"d:\\maps_halo2\\"));
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2)
@@ -264,6 +304,7 @@ int main(int argc, char **argv)
 	if (chdir(argv[1]))
 		return 2;
 	test_base_folders();
+	test_h3_base_folders();
 	if (failures)
 		fprintf(stderr, "%d failed\n", failures);
 	return failures ? 1 : 0;

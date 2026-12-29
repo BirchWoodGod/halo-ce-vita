@@ -30,6 +30,12 @@ decomp's s_cache_file_resource_gestalt: zone 0x1C + k is the play tag's
 +k), and its pages' offsets are the file's own, not the resource
 section's (measured on the Workshop's maps: each page inflates to its size
 at the offset alone, and none at the section's start plus the offset).
+A page's codec is the signed byte at 3 (the layout table's codecs, the
+decomp's s_cache_file_resource_gestalt): -1 stored, its two sizes equal,
+read as it is; else raw deflate. A Workshop item's own shared.map may have
+an all-zero section table (Joust): its stored pages' offsets count from the
+header's end, inside the file (page_get). h3_cache_shared_pages_check reads
+a sample of a map's pages in shared files before a Workshop map plays.
 A string id's index is its low 19 bits, its set the 8 bits above them: the
 sets' sizes are a table in the debug section (its count at 0x40, its offset
 at 0x44); set 0's first size are the global table's first, set 0 past them
@@ -43,6 +49,7 @@ tag fields 0): they are opened for their pages only.
 #include "h3_cache.h"
 #include "../halo3/h3_tags.h"
 #include "h3_x360.h"
+#include "h2_workshop_maps.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
 #include <stdio.h>
@@ -283,9 +290,23 @@ H3_ALIGN static void why_set(char *why, long why_size, char const *text)
 	}
 }
 
+/* a file's position set to offset: up to 4 GB (a page's offset is 32 bits),
+past the 2 GB a 32-bit long can seek to - 2 of the 710 Workshop maps
+surveyed, and 3 items' shared.map, are larger) */
+H3_ALIGN static boolean file_seek(FILE *file, unsigned long long offset)
+{
+#ifdef _WIN32
+	return _fseeki64(file, (long long)offset, SEEK_SET) == 0;
+#else
+	/* (the C library's long: 64 bits on the 64-bit desktops, which this
+	file's own long, made 32 bits there, is not) */
+	return fseek(file, (long long)offset, SEEK_SET) == 0;
+#endif
+}
+
 H3_ALIGN static boolean file_read_at(FILE *file, unsigned long offset, void *out, unsigned long size)
 {
-	return fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
+	return file_seek(file, offset) && fread(out, 1, size, file) == size;
 }
 
 /* a map's header read and checked: its sections */
@@ -299,7 +320,18 @@ H3_ALIGN static boolean file_open(struct h3_file *f, char const *path, unsigned 
 		return FALSE;
 	if (fseek(f->file, 0, SEEK_END) != 0)
 		goto failed;
-	f->file_size = (unsigned long)ftell(f->file);
+	/* (4 GB at most: a page's offset is 32 bits) */
+	{
+#ifdef _WIN32
+		long long end = _ftelli64(f->file);
+#else
+		long long end = (long long)ftell(f->file);
+#endif
+
+		if (end < 0 || end > 0xFFFFFFFFLL)
+			goto failed;
+		f->file_size = (unsigned long)end;
+	}
 	if (f->file_size < H3_CACHE_HEADER_SIZE || !file_read_at(f->file, 0, header, H3_CACHE_HEADER_SIZE))
 		goto failed;
 	/* (the Xbox 360's: 'head' big-endian, version 11, 'foot' at 0x2FFC; its
@@ -405,7 +437,10 @@ H3_ALIGN static struct h3_file *shared_file(struct h3_cache *cache, long index)
 		unsigned char *header = malloc(H3_CACHE_HEADER_SIZE);
 
 		cache->shared_tried[index] = TRUE;
-		snprintf(path, sizeof(path), "%s%s", cache->directory, cache->shared_names[index]);
+		/* (an MCC Workshop item's map: its item's own shared.map and
+		campaign.map when it ships them, else MCC's, h2_workshop_maps.h) */
+		snprintf(path, sizeof(path), "%s%s", h3_workshop_shared_folder(cache->directory, cache->shared_names[index]),
+			cache->shared_names[index]);
 		if (!header || !file_open(&cache->shared[index], path, header))
 			memset(&cache->shared[index], 0, sizeof(cache->shared[index]));
 		free(header);
@@ -414,7 +449,32 @@ H3_ALIGN static struct h3_file *shared_file(struct h3_cache *cache, long index)
 	return cache->shared[index].file ? &cache->shared[index] : NULL;
 }
 
-/* the page's file, where its data starts in it, its sizes */
+/* whether a file's section table is all zero (an Editing Kit item's own
+shared.map: its pages at file offsets anywhere past the header) */
+H3_ALIGN static boolean file_sections_empty(struct h3_file const *f)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		if (f->section_offset[i] || f->section_size[i])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* the page's file, where its data starts in it, its sizes. A page's codec
+index is its byte at 3 (the layout table's codecs block, the CC0 Halo 3
+decomp's s_cache_file_resource_layout_table): -1, none, a page stored as it
+is, whose packed size must be its size. In the zone's layout (an Editing
+Kit map's) every page's offset is a file offset: the map's own pages and a
+shared file's inside that file's resource section, or, in a shared file
+whose section table is all zero, after its header: the offset counts from
+the header's end, 0x4000, and the page may lie anywhere up to the file's
+end (the survey's Ultimate Smash and Joust; Joust's 4-byte pages at 0 and
+0x58000 are the 1-pixel bitmaps 404040ff and ffffffff at 0x4000 and
+0x5C000, where at the file's own offsets they would be its header and
+zeros) */
 H3_ALIGN static boolean page_get(struct h3_cache *cache, long page, struct h3_file **file, unsigned long *offset,
 	unsigned long *compressed, unsigned long *size)
 {
@@ -432,13 +492,23 @@ H3_ALIGN static boolean page_get(struct h3_cache *cache, long page, struct h3_fi
 		return FALSE;
 	*compressed = le32(p + 0xC);
 	*size = le32(p + 0x10);
-	/* (the zone's layout: the map's own pages at their file offsets, inside
-	its resource section all the same) */
-	if (cache->pages_in_file && shared < 0)
+	if (!cache->x360 && (signed char)p[3] < 0 && *compressed != *size)
+		return FALSE;
+	if (cache->pages_in_file)
 	{
 		unsigned long at = le32(p + 8);
 
-		if (at < (*file)->section_offset[1] || at - (*file)->section_offset[1] > (*file)->section_size[1] ||
+		if (shared >= 0 && file_sections_empty(*file))
+		{
+			if ((*file)->file_size < H3_CACHE_HEADER_SIZE || at > (*file)->file_size - H3_CACHE_HEADER_SIZE ||
+				*compressed > (*file)->file_size - H3_CACHE_HEADER_SIZE - at)
+			{
+				return FALSE;
+			}
+			*offset = H3_CACHE_HEADER_SIZE + at;
+			return TRUE;
+		}
+		else if (at < (*file)->section_offset[1] || at - (*file)->section_offset[1] > (*file)->section_size[1] ||
 			*compressed > (*file)->section_size[1] - (at - (*file)->section_offset[1]))
 		{
 			return FALSE;
@@ -451,6 +521,57 @@ H3_ALIGN static boolean page_get(struct h3_cache *cache, long page, struct h3_fi
 		return FALSE;
 
 	return TRUE;
+}
+
+/* (h3_cache_shared_pages_check) a page's raw deflate stream inflated from
+the file, its first `most` bytes of output at most: whether it inflates
+cleanly to its size (or, cut short at most, as far as that) */
+H3_ALIGN static boolean page_inflates(struct h3_file *file, unsigned long offset, unsigned long compressed, unsigned long size,
+	unsigned long most)
+{
+	enum { IN = 0x10000, OUT = 0x40000 };
+	unsigned char *in = malloc(IN), *out = malloc(OUT);
+	unsigned long read = 0, made = 0, want = size < most ? size : most;
+	z_stream stream;
+	boolean ok = FALSE;
+	int status = Z_OK;
+
+	memset(&stream, 0, sizeof(stream));
+	if (!in || !out || inflateInit2(&stream, -15) != Z_OK)
+	{
+		free(in);
+		free(out);
+		return FALSE;
+	}
+	if (!file_seek(file->file, offset))
+		goto done;
+	while (made < want && status != Z_STREAM_END)
+	{
+		if (stream.avail_in == 0)
+		{
+			unsigned long n = compressed - read < IN ? compressed - read : IN;
+
+			if (!n || fread(in, 1, n, file->file) != n)
+				goto done;
+			read += n;
+			stream.next_in = in;
+			stream.avail_in = (uInt)n;
+		}
+		stream.next_out = out;
+		stream.avail_out = OUT;
+		status = inflate(&stream, Z_NO_FLUSH);
+		if (status != Z_OK && status != Z_STREAM_END)
+			goto done;
+		made += OUT - stream.avail_out;
+	}
+	/* (whole: it ends exactly at its size; cut short: it got that far) */
+	ok = want < size ? made >= want : status == Z_STREAM_END && made == size;
+
+done:
+	inflateEnd(&stream);
+	free(in);
+	free(out);
+	return ok;
 }
 
 H3_ALIGN static int request_compare(void const *a, void const *b)
@@ -1915,7 +2036,7 @@ H3_ALIGN static boolean kept_inflate_to(struct h3_cache *cache, struct h3_kept *
 				*stopped = TRUE;
 				return FALSE;
 			}
-			if (!n || fseek(file->file, (long)(offset + k->read), SEEK_SET) != 0 || fread(k->in, 1, n, file->file) != n)
+			if (!n || !file_seek(file->file, (unsigned long long)offset + k->read) || fread(k->in, 1, n, file->file) != n)
 			{
 				k->failed = TRUE;
 				break;
@@ -1995,8 +2116,8 @@ H3_ALIGN static boolean stream_begin(z_stream *stream, struct h3_file *file, uns
 	*at = from ? from->out : 0;
 	*read = from ? from->in : 0;
 	if (!from)
-		return fseek(file->file, (long)offset, SEEK_SET) == 0;
-	if (fseek(file->file, (long)(offset + from->in - (from->bits ? 1 : 0)), SEEK_SET) != 0)
+		return file_seek(file->file, offset);
+	if (!file_seek(file->file, (unsigned long long)offset + from->in - (from->bits ? 1 : 0)))
 		return FALSE;
 	if (from->bits)
 	{
@@ -2344,7 +2465,7 @@ H3_ALIGN boolean h3_cache_page_range_read(struct h3_cache *cache, long page, uns
 	}
 	at = from ? from->out : 0;
 	used_in = read_to = from ? from->in : 0;
-	if (fseek(file->file, (long)(file_offset + used_in - (from && from->bits ? 1 : 0)), SEEK_SET) != 0)
+	if (!file_seek(file->file, (unsigned long long)file_offset + used_in - (from && from->bits ? 1 : 0)))
 		ok = FALSE;
 	if (ok && from && from->bits)
 	{
@@ -2482,4 +2603,60 @@ H3_ALIGN struct native_tags *h3_cache_tags(struct h3_cache *cache)
 H3_ALIGN boolean h3_cache_in_place(struct h3_cache const *cache)
 {
 	return cache && (cache->in_place || (cache->x360 && cache->section));
+}
+
+H3_ALIGN void h3_cache_shared_pages_check(struct h3_cache *cache, struct h3_cache_shared_check *check)
+{
+	long page, step, next;
+
+	memset(check, 0, sizeof(*check));
+	if (!cache)
+		return;
+	check->zone_layout = cache->pages_in_file;
+	for (page = 0; page < cache->page_count; page++)
+	{
+		unsigned char const *p = h3_cache_at(cache, cache->pages + H3_PLAY_PAGE_SIZE * page, H3_PLAY_PAGE_SIZE);
+
+		if (p && (short)(p[4] | (p[5] << 8)) >= 0 && le32(p + 0xC))
+		{
+			check->shared_pages++;
+			check->stored_pages += (signed char)p[3] < 0;
+		}
+	}
+	if (!check->shared_pages)
+		return;
+	step = check->shared_pages / H3_CACHE_CHECK_SAMPLES;
+	if (step < 1)
+		step = 1;
+	for (page = 0, next = 0; page < cache->page_count && check->sampled < H3_CACHE_CHECK_SAMPLES; page++)
+	{
+		unsigned char const *p = h3_cache_at(cache, cache->pages + H3_PLAY_PAGE_SIZE * page, H3_PLAY_PAGE_SIZE);
+		struct h3_file *file;
+		unsigned long offset, compressed, size;
+		short shared;
+		boolean ok;
+
+		if (!p || (shared = (short)(p[4] | (p[5] << 8))) < 0 || !le32(p + 0xC))
+			continue;
+		if (next++ % step)
+			continue;
+		check->sampled++;
+		ok = page_get(cache, page, &file, &offset, &compressed, &size);
+		if (ok && compressed == size)
+		{
+			/* (stored: its bytes can't be checked, only where they lie) */
+			if (cache->pages_in_file && !file_sections_empty(file))
+				check->stored_in_sectioned = TRUE;
+		}
+		else if (ok)
+			ok = page_inflates(file, offset, compressed, size, 4UL << 20);
+		if (!ok)
+		{
+			if (!check->failed++ && shared < cache->shared_count)
+				snprintf(check->failed_file, sizeof(check->failed_file), "%s", cache->shared_names[shared]);
+		}
+	}
+	platform_log("h3 cache: %s: %ld pages in shared files (%ld stored), %ld of them read, %ld failed%s%s", cache->name,
+		check->shared_pages, check->stored_pages, check->sampled, check->failed, check->failed ? " - the first in " : "",
+		check->failed_file);
 }
