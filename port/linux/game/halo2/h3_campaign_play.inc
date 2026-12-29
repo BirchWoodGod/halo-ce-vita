@@ -148,6 +148,7 @@ static struct
 	/* fight */
 	long enemy;
 	long enemy_since;
+	long hunted;            /* (Firefight: the unseen enemy walked to, its index + 1; 0 none - play_hunt_enemy) */
 	long last_grenade;
 	boolean vehicle_told;
 	int vehicle_button;
@@ -598,6 +599,34 @@ static long play_enemy(long unit, real_point3d const *eye, real_point3d *at)
 			continue;
 		best = iterator.index, best_d = d;
 		*at = object->object.bounding_sphere_center;
+	}
+	return best;
+}
+
+/* (Firefight) the nearest living enemy, seen or not (NONE): the last of a wave hides behind cover the walker's eye never clears,
+while the scripts wait for the wave to thin out */
+static long play_hunt_enemy(long unit, real_point3d const *eye, real_point3d *at)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	short team = object_get(unit)->object.owner_team_index;
+	long best = NONE;
+	float best_d = 1e30f;
+
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		float d;
+
+		if (iterator.index == unit || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			object->object.owner_team_index == CE_TEAM_PLAYER || object->object.owner_team_index == CE_TEAM_HUMAN ||
+			!game_team_is_enemy(team, object->object.owner_team_index))
+			continue;
+		d = distance_squared3d(&object->object.bounding_sphere_center, eye);
+		if (d >= best_d)
+			continue;
+		best = iterator.index, best_d = d;
+		*at = object->object.position;
 	}
 	return best;
 }
@@ -2035,9 +2064,34 @@ static void play_update(long unit)
 	}
 	else
 	{
+		static int hunt_on = -1;
+
 		h3p.enemy = NONE;
-		if (h3p.goal_kind == _play_goal_enemy)
+		if (h3p.goal_kind == _play_goal_enemy && !(h3p.hunted && h3p.goal_index == h3p.hunted - 1 && object_try_and_get(h3p.goal_index) &&
+			!TEST_FLAG(object_get(h3p.goal_index)->object.damage_flags, _object_dead_bit)))
+		{
 			h3p.goal_kind = _play_goal_none;
+			h3p.hunted = 0;
+		}
+		/* (Firefight: none seen for 15 s while the wave lives - its last hide in cover, and the scripts wait for it to thin out -: the
+		nearest enemy walked to, as a player hunts the last of a wave, its place followed every 1.5 s. HALO_H3_PLAY_HUNT=0: not) */
+		if (hunt_on < 0)
+			hunt_on = !(getenv("HALO_H3_PLAY_HUNT") && !atoi(getenv("HALO_H3_PLAY_HUNT")));
+		if (hunt_on && h3_survival_state()->on && h3s.clock % 45 == 0 && h3s.clock - h3p.enemy_since > 450 &&
+			(h3p.goal_kind == _play_goal_none || (h3p.goal_kind == _play_goal_enemy && h3p.hunted)))
+		{
+			real_point3d hunt_at;
+			long target = play_hunt_enemy(unit, &eye, &hunt_at);
+
+			if (target != NONE)
+			{
+				if (!h3p.hunted || h3p.hunted - 1 != target)
+					run_event("fight", "none seen for %ld s: the nearest enemy (%s) walked to", (h3s.clock - h3p.enemy_since) / 30,
+						tag_get_name(object_get(target)->definition_index));
+				play_goal_set(_play_goal_enemy, target, &hunt_at, "the nearest enemy, none seen (Firefight)");
+				h3p.hunted = target + 1;
+			}
+		}
 	}
 
 	/* (HALO_H3_DEVICE_LOOK: a door opening near him looked at, standing, 4 s) */
