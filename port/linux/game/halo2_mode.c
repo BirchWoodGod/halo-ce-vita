@@ -3194,6 +3194,10 @@ in use names it - RB on an Xbox pad, R1 on a PlayStation one, R on a
 Switch's - in place of Halo's bitmap of the Duke's black or white button
 (which shows a black blob there); NULL for any other button, for Halo, and
 for a Duke or Controller S, whose black and white buttons the bitmaps are */
+#ifdef HALO_CONSOLE_PROMPT_BUTTON_NAMES
+char const *halo_console_prompt_button_name(short gamepad_button);
+#endif
+
 wchar_t const *halo2_mode_prompt_button_text(
 	short button)
 {
@@ -3203,12 +3207,21 @@ wchar_t const *halo2_mode_prompt_button_text(
 
 	if (halo2_mode_game() == 0 || (button != CONTROLLER_BUTTON_BLACK && button != CONTROLLER_BUTTON_WHITE))
 		return NULL;
+#ifdef HALO_CONSOLE_PROMPT_BUTTON_NAMES
+	/* (a console whose buttons are its own and can be moved: the control the button is on now, by the console's
+	name for it) */
+	(void)kind;
+	name = halo_console_prompt_button_name(button);
+	if (!name)
+		return NULL;
+#else
 	kind = platform_gamepad_describe(-1, NULL, 0);
 	if (kind == CONTROLLER_KIND_DUKE || kind == CONTROLLER_KIND_CONTROLLER_S)
 		return NULL;
 	if (kind < 0)
 		kind = CONTROLLER_KIND_XBOX_360;
 	name = controller_layout_button_name(kind, button);
+#endif
 	for (k = 0; name[k] && k < (int)NUMBEROF(text) - 1; k++)
 		text[k] = (wchar_t)(unsigned char)name[k];
 	text[k] = 0;
