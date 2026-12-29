@@ -65,6 +65,9 @@ void vita_host_fourth_core_probe(void);
 int vita_host_fourth_core_step_aside(int aside);
 /* the calling thread's run time logged with the frame timing, as `role` */
 void vita_host_thread_watch(const char *role);
+/* (a test build, HALO_FILE_TIMES=1) the card's files' calls by path since the
+last report, to halo.log (host/vita_file_times.c) */
+void vita_file_times_report(void);
 /* with each frame-timing line: the watched threads' and the cores' times */
 void vita_host_thread_times_report(unsigned long frames);
 /* (debug) every thread's run time a frame since the last call, the busiest first */

@@ -524,6 +524,10 @@ def add_arguments(parser: Any) -> None:
                              "part of them (device, the default; its timing slows the device), or the steps and what "
                              "the tick's objects_update calls (objects; its timing slows the tick) "
                              "(platform/vita_frame_split.c; HALO_FRAME_TIMING=n in env.txt)")
+    parser.add_argument("--vita-perf-log", action="store_true",
+                        help="a test build with the game's frame timing hooks on (the engine's halo_perf_log.h; "
+                             "platform/vita_perf_log.c): HALO_PERF_LOG=n in env.txt writes the frame's parts, a "
+                             "tick's parts and the draw and object counts to halo.log every n frames")
     parser.add_argument("--vita-pgo-record", metavar="DIR", type=Path,
                         help="a build that records the profile the others are optimised with (pgo/vita.profdata; "
                              "tools/vita_pgo.md): instrumented, with LLVM's profile runtime from DIR "
@@ -802,6 +806,15 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         defines.append("-DHALO_CONSOLE_NO_DEBUG_ASSERTS")
     if getattr(sln.args, "vita_test_runs", False):
         defines.append("-DHALO_CONSOLE_TEST_RUNS")
+    # (the Halo 2 and Halo 3 programs: a host with no other machine in its game
+    # runs three ticks a frame at most - the game slows where its ticks cost
+    # more than the Vita has, in place of a frame a second; game_time.c)
+    if getattr(sln.args, "vita_halo2", False):
+        defines.append("-DHALO_CONSOLE_HOST_ALONE_TICKS=3")
+    # (--vita-perf-log: the game's own frame timing hooks, halo_perf_log.h, on;
+    # platform/vita_perf_log.c keeps the times, HALO_PERF_LOG=n in env.txt logs them)
+    if getattr(sln.args, "vita_perf_log", False):
+        defines.append("-DHALO_PERF_LOG")
     sysroot_flags = [f"--sysroot={_quote(sysroot)}", f"-isystem {_quote(sysroot / 'include')}"]
     abi = " ".join([*TARGET_FLAGS, *ABI_FLAGS, *sysroot_flags, *defines])
     # (the game's own version, which its network and Delta read, and the
@@ -1036,7 +1049,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # bit each, Halo: Combat Evolved, Halo 2, Halo 3. A device window fits
     # its own game; the emulator's 256 MB one both)
     program_games = 1 if not halo2 else 3 if halo2_device else 5 if halo3_device else 7
-    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) + [
+    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
+                           (["-DVITA_FILE_TIMES"] if getattr(sln.args, "vita_test_runs", False) else []) + [
         f"-DVITA_PROGRAM_GAMES={program_games}", f"-DVITA_MADE_LEVEL_VERSIONS={made_level_versions(game)}"] +
                            (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) or
                             getattr(sln.args, "vita_halo3_device", False) else []) + [
@@ -1128,6 +1142,9 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
            description="VITA LINK $out", rspfile="$out.rsp", rspfile_content="$in_newline")
     n.rule(name="vita_velf", command="$vita_sdk_bin/vita-elf-create $in $out", description="VITA VELF $out")
     safe = "" if getattr(sln.args, "vita_unsafe", False) else "-s "
+    # (a test build: the card's file calls timed by path, host/vita_file_times.c)
+    file_wraps = (("sceIoOpen", "sceIoClose", "sceIoGetstat", "sceIoRead", "sceIoPread", "sceIoWrite", "sceIoPwrite")
+                  if getattr(sln.args, "vita_test_runs", False) else ())
     n.rule(name="vita_eboot", command=f"$vita_sdk_bin/vita-make-fself {safe}-c $in $out", description="VITA EBOOT $out")
     app_version = "00.92"
     n.rule(name="vita_sfo",
@@ -1142,7 +1159,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         objects.insert(0, lto_object)
     n.build(outputs=elf, rule="vita_link", inputs=objects, implicit_outputs=[build_dir / "warthog.map"],
             variables={"libs": " ".join(f"-l{lib}" for lib in VITA_LIBRARIES),
-                       "wraps": "-Wl," + ",".join(f"--wrap={name}" for name in pass_wraps)})
+                       "wraps": "-Wl," + ",".join(f"--wrap={name}" for name in (*pass_wraps, *file_wraps))})
     n.build(outputs=velf, rule="vita_velf", inputs=elf)
     n.build(outputs=eboot, rule="vita_eboot", inputs=velf)
     n.build(outputs=sfo, rule="vita_sfo", implicit=[port_dir / "build.py"])

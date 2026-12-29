@@ -1210,6 +1210,7 @@ static void heartbeat_thread(void *unused)
 		if (getenv("HALO_EVENTS"))
 			event_line(message);
 		vita_host_log(message);
+		vita_file_times_report();
 		if (memory_low_on)
 		{
 			char line[160];
