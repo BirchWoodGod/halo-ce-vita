@@ -219,6 +219,35 @@ Combat Evolved, **OTHER GAMES** on Halo 2's main menu, **Other Games**
 (Circle) on Halo 3's first screen. Each game is a program of its own inside
 the app, so switching takes a few seconds.
 
+### 6. The movies (optional)
+
+Halo: Combat Evolved's intro, the attract videos of an idle main menu and
+the credits are movie files on your disc (its `bink` folder), in a format
+the Vita can't play. Without them the game is complete but for those: no
+intro, no attract videos, and the campaign ends without the credits movie.
+
+To have them, convert your own copies to H.264 MP4 on a computer and put
+them in `ux0:data/warthog-vita/movies/` under the same names (`intro.mp4`,
+`credits.mp4`, `attract1.mp4`, `attract2.mp4`, `attract3.mp4`), for example
+with [ffmpeg](https://ffmpeg.org):
+
+```
+ffmpeg -i intro.bik -c:v libx264 -profile:v baseline -level 3.1 -pix_fmt yuv420p \
+       -vf scale=640:-2 -c:a aac -b:a 128k -movflags +faststart intro.mp4
+```
+
+Keep the Baseline profile (the Vita shows Main and High profile's B-frames
+as white frames) and a picture no larger than 960x544. If Halo CE Vita is
+installed and you made its movies, there is nothing to do: Warthog plays
+them from `ux0:data/haloce-vita/movies/`. Start or any face button skips a
+movie. Movies added or removed are noticed at the next start; a file the
+Vita's player can't show is skipped, and `halo.log` says why. With
+`skip_intro = true` under `[display]` in `config.toml` the game goes
+straight to the main menu with the movies in place.
+
+So far the movies are checked in the emulator only, with test clips: on a
+real Vita they are still to be tested.
+
 ## Updates
 
 Warthog can update itself, without VitaShell, when its copy was built to (the
@@ -293,6 +322,7 @@ Everything is in `ux0:data/warthog-vita/`:
 | Halo: Combat Evolved's maps | `maps/` (or Halo CE Vita's, read where they are) |
 | Where the maps are read from, when they aren't in `maps/` | `maps_source.txt` (delete it to choose again) |
 | Halo 2 and Halo 3 levels made on your PC | `vitamaps/halo2/`, `vitamaps/halo3/` |
+| The movies, if you made copies (optional) | `movies/` (or Halo CE Vita's, read where they are); `bink/` holds a 12-byte stand-in for each, made by Warthog |
 | Your Halo 2 and Halo 3 maps that the Vita reads for them | `maps_halo2_xbox/`, `maps_halo3_xbox360/` |
 | Saves, profiles and the maps' cache files | `saves/` |
 | A copy of the saves made before an update that changes them | `saves-backup-<day>-b<build>/` (yours to delete) |
@@ -343,7 +373,8 @@ Honest and current for the beta. Numbers are from a PS Vita 2000.
 - The Silent Cartographer's landing dips to 24 frames a second; the level
   then runs at 39 to 46, and thick smoke filling the screen drops it to 11
   to 20. The game aims for 30.
-- No intro or cutscene movies.
+- The intro, attract and credits movies play only from MP4 copies you make
+  of your own (Getting started, 6); without them they are skipped.
 - No Custom Edition or Halo PC maps: the first start says so when a disc
   image or a folder has them.
 - Each checkpoint stops the picture for about a second.

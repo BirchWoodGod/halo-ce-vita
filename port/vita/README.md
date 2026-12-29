@@ -66,6 +66,53 @@ which files wait on which pull request.
 | `platform/vita_glue.c` | what the renderer asked of Halo CE Vita's game, answered for Chupathingy's |
 | `overrides/` | game files the Vita needs fixed, until upstream has them (README there) |
 
+## Movies
+
+The intro, attract and credits movies are Bink files, which nothing here
+decodes: the Vita plays H.264 MP4 copies the player makes of their own
+(`<data>/movies/<name>.mp4`, or Halo CE Vita's `ux0:data/haloce-vita/movies/`
+read where it is) with the system's own video player, SceAvPlayer
+(`host/vita_movie.c`, from Halo CE Vita). `platform/bink_vita.c` takes the
+place of the game's `bink_null.c`: it answers the movie entry points
+`bink_playback.c` calls, and the game is otherwise unchanged.
+
+- The game looks for `d:\bink\<name>.bik` before it opens a movie, so the
+  start makes a 12-byte stand-in `<data>/bink/<name>.bik` for each MP4 and
+  removes the stand-ins whose MP4 is gone (`vita_movie_stand_ins`). No MP4,
+  no stand-in: the game skips the movie as on any build without a decoder.
+- The decoder's NV12 frames are converted to X8R8G8B8 into a ring of four
+  frames of the renderer's own (uncached user RAM mapped for the GPU), and
+  drawn at the present over the frame's picture, at the display's
+  resolution, with the built-in blit programs; the game's quad over its own
+  movie texture is left out (`halo_d3d_movie_game_texture`). The picture is
+  fitted to the picture's place at the shape the file gives: a 4:3 movie
+  fills the height, a 16:9 one the width; the rows the decoder adds to fill
+  its last macroblock (640x360 decodes to 640x368) are cut.
+- The sound plays on a BGM audio port from a thread of its own (the game's
+  mixer has the main port).
+- Memory, only while a movie plays: the game's own movie pool (4 MB, 16 MB
+  for the intro, taken from its texture cache as on every platform), the
+  ring (4.7 MB for a 640x480 movie; fewer frames, then video memory, when
+  there is not that much), the player's own allocations from the C heap
+  (else whole blocks of its own) and the decoder's frames in contiguous
+  main memory, in whole megabytes (else video memory). `halo.log`'s `movie:
+  memory` line at each movie's close says what was taken and that it was
+  given back. When any of it is not there the movie is skipped (the
+  player does not start, or gives no picture within 4 s), never a halt;
+  without the ring alone, the game's own texture and quad draw it
+  (`movie: path legacy`).
+- The intro and the credits keep the Vita awake while they play, as a
+  cutscene does; the attract videos, which an idle menu starts by itself,
+  do not.
+- `env.txt`: `HALO_NO_MOVIES=1` skips every movie; `HALO_MOVIE_ASPECT=16:9`
+  (or a number, or `pixels`) forces a shape; `HALO_MOVIE_PATH=cdram` puts
+  the ring in video memory, `legacy` draws the game's texture and quad
+  (its GPU program must be in `shaders.pak` or compiled on the device);
+  `HALO_MOVIE_AUDIO=0` no sound; `HALO_MOVIE_DUMP=n` writes the n-th frame
+  as decoded (`movie_nv12.raw`) and as converted (`movie_rgb.raw`).
+- `tests/run_vita_movie_aspect_test.sh` (needs ffmpeg with libx264) checks
+  the shape, picture size and row pitch found in MP4s it makes.
+
 ## Debug switches (`env.txt`)
 
 `HALO_MAPS_ROOT` (a maps folder elsewhere: no first start's screens),
@@ -121,7 +168,8 @@ started.
 - Each checkpoint stops the picture for about 1.3 s: the game state the
   Vita builds with is the desktop's 20 MB, and the game writes all of it to
   the memory card at once (the Xbox wrote 3.3 MB).
-- Not yet: movies, Custom Edition maps. Online Games, Link Profile and the
+- Not yet: Custom Edition maps. The movies (below) have played in the
+  emulator only, from test clips. Online Games, Link Profile and the
   Delta Guide are in the build but little tested online.
 - Text chat: typed lines use the system keyboard and the D-pad says the
   quick lines, but the chat settings page is not shown yet, and chat has
