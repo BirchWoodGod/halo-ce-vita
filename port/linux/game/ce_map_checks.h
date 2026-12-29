@@ -42,13 +42,47 @@ Vita: no memory at an address of its choosing) moves them into the Xbox tag
 cache as it reads them, with their structure BSPs (the port's
 platform_ce_tags_read and platform_ce_bsp_read, called before anything here
 or in cache_files.c reads what was read): the tag cache is the Xbox's then,
-at its address and of its size (halo_port_features.h) */
+at its address and of its size (halo_port_features.h). The map is checked in
+the tag cache itself, its tags and each BSP where they load
+(ce_moved_maps.inc, at ce_bsp.c's end) */
 #define CE_IMAGE_TAG_CACHE_BASE 0x803A6000UL
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01600000UL
+#define CE_IMAGE_TAG_CACHE_IN_PLACE ((byte *)xbox_pointer(CE_IMAGE_TAG_CACHE_BASE))
+#define CE_BSP_CHECK_MEMORY(reference) ((byte *)xbox_pointer((reference).base_address))
+#define CE_BSP_CHECK_MEMORY_FREE(memory) ((void)(memory))
+#define CE_MOVED_ONLY(...) __VA_ARGS__
 boolean platform_ce_tags_read(void *tags, unsigned long size);
 boolean platform_ce_bsp_read(void *bsp, unsigned long size, unsigned long base_address);
+struct ce_image;
+boolean ce_map_tags_moved(void *tags, unsigned long size);
+boolean ce_map_bsp_moved(struct ce_image const *bsp, unsigned long file_size, long index);
 #else
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL
+#define CE_IMAGE_TAG_CACHE_IN_PLACE ((byte *)CE_IMAGE_TAG_CACHE_BASE)
+#define CE_BSP_CHECK_MEMORY(reference) malloc((reference).file_size)
+#define CE_BSP_CHECK_MEMORY_FREE(memory) free(memory)
+#define CE_MOVED_ONLY(...)
+#endif
+#ifdef HALO_CE_MCC_MAPS
+/* an MCC Halo CE map's structure BSP keeps its uncompressed vertices in a
+block of the file of their own (ce_moved_maps.inc): its header's second word
+is the block's bytes, not a count of Xbox vertex buffers, and its materials'
+vertices are found in the block */
+#define CE_MCC_ONLY(...) __VA_ARGS__
+#define CE_BSP_HEADER_VERTEX_BYTES(word) 0
+#define CE_BSP_LOADED_VERTICES(material) (ce_bsp_mcc_material_loaded(material) ? ce_bsp_mcc_vertices : ce_loaded_bsp_pointer)
+#define CE_BSP_LOADED_LIGHTMAP_VERTICES(after) ce_bsp_mcc_lightmap_vertices(after)
+boolean ce_bsp_mcc_material_check(unsigned long block_size, void const *material, unsigned long *data_size);
+boolean ce_bsp_mcc_material_loaded(void const *material);
+void *ce_bsp_mcc_vertices(unsigned long address, unsigned long size);
+byte *ce_bsp_mcc_lightmap_vertices(byte *after);
+void ce_bsp_vertex_block_end(void);
+void *ce_loaded_bsp_pointer(unsigned long address, unsigned long size);
+#else
+#define CE_MCC_ONLY(...)
+#define CE_BSP_HEADER_VERTEX_BYTES(word) (word)
+#define CE_BSP_LOADED_VERTICES(material) ce_loaded_bsp_pointer
+#define CE_BSP_LOADED_LIGHTMAP_VERTICES(after) (after)
 #endif
 #define CE_IMAGE_TAG_CACHE_SIZE (map_kind_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
 
