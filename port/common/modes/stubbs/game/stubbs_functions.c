@@ -1027,13 +1027,18 @@ starts it empty. An object gone drops out, and a full list takes no more.
 The list is allocated only in Stubbs mode (which a process keeps from its
 start), so Halo's game state is laid out as before.
 The retail game's list holds 4 entries of 8 bytes, and an add doesn't skip
-one already in it. Ours holds 32 on purpose (no Xbox limits on desktop): a
+one already in it. Ours holds 31 on purpose (no Xbox limits on desktop): a
 cutscene that adds more than 4 keeps them all here. As in the retail game
 an add is not checked against the list. */
 
 enum
 {
-	MAXIMUM_STUBBS_ACTIVATIONS = 32,
+	/* (31, where it was 32: the last entry's 8 bytes are the broken
+	material types now, below, so the list is as large as it was and a game
+	saved before is still taken) */
+	MAXIMUM_STUBBS_ACTIVATIONS = 31,
+	/* (Stubbs's material types: stubbs_material_type_names, below) */
+	NUMBER_OF_STUBBS_MATERIAL_TYPES = 36,
 	_stubbs_activation_object = 0,
 	_stubbs_activation_camera_point,
 };
@@ -1041,20 +1046,27 @@ enum
 struct stubbs_activation_list
 {
 	short count;
-	short pad;
+	/* (the scripts have co-op respawns off: "co-op respawns the scripts
+	ask for", below. In what was padding, zero in a game saved before) */
+	boolean respawn_disabled;
+	byte pad;
 	struct
 	{
 		short type;
 		short pad;
 		long index;
 	} entries[MAXIMUM_STUBBS_ACTIVATIONS];
+	/* (the material types whose breakable surfaces have broken: "the
+	breakable surfaces broken", below. In what was the 32nd entry) */
+	unsigned long broken_materials[(NUMBER_OF_STUBBS_MATERIAL_TYPES + 31) / 32];
 };
+
+typedef char stubbs_activation_list_size_assert[sizeof(struct stubbs_activation_list) == 4 + 32 * 8 ? 1 : -1];
 
 static struct stubbs_activation_list *stubbs_activations;
 
-/* (the material types whose breakable surfaces have broken, kept with the
-game state beside the list: "the breakable surfaces broken", below) */
-static char const *const stubbs_material_type_names[] =
+/* (Stubbs's material types, for "the breakable surfaces broken", below) */
+static char const *const stubbs_material_type_names[NUMBER_OF_STUBBS_MATERIAL_TYPES] =
 {
 	"dirt", "sand", "stone", "concrete", "brick", "tile", "plaster", "metal (hollow)", "metal (thin)",
 	"metal (thick)", "glass", "plastic", "rubber", "vinyl", "cloth", "carpet", "wood", "leaves", "corn",
@@ -1063,27 +1075,6 @@ static char const *const stubbs_material_type_names[] =
 	"pee battle",
 };
 
-enum
-{
-	NUMBER_OF_STUBBS_MATERIAL_TYPES = sizeof(stubbs_material_type_names) / sizeof(stubbs_material_type_names[0]),
-};
-
-struct stubbs_broken_materials
-{
-	unsigned long types[(NUMBER_OF_STUBBS_MATERIAL_TYPES + 31) / 32];
-};
-
-static struct stubbs_broken_materials *stubbs_broken_materials;
-
-/* (whether the scripts have co-op respawns off, kept with the game state
-too: "co-op respawns the scripts ask for", below) */
-struct stubbs_coop_respawn
-{
-	boolean disabled;
-	byte pad[3];
-};
-
-static struct stubbs_coop_respawn *stubbs_coop_respawn;
 
 
 static boolean stubbs_function_activation(
@@ -1218,23 +1209,18 @@ void stubbs_functions_activation_initialize(
 	/* (and what the scripts say an object cannot do) */
 	stubbs_object_flags = game_state_malloc("stubbs object flags", "list", sizeof(*stubbs_object_flags));
 	csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
-	/* (and the material types whose breakable surfaces have broken) */
-	stubbs_broken_materials = game_state_malloc("stubbs broken materials", "mask", sizeof(*stubbs_broken_materials));
-	csmemset(stubbs_broken_materials, 0, sizeof(*stubbs_broken_materials));
-	/* (and whether the scripts have co-op respawns off) */
-	stubbs_coop_respawn = game_state_malloc("stubbs coop respawn", "switch", sizeof(*stubbs_coop_respawn));
-	csmemset(stubbs_coop_respawn, 0, sizeof(*stubbs_coop_respawn));
 }
 
 void stubbs_functions_activation_initialize_for_new_map(
 	void)
 {
 	if (stubbs_activations)
+	{
 		stubbs_activations->count = 0;
+		stubbs_activations->respawn_disabled = FALSE;
+	}
 	if (stubbs_object_flags)
 		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
-	if (stubbs_coop_respawn)
-		stubbs_coop_respawn->disabled = FALSE;
 	stubbs_object_flags_full_logged = FALSE;
 }
 
@@ -1247,6 +1233,10 @@ void stubbs_functions_activation_pvs(
 
 	if (!stubbs_activations || !scenario || !structure_bsp)
 		return;
+	/* (a game saved when the list held 32: its last entry is the broken
+	material types now) */
+	if (stubbs_activations->count > MAXIMUM_STUBBS_ACTIVATIONS)
+		stubbs_activations->count = MAXIMUM_STUBBS_ACTIVATIONS;
 	while (index < stubbs_activations->count)
 	{
 		short cluster_index = NONE;
@@ -1296,22 +1286,24 @@ forgets them all), a surface that breaks sets its material type's bit in a
 mask kept with the game state, so a saved game and a revert bring it back,
 and the question is true once any type whose name holds the text has its
 bit. The names are Stubbs's own material types, in its tags' order (its
-globals tag's materials block: Halo's list is another). The mask is
-allocated only in Stubbs mode, so Halo's game state is laid out as before. */
+globals tag's materials block: Halo's list is another). The mask lies in
+the activation list's allocation, which only Stubbs mode makes and which is
+as large as it was: Halo's game state is laid out as before, and a Stubbs
+game saved before this is still taken. */
 
 #ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
 void stubbs_functions_breakable_surface_broken(
 	long material_type)
 {
-	if (stubbs_broken_materials && material_type >= 0 && material_type < NUMBER_OF_STUBBS_MATERIAL_TYPES)
-		stubbs_broken_materials->types[material_type >> 5] |= 1ul << (material_type & 31);
+	if (stubbs_activations && material_type >= 0 && material_type < NUMBER_OF_STUBBS_MATERIAL_TYPES)
+		stubbs_activations->broken_materials[material_type >> 5] |= 1ul << (material_type & 31);
 }
 
 void stubbs_functions_breakable_surfaces_reset(
 	void)
 {
-	if (stubbs_broken_materials)
-		csmemset(stubbs_broken_materials, 0, sizeof(*stubbs_broken_materials));
+	if (stubbs_activations)
+		csmemset(stubbs_activations->broken_materials, 0, sizeof(stubbs_activations->broken_materials));
 }
 #endif
 
@@ -1320,12 +1312,12 @@ static boolean stubbs_breakable_surfaces_broken(
 {
 	long type;
 
-	if (!stubbs_broken_materials || !material)
+	if (!stubbs_activations || !material)
 		return FALSE;
 	for (type = 0; type < NUMBER_OF_STUBBS_MATERIAL_TYPES; type++)
 	{
 		if (strstr(stubbs_material_type_names[type], material) &&
-			(stubbs_broken_materials->types[type >> 5] & (1ul << (type & 31))))
+			(stubbs_activations->broken_materials[type >> 5] & (1ul << (type & 31))))
 		{
 			return TRUE;
 		}
@@ -1344,14 +1336,15 @@ are off, an unforced respawn fails with a reason of its own (5, which the
 HUD has no words for); a forced one runs Halo's respawn with its "the last
 one failed" flag set for the call, which is what skips Halo's checks for
 enemies and danger, when someone is dead and not everyone is. The switch is
-kept with the game state, so a saved game and a revert bring it back, in an
-allocation only Stubbs mode makes. */
+kept with the game state, so a saved game and a revert bring it back, in
+what was padding of the activation list (an allocation only Stubbs mode
+makes, laid out as before). */
 
 #ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
 boolean stubbs_functions_respawn_disabled(
 	void)
 {
-	return stubbs_coop_respawn && stubbs_coop_respawn->disabled;
+	return stubbs_activations && stubbs_activations->respawn_disabled;
 }
 #endif
 
@@ -1368,8 +1361,8 @@ static boolean stubbs_function_respawn(
 
 		if (!arguments)
 			return TRUE;
-		if (stubbs_coop_respawn)
-			stubbs_coop_respawn->disabled = !(boolean)arguments[0];
+		if (stubbs_activations)
+			stubbs_activations->respawn_disabled = !(boolean)arguments[0];
 		hs_return(thread_index, 0);
 		return TRUE;
 	}
