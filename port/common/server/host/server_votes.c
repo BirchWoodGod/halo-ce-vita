@@ -42,8 +42,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <string.h>
 
-/* (cseries_windows.c's: the game's clock, in milliseconds) */
+/* (cseries_windows.c's: the game's clock, in milliseconds; the platform
+layer's log) */
 unsigned long system_milliseconds(void);
+void platform_log(const char *format, ...);
+/* (network_server_manager_internal.h's) */
+struct network_game *network_game_server_get_game(struct network_game_server *server);
 
 /* ---------- constants */
 

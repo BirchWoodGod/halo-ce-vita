@@ -429,6 +429,34 @@ player's name and why; no address. `sv_set betrayal_kick 3`,
 `sv_set team_damage_kick 20` and `sv_set afk_kick_minutes 5` (or the
 panel's Settings) change them at once.
 
+### Chat votes
+
+Players can vote to kick a player, shuffle the teams or end the game, each
+kind off unless the server turns it on (Halo's own games had none):
+
+- `!kick <player>` (`vote_kick`), `!shuffle` (`vote_shuffle`, team games
+  only) and `!endgame` (`vote_end_game`) start a vote. The player who
+  starts it votes yes; everyone else says `!yes` or `!no`. Everyone sees
+  the vote start, a reminder 10 seconds before the end, and how it ended.
+- It passes once `vote_percent` of the players said yes (60 unless set,
+  rounded up), and fails when `vote_seconds` are up (30) or it can no
+  longer pass. The player a kick is about can't vote and isn't counted.
+- A vote needs `vote_minimum_players` Chupathingy players (3), one vote
+  runs at a time, and a player waits `vote_cooldown` seconds (60) before
+  starting another.
+- Only Chupathingy players start a vote or vote. Players on other builds
+  (OpenCE's, Custom Edition's) can be voted out, but their chat can't be
+  told from someone else's, so they don't vote.
+- A kick that passes runs as `sv_kick <player> "Voted out"`, or as
+  `sv_ban <player> <minutes>m "Voted out"` while `vote_kick_ban_minutes`
+  is above 0 (5 unless set), so the player can't walk straight back in. An
+  end game runs `sv_end_game`; a shuffle evens the teams out at random and
+  tells each player their team. Each start and each pass is in the log and
+  the audit file, by "vote".
+- An OP's `!kick` is still their own command: it kicks at once.
+
+`sv_set vote_kick true` (or the panel's Settings) turns a kind on at once.
+
 ### Reserved names
 
 A player can't take a name that passes for the server's own. It is on by
