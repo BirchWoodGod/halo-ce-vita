@@ -1149,7 +1149,8 @@ static void text_draw(boolean title, float size, float x, float y, int align, un
 		r.x1 = (short)(align == UI_ALIGN_LEFT ? x + 640.0f : align == UI_ALIGN_CENTER ? x + 320.0f : x);
 		r.y0 = (short)y;
 		r.y1 = (short)(y + size + 12.0f);
-		draw_string_set_draw_mode(font, NONE, (short)align, 0, &color);
+		/* (this engine's justification: 0 left, 1 right, 2 centre) */
+		draw_string_set_draw_mode(font, NONE, (short)(align == UI_ALIGN_LEFT ? 0 : align == UI_ALIGN_CENTER ? 2 : 1), 0, &color);
 		rasterizer_draw_unicode_string(&r, NULL, NULL, 0, wide);
 	}
 }
@@ -1227,7 +1228,8 @@ static void wrapped_draw_in(float x, float y, long columns, long lines, float si
 				take--;
 		}
 		snprintf(line, sizeof(line), "%.*s", (int)take, text + at);
-		text_draw(FALSE, size, x, y + (size + 4.0f) * (float)n, UI_ALIGN_LEFT, rgba, line);
+		/* (the interface font is one size, taller than the overlay's small text) */
+		text_draw(FALSE, size, x, y + (basic_overlay ? size + 4.0f : 18.0f) * (float)n, UI_ALIGN_LEFT, rgba, line);
 		at += take;
 		while (text[at] == ' ')
 			at++;
@@ -1515,7 +1517,7 @@ int h3_menu_basic_draw(void const *bounds)
 #if BASIC_GAME_PICKER
 			row_draw(x, y + 22.0f * rows, 260.0f, main_row(focus) == _basic_main_campaign, FALSE, "CAMPAIGN", NULL);
 			if (main_row(focus) == _basic_main_campaign)
-				wrapped_draw(x + 8.0f, y + 22.0f * rows + 60.0f, 64, 3, campaign_refused());
+				wrapped_draw(x + 8.0f, y + 22.0f * rows + 64.0f, 58, 3, campaign_refused());
 			rows += 1.0f;
 #endif
 			if (basic_look)
@@ -1618,7 +1620,10 @@ int h3_menu_basic_draw(void const *bounds)
 	/* (a long one - a console's reason - on two lines, the first where the one line is) */
 	if (basic.note[0] && system_milliseconds() - basic.note_at < (strlen(basic.note) > 72 ? 9000UL : 5000UL))
 	{
-		if (strlen(basic.note) > 72)
+		/* (the interface font is wider than the overlay's small text: three shorter lines) */
+		if (strlen(basic.note) > 72 && !basic_overlay)
+			wrapped_draw_in(x + 8.0f, 356.0f, 58, 3, 11.0f, 0xFFD27FFFu, basic.note);
+		else if (strlen(basic.note) > 72)
 			wrapped_draw_in(x + 8.0f, 376.0f, 72, 2, 11.0f, 0xFFD27FFFu, basic.note);
 		else
 			text_draw(FALSE, 11.0f, x + 8.0f, 388.0f, UI_ALIGN_LEFT, 0xFFD27FFFu, basic.note);

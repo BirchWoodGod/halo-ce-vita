@@ -1118,7 +1118,15 @@ static void h2_menu_hide_unavailable(struct h2_menu_file *f)
 
 		for (k = 0, kept = 0; k < screen->item_count; k++)
 		{
-			if (strcmp(screen->item_ids[k], "appearance_settings") && h2_menu_item_unavailable(screens[s], screen->item_ids[k]))
+			boolean stays = !strcmp(screen->item_ids[k], "appearance_settings");
+
+#ifdef HALO_CONSOLE_GAME_PICKER
+			/* (a console that picks the game on its port's screen keeps CAMPAIGN, greyed while no campaign level
+			sent to it can be started: A says the port's words) */
+			if (screens[s] == H2_MENU_SCREEN_MAIN && !strcmp(screen->item_ids[k], "campaign"))
+				stays = TRUE;
+#endif
+			if (!stays && h2_menu_item_unavailable(screens[s], screen->item_ids[k]))
 			{
 				hidden++;
 				continue;
@@ -1164,6 +1172,17 @@ static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 		screen->item_count++;
 		quit++;
 	}
+#ifdef HALO_CONSOLE_GAME_PICKER
+	/* (the Xbox's files have no QUIT: on a console that picks the game on its port's screen, the row that goes
+	back to it - h2_menu_choose's "quit") */
+	if (quit >= screen->item_count && screen->item_count < H2_MENU_MAXIMUM_ITEMS)
+	{
+		snprintf(screen->items[screen->item_count], H2_MENU_WORDS, "%s", h2_menu_words(N_("OTHER GAMES")));
+		snprintf(screen->item_ids[screen->item_count], sizeof(screen->item_ids[0]), "%s", "quit");
+		screen->descriptions[screen->item_count][0] = 0;
+		screen->item_count++;
+	}
+#endif
 	/* (every row shown: the list's room grows down by the two) */
 	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
 		screen->list_visible = (short)screen->item_count;
