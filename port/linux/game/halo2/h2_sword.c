@@ -584,8 +584,21 @@ long h2_sword_strike_damage(long unit_index, long damage_effect_index, long *hit
 	if (sword_logging())
 		platform_log("h2 melee %ld: a blow%s, %s", (long)game_time_get(), hit ? " that met something" : "",
 			damage_effect_index != NONE ? tag_get_name(damage_effect_index) : "no damage");
-	if (!sword_switch_on() || network_game_distributed_client() || (weapon_index = sword_in_hand(unit_index)) == NONE)
+	if (!sword_switch_on() || network_game_distributed_client())
 		return damage_effect_index;
+	if ((weapon_index = sword_in_hand(unit_index)) == NONE)
+	{
+		/* (any other weapon's blow on a Halo 3 level lands on the one its strike went at: h2_spec_play.c) */
+		if (*hit_object_index == NONE && h3_level_direct_loaded())
+		{
+			long h3_spec_melee_blow_target(long unit_index);
+
+			*hit_object_index = h3_spec_melee_blow_target(unit_index);
+			if (sword_logging() && *hit_object_index != NONE)
+				platform_log("h2 melee %ld: the blow lands on the strike's target %08lx", (long)game_time_get(), (unsigned long)*hit_object_index);
+		}
+		return damage_effect_index;
+	}
 	weapon = weapon_get(weapon_index);
 	definition = weapon_definition_get(weapon->definition_index);
 	slot = sword_slot(unit_index);
