@@ -29,6 +29,7 @@ port/vita/build.py), never the released Halo CE Vita's folder:
 #include <psp2/appmgr.h>
 #include <psp2/power.h>
 
+#include <malloc.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdarg.h>
@@ -345,6 +346,25 @@ void vita_host_memory_low_sample(void)
 			!__atomic_compare_exchange_n(&memory_low[index], &seen, values[index], 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
 			;
 	}
+}
+
+/* (debug, HALO_HEAP_LEDGER: the game's h2_heap_ledger) the free memory of
+each kind and the C heap at a moment the game names */
+void vita_host_memory_ledger(const char *what)
+{
+	void platform_contiguous_report(unsigned long *in_use_kb, unsigned long *most_kb, unsigned long *lowest_any);
+	SceKernelFreeMemorySizeInfo info;
+	struct mallinfo heap = mallinfo();
+	unsigned long in_use, most, lowest;
+	char line[320];
+
+	free_memory(&info);
+	platform_contiguous_report(&in_use, &most, &lowest);
+	snprintf(line, sizeof(line), "heap ledger (%s): free user %d KB, cdram %d KB, phycont %d KB; the C heap %d KB in use, "
+		"%d KB freed inside its %d KB; the window's contiguous memory %lu KB in use", what, info.size_user / 1024,
+		info.size_cdram / 1024, info.size_phycont / 1024, (int)(heap.uordblks / 1024), (int)(heap.fordblks / 1024),
+		(int)(heap.arena / 1024), in_use);
+	vita_host_log(line);
 }
 
 static void memory_low_thread(void *unused)
@@ -1222,6 +1242,13 @@ static void heartbeat_thread(void *unused)
 			event_line(message);
 		vita_host_log(message);
 		vita_file_times_report();
+#ifdef HALO_HALO2
+		{
+			void h2_heap_ledger_detail(char const *what, int detail);
+
+			h2_heap_ledger_detail("heartbeat", 1);
+		}
+#endif
 		if (memory_low_on)
 		{
 			char line[160];
