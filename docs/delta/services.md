@@ -217,6 +217,22 @@ back to `en`). The manifest:
 - **Falling back.** A file missing or not matching, or no verified
   manifest at all: the copy uses the last verified files it has, else its
   built-in defaults. Nothing it can't verify is ever used.
+- **The test channel.** Testers get a title's next set before everyone:
+  a copy with `network.game_files_test` on asks first for
+
+      GET /v2/files/<title>/<language>/manifest?channel=test
+      GET /v2/files/<title>/<language>/manifest.sig?channel=test
+      GET /v2/files/<title>/<language>/<name>?channel=test
+
+  with its device token (`Authorization: Delta`). A node answers them
+  only for a device whose profile has the testers' grant: 401 or 403 for
+  any other, 404 when there is no test set; then the copy takes the main
+  set, as everyone does. A test set is signed like any other and its
+  manifest says `"channel": "test"` (in the signed bytes; a main set says
+  no channel), so neither is ever taken for the other. Its serials are its
+  own: each channel's set is measured against that channel's last, so a
+  copy going back to the main set is never a rollback. A copy keeps each
+  channel's set in its own cache.
 - The per-player and per-machine standing files are not in the manifest:
   they need the player's sign-in and come with the bans service.
 
