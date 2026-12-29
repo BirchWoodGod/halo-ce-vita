@@ -86,9 +86,9 @@ boolean server_ce_kick(long machine_index, long controller_index, unsigned long 
 looked at as a player's machine) */
 int combat_forge_machine_is_cheater(long machine_index);
 void combat_forge_frame(void);
+#endif
 /* (game_events.c: a flag in the game's events) */
 void game_events_flag(long player_index, char const *kind, char const *detail, short severity);
-#endif
 
 /* ---------- constants */
 
