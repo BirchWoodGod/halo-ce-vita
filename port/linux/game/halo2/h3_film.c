@@ -319,6 +319,8 @@ static struct
 	/* the film tick a seek goes to (NONE none), and whether the game is restarted first (a seek back) */
 	long seek_target;
 	boolean restart_pending;
+	/* (a mission's film: its level asked for and not loaded yet - the film begins at its first tick, not the level's in) */
+	boolean level_pending;
 	/* (a clip's game newly loaded: simulated to the clip's start from its first tick) */
 	boolean clip_start_pending;
 	long restarts;
@@ -1403,6 +1405,7 @@ void h3_film_game_load(unsigned long *random_seed)
 	{
 		void network_game_set_random_seed(long random_seed);
 
+		h3_film.level_pending = FALSE;
 		*random_seed = h3_film.setup.options_seed;
 		network_game_set_random_seed((long)h3_film.setup.network_seed);
 		host_rules_set_air_turn_aim(h3_film.setup.rules & 1 ? TRUE : FALSE);
@@ -1422,7 +1425,7 @@ boolean h3_film_dequeued(boolean dequeued)
 	{
 		long type;
 
-		if (h3_film.ended || !h3_film_game_on())
+		if (h3_film.ended || h3_film.level_pending || !h3_film_game_on())
 			return dequeued;
 		tick = game_time_get();
 		if (!h3_film.started)
@@ -2009,6 +2012,7 @@ boolean h3_film_theater_play(struct h3_film_entry const *entry)
 			h3_film_theater_entry = *entry;
 		main_set_difficulty((short)h3_film.campaign.difficulty);
 		h3_coop_solo_start();
+		h3_film.level_pending = TRUE;
 		main_set_map_name(level);
 		h3_film.hosted_at = system_milliseconds();
 		platform_log("film: the Theater plays %s (%s, a mission's film, %ld ticks)", entry->file, level, h3_film.length);
