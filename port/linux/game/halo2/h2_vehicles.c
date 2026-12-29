@@ -5432,6 +5432,17 @@ H2_ALIGN static void h2v_graph_write_from(struct region *r, unsigned long instan
 	short steering = h2v_graph_find(v->graph, ":vehicle:steering");
 	short velocity = h2v_graph_find(v->graph, ":vehicle:velocity");
 
+	/* (port, Halo 3 mode) a Halo 3 turret aims with "any:any:aim_still_up"
+	(the machine gun turret's 3 by 3 frames): its blend screen's bounds go on
+	the weapon classes too. Left the stand-in's, the screen asked for more
+	frames than the animation has, and aiming_screen_apply plays none: the gun
+	stood still whatever its gunner's look. Halo 3 aims the overlay by the
+	animation's own screen (c_aiming_channel::setup_channel,
+	mixing_board_get_blend_screen_bounds) at the unit's aiming vector
+	(unit_animation_update_mixing_board). HALO_H3_TURRET_AIM_SCREEN=0: as
+	before */
+	if (aim == NONE && h2v_kinds[v->kind].h3 && !(getenv("HALO_H3_TURRET_AIM_SCREEN") && !atoi(getenv("HALO_H3_TURRET_AIM_SCREEN"))))
+		aim = h2v_graph_find(v->graph, ":any:any:aim_still_up");
 	if (!base_root)
 		return;
 	root = h2w_tag_copy(r, base_root, sizeof(struct animation_graph), 'antr');
@@ -5528,8 +5539,27 @@ H2_ALIGN static void h2v_graph_write_from(struct region *r, unsigned long instan
 
 			h2v_graph_remap_indices(r, wc + offsetof(struct animation_graph_weapon_class, animations), map, old_count);
 			/* (its aiming: Halo 2's aim screen's bounds) */
+			if (getenv("HALO_H2_DEBUG"))
+			{
+				struct animation_aiming_screen_bounds const *b = (struct animation_aiming_screen_bounds const *)region_at(r,
+					wc + offsetof(struct animation_graph_weapon_class, aiming_screen_bounds));
+
+				platform_log("h2 vehicles: %s: class %ld aim bounds yaw %.3f x%d / %.3f x%d, pitch %.3f x%d / %.3f x%d%s", v->name, c,
+					b->negative_yaw_delta, (int)b->negative_yaw_frame_count, b->positive_yaw_delta, (int)b->positive_yaw_frame_count,
+					b->negative_pitch_delta, (int)b->negative_pitch_frame_count, b->positive_pitch_delta, (int)b->positive_pitch_frame_count,
+					aim != NONE && v->has_screen[aim] ? " (the stand-in's, replaced)" : "");
+			}
 			if (aim != NONE && v->has_screen[aim])
 				memcpy(region_at(r, wc + offsetof(struct animation_graph_weapon_class, aiming_screen_bounds)), v->screens[aim], 0x18);
+			if (getenv("HALO_H2_DEBUG") && aim != NONE && v->has_screen[aim])
+			{
+				struct animation_aiming_screen_bounds const *b = (struct animation_aiming_screen_bounds const *)v->screens[aim];
+
+				platform_log("h2 vehicles: %s: class %ld aim bounds now yaw %.3f x%d / %.3f x%d, pitch %.3f x%d / %.3f x%d (%d frames)", v->name, c,
+					b->negative_yaw_delta, (int)b->negative_yaw_frame_count, b->positive_yaw_delta, (int)b->positive_yaw_frame_count,
+					b->negative_pitch_delta, (int)b->negative_pitch_frame_count, b->positive_pitch_delta, (int)b->positive_pitch_frame_count,
+					(int)v->graph->animations[aim].frame_count);
+			}
 			type_count = (long)read32(region_at(r, wc + offsetof(struct animation_graph_weapon_class, weapon_types)));
 			types = read32(region_at(r, wc + offsetof(struct animation_graph_weapon_class, weapon_types) + 4));
 			for (t = 0; t < type_count && types; t++)
