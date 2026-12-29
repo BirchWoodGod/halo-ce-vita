@@ -80,7 +80,7 @@ runs:
           tools/test_first_frames_grace.py tools/test_browser_fetch_pace.py tools/test_determinism_real_devices.py \
           tools/test_file_replace.py tools/test_audio_device_watch.py tools/test_blam_gametypes.py \
           tools/test_quick_line_everyone.py tools/test_ce_weapon_sets.py tools/test_split_screen_guest_names.py \
-          tools/test_chat_quake_colors.py
+          tools/test_chat_quake_colors.py tools/test_vita_wizard.py tools/test_made_delta.py tools/test_vita_maps_maker.py
     # (the settings' table and config.toml handling, for every kind of
     # build; a script, not a pytest module: tools/test_port_config.py)
     - shell: bash
