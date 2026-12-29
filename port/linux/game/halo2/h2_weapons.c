@@ -8158,6 +8158,22 @@ struct h2_weapon_fields const *h2_weapon_fields_get(long definition_index)
 	return NULL;
 }
 
+/* (h2_burst.c) a made weapon's heat lost a second while it is overheated, 0: none of its own. For a Halo 3 level's
+weapons, whose other fields in the table are not read (h2_weapon_fields_get is a Halo 2 level's) */
+real h2_weapon_overheated_heat_loss(long definition_index)
+{
+	struct h2_weapon_fields const *fields = h2w_loaded_count != NONE ? h2w_loaded_fields : h2w_fields;
+	long count = h2w_loaded_count != NONE ? h2w_loaded_count : h2w_fields_count;
+	long i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (fields[i].definition_index == definition_index)
+			return fields[i].overheated_heat_loss;
+	}
+	return 0.0f;
+}
+
 /* (cache_files.c, as a map's tags load) the loaded level's weapons' fields
 read from its MCC map, as h2_weapons_write writes a level's: each made
 weapon (h2\\weapons\\<name>, with triggers) its Halo 2 weapon's. Nothing for
