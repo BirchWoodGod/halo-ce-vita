@@ -496,7 +496,7 @@ CONVERTED = {
     "input.rear_touch_guard": '"strong"', "input.touch_top_left": '"black"', "input.touch_rear_left": '"lt"',
     "input.gyro_aim": '"zoom"', "input.gyro_sensitivity_horizontal": "2.00", "input.gyro_invert_vertical": "true",
     "chat.enabled": "false", "chat.filter": '"show"', "network.host_public": "false", "network.coop_public": "true",
-    "network.block_mouse_aim_assist": "true",
+    "network.block_mouse_aim_assist": "true", "vita_buttons_halo.melee": '"r"', "input.crouch_toggle": "false",
 }
 WARTHOG_CONFIG = """# Chupathingy settings
 config_version = 2
@@ -549,9 +549,9 @@ def test_settings_table_names_warthog_settings():
     """every setting the conversion writes is one Warthog's settings declare"""
     declared = PORT_CONFIG.read_text()
     source = (SETUP / "save_settings.c").read_text()
-    table = source[source.index("} settings[] ="):source.index("/* the buttons' rows")]
-    rows = [line.split('"') for line in table.splitlines() if line.strip().startswith('{ "HALO_')]
-    assert len(rows) == 20
+    table = source[source.index("} settings[] ="):source.index("/* rows that are no setting")]
+    rows = [line.split('"') for line in table.splitlines() if line.strip().startswith(('{ "HALO_', '{ "XV_'))]
+    assert len(rows) == 35
     for row in rows:
         assert f'"{row[5]}.{row[7]}"' in declared, f"{row[5]}.{row[7]}"
 
@@ -565,7 +565,7 @@ def test_settings_converted(program, tmp_path):
     run = Run(program, "copy", data, sources_of(tmp_path))
     # (two the player set in Warthog already: music_volume is at the old default anyway, touch_rear_left is kept)
     assert run.number("settings_converted") == len(CONVERTED) - 1 and run.number("settings_kept") == 1
-    assert run.number("buttons_left") == 2 and run.number("settings_left") == 2
+    assert run.number("buttons_left") == 0 and run.number("settings_left") == 2
     wanted = dict(CONVERTED, **{"input.touch_rear_left": '"rt"', "audio.music_volume": "0.3", "input.touch_controls": '"on"'})
     text = (data / "config.toml").read_text()
     assert live_settings(text) == wanted

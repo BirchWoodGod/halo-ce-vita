@@ -21,9 +21,10 @@ a Warthog setting. And of those only:
 - a setting the player has not chosen in Warthog already: a live line in
   config.toml is never rewritten.
 
-The buttons the player moved (HALO_XBOX_*, HALO_CROUCH_TOGGLE) have no
-setting in Warthog's file: they are counted, for the screen to say. So are
-the rows with no match.
+The buttons the player moved (HALO_XBOX_*) go to Halo's buttons
+([vita_buttons_halo], port/vita/host/vita_controls.c), the crouch and the
+sticks' rows to [input]'s. The rows with no match are counted, for the
+screen to say.
 
 The result is a whole new config.toml in the copy's staging folder, which
 the copy's last step puts in place of Warthog's (kept beside it). With no
@@ -59,6 +60,7 @@ enum
 };
 
 #define TOUCH_WORDS "off a b x y black white lt rt ls rs back"
+#define BUTTON_WORDS "cross circle square triangle l r up down left right select none"
 
 static const struct setting
 {
@@ -92,15 +94,22 @@ static const struct setting
 	{ "HALO_NET_HOST_PUBLIC", "true", "network", "host_public", KIND_BOOLEAN, 0, 0, NULL },
 	{ "HALO_NET_COOP_PUBLIC", "false", "network", "coop_public", KIND_BOOLEAN, 0, 0, NULL },
 	{ "HALO_NET_BLOCK_MOUSE_AIM_ASSIST", "false", "network", "block_mouse_aim_assist", KIND_BOOLEAN, 0, 0, NULL },
-};
-
-/* the buttons' rows and what each has untouched */
-static const char *const buttons[][2] =
-{
-	{ "HALO_XBOX_A", "cross" }, { "HALO_XBOX_B", "circle" }, { "HALO_XBOX_X", "square" }, { "HALO_XBOX_Y", "triangle" },
-	{ "HALO_XBOX_BLACK", "left" }, { "HALO_XBOX_WHITE", "right" }, { "HALO_XBOX_LEFT_TRIGGER", "l" },
-	{ "HALO_XBOX_RIGHT_TRIGGER", "r" }, { "HALO_XBOX_LEFT_STICK", "down" }, { "HALO_XBOX_RIGHT_STICK", "up" },
-	{ "HALO_XBOX_BACK", "select" }, { "HALO_CROUCH_TOGGLE", "1" },
+	/* (the Button layout page's rows: the Vita button of each Xbox button, by what it does in Halo) */
+	{ "HALO_XBOX_A", "cross", "vita_buttons_halo", "jump", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_B", "circle", "vita_buttons_halo", "melee", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_X", "square", "vita_buttons_halo", "action", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_Y", "triangle", "vita_buttons_halo", "switch_weapon", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_BLACK", "left", "vita_buttons_halo", "switch_grenade", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_WHITE", "right", "vita_buttons_halo", "flashlight", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_LEFT_TRIGGER", "l", "vita_buttons_halo", "grenade", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_RIGHT_TRIGGER", "r", "vita_buttons_halo", "fire", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_LEFT_STICK", "down", "vita_buttons_halo", "crouch", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_RIGHT_STICK", "up", "vita_buttons_halo", "zoom", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_XBOX_BACK", "select", "vita_buttons_halo", "scoreboard", KIND_WORD, 0, 0, BUTTON_WORDS },
+	{ "HALO_CROUCH_TOGGLE", "1", "input", "crouch_toggle", KIND_BOOLEAN, 0, 0, NULL },
+	{ "XV_LOOK_SENS", "100", "input", "look_sensitivity", KIND_INTEGER, 50, 200, NULL },
+	{ "XV_INVERT_Y", "0", "input", "invert_look", KIND_BOOLEAN, 0, 0, NULL },
+	{ "XV_DEADZONE", "0", "input", "stick_dead_zone", KIND_WORD, 0, 0, "5 10 15" },
 };
 
 /* rows that are no setting of the player's to carry: the file's own two
@@ -381,14 +390,6 @@ int save_import_settings_stage(struct save_import *import, const struct save_imp
 		snprintf(name, sizeof(name), "%s.%s", setting->section, setting->key);
 		settings_log(system, "saves: old setting %s -> %s = %s", setting->old_name, name, value);
 	}
-	for (index = 0; index < sizeof(buttons) / sizeof(*buttons); index++)
-	{
-		if (old_value(old_text, buttons[index][0], old, sizeof(old)) && strcmp(old, buttons[index][1]))
-		{
-			import->buttons_left++;
-			settings_log(system, "saves: the old button choice %s=%s is not carried over%s", buttons[index][0], old, "");
-		}
-	}
 	/* (the rows with no setting to go to, for the log's count) */
 	for (line = old_text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
 	{
@@ -397,8 +398,6 @@ int save_import_settings_stage(struct save_import *import, const struct save_imp
 
 		for (index = 0; !known && index < sizeof(settings) / sizeof(*settings); index++)
 			known = strlen(settings[index].old_name) == length && !strncmp(line, settings[index].old_name, length);
-		for (index = 0; !known && index < sizeof(buttons) / sizeof(*buttons); index++)
-			known = strlen(buttons[index][0]) == length && !strncmp(line, buttons[index][0], length);
 		for (index = 0; !known && index < sizeof(not_settings) / sizeof(*not_settings); index++)
 			known = strlen(not_settings[index]) == length && !strncmp(line, not_settings[index], length);
 		import->settings_left += !known;
