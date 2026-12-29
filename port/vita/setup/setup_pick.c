@@ -45,6 +45,10 @@ struct pick_screen
 #ifndef VITA_CAMPAIGN_OFF
 #define VITA_CAMPAIGN_OFF 0
 #endif
+/* (build.py --vita-modes-setup soon: Halo 2 and Halo 3 listed, not started, until the PC's setup page is out) */
+#ifndef VITA_MODES_SETUP_SOON
+#define VITA_MODES_SETUP_SOON 0
+#endif
 
 static const char *const game_names[SETUP_PICK_GAMES] = { WORDS_GAME_HALO, WORDS_GAME_HALO2, WORDS_GAME_HALO3 };
 
@@ -52,6 +56,8 @@ int setup_pick_startable(const struct setup_pick *pick, const struct setup_games
 {
 	if (game == SETUP_PICK_HALO)
 		return games->halo_ready;
+	if (VITA_MODES_SETUP_SOON)
+		return 0;
 	return pick->in_app[game] && games->modes && games->ready[game == SETUP_PICK_HALO2 ? SETUP_GAMES_HALO2 :
 		SETUP_GAMES_HALO3] > 0;
 }
@@ -66,6 +72,11 @@ static unsigned int game_status(const struct pick_screen *screen, int game, char
 	{
 		snprintf(text, size, "%s", games->halo_ready ? WORDS_GAME_READY : WORDS_GAME_HALO_MISSING);
 		return games->halo_ready ? SETUP_COLOR_GOOD : SETUP_COLOR_BAD;
+	}
+	if (VITA_MODES_SETUP_SOON)
+	{
+		snprintf(text, size, "%s", WORDS_PICK_SETUP_SOON);
+		return SETUP_COLOR_TEXT_DIM;
 	}
 	if (!screen->pick->in_app[game] || !games->modes)
 	{
@@ -85,6 +96,11 @@ static void game_why(const struct pick_screen *screen, int game, char *what, siz
 	{
 		snprintf(what, what_size, "%s", WORDS_PICK_WHY_HALO_MISSING);
 		*todo = WORDS_PICK_DO_HALO_MISSING;
+	}
+	else if (VITA_MODES_SETUP_SOON)
+	{
+		snprintf(what, what_size, WORDS_PICK_WHY_SETUP_SOON, game_names[game]);
+		*todo = WORDS_PICK_DO_SETUP_SOON;
 	}
 	else if (!screen->pick->in_app[game] || !games->modes)
 	{

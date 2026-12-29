@@ -668,6 +668,10 @@ def add_arguments(parser: Any) -> None:
                         help="the label beside Halo 3 on CHOOSE A GAME (default none)")
     parser.add_argument("--vita-update-channel", choices=["stable", "beta", "nightly"],
                         help="the updater's channel until the player picks one (default stable)")
+    parser.add_argument("--vita-modes-setup", choices=["ready", "soon"], default="ready",
+                        help="soon: Halo 2 and Halo 3 listed on CHOOSE A GAME and YOUR GAMES as \"Needs "
+                             "Chupathingy's Vita setup, coming soon\", and not started, for a release out before the "
+                             "PC's setup page (VITA_MODES_SETUP_SOON; default ready)")
     parser.add_argument("--vita-version-suffix", metavar="TEXT", default="",
                         help="put after the game's version where the Vita shows it and in the update's list, "
                              "\"-beta.1\": 0.9.3-beta.1 (build N); the network's version is the game's own")
@@ -1215,7 +1219,8 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
     program_games = 1 if not halo2 else 3 if halo2_device else 5 if halo3_device else 7
     host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
                            (["-DVITA_FILE_TIMES", "-DVITA_TEST_RUNS"] if getattr(args, "vita_test_runs", False) else []) +
-                           preview + [
+                           preview + (["-DVITA_MODES_SETUP_SOON=1"] if getattr(args, "vita_modes_setup", "ready") == "soon"
+                                      else []) + [
         f"-DVITA_PROGRAM_GAMES={program_games}", f"-DVITA_MADE_LEVEL_VERSIONS={made_level_versions(game)}"] +
                            (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(args, "vita_halo2_device", False) or
                             getattr(args, "vita_halo3_device", False) else []) + [
@@ -1373,7 +1378,7 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         "build": int(getattr(args, "vita_build_number", 1)),
         "save_format": int(getattr(args, "vita_save_format", 1)),
         "app_version": app_version(),
-        "switches": preview_settings(args),
+        "switches": {**preview_settings(args), "vita_modes_setup": getattr(args, "vita_modes_setup", "ready")},
         "vpk": vpk.as_posix(),
         "files": {"eboot.bin": eboot.as_posix(), **{name: Path(os.path.relpath(path)).as_posix() for name, path in programs},
                   **{asset.name: asset.as_posix() for asset in asset_files

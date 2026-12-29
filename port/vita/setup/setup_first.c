@@ -68,6 +68,11 @@ unsigned int setup_games_title_status(const struct setup_games *games, int title
 	size_t length = 0;
 
 	text[0] = 0;
+#if defined(VITA_MODES_SETUP_SOON) && VITA_MODES_SETUP_SOON
+	/* (a build whose Halo 2 and Halo 3 wait for the PC's setup page: build.py --vita-modes-setup soon) */
+	snprintf(text, size, "%s", WORDS_PICK_SETUP_SOON);
+	return SETUP_COLOR_TEXT_DIM;
+#endif
 	if (!games->modes)
 	{
 		snprintf(text, size, "%s", WORDS_GAME_NOT_IN_VERSION);

@@ -2415,7 +2415,7 @@ static const struct config_setting config_settings[] =
 		"tested on a Vita; may have bugs) or \"nightly\" (every build that passes\n"
 		"the automatic checks). Beta also takes stable versions, nightly takes\n"
 		"any. Going back waits for the next version newer than the one you have." },
-	{ "update.repository", _config_string, "\"ChupathingyCE/halo-ce-vita\"", "HALO_UPDATE_REPOSITORY",
+	{ "update.repository", _config_string, "\"ChupathingyCE/warthog-vita\"", "HALO_UPDATE_REPOSITORY",
 		_environment_value, _platform_all,
 		"The GitHub repository whose releases are the updates, as owner/name." },
 	{ "update.api", _config_string, "\"https://api.github.com\"", "HALO_UPDATE_API", _environment_value,
