@@ -159,7 +159,8 @@ void h2_sun_shadows_begin(
 		return;
 	h2_sun_shadows_globals.on = FALSE;
 	if (!halo_sun_shadow_frame || !halo_custom_fragment_bgfx || !camera || camera->mirrored || main_get_window_count() > 1 || !h2_shadows_level() ||
-		halo3_mode_active() || h2_shadows_active() == _h2_shadows_off || !h2_sun_shadows_wanted() ||
+		halo3_mode_active() || h2_shadows_active() == _h2_shadows_off || h2_shadows_active() == _h2_shadows_stencil ||
+		!h2_sun_shadows_wanted() ||
 		!h2_shadows_level_sun(&toward) || toward.k < 0.05f)
 	{
 		return;

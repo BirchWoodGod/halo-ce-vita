@@ -713,6 +713,7 @@ source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
 source/render/render_objects.c a3e6b6c356c73e4a
 source/render/render_objects.c b266c9a5e4d5b9ae
+source/render/render_objects.c b30aa2467de6471f
 source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cc5b3200b9a5f54d
 source/render/render_objects.c cec9b5633363b81c
