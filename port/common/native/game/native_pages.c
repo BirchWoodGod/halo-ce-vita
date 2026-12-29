@@ -31,6 +31,10 @@ now - calloc's large blocks are given pages as they are written too) */
 #else
 #define NATIVE_PAGES_RESERVE 1
 #include <sys/mman.h>
+/* (glibc declares MAP_ANON only for _DEFAULT_SOURCE, which the modes' strict C leaves out: Linux's value) */
+#if defined(__linux__) && !defined(MAP_ANON)
+#define MAP_ANON 0x20
+#endif
 #endif
 
 /* (host memory: the C library's, never the Xbox address space's heap) */
