@@ -1894,13 +1894,15 @@ static boolean h3w_armor_listed(struct h3_cache *cache, char const *armor)
 H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const *general, char const *specific, float *out)
 {
 	static char const *const materials[2] = { "energy_shield_thin_hum_masterchief", "hard_metal_thin_hum_masterchief" };
+	char const *map;
 	long side;
 
 	/* (-1: none - the stand-in's modifiers stay) */
 	out[0] = out[1] = -1.0f;
 	if (getenv("HALO_H3_DAMAGE_TABLE") && !atoi(getenv("HALO_H3_DAMAGE_TABLE")))
 		return;
-	if (h3w_dt.cache != cache || strcmp(h3w_dt.map, h3_cache_name(cache) ? h3_cache_name(cache) : ""))
+	map = h3_cache_name(cache) ? h3_cache_name(cache) : "";
+	if (h3w_dt.cache != cache || strcmp(h3w_dt.map, map))
 	{
 		long matg = h3_cache_find_tag(cache, 'matg', NULL), count, i, k;
 		unsigned long tables, elements;
@@ -1908,7 +1910,7 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 
 		memset(&h3w_dt, 0, sizeof(h3w_dt));
 		h3w_dt.cache = cache;
-		snprintf(h3w_dt.map, sizeof(h3w_dt.map), "%s", h3_cache_name(cache) ? h3_cache_name(cache) : "");
+		snprintf(h3w_dt.map, sizeof(h3w_dt.map), "%s", map);
 		if (matg != NONE && h3_cache_tag_get(cache, matg, &t) && t.address &&
 			h3_cache_block(cache, t.address + 0x3EC, 0xC, &count, &tables) && count > 0 &&
 			h3_cache_block(cache, tables, 0x10, &h3w_dt.group_count, &h3w_dt.table) &&

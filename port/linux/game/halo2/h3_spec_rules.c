@@ -1072,19 +1072,14 @@ static void sr_falls(void)
 	static unsigned long done = ~0UL, epoch;
 	static long last_tick = -1;
 	long tick = (long)game_time_get();
-	boolean went_back = tick < last_tick;
+	boolean new_level = done != halo_map_generation;
 
-	last_tick = tick;
-	if (done == halo_map_generation && epoch == h3_spec_load_epoch())
-	{
-		if (went_back)
-			memset(&sr_landings, 0, sizeof(sr_landings));
-		return;
-	}
+	if (new_level || epoch != h3_spec_load_epoch() || tick < last_tick)
+		memset(&sr_landings, 0, sizeof(sr_landings));
 	done = halo_map_generation;
 	epoch = h3_spec_load_epoch();
-	memset(&sr_landings, 0, sizeof(sr_landings));
-	if (sr_fuse_log > 0 && !h3_spec_multiplayer())
+	last_tick = tick;
+	if (new_level && sr_fuse_log > 0 && !h3_spec_multiplayer())
 		platform_log("h3 spec: campaign falls: a player's landing hurts the shield from %.2f wu/s (115 x 0.4546 x (v - 8.648)), "
 			"death in the air past %.3f", SR_FALL_ZERO + SR_FALL_APPLIED / SR_FALL_SLOPE, SR_FALL_DEADLY);
 }
