@@ -347,6 +347,8 @@ static struct
 	/* a refused join's reason, shown over the screen until A or B reads it */
 	boolean dialog_on;
 	char dialog[400];
+	/* (the dialog's title: NULL for a refused join's, JOIN_FAILED_TITLE) */
+	char const *dialog_title;
 	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
 	boolean colors_read;
 	unsigned long colors[BASIC_COLORS];
@@ -907,6 +909,20 @@ static boolean option_change(short row, short delta)
 	return TRUE;
 }
 
+#define BASIC_NO_NETWORK_ONLINE "Hosting an online game needs a network connection."
+#define BASIC_NO_NETWORK_LOCAL "No network: a local game, for this machine's players and bots."
+#define BASIC_NETWORK_LOST "The network connection was lost."
+#define BASIC_NO_NETWORK_TITLE "No network"
+
+/* this front end's own dialog (not a refused join's): over the screen until A or B reads it */
+static void dialog_show(char const *title, char const *text)
+{
+	snprintf(basic.dialog, sizeof(basic.dialog), "%s", text);
+	basic.dialog_title = title;
+	basic.dialog_on = TRUE;
+	platform_log("h3 menu: basic: dialog (%s): %s", title, text);
+}
+
 static void note(char const *text)
 {
 	snprintf(basic.note, sizeof(basic.note), "%s", text);
@@ -1361,6 +1377,7 @@ static void basic_accept(void)
 {
 	short focus = basic.focus[basic.screen];
 	struct h3_net_game game;
+	boolean network;
 
 	switch (basic.screen)
 	{
@@ -1400,16 +1417,28 @@ static void basic_accept(void)
 				note("No Halo 3 multiplayer maps were found.");
 				break;
 			}
+			/* (no network but loopback: HOST ONLINE GAME needs one, said in the dialog; HOST GAME is a local lobby, as
+			Halo 3's custom games lobby is played offline, for this machine's players and bots. As a System Link lobby
+			its own client found the network down and the lobby ended at once, with nothing said) */
+			network = h3_net_network_available();
+			if (focus == _basic_main_host_online && !network)
+			{
+				dialog_show(BASIC_NO_NETWORK_TITLE, BASIC_NO_NETWORK_ONLINE);
+				platform_log("h3 menu: basic: HOST ONLINE GAME: no network");
+				break;
+			}
 			lobby_game(&game);
 			/* (HOST ONLINE GAME: hosted for the internet and announced on the game list) */
-			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game))
+			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : network ? H3_NET_SYSTEM_LINK : H3_NET_LOCAL, &game))
 			{
 				note("The game could not be hosted.");
 				break;
 			}
-			platform_log("h3 menu: basic: %s: %s on %s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
-				game.variant, game.map);
+			platform_log("h3 menu: basic: %s: %s on %s%s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
+				game.variant, game.map, network ? "" : " (no network: a local game)");
 			screen_open(_basic_screen_lobby);
+			if (!network)
+				note_stay(BASIC_NO_NETWORK_LOCAL);
 		}
 		else if (focus == _basic_main_direct)
 		{
@@ -1768,7 +1797,11 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	{
+		char const *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
+
+		step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
+	}
 	due = ((long)(system_milliseconds() - basic.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
@@ -2287,6 +2320,7 @@ void h3_menu_basic_update(void)
 	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
 	{
 		basic.dialog_on = TRUE;
+		basic.dialog_title = NULL;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
 	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
@@ -2370,7 +2404,12 @@ void h3_menu_basic_update(void)
 		}
 		else
 		{
-			note("The game is no longer available.");
+			/* (a hosted lobby ended as the network went down - Wi-Fi off: said as that) */
+			char const *line = h3_net_network_available() ? "The game is no longer available." : BASIC_NETWORK_LOST;
+
+			note_stay(line);
+			if (line == BASIC_NETWORK_LOST)
+				dialog_show(BASIC_NO_NETWORK_TITLE, line);
 			screen_open(_basic_screen_main);
 		}
 	}
@@ -2821,14 +2860,15 @@ int h3_menu_basic_draw(void const *bounds)
 	if (basic.dialog_on)
 	{
 		char const *at = basic.dialog;
-		float top = 180.0f;
+		/* (below the title, which is drawn taller than its 14 units: the first line was drawn under it) */
+		float top = 194.0f;
 		long lines = 0;
 
 		rect_draw(0.0f, 0.0f, 640.0f, 480.0f, 0x00000090u);
 		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
 		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
 		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
-		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, JOIN_FAILED_TITLE);
+		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.dialog_title ? basic.dialog_title : JOIN_FAILED_TITLE);
 		/* (each of the reason's lines, wrapped; an empty line between its parts) */
 		while (*at && lines < 7)
 		{

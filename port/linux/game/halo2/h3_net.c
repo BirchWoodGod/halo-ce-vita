@@ -77,6 +77,7 @@ boolean h3_net_joined_by_address(void) { return FALSE; }
 short h3_net_saved_count(void) { return 0; }
 boolean h3_net_saved_name(short index, char *name, int size) { (void)index; (void)name; (void)size; return FALSE; }
 boolean h3_net_hosting_listed(void) { return FALSE; }
+boolean h3_net_network_available(void) { return FALSE; }
 char const *h3_net_listing_line(void) { return ""; }
 void h3_net_address_joined(void) {}
 boolean h3_net_front_end_ready(void) { return FALSE; }
@@ -497,6 +498,11 @@ void h3_net_leave(char const *why)
 	h3n.mode = H3_NET_NONE;
 	h3n.for_list = h3n.list_public = FALSE;
 	h3n.away = h3n.loading = FALSE;
+}
+
+boolean h3_net_network_available(void)
+{
+	return transport_network_available();
 }
 
 boolean h3_net_hosting_listed(void)

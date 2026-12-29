@@ -131,6 +131,9 @@ short h3_net_mode(void);
 /* a lobby hosted (LOCAL: split screen; SYSTEM LINK: the LAN's; H3_NET_LISTED: the internet's, announced on the game
 list) with the game chosen; FALSE if no server could be made */
 boolean h3_net_host(short mode, struct h3_net_game const *game);
+/* whether this machine has a network the LAN can reach it on: FALSE with no address but loopback (Wi-Fi off, a network
+namespace of its own), where a System Link lobby's own client finds the network down and the lobby ends at once */
+boolean h3_net_network_available(void);
 /* whether the lobby hosted is one for the game list, and how its listing stands, a line for the lobby ("" when it is
 not one): listed, or why not */
 boolean h3_net_hosting_listed(void);
