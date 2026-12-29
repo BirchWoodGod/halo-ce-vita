@@ -1,6 +1,6 @@
 # MCC Workshop
 
-Chupathingy can play Halo CE maps from the Steam Workshop of
+Chupathingy can play Halo CE, Halo 2 and Halo 3 maps from the Steam Workshop of
 Halo: The Master Chief Collection (MCC). You need to own MCC on Steam. The
 files come from your own Steam account and stay in your own folders. The
 game reads them where they are and never copies them.
@@ -133,8 +133,8 @@ campaign level, which our host doesn't plan yet.
 
 ## Halo 2 and Halo 3 custom maps
 
-Halo 2 and Halo 3 Workshop items are custom maps for those modes. They
-aren't listed in the Workshop tab yet (#4418).
+Halo 2 and Halo 3 Workshop items are custom maps for those modes. They're
+listed in the Workshop tab, and their maps join the modes' map menus.
 
 A custom map is never taken for a stock map. Some reuse a stock map's
 header name or scenario path: Coldsnap's header says `snowbound` and its

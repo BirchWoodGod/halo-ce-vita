@@ -95,7 +95,7 @@ Where each set goes is in [Maps](maps.md#halo-2-and-halo-3-files).
 | Halo PC maps | `assets_halo/pc` | Desktop and Android | Yes |
 | HaloMD maps | `assets_halo/md` | Every build | Yes, with the same map file |
 | Xbox map packs (Halo CE+ Xbox and others) | `assets_halo/cex`, or a folder named for the pack | Every build, the consoles' too | Yes, with the same pack. Legacy players can't join these games |
-| MCC Workshop maps and campaigns | From the Delta Guide's **WORKSHOP** page | Windows, Mac and Linux | Yes. Joining asks before it downloads |
+| MCC Workshop maps and campaigns (Halo CE and Halo 2), maps (Halo 3). Halo 2 and Halo 3 items play on MCC's files | From the Delta Guide's **WORKSHOP** page | Windows, Mac and Linux | Yes. Joining asks before it downloads |
 | MCC custom maps | `assets_halo/mcc` | Desktop and Android | Yes |
 | SPV3 3.3.0 | **ADD SPV3** on the setup screen's **MAPS** page | 64-bit desktop builds and Android | Co-op is experimental and off by default |
 | OpenSauce maps | `assets_halo/os` | 64-bit desktop builds and Android | Early. A dedicated server can host them for Chupathingy players |
