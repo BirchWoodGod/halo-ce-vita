@@ -8410,6 +8410,26 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->path.steps[(long)bot->path.step_index].point.z, now - bot->path_tick, (int)bot->shortcut_phase);
 			bot->path.valid = FALSE;
 			bot->unstick_jump = FALSE;
+#ifdef HALO_HALO2
+			/* (a Halo 2 level: a machine or scenery walked into is learnt to be
+			in the way then, not only when no path is built round it - its
+			machines carry no obstacle flag, and Zanzibar's shut house gate held
+			the bots walking into it a hundred times a game: h2_bots.c) */
+			{
+				long into = tick->object->object.parent_object_index == NONE ?
+					h2_bots_walked_into(tick->player->unit_index, &tick->position, tick->move_direction) : NONE;
+
+				/* (past the list of those learnt - Zanzibar's crates and drums
+				filled it as every game started - closed all the same) */
+				if (into != NONE && !mpbots_paths_learned(into) && !mpbots_object_holds(object_get(into), &bot->goal_point))
+				{
+					if (mpbots_paths.learned_count < (long)NUMBEROF(mpbots_paths.learned))
+						mpbots_paths_close_object(into, "walked into");
+					else
+						ai_nav_close_object(into, "walked into");
+				}
+			}
+#endif
 			/* (stuck again and again going for the same goal: a second free
 			between starts stuck_count over each time, so the third-stuck
 			give-up never came. The fourth stuck within 20 s of the one before

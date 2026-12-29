@@ -85,6 +85,15 @@ were written for Halo CE's levels; on these:
   the walkway's slab over it, and the routes found no way between the
   bases. h2_bots_machine_open lets the routes take machines as the
   searches do.
+- Machines in the way: a Halo 2 level's machines carry no pathfinding
+  obstacle flag here, so the searches walk through them, shut or not, and
+  the bots learn an object to be in the way only when a path cannot be
+  built round it, never when they walk into it: Zanzibar's house gate,
+  shut, held the defenders' bots in their base, walking into it a hundred
+  times a game. h2_bots_walked_into names what a stuck bot walks into
+  (each object once a map), and the bots learn it then, past the list of
+  those learnt from failed paths, which Zanzibar's crates and drums
+  filled at the start of every game.
 - Sight: the sight test's line passes through two-sided surfaces, which in
   Halo CE's levels are panes of glass. A Halo 2 level's are railings, grates
   and the thin panels of its walkways, and a shot stops at them: now and then
@@ -168,6 +177,12 @@ and how near a rocket's landing an ally is caught */
 /* ... and how near in front of a bot an ally is within its blow's reach (a
 blow reaches a little over a unit: the bots strike from 1.1) */
 #define H2_BOTS_BLOW_REACH 1.4f
+
+/* the objects a stuck bot walked into this map (h2_bots_walked_into: each
+named once) */
+#define H2_BOTS_WALKED_MAXIMUM 32
+static long h2_bots_walked[H2_BOTS_WALKED_MAXIMUM];
+static long h2_bots_walked_count;
 
 /* game_engine_king.c's: a point within the hill in play */
 boolean game_engine_king_point_on_hill(real_point3d const *position);
@@ -576,6 +591,7 @@ void h2_bots_new_map(void)
 
 	for (k = 0; k < H2_BOTS_TRACKS; k++)
 		h2_bots_track_clear(&h2_bots_tracks[k]);
+	h2_bots_walked_count = 0;
 }
 
 long h2_bots_reaction_ticks(real reaction_seconds, real notice_seconds, real bearing, real chance)
@@ -737,6 +753,43 @@ boolean h2_bots_ctf_flag_stays(void)
 {
 	return h2_rules_level() && game_engine && game_engine_get_variant()->game_engine_index == game_engine_ctf &&
 		game_engine_get_variant()->game_engine_variant.ctf.flag_must_reset;
+}
+
+long h2_bots_walked_into(long unit_index, real_point3d const *position, real direction)
+{
+	real heights[2] = { 0.3f, 0.6f };
+	short index;
+
+	if (!h2_rules_level())
+		return NONE;
+	for (index = 0; index < 2; index++)
+	{
+		struct collision_result collision;
+		real_point3d from = *position;
+		real_vector3d along;
+
+		from.z += heights[index];
+		along.i = (real)cos(direction);
+		along.j = (real)sin(direction);
+		along.k = 0.0f;
+		if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+				&from, &along, unit_index, &collision) &&
+			collision.type == _collision_result_object && collision.object_index != NONE &&
+			object_try_and_get_and_verify_type(collision.object_index, _object_mask_scenery | _object_mask_machine) &&
+			!h2_bots_level_piece(collision.object_index))
+		{
+			long walked;
+
+			for (walked = 0; walked < h2_bots_walked_count && h2_bots_walked[walked] != collision.object_index; walked++)
+				;
+			if (walked < h2_bots_walked_count || h2_bots_walked_count >= H2_BOTS_WALKED_MAXIMUM)
+				return NONE;
+			h2_bots_walked[h2_bots_walked_count++] = collision.object_index;
+			return collision.object_index;
+		}
+	}
+	return NONE;
 }
 
 boolean h2_bots_machine_open(long object_index)

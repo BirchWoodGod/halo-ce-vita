@@ -125,6 +125,11 @@ boolean h2_bots_ctf_flag_stays(void);
 the bots' routes: it is no pathfinding obstacle, or an elevator (as the
 searches' walkable copy takes machines, ai_nav.c); FALSE on any other */
 boolean h2_bots_machine_open(long object_index);
+/* a bot stuck walking `direction` (radians) from `position`: on a Halo 2
+level, the machine or scenery (not a piece of the level's own) it walks
+into, a unit ahead at its knees or its chest, each object once a map; NONE
+when none, or on any other level */
+long h2_bots_walked_into(long unit_index, real_point3d const *position, real direction);
 /* a map loaded: nothing seen yet */
 void h2_bots_new_map(void);
 /* the collision flags of a bot's sight test: on a Halo 2 level, `flags`
