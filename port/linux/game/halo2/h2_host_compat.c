@@ -878,12 +878,19 @@ void h2_heap_kept_free(void *pointer)
 #ifdef HALO_VITA
 /* ---------- the Vita: a make's scratch (h2_heap_scratch_malloc) under
 4 MB comes from TLSF over 8 MB memory blocks outside the window, made as
-they fill and given back together when the last piece of scratch is freed */
-enum { H2_HEAP_SCRATCH_POOL = 8 * 1024 * 1024, H2_HEAP_SCRATCH_POOLS = 24, H2_HEAP_SCRATCH_LARGEST = 4 * 1024 * 1024 };
+they fill and given back together when the last piece of scratch is freed.
+A block is video or physically contiguous memory where either has 8 MB
+free; where neither has, the block is only as large as the piece asked
+for, whole megabytes (a Halo 3 level's map read again in a match - its
+pause screen - asks for little, and an 8 MB block of user RAM there left
+2-3 MB of it free on the device) */
+enum { H2_HEAP_SCRATCH_POOL = 8 * 1024 * 1024, H2_HEAP_SCRATCH_POOLS = 24, H2_HEAP_SCRATCH_LARGEST = 4 * 1024 * 1024,
+	H2_HEAP_SCRATCH_STEP = 1024 * 1024 };
 static struct
 {
 	tlsf_t tlsf;
 	void *pools[H2_HEAP_SCRATCH_POOLS];
+	size_t sizes[H2_HEAP_SCRATCH_POOLS];
 	int uids[H2_HEAP_SCRATCH_POOLS];
 	int count;
 	size_t in_use, peak;
@@ -897,7 +904,7 @@ static int h2_heap_scratch_owns(void const *pointer)
 
 	for (k = 0; k < h2_heap_scratch.count; k++)
 		if ((unsigned char const *)pointer >= (unsigned char const *)h2_heap_scratch.pools[k] &&
-			(unsigned char const *)pointer < (unsigned char const *)h2_heap_scratch.pools[k] + H2_HEAP_SCRATCH_POOL)
+			(unsigned char const *)pointer < (unsigned char const *)h2_heap_scratch.pools[k] + h2_heap_scratch.sizes[k])
 			return 1;
 	return 0;
 }
@@ -916,17 +923,28 @@ static void *h2_heap_scratch_take(size_t size)
 	if (!pointer && h2_heap_scratch.count < H2_HEAP_SCRATCH_POOLS)
 	{
 		int uid = -1;
+		size_t pool_size = H2_HEAP_SCRATCH_POOL;
 		void *pool = vita_host_cdram_block_alloc("h2_scratch", H2_HEAP_SCRATCH_POOL, &uid);
 
 		if (!pool)
 			pool = vita_host_phycont_block_alloc("h2_scratch", H2_HEAP_SCRATCH_POOL, &uid);
 		if (!pool)
-			pool = vita_host_block_alloc("h2_scratch", H2_HEAP_SCRATCH_POOL, &uid);
+		{
+			/* (the piece and the pool's own bookkeeping, in whole megabytes) */
+			pool_size = (size + tlsf_pool_overhead() + 64 * 1024 + H2_HEAP_SCRATCH_STEP - 1) & ~(size_t)(H2_HEAP_SCRATCH_STEP - 1);
+			if (pool_size > H2_HEAP_SCRATCH_POOL)
+				pool_size = H2_HEAP_SCRATCH_POOL;
+			pool = vita_host_cdram_block_alloc("h2_scratch", (unsigned long)pool_size, &uid);
+			if (!pool)
+				pool = vita_host_phycont_block_alloc("h2_scratch", (unsigned long)pool_size, &uid);
+			if (!pool)
+				pool = vita_host_block_alloc("h2_scratch", (unsigned long)pool_size, &uid);
+		}
 		if (pool)
 		{
 			if (!h2_heap_scratch.tlsf)
-				h2_heap_scratch.tlsf = tlsf_create_with_pool(pool, H2_HEAP_SCRATCH_POOL);
-			else if (!tlsf_add_pool(h2_heap_scratch.tlsf, pool, H2_HEAP_SCRATCH_POOL))
+				h2_heap_scratch.tlsf = tlsf_create_with_pool(pool, pool_size);
+			else if (!tlsf_add_pool(h2_heap_scratch.tlsf, pool, pool_size))
 			{
 				vita_host_block_free(uid);
 				pool = NULL;
@@ -934,6 +952,7 @@ static void *h2_heap_scratch_take(size_t size)
 			if (pool && h2_heap_scratch.tlsf)
 			{
 				h2_heap_scratch.pools[h2_heap_scratch.count] = pool;
+				h2_heap_scratch.sizes[h2_heap_scratch.count] = pool_size;
 				h2_heap_scratch.uids[h2_heap_scratch.count++] = uid;
 				pointer = tlsf_malloc(h2_heap_scratch.tlsf, size);
 			}
@@ -961,14 +980,19 @@ static void h2_heap_scratch_give(void *pointer)
 	if (!--h2_heap_scratch.blocks)
 	{
 		int k;
+		size_t pools_size = 0;
 
-		platform_log("halo2: the scratch outside the window given back: %d blocks of 8 MB, %lu KB of them in use at most",
-			h2_heap_scratch.count, (unsigned long)(h2_heap_scratch.peak >> 10));
+		for (k = 0; k < h2_heap_scratch.count; k++)
+			pools_size += h2_heap_scratch.sizes[k];
+		platform_log("halo2: the scratch outside the window given back: %d blocks, %lu KB, %lu KB of them in use at most",
+			h2_heap_scratch.count, (unsigned long)(pools_size >> 10), (unsigned long)(h2_heap_scratch.peak >> 10));
 		for (k = 0; k < h2_heap_scratch.count; k++)
 			vita_host_block_free(h2_heap_scratch.uids[k]);
 		h2_heap_scratch.count = 0;
 		h2_heap_scratch.tlsf = NULL;
 		h2_heap_scratch.in_use = 0;
+		/* (each time's own most, in the next line) */
+		h2_heap_scratch.peak = 0;
 	}
 }
 #endif
