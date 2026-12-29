@@ -34,12 +34,9 @@ void vita_made_level_versions(unsigned long *versions)
 	versions[5] = H2_VITA_MAPS_FORMAT;
 }
 
-/* ---------- the desktop's launcher: one title a run on the Vita */
-
-int launcher_restart_to_setup(void)
-{
-	return 0;
-}
+/* ---------- the desktop's launcher: one title a run on the Vita. (Its
+launcher_restart_to_setup is the Vita's own, host/vita_setup.c: the program
+started again on CHOOSE A GAME.) */
 
 int launcher_switch_title(const char *mode, const char *link, const char *address)
 {

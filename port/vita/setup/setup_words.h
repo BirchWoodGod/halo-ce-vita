@@ -2,7 +2,7 @@
 SETUP_WORDS.H
 
 The words of the first start's YOUR GAMES and old saves screens
-(setup_first.c), in one place so they can be kept in step with the desktop
+(setup_first.c) and of CHOOSE A GAME (setup_pick.c), in one place so they can be kept in step with the desktop
 Setup's Vita page, which the player is sent to. Everyday words only: the
 screens never name a protocol, a drive, a package or a file format. Every
 failure says what happened and the one thing to do.
@@ -64,6 +64,42 @@ A %s or %d is filled by the screen; the comment says with what.
 #define WORDS_BUTTON_LOOK_AGAIN "Look again"
 #define WORDS_MORE_ABOVE "MORE ABOVE"
 #define WORDS_MORE_BELOW "MORE BELOW"
+
+/* ---------- CHOOSE A GAME (setup_pick.c), and what the games' own menus say
+of a level that cannot be started (host/vita_setup.c's answers to the game) */
+
+#define WORDS_PICK_TITLE "CHOOSE A GAME"
+#define WORDS_PICK_UNDER "Which game do you want to play?"
+#define WORDS_PICK_SETTINGS "Settings, Network Setup, Switch Game"
+/* a game's line when it cannot be started here */
+#define WORDS_PICK_NOT_IN_APP "Not in this test version of Warthog"
+/* under the list, for the game the bar is on (%s: Halo 2, Halo 3): what is
+the matter, then the one thing to do */
+#define WORDS_PICK_WHY_NO_LEVELS "%s has no levels on this Vita yet."
+#define WORDS_PICK_WHY_NONE_READY "No %s level on this Vita is ready to play."
+#define WORDS_PICK_WHY_NOT_IN_APP "This test version of Warthog cannot start %s."
+#define WORDS_PICK_DO_SEND "To send levels: " WORDS_PC_SHORT "."
+#define WORDS_PICK_DO_SEND_AGAIN "Send your levels again: " WORDS_PC_SHORT "."
+#define WORDS_PICK_DO_FULL_APP "Install the full Warthog to play it."
+#define WORDS_PICK_WHY_HALO_MISSING "Halo: Combat Evolved's maps were not found."
+#define WORDS_PICK_DO_HALO_MISSING "Close Warthog and put the maps back, then open it again."
+/* the line under a game that can be started, and the last line */
+#define WORDS_PICK_READY_HINT "Press the button below to start it."
+#define WORDS_PICK_LATER "To come back here: in Halo, " WORDS_PICK_SETTINGS ". In Halo 2, Quit. In Halo 3, Other Games."
+#define WORDS_BUTTON_PLAY "Play"
+#define WORDS_BUTTON_YOUR_GAMES "Your Games"
+/* the other game's program did not start (%s: the game) */
+#define WORDS_PICK_FAILED "%s could not be started."
+#define WORDS_PICK_FAILED_DO "Choose it again. If it still does not start, install Warthog again."
+
+/* a level in a game's own list, dimmed, and a campaign with no mission here */
+#define WORDS_LEVEL_WHY_SEND_AGAIN "This level was made for another version of Warthog. Send it again from your PC: " \
+	WORDS_PC_APP ", Maps, Set Up Your Vita."
+#define WORDS_LEVEL_WHY_NO_MAP "This level's original map is not on this Vita. Send the level again from your PC and " \
+	"the map comes with it."
+#define WORDS_LEVEL_WHY_NOT_MADE "This level is not made for this Vita yet. Make and send it from your PC: " \
+	WORDS_PC_APP ", Maps, Set Up Your Vita."
+#define WORDS_CAMPAIGN_MISSING "Not on this Vita yet. Make and send it from your PC: " WORDS_PC_APP ", Maps, Set Up Your Vita."
 
 /* ---------- the old apps' saves */
 

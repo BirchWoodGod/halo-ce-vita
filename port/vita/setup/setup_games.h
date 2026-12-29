@@ -62,6 +62,9 @@ struct setup_games_level
 	the player's own files (Guardian), else the folder's */
 	char folder[SETUP_GAMES_NAME_SIZE];
 	char name[SETUP_GAMES_NAME_SIZE];
+	/* the set of the player's files it was made from, as its manifest says
+	(xbox, xbox360, mcc; none: the older single folder) */
+	char set[16];
 };
 
 struct setup_games_places

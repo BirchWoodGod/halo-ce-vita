@@ -19,9 +19,17 @@ the game's renderer starts.
 	                             the updater's part before the game
 	                             (vita_updater_console_check:
 	                             host/vita_update.c)
-	console_port_screen          the settings' YOUR GAMES and COPY OLD SAVES
-	                             rows (HALO_CONSOLE_PORT_SCREENS): the game
+	console_port_screen          the settings' SWITCH GAME, YOUR GAMES and
+	                             COPY OLD SAVES rows
+	                             (HALO_CONSOLE_PORT_SCREENS): the game
 	                             started again, into that screen
+	launcher_restart_to_setup, console_game_picker_offered,
+	console_level_refused, console_level_without_map,
+	console_campaign_missing_words
+	                             CHOOSE A GAME asked for by a game's menus,
+	                             and the port's word on the levels sent to
+	                             the card (HALO_CONSOLE_GAME_PICKER: "the
+	                             game chosen" below)
 	console_setup_update_question, console_setup_screen_open, _progress,
 	_close, console_setup_notice  the updater's question, its progress and
 	                             a failure, as updater.c asks them
@@ -72,11 +80,13 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "posix.h"
 #include "save_import.h"
 #include "setup.h"
 #include "setup_games.h"
+#include "setup_screens.h"
 #include "setup_words.h"
 #include "vita_host.h"
 #include "vita_update.h"
@@ -349,11 +359,80 @@ static unsigned int test_presses(void)
 	return held;
 }
 
+/* (HALO_PAD_FILE, as the game's own pad reads it - host/vita_input.c: the
+file looked for every half second, its steps "name:hold_ms:pause_ms" pressed
+one after another, the file deleted) the same steps on these screens, which
+come before the game reads its pad: x c z v (cross circle square triangle),
+up down left right and start */
+static unsigned int file_presses(void)
+{
+	enum { MAXIMUM_STEPS = 32 };
+	static struct { unsigned int buttons, hold_ms, pause_ms; } steps[MAXIMUM_STEPS];
+	static int count, at;
+	static unsigned long long step_start, last_poll;
+	const char *path = getenv("HALO_PAD_FILE");
+	unsigned long long now = sceKernelGetProcessTimeWide() / 1000;
+
+	if (!path || !*path)
+		return 0;
+	while (at < count && now - step_start >= steps[at].hold_ms + steps[at].pause_ms)
+	{
+		step_start += steps[at].hold_ms + steps[at].pause_ms;
+		at++;
+	}
+	if (at < count)
+		return now - step_start < steps[at].hold_ms ? steps[at].buttons : 0;
+	if (now - last_poll >= 500)
+	{
+		static const struct { const char *name; unsigned int button; } names[] =
+		{
+			{ "x", SETUP_BUTTON_CROSS }, { "c", SETUP_BUTTON_CIRCLE }, { "z", SETUP_BUTTON_SQUARE },
+			{ "v", SETUP_BUTTON_TRIANGLE }, { "up", SETUP_BUTTON_UP }, { "down", SETUP_BUTTON_DOWN },
+			{ "left", SETUP_BUTTON_LEFT }, { "right", SETUP_BUTTON_RIGHT }, { "start", SETUP_BUTTON_START },
+		};
+		char text[512], *token, *token_end;
+		FILE *file;
+		size_t size;
+
+		last_poll = now;
+		file = fopen(path, "r");
+		if (!file)
+			return 0;
+		size = fread(text, 1, sizeof(text) - 1, file);
+		fclose(file);
+		sceIoRemove(path);
+		text[size] = 0;
+		count = at = 0;
+		for (token = strtok_r(text, " \t\r\n", &token_end); token && count < MAXIMUM_STEPS;
+			token = strtok_r(NULL, " \t\r\n", &token_end))
+		{
+			char *hold = strchr(token, ':');
+			char *pause = hold ? strchr(hold + 1, ':') : NULL;
+			unsigned int name;
+
+			steps[count].buttons = 0;
+			steps[count].hold_ms = hold ? (unsigned int)atoi(hold + 1) : 150;
+			steps[count].pause_ms = pause ? (unsigned int)atoi(pause + 1) : 1500;
+			if (hold)
+				*hold = 0;
+			for (name = 0; name < sizeof(names) / sizeof(*names); name++)
+			{
+				if (!strcmp(token, names[name].name))
+					steps[count].buttons = names[name].button;
+			}
+			count++;
+		}
+		step_start = now;
+		log_text("setup: pad steps taken from the pad file");
+	}
+	return 0;
+}
+
 static unsigned int buttons(void)
 {
 	static int sampling;
 	SceCtrlData pad;
-	unsigned int held = test_presses();
+	unsigned int held = test_presses() | file_presses();
 
 	if (!sampling)
 	{
@@ -641,21 +720,25 @@ static int old_saves(int asked, unsigned long long milliseconds)
 }
 
 /* YOUR GAMES and the old saves, once each (first_start.txt), or the one a
-settings row asked for (setup_show.txt) */
-static void first_start(void)
+settings row asked for (setup_show.txt); 1: CHOOSE A GAME was asked for
+instead (game_choose) */
+static int first_start(void)
 {
 	const char *only_own = getenv("HALO_SETUP_ONLY_OWN");
 	const char *forced = getenv("HALO_SETUP_FIRST");
 	const int force = forced && *forced == '1';
 	const int asked_games = file_has_line(SETUP_SHOW_FILE, "games");
 	const int asked_saves = file_has_line(SETUP_SHOW_FILE, "saves");
+	const int asked_pick = file_has_line(SETUP_SHOW_FILE, "pick");
 	const int quiet = !force && only_own && *only_own == '1';
 
 	/* (a copy of old saves that was cut short: finished or cleared, before
 	anything reads the saves) */
 	save_import_recover(VITA_DATA_DIRECTORY, saves_system());
-	if (asked_games || asked_saves)
+	if (asked_games || asked_saves || asked_pick)
 		sceIoRemove(SETUP_SHOW_FILE);
+	if (asked_pick)
+		return 1;
 	if (asked_games || force || (!quiet && !asked_saves && !file_has_line(FIRST_START_FILE, "games")))
 	{
 		your_games(asked_games ? 0 : FIRST_START_MILLISECONDS);
@@ -666,22 +749,21 @@ static void first_start(void)
 		if (old_saves(asked_saves, asked_saves ? 0 : FIRST_START_MILLISECONDS))
 			first_start_done("saves");
 	}
+	return 0;
 }
 
 /* (HALO_CONSOLE_PORT_SCREENS: the game's menu_functions.c, at the main menu
 with no network game, the settings' changes saved) a settings row's
 screen: the program started again, into it */
-int console_port_screen(const char *row)
+/* the program started again into a screen (games, saves, pick): the word
+left in setup_show.txt for the start that shows it. 0: it could not be */
+static int start_again_for(const char *word)
 {
-	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" : NULL;
 	char line[200];
-	FILE *file;
+	FILE *file = fopen(SETUP_SHOW_FILE, "w");
 	int result;
 
-	snprintf(line, sizeof(line), "setup: the settings' row %s: %s", row, word ? "starting again for its screen" :
-		"no screen of that name");
-	vita_host_log(line);
-	if (!word || !(file = fopen(SETUP_SHOW_FILE, "w")))
+	if (!file)
 		return 0;
 	fprintf(file, "%s\n", word);
 	fclose(file);
@@ -696,6 +778,329 @@ int console_port_screen(const char *row)
 	sceIoRemove(SETUP_SHOW_FILE);
 	return 0;
 }
+
+int console_port_screen(const char *row)
+{
+	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" :
+		strstr(row, "port_screen_pick") ? "pick" : NULL;
+	char line[200];
+
+	snprintf(line, sizeof(line), "setup: the settings' row %s: %s", row, word ? "starting again for its screen" :
+		"no screen of that name");
+	vita_host_log(line);
+	return word ? start_again_for(word) : 0;
+}
+
+/* ---------- the game chosen
+
+One app holds a program for each memory layout: eboot.bin plays Halo:
+Combat Evolved, halo2.bin Halo 2 and halo3.bin Halo 3 (port/vita/build.py:
+the game's memory window is sized when a program is built, and each game
+has its own size). CHOOSE A GAME (setup/setup_pick.c) is shown by whichever
+program is started without a game named, when more than one can be started
+or when a game's menus asked for it (setup_show.txt's "pick": the settings'
+SWITCH GAME row, Other Games in Halo 2 and Halo 3, the Guide's SWITCH GAME,
+which all start eboot.bin again). A game this program plays is started here
+(HALO_PACK_MENUS names Halo 2 or Halo 3 and the set of the player's files);
+another's program is started in this one's place, with the game named in
+game_pick.txt, which that program takes at its start and removes.
+
+A test version built as one program alone (a dev build's eboot.bin with
+Halo 2's or Halo 3's layout) plays Halo: Combat Evolved and its own game,
+and says so of the other. An unattended run (HALO_SETUP_ONLY_OWN=1) and a
+run whose env.txt names the game (HALO_PACK_MENUS) see no screen and are
+asked nothing, as before. */
+
+#define GAME_PICK_FILE VITA_DATA_DIRECTORY "/game_pick.txt"
+#define LAST_GAME_FILE VITA_DATA_DIRECTORY "/last_game.txt"
+
+/* the games this program plays, a bit each (1 Halo: Combat Evolved, 2 Halo
+2, 4 Halo 3): build.py's, by the memory window it was built with */
+#ifndef VITA_PROGRAM_GAMES
+#ifdef HALO_HALO2
+#define VITA_PROGRAM_GAMES 7
+#else
+#define VITA_PROGRAM_GAMES 1
+#endif
+#endif
+
+static const char *const game_words[SETUP_PICK_GAMES] = { "halo", "halo2", "halo3" };
+static const char *const game_programs[SETUP_PICK_GAMES] = { "eboot.bin", "halo2.bin", "halo3.bin" };
+
+static int quiet_run(void)
+{
+	const char *only_own = getenv("HALO_SETUP_ONLY_OWN");
+	const char *forced = getenv("HALO_SETUP_FIRST");
+
+	return only_own && *only_own == '1' && !(forced && *forced == '1');
+}
+
+static void games_places(struct setup_games_places *places, unsigned long *versions)
+{
+	memset(places, 0, sizeof(*places));
+	places->data_folder = VITA_DATA_DIRECTORY;
+	places->halo_maps = getenv("HALO_MAPS_ROOT") && *getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") :
+		VITA_DATA_DIRECTORY "/maps";
+#ifdef HALO_HALO2
+	vita_made_level_versions(versions);
+	places->versions = versions;
+#else
+	(void)versions;
+#endif
+}
+
+/* a small text file's first line as one of the games' words; -1: none */
+static int game_file_read(const char *path)
+{
+	char line[32] = "";
+	FILE *file = fopen(path, "r");
+	int game;
+
+	if (!file)
+		return -1;
+	if (!fgets(line, sizeof(line), file))
+		line[0] = 0;
+	fclose(file);
+	line[strcspn(line, "\r\n")] = 0;
+	for (game = 0; game < SETUP_PICK_GAMES; game++)
+	{
+		if (!strcmp(line, game_words[game]))
+			return game;
+	}
+	return -1;
+}
+
+static int game_file_write(const char *path, int game)
+{
+	FILE *file = fopen(path, "w");
+
+	if (!file)
+		return 0;
+	fprintf(file, "%s\n", game_words[game]);
+	fclose(file);
+	return 1;
+}
+
+/* another game's program, where this app has it: beside the program that
+runs (an update's slot holds its own; one that left it out has none, as the
+installed one is an older version's) */
+static int game_program(int game, char *path, int size)
+{
+	char own[256];
+	SceIoStat status;
+	const int from_slot = vita_update_app_file(game_programs[SETUP_PICK_HALO], own, sizeof(own));
+
+	if (vita_update_app_file(game_programs[game], path, size) != from_slot)
+		return 0;
+	return sceIoGetstat(path, &status) >= 0;
+}
+
+/* Halo 2 or Halo 3 named for the game's start, with the set of the player's
+files its first ready level was made from (halo3_xbox360, halo2_xbox;
+halo3: the older single folder) */
+static void game_name_for_start(int game, const struct setup_games *games)
+{
+	const int title = game == SETUP_PICK_HALO2 ? SETUP_GAMES_HALO2 : SETUP_GAMES_HALO3;
+	char value[40], line[120];
+	int index;
+
+	snprintf(value, sizeof(value), "%s", game_words[game]);
+	for (index = 0; index < games->count; index++)
+	{
+		if (games->levels[index].title == title && games->levels[index].state == SETUP_LEVEL_READY)
+		{
+			if (games->levels[index].set[0])
+				snprintf(value, sizeof(value), "%s_%s", game_words[game], games->levels[index].set);
+			break;
+		}
+	}
+	setenv("HALO_PACK_MENUS", value, 1);
+	snprintf(line, sizeof(line), "setup: the game: %s (HALO_PACK_MENUS=%s)", game_words[game], value);
+	vita_host_log(line);
+}
+
+/* the game for this start: the one handed to this program, the only one
+that can be started, or the player's choice. asked: a game's menus started
+the program again for the screen */
+static void game_choose(int asked)
+{
+	static struct setup_games games;
+	struct setup_games_places places;
+	struct setup_pick pick;
+	unsigned long versions[SETUP_GAMES_VERSIONS];
+	const char *named = getenv("HALO_PACK_MENUS");
+	const int handed = game_file_read(GAME_PICK_FILE);
+	char line[300], path[256];
+	int game, count = 0, chosen = SETUP_PICK_HALO;
+
+	if (handed >= 0)
+		sceIoRemove(GAME_PICK_FILE);
+	if ((named && *named) || (quiet_run() && !asked && handed < 0))
+		return;
+	games_places(&places, versions);
+	memset(&pick, 0, sizeof(pick));
+	pick.places = &places;
+	pick.first = game_file_read(LAST_GAME_FILE);
+	for (game = 0; game < SETUP_PICK_GAMES; game++)
+		pick.in_app[game] = (VITA_PROGRAM_GAMES >> game & 1) || game_program(game, path, sizeof(path));
+	setup_games_scan(&places, &games);
+	for (game = 0; game < SETUP_PICK_GAMES; game++)
+	{
+		if (setup_pick_startable(&pick, &games, game))
+			count++, chosen = count == 1 ? game : chosen;
+	}
+	if (handed >= 0 && (VITA_PROGRAM_GAMES >> handed & 1))
+	{
+		/* (named by the program that showed the screen) */
+		chosen = handed;
+		snprintf(line, sizeof(line), "setup: the game handed to this program: %s", game_words[chosen]);
+		vita_host_log(line);
+	}
+	else
+	{
+		for (;;)
+		{
+			int result;
+
+			if (asked || count > 1)
+				chosen = setup_pick_game(vita_system(), &pick);
+			else
+			{
+				snprintf(line, sizeof(line), "setup: one game can be started (%s): no choice to show", game_words[chosen]);
+				vita_host_log(line);
+			}
+			game_file_write(LAST_GAME_FILE, chosen);
+			if (VITA_PROGRAM_GAMES >> chosen & 1)
+				break;
+			/* (another program's: started in this one's place) */
+			if (!game_program(chosen, path, sizeof(path)) || !game_file_write(GAME_PICK_FILE, chosen))
+				result = -1;
+			else
+			{
+				snprintf(line, sizeof(line), "setup: %s chosen: handing over to %s", game_words[chosen], path);
+				vita_host_log(line);
+				screens_done();
+				vita_host_log_flush();
+				result = sceAppMgrLoadExec(path, NULL, NULL);
+				if (result >= 0)
+					sceKernelDelayThread(10 * 1000 * 1000);
+			}
+			sceIoRemove(GAME_PICK_FILE);
+			snprintf(line, sizeof(line), "setup: %s's program could not be started (0x%08x)", game_words[chosen], result);
+			vita_host_log(line);
+			snprintf(line, sizeof(line), WORDS_PICK_FAILED, chosen == SETUP_PICK_HALO2 ? WORDS_GAME_HALO2 : chosen ==
+				SETUP_PICK_HALO3 ? WORDS_GAME_HALO3 : WORDS_GAME_HALO);
+			setup_notice_titled(vita_system(), WORDS_PICK_TITLE, line, WORDS_PICK_FAILED_DO, 0);
+			asked = 1;
+		}
+		setup_games_scan(&places, &games);
+	}
+	if (chosen != SETUP_PICK_HALO)
+		game_name_for_start(chosen, &games);
+}
+
+/* ---------- what the game's menus ask (HALO_CONSOLE_GAME_PICKER, the game's
+halo_console_features.h): the picker, and the port's word on each level */
+
+int launcher_restart_to_setup(void)
+{
+	vita_host_log("setup: the game's menus ask for the list of games: starting again for it");
+	return start_again_for("pick");
+}
+
+int console_game_picker_offered(void)
+{
+	return !quiet_run();
+}
+
+const char *console_campaign_missing_words(void)
+{
+	return WORDS_CAMPAIGN_MISSING;
+}
+
+#ifdef HALO_HALO2
+/* the card's levels, looked at once a run (the game asks every frame a list
+is drawn) */
+static const struct setup_games *levels_scanned(void)
+{
+	static struct setup_games games;
+	static int scanned;
+
+	if (!scanned)
+	{
+		struct setup_games_places places;
+		unsigned long versions[SETUP_GAMES_VERSIONS];
+
+		games_places(&places, versions);
+		setup_games_scan(&places, &games);
+		scanned = 1;
+	}
+	return &games;
+}
+
+/* (a level is asked for by its file's name, or by a path that ends in it) */
+static const char *level_file_name(const char *level)
+{
+	const char *slash = strrchr(level, '\\');
+	const char *other = strrchr(level, '/');
+
+	if (other && (!slash || other > slash))
+		slash = other;
+	return slash ? slash + 1 : level;
+}
+
+int console_level_refused(int title, const char *level, char *why, unsigned long why_size)
+{
+	const struct setup_games *games;
+	const char *name, *words = WORDS_LEVEL_WHY_NOT_MADE;
+	const int wanted = title == 2 ? SETUP_GAMES_HALO2 : SETUP_GAMES_HALO3;
+	int index;
+
+	if (why && why_size)
+		why[0] = 0;
+	/* (an unattended run starts what its script names, made on the Vita or not) */
+	if ((title != 2 && title != 3) || !level || quiet_run())
+		return 0;
+	games = levels_scanned();
+	name = level_file_name(level);
+	for (index = 0; index < games->count; index++)
+	{
+		const struct setup_games_level *made = &games->levels[index];
+
+		if (made->title != wanted || strcasecmp(made->folder, name))
+			continue;
+		if (made->state == SETUP_LEVEL_READY)
+			return 0;
+		words = made->state == SETUP_LEVEL_SEND_AGAIN ? WORDS_LEVEL_WHY_SEND_AGAIN : WORDS_LEVEL_WHY_NO_MAP;
+		break;
+	}
+	if (why && why_size)
+		snprintf(why, why_size, "%s", words);
+	return 1;
+}
+
+int console_level_without_map(int title, int index, char *level, unsigned long level_size, char *name,
+	unsigned long name_size)
+{
+	const struct setup_games *games = levels_scanned();
+	const int wanted = title == 2 ? SETUP_GAMES_HALO2 : SETUP_GAMES_HALO3;
+	int at;
+
+	if (quiet_run())
+		return 0;
+	for (at = 0; at < games->count; at++)
+	{
+		const struct setup_games_level *made = &games->levels[at];
+
+		if (made->title != wanted || made->state != SETUP_LEVEL_NO_MAP || index--)
+			continue;
+		snprintf(level, level_size, "%s", made->folder);
+		snprintf(name, name_size, "%s", made->name);
+		return 1;
+	}
+	return 0;
+}
+#endif
 
 /* ---------- the hooks */
 
@@ -746,8 +1151,18 @@ void console_setup_after_data(const char *data_root)
 
 	snprintf(line, sizeof(line), "setup: the maps are there (%s)", data_root);
 	vita_host_log(line);
-	first_start();
-	vita_updater_console_check();
+	/* (a program started for the game another one's screen chose shows
+	nothing of its own: the first start's screens and the updater's question
+	were that program's) */
+	if (game_file_read(GAME_PICK_FILE) >= 0)
+		game_choose(0);
+	else
+	{
+		const int asked_pick = first_start();
+
+		vita_updater_console_check();
+		game_choose(asked_pick);
+	}
 	screens_done();
 }
 

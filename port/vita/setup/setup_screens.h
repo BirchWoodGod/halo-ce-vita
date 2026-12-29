@@ -12,6 +12,8 @@ notice.
 
 #include "setup.h"
 
+#include <stddef.h>
+
 enum
 {
 	/* a screen's pause between two reads of the buttons */
@@ -40,6 +42,10 @@ void setup_prompts(int count, const int *glyph, const char *const *label);
 void setup_present(const struct setup_system *system);
 /* text in the text face's size, cut short with "..." to fit width */
 void setup_draw_fitted(float size, float x, float baseline, float width, unsigned int color, const char *text);
+/* a title's line on YOUR GAMES and CHOOSE A GAME ("2 levels ready, 1 to send
+again"), and its colour */
+struct setup_games;
+unsigned int setup_games_title_status(const struct setup_games *games, int title, char *text, size_t size);
 /* a notice under a title until the confirm or back button (or milliseconds
 without one, 0: none) */
 void setup_notice_titled(const struct setup_system *system, const char *title, const char *first, const char *second,

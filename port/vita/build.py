@@ -183,6 +183,10 @@ CONSOLE_FEATURES = [
     # the port's own screens opened from the settings (host/vita_setup.c's
     # console_port_screen: YOUR GAMES, COPY OLD SAVES)
     "-DHALO_CONSOLE_PORT_SCREENS",
+    # the port's own CHOOSE A GAME (setup/setup_pick.c, host/vita_setup.c):
+    # the game's menus ask for it where the desktop's ask for the setup
+    # screen, and ask the port which of the card's levels can be started
+    "-DHALO_CONSOLE_GAME_PICKER",
     # no page protection for a user application
     "-DHALO_CONSOLE_NO_WRITE_WATCH",
     "-DHALO_CONSOLE_PARTICLE_TICKS",
@@ -538,6 +542,11 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-halo3-device", action="store_true",
                         help="with --vita-halo2: the memory window sized for a real Vita and Halo 3's multiplayer "
                              "maps (HALO3_DEVICE_WINDOW); not with --vita-halo2-device")
+    parser.add_argument("--vita-game-program", metavar="NAME=FILE", action="append",
+                        help="another game's program put in the package beside eboot.bin: halo2.bin=FILE (an eboot.bin "
+                             "built with --vita-halo2 --vita-halo2-device) and halo3.bin=FILE (--vita-halo3-device), "
+                             "of the same version and title ID. The package's own eboot.bin is then built without "
+                             "--vita-halo2 and plays Halo: Combat Evolved; CHOOSE A GAME starts the others")
     parser.add_argument("--vita-delta-standin", action="store_true",
                         help="a dev build whose HTTPS can be pointed at a stand-in for the site in env.txt "
                              "(HALO_DELTA_STANDIN, HALO_DELTA_STANDIN_PIN: host/vita_https.c); never with --release, "
@@ -997,7 +1006,11 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         add(source, "vita_cc", musl_math)
 
     # ---------- the Vita side, with the SDK's ABI
-    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) +
+    # (the games the program plays, for CHOOSE A GAME - host/vita_setup.c: a
+    # bit each, Halo: Combat Evolved, Halo 2, Halo 3. A device window fits
+    # its own game; the emulator's 256 MB one both)
+    program_games = 1 if not halo2 else 3 if halo2_device else 5 if halo3_device else 7
+    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) + [f"-DVITA_PROGRAM_GAMES={program_games}"] +
                            (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) or
                             getattr(sln.args, "vita_halo3_device", False) else []) + [
         version_define,
@@ -1126,6 +1139,15 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
                 n.build(outputs=source, rule="vita_shader_pack_stamp", inputs=asset, implicit=[generator_header, pack_tool])
             assets.append(f"-a {_quote(source)}={_quote(asset.relative_to(port_dir / 'app0'))}")
             asset_files.append(source)
+    # the other games' programs, each built on its own with its game's memory
+    # window (--vita-halo2-device, --vita-halo3-device) and put beside
+    # eboot.bin: CHOOSE A GAME starts them (host/vita_setup.c)
+    for program in getattr(sln.args, "vita_game_program", None) or []:
+        name, _, path = program.partition("=")
+        if name not in ("halo2.bin", "halo3.bin") or not path:
+            raise SystemExit("--vita-game-program: halo2.bin=FILE or halo3.bin=FILE")
+        assets.append(f"-a {_quote(Path(path).resolve())}={name}")
+        asset_files.append(Path(path).resolve())
     n.build(outputs=vpk, rule="vita_vpk", inputs=[eboot, sfo], implicit=asset_files,
             variables={"sfo": _quote(sfo), "eboot": _quote(eboot), "assets": " ".join(assets)})
     n.build(outputs="vita", rule="phony", inputs=[vpk])

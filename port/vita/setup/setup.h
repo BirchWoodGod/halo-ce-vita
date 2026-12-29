@@ -114,6 +114,35 @@ struct setup_games_places;
 void setup_your_games(const struct setup_system *system, const struct setup_games_places *places,
 	unsigned long long milliseconds);
 
+/* CHOOSE A GAME (setup_pick.c): Halo: Combat Evolved, Halo 2 and Halo 3,
+each with what the card has for it; the bar moves over all three, and the
+confirm button starts the one it is on when that game can be started - the
+others say why not and the one thing to do. Triangle opens YOUR GAMES and
+comes back. It waits for the player (nothing keeps the system awake). */
+enum
+{
+	SETUP_PICK_HALO,
+	SETUP_PICK_HALO2,
+	SETUP_PICK_HALO3,
+	SETUP_PICK_GAMES
+};
+
+struct setup_pick
+{
+	const struct setup_games_places *places;
+	/* whether this app has a program that plays the game at all (a test
+	version may hold one of Halo 2 and Halo 3 alone) */
+	int in_app[SETUP_PICK_GAMES];
+	/* the game the bar starts on (the one played last) */
+	int first;
+};
+
+struct setup_games;
+/* whether the game can be started: in the app, and something of it ready */
+int setup_pick_startable(const struct setup_pick *pick, const struct setup_games *games, int game);
+/* the game chosen (SETUP_PICK_*) */
+int setup_pick_game(const struct setup_system *system, const struct setup_pick *pick);
+
 /* COPY YOUR OLD SAVES? (setup_first.c): the profiles the older Halo apps
 left on the card (save_import.h: import names the apps' folders and
 Warthog's), each ticked or not, copied on the confirm button with the system

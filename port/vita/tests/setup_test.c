@@ -8,6 +8,7 @@ to PNG files and its buttons pressed from a script.
 	setup_test maps DATA SHOTS SCRIPT [--maps FOLDER LABEL]... [--images FOLDER]...
 	setup_test update SHOTS SCRIPT
 	setup_test games DATA SHOTS SCRIPT [--halo-maps FOLDER] [--versions A,B,C,D,E,F] [--wifi ADDRESS] [--timeout MS]
+	                 [--pick GAMES] [--first GAME]
 	setup_test saves DATA SHOTS SCRIPT [--asked] [--timeout MS] [--free BYTES] SOURCE=APP...
 
 The script is steps separated by commas:
@@ -26,7 +27,11 @@ games shows YOUR GAMES over DATA (its vitamaps and maps_halo* folders):
 --versions are the build's six maker versions (setup_games.h; without them
 a build with no Halo 2 and Halo 3 modes), --wifi the address said (without
 it Wi-Fi is not connected). What the scan found is printed first ("halo
-ready", "level halo3 guardian ready Guardian").
+ready", "level halo3 guardian ready Guardian"). With --pick it shows CHOOSE A
+GAME instead, for an app whose programs play GAMES (a bit each: 1 Halo:
+Combat Evolved, 2 Halo 2, 4 Halo 3), the bar first on --first (0 to 2), and
+prints which can be started and the one chosen ("startable 1 0 1", "picked
+2").
 
 saves shows COPY YOUR OLD SAVES? over the older apps' data folders (each
 SOURCE, with the name the player knows the app by) and Warthog's (DATA):
@@ -358,6 +363,7 @@ int main(int argc, char **argv)
 		static struct setup_games games;
 		unsigned long versions[SETUP_GAMES_VERSIONS];
 		unsigned long long timeout = 0;
+		int pick_games = -1, pick_first = -1;
 
 		memset(&games_places, 0, sizeof(games_places));
 		games_places.data_folder = argv[2];
@@ -372,6 +378,10 @@ int main(int argc, char **argv)
 				test_wifi = argv[index + 1];
 			else if (!strcmp(argv[index], "--timeout"))
 				timeout = strtoull(argv[index + 1], NULL, 10);
+			else if (!strcmp(argv[index], "--pick"))
+				pick_games = atoi(argv[index + 1]);
+			else if (!strcmp(argv[index], "--first"))
+				pick_first = atoi(argv[index + 1]);
 			else if (!strcmp(argv[index], "--versions") && sscanf(argv[index + 1], "%lu,%lu,%lu,%lu,%lu,%lu", &versions[0],
 				&versions[1], &versions[2], &versions[3], &versions[4], &versions[5]) == SETUP_GAMES_VERSIONS)
 				games_places.versions = versions;
@@ -383,7 +393,22 @@ int main(int argc, char **argv)
 		for (index = 0; index < games.count; index++)
 			printf("level%d %s %s %s %s\n", index, games.levels[index].title == SETUP_GAMES_HALO3 ? "halo3" : "halo2",
 				games.levels[index].folder, states[games.levels[index].state], games.levels[index].name);
-		setup_your_games(&system, &games_places, timeout);
+		if (pick_games >= 0)
+		{
+			struct setup_pick pick;
+			int game;
+
+			memset(&pick, 0, sizeof(pick));
+			pick.places = &games_places;
+			pick.first = pick_first;
+			for (game = 0; game < SETUP_PICK_GAMES; game++)
+				pick.in_app[game] = pick_games >> game & 1;
+			printf("startable %d %d %d\n", setup_pick_startable(&pick, &games, SETUP_PICK_HALO),
+				setup_pick_startable(&pick, &games, SETUP_PICK_HALO2), setup_pick_startable(&pick, &games, SETUP_PICK_HALO3));
+			printf("picked %d\n", setup_pick_game(&system, &pick));
+		}
+		else
+			setup_your_games(&system, &games_places, timeout);
 		while (test.step < test.count && !strncmp(test.steps[test.step], "shot:", 5))
 			buttons();
 		printf("steps %d of %d\n", test.step, test.count);
