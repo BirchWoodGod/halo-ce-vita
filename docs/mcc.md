@@ -208,6 +208,40 @@ A Workshop campaign level plays as the stock level it replaces (its
 scripts, co-op and its next level). The next level is the item's own when
 the item has one.
 
+### Playing a Halo 3 Workshop map in place
+
+A Halo 3 Workshop map plays from its item folder the same way, named
+`<file>@<item id>` (for example `shrine@3810044919`). Nothing is copied. It
+plays on Halo 3's MCC files. Its pages that live in shared files come from:
+
+- **The item ships `shared.map`** (in `halo3/maps/` or `maps/`): that
+  `shared.map`, and the item's `campaign.map` when it has one, but only for
+  that item's own maps. Any file the item doesn't ship comes from MCC's
+  folder. An item's maps never mix its `shared.map` with MCC's.
+- **Anything else** (most items): MCC's `shared.map` and `campaign.map`.
+
+Before the level is made, the game reads a sample of up to 64 of the map's
+pages in shared files, spread evenly. A compressed page must inflate. A
+stored page (codec -1, its two sizes equal) must lie inside its file. In a
+`shared.map` whose section table is all zero (an item's own, as Joust
+ships), a stored page's offset counts from the end of the file's header.
+
+An item's FMOD sound banks (`.fsb`) aren't read. Its maps play without
+their own sounds, and the log says so once per item.
+
+These maps are refused with one plain line, before anything is drawn:
+
+- the author asked for the map to stay in MCC (the map blocklist's
+  Workshop ids);
+- the item isn't installed, has no map of that name, or has two;
+- Halo 3's files aren't MCC's;
+- the file isn't a Halo 3 MCC map;
+- the item ships a changed `halo3.dll`, which this game can't use;
+- reads of its pages in shared files fail, so it was made for a different
+  `shared.map` (older items made before an MCC update are like this);
+- its stored pages point into a `shared.map` with sections, which means the
+  item expects a `shared.map` it doesn't ship.
+
 ### Joining a game on a custom map
 
 A custom map is checked in full before a join. The host sends its Workshop

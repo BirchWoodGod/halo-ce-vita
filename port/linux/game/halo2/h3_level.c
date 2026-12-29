@@ -61,6 +61,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 
 #include "cseries.h"
 #include "cseries_windows.h"
+#include "h2_workshop_maps.h"
 #include "h3_level.h"
 #include "h2_make_state.h"
 #include "h3_coop.h"
@@ -22679,9 +22680,11 @@ H3_ALIGN static boolean level_read(struct build *build)
 			build_fail(build, "its collision is damaged");
 			goto done;
 		}
-		/* (ODST: the level's collision the large collision BSP, the root's
-		second block, when the first is empty) */
-		if (h3_odst && h3_resource_read32(r, r->root) < 1 && h3_resource_read32(r, r->root + 0xC) >= 1)
+		/* (the level's collision the large collision BSP, the root's second
+		block, when the first is empty: ODST's levels, and Halo 3 maps built
+		with the Editing Kit - Koi Swamp's first block is empty, its second
+		holds one BSP; a stock Halo 3 level always has the first) */
+		if (h3_resource_read32(r, r->root) < 1 && h3_resource_read32(r, r->root + 0xC) >= 1)
 			large = TRUE;
 		if (h3_resource_read32(r, r->root + (large ? 0xC : 0)) < 1 ||
 			!h3_resource_pointer(r, r->root + (large ? 0x10 : 4), &kind, &at) || kind != 2)
@@ -31954,6 +31957,10 @@ char const *h3_maps_directory_of(char const *name)
 	char path[512];
 	FILE *file;
 
+	/* (port) an MCC Workshop item's level, <file>@<item id>: its item's
+	folder (h2_workshop_maps.h) */
+	if (name && name[0] && h3_workshop_level_folder(name))
+		return h3_workshop_level_folder(name);
 	if (name && name[0] && snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, name) < (int)sizeof(path) &&
 		(file = fopen(path, "rb")) != NULL)
 	{
@@ -31993,7 +32000,9 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 		return FALSE;
 	}
 	snprintf(source, sizeof(source), "%s%s.map", maps_directory, name);
-	snprintf(shared, sizeof(shared), "%sshared.map", maps_directory);
+	/* (an MCC Workshop item's map: its item's shared.map when it ships one,
+	else MCC's, h2_workshop_maps.h) */
+	snprintf(shared, sizeof(shared), "%sshared.map", h3_workshop_shared_folder(maps_directory, "shared.map"));
 	if (!direct_file_exists(source))
 	{
 		snprintf(why, (size_t)why_size, "there is no %s", source);

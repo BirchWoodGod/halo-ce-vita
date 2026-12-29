@@ -938,7 +938,7 @@ static int item_maps_named(const char *folder, int depth, const char *stem, int 
 	return count;
 }
 
-/* port: a Halo 2 level's map in its item (h2_workshop_maps.h): the .map file `stem` names, anywhere three
+/* port: a Halo 2 or Halo 3 level's map in its item (h2_workshop_maps.h): the .map file `stem` names, anywhere three
 folders deep (items keep them in maps, Maps, halo2 or h2_maps_win64_dx11); with cut (a name cut short to fit
 a level's), the one map it starts when no map has it whole. 1 and its host path; 0 none; -1 more than one */
 int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size)
@@ -989,6 +989,40 @@ int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char
 	pthread_mutex_unlock(&lock);
 	snprintf(path, size, "%s", found);
 	return 1;
+}
+
+/* (steam_workshop_item_files) a folder's files whose names end with `ending`, depth folders below too */
+static int item_files_ending(const char *folder, int depth, const char *ending)
+{
+	void *directory = posix_directory_open(folder);
+	char name[256], child[STEAM_WORKSHOP_PATH_SIZE];
+	unsigned long ending_length = (unsigned long)strlen(ending);
+	int count = 0;
+
+	if (!directory)
+		return 0;
+	while (posix_directory_next(directory, name, sizeof(name)))
+	{
+		unsigned long length = (unsigned long)strlen(name);
+
+		if (!length || name[0] == '.' || !join(child, sizeof(child), folder, name))
+			continue;
+		if (length >= ending_length && !strcasecmp(name + length - ending_length, ending) && is_file(child))
+			count++;
+		else if (depth > 0 && is_directory(child))
+			count += item_files_ending(child, depth - 1, ending);
+	}
+	posix_directory_close(directory);
+	return count;
+}
+
+int steam_workshop_item_files(const char *item_id, const char *ending)
+{
+	char folder[STEAM_WORKSHOP_PATH_SIZE];
+
+	if (!ending || !ending[0] || !steam_workshop_item_folder(item_id, folder, sizeof(folder)))
+		return 0;
+	return item_files_ending(folder, 4, ending);
 }
 
 /* Only the two resource names in MCC package/shared namespaces are redirected.

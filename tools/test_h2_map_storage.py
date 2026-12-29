@@ -3,7 +3,8 @@ and how MCC Workshop levels are named and find their shared files
 (h2_workshop_maps.c): stored whole or in chunks by the header alone, a
 stale chunk table on a whole map never read, zlib chunks without an end
 taken, damaged ones refused; <file>@<item id> names; an item's own
-shared.map in MCC's layout, then h2_maps_win64_dx11, then maps. Builds
+shared.map in MCC's layout, then h2_maps_win64_dx11, then maps; Halo 3's
+own shared.map and campaign.map in halo3\\maps, then maps. Builds
 port/linux/tests/h2_map_storage_test.c with the port's zlib, on streams and
 item folders made here. No game assets.
 
@@ -50,6 +51,11 @@ def items(folder):
     ]
     for name in files:
         (folder / ("d:\\maps_halo2_workshop\\" + name)).write_bytes(b"x")
+    # (Halo 3's: 600 its own shared.map and campaign.map in MCC's layout and
+    # a stray maps\shared.map, 700 shared.map alone in maps, 800 textures.dat)
+    for name in ["600\\halo3\\maps\\shared.map", "600\\halo3\\maps\\campaign.map", "600\\maps\\shared.map",
+                 "700\\maps\\shared.map", "800\\maps\\textures.dat"]:
+        (folder / ("d:\\maps_halo3_workshop\\" + name)).write_bytes(b"x")
 
 
 def test_h2_map_storage(tmp_path):

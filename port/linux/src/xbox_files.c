@@ -672,19 +672,22 @@ static void translate_halo2(const char *cursor, char *resolved, unsigned long si
 	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_in_place, halo3_files_folder);
 }
 
-/* maps_halo2_workshop\<item id>\...: an MCC Workshop item's own folder (a Halo 2 item's maps and shared files), in
-the Steam library that has it, read in place (halo2/h2_map_storage.h, steam_workshop_item_folder). The rest of the
-path after the id in rest */
+/* maps_halo2_workshop\<item id>\... (or maps_halo3_workshop\...): an MCC Workshop item's own folder (a Halo 2 or
+Halo 3 item's maps and shared files), in the Steam library that has it, read in place (halo2/h2_map_storage.h,
+steam_workshop_item_folder). The rest of the path after the id in rest */
 static void translate_halo2_workshop(const char *cursor, char *resolved, unsigned long size, const char **rest)
 {
-	static const char folder[] = "maps_halo2_workshop";
+	static const char halo2[] = "maps_halo2_workshop", halo3[] = "maps_halo3_workshop";
 	char id[STEAM_WORKSHOP_ID_SIZE], found[1024];
-	unsigned long length = (unsigned long)strlen(folder), digits = 0;
+	unsigned long length = (unsigned long)strlen(halo2), digits = 0;
 
 	while (*cursor == '\\' || *cursor == '/')
 		cursor++;
-	if (strncasecmp(cursor, folder, length) || (cursor[length] != '\\' && cursor[length] != '/'))
+	if ((strncasecmp(cursor, halo2, length) && strncasecmp(cursor, halo3, length)) ||
+		(cursor[length] != '\\' && cursor[length] != '/'))
+	{
 		return;
+	}
 	cursor += length + 1;
 	while (cursor[digits] >= '0' && cursor[digits] <= '9' && digits + 1 < sizeof(id))
 	{
@@ -1849,7 +1852,7 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		if (drive == 'd')
 			translate_workshop(cursor, resolved, sizeof(resolved), &cursor);
 #ifdef HALO_HALO2
-		/* port: an MCC Workshop item's Halo 2 maps, in place */
+		/* port: an MCC Workshop item's Halo 2 and Halo 3 maps, in place */
 		if (drive == 'd')
 			translate_halo2_workshop(cursor, resolved, sizeof(resolved), &cursor);
 		/* port: Halo 2 mode's files in MCC's install, in place (halo2_files.c) */

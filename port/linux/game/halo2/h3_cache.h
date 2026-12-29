@@ -283,4 +283,30 @@ char const *h3_cache_locale_text_at(
 	long index,
 	unsigned long *string_id);
 
+/* (an MCC Workshop map's check before it plays, halo2_mode.c) its pages in
+shared files: how many, how many stored (codec -1), and a sample of them
+read (up to H3_CACHE_CHECK_SAMPLES, spread over them; a compressed one
+inflated, its first 4 MB at most). On a shared.map the map wasn't built for
+about half of such reads fail (46-56% in all 5 cases surveyed) */
+enum { H3_CACHE_CHECK_SAMPLES = 64 };
+
+struct h3_cache_shared_check
+{
+	long shared_pages;
+	long stored_pages;
+	long sampled;
+	long failed;
+	/* the map's pages are in the zone's layout (an Editing Kit map's) */
+	boolean zone_layout;
+	/* a stored page in a shared file that has a section table: MCC's own
+	layout, which a stored page at a file offset can't be told right in */
+	boolean stored_in_sectioned;
+	/* the shared file of the first page that failed ("" none) */
+	char failed_file[64];
+};
+
+void h3_cache_shared_pages_check(
+	struct h3_cache *cache,
+	struct h3_cache_shared_check *check);
+
 #endif
