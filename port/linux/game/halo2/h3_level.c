@@ -511,6 +511,7 @@ struct bitmap
 	float source_scales[4];
 	long detail_sources[4];
 	boolean needs_alpha;         /* a shader of it draws its alpha (alpha tested, transparent, water, blended) */
+	boolean detail_mean_past;    /* (a product) its detail, where repeated more than it holds, taken as its mean (a halogram's overlay) */
 	short force_alpha;           /* its alpha made this (0: its own): water made a colour */
 	boolean keep;                /* (mode 1) its pixels kept too, for a terrain's composite */
 	boolean additive;            /* a sky's additive cloud: its colour times its alpha, dimmed */
@@ -6723,7 +6724,15 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	here: no base map, no illumination. Made as its overlay times its mask (option 100: the one map times the other
 	times the detail multiplier), times its albedo colour times HALO_H3_MIST_LIGHT (0.25: a STAND-IN for the SH light
 	at its place - the level's interior light; this engine does not light an added sheet), added.
-	HALO_H3_MIST_LIGHT=0: not drawn, as before */
+	HALO_H3_MIST_LIGHT=0: not drawn, as before.
+	An overlay repeated over its mask more times than the product holds - Hugetowers' shield dome,
+	cov_shield_dome_inner1: m35_cov_dome_grid_detail, a 256 texel cell pattern, 30 times over its mask, 7.5 of its texels to
+	one of the product's - is taken as its mean over a repeat: Halo 3 reads the overlay through its own mipmaps, and
+	a pattern finer than the product's texels is what they average away. Made at one point a texel (and even as the
+	mean of the texels each covers, h3_footprint.inc) it was grain, drawn over the sky inside the dome as white and blue
+	noise. Its strength is times its edge fade's center tint where that is below 1 (the dome's 0.12: its face-on share;
+	INFERRED from the tint's name, not confirmed against the game - every stock map's halogram drawn by this rule has
+	1). HALO_H3_MIST_OVERLAY_MEAN=0: as before (each texel's footprint, no tint) */
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_MIST_LIGHT", 0.25f) > 0.0f)
 	{
@@ -6737,9 +6746,21 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		{
 			int c;
 
+			float center[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+			boolean mean = env_float("HALO_H3_MIST_OVERLAY_MEAN", 1.0f) != 0.0f;
+
 			shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+			/* (its edge fade's center tint, the face-on share of it, where that dims: the dome's 0.12 0.13 0.15; 1, nothing
+			changed, on every stock map's halogram drawn so) */
+			if (!mean || template_option(build, template_tag, 6) != 1 ||
+				!shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", center))
+			{
+				center[0] = center[1] = center[2] = 1.0f;
+			}
 			for (c = 0; c < 3; c++)
-				build->bitmaps[product].product_tint[c] = albedo[c] * env_float("HALO_H3_MIST_LIGHT", 0.25f);
+				build->bitmaps[product].product_tint[c] = albedo[c] * env_float("HALO_H3_MIST_LIGHT", 0.25f) *
+					(center[c] >= 0.0f && center[c] < 1.0f ? center[c] : 1.0f);
+			build->bitmaps[product].detail_mean_past = mean;
 			s = &build->shaders[build->shader_count];
 			s->bitmap = product;
 			base_tag = mask_tag;
@@ -17757,22 +17778,19 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 	free(rgba);
 }
 
+#include "h3_footprint.inc"
+
 /* a kept map's texel (wrapped) at u, v (0..1 a repeat), RGBA 0..1, its
 colours as light (the drawn colour squared) */
 H3_ALIGN static void kept_sample(struct bitmap const *b, float u, float v, float out[4])
 {
-	long w = b->made_width, h = b->made_height, x, y;
-	unsigned char const *t;
+	h3_footprint_sample(b->kept, b->made_width, b->made_height, u, v, 0.0f, 0.0f, out);
+}
 
-	u -= floorf(u);
-	v -= floorf(v);
-	x = (long)(u * w) % w;
-	y = (long)(v * h) % h;
-	t = b->kept + 4 * (y * w + x);
-	out[0] = t[0] / 255.0f * (t[0] / 255.0f);
-	out[1] = t[1] / 255.0f * (t[1] / 255.0f);
-	out[2] = t[2] / 255.0f * (t[2] / 255.0f);
-	out[3] = t[3] / 255.0f;
+/* (the same over a footprint du by dv repeats: its texels' mean, h3_footprint.inc) */
+H3_ALIGN static void kept_sample_over(struct bitmap const *b, float u, float v, float du, float dv, float out[4])
+{
+	h3_footprint_sample(b->kept, b->made_width, b->made_height, u, v, du, dv, out);
 }
 
 /* a render method's albedo made one map (bitmap_product): at the base's
@@ -17858,6 +17876,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	float layer_weight[8 * 64];  /* and weights) */
 	boolean sky_alpha_empty;     /* (a sky layer whose base map has no alpha: drawn as before the render-distance round) */
 	int plasma_channels[3];      /* (option 106: which channel each noise map holds its value in, and whether the shape is its map's alpha) */
+	float footprint[4];          /* (the detail's and the second detail's footprints, in repeats: h3_footprint.inc) */
+	boolean mean_past = FALSE;   /* (its detail taken as its mean: detail_mean_past) */
+	float detail_mean[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 	if (!base->kept || (detail && !detail->kept) || (detail2 && !detail2->kept) || !w || !h)
 	{
@@ -17888,6 +17909,39 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				}
 			plasma_channels[n] = highest - lowest > 8.0f / 255.0f ? 3 : 0;
 		}
+	}
+	/* (a detail repeated more times than the product holds - more than one of its texels to one of the product's
+	- read as the mean of the texels a product texel covers, not one point of them: h3_footprint.inc.
+	HALO_H3_PRODUCT_FOOTPRINT=0: one point, as before) */
+	footprint[0] = footprint[1] = footprint[2] = footprint[3] = 0.0f;
+	if (env_float("HALO_H3_PRODUCT_FOOTPRINT", 1.0f) != 0.0f)
+	{
+		footprint[0] = detail ? fabsf(b->source_scales[0]) / w : 0.0f;
+		footprint[1] = detail ? fabsf(b->source_scales[1]) / h : 0.0f;
+		footprint[2] = detail2 ? fabsf(b->source_scales[2]) / w : 0.0f;
+		footprint[3] = detail2 ? fabsf(b->source_scales[3]) / h : 0.0f;
+		if ((detail && (h3_footprint_taps(footprint[0], detail->made_width) > 1 || h3_footprint_taps(footprint[1], detail->made_height) > 1)) ||
+			(detail2 && (h3_footprint_taps(footprint[2], detail2->made_width) > 1 || h3_footprint_taps(footprint[3], detail2->made_height) > 1)))
+		{
+			/* (a halogram's overlay so repeated: its mean over a repeat, below) */
+			mean_past = b->detail_mean_past && detail && (h3_footprint_taps(footprint[0], detail->made_width) > 1 ||
+				h3_footprint_taps(footprint[1], detail->made_height) > 1);
+			platform_log("h3 level: %s: %lux%lu, its detail %.1f texels a texel: read as %s", b->path, w, h,
+				detail ? fmaxf(footprint[0] * detail->made_width, footprint[1] * detail->made_height) : 0.0f,
+				mean_past ? "its mean over a repeat" : "their mean");
+		}
+	}
+	if (mean_past)
+	{
+		unsigned long i, n = (unsigned long)detail->made_width * detail->made_height;
+		double sum[4] = { 0.0, 0.0, 0.0, 0.0 };
+		int k;
+
+		for (i = 0; i < n; i++)
+			for (k = 0; k < 4; k++)
+				sum[k] += k < 3 ? detail->kept[4 * i + k] / 255.0 * (detail->kept[4 * i + k] / 255.0) : detail->kept[4 * i + k] / 255.0;
+		for (k = 0; k < 4; k++)
+			detail_mean[k] = n ? (float)(sum[k] / n) : 0.0f;
 	}
 	rgba = malloc(w * h * 4);
 	if (!rgba)
@@ -17936,10 +17990,12 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 			int k;
 
 			kept_sample(base, u, v, c);
-			if (detail)
-				kept_sample(detail, u * b->source_scales[0], v * b->source_scales[1], d);
+			if (mean_past)
+				memcpy(d, detail_mean, sizeof(d));
+			else if (detail)
+				kept_sample_over(detail, u * b->source_scales[0], v * b->source_scales[1], footprint[0], footprint[1], d);
 			if (detail2)
-				kept_sample(detail2, u * b->source_scales[2], v * b->source_scales[3], d2);
+				kept_sample_over(detail2, u * b->source_scales[2], v * b->source_scales[3], footprint[2], footprint[3], d2);
 			if (b->product_base)
 			{
 				/* (the base alone, at its own size, texel for texel: its light and tint as the product's rule gives the
