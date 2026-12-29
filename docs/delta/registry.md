@@ -85,7 +85,7 @@ never carries: retired ones, and the game list's own.
 | 5 | `md_maps` | retired | yes |  |
 | 6 | `coop` | assigned, not offered yet |  |  |
 | 7 | `ai_sync` | assigned, not offered yet |  |  |
-| 8 | `vote` | assigned, not offered yet |  |  |
+| 8 | `vote` | proposal |  | votes (VOTE_STATE, 48; VOTE_CHOICE, 49). Built in Chupathingy, not released |
 | 9 | `console_slots` | retired | yes |  |
 | 10 | `moderation` | in use |  |  |
 | 11 | `bomb` | in use |  |  |
@@ -355,6 +355,8 @@ sent; none means any Delta session.
 | 45 | SCRIPT_COMMAND | client to host | `script_rcon` |
 | 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
 | 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
+| 48 | VOTE_STATE | host to client | `vote` |
+| 49 | VOTE_CHOICE | client to host | `vote` |
 
 ## Map families
 

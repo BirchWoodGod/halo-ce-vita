@@ -262,8 +262,9 @@
     {
       "bit": 8,
       "name": "vote",
-      "status": "assigned, not offered yet",
-      "ports_never_send": false
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "votes (VOTE_STATE, 48; VOTE_CHOICE, 49): the host runs a lobby ballot, a matchmaking veto or a chat vote and tells each machine its state; a client sends its players' choices. A machine without it votes by chat lines. Built in Chupathingy, not released"
     },
     {
       "bit": 9,
@@ -1387,6 +1388,18 @@
       "name": "SHADOWRUN_REQUEST",
       "direction": "client to host",
       "capability": "shadowrun"
+    },
+    {
+      "type": 48,
+      "name": "VOTE_STATE",
+      "direction": "host to client",
+      "capability": "vote"
+    },
+    {
+      "type": 49,
+      "name": "VOTE_CHOICE",
+      "direction": "client to host",
+      "capability": "vote"
     }
   ],
   "map_families": [
