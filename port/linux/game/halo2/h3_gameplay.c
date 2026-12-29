@@ -463,8 +463,6 @@ void h3_gameplay_map_loaded(void)
 
 void platform_log(char const *format, ...);
 
-#include <math.h>
-
 /* (units.c's unit_find_nearby_seat) whether a Halo 3 seat's entrance is
 within its facing angle (the retail game's seat field, h2_vehicles.c wrote its
 cosine) of the unit's facing, on the level - a player beside two vehicles
