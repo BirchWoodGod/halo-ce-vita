@@ -286,9 +286,24 @@ volatile int vita_host_cutscene_playing;
 unsigned char cinematic_in_progress(void);
 unsigned char game_time_initialized(void);
 
-static int stick_moved(unsigned char value)
+/* a stick is input when it changes or is pushed well out, not for where it
+rests: a worn stick rests off its middle (the dev Vita's left stick at 93 of
+255, its right at 155), and taken as input for that it held the system's
+standby off for as long as the game ran. Each axis keeps the value its last
+input was at */
+#define STICK_CHANGE 10
+#define STICK_PUSHED 72
+
+static int stick_moved_from(unsigned char value, unsigned char *reference)
 {
-	return value < 128 - 32 || value > 128 + 32;
+	int change = (int)value - (int)*reference;
+
+	if (change > STICK_CHANGE || change < -STICK_CHANGE)
+	{
+		*reference = value;
+		return 1;
+	}
+	return value < 128 - STICK_PUSHED || value > 128 + STICK_PUSHED;
 }
 
 /* each panel's active area (sceTouchGetPanelInfo), to scale its positions
@@ -741,7 +756,10 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 	static int started;
 	struct vita_ctrl_sample data;
 	unsigned long long now;
+	static unsigned char stick_at[4][4] = { { 128, 128, 128, 128 }, { 128, 128, 128, 128 }, { 128, 128, 128, 128 },
+		{ 128, 128, 128, 128 } };
 	int touches_started = 0;
+	int sticks;
 	int player;
 
 	if (!started)
@@ -774,8 +792,9 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 	pad is not, after its first frame; the gyroscope never is) */
 	/* (the pad's word also carries states that are nobody's press: headphones
 	in, the volume keys, input taken by the system; only the buttons count) */
-	if ((data.buttons & INPUT_BUTTONS) || (pad->buttons & INPUT_BUTTONS) || stick_moved(data.lx) ||
-		stick_moved(data.ly) || stick_moved(data.rx) || stick_moved(data.ry) || touches_started ||
+	sticks = stick_moved_from(data.lx, &stick_at[0][0]) | stick_moved_from(data.ly, &stick_at[0][1]) |
+		stick_moved_from(data.rx, &stick_at[0][2]) | stick_moved_from(data.ry, &stick_at[0][3]);
+	if ((data.buttons & INPUT_BUTTONS) || (pad->buttons & INPUT_BUTTONS) || sticks || touches_started ||
 		!vita_host_last_input_us)
 	{
 		vita_host_last_input_us = now;
@@ -787,8 +806,11 @@ void vita_host_pad_read(struct vita_host_pad *pad)
 	vita_host_last_pad_read_us = now;
 	for (player = 1; player < 4; player++)
 	{
-		if (vita_ctrl_ports_player(&ctrl_ports, player, &data) && (data.buttons || stick_moved(data.lx) ||
-			stick_moved(data.ly) || stick_moved(data.rx) || stick_moved(data.ry)))
+		if (!vita_ctrl_ports_player(&ctrl_ports, player, &data))
+			continue;
+		sticks = stick_moved_from(data.lx, &stick_at[player][0]) | stick_moved_from(data.ly, &stick_at[player][1]) |
+			stick_moved_from(data.rx, &stick_at[player][2]) | stick_moved_from(data.ry, &stick_at[player][3]);
+		if ((data.buttons & INPUT_BUTTONS) || sticks)
 			vita_host_last_input_us = now;
 	}
 }
