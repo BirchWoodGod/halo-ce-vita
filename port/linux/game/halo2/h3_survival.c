@@ -630,6 +630,7 @@ enum
 	_value_set_count,
 	_value_time_limit,
 	_value_wave_squad,
+	_value_wave_dropship,
 	_statement_waves_per_round,
 	_statement_rounds_per_set,
 	_statement_lives,
@@ -667,8 +668,7 @@ static struct
 	{ "survival_mode_get_wave_squad", _value_wave_squad },
 	{ "survival_mode_get_debug_bonus_round", _value_zero }, { "survival_mode_scenario_extras_enable", _value_zero },
 	{ "survival_mode_scenario_boons_enable", _value_zero }, { "survival_mode_current_wave_is_flood", _value_zero },
-	/* (no dropship carries a wave here yet: it is placed where it stands) */
-	{ "survival_mode_current_wave_uses_dropship", _value_zero },
+	{ "survival_mode_current_wave_uses_dropship", _value_wave_dropship },
 	{ "survival_mode_is_pregame", _value_is_pregame }, { "survival_mode_meets_set_start_requirements", _value_can_start },
 	{ "survival_mode_current_wave_is_initial", _value_is_initial }, { "survival_mode_current_wave_is_boss", _value_is_boss },
 	{ "survival_mode_current_wave_is_bonus", _value_is_bonus },
@@ -743,6 +743,10 @@ boolean h3_survival_value(char const *name, float const *arguments, long count, 
 	case _value_time_limit: *value = h3vv.read ? (float)h3vv.time_limit_minutes : 0.0f; break;
 	/* (the wave's squad type, h3_survival_waves.inc; 0 with no variant) */
 	case _value_wave_squad: *value = h3v.wave_squad != NONE ? (float)h3v.wave_squad : 0.0f; break;
+	/* (whether the wave comes by dropship: the high bit of the variant's 2-bit wave kind, read so - a STAND-IN reading: every wave of
+	MCC's classic variant has kind 2. Off unless HALO_H3_SURVIVAL_DROPSHIPS=1: with it the scripts place the wave in limbo and load it
+	into a Phantom, which this engine does not fly to ODST's drop points yet - 0, the wave placed where it stands) */
+	case _value_wave_dropship: *value = h3vw_wave_dropship() ? 1.0f : 0.0f; break;
 	/* (one player's: the team's score is the first's here, the others' 0, so the scripts' sum of four is the team's) */
 	case _value_score: *value = count > 0 && arguments[0] == 0.0f ? (float)h3v.score : 0.0f; break;
 	default: *value = 0.0f; break;

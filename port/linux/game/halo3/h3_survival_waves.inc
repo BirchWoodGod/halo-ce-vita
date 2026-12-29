@@ -121,6 +121,23 @@ static short h3vw_wave_type(void)
 	return (short)definition->squads[(at % (definition->count < 5 ? definition->count : 5))];
 }
 
+/* (the wave now begun) whether it comes by dropship: its definition's kind's high bit, HALO_H3_SURVIVAL_DROPSHIPS=1 alone */
+static boolean h3vw_wave_dropship(void)
+{
+	static int on = -1;
+	struct h3_survival_wave_definition const *definition;
+
+	if (on < 0)
+		on = getenv("HALO_H3_SURVIVAL_DROPSHIPS") && atoi(getenv("HALO_H3_SURVIVAL_DROPSHIPS"));
+	if (!on || !h3vv.read || h3v.round < 0)
+		return FALSE;
+	if (h3v.bonus)
+		definition = &h3vv.bonus_wave;
+	else
+		definition = &h3vv.waves[h3v.round > 2 ? 2 : h3v.round][h3v.wave <= 0 ? 0 : h3v.wave >= h3v.waves_per_round - 1 ? 2 : 1];
+	return (definition->kind & 2) != 0;
+}
+
 /* (the wave now begun) its squad type in the log */
 static void h3vw_wave_log(short type)
 {
