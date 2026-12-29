@@ -17,17 +17,18 @@ player's files' own.
 [halo3] front_end: "auto" (Halo 3's own front end where the files have
 mainmenu.map, else this one), "chupathingy" (this one, whatever the files),
 "basic" (the earlier stand-in: h3_menu_basic.c's own screens). Halo 3: ODST
-keeps its own rows (the basic front end's).
+has its own rows: CAMPAIGN, FIREFIGHT, SETTINGS, QUIT.
 
 Screens (each a _basic_screen_* of h3_menu_basic.c's):
 - the main menu: CAMPAIGN, MATCHMAKING, CUSTOM GAMES, JOIN GAME, FORGE,
-  THEATER, SETTINGS, QUIT;
+  THEATER, FRIENDS and CLAN (where Delta is on: h3_social.h's screens),
+  SETTINGS, QUIT;
 - the campaign lobby (MISSION, DIFFICULTY, CO-OP PLAYERS, PLAY ON: This PC
   or Local Network - h3_coop.c's split screen, h3_net.c's network co-op -,
   START GAME) and its SELECT MISSION and SELECT DIFFICULTY; the missions are
   those of the files, named and described by maps\info, in Halo 3's order;
-  the difficulty icons are a campaign level's own (difficulty_large_ui), our
-  own marks where none is read;
+  the difficulty icons are a campaign level's own (difficulty_large_ui's
+  sprites), our own marks where none is read;
 - the custom games lobby: PLAY ON (This PC, Local Network, Online), then the
   basic lobby's rows, GAME TYPE opening SELECT GAME TYPE;
 - JOIN GAME: LAN GAMES, ONLINE GAMES, JOIN BY ADDRESS (the basic screens);
@@ -38,6 +39,7 @@ Screens (each a _basic_screen_* of h3_menu_basic.c's):
   page on Halo 3's keys; MORE SETTINGS, the Guide's), APPEARANCE (the basic
   profile screen: profile, name, species, armour, colours, emblem), DISPLAY
   (brightness, the front end's style and background).
+The presses play Halo 3's own front end sounds (h3_front_scene.inc).
 */
 
 #if defined(HALO_GAME_BROWSER)

@@ -5,42 +5,44 @@ The background of Chupathingy's own Halo 3 front end (h3_front_screens.inc,
 included by halo2/h3_menu_basic.c): a multiplayer level of the player's own
 Halo 3 files, loaded as this engine's main menu loads its map - the shell
 level halo2_mode.c already loads when there is no ui.map (no player made in
-it, no game variant run; every return to the menus comes back to it) - and
-seen through slow cinematic shots of our own, in the manner of a game's
-attract camera: each shot a gentle dolly along a short straight path, its
-start and stop eased, about H3FS_SHOT_MS long, faded in and out to the next.
+it, no game variant run) - and seen through slow cinematic shots, in the
+manner of a game's attract camera: each shot a gentle move along a short
+straight path, its start and stop eased, about H3FS_SHOT_MS long, faded in
+and out to the next. Also the menus' sounds (below).
 
 - Which level ([halo3] menu_background_map, else the open-air level last
   played, else the first of the list below in the files in use). An
   enclosed level (The Pit, Foundry, Epitaph...) would show its roof.
-- The shots, made once the level is up, from the level itself:
-  - the scenario's own cutscene camera points (scnr 0x434, 0x3C each: name
-    4, position 0x24, yaw 0x30, pitch 0x34, as h3_campaign.c reads them),
-    where the level has three or more that pass the checks below: each one
-    a shot, the camera pushing gently forward along its own view;
-  - else shots chosen by sampling: a target among the players' starting
+  Halo 3: ODST has no multiplayer level: its menus have none.
+- The shots, up to H3FS_SHOTS, made once the level is up, from the level:
+  - first the scenario's own cutscene camera points (scnr 0x434, 0x3C each:
+    name 4, position 0x24, yaw 0x30, pitch 0x34, as h3_campaign.c reads
+    them), the level makers' views (h3fs_shots_from_points' checks);
+  - then shots chosen by sampling: a target among the players' starting
     places (Halo 3's spawn points: where the game is played), a camera
     30..100 units from it at 6..22 degrees up, kept only if it is in the
     open (nothing within H3FS_CLEARANCE on six sides, ground below it, no
     roof just over it) and sees its target, its frame not filled by
     anything nearer than half the way to the target; scored by how open
     it is, how deep its view is and how many other starting places it
-    sees; the best few, each from a different side, then each one's dolly
-    path checked the same way; the target a little right of the frame's
-    middle, clear of the menu's rows. A level where fewer than three pass
-    (High Ground, Last Resort) gets a looser second sampling: no roof
-    check, 0.6 of the room, up to 36 degrees up.
+    sees; the best, each from a different side, then each one's path
+    checked the same way; the target a little right of the frame's
+    middle, clear of the menu's rows. A level where fewer than four pass
+    (High Ground) gets a looser second sampling: no roof check, 0.6 of the
+    room, up to 36 degrees up.
   The level's names, places and pictures are not kept anywhere: the shots
   are made again each time the level is (the same ones: the sampling's
   numbers start from the level's name).
 - The camera is never inside the level: a shot whose path or place fails a
   check is not used, and a camera that comes within H3FS_SAFETY of the level
   while a shot plays cuts to the next.
+- The stills: each shot's frame, kept for the run and shown in the level's
+  place at every return to the menus after the first (no level made again).
 - [halo3] menu_background: "level" (the default: the level when the menus
-  first come up, its stills - below - at each return after that, so the
-  menus are back at once), "live" (the level at every return, made again
-  each time: 12 to 22 s), "still" (the first shot held), "plain" (no level:
-  this engine's main menu's own map stays under our backdrop).
+  first come up, its stills at each return after that, so the menus are
+  back at once), "live" (the level at every return, made again each time:
+  12 to 22 s), "still" (the first shot held), "plain" (no level: this
+  engine's main menu's own map stays under our backdrop).
 
 Nothing of the level is changed: it is loaded and drawn as any.
 */
@@ -683,19 +685,27 @@ static float h3fs_fade_now(void)
 	return h3fs.fade;
 }
 
-/* the camera at a share t of a shot's path, eased in and out (a smoother step) */
+/* where a shot's camera, and what it looks at, are at a share t of its path, eased in and out (a smoother step) */
+static void h3fs_camera_place(struct h3fs_shot const *shot, float t, real_point3d *position, real_point3d *look)
+{
+	float eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+
+	position->x = shot->start.x + eased * (shot->end.x - shot->start.x);
+	position->y = shot->start.y + eased * (shot->end.y - shot->start.y);
+	position->z = shot->start.z + eased * (shot->end.z - shot->start.z);
+	look->x = shot->look_start.x + eased * (shot->look_end.x - shot->look_start.x);
+	look->y = shot->look_start.y + eased * (shot->look_end.y - shot->look_start.y);
+	look->z = shot->look_start.z + eased * (shot->look_end.z - shot->look_start.z);
+}
+
+/* the camera set at a share t of a shot's path */
 static void h3fs_camera_on(struct h3fs_shot const *shot, float t)
 {
 	real_point3d position, look;
 	real_vector3d forward, up, side;
-	float eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f), length;
+	float length;
 
-	position.x = shot->start.x + eased * (shot->end.x - shot->start.x);
-	position.y = shot->start.y + eased * (shot->end.y - shot->start.y);
-	position.z = shot->start.z + eased * (shot->end.z - shot->start.z);
-	look.x = shot->look_start.x + eased * (shot->look_end.x - shot->look_start.x);
-	look.y = shot->look_start.y + eased * (shot->look_end.y - shot->look_start.y);
-	look.z = shot->look_start.z + eased * (shot->look_end.z - shot->look_start.z);
+	h3fs_camera_place(shot, t, &position, &look);
 	forward.i = look.x - position.x, forward.j = look.y - position.y, forward.k = look.z - position.z;
 	length = sqrtf(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
 	if (length <= 0.0f)
@@ -713,16 +723,6 @@ static void h3fs_camera_on(struct h3fs_shot const *shot, float t)
 		up.i = -up.i, up.j = -up.j, up.k = -up.k;
 	director_script_camera(TRUE);
 	scripted_camera_set_camera_point_absolute(&position, &forward, &up, 60.0f * 0.01745329f, 0);
-}
-
-/* where a shot's camera is at a share t of its path */
-static void h3fs_camera_place(struct h3fs_shot const *shot, float t, real_point3d *position)
-{
-	float eased = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-
-	position->x = shot->start.x + eased * (shot->end.x - shot->start.x);
-	position->y = shot->start.y + eased * (shot->end.y - shot->start.y);
-	position->z = shot->start.z + eased * (shot->end.z - shot->start.z);
 }
 
 /* ---------- the stills
@@ -925,7 +925,7 @@ static boolean h3fs_stills_draw(float left, float right, unsigned long now)
 static void h3fs_camera_update(unsigned long now)
 {
 	struct h3fs_shot const *shot;
-	real_point3d position;
+	real_point3d position, look;
 	float t, room;
 	unsigned long into;
 	boolean still = h3fs_background() == 1;
@@ -958,7 +958,7 @@ static void h3fs_camera_update(unsigned long now)
 	h3fs.fade = still ? 0.0f : into < H3FS_FADE_MS ? 1.0f - (float)into / (float)H3FS_FADE_MS :
 		into > H3FS_SHOT_MS - H3FS_FADE_MS ? (float)(into - (H3FS_SHOT_MS - H3FS_FADE_MS)) / (float)H3FS_FADE_MS : 0.0f;
 	/* (a camera come too near the level - a moving object, a door - cuts to the next shot, under black) */
-	h3fs_camera_place(shot, t, &position);
+	h3fs_camera_place(shot, t, &position, &look);
 	h3fs.relaxed = TRUE;
 	room = h3fs_openness(&position);
 	h3fs.relaxed = FALSE;
