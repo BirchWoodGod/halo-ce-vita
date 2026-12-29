@@ -663,21 +663,14 @@ static void first_start_done(const char *word)
 	fclose(file);
 }
 
+static void games_places(struct setup_games_places *places, unsigned long *versions);
+
 static void your_games(unsigned long long milliseconds)
 {
 	struct setup_games_places places;
-#ifdef HALO_HALO2
 	unsigned long versions[SETUP_GAMES_VERSIONS];
 
-	vita_made_level_versions(versions);
-#endif
-	memset(&places, 0, sizeof(places));
-	places.data_folder = VITA_DATA_DIRECTORY;
-	places.halo_maps = getenv("HALO_MAPS_ROOT") && *getenv("HALO_MAPS_ROOT") ? getenv("HALO_MAPS_ROOT") :
-		VITA_DATA_DIRECTORY "/maps";
-#ifdef HALO_HALO2
-	places.versions = versions;
-#endif
+	games_places(&places, versions);
 	setup_your_games(vita_system(), &places, milliseconds);
 }
 
@@ -835,6 +828,12 @@ static int quiet_run(void)
 	return only_own && *only_own == '1' && !(forced && *forced == '1');
 }
 
+static int game_program(int game, char *path, int size);
+
+/* where the card's games are looked for, and the versions of the compiled
+levels' makers they are judged by: this program's, or - a program without
+the Halo 2 and Halo 3 modes that has their programs beside it - the ones it
+was built beside (build.py reads them from the game's headers) */
 static void games_places(struct setup_games_places *places, unsigned long *versions)
 {
 	memset(places, 0, sizeof(*places));
@@ -844,6 +843,17 @@ static void games_places(struct setup_games_places *places, unsigned long *versi
 #ifdef HALO_HALO2
 	vita_made_level_versions(versions);
 	places->versions = versions;
+#elif defined(VITA_MADE_LEVEL_VERSIONS)
+	{
+		static const unsigned long built[SETUP_GAMES_VERSIONS] = { VITA_MADE_LEVEL_VERSIONS };
+		char path[256];
+
+		if (game_program(SETUP_PICK_HALO2, path, sizeof(path)) || game_program(SETUP_PICK_HALO3, path, sizeof(path)))
+		{
+			memcpy(versions, built, sizeof(built));
+			places->versions = versions;
+		}
+	}
 #else
 	(void)versions;
 #endif

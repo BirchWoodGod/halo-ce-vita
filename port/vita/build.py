@@ -594,6 +594,23 @@ def _missing(n: Writer, text: str) -> None:
     n.newline()
 
 
+def made_level_versions(game: Path) -> str:
+    """the versions of the compiled levels' makers (the game's h3_level.h and
+    h2_level.h), in host/vita_setup.c's order, for the program without the
+    Halo 2 and Halo 3 modes: CHOOSE A GAME judges the card's levels by them
+    when the two games' programs are beside it"""
+    names = [("h3_level.h", "H3_LEVEL_BSP_VERSION"), ("h3_level.h", "H3_LEVEL_BITMAPS_VERSION"),
+             ("h3_level.h", "H3_LEVEL_LIGHT_VERSION"), ("h3_level.h", "H3_LEVEL_MAKE_VERSION"),
+             ("h2_level.h", "H2_MAKE_VERSION"), ("h2_level.h", "H2_VITA_MAPS_FORMAT")]
+    values = []
+    for header, name in names:
+        found = re.search(rf"\b{name}\s*=\s*(\d+)", (game / LINUX_GAME / "halo2" / header).read_text(errors="replace"))
+        if not found:
+            raise SystemExit(f"Vita: {name} not found in the game's {header}")
+        values.append(found.group(1))
+    return ",".join(values)
+
+
 def vita_version(sln: Any) -> str:
     """the version the Vita says it is: the game's VERSION and the Vita's
     build count after it, as the other Warthog ports say theirs ("0.9.1a
@@ -1015,7 +1032,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # bit each, Halo: Combat Evolved, Halo 2, Halo 3. A device window fits
     # its own game; the emulator's 256 MB one both)
     program_games = 1 if not halo2 else 3 if halo2_device else 5 if halo3_device else 7
-    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) + [f"-DVITA_PROGRAM_GAMES={program_games}"] +
+    host_cflags = " ".join(HOST_FLAGS + (["-DHALO_HALO2"] if halo2 else []) + [
+        f"-DVITA_PROGRAM_GAMES={program_games}", f"-DVITA_MADE_LEVEL_VERSIONS={made_level_versions(game)}"] +
                            (["-DHALO_VITA_SMALL_BUFFERS"] if getattr(sln.args, "vita_halo2_device", False) or
                             getattr(sln.args, "vita_halo3_device", False) else []) + [
         version_define,
