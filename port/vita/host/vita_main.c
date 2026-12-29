@@ -92,11 +92,6 @@ watchdog's and the heartbeat's threads: 128 KB each, 1 MB elsewhere) */
 int halo_main(int argc, char **argv);
 void vita_host_memory_low_sample(void);
 
-const char *vita_host_data_directory(void)
-{
-	return VITA_DATA_DIRECTORY;
-}
-
 /* ---------- threads */
 
 struct thread_start

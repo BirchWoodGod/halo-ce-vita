@@ -103,6 +103,8 @@ setup-shots, a new one at most every 1.5 s, as BMP files).
 
 /* the release's data folder (a dev build reads its maps and disc image too) */
 #define RELEASE_DATA_DIRECTORY "ux0:data/warthog-vita"
+/* the screen a settings row asked for, for the start that shows it */
+#define SETUP_SHOW_FILE VITA_DATA_DIRECTORY "/setup_show.txt"
 
 void console_setup_start(void);
 void console_setup_after_data(const char *data_root);
@@ -732,9 +734,9 @@ void vita_setup_folder_asked(void)
 	const char *test = getenv("HALO_GAME_FOLDER");
 	const int choice = test && *test ? vita_folder_choice_parse(test) : vita_folder_choice_read();
 
-	if (file_has_line(VITA_DATA_DIRECTORY "/setup_show.txt", "folder"))
+	if (file_has_line(SETUP_SHOW_FILE, "folder"))
 	{
-		sceIoRemove(VITA_DATA_DIRECTORY "/setup_show.txt");
+		sceIoRemove(SETUP_SHOW_FILE);
 		log_text("setup: the settings asked for the game folder's screen");
 		game_folder_screen();
 		screens_done();
@@ -795,7 +797,6 @@ int vita_setup_maps(void)
 /* ---------- the first start's screens after the maps */
 
 #define FIRST_START_FILE VITA_DATA_DIRECTORY "/first_start.txt"
-#define SETUP_SHOW_FILE VITA_DATA_DIRECTORY "/setup_show.txt"
 /* the first start's screens wait this long for a player who isn't there */
 #define FIRST_START_MILLISECONDS 60000
 
@@ -917,11 +918,8 @@ static int first_start(void)
 	return 0;
 }
 
-/* (HALO_CONSOLE_PORT_SCREENS: the game's menu_functions.c, at the main menu
-with no network game, the settings' changes saved) a settings row's
-screen: the program started again, into it */
-/* the program started again into a screen (games, saves, pick): the word
-left in setup_show.txt for the start that shows it. 0: it could not be */
+/* the program started again into a screen (games, saves, pick, folder): the
+word left in setup_show.txt for the start that shows it. 0: it could not be */
 static int start_again_for(const char *word)
 {
 	char line[200], program[256];
@@ -947,6 +945,9 @@ static int start_again_for(const char *word)
 	return 0;
 }
 
+/* (HALO_CONSOLE_PORT_SCREENS: the game's menu_functions.c, at the main menu
+with no network game, the settings' changes saved) a settings row's
+screen: the program started again, into it */
 int console_port_screen(const char *row)
 {
 	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" :
