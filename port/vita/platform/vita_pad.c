@@ -224,6 +224,9 @@ const char *platform_gamepad_prompt_label(short gamepad_button)
 		return NULL;
 	if (pad_original)
 		return own[gamepad_button];
+	/* (Halo keeps the map's picture or word there, as it always had) */
+	if (controls_game == VITA_GAME_HALO)
+		return NULL;
 	glyph = vita_button_glyph(&icons_controls, gamepad_button, pad_in_menus() || command_menu_pad);
 	return glyph > VITA_GLYPH_NONE && glyph < VITA_GLYPH_COUNT ? labels[glyph] : NULL;
 }
@@ -344,6 +347,7 @@ static void pad_settings(void)
 	if (changed || game != controls_game || memcmp(layout, controls_layout, sizeof(layout)))
 	{
 		controls_game = game;
+		vita_host_pad_game(game);
 		memcpy(controls_layout, layout, sizeof(layout));
 		vita_controls_config_load_game(&controls, game, game == VITA_GAME_HALO ? NULL : layout);
 		icons_controls = controls;

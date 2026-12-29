@@ -769,6 +769,15 @@ static void test_checkpoints_poll(unsigned long long now)
 	next++;
 }
 
+/* the settings' Stick centre (0 off, 1 auto: every game, 2 halo2_3: Halo 2 and Halo 3 only) and the game played */
+static int stick_centre_choice, stick_centre_game;
+
+void vita_host_pad_game(int game)
+{
+	stick_centre_game = game;
+	ctrl_ports.rest_on = stick_centre_choice == 1 || (stick_centre_choice == 2 && game != 0);
+}
+
 /* whose the paired controllers are (input.paired_controllers, read again
 after a change in the settings): the first player's, or players' of their
 own. On a PS TV the first of them is the first player's either way: it has no
@@ -777,13 +786,16 @@ static void ctrl_players_read(void)
 {
 	static unsigned long settings_seen;
 	static int settings_read;
+	const char *stick_centre;
 
 	if (settings_read && settings_seen == halo_settings_generation)
 		return;
 	settings_read = 1;
 	settings_seen = halo_settings_generation;
-	/* (the settings' Stick centre: each stick from where it rests, unless off) */
-	ctrl_ports.rest_on = strcmp(config_string("input.stick_centre"), "off") != 0;
+	/* (the settings' Stick centre: each stick from where it rests, in every game or in Halo 2 and Halo 3 only) */
+	stick_centre = config_string("input.stick_centre");
+	stick_centre_choice = !strcmp(stick_centre, "auto") ? 1 : !strcmp(stick_centre, "off") ? 0 : 2;
+	vita_host_pad_game(stick_centre_game);
 	/* ((debug) HALO_PAD_TV=1: as a PS TV) */
 	ctrl_ports.tv = sceKernelGetModel() == SCE_KERNEL_MODEL_VITATV || (getenv("HALO_PAD_TV") && atoi(getenv("HALO_PAD_TV")));
 	if (strcmp(config_string("input.paired_controllers"), "own"))

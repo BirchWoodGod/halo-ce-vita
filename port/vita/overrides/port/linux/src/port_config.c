@@ -1199,10 +1199,11 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_desktop,
 		"Invert the gyroscope's up and down. With true, tilting the Vita up\n"
 		"looks down. The stick's invert is separate." },
-	{ "input.stick_centre", _config_string, "\"auto\"", "HALO_STICK_CENTRE", _environment_value, _platform_desktop,
+	{ "input.stick_centre", _config_string, "\"halo2_3\"", "HALO_STICK_CENTRE", _environment_value, _platform_desktop,
 		"Where a stick rests: \"auto\" learns it while the stick lies still and\n"
 		"measures from there (a worn stick rests off its middle, and would walk\n"
-		"or turn by itself); \"off\" takes the middle. Changes at once." },
+		"or turn by itself); \"off\" takes the middle; \"halo2_3\" learns it in\n"
+		"Halo 2 and Halo 3 and takes the middle in Halo. Changes at once." },
 	{ "input.stick_dead_zone", _config_string, "\"xbox\"", "XV_DEADZONE", _environment_value, _platform_desktop,
 		"How far a stick is pushed before the game moves: \"xbox\" is the game's\n"
 		"own (27% of the way), \"small\" 12% and \"medium\" 20%; \"5\", \"10\" or\n"
@@ -6350,7 +6351,7 @@ static const struct
 	{ "input.gyro_button", { "cross", "circle", "square", "triangle", "l", "r", "up", "down", "left", "right", "select",
 		NULL }, "\"l\"" },
 	{ "input.gyro_horizontal_axis", { "yaw", "roll", NULL }, "\"yaw\"" },
-	{ "input.stick_centre", { "auto", "off", NULL }, "\"auto\"" },
+	{ "input.stick_centre", { "halo2_3", "auto", "off", NULL }, "\"halo2_3\"" },
 	{ "input.paired_layout", { "original", "vita", NULL }, "\"original\"" },
 	{ "vita_buttons_halo2.preset", { "vita", "rear_touch", "jumper", NULL }, "\"vita\"" },
 	{ "vita_buttons_halo3.preset", { "vita", "rear_touch", "jumper", NULL }, "\"vita\"" },

@@ -145,11 +145,12 @@ void vita_ctrl_ports_merge(struct vita_ctrl_ports *ports, const struct vita_ctrl
 
 	for (port = 1; port < VITA_CTRL_PORTS; port++)
 		any_paired |= have[port];
-	/* (a PS TV's port 0 is its first controller again: left out while that one answers) */
+	/* (a PS TV's port 0 is its first controller again: left out of the buttons kept apart, and of whose
+	controls are played, while that one answers; the buttons and the sticks merge it as before) */
 	if (ports->tv && any_paired)
 		own_buttons = 0;
 	/* the buttons: port 0's as they are, and the paired pads' */
-	merged->buttons = own_buttons;
+	merged->buttons = samples[0].buttons;
 	merged->full = own_buttons & ~(VITA_CTRL_L1 | VITA_CTRL_R1);
 	for (port = 1; port < VITA_CTRL_PORTS; port++)
 	{
@@ -182,13 +183,7 @@ void vita_ctrl_ports_merge(struct vita_ctrl_ports *ports, const struct vita_ctrl
 		if (ports->stick_port[stick] < 0 || ports->stick_port[stick] >= VITA_CTRL_PORTS ||
 			(ports->stick_port[stick] && !have[ports->stick_port[stick]]))
 			ports->stick_port[stick] = 0;
-		if (ports->tv && any_paired && ports->stick_port[stick] == 0)
-		{
-			for (port = 1; port < VITA_CTRL_PORTS && !have[port]; port++)
-				;
-			ports->stick_port[stick] = port;
-		}
-		for (port = ports->tv && any_paired ? 1 : 0; port < VITA_CTRL_PORTS; port++)
+		for (port = 0; port < VITA_CTRL_PORTS; port++)
 		{
 			int distance;
 
