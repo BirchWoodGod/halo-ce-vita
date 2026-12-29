@@ -960,7 +960,9 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         if getattr(args, "vita_frame_split", None) == "funcs" and name.startswith(FRAME_SPLIT_FUNCS_DIRS):
             cflags += " -finstrument-functions-after-inlining"
         add(override_of(source), "vita_cc", cflags)
-    for source in sorted((game / LINUX_GAME).glob("*.c")):
+    # (the game's port units: the module manifest's port-game set - port/linux/game and port/common's game folders, as
+    # the desktop builds take them)
+    for source in manifest(game).units("port-game"):
         add(override_of(source), "vita_cc", game_cflags)
     # the dedicated server's units, which the game list's builds share (its
     # game type parser, the probe), as every build with the game list has them
@@ -978,6 +980,9 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
                         f"-include {_quote(halo2_dir / 'h2_port.h')}")
         for source in manifest(game).units("halo2"):
             add(source, "vita_cc", halo2_cflags)
+        # (MCC's Halo CE sounds' CELT decoder, fsb_celt.c: its stand-ins alone - no decoder on the Vita)
+        for source in manifest(game).units("halo2-celt"):
+            add(source, "vita_cc", f"{halo2_cflags} -DHALO_OGG_SOUND_NO_DECODER")
         add(wma_dir / "wma_decoder.c", "vita_cc", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
     for name in sorted(additions):
         overrides_left.discard(name)
@@ -1018,7 +1023,11 @@ def _program(n: Any, sln: Any, port: ConsolePort, sdk: Path, args: Any, build_di
         f"-idirafter {_quote(port_dir / 'include' / 'posix')}",
         f"-include {_quote(port_dir / 'include' / 'posix' / 'vita_posix.h')}",
     ])
-    for source in sorted((game / LINUX_SRC).glob("*.c")):
+    # (the platform layer's units: the module manifest's platform set - port/linux/src and port/common's host folders,
+    # as the desktop builds take them -; Delta's services below)
+    for source in manifest(game).units("platform"):
+        if "delta_services" in source.parts:
+            continue
         if source.name in REPLACED_PLATFORM_SOURCES or source.name in MCC_REPLACED_PLATFORM_SOURCES:
             continue
         # (with MCC maps, built with the Steam content client below)

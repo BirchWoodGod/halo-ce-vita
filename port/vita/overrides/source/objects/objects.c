@@ -9,9 +9,16 @@ OBJECTS.C
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
 #include "objects.h"
-#include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
+#include "mcc_object_names.h" /* port: port/common/mcc/game/mcc_object_names.c */
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
-#include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
+/* port: a flag weapon a mode deletes in a game (Infection's skulls) */
+#ifdef HALO_GAME_BROWSER
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) game_mode_can_delete_flag(weapon_index)
+#else
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) FALSE
+#endif
+#include "mcc_objects.h" /* port: port/common/mcc/game/mcc_objects.c */
 #include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
@@ -177,11 +184,11 @@ boolean network_objects_creating_host_object(void);
 region permutations across BSP switches) */
 void network_objects_preserve_scenery_permutations(short scenery_index, long object_index);
 #ifndef HALO_CONSOLE_NO_FORGE
-/* (port: Forge's placement, port/linux/game/forge.c: the object chosen, as
+/* (port: Forge's placement, port/common/modes/forge/game/forge.c: the object chosen, as
 it is, not the game type's in its place) */
 extern int forge_placing_exact;
 /* (port: the map's own objects a Forge layout takes away, and which object
-each placement made for the editor: port/linux/game/forge_map_objects.inc) */
+each placement made for the editor: port/common/modes/forge/game/forge_map_objects.inc) */
 extern int forge_map_objects_active;
 boolean forge_map_placement_skipped(struct scenario_object_datum const *placement);
 void forge_map_placement_made(struct scenario_object_datum const *placement, long object_index);
@@ -2142,7 +2149,8 @@ static void object_delete_initial_recursive(
 	{
 		/* port: (but a Headhunter skull on the ground: headhunter.c) */
 		match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 829,
-			!(weapon_is_flag(object_index)) || headhunter_can_delete_skull(object_index));
+			!(weapon_is_flag(object_index)) || headhunter_can_delete_skull(object_index) ||
+			GAME_MODE_CAN_DELETE_FLAG(object_index));
 	}
 	
 	if (object->object.first_child_object_index!=NONE)
@@ -4755,7 +4763,15 @@ void objects_scripting_attach(
 		object_get(child_object_index)->object.parent_object_index==NONE)
 	{
 		network_coop_note_attach(parent_object_index, parent_marker_name, child_object_index, child_marker_name);
-		object_attach_to_marker(parent_object_index, parent_marker_name, child_object_index, child_marker_name); HALO2({ boolean h2_scripts_level(void); struct object_datum *child = object_get(child_object_index); if (h2_scripts_level_fast() && child->object.type == _object_type_vehicle && child->object.parent_object_index == parent_object_index) { struct object_definition *definition = object_definition_get(child->definition_index); if (definition->object.physics.index != NONE) { real_point3d const *com = &physics_definition_get(definition->object.physics.index)->center_of_mass; real_vector3d left; cross_product3d(&child->object.up, &child->object.forward, &left); child->object.position.x += child->object.forward.i * com->x + left.i * com->y + child->object.up.i * com->z; child->object.position.y += child->object.forward.j * com->x + left.j * com->y + child->object.up.j * com->z; child->object.position.z += child->object.forward.k * com->x + left.k * com->y + child->object.up.k * com->z; } } } { boolean h2_scripts_level(void); if (h2_scripts_level_fast() && TEST_FLAG(_object_mask_item, object_get(child_object_index)->object.type) && !TEST_FLAG(_object_mask_unit, object_get(parent_object_index)->object.type) && !(parent_marker_name && strstr(parent_marker_name, "trigger")) && object_get(child_object_index)->object.parent_object_index == parent_object_index) { ((struct item_datum *)object_get(child_object_index))->item.flags |= FLAG(_item_port_on_rack_bit); } })
+		/* port: a Halo 2 level's vehicle attached with no marker of its
+		own: its place is its centre of mass, so it is moved by that for its
+		model's origin to sit at the parent's marker. One attached by a
+		marker of its own is already there: the marker's place is read from
+		its node matrices, which have the centre of mass in them, and moved
+		again it sat that much off - a Prophet's throne, 0.10 forward and
+		0.11 up, its rim through his face (HALO_H2_ATTACH_MARKER_SHIFT_OLD:
+		moved all the same, a test) */
+		object_attach_to_marker(parent_object_index, parent_marker_name, child_object_index, child_marker_name); HALO2({ boolean h2_scripts_level(void); struct object_datum *child = object_get(child_object_index); if (h2_scripts_level_fast() && (!(child_marker_name && *child_marker_name) || getenv("HALO_H2_ATTACH_MARKER_SHIFT_OLD")) && child->object.type == _object_type_vehicle && child->object.parent_object_index == parent_object_index) { struct object_definition *definition = object_definition_get(child->definition_index); if (definition->object.physics.index != NONE) { real_point3d const *com = &physics_definition_get(definition->object.physics.index)->center_of_mass; real_vector3d left; cross_product3d(&child->object.up, &child->object.forward, &left); child->object.position.x += child->object.forward.i * com->x + left.i * com->y + child->object.up.i * com->z; child->object.position.y += child->object.forward.j * com->x + left.j * com->y + child->object.up.j * com->z; child->object.position.z += child->object.forward.k * com->x + left.k * com->y + child->object.up.k * com->z; } } } { boolean h2_scripts_level(void); if (h2_scripts_level_fast() && TEST_FLAG(_object_mask_item, object_get(child_object_index)->object.type) && !TEST_FLAG(_object_mask_unit, object_get(parent_object_index)->object.type) && !(parent_marker_name && strstr(parent_marker_name, "trigger")) && object_get(child_object_index)->object.parent_object_index == parent_object_index) { ((struct item_datum *)object_get(child_object_index))->item.flags |= FLAG(_item_port_on_rack_bit); } })
 	}
 
 	return;
