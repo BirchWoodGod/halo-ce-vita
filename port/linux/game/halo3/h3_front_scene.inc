@@ -96,8 +96,9 @@ static struct
 	unsigned long random;
 	/* (the black over the scene, 0 to 1: the fades between shots; h3_front_screens.inc draws it) */
 	float fade;
-	/* (a level with few open places - High Ground, Last Resort -: a second, looser sampling) */
-	boolean relaxed;
+	/* (a level with few open places - High Ground, Last Resort -: a second, looser sampling; one whose far views are
+	too plain - Guardian's fog -: a nearer one, once) */
+	boolean relaxed, near, near_tried;
 	/* the stills: each shot's frame as drawn, read back once (h3fs_stills_take), shown in the level's place at every
 	return to the menus after the first; the level they are of; the shot being taken (NONE none) and the frames
 	since its camera was set; the frame asked of the renderer */
@@ -105,6 +106,7 @@ static struct
 	{
 		unsigned char *pixels;
 		long width, height;
+		boolean dull;           /* (nearly black, or nearly no detail: fog, a wall, the void) */
 	} stills[H3FS_SHOTS];
 	short still_count;
 	char stills_level[H3FS_LEVEL_NAME];
@@ -396,7 +398,7 @@ static boolean h3fs_shots_from_points(void)
 {
 	char why[160];
 	struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(h3fs.level), h3fs.level, why, sizeof(why));
-	long tag, count = 0, k, n, step, read = 0;
+	long tag, count = 0, k, n, step, per_pass, read = 0;
 	struct h3_cache_tag t;
 	unsigned long points = 0;
 	struct
@@ -428,18 +430,17 @@ static boolean h3fs_shots_from_points(void)
 	}
 	h3_cache_close(cache);
 	/* (spread over the list: a level with many - Last Resort's 49 - has them along its cutscenes, one after another;
-	each pass over the list one further on, the ones between tried once the spread ones fail) */
+	every step-th first, then the ones one further on, and so on, each tried once) */
 	step = read > H3FS_SHOTS ? read / H3FS_SHOTS : 1;
-	for (n = 0; n < read && h3fs.shot_count < H3FS_SHOTS; n++)
+	per_pass = (read + step - 1) / step;
+	for (n = 0; n < per_pass * step && h3fs.shot_count < H3FS_SHOTS; n++)
 	{
 		struct h3fs_shot shot;
 		char stem[H3FS_POINT_NAME + 1], next_stem[H3FS_POINT_NAME + 1];
 		float fi, fj, fk, di, dj, dk, d;
 
-		k = (n * step) % read + (n * step) / read;
-		if (k >= read)
-			break;
-		if (!point[k].ok)
+		k = (n % per_pass) * step + n / per_pass;
+		if (k >= read || !point[k].ok)
 			continue;
 		fi = cosf(point[k].pitch) * cosf(point[k].yaw), fj = cosf(point[k].pitch) * sinf(point[k].yaw), fk = sinf(point[k].pitch);
 		shot.start = point[k].at;
@@ -518,9 +519,10 @@ static void h3fs_shots_sampled(void)
 		struct player_starting_location const *target = TAG_BLOCK_GET_ELEMENT(players, (long)(h3fs_next() % (unsigned long)count),
 			struct player_starting_location);
 		float azimuth = 6.2831853f * h3fs_unit(), elevation = (6.0f + (h3fs.relaxed ? 30.0f : 16.0f) * h3fs_unit()) * 0.01745329f;
-		float distance = 30.0f + (spread > 30.0f ? (spread < 100.0f ? spread : 100.0f) - 30.0f : 0.0f) * h3fs_unit();
+		float distance = h3fs.near ? 15.0f + 25.0f * h3fs_unit() :
+			30.0f + (spread > 30.0f ? (spread < 100.0f ? spread : 100.0f) - 30.0f : 0.0f) * h3fs_unit();
 		float depth = 0.0f;
-		short near_hits = 0;
+		short near_hits = 0, low_misses = 0;
 		real_point3d camera, look;
 		float openness, score;
 		long seen = 0;
@@ -546,9 +548,11 @@ static void h3fs_shots_sampled(void)
 
 					depth += t / 9.0f;
 					near_hits += 200.0f * t < 0.5f * distance;
+					low_misses += b == -1 && t >= 1.0f;
 				}
 		}
-		if (near_hits > (h3fs.relaxed ? 3 : 1))
+		/* (nor one whose lower edge meets nothing within 200 units: the void or the fog around a level - Guardian's) */
+		if (near_hits > (h3fs.relaxed ? 3 : 1) || low_misses > (h3fs.relaxed ? 2 : 1))
 			continue;
 		/* (the other starting places it sees in front of it: the level's play space in frame) */
 		for (k = 0; k < count && k < 24; k++)
@@ -663,7 +667,7 @@ static void h3fs_shots_make(void)
 	/* (the same shots each time: the sampling's numbers from the level's name) */
 	for (h3fs.random = 2166136261UL; *name; name++)
 		h3fs.random = (h3fs.random ^ (unsigned char)*name) * 16777619UL;
-	h3fs.relaxed = FALSE;
+	h3fs.relaxed = h3fs.near = h3fs.near_tried = FALSE;
 	h3fs.shot_count = 0;
 	/* (the level's own camera points first; sampled shots after them, up to H3FS_SHOTS) */
 	h3fs.from_points = h3fs_shots_from_points();
@@ -743,7 +747,12 @@ enum
 	/* (a still's height at most, in pixels: the overlay's picture is drawn from its art atlas's last 512 rows in a frame
 	that also draws art - the difficulty icons -, so one this high is never made smaller there) */
 	H3FS_STILL_HEIGHT = 512,
+	/* (a still darker than this on average, 0 to 255, or with less detail - h3_front_frame_taken - is not shown, nor its
+	shot: measured on MCC's files, the frames of Guardian's fog, of a sky, of the dark under Edge came to 1.2 to 3.3, the
+	views kept to 3.7 and more, most 7 to 18) */
+	H3FS_STILL_LIGHT_LEAST = 20,
 };
+#define H3FS_STILL_DETAIL_LEAST 3.5
 
 static void h3fs_stills_forget(void)
 {
@@ -772,6 +781,35 @@ static void h3fs_stills_begin(void)
 	h3fs.frame_wanted = FALSE;
 }
 
+/* (all taken) the shots whose stills came out dull left out, with their stills - unless all did */
+static void h3fs_stills_keep_lively(void)
+{
+	short k, kept = 0;
+
+	for (k = 0; k < h3fs.still_count; k++)
+		kept += h3fs.stills[k].pixels && !h3fs.stills[k].dull;
+	if (!kept || kept == h3fs.shot_count)
+		return;
+	for (k = 0, kept = 0; k < h3fs.shot_count; k++)
+	{
+		if (k < h3fs.still_count && h3fs.stills[k].pixels && !h3fs.stills[k].dull)
+		{
+			h3fs.shots[kept] = h3fs.shots[k];
+			h3fs.stills[kept] = h3fs.stills[k];
+			if (kept != k)
+				h3fs.stills[k].pixels = NULL;
+			kept++;
+			continue;
+		}
+		if (k < h3fs.still_count && h3fs.stills[k].pixels)
+			free(h3fs.stills[k].pixels);
+		h3fs.stills[k].pixels = NULL;
+	}
+	platform_log("h3 front: the background %s: %d of its %d shots kept, the rest too dark or too plain", h3fs.level, (int)kept,
+		(int)h3fs.shot_count);
+	h3fs.shot_count = h3fs.still_count = kept;
+}
+
 /* (each frame, while they are taken) the camera on the shot being taken, its frame asked for; FALSE once all are */
 static boolean h3fs_stills_take(unsigned long now)
 {
@@ -787,6 +825,24 @@ static boolean h3fs_stills_take(unsigned long now)
 	{
 		platform_log("h3 front: the background %s: %d of its %d shots' stills taken", h3fs.level, (int)h3fs.still_count,
 			(int)h3fs.shot_count);
+		h3fs_stills_keep_lively();
+		/* (fewer than three left - a level whose far views are lost in its fog, Guardian's -: a nearer sampling's shots
+		added, 15 to 40 units from their targets, and their stills taken too) */
+		if (h3fs.shot_count < 3 && !h3fs.near_tried && h3fs.taking_frames <= H3FS_TAKE_MOST)
+		{
+			short before = h3fs.shot_count;
+
+			h3fs.near = TRUE;
+			h3fs_shots_sampled();
+			h3fs.near = FALSE;
+			h3fs.near_tried = TRUE;
+			if (h3fs.shot_count > before)
+			{
+				h3fs.taking = (short)(before + 1);
+				h3fs.taking_frames = 0;
+				return TRUE;
+			}
+		}
 		h3fs.taking = 0;
 		h3fs.frame_wanted = FALSE;
 		h3fs.shot = 0;
@@ -841,6 +897,25 @@ void h3_front_frame_taken(unsigned char const *pixels, long width, long height, 
 			out[(y * out_width + x) * 4 + 2] = (unsigned char)(n ? sum[2] / n : 0);
 			out[(y * out_width + x) * 4 + 3] = 0xFF;
 		}
+	}
+	/* (how bright and how detailed it is: its mean light, and its mean change from a pixel to the one a 228th of its
+	width on - a frame of fog, of a wall close up or of the void under a level has almost none) */
+	{
+		long step = out_width / 228 > 1 ? out_width / 228 : 1, n = 0;
+		double light = 0.0, change = 0.0;
+
+		for (y = 0; y < out_height; y += step)
+			for (x = 0; x + step < out_width; x += step)
+			{
+				unsigned char const *p = out + (y * out_width + x) * 4, *q = p + step * 4;
+				double a = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2], b = 0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2];
+
+				light += a, change += a > b ? a - b : b - a, n++;
+			}
+		light /= n ? n : 1, change /= n ? n : 1;
+		h3fs.stills[k].dull = light < H3FS_STILL_LIGHT_LEAST || change < H3FS_STILL_DETAIL_LEAST;
+		platform_log("h3 front: the background %s's shot %d: light %.0f, detail %.1f%s", h3fs.level, (int)k, light, change,
+			h3fs.stills[k].dull ? ": too dark or too plain to show" : "");
 	}
 	if (h3fs.stills[k].pixels)
 		free(h3fs.stills[k].pixels);

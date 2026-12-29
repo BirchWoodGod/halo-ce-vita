@@ -1879,11 +1879,12 @@ static int front_draw(boolean scene)
 		{
 			short level = basic.odst_levels[focus];
 
-			front_pane(pane_x, y, pane_width, 130.0f, basic_odst_levels[level].title,
+			front_pane(pane_x, y, pane_width, 170.0f, basic_odst_levels[level].title,
 				front.odst_descriptions[level][0] ? front.odst_descriptions[level] : "");
+			/* (who plays, inside the card, under the level's description) */
 			snprintf(text, sizeof(text), players > 1 ? "%d players, split screen. Controllers 2 to 4: A to join, B to leave." :
 				"1 player. Controllers 2 to 4: A to join, B to leave.", (int)players);
-			front_wrapped(pane_x + 12.0f, y + 140.0f, pane_width - 24.0f, 3, text, FRONT_ICE);
+			front_wrapped(pane_x + 12.0f, y + 100.0f, pane_width - 24.0f, 3, text, FRONT_ICE);
 		}
 		line = "Each level starts from its beginning, on Normal.";
 		a_word = "Start";
@@ -1933,10 +1934,11 @@ static int front_draw(boolean scene)
 		front_head(left, "PLAYER DETAILS");
 		front_card(right);
 		front_list(x, y, width, (short)basic_social.action_count, focus, action_row);
-		front_pane(pane_x, y, pane_width, 110.0f, name, focus >= 0 && focus < basic_social.action_count ?
-			h3_social_action_line(basic_social.actions[focus]) : status);
-		ui_overlay_text(UI_FONT_ONLINE, 12.0f, pane_x + 12.0f, y + 116.0f, UI_ALIGN_LEFT, FRONT_ICE, status);
-		line = "A to do it.";
+		front_pane(pane_x, y, pane_width, 140.0f, name, focus >= 0 && focus < basic_social.action_count ?
+			h3_social_action_line(basic_social.actions[focus]) : "");
+		/* (where they are, inside the card, under what the action does) */
+		ui_overlay_text(UI_FONT_ONLINE, 12.0f, pane_x + 12.0f, y + 92.0f, UI_ALIGN_LEFT, FRONT_ICE, status);
+		line = focus >= 0 && focus < basic_social.action_count ? h3_social_action_name(basic_social.actions[focus]) : NULL;
 		break;
 	}
 	case _basic_screen_controls:
