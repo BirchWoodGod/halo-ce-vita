@@ -21,6 +21,17 @@ static void *resource_data(DWORD data)
 	return data ? PLATFORM_PHYSICAL_TO_VIRTUAL(data) : NULL;
 }
 
+#if defined(HALO_VITA_CONSOLE)
+/* (debug, the contiguous room's ledger - xbox_memory.c) the resource being made: its kind (1 a texture, 2 a vertex
+buffer, 3 an index buffer, 4 another) and who asked Direct3D for it */
+void platform_contiguous_note(void *address, void *asker, int kind);
+static void *resource_asker;
+static int resource_kind;
+#define RESOURCE_ASKED(kind) (resource_asker = __builtin_return_address(0), resource_kind = (kind))
+#else
+#define RESOURCE_ASKED(kind) ((void)0)
+#endif
+
 static void *allocate_resource_memory(unsigned long size)
 {
 	void *memory = platform_contiguous_alloc(size, D3DTEXTURE_ALIGNMENT,
@@ -28,6 +39,12 @@ static void *allocate_resource_memory(unsigned long size)
 
 	if (!memory)
 		platform_log("Direct3D: out of contiguous memory for a %lu byte resource", size);
+#if defined(HALO_VITA_CONSOLE)
+	else
+		platform_contiguous_note(memory, resource_asker, resource_kind ? resource_kind : 4);
+	resource_asker = NULL;
+	resource_kind = 0;
+#endif
 	return memory;
 }
 
@@ -375,6 +392,7 @@ HRESULT WINAPI D3DDevice_CreateTexture(UINT width, UINT height, UINT levels, DWO
 {
 	(void)usage;
 	(void)pool;
+	RESOURCE_ASKED(1);
 	return create_texture(width, height, 1, levels, format, FALSE, (D3DBaseTexture **)texture);
 }
 
@@ -383,6 +401,7 @@ HRESULT WINAPI D3DDevice_CreateVolumeTexture(UINT width, UINT height, UINT depth
 {
 	(void)usage;
 	(void)pool;
+	RESOURCE_ASKED(1);
 	return create_texture(width, height, depth, levels, format, FALSE, (D3DBaseTexture **)texture);
 }
 
@@ -391,6 +410,7 @@ HRESULT WINAPI D3DDevice_CreateCubeTexture(UINT edge_length, UINT levels, DWORD 
 {
 	(void)usage;
 	(void)pool;
+	RESOURCE_ASKED(1);
 	return create_texture(edge_length, edge_length, 1, levels, format, TRUE, (D3DBaseTexture **)texture);
 }
 
@@ -625,6 +645,7 @@ HRESULT WINAPI D3DDevice_CreateVertexBuffer(UINT length, DWORD usage, DWORD fvf,
 	(void)pool;
 	if (!buffer)
 		return E_OUTOFMEMORY;
+	RESOURCE_ASKED(2);
 	memory = allocate_resource_memory(length ? length : 1);
 	if (!memory)
 	{
@@ -703,6 +724,7 @@ HRESULT WINAPI D3DDevice_CreateIndexBuffer(UINT length, DWORD usage, D3DFORMAT f
 		return E_OUTOFMEMORY;
 #ifdef HALO_64BIT
 	/* index data stays in ordinary memory on the Xbox; Data is virtual */
+	RESOURCE_ASKED(3);
 	memory = allocate_resource_memory(length ? length : 1);
 #else
 	/* index data stays in ordinary memory on the Xbox too; Data is virtual */
