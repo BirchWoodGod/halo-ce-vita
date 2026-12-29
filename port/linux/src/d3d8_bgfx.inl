@@ -37,6 +37,12 @@ stencil write mask rides in the back stencil's read mask, as bgfx reads it. The 
 
 #include <SDL3/SDL.h>
 #include <limits.h>
+/* (bg_cache_touch) */
+#ifdef _WIN32
+#include <sys/utime.h>
+#else
+#include <utime.h>
+#endif
 #include <bgfx/c99/bgfx.h>
 #include <glslang/Include/glslang_c_interface.h>
 #include <glslang/Public/resource_limits_c.h>
@@ -1892,8 +1898,10 @@ backend and the compilers' versions; an entry that does not match is
 ignored and made again), and each map's programs are listed there
 (map-<name>.programs) so that the next time the map loads they are all made
 during its loading screen (bg_warm). Vulkan's pipelines are kept there
-too (<hash>.pipeline: bg_callback_cache_write). Past
-BG_SHADER_CACHE_MAXIMUM the oldest entries are removed at start-up. */
+too (<hash>.pipeline: bg_callback_cache_write). The shaders and the
+pipelines each have a size of their own (BG_SHADER_CACHE_MAXIMUM,
+BG_PIPELINE_CACHE_MAXIMUM): past it the least recently used are removed at
+start-up (bg_cache_trim). */
 
 /* (a new number when what is cached changes: the Metal source's or the
 Vulkan container's layout, the entries' format) */
@@ -1901,6 +1909,10 @@ Vulkan container's layout, the entries' format) */
 #define BG_SHADER_CACHE_MAGIC "HXBS"
 #define BG_SHADER_CACHE_MAXIMUM (64UL << 20)
 #define BG_SHADER_CACHE_TRIMMED (48UL << 20)
+/* and the pipelines', a budget of their own: a pipeline's driver data is
+often bigger than its shaders, and a level has hundreds */
+#define BG_PIPELINE_CACHE_MAXIMUM (256UL << 20)
+#define BG_PIPELINE_CACHE_TRIMMED (192UL << 20)
 #define BG_COMPILER_THREADS 2
 /* on Metal, where the threads also compile each shader's Metal source (tens
 of milliseconds the first time a build sees it): up to this many, half the
@@ -1978,6 +1990,17 @@ struct bg_cache_header
 	Uint64 check;
 };
 
+/* a cache entry just read: its time made now, so the trim keeps what runs
+read (bg_cache_trim: the least recently used go first) */
+static void bg_cache_touch(const char *path)
+{
+#ifdef _WIN32
+	_utime(path, NULL);
+#else
+	utime(path, NULL);
+#endif
+}
+
 /* the cached code of a shader (malloc'd, *size its bytes, followed by a
 0), or NULL */
 static char *bg_cache_read(Uint64 hash, unsigned long *uniform_size, unsigned long *size)
@@ -2012,6 +2035,8 @@ static char *bg_cache_read(Uint64 hash, unsigned long *uniform_size, unsigned lo
 		}
 	}
 	fclose(file);
+	if (msl)
+		bg_cache_touch(path);
 	return msl;
 }
 
@@ -2225,7 +2250,105 @@ static const char *bg_backend_folder(void)
 	return bg_vulkan ? "vulkan" : bg_d3d12 ? "d3d12" : bg_d3d11 ? "d3d11" : bg_gl ? "gl" : "metal";
 }
 
-/* the cache's folder, emptied of its oldest entries past its size */
+/* an entry of the cache folder (bg_cache_trim) */
+struct bg_cache_file
+{
+	char *name;
+	Uint64 time, size;
+};
+
+static int bg_cache_file_order(const void *a, const void *b)
+{
+	const struct bg_cache_file *first = a, *second = b;
+
+	return first->time < second->time ? -1 : first->time > second->time ? 1 : 0;
+}
+
+/* a kind's entries, the oldest first, removed until the kind is under its
+trimmed size, once it is past its most: a sort and one pass */
+static void bg_cache_trim_kind(struct bg_cache_file *files, int count, Uint64 total, Uint64 maximum, Uint64 trimmed,
+	const char *what)
+{
+	int index, removed = 0;
+	Uint64 before = total;
+
+	if (total <= maximum)
+		return;
+	qsort(files, (size_t)count, sizeof(*files), bg_cache_file_order);
+	for (index = 0; index < count && total > trimmed; index++)
+	{
+		char path[1200];
+
+		snprintf(path, sizeof(path), "%s/%s", bg_jobs.folder, files[index].name);
+		if (remove(path) == 0)
+		{
+			total -= files[index].size;
+			removed++;
+		}
+	}
+	platform_log("bgfx: the cache folder's %s were %llu MB, past %llu MB: the %d least recently used removed, %llu MB "
+		"left", what, (unsigned long long)(before >> 20), (unsigned long long)(maximum >> 20), removed,
+		(unsigned long long)(total >> 20));
+}
+
+/* the cache folder at start-up: its shaders and its pipelines each kept to
+a size of their own (BG_SHADER_CACHE_MAXIMUM, BG_PIPELINE_CACHE_MAXIMUM),
+the least recently used removed past it - an entry's time is when it was
+last written or read (bg_cache_touch), so what each run reads stays. The
+maps' lists are small and kept; a write cut short leaves a temporary file,
+removed */
+static void bg_cache_trim(void)
+{
+	int count = 0, index, shader_count = 0, pipeline_count = 0;
+	char **names = SDL_GlobDirectory(bg_jobs.folder, "*", 0, &count);
+	struct bg_cache_file *shaders = names && count ? calloc((size_t)count, sizeof(*shaders)) : NULL;
+	struct bg_cache_file *pipelines = names && count ? calloc((size_t)count, sizeof(*pipelines)) : NULL;
+	Uint64 shader_total = 0, pipeline_total = 0;
+
+	for (index = 0; shaders && pipelines && index < count; index++)
+	{
+		char path[1200];
+		size_t length = strlen(names[index]);
+		SDL_PathInfo info;
+		struct bg_cache_file *file;
+
+		snprintf(path, sizeof(path), "%s/%s", bg_jobs.folder, names[index]);
+		if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE)
+			continue;
+		if (length > 4 && !strcmp(names[index] + length - 4, ".tmp"))
+		{
+			remove(path);
+			continue;
+		}
+		if (length > 7 && !strcmp(names[index] + length - 7, ".shader"))
+		{
+			file = &shaders[shader_count++];
+			shader_total += info.size;
+		}
+		else if (length > 9 && !strcmp(names[index] + length - 9, ".pipeline"))
+		{
+			file = &pipelines[pipeline_count++];
+			pipeline_total += info.size;
+		}
+		else
+			continue;
+		file->name = names[index];
+		file->time = (Uint64)info.modify_time;
+		file->size = info.size;
+	}
+	if (shaders && pipelines)
+	{
+		bg_cache_trim_kind(shaders, shader_count, shader_total, BG_SHADER_CACHE_MAXIMUM, BG_SHADER_CACHE_TRIMMED,
+			"shaders");
+		bg_cache_trim_kind(pipelines, pipeline_count, pipeline_total, BG_PIPELINE_CACHE_MAXIMUM,
+			BG_PIPELINE_CACHE_TRIMMED, "pipelines");
+	}
+	free(shaders);
+	free(pipelines);
+	SDL_free(names);
+}
+
+/* the cache's folder, its oldest entries trimmed (bg_cache_trim) */
 static void bg_cache_start(void)
 {
 	unsigned int major = 0, minor = 0, patch = 0;
@@ -2262,52 +2385,7 @@ static void bg_cache_start(void)
 			*bg_jobs.folder = 0;
 	}
 	if (*bg_jobs.folder)
-	{
-		int count = 0;
-		char **names = SDL_GlobDirectory(bg_jobs.folder, "*", 0, &count);
-		struct { char *name; Uint64 time, size; } *entries = names && count ? calloc((size_t)count, sizeof(*entries)) : NULL;
-		Uint64 total = 0;
-
-		for (index = 0; entries && index < count; index++)
-		{
-			char path[1200];
-			SDL_PathInfo info;
-
-			snprintf(path, sizeof(path), "%s/%s", bg_jobs.folder, names[index]);
-			entries[index].name = names[index];
-			if (SDL_GetPathInfo(path, &info))
-			{
-				entries[index].time = (Uint64)info.modify_time;
-				entries[index].size = info.size;
-				total += info.size;
-			}
-		}
-		/* (the oldest first, a few at a time: there are not many) */
-		while (entries && total > BG_SHADER_CACHE_MAXIMUM)
-		{
-			int oldest = -1;
-
-			for (index = 0; index < count; index++)
-			{
-				if (entries[index].size && (oldest < 0 || entries[index].time < entries[oldest].time))
-					oldest = index;
-			}
-			if (oldest < 0)
-				break;
-			{
-				char path[1200];
-
-				snprintf(path, sizeof(path), "%s/%s", bg_jobs.folder, entries[oldest].name);
-				remove(path);
-			}
-			total -= entries[oldest].size;
-			entries[oldest].size = 0;
-			if (total <= BG_SHADER_CACHE_TRIMMED)
-				break;
-		}
-		free(entries);
-		SDL_free(names);
-	}
+		bg_cache_trim();
 #ifdef __APPLE__
 	{
 		const bgfx_internal_data_t *internal = bgfx_get_internal_data();
@@ -11774,6 +11852,7 @@ static bool bg_callback_cache_read(bgfx_callback_interface_t *self, uint64_t id,
 	{
 		struct bg_pipeline_read *entry = bg_pipeline_read_find(id, TRUE);
 
+		bg_cache_touch(path);
 		if (entry)
 		{
 			entry->size = size;
