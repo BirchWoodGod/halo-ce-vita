@@ -98,6 +98,7 @@ speed, full after 15 updates in the air), replacing MELEE_SPEED's ramp.
 
 /* (h2_sword.c) */
 void h2_sword_player_action(long unit_index, void *player_action);
+void h3_spec_player_melee_unzoom(long unit_index, void *player_action);
 boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, char *attack_tick);
 void h2_sword_update(void);
 
@@ -1728,6 +1729,8 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 
 	/* (the energy sword's fire button swings it: h2_sword.c) */
 	h2_sword_player_action(unit_index, player_action);
+	/* (a Halo 3 level's melee asked while zoomed leaves the zoom: h3_spec_player.c) */
+	h3_spec_player_melee_unzoom(unit_index, player_action);
 	if (!spec_level() || slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || !(unit = unit_try_and_get(unit_index)))
 		return;
 	/* BOOST_LT: a driver's left trigger - his grenade - is the vehicle's boost, its crouch */
