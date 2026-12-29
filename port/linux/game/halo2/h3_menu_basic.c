@@ -2370,7 +2370,7 @@ static void roster_draw(float x, float y)
 	long count = h3_net_players(players, 16), k;
 	char line[64];
 
-	snprintf(line, sizeof(line), "%ld %s (16 max)", count, count == 1 ? "Player" : "Players");
+	snprintf(line, sizeof(line), "%ld %s (%d max)", count, count == 1 ? "Player" : "Players", (int)h3_net_lobby_most(FALSE));
 	text_draw(FALSE, 10.0f, x + 200.0f, y, UI_ALIGN_RIGHT, BASIC_TEXT, line);
 	for (k = 0; k < count; k++)
 	{
