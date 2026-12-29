@@ -12,6 +12,7 @@ name: Compile flags
 # flags commits them to tools/compile_flags/ (docs/ci.md).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - configure.py
       - tools/*.py
@@ -51,6 +52,7 @@ env:
 
 jobs:
   flags:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:

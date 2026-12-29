@@ -2,7 +2,7 @@
 
 | Workflow | When | What |
 |---|---|---|
-| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up. Beside it, outside `ci-ok`: the 64-bit Windows release build (`windows64`, Halo 2 mode and LTO), whose link alone catches a symbol two units define on Windows |
+| PR (`pr.yml`) | every push to a pull request that is ready for review (a draft gets none; marking it ready starts it) | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up. Beside it, outside `ci-ok`: the 64-bit Windows release build (`windows64`, Halo 2 mode and LTO), whose link alone catches a symbol two units define on Windows |
 | Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, the Steam Deck's own build (a test build, released from 0.9.3a: [steamdeck.md](steamdeck.md)), Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
 | iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
@@ -46,7 +46,7 @@ A nightly, test build or release is built by its own Build run of that exact com
 
 ## Which tests run
 
-Only tests that have caught a real break run in CI, and the server start checks in the server jobs. The tests (`.github/actions/linux-tests`) run against the 32-bit Linux build, on every pull request and in every Build:
+Only tests that have caught a real break run in CI, and the server start checks in the server jobs. The tests (`.github/actions/linux-tests`) run against the 32-bit Linux build, on every pull request that is ready for review and in every Build:
 
 - `tools/test_console_gates.py`: the console builds calling only what they have;
 - `tools/test_linux_port.py`: the network version guard and the platform layer's build checks;

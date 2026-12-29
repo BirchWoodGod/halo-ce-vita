@@ -1,6 +1,8 @@
 name: PR
 
-# The quick checks every pull request gets, on every push (docs/ci.md): the
+# The quick checks every pull request gets once it is ready for review, on
+# every push after that (docs/ci.md; drafts get none, and marking a draft
+# ready starts them): the
 # 32-bit Linux build and the tests against it, the 64-bit Linux
 # dedicated server (-DHALO_SERVER) and its start checks, and every Linux
 # and Android unit's compile flags against tools/compile_flags/ (macOS's
@@ -14,6 +16,7 @@ name: PR
 # caches are main's, restored and never saved here.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -33,6 +36,7 @@ env:
 
 jobs:
   linux:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -59,6 +63,7 @@ jobs:
           name: linux
 
   server:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -113,6 +118,7 @@ jobs:
   # uploaded (compile-flags-linux): a change meant to change flags commits
   # them to tools/compile_flags/
   flags:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -146,6 +152,7 @@ jobs:
   # ci-ok, so main's required check never waits on a Windows runner; a
   # failure still shows on the pull request
   windows64:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -170,7 +177,8 @@ jobs:
   # passed, so a canceled run must report ci-ok as failed)
   ci-ok:
     needs: [linux, server, flags]
-    if: always()
+    # (drafts get no CI: Milenko 12-29; ready_for_review starts it)
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
