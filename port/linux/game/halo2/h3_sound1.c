@@ -404,6 +404,8 @@ static struct
 	long codec_count, playback_count, scale_count, parameter_count, range_count, permutation_count, chunk_count;
 	unsigned long codecs, playbacks, scales, parameters, ranges, permutations_at, chunks;
 	struct s1_permutation *permutations;
+	long *made_list;            /* (the permutations made - state 2 -, in no order: what decoded_trim looks through) */
+	long made_count;
 	unsigned long decoded_bytes, decoded_limit, decoded_peak, trimmed;
 	unsigned long pool_full;    /* (no FFmpeg: reads put off for want of room in the pool) */
 	unsigned long clock;
@@ -682,7 +684,9 @@ static boolean gestalt_read(void)
 		return FALSE;
 	}
 	s1.permutations = calloc((size_t)(s1.permutation_count > 0 ? s1.permutation_count : 1), sizeof(*s1.permutations));
-	return s1.permutations != NULL;
+	s1.made_list = malloc((size_t)(s1.permutation_count > 0 ? s1.permutation_count : 1) * sizeof(*s1.made_list));
+	s1.made_count = 0;
+	return s1.permutations != NULL && s1.made_list != NULL;
 }
 
 static void classes_read(void)
@@ -1119,6 +1123,7 @@ static void *worker(void *unused)
 			if (s1.decoded_bytes > s1.decoded_peak)
 				s1.decoded_peak = s1.decoded_bytes;
 			q->state = 2;
+			s1.made_list[s1.made_count++] = p;
 			s1.made++;
 		}
 #if !defined(HALO_BINK_FFMPEG)
@@ -1149,13 +1154,16 @@ static void decoded_trim(void)
 
 	while (s1.decoded_bytes > s1.decoded_limit)
 	{
-		long p, k, count = 0;
+		long m, k, count = 0;
 
-		/* (one pass over the permutations finds the oldest no voice plays -
-		up to 64, in age order -, let go oldest first: a pass for each one let
-		go cost 7 ms a frame on the Vita when a small budget let go a dozen) */
-		for (p = 0; p < s1.permutation_count; p++)
+		/* (one pass over the permutations made finds the oldest no voice
+		plays - up to 64, in age order -, let go oldest first: a pass over
+		the whole gestalt for each one let go cost 2-7 ms of a frame on the
+		Vita, where a small budget is over its limit most of the time) */
+		pthread_mutex_lock(&s1.lock);
+		for (m = 0; m < s1.made_count; m++)
 		{
+			long p = s1.made_list[m];
 			struct s1_permutation const *q = &s1.permutations[p];
 
 			if (q->state != 2 || q->users ||
@@ -1168,21 +1176,28 @@ static void decoded_trim(void)
 				candidates[k] = candidates[k - 1];
 			candidates[k] = p;
 		}
-		if (!count)
-			return;
 		for (k = 0; k < count && s1.decoded_bytes > s1.decoded_limit; k++)
 		{
 			struct s1_permutation *q = &s1.permutations[candidates[k]];
 
-			pthread_mutex_lock(&s1.lock);
 			s1.trimmed++;
 			s1_trims_frame++;
 			s1.decoded_bytes -= S1_HELD_BYTES(q);
 			S1_SAMPLES_FREE(q->pcm);
 			q->pcm = NULL;
 			q->state = 0;
-			pthread_mutex_unlock(&s1.lock);
+			for (m = 0; m < s1.made_count; m++)
+			{
+				if (s1.made_list[m] == candidates[k])
+				{
+					s1.made_list[m] = s1.made_list[--s1.made_count];
+					break;
+				}
+			}
 		}
+		pthread_mutex_unlock(&s1.lock);
+		if (!count)
+			return;
 	}
 }
 
@@ -3402,6 +3417,9 @@ void h3_sound1_level_unloaded(void)
 			S1_SAMPLES_FREE(s1.permutations[i].pcm);
 	}
 	free(s1.permutations);
+	free(s1.made_list);
+	s1.made_list = NULL;
+	s1.made_count = 0;
 	free(s1.sounds);
 	free(s1.sound_of_tag);
 	free(s1_route_of_ce);
