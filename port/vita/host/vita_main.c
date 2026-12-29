@@ -680,6 +680,17 @@ FILE *__wrap_fopen(const char *path, const char *mode)
 	file_trace_begin("fopen", path);
 	file = __real_fopen(path, mode);
 	file_trace("fopen", path, file != NULL, started);
+	/* a large file read through the C library: its buffer is 1 KB, and each
+	refill is a read of the card of about 0.3 ms whatever its size - a Halo 3
+	level's load read 62 MB that way (the player's map's tags, the kit's
+	pack, the shared map's pages), 19 s of it. 32 KB a refill */
+	if (file && mode && mode[0] == 'r' && !strchr(mode, '+'))
+	{
+		struct stat status;
+
+		if (fstat(fileno(file), &status) == 0 && status.st_size >= 1024 * 1024)
+			setvbuf(file, NULL, _IOFBF, 32 * 1024);
+	}
 	return file;
 }
 
