@@ -73,6 +73,25 @@ none of these.
 #define CONTENT_MAP_TAG_BASE_SHADOWRUN 0x803B0000U /* port: 0xA000 above Halo's */
 #define CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 0x8069E000U /* port: its 2005 build's, 0x2EE000 above 2004's */
 #define CONTENT_MAP_TAG_BASE_HALO_PC 0x40440000U
+/* where the game has a Halo PC or Custom Edition map's tags once they are
+loaded, and the size of the tag cache there: where the map links them, or
+the Xbox tag cache on a console that moves them into it
+(HALO_CONSOLE_CE_MOVED_TAG_CACHE: port/linux/include/halo_port_features.h) */
+#ifdef HALO_CONSOLE_CE_MOVED_TAG_CACHE
+#define CONTENT_MAP_LOADED_TAG_BASE_HALO_PC CONTENT_MAP_TAG_BASE_XBOX
+#define CONTENT_MAP_LOADED_TAG_CACHE_SIZE_HALO_PC 0x01600000UL
+#else
+#define CONTENT_MAP_LOADED_TAG_BASE_HALO_PC CONTENT_MAP_TAG_BASE_HALO_PC
+#define CONTENT_MAP_LOADED_TAG_CACHE_SIZE_HALO_PC 0x01700000UL
+#endif
+/* whether a cache file of a version is played as one of another's family:
+its own, and with HALO_CE_MCC_MAPS an MCC Halo CE map as Halo PC's */
+#ifdef HALO_CE_MCC_MAPS
+#define CONTENT_MAP_VERSION_PLAYED_AS(version, as) ((version) == (as) || \
+	((as) == CONTENT_MAP_VERSION_HALO_PC && (version) == CONTENT_MAP_VERSION_MCC))
+#else
+#define CONTENT_MAP_VERSION_PLAYED_AS(version, as) ((version) == (as))
+#endif
 
 /* a header's family, by its version (a compressed map's as its own) */
 enum content_map_family

@@ -611,13 +611,8 @@ static boolean cache_file_is(
 		return FALSE;
 	if (ReadFile(file, header, sizeof(header), &bytes_read, NULL) && bytes_read == sizeof(header))
 	{
-		result = content_map_probe(header, sizeof(header), &map) && (map.cache_version == (unsigned long)version
-#ifdef HALO_CE_MCC_MAPS
-			/* (an MCC map among Halo PC's is played as one of them:
-			cache_files_windows.c's ce_map_open) */
-			|| (version == HALO_PC_CACHE_VERSION && map.cache_version == MCC_CACHE_VERSION)
-#endif
-			) && (type == CACHE_TYPE_ANY || map.type == type);
+		result = content_map_probe(header, sizeof(header), &map) && CONTENT_MAP_VERSION_PLAYED_AS(map.cache_version,
+			(unsigned long)version) && (type == CACHE_TYPE_ANY || map.type == type);
 #ifndef HALO_COMPRESSED_MAPS
 		/* (a build that doesn't expand them) */
 		result = result && !map.compressed;
