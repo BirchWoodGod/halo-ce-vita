@@ -897,6 +897,10 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
+#if defined(HALO_HALO2) && defined(HALO_CONSOLE_LEVELS_CLOSED)
+static boolean halo2_mode_level_closed(char const *map_name, char *reason, long reason_size);
+#endif
+
 /* (cache_files_map_loadable) a map the mode does not play: Halo 1's own, a
 Custom Edition or MCC Halo 1 map, named at the console (map_name), in
 init.txt or by a game's settings. Its game would run Halo 1's level with
@@ -914,7 +918,14 @@ boolean halo2_mode_refuses_map(
 	if (!halo2_mode_active() || !map_name || !map_name[0])
 		return FALSE;
 	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
-	if (!_stricmp(name, "ui") || halo2_mode_map_installed(map_name))
+	if (!_stricmp(name, "ui"))
+		return FALSE;
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+	/* (a level the console's build keeps closed: its reason, whatever asked for it) */
+	if (halo2_mode_level_closed(map_name, reason, reason_size))
+		return TRUE;
+#endif
+	if (halo2_mode_map_installed(map_name))
 		return FALSE;
 	error(_error_silent, "halo2: %s is no Halo %d map: refused (Halo %d mode plays its own maps)", map_name,
 		halo3_mode_active() ? 3 : 2, halo3_mode_active() ? 3 : 2);
@@ -3235,5 +3246,68 @@ wchar_t const *halo2_mode_prompt_button_text(
 	text[k] = 0;
 	return text;
 #endif
+}
+#endif
+
+#if defined(HALO_HALO2) && defined(HALO_CONSOLE_LEVELS_CLOSED)
+int console_level_closed(int title, char const *level, int campaign, char *why, unsigned long why_size);
+void display_error_text_when_main_menu_loaded(wchar_t const *text);
+void main_goto_main_menu(void);
+
+/* (halo2_mode_refuses_map) whether the console's port keeps a level of the mode's game closed
+(halo_console_features.h), with why: the port is told whether the level's scenario is a campaign one, read from
+the player's map file when it is on the console (a campaign's scenario is under levels\solo or scenarios\solo) */
+static boolean halo2_mode_level_closed(char const *map_name, char *reason, long reason_size)
+{
+	int const title = halo3_mode_active() ? 3 : 2;
+	int campaign = -1;
+	char path[300], file[64], why[200];
+	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
+	struct map_loader_entry entry;
+
+	if (!name)
+		return FALSE;
+	if (snprintf(path, sizeof(path), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH, name) <
+		(int)sizeof(path) && map_loader_for_file(path, &entry) && entry.scenario[0])
+	{
+		campaign = strstr(entry.scenario, "\\solo\\") != NULL;
+	}
+	why[0] = 0;
+	if (!console_level_closed(title, name, campaign, why, sizeof(why)))
+		return FALSE;
+	error(_error_silent, "halo%d: %s is closed in this build: refused (%s)", title, name, why);
+	if (reason && reason_size > 0)
+		snprintf(reason, (size_t)reason_size, "%s", why);
+	return TRUE;
+}
+
+/* (network_game_manager.c's network_game_map_load_failed, through mcc_main.h on a console without MCC maps) a game
+another machine hosts on a level this build keeps closed: left with why said (the menus' error, and a toast where
+the build has the Guide), back at the menus; FALSE for any other map, whose failure is the game's own */
+boolean halo2_mode_closed_level_join_failed(char const *map_name)
+{
+	static wchar_t text[320];
+	char why[200], message[320];
+	short index;
+
+	if (!halo2_mode_active() || !map_name || !halo2_mode_level_closed(map_name, why, sizeof(why)))
+		return FALSE;
+	error(_error_silent, "network game: %s is closed in this build: leaving the game", map_name);
+	snprintf(message, sizeof(message), "This game can't be joined on this console: %s", why);
+	for (index = 0; message[index] && index < (short)NUMBEROF(text) - 1; index++)
+		text[index] = (wchar_t)(unsigned char)message[index];
+	text[index] = 0;
+	display_error_text_when_main_menu_loaded(text);
+#ifdef HALO_GUIDE
+	{
+		void guide_toast(char const *title, char const *line);
+
+		guide_toast(halo3_mode_active() ? "HALO 3" : "HALO 2", message);
+	}
+#endif
+	errors_clear();
+	network_game_abort();
+	main_goto_main_menu();
+	return TRUE;
 }
 #endif

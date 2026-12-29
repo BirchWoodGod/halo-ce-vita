@@ -487,6 +487,17 @@ HALO_CONSOLE_GAME_PICKER
 	name players know it by: 0 past the last) and
 	console_campaign_missing_words (what a campaign with no mission on the
 	console says)
+HALO_CONSOLE_LEVELS_CLOSED
+	a console build that leaves some Halo 2 / Halo 3 levels closed (a
+	preview without the campaigns, the levels that do not fit the console's
+	memory yet). The port defines console_level_closed(title, level,
+	campaign, why, why_size): title 2 or 3, the level's file name, campaign
+	1 when its scenario is a campaign one (0 not, -1 not known); 0 open, 1
+	closed (listed greyed, why in plain words), 2 closed and not listed at
+	all. A closed level is never loaded: halo2_mode_refuses_map refuses it
+	(cache_files_map_loadable: a map change from the menus, a saved game, a
+	game another machine hosts on it, which is left with why said), and
+	Halo 3's basic front end leaves the unlisted ones off its map list
 HALO_PORT_UPDATE_SCRIPT, HALO_PORT_UPDATE_RESTART_EXIT_CODE
 	the launch script an update replaces with the game, and the code the
 	game exits with after an update for that script to start the new
