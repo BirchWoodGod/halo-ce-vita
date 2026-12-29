@@ -26,6 +26,8 @@ HALO_H3_X360_MAPS (the 360's, version 11), each test map is opened and:
 Without maps too: a made-up map shaped like one built with the Editing Kit
 (no play tag's data, the zone's own layout at 0x1C, its pages' offsets the
 file's) is opened and its page read, as one shaped like a stock map's.
+A resource's fixed-up pointers are split as Halo 3 splits them: a type in
+the top three bits, an offset in the low 29 (one past 256 MB keeps its type).
 Nothing is written; the maps are read in place. Skipped without the folders:
 no map is fetched from anywhere."""
 import os
@@ -346,6 +348,30 @@ int main(int argc, char **argv)
 	}
 	if (argc == 4 && !strcmp(argv[1], "section"))
 		section_check(argv[2], argv[3]);
+	/* a resource control's fixed-up words read as pointers: "fixup" word...,
+	each printed "fixup <word> <ok> <kind> <offset>" (a control of 0x40 bytes) */
+	if (argc >= 3 && !strcmp(argv[1], "fixup"))
+	{
+		static unsigned char control[0x40];
+		struct h3_resource resource;
+		int k;
+
+		memset(&resource, 0, sizeof(resource));
+		resource.control = control;
+		resource.control_size = sizeof(control);
+		for (k = 2; k < argc; k++)
+		{
+			unsigned long word = strtoul(argv[k], NULL, 0), kind = 0, target = 0;
+			boolean ok;
+
+			control[0] = (unsigned char)word;
+			control[1] = (unsigned char)(word >> 8);
+			control[2] = (unsigned char)(word >> 16);
+			control[3] = (unsigned char)(word >> 24);
+			ok = h3_resource_pointer(&resource, 0, &kind, &target);
+			printf("fixup %08lx %d %lu %08lx\n", word, (int)ok, ok ? kind : 0, ok ? target : 0);
+		}
+	}
 	/* damaged maps: each opened, if it opens at all, and closed, without a
 	read or a write outside what the file holds */
 	if (argc >= 4 && !strcmp(argv[1], "damaged"))
@@ -751,3 +777,25 @@ def test_shared_pages_checked_against_their_shared_map(binary, tmp_path, right):
     shared_page_map(tmp_path / "made.map", True, 0x100, len(packed), len(PAYLOAD) * 64, 0)
     text = run(binary, "check", str(tmp_path) + "/", "made")
     assert f"check shared 1 stored 0 sampled 1 failed {0 if right else 1} zone 0" in text, text
+
+
+@pytest.mark.parametrize("word,ok,kind,offset", [
+    (0x20000010, 1, 2, 0x10),        # (the control: type 1)
+    (0x40000100, 1, 4, 0x100),       # (the page's data: type 2)
+    (0x60000200, 1, 6, 0x200),       # (the optional page's: type 3)
+    (0x54EC4178, 1, 4, 0x14EC4178),  # (Koi Swamp's first index buffer: the page's data at 335 MB)
+    (0x5FFFFFFF, 1, 4, 0x1FFFFFFF),  # (the page's data, its last offset)
+    (0x7FFFFFF0, 1, 6, 0x1FFFFFF0),  # (the optional page's, past 256 MB)
+    (0x00000010, 0, 0, 0),           # (a value, type 0: no pointer)
+    (0x20000040, 0, 0, 0),           # (the control, at its end)
+    (0x30000010, 0, 0, 0),           # (the control at 256 MB: past it)
+])
+def test_resource_fixups_split_three_bits_and_29(binary, word, ok, kind, offset):
+    """a resource's fixed-up pointer is its type in the top three bits and
+    its offset in the low 29, as Halo 3 splits it (Aaron Summers'
+    (summers-aaron) Halo 3 decomp, commit f0728e3:
+    get_permanent_resource_root_address, e_tag_resource_fixup_type); kinds
+    2, 4 and 6 are those types doubled. An offset past 256 MB keeps its
+    type: Koi Swamp's index buffers lie there"""
+    text = run(binary, "fixup", hex(word))
+    assert f"fixup {word:08x} {ok} {kind} {offset:08x}" in text, text

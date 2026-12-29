@@ -46,9 +46,9 @@ struct h3_cache_tag
 };
 
 /* a resource: its control (definition) bytes, fixed up - each pointer in
-it the fixup's value: its kind in the top nibble (2: the control, 4: the
-required page's data, 6: the optional page's), the offset in the low 28
-bits - and where its data is */
+it the fixup's value: its type in the top three bits (1: the control, 2:
+the required page's data, 3: the optional page's), the offset in the low
+29 bits - and where its data is */
 struct h3_resource
 {
 	long index;
@@ -211,8 +211,9 @@ boolean h3_cache_resource_get(
 	struct h3_resource *resource);
 void h3_resource_free(
 	struct h3_resource *resource);
-/* a fixed-up pointer of its control at offset: its kind (2, 4, 6) and
-offset; FALSE if it is none or past the control */
+/* a fixed-up pointer of its control at offset: its kind (2, 4, 6: the
+fixup's type, its top three bits, doubled) and offset (the low 29 bits);
+FALSE if it is none or past the control */
 boolean h3_resource_pointer(
 	struct h3_resource const *resource,
 	unsigned long offset,
