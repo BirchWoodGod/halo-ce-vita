@@ -456,7 +456,7 @@ boolean leaf_map_initialize_from_bsp(
 
 	if (leaf_map_globals.error)
 	{
-		error(_error_delayed, leaf_map_globals.error);
+		error(_error_delayed, "%s", leaf_map_globals.error); /* port: never a format */
 	}
 
 	profile_exit(leaf_map_initialize_section);
