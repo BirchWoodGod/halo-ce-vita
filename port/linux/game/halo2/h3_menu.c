@@ -8585,8 +8585,9 @@ void h3_menu_update(void)
 	h3s_update(h3m.stack[h3m.depth - 1]);
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
-	/* (the campaign lobby: controllers 2 to 4 join and leave, h3_coop.c) */
-	h3_coop_lobby_update(screen == _h3m_screen_lobby_campaign);
+	/* (the campaign lobby, and the custom games lobby hosted here: controllers 2 to 4 join and leave - split screen,
+	h3_coop.c; a joined game's lobby takes none) */
+	h3_coop_lobby_update(screen == _h3m_screen_lobby_campaign || (screen == _h3m_screen_lobby && h3_net_mode() != H3_NET_JOINED));
 	h3o_update(screen);
 	/* (a refused join's reason: this front end's dialog, over whatever screen is up - opened again if the front end's
 	level was loaded anew under it - until it is read) */

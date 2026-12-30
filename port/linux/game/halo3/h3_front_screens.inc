@@ -1734,8 +1734,17 @@ static int front_draw(boolean scene)
 			front_row(x, y + FRONT_ROW_STEP * row++, width, !front.lobby_top && focus == _basic_lobby_bot_skill, TRUE, "BOT SKILL", value);
 		}
 		front_row(x, y + FRONT_ROW_STEP * row + 10.0f, width, !joined && !front.lobby_top && focus == _basic_lobby_start, !joined, "START GAME", NULL);
-		/* (the party's nameplates at the top right, in the player's own one's place) */
+		/* (the party's nameplates at the top right, in the player's own one's place; under them, the controllers joined
+		here for split screen - h3_coop.c -, who come in at START GAME) */
 		front_roster(right - 260.0f, 16.0f, 220.0f, FALSE);
+		if (!joined)
+		{
+			short here = h3_coop_lobby_count();
+
+			snprintf(text, sizeof(text), here > 1 ? "%d PLAYERS ON THIS PC  (CONTROLLERS 2-4: A JOIN, B LEAVE)" :
+				"CONTROLLERS 2-4: A TO JOIN ON THIS PC", (int)here);
+			ui_overlay_text(UI_FONT_ONLINE, FT(11.0f), right - 40.0f, 446.0f - 18.0f, UI_ALIGN_RIGHT, FRONT_SOFT, text);
+		}
 		if (seconds > 0)
 			snprintf(text, sizeof(text), "Game starting in %d", (int)seconds), line = text;
 		else if (joined)

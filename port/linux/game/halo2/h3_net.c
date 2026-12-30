@@ -451,9 +451,9 @@ boolean h3_net_start(void)
 	if (!h3n.player_added)
 	{
 		h3n.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
-		/* (a mission hosted from the campaign lobby: the controllers joined there play too, split screen on this machine -
-		h3_coop.c) */
-		if (h3n.player_added && h3n.game.coop)
+		/* (a mission hosted from the campaign lobby, or a custom game from its lobby: the controllers joined there play
+		too, split screen on this machine - h3_coop.c) */
+		if (h3n.player_added)
 		{
 			unsigned h3_coop_lobby_controllers(void);
 			unsigned joined = h3_coop_lobby_controllers();

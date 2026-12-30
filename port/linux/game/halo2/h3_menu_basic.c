@@ -2664,8 +2664,10 @@ void h3_menu_basic_update(void)
 		basic.dialog_on = TRUE;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
-	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
-	h3_coop_lobby_update((halo3odst_mode_active() && basic.screen == _basic_screen_campaign) || (h3_front_ours() && front_campaign_here()));
+	/* (ODST's CAMPAIGN screen, and the custom games lobby hosted here: controllers 2 to 4 join and leave - split screen,
+	h3_coop.c; a joined game's lobby takes none) */
+	h3_coop_lobby_update((halo3odst_mode_active() && basic.screen == _basic_screen_campaign) || (h3_front_ours() && front_campaign_here()) ||
+		(basic.screen == _basic_screen_lobby && h3_net_mode() != H3_NET_JOINED));
 	if (!was_on)
 	{
 		/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are
