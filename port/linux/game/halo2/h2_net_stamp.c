@@ -26,7 +26,12 @@ digest of what the host's level plays by, little endian (h2_tag_map_digest;
 A joiner on the other set of the map's files (an Xbox one on MCC's, let in
 for a map measured to play the same: halo2_mode.c's join check) whose own
 digest is another leaves and says so. A joiner whose stamp
-is another leaves the game and says why. A build before this one drops the
+is another leaves the game and says why. The site's matchmaking keeps them
+apart before that: a pool server's status and a copy's search both say the
+stamp (h2_net_stamp_build), and a match goes only to a server of its
+players' stamp (12-29: a Halo 2 pool server three days older than its
+0.9.3a joiner, stamp 1 against 4, was given the match, and the joiner left
+as the game started). A build before this one drops the
 message as a kind it does not know and plays on as it did. A host before
 this one sends none: its joiner, H2_NET_STAMP_WAIT after its game has
 started with no stamp heard, leaves too and says why (12-22: a Halo 2
@@ -116,6 +121,14 @@ static unsigned int h2_net_stamp_own(void)
 		own = test && atoi(test) > 0 ? atoi(test) & 0xFFFF : H2_NET_BUILD_STAMP;
 	}
 	return (unsigned int)own;
+}
+
+/* (the site's matchmaking: a pool server's status says it, server_matchmaking.c,
+and a copy's search does, browser.c, so the site puts a copy only with a server
+of its own stamp; this copy's, HALO_H2_BUILD_STAMP_TEST's too) */
+unsigned int h2_net_stamp_build(void)
+{
+	return h2_net_stamp_own();
 }
 
 int h2_net_stamp_host_physics(void)
