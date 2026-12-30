@@ -10,8 +10,9 @@ never sees a password. The sign-in gives a refresh token, kept in the
 game's data folder (owner-only permissions, never logged) with the
 account's name, a LoginID made at random once per install, and the Steam
 persona name to show; the token itself goes in the system's secret store
-where there is one (sc_secret.c), else in that file. Sign out deletes both
-and revokes the token at Steam.
+where there is one (sc_secret.c; the program's own on Android), else in
+that file (never on Android: store_required). Sign out deletes both and
+revokes the token at Steam.
 
 The LoginID: Steam keeps one session per account, public address and
 LoginID. The Steam client makes its LoginID from the computer's private
@@ -140,6 +141,19 @@ struct steam_content_host
 	void (*log)(const char *format, ...);
 	/* 1: the token only in the sign-in file, never the system's secret store (tests) */
 	int file_only;
+	/* the program's own secret store, where the system's is reached only
+	through the program (Android: a key in the Android Keystore, through
+	Java): its name for the player, and the token put, got (1 when found)
+	and deleted, as sc_secret.c's. Any thread calls them, one at a time.
+	NULL where the system's store is called directly (sc_secret.c) */
+	const char *secret_store_name;
+	int (*secret_put)(const char *account, const char *token);
+	int (*secret_get)(const char *account, char *token, int size);
+	void (*secret_delete)(const char *account);
+	/* 1: the token is never written in the sign-in file: a sign-in the
+	secret store won't take isn't kept (Android, whose data folder is
+	shared storage) */
+	int store_required;
 	/* the largest item (its files together) and file a download takes, in
 	bytes; 0 for STEAM_CONTENT_DEFAULT_ITEM_LIMIT and _FILE_LIMIT */
 	unsigned long long item_limit;

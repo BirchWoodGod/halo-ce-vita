@@ -1303,7 +1303,7 @@ static void screenshot_record(
 	char const *error_message = tiff_export(file, screen);
 
 	if (error_message)
-		error(_error_silent, error_message);
+		error(_error_silent, "%s", error_message); /* port: never a format */
 	return;
 }
 

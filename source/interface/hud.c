@@ -122,6 +122,7 @@ symbols in this file:
 #include "chat.h" /* port: port/linux/game/chat.c */
 #endif
 #include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 #include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "text/font_group.h"
@@ -311,6 +312,12 @@ boolean scripted_show_hud_help_text(
 	boolean show)
 {
 	hud_scripted_globals->show_hud_help_text = show;
+	/* port: Stubbs mode only: for every player, as the retail Stubbs game
+	keeps it (port/common/modes/stubbs/game/stubbs_functions.c) */
+	if (stubbs_mode_active())
+	{
+		stubbs_functions_help_text_shown_to_all(show);
+	}
 	return hud_scripted_globals->show_hud_help_text;
 }
 
@@ -420,6 +427,19 @@ static void hud_show_action_response(
 				render.local_player_index,
 				_hud_message_respawn_failed_vehicle);
 			return;
+
+		case 5:
+			/* port: Stubbs mode only: the level's script has turned co-op
+			respawns off (player_enable_respawn; players_respawn_coop gives
+			this reason). Which message the retail Stubbs game shows for it
+			is not worked out, so none is shown. Halo never has this
+			reason and still falls to its assert. */
+			if (stubbs_mode_active())
+			{
+				hud_enable_custom_state_message(render.local_player_index, FALSE);
+				return;
+			}
+			/* fallthrough */
 
 		default:
 			match_assert(

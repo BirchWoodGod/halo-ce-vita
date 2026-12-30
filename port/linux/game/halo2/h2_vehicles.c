@@ -2240,7 +2240,7 @@ H2_ALIGN static void h2v_physics_read(struct h2_cache *cache, struct h2v_vehicle
 	p->slope[1] = h2w_read_real(cache, physics + 0x18);
 	/* (+0x1C as Halo 3's "maximum normal force contribution" - logged by h2_vehphys1.inc, used only if it reads
 	as one, inferred) */
-	p->maximum_normal_force = h2w_read_real(cache, physics + 0x1C);
+	p->maximum_friction_acceleration = h2w_read_real(cache, physics + 0x1C);
 	p->bank_lift = h2w_read_real(cache, physics + 0x2C);
 	p->bank_reaction = h2w_read_real(cache, physics + 0x30);
 	p->gravity_scale = h2w_read_real(cache, physics + 0x34);
