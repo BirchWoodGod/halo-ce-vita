@@ -358,7 +358,7 @@ int main(int argc, char **argv)
 	}
 	if (argc >= 5 && !strcmp(argv[1], "games"))
 	{
-		static const char *const states[] = { "no-map", "send-again", "ready" };
+		static const char *const states[] = { "closed", "no-map", "send-again", "ready" };
 		struct setup_games_places games_places;
 		static struct setup_games games;
 		unsigned long versions[SETUP_GAMES_VERSIONS];

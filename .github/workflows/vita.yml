@@ -44,6 +44,10 @@ on:
         type: choice
         options: [stable, beta, nightly]
         default: beta
+      release_suffix:
+        description: Put after the version where the Vita shows it (-beta.1), empty for none
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -208,6 +212,7 @@ jobs:
           IS_TAG: ${{ startsWith(github.ref, 'refs/tags/vita-b') }}
           INPUT_BUILD: ${{ inputs.release_build }}
           INPUT_CHANNEL: ${{ inputs.release_channel }}
+          INPUT_SUFFIX: ${{ inputs.release_suffix }}
         run: |
           # (a tag says both: vita-b13, vita-b13-beta, vita-b13-nightly)
           if [ "$IS_TAG" = true ]; then
@@ -223,12 +228,16 @@ jobs:
           case "$number" in ""|*[!0-9]*) echo "::error::no build number in '$REF_NAME' / '$INPUT_BUILD'"; exit 1 ;; esac
           echo "RELEASE_BUILD=$number" >> "$GITHUB_ENV"
           echo "RELEASE_CHANNEL=$channel" >> "$GITHUB_ENV"
+          case "$INPUT_SUFFIX" in ""|-[a-z0-9.]*) ;; *) echo "::error::release_suffix: -beta.1 or empty"; exit 1 ;; esac
+          echo "RELEASE_SUFFIX=$INPUT_SUFFIX" >> "$GITHUB_ENV"
           echo "build $number, channel $channel"
       - name: Build
         run: |
           # (the three programs, the package and its check, by the one command.
           # --unsafe: the updater keeps an update's files in the app's own folder)
-          python3 tools/vita_package.py --unsafe --build-number "$RELEASE_BUILD"
+          # --preview: the public beta's switches (port/vita/build.py PREVIEW, docs/vita-preview.md)
+          python3 tools/vita_package.py --unsafe --preview --build-number "$RELEASE_BUILD" \
+            ${RELEASE_SUFFIX:+--version-suffix="$RELEASE_SUFFIX"}
           echo "RELEASE_VERSION=$(python3 -c "import json; print(json.load(open('build/vita/package.json'))['version'])")" >> "$GITHUB_ENV"
       - name: What is in the VPK
         run: |

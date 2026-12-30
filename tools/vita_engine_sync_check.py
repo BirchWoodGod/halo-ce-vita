@@ -56,6 +56,9 @@ CONSTANTS = [
     ("H2_LEVEL_BUILDER_VERSION", H2 + "h2_level.h", r"H2_LEVEL_BUILDER_VERSION\s*=\s*([0-9+* ]+?),"),
     ("H2_MAKE_VERSION", H2 + "h2_level.h", r"H2_MAKE_VERSION\s*=\s*(\d+)"),
     ("H2_VITA_MAPS_FORMAT", H2 + "h2_level.h", r"H2_VITA_MAPS_FORMAT\s*=\s*(\d+)"),
+    # (the Halo 2 and Halo 3 modes' network build stamp: a joiner whose stamp is the host's other leaves the game, "the
+    # host runs another build" - the Vita must send main's to play with PC copies)
+    ("H2_NET_BUILD_STAMP", H2 + "h2_net_stamp.c", r"#define H2_NET_BUILD_STAMP\s+(\d+)"),
 ]
 # (the Vita make's own: its make version steps - 31 the Vita's make on a PC, 32 the pixel pack, tag image and bind, 33 the
 # same choices on a 64-bit PC and the Vita - and the made files' formats main has none of once the setup page is the Vita's

@@ -26,6 +26,7 @@ Halo 2's from its Xbox map's scenario.
 */
 
 #include "setup_games.h"
+#include "setup_words.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -311,6 +312,55 @@ static int halo_maps_ready(const char *folder)
 	return ready;
 }
 
+/* (build.py: the campaigns off, Halo 3's maps that do not fit the Vita yet) */
+#ifndef VITA_CAMPAIGN_OFF
+#define VITA_CAMPAIGN_OFF 0
+#endif
+#ifndef VITA_H3_HIDDEN_MAPS
+#define VITA_H3_HIDDEN_MAPS ""
+#endif
+
+/* whether a comma list names a level, case aside */
+static int list_names(const char *list, const char *level)
+{
+	const size_t length = strlen(level);
+
+	while (length && *list)
+	{
+		const char *end = strchr(list, ',');
+		const size_t size = end ? (size_t)(end - list) : strlen(list);
+		size_t at;
+
+		for (at = 0; at < size && at < length && (list[at] | 0x20) == (level[at] | 0x20); at++)
+			;
+		if (size == length && at == length)
+			return 1;
+		list += size + (end ? 1 : 0);
+	}
+	return 0;
+}
+
+int setup_games_level_closed(int title, const char *level, int campaign, const char **why)
+{
+	if (why)
+		*why = NULL;
+	if (!level || !level[0])
+		return 0;
+	if (title == SETUP_GAMES_HALO3 && list_names(VITA_H3_HIDDEN_MAPS, level))
+	{
+		if (why)
+			*why = WORDS_MAP_LATER;
+		return 2;
+	}
+	if (VITA_CAMPAIGN_OFF && (campaign > 0 || (campaign < 0 && level[0] >= '0' && level[0] <= '9')))
+	{
+		if (why)
+			*why = WORDS_CAMPAIGN_LATER;
+		return 1;
+	}
+	return 0;
+}
+
 void setup_games_scan(const struct setup_games_places *places, struct setup_games *games)
 {
 	int title;
@@ -349,6 +399,8 @@ void setup_games_scan(const struct setup_games_places *places, struct setup_game
 				level->state = made == 2 || (title == SETUP_GAMES_HALO3 && !image) ? SETUP_LEVEL_SEND_AGAIN :
 					SETUP_LEVEL_READY;
 			}
+			if (setup_games_level_closed(title, level->folder, -1, NULL))
+				level->state = SETUP_LEVEL_CLOSED;
 			if (!level->name[0])
 				memcpy(level->name, level->folder, sizeof(level->name));
 			games->count++;
@@ -365,6 +417,8 @@ void setup_games_scan(const struct setup_games_places *places, struct setup_game
 			games->ready[level->title]++;
 		else if (level->state == SETUP_LEVEL_SEND_AGAIN)
 			games->send_again[level->title]++;
+		else if (level->state == SETUP_LEVEL_CLOSED)
+			games->closed[level->title]++;
 		else
 			games->no_map[level->title]++;
 	}
