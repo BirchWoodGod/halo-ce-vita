@@ -313,6 +313,12 @@ void h3_vehicle_stall_bind(struct made_bind *bind)
 	if (!made_bind_writing(bind))
 		h3_vehicle_stall_clear();
 	made_bind_table(bind, "h3vs", &h3vs, &vehicle_stall_bind, 1);
+	/* (the other tables the kill triggers' gather and the effects' make fill, bound here, after this unit's: h3_level.c's
+	level_bind calls this unit last of the units) */
+	h3_kill_volumes_bind(bind);
+	h3_auto_turrets_bind(bind);
+	h3_particle_accelerations_bind(bind);
+	h3_impact_effects_bind(bind);
 }
 
 boolean h3_vehicle_stall_begin(long vehicle_index)
@@ -694,7 +700,10 @@ boolean h3_vehicle_stall_test_command(char const *command)
 
 void h3_vehicle_stall_bind(struct made_bind *bind)
 {
-	(void)bind;
+	h3_kill_volumes_bind(bind);
+	h3_auto_turrets_bind(bind);
+	h3_particle_accelerations_bind(bind);
+	h3_impact_effects_bind(bind);
 }
 
 void h3_vehicle_stall_clear(void)
