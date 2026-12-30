@@ -593,7 +593,9 @@ a pregame keep-alive every five seconds from the host
    second) than the vehicle moves in the client's ticks since, those no
    more than its own since and a little jitter (twice the tag's top speed,
    or as fast as the host's own ticks sent its copy in the last few
-   seconds beyond the velocity it took of the client, whichever is more,
+   seconds beyond the velocity it took of the client, whichever is more;
+   since the vehicle's own looping effect last pushed it, a boost, the
+   host's ticks alone, which go as fast as the boost takes it,
    no more than 3 world units a tick, and a tenth more a tick, with the
    blend distance; its velocity no faster, without the tenth, so that the
    client's word does not raise it, so a vehicle falls no faster than
@@ -605,7 +607,15 @@ a pregame keep-alive every five seconds from the host
    (less the client's round trip, half a second at most, and jitter), with
    2 world units more (as a player on foot); a copy at rest that the
    client's word moves wakes, so that it falls and counts its time in the
-   air. The host sends the client its own
+   air. A vehicle's own looping effect (Extinction's Spectre boosts so)
+   pushes and turns it every tick: replayed from the host a round trip
+   late, those turns grew until it tipped over. The host marks such a
+   push's damage event (`_damage_event_vehicle_push_bit`, bit 4 of its
+   kill flags, which an older build reads only on kills), and once its
+   host has marked one, the driver's machine gives its vehicle that push
+   itself, at once, and leaves out the host's word of each one it gave.
+   Its harm stays the host's. No message changes, nor the version. The
+   host sends the client its own
    vehicle every third tick, with the client's tick it took the vehicle at
    (`_distributed_object_predicted_bit` and a 16-bit time in the object's
    state); the client compares that with where it had the vehicle at that
