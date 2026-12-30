@@ -3058,11 +3058,12 @@ def test_steamdeck_lcd_rows(program, directory, kind):
 
 
 def test_rows_frame_rate(program, directory, kind):
-	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
-	an older file's display.interpolation off while display.max_fps isn't
-	set; a pick writes display.max_fps alone, and smooth motion follows it.
-	Its DEFAULTS give DISPLAY, written where the older setting would show 30
-	without it. SMOOTH MOTION has no row."""
+	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED; Android's
+	with 40, 45 and 90 too, #4694) shows 30 for an older file's
+	display.interpolation off while display.max_fps isn't set; a pick writes
+	display.max_fps alone, and smooth motion follows it. Its DEFAULTS give
+	DISPLAY, written where the older setting would show 30 without it.
+	SMOOTH MOTION has no row."""
 	case = Case(program, directory / "rows_frame")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "display.max_fps", "display.interpolation")
@@ -3074,7 +3075,9 @@ def test_rows_frame_rate(program, directory, kind):
 	if kind == "console":
 		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
 		return
-	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
+	# (where DISPLAY is, of how many, and the one a step from 30 gives)
+	display, count, step = (7, 9, "40") if kind == "android" else (4, 6, "60")
+	check(rows["display.max_fps"] == ("DISPLAY", display, display, count), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
 	check(row_values(output)["display.max_fps"][:2] == ("30 (XBOX)", 0) and "\nmax_fps = 30" in case.text() and
@@ -3084,22 +3087,22 @@ def test_rows_frame_rate(program, directory, kind):
 	older = with_lines(text, {"display.interpolation": "false"})
 	case.path.write_text(older)
 	_, output = case.run("rows", "value", "display.max_fps")
-	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
+	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, display, count), f"rows/frame: older {output}")
 	_, output = case.run("rows", "change", "display.max_fps", "1")
-	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
+	check(row_values(output)["display.max_fps"][:2] == (step, 1) and f"\nmax_fps = {step}" in case.text() and
 		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
 		f"rows/frame: older step {output}")
 	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
 	# line commented out where it is)
 	for defaulted, accepted in (("1", "2"), ("0", "2")):
 		case.path.write_text(older)
-		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
-		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
+		_, output = case.run("rows", "page", f"display.max_fps:{display}:{defaulted}", "value", "display.max_fps")
+		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", display)
 			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
 			f"rows/frame: defaults {defaulted} {output}")
 	# (DEFAULTS over a new file's 30: reset, as other rows are)
 	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
-	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
+	_, output = case.run("rows", "page", f"display.max_fps:{display}:1", "value", "display.max_fps")
 	check("display.max_fps.accept=2" in output and not re.search(r"^max_fps = ", case.text(), re.M) and
 		interpolation_of(case) == 1, f"rows/frame: defaults {output}")
 	# (a number the row doesn't list, from an older version: shown as it is)

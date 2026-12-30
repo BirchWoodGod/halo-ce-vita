@@ -23,6 +23,8 @@ port/common/input/host/xinput_sdl.c bac4dae01c2fecf1 2  # platform
 port/common/input/host/xinput_sdl.c c79af962071704b8 3  # platform
 port/common/mcc/host/mcc_memory.c 5870c2671f2c4ea8 3  # platform
 port/common/modes/forge/game/forge.c 6e27457b7bdda1fd 2  # gap: Forge needs a controller: the touch controls have none of its buttons
+port/common/modes/spv3/host/spv3_installer.c 5870c2671f2c4ea8 1  # platform: the zip the app's picker gave is read by its descriptor (moved from port/linux/src, #4537)
+port/common/modes/spv3/host/spv3_installer.c 5ac97e48d7b336ef 1  # platform: the 64-bit app installs SPV3 from its import, android64_spv3.c; the guest build has no SPV3 mode (moved from port/linux/src, #4537)
 port/common/ui/game/guide.c 53318b87fb6834b7 2  # platform
 port/common/ui/game/guide_logs.c 4c5ada34fcbf5751 1  # platform
 port/common/ui/game/guide_logs.c e35126ec2803fef2 1  # platform
@@ -142,8 +144,6 @@ port/linux/src/settings_rows.c bac4dae01c2fecf1 1  # platform
 port/linux/src/settings_rows.c d397a75b9321e047 2  # platform
 port/linux/src/settings_rows.h 5870c2671f2c4ea8 1  # platform
 port/linux/src/settings_rows.h fd595027519160cc 1  # platform
-port/linux/src/spv3_installer.c 5870c2671f2c4ea8 1  # platform
-port/linux/src/spv3_installer.c 5ac97e48d7b336ef 1  # platform
 port/linux/src/steam_bridge_pipe.c 3a3579b013b0da92 4  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/steam_bridge_pipe.c a0d860e267514891 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/steam_client_bridge.c 056e409dfd9ac72c 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
