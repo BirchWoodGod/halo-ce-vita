@@ -54,6 +54,8 @@ shot count modulo the markers found). The marker last fired is kept in bits
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
+boolean h3_level_direct_loaded(void);
+
 enum
 {
 	H2_BURST_LEFT_SHIFT = 16,
@@ -476,17 +478,28 @@ H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 overheated rate while overheated (weap @168, where it has one: the plasma
 rifle's and the Sentinel Beam's 0.35 a second against their 0.85), its
 heat loss a second otherwise (Kirk's Halo 2 decompilation, the weapon
-update); HALO_H2_OVERHEAT_LOSS_OLD=1: always the heat loss a second */
+update). Halo 3's weapon does the same with its own overheated rate - its
+plasma rifle's 0.35 against 0.85 again: 2.6 seconds from overheated to usable
+where the heat loss a second made it 1.1.
+HALO_H2_OVERHEAT_LOSS_OLD=1: always the heat loss a second */
 H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
 {
+	real h2_weapon_overheated_heat_loss(long definition_index);
 	struct weapon_datum *weapon;
 	struct h2_weapon_fields const *fields;
+	real overheated;
 
-	if (!h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_OVERHEAT_LOSS_OLD"))
+	if (!(h2_player_physics_level_fast() || h3_level_direct_loaded()) || HALO_ENV_ONCE("HALO_H2_OVERHEAT_LOSS_OLD"))
 		return heat_loss;
 	weapon = weapon_get(weapon_index);
 	if (!TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
 		return heat_loss;
+	/* (a Halo 3 level's weapon: its made value alone - the fields' reader is a Halo 2 level's) */
+	if (h3_level_direct_loaded())
+	{
+		overheated = h2_weapon_overheated_heat_loss(weapon->definition_index);
+		return overheated > 0.0f ? overheated / TICKS_PER_SECOND : heat_loss;
+	}
 	fields = h2_weapon_fields_get(weapon->definition_index);
 	return fields && fields->overheated_heat_loss > 0.0f ? fields->overheated_heat_loss / TICKS_PER_SECOND : heat_loss;
 }
@@ -499,7 +512,6 @@ HALO_H2_STAGGER_FIRE=0: as before) */
 H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count)
 {
 	boolean h2_rules_level(void);
-	boolean h3_level_direct_loaded(void);
 	struct weapon_datum *weapon;
 	struct unit_datum *owner;
 	struct weapon_trigger *trigger;

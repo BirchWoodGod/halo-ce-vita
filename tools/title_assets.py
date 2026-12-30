@@ -10,8 +10,9 @@ The maps' titles are set in a commercial typeface. There are two sets of
 pictures, which display.title_font chooses between (SETS):
 - classic (port/assets/titles): Chupathingy Titles
   (port/assets/fonts/ChupathingyTitles-Regular.ttf, SIL Open Font License),
-  Roger White's public-domain Newtown respaced to set them as the maps do
-  (tools/title_font.py), each letter where the old one is;
+  Aaron Summers' public-domain Halo Classic Title, a recreation of the
+  maps' title lettering (tools/title_font.py), each letter where the old
+  one is;
 - cyborg (port/assets/titles_cyborg): Cyborg Interface Gothic, the menus'
   text's font (by fizzy, SIL Open Font License), at its own even spacing,
   the text as a whole where the old text is.

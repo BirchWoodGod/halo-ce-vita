@@ -31,6 +31,7 @@ Halo 3 mode alone (halo3_mode_active); none of it in the Vita / null builds.
 
 #include "cseries.h"
 #include "h3_net.h"
+#include "h3_coop.h"
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -46,6 +47,7 @@ boolean h3_net_join(long row) { (void)row; return FALSE; }
 boolean h3_net_join_invite(char const *invite, int open) { (void)invite; (void)open; return FALSE; }
 boolean h3_net_outside_join_take(void) { return FALSE; }
 long h3_net_players(struct h3_net_player *players, long maximum) { (void)players; (void)maximum; return 0; }
+short h3_net_lobby_most(boolean coop) { return coop ? H3_COOP_MAXIMUM_PLAYERS : H3_NET_LOBBY_MOST; }
 boolean h3_net_change_team(void) { return FALSE; }
 boolean h3_net_is_host(void) { return FALSE; }
 short h3_net_seconds_to_start(void) { return NONE; }
@@ -75,6 +77,7 @@ boolean h3_net_joined_by_address(void) { return FALSE; }
 short h3_net_saved_count(void) { return 0; }
 boolean h3_net_saved_name(short index, char *name, int size) { (void)index; (void)name; (void)size; return FALSE; }
 boolean h3_net_hosting_listed(void) { return FALSE; }
+boolean h3_net_network_available(void) { return FALSE; }
 char const *h3_net_listing_line(void) { return ""; }
 void h3_net_address_joined(void) {}
 boolean h3_net_front_end_ready(void) { return FALSE; }
@@ -119,6 +122,8 @@ boolean halo3_mode_active(void);
 boolean h3_menu_scene(void);
 boolean h3_menu_basic_active(void);
 boolean main_menu_is_active(void);
+/* (halo2_mode.c) whether Halo 3 mode runs without the Xbox's ui.map */
+boolean halo3_mode_without_ui_map(void);
 void forge_variant_build(struct game_variant *variant);
 long network_game_client_join_invite_host(char const *invite);
 /* (halo2_mode.c) why the mode refused the last join - the host's files, its map -, "" for none */
@@ -277,6 +282,20 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 		mode = H3_NET_SYSTEM_LINK;
 	if (mode != H3_NET_LOCAL && mode != H3_NET_SYSTEM_LINK)
 		return FALSE;
+	/* (a machine with no network - no address but loopback, so its link reads as down - can't keep a lobby open to
+	other machines: the server's network check closes it as it opens, "Can't join this game. The network connection
+	was lost." That lobby is hosted on this machine alone, as LOCAL's, where its bots and split screen still play; one
+	for the game list is refused) */
+	if (mode == H3_NET_SYSTEM_LINK && !transport_network_available())
+	{
+		if (listed)
+		{
+			platform_log("h3 net: no lobby for the game list: this machine has no network");
+			return FALSE;
+		}
+		platform_log("h3 net: this machine has no network: the System Link lobby is hosted on this machine alone");
+		mode = H3_NET_LOCAL;
+	}
 	if (h3n.mode != H3_NET_NONE)
 		h3_net_leave("another lobby hosted");
 	/* (as this engine's lobby makes its game - network_test.c's server without a lobby screen -: the playlist begun,
@@ -288,12 +307,8 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	player_ui_local_player_joined_multiplayer_game(0);
 	/* (no ui.map, nor Halo's other Xbox maps: the server begins on the lobby's map, not this engine's default,
 	carousel, which a machine joining it - this one's own client first - does not have, and is refused) */
-	{
-		boolean halo3_mode_without_ui_map(void);
-
-		if (halo3_mode_without_ui_map() && game && game->map[0] && cache_files_map_installed(game->map))
-			main_set_multiplayer_map_name(game->map);
-	}
+	if (halo3_mode_without_ui_map() && game && game->map[0] && cache_files_map_installed(game->map))
+		main_set_multiplayer_map_name(game->map);
 	game_engine_playlist_initialize();
 	network_game_accept_remote_connections(mode == H3_NET_SYSTEM_LINK);
 #if defined(HALO_GAME_BROWSER)
@@ -483,6 +498,11 @@ void h3_net_leave(char const *why)
 	h3n.mode = H3_NET_NONE;
 	h3n.for_list = h3n.list_public = FALSE;
 	h3n.away = h3n.loading = FALSE;
+}
+
+boolean h3_net_network_available(void)
+{
+	return transport_network_available();
 }
 
 boolean h3_net_hosting_listed(void)
@@ -761,9 +781,12 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		struct h3_net_listed *row = &games[count];
 		char const *name;
 
+		boolean coop = game->engine_type <= 0 && strstr(game->map_name, "\\solo\\") != NULL;
+
 		/* (a game whose host has not set it up yet - no game engine, its name the system's: "???" - is not listed:
-		its host sets it up within a second) */
-		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || game->engine_type <= 0)
+		its host sets it up within a second. A co-op game has no game engine either - its level a campaign one, the
+		map its host's lobby chose -: listed) */
+		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || (game->engine_type <= 0 && !coop))
 			continue;
 		/* (Halo 3's games alone: each title its own list, titles.h) */
 		if (!network_game_client_advertised_game_own_title(client, (struct network_advertised_game const *)game))
@@ -773,6 +796,7 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		name = strrchr(game->map_name, '\\');
 		snprintf(row->map, sizeof(row->map), "%s", name ? name + 1 : game->map_name);
 		row->engine = game->engine_type;
+		row->coop = coop;
 		row->players = (short)game->player_count;
 		row->maximum = game->maximum_player_count;
 		row->open = game->open;
@@ -804,9 +828,9 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		h3n.said_count = count;
 		platform_log("h3 net: SYSTEM LINK GAMES: %ld heard", count);
 		for (k = 0; k < count; k++)
-			platform_log("h3 net: SYSTEM LINK GAMES: \"%s\" %s, engine %d, %d/%d players, %s%s", games[k].leader, games[k].map,
-				(int)games[k].engine, (int)games[k].players, (int)games[k].maximum, games[k].open ? "open" : "closed",
-				games[k].playing ? ", in progress" : "");
+			platform_log("h3 net: SYSTEM LINK GAMES: \"%s\" %s, engine %d%s, %d/%d players, %s%s", games[k].leader, games[k].map,
+				(int)games[k].engine, games[k].coop ? " (co-op)" : "", (int)games[k].players, (int)games[k].maximum,
+				games[k].open ? "open" : "closed", games[k].playing ? ", in progress" : "");
 	}
 	return count;
 }
@@ -1232,6 +1256,18 @@ static struct network_game *lobby_game(void)
 	return network_game_client_get_game(client);
 }
 
+short h3_net_lobby_most(boolean coop)
+{
+	struct network_game const *game = lobby_game();
+	short most = H3_NET_LOBBY_MOST;
+
+	if (coop)
+		return H3_COOP_MAXIMUM_PLAYERS;
+	if (game && game->maximum_players > 0 && game->maximum_players < most)
+		most = (short)game->maximum_players;
+	return most;
+}
+
 long h3_net_players(struct h3_net_player *players, long maximum)
 {
 	struct network_game *game = lobby_game();
@@ -1268,13 +1304,13 @@ boolean h3_net_change_team(void)
 {
 	struct network_game *game = lobby_game();
 
-	struct h3_net_player players[16];
+	struct h3_net_player players[H3_NET_LOBBY_MOST];
 	long count, k;
 
 	if (!game || !game->variant.universal_variant.teams)
 		return FALSE;
 	/* (this machine's player to the team it is not on: NONE would be "the other team from the host's") */
-	count = h3_net_players(players, 16);
+	count = h3_net_players(players, NUMBEROF(players));
 	for (k = 0; k < count; k++)
 	{
 		if (players[k].local && !players[k].bot)
@@ -1747,8 +1783,8 @@ void h3_net_update(void)
 		}
 	}
 	{
-		struct h3_net_player players[16];
-		long count = h3_net_players(players, 16), k, said = count;
+		struct h3_net_player players[H3_NET_LOBBY_MOST];
+		long count = h3_net_players(players, NUMBEROF(players)), k, said = count;
 
 		/* (said again as the roster or a player's team changes: LB/RB seen in the log) */
 		for (k = 0; k < count; k++)

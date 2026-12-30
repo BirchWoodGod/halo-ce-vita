@@ -26,6 +26,13 @@ HALO_BUILD_FLAVOR.
 #ifndef HALO_COMMIT
 #define HALO_COMMIT "unknown"
 #endif
+/* the label's version and commit, "0.9.3a-dev (88f3924)"; "(88f3924+)" for a build of changes not yet committed on that
+commit (tools/version.py commit_changed) */
+#ifdef HALO_COMMIT_CHANGED
+#define WATERMARK_WITH_COMMIT "%s (%.7s+)"
+#else
+#define WATERMARK_WITH_COMMIT "%s (%.7s)"
+#endif
 #ifndef HALO_BUILD_FLAVOR
 #define HALO_BUILD_FLAVOR "release"
 #endif
@@ -129,7 +136,7 @@ const char *build_identity_watermark(void)
 	if (!watermark[0])
 	{
 		if (strcmp(HALO_COMMIT, "unknown"))
-			snprintf(watermark, sizeof(watermark), "%s (%.7s)", HALO_VERSION, HALO_COMMIT);
+			snprintf(watermark, sizeof(watermark), WATERMARK_WITH_COMMIT, HALO_VERSION, HALO_COMMIT);
 		else
 			snprintf(watermark, sizeof(watermark), "%s", HALO_VERSION);
 	}
@@ -141,7 +148,7 @@ void build_identity_watermark_update(const char *version, const char *where)
 	char base[64];
 
 	if (strcmp(HALO_COMMIT, "unknown"))
-		snprintf(base, sizeof(base), "%s (%.7s)", HALO_VERSION, HALO_COMMIT);
+		snprintf(base, sizeof(base), WATERMARK_WITH_COMMIT, HALO_VERSION, HALO_COMMIT);
 	else
 		snprintf(base, sizeof(base), "%s", HALO_VERSION);
 	snprintf(watermark, sizeof(watermark), "%s - %s is out: update %s", base, version, where);
@@ -152,7 +159,7 @@ void build_identity_watermark_note(const char *note)
 	char base[64];
 
 	if (strcmp(HALO_COMMIT, "unknown"))
-		snprintf(base, sizeof(base), "%s (%.7s)", HALO_VERSION, HALO_COMMIT);
+		snprintf(base, sizeof(base), WATERMARK_WITH_COMMIT, HALO_VERSION, HALO_COMMIT);
 	else
 		snprintf(base, sizeof(base), "%s", HALO_VERSION);
 	snprintf(watermark, sizeof(watermark), "%s - %s", base, note);

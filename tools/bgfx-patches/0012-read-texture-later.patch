@@ -1,0 +1,326 @@
+diff --git a/src/bgfx.cpp b/src/bgfx.cpp
+--- a/src/bgfx.cpp
++++ b/src/bgfx.cpp
+@@ -61,6 +61,13 @@
+ extern "C" int bgfx_vk_swapchains_made;
+ int bgfx_vk_swapchains_made = 0;
+ 
++// Whether readTexture waits for the GPU at once, as upstream does, rather
++// than leaving the copy to be read at the end of the next frame's submit
++// (Metal and Vulkan: renderer_mtl.cpp, renderer_vk.cpp). Set by the
++// application (it declares the same variable); 0, the default, leaves it.
++extern "C" int bgfx_read_texture_waits;
++int bgfx_read_texture_waits = 0;
++
+ namespace bgfx
+ {
+ #define BGFX_API_THREAD_MAGIC UINT32_C(0x78666762)
+diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -36,6 +36,9 @@
+ extern "C" bgfx_mtl_stats_t bgfx_mtl_stats;
+ bgfx_mtl_stats_t bgfx_mtl_stats;
+ extern "C" char bgfx_gpu_name[256];
++// (nonzero: readTexture waits for the GPU at once, as upstream; bgfx.cpp,
++// tools/bgfx-patches/0012)
++extern "C" int bgfx_read_texture_waits;
+ 
+ static void mtlStatsLibrary(double _seconds)
+ {
+@@ -1315,6 +1318,7 @@
+ 				endEncoding();
+ 				m_gpuTimer.shutdown();
+ 				m_cmd.kick(false, true);
++				finishPendingReads();
+ 
+ 				pool->release();
+ 			}
+@@ -1771,7 +1775,23 @@
+ 			BX_UNUSED(bce);
+ 			endEncoding();
+ 
+-			m_cmd.kick(false, true);
++			// (the copy committed and read at the end of the next frame's
++			// submit, by when the GPU is through with it, rather than waited
++			// for here, which drained the GPU: the data is there by the frame
++			// readTexture gave, two on)
++			const bool deferred = 0 == bgfx_read_texture_waits
++				&& m_numPendingReads < BX_COUNTOF(m_pendingReads)
++				&& NULL != m_commandBuffer
++				;
++			MTL::CommandBuffer* readCommandBuffer = NULL;
++
++			if (deferred)
++			{
++				readCommandBuffer = m_commandBuffer;
++				readCommandBuffer->retain();
++			}
++
++			m_cmd.kick(false, !deferred);
+ 			m_commandBuffer = NULL;
+ 
+ 			const uint32_t srcWidth  = bx::max(1, texture.m_ptr->width()  >> _mip);
+@@ -1791,9 +1811,40 @@
+ 
+ 			MTL::Region region(0, 0, zz, srcWidth, srcHeight, 1);
+ 
++			if (deferred)
++			{
++				PendingReadMtl& read = m_pendingReads[m_numPendingReads++];
++				read.commandBuffer = readCommandBuffer;
++				read.texture       = texture.m_ptr;
++				read.texture->retain();
++				read.data          = _data;
++				read.bytesPerRow   = bytesPerRow;
++				read.bytesPerImage = bytesPerImage;
++				read.region        = region;
++				read.mip           = _mip;
++				read.slice         = slice;
++				return;
++			}
++
+ 			texture.m_ptr->getBytes(_data, bytesPerRow, bytesPerImage, region, _mip, slice);
+ 		}
+ 
++		// the read-backs readTexture left for later: their copies waited for
++		// (done by now, as a rule) and read
++		void finishPendingReads()
++		{
++			for (uint32_t ii = 0; ii < m_numPendingReads; ++ii)
++			{
++				PendingReadMtl& read = m_pendingReads[ii];
++				read.commandBuffer->waitUntilCompleted();
++				read.texture->getBytes(read.data, read.bytesPerRow, read.bytesPerImage, read.region, read.mip, read.slice);
++				read.commandBuffer->release();
++				read.texture->release();
++			}
++
++			m_numPendingReads = 0;
++		}
++
+ 		BufferMtl& getBuffer(Handle _handle)
+ 		{
+ 			if (_handle.isIndexBuffer() )
+@@ -4511,6 +4562,22 @@
+ 		OcclusionQueryMTL m_occlusionQuery;
+ 		TimerQueryMtl     m_gpuTimer;
+ 		CommandQueueMtl   m_cmd;
++
++		// (readTexture's copies not yet read: finishPendingReads)
++		struct PendingReadMtl
++		{
++			MTL::CommandBuffer* commandBuffer;
++			MTL::Texture* texture;
++			void* data;
++			uint32_t bytesPerRow;
++			uint32_t bytesPerImage;
++			MTL::Region region;
++			uint8_t mip;
++			uint16_t slice;
++		};
++
++		PendingReadMtl m_pendingReads[32];
++		uint32_t m_numPendingReads = 0;
+ 
+ 		bool m_hasStoreActionStoreAndMultisampleResolve;
+ 		bool m_hasCPUCacheModesAndStorageModes;
+@@ -9617,6 +9684,10 @@
+ 			m_commandBuffer = NULL;
+ 		}
+ 
++		// (the last frame's read-backs, its frame's work done by now while
++		// this one's is queued behind it)
++		finishPendingReads();
++
+ 		if (_render->m_capture)
+ 		{
+ 			MTL::CaptureManager* captureMgr = getSharedCaptureManager();
+diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -22,6 +22,10 @@
+ 
+ // (the application's BGFX_RESET_MAXANISOTROPY level: bgfx.cpp, tools/bgfx-patches/0008)
+ extern "C" int bgfx_max_anisotropy;
++
++// (nonzero: readTexture waits for the GPU at once, as upstream; bgfx.cpp,
++// tools/bgfx-patches/0012)
++extern "C" int bgfx_read_texture_waits;
+ 
+ // A Vulkan loader the application has opened (Android: one that loads a
+ // driver of the player's choosing), used in place of the system's; NULL for
+@@ -3060,6 +3064,8 @@
+ 
+ 		void shutdown()
+ 		{
++			finishPendingReads();
++
+ 			VK_CHECK(vkDeviceWaitIdle(m_device) );
+ 
+ 			if (m_timerQuerySupport)
+@@ -3404,14 +3410,110 @@
+ 				, texture3d ? _layer : 0
+ 				);
+ 
++			// (the copy sent with the next frame's first work, and read at
++			// the end of that frame's submit, by when the GPU is through with
++			// it, rather than waited for here, which drained the GPU: the data
++			// is there by the frame readTexture gave, two on)
++			if (0 == bgfx_read_texture_waits
++			&&  m_numPendingReads < BX_COUNTOF(m_pendingReads) )
++			{
++				PendingReadVK& read = m_pendingReads[m_numPendingReads++];
++				read.readback = texture.m_readback;
++				read.aspect   = texture.m_aspectFlags;
++				read.mip      = _mip;
++				read.data     = _data;
++				read.buffer   = stagingBuffer;
++				read.memory   = stagingMemory;
++				read.fence    = VK_NULL_HANDLE;
++				return;
++			}
++
+ 			kick(true);
+ 
+ 			texture.m_readback.readback(stagingMemory, _data, texture.m_aspectFlags, _mip);
+ 
+ 			vkDestroy(stagingBuffer);
+ 			recycleMemory(stagingMemory);
++		}
++
++		// readTexture's copies not yet sent: sent, and a fence after them
++		// (an empty submit's, signalled once all work before it is done)
++		void submitPendingReads()
++		{
++			bool unsent = false;
++
++			for (uint32_t ii = 0; ii < m_numPendingReads; ++ii)
++			{
++				unsent |= VK_NULL_HANDLE == m_pendingReads[ii].fence;
++			}
++
++			if (!unsent)
++			{
++				return;
++			}
++
++			kick();
++
++			VkFenceCreateInfo fci;
++			fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
++			fci.pNext = NULL;
++			fci.flags = 0;
++
++			VkFence fence = VK_NULL_HANDLE;
++			if (VK_SUCCESS != vkCreateFence(m_device, &fci, m_allocatorCb, &fence)
++			||  VK_SUCCESS != vkQueueSubmit(m_cmd.m_queue, 0, NULL, fence) )
++			{
++				if (VK_NULL_HANDLE != fence)
++				{
++					vkDestroyFence(m_device, fence, m_allocatorCb);
++				}
++
++				// (no fence: everything waited for, as upstream)
++				VK_CHECK(vkQueueWaitIdle(m_cmd.m_queue) );
++				fence = VK_NULL_HANDLE;
++			}
++
++			for (uint32_t ii = 0; ii < m_numPendingReads; ++ii)
++			{
++				PendingReadVK& read = m_pendingReads[ii];
++
++				if (VK_NULL_HANDLE == read.fence)
++				{
++					read.fence = fence;
++					read.shared = ii + 1 < m_numPendingReads;
++				}
++			}
+ 		}
+ 
++		// the sent read-backs: their fences waited for (passed by now, as a
++		// rule) and the copies read
++		void finishPendingReads()
++		{
++			submitPendingReads();
++
++			for (uint32_t ii = 0; ii < m_numPendingReads; ++ii)
++			{
++				PendingReadVK& read = m_pendingReads[ii];
++
++				if (VK_NULL_HANDLE != read.fence)
++				{
++					VK_CHECK(vkWaitForFences(m_device, 1, &read.fence, VK_TRUE, UINT64_MAX) );
++
++					if (!read.shared)
++					{
++						vkDestroyFence(m_device, read.fence, m_allocatorCb);
++					}
++				}
++
++				read.readback.readback(read.memory, read.data, read.aspect, read.mip);
++
++				vkDestroy(read.buffer);
++				recycleMemory(read.memory);
++			}
++
++			m_numPendingReads = 0;
++		}
++
+ 		BufferVK& getBuffer(Handle _handle)
+ 		{
+ 			if (_handle.isIndexBuffer() )
+@@ -7088,6 +7190,22 @@
+ 		uint32_t        m_maxFrameLatency;
+ 		CommandQueueVK  m_cmd;
+ 		VkCommandBuffer m_commandBuffer;
++
++		// (readTexture's copies not yet read: finishPendingReads)
++		struct PendingReadVK
++		{
++			ReadbackVK readback;
++			VkImageAspectFlags aspect;
++			uint8_t mip;
++			void* data;
++			VkBuffer buffer;
++			DeviceMemoryAllocationVK memory;
++			VkFence fence;
++			bool shared;
++		};
++
++		PendingReadVK m_pendingReads[32];
++		uint32_t m_numPendingReads = 0;
+ 
+ 		VkDevice m_device;
+ 		VkDevice m_externalDevice;
+@@ -13877,9 +13995,19 @@
+ 		if (m_lost
+ 		||  updateResolution(_render->m_mainSwapChain, _render->m_reset) )
+ 		{
++			// (no frame drawn: the read-backs waited for now, so they are
++			// there by the frame readTexture gave)
++			if (!m_lost)
++			{
++				finishPendingReads();
++			}
++
+ 			return;
+ 		}
+ 
++		// (the last frame's read-backs' copies, sent ahead of this frame)
++		submitPendingReads();
++
+ 		if (_render->m_capture)
+ 		{
+ 			renderDocTriggerCapture();
+@@ -15334,6 +15462,10 @@
+ 		}
+ 
+ 		kick();
++
++		// (the last frame's read-backs, sent at this frame's start: done by
++		// now as a rule, this frame's work queued behind them)
++		finishPendingReads();
+ 	}
+ 
+ } /* namespace vk */ } // namespace bgfx

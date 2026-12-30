@@ -131,7 +131,7 @@ The steps: [Halo 2 and Halo 3 servers](https://github.com/ChupathingyCE/chupathi
 
 You can give a dedicated server to Chupathingy matchmaking. It plays our playlists and our matches, and we look after its players and bans. For now this is invite only: ask the staff on Discord for an invite.
 
-- You need a dedicated server of the current release in matchmaking mode, on a machine that stays up, with UDP 2302 open, and your own files for the playlists it plays.
+- You need a dedicated server of the current release in matchmaking mode, on a machine that stays up, with `HALO_NET_TUNNEL_PORT=2302` set and UDP 2302 open, and your own files for the playlists it plays.
 - The staff send the playlists' game types with your invite. Put them in the server's `admin/gametypes` folder.
 - Start it with the invite: `--donate chupathingy.org --donor YourName --donate-invite ABCD-EFGH`, and `HALO_DEDICATED_MATCHMAKING` naming the playlists. Then link it to your Delta profile with `sv_link`.
 - The server checks its maps against ours and the site checks that players can reach it. Then it waits for the staff to approve it. Until then it gets no matches.
