@@ -12,8 +12,9 @@ This first part is the host's: the scores, each player's prompt, and the
 boot itself (h2_betrayal_boot). Still to come: the prompt on the HUD with
 the betrayer's name (src/player_hint_drawing.cpp in Kirk's Halo 2 decomp),
 holding the action button to ask (src/player_lifecycle.cpp), and a client's
-request to its host, which needs a distributed message kind of its own
-(simulation_event_request_player_boot in the original).
+request to its host, on distributed kind 59, _distributed_message_h2_boot_request
+(held in network_distributed.h; simulation_event_request_player_boot in the
+original).
 
 HALO_H2_BETRAYAL_LOG=1: a line for each betrayal, prompt and boot.
 */
