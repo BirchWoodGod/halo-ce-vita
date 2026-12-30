@@ -102,6 +102,16 @@ of what its level plays by with its build stamp. A joiner whose digest
 differs leaves with one line ("This server's map plays differently from
 your files.").
 
+Halo 3's Xbox 360 and MCC files join the same way, on seven of the eleven
+maps on the 360's disc. Its digest also takes the level's placed objects in
+the order the level makes them (messages name them by index), the weapons it
+hands out and the globals' player movement and grenades. The objects Halo 3's
+level makers number in the order they meet them are named on the wire by
+their shape (their bounds, collision and graph), since that order differs
+between the two sets. On The Pit, Sandtrap, Snowbound and Last Resort the
+pieces themselves are made in another order, so those maps keep the
+exact-files check.
+
 ## Online service providers
 
 The services can come from another provider for the games it covers:
