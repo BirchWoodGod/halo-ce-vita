@@ -2889,13 +2889,50 @@ boolean h2_rules_jump_pressed(
 	return TRUE;
 }
 
+/* the tick each player last took off (h2_rules_jump_ready), and the map it was on */
+static long h2_rules_takeoff_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static unsigned long h2_rules_takeoff_generation[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
 void h2_rules_jumped(
 	long player_index)
 {
+	extern unsigned long halo_scenario_generation;
 	long slot;
 
 	if (h2_rules_jump_rule(player_index, &slot))
+	{
 		h2_rules_jump_held[slot] = H2_RULES_JUMP_PRESS_TICKS;
+		h2_rules_takeoff_tick[slot] = (long)game_time_get();
+		h2_rules_takeoff_generation[slot] = halo_scenario_generation;
+	}
+}
+
+/* (bipeds.c, a biped's jump test) Halo CE lets a biped jump again only
+after 6 updates on the ground since it landed (its jump recovery timer
+counts only there). Halo 2 asks that more than 0.16 seconds have gone by
+since the biped last took off - 5 updates, in the air included - so a
+press held from up to 0.3 seconds before a landing (h2_rules_jump_pressed)
+jumps again on the landing itself. TRUE: a player on a Halo 2 level whose
+last takeoff was that long ago (the rest of the test stays Halo CE's: on
+the ground, or in Halo 2's first 0.18 seconds of a fall, and not in a hard
+landing).
+Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:4219
+biped_update_jump_control @0xe4680 (k_jump_contact_delay_seconds 0.16,
+k_jump_hold_seconds 0.3), :4259 biped_apply_takeoff_velocity @0xe4770 (the
+count zeroed at takeoff); unchanged in the title updates (TU1 @0xe4660 /
+@0xe4750, TU2 @0xe4940 / @0xe4a30, TU3 @0xe5cb0 / @0xe5da0) */
+boolean h2_rules_jump_ready(
+	long player_index)
+{
+	extern unsigned long halo_scenario_generation;
+	long slot;
+	boolean ready;
+
+	if (!h2_rules_jump_rule(player_index, &slot))
+		return FALSE;
+	ready = h2_rules_takeoff_generation[slot] != halo_scenario_generation ||
+		((long)game_time_get() - h2_rules_takeoff_tick[slot]) * (1.0f / TICKS_PER_SECOND) > 0.16f;
+	return ready;
 }
 
 /* (weapons.c, weapon_handle_potential_inventory_item) a player who walks

@@ -2360,7 +2360,7 @@ static void biped_update_jumping(
 			++biped->biped.jump_recovery_timer;
 
 		if (TEST_FLAG(biped->unit.control_flags, _unit_control_jump_bit) &&
-			biped->biped.jump_recovery_timer > 5 HALO2(&& h2_rules_jump_pressed(biped->unit.player_index, TRUE)))
+			(biped->biped.jump_recovery_timer > 5 HALO2(|| __extension__ ({ extern boolean h2_rules_jump_ready(long player_index); /* port: Halo 2 times a player's next jump from his last takeoff (h2_rules.c) */ h2_rules_jump_ready(biped->unit.player_index); }))) HALO2(&& h2_rules_jump_pressed(biped->unit.player_index, TRUE)))
 		{
 			HALO2_ELSE({ if (biped_jump(biped_index)) h2_rules_jumped(biped->unit.player_index); }, biped_jump(biped_index));
 		}
