@@ -1684,6 +1684,63 @@ static BOOL bg_dxbc_available(void)
 	return bg_d3d_compiler != NULL;
 }
 
+/* the vendor of the GPU Direct3D starts on, the first adapter DXGI lists
+that is not Windows' software one (bgfx's pick when no vendor is asked
+for), or 0. DXGI's factory and adapter, declared here as the blobs are: the
+table's places are IDXGIFactory's EnumAdapters and IDXGIAdapter's GetDesc,
+whose DXGI_ADAPTER_DESC has the vendor after 128 wide characters */
+struct bg_dxgi_object;
+struct bg_dxgi_table
+{
+	long (__stdcall *query_interface)(struct bg_dxgi_object *self, const void *id, void **out);
+	unsigned long (__stdcall *add_reference)(struct bg_dxgi_object *self);
+	unsigned long (__stdcall *release)(struct bg_dxgi_object *self);
+	void *object_calls[4];
+	/* (the factory's EnumAdapters, or the adapter's EnumOutputs) */
+	long (__stdcall *enumerate)(struct bg_dxgi_object *self, unsigned index, struct bg_dxgi_object **out);
+	/* (the adapter's GetDesc) */
+	long (__stdcall *describe)(struct bg_dxgi_object *self, void *description);
+};
+struct bg_dxgi_object
+{
+	const struct bg_dxgi_table *table;
+};
+
+static unsigned bg_dxgi_vendor(void)
+{
+	/* IDXGIFactory1's ID */
+	static const unsigned char factory_id[16] = { 0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25,
+		0x3c, 0x83, 0xd1, 0xb3, 0x87 };
+	long (__stdcall *create_factory)(const void *id, void **out);
+	struct bg_dxgi_object *factory = NULL, *adapter;
+	void *library = win32_system_library("dxgi.dll");
+	unsigned index, vendor = 0;
+
+	if (!library)
+		return 0;
+	create_factory = (long (__stdcall *)(const void *, void **))SDL_LoadFunction((SDL_SharedObject *)library,
+		"CreateDXGIFactory1");
+	if (!create_factory || create_factory(factory_id, (void **)&factory) < 0 || !factory)
+		return 0;
+	for (index = 0; !vendor && factory->table->enumerate(factory, index, &adapter) >= 0; index++)
+	{
+		/* (DXGI_ADAPTER_DESC: its 128 characters, then the vendor) */
+		unsigned char description[512];
+
+		if (adapter->table->describe(adapter, description) >= 0)
+		{
+			unsigned id;
+
+			memcpy(&id, description + 256, sizeof(id));
+			if (id != 0x1414)
+				vendor = id;
+		}
+		adapter->table->release(adapter);
+	}
+	factory->table->release(factory);
+	return vendor;
+}
+
 /* the DXBC for the HLSL (malloc'd, *size its bytes), or NULL with why */
 static unsigned int *bg_dxbc(const char *hlsl, BOOL fragment, unsigned long *size, char **error)
 {
@@ -5011,7 +5068,10 @@ static void bg_uniforms_send(BOOL all)
 {
 	unsigned long index, offset = 0;
 
-	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view)
+	/* (and every draw on Direct3D 12, as before 0.9.3a: its frames there
+	flashed white on NVIDIA's cards, #4712, and the changed-only sends were
+	never tried on it) */
+	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view || bg_d3d12)
 		all = TRUE;
 	for (index = 0; index < BG_UNIFORM_MODEL_LIGHTS; index++)
 	{
@@ -13000,6 +13060,17 @@ static BOOL bg_initialize(void)
 			int failed[NUMBER_OF_BG_BACKENDS], chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
 #ifdef _WIN32
+			/* (Direct3D 12 on NVIDIA's cards flashed whole frames white and
+			pulsed in 0.9.3a, #4712 and #4403: Direct3D 11 there while the
+			setting follows the default, as display.vulkan_blocklist leaves
+			out Vulkan drivers known to be broken. A file that names "d3d12"
+			gets it) */
+			if (!strcmp(renderer, "d3d12") && !config_chosen("display.renderer") &&
+				config_boolean("display.vulkan_blocklist") && bg_dxgi_vendor() == 0x10de)
+			{
+				platform_log("bgfx: NVIDIA: Direct3D 11 by default; set renderer = \"d3d12\" to choose it");
+				renderer = "d3d11";
+			}
 			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
 #else
 			count = bg_backend_chain(renderer, 0, BG_HAS_GL, chain);

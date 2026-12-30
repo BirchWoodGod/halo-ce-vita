@@ -1283,8 +1283,9 @@ static const struct config_setting config_settings[] =
 	{ "display.vulkan_blocklist", _config_boolean, "true", "HALO_VULKAN_BLOCKLIST", _environment_value,
 		_platform_desktop,
 		"With the bgfx renderer, skip Vulkan drivers known to be broken or slow\n"
-		"on older computers and draw with OpenGL instead. Set false to try\n"
-		"Vulkan anyway. Read when Chupathingy starts." },
+		"on older computers and draw with OpenGL instead, and on Windows start\n"
+		"NVIDIA cards on Direct3D 11 unless renderer names \"d3d12\". Set false\n"
+		"to try them anyway. Read when Chupathingy starts." },
 #endif
 #endif
 #if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
