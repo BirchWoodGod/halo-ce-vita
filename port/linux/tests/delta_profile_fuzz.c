@@ -75,7 +75,7 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 				if (match.playlists[index].required_level < 0 || match.playlists[index].required_level > 7 ||
 					match.playlists[index].level)
 					__builtin_trap();
-				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 ||
+				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 || match.playlists[index].playing < 0 ||
 					match.playlists[index].need_count < 0 || match.playlists[index].need_count > SOCIAL_MATCH_SETS)
 					__builtin_trap();
 				/* (playable with no sets only when it needs none) */

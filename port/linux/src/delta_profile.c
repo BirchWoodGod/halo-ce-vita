@@ -1836,6 +1836,8 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 			playlist->largest_party = int_value(reader);
 		else if (!strcmp(key, "searching"))
 			playlist->searching = int_value(reader);
+		else if (!strcmp(key, "playing"))
+			playlist->playing = int_value(reader);
 		else if (!strcmp(key, "required_level"))
 			playlist->required_level = int_value(reader);
 		else if (!strcmp(key, "always_listed"))
@@ -1860,6 +1862,8 @@ static void read_match_playlist(struct reader *reader, struct social_match_playl
 	}
 	if (playlist->searching < 0)
 		playlist->searching = 0;
+	if (playlist->playing < 0)
+		playlist->playing = 0;
 	/* (Halo 2's access levels 0 to 7, a higher requirement the highest) */
 	if (playlist->required_level < 0)
 		playlist->required_level = 0;

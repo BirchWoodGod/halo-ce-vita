@@ -3113,6 +3113,8 @@ static void match_sample(struct social_match *match, short preview)
 		match->playlists[index].maximum = 8;
 		match->playlists[index].largest_party = index ? 8 : 4;
 		match->playlists[index].searching = index ? 3 : 7;
+		/* (one with players in its games: its players shown) */
+		match->playlists[index].playing = index ? 0 : 24;
 	}
 	/* (one that needs Custom Edition's maps: greyed on a copy without them) */
 	match->playlists[2].teams = 2;
@@ -3599,8 +3601,10 @@ static boolean match_search(short index)
 	return TRUE;
 }
 
-/* a playlist's value beside its name: how many search it, or why it can't
-be searched (Party too big, Missing maps); whether it can be */
+/* a playlist's value beside its name: its players (those in its games and
+those searching it, when the site says the first), else how many search
+it, or why it can't be searched (Party too big, Missing maps); whether it
+can be */
 static boolean match_playlist_value(struct social_match_playlist const *playlist, char *value, int size)
 {
 	if (match_party_too_big(playlist) || !social_match_playable(playlist, guide.match_has))
@@ -3608,7 +3612,14 @@ static boolean match_playlist_value(struct social_match_playlist const *playlist
 		social_copy_text(value, size, match_party_too_big(playlist) ? "Party too big" : "Missing maps");
 		return FALSE;
 	}
-	snprintf(value, (size_t)size, "%d searching", playlist->searching);
+	if (playlist->playing > 0)
+	{
+		long long players = (long long)playlist->playing + MAX(playlist->searching, 0);
+
+		snprintf(value, (size_t)size, "%lld player%s", players, players == 1 ? "" : "s");
+	}
+	else
+		snprintf(value, (size_t)size, "%d searching", playlist->searching);
 	return TRUE;
 }
 
