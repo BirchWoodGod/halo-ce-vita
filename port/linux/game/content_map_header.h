@@ -24,6 +24,7 @@ none of these.
 #ifndef CONTENT_MAP_HEADER_H
 #define CONTENT_MAP_HEADER_H
 
+#include <stdlib.h>
 #include "content_bytes.h"
 
 /* ---------- constants */
@@ -241,6 +242,14 @@ CONTENT_BYTES_INLINE int content_map_has_opensauce(const void *header)
 	return content_map_opensauce_block((const unsigned char *)header + CONTENT_MAP_OPENSAUCE_OFFSET);
 }
 
+/* Reach mode (exploratory): on with HALO_REACH=1 alone */
+CONTENT_BYTES_INLINE int content_map_reach_mode(void)
+{
+	const char *value = getenv("HALO_REACH");
+
+	return value && value[0] == '1' && !value[1];
+}
+
 /* a little-endian header's kind (content_map_kind), from its version
 (a compressed map's as its own) and where its 'foot' is; size bytes of it */
 CONTENT_BYTES_INLINE int content_map_kind_of_little_endian(const unsigned char *header, size_t size,
@@ -267,6 +276,15 @@ CONTENT_BYTES_INLINE int content_map_kind_of_little_endian(const unsigned char *
 		}
 		if (size >= CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3 + 4 &&
 			content_u32le(header + CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3) == CONTENT_MAP_FOOTER_SIGNATURE)
+		{
+			return CONTENT_MAP_KIND_HALO3_MCC;
+		}
+		/* (Reach mode alone, exploratory: HALO_REACH=1. The later title's
+		header is Halo 3's size with no 'foot' - the four bytes are 0 - and
+		is read by Halo 3's reader, h3_cache.c. With the mode off this is as
+		it was: no kind) */
+		if (size >= CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3 + 4 &&
+			content_u32le(header + CONTENT_MAP_FOOTER_OFFSET_MCC_HALO3) == 0 && content_map_reach_mode())
 		{
 			return CONTENT_MAP_KIND_HALO3_MCC;
 		}

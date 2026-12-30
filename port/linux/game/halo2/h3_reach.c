@@ -35,6 +35,14 @@ Read only; every count and offset checked: the file is anyone's.
 #include <stdlib.h>
 #include <string.h>
 
+/* (what is allocated here is the C library's, as h3_cache.c's kept pages
+are: no 32-bit field points to it, and the engine's checked heap is not
+its place) */
+#undef malloc
+#undef free
+#undef realloc
+#undef calloc
+
 /* ---------- constants */
 
 enum
@@ -84,6 +92,7 @@ struct reach_geometry
 };
 
 /* ---------- private code */
+
 
 static float real_of(unsigned char const *b)
 {
@@ -154,7 +163,8 @@ static void mesh_load(struct reach_geometry *g, long index)
 		mesh->positions[3 * i + 1] = real_of(raw + stride * i + 4);
 		mesh->positions[3 * i + 2] = real_of(raw + stride * i + 8);
 	}
-	free(raw);
+	if (raw)
+		free(raw);
 	raw = NULL;
 	/* the indices */
 	if (!buffer_definition(&g->resource, g->index_buffers, index_buffer, 0x18, &definition) ||
@@ -173,14 +183,18 @@ static void mesh_load(struct reach_geometry *g, long index)
 	mesh->index_count = (long)(size / 2);
 	for (i = 0; i < mesh->index_count; i++)
 		mesh->indices[i] = (unsigned short)(raw[2 * i] | (raw[2 * i + 1] << 8));
-	free(raw);
+	if (raw)
+		free(raw);
 	mesh->vertex_count = count;
 	return;
 
 failed:
-	free(raw);
-	free(mesh->positions);
-	free(mesh->indices);
+	if (raw)
+		free(raw);
+	if (mesh->positions)
+		free(mesh->positions);
+	if (mesh->indices)
+		free(mesh->indices);
 	mesh->positions = NULL;
 	mesh->indices = NULL;
 	mesh->vertex_count = 0;
@@ -289,12 +303,17 @@ static void geometry_end(struct reach_geometry *g)
 
 	for (i = 0; g->loaded && i < g->mesh_count; i++)
 	{
-		free(g->loaded[i].positions);
-		free(g->loaded[i].indices);
+		if (g->loaded[i].positions)
+			free(g->loaded[i].positions);
+		if (g->loaded[i].indices)
+			free(g->loaded[i].indices);
 	}
-	free(g->loaded);
-	free(g->out);
-	h3_resource_free(&g->resource);
+	if (g->loaded)
+		free(g->loaded);
+	if (g->out)
+		free(g->out);
+	if (g->resource.control)
+		h3_resource_free(&g->resource);
 	memset(g, 0, sizeof(*g));
 }
 
@@ -425,7 +444,8 @@ boolean h3_reach_level_geometry(struct h3_cache *cache, h3_reach_triangles_proc 
 				}
 			}
 		}
-		h3_resource_free(&placed);
+		if (placed.control)
+			h3_resource_free(&placed);
 		geometry_end(&g);
 	}
 	if (!stats->bsps)
