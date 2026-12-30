@@ -15,6 +15,7 @@ screens that have a place for one: see h3_emblem.h.
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 long h3_emblem_palette(struct h3_cache *cache, unsigned long *colours, long most) { (void)cache; (void)colours; (void)most; return 0; }
+long h3_emblem_level_palette(unsigned long *colours, long most) { (void)colours; (void)most; return 0; }
 unsigned char *h3_emblem_rgba(struct h3_cache *cache, unsigned char const *emblem, unsigned long const *palette, long palette_count,
 	unsigned long *side) { (void)cache; (void)emblem; (void)palette; (void)palette_count; *side = 0; return NULL; }
 void h3_emblem_free(unsigned char *rgba) { (void)rgba; }
@@ -34,6 +35,7 @@ void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, uns
 	unsigned long *height);
 void h3_bitmap_free(unsigned char *pixels);
 void platform_log(char const *format, ...);
+unsigned long system_milliseconds(void);
 
 enum
 {
@@ -74,6 +76,39 @@ long h3_emblem_palette(struct h3_cache *cache, unsigned long *colours, long most
 		colours[made++] = rgb;
 	}
 	return made;
+}
+
+long h3_emblem_level_palette(unsigned long *colours, long most)
+{
+	extern unsigned long halo_map_generation;
+	struct h3_cache *h3_hud_parts_cache(void);
+	static unsigned long generation;
+	static boolean read;
+	static unsigned long palette[H3_EMBLEM_PALETTE];
+	static long count;
+	static unsigned long tried_at;
+	long k;
+
+	if (!read || generation != halo_map_generation)
+	{
+		struct h3_cache *cache;
+
+		/* (no Halo 3 level in yet, or its file not opened: asked again a second later) */
+		count = 0;
+		if (tried_at && system_milliseconds() - tried_at < 1000)
+			return 0;
+		tried_at = system_milliseconds();
+		if (!(cache = h3_hud_parts_cache()))
+			return 0;
+		tried_at = 0;
+		read = TRUE;
+		generation = halo_map_generation;
+		count = h3_emblem_palette(cache, palette, H3_EMBLEM_PALETTE);
+		h3_cache_close(cache);
+	}
+	for (k = 0; k < count && k < most; k++)
+		colours[k] = palette[k];
+	return k;
 }
 
 void h3_emblem_colours(unsigned char const *emblem, unsigned long const *palette, long palette_count, unsigned long *colours)

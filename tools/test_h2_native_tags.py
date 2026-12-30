@@ -44,7 +44,7 @@ HALO2 = ROOT / "port/linux/game/halo2"
 NATIVE = ROOT / "port/common/native/game"
 ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
-REWRITTEN = {"h2_tags.c", "h2_tags.h", "h2_xbox_tags.inc", "h2_cache.c", "h2_cache.h", "h2_tag_dump.h", "h2_heap.h",
+REWRITTEN = {"h2_tags.c", "h2_tags.h", "h2_xbox_tags.inc", "h2_cache.c", "h2_cache.h", "h2_map_storage.h", "h2_tag_dump.h", "h2_heap.h",
              "h2_build_heap.h"}
 UNITS = [HALO2 / "h2_tags.c", HALO2 / "h2_cache.c", NATIVE / "native_tags.c", NATIVE / "native_pages.c"]
 MAPS = ["ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron", "foundation", "headlong",

@@ -9,6 +9,7 @@
 #include "mcc_maps.h"
 #include "mcc_package.h"
 #include "../src/mcc_json.h" /* port: our own JSON lookups */
+#include "../src/workshop_games.h" /* port: which game an item is for */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,11 +55,18 @@ static char const *const mcc_workshop_title_path[] = { "Title", "Neutral", NULL 
 
 int mcc_workshop_parse_modinfo(char const *text, int length, struct mcc_workshop_item *item)
 {
+    return mcc_workshop_parse_modinfo_games(text,length,WORKSHOP_GAME_HALO1,item);
+}
+
+int mcc_workshop_parse_modinfo_games(char const *text, int length, int games, struct mcc_workshop_item *item)
+{
     struct json json;
     char engine[32],id[MCC_WORKSHOP_ID_SIZE],title[MCC_WORKSHOP_TITLE_SIZE*4];
     unsigned id_length=0;
     memset(item,0,sizeof(*item));
-    if (!mcc_json_string(text,length,mcc_workshop_engine_path,engine,sizeof(engine)) || strcmp(engine,"Halo1"))
+    /* port: the Engine one of the games asked for (workshop_games.h: never Halo2A's or Halo3ODST's) */
+    if (!mcc_json_string(text,length,mcc_workshop_engine_path,engine,sizeof(engine)) ||
+        !(workshop_game_of_engine(engine) & games))
         return 0;
     if (!mcc_json_find(text,length,mcc_workshop_id_path,&json)) return 0;
     if (peek(&json,'"')) {

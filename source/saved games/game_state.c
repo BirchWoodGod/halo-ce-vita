@@ -132,6 +132,7 @@ symbols in this file:
 #include "opensauce_transforms.h"
 #include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "hs.h" /* port: hs_runtime_port_rebase_stacks (game_state_image_accept) */
+#include "interface/hud.h" /* port: the nav points past the Xbox's 4 (hud_nav_points.c) */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
 /* port: hs_runtime.c's and hs_globals_external.c's (game_state_image_accept) */
@@ -199,6 +200,9 @@ typedef void (*game_state_before_save_proc)(void);
 static game_state_before_save_proc before_save_procs[] =
 {
 	dummy,
+	/* port: the stamp of the scripts' nav points past the Xbox's 4
+	(source/interface/hud_nav_points.c) */
+	hud_nav_points_game_state_saving,
 };
 
 static game_state_before_load_proc before_load_procs[] =
@@ -242,7 +246,10 @@ static game_state_after_load_proc after_load_procs[] =
 	opensauce_bsp_sets_game_state_loaded,
 	/* port: an OpenSauce map's scripts' runtime values as they were saved
 	(port/common/modes/opensauce/game/opensauce_scripts.c) */
-	opensauce_scripts_game_state_loaded
+	opensauce_scripts_game_state_loaded,
+	/* port: the scripts' nav points past the Xbox's 4 as they were saved
+	(source/interface/hud_nav_points.c) */
+	hud_nav_points_game_state_loaded
 };
 
 /* ---------- public code */
@@ -452,6 +459,11 @@ unsigned long game_state_port_revert_count(
 void game_state_revert(
 	void)
 {
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
+	void determinism_campaign_revert(void);
+
+	determinism_campaign_revert();
+#endif
 	game_state_revert_count++;
 	if (!game_state_globals.saved_game_valid && !recover_saved_games_hack)
 	{
@@ -556,6 +568,9 @@ boolean game_state_test_persistent_storage(
 void game_state_save_core(
 	const char *name)
 {
+	/* port: what a checkpoint's save does first (the nav points' stamp:
+	hud_nav_points.c), so a core save loads as one does */
+	game_state_call_before_save_procs();
 	if (mcc_cache_tags_loaded() && !mcc_checkpoint_capture(game_state_globals.base_address,
 		GAME_STATE_SIZE, game_state_globals.cpu_allocation_size, GAME_STATE_CPU_SIZE))
 		return;
@@ -1341,6 +1356,13 @@ void game_state_try_and_load_from_persistent_storage(
 		game_state_call_after_load_procs();
 		game_state_save();
 	}
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	{
+		void determinism_campaign_loaded(boolean loaded);
+
+		determinism_campaign_loaded(image != NULL);
+	}
+#endif
 #else
 	/* port: a file never saved to (its stored checksum zero: the zeroes it
 	was made with) holds no saved game. Retail read all of it to find its

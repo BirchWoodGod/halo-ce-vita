@@ -159,6 +159,36 @@ static int directory_has_maps(const char *root)
 	return stat(path, &information) == 0;
 }
 
+/* whether the launcher's pick (--mode) is one of Halo 2's or Halo 3's sets
+with its maps in (Halo2Files.java's modes): those never load Halo's ui.map,
+so they start without the Xbox maps (sdl_platform.c's data_check_maps then
+says if their kit's bloodgulch.map is missing) */
+static int mode_has_files(const char *root, int argc, char *argv[])
+{
+	static const char *const sets[] = { "halo2_xbox", "halo2_mcc", "halo3_mcc", "halo3_xbox360" };
+	char path[700];
+	struct stat information;
+	int index, set;
+
+	for (index = 1; index + 1 < argc; index++)
+	{
+		if (strcmp(argv[index], "--mode"))
+			continue;
+		for (set = 0; set < (int)(sizeof(sets) / sizeof(*sets)); set++)
+		{
+			if (strcmp(argv[index + 1], sets[set]))
+				continue;
+			snprintf(path, sizeof(path), "%s/maps_%s/shared.map", root, sets[set]);
+			if (stat(path, &information) == 0)
+				return 1;
+			snprintf(path, sizeof(path), "%s/assets_halo/maps_%s/shared.map", root, sets[set]);
+			return stat(path, &information) == 0;
+		}
+		return 0;
+	}
+	return 0;
+}
+
 /* Directories the app creates in its external storage are private to it
 (mode 0770 under the app's own group), so the shell user (adb) cannot list
 them. Open the save tree for reading, as the guest build does
@@ -221,7 +251,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	/* readable by adb (the shell user), for managing saves */
 	mkdir(save_root, 0775);
 	nftw(save_root, share_entry, 16, FTW_PHYS);
-	if (!directory_has_maps(data_root))
+	if (!directory_has_maps(data_root) && !mode_has_files(data_root, argc, argv))
 	{
 		fatal("Chupathingy needs your Halo maps. Import them from the launcher.");
 	}
