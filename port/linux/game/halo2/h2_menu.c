@@ -10857,11 +10857,26 @@ static void h2_menu_lobby_update(void)
 		/* (a party's joiner has no tabs - h2_menu_lobby_contents) */
 		if (h2_menu_lobby_joiner(global_network_game_server_get() != NULL))
 			return;
-		if (h2_menu_pressed(_h2_menu_up, now) || h2_menu_pressed(_h2_menu_down, now))
+		/* (the two tabs sit side by side - START GAME left, GAME SETUP
+		right, from the files' tab bounds -: left and right pick the one on
+		that side, up and down switch between them) */
 		{
-			h2_menu.lobby_tab = (short)!h2_menu.lobby_tab;
-			h2_menu_sound(_h2_menu_sound_cursor);
-			platform_log("h2 lobby: focus %s", h2_menu.lobby_tab ? "game setup" : "start game");
+			boolean up = h2_menu_pressed(_h2_menu_up, now), down = h2_menu_pressed(_h2_menu_down, now);
+			boolean left = h2_menu_pressed(_h2_menu_left, now), right = h2_menu_pressed(_h2_menu_right, now);
+			short tab = h2_menu.lobby_tab;
+
+			if (up || down)
+				tab = (short)!tab;
+			else if (left)
+				tab = 0;
+			else if (right)
+				tab = 1;
+			if (tab != h2_menu.lobby_tab)
+			{
+				h2_menu.lobby_tab = tab;
+				h2_menu_sound(_h2_menu_sound_cursor);
+				platform_log("h2 lobby: focus %s", h2_menu.lobby_tab ? "game setup" : "start game");
+			}
 		}
 		/* (split screen's lobby - its players join with A on their pads -,
 		and a hosted game's for its host, the party's leader: START GAME
