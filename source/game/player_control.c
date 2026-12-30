@@ -756,7 +756,8 @@ static void handle_one_player_input(
 		/* port: Stubbs's hand (Stubbs mode only: port/common/modes/stubbs/game/stubbs_engine.c) */
 		if (stubbs_mode_active())
 			stubbs_engine_player_input(local_player_index, &input.player_control_flags,
-				FLAG(_player_control_rotate_grenades_bit), &input.unit_control_flags, &input.throttle);
+				FLAG(_player_control_rotate_grenades_bit), FLAG(_player_control_rotate_weapons_bit),
+				&input.unit_control_flags, &input.throttle);
 		/* port: and the hand on a human's head (port/common/modes/stubbs/game/stubbs_possession.c) */
 		if (stubbs_mode_active())
 			stubbs_possession_player_input(local_player_index, input.unit_control_flags);
@@ -1780,6 +1781,7 @@ static void get_local_player_input_blob(
 	{
 		stubbs_functions_action_note(local_player_index, input->unit_control_flags,
 			TEST_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit),
+			TEST_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit),
 			input->throttle.i, input->throttle.j);
 	}
 	player_control_action_test_check_reset_input_blob(local_player_index, input);
