@@ -6254,13 +6254,11 @@ static void h2_menu_campaign_refresh(short screen)
 		profile with no level recorded gets New Campaign and Cooperative, its
 		first run's menu; one with a level recorded gets Select Level in New
 		Campaign's place. That holds for both file sets: the MCC files' menu
-		left New Campaign out for a new profile. With every level listed
-		(h2_menu_levels_open) Select Level stays beside it, so a new profile can
-		still choose a level) */
+		left New Campaign out for a new profile) */
 		else if (!strcmp(id, "solo"))
 			show = !profile || h2_progress_unlocked() <= 1;
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && (h2_progress_unlocked() > 1 || h2_menu_levels_open() > 1);
+			show = profile && h2_progress_unlocked() > 1;   /* (a fresh profile shows New Campaign and Cooperative only, as the original) */
 		if (!show)
 			continue;
 		memcpy(shown->items[count], master->items[k], sizeof(shown->items[0]));
