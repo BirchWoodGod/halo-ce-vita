@@ -643,6 +643,7 @@ boolean cache_file_tags_are_ce(void);
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
+#include "map_kind.h" /* port: the scoreboard's kills and deaths, outside Xbox content */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -1848,12 +1849,16 @@ the player's ping in a network game (the host's measure:
 network_distributed.c) and, before the name, the logo of the platform its
 client says it plays on over Delta Peer (display.scoreboard_platforms) and
 a verified player's Delta mark after it (display.verified_mark), neither
-with display.scoreboard_icons off. More
+with display.scoreboard_icons off. Outside Xbox content (Custom Edition's,
+Halo PC's and MCC's maps), each row has the player's kills, assists and
+deaths after the score, as Halo PC's and Custom Edition's scoreboard has
+them (scoreboard_stats_shown); the Xbox's had none. More
 players than a page are scrolled to with the mouse wheel and Page Up/Down
 (platform_scoreboard_scroll), a footer telling which are shown; opened, it
 shows the viewer's own player's page. Network co-op's campaign, with no
 game engine, lists its players as they joined, with only their names and
-pings. */
+pings, and with display.coop_scoreboard_stats their kills and deaths
+(network_coop.c counts the enemies they killed). */
 enum
 {
 	/* the rows' widths (in the scoreboard's text, before it is scaled):
@@ -1870,6 +1875,11 @@ enum
 	SCOREBOARD_NAME_WIDTH = 150,
 	SCOREBOARD_SCORE_WIDTH = 95,
 	SCOREBOARD_PING_WIDTH = 40,
+	/* port: kills, assists and deaths (scoreboard_stats_shown), each as wide
+	as its English heading (the carnage report's) with room */
+	SCOREBOARD_KILLS_WIDTH = 52,
+	SCOREBOARD_ASSISTS_WIDTH = 84,
+	SCOREBOARD_DEATHS_WIDTH = 72,
 	SCOREBOARD_BASE_COLUMN_WIDTH = SCOREBOARD_PLACE_WIDTH + SCOREBOARD_NAME_WIDTH + SCOREBOARD_SCORE_WIDTH +
 		SCOREBOARD_PING_WIDTH,
 	SCOREBOARD_COLUMN_GAP = 40,
@@ -1893,7 +1903,13 @@ verified player's Delta mark, else 0 (the original layout); the logos' part
 of it */
 static short scoreboard_platform_width = 0;
 static short scoreboard_logos_width = 0;
-#define SCOREBOARD_COLUMN_WIDTH (SCOREBOARD_BASE_COLUMN_WIDTH + scoreboard_platform_width)
+/* port: the kills', assists' and deaths' columns this frame (0: none, the
+original layout; assists' 0 in co-op) */
+static short scoreboard_kills_width = 0;
+static short scoreboard_assists_width = 0;
+static short scoreboard_deaths_width = 0;
+#define SCOREBOARD_COLUMN_WIDTH (SCOREBOARD_BASE_COLUMN_WIDTH + scoreboard_platform_width + scoreboard_kills_width + \
+	scoreboard_assists_width + scoreboard_deaths_width)
 
 /* network_distributed.c's */
 long distributed_player_ping(short player_index);
@@ -1971,7 +1987,8 @@ static void scoreboard_draw_row(
 	long font_index = hud_get_font_index();
 	/* (brightened as a copy: the team colours serve every row) */
 	real_argb_color color = *row_color;
-	short tab_stops[4];
+	short tab_stops[7];
+	short tab_count;
 	struct font_header *font;
 	long line_height;
 
@@ -1990,7 +2007,21 @@ static void scoreboard_draw_row(
 	tab_stops[1] = (short)(left + SCOREBOARD_PLACE_WIDTH + scoreboard_platform_width);
 	tab_stops[2] = (short)(tab_stops[1] + SCOREBOARD_NAME_WIDTH);
 	tab_stops[3] = (short)(tab_stops[2] + SCOREBOARD_SCORE_WIDTH);
-	draw_string_set_tab_stops(tabs ? tab_stops : NULL, tabs ? 4 : 0);
+	tab_count = 4;
+	/* port: the kills', assists' and deaths' stops, those shown */
+	if (scoreboard_kills_width)
+	{
+		tab_stops[tab_count] = (short)(tab_stops[tab_count - 1] + scoreboard_kills_width);
+		tab_count++;
+		if (scoreboard_assists_width)
+		{
+			tab_stops[tab_count] = (short)(tab_stops[tab_count - 1] + scoreboard_assists_width);
+			tab_count++;
+		}
+		tab_stops[tab_count] = (short)(tab_stops[tab_count - 1] + scoreboard_deaths_width);
+		tab_count++;
+	}
+	draw_string_set_tab_stops(tabs ? tab_stops : NULL, tabs ? tab_count : 0);
 	/* (the row as wide as the screen once scaled) */
 	bounds.x1 = (short)(bounds.x0 + (bounds.x1 - bounds.x0) / SCOREBOARD_SCALE);
 	if (!tabs)
@@ -2421,6 +2452,29 @@ static void game_engine_scoreboard_closed(
 	}
 }
 
+/* port: whether the scoreboard has the players' kills and deaths: a
+multiplayer game outside Xbox content, as Halo PC's and Custom Edition's
+scoreboard has them (with assists); the Xbox's had score and ping alone,
+and its content keeps that (keep it Halo). Network co-op's list has them
+with display.coop_scoreboard_stats (off by default): neither game had one.
+Based on OpenCE #956 and #966 by Guven and chester. */
+static boolean scoreboard_stats_shown(
+	boolean campaign)
+{
+	if (campaign)
+		return config_boolean("display.coop_scoreboard_stats") != 0;
+	return !map_kind_is(MAP_KIND_XBOX);
+}
+
+/* port: a kills', assists' or deaths' count, as the scoreboard's column
+holds it (four digits at most) */
+static void scoreboard_count_string(
+	wchar_t *string,
+	long count)
+{
+	usprintf(string, L"%ld", PIN(count, -999, 9999));
+}
+
 static void game_engine_rasterize_scoreboard(
 	long player_index,
 	real alpha)
@@ -2434,6 +2488,7 @@ static void game_engine_rasterize_scoreboard(
 	wchar_t score_string[256];
 	wchar_t title_string[80];
 	wchar_t ping_string[16];
+	wchar_t stats_string[64];
 	real_argb_color text_color;
 	real_argb_color team_colors[2];
 	real_argb_color color;
@@ -2464,6 +2519,9 @@ static void game_engine_rasterize_scoreboard(
 
 	scoreboard_platform_width = 0;
 	scoreboard_logos_width = 0;
+	scoreboard_kills_width = 0;
+	scoreboard_assists_width = 0;
+	scoreboard_deaths_width = 0;
 	if (font_index == NONE)
 		return;
 	offset_rectangle2d(&bounds, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
@@ -2533,6 +2591,20 @@ static void game_engine_rasterize_scoreboard(
 		}
 	}
 	scoreboard_platform_width = (short)(scoreboard_platform_width + scoreboard_logos_width);
+	/* port: the kills', assists' and deaths' columns, where they are shown
+	and one column of them fits the screen (else the original layout) */
+	if (scoreboard_stats_shown(campaign))
+	{
+		scoreboard_kills_width = SCOREBOARD_KILLS_WIDTH;
+		scoreboard_assists_width = campaign ? 0 : SCOREBOARD_ASSISTS_WIDTH;
+		scoreboard_deaths_width = SCOREBOARD_DEATHS_WIDTH;
+		if (width < SCOREBOARD_COLUMN_WIDTH)
+		{
+			scoreboard_kills_width = 0;
+			scoreboard_assists_width = 0;
+			scoreboard_deaths_width = 0;
+		}
+	}
 	team_columns = has_teams && scoreboard_team_columns() && width >= 2 * SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP;
 	for (index = 0; index < ranked_count; index++)
 	{
@@ -2637,9 +2709,24 @@ static void game_engine_rasterize_scoreboard(
 	score_string[0] = 0;
 	if (!campaign)
 		game_engine->format_score_name(score_string);
+	/* port: the kills', assists' and deaths' headings, the carnage report's
+	names for them (the map's text) */
+	stats_string[0] = 0;
+	if (scoreboard_kills_width)
+	{
+		wchar_t const *kills_name = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x45) : L"";
+		wchar_t const *assists_name = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x46) : L"";
+		wchar_t const *deaths_name = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x47) : L"";
+
+		if (scoreboard_assists_width)
+			usnprintf(stats_string, NUMBEROF(stats_string), L"%s\t%s\t%s\t", kills_name, assists_name, deaths_name);
+		else
+			usnprintf(stats_string, NUMBEROF(stats_string), L"%s\t%s\t", kills_name, deaths_name);
+		stats_string[NUMBEROF(stats_string) - 1] = 0;
+	}
 	/* port: bounded (the map's column names) */
-	usnprintf(row_string, NUMBEROF(row_string), L"\t%s\t%s\t%s\t%s", column_name, score_name, score_string,
-		network ? L"Ping" : L"");
+	usnprintf(row_string, NUMBEROF(row_string), L"\t%s\t%s\t%s\t%s%s", column_name, score_name, score_string,
+		stats_string, network ? L"Ping" : L"");
 	row_string[NUMBEROF(row_string) - 1] = 0;
 	{
 		long column;
@@ -2718,13 +2805,29 @@ static void game_engine_rasterize_scoreboard(
 		}
 		shown_name = scoreboard_player_bot(player) ? player->name :
 			scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
+		/* port: the player's kills, assists and deaths, where shown */
+		stats_string[0] = 0;
+		if (scoreboard_kills_width)
+		{
+			wchar_t kills[8], assists[8], deaths[8];
+
+			scoreboard_count_string(kills, player->statistics.kills[0]);
+			scoreboard_count_string(assists, player->statistics.assists[0]);
+			scoreboard_count_string(deaths, player->statistics.deaths);
+			if (scoreboard_assists_width)
+				usnprintf(stats_string, NUMBEROF(stats_string), L"%s\t%s\t%s\t", kills, assists, deaths);
+			else
+				usnprintf(stats_string, NUMBEROF(stats_string), L"%s\t%s\t", kills, deaths);
+			stats_string[NUMBEROF(stats_string) - 1] = 0;
+		}
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),
-			L"\t%s\t%s\t%s\t%s",
+			L"\t%s\t%s\t%s\t%s%s",
 			campaign ? L"" : get_place_string(entry),
 			shown_name,
 			status_string,
+			stats_string,
 			ping_string);
 		row_string[NUMBEROF(row_string) - 1] = 0;
 		row_color = has_teams ? &team_colors[PIN(player->team_index, 0, 1)] : &color;
