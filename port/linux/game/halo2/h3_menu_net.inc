@@ -910,7 +910,7 @@ static boolean h3o_match_status(wchar_t *out, long size)
 static boolean h3o_searching_text(char const *name, wchar_t *out, long size)
 {
 	struct h3_match_view view;
-	char line[H3_MATCH_LINE + 32];
+	char line[DELTA_CONFIG_LINE_SIZE];
 
 	h3_match_view(&view);
 	line[0] = 0;
@@ -927,8 +927,13 @@ static boolean h3o_searching_text(char const *name, wchar_t *out, long size)
 			view.looking ? "Looking for a Server" : "Looking for Players");
 	else if (!strcmp(name, "status"))
 		snprintf(line, sizeof(line), "%s", view.status);
+	/* (a tip from the Halo 3 set of Delta's game files, a new one every tip_cycle_time seconds - h3_online.c -; with
+	none, the playlist's line) */
 	else if (!strcmp(name, "tips"))
-		snprintf(line, sizeof(line), "%s", view.playlist_line);
+	{
+		if (!h3_online_tip(h3m.tip_cycle, line, (int)sizeof(line)))
+			snprintf(line, sizeof(line), "%s", view.playlist_line);
+	}
 	else if (!strcmp(name, "party_leader"))
 	{
 		char names[8][32];

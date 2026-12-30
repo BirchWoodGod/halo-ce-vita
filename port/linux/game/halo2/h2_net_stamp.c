@@ -61,8 +61,10 @@ refusal with one build.
 Halo 2's level objects and the joiner never spawned, with stamp 1 on both;
 3: 0.9.4 - the tags a message names go as their keys, h2_tag_map.c;
 4: 0.9.3a, 12-28 - a Halo 3 server, with no frame pass, made other effects'
-sheets than its joiner: 72 more tags on Guardian, h3_effects.inc) */
-#define H2_NET_BUILD_STAMP 4
+sheets than its joiner: 72 more tags on Guardian, h3_effects.inc;
+5: Halo 3's equipment message carries the host's grenade detonations, whose
+things every machine throws and only the host's damage, h3_grenades.c) */
+#define H2_NET_BUILD_STAMP 5
 
 enum
 {
