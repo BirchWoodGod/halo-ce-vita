@@ -330,6 +330,9 @@ enum
 	SERVER_SETTING_POSTGAME_SECONDS,
 	SERVER_SETTING_SKIP_LOBBY,
 	SERVER_SETTING_CHAT_COOLDOWN,
+	/* each pause twice the last for a player who keeps on, from the
+	cooldown again after a quiet stretch (delta_chat_strikes.h) */
+	SERVER_SETTING_CHAT_COOLDOWN_GROWS,
 	/* changing teams during a game (port/linux/game/team_change.h): 0 off, 1
 	balanced, 2 allow; and the most one team may have over the other after
 	a change, while balanced */

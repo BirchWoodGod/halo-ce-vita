@@ -1210,14 +1210,18 @@ static void host_chat_say(struct delta_peer *peer, delta_u32 now, int machine_in
 		}
 		client->chat.paused = 0;
 	}
-	if (!delta_rate_take(&client->chat.rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST))
+	if (!delta_rate_take(&client->chat.rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST) ||
+		(delta_chat_strikes_cost(say.length, peer->chat_grows) > 1 &&
+		!delta_rate_take(&client->chat.rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST)))
 	{
-		if (peer->chat_cooldown)
+		delta_u32 pause = delta_chat_strikes_pause(&client->chat.strikes, now, peer->chat_cooldown, peer->chat_grows);
+
+		if (pause)
 		{
 			client->chat.paused = 1;
-			client->chat.paused_until = now + peer->chat_cooldown;
+			client->chat.paused_until = now + pause;
 		}
-		host_chat_refuse_paused(peer, machine_index, say.sequence, _delta_chat_refused_too_fast, peer->chat_cooldown);
+		host_chat_refuse_paused(peer, machine_index, say.sequence, _delta_chat_refused_too_fast, pause);
 		return;
 	}
 	say.length = delta_chat_trim(say.text, say.length);
@@ -1269,6 +1273,11 @@ void delta_peer_set_chat_mode(struct delta_peer *peer, int mode, int flags)
 		peer->chat_flags = (unsigned char)flags;
 		peer->chat_dirty = 1;
 	}
+}
+
+void delta_peer_set_chat_grows(struct delta_peer *peer, int grows)
+{
+	peer->chat_grows = grows ? 1 : 0;
 }
 
 void delta_peer_set_chat_cooldown(struct delta_peer *peer, int seconds)

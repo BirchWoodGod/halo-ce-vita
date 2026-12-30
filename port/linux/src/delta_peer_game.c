@@ -2267,6 +2267,11 @@ void delta_peer_game_set_chat_mode(int mode, int flags)
 	delta_peer_set_chat_mode(&delta_game.peer, mode, flags);
 }
 
+void delta_peer_game_set_chat_grows(int grows)
+{
+	delta_peer_set_chat_grows(&delta_game.peer, grows);
+}
+
 void delta_peer_game_set_chat_cooldown(int seconds)
 {
 	delta_peer_protocol();

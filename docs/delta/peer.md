@@ -347,6 +347,7 @@ Limits and timeouts:
 | moderation: a MOD_BIND answered within | 2 minutes, else declined |
 | chat: CHAT_SAY a host takes from one machine | 1 a second, 3 at once; the same line again within 10 s is too fast |
 | chat: a machine's chat paused once it is too fast | 5 s (a dedicated server's `HALO_DEDICATED_CHAT_COOLDOWN`; 0 none) |
+| chat: pauses that grow (a host that sets it: a dedicated server's `HALO_DEDICATED_CHAT_COOLDOWN_GROWS`) | each pause twice the last, up to 10 minutes; the cooldown again 5 minutes after the last pause ended; a line of 100 bytes or more counts for two (`delta_chat_strikes.h`) |
 | chat: CHAT_LINE a client takes from its host | 10 a second, 20 at once |
 | chat: CHAT_CONFIG | at the handshake, on a change (at most every 250 ms), and every 10 s |
 | team changes: TEAM_REQUEST a host takes from one machine | 1 a second, 3 at once (and a player's changes 10 s apart: the host's rule) |
