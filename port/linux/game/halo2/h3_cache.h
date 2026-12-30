@@ -113,6 +113,11 @@ char const *h3_cache_name(
 resources' page data big-endian (the makers swap it: h3x_swap_*) */
 boolean h3_cache_is_x360(
 	struct h3_cache const *cache);
+/* Reach mode (exploratory, HALO_REACH=1 alone), and whether a cache is that
+title's map */
+boolean h3_reach_mode(void);
+boolean h3_cache_is_reach(
+	struct h3_cache const *cache);
 
 /* (an Xbox 360 map) the CRC-32 of its header's signature: what a map variant saved on this map file keeps to say so.
 FALSE: none known (MCC's maps have no such header) */
