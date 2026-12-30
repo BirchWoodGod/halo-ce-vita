@@ -15,6 +15,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #define WORKSHOP_LIST_ONLY
 #include "workshop_browser.h"
+#include "workshop_games.h"
 #include "json_reader.h"
 
 #include <stdio.h>
@@ -479,8 +480,9 @@ static int long_string(struct json *json, char *text, int size, int *more)
 
 static int lenient_string(struct json *json, char *text, int size);
 
-/* a tags array: its Halo1, Campaign and Multiplayer tags */
-static int read_tags(struct json *json, int *halo1, int *campaign, int *multiplayer)
+/* a tags array: its games' tags (WORKSHOP_GAME_* bits), whether it has a
+refused one (workshop_games.h), and its Campaign and Multiplayer tags */
+static int read_tags(struct json *json, int *games, int *refused, int *campaign, int *multiplayer)
 {
 	char key[16], tag[64];
 
@@ -502,7 +504,8 @@ static int read_tags(struct json *json, int *halo1, int *campaign, int *multipla
 				{
 					if (!lenient_string(json, tag, (int)sizeof(tag)))
 						return 0;
-					*halo1 |= !strcmp(tag, "Halo1");
+					*games |= workshop_game_of_tag(tag);
+					*refused |= workshop_game_tag_refused(tag);
 					*campaign |= !strcmp(tag, "Campaign");
 					*multiplayer |= !strcmp(tag, "Multiplayer");
 				}
@@ -543,7 +546,8 @@ static int lenient_string(struct json *json, char *text, int size)
 	return 0;
 }
 
-/* one publishedfiledetails object; *kept when it is a Halo CE item of MCC's */
+/* one publishedfiledetails object; *kept when it is an item of MCC's for one
+of the games (workshop_games.h: its games in item->games) */
 static int read_details_fields(struct json *json, struct workshop_browser_item *item, int *kept, char **full,
 	long long *steam_result)
 {
@@ -551,7 +555,7 @@ static int read_details_fields(struct json *json, struct workshop_browser_item *
 	char text[LONGEST_TEXT * 4];
 	char key[32];
 	long long number, result = 0, app = 0;
-	int halo1 = 0, campaign = 0, multiplayer = 0;
+	int games = 0, refused = 0, campaign = 0, multiplayer = 0;
 
 	*kept = 0;
 	memset(item, 0, sizeof(*item));
@@ -566,7 +570,7 @@ static int read_details_fields(struct json *json, struct workshop_browser_item *
 				return 0;
 			if (!strcmp(key, "tags"))
 			{
-				if (!read_tags(json, &halo1, &campaign, &multiplayer))
+				if (!read_tags(json, &games, &refused, &campaign, &multiplayer))
 					return 0;
 			}
 			else if (peek(json, '"') && (!strcmp(key, "publishedfileid") || !strcmp(key, "title") ||
@@ -651,15 +655,17 @@ static int read_details_fields(struct json *json, struct workshop_browser_item *
 	snprintf(item->kind, sizeof(item->kind), "%s", campaign && multiplayer ? "campaign+multiplayer" :
 		campaign ? "campaign" : multiplayer ? "multiplayer" : "item");
 	item->tags = (multiplayer ? WORKSHOP_TAG_MULTIPLAYER : 0) | (campaign ? WORKSHOP_TAG_CAMPAIGN : 0);
-	/* (MCC's Workshop mixes its games: only Halo CE's, tagged Halo1) */
-	*kept = item->id[0] && item->title[0] && result == 1 && app == 976730 && halo1;
+	/* (MCC's Workshop mixes its games: only Halo CE's, and Halo 2's and
+	Halo 3's multiplayer items; never Halo 2 Anniversary's or ODST's) */
+	item->games = workshop_games_kept(games, refused, multiplayer);
+	*kept = item->id[0] && item->title[0] && result == 1 && app == 976730 && item->games;
 	if (steam_result)
 		*steam_result = result;
 	return 1;
 }
 
-/* one publishedfiledetails object; *kept when it is a Halo CE item of MCC's,
-its whole plain description in *full (full: NULL, not asked for; the
+/* one publishedfiledetails object; *kept when it is an item of MCC's for one
+of the games, its whole plain description in *full (full: NULL, not asked for; the
 caller's to free; NULL when there is none) */
 static int read_details_item(struct json *json, struct workshop_browser_item *item, int *kept, char **full)
 {

@@ -17,6 +17,11 @@ most one every DELTA_PRESENCE_GAP, and once every DELTA_PRESENCE_HEARTBEAT
 (delta_presence_due), so a friend reads "Playing Halo 2 · Custom game"
 soon after it changes. The same privacy switches cover all of it.
 
+Halo 3 says more, as its rich presence did (delta_presence_detail_fields,
+browser_presence_detail): the stage (a lobby, the search, a game), a
+campaign's difficulty and co-op, a custom game's game type, a Forge game's
+level - keys alone, never words a player typed - after the rest.
+
 Halo 2's native presence blob (4 bytes: a magic, minutes, a state, a
 session) maps to {title, activity, invite} in the stub table.
 
@@ -39,6 +44,9 @@ enum
 	/* a custom game's lobby or game, a playlist's (newer sites') */
 	DELTA_ACTIVITY_CUSTOM,
 	DELTA_ACTIVITY_MATCHMAKING,
+	/* Halo 3's Forge and Theater (a lobby or a game of either) */
+	DELTA_ACTIVITY_FORGE,
+	DELTA_ACTIVITY_THEATER,
 	NUMBER_OF_DELTA_ACTIVITIES
 };
 
@@ -54,6 +62,20 @@ enum
 	NUMBER_OF_DELTA_LOBBIES
 };
 
+/* what more a title says of it (Halo 3's, as its rich presence did): each a
+key - [a-z0-9_], at most DELTA_PRESENCE_KEY_SIZE - 1 - or NULL / "" for none */
+struct delta_presence_detail
+{
+	/* "lobby", "searching", "playing" */
+	const char *stage;
+	/* a campaign's: "easy" .. "legendary", and more than one player in it */
+	const char *difficulty;
+	int coop;
+	/* a custom game's game type ("slayer"), a Forge game's level ("shrine") */
+	const char *game_type;
+	const char *map;
+};
+
 /* the schedule: a change goes no sooner than this after the last one sent,
 and the same is sent again this often */
 enum
@@ -61,6 +83,9 @@ enum
 	DELTA_PRESENCE_GAP = 10000,
 	DELTA_PRESENCE_HEARTBEAT = 60000,
 	DELTA_PRESENCE_FIELDS_SIZE = 256,
+	DELTA_PRESENCE_KEY_SIZE = 32,
+	/* the room the detail's members take at most */
+	DELTA_PRESENCE_DETAIL_SIZE = 160,
 };
 
 struct delta_presence_schedule
@@ -93,15 +118,17 @@ int delta_presence_fields(char *fields, int size, int title, int activity, const
 /* the same with who the lobby takes (DELTA_LOBBY_*: "lobby", not for Halo 1) */
 int delta_presence_fields_lobby(char *fields, int size, int title, int activity, const char *invite, int lobby);
 
-/* a detail a copy may say with its activity: 1 to 64 bytes of printable
-text (UTF-8 past ASCII), no quote, backslash or control character */
-int delta_presence_detail_plain(const char *detail);
-/* fields with ", \"detail\": \"<detail>\"" added (any title): the new
-length; length as it is for no detail or one that isn't plain; -1 when it
-doesn't fit (fields then empty). length: fields' length now */
-int delta_presence_add_detail(char *fields, int size, int length, const char *detail);
-/* a campaign difficulty's words (0 Easy to 3 Legendary; "" for another) */
-const char *delta_presence_difficulty_words(int difficulty);
+/* the detail's members, to follow the others (", \"stage\": \"lobby\", ...":
+not for Halo 1 or no title; Halo 2 sends its own only with
+debug.presence_detail): their length, 0 for none, -1 when one is not a key
+or there is no room (then fields is "") */
+int delta_presence_detail_fields(char *fields, int size, int title, const struct delta_presence_detail *detail);
+/* a campaign difficulty's key (0 "easy" to 3 "legendary"; "" for another) */
+const char *delta_presence_difficulty_key(int difficulty);
+/* a detail's words for a friend's row: a difficulty's ("heroic": "Heroic")
+and a game type's ("team_slayer": "Team Slayer"); "" for a key not known */
+const char *delta_presence_difficulty_words(const char *key);
+const char *delta_presence_game_type_words(const char *key);
 
 /* whether fields go now: 1 when they differ from the last sent and
 DELTA_PRESENCE_GAP has passed since it went (or nothing went yet), or

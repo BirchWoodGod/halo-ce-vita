@@ -25,6 +25,8 @@ static const char *const activity_keys[NUMBER_OF_DELTA_ACTIVITIES][2] =
 	{ "splitscreen", "Split screen" },
 	{ "custom", "Custom game" },
 	{ "matchmaking", "Matchmaking" },
+	{ "forge", "Forge" },
+	{ "theater", "Theater" },
 };
 
 static const char *const lobby_keys[NUMBER_OF_DELTA_LOBBIES] = { "", "open", "friends", "invite", "closed" };
@@ -134,42 +136,104 @@ int delta_presence_fields_lobby(char *fields, int size, int title, int activity,
 	return length + added;
 }
 
-int delta_presence_detail_plain(const char *detail)
+/* whether text is a key: [a-z0-9_], 1 to DELTA_PRESENCE_KEY_SIZE - 1 of them */
+static int presence_key_valid(const char *text)
 {
-	size_t length;
+	int length = 0;
 
-	if (!detail || !detail[0])
-		return 0;
-	for (length = 0; detail[length]; length++)
+	for (; text[length]; length++)
 	{
-		unsigned char c = (unsigned char)detail[length];
+		char c = text[length];
 
-		if (length >= 64 || c < 0x20 || c == 0x7f || c == '"' || c == '\\')
+		if (length >= DELTA_PRESENCE_KEY_SIZE - 1 || !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
 			return 0;
 	}
-	return 1;
+	return length > 0;
 }
 
-int delta_presence_add_detail(char *fields, int size, int length, const char *detail)
+int delta_presence_detail_fields(char *fields, int size, int title, const struct delta_presence_detail *detail)
 {
-	int added;
+	static const char *const names[] = { "stage", "difficulty", "game_type", "map" };
+	const char *values[4];
+	int length = 0, added, member;
 
-	if (!fields || length < 0 || !delta_presence_detail_plain(detail))
-		return length;
-	added = snprintf(fields + length, (size_t)(size - length), ", \"detail\": \"%s\"", detail);
-	if (added < 0 || added >= size - length)
-	{
-		fields[0] = 0;
+	if (!fields || size <= 0)
 		return -1;
+	fields[0] = 0;
+	if (!detail || !delta_title_field(titles_known(title)))
+		return 0;
+	values[0] = detail->stage, values[1] = detail->difficulty, values[2] = detail->game_type, values[3] = detail->map;
+	for (member = 0; member < 4; member++)
+	{
+		if (!values[member] || !values[member][0])
+			continue;
+		if (!presence_key_valid(values[member]))
+		{
+			fields[0] = 0;
+			return -1;
+		}
+		added = snprintf(fields + length, (size_t)(size - length), ", \"%s\": \"%s\"", names[member], values[member]);
+		if (added < 0 || added >= size - length)
+		{
+			fields[0] = 0;
+			return -1;
+		}
+		length += added;
 	}
-	return length + added;
+	if (detail->coop)
+	{
+		added = snprintf(fields + length, (size_t)(size - length), "%s", ", \"coop\": true");
+		if (added < 0 || added >= size - length)
+		{
+			fields[0] = 0;
+			return -1;
+		}
+		length += added;
+	}
+	return length;
 }
 
-const char *delta_presence_difficulty_words(int difficulty)
+static const char *const difficulty_keys[] = { "easy", "normal", "heroic", "legendary" };
+
+const char *delta_presence_difficulty_key(int difficulty)
+{
+	return difficulty >= 0 && difficulty < 4 ? difficulty_keys[difficulty] : "";
+}
+
+const char *delta_presence_difficulty_words(const char *key)
 {
 	static const char *const words[] = { "Easy", "Normal", "Heroic", "Legendary" };
+	int index;
 
-	return difficulty >= 0 && difficulty < 4 ? words[difficulty] : "";
+	for (index = 0; key && index < 4; index++)
+	{
+		if (!strcmp(key, difficulty_keys[index]))
+			return words[index];
+	}
+	return "";
+}
+
+const char *delta_presence_game_type_words(const char *key)
+{
+	static const struct
+	{
+		const char *key;
+		const char *words;
+	} types[] =
+	{
+		{ "slayer", "Slayer" }, { "team_slayer", "Team Slayer" }, { "ctf", "Capture the Flag" },
+		{ "oddball", "Oddball" }, { "king", "King of the Hill" }, { "race", "Race" }, { "bomb", "Bomb" },
+		{ "grifball", "Grifball" }, { "juggernaut", "Juggernaut" }, { "assault", "Assault" },
+		{ "territories", "Territories" }, { "vip", "VIP" }, { "infection", "Infection" },
+	};
+	int index;
+
+	for (index = 0; key && index < (int)(sizeof(types) / sizeof(types[0])); index++)
+	{
+		if (!strcmp(key, types[index].key))
+			return types[index].words;
+	}
+	return "";
 }
 
 int delta_presence_due(struct delta_presence_schedule *schedule, const char *fields, unsigned long now)

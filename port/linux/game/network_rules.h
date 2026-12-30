@@ -494,11 +494,12 @@ none */
 #define NETWORK_RULES_SHIELD_LOOK_SIZE 12
 
 /* OpenCE's kill feed policy (message 114, from their 1.1.1 on, still
-network version 46, reliable, host to client, docs/opence-compat.md): 1
-lets each player's own setting show the feed of everyone's kills, 0 turns
-it off for everyone. This build has no such feed, so a client drops it
-unread and unlogged */
+network version 46, reliable, host to client, docs/opence-compat.md): the
+header, a 16-bit value (1 lets each player's own display.kill_feed show
+everyone's kills, 0 turns the feed off for everyone) and 16 bits that are
+0, as 113. A host that never sends it leaves each player their own */
 #define NETWORK_RULES_KILL_FEED_KIND 114
+#define NETWORK_RULES_KILL_FEED_SIZE 12
 
 /* how far (world units) past a static target's bounding sphere a host's
 event on another copy of one reaches, before an area effect's cutoff */
@@ -578,6 +579,10 @@ int network_rules_shield_look_read(uint8_t const *message, int size, int from_da
 /* writes the shield look permission (NETWORK_RULES_SHIELD_LOOK_SIZE bytes, a
 reliable data message of one entry): 1 when allowed, else 0 */
 void network_rules_shield_look_write(uint8_t *message, int allowed, int32_t game_time);
+/* the kill feed policy (114), checked and written as the shield look
+permission is: *allowed 1 when the host lets each player have the feed */
+int network_rules_kill_feed_read(uint8_t const *message, int size, int from_datagram, int *allowed);
+void network_rules_kill_feed_write(uint8_t *message, int allowed, int32_t game_time);
 
 /* (a client) how far past a static target's bounding sphere the host's event
 on another copy of one reaches: NETWORK_RULES_STATIC_EVENT_REACH, and an area

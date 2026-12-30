@@ -228,6 +228,12 @@ int delta_chat_bridge_text_for(const char *text, int length, int utf8, char *out
 int delta_chat_bridge_take(struct delta_chat_bridge_budget *budget, delta_u32 now, delta_u32 cooldown,
 	const char *text, int length, int *paused_seconds)
 {
+	return delta_chat_bridge_take_grows(budget, now, cooldown, 0, text, length, paused_seconds);
+}
+
+int delta_chat_bridge_take_grows(struct delta_chat_bridge_budget *budget, delta_u32 now, delta_u32 cooldown,
+	int grows, const char *text, int length, int *paused_seconds)
+{
 	*paused_seconds = 0;
 	if (budget->paused)
 	{
@@ -240,13 +246,17 @@ int delta_chat_bridge_take(struct delta_chat_bridge_budget *budget, delta_u32 no
 		}
 		budget->paused = 0;
 	}
-	if (!delta_rate_take(&budget->rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST))
+	if (!delta_rate_take(&budget->rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST) ||
+		(delta_chat_strikes_cost(length, grows) > 1 &&
+		!delta_rate_take(&budget->rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST)))
 	{
-		if (cooldown)
+		delta_u32 pause = delta_chat_strikes_pause(&budget->strikes, now, cooldown, grows);
+
+		if (pause)
 		{
 			budget->paused = 1;
-			budget->paused_until = now + cooldown;
-			*paused_seconds = (int)((cooldown + 999) / 1000);
+			budget->paused_until = now + pause;
+			*paused_seconds = (int)((pause + 999) / 1000);
 		}
 		return _delta_chat_refused_too_fast;
 	}

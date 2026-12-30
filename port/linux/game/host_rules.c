@@ -173,6 +173,25 @@ int host_rules_joins_locked_now(void)
 	return host_rules.joins_locked ? 1 : 0;
 }
 
+boolean host_rules_delta_only(void)
+{
+#if defined(HALO_SERVER) && defined(HALO_GAME_BROWSER)
+	/* (a dedicated server's delta_only: server_delta_only.c drops the
+	Legacy machines; this only says so) */
+	extern boolean server_delta_only(void);
+
+	return server_delta_only();
+#else
+	/* (a player's host takes everyone) */
+	return FALSE;
+#endif
+}
+
+int host_rules_delta_only_now(void)
+{
+	return host_rules_delta_only() ? 1 : 0;
+}
+
 boolean host_rules_host_late_join_hold(void)
 {
 	if (host_rules.late_join_hold_set)
@@ -237,7 +256,7 @@ boolean host_rules_host_spectates(long player_index)
 	static long told[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	struct player_datum *player;
 
-	if (read_at != config_changes())
+	HALO2({ int h3_film_host_watches(long player_index); int film = h3_film_host_watches(player_index); /* (a Halo 3 film played back: its host's player watches as when it was recorded, whatever game plays it back - halo2/h3_film.c) */ if (film >= 0) return film ? TRUE : FALSE; }) if (read_at != config_changes())
 	{
 		read_at = config_changes();
 		spectates = config_boolean("network.host_spectates") ? TRUE : FALSE;
@@ -371,6 +390,8 @@ void host_rules_update(void)
 		rules.flags |= DELTA_WIRE_HOST_JOINS_LOCKED;
 	if (host_rules_host_air_turn_aim())
 		rules.flags |= DELTA_WIRE_HOST_AIR_TURN_AIM;
+	if (host_rules_delta_only())
+		rules.flags |= DELTA_WIRE_HOST_DELTA_ONLY;
 	rules.team_change = (unsigned char)(policy == _team_change_allow ? DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW :
 		policy == _team_change_balanced ? DELTA_WIRE_HOST_TEAM_CHANGE_BALANCED : DELTA_WIRE_HOST_TEAM_CHANGE_OFF);
 	rules.team_change_margin = (unsigned char)(margin < 0 ? 0 : margin > DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN ?

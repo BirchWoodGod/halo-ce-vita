@@ -48,6 +48,10 @@ The multiplayer globals' vehicle names are at 0x84 (0x14 each: the name,
 the vehicle's reference at 4) and the vehicle sets at 0xB4, laid out as the
 weapon sets.
 
+A player's own game variant, an Xbox 360 file (h3_saved_files.h), is played as one more built-in variant: its
+settings are the file's, its trait sets the file's (the same choices, numbered as the level's settings number them),
+its weapon and vehicle sets and the weapons its traits give the level's of those numbers in the multiplayer globals.
+
 HALO_H3_VARIANTS_LOG=1: everything read, a line a variant and a trait set.
 */
 
@@ -57,6 +61,7 @@ HALO_H3_VARIANTS_LOG=1: everything read, a line a variant and a trait set.
 #include "h2_make_state.h"
 
 #include "h3_cache.h"
+#include "h3_saved_files.h"
 #include "h3_variants.h"
 
 #include <stdio.h>
@@ -133,6 +138,9 @@ static struct
 	struct h3_variant_traits traits[H3V_MAXIMUM_TRAITS];
 	long weapon_count;
 	struct { char name[H3_VARIANT_NAME_SIZE]; char path[H3V_PATH_SIZE]; } weapons[H3V_MAXIMUM_WEAPONS];
+	/* (the weapon names by their place in the multiplayer globals' list: a game variant's traits number them so) */
+	long weapon_list_count;
+	char weapon_list[H3V_MAXIMUM_WEAPONS][H3_VARIANT_NAME_SIZE];
 	long weapon_set_count;
 	struct { char name[H3_VARIANT_NAME_SIZE]; long count, emptied; } weapon_sets[H3V_MAXIMUM_WEAPON_SETS];
 	/* the weapon sets' ([0]) and the vehicle sets' ([1]) replacements, and the vehicle names */
@@ -371,6 +379,8 @@ void h3_variants_level_read(struct h3_cache *cache)
 			long weapon = h3_cache_reference(cache, list + 0x18 * (unsigned long)k + 8);
 
 			h3v_string(cache, list + 0x18 * (unsigned long)k, h3v.weapons[h3v.weapon_count].name);
+			snprintf(h3v.weapon_list[k], H3_VARIANT_NAME_SIZE, "%s", h3v.weapons[h3v.weapon_count].name);
+			h3v.weapon_list_count = k + 1;
 			snprintf(h3v.weapons[h3v.weapon_count].path, H3V_PATH_SIZE, "%s", weapon != NONE ? h3_cache_tag_name(cache, weapon) : "");
 			if (h3v.weapons[h3v.weapon_count].name[0])
 				h3v.weapon_count++;
@@ -473,10 +483,26 @@ boolean h3_variants_loaded(void)
 	return h3v.loaded;
 }
 
+long h3_variants_count(void)
+{
+	return h3v.variant_count;
+}
+
+struct h3_variant_settings const *h3_variants_at(long index)
+{
+	return index >= 0 && index < h3v.variant_count ? &h3v.variants[index] : NULL;
+}
+
+static struct h3_variant_settings const *h3v_imported_settings(short type, char const *name);
+static struct h3_variant_traits const *h3v_imported_traits(char const *name);
+
 struct h3_variant_settings const *h3_variants_find(short type, char const *name)
 {
+	struct h3_variant_settings const *imported = h3v_imported_settings(type, name);
 	long k;
 
+	if (imported)
+		return imported;
 	for (k = 0; name && k < h3v.variant_count; k++)
 	{
 		if (h3v.variants[k].type == type && !strcmp(h3v.variants[k].name, name))
@@ -487,8 +513,11 @@ struct h3_variant_settings const *h3_variants_find(short type, char const *name)
 
 struct h3_variant_traits const *h3_variants_traits(char const *name)
 {
+	struct h3_variant_traits const *imported = h3v_imported_traits(name);
 	long k;
 
+	if (imported)
+		return imported;
 	if (!name || !name[0])
 		return NULL;
 	for (k = 0; k < h3v.trait_count; k++)
@@ -569,4 +598,373 @@ char const *h3_variants_set_replaces(boolean vehicles, char const *set_name, cha
 			return vehicles ? h3v.vehicles[k].path : h3v.weapons[k].path;
 	}
 	return "";
+}
+
+/* ---------- a player's own game variant */
+
+enum
+{
+	H3V_IMPORTED_ROLES = NUMBER_OF_H3SF_TRAITS,
+};
+
+static struct
+{
+	boolean set;
+	char name[H3_VARIANT_NAME_SIZE];
+	struct h3sf_game_variant file;
+	struct h3_variant_settings settings;
+	struct h3_variant_traits traits[H3V_IMPORTED_ROLES];
+} h3v_imported;
+
+/* each engine's variant list (NONE: none to play) */
+static short h3v_type_of_engine(long engine)
+{
+	switch (engine)
+	{
+	case _h3sf_engine_ctf: return _h3_variant_ctf;
+	case _h3sf_engine_slayer: return _h3_variant_slayer;
+	case _h3sf_engine_oddball: return _h3_variant_oddball;
+	case _h3sf_engine_king: return _h3_variant_king;
+	case _h3sf_engine_vip: return _h3_variant_vip;
+	case _h3sf_engine_juggernaut: return _h3_variant_juggernaut;
+	case _h3sf_engine_territories: return _h3_variant_territories;
+	case _h3sf_engine_assault: return _h3_variant_assault;
+	case _h3sf_engine_infection: return _h3_variant_infection;
+	default: return NONE;
+	}
+}
+
+static long h3v_engine_of_type(short type)
+{
+	static long const engines[NUMBER_OF_H3_VARIANT_TYPES] =
+	{
+		_h3sf_engine_slayer, _h3sf_engine_oddball, _h3sf_engine_ctf, _h3sf_engine_assault, _h3sf_engine_infection, _h3sf_engine_king,
+		_h3sf_engine_territories, _h3sf_engine_juggernaut, _h3sf_engine_vip,
+	};
+
+	return type >= 0 && type < NUMBER_OF_H3_VARIANT_TYPES ? engines[type] : NONE;
+}
+
+/* which of the file's trait sets each of a type's roles has (NONE: none) */
+static short h3v_role_slot(short type, short role)
+{
+	switch (type)
+	{
+	case _h3_variant_slayer: return role == _h3_variant_role_leader ? _h3sf_traits_engine_first : NONE;
+	case _h3_variant_oddball:
+	case _h3_variant_ctf:
+	case _h3_variant_assault: return role == _h3_variant_role_carrier ? _h3sf_traits_engine_first : NONE;
+	case _h3_variant_king: return role == _h3_variant_role_hill ? _h3sf_traits_engine_first : NONE;
+	case _h3_variant_juggernaut: return role == _h3_variant_role_juggernaut ? _h3sf_traits_engine_first : NONE;
+	case _h3_variant_vip: return role == _h3_variant_role_vip ? _h3sf_traits_engine_third : NONE;
+	case _h3_variant_infection:
+		return role == _h3_variant_role_zombie ? _h3sf_traits_engine_first : role == _h3_variant_role_first_zombie ?
+			_h3sf_traits_engine_second : role == _h3_variant_role_last_human ? _h3sf_traits_engine_fourth : NONE;
+	}
+	return NONE;
+}
+
+static void h3v_imported_trait_name(short slot, char *out)
+{
+	snprintf(out, H3_VARIANT_NAME_SIZE, "%s:%d", h3v_imported.name, (int)slot);
+}
+
+/* a file's trait set as this engine's (h3v_traits_read's numbers) */
+static void h3v_traits_from_file(struct h3sf_traits const *t, short slot, struct h3_variant_traits *traits)
+{
+	memset(traits, 0, sizeof(*traits));
+	h3v_imported_trait_name(slot, traits->name);
+	traits->damage_resistance = H3V_CHOICE(h3v_damage_resistance, t->damage_resistance);
+	traits->shield_percent = H3V_CHOICE(h3v_shields, t->shield_multiplier);
+	traits->shield_recharge_percent = H3V_CHOICE(h3v_shield_recharge, t->shield_recharge_rate);
+	traits->headshot_immunity = h3v_switch(t->headshot_immunity, 1);
+	traits->damage_percent = H3V_CHOICE(h3v_damage, t->damage_modifier);
+	traits->recharging_grenades = h3v_switch(t->recharging_grenades, 1);
+	traits->weapon_pick_up = h3v_switch(t->weapon_pickup, 1);
+	traits->infinite_ammo = h3v_switch(t->infinite_ammo, 2);
+	{
+		int8_t const weapons[2] = { t->primary_weapon, t->secondary_weapon };
+		char *names[2] = { traits->primary_weapon, traits->secondary_weapon };
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			if (weapons[k] == -2)
+				snprintf(names[k], H3_VARIANT_NAME_SIZE, "none");
+			else if (weapons[k] == -3)
+				snprintf(names[k], H3_VARIANT_NAME_SIZE, "random");
+			else if (weapons[k] >= 0 && weapons[k] < h3v.weapon_list_count)
+				snprintf(names[k], H3_VARIANT_NAME_SIZE, "%s", h3v.weapon_list[(int)weapons[k]]);
+		}
+	}
+	traits->grenades = t->grenade_count == 1 ? 1 : t->grenade_count == 2 ? 0 : (short)NONE;
+	traits->speed_percent = H3V_CHOICE(h3v_speed, t->speed);
+	traits->gravity_percent = H3V_CHOICE(h3v_gravity, t->gravity);
+	traits->vehicles = (short)(t->vehicle_usage <= _h3_trait_vehicles_full ? t->vehicle_usage : _h3_trait_vehicles_unchanged);
+	traits->waypoint = t->waypoint >= 1 && t->waypoint <= 3 ? (short)(t->waypoint - 1) : (short)NONE;
+}
+
+/* the set's name of a weapon or vehicle set by its number ("": the map's own) */
+static void h3v_set_name(int which, long index, char *out)
+{
+	out[0] = 0;
+	if (index >= 0 && index < h3v.set_count[which])
+		snprintf(out, H3_VARIANT_NAME_SIZE, "%s", h3v.sets[which][index].name);
+	else if (index == -2)
+		snprintf(out, H3_VARIANT_NAME_SIZE, "none");
+}
+
+/* (made again from the file for the level read now: its sets' and weapons' names are the level's) */
+static void h3v_imported_make(void)
+{
+	struct h3sf_game_variant const *f = &h3v_imported.file;
+	struct h3_variant_settings *v = &h3v_imported.settings;
+	short type = h3v_type_of_engine(f->engine), role, slot;
+
+	memset(v, 0, sizeof(*v));
+	snprintf(v->name, sizeof(v->name), "%s", h3v_imported.name);
+	v->type = type;
+	v->teams = (f->miscellaneous_flags & 1) != 0;
+	v->round_minutes = f->round_minutes;
+	v->rounds = f->rounds;
+	v->early_victory_rounds = f->early_victory_rounds;
+	v->round_reset = (short)((f->miscellaneous_flags & 4) ? 2 : (f->miscellaneous_flags & 2) ? 1 : 0);
+	v->lives = f->lives;
+	v->team_lives = f->team_lives;
+	v->respawn_seconds = f->respawn_seconds;
+	v->suicide_seconds = f->suicide_seconds;
+	v->betrayal_seconds = f->betrayal_seconds;
+	v->respawn_growth_seconds = f->respawn_growth_seconds;
+	v->friendly_fire = (f->social_flags & 1) != 0;
+	v->grenades_on_map = (f->map_flags & 1) != 0;
+	v->indestructible_vehicles = (f->map_flags & 2) != 0;
+	h3v_imported_trait_name(_h3sf_traits_base, v->player_traits);
+	h3v_set_name(0, f->weapon_set, v->weapon_set);
+	h3v_set_name(1, f->vehicle_set, v->vehicle_set);
+	if (f->respawn_traits_seconds > 0)
+		h3v_imported_trait_name(_h3sf_traits_respawn, v->respawn_traits);
+	v->respawn_traits_seconds = f->respawn_traits_seconds;
+	for (role = 0; role < NUMBER_OF_H3_VARIANT_ROLES; role++)
+	{
+		if ((slot = h3v_role_slot(type, role)) != NONE)
+			h3v_imported_trait_name(slot, v->role_traits[role]);
+	}
+	v->score_to_win = h3v_types[type].score != NONE ? f->score_to_win : (short)NONE;
+	v->ctf_touch_return_seconds = NONE;
+	switch (type)
+	{
+	case _h3_variant_slayer:
+		v->kill_points = f->points[0];
+		v->suicide_points = f->points[3];
+		v->betrayal_points = f->points[4];
+		break;
+	case _h3_variant_ctf:
+		v->ctf_game = f->settings[1];
+		v->ctf_touch_return_seconds = f->settings[3];
+		v->ctf_flag_reset_seconds = f->settings[5];
+		break;
+	case _h3_variant_king:
+		v->king_hill_seconds = H3V_CHOICE(h3v_hill_seconds, (unsigned short)f->settings[0]);
+		break;
+	}
+	for (slot = 0; slot < H3V_IMPORTED_ROLES; slot++)
+		h3v_traits_from_file(&f->traits[slot], slot, &h3v_imported.traits[slot]);
+}
+
+boolean h3_variants_imported_set(char const *name, struct h3sf_game_variant const *file)
+{
+	memset(&h3v_imported, 0, sizeof(h3v_imported));
+	if (!name || !name[0] || !file || h3v_type_of_engine(file->engine) == NONE)
+		return FALSE;
+	snprintf(h3v_imported.name, sizeof(h3v_imported.name), "%s", name);
+	h3v_imported.file = *file;
+	h3v_imported.set = TRUE;
+	h3v_imported_make();
+	return TRUE;
+}
+
+char const *h3_variants_imported_name(void)
+{
+	return h3v_imported.set ? h3v_imported.name : "";
+}
+
+short h3_variants_imported_settings_type(void)
+{
+	return h3v_imported.set ? h3v_imported.settings.type : (short)NONE;
+}
+
+static struct h3_variant_settings const *h3v_imported_settings(short type, char const *name)
+{
+	if (!h3v_imported.set || !name || strcmp(name, h3v_imported.name) || type != h3v_imported.settings.type)
+		return NULL;
+	h3v_imported_make();
+	return &h3v_imported.settings;
+}
+
+static struct h3_variant_traits const *h3v_imported_traits(char const *name)
+{
+	size_t length = strlen(h3v_imported.name);
+	int slot;
+
+	if (!h3v_imported.set || !name || strncmp(name, h3v_imported.name, length) || name[length] != ':')
+		return NULL;
+	slot = atoi(name + length + 1);
+	if (slot < 0 || slot >= H3V_IMPORTED_ROLES)
+		return NULL;
+	h3v_imported_make();
+	return &h3v_imported.traits[slot];
+}
+
+/* ---------- a built-in variant made a 360 file */
+
+/* (the number a choice table gives a value: 0, unchanged, when none does) */
+static uint8_t h3v_choice_of(short const *table, size_t count, short value)
+{
+	size_t k;
+
+	for (k = 1; value != (short)NONE && k < count; k++)
+	{
+		if (table[k] == value)
+			return (uint8_t)k;
+	}
+	return 0;
+}
+
+#define H3V_CHOICE_OF(table, value) h3v_choice_of(table, NUMBEROF(table), value)
+
+static uint8_t h3v_switch_of(short value, unsigned yes)
+{
+	return value == (short)NONE ? 0 : (uint8_t)(value ? yes : 3 - yes);
+}
+
+static int8_t h3v_weapon_of(char const *name)
+{
+	long k;
+
+	if (!name[0])
+		return -1;
+	if (!strcmp(name, "none"))
+		return -2;
+	if (!strcmp(name, "random"))
+		return -3;
+	for (k = 0; k < h3v.weapon_list_count; k++)
+	{
+		if (!strcmp(h3v.weapon_list[k], name))
+			return (int8_t)k;
+	}
+	return -1;
+}
+
+static void h3v_traits_to_file(struct h3_variant_traits const *set, struct h3sf_traits *t)
+{
+	memset(t, 0, sizeof(*t));
+	t->primary_weapon = t->secondary_weapon = -1;
+	if (!set)
+		return;
+	t->damage_resistance = H3V_CHOICE_OF(h3v_damage_resistance, set->damage_resistance);
+	t->shield_multiplier = H3V_CHOICE_OF(h3v_shields, set->shield_percent);
+	t->shield_recharge_rate = H3V_CHOICE_OF(h3v_shield_recharge, set->shield_recharge_percent);
+	t->headshot_immunity = h3v_switch_of(set->headshot_immunity, 1);
+	t->damage_modifier = H3V_CHOICE_OF(h3v_damage, set->damage_percent);
+	t->recharging_grenades = h3v_switch_of(set->recharging_grenades, 1);
+	t->weapon_pickup = h3v_switch_of(set->weapon_pick_up, 1);
+	t->infinite_ammo = h3v_switch_of(set->infinite_ammo, 2);
+	t->primary_weapon = h3v_weapon_of(set->primary_weapon);
+	t->secondary_weapon = h3v_weapon_of(set->secondary_weapon);
+	t->grenade_count = (int16_t)(set->grenades == 1 ? 1 : set->grenades == 0 ? 2 : 0);
+	t->speed = H3V_CHOICE_OF(h3v_speed, set->speed_percent);
+	t->gravity = H3V_CHOICE_OF(h3v_gravity, set->gravity_percent);
+	t->vehicle_usage = (uint8_t)(set->vehicles >= 0 && set->vehicles <= _h3_trait_vehicles_full ? set->vehicles : 0);
+	t->waypoint = (uint8_t)(set->waypoint >= 0 && set->waypoint <= 2 ? set->waypoint + 1 : 0);
+}
+
+static int16_t h3v_set_index(int which, char const *name)
+{
+	long k;
+
+	if (!name[0])
+		return -1;
+	for (k = 0; k < h3v.set_count[which]; k++)
+	{
+		if (!strcmp(h3v.sets[which][k].name, name))
+			return (int16_t)k;
+	}
+	return -1;
+}
+
+/* (a level's settings name a trait set "unchanged" or "default" for none: none of a file's choices) */
+static struct h3_variant_traits const *h3v_set_or_none(char const *name)
+{
+	return name[0] && strcmp(name, "unchanged") ? h3_variants_traits(name) : NULL;
+}
+
+boolean h3_variants_to_file(short type, char const *name, struct h3sf_game_variant *file)
+{
+	struct h3_variant_settings const *v = h3_variants_find(type, name);
+	long engine = h3v_engine_of_type(type);
+	short role, slot;
+	int k;
+
+	if (!v || engine == NONE || !file)
+		return FALSE;
+	h3sf_game_variant_clear(file, (int32_t)engine);
+	file->header.build_number = 11855;
+	file->header.scenario_slot = 0xFFFF;
+	for (k = 0; k < H3SF_NAME_LENGTH - 1 && v->name[k]; k++)
+		file->metadata.name[k] = (uint16_t)(unsigned char)v->name[k];
+	file->metadata.file_type = type == _h3_variant_ctf ? _h3sf_file_ctf : type == _h3_variant_slayer ? _h3sf_file_slayer :
+		type == _h3_variant_oddball ? _h3sf_file_oddball : type == _h3_variant_king ? _h3sf_file_king : type == _h3_variant_vip ?
+		_h3sf_file_vip : type == _h3_variant_juggernaut ? _h3sf_file_juggernaut : type == _h3_variant_territories ? _h3sf_file_territories :
+		type == _h3_variant_assault ? _h3sf_file_assault : _h3sf_file_infection;
+	file->metadata.size_in_bytes = H3SF_GAME_VARIANT_FILE_SIZE;
+	file->metadata.map_id = -1;
+	file->metadata.game_engine_type = (int32_t)engine;
+	file->header.metadata = file->metadata;
+	file->miscellaneous_flags = (uint8_t)((v->teams ? 1 : 0) | (v->round_reset == 1 ? 2 : 0) | (v->round_reset == 2 ? 4 : 0));
+	file->round_minutes = (uint8_t)v->round_minutes;
+	file->rounds = (uint8_t)v->rounds;
+	file->early_victory_rounds = (uint8_t)v->early_victory_rounds;
+	file->lives = (uint8_t)v->lives;
+	file->team_lives = (uint8_t)v->team_lives;
+	file->respawn_seconds = (uint8_t)v->respawn_seconds;
+	file->suicide_seconds = (uint8_t)v->suicide_seconds;
+	file->betrayal_seconds = (uint8_t)v->betrayal_seconds;
+	file->respawn_growth_seconds = (uint8_t)v->respawn_growth_seconds;
+	file->respawn_traits_seconds = (uint8_t)v->respawn_traits_seconds;
+	file->social_flags = v->friendly_fire ? 1 : 0;
+	file->map_flags = (v->grenades_on_map ? 1u : 0u) | (v->indestructible_vehicles ? 2u : 0u);
+	file->weapon_set = h3v_set_index(0, v->weapon_set);
+	file->vehicle_set = h3v_set_index(1, v->vehicle_set);
+	h3v_traits_to_file(h3v_set_or_none(v->player_traits), &file->traits[_h3sf_traits_base]);
+	h3v_traits_to_file(h3v_set_or_none(v->respawn_traits), &file->traits[_h3sf_traits_respawn]);
+	for (role = 0; role < NUMBER_OF_H3_VARIANT_ROLES; role++)
+	{
+		if ((slot = h3v_role_slot(type, role)) != NONE)
+			h3v_traits_to_file(h3v_set_or_none(v->role_traits[role]), &file->traits[slot]);
+	}
+	file->score_to_win = v->score_to_win == (short)NONE ? 0 : v->score_to_win;
+	switch (type)
+	{
+	case _h3_variant_slayer:
+		file->points[0] = v->kill_points;
+		file->points[3] = v->suicide_points;
+		file->points[4] = v->betrayal_points;
+		break;
+	case _h3_variant_ctf:
+		file->settings[1] = v->ctf_game;
+		file->settings[3] = v->ctf_touch_return_seconds == (short)NONE ? 0 : v->ctf_touch_return_seconds;
+		file->settings[5] = v->ctf_flag_reset_seconds;
+		break;
+	case _h3_variant_king:
+		for (k = 0; k < (int)NUMBEROF(h3v_hill_seconds); k++)
+		{
+			if (h3v_hill_seconds[k] == v->king_hill_seconds)
+			{
+				file->settings[0] = (int16_t)k;
+				break;
+			}
+		}
+		break;
+	}
+	return TRUE;
 }

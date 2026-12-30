@@ -77,7 +77,7 @@ The Delta Guide's **DISPLAY** page also has **FIELD OF VIEW** and **FRAME RATE**
 
 ## Renderer
 
-**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux and FreeBSD. The 32-bit builds use **OPENGL (DEFAULT)**. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
+**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux and FreeBSD.  On Android the fallback is **OPENGL ES (FALLBACK)**. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
 
 ## Sound
 
