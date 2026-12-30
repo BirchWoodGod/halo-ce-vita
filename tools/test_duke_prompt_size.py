@@ -51,4 +51,4 @@ def test_the_words_follow_the_dukes_buttons_closely_in_the_menus_only():
     assert "return icon_advance(icon, size, style, flat_override);" in function(OVERLAY, "button_width_look")
     assert "return icon_advance(icon, size, style, flat_override);" in function(OVERLAY, "button_look")
     # (the HUD's buttons pass a look of their own and keep their width)
-    assert "button_look(button, size, x, y, color, 1)" in function(OVERLAY, "ui_overlay_hud_button")
+    assert "button_look(button, size, x, y, color, 1, color >> 8)" in function(OVERLAY, "ui_overlay_hud_button")
