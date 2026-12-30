@@ -1,8 +1,22 @@
-/* Not yet confirmed against the original game. The numbered rules here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Rules 1-3 and the shield's recharge are checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  rule 1: weapons/damage.cpp:482 damage_get_armor_multiplier @0xd5bc0 (each
+        damage group's modifier for each of the two armors, multiplied; a
+        pair the table lacks counts as 1);
+  rule 2: weapons/damage.cpp:1701 damage_apply_to_shield @0xd9110 (the
+        overflow divided by the shield's multiplier into the body);
+        k_damage_region_unshielded 0x100 (damage.cpp:392, used at :3247);
+  rule 3: k_damage_region_lethal 0x80 (damage.cpp:392), damage.cpp:2002
+        damage_region_is_lethal, :2012 damage_apply_to_body @0xd8cb0;
+  recharge and overshield: weapons/damage.cpp:3867 object_advance_timers
+        (overshield +1 a second to 3, multiplayer drain of 2 over 90 s,
+        damage.cpp:119-123); :619 object_start_shield_overcharge @0xd6af0.
+Rules 4-6 are not yet checked against it (rule 6's transfer half is
+damage.cpp:3369 damage_propagate_to_riders, rule 5's exit :3791
+damage_on_vehicle_exit @0xdb670); each is kept as it is until it is,
+or until it is observed - the real game (MCC, or the H2EK's tag test run
+as a program) against this port on the retail maps.
 1) the damage table: a damage effect's damage groups' modifier for each
 of the struck material's two armors (general, specific), multiplied.
         Observe: shots to kill each character with each weapon in MCC
@@ -240,7 +254,8 @@ H2_ALIGN static boolean h2d_armor(struct h2_cache *cache, unsigned long globals,
 }
 
 /* the damage table's multiplier for damage groups on armors (each
-group's modifier for each armor, multiplied) */
+group's modifier for each armor, multiplied; Halo 2: kirklandsig/halo2-decompiled
+weapons/damage.cpp:482 damage_get_armor_multiplier @0xd5bc0) */
 H2_ALIGN static float h2d_table(struct h2_cache *cache, unsigned long globals, unsigned long const groups[2], unsigned long const armor[2])
 {
 	long table_count, group_count, i, j, k;
@@ -1248,33 +1263,25 @@ H2_ALIGN real h2_spec_projectile_scale(real scale)
 	return h2_spec_damage_on() ? 1.0f : scale;
 }
 
-/* (projectiles.c) the same, for the weapons measured in the original game only:
-measured were the SMG (to 25 wu), magnum, battle rifle, plasma pistol, plasma rifle and the human turret; the
-others (shotgun pellets, needles, the carbine, beam rifle, Brute weapons, vehicle guns...) keep this engine's falloff
-until measured. A Halo 2 projectile tag is named "<weapon> bullet" (h2_weapons.c). HALO_H2_FULL_SCALE_ALL=1: every
-projectile, as before */
+/* (projectiles.c, a projectile's impact damage) Halo 2 gives every
+projectile full impact damage: its damage scale starts at 1 when it is made,
+and only a projectile whose tag says "damage scales with distance" loses it,
+by the distance flown (h2_projectiles.c's h2_projectile_distance_scale, the
+next hook; on the stock maps only the shotgun's pellet sets that flag). Halo 2
+has no damage by a projectile's speed at all (Halo CE's, by its speed
+between the tag's initial and final velocities). This engine kept a list of
+six measured projectiles here and the speed rule for the rest; on the stock
+maps the two gave the same damage (carbine at 20 wu, Brute Shot at 10 wu,
+rocket at 15 wu), so the list goes and the rule is Halo 2's for all.
+Halo 2: kirklandsig/halo2-decompiled weapons/projectiles.cpp:1396
+projectile_initialize @0xf8200 (damage_scale = 1), :2357-2369
+projectile_resolve_collision @0xfaa60 (the flag's distance rule, else the
+scale as it is); unchanged in the title updates (TU1 @0xf81b0 / @0xfaa10,
+TU2 @0xf8470 / @0xfacd0, TU3 @0xfc2e0 / @0xfeb40) */
 H2_ALIGN real h2_spec_projectile_scale_for(long projectile_definition_index, real scale)
 {
-	static char const *const measured[] = { "smg bullet", "magnum bullet", "battle_rifle bullet", "plasma_pistol bullet",
-		"plasma_rifle bullet" };
-	char const *name, *last;
-	size_t k;
-
-	if (!h2_spec_damage_on())
-		return scale;
-	if (getenv("HALO_H2_FULL_SCALE_ALL") && atoi(getenv("HALO_H2_FULL_SCALE_ALL")))
-		return 1.0f;
-	name = projectile_definition_index != NONE ? tag_get_name(projectile_definition_index) : NULL;
-	if (!name)
-		return scale;
-	last = strrchr(name, '\\');
-	last = last ? last + 1 : name;
-	for (k = 0; k < sizeof(measured) / sizeof(measured[0]); k++)
-	{
-		if (!strcmp(last, measured[k]))
-			return 1.0f;
-	}
-	return strstr(last, "turret") ? 1.0f : scale;
+	(void)projectile_definition_index;
+	return h2_spec_damage_on() ? 1.0f : scale;
 }
 
 /* (damage.c, area_of_effect_cause_damage_to_object) (measured in the original game; corrects
