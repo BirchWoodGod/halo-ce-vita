@@ -40,6 +40,7 @@ A %s or %d is filled by the screen; the comment says with what.
 #define WORDS_COUNT_READY "%d %s ready"
 #define WORDS_COUNT_SEND_AGAIN "%d to send again"
 #define WORDS_COUNT_NO_MAP "%d without the original map"
+#define WORDS_COUNT_CLOSED "%d for a later update"
 #define WORDS_LEVEL "level"
 #define WORDS_LEVELS "levels"
 /* a level's row */
@@ -100,6 +101,19 @@ the matter, then the one thing to do */
 #define WORDS_LEVEL_WHY_NOT_MADE "This level is not made for this Vita yet. Make and send it from your PC: " \
 	WORDS_PC_APP ", Maps, Set Up Your Vita."
 #define WORDS_CAMPAIGN_MISSING "Not on this Vita yet. Make and send it from your PC: " WORDS_PC_APP ", Maps, Set Up Your Vita."
+/* a level this build keeps closed (setup_games_level_closed): a campaign's
+while the campaigns are off, and a Halo 3 map that does not fit yet */
+#define WORDS_CAMPAIGN_LATER "Campaign coming in a later update"
+#define WORDS_MAP_LATER "Not on the Vita yet. This map comes in a later update"
+/* CHOOSE A GAME: the label beside Halo 3 in an early access build, and the
+line under a game whose campaign is off */
+#define WORDS_PICK_EARLY_ACCESS "Early access"
+/* a build whose Halo 2 and Halo 3 wait for the PC's setup page
+(build.py --vita-modes-setup soon): their line, why, and what comes */
+#define WORDS_PICK_SETUP_SOON "Needs Chupathingy's Vita setup, coming soon"
+#define WORDS_PICK_WHY_SETUP_SOON "%s needs the Vita setup page of Chupathingy for PC, which is coming soon."
+#define WORDS_PICK_DO_SETUP_SOON "A later update of Warthog turns it on."
+#define WORDS_PICK_MULTIPLAYER_ONLY "Multiplayer and bots. " WORDS_CAMPAIGN_LATER "."
 
 /* ---------- the old apps' saves */
 

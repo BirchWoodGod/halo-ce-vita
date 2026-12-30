@@ -46,6 +46,9 @@ enum
 /* a level's state, the worst first */
 enum
 {
+	/* a level this build keeps closed (setup_games_level_closed): never
+	started, whatever its files */
+	SETUP_LEVEL_CLOSED,
 	/* the map it was made from is not on the card (or is another copy of
 	it, by its size): the game would not take the level */
 	SETUP_LEVEL_NO_MAP,
@@ -84,10 +87,23 @@ struct setup_games
 	/* the build has the Halo 2 and Halo 3 modes */
 	int modes;
 	int count;
-	/* by title: levels ready, to send again, without their map */
+	/* by title: levels ready, to send again, without their map, closed in
+	this build */
 	int ready[SETUP_GAMES_TITLES], send_again[SETUP_GAMES_TITLES], no_map[SETUP_GAMES_TITLES];
+	int closed[SETUP_GAMES_TITLES];
 	struct setup_games_level levels[SETUP_GAMES_MAXIMUM_LEVELS];
 };
+
+/* whether this build keeps a level closed: the campaigns' levels while
+the campaigns are off (build.py --vita-campaign off: VITA_CAMPAIGN_OFF), and
+Halo 3's levels named in --vita-h3-hidden-maps (VITA_H3_HIDDEN_MAPS, a
+comma list of file names). title: SETUP_GAMES_HALO2 or _HALO3; level: its
+file's name (guardian); campaign: 1 when its scenario is known to be a
+campaign's, 0 when known not to be, -1 not known (a stock campaign's levels
+are named by their mission's number first: 03a_oldmombasa, 010_jungle).
+0 open, 1 closed and shown greyed, 2 closed and left off the game's own
+lists; why: its words, or NULL */
+int setup_games_level_closed(int title, const char *level, int campaign, const char **why);
 
 /* the card looked at: the levels in name order, Halo 2's first */
 void setup_games_scan(const struct setup_games_places *places, struct setup_games *games);
