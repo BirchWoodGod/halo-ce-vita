@@ -839,6 +839,7 @@ static void biped_falling_damage(
 	/* (port: a replay's landing hurts no one: the server's did) */
 	if (biped_replaying)
 		return;
+	HALO2({ long h2_player_physics_fall_rule(void); /* port: Halo 2's falls: no landing damage; none at all in multiplayer (h2_player_physics.c) */ long h2_falls = h2_player_physics_fall_rule(); if (h2_falls == 2) return; if (h2_falls == 1) collision_velocity = 0.0f; })
 	/* port: MCC clients predict only the effect received from the host. */
 	if (!(cheat.jetpack || mcc_script_effect_enabled(MCC_EFFECT_JETPACK)) || biped->unit.player_index == NONE)
 	{
@@ -2360,7 +2361,7 @@ static void biped_update_jumping(
 			++biped->biped.jump_recovery_timer;
 
 		if (TEST_FLAG(biped->unit.control_flags, _unit_control_jump_bit) &&
-			biped->biped.jump_recovery_timer > 5 HALO2(&& h2_rules_jump_pressed(biped->unit.player_index, TRUE)))
+			(biped->biped.jump_recovery_timer > 5 HALO2(|| __extension__ ({ extern boolean h2_rules_jump_ready(long player_index); /* port: Halo 2 times a player's next jump from his last takeoff (h2_rules.c) */ h2_rules_jump_ready(biped->unit.player_index); }))) HALO2(&& h2_rules_jump_pressed(biped->unit.player_index, TRUE)))
 		{
 			HALO2_ELSE({ if (biped_jump(biped_index)) h2_rules_jumped(biped->unit.player_index); }, biped_jump(biped_index));
 		}

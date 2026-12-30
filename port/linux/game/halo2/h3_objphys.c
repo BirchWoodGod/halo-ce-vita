@@ -45,9 +45,21 @@ restored game has them, asleep).
 
 Not done yet: plants, explosive props,
 wrecks' own rule (a dead vehicle keeps the engine's vehicle push),
-collision damage on hard landings, multi-body crates, water, a network
-game's clients (each machine simulates the crates itself - a client's own
-blasts).
+collision damage on hard landings, multi-body crates, water.
+
+The network: the crates are the host's, as Halo 3's physics objects were: the
+original's host is the authority for each object's simulation entity and
+sends its position, forward and up, then its velocities
+(c_simulation_object_entity_definition::object_update_encode, Aaron Summers'
+Halo 3 decomp, tu/networkinglibxbox/simulation_game_objects.cpp). Ours sends
+the place and the axes, no velocities yet: a client shows the host's steps.
+Only the host (or a game played alone) steps them. It tells its clients each
+awake crate's place every tick (every other tick past OP_NET_EVERY_TICK
+awake), each one come to rest three times, and every crate ever moved again
+every two seconds (a joiner, a lost message), in the props' message Halo 2's
+crates go in (ragdolls_props.c: the scenery's index and definition, its
+place and axes). A client puts its copy there and steps none itself: its own
+blows and pushes are the host's to deal.
 
 Tests only: "@equip gp op ..." (h3_objphys_test_command, below).
 */
@@ -88,6 +100,7 @@ boolean halo3_mode_active(void);
 boolean network_game_distributed_client(void);
 int mpbots_machine_is_bot(long machine_index);
 void h3_objphys_tick_compact(void);
+void ragdolls_props_network_send_scenery(long const *object_indices, unsigned char const *at_rest, short count);
 
 /* ---------- constants */
 
@@ -101,6 +114,13 @@ enum
 	OP_STILL_TICKS = 10,          /* at rest ~10 updates -> asleep */
 	OP_AWAKE_TICKS_MOST = 30 * 30, /* (a safety: asleep after 30 s awake) */
 	OP_OBJECTS_NEAR_MOST = 128,
+	/* the network: the crates ever moved the host keeps telling of; awake crates past this many are told every other
+	tick; one come to rest told this many times, this far apart; every moved one again this often */
+	OP_NET_MOVED_MOST = 256,
+	OP_NET_EVERY_TICK = 24,
+	OP_NET_REST_REPEATS = 3,
+	OP_NET_REST_REPEAT_TICKS = 10,
+	OP_NET_REFRESH_TICKS = 2 * 30,
 };
 
 #define OP_GRAVITY 4.1712594f      /* the units' gravity */
@@ -163,40 +183,14 @@ static boolean op_part_on(int part)
 }
 #define op_part(variable) op_part_on(OP_PART_##variable)
 
-/* whether more than one machine is in the game: a client of another's, or a host with a player of another
-machine (bots are not other machines). Nothing of the crates is sent between machines yet, so there they stay fixed - as with the switch off - until the host sends
-their places (corpse and item pushes stay: those objects the engine syncs already) */
+/* whether this machine follows a host's crates: a network game's client. It steps none; the host's messages place them
+(h3_objphys_network_host_tick) */
 static boolean op_networked(void)
 {
-	long player_index;
-	int machine = -1;
-	boolean many = network_game_distributed_client();
-
-	for (player_index = data_next_index(player_data, NONE); !many && player_index != NONE;
-		player_index = data_next_index(player_data, player_index))
-	{
-		struct player_datum *player = player_get(player_index);
-
-		/* (a bot - mpbots.c - is a machine of its own in name only: it runs on this one) */
-		if (mpbots_machine_is_bot((long)player->network_player_data.machine_index))
-			continue;
-		if (machine < 0)
-			machine = (int)player->network_player_data.machine_index;
-		else if ((int)player->network_player_data.machine_index != machine)
-			many = TRUE;
-	}
-	if (many)
-	{
-		static boolean logged;
-
-		if (!logged)
-			platform_log("h3 objphys: more than one machine in the game: the crates stay fixed (nothing of them is synced yet)");
-		logged = TRUE;
-	}
-	return many;
+	return network_game_distributed_client() || game_connection() == _game_connection_network_client;
 }
 
-/* the crates' parts on: a Halo 3 level, one machine */
+/* the crates' parts on: a Halo 3 level, on the machine that runs the game */
 static boolean op_crates_on(void)
 {
 	return op_on() && !op_networked();
@@ -337,11 +331,32 @@ static struct
 	long selected;
 	/* (counts for the logs) */
 	long woken, slept, steps;
+	/* (the network, the host's: every crate ever moved - its object, and the ticks since it came to rest, NONE awake) */
+	short moved_count;
+	struct { long object_index; long rest_ticks; } moved[OP_NET_MOVED_MOST];
+	long sent;
 } op = { .generation = ~0UL, .scenario_generation = ~0UL, .last_tick = -1, .count = 0, .trace = NONE, .selected = NONE };
 
 static void op_forget(void)
 {
 	op.count = 0;
+	op.moved_count = 0;
+}
+
+/* (the network) a crate moved or come to rest: noted for the host's messages */
+static void op_net_note(long object_index, boolean at_rest)
+{
+	short k;
+
+	for (k = 0; k < op.moved_count && op.moved[k].object_index != object_index; k++)
+		;
+	if (k == op.moved_count)
+	{
+		if (op.moved_count >= OP_NET_MOVED_MOST)
+			return;
+		op.moved[op.moved_count++].object_index = object_index;
+	}
+	op.moved[k].rest_ticks = at_rest ? 0 : NONE;
 }
 
 static short op_kind_of(long definition_index);
@@ -658,6 +673,7 @@ static struct op_body *op_wake(long object_index, short kind, char const *why)
 				other->object.angular_velocity.i = other->object.angular_velocity.j = other->object.angular_velocity.k = 0.0f;
 			}
 		}
+		op_net_note(op.bodies[best].object_index, TRUE);
 		for (k = best; k + 1 < op.count; k++)
 			op.bodies[k] = op.bodies[k + 1];
 		op.count--;
@@ -668,6 +684,7 @@ static struct op_body *op_wake(long object_index, short kind, char const *why)
 	body->kind = kind;
 	body->touched = TRUE;
 	op.woken++;
+	op_net_note(object_index, FALSE);
 	if (op_log() || op.trace == object_index || op.trace_all)
 		platform_log("h3 objphys %ld: %08lx %s woken (%s)", (long)game_time_get(), (unsigned long)object_index, op_kinds[kind].source, why);
 	return body;
@@ -1492,6 +1509,7 @@ static void op_body_sleep(struct op_body *body, struct object_datum *object)
 		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
 		object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
 	}
+	op_net_note(body->object_index, TRUE);
 	body->object_index = NONE;
 	op.slept++;
 }
@@ -1881,6 +1899,118 @@ static void op_tick(void)
 			op.bodies[kept++] = op.bodies[k];
 	}
 	op.count = kept;
+}
+
+/* (items.c) the marker a weapon on the ground rests on. In Halo 3 an item is a rigid body of its physics model and
+rests as that body lands (item_update, Aaron Summers' Halo 3 decomp, tu/objectslibxbox/items.cpp: only its damping near
+a floor is the item's own), a gun on its flat side; where it must be placed anew, item_update_position tries it as it
+is, upright, then with its left up, then its forward up. A STAND-IN for that body until the weapons' physics models are
+read (a level make change): this engine lays an item on its model's "ground point" marker, which many Halo 3 models keep upright (the battle
+rifle, the SMG, the plasma pistol stood on end) or lack. Where the marker would stand the weapon up, or there is none,
+the weapon is laid on its right side instead: a marker at the same point, its up the weapon's left, set out from the
+middle by half the weapon's width (inferred: 0.012 wu for a gun, 0.035 for the launchers and the detached turrets).
+Not the flag, the ball or the bomb, nor the energy sword, whose blades lie flat as modelled.
+HALO_H3_OBJPHYS_ITEMS=0: the model's marker as before. count: the model's markers found (0 or 1); returns the same */
+short h3_objphys_item_ground_point(long item_index, struct object_marker *marker, short count)
+{
+	struct object_datum *item;
+	real_matrix4x3 world, inverse, local;
+	real_vector3d forward = { 1.0f, 0.0f, 0.0f }, up = { 0.0f, 1.0f, 0.0f };
+	char const *name;
+	real half_width = 0.012f;
+
+	if (!op_on() || !op_part(ITEMS) || !(item = object_try_and_get(item_index)) || item->object.type != _object_type_weapon ||
+		op_objective(item->definition_index) || !(name = tag_get_name(item->definition_index)) || strstr(name, "energy_"))
+	{
+		return count;
+	}
+	matrix4x3_from_point_and_vectors(&world, &item->object.position, &item->object.forward, &item->object.up);
+	if (count > 0)
+	{
+		matrix4x3_inverse(&world, &inverse);
+		matrix4x3_multiply(&inverse, &marker->matrix, &local);
+		/* (a marker that lays the weapon down already - the spike rifle's, the Brute Shot's - is the model's own) */
+		if (fabsf(local.up.k) < 0.7f)
+			return count;
+	}
+	else
+	{
+		memset(&local, 0, sizeof(local));
+		local.scale = 1.0f;
+	}
+	if (strstr(name, "rocket_launcher") || strstr(name, "missile_pod") || strstr(name, "flak_cannon") || strstr(name, "spartan_laser") ||
+		strstr(name, "turret") || strstr(name, "plasma_cannon") || strstr(name, "flamethrower"))
+	{
+		half_width = 0.035f;
+	}
+	/* (said once a weapon kind) */
+	{
+		static long said[64];
+		static short said_count;
+		short k;
+
+		for (k = 0; k < said_count && said[k] != item->definition_index; k++)
+			;
+		if (k == said_count && said_count < (short)NUMBEROF(said))
+		{
+			said[said_count++] = item->definition_index;
+			platform_log("h3 objphys: %s rests on its side (%s)", name, count > 0 ? "its ground point marker stands it up" : "it has no ground point marker");
+		}
+	}
+	local.position.y -= half_width;
+	matrix4x3_from_point_and_vectors(&local, &local.position, &forward, &up);
+	matrix4x3_multiply(&world, &local, &marker->matrix);
+	if (count <= 0)
+	{
+		marker->node_index = 0;
+		marker->node_matrix = world;
+	}
+	return 1;
+}
+
+/* (network_distributed.c, the host's tick) the crates' places for the clients: see "The network" above */
+void h3_objphys_network_host_tick(void)
+{
+	long due[OP_NET_MOVED_MOST];
+	unsigned char at_rest[OP_NET_MOVED_MOST];
+	long tick = (long)game_time_get();
+	short k, kept = 0, count = 0;
+	boolean halve;
+
+	if (!op.moved_count || game_connection() != _game_connection_network_server || !op_on())
+		return;
+	halve = op.count > OP_NET_EVERY_TICK;
+	for (k = 0; k < op.moved_count; k++)
+	{
+		long object_index = op.moved[k].object_index;
+		long rest = op.moved[k].rest_ticks;
+		boolean send;
+
+		/* (a crate gone - deleted, a new round's - is forgotten) */
+		if (!object_try_and_get_and_verify_type(object_index, _object_mask_scenery))
+			continue;
+		if (rest == NONE)
+			send = !halve || ((tick + k) & 1) == 0;
+		else
+		{
+			send = (rest <= (OP_NET_REST_REPEATS - 1) * OP_NET_REST_REPEAT_TICKS && rest % OP_NET_REST_REPEAT_TICKS == 0) ||
+				(tick + k) % OP_NET_REFRESH_TICKS == 0;
+			if (rest < 0x7FFFFFF)
+				op.moved[k].rest_ticks = rest + 1;
+		}
+		if (send)
+		{
+			due[count] = object_index;
+			at_rest[count++] = rest != NONE;
+		}
+		op.moved[kept++] = op.moved[k];
+	}
+	op.moved_count = kept;
+	if (count)
+	{
+		ragdolls_props_network_send_scenery(due, at_rest, count);
+		op.sent += count;
+	}
 }
 
 /* (items.c, an item's move meeting something: velocity and position wu a tick) a Halo 3 weapon or equipment meeting
