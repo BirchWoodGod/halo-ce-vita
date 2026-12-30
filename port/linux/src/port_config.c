@@ -1470,7 +1470,8 @@ static const struct config_setting config_settings[] =
 	{ "input.button_style", _config_string, "\"auto\"", "HALO_BUTTON_STYLE", _environment_value, _platform_all,
 		"The controller buttons the prompts show: \"auto\" (the controller you\n"
 		"use), or one style for every controller: \"duke\" (the original Xbox's),\n"
-		"\"xbox\", \"playstation\" or \"switch\". The keyboard shows its keys.\n"
+		"\"xbox\", \"xbox_360\", \"xbox_slim\" (the original Xbox's Controller S),\n"
+		"\"playstation\" or \"switch\". The keyboard shows its keys.\n"
 		"The Xbox menus show their own." },
 	{ "input.button_look", _config_string, "\"gem\"", "HALO_BUTTON_LOOK", _environment_value, _platform_all,
 		"The look of the menus' and the Guide's buttons: \"gem\", \"flat\" or\n"
@@ -6364,7 +6365,8 @@ static const struct
 	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
-	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
+	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", "xbox_360", "xbox_slim", NULL },
+		"\"auto\"" },
 	{ "input.button_look", { "gem", "flat", "dark_gems", NULL }, "\"gem\"" },
 	{ "input.hud_buttons", { "classic", "hd", NULL }, "\"classic\"" },
 	{ "display.player_names", { "all", "allies", "allys", "enemies", "none", NULL }, "\"none\"" },
