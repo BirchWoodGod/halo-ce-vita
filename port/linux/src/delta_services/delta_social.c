@@ -262,13 +262,22 @@ copy says it is doing - "Custom game", "Matchmaking · Invite only") */
 static void friend_line(const struct social_friend *buddy, int title, char *text, int size)
 {
 	int activity = delta_presence_activity_of(buddy->activity), lobby = delta_presence_lobby_of(buddy->lobby);
-	char line[DELTA_SOCIAL_STATUS_SIZE];
+	char line[DELTA_SOCIAL_STATUS_SIZE], more[64];
 
 	social_friend_status_in(buddy, title, text, size);
 	if (!buddy->online || activity == DELTA_ACTIVITY_NONE || (buddy->title && titles_known(buddy->title) !=
 		titles_known(title)) || (buddy->playing && buddy->game.listed))
 		return;
-	snprintf(line, sizeof(line), "%s%s", delta_presence_activity_words(activity),
+	/* (with what more their copy said, its keys' words: "Campaign, Co-op,
+	Heroic", "Custom game, Slayer"; a key not known says nothing) */
+	{
+		const char *difficulty = delta_presence_difficulty_words(buddy->difficulty);
+		const char *game_type = delta_presence_game_type_words(buddy->game_type);
+
+		snprintf(more, sizeof(more), "%s%s%s%s%s", difficulty[0] && buddy->coop ? ", Co-op" : "",
+			difficulty[0] ? ", " : "", difficulty, game_type[0] ? ", " : "", game_type);
+	}
+	snprintf(line, sizeof(line), "%s%s%s", delta_presence_activity_words(activity), more,
 		lobby == DELTA_LOBBY_INVITE ? " \xC2\xB7 Invite only" : lobby == DELTA_LOBBY_FRIENDS ? " \xC2\xB7 Friends only" :
 		lobby == DELTA_LOBBY_CLOSED ? " \xC2\xB7 Closed" : "");
 	delta_services_copy(text, size, line);

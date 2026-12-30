@@ -208,6 +208,49 @@ int delta_presence_detail_fields(char *fields, int size, int title, const struct
 	return length;
 }
 
+static const char *const difficulty_keys[] = { "easy", "normal", "heroic", "legendary" };
+
+const char *delta_presence_difficulty_key(int difficulty)
+{
+	return difficulty >= 0 && difficulty < 4 ? difficulty_keys[difficulty] : "";
+}
+
+const char *delta_presence_difficulty_words(const char *key)
+{
+	static const char *const words[] = { "Easy", "Normal", "Heroic", "Legendary" };
+	int index;
+
+	for (index = 0; key && index < 4; index++)
+	{
+		if (!strcmp(key, difficulty_keys[index]))
+			return words[index];
+	}
+	return "";
+}
+
+const char *delta_presence_game_type_words(const char *key)
+{
+	static const struct
+	{
+		const char *key;
+		const char *words;
+	} types[] =
+	{
+		{ "slayer", "Slayer" }, { "team_slayer", "Team Slayer" }, { "ctf", "Capture the Flag" },
+		{ "oddball", "Oddball" }, { "king", "King of the Hill" }, { "race", "Race" }, { "bomb", "Bomb" },
+		{ "grifball", "Grifball" }, { "juggernaut", "Juggernaut" }, { "assault", "Assault" },
+		{ "territories", "Territories" }, { "vip", "VIP" }, { "infection", "Infection" },
+	};
+	int index;
+
+	for (index = 0; key && index < (int)(sizeof(types) / sizeof(types[0])); index++)
+	{
+		if (!strcmp(key, types[index].key))
+			return types[index].words;
+	}
+	return "";
+}
+
 int delta_presence_due(struct delta_presence_schedule *schedule, const char *fields, unsigned long now)
 {
 	int changed;
