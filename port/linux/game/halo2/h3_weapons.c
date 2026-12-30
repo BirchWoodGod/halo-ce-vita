@@ -1843,8 +1843,10 @@ static struct
 	char slot_name[24][48];
 	long slot_count, slot_unlisted;
 } h3w_dt;
-/* (a dedicated server's kept level brings it back - not the cache it was read from, the make's own key: h2_make_state.h) */
-H2_MAKE_STATE_FIELDS(h3w_dt, read, slot_unlisted);
+/* (a dedicated server's kept level brings it back - its map's name with it, so that the next make of another map reads
+its own table even where its cache is opened at the address of the last one's; not the cache it was read from:
+h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(h3w_dt, map, slot_unlisted);
 #define H3W_ARMOR_CLASS_COUNT 15
 static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT];
 
@@ -2808,9 +2810,12 @@ spike (claymore_grenade) and firebomb grenades too, the third and fourth
 types (h2w.grenades[2..3]: h3_weapons_extra_grenades below, h2_weapons.c's
 h2w_extra_grenades_write) */
 static boolean h3w_grenades_made;
+H2_MAKE_STATE(h3w_grenades_made);
 /* each made grenade's Halo 3 multipliers on the Spartan:
 [grenade][explosion, stuck][shield, body], -1 none (h3w_spartan_multipliers) */
 static float h3w_grenade_spartan[8][2][2];
+/* (a kept level brings them back: h2_make_state.h) */
+H2_MAKE_STATE(h3w_grenade_spartan);
 
 /* Halo 3's globals' grenades block (MCC's matg layout, the 360's
 translated: 0x41C, 0x34 each - maximum count 0, equipment 0x14, projectile
