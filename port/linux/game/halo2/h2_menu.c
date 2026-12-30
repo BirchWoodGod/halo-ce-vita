@@ -6249,12 +6249,16 @@ static void h2_menu_campaign_refresh(short screen)
 
 		if (!strcmp(id, "resume_solo_campaign"))
 			show = profile && h2_progress_saved_game(path, sizeof(path), &difficulty, NULL, 0);
+		/* (Halo 2's list, c_campaign_options_list's constructor in
+		kirklandsig/halo2-decompiled src/settings_and_options_screens.cpp: a
+		profile with no level recorded gets New Campaign and Cooperative, its
+		first run's menu; one with a level recorded gets Select Level in New
+		Campaign's place. That holds for both file sets: the MCC files' menu
+		left New Campaign out for a new profile) */
 		else if (!strcmp(id, "solo"))
-			show = !profile || (h2_menu_xbox() && h2_progress_unlocked() <= 1);
+			show = !profile || h2_progress_unlocked() <= 1;
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && (!(h2_menu_xbox() && h2_progress_unlocked() <= 1) || h2_menu_levels_open() > 1);   /* (New Campaign
-			by the levels won, not the levels listed - a new profile keeps it -, and with every level
-			listed Select Level beside it) */
+			show = profile && h2_progress_unlocked() > 1;   /* (a fresh profile shows New Campaign and Cooperative only, as the original) */
 		if (!show)
 			continue;
 		memcpy(shown->items[count], master->items[k], sizeof(shown->items[0]));
