@@ -44,6 +44,7 @@ PROGRAM = r"""
 #include "delta_services.h"
 #include "delta_config_files.h"
 #include "game_files.h"
+#include "game_files_readers.h"
 #include "titles.h"
 #include "monocypher-ed25519.h"
 #include "content_sha256.h"
@@ -646,6 +647,56 @@ int main(void)
 		sizeof(line), &serial) == DELTA_SERVICE_OK && delta_config_motd(TITLE_HALO1, heading, sizeof(heading), line,
 		sizeof(line), &serial) == DELTA_SERVICE_OFFLINE, "Halo 2's set is Halo 2's");
 	title = TITLE_HALO1;
+
+	/* ---------- the JSON kinds: each title's readers on the set in use */
+	{
+		static const char network[] = "{\"version\": 1, \"settings\": {\"events_positions\": 5},\n"
+			" \"playlists\": {\"team_slayer\": {\"base_search_time\": 120000}}}\n";
+		static const char playlists[] = "{\"version\": 1, \"playlists\": [{\"id\": \"team_slayer\", "
+			"\"name\": \"Slayer en equipo\"}]}\n";
+		static const char game_sets[] = "{\"version\": 1, \"game_sets\": [{\"id\": \"team_slayer\", "
+			"\"entries\": [{\"map\": \"lockout\", \"variant\": \"Team Slayer\"}]}]}\n";
+		static const char ban_texts[] = "{\"version\": 1, \"texts\": {\"3\": \"Quitting early.\"}}\n";
+		static const struct file kinds[] =
+		{
+			{ "network", "network.json", network, sizeof(network) - 1, 0 },
+			{ "playlists", "playlists.json", playlists, sizeof(playlists) - 1, 0 },
+			{ "game_sets", "game_sets.json", game_sets, sizeof(game_sets) - 1, 0 },
+			{ "ban_texts", "ban_texts.json", ban_texts, sizeof(ban_texts) - 1, 0 },
+		};
+		struct game_files_game_set set;
+		char name[48], description[64];
+		long long value = 0;
+
+		restart();
+		clear(cache);
+		CHECK(delta_config_setting(TITLE_HALO1, NULL, "events_positions", &value) == DELTA_SERVICE_OFFLINE &&
+			value == 2, "no set: the built-in setting");
+		CHECK(delta_config_setting(TITLE_HALO1, NULL, "base_search_time", &value) == DELTA_SERVICE_BAD,
+			"a setting another title's alone");
+		title = TITLE_HALO2;
+		publish_with("halo2", "en", 1, kinds, 4, secret_keys[0], GAME_FILES_CONTEXT);
+		CHECK(fetch() == DELTA_CONFIG_FETCH_TAKEN, "the JSON kinds: taken");
+		CHECK(delta_config_setting(TITLE_HALO2, NULL, "events_positions", &value) == DELTA_SERVICE_OK && value == 5,
+			"a title's setting");
+		CHECK(delta_config_setting(TITLE_HALO2, NULL, "base_search_time", &value) == DELTA_SERVICE_OK &&
+			value == 240000, "the original's value where the file has none");
+		CHECK(delta_config_setting(TITLE_HALO2, "team_slayer", "base_search_time", &value) == DELTA_SERVICE_OK &&
+			value == 120000, "a playlist's setting");
+		CHECK(delta_config_setting(TITLE_HALO1, NULL, "events_positions", &value) == DELTA_SERVICE_OFFLINE &&
+			value == 2, "Halo 2's file isn't Halo 1's");
+		CHECK(delta_config_playlist_text(TITLE_HALO2, "team_slayer", name, sizeof(name), description,
+			sizeof(description)) == DELTA_SERVICE_OK && !strcmp(name, "Slayer en equipo") && !description[0],
+			"a playlist's name");
+		CHECK(delta_config_playlist_text(TITLE_HALO2, "rumble", name, sizeof(name), NULL, 0) ==
+			DELTA_SERVICE_OFFLINE && !name[0], "a playlist the file doesn't name");
+		CHECK(delta_config_game_set(TITLE_HALO2, "team_slayer", &set) == DELTA_SERVICE_OK && set.count == 1 &&
+			!strcmp(set.entries[0].map, "lockout"), "a game set");
+		CHECK(delta_config_ban_text(TITLE_HALO2, 3, name, sizeof(name)) == DELTA_SERVICE_OK &&
+			!strcmp(name, "Quitting early."), "a ban text");
+		CHECK(delta_config_ban_text(TITLE_HALO2, 4, name, sizeof(name)) == DELTA_SERVICE_OFFLINE, "no such ban text");
+		title = TITLE_HALO1;
+	}
 
 	/* ---------- the timing: at once, then every half hour; a refresh sooner */
 	restart();
