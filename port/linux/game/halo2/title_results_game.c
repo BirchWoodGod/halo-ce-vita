@@ -1219,7 +1219,12 @@ static boolean results_room(void)
 {
 	static boolean said;
 
-	if (!results_made && !(results_made = calloc(1, sizeof(*results_made))))
+	/* ("(malloc)" and "(free)" the C library's, as finish's copy of the document: this unit's calloc is the Halo 2
+	modes' heap's (h2_heap.h, read by every unit), and a block of that heap given to the C library's free broke the C
+	heap at the record's first let go) */
+	if (!results_made && (results_made = (malloc)(sizeof(*results_made))) != NULL)
+		csmemset(results_made, 0, sizeof(*results_made));
+	if (!results_made)
 	{
 		if (!said)
 			platform_log("Title results: no room to record the game (%lu KB)", (unsigned long)(sizeof(*results_made) >> 10));

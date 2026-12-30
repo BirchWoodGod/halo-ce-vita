@@ -219,8 +219,8 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 #if defined(HALO_VITA)
 void platform_log(char const *format, ...);
 
-/* (the Vita: made on the make's first one, in the C heap, and let go at the next clear: 81 KB less of the program's
-static memory, held only while a level that has them is up) */
+/* (the Vita: made on the make's first one, in the Halo 2 modes' heap - this unit's calloc and free, h2_heap.h - and let
+go at the next clear: 81 KB less of the program's static memory, held only while a level that has them is up) */
 static struct h3_particle_accelerations_table
 #else
 static struct
