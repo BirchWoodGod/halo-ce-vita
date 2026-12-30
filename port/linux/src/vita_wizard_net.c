@@ -51,6 +51,7 @@ struct net_address
 struct net_server
 {
 	int control;
+	unsigned char ip[4];
 	int code;
 	char reply[NET_LINE];
 	int no_rename;
@@ -65,6 +66,13 @@ static int parse_address(const char *text, unsigned char ip[4])
 		return 0;
 	ip[0] = (unsigned char)a, ip[1] = (unsigned char)b, ip[2] = (unsigned char)c, ip[3] = (unsigned char)d;
 	return 1;
+}
+
+/* (only this computer or its own local network: 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16) */
+static int local_address(const unsigned char ip[4])
+{
+	return ip[0] == 127 || ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] == 192 && ip[1] == 168) ||
+		(ip[0] == 169 && ip[1] == 254);
 }
 
 static void fill_address(struct net_address *address, const unsigned char ip[4], int port)
@@ -203,7 +211,8 @@ static int server_passive(struct net_server *server)
 	if (server_command(server, "PASV", NULL) != 227 || !(open = strchr(server->reply, '(')) ||
 		sscanf(open, "(%u,%u,%u,%u,%u,%u)", &h[0], &h[1], &h[2], &h[3], &p[0], &p[1]) != 6)
 		return -1;
-	ip[0] = (unsigned char)h[0], ip[1] = (unsigned char)h[1], ip[2] = (unsigned char)h[2], ip[3] = (unsigned char)h[3];
+	/* (the data connection goes to the address the control one went to, whatever address the reply names) */
+	memcpy(ip, server->ip, 4);
 	return net_open(ip, (int)(p[0] * 256 + p[1]), NET_CONNECT_SECONDS);
 }
 
@@ -218,6 +227,12 @@ static int server_open(struct net_server *server, const char *address, int port,
 		snprintf(why, (size_t)why_size, "%s is not an address", address);
 		return 0;
 	}
+	if (!local_address(ip))
+	{
+		snprintf(why, (size_t)why_size, "%s is not on this computer's local network", address);
+		return 0;
+	}
+	memcpy(server->ip, ip, 4);
 	server->control = net_open(ip, port, seconds);
 	if (server->control < 0 || server_reply(server, seconds * 1000) != 220)
 	{
@@ -551,7 +566,8 @@ void vw_net_prefix(char *out, int size)
 	const unsigned char *ip = (const unsigned char *)&address;
 
 	out[0] = 0;
-	if (address && ip[0] != 127)
+	/* (the search asks a private network's addresses alone, never a public one's neighbors) */
+	if (address && ip[0] != 127 && local_address(ip))
 		snprintf(out, (size_t)size, "%u.%u.%u.", ip[0], ip[1], ip[2]);
 }
 

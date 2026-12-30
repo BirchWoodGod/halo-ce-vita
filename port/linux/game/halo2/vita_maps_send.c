@@ -57,7 +57,14 @@ struct send_ftp
 	int control;
 	char reply[SEND_LINE];
 	int code;
+	char host[64];
 };
+
+/* (only this computer or its own local network: 127/8, 10/8, 172.16/12, 192.168/16, 169.254/16) */
+static int send_local_address(unsigned a, unsigned b)
+{
+	return a == 127 || a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254);
+}
 
 /* seconds since this program first asked */
 static double send_now(void)
@@ -108,6 +115,11 @@ static int send_connect(char const *host, int port)
 		host = "127.0.0.1";
 	if (sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 || c > 255 || d > 255 || port <= 0 || port > 65535)
 		return -1;
+	if (!send_local_address(a, b))
+	{
+		printf("error: %s is not on this computer's local network: the Vita's address starts 192.168., 10. or 172.16-31.\n", host);
+		return -1;
+	}
 	memset(&address, 0, sizeof(address));
 	address.family = SEND_AF_INET;
 	address.port[0] = (unsigned char)(port >> 8);
@@ -184,7 +196,8 @@ static int send_passive(struct send_ftp *ftp)
 	if (send_command(ftp, "PASV", NULL) != 227 || !(open = strchr(ftp->reply, '(')) ||
 		sscanf(open, "(%u,%u,%u,%u,%u,%u)", &h[0], &h[1], &h[2], &h[3], &p[0], &p[1]) != 6)
 		return -1;
-	snprintf(host, sizeof(host), "%u.%u.%u.%u", h[0], h[1], h[2], h[3]);
+	/* (the data connection goes to the address the control one went to, whatever address the reply names) */
+	snprintf(host, sizeof(host), "%s", ftp->host);
 	return send_connect(host, (int)(p[0] * 256 + p[1]));
 }
 
@@ -435,6 +448,7 @@ int vita_maps_send_main(int argc, char const *const *argv)
 		return 2;
 	}
 	memset(&ftp, 0, sizeof(ftp));
+	snprintf(ftp.host, sizeof(ftp.host), "%s", strcmp(host, "localhost") ? host : "127.0.0.1");
 	ftp.control = send_connect(host, port);
 	if (ftp.control < 0 || send_reply(&ftp) != 220)
 	{
