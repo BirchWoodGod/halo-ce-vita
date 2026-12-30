@@ -2320,13 +2320,24 @@ static void cache_file_lend_free_tag_memory(
 		/* (one that would load over the tags, or outside the cache, is
 		refused as it loads: nothing is lent) */
 		if (bsp < start || bsp >= tag_cache + tag_cache_size)
-			return;
+		{
+			end = start;
+			break;
+		}
 		if (bsp < end)
 			end = bsp;
 	}
 	end = (byte *)((unsigned long)end & ~0x3FFFUL);
 	if (end - start >= 0x100000)
 		texture_cache_lend(start, (long)(end - start));
+	else
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("texture cache: none of the tag cache lent for %s: its tags take %ld KB, %ld KB free below "
+			"its structure BSPs", cache_file_globals.header.name, (long)(cache_file_globals.header.tag_data_size / 1024),
+			end > start ? (long)((end - start) / 1024) : 0L);
+	}
 }
 #endif
 
