@@ -140,6 +140,21 @@ The Android app has both modes, early.
    `.xiso`), whose maps it copies out without reading the whole image into
    memory. The app puts each set in its folder (`maps_halo2_mcc` and the
    rest, beside `assets_halo`).
+
+   Or, with MCC on your Steam account, get them straight from Steam on the
+   phone: **Import maps, SPV3, Lua** (or the Delta Guide's **IMPORT
+   MAPS**), then **Download from Steam (MCC)**. That opens the Guide's
+   **Workshop**, with **HALO 2 FROM YOUR MCC**, **HALO 3 FROM YOUR MCC**
+   and **HALO CE FROM YOUR MCC** at the top. Link Steam first if it asks.
+   The game then asks Steam whether your account owns each one and shows
+   how much it will download (**UP TO ... GB**) before you press **GET**.
+   **STOP** pauses a download and **RESUME** goes on from where it was; a
+   download that wouldn't leave 256 MB free says **NEEDS ... FREE**
+   instead. The files come only from Steam, for your own account, and go
+   in the same folders as an import, with only what the game reads
+   (`sounds_remastered.dat` and MCC's other unused files are left out).
+   **HALO CE FROM YOUR MCC** brings MCC's `bloodgulch.map`, which Halo 2
+   and Halo 3 can use in place of the Xbox one.
 3. Start the app again. **Play** lists **Halo 2 (MCC, Beta)**, **Halo 3
    (MCC, Beta)** and the others whose files are there.
 

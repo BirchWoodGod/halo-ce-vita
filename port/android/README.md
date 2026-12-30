@@ -149,7 +149,14 @@ from Steam, and a join on a Workshop map you don't have offers it (refer to
 [docs/mcc.md](../../docs/mcc.md)). Link Steam once with the sign-in window's
 **STEAM APP**, or by scanning its code with the Steam app on another device.
 The items go in `steam/steamapps/workshop/content/976730` of the data
-folder. The sign-in's token is sealed with a key in the Android Keystore
+folder. The import's **Download from Steam (MCC)** opens the same tab for
+the player's own Halo 2, Halo 3 and Halo CE files from MCC: Steam is asked
+first whether the account owns each (its depot key) and how much is to
+come, and the files go where the import puts them (`maps_halo2_mcc`,
+`h2_fonts`, `maps_halo3_mcc`; Halo CE's in MCC's install in
+`steam/steamapps/common`), only those the game reads
+(`steam_bridge_android_keeps`, `steam_bridge_pipe.c`), with 256 MB of the
+storage left free. The sign-in's token is sealed with a key in the Android Keystore
 and kept in the app's private storage (`SteamSecret.java`,
 `native64/android64_steam_secret.c`), never in the data folder.
 

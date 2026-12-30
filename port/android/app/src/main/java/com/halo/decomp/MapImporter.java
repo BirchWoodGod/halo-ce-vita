@@ -107,12 +107,37 @@ final class MapImporter {
      */
     static void choose(Activity activity, Runnable cancelled) {
         new AlertDialog.Builder(activity).setTitle("Import")
-            .setItems(new String[] { "Files", "A folder" }, (dialog, which) -> {
+            .setItems(new String[] { "Files", "A folder", "Download from Steam (MCC)" }, (dialog, which) -> {
+                if (which == 2) {
+                    downloadFromSteam(activity);
+                    if (!(activity instanceof HaloActivity) && cancelled != null)
+                        cancelled.run();
+                    return;
+                }
                 if (!(which == 0 ? chooseFiles(activity) : chooseFolder(activity)) && cancelled != null)
                     cancelled.run();
             })
             .setOnCancelListener(dialog -> { if (cancelled != null) cancelled.run(); })
             .show();
+    }
+
+    /**
+     * "Download from Steam (MCC)": the player's own Halo 2, Halo 3 and Halo
+     * CE files from MCC, straight from Steam for their account, in the Delta
+     * Guide's WORKSHOP (the game's own Steam download: it asks Steam whether
+     * the account owns each game, and shows the size, before GET). In the
+     * game it opens there; from the launcher icon's shortcut the game starts
+     * and opens there.
+     */
+    private static void downloadFromSteam(Activity activity) {
+        if (activity instanceof HaloActivity) {
+            ((HaloActivity) activity).openSteamDownloads();
+            return;
+        }
+        Intent intent = new Intent(activity, HaloActivity.class);
+        intent.putExtra(HaloActivity.EXTRA_STEAM_DOWNLOADS, true);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        activity.startActivity(intent);
     }
 
     private static boolean chooseFolder(Activity activity) {
