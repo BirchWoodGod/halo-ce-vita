@@ -1,0 +1,15 @@
+# tools/vita_sync_lost_lines.py --ignore: files whose missing Vita lines were reviewed in the sync with Chupathingy main
+# 5306f35d5 (base 009e414a0, Vita engine cd27c8de0) and are explained. Review again whenever the tool is run on a new main.
+port/linux/game/halo2/h3_menu_basic.c   # the console picker ported onto main's new front end: its rows list, row_draw's enabled, its notes (wrapped_width_draw, note_stays)
+port/linux/game/halo2/h3_level.c        # the setup page's make (PR #4560) and main's #4383: sorts, the 0x730 cap, the pixel pack's fields, the draw-last flag set through a variable
+port/linux/game/halo2/h3_level.h        # the make version: 33 with the setup page
+port/linux/game/halo2/h3_appearance.c   # the profile read once: there, its variables renamed in the merge (read_at, kept_now)
+port/linux/game/halo2/h3_cache.c        # the page requests' order: the comparator there, its comment not
+port/linux/game/halo2/h3_font.c         # the atlas bounds check reworded by main (no overflow); the handheld's buttons there with main's "from" font
+port/linux/game/halo2/h3_sandbox.c      # the bind layouts given main's new fields (the setup page's fix)
+port/linux/game/halo2/h3_spartan.c      # comment lines; request_first/request_count there
+port/linux/game/halo3/h3_sound_pack.c   # the threads setting parsed once (the setup page's cleanup commit)
+port/linux/host/server_commands.c       # main's unguarded steam_update: one getenv at the first frame on the Vita, nothing watched after
+port/linux/include/halo_port_capacity.h # a comment's wording; the Vita's 32767 surfaces there
+port/linux/src/launcher.c               # the page's own include list (PR #4560)
+port/linux/src/ui_overlay.h             # main's new medals_serial argument
