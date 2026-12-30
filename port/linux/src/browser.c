@@ -1616,6 +1616,40 @@ int browser_identity_revoked(const unsigned char *device_id)
 #define identity_wipe_key(data, size) memset((data), 0, (size_t)(size))
 #endif
 
+/* a GET of url with this device's token (Authorization: Delta), for what
+the network gives only to some devices (the game files' test channel): its
+HTTP status, its body in response and its length in *length. No token to
+send (none yet, no identity, not over HTTPS): 401, as the site would answer
+a device it doesn't grant. The browser thread's */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size)
+{
+	int status = 401;
+
+	if (length)
+		*length = 0;
+	if (response && size > 0)
+		response[0] = 0;
+	if (!url || !safe_for_key(url))
+		return status;
+#ifdef HALO_DELTA_IDENTITY
+	{
+		char token[IDENTITY_TOKEN_SIZE], headers[IDENTITY_TOKEN_SIZE + 64];
+
+		update_token();
+		if (identity_token(&identity, identity_clock(), token, sizeof(token)))
+		{
+			snprintf(headers, sizeof(headers), "Authorization: Delta %s\r\n", token);
+			status = posix_browser_send(url, NULL, 0, NULL, headers, response, size, error, error_size);
+			identity_wipe(token, sizeof(token));
+			identity_wipe(headers, sizeof(headers));
+			if (length)
+				*length = status && response ? (int)strlen(response) : 0;
+		}
+	}
+#endif
+	return status;
+}
+
 /* a request that takes the player key (members: the body's other JSON
 members, or ""): with this device's token (Authorization: Delta) when it
 has one. A token the site lost is asked for again and the request sent
@@ -3094,6 +3128,7 @@ key, architecture, build, capabilities and its game's machines by platform
 (counts only). A list from before them ignores them */
 /* (host_rules.c's: whether this host takes no new machines now) */
 int host_rules_joins_locked_now(void);
+int host_rules_delta_only_now(void);
 
 static void host_fields(char *form, int size, const struct hosted_game *game)
 {
@@ -3120,6 +3155,11 @@ static void host_fields(char *form, int size, const struct hosted_game *game)
 	/* (joins locked: sv_lock, a moderator's LOCK; the list shows it) */
 	if (host_rules_joins_locked_now())
 		form_add(form, size, "locked", "1");
+	/* (Delta machines only: a dedicated server's delta_only, which drops
+	Legacy machines; the list labels the game. Never when hosted with the
+	legacy protocol alone, where delta_only lets everyone in) */
+	if (host_rules_delta_only_now() && game->has_delta && game->delta.delta)
+		form_add(form, size, "delta_only", "1");
 	if (!game->has_delta || !game->delta.delta)
 		return;
 	text[0] = 0;

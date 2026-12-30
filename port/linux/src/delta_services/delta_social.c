@@ -53,6 +53,18 @@ static struct
 } sent[SENT_KEPT];
 static unsigned long act_count;
 
+/* Appear Offline as just chosen (-1 none), and the states read since */
+enum
+{
+	APPEAR_OFFLINE_STATES = 3,
+};
+static struct
+{
+	int chosen;
+	int serial;
+	int states;
+} appear = { -1, -1, 0 };
+
 /* the state brought up to date: DELTA_SERVICE_OK, _WAITING or _OFFLINE.
 A read says the state is still wanted and nothing about where the player
 is: a friends screen says that itself, once (delta_social_screen) */
@@ -575,6 +587,45 @@ int delta_social_messages(int title)
 	if (state != DELTA_SERVICE_OK)
 		return state;
 	return kept.state.messages_unread > 0 ? kept.state.messages_unread : 0;
+}
+
+int delta_social_appear_offline(void)
+{
+	int state = read_state();
+
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	if (appear.chosen >= 0)
+	{
+		/* (each new state read counts; the choice gives way when the state
+		says it, or after a few that don't: the site said no) */
+		if (kept.serial != appear.serial)
+		{
+			appear.serial = kept.serial;
+			appear.states++;
+		}
+		if ((kept.state.appear_offline != 0) == appear.chosen || appear.states > APPEAR_OFFLINE_STATES)
+			appear.chosen = -1;
+		else
+			return appear.chosen;
+	}
+	return kept.state.appear_offline != 0;
+}
+
+int delta_social_set_appear_offline(int on)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+
+	if (!backend->profile_linked || !backend->profile_linked(handle, (int)sizeof(handle)) || !backend->privacy_set ||
+		!backend->privacy_set("appear_offline", on != 0))
+	{
+		return DELTA_SERVICE_OFFLINE;
+	}
+	appear.chosen = on != 0;
+	appear.serial = kept.serial;
+	appear.states = 0;
+	return DELTA_SERVICE_WAITING;
 }
 
 const struct social_state *delta_social_state(int *answer)
