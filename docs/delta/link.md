@@ -207,8 +207,9 @@ and signatures in lowercase hex):
 - **Nameplates.** A certificate answer for a device that has `play` and a
   handle may also carry `"nameplates"`: the hex of up to 4 CPLT grants
   (below), one per title, for the account the certificate names.
-- **Grants.** It may also carry `"grants"`: the hex of up to 4 CGRT
-  account grants (below), one after another, for the same account.
+- **Grants.** It may also carry `"grants"`: the hex of up to 8 CGRT
+  account grants (below), one after another (one per title, 0-7), for the
+  same account.
 
 - **Refusals:** 400 a malformed request; 401 `{"error": "nonce"}` (get a
   new nonce) or `{"error": "signature"}`; 403 with `"revoked": true`,
