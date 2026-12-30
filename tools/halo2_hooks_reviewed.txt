@@ -176,6 +176,7 @@ source/game/game_engine.c 337a040b6d0163a6
 source/game/game_engine.c 33a93d40f5777c92
 source/game/game_engine.c 33ec04f5e2921d88
 source/game/game_engine.c 35049efb2b6ed864
+source/game/game_engine.c 3891c6c6672e76e8
 source/game/game_engine.c 43d98a8e676e5559
 source/game/game_engine.c 4549dd64139fffc3
 source/game/game_engine.c 4ac2b1a43798fa64
@@ -207,6 +208,7 @@ source/game/game_engine.c ec95fb8d391bf532
 source/game/game_engine.c efc9cf50b52c2409
 source/game/game_engine.c f12c0358416fe07b
 source/game/game_engine.c f1dee2d9e1acbff7
+source/game/game_engine.c f22c29d688115e3e
 source/game/game_engine.c f399d6786c9f1c80
 source/game/game_engine.c f9eff2f316d64674
 source/game/game_engine.c fd1397f81b5ea1eb
@@ -379,6 +381,7 @@ source/interface/first_person_weapons.c ef52a38d5fb4dbb3
 source/interface/first_person_weapons.c f1dee2d9e1acbff7
 source/interface/first_person_weapons.c f85a1176161a381a
 source/interface/first_person_weapons.c ff352bad28dcdd23
+source/interface/hud.c 09463ad6a5184cda
 source/interface/hud.c 1b3099692600d36b
 source/interface/hud.c 39418a1f9a7e9ab2
 source/interface/hud.c 464a61e393422477
@@ -386,6 +389,7 @@ source/interface/hud.c 471cec501f93e3be
 source/interface/hud.c 570faa51eb0898f2
 source/interface/hud.c 82c9f8d0b174d968
 source/interface/hud.c 833ceb5f7f451850
+source/interface/hud.c 88a820c88270c008
 source/interface/hud.c 9151c972717b1a0b
 source/interface/hud.c 99ef310ccf6077c8
 source/interface/hud.c a1f13ac2f82a3f8b
@@ -395,6 +399,7 @@ source/interface/hud.c e26b52735ec93703
 source/interface/hud.c f1c1440cdc90db3e
 source/interface/hud.c f3116eaffc7851c1
 source/interface/hud.c f760801285066166
+source/interface/hud.c f98429c13aff1b8c
 source/interface/hud_messaging.c 328f8dc468a43b23
 source/interface/hud_messaging.c 42442a1559cb7c84
 source/interface/hud_messaging.c 480c0cda9e64a8fe

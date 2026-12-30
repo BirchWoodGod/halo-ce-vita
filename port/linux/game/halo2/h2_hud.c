@@ -2638,6 +2638,11 @@ void h2_hud_aimed_name_tick(long viewer_player_index, long target_player_index)
 	}
 	else
 		h2_name_fade[slot].opacity = MIN(h2_name_fade[slot].opacity + fast, H2_NAME_FADE_FULL);
+	if (getenv("HALO_H2_NAME_FADE_LOG"))
+		platform_log("h2 name fade: tick %ld aimed %ld shown %ld opacity %ld/256 (drawn %.3f)", (long)game_time_get(),
+			target_player_index == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(target_player_index),
+			h2_name_fade[slot].target == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_name_fade[slot].target),
+			h2_name_fade[slot].opacity, powf((real)h2_name_fade[slot].opacity * (1.0f / H2_NAME_FADE_FULL), 1.9f));
 }
 
 /* (game_engine.c, each frame) TRUE on a Halo 2 level: its aimed name drawn
