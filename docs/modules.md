@@ -51,7 +51,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 
 ## Moving a file
 
-Files move into their module's folder, `port/common/<module>/`: `game/` for the `port-game` units, `host/` for the platform layer's (`platform`), and later `include/` for the headers. The content and input modules and the Forge, Shadowrun and Stubbs modes are there already (`port/common/content`, `port/common/input`, `port/common/modes/forge`, `port/common/modes/shadowrun`, `port/common/modes/stubbs`); a mode's folder is `port/common/modes/<mode>/`. Until the headers move, a moved unit names its own header by a path from its new folder (`../../../linux/game/mods.h`), so it reads the same file as before.
+Files move into their module's folder, `port/common/<module>/`: `game/` for the `port-game` units, `host/` for the platform layer's (`platform`), and later `include/` for the headers. Content, input, MCC, the menus, the server's hosting code and the native tag layer are there already (`port/common/content`, `port/common/input`, `port/common/mcc`, `port/common/ui`, `port/common/server`, `port/common/native`), and so are the Forge, multiplayer bots, OpenSauce, ragdolls, Shadowrun, SPV3 and Stubbs modes (`port/common/modes/forge`, `mpbots`, `opensauce`, `ragdolls`, `shadowrun`, `spv3`, `stubbs`); a mode's folder is `port/common/modes/<mode>/`. Until the headers move, a moved unit names its own header by a path from its new folder (`../../../linux/game/mods.h`), so it reads the same file as before.
 
 1. `git mv` the file.
 2. Change its path in `tools/modules.txt`. Keep its set and tags: they are how it compiles.

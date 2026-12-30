@@ -22,6 +22,7 @@ its apex 1.086 wu up; this engine's the same tick for tick.)
 #include "physics/collision_features.h"
 #include "physics/collisions.h"
 #include "h2_player_physics.h"
+#include "game/game_engine.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -128,4 +129,24 @@ boolean h2_player_physics_ground_hold(
 	}
 	collisions[collision_count] = found[best];
 	return TRUE;
+}
+
+/* (bipeds.c biped_falling_damage, a landing or a fall) Halo 2's falls. Halo 2
+has no graded landing damage at all: its only falling rule is the fatal fall,
+a walking biped falling faster than the globals' fatal speed is killed, and
+multiplayer skips even that (kill volumes still kill).
+Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:3750
+biped_check_fatal_descent @0xe3700 ("if (g_current_game->game_mode ==
+_game_mode_multiplayer) return;"), the same function unchanged in TU1 @0xe36e0,
+TU2 @0xe39c0, TU3 @0xe4d30; the falling damage globals hold no landing-damage
+use anywhere in the game code. This engine gave a hard landing Halo CE's
+graded damage on a Halo 2 level, in multiplayer too.
+H2_FALLS_ENGINE: not a Halo 2 level (Halo CE's own rule); H2_FALLS_FATAL_ONLY:
+the fatal fall only (a campaign); H2_FALLS_NONE: nothing (multiplayer) */
+long h2_player_physics_fall_rule(
+	void)
+{
+	if (!h2_player_physics_is_level)
+		return H2_FALLS_ENGINE;
+	return game_engine_running() ? H2_FALLS_NONE : H2_FALLS_FATAL_ONLY;
 }

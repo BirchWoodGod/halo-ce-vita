@@ -446,7 +446,7 @@ static void mpbots_routes_find_machines(void)
 				continue;
 			}
 		}
-		mpbots_routes.machine_centers[mpbots_routes.machine_count] = object->object.bounding_sphere_center;
+		HALO2(if (__extension__ ({ extern boolean h2_bots_machine_open(long object_index); h2_bots_machine_open(iterator.index); /* port: a Halo 2 level's machine as the searches take it - Beaver Creek's two-way teleporters, two units behind the flag stands, left the floor under each flag out (h2_bots.c) */ })) continue;) mpbots_routes.machine_centers[mpbots_routes.machine_count] = object->object.bounding_sphere_center;
 		mpbots_routes.machine_radii[mpbots_routes.machine_count] = object->object.bounding_sphere_radius;
 		mpbots_routes.machine_count++;
 	}

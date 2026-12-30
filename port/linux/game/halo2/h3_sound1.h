@@ -48,6 +48,68 @@ boolean h3_sound1_ce_impulse(
 	struct sound_source const *source,
 	long source_identifier);
 
+/* (hud_unit.c, HALO2 hook) the states of the player's shield the unit HUD
+latches its sounds to (1 recharging, 2 hit, 4 low, 8 empty): the sounds
+Halo 3's HUD globals give the unit's biped's HUD for them play; FALSE when
+the files tell none (the engine's own HUD sounds play then) */
+boolean h3_sound1_hud_sounds(
+	long unit_index,
+	unsigned long states);
+
+/* (bipeds.c, items.c, projectiles.c, HALO2 hooks) Halo 3's own sounds of a
+biped's step (this engine's footstep events 0-5), a weapon landing and a
+round hitting, from the objects' material effects and the surface's global
+material, as the original picks them; the engine's own stand-ins for these
+are kept silent by h3_sound1_ce_impulse */
+struct collision_result;
+union real_point3d;
+void h3_sound1_footstep(
+	long biped_index,
+	short event_index,
+	union real_point3d const *point);
+void h3_sound1_item_landed(
+	long item_index,
+	struct collision_result const *collision,
+	float scale);
+void h3_sound1_melee_hit(
+	long unit_index,
+	short material_type);
+void h3_sound1_projectile_hit(
+	long projectile_index,
+	struct collision_result const *collision,
+	short response);
+
+/* (vehicles.c, HALO2 hook; h2_vehicle_physics.c) a vehicle's hull hitting
+something (its speed change in an update, world units an update), and one
+of its points touching this update - a wheel's speed over the ground and
+sideways slip past its threshold, or the body's speed and the hull point's
+speed along the surface (world units a second) -: Halo 3's collision,
+rolling and grinding sounds from the
+vehicle's material effects; (particles.c, HALO2 hook) a particle hitting
+the structure: its Halo 3 particle's collision attachments, the first time */
+union real_vector3d;
+void h3_sound1_vehicle_crash(
+	long vehicle_index,
+	union real_point3d const *point,
+	union real_vector3d const *normal,
+	float speed);
+void h3_sound1_vehicle_contact(
+	long vehicle_index,
+	union real_point3d const *point,
+	long object_index,
+	short material_index,
+	short material_type,
+	float speed,
+	float slip,
+	boolean wheel);
+void h3_sound1_particle_collision(
+	long definition_index,
+	long particle_index,
+	union real_point3d const *point,
+	union real_vector3d const *normal,
+	union real_vector3d const *velocity,
+	short material_type);
+
 /* (weapons.c, HALO2 hook) a weapon's round: kind 0 fired, 1 misfired, 2 empty */
 void h3_sound1_weapon_round(
 	long weapon_index,

@@ -41,6 +41,20 @@ static char const *const h2_medal_fallbacks[H2_MEDAL_COUNT] =
 	"Flag taken", "Flag carrier kill", "Flag returned", "Bomb planted", "Bomb carrier kill", "Bomb defused",
 };
 
+/* our extra medals (h2_medals_protocol.h): report keys and plain words */
+static char const *const h2_extra_medal_keys[H2_EXTRA_MEDAL_COUNT] = { "killjoy", "kill_from_the_grave" };
+static char const *const h2_extra_medal_fallbacks[H2_EXTRA_MEDAL_COUNT] = { "Spree ended", "From the grave" };
+
+char const *h2_extra_medal_key(int extra)
+{
+	return extra >= 0 && extra < H2_EXTRA_MEDAL_COUNT ? h2_extra_medal_keys[extra] : "";
+}
+
+char const *h2_extra_medal_words(int extra)
+{
+	return extra >= 0 && extra < H2_EXTRA_MEDAL_COUNT ? h2_extra_medal_fallbacks[extra] : "";
+}
+
 char const *h2_medal_string_id(int medal)
 {
 	return medal >= 0 && medal < H2_MEDAL_COUNT ? h2_medal_string_ids[medal] : "";
@@ -62,6 +76,7 @@ void h2_medals_net_encode(struct h2_medals_net_entry *entry, int player, struct 
 	memcpy(entry->kills_of, record->kills_of, sizeof(entry->kills_of));
 	memcpy(entry->type_counts, record->type_counts, sizeof(entry->type_counts));
 	entry->head_shots = record->head_shots;
+	memcpy(entry->extras, record->extras, sizeof(entry->extras));
 }
 
 int h2_medals_net_decode(struct h2_medals_net_entry const *entry, int *player, struct h2_medal_record *record)
@@ -76,6 +91,7 @@ int h2_medals_net_decode(struct h2_medals_net_entry const *entry, int *player, s
 	memcpy(record->kills_of, entry->kills_of, sizeof(record->kills_of));
 	memcpy(record->type_counts, entry->type_counts, sizeof(record->type_counts));
 	record->head_shots = entry->head_shots;
+	memcpy(record->extras, entry->extras, sizeof(entry->extras));
 	return 1;
 }
 

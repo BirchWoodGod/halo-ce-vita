@@ -34,6 +34,7 @@ typedef int boolean;
 #ifndef H3_MATCH_TEST
 #include "../../src/delta_services/delta_services.h"
 #include "../../src/delta_services/delta_party.h"
+#include "h3_account.h"
 #endif
 
 #include <stdio.h>
@@ -113,6 +114,7 @@ int h3_match_playlist(short index, char *name, int name_size, char *line, int li
 }
 int h3_match_choose(short index) { (void)index; return 0; }
 int h3_match_start(void) { return 0; }
+boolean h3_match_matchmade(void) { return FALSE; }
 int h3_match_cancel(void) { return 0; }
 int h3_match_help(void) { return 0; }
 int h3_match_server_list(void) { return 0; }
@@ -240,6 +242,18 @@ int h3_match_choose(short index)
 	return 1;
 }
 
+/* (a local player's sign-in record keeps them out of matchmaking - h3_account.c -: the line why; FALSE when none) */
+static boolean banned(char *why, int size)
+{
+#ifndef H3_MATCH_TEST
+	return h3_account_matchmaking_refused(why, size);
+#else
+	(void)why;
+	(void)size;
+	return FALSE;
+#endif
+}
+
 void h3_match_view(struct h3_match_view *view)
 {
 	char playlist[40], map[48], game_type[48];
@@ -298,8 +312,8 @@ void h3_match_view(struct h3_match_view *view)
 			snprintf(view->status, sizeof(view->status), "Searching... %s. %d searching.", view->time, view->searching);
 		break;
 	case _h3_match_found:
-		snprintf(view->status, sizeof(view->status), "Game found: %s on %s. %s", view->game_type, view->map,
-			view->joined ? "Joined." : "Joining...");
+		snprintf(view->status, sizeof(view->status), "Game found: %s on %s%s. %s", view->game_type, view->map,
+			guide_match_battle_rifles() ? ", BR starts" : "", view->joined ? "Joined." : "Joining...");
 		break;
 	default:
 		snprintf(view->status, sizeof(view->status), "%s", view->no_game ? "No game found. Try again." :
@@ -309,6 +323,14 @@ void h3_match_view(struct h3_match_view *view)
 	/* (an action out, or the site's refusal, for a few seconds) */
 	if (message && message[0] && view->state != _h3_match_offline)
 		snprintf(view->status, sizeof(view->status), "%s", message);
+	/* (ready, with a player banned from matchmaking: why START MATCHMAKING won't search) */
+	else if (view->state == _h3_match_ready)
+	{
+		char why[H3_MATCH_LINE];
+
+		if (banned(why, (int)sizeof(why)))
+			snprintf(view->status, sizeof(view->status), "%s", why);
+	}
 	if (h3_match.said != view->state)
 	{
 		static char const *const words[NUMBER_OF_H3_MATCH_STATES] =
@@ -324,11 +346,17 @@ void h3_match_view(struct h3_match_view *view)
 int h3_match_start(void)
 {
 	short state = state_now(), index;
-	char name[48], value[48], id[40];
+	char name[48], value[48], id[40], why[H3_MATCH_LINE];
 
 	if (state != _h3_match_ready)
 	{
 		platform_log("h3 match: START MATCHMAKING: can't search now (%d)", (int)state);
+		return 0;
+	}
+	/* (Halo 3's own check, before the search: a player banned from matchmaking) */
+	if (banned(why, (int)sizeof(why)))
+	{
+		platform_log("h3 match: START MATCHMAKING: %s", why);
 		return 0;
 	}
 	index = chosen_index();
@@ -348,6 +376,14 @@ int h3_match_start(void)
 	h3_match.asked = TRUE;
 	platform_log("h3 match: searching %s", id);
 	return 1;
+}
+
+boolean h3_match_matchmade(void)
+{
+	char map[48], game_type[48];
+	boolean joined = FALSE;
+
+	return guide_match_found(map, sizeof(map), game_type, sizeof(game_type), &joined) && joined;
 }
 
 int h3_match_cancel(void)
