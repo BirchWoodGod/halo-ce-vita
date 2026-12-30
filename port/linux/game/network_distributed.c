@@ -86,6 +86,7 @@ void ce_replay_check_tick(void);
 #include "network_distributed.h"
 #include "mcc_network_messages.h"
 #include "net_monitor.h"
+#include "latency_meter.h"
 #include "network_rules.h"
 #include "../include/delta.h" /* (the platform numbers, _delta_platform_xbox) */
 #include "content_sha256.h"
@@ -6814,6 +6815,11 @@ static void distributed_handle_message(
 	{
 		net_monitor_message_in(header.type, size, header.game_time, distributed_handling_batch,
 			!distributed_handling_batch && network_connection_last_read_was_unreliable());
+#ifndef HALO_XBOX_CONSOLE
+		/* (the network info's loss, display.net_info: counted only) */
+		if (!distributed_handling_batch && network_connection_last_read_was_unreliable())
+			latency_meter_host_tick(header.game_time);
+#endif
 	}
 	/* a tick's messages in one: each as if it came alone */
 	if (header.type == _distributed_message_batch)
