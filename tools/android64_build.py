@@ -217,6 +217,9 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
                 # the library's own definitions first, as an executable's are
                 # (the game's names that bionic or SDL3 also define)
                 "-Wl,-Bsymbolic",
+                # a build ID, which a crash report names its symbols by
+                # (posix_crash.c; the NDK's linker writes none unasked)
+                "-Wl,--build-id=sha1",
                 # 16 KB pages (Android 15 and later)
                 "-Wl,-z,max-page-size=16384",
                 "-Wl,--no-undefined",

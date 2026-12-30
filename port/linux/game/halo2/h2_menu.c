@@ -1,8 +1,13 @@
-/* Not yet confirmed against the original game: the rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The medal page's rule here is checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus
+and contributors) and matches it: menus_and_screens/postgame_statistics.cpp:1364
+(up to k_shown_medal_limit 8 names, from the highest medal kind down) and
+:735-743 postgame_statistics_build_rows (the chains' and the sprees' highest alone). Retail's report has
+six tabs (k_postgame_tab_count, postgame_statistics.cpp:162), an accuracy
+tab among them. The other rules listed here are not yet checked against it;
+each is kept as it is until it is, or until it is observed - the real game
+(MCC, or the H2EK's tag test run as a program) against this port on the
+retail maps.
   - the postgame report's screen: a tab bar over the pages (team stats
         first in a team game; player, kill, pvp - against the focused row's
         player -, medal stats), each page's columns as listed below, a

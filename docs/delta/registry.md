@@ -380,6 +380,13 @@ Byte 0 of each entry (`h3_equipment.c`):
 | 3 | A deployed piece of equipment |
 | 4 | A device group a multiplayer level's switches set |
 | 5 | A spike's or firebomb's detonation; with flags bit 1, one of its things' ends (`h3_grenades.c`) |
+| 6 | A campaign level's text state: titles, the objective line (`h3_campaign_text.c`) |
+| 7 | A campaign level's navigation point (`h3_campaign_text.c`) |
+| 8 | A sound call the level's scripts play (`h3_campaign.c`) |
+| 9 | A campaign level's machines' positions (`h3_campaign_devices.inc`) |
+| 10 | A campaign level's named objects' states (`h3_campaign_devices.inc`) |
+| 11 | A looping sound the level's scripts keep playing (`h3_campaign.c`) |
+| 12 | An item out of the map (`h3_campaign.c`) |
 
 ### Nameplate message (kind 58, on the connection streams) directions
 
