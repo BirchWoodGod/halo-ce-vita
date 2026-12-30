@@ -467,8 +467,11 @@ items but never downloads them; Linux without MCC from Steam), with the
 client still tried for the list and the subscriptions */
 static int bridge_backend(void)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	return STEAM_BRIDGE_BACKEND_NONE;
+#elif defined(HALO_PORT_ANDROID_STEAM)
+	/* (the phone: the game's own Steam download, nothing else) */
+	return steam_bridge_backend();
 #else
 	int backend = steam_bridge_backend();
 
@@ -877,6 +880,11 @@ int workshop_browser_title(int title, char *value, int value_size)
 		value[0] = 0;
 	if (!known || !known->shown || !known->depot_count)
 		return WORKSHOP_TITLE_OFF;
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the phone: Workshop items only, for now; a game's own files come
+	in through the app's import) */
+	return WORKSHOP_TITLE_OFF;
+#endif
 #ifdef HALO_HALO2
 	/* (a row only for a game the build plays: none for Halo: Reach, and
 	Halo 3: ODST's only while its hidden pick is the mode) */
@@ -1749,7 +1757,7 @@ static int local_preview(const char *id, char *path, int size)
 
 const unsigned char *workshop_browser_preview(int index, int *width, int *height, int *serial)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	(void)index; (void)width; (void)height; (void)serial;
 	return NULL;
 #else
@@ -1820,7 +1828,7 @@ for, then the picture, kept in the cache): one at a time, a failed id again only
 pixels as workshop_browser_preview's; NULL until there is one */
 const unsigned char *workshop_browser_picture_of(const char *id, int *width, int *height, int *serial)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	(void)id; (void)width; (void)height; (void)serial;
 	return NULL;
 #else
@@ -2501,10 +2509,11 @@ void workshop_browser_folder_follow(void)
 
 int workshop_browser_offered(void)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	return 0;
 #else
-	/* (every desktop: the list works before setup, whose rows say what's needed) */
+	/* (every desktop, and the Android app: the list works before setup,
+	whose rows say what's needed) */
 	return 1;
 #endif
 }
@@ -2518,7 +2527,7 @@ int workshop_browser_bridge_status(void)
 
 void workshop_browser_own_library(void)
 {
-#if !defined(HALO_ANDROID)
+#if !defined(HALO_ANDROID) || defined(HALO_PORT_ANDROID_STEAM)
 	own_library();
 #endif
 }
