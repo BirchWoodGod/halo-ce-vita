@@ -30,7 +30,7 @@ import vita_update_sign  # noqa: E402
 REPOSITORY = "someone/warthog-test"
 APP = "WRTD00001"
 SOURCES = [VITA / "tests" / "update_test.c", VITA / "update" / "vita_update_core.c", VITA / "update" / "vita_update_http.c",
-           GAME / "port/linux/src/update_signature.c", GAME / "port/linux/game/content_sha256.c",
+           GAME / "port/linux/src/update_signature.c", GAME / "port/common/content/game/content_sha256.c",
            GAME / "port/third_party/monocypher/monocypher.c", GAME / "port/third_party/monocypher/monocypher-ed25519.c"]
 INCLUDES = [VITA / "update", VITA / "include", GAME / "port/linux/src", GAME / "port/linux/game",
             GAME / "port/third_party/monocypher"]

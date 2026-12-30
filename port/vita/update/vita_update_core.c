@@ -5,7 +5,7 @@ The Vita app's self-updater without the Vita (vita_update_core.h): the feed,
 the signed list, the slots and the journal. The signature check is the game's
 (port/linux/src/update_signature.c, Ed25519 by Monocypher, with the port's
 keys: include/halo_port_update_keys.h) and so is the SHA-256
-(port/linux/game/content_sha256.c).
+(port/common/content/game/content_sha256.c).
 */
 
 #include "vita_update_core.h"

@@ -53,7 +53,7 @@ def build(work):
                     str(ROOT / "port/vita/setup/setup_pick.c"),
                     str(ROOT / "port/vita/setup/setup_games.c"), str(ROOT / "port/vita/setup/save_import.c"),
                     str(ROOT / "port/vita/setup/save_settings.c"), str(folder / "setup_fonts.c"),
-                    str(OVERRIDES / "xiso.c"), str(GAME / "port/linux/src/posix_files.c"),
+                    str(ROOT / "port/vita/overrides/port/common/content/host/xiso.c"), str(GAME / "port/linux/src/posix_files.c"),
                     "-Wl,--wrap=xiso_extract_maps_with", "-lm", "-lpthread", "-o", str(program)], check=True)
     return program
 
