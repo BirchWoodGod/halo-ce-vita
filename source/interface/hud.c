@@ -428,6 +428,19 @@ static void hud_show_action_response(
 				_hud_message_respawn_failed_vehicle);
 			return;
 
+		case 5:
+			/* port: Stubbs mode only: the level's script has turned co-op
+			respawns off (player_enable_respawn; players_respawn_coop gives
+			this reason). Which message the retail Stubbs game shows for it
+			is not worked out, so none is shown. Halo never has this
+			reason and still falls to its assert. */
+			if (stubbs_mode_active())
+			{
+				hud_enable_custom_state_message(render.local_player_index, FALSE);
+				return;
+			}
+			/* fallthrough */
+
 		default:
 			match_assert(
 				"c:\\halo\\SOURCE\\interface\\hud.c",
