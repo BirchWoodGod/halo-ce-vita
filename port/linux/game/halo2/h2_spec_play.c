@@ -420,108 +420,42 @@ boolean h2_spec_crouch_latch(short local_player_index, boolean down, boolean air
 	return spec_crouch[local_player_index].held;
 }
 
-/* (bipeds.c, a player's biped's movement: the crouch its speeds and acceleration are blended by) in Halo 2
-the biped is crouched in update 0 itself (no transition), standing the update after the release, and
-crouched speed ramps 0.155 a tick from rest to 0.90 - this engine blends by its crouch value, which takes the
-biped's crouch transition time to arrive (measured: 1.44 after 5 updates, then down to 0.90). On a Halo
-2 level a player's speeds use the crouch the biped is in now (its seat), 1 or 0; the body's height still moves by
-the engine's transition */
+/* (bipeds.c, a player's biped's movement) a Halo 2 player's walking speeds,
+Halo 2's rule: the stick (this engine's throttle, already no longer than 1, as
+Halo 2 divides a longer one by its length) times the globals' speed for each
+axis - forward or back, and sideways - each blended from standing to crouched
+by the biped's crouch (its transition, at the biped's crouch transition rate),
+the acceleration likewise; in the air the standing speeds. So a full forward
+diagonal holds 2.13 wu/s at 41.6 degrees (2.25 x 0.707 forward, 2.0 x 0.707
+sideways), a back diagonal 2.00, a strafe the globals' 2.0. This engine's
+measured tables (a 1.71 strafe, diagonals of 2.07 or 2.24 along the stick, the
+crouch taken as 0 or 1) are gone: they conflicted with each other and with the
+code. That rule is this engine's own player movement (bipeds.c), so here only
+the crouch's blend is Halo 2's: none in the air.
+Halo 2: kirklandsig/halo2-decompiled characters/character_motion_and_contacts.cpp:233
+character_physics_set_walking_input @0x1e6120 (called from
+characters/bipeds.cpp:1650 with biped->crouch), characters/bipeds.cpp:578
+biped_get_crouch_change @0xdd7d0; unchanged in the title updates (TU1
+@0x1e61c0 / @0xdd7b0, TU2 @0x1e7cf0 / @0xdda90, TU3 @0x1e9ab0 / @0xdee00) */
 real h2_spec_speed_crouch(long biped_index, real crouch)
 {
-	struct unit_datum *unit;
+	struct biped_datum *biped;
 
-	if (!spec_level() || !sw.move || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
+	if (!spec_level() || !(biped = biped_try_and_get(biped_index)) || biped->unit.player_index == NONE)
 		return crouch;
-	return unit->unit.animation.base_seat_index == _unit_base_seat_crouch ? 1.0f : 0.0f;
+	return TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ? 0.0f : crouch;
 }
 
-/* (bipeds.c, a player's biped's movement) strafe 1.71 standing (Halo 2's
-globals say 2.0; measured 1.71), its ramp 0.27
-a tick where the forward ramp is 0.32: the standing sideways part scaled
-1.71 / run_sideways, the acceleration by the throttle's share of it */
+/* (bipeds.c, a player's biped's movement) the speeds as this engine gives
+them are Halo 2's (h2_spec_speed_crouch): nothing to change */
 void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed, real *forward_speed, real *sideways_speed, real *acceleration)
 {
-	struct unit_datum *unit;
-	real uncrouch = 1.0f - crouch, ratio, i, j;
-	real const base_acceleration = *acceleration;
-
-	if (!spec_level() || !sw.move || run_sideways_speed <= 0.0f)
-		return;
-	unit = unit_try_and_get(biped_index);
-	if (!unit || unit->unit.player_index == NONE)
-		return;
-	/* (MOVE_FACTORY: measurements of the original game put the strafe at 1.97 wu/s - the map's sideways 2.0 -
-	where this port's 1.71 rule gave 1.70, and every direction reaching its speed at +0.32 a tick:
-	the map's sideways speed and the forward ramp kept) */
-	ratio = sw.factory ? 1.0f : 1.71f / run_sideways_speed;
-	if (ratio >= 1.0f && !sw.diagonal)
-		return;
-	if (ratio > 1.0f)
-		ratio = 1.0f;
-	*sideways_speed -= run_sideways_speed * uncrouch * (1.0f - ratio);
-	i = unit->unit.throttle.i < 0.0f ? -unit->unit.throttle.i : unit->unit.throttle.i;
-	j = unit->unit.throttle.j < 0.0f ? -unit->unit.throttle.j : unit->unit.throttle.j;
-	if (i + j > 0.0f)
-		*acceleration *= 1.0f - uncrouch * (1.0f - ratio) * j / (i + j);
-	/* DIAGONAL: a diagonal stick moves the body exactly along
-	the stick (45 deg for a 45 deg stick - this engine's per-axis speeds, 2.25 forward and 1.71 sideways, put it at 37 deg),
-	a full forward diagonal holds 2.07 (2.11 for one update first: not built) and a back diagonal 1.85-1.90, (0.5, 0.5)
-	1.36-1.38; ramps 0.32 forward / back, 0.273 sideways, 0.297 diagonal. Here both axes get one speed, so the motion
-	follows the throttle's direction: that speed is the measured one at 45 deg and, between an axis and the diagonal, read
-	linearly in the angle (forward 2.25 -> 2.07 -> sideways 1.71; back 2.00 -> 1.875 -> 1.71: inferred between the
-	measured directions). This engine's throttle for the measured sticks: (0.707, 0.707) and (1, 1) -> 0.71 a side,
-	(0.5, 0.5) -> 0.47 (measured), so the held speed = that speed x the throttle's length (0.665 x 2.07 =
-	1.38). The ramp likewise 0.32 -> 0.297 -> 0.273 a tick by the angle, as a share of this engine's 0.32. Standing only
-	(the crouched table has no diagonal) */
-	if (sw.diagonal && i > 0.0f && j > 0.0f && crouch <= 0.0f)
-	{
-		real angle = atan2f(j, i) * 57.29578f, speed, ramp;
-		boolean back = unit->unit.throttle.i < 0.0f;
-		/* (MOVE_FACTORY: the full forward diagonal 2.24 - "capped by the forward value" -, sideways 2.0, ramps
-		0.32 in every direction; the back diagonal not remeasured: the older 1.875) */
-		real const axis = back ? 2.00f : 2.25f, diagonal = back ? 1.875f : sw.factory ? 2.24f : 2.07f;
-		real const side = sw.factory ? 2.0f : 1.71f;
-
-		if (angle <= 45.0f)
-		{
-			speed = axis + (diagonal - axis) * angle / 45.0f;
-			ramp = 0.32f + (0.297f - 0.32f) * angle / 45.0f;
-		}
-		else
-		{
-			speed = diagonal + (side - diagonal) * (angle - 45.0f) / 45.0f;
-			ramp = 0.297f + (0.273f - 0.297f) * (angle - 45.0f) / 45.0f;
-		}
-		if (sw.factory)
-			ramp = 0.32f;
-		/* (a partial diagonal: the measured (0.5, 0.5) 1.36-1.38 and (0.35, 0.35) 0.39 are not a straight line through the
-		full diagonal's 2.07 - this engine's throttle lengths for those sticks 0.665 and 0.269 -, so the held
-		speed is read from that table by the throttle's length: 0 / 0.39 / 1.37 / 2.07 at 0 / 0.269 / 0.665 / 1, the
-		back diagonal scaled 1.875 / 2.07. Toward an axis the table weighs less and the length's straight line more (a
-		partial axis stick is linear): inferred between) */
-		{
-			static real const lengths[4] = { 0.0f, 0.269f, 0.665f, 1.0f }, speeds[4] = { 0.0f, 0.39f, 1.37f, 2.07f };
-			real length = sqrtf(i * i + j * j), table = 1.0f, weight;
-			int n;
-
-			if (length > 1.0f)
-				length = 1.0f;
-			for (n = 1; n < 4; n++)
-			{
-				if (length <= lengths[n])
-				{
-					table = (speeds[n - 1] + (speeds[n] - speeds[n - 1]) * (length - lengths[n - 1]) / (lengths[n] - lengths[n - 1])) / 2.07f;
-					break;
-				}
-			}
-			weight = 1.0f - (angle > 45.0f ? angle - 45.0f : 45.0f - angle) / 45.0f;
-			if (length > 0.001f)
-				speed *= (table * weight + length * (1.0f - weight)) / length;   /* (the older table's shape, scaled to the full value: inferred) */
-		}
-		*forward_speed = speed;
-		*sideways_speed = speed;
-		*acceleration = base_acceleration * ramp / 0.32f;
-	}
+	(void)biped_index;
+	(void)crouch;
+	(void)run_sideways_speed;
+	(void)forward_speed;
+	(void)sideways_speed;
+	(void)acceleration;
 }
 
 /* ---------- BOOST */
