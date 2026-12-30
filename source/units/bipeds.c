@@ -4585,10 +4585,6 @@ boolean biped_update(
 		animation.crouching = TEST_FLAG(
 			biped->unit.control_flags,
 			_unit_control_crouch_modifier_bit);
-		/* port: Stubbs mode's crouch button is his sprint
-		(port/linux/game/stubbs_player.c) */
-		if (animation.crouching && stubbs_mode_active() && stubbs_player_never_crouches(biped_index))
-			animation.crouching = FALSE;
 
 		biped_verify_object_vectors(biped_index, "pre-turning");
 		/* port: the movement's time (halo_perf_log.h) */
