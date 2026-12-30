@@ -2233,6 +2233,10 @@ void area_of_effect_cause_damage(
 
 		for (object_number = 0; object_number < object_count; object_number++)
 		{ HALO2(if (__extension__ ({ boolean h3_equipment_shields(real_point3d const *, long); boolean halo3_mode_active(void); halo3_mode_active() && h3_equipment_shields(&damage->epicenter, object_indices[object_number]); })) continue;)
+			/* port: MCC's flag 15 spares a player's unit in campaign and
+			co-op on an MCC map (mcc_damage.c) */
+			if (mcc_damage_spares_player(&definition->damage, object_indices[object_number]))
+				continue;
 			area_of_effect_cause_damage_to_object(
 				damage,
 				object_indices[object_number],
