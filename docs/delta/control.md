@@ -182,10 +182,14 @@ put itself in, and the site leaves alone a linked server in matchmaking mode
 that isn't in its pool. Everything is additive: an older site never sends a match, and an
 older server never shows `status.match`, so it never gets one.
 
-- **The server's status** adds `"match": {"state", "playlists", "files"?, "bots"?,
+- **The server's status** adds `"match": {"state", "playlists", "files"?, "stamp"?, "bots"?,
   "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `files` is a Halo 2
   or Halo 3 server's set of files (`mcc`, `xbox` or `xbox360`): the site
-  gives it no playlist that needs another set. `bots` is `true`
+  gives it no playlist that needs another set. `stamp` is a Halo 2 or Halo 3
+  server's build stamp (a number), which every machine that plays there must
+  share: a copy says its own on each matchmaking ask, and the site gives the
+  server only a match of players of that stamp. A server or copy that says
+  none is taken as 0.9.3a's (4). `bots` is `true`
   when the server adds bots to a match that asks for them (below). `state` is `idle` (free),
   `reserved` (took the match, setting up), `waiting` (its fresh invite made,
   players joining), `playing` or `done`. `invite` is the private invite the
@@ -193,7 +197,7 @@ older server never shows `status.match`, so it never gets one.
   machines showed a good ticket. `refused` is `{"id", "reason"}` for a match
   it could not take (a map it doesn't have, a playlist it doesn't play).
 - **The site's answer** adds `"match": {"id", "playlist", "map",
-  "game_type", "teams", "min_players", "bots"?, "expires", "now", "ticket_key",
+  "game_type", "teams", "min_players", "bots"?, "loadout"?, "expires", "now", "ticket_key",
   "players": [{"account", "slot", "team", "players", "kind"}]}` to an idle
   server, again each poll until the status shows that `id`. `now` is the
   site's clock (Unix seconds): the server checks the tickets' times by it.
@@ -224,6 +228,16 @@ older server never shows `status.match`, so it never gets one.
   match only to a server whose status says `"bots": true`, so an older
   server never gets one. Bots need no ticket and are never in the result.
   `HALO_DEDICATED_MATCHMAKING_BOTS=false` turns them off on a server.
+- **Loadout.** `"loadout": "br"` (Halo 2, Halo 3): the battle rifle
+  start. Each new body has the battle rifle in hand and keeps the game
+  type's other weapon. On Halo 2's maps, which start most game types with
+  the SMG alone, the SMG goes beside it: the BR and SMG start of Halo 2's
+  matchmaking. On Halo 3's maps, which start with the assault rifle
+  alone, the battle rifle is alone too, as Halo 3's own variants with a
+  battle rifle primary left it. A Halo 3 role
+  with weapons of its own (a zombie's sword, a VIP's magnum) keeps them.
+  Left out, the game type's own weapons. An older server doesn't read it
+  and plays the game type's own; a Halo 1 game never has it.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
   at least `min_players`. Fewer, and the match ends unplayed: its `result`
   says `"completed": false, "reason": "no_players"`, and the site puts its

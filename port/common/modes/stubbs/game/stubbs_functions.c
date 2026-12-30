@@ -25,10 +25,14 @@ and return none, 0 or false.
 #include "ai/ai_script.h"
 #include "ai/actions.h"
 #include "ai/actors.h"
+#include "ai/encounters.h"
+#include "ai/ai_scenario_definitions.h"
+#include "ai/props.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "units/unit_definitions.h"
 #include "game/players.h"
+#include "interface/hud.h"
 #include "units/units.h"
 #include "saved games/game_state.h"
 #include "structures/structure_bsp_definitions.h"
@@ -42,6 +46,7 @@ and return none, 0 or false.
 #include "models/model_definitions.h"
 #include "objects/object_types.h"
 #include "game/game.h"
+#include "game/game_allegiance.h"
 #include "stubbs_mode.h"
 #include "stubbs_functions.h"
 #include "stubbs_campaign.h"
@@ -49,6 +54,7 @@ and return none, 0 or false.
 #include "stubbs_looks.h"
 #include "stubbs_horde.h"
 #include "stubbs_engine.h"
+#include "stubbs_possession.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_functions.h" /* port: the Shadowrun prototype's, in its mode */
 
@@ -376,10 +382,10 @@ player_action_test_jump: each test is true once any player has pressed it
 since the scripts' last (player_action_test_reset). Halo's own tests
 (player_control.c) don't know Stubbs's buttons, so the input of each tick
 is noted here as well (stubbs_functions_action_note). Stubbs's buttons
-are Halo's in the same places, the way the retail game's help text names
-them: melee is Halo's melee, its action Halo's action, flatulence Halo's
-jump (A), the gut grenade Halo's grenade, the hand Halo's switch grenades
-(black) and the head Halo's flashlight (white). The dance-off's
+are Halo's controls the way controller_layout.c's Stubbs layouts place
+them: melee is Halo's melee (X by default), its action Halo's action (Y),
+flatulence Halo's switch weapon (B), the gut grenade Halo's grenade, the
+hand Halo's switch grenades (black) and the head Halo's flashlight (white). The dance-off's
 four directions are the left stick's (keyboard: W, S, A, D) */
 
 enum
@@ -418,6 +424,7 @@ void stubbs_functions_action_note(
 	short local_player_index,
 	unsigned long unit_control_flags,
 	boolean switch_grenades,
+	boolean switch_weapons,
 	real throttle_forward,
 	real throttle_left)
 {
@@ -434,7 +441,7 @@ void stubbs_functions_action_note(
 		flags |= FLAG(_stubbs_action_melee_bit);
 	if (TEST_FLAG(unit_control_flags, _unit_control_action_bit))
 		flags |= FLAG(_stubbs_action_action_bit);
-	if (TEST_FLAG(unit_control_flags, _unit_control_jump_bit))
+	if (switch_weapons)
 		flags |= FLAG(_stubbs_action_flatulence_bit);
 	if (TEST_FLAG(unit_control_flags, _unit_control_throw_grenade_bit))
 		flags |= FLAG(_stubbs_action_grenade_bit);
@@ -1026,13 +1033,18 @@ starts it empty. An object gone drops out, and a full list takes no more.
 The list is allocated only in Stubbs mode (which a process keeps from its
 start), so Halo's game state is laid out as before.
 The retail game's list holds 4 entries of 8 bytes, and an add doesn't skip
-one already in it. Ours holds 32 on purpose (no Xbox limits on desktop): a
+one already in it. Ours holds 31 on purpose (no Xbox limits on desktop): a
 cutscene that adds more than 4 keeps them all here. As in the retail game
 an add is not checked against the list. */
 
 enum
 {
-	MAXIMUM_STUBBS_ACTIVATIONS = 32,
+	/* (31, where it was 32: the last entry's 8 bytes are the broken
+	material types now, below, so the list is as large as it was and a game
+	saved before is still taken) */
+	MAXIMUM_STUBBS_ACTIVATIONS = 31,
+	/* (Stubbs's material types: stubbs_material_type_names, below) */
+	NUMBER_OF_STUBBS_MATERIAL_TYPES = 36,
 	_stubbs_activation_object = 0,
 	_stubbs_activation_camera_point,
 };
@@ -1040,16 +1052,36 @@ enum
 struct stubbs_activation_list
 {
 	short count;
-	short pad;
+	/* (the scripts have co-op respawns off: "co-op respawns the scripts
+	ask for", below. In what was padding, zero in a game saved before) */
+	boolean respawn_disabled;
+	byte pad;
 	struct
 	{
 		short type;
 		short pad;
 		long index;
 	} entries[MAXIMUM_STUBBS_ACTIVATIONS];
+	/* (the material types whose breakable surfaces have broken: "the
+	breakable surfaces broken", below. In what was the 32nd entry) */
+	unsigned long broken_materials[(NUMBER_OF_STUBBS_MATERIAL_TYPES + 31) / 32];
 };
 
+typedef char stubbs_activation_list_size_assert[sizeof(struct stubbs_activation_list) == 4 + 32 * 8 ? 1 : -1];
+
 static struct stubbs_activation_list *stubbs_activations;
+
+/* (Stubbs's material types, for "the breakable surfaces broken", below) */
+static char const *const stubbs_material_type_names[NUMBER_OF_STUBBS_MATERIAL_TYPES] =
+{
+	"dirt", "sand", "stone", "concrete", "brick", "tile", "plaster", "metal (hollow)", "metal (thin)",
+	"metal (thick)", "glass", "plastic", "rubber", "vinyl", "cloth", "carpet", "wood", "leaves", "corn",
+	"grass", "water", "sewage", "mud", "force field", "german rip-start nylon", "sturdy glass", "unused3",
+	"unused4", "stubbs skin", "zombie skin", "human skin", "cop armor", "cop shield", "army armor", "fur",
+	"pee battle",
+};
+
+
 
 static boolean stubbs_function_activation(
 	char const *name,
@@ -1171,6 +1203,334 @@ static boolean stubbs_function_flee(
 	return TRUE;
 }
 
+/* ---------- the disguises the AI knows
+
+As the retail game has it: a unit Stubbs's AI sees may wear a disguise
+(none, possessed, zombie, playing dead, mimicking a team, statue, carrying
+cover, friendly robot: the names its scripts use). Each actor knows some
+disguises (a mask in the actor), and an actor that doesn't know a unit's
+disguise sees the unit as a civilian (its perceived team: a friendly
+robot looks like the actor's own team), one that knows it sees the unit's
+real team. The scripts:
+
+(ai_set_disguise_known <ai> <disguise> <boolean>): each actor of the ai
+learns the disguise, or forgets it (stubbs_hs_ai_set_disguise_known; the
+learning is its actor_learn_disguise, which ignores none and friendly
+robot). (ai_set_disguise_knowable <ai> <disguise> <boolean>): the ai's
+encounter can learn the disguise by seeing through it, or not (a mask in
+the encounter: stubbs_hs_ai_set_disguise_knowable). (ai_disguise_knowledge_count
+<ai> <disguise>): how many of the ai's actors know it, all of them for none,
+none for friendly robot (stubbs_hs_ai_disguise_knowledge_count). And the
+retail game's ai_scripting_try_to_fight_player has each actor learn the
+disguise of every player it sees.
+
+Here a unit's disguise is "possessed" for a body the hand has taken
+(the retail game puts that body on its own possessed team, 9; this game
+keeps the human's team: stubbs_possession.c) and none for any other: the
+retail game's zombie disguise (Stubbs and his zombies, unknown until an
+actor sees through it) is not given, since the retail game's seeing
+through a disguise (its suspicion, from seven places of its perception)
+is not written yet, and without it no actor would ever learn that a zombie
+is one. The knowable mask is kept for it and read by nothing yet.
+
+The masks lie in alignment padding that Halo's layout has and never
+writes: an actor's after its stored pre-vehicle encounter flag, an
+encounter's after its pre-vehicle encounter flag. A new actor or encounter
+is made zero (datum_new), so a game saved by an older build knows none,
+and the game state is laid out as before. Stubbs mode only. */
+
+enum
+{
+	_stubbs_disguise_none = 0,
+	_stubbs_disguise_possessed,
+	_stubbs_disguise_zombie,
+	_stubbs_disguise_playing_dead,
+	_stubbs_disguise_mimicking_team,
+	_stubbs_disguise_statue,
+	_stubbs_disguise_carrying_cover,
+	_stubbs_disguise_friendly_robot,
+	NUMBER_OF_STUBBS_DISGUISES,
+	/* (the retail game's teams: its civilians, and its possessed) */
+	STUBBS_TEAM_CIVILIAN = 2,
+	STUBBS_TEAM_POSSESSED = 9,
+};
+
+static char const *const stubbs_disguise_names[NUMBER_OF_STUBBS_DISGUISES] =
+{
+	"none", "possessed", "zombie", "playing_dead", "mimicking_team", "statue", "carrying_cover", "friendly_robot",
+};
+
+typedef char stubbs_actor_disguise_room_assert[
+	offsetof(struct actor_meta_data, prevehicle_encounter_index) >=
+		offsetof(struct actor_meta_data, stored_prevehicle_encounter) + sizeof(boolean) + 1 ? 1 : -1];
+typedef char stubbs_encounter_disguise_room_assert[
+	offsetof(struct encounter_datum, link_encounter_count) >=
+		offsetof(struct encounter_datum, is_prevehicle_encounter) + sizeof(boolean) + 1 ? 1 : -1];
+
+static byte *stubbs_actor_known_disguises(
+	struct actor_datum *actor)
+{
+	return (byte *)&actor->meta.stored_prevehicle_encounter + sizeof(boolean);
+}
+
+static byte *stubbs_encounter_unknowable_disguises(
+	struct encounter_datum *encounter)
+{
+	return (byte *)&encounter->is_prevehicle_encounter + sizeof(boolean);
+}
+
+static short stubbs_disguise_from_name(
+	long argument)
+{
+	char const *name = argument ? (char const *)xbox_pointer((unsigned long)argument) : NULL;
+	short index;
+
+	for (index = 0; name && index < NUMBER_OF_STUBBS_DISGUISES; index++)
+	{
+		if (!_stricmp(name, stubbs_disguise_names[index]))
+			return index;
+	}
+	return NONE;
+}
+
+static boolean stubbs_actor_knows_disguise(
+	struct actor_datum *actor,
+	short disguise)
+{
+	return TEST_FLAG(*stubbs_actor_known_disguises(actor), disguise) != 0;
+}
+
+static short stubbs_unit_disguise(
+	long unit_index)
+{
+	return stubbs_possession_unit_taken(unit_index) ? _stubbs_disguise_possessed : _stubbs_disguise_none;
+}
+
+/* an actor's props of a unit (all its props for NONE) on the team they
+show it now, and its enemies and allies with them (the retail game does
+this for a prop on each look at it; Halo only when an allegiance changes:
+here when a disguise is learned or forgotten, and when the hand takes a
+body or lets it go) */
+static long stubbs_actor_props_see_anew(
+	long actor_index,
+	long unit_index)
+{
+	long count = 0;
+	struct actor_datum *actor = actor_get(actor_index);
+	struct prop_iterator iterator;
+	struct prop_datum *prop;
+
+	prop_iterator_new(&iterator, actor_index);
+	for (prop = prop_iterator_next(&iterator); prop; prop = prop_iterator_next(&iterator))
+	{
+		struct unit_datum *unit;
+
+		if (prop->unit_index == NONE || (unit_index != NONE && prop->unit_index != unit_index))
+			continue;
+		unit = unit_try_and_get(prop->unit_index);
+		if (!unit)
+			continue;
+		prop->team_index = stubbs_functions_prop_team(actor_index, prop->unit_index, unit->object.owner_team_index);
+		prop->enemy = game_team_is_enemy(actor->meta.team_index, prop->team_index);
+		prop->ally = game_team_is_ally(actor->meta.team_index, prop->team_index);
+		count++;
+	}
+	return count;
+}
+
+/* (for the log: how many of an actor's props are of a body in a disguise,
+and they show it on the possessed team) */
+static long stubbs_actor_disguised_looks(
+	long actor_index)
+{
+	struct prop_iterator iterator;
+	struct prop_datum *prop;
+	long count = 0;
+
+	prop_iterator_new(&iterator, actor_index);
+	for (prop = prop_iterator_next(&iterator); prop; prop = prop_iterator_next(&iterator))
+	{
+		if (prop->unit_index != NONE && stubbs_unit_disguise(prop->unit_index) != _stubbs_disguise_none &&
+			prop->team_index == STUBBS_TEAM_POSSESSED)
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
+/* (the retail game's actor_learn_disguise, but for its suspicion and the
+line an actor may say on learning: not written yet) */
+static void stubbs_actor_learn_disguise(
+	long actor_index,
+	short disguise)
+{
+	if (disguise == _stubbs_disguise_none || disguise == _stubbs_disguise_friendly_robot)
+		return;
+	*stubbs_actor_known_disguises(actor_get(actor_index)) |= (byte)FLAG(disguise);
+	stubbs_actor_props_see_anew(actor_index, NONE);
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+void stubbs_functions_disguise_unit_changed(
+	long unit_index)
+{
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	struct unit_datum *unit;
+	struct scenario *scenario = global_scenario_get();
+	char const *encounter_name = "";
+	long count = 0;
+
+	if (!stubbs_mode_active() || unit_index == NONE || !actor_data)
+		return;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long looks = stubbs_actor_props_see_anew(iterator.datum_index, unit_index);
+
+		/* (the first looker's encounter, for the log) */
+		if (looks && !count && scenario && actor->meta.encounter_index != NONE &&
+			VALID_INDEX(actor->meta.encounter_index & UNSIGNED_SHORT_MAX, scenario->ai_encounters.count))
+		{
+			encounter_name = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, actor->meta.encounter_index & UNSIGNED_SHORT_MAX,
+				struct encounter_definition)->name;
+		}
+		count += looks;
+	}
+	unit = unit_try_and_get(unit_index);
+	stubbs_mode_log("the AI's %ld looks at %s (%s and others) see it %s", count,
+		unit ? tag_get_name(unit->definition_index) : "a unit", encounter_name,
+		stubbs_unit_disguise(unit_index) == _stubbs_disguise_possessed ? "possessed" : "as itself");
+}
+#endif
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+short stubbs_functions_prop_team(
+	long actor_index,
+	long unit_index,
+	short team_index)
+{
+	struct actor_datum *actor;
+	short disguise;
+
+	if (!stubbs_mode_active() || actor_index == NONE)
+		return team_index;
+	disguise = stubbs_unit_disguise(unit_index);
+	if (disguise == _stubbs_disguise_none)
+		return team_index;
+	actor = actor_get(actor_index);
+	if (stubbs_actor_knows_disguise(actor, disguise))
+		return disguise == _stubbs_disguise_possessed ? STUBBS_TEAM_POSSESSED : team_index;
+	return STUBBS_TEAM_CIVILIAN;
+}
+#endif
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+void stubbs_functions_disguise_fight_player(
+	long actor_index)
+{
+	struct prop_iterator iterator;
+	struct prop_datum *prop;
+	struct actor_datum *actor;
+
+	if (!stubbs_mode_active() || actor_index == NONE)
+		return;
+	actor = actor_get(actor_index);
+	prop_iterator_new(&iterator, actor_index);
+	for (prop = prop_iterator_next(&iterator); prop; prop = prop_iterator_next(&iterator))
+	{
+		short disguise;
+
+		if (!prop->player)
+			continue;
+		disguise = stubbs_unit_disguise(prop->unit_index);
+		if (!stubbs_actor_knows_disguise(actor, disguise))
+			stubbs_actor_learn_disguise(actor_index, disguise);
+	}
+}
+#endif
+
+static boolean stubbs_function_disguise(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct ai_script_actor_reference_iterator iterator;
+	struct actor_datum *actor;
+	long *arguments;
+	boolean known = !_stricmp(name, "ai_set_disguise_known");
+	boolean knowable = !_stricmp(name, "ai_set_disguise_knowable");
+	boolean count = !_stricmp(name, "ai_disguise_knowledge_count");
+	short disguise;
+	long result = 0;
+
+	if (!known && !knowable && !count)
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	disguise = stubbs_disguise_from_name(arguments[1]);
+	if (disguise == NONE)
+	{
+		stubbs_mode_log("%s: no disguise of that name", name);
+	}
+	else if (knowable)
+	{
+		struct scenario *scenario = global_scenario_get();
+		long encounter_index = arguments[0] & UNSIGNED_SHORT_MAX;
+
+		if (arguments[0] != NONE && scenario && VALID_INDEX(encounter_index, scenario->ai_encounters.count))
+		{
+			byte *unknowable = stubbs_encounter_unknowable_disguises(encounter_get(encounter_index));
+
+			if (arguments[2] & 0xFF)
+				*unknowable &= (byte)~FLAG(disguise);
+			else
+				*unknowable |= (byte)FLAG(disguise);
+		}
+	}
+	else if (arguments[0] != NONE)
+	{
+		long actors = 0, looks = 0;
+
+		ai_index_actor_iterator_new(arguments[0], &iterator);
+		for (actor = ai_index_actor_iterator_next(&iterator); actor; actor = ai_index_actor_iterator_next(&iterator))
+		{
+			if (count)
+			{
+				if (disguise == _stubbs_disguise_none ||
+					(disguise != _stubbs_disguise_friendly_robot && stubbs_actor_knows_disguise(actor, disguise)))
+				{
+					result++;
+				}
+			}
+			else if (!(arguments[2] & 0xFF))
+			{
+				*stubbs_actor_known_disguises(actor) &= (byte)~FLAG(disguise);
+				stubbs_actor_props_see_anew(iterator.actor_index, NONE);
+			}
+			else if (!stubbs_actor_knows_disguise(actor, disguise))
+			{
+				stubbs_actor_learn_disguise(iterator.actor_index, disguise);
+			}
+			if (!count)
+			{
+				actors++;
+				looks += stubbs_actor_disguised_looks(iterator.actor_index);
+			}
+		}
+		if (!count)
+		{
+			stubbs_mode_log("%s %s %s: %ld actors; their looks at a possessed body: %ld", name, stubbs_disguise_names[disguise],
+				(arguments[2] & 0xFF) ? "true" : "false", actors, looks);
+		}
+	}
+	hs_return(thread_index, result);
+	return TRUE;
+}
+
 #ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
 void stubbs_functions_activation_initialize(
 	void)
@@ -1189,7 +1549,10 @@ void stubbs_functions_activation_initialize_for_new_map(
 	void)
 {
 	if (stubbs_activations)
+	{
 		stubbs_activations->count = 0;
+		stubbs_activations->respawn_disabled = FALSE;
+	}
 	if (stubbs_object_flags)
 		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
 	stubbs_object_flags_full_logged = FALSE;
@@ -1204,6 +1567,10 @@ void stubbs_functions_activation_pvs(
 
 	if (!stubbs_activations || !scenario || !structure_bsp)
 		return;
+	/* (a game saved when the list held 32: its last entry is the broken
+	material types now) */
+	if (stubbs_activations->count > MAXIMUM_STUBBS_ACTIVATIONS)
+		stubbs_activations->count = MAXIMUM_STUBBS_ACTIVATIONS;
 	while (index < stubbs_activations->count)
 	{
 		short cluster_index = NONE;
@@ -1244,6 +1611,252 @@ void stubbs_functions_activation_pvs(
 }
 #endif
 
+/* ---------- the breakable surfaces broken
+
+(breakable_surfaces_broken <material>) asks whether glass of a kind has
+been broken. As the retail game does (its breakable_surfaces_broken; the
+surfaces' break notes the type, and a new map or breakable_surfaces_reset
+forgets them all), a surface that breaks sets its material type's bit in a
+mask kept with the game state, so a saved game and a revert bring it back,
+and the question is true once any type whose name holds the text has its
+bit. The names are Stubbs's own material types, in its tags' order (its
+globals tag's materials block: Halo's list is another). The mask lies in
+the activation list's allocation, which only Stubbs mode makes and which is
+as large as it was: Halo's game state is laid out as before, and a Stubbs
+game saved before this is still taken. */
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
+void stubbs_functions_breakable_surface_broken(
+	long material_type)
+{
+	if (stubbs_activations && material_type >= 0 && material_type < NUMBER_OF_STUBBS_MATERIAL_TYPES)
+	{
+		unsigned long bit = 1ul << (material_type & 31);
+
+		/* (the first of each type is logged: the scripts wait on these) */
+		if (!(stubbs_activations->broken_materials[material_type >> 5] & bit))
+			stubbs_mode_log("a breakable surface of '%s' broke", stubbs_material_type_names[material_type]);
+		stubbs_activations->broken_materials[material_type >> 5] |= bit;
+	}
+}
+
+void stubbs_functions_breakable_surfaces_reset(
+	void)
+{
+	if (stubbs_activations)
+		csmemset(stubbs_activations->broken_materials, 0, sizeof(stubbs_activations->broken_materials));
+}
+#endif
+
+static boolean stubbs_breakable_surfaces_broken(
+	char const *material)
+{
+	long type;
+
+	if (!stubbs_activations || !material)
+		return FALSE;
+	for (type = 0; type < NUMBER_OF_STUBBS_MATERIAL_TYPES; type++)
+	{
+		if (strstr(stubbs_material_type_names[type], material) &&
+			(stubbs_activations->broken_materials[type >> 5] & (1ul << (type & 31))))
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* ---------- co-op respawns the scripts ask for
+
+(player_enable_respawn <boolean>) stops and allows the co-op respawn of a
+dead player (a40 turns it off while the hand is alone in the station), and
+(player_force_respawn) brings the dead back at once, safe or not, before a
+level moves its players on (a30, a40, a50, b10, c50). As the retail game
+does (its players_respawn_coop and player_force_respawn): while respawns
+are off, an unforced respawn fails with a reason of its own (5, which the
+HUD has no words for); a forced one runs Halo's respawn with its "the last
+one failed" flag set for the call, which is what skips Halo's checks for
+enemies and danger, when someone is dead and not everyone is. The switch is
+kept with the game state, so a saved game and a revert bring it back, in
+what was padding of the activation list (an allocation only Stubbs mode
+makes, laid out as before). */
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+boolean stubbs_functions_respawn_disabled(
+	void)
+{
+	return stubbs_activations && stubbs_activations->respawn_disabled;
+}
+#endif
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_respawn(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	if (!_stricmp(name, "player_enable_respawn"))
+	{
+		long *arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+		if (!arguments)
+			return TRUE;
+		if (stubbs_activations)
+			stubbs_activations->respawn_disabled = !(boolean)arguments[0];
+		hs_return(thread_index, 0);
+		return TRUE;
+	}
+	if (!_stricmp(name, "player_force_respawn"))
+	{
+		if (!players_are_all_dead())
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+			boolean someone_dead = FALSE;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = data_iterator_next(&iterator)) != NULL)
+			{
+				if (player->unit_index == NONE)
+					someone_dead = TRUE;
+			}
+			if (someone_dead)
+			{
+				players_globals->respawn_failed = TRUE;
+				players_respawn_coop();
+				players_globals->respawn_failed = FALSE;
+			}
+		}
+		hs_return(thread_index, 0);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* ---------- help text for one player
+
+(show_hud_help_text_for_player <boolean> <unit>) shows or hides the HUD's
+help text for the player who drives the unit (a40 and b30, for each of two
+players). As the retail game does (its show_hud_help_text_for_player and
+show_hud_help_text): the HUD's scripted globals keep a bit for each local
+player after Halo's "show the help text" switch, in the two bytes Halo
+leaves unused there (so the game state is laid out as before). Showing for
+a player sets his bit and the switch; hiding clears the bit and, with no
+bit left, the switch. Halo's own show_hud_help_text sets or clears all four
+with the switch (hud.c). A player is drawn the text only with his bit set
+(hud_messaging.c). */
+
+static unsigned short stubbs_help_text_players(void)
+{
+	unsigned short players;
+
+	memcpy(&players, hud_scripted_globals->pad, sizeof(players));
+	return players;
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
+boolean stubbs_functions_help_text_hidden_from(
+	short local_player_index)
+{
+	unsigned short players = stubbs_help_text_players();
+
+	/* (no bit at all with the switch on is a game that began with the text
+	shown, or one saved before the bits were kept: everyone's) */
+	return players && local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS &&
+		!(players & (1u << local_player_index));
+}
+
+void stubbs_functions_help_text_shown_to_all(
+	boolean show)
+{
+	unsigned short players = show ? (1u << MAXIMUM_LOCAL_PLAYERS) - 1 : 0;
+
+	memcpy(hud_scripted_globals->pad, &players, sizeof(players));
+}
+#endif
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_help_text(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	long player_index;
+
+	if (_stricmp(name, "show_hud_help_text_for_player"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	player_index = arguments[1] != NONE ? player_index_from_unit_index(arguments[1]) : NONE;
+	if (player_index != NONE)
+	{
+		short local_player_index = ((struct player_datum *)datum_get(player_data, player_index))->local_player_index;
+
+		if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		{
+			unsigned short players = stubbs_help_text_players();
+
+			if ((boolean)arguments[0])
+			{
+				players |= 1u << local_player_index;
+				hud_scripted_globals->show_hud_help_text = TRUE;
+			}
+			else
+			{
+				players &= ~(1u << local_player_index);
+				if (!players)
+					hud_scripted_globals->show_hud_help_text = FALSE;
+			}
+			memcpy(hud_scripted_globals->pad, &players, sizeof(players));
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- an object's function set by a script
+
+(object_set_function_value <object> <function> <real>) sets one of an
+object's four functions, "a" to "d", for objects whose tag feeds a function
+from nothing (b30: how bright each generator's and the dam's lightning
+is). As the retail game does (its object_set_function_value): the name
+must be one letter, the value is kept between 0 and 1, and it is written
+to the object's incoming function value, which the object's own functions
+then read as they do a value of Halo's (objects.c). */
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_object_function(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	struct object_datum *object;
+	char const *function;
+
+	if (_stricmp(name, "object_set_function_value"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	object = arguments[0] != NONE ? object_try_and_get(arguments[0]) : NULL;
+	function = (char const *)xbox_pointer((unsigned long)arguments[1]);
+	if (object && function && function[0] >= 'a' && function[0] <= 'd' && !function[1])
+	{
+		real value;
+
+		memcpy(&value, &arguments[2], sizeof(value));
+		object->object.incoming_function_values[function[0] - 'a'] = PIN(value, 0.f, 1.f);
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1271,7 +1884,7 @@ static boolean stubbs_function_query(
 
 	if (_stricmp(name, "objects_in_volume") && _stricmp(name, "object_is_instance") &&
 		_stricmp(name, "object_distance_to_camera_point") && _stricmp(name, "objects_distance") &&
-		_stricmp(name, "unit_get_weapon"))
+		_stricmp(name, "unit_get_weapon") && _stricmp(name, "breakable_surfaces_broken"))
 	{
 		return FALSE;
 	}
@@ -1348,6 +1961,14 @@ static boolean stubbs_function_query(
 			}
 		}
 		value = stubbs_real_bits(shortest);
+	}
+	/* (breakable_surfaces_broken <material>): whether a breakable surface
+	of a material type whose name holds the text has broken since the map
+	began or the surfaces were last reset (b30's zombies leave their room
+	once its "sturdy glass" is broken) */
+	else if (!_stricmp(name, "breakable_surfaces_broken"))
+	{
+		value = stubbs_breakable_surfaces_broken((char const *)xbox_pointer((unsigned long)arguments[0]));
 	}
 	/* (unit_get_weapon <unit>): "returns the weapon that the unit is
 	currently wielding" */
@@ -1464,6 +2085,14 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_disguise(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_respawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_help_text(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_object_function(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{

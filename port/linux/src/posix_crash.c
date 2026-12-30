@@ -413,10 +413,25 @@ Empty without one */
 static int build_id_note(struct dl_phdr_info *info, size_t size, void *data)
 {
 	char *text = data;
+	uintptr_t here = (uintptr_t)&build_id_note;
 	int index;
 
 	(void)size;
-	/* (the program is the first object: the libraries come after it) */
+	/* (the object this code is in: the program, the first one, on Linux and
+	FreeBSD; the app's libmain.so on Android, where the first is Android's
+	own linker and the report named its build) */
+	for (index = 0; index < info->dlpi_phnum; index++)
+	{
+		uintptr_t start = (uintptr_t)(info->dlpi_addr + info->dlpi_phdr[index].p_vaddr);
+
+		if (info->dlpi_phdr[index].p_type == PT_LOAD && here >= start &&
+			here - start < info->dlpi_phdr[index].p_memsz)
+		{
+			break;
+		}
+	}
+	if (index == info->dlpi_phnum)
+		return 0;
 	for (index = 0; index < info->dlpi_phnum; index++)
 	{
 		const unsigned char *note, *end;

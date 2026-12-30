@@ -11,25 +11,6 @@ name: Compile flags
 # run uploads its flags (compile-flags-<system>): a change meant to change
 # flags commits them to tools/compile_flags/ (docs/ci.md).
 on:
-  pull_request:
-    paths:
-      - configure.py
-      - tools/*.py
-      - tools/modules.txt
-      - tools/compile_flags/**
-      - port/linux/port.json
-      - port/*/port.json
-      - .github/workflows/compile-flags.yml
-  push:
-    branches: [main]
-    paths:
-      - configure.py
-      - tools/*.py
-      - tools/modules.txt
-      - tools/compile_flags/**
-      - port/linux/port.json
-      - port/*/port.json
-      - .github/workflows/compile-flags.yml
   workflow_dispatch:
     inputs:
       linux:
@@ -51,6 +32,7 @@ env:
 
 jobs:
   flags:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:

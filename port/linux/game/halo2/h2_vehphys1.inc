@@ -30,6 +30,9 @@ and the Ghost on Halo 2 and Halo 3 levels:
   what the tyres give.
 - suspension: a spring per point, in by the tag's ground depth with
   the wheel resting on the ground, a damping ratio, a bottoming stop.
+  On Halo 3 levels the wheels' ground and spring are Halo 3's own instead
+  (vp1_wheel_sphere_ground and the spring in vp1_jeep): that part follows
+  the game's vehicle physics, not the measured notes.
 - the engine (INFERRED stand-in): the drive force is the
   measured speed curve's acceleration at the current speed, faded out at the
   part stick's measured plateau (keyed by the engine's throttle at the measured
@@ -261,7 +264,7 @@ static real vp1_tuned(int which, real value)
 {
 	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide",
 		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll", "h2scaled", "wpush", "mpush" };
-	static real values[19];
+	static real values[NUMBEROF(keys)];
 	static int read = 0;
 	static unsigned int have = 0;
 
@@ -271,7 +274,7 @@ static real vp1_tuned(int which, real value)
 		int k;
 
 		read = 1;
-		for (k = 0; text && k < 19; k++)
+		for (k = 0; text && k < (int)NUMBEROF(keys); k++)
 		{
 			char const *at = strstr(text, keys[k]);
 
@@ -286,7 +289,7 @@ static real vp1_tuned(int which, real value)
 			}
 		}
 	}
-	return which >= 0 && which < 19 && (have & (1u << which)) ? values[which] : value;
+	return which >= 0 && which < (int)NUMBEROF(keys) && (have & (1u << which)) ? values[which] : value;
 }
 
 static int vp1_switch(boolean halo3)
@@ -504,6 +507,75 @@ static void vp1_apply(struct h2vp_step *step, struct h2vp_definition const *d, r
 	step->torque.k += tau.k;
 }
 
+/* Halo 3's wheel is a sphere at its marker, not a ray: its ground is the nearest surface the sphere reaches whose own
+normal points up more than the tag's minimum slope (steeper faces are the hull's to collide with, never a wheel's
+ground), and its compression is how far the sphere is into that surface, never more than its radius. HALO_H3_WHEEL_SPHERE=0: the
+earlier ray along the body's down with its bump stops */
+static boolean vp1_wheel_sphere_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *text = getenv("HALO_H3_WHEEL_SPHERE");
+
+		on = !text || atoi(text) != 0;
+	}
+	return on;
+}
+
+static boolean vp1_wheel_sphere_ground(real_point3d const *center, real radius, real minimum_k, long vehicle_index, real_vector3d *n,
+	real *compression)
+{
+	struct collision_feature_list features;
+	real deepest = 0.0f;
+	short type, index;
+	boolean found = FALSE;
+
+	if (!collision_get_features_in_sphere(_collision_test_for_bipeds_dead_flags, center, radius, 0.0f, radius, vehicle_index, &features))
+		return FALSE;
+	for (type = 0; type < NUMBER_OF_COLLISION_FEATURE_TYPES; type++)
+	{
+		for (index = 0; index < features.count[type]; index++)
+		{
+			real_plane3d plane;
+			real depth;
+
+			if (((type == _collision_feature_sphere && collision_sphere_test_point(&features.spheres[index], center, &depth, &plane)) ||
+				(type == _collision_feature_cylinder && collision_cylinder_test_point(&features.cylinders[index], center, &depth, &plane)) ||
+				(type == _collision_feature_prism && collision_prism_test_point(&features.prisms[index], center, &depth, &plane))) &&
+				depth > deepest)
+			{
+				/* (the ground's normal is its surface's own, at an edge or a corner too - where that surface is among the
+				features; the line from the edge otherwise) */
+				if (type != _collision_feature_prism)
+				{
+					long surface_index = type == _collision_feature_sphere ? features.spheres[index].surface_index : features.cylinders[index].surface_index;
+					long object_index = type == _collision_feature_sphere ? features.spheres[index].object_index : features.cylinders[index].object_index;
+					short k;
+
+					for (k = 0; k < features.count[_collision_feature_prism]; k++)
+					{
+						if (features.prisms[k].surface_index == surface_index && features.prisms[k].object_index == object_index)
+						{
+							plane.n = features.prisms[k].plane.n;
+							break;
+						}
+					}
+				}
+				if (plane.n.k > minimum_k)
+				{
+					deepest = depth;
+					*n = plane.n;
+					found = TRUE;
+				}
+			}
+		}
+	}
+	*compression = deepest;
+	return found;
+}
+
 /* steering + the tyres + the springs + the drive: a wheeled vehicle's forces this update; *wheel_speed the wheels'
 rolling speed (their animation); TRUE if any wheel touches */
 static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, struct h2vp_step *step, long vehicle_index, int kind,
@@ -524,6 +596,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	long stop_count = 0;
 	long compressed = 0;
 	boolean reversing, braking, parked, touching = FALSE;
+	boolean sphere = halo3 && vp1_wheel_sphere_on();
 	long i;
 
 	{
@@ -532,9 +605,9 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		if (logged[kind] != (long)(size_t)s->definition)
 		{
 			logged[kind] = (long)(size_t)s->definition;
-			platform_log("vehphys2: %s: ground friction %.3f depth %.3f damp %.3f moving %.4f maximum normal force %.2f, %ld wheels",
+			platform_log("vehphys2: %s: ground friction %.3f depth %.3f damp %.3f moving %.4f maximum friction acceleration %.2f, %ld wheels",
 				tag_get_name(vehicle->definition_index), d->ground_friction, d->ground_depth, d->ground_damp, d->ground_moving_friction,
-				d->maximum_normal_force, d->friction_count);
+				d->maximum_friction_acceleration, d->friction_count);
 		}
 		if (vp1_log_level() && logged[kind] == (long)(size_t)s->definition && (game_time_get() % 900) == 0)
 		{
@@ -646,7 +719,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	/* (no wheel's spring pushes more than the tag's maximum normal force contribution x its share of
 	the weight (Warthog 2.2, Mongoose 2.0); past it the wheel's bump stop and the body's take the rest. Not read (0) or not
 	plausible: no cap) */
-	normal_cap = d->maximum_normal_force > 1.0f && d->maximum_normal_force < 10.0f ? d->maximum_normal_force * gravity : 1e9f;
+	normal_cap = d->maximum_friction_acceleration > 1.0f && d->maximum_friction_acceleration < 10.0f ? d->maximum_friction_acceleration * gravity : 1e9f;
 	depth = MAX(d->ground_depth, 0.05f);
 	omega = (real)sqrt(gravity / depth);
 	for (i = 0; i < d->friction_count; i++)
@@ -669,8 +742,9 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		real_point3d point;
 		real_vector3d radius, velocity, roll;
 		struct collision_result ground;
-		real_vector3d probe;
-		boolean wheel_touching = FALSE, sliding = FALSE;
+		real_vector3d probe, ground_normal;
+		real compression = 0.0f;
+		boolean wheel_touching = FALSE, sliding = FALSE, grounded;
 
 		h2vp_point_world(vehicle, step, f->position, &point);
 		vector_from_points3d(&step->center, &point, &radius);
@@ -684,24 +758,56 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 			roll.j = step->forward.j * cosine + step->left.j * turned;
 			roll.k = step->forward.k * cosine + step->left.k * turned;
 		}
-		/* (the ground along the body's down from the wheel's centre, within its radius and the spring's reach) */
-		probe = step->up;
-		h2vp_scale(&probe, -(f->radius + depth));
-		if (f->radius > 0.0f && collision_test_vector(_collision_test_for_bipeds_dead_flags, &point, &probe, vehicle_index, &ground))
+		if (sphere)
+			grounded = f->radius > 0.0f && vp1_wheel_sphere_ground(&point, f->radius, d->slope[1], vehicle_index, &ground_normal, &compression);
+		else
 		{
-			real compression = PIN((f->radius + depth) * (1.0f - ground.t), 0.0f, f->radius + depth);
-			real_vector3d const *n = &ground.plane.n;
+			/* (the ground along the body's down from the wheel's centre, within its radius and the spring's reach) */
+			probe = step->up;
+			h2vp_scale(&probe, -(f->radius + depth));
+			grounded = f->radius > 0.0f && collision_test_vector(_collision_test_for_bipeds_dead_flags, &point, &probe, vehicle_index, &ground);
+			if (grounded)
+			{
+				compression = PIN((f->radius + depth) * (1.0f - ground.t), 0.0f, f->radius + depth);
+				ground_normal = ground.plane.n;
+			}
+		}
+		if (grounded)
+		{
+			real_vector3d const *n = &ground_normal;
 			real normal_velocity = h2vp_dot(&velocity, n);
 			real damp = 2.0f * damping * omega * normal_velocity;
-			real normal;
+			real normal, grip_normal;
 
-			last_compression = compression;
-			/* (the damper takes at most half the point's speed into the ground in an update) */
-			damp = PIN(damp, -0.5f * (real)fabs(normal_velocity) * TICKS_PER_SECOND, 0.5f * (real)fabs(normal_velocity) * TICKS_PER_SECOND);
-			/* (the cap on the spring's push alone: capping the damper too let a landing keep its speed - the drops came back
-			livelier, 0.70 of a 1 wu drop's impact against 0.57) */
-			normal = share * (MIN(gravity * compression / depth, normal_cap) - damp);
-			if (compression > depth + VP1_TRAVEL && stop_count < H2VP_MAXIMUM_POINTS)
+			if (sphere)
+			{
+				/* (Halo 3's spring: the tag's spring constant is the compression at which one wheel carries the whole
+				weight, its damping takes the wheel's speed along the ground's normal; the push is the whole body's, not the
+				wheel's share, and is not held at zero - a wheel leaving the ground fast pulls the body down. The spring's
+				part of the grip is capped by the tag's maximum friction acceleration) */
+				compression = PIN(compression, 0.001f, f->radius);
+				normal = gravity * compression / depth - (d->ground_damp > 0.0f ? d->ground_damp : 1.0f) * normal_velocity;
+				grip_normal = d->maximum_friction_acceleration > 0.0f ? MIN(normal, d->maximum_friction_acceleration) : normal;
+				if (normal <= 0.0f)
+				{
+					real_vector3d pull = *n;
+
+					h2vp_scale(&pull, normal);
+					vp1_apply(step, d, &radius, &pull);
+				}
+			}
+			else
+			{
+				/* (the damper takes at most half the point's speed into the ground in an update) */
+				damp = PIN(damp, -0.5f * (real)fabs(normal_velocity) * TICKS_PER_SECOND, 0.5f * (real)fabs(normal_velocity) * TICKS_PER_SECOND);
+				/* (the cap on the spring's push alone: capping the damper too let a landing keep its speed - the drops came back
+				livelier, 0.70 of a 1 wu drop's impact against 0.57) */
+				normal = share * (MIN(gravity * compression / depth, normal_cap) - damp);
+				grip_normal = normal;
+			}
+			/* (what the suspension's look reads: at rest in by the spring constant either way) */
+			last_compression = sphere ? compression + depth * (1.0f - share) : compression;
+			if (!sphere && compression > depth + VP1_TRAVEL && stop_count < H2VP_MAXIMUM_POINTS)
 			{
 				stops[stop_count].radius = radius;
 				stops[stop_count].n = *n;
@@ -739,7 +845,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 				69 / 4.9; INFERRED) */
 				sliding = TEST_FLAG(s->vp1_sliding, i) ? slip > (halo3 ? VP1_REGRIP : VP1_H2_REGRIP) * f->moving_velocity_difference :
 					slip > f->moving_velocity_difference;
-				limit = (sliding ? slide_grip : grip) * slope_factor * normal;
+				limit = (sliding ? slide_grip * normal : grip * grip_normal) * slope_factor;
 				/* (the tyre's wants: sideways, its speed off; along, the drive / brake / coast / parked hold) */
 				want_across = -across * VP1_LATERAL_STIFFNESS * share;
 				if (parked)
@@ -794,10 +900,14 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 					step->sliding++;
 				else
 					step->gripping++;
+				/* (its rolling or grinding sound: its speed over the ground, its sideways slip past its threshold) */
+				if (h3_level_direct_loaded())
+					h3_sound1_vehicle_contact(vehicle_index, &ground.point, ground.object_index, ground.material_index, ground.material_type,
+						h2vp_length(&planar), MAX((real)fabs(across) - f->moving_velocity_difference, 0.0f), TRUE);
 				if (vp1_log_level() >= 2 && (game_time_get() % 5) == 0)
 				{
-					platform_log("vehphys1 wheel %lx t%ld %ld: c %.3f N %.2f along %.2f across %.2f F %.2f %.2f lim %.2f %s", (unsigned long)vehicle_index,
-						(long)game_time_get(), i, compression, normal, along, across, want_along, want_across, limit, sliding ? "SLIDE" : "grip");
+					platform_log("vehphys1 wheel %lx t%ld %ld: c %.3f N %.2f nk %.2f along %.2f across %.2f F %.2f %.2f lim %.2f %s", (unsigned long)vehicle_index,
+						(long)game_time_get(), i, compression, normal, n->k, along, across, want_along, want_across, limit, sliding ? "SLIDE" : "grip");
 				}
 			}
 		}
@@ -808,8 +918,10 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		if (!wheel_touching || sliding)
 			s->contact_flags |= 1UL << i;
 	}
-	/* (bottomed: the body's speed into the ground at its centre turned back, VP1_*_BOTTOM_RESTITUTION of it) */
-	if (compressed >= 3)
+	/* (bottomed: the body's speed into the ground at its centre turned back, VP1_*_BOTTOM_RESTITUTION of it. Not with
+	Halo 3's sphere wheels: their springs and the hull's own collision take a landing - with this stop on top a 4 wu drop
+	rolled the Warthog onto its roof) */
+	if (compressed >= 3 && !sphere)
 	{
 		real into = h2vp_dot(&step->velocity, &step->up);
 

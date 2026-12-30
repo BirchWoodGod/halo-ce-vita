@@ -391,6 +391,10 @@ server's allow_shield_look, set; a player's host's network.allow_shield_look;
 always in online co-op */
 void network_distributed_set_shield_look_allowed(boolean allowed);
 boolean network_distributed_host_allows_shield_look(void);
+/* the host's kill feed policy (OpenCE's message 114): a dedicated server's
+kill_feed, set; a player's host's network.kill_feed (both on unless set) */
+void network_distributed_set_kill_feed_allowed(boolean allowed);
+boolean network_distributed_host_allows_kill_feed(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -488,6 +492,8 @@ void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long
 #endif
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
+/* (the host) a vehicle's own looping effect pushes it this tick */
+void network_objects_note_own_push(long vehicle_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by
 how near that machine's players are (network_actors.c) */
 short network_objects_send_period(long machine_index, real_point3d const *position);
