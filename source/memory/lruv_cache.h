@@ -131,6 +131,15 @@ boolean lruv_block_touched(
 long lruv_block_new(
 	struct lruv_cache *cache,
 	long size);
+#ifdef HALO_XBOX_CONSOLE
+/* port: a block at a given place in an empty cache (the original Xbox's
+texture cache, which keeps it over what lies between its own memory and
+the tag cache's it is lent: xbox_texture_cache.c) */
+long lruv_block_new_at(
+	struct lruv_cache *cache,
+	long first_page_index,
+	long page_count);
+#endif
 
 void lruv_cache_get_page_usage(
 	struct lruv_cache *cache,

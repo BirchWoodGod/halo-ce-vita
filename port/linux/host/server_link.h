@@ -96,6 +96,8 @@ struct server_link_match
 	char playlist[SERVER_LINK_MATCH_TEXT_SIZE];
 	char map[SERVER_LINK_MATCH_TEXT_SIZE];
 	char game_type[SERVER_LINK_MATCH_TEXT_SIZE];
+	/* the starting weapons over the game type's: "br", "" its own */
+	char loadout[SERVER_LINK_MATCH_TEXT_SIZE];
 	int teams;
 	int minimum_players;
 	/* the bots to add to the match's people (0: none) */

@@ -746,10 +746,16 @@ finished:
 void stack_walk_initialize(
 	void)
 {
+#ifndef HALO_64BIT
 	load_symbol_table(
 		"d:\\cachebeta.map",
 		&stack_walk_globals.symbol_table,
 		"Mon Dec 17 12:49:36 2001");
+#endif
+	/* port: the 64-bit build names its frames from the host
+	(posix_describe_address in stack_walk), never from the Xbox's map file,
+	which no install has: looking for it only wrote "Couldn't read map file"
+	to debug.txt on every start (#4103) */
 
 	if (stack_walk_globals.fixup==NONE)
 	{

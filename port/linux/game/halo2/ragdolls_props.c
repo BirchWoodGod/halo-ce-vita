@@ -6518,6 +6518,47 @@ void ragdolls_props_network_host_tick(
 	}
 }
 
+/* (h3_objphys.c, the host's) a Halo 3 level's crates - this engine's scenery, as Halo 2's - told in the props'
+message: each object's place and axes, and whether it has come to rest. The clients place them as they do a prop
+(ragdolls_props_network_handle_states) */
+void ragdolls_props_network_send_scenery(
+	long const *object_indices,
+	unsigned char const *at_rest,
+	short count)
+{
+	struct props_network_message message;
+	short filled = 0, index;
+
+	if (game_connection() != _game_connection_network_server || network_wire_crossplay() || !h2_net_kinds_on())
+		return;
+	for (index = 0; index <= count; index++)
+	{
+		struct object_datum const *object = index < count ? object_try_and_get_and_verify_type(object_indices[index], _object_mask_scenery) : NULL;
+
+		if (object)
+		{
+			struct props_network_state *state = &message.states[filled++];
+
+			memset(state, 0, sizeof(*state));
+			state->object_index = object_indices[index];
+			state->definition_index = object->definition_index;
+			state->position = object->object.position;
+			distributed_vector_pack(&object->object.forward, DISTRIBUTED_UNIT_SCALE, &state->forward);
+			distributed_vector_pack(&object->object.up, DISTRIBUTED_UNIT_SCALE, &state->up);
+			SET_FLAG(state->flags, _props_network_state_at_rest_bit, at_rest[index] != 0);
+			if (object->object.name_index >= 0 && object->object.name_index < MAXIMUM_OBJECT_NAMES_PER_SCENARIO)
+				state->name = (word)(object->object.name_index + 1);
+		}
+		if (filled == PROPS_STATES_PER_MESSAGE || (index == count && filled))
+		{
+			distributed_send(&message, _distributed_message_props_states, filled,
+				(word)(sizeof(message.header) + filled * sizeof(struct props_network_state)), _distributed_to_clients);
+			props_stats.sent += filled;
+			filled = 0;
+		}
+	}
+}
+
 void ragdolls_props_network_handle_states(
 	void const *entries,
 	short count)

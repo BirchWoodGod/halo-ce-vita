@@ -28,6 +28,8 @@ void delta_peer_game_set_chat_mode(int mode, int flags);
 /* the seconds a machine's chat pauses once it says too much too fast (0:
 none; delta_peer_set_chat_cooldown) */
 void delta_peer_game_set_chat_cooldown(int seconds);
+/* (the host) pauses that grow with repeat spam (delta_peer_set_chat_grows) */
+void delta_peer_game_set_chat_grows(int grows);
 /* whether a machine takes lines of a kind (enum delta_chat_kind) */
 int delta_peer_game_chat_capable(int machine_index, int kind);
 /* a line to a machine: 1 if sent */

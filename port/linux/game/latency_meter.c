@@ -21,6 +21,14 @@ distributed_player_ping). Nothing is sent for it.
 
 Never drawn over the menus, the game's end, or a cutscene (but a connection
 problem shows over one).
+
+display.net_info (off by default) adds the network info overlay under it,
+the facts Halo 2 kept as debug text tokens and never drew (net_info_rules.h):
+the share of the host's ticks that never came ("Loss", a client's), this
+machine's game traffic up and down in kbit/s, and its NAT's kind as Xbox Live
+named them (Open, Moderate, Strict) from what internet play learned. All of
+it is measured here; nothing is sent for it. A build without the game list
+(a console's) shows the ping and the loss.
 */
 
 #include "cseries.h"
@@ -41,6 +49,10 @@ problem shows over one).
 
 #include "network_distributed.h"
 #include "latency_meter.h"
+#include "net_info_rules.h"
+#ifdef HALO_GAME_BROWSER
+#include "../src/p2p.h"
+#endif
 
 /* ---------- constants */
 
@@ -65,6 +77,10 @@ enum
 	LATENCY_BAR_WIDTH = 4,
 	LATENCY_BAR_GAP = 1,
 	LATENCY_TEXT_GAP = 4,
+	/* the network info's lines under the meter, and how often its numbers
+	are taken (a window of this long) */
+	NET_INFO_LINES = 3,
+	NET_INFO_WINDOW_MILLISECONDS = 2000,
 };
 
 /* draw_string's justifications (as ui_widget.c and hud_messaging.c have them) */
@@ -84,6 +100,28 @@ health at the top right */
 int config_boolean(char const *name);
 unsigned long config_changes(void);
 unsigned long system_milliseconds(void);
+#ifdef HALO_GAME_BROWSER
+/* xnet.c's: the game's datagrams and stream bytes each way */
+void xnet_datagram_counts(unsigned long *sent, unsigned long *sent_bytes, unsigned long *received,
+	unsigned long *received_bytes);
+void xnet_stream_counts(unsigned long *writes, unsigned long *written_bytes, unsigned long *reads,
+	unsigned long *read_bytes);
+#endif
+
+/* ---------- globals */
+
+/* the network info's window: the host's ticks heard in it, the bytes when
+it began, and the last whole window's numbers (NONE: none yet) */
+static struct
+{
+	unsigned long started;
+	struct net_info_ticks ticks;
+	unsigned long up_bytes;
+	unsigned long down_bytes;
+	long loss;
+	long up_kbits;
+	long down_kbits;
+} net_info;
 
 /* ---------- private code */
 
@@ -145,13 +183,30 @@ static pixel32 latency_pixel(
 		(pixel32)(PIN(color->blue, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
+static boolean net_info_enabled(
+	void)
+{
+	static unsigned long changes_seen;
+	static boolean enabled;
+	static boolean read;
+	unsigned long changes = config_changes();
+
+	if (!read || changes != changes_seen)
+	{
+		enabled = config_boolean("display.net_info") ? TRUE : FALSE;
+		changes_seen = changes;
+		read = TRUE;
+	}
+	return enabled;
+}
+
 static boolean latency_meter_shown(
 	void)
 {
 	short connection;
 
-	/* (the setting first: off, nothing else is asked each frame) */
-	if (!latency_meter_enabled())
+	/* (the settings first: off, nothing else is asked each frame) */
+	if (!latency_meter_enabled() && !net_info_enabled())
 		return FALSE;
 	connection = game_connection();
 	return (connection == _game_connection_network_client || connection == _game_connection_network_server) &&
@@ -240,7 +295,84 @@ static long latency_slowest_client_ping(
 	return slowest;
 }
 
+/* the game's bytes so far each way (0 without the game list's sockets) */
+static void net_info_bytes(
+	unsigned long *up,
+	unsigned long *down)
+{
+	*up = *down = 0;
+#ifdef HALO_GAME_BROWSER
+	{
+		unsigned long datagrams[4], streams[4];
+
+		xnet_datagram_counts(&datagrams[0], &datagrams[1], &datagrams[2], &datagrams[3]);
+		xnet_stream_counts(&streams[0], &streams[1], &streams[2], &streams[3]);
+		*up = datagrams[1] + streams[1];
+		*down = datagrams[3] + streams[3];
+	}
+#endif
+}
+
+static void net_info_start(
+	unsigned long now)
+{
+	net_info.started = now;
+	net_info_ticks_reset(&net_info.ticks);
+	net_info_bytes(&net_info.up_bytes, &net_info.down_bytes);
+}
+
+/* the window's numbers, once it has run its time */
+static void net_info_update(
+	void)
+{
+	unsigned long now = system_milliseconds();
+	unsigned long elapsed = now - net_info.started;
+	unsigned long up, down;
+	long newest = net_info.ticks.newest;
+
+	if (!net_info.started)
+	{
+		net_info.loss = net_info.up_kbits = net_info.down_kbits = NONE;
+		net_info_start(now);
+		return;
+	}
+	if (elapsed < NET_INFO_WINDOW_MILLISECONDS)
+		return;
+	net_info_bytes(&up, &down);
+	net_info.loss = net_info_loss_percent(net_info.ticks.heard, net_info.ticks.skipped);
+	if (net_info.loss < 0)
+		net_info.loss = NONE;
+#ifdef HALO_GAME_BROWSER
+	net_info.up_kbits = net_info_kbits(up - net_info.up_bytes, elapsed);
+	net_info.down_kbits = net_info_kbits(down - net_info.down_bytes, elapsed);
+#endif
+	net_info_start(now);
+	/* (the next window's first tick is told against this one's last) */
+	net_info.ticks.newest = newest;
+}
+
+/* the NAT's word, "--" when internet play is off or still looking */
+static char const *net_info_nat_text(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	struct p2p_reach reach;
+
+	if (p2p_hosting_reach(&reach))
+		return net_info_nat_word(net_info_nat(reach.upnp == P2P_UPNP_FORWARDED, reach.strict, reach.settled,
+			reach.stun_answers));
+#endif
+	return net_info_nat_word(NET_INFO_NAT_UNKNOWN);
+}
+
 /* ---------- public code */
+
+void latency_meter_host_tick(
+	long game_time)
+{
+	if (net_info.started)
+		net_info_tick_heard(&net_info.ticks, game_time);
+}
 
 void latency_meter_draw(
 	void)
@@ -255,6 +387,8 @@ void latency_meter_draw(
 	short index;
 	long ping;
 	long silent;
+	boolean ping_row = TRUE;
+	boolean info = net_info_enabled();
 	wchar_t text[32];
 	real_argb_color color;
 	rectangle2d bounds;
@@ -262,8 +396,11 @@ void latency_meter_draw(
 	if (!latency_meter_shown())
 	{
 		latency_listening.listening = FALSE;
+		net_info.started = 0;
 		return;
 	}
+	if (info)
+		net_info_update();
 	silent = game_connection() == _game_connection_network_client ? latency_host_silent_milliseconds() : NONE;
 	if (cinematic_in_progress() && silent < LATENCY_SILENT_MILLISECONDS)
 		return;
@@ -278,9 +415,17 @@ void latency_meter_draw(
 	{
 		ping = latency_slowest_client_ping();
 		if (ping == NONE)
-			return;
-		bars = latency_bars(ping, &color);
-		usnprintf(text, NUMBEROF(text), L"Max ping %ld ms", MIN(ping, (long)LATENCY_MAXIMUM_MILLISECONDS));
+		{
+			/* (alone: no ping to show, only the network info) */
+			if (!info)
+				return;
+			ping_row = FALSE;
+		}
+		else
+		{
+			bars = latency_bars(ping, &color);
+			usnprintf(text, NUMBEROF(text), L"Max ping %ld ms", MIN(ping, (long)LATENCY_MAXIMUM_MILLISECONDS));
+		}
 	}
 	else if (silent >= LATENCY_SILENT_MILLISECONDS)
 	{
@@ -312,29 +457,78 @@ void latency_meter_draw(
 	offset_rectangle2d(&bounds, (short)-render.camera.viewport_bounds.x0, (short)-render.camera.viewport_bounds.y0);
 	top = (short)(bounds.y0 + (bounds.y1 - bounds.y0) * LATENCY_TOP_FRACTION);
 	right = (short)(bounds.x1 - LATENCY_RIGHT_MARGIN);
-	/* the bars, rising left to right, as many lit as earned */
-	bar_height = (short)MAX(line_height - 4, 4);
-	for (index = 0; index < LATENCY_BARS; index++)
+	if (ping_row)
 	{
-		rectangle2d bar;
-		real_argb_color bar_color = color;
-		short height = (short)(bar_height * (index + 1) / LATENCY_BARS);
+		rectangle2d text_bounds = bounds;
 
-		if (index >= bars)
+		/* the bars, rising left to right, as many lit as earned */
+		bar_height = (short)MAX(line_height - 4, 4);
+		for (index = 0; index < LATENCY_BARS; index++)
 		{
-			bar_color.red = bar_color.green = bar_color.blue = 0.25f;
-			bar_color.alpha = 0.6f * color.alpha;
+			rectangle2d bar;
+			real_argb_color bar_color = color;
+			short height = (short)(bar_height * (index + 1) / LATENCY_BARS);
+
+			if (index >= bars)
+			{
+				bar_color.red = bar_color.green = bar_color.blue = 0.25f;
+				bar_color.alpha = 0.6f * color.alpha;
+			}
+			bar.x0 = (short)(right - (LATENCY_BARS - index) * (LATENCY_BAR_WIDTH + LATENCY_BAR_GAP) + LATENCY_BAR_GAP);
+			bar.x1 = (short)(bar.x0 + LATENCY_BAR_WIDTH);
+			bar.y1 = (short)(top + line_height - 2);
+			bar.y0 = (short)(bar.y1 - height);
+			draw_quad(&bar, latency_pixel(&bar_color));
 		}
-		bar.x0 = (short)(right - (LATENCY_BARS - index) * (LATENCY_BAR_WIDTH + LATENCY_BAR_GAP) + LATENCY_BAR_GAP);
-		bar.x1 = (short)(bar.x0 + LATENCY_BAR_WIDTH);
-		bar.y1 = (short)(top + line_height - 2);
-		bar.y0 = (short)(bar.y1 - height);
-		draw_quad(&bar, latency_pixel(&bar_color));
+		/* the text, right-justified to their left */
+		text_bounds.x1 = (short)(right - LATENCY_BARS * (LATENCY_BAR_WIDTH + LATENCY_BAR_GAP) - LATENCY_TEXT_GAP);
+		text_bounds.y0 = top;
+		text_bounds.y1 = (short)(top + line_height);
+		draw_string_set_draw_mode(font_index, NONE, _text_justification_right, 0, &color);
+		rasterizer_draw_unicode_string(&text_bounds, NULL, NULL, 0, text);
+		top = (short)(top + line_height);
 	}
-	/* the text, right-justified to their left */
-	bounds.x1 = (short)(right - LATENCY_BARS * (LATENCY_BAR_WIDTH + LATENCY_BAR_GAP) - LATENCY_TEXT_GAP);
-	bounds.y0 = top;
-	bounds.y1 = (short)(top + line_height);
-	draw_string_set_draw_mode(font_index, NONE, _text_justification_right, 0, &color);
-	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, text);
+	/* the network info's lines under it, right-justified to the bars' edge */
+	if (info)
+	{
+		real_argb_color info_color;
+		short line;
+
+		info_color.alpha = 1.0f;
+		info_color.red = info_color.green = info_color.blue = 0.85f;
+		draw_string_set_draw_mode(font_index, NONE, _text_justification_right, 0, &info_color);
+		for (line = 0; line < NET_INFO_LINES; line++)
+		{
+			rectangle2d line_bounds = bounds;
+
+			switch (line)
+			{
+			case 0:
+				/* (a client's: the host's ticks it heard) */
+				if (game_connection() != _game_connection_network_client)
+					continue;
+				if (net_info.loss == NONE)
+					usnprintf(text, NUMBEROF(text), L"Loss --");
+				else
+					usnprintf(text, NUMBEROF(text), L"Loss %ld%%", net_info.loss);
+				break;
+			case 1:
+				if (net_info.up_kbits == NONE || net_info.down_kbits == NONE)
+					usnprintf(text, NUMBEROF(text), L"Up -- Down --");
+				else
+					usnprintf(text, NUMBEROF(text), L"Up %ld Down %ld kbps", MIN(net_info.up_kbits, 99999L),
+						MIN(net_info.down_kbits, 99999L));
+				break;
+			default:
+				usnprintf(text, NUMBEROF(text), L"NAT %hs", net_info_nat_text());
+				break;
+			}
+			text[NUMBEROF(text) - 1] = 0;
+			line_bounds.x1 = right;
+			line_bounds.y0 = top;
+			line_bounds.y1 = (short)(top + line_height);
+			rasterizer_draw_unicode_string(&line_bounds, NULL, NULL, 0, text);
+			top = (short)(top + line_height);
+		}
+	}
 }
