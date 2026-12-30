@@ -1616,6 +1616,40 @@ int browser_identity_revoked(const unsigned char *device_id)
 #define identity_wipe_key(data, size) memset((data), 0, (size_t)(size))
 #endif
 
+/* a GET of url with this device's token (Authorization: Delta), for what
+the network gives only to some devices (the game files' test channel): its
+HTTP status, its body in response and its length in *length. No token to
+send (none yet, no identity, not over HTTPS): 401, as the site would answer
+a device it doesn't grant. The browser thread's */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size)
+{
+	int status = 401;
+
+	if (length)
+		*length = 0;
+	if (response && size > 0)
+		response[0] = 0;
+	if (!url || !safe_for_key(url))
+		return status;
+#ifdef HALO_DELTA_IDENTITY
+	{
+		char token[IDENTITY_TOKEN_SIZE], headers[IDENTITY_TOKEN_SIZE + 64];
+
+		update_token();
+		if (identity_token(&identity, identity_clock(), token, sizeof(token)))
+		{
+			snprintf(headers, sizeof(headers), "Authorization: Delta %s\r\n", token);
+			status = posix_browser_send(url, NULL, 0, NULL, headers, response, size, error, error_size);
+			identity_wipe(token, sizeof(token));
+			identity_wipe(headers, sizeof(headers));
+			if (length)
+				*length = status && response ? (int)strlen(response) : 0;
+		}
+	}
+#endif
+	return status;
+}
+
 /* a request that takes the player key (members: the body's other JSON
 members, or ""): with this device's token (Authorization: Delta) when it
 has one. A token the site lost is asked for again and the request sent
