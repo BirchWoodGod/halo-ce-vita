@@ -3533,6 +3533,11 @@ static void vita_wizard_leave(void)
 {
 	vita_wizard_page_close();
 	vita_wizard.screen = -1;
+#ifdef HALO_VITA_SETUP_TOOL
+	/* (Warthog Vita Setup: the page is the tool; leaving it closes the tool - launcher_at_start) */
+	launcher.done = 1;
+	return;
+#endif
 	launcher.screen = _screen_maps;
 	launcher.selected = launcher.maps_row;
 	launcher.scroll = 0;
@@ -8199,6 +8204,34 @@ void launcher_at_start(void)
 	command_line(&setup, &play_now, mode, sizeof(mode), &joining);
 	set_root(platform_data_root());
 	modes_find();
+#ifdef HALO_VITA_SETUP_TOOL
+	/* Warthog Vita Setup: SET UP YOUR VITA opened at once, and the tool closed when it is left - never a game */
+	{
+		struct row opener;
+
+		(void)setup, (void)play_now, (void)joining, (void)open, (void)question, (void)because, (void)picked_why;
+		platform_log("launcher: Warthog Vita Setup: SET UP YOUR VITA");
+		memset(&opener, 0, sizeof(opener));
+		opener.action = _action_vita_wizard;
+		launcher.welcome = 0;
+		launcher.section = _section_maps;
+		launcher.in_panel = 1;
+		enter_screen(_screen_maps);
+		act(&opener);
+		if (launcher.screen != _screen_vita_wizard)
+		{
+			platform_log("launcher: Warthog Vita Setup: the page couldn't open");
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Warthog Vita Setup",
+				"The Vita page couldn't open. Close Warthog Vita Setup and try again.", NULL);
+			platform_release_window();
+			exit(EXIT_FAILURE);
+		}
+		run();
+		platform_log("launcher: Warthog Vita Setup closed");
+		platform_release_window();
+		exit(EXIT_SUCCESS);
+	}
+#endif
 	launcher.mode = mode_default();
 	if (mode[0])
 	{

@@ -1653,6 +1653,10 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 	the maps from the desktop) */
 	if (offering || config_boolean("debug.hidden_window") || config_real("debug.exit_after") > 0.0)
 		return FALSE;
+#ifdef HALO_VITA_SETUP_TOOL
+	/* (Warthog Vita Setup: no Halo CE data to offer; its page finds the player's Halo 2 and Halo 3 files itself) */
+	return FALSE;
+#endif
 	if (updater_gamescope())
 	{
 		platform_log("no game data: start Chupathingy once from Desktop Mode to add the maps");
@@ -2955,7 +2959,11 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #endif
 
 	/* "Chupathingy 0.5.0b" */
+#ifdef HALO_VITA_SETUP_TOOL
+	snprintf(title, sizeof(title), "Warthog Vita Setup (%s)", updater_version());
+#else
 	snprintf(title, sizeof(title), "Chupathingy %s", updater_version());
+#endif
 #ifdef HALO_ANDROID
 	{
 		int scale = (int)config_integer("display.window_scale");

@@ -445,6 +445,10 @@ def game_browser_defines(sln: Any) -> List[str]:
     # updates itself (port/linux/src/packaged_install.h)
     if getattr(sln, "packaged", False):
         defines.append("-DHALO_PACKAGED")
+    # configure.py --vita-setup-tool: Warthog Vita Setup, the PS Vita's PC
+    # tool (port/linux/src/launcher.c): SET UP YOUR VITA alone, no game
+    if getattr(sln, "vita_setup_tool", False):
+        defines.append("-DHALO_VITA_SETUP_TOOL")
     return defines
 
 

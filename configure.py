@@ -114,6 +114,13 @@ parser.add_argument(
     "--ark; without it every unit is as it is without the mode",
 )
 parser.add_argument(
+    "--vita-setup-tool",
+    action="store_true",
+    help="desktop builds with --halo2: Warthog Vita Setup, the PS Vita's PC tool (HALO_VITA_SETUP_TOOL): its window "
+    "opens on SET UP YOUR VITA and closes with it, and never starts a game; its own copies run headless with "
+    "--make-vita-maps as the game's do",
+)
+parser.add_argument(
     "--packaged",
     action="store_true",
     help="desktop builds: a package manager's build (HALO_PACKAGED; port/linux/src/packaged_install.h): "
@@ -203,6 +210,8 @@ for port in console_ports:
 args = parser.parse_args()
 if args.ark and args.halo2:
     parser.error("--ark and --halo2 are two builds of Project Ark's mode: pick one")
+if args.vita_setup_tool and not args.halo2:
+    parser.error("--vita-setup-tool needs --halo2 (the Vita page and its maker are Halo 2 and Halo 3 mode's)")
 
 # (a release's build updates itself, so it must check the updates'
 # signatures: never one whose update keys are all zero)
@@ -223,6 +232,7 @@ sln = SimpleNamespace(
     ark=args.ark,
     halo2=args.halo2,
     packaged=args.packaged,
+    vita_setup_tool=args.vita_setup_tool,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,
     port_portable=args.portable,
