@@ -9,20 +9,39 @@ in the sync head's file of the same name (followed through main's renames, BASE.
   - main's: missing, and main's own history since BASE added or removed that line (main took it in, then reworded,
     moved or dropped it: main's choice, with the commit that touched it as the evidence);
   - MISSING: neither - the Vita's own change, lost in the merge.
-Exit 1 when a line is MISSING (each listed by file, with the Vita commit that added it), 0 otherwise. Lines under 25
+Exit 1 when a line is MISSING (each listed by file, with the Vita commit that added it), 0 otherwise. The Vita's own
+layer (LAYER_FILES: the setup page, the maker, the sender, their tests and docs; LAYER_LINES: the make's Vita hunks) is
+never main's to drop: its missing lines are MISSING whatever main's history did. Lines under 25
 characters (braces, short returns) and files that are not C sources or headers are not read. --ignore FILE lists
-paths (one a line, # comments) whose missing lines were reviewed and are explained elsewhere.
+paths (one a line, # comments) whose missing lines were reviewed and are explained elsewhere, and single reviewed lines
+("line: TEXT", the line's text as it was).
 
 The rule this checks: a merge never takes a file whole from main where the Vita's layer touches it.
 """
 import argparse
 import collections
 import os
+import re
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = (".c", ".h", ".inc")
+# The Vita's own layer, whatever main does with it: the setup page, the maker and the sender live in warthog-vita (main
+# reverted them, chupathingyce #4625). A line of these files the head lacks is MISSING even where main's history removed
+# it - a sync never takes main's deletion of the Vita's layer. Read whatever their kind (tests, docs too).
+LAYER_FILES = re.compile(r"(^|/)(vita_wizard[^/]*|h3_vita_maps[^/]*|made_delta[^/]*|made_bind[^/]*|vita_maps_send[^/]*|"
+                         r"h3_sound_pack[^/]*|pack_record\.h|posix_process[^/]*|win32_process[^/]*|macos_vita_wizard[^/]*|"
+                         r"test_vita_wizard\.py|test_vita_maps_maker\.py|test_made_delta\.py|test_made_bind\.py|"
+                         r"vita-setup\.md|vita-maker-tests\.yml)$")
+# ... and the Vita's hunks in the make's shared files: their lines that name the Vita
+LAYER_LINES = (re.compile(r"(^|/)(h3_level\.[ch]|h3_level_[^/]*\.inc|h2_level\.[ch]|h3_sandbox\.c|h3_cache\.c)$"),
+               re.compile(r"vita", re.I))
+
+
+def layer(path, text):
+    """whether a line of a file is the Vita's own layer (LAYER_FILES, LAYER_LINES)"""
+    return bool(LAYER_FILES.search(path)) or (bool(LAYER_LINES[0].search(path)) and bool(LAYER_LINES[1].search(text)))
 
 
 def git(repo, *args):
@@ -40,9 +59,13 @@ def main():
     parser.add_argument("--all", action="store_true", help="list main's lines too, not only the MISSING ones")
     args = parser.parse_args()
     repo = args.engine
-    ignored = set()
+    ignored, ignored_lines = set(), set()
     if args.ignore:
         for line in open(args.ignore, encoding="utf-8"):
+            # ("line: TEXT" - one reviewed line, wherever it is, the rest of the line its text; else a path, # its note)
+            if line.startswith("line: "):
+                ignored_lines.add(line[6:].strip())
+                continue
             line = line.split("#", 1)[0].strip()
             if line:
                 ignored.add(line)
@@ -54,7 +77,7 @@ def main():
             renamed[parts[1]] = parts[2]
 
     files = [f for f in git(repo, "diff", "--name-only", "--diff-filter=AM", args.base, args.vita).splitlines()
-             if f.endswith(SOURCES)]
+             if f.endswith(SOURCES) or LAYER_FILES.search(f)]
     missing_total = main_total = kept_total = 0
     report = []
     for path in files:
@@ -70,7 +93,7 @@ def main():
             continue
         head_path = renamed.get(path, path)
         have = set(x.strip() for x in git(repo, "show", f"{args.head}:{head_path}").splitlines())
-        lost = [text for text in added if text not in have]
+        lost = [text for text in added if text not in have and text not in ignored_lines]
         kept_total += len(added) - len(lost)
         if not lost:
             continue
@@ -92,8 +115,8 @@ def main():
                 commit = line[9:]
             elif line.startswith("+") and not line.startswith("+++"):
                 vita_commit.setdefault(line[1:].strip(), commit)
-        mains = [(text, touched[text]) for text in lost if text in touched]
-        missing = [(text, vita_commit.get(text, "?")) for text in lost if text not in touched]
+        mains = [(text, touched[text]) for text in lost if text in touched and not layer(path, text)]
+        missing = [(text, vita_commit.get(text, "?")) for text in lost if text not in touched or layer(path, text)]
         main_total += len(mains)
         missing_total += len(missing)
         report.append((len(missing), path, head_path, missing, mains))

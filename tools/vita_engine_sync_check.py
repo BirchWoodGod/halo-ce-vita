@@ -57,6 +57,29 @@ CONSTANTS = [
     ("H2_MAKE_VERSION", H2 + "h2_level.h", r"H2_MAKE_VERSION\s*=\s*(\d+)"),
     ("H2_VITA_MAPS_FORMAT", H2 + "h2_level.h", r"H2_VITA_MAPS_FORMAT\s*=\s*(\d+)"),
 ]
+# (the Vita make's own: its make version steps - 31 the Vita's make on a PC, 32 the pixel pack, tag image and bind, 33 the
+# same choices on a 64-bit PC and the Vita - and the made files' formats main has none of once the setup page is the Vita's
+# alone (main reverted it, chupathingyce #4625): a main below the Vita's make version by these steps alone, or without
+# these numbers at all, still makes what the Vita reads)
+VITA_MAKE_STEPS = {31, 32, 33}
+VITA_ONLY = {"H3_LEVEL_BSP_VERSION", "H3_LEVEL_BITMAPS_VERSION", "H3_LEVEL_LIGHT_VERSION", "PIXEL_PACK_MAGIC",
+             "PIXEL_PACK_VERSION", "H3_VITA_MAPS_FORMAT", "LEVEL_IMAGE_VERSION", "LEVEL_IMAGE_MAGIC", "LEVEL_BIND_VERSION",
+             "LEVEL_BIND_MAGIC", "H3_SOUND_PACK_VERSION", "DELTA_VERSION", "H2_VITA_MAPS_FORMAT",
+             "H2_GEOMETRY_TABLE_VERSION", "pixel pack record", "bind layouts"}
+
+
+def accepted(name, here, there):
+    """whether the engine's value and main's differ only by the Vita make's own: a constant main has none of, or main's
+    make version below the engine's by the Vita make's steps alone"""
+    if here == there:
+        return True
+    if there is None and name in VITA_ONLY:
+        return True
+    if name == "H3_LEVEL_MAKE_VERSION" and str(here).isdigit() and str(there).isdigit() and int(there) < int(here):
+        return set(range(int(there) + 1, int(here) + 1)) <= VITA_MAKE_STEPS
+    return False
+
+
 # (the Halo 2 make's other builders, wherever they are defined)
 SEARCHED = ["H2_WEAPONS_BUILDER_VERSION", "H2_OBJANIM_BUILDER_VERSION", "H2_MATERIALS_BUILDER_VERSION",
             "H2_MENU_FILE_VERSION", "H2_GEOMETRY_TABLE_VERSION"]
@@ -196,9 +219,11 @@ def main():
     released_missing = against_ref is not None and not released_contained(args.engine, against_ref, label)
     mine, theirs = constants(engine), constants(against)
     missing = [name for name, value in mine.items() if value is None]
-    differ = [(name, mine[name], theirs.get(name)) for name in mine if mine[name] != theirs.get(name)]
+    differ = [(name, mine[name], theirs.get(name)) for name in mine if not accepted(name, mine[name], theirs.get(name))]
     for name in mine:
-        print(f"    {name:28} {mine[name]!s:24} {theirs.get(name)!s:24} {'' if mine[name] == theirs.get(name) else '<- differs'}")
+        same = mine[name] == theirs.get(name)
+        note = "" if same else "(the Vita make's own)" if accepted(name, mine[name], theirs.get(name)) else "<- differs"
+        print(f"    {name:28} {mine[name]!s:24} {theirs.get(name)!s:24} {note}")
     if missing:
         print("not found in the engine: " + ", ".join(missing))
         return 2
