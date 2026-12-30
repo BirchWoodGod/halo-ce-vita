@@ -110,6 +110,9 @@ static struct
 	BOOL initialized, enabled;
 	/* the map being prepared (its name as its file's, lower case), its keys, the next to start */
 	char map[64];
+	/* a Halo 2 or 3 level, begun as its loading screen went up
+	(prep_level_loading), and whether it had pipelines listed */
+	BOOL level, level_listed;
 	struct xgpu_shader_key_list keys;
 	unsigned long next;
 	/* where the keys are made before play: "at the loading screen", or
@@ -809,6 +812,7 @@ static void prep_begin(const char *map, BOOL loading)
 	prep_pipelines_free();
 #endif
 	snprintf(prep.map, sizeof(prep.map), "%s", map);
+	prep.level = prep.level_listed = FALSE;
 	prep.next = prep.done = prep.total = prep.made = prep.failed = 0;
 	prep.reported = FALSE;
 	prep.loading = loading;
@@ -895,6 +899,36 @@ void d3d8_gl_map_loading(const char *name)
 	prep_begin(map, TRUE);
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* (halo_gpu_level_loading: halo2_mode.c, as a Halo 2 or 3 level's header is
+read and its loading screen goes up) its shaders and pipelines made while
+the screen is up, as a Halo map's are at its own (game_precache_new_map's
+d3d8_gl_map_loading): its keys' and listed pipelines, and on bgfx the
+pipelines of its passes (d3d8_bgfx.inl's bg_h2_pipelines_frame). The level's
+scenario_load then finds them started (d3d8_gl_map_loaded), where before
+they were only begun there, in its first frames. Nothing waits for them:
+the screen is up for the level's own make meanwhile */
+static void prep_level_loading(const char *name)
+{
+	char map[64];
+
+	prep_map_name(map, sizeof(map), name);
+	/* (its header is read more than once as it loads: begun once) */
+	if (!prep_enabled() || (!strcmp(prep.map, map) && prep.level && prep_seconds() - prep.started < 30.0))
+		return;
+	prep_begin(map, TRUE);
+	prep.level = TRUE;
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h2p_level_loading(map);
+		/* (listed: its first frame need not be drawn through every shader) */
+		prep.level_listed = prep.pipelines.count > 0;
+	}
+#endif
+}
+#endif
+
 float d3d8_gl_map_progress(void)
 {
 	if (!prep.loading || !prep.total)
@@ -963,6 +997,12 @@ pipelines are made at a draw, so that they are made before it is shown */
 int halo_gpu_warm_draws(void)
 {
 #ifdef HALO_BGFX
+	/* (not a Halo 2 or 3 level whose pipelines were listed by an earlier
+	visit: its loading screen made them - prep_level_loading -, and the pass
+	took most of its first frame, Zanzibar's 1.8 s and Construct's 1.5 s on
+	an M4, to make the few the lists did not have) */
+	if (prep.level_listed)
+		return FALSE;
 	return prep_enabled() && bg_active();
 #else
 	return FALSE;

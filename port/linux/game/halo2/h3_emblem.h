@@ -30,6 +30,10 @@ enum
 /* the profile colours (0xRRGGBB) of the map's globals, up to most: their count, 0 none */
 long h3_emblem_palette(struct h3_cache *cache, unsigned long *colours, long most);
 
+/* the profile colours of the Halo 3 level being played (its own globals'), read once a map; 0 none (no Halo 3 level
+in, or none it can read) */
+long h3_emblem_level_palette(unsigned long *colours, long most);
+
 /* the emblem made from the map's sheets in the palette's colours (a colour number past the palette's the first
 colour): RGBA, side by side texels, a power of two (its own heap: h3_emblem_free); NULL where the map has no emblem sheet,
 or no pixels of it */

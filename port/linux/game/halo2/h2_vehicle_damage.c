@@ -1068,13 +1068,13 @@ boolean h2_vehicle_damage_owns_death(long vehicle_index)
 	return FALSE;
 }
 
-/* the converted vehicles' names in Halo 2's words (its HUD strings'
-"<vehicle>_flip": "to flip Shadow"), for the prompts' vehicle names
-(hud.c): the builder's, h2_vehicle_prompt_name_define */
+/* the converted vehicles' flip prompts in Halo 2's words (its HUD strings'
+"<vehicle>_flip": "to flip Shadow"), the words after the button (hud.c):
+the builder's, h2_vehicle_prompt_name_define */
 static struct
 {
 	char vehicle[48];
-	wchar_t name[32];
+	wchar_t flip[48];
 } h2vd_prompt_names[H2VD_MAXIMUM_DEFINITIONS];
 static long h2vd_prompt_name_count;
 
@@ -1188,33 +1188,44 @@ wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, bool
 
 void h2_vehicle_prompt_name_define(char const *vehicle, char const *name)
 {
-	long i;
+	static char const words[] = " to flip ";
+	wchar_t *flip;
+	long length = 0, i;
 
 	if (h2vd_prompt_name_count >= H2VD_MAXIMUM_DEFINITIONS)
 		return;
 	snprintf(h2vd_prompt_names[h2vd_prompt_name_count].vehicle, sizeof(h2vd_prompt_names[0].vehicle), "%s", vehicle);
-	for (i = 0; name[i] && i < 31; i++)
-		h2vd_prompt_names[h2vd_prompt_name_count].name[i] = (wchar_t)(unsigned char)name[i];
-	h2vd_prompt_names[h2vd_prompt_name_count].name[i] = 0;
+	flip = h2vd_prompt_names[h2vd_prompt_name_count].flip;
+	for (i = 0; words[i]; i++)
+		flip[length++] = (wchar_t)words[i];
+	for (i = 0; name[i] && length < (long)NUMBEROF(h2vd_prompt_names[0].flip) - 1; i++)
+		flip[length++] = (wchar_t)(unsigned char)name[i];
+	flip[length] = 0;
 	h2vd_prompt_name_count++;
 }
 
-/* (hud.c) a Halo 2 level's vehicle's name in Halo 2's words; NULL none */
-wchar_t const *h2_vehicle_prompt_name(long definition_index)
+/* (hud.c) a Halo 2 level's vehicle's flip prompt, the words after the
+button, with the vehicle's name as Halo 2's own HUD strings have it (" to
+flip Shadow"). Without it the prompt was the stand-in's message with the
+stand-in's vehicle name as a second run of text, which Halo 2's font draws
+with no space before it ("to flipGhost"). NULL: none (not a Halo 2 level's
+vehicle, or its strings hold no flip line for it) */
+wchar_t const *h2_vehicle_flip_prompt(long vehicle_index)
 {
+	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
 	char const *name;
 	long i;
 
-	if (definition_index == NONE)
+	if (!vehicle || vehicle->object.type != _object_type_vehicle)
 		return NULL;
 	h2vd_level();
 	if (!h2vd.halo2)
 		return NULL;
-	name = tag_get_name(definition_index);
+	name = tag_get_name(vehicle->definition_index);
 	for (i = 0; i < h2vd_prompt_name_count; i++)
 	{
 		if (!strcmp(h2vd_prompt_names[i].vehicle, name))
-			return h2vd_prompt_names[i].name;
+			return h2vd_prompt_names[i].flip;
 	}
 	return NULL;
 }

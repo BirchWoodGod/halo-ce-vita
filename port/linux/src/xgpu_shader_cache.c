@@ -456,7 +456,7 @@ GLuint xgpu_shader_cache_submit(GLenum type, const char *source)
 	memcpy(entry->source, source, length + 1);
 	entry->length = length;
 	entry->shader = glCreateShader(type);
-	glShaderSource(entry->shader, 1, (const GLchar *const *)&entry->source, NULL);
+	xgpu_shader_source(entry->shader, type, entry->source);
 	glCompileShader(entry->shader);
 	entry->submitted = TRUE;
 	shader_name_set(entry);
@@ -565,7 +565,7 @@ void xgpu_shader_cache_warm(void (*linked)(GLuint vertex_shader, GLuint fragment
 			if (!text || entry->shader)
 				continue;
 			entry->shader = glCreateShader(entry->type);
-			glShaderSource(entry->shader, 1, &text, NULL);
+			xgpu_shader_source(entry->shader, entry->type, text);
 			glCompileShader(entry->shader);
 			shaders++;
 #ifdef HALO_CONSOLE_CACHE_SCREEN

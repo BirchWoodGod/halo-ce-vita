@@ -28,4 +28,14 @@ struct collision_plane;
 boolean h2_player_physics_ground_hold(long biped_index, boolean walking, unsigned long collision_flags, real height, real width,
 	real minimum_normal_k, real_point3d *position, real_vector3d *velocity, struct collision_plane *collisions, short collision_count);
 
+/* (bipeds.c) Halo 2's falls on a Halo 2 level: no landing damage, and in
+multiplayer no fatal fall either (h2_player_physics.c) */
+enum
+{
+	H2_FALLS_ENGINE,
+	H2_FALLS_FATAL_ONLY,
+	H2_FALLS_NONE
+};
+long h2_player_physics_fall_rule(void);
+
 #endif

@@ -29,6 +29,7 @@ the shared maps open and play.)
 #include "h2_cache.h"
 #include "h2_tag_dump.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
+#include "h2_map_storage.h"
 /* (the inflates whose sizes are known: libdeflate's decompressor, inflate_whole) */
 /* (port) Project Ark inflates these with libdeflate when it has it; Halo 2
 mode has zlib alone for now (HALO_H2_LIBDEFLATE) */
@@ -182,6 +183,11 @@ struct h2_cache
 	struct h2_cache *shared[H2_RESOURCE_FILES];
 	boolean shared_tried[H2_RESOURCE_FILES];
 	FILE *textures;
+	/* (port) an MCC Workshop map stored whole whose bitmaps' pixels are in
+	the map itself, not in textures.dat: its textures the map's own file
+	(mcc_textures_probe) */
+	boolean stored_whole;
+	boolean textures_in_map;
 	unsigned char *touched;     /* (HALO_H2_DEBUG: the chunks read, a byte each) */
 	/* (MCC: the decompressed file read lazily - its header, its chunks'
 	table; segments of whole chunks inflated when first touched, kept for
@@ -376,6 +382,23 @@ H2_ALIGN static void why_set(
 	}
 }
 
+/* (h2_level.c) the folder of one of Halo 2's shared files for a map in
+`preferred`: an MCC Workshop item's own (shared.map and the rest when it
+ships them, for its own maps only), else MCC's (h2_level.h) */
+char const *h2_resource_directory(char const *preferred, char const *file);
+
+/* the folder a map of `directory` reads its shared map `name` (shared,
+mainmenu, single_player_shared) from: h2_resource_directory's */
+H2_ALIGN static char const *base_directory(
+	char const *directory,
+	char const *name)
+{
+	char file[64];
+
+	snprintf(file, sizeof(file), "%s.map", name);
+	return h2_resource_directory(directory, file);
+}
+
 H2_ALIGN static FILE *resource_file(
 	struct h2_cache *cache,
 	unsigned long selector)
@@ -389,7 +412,7 @@ H2_ALIGN static FILE *resource_file(
 		char path[H2_CACHE_NAME_SIZE + 64];
 
 		cache->file_tried[selector] = TRUE;
-		snprintf(path, sizeof(path), "%s%s.map", cache->directory, names[selector]);
+		snprintf(path, sizeof(path), "%s%s.map", base_directory(cache->directory, names[selector]), names[selector]);
 		/* (a shared map is used only if it is one) */
 		if (h2_cache_file_is_halo2(path))
 		{
@@ -866,10 +889,9 @@ out:
 H2_ALIGN static unsigned long mcc_inflate_chunk(struct h2_cache *cache, unsigned long k, unsigned char *out, unsigned long room)
 {
 	unsigned long csize = cache->chunk_sizes[k];
-	z_stream stream;
-	int status;
-	unsigned long done;
+	unsigned long done, whole;
 	unsigned long long started;
+	long made;
 
 	/* (a chunk stored as it is: its size negative, -0x40000 - deflate would
 	not have made it smaller. 06b and 07a have one each) */
@@ -897,31 +919,28 @@ H2_ALIGN static unsigned long mcc_inflate_chunk(struct h2_cache *cache, unsigned
 	/* (libdeflate's: the stream inflated whole into the room - zlib's
 	Z_STREAM_END -, else zlib's as before) */
 	started = vita_host_time_us();
+	made = inflate_whole(cache->compressed + 2, csize - 2, out, room, FALSE);
+	if (made >= 0)
 	{
-		long made = inflate_whole(cache->compressed + 2, csize - 2, out, room, FALSE);
-
-		if (made >= 0)
-		{
-			io_inflated(started);
-			chunk_keep(cache, k, out, (unsigned long)made);
-			return (unsigned long)made;
-		}
+		io_inflated(started);
+		chunk_keep(cache, k, out, (unsigned long)made);
+		return (unsigned long)made;
 	}
-	memset(&stream, 0, sizeof(stream));
-	if (inflateInit2(&stream, -15) != Z_OK)
-		return 0;
-	stream.next_in = cache->compressed + 2;
-	stream.avail_in = (uInt)(csize - 2);
-	stream.next_out = out;
-	stream.avail_out = (uInt)room;
-	status = inflate(&stream, Z_FINISH);
-	done = stream.total_out;
-	inflateEnd(&stream);
+	/* (zlib's: a stream with no end marker is fine - some Workshop maps'
+	every chunk is one -, the caller checks it has the bytes it asked for:
+	h2_map_storage.h) */
+	made = h2_map_storage_inflate(cache->compressed, csize, out, room);
 	io_inflated(started);
-	/* (inflated whole - to its stream's end -: kept, chunk_keep) */
-	if (status == Z_STREAM_END)
+	if (made < 0)
+		return 0;
+	done = (unsigned long)made;
+	/* (inflated whole - the chunk's every byte -: kept, chunk_keep) */
+	whole = cache->whole_size - H2_MCC_HEADER_SIZE - k * H2_MCC_CHUNK_SIZE;
+	if (whole > H2_MCC_CHUNK_SIZE)
+		whole = H2_MCC_CHUNK_SIZE;
+	if (done == room && room == whole)
 		chunk_keep(cache, k, out, done);
-	return status == Z_STREAM_END || status == Z_BUF_ERROR ? done : 0;
+	return done;
 }
 
 /* ---------- HALO_H2_CACHE_STRESS=1 (a test build's, never a release's nor
@@ -1238,10 +1257,190 @@ H2_ALIGN static unsigned char *mcc_bytes(struct h2_cache *cache, unsigned long o
 	return segment->data + (offset - start);
 }
 
+H2_ALIGN char const *h2_cache_tag_name(struct h2_cache const *cache, long index);
+
+/* (port) the maps whose pixels are in themselves (mcc_textures_probe), by
+their file's path, for the readers that open the textures' file without a
+cache (h2_texture_source.c): h2_cache_textures_in_map */
+enum { TEXTURES_IN_MAP_KEPT = 8 };
+
+static pthread_mutex_t textures_in_map_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static struct
+{
+	char paths[TEXTURES_IN_MAP_KEPT][H2_CACHE_NAME_SIZE + 64];
+	unsigned next;
+} textures_in_map;
+
+/* (said once a map: every open of it decides the same) */
+H2_ALIGN static boolean textures_in_map_note(
+	char const *path)
+{
+	long k;
+
+	pthread_mutex_lock(&textures_in_map_lock);
+	for (k = 0; k < TEXTURES_IN_MAP_KEPT && strcasecmp(textures_in_map.paths[k], path); k++)
+		;
+	if (k < TEXTURES_IN_MAP_KEPT)
+	{
+		pthread_mutex_unlock(&textures_in_map_lock);
+		return FALSE;
+	}
+	k = (long)(textures_in_map.next++ % TEXTURES_IN_MAP_KEPT);
+	snprintf(textures_in_map.paths[k], sizeof(textures_in_map.paths[k]), "%s", path);
+	pthread_mutex_unlock(&textures_in_map_lock);
+	return TRUE;
+}
+
+H2_ALIGN boolean h2_cache_textures_in_map(
+	char const *path)
+{
+	boolean found = FALSE;
+	long k;
+
+	if (!path || !path[0])
+		return FALSE;
+	pthread_mutex_lock(&textures_in_map_lock);
+	for (k = 0; k < TEXTURES_IN_MAP_KEPT && !found; k++)
+		found = !strcasecmp(textures_in_map.paths[k], path);
+	pthread_mutex_unlock(&textures_in_map_lock);
+	return found;
+}
+
+/* (port) whether a texture entry - its chunk count, each chunk's size,
+then the chunks, as textures.dat's - is at reference in file: its sizes add
+up to the entry's (texture_read's test) */
+H2_ALIGN static boolean texture_entry_shaped(
+	FILE *file,
+	unsigned long reference,
+	unsigned long size)
+{
+	unsigned long chunks, held, i, sum = 0;
+	unsigned char *head;
+
+	if (!file || reference == 0xFFFFFFFFUL || size < 8 || !(head = texture_head_read(file, reference, size, &chunks, &held)))
+		return FALSE;
+	for (i = 0; i < chunks; i++)
+	{
+		long csize = (long)read_le32(head + 4 + 4 * i);
+
+		sum += (unsigned long)(csize < 0 ? -csize : csize);
+	}
+	free(head);
+	return sum == size - 4 * (chunks + 1);
+}
+
+/* (port) where an MCC Workshop map's bitmaps' pixels are. MCC's own maps
+and most Workshop maps built on them keep them in textures.dat; a Workshop
+map built by the editing kit without one keeps them in the map itself, at
+offsets of its own image, in textures.dat's entry shape (#4414's survey:
+Hemostasis 1,816 of 1,816, Chronopolis 2,212 of 2,212, MCC's textures.dat
+holding none of them; Halo 2 XL's larger campaign levels too). Read from
+the first images of up to 16 bitmaps: how many were probed, how many are
+entries in the map's file (a map stored whole: its image is its file), in
+textures.dat, and inside the map's image at all */
+H2_ALIGN static void mcc_textures_probe(
+	struct h2_cache *cache,
+	long *probed,
+	long *in_map,
+	long *in_dat,
+	long *inside)
+{
+	enum { PROBED = 16, IMAGES = 0x44, IMAGE_SIZE = 0xA8, IMAGE_REFERENCE = 0x38, IMAGE_BYTES = 0x50 };
+	long index, count = h2_cache_tag_count(cache);
+	FILE *own = cache->stored_whole && cache->path[0] ? fopen(cache->path, "rb") : NULL;
+
+	*probed = *in_map = *in_dat = *inside = 0;
+	h2_file_unbuffered(own);
+	for (index = 0; index < count && *probed < PROBED; index++)
+	{
+		struct h2_cache_tag tag;
+		unsigned char const *image;
+		unsigned long elements, reference, size;
+		long images;
+
+		if (!h2_cache_tag_get(cache, index, &tag) || tag.group_tag != 0x6269746DUL || !tag.address ||
+			!h2_cache_block(cache, tag.address + IMAGES, IMAGE_SIZE, &images, &elements) || images <= 0 ||
+			!(image = (unsigned char const *)h2_cache_at(cache, elements, IMAGE_SIZE)))
+		{
+			continue;
+		}
+		reference = read_le32(image + IMAGE_REFERENCE);
+		size = read_le32(image + IMAGE_BYTES);
+		if (reference == 0xFFFFFFFFUL || !reference || !size)
+			continue;
+		(*probed)++;
+		*inside += reference >= H2_MCC_HEADER_SIZE && reference < cache->whole_size && size <= cache->whole_size - reference;
+		*in_map += own && texture_entry_shaped(own, reference, size);
+		*in_dat += texture_entry_shaped(cache->textures, reference, size);
+	}
+	if (own)
+		fclose(own);
+}
+
+/* (MCC) every tag the map lists without data - shared.map's - is the shared
+map's at the same index: the same group, handle and name, with data there.
+A map made for another shared.map (a Workshop item's own, which inserts or
+reorders tags, or an older MCC's) finds other tags at those indexes, and
+read so it would play with the wrong ones and never say: such a map is
+refused instead, as is one that lists shared tags with no shared map to
+read them from. A map that lists none (most Workshop maps, every campaign
+level) needs no shared map. 23,131 entries at most (MCC's) */
+H2_ALIGN static boolean mcc_shared_tags_match(struct h2_cache *cache, char *why, long why_size)
+{
+	struct h2_cache *shared = cache->shared[2];
+	unsigned char *entries;
+	unsigned char const *p;
+	long i, listed = 0, wrong = 0, first = NONE;
+
+	if (!cache->tag_count)
+		return TRUE;
+	entries = malloc((unsigned long)cache->tag_count * 16);
+	if (!entries)
+	{
+		why_set(why, why_size, "out of memory");
+		return FALSE;
+	}
+	p = mcc_bytes(cache, cache->index_offset + (cache->tags_address - H2_CACHE_BASE_ADDRESS), (unsigned long)cache->tag_count * 16);
+	if (!p)
+	{
+		free(entries);
+		why_set(why, why_size, "its tag index cannot be read");
+		return FALSE;
+	}
+	memcpy(entries, p, (unsigned long)cache->tag_count * 16);
+	for (i = 0; i < cache->tag_count; i++)
+	{
+		unsigned char const *entry = entries + 16 * i;
+		unsigned long group = read_le32(entry), handle = read_le32(entry + 4);
+		struct h2_cache_tag other;
+
+		/* (an empty slot, or one of its own) */
+		if (group == 0xFFFFFFFFUL || read_le32(entry + 8))
+			continue;
+		listed++;
+		if (!shared || !h2_cache_tag_get(shared, i, &other) || other.group_tag != group || other.handle != handle ||
+			!other.address || strcmp(h2_cache_tag_name(cache, i), h2_cache_tag_name(shared, i)))
+		{
+			if (first == NONE)
+				first = i;
+			wrong++;
+		}
+	}
+	free(entries);
+	if (!wrong)
+		return TRUE;
+	platform_log("h2 cache: %s: %ld of the %ld tags it lists without data are not %s's (the first: %ld, %s): refused",
+		cache->name, wrong, listed, shared ? shared->path : "a shared map's", first, h2_cache_tag_name(cache, first));
+	why_set(why, why_size, shared ? "it was made for another shared.map" : "it needs a shared.map, and none was found");
+	return FALSE;
+}
+
 H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, char *why, long why_size)
 {
 	unsigned char *p;
 	unsigned long n, index_offset, mask, name_count, name_data, name_bytes, name_offsets, tags, count, i, table;
+	int storage;
 
 	cache->mcc = TRUE;
 	if (!file_read_at(cache->files[0], 0, cache->header_bytes, H2_MCC_HEADER_SIZE))
@@ -1251,13 +1450,15 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 	}
 	n = cache->whole_size = read_le32(cache->header_bytes + 8);
 	table = read_le32(cache->header_bytes + 0x310);
-	cache->chunk_count = read_le32(cache->header_bytes + 0x314);
-	if (n < H2_MCC_HEADER_SIZE || n > H2_MCC_MAXIMUM_BYTES || table > cache->file_sizes[0] ||
-		cache->chunk_count > cache->file_sizes[0] / 8 || cache->chunk_count * 8 > cache->file_sizes[0] - table)
+	/* (stored whole, or in chunks: h2_map_storage.h. A Workshop map is often
+	stored whole, and may keep a chunk table that isn't its own) */
+	storage = h2_map_storage(cache->header_bytes, H2_MCC_HEADER_SIZE, cache->file_sizes[0]);
+	if (storage == _h2_map_stored_none)
 	{
-		why_set(why, why_size, "its compressed data cannot be read");
+		why_set(why, why_size, "its data is stored in a way this game can't read");
 		return FALSE;
 	}
+	cache->chunk_count = storage == _h2_map_stored_whole ? h2_map_storage_whole_chunks(n) : read_le32(cache->header_bytes + 0x314);
 	cache->chunk_sizes = malloc((cache->chunk_count + 1) * sizeof(unsigned long));
 	cache->chunk_offsets = malloc((cache->chunk_count + 1) * sizeof(unsigned long));
 	cache->compressed = malloc(H2_MCC_CHUNK_SIZE * 2);
@@ -1266,8 +1467,17 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 		why_set(why, why_size, "out of memory");
 		return FALSE;
 	}
+	/* (stored whole: its chunks the file's own bytes, each stored as it is -
+	the reads below are the chunked map's, with no table to read) */
+	cache->stored_whole = storage == _h2_map_stored_whole;
+	if (storage == _h2_map_stored_whole)
+	{
+		for (i = 0; i < cache->chunk_count; i++)
+			h2_map_storage_whole_chunk(n, i, &cache->chunk_sizes[i], &cache->chunk_offsets[i]);
+	}
 	/* (the chunk table in one read: 8 bytes a read were some 200 reads a
 	map's open, each a card access on the Vita) */
+	else
 	{
 		unsigned char *entries = malloc(cache->chunk_count * 8 + 1);
 
@@ -1354,10 +1564,14 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 	/* the shared map's tags (those this one lists without data) */
 	if (shared_maps)
 	{
-		cache->shared[2] = mcc_open(cache->directory, "shared", FALSE, NULL, 0);
+		cache->shared[2] = mcc_open(base_directory(cache->directory, "shared"), "shared", FALSE, NULL, 0);
 		cache->shared_tried[2] = TRUE;
 		if (cache->shared[2])
 			cache->shared[2]->segment_alloc = cache->segment_alloc, cache->shared[2]->segment_free = cache->segment_free;
+		/* (and the tags it lists without data are that shared map's:
+		mcc_shared_tags_match) */
+		if (!mcc_shared_tags_match(cache, why, why_size))
+			return FALSE;
 	}
 	{
 		char path[H2_CACHE_NAME_SIZE + 64];
@@ -1368,6 +1582,53 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 
 		(void)path;
 		cache->textures = textures_dat_open(cache->directory);
+	}
+	/* (an MCC Workshop map may keep its bitmaps' pixels in itself: read
+from its file when it is stored whole; compressed, refused - the chunks
+of its image are not read as textures yet) */
+	if (h2_cache_is_workshop(cache))
+	{
+		long probed, in_map, in_dat, inside;
+
+		mcc_textures_probe(cache, &probed, &in_map, &in_dat, &inside);
+		if (in_map && in_dat)
+			platform_log("h2 cache: %s: of %ld bitmaps' first images, %ld are entries in the map, %ld in textures.dat", cache->name,
+				probed, in_map, in_dat);
+		if (!cache->stored_whole && probed && !in_dat && inside == probed)
+		{
+			platform_log("h2 cache: %s: none of %ld bitmaps' first images is in textures.dat; they are inside its compressed image",
+				cache->name, probed);
+			why_set(why, why_size, "its bitmaps are stored inside the map, compressed, which this game can't read yet");
+			return FALSE;
+		}
+		/* (some found in neither: made for another textures.dat - the
+Workshop's 2023 Spawn Marines and Elites, 57% of its references on
+entries of MCC's today. A bitmap not read fails the level's make anyway:
+said plainly here instead) */
+		if (probed && (in_map > in_dat ? in_map : in_dat) < probed)
+		{
+			platform_log("h2 cache: %s: of %ld bitmaps' first images, %ld are entries in textures.dat, %ld in the map", cache->name,
+				probed, in_dat, in_map);
+			why_set(why, why_size, "it was made for a different textures.dat");
+			return FALSE;
+		}
+		cache->textures_in_map = cache->stored_whole && in_map > in_dat;
+	}
+	if (cache->textures_in_map)
+	{
+		FILE *own = fopen(cache->path, "rb");
+
+		if (own)
+		{
+			h2_file_unbuffered(own);
+			if (cache->textures)
+				fclose(cache->textures);
+			cache->textures = own;
+			if (textures_in_map_note(cache->path))
+				platform_log("h2 cache: %s: stored whole, its bitmaps' pixels in the map itself (%s)", cache->name, cache->path);
+		}
+		else
+			cache->textures_in_map = FALSE;
 	}
 	/* (HALO_H2_GAMEPLAY=disc: the Xbox disc's gameplay values where MCC's
 	tags have the title update's: h2_xbox_tags.c) */
@@ -1747,7 +2008,11 @@ H2_ALIGN struct h2_cache *h2_cache_open_view(
 	{
 		char const *h2_resource_directory(char const *preferred, char const *file);
 
-		view->textures = textures_dat_open(view->directory);
+		view->textures_in_map = base->textures_in_map;
+		view->stored_whole = base->stored_whole;
+		view->textures = base->textures_in_map ? fopen(base->path, "rb") : textures_dat_open(view->directory);
+		if (base->textures_in_map)
+			h2_file_unbuffered(view->textures);
 	}
 	for (i = 0; i < H2_RESOURCE_FILES; i++)
 	{
@@ -1861,6 +2126,10 @@ H2_ALIGN struct h2_cache *h2_cache_open(
 	unsigned long started;
 	boolean game_thread = halo_thread_index() == halo_game_thread_index();
 
+	/* (a shared map asked for by name: from the folder the level in play
+	reads it from - an MCC Workshop item's own, else MCC's) */
+	if (name && (!strcasecmp(name, "shared") || !strcasecmp(name, "mainmenu") || !strcasecmp(name, "single_player_shared")))
+		maps_directory = base_directory(maps_directory, name);
 	if (kept.cache && game_thread && cache_share_enabled() && !strcasecmp(kept.name, name) && !strcmp(kept.directory, maps_directory))
 	{
 		kept.users++;
@@ -1933,6 +2202,12 @@ H2_ALIGN char const *h2_cache_name(
 	struct h2_cache const *cache)
 {
 	return cache->name;
+}
+
+H2_ALIGN boolean h2_cache_is_workshop(
+	struct h2_cache const *cache)
+{
+	return cache && h2_map_storage_workshop_folder(cache->directory);
 }
 
 H2_ALIGN char const *h2_cache_scenario_path(
@@ -2462,8 +2737,8 @@ H2_ALIGN boolean h2_cache_resource_read(
 		if (selector && !source && !cache->shared_tried[selector] && selector >= 2)
 		{
 			cache->shared_tried[selector] = TRUE;
-			source = cache->shared[selector] = mcc_open(cache->directory,
-				selector == 2 ? "shared" : "single_player_shared", FALSE, NULL, 0);
+			source = cache->shared[selector] = mcc_open(base_directory(cache->directory,
+				selector == 2 ? "shared" : "single_player_shared"), selector == 2 ? "shared" : "single_player_shared", FALSE, NULL, 0);
 			if (source)
 				source->segment_alloc = cache->segment_alloc, source->segment_free = cache->segment_free;
 		}

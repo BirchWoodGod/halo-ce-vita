@@ -8213,10 +8213,17 @@ H2_ALIGN static void cannot_die_set(long object_index, boolean on)
 		rt.cannot_die[i] = rt.cannot_die[--rt.cannot_die_count];
 }
 
+boolean h3_level_direct_loaded(void);
+boolean h3_campaign_object_pinned(long object_index);
+
 H2_ALIGN boolean h2_ai_object_cannot_die(
 	long object_index)
 {
 	short i;
+
+	/* (a Halo 3 level: its scripts' ai_cannot_die and object_cannot_die, h3_campaign.c) */
+	if (h3_level_direct_loaded())
+		return h3_campaign_object_pinned(object_index);
 
 	for (i = 0; i < rt.cannot_die_count; i++)
 	{

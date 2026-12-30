@@ -1,5 +1,5 @@
 """Without lua.scripts, SPV3 mode runs only SPV3's own Lua files as its
-installer wrote them (port/linux/src/spv3_installer.c:
+installer wrote them (port/common/modes/spv3/host/spv3_installer.c:
 spv3_installer_known_lua, asked by port/linux/game/lua_scripting.c). "Its
 own" was the file's name, size and CRC-32, and a CRC-32 can be matched by
 any file of the right size with four bytes chosen for it. It is now the
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-INSTALLER = (ROOT / "port/linux/src/spv3_installer.c").read_text(encoding="utf-8")
+INSTALLER = (ROOT / "port/common/modes/spv3/host/spv3_installer.c").read_text(encoding="utf-8")
 ROW = re.compile(r'\{ "([0-9a-f-]+)", "(lua/[^"]+)", (\d+)UL, 0x([0-9a-f]+)UL(?:,\s*"([0-9a-f]*)")? \}')
 RELEASE = INSTALLER[INSTALLER.index("static const struct spv3_file spv3_files[] ="):]
 RELEASE = RELEASE[:RELEASE.index("#else")]

@@ -375,7 +375,7 @@ static struct
 {
 	pthread_mutex_t lock;
 	boolean lock_made;
-	struct h3o8_prop_colours { unsigned long definition; int count; float colour[4][3]; float upper[4][3]; boolean logged; char name[64]; } *entries;
+	struct h3o8_prop_colours { unsigned long definition; long object_tag; int count; float colour[4][3]; float upper[4][3]; boolean logged; char name[64]; } *entries;
 	long count, capacity;
 	long added, none;           /* (the level's objects added, those naming no colours) */
 } h3o8_props = { PTHREAD_MUTEX_INITIALIZER, TRUE };
@@ -413,6 +413,7 @@ H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definitio
 
 	memset(&e, 0, sizeof(e));
 	e.definition = definition;
+	e.object_tag = object_tag;
 	e.count = h3o8_object_colours_bounds(build->cache, object_tag, e.colour, e.upper);
 	snprintf(e.name, sizeof(e.name), "%s", object_tag != NONE && h3_cache_tag_name(build->cache, object_tag) ?
 		tag_short_name(h3_cache_tag_name(build->cache, object_tag)) : "none");
@@ -432,6 +433,24 @@ H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definitio
 		h3o8_props.none += e.count == 0;
 	}
 	pthread_mutex_unlock(&h3o8_props.lock);
+}
+
+/* (h3_sound1.c) the Halo 3 object tag (the map's tag index) a level object's made definition was made from, NONE none:
+what a round hitting it reads its surface's material from */
+long h3_level_object_h3_tag(long definition_index)
+{
+	long i, tag = NONE;
+
+	if (definition_index == NONE)
+		return NONE;
+	h3o8_props_lock();
+	for (i = 0; i < h3o8_props.count && tag == NONE; i++)
+	{
+		if ((h3o8_props.entries[i].definition & 0xFFFF) == ((unsigned long)definition_index & 0xFFFF))
+			tag = h3o8_props.entries[i].object_tag;
+	}
+	pthread_mutex_unlock(&h3o8_props.lock);
+	return tag;
 }
 
 /* a point t of the way from a to b in hue / saturation / value (hue the short way round), each

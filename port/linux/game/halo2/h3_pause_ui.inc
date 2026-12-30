@@ -575,13 +575,14 @@ static void h3pu_legend_draw(struct h3fu_screen const *screen)
 		wchar_t text[H3FU_TEXT];
 		long n;
 
-		/* (without Halo 3's fonts - MCC's files have no font package - the buttons' pictures, U+E100 to U+E103, are
-		their letters, as this menu's own legend has them: this engine's font has no such pictures) */
+		/* (without Halo 3's fonts - MCC's files have no font package - the buttons' pictures, U+E100 to U+E103, come
+		from MCC's icon package with our own font's words; their letters, as this menu's own legend has them, where
+		that is not there either) */
 		for (n = 0; screen->legend_text[n] && n < H3FU_TEXT - 1; n++)
 		{
 			wchar_t c = screen->legend_text[n];
 
-			text[n] = !h3_font_ready() && c >= 0xE100 && c <= 0xE103 ? (wchar_t)"ABXY"[c - 0xE100] : c;
+			text[n] = !h3_font_ready() && c >= 0xE100 && c <= 0xE103 && !h3_font_has(H3_FONT_OURS, c) ? (wchar_t)"ABXY"[c - 0xE100] : c;
 		}
 		text[n] = 0;
 		text_color(&screen->legend, 1.0f, argb);

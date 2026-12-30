@@ -79,8 +79,8 @@ It is the 64-bit build of the other systems (`HALO_64BIT`: see
 Like the 32-bit build, it plays the Custom Edition maps of Halo PC
 (`assets_halo/ce/`), HaloMD's maps (`assets_halo/md/`) and Halo PC's own (`assets_halo/pc/`). It plays with the 32-bit builds
 and the other ports over the network, and it is a dedicated server too
-(`server/README.md`). Its releases are a separate download,
-`chupathingyce-windows64-release.zip`, which its self-updater asks for.
+(`server/README.md`). Releases have it as
+`Chupathingy-<version>-Windows-x64.zip`. It is the only Windows download from 0.9.3a.
 
 ## Start the game
 
