@@ -773,11 +773,23 @@ static void h2_influence_add_type(struct h2_influence_list *list, short type, re
 
 /* a zone's game bits (Halo 2's relevant games: slayer 0, oddball 1, king
 2, CTF 3, race 4) for the running game type */
+/* Juggernaut running (this engine's Oddball with the "terminator" ball type, 2) */
+static boolean h2_juggernaut_running(void)
+{
+	return h2_game_type_running() == game_engine_oddball &&
+		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type == 2;
+}
+
 static boolean h2_zone_game(unsigned long games)
 {
 	/* (Territories, Halo 2's engine 8: bit 7) */
 	if (territories_active())
 		return TEST_FLAG(games, 7);
+	/* (Juggernaut, which this engine plays as an Oddball variant: its own zones, bit 6, not Oddball's bit 1.
+	Halo 2: kirklandsig/halo2-decompiled players/player_spawn_influences.cpp:390 spawn_influences_collect_zones
+	@0x23b170, _zone_juggernaut_bit 6; unchanged in TU1 @0x23b1f0, TU2 @0x23b3b0, TU3 @0x23d270) */
+	if (h2_juggernaut_running())
+		return TEST_FLAG(games, 6);
 	switch (h2_game_type_running())
 	{
 	case game_engine_slayer:
@@ -823,6 +835,38 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 			continue;
 		h2_influence_add(list, &zone->position, zone->inner_radius, zone->outer_radius,
 			zone->upper_height, zone->lower_height, zone->weight);
+	}
+	/* (Oddball) each ball where it is, and (King of the Hill) the hill's middle: two influences each, Halo 2's game
+	types' own ("ball" 6 then 5, "hill" 8 then 7, each its type's radii and weight). This engine added neither, so a
+	player's spawn took no account of the ball or the hill. The hill's middle is this engine's hill's (its corners'
+	middle).
+	Halo 2: kirklandsig/halo2-decompiled game_rules/team_ball_scoring.cpp:178 c_ball_possession_engine::add_spawn_influences
+	@0x2bcd50, game_rules/hill_and_territories.cpp:1768 c_hill_game_engine::add_spawn_influences @0x2bdb00 (both
+	called from players/player_spawn_influences.cpp:636); unchanged in TU1 @0x2bcde0 / @0x2bdb90, TU2 @0x2bd140 /
+	@0x2bde00, TU3 @0x2c3110 / @0x2c3e40 */
+	if (h2_game_type_running() == game_engine_oddball && !h2_juggernaut_running())
+	{
+		long ball_definition_index = get_ball_definition_index();
+
+		object_iterator_new(&objects, _object_mask_weapon, 0);
+		while (ball_definition_index != NONE && (object = object_iterator_next(&objects)) != NULL)
+		{
+			if (object->definition_index != ball_definition_index)
+				continue;
+			h2_influence_add_type(list, _influence_oddball_exclusion, &object->object.bounding_sphere_center);
+			h2_influence_add_type(list, _influence_oddball_inclusion, &object->object.bounding_sphere_center);
+		}
+	}
+	else if (h2_game_type_running() == game_engine_king)
+	{
+		extern boolean game_engine_king_hill_center(real_point3d *center);
+		real_point3d hill;
+
+		if (game_engine_king_hill_center(&hill))
+		{
+			h2_influence_add_type(list, _influence_hill_exclusion, &hill);
+			h2_influence_add_type(list, _influence_hill_inclusion, &hill);
+		}
 	}
 	/* (Territories) the territories the player's side holds (the engine's
 	influences: "controlled territory") */
