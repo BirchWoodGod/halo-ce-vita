@@ -65,4 +65,8 @@ long h3_forge_count(void);
 struct h3_forge_entry const *h3_forge_get(
 	long index);
 
+/* (h3_gametypes.c) whether the game played has symmetric rules (Halo 3's: One Flag, One Bomb, Infection,
+Juggernaut and one-sided VIP games do not) */
+int h3_gametypes_rules_symmetric(void);
+
 #endif

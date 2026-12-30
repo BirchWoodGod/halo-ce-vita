@@ -176,6 +176,16 @@ enum
 	has. A host announcing 36 or later sends it: stock, or from 38 each
 	machine's own (6) */
 	_distributed_message_shield_effects = 91,
+	/* (Halo 3 mode) Forge with more than one machine (forge/game/
+	forge_network.inc, game.forge_hosted): the host's layout, reliably to
+	its clients - each object placed (once let go), moved (where it was let
+	go, once at rest) or deleted, each of the map's own objects deleted,
+	each palette kind's run-time minimum and maximum -, and the whole of it
+	to a machine that has loaded; a client's placing, moving and deleting
+	asked of the host, reliably, which does them and tells everyone. Halo CE
+	and Halo 2 games send and take none of it; a build without it drops it as
+	a kind it does not know. 92: the next after the shield effects */
+	_distributed_message_h3_forge_edits = 92,
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
 };

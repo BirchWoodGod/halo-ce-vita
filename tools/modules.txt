@@ -489,9 +489,14 @@ port/linux/game/halo2/h3_emblem.c                                   modes/halo2 
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_film.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_host_migration.c                           modes/halo2       halo2
+port/linux/game/halo2/h3_import.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_online.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
+port/linux/game/halo2/h3_map_variant.c                              modes/halo2       halo2
+port/linux/game/halo2/h3_map_variant_net.c                          modes/halo2       halo2
+port/linux/game/halo2/h3_package.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_saved_files.c                              modes/halo2       halo2
 port/linux/game/halo2/h3_results.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_font.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_forge.c                                    modes/halo2       halo2
@@ -581,6 +586,7 @@ port/linux/game/halo2/title_profile.c                               modes/halo2 
 port/linux/game/halo2/workshop_map_list.c                           modes/halo2       halo2
 
 # port/linux/game/halo3
+port/linux/game/halo3/h3_placement_rules.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
 port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2

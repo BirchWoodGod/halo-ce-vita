@@ -112,8 +112,11 @@ gravity; it has the VIPs from the host in the Slayer state's target bytes.
 #include "h2_make_state.h"
 
 #include "h2_port.h"
+#include "h3_import.h"
+#include "h3_saved_files.h"
 #include "h3_results.h"
 #include "h3_variants.h"
+#include "h3_forge.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -198,6 +201,8 @@ enum
 	_h3gt_builtin_one_sided_vip,
 	_h3gt_builtin_escort,
 	_h3gt_builtin_influential_vip,
+	/* (a player's own game variant, imported: h3_import.c, h3_variants_imported_set) */
+	_h3gt_builtin_imported,
 	NUMBER_OF_H3GT_BUILTINS,
 	/* (a stand-in, not from the files: the pause between a round's end and the next round's start) */
 	H3GT_ROUND_PAUSE_TICKS = 3 * TICKS_PER_SECOND,
@@ -285,7 +290,8 @@ boolean assault_variant(struct game_variant const *variant);
 boolean territories_variant(struct game_variant const *variant);
 
 /* the built-in variants played by name: the name a game is asked for by, the game's title, the settings' variant
-(its type and its name there), and the stock game type it is played on */
+(its type and its name there), and the stock game type it is played on (the last, a player's imported variant, is
+filled when it is named) */
 static struct
 {
 	char const *name;
@@ -297,7 +303,7 @@ static struct
 	wins a round and the respawn time, as Halo 3's variants have them) */
 	short round_score;
 	short respawn_seconds;
-} const h3gt_builtins[NUMBER_OF_H3GT_BUILTINS] =
+} h3gt_builtins[NUMBER_OF_H3GT_BUILTINS] =
 {
 	{ NULL, NULL, 0, NULL, NULL, 0, 0 },
 	{ "rockets", L"Rockets", _h3_variant_slayer, "rockets", build_game_variant_slayer, 25, 5 },
@@ -324,7 +330,14 @@ static struct
 	{ "one_sided_vip", L"1 Sided VIP", _h3_variant_vip, "one_sided_vip", h3gt_build_vip, 0, 10 },
 	{ "escort", L"Escort", _h3_variant_vip, "escort", h3gt_build_vip, 0, 10 },
 	{ "influential_vip", L"Influen VIP", _h3_variant_vip, "influential_vip", h3gt_build_vip, 10, 5 },
+	{ NULL, NULL, 0, NULL, NULL, 0, 0 },
 };
+
+/* (the imported variant's entry: the name it was asked for by - its file's, with ".mpvr" -, its settings' name, its
+title) */
+static char h3gt_imported_name[96];
+static char h3gt_imported_settings[H3_VARIANT_NAME_SIZE];
+static wchar_t h3gt_imported_title[12];
 
 static struct
 {
@@ -455,6 +468,8 @@ static long h3gt_builtin_of(struct game_variant const *variant)
 		wchar_t const *title = h3gt_builtins[builtin].title;
 		short k;
 
+		if (!title)
+			continue;
 		for (k = 0; k < (short)NUMBEROF(variant->human_readable_game_description) && title[k] == variant->human_readable_game_description[k] && title[k]; k++)
 			;
 		if (k < (short)NUMBEROF(variant->human_readable_game_description) && !title[k] && !variant->human_readable_game_description[k])
@@ -469,6 +484,30 @@ static long h3gt_builtin(void)
 	long builtin = game_engine_running() && h3_level_direct_loaded() ? h3gt_builtin_of(game_engine_get_variant()) : _h3gt_builtin_none;
 
 	return builtin != _h3gt_builtin_none && builtin == h3gt.builtin ? builtin : _h3gt_builtin_none;
+}
+
+/* (forge_halo3.inc) whether the game played has symmetric rules, as Halo 3's game variants say: One Flag, One Bomb,
+Infection, Juggernaut and one-sided VIP games are asymmetric, every other game symmetric. A Halo 3 map variant's object
+for symmetric games only is left out of an asymmetric game, and one for asymmetric games only out of a symmetric one.
+From summers-aaron/halo-3 game/game_options.cpp c_game_variant::get_rules_are_symmetric */
+int h3_gametypes_rules_symmetric(void)
+{
+	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	long builtin = h3gt_builtin();
+
+	if (!variant || !h3_level_direct_loaded())
+		return TRUE;
+	if (builtin != _h3gt_builtin_none)
+	{
+		short type = h3gt_builtins[builtin].type;
+
+		if (type == _h3_variant_infection || type == _h3_variant_juggernaut || builtin == _h3gt_builtin_one_flag ||
+			builtin == _h3gt_builtin_one_bomb || builtin == _h3gt_builtin_one_sided_vip)
+		{
+			return FALSE;
+		}
+	}
+	return !(variant->game_engine_index == game_engine_ctf && variant->game_engine_variant.ctf.single_flag_time > 0);
 }
 
 static void h3gt_builtin_build(struct game_variant *variant, long builtin)
@@ -557,6 +596,87 @@ static struct game_variant *h3gt_build_territories(struct game_variant *variant)
 	return variant;
 }
 
+/* a player's imported game variant of that name (h3_import.c: its file in the imported game variants' folder, or a
+path) made the imported built-in entry: its settings the file's (h3_variants_imported_set), played on the stock game
+type of its game engine */
+static void h3gt_imported_find(char const *name)
+{
+	struct h3sf_game_variant *file = malloc(sizeof(*file));
+	char stem[H3_VARIANT_NAME_SIZE], why[H3SF_WHY_SIZE];
+	struct h3_variant_settings const *settings;
+	short k;
+
+	if (!file)
+		return;
+	if (!h3_import_game_variant_find(name, file, stem, sizeof(stem), why, sizeof(why)))
+	{
+		if (why[0])
+			platform_log("h3 gametypes: the imported game variant %s is not played: %s", name, why);
+		free(file);
+		return;
+	}
+	if (!h3_variants_imported_set(stem, file))
+	{
+		platform_log("h3 gametypes: the imported game variant %s is a Forge variant: no game type to play", name);
+		free(file);
+		return;
+	}
+	settings = h3_variants_find(h3_variants_imported_settings_type(), stem);
+	snprintf(h3gt_imported_name, sizeof(h3gt_imported_name), "%s", name);
+	snprintf(h3gt_imported_settings, sizeof(h3gt_imported_settings), "%s", stem);
+	csmemset(h3gt_imported_title, 0, sizeof(h3gt_imported_title));
+	for (k = 0; k < (short)NUMBEROF(h3gt_imported_title) - 1 && k < H3SF_NAME_LENGTH && file->metadata.name[k]; k++)
+		h3gt_imported_title[k] = (wchar_t)file->metadata.name[k];
+	if (!h3gt_imported_title[0])
+		ustrncpy(h3gt_imported_title, L"Imported", NUMBEROF(h3gt_imported_title) - 1);
+	h3gt_builtins[_h3gt_builtin_imported].name = h3gt_imported_name;
+	h3gt_builtins[_h3gt_builtin_imported].title = h3gt_imported_title;
+	h3gt_builtins[_h3gt_builtin_imported].settings_name = h3gt_imported_settings;
+	h3gt_builtins[_h3gt_builtin_imported].type = settings ? settings->type : _h3_variant_slayer;
+	h3gt_builtins[_h3gt_builtin_imported].round_score = settings && settings->score_to_win > 0 ? settings->score_to_win : 0;
+	h3gt_builtins[_h3gt_builtin_imported].respawn_seconds = settings ? settings->respawn_seconds : 5;
+	switch (h3gt_builtins[_h3gt_builtin_imported].type)
+	{
+	case _h3_variant_slayer:
+		h3gt_builtins[_h3gt_builtin_imported].build = settings && settings->teams ? build_game_variant_team_slayer : build_game_variant_slayer;
+		break;
+	case _h3_variant_oddball:
+		h3gt_builtins[_h3gt_builtin_imported].build = settings && settings->teams ? build_game_variant_team_oddball : build_game_variant_oddball;
+		break;
+	case _h3_variant_king:
+		h3gt_builtins[_h3gt_builtin_imported].build = settings && settings->teams ? build_game_variant_team_king : build_game_variant_king;
+		break;
+	case _h3_variant_ctf:
+		h3gt_builtins[_h3gt_builtin_imported].build = build_game_variant_ctf;
+		break;
+	case _h3_variant_assault:
+		/* (the file's game type: 0 multiple bombs, 1 one bomb, 2 a neutral bomb) */
+		h3gt_builtins[_h3gt_builtin_imported].build = file->settings[1] == 1 ? build_game_variant_single_bomb : file->settings[1] == 2 ?
+			build_game_variant_neutral_bomb : build_game_variant_assault;
+		break;
+	case _h3_variant_infection:
+		h3gt_builtins[_h3gt_builtin_imported].build = h3gt_build_infection;
+		break;
+	case _h3_variant_territories:
+		h3gt_builtins[_h3gt_builtin_imported].build = h3gt_build_territories;
+		break;
+	case _h3_variant_juggernaut:
+		h3gt_builtins[_h3gt_builtin_imported].build = h3gt_build_juggernaut;
+		break;
+	default:
+		h3gt_builtins[_h3gt_builtin_imported].build = h3gt_build_vip;
+		break;
+	}
+	platform_log("h3 gametypes: the imported game variant \"%s\" (%s) is played as %s", stem, name,
+		h3gt_builtins[_h3gt_builtin_imported].type == _h3_variant_slayer ? "Slayer" : h3gt_builtins[_h3gt_builtin_imported].type == _h3_variant_ctf ?
+		"Capture the Flag" : h3gt_builtins[_h3gt_builtin_imported].type == _h3_variant_oddball ? "Oddball" :
+		h3gt_builtins[_h3gt_builtin_imported].type == _h3_variant_king ? "King of the Hill" : h3gt_builtins[_h3gt_builtin_imported].type ==
+		_h3_variant_assault ? "Assault" : h3gt_builtins[_h3gt_builtin_imported].type == _h3_variant_infection ? "Infection" :
+		h3gt_builtins[_h3gt_builtin_imported].type == _h3_variant_territories ? "Territories" : h3gt_builtins[_h3gt_builtin_imported].type ==
+		_h3_variant_juggernaut ? "Juggernaut" : "VIP");
+	free(file);
+}
+
 /* (game_engine_get_variant_by_name) Halo 3's game types by name; and on a
 Halo 3 game this engine's Juggernaut and Territories with Halo 3's times */
 boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *variant)
@@ -565,10 +685,13 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 
 	if (!name || !variant)
 		return FALSE;
+	/* (a player's own imported game variant by its name, in Halo 3 mode: played as one more built-in variant) */
+	if (halo3_mode_active())
+		h3gt_imported_find(name);
 	/* (Halo 3's built-in variants by name, in Halo 3 mode: "elimination" is Halo 3's there, this engine's elsewhere) */
 	for (builtin = _h3gt_builtin_none + 1; builtin < NUMBER_OF_H3GT_BUILTINS && halo3_mode_active(); builtin++)
 	{
-		if (!strcmp(name, h3gt_builtins[builtin].name))
+		if (h3gt_builtins[builtin].name && !strcmp(name, h3gt_builtins[builtin].name))
 		{
 			h3gt_builtin_build(variant, builtin);
 			return TRUE;
@@ -582,18 +705,13 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 	{
 		/* (Halo 3's: 10 points, respawn 5 s, a suicide 10 s more; its juggernaut runs at everyone's speed - this
 		engine's is slowed to three quarters) */
-		build_game_variant_juggernaut(variant);
-		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
-		if (h3gt_traits_on())
-			variant->game_engine_variant.oddball.speed_with_ball = H3GT_ODDBALL_SPEED_NORMAL;
+		h3gt_build_juggernaut(variant);
 	}
 	else if (!strcmp(name, "territories") && halo3_mode_active())
 	{
 		/* (Halo 3's: every territory of the map, 30 s to take one, respawn 10 s, a suicide 10 s more; the score is this
 		engine's - a second for each territory held each second, to 5 minutes) */
-		build_game_variant_territories(variant);
-		territories_variant_set(variant, MAXIMUM_TERRITORIES, 30, 30);
-		variant->universal_variant.suicide_penalty = 10 * TICKS_PER_SECOND;
+		h3gt_build_territories(variant);
 	}
 	else
 	{
@@ -1587,7 +1705,8 @@ boolean h3_gametypes_builtin_apply(struct game_variant *variant)
 	csmemset(h3gt.builtin_role_known, 0, sizeof(h3gt.builtin_role_known));
 	h3gt.weapon_set[0] = h3gt.vehicle_set[0] = 0;
 	h3gt.set_logged = 0;
-	if (builtin == _h3gt_builtin_none || !h3_level_direct_loaded())
+	/* (a variant marked as an imported one on a machine that has none imported: the plain game type) */
+	if (builtin == _h3gt_builtin_none || !h3_level_direct_loaded() || !h3gt_builtins[builtin].name)
 		return FALSE;
 	settings = h3_variants_find(h3gt_builtins[builtin].type, h3gt_builtins[builtin].settings_name);
 	if (!settings)
