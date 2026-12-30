@@ -87,8 +87,13 @@ enum
 {
 	TRACKED = HALO_PORT_MAXIMUM_NETWORK_PLAYERS,
 	/* an objective's holder sampled this often at most, across all players
-	(Halo 2's own throttle: about a second) */
+	(Halo 2's own throttle: about a second, Kirk's halo2-decompiled
+	src/game_results_recording.cpp game_results_record_objective_holder) */
 	HOLDER_TICKS = TICKS_PER_SECOND,
+	/* Halo 3's: one carry event every 2 seconds at most, across all players
+	(Aaron's halo-3-xbox-360 tu/blamlibxbox/game_results.cpp
+	game_results_insert_carry_event: the seconds since the last above 1) */
+	H3_HOLDER_TICKS = 2 * TICKS_PER_SECOND,
 	/* a ball or hill whose time stopped moving this long is let go */
 	HOLD_TICKS = TICKS_PER_SECOND + 5,
 	/* the seconds into the postgame a Halo 3 game's team scores are looked at again */
@@ -483,7 +488,7 @@ static void begin(void)
 	variant_settings();
 	results.started_tick = game_time_get();
 	results.last_tick = results.started_tick;
-	results.last_holder_tick = -HOLDER_TICKS;
+	results.last_holder_tick = -H3_HOLDER_TICKS;
 	results.recording = TRUE;
 	platform_log("Title results: recording %s game %s (%s)", game->title, game->id, game->map);
 }
@@ -531,11 +536,11 @@ static void track(long tick, long elapsed)
 	struct data_iterator iterator;
 	struct player_datum *player;
 	long engine = game_engine_get_variant()->game_engine_index;
-	boolean sample = tick - results.last_holder_tick >= HOLDER_TICKS;
-	boolean sampled = FALSE;
-	boolean present[TITLE_RESULTS_PLAYERS];
 	long h3_type = h3_results_game_type();
 	boolean halo3 = h3_type != _h3_results_game_none;
+	boolean sample = tick - results.last_holder_tick >= (halo3 ? H3_HOLDER_TICKS : HOLDER_TICKS);
+	boolean sampled = FALSE;
+	boolean present[TITLE_RESULTS_PLAYERS];
 	int slot;
 
 	csmemset(present, 0, sizeof(present));
