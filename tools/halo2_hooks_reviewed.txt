@@ -103,6 +103,7 @@ source/cache/xbox_sound_cache.c 709f9706ad0f947a
 source/cache/xbox_sound_cache.c 7555a619c9c535fc
 source/cache/xbox_sound_cache.c b54ecb5a60942f90
 source/camera/camera_scripting.c 6e034e7b0682a6e1
+source/camera/dead_camera.c f1dee2d9e1acbff7
 source/camera/director.c 17bcb43961660af9
 source/camera/director.c 3d6ba113f8b9fc85
 source/camera/director.c 891cbc7a022a3f97
@@ -148,6 +149,7 @@ source/effects/particles.c fd19de02bc6c0ef5
 source/effects/player_effects.c 181b839d3e9513ba
 source/effects/player_effects.c 8446d02d76f32c20
 source/effects/weather_particle_systems.c f1dee2d9e1acbff7
+source/game/aim_assist.c 12f9db80231d4496
 source/game/aim_assist.c 3201a5a1bca7953b
 source/game/aim_assist.c 3e65cb6ab832a4ea
 source/game/aim_assist.c 40dd5437a58881c7
@@ -296,7 +298,6 @@ source/game/players.c 115dc372066479f0
 source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
 source/game/players.c 3d9ed18d5017114e
-source/game/players.c 4e5a7e69744e08b4
 source/game/players.c 4f4ca37b7eac4688
 source/game/players.c 52cac20ccc43b139
 source/game/players.c 641b1f795c74e5c1
@@ -312,6 +313,7 @@ source/game/players.c 984501e34193392a
 source/game/players.c a723dd628ba58f08
 source/game/players.c aa527431ea237c14
 source/game/players.c aef29edc66257a2d
+source/game/players.c b41f20c72a47b898
 source/game/players.c b6075ad631ad37b5
 source/game/players.c cd623f3b2f25170b
 source/game/players.c ce4f4d5c4e5099d9
@@ -426,6 +428,7 @@ source/interface/hud.c f760801285066166
 source/interface/hud.c f98429c13aff1b8c
 source/interface/hud_messaging.c 1545e4ce6b44d559
 source/interface/hud_messaging.c 328f8dc468a43b23
+source/interface/hud_messaging.c 34ab2f0e9f6d33ab
 source/interface/hud_messaging.c 42442a1559cb7c84
 source/interface/hud_messaging.c 480c0cda9e64a8fe
 source/interface/hud_messaging.c 4fc8431a99736a74
@@ -602,6 +605,7 @@ source/objects/damage.c 104a7b1c1234d3c3
 source/objects/damage.c 18639535ea8d4aab
 source/objects/damage.c 2833182799f1a914
 source/objects/damage.c 3115e70ff714d534
+source/objects/damage.c 401104d04cba0843
 source/objects/damage.c 4027d7ae32462f7e
 source/objects/damage.c 413720f0953fd202
 source/objects/damage.c 4603c6ea9b358b1f
@@ -628,7 +632,6 @@ source/objects/damage.c 8724af8d115f36da
 source/objects/damage.c 87c8a2732d9b6452
 source/objects/damage.c 8b44330c76576249
 source/objects/damage.c 8db9f19b7ba894a5
-source/objects/damage.c 8e435106432ad8d8
 source/objects/damage.c 91f9befb7661a7c4
 source/objects/damage.c a02c5f7590dd9aef
 source/objects/damage.c b6e880a0103b7d06
@@ -787,6 +790,7 @@ source/render/render_objects.c b4e1f3eba0b5d079
 source/render/render_objects.c cc5b3200b9a5f54d
 source/render/render_objects.c cec9b5633363b81c
 source/render/render_objects.c e3d284eb45e0398b
+source/render/render_objects.c ece136c25583aeb5
 source/render/render_objects.c f1dee2d9e1acbff7
 source/render/render_particles.c 07a18fd60e4fb585
 source/render/render_particles.c 1788bcb8a24120f7

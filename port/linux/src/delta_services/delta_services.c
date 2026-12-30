@@ -33,7 +33,7 @@ static const struct delta_service_row rows[NUMBER_OF_DELTA_SERVICES] =
 		"Matchmaking playlists for this game are coming." },
 	{ DELTA_SERVICE_STATS, "stats", "Stats", DELTA_SERVICE_PARTIAL, "P1",
 		"Stats for this game are coming." },
-	{ DELTA_SERVICE_RATINGS, "ratings", "Ranks", DELTA_SERVICE_PLANNED, "after New Year",
+	{ DELTA_SERVICE_RATINGS, "ratings", "Ranks", DELTA_SERVICE_PARTIAL, "after New Year",
 		"Ranks are coming." },
 	{ DELTA_SERVICE_BANS, "bans", "Matchmaking bans", DELTA_SERVICE_PLANNED, "after New Year",
 		"" },

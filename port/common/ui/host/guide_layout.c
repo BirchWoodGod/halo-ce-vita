@@ -477,7 +477,8 @@ void guide_layout_modal(struct guide_rect area, int qr, struct guide_modal_layou
 	reads it from across a room) */
 	if (qr)
 	{
-		side = area.height - (2 * padding + title + gap + line + 4 + line + gap + button + 2 * gap);
+		side = area.height - (2 * padding + title + gap + line + 4 + line + 4 + line + gap + button + gap + button +
+			2 * gap);
 		side = side > 168 ? 168 : side;
 		side = side < 64 ? 64 : side;
 	}
@@ -485,8 +486,8 @@ void guide_layout_modal(struct guide_rect area, int qr, struct guide_modal_layou
 	width = width < 280 ? 280 : width;
 	width = width > area.width - 24 ? area.width - 24 : width;
 	height = padding + title + gap + (qr ? side + gap : 0) + line + 4 + line + 2 * gap + button + padding;
-	if (!qr)
-		height += line;
+	/* (a question's second line; the QR's link and the button below) */
+	height += qr ? line + 4 + gap + button : line;
 	x = area.x + (area.width - width) * 0.5f;
 	y = area.y + (area.height - height) * 0.5f;
 	out->window = rect(x, y, width, height);
@@ -501,11 +502,22 @@ void guide_layout_modal(struct guide_rect area, int qr, struct guide_modal_layou
 	/* (a question's line may take two) */
 	out->line = rect(x + padding, y, width - 2 * padding, qr ? line : 2 * line);
 	y += out->line.height + 4;
+	if (qr)
+	{
+		out->link = rect(x + padding, y, width - 2 * padding, line);
+		y += line + 4;
+	}
 	out->status = rect(x + padding, y, width - 2 * padding, line);
 	y += line + 2 * gap;
 	if (qr)
 	{
+		float each = (width - 2 * padding - gap) * 0.5f;
+
+		each = each > 120 ? 120 : each;
 		out->button = rect(x + (width - 120) * 0.5f, y, 120, button);
+		out->left = rect(x + width * 0.5f - gap * 0.5f - each, y, each, button);
+		out->right = rect(x + width * 0.5f + gap * 0.5f, y, each, button);
+		out->below = rect(out->left.x, y + button + gap, 2 * each + gap, button);
 		return;
 	}
 	/* (a question: its yes and CANCEL, as wide as each other) */
@@ -843,4 +855,75 @@ int guide_sections_go(const int *shown, int count, int current, int wanted)
 		wanted = (wanted + step + count) % count;
 	}
 	return -1;
+}
+
+void guide_layout_form(struct guide_rect area, int fields, struct guide_form_layout *out)
+{
+	const float padding = 16, gap = 8, title = 16, line = 12, label = 12, box = 22, button = 26;
+	float width, height, x, y, each;
+	int index;
+
+	memset(out, 0, sizeof(*out));
+	fields = fields < 1 ? 1 : fields > GUIDE_FORM_MAXIMUM_FIELDS ? GUIDE_FORM_MAXIMUM_FIELDS : fields;
+	out->field_count = fields;
+	width = 300;
+	width = width > area.width - 24 ? area.width - 24 : width;
+	height = padding + title + gap + fields * (label + 2 + box + gap) + line + 4 + line + 2 * gap + button + padding;
+	x = area.x + (area.width - width) * 0.5f;
+	y = area.y + (area.height - height) * 0.5f;
+	out->window = rect(x, y, width, height);
+	y += padding;
+	out->title = rect(x + padding, y, width - 2 * padding, title);
+	y += title + gap;
+	for (index = 0; index < fields; index++)
+	{
+		out->labels[index] = rect(x + padding, y, width - 2 * padding, label);
+		y += label + 2;
+		out->boxes[index] = rect(x + padding, y, width - 2 * padding, box);
+		y += box + gap;
+	}
+	out->line = rect(x + padding, y, width - 2 * padding, line);
+	y += line + 4;
+	out->status = rect(x + padding, y, width - 2 * padding, line);
+	y += line + 2 * gap;
+	each = (width - 2 * padding - gap) * 0.5f;
+	each = each > 120 ? 120 : each;
+	out->left = rect(x + width * 0.5f - gap * 0.5f - each, y, each, button);
+	out->right = rect(x + width * 0.5f + gap * 0.5f, y, each, button);
+}
+
+int guide_layout_steam_link(const char *text, char *shown, int size)
+{
+	static const char scheme[] = "https://", start[] = "https://s.team/q/";
+	const char *at;
+	int parts = 0, digits = 0, length;
+
+	if (shown && size > 0)
+		shown[0] = 0;
+	if (!text || strncmp(text, start, sizeof(start) - 1))
+		return 0;
+	/* (<version>/<id>: two runs of digits and nothing else, so that only
+	Steam's own sign-in link is ever opened) */
+	for (at = text + sizeof(start) - 1; ; at++)
+	{
+		if (*at >= '0' && *at <= '9')
+		{
+			if (++digits > 20)
+				return 0;
+			continue;
+		}
+		if (!digits || (*at != '/' && *at))
+			return 0;
+		parts++;
+		digits = 0;
+		if (!*at)
+			break;
+	}
+	if (parts != 2)
+		return 0;
+	length = (int)strlen(text + sizeof(scheme) - 1);
+	if (!shown || size <= length)
+		return shown == NULL;
+	memcpy(shown, text + sizeof(scheme) - 1, (size_t)length + 1);
+	return 1;
 }

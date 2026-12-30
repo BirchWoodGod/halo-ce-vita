@@ -3,7 +3,8 @@
   "harness": "tools/tests/host_fuzz/client_messages/client_messages_fuzz.c",
   "sources": [
     "port/linux/game/network_rules.c",
-    "tools/tests/host_fuzz/client_messages/client_stubs.c"
+    "tools/tests/host_fuzz/client_messages/client_stubs.c",
+    "tools/tests/host_fuzz/halo2_stubs.c"
   ],
   "game_sources": [
     "source/memory/data_packet_groups.c",

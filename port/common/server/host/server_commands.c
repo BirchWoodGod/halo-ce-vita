@@ -65,6 +65,7 @@ types only) */
 #endif
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_conduct.h"
+#include "../../../linux/host/server_votes.h"
 #include "lua_sapp.h"
 #include "../../../linux/host/server_config.h"
 #include "../../../linux/host/server_moderation.h"
@@ -3265,6 +3266,15 @@ static int server_ops_chat_check(
 		server_ops_login_line(machine_index, slot, name, code);
 		return CHAT_OP_LINE_TAKEN;
 	}
+#ifdef HALO_SERVER
+	/* (the chat votes: !kick from someone who is no OP starts a vote; an
+	OP's !kick stays their own command) */
+	if ((server_ops_slot_op(slot) == NONE || !op_chat_line(copy, line, sizeof(line))) &&
+		server_votes_chat_line(machine_index, slot, name, copy))
+	{
+		return CHAT_OP_LINE_TAKEN;
+	}
+#endif
 	if (op_chat_line(copy, line, sizeof(line)))
 	{
 		/* (the OP's own: not another player's on their machine) */
@@ -4717,6 +4727,8 @@ void server_commands_update(
 #ifdef HALO_SERVER
 	/* the combat log (server_combat.h): aim, minutes, flags' actions */
 	server_combat_update();
+	/* the chat votes (server_votes.h) */
+	server_votes_update();
 	server_gamespy_update();
 	server_ce_update();
 	server_identity_update();

@@ -76,3 +76,17 @@ def test_the_host_asks_it():
     assert "&& !network_game_solo_game()" not in body
     # (and the countdown asks that)
     assert "boolean teams_full = !server_needs_more_teams(server);" in source
+
+
+def test_matchmaking_teams_are_the_tickets():
+    """A matchmaking server's players stay on their tickets' teams: the
+    game type's auto team balance, which moves the bigger team's last
+    player, is not run there (a party of 3 against 1 before the bots are in
+    would lose a member to the other team). The tickets' teams go on first,
+    then the balance, which a matchmaking server skips."""
+    source = (ROOT / "source/networking/network_server_manager.c").read_text(encoding="utf-8")
+    start = source.index("static boolean network_game_server_idle_pregame_tasks(")
+    body = source[start:source.index("send the lobby changes collected", start)]
+    assert body.index("server_matchmaking_pregame(&server->game)") < body.index("auto_team_balance")
+    assert re.search(r"variant_options\.auto_team_balance\s*#ifdef HALO_GAME_BROWSER\s*&& !server_matchmaking_active\(\)",
+                     body)

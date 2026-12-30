@@ -71,7 +71,7 @@ Pick `.map` files or a `.zip` of them. The app puts each map in the right folder
 
 Import also takes Xbox map packs, such as Halo CE+ Xbox. The app recognizes the pack and puts it in a folder of its own, never over your Xbox maps. Then it asks which one to play when it starts.
 
-MCC Workshop maps: open the Delta Guide's **Workshop** tab and press **GET**, as on a computer. Link Steam first (the sign-in window's **STEAM APP** button, on the phone). See [MCC Workshop](../mcc.md).
+MCC Workshop maps: open the Delta Guide's **Workshop** tab and press **GET**, as on a computer. Link Steam first (the sign-in window's **OPEN STEAM APP** button, on the phone). See [MCC Workshop](../mcc.md).
 
 Halo 2 and Halo 3 (Beta): choose **A folder** and pick a copy of your MCC `halo2` or `halo3` folder, or pick a Halo 2 or Halo 3 disc image as a file. With MCC on Steam, choose **Download from Steam (MCC)** instead to get your own files straight from Steam on the phone. See [Halo 2 on Android](../halo2.md#on-android).
 

@@ -6,7 +6,9 @@ Steam content client (steam_content/steam_content.h) in the downloader's
 place, where steamcmd was, so the Workshop tab's GET, UPDATE, REMOVE,
 progress and a join's missing map need no Steam client and no steamcmd.
 The player links Steam once by scanning a QR code with the Steam app (the
-Guide draws it: steam_link_*); the game never sees a password. steamcmd
+Guide draws it: steam_link_*), or with the account's name and password and
+Steam Guard's code (steam_link_start_password: the password goes only to
+Steam, encrypted, and is never kept). steamcmd
 stays as a fallback behind debug.workshop_steamcmd.
 
 Items land in the game's own Steam library (steam_bridge_set_download_folder),
@@ -61,7 +63,9 @@ unsigned long system_milliseconds(void);
 /* ---------- debug.steam_link_fake: Steam's link and downloads played out
 without Steam, for the Workshop's screenshot runs (never in a release
 build). Its words: "linked" (else not linked at first), "link=offline" or
-"link=expire" (else the scan goes through), "get=ok", "get=offline",
+"link=expire" (else the scan goes through), "link=wait" (the code shown
+until cancelled; a password sign-in asks for a code, "12345" taken, by
+email when the account name has "email" in it), "get=ok", "get=offline",
 "get=notowned", "get=diskfull", "get=toolarge", "get=busy" or "get=failed"
 (else ok), or "get=retry" (ok, held at Retrying for a few seconds on the
 way). A fake GET counts up for eight seconds; an ok one moves
@@ -71,6 +75,8 @@ static struct
 {
 	int checked, on, linked;
 	unsigned long link_started;
+	/* a password sign-in: the code asked for (by email), sent, or wrong */
+	int password, code_email, code_sent, code_wrong;
 	char link_outcome[16], get_outcome[16];
 	int count;
 	struct
@@ -127,8 +133,26 @@ static int fake_link_poll(char *qr_text, int size, char *error, int error_size)
 		snprintf(qr_text, (size_t)size, "https://s.team/q/1/1234567890123456789");
 	if (!fake.link_started)
 		return STEAM_LINK_IDLE;
+	if (fake.password)
+	{
+		if (qr_text && size > 0)
+			qr_text[0] = 0;
+		if (elapsed < 1000)
+			return STEAM_LINK_STARTING;
+		if (!fake.code_sent)
+		{
+			if (fake.code_wrong && error && error_size > 0)
+				snprintf(error, (size_t)error_size, "Wrong code");
+			return STEAM_LINK_CODE;
+		}
+		fake.linked = 1;
+		return STEAM_LINK_DONE;
+	}
 	if (elapsed < 1500)
 		return STEAM_LINK_STARTING;
+	/* ("link=wait": the code shown until cancelled) */
+	if (!strcmp(fake.link_outcome, "wait"))
+		return STEAM_LINK_WAITING;
 	if (!strcmp(fake.link_outcome, "offline"))
 	{
 		if (error && error_size > 0)
@@ -1075,6 +1099,7 @@ void steam_link_start(void)
 	if (fake_on())
 	{
 		fake.link_started = system_milliseconds() | 1;
+		fake.password = 0;
 		return;
 	}
 #endif
@@ -1092,9 +1117,11 @@ int steam_link_poll(char *qr_text, int size, char *error, int error_size)
 	state = steam_content_sign_in_poll(qr_text, size, &code);
 
 	if (error && error_size > 0)
-		snprintf(error, (size_t)error_size, "%s", state == STEAM_CONTENT_QR_FAILED ? steam_content_error_text(code) : "");
+		snprintf(error, (size_t)error_size, "%s", state == STEAM_CONTENT_QR_FAILED || state == STEAM_CONTENT_QR_CODE ?
+			steam_content_error_text(code) : "");
 	switch (state)
 	{
+	case STEAM_CONTENT_QR_CODE: return STEAM_LINK_CODE;
 	case STEAM_CONTENT_QR_STARTING: return STEAM_LINK_STARTING;
 	case STEAM_CONTENT_QR_WAITING: return STEAM_LINK_WAITING;
 	case STEAM_CONTENT_QR_SCANNED: return STEAM_LINK_SCANNED;
@@ -1114,6 +1141,54 @@ void steam_link_cancel(void)
 	}
 #endif
 	steam_content_sign_in_cancel();
+}
+
+void steam_link_start_password(const char *account, const char *password)
+{
+	pipe_init();
+#ifndef HALO_RELEASE
+	if (fake_on())
+	{
+		/* (the fake: the password never looked at; a code asked for, "12345" right) */
+		(void)password;
+		fake.link_started = system_milliseconds() | 1;
+		fake.password = 1;
+		fake.code_sent = 0;
+		fake.code_wrong = 0;
+		fake.code_email = account && strstr(account, "email") != NULL;
+		return;
+	}
+#endif
+	steam_content_sign_in_password(account, password);
+}
+
+int steam_link_code_kind(void)
+{
+#ifndef HALO_RELEASE
+	if (fake_on())
+		return fake.password && !fake.code_sent ? (fake.code_email ? STEAM_LINK_CODE_EMAIL : STEAM_LINK_CODE_APP) :
+			STEAM_LINK_CODE_NONE;
+#endif
+	switch (steam_content_sign_in_code_kind())
+	{
+	case STEAM_CONTENT_CODE_APP: return STEAM_LINK_CODE_APP;
+	case STEAM_CONTENT_CODE_EMAIL: return STEAM_LINK_CODE_EMAIL;
+	default: return STEAM_LINK_CODE_NONE;
+	}
+}
+
+void steam_link_send_code(const char *code)
+{
+#ifndef HALO_RELEASE
+	if (fake_on())
+	{
+		fake.code_wrong = !code || strcmp(code, "12345");
+		fake.code_sent = !fake.code_wrong;
+		fake.link_started = system_milliseconds() | 1;
+		return;
+	}
+#endif
+	steam_content_sign_in_code(code);
 }
 
 static int armed;
@@ -1210,6 +1285,9 @@ int steam_link_qr_text(const char *text, char *out, int size)
 		out[0] = 0;
 	return 0;
 }
+void steam_link_start_password(const char *account, const char *password) { (void)account; (void)password; }
+int steam_link_code_kind(void) { return STEAM_LINK_CODE_NONE; }
+void steam_link_send_code(const char *code) { (void)code; }
 int steam_link_linked(char *persona, int size)
 {
 	if (persona && size > 0)

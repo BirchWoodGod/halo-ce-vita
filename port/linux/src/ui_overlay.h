@@ -30,6 +30,10 @@ enum
 	UI_FONT_MENU,
 	UI_FONT_MENU_SMALL,
 	UI_FONT_TITLE,
+	/* the Online menu style's (Saira Semi Condensed, port/assets/fonts):
+	titles and rows; a character they lack is drawn in Noto Sans Bold */
+	UI_FONT_ONLINE_TITLE,
+	UI_FONT_ONLINE,
 };
 
 enum
@@ -194,7 +198,8 @@ B as its bottom one (the Guide's CONFIRM BUTTON: RIGHT, delta.confirm_button,
 while the Guide draws; the game's menus and HUD never) */
 void ui_overlay_set_confirm_swap(int swap);
 /* the same in a game's prompts (input.hud_buttons): DKrumpp's flat buttons,
-whatever input.button_look gives the menus (he drew the gems for menus) */
+whatever input.button_look gives the menus (he drew the gems for menus);
+color's red, green and blue darken it too (a dim over the HUD) */
 float ui_overlay_hud_button(int button, float size, float x, float y, unsigned int color);
 float ui_overlay_hud_button_width(int button, float size);
 

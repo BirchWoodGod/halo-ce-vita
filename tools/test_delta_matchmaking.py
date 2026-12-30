@@ -138,3 +138,21 @@ def test_halo3_says_it_plays_across_sets():
     assert '\\"has\\": [\\"%s\\", \\"" HALO3_FILES_SET_CROSS "\\"]' in status
     # (only with its files said: the site falls back to the files when it says none)
     assert status.index('\\"files\\": \\"%s\\"') < status.index("HALO3_FILES_SET_CROSS")
+
+
+def test_the_first_listing_names_this_copys_sets():
+    # (#4555: a Halo 2 or Halo 3 copy's first GET waited for nothing and said
+    # the Xbox's set whatever its files were; it now waits for its files to
+    # be known and names their sets, and asks again at once when they change)
+    browser = read(SRC / "browser.c")
+    start = browser.index("static void update_match(void)")
+    body = browser[start:browser.index("int browser_match_get(", start)]
+    assert "browser_files_match_sets(title_current(), sets, sizeof(sets))" in body
+    assert "(!titled || matchmaking.has_set || sets_known)" in body
+    assert "strcmp(has, matchmaking.listed_has)" in body
+    assert 'snprintf(matchmaking.listed_has, sizeof(matchmaking.listed_has), "%s", has);' in body
+    # (a matchmaking screen opened with no playlist to play: asked at once)
+    guide = read(ROOT / "port" / "common" / "ui" / "game" / "guide.c")
+    refresh = guide[guide.index("void guide_match_refresh(void)"):]
+    refresh = refresh[:refresh.index("\n}\n")]
+    assert "guide.match.playlist_count <= 0" in refresh and "browser_match_list_now();" in refresh

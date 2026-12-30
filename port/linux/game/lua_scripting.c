@@ -146,6 +146,9 @@ struct lua_script *lua_running_script = NULL;
 /* the objects scripts posed since the last tick */
 static long lua_posed_objects[LUA_MAXIMUM_POSED_OBJECTS];
 static short lua_posed_object_count = 0;
+/* whether a script posed an object since the map loaded
+(lua_scripting_map_poses_objects) */
+static boolean lua_map_poses_objects = FALSE;
 
 static struct
 {
@@ -1837,6 +1840,7 @@ static void lua_scripting_map_load_scripts(void);
 void lua_scripting_map_load(
 	void)
 {
+	lua_map_poses_objects = FALSE;
 	/* (its calls are not held to a tick's budget: lua_script_pcall) */
 	lua_globals.map_loading = TRUE;
 	lua_scripting_map_load_scripts();
@@ -1959,6 +1963,7 @@ void lua_scripting_map_unload(
 	twiddlings_map_unload();
 	if (lua_script_count)
 		lua_close_kind(_lua_script_map);
+	lua_map_poses_objects = FALSE;
 	lua_chimera_api_map_unload();
 }
 
@@ -2141,6 +2146,7 @@ void lua_scripting_note_posed(
 {
 	short index;
 
+	lua_map_poses_objects = TRUE;
 	for (index = 0; index < lua_posed_object_count; index++)
 	{
 		if (lua_posed_objects[index] == object_index)
@@ -2153,6 +2159,12 @@ void lua_scripting_note_posed(
 	}
 	lua_log_once("posed full", "more than %d objects posed by scripts in a tick: the rest are drawn as the ticks left "
 		"them", LUA_MAXIMUM_POSED_OBJECTS);
+}
+
+boolean lua_scripting_map_poses_objects(
+	void)
+{
+	return lua_map_poses_objects;
 }
 
 boolean lua_scripting_object_posed(

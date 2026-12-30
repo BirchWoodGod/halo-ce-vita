@@ -84,6 +84,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #include "../../../linux/host/command_line.h"
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_conduct.h"
+#include "../../../linux/host/server_votes.h"
 #ifdef HALO_SERVER
 #include "../../../linux/host/combat_log.h"
 #include "../../../linux/host/server_combat.h"
@@ -306,6 +307,9 @@ static struct
 	waited out when the command wanted the next game at once */
 	boolean end_requested;
 	boolean postgame_skipped;
+	/* the entry the lobby's vote chose to play next (server_votes.h), NONE
+	for none: played in place of the next */
+	long voted_entry;
 
 	/* an entry set on the server whose game has not started yet (its lobby
 	gone before then: the entry skipped, not hosted again forever) */
@@ -667,6 +671,7 @@ static void initialize(
 	dedicated.idle_limit = setting_number("HALO_DEDICATED_IDLE_LIMIT", &settings, SERVER_SETTING_IDLE_LIMIT, 5);
 	if (dedicated.idle_limit < 0)
 		dedicated.idle_limit = 0;
+	dedicated.voted_entry = NONE;
 	dedicated.postgame_seconds = setting_number("HALO_DEDICATED_POSTGAME_SECONDS", &settings,
 		SERVER_SETTING_POSTGAME_SECONDS, DEFAULT_POSTGAME_SECONDS);
 	if (dedicated.postgame_seconds < 0)
@@ -1093,6 +1098,50 @@ static void initialize(
 				server_conduct_afk_minutes());
 		}
 	}
+#ifdef HALO_SERVER
+	/* the chat votes (server_votes.h): each kind off unless set */
+	{
+		int kinds = 0;
+
+		if (setting_flag("HALO_DEDICATED_VOTE_KICK", &settings, SERVER_SETTING_VOTE_KICK, FALSE))
+			kinds |= SERVER_VOTES_KICK;
+		if (setting_flag("HALO_DEDICATED_VOTE_SHUFFLE", &settings, SERVER_SETTING_VOTE_SHUFFLE, FALSE))
+			kinds |= SERVER_VOTES_SHUFFLE;
+		if (setting_flag("HALO_DEDICATED_VOTE_END_GAME", &settings, SERVER_SETTING_VOTE_END_GAME, FALSE))
+			kinds |= SERVER_VOTES_END_GAME;
+		server_votes_set_kinds(kinds);
+		server_votes_set_seconds((int)setting_number("HALO_DEDICATED_VOTE_SECONDS", &settings,
+			SERVER_SETTING_VOTE_SECONDS, server_votes_seconds()));
+		server_votes_set_percent((int)setting_number("HALO_DEDICATED_VOTE_PERCENT", &settings,
+			SERVER_SETTING_VOTE_PERCENT, server_votes_percent()));
+		server_votes_set_minimum_players((int)setting_number("HALO_DEDICATED_VOTE_MINIMUM_PLAYERS", &settings,
+			SERVER_SETTING_VOTE_MINIMUM_PLAYERS, server_votes_minimum_players()));
+		server_votes_set_cooldown((int)setting_number("HALO_DEDICATED_VOTE_COOLDOWN", &settings,
+			SERVER_SETTING_VOTE_COOLDOWN, server_votes_cooldown()));
+		server_votes_set_kick_ban_minutes((int)setting_number("HALO_DEDICATED_VOTE_KICK_BAN_MINUTES", &settings,
+			SERVER_SETTING_VOTE_KICK_BAN_MINUTES, server_votes_kick_ban_minutes()));
+		/* (the vote on the next game: off unless set, as the Xbox's host
+		picked) */
+		server_votes_set_ballot(setting_flag("HALO_DEDICATED_MAP_VOTE", &settings, SERVER_SETTING_MAP_VOTE, FALSE));
+		server_votes_set_ballot_choices((int)setting_number("HALO_DEDICATED_MAP_VOTE_CHOICES", &settings,
+			SERVER_SETTING_MAP_VOTE_CHOICES, server_votes_ballot_choices()));
+		server_votes_set_ballot_seconds((int)setting_number("HALO_DEDICATED_MAP_VOTE_SECONDS", &settings,
+			SERVER_SETTING_MAP_VOTE_SECONDS, server_votes_ballot_seconds()));
+		server_votes_set_ballot_revotes((int)setting_number("HALO_DEDICATED_MAP_VOTE_REVOTES", &settings,
+			SERVER_SETTING_MAP_VOTE_REVOTES, server_votes_ballot_revotes()));
+		if (server_votes_ballot())
+		{
+			error(_error_silent, "dedicated: players vote on the next game: %d choices, %d seconds, %d revotes",
+				server_votes_ballot_choices(), server_votes_ballot_seconds(), server_votes_ballot_revotes());
+		}
+		if (kinds)
+		{
+			error(_error_silent, "dedicated: chat votes on:%s%s%s, %d seconds, %d%% passes", (kinds & SERVER_VOTES_KICK) ?
+				" kick" : "", (kinds & SERVER_VOTES_SHUFFLE) ? " shuffle" : "", (kinds & SERVER_VOTES_END_GAME) ?
+				" end game" : "", server_votes_seconds(), server_votes_percent());
+		}
+	}
+#endif
 	/* Chupathingy maps' blacklist, before the first map is chosen: a map on
 	it is skipped (server_map_playable). The one kept from the last run is
 	read back at once; a fresh one is fetched in the background, waited for
@@ -1620,8 +1669,16 @@ void dedicated_server_update(
 
 			if (dedicated.chosen_playing)
 				dedicated.chosen_playing = FALSE;
+			else if (!dedicated.pending && dedicated.voted_entry >= 0 && dedicated.voted_entry < dedicated.entry_count)
+			{
+				/* (the vote's game, then the playlist goes on after it) */
+				dedicated.entry = dedicated.voted_entry;
+				error(_error_silent, "dedicated: the vote chose %s on %s", dedicated.variants[dedicated.entry],
+					dedicated.maps[dedicated.entry]);
+			}
 			else if (!dedicated.pending)
 				advance_entry();
+			dedicated.voted_entry = NONE;
 			/* (another playlist, or this one saved again, from now) */
 			if (dedicated.pending)
 				apply_pending_playlist(!chosen);
@@ -1772,11 +1829,29 @@ void dedicated_server_update(
 		if (dedicated.postgame_skipped)
 		{
 			dedicated.postgame_skipped = FALSE;
+			dedicated.voted_entry = NONE;
+#ifdef HALO_SERVER
+			server_votes_postgame_end();
+#endif
 			error(_error_silent, "dedicated: back to the lobby at once");
 			network_game_server_reset_to_pregame(server);
 		}
 		else if (dedicated.last_state != DEDICATED_SERVER_STATE_POSTGAME)
+		{
 			dedicated.postgame_time = system_milliseconds() + (unsigned long)dedicated.postgame_seconds * 1000;
+			dedicated.voted_entry = NONE;
+#ifdef HALO_SERVER
+			/* (the lobby's vote on the next game, while the report shows) */
+			server_votes_postgame_begin();
+#endif
+		}
+#ifdef HALO_SERVER
+		/* (a vote still running, or its winner still shown: the report
+		waits for it) */
+		else if (server_votes_ballot_holds())
+		{
+		}
+#endif
 		else if ((long)(system_milliseconds() - dedicated.postgame_time) >= 0)
 		{
 			error(_error_silent, "dedicated: back to the lobby");
@@ -1866,6 +1941,18 @@ char const *dedicated_playlist_variant(
 	long entry)
 {
 	return entry >= 0 && entry < dedicated.entry_count ? dedicated.variants[entry] : "";
+}
+
+long dedicated_playlist_entry(
+	void)
+{
+	return dedicated.chosen_playing || !dedicated.entry_count ? NONE : dedicated.entry;
+}
+
+void dedicated_server_vote_next(
+	long entry)
+{
+	dedicated.voted_entry = entry >= 0 && entry < dedicated.entry_count ? entry : NONE;
 }
 
 /* the game in progress (or loading) to end at once, and the next lobby to

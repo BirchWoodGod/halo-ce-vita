@@ -3113,6 +3113,8 @@ static void match_sample(struct social_match *match, short preview)
 		match->playlists[index].maximum = 8;
 		match->playlists[index].largest_party = index ? 8 : 4;
 		match->playlists[index].searching = index ? 3 : 7;
+		/* (one with players in its games: its players shown) */
+		match->playlists[index].playing = index ? 0 : 24;
 	}
 	/* (one that needs Custom Edition's maps: greyed on a copy without them) */
 	match->playlists[2].teams = 2;
@@ -3599,8 +3601,10 @@ static boolean match_search(short index)
 	return TRUE;
 }
 
-/* a playlist's value beside its name: how many search it, or why it can't
-be searched (Party too big, Missing maps); whether it can be */
+/* a playlist's value beside its name: its players (those in its games and
+those searching it, when the site says the first), else how many search
+it, or why it can't be searched (Party too big, Missing maps); whether it
+can be */
 static boolean match_playlist_value(struct social_match_playlist const *playlist, char *value, int size)
 {
 	if (match_party_too_big(playlist) || !social_match_playable(playlist, guide.match_has))
@@ -3608,7 +3612,14 @@ static boolean match_playlist_value(struct social_match_playlist const *playlist
 		social_copy_text(value, size, match_party_too_big(playlist) ? "Party too big" : "Missing maps");
 		return FALSE;
 	}
-	snprintf(value, (size_t)size, "%d searching", playlist->searching);
+	if (playlist->playing > 0)
+	{
+		long long players = (long long)playlist->playing + MAX(playlist->searching, 0);
+
+		snprintf(value, (size_t)size, "%lld player%s", players, players == 1 ? "" : "s");
+	}
+	else
+		snprintf(value, (size_t)size, "%d searching", playlist->searching);
 	return TRUE;
 }
 
@@ -3700,7 +3711,11 @@ short guide_match_access(void)
 void guide_match_refresh(void)
 {
 	match_has_refresh();
-	browser_match_list();
+	/* (none this copy can play: asked again at once, not in ten seconds) */
+	if (guide.match.playlist_count <= 0)
+		browser_match_list_now();
+	else
+		browser_match_list();
 }
 
 short guide_match_playlist_count(void)
@@ -3804,6 +3819,19 @@ boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *ma
 boolean guide_match_elsewhere(void)
 {
 	return guide.match_known && guide.match.seat == SOCIAL_SEAT_ELSEWHERE && guide.match.seat_busy;
+}
+
+boolean guide_match_playlist_levels(short index, int *level, int *required_level, boolean *always_listed)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide_match_playlist_count())
+		return FALSE;
+	playlist = &guide.match.playlists[index];
+	*level = playlist->level;
+	*required_level = playlist->required_level;
+	*always_listed = playlist->always_listed != 0;
+	return TRUE;
 }
 
 boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
@@ -7495,7 +7523,8 @@ static void handle(unsigned int pressed);
 /* debug.delta_test: once the Guide opened by itself (debug.delta_open),
 its steps pressed one at a time, DEBUG_STEP_INTERVAL apart, from
 DEBUG_STEP_WAIT after it opened ("down;down;a":
-up, down, left, right, a, b, x, y, lb, rb, start, back, lt, rt). Debug builds only: a release
+up, down, left, right, a, b, x, y, lb, rb, start, back, lt, rt; "type=<text>"
+typed as the system's keyboard types, into a text field). Debug builds only: a release
 build never presses the Guide's buttons for anyone (accepting an invite,
 kicking from a clan) */
 #define DEBUG_STEP_INTERVAL 600
@@ -7530,6 +7559,16 @@ static void debug_steps(void)
 		return;
 	guide.debug_step_time = now;
 	guide.debug_step++;
+	if (!strncmp(steps, "type=", 5))
+	{
+		char text[64];
+		size_t length = strcspn(steps + 5, ";");
+
+		snprintf(text, sizeof(text), "%.*s", (int)length, steps + 5);
+		guide_workshop_debug_type(text);
+		platform_log("DELTA: test step type");
+		return;
+	}
 	for (index = 0; index < (short)NUMBEROF(words); index++)
 	{
 		size_t length = strlen(words[index]);
@@ -7741,7 +7780,8 @@ static void handle_pressed(unsigned int pressed)
 		return;
 	}
 	/* (Steam's sign-in window: A its button with the focus, B back, left
-	and right the question's two buttons, nothing under it) */
+	and right its buttons side by side, up and down the rows (the form's
+	fields, SIGN IN WITH PASSWORD), nothing under it) */
 	if (guide_workshop_link_modal())
 	{
 		if (pressed & GUIDE_INPUT_A)
@@ -7750,6 +7790,8 @@ static void handle_pressed(unsigned int pressed)
 			guide_workshop_link_modal_back();
 		else if (pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT))
 			guide_workshop_link_modal_move((pressed & GUIDE_INPUT_LEFT) ? -1 : 1);
+		else if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
+			guide_workshop_link_modal_move((pressed & GUIDE_INPUT_UP) ? -2 : 2);
 		return;
 	}
 	/* (SETTINGS: LT and RT, Page Up and Page Down, its pages) */

@@ -1,7 +1,10 @@
 # Steam content client
 
 Chupathingy's own Steam content client: sign-in by QR code (the Steam app
-scans it; the game never sees a password), and Steam Workshop items fetched
+scans it, or opens its link on the same phone), or by account name and
+password with Steam Guard's code (the password encrypted with Steam's own
+key, sent only to Steam and wiped once encrypted; only the refresh token
+is kept), and Steam Workshop items fetched
 from Steam's content servers with every chunk and file checked. The game's
 Workshop calls it through `steam_content.h`; the Steam bridge
 (`steam_client_bridge.h`, `steam_bridge_*.c`) plugs it in as the installer.

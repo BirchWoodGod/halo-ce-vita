@@ -27,6 +27,12 @@ Matchmaking; docs/delta/peer.md, Match tickets.
   that way for KEPT_OUT in all
 - control_link_match_no_show: whether a reserved player who never came is
   a no-show
+- control_link_match_grows: whether the site's reservation again for the
+  match taken, with more players, adds them (players who searched later,
+  filling the match's open places; chupathingyce #4128): while it waits or
+  plays, the same playlist, map, game type, loadout and teams, every player taken
+  still there as they were, more of them, all within the reservation's
+  most, and their players within the game's
 */
 
 #ifndef SERVER_MATCH_RULES_H
@@ -72,5 +78,11 @@ void control_link_match_note_room(struct control_link_match_room *room, int full
 	const int *open, int slot_count);
 int control_link_match_kept_out(const struct control_link_match_room *room, int slot);
 int control_link_match_no_show(int arrived, int waited_whole, int kept_out);
+/* open: waiting or playing; same_setup: the same playlist, map, game type
+and teams; kept: how many of the taken players are in the new one as they
+were (the same account, slot, team, players and kind); the counts of
+places (taken, new), and the new one's players against the game's most */
+int control_link_match_grows(int open, int same_setup, int kept, int taken_count, int new_count, int new_players,
+	int maximum_players);
 
 #endif
