@@ -386,6 +386,36 @@ int main(void)
 		network_rules_shield_look_write(look, 7, 0);
 		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 1, "any other value is sent as 1");
 	}
+	/* OpenCE 1.1.1's kill feed policy (message 114), shaped as 113: theirs
+	read, ours written as their bytes */
+	{
+		static const unsigned char feed_good[12] = { 0xC8, 0x00, 114, 1, 0x10, 0x20, 0, 0, 0, 0, 0, 0 };
+		unsigned char feed[12];
+		int allowed = -1;
+
+		CHECK(network_rules_kill_feed_read(feed_good, 12, 0, &allowed) && allowed == 0, "114: off for everyone");
+		memcpy(feed, feed_good, sizeof(feed));
+		feed[8] = 1;
+		CHECK(network_rules_kill_feed_read(feed, 12, 0, &allowed) && allowed == 1, "114: each player's own");
+		CHECK(!network_rules_kill_feed_read(feed_good, 12, 1, &allowed), "114 from a datagram: dropped");
+		CHECK(!network_rules_kill_feed_read(feed_good, 11, 0, &allowed), "114 of another size: dropped");
+		memcpy(feed, feed_good, sizeof(feed));
+		feed[8] = 2;
+		CHECK(!network_rules_kill_feed_read(feed, 12, 0, &allowed), "114 saying 2: dropped");
+		memcpy(feed, feed_good, sizeof(feed));
+		feed[10] = 1;
+		CHECK(!network_rules_kill_feed_read(feed, 12, 0, &allowed), "114 whose reserved half isn't 0: dropped");
+		memcpy(feed, feed_good, sizeof(feed));
+		feed[2] = NETWORK_RULES_SHIELD_LOOK_KIND;
+		CHECK(!network_rules_kill_feed_read(feed, 12, 0, &allowed), "113 is not 114");
+		memcpy(feed, feed_good, sizeof(feed));
+		feed[3] = 2;
+		CHECK(!network_rules_kill_feed_read(feed, 12, 0, &allowed), "114 of two entries: dropped");
+		network_rules_kill_feed_write(feed, 0, 0x2010);
+		CHECK(!memcmp(feed, feed_good, sizeof(feed)), "our 114 (off) is OpenCE's bytes");
+		network_rules_kill_feed_write(feed, 5, 0);
+		CHECK(network_rules_kill_feed_read(feed, 12, 0, &allowed) && allowed == 1, "any other value is sent as 1");
+	}
 
 	printf("%d failures\n", failures);
 	return failures != 0;
@@ -542,12 +572,25 @@ def test_shield_look_reaches_its_reader():
     assert re.search(r"#define NETWORK_RULES_SHIELD_LOOK_KIND 113\b", rules)
 
 
-def test_kill_feed_policy_dropped_quietly():
-    """OpenCE 1.1.1's kill feed policy (114) is dropped before the
-    unknown-kind path, so it neither warns nor logs"""
+def test_kill_feed_policy_reaches_its_reader():
+    """OpenCE 1.1.1's kill feed policy (114) goes to its reader before the
+    unknown-kind path: from the host alone, reliably, each new game starting
+    from "each player's own"; our hosts send it only to lobby-bit machines"""
     source = read("port/linux/game/network_distributed.c")
-    feed = source.index("if (header.type == NETWORK_RULES_KILL_FEED_KIND)\n\t\treturn;")
+    feed = source.index("if (header.type == NETWORK_RULES_KILL_FEED_KIND)\n\t{")
     unknown = source.index("if (!distributed_kind_known(header.type))")
     assert feed < unknown
+    block = source[feed:unknown]
+    assert "machine_index == NONE" in block and "_game_connection_network_client" in block
+    assert "network_connection_last_read_was_unreliable()" in block
+    assert "opence_wire_kill_feed_heard(allowed)" in block
+    assert "distributed_kill_feed_sent = NONE;\n\topence_wire_kill_feed_new_game();" in source
+    send = source[source.index("static void distributed_send_kill_feed_to("):]
+    send = send[:send.index("\n}\n")]
+    assert "if (!opence_wire_host_machine_reads_shield_look(machine_index))\n\t\treturn;" in send
+    assert "distributed_tell_kill_feed(machine_index);" in source and "distributed_tell_kill_feed(NONE);" in source
+    wire = read("source/networking/opence_wire_game.c")
+    assert "} opence_wire_kill_feed = { TRUE, FALSE };" in wire
     rules = read("port/linux/game/network_rules.h")
     assert re.search(r"#define NETWORK_RULES_KILL_FEED_KIND 114\b", rules)
+    assert re.search(r"#define NETWORK_RULES_KILL_FEED_SIZE 12\b", rules)

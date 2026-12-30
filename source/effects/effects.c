@@ -160,6 +160,7 @@ symbols in this file:
 #include "game/game_globals.h"
 #include "objects/damage.h"
 #include "objects/damage_effect_definitions.h"
+void network_damage_from_effect(struct damage_data *damage, long attached_object_index); /* port: port/linux/game/network_damage.c */
 #include "objects/light_definitions.h"
 #include "objects/object_definitions.h"
 #include "objects/object_lights.h"
@@ -1824,7 +1825,11 @@ static void effect_generate_part(
 			damage.epicenter = *world_point;
 			damage.direction = *world_forward;
 
-			area_of_effect_cause_damage(&damage, NONE);
+			/* port: a looping effect attached to its own vehicle (a boost)
+			pushes it at once on its driver's machine too
+			(port/linux/game/network_damage.c) */
+			network_damage_from_effect(&damage, TEST_FLAG(effect->header.flags, _effect_loop_bit) ?
+				effect->object_index : NONE);
 			break;
 		}
 

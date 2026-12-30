@@ -19,6 +19,7 @@ there too ([Getting started](play/getting-started.md#steam-deck)).
 | Settings page | | **STEAM DECK** in the Guide's SETTINGS |
 | Platform it sends | Linux, or SteamOS when Steam says it's a Deck | SteamOS (5) |
 | Updates | updates itself | download the next one |
+| A network game lost to a sleep | the main menu's error | joined again |
 
 Its settings, maps and logs are in `~/.local/share/chupathingyce`, the same
 folder as the AppImage's, so you can switch between them.
@@ -56,18 +57,36 @@ controller and shows the Deck's buttons.
   Game Mode it holds them while Steam's menus are open, and the controller
   no longer stalls a frame every few seconds.
 
+## Sleep
+
+Pressing the power button in a game puts the Deck to sleep, and the game
+stops with it. A host waits 15 seconds for a machine it doesn't hear from,
+so a longer sleep loses a game you joined. After the wake the game goes
+back to the main menu and joins the same game again, the way a join that
+left for a missing map does once it's downloaded. That's for games you
+joined on the local network or through an invite. A shorter sleep doesn't
+lose the game: it catches up with the host and goes on. The log says how
+long the Deck slept (`steam deck: woke from a sleep of ...`).
+
+A game you host isn't joined again: it goes on after the wake, but players
+who joined it lose it after 15 seconds of the sleep.
+
 ## The STEAM DECK page
 
 In the Guide's **SETTINGS**:
 
 | Row | Setting | |
 | --- | --- | --- |
-| FRAME RATE | `display.max_fps` | 30, 40, 45, 60, 90 (the OLED Deck), or Display, which follows Steam's refresh slider |
+| FRAME RATE | `display.max_fps` | 30, 40, 45, 60, 90 (the OLED Deck only), or Display, which follows Steam's refresh slider |
 | V-SYNC | `display.vsync` | |
 | MENU FRAME RATE | `tuning.menu_fps` | 30 by default. OFF draws the menus at the game's rate |
 | FRAME WAIT | `tuning.frame_wait` | SLEEP by default, PRECISE as the other builds |
 | PRESET | `display.preset` | Performance turns the costly effects down |
-| HDR | `display.hdr` | HDR DISPLAY needs the OLED Deck and Steam's HDR on |
+| HDR | `display.hdr` | HDR DISPLAY is on the OLED Deck only, and needs Steam's HDR on |
+
+The LCD Deck's screen is 60 Hz and SDR, so its page doesn't offer 90 or HDR
+DISPLAY. A config.toml from an OLED Deck runs at 60 there, with HDR as TONE
+MAPPED, and keeps its values for the OLED Deck.
 
 For a lower resolution with FSR, set it in Steam: the game's **Properties >
 Game Resolution**, then the Quick Access menu's **Performance > Scaling

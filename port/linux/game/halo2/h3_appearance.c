@@ -28,6 +28,7 @@ the lobby on, for the machines still in it.
 
 #include "h3_appearance.h"
 #include "h3_armor.h"
+#include "h3_film.h"
 #include "h3_emblem.h"
 #include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
@@ -413,6 +414,9 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 	h3_appearance_default(appearance);
 	if (!player)
 		return FALSE;
+	/* (a film played back: the appearances it recorded, h3_film.c) */
+	if (h3_film_appearance(player_index, appearance))
+		return TRUE;
 	/* (the multiplayer bots: this machine's own, or a host's as a joiner's Delta link tells it) */
 	if (player->local_player_index == NONE && delta_peer_game_machine_is_bot((int)player->network_player_data.machine_index))
 	{
