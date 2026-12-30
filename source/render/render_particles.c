@@ -69,6 +69,35 @@ struct rendered_particle_datum
 typedef char rendered_particle_size_assert[
 	sizeof(struct rendered_particle_datum) == 8 ? 1 : -1];
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+/* port: with a tick beside the render (tick_overlap.h), each particle the
+render's walk finds is copied whole, by its slot, and drawn from the copy:
+the tick deletes particles and gives their slots to new ones while the
+render reads them (a particle then read half as the new one: an object of
+NONE, a node of -1). A slot the tick touched since the walk found it gives
+the particle as the tick deleted it (kept until the join). The copies are
+on render_particles' stack (the game thread's), as many as the Xbox drew at
+most; a particle past them is read live, as without the copies */
+enum
+{
+	RENDER_PARTICLE_COPIES = 1024
+};
+static struct particle_datum *render_particles_copies;
+/* (by slot: the particle's copy, or NONE: read live) */
+static short *render_particles_copy_of_slot;
+static boolean render_particles_copying;
+#define RENDERED_PARTICLE_GET(rendered) \
+	(render_particles_copying && render_particles_copy_of_slot[(word)(rendered)->particle_index] != NONE ? \
+		&render_particles_copies[render_particles_copy_of_slot[(word)(rendered)->particle_index]] : \
+		particle_get((rendered)->particle_index))
+#define PLACE_OBJECT_INDEX place_object_index
+#define PLACE_NODE_INDEX place_node_index
+#else
+#define RENDERED_PARTICLE_GET(rendered) particle_get((rendered)->particle_index)
+#define PLACE_OBJECT_INDEX particle->object_index
+#define PLACE_NODE_INDEX particle->node_index
+#endif
+
 /* ---------- prototypes */
 
 /* ---------- globals */
@@ -223,6 +252,55 @@ static real_vector3d render_particles_run_directions[MAXIMUM_RENDERED_PARTICLES]
 static short render_particles_run_keys[MAXIMUM_RENDERED_PARTICLES];
 static short render_particles_run_order[MAXIMUM_RENDERED_PARTICLES];
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+/* the walk's copy of a particle (the live one past the copies; NULL: none
+to draw) */
+static struct particle_datum *render_particle_copy(
+	long particle_index,
+	struct particle_datum *live,
+	short *copy_count)
+{
+	word slot = (word)particle_index;
+	struct particle_datum *copy;
+
+	if (slot >= MAXIMUM_RENDERED_PARTICLES)
+		return NULL;
+	if (*copy_count >= RENDER_PARTICLE_COPIES)
+	{
+		render_particles_copy_of_slot[slot] = NONE;
+		return live;
+	}
+	copy = &render_particles_copies[*copy_count];
+	csmemcpy(copy, live, sizeof(*copy));
+	/* (the tick marks a slot before it writes a new particle in it) */
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	if (halo_epoch_datum_state(particle_data, slot) != _halo_epoch_datum_live ||
+		((struct datum_header volatile *)live)->identifier != (short)(particle_index >> 16))
+	{
+		struct particle_datum const *kept = halo_epoch_render_lookup(particle_data, particle_index, NULL);
+
+		halo_tick_overlap_render_race(_tick_overlap_race_particle);
+		if (!kept)
+			return NULL;
+		csmemcpy(copy, kept, sizeof(*copy));
+	}
+	render_particles_copy_of_slot[slot] = *copy_count;
+	(*copy_count)++;
+	return copy;
+}
+
+/* particle_get_radius, of the copy */
+static real render_particle_radius(
+	struct particle_datum const *particle)
+{
+	struct particle_definition *definition = particle_definition_get(particle->definition_index);
+
+	return ((definition->radius_upper_bound - definition->radius_lower_bound) *
+			(particle->age / particle->lifespan) + definition->radius_lower_bound) *
+		particle->radius;
+}
+#endif
+
 /* port: a particle's place and direction, as render_particles found them
 as it built the particle's sprite: FALSE, the particle deleted, when the
 object it is on is gone */
@@ -231,9 +309,13 @@ static boolean render_particle_place(
 	real_point3d *position,
 	real_vector3d *direction)
 {
-	struct particle_datum *particle = particle_get(rendered_particle->particle_index);
+	struct particle_datum *particle = RENDERED_PARTICLE_GET(rendered_particle);
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	long const place_object_index = particle->object_index;
+	short const place_node_index = particle->node_index;
+#endif
 
-	if (particle->object_index != NONE)
+	if (PLACE_OBJECT_INDEX != NONE)
 	{
 		real_matrix4x3 const *node_matrix;
 
@@ -244,16 +326,21 @@ static boolean render_particle_place(
 			node_matrix =
 				first_person_weapon_get_node_matrix(
 					particle->local_player_index,
-					particle->node_index);
+					PLACE_NODE_INDEX);
 		}
-		else if (object_try_and_get(particle->object_index))
+		else if (object_try_and_get(PLACE_OBJECT_INDEX))
 		{
 			node_matrix = object_get_node_matrix(
-				particle->object_index,
-				particle->node_index);
+				PLACE_OBJECT_INDEX,
+				PLACE_NODE_INDEX);
 		}
 		else
 		{
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+			/* port: (the tick's update deletes it, particles.c, when one runs
+			beside the render) */
+			if (!render_particles_copying)
+#endif
 			particle_delete(rendered_particle->particle_index);
 			return FALSE;
 		}
@@ -266,14 +353,25 @@ static boolean render_particle_place(
 			node_matrix,
 			&particle->direction,
 			direction);
-		HALO2(if (TEST_FLAG(particle->flags, _particle_datum_attached_to_local_player_bit)) { extern void h3_beam_first_person_aim(void const *definition, long object_index, real_point3d const *eye, real_vector3d const *forward, real_vector3d const *up, real_point3d *position, real_vector3d *direction); /* port: a Halo 3 beam's pieces, from the muzzle to what the crosshair is on */ h3_beam_first_person_aim(particle_definition_get(particle->definition_index), particle->object_index, &render.camera.position, &render.camera.forward, &render.camera.up, position, direction); })
+		HALO2(if (TEST_FLAG(particle->flags, _particle_datum_attached_to_local_player_bit)) { extern void h3_beam_first_person_aim(void const *definition, long object_index, real_point3d const *eye, real_vector3d const *forward, real_vector3d const *up, real_point3d *position, real_vector3d *direction); /* port: a Halo 3 beam's pieces, from the muzzle to what the crosshair is on */ h3_beam_first_person_aim(particle_definition_get(particle->definition_index), PLACE_OBJECT_INDEX, &render.camera.position, &render.camera.forward, &render.camera.up, position, direction); })
 	}
 	else
 	{
 		/* (where it is drawn: a tick behind, as the objects, particles.c) */
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+		/* port: (the copy's place: its index without the salt never matched
+		particle_render_position's tick owner, so the place there is the
+		particle's own too) */
+		if (render_particles_copying)
+		{
+			*position = particle->position;
+			*direction = particle->direction;
+			return TRUE;
+		}
+#endif
 		particle_render_position(rendered_particle->particle_index, position);
 		*direction = particle->direction;
-		/* January explicitly reasserts the detached sentinel here. */
+		/* (a loose particle's object set to NONE again, as the game does) */
 		particle->object_index = NONE;
 	}
 
@@ -663,9 +761,19 @@ void render_particles(
 	weapon's), and one in how many of them tuning.particle_thinning draws */
 	long loose_particle_count = 0;
 	short thinning = 1;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	struct particle_datum copies[RENDER_PARTICLE_COPIES];
+	short copy_of_slot[MAXIMUM_RENDERED_PARTICLES];
+	short copy_count = 0;
+#endif
 
 	rendered_particle_count = 0;
 	profile_enter(render_particles_section);
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	render_particles_copying = halo_epoch_render_overlapped();
+	render_particles_copies = copies;
+	render_particles_copy_of_slot = copy_of_slot;
+#endif
 
 	if (render_particles_enabled)
 	{
@@ -683,7 +791,13 @@ void render_particles(
 			particle_index = data_next_index(particle_data, particle_index))
 		{
 			struct particle_datum *particle = particle_get(particle_index);
-			boolean owned_by_local_player =
+			boolean owned_by_local_player;
+
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+			if (render_particles_copying && !(particle = render_particle_copy(particle_index, particle, &copy_count)))
+				continue;
+#endif
+			owned_by_local_player =
 				particle->local_player_index == local_player_index;
 
 			if (render_location_visible(&particle->location) &&
@@ -868,8 +982,11 @@ void render_particles(
 						{
 							short particle_run_index = render_particles_run_order[order_index];
 							struct particle_datum *particle =
-								particle_get(rendered_particle[particle_run_index].particle_index);
+								RENDERED_PARTICLE_GET(&rendered_particle[particle_run_index]);
 							real radius =
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+								render_particles_copying ? render_particle_radius(particle) :
+#endif
 								particle_get_radius(rendered_particle[particle_run_index].particle_index);
 
 							position = render_particles_run_positions[particle_run_index];
@@ -967,6 +1084,18 @@ void render_particles(
 										render_tuning_count(_render_tuning_sprites_count, 1);
 									}
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+									/* port: (drawn: the particle's own, not its copy, unless the tick deleted it) */
+									if (render_particles_copying)
+									{
+										struct particle_datum *live = (struct particle_datum *)datum_try_and_get(particle_data,
+											particle->header.identifier << 16 | (word)rendered_particle[particle_run_index].particle_index);
+
+										if (live)
+											live->last_rendered_frame_index = render.frame_index;
+									}
+									else
+#endif
 									particle->last_rendered_frame_index =
 										render.frame_index;
 								}
@@ -985,6 +1114,10 @@ void render_particles(
 		}
 	}
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	/* (the copies were this call's) */
+	render_particles_copying = FALSE;
+#endif
 	profile_exit(render_particles_section);
 	return;
 }

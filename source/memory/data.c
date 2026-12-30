@@ -229,6 +229,30 @@ void data_verify(
 {
 	match_assert("c:\\halo\\SOURCE\\memory\\data.c", 457, data);
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	/* port: the render, while a tick runs beside it, reads the counts the
+	tick is changing (datum_new and datum_delete change one after the
+	other): each one within the array, not one against another */
+	if (halo_epoch_render_overlapped())
+	{
+		match_vassert(
+			"c:\\halo\\SOURCE\\memory\\data.c",
+			470,
+			data->data &&
+			data->signature=='d@t@' &&
+			data->maximum_count>=0 &&
+			data->count>=0 &&
+			data->count<=data->maximum_count &&
+			data->first_free_absolute_index>=0 &&
+			data->first_free_absolute_index<=data->maximum_count &&
+			data->actual_count>=0 &&
+			data->actual_count<=data->maximum_count,
+			csprintf(temporary, "%s data array @%p is bad or not allocated", data->name, data));
+
+		return;
+	}
+#endif
+
 	match_vassert(
 		"c:\\halo\\SOURCE\\memory\\data.c",
 		470,
