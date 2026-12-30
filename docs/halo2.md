@@ -149,7 +149,9 @@ MCC's Halo 3 maps about 5.3 GB. The import stops if the phone would have
 less than 256 MB free. A level takes about 0.5 GB of memory.
 Switching to another title's game from a game list isn't there yet: pick
 the mode at the start. The OpenGL ES renderer has none of Halo 2's and Halo
-3's own effects; the default renderer (bgfx on Vulkan) does.
+3's own effects; the default renderer (bgfx on Vulkan) does. Halo 2's
+lighting is the classic one on Android and its shadows are off, on both
+renderers, until they have been checked on phones.
 
 ## Credits
 
