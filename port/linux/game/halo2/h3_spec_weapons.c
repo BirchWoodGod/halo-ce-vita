@@ -980,7 +980,11 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	char const *name;
 	real flown, s;
 	long i;
+	void h3_hitreg_note_impact(long projectile_index, real_point3d const *point);
 
+	/* (each impact's projectile, for the host's part of hit registration:
+	h3_hitreg.c) */
+	h3_hitreg_note_impact(projectile_index, point);
 	if (!(sw_on(_sw_falloff) || sw_on(_sw_pellets)) || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
 		return scale;
 	/* (the weapon that fired it: its owner's weapon in hand is not known
