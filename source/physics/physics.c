@@ -1133,6 +1133,7 @@ static boolean physics_compute_biped_collision(
 				&new_position))
 		{
 			new_position.z -= width;
+			HALO2({ void h3_phys_push_clip(long, real_point3d *); /* port: a Halo 3 vehicle's push stops at the level (h3_spec_physics.c, #4464) */ h3_phys_push_clip(biped_index, &new_position); })
 			object_translate(biped_index, &new_position, NULL);
 
 			cause_damage =
@@ -1613,6 +1614,7 @@ void physics_update_new(
 					position.z = vehicle->object.position.z + linear_velocity.k;
 				}
 
+				HALO2(if (!__extension__ ({ boolean h3_phys_hull_pivot(long, struct physics_definition const *, struct mass_point_datum const *, short, real_point3d *, real_vector3d const *, real_vector3d const *, real_vector3d const *); /* port: a Halo 3 Banshee in contact still turns (h3_spec_physics.c, #4458) */ h3_phys_hull_pivot(instance->object_index, instance->physics, mass_points, mass_point_count, &position, &forward, &up, &worst_collision.plane.n); })))
 				scale_vector3d(&angular_velocity, t, &angular_velocity);
 				vehicle->object.angular_velocity = angular_velocity;
 				rotate_vectors3d_by_angular_velocity(
@@ -1667,10 +1669,10 @@ void physics_update_new(
 	return;
 }
 
-/* NonMatching: the owner-safe natural reconstruction is 0x1500 bytes with 116
- * relocations versus the January target's 0x1430 bytes and 115 relocations.
- * Its final axes predicate also falls out of line after the earlier codegen
- * divergence, so this coherent candidate is parked without schedule tuning. */
+/* The logic is checked against the retail Xbox game (0x000824b0): the same.
+ * Only the order of a few float operations differs (the retail game takes
+ * the ground's normal force as ground_depth/physics->ground_depth*gravity),
+ * which changes the last bit at most. */
 static void physics_update_old(
 	long object_index,
 	struct powered_mass_point_datum *powered_mass_points,
@@ -2429,6 +2431,7 @@ void physics_update_with_forces(
 		SET_FLAG(mass_point->flags, _point_on_volatile_surface_bit, FALSE);
 		SET_FLAG(mass_point->flags, _point_in_water_bit, FALSE);
 	}
+	HALO2({ boolean h3_phys_hull_spin_set(long); /* port: a Halo 3 Banshee's spin is its own, no torque of its mass points' contacts on it (h3_spec_physics.c, #4458) */ if (h3_phys_hull_spin_set(object_index)) set_real_vector3d(&total_torque, 0.0f, 0.0f, 0.0f); })
 	{
 		struct vehicle_datum *vehicle = vehicle_datum_get(object_index);
 

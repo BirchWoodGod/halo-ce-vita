@@ -16,4 +16,9 @@ the level's vehicles are gathered (h2_vehicles_gather, with
 HALO_H3_VEHICLES=1), while that level is made */
 long h3_vehicles_for(char const *h3_name);
 
+/* the Halo 3 weap tag (the level's map's) of the gun a made Halo 3 vehicle's
+gunner fires, by the vehicle's tag name; NONE none. Good while the level is
+played (h3_hud.c: the gunner's HUD) */
+long h3_vehicles_gun(char const *vehicle_name);
+
 #endif

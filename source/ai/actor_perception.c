@@ -6300,9 +6300,10 @@ void actor_perception_update(
 					}
 					else
 					{
+						/* port: Firefight's Tough Luck skull on an ODST level: every danger dived from (h3_survival.h) */
 						actor->danger_zone.allow_dive_evasion =
 							real_seed_random(get_global_random_seed_address()) <
-								definition->moving.grenade_dive_chance;
+								definition->moving.grenade_dive_chance HALO2(|| (HALO2_MODE() && __extension__ ({ boolean h3_survival_tough_luck(void); h3_survival_tough_luck(); })));
 					}
 
 					actor_stimulus_noticed_danger_zone(

@@ -60,6 +60,8 @@ void chat_host_set_cooldown(int seconds);
 void chat_host_set_legacy(int legacy);
 int chat_host_legacy(void);
 int chat_host_cooldown(void);
+void chat_host_set_cooldown_grows(int grows);
+int chat_host_cooldown_grows(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);
 void chat_host_set_welcome_everyone(int everyone);
@@ -68,6 +70,8 @@ void chat_host_set_announcer(int on);
 /* (network_distributed.c's: the Enhanced shield look, the host's to allow) */
 void network_distributed_set_shield_look_allowed(boolean allowed);
 boolean network_distributed_host_allows_shield_look(void);
+void network_distributed_set_kill_feed_allowed(boolean allowed);
+boolean network_distributed_host_allows_kill_feed(void);
 int chat_host_announcer(void);
 void chat_host_set_opence_welcome(int on, char const *text);
 int chat_host_opence_welcome(void);
@@ -1753,6 +1757,9 @@ static void setting_now(
 	case SERVER_SETTING_CHAT_FILTER: snprintf(text, (size_t)size, "%s", chat_host_filter() ? "true" : "false"); break;
 	case SERVER_SETTING_WELCOME: snprintf(text, (size_t)size, "%s", chat_host_welcome()); break;
 	case SERVER_SETTING_CHAT_COOLDOWN: snprintf(text, (size_t)size, "%d", chat_host_cooldown()); break;
+	case SERVER_SETTING_CHAT_COOLDOWN_GROWS:
+		snprintf(text, (size_t)size, "%s", chat_host_cooldown_grows() ? "true" : "false");
+		break;
 	case SERVER_SETTING_CHAT_LEGACY: snprintf(text, (size_t)size, "%s", chat_host_legacy() ? "true" : "false"); break;
 	case SERVER_SETTING_OPENCE_WELCOME:
 		snprintf(text, (size_t)size, "%s", chat_host_opence_welcome() ? "true" : "false");
@@ -1767,6 +1774,9 @@ static void setting_now(
 #endif
 	case SERVER_SETTING_ALLOW_SHIELD_LOOK:
 		snprintf(text, (size_t)size, "%s", network_distributed_host_allows_shield_look() ? "true" : "false");
+		break;
+	case SERVER_SETTING_KILL_FEED:
+		snprintf(text, (size_t)size, "%s", network_distributed_host_allows_kill_feed() ? "true" : "false");
 		break;
 	case SERVER_SETTING_POSTGAME_SECONDS: snprintf(text, (size_t)size, "%ld", status->postgame_seconds); break;
 	case SERVER_SETTING_SKIP_LOBBY: snprintf(text, (size_t)size, "%s", status->skip_lobby ? "true" : "false"); break;
@@ -1985,6 +1995,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_CHAT || setting == SERVER_SETTING_CHAT_FILTER ||
 		setting == SERVER_SETTING_WELCOME || setting == SERVER_SETTING_POSTGAME_SECONDS ||
 		setting == SERVER_SETTING_SKIP_LOBBY || setting == SERVER_SETTING_CHAT_COOLDOWN ||
+		setting == SERVER_SETTING_CHAT_COOLDOWN_GROWS ||
 		setting == SERVER_SETTING_PLAYLIST_SHUFFLE || setting == SERVER_SETTING_CHAT_LEGACY ||
 		setting == SERVER_SETTING_TEAM_CHANGE || setting == SERVER_SETTING_TEAM_CHANGE_MARGIN ||
 		setting == SERVER_SETTING_GAMESPY_LISTING || setting == SERVER_SETTING_GAMESPY_PORT ||
@@ -1996,7 +2007,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_LATE_JOIN_HOLD || setting == SERVER_SETTING_BAN_SHARE ||
 		setting == SERVER_SETTING_OPENCE_WELCOME || setting == SERVER_SETTING_OPENCE_WELCOME_TEXT ||
 		setting == SERVER_SETTING_WELCOME_EVERYONE || setting == SERVER_SETTING_CHAT_ANNOUNCER ||
-		setting == SERVER_SETTING_ALLOW_SHIELD_LOOK ||
+		setting == SERVER_SETTING_ALLOW_SHIELD_LOOK || setting == SERVER_SETTING_KILL_FEED ||
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_DELTA_ONLY ||
 		(setting >= SERVER_SETTING_VOTE_KICK && setting <= SERVER_SETTING_VOTE_KICK_BAN_MINUTES) ||
@@ -2115,13 +2126,14 @@ boolean server_admin_set(
 			"the playlist is set with sv_playlist_use");
 		if (setting < 0)
 			command_output_printf(output, "(name, maximum_players, minimum_players, idle_limit, public, name_filter, "
-				"chat, chat_filter, welcome, postgame_seconds, skip_lobby, chat_cooldown, team_change, "
+				"chat, chat_filter, welcome, postgame_seconds, skip_lobby, chat_cooldown, chat_cooldown_grows, "
+				"team_change, "
 				"team_change_margin, playlist_shuffle, chat_legacy, gamespy_listing, gamespy_port, ce_joins, "
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
 				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, chat_announcer, allow_shield_look, "
-				"join_history, "
+				"kill_feed, join_history, "
 				"join_history_days, combat_log, combat_log_days, "
 				"combat_flags, flag_fire_rate, flag_damage, flag_no_shots, flag_distance, flag_fast_kills, "
 				"flag_fast_kills_count, flag_fast_kills_minutes, flag_aim_snap, flag_fire_rate_action, "
@@ -2178,6 +2190,7 @@ boolean server_admin_set(
 			chat_host_set_welcome(change.welcome);
 		break;
 	case SERVER_SETTING_CHAT_COOLDOWN: chat_host_set_cooldown(change.values[setting]); break;
+	case SERVER_SETTING_CHAT_COOLDOWN_GROWS: chat_host_set_cooldown_grows(change.values[setting]); break;
 	case SERVER_SETTING_CHAT_LEGACY: chat_host_set_legacy(change.values[setting]); break;
 	case SERVER_SETTING_OPENCE_WELCOME:
 		chat_host_set_opence_welcome(change.values[setting], chat_host_opence_welcome_text());
@@ -2189,6 +2202,7 @@ boolean server_admin_set(
 		break;
 #endif
 	case SERVER_SETTING_ALLOW_SHIELD_LOOK: network_distributed_set_shield_look_allowed(change.values[setting] != 0); break;
+	case SERVER_SETTING_KILL_FEED: network_distributed_set_kill_feed_allowed(change.values[setting] != 0); break;
 	case SERVER_SETTING_POSTGAME_SECONDS: dedicated_server_set_postgame_seconds(change.values[setting]); break;
 	case SERVER_SETTING_SKIP_LOBBY: dedicated_server_set_skip_lobby(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_PLAYLIST_SHUFFLE: dedicated_server_set_playlist_shuffle(change.values[setting] ? TRUE : FALSE); break;

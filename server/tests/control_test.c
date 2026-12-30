@@ -2567,6 +2567,18 @@ static void test_link_match(int rounds)
 	snprintf(text, sizeof(text), "%.*s\"bots\": 99, %s", (int)(strstr(answer, "\"now\"") - answer), answer,
 		strstr(answer, "\"now\""));
 	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match && poll.match_refused);
+	/* (an older site's: no loadout, the game type's own weapons; newer sites: the battle rifle start, and a
+	loadout that is not a word is the game type's own, the match still taken) */
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match && !poll.match.loadout[0]);
+	snprintf(text, sizeof(text), "%.*s\"loadout\": \"br\", %s", (int)(strstr(answer, "\"now\"") - answer), answer,
+		strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && !strcmp(poll.match.loadout, "br"));
+	snprintf(text, sizeof(text), "%.*s\"loadout\": \"two words\", %s", (int)(strstr(answer, "\"now\"") - answer), answer,
+		strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && !poll.match.loadout[0]);
+	snprintf(text, sizeof(text), "%.*s\"loadout\": 7, %s", (int)(strstr(answer, "\"now\"") - answer), answer,
+		strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && !poll.match.loadout[0]);
 	/* (a reservation that is not right is left out; the rest of the answer stands) */
 	snprintf(text, sizeof(text), "{\"commands\": [], \"match\": {\"id\": \"x\"}, \"match_cancel\": "
 		"\"00112233445566778899aabbccddeeff\"}");
