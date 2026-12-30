@@ -360,6 +360,25 @@ int steam_link_get_title(int title);
 int steam_link_title_progress(int title, unsigned long long *done, unsigned long long *total, char *error,
 	int error_size);
 void steam_link_title_stop(int title);
+/* the Android app: a title's files go where the app's own import puts
+them, beside assets_halo (maps_halo2_mcc and h2_fonts, maps_halo3_mcc,
+mcc/halo1), only the files the game reads; and before anything is
+downloaded, Steam is asked whether the account owns them and how much is
+to come (steam_content_check_depot). steam_link_title_check starts that
+(once a run, again after a failure); steam_link_title_checked says where it
+stands: STEAM_LINK_CHECK_*, with the bytes still to download when OWNED
+(a file two depots share counted twice: at most) and the error's word.
+Elsewhere CHECK_OWNED at once, with no bytes */
+enum
+{
+	STEAM_LINK_CHECK_NONE = 0,
+	STEAM_LINK_CHECK_CHECKING,
+	STEAM_LINK_CHECK_OWNED,
+	STEAM_LINK_CHECK_NOT_OWNED,
+	STEAM_LINK_CHECK_FAILED,
+};
+void steam_link_title_check(int title);
+int steam_link_title_checked(int title, unsigned long long *bytes, char *error, int error_size);
 /* whether a stopped (or failed) title download left its part, with none
 running; DELETE: that part deleted (steam_link_discard_follow, each frame) */
 int steam_link_title_part_kept(int title);
@@ -398,6 +417,8 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_get_title(a0) ((void)sizeof(a0), 0)
 #define steam_link_title_progress(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), STEAM_BRIDGE_ITEM_UNKNOWN)
 #define steam_link_title_stop(a0) ((void)sizeof(a0), (void)0)
+#define steam_link_title_check(a0) ((void)sizeof(a0), (void)0)
+#define steam_link_title_checked(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), STEAM_LINK_CHECK_OWNED)
 #define steam_link_title_part_kept(a0) ((void)sizeof(a0), 0)
 #define steam_link_title_discard(a0) ((void)sizeof(a0), (void)0)
 #endif

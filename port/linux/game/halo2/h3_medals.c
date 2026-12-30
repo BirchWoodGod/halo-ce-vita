@@ -77,6 +77,7 @@ HALO_H3_MEDAL_LOG=1: each event and medal in the log.
 #include "h3_cache.h"
 #include "h3_level.h"
 #include "h3_medals.h"
+#include "h3_results.h"
 #include "h3_sound1.h"
 #include "h3_spartan.h"
 
@@ -664,6 +665,9 @@ static void h3m_event_tell(int kind, int event, long cause_player_index, long ef
 	short local;
 	long k;
 
+	/* (the results' medal slot: a flavor event's number is the slot the original counts it under) */
+	if (kind == H3M_KIND_FLAVOR && cause)
+		h3_results_medal_slot_add(cause_player_index, event);
 	/* the medal: the cause player's entry's */
 	for (k = 0; k < h3m.event_count; k++)
 	{
