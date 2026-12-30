@@ -107,6 +107,18 @@ enum
 surface past 32767 is negative there (39748 is kept as its low 16 bits).
 read back unsigned, it is that surface. none stays none, and 65535 is
 none's pattern, so a surface that high is not recorded */
+/* port: the marker an item rests on. A Halo 3 weapon lies on its side where its model's marker would stand it up
+(h3_objphys.c): Halo 3 rests a weapon by its physics model, and many of its models keep an upright marker or none */
+static short item_ground_point(
+	long item_index,
+	struct object_marker *marker)
+{
+	short count = object_get_marker_by_name(item_index, "ground point", marker, 1);
+
+	HALO2({ short h3_objphys_item_ground_point(long, struct object_marker *, short); count = h3_objphys_item_ground_point(item_index, marker, count); })
+	return count;
+}
+
 static long item_rested_surface_index(
 	struct item_datum const *item);
 static struct collision_surface const *item_rested_surface(
@@ -411,7 +423,7 @@ void item_accelerate(
 		{
 			struct object_marker marker;
 
-			if (object_get_marker_by_name(item_index, "ground point", &marker, 1))
+			if (item_ground_point(item_index, &marker))
 			{
 				struct collision_bsp *collision_bsp;
 				struct collision_surface const *surface;
@@ -462,7 +474,7 @@ void item_accelerate(
 		real_vector3d scaled_rotation_axis;
 		real rotation_magnitude;
 
-		if (object_get_marker_by_name(item_index, "ground point", &marker, 1))
+		if (item_ground_point(item_index, &marker))
 		{
 			rotation_axis = marker.matrix.up;
 		}
@@ -537,7 +549,7 @@ static void item_align_to_normal_and_point(
 	real scale;
 
 	match_assert("c:\\halo\\SOURCE\\items\\items.c", 713, normal);
-	if (!object_get_marker_by_name(item_index, "ground point", &marker, 1))
+	if (!item_ground_point(item_index, &marker))
 	{
 		return;
 	}
@@ -824,11 +836,7 @@ boolean item_update(
 		{
 			struct object_marker marker;
 
-			object_get_marker_by_name(
-				item_index,
-				"ground point",
-				&marker,
-				1);
+			item_ground_point(item_index, &marker);
 
 			if (TEST_FLAG(item->item.flags, _item_on_structure_bit) &&
 				item_rested_surface_index(item) != NONE &&
@@ -910,11 +918,7 @@ boolean item_update(
 			real_vector3d left;
 
 			if (!TEST_FLAG(item->object.flags, _object_at_rest_bit) ||
-				!object_get_marker_by_name(
-					item_index,
-					"ground point",
-					&marker,
-					1))
+				!item_ground_point(item_index, &marker))
 			{
 				rotate_vector_about_axis(
 					&item->object.forward,
