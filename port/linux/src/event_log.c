@@ -1146,6 +1146,12 @@ void event_log_player_left(int slot, int tick, int how)
 	player->medal.chain = 0;
 }
 
+void event_log_player_bot(int slot)
+{
+	if (valid_slot(slot))
+		event_log.players[slot].identity.bot = 1;
+}
+
 void event_log_player_rejoined(int slot, int tick)
 {
 	struct log_player *player;
@@ -1301,7 +1307,11 @@ char *event_log_finish(struct event_log_end const *end, char const *invite, int 
 	*length = 0;
 	if (!event_log.recording)
 		return NULL;
-	if (!event_log.player_count)
+	/* (a game of bots alone, no person in it: nothing to send. A game a
+	person was in is sent, its bots' lines marked "bot": game issue #4423) */
+	for (index = 0; index < event_log.player_count && event_log.players[index].identity.bot; index++)
+		;
+	if (index == event_log.player_count)
 	{
 		if (final)
 			event_log.recording = 0;

@@ -90,7 +90,48 @@ def test_a_join_across_sets_is_for_measured_maps_alone():
     measured = re.search(r"delta_content_halo2_measured\[\] =\s*\{(.*?)\};", content, re.S).group(1)
     names = re.findall(r'"([a-z_]+)"', measured)
     assert sorted(names) == sorted(["ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron",
-                                    "foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar"])
+                                    "foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar",
+                                    # (the Xbox's map packs')
+                                    "backwash", "containment", "deltatap", "derelict", "dune", "elongation", "gemini",
+                                    "highplains", "triplicate", "turf", "warlock"])
+    # (the maps only MCC has: Uplift and District)
+    assert "needle" not in names and "street_sweeper" not in names
+    measured = re.search(r"delta_content_halo3_measured\[\] =\s*\{(.*?)\};", content, re.S).group(1)
+    names = re.findall(r'"([a-z_]+)"', measured)
+    # (seven of the eleven on the Xbox 360's disc: The Pit, Sandtrap, Snowbound and Last Resort make their
+    # instanced pieces in another order on each set; the downloadable maps have no 360 files to measure)
+    assert sorted(names) == sorted(["chill", "construct", "deadlock", "guardian", "isolation", "riverworld", "salvation"])
+
+
+def test_mcc_relic_takes_the_xboxs_teleporter_entrances():
+    rules = read(GAME / "halo2" / "h2_rules.c")
+    places = function(rules, "static void h2_rules_xbox_places(")
+    assert "h2_cache_is_mcc(cache)" in places and "h2_cache_is_workshop(cache)" in places and "HALO_H2_MCC_FLAGS" in places
+    assert '"scenarios\\\\multi\\\\dune\\\\dune", _netgame_flag_teleporter_source' in rules
+    assert "h2_rules_xbox_places(cache, map_name);" in function(rules, "void h2_rules_map_loaded(")
+
+
+
+def test_halo3_made_objects_are_keyed_by_their_shape():
+    """Halo 3's level makers number the instanced objects they make in the order they meet them, which differs
+    between the 360's and MCC's files, so those are keyed by their bounds, collision and graph, not their number"""
+    text = read(TAG_MAP)
+    key = function(text, "static unsigned long h3_tag_map_made_object_key(")
+    assert "halo2_mode_game() != 3" in key and "h3\\\\instances\\\\object " in key
+    assert "bounding_radius" in key and "pathfinding_box" in key and "animations.count" in key
+    make = function(text, "static boolean h2_tag_map_make(void)")
+    assert make.index("h3_tag_map_made_object_key(") < make.index("key = h2_tag_map_hash(tag_get_group_tag(tag_index)")
+
+
+def test_halo3_digest_takes_its_placements_weapons_and_globals():
+    text = read(TAG_MAP)
+    digest = function(text, "unsigned long h2_tag_map_digest(void)")
+    # (Halo 2's digest is as it was: Halo 3 adds its own parts after it)
+    assert "if (halo2_mode_game() == 3)\n\t\th3_tag_map_digest_more(&context, scenario);" in digest
+    more = function(text, "static void h3_tag_map_digest_more(")
+    for block in ("scenery", "vehicles", "equipment", "weapons", "machines"):
+        assert f"&scenario->{block}," in more
+    assert "h3_tag_map_level_weapons(scenario, weapons)" in more and "player_information" in more and "grenades" in more
 
 
 def test_mcc_takes_the_xboxs_words_that_change_play():

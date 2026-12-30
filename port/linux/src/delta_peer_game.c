@@ -891,6 +891,114 @@ int delta_peer_game_player_staff(int machine_index, int local_player, int own)
 #endif
 }
 
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY) && defined(HALO_IDENTITY_TEST_KEY)
+/* (a test's build alone, identity_key.h's root keys a test's: never the real
+keys) HALO_ARMOR_GRANT_TEST names, for each of this machine's local players
+in turn, split by ";", a file of a test-signed issuer certificate, device
+certificate and grants in hex, a line each, or nothing for none: that
+player's own grant of the title, checked as one */
+static int grant_test(int local_player, int title, unsigned long *unlocks, unsigned long *roles)
+{
+	const char *list = getenv("HALO_ARMOR_GRANT_TEST");
+	char path[512], line[2 + IDENTITY_GRANTS_MOST][1024];
+	unsigned char issuer_data[IDENTITY_ISSUER_SIZE], device_data[IDENTITY_DEVICE_MOST], grant_data[IDENTITY_GRANT_SIZE];
+	struct identity_issuer issuer;
+	struct identity_device device;
+	struct identity_grant grant;
+	unsigned long now = (unsigned long)time(NULL);
+	FILE *file;
+	size_t path_length;
+	int length[2 + IDENTITY_GRANTS_MOST], index;
+
+	for (index = 0; list && index < local_player; index++)
+	{
+		list = strchr(list, ';');
+		if (list)
+			list++;
+	}
+	if (!list || !(path_length = strcspn(list, ";")) || path_length >= sizeof(path))
+		return 0;
+	memcpy(path, list, path_length);
+	path[path_length] = 0;
+	if (!(file = staff_test_open(path)))
+		return 0;
+	for (index = 0; index < 2 + IDENTITY_GRANTS_MOST; index++)
+	{
+		if (!fgets(line[index], sizeof(line[index]), file))
+			line[index][0] = 0;
+		length[index] = (int)strcspn(line[index], "\r\n");
+	}
+	fclose(file);
+	if (length[0] != 2 * IDENTITY_ISSUER_SIZE || length[1] % 2 || length[1] / 2 > IDENTITY_DEVICE_MOST ||
+		!identity_unhex(line[0], length[0], issuer_data, IDENTITY_ISSUER_SIZE) ||
+		!identity_unhex(line[1], length[1], device_data, length[1] / 2) ||
+		identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE,
+			(const unsigned char (*)[IDENTITY_KEY_SIZE])identity_root_keys, IDENTITY_ROOT_KEY_COUNT, now, &issuer) != IDENTITY_OK ||
+		identity_check_device(device_data, length[1] / 2, &issuer, now, &device) != IDENTITY_OK)
+	{
+		return 0;
+	}
+	for (index = 2; index < 2 + IDENTITY_GRANTS_MOST; index++)
+	{
+		if (length[index] == 2 * IDENTITY_GRANT_SIZE &&
+			identity_unhex(line[index], length[index], grant_data, IDENTITY_GRANT_SIZE) &&
+			identity_check_grant(grant_data, IDENTITY_GRANT_SIZE, &issuer, now, &grant) == IDENTITY_OK &&
+			grant.title == title && !memcmp(grant.account, device.account, IDENTITY_ID_SIZE))
+		{
+			*unlocks = grant.unlocks;
+			*roles = grant.roles;
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+
+int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles)
+{
+	*unlocks = *roles = 0;
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	{
+		struct identity_device device;
+		struct identity_issuer issuer;
+		struct identity_grant grant;
+		unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+		unsigned char grant_data[IDENTITY_GRANT_SIZE], issuer_data[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+		int choice, certificate_size, tag_length, root_count;
+		time_t now = time(NULL);
+
+#ifdef HALO_IDENTITY_TEST_KEY
+		if (getenv("HALO_ARMOR_GRANT_TEST"))
+			return grant_test(local_player, title, unlocks, roles);
+#endif
+		choice = profile_names_local_account(local_player, account);
+		if (now <= 0 ||
+			!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length) ||
+			!browser_identity_grant(title, grant_data, issuer_data))
+		{
+			return 0;
+		}
+		roots = networks_home_roots(&root_count);
+		if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+				IDENTITY_OK ||
+			identity_check_grant(grant_data, IDENTITY_GRANT_SIZE, &issuer, (unsigned long)now, &grant) != IDENTITY_OK ||
+			grant.title != title || memcmp(grant.account, device.account, IDENTITY_ID_SIZE))
+		{
+			return 0;
+		}
+		*unlocks = grant.unlocks;
+		*roles = grant.roles;
+		return 1;
+	}
+#else
+	(void)local_player;
+	(void)title;
+	return 0;
+#endif
+}
+
 int delta_peer_protocol(void)
 {
 	if (!delta_game.ready)
