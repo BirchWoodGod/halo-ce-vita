@@ -48,6 +48,12 @@ void hud_initialize_nav_points(
 	void);
 void hud_initialize_nav_points_for_new_map(
 	void);
+/* port: the nav points past the Xbox's 4 kept with a checkpoint
+(hud_nav_points.c) */
+void hud_nav_points_game_state_saving(
+	void);
+void hud_nav_points_game_state_loaded(
+	void);
 void hud_dispose_nav_points_from_old_map(
 	void);
 void hud_dispose_nav_points(

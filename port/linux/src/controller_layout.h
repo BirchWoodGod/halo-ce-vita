@@ -105,6 +105,11 @@ reads a preset it does not know); the custom preset's is custom_text's
 (controller_layout_parse), or the default's without one */
 void controller_layout_preset(int preset, const char *custom_text, unsigned char layout[CONTROLLER_ACTION_COUNT]);
 
+/* Stubbs mode's own layouts in place of Halo's (player_ui.c sets it with
+the mode): the presets and their titles are Stubbs the Zombie's six, and
+the default under a custom layout is his */
+void controller_layout_set_stubbs(int on);
+
 /* custom_text read onto the default layout: each "action=button" entry
 swapped in (an entry naming no action or button is skipped). Returns how
 many entries it took */
