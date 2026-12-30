@@ -83,6 +83,8 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_net.h"
 #include "h3_match.h"
 #include "h3_coop.h"
+#include "h3_online.h"
+#include "../../src/delta_services/delta_config_files.h"
 #include "halo_join_reasons.h"
 #include "h2_nameplate.h"
 
@@ -149,6 +151,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 
 boolean h3_menu_scene(void) { return FALSE; }
 boolean h3_menu_main_up(void) { return FALSE; }
+short h3_menu_online_where(void) { return 0; }
 boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient) { (void)position; (void)direction; (void)light; (void)ambient; return FALSE; }
 boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return FALSE; }
 void h3_menu_actor_held(char const *name, float const *position) { (void)name; (void)position; }
@@ -277,6 +280,9 @@ enum
 	START MATCHMAKING's search, the 360's own searching screen over the lobby) */
 	_h3m_screen_playlists,
 	_h3m_screen_searching,
+	/* (the start menu's HEADQUARTERS: the tab beside SETTINGS - LB / RB -, its rows the 360's, its first
+	the message of the day: h3_online.c) */
+	_h3m_screen_hq,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -310,6 +316,7 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\matchmaking\\matchmaking_searching",
+	"ui\\halox\\start_menu\\panes\\hq\\start_menu_headquarters",
 };
 
 /* this engine's controls page (menu_controls.c), where the build has it */
@@ -327,6 +334,18 @@ static char const *const h3m_settings[][2] =
 {
 	{ "controls_settings", "controls_description" }, { "appearance", "appearance_description" },
 	{ "voice_settings", "voice_description" }, { "display_settings", "display_description" },
+};
+
+/* HEADQUARTERS' sidebar (its datasource sidebar_items: each row's name, its display group's text) and
+each row's display group: the first, Bungie's, shows the news title and the message of the day */
+static char const *const h3m_hq[][2] =
+{
+	{ "file_share_bungie", "" }, { "shared_files", "file_share_description" }, { "screenshot", "screenshots_description" },
+	{ "transfers", "downloads_description" }, { "marketplace", "marketplace_description" }, { "bnet_pro", "bnet_pro_description" },
+};
+static char const *const h3m_hq_groups[NUMBEROF(h3m_hq)] =
+{
+	"bungie_recommends", "shared_files", "screenshots", "transfers", "marketplace", "bnet_pro",
 };
 
 /* the sub-panes' sidebars (each one's datasource sidebar_items, mainmenu.map: a row's name,
@@ -362,10 +381,10 @@ enum
 {
 	H3M_PANES = 5,
 	H3M_PANE_ROWS = 8,
-	/* (the panes with rows of their own: the five and the appearance's ARMOR, COLORS, EMBLEM) */
-	H3M_PANE_SLOTS = 8,
+	/* (the panes with rows of their own: the five, the appearance's ARMOR, COLORS, EMBLEM and HEADQUARTERS) */
+	H3M_PANE_SLOTS = 9,
 	_h3m_slot_settings = 0, _h3m_slot_controls, _h3m_slot_appearance, _h3m_slot_voice, _h3m_slot_display,
-	_h3m_slot_model, _h3m_slot_colors, _h3m_slot_emblem,
+	_h3m_slot_model, _h3m_slot_colors, _h3m_slot_emblem, _h3m_slot_hq,
 	H3M_MAXIMUM_OPTIONS = 96,
 };
 
@@ -393,6 +412,8 @@ static short pane_slot(short screen)
 		return (short)(screen - _h3m_screen_settings);
 	if (screen >= _h3m_screen_settings_model && screen <= _h3m_screen_settings_emblem)
 		return (short)(_h3m_slot_model + screen - _h3m_screen_settings_model);
+	if (screen == _h3m_screen_hq)
+		return _h3m_slot_hq;
 	return NONE;
 }
 
@@ -418,6 +439,7 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 	case _h3m_screen_settings_appearance: *count = (short)NUMBEROF(h3m_settings_appearance); return h3m_settings_appearance;
 	case _h3m_screen_settings_voice: *count = (short)NUMBEROF(h3m_settings_voice); return h3m_settings_voice;
 	case _h3m_screen_settings_display: *count = (short)NUMBEROF(h3m_settings_display); return h3m_settings_display;
+	case _h3m_screen_hq: *count = (short)NUMBEROF(h3m_hq); return h3m_hq;
 	}
 	*count = 0;
 	return NULL;
@@ -427,7 +449,7 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
 	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*", NULL,
 	/* (SELECT NETWORK MODE - the selection screen's network_mode group, its picture) */
-	"network_mode", NULL, "network_mode", NULL, "hopper_image", NULL };
+	"network_mode", NULL, "network_mode", NULL, "hopper_image", NULL, "*" };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
@@ -435,13 +457,13 @@ static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
 	"a_confirm_b_cancel", "a_confirm_b_cancel", "a_select_b_done", "a_select_b_done", "a_select_b_done",
 	"a_select_b_cancel", "a_select_b_back", "a_select_b_cancel", "a_select_b_cancel", "a_select_b_back",
-	"a_select_b_cancel", "matchmaking_search_online",
+	"a_select_b_cancel", "matchmaking_search_online", "a_select_b_back",
 };
 
 /* (a lobby: its header, status, roster and the scene's screen effect) */
 /* (a screen drawn over the one under it, which stays: the lobbies' selections) */
 #define H3M_IS_PANE(s) (((s) >= _h3m_screen_settings && (s) < _h3m_screen_settings + H3M_PANES) || (s) == _h3m_screen_settings_button || \
-	(s) == _h3m_screen_settings_stick || ((s) >= _h3m_screen_settings_model && (s) <= _h3m_screen_settings_emblem))
+	(s) == _h3m_screen_settings_stick || ((s) >= _h3m_screen_settings_model && (s) <= _h3m_screen_settings_emblem) || (s) == _h3m_screen_hq)
 #define H3M_IS_OVERLAY(s) ((s) == _h3m_screen_selection || (s) == _h3m_screen_selection_map || (s) == _h3m_screen_difficulty || \
 	(s) == _h3m_screen_level || (s) == _h3m_screen_switch_lobby || (s) == _h3m_screen_network || (s) == _h3m_screen_dialog || \
 	(s) == _h3m_screen_browser || (s) == _h3m_screen_options || (s) == _h3m_screen_playlists)
@@ -833,6 +855,8 @@ static struct
 	/* (a Workshop map's description is its maker's: room for all of a long one) */
 	wchar_t map_descriptions[H3M_MAXIMUM_MAPS][H3M_TEXT];
 	wchar_t main_texts[NUMBEROF(h3m_main_items)][32];
+	/* (the searching screen's tip_cycle_time: its constants' datasource, searching_constants) */
+	long tip_cycle;
 	wchar_t settings_texts[H3M_PANE_SLOTS][H3M_PANE_ROWS][48];
 	wchar_t settings_descriptions[H3M_PANE_SLOTS][H3M_PANE_ROWS][H3M_TEXT];
 	wchar_t settings_values[H3M_PANE_SLOTS][H3M_PANE_ROWS][48];
@@ -3632,6 +3656,22 @@ static void spinner_read(struct h3_cache *cache, struct h3m_screen const *screen
 		platform_log("h3 menu: spinner %s: %d options (%s ...)", path, (int)spinner->count, spinner->count ? spinner->options[0].name : "-");
 }
 
+/* a constants datasource's first value (dsrc: its first element's integer values 0x0 of 8 - a name and the value); 0
+when not read */
+static long datasource_integer(struct h3_cache *cache, char const *path)
+{
+	long tag = h3_cache_find_tag(cache, 'dsrc', path), count, values;
+	unsigned long elements, pairs;
+	struct h3_cache_tag t;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x10, 0x28, &count, &elements) ||
+		count < 1 || !h3_cache_block(cache, elements, 8, &values, &pairs) || values < 1)
+	{
+		return 0;
+	}
+	return (long)h3_cache_read32(cache, pairs + 4);
+}
+
 static void spinners_read(struct h3_cache *cache)
 {
 	static char const *const sources[H3M_PANE_SLOTS][H3M_PANE_ROWS] =
@@ -3648,7 +3688,7 @@ static void spinners_read(struct h3_cache *cache)
 	};
 	static short const screens[H3M_PANE_SLOTS] = { _h3m_screen_settings, _h3m_screen_settings_controls, _h3m_screen_settings_appearance,
 		_h3m_screen_settings_voice, _h3m_screen_settings_display, _h3m_screen_settings_model, _h3m_screen_settings_colors,
-		_h3m_screen_settings_emblem };
+		_h3m_screen_settings_emblem, _h3m_screen_hq };
 	static char const *const model_rows[] = { "ARMOR CLASSIFICATION", "HEAD", "LEFT SHOULDER", "RIGHT SHOULDER", "BODY" };
 	static char const *const color_rows[] = { "Armor Primary", "Armor Secondary", "Armor Detail", "Emblem Primary", "Emblem Secondary",
 		"Emblem Background" };
@@ -4071,29 +4111,30 @@ static void h3m_load(void)
 		h3_cache_find_tag(cache, 'bitm', "levels\\ui\\mainmenu\\objects\\matte_appearance\\bitmaps\\matte_appearance");
 	texture_want(h3m.matte_tag);
 	textures_read(cache);
-	for (s = _h3m_screen_settings; s < _h3m_screen_settings + H3M_PANES; s++)
+	/* (the settings pane, its sub-panes, then HEADQUARTERS) */
+	for (s = _h3m_screen_settings; s <= _h3m_screen_settings + H3M_PANES; s++)
 	{
-		short count;
-		char const *const (*rows)[2] = pane_rows((short)s, &count);
+		short screen_index = (short)(s < _h3m_screen_settings + H3M_PANES ? s : _h3m_screen_hq), slot = pane_slot(screen_index), count;
+		char const *const (*rows)[2] = pane_rows(screen_index, &count);
 
 		for (k = 0; rows && k < count && k < H3M_PANE_ROWS; k++)
 		{
-			wchar_t *row_text_ = h3m.settings_texts[s - _h3m_screen_settings][k], *description = h3m.settings_descriptions[s - _h3m_screen_settings][k];
-			wchar_t *value = h3m.settings_values[s - _h3m_screen_settings][k], made[64];
-			char const *value_name = h3m_settings_values[s - _h3m_screen_settings][k];
+			wchar_t *row_text_ = h3m.settings_texts[slot][k], *description = h3m.settings_descriptions[slot][k];
+			wchar_t *value = h3m.settings_values[slot][k], made[64];
+			char const *value_name = slot < H3M_PANES ? h3m_settings_values[slot][k] : NULL;
 			char name[96];
 			long n, j;
 
-			named_string(cache, &h3m.screens[s], rows[k][0], row_text_, 48);
-			named_string(cache, &h3m.screens[s], rows[k][1], description, H3M_TEXT);
+			named_string(cache, &h3m.screens[screen_index], rows[k][0], row_text_, 48);
+			named_string(cache, &h3m.screens[screen_index], rows[k][1], description, H3M_TEXT);
 			value[0] = 0;
 			if (value_name)
-				named_string(cache, &h3m.screens[s], value_name, value, 48);
+				named_string(cache, &h3m.screens[screen_index], value_name, value, 48);
 			/* (a row's own tokens: "Service Tag: <service-tag/>" - the roster's stand-in tag -,
 			"GENDER: <gender/>" - a new profile's. The token is cut from the string as stored:
 			the conversion to wide characters drops tokens) */
 			{
-				char const *raw = named_string_raw(cache, &h3m.screens[s], rows[k][0]), *token = raw ? strchr(raw, '<') : NULL;
+				char const *raw = named_string_raw(cache, &h3m.screens[screen_index], rows[k][0]), *token = raw ? strchr(raw, '<') : NULL;
 				char cut[96];
 
 				if (token)
@@ -4125,7 +4166,7 @@ static void h3m_load(void)
 			/* (a description with a token - "Current Setting: <button-layout-description />", or
 			all of it "<display_setting_description/>" -: the value's own description, its help) */
 			{
-				char const *raw = named_string_raw(cache, &h3m.screens[s], rows[k][1]), *token = raw ? strchr(raw, '<') : NULL;
+				char const *raw = named_string_raw(cache, &h3m.screens[screen_index], rows[k][1]), *token = raw ? strchr(raw, '<') : NULL;
 				static char const *const forms[] = { "%s_description", "%s_help" };
 				char cut[160];
 				int f;
@@ -4144,7 +4185,7 @@ static void h3m_load(void)
 						if (!of)
 							continue;
 						snprintf(name, sizeof(name), forms[f & 1], of);
-						if (!(found = named_string_raw(cache, &h3m.screens[s], name)) || strchr(found, '<'))
+						if (!(found = named_string_raw(cache, &h3m.screens[screen_index], name)) || strchr(found, '<'))
 							continue;
 						wide_from_utf8(wide, H3M_TEXT, found);
 						for (j = 0; wide[j] && n < H3M_TEXT - 1; j++)
@@ -4178,6 +4219,7 @@ static void h3m_load(void)
 	named_string(cache, &h3m.screens[_h3m_screen_settings_button], "button_layout_standard", h3m.settings_layouts[0], 48);
 	named_string(cache, &h3m.screens[_h3m_screen_settings_stick], "joystick_layout_standard", h3m.settings_layouts[1], 48);
 	spinners_read(cache);
+	h3m.tip_cycle = datasource_integer(cache, "ui\\halox\\matchmaking\\searching_constants");
 	/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are its) */
 	if (player_ui_get_active_player_profile_index(0) == NONE)
 	{
@@ -4734,6 +4776,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	case _h3m_screen_settings_model:
 	case _h3m_screen_settings_colors:
 	case _h3m_screen_settings_emblem:
+	case _h3m_screen_hq:
 		memcpy(out, h3m.settings_texts[pane_slot(screen)][row], sizeof(wchar_t) * (size_t)MIN(size, 48));
 		out[size - 1] = 0;
 		row_text_fill(screen, row, out, size);
@@ -5489,6 +5532,8 @@ static boolean group_shown(short which, short focus, char const *group)
 	}
 	if (!rows || focus < 0 || focus >= count)
 		return FALSE;
+	if (which == _h3m_screen_hq)
+		return !strcmp(group, h3m_hq_groups[focus]);
 	name = rows[focus][0];
 	return !strcmp(group, name) || (!strncmp(group, name, strlen(name)) && !strcmp(group + strlen(name), "_settings"));
 }
@@ -5683,6 +5728,18 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		{
 			if (!string_by_text("SELECT MATCHMAKING PLAYLIST", text, H3M_TEXT))
 				wide_from_ascii(text, H3M_TEXT, "SELECT MATCHMAKING PLAYLIST");
+		}
+		/* (HEADQUARTERS' first row, Bungie's: the message of the day - its heading in the news title's place -, the
+		Halo 3 set of Delta's game files: h3_online.c; with none, the map's own words) */
+		else if (which == _h3m_screen_hq && (!strcmp(t->name, "message") || !strcmp(t->name, "news_title")))
+		{
+			char heading[96], motd[DELTA_CONFIG_LINE_SIZE];
+			boolean message = !strcmp(t->name, "message");
+
+			if (h3_online_motd(heading, (int)sizeof(heading), motd, (int)sizeof(motd)) && (message ? motd[0] : heading[0]))
+				wide_from_utf8(text, H3M_TEXT, message ? motd : heading);
+			else if (!string_text(screen, t->value, text, H3M_TEXT))
+				continue;
 		}
 		/* (the 360's searching screen: the playlist, the search's stage and time - h3_menu_net.inc) */
 		else if (which == _h3m_screen_searching)
@@ -5925,9 +5982,10 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			t->bounds[3] <= t->bounds[1])
 		{
 			short tab[4];
-			boolean settings = !strcmp(t->name, "settings");
+			/* (HEADQUARTERS' own tab is its first item, SETTINGS its second) */
+			boolean hq = which == _h3m_screen_hq, settings = !strcmp(t->name, hq ? "top_menu_display_item0" : "settings");
 
-			if (!settings && strcmp(t->name, "top_menu_display_item0"))
+			if (!settings && strcmp(t->name, hq ? "top_menu_display_item1" : "top_menu_display_item0"))
 				continue;
 			/* (the start menu's tabs are a list across its top whose focused item sits in the
 			middle, in the title font: the 360 reference's SETTINGS at 638..786 x 105..135 of
@@ -8688,6 +8746,29 @@ boolean h3_menu_main_up(void)
 	return h3_menu_scene() && h3m.loaded && h3m.depth == 1 && h3m.stack[0] == _h3m_screen_main;
 }
 
+/* (h3_online.c, presence) where the front end is: its main menu, a lobby, the search; _h3_online_where_none when not up */
+short h3_menu_online_where(void)
+{
+	short k;
+
+	if (!h3m.loaded || !h3_menu_scene() || h3m.depth < 1)
+		return _h3_online_where_none;
+	/* (the screen under the panes and the selections: the lobby or main menu they were opened over) */
+	for (k = (short)(h3m.depth - 1); k > 0 && (H3M_IS_PANE(h3m.stack[k]) || H3M_IS_OVERLAY(h3m.stack[k])); k--)
+		;
+	if (h3m.stack[h3m.depth - 1] == _h3m_screen_searching)
+		return _h3_online_where_searching;
+	switch (h3m.stack[k])
+	{
+	case _h3m_screen_lobby_campaign: return _h3_online_where_campaign_lobby;
+	case _h3m_screen_lobby_matchmaking: return _h3_online_where_matchmaking_lobby;
+	case _h3m_screen_lobby: return h3o.matched ? _h3_online_where_matchmaking_lobby : _h3_online_where_custom_lobby;
+	case _h3m_screen_lobby_forge: return _h3_online_where_forge_lobby;
+	case _h3m_screen_lobby_theater: return _h3_online_where_theater_lobby;
+	}
+	return _h3_online_where_main;
+}
+
 boolean h3_menu_wanted(void)
 {
 	char const *setting = HALO_ENV_TICK("HALO_H3_MENU");
@@ -8760,6 +8841,8 @@ void h3_menu_update(void)
 	}
 	/* (the custom games lobby's network game: h3_net.c - whatever level is up) */
 	h3_net_update();
+	/* (what the player is doing, told to Delta's presence: h3_online.c) */
+	h3_online_update();
 	/* (co-op: one local player again once the front end is back, h3_coop.c) */
 	h3_coop_menu_update(main_menu_is_active() || h3_menu_scene());
 	if (!h3_menu_scene())
@@ -9062,6 +9145,18 @@ void h3_menu_update(void)
 			break;
 		/* (LB / RB: Change Teams, a team game's) */
 		case _h3m_change_teams:
+			/* (on the start menu: its other tab - HEADQUARTERS and SETTINGS, the 360's two at the main menu) */
+			if ((screen == _h3m_screen_settings || screen == _h3m_screen_hq) && !h3m.editing)
+			{
+				short other = screen == _h3m_screen_hq ? _h3m_screen_settings : _h3m_screen_hq;
+
+				screen_close();
+				screen_open(other, 0);
+				sound_play(H3_MENU_SOUND_CURSOR_HORIZONTAL);
+				if (getenv("HALO_H3_MENU_LOG"))
+					platform_log("h3 menu: the start menu's %s tab", other == _h3m_screen_hq ? "HEADQUARTERS" : "SETTINGS");
+				break;
+			}
 			if (screen == _h3m_screen_lobby && h3o_lobby_teams())
 			{
 				boolean changed = h3_net_change_team();

@@ -50,15 +50,19 @@ HALO_H3_HUD_MESSAGES_LOG=1: each event and line in the log.
 /* ---------- headers */
 
 #include "cseries.h"
+#include "cache/cache_files.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "objects/object_definitions.h"
 #include "memory/data.h"
 #include "objects/objects.h"
 #include "render/render.h"
 #include "scenario/scenario.h"
+#include "tag_files/tag_groups.h"
 #include "units/units.h"
 
 #include "h3_cache.h"
@@ -1020,6 +1024,37 @@ boolean h3_hud_messages_test_command(char const *command)
 				h3_font_measure(f, L"Slayer", 6));
 		return TRUE;
 	}
+	/* ("@equip msg prompts": every Halo 3 weapon of the level - its stand-in's HUD interface, whose picture its prompt
+	drew, and Halo 3's own picture) */
+	if (!strcmp(command, "@equip msg prompts"))
+	{
+		unsigned short h3_forge_ui_weapon_picture(char const *weapon);
+		struct tag_iterator tags;
+		long tag_index;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE)
+		{
+			char const *name = tag_get_name(tag_index);
+			struct weapon_definition *definition;
+			struct h3_font_glyph glyph;
+			unsigned short picture;
+			long interface_index;
+
+			if (!name || strncmp(name, "h2\\weapons\\h3_", 14))
+				continue;
+			definition = (struct weapon_definition *)tag_get('weap', tag_index);
+			interface_index = definition->weapon.interface_definition.hud_interface.index;
+			picture = h3_forge_ui_weapon_picture(name + 14);
+			if (picture && h3_font_picture((wchar_t)picture, &glyph))
+				platform_log("h3 prompts: %s: interface %s; Halo 3's picture U+%04X %dx%d", name + 14,
+					interface_index != NONE ? tag_get_name(interface_index) : "none", (unsigned)picture, (int)glyph.width, (int)glyph.height);
+			else
+				platform_log("h3 prompts: %s: interface %s; Halo 3's picture %s: the interface's is drawn", name + 14,
+					interface_index != NONE ? tag_get_name(interface_index) : "none", picture ? "not in the font" : "none in its prompt");
+		}
+		return TRUE;
+	}
 	if (strncmp(command, "@equip msg ", 11))
 		return FALSE;
 	if (sscanf(command + 11, "%d %d %d %d %d %d", &list, &event, &cause, &effect, &cause_team, &effect_team) < 2 || !h3hm_level() || !player_data)
@@ -1037,5 +1072,72 @@ boolean h3_hud_messages_test_command(char const *command)
 	}
 	if (!h3hm_tell(list, event, cause_player_index, effect_player_index, cause_team, effect_team))
 		platform_log("test command: %s: the map has no such event", command);
+	return TRUE;
+}
+
+/* ---------- a weapon's picture in its prompt
+
+Halo 3 posts a weapon's own prompt: chud_post_action_response (Aaron Summers' Halo 3 decomp,
+tu/interfacelibxbox/chud_messaging.cpp) sets the HUD's state text from the item definition's pickup_message or
+swap_message string, and that string is the words, a line break, and the weapon's picture - a character of the HUD's
+font ("Hold <button> to pick up\r\n" and U+E116, the Brute Shot's; h3_forge_ui.c reads it, h3_font.c has the
+character). This engine's prompt has the same words but draws the picture of the weapon's HUD interface, which on a
+Halo 3 level is the kit stand-in's: the Brute Shot, the Spartan Laser and the Fuel Rod Gun showed the rocket launcher,
+the Battle Rifle the pistol. Here a Halo 3 weapon's prompt draws the picture its own string names, on the line under
+the words as that string lays it out, where the stand-in's would go.
+HALO_H3_PROMPT_PICTURES=0: the stand-in's, as before */
+
+static struct
+{
+	void const *icon;
+	long definition_index;
+	long tick;
+} h3hm_prompt[MAXIMUM_LOCAL_PLAYERS];
+
+/* (hud.c, as it sets a prompt's weapon picture) the weapon that picture stands for */
+void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index)
+{
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS)
+		return;
+	h3hm_prompt[local_player_index].icon = icon;
+	h3hm_prompt[local_player_index].definition_index = definition_index;
+	h3hm_prompt[local_player_index].tick = (long)game_time_get();
+}
+
+/* the HUD font's pixels (Halo 3's, of a 720-line screen) in the prompt's units (a 480-line screen) */
+#define H3HM_PROMPT_PICTURE_SCALE (480.0f / 720.0f)
+
+/* (hud_messaging.c, in place of the prompt's picture) Halo 3's picture of the noted weapon, drawn at the cursor in
+the message's colour under the line; FALSE: not a Halo 3 weapon's, or no picture read - the caller's own */
+boolean h3_hud_prompt_weapon_draw(short local_player_index, void const *icon, rectangle2d const *line_bounds, rectangle2d *cursor_bounds, pixel32 color)
+{
+	unsigned short h3_forge_ui_weapon_picture(char const *weapon);
+	static signed char wanted = -1;
+	static char const prefix[] = "h2\\weapons\\h3_";
+	struct h3_font_glyph glyph;
+	char const *name;
+	unsigned short picture;
+	point2d point;
+	real scale;
+
+	if (wanted < 0)
+		wanted = !(getenv("HALO_H3_PROMPT_PICTURES") && !atoi(getenv("HALO_H3_PROMPT_PICTURES")));
+	if (!wanted || !h3_level_direct_loaded() || local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS ||
+		h3hm_prompt[local_player_index].icon != icon || h3hm_prompt[local_player_index].definition_index == NONE ||
+		(long)game_time_get() - h3hm_prompt[local_player_index].tick > 30)
+	{
+		return FALSE;
+	}
+	name = tag_get_name(h3hm_prompt[local_player_index].definition_index);
+	if (!name || strncmp(name, prefix, sizeof(prefix) - 1) || !(picture = h3_forge_ui_weapon_picture(name + sizeof(prefix) - 1)) ||
+		!h3_font_picture((wchar_t)picture, &glyph) || !glyph.texture || glyph.width <= 0 || glyph.height <= 0)
+	{
+		return FALSE;
+	}
+	scale = H3HM_PROMPT_PICTURE_SCALE * (local_player_count() > 1 ? 0.75f : 1.0f);
+	/* (under the words, from the line's left: the string's second line) */
+	point.x = line_bounds->x0;
+	point.y = (short)(cursor_bounds->y1 + 3 + (short)(scale * (real)glyph.height));
+	h3_font_picture_draw(&glyph, (float)point.x, (float)point.y, scale, color);
 	return TRUE;
 }
