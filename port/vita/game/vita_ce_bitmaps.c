@@ -16,6 +16,14 @@ their levels (Halo PC's: each level with its faces, the second and third
 faces swapped), a meter's and a multipurpose map's channels where the Xbox's
 shaders read them. A compressed bitmap's channels stay Halo PC's: its blocks
 aren't decoded here.
+
+A bitmap whose texels are put in Morton order is then marked so (the tag's
+swizzled flag, as the Xbox's own maps have it): the game's own reads of a
+texel (bitmap_2d_get_pixel: the level's light under an object, from the
+lightmap) took them for rows, and an object was lit by the wrong texel, often
+one of the red and yellow ones a lightmap's unused parts are filled with (a
+weapon in the hand, a warthog or a rock in plain red or yellow). Not
+warthog-xbox's.
 */
 
 #ifdef HALO_CUSTOM_EDITION
@@ -495,6 +503,8 @@ void platform_ce_bitmap_loaded(
 			static long in_place;
 
 			ce_bitmap_channels(bitmap, size);
+			/* (its first level is in the Xbox's order: read so) */
+			SET_FLAG(bitmap->flags, _bitmap_swizzled_bit, TRUE);
 			/* (said for the first few: the log says it happened) */
 			if (++in_place <= 3)
 				error(_error_silent, "Custom Edition maps: a bitmap of %ld bytes laid out in place (no memory for a copy)",
@@ -521,6 +531,8 @@ void platform_ce_bitmap_loaded(
 			compressed ? 0 : bitmap_format_get_bits_per_pixel(bitmap->format) / 8);
 		if (moved)
 		{
+			if (!compressed)
+				SET_FLAG(bitmap->flags, _bitmap_swizzled_bit, TRUE);
 			ce_bitmap_channels(bitmap, size);
 			ce_bitmap_said(bitmap, source_size, "cube map, in place");
 			return;
@@ -571,6 +583,9 @@ void platform_ce_bitmap_loaded(
 		}
 	}
 	free(source);
+	/* (uncompressed texels are in the Xbox's order now: read so) */
+	if (!TEST_FLAG(bitmap->flags, _bitmap_compressed_bit))
+		SET_FLAG(bitmap->flags, _bitmap_swizzled_bit, TRUE);
 	ce_bitmap_said(bitmap, source_size, "copied");
 	ce_bitmap_channels(bitmap, size);
 }
