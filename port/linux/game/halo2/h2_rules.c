@@ -759,6 +759,13 @@ static void h2_influence_add_type(struct h2_influence_list *list, short type, re
 
 /* a zone's game bits (Halo 2's relevant games: slayer 0, oddball 1, king
 2, CTF 3, race 4) for the running game type */
+/* Juggernaut running (this engine's Oddball with the "terminator" ball type, 2) */
+static boolean h2_juggernaut_running(void)
+{
+	return h2_game_type_running() == game_engine_oddball &&
+		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type == 2;
+}
+
 static boolean h2_zone_game(unsigned long games)
 {
 	/* (Territories, Halo 2's engine 8: bit 7) */
@@ -767,7 +774,7 @@ static boolean h2_zone_game(unsigned long games)
 	/* (Juggernaut, which this engine plays as an Oddball variant: its own zones, bit 6, not Oddball's bit 1.
 	Halo 2: kirklandsig/halo2-decompiled players/player_spawn_influences.cpp:390 spawn_influences_collect_zones
 	@0x23b170, _zone_juggernaut_bit 6; unchanged in TU1 @0x23b1f0, TU2 @0x23b3b0, TU3 @0x23d270) */
-	if (h2_rules_juggernaut())
+	if (h2_juggernaut_running())
 		return TEST_FLAG(games, 6);
 	switch (h2_game_type_running())
 	{
@@ -823,7 +830,7 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	@0x2bcd50, game_rules/hill_and_territories.cpp:1768 c_hill_game_engine::add_spawn_influences @0x2bdb00 (both
 	called from players/player_spawn_influences.cpp:636); unchanged in TU1 @0x2bcde0 / @0x2bdb90, TU2 @0x2bd140 /
 	@0x2bde00, TU3 @0x2c3110 / @0x2c3e40 */
-	if (h2_game_type_running() == game_engine_oddball && !h2_rules_juggernaut())
+	if (h2_game_type_running() == game_engine_oddball && !h2_juggernaut_running())
 	{
 		long ball_definition_index = get_ball_definition_index();
 
