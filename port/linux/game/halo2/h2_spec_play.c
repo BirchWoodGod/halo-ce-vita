@@ -53,6 +53,13 @@ removed; MELEE_STRIKE_20 (a lunging strike kept at the standing value)
 opt-in OFF until 20 against 60 is confirmed; the Warthog's reverse
 closed-loop; the lunge toward enemy bipeds only, from the ground only;
 flips only for a tank at rest; the Wraith dash table 16 wide.
+MELEE_REACH: whom a strike lunges at by Halo 2's reach and angle rule.
+CROUCH_LATCH: a crouch pressed at a run waits for a new press.
+PITCH_RAMP: the pitch ramps at a held stick as the yaw does.
+MELEE_TURN: a lunge turns the aim toward its target, up to 540 deg/s.
+MELEE_SIGHT: a lunge only at a target seen from the eye.
+MELEE_LEVELS: a strike's three levels (none, half above 0.9 of the run
+speed, full after 15 updates in the air), replacing MELEE_SPEED's ramp.
 */
 
 #include "cseries.h"
@@ -62,6 +69,7 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include "items/weapon_definitions.h"
 #include "models/model_animation_definitions.h"
 #include "game/players.h"
+#include "game/aim_assist.h"
 #include "interface/first_person_weapons.h"
 #include "items/projectiles.h"
 #include "items/projectile_definitions.h"
@@ -90,6 +98,7 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 
 /* (h2_sword.c) */
 void h2_sword_player_action(long unit_index, void *player_action);
+void h3_spec_player_melee_unzoom(long unit_index, void *player_action);
 boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, char *attack_tick);
 void h2_sword_update(void);
 
@@ -139,6 +148,10 @@ static struct
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (second set) */
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
+	/* (a jump in the first moments off a ledge) */
+	int late_jump;
+	/* (what a hit does to active camouflage) */
+	int camo;
 	/* (two weapons fired together: wider and weaker) */
 	int dual_penalty;
 	/* (a strike damages whatever object it lands on) */
@@ -152,6 +165,14 @@ static struct
 	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
 	/* (the strike over the weapon's damage pyramid, the lunge up to the target) */
 	int pyramid;
+	/* (whom a strike lunges at: Halo 2's reach and angle) */
+	int melee_reach;
+	/* (a crouch pressed at a run waits for the stick under half way) */
+	int crouch_latch;
+	/* (the pitch ramps as the yaw does) */
+	int pitch_ramp;
+	/* (a lunge's aim turned toward its target; a lunge only at a target in sight; the strike's three levels) */
+	int melee_turn, melee_sight, melee_levels;
 } sw;
 
 int halo2_mode_game(void);
@@ -195,6 +216,11 @@ static void spec_switches(void)
 	sw.shells = spec_switch("SHELLS", 1);
 	sw.lunge = spec_switch("MELEE_LUNGE", 1);
 	sw.dash = spec_switch("WRAITH_DASH", 1);
+	/* (LATE_JUMP: a player who has just left the ground without jumping may still jump; =0 never once in the air) */
+	sw.late_jump = spec_switch("LATE_JUMP", 1);
+	/* (CAMO_DAMAGE: a hit takes from active camouflage only when it did damage, and never below a twentieth; =0 any
+	hit, down to nothing) */
+	sw.camo = spec_switch("CAMO_DAMAGE", 1);
 	/* (DUAL_PENALTY: a dual wielded weapon fired while the other hand's has just fired has the tag's dual error and
 	damage scale; =0 the single weapon's always) */
 	sw.dual_penalty = spec_switch("DUAL_PENALTY", 1);
@@ -235,6 +261,17 @@ static void spec_switches(void)
 	/* (MELEE_PYRAMID: a Halo 2 weapon's strike reaches over its own damage pyramid and the lunge carries the player up
 	to his target; =0 this engine's fixed fan and the five-update pull) */
 	sw.pyramid = spec_switch("MELEE_PYRAMID", 1);
+	/* (MELEE_REACH: whom a strike lunges at, by Halo 2's own reach rule, h2_spec_melee_reachable; =0 the measured
+	1.55 wu between the bodies' centers within 45 degrees of the aim) */
+	sw.melee_reach = spec_switch("MELEE_REACH", 1);
+	sw.crouch_latch = spec_switch("CROUCH_LATCH", 1);
+	sw.pitch_ramp = spec_switch("PITCH_RAMP", 1);
+	/* (MELEE_TURN: during a lunge the player's aim turns toward his target, up to 540 deg/s; MELEE_SIGHT: a lunge only
+	at a target seen from his eye; MELEE_LEVELS: the strike's three levels by his motion at the press, Halo 2's rule;
+	=0 each: as before) */
+	sw.melee_turn = spec_switch("MELEE_TURN", 1);
+	sw.melee_sight = spec_switch("MELEE_SIGHT", 1);
+	sw.melee_levels = spec_switch("MELEE_LEVELS", 1);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 	/* (the switches in the log in Halo 2 mode only: a Halo 1 game reads them, unused) */
 	if (!halo2_mode_game())
@@ -344,6 +381,43 @@ crouch at full stick never held without this */
 boolean h2_spec_crouch_full_stick(void)
 {
 	return spec_level() && sw.move;
+}
+
+/* CROUCH_LATCH (player_control.c, after this engine sets the crouch bit from the pad): Halo 2's crouch is a latch
+(Kirk's Halo 2 decompilation, the pad's read): the frame the button goes down it crouches only in the air or with the
+movement stick less than half way out (its length squared under 0.25); held, it stays as that frame left it, even
+with the stick pushed out after; let go, it stands. So a crouch pressed at a full run does nothing until pressed
+again, and one pressed standing still holds at a full stick (the 0.90 wu/s crouch walk measured). The keyboard's
+crouch key crouches at any speed (Halo PC's rule, kept). DOWN the pad's button now (its press seen here as the
+frame it is first down, as the original's first frame);
+HALO_H2_SPEC_CROUCH_LATCH=0: the button as it is, at any stick */
+boolean h3_level_direct_loaded(void);
+static struct { boolean held, down; } spec_crouch[4];
+
+/* the latch: *HELD the crouch, *WAS_DOWN the button's state the frame before, DOWN now */
+boolean h2_spec_crouch_latch_rule(boolean *held, boolean *was_down, boolean down, boolean airborne, real stick_squared)
+{
+	if (down && !*was_down)
+		*held = airborne || stick_squared < 0.25f;
+	else if (!down)
+		*held = FALSE;
+	*was_down = down;
+	return *held;
+}
+
+boolean h2_spec_crouch_latch(short local_player_index, boolean down, boolean airborne, real stick_squared, boolean keyboard, boolean crouch)
+{
+	if (local_player_index < 0 || local_player_index >= 4)
+		return crouch;
+	if (!spec_level() || !sw.move || !sw.crouch_latch || h3_level_direct_loaded())
+	{
+		spec_crouch[local_player_index].held = spec_crouch[local_player_index].down = FALSE;
+		return crouch;
+	}
+	h2_spec_crouch_latch_rule(&spec_crouch[local_player_index].held, &spec_crouch[local_player_index].down, down, airborne, stick_squared);
+	if (keyboard)
+		return crouch;
+	return spec_crouch[local_player_index].held;
 }
 
 /* (bipeds.c, a player's biped's movement: the crouch its speeds and acceleration are blended by) in Halo 2
@@ -1137,7 +1211,7 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	vehicle turns its heading too (measured: the Ghost's heading 183 deg/s with its yaw velocity at 167) -
 	held to the cap by turning the step's result back about the vertical) */
 	{
-		static struct { long vehicle; long tick; real heading; } last[16];
+		static struct { long vehicle; long tick; real heading; } last[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];   /* (a driver each, at most) */
 		static unsigned long last_generation;
 		long tick = (long)game_time_get();
 		real heading = atan2f(vehicle->object.forward.j, vehicle->object.forward.i);
@@ -1151,12 +1225,12 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 			memset(last, 0, sizeof(last));
 			last_generation = spec_generation();
 		}
-		for (k = 0; k < 16; k++)
+		for (k = 0; k < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; k++)
 		{
 			if (last[k].vehicle != 0 && last[k].tick > tick)
 				last[k].vehicle = 0;
 		}
-		for (k = 0; k < 16; k++)
+		for (k = 0; k < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; k++)
 		{
 			if (last[k].vehicle == vehicle_index)
 				slot = k;
@@ -1373,6 +1447,50 @@ void h2_spec_foot_look(long unit_index, short local_player_index, real stick_yaw
 	foot_look[local_player_index].ramp_yaw = sign * rate * 0.0174532925f * share;
 	foot_look[local_player_index].set_frame = TRUE;
 }
+
+/* PITCH_RAMP (player_control.c, a local player's look from the pad, after the engine's own yaw ramp): Halo 2 ramps
+the pitch too (Kirk's Halo 2 decompilation, the pad's read): held at or past the globals' pegging threshold (0.85 of
+the stick, after its dead zone and the diagonal's scale), the pitch rate grows from the default (60 deg/s) by the
+globals' pitch acceleration scale over its acceleration time - x2.5 over 0.8 s, the same as the yaw's -, to 150
+deg/s; under it, back to the default. This engine ramped the yaw alone: the pitch stayed at 2 deg an update however
+long the stick was held. On foot and seated alike, zoomed or not (the original's). The time held is the frames' own
+(the original's frame time). HALO_H2_SPEC_PITCH_RAMP=0: no pitch ramp */
+static struct { real held; } spec_pitch[4];
+
+/* the ramp's scale this frame (the original's rule, as its yaw's): *HELD seconds held at or past THRESHOLD */
+real h2_spec_pitch_ramp_scale(real *held, real stick, real seconds, real threshold, real time, real scale)
+{
+	real result = 1.0f;
+
+	if (threshold <= 0.0f || time <= 0.0f || scale <= 1.0f || (stick < 0.0f ? -stick : stick) < threshold)
+	{
+		*held = 0.0f;
+		return 1.0f;
+	}
+	result = 1.0f + (scale - 1.0f) * (*held / time > 1.0f ? 1.0f : *held / time);
+	if (*held < 1000.0f)
+		*held += seconds;
+	return result;
+}
+
+void h2_spec_look_pitch_ramp(short local_player_index, real stick_pitch, real time_delta_sec, real *pitch_delta)
+{
+	struct game_globals *globals;
+	struct game_globals_player_control *constants;
+
+	if (local_player_index < 0 || local_player_index >= 4)
+		return;
+	if (!spec_level() || !sw.pitch_ramp || h3_level_direct_loaded() || !(globals = scenario_get_game_globals()) ||
+		globals->player_control.count < 1)
+	{
+		spec_pitch[local_player_index].held = 0.0f;
+		return;
+	}
+	constants = TAG_BLOCK_GET_ELEMENT(&globals->player_control, 0, struct game_globals_player_control);
+	*pitch_delta *= h2_spec_pitch_ramp_scale(&spec_pitch[local_player_index].held, stick_pitch, time_delta_sec,
+		constants->look_pegging_threshold, constants->look_unused[0], constants->look_unused[1]);
+}
+
 
 void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw, real facing_scale, real *yaw_delta)
 {
@@ -1599,6 +1717,33 @@ boolean h2_spec_lowering_dropped(long weapon_index)
 	return TRUE;
 }
 
+/* a Halo 3 level's weapon in hand takes its share of its holder's throttle, forward and sideways, by its tag's rule
+(always; zoomed; zoomed or reloading - items/weapons.c's weapon_compute_movement_penalty, which nothing called):
+the carried turrets' and the missile pod's 0.4 of both, so a player carrying one runs at 0.6 of his speed. On foot
+only: a seat's throttle is its vehicle's. Halo 3 scales the throttle the same way, by one less the penalty, each
+way by its own. HALO_H3_WEAPON_MOVEMENT_PENALTY=0: none, as before */
+static void spec_h3_weapon_movement_penalty(long unit_index, struct player_action *action)
+{
+	real weapon_compute_movement_penalty(long weapon_index, boolean forward, boolean zoomed);
+	struct unit_datum *unit;
+	char const *setting;
+	long weapon_index;
+	boolean zoomed;
+
+	if (!h3_level_direct_loaded() || !(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index != NONE ||
+		unit->unit.current_weapon_index < 0 || unit->unit.current_weapon_index >= MAXIMUM_WEAPONS_PER_UNIT ||
+		(weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index]) == NONE || !object_try_and_get(weapon_index))
+	{
+		return;
+	}
+	setting = HALO_ENV_ONCE("HALO_H3_WEAPON_MOVEMENT_PENALTY");
+	if (setting && !atoi(setting))
+		return;
+	zoomed = action->desired_zoom_level != NONE;
+	action->throttle.i *= 1.0f - weapon_compute_movement_penalty(weapon_index, TRUE, zoomed);
+	action->throttle.j *= 1.0f - weapon_compute_movement_penalty(weapon_index, FALSE, zoomed);
+}
+
 /* (players.c, a player's action as the update queue gives it, before anything acts on it - the vehicle's
 seat, the pick-up, the reload the action button falls back to) */
 void h2_spec_player_action(long player_index, long unit_index, void *player_action)
@@ -1609,8 +1754,11 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 	unsigned long now_flags;
 	real now_trigger;
 
+	spec_h3_weapon_movement_penalty(unit_index, action);
 	/* (the energy sword's fire button swings it: h2_sword.c) */
 	h2_sword_player_action(unit_index, player_action);
+	/* (a Halo 3 level's melee asked while zoomed leaves the zoom: h3_spec_player.c) */
+	h3_spec_player_melee_unzoom(unit_index, player_action);
 	if (!spec_level() || slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || !(unit = unit_try_and_get(unit_index)))
 		return;
 	/* BOOST_LT: a driver's left trigger - his grenade - is the vehicle's boost, its crouch */
@@ -1783,6 +1931,8 @@ static struct
 	/* (MELEE_PYRAMID: the lunge up to the target - the gap between the two bodies closed at a speed that climbs to its
 	peak over three updates and falls off before he arrives) */
 	boolean eased, braking; short count, duration; real contact, peak, speed, fall;
+	/* (MELEE_TURN: his aim when the lunge began, and whether his weapon lunges - the reach rule's longer gap) */
+	real_vector3d aim0; boolean lunges;
 } spec_lunge[SPEC_MAXIMUM_PLAYERS];
 
 boolean h3_level_direct_loaded(void);
@@ -1791,6 +1941,37 @@ boolean h3_level_direct_loaded(void);
 static boolean spec_melee_pyramid_on(void)
 {
 	return spec_level() && sw.pyramid && !h3_level_direct_loaded();
+}
+
+/* a Halo 3 level's strike: whom it goes at and the way to him are that game's own (below); the way itself is the
+ease a Halo 2 strike takes here, whose rule Halo 3's melee physics shares - 0.375 of the gap between the bodies an
+update. HALO_H3_MELEE_LUNGE=0: none, a strike from where he stands, as before */
+static boolean spec_h3_melee(void)
+{
+	char const *setting;
+
+	if (!h3_level_direct_loaded())
+		return FALSE;
+	setting = HALO_ENV_ONCE("HALO_H3_MELEE_LUNGE");
+	spec_switches();
+	return !(setting && !atoi(setting));
+}
+
+/* whether a Halo 3 strike goes at a target, that game's own rule beside Halo 2's below (h2_spec_melee_reachable):
+GAP, YAW and PITCH as that one's. A strike reaches 1.05 wu across the gap between the bodies, within 30 degrees up or
+down of the aim; across, the angle allowed falls from 50 degrees at contact to 20 at 1.05 wu. No weapon reaches
+farther by this rule: the sword's and the hammer's lunges are h2_sword.c's */
+boolean h3_spec_melee_reachable(real gap, real yaw, real pitch)
+{
+	real t, limit;
+
+	if (gap < 0.0f)
+		gap = 0.0f;
+	if (gap >= 1.05f)
+		return FALSE;
+	t = gap * 0.952381f;
+	limit = (1.0f - t) * 0.87266463f + t * 0.34906584f;
+	return yaw >= -limit && yaw <= limit && pitch >= -0.52359879f && pitch <= 0.52359879f;
 }
 
 /* a biped's body radius (its definition's; a Spartan's 0.19 where it has none) */
@@ -1842,7 +2023,7 @@ boolean h2_spec_melee_pyramid_ray(long unit_index, long across_index, long up_in
 	return TRUE;
 }
 /* (h2-build8, MELEE_SPEED: the player's motion when his melee began - answers.md R5-1 - by player) */
-static struct { long unit; long tick; real ground; real vertical; boolean airborne; } spec_melee_press[SPEC_MAXIMUM_PLAYERS];
+static struct { long unit; long tick; real ground; real vertical; boolean airborne; real forward; short airborne_ticks; } spec_melee_press[SPEC_MAXIMUM_PLAYERS];
 
 static boolean spec_biped_airborne(struct unit_datum const *unit)
 {
@@ -1882,6 +2063,183 @@ static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_da
 		spec_lunge[slot].left = -1;
 }
 
+/* MELEE_REACH: whether a strike may lunge at a target, Halo 2's rule (read in Kirk's Halo 2 decompilation, the
+biped's melee target test): GAP the distance from the striker's eye to the nearest point of the target's body at
+that height, less both bodies' radii; YAW and PITCH the angles to that point from the aim (radians). A strike
+reaches 1.2 wu across the gap (2.0 with a weapon that lunges, the sword), within 30 degrees up or down; across, the
+angle allowed falls from 50 degrees at contact to 15 at 1.2 wu (and on to none at about 1.7: the sword's last part
+of its 2.0 never used) */
+boolean h2_spec_melee_reachable(real gap, real yaw, real pitch, boolean lunges)
+{
+	real range = lunges ? 2.0f : 1.2f, t, limit;
+
+	if (gap < 0.0f)
+		gap = 0.0f;
+	if (gap >= range)
+		return FALSE;
+	t = gap / 1.2f;
+	limit = (1.0f - t) * 0.87266463f + t * 0.2617994f;
+	return yaw >= -limit && yaw <= limit && pitch >= -0.5235988f && pitch <= 0.5235988f;
+}
+
+/* MELEE_REACH: of two reachable targets the one with the smaller gap, or, both under 0.6 wu, the one nearer the aim
+across (a tie keeps the first): TRUE when the candidate (GAP, YAW) wins over the best so far */
+boolean h2_spec_melee_target_better(real gap, real yaw, real best_gap, real best_yaw)
+{
+	if (gap < 0.6f && best_gap < 0.6f)
+		return fabsf(yaw) < fabsf(best_yaw);
+	return gap < best_gap;
+}
+
+/* the level's own reach rule, and its choice between two targets in reach (Halo 3's: both nearer than 0.525 wu,
+the one nearer the aim across; else the nearer - Halo 2's rule with 0.6) */
+static boolean spec_melee_reachable_here(real gap, real yaw, real pitch, boolean lunges)
+{
+	return h3_level_direct_loaded() ? h3_spec_melee_reachable(gap, yaw, pitch) : h2_spec_melee_reachable(gap, yaw, pitch, lunges);
+}
+
+static boolean spec_melee_target_better_here(real gap, real yaw, real best_gap, real best_yaw)
+{
+	if (!h3_level_direct_loaded())
+		return h2_spec_melee_target_better(gap, yaw, best_gap, best_yaw);
+	if (gap < 0.525f && best_gap < 0.525f)
+		return fabsf(yaw) < fabsf(best_yaw);
+	return gap < best_gap;
+}
+
+/* MELEE_REACH: measures OTHER from BIPED_INDEX's eye along its aim for h2_spec_melee_reachable: the gap, yaw and
+pitch */
+static void spec_melee_measure_along(long biped_index, struct unit_datum const *unit, long other_index, real_vector3d const *along,
+	real *gap, real *yaw, real *pitch)
+{
+	real_point3d eye, base, aim_point;
+	real height = 0.0f, radius = 0.0f, length;
+	real_vector3d forward = *along, direction, left, up;
+	struct object_datum *other = object_get(other_index);
+
+	unit_get_camera_position(biped_index, &eye);
+	if (other->object.type == _object_type_biped)
+	{
+		/* (the body's capsule: biped_get_physics_pill's, but a whole one for any biped - the engine's own pill is a
+		ball for a body no player controls) */
+		struct biped_definition *definition = biped_definition_get(other->definition_index);
+
+		biped_get_physics_pill(other_index, &base, &height, &radius);
+		if (!TEST_FLAG(definition->biped.flags, _biped_spherical_bit))
+		{
+			height = definition->biped.collision_height_standing + (definition->biped.collision_height_crouching -
+				definition->biped.collision_height_standing) * ((struct biped_datum *)other)->biped.crouch - 2.0f * definition->biped.collision_radius;
+			if (height < 0.0f)
+				height = 0.0f;
+		}
+	}
+	else
+		base = other->object.position;
+	aim_point = base;
+	if (eye.z > base.z + height)
+		aim_point.z = base.z + height;
+	else if (eye.z > base.z)
+		aim_point.z = eye.z;
+	direction.i = aim_point.x - eye.x, direction.j = aim_point.y - eye.y, direction.k = aim_point.z - eye.z;
+	length = normalize3d(&direction);
+	*gap = length - radius - spec_body_radius((struct object_datum const *)unit);
+	if (*gap < 0.0f)
+		*gap = 0.0f;
+	*yaw = 0.0f, *pitch = 0.0f;
+	if (length <= 0.0f)
+	{
+		*yaw = 3.1415927f;
+		return;
+	}
+	if (normalize3d(&forward) <= 0.0f)
+		return;
+	/* (the aim's frame: left level, up square to the aim in its upright plane) */
+	left.i = -forward.j, left.j = forward.i, left.k = 0.0f;
+	if (normalize3d(&left) <= 0.0f)
+		left.i = 0.0f, left.j = 1.0f;
+	cross_product3d(&forward, &left, &up);
+	{
+		real x = dot_product3d(&direction, &forward), y = dot_product3d(&direction, &left), z = dot_product3d(&direction, &up);
+
+		*yaw = atan2f(y, x);
+		*pitch = atan2f(z, sqrtf(x * x + y * y));
+	}
+}
+
+static void spec_melee_measure(long biped_index, struct unit_datum const *unit, long other_index, real *gap, real *yaw, real *pitch)
+{
+	spec_melee_measure_along(biped_index, unit, other_index, &unit->unit.aiming_vector, gap, yaw, pitch);
+}
+
+/* MELEE_SIGHT: whether a line from the striker's eye reaches the target, Halo 2's rule (read in Kirk's Halo 2
+decompilation, the biped's melee target sight test; our own code): to a biped's body at three heights - its capsule's
+foot less half its radius, its middle and its top - any of them clear; any other target counts as seen */
+static boolean spec_melee_seen(long biped_index, long other_index)
+{
+	struct object_datum *other = object_get(other_index);
+	real_point3d eye, base;
+	real height = 0.0f, radius = 0.0f;
+	int i, count = 3;
+
+	if (other->object.type != _object_type_biped)
+		return TRUE;
+	unit_get_camera_position(biped_index, &eye);
+	biped_get_physics_pill(other_index, &base, &height, &radius);
+	if (TEST_FLAG(biped_definition_get(other->definition_index)->biped.flags, _biped_spherical_bit))
+		base = other->object.bounding_sphere_center, count = 1, height = 0.0f;
+	else
+		height += radius, base.z -= radius * 0.5f;
+	for (i = 0; i < count; i++)
+	{
+		if (aim_assist_clear_line_of_sight(&eye, &base, biped_index, other_index))
+			return TRUE;
+		if (count > 1)
+			base.z += height / (real)(count - 1);
+	}
+	return FALSE;
+}
+
+/* MELEE_TURN: one update of a lunge's aim turn (Halo 2's rule, the biped's lunge update in Kirk's decompilation; our
+own code): while the target is in reach both from the aim the lunge began with and from his aim now, the aim turns
+across toward it, at most 540 deg/s (18 deg an update) */
+real h2_spec_melee_turn_step(real yaw)
+{
+	real limit = 9.424778f / TICKS_PER_SECOND;
+
+	return yaw < -limit ? -limit : yaw > limit ? limit : yaw;
+}
+
+static void spec_lunge_turn(long slot, struct unit_datum *unit)
+{
+	real gap, yaw, pitch, turn;
+	real_vector3d facing, turned;
+	short local = unit->unit.player_index != NONE ? player_get(unit->unit.player_index)->local_player_index : NONE;
+
+	if (local == NONE || !object_try_and_get(spec_lunge[slot].target))
+		return;
+	spec_melee_measure_along(spec_lunge[slot].unit, unit, spec_lunge[slot].target, &spec_lunge[slot].aim0, &gap, &yaw, &pitch);
+	if (!spec_melee_reachable_here(gap, yaw, pitch, spec_lunge[slot].lunges))
+		return;
+	/* (his aim now: the look he is given, which the unit's aim follows an update later) */
+	player_control_get_facing_direction(local, &facing);
+	spec_melee_measure_along(spec_lunge[slot].unit, unit, spec_lunge[slot].target, &facing, &gap, &yaw, &pitch);
+	if (!spec_melee_reachable_here(gap, yaw, pitch, spec_lunge[slot].lunges))
+		return;
+	turn = h2_spec_melee_turn_step(yaw);
+	/* (Halo 3 turns twice as fast as Halo 2: up to 1080 degrees a second) */
+	if (h3_level_direct_loaded())
+		turn = PIN(yaw, -18.849556f / TICKS_PER_SECOND, 18.849556f / TICKS_PER_SECOND);
+	if (fabsf(turn) < 0.0001f)
+		return;
+	turned.i = facing.i * cosf(turn) - facing.j * sinf(turn);
+	turned.j = facing.i * sinf(turn) + facing.j * cosf(turn);
+	turned.k = facing.k;
+	if (normalize3d(&turned) > 0.0f)
+		player_control_set_facing(local, &turned);
+	if (sw.log)
+		platform_log("h2 spec play %ld: melee turn: %.2f deg across, turned %.2f deg", (long)game_time_get(), yaw * 57.29578f, turn * 57.29578f);
+}
+
 static void spec_lunge_start(long biped_index)
 {
 	struct unit_datum *unit = unit_try_and_get(biped_index);
@@ -1897,7 +2255,8 @@ static void spec_lunge_start(long biped_index)
 	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS)
 		return;
 	spec_lunge[slot].left = 0;
-	if (spec_biped_airborne(unit))
+	/* (Halo 2's strike goes at no one from the air; Halo 3's does) */
+	if (spec_biped_airborne(unit) && !spec_h3_melee())
 		return;
 	/* (MELEE_SPEED: in the original game hits land at 1.21-1.51 wu, misses from 1.61: the lunge's reach 1.55
 	(an earlier guess of 1.35 replaced)) */
@@ -1909,7 +2268,56 @@ static void spec_lunge_start(long biped_index)
 		return;
 	aim.i /= aim_length, aim.j /= aim_length;
 	object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
-	while ((other = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	if (spec_h3_melee() || (spec_melee_pyramid_on() && sw.melee_reach))
+	{
+		long weapon_index = unit->unit.current_weapon_index >= 0 && unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+		boolean lunges = weapon_index != NONE && object_try_and_get(weapon_index) &&
+			TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit);
+		real best_gap = 0.0f, best_yaw = 0.0f;
+		boolean sight = spec_h3_melee() || sw.melee_sight;
+
+		/* (Halo 2's: a living enemy biped on foot that passes the reach rule; of those the nearest across the gap,
+		or the one nearest the aim when both are under 0.6 wu) */
+		while ((other = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			real gap, yaw, pitch;
+
+			if (iterator.index == biped_index || TEST_FLAG(other->object.damage_flags, _object_dead_bit) ||
+				other->object.parent_object_index != NONE ||
+				!game_team_is_enemy(unit->object.owner_team_index, other->object.owner_team_index))
+			{
+				continue;
+			}
+			spec_melee_measure(biped_index, unit, iterator.index, &gap, &yaw, &pitch);
+			if (sw.log)
+				platform_log("h2 spec play %ld: melee reach: %lx gap %.2f wu, %.1f deg across, %.1f deg up: %s", (long)game_time_get(),
+					(unsigned long)iterator.index, gap, yaw * 57.29578f, pitch * 57.29578f, spec_melee_reachable_here(gap, yaw, pitch, lunges) ? "in reach" : "out of reach");
+			if (!spec_melee_reachable_here(gap, yaw, pitch, lunges) ||
+				(best != NONE && !spec_melee_target_better_here(gap, yaw, best_gap, best_yaw)))
+			{
+				continue;
+			}
+			best = iterator.index;
+			best_gap = gap, best_yaw = yaw;
+		}
+		/* (MELEE_SIGHT: none at a target hidden from his eye) */
+		if (best != NONE && sight && !spec_melee_seen(biped_index, best))
+		{
+			if (sw.log)
+				platform_log("h2 spec play %ld: melee reach: %lx not in sight: no lunge", (long)game_time_get(), (unsigned long)best);
+			best = NONE;
+		}
+		spec_lunge[slot].lunges = lunges;
+		if (best != NONE)
+		{
+			real dx = object_get(best)->object.position.x - unit->object.position.x;
+			real dy = object_get(best)->object.position.y - unit->object.position.y;
+
+			best_distance = sqrtf(dx * dx + dy * dy);
+		}
+	}
+	else while ((other = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
 		real dx = other->object.position.x - unit->object.position.x, dy = other->object.position.y - unit->object.position.y;
 		real dz = other->object.position.z - unit->object.position.z, d = sqrtf(dx * dx + dy * dy);
@@ -1924,7 +2332,7 @@ static void spec_lunge_start(long biped_index)
 		best_distance = d;
 	}
 	spec_lunge[slot].eased = FALSE;
-	if (best != NONE && spec_melee_pyramid_on())
+	if (best != NONE && (spec_h3_melee() || spec_melee_pyramid_on()))
 	{
 		/* (the lunge up to the target: the gap between the two bodies, at most 0.375 of it an update and 8 wu/s) */
 		real contact = spec_body_radius((struct object_datum const *)unit) + spec_body_radius(object_get(best));
@@ -1948,6 +2356,7 @@ static void spec_lunge_start(long biped_index)
 		spec_lunge[slot].target = best;
 		spec_lunge[slot].tick = (long)game_time_get();
 		spec_lunge[slot].left = 1;
+		spec_lunge[slot].aim0 = unit->unit.aiming_vector;
 		spec_lunge[slot].step = gap;
 		if (sw.log)
 			platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: the %.2f wu between the bodies (they touch at %.2f), at most %.3f wu an update, %d updates",
@@ -1993,6 +2402,28 @@ real h2_spec_melee_lunge_scale(long unit_index, real scale, real run_speed)
 	return scale;
 }
 
+/* MELEE_LEVELS: the strike's level by his motion at the press, Halo 2's rule (read in Kirk's Halo 2 decompilation, the
+melee strike's start; our own code): none, half (127 of 255) moving forward faster than 0.9 of the run speed, full after
+more than 15 updates in the air. The lower and upper damage of the tag between them: the battle rifle's 20 / 39.9 / 60,
+as measured standing, at a run (2.25 wu/s: 39.9) and falling */
+real h2_spec_melee_level(real forward_speed, real run_speed, short airborne_ticks)
+{
+	if (airborne_ticks > 15)
+		return 1.0f;
+	if (run_speed > 0.0f && forward_speed / run_speed > 0.9f)
+		return 127.0f / 255.0f;
+	return 0.0f;
+}
+
+static real spec_run_forward_speed(void)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+
+	if (!globals || globals->player_information.count < 1)
+		return 0.0f;
+	return TAG_BLOCK_GET_ELEMENT(&globals->player_information, 0, struct game_globals_player_information)->run_forward_speed;
+}
+
 /* (units.c, a player's strike, after this engine's scale - his forward speed over the run speed, x1.5 after 15
 updates in the air) MELEE_SPEED (measured over 45 strikes): the blow by his motion when the melee began -
 on the ground the lower value (20 for the battle rifle) below 2.0 wu/s, the upper (60) from 2.5, linear between (2.25:
@@ -2012,7 +2443,9 @@ real h2_spec_melee_speed_scale(long unit_index, real scale)
 	{
 		return scale;
 	}
-	if (spec_melee_press[slot].airborne)
+	if (sw.melee_levels)
+		out = h2_spec_melee_level(spec_melee_press[slot].forward, spec_run_forward_speed(), spec_melee_press[slot].airborne_ticks);
+	else if (spec_melee_press[slot].airborne)
 		out = spec_melee_press[slot].vertical <= -2.04f ? 1.0f : 0.0f;
 	else
 		out = PIN((spec_melee_press[slot].ground - 2.0f) / 0.5f, 0.0f, 1.0f);
@@ -2066,6 +2499,9 @@ static void spec_lunge_update(void)
 		d = sqrtf(dx * dx + dy * dy);
 		if (spec_lunge[slot].eased)
 		{
+			/* (MELEE_TURN: the reach rule's lunges only) */
+			if (spec_h3_melee() || (sw.melee_turn && sw.melee_reach))
+				spec_lunge_turn(slot, unit);
 			spec_lunge_ease(slot, unit, target);
 			continue;
 		}
@@ -2405,14 +2841,16 @@ static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, 
 	boolean second = FALSE;
 	short k1;
 
-	/* (a Halo 3 level's energy sword and gravity hammer lunge as Halo 2's sword does - h2_sword.c; none of the other
-	melee rules here are Halo 3's) */
+	/* (a Halo 3 level's energy sword and gravity hammer lunge as Halo 2's sword does - h2_sword.c; the melee rules
+	below this block are Halo 2's alone) */
 	if (!spec_level())
 	{
-		extern boolean h3_level_direct_loaded(void);
-
-		if (h3_level_direct_loaded() && (unit = unit_try_and_get(biped_index)) != NULL && unit->unit.player_index != NONE)
-			h2_sword_melee_start(biped_index, weapon_index, ticks, attack_tick);
+		/* (and any other weapon's strike goes at the enemy in its reach, Halo 3's own rule: spec_h3_melee) */
+		if (h3_level_direct_loaded() && (unit = unit_try_and_get(biped_index)) != NULL && unit->unit.player_index != NONE &&
+			!h2_sword_melee_start(biped_index, weapon_index, ticks, attack_tick) && spec_h3_melee() && sw.lunge)
+		{
+			spec_lunge_start(biped_index);
+		}
 		return;
 	}
 	if (!(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
@@ -2437,6 +2875,8 @@ static void spec_melee_strike(long biped_index, long weapon_index, char *ticks, 
 			spec_melee_press[slot].ground = sqrtf(v->i * v->i + v->j * v->j) * TICKS_PER_SECOND;
 			spec_melee_press[slot].vertical = v->k * TICKS_PER_SECOND;
 			spec_melee_press[slot].airborne = spec_biped_airborne(unit);
+			spec_melee_press[slot].forward = dot_product3d(v, &unit->object.forward) * TICKS_PER_SECOND;
+			spec_melee_press[slot].airborne_ticks = unit->object.type == _object_type_biped ? (short)((struct biped_datum *)unit)->biped.airborne_ticks : 0;
 		}
 	}
 	if (sw.lunge)
@@ -2620,6 +3060,13 @@ void h2_spec_dual_projectile(long weapon_index, long owner_index, long projectil
 	struct h2_weapon_fields const *fields;
 	real scale;
 
+	/* (HALO_H2_VEHICLE_TRIGGER_LOG=1: each round a vehicle's gun fires, h2_vehicle_boost.c's log's) */
+	if (HALO_ENV_ONCE("HALO_H2_VEHICLE_TRIGGER_LOG") && owner_index != NONE && object_try_and_get(owner_index) &&
+		object_get(owner_index)->object.type == _object_type_vehicle && object_try_and_get(projectile_index))
+	{
+		platform_log("h2 vehicle triggers %ld: %s fires %s", (long)game_time_get(), tag_get_name(object_get(owner_index)->definition_index),
+			tag_get_name(object_get(projectile_index)->definition_index));
+	}
 	if (factor <= 0.0f || (fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index)) == NULL)
 		return;
 	/* (the fields' scale is 1 where the tag gives none) */
@@ -2644,6 +3091,45 @@ real h2_spec_dual_projectile_scale(long projectile_index)
 		if (spec_dual_rounds[i].projectile_index == projectile_index && spec_dual_rounds[i].scale > 0.0f)
 			return spec_dual_rounds[i].scale;
 	return 1.0f;
+}
+
+/* (bipeds.c, the jump's two tests) LATE_JUMP: Halo 2 counts a biped as in the air only once it has been off the
+ground for 0.18 seconds, and a jump puts it there at once: so a player who runs off a ledge can still jump for the
+first five updates of the fall, and nobody jumps twice. This engine refused a jump from the first update in the air.
+TRUE while a player's biped, on a Halo 2 level, is in those first updates of a fall it did not jump into: the jump
+recovery timer is zeroed by a jump and only counts on the ground, so it tells the two apart */
+#define SPEC_LATE_JUMP_SECONDS 0.18f
+boolean h3_level_direct_loaded(void);
+boolean h2_spec_late_jump(long biped_index)
+{
+	struct biped_datum *biped;
+
+	if (!spec_level() || !sw.late_jump || h3_level_direct_loaded())
+		return FALSE;
+	biped = biped_get(biped_index);
+	return biped->unit.player_index != NONE && biped->object.parent_object_index == NONE &&
+		TEST_FLAG(biped->biped.flags, _biped_airborne_bit) && biped->biped.jump_recovery_timer > 5 &&
+		biped->biped.airborne_ticks < (long)(SPEC_LATE_JUMP_SECONDS * TICKS_PER_SECOND);
+}
+
+/* (units.c, a unit's damage) CAMO_DAMAGE: in Halo 2 a hit takes its damage effect's amount from the unit's active
+camouflage only when it did damage to the shield or the body, and the camouflage never goes below a twentieth while
+it is on (the same floor a shot leaves). This engine took the amount for any hit and let it reach nothing. TRUE when
+the rule was applied here (a Halo 2 level): the caller then leaves the camouflage alone */
+boolean h3_level_direct_loaded(void);
+boolean h2_spec_camo_damage(long unit_index, real amount, real shield_damage, real body_damage)
+{
+	struct unit_datum *unit;
+
+	if (!spec_level() || !sw.camo || h3_level_direct_loaded())
+		return FALSE;
+	if (shield_damage <= 0.0f && body_damage <= 0.0f)
+		return TRUE;
+	unit = unit_get(unit_index);
+	unit->unit.active_camouflage -= amount;
+	if (unit->unit.active_camouflage < 0.05f)
+		unit->unit.active_camouflage = 0.05f;
+	return TRUE;
 }
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */
@@ -3012,6 +3498,36 @@ void h2_spec_play_tick_end(void)
 			te[slot].ready_weapon = slot_now;
 		}
 	}
+}
+
+/* (h3_spec_rules.c, each tick of a Halo 3 level, before the objects move) its strikes' ways to their targets */
+void h3_spec_melee_lunge_update(void)
+{
+	if (spec_h3_melee() && sw.lunge)
+		spec_lunge_update();
+}
+
+/* (h2_sword.c, a player's blow on a Halo 3 level that met no object) Halo 3 strikes the one the strike went at, not
+what a ray from the head meets: the target of this strike's lunge, while he lives and is still in the strike's reach
+from the striker's aim. NONE: none */
+long h3_spec_melee_blow_target(long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct object_datum *target;
+	long slot;
+	real gap, yaw, pitch;
+
+	if (!spec_h3_melee() || !unit || unit->unit.player_index == NONE)
+		return NONE;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || spec_lunge[slot].unit != unit_index || !spec_lunge[slot].eased ||
+		(long)game_time_get() < spec_lunge[slot].tick || (long)game_time_get() > spec_lunge[slot].tick + 15 ||
+		!(target = object_try_and_get(spec_lunge[slot].target)) || TEST_FLAG(target->object.damage_flags, _object_dead_bit))
+	{
+		return NONE;
+	}
+	spec_melee_measure(unit_index, unit, spec_lunge[slot].target, &gap, &yaw, &pitch);
+	return h3_spec_melee_reachable(gap, yaw, pitch) ? spec_lunge[slot].target : NONE;
 }
 
 /* (h2_scripts.c, each tick of a Halo 2 level, with the scripts: before the objects move) */

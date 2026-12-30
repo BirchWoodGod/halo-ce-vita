@@ -25,6 +25,11 @@ enum
 	IDENTITY_KEY_ID_SIZE = 8,
 	IDENTITY_NONCE_SIZE = 16,
 	IDENTITY_ISSUER_SIZE = 112,
+	/* a nameplate grant (CPLT): 40 bytes signed, and the signature */
+	IDENTITY_NAMEPLATE_HEADER = 40,
+	IDENTITY_NAMEPLATE_SIZE = IDENTITY_NAMEPLATE_HEADER + 64,
+	/* the most grants a certificate answer carries (a title each) */
+	IDENTITY_NAMEPLATES_MOST = 4,
 	IDENTITY_DEVICE_HEADER = 84,
 	IDENTITY_HANDLE_MOST = 20,
 	IDENTITY_DEVICE_MOST = IDENTITY_DEVICE_HEADER + IDENTITY_HANDLE_MOST + IDENTITY_SIGNATURE_SIZE,
@@ -136,6 +141,16 @@ struct identity_device
 	int body_size;
 };
 
+/* a nameplate grant (CPLT, docs/delta/link.md, "Nameplates"): the plate the
+issuing network gives an account in a title, display data alone */
+struct identity_nameplate
+{
+	int title, plate;
+	unsigned long issued, expires;
+	unsigned char issuer[IDENTITY_KEY_ID_SIZE];
+	unsigned char account[IDENTITY_ID_SIZE];
+};
+
 struct identity_revoked
 {
 	unsigned long serial, issued, next_update;
@@ -176,6 +191,11 @@ int identity_parse_device(const unsigned char *data, int size, struct identity_d
 /* signed by that (checked) issuer, issued in its time and in date */
 int identity_check_device(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	unsigned long now, struct identity_device *device);
+/* a nameplate grant: well-formed (1), then signed by that (checked) issuer,
+issued in its time and in date (IDENTITY_OK) */
+int identity_parse_nameplate(const unsigned char *data, int size, struct identity_nameplate *nameplate);
+int identity_check_nameplate(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_nameplate *nameplate);
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked);
 int identity_check_revoked(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	struct identity_revoked *revoked);

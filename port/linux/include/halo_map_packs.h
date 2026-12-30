@@ -2,7 +2,7 @@
 HALO_MAP_PACKS.H
 
 Community packs of Xbox maps (Halo CE+ and the like), the map
-pack family of halo_map_families.h (port/linux/game/map_packs.c). A pack's
+pack family of halo_map_families.h (port/common/content/game/map_packs.c). A pack's
 maps are Xbox cache files, often saved under the Xbox's own maps' file
 names (CE+'s Abyss is its bloodgulch.map), each pack in a folder of its own
 beside maps: maps_<pack>, its maps played as <file>@<pack> (maps_cex's

@@ -29,7 +29,7 @@ Only Bink is opened: the file goes to FFmpeg's bink demuxer by name (no
 probing for another format), through its file protocol only, and its streams
 must be Bink video and Bink audio; anything else is skipped as a damaged
 movie is. The FFmpeg the builds make has nothing else in it either
-(tools/ffmpeg_build.py, tools/android_ffmpeg.py).
+(tools/ffmpeg_build.py).
 */
 
 #ifdef HALO_BINK_FFMPEG

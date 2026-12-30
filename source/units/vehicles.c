@@ -165,7 +165,7 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "units/unit_definitions.h"
 #include "units/vehicle_definitions.h"
-#include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "mcc_objects.h" /* port: port/common/mcc/game/mcc_objects.c */
 
 /* ---------- constants */
 
@@ -1549,7 +1549,7 @@ static void update_human_plane_physics(
 		factor = !TEST_FLAG(vehicle->vehicle.flags, 2) ? (TEST_FLAG(vehicle->vehicle.flags, 3) ? 1.0f : 0.75f) : 0.25f;
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* (port: a Pelican or dropship a player flies in Forge climbs,
-		holds and descends as a player's: port/linux/game/forge_flyable.inc) */
+		holds and descends as a player's: port/common/modes/forge/game/forge_flyable.inc) */
 		{
 			real forge_flyable_lift(long vehicle_index, real factor);
 
@@ -1649,7 +1649,7 @@ static void update_human_plane_physics(
 		physics_update(vehicle_index, NULL, mass_points, &force, &torque);
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* (port: a Pelican or dropship a player flies in Forge kept from
-		passing through the ground: port/linux/game/forge_flyable.inc) */
+		passing through the ground: port/common/modes/forge/game/forge_flyable.inc) */
 		{
 			void forge_flyable_sweep(long vehicle_index);
 
@@ -1839,6 +1839,7 @@ static void create_crashing_effects(
 						object_cause_damage(&damage_data, vehicle_index, NONE, NONE, NONE, NULL);
 					}
 
+					HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_vehicle_crash(long, real_point3d const *, real_vector3d const *, real); /* port: a Halo 3 vehicle's collision plays its own material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_vehicle_crash(vehicle_index, &mass_points[mass_point_index].position, &mass_points[mass_point_index].ground_plane.n, speed); })
 					if (definition->crash_sound.index!=NONE)
 					{
 						sound_scale = PIN(scale, 0.0f, 1.0f);

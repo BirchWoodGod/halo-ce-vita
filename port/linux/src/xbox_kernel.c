@@ -10,6 +10,9 @@ threads, asynchronous procedure calls, time, memory and debug output.
 #include "thread_stop.h"
 #include "log_paths.h"
 #include "port_config.h"
+#ifdef HALO_SERVER
+#include "server_log_quiet.h"
+#endif
 
 #include <errno.h>
 #include <sched.h>
@@ -104,9 +107,16 @@ void platform_log(const char *format, ...)
 	/* (a console whose standard error is its debug channel gets the line
 	from console_debug_print below: HALO_CONSOLE_DEBUG_CHANNEL) */
 #ifndef HALO_CONSOLE_DEBUG_CHANNEL
-	fputs(PLATFORM_LOG_PREFIX, stderr);
-	fputs(buffer, stderr);
-	fputc('\n', stderr);
+#ifdef HALO_SERVER
+	/* (the client's screen, audio, menu and HUD lines: the log file and the
+	control panel only, server_log_quiet.h) */
+	if (!server_log_quiet(buffer))
+#endif
+	{
+		fputs(PLATFORM_LOG_PREFIX, stderr);
+		fputs(buffer, stderr);
+		fputc('\n', stderr);
+	}
 #endif
 #ifdef HALO_CONSOLE_DEBUG_CHANNEL
 	{
@@ -899,6 +909,16 @@ static unsigned long long platform_clock_nanoseconds(void)
 #endif
 	__atomic_compare_exchange_n(&start, &expected, value - 10000000000ULL, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
 	return value - __atomic_load_n(&start, __ATOMIC_RELAXED);
+}
+
+void platform_sleep_ms(unsigned long milliseconds)
+{
+	SleepEx(milliseconds, FALSE);
+}
+
+unsigned long long platform_microseconds(void)
+{
+	return platform_clock_nanoseconds() / 1000ULL;
 }
 
 DWORD WINAPI GetTickCount(void)

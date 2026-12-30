@@ -1,18 +1,22 @@
 """The Xbox 360 map reader rebuilds a map's tag section in another layout
 (port/linux/game/halo2/h3_x360.c: h3x_translate). Each block of a map made
-by the tools is its own bytes of the section, so the output is about the
-input's size. Nothing stops a file's blocks from all pointing at the same
-bytes, though: then every level of blocks multiplies the output, and such a
-file grew it to the 2 GB limit before it was refused.
+by the tools is its own bytes of the section, or bytes several tags share,
+so the output is about the input's size. Nothing stops a file's blocks from
+all pointing at the same bytes, though: with a copy made for every
+reference each level of blocks multiplied the output, and such a file grew
+it to the 2 GB limit before it was refused.
 
-The output now has a budget of four times the section plus 16 MB; past it
-the map is refused at once.
+A block (and a data) that several references share is translated once, and
+the output has a budget of four times the section plus 16 MB; past it the
+map is refused at once.
 
 h3_x360.c is compiled as it is, with small stand-ins for the game's headers
 and a counted realloc, and given a section whose every block points at the
-same bytes. With HALO_H3_X360_MAPS set to a folder of the 360's maps, each
-map's own section is translated too, and must fit with room to spare
-(skipped without it: nothing is read from the internet)."""
+same bytes: 4096 elements each, which come to less than the budget once
+each is translated a single time, and 16384 each, which do not. With
+HALO_H3_X360_MAPS set to a folder of the 360's maps, each map's own section
+is translated too, and must come out smaller than it went in (skipped
+without it: nothing is read from the internet)."""
 import os
 import shutil
 import struct
@@ -68,8 +72,8 @@ HARNESS = r"""
 #include <time.h>
 
 /* a file's tag section (argv: path, offset, size, virtual base, index
-address), or with no arguments one made here whose every block points at
-the same bytes */
+address), or one made here whose every block points at the same bytes
+(argv: the high byte of each word's low half - 0x10 without it) */
 int main(int argc, char **argv)
 {
 	struct h3x_section section;
@@ -92,11 +96,13 @@ int main(int argc, char **argv)
 	}
 	else
 	{
-		/* every word of the section is 0x1000: as a block's count, 4096
-		elements; as its address (the base is 0), the bytes at 0x1000; as a
-		data's size, 4096 bytes from there. So each block of each element
-		is 4096 more elements with blocks of their own, level after level */
+		/* every word of the section is 0x1000 (or the byte given, as 0x4000):
+		as a block's count, 4096 elements; as its address (the base is 0),
+		the bytes at 0x1000; as a data's size, 4096 bytes from there. So each
+		block of each element is 4096 more elements with blocks of their
+		own, level after level */
 		unsigned long at, group = 0;
+		unsigned char word = argc == 2 ? (unsigned char)strtoul(argv[1], NULL, 0) : 0x10;
 		long g;
 
 		size = 8UL * 1024 * 1024;
@@ -107,7 +113,7 @@ int main(int argc, char **argv)
 			return 2;
 		for (at = 0; at + 3 < size; at += 4)
 		{
-			tags[at] = 0; tags[at + 1] = 0; tags[at + 2] = 0x10; tags[at + 3] = 0;
+			tags[at] = 0; tags[at + 1] = 0; tags[at + 2] = word; tags[at + 3] = 0;
 		}
 		/* (a group whose structure has a block with blocks under it: the scenario) */
 		for (g = 0; g < (long)(sizeof(h3x_groups) / sizeof(h3x_groups[0])); g++)
@@ -127,7 +133,7 @@ int main(int argc, char **argv)
 		tags[0x202] = (unsigned char)(group >> 8); tags[0x203] = (unsigned char)group;
 		tags[0x306] = 0x10;                 /* the tag's address: 0x1000 */
 	}
-	translated = h3x_translate(tags, size, base, index, &section, why, sizeof(why));
+	translated = h3x_translate(tags, size, base, index, FALSE, &section, why, sizeof(why));
 	printf("%s %lu %lu %lu %s\n", translated ? "translated" : "refused", size, translated ? section.size : 0UL,
 		largest_request, why);
 	return 0;
@@ -154,8 +160,19 @@ def binary(tmp_path_factory):
     return out
 
 
-def test_blocks_that_share_their_bytes_are_refused_within_the_budget(binary):
+def test_blocks_that_share_their_bytes_are_translated_once(binary):
     result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+    verdict, size, out, largest, _ = (result.stdout.strip() + " ").split(" ", 4)
+    assert result.returncode == 0 and verdict == "translated", result.stdout
+    # (one copy of each structure's 4096 elements, whatever the number of
+    # references to them: within the budget)
+    budget = int(size) * 4 + 16 * 1024 * 1024
+    assert int(out) < budget and int(largest) <= budget + budget // 2, (out, largest, budget)
+
+
+def test_blocks_past_the_budget_are_refused_within_it(binary):
+    # (16384 elements each: once each is still more than the budget)
+    result = subprocess.run([str(binary), "0x40"], capture_output=True, text=True, timeout=120)
     verdict, size, _, largest, why = result.stdout.strip().split(" ", 4)
     assert result.returncode == 0 and verdict == "refused", result.stdout
     assert why == "its tags come to more than a map's can"
@@ -164,7 +181,7 @@ def test_blocks_that_share_their_bytes_are_refused_within_the_budget(binary):
     assert int(largest) <= budget + budget // 2, (largest, budget)
 
 
-def test_the_discs_maps_fit_with_room_to_spare(binary):
+def test_the_discs_maps_come_out_smaller_than_their_sections(binary):
     folder = os.environ.get("HALO_H3_X360_MAPS")
     if not folder:
         pytest.skip("HALO_H3_X360_MAPS is not set (a folder of the 360's maps)")
@@ -188,6 +205,7 @@ def test_the_discs_maps_fit_with_room_to_spare(binary):
                                 capture_output=True, text=True, timeout=300)
         verdict, _, out, _, _ = (result.stdout.strip() + " ").split(" ", 4)
         assert result.returncode == 0 and verdict == "translated", (path.name, result.stdout)
-        # (a third of the budget at most: 1.2 times the section on the disc's maps)
-        assert int(out) < int(size) * 4 // 3 + 4 * 1024 * 1024, (path.name, size, out)
+        # (0.73 to 0.90 times the section on the disc's maps: their shared
+        # blocks once each. With a copy for every reference, 1.0 to 1.2 times)
+        assert int(out) < int(size), (path.name, size, out)
     assert checked

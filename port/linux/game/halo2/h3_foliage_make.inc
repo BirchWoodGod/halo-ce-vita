@@ -142,7 +142,7 @@ H3_ALIGN static boolean foliage_draw_wanted(struct build const *build)
 
 H3_ALIGN static boolean foliage_logging(void)
 {
-	return getenv("HALO_H3_FOLIAGE_LOG") && atoi(getenv("HALO_H3_FOLIAGE_LOG")) != 0;
+	return HALO_ENV_TICK("HALO_H3_FOLIAGE_LOG") && atoi(HALO_ENV_TICK("HALO_H3_FOLIAGE_LOG")) != 0;
 }
 
 /* the slot the make fills: its BSP's (a part's, or the level's first) */
@@ -258,8 +258,15 @@ H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned cha
 	p->position[2] = readf(group + 16) + (unsigned short)read16(x + (x360 ? 6 : 4)) * readf(group + 0x20);
 	p->variant = x[x360 ? 5 : 7];
 	p->weight = x[x360 ? 4 : 6] / 256.0f;
+	/* (ODST's MCC maps hold the quaternion as signed bytes, as the 360's do - read biased as MCC Halo 3's, its
+	decorators - Mombasa's papers, rubble, garbage - stood turned every way at twice their size and more (|q|^2 2.7 on
+	average, 1.0 read signed). HALO_ODST_FOLIAGE_SIGNED=0: biased, as before) */
+	static int odst_signed = -1;
+
+	if (odst_signed < 0)
+		odst_signed = !(getenv("HALO_ODST_FOLIAGE_SIGNED") && !atoi(getenv("HALO_ODST_FOLIAGE_SIGNED")));
 	for (c = 0; c < 4; c++)
-		p->q[c] = x360 ? (signed char)x[8 + c] / 127.0f : (x[8 + c] - 127.5f) / 127.5f;
+		p->q[c] = x360 || (odst_signed && h3_odst) ? (signed char)x[8 + c] / 127.0f : (x[8 + c] - 127.5f) / 127.5f;
 	for (c = 0; c < 3; c++)
 		p->light[c] = x[12 + c] * scale;
 }

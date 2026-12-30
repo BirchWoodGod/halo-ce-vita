@@ -2,7 +2,7 @@
 SHADOWRUN_LAYOUTS.H
 
 Punny88's (HCH) multiplayer layouts for the Shadowrun prototype's 2005
-campaign map (port/linux/game/shadowrun_layouts.c).
+campaign map (port/common/modes/shadowrun/game/shadowrun_layouts.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

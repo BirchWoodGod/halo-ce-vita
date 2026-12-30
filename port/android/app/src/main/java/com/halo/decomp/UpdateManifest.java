@@ -362,6 +362,34 @@ final class UpdateManifest {
         return new Entry((String) tag, (String) name, (Long) size, ((String) sha256).toLowerCase());
     }
 
+    /**
+     * The list's what's new ("notes", from 0.9.3a): up to maximum short
+     * plain lines, printable ASCII; none when the list has no such field.
+     */
+    static List<String> notes(String text, int maximum) {
+        List<String> lines = new ArrayList<>();
+
+        try {
+            Object notes = parse(text).get("notes");
+
+            if (!(notes instanceof List))
+                return lines;
+            for (Object note : (List<?>) notes) {
+                if (!(note instanceof String) || lines.size() >= maximum)
+                    continue;
+                String line = ((String) note).replaceAll("[^\\x20-\\x7e]", " ").replaceAll(" +", " ").trim();
+
+                if (line.length() > 119)
+                    line = line.substring(0, 119);
+                if (!line.isEmpty())
+                    lines.add(line);
+            }
+        } catch (Refused e) {
+            // (not a list: no notes)
+        }
+        return lines;
+    }
+
     /** (letters, digits and . _ + -, as the release workflow names its files and tags) */
     private static boolean word(Object value) {
         return value instanceof String && ((String) value).matches("[0-9A-Za-z_+-][0-9A-Za-z._+-]{0,126}");

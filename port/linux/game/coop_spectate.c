@@ -311,7 +311,9 @@ static void draw_bottom_text(
 
 /* the button that picks the next player and votes to skip, as the device
 used last names it, in capitals: the keyboard's jump key (its first
-binding: controls.jump), else the controller's A (a DualSense's Cross) */
+binding: controls.jump), else the controller's A (a DualSense's Cross).
+With more than one player here the game is played on controllers, so it
+names the controller's. */
 static void next_button_name(
 	wchar_t *name,
 	long size)
@@ -323,7 +325,7 @@ static void next_button_name(
 	/* (a console without the overlay: its own controller's A) */
 	snprintf(text, sizeof(text), "%s", "A");
 #else
-	if (ui_overlay_keyboard())
+	if (ui_overlay_keyboard() && local_player_count() <= 1)
 	{
 		char const *keys = config_string("controls.jump");
 		size_t length = keys ? strcspn(keys, ",") : 0;

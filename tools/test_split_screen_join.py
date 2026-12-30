@@ -1,6 +1,6 @@
 """Split screen players joining an online game already under way (#1788).
 
-The preview of a game in progress (port/linux/game/lobby_screen.c) lets
+The preview of a game in progress (port/common/ui/game/lobby_screen.c) lets
 more players of this machine join with player 1 (ADD PLAYERS). Checked here:
 
 - the room check: the players joining from here are compared with the spots
@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-LOBBY = (ROOT / "port" / "linux" / "game" / "lobby_screen.c").read_text(encoding="utf-8")
+LOBBY = (ROOT / "port" / "common" / "ui" / "game" / "lobby_screen.c").read_text(encoding="utf-8")
 HANDLERS = (ROOT / "source" / "interface" / "ui_widget_event_handler_functions.c").read_text(encoding="utf-8")
 
 

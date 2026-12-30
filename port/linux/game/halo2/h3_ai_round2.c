@@ -167,11 +167,11 @@ static void a2_switches(void)
 
 	if (a2.round >= 0)
 		return;
-	a2.round = !(getenv("HALO_H3_AI_ROUND2") && !atoi(getenv("HALO_H3_AI_ROUND2")));
-	a2.round3 = a2.round && !(getenv("HALO_H3_AI_ROUND3") && !atoi(getenv("HALO_H3_AI_ROUND3")));
+	a2.round = !(HALO_ENV_TICK("HALO_H3_AI_ROUND2") && !atoi(HALO_ENV_TICK("HALO_H3_AI_ROUND2")));
+	a2.round3 = a2.round && !(HALO_ENV_TICK("HALO_H3_AI_ROUND3") && !atoi(HALO_ENV_TICK("HALO_H3_AI_ROUND3")));
 	for (k = 0; k < NUMBER_OF_A2_STEPS; k++)
 		a2.steps[k] = (k < A3_MOVES ? a2.round : a2.round3) && !(getenv(names[k]) && !atoi(getenv(names[k])));
-	a2.log = getenv("HALO_H3_AI2_LOG") ? atoi(getenv("HALO_H3_AI2_LOG")) : 0;
+	a2.log = HALO_ENV_TICK("HALO_H3_AI2_LOG") ? atoi(HALO_ENV_TICK("HALO_H3_AI2_LOG")) : 0;
 	platform_log("h3 ai3: round 3 %s: moves %d, sight %d, aim %d, patrol %d, asleep %d, exit %d, suppress %d, force %d, filters %d",
 		a2.round3 ? "on" : "off (h3-ai2)", a2.steps[A3_MOVES], a2.steps[A3_SIGHT], a2.steps[A3_AIM], a2.steps[A3_PATROL], a2.steps[A3_ASLEEP],
 		a2.steps[A3_EXIT], a2.steps[A3_SUPPRESS], a2.steps[A3_FORCE], a2.steps[A3_FILTERS]);
@@ -1588,7 +1588,7 @@ H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, r
 	round at the bowl edge against retail's 0.08-0.33) */
 	error = a2_lerp(p0[13], p1[13], accuracy) * scale;
 	maximum = a2_lerp(p0[15], p1[15], accuracy);
-	if (!(getenv("HALO_H3_AI2_ERROR_CAP") && atoi(getenv("HALO_H3_AI2_ERROR_CAP"))))
+	if (!(HALO_ENV_TICK("HALO_H3_AI2_ERROR_CAP") && atoi(HALO_ENV_TICK("HALO_H3_AI2_ERROR_CAP"))))
 	{
 		/* (and x3: this engine draws a round's angle uniformly in [0, error] - most rounds near the centre -; fitted to the
 		bowl edge's retail hits per round, Brute 0.33, Grunt 0.17, Jackal 0.08 (measured) - inferred.
@@ -1863,7 +1863,7 @@ static void a3_hit_width_probe(long tick)
 	long h, dir;
 
 	if (when == -2)
-		when = getenv("HALO_H3_AI3_HIT_WIDTH") ? atol(getenv("HALO_H3_AI3_HIT_WIDTH")) : -1;
+		when = HALO_ENV_TICK("HALO_H3_AI3_HIT_WIDTH") ? atol(HALO_ENV_TICK("HALO_H3_AI3_HIT_WIDTH")) : -1;
 	if (when < 0 || tick != when || player == NONE || (unit = player_get(player)->unit_index) == NONE || !(object = object_try_and_get(unit)))
 		return;
 	for (dir = 0; dir < 2; dir++)

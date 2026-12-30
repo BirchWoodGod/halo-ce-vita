@@ -1,7 +1,7 @@
 {
   "about": "the MCC map previews' own PNG reader: a Workshop item's preview file",
   "harness": "port/linux/tests/mcc_preview_png_fuzz.c",
-  "sources": ["port/linux/src/mcc_preview_image.c", "port/third_party/zlib/adler32.c","port/third_party/zlib/crc32.c","port/third_party/zlib/inffast.c","port/third_party/zlib/inflate.c","port/third_party/zlib/inftrees.c","port/third_party/zlib/zutil.c","port/third_party/zlib/uncompr.c"],
+  "sources": ["port/common/mcc/host/mcc_preview_image.c", "port/third_party/zlib/adler32.c","port/third_party/zlib/crc32.c","port/third_party/zlib/inffast.c","port/third_party/zlib/inflate.c","port/third_party/zlib/inftrees.c","port/third_party/zlib/zutil.c","port/third_party/zlib/uncompr.c"],
   "includes": ["port/linux/src", "port/third_party/zlib"],
   "flags": ["-std=gnu11", "-w", "-DZ_PREFIX", "-Dz_errmsg=z_port_errmsg"],
   "max_len": 65536

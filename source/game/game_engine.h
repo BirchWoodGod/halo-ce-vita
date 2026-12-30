@@ -491,6 +491,9 @@ void game_engine_bomb_host_traits(struct game_variant const *variant);
 if the map has one players can use */
 boolean game_engine_bomb_melee_only(void);
 void game_engine_bomb_give_sword(long unit_index);
+/* a custom loadout's weapon's definition on this map (_loadout_weapon_*;
+NONE for one the map lacks) */
+long game_engine_loadout_weapon_definition(byte weapon);
 /* whether a weapon is a melee-only game's unseen fists (the pistol, given
 where the map has no sword): not drawn, no HUD of its own, can't shoot */
 boolean game_engine_bomb_hides_weapon(long definition_index);
@@ -905,6 +908,13 @@ terminator */
 Delta name, an impersonation masked, else the game name (in buffer, or the
 player's own) */
 wchar_t const *game_engine_player_shown_name(
+	long player_index,
+	wchar_t *buffer,
+	long size);
+
+/* port (#2974): that name with its Quake color codes (the HUD's nameplates
+draw them in their colors) */
+wchar_t const *game_engine_player_shown_name_with_codes(
 	long player_index,
 	wchar_t *buffer,
 	long size);

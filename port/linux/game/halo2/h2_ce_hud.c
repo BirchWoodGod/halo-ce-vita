@@ -6,7 +6,7 @@ made from (h2_ce_map.h), drawn on the Xbox's canvas as the game draws the
 same map's when it plays it:
 
 - a Custom Edition map's as the game makes them when it loads one
-  (port/linux/game/ce_hud.c): Halo PC draws an element whose placement is
+  (port/common/content/game/ce_hud.c): Halo PC draws an element whose placement is
   flagged "use high resolution scale" at half its bitmap's size, and its
   HUD bitmaps are made for that; a bitmap flagged "force HUD use high
   resolution scale" (Chimera's) does the same for every element drawing
@@ -17,7 +17,7 @@ same map's when it plays it:
   and an overlay's or crosshair's item is scaled by its bitmap's flags
   alone, as Halo PC scales it;
 - an MCC map's brought to the Xbox's canvas, as the game brings them when
-  it loads one (port/linux/game/mcc_hud.c) but for what its draw does for
+  it loads one (port/common/mcc/game/mcc_hud.c) but for what its draw does for
   an MCC map, which a kit's HUD is not to it: MCC lays its HUD out on a
   canvas twice the Xbox's, so each placement's offset is halved (but one
   flagged "use high resolution scale", whose offset MCC reads as the Xbox

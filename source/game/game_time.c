@@ -78,8 +78,8 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "interface/ui_widget.h" /* port: main_menu_is_active, for debug.freeze_at_tick */
 #include "halo_perf_log.h" /* port: console.perf_log */
-#include "mcc_game_speed.h" /* port: port/linux/game/mcc_game_speed.c */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "mcc_game_speed.h" /* port: port/common/mcc/game/mcc_game_speed.c */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "scenario/scenario.h" /* port: global_structure_bsp_try_and_get */
 /* port/linux/game/network_distributed.c's */
 void network_distributed_tick(void);
@@ -744,7 +744,7 @@ void game_time_update(
 #ifdef HALO_PORT_RAGDOLLS
 						/* port: the dead bodies' ragdolls a tick on, after the
 						game's and before its poses are kept for the frames
-						(port/linux/game/ragdolls.c: their own state only,
+						(port/common/modes/ragdolls/game/ragdolls.c: their own state only,
 						none of the game's) */
 						ragdolls_tick();
 #endif

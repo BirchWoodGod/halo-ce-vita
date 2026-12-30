@@ -11,12 +11,13 @@ permissions are kept on file and can be shown on request.
 | chester (chestahh) | His code in GulchCE, including its Halo MCC map support (`port/linux/game/mcc_*`, `port/linux/src/mcc_*`). We use the MCC map loader, the dynamic lighting, the Windows texture stutter fix and the host cheat fix; the AMD flare/glow and shadow setup fixes are our own code, after problems he found | Relicensed by him to GPL-3.0, with credit | 2026-10-29 |
 | chester (chestahh) | Dynamic Lighting, Dynamic Shadows and shared renderer optimisations (GulchCE, [original OpenCE port](https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6), eda84c9a..035f47bb). We use two of its pieces so far (lens flares on a BSP switch and the lights' reach, and a cluster's object lists); the dynamic shadows aren't in the game yet | AGPL-3.0-or-later or GPL-3.0-or-later at our choice; we use GPL-3.0-or-later; his lines only | 2026-11-26 |
 | chester (chestahh) | His own commits in OpenCE. We use the layout of his profile cards on SELECT PROFILE (from OpenCE [66af4bbe82](https://github.com/OpenCommunityEdition/OpenCE/commit/66af4bbe823f3f2925561fabc6fe5614d1d438c8) and [655ed40c81](https://github.com/OpenCommunityEdition/OpenCE/commit/655ed40c8119e9b7069233a16fdd66aa254d6b25)), drawn by our own menu code | Relicensed by him to GPL-3.0, his lines only; others' code in OpenCE is not included | 2026-12-05 |
+| chester (chestahh) and Guven (GuvenHuso) | Their own original commits and pull requests in OpenCE, any date (Headhunter is based on them). Others' code in OpenCE, and commits of theirs that carry others' work, are not included | Relicensed by them to GPL-3.0-or-later, their lines only | 2026-12-05 |
 | The GulchCE contributors (PeterRichardsonGolf and others) | Their work in GulchCE: the Steam Workshop catalog and the MCC sharing rules | Relicensed by them to GPL-3.0, with credit; OpenCE's own code inside GulchCE is not included | 2026-11-11 |
 | mOTA-lEV (SutlabSol) | His own code in OpenCE-Faber: medals, service records, Forge, Firefight. We use his fix for projectiles and damage that forget deleted objects ([1ba3294d](https://github.com/SutlabSol/OpenCE-Faber/commit/1ba3294d)) | GPL-3.0, with attribution and links to his originals | 2026-11-07 |
 | thelinkin3000 | His Switch port work (warthog-switch) | GPL-3.0-or-later | 2026-10-21 |
 | Mayo (Mayo1970) | His PS3 port work, hosted as warthog-ps3 in the ChupathingyCE organization | GPL-3.0-or-later, his own code | 2026-11-03 |
 | Lord BirchWood (BirchWoodGod) | His fix taken as #809 (from his OpenCE pull request #366) | GPL-3.0, with credit | 2026-11-07 |
-| Lord BirchWood (BirchWoodGod) | His Project Ark code, written for Project Ark under GPL-3.0-only: the mode and its units (`port/linux/game/ark_mode.c`, `port/linux/game/ark`, `port/linux/src/ark_files.c`) and what comes after them. Where its Halo 2 knowledge comes from: [ark.md](ark.md) | Relicensed by him to GPL-3.0-or-later, with the console SDK permission ([license.md](license.md#console-sdk-permission)); his own code only | 2026-12-01 |
+| Lord BirchWood (BirchWoodGod) | His Project Ark code, written for Project Ark under GPL-3.0-only: the mode and its units (`port/linux/game/halo2`, `port/linux/game/halo2_mode.c`; until 0.9.4 also the `--ark` test build, `port/linux/game/ark_mode.c`, `port/linux/game/ark`, `port/linux/src/ark_files.c`) and what comes after them. Where its Halo 2 knowledge comes from: [ark.md](ark.md) | Relicensed by him to GPL-3.0-or-later, with the console SDK permission ([license.md](license.md#console-sdk-permission)); his own code only | 2026-12-01 |
 | The OpenH1 team (goatbutt and others) | Their own code in OpenH1, from any date. We use the distance-field text generator (`port/third_party/msdfgen`), the variable refresh cap, the camouflaged weapon fix, the HDR glows and nits, and the Xbox HRTF and reverb models (through GulchCE); our resampler, reverb send, obstruction and quiet-sound fades follow their Xbox measurements | Relicensed by them to GPL-3.0, with credit by handle; OpenCE's own code inside OpenH1 after 2026-10-19 is not included | 2026-11-10 |
 
 ## Art and maps
@@ -75,13 +76,15 @@ authors.
   from what it shows Halo 2 does. None of its code is in this repository.
 - **Xenia** (Ben Vanik and contributors), BSD-3-Clause: Project Ark's Halo 3
   reads the Xbox 360's tiled textures with a restatement of Xenia's
-  `GetTiledOffset2D` (`port/linux/game/ark/h3_x360.c`, `tiled_offset`); its
+  `GetTiledOffset2D` (`port/linux/game/halo2/h3_x360.c`, `tiled_offset`); its
   notice is there and the license's full text is
   [LICENSES/BSD-3-Clause-Xenia.txt](../LICENSES/BSD-3-Clause-Xenia.txt).
 - **Assembly** (XboxChaos, GPL-3.0): the public Halo 3 plugin layouts
   (field offsets and sizes) are Project Ark's Halo 3 data-format map,
   checked against the player's own maps. `tools/h3_x360_tables.py` reads them
-  into `port/linux/game/ark/h3_x360_tags.inc` (offsets, sizes and kinds only);
+  into `port/linux/game/halo2/h3_x360_tags.inc` (offsets, sizes, kinds, the places of flag bits and enum numbers only);
+  `tools/tag_diff.py` reads the Halo 2 and Halo 3 plugins at run time to
+  compare the same map's Xbox (or 360) and MCC tags field by field;
   none of Assembly's code or text is in this tree.
 - **Third-party libraries, fonts and art** in `port/third_party`,
   `port/assets` and `port/linux/ui/fonts`: their licenses sit beside them.

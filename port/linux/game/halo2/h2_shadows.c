@@ -14,6 +14,7 @@ Objects' shadows on a converted Halo 2 level (h2_shadows.h).
 #include "structures/structure_bsp_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "h2_shadows.h"
+#include "h2_sun_shadows.h"
 #include "h2_cache.h"
 #include "cseries/cseries_windows.h"
 #include "game/players.h"
@@ -73,6 +74,8 @@ static struct
 } h2_shadows_globals = { "", FALSE, { 0 }, -2, FALSE, NULL, FALSE, { 0 } };
 
 /* ---------- private code */
+
+boolean h2_shadows_retail_rules(void);
 
 /* the level's sun: the lightmap's incident directions (toward the light,
 their length its directionality) averaged over the level, each weighted by
@@ -169,6 +172,26 @@ boolean h2_shadows_sun_get(
 	return TRUE;
 }
 
+boolean h2_shadows_level_sun(
+	real_vector3d *toward)
+{
+	struct structure_bsp *structure;
+
+	if (h2_shadows_globals.level_sun_found && h2_shadows_level_is_resolved())
+	{
+		*toward = h2_shadows_globals.level_sun;
+		return TRUE;
+	}
+	if ((structure = global_structure_bsp_get()) != NULL && structure != h2_shadows_globals.structure)
+		h2_shadows_find_sun(structure);
+	if (structure && h2_shadows_globals.sun_found)
+	{
+		*toward = h2_shadows_globals.sun;
+		return TRUE;
+	}
+	return FALSE;
+}
+
 boolean h2_shadows_sun_from_cache(
 	struct h2_cache *cache,
 	float *yaw,
@@ -250,7 +273,7 @@ short h2_shadows_tier(
 
 		settings_seen = halo_settings_generation;
 		if (!setting || !*setting)
-			setting = config_string("graphics.h2_shadows");
+			setting = config_string("halo2.shadows");
 		if (setting && !strcmp(setting, "full"))
 			tier = _h2_shadows_full;
 		else if (setting && !strcmp(setting, "cheap"))
@@ -318,9 +341,10 @@ from the model's level of detail distance its tag chooses (the fade's
 start, kept as a level loads: h2_shadows_fade_set) over seven times the
 object's radius, and at a tenth and less it is gone. The rules follow
 Kirk's Halo 2 decompilation (behavior only).
-With the sun shadows only (HALO_H2_SUN_SHADOWS=1), off by default; with
-them, HALO_H2_SHADOW_CAP=0: no limit, HALO_H2_SHADOW_FADE=0: no distance
-fade */
+Halo 2's own rules, so with the full tier (halo2.shadows, the computers'
+default) whatever the sun shadows; HALO_H2_SHADOW_CAP=0: no limit,
+HALO_H2_SHADOW_FADE=0: no distance fade. The cheap tier draws them as this
+engine draws a Halo CE map's, every one */
 
 enum
 {
@@ -413,8 +437,11 @@ static float h2_shadows_distance_alpha(
 	struct object_datum *object = object_get(object_index);
 	short k;
 
-	if (!h2_shadows_setting("HALO_H2_SHADOW_FADE", &setting) || h2_shadows_fades.generation != halo_map_generation)
+	if (!h2_shadows_retail_rules() || !h2_shadows_setting("HALO_H2_SHADOW_FADE", &setting) ||
+		h2_shadows_fades.generation != halo_map_generation)
+	{
 		return 1.0f;
+	}
 	for (k = 0; k < h2_shadows_fades.count; k++)
 	{
 		if (h2_shadows_fades.fades[k].definition_index == object->definition_index)
@@ -448,7 +475,7 @@ void h2_shadows_view_begin(
 
 	if (window < 0 || window >= H2_SHADOWS_VIEWS)
 		return;
-	h2_shadows_views[window].active = h2_shadows_sun() && h2_shadows_setting("HALO_H2_SHADOW_CAP", &setting);
+	h2_shadows_views[window].active = h2_shadows_retail_rules() && h2_shadows_setting("HALO_H2_SHADOW_CAP", &setting);
 	if (!h2_shadows_views[window].active)
 		return;
 	if (h2_shadows_views[window].generation != halo_map_generation)
@@ -542,7 +569,21 @@ static boolean h2_shadows_split_screen_kept(
 	return setting != 0;
 }
 
+static float h2_shadows_view_alpha_kept(
+	long object_index);
+
+/* (display.lighting "max": an object the sun's shadow map covers casts
+none of these, h2_sun_shadows.h) */
 float h2_shadows_view_alpha(
+	long object_index,
+	struct render_lighting const *lighting)
+{
+	float share = h2_sun_shadows_projected_share(h2_shadows_root(object_index), lighting);
+
+	return share > 0.0f ? share * h2_shadows_view_alpha_kept(object_index) : 0.0f;
+}
+
+static float h2_shadows_view_alpha_kept(
 	long object_index)
 {
 	short window = render.window_index;
@@ -558,7 +599,10 @@ float h2_shadows_view_alpha(
 	in split screen, as the Xbox) */
 	if (local_player_count() > 1 && h2_shadows_level() && !h2_shadows_split_screen_kept())
 		return 0.0f;
-	if (!h2_shadows_sun())
+	/* (halo2.shadows "off": no object casts one on a Halo 2 level) */
+	if (h2_shadows_active() == _h2_shadows_off && h2_shadows_level())
+		return 0.0f;
+	if (!h2_shadows_retail_rules())
 		return 1.0f;
 	root_index = h2_shadows_root(object_index);
 	alpha = h2_shadows_distance_alpha(root_index);
@@ -576,16 +620,80 @@ float h2_shadows_view_alpha(
 		TEST_FLAG(object_get(root_index)->object.flags, _object_shadowless_bit)) ? alpha : 0.0f;
 }
 
+boolean h2_shadows_retail_rules(
+	void)
+{
+	return h2_shadows_active() == _h2_shadows_full;
+}
+
+/* whether HALO_H2_SHADOW_DIRECTION_OLD=1 asks for this engine's old
+direction */
+static boolean h2_shadows_direction_old(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SHADOW_DIRECTION_OLD") && atoi(getenv("HALO_H2_SHADOW_DIRECTION_OLD")) != 0;
+	return old != 0;
+}
+
+void h2_shadows_retail_direction(
+	float shadow_vector[3],
+	float const incident[3])
+{
+	double length;
+	float down[3];
+
+	/* (Halo 2's own: its object lighting record's first direction, the
+	lightmap's incident direction at the object turned down, its z no
+	higher than -0.75 and the vector made unit again only then - 28
+	degrees of sun cast at about 40 (Kirk's Halo 2 decompilation, behavior only).
+	This engine's kept a Halo CE map's: the horizontal part shortened by the
+	light's directionality, 45 degrees at the lowest.
+	HALO_H2_SHADOW_DIRECTION_OLD=1: that one) */
+	if (h2_shadows_direction_old() || !h2_shadows_retail_rules())
+		return;
+	length = sqrt((double)incident[0] * incident[0] + (double)incident[1] * incident[1] + (double)incident[2] * incident[2]);
+	if (length < 1e-4)
+		return;
+	down[0] = (float)(-incident[0] / length);
+	down[1] = (float)(-incident[1] / length);
+	down[2] = (float)(-incident[2] / length);
+	if (down[2] > -0.75f)
+	{
+		double unit;
+
+		down[2] = -0.75f;
+		unit = sqrt((double)down[0] * down[0] + (double)down[1] * down[1] + (double)down[2] * down[2]);
+		down[0] = (float)(down[0] / unit);
+		down[1] = (float)(down[1] / unit);
+		down[2] = (float)(down[2] / unit);
+	}
+	shadow_vector[0] = down[0];
+	shadow_vector[1] = down[1];
+	shadow_vector[2] = down[2];
+}
+
 boolean h2_shadows_sun(
 	void)
 {
+	static unsigned long settings_seen;
 	static int setting = -1;
+	extern volatile unsigned long halo_settings_generation;
 
-	if (setting < 0)
+	/* (the LIGHTING row's "max", display.lighting - the one setting of
+	every title's: the sun's shadows join its per-pixel light and glow;
+	HALO_H2_SUN_SHADOWS=1 or 0 decides instead) */
+	if (setting < 0 || settings_seen != halo_settings_generation)
 	{
 		char const *value = getenv("HALO_H2_SUN_SHADOWS");
 
-		setting = value && atoi(value) != 0;
+		settings_seen = halo_settings_generation;
+		if (value && *value)
+			setting = atoi(value) != 0;
+		else
+			setting = !strcmp(config_string("display.lighting"), "max");
 	}
 	return setting && h2_shadows_active() == _h2_shadows_full;
 }
@@ -606,10 +714,19 @@ boolean h2_shadows_object(
 
 	if (!h2_shadows_sun())
 		return FALSE;
-	/* (from the level's sun: its sky's light (h2_shadows_level_resolved),
-	else the lightmap's directions averaged; where neither is found, the
-	object's own incident direction) */
-	if (h2_shadows_globals.level_sun_found && h2_shadows_level_is_resolved())
+	/* (Halo 2's own direction, as at the other levels: the object's
+	lighting already carries it (h2_shadows_retail_direction), so its
+	shadow falls as long as without "max". Only with the old direction
+	asked for is it cast from the level's sun: its sky's light
+	(h2_shadows_level_resolved), else the lightmap's directions averaged;
+	where neither is found, the object's own incident direction) */
+	if (!h2_shadows_direction_old())
+	{
+		down.i = shadow_vector[0];
+		down.j = shadow_vector[1];
+		down.k = shadow_vector[2];
+	}
+	else if (h2_shadows_globals.level_sun_found && h2_shadows_level_is_resolved())
 	{
 		down.i = -h2_shadows_globals.level_sun.i;
 		down.j = -h2_shadows_globals.level_sun.j;

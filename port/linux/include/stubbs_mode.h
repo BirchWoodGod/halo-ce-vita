@@ -1,7 +1,7 @@
 /*
 STUBBS_MODE.H
 
-Stubbs the Zombie's maps as a preliminary mode (port/linux/game/stubbs_mode.c):
+Stubbs the Zombie's maps as a preliminary mode (port/common/modes/stubbs/game/stubbs_mode.c):
 whether it is on, and its maps' tags read as Halo's. Each part of the mode
 has a header and a file of its own, so work on one never touches another's:
 - stubbs_campaign.h: its levels and their order (stubbs_campaign.c);

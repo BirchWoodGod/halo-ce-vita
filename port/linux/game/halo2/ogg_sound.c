@@ -4,7 +4,7 @@ OGG_SOUND.C
 (port) Halo Custom Edition's Ogg Vorbis sound permutations made Xbox ADPCM
 (ogg_sound.h), for the Custom Edition reader (scene_pack_ce.c) as it builds
 Halo 2 mode's kit. The stream is read whole and decoded by the game's one
-Ogg Vorbis decoder (port/linux/game/content_vorbis.c, stb_vorbis), then
+Ogg Vorbis decoder (port/common/content/game/content_vorbis.c, stb_vorbis), then
 taken at the sound's rate (xbox_adpcm_encoder.c: as it is, halved, or
 interpolated) into whole Xbox ADPCM blocks. The interface is BirchWood's
 (Project Ark's ogg_sound.h); the decoding here is this game's.

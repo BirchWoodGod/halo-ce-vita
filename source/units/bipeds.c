@@ -250,6 +250,7 @@ symbols in this file:
 #include "game/cheats.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game/game_globals.h"
 #include "game/player_rumble.h"
 #include "game/players.h"
@@ -1919,6 +1920,7 @@ static void biped_vehicle_speech(
 	return;
 }
 
+HALO2(boolean h2_spec_late_jump(long biped_index);)
 static boolean biped_jump(
 	long biped_index)
 {
@@ -1926,7 +1928,7 @@ static boolean biped_jump(
 	struct biped_definition *definition = biped_definition_get(biped->definition_index);
 	boolean jumped = FALSE;
 
-	if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+	if ((!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) HALO2(|| h2_spec_late_jump(biped_index))) &&
 		biped->biped.landing!=1)
 	{
 		long actor_index;
@@ -1954,9 +1956,9 @@ static boolean biped_jump(
 		if ((cheat.super_jump || mcc_script_effect_enabled(MCC_EFFECT_SUPER_JUMP)) && biped->unit.player_index!=NONE)
 			jump_magnitude *= 4.f;
 #ifdef HALO_GAME_BROWSER
-		/* port: a Bomb game type's jump trait (game_engine_bomb.c) */
+		/* port: the traits' jump (game_modes.c: a Bomb game type's) */
 		if (biped->unit.player_index!=NONE)
-			jump_magnitude *= game_engine_traits_jump_multiplier(biped->unit.player_index);
+			jump_magnitude *= game_mode_jump_multiplier(biped->unit.player_index);
 #endif
 
 		jump_velocity = biped->object.translational_velocity;
@@ -2120,6 +2122,7 @@ static void biped_make_footstep(
 
 		if (object_get_marker_by_name(biped_index, contact_point->marker_name, &marker, 1))
 		{
+			HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_footstep(long, short, real_point3d const *); /* port: a Halo 3 level's step plays its own biped's material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_footstep(biped_index, event_index, &marker.matrix.position); })
 			material_effect_new_from_point(
 				definition->biped.material_effects.index,
 				event_index,
@@ -2349,10 +2352,11 @@ static void biped_update_jumping(
 	struct biped_datum *biped = biped_get(biped_index);
 
 	biped_definition_get(biped->definition_index);
-	if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+	/* (port: on a Halo 2 level a player just off a ledge may still jump - h2_spec_play.c) */
+	if ((!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) HALO2(|| h2_spec_late_jump(biped_index))) &&
 		biped->biped.landing != 1)
 	{
-		if (biped->biped.jump_recovery_timer < SCHAR_MAX)
+		if (biped->biped.jump_recovery_timer < SCHAR_MAX && !TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
 			++biped->biped.jump_recovery_timer;
 
 		if (TEST_FLAG(biped->unit.control_flags, _unit_control_jump_bit) &&
@@ -2500,7 +2504,7 @@ static real biped_trait_gravity(
 
 	if (biped->unit.player_index==NONE)
 		return 1.f;
-	return game_engine_traits_gravity_multiplier(biped->unit.player_index) HALO2(* __extension__ ({ extern real h3_gametypes_gravity_scale(long player_index); h3_gametypes_gravity_scale(biped->unit.player_index); /* port: Halo 3's Infection, a zombie's gravity (h3_gametypes.c) */ }));
+	return game_mode_gravity_multiplier(biped->unit.player_index) HALO2(* __extension__ ({ extern real h3_gametypes_gravity_scale(long player_index); h3_gametypes_gravity_scale(biped->unit.player_index); /* port: Halo 3's Infection, a zombie's gravity (h3_gametypes.c) */ }));
 }
 #endif
 
@@ -4266,6 +4270,7 @@ static void biped_update_moving(
 		{
 			new_biped_position.z -= physics.width;
 		}
+		HALO2({ void h3_phys_push_clip(long, real_point3d *); /* port: a Halo 3 biped's move stops at the level (h3_spec_physics.c, #4464) */ h3_phys_push_clip(biped_index, &new_biped_position); })
 		object_translate(biped_index, &new_biped_position, NULL);
 
 		biped->biped.support_surface_index = physics.support_surface_index;

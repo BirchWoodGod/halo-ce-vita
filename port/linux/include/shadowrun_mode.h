@@ -1,7 +1,7 @@
 /*
 SHADOWRUN_MODE.H
 
-The Shadowrun prototype's maps as a mode (port/linux/game/shadowrun_mode.c):
+The Shadowrun prototype's maps as a mode (port/common/modes/shadowrun/game/shadowrun_mode.c):
 whether it is on, its saves' folder, and the numbers its maps mark its game
 type with. Every Shadowrun difference elsewhere is behind
 shadowrun_mode_active(); without the s pack none of it runs.
@@ -21,7 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #define SHADOWRUN_MODE_SAVE_FOLDER "shadowrun"
 /* the one line a host in the mode tells a machine without it as it drops
 it (network_server_manager.c, network_game_server_delta_refusals) */
-#define SHADOWRUN_MODE_NEEDS_SHADOWTHINGY "This server needs Shadowthingy"
+#define SHADOWRUN_MODE_NEEDS_XBOX_BUILD "This server needs the Xbox Shadowrun build"
 /* the line the game list gives a Shadowrun game outside the mode, where its
 JOIN is greyed (browser_screen.c, game_type_blocker) */
 #define SHADOWRUN_MODE_NEEDS_MODE "Needs Shadowrun mode."
@@ -157,9 +157,6 @@ boolean shadowrun_mode_option_boolean(char const *key);
 /* port: how many weapons a player carries in a game (the host's
 shadowrun.weapon_slots, 1 to 4); 2, Halo's, outside the mode */
 short shadowrun_mode_weapon_slots(void);
-/* a line for the first local player in its game; a version's name */
-void shadowrun_mode_say(char const *text);
-char const *shadowrun_mode_version_label(char const *value);
 short shadowrun_mode_campaign_rows(void);
 char const *shadowrun_mode_campaign_row_level(long row);
 /* a FASA arena's name as Halo Classic Hub names it in the mode (Dig Site),

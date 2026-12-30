@@ -32,6 +32,7 @@ in this version: their device certificates' short life is the limit.
 #ifdef HALO_DELTA_PEER_IDENTITY
 
 #include "platform.h"
+#include "posix.h"
 #include "port_config.h"
 #include "identity.h"
 #include "identity_key.h"
@@ -126,18 +127,15 @@ static void cache_write(const char *signed_list, int size)
 	int ok;
 
 	cache_path(path, sizeof(path));
-	snprintf(temporary, sizeof(temporary), "%s.new", path);
+	if (!posix_temporary_path(path, temporary, sizeof(temporary)))
+		return;
 	file = fopen(temporary, "wb");
 	if (!file)
 		return;
 	ok = fwrite(signed_list, 1, (size_t)size, file) == (size_t)size;
 	ok = fclose(file) == 0 && ok;
-	/* (Windows does not rename over a file) */
-	if (ok && rename(temporary, path) != 0)
-	{
-		remove(path);
-		ok = rename(temporary, path) == 0;
-	}
+	/* (over the old one in one step: never removed first) */
+	ok = ok && posix_replace_file(temporary, path) == 0;
 	if (!ok)
 	{
 		remove(temporary);

@@ -208,17 +208,17 @@ symbols in this file:
 #include "units/units.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
-#include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "mcc_seats.h" /* port: port/common/mcc/game/mcc_seats.c */
 
 #include "real_math.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "shadowrun_test_carry.h"
-#include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
-#include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
-#include "stubbs_possession.h" /* port: port/linux/game/stubbs_possession.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
+#include "stubbs_engine.h" /* port: port/common/modes/stubbs/game/stubbs_engine.c */
+#include "stubbs_possession.h" /* port: port/common/modes/stubbs/game/stubbs_possession.c */
 #include "main/console.h" /* port: console_is_active */
 
 /* ---------- constants */
@@ -370,6 +370,7 @@ static void player_control_modify_desired_angles(
 static void player_action_clear(
 	struct input_blob *input);
 static void player_control_action_test_check_reset_input_blob(
+	short local_player_index,
 	struct input_blob *input);
 static void get_local_player_input_blob(
 	short local_player_index,
@@ -678,7 +679,7 @@ static boolean player_control_port_menu_has_controller(
 	gamepad_index = player->local_player_index;
 #ifdef HALO_GUIDE
 	/* (the Guide: the first player's controls are its own while it is
-	open, port/linux/game/guide.c) */
+	open, port/common/ui/game/guide.c) */
 	{
 		extern boolean guide_takes_player(void);
 
@@ -752,11 +753,11 @@ static void handle_one_player_input(
 				players_set_local_player_unit(local_player_index, unit_index);
 			}
 		}
-		/* port: Stubbs's hand (Stubbs mode only: port/linux/game/stubbs_engine.c) */
+		/* port: Stubbs's hand (Stubbs mode only: port/common/modes/stubbs/game/stubbs_engine.c) */
 		if (stubbs_mode_active())
 			stubbs_engine_player_input(local_player_index, &input.player_control_flags,
 				FLAG(_player_control_rotate_grenades_bit), &input.unit_control_flags, &input.throttle);
-		/* port: and the hand on a human's head (port/linux/game/stubbs_possession.c) */
+		/* port: and the hand on a human's head (port/common/modes/stubbs/game/stubbs_possession.c) */
 		if (stubbs_mode_active())
 			stubbs_possession_player_input(local_player_index, input.unit_control_flags);
 		if (TEST_FLAG(input.player_control_flags, _player_control_debug_ninja_rope_bit) &&
@@ -767,7 +768,7 @@ static void handle_one_player_input(
 	}
 
 	/* port: the Shadowrun prototype's buy menu, magic wheel and casts take
-	their buttons and stick first (port/linux/game/shadowrun_buy_menu.c) */
+	their buttons and stick first (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 	if (shadowrun_mode_active())
 	{
 		shadowrun_buy_menu_player_input(local_player_index, &input.throttle.i, &input.throttle.j,
@@ -1060,7 +1061,7 @@ void player_control_unzoom(
 		}
 #ifdef HALO_SERVER
 		/* port: a Custom Edition player's choices are kept for it as a local
-		player's are here (port/linux/host/server_ce.c) */
+		player's are here (port/common/server/host/server_ce.c) */
 		else
 		{
 			void server_ce_unzoom(long player_index);
@@ -1389,7 +1390,7 @@ static void get_local_player_input_blob(
 					else
 					{
 						control->look_acceleration_time = 0.f;
-					} HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
+					} HALO2({ void h2_spec_look_pitch_ramp(short, real, real, real *); /* port: Halo 2 ramps the pitch as it does the yaw, by its own time and scale (h2_spec_play.c) */ h2_spec_look_pitch_ramp(local_player_index, clamped_pitch, time_delta_sec, &look_delta.pitch); }) HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
 
 					{
 						real_euler_angles2d target_angular_position;
@@ -1402,7 +1403,7 @@ static void get_local_player_input_blob(
 							&target_angular_position,
 							&target_angular_velocity);
 						{
-							/* no magnetism for the mouse (port/linux/src/xinput_sdl.c) */
+							/* no magnetism for the mouse (port/common/input/host/xinput_sdl.c) */
 							extern int halo_linux_mouse_aiming(short gamepad_index);
 
 							if (halo_linux_mouse_aiming(gamepad_index))
@@ -1450,7 +1451,7 @@ static void get_local_player_input_blob(
 						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); void vehphys1_seat_look(long, short, real, real, real *); /* port: a Halo 3 driver's look 2.0 -> 5.0 deg an update (h2_vehphys1.inc) */ vehphys1_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
 					}
 					{
-						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
+						/* direct mouse aim (port/common/input/host/xinput_sdl.c) */
 						extern int halo_linux_mouse_look(short gamepad_index, real *yaw, real *pitch);
 						real mouse_yaw;
 						real mouse_pitch;
@@ -1458,7 +1459,7 @@ static void get_local_player_input_blob(
 
 #ifndef HALO_CONSOLE_NO_FORGE
 						/* (port: Forge's monitor reads the mouse for its camera,
-						after this, port/linux/game/forge.c; its hidden unit
+						after this, port/common/modes/forge/game/forge.c; its hidden unit
 						does not take it) */
 						{
 							extern boolean forge_monitor_takes_mouse(short local_player_index);
@@ -1487,7 +1488,7 @@ static void get_local_player_input_blob(
 					}
 #ifdef HALO_PORT_GYRO_AIM
 					{
-						/* port: the controller's gyroscope (port/linux/src/xinput_sdl.c),
+						/* port: the controller's gyroscope (port/common/input/host/xinput_sdl.c),
 						as the mouse's turn above, with its own invert; with
 						input.gyro_aim = "zoom" only while zoomed in, for fine aiming
 						(read and dropped otherwise, so that zooming in does not jump;
@@ -1581,7 +1582,7 @@ static void get_local_player_input_blob(
 							_unit_control_crouch_modifier_bit,
 							player_control_crouch_filter ?
 								player_control_crouch_filter(local_player_index, effective_buttons[_button_crouch]!=0) :
-								effective_buttons[_button_crouch]);
+								effective_buttons[_button_crouch]); HALO2({ boolean h2_spec_crouch_latch(short, boolean, boolean, real, boolean, boolean); /* port: Halo 2's crouch latches at its press, with the stick under half way or in the air (h2_spec_play.c) */ SET_FLAG(input->unit_control_flags, _unit_control_crouch_modifier_bit, h2_spec_crouch_latch(local_player_index, effective_buttons[_button_crouch] != 0, TEST_FLAG(biped->biped.flags, _biped_airborne_bit), magnitude_squared2d(&input->throttle), input_abstraction_port_crouch(gamepad_index), TEST_FLAG(input->unit_control_flags, _unit_control_crouch_modifier_bit))); })
 					}
 				}
 
@@ -1649,6 +1650,7 @@ static void get_local_player_input_blob(
 					input->player_control_flags,
 					_player_control_rotate_grenades_bit,
 					effective_buttons[_button_switch_grenade] == TRUE);
+				HALO2({ boolean h3_level_direct_loaded(void); boolean h3_dual_wield_bumpers(long, short, byte, byte, boolean *); boolean h3_take = FALSE; /* port: a Halo 3 level's pad: the left bumper held over a weapon that pairs takes it into the left hand, and each bumper reloads its own hand's weapon while two are held (h2_dual_wield.c) */ if (h3_level_direct_loaded() && h3_dual_wield_bumpers(player->unit_index, (short)gamepad_index, effective_buttons[_button_switch_grenade], effective_buttons[_button_action_reload], &h3_take)) { SET_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit, FALSE); if (h3_take) SET_FLAG(input->unit_control_flags, _unit_control_dual_wield_bit, TRUE); } })
 
 				if (!TEST_FLAG(
 					control->inhibited_button_bit_vector,
@@ -1773,14 +1775,14 @@ static void get_local_player_input_blob(
 	}
 
 	/* port: and Stubbs the Zombie's action tests, beside Halo's (Stubbs mode
-	only: port/linux/game/stubbs_functions.c) */
+	only: port/common/modes/stubbs/game/stubbs_functions.c) */
 	if (stubbs_mode_active())
 	{
 		stubbs_functions_action_note(local_player_index, input->unit_control_flags,
 			TEST_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit),
 			input->throttle.i, input->throttle.j);
 	}
-	player_control_action_test_check_reset_input_blob(input);
+	player_control_action_test_check_reset_input_blob(local_player_index, input);
 	match_assert_valid_real(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0x2B6,
@@ -2029,6 +2031,7 @@ static boolean player_control_skip_press_new(
 }
 
 static void player_control_action_test_check_reset_input_blob(
+	short local_player_index,
 	struct input_blob *input)
 {
 	struct player_control_globals_data *globals;
@@ -2036,8 +2039,9 @@ static void player_control_action_test_check_reset_input_blob(
 	if (player_control_skip_press_new(input->accept != 0) &&
 		(cinematic_can_be_skipped() HALO2(&& __extension__ ({ boolean h2_bugfix1_cinematic_skip_allowed(void); /* port: Halo 2's skip rules (h2_bugfix1.c) */ h2_bugfix1_cinematic_skip_allowed(); })) || network_coop_skip_offered()))
 	{
-		/* port: in network co-op the players vote to skip (network_coop.c) */
-		if (!network_coop_vote_skip())
+		/* port: in network co-op the players vote to skip, each their own
+		vote (network_coop.c) */
+		if (!network_coop_vote_skip(local_player_index))
 			main_skip_cinematic();
 	}
 
@@ -2272,7 +2276,7 @@ static void player_control_modify_desired_angles(
 			pitch_minimum = camera_info.camera->pitch_minimum;
 			pitch_maximum = camera_info.camera->pitch_maximum;
 
-			if (camera_info.seat_index != NONE && unit->object.up.k > 0.2f)
+			if (camera_info.seat_index != NONE && unit->object.up.k > 0.2f HALO2(&& !__extension__ ({ boolean h3_spec_player_seat_look(long, short, unsigned long *); /* port: a Halo 3 seat's range is not tilted with the vehicle (h3_spec_player.c, #4458) */ h3_spec_player_seat_look(camera_info.unit_index, camera_info.seat_index, NULL); })))
 			{
 				real_euler_angles2d look_angles;
 				real_vector3d look_vector;
@@ -2311,7 +2315,7 @@ static void player_control_modify_desired_angles(
 				interpolate_scalar(
 					&player->desired_angles.pitch,
 					pitch_autolevel,
-					error * 0.08f * magnitude3d(&unit->object.translational_velocity));
+					error * 0.08f * magnitude3d(&unit->object.translational_velocity) HALO2(* __extension__ ({ real h3_spec_player_level_speed_scale(long, short, real); /* port: Halo 3 counts at most 3 wu/s */ h3_spec_player_level_speed_scale(camera_info.unit_index, camera_info.seat_index, magnitude3d(&unit->object.translational_velocity)); })));
 			}
 			else
 			{
@@ -2319,7 +2323,7 @@ static void player_control_modify_desired_angles(
 					&player->desired_angles.pitch,
 					pitch_autolevel,
 					error * constants->look_autolevel_scale *
-						magnitude3d(&unit->object.translational_velocity));
+						magnitude3d(&unit->object.translational_velocity) HALO2(* __extension__ ({ real h3_spec_player_level_speed_scale(long, short, real); /* port: Halo 3 counts at most 3 wu/s */ h3_spec_player_level_speed_scale(camera_info.unit_index, camera_info.seat_index, magnitude3d(&unit->object.translational_velocity)); })));
 			}
 			match_assert_valid_real(
 				"c:\\halo\\SOURCE\\game\\player_control.c",
@@ -2336,6 +2340,7 @@ static void player_control_modify_desired_angles(
 		player->desired_angles.pitch,
 		player->pitch_minimum,
 		player->pitch_maximum);
+	HALO2({ void h3_spec_player_seat_look_clamp(long, short, long, real_euler_angles2d *); /* port: a Halo 3 seat's range in the vehicle's frame (h3_spec_player.c) */ h3_spec_player_seat_look_clamp(camera_info.unit_index, camera_info.seat_index, player->unit_index, &player->desired_angles); })
 
 	return;
 }

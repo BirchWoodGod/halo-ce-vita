@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_MOD_SETS.H
 
-An OpenSauce map's mod data set (port/linux/game/opensauce_mod_sets.c): the
+An OpenSauce map's mod data set (port/common/modes/opensauce/game/opensauce_mod_sets.c): the
 bitmaps, sounds and loc files its OpenSauce header names, which OpenSauce
 reads in place of Custom Edition's own (data_files\<set>-bitmaps.map and so
 on). The game reads no set's files: a map that names one plays with the

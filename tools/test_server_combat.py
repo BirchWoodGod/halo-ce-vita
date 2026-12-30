@@ -1,5 +1,5 @@
 """Runs the C tests of the dedicated server's combat log (server/tests/
-combat_log_test.c: port/linux/host/combat_log.c and server/platform/
+combat_log_test.c: port/common/server/host/combat_log.c and server/platform/
 combat_log_file.c) with the build machine's C compiler, under
 AddressSanitizer and UndefinedBehaviorSanitizer where it has them. The
 units have no game, SDL or socket dependency, so they compile anywhere
@@ -24,7 +24,7 @@ from tools import fuzz_support  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [
     ROOT / "server" / "tests" / "combat_log_test.c",
-    ROOT / "port" / "linux" / "host" / "combat_log.c",
+    ROOT / "port" / "common" / "server" / "host" / "combat_log.c",
     ROOT / "server" / "platform" / "combat_log_file.c",
 ]
 SANITIZERS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]

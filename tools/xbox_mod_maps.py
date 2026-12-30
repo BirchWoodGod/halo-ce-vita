@@ -10,7 +10,7 @@ port/assets/maps/README.md):
                                               # entries for a pack's maps
 
 The game names a pack's map by the entry whose fingerprint is its file's
-(port/linux/game/map_packs.c), so a player without the pack's maplist.txt
+(port/common/content/game/map_packs.c), so a player without the pack's maplist.txt
 still sees "Abyss (Halo CE+)". The fingerprint is the one a host sends as
 the map's version and a joining machine compares: fingerprint() here and
 map_pack_fingerprint_read() in map_packs.c compute the same.

@@ -49,6 +49,8 @@ line every 300 ticks with what the rule decided.
 #include "camera/observer.h"
 #include "cutscene/cinematics.h"
 #include "effects/effect_definitions.h"
+#include "effects/particles.h"
+#include "memory/data.h"
 #include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "structures/structures.h"
@@ -259,6 +261,46 @@ particle has the fade's chance of being made, the nearest local camera's.
 mark and distances are the effect's particles entry's unused078 and
 unused0d0: no mark (Halo CE's effects) or no far distance, always. The
 draw is the local random seed's, as the particle's own */
+/* an effect's particles entry marked as one generation's (h2_effects.c: a
+looped Halo 3 beam's or light volume's sprite, made again each tick it
+loops): as the first of a tick is made, those of the ticks before are let
+go. Particles are made by the game's ticks and aged by the frames drawn, so
+a life of about a tick left none, one or two ticks' sprites in a frame as
+the frame rate went. The entry's particle is its own (h2_effects.c writes a
+particle tag an emitter), so the particles of that tag are the entry's */
+static void h2_effect_one_generation(
+	long const *mark)
+{
+	enum { ENTRIES = 256 };
+	static struct
+	{
+		long definition_index, tick;
+	} seen[ENTRIES];
+	static long seen_tick = NONE;
+	long tick = game_time_get(), definition_index, particle_index, next;
+	unsigned long slot;
+
+	/* (the entry's particle reference at 0x54, its tag index at 0x60; the mark at 0x78) */
+	memcpy(&definition_index, (char const *)mark - 0x18, sizeof(definition_index));
+	if (definition_index == NONE)
+		return;
+	/* (another game: its ticks begin again, its tags are others) */
+	if (seen_tick == NONE || tick < seen_tick)
+		memset(seen, 0xFF, sizeof(seen));
+	seen_tick = tick;
+	slot = ((unsigned long)definition_index & 0xFFFF) % ENTRIES;
+	if (seen[slot].definition_index == definition_index && seen[slot].tick == tick)
+		return;
+	seen[slot].definition_index = definition_index;
+	seen[slot].tick = tick;
+	for (particle_index = data_next_index(particle_data, NONE); particle_index != NONE; particle_index = next)
+	{
+		next = data_next_index(particle_data, particle_index);
+		if (particle_get(particle_index)->definition_index == definition_index)
+			particle_delete(particle_index);
+	}
+}
+
 boolean h2_effect_particle_in_distance(
 	long const *mark,
 	long const *distances,
@@ -269,6 +311,8 @@ boolean h2_effect_particle_in_distance(
 
 	if ((unsigned long)mark[0] != H2_EFFECT_SHAPE_MARK)
 		return TRUE;
+	if (mark[2] & 1)
+		h2_effect_one_generation(mark);
 	memcpy(range, distances, sizeof(range));
 	if (!(range[2] > 0.0f))
 		return TRUE;

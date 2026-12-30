@@ -26,6 +26,7 @@ changing its line here, and nothing else.
     python3 tools/modules.py check     # the manifest matches the tree (CI)
     python3 tools/modules.py where forge.c
     python3 tools/modules.py list platform --tag host-abi
+    python3 tools/modules.py list platform --without not-console
 """
 
 import argparse
@@ -40,8 +41,8 @@ MANIFEST = Path("tools/modules.txt")
 
 # the folders whose sources the manifest has to list: every C, C++,
 # Objective-C or assembly file under them (but tests and third-party code)
-COVERED = ("source/", "port/linux/game/", "port/linux/src/", "port/linux/host/", "port/windows/", "port/android/",
-           "port/macos/", "port/unix/", "port/console/", "server/platform/")
+COVERED = ("source/", "port/common/", "port/linux/game/", "port/linux/src/", "port/linux/host/", "port/windows/",
+           "port/android/", "port/macos/", "port/unix/", "port/console/", "server/platform/")
 UNCOVERED = re.compile(r"(^|/)(tests|third_party)/")
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".m", ".mm", ".S")
 
@@ -190,6 +191,8 @@ def main(arguments: Iterable[str] = None) -> int:
     listing = sub.add_parser("list", help="a set's sources")
     listing.add_argument("set", nargs="+")
     listing.add_argument("--tag")
+    listing.add_argument("--without", action="append", default=[], metavar="TAG",
+                         help="leave out the sources with this tag (may be given more than once)")
     args = parser.parse_args(arguments)
     if args.action == "check":
         return check()
@@ -199,7 +202,7 @@ def main(arguments: Iterable[str] = None) -> int:
             if Path(entry.path).name == args.name or entry.path == args.name:
                 print(" ".join([entry.path, entry.module, entry.set, *entry.tags]))
         return 0
-    for path in listed.units(*args.set, tag=args.tag):
+    for path in listed.units(*args.set, tag=args.tag, without=args.without):
         print(path.relative_to(GAME_ROOT).as_posix())
     return 0
 

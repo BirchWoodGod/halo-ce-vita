@@ -31,7 +31,7 @@ enum
 
 /* (and its size: Custom Edition's, or a mode's for the map being checked or
 loaded, OpenSauce's for a map read with its memory upgrades:
-map_kind_tag_cache_size, port/linux/game/opensauce_maps.c) */
+map_kind_tag_cache_size, port/common/modes/opensauce/game/opensauce_maps.c) */
 #include "map_kind.h"
 #include "content_map_header.h"
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL

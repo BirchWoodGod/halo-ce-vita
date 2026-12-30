@@ -147,6 +147,18 @@ static long structure_culling_outside;
 static long structure_culling_facing;
 static boolean structure_culling_debug_enabled;
 static unsigned long structure_culling_recorded[2][BIT_VECTOR_SIZE_IN_LONGS(MAXIMUM_SURFACES_PER_STRUCTURE)];
+#ifdef HALO_HALO2
+/* a Halo 2 or Halo 3 level's triangles, three points a pairing in the
+pairings' own order, read from the level's vertices once as the structure
+loads (structure_culling_points_build). The walk tests many more triangles a
+frame there than in a Halo 1 level, and each test read its three vertices
+from wherever they lie in the level's vertex data. NULL: a Halo 1 game, or no
+memory for them; the walk reads the vertices as before. */
+static real_point3d *structure_culling_points;
+/* whether a pairing's three vertex indices are inside its material's
+vertices (the walk's own test, made once) */
+static byte *structure_culling_points_valid;
+#endif
 
 /* ---------- prototypes */
 
@@ -848,6 +860,14 @@ void (structure_culling_dispose)(void)
 	{
 		free(structure_culling.allocation);
 	}
+#ifdef HALO_HALO2
+	if (structure_culling_points)
+	{
+		free(structure_culling_points);
+	}
+	structure_culling_points = NULL;
+	structure_culling_points_valid = NULL;
+#endif
 	memset(&structure_culling, 0, sizeof(structure_culling));
 }
 
@@ -956,6 +976,57 @@ void structure_culling_render_debug(void)
 	rasterizer_draw_string(&bounds, NULL, NULL, 0, text);
 }
 
+#ifdef HALO_HALO2
+/* the points of every pairing kept for the walk (structure_culling_points):
+a Halo 2 or Halo 3 game's alone, once the structure's tables are built */
+static void structure_culling_points_build(struct structure_bsp *structure)
+{
+	boolean halo2_mode_active(void);
+	long count = structure_culling.pairing_count;
+	size_t points_size = (size_t)count * 3 * sizeof(real_point3d);
+	byte *allocation;
+	long p;
+
+	if (!halo2_mode_active() || count <= 0 || points_size + (size_t)count >= STRUCTURE_CULLING_BUILD_BUDGET)
+	{
+		return;
+	}
+	allocation = malloc(points_size + (size_t)count);
+	if (!allocation)
+	{
+		return;
+	}
+	structure_culling_points = (real_point3d *)allocation;
+	structure_culling_points_valid = allocation + points_size;
+	for (p = 0; p < count; ++p)
+	{
+		struct structure_culling_pairing const *pairing = &structure_culling.pairings[p];
+		real_point3d *points = structure_culling_points + 3 * p;
+		boolean valid = FALSE;
+
+		if (pairing->testable && (unsigned long)pairing->surface_index < (unsigned long)structure->surfaces.count)
+		{
+			struct structure_surface const *surface =
+				TAG_BLOCK_GET_ELEMENT(&structure->surfaces, pairing->surface_index, struct structure_surface);
+			struct structure_culling_material const *material = &structure_culling.materials[pairing->material_index];
+
+			valid = surface->vertex_indices[0] < material->vertex_count &&
+				surface->vertex_indices[1] < material->vertex_count &&
+				surface->vertex_indices[2] < material->vertex_count;
+		}
+		if (valid)
+		{
+			structure_culling_pairing_points(structure, pairing, points);
+		}
+		else
+		{
+			memset(points, 0, 3 * sizeof(*points));
+		}
+		structure_culling_points_valid[p] = (byte)valid;
+	}
+}
+#endif
+
 void structure_culling_set_tests(long tests)
 {
 	long changed = structure_culling_tests ^ tests;
@@ -1045,7 +1116,7 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 		struct render_frustum const *frustum =
 			structures_use_pvs_for_vs || render.cluster_index == NONE ? &render.frustum : &rendered_cluster->frustum;
 		long b;
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 		{
 			break;
 		}
@@ -1062,7 +1133,7 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 			short bucket_reason = 0;
 			boolean triangle_facing;
 			long p;
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+			if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 			{
 				break;
 			}
@@ -1106,10 +1177,35 @@ boolean (structure_culling_traverse)(struct structure_bsp *structure)
 				{
 					continue;
 				}
-				if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+				if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 				{
 					break;
 				}
+#ifdef HALO_HALO2
+				/* (a Halo 2 or Halo 3 level: the same two tests on the points kept as it loaded) */
+				if (structure_culling_points)
+				{
+					if (!reason && pairing->testable && structure_culling_points_valid[p] &&
+						(triangle_facing ||
+							(box != 2 && TEST_FLAG(structure_culling_tests, _structure_culling_triangle_frustum_bit))))
+					{
+						real_point3d const *points = structure_culling_points + 3 * p;
+
+						if (box != 2 && TEST_FLAG(structure_culling_tests, _structure_culling_triangle_frustum_bit) &&
+							structure_culling_triangle_outside(planes, points, points + 1, points + 2))
+						{
+							reason = 1;
+						}
+						else if (triangle_facing &&
+							structure_culling_triangle_faces_away(
+								&render.camera.position, points, points + 1, points + 2))
+						{
+							reason = 2;
+						}
+					}
+				}
+				else
+#endif
 				if (!reason && pairing->testable &&
 					(triangle_facing ||
 						(box != 2 && TEST_FLAG(structure_culling_tests, _structure_culling_triangle_frustum_bit))))
@@ -1310,6 +1406,9 @@ void (structure_culling_structure_bsp_loaded)(void)
 	structure_culling.bytes = (long)final_size;
 	structure_culling.from_subclusters =
 		TAG_BLOCK_GET_ELEMENT(&structure->clusters, 0, struct structure_visibility_cluster)->subclusters.count != 0;
+#ifdef HALO_HALO2
+	structure_culling_points_build(structure);
+#endif
 	structure_culling.build_milliseconds = system_milliseconds() - started;
 	error(_error_silent,
 		"structure culling: %ld buckets (%s, %ld split) for %ld surfaces, %ld bytes, %lu ms, %ld of %ld triangles "

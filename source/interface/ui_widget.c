@@ -655,7 +655,7 @@ struct widget_instance;
 #include "interface/progress_bar.h"
 #include "interface/ui_widget_game_data_input_functions.h"
 #include "mcc_maps.h"
-#include "mcc_menu_preview.h" /* port: port/linux/game/mcc_menu_preview.c */
+#include "mcc_menu_preview.h" /* port: port/common/mcc/game/mcc_menu_preview.c */
 #ifdef HALO_MAP_LIST
 #include "../../port/linux/src/menu_text_fit.h" /* port: the map lists' names fitted to their boxes */
 #endif
@@ -670,7 +670,7 @@ struct widget_instance;
 #include "networking/network_server_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #ifdef HALO_CUSTOM_EDITION
-#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
 #endif
 #include "rasterizer/rasterizer.h"
 #include "saved games/player_profile.h"
@@ -698,8 +698,8 @@ struct widget_instance;
 #include "mcc_ui.h"
 #include "mcc_ui_network.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
@@ -730,7 +730,7 @@ void moderation_screen_update(boolean menu_open);
 void moderation_screen_process(void);
 void moderation_screen_render(void);
 /* port: the Chupathingy menus' game lobby over the Xbox's pregame screen
-(port/linux/game/lobby_screen.c, the game list's builds) */
+(port/common/ui/game/lobby_screen.c, the game list's builds) */
 boolean lobby_screen_active(void);
 void lobby_screen_update(boolean menu_open);
 void lobby_screen_process(void);
@@ -744,7 +744,7 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer);
 /* the menus' pointer, while it is up (its own taps and clicks) */
 void browser_screen_pointer(struct halo_ui_pointer const *pointer);
 #ifndef HALO_CONSOLE_NO_CONTROLS
-/* port: the Controls screen (port/linux/game/controls_screen.c) */
+/* port: the Controls screen (port/common/ui/game/controls_screen.c) */
 boolean controls_screen_active(void);
 void controls_screen_update(boolean menu_open);
 void controls_screen_process(void);
@@ -767,7 +767,7 @@ void invite_prompt_pointer(struct halo_ui_pointer const *pointer);
 void moderation_screen_pointer(struct halo_ui_pointer const *pointer);
 void invite_prompt_render(void);
 #ifdef HALO_GUIDE
-/* port: the Guide (port/linux/game/guide.c), over any screen */
+/* port: the Guide (port/common/ui/game/guide.c), over any screen */
 boolean guide_active(void);
 void guide_update(boolean menu_open);
 void guide_process(void);
@@ -777,11 +777,11 @@ void guide_render(void);
 its text's string list; NULL to leave it */
 wchar_t const *guide_pause_label(long string_list_tag);
 /* port: the Chupathingy menus' settings pages on the overlay
-(port/linux/game/menu_screens.c), in place of their widgets' */
+(port/common/ui/game/menu_screens.c), in place of their widgets' */
 #include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-/* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
+/* port: the Forge menu (port/common/modes/forge/game/forge_menu.c): the Multiplayer
 menu's FORGE lobby, and a Forge game's menu, in the Guide's way */
 #include "../../port/linux/game/forge_menu.h"
 boolean forge_offered(void);
@@ -2731,6 +2731,22 @@ void display_error_when_main_menu_loaded(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* port: the error queued for the main menu, taken off it (NONE: none was):
+Halo 3 mode's host migration (port/linux/game/halo2/h3_host_migration.c: the
+game whose lost connection queued it goes on with another host), and a
+join left for its Workshop map (port/linux/game/halo2/h2_workshop_join.c:
+its front end's dialog says what happens instead) */
+short ui_widget_port_take_main_menu_error(
+	void)
+{
+	short error_code = widget_globals.main_menu_deferred_error_code;
+
+	widget_globals.main_menu_deferred_error_code = NONE;
+	return error_code;
+}
+#endif
+
 /* port: an error of the port's own text (as display_error_text_deferred's)
 shown when the main menu is next loaded, as display_error_when_main_menu_loaded
 shows one of the game's: a network game left for a reason the game has no
@@ -2900,8 +2916,8 @@ boolean ui_widgets_take_input(
 
 #if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) and the
-Android touch controls' Options (port/linux/game/touch_game.c) */
+Guide over a game on this machine alone (port/common/ui/game/guide.c) and the
+Android touch controls' Options (port/common/input/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
@@ -4094,6 +4110,7 @@ static void play_sound_tag(
 void ui_play_audio_feedback_sound(
 	short audio_feedback)
 {
+	HALO2({ extern boolean h2_menu_feedback_sound(short); /* port: Halo 2 mode's own interface sounds for this engine's screens (h2_menu.c) */ if (h2_menu_feedback_sound(audio_feedback)) return; })
 	switch (audio_feedback)
 	{
 	case _ui_audio_feedback_cursor:
@@ -4410,7 +4427,7 @@ enum
 	ONLINE_GAMES_XBOX_MENU_ITEMS = 4,
 #ifdef HALO_GUIDE
 	/* FIND GAME, a copy right under ONLINE GAMES in every menu set:
-	matchmaking's search (port/linux/game/menu_find_game.c, the Guide's
+	matchmaking's search (port/common/ui/game/menu_find_game.c, the Guide's
 	PARTY's own); the builds with the Guide, which has it
 	(FIND_GAME_POSITION) */
 	ONLINE_GAMES_FIND_GAME_ADDED = 1,
@@ -4437,7 +4454,7 @@ enum
 	ONLINE_GAMES_MAP_BROWSER_ADDED = 0,
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-	/* FORGE (port/linux/game/forge_menu.c), another copy, before DELTA,
+	/* FORGE (port/common/modes/forge/game/forge_menu.c), another copy, before DELTA,
 	with game.forge and the Chupathingy menus (as they are when the tags
 	load: online_games.forge) */
 	ONLINE_GAMES_FORGE_MOST = 1,
@@ -4445,7 +4462,7 @@ enum
 	ONLINE_GAMES_FORGE_MOST = 0,
 #endif
 #ifdef HALO_GUIDE
-	/* DELTA (port/linux/game/guide.c), another copy, last, with
+	/* DELTA (port/common/ui/game/guide.c), another copy, last, with
 	delta.menu_item (as it is when the tags load: online_games.added) */
 	ONLINE_GAMES_ITEMS_MOST = 2 + ONLINE_GAMES_FIND_GAME_ADDED + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST +
 		ONLINE_GAMES_FORGE_MOST,
@@ -4711,7 +4728,7 @@ void ui_widget_online_games_tags_loaded(
 	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
 	/* (port: the Shadowrun prototype's menus are its ui.map's as they are,
 	no SETUP, with one row of ours in the Multiplayer menu: ONLINE GAMES,
-	port/linux/game/shadowrun_mode.c) */
+	port/common/modes/shadowrun/game/shadowrun_mode.c) */
 	if (shadowrun_mode_active())
 	{
 		online_games.list_tag = NONE;
@@ -4801,7 +4818,7 @@ under SETTINGS on the desktop, as the Chupathingy menus' main menu has
 one: its last row, GAME DEMOS (which the Xbox hid with no demos on the
 disc, and the port never had), is shown with QUIT's picture (menu_tags.c's
 main_menu_quit_patch), and its A is this code's (the question box,
-port/linux/game/menu_quit.c). The Xbox's menus alone; not in a game's tags,
+port/common/ui/game/menu_quit.c). The Xbox's menus alone; not in a game's tags,
 nor under a map pack's own menus. */
 
 #define MAIN_QUIT_ROW "ui\\shell\\main_menu\\main_menu_item_game_demos"
@@ -4848,7 +4865,7 @@ static boolean ui_widget_main_quit_item(
 Rows of the Xbox's EDIT PROFILE SETTINGS, after CHANGE COLOR: MORE
 SETTINGS, the Guide's settings on MENU STYLE (the way back to the
 Chupathingy menus, and to the settings the Xbox's menus have no screen for:
-#1210), and SETUP, back to the setup screen (port/linux/src/launcher.c), as
+#1210), and SETUP, back to the setup screen (port/common/ui/host/launcher.c), as
 the Chupathingy menus have it (port/assets/menus/chupathingy/setup_entry.xml).
 When the menus' tags load, the list gets a copy of CHANGE COLOR's row for
 each, a row under it and under each other, and SAVE CHANGES and the line
@@ -5221,6 +5238,29 @@ CO-OP, which Select Map's B goes back to */
 boolean ui_widget_online_games_create_coop_game(
 	void)
 {
+#ifndef HALO_GAME_BROWSER
+	/* (a console's: the lobby opens on the multiplayer map used last, else
+	Derelict, which the game then leaves for the level chosen. Without that
+	map, on the campaign's first level it has, so co-op needs the campaign's
+	maps alone) */
+	{
+		char const *lobby_map = main_get_multiplayer_map_name();
+		char const *level_name;
+		short level;
+
+		if (!lobby_map || !lobby_map[0])
+			lobby_map = "levels\\test\\carousel\\carousel";
+		for (level = 0; !cache_files_map_installed(lobby_map) && (level_name = main_get_solo_level_name(level)) != NULL;
+			level++)
+		{
+			if (cache_files_map_installed(level_name))
+			{
+				main_set_multiplayer_map_name(level_name);
+				break;
+			}
+		}
+	}
+#endif
 	return ui_widget_online_games_create_game_at(online_games.coop ? COOP_ITEM_POSITION : ONLINE_GAMES_POSITION);
 }
 
@@ -6408,8 +6448,8 @@ static void render_state_bitmap(
 		if (mcc_hud_icon_draw(bitmap_group_index, bitmap, clip, cursor_bounds, color, icon, TRUE))
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
-		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + 1.0f);
-		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
+		point.x = (short)(HALO2_ELSE(__extension__ ({ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); /* port: Halo 2's font: the button after its space, not pulled back over it (as hud_messaging.c's) */ h2_font_is_halo2(draw_string_get_font()) && icon->offset.x < 0 ? 0 : icon->offset.x; }), icon->offset.x) * scale + cursor_bounds->x0 + 1.0f);
+		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f); HALO2({ /* port: Halo 2's font: the button's middle where Halo 2's button glyph's is on the line (h2_font.c), not Halo CE's icons' offsets', which sat it low */ boolean h2_font_button_middle(long font_index, rectangle2d const *cursor, real *middle); long draw_string_get_font(void); real middle; if (h2_font_button_middle(draw_string_get_font(), cursor_bounds, &middle)) point.y = (short)(middle + 0.5f * (clip ? clip->y1 - clip->y0 : 1.0f) * bitmap->height * scale + 0.5f); })
 #ifdef HALO_GAME_BROWSER
 		if (!draw_string_measuring)
 #endif
@@ -6427,7 +6467,7 @@ static void render_state_bitmap(
 		else if (clip)
 			cursor_bounds->x0 = (short)((clip->x1 - clip->x0) * bitmap->width * glyph_scale + icon->width_offset + point.x);
 		else
-			cursor_bounds->x0 = (short)(bitmap->width * glyph_scale + icon->width_offset + point.x);
+			cursor_bounds->x0 = (short)(bitmap->width * glyph_scale + icon->width_offset + point.x); HALO2({ /* port: in Halo 2's font a button is a glyph of its own width, and the words after it keep their space, as Halo 2's hint text ("Hold [X] to pick up"): Halo CE's icons' width offsets, made for its font's 3 pixels given back after each run (render_state_text), put "to" on the button, "Hold [X]to swap" (h2_font.c) */ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); short drawn_x1 = (short)(point.x + (clip ? clip->x1 - clip->x0 : 1.0f) * bitmap->width * scale + 1.0f); if (h2_font_is_halo2(draw_string_get_font()) && !TEST_FLAG(icon->flags, _hud_icon_absolute_width_bit) && cursor_bounds->x0 < drawn_x1) cursor_bounds->x0 = drawn_x1; })
 	}
 
 	return;
@@ -7187,7 +7227,7 @@ void network_game_reset_to_pregame_ui(
 #ifdef HALO_GAME_BROWSER
 			/* port: the Chupathingy menus' host lands in its lobby (the
 			countdown held, CHANGE MAP there), as Halo 2's does
-			(port/linux/game/lobby_screen.c) */
+			(port/common/ui/game/lobby_screen.c) */
 			{
 				boolean lobby_screen_host_returns_to_lobby(void);
 				void lobby_screen_hosted_opened(void);
@@ -7741,7 +7781,7 @@ boolean ui_widget_port_text_box_room(
 
 #ifdef HALO_MAP_LIST
 /* port: the width of the first `length` characters of `text` in the font the
-draw mode has (menu_text_fit's measure: port/linux/src/menu_text_fit.c) */
+draw mode has (menu_text_fit's measure: port/common/ui/host/menu_text_fit.c) */
 static long ui_widget_port_text_measure(
 	void *context,
 	wchar_t const *text,
@@ -9874,6 +9914,7 @@ static boolean ui_mouse_menus_active(
 		return TRUE;
 #endif
 	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
+	HALO2({ /* port: Halo 3's own front end has the keyboard as menus (halo2_mode.c) */ boolean halo3_mode_active(void); int halo2_mode_menu_takes_keyboard(void); if (halo3_mode_active() && halo2_mode_menu_takes_keyboard()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 
@@ -12502,6 +12543,9 @@ void process_ui_widgets(
 	/* port: the Chupathingy menus' settings pages on the overlay, over the
 	settings or Delta Profile's screen they were opened from */
 	menu_screens_update(widget_globals.active_widgets[0] != NULL);
+	/* port: attract mode's countdown held under the overlay's screens,
+	which take the frame before attract_mode_should_start runs */
+	attract_mode_hold_update();
 	if (menu_screens_active())
 	{
 #ifdef HALO_GAME_BROWSER

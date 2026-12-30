@@ -153,7 +153,8 @@ structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_ST
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
 /* (render.h's MAXIMUM_SURFACES_PER_STRUCTURE in a build with the modes: the surfaces a structure BSP may hold.
 Halo 3 mode's level maker adds instances up to it: Longshore with every instance is about 361000) */
-#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD 0x60000
+#include "halo_port_capacity.h"
+#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD HALO_PORT_H3_SURFACES_PER_STRUCTURE
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
 Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */

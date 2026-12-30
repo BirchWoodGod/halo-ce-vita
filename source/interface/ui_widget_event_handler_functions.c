@@ -941,6 +941,8 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "halo_menu_screens.h" /* port: menu_screens_waiting */
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
+#include "halo_map_families.h" /* port: map_family_parse */
+#include "mcc_cache.h" /* port: mcc_level_name */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -1122,6 +1124,29 @@ static boolean ui_widget_port_map_hostable(
 	if (!cache_files_map_host_refused(map_name, message, sizeof(message)))
 		return TRUE;
 	platform_show_message("Map blocked", message);
+	return FALSE;
+}
+
+/* port: whether this machine has the map the player chose (the list has the
+game's thirteen whether their files are in maps or not); if not, the player
+is told which file to copy. A game set on a map that is not there never
+starts: split screen sat at "Loading level...". Only the Xbox's own maps are
+asked about: another family's rows are listed from the files found, and
+their own checks say what they lack in their own words */
+static boolean ui_widget_port_map_installed(
+	char const *map_name)
+{
+	void platform_show_message(char const *title, char const *message);
+	char const *tag_name_strip_path(char const *name); /* (tag_files.h's) */
+	char const *file = tag_name_strip_path(map_name);
+	char family_file[64];
+	char message[192];
+
+	if (mcc_level_name(map_name) || map_family_parse(map_name, family_file, sizeof(family_file)) != _map_family_xbox ||
+		cache_files_map_installed(map_name))
+		return TRUE;
+	snprintf(message, sizeof(message), "You don't have the map %.63s. If you have it, copy %.63s.map into maps.", file, file);
+	platform_show_message("Halo: map missing", message);
 	return FALSE;
 }
 
@@ -4071,6 +4096,11 @@ static boolean network_game_start_new_server(
 		network_game_accept_remote_connections(FALSE);
 		player_ui_clear_multiplayer_variant();
 		error(2, "failed to initiate a multiplayer game server");
+#ifdef HALO_CONSOLE_HOST_PLAYERS
+		/* port: (a console's: the heap had no room for the server's or its
+		own client's queues; the menus went back with no word) */
+		display_error_text_when_main_menu_loaded(L"Not enough memory to host a game.");
+#endif
 	}
 	return result;
 }
@@ -4504,6 +4534,9 @@ static void playlist_profile_mode_row(
 	long offset,
 	boolean save)
 {
+	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
+	SWAT, INFECTION and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 2, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 
@@ -4511,6 +4544,24 @@ static void playlist_profile_mode_row(
 		option_spinner = option_spinner->next;
 	if (!option_spinner || !modes)
 		return;
+	if (offset == 0)
+	{
+		short item;
+
+		if (save)
+		{
+			item = option_spinner->parameters.list.selected_index;
+			modes[offset] = mode_items[VALID_INDEX(item, NUMBEROF(mode_items)) ? item : 0];
+			return;
+		}
+		option_spinner->parameters.list.selected_index = 0;
+		for (item = 0; item < (short)NUMBEROF(mode_items); item++)
+		{
+			if (mode_items[item] == modes[offset])
+				option_spinner->parameters.list.selected_index = item;
+		}
+		return;
+	}
 	if (save)
 		modes[offset] = (byte)(option_spinner->parameters.list.selected_index == 1);
 	else
@@ -6490,6 +6541,9 @@ static boolean multiplayer_level_select(
 	stays (mcc_ui.c) */
 	if (!mcc_ui_map_pick(map_name, event ? event->controller_index : 0))
 		return FALSE;
+	/* port: nor a map this machine does not have: said, and the list stays */
+	if (!ui_widget_port_map_installed(map_name))
+		return FALSE;
 	main_set_multiplayer_map_name(map_name);
 	game_engine_override_map_name(map_name);
 	{
@@ -6925,6 +6979,7 @@ boolean ui_widget_port_cooperative_level_choose(
 
 	if (!server || !map_name)
 		return FALSE;
+	HALO2({ /* port: a Halo 2 campaign level, in Halo 2 mode (port/linux/game/halo2/h2_campaign.c), or a Halo 3 one in Halo 3 mode (h3_coop.c) */ extern long h2_campaign_level_index(char const *); extern boolean h3_coop_campaign_level(char const *); if (HALO2_MODE() && (h2_campaign_level_index(map_name) != NONE || h3_coop_campaign_level(map_name))) return network_game_server_port_change_cooperative_level(server, map_name, difficulty); })
 	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
 	opensauce_session.c, which the original Xbox's build leaves out) */
 #ifdef HALO_GAME_BROWSER

@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta_social.h"
 #include "delta_identity.h"
 #include "delta_titles.h"
+#include "delta_presence.h"
 #include "../social.h"
 
 #include <stdio.h>
@@ -29,6 +30,28 @@ static struct
 
 /* the join asked for (its serial: the backend's; 0 none) */
 static int join_serial;
+
+/* the action asked for (its serial: the backend's; 0 none), and the
+invites this player sent lately (DELTA_FRIEND_INVITE_SENT) by handle */
+static struct
+{
+	int serial;
+	int act;
+	char handle[64];
+} act_out;
+
+/* (an invite counts as sent lately for the next SENT_ACTIONS actions) */
+enum
+{
+	SENT_KEPT = 8,
+	SENT_ACTIONS = 64,
+};
+static struct
+{
+	char handle[DELTA_SOCIAL_HANDLE_SIZE];
+	unsigned long count;
+} sent[SENT_KEPT];
+static unsigned long act_count;
 
 /* the state brought up to date: DELTA_SERVICE_OK, _WAITING or _OFFLINE.
 A read says the state is still wanted and nothing about where the player
@@ -219,8 +242,346 @@ int delta_social_join_answer(char *link, int size, char *line, int line_size)
 	return answer;
 }
 
+/* ---------- Halo 2's friends list
+
+(a friend's line where Halo 2's own record says more than social.c's: a
+friend in this title's menus or a game without a listed one, by what their
+copy says it is doing - "Custom game", "Matchmaking · Invite only") */
+static void friend_line(const struct social_friend *buddy, int title, char *text, int size)
+{
+	int activity = delta_presence_activity_of(buddy->activity), lobby = delta_presence_lobby_of(buddy->lobby);
+	char line[DELTA_SOCIAL_STATUS_SIZE];
+
+	social_friend_status_in(buddy, title, text, size);
+	if (!buddy->online || activity == DELTA_ACTIVITY_NONE || (buddy->title && titles_known(buddy->title) !=
+		titles_known(title)) || (buddy->playing && buddy->game.listed))
+		return;
+	snprintf(line, sizeof(line), "%s%s", delta_presence_activity_words(activity),
+		lobby == DELTA_LOBBY_INVITE ? " \xC2\xB7 Invite only" : lobby == DELTA_LOBBY_FRIENDS ? " \xC2\xB7 Friends only" :
+		lobby == DELTA_LOBBY_CLOSED ? " \xC2\xB7 Closed" : "");
+	delta_services_copy(text, size, line);
+}
+
+/* (the newest invite from a handle: pending first, else short-lived) */
+static const struct social_invite *invite_from(const char *handle)
+{
+	int index;
+
+	for (index = 0; index < kept.state.pending_count; index++)
+	{
+		if (!strcmp(kept.state.pending[index].from, handle))
+			return &kept.state.pending[index];
+	}
+	/* (a site from before pending invites: the short-lived ones) */
+	for (index = 0; !kept.state.pending_count && index < kept.state.invite_count; index++)
+	{
+		if (!strcmp(kept.state.invites[index].from, handle))
+			return &kept.state.invites[index];
+	}
+	return NULL;
+}
+
+static int sent_lately(const char *handle)
+{
+	int index;
+
+	for (index = 0; index < SENT_KEPT; index++)
+	{
+		if (sent[index].handle[0] && !strcmp(sent[index].handle, handle) && act_count - sent[index].count < SENT_ACTIONS)
+			return 1;
+	}
+	return 0;
+}
+
+static unsigned friend_flags(const struct social_friend *buddy, int title, const struct social_invite **invite)
+{
+	unsigned flags = 0;
+	const struct social_invite *found = invite_from(buddy->handle);
+
+	if (buddy->online)
+		flags |= DELTA_FRIEND_ONLINE;
+	if (buddy->playing || (buddy->online && delta_presence_activity_of(buddy->activity) > DELTA_ACTIVITY_MENUS))
+		flags |= DELTA_FRIEND_PLAYING;
+	if (buddy->joinable)
+		flags |= DELTA_FRIEND_JOINABLE;
+	if (found)
+		flags |= titles_known(found->title ? found->title : TITLE_HALO1) == titles_known(title) ? DELTA_FRIEND_INVITE_HERE :
+			DELTA_FRIEND_INVITE_OTHER;
+	if (sent_lately(buddy->handle))
+		flags |= DELTA_FRIEND_INVITE_SENT;
+	if (invite)
+		*invite = found;
+	return flags;
+}
+
+static void person(struct delta_social_friend *out, const char *handle, const char *display, int length)
+{
+	memset(out, 0, sizeof(*out));
+	delta_services_copy(out->handle, (int)sizeof(out->handle), handle);
+	delta_identity_menu_name(social_name(display, handle), length, out->name, (int)sizeof(out->name));
+}
+
+int delta_social_people(int title, struct delta_social_friend *rows, int most)
+{
+	const struct delta_title *row = delta_title(titles_known(title));
+	int length = row && row->name_length > 0 ? row->name_length : 15;
+	int state = read_state(), pass, index, count = 0;
+
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	/* (passes: invites, requests in, friends online, offline, requests out) */
+	for (pass = 0; rows && pass < 5; pass++)
+	{
+		if (pass == 1 || pass == 4)
+		{
+			int requests = pass == 1 ? kept.state.request_count : kept.state.outgoing_count;
+
+			for (index = 0; index < requests && count < most; index++)
+			{
+				const struct social_request *request = pass == 1 ? &kept.state.requests[index] : &kept.state.outgoing[index];
+				struct delta_social_friend *out = &rows[count++];
+
+				person(out, request->handle, request->display, length);
+				out->flags = pass == 1 ? DELTA_FRIEND_REQUEST_IN : DELTA_FRIEND_REQUEST_OUT;
+				delta_services_copy(out->status, (int)sizeof(out->status), pass == 1 ? "Wants to be your friend" :
+					"Friend request sent");
+			}
+			continue;
+		}
+		for (index = 0; index < kept.state.friend_count && count < most; index++)
+		{
+			const struct social_friend *buddy = &kept.state.friends[index];
+			const struct social_invite *invite;
+			unsigned flags = friend_flags(buddy, title, &invite);
+			struct delta_social_friend *out;
+			int wanted = pass == 0 ? (invite != NULL) : !invite && (pass == 2 ? buddy->online : !buddy->online);
+
+			if (!wanted)
+				continue;
+			out = &rows[count++];
+			person(out, buddy->handle, buddy->display, length);
+			friend_line(buddy, title, out->status, (int)sizeof(out->status));
+			out->online = buddy->online;
+			out->playing = buddy->playing;
+			out->joinable = buddy->joinable;
+			out->title = buddy->title;
+			out->flags = flags;
+			if (invite)
+			{
+				char line[DELTA_SOCIAL_STATUS_SIZE];
+				int other = invite->title ? titles_known(invite->title) : TITLE_HALO1;
+
+				delta_services_copy(out->invite, (int)sizeof(out->invite), invite->id);
+				out->invite_title = invite->title;
+				if (other != titles_known(title) && titles_plain_name(other)[0])
+					snprintf(line, sizeof(line), "Invited you to %s", titles_plain_name(other));
+				else
+					snprintf(line, sizeof(line), "%s", "Invited you to their game");
+				delta_services_copy(out->status, (int)sizeof(out->status), line);
+			}
+		}
+	}
+	return count;
+}
+
+unsigned delta_social_flags(int title, const char *handle)
+{
+	struct delta_social_friend rows[64];
+	int count = handle && handle[0] ? delta_social_people(title, rows, 64) : 0, index;
+
+	for (index = 0; index < count; index++)
+	{
+		if (!strcmp(rows[index].handle, handle))
+			return rows[index].flags;
+	}
+	return 0;
+}
+
+int delta_social_pending(int title, struct delta_social_invite *rows, int most)
+{
+	const struct delta_title *row = delta_title(titles_known(title));
+	int length = row && row->name_length > 0 ? row->name_length : 15;
+	int state = read_state(), index, count = 0, from_pending = kept.state.pending_count > 0;
+	int total = from_pending ? kept.state.pending_count : kept.state.invite_count;
+
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	for (index = 0; rows && index < total && count < most; index++)
+	{
+		const struct social_invite *invite = from_pending ? &kept.state.pending[index] : &kept.state.invites[index];
+		struct delta_social_invite *out = &rows[count++];
+
+		memset(out, 0, sizeof(*out));
+		delta_services_copy(out->id, (int)sizeof(out->id), invite->id);
+		delta_services_copy(out->handle, (int)sizeof(out->handle), invite->from);
+		delta_identity_menu_name(social_name(invite->display, invite->from), length, out->name, (int)sizeof(out->name));
+		if (invite->game.listed)
+			social_game_line(&invite->game, out->game, (int)sizeof(out->game));
+		out->title = invite->title;
+		out->expires = invite->expires;
+	}
+	return count;
+}
+
+int delta_social_recent(struct delta_social_recent *rows, int most)
+{
+	int state = read_state(), index, count = 0;
+
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	for (index = 0; rows && index < kept.state.recent_count && count < most; index++)
+	{
+		const struct social_recent *player = &kept.state.recent[index];
+		struct delta_social_recent *out = &rows[count++];
+
+		memset(out, 0, sizeof(*out));
+		delta_services_copy(out->handle, (int)sizeof(out->handle), player->handle);
+		delta_identity_menu_name(social_name(player->display, player->handle), 15, out->name, (int)sizeof(out->name));
+		delta_services_copy(out->status, (int)sizeof(out->status), player->is_friend ? "Friend" : player->requested ?
+			"Friend request sent" : player->map[0] ? player->map : "Played with you lately");
+		out->is_friend = player->is_friend;
+		out->requested = player->requested;
+	}
+	return count;
+}
+
+int delta_social_act(int act, const char *handle, char *line, int size)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	int serial, invite_answer = act == DELTA_SOCIAL_ACT_INVITE_ACCEPT || act == DELTA_SOCIAL_ACT_INVITE_DECLINE;
+	int message = act == DELTA_SOCIAL_ACT_MESSAGE_READ || act == DELTA_SOCIAL_ACT_MESSAGE_ACCEPT ||
+		act == DELTA_SOCIAL_ACT_MESSAGE_DECLINE;
+	char spare[2];
+
+	if (!line || size <= 0)
+		line = spare, size = (int)sizeof(spare);
+	line[0] = 0;
+	if (act < 0 || act >= NUMBER_OF_DELTA_SOCIAL_ACTS || !handle ||
+		!(message ? social_message_id_valid(handle) : invite_answer ? social_invite_id_valid(handle) : social_handle_valid(handle)))
+	{
+		delta_services_copy(line, size, "Can't do that.");
+		return DELTA_SERVICE_BAD;
+	}
+	if (read_state() == DELTA_SERVICE_OFFLINE)
+	{
+		delta_services_copy(line, size, "Sign in to Delta first.");
+		return DELTA_SERVICE_OFFLINE;
+	}
+	if (!backend->social_act || !backend->social_act_answer)
+	{
+		delta_services_copy(line, size, "Can't do that right now.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	serial = backend->social_act(act, handle);
+	if (serial <= 0)
+	{
+		delta_services_copy(line, size, "Still sending. Try again in a moment.");
+		return DELTA_SERVICE_REFUSED;
+	}
+	act_out.serial = serial;
+	act_out.act = act;
+	delta_services_copy(act_out.handle, (int)sizeof(act_out.handle), handle);
+	return DELTA_SERVICE_WAITING;
+}
+
+int delta_social_act_answer(char *link, int size, char *line, int line_size)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	int answer;
+
+	if (link && size > 0)
+		link[0] = 0;
+	if (line && line_size > 0)
+		line[0] = 0;
+	if (!act_out.serial || !backend->social_act_answer)
+		return DELTA_SERVICE_BAD;
+	answer = backend->social_act_answer(act_out.serial, link, size, line, line_size);
+	if (answer == DELTA_SERVICE_WAITING)
+		return answer;
+	act_out.serial = 0;
+	act_count++;
+	if (answer == DELTA_SERVICE_OK && act_out.act == DELTA_SOCIAL_ACT_INVITE)
+	{
+		int index, oldest = 0;
+
+		for (index = 0; index < SENT_KEPT; index++)
+		{
+			if (!sent[index].handle[0] || !strcmp(sent[index].handle, act_out.handle))
+			{
+				oldest = index;
+				break;
+			}
+			if (sent[index].count < sent[oldest].count)
+				oldest = index;
+		}
+		delta_services_copy(sent[oldest].handle, (int)sizeof(sent[oldest].handle), act_out.handle);
+		sent[oldest].count = act_count;
+	}
+	if (answer == DELTA_SERVICE_REFUSED && line && line_size > 0 && !line[0])
+		delta_services_copy(line, line_size, "Can't do that right now.");
+	return answer;
+}
+
+int delta_social_join_any(int title, const char *handle, int *other, char *line, int size)
+{
+	const struct delta_services_backend *backend = delta_services_backend();
+	int index, serial;
+	char spare[2];
+
+	if (other)
+		*other = 0;
+	if (!line || size <= 0)
+		line = spare, size = (int)sizeof(spare);
+	line[0] = 0;
+	if (read_state() == DELTA_SERVICE_OFFLINE)
+	{
+		delta_services_copy(line, size, "Sign in to Delta to join your friends.");
+		return DELTA_SERVICE_OFFLINE;
+	}
+	for (index = 0; handle && handle[0] && kept.read && index < kept.state.friend_count; index++)
+	{
+		const struct social_friend *buddy = &kept.state.friends[index];
+
+		if (strcmp(buddy->handle, handle))
+			continue;
+		if (social_friend_join_check(buddy, titles_known(title), line, size) == SOCIAL_FRIEND_JOIN_NO)
+			return DELTA_SERVICE_REFUSED;
+		/* (offline or not playing said; another title's game asked for) */
+		if (!buddy->playing && !buddy->joinable)
+		{
+			delta_services_copy(line, size, social_join_refusal("not_playing"));
+			return DELTA_SERVICE_REFUSED;
+		}
+		if (other)
+			*other = buddy->title > 0 ? titles_known(buddy->title) : 0;
+		line[0] = 0;
+		if (!backend->social_join || (serial = backend->social_join(handle)) <= 0)
+		{
+			delta_services_copy(line, size, "Still sending. Try again in a moment.");
+			return DELTA_SERVICE_REFUSED;
+		}
+		join_serial = serial;
+		return DELTA_SERVICE_WAITING;
+	}
+	delta_services_copy(line, size, social_join_refusal("unknown"));
+	return DELTA_SERVICE_REFUSED;
+}
+
 int delta_social_messages(int title)
 {
+	int state = read_state();
+
 	(void)title;
-	return DELTA_SERVICE_NOT_YET;
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	return kept.state.messages_unread > 0 ? kept.state.messages_unread : 0;
+}
+
+const struct social_state *delta_social_state(int *answer)
+{
+	int state = read_state();
+
+	if (answer)
+		*answer = state;
+	return state == DELTA_SERVICE_OK ? &kept.state : NULL;
 }

@@ -692,7 +692,7 @@ static void sound_cache_start_loading_sound(
 		cache_sound->sound = sound; HALO2({ extern boolean h2_sound_cache_load(struct sound_permutation *, void *, boolean *); if (h2_sound_cache_load(sound, cache_address, &cache_sound->loaded)) return; })
 #ifdef HALO_MODS
 		/* port: or, the sound of a mod played over the map's, from memory,
-		at once (port/linux/game/mod_sounds.c) */
+		at once (port/common/content/game/mod_sounds.c) */
 		{
 			extern boolean mod_sounds_read(struct sound_permutation const *permutation, void *buffer);
 

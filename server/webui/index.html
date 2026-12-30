@@ -31,8 +31,8 @@
       <input id="user" name="username" autocomplete="username" spellcheck="false" autocapitalize="off" required>
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <label for="code" id="code-label" hidden>Code from your authenticator app</label>
-      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" hidden>
+      <label for="code" id="code-label" hidden>Code</label>
+      <input id="code" name="code" autocomplete="one-time-code" maxlength="20" hidden>
       <button type="submit" class="primary">Log in</button>
       <p class="error" id="login-error" role="alert"></p>
     </form>
@@ -50,14 +50,14 @@
 
   <section id="setup" class="panel login" hidden>
     <h1 id="setup-title">Make your account</h1>
-    <p class="hint" id="setup-hint">Enter the one-time code from the server's output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.</p>
+    <p class="hint" id="setup-hint">Enter the one-time code from the server's output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 8 characters.</p>
     <form id="setup-form" autocomplete="on">
       <label for="setup-code">Code</label>
       <input id="setup-code" spellcheck="false" autocapitalize="off" required>
       <label for="setup-user">Name (a-z, 0-9, _ . -)</label>
       <input id="setup-user" name="username" autocomplete="username" spellcheck="false" autocapitalize="off" required>
       <label for="setup-password">Password</label>
-      <input id="setup-password" name="new-password" type="password" autocomplete="new-password" minlength="12" required>
+      <input id="setup-password" name="new-password" type="password" autocomplete="new-password" minlength="8" required>
       <button type="submit" class="primary" id="setup-submit">Make the account</button>
       <p class="error" id="setup-error" role="alert"></p>
     </form>
@@ -66,7 +66,7 @@
   <section id="first-run" class="panel login" hidden>
     <div id="first-run-server">
       <h1>Set up your server</h1>
-      <p class="hint">You can change all of this later in Settings and Playlists.</p>
+      <p class="hint">You can change all of this later in Settings and Maps.</p>
       <form id="first-run-form" class="stack">
         <label for="first-run-name">Server name</label>
         <input id="first-run-name" maxlength="15" required>
@@ -74,6 +74,7 @@
         <input id="first-run-players" type="number" min="1" max="128" required>
         <label for="first-run-playlist">Playlist</label>
         <select id="first-run-playlist" required></select>
+        <ol class="first-run-games" id="first-run-games" aria-live="polite"></ol>
         <label class="check"><input type="checkbox" id="first-run-public" checked> Show it in the Server Browser</label>
         <p class="hint" id="first-run-fixed" hidden></p>
         <button type="submit" class="primary">Start the server</button>
@@ -95,15 +96,12 @@
     <nav class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="status" aria-selected="true">Status</button>
       <button type="button" role="tab" data-tab="players">Players</button>
+      <button type="button" role="tab" data-tab="moderation">Moderation <span class="badge" id="reports-badge" hidden></span></button>
       <button type="button" role="tab" data-tab="maps">Maps</button>
-      <button type="button" role="tab" data-tab="reports" data-needs="2">Reports <span class="badge" id="reports-badge" hidden></span></button>
-      <button type="button" role="tab" data-tab="bans">Bans</button>
-      <button type="button" role="tab" data-tab="history" data-needs="16">History</button>
-      <button type="button" role="tab" data-tab="log">Log</button>
-      <button type="button" role="tab" data-tab="playlists" data-needs="64">Playlists</button>
+      <button type="button" role="tab" data-tab="gametypes">Game types</button>
       <button type="button" role="tab" data-tab="settings">Settings</button>
       <button type="button" role="tab" data-tab="people" data-needs="512">People</button>
-      <button type="button" role="tab" data-tab="audit">Audit</button>
+      <button type="button" role="tab" data-tab="log">Log</button>
       <button type="button" role="tab" data-tab="account">My account</button>
     </nav>
 
@@ -170,7 +168,7 @@
       <p class="hint" id="playlist-extra"></p>
     </section>
 
-    <section class="panel" data-panel="reports" hidden>
+    <section class="panel" data-panel="reports" data-in="moderation" data-needs="2" hidden>
       <h2>Reports <span class="count" id="reports-count"></span></h2>
       <div class="row">
         <label class="check"><input type="checkbox" id="reports-closed"> Show closed</label>
@@ -183,7 +181,7 @@
       </div>
     </section>
 
-    <section class="panel" data-panel="bans" hidden>
+    <section class="panel" data-panel="bans" data-in="moderation" hidden>
       <h2>Bans <span class="count" id="bans-count"></span></h2>
       <div class="table-wrap">
         <table>
@@ -211,7 +209,7 @@
       </div>
     </section>
 
-    <section class="panel" data-panel="history" hidden>
+    <section class="panel" data-panel="history" data-in="moderation" data-needs="16" hidden>
       <h2>Join history <span class="count" id="history-count"></span></h2>
       <form id="history-form" class="row">
         <label>Player, name or hardware id <input id="history-query" maxlength="60" required></label>
@@ -238,7 +236,7 @@
       <pre class="log command-output" id="command-output" hidden></pre>
     </section>
 
-    <section class="panel" data-panel="playlists" hidden>
+    <section class="panel" data-panel="playlists" data-in="maps" data-needs="64" hidden>
       <h2>Playlists</h2>
       <div class="table-wrap">
         <table>
@@ -247,7 +245,7 @@
         </table>
       </div>
       <form id="playlist-new-form" class="row">
-        <label>New playlist <input id="playlist-new-name" pattern="[a-z0-9][a-z0-9_-]{0,30}" required></label>
+        <label>New playlist <input id="playlist-new-name" pattern="[a-z0-9][a-z0-9_\-]{0,30}" maxlength="31" spellcheck="false" autocapitalize="off" required></label>
         <label>Copy of <select id="playlist-new-from"><option value="">(empty)</option></select></label>
         <button type="submit">Make</button>
       </form>
@@ -267,26 +265,33 @@
           <button type="button" id="editor-delete" class="quiet">Delete</button>
         </form>
       </div>
-      <h2>Game types</h2>
+    </section>
+
+    <section class="panel" data-panel="gametypes" hidden>
+      <h2>Your game types <span class="count" id="gametypes-count"></span></h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>Base</th><th></th></tr></thead>
+          <thead><tr><th>File</th><th>Name</th><th>Based on</th><th></th></tr></thead>
           <tbody id="gametypes-body"></tbody>
         </table>
       </div>
       <form id="gametype-new-form" class="row">
-        <label>New game type <input id="gametype-new-name" pattern="[a-z0-9][a-z0-9_-]{0,30}" required></label>
+        <label>New game type <input id="gametype-new-name" pattern="[a-z0-9][a-z0-9_\-]{0,30}" maxlength="31" placeholder="my_snipers" spellcheck="false" autocapitalize="off" required></label>
         <label>Based on <select id="gametype-new-base"></select></label>
-        <button type="submit">Make</button>
+        <button type="submit" class="primary">Make</button>
+        <button type="button" id="gametype-import">Import a file</button>
+        <input type="file" id="gametype-import-file" accept=".toml,text/plain" hidden>
       </form>
       <div id="gametype-editor" hidden>
         <h2>Game type <span class="count" id="gametype-name"></span></h2>
-        <dl class="facts" id="gametype-facts"></dl>
-        <form id="gametype-set-form" class="row">
-          <label>Setting <select id="gametype-key"></select></label>
-          <label>Value <input id="gametype-value" required></label>
-          <button type="submit">Set</button>
-        </form>
+        <div id="gametype-fields"></div>
+      </div>
+      <h2>Built in <span class="count" id="builtins-count"></span></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Kind</th><th></th></tr></thead>
+          <tbody id="builtins-body"></tbody>
+        </table>
       </div>
     </section>
 
@@ -329,6 +334,16 @@
     </section>
 
     <section class="panel" data-panel="people" hidden>
+      <div id="people-players" hidden>
+        <h2>In the game <span class="count" id="people-players-count"></span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Name</th><th>Role</th><th>Signed in</th><th></th></tr></thead>
+            <tbody id="people-players-body"></tbody>
+          </table>
+        </div>
+        <p class="hint">A player signs in when their game proves their Delta profile, or from the game's Moderation screen. The role goes in moderators.txt.</p>
+      </div>
       <h2>Accounts</h2>
       <div class="table-wrap">
         <table>
@@ -364,10 +379,10 @@
         <label>Name <input id="mod-add-name" maxlength="31"></label>
         <button type="submit">Add</button>
       </form>
-      <p class="hint">A player's key shows in Players once their game has signed in on its Moderation screen; <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes the player's number instead.</p>
+      <p class="hint">For someone who isn't in the game. <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes a player's number.</p>
     </section>
 
-    <section class="panel" data-panel="audit" hidden>
+    <section class="panel" data-panel="audit" data-in="log" hidden>
       <h2>Audit</h2>
       <p class="hint">Every change, who made it and why: control_audit.log in the data folder. The last 200.</p>
       <div class="table-wrap">
@@ -382,16 +397,28 @@
       <h2>My account</h2>
       <dl class="facts" id="account-facts"></dl>
       <h2>Second factor</h2>
-      <p class="hint" id="totp-state"></p>
-      <button type="button" id="totp-begin">Set up an authenticator app</button>
+      <label class="check"><input type="checkbox" id="totp-toggle"> Authenticator app</label>
+      <dl class="facts" id="totp-facts" hidden><dt>Recovery codes</dt><dd id="totp-left"></dd></dl>
       <div id="totp-setup" hidden>
-        <p class="hint">Scan this with your authenticator app (or type the secret into it), then enter the code it shows.</p>
         <canvas id="totp-qr" width="232" height="232"></canvas>
         <p><code id="totp-secret"></code></p>
         <form id="totp-enable-form" class="row">
-          <label>Code <input id="totp-code" inputmode="numeric" maxlength="6" required></label>
-          <button type="submit" class="primary">Turn it on</button>
+          <label>Code <input id="totp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+          <button type="submit" class="primary">Turn on</button>
         </form>
+      </div>
+      <form id="totp-off-form" class="row" hidden>
+        <label>Password <input id="totp-off-password" type="password" autocomplete="current-password" required></label>
+        <label>Code <input id="totp-off-code" autocomplete="one-time-code" maxlength="20" required></label>
+        <button type="submit" class="danger">Turn off</button>
+      </form>
+      <div id="totp-recovery" hidden>
+        <h2>Recovery codes</h2>
+        <ul class="codes" id="totp-recovery-list"></ul>
+        <div class="row">
+          <button type="button" id="totp-recovery-copy">Copy</button>
+          <button type="button" class="primary" id="totp-recovery-done">Saved</button>
+        </div>
       </div>
       <h2>Game</h2>
       <p class="hint" id="bind-state"></p>
@@ -403,7 +430,7 @@
       <h2>Password</h2>
       <form id="password-form" class="row">
         <label>Now <input id="password-old" type="password" autocomplete="current-password" required></label>
-        <label>New <input id="password-new" type="password" autocomplete="new-password" minlength="12" required></label>
+        <label>New <input id="password-new" type="password" autocomplete="new-password" minlength="8" required></label>
         <button type="submit">Change</button>
       </form>
     </section>

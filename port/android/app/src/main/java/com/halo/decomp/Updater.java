@@ -49,9 +49,10 @@ import java.util.zip.ZipInputStream;
  *
  * - Yes: the release's list of its update files (updates.json, with its
  *   signature: UpdateManifest) names the app for this build
- *   (chupathingyce-android-release.zip or -debug.zip), which is downloaded,
- *   checked against the list's size and SHA-256, and handed to Android's
- *   package installer, which replaces the game (closing it) and offers to
+ *   (from 0.9.3a the APK itself, kind "apk", Chupathingy-<version>-Android-arm64.apk;
+ *   before, the zip it is in, chupathingyce-android64-release.zip or -debug.zip),
+ *   which is downloaded, checked against the list's size and SHA-256, and handed
+ *   to Android's package installer, which replaces the game (closing it) and offers to
  *   open the new version. A release from before the list has none: its zip
  *   is downloaded by that name, as before.
  * - No: nothing, until the next start.
@@ -76,8 +77,6 @@ final class Updater {
     /** the logcat tag, the native side's (port/android/host/host.h) */
     private static final String LOG_TAG = "chupathingyce";
     private static final int TIMEOUT_MILLISECONDS = 20000;
-    /** the native 64-bit build's release asset (build.gradle) */
-    static final String ASSET_64BIT = "chupathingyce-android64";
     /** the most a download (a release's zip, about 25 MB) or the app in it may be */
     private static final long MAXIMUM_UPDATE_SIZE = 256L * 1024 * 1024;
     /** the most the release's list of its update files, or a signature, may be */
@@ -138,8 +137,13 @@ final class Updater {
             Feed from = best;
 
             if (found != null && (from != null ? newer(found, BuildConfig.HALO_VERSION)
-                : UpdateManifest.releaseNewer(found, release[1], BuildConfig.HALO_VERSION)))
-                activity.runOnUiThread(() -> ask(activity, found, from));
+                : UpdateManifest.releaseNewer(found, release[1], BuildConfig.HALO_VERSION))) {
+                // (its what's new, from its signed list)
+                List<String> notes = from != null ? UpdateManifest.notes(from.list, MAXIMUM_NOTES)
+                    : releaseNotes(found);
+
+                activity.runOnUiThread(() -> ask(activity, found, from, notes));
+            }
         }, "update check").start();
     }
 
@@ -196,6 +200,29 @@ final class Updater {
         } catch (IOException e) {
             android.util.Log.i(LOG_TAG, "update: could not read the " + channel + " channel's list: " + e);
             return null;
+        }
+    }
+
+    /** the most what's-new lines asked with */
+    private static final int MAXIMUM_NOTES = 5;
+
+    /**
+     * A release's what's new: its list's notes, once the list's signature
+     * checks (or can't be checked, before Android 13); none otherwise.
+     */
+    private static List<String> releaseNotes(String version) {
+        String base = "https://github.com/" + REPOSITORY + "/releases/download/v" + version + "/";
+
+        try {
+            byte[] document = fetch(base + "updates.json"), signature = fetch(base + "updates.json.sig");
+            UpdateManifest.Check check = UpdateManifest.check(document,
+                new String(signature, StandardCharsets.US_ASCII), UpdateManifest.KEYS);
+
+            if (check == UpdateManifest.Check.NOT_SIGNED)
+                return new ArrayList<>();
+            return UpdateManifest.notes(new String(document, StandardCharsets.UTF_8), MAXIMUM_NOTES);
+        } catch (IOException e) {
+            return new ArrayList<>();
         }
     }
 
@@ -619,13 +646,21 @@ final class Updater {
 
     /* ---------- the player's answer */
 
-    private static void ask(Activity activity, String latest, Feed feed) {
+    private static void ask(Activity activity, String latest, Feed feed, List<String> notes) {
         if (activity.isFinishing())
             return;
+        StringBuilder whatsNew = new StringBuilder();
+
+        if (!notes.isEmpty()) {
+            whatsNew.append("What's new:\n");
+            for (String note : notes)
+                whatsNew.append("- ").append(note).append('\n');
+            whatsNew.append('\n');
+        }
         new AlertDialog.Builder(activity)
             .setTitle("Chupathingy: new version")
             .setMessage("Chupathingy " + latest + " is out. You have " + BuildConfig.HALO_VERSION
-                + ".\n\nUpdate now? Chupathingy will restart.")
+                + ".\n\n" + whatsNew + "Update now? Chupathingy will restart.")
             .setCancelable(false)
             .setPositiveButton("Yes", (dialog, which) -> update(activity, latest, BuildConfig.HALO_UPDATE_ASSET, feed))
             .setNegativeButton("No", null)
@@ -650,23 +685,8 @@ final class Updater {
 
     /* ---------- updating */
 
-    /** whether this is the native 64-bit build (build.gradle's native64) */
-    static boolean native64() {
-        return BuildConfig.HALO_UPDATE_ASSET.equals(ASSET_64BIT);
-    }
-
-    /**
-     * This version's native 64-bit build installed over this one (the same
-     * app, ID and key: the data and the saves stay), for a device whose
-     * Java runtime holds the fixed addresses the usual build needs
-     * (LauncherActivity). Release builds only: others have no release.
-     */
-    static void switchTo64Bit(Activity activity) {
-        update(activity, BuildConfig.HALO_VERSION, ASSET_64BIT, null);
-    }
-
     private static void update(Activity activity, String latest, String assetBase, Feed feed) {
-        // (the native 64-bit build's is chupathingyce-android64-*: build.gradle)
+        // (chupathingyce-android64-*: build.gradle's HALO_UPDATE_ASSET)
         String configuration = BuildConfig.DEBUG ? "debug" : "release";
         String asset = assetBase + "-" + configuration + ".zip";
         File directory = new File(activity.getCacheDir(), UpdateProvider.DIRECTORY);
@@ -703,16 +723,28 @@ final class Updater {
                     ? "https://github.com/" + REPOSITORY + "/releases/download/" + listed.tag + "/" + listed.name
                     : "https://github.com/" + REPOSITORY + "/releases/download/v" + latest + "/" + asset;
 
-                download(address, zip, listed != null ? listed.size : MAXIMUM_UPDATE_SIZE,
+                // (from 0.9.3a the list names the APK itself, kind "apk": downloaded as it is;
+                // before, the zip it is in)
+                boolean plainApk = listed != null && listed.name.endsWith(".apk");
+                File downloaded = plainApk ? new File(directory, "update.apk.partial") : zip;
+
+                download(address, downloaded, listed != null ? listed.size : MAXIMUM_UPDATE_SIZE,
                     (received, total) -> activity.runOnUiThread(() -> {
                         bar.setProgress(total > 0 ? (int) (received * 1000 / total) : 0);
                         status.setText("Downloading version " + latest + "... (" + (received >> 20) + " of "
                             + (total >> 20) + " MB)");
                     }));
                 if (listed != null)
-                    checkListed(zip, listed);
-                extractApk(zip, apk);
-                zip.delete();
+                    checkListed(downloaded, listed);
+                if (plainApk) {
+                    // (only a checked download becomes the APK the installer is given)
+                    apk.delete();
+                    if (!downloaded.renameTo(apk))
+                        throw new IOException("could not put the checked APK in place");
+                } else {
+                    extractApk(zip, apk);
+                    zip.delete();
+                }
                 activity.runOnUiThread(() -> {
                     progress.dismiss();
                     install(activity);
@@ -772,8 +804,11 @@ final class Updater {
         if (check == UpdateManifest.Check.NOT_CHECKED)
             android.util.Log.i(LOG_TAG, "update: no Ed25519 before Android 13: the list's signature is not checked");
         try {
-            UpdateManifest.Entry listed = UpdateManifest.find(new String(document, StandardCharsets.UTF_8), latest,
-                platform, configuration, "zip");
+            String text = new String(document, StandardCharsets.UTF_8);
+            UpdateManifest.Entry listed = UpdateManifest.find(text, latest, platform, configuration, "apk");
+
+            if (listed == null)
+                listed = UpdateManifest.find(text, latest, platform, configuration, "zip");
 
             if (listed == null)
                 android.util.Log.i(LOG_TAG, "update: the release's list has no " + platform + " " + configuration);
@@ -793,7 +828,10 @@ final class Updater {
 
         try {
             UpdateManifest.Entry listed = UpdateManifest.findChannel(feed.list, feed.channel, latest, platform,
-                configuration, "zip");
+                configuration, "apk");
+
+            if (listed == null)
+                listed = UpdateManifest.findChannel(feed.list, feed.channel, latest, platform, configuration, "zip");
 
             if (listed == null)
                 throw new IOException("the " + feed.channel + " channel's list has no " + platform + " " + configuration);

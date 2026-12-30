@@ -225,6 +225,13 @@ int posix_replace_file(const char *from, const char *to)
 	return rename(from, to);
 }
 
+int posix_temporary_path(const char *path, char *temporary, posix_ulong size)
+{
+	int length = snprintf(temporary, size, "%s.%ld.new", path, (long)getpid());
+
+	return length > 0 && (posix_ulong)length < size;
+}
+
 int posix_make_directory(const char *path)
 {
 #ifdef __ANDROID__

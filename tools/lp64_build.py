@@ -41,6 +41,8 @@ from .linux_build import (
     HALO2_PORT_HEADER,
     HALO2_WMA_FLAGS,
     WMA_DIR,
+    CELT_FLAGS,
+    celt_sources,
     halo2_sources,
     LZMA_DIR,
     MBEDTLS_DIR,
@@ -81,6 +83,9 @@ from .ninja_syntax import Writer
 
 LINUX_PORT_DIR = Path("port/linux")
 LINUX_PORT_CONFIG = LINUX_PORT_DIR / "port.json"
+# the modules' own folders (port/common/<module>/{game,host,include}), where
+# files move out of port/linux
+COMMON_DIR = Path("port/common")
 
 # The Xbox ABI the sources were written against, as far as a 64-bit host can
 # reproduce it (compare linux_build.LINUX_ABI_FLAGS): 16-bit wchar_t, MSVC's
@@ -216,7 +221,7 @@ def lp64_excluded() -> List[str]:
 def lp64_configure_inputs() -> List[Path]:
     """Files whose change must re-run configure.py (with the build's own)."""
     return [Path(__file__), LINUX_PORT_CONFIG, LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "game",
-            *modules_configure_inputs()]
+            *sorted(path for path in COMMON_DIR.glob("*/*") if path.is_dir()), *modules_configure_inputs()]
 
 
 def rewritten_inputs(extra_roots: Sequence[Path] = ()) -> List[Path]:
@@ -224,19 +229,17 @@ def rewritten_inputs(extra_roots: Sequence[Path] = ()) -> List[Path]:
     inputs. Headers come along whole, so that includes relative to the
     including file find the rewritten copies."""
     roots = [Path("source"), LINUX_PORT_DIR / "game", LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "include",
-             Path("port/include"), KCP_DIR, TOML_DIR, HOST_DIR, *extra_roots]
-    # (Project Ark's units, port/linux/game/ark, are 32-bit code only: no
-    # 64-bit build compiles or includes them; nor the units the manifest
-    # gives the host's ABI, host-abi, as posix_*.c)
-    ark = LINUX_PORT_DIR / "game" / "ark"
+             Path("port/include"), COMMON_DIR, KCP_DIR, TOML_DIR, HOST_DIR, *extra_roots]
+    # (but the units the manifest gives the host's ABI, host-abi, as
+    # posix_*.c)
     modules = manifest()
     files = []
     for root in roots:
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in (".c", ".h", ".inl", ".inc") or ark in path.parents:
+            if not path.is_file() or path.suffix.lower() not in (".c", ".h", ".inl", ".inc"):
                 continue
             entry = modules.entry(path)
-            if entry is not None and ("host-abi" in entry.tags or entry.set == "ark"):
+            if entry is not None and "host-abi" in entry.tags:
                 continue
             files.append(path)
     return files
@@ -362,6 +365,8 @@ class Lp64Build:
                     f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))} "
                     + " ".join(host.ffmpeg_cflags))
             add(WMA_DIR / "wma_decoder.c", " ".join([*host.target_flags, "-std=gnu11", "-O2", "-w"]), native=True)
+            for source in celt_sources():
+                add(source, " ".join([*host.target_flags, *CELT_FLAGS]), native=True)
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():

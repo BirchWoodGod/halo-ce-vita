@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_UNITS.H
 
-OpenSauce's unit extensions (port/linux/game/opensauce_units.c): on a map
+OpenSauce's unit extensions (port/common/modes/opensauce/game/opensauce_units.c): on a map
 with an OpenSauce header, a unit's tag may carry a mounted state, and its
 seats may carry seat extensions (who may enter them, a boarding animation
 with key frame actions, what a melee or a grenade does from them, a seat

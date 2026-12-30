@@ -76,7 +76,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "effects/particle_systems.h"
-#include "mcc_particles.h" /* port: port/linux/game/mcc_particles.c */
+#include "mcc_particles.h" /* port: port/common/mcc/game/mcc_particles.c */
 #include "effects/particle_system_definitions.h"
 
 #include "bitmaps/bitmap_group.h"

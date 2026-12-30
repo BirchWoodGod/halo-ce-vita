@@ -504,10 +504,21 @@ boolean h2_emblem_net_lobby_message(long machine_index, void const *message, lon
 	int narrow_size;
 	struct distributed_message_header const *header;
 	boolean h3_appearance_net_lobby_message(long machine_index, void const *message, long size);
+	boolean h2_nameplate_lobby_message(long machine_index, void const *message, long size);
 
+	/* (the lobby's nameplates, both modes: h2_nameplate.c) */
+	if (h2_nameplate_lobby_message(machine_index, message, size))
+		return TRUE;
 	/* (Halo 3 mode: a joiner's appearances, the same way) */
 	if (h3_appearance_net_lobby_message(machine_index, message, size))
 		return TRUE;
+	/* (Halo 3 mode, network.host_migration: the lobby's roster and a machine's offer) */
+	{
+		boolean h3_host_migration_lobby_message(long machine_index, void const *message, long size);
+
+		if (h3_host_migration_lobby_message(machine_index, message, size))
+			return TRUE;
+	}
 	if (!halo2_mode_active() || size < (long)sizeof(struct distributed_message_header) || size > (long)sizeof(narrow))
 		return FALSE;
 	narrow_size = network_distributed_share_narrow(machine_index != NONE, message, (int)size, narrow, (int)sizeof(narrow));

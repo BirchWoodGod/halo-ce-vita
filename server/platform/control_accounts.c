@@ -41,7 +41,7 @@ int control_password_acceptable(const char *password, const char **reason)
 
 	if (length < CONTROL_PASSWORD_MINIMUM)
 	{
-		*reason = "a password is at least 12 characters";
+		*reason = "a password is at least 8 characters";
 		return 0;
 	}
 	if (length > CONTROL_PASSWORD_MAXIMUM)
@@ -396,6 +396,120 @@ int control_require_2fa_parse(const char *line, int *value)
 		return 0;
 	}
 	*value = words[2][0] == '1';
+	return 1;
+}
+
+/* ---------- recovery codes */
+
+/* what the file keeps of a recovery code: a hash of its twelve hex digits,
+keyed with the account's id (so one account's line is no other's) */
+static void recovery_hash(const char *id, const char digits[2 * CONTROL_RECOVERY_BYTES],
+	uint8_t hash[CONTROL_RECOVERY_HASH_BYTES])
+{
+	crypto_blake2b_keyed(hash, CONTROL_RECOVERY_HASH_BYTES, (const uint8_t *)id, strlen(id), (const uint8_t *)digits,
+		2 * CONTROL_RECOVERY_BYTES);
+}
+
+void control_recovery_make(struct control_account *account,
+	const uint8_t random[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_BYTES],
+	char codes[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_TEXT + 1])
+{
+	int index;
+
+	for (index = 0; index < CONTROL_RECOVERY_CODES; index++)
+	{
+		char digits[2 * CONTROL_RECOVERY_BYTES + 1];
+
+		hex_text(random[index], CONTROL_RECOVERY_BYTES, digits);
+		recovery_hash(account->id, digits, account->recovery[index]);
+		snprintf(codes[index], CONTROL_RECOVERY_TEXT + 1, "%.4s-%.4s-%.4s", digits, digits + 4, digits + 8);
+		crypto_wipe(digits, sizeof(digits));
+	}
+	account->recovery_count = CONTROL_RECOVERY_CODES;
+}
+
+int control_recovery_take(struct control_account *account, const char *text)
+{
+	char digits[2 * CONTROL_RECOVERY_BYTES];
+	uint8_t hash[CONTROL_RECOVERY_HASH_BYTES];
+	size_t count = 0;
+	int found = -1;
+	int index;
+
+	for (; *text; text++)
+	{
+		char c = *text;
+
+		if (c == '-' || c == ' ')
+			continue;
+		if (c >= 'A' && c <= 'F')
+			c = (char)(c - 'A' + 'a');
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) || count >= sizeof(digits))
+			return 0;
+		digits[count++] = c;
+	}
+	if (count != sizeof(digits))
+		return 0;
+	recovery_hash(account->id, digits, hash);
+	crypto_wipe(digits, sizeof(digits));
+	/* (every one compared, each in constant time) */
+	for (index = 0; index < account->recovery_count; index++)
+	{
+		if (!crypto_verify16(hash, account->recovery[index]) && found < 0)
+			found = index;
+	}
+	crypto_wipe(hash, sizeof(hash));
+	if (found < 0)
+		return 0;
+	account->recovery_count--;
+	memmove(account->recovery[found], account->recovery[found + 1],
+		(size_t)(account->recovery_count - found) * CONTROL_RECOVERY_HASH_BYTES);
+	crypto_wipe(account->recovery[account->recovery_count], CONTROL_RECOVERY_HASH_BYTES);
+	return 1;
+}
+
+int control_recovery_line(const struct control_account *account, char *out, size_t size)
+{
+	int length;
+	int index;
+
+	if (account->recovery_count <= 0)
+		return 0;
+	length = snprintf(out, size, "v1 recovery %s", account->id);
+	for (index = 0; index < account->recovery_count && length > 0 && (size_t)length < size; index++)
+	{
+		char hash[2 * CONTROL_RECOVERY_HASH_BYTES + 1];
+		int more;
+
+		hex_text(account->recovery[index], CONTROL_RECOVERY_HASH_BYTES, hash);
+		more = snprintf(out + length, size - (size_t)length, " %s", hash);
+		if (more < 0)
+			return -1;
+		length += more;
+	}
+	return length < 0 || (size_t)length >= size ? -1 : length;
+}
+
+int control_recovery_parse(const char *line, char *id, uint8_t hashes[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_HASH_BYTES],
+	int *count)
+{
+	static char words[3 + CONTROL_RECOVERY_CODES][WORD_SIZE];
+	uint8_t id_bytes[CONTROL_ID_LENGTH / 2];
+	int found = split_words(line, words, 3 + CONTROL_RECOVERY_CODES);
+	int index;
+
+	if (found < 4 || strcmp(words[0], "v1") || strcmp(words[1], "recovery") ||
+		!hex_parse(words[2], id_bytes, sizeof(id_bytes)))
+	{
+		return 0;
+	}
+	for (index = 3; index < found; index++)
+	{
+		if (!hex_parse(words[index], hashes[index - 3], CONTROL_RECOVERY_HASH_BYTES))
+			return 0;
+	}
+	snprintf(id, CONTROL_ID_LENGTH + 1, "%s", words[2]);
+	*count = found - 3;
 	return 1;
 }
 

@@ -5,7 +5,7 @@ The on-screen touch controls between the overlay and the game. The overlay
 (app/.../TouchControls.java) is an Android view over SDL's surface: it
 hands its stick, buttons and view swipes over JNI on the UI thread, and the
 game reads them through host imports when it reads port 0's controller
-(port/linux/src/touch_input.c). The game hands back what the overlay needs
+(port/common/input/host/touch_input.c). The game hands back what the overlay needs
 to know: whether a menu or a cinematic is up and the input.touch_controls
 setting (host_touch_scene), and how hard port 0 rumbles. It asks the
 activity for the system's gesture insets (host_gesture_insets), and opens
@@ -16,7 +16,7 @@ overlay's Options or its layout editor is open, the game is told so
 
 The phone's gyroscope, with the touch controls' "Gyroscope aim", is read
 with the swipe: each sample goes through gyro aiming's filter (the bias
-learnt while still, smoothing, a deadzone: port/linux/src/gyro_aim.c, Lord
+learnt while still, smoothing, a deadzone: port/common/input/host/gyro_aim.c, Lord
 BirchWood's from his Vita port) and is added up as a turn of its own, to
 which the game applies input.gyro_sensitivity_* and input.gyro_invert_*
 (touch_input.c), as it does to a controller's.
@@ -274,7 +274,7 @@ int host_touch_overlay_open(void)
 }
 
 /* the guest's, at every read of port 0: _touch_scene_* bits
-(port/linux/src/touch_input.c) */
+(port/common/input/host/touch_input.c) */
 void host_touch_scene(int scene)
 {
 	touch_scene = scene;

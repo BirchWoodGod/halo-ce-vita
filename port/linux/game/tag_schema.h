@@ -286,7 +286,7 @@ enum tag_schema_layout_flags
 	_tag_schema_layout_file_data_elsewhere_bit,
 	/* a structure bsp's lightmaps' vertices are uncompressed, in each
 	material's uncompressed data, and it has no vertex buffers yet (Halo
-	PC's: port/linux/game/ce_bsp.c compresses them once it is checked) */
+	PC's: port/common/content/game/ce_bsp.c compresses them once it is checked) */
 	_tag_schema_layout_uncompressed_bsp_vertices_bit,
 	/* a root, block or data overlapping another's (which the Xbox's tools
 	never made, but Halo PC retail's did: HaloMD's maps' fonts, strings
@@ -295,7 +295,7 @@ enum tag_schema_layout_flags
 	_tag_schema_layout_overlaps_walked_bit,
 	/* shaders' types are Halo PC's: its extended chicago shader's is 7, and
 	those the Xbox numbers from 7 on one higher (water 8 to plasma 11);
-	port/linux/game/ce_models.c makes them the Xbox's once they are checked.
+	port/common/content/game/ce_models.c makes them the Xbox's once they are checked.
 	An enum of TAG_SCHEMA_PC_ENUM takes its Halo PC count */
 	_tag_schema_layout_pc_shader_types_bit,
 	/* OpenSauce's memory upgrades (tag_schema_opensauce.c): a scenario's
@@ -312,7 +312,7 @@ struct tag_schema_layout
 	/* pairs of groups, ending with 0: a tag of the second is taken where
 	one of the first is asked for (a reference, a tag index, a check's
 	tag_validate_tag_get), as the layout's loader makes it one (Halo PC's
-	gbxmodels, models once port/linux/game/ce_models.c converts them) */
+	gbxmodels, models once port/common/content/game/ce_models.c converts them) */
 	unsigned long const (*group_aliases)[2];
 	/* the tag cache the tags (and their structure bsps) are in */
 	unsigned long tag_cache_size;
@@ -359,7 +359,7 @@ extern struct tag_schema_definition const tag_schema_gbxmodel_schema;
 /* (its tools' overlapping blocks walked as their own where safe:
 _tag_schema_layout_overlaps_walked_bit) */
 extern struct tag_schema_layout const tag_schema_pc_layout;
-/* OpenSauce's (a map with an OpenSauce header: port/linux/game/opensauce_map.c),
+/* OpenSauce's (a map with an OpenSauce header: port/common/modes/opensauce/game/opensauce_map.c),
 tag_schema_opensauce.c: Halo PC's with OpenSauce's groups first and its
 memory upgrades */
 extern struct tag_schema_layout const tag_schema_opensauce_layout;
@@ -400,7 +400,7 @@ boolean tag_validate_tags_in(
 /* the same for tags of another layout than the Xbox's (tag_validate_tags
 is this with tag_schema_xbox_layout). tag_data_size is all of the tags'
 bytes: a Custom Edition map's own, then its resource maps' tags copied in
-after them (port/linux/game/ce_resources.c) */
+after them (port/common/content/game/ce_resources.c) */
 boolean tag_validate_tags_layout(
 	struct tag_schema_layout const *layout,
 	void *tag_header,
@@ -408,7 +408,7 @@ boolean tag_validate_tags_layout(
 	long file_length,
 	char const *map_name);
 
-/* (port/linux/game/forge_ai_tags.c, desktop builds) another map's tags, of
+/* (port/common/modes/forge/game/forge_ai_tags.c, desktop builds) another map's tags, of
 the Xbox's layout, at tag_header (copied off the tag cache, their pointers
 moved there), checked as tag_validate_tags checks a map's, with the loaded
 map's check state (for its structure bsps) kept as it was */

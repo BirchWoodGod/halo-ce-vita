@@ -1,7 +1,7 @@
 /*
 COMBAT_LOG_TEST.C
 
-Tests of the dedicated server's combat log (port/linux/host/combat_log.c)
+Tests of the dedicated server's combat log (port/common/server/host/combat_log.c)
 and its file (server/platform/combat_log_file.c): the kill and minute
 lines and what they say, a game played fairly flagging nothing, each
 suspicion rule firing on the play it is for (and its line limited), a bot

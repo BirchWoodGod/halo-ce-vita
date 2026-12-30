@@ -87,6 +87,17 @@ enum
 	H3FXT_EMITTER_TINT = 0x260,
 	H3FXT_EMITTER_ALPHA = 0x280,
 	H3FXT_EMITTER_BLACK_POINT = 0x2A0,
+	/* (Halo 3: ODST's emitter - Assembly's ODSTMCC plugin, checked against the maps: a reference (its custom emitter
+	points) after its first eight bytes, so every field past them lies 0x10 higher - h3fxt_emitter_at -, and its
+	relative direction's two ends are vectors where Halo 3's are a radius and two angles each; each emitter 0x2EC bytes
+	in an MCC map, 0x300 in a 360 one - h3fxt_emitter_size) */
+	H3FXT_EMITTER_ODST_SHIFT = 0x10,
+	H3FXT_EMITTER_SIZE_ODST = 0x2EC,
+	H3FXT_EMITTER_SIZE_ODST_360 = 0x300,
+	H3FXT_EMITTER_DIRECTION_ENDS = 0x70,    /* (0xC each: Halo 3's a radius and yaw, pitch; ODST's a vector) */
+	H3FXT_EMITTER_MOVEMENT_FLAGS = 0x178,
+	H3FXT_EMITTER_ACCELERATION_ENDS = 0x1A8, /* (two vectors, world units a second squared) */
+	H3FXT_MOVEMENT_SIZE = 0x18,
 	/* prt3 */
 	H3FXT_PRT3_APPEARANCE = 0x10,
 	H3FXT_PRT3_BILLBOARD = 0x14,
@@ -245,12 +256,22 @@ long h3fxt_sprites(struct h3_cache *cache, long bitm, long sequence, unsigned lo
 
 /* ---------- emitters, particles */
 
+/* whether the effects tags of the map being read are Halo 3: ODST's (h3_level_odst; HALO_H3_FX_ODST=0: read as Halo
+3's, as before - its emitters' fields then read 0x10 early and its effect scenery not found) */
+boolean h3fxt_odst(void);
+
+/* an emitter's layout in the map being read (the level being made, or made last): the bytes of one, and where a
+field of Halo 3's emitter (H3FXT_EMITTER_*) lies in it - Halo 3's own, or Halo 3: ODST's */
+unsigned long h3fxt_emitter_size(struct h3_cache *cache);
+unsigned long h3fxt_emitter_at(unsigned long field);
+
 /* an emitter (its address in its system's emitters): every property and field the users read */
 struct h3fxt_emitter
 {
 	unsigned char shape;
 	float offset_from[3], offset_to[3];
 	float direction_angles[2];
+	float acceleration_from[3], acceleration_to[3];   /* (its particles' self acceleration's two ends) */
 	long physics;               /* (its particle physics template, NONE) */
 	struct h3fxt_function offset, radius, angle, start, maximum, rate, life, acceleration, velocity, rotation, spin, size, scale, tint, alpha,
 		black_point;

@@ -507,7 +507,7 @@ static struct projectile_definition *actor_get_grenade_definition(
 
 	/* port: none for a type past the globals' list (an OpenSauce map's actor
 	variant may name its third or fourth grenade where the map's globals list
-	two: port/linux/game/tag_schema_objects.c); the actor throws none */
+	two: port/common/content/game/tag_schema_objects.c); the actor throws none */
 	if (grenade_type_index < 0 || grenade_type_index >= grenades->count)
 		return NULL;
 	grenade = TAG_BLOCK_GET_ELEMENT(grenades, grenade_type_index, struct game_globals_grenade);

@@ -24,7 +24,6 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #include "port_folders.h"
 #include "save_folder.h"
 #include "steam_workshop.h"
-#include "ark_files.h"
 #include "halo2_files.h"
 #include "mcc_local_package.h"
 #include "../game/content_map_header.h"
@@ -338,6 +337,11 @@ const char *platform_folder(enum port_folder folder)
 	if (!paths[folder][0])
 	{
 		snprintf(paths[folder], sizeof(paths[folder]), "%s", path);
+#ifdef HALO_SERVER
+		/* (a server plays the data folder's admin/gametypes, never the
+		save folder's: naming that one sends a host to the wrong place) */
+		if (folder != _port_folder_gametypes)
+#endif
 		platform_log("%s folder: %s", port_folder_name(folder), path);
 	}
 	return paths[folder];
@@ -639,43 +643,6 @@ static int translate_workshop(const char *cursor, char *resolved, unsigned long 
 	return 1;
 }
 
-#ifdef HALO_ARK
-/* maps_ark\... where the data root has no such folder with the mode's maps: their folder in MCC's install in
-the player's Steam library (ark_files.h), read in place. The rest of the path after the folder in rest */
-static void translate_ark(const char *cursor, char *resolved, unsigned long size, const char **rest)
-{
-	static const char folder[] = ARK_FILES_FOLDER;
-	char found[1024];
-	unsigned long length = sizeof(folder) - 1;
-
-	while (*cursor == '\\' || *cursor == '/')
-		cursor++;
-	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
-		return;
-	if (ark_files_local() || !ark_files_folder(found, sizeof(found)) || strlen(found) >= size)
-		return;
-	snprintf(resolved, size, "%s", found);
-	*rest = cursor + length;
-}
-
-/* maps_halo3\... the same way, for the mode's Halo 3: MCC's halo3/maps in place where the data root has no
-maps_halo3 with Halo 3's maps (ark_files.h) */
-static void translate_ark_halo3(const char *cursor, char *resolved, unsigned long size, const char **rest)
-{
-	static const char folder[] = ARK_FILES_HALO3_FOLDER;
-	char found[1024];
-	unsigned long length = sizeof(folder) - 1;
-
-	while (*cursor == '\\' || *cursor == '/')
-		cursor++;
-	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
-		return;
-	if (ark_files_halo3_local() || !ark_files_halo3_folder(found, sizeof(found)) || strlen(found) >= size)
-		return;
-	snprintf(resolved, size, "%s", found);
-	*rest = cursor + length;
-}
-#endif
 #ifdef HALO_HALO2
 /* maps_halo2\... where the data root has no such folder with Halo 2's maps: the found one, a set's own
 (maps_halo2_mcc, maps_halo2_xbox) or MCC's own folder of them in the player's Steam library (halo2_files.h),
@@ -703,6 +670,65 @@ static void translate_halo2(const char *cursor, char *resolved, unsigned long si
 	if (*rest != cursor)
 		return;
 	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_in_place, halo3_files_folder);
+}
+
+/* maps_halo2_workshop\<item id>\... (or maps_halo3_workshop\...): an MCC Workshop item's own folder (a Halo 2 or
+Halo 3 item's maps and shared files), in the Steam library that has it, read in place (halo2/h2_map_storage.h,
+steam_workshop_item_folder). The rest of the path after the id in rest */
+static void translate_halo2_workshop(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	static const char halo2[] = "maps_halo2_workshop", halo3[] = "maps_halo3_workshop";
+	char id[STEAM_WORKSHOP_ID_SIZE], found[1024];
+	unsigned long length = (unsigned long)strlen(halo2), digits = 0;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if ((strncasecmp(cursor, halo2, length) && strncasecmp(cursor, halo3, length)) ||
+		(cursor[length] != '\\' && cursor[length] != '/'))
+	{
+		return;
+	}
+	cursor += length + 1;
+	while (cursor[digits] >= '0' && cursor[digits] <= '9' && digits + 1 < sizeof(id))
+	{
+		id[digits] = cursor[digits];
+		digits++;
+	}
+	id[digits] = 0;
+	if (!digits || (cursor[digits] && cursor[digits] != '\\' && cursor[digits] != '/') ||
+		!steam_workshop_item_folder(id, found, sizeof(found)) || strlen(found) >= size)
+	{
+		return;
+	}
+	cursor += digits;
+	/* (a level's map, <file>@<item id>.map right below the item: its .map
+	file wherever it is in the item, h2_workshop_maps.h; its name may be cut
+	short to fit a level's 31 letters) */
+	{
+		const char *name = cursor + 1;
+		unsigned long name_length = (unsigned long)strlen(cursor[0] ? name : ""), stem_length;
+		char stem[64], map[1024];
+
+		if (cursor[0] && !strchr(name, '\\') && !strchr(name, '/') && name_length > digits + 5 &&
+			!strcasecmp(name + name_length - 4, ".map") && name[name_length - 5 - digits] == '@' &&
+			!strncmp(name + name_length - 4 - digits, id, digits))
+		{
+			stem_length = name_length - 5 - digits;
+			if (!stem_length || stem_length >= sizeof(stem))
+				return;
+			memcpy(stem, name, stem_length);
+			stem[stem_length] = 0;
+			/* (more than one, or none: no such file, the read fails) */
+			if (steam_workshop_item_map(id, stem, name_length - 4 >= 31, map, sizeof(map)) != 1 || strlen(map) >= size)
+				snprintf(map, sizeof(map), "%s/%s", found, name);
+			snprintf(resolved, size, "%s", map);
+			*rest = name + name_length;
+			return;
+		}
+	}
+	snprintf(resolved, size, "%s", found);
+	trim_separators(resolved);
+	*rest = cursor;
 }
 
 /* mcc\... (the Halo content folder Halo 2 and Halo 3 modes' kit looks in for
@@ -739,7 +765,7 @@ static const struct
 	const char *game;
 } platform_game_assets[] =
 {
-	/* the Shadowrun prototype (port/linux/game/shadowrun_mode.c): one
+	/* the Shadowrun prototype (port/common/modes/shadowrun/game/shadowrun_mode.c): one
 	folder per build of it, all read as its pack's: its 2004 build
 	(02.03.22.0274, the multiplayer arenas), its 2005 build (01.12.07.0132,
 	The Artifact) and Halo Classic Hub's RNA Yard R6 of the 2005 build (its
@@ -977,6 +1003,58 @@ int platform_game_assets_present(const char *pack, char *game, unsigned long gam
 	return 1;
 }
 
+/* whether Stubbs the Zombie's maps folder (assets_stubbs/maps, else
+maps_stubbs) holds its PC release's maps rather than the Xbox's. Both are
+cache version 5, but the PC's are stored whole (the header's length is the
+file's own; the Xbox's are compressed) and have no build string (the
+Xbox's is "400"). The game reads only the Xbox's (stubbs_mode.c): the
+PC's ui.map failed to decompress, and the game sat on a black screen with
+nothing said (#4084) */
+#define STUBBS_PACK "stubbs" /* (stubbs_mode.h's STUBBS_MODE_PACK_ID) */
+int platform_stubbs_pc_maps(void)
+{
+	char folder[1200], on_disk[256], path[1500];
+	unsigned char header[CONTENT_MAP_BUILD_OFFSET + 1];
+	unsigned long version, length;
+	long size = -1;
+	FILE *file;
+
+	if (!game_assets_maps_folder(STUBBS_PACK, (unsigned long)strlen(STUBBS_PACK), "ui.map", folder, sizeof(folder),
+			NULL, NULL) ||
+		!posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		if (!posix_find_entry_case_insensitive(platform_data_root(), "maps_" STUBBS_PACK, on_disk, sizeof(on_disk)))
+			return 0;
+		snprintf(folder, sizeof(folder), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+			return 0;
+	}
+	snprintf(path, sizeof(path), "%s/%s", folder, on_disk);
+	file = fopen(path, "rb");
+	if (!file)
+		return 0;
+	if (fread(header, 1, sizeof(header), file) != sizeof(header) || fseek(file, 0, SEEK_END) != 0 ||
+		(size = ftell(file)) <= 0)
+	{
+		fclose(file);
+		return 0;
+	}
+	fclose(file);
+	version = (unsigned long)header[CONTENT_MAP_VERSION_OFFSET] |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 1] << 8) |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 2] << 16) |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 3] << 24);
+	length = (unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET] |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 1] << 8) |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 2] << 16) |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 3] << 24);
+	if (version != CONTENT_MAP_VERSION_XBOX || length != (unsigned long)size || header[CONTENT_MAP_BUILD_OFFSET])
+		return 0;
+	platform_log("Stubbs: %s holds Stubbs the Zombie's PC maps (ui.map stored whole, %lu bytes, no build); "
+		"Stubbs plays from its Xbox maps", folder, length);
+	return 1;
+}
+
 /* the rest of the path of a file read by a name of its own (below), the
 calling thread's: in the block the port keeps for each thread on a console
 whose executables have no thread-local storage (the Wii U's) */
@@ -1031,6 +1109,15 @@ path is not (console.c's history) */
 FILE *platform_host_fopen(const char *path, const char *mode)
 {
 	return fopen(path, mode);
+}
+
+int platform_file_exists(const char *xbox_path)
+{
+	struct posix_file_information information;
+	char path[1024];
+
+	platform_translate_path(xbox_path, path, sizeof(path));
+	return posix_stat(path, &information) == 0 && !(information.flags & _posix_file_is_directory);
 }
 
 /* each part of an Xbox path after a folder (resolved, size bytes) added to
@@ -1764,15 +1851,10 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		/* port: an MCC Workshop item's maps, in place (steam_workshop.c) */
 		if (drive == 'd')
 			translate_workshop(cursor, resolved, sizeof(resolved), &cursor);
-#ifdef HALO_ARK
-		/* port: Project Ark's files in MCC's install, in place (ark_files.c) */
-		if (drive == 'd')
-			translate_ark(cursor, resolved, sizeof(resolved), &cursor);
-		/* (and the mode's Halo 3 maps) */
-		if (drive == 'd')
-			translate_ark_halo3(cursor, resolved, sizeof(resolved), &cursor);
-#endif
 #ifdef HALO_HALO2
+		/* port: an MCC Workshop item's Halo 2 and Halo 3 maps, in place */
+		if (drive == 'd')
+			translate_halo2_workshop(cursor, resolved, sizeof(resolved), &cursor);
 		/* port: Halo 2 mode's files in MCC's install, in place (halo2_files.c) */
 		if (drive == 'd')
 			translate_halo2(cursor, resolved, sizeof(resolved), &cursor);
@@ -3290,12 +3372,11 @@ int halo_file_write_whole(const char *xbox_path, const void *data, unsigned long
 }
 #endif
 
-BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_attributes)
+int platform_make_folder(const char *xbox_path)
 {
 	char path[1024];
 
-	(void)security_attributes;
-	platform_translate_path(path_name, path, sizeof(path));
+	platform_translate_path(xbox_path, path, sizeof(path));
 	if (posix_make_directory(path) != 0)
 	{
 		int error = errno;
@@ -3306,13 +3387,23 @@ BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_at
 		(game_assets.h; a lookup never makes it) */
 		if (error == ENOENT && assets_make_game_folder(platform_data_root(), path))
 		{
-			platform_log("map folders: made the game's folder for %s", path_name);
+			platform_log("map folders: made the game's folder for %s", xbox_path);
 			if (posix_make_directory(path) == 0)
-				return TRUE;
+				return 0;
 			error = errno;
 		}
 #endif
 		errno = error;
+		return -1;
+	}
+	return 0;
+}
+
+BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_attributes)
+{
+	(void)security_attributes;
+	if (platform_make_folder(path_name) != 0)
+	{
 		platform_set_last_error_from_errno(errno);
 		return FALSE;
 	}
@@ -3379,13 +3470,16 @@ struct platform_find
 	BOOL data_root;
 };
 
-static void find_destroy(struct platform_handle *handle)
+static void find_free(struct platform_find *find)
 {
-	struct platform_find *find = handle->data;
-
 	if (find->directory)
 		posix_directory_close(find->directory);
 	free(find);
+}
+
+static void find_destroy(struct platform_handle *handle)
+{
+	find_free(handle->data);
 }
 
 /* Win32 wildcard match: '*' any run, '?' one character, case-insensitive;
@@ -3568,17 +3662,19 @@ static void find_places(struct platform_find *find, const char *xbox_directory)
 }
 #endif
 
-HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
+/* a find of an Xbox path's folder, its last part the pattern (FindFirstFileA's
+and platform_find_open's): NULL, with the last error set, if the folder
+can't be read */
+static struct platform_find *find_open(const char *file_name)
 {
 	struct platform_find *find = calloc(1, sizeof(*find));
-	struct platform_handle *handle;
 	char xbox_directory[MAX_PATH];
 	const char *separator = strrchr(file_name, '\\');
 
 	if (!find)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-		return INVALID_HANDLE_VALUE;
+		return NULL;
 	}
 	if (!separator)
 		separator = strrchr(file_name, '/');
@@ -3606,13 +3702,43 @@ HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
 	{
 		platform_set_last_error_from_errno(errno);
 		free(find);
-		return INVALID_HANDLE_VALUE;
+		return NULL;
 	}
+	return find;
+}
+
+void *platform_find_open(const char *xbox_pattern)
+{
+	return find_open(xbox_pattern);
+}
+
+int platform_find_next(void *find, char *name, unsigned long size)
+{
+	WIN32_FIND_DATAA data;
+
+	if (!find || !find_next_entry(find, &data))
+		return 0;
+	snprintf(name, size, "%s", data.cFileName);
+	return 1;
+}
+
+void platform_find_close(void *find)
+{
+	if (find)
+		find_free(find);
+}
+
+HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
+{
+	struct platform_find *find = find_open(file_name);
+	struct platform_handle *handle;
+
+	if (!find)
+		return INVALID_HANDLE_VALUE;
 	handle = platform_handle_new(_platform_handle_find, find, find_destroy);
 	if (!handle)
 	{
-		posix_directory_close(find->directory);
-		free(find);
+		find_free(find);
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return INVALID_HANDLE_VALUE;
 	}

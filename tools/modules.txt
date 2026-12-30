@@ -19,15 +19,7 @@ port/android/guest/runtime/guest_syscall.c                          platform/and
 port/android/guest/runtime/guest_thread.c                           platform/android  android-guest   runtime-internal
 
 # port/android/host
-port/android/host/host_debug.c                                      platform/android  android-host
 port/android/host/host_gl.c                                         platform/android  android-host
-port/android/host/host_loader.c                                     platform/android  android-host
-port/android/host/host_main.c                                       platform/android  android-host
-port/android/host/host_mcc_memory.c                                 platform/android  android-host
-port/android/host/host_memory.c                                     platform/android  android-host
-port/android/host/host_sdl.c                                        platform/android  android-host
-port/android/host/host_syscall.c                                    platform/android  android-host
-port/android/host/host_thread.c                                     platform/android  android-host
 port/android/host/host_touch.c                                      platform/android  android-host
 port/android/host/host_vk.c                                         platform/android  android-host    vulkan
 port/android/host/host_vk_data.c                                    platform/android  android-host    vulkan
@@ -47,6 +39,266 @@ port/android/native64/android64_vulkan.c                            platform/and
 # port/android/vulkan
 port/android/vulkan/glslang/empty.cpp                               platform/android  android-glslang
 
+# port/common/content/game
+port/common/content/game/ce_bsp.c                                   content           port-game
+port/common/content/game/ce_functions.c                             content           port-game
+port/common/content/game/ce_gearbox_maps.c                          content           port-game
+port/common/content/game/ce_hud.c                                   content           port-game
+port/common/content/game/ce_map_checks.c                            content           port-game
+port/common/content/game/ce_models.c                                content           port-game
+port/common/content/game/ce_repairs.c                               content           port-game
+port/common/content/game/ce_resources.c                             content           port-game
+port/common/content/game/content_audio.c                            content           port-game
+port/common/content/game/content_bitmap_format.c                    content           port-game
+port/common/content/game/content_sha256.c                           content           port-game
+port/common/content/game/content_vorbis.c                           content           port-game
+port/common/content/game/gametype_files.c                           content           port-game
+port/common/content/game/loading_picture.c                          content           port-game
+port/common/content/game/map_families.c                             content           port-game
+port/common/content/game/map_kind.c                                 content           port-game
+port/common/content/game/map_packs.c                                content           port-game
+port/common/content/game/mod_hud_pictures.c                         content           port-game
+port/common/content/game/mod_sounds.c                               content           port-game
+port/common/content/game/mods.c                                     content           port-game
+port/common/content/game/pal_tags.c                                 content           port-game
+port/common/content/game/tag_schema_collision.c                     content           port-game       validator
+port/common/content/game/tag_schema_effects.c                       content           port-game       validator
+port/common/content/game/tag_schema_groups.c                        content           port-game       validator
+port/common/content/game/tag_schema_models.c                        content           port-game       validator
+port/common/content/game/tag_schema_objects.c                       content           port-game       validator
+port/common/content/game/tag_schema_pc.c                            content           port-game       validator
+port/common/content/game/tag_schema_render.c                        content           port-game       validator
+port/common/content/game/tag_schema_scenario.c                      content           port-game       validator
+port/common/content/game/tag_validate.c                             content           port-game       validator-main
+port/common/content/game/tag_validate_report.c                      content           port-game
+
+# port/common/content/host
+port/common/content/host/cabinet.c                                  content           platform
+port/common/content/host/ce_installer.c                             content           platform
+port/common/content/host/ce_map_checksum.c                          content           platform
+port/common/content/host/gametype_folder.c                          content           platform
+port/common/content/host/map_art.c                                  content           platform
+port/common/content/host/map_compressed.c                           content           platform
+port/common/content/host/map_compressed_files.c                     content           platform
+port/common/content/host/map_facts.c                                content           platform
+port/common/content/host/map_file_hash.c                            content           platform
+port/common/content/host/map_index.c                                content           platform
+port/common/content/host/map_pack_folders.c                         content           platform
+port/common/content/host/map_quick_check.c                          content           platform
+port/common/content/host/map_report.c                               content           platform
+port/common/content/host/pc_disc.c                                  content           platform
+port/common/content/host/port_assets.c                              content           platform
+port/common/content/host/port_mods.c                                content           platform
+port/common/content/host/xiso.c                                     content           platform
+
+# port/common/input/game
+port/common/input/game/touch_game.c                                 input             port-game
+
+# port/common/input/host
+port/common/input/host/controller_layout.c                          input             platform
+port/common/input/host/gyro_aim.c                                   input             platform
+port/common/input/host/touch_input.c                                input             platform
+port/common/input/host/touch_menu.c                                 input             platform
+port/common/input/host/xinput_sdl.c                                 input             platform        not-server
+
+# port/common/mcc/game
+port/common/mcc/game/mcc_audio.c                                    mcc               port-game
+port/common/mcc/game/mcc_bitmaps.c                                  mcc               port-game
+port/common/mcc/game/mcc_cache.c                                    mcc               port-game
+port/common/mcc/game/mcc_cache_format.c                             mcc               port-game
+port/common/mcc/game/mcc_camera.c                                   mcc               port-game
+port/common/mcc/game/mcc_campaign.c                                 mcc               port-game
+port/common/mcc/game/mcc_checkpoint.c                               mcc               port-game
+port/common/mcc/game/mcc_damage.c                                   mcc               port-game
+port/common/mcc/game/mcc_environment_shader.c                       mcc               port-game
+port/common/mcc/game/mcc_errors.c                                   mcc               port-game
+port/common/mcc/game/mcc_game_speed.c                               mcc               port-game
+port/common/mcc/game/mcc_geometry.c                                 mcc               port-game
+port/common/mcc/game/mcc_grenades.c                                 mcc               port-game
+port/common/mcc/game/mcc_hud.c                                      mcc               port-game
+port/common/mcc/game/mcc_hud_draw.c                                 mcc               port-game
+port/common/mcc/game/mcc_identity.c                                 mcc               port-game
+port/common/mcc/game/mcc_loading.c                                  mcc               port-game
+port/common/mcc/game/mcc_main.c                                     mcc               port-game
+port/common/mcc/game/mcc_maps.c                                     mcc               port-game
+port/common/mcc/game/mcc_menu_preview.c                             mcc               port-game
+port/common/mcc/game/mcc_movement.c                                 mcc               port-game
+port/common/mcc/game/mcc_network.c                                  mcc               port-game
+port/common/mcc/game/mcc_object_names.c                             mcc               port-game
+port/common/mcc/game/mcc_object_names_network.c                     mcc               port-game
+port/common/mcc/game/mcc_objects.c                                  mcc               port-game
+port/common/mcc/game/mcc_package.c                                  mcc               port-game
+port/common/mcc/game/mcc_particles.c                                mcc               port-game
+port/common/mcc/game/mcc_pause.c                                    mcc               port-game
+port/common/mcc/game/mcc_pause_runtime.c                            mcc               port-game
+port/common/mcc/game/mcc_player.c                                   mcc               port-game
+port/common/mcc/game/mcc_precache.c                                 mcc               port-game
+port/common/mcc/game/mcc_progress.c                                 mcc               port-game
+port/common/mcc/game/mcc_projectiles.c                              mcc               port-game
+port/common/mcc/game/mcc_recording_control.c                        mcc               port-game
+port/common/mcc/game/mcc_recordings.c                               mcc               port-game
+port/common/mcc/game/mcc_resources.c                                mcc               port-game
+port/common/mcc/game/mcc_script_effects.c                           mcc               port-game
+port/common/mcc/game/mcc_script_parameters.c                        mcc               port-game
+port/common/mcc/game/mcc_scripts.c                                  mcc               port-game
+port/common/mcc/game/mcc_seats.c                                    mcc               port-game
+port/common/mcc/game/mcc_share_rules.c                              mcc               port-game
+port/common/mcc/game/mcc_skulls.c                                   mcc               port-game
+port/common/mcc/game/mcc_sprites.c                                  mcc               port-game
+port/common/mcc/game/mcc_syntax.c                                   mcc               port-game
+port/common/mcc/game/mcc_tag_validate.c                             mcc               port-game
+port/common/mcc/game/mcc_tags.c                                     mcc               port-game
+port/common/mcc/game/mcc_terminal.c                                 mcc               port-game
+port/common/mcc/game/mcc_texture_cache.c                            mcc               port-game
+port/common/mcc/game/mcc_ui.c                                       mcc               port-game
+port/common/mcc/game/mcc_ui_teams.c                                 mcc               port-game
+
+# port/common/mcc/host
+port/common/mcc/host/mcc_environment_shader_gl.c                    mcc               platform
+port/common/mcc/host/mcc_local_package.c                            mcc               platform
+port/common/mcc/host/mcc_manifest.c                                 mcc               platform
+port/common/mcc/host/mcc_memory.c                                   mcc               platform
+port/common/mcc/host/mcc_menu_metadata.c                            mcc               platform
+port/common/mcc/host/mcc_preview_image.c                            mcc               platform
+port/common/mcc/host/mcc_texture_bridge.c                           mcc               platform
+
+# port/common/modes/forge/game
+port/common/modes/forge/game/forge.c                                modes/forge       port-game
+port/common/modes/forge/game/forge_ai_tags.c                        modes/forge       port-game
+port/common/modes/forge/game/forge_files.c                          modes/forge       port-game
+port/common/modes/forge/game/forge_menu.c                           modes/forge       port-game
+
+# port/common/modes/forge/host
+port/common/modes/forge/host/forge_store.c                          modes/forge       platform
+
+# port/common/modes/mpbots/game
+port/common/modes/mpbots/game/mpbots.c                              modes/mpbots      port-game       pthreads
+port/common/modes/mpbots/game/mpbots_lobby.c                        modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_roles.c                        modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_routes.c                       modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_squads.c                       modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_vantage.c                      modes/mpbots      port-game
+
+# port/common/modes/opensauce/game
+port/common/modes/opensauce/game/lua_opensauce.c                    modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_additive.c               modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_bsp_sets.c               modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_initc.c                  modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_map.c                    modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_maps.c                   modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_mod_sets.c               modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_postprocess.c            modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_scripts.c                modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_session.c                modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_shader_extensions.c      modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_survey.c                 modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_transforms.c             modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_units.c                  modes/opensauce   port-game
+port/common/modes/opensauce/game/tag_schema_opensauce.c             modes/opensauce   port-game       validator
+
+# port/common/modes/ragdolls/game
+port/common/modes/ragdolls/game/physics_jolt.cpp                    modes/ragdolls    jolt
+port/common/modes/ragdolls/game/ragdolls.c                          modes/ragdolls    port-game
+
+# port/common/modes/shadowrun/game
+port/common/modes/shadowrun/game/shadowrun_abilities.c              modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_buy_menu.c               modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_console_link.c           modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_content.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_enemies.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_functions.c              modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_grapple.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_layouts.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_mode.c                   modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_network.c                modes/shadowrun   port-game
+port/common/modes/shadowrun/game/shadowrun_test_carry.c             modes/shadowrun   port-game
+port/common/modes/shadowrun/game/tag_schema_shadowrun.c             modes/shadowrun   port-game       validator
+
+# port/common/modes/stubbs/game
+port/common/modes/stubbs/game/stubbs_campaign.c                     modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_engine.c                       modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_functions.c                    modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_horde.c                        modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_image_effects.c                modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_looks.c                        modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_mode.c                         modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_multiplayer.c                  modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_player.c                       modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_possession.c                   modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_regions.c                      modes/stubbs      port-game
+port/common/modes/stubbs/game/stubbs_vegetation.c                   modes/stubbs      port-game
+
+# port/common/server/host
+port/common/server/host/backtrace.c                                 server            server-host
+port/common/server/host/ce_messages.c                               server            server-host
+port/common/server/host/ce_transport.c                              server            server-host
+port/common/server/host/combat_log.c                                server            director
+port/common/server/host/command_line.c                              server            director
+port/common/server/host/dedicated.c                                 server            director
+port/common/server/host/gamespy_listing.c                           server            server-host
+port/common/server/host/probe.c                                     server            director
+port/common/server/host/sdl_headless.c                              server            server-host
+port/common/server/host/server_admin.c                              server            director
+port/common/server/host/server_ce.c                                 server            director
+port/common/server/host/server_combat.c                             server            director
+port/common/server/host/server_commands.c                           server            director
+port/common/server/host/server_conduct.c                            server            director
+port/common/server/host/server_config.c                             server            director
+port/common/server/host/server_delta_only.c                         server            director
+port/common/server/host/server_gamespy.c                            server            director
+port/common/server/host/server_gametype_variant.c                   server            director
+port/common/server/host/server_identity.c                           server            director
+port/common/server/host/server_input.c                              server            server-host
+port/common/server/host/server_matchmaking.c                        server            director
+port/common/server/host/server_moderation.c                         server            director
+port/common/server/host/server_platform.c                           server            server-host
+port/common/server/host/server_reports.c                            server            director
+port/common/server/host/server_shared_bans.c                        server            director
+port/common/server/host/server_windows.c                            server            server-host
+
+# port/common/ui/game
+port/common/ui/game/console_shell.c                                 ui                port-game
+port/common/ui/game/controls_screen.c                               ui                port-game
+port/common/ui/game/duct_tape_logo.c                                ui                port-game
+port/common/ui/game/follow_camera.c                                 ui                port-game
+port/common/ui/game/guide.c                                         ui                port-game
+port/common/ui/game/guide_logs.c                                    ui                port-game
+port/common/ui/game/guide_switch.c                                  ui                port-game
+port/common/ui/game/halt_screen.c                                   ui                port-game
+port/common/ui/game/hud_buttons.c                                   ui                port-game
+port/common/ui/game/lobby_screen.c                                  ui                port-game
+port/common/ui/game/medal_hud.c                                     ui                port-game
+port/common/ui/game/menu_controls.c                                 ui                port-game
+port/common/ui/game/menu_delta_profile.c                            ui                port-game
+port/common/ui/game/menu_direct_ip.c                                ui                port-game
+port/common/ui/game/menu_find_game.c                                ui                port-game
+port/common/ui/game/menu_game_setup.c                               ui                port-game
+port/common/ui/game/menu_main.c                                     ui                port-game
+port/common/ui/game/menu_map_select.c                               ui                port-game
+port/common/ui/game/menu_pictures.c                                 ui                port-game
+port/common/ui/game/menu_profile_edit.c                             ui                port-game
+port/common/ui/game/menu_profiles.c                                 ui                port-game
+port/common/ui/game/menu_quit.c                                     ui                port-game
+port/common/ui/game/menu_screens.c                                  ui                port-game
+port/common/ui/game/menu_settings.c                                 ui                port-game
+port/common/ui/game/menu_style.c                                    ui                port-game
+port/common/ui/game/powerup_timers.c                                ui                port-game
+port/common/ui/game/ui_map_list.c                                   ui                port-game
+
+# port/common/ui/host
+port/common/ui/host/guide_layout.c                                  ui                platform
+port/common/ui/host/launcher.c                                      ui                platform        not-server
+port/common/ui/host/lobby_layout.c                                  ui                platform
+port/common/ui/host/menu_files.c                                    ui                platform
+port/common/ui/host/menu_text_fit.c                                 ui                platform
+port/common/ui/host/posix_ui_font.c                                 ui                platform        host-abi stb
+port/common/ui/host/title_tool.c                                    ui                platform
+port/common/ui/host/ui_overlay_style.c                              ui                platform
+
+# port/common/native/game
+port/common/native/game/native_tags.c                               native            halo2
+port/common/native/game/native_pages.c                              native            halo2
+
 # port/console/game
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
@@ -57,6 +309,7 @@ port/console/game/tag_byte_swap_tables.c                            console     
 
 # port/console/https
 port/console/https/console_https.c                                  console/https     console-https
+port/console/https/console_browser_http.c                           console/https     console-https
 port/console/https/console_https_roots.c                            console/https     console-https
 port/console/https/console_https_trust.c                            console/https     console-https
 port/console/https/console_pins.c                                   console/https     console-https
@@ -74,119 +327,15 @@ port/linux/game/ai_nav.c                                            gameplay    
 port/linux/game/ambient_emitter_lighting.c                          render            port-game
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
-port/linux/game/ark/ark_left_out.c                                  modes/ark         ark
-port/linux/game/ark/ark_state_trace.c                               modes/ark         ark
-port/linux/game/ark/fsb5.c                                          modes/ark         ark
-port/linux/game/ark/h2_ai.c                                         modes/ark         ark
-port/linux/game/ark/h2_ai_budget.c                                  modes/ark         ark
-port/linux/game/ark/h2_animation.c                                  modes/ark         ark
-port/linux/game/ark/h2_biped.c                                      modes/ark         ark
-port/linux/game/ark/h2_bloom.c                                      modes/ark         ark
-port/linux/game/ark/h2_build_heap.c                                 modes/ark         ark
-port/linux/game/ark/h2_cache.c                                      modes/ark         ark
-port/linux/game/ark/h2_campaign.c                                   modes/ark         ark
-port/linux/game/ark/h2_caps.c                                       modes/ark         ark
-port/linux/game/ark/h2_cinematics.c                                 modes/ark         ark
-port/linux/game/ark/h2_collision_damage.c                           modes/ark         ark
-port/linux/game/ark/h2_damage.c                                     modes/ark         ark
-port/linux/game/ark/h2_dialogue.c                                   modes/ark         ark
-port/linux/game/ark/h2_effects.c                                    modes/ark         ark
-port/linux/game/ark/h2_emblem.c                                     modes/ark         ark
-port/linux/game/ark/h2_emblem_protocol.c                            modes/ark         ark
-port/linux/game/ark/h2_engine_stubs.c                               modes/ark         ark
-port/linux/game/ark/h2_font.c                                       modes/ark         ark
-port/linux/game/ark/h2_gestalt.c                                    modes/ark         ark
-port/linux/game/ark/h2_hud.c                                        modes/ark         ark
-port/linux/game/ark/h2_hud_make.c                                   modes/ark         ark
-port/linux/game/ark/h2_item_physics.c                               modes/ark         ark
-port/linux/game/ark/h2_level.c                                      modes/ark         ark
-port/linux/game/ark/h2_lighting.c                                   modes/ark         ark
-port/linux/game/ark/h2_load_tags.c                                  modes/ark         ark
-port/linux/game/ark/h2_loading.c                                    modes/ark         ark
-port/linux/game/ark/h2_machine_riders.c                             modes/ark         ark
-port/linux/game/ark/h2_map_picture.c                                modes/ark         ark
-port/linux/game/ark/h2_materials.c                                  modes/ark         ark
-port/linux/game/ark/h2_materials_render.c                           modes/ark         ark
-port/linux/game/ark/h2_medals.c                                     modes/ark         ark
-port/linux/game/ark/h2_medals_protocol.c                            modes/ark         ark
-port/linux/game/ark/h2_menu_make.c                                  modes/ark         ark
-port/linux/game/ark/h2_objanim.c                                    modes/ark         ark
-port/linux/game/ark/h2_object_lighting.c                            modes/ark         ark
-port/linux/game/ark/h2_object_sleep.c                               modes/ark         ark
-port/linux/game/ark/h2_particle_styles.c                            modes/ark         ark
-port/linux/game/ark/h2_phantoms.c                                   modes/ark         ark
-port/linux/game/ark/h2_plasma_shield.c                              modes/ark         ark
-port/linux/game/ark/h2_play_distance.c                              modes/ark         ark
-port/linux/game/ark/h2_player_models.c                              modes/ark         ark
-port/linux/game/ark/h2_player_physics.c                             modes/ark         ark
-port/linux/game/ark/h2_port_stubs.c                                 modes/ark         ark
-port/linux/game/ark/h2_progress.c                                   modes/ark         ark
-port/linux/game/ark/h2_projectiles.c                                modes/ark         ark
-port/linux/game/ark/h2_ragdoll_rules.c                              modes/ark         ark
-port/linux/game/ark/h2_range.c                                      modes/ark         ark
-port/linux/game/ark/h2_render_nodes.c                               modes/ark         ark
-port/linux/game/ark/h2_render_only.c                                modes/ark         ark
-port/linux/game/ark/h2_rules.c                                      modes/ark         ark
-port/linux/game/ark/h2_run.c                                        modes/ark         ark
-port/linux/game/ark/h2_script_text.c                                modes/ark         ark
-port/linux/game/ark/h2_scripts.c                                    modes/ark         ark
-port/linux/game/ark/h2_shadows.c                                    modes/ark         ark
-port/linux/game/ark/h2_skulls.c                                     modes/ark         ark
-port/linux/game/ark/h2_sound.c                                      modes/ark         ark
-port/linux/game/ark/h2_sound_codec.c                                modes/ark         ark
-port/linux/game/ark/h2_tag_dump.c                                   modes/ark         ark
-port/linux/game/ark/h2_texture_sidecar.c                            modes/ark         ark
-port/linux/game/ark/h2_texture_source.c                             modes/ark         ark
-port/linux/game/ark/h2_texture_stream.c                             modes/ark         ark
-port/linux/game/ark/h2_tlsf.c                                       modes/ark         ark
-port/linux/game/ark/h2_vehicle_boost.c                              modes/ark         ark
-port/linux/game/ark/h2_vehicle_damage.c                             modes/ark         ark
-port/linux/game/ark/h2_vehicle_physics.c                            modes/ark         ark
-port/linux/game/ark/h2_vehicle_wrecks.c                             modes/ark         ark
-port/linux/game/ark/h2_vehicles.c                                   modes/ark         ark
-port/linux/game/ark/h2_weapon_counter.c                             modes/ark         ark
-port/linux/game/ark/h2_weapons.c                                    modes/ark         ark
-port/linux/game/ark/h3_cache.c                                      modes/ark         ark
-port/linux/game/ark/h3_cache_check.c                                modes/ark         ark
-port/linux/game/ark/h3_x360.c                                       modes/ark         ark
-port/linux/game/ark/lang.c                                          modes/ark         ark
-port/linux/game/ark/map_loaders.c                                   modes/ark         ark
-port/linux/game/ark/mcc_content.c                                   modes/ark         ark
-port/linux/game/ark/mcc_sound.c                                     modes/ark         ark
-port/linux/game/ark/mcc_sound_list.c                                modes/ark         ark
-port/linux/game/ark/mt_pool.c                                       modes/ark         ark
-port/linux/game/ark/player_models.c                                 modes/ark         ark
-port/linux/game/ark/scene_pack.c                                    modes/ark         ark
-port/linux/game/ark/scene_pack_blocks.c                             modes/ark         ark
-port/linux/game/ark/scene_pack_recipes.c                            modes/ark         ark
-port/linux/game/ark/scene_pack_room.c                               modes/ark         ark
-port/linux/game/ark/scene_packs.c                                   modes/ark         ark
-port/linux/game/ark/tag_relocate.c                                  modes/ark         ark
-port/linux/game/ark/xbox_adpcm_encoder.c                            modes/ark         ark
-port/linux/game/ark_mode.c                                          modes/ark         port-game
 port/linux/game/audio_probe.c                                       debug-tools       port-game
 port/linux/game/authored_emitter_lighting.c                         render            port-game
 port/linux/game/browser_screen.c                                    online-core       port-game
-port/linux/game/ce_bsp.c                                            content           port-game
-port/linux/game/ce_functions.c                                      content           port-game
 port/linux/game/ce_game.c                                           ce-client         port-game
-port/linux/game/ce_gearbox_maps.c                                   content           port-game
-port/linux/game/ce_hud.c                                            content           port-game
-port/linux/game/ce_map_checks.c                                     content           port-game
-port/linux/game/ce_models.c                                         content           port-game
 port/linux/game/ce_objects.c                                        ce-client         port-game
-port/linux/game/ce_repairs.c                                        content           port-game
 port/linux/game/ce_replay.c                                         ce-client         port-game
-port/linux/game/ce_resources.c                                      content           port-game
 port/linux/game/ce_session.c                                        ce-client         port-game
 port/linux/game/chat.c                                              delta             port-game
 port/linux/game/conduct_rules.c                                     online-core       port-game
-port/linux/game/console_shell.c                                     ui                port-game
-port/linux/game/content_audio.c                                     content           port-game
-port/linux/game/content_bitmap_format.c                             content           port-game
-port/linux/game/content_sha256.c                                    content           port-game
-port/linux/game/content_vorbis.c                                    content           port-game
-port/linux/game/controls_screen.c                                   ui                port-game
 port/linux/game/coop_enemies.c                                      gameplay          port-game
 port/linux/game/coop_progress.c                                     online-core       port-game
 port/linux/game/coop_scripts.c                                      online-core       port-game
@@ -197,24 +346,17 @@ port/linux/game/determinism_check.c                                 debug-tools 
 port/linux/game/developer_flames.c                                  delta             port-game
 port/linux/game/direct_join.c                                       online-core       port-game
 port/linux/game/discord_game.c                                      services          port-game
-port/linux/game/duct_tape_logo.c                                    ui                port-game
-port/linux/game/follow_camera.c                                     ui                port-game
-port/linux/game/forge.c                                             modes/forge       port-game
-port/linux/game/forge_ai_tags.c                                     modes/forge       port-game
-port/linux/game/forge_files.c                                       modes/forge       port-game
-port/linux/game/forge_menu.c                                        modes/forge       port-game
 port/linux/game/game_events.c                                       services          port-game
 port/linux/game/game_list_claims.c                                  online-core       port-game
 port/linux/game/game_stats.c                                        services          port-game
-port/linux/game/gametype_files.c                                    content           port-game
-port/linux/game/guide.c                                             ui                port-game
-port/linux/game/guide_logs.c                                        ui                port-game
 port/linux/game/guide_record.c                                      delta             port-game
-port/linux/game/guide_switch.c                                      ui                port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
+port/linux/game/halo2/appearance_sync.c                             modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
+port/linux/game/halo2/fsb_celt.c                                    modes/halo2       halo2-celt
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
+port/linux/game/halo2/h2_aim.c                                      modes/halo2       halo2
 port/linux/game/halo2/h2_animation.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_biped.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_bloom.c                                    modes/halo2       halo2
@@ -252,15 +394,18 @@ port/linux/game/halo2/h2_item_physics.c                             modes/halo2 
 port/linux/game/halo2/h2_jolt_hull.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_jolt_ragdoll.c                             modes/halo2       halo2
 port/linux/game/halo2/h2_level.c                                    modes/halo2       halo2
+port/linux/game/halo2/h2_level_keep.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_lighting.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_load_tags.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_loading.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_lobby_info.c                               modes/halo2       halo2
+port/linux/game/halo2/h2_nameplate.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_net_kinds.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_net_stamp.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_machine_riders.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_map_picture.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_map_source.c                               modes/halo2       halo2
+port/linux/game/halo2/h2_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_materials.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_materials_render.c                         modes/halo2       halo2
 port/linux/game/halo2/h2_medals.c                                   modes/halo2       halo2
@@ -273,6 +418,7 @@ port/linux/game/halo2/h2_object_lighting.c                          modes/halo2 
 port/linux/game/halo2/h2_object_sleep.c                             modes/halo2       halo2
 port/linux/game/halo2/h2_particle_draw.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_particle_styles.c                          modes/halo2       halo2
+port/linux/game/halo2/h2_party.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_phantoms.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_plasma_shield.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_play_distance.c                            modes/halo2       halo2
@@ -300,7 +446,10 @@ port/linux/game/halo2/h2_sound_codec.c                              modes/halo2 
 port/linux/game/halo2/h2_spec_play.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_spec_probe.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_state_trace.c                              modes/halo2       halo2
+port/linux/game/halo2/h2_sun_shadows.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_tag_dump.c                                 modes/halo2       halo2
+port/linux/game/halo2/h2_tag_map.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_tags.c                                     modes/halo2       halo2
 port/linux/game/halo2/h2_texture_sidecar.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_texture_source.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_texture_stream.c                           modes/halo2       halo2
@@ -310,18 +459,26 @@ port/linux/game/halo2/h2_vehicle_damage.c                           modes/halo2 
 port/linux/game/halo2/h2_vehicle_physics.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_wrecks.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_vehicles.c                                 modes/halo2       halo2
+port/linux/game/halo2/h2_voice.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_weapon_counter.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_weapons.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_workshop_join.c                            modes/halo2       halo2
+port/linux/game/halo2/h2_workshop_maps.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_xbox_tags.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h3_anim.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_animation.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_auto_turret.c                              modes/halo2       halo2
 port/linux/game/halo2/h3_cache.c                                    modes/halo2       halo2
+port/linux/game/halo2/h3_cache_check.c                              modes/halo2       halo2
 port/linux/game/halo2/h3_campaign.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_campaign_text.c                            modes/halo2       halo2
 port/linux/game/halo2/h3_characters.c                               modes/halo2       halo2
+port/linux/game/halo2/h3_coop.c                                     modes/halo2       halo2
+port/linux/game/halo2/h3_emblem.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_host_migration.c                           modes/halo2       halo2
+port/linux/game/halo2/h3_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_font.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_forge.c                                    modes/halo2       halo2
@@ -330,6 +487,7 @@ port/linux/game/halo2/h3_frame.c                                    modes/halo2 
 port/linux/game/halo2/h3_fx_tags.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_gameplay.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_gametypes.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_variants.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_grenades.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_hud.c                                      modes/halo2       halo2
 port/linux/game/halo2/h3_hud_messages.c                             modes/halo2       halo2
@@ -352,6 +510,7 @@ port/linux/game/halo2/h3_report.c                                   modes/halo2 
 port/linux/game/halo2/h3_sandbox.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2
+port/linux/game/halo2/h3_armor.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_spartan.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spec_ai.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spec_ai3.c                                 modes/halo2       halo2
@@ -375,6 +534,7 @@ port/linux/game/halo2/made_bind.c                                   modes/halo2 
 port/linux/game/halo2/made_delta.c                                  modes/halo2       halo2
 port/linux/game/halo2/vita_maps_send.c                              modes/halo2       halo2
 port/linux/game/halo2/mcc_content.c                                 modes/halo2       halo2
+port/linux/game/halo2/mcc_custom_map.c                              modes/halo2       halo2
 port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2
 port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2
 port/linux/game/halo2/mt_pool.c                                     modes/halo2       halo2
@@ -389,12 +549,17 @@ port/linux/game/halo2/scene_pack_recipes.c                          modes/halo2 
 port/linux/game/halo2/scene_pack_room.c                             modes/halo2       halo2
 port/linux/game/halo2/scene_packs.c                                 modes/halo2       halo2
 port/linux/game/halo2/tag_relocate.c                                modes/halo2       halo2
+port/linux/game/halo2/title_report.c                                modes/halo2       halo2
+port/linux/game/halo2/title_report_game.c                           modes/halo2       halo2
+port/linux/game/halo2/title_results.c                               modes/halo2       halo2
+port/linux/game/halo2/title_results_game.c                          modes/halo2       halo2
 port/linux/game/halo2/xbox_adpcm_encoder.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_ai_melee.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_ai_wander.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_glass.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_territories.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_assault.c                                  modes/halo2       halo2
+port/linux/game/halo2/h2_bots.c                                     modes/halo2       halo2
 port/linux/game/halo2/h2_board_net.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai_round1.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_ai_round2.c                                modes/halo2       halo2
@@ -404,114 +569,42 @@ port/linux/game/halo3/h3_sound_pack.c                               modes/halo2 
 port/linux/game/halo3/h3_settle.c                                   modes/halo2       halo2
 port/linux/game/halo2/hud1_zoom.c                                   modes/halo2       halo2
 port/linux/game/halo2/title_profile.c                               modes/halo2       halo2
-port/linux/game/halo2_mode.c                                        modes/halo2       port-game
-port/linux/game/halt_screen.c                                       ui                port-game
+port/linux/game/halo2/workshop_map_list.c                           modes/halo2       halo2
+
+# port/linux/game/halo3
+port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
+port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
+port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
+port/linux/game/halo3/h3_sound_pack.c                               modes/halo3       halo2
+port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
+port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
+
+port/linux/game/halo2_mode.c                                        modes/halo2       port-game       pthreads
 port/linux/game/headhunter.c                                        gameplay          port-game
 port/linux/game/hit_sound.c                                         audio             port-game
 port/linux/game/host_evidence.c                                     online-core       port-game
 port/linux/game/host_rules.c                                        online-core       port-game
-port/linux/game/hud_buttons.c                                       ui                port-game
 port/linux/game/hud_hires_tags.c                                    render            port-game
 port/linux/game/invite_prompt.c                                     online-core       port-game
 port/linux/game/late_join.c                                         online-core       port-game
 port/linux/game/latency_meter.c                                     online-core       port-game
 port/linux/game/lighting_config.c                                   render            port-game
 port/linux/game/line_of_sight.c                                     online-core       port-game
-port/linux/game/loading_picture.c                                   content           port-game
 port/linux/game/loading_screen.c                                    ui                port-game
-port/linux/game/lobby_screen.c                                      ui                port-game
 port/linux/game/lua_chimera_api.c                                   lua               port-game
 port/linux/game/lua_chimera_text.c                                  lua               port-game
-port/linux/game/lua_opensauce.c                                     modes/opensauce   port-game
 port/linux/game/lua_sapp.c                                          lua               port-game
 port/linux/game/lua_scripting.c                                     lua               port-game
 port/linux/game/lua_twiddlings.c                                    lua               port-game
 port/linux/game/lua_twiddlings_objects.c                            lua               port-game
-port/linux/game/map_families.c                                      content           port-game
-port/linux/game/map_kind.c                                          content           port-game
-port/linux/game/map_packs.c                                         content           port-game
 port/linux/game/map_share_client.c                                  downloads         port-game
 port/linux/game/map_share_host.c                                    downloads         port-game
 port/linux/game/map_share_wire.c                                    downloads         port-game
-port/linux/game/mcc_audio.c                                         mcc               port-game
-port/linux/game/mcc_bitmaps.c                                       mcc               port-game
-port/linux/game/mcc_cache.c                                         mcc               port-game
-port/linux/game/mcc_cache_format.c                                  mcc               port-game
-port/linux/game/mcc_camera.c                                        mcc               port-game
-port/linux/game/mcc_campaign.c                                      mcc               port-game
-port/linux/game/mcc_checkpoint.c                                    mcc               port-game
-port/linux/game/mcc_damage.c                                        mcc               port-game
-port/linux/game/mcc_environment_shader.c                            mcc               port-game
-port/linux/game/mcc_errors.c                                        mcc               port-game
-port/linux/game/mcc_game_speed.c                                    mcc               port-game
-port/linux/game/mcc_geometry.c                                      mcc               port-game
-port/linux/game/mcc_grenades.c                                      mcc               port-game
-port/linux/game/mcc_hud.c                                           mcc               port-game
-port/linux/game/mcc_hud_draw.c                                      mcc               port-game
-port/linux/game/mcc_identity.c                                      mcc               port-game
-port/linux/game/mcc_loading.c                                       mcc               port-game
-port/linux/game/mcc_main.c                                          mcc               port-game
-port/linux/game/mcc_maps.c                                          mcc               port-game
-port/linux/game/mcc_menu_preview.c                                  mcc               port-game
-port/linux/game/mcc_movement.c                                      mcc               port-game
-port/linux/game/mcc_network.c                                       mcc               port-game
-port/linux/game/mcc_object_names.c                                  mcc               port-game
-port/linux/game/mcc_object_names_network.c                          mcc               port-game
-port/linux/game/mcc_objects.c                                       mcc               port-game
-port/linux/game/mcc_package.c                                       mcc               port-game
-port/linux/game/mcc_particles.c                                     mcc               port-game
-port/linux/game/mcc_pause.c                                         mcc               port-game
-port/linux/game/mcc_pause_runtime.c                                 mcc               port-game
-port/linux/game/mcc_player.c                                        mcc               port-game
-port/linux/game/mcc_precache.c                                      mcc               port-game
-port/linux/game/mcc_progress.c                                      mcc               port-game
-port/linux/game/mcc_projectiles.c                                   mcc               port-game
-port/linux/game/mcc_recording_control.c                             mcc               port-game
-port/linux/game/mcc_recordings.c                                    mcc               port-game
-port/linux/game/mcc_resources.c                                     mcc               port-game
-port/linux/game/mcc_script_effects.c                                mcc               port-game
-port/linux/game/mcc_script_parameters.c                             mcc               port-game
-port/linux/game/mcc_scripts.c                                       mcc               port-game
-port/linux/game/mcc_seats.c                                         mcc               port-game
-port/linux/game/mcc_share_rules.c                                   mcc               port-game
-port/linux/game/mcc_skulls.c                                        mcc               port-game
-port/linux/game/mcc_sprites.c                                       mcc               port-game
-port/linux/game/mcc_syntax.c                                        mcc               port-game
-port/linux/game/mcc_tag_validate.c                                  mcc               port-game
-port/linux/game/mcc_tags.c                                          mcc               port-game
-port/linux/game/mcc_terminal.c                                      mcc               port-game
-port/linux/game/mcc_texture_cache.c                                 mcc               port-game
-port/linux/game/mcc_ui.c                                            mcc               port-game
-port/linux/game/mcc_ui_teams.c                                      mcc               port-game
 port/linux/game/mcc_workshop.c                                      workshop          port-game
-port/linux/game/medal_hud.c                                         ui                port-game
-port/linux/game/menu_controls.c                                     ui                port-game
-port/linux/game/menu_delta_profile.c                                ui                port-game
-port/linux/game/menu_direct_ip.c                                    ui                port-game
-port/linux/game/menu_find_game.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
-port/linux/game/menu_game_setup.c                                   ui                port-game
-port/linux/game/menu_main.c                                         ui                port-game
-port/linux/game/menu_map_select.c                                   ui                port-game
-port/linux/game/menu_pictures.c                                     ui                port-game
-port/linux/game/menu_profile_edit.c                                     ui                port-game
-port/linux/game/menu_profiles.c                                     ui                port-game
-port/linux/game/menu_quit.c                                         ui                port-game
-port/linux/game/menu_screens.c                                      ui                port-game
-port/linux/game/menu_settings.c                                     ui                port-game
-port/linux/game/menu_style.c                                        ui                port-game
 port/linux/game/menu_tags.c                                         ui                port-game
-port/linux/game/mod_hud_pictures.c                                  content           port-game
-port/linux/game/mod_sounds.c                                        content           port-game
 port/linux/game/moderation_screen.c                                 online-core       port-game
 port/linux/game/modern_lighting_scene.c                             render            port-game
-port/linux/game/mods.c                                              content           port-game
-port/linux/game/mpbots.c                                            modes/mpbots      port-game       pthreads
-port/linux/game/mpbots_lobby.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_roles.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_routes.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_squads.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_vantage.c                                      modes/mpbots      port-game
 port/linux/game/msvc_comdat.c                                       platform/core     port-game
 port/linux/game/muzzle_lighting.c                                   render            port-game
 port/linux/game/needler_lighting.c                                  render            port-game
@@ -526,121 +619,41 @@ port/linux/game/network_rules.c                                     online-core 
 port/linux/game/network_test.c                                      debug-tools       port-game
 port/linux/game/object_bounds_cache.c                               render            port-game
 port/linux/game/opence_welcome.c                                    online-core       port-game
-port/linux/game/opensauce_additive.c                                modes/opensauce   port-game
-port/linux/game/opensauce_bsp_sets.c                                modes/opensauce   port-game
-port/linux/game/opensauce_initc.c                                   modes/opensauce   port-game
-port/linux/game/opensauce_map.c                                     modes/opensauce   port-game
-port/linux/game/opensauce_maps.c                                    modes/opensauce   port-game
-port/linux/game/opensauce_mod_sets.c                                modes/opensauce   port-game
-port/linux/game/opensauce_postprocess.c                             modes/opensauce   port-game
-port/linux/game/opensauce_scripts.c                                 modes/opensauce   port-game
-port/linux/game/opensauce_session.c                                 modes/opensauce   port-game
-port/linux/game/opensauce_shader_extensions.c                       modes/opensauce   port-game
-port/linux/game/opensauce_survey.c                                  modes/opensauce   port-game
-port/linux/game/opensauce_transforms.c                              modes/opensauce   port-game
-port/linux/game/opensauce_units.c                                   modes/opensauce   port-game
-port/linux/game/pal_tags.c                                          content           port-game
 port/linux/game/party_teams.c                                       online-core       port-game
-port/linux/game/physics_jolt.cpp                                    modes/ragdolls    jolt
 port/linux/game/plasma_collision.c                                  render            port-game
 port/linux/game/plasma_collision_models.c                           render            port-game
 port/linux/game/plasma_collision_scene.c                            render            port-game
 port/linux/game/plasma_falloff.c                                    render            port-game
 port/linux/game/plasma_lighting.c                                   render            port-game
 port/linux/game/plasma_occlusion.c                                  render            port-game
-port/linux/game/powerup_timers.c                                    ui                port-game
 port/linux/game/profile_names.c                                     delta             port-game
 port/linux/game/profile_screen.c                                    delta             port-game
-port/linux/game/ragdolls.c                                          modes/ragdolls    port-game
 port/linux/game/render_enumerate.c                                  render            port-game
 port/linux/game/render_interpolation.c                              render            port-game
 port/linux/game/report_player.c                                     online-core       port-game
 port/linux/game/rocket_lighting.c                                   render            port-game
 port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
-port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
-port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
-port/linux/game/shadowrun_console_link.c                            modes/shadowrun   port-game
-port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_test_carry.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_grapple.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_enemies.c                                 modes/shadowrun   port-game
-port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
-port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
-port/linux/game/shadowrun_network.c                                 modes/shadowrun   port-game
+port/linux/game/shield_look.c                                       render            port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
-port/linux/game/stubbs_campaign.c                                   modes/stubbs      port-game
-port/linux/game/stubbs_engine.c                                     modes/stubbs      port-game
-port/linux/game/stubbs_functions.c                                  modes/stubbs      port-game
-port/linux/game/stubbs_horde.c                                      modes/stubbs      port-game
-port/linux/game/stubbs_image_effects.c                              modes/stubbs      port-game
-port/linux/game/stubbs_looks.c                                      modes/stubbs      port-game
-port/linux/game/stubbs_mode.c                                       modes/stubbs      port-game
-port/linux/game/stubbs_multiplayer.c                                modes/stubbs      port-game
-port/linux/game/stubbs_player.c                                     modes/stubbs      port-game
-port/linux/game/stubbs_possession.c                                 modes/stubbs      port-game
-port/linux/game/stubbs_regions.c                                    modes/stubbs      port-game
-port/linux/game/stubbs_vegetation.c                                 modes/stubbs      port-game
-port/linux/game/tag_schema_collision.c                              content           port-game       validator
-port/linux/game/tag_schema_effects.c                                content           port-game       validator
-port/linux/game/tag_schema_groups.c                                 content           port-game       validator
-port/linux/game/tag_schema_models.c                                 content           port-game       validator
-port/linux/game/tag_schema_objects.c                                content           port-game       validator
-port/linux/game/tag_schema_opensauce.c                              modes/opensauce   port-game       validator
-port/linux/game/tag_schema_pc.c                                     content           port-game       validator
-port/linux/game/tag_schema_render.c                                 content           port-game       validator
-port/linux/game/tag_schema_scenario.c                               content           port-game       validator
-port/linux/game/tag_schema_shadowrun.c                              modes/shadowrun   port-game       validator
-port/linux/game/tag_validate.c                                      content           port-game       validator-main
-port/linux/game/tag_validate_report.c                               content           port-game
 port/linux/game/team_change.c                                       online-core       port-game
+port/linux/game/tick_overlap.c                                      platform/core     port-game
 port/linux/game/titles.c                                            online-core       port-game
-port/linux/game/touch_game.c                                        input             port-game
-port/linux/game/ui_map_list.c                                       ui                port-game
 port/linux/game/view_dark.c                                         render            port-game
 port/linux/game/voice_game.c                                        delta             port-game
 
 # port/linux/host
-port/linux/host/backtrace.c                                         server            server-host
-port/linux/host/ce_messages.c                                       server            server-host
-port/linux/host/ce_transport.c                                      server            server-host
-port/linux/host/combat_log.c                                        server            director
-port/linux/host/command_line.c                                      server            director
-port/linux/host/dedicated.c                                         server            director
-port/linux/host/gamespy_listing.c                                   server            server-host
-port/linux/host/probe.c                                             server            director
-port/linux/host/sdl_headless.c                                      server            server-host
-port/linux/host/server_admin.c                                      server            director
-port/linux/host/server_ce.c                                         server            director
-port/linux/host/server_combat.c                                     server            director
-port/linux/host/server_commands.c                                   server            director
-port/linux/host/server_conduct.c                                    server            director
-port/linux/host/server_config.c                                     server            director
-port/linux/host/server_delta_only.c                                 server            director
-port/linux/host/server_gamespy.c                                    server            director
-port/linux/host/server_gametype_variant.c                           server            director
-port/linux/host/server_identity.c                                   server            director
-port/linux/host/server_input.c                                      server            server-host
-port/linux/host/server_matchmaking.c                                server            director
-port/linux/host/server_moderation.c                                 server            director
-port/linux/host/server_platform.c                                   server            server-host
-port/linux/host/server_reports.c                                    server            director
-port/linux/host/server_shared_bans.c                                server            director
-port/linux/host/server_windows.c                                    server            server-host
 
 # port/linux/src
 port/linux/src/about.c                                              services          platform
-port/linux/src/ark_files.c                                          modes/ark         platform
 port/linux/src/bink_ffmpeg.c                                        audio             platform        movies
 port/linux/src/bink_null.c                                          audio             platform        movies
 port/linux/src/browser.c                                            online-core       platform
 port/linux/src/browser_ping.c                                       online-core       platform
 port/linux/src/build_identity.c                                     services          platform        version
-port/linux/src/cabinet.c                                            content           platform
 port/linux/src/capture.c                                            services          platform        stb-beside
 port/linux/src/capture_clips.c                                      services          platform        movies
 port/linux/src/capture_clips_vaapi.c                                services          platform        vaapi
@@ -649,15 +662,12 @@ port/linux/src/ce_correction.c                                      ce-client   
 port/linux/src/ce_deltas.c                                          ce-client         platform
 port/linux/src/ce_game_state.c                                      ce-client         platform
 port/linux/src/ce_input.c                                           ce-client         platform
-port/linux/src/ce_installer.c                                       content           platform
 port/linux/src/ce_join.c                                            ce-client         platform
-port/linux/src/ce_map_checksum.c                                    content           platform
 port/linux/src/ce_objects_read.c                                    ce-client         platform
 port/linux/src/ce_reader.c                                          ce-client         platform
 port/linux/src/ce_settings.c                                        ce-client         platform
 port/linux/src/ce_wire.c                                            ce-client         platform
 port/linux/src/clan_emblem.c                                        delta             platform
-port/linux/src/controller_layout.c                                  input             platform
 port/linux/src/crash_report.c                                       services          platform
 port/linux/src/d3d8_gl.c                                            render            platform
 port/linux/src/d3d8_resources.c                                     render            platform
@@ -674,20 +684,24 @@ port/linux/src/delta_peer_game.c                                    delta       
 port/linux/src/delta_profile.c                                      delta             platform
 port/linux/src/delta_services/adapters/ark_halo2.c                  modes/halo2       halo2
 port/linux/src/delta_services/adapters/ark_halo3.c                  modes/halo2       halo2
-port/linux/src/delta_services/adapters/game_files_io.c              delta             platform
-port/linux/src/delta_services/adapters/halo2_core_stubs.c           delta             platform
-port/linux/src/delta_services/adapters/halo3_core_stubs.c           delta             platform
-port/linux/src/delta_services/adapters/halo_ce.c                    delta             platform
-port/linux/src/delta_services/delta_config_files.c                  delta             platform
-port/linux/src/delta_services/delta_content.c                       delta             platform
-port/linux/src/delta_services/delta_identity.c                      delta             platform
-port/linux/src/delta_services/delta_planned.c                       delta             platform
-port/linux/src/delta_services/delta_playlists.c                     delta             platform
-port/linux/src/delta_services/delta_presence.c                      delta             platform
-port/linux/src/delta_services/delta_services.c                      delta             platform
-port/linux/src/delta_services/delta_sessions.c                      delta             platform
-port/linux/src/delta_services/delta_social.c                        delta             platform
-port/linux/src/delta_services/delta_titles.c                        delta             platform
+port/linux/src/delta_services/adapters/game_files_io.c              delta             platform        not-console
+port/linux/src/delta_services/adapters/halo2_core_stubs.c           delta             platform        not-console
+port/linux/src/delta_services/adapters/halo3_core_stubs.c           delta             platform        not-console
+port/linux/src/delta_services/adapters/halo_ce.c                    delta             platform        not-console
+port/linux/src/delta_services/delta_appearance.c                    delta             platform        not-console
+port/linux/src/delta_services/delta_clans.c                         delta             platform        not-console
+port/linux/src/delta_services/delta_config_files.c                  delta             platform        not-console
+port/linux/src/delta_services/delta_content.c                       delta             platform        not-console
+port/linux/src/delta_services/delta_identity.c                      delta             platform        not-console
+port/linux/src/delta_services/delta_inbox.c                         delta             platform        not-console
+port/linux/src/delta_services/delta_party.c                         delta             platform        not-console
+port/linux/src/delta_services/delta_planned.c                       delta             platform        not-console
+port/linux/src/delta_services/delta_playlists.c                     delta             platform        not-console
+port/linux/src/delta_services/delta_presence.c                      delta             platform        not-console
+port/linux/src/delta_services/delta_services.c                      delta             platform        not-console
+port/linux/src/delta_services/delta_sessions.c                      delta             platform        not-console
+port/linux/src/delta_services/delta_social.c                        delta             platform        not-console
+port/linux/src/delta_services/delta_titles.c                        delta             platform        not-console
 port/linux/src/delta_wire.c                                         delta             platform
 port/linux/src/direct_join_platform.c                               online-core       platform
 port/linux/src/discord_activity.c                                   services          platform
@@ -696,48 +710,24 @@ port/linux/src/dsound_sdl.c                                         audio       
 port/linux/src/event_gzip.c                                         services          platform
 port/linux/src/event_log.c                                          services          platform
 port/linux/src/event_upload.c                                       services          platform
-port/linux/src/forge_store.c                                        modes/forge       platform
 port/linux/src/game_report.c                                        services          platform
 port/linux/src/game_files.c                                         delta             platform
-port/linux/src/gametype_folder.c                                    content           platform
 port/linux/src/gl_functions.c                                       render            platform
-port/linux/src/guide_layout.c                                       ui                platform
-port/linux/src/gyro_aim.c                                           input             platform
 port/linux/src/halo2_files.c                                        modes/halo2       platform
 port/linux/src/halo_linker_common.c                                 platform/core     platform
 port/linux/src/hud_hires.c                                          render            platform
 port/linux/src/identity.c                                           delta             platform
-port/linux/src/launcher.c                                           ui                platform        not-server
 port/linux/src/link_register.c                                      online-core       platform
-port/linux/src/lobby_layout.c                                       ui                platform
 port/linux/src/log_address.c                                        services          platform
 port/linux/src/log_paths.c                                          services          platform
 port/linux/src/log_send.c                                           services          platform
 port/linux/src/map_archive.c                                        downloads         platform
-port/linux/src/map_art.c                                            content           platform
-port/linux/src/map_compressed.c                                     content           platform
-port/linux/src/map_compressed_files.c                               content           platform
 port/linux/src/map_download.c                                       downloads         platform
-port/linux/src/map_facts.c                                          content           platform
-port/linux/src/map_file_hash.c                                      content           platform
 port/linux/src/map_host_download.c                                  downloads         platform
-port/linux/src/map_index.c                                          content           platform
-port/linux/src/map_pack_folders.c                                   content           platform
-port/linux/src/map_quick_check.c                                    content           platform
 port/linux/src/map_repo.c                                           downloads         platform
 port/linux/src/map_repo_game.c                                      downloads         platform
-port/linux/src/map_report.c                                         content           platform
 port/linux/src/map_share_files.c                                    downloads         platform
-port/linux/src/mcc_environment_shader_gl.c                          mcc               platform
-port/linux/src/mcc_local_package.c                                  mcc               platform
-port/linux/src/mcc_manifest.c                                       mcc               platform
-port/linux/src/mcc_memory.c                                         mcc               platform
-port/linux/src/mcc_menu_metadata.c                                  mcc               platform
-port/linux/src/mcc_preview_image.c                                  mcc               platform
-port/linux/src/mcc_texture_bridge.c                                 mcc               platform
 port/linux/src/memory_watch.c                                       platform/core     platform        android-host-only
-port/linux/src/menu_files.c                                         ui                platform
-port/linux/src/menu_text_fit.c                                      ui                platform
 port/linux/src/modern_lighting.c                                    render            platform
 port/linux/src/msvc_crt.c                                           platform/core     platform
 port/linux/src/msvc_wide.c                                          platform/core     platform
@@ -755,14 +745,12 @@ port/linux/src/p2p_lobby.c                                          online-core 
 port/linux/src/p2p_probe.c                                          online-core       platform
 port/linux/src/p2p_signal.c                                         online-core       platform
 port/linux/src/party_teams_plan.c                                   online-core       platform
-port/linux/src/pc_disc.c                                            content           platform
 port/linux/src/plasma_model_shader.c                                render            platform
 port/linux/src/plasma_occlusion_gl.c                                render            platform
 port/linux/src/playlist_download.c                                  downloads         platform
 port/linux/src/playlist_manifest.c                                  downloads         platform
 port/linux/src/port_config.c                                        config            platform        version
 port/linux/src/port_folders.c                                       config            platform
-port/linux/src/port_mods.c                                          content           platform
 port/linux/src/posix_browser.c                                      online-core       platform        host-abi tls windows-headers
 port/linux/src/posix_crash.c                                        services          platform        host-abi
 port/linux/src/posix_files.c                                        platform/core     platform        host-abi
@@ -771,7 +759,6 @@ port/linux/src/posix_modern_lighting_rt.c                           render      
 port/linux/src/posix_net.c                                          online-core       platform        host-abi
 port/linux/src/posix_process.c                                      modes/halo2       platform        host-abi
 port/linux/src/posix_steam_bridge.c                                 steam             platform        host-abi
-port/linux/src/posix_ui_font.c                                      ui                platform        host-abi stb
 port/linux/src/posix_update.c                                       services          platform        host-abi tls
 port/linux/src/posix_upnp.c                                         online-core       platform        host-abi upnp
 port/linux/src/preview_cache.c                                      workshop          platform
@@ -801,12 +788,9 @@ port/linux/src/steam_workshop.c                                     workshop    
 port/linux/src/test_virtual_pad.c                                   modes/halo2       platform        not-server
 port/linux/src/text_hires.c                                         render            platform        stb-beside
 port/linux/src/thread_stop.c                                        platform/core     platform
+port/linux/src/tick_overlap_thread.c                                platform/core     platform
 port/linux/src/title_overrides.c                                    config            platform
-port/linux/src/title_tool.c                                         ui                platform
-port/linux/src/touch_input.c                                        input             platform
-port/linux/src/touch_menu.c                                         input             platform
 port/linux/src/ui_overlay.c                                         ui                platform
-port/linux/src/ui_overlay_style.c                                   ui                platform
 port/linux/src/ui_point.c                                           ui                platform
 port/linux/src/update_manifest.c                                    services          platform
 port/linux/src/update_signature.c                                   services          platform
@@ -834,8 +818,6 @@ port/linux/src/xgpu_post.c                                          render      
 port/linux/src/xgpu_shader_cache.c                                  render            platform
 port/linux/src/xgpu_shader_keys.c                                   render            platform
 port/linux/src/xgpu_text.c                                          render            platform
-port/linux/src/xinput_sdl.c                                         input             platform        not-server
-port/linux/src/xiso.c                                               content           platform
 port/linux/src/xnet.c                                               online-core       platform
 
 # port/macos/src

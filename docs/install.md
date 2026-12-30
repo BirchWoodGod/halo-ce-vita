@@ -2,7 +2,7 @@
 
 New here? [Getting started](play/getting-started.md) has the short version.
 
-How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-it).
+How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-started).
 
 ## Download
 
@@ -10,14 +10,14 @@ Get the latest release from the [Releases page](https://github.com/ChupathingyCE
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows (64-bit) | `chupathingyce-windows64-release.zip` | Windows 10 or later, 64-bit. |
-| Windows (32-bit) | `chupathingyce-windows-release.zip` | 64-bit Windows 10 or later. On a 32-bit Windows PC, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases). |
-| Linux (64-bit), AppImage | `chupathingyce-linux64-release.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
-| Linux (64-bit) | `chupathingyce-linux64-release.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
-| Linux (32-bit, older systems) | `chupathingyce-linux-release.zip` | glibc 2.31 or later (32-bit). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
-| Android | `chupathingyce-android64-release.zip` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
-| Mac | `chupathingyce-macos-release.zip` | macOS 13 or later, Apple silicon or Intel. |
-| FreeBSD (64-bit) | `chupathingyce-freebsd64-release.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
+| Windows | `Chupathingy-<version>-Windows-x64.zip` | Windows 10 or later, 64-bit. |
+| Linux, AppImage | `Chupathingy-<version>-Linux-x86_64.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
+| Linux, zip | `Chupathingy-<version>-Linux-x86_64.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
+| Android | `Chupathingy-<version>-Android-arm64.apk` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
+| Mac | `Chupathingy-<version>-macOS.zip` | macOS 13 or later, Apple silicon or Intel. |
+| FreeBSD | `Chupathingy-<version>-FreeBSD-x86_64.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
+
+Up to 0.9.3 the files were named by build, such as `chupathingyce-windows64-release.zip`. 0.9.3 was the last release with 32-bit Windows and Linux builds. On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) until [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) has its builds. The debug builds and the symbols for crash reports are on each release's `-debug` pre-release.
 
 The program is `chupathingy.exe` on Windows and `chupathingy` on Linux and
 FreeBSD. Until 0.9.0 it was `halo.exe` and `halo`. 0.9.0 and 0.9.1 also had a
@@ -29,13 +29,15 @@ script or Steam entry that starts `halo.exe` or `halo` at `chupathingy.exe`
 or `chupathingy`. The Mac app is still ChupathingyCE.
 
 The game checks for new releases when it starts and asks before updating. The Linux AppImage updates itself too: the new AppImage replaces the old file.
-The Windows and Linux builds are for x86 and x64 PCs; there are no ARM builds of
-the game for them yet.
+
+RecompLauncher can install, update and start Chupathingy too. Every desktop
+download has a `recomplauncher.json` beside the game for it.
+The Windows and Linux builds are for 64-bit x86 PCs (x64); there are no ARM
+builds of the game for them yet.
 
 The 64-bit builds draw with Direct3D 12 on Windows, Metal on a Mac and Vulkan on
 Linux, FreeBSD and Android. OpenGL 3.3 (OpenGL ES 3 on Android) is the fallback,
-one choice away on the setup screen's **RENDERER** row. The 32-bit builds use
-OpenGL.
+one choice away on the setup screen's **RENDERER** row. 
 
 The builds aren't code signed yet, so the first start on Windows and on a
 Mac needs one extra step. See [Getting started](#getting-started).
@@ -57,11 +59,10 @@ Chupathingy doesn't include the game's maps, sounds or art. You need an Xbox
 disc image (`.iso` or `.xiso`) of Halo: Combat Evolved. Any region works.
 
 1. Start Chupathingy.
-2. The first time, the setup screen opens on **MAPS**. Pick **XBOX MAPS**,
-   then **ADD FROM MY DISC IMAGE**, and pick your image. (With the OpenGL
-   renderer, a Welcome screen asks instead: **COPY FROM MY XBOX DISC IMAGE**.)
+2. The first time, a Welcome screen (**ADD YOUR MAPS**) opens. Pick
+   **COPY FROM MY XBOX DISC IMAGE** and choose your image.
 3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB).
-   Then go to **PLAY**.
+   Then the game goes to **PLAY**.
 
 The same screen takes the Halo PC disc and the Custom Edition installer: see [docs/maps.md](maps.md#importing-at-first-start).
 
@@ -78,7 +79,7 @@ in another. On most systems they are the same folder.
 | Platform | Maps, settings and logs | Saves |
 | --- | --- | --- |
 | Windows | next to `chupathingy.exe` | `%APPDATA%\ChupathingyCE` |
-| Mac | `~/Library/Application Support/ChupathingyCE` | the same folder |
+| Mac | `~/Library/Application Support/ChupathingyCE` | `~/Library/Application Support/ChupathingyCE/saves` |
 | Linux, the AppImage | `~/.local/share/chupathingyce` | the same folder |
 | Linux, the zip | next to the `chupathingy` program | `~/.local/share/chupathingyce` |
 | Steam Deck | `~/.local/share/chupathingyce` | the same folder |
@@ -102,9 +103,8 @@ links can't be made ([docs/maps.md](maps.md#the-data-folder)).
 
 The first start copies your profiles, saved games and game types from the
 folder earlier versions used (`halo-linux`, on Linux and on a Mac, or
-`%APPDATA%\halo` on Windows), which is left as it was. The 64-bit and
-32-bit builds use the same places, so switching from one to the other keeps
-your saves and settings.
+`%APPDATA%\halo` on Windows), which is left as it was. 0.9.3 (32-bit) and 0.9.3a use the same places, so your saves and settings
+carry over.
 
 **Common mistake:** the `assets_halo/maps` folder must hold the Xbox maps from your disc
 image, not Halo PC's. Halo PC maps go in folders of their own beside it:
@@ -124,6 +124,17 @@ Beside `assets_halo`, the game keeps folders of its own:
 
 Until 0.8.0, `debug.txt` was beside `maps` (and on Windows `halo.log` beside
 the program). The game leaves an old one where it is.
+
+### Your saves
+
+Each profile has a folder in your save folder, under `u/UDATA/`. In it:
+
+- `savegame.bin`: Halo CE's campaign save.
+- `savegame_h2.bin`: Halo 2's, with its campaign progress in `campaign_h2.txt`.
+- `savegame_h3.bin`: Halo 3's, written by SAVE AND QUIT.
+- `savegame_odst.bin`: ODST's, written by SAVE AND QUIT.
+
+Each game keeps its own, so one never writes over another's.
 
 ## Which build
 

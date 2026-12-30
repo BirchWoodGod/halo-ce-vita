@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_SURVEY.H
 
-The log of an OpenSauce map (port/linux/game/opensauce_survey.c): the
+The log of an OpenSauce map (port/common/modes/opensauce/game/opensauce_survey.c): the
 survey of a map as it is checked, what its scripts name that the game
 lacks, its resource misses and the loader's corrections. It runs for any
 map with OpenSauce's header, and for every Custom Edition map in SPV3 mode

@@ -40,7 +40,7 @@ from .version import identity_defines, release_build, resource_version, version
 from .linux_build import (JOLT_CXX_FLAGS, JOLT_DEFINES, JOLT_DIR, JOLT_INCLUDES, jolt_sources, LUA_DEFINES, LUA_DIR, lua_sources, LZMA_DIR, OPUS_DIR, VOICE_SOURCE, opus_cflags, opus_sources, COMPRESSED_MAP_DEFINES, MODS_DEFINES, CUSTOM_EDITION_DEFINES, ZSTD_DEFINES, ZSTD_DIR, ZSTD_SOURCES, LINUX_PROFILE, ffmpeg_build, MBEDTLS_DIR, MINIUPNPC_DIR, OPTIMISATION, STB_DIR, WINDOWS_PROFILE,
                           XDK_INCLUDE, game_browser_defines, lto_mode, march_flag, miniupnpc_sources, pgo_mode, compile_launcher, game_defines_and_includes,
                           game_sources, musl_math_cflags, musl_math_sources, pgo_profile, profile_use_flags,
-                          xdk_headers, HALO2_DEFINES, HALO2_DIR, HALO2_PORT_HEADER, HALO2_WMA_FLAGS, WMA_DIR,
+                          xdk_headers, HALO2_DEFINES, HALO2_DIR, HALO2_PORT_HEADER, HALO2_WMA_FLAGS, WMA_DIR, CELT_FLAGS, celt_sources,
                           halo2_sources)
 from .bgfx_build import BgfxTarget, bgfx_build, bgfx_available, bgfx_include_flags
 from .lp64_build import lp64_excluded
@@ -313,7 +313,8 @@ def windows_configure_inputs() -> List[Path]:
     return [Path(__file__), Path("tools/bgfx_build.py"), PORT_CONFIG, PORT_DIR / "src", LINUX_DIR / "src",
             LINUX_DIR / "game", *hud_configure_inputs(),
             # (the server's: ninja server-windows64)
-            Path("tools/server_build.py"), Path("tools/embed_webui.py"), Path("port/linux/host"), Path("server/platform"),
+            Path("tools/server_build.py"), Path("tools/embed_webui.py"), Path("port/linux/host"),
+            Path("port/common/server/host"), Path("server/platform"),
             Path("server/webui"), *modules_configure_inputs()]
 
 
@@ -392,6 +393,14 @@ EXPORTED_INLINE = re.compile(
     re.M,
 )
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+
+# the header inlines' weak definitions (msvc_comdat.c), never LTO bitcode: in
+# a native object each is a COFF weak external, which a unit's COMDAT copy
+# overrides; lld-link reads a weak definition in bitcode as an outright one,
+# so a unit that kept a COMDAT copy of the same function (h2_cinematics.c's
+# valid_real_vector3d_axes2) failed the release link as a duplicate
+MSVC_COMDAT_SOURCE = "port/linux/game/msvc_comdat.c"
 
 
 def inline_export_wrapper(source: Path, build: Path = BUILD) -> Path:
@@ -567,7 +576,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         build_dir=build / "bgfx", archive_command="llvm-ar rcs $out $in",
     )) if use_bgfx else []
     bgfx_cflags = " ".join(bgfx_include_flags()) if use_bgfx else ""
-    # (the server links no SDL: port/linux/host/sdl_headless.c has the few
+    # (the server links no SDL: port/common/server/host/sdl_headless.c has the few
     # functions it calls)
     libs = " ".join(
         ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])
@@ -599,12 +608,15 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             obj = obj_dir / source.with_suffix(".o")
             objects.append(obj)
             compiled = inline_export_wrapper(source, build)
+            unit_extra = extra
+            if source.as_posix() == MSVC_COMDAT_SOURCE:
+                unit_extra = " ".join(flag for flag in extra_cflags if not flag.startswith("-flto"))
             n.build(
                 outputs=obj,
                 rule=f"{prefix}_cc",
                 inputs=compiled,
                 implicit=[*xdk_headers(), prefix_header, tags_header, source, *implicit_inputs, *waits_for],
-                variables={"cflags": f"{cflags} {extra}"},
+                variables={"cflags": f"{cflags} {unit_extra}"},
             )
 
         game_cflags = " ".join([
@@ -650,6 +662,9 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
                            f"-iquote {HALO2_DIR} -include {HALO2_PORT_HEADER} " + " ".join(ffmpeg_cflags),
                            ffmpeg_inputs)
             add_object(WMA_DIR / "wma_decoder.c", f"{abi} -std=gnu11 -O2 -w")
+            # (fsb_celt.c's pthread_once: the platform layer's)
+            for source in celt_sources():
+                add_object(source, " ".join([abi, f"-I{posix_include}", *CELT_FLAGS]))
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():

@@ -8,7 +8,7 @@ game builds, at the commit `RUKUS_VERSION` names.
 
 - `Jolt/`: Jolt Physics v5.5.0's `Jolt` folder, unchanged.
 - `include/rukus.h`, `src/rukus.cpp`: the C interface. The game calls only
-  this (`port/linux/game/physics_jolt.cpp` for the ragdolls,
+  this (`port/common/modes/ragdolls/game/physics_jolt.cpp` for the ragdolls,
   `port/linux/game/halo2/h2_physics_jolt.cpp` for Halo 2 mode's props and
   hulls); nothing in the game calls Jolt itself.
 - `LICENSE`: MIT, with Rukus's and Jolt's copyright lines.

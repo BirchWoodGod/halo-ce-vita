@@ -107,6 +107,7 @@ presses that button, and the right button is B.
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "../src/browser.h"
+#include "network_service.h"
 #include "delta.h"
 #include "halo_port_limits.h"
 #include "halo_join_reasons.h"
@@ -190,6 +191,8 @@ enum
 	OFFER_FAILED_REJOIN_MILLISECONDS = 8000,
 	/* the places the pointer presses a button, drawn each frame */
 	MAXIMUM_TARGETS = 24,
+	/* the list fetched again this often while the screen is up */
+	BROWSER_SCREEN_FETCH_MILLISECONDS = 250,
 };
 
 /* OpenCE's bare name of a map this machine has neither as a Custom Edition
@@ -301,6 +304,11 @@ static struct
 	short count;
 	/* (and room for the empty servers' row: fold_row) */
 	struct browser_game games[BROWSER_MAXIMUM_GAMES + 1];
+	/* when the list was last fetched (system_milliseconds; 0: never), and
+	whether its view folded the empty servers then (view_folds, read once
+	a fetch: compare_games asks it of every pair) */
+	unsigned long fetch_time;
+	boolean folds;
 	/* the view shown (_view_*), kept for the session once chosen (the
 	first from display.online_games_view); the games in it (the empty
 	servers' row not one), and their players */
@@ -2277,7 +2285,7 @@ other game, in their row */
 static boolean folded_game(
 	struct browser_game const *game)
 {
-	return !game->players && game->opence_server && view_folds();
+	return !game->players && game->opence_server && browser_screen.folds;
 }
 
 /* an OpenCE game no one is in (a player's or a dedicated server's): after
@@ -2365,9 +2373,16 @@ static void fetch_games(
 	void)
 {
 	char invite[BROWSER_INVITE_LENGTH + 1];
+	static struct browser_game sorted[BROWSER_MAXIMUM_GAMES];
+	short order[BROWSER_MAXIMUM_GAMES];
 	short index, other;
 
 	boolean fold = view_folds();
+
+	browser_screen.folds = fold;
+	browser_screen.fetch_time = system_milliseconds();
+	if (!browser_screen.fetch_time)
+		browser_screen.fetch_time = 1;
 
 	invite[0] = 0;
 	if (browser_screen.selected >= 0 && browser_screen.selected < browser_screen.count && !fold_selected())
@@ -2385,15 +2400,22 @@ static void fetch_games(
 			browser_screen.games[other++] = browser_screen.games[index];
 	}
 	browser_screen.count = other;
-	/* (insertion: a few dozen games) */
-	for (index = 1; index < browser_screen.count; index++)
+	/* (insertion, of their indexes: a few dozen games, and a game is a
+	large record; stable, as the records' own sort was) */
+	for (index = 0; index < browser_screen.count; index++)
 	{
-		struct browser_game game = browser_screen.games[index];
+		short game = index;
 
-		for (other = index; other > 0 && compare_games(&browser_screen.games[other - 1], &game) > 0; other--)
-			browser_screen.games[other] = browser_screen.games[other - 1];
-		browser_screen.games[other] = game;
+		for (other = index; other > 0 && compare_games(&browser_screen.games[order[other - 1]],
+			&browser_screen.games[game]) > 0; other--)
+		{
+			order[other] = order[other - 1];
+		}
+		order[other] = game;
 	}
+	for (index = 0; index < browser_screen.count; index++)
+		sorted[index] = browser_screen.games[order[index]];
+	csmemcpy(browser_screen.games, sorted, sizeof(sorted[0]) * (size_t)browser_screen.count);
 	browser_screen.listed = browser_screen.count;
 	browser_screen.listed_players = 0;
 	browser_screen.empty_count = 0;
@@ -3342,7 +3364,11 @@ void browser_screen_process(
 
 	struct event_record event;
 
-	fetch_games();
+	/* (the list again a few times a second, not every frame: it is up to
+	BROWSER_MAXIMUM_GAMES records to copy, filter and sort; what the player
+	does that changes it fetches it at once) */
+	if (!browser_screen.fetch_time || system_milliseconds() - browser_screen.fetch_time >= BROWSER_SCREEN_FETCH_MILLISECONDS)
+		fetch_games();
 	if (browser_screen.join_preview)
 	{
 		/* (debug.join_screen's preview: nothing joined to follow) */
@@ -5186,6 +5212,10 @@ static void draw_empty_list(
 	case BROWSER_LIST_OFF:
 		title = "Internet play is off.";
 		line = "Turn on Internet Play in Settings.";
+		break;
+	case BROWSER_LIST_UNAVAILABLE:
+		title = NETWORK_SERVICE_UNAVAILABLE_LINE;
+		line = "Pick Delta in Network Settings.";
 		break;
 	case BROWSER_LIST_FAILED:
 		title = "The game list is offline.";

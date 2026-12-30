@@ -426,13 +426,13 @@ symbols in this file:
 #include "cseries/errors.h"
 
 extern boolean cache_file_tags_are_ce(void);
-/* (port/linux/game/stubbs_mode.c) */
+/* (port/common/modes/stubbs/game/stubbs_mode.c) */
 extern boolean stubbs_mode_active(void);
-extern boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+extern boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 extern boolean stubbs_mode_script_types_pending(void);
 #endif
 /* port: an OpenSauce map's log of what its scripts name that the game lacks
-(port/linux/game/opensauce_survey.c) */
+(port/common/modes/opensauce/game/opensauce_survey.c) */
 #include "opensauce_survey.h"
 
 /* ---------- constants */
@@ -1553,7 +1553,7 @@ static boolean hs_parse_enum(
 
 #ifdef HALO_CUSTOM_EDITION
 	/* port: Stubbs the Zombie's teams by its own names, as the same
-	indices (Stubbs mode only: port/linux/game/stubbs_mode.c) */
+	indices (Stubbs mode only: port/common/modes/stubbs/game/stubbs_mode.c) */
 	if (value_index == enum_definition->count && expression->type == _hs_type_enum_team && stubbs_mode_active())
 	{
 		static char const *const stubbs_teams[] =
@@ -2826,7 +2826,7 @@ static boolean hs_postprocess_passthrough_arguments(
 after object_definition and disguise_type after hud_corner (the order of
 Stubbs's own type names). Its maps' nodes, scripts and globals are numbered
 so; here they are renumbered as Halo's, those two read as strings (Stubbs
-mode's functions take them so: port/linux/game/stubbs_functions.c) */
+mode's functions take them so: port/common/modes/stubbs/game/stubbs_functions.c) */
 static short hs_stubbs_type_to_halo(
 	short type)
 {
@@ -2886,14 +2886,14 @@ boolean hs_compile_postprocess(
 	short resolved_type;
 	struct hs_script *script;
 #ifdef HALO_CUSTOM_EDITION
-	/* (and Stubbs the Zombie's, in Stubbs mode: port/linux/game/stubbs_mode.c;
+	/* (and Stubbs the Zombie's, in Stubbs mode: port/common/modes/stubbs/game/stubbs_mode.c;
 	port: and the Shadowrun prototype's, in its mode, whose scripts call its
-	own functions: port/linux/game/shadowrun_mode.c) */
+	own functions: port/common/modes/shadowrun/game/shadowrun_mode.c) */
 	boolean drop_failed = cache_file_tags_are_ce() || stubbs_mode_active() || shadowrun_mode_active();
 	long failed_count = 0;
 
 	/* port: Stubbs the Zombie's value types in Halo's numbering, in Stubbs
-	mode only, once for each map read (port/linux/game/stubbs_mode.c): a
+	mode only, once for each map read (port/common/modes/stubbs/game/stubbs_mode.c): a
 	reset or revert postprocesses the same nodes again */
 	if (stubbs_mode_active() && stubbs_mode_script_types_pending())
 		hs_stubbs_types_to_halo();

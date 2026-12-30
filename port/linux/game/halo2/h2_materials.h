@@ -24,7 +24,7 @@ shader's 0x70, zero in every Halo CE shader), marked 'h2mt'; the renderer
   the beach's sand 128 x 64).
 
 Nothing of this reaches a Halo CE map: no Halo CE shader carries the mark.
-The quality tier (HALO_H2_MATERIALS, config.toml's graphics.h2_materials:
+The quality tier (HALO_H2_MATERIALS, config.toml's halo2.materials:
 "full" the default everywhere - the Vita's GXM device draws the models'
 per-pixel pass by its Cg twins, rasterizer_vita_custom_programs.h - "cheap"
 a choice: the Vita's settings panel's Halo 2 materials row) chooses at draw
@@ -422,7 +422,7 @@ void h2_material_model_pass_program(
 	float (*uniforms)[4]);
 
 
-/* the tier chosen (HALO_H2_MATERIALS, graphics.h2_materials; it can change
+/* the tier chosen (HALO_H2_MATERIALS, halo2.materials; it can change
 between frames) */
 enum h2_materials_tier h2_materials_tier(void);
 
@@ -461,6 +461,19 @@ int h2_material_specular_program(
 	float bump_scale_u,
 	float bump_scale_v);
 char const *h2_material_specular_source(
+	void);
+
+/* (h2_render_port.c) display.lighting "max" on bgfx's device: the lightmap
+pass's program of its own set for the draw, the level's directed light lit
+again at each pixel's bump (FALSE: Halo 2's pass draws), and taken away
+after it; the program's text */
+boolean h2_material_max_lightmap_begin(
+	struct h2_material_extension const *extension,
+	unsigned long material_color,
+	boolean alpha_tested);
+void h2_material_max_lightmap_end(
+	void);
+char const *h2_material_max_lightmap_source(
 	void);
 
 #endif

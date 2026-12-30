@@ -2,7 +2,7 @@
 OPENSAUCE_POSTPROCESS.H
 
 OpenSauce's post-processing for the maps that carry it
-(port/linux/game/opensauce_postprocess.c): the effects of a map's
+(port/common/modes/opensauce/game/opensauce_postprocess.c): the effects of a map's
 effect_postprocess_collection tag (efpc, with its effect_postprocess_generic
 and shader_postprocess_generic tags: efpg, shpg), its shader_postprocess_
 globals' bloom (sppg), and the pp_* script functions that drive them, drawn
@@ -132,7 +132,7 @@ int halo_opensauce_pp_motion_blur(float amount, float vignette);
 /* the stage ended: the result put back in the back buffer if any drew */
 void halo_opensauce_pp_stage_end(void);
 
-/* ---------- the game's part (port/linux/game/opensauce_postprocess.c) */
+/* ---------- the game's part (port/common/modes/opensauce/game/opensauce_postprocess.c) */
 
 #ifdef OPENSAUCE_POSTPROCESS
 

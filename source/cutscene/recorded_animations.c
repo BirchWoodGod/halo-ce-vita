@@ -106,8 +106,8 @@ symbols in this file:
 #include "units/unit_control_data.h"
 #include "units/units.h"
 #include "units/vehicles.h"
-#include "mcc_recordings.h" /* port: port/linux/game/mcc_recording_control.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "mcc_recordings.h" /* port: port/common/mcc/game/mcc_recording_control.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 /* ---------- constants */
 

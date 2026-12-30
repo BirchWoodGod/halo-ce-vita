@@ -7,7 +7,7 @@ UndefinedBehaviorSanitizer on the 64-bit build's code (rewritten for LP64 and
 compiled with the macOS build's flags, as the game's own units are):
 
   MAP_FUZZ_XBOX     an Xbox map: its header, then its tags through the tag
-                    validator (port/linux/game/tag_validate.c, tag_schema*.c),
+                    validator (port/common/content/game/tag_validate.c, tag_schema*.c),
                     then each of its structure BSPs where it loads, as
                     cache_files.c and tools/map_validate.c do; the tags it
                     lets through checked again must need no more correction.
@@ -37,7 +37,7 @@ compiled with the macOS build's flags, as the game's own units are):
                     and mcc_vorbis_decode where the build has MCC maps,
                     as a Custom Edition sound's permutation is decoded.
   MAP_FUZZ_FORGE_AI a campaign map as Forge's AI characters read one into a
-                    multiplayer map (port/linux/game/forge_ai_tags.c): the
+                    multiplayer map (port/common/modes/forge/game/forge_ai_tags.c): the
                     player's own file, so anything; its header, its tags
                     expanded and moved, the tag validator, the characters'
                     tags reached, copied and numbered, their pixels and
@@ -284,6 +284,42 @@ void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned l
 	(void)bytes;
 	(void)coverage;
 	return NULL;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (a --halo2 build's: Halo 2 and Halo 3 mode's questions, halo2_mode.c and
+the Halo 3 units, which are not linked here; no map made here is theirs) */
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size)
+{
+	return halo_size;
+}
+
+boolean halo2_mode_pixels_range_contains(long offset, long size);
+boolean halo2_mode_pixels_range_contains(long offset, long size)
+{
+	(void)offset;
+	(void)size;
+	return FALSE;
+}
+
+boolean halo3_mode_active(void);
+boolean halo3_mode_active(void)
+{
+	return FALSE;
+}
+
+boolean h3_level_direct_loaded(void);
+boolean h3_level_direct_loaded(void)
+{
+	return FALSE;
+}
+
+boolean h3_level_odst(void);
+boolean h3_level_odst(void)
+{
+	return FALSE;
 }
 #endif
 
@@ -1476,7 +1512,7 @@ static void fuzz_ce_load(unsigned char const *data, struct map_header const *hea
 			(long)(tags_end - CE_TAG_CACHE_BASE) : (long)own_size;
 
 		/* (OpenSauce's layout for a map with OpenSauce's header, as
-		cache_files.c chooses it: port/linux/game/opensauce_map.c) */
+		cache_files.c chooses it: port/common/modes/opensauce/game/opensauce_map.c) */
 		unsigned long opensauce_signature;
 		struct tag_schema_layout const *layout;
 		char const *layout_name;

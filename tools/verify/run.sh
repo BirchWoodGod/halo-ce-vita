@@ -6,6 +6,11 @@
 # VIDEO=x11 (default, DISP=:891) or dummy. WRAP= a command put before the binary. MAP "" = no init.txt.
 # Configuration (environment, or VERIFY_DIR/verify.env, sourced): VERIFY_DIR (runs/, baselines/, the worktrees h3/ h2/
 # or H3_SRC / H2_SRC), MAPS_CE (Halo CE Xbox maps), MAPS_H2 (Halo 2 Xbox maps), MAPS_H3 (Halo 3 360 maps), XVFB.
+# Settings: each run its own config.toml, runs/NAME/saves/config.toml (HALO_CONFIG_PATH), which the game makes with the
+# build's defaults; CONFIG=<file> copies a test's own settings there first. (Without it every run of a binary read and
+# wrote the one config.toml beside that binary: a setting one run changed - the lobby's bot skill, a menu's difficulty -
+# changed the games of every later run of it, and a replay of the same input went another way. HALO_CONFIG_PATH is read
+# by every build but a release build.)
 VERIFY_DIR=${VERIFY_DIR:-$(cd "$(dirname "$0")/../../.." && pwd)}
 [ -f "$VERIFY_DIR/verify.env" ] && . "$VERIFY_DIR/verify.env"
 V=$VERIFY_DIR
@@ -16,6 +21,7 @@ if [ -z "$BIN" ]; then
   if [ -n "$ASAN" ]; then S=${H3_SRC:-$V/h3}; [ $GAME = h2 ] && S=${H2_SRC:-$V/h2}; BIN=$S/build/linux-asan/chupathingy; else S=${H3_SRC:-$V/h3}; [ $GAME = h2 ] && S=${H2_SRC:-$V/h2}; BIN=$S/build/linux/chupathingy; fi
 fi
 mkdir -p "$RUN/home/.cache/mesa" "$RUN/home/.config" "$RUN/home/.local/share" "$RUN/data" "$RUN/saves/private"
+[ -n "$CONFIG" ] && [ ! -e "$RUN/saves/config.toml" ] && cp "$CONFIG" "$RUN/saves/config.toml"
 [ -e "$RUN/data/maps" ] || ln -s ${MAPS_CE:?MAPS_CE} "$RUN/data/maps"
 if [ $GAME = h3 ]; then
   [ -e "$RUN/data/maps_halo3" ] || ln -s ${MAPS_H3:?MAPS_H3} "$RUN/data/maps_halo3"; MODE=halo3
@@ -32,7 +38,7 @@ else PRE=(unshare -rn /bin/bash -c '/usr/bin/ip link set lo up; /usr/bin/ip link
 "${PRE[@]}" \
   env -i PATH=/usr/bin:/bin HOME="$RUN/home" XDG_CACHE_HOME="$RUN/home/.cache" XDG_CONFIG_HOME="$RUN/home/.config" \
   XDG_DATA_HOME="$RUN/home/.local/share" MESA_SHADER_CACHE_DIR="$RUN/home/.cache/mesa" DXVK_STATE_CACHE_PATH="$RUN/home/.cache" \
-  HALO_DATA_ROOT="$RUN/data" HALO_SAVE_ROOT="$RUN/saves" \
+  HALO_DATA_ROOT="$RUN/data" HALO_SAVE_ROOT="$RUN/saves" HALO_CONFIG_PATH="$RUN/saves/config.toml" \
   HALO_UPDATE_AUTO=false HALO_DISCORD_APPLICATION= HALO_CRASH_REPORTS=no HALO_NET_ONLINE=false \
   HALO_NET_LIST_GAMES=false HALO_NET_REPORT_GAMES=false HALO_NET_BROWSER= HALO_NET_JOIN_FROM_CLIPBOARD=false \
   HALO_NET_ALLOW_UPNP=false HALO_NET_MAPS_URL= HALO_DEDICATED_PUBLIC=false HALO_DUMP_URL=http://127.0.0.1:9/upload \

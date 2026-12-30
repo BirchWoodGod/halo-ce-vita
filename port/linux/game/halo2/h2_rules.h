@@ -56,6 +56,9 @@ long h2_rules_juggernaut_pick(long dead_player_index);
 the juggernaut for killing another who is not: -1 on a Halo 2 level (they
 are allies), else 0 */
 long h2_rules_juggernaut_ally_kill_points(void);
+/* (game_allegiance.c) whether two teams are allies in a Halo 2 level's
+Juggernaut: neither is the juggernaut's */
+boolean h2_rules_juggernaut_allies(short team_a, short team_b);
 /* (perf/ce-floor-2) h2_rules_level_fast: h2_level_fast.h */
 #include "h2_level_fast.h"
 
@@ -94,6 +97,9 @@ void h2_rules_variant_defaults(struct game_variant *variant);
 /* (the pregame lobby) the same before any level is loaded, in Halo 2 mode:
 FALSE when the variant is not a stock game type */
 boolean h2_rules_variant_shown(struct game_variant *variant);
+/* (h3_gametypes.c, a game type named in Halo 2 mode) the same from the
+moment it is named, so the game list and the game agree */
+void h2_rules_variant_named(struct game_variant *variant);
 /* the time limit in minutes a game plays to: the options' (MCC's default
 Halo 2 variants have none) */
 short h2_rules_time_limit(short options_time_limit);
@@ -127,5 +133,9 @@ last was picked up or moved, Halo 2's rule, not the CE engine's every
 multiple of its period); NONE while none is due (the last still lies
 there, or its timer has yet to start). FALSE when not a Halo 2 level's game */
 boolean h2_rules_item_next_tick(long equipment_index, long *tick);
+
+/* (game_engine.c) the share of another player's damage a player takes on a
+Halo 2 level: a tenth in the second after he spawns, else all of it */
+real h2_rules_spawn_protection_scale(long damaging_player_index, long damaged_player_index);
 
 #endif

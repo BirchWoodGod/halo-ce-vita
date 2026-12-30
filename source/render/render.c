@@ -109,6 +109,8 @@ void developer_flames_render(void);
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
+void rasterizer_set_frustum_z(real z_near, real z_far); /* port: rasterizer_xbox.c (Halo 3 mode's sky near plane) */
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* ---------- constants */
 
@@ -902,8 +904,22 @@ static void render_window(
 		else
 #endif
 		{
+			/* port: (Halo 3 mode) its sky drawn with its own near plane (halo3_mode_sky_z_near).
+			rasterizer_set_frustum_z writes a depth of -1..1 between its planes, but depth here is
+			clipped and kept 0..1, as the scene's own projection makes it and the sky's layers read it
+			back (h3_sky_layer.h): passed n f / (2f - n) for a near plane n, it makes exactly the 0..1
+			form with near n and far f. Passed n itself the near plane was 2n, and every sky distance
+			read from depth half its own */
+			real sky_z_near = halo3_mode_sky_z_near();
+
+			if (sky_z_near > 0.0f)
+				rasterizer_set_frustum_z(
+					render.camera.z_far * sky_z_near / (2.0f * render.camera.z_far - sky_z_near),
+					render.camera.z_far);
 			HALO_PERF_BEGIN(_halo_perf_world_sky);
 			render_sky();
+			if (sky_z_near > 0.0f)
+				rasterizer_set_frustum_z(0.0f, 0.0f);
 			/* port: (Halo 3 mode) the depth its sky wrote cleared: the scene is drawn over it */
 			if (halo3_mode_sky_depth())
 				rasterizer_sky_depth_clear();
@@ -942,8 +958,11 @@ static void render_window(
 		HALO_PERF_END(_halo_perf_world_lights_setup);
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		HALO_PERF_BEGIN(_halo_perf_objects_models);
+		HALO2_HOOK_SUN_SHADOWS_BEGIN(rasterizer_camera, rasterizer_target == _render_target_primary)
+		HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		render_objects();
 		HALO_PERF_END(_halo_perf_objects_models);
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 		/* port: with OpenSauce's motion blur on, the depth the objects
 		leave, for it to keep them sharp (opensauce_postprocess.c; a no-op
 		otherwise) */
@@ -961,8 +980,10 @@ static void render_window(
 		HALO_PERF_END(_halo_perf_world_structure_setup);
 		HALO2(HALO2_DRAW_LABEL("structure", NULL))
 		HALO_PERF_BEGIN(_halo_perf_world_lightmaps);
+		HALO2_HOOK_SUN_SHADOWS_CAST(2)
 		structure_render_lightmaps();
 		HALO_PERF_END(_halo_perf_world_lightmaps);
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
 		{
@@ -1567,6 +1588,7 @@ void render_frame(
 	parameters.game_time_sec = (real)game_time_get() * (1.0f / TICKS_PER_SECOND);
 #endif
 	rasterizer_frame_begin(&parameters);
+	shield_look_update(); /* port: the shield look, one choice for every view of the frame */
 	rasterizer_windows_begin();
 
 	for (window_index = 0; window_index < window_count; window_index++)

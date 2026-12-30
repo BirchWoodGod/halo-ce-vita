@@ -366,8 +366,9 @@ selection are not implemented; missions start normally at their beginning.
 For local packages, keep `ModInfo.json` and `CampaignInfo.json` at the package
 root and the referenced mission metadata in its original subfolders.
 The maps may remain in the Workshop `maps` folder or sit directly in the root.
-The Android importer performs this layout conversion and preserves the Workshop
-ID in `workshop_id.txt`. Metadata never redirects loading to another package,
+Android has no package importer yet (#4433): copy the package's folder into
+`assets_halo/mcc` by hand, in this layout, for example with `adb push`. To
+keep its Workshop ID, put it in `workshop_id.txt` in the package's folder. Metadata never redirects loading to another package,
 Xbox or CE. A local override never borrows metadata from its Steam counterpart.
 Missing map binaries remain in the declared order: completion stops with a
 diagnostic instead of skipping a mission. Unlisted maps remain independently
@@ -555,8 +556,8 @@ PR #94 supplies an MCC-owned eligibility helper only. MCC peer downloads are
 not enabled by it. The temporary policy covers hand-placed packages and excludes
 recognized Workshop content (numeric package folders or a valid
 `workshop_id.txt`), stock content, loose maps and `_shared`. Desktop players
-continue installing Workshop content through Steam or manually; Android players
-continue using the [package importer](../port/android/README.md#importing-mcc-packages).
+continue installing Workshop content through Steam or manually; Android players copy a package's folder into `assets_halo/mcc` by hand (see
+[Game data](../port/android/README.md#game-data) for the app's folder).
 Steam is not required on Android. This is a scope restriction, not a claim that
 Workshop maps are unsafe or that manually copied maps are safe.
 
@@ -594,36 +595,36 @@ are not an MCC implementation dependency. The independent components are:
 
 | Component | Responsibility |
 | --- | --- |
-| `port/linux/game/mcc_package.c` | Validated package paths and explicit resource overrides. |
-| `port/linux/game/mcc_maps.c` | Catalog, display identities, names and descriptions. |
-| `port/linux/game/mcc_cache_format.c` | Portable little-endian version-13 reader and file-range audit. |
-| `port/linux/game/mcc_cache.c` | MCC path admission, read-only file lifetime, conversion and streaming dispatch. |
-| `port/linux/game/mcc_identity.c`, `content_sha256.c` and `mcc_precache.c` | SHA-256 session content checks, local package resolution and metadata-based readiness caching. |
-| `port/linux/game/mcc_main.c` | MCC load-failure recovery through the native main-menu lifecycle. |
-| `port/linux/game/mcc_ui.c` and `mcc_ui_network.inl` | MCC in-map widget actions, settings routing, checkpoint/quit behavior and synchronized network restarts. |
-| `port/linux/game/mcc_pause.c` and `mcc_pause_runtime.c` | Generated stock-style pause layouts, objective display, independent UI art and atomic publication/lifetime of the appended tags. |
-| `port/linux/game/mcc_ui_teams.c` | Authenticated team-only requests during MCC multiplayer rounds, with host balance checks and normal respawn replication. |
-| `port/linux/src/mcc_memory.c` | Separate 64 MiB linked tag window; never replaces an existing allocation. |
-| `port/linux/game/mcc_geometry.c` | New model descriptors, model vertex/index conversion, external BSP vertex streams and node palettes. |
-| `port/linux/game/mcc_audio.c` | MCC sound decoding, resampling and Xbox ADPCM encoding into an MCC virtual stream. |
-| `port/linux/game/mcc_resources.c` | MCC-only resource selection, dependency fingerprints, indexed reads and file lifetime. |
-| `port/linux/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
-| `port/linux/game/mcc_bitmaps.c` | MCC pixel layout, BC7 decoding and shader/HUD channel normalization into an MCC virtual stream. |
-| `port/linux/game/mcc_texture_cache.c` and `port/linux/src/mcc_texture_bridge.c` | Direct bindings of checked MCC pixel allocations and lazy GPU textures, independent of the Xbox/CE staging cache. |
-| `port/linux/game/mcc_tags.c` | MCC metadata, shader-type, HUD placement and widget normalization. |
-| `port/linux/game/mcc_hud.c` | MCC bitmap/placement scaling, including nested weapon and grenade HUD items. |
-| `port/linux/game/mcc_hud_draw.c` | MCC canvas, glyph geometry and text advances; neutral dispatch for Xbox/CE. |
-| `port/linux/game/mcc_terminal.c` | MCC terminal-only font scaling; preserves the map's HUD fonts and all legacy rendering. |
-| `port/linux/game/mcc_scripts.c` | Name-based MCC function/global linking and supported MCC native functions. |
-| `port/linux/game/mcc_campaign.c` | Local-player/authority queries, gravity, campaign markers and scoped global permissions. |
-| `port/linux/game/mcc_syntax.c` | MCC's 32,767-slot syntax validation and traversal workspace. |
-| `port/linux/game/mcc_script_parameters.c`, `mcc_script_runtime.inl`, `mcc_script_threads.inl` | MCC parameter metadata/scopes and bounded, checkpointed interpreter stacks. |
-| `port/linux/game/mcc_objects.c` | MCC multiplayer vehicle placement masks. |
-| `port/linux/game/mcc_grenades.c` | MCC slots 2/3, salted unit inventories, pickup/throw/drop behavior and HUD. |
-| `port/linux/game/mcc_player.c` | MCC grenade selection/action checks and starting-profile counts. |
-| `port/linux/game/mcc_network.c` | MCC host inventory and campaign-state messages over the existing distributed transport. |
-| `port/linux/game/mcc_checkpoint.c` | MCC inventory/campaign snapshot inside proven-unused CPU save memory. |
-| `port/linux/game/mcc_tag_validate.c` | Independent range/ownership state while applying stock tag schemas and their validators. |
+| `port/common/mcc/game/mcc_package.c` | Validated package paths and explicit resource overrides. |
+| `port/common/mcc/game/mcc_maps.c` | Catalog, display identities, names and descriptions. |
+| `port/common/mcc/game/mcc_cache_format.c` | Portable little-endian version-13 reader and file-range audit. |
+| `port/common/mcc/game/mcc_cache.c` | MCC path admission, read-only file lifetime, conversion and streaming dispatch. |
+| `port/common/mcc/game/mcc_identity.c`, `content_sha256.c` and `mcc_precache.c` | SHA-256 session content checks, local package resolution and metadata-based readiness caching. |
+| `port/common/mcc/game/mcc_main.c` | MCC load-failure recovery through the native main-menu lifecycle. |
+| `port/common/mcc/game/mcc_ui.c` and `mcc_ui_network.inl` | MCC in-map widget actions, settings routing, checkpoint/quit behavior and synchronized network restarts. |
+| `port/common/mcc/game/mcc_pause.c` and `mcc_pause_runtime.c` | Generated stock-style pause layouts, objective display, independent UI art and atomic publication/lifetime of the appended tags. |
+| `port/common/mcc/game/mcc_ui_teams.c` | Authenticated team-only requests during MCC multiplayer rounds, with host balance checks and normal respawn replication. |
+| `port/common/mcc/host/mcc_memory.c` | Separate 64 MiB linked tag window; never replaces an existing allocation. |
+| `port/common/mcc/game/mcc_geometry.c` | New model descriptors, model vertex/index conversion, external BSP vertex streams and node palettes. |
+| `port/common/mcc/game/mcc_audio.c` | MCC sound decoding, resampling and Xbox ADPCM encoding into an MCC virtual stream. |
+| `port/common/mcc/game/mcc_resources.c` | MCC-only resource selection, dependency fingerprints, indexed reads and file lifetime. |
+| `port/common/content/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
+| `port/common/mcc/game/mcc_bitmaps.c` | MCC pixel layout, BC7 decoding and shader/HUD channel normalization into an MCC virtual stream. |
+| `port/common/mcc/game/mcc_texture_cache.c` and `port/common/mcc/host/mcc_texture_bridge.c` | Direct bindings of checked MCC pixel allocations and lazy GPU textures, independent of the Xbox/CE staging cache. |
+| `port/common/mcc/game/mcc_tags.c` | MCC metadata, shader-type, HUD placement and widget normalization. |
+| `port/common/mcc/game/mcc_hud.c` | MCC bitmap/placement scaling, including nested weapon and grenade HUD items. |
+| `port/common/mcc/game/mcc_hud_draw.c` | MCC canvas, glyph geometry and text advances; neutral dispatch for Xbox/CE. |
+| `port/common/mcc/game/mcc_terminal.c` | MCC terminal-only font scaling; preserves the map's HUD fonts and all legacy rendering. |
+| `port/common/mcc/game/mcc_scripts.c` | Name-based MCC function/global linking and supported MCC native functions. |
+| `port/common/mcc/game/mcc_campaign.c` | Local-player/authority queries, gravity, campaign markers and scoped global permissions. |
+| `port/common/mcc/game/mcc_syntax.c` | MCC's 32,767-slot syntax validation and traversal workspace. |
+| `port/common/mcc/game/mcc_script_parameters.c`, `mcc_script_runtime.inl`, `mcc_script_threads.inl` | MCC parameter metadata/scopes and bounded, checkpointed interpreter stacks. |
+| `port/common/mcc/game/mcc_objects.c` | MCC multiplayer vehicle placement masks. |
+| `port/common/mcc/game/mcc_grenades.c` | MCC slots 2/3, salted unit inventories, pickup/throw/drop behavior and HUD. |
+| `port/common/mcc/game/mcc_player.c` | MCC grenade selection/action checks and starting-profile counts. |
+| `port/common/mcc/game/mcc_network.c` | MCC host inventory and campaign-state messages over the existing distributed transport. |
+| `port/common/mcc/game/mcc_checkpoint.c` | MCC inventory/campaign snapshot inside proven-unused CPU save memory. |
+| `port/common/mcc/game/mcc_tag_validate.c` | Independent range/ownership state while applying stock tag schemas and their validators. |
 
 Shared engine entry points have additive MCC dispatch for an MCC-namespaced
 level or active MCC state. They route cache lifetime, raw resources, BSPs,
@@ -2638,7 +2639,7 @@ player's view. In a hidden Windows reproduction, the original firing effect
 and projectile markers both resolved; that did not establish that the
 separate attached particle systems were working.
 
-[mcc_particles.c](../port/linux/game/mcc_particles.c) supplies the missing
+[mcc_particles.c](../port/common/mcc/game/mcc_particles.c) supplies the missing
 MCC behavior. `mcc_particle_system_markers` uses the active local viewmodel's
 marker for first-person-only types; a missing marker, remote or holstered
 weapon, deleted handle or third-person camera does not fall back to the world
@@ -2697,7 +2698,7 @@ That's Just... Wrong, Thunderstorm), reads Sputnik and Bandanna, and resets
 the ones the MCC menu may have turned on; the earlier design, which held
 every skull at false and refused an enable, would not load it.
 
-`port/linux/game/mcc_skulls.c` appends the same 29 globals (28 skulls and
+`port/common/mcc/game/mcc_skulls.c` appends the same 29 globals (28 skulls and
 `force_coop`) to the engine's external global table (after every existing
 entry, so no index a map was compiled with moves), which an MCC map's scripts
 may set as they may any external global, clears them when a level starts and turns

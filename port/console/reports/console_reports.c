@@ -10,6 +10,7 @@ the game's end, and its thread).
 
 #include "port/console/link/console_link.h"
 #include "port/linux/src/game_report.h"
+#include "port/linux/src/network_gate.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -221,8 +222,9 @@ int console_reports_joined_game(int teams, int red_score, int blue_score, int du
 	char *report;
 	int kind;
 
-	/* (the player's choice first: off sends nothing, nor asks anything) */
-	if (!config_boolean("network.report_joined_games"))
+	/* (the player's choice first: off sends nothing, nor asks anything; nor
+	with internet play off, network_gate.h) */
+	if (!config_boolean("network.report_joined_games") || !network_online_allowed())
 		return 0;
 	/* (only a game joined from Online Games has an invite the site knows it
 	by: a system link game is not reported. Said once, so that a player who

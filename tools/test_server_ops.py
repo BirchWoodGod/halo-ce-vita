@@ -2,8 +2,8 @@
 the "!op <code>" sign-in line, the chat commands an OP may say, the "[OP]"
 claim, and ops.txt's lines.
 
-The functions are taken from port/linux/host/server_commands.c and compiled
-with port/linux/game/content_sha256.c; where the host's chat asks about a
+The functions are taken from port/common/server/host/server_commands.c and compiled
+with port/common/content/game/content_sha256.c; where the host's chat asks about a
 line (chat.c's host_line), what the audit keeps of sv_op and where sv_op is
 taken from are read from the source.
 
@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-COMMANDS = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text(encoding="utf-8")
+COMMANDS = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text(encoding="utf-8")
 CHAT = (ROOT / "port" / "linux" / "game" / "chat.c").read_text(encoding="utf-8")
 ROLES = (ROOT / "server" / "platform" / "control_roles.c").read_text(encoding="utf-8")
 
@@ -114,7 +114,7 @@ def output(tmp_path_factory):
     (folder / "test.c").write_text(source, encoding="utf-8")
     game = ROOT / "port" / "linux" / "game"
     subprocess.run([compiler, "-std=c99", "-Wall", "-Werror", "-Wno-unused-function", "-I", str(game),
-                    "-o", str(folder / "test"), str(folder / "test.c"), str(game / "content_sha256.c")], check=True)
+                    "-o", str(folder / "test"), str(folder / "test.c"), str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c")], check=True)
     lines = subprocess.run([str(folder / "test")], check=True, capture_output=True, text=True).stdout.splitlines()
     return dict(line.split(" ", 1) for line in lines)
 

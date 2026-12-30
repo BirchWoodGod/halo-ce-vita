@@ -2,7 +2,7 @@
 STUBBS_FUNCTIONS.H
 
 Stubbs the Zombie's script functions, a table of their own after Halo's
-(port/linux/game/stubbs_functions.c; Stubbs mode only). A function whose
+(port/common/modes/stubbs/game/stubbs_functions.c; Stubbs mode only). A function whose
 body belongs to another part of the mode calls that part's hook
 (stubbs_campaign.h, stubbs_player.h).
 

@@ -276,7 +276,7 @@ int opence_wire_enemy_seat_allowed(int enemy_vehicle_entry, int target_is_vehicl
 struct game_variant;
 struct network_game_server;
 
-/* a dedicated server's settings (port/linux/host/dedicated.c): whether
+/* a dedicated server's settings (port/common/server/host/dedicated.c): whether
 this host may host OpenCE's optional rules at all (a player's host never
 does: its gametype's flag is not played online), and enemy vehicle entry's
 override (server.enemy_vehicle_entry_override_gametype: value takes the
@@ -397,13 +397,16 @@ whether a player may draw their own shield look rather than the stock one.
 - (network_distributed.c, a client) what a host's message 113 says (1 or 0),
   and a new game, which takes it back to "not allowed" until the host says;
 - whether this machine's player may: always in co-op and with no network
-  game; a client of a network game as its host last said (an older host, and
-  ours, which send none, allow none). Our hosts send no 113 yet: their own
-  players keep the stock look, as OpenCE's clients on them do. This build
-  draws only the stock look, so nothing reads this before enhanced shields */
+  game; a host by its own permission (network_distributed_host_allows_shield_look,
+  which our hosts send as 113 to the machines that joined with the lobby bit);
+  a client of a network game as its host last said (an older host, which
+  sends none, allows none). The shield look reads it (shield_look.c) */
 void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_new_game(void);
 int opence_wire_shield_look_allowed(void);
+/* (a host) whether a machine reads 113: it joined with the lobby bit (OpenCE
+  46 and our own clients); a Legacy 44 client is never sent it */
+int opence_wire_host_machine_reads_shield_look(long machine_index);
 
 /* (a client, as the host's settings come) logs the optional rules the host
 turned on for the round when they change: "OpenCE's enemy vehicle entry is on

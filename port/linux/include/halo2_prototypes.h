@@ -183,6 +183,14 @@ unsigned short h3_equipment_net_entry_size(void);
 void h3_equipment_net_host_tick(void);
 void h3_equipment_net_send_all(long machine_index);
 void h3_equipment_net_handle(void const *entries, short count, long machine_index);
+/* (Halo 3 mode: halo2/h3_host_migration.c, network.host_migration) */
+unsigned short h3_host_migration_entry_size(void);
+void h3_host_migration_host_tick(void);
+void h3_host_migration_client_tick(void);
+void h3_host_migration_handle(void const *entries, short count, long machine_index);
+unsigned char h3_host_migration_host_lost(void);
+struct network_game_server_client_machine;
+unsigned char h3_host_migration_rejoin_message(struct network_game_server_client_machine *machine, void const *message, long size);
 void h2_hud_nav_point_tint(long rgb);
 void h2_hud_nav_point_goal(long viewer_player_index, long subject_player_index);
 void h2_lighting_object_type(short type);

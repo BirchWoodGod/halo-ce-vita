@@ -147,9 +147,9 @@ symbols in this file:
 #include "text/text_group.h"
 #include "text/unicode.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
@@ -589,6 +589,8 @@ static wchar_t const *hud_message_port_key_verb(
 	return buffer;
 }
 
+HALO2(/* port (Halo 3 mode): the seat prompt's verb "Hold" where Halo 3 takes the seat with the button held (hud.c, h3_spec_rules.c's h3_spec_seat_held): the stand-in message's last word before the button, "Press ", made "Hold " */ boolean halo3_mode_active(void); static boolean hud_h3_prompt_hold[MAXIMUM_LOCAL_PLAYERS]; static wchar_t hud_h3_hold_text[128]; void hud_h3_prompt_hold_set(short local_player_index, boolean hold) { if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS && halo3_mode_active()) hud_h3_prompt_hold[local_player_index] = hold; } static wchar_t const *hud_message_h3_hold_verb(short local_player_index, wchar_t const *text) { wchar_t *buffer = hud_h3_hold_text; long count = NUMBEROF(hud_h3_hold_text); static wchar_t const press[] = L"Press "; static wchar_t const hold[] = L"Hold "; long press_length = NUMBEROF(press) - 1, hold_length = NUMBEROF(hold) - 1, length = 0, index; if (!halo3_mode_active() || local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS || !hud_h3_prompt_hold[local_player_index]) return text; while (text && text[length]) length++; if (length < press_length || length - press_length + hold_length >= count || csmemcmp(text + length - press_length, press, press_length * sizeof(wchar_t))) return text; for (index = 0; index < length - press_length; index++) buffer[index] = text[index]; for (index = 0; index <= hold_length; index++) buffer[length - press_length + index] = hold[index]; return buffer; })
+
 /* port: where a message's text breaks its line ("|n", as draw_string reads
 it, or a return): the first break's index, and the index just past the last
 one (0 with none) */
@@ -731,7 +733,7 @@ static void hud_message_text_place(
 
 #ifdef HALO_MEDAL_ICONS
 /* port: a kill's medals at the end of its line (display.medals,
-port/linux/game/medal_hud.c): after the ink of its last line drawn, with a
+port/common/ui/game/medal_hud.c): after the ink of its last line drawn, with a
 button icon's gap to it (the ink, not the font tag's advance, as above), as
 tall as the text and a little more, centered on it; the icons alone at the
 line's start. A line is drawn in one line's bounds: a text of more lines
@@ -1713,7 +1715,7 @@ long hud_get_font_index(
 }
 
 /* port: the HUD's smaller font (its split screen's), for text set beside
-the Shadowrun prototype's slot boxes (port/linux/game/shadowrun_buy_menu.c) */
+the Shadowrun prototype's slot boxes (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 long hud_get_small_font_index(
 	void)
 {
@@ -1736,6 +1738,20 @@ void hud_messaging_globals_update(
 	hud_messaging_globals->magic_number = 0;
 	return;
 }
+
+#ifdef HALO_PORT_CHAT
+/* port (#2974): whether a line has a Quake color code (a kill feed name's) */
+static boolean hud_message_port_has_codes(
+	wchar_t const *text)
+{
+	for (; text && *text; text++)
+	{
+		if (text[0] == L'^' && text[1])
+			return TRUE;
+	}
+	return FALSE;
+}
+#endif
 
 void hud_print_message(
 	short local_player_index,
@@ -1925,7 +1941,7 @@ void hud_messaging_update(
 				font->descending_height +
 				font->ascending_height;
 			/* port: Shadowrun mode's HUD has its top left where these start:
-			under it (port/linux/game/shadowrun_mode.c) */
+			under it (port/common/modes/shadowrun/game/shadowrun_mode.c) */
 			line_top = shadowrun_mode_hud_messages_top(line_top);
 		}
 		first_line_height = line_height;
@@ -2113,6 +2129,7 @@ void hud_messaging_update(
 									text = hud_message_port_key_verb(text, pressed_text, NUMBEROF(pressed_text));
 								}
 							}
+							HALO2(if (halo3_mode_active() && state_active && !objective_active && !help_active && hud_h2_prompt_tail[local_player_index] && hud_h2_prompt_message[local_player_index] == (void const *)message) text = hud_message_h3_hold_verb(local_player_index, text);)
 							hud_message_text_place(&line_bounds, &line_cursor, text, &text_bounds);
 							line_cursor.x0 -= HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) ? 0 : 3, 3);
 							text_bounds.x0 = line_bounds.x0;
@@ -2498,6 +2515,19 @@ void hud_messaging_update(
 				wchar_t const *words = message->text;
 
 				HALO2({ /* port: a Halo 2 line's picture at its start (its medal's: h2_hud.c), the words after it */ short h2_hud_message_picture(wchar_t c, long font_index, short x, short top, short line_height, real alpha); short across = h2_hud_message_picture(words[0], font_index, message_bounds.x0, message_bounds.y0, line_height, text_color.alpha); if (across) { words++; if (across > 0) message_bounds.x0 += across; } })
+#ifdef HALO_PORT_CHAT
+				/* port (#2974): a kill feed line's names with color codes
+				(game_engine.c's multiplayer_message) drawn in their colors,
+				as chat draws them; with chat.colors off, without the codes */
+				if (hud_message_port_has_codes(words))
+				{
+					void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color,
+						wchar_t const *name, boolean centered);
+
+					chat_draw_name(&message_bounds, font_index, &text_color, words, FALSE);
+				}
+				else
+#endif
 				rasterizer_draw_unicode_string(
 					&message_bounds,
 					NULL,

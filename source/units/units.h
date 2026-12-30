@@ -317,7 +317,7 @@ enum
 	NUMBER_OF_UNIT_WEAPON_CLASS_ANIMATIONS,
 };
 
-#if defined(HALO_ARK) || defined(HALO_HALO2)
+#if defined(HALO_HALO2)
 /* port: Halo 2's gestures, which its vocalizations play (the dialogue
 globals' vocalization "animation impulse": shakefist, cheer, taunt, point,
 hold, wave, advance, fallback) - slots after this engine's, which only a
@@ -854,8 +854,12 @@ void unit_port_play_user_animation(
 	boolean interpolate,
 	short frame_index);
 /* port: an OpenSauce map's actor variant transforms
-(port/linux/game/opensauce_transforms.c): the unit readies its desired
+(port/common/modes/opensauce/game/opensauce_transforms.c): the unit readies its desired
 weapon at once, and goes back to standing idle */
+/* port: every weapon of the unit deleted, the one in hand too (the game
+modes layer's host-given weapons: source/game/game_modes.c) */
+void unit_port_delete_weapons(
+	long unit_index);
 void unit_port_ready_desired_weapon(
 	long unit_index);
 void unit_port_animation_set_idle(
@@ -881,7 +885,7 @@ void unit_impact_melee_damage(
 void scripting_magic_melee_attack(
 	void);
 /* port: units.c's animation functions, for OpenSauce's unit extensions
-(port/linux/game/opensauce_units.c) */
+(port/common/modes/opensauce/game/opensauce_units.c) */
 boolean unit_animation_state_interruptable_external(
 	long unit_index,
 	short desired_state);

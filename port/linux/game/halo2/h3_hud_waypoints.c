@@ -203,7 +203,7 @@ static boolean h3_hud_waypoints_setting(void)
 
 static boolean h3w_log_on(void)
 {
-	char const *value = getenv("HALO_H3_WAYPOINTS_LOG");
+	char const *value = HALO_ENV_TICK("HALO_H3_WAYPOINTS_LOG");
 
 	return value && *value && atoi(value) != 0;
 }
@@ -880,6 +880,12 @@ boolean h3_hud_waypoints_point(short local_player_index, real_point3d const *pos
 
 /* (hud.c) whether a Halo 3 level's waypoints draw the players' markers and
 names, in place of this engine's triangles and names over their heads */
+/* (h3_warm.c, the loading screen still up) the waypoints' sheet read now, where a game draws them */
+void h3_hud_waypoints_read(void)
+{
+	(void)h3w_active();
+}
+
 int h3_hud_waypoints_players_drawn(void)
 {
 	return h3w_active();
@@ -896,7 +902,7 @@ void h3_hud_waypoints_players(short local_player_index)
 	if (!h3w_active() || player_index == NONE || !(own = player_try_and_get(player_index)))
 		return;
 	/* (a test: HALO_H3_WAYPOINTS_SHEET=1 shows the whole sheet, white, twice its size, at the view's left) */
-	if (getenv("HALO_H3_WAYPOINTS_SHEET") && atoi(getenv("HALO_H3_WAYPOINTS_SHEET")))
+	if (HALO_ENV_TICK("HALO_H3_WAYPOINTS_SHEET") && atoi(HALO_ENV_TICK("HALO_H3_WAYPOINTS_SHEET")))
 	{
 		static float const white[3] = { 1.0f, 1.0f, 1.0f };
 		struct bitmap_data *texture = h3w_sheet(white);

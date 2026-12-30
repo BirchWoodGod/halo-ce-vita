@@ -109,6 +109,12 @@ static BOOL bg_hdr10(void);
 /* display.glow's bloom over a window's 3D view (modern_lighting.c's
 halo_ml_bloom, drawn by bgfx) */
 static void bg_glow(short x0, short y0, short x1, short y1);
+/* Halo 2's bloom over a Halo 2 level's frame (h2_bloom.c's halo_bloom_pass,
+drawn by bgfx) */
+static void bg_h2_bloom(float threshold, float brightness);
+/* Halo 2's menus' blur of the frame so far (h2_menu.c's halo_menu_blur_pass,
+drawn by bgfx) */
+static void bg_h2_menu_blur(float passes);
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 /* a Halo 3 level's frame pass drawn by bgfx (h3_frame_bgfx.inl) */
 struct halo_h3_frame_parameters;
@@ -846,6 +852,7 @@ struct vertex_shader_object
 	world the lit form that hands on the world position for OpenSauce's
 	shader extensions too */
 	void *bg_shader[16];
+	unsigned short bg_vertex_inputs;
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -1766,14 +1773,13 @@ void WINAPI D3DDevice_BlockUntilVerticalBlank(void)
 
 /* ---------- GL helpers */
 
-GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
+/* a shader's text handed to the driver, as it compiles here: Halo 2 mode's
+own texts with this context's #version line. The shader cache's warming
+and the loading screen's compiles hand theirs over this way too
+(xgpu_shader_cache.c), so that a text kept from an earlier run compiles as
+it did then */
+void xgpu_shader_source(GLuint shader, GLenum type, const char *source)
 {
-	GLuint shader = glCreateShader(type);
-	GLint status = 0;
-#ifdef HALO_BGFX
-	double start = stats_seconds();
-#endif
-
 #ifdef HALO_HALO2
 	/* (Halo 2 mode's own shaders are written with 4.5's #version line: on a
 	context that takes an older one (macOS's 4.1, an older driver) they take
@@ -1799,10 +1805,23 @@ GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
 				"\tgl_Position.y = -gl_Position.y;\n\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n}\n";
 		}
 		glShaderSource(shader, count, parts, NULL);
+		return;
 	}
-	else
+#else
+	(void)type;
 #endif
 	glShaderSource(shader, 1, &source, NULL);
+}
+
+GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
+{
+	GLuint shader = glCreateShader(type);
+	GLint status = 0;
+#ifdef HALO_BGFX
+	double start = stats_seconds();
+#endif
+
+	xgpu_shader_source(shader, type, source);
 	glCompileShader(shader);
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
 #ifdef HALO_BGFX
@@ -2376,6 +2395,34 @@ static BOOL visibility_results_buffered(void)
 }
 #endif
 
+#ifndef HALO_GL_ES
+/* whether Mesa's renderer string names Intel graphics older than Gen12
+(Tiger Lake): "Mesa Intel(R) UHD Graphics 630 (CFL GT2)", Mesa's own short
+names for the chips, Gen7 (Ivy Bridge) to Gen11 (Ice Lake). Anything else
+(Gen12 and newer, or a name this list does not know) counts as Gen12 */
+static BOOL intel_before_gen12(const char *renderer)
+{
+	static const char *const older[] =
+	{
+		"IVB", "BYT", "HSW", "BDW", "CHV", "SKL", "BXT", "APL", "KBL", "AML", "GLK", "CFL", "WHL", "CML", "ICL",
+		"EHL", "JSL"
+	};
+	const char *name = renderer ? strrchr(renderer, '(') : NULL;
+	size_t length, index;
+
+	if (!name)
+		return FALSE;
+	name++;
+	length = strcspn(name, " -)");
+	for (index = 0; index < sizeof(older) / sizeof(older[0]); index++)
+	{
+		if (strlen(older[index]) == length && !strncmp(name, older[index], length))
+			return TRUE;
+	}
+	return FALSE;
+}
+#endif
+
 static void gl_initialize(void)
 {
 	GLint major = 0, minor = 0;
@@ -2545,12 +2592,14 @@ static void gl_initialize(void)
 		const char *renderer = (const char *)glGetString(GL_RENDERER);
 
 		if (every < 0)
-			every = renderer && strstr(renderer, "Mesa Intel") ? 3 : 0;
+			every = renderer && strstr(renderer, "Mesa Intel") && !intel_before_gen12(renderer) ? 3 : 0;
 		if (every > 0 && glMemoryBarrier)
 		{
 			device.flush_every = (unsigned long)every;
 			platform_log("GPU: a pipeline flush every %ld draws", every);
 		}
+		else if (!every && renderer && strstr(renderer, "Mesa Intel") && config_integer("debug.gpu_flush_draws") < 0)
+			platform_log("GPU: no pipeline flush: %s is older than the Intel graphics that hung (draw_flush)", renderer);
 #ifdef XGPU_GL_LEGACY_AT_RUN_TIME
 		else if (every > 0)
 			platform_log("GPU: no glMemoryBarrier (OpenGL 4.2) in this context: the pipeline flush every %ld draws is unavailable", every);
@@ -3055,6 +3104,10 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	/* (a platform's read that predates a field leaves it 0) */
 	memset(&state, 0, sizeof(state));
 	platform_menus_set_active(menus_active != 0);
+#ifdef HALO_STEAM_DECK
+	/* (the menus' frame cap, tuning.menu_fps: sdl_platform.c) */
+	platform_menus_drawn(menus_active != 0);
+#endif
 	platform_ui_pointer_set_active(menus_active != 0);
 #if defined(HALO_BGFX) && defined(HALO_VULKAN)
 	if (!menus_active || !(device.gl_ready || bg_active() || vk_active()) || !platform_ui_pointer_read(&state))
@@ -3868,6 +3921,13 @@ HRESULT WINAPI D3DDevice_CreateVertexShader(CONST DWORD *declaration, CONST DWOR
 		object->instruction_count = function[0] >> 16;
 		object->instructions = malloc(object->instruction_count * 4 * sizeof(DWORD));
 		memcpy(object->instructions, function + 1, object->instruction_count * 4 * sizeof(DWORD));
+#ifdef HALO_BGFX
+		/* All input operands of an NV2A instruction share one selector
+		(nv2a_vsh.c, _mux_input). Include even unused selectors so this
+		is a conservative mask for every lighting variant. */
+		for (unsigned long i = 0; i < object->instruction_count; i++)
+			object->bg_vertex_inputs |= 1U << ((object->instructions[4 * i + 1] >> 9) & 15);
+#endif
 #ifdef HALO_SHADER_PREP
 		object->code_hash = xgpu_vertex_code_hash(object->instructions, object->instruction_count * 4);
 		prep_vertex_program_made(object);
@@ -5325,7 +5385,13 @@ and the reset that follows takes the desktop's other programs with it.
 Intel's workaround for a hang of this kind on their DG2 graphics
 (Wa_16014538804) is a flush at least every 3 draws, which Mesa does not
 apply to the others. A memory barrier is one (and only that: nothing
-here writes images). (OpenGL 4.2's: macOS's 4.1 has none, and needs none.) */
+here writes images). (OpenGL 4.2's: macOS's 4.1 has none, and needs none.)
+The hang that added it was most likely on Raptor Lake's graphics, Gen12
+as DG2 is (the frame cap's note in sdl_platform.c, frame_interval_ns, was
+written the same night for a hang of the same kind there); none was seen
+on older graphics. By default the flush is for Gen12 and newer, and for
+any Intel graphics intel_before_gen12 does not know, not for the older
+ones it names. */
 static void draw_flush(void)
 {
 #ifndef HALO_GL_ES
@@ -8150,19 +8216,34 @@ static void hdr_window_encoding(float encoding[4])
 	}
 }
 
+/* display.gamma (BRIGHTNESS): the power the picture is raised to on its way
+to the window, 1 / gamma for gamma 0.5 to 2; 1, the default, as drawn */
+static float present_gamma_power(void)
+{
+#if defined(HALO_GL_ES) || defined(HALO_CONSOLE_GL_LAYER)
+	return 1.0f;
+#else
+	double gamma = config_real("display.gamma");
+
+	if (!(gamma == gamma) || gamma == 1.0)
+		return 1.0f;
+	return (float)(1.0 / (gamma < 0.5 ? 0.5 : gamma > 2.0 ? 2.0 : gamma));
+#endif
+}
+
 /* the back buffer into the window's x, y, width, height by display.hdr's
-shader, where a blit would not do (the back buffer is half floats, or the
-window is floating point); FALSE for the blit */
-static BOOL hdr_present(const struct render_target_entry *back_buffer, GLuint read_framebuffer, int x, int y,
-	int width, int height)
+shader, where a blit would not do (the back buffer is half floats, the
+window is floating point, or display.gamma lifts or deepens the picture);
+FALSE for the blit */
+static BOOL shader_present(const struct render_target_entry *back_buffer, int x, int y, int width, int height)
 {
 	float encoding[4];
+	float power = present_gamma_power();
 
-	(void)read_framebuffer;
-	if (back_buffer->target.format != GL_RGBA16F && !hdr.float_window)
+	if (back_buffer->target.format != GL_RGBA16F && !hdr.float_window && power == 1.0f)
 		return FALSE;
 	hdr_window_encoding(encoding);
-	if (!xgpu_post_present(back_buffer->target.texture, x, y, width, height, encoding))
+	if (!xgpu_post_present(back_buffer->target.texture, x, y, width, height, encoding, power))
 		return FALSE;
 	glBindVertexArray(device.vertex_array);
 	return TRUE;
@@ -8917,7 +8998,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		/* (display.hdr's back buffer, or display.hdr_output's window, by a
 		shader: a blit neither makes the pixels linear nor clamps them as the
 		tone mapping left them) */
-		if (!hdr_present(back_buffer, read_framebuffer, x, y, width, height))
+		if (!shader_present(back_buffer, x, y, width, height))
 		{
 			glBindFramebuffer(GL_READ_FRAMEBUFFER, read_framebuffer);
 			/* row 0 of the render target is the top of the picture */
@@ -9212,7 +9293,7 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 			return;
 		}
 	}
-	halo2_custom_fragment.fragment = xgpu_compile_shader(GL_FRAGMENT_SHADER, source, "Halo 2 pass fragment");
+	halo2_custom_fragment.fragment = xgpu_shader_cache_compile(GL_FRAGMENT_SHADER, source, "Halo 2 pass fragment");
 	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
 	{
 		halo2_custom_shaders[halo2_custom_shader_count].source = source;
@@ -9869,7 +9950,7 @@ static GLuint halo2_custom_shader_get(GLenum type, const char *source, const cha
 		if (halo2_custom_shaders[i].source == source)
 			return halo2_custom_shaders[i].shader;
 	}
-	shader = xgpu_compile_shader(type, source, what);
+	shader = xgpu_shader_cache_compile(type, source, what);
 	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
 	{
 		halo2_custom_shaders[halo2_custom_shader_count].source = source;
@@ -9901,6 +9982,12 @@ static void halo2_custom_pair_set(const char *vertex_source, const char *fragmen
 extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
 	const float *uniforms, int vec4_count);
 
+#ifdef HALO_SHADER_PREP
+/* (halo2_mode.c's: a level's load begins; d3d8_shader_prep.inl) */
+extern void (*halo_gpu_level_loading)(const char *name);
+static void prep_level_loading(const char *name);
+#endif
+
 /* (installed once OpenGL is ready, never under bgfx: their callers take a
 NULL pointer as no device that can run them) */
 void halo2_custom_fragment_install(void)
@@ -9920,6 +10007,9 @@ void halo2_custom_fragment_install(void)
 	halo_h3t4_vram_mb = h3t4_vram_mb;
 	halo_h3t4_no_swizzle = 0;
 	halo_h3t4_passes = NULL;
+#ifdef HALO_SHADER_PREP
+	halo_gpu_level_loading = prep_level_loading;
+#endif
 }
 
 /* the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
@@ -9943,7 +10033,8 @@ static GLuint vertex_shader_extra_get(struct vertex_shader_object *program, BOOL
 		nv2a_vertex_extra_output = 1;
 		source = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count, mask, NULL, FALSE);
 		nv2a_vertex_extra_output = 0;
-		program->extra_shader[variant] = source ? xgpu_compile_shader(GL_VERTEX_SHADER, source, "Halo 3 object vertex") : 0;
+		program->extra_shader[variant] = source ?
+			xgpu_shader_cache_compile(GL_VERTEX_SHADER, source, "Halo 3 object vertex") : 0;
 		program->extra_mask_plus_one[variant] = mask + 1;
 		free(source);
 	}
@@ -10236,10 +10327,19 @@ static void bloom_pass(float threshold, float brightness)
 	static const float box_factor = 0.25f;
 	struct render_target_entry *back_buffer;
 	GLuint *targets = bloom_pass_state.targets;
-	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	GLsizei frame_width, frame_height, width, height, small_width, small_height;
 	int source, destination, pass;
 	float step = 1.0f;
+	GLuint composite;
 
+#ifdef HALO_BGFX
+	/* (bgfx's: d3d8_bgfx.inl, the same passes) */
+	if (bg_active())
+	{
+		bg_h2_bloom(threshold, brightness);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10255,7 +10355,13 @@ static void bloom_pass(float threshold, float brightness)
 	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
 	if (!bloom_pass_ready(width, height))
 		return;
-	half_width = width >> 1, half_height = height >> 1;
+	/* (with multisampling the frame is in the multisampled renderbuffer:
+	resolved first, so that its texture holds this frame, and the bloom laid
+	over the renderbuffer, which the next resolve copies over the texture -
+	drawn into the texture alone, the default MSAA 2x lost the bloom) */
+	render_target_resolve(&back_buffer->target);
+	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
+		framebuffer_get(back_buffer->target.texture, 0);
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
 	glDisable(GL_SCISSOR_TEST);
@@ -10265,19 +10371,18 @@ static void bloom_pass(float threshold, float brightness)
 	glDisable(GL_BLEND);
 	glDepthMask(GL_FALSE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	/* (the frame into the first target: the taps a quarter of a small
-	target's texel out, by Halo 2's whole ratio of the sizes) */
-	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
+	/* (the frame at 480 lines, as the Xbox drew it: four taps' mean, a
+	quarter of a target's texel out) */
+	bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
 		back_buffer->target.texture,
-		0.25f * (float)(frame_width / small_width) / (float)frame_width,
-		0.25f * (float)(frame_height / small_height) / (float)frame_height, threshold);
-	/* (the two stretches) */
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBlitFramebuffer(0, 0, width, height, 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
-	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+		0.25f / (float)width, 0.25f / (float)height, 0.25f);
+	/* (its bright part at a quarter of that: render_filter_bloom's 160 x 120
+	from 640 x 480 - four taps a texel of the 480 lines out, each between four
+	texels, so the mean of the four by four the small texel covers, and only
+	then past the threshold, times four. Past the threshold first, a sign's
+	lit letters bloomed each by itself where the Xbox's block mean was under it) */
+	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_PRIMARY], 0), small_width, small_height,
+		targets[BLOOM_DOWNSAMPLED], 1.0f / (float)width, 1.0f / (float)height, threshold);
 	/* (the blur, back and forth) */
 	source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY;
 	for (pass = 0; (float)pass < blur_amount; pass++)
@@ -10298,8 +10403,10 @@ static void bloom_pass(float threshold, float brightness)
 		glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
 	}
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, composite, frame_width, frame_height,
 		targets[source], 0.0f, 0.0f, brightness > 0.0f ? brightness : -brightness);
+	if (back_buffer->target.samples)
+		back_buffer->target.unresolved = TRUE;
 	glDisable(GL_BLEND);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
@@ -10326,9 +10433,18 @@ static void menu_blur_pass(float passes)
 	struct render_target_entry *back_buffer;
 	GLuint *targets = bloom_pass_state.targets;
 	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	GLuint composite;
 	int source, destination, pass;
 	float step = 1.0f;
 
+#ifdef HALO_BGFX
+	/* (bgfx's: d3d8_bgfx.inl, the same passes) */
+	if (bg_active())
+	{
+		bg_h2_menu_blur(passes);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10342,6 +10458,15 @@ static void menu_blur_pass(float passes)
 	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
 	if (!bloom_pass_ready(width, height))
 		return;
+	/* (with multisampling the frame is in the multisampled renderbuffer, as
+	for the bloom: resolved first, for its texture to hold the screen just
+	drawn, and the blur put over the renderbuffer. Read from the texture
+	and drawn into it as they were, the default MSAA 2x blurred a frame
+	that was not this one into a texture the next resolve wrote over: the
+	screen under a dialog stayed sharp) */
+	render_target_resolve(&back_buffer->target);
+	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
+		framebuffer_get(back_buffer->target.texture, 0);
 	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
@@ -10372,8 +10497,10 @@ static void menu_blur_pass(float passes)
 	}
 	/* (in the frame's place: its colour replaced, its alpha kept) */
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, composite, frame_width, frame_height,
 		targets[source], 0.0f, 0.0f, 0.5f);
+	if (back_buffer->target.samples)
+		back_buffer->target.unresolved = TRUE;
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);
@@ -10641,7 +10768,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec4 a_heights[2];\n"      /* sea level, rayleigh height, mie height, g */
 		"uniform vec4 a_distances[2];\n"    /* distance bias, maximum thickness */
 		"uniform int mode_level, mode_sky, mode_debug;\n"
-		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most (0 none) */
+		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most shown (h3_frame.c's sky_most; 0 none) */
 		"uniform vec4 visr, visr_color;\n"   /* (ODST's VISR: on, radius; its outline color) */
 		"uniform sampler2D before;\n"      /* (the frame before its effects) */
 		"uniform int has_before;\n"
@@ -10650,6 +10777,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int has_particles;\n"
 		"uniform float effects_bloom_all;\n"
 		"uniform float particles_linear;\n" /* (1: a Halo 3 level's particles add their light, not its root - h3_frame.h) */ /* (1: everything drawn after the effects' mark blooms past white) */
+		"uniform float sky_card_floor;\n"   /* (a sky pixel's light past this is a card's own, not held to exposures.w; 0 none) */
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10759,7 +10887,12 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	c = c * extinction + inscatter * made + added;\n"
 		"	c *= exposures.y / made;\n"
 		/* (a sky pixel no brighter than the frame's range - h3_frame.c's sky_most) */
-		"	if (d >= 1.0 && exposures.w > 0.0) c = min(c, vec3(exposures.w));\n"
+		/* (but for a card's own light - h3_frame.c's sky_card_floor: what the pixel holds past it) */
+		"	if (d >= 1.0 && exposures.w > 0.0)\n"
+		"	{\n"
+		"		vec3 card = sky_card_floor > 0.0 ? max(c - vec3(sky_card_floor), vec3(0.0)) : vec3(0.0);\n"
+		"		c = min(c - card, vec3(exposures.w)) + card;\n"
+		"	}\n"
 		"	if (visr.x > 0.0 && d < 1.0)\n"
 		"	{\n"
 		"		float lx = -6.0 * view_depth, ly = -6.0 * view_depth;\n"
@@ -10891,8 +11024,15 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int debug;\n"
 		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, the screen's power or 0, -; filter; floor) */
 		"uniform float bloom_alpha;\n"
-		"uniform vec4 ramp[9];\n"           /* (the game's gamma ramp at v = 0, 32 .. 992, and 1 at 1024) */
-		"float ramp_at(int i) { return ramp[i >> 2][i & 3]; }\n"
+		"uniform vec2 ramp;\n"              /* (the display ramp's exponent; y > 0: re-encoded for a BT.709 television) */
+		/* (the display ramp's steps k (0..128): the 10-bit code 8 k decoded to the toned value, to the exponent; 1 past
+		the last - h3_frame.c's h3_frame_display_ramp) */
+		"vec3 ramp_step(vec3 k)\n"
+		"{\n"
+		"	vec3 e = floor(k / 16.0), m = 8.0 * k - 128.0 * e;\n"
+		"	vec3 v = (min(e, vec3(1.0)) + m / 128.0) * exp2(max(e, vec3(1.0)) - 8.0);\n"
+		"	return mix(pow(max(v, vec3(1e-30)), vec3(ramp.x)), vec3(1.0), step(vec3(127.5), k)) * step(vec3(0.5), k);\n"
+		"}\n"
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
@@ -10908,8 +11048,13 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		/* (with the 360's transfer each surface's light is clipped at white before the bloom is added,
 		as the 360's visible frame shows) */
 		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c = (display.x < -2.5 ? min(c, tone.xxx) : c) * frame_share + bloom;\n"
-		"	if (debug == 0 || debug == 2 || debug == 3)\n"
+		/* (debug 6: a strip of eight known toned values, 0.002 0.005 0.01 0.02 0.05 0.18 0.5 1 from the left, through the
+		encode alone - a test of the display ramp) */
+		"	bool strip = debug == 6;\n"
+		"	if (debug == 0 || debug == 2 || debug == 3 || strip)\n"
 		"	{\n"
+		"		if (!strip)\n"
+		"		{\n"
 		/* (a screen effect, in the order of the 360's own final_composite pixel shader - its
 		microcode in the game's files: the frame and its bloom, a color matrix (c229..c231: the
 		effect's saturation, filter and floor as one matrix), then the color times
@@ -10930,30 +11075,41 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		c = min(max(c, vec3(0.0)), tone.xxx);\n"
 		"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
 		"		c = max(c, vec3(0.0));\n"
+		"		}\n"
+		"		else\n"
+		"		{\n"
+		"			float b = floor(clamp(texcoord.x, 0.0, 0.9999) * 8.0);\n"
+		"			c = vec3(b < 0.5 ? 0.002 : b < 1.5 ? 0.005 : b < 2.5 ? 0.01 : b < 3.5 ? 0.02 : b < 4.5 ? 0.05 : b < 5.5 ? 0.18 : b < 6.5 ? 0.5 : 1.0);\n"
+		"		}\n"
 		/* (display.x < 0: the Xbox 360's own piecewise encode - the four lines of the game's
 		custom_gamma_correct shader's literals -, darker than sRGB under 1/16 of white) */
 		/* (screen_effect.z > 0: the screen under a screen effect - the picture's light to that power, then
 		encoded; h3_frame.c says where the power is from) */
-		"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
+		"		if (!strip && screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
 		/* (display.x < -1.5: BT.709's encode - h3_frame.c) */
 		/* (display.x < -2.5: the 360's output transfer - the toned value times 32 in its
 		10-bit float target (3-bit exponent biased 3, 7-bit mantissa, under 0.25 without the hidden bit), those 10 bits read
-		as 0..1023, then the game's gamma ramp (its 32-step table, linear between) - no sRGB encode) */
+		as 0..1023, then the game's display ramp (128 steps, linear between) - no sRGB encode) */
 		"		if (display.x < -2.5)\n"
 		"		{\n"
 		"			vec3 y = clamp(c, 0.0, 1.0) * 32.0;\n"
 		"			vec3 e = min(floor(log2(max(y, vec3(0.25)))), vec3(4.0));\n"
 		"			vec3 v = mix(128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, vec3(127.0)), y * 512.0, step(y, vec3(0.25)));\n"
-		"			vec3 t = min(v, vec3(1023.0)) / 32.0;\n"
-		"			ivec3 i = ivec3(min(floor(t), vec3(31.0)));\n"
-		"			vec3 f = t - vec3(i);\n"
-		"			c = vec3(mix(ramp_at(i.x), ramp_at(i.x + 1), f.x), mix(ramp_at(i.y), ramp_at(i.y + 1), f.y), mix(ramp_at(i.z), ramp_at(i.z + 1), f.z));\n"
+		"			vec3 t = min(v, vec3(1023.0)) / 8.0;\n"
+		"			vec3 i = min(floor(t), vec3(127.0));\n"
+		"			c = mix(ramp_step(i), ramp_step(i + 1.0), t - i);\n"
+		"			if (ramp.y > 0.0)\n"
+		"			{\n"
+		"				vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));\n"
+		"				c = mix(4.5 * l, 1.099 * pow(l, vec3(0.45)) - 0.099, step(vec3(0.018), l));\n"
+		"			}\n"
 		"		}\n"
 		"		else if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
 		"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
-		/* (screen_floor.a: the player's brightness setting, a power of the encoded picture; 0 none) */
+		/* (screen_floor.a: the player's brightness setting as a power of the encoded picture, with an encode other than
+		the 360's (whose ramp takes it); 0 none) */
 		"		if (screen_floor.a > 0.0) c = pow(max(c, vec3(0.0)), vec3(screen_floor.a));\n"
 		/* (the encoded picture dithered by a triangular half step of the 8-bit
 		screen: a smooth sky - the main menu's - showed its steps as bands) */
@@ -11096,6 +11252,128 @@ static void h3_frame_keep(void)
 	xgpu_gl_state_invalidate();
 }
 
+/* the meter's and its grid's read-backs: copied into a ring of pixel buffers
+and read a few frames on, once the GPU is through with them (a fence), rather
+than read at once, which waited for the GPU to finish the frame so far. A
+reading counts at the exposure of the frame it was made in, as the bgfx pass's
+(h3_frame_bgfx.inl) */
+#define H3_FRAME_READS 4
+#define H3_FRAME_READ_BYTES ((H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y + 1) * 4 * sizeof(float))
+typedef GLsync (GLAPIENTRY *h3_frame_fence_sync_proc)(GLenum condition, GLbitfield flags);
+typedef GLenum (GLAPIENTRY *h3_frame_client_wait_sync_proc)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+typedef void (GLAPIENTRY *h3_frame_delete_sync_proc)(GLsync sync);
+
+static struct
+{
+	BOOL looked_up;
+	h3_frame_fence_sync_proc fence_sync;
+	h3_frame_client_wait_sync_proc client_wait_sync;
+	h3_frame_delete_sync_proc delete_sync;
+	GLuint buffers[H3_FRAME_READS];
+	GLsync fences[H3_FRAME_READS];
+	/* (a slot's copy: made, its age in frames, with the grid, at which exposure) */
+	BOOL pending[H3_FRAME_READS], cells[H3_FRAME_READS];
+	unsigned long frames[H3_FRAME_READS], made[H3_FRAME_READS];
+	float exposure[H3_FRAME_READS];
+	unsigned long count;
+	/* the last reading, and the exposure it was read at */
+	BOOL measured_valid, cells_valid;
+	float measured[2], measured_exposure;
+	float cell_values[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
+} h3_frame_reads;
+
+/* the readings the GPU is through with, oldest first (or, without fences,
+three frames on): the newest kept */
+static void h3_frame_reads_take(void)
+{
+	int slot;
+
+	for (;;)
+	{
+		int oldest = -1;
+		const float *mapped;
+		GLenum state;
+
+		for (slot = 0; slot < H3_FRAME_READS; slot++)
+		{
+			if (h3_frame_reads.pending[slot] && (oldest < 0 || h3_frame_reads.made[slot] < h3_frame_reads.made[oldest]))
+				oldest = slot;
+		}
+		if (oldest < 0)
+			return;
+		slot = oldest;
+		if (h3_frame_reads.fences[slot])
+		{
+			/* (the ring full: the oldest waited for, a second at most - a lost context must not hang the game) */
+			state = h3_frame_reads.client_wait_sync(h3_frame_reads.fences[slot], GL_SYNC_FLUSH_COMMANDS_BIT,
+				h3_frame_reads.frames[slot] >= H3_FRAME_READS - 1 ? 1000000000ULL : 0);
+			if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED && state != GL_WAIT_FAILED)
+				return;
+			h3_frame_reads.delete_sync(h3_frame_reads.fences[slot]);
+			h3_frame_reads.fences[slot] = NULL;
+		}
+		else if (h3_frame_reads.frames[slot] < 3)
+			return;
+		h3_frame_reads.pending[slot] = FALSE;
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[slot]);
+		mapped = (const float *)glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)H3_FRAME_READ_BYTES, GL_MAP_READ_BIT);
+		if (mapped)
+		{
+			const float *texel = mapped + H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y * 4;
+			int x, y;
+
+			if (texel[2] > 1e-6f)
+			{
+				h3_frame_reads.measured[0] = texel[0] / texel[2];
+				h3_frame_reads.measured[1] = log2f(0.00001f + texel[1] / texel[2]);
+				h3_frame_reads.measured_exposure = h3_frame_reads.exposure[slot];
+				h3_frame_reads.measured_valid = TRUE;
+				h3_frame_reads.cells_valid = h3_frame_reads.cells[slot];
+				/* (rows from the top, as the 360's texture and its weight map) */
+				for (y = 0; h3_frame_reads.cells[slot] && y < H3_FRAME_CELLS_Y; y++)
+					for (x = 0; x < H3_FRAME_CELLS_X; x++)
+						h3_frame_reads.cell_values[(H3_FRAME_CELLS_Y - 1 - y) * H3_FRAME_CELLS_X + x] =
+							mapped[(y * H3_FRAME_CELLS_X + x) * 4];
+			}
+			glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+		}
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	}
+}
+
+/* a free slot for this frame's readings, bound as the pixel pack buffer (its
+buffer made the first time), or -1 with none free */
+static int h3_frame_reads_slot(void)
+{
+	int slot;
+
+	if (!h3_frame_reads.looked_up)
+	{
+		h3_frame_reads.looked_up = TRUE;
+		h3_frame_reads.fence_sync = (h3_frame_fence_sync_proc)gl_function_extra("glFenceSync");
+		h3_frame_reads.client_wait_sync = (h3_frame_client_wait_sync_proc)gl_function_extra("glClientWaitSync");
+		h3_frame_reads.delete_sync = (h3_frame_delete_sync_proc)gl_function_extra("glDeleteSync");
+		if (!h3_frame_reads.fence_sync || !h3_frame_reads.client_wait_sync || !h3_frame_reads.delete_sync)
+			h3_frame_reads.fence_sync = NULL;
+	}
+	for (slot = 0; slot < H3_FRAME_READS; slot++)
+	{
+		if (!h3_frame_reads.pending[slot])
+			break;
+	}
+	if (slot >= H3_FRAME_READS)
+		return -1;
+	if (!h3_frame_reads.buffers[slot])
+	{
+		glGenBuffers(1, &h3_frame_reads.buffers[slot]);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[slot]);
+		glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)H3_FRAME_READ_BYTES, NULL, GL_STREAM_READ);
+	}
+	else
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[slot]);
+	return slot;
+}
+
 static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, float measured[2])
 {
 	struct render_target_entry *back_buffer, *depth;
@@ -11103,7 +11381,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	GLuint program;
 	float scale_x, scale_y;
 	float sky_ground[4];
-	int i;
+	int i, read_slot;
 
 #ifdef HALO_BGFX
 	if (bg_active())
@@ -11229,6 +11507,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 		float exposures[4] = { parameters->bake_exposure, parameters->exposure, parameters->sky_bake_exposure, parameters->sky_most };
 
 		glUniform4fv(glGetUniformLocation(program, "exposures"), 1, exposures);
+		glUniform1f(glGetUniformLocation(program, "sky_card_floor"), parameters->sky_card_floor);
 		glUniform4fv(glGetUniformLocation(program, "visr"), 1, parameters->visr);
 		glUniform4fv(glGetUniformLocation(program, "visr_color"), 1, parameters->visr_color);
 	}
@@ -11250,12 +11529,16 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glUniform2f(glGetUniformLocation(program, "curve"), parameters->bloom_point, parameters->bloom_inherent);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 
-	/* Halo 3's meter grid: the cells drawn into the meter's texture (it is drawn over below) and read back */
-	if (parameters->meter_cells)
-	{
-		float cells[H3_FRAME_CELLS_Y][H3_FRAME_CELLS_X][4];
-		int x, y;
+	/* (the readings made a few frames ago that are in now; this frame's slot) */
+	for (i = 0; i < H3_FRAME_READS; i++)
+		h3_frame_reads.frames[i] += h3_frame_reads.pending[i] ? 1 : 0;
+	h3_frame_reads_take();
+	read_slot = h3_frame_reads_slot();
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
+	/* Halo 3's meter grid: the cells drawn into the meter's texture (it is drawn over below) and read back */
+	if (parameters->meter_cells && read_slot >= 0)
+	{
 		program = h3_frame_state.programs[H3_FRAME_CELLS_PROGRAM];
 		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(h3_frame_state.meter, 0));
 		glViewport(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y);
@@ -11264,11 +11547,10 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 		glUniform2f(glGetUniformLocation(program, "source_size"), (float)((width >> 2) > 0 ? width >> 2 : 1), (float)((height >> 2) > 0 ? height >> 2 : 1));
 		glUniform2f(glGetUniformLocation(program, "cell_count"), (float)H3_FRAME_CELLS_X, (float)H3_FRAME_CELLS_Y);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
-		glReadPixels(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y, GL_RGBA, GL_FLOAT, cells);
-		/* (rows from the top, as the 360's texture and its weight map) */
-		for (y = 0; y < H3_FRAME_CELLS_Y; y++)
-			for (x = 0; x < H3_FRAME_CELLS_X; x++)
-				parameters->meter_cells[(H3_FRAME_CELLS_Y - 1 - y) * H3_FRAME_CELLS_X + x] = cells[y][x][0];
+		/* (into the slot's buffer, read when the GPU is through: h3_frame_reads_take) */
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[read_slot]);
+		glReadPixels(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y, GL_RGBA, GL_FLOAT, NULL);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 	}
 
 	/* the meter: the source's intensity, its last mip read back */
@@ -11282,14 +11564,31 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindSampler(0, 0);
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.meter);
 	glGenerateMipmap(GL_TEXTURE_2D);
+	if (read_slot >= 0)
 	{
-		float texel[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, h3_frame_reads.buffers[read_slot]);
+		glGetTexImage(GL_TEXTURE_2D, H3_FRAME_METER_LEVEL, GL_RGBA, GL_FLOAT,
+			(void *)(H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y * 4 * sizeof(float)));
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+		h3_frame_reads.fences[read_slot] = h3_frame_reads.fence_sync ?
+			h3_frame_reads.fence_sync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : NULL;
+		h3_frame_reads.pending[read_slot] = TRUE;
+		h3_frame_reads.cells[read_slot] = parameters->meter_cells != NULL;
+		h3_frame_reads.exposure[read_slot] = parameters->exposure;
+		h3_frame_reads.frames[read_slot] = 0;
+		h3_frame_reads.made[read_slot] = ++h3_frame_reads.count;
+	}
+	/* (the last reading, as its frame's light reads at this frame's exposure) */
+	if (h3_frame_reads.measured_valid && h3_frame_reads.measured_exposure > 0.0f && parameters->exposure > 0.0f)
+	{
+		float ratio = parameters->exposure / h3_frame_reads.measured_exposure;
 
-		glGetTexImage(GL_TEXTURE_2D, H3_FRAME_METER_LEVEL, GL_RGBA, GL_FLOAT, texel);
-		if (texel[2] > 1e-6f)
+		measured[0] = h3_frame_reads.measured[0] + log2f(ratio);
+		measured[1] = h3_frame_reads.measured[1] + log2f(ratio);
+		if (parameters->meter_cells && h3_frame_reads.cells_valid)
 		{
-			measured[0] = texel[0] / texel[2];
-			measured[1] = log2f(0.00001f + texel[1] / texel[2]);
+			for (i = 0; i < H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y; i++)
+				parameters->meter_cells[i] = h3_frame_reads.cell_values[i] * ratio;
 		}
 	}
 	glBindSampler(0, h3_frame_state.linear);
@@ -11355,13 +11654,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform4fv(glGetUniformLocation(program, "tone"), 1, parameters->tone);
 	glUniform2f(glGetUniformLocation(program, "display"), parameters->display_power, parameters->bloom_intensity);
-	{
-		static float const ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
-			0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
-			0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f, 1.0f, 1.0f };
-
-		glUniform4fv(glGetUniformLocation(program, "ramp"), 9, ramp);
-	}
+	glUniform2f(glGetUniformLocation(program, "ramp"), parameters->ramp[0], parameters->ramp[1]);
 	glUniform4fv(glGetUniformLocation(program, "screen_effect"), 1, parameters->screen_effect);
 	glUniform4fv(glGetUniformLocation(program, "screen_filter"), 1, parameters->screen_filter);
 	glUniform4fv(glGetUniformLocation(program, "screen_floor"), 1, parameters->screen_floor);
@@ -11407,8 +11700,9 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 - Halo 3's widgets flagged "render as screen blur": the frame's rectangle
 (x0 y0 x1 y1, fractions of the frame from its top left) downsampled to a
 quarter of the bloom's 480 lines, blurred there passes times with the
-bloom's 4-tap blur, stretched back over the rectangle. Only h3_menu.c asks
-for it (nothing on a Halo CE or Halo 2 level) */
+bloom's 4-tap blur, stretched back over the rectangle (bgfx's:
+h3_frame_bgfx.inl's bg_screen_blur_pass). Only Halo 3's menus ask for it
+(nothing on a Halo CE or Halo 2 level) */
 extern void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
 
 static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
@@ -11421,6 +11715,13 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	float step = 1.0f;
 	GLuint frame, half, blurred[2];
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_screen_blur_pass(x0, y0, x1, y1, passes);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);

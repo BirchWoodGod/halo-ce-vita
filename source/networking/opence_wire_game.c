@@ -27,6 +27,7 @@ is on for the round being played.
 #include "opence_wire.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "../../port/linux/game/network_rules.h"
+#include "../../port/linux/game/network_distributed.h"
 
 #include <string.h>
 
@@ -142,6 +143,12 @@ int opence_wire_host_admission_refused(long machine_index, int local)
 int opence_wire_host_machine_utf8_chat(long machine_index)
 {
 	return (opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_UTF8) != 0;
+}
+
+/* (OpenCE 46 and our own clients: those that joined with the lobby bit) */
+int opence_wire_host_machine_reads_shield_look(long machine_index)
+{
+	return (opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_LOBBY) != 0;
 }
 
 unsigned opence_wire_host_machine_features(long machine_index)
@@ -724,7 +731,7 @@ void opence_wire_shield_look_heard(int allowed)
 	allowed = allowed != 0;
 	if (!opence_wire_shield_look.heard || opence_wire_shield_look.allowed != allowed)
 	{
-		error(_error_log, "the host %s each player's own shield look (drawn as stock, as this build has no other)",
+		error(_error_log, "the host %s each player's own shield look (display.shield_look)",
 			allowed ? "allows" : "does not allow");
 	}
 	opence_wire_shield_look.allowed = allowed;
@@ -739,7 +746,12 @@ void opence_wire_shield_look_new_game(void)
 
 int opence_wire_shield_look_allowed(void)
 {
-	if (network_coop_active() || game_connection() != _game_connection_network_client)
+	if (network_coop_active())
+		return TRUE;
+	/* (a host plays by its own permission, as it tells its clients) */
+	if (game_connection() == _game_connection_network_server)
+		return network_distributed_host_allows_shield_look();
+	if (game_connection() != _game_connection_network_client)
 		return TRUE;
 	return opence_wire_shield_look.allowed;
 }

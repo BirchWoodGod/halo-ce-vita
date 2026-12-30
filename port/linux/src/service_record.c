@@ -175,6 +175,24 @@ void service_record_clear(struct service_record *record)
 	memset(record, 0, sizeof(*record));
 }
 
+void service_record_file_name(char const *title, char *name, int size)
+{
+	size_t index;
+
+	if (size <= 0)
+		return;
+	/* (a title's key as titles.h has it: letters and digits alone) */
+	for (index = 0; title && title[index]; index++)
+	{
+		if (!((title[index] >= 'a' && title[index] <= 'z') || (title[index] >= '0' && title[index] <= '9')))
+			break;
+	}
+	if (!title || !title[0] || title[index] || index > 16)
+		snprintf(name, (size_t)size, "%s", SERVICE_RECORD_FILE_NAME);
+	else
+		snprintf(name, (size_t)size, "service_record_%s.txt", title);
+}
+
 void service_record_add_game(struct service_record *record, struct service_record_game const *game)
 {
 	char key[SERVICE_RECORD_NAME_LENGTH];

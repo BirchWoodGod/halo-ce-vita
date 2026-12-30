@@ -10,8 +10,9 @@ this file keeps: which set, round and wave it is, the lives left, the score,
 which squad the wave is made of. h3_campaign.c walks the scripts and calls
 here for every survival_mode_* function and the few others Firefight needs.
 
-Hidden: asked for with HALO_H3_SURVIVAL=1 on an ODST level only (no menu or
-list entry). Nothing here runs on a Halo 3 level or with the switch unset.
+Picked from ODST's menu (FIREFIGHT: h3_survival_pick), or for tests with
+HALO_H3_SURVIVAL=1, on an ODST level only. Nothing here runs on a Halo 3
+level, or with neither the pick nor the switch.
 
 Desktop only (PC, not the Vita, not the null renderer build): elsewhere the
 calls do nothing.
@@ -24,6 +25,20 @@ calls do nothing.
 
 /* Firefight is asked for and the level is ODST's */
 boolean h3_survival_asked(void);
+
+/* (h3_menu_basic.c) Firefight picked from the menu, at an insertion point
+(NONE: the level's first Firefight start), or the campaign picked (FALSE) */
+void h3_survival_pick(boolean on, long insertion);
+
+/* the insertion point asked for: HALO_H3_INSERTION where it is set (tests),
+else the menu's Firefight pick's, else (Firefight with none picked) the
+insertion point of the level's first Firefight start, else NONE */
+long h3_insertion_asked(void);
+
+/* (h3_level.c, as it makes an ODST level for Firefight with no insertion
+point picked) the insertion point of the first Firefight start, whose
+starts alone are then the players': NONE when the make begins */
+void h3_survival_level_insertion(long insertion);
 
 /* (the mission's start) a new game: no set begun, the lives the start has */
 void h3_survival_begin(void);
@@ -58,6 +73,13 @@ struct h3_survival_state
 	float multiplier;       /* (the set's) */
 	long waves_begun;
 	long deaths;
+	long over_ticks;        /* (ticks since the game was over, 0 not over) */
+	long bonus_target;
+	/* (the bonus round's clock, as the scripts' chud_bonus_round_* set it: its ticks when stopped, the tick it
+	started at - NONE stopped -, shown; the score when it started) */
+	long bonus_timer_ticks, bonus_timer_since;
+	boolean bonus_timer_shown;
+	long bonus_score_start;      /* (the bonus round's points for its lives, as the scripts set it: chud_bonus_round_set_target_score) */
 };
 
 struct h3_survival_state const *h3_survival_state(void);
@@ -66,8 +88,21 @@ short h3_survival_wave_kind(void);
 /* (h3_campaign.c) points for a kill, the set's multiplier applied */
 void h3_survival_award(long points);
 
+/* (h3_campaign.c) the scripts' survival_mode_event_new: the event's name - "survival_new_wave" -, shown on the HUD */
+void h3_survival_event(char const *name);
+
+/* (h3_hud.c) the events' names, NONE-ended at count; and the one shown now (NONE: none), how long it has been up in ticks */
+long h3_survival_event_count(void);
+char const *h3_survival_event_name(long event);
+long h3_survival_event_shown(long *ticks);
+
+/* (h3_campaign.c, each tick) the kills the players made scored: each enemy's metagame points */
+void h3_survival_kills_update(void);
+
 /* (main.c: the solo player's death, its wait over) FALSE: no game of Firefight is on - the engine's own revert. TRUE: handled
 here - a life taken and the player made again at a start, or none left and he stays dead */
 boolean h3_survival_death(void);
+void h3_survival_over_update(void);
+long h3_survival_bonus_ticks_left(void);
 
 #endif /* __H3_SURVIVAL_H */

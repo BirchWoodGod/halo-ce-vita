@@ -518,6 +518,90 @@ static int manifest_nightly_tag(const char *tag, const char *version)
 	return !strcmp(tag, "nightly") || !strcmp(tag, "nightly-debug");
 }
 
+/* ---------- what's new */
+
+/* a string's text (raw, length bytes, with its escapes) as one plain line:
+the escapes \" \\ \/ read as themselves, the others and anything not
+printable ASCII as a space, runs of spaces as one; at most size - 1 bytes */
+static void manifest_plain_line(const char *raw, size_t length, char *line, size_t size)
+{
+	size_t at, used = 0;
+
+	for (at = 0; at < length && used + 1 < size; at++)
+	{
+		char c = raw[at];
+
+		if (c == '\\' && at + 1 < length)
+		{
+			char next = raw[++at];
+
+			if (next == 'u')
+				at = at + 4 < length ? at + 4 : length;
+			c = next == '"' || next == '\\' || next == '/' ? next : ' ';
+		}
+		else if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7e)
+		{
+			c = ' ';
+		}
+		if (c == ' ' && (!used || line[used - 1] == ' '))
+			continue;
+		line[used++] = c;
+	}
+	while (used && line[used - 1] == ' ')
+		used--;
+	line[used] = 0;
+}
+
+int update_manifest_notes(const char *text, size_t length, char lines[][UPDATE_NOTE_SIZE], int maximum)
+{
+	struct manifest_json json;
+	int count = 0;
+
+	if (!text || maximum <= 0)
+		return 0;
+	json.at = text;
+	json.end = text + length;
+	json.depth = 0;
+	if (!manifest_take(&json, '{') || manifest_take(&json, '}'))
+		return 0;
+	do
+	{
+		const char *key;
+		size_t key_length;
+		int escaped;
+
+		if (!manifest_string(&json, &key, &key_length, &escaped) || !manifest_take(&json, ':'))
+			return 0;
+		if (!manifest_is(key, key_length, "notes"))
+		{
+			if (!manifest_skip(&json))
+				return 0;
+			continue;
+		}
+		/* (anything but a list of strings: no notes) */
+		if (!manifest_take(&json, '['))
+			return 0;
+		if (manifest_take(&json, ']'))
+			return 0;
+		do
+		{
+			const char *raw;
+			size_t raw_length;
+
+			if (!manifest_string(&json, &raw, &raw_length, &escaped))
+				return 0;
+			if (count < maximum)
+			{
+				manifest_plain_line(raw, raw_length, lines[count], UPDATE_NOTE_SIZE);
+				if (lines[count][0])
+					count++;
+			}
+		} while (manifest_take(&json, ','));
+		return manifest_take(&json, ']') ? count : 0;
+	} while (manifest_take(&json, ','));
+	return 0;
+}
+
 int update_manifest_find(const char *text, size_t length, const char *version, const char *platform,
 	const char *configuration, const char *kind, char *tag, size_t tag_size, char *name, size_t name_size,
 	unsigned long long *size, char *sha256, size_t sha256_size, char *main_name, size_t main_size, char *error,

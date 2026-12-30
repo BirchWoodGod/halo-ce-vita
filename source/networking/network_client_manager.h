@@ -61,7 +61,7 @@ screen shows the player */
 char const *network_game_client_refusal(void);
 #ifdef HALO_GAME_BROWSER
 /* the advertisement of the game an invite's host advertises (the game
-list's probe, port/linux/host/probe.c) */
+list's probe, port/common/server/host/probe.c) */
 struct network_invite_advertisement
 {
 	/* (NETWORK_GAME_NAME_LENGTH's 16) */
@@ -170,7 +170,7 @@ boolean network_game_client_add_player(
 	struct network_game_client *client,
 	short local_player_index);
 /* port: a player of this machine's that no profile of its own names (the
-dedicated server's Custom Edition players: port/linux/host/server_ce.c), asked
+dedicated server's Custom Edition players: port/common/server/host/server_ce.c), asked
 for as network_game_client_add_player asks */
 boolean network_game_client_add_named_player(
 	struct network_game_client *client,
@@ -254,6 +254,10 @@ boolean network_game_client_map_name_is_valid(
 /* port: while this machine plays in a host's game, milliseconds since the
 host was last heard; NONE otherwise (the ping meter, latency_meter.c) */
 long network_game_client_silent_milliseconds(
+	void);
+/* port: whether the game just left was a Delta match's, closed by its server
+after the game (taken once): its end, said by no error (main.c) */
+boolean network_game_client_match_end_take(
 	void);
 
 /* ---------- globals */

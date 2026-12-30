@@ -26,11 +26,13 @@ tools/linux_glibc_check.py is run on it.
 
 appimagetool (github.com/AppImage/appimagetool, the static type 2 runtime:
 no libfuse2 needed to run the result) is taken from --appimagetool or
-APPIMAGETOOL, else downloaded into build/appimage. It runs extracted, so it
+APPIMAGETOOL, else downloaded into build/appimage: a fixed release, checked
+by its SHA-256, as is the runtime it is given. It runs extracted, so it
 needs no FUSE either.
 """
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -47,9 +49,13 @@ sys.path.insert(0, str(ROOT))
 from tools import package_check, third_party_notices  # noqa: E402
 
 WORK = ROOT / "build/appimage"
-APPIMAGETOOL_URL = (
-    "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
-)
+# (a release of each, and the file's SHA-256: the tool is run and the runtime
+# is the start of every AppImage made, so neither is taken from a release
+# that is rebuilt in place. To move to newer ones, change both lines of each)
+APPIMAGETOOL_URL = "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_SHA256 = "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+RUNTIME_URL = "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+RUNTIME_SHA256 = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 # the icon, drawn from port/art/icon.svg (512 by 512)
 ICON = ROOT / "port/android/art/android-icon.png"
 NAME = "chupathingyce"
@@ -115,14 +121,35 @@ def bundle_libraries(app: Path) -> int:
             bundled += 1
 
 
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def fetched(url: str, sha256: str, folder: Path) -> Path:
+    """url's file in folder, downloaded once: only ever the file whose SHA-256
+    is sha256 (one that is not is removed, and the build stops)"""
+    target = folder / url.rsplit("/", 1)[1]
+    if not target.is_file() or sha256_of(target) != sha256:
+        print(f"downloading {url}", flush=True)
+        part = target.with_name(target.name + ".part")
+        with urllib.request.urlopen(url) as response, open(part, "wb") as f:
+            shutil.copyfileobj(response, f)
+        found = sha256_of(part)
+        if found != sha256:
+            part.unlink()
+            sys.exit(f"{url} is not the file pinned: its SHA-256 is {found}, not {sha256}")
+        part.replace(target)
+    return target
+
+
 def appimagetool(given: str) -> Path:
     if given:
         return Path(given)
-    tool = WORK / "appimagetool-x86_64.AppImage"
-    if not tool.is_file():
-        print(f"downloading {APPIMAGETOOL_URL}", flush=True)
-        with urllib.request.urlopen(APPIMAGETOOL_URL) as response, open(tool, "wb") as f:
-            shutil.copyfileobj(response, f)
+    tool = fetched(APPIMAGETOOL_URL, APPIMAGETOOL_SHA256, WORK)
     tool.chmod(tool.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return tool
 
@@ -186,7 +213,10 @@ def main() -> int:
     if args.output.exists():
         args.output.unlink()
     environment = dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1")
-    subprocess.run([str(appimagetool(args.appimagetool)), str(app), str(args.output)],
+    # (the runtime given to the tool, which would otherwise download the
+    # newest one itself)
+    subprocess.run([str(appimagetool(args.appimagetool)), "--runtime-file",
+                    str(fetched(RUNTIME_URL, RUNTIME_SHA256, WORK)), str(app), str(args.output)],
                    check=True, env=environment)
     print(f"{args.output.relative_to(ROOT) if args.output.is_relative_to(ROOT) else args.output}: "
           f"{args.output.stat().st_size / 1e6:.1f} MB", flush=True)

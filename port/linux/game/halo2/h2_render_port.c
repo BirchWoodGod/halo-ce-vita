@@ -38,6 +38,31 @@ void halo2_mode_material_lightmap(void const *shader, void *pixel_shader, short 
 		h2_material_lightmap_program(extension, ps, ps->final_combiner_constant_0, alpha_tested ? TRUE : FALSE);
 }
 
+/* (rasterizer_xbox_environment.c, the lightmap pass, just before its draw)
+display.lighting "max": the lightmap pass's program of its own for the
+draws whose pass is Halo 2's bumped one (h2_material_max_lightmap_begin);
+a Halo 2 level's alone, not a Halo 3 level's. halo2_mode_material_lightmap_end
+after the draw */
+void halo2_mode_material_lightmap_max(void const *shader, unsigned long material_color, short self_illumination_map,
+	int alpha_tested, int lightmap_ok)
+{
+	boolean halo3_mode_active(void);
+	struct h2_material_extension const *extension;
+	boolean glow_added;
+
+	if (!lightmap_ok || !halo2_mode_active() || halo3_mode_active() || !(extension = h2_material_extension_get(shader)))
+		return;
+	glow_added = (extension->flags & _h2_material_glow_added_bit) && self_illumination_map != NONE && !alpha_tested;
+	if (self_illumination_map != NONE && !glow_added)
+		return;
+	(void)h2_material_max_lightmap_begin(extension, material_color, alpha_tested ? TRUE : FALSE);
+}
+
+void halo2_mode_material_lightmap_end(void)
+{
+	h2_material_max_lightmap_end();
+}
+
 /* (rasterizer_xbox_environment.c, the reflection pass) a Halo 2 level's
 shader's reflection as Halo 2's (h2_material_reflection_program); FALSE: not
 drawn */

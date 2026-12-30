@@ -2,7 +2,7 @@
 """Compare two per-tick state traces (the chupa-state-trace format) and report
 the first tick and field where they differ, plus a per-field summary.
 
-The format (version 1; written by port/linux/game/ark/ark_state_trace.c,
+The format (version 1; written by port/linux/game/halo2/h2_state_trace.c,
 which describes every column):
 
     # chupa-state-trace 1

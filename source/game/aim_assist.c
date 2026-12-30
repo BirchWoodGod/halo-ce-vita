@@ -559,7 +559,7 @@ boolean aim_assist(
 	short ignore_team_index,
 	struct aim_assist_target *target)
 {
-	if (scenario_leaf_index_from_point(position)!=NONE)
+	HALO2({ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d const *position, real_vector3d const *direction, long ignore_object_index, short ignore_team_index, long *object_index, real_point3d *point, real *autoaim_level, real *magnetism_level); /* port: on a Halo 2 level Halo 2's search: capsule and model targets, three scores (h2_aim.c) */ int found= h2_aim_find(parameters, position, direction, ignore_object_index, ignore_team_index, &target->object_index, &target->position, &target->autoaim_level, &target->magnetism_level); if (found>=0) { if (found) { vector_from_points3d(position, &target->position, &target->vector); target->direction= target->vector; target->distance= normalize3d(&target->direction); target->angle= arccosine(PIN(dot_product3d(direction, &target->direction), -1.f, 1.f)); } return found!=0; } }) if (scenario_leaf_index_from_point(position)!=NONE)
 	{
 		short cluster_index= TAG_BLOCK_GET_ELEMENT(
 			&global_structure_bsp_get()->leaves,
@@ -675,7 +675,7 @@ long player_aim_projectile(
 			}
 		}
 
-		/* Blend toward the autoaim target, then pin inside the deviation cone. */
+		/* Blend toward the autoaim target, then pin inside the deviation cone. */ HALO2(if (!__extension__ ({ boolean h2_aim_bend(long player_index, long target_object_index, real_vector3d const *from, real_vector3d const *to, real level, real deviation_angle, real_vector3d *direction); h2_aim_bend(player_index, target_object_index, &collision_direction, &target_direction, autoaim_level, parameters.deviation_angle, direction); }))) /* port: on a Halo 2 level on foot no deviation cone (h2_aim.c) */
 		{
 			real_vector3d desired_direction;
 

@@ -193,7 +193,7 @@ static boolean sa_fire_patterns(void)
 whose name begins with one of them is made, no other */
 boolean h3_spec_squad_wanted(char const *name)
 {
-	char const *list = getenv("HALO_H3_SQUADS_ONLY");
+	char const *list = HALO_ENV_TICK("HALO_H3_SQUADS_ONLY");
 	char const *p;
 
 	if (!list || !*list)
@@ -252,7 +252,7 @@ static real sa_accuracy_now(long absolute, struct actor_datum *actor, long tick)
 	/* (the measured Grunt held 7.2 ticks between rounds (p10 7, p90 8) for a whole
 	fight - the low bound's rate; when the accuracy rises in play is not yet known: held at the low bound until
 	then. HALO_H3_SPEC_AI_ACCURACY_RAMP=1: the game data's rise over the difficulty's time) */
-	if (!(getenv("HALO_H3_SPEC_AI_ACCURACY_RAMP") && atoi(getenv("HALO_H3_SPEC_AI_ACCURACY_RAMP"))))
+	if (!(HALO_ENV_TICK("HALO_H3_SPEC_AI_ACCURACY_RAMP") && atoi(HALO_ENV_TICK("HALO_H3_SPEC_AI_ACCURACY_RAMP"))))
 		t = 0.0f;
 	/* (the rise from the low bound over the difficulty's time, again on every
 	new target - h3_ai_round2.c's accuracy) */
@@ -349,7 +349,7 @@ static short sa_rule_of_name(char const *tag_name)
 /* (tests) HALO_H3_SPEC_AI_ERROR=r:deg,r:deg.. the error angle of rule r */
 static float sa_error_degrees(short r)
 {
-	char const *setting = getenv("HALO_H3_SPEC_AI_ERROR");
+	char const *setting = HALO_ENV_TICK("HALO_H3_SPEC_AI_ERROR");
 	char const *p;
 
 	for (p = setting; p && *p; )
@@ -420,7 +420,7 @@ static void sa_variants_update(void)
 			/* (the variant's rate and burst lengths left as they are - they were the
 			whole variant's, a turret's or a vehicle's gun too; each burst is held open and ended per actor in
 			sa_bursts, on the held weapon alone. HALO_H3_SPEC_AI_VARIANT_RATE=1: overwritten) */
-			if (getenv("HALO_H3_SPEC_AI_VARIANT_RATE") && atoi(getenv("HALO_H3_SPEC_AI_VARIANT_RATE")))
+			if (HALO_ENV_TICK("HALO_H3_SPEC_AI_VARIANT_RATE") && atoi(HALO_ENV_TICK("HALO_H3_SPEC_AI_VARIANT_RATE")))
 			{
 				variant->ranged_combat.rate_of_fire = first > 0 ? (real)TICKS_PER_SECOND / first : variant->ranged_combat.rate_of_fire;
 				variant->ranged_combat.burst_geometry.burst_duration_lower_bound = 10.0f;
@@ -432,8 +432,8 @@ static void sa_variants_update(void)
 				variant->grenade_combat.throw_grenade_delay = rule->grenade_delay;
 			if (rule->grenade_chance > 0.0f)
 				variant->grenade_combat.throw_grenade_chance = rule->grenade_chance;
-			if (getenv("HALO_H3_SPEC_AI_GRENADE_DELAY"))
-				variant->grenade_combat.throw_grenade_delay = (real)atof(getenv("HALO_H3_SPEC_AI_GRENADE_DELAY"));
+			if (HALO_ENV_TICK("HALO_H3_SPEC_AI_GRENADE_DELAY"))
+				variant->grenade_combat.throw_grenade_delay = (real)atof(HALO_ENV_TICK("HALO_H3_SPEC_AI_GRENADE_DELAY"));
 			sa.variants_set++;
 			if (sa.log)
 				platform_log("h3 spec ai: %s: rule %d (%s): rate %.2f, error %.2f deg, grenades every %.1f s at %.2f, melee range %.1f",

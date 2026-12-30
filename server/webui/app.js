@@ -15,6 +15,8 @@
   let timer = 0;
   let logNext = 0;
   let maps = null;
+  // (Play now's game types as last listed)
+  let typeNames = '';
   let linkState = '';
   // (GET /v1/hello: whether the server has an owner yet, and whether it
   // waits for its first-run setup)
@@ -39,7 +41,7 @@
     return node;
   }
 
-  // a word of a command line (port/linux/host/command_line.c): quoted, with \ and " escaped
+  // a word of a command line (port/common/server/host/command_line.c): quoted, with \ and " escaped
   function quote(text) {
     return '"' + String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
   }
@@ -164,7 +166,8 @@
     // (the tabs a role has)
     document.querySelectorAll('.tabs button').forEach((node) => {
       const needs = parseInt(node.dataset.needs || '0', 10);
-      node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account');
+      node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account') ||
+        !panelsOf(node.dataset.tab).length;
     });
     show(data.restricted ? 'This server requires a second factor: set one up under My account first.' : '');
     nudge();
@@ -228,10 +231,31 @@
       }));
       const active = playlists.find((list) => list.active);
       if (active) $('first-run-playlist').value = active.name;
+      firstRunGames();
       $('first-run-name').focus();
     } catch (error) {
       if (error instanceof Unauthorized) return loggedOut(error.message);
       $('first-run-error').textContent = error.message;
+    }
+  }
+
+  // the chosen playlist's games, under its select
+  async function firstRunGames() {
+    const name = $('first-run-playlist').value;
+    const games = $('first-run-games');
+    if (!name) {
+      games.replaceChildren();
+      return;
+    }
+    try {
+      const list = await query('sv_playlist ' + name);
+      if ($('first-run-playlist').value !== name) return;
+      games.replaceChildren(...(list.entries || []).map((entry) => {
+        return element('li', typeWords(entry.game_type) + ' on ' + entry.map);
+      }));
+    } catch (error) {
+      if (error instanceof Unauthorized) return loggedOut(error.message);
+      games.replaceChildren();
     }
   }
 
@@ -287,8 +311,11 @@
   }
 
   // an owner's account without a second factor is reminded on every page
-  // until it has one ("Not now" puts it off for a week, in this browser)
+  // until it has one ("Not now" puts it off for a week, in this browser);
+  // never on a panel reached on this machine alone (its own address, or an
+  // SSH tunnel's), where only its host gets to the login
   function nudge() {
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
     let later = 0;
     try {
       later = parseInt(localStorage.getItem(NUDGE_KEY + ':' + session.name) || '0', 10);
@@ -296,7 +323,7 @@
       later = 0;
     }
     $('totp-nudge').hidden = !session || session.kind !== 'account' || session.role !== 'owner' || !!session.totp ||
-      !!session.restricted || Date.now() < later;
+      !!session.restricted || local || Date.now() < later;
   }
 
   function nudgeLater() {
@@ -365,8 +392,8 @@
     $('setup-form').dataset.kind = kind;
     $('setup-title').textContent = kind === 'setup' ? 'Make your account' : 'Accept an invitation';
     $('setup-hint').textContent = kind === 'setup'
-      ? 'Enter the one-time code from the server\'s output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.'
-      : 'Choose a name and a password of at least 12 characters (for a password reset, your account\'s name).';
+      ? 'Enter the one-time code from the server\'s output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 8 characters.'
+      : 'Choose a name and a password of at least 8 characters (for a password reset, your account\'s name).';
     history.replaceState(null, '', location.pathname);
     $(code ? 'setup-user' : 'setup-code').focus();
   }
@@ -405,6 +432,7 @@
   // ---------- tabs
 
   const loaders = {
+    // (by panel: a tab loads each of its panels, panelsOf)
     status: loadStatus,
     players: loadPlayers,
     maps: loadMaps,
@@ -413,24 +441,41 @@
     history: loadHistory,
     log: loadLog,
     playlists: loadPlaylists,
+    gametypes: loadGametypes,
     settings: loadSettings,
     people: loadPeople,
     audit: loadAudit,
     account: loadAccount,
   };
 
+  // a tab's panels the role may see, in the page's order: its own, and
+  // those that name it (data-in), each with its own data-needs
+  function panelsOf(name) {
+    return Array.from(document.querySelectorAll('[data-panel]')).filter((node) => {
+      const needs = parseInt(node.dataset.needs || '0', 10);
+      return (node.dataset.in || node.dataset.panel) === name && !(needs && session && !can(needs));
+    }).map((node) => node.dataset.panel);
+  }
+
+  // a panel's own name (an old link's #bans, #history) opens its tab, at it
   function select(name) {
-    if (!loaders[name]) name = 'status';
+    const panel = loaders[name] ? document.querySelector('[data-panel="' + name + '"]') : null;
+    const wanted = panel && panel.dataset.in ? name : '';
+    if (wanted) name = panel.dataset.in;
+    else if (!document.querySelector('.tabs [data-tab="' + name + '"]')) name = 'status';
     tab = name;
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     document.querySelectorAll('.tabs button').forEach((node) => {
       node.setAttribute('aria-selected', node.dataset.tab === name ? 'true' : 'false');
     });
+    const shown = panelsOf(name);
     document.querySelectorAll('[data-panel]').forEach((node) => {
-      node.hidden = node.dataset.panel !== name;
+      node.hidden = !shown.includes(node.dataset.panel);
     });
     show('');
-    refresh(false);
+    refresh(false).then(() => {
+      if (wanted && tab === name) document.querySelector('[data-panel="' + wanted + '"]').scrollIntoView({ block: 'start' });
+    });
   }
 
   function stopPolling() {
@@ -443,11 +488,18 @@
     stopPolling();
     if (!csrf) return;
     const current = tab;
-    try {
-      await loaders[current](background);
-    } catch (error) {
-      failed(error);
-      if (error instanceof Unauthorized) return;
+    // (every panel of the tab; a background refresh, the first alone: the
+    // status, the players or the log)
+    // (one panel's failure leaves the others shown)
+    const panels = panelsOf(current);
+    for (const name of background ? panels.slice(0, 1) : panels) {
+      try {
+        await loaders[name](background);
+      } catch (error) {
+        failed(error);
+        if (error instanceof Unauthorized) return;
+      }
+      if (current !== tab) break;
     }
     const linking = current === 'settings' && linkState === 'linking';
     if (csrf && current === tab && (current === 'status' || current === 'players' || current === 'log' || linking)) {
@@ -896,14 +948,20 @@
     // (the map's controls only for a role that may change it, as in the game)
     $('map-controls').hidden = !can(0x040);
     $('maps-readonly').hidden = can(0x040);
-    const [cycle, status] = await Promise.all([api('/v1/mapcycle'), api('/v1/status')]);
+    const [cycle, status, types] = await Promise.all([api('/v1/mapcycle'), api('/v1/status'), api('/v1/gametypes')]);
     if (!maps) {
       maps = await api('/v1/maps');
       $('map-select').replaceChildren(...maps.maps.map((name) => option(name, mapLabel(name))));
-      $('type-select').replaceChildren(...maps.game_types.map((name) => option(name)));
+    }
+    // (the built-ins and the server's own game type files, which change
+    // while the page is open)
+    const names = (types.gametypes || []).filter((type) => !type.problem).concat(types.builtins || []).map((type) => type.name);
+    if (names.join(' ') !== typeNames) {
+      typeNames = names.join(' ');
+      $('type-select').replaceChildren(...typeOptions(types));
     }
     if (maps.maps.includes(status.map)) $('map-select').value = status.map;
-    if (maps.game_types.includes(status.game_type)) $('type-select').value = status.game_type;
+    if (names.includes(status.game_type)) $('type-select').value = status.game_type;
     $('playlist-name').textContent = cycle.playlist;
     const body = $('playlist-body');
     body.replaceChildren();
@@ -1395,20 +1453,8 @@
         element('td', list.entries, 'num'), element('td', list.path), actions);
       body.append(row);
     });
-    const typeNames = (types.builtins || []).map((type) => type.name).concat((types.gametypes || []).map((type) => type.name));
     $('editor-map').replaceChildren(...maps.maps.map((name) => option(name, mapLabel(name))));
-    $('editor-type').replaceChildren(...typeNames.map((name) => option(name)));
-    $('gametype-new-base').replaceChildren(...typeNames.map((name) => option(name)));
-    const typesBody = $('gametypes-body');
-    typesBody.replaceChildren();
-    (types.builtins || []).concat(types.gametypes || []).forEach((type) => {
-      const row = element('tr');
-      const actions = element('td', null, 'actions');
-      actions.append(button('Open', 'small', () => openGametype(type.name)));
-      row.append(element('td', type.name + (type.problem ? ' (' + type.problem + ')' : '')), element('td', type.path ? type.base || '-' : 'built in'), actions);
-      typesBody.append(row);
-    });
-    $('gametype-new-form').hidden = !can(0x080);
+    $('editor-type').replaceChildren(...typeOptions(types));
     if (editing) await openPlaylist(editing);
   }
 
@@ -1438,21 +1484,243 @@
     }
   }
 
-  async function openGametype(name) {
-    const type = await query('sv_gametype ' + name);
-    editingType = name;
-    $('gametype-editor').hidden = false;
-    $('gametype-name').textContent = name;
-    const facts = $('gametype-facts');
-    facts.replaceChildren();
-    const keys = Object.keys(type.values || {});
-    const set = new Set(type.set || []);
-    facts.append(element('dt', 'Base'), element('dd', type.base));
-    keys.forEach((key) => {
-      facts.append(element('dt', key), element('dd', String(type.values[key]) + (type.builtin || set.has(key) ? '' : ' (the base\'s)')));
+  // ---------- game types
+
+  // the game types a playlist or Play now can name: the server's own files
+  // first (those that read right), then the built-ins
+  function typeOptions(types) {
+    const yours = (types.gametypes || []).filter((type) => !type.problem);
+    const builtins = (types.builtins || []).map((type) => option(type.name));
+    if (!yours.length) return builtins;
+    const mine = element('optgroup');
+    mine.label = 'Yours';
+    mine.append(...yours.map((type) => option(type.name, type.title ? type.name + ' (' + type.title + ')' : type.name)));
+    const rest = element('optgroup');
+    rest.label = 'Built in';
+    rest.append(...builtins);
+    return [mine, rest];
+  }
+
+  // a setting's group, by the table its key is in (a game type file's)
+  const TYPE_GROUPS = {
+    '': 'Game', players: 'Players', items: 'Weapons and items', indicators: 'Indicators', team_play: 'Team play',
+    vehicles: 'Vehicles', slayer: 'Slayer', ctf: 'Capture the Flag', king: 'King of the Hill', oddball: 'Oddball',
+    race: 'Race', bomb: 'Bomb',
+  };
+
+  function typeWords(text) {
+    const words = String(text).replace(/_/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  // a name a game type file may have, from a file's or a title's
+  function typeFileName(text) {
+    const name = String(text).replace(/\.toml$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^[_-]+|_+$/g, '').slice(0, 31);
+    return name || 'gametype';
+  }
+
+  let gametypes = null;
+
+  async function loadGametypes() {
+    const types = await api('/v1/gametypes');
+    const write = can(0x080);
+    gametypes = types;
+    const files = types.gametypes || [];
+    const builtins = types.builtins || [];
+    $('gametypes-count').textContent = files.length || '';
+    const body = $('gametypes-body');
+    body.replaceChildren();
+    files.forEach((type) => {
+      const row = element('tr', null, type.name === editingType ? 'current' : '');
+      const actions = element('td', null, 'actions');
+      if (!type.problem) actions.append(button(write ? 'Edit' : 'Open', 'small', () => openGametype(type.name)));
+      if (write) actions.append(button('Delete', 'small', () => deleteGametype(type.name)));
+      if (type.problem) {
+        const problem = element('td', type.problem, 'bad-text');
+        problem.colSpan = 2;
+        row.append(element('td', type.name, 'mono'), problem, actions);
+      } else {
+        row.append(element('td', type.name, 'mono'), element('td', type.title || ''), element('td', type.base), actions);
+      }
+      body.append(row);
     });
-    $('gametype-key').replaceChildren(...keys.map((key) => option(key)));
-    $('gametype-set-form').hidden = !can(0x080) || !!type.builtin;
+    if (!files.length) {
+      const empty = element('td', 'None yet', 'empty');
+      empty.colSpan = 4;
+      const row = element('tr');
+      row.append(empty);
+      body.append(row);
+    }
+    const base = $('gametype-new-base').value;
+    $('gametype-new-base').replaceChildren(...typeOptions(types));
+    if (base) $('gametype-new-base').value = base;
+    $('gametype-new-form').hidden = !write;
+    $('builtins-count').textContent = builtins.length || '';
+    const builtinsBody = $('builtins-body');
+    builtinsBody.replaceChildren();
+    builtins.forEach((type) => {
+      const row = element('tr', null, type.name === editingType ? 'current' : '');
+      const actions = element('td', null, 'actions');
+      actions.append(button('Open', 'small', () => openGametype(type.name)));
+      if (write) actions.append(button('Copy', 'small', () => copyGametype(type.name)));
+      row.append(element('td', type.name, 'mono'), element('td', TYPE_GROUPS[type.engine] || typeWords(type.engine)), actions);
+      builtinsBody.append(row);
+    });
+    if (editingType) await showGametype(editingType);
+  }
+
+  async function openGametype(name) {
+    editingType = name;
+    try {
+      await loadGametypes();
+      $('gametype-editor').scrollIntoView({ block: 'nearest' });
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  // a new game type starts from this one: its name is the host's to give
+  function copyGametype(name) {
+    $('gametype-new-base').value = name;
+    $('gametype-new-name').focus();
+  }
+
+  // a setting's control: a checkbox, a select of its choices or a number in
+  // its range, set as the game type's value; a change saves it at once
+  function typeControl(field, value, fileSets, editable) {
+    const label = element('label', null, field.kind === 'boolean' ? 'check type-field' : 'type-field');
+    let control;
+    if (field.kind === 'boolean') {
+      control = element('input');
+      control.type = 'checkbox';
+      control.checked = value === true;
+    } else if (field.kind === 'choice') {
+      control = element('select');
+      control.append(...field.choices.map((choice) => option(choice, typeWords(choice))));
+      control.value = String(value);
+    } else {
+      control = element('input');
+      if (field.kind === 'integer') {
+        control.type = 'number';
+        control.min = field.minimum;
+        control.max = field.maximum;
+      } else {
+        control.maxLength = field.maximum;
+      }
+      control.value = String(value);
+    }
+    control.disabled = !editable;
+    control.dataset.key = field.key;
+    const text = element('span', field.label);
+    // (a short unit beside the label; a longer note on hover, as a title)
+    if (field.unit && field.unit.length <= 22 && !/custom/.test(field.unit)) text.append(element('span', ' (' + field.unit + ')', 'muted'));
+    else if (field.unit) label.title = field.unit;
+    if (field.kind === 'boolean') label.append(control, text);
+    else label.append(text, control);
+    if (fileSets) label.classList.add('changed');
+    control.addEventListener('change', () => {
+      if (field.kind !== 'boolean' && !control.reportValidity()) return;
+      setGametype(field.key, field.kind === 'boolean' ? (control.checked ? 'true' : 'false') : control.value);
+    });
+    return label;
+  }
+
+  async function showGametype(name) {
+    let type;
+    try {
+      type = await query('sv_gametype ' + name);
+    } catch (error) {
+      // (deleted meanwhile, or a file that no longer reads)
+      editingType = '';
+      $('gametype-editor').hidden = true;
+      return;
+    }
+    const editable = can(0x080) && !type.builtin;
+    const set = new Set(type.set || []);
+    const values = type.values || {};
+    $('gametype-editor').hidden = false;
+    $('gametype-name').textContent = name + (type.builtin ? ' (built in)' : ', based on ' + type.base);
+    const fields = $('gametype-fields');
+    fields.replaceChildren();
+    const groups = new Map();
+    const group = (key) => {
+      const table = key.includes('.') ? key.slice(0, key.indexOf('.')) : '';
+      if (!groups.has(table)) {
+        const block = element('div', null, 'type-group');
+        block.append(element('h3', TYPE_GROUPS[table] || typeWords(table)), element('div', null, 'type-fields'));
+        groups.set(table, block);
+        fields.append(block);
+      }
+      return groups.get(table).lastChild;
+    };
+    (gametypes.fields || []).forEach((field) => {
+      let value = values[field.key];
+      if (field.key === 'base') return;
+      if (field.key === 'name') {
+        // (a built-in is named by the game)
+        if (type.builtin) return;
+        value = type.title || '';
+      } else if (value === undefined) {
+        return;
+      }
+      // (a side's vehicle counts and the starting weapons are read only when
+      // their choice is "custom")
+      const side = /^vehicles\.(red|blue)_/.exec(field.key);
+      if (side && values['vehicles.' + side[1]] !== 'custom') return;
+      if (/^items\.(primary|secondary)_weapon$/.test(field.key) && values['items.loadout'] !== 'custom') return;
+      group(field.key).append(typeControl(field, value, set.has(field.key), editable));
+    });
+  }
+
+  async function setGametype(key, value) {
+    try {
+      await command('sv_gametype_set ' + editingType + ' ' + key + ' ' + quote(value));
+      await loadGametypes();
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  async function gametypeCommand(line, open) {
+    try {
+      if (await command(line) && open) editingType = open;
+      await loadGametypes();
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  async function deleteGametype(name) {
+    if (!(await confirmAction('Delete the game type ' + name + '?', 'Delete'))) return;
+    if (editingType === name) {
+      editingType = '';
+      $('gametype-editor').hidden = true;
+    }
+    gametypeCommand('sv_gametype_delete ' + name);
+  }
+
+  // a game type file from the host's computer (one a game saved in its save
+  // folder's gametypes/, or one written by hand): saved whole, under its
+  // file's name, once the server has checked it
+  async function importGametype() {
+    const input = $('gametype-import-file');
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 16384) throw new Error(file.name + ' is too large for a game type file.');
+      const text = await file.text();
+      let name = typeFileName(file.name);
+      if (((gametypes && gametypes.builtins) || []).some((type) => type.name === name)) name = (name + '_custom').slice(0, 31);
+      if (((gametypes && gametypes.gametypes) || []).some((type) => type.name === name) &&
+        !(await confirmAction('Replace the game type ' + name + ' with ' + file.name + '?', 'Replace'))) return;
+      const result = await api('/v1/file', { body: { kind: 'gametype', name: name, text: text } });
+      show(result.output.trim() || (result.ok ? 'done' : 'failed'), !result.ok);
+      if (result.ok) editingType = name;
+      await loadGametypes();
+    } catch (error) {
+      failed(error);
+    }
   }
 
   // ---------- people
@@ -1496,9 +1764,50 @@
     const holders = $('holders-body');
     holders.replaceChildren();
     $('mod-add-form').hidden = !owner;
+    $('people-players').hidden = !owner;
     if (owner) {
-      const list = await api('/v1/moderators');
+      const [list, players] = await Promise.all([api('/v1/moderators'), api('/v1/players')]);
       showHolders(list);
+      showPeoplePlayers(players);
+    }
+  }
+
+  // the players in the game, each given a role in one click once their game
+  // has proved who they are (a moderator key, or a Delta profile)
+  function showPeoplePlayers(data) {
+    const body = $('people-players-body');
+    body.replaceChildren();
+    const players = data.players || [];
+    $('people-players-count').textContent = String(players.length);
+    if (!players.length) {
+      const row = element('tr');
+      const cell = element('td', 'Nobody is in the game.', 'empty');
+      cell.colSpan = 5;
+      row.append(cell);
+      body.append(row);
+      return;
+    }
+    players.forEach((player) => {
+      const row = element('tr');
+      const actions = element('td', null, 'actions');
+      const role = player.role && player.role !== 'none' ? player.role : '';
+      const signed = player.profile ? '@' + player.profile : player.moderator_key ? 'moderator key' : '';
+      if (signed) {
+        if (role !== 'admin' && role !== 'owner') actions.append(button('Make admin', 'small primary', () => giveRole(player, 'admin')));
+        if (!role) actions.append(button('Make moderator', 'small', () => giveRole(player, 'moderator')));
+      }
+      row.append(element('td', player.number, 'num'), element('td', player.name), element('td', role || '-'),
+        element('td', signed || 'not yet'), actions);
+      body.append(row);
+    });
+  }
+
+  async function giveRole(player, role) {
+    try {
+      if (!(await stillThere(player))) return;
+      await peopleLine('sv_mod_add ' + player.number + ' ' + role);
+    } catch (error) {
+      failed(error);
     }
   }
 
@@ -1623,23 +1932,65 @@
     const data = await api('/v1/session');
     session = data;
     $('account-facts').replaceChildren(element('dt', 'Name'), element('dd', data.name), element('dt', 'Role'), element('dd', data.role));
-    $('totp-state').textContent = data.totp ? 'On: logins ask for a code from your authenticator app.' : 'Off. A second factor keeps your account safe if your password leaks.';
-    $('totp-begin').hidden = !!data.totp;
+    // (the second factor: the box is its state. Ticking it shows the QR
+    // code and asks for a first code; clearing it asks for the password and
+    // a code)
+    $('totp-toggle').checked = !!data.totp;
+    $('totp-setup').hidden = true;
+    $('totp-off-form').hidden = true;
+    $('totp-facts').hidden = !data.totp || !$('totp-recovery').hidden;
+    $('totp-left').textContent = String(data.recovery_codes || 0);
     $('bind-state').textContent = data.key
       ? 'Your account is bound to your game (moderator key ' + data.key.slice(0, 8) + '...): in the game, your role is your account\'s.'
       : 'Bind your account to your Chupathingy game, so it has your role in the game: join the server, find your number in Players, and ask your game; it asks you to confirm.';
     $('unbind').hidden = !data.key;
   }
 
-  async function totpBegin() {
+  async function totpToggle() {
+    const on = $('totp-toggle').checked;
+    $('totp-setup').hidden = true;
+    $('totp-off-form').hidden = true;
+    if (on === !!session.totp) return;
+    if (!on) {
+      $('totp-off-form').hidden = false;
+      $('totp-off-password').focus();
+      return;
+    }
     try {
       const data = await api('/v1/account/totp/begin', { body: {} });
       $('totp-setup').hidden = false;
       $('totp-secret').textContent = data.secret;
       drawQr($('totp-qr'), data.qr);
+      $('totp-code').focus();
+    } catch (error) {
+      $('totp-toggle').checked = false;
+      failed(error);
+    }
+  }
+
+  async function totpDisable(event) {
+    event.preventDefault();
+    try {
+      const data = await api('/v1/account/totp/disable', {
+        body: { password: $('totp-off-password').value, code: $('totp-off-code').value.trim() },
+      });
+      $('totp-off-password').value = '';
+      $('totp-off-code').value = '';
+      show(data.message);
+      await loadAccount();
     } catch (error) {
       failed(error);
     }
+  }
+
+  // the recovery codes, shown once as the second factor is turned on, until
+  // "Saved"
+  function showRecovery(codes) {
+    const list = $('totp-recovery-list');
+    list.replaceChildren();
+    codes.forEach((code) => list.append(element('li', code)));
+    $('totp-recovery').hidden = false;
+    $('totp-facts').hidden = true;
   }
 
   function drawQr(canvas, rows) {
@@ -1667,6 +2018,7 @@
       const fresh = await api('/v1/session');
       loggedIn(fresh);
       select('account');
+      if (data.recovery_codes) showRecovery(data.recovery_codes);
     } catch (error) {
       failed(error);
     }
@@ -1751,6 +2103,7 @@
     $('token-form').addEventListener('submit', tokenLogin);
     $('setup-form').addEventListener('submit', setup);
     $('first-run-form').addEventListener('submit', firstRunStart);
+    $('first-run-playlist').addEventListener('change', firstRunGames);
     $('first-run-link-go').addEventListener('click', firstRunLink);
     $('first-run-done').addEventListener('click', () => firstRunDone('status'));
     $('set-form').addEventListener('submit', saveSetting);
@@ -1793,22 +2146,27 @@
     });
     $('gametype-new-form').addEventListener('submit', (event) => {
       event.preventDefault();
-      playlistCommand('sv_gametype_new ' + $('gametype-new-name').value.trim() + ' ' + $('gametype-new-base').value);
+      const name = $('gametype-new-name').value.trim();
+      gametypeCommand('sv_gametype_new ' + name + ' ' + $('gametype-new-base').value, name);
+      $('gametype-new-name').value = '';
     });
-    $('gametype-set-form').addEventListener('submit', async (event) => {
-      event.preventDefault();
-      try {
-        await command('sv_gametype_set ' + editingType + ' ' + $('gametype-key').value + ' ' + quote($('gametype-value').value));
-        await openGametype(editingType);
-      } catch (error) {
-        failed(error);
-      }
-    });
+    $('gametype-import').addEventListener('click', () => $('gametype-import-file').click());
+    $('gametype-import-file').addEventListener('change', importGametype);
     $('invite-form').addEventListener('submit', makeInvite);
     $('mod-add-form').addEventListener('submit', addModerator);
     $('require-2fa').addEventListener('change', () => peopleCommand('/v1/accounts/require_2fa', { value: $('require-2fa').checked ? 'true' : 'false' }));
-    $('totp-begin').addEventListener('click', totpBegin);
+    $('totp-toggle').addEventListener('change', totpToggle);
     $('totp-enable-form').addEventListener('submit', totpEnable);
+    $('totp-off-form').addEventListener('submit', totpDisable);
+    $('totp-recovery-done').addEventListener('click', () => {
+      $('totp-recovery').hidden = true;
+      $('totp-recovery-list').replaceChildren();
+      $('totp-facts').hidden = !session.totp;
+    });
+    $('totp-recovery-copy').addEventListener('click', () => {
+      const text = Array.from($('totp-recovery-list').children).map((node) => node.textContent).join('\n');
+      navigator.clipboard.writeText(text).then(() => show('Copied.'), () => show('Could not copy.', true));
+    });
     $('bind-form').addEventListener('submit', bind);
     $('unbind').addEventListener('click', unbind);
     $('password-form').addEventListener('submit', changePassword);

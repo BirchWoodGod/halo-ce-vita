@@ -14,7 +14,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tools import ninja_syntax
-from tools.android_build import android_configure_inputs, generate_android_build
 from tools.android64_build import android64_configure_inputs, generate_android64_build
 from tools.console_build import (GAME_ROOT, add_console_arguments, console_configure_inputs, load_console_port,
                                  relative)
@@ -97,21 +96,13 @@ parser.add_argument(
     "up for itself",
 )
 parser.add_argument(
-    "--ark",
-    action=argparse.BooleanOptionalAction,
-    default=False,
-    help="the 32-bit Linux desktop build (ninja linux): Project Ark, an early mode (HALO_ARK; "
-    "port/linux/game/ark_mode.c and port/linux/game/ark), built in only with --ark; without it every unit "
-    "is as it is without the mode",
-)
-parser.add_argument(
     "--halo2",
     action=argparse.BooleanOptionalAction,
     default=False,
     help="the 64-bit desktop builds, the 64-bit Android app (android64) and the 64-bit dedicated servers: Project Ark's "
     "Halo 2 and Halo 3 modes, an early look (HALO_HALO2; "
-    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2 and never with "
-    "--ark; without it every unit is as it is without the mode",
+    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2; "
+    "without it every unit is as it is without the mode",
 )
 parser.add_argument(
     "--packaged",
@@ -119,6 +110,15 @@ parser.add_argument(
     help="desktop builds: a package manager's build (HALO_PACKAGED; port/linux/src/packaged_install.h): "
     "the game never updates itself, and on Linux keeps its data and settings in ~/.local/share/chupathingyce. "
     "A package of a release's own executable sets HALO_PACKAGED=1 or puts a file named packaged beside it instead",
+)
+parser.add_argument(
+    "--steam-deck",
+    action="store_true",
+    help="`ninja linux64` as the Steam Deck's own build (HALO_STEAM_DECK; docs/steamdeck.md): code for the Deck's "
+    "Zen 2 processor (-march=znver2) rather than any x86-64's, the Deck's defaults (1280x800, Vulkan through bgfx, "
+    "the frame rates of its refresh slider, a menu frame cap, a sleeping frame limit), a STEAM DECK page in the "
+    "settings, and no updates of its own (its data and settings in ~/.local/share/chupathingyce, as the AppImage's). "
+    "With --portable (tools/ci_build.py steamdeck), against Debian 11's glibc as the Linux build is",
 )
 parser.add_argument(
     "--lto",
@@ -164,12 +164,12 @@ parser.add_argument(
 parser.add_argument(
     "--android-ndk",
     type=str,
-    help="Android NDK for `ninja android` and `ninja android64` (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
+    help="Android NDK for `ninja android64` and the Switch port's guest (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
 )
 parser.add_argument(
     "--android-guest-cc",
     type=str,
-    help="clang with the arm64_32 target for the Android guest (default: clang)",
+    help="clang with the arm64_32 target for the Switch port's ILP32 guest (default: clang)",
 )
 parser.add_argument(
     "--without-ffmpeg",
@@ -182,7 +182,7 @@ parser.add_argument(
     "--without-ragdolls",
     dest="with_ragdolls",
     action="store_false",
-    help="the desktop builds without ragdolls (display.ragdolls; port/linux/game/ragdolls.c) and the Jolt "
+    help="the desktop builds without ragdolls (display.ragdolls; port/common/modes/ragdolls/game/ragdolls.c) and the Jolt "
     "Physics they need (Rukus, port/third_party/rukus, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
@@ -201,8 +201,6 @@ for port in console_ports:
     if hasattr(port.module, "add_arguments"):
         port.module.add_arguments(parser.add_argument_group(f"{port.name} ({port.root})"))
 args = parser.parse_args()
-if args.ark and args.halo2:
-    parser.error("--ark and --halo2 are two builds of Project Ark's mode: pick one")
 
 # (a release's build updates itself, so it must check the updates'
 # signatures: never one whose update keys are all zero)
@@ -220,9 +218,9 @@ sln = SimpleNamespace(
     console_limits=args.console_limits,
     console_tick_overlap=args.console_tick_overlap,
     window_rebase=args.window_rebase,
-    ark=args.ark,
     halo2=args.halo2,
     packaged=args.packaged,
+    steam_deck=args.steam_deck,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,
     port_portable=args.portable,
@@ -269,7 +267,6 @@ if not console_only:
         generate_linux_build(n, sln)
         generate_linux64_build(n, sln)
     generate_unix64_build(n, sln)
-    generate_android_build(n, sln)
     generate_android64_build(n, sln)
     generate_windows_build(n, sln)
     generate_macos_build(n, sln)
@@ -294,7 +291,6 @@ n.build(
             *linux_configure_inputs(),
             *linux64_configure_inputs(),
             *unix64_configure_inputs(),
-            *android_configure_inputs(),
             *android64_configure_inputs(),
             *windows_configure_inputs(),
             *macos_configure_inputs(),

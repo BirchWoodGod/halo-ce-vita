@@ -1,5 +1,5 @@
 """Runs the C tests of the dedicated server's command lines, control API and
-web admin page (server/tests/control_test.c: port/linux/host/command_line.c,
+web admin page (server/tests/control_test.c: port/common/server/host/command_line.c,
 server/platform/control_protocol.c and control_web.c, with Monocypher and
 the page's files as tools/embed_webui.py embeds them) with the build
 machine's C compiler, under AddressSanitizer and UndefinedBehaviorSanitizer
@@ -38,8 +38,8 @@ MBEDTLS = ROOT / "port" / "third_party" / "mbedtls"
 PLATFORM = ROOT / "server" / "platform"
 SOURCES = [
     ROOT / "server" / "tests" / "control_test.c",
-    ROOT / "port" / "linux" / "host" / "command_line.c",
-    ROOT / "port" / "linux" / "host" / "server_config.c",
+    ROOT / "port" / "common" / "server" / "host" / "command_line.c",
+    ROOT / "port" / "common" / "server" / "host" / "server_config.c",
     ROOT / "port" / "linux" / "src" / "server_names.c",
     PLATFORM / "control_protocol.c",
     PLATFORM / "control_web.c",
@@ -51,7 +51,7 @@ SOURCES = [
 ]
 HARNESS_SOURCES = [
     ROOT / "server" / "tests" / "control_harness.c",
-    ROOT / "port" / "linux" / "host" / "command_line.c",
+    ROOT / "port" / "common" / "server" / "host" / "command_line.c",
     PLATFORM / "server_control.c",
     PLATFORM / "server_terminal.c",
     PLATFORM / "server_roles.c",
@@ -578,6 +578,40 @@ def test_who_can_moderate(harness_binary, tmp_path):
         running.stop()
 
 
+def test_people_makes_a_player_admin_in_one_click(harness_binary, tmp_path):
+    """People lists the players in the game for the owner, and a player whose
+    game proved who they are (a moderator key or a Delta profile) is made an
+    admin or a moderator with one button: sv_mod_add with their number,
+    after checking the same player is still at that number. A moderator's
+    session may not run it."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    people = page[page.index('data-panel="people"'):page.index('data-panel="audit"')]
+    assert people.index('id="people-players"') < people.index("<h2>Accounts</h2>")
+    assert 'id="people-players-body"' in people
+    shown = script[script.index("function showPeoplePlayers(data)"):script.index("async function addModerator(")]
+    assert "button('Make admin'" in shown and "button('Make moderator'" in shown
+    assert "player.profile ? '@' + player.profile : player.moderator_key" in shown
+    assert "if (signed) {" in shown and "await stillThere(player)" in shown
+    assert "'sv_mod_add ' + player.number + ' ' + role" in shown
+    load = script[script.index("async function loadPeople()"):script.index("function showPeoplePlayers(data)")]
+    assert "$('people-players').hidden = !owner;" in load and "api('/v1/players')" in load
+    running = Harness(harness_binary, tmp_path / "data", extra={"HARNESS_PLAYERS": "1"})
+    try:
+        owner, moderator = owner_and_moderator(running)
+        players = http(running, "GET", "/v1/players", owner).json()["players"]
+        signed = [player["number"] for player in players if player["profile"] or player["moderator_key"]]
+        assert signed == [1, 2, 3]
+        start = len(running.lines)
+        response = http(running, "POST", "/v1/command", owner, {"command": "sv_mod_add 2 admin"})
+        assert response.status == 200 and response.json()["ok"], response.body
+        assert "sv_mod_add 2 admin" in running.wait_for("audit:", start)
+        refused = http(running, "POST", "/v1/command", moderator, {"command": "sv_mod_add 2 admin"})
+        assert refused.status == 403 or not refused.json()["ok"]
+    finally:
+        running.stop()
+
+
 def test_first_run_setup(harness_binary, tmp_path):
     """A server started with no playlist for the first-run setup: the setup
     code is on the console and in control_setup_code.txt (its owner's alone),
@@ -618,6 +652,84 @@ def test_first_run_setup(harness_binary, tmp_path):
         assert "setup start" in (data / "control_audit.log").read_text()
     finally:
         running.stop()
+
+
+def test_setup_is_the_easy_path(harness_binary, tmp_path):
+    """The defaults a new host meets: the setup link is printed with the SSH
+    tunnel's command for a server elsewhere and says nothing of running
+    out; a password of 8 characters is taken and one of 7 refused; a session
+    lasts an evening (12 hours idle, a week at most)."""
+    running = Harness(harness_binary, tmp_path / "data")
+    try:
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
+        setup = next(re.search(r"#setup=(\S+)", line).group(1) for line in running.lines if "#setup=" in line)
+        printed = "\n".join(running.lines)
+        assert f"ssh -N -L {running.port}:127.0.0.1:{running.port} you@your-server" in printed
+        assert "24 hours" not in printed and "until" in printed
+        short = http(running, "POST", "/v1/setup", origin, {"code": setup, "user": "host", "password": "seven77"})
+        assert short.status == 400 and b"at least 8 characters" in short.body, short.body
+        assert http(running, "POST", "/v1/setup", origin, {"code": setup, "user": "host", "password": "eight888"}).status == 200
+        response = http(running, "POST", "/v1/login", origin, {"user": "host", "password": "eight888"})
+        assert response.status == 200
+        cookie = next(value for value in response.cookies if "chce_session=" in value)
+        assert "Max-Age=604800" in cookie
+        jar = {"Cookie": f"chce_session={response.session}"}
+        assert http(running, "GET", "/v1/session", jar).json()["idle_seconds"] == 12 * 60 * 60
+    finally:
+        running.stop()
+    web = (PLATFORM / "control_web.h").read_text()
+    assert "CONTROL_WEB_IDLE_SECONDS = 12 * 60 * 60," in web and "CONTROL_WEB_LIFETIME_SECONDS = 7 * 24 * 60 * 60," in web
+    # (HTTPS by itself only where the internet can reach: a public address,
+    # or every address; never asked of a LAN's or Tailscale's)
+    control = (PLATFORM / "server_control.c").read_text()
+    assert "tls = !loopback && !address_private(&address);" in control
+    assert "setup_expires" not in control
+    # (the second factor's reminder: not on a panel reached on this machine)
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    assert "['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)" in script
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    assert 'minlength="12"' not in page and page.count('minlength="8"') == 2
+
+
+def test_first_run_setup_without_a_browser(harness_binary, tmp_path):
+    """A host with no browser ends the first-run wait with the command tool
+    (cmd sv_setup_start, the kept token's request to /v1/setup/start); other
+    commands go as before; and a lost owner's password is got back by
+    deleting the accounts file: the next start prints a new setup link."""
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data, extra={"HARNESS_SETUP_MODE": "1"})
+    environment = dict(os.environ, HARNESS_DATA=str(data), ASAN_OPTIONS="detect_leaks=0")
+
+    def tool(line):
+        return subprocess.run([str(harness_binary), "cmd", line], capture_output=True, text=True, env=environment,
+                              timeout=60)
+
+    try:
+        running.wait_for("harness: waiting 1")
+        status = tool("sv_status")
+        assert status.returncode == 0, status.stdout + status.stderr
+        started = tool("sv_setup_start")
+        assert started.returncode == 0 and "the server starts hosting" in started.stdout, started.stdout + started.stderr
+        running.wait_for("harness: waiting 0")
+        again = tool("sv_setup_start")
+        assert again.returncode == 0 and "hosting already" in again.stdout
+        # (the console's other commands stay the console's)
+        refused = tool("sv_admin_add evil")
+        assert refused.returncode != 0 and "evil" not in (data / "control_credentials.txt").read_text()
+        assert "sv_admin_add works on the server's console only" in refused.stderr, refused.stderr
+        assert "People tab" in tool("sv_account_list").stderr
+        assert "setup start" in (data / "control_audit.log").read_text()
+        owner_and_moderator(running)
+        assert "milenko" in (data / "control_accounts.txt").read_text()
+    finally:
+        running.stop()
+    (data / "control_accounts.txt").unlink()
+    again = Harness(harness_binary, data)
+    try:
+        assert any("#setup=set_" in line for line in again.lines) or again.wait_for("#setup=set_")
+        assert (data / "control_setup_code.txt").exists()
+    finally:
+        again.stop()
 
 
 def test_setup_mode_with_an_owner_hosts_at_once(harness_binary, tmp_path):
@@ -678,7 +790,7 @@ def test_every_command_has_a_permission():
     """Each command in server_commands.c's table has a line in the permission
     table (control_roles.c): one left out would be the console's alone, so
     it is caught here instead of in a moderator's hands."""
-    commands_source = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text()
+    commands_source = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text()
     table = commands_source[commands_source.index("static struct server_command const server_commands[] ="):]
     table = table[:table.index("\n};")]
     commands = re.findall(r'^\s*\{ "(\w+)",', table, re.M)
@@ -689,6 +801,154 @@ def test_every_command_has_a_permission():
     assert len(commands) > 50 and "sv_welcome" in commands
     assert [name for name in commands if name not in listed] == []
     assert sorted(listed - set(commands)) == []
+
+
+def test_help_and_start_up_name_game_types_and_playlists(harness):
+    """A host looking for custom game types finds them: help has a task for
+    game types and one for playlists, with their commands and their folders
+    in the heading (the control API's own save commands in no list), and the
+    start-up lines say where both live in the data folder."""
+    source = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text()
+    table = source[source.index("static struct server_command const server_commands[] ="):]
+    table = table[:table.index("\n};")]
+    groups = dict(re.findall(r'^\t\{ "(\w+)", .*?(HELP_GROUP_\w+)', table, re.M | re.S))
+    for name in ("sv_gametypes", "sv_gametype", "sv_gametype_new", "sv_gametype_set", "sv_gametype_delete"):
+        assert groups[name] == "HELP_GROUP_GAMETYPES", name
+    for name in ("sv_playlists", "sv_playlist_new", "sv_playlist_add", "sv_playlist_use", "sv_mapcycle_add"):
+        assert groups[name] == "HELP_GROUP_PLAYLISTS", name
+    assert groups["sv_gametype_save"] == groups["sv_playlist_save"] == "HELP_GROUP_HELP"
+    assert groups["sv_map"] == "HELP_GROUP_MAPS" and groups["sv_steam_link"] == "HELP_GROUP_WORKSHOP"
+    headings = source[source.index("help_groups[NUMBER_OF_HELP_GROUPS] ="):]
+    headings = dict(re.findall(r'\{ "(\w+)", "([^"]+)" \}', headings[:headings.index("\n};")]))
+    assert "admin/gametypes/" in headings["gametypes"] and "admin/playlists/" in headings["playlists"]
+    # (every task the enum has is one help takes, and says it takes)
+    enum = source[source.index("\tHELP_GROUP_HELP,"):source.index("NUMBER_OF_HELP_GROUPS")]
+    assert len(re.findall(r"HELP_GROUP_\w+", enum)) == len(headings)
+    harness.wait_for("Where things live, in the data folder:")
+    assert "sv_gametype_new" in "\n".join(harness.lines)
+    assert "admin/gametypes/<name>.toml" in harness.wait_for("Game types ")
+    assert "admin/playlists/" in harness.wait_for("Playlists ")
+
+
+def test_start_up_keeps_the_clients_lines_off_the_terminal(tmp_path):
+    """The dedicated server keeps the game client's screen, Direct3D, audio,
+    menu and HUD lines off its terminal (server_log_quiet.h), and only the
+    server: the game's platform_log writes every line as before. The lines
+    still reach the log file and the control panel."""
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    quiet = [
+        "screen: 640x480 drawn at 640x480",
+        "Direct3D: running without a window (nothing is displayed)",
+        "renderer=none",
+        'audio: the Xbox\'s HRTF (audio.spatial "headphones") on',
+        "anti-aliasing: off",
+        "gametypes folder: ~/.local/share/chupathingyce/gametypes",
+        "menus: EDIT GAMETYPES opens the game type editor (3 handlers)",
+        "menus: 752 widgets, 189 string lists and 53 bitmaps added to the map's 983 tags",
+        "high-res hud: 77 of 199 bitmaps in this map (42 not in it)",
+        "high-res text: 188 fields made ahead in 949 ms",
+    ]
+    kept = [
+        "settings: wrote the defaults to ./config.toml",
+        "logs folder: ./logs",
+        "data root: .",
+        "ChupathingyCE Dedicated Server 0.9.3a (release config) Linux x64",
+        "OpenCE network version 41 (joins 11-45); Delta 1, wire chupa-45a",
+        "dedicated: plays Halo: the playlist playlists/free_for_all.txt, 13 games; up to 16 players",
+        "Internet play: hosting on UDP 2302",
+        "Delta: the next games this machine hosts announce the usual number",
+        "screens: not a prefix of ours",
+        "",
+    ]
+    lines = quiet + kept
+    program = tmp_path / "quiet.c"
+    program.write_text(
+        '#include <stdio.h>\n#include "server_log_quiet.h"\n'
+        "static const char *const lines[] = {\n"
+        + "".join("\t" + json.dumps(line) + ",\n" for line in lines)
+        + "};\nint main(void)\n{\n\tunsigned index;\n"
+        "\tfor (index = 0; index < sizeof(lines) / sizeof(lines[0]); index++)\n"
+        '\t\tprintf("%d\\n", server_log_quiet(lines[index]));\n\treturn 0;\n}\n')
+    binary = tmp_path / "quiet"
+    result = subprocess.run([cc, "-std=c99", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'port' / 'linux' / 'src'}",
+                             str(program), "-o", str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    answers = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.split()
+    assert answers == ["1"] * len(quiet) + ["0"] * len(kept)
+    # (the terminal's write alone is gated, on the server alone; the log file
+    # and the control panel's log take every line)
+    source = (ROOT / "port" / "linux" / "src" / "xbox_kernel.c").read_text()
+    body = source[source.index("void platform_log(const char *format, ...)\n{"):]
+    body = body[:body.index("\n}\n")]
+    gate = body.index("if (!server_log_quiet(buffer))")
+    assert body.rindex("#ifdef HALO_SERVER", 0, gate) > body.rindex("#endif", 0, gate)
+    assert body.index("fputs(buffer, stderr);") > gate
+    assert body.count("server_log_quiet(") == 1
+    assert body.index("server_control_log(buffer);") > body.index("fputs(buffer, stderr);")
+    include = source.index('#include "server_log_quiet.h"')
+    assert source[:include].endswith("#ifdef HALO_SERVER\n")
+
+
+def test_the_page_has_a_game_types_tab_with_real_controls():
+    """The control panel's Game types tab: a tab and a panel of its own
+    (they were the last rows of Playlists), every element the script asks
+    for by id is in the page, each setting's control comes from the field
+    the API describes (kind, range, choices), and the tab can make, delete
+    and import a game type. Patterns are ones a browser reads (a "-" in a
+    class is escaped: the v flag refuses it bare, and the pattern is then
+    not checked at all)."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    ids = set(re.findall(r'\bid="([^"]+)"', page))
+    asked = set(re.findall(r"\$\('([\w-]+)'\)", script))
+    assert len(asked) > 100 and sorted(asked - ids) == []
+    tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
+    assert tabs.index("gametypes") == tabs.index("maps") + 1
+    panels = re.findall(r'data-panel="(\w+)"', page)
+    for tab in panels:
+        assert re.search(rf"\b{tab}: load\w+,", script), tab
+    panel = page[page.index('data-panel="gametypes"'):page.index('data-panel="settings"')]
+    playlists = page[page.index('data-panel="playlists"'):page.index('data-panel="gametypes"')]
+    for wanted in ("gametypes-body", "gametype-new-form", "gametype-import", 'type="file"', "gametype-fields",
+                   "builtins-body"):
+        assert wanted in panel and wanted not in playlists, wanted
+    for pattern in re.findall(r'pattern="([^"]+)"', page):
+        assert not re.search(r"[^\\\[]-\]", pattern), pattern
+    for wanted in ("field.kind === 'boolean'", "field.kind === 'choice'", "field.minimum", "field.maximum",
+                   "field.choices", "field.label", "'sv_gametype_set '", "'sv_gametype_delete '", "'sv_gametype_new '",
+                   "kind: 'gametype'"):
+        assert wanted in script, wanted
+    # (the old editor: a raw key and a typed value)
+    assert "gametype-key" not in page and "gametype-value" not in page
+
+
+def test_the_panel_has_nine_tabs():
+    """The control panel's tabs, nine on one line at 1280: Reports, Bans and
+    History are Moderation's panels, Playlists is under Maps and Audit under
+    Log. Each panel keeps its own role check (data-needs), and an old link
+    to a panel (#bans) opens its tab."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
+    assert tabs == ["status", "players", "moderation", "maps", "gametypes", "settings", "people", "log", "account"]
+    sections = dict(re.findall(r'<section class="panel" data-panel="(\w+)"([^>]*)>', page))
+    homes = {panel: (re.search(r'data-in="(\w+)"', rest) or [None, panel])[1] for panel, rest in sections.items()}
+    assert set(homes.values()) == set(tabs)
+    assert [panel for panel in sections if homes[panel] == "moderation"] == ["reports", "bans", "history"]
+    assert [panel for panel in sections if homes[panel] == "maps"] == ["maps", "playlists"]
+    assert [panel for panel in sections if homes[panel] == "log"] == ["log", "audit"]
+    # (the role checks the old tabs had, on their panels)
+    needs = {panel: re.search(r'data-needs="(\d+)"', rest) for panel, rest in sections.items()}
+    assert {panel: int(found[1]) for panel, found in needs.items() if found} == \
+        {"reports": 2, "history": 16, "playlists": 64}
+    assert 'id="reports-badge"' in page[page.index('data-tab="moderation"'):page.index('data-tab="maps"')]
+    select = script[script.index("  function select(name) {"):script.index("  function stopPolling()")]
+    assert "panel.dataset.in" in select and "scrollIntoView" in select
+    assert "panelsOf(name)" in select
+    refresh = script[script.index("  async function refresh(background) {"):]
+    assert "background ? panels.slice(0, 1) : panels" in refresh[:refresh.index("\n  }\n")]
 
 
 def owner_and_moderator(running):
@@ -879,21 +1139,121 @@ def test_session_password_checks_are_limited(harness):
     assert refused.status == 429 and b"wrong passwords" in refused.body, refused.body
 
 
-def test_second_factors_are_sealed_and_their_key_is_never_replaced(harness_binary, tmp_path):
-    """A second factor is sealed in control_accounts.txt with the key in
-    control_totp.key (made at the first start, its owner's alone). With
-    that key gone, or set elsewhere and missing, no new one is made: the
-    server says so and account changes refuse."""
+def test_the_page_has_one_second_factor_toggle():
+    """My account's second factor is one box (its state), a QR code, and
+    the recovery codes shown once; the login's code field takes a recovery
+    code's length."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    assert '<input type="checkbox" id="totp-toggle"> Authenticator app</label>' in page
+    for name in ("totp-qr", "totp-enable-form", "totp-off-form", "totp-off-password", "totp-off-code",
+                 "totp-recovery-list", "totp-recovery-copy", "totp-recovery-done", "totp-left"):
+        assert f'id="{name}"' in page, name
+    assert 'id="totp-begin"' not in page and 'id="totp-state"' not in page
+    assert re.search(r'<input id="code" name="code" autocomplete="one-time-code" maxlength="20" hidden>', page)
+    for name in ("totp-toggle", "totp-off-form", "totp-recovery-done", "totp-recovery-copy"):
+        assert f"$('{name}').addEventListener(" in script, name
+    assert "'/v1/account/totp/disable'" in script and "data.recovery_codes" in script
+    assert "$('totp-toggle').checked = !!data.totp;" in script
+
+
+def test_recovery_codes(harness_binary, tmp_path):
+    """Turning the second factor on gives eight recovery codes, shown that
+    once and kept as hashes. Each logs in once in a code's place (typed in
+    any case, with or without its dashes), stays good across a restart, and
+    turns the second factor off for someone whose phone is gone; turning it
+    off forgets the rest."""
     data = tmp_path / "data"
     running = Harness(harness_binary, data)
     try:
-        key = data / "control_totp.key"
-        assert key.stat().st_mode & 0o777 == 0o600
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
         owner, _ = owner_and_moderator(running)
-        begun = http(running, "POST", "/v1/account/totp/begin", owner, {})
-        secret = begun.json()["secret"]
+        assert http(running, "GET", "/v1/session", owner).json()["recovery_codes"] == 0
+        secret = http(running, "POST", "/v1/account/totp/begin", owner, {}).json()["secret"]
+        enabled = http(running, "POST", "/v1/account/totp/enable", owner,
+                       {"code": totp_code(secret, int(time.time()) // 30)})
+        codes = enabled.json()["recovery_codes"]
+        assert len(codes) == 8 and len(set(codes)) == 8
+        assert all(re.fullmatch(r"[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}", code) for code in codes)
+        assert http(running, "GET", "/v1/session", owner).json()["recovery_codes"] == 8
+        accounts = (data / "control_accounts.txt").read_text()
+        line = next(line for line in accounts.splitlines() if line.startswith("v1 recovery "))
+        assert len(line.split()) == 3 + 8
+        assert not any(code in accounts or code.replace("-", "") in accounts for code in codes)
+
+        def login(code):
+            return http(running, "POST", "/v1/login", origin,
+                        {"user": "milenko", "password": "correct horse battery", "code": code})
+
+        assert login("").json()["need_code"] is True
+        assert login(codes[0]).status == 200
+        assert login(codes[1].upper().replace("-", "")).status == 200
+        # (once)
+        assert login(codes[0]).status == 401
+        assert any("a web login with a recovery code: milenko" in line and "(6 left)" in line for line in running.lines)
+        assert "recovery_code" in (data / "control_audit.log").read_text()
+    finally:
+        running.stop()
+    running = Harness(harness_binary, data)
+    try:
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
+        assert not any("not one it takes" in line for line in running.lines)
+        response = http(running, "POST", "/v1/login", origin,
+                        {"user": "milenko", "password": "correct horse battery", "code": codes[2]})
+        assert response.status == 200
+        owner = {"Cookie": f"chce_session={response.session}", "X-CSRF-Token": response.json()["csrf"], **origin}
+        assert http(running, "GET", "/v1/session", owner).json()["recovery_codes"] == 5
+        # (the phone is gone: the password and a recovery code turn it off)
+        off = http(running, "POST", "/v1/account/totp/disable", owner,
+                   {"password": "correct horse battery", "code": codes[3]})
+        assert off.status == 200, off.body
+        assert "v1 recovery " not in (data / "control_accounts.txt").read_text()
+        session = http(running, "GET", "/v1/session", owner).json()
+        assert session["totp"] is False and session["recovery_codes"] == 0
+        assert http(running, "POST", "/v1/login", origin,
+                    {"user": "milenko", "password": "correct horse battery"}).status == 200
+    finally:
+        running.stop()
+
+
+def test_second_factors_are_sealed_with_a_key_kept_elsewhere(harness_binary, tmp_path):
+    """No key is made beside the accounts file (it would keep nobody out
+    who can read the one): a second factor works without. A key the host
+    set elsewhere (or an older server's control_totp.key) seals them, and
+    with that key gone no new one is made: the server says so and account
+    changes refuse."""
+    def enroll(running):
+        owner, _ = owner_and_moderator(running)
+        secret = http(running, "POST", "/v1/account/totp/begin", owner, {}).json()["secret"]
         code = totp_code(secret, int(time.time()) // 30)
         assert http(running, "POST", "/v1/account/totp/enable", owner, {"code": code}).status == 200
+        return secret
+
+    plain = tmp_path / "plain"
+    running = Harness(harness_binary, plain)
+    try:
+        assert not (plain / "control_totp.key").exists()
+        enroll(running)
+        assert not (plain / "control_totp.key").exists()
+        assert (plain / "control_accounts.txt").stat().st_mode & 0o777 == 0o600
+        assert not any("sealed" in line for line in running.lines)
+    finally:
+        running.stop()
+    running = Harness(harness_binary, plain)
+    try:
+        assert not any("cannot be read" in line for line in running.lines)
+        assert running.wait_for("accounts: 2 (1 owners)")
+    finally:
+        running.stop()
+    # (an older server's key in the data folder: used as before)
+    data = tmp_path / "data"
+    data.mkdir()
+    key = data / "control_totp.key"
+    key.write_text("5a" * 32 + "\n")
+    key.chmod(0o600)
+    running = Harness(harness_binary, data)
+    try:
+        secret = enroll(running)
         accounts = (data / "control_accounts.txt").read_text()
         owner_line = next(line for line in accounts.splitlines() if line.startswith("v1 account "))
         assert owner_line.split(" ")[9].startswith("s")
@@ -913,5 +1273,31 @@ def test_second_factors_are_sealed_and_their_key_is_never_replaced(harness_binar
     try:
         assert any("cannot be read" in line for line in running.lines)
         assert not elsewhere.exists() and not (tmp_path / "data2" / "control_totp.key").exists()
+    finally:
+        running.stop()
+
+
+def test_first_run_setup_shows_the_playlists_games(harness_binary, tmp_path):
+    """The first-run setup lists the chosen playlist's games under its
+    select, read with sv_playlist, and again when another is chosen."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    form = page[page.index('id="first-run-form"'):page.index("</form>", page.index('id="first-run-form"'))]
+    assert form.index('id="first-run-playlist"') < form.index('id="first-run-games"') < form.index('type="submit"')
+    games = script[script.index("async function firstRunGames()"):]
+    games = games[:games.index("\n  }\n")]
+    assert "query('sv_playlist ' + name)" in games and "entry.game_type" in games and "entry.map" in games
+    assert "$('first-run-playlist').addEventListener('change', firstRunGames);" in script
+    assert script.index("firstRunGames();") < script.index("$('first-run-name').focus();")
+    # (the read the list makes, as the owner's session makes it)
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data, extra={"HARNESS_SETUP_MODE": "1"})
+    try:
+        owner, _ = owner_and_moderator(running)
+        response = http(running, "POST", "/v1/query", owner, {"command": "sv_playlist team_slayer"})
+        assert response.status == 200, response.body
+        entries = response.json()["entries"]
+        assert len(entries) == 6 and {entry["game_type"] for entry in entries} == {"team_slayer"}
+        assert all(entry["map"] for entry in entries)
     finally:
         running.stop()

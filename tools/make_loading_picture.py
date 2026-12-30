@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes Chupathingy's loading picture, port/assets/loading/chupathingy_loading.tga,
 which the loading screen shows unless display.xbox_loading_picture is on
-(port/linux/game/loading_picture.c):
+(port/common/content/game/loading_picture.c):
 
     python tools/make_loading_picture.py [--preview PREVIEW.png]
 

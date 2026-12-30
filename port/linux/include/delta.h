@@ -222,7 +222,7 @@ enum delta_capability
 	support */
 	_delta_capability_mcc_maps = 24,
 	/* the game modes layer (docs/modes.md): OpenCE's game types played by
-	their version 35 rules (SWAT, Hardcore; Gun Game and Infection to come)
+	their version 35 rules (SWAT, Hardcore, Gun Game, Infection)
 	on a Delta machine. Which of them a machine plays rides in its HELLO's
 	and WELCOME's modes field (one bit a mode), so one bit serves them all.
 	Room-wide for a game of one of them: a host playing one drops every

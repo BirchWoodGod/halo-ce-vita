@@ -212,7 +212,10 @@ boolean title_profile_set(long player_profile_index, int title, char const *fiel
 		snprintf(lines[count++], TITLE_PROFILE_LINE, "%d %s %s", title, field, value);
 	}
 	if (!(file = fopen(path, "wb")))
+	{
+		platform_log("title profile: %s not written", path);
 		return FALSE;
+	}
 	fprintf(file, "# each game's profile: <Delta title> <field> <value>\n");
 	for (k = 0; k < count; k++)
 		fprintf(file, "%s\n", lines[k]);

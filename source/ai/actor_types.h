@@ -34,7 +34,7 @@ enum
 
 /* port: the Shadowrun prototype's 2005 build has eight more (its executable's
 type table, 0x271BD0, has 24 entries): only in Shadowrun mode
-(port/linux/game/shadowrun_mode.c) */
+(port/common/modes/shadowrun/game/shadowrun_mode.c) */
 enum
 {
 	_actor_shadowrun_hologram = NUMBER_OF_ACTOR_TYPES,

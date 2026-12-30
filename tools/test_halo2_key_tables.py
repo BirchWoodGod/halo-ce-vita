@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_port_config as port_config
 
 ROOT = Path(__file__).resolve().parent.parent
-XINPUT = ROOT / "port" / "linux" / "src" / "xinput_sdl.c"
+XINPUT = ROOT / "port" / "common" / "input" / "host" / "xinput_sdl.c"
 CONFIG = ROOT / "port" / "linux" / "src" / "port_config.c"
 
 CC = os.environ.get("CC", "cc")

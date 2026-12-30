@@ -55,7 +55,15 @@ log_address (a tag for a public one).
 int config_boolean(char const *name);
 long config_integer(char const *name);
 int config_chosen(char const *name);
+int config_write_boolean(const char *name, int value);
 int browser_dedicated(void);
+/* (sdl_platform.c's: map sharing's one question, asked in the game's message
+box - 1 share, 0 don't, -1 it cannot be asked here; this weak one, on a build
+with no message box, cannot ask) */
+__attribute__((weak)) int platform_map_share_ask(void)
+{
+	return -1;
+}
 void platform_log(char const *format, ...);
 const char *log_address(const unsigned char *bytes, int length, int port, char *text, int size);
 int map_archive_stock_name(const char *name);
@@ -208,12 +216,56 @@ static unsigned long host_now(
 	return now ? now : 1;
 }
 
+/* (a game hosted from the menus: the player asked this run, so that a run
+that cannot ask or write the answer asks once at most) */
+static boolean host_asked_this_run;
+
+/* whether a game hosted from the menus may share before its player is asked:
+a player who set network.map_share in config.toml chose it, and one who was
+asked (network.map_share_asked) answered; a dedicated server's operator set
+it up and nobody is there to ask */
+static boolean host_sharing_answered(
+	void)
+{
+	return browser_dedicated() || config_chosen("network.map_share") || config_boolean("network.map_share_asked");
+}
+
 /* a dedicated server's game, or a game hosted from the menus (a listen
-host), alike: network.map_share says, off by default, with the same limits */
+host), alike: network.map_share says, on by default, with the same limits.
+A game hosted from the menus shares only once its player was asked
+(host_sharing_ask) */
 static boolean host_sharing(
 	void)
 {
-	return config_boolean("network.map_share") != 0;
+	return config_boolean("network.map_share") != 0 && host_sharing_answered();
+}
+
+/* map sharing on by default: the first time a game hosted from the menus
+would share - on a Custom Edition map, the port about to open - its player
+is asked once, in a short line, whether to share; "Don't share" turns
+network.map_share off (MAP SHARING in the settings turns it back on). Either
+answer is kept, and nothing is asked again. A run that cannot ask (a test
+run, Steam Deck Game Mode, a build with no message box) shares nothing and
+asks the next time it can */
+static void host_sharing_ask(
+	void)
+{
+	int answer;
+
+	if (host_asked_this_run || !config_boolean("network.map_share") || host_sharing_answered())
+		return;
+	host_asked_this_run = TRUE;
+	answer = platform_map_share_ask();
+	if (answer < 0)
+	{
+		platform_log("map share: map sharing is on, but this run cannot ask its player first: nothing is shared");
+		return;
+	}
+	if (!answer && !config_write_boolean("network.map_share", 0))
+		platform_log("map share: cannot write network.map_share");
+	if (!config_write_boolean("network.map_share_asked", 1))
+		platform_log("map share: cannot write network.map_share_asked");
+	platform_log("map share: the player %s", answer ? "shares maps (network.map_share on)" : "turned map sharing off");
 }
 
 static double host_upload_rate(
@@ -1067,7 +1119,10 @@ void map_share_update(
 	}
 	now = host_now();
 	host_update_machines(now);
-	/* (the port while sharing and the game is on a Custom Edition map) */
+	/* (the port while sharing and the game is on a Custom Edition map; the
+	player asked first, the first time) */
+	if (!host_sharing() && host_current_map(level, &version, &in_progress) && map_share_level_file(level, file))
+		host_sharing_ask();
 	if (!host_sharing() || !host_current_map(level, &version, &in_progress) || !map_share_level_file(level, file))
 	{
 		if (host.listener)

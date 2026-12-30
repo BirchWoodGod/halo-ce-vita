@@ -33,6 +33,7 @@ static const char start_label[] = "chupathingy device start v1\n";
 static const char confirm_label[] = "chupathingy device confirm v1\n";
 static const char signout_label[] = "chupathingy device signout v1\n";
 static const char code_label[] = "chupathingy device code v1\n";
+static const char nameplate_label[] = "chupathingy nameplate v1\n";
 /* (a code's characters: no 0, 1, I, L or O, as a console's Link Profile code) */
 static const char code_alphabet[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
@@ -248,6 +249,35 @@ int identity_check_device(const unsigned char *data, int size, const struct iden
 	if (small_order(device->public_key))
 		return IDENTITY_WEAK_KEY;
 	return in_date(device->issued, device->expires, now);
+}
+
+int identity_parse_nameplate(const unsigned char *data, int size, struct identity_nameplate *nameplate)
+{
+	if (!data || size != IDENTITY_NAMEPLATE_SIZE || memcmp(data, "CPLT", 4) || data[4] != 1 || data[7])
+		return 0;
+	nameplate->title = data[5];
+	nameplate->plate = data[6];
+	nameplate->issued = content_u32le(data + 8);
+	nameplate->expires = content_u32le(data + 12);
+	if (nameplate->issued >= nameplate->expires)
+		return 0;
+	memcpy(nameplate->issuer, data + 16, IDENTITY_KEY_ID_SIZE);
+	memcpy(nameplate->account, data + 24, IDENTITY_ID_SIZE);
+	return 1;
+}
+
+int identity_check_nameplate(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_nameplate *nameplate)
+{
+	if (!identity_parse_nameplate(data, size, nameplate))
+		return IDENTITY_MALFORMED;
+	if (!issuer || memcmp(nameplate->issuer, issuer->key_id, IDENTITY_KEY_ID_SIZE))
+		return IDENTITY_OTHER_ISSUER;
+	if (!signed_by(issuer->public_key, nameplate_label, data, IDENTITY_NAMEPLATE_HEADER, data + IDENTITY_NAMEPLATE_HEADER))
+		return IDENTITY_NOT_ISSUER_SIGNED;
+	if (nameplate->issued < issuer->valid_from || nameplate->issued > issuer->valid_until)
+		return IDENTITY_OUTSIDE_ISSUER;
+	return in_date(nameplate->issued, nameplate->expires, now);
 }
 
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked)

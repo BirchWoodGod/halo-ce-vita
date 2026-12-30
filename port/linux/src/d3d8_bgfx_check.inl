@@ -330,6 +330,7 @@ static void bg_check_halo2(void)
 	char const *h2_material_model_pass_source(int index, boolean *fragment);
 	char const *halo2_plasma_chicago_program_source(int index);
 	char const *h2_material_specular_source(void);
+	char const *h2_material_max_lightmap_source(void);
 	const char *source;
 	char name[64];
 	boolean fragment;
@@ -351,6 +352,7 @@ static void bg_check_halo2(void)
 		bg_check_halo2_source(source, TRUE, name);
 	}
 	bg_check_halo2_source(h2_material_specular_source(), TRUE, "halo2_lightmap_specular_pixel");
+	bg_check_halo2_source(h2_material_max_lightmap_source(), TRUE, "halo2_lightmap_max_pixel");
 }
 #endif
 
@@ -383,7 +385,7 @@ static void bg_check_halo3_materials(void)
 	char const *h3_menu_character_pass_source(void);
 	static const char *const names[BG_H3M_PROGRAMS] =
 	{
-		"halo3_material_texture_pixel", "halo3_material_relief_pixel", "halo3_material_object_pixel"
+		"halo3_material_texture_pixel", "halo3_material_relief_pixel", "halo3_material_object_pixel", "halo3_sky_maps_pixel"
 	};
 	const char *source;
 	unsigned long index;

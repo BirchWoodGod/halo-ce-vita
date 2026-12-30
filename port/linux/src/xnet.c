@@ -260,6 +260,24 @@ static int peer_outgoing_address(int stream, int connecting, const struct sockad
 	return 1;
 }
 
+/* (tests) HALO_TEST_LOOPBACK_HOSTING=1: note_socket_port's */
+static int test_loopback_hosting(void)
+{
+#ifndef HALO_RELEASE
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_TEST_LOOPBACK_HOSTING");
+
+		on = setting && !strcmp(setting, "1");
+	}
+	return on;
+#else
+	return 0;
+#endif
+}
+
 /* tells internet play the local port the game's socket has (bound, given
 one by a connection or a send, or listening) */
 static void note_socket_port(SOCKET socket, int listening)
@@ -276,8 +294,12 @@ static void note_socket_port(SOCKET socket, int listening)
 	}
 	posix_socket_getsockopt((int)socket, SOL_SOCKET, SO_TYPE, &type, &type_length);
 	/* (one bound to this machine alone, as the telnet console's, is not for
-	peers to reach, and is not hosting; its port is still no stand-in's) */
-	if (bound.sin_addr.s_addr == loopback_address())
+	peers to reach, and is not hosting; its port is still no stand-in's.
+	Tests: HALO_TEST_LOOPBACK_HOSTING=1, a game listening on 127.0.0.1 hosts
+	for internet play all the same, so that two copies on one machine play
+	through a loopback broker and site without either using this machine's
+	shared addresses) */
+	if (bound.sin_addr.s_addr == loopback_address() && !(listening && type == SOCK_STREAM && test_loopback_hosting()))
 		p2p_port_taken(type == SOCK_STREAM, bound.sin_port);
 	else
 		p2p_socket_port((int)socket, type == SOCK_STREAM, listening, bound.sin_port);
@@ -1432,14 +1454,33 @@ INT WSAAPI XNetXnAddrToInAddr(const XNADDR *address, const XNKID *key_identifier
 }
 
 /* this machine's system link address: network.address, else the first
-non-loopback IPv4 address */
+non-loopback IPv4 address. A dedicated server (HALO_DEDICATED) with no
+address but loopback, as in a container or a network namespace of its own,
+takes 127.0.0.1: without an address its link reads as down, and every
+lobby it opens closes at once (the game's "network connection went down")
+before its game starts. A player's copy keeps the link down there, as the
+menus show it. */
 static unsigned long title_address(void)
 {
+	static int said_loopback;
 	unsigned long override;
+	unsigned long address;
+	char const *dedicated;
 
 	if (local_address_setting(&override))
 		return override;
-	return posix_local_ipv4_address();
+	address = posix_local_ipv4_address();
+	dedicated = getenv("HALO_DEDICATED");
+	if (!address && dedicated && dedicated[0])
+	{
+		if (!said_loopback)
+		{
+			platform_log("network: no address but loopback; this dedicated server uses 127.0.0.1");
+			said_loopback = 1;
+		}
+		address = loopback_address();
+	}
+	return address;
 }
 
 DWORD WSAAPI XNetGetTitleXnAddr(XNADDR *address)

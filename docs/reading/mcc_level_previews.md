@@ -37,7 +37,7 @@ the same Workshop ID as a Steam installation.
 
 Desktop local installs can retain the complete Workshop layout: copy the item
 folder into `maps_mcc` (or `mcc_maps`) without flattening it. `mcc_local_package_path` in
-[mcc_local_package.c](../../port/linux/src/mcc_local_package.c) resolves nested
+[mcc_local_package.c](../../port/common/mcc/host/mcc_local_package.c) resolves nested
 maps and authored resources without Steam. The minimal `xbox_files.c` hook is
 needed because game loads, resource reads and dedicated servers all use the
 virtual file service. It handles only MCC package paths; Xbox and CE keep
@@ -64,13 +64,13 @@ folder, saved mission identity or network map name is renamed.
 
 1. [menu_functions.c](../../port/linux/game/menu_functions.c):
    `mcc_map_description_show` and `lobby_map_show` supply MCC display indices.
-2. [mcc_manifest.c](../../port/linux/src/mcc_manifest.c):
+2. [mcc_manifest.c](../../port/common/mcc/host/mcc_manifest.c):
    `mcc_manifest_package_root` follows the actual existing MCC path mapping.
-3. [mcc_menu_metadata.c](../../port/linux/src/mcc_menu_metadata.c):
+3. [mcc_menu_metadata.c](../../port/common/mcc/host/mcc_menu_metadata.c):
    `mcc_menu_metadata_load` reads the explicit map list and
    `mcc_menu_metadata_find` refuses ambiguous basenames. The catalog reads each
    package/family once per scan for its labels.
-4. [mcc_preview_image.c](../../port/linux/src/mcc_preview_image.c):
+4. [mcc_preview_image.c](../../port/common/mcc/host/mcc_preview_image.c):
    `mcc_preview_image_load` uses that metadata; `mcc_preview_png` decodes
    bounded PNG bytes. `mcc_preview_image_free` releases the platform allocation
    in its allocating module, rather than through the game's debug allocator.
@@ -80,7 +80,7 @@ folder, saved mission identity or network map name is renamed.
    paths. POSIX uses held directory descriptors; Windows checks reparse points
    and the opened file's final path. This file runs in the Android host through
    the generated `posix.h` guest bridge.
-6. [mcc_menu_preview.c](../../port/linux/game/mcc_menu_preview.c):
+6. [mcc_menu_preview.c](../../port/common/mcc/game/mcc_menu_preview.c):
    `mcc_menu_preview_draw` owns texture caching, centered cropping and clipping.
 
 The minimal hooks in [ui_widget.c](../../source/interface/ui_widget.c) are
@@ -117,7 +117,7 @@ Edition maps; there is no separate MCC browser.
 
 ## MCC completion badges
 
-[mcc_progress.c](../../port/linux/game/mcc_progress.c) stores completion in
+[mcc_progress.c](../../port/common/mcc/game/mcc_progress.c) stores completion in
 `mcc_completed.dat` beside each player's native profile. Records identify the
 full `mcc_maps\\package\\mission` path, so equally named missions in different
 packages and different profiles do not share awards. Normal, Heroic and Legendary

@@ -7,7 +7,7 @@ map and the mode, the build, and the log's last lines before it. Gathered
 once, as the game stops, into fixed buffers: no tag is looked up and
 nothing is allocated, as the game's state may be broken. Every build shows
 them; the desktop's overlay draws them in the menus' look with ways out
-(port/linux/game/halt_screen.c), the others in the game's terminal font.
+(port/common/ui/game/halt_screen.c), the others in the game's terminal font.
 
 Plain C on plain types (halt_facts.c): the game's units, the port's and
 the tests include it.

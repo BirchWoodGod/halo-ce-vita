@@ -2,7 +2,7 @@
 CE_MAP_CHECKSUM_FUZZ.C
 
 libFuzzer's entry for a Custom Edition map's checksum
-(port/linux/src/ce_map_checksum.c): each input a map file, laid over a
+(port/common/content/host/ce_map_checksum.c): each input a map file, laid over a
 cache file's header (so the parts' offsets are followed) half the time.
 Built by tools/test_host_fuzz.py (target ce_map_checksum).
 

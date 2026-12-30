@@ -170,6 +170,11 @@ void h3_level_structure_bsp_entered(short index)
 		{
 			platform_log("h3 parts: structure BSP %ld not put in: the tag header's tables (%08lx, %ld tags) have no room for it", bsp,
 				read32(tags), (long)read32(tags + 12));
+			/* (another map's tables - Halo's ui.map, loaded under Halo 3's front end after a join refused in
+			its lobby, before mainmenu's part's objects were made -: nothing of the part made in it, whose
+			kinds are not this map's tags) */
+			parts.objects_pending = FALSE;
+			parts.installed = NONE;
 			return;
 		}
 		memcpy(instances + (size_t)parts.tag_base * XBOX_TAG_INSTANCE_SIZE, p->instances, (size_t)parts.tag_room * XBOX_TAG_INSTANCE_SIZE);
@@ -748,11 +753,33 @@ held at once are some 400 MB. Not the part in, nor the first part (its
 image is the level's own range), nor one being made */
 void h3_level_parts_trim(unsigned long keep_mask)
 {
-	long bsp, freed = 0;
+	long bsp, freed = 0, k, n;
 	unsigned long bytes = 0;
 
 	if (!parts.on)
 		return;
+	/* (the worker's queued makes no BSP of the zone set needs, not begun yet, dropped: they were made one after
+	another before the zone set's own - The Covenant's (120) BSP 5 waited 9 s behind BSP 10 of the zone set before) */
+	pthread_mutex_lock(&parts_worker.lock);
+	for (k = n = 0; k < parts_worker.queued; k++)
+	{
+		struct h3_part *p;
+
+		bsp = parts_worker.queue[k];
+		p = &parts.part[bsp];
+		if ((keep_mask & (1UL << bsp)) || bsp == parts.installed || __atomic_load_n(&p->state, __ATOMIC_ACQUIRE) != PART_MAKING)
+		{
+			parts_worker.queue[n++] = bsp;
+			continue;
+		}
+		if (parts.window_slots && p->window_plus1 > 0)
+			parts.window_used &= ~(1UL << (p->window_plus1 - 1));
+		p->window_plus1 = 0;
+		p->state = PART_NONE;
+		platform_log("h3 parts: structure BSP %ld's make dropped before it began: no BSP of the zone set's", bsp);
+	}
+	parts_worker.queued = n;
+	pthread_mutex_unlock(&parts_worker.lock);
 	for (bsp = 0; bsp < PARTS_MAXIMUM; bsp++)
 	{
 		struct h3_part *p = &parts.part[bsp];
@@ -828,6 +855,22 @@ int h3_level_part_request_urgent(long bsp)
 	parts_worker_urgent = TRUE;
 	state = h3_level_part_request(bsp);
 	parts_worker_urgent = FALSE;
+	/* (asked for before and still queued behind others: to the queue's front, the next the worker makes) */
+	if (state == PART_MAKING)
+	{
+		long k;
+
+		pthread_mutex_lock(&parts_worker.lock);
+		for (k = 1; k < parts_worker.queued && parts_worker.queue[k] != bsp; k++)
+			;
+		if (k < parts_worker.queued)
+		{
+			memmove(parts_worker.queue + 1, parts_worker.queue, (size_t)k * sizeof(long));
+			parts_worker.queue[0] = bsp;
+			platform_log("h3 parts: structure BSP %ld's make moved to the worker's front (waited on)", bsp);
+		}
+		pthread_mutex_unlock(&parts_worker.lock);
+	}
 	return state;
 }
 

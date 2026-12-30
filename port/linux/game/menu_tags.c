@@ -3091,7 +3091,7 @@ long pc_menus_direct_ip_screen(
 #ifdef HALO_GAME_BROWSER
 /* ---------- the Xbox's menus' game type editor: the game modes layer's rows
 
-The Xbox's Slayer rules screen gets MODE (NONE, SWAT) and its player
+The Xbox's Slayer rules screen gets MODE (NONE, SWAT, GUN GAME) and its player
 options screen HARDCORE (OFF, ON) (docs/modes.md), each a row one past the
 list's last, as far below it as the list's rows are apart: a copy of the
 last row (its look), its label a copy of that row's with its own text, and a
@@ -3110,6 +3110,8 @@ menu_tags_unloaded, as the pause menu's buttons are. */
 /* the rows' helps, each value's */
 #define EDITOR_MODE_HELP_NONE "No mode. The game plays by the rules above."
 #define EDITOR_MODE_HELP_SWAT "SWAT. No shields, and one shot to the head kills."
+#define EDITOR_MODE_HELP_INFECTION "Infection, in teams. Zombies turn the humans they\nkill. The humans win by lasting the time."
+#define EDITOR_MODE_HELP_GUN_GAME "Gun Game, free for all. Every kill gives you the\nnext weapon. The last weapon's kill wins."
 #define EDITOR_HARDCORE_HELP_OFF "The usual motion tracker and aim assist."
 #define EDITOR_HARDCORE_HELP_ON "No motion tracker and no aim assist. A kill brings\nyour health and shields back to full."
 
@@ -3337,10 +3339,13 @@ static void editor_player_options_room(void)
 
 static void editor_rows_xbox(void)
 {
-	static char const *const modes[] = { "NONE", "SWAT" };
+	/* (in the order of playlist_profile_mode_row's modes:
+	ui_widget_event_handler_functions.c) */
+	static char const *const modes[] = { "NONE", "SWAT", "INFECTION", "GUN GAME" };
 	static char const *const hardcore[] = { "OFF", "ON" };
 	/* (as the Chupathingy menus' are: port/assets/menus/ce/strings.xml) */
-	static char const *const mode_helps[] = { EDITOR_MODE_HELP_NONE, EDITOR_MODE_HELP_SWAT };
+	static char const *const mode_helps[] = { EDITOR_MODE_HELP_NONE, EDITOR_MODE_HELP_SWAT, EDITOR_MODE_HELP_INFECTION,
+		EDITOR_MODE_HELP_GUN_GAME };
 	static char const *const hardcore_helps[] = { EDITOR_HARDCORE_HELP_OFF, EDITOR_HARDCORE_HELP_ON };
 	struct cache_file_tag_instance *instances;
 	long index;

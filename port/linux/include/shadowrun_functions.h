@@ -2,7 +2,7 @@
 SHADOWRUN_FUNCTIONS.H
 
 The Shadowrun prototype's script functions, a table of their own after
-Halo's (port/linux/game/shadowrun_functions.c; Shadowrun mode only): how
+Halo's (port/common/modes/shadowrun/game/shadowrun_functions.c; Shadowrun mode only): how
 many (none outside the mode), one by its index, a name's index (NONE).
 stubbs_functions.c's lookups answer with these in Shadowrun mode.
 

@@ -115,7 +115,7 @@ symbols in this file:
 #include "game/game_statistics_internal.h"
 #include "game/players.h"
 #if HALO_MPBOTS
-#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#include "mpbots.h" /* port: port/common/modes/mpbots/game/mpbots.c */
 #endif
 #include "hs/object_lists.h"
 #include "input/input.h"
@@ -141,7 +141,7 @@ symbols in this file:
 #include "units/bipeds.h"
 #include "units/units.h"
 #include "units/vehicles.h"
-#include "mcc_damage.h" /* port: port/linux/game/mcc_damage.c */
+#include "mcc_damage.h" /* port: port/common/mcc/game/mcc_damage.c */
 #include "mcc_ui_teams.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
@@ -149,9 +149,9 @@ symbols in this file:
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
-#include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
+#include "opensauce_transforms.h" /* port: port/common/modes/opensauce/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 
 /* network_game_globals.c's */
@@ -614,7 +614,7 @@ void object_deplete_body(
 					(unit->unit.player_index == NONE || !cheat.deathless_player) &&
 					unit->unit.parent_seat_index != NONE &&
 					/* port: unless its seat says it lives on, OpenSauce's
-					(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+					(only on an OpenSauce map: port/common/modes/opensauce/game/opensauce_units.c) */
 					!opensauce_units_rider_survives(unit_index))
 				{
 					unit_kill(unit_index);
@@ -667,6 +667,7 @@ void object_destroy(
 		struct collision_model *collision_model;
 
 		collision_model = collision_model_definition_get(collision_model_index);
+		HALO2(extern boolean h2_explosive_blast(long object_index, long effect_index); if (!h2_explosive_blast(object_index, collision_model->resistance.body_destroyed_effect.index)))
 		damage_effect_new_on_object(
 			collision_model->resistance.body_destroyed_effect.index,
 			object_index);
@@ -1107,7 +1108,7 @@ static void object_damage_aftermath(
 	damage_data_validate_owner(damage); HALO2(/* port: a blow to a Halo 2 level's physics prop (ragdolls_props.c) */ ragdolls_props_note_damage(object_index, damage);)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the blow, for the ragdoll of a death it brings or one it strikes
-	(port/linux/game/ragdolls.c; only the picture) */
+	(port/common/modes/ragdolls/game/ragdolls.c; only the picture) */
 	ragdolls_note_damage(object_index, damage);
 #endif
 
@@ -1209,11 +1210,19 @@ static void object_damage_aftermath(
 
 			game_stats_kill_damage(damage->definition_index);
 #endif
+#ifdef HALO_GAME_BROWSER
+			/* port: (and its category, for the game modes layer's kill
+			rules: game_modes.c) */
+			game_mode_kill_damage(damage_effect->damage.category);
+#endif
 			game_statistics_record_kill(
 				object_index,
 				damage->owner_player_index,
 				damage->owner_object_index,
 				damage->owner_team_index);
+#ifdef HALO_GAME_BROWSER
+			game_mode_kill_damage(NONE);
+#endif
 #ifdef HALO_PORT_GAME_REPORTS
 			game_stats_kill_damage(NONE);
 #endif
@@ -1254,7 +1263,7 @@ static void object_damage_aftermath(
 			body_damage_multiplier,
 			body_part);
 		/* port: an OpenSauce map's actor may transform from the damage
-		(port/linux/game/opensauce_transforms.c); any other map, nothing */
+		(port/common/modes/opensauce/game/opensauce_transforms.c); any other map, nothing */
 		opensauce_transforms_unit_damaged(object_index, damage);
 	}
 
@@ -1710,8 +1719,15 @@ void object_cause_damage(
 		total_damage *= game_engine_get_damage_multiplier(
 			get_player_index_from_object_or_parents(damage->owner_object_index),
 			get_player_index_from_object_or_parents(object_index));
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's scale of a melee blow (Infection's zombie with its
+		skull: game_modes.c), the host's own */
+		if (damage_definition->category == _damage_category_melee)
+			total_damage *= game_mode_melee_damage_multiplier(
+				get_player_index_from_object_or_parents(damage->owner_object_index));
+#endif
 #if HALO_MPBOTS
-		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
+		/* port: the multiplayer bots (port/common/modes/mpbots/game/mpbots.c): a bot's damage
 		to an enemy player and a player's to an enemy bot scaled by the bots'
 		skill, as Halo CE's difficulty scales an enemy's damage to the player
 		and its vitality (Normal: x1) */

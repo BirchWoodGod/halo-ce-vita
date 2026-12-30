@@ -84,11 +84,11 @@ symbols in this file:
 #include "saved games/saved_game_files.h"
 #include "tag_files/files.h"
 #include "game/game_engine_playlist.h"
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
 #ifdef HALO_GAME_BROWSER
-#include "gametype_files.h" /* port: port/linux/game/gametype_files.c */
+#include "gametype_files.h" /* port: port/common/content/game/gametype_files.c */
 #include "game/game_modes.h" /* port: the game modes layer's built-ins and further options */
 #endif
 #include "../../port/linux/game/network_rules.h" /* port: the further options' defaults (every build's) */
@@ -274,6 +274,8 @@ static struct playlist_profile_port_default const playlist_profile_port_defaults
 	{ build_game_variant_hc_king, L"HC King", 4 },
 	{ build_game_variant_headhunter, L"Headhunter", 5 },
 	{ build_game_variant_team_headhunter, L"Team Hunter", 6 },
+	{ build_game_variant_gun_game, L"Gun Game", 7 },
+	{ build_game_variant_infection, L"Infection", 8 },
 };
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES \
 	(short)(sizeof(playlist_profile_port_defaults_list) / sizeof(playlist_profile_port_defaults_list[0]))
@@ -860,6 +862,7 @@ static void playlist_profile_create_default_profiles_on_disk(
 	}
 	else
 	{
+		HALO2(/* port: Halo 2 mode's menus load Halo 2's mainmenu.map, which has no Halo 1 ui tags: Halo 1's default variants are not there to list (Halo 2's are its own) */ if (!HALO2_MODE()))
 		error(
 			_error_silent,
 			"failed to load localized default variant names string list tag; no default game variants enumerated");

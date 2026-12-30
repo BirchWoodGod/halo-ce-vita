@@ -1,5 +1,5 @@
 """Tests the dedicated server's answer to Halo Custom Edition 1.0.10's join
-wire (port/linux/host/ce_transport.c) through port/linux/host/tests/gamespy_harness.c
+wire (port/common/server/host/ce_transport.c) through port/linux/host/tests/gamespy_harness.c
 on the loopback address: a stand-in client written here from the same
 description (the transport's handshake, its key agreement, the cipher and
 the message framing) connects, is told the server's map, asks to join and
@@ -287,7 +287,7 @@ def test_weapon_switch_from_capture(harness):  # noqa: F811
 def test_weapons_follow_the_client():
     """A Custom Edition player's weapon, zoom and grenade choices reach the
     game, and a weapon put away is still its holder's (not dropped)"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     action = _function(source, "static void client_action")
     assert "server_ce_choices(client, player_index, &update, action);" in action
     choices = _function(source, "static void server_ce_choices")
@@ -306,7 +306,7 @@ def test_weapons_follow_the_client():
     assert "grenade_counts[update->grenade] > 0" in choices
     # the biped messages carry the plasma count first (a 1.0.10 client's
     # HUD: frags only showed as plasmas before)
-    messages = (ROOT / "port/linux/host/ce_messages.c").read_text(encoding="utf-8")
+    messages = (ROOT / "port/common/server/host/ce_messages.c").read_text(encoding="utf-8")
     assert messages.count("put_grenade_count(payload, biped->grenades[1]);\n\tput_grenade_count(payload, biped->grenades[0]);") == 1
     assert messages.count("put_grenade_count(payload, update->grenades[1]);\n\tput_grenade_count(payload, update->grenades[0]);") == 1
     items = _function(source, "static void update_items")
@@ -645,7 +645,7 @@ def test_reliable_packets_out_of_order(harness):  # noqa: F811
         server.stop()
     # (and one of ours the client asks for again goes again at once, if it
     # is still waiting for its acknowledgement)
-    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/common/server/host/ce_transport.c").read_text(encoding="utf-8")
     assert "case TYPE_RESEND:" in transport and "resend(peer, ce_read_u16(packet + 3), now_milliseconds);" in transport
 
 
@@ -728,7 +728,7 @@ def test_resend_asks_are_limited(harness):  # noqa: F811
         assert sent_again == 3
     finally:
         server.stop()
-    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/common/server/host/ce_transport.c").read_text(encoding="utf-8")
     # (only a packet that opens with the key counts as hearing from the
     # client: test_loading_clients_are_kept)
     assert "peer->heard_time = now_milliseconds;" not in transport
@@ -742,7 +742,7 @@ def test_loading_clients_are_kept():
     packet that opens with the connection's key counts as hearing from it
     (acknowledgements, resend asks and closes are unsealed: anyone can
     forge them)"""
-    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/common/server/host/ce_transport.c").read_text(encoding="utf-8")
     assert "LOADING_IDLE_MILLISECONDS = 120000," in transport
     assert "UNACKNOWLEDGED_IDLE_MILLISECONDS = 15000," in transport
     assert "now_milliseconds - peer->heard_time > idle_limit(peer)" in transport
@@ -847,7 +847,7 @@ def test_connections_that_never_join_hold_no_places(harness):  # noqa: F811
         for squatter in squatters:
             squatter.sock.close()
         server.stop()
-    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/common/server/host/ce_transport.c").read_text(encoding="utf-8")
     # (and one that never joins is closed by itself, sooner than an idle player)
     assert "JOIN_WAIT_MILLISECONDS = 10000," in transport
     assert "now_milliseconds - peer->connected_time > JOIN_WAIT_MILLISECONDS" in transport
@@ -875,15 +875,15 @@ def _function(source, name):
 
 
 def test_server_side_off_without_the_setting():
-    """the game side (port/linux/host/server_ce.c) does nothing unless ce_joins
+    """the game side (port/common/server/host/server_ce.c) does nothing unless ce_joins
     (and the GameSpy listing whose port takes the joins) is on: no events
     read, no player's input taken, no player found to kick, tell or time.
     No development switch is left"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     update = _function(source, "void server_ce_update")
     assert "ce.enabled = server_gamespy_enabled() && server_gamespy_joins();" in update
     assert update.index("if (!ce.enabled)\n\t{") < update.index("ce_transport_next_event(")
-    for path in ("port/linux/host/server_ce.c", "port/linux/host/gamespy_listing.c", "port/linux/host/ce_transport.c"):
+    for path in ("port/common/server/host/server_ce.c", "port/common/server/host/gamespy_listing.c", "port/common/server/host/ce_transport.c"):
         assert "HALO_DEDICATED_CE_ACCEPT" not in (ROOT / path).read_text(encoding="utf-8")
     assert "if (!ce.enabled)\n\t\treturn;" in _function(source, "void server_ce_take_actions")
     assert "if (!ce.enabled)\n\t\treturn NULL;" in _function(source, "static struct ce_client *client_for_player")
@@ -892,7 +892,7 @@ def test_server_side_off_without_the_setting():
 def test_joins_held_to_host_limits():
     """a Custom Edition join is checked against the join lock, the bans and
     the limit on the machines of one address before it takes a seat"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     join = _function(source, "static boolean join")
     # (and none new while joins are locked: sv_lock keeps Custom Edition
     # players out as it does Chupathingy machines; a client back for the
@@ -919,12 +919,12 @@ def test_join_between_games_holds_up():
     its server: 010000000007), and the connection closed. A client back for
     the next game (told to reconnect) and a join to an empty server's lobby
     are not: they wait for their game, as before"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     join = _function(source, "static boolean join")
     between = join[join.index("status.state != _dedicated_state_in_game && status.state != _dedicated_state_lobby"):]
     assert between.index("ce_transport_hold_up(event->peer);") < between.index("return TRUE;")
     assert join.index("CE_PHASE_RECONNECTING") < join.index("ce_transport_hold_up(event->peer);")
-    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/common/server/host/ce_transport.c").read_text(encoding="utf-8")
     assert "MESSAGE_GAME_IS_ENDING_HOLDUP = 7," in transport
     assert "{ MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP }" in transport
     # (a connection between games is told so in place of the challenge, and
@@ -955,7 +955,7 @@ def test_lone_player_starts_a_team_game():
     # (the countdown asks it)
     assert "boolean teams_full = !server_needs_more_teams(server);" in _function(source, "boolean server_ok_to_countdown")
     # (and the lobby's join is answered once that game plays)
-    ce = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    ce = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     assert "dedicated_server_start_soon();" in _function(ce, "static boolean join")
 
 
@@ -982,7 +982,7 @@ def test_between_games_messages_match_capture():
     Edition 1.0.10's server sent them in our capture: game over (25), the
     scores' keep-alive (13) and the reconnect (33: zero, then 1000 big-endian:
     the client closes its connection and connects again a second later)"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     header = (ROOT / "port/linux/host/ce_messages.h").read_text(encoding="utf-8")
     between = _function(source, "static boolean between_games")
     assert "game_over[] = { 1, 0, 0, 0, 0, CE_MESSAGE_GAME_OVER };" in between
@@ -1015,7 +1015,7 @@ def test_between_games_messages_match_capture():
 def test_only_custom_edition_maps():
     """Custom Edition players join and stay only while a Custom Edition map
     plays (the same .map file on both sides)"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     assert '!strcmp(at + 1, "ce")' in _function(source, "static boolean map_playable")
     assert "map_playable(status.map)" in _function(source, "static boolean join")
     assert "map_playable(status->map)" in _function(source, "static boolean between_games")
@@ -1026,7 +1026,7 @@ def test_team_slayer():
     over Custom Edition's Slayer, each player's team in the roster (sent
     again as players come, go or change teams), and a second client told
     its own machine number, so it finds its player in that roster"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     variant = _function(source, "static void settings_from")
     assert "settings->universal[0] = universal->teams ? 1 : 0;" in variant
     assert "settings->universal[15] = (unsigned int)universal->score_to_win;" in variant
@@ -1036,10 +1036,10 @@ def test_team_slayer():
     assert "settings->random_seed = ce.random_seed;" in roster
     assert "send_roster(client);" in _function(source, "static void update_client")
     assert "client->announced_team[absolute] != player->team_index" in source
-    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/common/server/host/ce_transport.c").read_text(encoding="utf-8")
     assert "out[13] = (unsigned char)machine;" in transport
     assert "ce_message_new_client_challenge(challenge_text, peer_number(peer)," in transport
-    messages = (ROOT / "port/linux/host/ce_messages.c").read_text(encoding="utf-8")
+    messages = (ROOT / "port/common/server/host/ce_messages.c").read_text(encoding="utf-8")
     assert "put_bits(payload, (unsigned int)team, 32);" in messages
 
 
@@ -1067,7 +1067,7 @@ def test_ctf_reaches_custom_edition():
     """Capture the Flag is shown as it is: the game type and its own settings,
     the flags' teams, its state as it changes, the HUD's messages and the
     game's sounds, and a carrier's drop"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     assert "engine == game_engine_slayer || engine == game_engine_ctf" in _function(source, "static boolean engine_told")
     assert "csmemcpy(settings->engine_variant, &variant->game_engine_variant," in _function(
         source, "static void settings_from")
@@ -1106,7 +1106,7 @@ def test_roster_players_get_their_numbers():
     """a roster takes the first 15 other players in the game's order,
     whatever their index: each one's numbers reach its client, and a player
     the client's updates can't carry is not listed"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     assert "struct ce_player_statistics statistics_sent[TRACKED_PLAYERS];" in source
     scores = _function(source, "static void send_scores")
     assert "absolute >= TRACKED_PLAYERS || client->announced[absolute] != iterator.datum_index" in scores
@@ -1130,7 +1130,7 @@ def test_game_types_match_captures(harness):  # noqa: F811
         assert bits[11:19] == "10" + "".join(str((kind >> i) & 1) for i in range(6))
         assert int(bits[:11][::-1], 2) == (11 + 8 + length + 7) // 8
         assert set(bits[19:19 + length]) == {"0"}
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     told = _function(source, "static boolean engine_told")
     for engine in ("game_engine_oddball", "game_engine_king", "game_engine_race"):
         assert engine in told
@@ -1171,7 +1171,7 @@ def test_custom_edition_clients_are_machines():
     split-screen seat of the server's machine (4 at most, the controller
     index every client checks): 16 of them fit a game. Nothing new on the
     wire: the other machines see one more machine and player"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     assert "CE_CLIENTS = CE_MAXIMUM_PEERS," in source
     assert "local_player_get_player_index" not in source
     assert "network_game_client_add_named_player" not in source
@@ -1229,7 +1229,7 @@ def test_custom_edition_clients_are_machines():
 def test_welcome_line():
     """the default welcome line fits Custom Edition's chat, and comes once,
     a minute into a player's first game"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     body = _function(source, "void server_ce_set_welcome")
     text = "".join(part for part in __import__("re").findall(r'"((?:[^"\\]|\\.)*)"', body.split("snprintf")[0]))
     assert text == "Playing on Chupathingy: free, runs Halo PC and Xbox maps. chupathingy.org"
@@ -1245,7 +1245,7 @@ def test_custom_edition_pings_everywhere():
     the server (distributed_player_ping: our clients' scoreboards, the net
     health log line, the status page), not 0 or none: its virtual machine has
     no connection of its own to time (#2334)"""
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     machine = _function(source, "long server_ce_machine_ping")
     assert "!network_game_server_port_machine_is_virtual(machine_index)" in machine
     assert "client->machine_index == machine_index" in machine
@@ -1299,7 +1299,7 @@ def test_other_players_places_at_custom_editions_rates(harness):  # noqa: F811
     assert ticks == [0, 30, 60, 70, 100, 110, 125, 160, 175, 205, 235]
     # (one sequence number a place, 0 to 7 and round again)
     assert [sequence for _, sequence in told] == [0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2]
-    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/common/server/host/server_ce.c").read_text(encoding="utf-8")
     update = _function(source, "static void update_client")
     assert "ce_place_due(&client->place[absolute]" in update
     # (the place the jump is judged by is the unit's in the world, not its

@@ -1,7 +1,7 @@
 /*
 SHADOWRUN_ENEMIES.H
 
-The Shadowrun prototype's enemies that cast (port/linux/game/shadowrun_enemies.c),
+The Shadowrun prototype's enemies that cast (port/common/modes/shadowrun/game/shadowrun_enemies.c),
 in Shadowrun mode only: its 2005 build's AI checks for Teleport, Strangle
 (the Shaman's Firewall), Resurrection and Summon, its teleporting dodge,
 the Firewall itself, and the unused enemies (the 2005 Ninja, the 2004

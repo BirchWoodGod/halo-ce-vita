@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_ADDITIVE.H
 
-OpenSauce's extras for its players (port/linux/game/opensauce_additive.c):
+OpenSauce's extras for its players (port/common/modes/opensauce/game/opensauce_additive.c):
 what OpenSauce's game offered beyond a map's own tags, here switched on only
 while an OpenSauce map is loaded, each a player setting that can turn it off.
 Nothing here is used for any other map.

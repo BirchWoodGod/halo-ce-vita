@@ -28,6 +28,7 @@ addresses (never a player's) and why a document or a file was refused.
 */
 
 #include "platform.h"
+#include "posix.h"
 #include "port_config.h"
 #include "map_archive.h"
 #include "map_download.h"
@@ -301,18 +302,15 @@ static void game_save(void *context, const char *name, const char *data, long si
 
 	(void)context;
 	kept_path(name, path, sizeof(path));
-	snprintf(temporary, sizeof(temporary), "%s.new", path);
+	if (!posix_temporary_path(path, temporary, sizeof(temporary)))
+		return;
 	file = fopen(temporary, "wb");
 	if (!file)
 		return;
 	ok = fwrite(data, 1, (size_t)size, file) == (size_t)size;
 	ok = fclose(file) == 0 && ok;
-	/* (Windows does not rename over a file) */
-	if (ok && rename(temporary, path) != 0)
-	{
-		remove(path);
-		ok = rename(temporary, path) == 0;
-	}
+	/* (over the old one in one step: never removed first) */
+	ok = ok && posix_replace_file(temporary, path) == 0;
 	if (!ok)
 	{
 		remove(temporary);

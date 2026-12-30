@@ -1,4 +1,4 @@
-"""What a dedicated server says it plays (port/linux/host/server_commands.c's
+"""What a dedicated server says it plays (port/common/server/host/server_commands.c's
 server_commands_title): the game and its set of files in sv_status, in
 /v1/status and in the line the log has at the start; and the quieter log
 of a server (no lights or mixer lines, UPnP's refusal said once, no "no
@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-COMMANDS = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text(encoding="utf-8")
-DEDICATED = (ROOT / "port" / "linux" / "host" / "dedicated.c").read_text(encoding="utf-8")
+COMMANDS = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text(encoding="utf-8")
+DEDICATED = (ROOT / "port" / "common" / "server" / "host" / "dedicated.c").read_text(encoding="utf-8")
 P2P = (ROOT / "port" / "linux" / "src" / "p2p.c").read_text(encoding="utf-8")
 MIXER = (ROOT / "port" / "linux" / "src" / "dsound_sdl.c").read_text(encoding="utf-8")
 LIGHTS = (ROOT / "source" / "objects" / "object_lights.c").read_text(encoding="utf-8")
@@ -135,8 +135,53 @@ def test_a_server_logs_no_lights_or_mixer_lines():
     assert mixer.index("browser_headless()") < mixer.index('platform_log("audio: the mixer took')
 
 
-def test_the_halo2_hud_asks_its_size_only_where_the_setting_is():
-    assert 'config_default("display.hud_scale", known, sizeof(known)) ? (real)config_real("display.hud_scale") : 1.0f' in HUD
+def test_the_halo2_hud_size_is_a_registered_setting():
+    # (registered, so the read never logs "no such setting", a server's too)
+    assert 'value = (real)config_real("display.hud_scale");' in HUD
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    assert '{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE"' in config
+
+
+def test_the_halo2_brightness_is_a_registered_setting():
+    # (the menu's Brightness: registered, so its read and write never log "no such setting")
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    assert '{ "display.brightness", _config_integer, "5", "HALO_BRIGHTNESS"' in config
+    assert config.index('"display.brightness"') > config.index("#if defined(HALO_HALO2)")
+
+
+def test_the_halo2_subtitles_are_a_registered_setting():
+    # (the menu's Subtitles: registered, so its write is kept and the cutscene text reads it back)
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    assert '{ "game.h2_subtitles", _config_string, "\\"auto\\"", "HALO_H2_SUBTITLES"' in config
+    entry = config.index('"game.h2_subtitles"')
+    assert config.rindex("#if defined(HALO_HALO2)", 0, entry) > config.rindex("#endif", 0, entry)
+
+
+def test_the_halo2_modes_other_settings_are_registered():
+    # (#3805: each name the Halo 2 and Ark code reads or writes has its entry, guarded for those builds,
+    # so a write is kept and a read never logs "no such setting")
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    entries = {
+        "game.h2_skulls": '_config_integer, "0", "HALO_H2_SKULLS"',
+        "game.h2_blue_windshield": '_config_boolean, "false", "HALO_H2_BLUE_WINDSHIELD"',
+        "halo2.materials": '_config_string, "\\"full\\"", "HALO_H2_MATERIALS"',
+        "halo2.shadows": '_config_string, "\\"\\"", "HALO_H2_SHADOWS"',
+        "halo2.physics": '_config_string, "\\"\\"", "HALO_H2_PHYSICS"',
+        "halo2.player_models": '_config_boolean, "false", "HALO_PLAYER_MODELS"',
+    }
+    for name, rest in entries.items():
+        assert '{ "%s", %s' % (name, rest) in config, name
+        entry = config.index('{ "%s",' % name)
+        assert config.rindex("#if defined(HALO_HALO2)", 0, entry) > config.rindex("#endif", 0, entry), name
+        assert "_platform_when_used" in config[entry:config.index("},", entry)], name
+    for folder in ("halo2",):
+        game = ROOT / "port/linux/game" / folder
+        code = "".join(path.read_text(encoding="utf-8", errors="replace") for path in game.glob("*.c"))
+        for old in ("graphics.h2_", "menus.player_models"):
+            assert old not in code, (folder, old)
+    settings = (ROOT / "docs/settings.md").read_text(encoding="utf-8")
+    for name in entries:
+        assert "| `%s` |" % name in settings, name
 
 
 def test_the_quick_start_covers_halo2_and_halo3_servers():
@@ -152,7 +197,7 @@ def test_the_halo2_server_has_the_stick_clicks_the_loading_screen_asks():
     # (Halo 3's loading screen's date egg, h3_loading_ui.inc: the game's is
     # xinput_sdl.c's, which a server doesn't link)
     loading = (ROOT / "port" / "linux" / "game" / "halo2" / "h3_loading_ui.inc").read_text(encoding="utf-8")
-    server_input = (ROOT / "port" / "linux" / "host" / "server_input.c").read_text(encoding="utf-8")
+    server_input = (ROOT / "port" / "common" / "server" / "host" / "server_input.c").read_text(encoding="utf-8")
     if "halo_stick_clicks_held()" not in loading:
         pytest.skip("the loading screen asks no stick clicks")
     stub = server_input[server_input.index("int halo_stick_clicks_held(void)"):]

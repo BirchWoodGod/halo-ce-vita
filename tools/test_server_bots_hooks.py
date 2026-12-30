@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HEADER = ROOT / "port/linux/include/server_bots_hooks.h"
-FOLDERS = ("source", "port/linux/game", "port/linux/src", "port/linux/host")
+FOLDERS = ("source", "port/common", "port/linux/game", "port/linux/src", "port/linux/host")
 HOOK = re.compile(r"\bSERVER_BOTS(_ELSE)?\(")
 
 

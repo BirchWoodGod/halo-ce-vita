@@ -64,6 +64,8 @@ static int fake_linked = 1;
 static int fake_loaded = 1;
 static int where_calls, where_open = -1, keep_calls;
 static const char *fake_lobby = "";
+static int fake_more, fake_act = -1, fake_act_answer = DELTA_SERVICE_WAITING;
+static char fake_act_who[48];
 
 static int title(void) { return fake_title; }
 static int player_id(char *text, int size)
@@ -91,8 +93,35 @@ static int state(struct social_state *out, int *serial)
 	out->friends[1].playing = 1;
 	snprintf(out->friends[2].handle, sizeof(out->friends[2].handle), "%s", "grif");
 	out->request_count = 1;
+	if (fake_more)
+	{
+		/* (a request in, one out, and an invite to Halo 3 kept on Delta) */
+		snprintf(out->requests[0].handle, sizeof(out->requests[0].handle), "%s", "tucker");
+		out->outgoing_count = 1;
+		snprintf(out->outgoing[0].handle, sizeof(out->outgoing[0].handle), "%s", "caboose");
+		out->invite_count = out->pending_count = 1;
+		snprintf(out->invites[0].id, sizeof(out->invites[0].id), "%s", "ab12");
+		snprintf(out->invites[0].from, sizeof(out->invites[0].from), "%s", "church");
+		out->invites[0].title = TITLE_HALO3;
+		out->pending[0] = out->invites[0];
+		snprintf(out->friends[1].activity, sizeof(out->friends[1].activity), "%s", "custom");
+		snprintf(out->friends[1].lobby, sizeof(out->friends[1].lobby), "%s", "invite");
+	}
 	*serial = 7;
 	return DELTA_SERVICE_OK;
+}
+static int act(int which, const char *who)
+{
+	fake_act = which;
+	snprintf(fake_act_who, sizeof(fake_act_who), "%s", who);
+	return 5;
+}
+static int act_answer(int serial, char *link, int size, char *line, int line_size)
+{
+	(void)line; (void)line_size;
+	if (serial == 5 && fake_act_answer == DELTA_SERVICE_OK && fake_act == DELTA_SOCIAL_ACT_INVITE_ACCEPT)
+		snprintf(link, (size_t)size, "%s", "halo-invite:test");
+	return fake_act_answer;
 }
 static void where(int in_game, int open) { (void)in_game; where_open = open; where_calls++; }
 static void keep(void) { keep_calls++; }
@@ -113,7 +142,8 @@ static const char *lobby(void) { return fake_lobby; }
 
 static const struct delta_services_backend backend =
 	{ .title = title, .player_id = player_id, .profile_linked = linked, .social_state = state, .social_where = where,
-	  .social_keep = keep, .match_state = match, .lobby_playlist = lobby };
+	  .social_keep = keep, .match_state = match, .lobby_playlist = lobby, .social_act = act,
+	  .social_act_answer = act_answer };
 
 int main(void)
 {
@@ -134,9 +164,11 @@ int main(void)
 	{
 		const struct delta_service_row *row = delta_service_row(service);
 		CHECK(row && row->service == service && row->key[0] && row->name[0], "each service has its row");
-		if (row && row->status != DELTA_SERVICE_LIVE && service != DELTA_SERVICE_BANS)
+		/* (bans and messages promise nothing: no voice messages, ever) */
+		if (row && row->status != DELTA_SERVICE_LIVE && service != DELTA_SERVICE_BANS && service != DELTA_SERVICE_INBOX)
 			CHECK(delta_service_not_yet(service)[0], "a service not done says what's coming");
 	}
+	CHECK(!delta_service_not_yet(DELTA_SERVICE_INBOX)[0], "messages: no voice messages promised");
 	CHECK(!delta_service_row(0) && !delta_service_row(NUMBER_OF_DELTA_SERVICES), "no row past the ends");
 	CHECK(!strcmp(delta_service_result_text(DELTA_SERVICE_NOT_YET), "not yet"), "result words");
 
@@ -163,8 +195,32 @@ int main(void)
 		!strcmp(a, b), "Halo 1's presence is social.c's, byte for byte");
 	CHECK(delta_presence_fields(b, sizeof(b), TITLE_UNKNOWN, DELTA_ACTIVITY_MENUS, INVITE) > 0 && !strcmp(a, b),
 		"no title's presence is Halo 1's");
-	CHECK(delta_presence_fields(b, sizeof(b), TITLE_HALO1, DELTA_ACTIVITY_MENUS, "") == -1,
-		"Halo 1 sends no presence without an invite, as today");
+	CHECK(delta_presence_fields(b, sizeof(b), TITLE_HALO1, 0, "") == -1,
+		"Halo 1 sends no presence with no invite and no activity, as before");
+	CHECK(delta_presence_fields(b, sizeof(b), TITLE_HALO1, DELTA_ACTIVITY_MENUS, "") > 0 &&
+		!strcmp(b, "\"activity\": \"menus\""), "Halo 1 without an invite: its activity alone");
+	CHECK(delta_presence_fields_lobby(b, sizeof(b), TITLE_HALO1, DELTA_ACTIVITY_MULTIPLAYER, INVITE, DELTA_LOBBY_INVITE) ==
+		(int)strlen(a) && !strcmp(a, b), "Halo 1 says no lobby: social.c's, byte for byte");
+	CHECK(delta_presence_fields_lobby(b, sizeof(b), TITLE_HALO2, DELTA_ACTIVITY_CUSTOM, INVITE, DELTA_LOBBY_FRIENDS) > 0 &&
+		strstr(b, "\"activity\": \"custom\"") && strstr(b, "\"lobby\": \"friends\""), "Halo 2's custom game and its lobby");
+	CHECK(delta_presence_fields_lobby(b, sizeof(b), TITLE_HALO2, DELTA_ACTIVITY_MATCHMAKING, "", DELTA_LOBBY_NONE) > 0 &&
+		strstr(b, "\"matchmaking\"") && !strstr(b, "lobby"), "matchmaking, no lobby said");
+	CHECK(delta_presence_lobby_of("invite") == DELTA_LOBBY_INVITE && delta_presence_lobby_of("party") == DELTA_LOBBY_NONE &&
+		delta_presence_activity_of("custom") == DELTA_ACTIVITY_CUSTOM && delta_presence_activity_of("x") == DELTA_ACTIVITY_NONE,
+		"lobby and activity keys read back");
+	{
+		struct delta_presence_schedule schedule;
+
+		memset(&schedule, 0, sizeof(schedule));
+		CHECK(delta_presence_due(&schedule, "\"activity\": \"menus\"", 1000), "the first presence goes at once");
+		CHECK(!delta_presence_due(&schedule, "\"activity\": \"menus\"", 2000), "the same, soon: not again");
+		CHECK(!delta_presence_due(&schedule, "\"activity\": \"custom\"", 5000), "a change within 10 s waits");
+		CHECK(delta_presence_due(&schedule, "\"activity\": \"custom\"", 11000), "the change goes 10 s on");
+		CHECK(!delta_presence_due(&schedule, "\"activity\": \"custom\"", 60000), "no change: none before the heartbeat");
+		CHECK(delta_presence_due(&schedule, "\"activity\": \"custom\"", 71000), "the 60 s heartbeat");
+		delta_presence_restart(&schedule);
+		CHECK(delta_presence_due(&schedule, "\"activity\": \"custom\"", 71500), "started over: at once");
+	}
 	CHECK(delta_presence_fields(b, sizeof(b), TITLE_HALO1, 0, "nothex") == -1, "a bad invite: nothing");
 	CHECK(social_invite_fields(a, sizeof(a), "church", INVITE) > 0, "social.c's invite");
 	CHECK(delta_social_invite_fields(b, sizeof(b), TITLE_HALO1, "church", INVITE) == (int)strlen(a) && !strcmp(a, b),
@@ -275,7 +331,103 @@ int main(void)
 		CHECK(!strcmp(text, "This server has a different version of Halo 2's shared.map."), "shared.map line");
 		CHECK(delta_content_refusal(TITLE_HALO2, DELTA_CONTENT_SAME, mcc, mcc, "", text, sizeof(text)) == 0 && !text[0],
 			"no line when it joins");
+		CHECK(delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "lockout") &&
+			delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "zanzibar"), "a measured map: both sets join");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map the Xbox never had: refused");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, other_map, mcc, "lockout") &&
+			!delta_content_other_set_playable(TITLE_HALO2, mcc, mcc, "lockout"), "the same set: the plain check");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1),
+			"guardian"), "Halo 3: not yet");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, NULL), "no map named: refused");
 		CHECK(delta_content_map_sets(TITLE_HALO2, "ts", text, sizeof(text)) == DELTA_SERVICE_NOT_YET, "map sets: not yet");
+	}
+
+	/* ---------- content: custom maps (their whole identity in the map name) */
+	{
+		struct delta_content_custom host, mine, got;
+		unsigned long stock = delta_content_identity(DELTA_CONTENT_KIND_MCC, 0x1234, 0x56);
+		unsigned long custom = DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_MCC, 0xABCD, 0x56);
+		char name[128];
+		int k;
+
+		memset(&host, 0, sizeof(host));
+		host.title = TITLE_HALO3;
+		host.workshop_id = 3837531017ull;
+		host.version[0] = 1; host.version[1] = 0; host.version[2] = 1;
+		for (k = 0; k < 32; k++)
+			host.digest[k] = (unsigned char)(k * 7 + 1);
+		mine = host;
+		memset(name, 0x5A, sizeof(name));
+		strcpy(name, "levels\\multi\\coldsnap\\coldsnap");
+		CHECK(delta_content_custom_pack(name, &host) == 1, "packed");
+		CHECK(!strcmp(name, "levels\\multi\\coldsnap\\coldsnap"), "the name itself kept");
+		CHECK((unsigned char)name[64] == 'C' && (unsigned char)name[65] == 'M' && name[66] == 1 && name[67] == TITLE_HALO3,
+			"its marks");
+		CHECK((unsigned char)name[68] == (3837531017ull & 0xFF) && name[76] == 1 && name[78] == 0 && name[80] == 1,
+			"little-endian id and version");
+		for (k = 116; k < 128 && !name[k]; k++)
+			;
+		CHECK(k == 128, "zeros after the digest");
+		CHECK(delta_content_custom_unpack(name, &got) == 1 && !memcmp(&got, &host, sizeof(got)), "unpacked the same");
+		CHECK(delta_content_custom_pack(name, NULL) == 0 && !delta_content_custom_unpack(name, &got), "cleared: none");
+		memset(name, 'x', 70);
+		name[70] = 0;
+		CHECK(delta_content_custom_pack(name, &host) == 0 && name[64] == 'x', "a name too long: nothing written");
+		CHECK(!delta_content_custom_unpack(NULL, &got) && !delta_content_custom_unpack(name, &got), "nothing to read");
+
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_SAME, "the same map");
+		CHECK(delta_content_custom_check(TITLE_HALO3, stock, NULL, stock, NULL) == DELTA_CONTENT_SAME,
+			"stock on both: the stock check");
+		CHECK(delta_content_custom_check(TITLE_HALO3, 0, NULL, stock, NULL) == DELTA_CONTENT_NOT_CHECKED,
+			"stock, an older host: as before");
+		CHECK(delta_content_custom_check(TITLE_HALO3, 0, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"custom, a host of 0: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"the custom bit with no identity: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO2, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"another title's identity: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, stock, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_STOCK,
+			"a stock host, a custom map here");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, stock, NULL) == DELTA_CONTENT_CUSTOM_STOCK,
+			"a custom host, the stock map here");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, 0, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"ours unread: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host,
+			DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 0xABCD, 0x56), &mine) ==
+			DELTA_CONTENT_OTHER_FILES, "another set");
+		mine.workshop_id = 1;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_ITEM,
+			"another item");
+		mine = host;
+		mine.version[2] = 0;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_VERSION,
+			"another version");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_OTHER_VERSION, custom, &host, custom, &mine,
+			"Coldsnap", text, sizeof(text));
+		CHECK(!strcmp(text, "This server has version 1.0.1 of Coldsnap. Yours is 1.0.0."), "the version line");
+		mine = host;
+		mine.digest[31] ^= 1;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_COPY,
+			"another copy");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom ^ 1, &host) == DELTA_CONTENT_OTHER_SHARED,
+			"another shared.map");
+		CHECK(delta_content_custom_check(TITLE_HALO1, custom, &host, custom, &host) == DELTA_CONTENT_NOT_CHECKED,
+			"Halo CE: its own check");
+		for (k = DELTA_CONTENT_CUSTOM_UNCHECKED; k <= DELTA_CONTENT_CUSTOM_OTHER_COPY; k++)
+			CHECK(delta_content_refused(k) && delta_content_custom_refusal(TITLE_HALO3, k, custom, &host, custom, &mine,
+				"Coldsnap", text, sizeof(text)) > 0, "each custom verdict refuses, with a line");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_UNCHECKED, 0, NULL, custom, &mine, "Coldsnap",
+			text, sizeof(text));
+		CHECK(!strcmp(text, "This server's custom map can't be checked. The host needs a newer version of the game."),
+			"the unchecked line");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_OTHER_ITEM, custom, &host, custom, &mine,
+			"Coldsnap", text, sizeof(text));
+		CHECK(!strcmp(text, "This server's Coldsnap is a different map (Workshop item 3837531017)."), "the item line");
+		delta_content_refusal(TITLE_HALO3, DELTA_CONTENT_OTHER_FILES, custom,
+			DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1), "Coldsnap", text,
+			sizeof(text));
+		CHECK(!strcmp(text, "This server uses MCC's Halo 3 files. Yours are the Xbox 360 files."),
+			"the custom bit kept out of the files' line");
 	}
 
 	/* ---------- social */
@@ -312,8 +464,49 @@ int main(void)
 		delta_social_summary_line(&summary, text, sizeof(text));
 		CHECK(!strcmp(text, "Not signed in to Delta"), "the offline line");
 		fake_linked = 1;
-		CHECK(delta_social_messages(TITLE_HALO2) == DELTA_SERVICE_NOT_YET, "messages: not yet");
+		CHECK(delta_social_messages(TITLE_HALO2) == 0, "messages: none from a site that sends none");
 		CHECK(delta_social_own_tag(text, sizeof(text), a, 24) == 1 && !strcmp(a, "alpaca"), "own tag");
+
+		/* (Halo 2's FRIENDS: everyone with the game's own flags, invites first) */
+		{
+			struct delta_social_friend people[16];
+			struct delta_social_invite invites[4];
+
+			fake_more = 1;
+			count = delta_social_people(TITLE_HALO2, people, 16);
+			CHECK(count == 5, "invites, requests in, online, offline, requests out");
+			CHECK(count == 5 && !strcmp(people[0].handle, "church") && (people[0].flags & DELTA_FRIEND_INVITE_OTHER) &&
+				!(people[0].flags & DELTA_FRIEND_INVITE_HERE) && !strcmp(people[0].invite, "ab12") &&
+				!strcmp(people[0].status, "Invited you to Halo 3"), "an invite to another title first");
+			CHECK(count == 5 && !strcmp(people[1].handle, "tucker") && people[1].flags == DELTA_FRIEND_REQUEST_IN &&
+				!strcmp(people[1].status, "Wants to be your friend"), "a request in");
+			CHECK(count == 5 && !strcmp(people[2].handle, "sarge") && (people[2].flags & DELTA_FRIEND_ONLINE) &&
+				(people[2].flags & DELTA_FRIEND_PLAYING) && strstr(people[2].status, "Invite only"), "a friend online, invite only");
+			CHECK(count == 5 && !strcmp(people[3].handle, "grif") && !(people[3].flags & DELTA_FRIEND_ONLINE), "offline");
+			CHECK(count == 5 && !strcmp(people[4].handle, "caboose") && people[4].flags == DELTA_FRIEND_REQUEST_OUT,
+				"a request out last");
+			CHECK(delta_social_flags(TITLE_HALO3, "church") & DELTA_FRIEND_INVITE_HERE, "the invite is Halo 3's own there");
+			CHECK(delta_social_pending(TITLE_HALO2, invites, 4) == 1 && !strcmp(invites[0].id, "ab12") &&
+				!strcmp(invites[0].handle, "church") && invites[0].title == TITLE_HALO3, "the invite kept on Delta");
+
+			/* (an action: asked, waited on, answered) */
+			CHECK(delta_social_act(DELTA_SOCIAL_ACT_ADD, "no spaces!", text, sizeof(text)) == DELTA_SERVICE_BAD,
+				"a bad handle: nothing sent");
+			CHECK(delta_social_act(DELTA_SOCIAL_ACT_INVITE_ACCEPT, "nothex", text, sizeof(text)) == DELTA_SERVICE_BAD,
+				"a bad invite ID: nothing sent");
+			CHECK(delta_social_act(DELTA_SOCIAL_ACT_INVITE, "sarge", text, sizeof(text)) == DELTA_SERVICE_WAITING &&
+				fake_act == DELTA_SOCIAL_ACT_INVITE && !strcmp(fake_act_who, "sarge"), "an invite sent");
+			fake_act_answer = DELTA_SERVICE_WAITING;
+			CHECK(delta_social_act_answer(a, sizeof(a), text, sizeof(text)) == DELTA_SERVICE_WAITING, "waiting");
+			fake_act_answer = DELTA_SERVICE_OK;
+			CHECK(delta_social_act_answer(a, sizeof(a), text, sizeof(text)) == DELTA_SERVICE_OK, "answered");
+			CHECK(delta_social_act_answer(a, sizeof(a), text, sizeof(text)) == DELTA_SERVICE_BAD, "answered once");
+			CHECK(delta_social_flags(TITLE_HALO2, "sarge") & DELTA_FRIEND_INVITE_SENT, "the invite sent is flagged");
+			CHECK(delta_social_act(DELTA_SOCIAL_ACT_INVITE_ACCEPT, "ab12", text, sizeof(text)) == DELTA_SERVICE_WAITING &&
+				delta_social_act_answer(a, sizeof(a), text, sizeof(text)) == DELTA_SERVICE_OK && !strcmp(a, "halo-invite:test"),
+				"an invite accepted: its join link");
+			fake_more = 0;
+		}
 	}
 
 	/* ---------- playlists */
@@ -322,9 +515,9 @@ int main(void)
 
 		count = delta_playlists_list(TITLE_HALO1, rows, DELTA_PLAYLISTS_MOST);
 		CHECK(count == 2 && !strcmp(rows[0].name, "Team Slayer") && rows[0].type == DELTA_PLAYLIST_TEAMS &&
-			rows[1].type == DELTA_PLAYLIST_ANY_PARTY && rows[0].title == TITLE_HALO1, "the site's playlists are Halo 1's");
+			rows[1].type == DELTA_PLAYLIST_ANY_PARTY && rows[0].title == TITLE_HALO1, "the site's playlists are this copy's title's");
 		CHECK(delta_playlists_list(TITLE_HALO2, rows, DELTA_PLAYLISTS_MOST) == DELTA_SERVICE_NOT_YET,
-			"Halo 2's playlists come with v2");
+			"another title's playlists: not heard by this copy");
 		delta_playlists_line(TITLE_HALO2, text, sizeof(text));
 		CHECK(!strcmp(text, "Custom games"), "no lobby, no playlists: custom games");
 		delta_playlists_line(TITLE_HALO1, text, sizeof(text));
@@ -395,7 +588,7 @@ int main(void)
 SOURCES = sorted(SERVICES.glob("*.c")) + [SERVICES / "adapters" / "halo2_core_stubs.c",
                                           SERVICES / "adapters" / "halo3_core_stubs.c",
                                           SRC / "social.c", SRC / "discord_activity.c",
-                                          SRC / "game_files.c", ROOT / "port" / "linux" / "game" / "content_sha256.c",
+                                          SRC / "game_files.c", ROOT / "port" / "common" / "content" / "game" / "content_sha256.c",
                                           MONOCYPHER / "monocypher.c", MONOCYPHER / "monocypher-ed25519.c"]
 
 

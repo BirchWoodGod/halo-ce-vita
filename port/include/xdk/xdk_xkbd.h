@@ -44,7 +44,7 @@ reads the same bits. port/linux/src/sdl_platform.c produces these values. */
 /* ---------- functions */
 
 /* the debug keyboard's device type table: a data symbol of
-cachebeta.exe; port/linux/src/xinput_sdl.c defines it for the native
+cachebeta.exe; port/common/input/host/xinput_sdl.c defines it for the native
 ports */
 extern XPP_DEVICE_TYPE XDEVICE_TYPE_DEBUG_KEYBOARD_TABLE;
 

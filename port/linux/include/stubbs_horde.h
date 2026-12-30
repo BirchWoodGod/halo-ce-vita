@@ -1,7 +1,7 @@
 /*
 STUBBS_HORDE.H
 
-Stubbs mode's brains and horde (port/linux/game/stubbs_horde.c): Stubbs eats
+Stubbs mode's brains and horde (port/common/modes/stubbs/game/stubbs_horde.c): Stubbs eats
 a human's brains and heals, and a human he or his zombies kill rises as a
 zombie on his side that follows him and fights for him. Each hook does
 nothing outside Stubbs mode (stubbs_mode_active).

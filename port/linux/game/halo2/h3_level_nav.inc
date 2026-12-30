@@ -136,57 +136,87 @@ struct navf_object
 };
 
 /* the placed objects with collision (pathfinding_close_objects' own: scenery and machines, not light
-fixtures - merged into the level -, not equipment), and their walkable faces gathered */
+fixtures - merged into the level -, not equipment), and their walkable faces gathered.
+A multiplayer level's machines stand as the level starts them (h3_campaign_devices.inc): one that starts open,
+or an automatic door, is out of the way - not gathered: no wall across its way, and its top no floor -; one that
+is shut is gathered whole - a door's panels are a collision BSP each, and with the first alone the others'
+places stayed open to the searches, which sent the bots through the shut door */
 H3_ALIGN static struct navf_object *navf_objects(struct build *build, long *object_count)
 {
-	struct navf_object *objects = calloc((size_t)build->instance_count + 1, sizeof(*objects));
-	long i;
+	enum { NAVF_MACHINES = 32, NAVF_MACHINE_PARTS = 8 };
+	struct navf_object *objects = calloc((size_t)build->instance_count + 1 + NAVF_MACHINES * NAVF_MACHINE_PARTS, sizeof(*objects));
+	float machines[NAVF_MACHINES][3];
+	boolean machines_shut[NAVF_MACHINES];
+	long machine_count, parts_left = NAVF_MACHINES * NAVF_MACHINE_PARTS, i;
 
 	*object_count = 0;
 	if (!objects)
 		return NULL;
+	machine_count = open_machine_places(build, machines, machines_shut, NAVF_MACHINES);
 	for (i = 0; i < build->instance_count; i++)
 	{
 		struct instance const *instance = &build->instances[i];
 		struct object_key const *key = instance->key != NONE ? &build->keys[instance->key] : NULL;
-		struct navf_object *n = &objects[*object_count];
-		float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
-		unsigned long vertex_size;
-		long v;
-		int c;
+		struct collision_bsp const *first;
+		long part, parts = 1, d;
 
 		if (!key || !instance->placed || key->slot == NONE || key->outside || key->equipment ||
-			slot_group(key->slot) == 'lifi' || !(n->bsp = key_collision(build, key)) || !n->bsp->counts[7])
+			slot_group(key->slot) == 'lifi' || !(first = key_collision(build, key)) || !first->counts[7])
 		{
 			continue;
 		}
-		vertex_size = COLLISION_SIZE(n->bsp, 7);
-		for (v = 0; v < n->bsp->counts[7]; v++)
+		for (d = 0; d < machine_count; d++)
 		{
-			for (c = 0; c < 3; c++)
+			if (fabsf(instance->matrix[9] - machines[d][0]) < 0.05f && fabsf(instance->matrix[10] - machines[d][1]) < 0.05f &&
+				fabsf(instance->matrix[11] - machines[d][2]) < 0.05f)
 			{
-				float x = readf(n->bsp->arrays[7] + vertex_size * v + 4 * c);
-
-				low[c] = x < low[c] ? x : low[c];
-				high[c] = x > high[c] ? x : high[c];
+				break;
 			}
 		}
-		for (c = 0; c < 3; c++)
-			n->low[c] = 1e30f, n->high[c] = -1e30f;
-		for (v = 0; v < 8; v++)
+		if (d < machine_count && !machines_shut[d])
+			continue;
+		if (d < machine_count && key->prop != NONE)
+			parts += MIN(build->props[key->prop].more_collision_count, MIN(parts_left, NAVF_MACHINE_PARTS - 1));
+		parts_left -= parts - 1;
+		for (part = 0; part < parts; part++)
 		{
-			float p[3] = { (v & 1) ? high[0] : low[0], (v & 2) ? high[1] : low[1], (v & 4) ? high[2] : low[2] }, w[3];
+			struct navf_object *n = &objects[*object_count];
+			float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
+			unsigned long vertex_size;
+			long v;
+			int c;
 
-			merge_point(instance->matrix, p, w);
-			for (c = 0; c < 3; c++)
+			n->bsp = part ? &build->props[key->prop].more_collision[part - 1] : first;
+			if (!n->bsp->counts[7] || !n->bsp->arrays[7] || !n->bsp->counts[5])
+				continue;
+			vertex_size = COLLISION_SIZE(n->bsp, 7);
+			for (v = 0; v < n->bsp->counts[7]; v++)
 			{
-				n->low[c] = w[c] < n->low[c] ? w[c] : n->low[c];
-				n->high[c] = w[c] > n->high[c] ? w[c] : n->high[c];
+				for (c = 0; c < 3; c++)
+				{
+					float x = readf(n->bsp->arrays[7] + vertex_size * v + 4 * c);
+
+					low[c] = x < low[c] ? x : low[c];
+					high[c] = x > high[c] ? x : high[c];
+				}
 			}
+			for (c = 0; c < 3; c++)
+				n->low[c] = 1e30f, n->high[c] = -1e30f;
+			for (v = 0; v < 8; v++)
+			{
+				float p[3] = { (v & 1) ? high[0] : low[0], (v & 2) ? high[1] : low[1], (v & 4) ? high[2] : low[2] }, w[3];
+
+				merge_point(instance->matrix, p, w);
+				for (c = 0; c < 3; c++)
+				{
+					n->low[c] = w[c] < n->low[c] ? w[c] : n->low[c];
+					n->high[c] = w[c] > n->high[c] ? w[c] : n->high[c];
+				}
+			}
+			n->matrix = instance->matrix;
+			n->instance = i;
+			(*object_count)++;
 		}
-		n->matrix = instance->matrix;
-		n->instance = i;
-		(*object_count)++;
 	}
 	return objects;
 }
@@ -339,7 +369,11 @@ H3_ALIGN static void navf_forget(void)
 (the campaign's and the menu's are left as they are) */
 H3_ALIGN static boolean navf_wanted(struct build *build)
 {
-	char const *name = h3_cache_tag_name(build->cache, build->scenario);
+	/* (the scenario named by its tag's index: build->scenario is its data's address, which names no tag
+	- every level, the campaign's included, took the floors, and a mission's part made on the worker
+	took minutes) */
+	long scenario = h3_cache_find_tag(build->cache, 'scnr', NULL);
+	char const *name = scenario != NONE ? h3_cache_tag_name(build->cache, scenario) : NULL;
 
 	if (env_float("HALO_H3_NAV_FLOORS", 1.0f) == 0.0f || build->menu_level || !name)
 		return FALSE;

@@ -28,7 +28,8 @@ audio.voice_open_mic_level, audio.voice_positional.
 
 debug.voice_test = "tone" (a 440 Hz tone) or the path of a WAV file (16-bit
 PCM, 48 kHz) said in place of the microphone, all the time, for the
-automated tests; each voice heard is then logged once a second
+automated tests, or "listen" (nothing said, the microphone never opened);
+each voice heard is then logged once a second
 ("voice test: speaker M level L route R channel C bytes B"), with what the
 codec costs. With it, HALO_VOICE_TEST_DUMP names a WAV file that what this
 copy hears is written to, for the tests' own checks. A release's build
@@ -153,6 +154,8 @@ static struct
 	struct speaker speakers[VOICE_SPEAKERS];
 	/* debug.voice_test */
 	int test;
+	/* (debug.voice_test = "listen": heard voices logged, nothing said) */
+	int test_listen;
 	short *test_samples;
 	unsigned long test_count;
 	unsigned long test_position;
@@ -206,6 +209,11 @@ static void read_settings(void)
 	voice.channel_volume[_delta_voice_channel_everyone] =
 		clamped(config_real("audio.voice_volume_everyone"), 0.0f, 2.0f);
 	voice.channel_volume[_delta_voice_channel_party] = clamped(config_real("audio.voice_volume_party"), 0.0f, 2.0f);
+	/* (the game's own rules, Halo 2's: its team's radio at the team's
+	volume, a voice near at proximity's; heard while either is on) */
+	voice.channel_volume[_delta_voice_channel_game] =
+		voice.channel_volume[_delta_voice_channel_team] > voice.channel_volume[_delta_voice_channel_proximity] ?
+		voice.channel_volume[_delta_voice_channel_team] : voice.channel_volume[_delta_voice_channel_proximity];
 	voice.open_mic_level = clamped(config_real("audio.voice_open_mic_level"), 0.0001f, 1.0f);
 	voice.positional = config_boolean("audio.voice_positional");
 	snprintf(voice.input_device, sizeof(voice.input_device), "%s", config_string("audio.voice_input_device"));
@@ -252,6 +260,8 @@ int voice_hears(void)
 		hears |= DELTA_VOICE_EVERYONE;
 	if (voice.channel_volume[_delta_voice_channel_party] > 0.0f)
 		hears |= DELTA_VOICE_PARTY;
+	if (voice.channel_volume[_delta_voice_channel_game] > 0.0f)
+		hears |= DELTA_VOICE_GAME;
 	return hears;
 }
 
@@ -262,6 +272,12 @@ channel) */
 static void test_load(const char *source)
 {
 	voice.test = 1;
+	if (same_text(source, "listen"))
+	{
+		voice.test_listen = 1;
+		platform_log("voice test: listening only");
+		return;
+	}
 	if (same_text(source, "tone"))
 	{
 		platform_log("voice test: a 440 Hz tone in place of the microphone");
@@ -737,6 +753,14 @@ static void speaker_play(struct speaker *speaker, unsigned long now)
 	unsigned long queued;
 	float gain = voice.volume * voice.channel_volume[speaker->channel];
 
+	/* (the game's own rules: a voice near at proximity's volume, the
+	team's radio at the team's) */
+	if (speaker->channel == _delta_voice_channel_game)
+	{
+		gain = voice.volume * voice.channel_volume[speaker->route == _delta_voice_route_proximity ?
+			_delta_voice_channel_proximity : _delta_voice_channel_team];
+	}
+
 	if (!speaker->voice)
 	{
 		if (voice_jitter_count(&speaker->jitter) == 0)
@@ -833,7 +857,7 @@ void voice_update(unsigned long now, int push_held, int may_talk, int kbps)
 	}
 	/* (saying: push to talk held, or open mic, while the host lets this
 	copy talk on its channel) */
-	talking = may_talk && (voice.mode == _voice_mode_open_mic || voice.test ||
+	talking = may_talk && !voice.test_listen && (voice.mode == _voice_mode_open_mic || voice.test ||
 		(voice.mode == _voice_mode_push_to_talk && push_held));
 	if (talking)
 	{

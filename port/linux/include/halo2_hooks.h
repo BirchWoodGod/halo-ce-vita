@@ -175,6 +175,15 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
 
+/* (rasterizer_xbox_environment.c, the lightmap pass's draw) display.lighting "max": a Halo 2 material's lightmap lit
+again for each pixel by a program of its own (h2_render_port.c), and the program taken away after the draw */
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_MAX(shader_environment, material_color, lightmap_ok) \
+	{ extern void halo2_mode_material_lightmap_max(void const *, unsigned long, short, int, int); \
+	halo2_mode_material_lightmap_max((shader_environment), (material_color), \
+	(shader_environment)->environment.self_illumination.map.index, \
+	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_END() { extern void halo2_mode_material_lightmap_end(void); halo2_mode_material_lightmap_end(); }
+
 /* (rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
 its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
 after the draw gives the translated programs back */
@@ -392,6 +401,18 @@ HALO_RENDER_DRAWLOG); render_model's: the model and its light */
 /* (render.c, after the lens flares) Halo 2's bloom over a Halo 2 level's
 frame - the player's window's, between the frame and its interface - as
 Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
+/* (render.c, a view's objects about to be drawn) display.lighting "max": the sun's shadow map set up for the frame,
+and the opaque passes of the objects and the level cast into it (port/linux/game/halo2/h2_sun_shadows.c) */
+#define HALO2_HOOK_SUN_SHADOWS_BEGIN(camera, primary) \
+	{ struct render_camera; void h2_sun_shadows_begin(struct render_camera const *, int); \
+	h2_sun_shadows_begin((camera), (primary) ? 1 : 0); }
+#define HALO2_HOOK_SUN_SHADOWS_CAST(kind) { void h2_sun_shadows_cast(int); h2_sun_shadows_cast(kind); }
+/* (render_objects.c, a root object's draw) one the sun does not light kept out of the map (h2_sun_shadows.h) */
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_BEGIN(casting, lighting) \
+	{ struct render_lighting; int h2_sun_shadows_object_begin(struct render_lighting const *); \
+	(casting) = h2_sun_shadows_object_begin(lighting); }
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_END(casting) { void h2_sun_shadows_object_end(int); h2_sun_shadows_object_end(casting); }
+
 #define HALO2_HOOK_BLOOM(primary) \
 	{ boolean halo2_mode_active(void); boolean halo3_mode_active(void); void h2_bloom_render(void); void h3_frame_render(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_render(); else if ((primary) && halo2_mode_active()) h2_bloom_render(); }
@@ -596,6 +617,10 @@ void platform_log(const char *format, ...);
 #define HALO2_FIXED_TICK_SECONDS(seconds) (seconds)
 #define HALO2_LEVEL_BLOCK_LIFTED(validation, field)
 #define HALO2_HOOK_TOOL_MAXIMUMS(header)
+#define HALO2_HOOK_SUN_SHADOWS_BEGIN(camera, primary)
+#define HALO2_HOOK_SUN_SHADOWS_CAST(kind)
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_BEGIN(casting, lighting)
+#define HALO2_HOOK_SUN_SHADOWS_OBJECT_END(casting)
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_EFFECTS_BEGIN(primary)
 #define HALO2_HOOK_PARTICLES_END(primary)
@@ -640,6 +665,8 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_MAX(shader_environment, material_color, lightmap_ok)
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_END()
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)
 #define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal)

@@ -195,6 +195,7 @@ boolean game_team_is_enemy(
 {
 	boolean result = TRUE;
 
+	HALO2({ extern boolean h2_rules_juggernaut_allies(short team_a, short team_b); if (h2_rules_juggernaut_allies(our_team_index, other_team_index)) return FALSE; /* port: Halo 2's Juggernaut makes everyone but the juggernaut allies (h2_rules.c) */ })
 	if (VALID_INDEX(our_team_index, NUMBER_OF_GAME_TEAMS) &&
 		VALID_INDEX(other_team_index, NUMBER_OF_GAME_TEAMS))
 	{

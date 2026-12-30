@@ -19,6 +19,7 @@ a pad held as a player would hold it.
     cmd TEXT                 a main.c test command now ("@weapon 0 smg" ...)
     spawn NAME [DIST]        the vehicle tag NAME made DIST wu ahead (default 4)
     face DEG                 the player's look turned to DEG (world yaw)
+    lookdummy [DEG]          the player's look on the dummy (DEG to its left)
     vhurt POINTS             POINTS off the body of the vehicle he sits in
     vkill                    the vehicle he sits in destroyed (its body to 0)
     say TEXT                 a log line
@@ -26,10 +27,16 @@ a pad held as a player would hold it.
     dummy NAME [DIST [TURN]] a biped DIST ahead, facing the player turned TURN
                              deg (0 faces him, 180 its back to him, 90 / -90 a side)
     seatdummy SEAT           the last dummy put in the last spawned vehicle's seat
+    board [SEAT]             the player put in the last spawned vehicle's seat (0 the driver's)
+    vsteer DEG N             for N ticks the look held DEG left of the nose of the vehicle he sits in
     lookveh                  the player's look on the last spawned vehicle
     vehhurt POINTS           POINTS off the last spawned vehicle's body (left above 0)
     vkillby                  the last spawned vehicle killed by damage owned by the player
     killme                   the player's unit killed (an act of god)
+    goto X Y Z YAW [PITCH]   the player put at X Y Z facing YAW deg (PITCH up)
+    scanhere [LENGTH]        the ground along 16 headings from the player (a flat lane)
+    strafe SPEED HALF [V]    the last dummy walked side to side across the view (V 0: placed, no velocity)
+    dummyhold [0]            the last dummy kept whole, each hit logged
     stopall                  the pad let go
     pack WHERE NAME [LOADED RESERVE AGE]   a new weapon whose tag's name ends in
                              NAME: R in the right hand in place of all the
@@ -53,6 +60,9 @@ a pad held as a player would hold it.
 #include "game/players.h"
 #include "game/player_control.h"
 #include "items/weapons.h"
+#include "items/projectile_definitions.h"
+#include "physics/physics.h"
+#include "units/unit_definitions.h"
 #include "items/weapon_datum_flags.h"
 #include "objects/objects.h"
 #include "objects/damage.h"
@@ -101,7 +111,15 @@ static struct
 	real_point3d last_vehicle_position;
 	boolean have_vehicle_position;
 	long fired;                 /* the last projectile "fire" made */
-} pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE, NONE };
+	real strafe_speed, strafe_half, strafe_at;   /* (strafe: the dummy's speed, how far each way, where it is now) */
+	int strafe_way;
+	real_point3d strafe_center;
+	boolean strafe_velocity;    /* (its velocity set to the step's too; 0: placed only) */
+	boolean dummy_hold;         /* (dummyhold: the dummy kept whole, each hit logged) */
+	long steer_until;           /* (vsteer: the look held DEG off the vehicle's nose until then) */
+	real steer_angle;
+} pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE, NONE,
+	0.0f, 0.0f, 0.0f, 1, { 0.0f, 0.0f, 0.0f }, TRUE, FALSE, NONE, 0.0f };
 
 static void probe_read(void)
 {
@@ -231,14 +249,14 @@ static void probe_line(long tick, long unit_index)
 
 				cross_product3d(uv, fv, &lv);
 				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d"
-					" | pitch %.2f roll %.2f side %.3f f %.4f %.4f %.4f u %.4f %.4f %.4f contacts %ld",
+					" | pitch %.2f roll %.2f side %.3f f %.4f %.4f %.4f u %.4f %.4f %.4f contacts %ld at %.4f %.4f %.4f",
 					probe_short_name(vehicle->definition_index), (int)unit->unit.parent_seat_index,
 					sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, vforward, dall, dfwd, v->k * TICKS_PER_SECOND, yaw, rate,
 					vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k, vehicle->object.forward.k,
 					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0,
 					asinf(fv->k < -1.0f ? -1.0f : fv->k > 1.0f ? 1.0f : fv->k) * 57.29578f, atan2f(lv.k, uv->k) * 57.29578f,
 					(v->i * lv.i + v->j * lv.j + v->k * lv.k) * TICKS_PER_SECOND, fv->i, fv->j, fv->k, uv->i, uv->j, uv->k,
-					h2_vehicle_physics_contacts(unit->object.parent_object_index));
+					h2_vehicle_physics_contacts(unit->object.parent_object_index), p->x, p->y, p->z);
 			}
 		}
 	}
@@ -272,6 +290,33 @@ static void probe_line(long tick, long unit_index)
 		pr.grenade = unit->unit.grenade_object_index;
 		pr.grenade_since = tick;
 		platform_log("h2 probe %ld: grenade %lx made", tick, (unsigned long)pr.grenade);
+		{
+			struct object_datum *grenade = object_try_and_get(pr.grenade);
+			struct unit_definition const *thrower = unit_definition_get(unit->definition_index);
+
+			if (grenade && grenade->object.type == _object_type_projectile)
+			{
+				struct projectile_definition const *definition = (struct projectile_definition const *)tag_get('proj', grenade->definition_index);
+
+				real_point3d eye;
+
+				unit_get_camera_position(unit_index, &eye);
+				platform_log("h2 probe %ld: grenade eye %.4f %.4f %.4f thrower v %.4f %.4f %.4f", tick, eye.x, eye.y, eye.z, unit->object.translational_velocity.i,
+					unit->object.translational_velocity.j, unit->object.translational_velocity.k);
+				platform_log("h2 probe %ld: grenade %s: air gravity scale %.3f initial speed %.3f, world gravity %.5f wu/tick^2, the thrower's grenade velocity %.3f wu/s, aim %.3f %.3f %.3f",
+					tick, probe_short_name(grenade->definition_index), definition->projectile.air_gravity_scale, definition->projectile.initial_velocity,
+					global_gravity, thrower->unit.grenade_velocity, unit->unit.aiming_vector.i, unit->unit.aiming_vector.j, unit->unit.aiming_vector.k);
+			}
+		}
+	}
+	/* (the grenade followed: where it is and how fast, each update - its arc, its first landing) */
+	if (pr.grenade != NONE && object_try_and_get(pr.grenade))
+	{
+		struct object_datum *grenade = object_get(pr.grenade);
+
+		platform_log("h2 probe %ld: grenade at %.4f %.4f %.4f v %.4f %.4f %.4f", tick, grenade->object.position.x, grenade->object.position.y,
+			grenade->object.position.z, grenade->object.translational_velocity.i, grenade->object.translational_velocity.j,
+			grenade->object.translational_velocity.k);
 	}
 	if (pr.grenade != NONE && !object_try_and_get(pr.grenade))
 	{
@@ -737,10 +782,92 @@ static void probe_command(long tick, long unit_index, char const *text)
 			look.i = dummy->object.bounding_sphere_center.x - eye.x;
 			look.j = dummy->object.bounding_sphere_center.y - eye.y;
 			look.k = dummy->object.bounding_sphere_center.z - eye.z;
+			/* (lookdummy DEG: that many degrees to the left of him, level) */
+			real turn = (real)atof(text + used) * 0.0174532925f;
+
+			if (turn != 0.0f)
+			{
+				real i = look.i * cosf(turn) - look.j * sinf(turn), j = look.i * sinf(turn) + look.j * cosf(turn);
+
+				look.i = i, look.j = j;
+			}
 			if (normalize3d(&look) > 0.0f)
 				player_control_set_facing(0, &look);
 		}
 	}
+	else if (!strcmp(word, "goto"))
+	{
+		/* (goto X Y Z YAW: the player put there, facing YAW degrees, level) */
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+
+		if (unit && sscanf(text + used, "%f %f %f %f %f", &x, &y, &z, &yaw, &pitch) >= 4)
+		{
+			real_point3d at = { x, y, z };
+			real_vector3d look = { cosf(yaw * 0.0174532925f), sinf(yaw * 0.0174532925f), 0.0f };
+			real_vector3d aim = { look.i * cosf(pitch * 0.0174532925f), look.j * cosf(pitch * 0.0174532925f), sinf(pitch * 0.0174532925f) };
+
+			object_set_position(unit_index, &at, &look, NULL);
+			unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
+			player_control_set_facing(0, &aim);
+		}
+	}
+	else if (!strcmp(word, "scanhere"))
+	{
+		/* (scanhere LENGTH: from the player's feet, the ground's highest and lowest along 16 headings, 1 wu apart) */
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		float length = 25.0f;
+		int h;
+
+		sscanf(text + used, "%f", &length);
+		for (h = 0; unit && h < 16; h++)
+		{
+			real heading = (real)h * 22.5f * 0.0174532925f, d, low = 1000.0f, high = -1000.0f, reach = 0.0f;
+
+			for (d = 1.0f; d <= length; d += 1.0f)
+			{
+				real_point3d top = { unit->object.position.x + d * cosf(heading), unit->object.position.y + d * sinf(heading), unit->object.position.z + 1.0f };
+				real_vector3d down = { 0.0f, 0.0f, -3.0f }, across;
+				struct collision_result result;
+
+				/* (a wall on the way ends the lane) */
+				vector_from_points3d(&unit->object.position, &top, &across);
+				across.k = 0.0f;
+				{
+					real_point3d eye = unit->object.position;
+
+					eye.z += 0.6f;
+					across.i = top.x - eye.x, across.j = top.y - eye.y;
+					if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &eye, &across, NONE, &result))
+						break;
+				}
+				if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &top, &down, NONE, &result))
+					break;
+				low = MIN(low, result.point.z), high = MAX(high, result.point.z), reach = d;
+			}
+			platform_log("h2 probe scanhere: from %.2f %.2f %.2f heading %.1f clear %.0f wu, ground %.2f to %.2f", unit->object.position.x,
+				unit->object.position.y, unit->object.position.z, (real)h * 22.5f, reach, low, high);
+		}
+	}
+	else if (!strcmp(word, "strafe"))
+	{
+		/* (strafe SPEED HALF: the dummy walked side to side across the player's view, SPEED wu/s, HALF each way) */
+		struct object_datum *dummy = pr.dummy != NONE ? object_try_and_get(pr.dummy) : NULL;
+		float speed = 2.0f, half = 1.5f, moved = 1.0f;
+
+		sscanf(text + used, "%f %f %f", &speed, &half, &moved);
+		pr.strafe_velocity = moved != 0.0f;
+		if (dummy)
+		{
+			pr.strafe_speed = speed;
+			pr.strafe_half = half;
+			pr.strafe_at = 0.0f;
+			pr.strafe_way = 1;
+			pr.strafe_center = dummy->object.position;
+		}
+	}
+	else if (!strcmp(word, "dummyhold"))
+		pr.dummy_hold = atoi(text + used) != 0 || !text[used];
 	else if (!strcmp(word, "dummyv"))
 	{
 		/* (a vehicle as the target: its body logged as the dummy's) */
@@ -771,6 +898,27 @@ static void probe_command(long tick, long unit_index, char const *text)
 			unit_enter_seat_ignoring_enemies(pr.dummy, pr.vehicle, seat);
 
 		platform_log("h2 probe: seatdummy %lx in %lx seat %d: %s", (unsigned long)pr.dummy, (unsigned long)pr.vehicle, (int)seat, done ? "seated" : "failed");
+	}
+	else if (!strcmp(word, "vsteer"))
+	{
+		/* (vsteer DEG N: for N ticks the player's look held DEG to the left of the nose of the vehicle he sits in - a
+		steady steer, the wheels at the angle that look gives) */
+		float angle = 0.0f;
+		long ticks = 0;
+
+		sscanf(text + used, "%f %ld", &angle, &ticks);
+		pr.steer_angle = angle;
+		pr.steer_until = tick + ticks;
+	}
+	else if (!strcmp(word, "board"))
+	{
+		/* (board [SEAT]: the player put in the last spawned vehicle's seat SEAT, 0 the driver's, at once) */
+		boolean unit_enter_seat_ignoring_enemies(long unit_index, long target_unit_index, short seat_index);
+		short seat = (short)atoi(text + used);
+		boolean done = pr.vehicle != NONE && object_try_and_get(pr.vehicle) && unit_try_and_get(unit_index) &&
+			unit_enter_seat_ignoring_enemies(unit_index, pr.vehicle, seat);
+
+		platform_log("h2 probe: board %lx seat %d: %s", (unsigned long)pr.vehicle, (int)seat, done ? "seated" : "failed");
 	}
 	else if (!strcmp(word, "plasmaat"))
 	{
@@ -1121,6 +1269,7 @@ void h2_spec_probe_update(void)
 		pr.next = 0;
 		pr.trace_until = NONE;
 		pr.hold_until = NONE;
+		pr.steer_until = NONE;
 	}
 	unit_index = probe_unit();
 	unit = unit_try_and_get(unit_index);
@@ -1132,6 +1281,18 @@ void h2_spec_probe_update(void)
 		platform_log("h2 probe: tick 0 = game tick %ld", tick);
 	}
 	tick -= pr.start;
+	if (pr.steer_until != NONE && tick < pr.steer_until && unit && unit->object.parent_object_index != NONE)
+	{
+		struct object_datum *vehicle = object_try_and_get(unit->object.parent_object_index);
+
+		if (vehicle)
+		{
+			real yaw = atan2f(vehicle->object.forward.j, vehicle->object.forward.i) + pr.steer_angle * 0.0174532925f;
+			real_vector3d facing = { cosf(yaw), sinf(yaw), 0.0f };
+
+			player_control_set_facing(0, &facing);
+		}
+	}
 	{
 		/* (the dummy's facing held - this engine's push turns a biped to face the way it is pushed, and a dummy has
 		no controller to turn it back) */
@@ -1150,6 +1311,39 @@ void h2_spec_probe_update(void)
 			dummy->unit.desired_facing_vector = pr.dummy_facing;
 			dummy->unit.desired_aiming_vector = pr.dummy_facing;
 			dummy->unit.aiming_vector = pr.dummy_facing;
+		}
+	}
+	{
+		struct unit_datum *dummy = pr.dummy != NONE ? unit_try_and_get(pr.dummy) : NULL;
+
+		/* (strafe: across the view - along the dummy's left, it faces the player - its velocity the step's) */
+		if (dummy && pr.strafe_speed > 0.0f && !TEST_FLAG(dummy->object.damage_flags, _object_dead_bit))
+		{
+			real step = pr.strafe_speed / TICKS_PER_SECOND;
+			real_vector3d left;
+			real_point3d at;
+
+			if ((pr.strafe_at + step * (real)pr.strafe_way) * (real)pr.strafe_way > pr.strafe_half)
+				pr.strafe_way = -pr.strafe_way;
+			pr.strafe_at += step * (real)pr.strafe_way;
+			cross_product3d(global_up3d, &dummy->object.forward, &left);
+			if (normalize3d(&left) > 0.0f)
+			{
+				at.x = pr.strafe_center.x + left.i * pr.strafe_at;
+				at.y = pr.strafe_center.y + left.j * pr.strafe_at;
+				at.z = dummy->object.position.z;
+				object_set_position(pr.dummy, &at, NULL, NULL);
+				dummy->object.translational_velocity.i = pr.strafe_velocity ? left.i * step * (real)pr.strafe_way : 0.0f;
+				dummy->object.translational_velocity.j = pr.strafe_velocity ? left.j * step * (real)pr.strafe_way : 0.0f;
+			}
+		}
+		/* (dummyhold: each hit logged, the dummy made whole again) */
+		if (dummy && pr.dummy_hold && !TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) &&
+			(dummy->object.shield_vitality < 1.0f || dummy->object.body_vitality < 1.0f))
+		{
+			platform_log("h2 probe %ld: hit shield %.4f body %.4f", tick, 1.0f - dummy->object.shield_vitality, 1.0f - dummy->object.body_vitality);
+			dummy->object.shield_vitality = 1.0f;
+			dummy->object.body_vitality = 1.0f;
 		}
 	}
 	if (pr.hold_until != NONE && tick >= pr.hold_until)

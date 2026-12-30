@@ -3181,9 +3181,13 @@ static void mix_stream(struct sdl_stream *stream, float *output, float *send, un
 	voice_cut_tail_mix(stream, output, send, frames);
 }
 
+/* one mix at a time: the device's callback and the silent clock's thread
+(silent_clock_thread) hand over as a device closes or opens */
+static pthread_mutex_t mix_running = PTHREAD_MUTEX_INITIALIZER;
+
 static void mix(float *output, unsigned long frames)
 {
-	unsigned long started = mix_clock();
+	unsigned long started;
 	struct sdl_stream *stream;
 	DSI3DL2LISTENER properties;
 	BOOL enabled = reverb_enabled, changed = FALSE;
@@ -3191,6 +3195,8 @@ static void mix(float *output, unsigned long frames)
 	unsigned long serial = 0, index;
 	float level;
 
+	pthread_mutex_lock(&mix_running);
+	started = mix_clock();
 	memset(output, 0, frames * output_channels * sizeof(float));
 	memset(reverb.send, 0, frames * sizeof(float));
 	mix_voices_now = mix_hrtf_voices_now = 0;
@@ -3247,6 +3253,7 @@ static void mix(float *output, unsigned long frames)
 	capture_clip_audio(output, frames, output_channels);
 #endif
 	mix_cost_add(started, frames);
+	pthread_mutex_unlock(&mix_running);
 }
 
 /* ---------- output */
@@ -3315,7 +3322,20 @@ static void *silent_clock_thread(void *parameter)
 default output, which SDL moves to wherever the system's default goes.
 audio.device chooses the game's; a voice output of its own, later, would
 open its stream on audio.voice_device's the same way. */
+static SDL_AudioDeviceID audio_device_listed(char const *name);
+
 static SDL_AudioDeviceID audio_device_named(char const *name)
+{
+	SDL_AudioDeviceID found = audio_device_listed(name);
+
+	if (found == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK && name && name[0] && strcmp(name, "default"))
+		platform_log("audio: there is no output named \"%s\"; the system's default plays", name);
+	return found;
+}
+
+/* audio_device_named's lookup, saying nothing: the output of that name
+plugged in now, else the system's default */
+static SDL_AudioDeviceID audio_device_listed(char const *name)
 {
 	SDL_AudioDeviceID found = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
 	SDL_AudioDeviceID *devices;
@@ -3335,8 +3355,6 @@ static SDL_AudioDeviceID audio_device_named(char const *name)
 		}
 	}
 	SDL_free(devices);
-	if (found == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
-		platform_log("audio: there is no output named \"%s\"; the system's default plays", name);
 	return found;
 }
 
@@ -3448,6 +3466,49 @@ static void audio_device_update(void)
 		platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
 		audio_silent_clock_start();
 	}
+}
+
+/* (the game's thread, every frame) the output looked at again every
+AUDIO_DEVICE_WATCH_MILLISECONDS: with none open (none at the start, or
+none would open on a change), one opened when one can be; on audio.device's
+output, a new stream on the system's default once it is unplugged, and
+back on it once it is plugged in again (the system's default SDL moves by
+itself) */
+enum { AUDIO_DEVICE_WATCH_MILLISECONDS = 2000 };
+
+static BOOL audio_sdl_output;
+static SDL_AudioDeviceID audio_device_refused;
+
+static void audio_device_watch(void)
+{
+	static Uint64 checked_at;
+	Uint64 now = SDL_GetTicks();
+	SDL_AudioDeviceID wanted;
+
+	if (!audio_sdl_output || now - checked_at < AUDIO_DEVICE_WATCH_MILLISECONDS)
+		return;
+	checked_at = now;
+	if (!audio_stream)
+	{
+		if (audio_stream_open())
+			platform_log("audio: an output opened; sound plays again");
+		return;
+	}
+	if (!audio_device_name[0] || !strcmp(audio_device_name, "default"))
+		return;
+	wanted = audio_device_listed(audio_device_name);
+	/* (an output that refused to open, audio_stream_open, isn't tried
+	again until it is plugged in again) */
+	if (wanted == audio_device || wanted == audio_device_refused)
+		return;
+	platform_log(wanted == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ?
+		"audio: \"%s\" was unplugged; the system's default plays" :
+		"audio: \"%s\" is back; it plays again", audio_device_name);
+	SDL_DestroyAudioStream(audio_stream);
+	audio_stream = NULL;
+	if (!audio_stream_open())
+		platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
+	audio_device_refused = audio_stream && audio_device != wanted ? wanted : 0;
 }
 
 /* whether the output's name says it is headphones (a headset, earbuds),
@@ -3599,7 +3660,10 @@ static void audio_start(void)
 		snprintf(frames, sizeof(frames), "%ld", buffer_frames);
 		SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, frames);
 		if (audio_stream_open())
+		{
+			audio_sdl_output = TRUE;
 			return;
+		}
 #ifdef HALO_CONSOLE_AUDIO_OUTPUT
 		/* the console's own output, where SDL has none (the Steam Link's:
 		its HDMI audio is the firmware's own SDL's) */
@@ -3610,8 +3674,12 @@ static void audio_start(void)
 			return;
 		}
 #endif
-		platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
+		platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
+		/* (the stream opened later, audio_device_watch, plays the stereo
+		the silent clock mixes until then) */
 		output_channels = 2;
+		audio_spec.channels = (int)output_channels;
+		audio_sdl_output = TRUE;
 	}
 	audio_silent_clock_start();
 }
@@ -3920,6 +3988,7 @@ VOID WINAPI DirectSoundDoWork(void)
 			hrtf_update();
 		}
 	}
+	audio_device_watch();
 	streams_complete_finished();
 	mix_cost_say();
 }

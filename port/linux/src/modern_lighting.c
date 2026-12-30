@@ -3005,9 +3005,9 @@ int halo_ml_ray_tracing_shown(void)
 
 int halo_ml_glow_support(void)
 {
-#if defined(HALO_ANDROID)
-	/* (Android: bgfx's passes, d3d8_bgfx.inl's bg_glow; not the
-	OpenGL ES fallback's) */
+#if defined(HALO_ANDROID) || (defined(__APPLE__) && defined(HALO_BGFX))
+	/* (Android and macOS: bgfx's passes, d3d8_bgfx.inl's bg_glow; not the
+	OpenGL ES fallback's, nor macOS's OpenGL) */
 	return halo_ml_renderer_bgfx() ? 1 : 0;
 #else
 	/* (no MODERN LIGHTING pages here: halo_port_features.h) */
@@ -3079,9 +3079,9 @@ void halo_ml_glow_sdr(short x0, short y0, short x1, short y1)
 	(void)y1;
 }
 
-#if defined(HALO_ANDROID)
-/* display.glow on Android, where bgfx draws it (bg_glow) and nothing
-else of this file is: the setting, read again when config.toml changes, as
+#if defined(HALO_ANDROID) || (defined(__APPLE__) && defined(HALO_BGFX))
+/* display.glow on Android and macOS, where bgfx draws it (bg_glow) and
+nothing else of this file is (macOS's OpenGL has none of it): the setting, read again when config.toml changes, as
 halo_ml_ray_tracing_mode reads it on the desktop */
 static struct
 {

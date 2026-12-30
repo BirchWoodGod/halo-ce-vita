@@ -219,7 +219,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries.h"
-#include "mcc_campaign.h" /* port: port/linux/game/mcc_campaign.c */
+#include "mcc_campaign.h" /* port: port/common/mcc/game/mcc_campaign.c */
 #include "errors.h"
 #include "data.h"
 #include "cseries/profile.h"
@@ -241,7 +241,7 @@ symbols in this file:
 #include "render/render_debug.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_files.h"
-#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
 
 #include <math.h>
 #include <stdio.h>
@@ -775,6 +775,10 @@ boolean sound_stereo_3d_enabled;
 /* (and, of a sound's like ones at its class's limit, the one that has played
 longest gives its channel up, as in Halo 2: sound_find_like_channel) */
 boolean sound_like_channel_oldest;
+/* (and a Halo 2 sound's promotion: the stage and pitch range of the start
+being made, h2_sound_promotion_start; a sound's stage is kept in its
+pad_96) */
+static short sound_promotion_stage_halo2, sound_promotion_range_halo2;
 #endif
 
 /* ---------- public code */
@@ -2468,7 +2472,13 @@ static short sound_find_like_channel(
 				long age = (long)(sound_manager_globals.render_time -
 					sound_get(channel_get(channel_indices[index])->sound_index)->start_time);
 
-				if (age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age)
+				extern boolean h2_sound_promotion_has(long);
+
+				/* (and, of a promoted sound's, one of an earlier stage than
+				the new one's, whatever its age) */
+				if ((age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age) ||
+					(h2_sound_promotion_has(sound->definition_index) &&
+						sound->pad_96 > sound_get(channel_get(channel_indices[index])->sound_index)->pad_96))
 				{
 					oldest_age = age;
 					oldest_channel_index = channel_indices[index];
@@ -2552,6 +2562,7 @@ static void update_channel_for_impulse_sound(
 			0x79A,
 			sound_cache_sound_loaded(permutation));
 		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, sound->pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
+		HALO2({ extern void h2_sound_source_log(long, struct sound_permutation const *, real); /* port: HALO_SOUND_SOURCE_LOG=1, where a Halo 2 or Halo 3 level's sound comes from (h2_sound.c) */ h2_sound_source_log(sound->definition_index, permutation, properties.gain); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
 		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
@@ -2700,7 +2711,7 @@ long sound_new_impulse(
 	{
 #ifdef HALO_CUSTOM_EDITION
 		/* (port: 16-bit PCM too, as Halo PC's Ogg Vorbis sounds are decoded:
-		port/linux/game/ce_resources.c) */
+		port/common/content/game/ce_resources.c) */
 		if ((definition->compression == _sound_compression_xbox_adpcm ||
 				definition->compression == _sound_compression_none) &&
 #else
@@ -2738,6 +2749,8 @@ long sound_new_impulse(
 						{
 							short promotion_result =
 								sound_definition_promote(definition_index);
+
+							HALO2({ extern boolean h2_sound_promotion_start(long, long, short *, short *); /* port: Halo 2's promotion: how often a sound may start, and the pitch range its stage plays from (h2_sound.c) */ if (promotion_result == _sound_promotion_dont && !h2_sound_promotion_start(definition_index, (long)sound_manager_globals.render_time, &sound_promotion_stage_halo2, &sound_promotion_range_halo2)) promotion_result = NONE; })
 
 							if (promotion_result == _sound_promotion_dont)
 							{
@@ -2794,6 +2807,7 @@ long sound_new_impulse(
 											definition,
 											sound->pitch,
 											NONE);
+									HALO2({ /* port: a Halo 2 sound's promotion stage, and the pitch range it picks (h2_sound.c) */ sound->pad_96 = sound_promotion_stage_halo2; if (sound_promotion_range_halo2 != NONE) sound->pitch_range_index = sound_promotion_range_halo2; })
 									sound->permutation_index =
 										sound_definition_next_permutation(
 											definition,
@@ -3230,6 +3244,7 @@ static void update_channel_for_looping_sound(
 			0x9DA,
 			sound_cache_sound_loaded(permutation));
 		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
+		HALO2({ extern void h2_sound_source_log(long, struct sound_permutation const *, real); /* port: HALO_SOUND_SOURCE_LOG=1, where a Halo 2 or Halo 3 level's sound comes from (h2_sound.c) */ h2_sound_source_log(sound->definition_index, permutation, properties.gain); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
 		HALO2({ extern real h2_sound_doppler_factor(long); extern void dsound_virtual_set_doppler_factor(short, real); /* port: a Halo 2 level's sound takes its sound class's share of the Doppler shift, none for dialog (h2_sound.c) */ dsound_virtual_set_doppler_factor(channel_index, h2_sound_doppler_factor(sound->definition_index)); })
 		channel_queue_sound(channel_index, permutation);
@@ -3985,6 +4000,7 @@ static void prioritize_sounds(
 	{
 		struct sound_datum *sound = sound_get(sound_index);
 
+		HALO2({ extern boolean h2_sound_promotion_superseded(long, short, long); /* port: a Halo 2 sound of an earlier promotion stage than one that started with it gives way to it (h2_sound.c) */ if (sound->playing_channel_index == NONE && sound->type == _sound_impulse && h2_sound_promotion_superseded(sound->definition_index, sound->pad_96, sound->start_time)) { long next_index = data_next_index(sound_data, sound_index); sound_stop(sound_index); sound_index = next_index; continue; } })
 		if (sound->start_time <= sound_manager_globals.render_time)
 		{
 			if (sound->playing_channel_index != NONE ||

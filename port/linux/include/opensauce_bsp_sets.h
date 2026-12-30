@@ -2,7 +2,7 @@
 OPENSAUCE_BSP_SETS.H
 
 OpenSauce's structure BSP lightmap sets and sky sets
-(port/linux/game/opensauce_bsp_sets.c): a map with an OpenSauce header may
+(port/common/modes/opensauce/game/opensauce_bsp_sets.c): a map with an OpenSauce header may
 list, for some of its BSPs, other lightmaps and other skies its scripts
 switch to by name (structure_bsp_set_lightmap_set, structure_bsp_set_sky_set:
 dawn, a darkened room, a sunset). Nothing here does anything on any other

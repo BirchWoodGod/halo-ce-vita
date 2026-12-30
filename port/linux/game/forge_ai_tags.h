@@ -79,15 +79,6 @@ boolean forge_ai_tags_offered(
 short forge_ai_tags_faction_of(
 	long tag_index);
 
-/* the memory the brought-in tags, pixels and samples hold, and how long
-bringing them in took */
-unsigned long forge_ai_tags_bytes(
-	void);
-unsigned long forge_ai_tags_data_bytes(
-	void);
-unsigned long forge_ai_tags_load_milliseconds(
-	void);
-
 /* ---------- other maps' objects (game.forge_full_list) */
 
 /* an object another map has, by its group and tag path */
@@ -104,8 +95,6 @@ the entries (NULL with none). Only the Xbox's maps are read */
 long forge_ai_tags_catalog(
 	char const *map,
 	struct forge_ai_catalog_entry const **entries);
-void forge_ai_tags_catalog_forget(
-	void);
 /* whether a map (its short name) is in the maps folder and is one Forge can
 read objects from (an Xbox map) */
 boolean forge_ai_tags_map_readable(

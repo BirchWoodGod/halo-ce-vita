@@ -2,12 +2,12 @@
 
 `tools/modules.txt` lists every source file the builds compile, one line each:
 
-    path                                module        set        tags
-    port/linux/src/posix_update.c       services      platform   host-abi tls
-    port/linux/game/forge.c             modes/forge   port-game
-    source/memory/data.c                decomp        game       console-keep-asserts
+    path                                    module        set        tags
+    port/linux/src/posix_update.c           services      platform   host-abi tls
+    port/common/modes/forge/game/forge.c    modes/forge   port-game
+    source/memory/data.c                    decomp        game       console-keep-asserts
 
-Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS and the 64-bit servers, `unix64_build.py` for FreeBSD, `windows_build.py`, `android_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
+Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS and the 64-bit servers, `unix64_build.py` for FreeBSD, `windows_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
 
 ## The columns
 
@@ -20,7 +20,6 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `unbuilt` | port.json's `exclude`, and the decomp's C++ and assembly | not compiled (zlib's and libtiff's own programs) |
 | `game-cxx` | named in warthog-xbox | the Xbox build's one C++ unit |
 | `port-game` | `port/linux/game/*.c` | the port's units that see the game as its sources do |
-| `ark` | `port/linux/game/ark/*.c` | the older Project Ark test build, only with `configure.py --ark` |
 | `jolt` | `physics_jolt.cpp` | the ragdolls' C face on Rukus (`port/third_party/rukus`), with Jolt's flags |
 | `platform` | `port/linux/src/*.c` | the platform layer (tags say which take the host's ABI) |
 | `steam-content` | `port/linux/src/steam_content/*.c` | the Steam content client |
@@ -28,7 +27,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `director` | `port/linux/host/*.c` but the server's own | the dedicated server's director, in every build with the game list |
 | `server-host`, `server-platform` | the rest of `port/linux/host`, `server/platform` | the dedicated server only |
 | `windows`, `windows-pgo` | `port/windows/src`, `port/windows/pgo` | the Windows builds' own |
-| `android-host`, `android-guest`, `android64`, `android-glslang` | `port/android/...` | the Android builds' own |
+| `android-host`, `android-guest`, `android64`, `android-glslang` | `port/android/...` | the Android app's own; `android-guest` is the Switch port's ILP32 guest runtime |
 | `macos`, `unix` | `port/macos/src`, `port/unix/src` | the macOS and FreeBSD builds' own |
 | `console-game`, `console-https`, `console-link`, `console-reports` | `port/console/...` | what the console ports share |
 
@@ -44,12 +43,15 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `stb-beside` | 64-bit | stb found from its own folder, not the rewritten copy's |
 | `windows-headers`, `win32`, `pthreads` | Windows | Windows' own headers without the game's prefix; the pthreads the platform layer has |
 | `not-server` | the servers | left out of the dedicated server; `voice` marks voice.c (no Opus without it) |
+| `not-console` | consoles | left out of every console build (`ConsolePort.console_units`): the Delta services layer, `port/linux/src/delta_services`, which the consoles never took |
 | `no-lp64` | 64-bit builds | left out (libtiff); the same as port.json's `lp64` |
 | `android-host-only`, `runtime-internal`, `platform-flags`, `vulkan`, `variadic-prototypes` | Android | the Android builds' special cases |
 | `validator`, `validator-main` | Linux | the units the map validator links |
 | `console-keep-asserts`, `console-debug-tools`, `console-hot-unit` | consoles | `HALO_CONSOLE_KEEP_ASSERTS`, left out without `--console-debug-tools`, `HALO_CONSOLE_HOT_UNIT` |
 
 ## Moving a file
+
+Files move into their module's folder, `port/common/<module>/`: `game/` for the `port-game` units, `host/` for the platform layer's (`platform`), and later `include/` for the headers. The content and input modules and the Forge, Shadowrun and Stubbs modes are there already (`port/common/content`, `port/common/input`, `port/common/modes/forge`, `port/common/modes/shadowrun`, `port/common/modes/stubbs`); a mode's folder is `port/common/modes/<mode>/`. Until the headers move, a moved unit names its own header by a path from its new folder (`../../../linux/game/mods.h`), so it reads the same file as before.
 
 1. `git mv` the file.
 2. Change its path in `tools/modules.txt`. Keep its set and tags: they are how it compiles.
@@ -62,15 +64,25 @@ A new source file needs a line too: `tools/modules.py check` names it, and the f
 
 ## The compile-flags baseline
 
-`tools/compile_flags/<rule>.txt` holds every unit's compile flags per target, as `configure.py --portable --pgo=off --lto=off` writes them (and `--ark` for `linux-ark`): each set of flags, then the units compiled with it. `python3 tools/compile_flags.py check` configures, reads every compile out of build.ninja and fails on any change: a flag added, dropped or moved, a unit no longer built or newly built. The compiler is kept by its ninja variable, and the commit, version, checkout, Homebrew, NDK and home paths are left out, so the same commit gives the same files on any runner of that system. pr.yml checks the Linux and Android targets on every pull request; compile-flags.yml checks macOS's and Windows' when the build tools change. A change meant to change flags updates the baseline in the same pull request.
+`tools/compile_flags/<rule>.txt` holds every unit's compile flags per target, as `configure.py --portable --pgo=off --lto=off` writes them: each set of flags, then the units compiled with it. `python3 tools/compile_flags.py check` configures, reads every compile out of build.ninja and fails on any change: a flag added, dropped or moved, a unit no longer built or newly built. The compiler is kept by its ninja variable, and the commit, version, checkout, Homebrew, NDK and home paths are left out, so the same commit gives the same files on any runner of that system. pr.yml checks the Linux and Android targets on every pull request; compile-flags.yml checks macOS's and Windows' when the build tools change. A change meant to change flags updates the baseline in the same pull request.
 
 ## Console repositories
 
-The console ports' `build.py` files read the game's units through `tools/console_build.py`. `ConsolePort.game_sources` and `game_units` read the manifest already, so the decomp's units follow it with no change on their side. What each repository still lists by folder or by name:
+The console ports' `build.py` files take the game's units from the manifest through `tools/console_build.py`, never from a folder:
 
-- **warthog-xbox** (`port/xbox/build.py`): `XBOX_PORT_GAME_SOURCES` (37 of the port's game units by name, under `PORT_LINUX_GAME`), and `P2P_SOURCES`, `DELTA_SOURCES`, `MENU_TEXT_SOURCES`, `CONSOLE_REPORTS_SOURCES`, `CONFIG_SOURCE`, `msvc_comdat.c`, the linker and Bink stubs and `console_link_panel.c`/`console_link.c` as `LINUX_SRC / name`, `PORT_LINUX_GAME / name` or `CONSOLE_LINK_DIR / name` (16 lines). Change each to `port.manifest().find(name)` (the path under the game's folder, wherever the file is; `game /` comes off where it was added), and `XBOX_GAME_CXX_SOURCES` to `port.manifest().units("game-cxx")`.
-- **warthog-360** (`port/xbox360/build.py`): globs `config["game_sources"]` (port/linux/game), `CONSOLE_DIR / "game"` and `LINUX_DIR / "src"`, then drops `REPLACED_PLATFORM_SOURCES` by name and picks `HTTPS_PLATFORM_SOURCES` by name. Change the globs to `port.manifest().units("port-game")`, `units("console-game")` and `units("platform")`; the name sets keep working.
-- **warthog-wiiu** (`port/wiiu/build.py`): the same three globs (`LINUX_GAME`, `CONSOLE_GAME`, `LINUX_SRC`) and the same two name sets. The same change.
-- **warthog-switch** (`port/switch/build.py`): globs `port_game_dir` (`config["game_sources"]`), the game's `port/linux/src` and the Android guest runtime, and names `posix_files.c`, `posix_upnp.c`, `posix_browser.c` and `xiso.c` under `LINUX_DIR / "src"`. Change the globs to `port.manifest().units("port-game")`, `units("platform")` and `units("android-guest")` (its `runtime-internal` tag is guest_thread.c and guest_start.c), and the names to `port.manifest().find(name)`. It takes `VERSION_SOURCES`, `VARIADIC_PROTOTYPE_FILES` and `director_sources()` from the game's tools, which already read the manifest. Its overrides folder mirrors the game's paths (`overrides/port/linux/src/msvc_crt.c`), so an override of a moved file moves with it.
+- `port.game_units(sln, config)`: the decomp's units (the `game` set), with the console tags' flags.
+- `port.console_units(set, ...)`: a set's units less the `not-console` ones, e.g. `console_units("port-game")`, `console_units("platform")`, `console_units("console-game")`, `console_units("android-guest")`.
+- `port.manifest().find(name)`: one unit by its file name, wherever it is (`console_link.c`, `posix_files.c`); `has(source, tag)` for a tag (`host-abi`, `runtime-internal`).
 
-Each repository makes the change when it bumps its game submodule to a commit with the manifest, and checks it with its own build: the console's build.ninja before and after should differ only in configure's inputs.
+| Repository | What it takes from the manifest |
+|---|---|
+| warthog-xbox | the game's units, `game-cxx`, and its named lists (`XBOX_PORT_GAME_SOURCES`, `P2P_SOURCES`, `DELTA_SOURCES`, the reports, the settings, the linker and Bink stubs, Link Profile) by `find` |
+| warthog-360 | `port-game`, `console-game`, `platform` (less its `REPLACED_PLATFORM_SOURCES` by name), and `console_link.c`, `console_link_panel.c`, `windows_crt.c` by `find` |
+| warthog-wiiu | the same three sets, `host-abi` for the units built with the host's ABI, and Link Profile by `find` |
+| warthog-switch | `port-game`, `platform` and `android-guest` (its tags), and `posix_files.c`, `posix_upnp.c`, `posix_browser.c`, `xiso.c` by `find`. Its overrides mirror the game's paths (`overrides/port/linux/src/msvc_crt.c`), so an override of a moved file moves with it |
+| warthog-ps3 | builds from its own fork of the game with its own Makefile; not on the manifest |
+| chupathingy32, chupathingy-server | the game's own builds (`ninja linux`, `windows`, `server-*`, and the Steam Link port through `Linux32Units`), which read the manifest already |
+
+So a move is the `git mv` and the manifest line, in the game alone. The manifest is one of a console repository's configure inputs, so a moved line re-runs its configure. A console repository checks a game bump the same way: its build.ninja before and after should differ only in configure's inputs, and in the units the bump really added or removed.
+
+Folder names that are still left, none of which decides what compiles: the include paths (`-I`/`-iquote` of `port/linux/src`, `port/linux/game`, `port/console/link`), the header lists given as implicit inputs, warthog-360's and warthog-xbox's SDK case-link step (`tools/xdk*_case_links.py ... chupathingyce/port/linux/game`), and the host tests' scripts (`port/*/tests/run.sh`), which compile a few named files. A move that takes headers with it changes the include paths too (step 3 above).

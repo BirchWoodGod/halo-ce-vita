@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_INITC.H
 
-OpenSauce's initc.txt (port/linux/game/opensauce_initc.c): the file of
+OpenSauce's initc.txt (port/common/modes/opensauce/game/opensauce_initc.c): the file of
 console commands OpenSauce's game runs at startup in place of init.txt, here
 run after init.txt from the OpenSauce maps' own folder.
 */

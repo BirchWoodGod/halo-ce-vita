@@ -3,7 +3,7 @@ D3D9_EFFECT.C
 
 Direct3D 9 effect binaries read, their shaders turned into GLSL and their
 preshaders run (d3d9_effect.h), for OpenSauce's post-processing
-(port/linux/game/opensauce_postprocess.c). OpenSauce (Kornner Studios,
+(port/common/modes/opensauce/game/opensauce_postprocess.c). OpenSauce (Kornner Studios,
 GPL-3.0-or-later) hands its tags' compiled effects to D3DX; this file does
 the part of D3DX that matters for them, from the formats as they are laid
 out in the binaries. No code of Microsoft's, D3DX's or OpenSauce's is used.

@@ -423,20 +423,49 @@ H2_ALIGN static void h3p_gather(struct build *build, struct h3_cache *cache, uns
 		}
 		/* (a map without the model - a mission's: nothing said) */
 		if (!h3_model_catalog_read_from(cache, model, catalog))
-			goto next;
-#if defined(HALO_VITA)
-		memo.look = armoury ? looks[model] : looks_base[model];
-#else
-		memo.look = looks[model];
-#endif
-		memo.skeleton = skeleton;
-		if (memo.mode)
 		{
-			h3w_read_key(memo.read_key, "player", cache, NONE, memo.look, skeleton);
-			sp = h3w_memo_model_read(cache, NONE, memo.look, skeleton, memo.read_key, &known, why, sizeof(why));
+			if (getenv("HALO_ODST_PLAYER_LOG"))
+				platform_log("h3 players: the %s: no catalog (mode %ld)", names[model], h3_cache_find_tag(cache, 'mode', "objects\\characters\\odst\\odst"));
+			goto next;
 		}
-		else
-			sp = h3_spartan_read_from(cache, skeleton, memo.look, why, sizeof(why));
+		/* (Halo 3: ODST's files: the Rookie - odst_recon's model's first variant - from the squad's shared model,
+		h3_spartan.c. HALO_ODST_PLAYER_MODEL=0: none, as before) */
+		if (model == H3_MODEL_SPARTAN && h3c_odst() && !(getenv("HALO_ODST_PLAYER_MODEL") && !atoi(getenv("HALO_ODST_PLAYER_MODEL"))))
+		{
+			struct h3_cache_tag ht;
+			long hlmt = h3_cache_find_tag(cache, 0x686C6D74UL, "objects\\characters\\odst_recon\\odst_recon");
+			long variant_count = 0;
+			unsigned long variants = 0;
+			static char odst_look[600];
+
+			if (hlmt != NONE && h3_cache_tag_get(cache, hlmt, &ht) &&
+				h3_cache_block(cache, ht.address + H3C_HLMT_VARIANTS, 0x48, &variant_count, &variants) && variant_count > 0)
+			{
+				char variant[48], parts[520];
+
+				snprintf(variant, sizeof(variant), "%s", h3_cache_string(cache, h3_cache_read32(cache, variants)));
+				h3c_look(cache, ht.address, variant, parts, sizeof(parts));
+				snprintf(odst_look, sizeof(odst_look), "model=spartan,%s", parts);
+				platform_log("h3 players: the Rookie: odst_recon's variant %s: %s", variant, parts);
+				sp = h3_spartan_read_from(cache, skeleton, odst_look, why, sizeof(why));
+			}
+		}
+		if (!sp)
+		{
+#if defined(HALO_VITA)
+			memo.look = armoury ? looks[model] : looks_base[model];
+#else
+			memo.look = looks[model];
+#endif
+			memo.skeleton = skeleton;
+			if (memo.mode)
+			{
+				h3w_read_key(memo.read_key, "player", cache, NONE, memo.look, skeleton);
+				sp = h3w_memo_model_read(cache, NONE, memo.look, skeleton, memo.read_key, &known, why, sizeof(why));
+			}
+			else
+				sp = h3_spartan_read_from(cache, skeleton, memo.look, why, sizeof(why));
+		}
 		if (!sp)
 		{
 			platform_log("h3 players: the %s not read (%s)", names[model], why[0] ? why : "?");

@@ -206,6 +206,10 @@ short local_player_get_next(short local_player_index)
 {
 	return local_player_index < 0 ? 0 : NONE;
 }
+short local_player_count(void)
+{
+	return 1;
+}
 int player_index_from_unit_index(int unit_index)
 {
 	(void)unit_index;

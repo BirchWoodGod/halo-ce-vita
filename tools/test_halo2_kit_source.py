@@ -20,7 +20,7 @@ MODULES = ROOT / "tools" / "modules.txt"
 
 READER_UNITS = ("scene_pack_ce.c", "h2_ce_map.c", "h2_ce_convert.c", "h2_ce_hud.c", "h2_ce_mcc_sounds.c",
                 "h2_ce_pause_lists.c", "ogg_sound.c", "h2_ce_check.c")
-CHECKS = ROOT / "port" / "linux" / "game" / "ce_map_checks.c"
+CHECKS = ROOT / "port" / "common" / "content" / "game" / "ce_map_checks.c"
 READER_ENTRY_POINTS = (
     "scene_pack_ce_source_check",
     "scene_pack_ce_open",

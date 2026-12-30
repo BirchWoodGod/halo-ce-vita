@@ -135,6 +135,15 @@ char const *chat_host_opence_welcome_text(void);
 Guide's Players here): whether they are muted, and muted or not. wchar_t
 is the game's UTF-16. To ask, machine NONE matches the name on any machine,
 and name NULL anyone muted on the machine */
+/* (#2974) names with their Quake color codes as chat shows them: out
+without the codes (its length); for the overlay, UTF-8 and each byte's code
+(all 0 with chat.colors off), and that drawn, each run in its color (its
+width) */
+long chat_plain_name(wchar_t const *name, wchar_t *out, long size);
+int chat_overlay_name(wchar_t const *name, char *out, byte *codes, int size);
+float chat_overlay_name_draw(int font, float size, float x, float y, unsigned int color, char const *text,
+	byte const *codes);
+
 boolean chat_local_muted(short machine, wchar_t const *name);
 void chat_local_mute(short machine, wchar_t const *name, boolean mute);
 

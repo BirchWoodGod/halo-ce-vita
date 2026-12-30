@@ -54,6 +54,9 @@ Called each frame from the main loop (main.c).
 #include "../src/medal_rules.h"
 #include "medal_hud.h"
 #include "titles.h"
+#ifdef HALO_HALO2
+#include "halo2/title_report.h"
+#endif
 #ifdef HALO_MEDAL_ICONS
 #include "../src/ui_overlay.h"
 #endif
@@ -777,7 +780,11 @@ static void stats_service_record(
 		char folder[512], path[1024];
 		long profile, index;
 		short medal;
+		/* (each title its own record: Halo 1's file as ever, a Halo 2 or
+		Halo 3 game's beside it, service_record.h) */
+		char file[64];
 
+		service_record_file_name(titles_report_key(title_current()), file, (int)sizeof(file));
 		if (player->local_player_index == NONE || !tracked || !tracked->used)
 			continue;
 		for (index = 0; index < count; index++)
@@ -792,11 +799,11 @@ static void stats_service_record(
 		if (index >= count || profile == NONE || !player_profile_get_enclosing_directory_path(profile, folder))
 			continue;
 		platform_translate_path(folder, path, sizeof(path));
-		if (strlen(path) + 1 + strlen(SERVICE_RECORD_FILE_NAME) >= sizeof(path))
+		if (strlen(path) + 1 + sizeof(file) >= sizeof(path))
 			continue;
 		if (path[0] && path[strlen(path) - 1] != '/' && path[strlen(path) - 1] != '\\')
 			strcat(path, "/");
-		strcat(path, SERVICE_RECORD_FILE_NAME);
+		strcat(path, file);
 		csmemset(&game, 0, sizeof(game));
 		game.map = network->map.name;
 		if (teams)
@@ -828,7 +835,7 @@ static void stats_service_record(
 			continue;
 		case 2:
 			platform_log("Service record: a profile's record could not be read; kept as %s.bad, a new one started",
-				SERVICE_RECORD_FILE_NAME);
+				file);
 			break;
 		default:
 			break;
@@ -897,6 +904,18 @@ void game_stats_player_extra(
 	if (stats_feed_complete(player))
 		*multikills = player->multikills;
 	stats_player_members(player, text, size, 0);
+#ifdef HALO_HALO2
+	/* (a Halo 2 or Halo 3 game's own carnage report: its medals, as the
+	title counts them, halo2/title_report.h; left out when it does not fit) */
+	{
+		char carnage[BROWSER_REPORT_EXTRA_SIZE];
+		long used = (long)strlen(text);
+		long length = title_report_line(player_index, carnage, (long)sizeof(carnage));
+
+		if (length > 0 && used + 2 + length < size)
+			snprintf(text + used, (size_t)(size - used), "%s%s", used ? ", " : "", carnage);
+	}
+#endif
 }
 
 /* whether a report line goes in full (else only the scoreboard's numbers:

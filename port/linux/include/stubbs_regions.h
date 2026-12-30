@@ -1,7 +1,7 @@
 /*
 STUBBS_REGIONS.H
 Stubbs mode: an object's region permutations past the eight Halo's object
-holds (port/linux/game/stubbs_regions.c).
+holds (port/common/modes/stubbs/game/stubbs_regions.c).
 */
 #ifndef STUBBS_REGIONS_H
 #define STUBBS_REGIONS_H

@@ -451,7 +451,7 @@ static wchar_t *ctf_get_team_score_string(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port/linux/game/forge_netgame.inc's */
+/* port/common/modes/forge/game/forge_netgame.inc's */
 boolean forge_netgame_custom_flags(void);
 boolean shadowrun_mode_active(void);
 void platform_log(char const *format, ...);
@@ -748,6 +748,7 @@ static void ctf_engine_weapon_update(
 	{
 		if (ctf_globals.flag_swap_timer > 0)
 			ctf_globals.flag_swap_timer--;
+		HALO2(if (HALO2_MODE()) { extern void h3_gametypes_ctf_swap_timer(long *timer, boolean carried); h3_gametypes_ctf_swap_timer(&ctf_globals.flag_swap_timer, TEST_FLAG(weapon->item.flags, _item_attached_to_unit_bit) != 0); /* port: Halo 3's One Flag: a capture ends the round, and the sides change with the round (h3_gametypes.c) */ })
 
 		if (ctf_globals.flag_swap_timer == 0 &&
 			!TEST_FLAG(weapon->item.flags, _item_attached_to_unit_bit))
@@ -1658,7 +1659,7 @@ typedef char verify_ctf_network_state_size[
 
 #ifdef HALO_SERVER
 /* port: Capture the Flag's scores and flag swap timer, as Custom Edition's
-clients are told them (port/linux/host/server_ce.c) */
+clients are told them (port/common/server/host/server_ce.c) */
 void game_engine_ctf_get_state(
 	long scores[2],
 	long *flag_swap_timer)

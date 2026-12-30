@@ -3,7 +3,7 @@ CE_CLIENT_TEST.C
 
 Tests our client's side of Custom Edition 1.0.10's connection
 (port/linux/src/ce_client.c) against our dedicated server's side of the
-same wire (port/linux/host/ce_transport.c), in one process on a made-up
+same wire (port/common/server/host/ce_transport.c), in one process on a made-up
 clock, with packets lost on the way: the handshake, the server's first
 message, a join taken, payloads both ways in order, a refusal, "hold up",
 and the ways a connection ends. Also the known values from our captures

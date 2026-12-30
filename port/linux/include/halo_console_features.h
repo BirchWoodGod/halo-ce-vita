@@ -654,7 +654,7 @@ HALO_CONSOLE_POINT_LEAF_CELLS
 	point past them walks the BSP each time, as it would with no cache
 HALO_CONSOLE_NO_CE_GEARBOX_MAPS
 	no list of the Custom Edition maps made against Halo PC's look
-	(port/linux/game/ce_gearbox_maps.c, about 10 KB of tables): the
+	(port/common/content/game/ce_gearbox_maps.c, about 10 KB of tables): the
 	original Xbox, where every Custom Edition map gets the default look.
 	The file stays in the build and compiles to nothing, so the build's
 	source list needs no change
@@ -714,9 +714,13 @@ HALO_PORT_WIDE_INTERFACE
 HALO_CONSOLE_HOST_PLAYERS
 	the most players a game this console hosts takes, whatever its network
 	tables hold (HALO_CONSOLE_PLAYERS) and whatever Delta says: the original
-	Xbox hosts 16, on LAN or online, and joins games of up to 32 in its
-	builds of 32 (network_server_manager.c's hosted maximum; docs/delta/peer.md,
-	"Platform policy"). Without it a host takes as many as its tables hold
+	Xbox hosts 16 (8 online: HALO_CONSOLE_ONLINE_HOST_PLAYERS) and joins
+	games of up to 32 in its builds of 32 (network_server_manager.c's
+	hosted maximum; docs/delta/peer.md, "Platform policy"). Its host's
+	tables are sized for it too: the hit checks' (network_damage.c), the
+	player slots it gives (network_game_manager.c), and its server's and
+	own client's queues (network_connection.c). Without it a host takes as
+	many as its tables hold
 HALO_CONSOLE_HOST_ALONE_TICKS
 	the most ticks a frame runs on a host with no other machine in its game
 	(its own players and bots: game_time_update, source/game/game_time.c;
@@ -750,6 +754,20 @@ HALO_CONSOLE_NETWORK_COOP
 	(network_client_message_handler.c). The port builds the co-op layer
 	(port/linux/game/network_coop.c and the coop_*.c beside it). The
 	original Xbox turns it on from its compile line (warthog-xbox's build)
+HALO_CONSOLE_HOST_STATUS
+	a line from the console port in its host's lobby while the host waits
+	for its first player (the Xbox's networked pregame screen's status
+	line, which the wait leaves empty: ui_widget_game_data_input_functions.c),
+	saying who can join: the port's console_host_status_text, NULL for
+	none. The original Xbox turns it on from its compile line, for the
+	games it hosts (warthog-xbox's build)
+HALO_CONSOLE_ONLINE_HOST_PLAYERS
+	the most players a game this console hosts for the internet takes
+	(network_server_manager.c), below its hosting limit
+	(HALO_CONSOLE_HOST_PLAYERS, which a game for System Link alone keeps).
+	The port says whether its games are hosted for the internet
+	(console_host_online). The original Xbox's is 8, the host and 7, from
+	its compile line (warthog-xbox's build)
 HALO_CONSOLE_COOP_PLAYERS
 	the most players of a network co-op game this console plays: a game it
 	hosts takes no more (network_server_manager.c), and it does not join

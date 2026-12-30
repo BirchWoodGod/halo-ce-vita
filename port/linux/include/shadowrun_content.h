@@ -2,7 +2,7 @@
 SHADOWRUN_CONTENT.H
 
 The Shadowrun prototype's 2005 build's content on its 2004 build's maps
-(port/linux/game/shadowrun_content.c).
+(port/common/modes/shadowrun/game/shadowrun_content.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

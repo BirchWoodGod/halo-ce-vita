@@ -57,7 +57,8 @@ enum
 	/* the most chunks and permutations a sound may have for this port */
 	H2_SOUND_MAXIMUM_PERMUTATIONS = 256,
 	H2_SOUND_MAXIMUM_CHUNKS = 256,
-	H2_SOUND_LANGUAGES = 9
+	H2_SOUND_LANGUAGES = 9,
+	H2_SOUND_PROMOTION_STAGES = 8
 };
 
 /* ---------- structures */
@@ -75,6 +76,8 @@ struct h2_snd
 	short range_count;
 	/* (block 2's; NONE when the tag has none) */
 	short scale_index;
+	/* (its promotion's: h2_gestalt_promotion; NONE when it has none) */
+	short promotion_index;
 	long maximum_play_ms;
 	/* the rate it was made at, Hz: its codec's, or MCC's platform codec's
 	sample rate (48 kHz for its Opus); 0 not known */
@@ -121,6 +124,26 @@ struct h2_snd_range
 	short natural_pitch_cents;
 	short bend_lower_cents, bend_upper_cents;
 	short pitch_lower_cents, pitch_upper_cents;
+};
+
+/* a promotion (the Xbox's block 9): how often a sound may start, in stages
+(at most H2_SOUND_PROMOTION_STAGES). Each start adds a stage's increment
+to its counter, which loses one a millisecond; a stage with a count whose
+counter reaches its threshold is passed for the next. The stage reached
+plays from its pitch range (NONE: the first) and holds for its duration */
+struct h2_snd_promotion_stage
+{
+	short pitch_range;
+	short count;
+	float duration;
+	long threshold;
+	long increment;
+};
+
+struct h2_snd_promotion
+{
+	long stage_count;
+	struct h2_snd_promotion_stage stages[H2_SOUND_PROMOTION_STAGES];
 };
 
 /* a permutation, for the language asked */
@@ -176,6 +199,10 @@ boolean h2_gestalt_scale(
 	struct h2_gestalt const *gestalt,
 	long index,
 	struct h2_snd_scale *scale);
+boolean h2_gestalt_promotion(
+	struct h2_gestalt const *gestalt,
+	long index,
+	struct h2_snd_promotion *promotion);
 boolean h2_gestalt_range(
 	struct h2_gestalt const *gestalt,
 	long index,

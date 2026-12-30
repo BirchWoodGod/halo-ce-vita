@@ -9,7 +9,52 @@ heading for its version, newest first, and a release with nothing to list
 gets "No server changes listed." Each version with release notes in
 `docs/release-notes` has a heading.
 
-## Unreleased
+## 0.9.3a
+
+- Games with bots in them are sent to Delta Stats again, with the bots
+  marked. A game of bots alone is still not sent, and the log says so.
+- Halo 2 and Halo 3 servers can host games on MCC Workshop maps. A server
+  has no Steam sign-in, so each item is copied into its data folder by
+  hand (the MCC Workshop page has the steps). A player who doesn't have
+  the map gets it from Steam when joining.
+- Halo 2 servers move crates and other loose props with the same physics
+  as players' games (Jolt), so a crate rests where players see it. On
+  Elongation, crates no longer catch on a belt's end over the shaft.
+- Custom game types are easier to find. The control panel has a Game
+  types tab: make one from a built-in, change every setting with real
+  controls, delete it, or import a file saved by the game. Play and the
+  playlist editor offer yours beside the built-ins.
+- The server writes an example, `admin/gametypes/example_snipers.toml`,
+  at its first start, and `playlists/custom_game_types.txt` plays it. The
+  download has the `docs` folder its README links to, and
+  [playlists.md](docs/playlists.md#custom-game-types) has the steps for a
+  server you reach by SSH.
+- The Linux download has `start-server.sh`, like Windows'
+  `start-server.bat`: the playlist and the name at its top, and the folder
+  it is in is the data folder.
+- The start-up lines say where playlists and game types live, and `help`
+  lists them in groups of their own (`help gametypes`, `help playlists`).
+- An easier first setup. The setup link no longer runs out after a day,
+  and the SSH tunnel's command is printed under it. Passwords are 8
+  characters or more. A login lasts 12 hours idle, 7 days at most. A panel
+  on a LAN or Tailscale address is plain HTTP without
+  `HALO_DEDICATED_CONTROL_TLS=off`; a public address, or every address
+  (`0.0.0.0`), is still HTTPS only, and the panel still listens on this
+  machine only unless told otherwise. The Docker compose file has the
+  panel on, at the host's `127.0.0.1:8080`.
+- No browser on the server? `chupathingyce-server cmd sv_setup_start`
+  ends the first-run wait. A console-only command asked through `cmd`
+  says so, in place of "your role does not allow this".
+- The second factor is one box in My account, with a QR code, and can be
+  turned off there. Turning it on gives eight recovery codes, each good
+  once. Its reminder no longer shows on a panel reached on this machine.
+- The server no longer makes `control_totp.key` beside the accounts file.
+  A key file set elsewhere (`HALO_DEDICATED_CONTROL_TOTP_KEY_FILE`) still
+  seals the second factors, and a server that has a `control_totp.key`
+  keeps using it. Going back to an older server with a second factor on:
+  delete the `v1 recovery` lines from `control_accounts.txt` first.
+
+## 0.9.3
 
 - Bots on a dedicated server, for playtesting: `HALO_MPBOTS_DEDICATED=true`
   with `HALO_MPBOTS_COUNT=<n>` puts that many bots in the lobby, with a
@@ -35,9 +80,6 @@ gets "No server changes listed." Each version with release notes in
   3 servers no longer say "no such setting display.hud_scale".
 - The quick start has a part on Halo 2 and Halo 3 servers: the build, the
   files, the settings, the playlists, and how much memory they take.
-
-## 0.9.3
-
 - `delta_only`: a server can take Delta players alone. A game without
   Delta is told "Delta players only here. Get Chupathingy:
   chupathingy.org" and dropped a few seconds later. Off unless set.

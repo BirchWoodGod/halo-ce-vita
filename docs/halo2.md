@@ -20,12 +20,14 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    MCC's maps need `shared.map`, `textures.dat` and the sound banks beside
    them. With MCC on Steam, the setup screen's **Maps** page can also get
    Halo 2's files from your MCC.
-2. In the setup screen, **Play** lists **Halo 2 (MCC)** and **Halo 2
-   (Xbox)**, each once its files are found. `--mode halo2_mcc` or
-   `--mode halo2_xbox` start one, as they start the packs; a bare
-   `--mode halo2` or `launcher.mode = "halo2"` plays the set in the data
-   folder, MCC's first. A listed game on your other set joins by switching
-   to that pick.
+2. In the setup screen, **Play** has one **Halo 2** row once its files
+   are found. With both sets here, it plays your Xbox files; **HALO 2
+   MENUS** in Settings (`halo2.menus`) switches it to MCC's. With one set
+   here, that one plays. `--mode halo2` or `launcher.mode = "halo2"` plays
+   the row; `--mode halo2_mcc` or `--mode halo2_xbox` plays that set for
+   the run. An older `launcher.mode` naming one of those moves into
+   `halo2.menus`. A listed game on your other set joins with your own
+   files: on the twelve Xbox maps, Xbox and MCC players play together.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
    and map select and its pregame lobby, and its pause menu in a game - all
@@ -38,12 +40,13 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    your own `bloodgulch.map` once a run, in memory too: the Xbox map in
    `maps` if you have it, else Halo Custom Edition's in `maps_ce`, else
    MCC's own Halo 1 map. From MCC's map, the sounds kept in its CELT banks
-   (dialogue and music) are silent.
+   (dialogue and music) are decoded with CELT 0.11.0 as they load
+   (port/third_party/celt); MCC's 4- and 6-channel music streams stay
+   silent.
 
 ## What works
 
-- The 64-bit macOS, Linux and Windows builds, the 32-bit Linux build
-  made with `configure.py --halo2`, and early on the 64-bit Android app
+- The 64-bit Windows, Mac and Linux builds, and early on the Android app
   ([On Android](#on-android)).
 - Online: Halo 2 games show in Halo 2's own game list, a
   Halo 2 game hosts other machines, and a 64-bit dedicated server built
@@ -78,8 +81,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
   crane, the hanging lights, the awnings) swing. Midship's platform floats
   in its phantom volume: struck, it dips and tilts, and comes back to where
   the level has it. The machine that runs the game moves them and tells its
-  clients where they are. A build without Jolt moves them with a small
-  particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
+  clients where they are; dedicated servers run Jolt too, as players' games
+  do. A build without Jolt moves them with a small particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
   the level placed it.
 - Split screen, with each player's own profile.
 - Multiplayer plays the Xbox's last title update's numbers (weapon spread,
@@ -90,9 +93,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
 
 Expect rough edges in physics, effects and animation. What each game does and
 the bugs we know about: [What plays where](features.md) and
-[Known issues](known-issues.md). The campaign is not
-the mode's aim yet: its levels load, and the work so far has gone to
-multiplayer.
+[Known issues](known-issues.md). The campaign plays, in
+co-op too, with gaps in its scripts and enemies.
 
 ## Halo 3 (Beta)
 
@@ -103,14 +105,15 @@ Halo 3 is a mode the same way, from the same units:
    Xbox 360 game's maps go in `maps_halo3_xbox360`. Halo 3 needs Halo's Xbox
    `bloodgulch.map` too, and no `ui.map`
    ([Maps](maps.md#halo-2-and-halo-3-files)).
-2. **Play** lists **Halo 3 (MCC)** and **Halo 3 (Xbox 360)**, each once its
-   files are found (`--mode halo3_mcc`, `--mode halo3_xbox360`; a bare
-   `halo3` plays the set in the data folder first). The Xbox 360 pick
-   never reads MCC's install.
+2. **Play** has one **Halo 3** row once its files are found. With both
+   sets here, it plays your Xbox 360 files; **HALO 3 MENUS** in Settings
+   (`halo3.menus`) switches it to MCC's (`--mode halo3_mcc` or
+   `--mode halo3_xbox360` for one run). The Xbox 360 files never read
+   MCC's install.
 3. Halo 3's own front end is drawn from a `mainmenu.map`: its main menu,
-   the campaign, custom games and Forge lobbies and its settings.
-   Matchmaking and Theater are left off. Custom games host and join
-   online the way Halo 2's do, from Halo 3's own game list.
+   the campaign, custom games, matchmaking and Forge lobbies and its
+   settings. Theater isn't there yet. Custom games host and join online
+   the way Halo 2's do, from Halo 3's own game list.
    `HALO_H3_START_MISSION=010_jungle` opens a mission directly.
 4. Each mission is made in memory from your MCC map as it loads, in parts
    (one for each structure BSP, made on a worker thread as you near it):
@@ -181,6 +184,53 @@ the mode at the start. The OpenGL ES renderer has none of Halo 2's and Halo
   Jolt), `HALO_H2_PHYSICS_LOG=1..3`, and the tests' `@props list`, `@props
   boom NAME [n]`, `@props shoot NAME [n]`, `@props push NAME n vx vy vz`,
   `@props hash`, `@props stats` in `HALO_TEST_COMMANDS`. The vehicles'
-  rigid hulls on Jolt (`h2_jolt_hull.c`: the Warthogs and the Scorpion) are
-  off unless `HALO_H2_JOLT_HULLS=1`.
+  rigid hulls on Rukus (`h2_jolt_hull.c`: the Warthogs, the Scorpion, the
+  Ghost, the Spectre and the Wraith) are off unless
+  `halo2.physics_engine = "rukus"` (`HALO_H2_PHYSICS_ENGINE`, or the older
+  `HALO_H2_JOLT_HULLS=1`); a joiner plays as its host does.
 - The test range (`h2_range.c`, `tools/h2range`): test builds only.
+
+### Joining a game in progress, and how many players
+
+What the Xbox game does, read from the Halo 2 decompilation (file:line at
+its commit 4efae55fd), and what this mode does.
+
+- **Game types carry neither.** A game type (`s_game_variant`,
+  `include/game_variant_validation.h:173`) has no player count and no
+  join-in-progress rule. Its per-player limits are the living players per
+  side and the team count (`src/game_variant_fields.cpp:242` and `:724`).
+- **The player count is the session's.** A session holds 16 players at most
+  (`include/network_player_limits.h:5`), and starts at 16
+  (`src/network_session_host_and_peers.cpp:3296`,
+  `src/network_session_membership.cpp:139`). Only the host changes it
+  (`src/network_session_parameters_set.cpp:12`): matchmaking sets the
+  playlist's player limit (`src/session_states.cpp:1572`), and the campaign
+  sets 2 (`src/network_session_client.cpp:685`,
+  `include/network_player_limits.h:9`). Custom games stay at 16. The host
+  refuses a join when the session is full
+  (`src/network_session_host_and_peers.cpp:1078`, `:3161`).
+- **Joining while a custom game is played is allowed.** The host refuses a
+  join only when the session is private, full, or changing hosts
+  (`src/network_session_host_and_peers.cpp:3144`). The game being played
+  isn't one of those reasons. A friend's game shows as joinable while the
+  party is public and has room, except from the start of matchmaking to the
+  end of the match, and while a campaign difficulty is picked
+  (`src/session_local_users.cpp:772`, `src/player_slot_state.cpp:1477`).
+- **A machine that joins mid-game plays from the next game.** The game's
+  roster is cleared when a game starts and built once, from the players
+  there then (`src/session_states.cpp:974`, `:261`,
+  `src/network_session_client.cpp:640`). The simulation takes in every
+  machine in the session (`src/simulation_session_tracking.cpp:89`) and
+  catches a late machine up on the game's objects
+  (`src/simulation_world_and_updates.cpp:1835`), but its players aren't in
+  that roster until the next game builds one. This comes from reading the
+  code, not from playing it on an Xbox.
+
+This mode, on Halo 2 levels:
+
+- The most players is the host's setting (`network_game_server_port_set_settings`
+  in `network_server_manager.c`), never the game type's, as on the Xbox. A
+  PC host can go past 16.
+- A player who joins a game in progress spawns at once, as in Halo 1,
+  unless the host turns on `network.late_join_hold` (`late_join.c`). With
+  it on, they watch until the next game, which is what the Xbox game does.

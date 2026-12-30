@@ -25,6 +25,10 @@ unsigned char const *server_gametype_resolved_modes(void);
 boolean server_gametype_resolve(char const *name, struct game_variant *variant, struct game_variant_options *options,
 	char *problem, long problem_size);
 
+/* a server's first start in its data folder: admin/gametypes made, with the
+example custom game type (server_config.c's) in it */
+void server_admin_first_start(void);
+
 /* the settings file (admin/settings.toml): TRUE and its settings (none
 set if there is no file), else FALSE (it is there but cannot be read, or is
 not a settings file: why logged) */

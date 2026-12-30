@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_TRANSFORMS.H
 
-OpenSauce's actor variant transforms (port/linux/game/opensauce_transforms.c):
+OpenSauce's actor variant transforms (port/common/modes/opensauce/game/opensauce_transforms.c):
 on a map with an OpenSauce header and an actor_variant_transform_collection
 tag, an actor changes into another one mid-fight, as the map's tags say
 (a Marine taken over by the Flood, an Elite drawing a sword when it is

@@ -1,4 +1,4 @@
-"""A mod's high-res picture of a HUD bitmap (port/linux/game/mod_hud_pictures.c,
+"""A mod's high-res picture of a HUD bitmap (port/common/content/game/mod_hud_pictures.c,
 port/linux/src/hud_hires.c; docs/mods.md, HUD pictures): name.hires.png
 beside the bitmap's tag, drawn in place of its first bitmap with the
 high-res HUD on, when it is a whole multiple of the bitmap's size."""
@@ -6,9 +6,9 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PICTURES = (ROOT / "port" / "linux" / "game" / "mod_hud_pictures.c").read_text(encoding="utf-8")
+PICTURES = (ROOT / "port" / "common" / "content" / "game" / "mod_hud_pictures.c").read_text(encoding="utf-8")
 HIRES = (ROOT / "port" / "linux" / "src" / "hud_hires.c").read_text(encoding="utf-8")
-MODS = (ROOT / "port" / "linux" / "game" / "mods.c").read_text(encoding="utf-8")
+MODS = (ROOT / "port" / "common" / "content" / "game" / "mods.c").read_text(encoding="utf-8")
 DOCS = (ROOT / "docs" / "mods.md").read_text(encoding="utf-8")
 
 

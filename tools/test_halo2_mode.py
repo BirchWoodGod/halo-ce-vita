@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MODE = ROOT / "port" / "linux" / "game" / "halo2_mode.c"
 LEVEL_HEADER = ROOT / "port" / "linux" / "game" / "halo2" / "h2_level.h"
-LAUNCHER = ROOT / "port" / "linux" / "src" / "launcher.c"
+LAUNCHER = ROOT / "port" / "common" / "ui" / "host" / "launcher.c"
 SERVER = ROOT / "source" / "networking" / "network_server_manager.c"
 CLIENT = ROOT / "source" / "networking" / "network_client_manager.c"
 LINUX64 = ROOT / "tools" / "linux64_build.py"
@@ -46,7 +46,11 @@ def guarded_lines(text):
 def test_every_engine_call_into_the_mode_is_behind_the_define():
     calls = re.compile(r"\bhalo2_mode_\w+\s*\(")
     checked = 0
-    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")):
+    # (the platform layer's units, in port/linux/src and in port/common's
+    # host folders; the port's game units, in port/linux/game and port/common's
+    # game folders, may ask the mode, which answers in every build)
+    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")) + \
+            [unit for unit in (ROOT / "port" / "common").rglob("*.c") if unit.parent.name == "host"]:
         text = read(path)
         if not calls.search(text):
             continue
@@ -82,8 +86,9 @@ def test_halo3_is_a_mode_beside_halo2():
     for name in ('"Halo 3 (MCC)"', '"Halo 3 (Xbox 360)"'):
         entry = [number for number, line in enumerate(lines) if name in line]
         assert entry and all(guarded[number] for number in entry), name
-    # (each pick's files found by its set alone)
-    assert "halo2_files_set_folder(launcher_titles[index].delta_title" in text
+    # (each pick's files found by its set alone; PLAY shows one row for the
+    # game, the pick of the set it plays: tools/test_launcher_game_rows.py)
+    assert "halo2_files_set_folder(title->delta_title, title->set, NULL, 1024)" in text
     mode = read(MODE)
     # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
     for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
@@ -100,7 +105,7 @@ def test_the_play_list_has_it_by_its_files():
     for name in ('"Halo 2 (MCC)"', '"Halo 2 (Xbox)"'):
         entry = [number for number, line in enumerate(lines) if name in line]
         assert entry and all(guarded[number] for number in entry), name
-    assert "halo2_files_set_folder(launcher_titles[index].delta_title" in text
+    assert "halo2_files_set_folder(title->delta_title, title->set, NULL, 1024)" in text
 
 
 def test_offline_only():
@@ -136,8 +141,8 @@ def test_a_level_has_no_file_in_its_cache_slot():
     guarded = guarded_lines(text)
     lines = text.splitlines()
     # (its header the mode's, nothing copied, its reads the mode's)
-    # (through ark_direct.h, the calls it shares with Project Ark's mode:
-    # ARK_DIRECT_LEVELS is defined only with HALO_HALO2 or HALO_ARK)
+    # (through ark_direct.h: ARK_DIRECT_LEVELS is defined only with
+    # HALO_HALO2)
     direct = [stack for stack in guarded_lines(text.replace("ARK_DIRECT_LEVELS", "HALO_HALO2"))]
     for needle in ("ark_direct_header(cache_map_name", "ark_direct_read(", "direct_slot_release("):
         found = [number for number, line in enumerate(lines) if needle in line]
@@ -146,12 +151,30 @@ def test_a_level_has_no_file_in_its_cache_slot():
 
 
 def test_the_map_list_has_its_maps():
-    text = read(ROOT / "port" / "linux" / "game" / "ui_map_list.c")
+    text = read(ROOT / "port" / "common" / "ui" / "game" / "ui_map_list.c")
     guarded = guarded_lines(text)
     lines = text.splitlines()
     found = [number for number, line in enumerate(lines) if "halo2_mode_list_maps(" in line]
     assert found and all(guarded[number] for number in found)
     assert '"%s@" HALO2_MODE_PACK_ID' in text
+
+
+def test_split_screen_hosts_take_no_other_machine():
+    # (Halo 2's menu's Split Screen: both ways the host is made, with the
+    # lobby screen and without it, close it to other machines)
+    text = read(ROOT / "port" / "linux" / "game" / "network_test.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    without_lobby = [number for number, line in enumerate(lines)
+        if "network_game_accept_remote_connections(!network_test.request_local);" in line]
+    assert len(without_lobby) == 1 and guarded[without_lobby[0]]
+    fast = [number for number, line in enumerate(lines) if "player_ui_fast_setup_network_server();" in line]
+    assert len(fast) == 1
+    after = lines[fast[0] + 1:fast[0] + 8]
+    assert any("if (network_test.request_local)" in line for line in after)
+    closed = [fast[0] + 1 + number for number, line in enumerate(after)
+        if "network_game_accept_remote_connections(FALSE);" in line]
+    assert closed and guarded[closed[0]]
 
 
 def test_the_hooks_are_nothing_without_the_mode():
@@ -244,6 +267,40 @@ def test_the_main_menu_between_games_has_no_held_loading_screen():
     assert 'game_precache_new_map(HALO2_SHELL_MAP("levels\\\\ui\\\\ui"), TRUE);' in load[:load.index("\n}\n")]
 
 
+def test_a_halo3_load_starts_its_make_at_once():
+    # (#4355: a joined Halo 3 game's loading screen went up as the lobby's
+    # precache read the level's header, 10 s before the host's countdown
+    # ended, then Halo 1's multiplayer wait held it 4 s more before the make
+    # began; and the bar showed 83% over the first frame on bgfx)
+    game = read(ROOT / "source" / "game" / "game.c")
+    hold = game[game.index("static unsigned long game_loading_screen_hold_milliseconds(\n\tchar const *map_name)\n{"):]
+    hold = hold[:hold.index("\n}\n")]
+    # (no Halo 1 wait for a Halo 3 level, asked of the mode alone)
+    h3 = hold.index("HALO2(if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) return 0;)")
+    assert h3 < hold.index('config_real("display.loading_screen_multiplayer_seconds")')
+    # (a blocking precache, the load, is marked around; the lobby's is not)
+    marked = game[game.index("static boolean game_precache_map_marked("):]
+    marked = marked[:marked.index("\n}\n")]
+    assert "if (blocking) halo2_mode_level_load(map_name, TRUE);" in marked
+    assert "if (blocking) halo2_mode_level_load(map_name, FALSE);" in marked
+    assert "return game_precache_map_marked(map_name, blocking, FALSE);" in game
+    assert "return game_precache_map_marked(map_name, TRUE, TRUE);" in game
+    mode = read(MODE)
+    header = mode[mode.index("boolean halo2_mode_direct_header(\n"):]
+    header = header[:header.index("\n}\n")]
+    # (the header read alone puts no screen up: only within a load)
+    assert "if (halo2_mode_level_loading)\n\t\t\tgame_loading_screen_h3_begin(name);" in header
+    load = mode[mode.index("void halo2_mode_level_load(\n"):]
+    load = load[:load.index("\n}\n")]
+    assert "h3_level_direct_header(name, probe)" in load and "game_loading_screen_h3_begin(name);" in load
+    # (the bar's frame before the first frame shown twice: bgfx shows a frame
+    # as the next begins)
+    loading = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_loading.c")
+    shown = loading[loading.index("void h3_loading_first_frame_shown(void)\n{"):]
+    shown = shown[:shown.index("\n}\n")]
+    assert "for (k = 0; k < 2; k++)" in shown and "game_loading_screen_frame(h3_load_progress());" in shown
+
+
 def test_quit_goes_back_to_the_game_picker():
     # (Halo 2 mode's main menu has no hub behind it: its QUIT starts the game
     # again on the setup screen's PLAY, the game picker, as the Guide's SWITCH
@@ -267,9 +324,8 @@ def test_a_pick_made_in_the_setup_screen_gets_its_maps_folder():
     platform = read(ROOT / "port" / "linux" / "src" / "sdl_platform.c")
     video = platform[platform.index("BOOL platform_video_initialize(unsigned long width, unsigned long height)\n{"):]
     video = video[:video.index("\n}\n")]
-    returns = video.count("platform_ark_game_logged();")
-    assert returns == 3
-    assert video.count("title_maps_folder_ready();") == returns
+    # (once before each of its three returns of TRUE)
+    assert video.count("title_maps_folder_ready();") == 3
     for at in [m.start() for m in re.finditer(r"launcher_at_start\(\);", video)]:
         assert video.index("title_maps_folder_ready();", at) < video.index("return TRUE;", at)
     ready = platform[platform.index("static void title_maps_folder_ready(void)\n{"):]

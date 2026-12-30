@@ -37,6 +37,15 @@ void h3_equipment_clear(void);
 one more, its made effect's name, where it is and which way it goes (HALO_H3_LEVEL_FX=0: none are played) */
 void h3_level_effects_clear(void);
 void h3_level_effect_add(char const *effect, float const point[3], float const forward[3]);
+/* (one of an effect scenery a script makes: its object name's index and its editor folder, NONE none - not played until
+h3_level_effects_scripted says it is made) */
+void h3_level_effect_add_scripted(char const *effect, float const point[3], float const forward[3], long object_name, long folder);
+/* a script's object_create (made) or object_destroy of a named object or of an editor folder (NONE: not by that): the
+level's effect scenery of that name or folder plays from now, or no longer */
+void h3_level_effects_scripted(long object_name, long folder, boolean made);
+/* the forward of the level's own effect nearest a point, within distance (one playing: not one that waits for a script);
+FALSE none (h2_particle_draw.c: a free particle's self acceleration given in its effect's coordinates) */
+boolean h3_level_effect_forward_near(float const point[3], float distance, float forward[3]);
 
 /* (the level's make) an equipment pickup the map places, its eqip tag in the
 cache: its values and its deployed object's read; the kind it is here (NONE:

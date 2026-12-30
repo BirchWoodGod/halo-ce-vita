@@ -1179,6 +1179,7 @@ void render_camera_build_frustum(
 
 		return;
 	}
+	HALO2(if (h2_scripts_level_fast()) { /* port: a Halo 2 level's camera that looks along its own up - the two within a thousandth of a radian - is built with another up, the world's axis furthest from where it looks. The view's side axis is the cross product of the two, and that close it is rounding more than direction: the three axes come out not square to each other, and the frustum's planes and far corners, turned by them, stop agreeing ("frustum-integrity" errors, up to 8 world units a frame on 08a). The camera's roll has no meaning there. HALO_H2_CAMERA_UP_OLD=1: as before, a test */ static signed char h2_old = -1; real_vector3d h2_side; cross_product3d(&camera->forward, &camera->up, &h2_side); if (h2_old < 0) h2_old = getenv("HALO_H2_CAMERA_UP_OLD") != NULL; if (!h2_old && magnitude_squared3d(&h2_side) < 1.0e-6f) { struct render_camera h2_camera = *camera; real h2_i = (real)fabs(camera->forward.i), h2_j = (real)fabs(camera->forward.j), h2_k = (real)fabs(camera->forward.k); h2_camera.up.i = h2_i <= h2_j && h2_i <= h2_k ? 1.0f : 0.0f; h2_camera.up.j = h2_camera.up.i == 0.0f && h2_j <= h2_k ? 1.0f : 0.0f; h2_camera.up.k = h2_camera.up.i == 0.0f && h2_camera.up.j == 0.0f ? 1.0f : 0.0f; render_camera_build_frustum_checked(&h2_camera, frustum_bounds, frustum, build_projection); return; } })
 	render_camera_build_frustum_checked(camera, frustum_bounds, frustum, build_projection);
 }
 

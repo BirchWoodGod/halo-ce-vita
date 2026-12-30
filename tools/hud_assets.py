@@ -239,7 +239,7 @@ def mcc_level0_size(width: int, height: int, format: int) -> int:
 
 
 class MccResources:
-    """An MCC bitmaps.map: its items by name (port/linux/game/mcc_resources.c)."""
+    """An MCC bitmaps.map: its items by name (port/common/mcc/game/mcc_resources.c)."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -277,7 +277,7 @@ class MccResources:
 class MccMap:
     """The tags of an MCC (version 13) cache file, and its bitmaps' pixels,
     from the map or from the bitmaps.map files given (the package's first,
-    then MCC's shared ones), as port/linux/game/mcc_cache_format.c and
+    then MCC's shared ones), as port/common/mcc/game/mcc_cache_format.c and
     mcc_bitmaps.c read them."""
 
     def __init__(self, path: Path, resources: list):

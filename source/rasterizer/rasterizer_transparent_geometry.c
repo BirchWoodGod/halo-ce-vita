@@ -191,6 +191,7 @@ boolean rasterizer_transparent_geometry_initialize(
 
 	transparent_geometry_group_maximum = HALO_CONSOLE_MEMORY_EXTRAS(RASTERIZER_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS,
 		RASTERIZER_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS);
+	HALO2(/* port: made for the Halo 2 and Halo 3 modes' groups; each frame's maximum the mode's (rasterizer_transparent_geometry_begin, halo_port_capacity.h) */ transparent_geometry_group_maximum = RASTERIZER_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS;)
 	transparent_geometry_groups = debug_malloc(
 		transparent_geometry_group_maximum * sizeof(struct transparent_geometry_group),
 #ifdef HALO_64BIT
@@ -232,6 +233,7 @@ boolean rasterizer_transparent_geometry_initialize(
 void rasterizer_transparent_geometry_begin(
 	void)
 {
+	HALO2(/* port: a Halo 2 or Halo 3 level's frame has the made groups, any other game the desktop's (halo_port_capacity.h) */ if (transparent_geometry_groups) transparent_geometry_group_maximum = HALO2_MODE() && !__extension__ ({ boolean halo2_frame_limits_old(void); halo2_frame_limits_old(); }) ? RASTERIZER_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS_EXTRAS : RASTERIZER_MAXIMUM_TRANSPARENT_GEOMETRY_GROUPS;)
 	transparent_geometry_group_count = 0;
 	transparent_geometry_next_group_sorted_index = 0;
 	memset(transparent_geometry_group_pending_flags, 0,

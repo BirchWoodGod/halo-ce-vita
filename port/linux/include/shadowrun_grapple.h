@@ -1,7 +1,7 @@
 /*
 SHADOWRUN_GRAPPLE.H
 
-The Shadowrun prototype's 2005 Grapple (port/linux/game/shadowrun_grapple.c).
+The Shadowrun prototype's 2005 Grapple (port/common/modes/shadowrun/game/shadowrun_grapple.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

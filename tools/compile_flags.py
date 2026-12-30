@@ -21,9 +21,8 @@ failed (docs/ci.md).
 
 Each system only checks its own targets, since a target's flags depend on
 the system that configures it (where the SDKs are). Configured with
---portable --pgo=off --lto=off (no -march=native, no profile, no LTO), and
-the 32-bit Linux build once more with --ark (Project Ark's units), as
-"linux-ark". The compiler is kept by its ninja variable ($linux_cc), so its
+--portable --pgo=off --lto=off (no -march=native, no profile, no LTO). The
+compiler is kept by its ninja variable ($linux_cc), so its
 path and version are not compared; neither are the commit and the version
 the build records, nor where the checkout, Homebrew, the NDK or the home
 folder are.
@@ -46,7 +45,6 @@ CONFIGURE_ARGS = ["--portable", "--pgo=off", "--lto=off"]
 # kept from it, under a name of their own; None keeps every rule as it is)
 CONFIGURATIONS: List[Tuple[str, List[str], Optional[Dict[str, str]]]] = [
     ("default", [], None),
-    ("ark", ["--ark"], {"linux_cc": "linux-ark_cc"}),
 ]
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".S", ".s")
 

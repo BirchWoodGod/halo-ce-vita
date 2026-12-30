@@ -196,3 +196,18 @@ def test_the_swapped_bytes_are_as_before():
     # (what a swap writes is unchanged, so a console's kept copy of a map's
     # swapped tags stays good)
     assert "#define TAG_BYTE_SWAP_CODE_VERSION 2" in HEADER
+
+
+def test_the_generator_reads_every_tag_schema():
+    # (the Shadowrun and OpenSauce schemas live beside their modes, not in the
+    # content module's folder: their tags get swap tables too)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tag_swap_generate", ROOT / "tools/tag_swap_generate.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    names = [path.relative_to(ROOT).as_posix() for path in module.schema_files()]
+    assert names == sorted(set(names))
+    assert "port/common/modes/shadowrun/game/tag_schema_shadowrun.c" in names
+    assert "port/common/modes/opensauce/game/tag_schema_opensauce.c" in names
+    assert "port/common/content/game/tag_schema_groups.c" in names
+    assert module.is_schema_unit("port/common/modes/opensauce/game/tag_schema_opensauce.c")

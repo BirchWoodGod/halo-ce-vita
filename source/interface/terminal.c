@@ -620,7 +620,7 @@ static real_argb_color const terminal_color_note = { 1.f, 0.541f, 0.608f, 0.69f 
 double config_real(const char *name);
 unsigned long config_changes(void);
 #if !defined(HALO_CONSOLE)
-/* port/linux/src/xinput_sdl.c's: whether the keyboard or mouse was used
+/* port/common/input/host/xinput_sdl.c's: whether the keyboard or mouse was used
 last (else a controller) */
 int halo_keyboard_prompts(void);
 /* port/linux/src/d3d8_gl.c's: the display's pixels for each of the 480 lines */

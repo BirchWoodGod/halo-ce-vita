@@ -1463,7 +1463,7 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 		static float sign = 2.0f;
 
 		if (sign > 1.5f)
-			sign = getenv("HALO_H3_MENU_FX_CENTER") ? (float)atof(getenv("HALO_H3_MENU_FX_CENTER")) : 1.0f;
+			sign = HALO_ENV_TICK("HALO_H3_MENU_FX_CENTER") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_CENTER")) : 1.0f;
 		centre.x += sign * (axis_x.i * system->center[0] * 2.0f * half_x - axis_y.i * system->center[1] * 2.0f * half_y);
 		centre.y += sign * (axis_x.j * system->center[0] * 2.0f * half_x - axis_y.j * system->center[1] * 2.0f * half_y);
 		centre.z += sign * (axis_x.k * system->center[0] * 2.0f * half_x - axis_y.k * system->center[1] * 2.0f * half_y);
@@ -1672,9 +1672,9 @@ static void fxm_beam_draw(struct fxm_instance const *instance, short e, struct f
 		return;
 	in[7] = length;
 	/* (HALO_H3_MENU_FX_BEAM_GROUND=z: not cut at its target but run on, its tag's length at most, down to that height - the plain's) */
-	if (getenv("HALO_H3_MENU_FX_BEAM_GROUND") && along.k < -0.01f)
+	if (HALO_ENV_TICK("HALO_H3_MENU_FX_BEAM_GROUND") && along.k < -0.01f)
 	{
-		float ground = (float)atof(getenv("HALO_H3_MENU_FX_BEAM_GROUND"));
+		float ground = (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_BEAM_GROUND"));
 
 		shown = from.z > ground ? (from.z - ground) / -along.k : 0.0f;
 	}
@@ -1804,9 +1804,9 @@ static void fxm_instance_update(struct fxm_instance *instance, float now, float 
 					fxm_emit(instance, e, s, now, 0.0f);
 			}
 			if (sound && event->sound && (tag = tag_loaded(SOUND_DEFINITION_TAG, H3_MENU_SOUND_LIGHTNING)) != NONE &&
-				!(getenv("HALO_H3_MENU_LIGHTNING_SOUND") && !atoi(getenv("HALO_H3_MENU_LIGHTNING_SOUND"))))
+				!(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_SOUND") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_SOUND"))))
 			{
-				scripted_sound_new(tag, NONE, getenv("HALO_H3_MENU_LIGHTNING_GAIN") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_GAIN")) : 0.6f);
+				scripted_sound_new(tag, NONE, HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_GAIN") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_GAIN")) : 0.6f);
 			}
 			if (scene_log())
 			{
@@ -1953,18 +1953,18 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 	{
 		fxm.began_ms = now_ms;
 		fxm.seed = now_ms | 1;
-		fxm.gain = getenv("HALO_H3_MENU_FX_GAIN") ? (float)atof(getenv("HALO_H3_MENU_FX_GAIN")) : 1.0f;
-		fxm.beam_gain = getenv("HALO_H3_MENU_FX_BEAM_GAIN") ? (float)atof(getenv("HALO_H3_MENU_FX_BEAM_GAIN")) : 1.0f;
-		fxm.particle_gain = getenv("HALO_H3_MENU_FX_PARTICLE_GAIN") ? (float)atof(getenv("HALO_H3_MENU_FX_PARTICLE_GAIN")) : 1.0f;
-		fxm.hold_age = getenv("HALO_H3_MENU_FX_HOLD_AGE") ? (float)atof(getenv("HALO_H3_MENU_FX_HOLD_AGE")) : 0.5f;
-		fxm.hold = (short)(getenv("HALO_H3_MENU_LIGHTNING_HOLD") ? atoi(getenv("HALO_H3_MENU_LIGHTNING_HOLD")) : 0);
-		fxm.beam_side = getenv("HALO_H3_MENU_FX_BEAM_SIZE") ? (float)atof(getenv("HALO_H3_MENU_FX_BEAM_SIZE")) : 2.0f;
+		fxm.gain = HALO_ENV_TICK("HALO_H3_MENU_FX_GAIN") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_GAIN")) : 1.0f;
+		fxm.beam_gain = HALO_ENV_TICK("HALO_H3_MENU_FX_BEAM_GAIN") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_BEAM_GAIN")) : 1.0f;
+		fxm.particle_gain = HALO_ENV_TICK("HALO_H3_MENU_FX_PARTICLE_GAIN") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_PARTICLE_GAIN")) : 1.0f;
+		fxm.hold_age = HALO_ENV_TICK("HALO_H3_MENU_FX_HOLD_AGE") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_HOLD_AGE")) : 0.5f;
+		fxm.hold = (short)(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_HOLD") ? atoi(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_HOLD")) : 0);
+		fxm.beam_side = HALO_ENV_TICK("HALO_H3_MENU_FX_BEAM_SIZE") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FX_BEAM_SIZE")) : 2.0f;
 		/* (in the frame's depth: the scene's depth is the target's before the frame's pass and after it) */
-		fxm.depth = !(getenv("HALO_H3_MENU_FX_DEPTH") && !atoi(getenv("HALO_H3_MENU_FX_DEPTH")));
+		fxm.depth = !(HALO_ENV_TICK("HALO_H3_MENU_FX_DEPTH") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_FX_DEPTH")));
 		/* (0: the older second drawing over the finished frame; 1: under the haze; 2 or unset: h3_menu_scene.c's kept
 		frame, and the second drawing only where the frame could not be kept) */
-		fxm.before_haze = !(getenv("HALO_H3_MENU_FX_HAZE") && atoi(getenv("HALO_H3_MENU_FX_HAZE")) == 1);
-		fxm.color_light = !(getenv("HALO_H3_MENU_FX_COLOR_LIGHT") && !atoi(getenv("HALO_H3_MENU_FX_COLOR_LIGHT")));
+		fxm.before_haze = !(HALO_ENV_TICK("HALO_H3_MENU_FX_HAZE") && atoi(HALO_ENV_TICK("HALO_H3_MENU_FX_HAZE")) == 1);
+		fxm.color_light = !(HALO_ENV_TICK("HALO_H3_MENU_FX_COLOR_LIGHT") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_FX_COLOR_LIGHT")));
 		for (k = 0; k < FXM_INSTANCES; k++)
 			fxm.instances[k].held = NONE;
 		if (fxm.in_frame)
@@ -2013,8 +2013,8 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 			if (storm)
 				storm_place = storm->object.position;
 			/* (tests: HALO_H3_MENU_FX_STORM="x y z" - the storm taken to stand there) */
-			if (getenv("HALO_H3_MENU_FX_STORM"))
-				sscanf(getenv("HALO_H3_MENU_FX_STORM"), "%f %f %f", &storm_place.x, &storm_place.y, &storm_place.z);
+			if (HALO_ENV_TICK("HALO_H3_MENU_FX_STORM"))
+				sscanf(HALO_ENV_TICK("HALO_H3_MENU_FX_STORM"), "%f %f %f", &storm_place.x, &storm_place.y, &storm_place.z);
 		}
 		for (k = 0; k < fxm.lightning.location_count; k++)
 		{

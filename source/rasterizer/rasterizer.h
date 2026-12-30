@@ -51,9 +51,14 @@ enum
 	systems, contrails, glows and lightning draw from it too, and a Halo PC
 	map's busy frame asked for more than four per particle (coldsnap: 22672
 	vertices for one batch with 30488 in use). Never fewer than the Xbox's */
+#ifdef HALO_PORT_MAXIMUM_DYNAMIC_UNLIT_VERTICES
+	/* (the desktop's own number) */
+	RASTERIZER_MAXIMUM_DYNAMIC_UNLIT_VERTICES = HALO_PORT_MAXIMUM_DYNAMIC_UNLIT_VERTICES,
+#else
 	RASTERIZER_MAXIMUM_DYNAMIC_UNLIT_VERTICES = 8 * HALO_PORT_MAXIMUM_PARTICLES > 12288 ?
 		8 * HALO_PORT_MAXIMUM_PARTICLES :
 		12288,
+#endif
 #else
 	/* (3 x the 4096 of the Xbox's 1024 particles: a busy 16-player match
 	spent 8192 on sprites, the frame's particles drawn in several passes) */

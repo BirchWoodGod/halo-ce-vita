@@ -1,0 +1,42 @@
+name: Docs site
+
+# Builds the player and host guides (docs/site/, MkDocs) whenever they change,
+# with --strict so a broken page link or a page missing from the nav fails the
+# run. The built site is kept as an artifact for a week. Publishing to
+# docs.chupathingy.org is a separate, manual step for now.
+on:
+  pull_request:
+    paths:
+      - "docs/site/**"
+      - ".github/workflows/docs-site.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/site/**"
+      - ".github/workflows/docs-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r docs/site/requirements.txt
+      - run: mkdocs build --strict -f docs/site/mkdocs.yml -d "$RUNNER_TEMP/site"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-site
+          path: ${{ runner.temp }}/site
+          retention-days: 7

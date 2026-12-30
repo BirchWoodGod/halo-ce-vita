@@ -2,12 +2,14 @@
 DISCORD_GAME.C
 
 What the game is doing, for its activity on Discord (port/linux/src/
-discord_activity.h, p2p_discord.c): the menus, the campaign (its level,
-difficulty and whether others play it too) or a multiplayer game (its game
-type, map, network game's name and players, a team game's score), when it
-began, and the player's discord settings. Looked at once a second; the p2p
-thread sends what changed. The same look says whether this copy plays a
-Delta game, for its presence on the site (browser_presence_playing).
+discord_activity.h, p2p_discord.c) and the Guide's status line: the menus,
+the campaign (its level, difficulty and whether others play it too) or a
+multiplayer game (its game type, map, network game's name and players, a
+team game's score), when it began, and the player's discord settings. A
+Halo 3 level is named as its own .mapinfo names it (halo3/h3_level_names.c).
+Looked at once a second; the p2p thread sends what changed. The same look
+says whether this copy plays a Delta game, for its presence on the site
+(browser_presence_playing).
 
 Scores shown are the team games' that count in points: Capture the Flag,
 Slayer and Race (Oddball and King of the Hill count time, or kills, as the
@@ -46,7 +48,18 @@ int browser_dedicated(void);
 #ifndef HALO_CONSOLE_NO_GUIDE
 /* (presence: browser.c; whether the game is a Delta one: delta_peer_game.c) */
 void browser_presence_playing(int playing);
+void browser_presence_activity(int title, int activity, int lobby);
+int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players);
+#include "titles.h"
 int delta_peer_game_on_delta(void);
+#endif
+
+#ifdef HALO_HALO2
+/* (Halo 3 mode: halo2_mode.c; its levels' own names: halo3/h3_level_names.c) */
+boolean halo3_mode_active(void);
+int halo2_mode_menu_scene(void);
+void platform_log(char const *format, ...);
+#include "halo3/h3_level_names.h"
 #endif
 
 enum
@@ -183,6 +196,25 @@ static void look(struct discord_activity_game *game)
 		game->coop = network_game || game_is_cooperative();
 		/* (a network game's name is a multiplayer one's) */
 		game->server_name[0] = 0;
+#ifdef HALO_HALO2
+		/* (Halo 3 mode: its front end's level, mainmenu, is the menus - a matchmaking lobby's too -, and a mission is
+		named as its own .mapinfo names it, "Sierra 117", not by its file, 010_jungle) */
+		if (halo3_mode_active())
+		{
+			char const *name;
+
+			if (halo2_mode_menu_scene() || h3_level_is_main_menu(game->map))
+			{
+				csmemset(game, 0, sizeof(*game));
+				platform_name(game->platform, sizeof(game->platform));
+				game->where = config_boolean("network.online") ? DISCORD_WHERE_ONLINE : DISCORD_WHERE_OFFLINE;
+				game->screen = DISCORD_SCREEN_MENUS;
+				return;
+			}
+			if ((name = h3_level_display_name(game->map)) != NULL)
+				snprintf(game->map_name, sizeof(game->map_name), "%s", name);
+		}
+#endif
 	}
 	else
 	{
@@ -238,11 +270,32 @@ void discord_game_update(void)
 
 		look(&game);
 		discord_game.game = game;
+#ifdef HALO_HALO2
+		/* (Halo 3 mode: the status line the Guide's card and Discord show, logged as it changes) */
+		if (halo3_mode_active())
+		{
+			static char said[DISCORD_ACTIVITY_TEXT_SIZE * 2];
+			char line[DISCORD_ACTIVITY_TEXT_SIZE * 2];
+
+			if (discord_activity_status_line(&game, line, sizeof(line)) >= 0 && strcmp(line, said))
+			{
+				snprintf(said, sizeof(said), "%s", line);
+				platform_log("h3: status line: %s", line);
+			}
+		}
+#endif
 #ifndef HALO_CONSOLE_NO_GUIDE
 		/* (and the site, about once a minute, while this copy plays a Delta
 		game over the network: never an OpenCE host's) */
 		browser_presence_playing(game.screen != DISCORD_SCREEN_MENUS && network_game_get_game() &&
 			delta_peer_game_on_delta());
+		/* (and what the player is doing, Halo 1's: menus, campaign or
+		multiplayer - delta_presence.h; another title's says its own) */
+		if (title_current() == TITLE_HALO1)
+		{
+			browser_presence_activity(TITLE_HALO1, delta_adapter_halo_ce_activity(game.screen == DISCORD_SCREEN_MENUS,
+				game.screen == DISCORD_SCREEN_CAMPAIGN, network_game_get_game() != NULL, 1), 0);
+		}
 #endif
 	}
 	csmemset(&options, 0, sizeof(options));

@@ -380,6 +380,7 @@ symbols in this file:
 #include "main/d3d_intimacy.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
+#include "networking/network_client_manager.h" /* port: network_game_client_match_end_take */
 #include "networking/network_server_manager.h" /* port: a co-op game's level won */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
@@ -1141,7 +1142,7 @@ void main_skip_cinematic(
 
 void main_save_map_nonsafe(
 	void)
-{
+{ HALO2(if (h2_scripts_level_fast() && main_globals.revert_map && !getenv("HALO_H2_SAVE_OVER_REVERT_OLD")) { /* port: a Halo 2 level's save asked for while a revert waits is not taken. A cutscene's end reverts to the save made as it began (cinematic_skip_stop), and where a second cutscene follows at once its cinematic_skip_start saved in the same tick: the revert then went to that save, the script took the second cutscene for skipped and it never played (06a's ride in, after the Hierarchs) */ platform_log("main: a save asked for while a revert waits is not taken (game tick %ld)", game_in_progress() ? game_time_get() : -1L); return; })
 	main_globals.saving_map = TRUE;
 	main_globals.save_map_safely = FALSE;
 	return;
@@ -1613,6 +1614,10 @@ real first_person_aim_offset(
 	{
 		return 0.0f;
 	}
+	/* port: (a Halo 3 level draws its own lowered reticle - its camera turned up over the aim, zoomed too:
+	h3_frame.c, h3_hud.c -, so the setting moved its view a second time, its reticle off the aim, and the view
+	jumped back as a zoom began. Its own place under either choice) */
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) return 0.0f;)
 	perspective = director_get_perspective(local_player_index);
 	if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
 		return 0.0f;
@@ -3031,6 +3036,9 @@ static void main_lost_map_private(
 			;)
 		else if (game_connection() != _game_connection_network_server)
 			HALO2_ELSE((void)(halo2_mode_active() && (platform_log("main: the game lost (game tick %ld): reverted to its saved state", game_time_get()), 0)), (void)0), game_state_revert();
+		/* port: Halo 2's co-op goes back to the last checkpoint when everyone is dead, as its campaign does: the host
+		reverts and the others follow (network_coop_reverted); with no checkpoint yet, everyone respawns as below */
+		HALO2(else if (halo2_mode_active() && main_coop_host()) { if (main_coop_host_revert()) platform_log("main: the game lost (game tick %ld): co-op reverted to its checkpoint", game_time_get()); else players_respawn_at_checkpoint(); })
 		else if (players_are_all_dead() || !main_coop_host_revert())
 			players_respawn_at_checkpoint();
 	}
@@ -3211,6 +3219,7 @@ static void main_won_map_private(
 		struct network_game *game = network_game_get_game();
 
 		main_globals.won_map = FALSE;
+		HALO2({ extern boolean h2_progress_coop_won(char const *); if (game && h2_progress_coop_won(game->map.name)) return; })
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
 		/* port: the level from the network game's map, on its difficulty, in
 		every local player's profile (coop_progress.c). The solo map name
@@ -3269,7 +3278,7 @@ void main_set_map_name(
 #ifdef HALO_MAP_LIST
 	/* port: with a map pack's own menus (game.pack_menus), a level only the
 	pack has is the pack's: its menus name cex_museum, which is
-	cex_museum@cex here (port/linux/game/map_packs.c) */
+	cex_museum@cex here (port/common/content/game/map_packs.c) */
 	void map_pack_menus_map_name(char const *map_name, char *name, long size);
 	char pack_map_name[NUMBEROF(main_globals.soloplayer_map_name)];
 
@@ -4927,7 +4936,7 @@ void main_loop(
 #endif
 #ifdef HALO_CUSTOM_EDITION
 			/* what a Custom Edition or HaloMD map's loading left to tell the
-			player (port/linux/game/ce_resources.c) */
+			player (port/common/content/game/ce_resources.c) */
 			MAIN_STAGE("ce_resources_update");
 			ce_resources_update();
 #endif
@@ -4985,10 +4994,16 @@ void main_loop(
 			}
 			else if (connection==_game_connection_network_client)
 			{
-				if (!network_game_client_start_frame())
+				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
 				{
-					display_error_when_main_menu_loaded(6);
-					error(_error_silent, "the game host went down");
+					/* port: a Delta match's game, closed by its server after the game: no error, its end */
+					if (network_game_client_match_end_take())
+						error(_error_silent, "the match's game is over");
+					else
+					{
+						display_error_when_main_menu_loaded(6);
+						error(_error_silent, "the game host went down");
+					}
 					MAIN_STAGE("network_game_abort");
 					network_game_abort();
 				}
@@ -8160,13 +8175,22 @@ static void main_test_goto(
 	/* ("@goto x y z yaw": the first local player's view turned to yaw
 	degrees, level, too; "@goto x y z yaw local" or "... remote": this
 	machine's players alone moved, or the other machines', the view not
-	turned - a network game's players apart) */
+	turned - a network game's players apart; "@goto x y z yaw pitch": the
+	view turned and tilted, pitch degrees, down below 0 - lighting shots) */
+	float pitch = 0.0f;
+
+	if (fields == 5 && sscanf(who, "%f", &pitch) == 1)
+	{
+		who[0] = 0;
+		fields = 4;
+		pitch = pitch < -85.0f ? -85.0f : pitch > 85.0f ? 85.0f : pitch;
+	}
 	if (fields == 4)
 	{
 		/* (0 to 360: valid_euler_angles2d halts on a negative yaw) */
 		yaw = fmodf(yaw, 360.0f);
 		player_control_get(0)->desired_angles.yaw = DEGREES_TO_RADIANS(yaw < 0.0f ? yaw + 360.0f : yaw);
-		player_control_get(0)->desired_angles.pitch = 0.0f;
+		player_control_get(0)->desired_angles.pitch = DEGREES_TO_RADIANS(pitch);
 	}
 
 	data_iterator_new(&iterator, player_data);

@@ -87,7 +87,7 @@ symbols in this file:
 #include "game/game_allegiance.h"
 #include "scenario/scenario.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
-#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_abilities.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 
 /* ---------- constants */
 

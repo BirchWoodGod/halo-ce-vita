@@ -394,7 +394,7 @@ static void game_from_settings(struct ce_game_settings const *settings, struct c
 	universal->lives = (long)settings->universal[13];
 	csmemcpy(&universal->health, &settings->universal[14], sizeof(universal->health));
 	universal->score_to_win = (long)settings->universal[15];
-	universal->weapon_set = (long)settings->universal[16];
+	universal->weapon_set = ce_weapon_set_from_ce(settings->universal[16]);
 	game_variant_options_default(&game->variant, &game->variant_options);
 	if (flags & 1u << 6)
 		game->variant_options.radar_players = _radar_players_friends;

@@ -2,7 +2,7 @@
 OPENSAUCE_SCRIPTS.H
 
 The script functions and globals OpenSauce's maps call that the game lacks
-(port/linux/game/opensauce_scripts.c): OpenSauce's own and the Halo PC
+(port/common/modes/opensauce/game/opensauce_scripts.c): OpenSauce's own and the Halo PC
 ones its maps lean on. Only on a map with an OpenSauce header
 (opensauce.h): elsewhere there are none, so no other map's scripts or the
 console ever meet them. And after them, on any map, the Halo PC globals the

@@ -71,6 +71,20 @@ a row, up to the longest (sc_internal.h: the tests shorten them) */
 int sc_retry_wait_first = 500, sc_retry_wait_most = 30000;
 int sc_server_rest_first = 5000, sc_server_rest_most = 120000;
 
+/* a refused logon: no other one for this long, doubling with each refused
+in a row, up to the longest (Steam's own rest after many logons lasts
+about half an hour to an hour; trying again sooner only lengthens it) */
+int sc_logon_rest_first = 15 * 60 * 1000, sc_logon_rest_most = 60 * 60 * 1000;
+/* the logged-on connection kept this long once no item is left, so the
+next item asked for uses it instead of a logon of its own */
+int sc_session_linger = 60 * 1000;
+const char *sc_details_host = DETAILS_HOST;
+int sc_details_tls = 1;
+
+/* the refresh token offered for renewal (GenerateAccessTokenForApp) once
+in a run, and again when the access token it gave is this old */
+#define RENEW_EVERY (12LL * 60 * 60 * 1000)
+
 /* an MCC title's depot download: which depot, the files of it wanted, the install folder */
 struct depot_want
 {
@@ -127,7 +141,25 @@ static struct
 	int revoking;
 	/* the stored token is in the system's secret store (0: the private file) */
 	int token_in_store;
+	/* the logon: refused ones in a row, and none tried again before
+	rest_until (meanwhile each item fails with rest_error, no logon made) */
+	int logon_refusals;
+	long long logon_rest_until;
+	int logon_rest_error;
+	/* the stored token has logged on in this run: a refusal of it now is
+	Steam's rest, not a dead token */
+	int token_worked;
+	/* the access token the last renewal gave, and when (0: none in this run) */
+	char access_token[2048];
+	long long renewed_at;
+	/* the worker's logged-on connection closed before its next use (signed out, or in again) */
+	int session_drop;
 } client;
+
+/* the worker's logged-on CM connection, kept from one item to the next
+(the worker thread's only) */
+static struct sc_cm session;
+static int session_open;
 
 /* ---------- small things */
 
@@ -311,56 +343,194 @@ static uint32_t new_login_id(void)
 
 /* ---------- the CM work both the sign-in and a download start with */
 
-/* logged on with the stored sign-in: STEAM_CONTENT_OK, else the player's word */
-static int log_on(struct sc_cm *cm, const volatile int *cancel)
+/* first doubled times times, at most most */
+static int doubled(int first, int times, int most)
 {
-	struct sign_in sign_in;
-	int result, eresult;
+	long long value = first;
+
+	while (times-- > 0 && value < most)
+		value *= 2;
+	return value < most ? (int)value : most;
+}
+
+/* minutes (rounded up) until a refused logon's rest ends: 0 when not resting (the lock held) */
+static int logon_resting(void)
+{
+	long long left = client.logon_rest_until - sc_milliseconds();
+
+	return left > 0 ? (int)((left + 59999) / 60000) : 0;
+}
+
+/* a refused logon: no other one for a while; the player's word for it */
+static int logon_refused(int eresult, int fresh)
+{
+	int error = steam_content_error_from_result(STEAM_CONTENT_STEP_LOGON, eresult), wait;
 
 	pthread_mutex_lock(&client_lock);
+	/* (EResult 5 for a token that has just come from the QR, or has already
+	logged on in this run, is Steam's rest after many logons: the sign-in is
+	kept, never asked for again) */
+	if (error == STEAM_CONTENT_SIGN_IN && eresult == SC_RESULT_INVALID_PASSWORD && (fresh || client.token_worked))
+		error = STEAM_CONTENT_SERVERS;
+	wait = doubled(sc_logon_rest_first, client.logon_refusals, sc_logon_rest_most);
+	client.logon_refusals++;
+	client.logon_rest_until = sc_milliseconds() + wait;
+	client.logon_rest_error = error;
+	pthread_mutex_unlock(&client_lock);
+	sc_log("Steam: the logon was refused (EResult %d); the next logon waits %d min", eresult, (wait + 59999) / 60000);
+	return error;
+}
+
+/* logged on with the stored sign-in: STEAM_CONTENT_OK, else the player's
+word. fresh: the token has just come from the QR. While a refused logon's
+rest lasts, none is tried */
+static int log_on(struct sc_cm *cm, const volatile int *cancel, int fresh)
+{
+	struct sign_in sign_in;
+	int result, eresult, resting, renew;
+
+	memset(cm, 0, sizeof(*cm));
+	pthread_mutex_lock(&client_lock);
 	result = sign_in_read(&sign_in);
+	resting = logon_resting();
 	pthread_mutex_unlock(&client_lock);
 	if (!result)
 		return STEAM_CONTENT_SIGN_IN;
-	result = sc_cm_connect(cm, cancel);
-	if (result != STEAM_CONTENT_OK)
+	if (resting)
+	{
+		memset(&sign_in, 0, sizeof(sign_in));
+		sc_log("Steam: no logon for another %d min (Steam refused the last one)", resting);
+		pthread_mutex_lock(&client_lock);
+		result = client.logon_rest_error;
+		pthread_mutex_unlock(&client_lock);
 		return result;
-	eresult = sc_cm_logon(cm, sign_in.account, sign_in.token, sign_in.login_id);
+	}
+	result = sc_cm_ops.connect(cm, cancel);
+	if (result != STEAM_CONTENT_OK)
+	{
+		memset(&sign_in, 0, sizeof(sign_in));
+		return result;
+	}
+	sc_log("Steam: logging on");
+	eresult = sc_cm_ops.logon(cm, sign_in.account, sign_in.token, sign_in.login_id);
 	if (eresult != SC_RESULT_OK)
 	{
-		sc_log("Steam: the logon was refused (EResult %d)", eresult);
-		sc_cm_close(cm);
-		return steam_content_error_from_result(STEAM_CONTENT_STEP_LOGON, eresult);
+		memset(&sign_in, 0, sizeof(sign_in));
+		sc_cm_ops.close(cm);
+		result = steam_content_error_from_result(STEAM_CONTENT_STEP_LOGON, eresult);
+		/* (no answer at all: offline, no rest) */
+		if (result == STEAM_CONTENT_OFFLINE)
+		{
+			sc_log("Steam: the logon had no answer (EResult %d)", eresult);
+			return result;
+		}
+		return logon_refused(eresult, fresh);
 	}
+	pthread_mutex_lock(&client_lock);
+	client.logon_refusals = 0;
+	client.logon_rest_until = 0;
+	client.token_worked = 1;
+	renew = !client.renewed_at || sc_milliseconds() - client.renewed_at >= RENEW_EVERY;
+	pthread_mutex_unlock(&client_lock);
 	/* (the account's name to show comes just after the logon) */
 	{
 		struct sc_message message;
 		long long end = sc_milliseconds() + 3000;
 
-		while (!cm->persona[0] && sc_milliseconds() < end && sc_cm_receive(cm, &message, 250) >= 0)
+		while (!cm->persona[0] && sc_milliseconds() < end && sc_cm_ops.receive(cm, &message, 250) >= 0)
 			;
 	}
-	/* (the refresh token renewed when Steam wants: GenerateAccessTokenForApp, renewal allowed) */
+	/* (the refresh token renewed when Steam wants: GenerateAccessTokenForApp,
+	renewal allowed. Once in a run, not at each logon; Steam's new refresh
+	token, when it gives one, replaces the stored one) */
+	if (renew)
 	{
 		unsigned char body[2304], *response;
 		struct pb_writer writer;
 		size_t length;
-		char token[2048] = "";
+		char token[2048] = "", access[2048] = "";
 
 		pb_writer_init(&writer, body, sizeof(body));
 		pb_put_string(&writer, 1, sign_in.token);
 		pb_put_fixed64(&writer, 2, cm->steamid);
 		pb_put_varint(&writer, 3, 1);
-		if (!writer.failed && sc_cm_call(cm, "Authentication.GenerateAccessTokenForApp#1", body, writer.length, 1,
+		if (!writer.failed && sc_cm_ops.call(cm, "Authentication.GenerateAccessTokenForApp#1", body, writer.length, 1,
 			&response, &length, &eresult))
 		{
 			if (eresult == SC_RESULT_OK)
+			{
+				pb_get_string(response, length, 1, access, sizeof(access));
 				pb_get_string(response, length, 2, token, sizeof(token));
+			}
 			free(response);
 		}
+		memset(body, 0, sizeof(body));
+		pthread_mutex_lock(&client_lock);
+		if (access[0])
+		{
+			snprintf(client.access_token, sizeof(client.access_token), "%s", access);
+			client.renewed_at = sc_milliseconds();
+		}
+		pthread_mutex_unlock(&client_lock);
+		memset(access, 0, sizeof(access));
 		sign_in_update(cm->persona, token);
+		memset(token, 0, sizeof(token));
 	}
+	else
+		sign_in_update(cm->persona, NULL);
+	memset(&sign_in, 0, sizeof(sign_in));
 	return STEAM_CONTENT_OK;
+}
+
+/* the worker's logged-on connection: the kept one while it lasts, else a
+new logon. *reused 1 when it was kept */
+static int session_get(int *reused)
+{
+	int drop;
+
+	pthread_mutex_lock(&client_lock);
+	drop = client.session_drop;
+	client.session_drop = 0;
+	pthread_mutex_unlock(&client_lock);
+	if (session_open && (drop || !session.connection || session.logged_off))
+	{
+		sc_cm_ops.close(&session);
+		session_open = 0;
+	}
+	*reused = session_open;
+	if (session_open)
+		return STEAM_CONTENT_OK;
+	/* (only a shutdown stops it: a cancelled item leaves the connection for the next) */
+	{
+		int result = log_on(&session, &client.stop, 0);
+
+		session_open = result == STEAM_CONTENT_OK;
+		return result;
+	}
+}
+
+static void session_close(void)
+{
+	if (session_open)
+		sc_cm_ops.close(&session);
+	session_open = 0;
+}
+
+/* the kept connection's own messages read (heartbeats sent) for up to
+milliseconds; closed when Steam has ended it */
+static void session_pump(int milliseconds)
+{
+	struct sc_message message;
+	long long end = sc_milliseconds() + milliseconds;
+
+	while (session_open && sc_milliseconds() < end)
+	{
+		if (sc_cm_ops.receive(&session, &message, (int)(end - sc_milliseconds())) < 0 || session.logged_off)
+		{
+			sc_log("Steam: the CM connection ended");
+			session_close();
+		}
+	}
 }
 
 /* ---------- the QR sign-in */
@@ -511,6 +681,14 @@ static void *qr_thread(void *context)
 			memset(&old, 0, sizeof(old));
 			client.linked = written;
 			client.persona[0] = 0;
+			/* (a new token: the worker's kept connection closed, the renewal
+			asked for again; a refused logon's rest still waited out, as the
+			new sign-in is fine) */
+			client.session_drop = 1;
+			client.token_worked = 0;
+			client.renewed_at = 0;
+			if (logon_resting())
+				client.logon_rest_error = STEAM_CONTENT_SERVERS;
 			pthread_mutex_unlock(&client_lock);
 			memset(&sign_in, 0, sizeof(sign_in));
 			sc_cm_close(&cm);
@@ -521,12 +699,15 @@ static void *qr_thread(void *context)
 				goto done_closed;
 			}
 			sc_log("Steam: signed in by QR");
-			/* (logged on once: the name to show, and the sign-in checked) */
-			result = log_on(&cm, &client.qr_cancel);
+			/* (logged on once: the name to show, and the sign-in checked. A
+			refused logon here is Steam's rest after many logons, the new
+			token being good: signed in, the next download waits it out) */
+			result = log_on(&cm, &client.qr_cancel, 1);
 			if (result == STEAM_CONTENT_OK)
-				sc_cm_close(&cm);
-			qr_set(generation, result == STEAM_CONTENT_OK || result == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_QR_DONE :
-				STEAM_CONTENT_QR_FAILED, result == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_OK : result, NULL);
+				sc_cm_ops.close(&cm);
+			qr_set(generation, result == STEAM_CONTENT_OK || result == STEAM_CONTENT_OFFLINE ||
+				result == STEAM_CONTENT_SERVERS ? STEAM_CONTENT_QR_DONE : STEAM_CONTENT_QR_FAILED,
+				result == STEAM_CONTENT_OFFLINE || result == STEAM_CONTENT_SERVERS ? STEAM_CONTENT_OK : result, NULL);
 			goto done_closed;
 		}
 		free(response);
@@ -582,6 +763,10 @@ struct download
 	int answered;
 	/* the fetchers whose chunk has failed more than once and is being tried again */
 	int retrying;
+	/* the fetchers still running */
+	int running;
+	/* the worker's (its kept CM connection looked after while the chunks come) */
+	int on_worker;
 };
 
 static struct item *item_find(unsigned long long id)
@@ -876,15 +1061,38 @@ static long long file_resume(const char *path, const struct sc_manifest *manifes
 	return ok ? kept : -1;
 }
 
-static int file_write_at(const char *path, unsigned long long offset, const void *data, size_t length)
+/* whether the last write failed because the disk (or the player's quota) is full */
+static int disk_full_error(int error)
+{
+#ifdef EDQUOT
+	if (error == EDQUOT)
+		return 1;
+#endif
+	return error == ENOSPC;
+}
+
+/* the chunk written into its file; 0 when it couldn't be, *full then set
+when the disk filled up (a file made at its size is sparse on most file
+systems, so the room checked at the start can still run out) */
+static int file_write_at(const char *path, unsigned long long offset, const void *data, size_t length, int *full)
 {
 	FILE *handle = fopen(path, "r+b");
-	int ok;
+	int ok, error = 0;
 
+	*full = 0;
 	if (!handle)
 		return 0;
+	errno = 0;
 	ok = file_seek(handle, offset) && fwrite(data, 1, length, handle) == length;
-	ok &= fclose(handle) == 0;
+	if (!ok)
+		error = errno;
+	if (fclose(handle) != 0)
+	{
+		if (ok)
+			error = errno;
+		ok = 0;
+	}
+	*full = !ok && disk_full_error(error);
 	return ok;
 }
 
@@ -1017,16 +1225,6 @@ static void wait_unless_stopped(int milliseconds)
 	}
 }
 
-/* first doubled times times, at most most */
-static int doubled(int first, int times, int most)
-{
-	long long value = first;
-
-	while (times-- > 0 && value < most)
-		value *= 2;
-	return value < most ? (int)value : most;
-}
-
 /* the server a try uses: the first from start on that isn't resting, else
 the one whose rest ends soonest (download's lock held) */
 static int server_pick(struct download *download, int start)
@@ -1093,7 +1291,7 @@ static void *fetch_thread(void *context)
 		const struct sc_chunk *chunk;
 		const struct sc_file *file;
 		char path[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64], request[128], hex[41], error[192], why[128];
-		int index, attempt, done = 0, last_status = 0, at, retrying = 0;
+		int index, attempt, done = 0, last_status = 0, at, retrying = 0, full = 0;
 
 		pthread_mutex_lock(&download->lock);
 		index = download->failed ? -1 : download->next_chunk < download->manifest.chunk_count ?
@@ -1197,9 +1395,11 @@ static void *fetch_thread(void *context)
 		}
 		/* (inside its file, as the manifest was checked for: never past it) */
 		if (chunk->offset > file->size || chunk->size > file->size - chunk->offset ||
-			!file_path(download, file, path, sizeof(path)) || !file_write_at(path, chunk->offset, plain, chunk->size))
+			!file_path(download, file, path, sizeof(path)) ||
+			!file_write_at(path, chunk->offset, plain, chunk->size, &full))
 		{
-			download_fail(download, STEAM_CONTENT_FAILED, "a file could not be written");
+			download_fail(download, full ? STEAM_CONTENT_DISK_FULL : STEAM_CONTENT_FAILED,
+				full ? "the disk filled up" : "a file could not be written");
 			break;
 		}
 		pthread_mutex_lock(&download->lock);
@@ -1210,6 +1410,9 @@ static void *fetch_thread(void *context)
 	}
 	free(plain);
 	sc_http_close(&http);
+	pthread_mutex_lock(&download->lock);
+	download->running--;
+	pthread_mutex_unlock(&download->lock);
 	return NULL;
 }
 
@@ -1226,7 +1429,7 @@ static int manifest_id(unsigned long long id, uint64_t *manifest, char *why, siz
 	memset(&http, 0, sizeof(http));
 	http.cancel = &client.cancel_current;
 	snprintf(form, sizeof(form), "itemcount=1&publishedfileids%%5B0%%5D=%llu", id);
-	status = sc_http_request(&http, DETAILS_HOST, 1, "POST", DETAILS_PATH, "application/x-www-form-urlencoded", form,
+	status = sc_http_request(&http, sc_details_host, sc_details_tls, "POST", DETAILS_PATH, "application/x-www-form-urlencoded", form,
 		strlen(form), &body, &length, 1 << 20, error, sizeof(error));
 	sc_http_close(&http);
 	if (status != 200)
@@ -1258,11 +1461,11 @@ static int manifest_id(unsigned long long id, uint64_t *manifest, char *why, siz
 	return STEAM_CONTENT_OK;
 }
 
-/* the CM's part: request code, depot key, content servers */
-static int content_access(struct download *download, uint64_t *manifest, uint64_t *request_code, char *why,
-	size_t why_size)
+/* the CM's part on a logged-on connection: request code, depot key,
+content servers. *lost 1 when the connection gave no answer */
+static int content_access_on(struct sc_cm *cm, struct download *download, uint64_t *manifest, uint64_t *request_code,
+	char *why, size_t why_size, int *lost)
 {
-	struct sc_cm cm;
 	unsigned char body[256], *response;
 	struct pb_writer writer;
 	size_t length;
@@ -1270,19 +1473,14 @@ static int content_access(struct download *download, uint64_t *manifest, uint64_
 	struct pb_reader reader;
 	struct pb_field field;
 
-	result = log_on(&cm, &client.cancel_current);
-	if (result != STEAM_CONTENT_OK)
-	{
-		snprintf(why, why_size, "the logon failed");
-		return result;
-	}
 	/* (a title's depot: its manifest from the app's info) */
 	if (download->depot.depot)
 	{
-		result = sc_cm_depot_manifest(&cm, STEAM_CONTENT_APP, download->depot.depot, "public", manifest, why, why_size);
+		result = sc_cm_ops.depot_manifest(cm, STEAM_CONTENT_APP, download->depot.depot, "public", manifest, why,
+			why_size);
 		if (result != STEAM_CONTENT_OK)
 		{
-			sc_cm_close(&cm);
+			*lost = result == STEAM_CONTENT_OFFLINE;
 			return result;
 		}
 	}
@@ -1291,37 +1489,34 @@ static int content_access(struct download *download, uint64_t *manifest, uint64_
 	pb_put_varint(&writer, 2, depot_of(download));
 	pb_put_varint(&writer, 3, *manifest);
 	pb_put_string(&writer, 4, "public");
-	if (!sc_cm_call(&cm, "ContentServerDirectory.GetManifestRequestCode#1", body, writer.length, 1, &response, &length,
-		&eresult) || eresult != SC_RESULT_OK)
+	if (!sc_cm_ops.call(cm, "ContentServerDirectory.GetManifestRequestCode#1", body, writer.length, 1, &response,
+		&length, &eresult) || eresult != SC_RESULT_OK)
 	{
-		if (eresult)
-			free(response);
-		sc_cm_close(&cm);
+		free(response);
+		*lost = !eresult;
 		snprintf(why, why_size, "the manifest request code was refused (EResult %d)", eresult);
 		return steam_content_error_from_result(STEAM_CONTENT_STEP_MANIFEST, eresult);
 	}
 	*request_code = pb_get_number(response, length, 1, 0);
 	free(response);
-	eresult = sc_cm_depot_key(&cm, depot_of(download), STEAM_CONTENT_APP, download->key);
+	eresult = sc_cm_ops.depot_key(cm, depot_of(download), STEAM_CONTENT_APP, download->key);
 	if (eresult != SC_RESULT_OK)
 	{
-		sc_cm_close(&cm);
+		*lost = !eresult;
 		snprintf(why, why_size, "the depot key was refused (EResult %d)", eresult);
 		return steam_content_error_from_result(STEAM_CONTENT_STEP_DEPOT_KEY, eresult);
 	}
 	pb_writer_init(&writer, body, sizeof(body));
-	pb_put_varint(&writer, 1, cm.cell_id);
+	pb_put_varint(&writer, 1, cm->cell_id);
 	pb_put_varint(&writer, 2, 20);
-	if (!sc_cm_call(&cm, "ContentServerDirectory.GetServersForSteamPipe#1", body, writer.length, 1, &response,
+	if (!sc_cm_ops.call(cm, "ContentServerDirectory.GetServersForSteamPipe#1", body, writer.length, 1, &response,
 		&length, &eresult) || eresult != SC_RESULT_OK)
 	{
-		if (eresult)
-			free(response);
-		sc_cm_close(&cm);
+		free(response);
+		*lost = !eresult;
 		snprintf(why, why_size, "no content servers were given (EResult %d)", eresult);
 		return steam_content_error_from_result(STEAM_CONTENT_STEP_CONNECT, eresult);
 	}
-	sc_cm_close(&cm);
 	pb_reader_init(&reader, response, length);
 	while (pb_next(&reader, &field) == 1 && download->server_count < MAXIMUM_SERVERS)
 	{
@@ -1362,6 +1557,35 @@ static int content_access(struct download *download, uint64_t *manifest, uint64_
 			sc_log("Steam: no content server offers HTTPS; using HTTP with SHA-1 checks");
 	}
 	return STEAM_CONTENT_OK;
+}
+
+/* the CM's part, on the worker's kept connection (one logon for many
+items): when a kept one turns out to be gone, logged on again once */
+static int content_access(struct download *download, uint64_t *manifest, uint64_t *request_code, char *why,
+	size_t why_size)
+{
+	int attempt, result = STEAM_CONTENT_FAILED;
+
+	for (attempt = 0; attempt < 2; attempt++)
+	{
+		int reused, lost = 0;
+
+		result = session_get(&reused);
+		if (result != STEAM_CONTENT_OK)
+		{
+			snprintf(why, why_size, "the logon failed");
+			return result;
+		}
+		download->server_count = 0;
+		result = content_access_on(&session, download, manifest, request_code, why, why_size, &lost);
+		if (result == STEAM_CONTENT_OK || !lost)
+			return result;
+		session_close();
+		if (!reused)
+			return result;
+		sc_log("Steam: the kept CM connection gave no answer; logging on again");
+	}
+	return result;
 }
 
 static int download_content(struct download *download, char *why, size_t why_size);
@@ -1613,13 +1837,37 @@ static int download_content(struct download *download, char *why, size_t why_siz
 	{
 		fetchers[index].download = download;
 		fetchers[index].number = index;
+		pthread_mutex_lock(&download->lock);
+		download->running++;
+		pthread_mutex_unlock(&download->lock);
 		if (pthread_create(&threads[index], NULL, fetch_thread, &fetchers[index]) == 0)
 			started++;
 		else
+		{
+			pthread_mutex_lock(&download->lock);
+			download->running--;
+			pthread_mutex_unlock(&download->lock);
 			break;
+		}
 	}
 	if (!started)
 		return STEAM_CONTENT_FAILED;
+	/* (meanwhile the kept CM connection's heartbeats sent, so the next item
+	uses it with no logon of its own) */
+	for (;;)
+	{
+		int running;
+
+		pthread_mutex_lock(&download->lock);
+		running = download->running;
+		pthread_mutex_unlock(&download->lock);
+		if (!running)
+			break;
+		if (download->on_worker && session_open)
+			session_pump(100);
+		else
+			sleep_milliseconds(20);
+	}
 	for (index = 0; index < started; index++)
 		pthread_join(threads[index], NULL);
 	if (client.cancel_current || client.stop)
@@ -1710,8 +1958,45 @@ static int download_content(struct download *download, char *why, size_t why_siz
 	return STEAM_CONTENT_OK;
 }
 
+/* the queue's next item taken: its id (0 none), depot and library (the lock held) */
+static unsigned long long queue_take(struct depot_want *depot, char *library, size_t size)
+{
+	int index;
+
+	for (index = 0; index < client.count; index++)
+	{
+		if (client.items[index].queued)
+		{
+			client.items[index].queued = 0;
+			*depot = client.items[index].depot;
+			snprintf(library, size, "%s", client.items[index].library);
+			return client.items[index].id;
+		}
+	}
+	return 0;
+}
+
+/* whether an item is queued (the lock held) */
+static int queue_has(void)
+{
+	int index;
+
+	for (index = 0; index < client.count; index++)
+	{
+		if (client.items[index].queued)
+			return 1;
+	}
+	return 0;
+}
+
+/* the downloads, one after another, on one logon: its connection kept
+from item to item (and a little while after the last, for the next one
+asked), logged on again only when Steam has ended it. After a refused
+logon, the items still queued fail at once, with no logon of their own */
 static void *worker_thread(void *context)
 {
+	long long idle_since = sc_milliseconds();
+
 	(void)context;
 	for (;;)
 	{
@@ -1719,31 +2004,52 @@ static void *worker_thread(void *context)
 		char library[STEAM_CONTENT_PATH_SIZE], why[256] = "";
 		unsigned long long id = 0;
 		struct depot_want depot;
-		int index, result;
+		int result, resting;
 
 		pthread_mutex_lock(&client_lock);
-		for (index = 0; index < client.count && !id; index++)
+		if (!client.stop)
+			id = queue_take(&depot, library, sizeof(library));
+		if (!id)
 		{
-			if (client.items[index].queued)
+			int linger = !client.stop && !client.session_drop && session_open &&
+				sc_milliseconds() - idle_since < sc_session_linger;
+
+			pthread_mutex_unlock(&client_lock);
+			if (linger)
 			{
-				client.items[index].queued = 0;
-				id = client.items[index].id;
-				depot = client.items[index].depot;
-				snprintf(library, sizeof(library), "%s", client.items[index].library);
+				session_pump(100);
+				continue;
 			}
-		}
-		if (!id || client.stop)
-		{
+			/* (closed before the worker is done: a new one makes its own) */
+			session_close();
+			pthread_mutex_lock(&client_lock);
+			if (!client.stop && queue_has())
+			{
+				/* (one asked meanwhile: taken at the top) */
+				pthread_mutex_unlock(&client_lock);
+				continue;
+			}
 			client.worker_running = 0;
 			pthread_mutex_unlock(&client_lock);
 			return NULL;
 		}
 		client.current = id;
 		client.cancel_current = 0;
+		resting = logon_resting();
+		result = client.logon_rest_error;
 		pthread_mutex_unlock(&client_lock);
 		progress_set(id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, 0, 0);
-		download = (struct download *)calloc(1, sizeof(*download));
-		if (!download)
+		download = NULL;
+		if (resting && !session_open)
+		{
+			/* (no logon while Steam's rest lasts: the item fails, the next ones too) */
+			snprintf(why, sizeof(why), "Steam refused the last logon; the next one in %d min", resting);
+			if (depot.depot)
+				sc_log("Steam: depot %u: %s (%s)", depot.depot, steam_content_error_text(result), why);
+			else
+				sc_log("Steam: item %llu: %s (%s)", id, steam_content_error_text(result), why);
+		}
+		else if (!(download = (struct download *)calloc(1, sizeof(*download))))
 			result = STEAM_CONTENT_FAILED;
 		else
 		{
@@ -1752,6 +2058,7 @@ static void *worker_thread(void *context)
 
 			download->id = id;
 			download->depot = depot;
+			download->on_worker = 1;
 			pthread_mutex_init(&download->lock, NULL);
 			download_what(download, what, sizeof(what));
 			sc_log("Steam: %s: download started", what);
@@ -1781,6 +2088,7 @@ static void *worker_thread(void *context)
 			client.current = 0;
 		}
 		pthread_mutex_unlock(&client_lock);
+		idle_since = sc_milliseconds();
 		if (download)
 		{
 			sc_manifest_free(&download->manifest);
@@ -2074,6 +2382,16 @@ int steam_content_get_depot(unsigned depot, const char *const *parts, int part_c
 	return get(STEAM_CONTENT_DEPOT_ID(depot), library, &want);
 }
 
+int steam_content_logon_rest(void)
+{
+	int minutes;
+
+	pthread_mutex_lock(&client_lock);
+	minutes = logon_resting();
+	pthread_mutex_unlock(&client_lock);
+	return minutes;
+}
+
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress)
 {
 	struct item *item;
@@ -2176,6 +2494,11 @@ void steam_content_sign_out(void)
 	client.cancel_current = 1;
 	client.linked = 0;
 	client.persona[0] = 0;
+	/* (the worker's kept connection closed; the renewal's access token forgotten) */
+	client.session_drop = 1;
+	client.token_worked = 0;
+	client.renewed_at = 0;
+	memset(client.access_token, 0, sizeof(client.access_token));
 	if (old && !sign_in_read(old))
 	{
 		free(old);

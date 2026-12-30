@@ -7,7 +7,7 @@ for the clash lists, then loads the maps. Its debug.txt then has, for each
 Shadowrun map, a line a tag ("srtag|group|path|hash"), one for the map
 ("srmap|scenario|tags|hash"), the merge's clashes ("clash|...") and, with
 "fields:<text>", a line a field ("srfield|group|path|place|value"):
-port/linux/game/shadowrun_content.c.
+port/common/modes/shadowrun/game/shadowrun_content.c.
 
     tools/shadowrun_dump_compare.py A/debug.txt B/debug.txt [more A=B pairs]
 

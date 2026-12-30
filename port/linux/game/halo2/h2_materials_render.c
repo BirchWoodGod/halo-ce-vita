@@ -141,7 +141,7 @@ enum h2_materials_tier h2_materials_tier(void)
 
 		settings_seen = halo_settings_generation;
 		if (!setting || !*setting)
-			setting = config_string("graphics.h2_materials");
+			setting = config_string("halo2.materials");
 		if (setting && !strcmp(setting, "full"))
 			tier = _h2_materials_full;
 		else if (setting && !strcmp(setting, "cheap"))
@@ -449,6 +449,139 @@ int h2_material_specular_program(
 	uniforms[2][2] = uniforms[2][3] = 0.0f;
 	halo_custom_fragment_program(specular_fragment_source, &uniforms[0][0], 3);
 	return mask > 0 || view > 0 ? 2 : 1;
+}
+
+/* ---------- LIGHTING "max": the level's light again for each pixel
+
+display.lighting "max" on a Halo 2 level, with bgfx's device: the lightmap
+pass drawn by a program of its own instead of Halo 2's combiners. Halo 2's
+pass moves the lightmap by a(N.L - Lz), a the light's directionality, N the
+bump map's normal and L the lightmap's incident direction in tangent space:
+a small tilt of the light the lightmap baked for the flat surface. Here the
+directed share of the light (a) is lit again at each pixel's normal, as the
+2003 build's per-pixel passes lit its bump maps over the lightmaps: N.L over
+the Lz the lightmap was baked at (Lz no lower than 0.3, the ratio at most
+2.5), so a surface in a low sun shows its relief whole and a face turned
+away from the sun goes to its ambient light. The light that is not directed
+is shaded by how far the bump turns from the surface (the cavities darker),
+a tenth at most. The same textures and stages as Halo 2's pass, and the same
+alpha (the later passes' mask). The Halo 2 levels' lightmap passes alone;
+the cheap tier and the alpha tested shaders keep Halo 2's.
+HALO_H2_MAX_RELIEF=0: Halo 2's pass at "max" too; 1: this one whatever
+display.lighting is. HALO_H2_MAX_RELIEF_STRENGTH scales the relit term (1) */
+
+static char const max_lightmap_fragment_source[] =
+	"#version 450 core\n"
+	"in vec4 xD0;\n"
+	"in vec4 xD1;\n"
+	"in vec4 xT0;\n"
+	"in vec4 xT1;\n"
+	"in vec4 xT2;\n"
+	"in vec4 xT3;\n"
+	"in float xFog;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform samplerCube tex3;\n"
+	"uniform vec4 texture_scale[4];\n"
+	"uniform vec4 h2u[3];\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 bump = texture(tex0, xT0.xy * texture_scale[0].xy);\n"
+	"	vec3 n = bump.rgb * 2.0 - 1.0;\n"
+	"	n = normalize(vec3(n.xy * h2u[1].w, max(n.z, 0.0) + 1e-5));\n"
+	"	vec3 l = texture(tex3, xT3.xyz).rgb * 2.0 - 1.0;\n"
+	"	l *= inversesqrt(max(dot(l, l), 1e-6));\n"
+	"	vec3 c = texture(tex2, xT2.xy * texture_scale[2].xy).rgb;\n"
+	"	float a = clamp(xD0.a, 0.0, 1.0);\n"
+	"	float ratio = clamp(max(dot(n, l) + 0.2, 0.0) / (max(l.z, 0.3) + 0.2), 0.0, 2.5);\n"
+	"	float relit = a * (ratio - 1.0) * h2u[1].x;\n"
+	"	float cavity = 1.0 - h2u[1].y * (1.0 - a) * (1.0 - clamp(n.z, 0.0, 1.0));\n"
+	"	vec3 lit = clamp(c * (1.0 + relit) * cavity, 0.0, 1.0);\n"
+	"	float alpha = h2u[1].z > 0.5 ? clamp(dot(lit, vec3(0.753)), 0.0, 1.0) * bump.a : bump.a;\n"
+	"	fragment_color = vec4(lit * h2u[2].rgb, alpha);\n"
+	"}\n";
+
+/* (for a device's check that it compiles for it) */
+char const *h2_material_max_lightmap_source(
+	void)
+{
+	return max_lightmap_fragment_source;
+}
+
+/* whether display.lighting is "max" (HALO_H2_MAX_RELIEF decides instead) */
+static boolean h2_materials_lighting_max(
+	void)
+{
+	extern volatile unsigned long halo_settings_generation;
+	static unsigned long settings_seen;
+	static int setting = -1;
+
+	if (setting < 0 || settings_seen != halo_settings_generation)
+	{
+		char const *value = getenv("HALO_H2_MAX_RELIEF");
+		char const *lighting;
+
+		settings_seen = halo_settings_generation;
+		if (value && *value)
+			setting = atoi(value) != 0;
+		else
+			setting = (lighting = config_string("display.lighting")) != NULL && !strcmp(lighting, "max");
+	}
+	return setting != 0;
+}
+
+static boolean max_lightmap_on;
+
+boolean h2_material_max_lightmap_begin(
+	struct h2_material_extension const *extension,
+	unsigned long material_color,
+	boolean alpha_tested)
+{
+	extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+	extern int halo_custom_fragment_bgfx;
+	static float strength = -1.0f, depth = -1.0f, cavity = -1.0f;
+	static float uniforms[2][4];
+
+	max_lightmap_on = FALSE;
+	if (!extension || alpha_tested || !halo_custom_fragment_program || !halo_custom_fragment_bgfx ||
+		h2_materials_tier() != _h2_materials_full || !(extension->flags & _h2_material_relative_bump_bit) ||
+		!h2_materials_lighting_max())
+	{
+		return FALSE;
+	}
+	if (strength < 0.0f)
+	{
+		char const *setting = getenv("HALO_H2_MAX_RELIEF_STRENGTH");
+
+		strength = setting && atof(setting) >= 0.0 ? (float)atof(setting) : 1.25f;
+		setting = getenv("HALO_H2_MAX_RELIEF_DEPTH");
+		depth = setting && atof(setting) > 0.0 ? (float)atof(setting) : 1.7f;
+		setting = getenv("HALO_H2_MAX_CAVITY");
+		cavity = setting && atof(setting) >= 0.0 ? (float)atof(setting) : 0.2f;
+	}
+	uniforms[0][0] = strength;
+	uniforms[0][1] = cavity;
+	uniforms[0][2] = h2_material_reflection_as_halo2() ? 1.0f : 0.0f;
+	uniforms[0][3] = depth;
+	uniforms[1][0] = ((material_color >> 16) & 255) / 255.0f;
+	uniforms[1][1] = ((material_color >> 8) & 255) / 255.0f;
+	uniforms[1][2] = (material_color & 255) / 255.0f;
+	uniforms[1][3] = ((material_color >> 24) & 255) / 255.0f;
+	halo_custom_fragment_program(max_lightmap_fragment_source, &uniforms[0][0], 2);
+	max_lightmap_on = TRUE;
+	return TRUE;
+}
+
+void h2_material_max_lightmap_end(
+	void)
+{
+	extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+
+	if (!max_lightmap_on)
+		return;
+	max_lightmap_on = FALSE;
+	halo_custom_fragment_program(NULL, NULL, 0);
 }
 
 /* ---------- models: the per-pixel pass */

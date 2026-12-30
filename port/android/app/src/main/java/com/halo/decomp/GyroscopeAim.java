@@ -2,7 +2,7 @@ package com.halo.decomp;
 
 /**
  * The phone's gyroscope in the display's axes, for the native filter
- * (port/linux/src/gyro_aim.c through host_touch.c's nativeGyro: the bias
+ * (port/common/input/host/gyro_aim.c through host_touch.c's nativeGyro: the bias
  * learnt while still, smoothing and a deadzone, which add the samples up).
  * restart tells the filter what the last sample starts over: RESTART_TIME
  * after a gap or a pause (a timestamp out of order, the first after reset),

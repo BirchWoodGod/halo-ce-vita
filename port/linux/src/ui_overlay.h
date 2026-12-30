@@ -442,6 +442,13 @@ at the arrow's place, its value (if any) alone before it */
 void ui_style_setting_opens(void);
 void ui_style_setting(float x, float y, float width, float height, float scale, const char *label, const char *badge,
 	const char *value, int selected);
+/* where the last ui_style_setting's arrows are: where a click on them
+starts (a little left of the left arrow) and the middle between the two;
+both 0 when it drew none */
+void ui_style_setting_arrows(float *left, float *middle);
+/* a click at x on a row whose arrows are those: -1 from the left arrow to
+the middle, 1 past it, 0 left of the arrows (left 0: no arrows, always 0) */
+int ui_style_setting_arrow_step(float left, float middle, float x);
 /* a line of information, read and not pressed (no capsule): its label at
 the left in the labels' color and its value at the right, made smaller to
 fit and then cut; a faint rule under it when rule is set (another line of
@@ -505,7 +512,7 @@ int console_overlay_draw(const void *vertices, int count, int vertex_bytes, cons
 	int dirty_top, int dirty_bottom, const unsigned char *icons, int icon_size, int icon_count,
 	const unsigned char *picture, int picture_width, int picture_height, int picture_serial,
 	const unsigned char *plasma, int plasma_width, int plasma_height, int plasma_serial, const float plasma_shift[8],
-	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height,
+	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height, int medals_serial,
 	const float cutouts[4][4], int window_width, int window_height);
 #endif
 

@@ -577,7 +577,7 @@ symbols in this file:
 #include "networking/network_server_manager.h"
 #include "networking/network_game_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
+#include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
@@ -620,7 +620,7 @@ void game_stats_game_extra(boolean host, char *text, long size);
 boolean game_stats_line_full(long player_index, boolean host);
 #endif
 #ifdef HALO_MEDAL_ICONS
-/* port: display.medals's kill feed (port/linux/game/medal_hud.c) */
+/* port: display.medals's kill feed (port/common/ui/game/medal_hud.c) */
 void medal_hud_hold(boolean hold);
 #endif
 
@@ -1172,6 +1172,18 @@ static long game_engine_did_team_win(
 }
 
 
+/* port: the ticks of the gametype's time limit played: the game's time, or
+a mode's own (Infection's runs from its round's start: game_modes.c) */
+static long game_engine_time_limit_played(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	return game_mode_time_played();
+#else
+	return game_time_get();
+#endif
+}
+
 /* port: the ticks left of the gametype's time limit (game_variant_options),
 none below zero. NONE without a time limit */
 static long game_engine_time_limit_ticks_left(
@@ -1181,7 +1193,7 @@ static long game_engine_time_limit_ticks_left(
 
 	if (game_variant_options_get()->time_limit <= 0)
 		return NONE;
-	left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+	left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_engine_time_limit_played();
 
 	return MAX(left, 0);
 }
@@ -1264,7 +1276,7 @@ static void game_engine_generate_title_string(
 	if (game_variant_options_get()->time_limit > 0 &&
 		game_engine_globals.postgame_state == game_engine_mode_active)
 	{
-		long left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+		long left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_engine_time_limit_played();
 		wchar_t time_string[32];
 
 		ticks_to_unicode_time_string(MAX(left, 0), NUMBEROF(time_string), time_string);
@@ -1934,6 +1946,16 @@ static pixel32 scoreboard_background_color(
 	return color;
 }
 
+#ifdef HALO_PORT_CHAT
+boolean chat_name_colored(wchar_t const *name);
+void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+	boolean centered);
+
+/* port (#2974): the next row's name with its color codes, its name column
+drawn in their colors (port/linux/game/chat.c, chat.colors); NULL: none */
+static wchar_t const *scoreboard_row_name;
+#endif
+
 /* a row of the scoreboard: its text (tab separated) from the column's left
 (tabs: the column's stops), on the row below the title's (at top) */
 static void scoreboard_draw_row(
@@ -1976,6 +1998,34 @@ static void scoreboard_draw_row(
 	bounds.y0 = (short)(top + row_index * line_height);
 	bounds.y1 = (short)(bounds.y0 + line_height);
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &color);
+#ifdef HALO_PORT_CHAT
+	/* (a name with colors: the row without it, then the name in its column,
+	each part in its color) */
+	if (tabs && scoreboard_row_name && chat_name_colored(scoreboard_row_name))
+	{
+		wchar_t blanked[128];
+		rectangle2d name_bounds;
+		long from = 0, to = 0, tab_count = 0;
+
+		for (; string[from] && to < (long)NUMBEROF(blanked) - 1; from++)
+		{
+			if (string[from] == L'\t')
+				tab_count++;
+			else if (tab_count == 2)
+				continue;
+			blanked[to++] = string[from];
+		}
+		blanked[to] = 0;
+		rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, blanked);
+		draw_string_set_tab_stops(NULL, 0);
+		name_bounds = bounds;
+		name_bounds.x0 = tab_stops[1];
+		chat_draw_name(&name_bounds, font_index, &color, scoreboard_row_name, FALSE);
+		scoreboard_row_name = NULL;
+		return;
+	}
+	scoreboard_row_name = NULL;
+#endif
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, string);
 	draw_string_set_tab_stops(NULL, 0);
 
@@ -2052,7 +2102,7 @@ static boolean scoreboard_player_bot(
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
 column), else their own; a bot's with BOT after it (its name cut short to
 fit) */
-static wchar_t const *scoreboard_player_name(
+static wchar_t const *scoreboard_player_name_with_codes(
 	long player_index,
 	struct player_datum const *player,
 	wchar_t *buffer,
@@ -2082,6 +2132,65 @@ static wchar_t const *scoreboard_player_name(
 	return player->name;
 }
 
+#ifdef HALO_PORT_CHAT
+long chat_plain_name(wchar_t const *name, wchar_t *out, long size);
+boolean chat_name_colored(wchar_t const *name);
+void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+	boolean centered);
+#endif
+
+#ifdef HALO_PORT_CHAT
+/* port (#2974): the kill feed's lines being made (multiplayer_message): its
+names keep their color codes, which the HUD's messages draw in their colors
+(hud_messaging.c) */
+static boolean scoreboard_names_keep_codes;
+#endif
+
+/* port: that name without its Quake color codes, as chat shows it
+(port/linux/game/chat.c, #2974): the scoreboard's, the kill feed's and the
+nameplates' */
+static wchar_t const *scoreboard_player_name(
+	long player_index,
+	struct player_datum const *player,
+	wchar_t *buffer,
+	long size)
+{
+	wchar_t const *name = scoreboard_player_name_with_codes(player_index, player, buffer, size);
+#ifdef HALO_PORT_CHAT
+	wchar_t with_codes[64];
+	long length = 0;
+
+	while (name[length] && length < (long)NUMBEROF(with_codes) - 1 && (name != player->name || length < (long)NUMBEROF(player->name)))
+		length++;
+	csmemcpy(with_codes, name, length * sizeof(wchar_t));
+	with_codes[length] = 0;
+	if (scoreboard_names_keep_codes)
+	{
+		boolean coded = FALSE;
+		long index;
+
+		length = MIN(length, size - 1);
+		csmemcpy(buffer, with_codes, length * sizeof(wchar_t));
+		buffer[length] = 0;
+		/* (a name with codes ends with "^;", the line's own color back for
+		the words after it: "BluHost died") */
+		for (index = 0; index + 1 < length; index++)
+			coded |= buffer[index] == L'^' && buffer[index + 1] != L'^';
+		if (coded && length + 2 < size)
+		{
+			buffer[length] = L'^';
+			buffer[length + 1] = L';';
+			buffer[length + 2] = 0;
+		}
+		return buffer;
+	}
+	chat_plain_name(with_codes, buffer, size);
+	return buffer;
+#else
+	return name;
+#endif
+}
+
 /* port: a player's name as the scoreboard shows it (scoreboard_player_name),
 for the HUD's nameplates and the game types' lines (game_engine.h) */
 wchar_t const *game_engine_player_shown_name(
@@ -2090,6 +2199,31 @@ wchar_t const *game_engine_player_shown_name(
 	long size)
 {
 	return scoreboard_player_name(player_index, player_get(player_index), buffer, size);
+}
+
+/* port (#2974): that name with its Quake color codes, for the HUD's
+nameplates to draw in their colors */
+wchar_t const *game_engine_player_shown_name_with_codes(
+	long player_index,
+	wchar_t *buffer,
+	long size)
+{
+	struct player_datum const *player = player_get(player_index);
+	wchar_t const *name = scoreboard_player_name_with_codes(player_index, player, buffer, size);
+	long length = 0;
+
+	/* (the player's own name, which may fill its array: ended in buffer) */
+	if (name == player->name && size > 0)
+	{
+		while (length < size - 1 && length < (long)NUMBEROF(player->name) && name[length])
+		{
+			buffer[length] = name[length];
+			length++;
+		}
+		buffer[length] = 0;
+		return buffer;
+	}
+	return name;
 }
 
 #ifdef HALO_GAME_BROWSER
@@ -2542,6 +2676,9 @@ static void game_engine_rasterize_scoreboard(
 		wchar_t *status_string;
 		wchar_t const *shown_name;
 		wchar_t profile_name[SCOREBOARD_PROFILE_NAME_LENGTH];
+#ifdef HALO_PORT_CHAT
+		wchar_t coded_name[GAME_ENGINE_SHOWN_NAME_LENGTH];
+#endif
 		real_argb_color *row_color;
 
 		if (row >= rows || position >= list_counts[list])
@@ -2591,6 +2728,10 @@ static void game_engine_rasterize_scoreboard(
 			ping_string);
 		row_string[NUMBEROF(row_string) - 1] = 0;
 		row_color = has_teams ? &team_colors[PIN(player->team_index, 0, 1)] : &color;
+#ifdef HALO_PORT_CHAT
+		if (!scoreboard_player_bot(player))
+			scoreboard_row_name = game_engine_player_shown_name_with_codes(entry->player_index, coded_name, NUMBEROF(coded_name));
+#endif
 		scoreboard_draw_row(
 			row_string,
 			player_index == entry->player_index,
@@ -2813,6 +2954,35 @@ static void drawline(
 
 	return;
 }
+
+#ifdef HALO_PORT_CHAT
+/* port (#4033): a carnage report row's name with its color codes, in their
+colors (port/linux/game/chat.c, chat.colors), in its column from left to
+right, as drawline draws the row's text */
+static void postgame_draw_name(
+	wchar_t const *name,
+	long row_index,
+	short left,
+	short right,
+	long font_index,
+	real_argb_color const *color)
+{
+	rectangle2d bounds = render.camera.window_bounds;
+	long line_height = 18;
+	long line_spacing = 8;
+
+	offset_rectangle2d(
+		&bounds,
+		-render.camera.viewport_bounds.x0,
+		-render.camera.viewport_bounds.y0);
+	bounds.y0 = (short)(row_index * line_height);
+	bounds.y1 = (short)((row_index + 1) * line_height + line_spacing);
+	bounds.x0 = left;
+	bounds.x1 = right;
+	draw_string_set_tab_stops(NULL, 0);
+	chat_draw_name(&bounds, font_index, color, name, FALSE);
+}
+#endif
 
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
@@ -3174,6 +3344,8 @@ void game_engine_post_rasterize_post_game(
 		real_argb_color team_colors[2];
 		wchar_t const *place_string;
 		wchar_t profile_name[POSTGAME_PROFILE_NAME_LENGTH];
+		/* port (#4033): drawn in its colors, below */
+		boolean name_drawn = FALSE;
 
 		if (player->local_player_index != NONE)
 			draw_string_set_color(&normal_color);
@@ -3201,10 +3373,32 @@ void game_engine_post_rasterize_post_game(
 			draw_string_set_color(
 				&team_colors[PIN(team_index, 0, 1)]);
 		}
-		usnprintf(row_string, NUMBEROF(row_string), L" \t \t%s",
-			scoreboard_player_name(player_index, player, profile_name, POSTGAME_PROFILE_NAME_LENGTH));
-		row_string[NUMBEROF(row_string) - 1] = 0;
-		drawline(row_string, draw_row, 0);
+#ifdef HALO_PORT_CHAT
+		/* port (#4033): a name with color codes in their colors, as the
+		scoreboard draws it (scoreboard_draw_row); a bot's as it is */
+		{
+			wchar_t coded_name[GAME_ENGINE_SHOWN_NAME_LENGTH];
+			wchar_t const *coded = scoreboard_player_bot(player) ? NULL :
+				game_engine_player_shown_name_with_codes(player_index, coded_name, NUMBEROF(coded_name));
+
+			if (coded && chat_name_colored(coded))
+			{
+				real_argb_color name_color = global_variant.universal_variant.teams ?
+					team_colors[PIN(player->team_index, 0, 1)] : winner_color;
+
+				postgame_draw_name(coded, draw_row, tab_stops[1], tab_stops[2], font_index, &name_color);
+				draw_string_set_tab_stops(tab_stops, NUMBEROF(tab_stops));
+				name_drawn = TRUE;
+			}
+		}
+#endif
+		if (!name_drawn)
+		{
+			usnprintf(row_string, NUMBEROF(row_string), L" \t \t%s",
+				scoreboard_player_name(player_index, player, profile_name, POSTGAME_PROFILE_NAME_LENGTH));
+			row_string[NUMBEROF(row_string) - 1] = 0;
+			drawline(row_string, draw_row, 0);
+		}
 		draw_string_set_color(&winner_color);
 
 		if (!postgame_statistic_get_rating(player_index, _postgame_statistic_score, FALSE))
@@ -3619,13 +3813,21 @@ static void multiplayer_message(
 	if (player->local_player_index != NONE)
 	{
 		wchar_t buffer[1024];
+		boolean made;
 
-		if (multiplayer_message_internal(
+#ifdef HALO_PORT_CHAT
+		scoreboard_names_keep_codes = TRUE;
+#endif
+		made = multiplayer_message_internal(
 			player_index,
 			message,
 			message_data,
 			buffer,
-			NUMBEROF(buffer)))
+			NUMBEROF(buffer));
+#ifdef HALO_PORT_CHAT
+		scoreboard_names_keep_codes = FALSE;
+#endif
+		if (made)
 		{
 			buffer[NUMBEROF(buffer) - 1] = 0;
 			hud_print_message(player->local_player_index, buffer);
@@ -4384,7 +4586,7 @@ static void game_engine_rasterize_time_left(
 
 	time_limit = game_variant_options_get()->time_limit;
 	if (mode == _match_timer_remaining && time_limit > 0)
-		ticks = time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+		ticks = time_limit * 60L * TICKS_PER_SECOND - game_engine_time_limit_played();
 	else
 		ticks = game_time_get();
 	ticks_to_unicode_time_string(MAX(ticks, 0), NUMBEROF(time_string), time_string);
@@ -4417,6 +4619,11 @@ static void game_engine_rasterize_time_left(
 
 	return;
 }
+
+HALO2(int h2_hud_scores_open(long player_index); real h2_hud_scores_rate(void);
+/* (h2_hud.c) how open a local player's scoreboard is, 0 to 1: Halo 2 draws no HUD once it is open */
+real game_engine_scores_open_fraction(short local_player_index)
+{ return local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS ? game_engine_globals.hud_message_timers[local_player_index] : 0.0f; })
 
 /* port: display.auto_scoreboard ("off", the default; "dead"; "always"):
 whether the scoreboard shows for this player without its button held. Only
@@ -4484,21 +4691,24 @@ static void game_engine_post_rasterize_in_game(
 	if (game_engine && player && shadowrun_mode_active())
 		shadowrun_buy_menu_rasterize((short)local_player_index);
 
+	/* (port: a Halo 2 level's dead player's line, at the view's bottom, h2_hud.c) */
+	HALO2(if (game_engine && player) { int h2_hud_draw_status(short local_player_index, long player_index); h2_hud_draw_status((short)local_player_index, player_index); })
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];
-	/* (port: or shown without the button, display.auto_scoreboard) */
+	/* (port: or shown without the button, display.auto_scoreboard; on a
+	Halo 2 level also as Halo 2 opens it, h2_hud.c) */
 	if ((!gamepad ||
 		!gamepad->buttons[_gamepad_binary_button_back]) &&
 		(!game_engine || game_engine_globals.postgame_state != game_engine_mode_postgame_delay) &&
-		!game_engine_auto_scoreboard(player))
+		!game_engine_auto_scoreboard(player) HALO2(&& !h2_hud_scores_open(player_index)))
 	{
 		/* a frame is no longer a tick (render_interpolation.c): fade in half
-		a second, not in 15 frames */
-		fade -= 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND;
+		a second, not in 15 frames (port: a Halo 2 level's in its own time) */
+		fade -= 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND HALO2(* h2_hud_scores_rate());
 	}
 	else
 	{
-		fade += 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND;
+		fade += 0.06666667f * main_get_seconds_elapsed() * TICKS_PER_SECOND HALO2(* h2_hud_scores_rate());
 	}
 
 	fade = PIN(fade, 0.0f, 1.0f);
@@ -5528,6 +5738,11 @@ void game_engine_update(
 
 		if (game_engine->update)
 			game_engine->update();
+#ifdef HALO_GAME_BROWSER
+		/* port: the game modes layer's tick (game_modes.c): nothing with
+		no mode */
+		game_mode_update();
+#endif
 		/* port: the last seconds of a time limit */
 		game_engine_update_time_remaining();
 		/* port: (Shadowrun mode) Slayer with the shop: the mode's network
@@ -5774,6 +5989,10 @@ void game_engine_player_killed(
 
 	dead_player->respawn_timer =
 		dead_player->respawn_penalty + global_variant.universal_variant.respawn_time;
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's own respawn time (Infection's option: game_modes.c) */
+	dead_player->respawn_timer = game_mode_respawn_ticks(dead_player->respawn_timer);
+#endif
 	if (team_change)
 		dead_player->respawn_timer = global_variant.universal_variant.respawn_time;
 	else if (global_variant.universal_variant.respawn_time_growth > 0)
@@ -5811,6 +6030,10 @@ void game_engine_player_killed(
 	next unit is the other team's, which the clients take it from:
 	network_player_attach_unit) */
 	if (global_variant.universal_variant.teams && game_variant_options_get()->auto_team_balance && !team_change &&
+#ifdef HALO_GAME_BROWSER
+		/* (not where a mode sets the teams: Infection's are its roles) */
+		!game_mode_sets_teams() &&
+#endif
 		!network_game_distributed_client() && VALID_INDEX(dead_player->team_index, 2) && !dead_player->quit_out_of_game)
 	{
 		struct data_iterator iterator;
@@ -5905,7 +6128,7 @@ void game_engine_player_killed(
 		struct data_iterator iterator;
 
 		/* port: a player quitting's lines take no medals (display.medals:
-		port/linux/game/medal_hud.c) */
+		port/common/ui/game/medal_hud.c) */
 #ifdef HALO_MEDAL_ICONS
 		medal_hud_hold(TRUE);
 #endif
@@ -6085,9 +6308,10 @@ boolean game_engine_has_shield(
 	if (game_engine && player_index!=NONE)
 		has_shield = !TEST_FLAG(global_variant.universal_variant.flags, _game_variant_no_shields_bit);
 #ifdef HALO_GAME_BROWSER
-	/* port: a Bomb game type's player traits (its carrier's overshield) */
-	if (game_engine && player_index != NONE && game_engine_traits_shields(player_index) != NONE)
-		has_shield = (boolean)game_engine_traits_shields(player_index);
+	/* port: the traits' shields (game_modes.c: a Bomb game type's carrier's
+	overshield, Infection's zombies where the game takes theirs) */
+	if (game_engine && player_index != NONE && game_mode_player_shields(player_index) != NONE)
+		has_shield = (boolean)game_mode_player_shields(player_index);
 #endif
 
 	return has_shield;
@@ -6414,6 +6638,12 @@ boolean game_engine_should_end_game(
 	{
 		should_end_game = TRUE;
 	}
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode that ends its own game (Infection's round, with everyone
+	on one team or past the limit's minutes: game_modes.c) */
+	if (game_engine && game_mode_ends_own_game())
+		should_end_game = FALSE;
+#endif
 
 	return should_end_game;
 }
@@ -6920,6 +7150,11 @@ boolean game_engine_allow_pick_up(
 
 	if (game_engine && game_engine->allow_pick_up)
 		allow_pick_up = game_engine->allow_pick_up(unit_index, weapon_index);
+#ifdef HALO_GAME_BROWSER
+	/* port: the game modes layer's pickup rules (game_modes.c) */
+	if (game_engine && allow_pick_up)
+		allow_pick_up = game_mode_allow_pick_up(unit_index, weapon_index);
+#endif
 
 	HALO2({ extern boolean h3_gametypes_refuses_pick_up(long unit_index, long weapon_index); if (game_engine && HALO2_MODE() && h3_gametypes_refuses_pick_up(unit_index, weapon_index)) allow_pick_up = FALSE; /* port: Halo 3's Infection, a zombie picks up no weapon - the sword he holds is his to use (h3_gametypes.c) */ }) return allow_pick_up;
 }
@@ -8035,6 +8270,11 @@ long game_engine_did_player_win(
 			result = game_engine->did_player_win(player_index);
 		else
 			result = game_engine_did_player_win_default(player_index);
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's own winner (Infection's round: game_modes.c) */
+		if (game_mode_did_player_win(player_index) != GAME_MODE_NO_VERDICT)
+			result = game_mode_did_player_win(player_index);
+#endif
 	}
 
 	return result;
@@ -8256,6 +8496,11 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_headhunter(&temporary);
 	else if (csstrcmp(name, "team_headhunter") == 0)
 		result = *build_game_variant_team_headhunter(&temporary);
+	else if (csstrcmp(name, "gun_game") == 0)
+		result = *build_game_variant_gun_game(&temporary);
+	/* (Halo 3 mode's own Infection takes the name there, below) */
+	else if (csstrcmp(name, "infection") == 0)
+		result = *build_game_variant_infection(&temporary);
 #endif
 
 	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) HALO2(if (HALO2_MODE()) { extern boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *variant); h3_gametypes_variant_by_name(name, &result); /* port: Halo 3's Infection and VIP, and its Juggernaut and Territories times (h3_gametypes.c) */ }) *variant = result;
@@ -8404,6 +8649,43 @@ struct game_variant *build_game_variant_swat(
 	result.universal_variant.goal_radar = _radar_nav_point;
 	result.universal_variant.respawn_time = 150;
 	result.universal_variant.weapon_set = _game_engine_weapons_no_grenades;
+	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
+	*variant = result;
+	return variant;
+}
+
+/* (Gun Game: free for all Slayer, no grenades, no vehicles, a 3-second
+respawn, no suicide penalty; no weapons on the map is the PC options', and
+the score to win is the weapon list's length on the map: game_modes.c) */
+struct game_variant *build_game_variant_gun_game(
+	struct game_variant *variant)
+{
+	struct game_variant result;
+
+	build_game_variant_slayer(&result);
+	ustrncpy(result.human_readable_game_description, L"Gun Game",
+		NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.respawn_time = 90;
+	result.universal_variant.suicide_penalty = 0;
+	result.universal_variant.weapon_set = _game_engine_weapons_no_grenades;
+	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
+	*variant = result;
+	return variant;
+}
+
+/* (Infection: Team Slayer, no vehicles, a 5-second respawn, no suicide
+penalty; the 5-minute limit and friendly fire off are the PC options', and
+the round, the teams and the scores Infection's own: game_modes.c) */
+struct game_variant *build_game_variant_infection(
+	struct game_variant *variant)
+{
+	struct game_variant result;
+
+	build_game_variant_team_slayer(&result);
+	ustrncpy(result.human_readable_game_description, L"Infection",
+		NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.respawn_time = 150;
+	result.universal_variant.suicide_penalty = 0;
 	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
 	*variant = result;
 	return variant;
@@ -8819,6 +9101,12 @@ void game_engine_initialize_for_new_map(
 		/* port: (Shadowrun mode) Slayer's shop (game_engine_shadowrun.c) */
 		if (shadowrun_mode_active())
 			game_engine_shadowrun_slayer_new_map();
+#ifdef HALO_GAME_BROWSER
+		/* port: the game modes layer (game_modes.c): a mode's game on its
+		map, with what the map makes of its rules */
+		if (game_engine)
+			game_mode_new_map(&global_variant);
+#endif
 
 		game_engine_predict_resources();
 	}
@@ -9203,6 +9491,7 @@ real game_engine_get_damage_multiplier(
 	if (damaging_player_index != NONE &&
 		damaged_player_index != NONE)
 	{
+		HALO2({ extern real h2_rules_spawn_protection_scale(long damaging_player_index, long damaged_player_index); result *= h2_rules_spawn_protection_scale(damaging_player_index, damaged_player_index); /* port: Halo 2's spawn protection (h2_rules.c) */ })
 		if (game_engine_test_trait(damaging_player_index, 2))
 		{
 			result *= 1.5f;
@@ -9215,8 +9504,8 @@ real game_engine_get_damage_multiplier(
 		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ }) HALO2({ extern real h3_gametypes_damage_scale(long damaging_player_index, long damaged_player_index); result *= h3_gametypes_damage_scale(damaging_player_index, damaged_player_index); /* port: Halo 3's juggernaut and VIP traits (h3_gametypes.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
-	/* port: a Bomb game type's player traits (game_engine_bomb.c) */
-	result *= game_engine_traits_damage_multiplier(damaging_player_index, damaged_player_index);
+	/* port: the traits' damage (game_modes.c: a Bomb game type's) */
+	result *= game_mode_damage_multiplier(damaging_player_index, damaged_player_index);
 #endif
 
 	return result;
@@ -10554,6 +10843,8 @@ static void game_engine_update_item_spawn(
 				struct object_placement_data placement_data;
 				long object_index;
 
+				HALO2({ long h3_gametypes_set_item(long); boolean h3_level_direct_loaded(void); /* port: on a Halo 3 level, a built-in variant's weapon set: the weapon placed replaced or taken off the map (h3_gametypes.c) */ if (h3_level_direct_loaded() && (definition_index = h3_gametypes_set_item(definition_index)) == -2) continue; })
+
 				/* port: the gametype's no weapons on the map */
 				if (definition_index != NONE && game_variant_options_get()->no_map_weapons &&
 					object_definition_get(definition_index)->object.type == _object_type_weapon)
@@ -10696,7 +10987,7 @@ static void handle_custom_starting_equipment(
 /* port: a custom loadout's weapon's place in the globals' weapon list
 (game_engine_h's _loadout_weapon_*, from the assault rifle); random: one
 of those the map has */
-static long game_engine_loadout_weapon_definition(
+long game_engine_loadout_weapon_definition(
 	byte weapon)
 {
 	static short const list_indices[] =
@@ -10873,8 +11164,10 @@ void game_engine_postspawn_player_update(
 		{
 			game_engine_give_loadout(unit_index);
 #ifdef HALO_GAME_BROWSER
-			/* port: a melee-only Bomb game's sword, if the map has one */
-			game_engine_bomb_give_sword(unit_index);
+			/* port: the game modes layer's weapons over a custom loadout's
+			(game_modes.c: a melee-only Bomb game's sword, if the map has
+			one) */
+			game_mode_loadout_given(unit_index);
 #endif
 		}
 		else if (!TEST_FLAG(global_variant.universal_variant.flags, _game_variant_generic_starting_equipment_bit))
@@ -10951,6 +11244,11 @@ void game_engine_postspawn_player_update(
 			/* port: (Shadowrun mode) Slayer's shop: a pistol and no grenades */
 			if (game_engine_shadowrun_slayer_shop())
 				game_engine_shadowrun_slayer_loadout(unit_index);
+#ifdef HALO_GAME_BROWSER
+			/* port: the game modes layer (game_modes.c): what a mode's
+			player starts with, the host's to give */
+			game_mode_player_spawned(player_index);
+#endif
 		}
 	}
 
@@ -11382,7 +11680,13 @@ long game_engine_write_network_state(
 	switch (game_engine_get_type())
 	{
 	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern long assault_write_network_state(byte *, long); if (assault_active()) { written = assault_write_network_state(buffer, size); break; } /* port: Assault's state in CTF's place (h2_assault.c) */ }) written = game_engine_ctf_write_network_state(buffer, size); break;
-	case game_engine_slayer: written = game_engine_slayer_write_network_state(buffer, size); break;
+	case game_engine_slayer:
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's own state in Slayer's place (Infection's: game_modes.c) */
+		if ((written = game_mode_network_state_write(buffer, size)) != 0)
+			break;
+#endif
+		written = game_engine_slayer_write_network_state(buffer, size); break;
 	case game_engine_oddball: written = game_engine_oddball_write_network_state(buffer, size); break;
 	case game_engine_king: HALO2({ extern boolean territories_active(void); extern long territories_write_network_state(byte *, long); if (territories_active()) { written = territories_write_network_state(buffer, size); break; } /* port: Territories' state in King's place (h2_territories.c) */ }) written = game_engine_king_write_network_state(buffer, size); break;
 	case game_engine_race: written = game_engine_race_write_network_state(buffer, size); break;
@@ -11515,7 +11819,13 @@ void game_engine_read_network_state(
 	switch (game_engine_get_type())
 	{
 	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern boolean assault_read_network_state(byte const *, long, boolean); if (assault_active()) { read = assault_read_network_state(buffer, size, first); break; } }) read = game_engine_ctf_read_network_state(buffer, size, first); break;
-	case game_engine_slayer: read = game_engine_slayer_read_network_state(buffer, size, first); break;
+	case game_engine_slayer:
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's own state in Slayer's place (Infection's: game_modes.c) */
+		if (game_mode_network_state_read(buffer, size, &read))
+			break;
+#endif
+		read = game_engine_slayer_read_network_state(buffer, size, first); break;
 	case game_engine_oddball: read = game_engine_oddball_read_network_state(buffer, size, first); break;
 	case game_engine_king: HALO2({ extern boolean territories_active(void); extern boolean territories_read_network_state(byte const *, long, boolean); if (territories_active()) { read = territories_read_network_state(buffer, size, first); break; } }) read = game_engine_king_read_network_state(buffer, size, first); break;
 	case game_engine_race: read = game_engine_race_read_network_state(buffer, size, first); break;

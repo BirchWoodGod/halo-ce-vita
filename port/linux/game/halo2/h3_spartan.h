@@ -109,6 +109,10 @@ struct h3_spartan_bitmap
 	unsigned short mipmaps;
 	unsigned char *pixels;
 	unsigned long size;
+	/* (a multipurpose map DXT-encoded for a sandbox past its budget,
+	h3_spartan_multipurpose_compact) the bytes it has as A8R8G8B8 with its
+	mips, as it is made otherwise; 0: as made */
+	unsigned long full_size;
 	/* (a sandbox's read, the level's pixel pack - h3_level.h) 0: none of it.
 	H3_SPARTAN_MEMO_NOTED: its pixels were noted in the pack being written
 	under memo_key. H3_SPARTAN_MEMO_TAKEN: the pack read has it - it was not

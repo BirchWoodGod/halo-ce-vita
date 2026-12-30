@@ -266,7 +266,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 				width);
 		}
 		{
-			/* dp for the touch controls (port/linux/src/touch_input.c): SDL
+			/* dp for the touch controls (port/common/input/host/touch_input.c): SDL
 			gives Android's densityDpi / 160 */
 			float density = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
 			char text[16];

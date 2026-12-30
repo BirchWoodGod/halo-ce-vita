@@ -20,7 +20,7 @@ names are Assembly's Halo 3 plugins', a reference, where they still hold):
   shares a bit with the player's state): 0x04 the biped (1 Spartan, 2 Elite),
   0x0A the screen's layout (bit 0 a whole 720-line screen), 0x10 the sensor's
   range (bit 1 25 m), 0x16 the zoom (bit 0 none, 1 and 2 its levels), 0x18 the
-  hands (bit 0 one weapon, 1 two), 0x1A the unit (bit 0 the sensor, 2..5 the
+  hands (bit 0 none, 1 one weapon, 2 two), 0x1A the unit (bit 0 the sensor, 2..5 the
   grenade chosen, 12..14 overshields, 15 shields), 0x1E the weapon's place
   (bit 0 the right hand, 1 the left, 2 the back), 0x24 the grenade kinds
   carried (bits 8..11), 0x26 the weapon's kind of ammunition;
@@ -69,12 +69,14 @@ HALO_H3_HUD=0: this engine's HUD as before.
 #include "h3_level.h"
 #include "h3_cache.h"
 #include "h3_spartan.h"
+#include "h3_survival.h"
 #include "h3_equipment.h"
 #include "h3_medals.h"
 #include "h3_forge_ui.h"
 #include "h3_hud_parts.h"
 #include "h3_hud_anims.h"
 #include "h3_campaign.h"
+#include "h3_vehicles.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -94,6 +96,7 @@ HALO_H3_HUD=0: this engine's HUD as before.
 #include "tag_files/tag_groups.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "units/dual_wield.h"
 #include "bitmaps/bitmap_group.h"
 #include "memory/data.h"
@@ -103,6 +106,7 @@ HALO_H3_HUD=0: this engine's HUD as before.
 #include "h3_hud_scoreboard.h"
 #include "h3_hud_tracker.h"
 #include "h3_font.h"
+#include "h3_frame.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -222,10 +226,26 @@ enum
 	CHUD_RENDER_SIZE = 0x40,
 	CHUD_ATTRIBUTES_SIZE = 0x64,
 
-	CHUD_MAXIMUM_DEFINITIONS = 64,
-	CHUD_MAXIMUM_WIDGETS = 640,
-	CHUD_MAXIMUM_ITEMS = 2400,
-	CHUD_MAXIMUM_SOURCES = 96,
+	/* (room for a large Workshop map's: Hugetowers has 105 chud definitions
+	and 158 weapons and equipment. At 64, 47 of the weapons and equipment
+	read last had no HUD of their own) */
+	CHUD_MAXIMUM_DEFINITIONS = 192,
+	CHUD_MAXIMUM_WIDGETS = 1280,
+	CHUD_MAXIMUM_ITEMS = 4800,
+	CHUD_MAXIMUM_SOURCES = 192,
+	CHUD_MAXIMUM_VEHICLES = 48,
+	CHUD_MAXIMUM_SEATS = 160,
+
+	/* a Halo 3 vehicle's tags (MCC's layout; the 360's given in it): the object's model 0x34; the unit's
+	seats 0x258 (0xD4 each: flags 0, label 4, HUD interfaces 0xA4 - 16 each: a chdt reference); the model's
+	variants 0x64 (0x30 each: objects 0x20, 0x1C each: the object 0xC).
+	A seat's flag 5: its rider keeps his weapons */
+	CHUD_OBJE_MODEL = 0x34,
+	CHUD_UNIT_SEATS = 0x258,
+	CHUD_SEAT_SIZE = 0xD4,
+	CHUD_SEAT_HUD = 0xA4,
+	CHUD_HLMT_VARIANTS = 0x64,
+	CHUD_SEAT_FLAG_WEAPONS = 5,
 
 	/* the anchors */
 	CHUD_ANCHOR_TOP_LEFT = 0,
@@ -286,6 +306,10 @@ enum
 	CHUD_STATE_SENSOR_RANGE = 0x10 / 2,
 	CHUD_STATE_ZOOM = 0x16 / 2,
 	CHUD_STATE_HANDS = 0x18 / 2,
+	/* (the hands word's bits) */
+	CHUD_HANDS_NONE = 0x0001,
+	CHUD_HANDS_ONE = 0x0002,
+	CHUD_HANDS_TWO = 0x0004,
 	CHUD_STATE_UNIT = 0x1A / 2,
 	CHUD_STATE_AUTOAIM = 0x1C / 2,
 	CHUD_STATE_WEAPON_PLACE = 0x1E / 2,
@@ -301,6 +325,25 @@ enum
 	CHUD_STATE_SANDBOX = 0x06 / 2,
 	/* (ODST's own words, kept after Halo 3's twenty: the map's 0x16..0x24) */
 	CHUD_STATE_ODST_PDA = 20 + (0x20 - 0x16) / 2,
+	/* (Firefight's ticker, ui\chud\survival_scoreboard: the map's 0x1C - bits 0..3 the round's backing, 9..13 the waves
+	reached: wave_1 0x3E00 .. wave_5 0x2000 -) */
+	CHUD_STATE_ODST_SURVIVAL_WAVE = 20 + (0x1C - 0x16) / 2,
+
+	/* (ODST Firefight's numbers, survival_scoreboard's texts: the timer 41, the score's change 42, the players' scores
+	43..46, the skulls' multiplier 48, the score lost 54, the set 61, the lives 64, the lives given 12 - read from the
+	MCC map's texts and their names) */
+	CHUD_INPUT_ODST_SURVIVAL_LIVES_GIVEN = 12,
+	CHUD_INPUT_ODST_SURVIVAL_TIMER = 41,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_CHANGE = 42,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_1 = 43,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_4 = 46,
+	CHUD_INPUT_ODST_SURVIVAL_SKULLS = 48,
+	CHUD_INPUT_ODST_SURVIVAL_SCORE_LOST = 54,
+	CHUD_INPUT_ODST_SURVIVAL_SET = 61,
+	CHUD_INPUT_ODST_SURVIVAL_LIVES = 64,
+	/* (the bonus round's: its time left, its points so far) */
+	CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME = 65,
+	CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE = 66,
 
 	CHUD_ITEM_BITMAP = 0,
 	CHUD_ITEM_TEXT,
@@ -358,6 +401,7 @@ struct chud_item
 	unsigned char *through_texels;
 	long made_width, made_height, texture_width, texture_height;
 	float made_key[4];
+	float made_ramp;            /* (the display ramp its colours were encoded by: hud_ramp_key) */
 	boolean made;
 	boolean premultiplied;      /* (PV-1 stand-in) its texels made premultiplied in stored space: drawn src x 1 */
 	unsigned long asked;        /* (item_bake's count when it was last asked for: which items are not on screen now) */
@@ -427,13 +471,29 @@ static struct
 	long sandbox_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
+	/* (ODST Firefight, h3_survival.c) its score, set, waves and lives: ui\chud\survival_scoreboard (NONE: not a game of it) */
+	long survival_definition;
+	/* (and its line's words: h3_survival.c's events', in its order - the map's English for the event's string id, of the string
+	list multiplayer\in_game_survival_messages; "" none) */
+	char survival_event_words[32][64];
 	/* the game-start cards, multiplayer_globals' "<game type> Intro UI" chud definitions (NONE: none): by
 	H3_HUD_INTRO_* */
 	long intro_definitions[6];
 	unsigned long scoreboard_variant_string, scoreboard_time_string;
-	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
+	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part), its HUD, and its weap tag (the map's) */
 	long weapon_count;
-	struct { char name[48]; long definition; } weapons[CHUD_MAXIMUM_DEFINITIONS];
+	struct { char name[48]; long definition, tag; } weapons[CHUD_MAXIMUM_DEFINITIONS];
+	/* the vehicles' seats (vehicle_seats_read): a vehicle by its tag's last part, the vehicles its model's
+	variants attach (a Warthog's turret) and its seats - each one's label, flags and own HUD (NONE none) */
+	long vehicle_count, seat_count;
+	struct
+	{
+		char name[48];
+		char children[4][48];
+		long child_count;
+		long first_seat, seat_count;
+	} vehicles[CHUD_MAXIMUM_VEHICLES];
+	struct { char label[32]; unsigned long flags; long definition; } seats[CHUD_MAXIMUM_SEATS];
 	/* the globals' */
 	float colors[32][3];
 	float warp_angle, warp_amount, warp_direction;
@@ -490,10 +550,10 @@ static float getf(unsigned char const *p)
 	return f == f && fabsf(f) < 1.0e6f ? f : 0.0f;
 }
 
-static char const *h3_hud_setting(char const *name)
-{
-	return getenv(name);
-}
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3_hud_setting(name) HALO_ENV_TICK("" name)
 
 /* ---------- private code: textures */
 
@@ -860,7 +920,8 @@ static long definition_read(struct h3_cache *cache, long tag)
 				{
 					item->font = h3_cache_read16(cache, ia + 0x40);
 					item->string_id = h3_cache_read32(cache, ia + 0x44);
-					item->objective_text = item->string_id && !strcmp(h3_cache_string(cache, item->string_id), "chud_campaign_objective_text");
+					item->objective_text = item->string_id && (!strcmp(h3_cache_string(cache, item->string_id), "chud_campaign_objective_text") ||
+						(h3_hud.odst && !strcmp(h3_cache_string(cache, item->string_id), "chud_survival_objective_text")));
 				}
 				else
 				{
@@ -883,7 +944,8 @@ and middle, the grenades') */
 static boolean anchor_known(short anchor)
 {
 	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE ||
-		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11 || anchor == 29 || anchor == 30;
+		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11 || anchor == 29 || anchor == 30 ||
+		(anchor >= 31 && anchor <= 35 && h3_hud.odst && h3_hud.survival_definition != NONE);
 }
 
 /* whether an item can come to be drawn at all (what its sprite is read for) */
@@ -1141,10 +1203,111 @@ static void globals_read(struct h3_cache *cache)
 		h3_hud.scale[1], h3_hud.sensor_offset[0], h3_hud.sensor_offset[1], h3_hud.sensor_radius, h3_hud.grenade_spacing);
 }
 
-char const *h3_maps_directory_of(char const *name);
-
 /* (each load: what is worked out of the globals once - the curve - is worked out again) */
 static unsigned long h3_hud_load_serial;
+
+/* a tag's name's last part (objects\vehicles\warthog\warthog: warthog) into TEXT */
+static void tag_last_part(struct h3_cache *cache, long tag, char *text, size_t size)
+{
+	char const *name = tag != NONE ? h3_cache_tag_name(cache, tag) : NULL, *last;
+
+	last = name ? strrchr(name, '\\') : NULL;
+	snprintf(text, size, "%s", last ? last + 1 : name ? name : "");
+}
+
+/* each vehicle's seats as its tags give them (CHUD_UNIT_SEATS): what a seated player's HUD shows besides a gunner's
+gun - the seat's own HUD interfaces (the Warthog driver's v_driver, the Mongoose's v_mongoose) and the player's weapons
+only where the seat lets him keep them (a passenger's; a driver's and a gunner's are put away) */
+static void vehicle_seats_read(struct h3_cache *cache)
+{
+	long count = h3_cache_tag_count(cache), i;
+
+	for (i = 0; i < count && h3_hud.vehicle_count < CHUD_MAXIMUM_VEHICLES; i++)
+	{
+		struct h3_cache_tag t;
+		long seats, variants, k, model;
+		unsigned long block;
+
+		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'vehi' || !t.address)
+			continue;
+		{
+			long v = h3_hud.vehicle_count;
+
+			memset(&h3_hud.vehicles[v], 0, sizeof(h3_hud.vehicles[v]));
+			tag_last_part(cache, i, h3_hud.vehicles[v].name, sizeof(h3_hud.vehicles[v].name));
+			h3_hud.vehicles[v].first_seat = h3_hud.seat_count;
+			/* (the vehicles its model's variants attach) */
+			model = h3_cache_reference(cache, t.address + CHUD_OBJE_MODEL);
+			{
+				struct h3_cache_tag m;
+
+				if (model != NONE && h3_cache_tag_get(cache, model, &m) && m.address &&
+					h3_cache_block(cache, m.address + CHUD_HLMT_VARIANTS, 0x30, &variants, &block))
+				{
+					for (k = 0; k < variants; k++)
+					{
+						unsigned long objects;
+						long object_count, n;
+
+						if (!h3_cache_block(cache, block + 0x30 * (unsigned long)k + 0x20, 0x1C, &object_count, &objects))
+							continue;
+						for (n = 0; n < object_count && h3_hud.vehicles[v].child_count < 4; n++)
+						{
+							long child = h3_cache_reference(cache, objects + 0x1C * (unsigned long)n + 0xC);
+							struct h3_cache_tag c;
+							char name[48];
+							long q;
+
+							if (child == NONE || !h3_cache_tag_get(cache, child, &c) || c.group_tag != 'vehi')
+								continue;
+							tag_last_part(cache, child, name, sizeof(name));
+							for (q = 0; q < h3_hud.vehicles[v].child_count && strcmp(h3_hud.vehicles[v].children[q], name); q++)
+								;
+							if (q == h3_hud.vehicles[v].child_count)
+								snprintf(h3_hud.vehicles[v].children[h3_hud.vehicles[v].child_count++], 48, "%s", name);
+						}
+					}
+				}
+			}
+			if (h3_cache_block(cache, t.address + CHUD_UNIT_SEATS, CHUD_SEAT_SIZE, &seats, &block))
+			{
+				for (k = 0; k < seats && h3_hud.seat_count < CHUD_MAXIMUM_SEATS; k++)
+				{
+					unsigned long at = block + CHUD_SEAT_SIZE * (unsigned long)k, huds;
+					char const *label = h3_cache_string(cache, h3_cache_read32(cache, at + 4));
+					long hud_count, s = h3_hud.seat_count;
+
+					if (!label || !label[0])
+						continue;
+					snprintf(h3_hud.seats[s].label, sizeof(h3_hud.seats[s].label), "%s", label);
+					h3_hud.seats[s].flags = h3_cache_read32(cache, at);
+					h3_hud.seats[s].definition = NONE;
+					if (h3_cache_block(cache, at + CHUD_SEAT_HUD, 16, &hud_count, &huds) && hud_count > 0)
+						h3_hud.seats[s].definition = definition_read(cache, h3_cache_reference(cache, huds));
+					h3_hud.seat_count++;
+				}
+			}
+			h3_hud.vehicles[v].seat_count = h3_hud.seat_count - h3_hud.vehicles[v].first_seat;
+			if (h3_hud_setting("HALO_H3_HUD_LOG"))
+			{
+				char line[512];
+				int at = 0;
+
+				for (k = 0; k < h3_hud.vehicles[v].seat_count && at < 480; k++)
+				{
+					long s = h3_hud.vehicles[v].first_seat + k;
+
+					at += snprintf(line + at, sizeof(line) - (size_t)at, " %s (flags %lx%s%s)", h3_hud.seats[s].label, h3_hud.seats[s].flags,
+						h3_hud.seats[s].definition != NONE ? ", HUD " : "", h3_hud.seats[s].definition != NONE ? h3_hud.definitions[h3_hud.seats[s].definition].name : "");
+				}
+				platform_log("h3 hud: vehicle %s: %ld attached (%s%s%s), seats:%s", h3_hud.vehicles[v].name,
+					h3_hud.vehicles[v].child_count, h3_hud.vehicles[v].child_count > 0 ? h3_hud.vehicles[v].children[0] : "",
+					h3_hud.vehicles[v].child_count > 1 ? " " : "", h3_hud.vehicles[v].child_count > 1 ? h3_hud.vehicles[v].children[1] : "", line);
+			}
+			h3_hud.vehicle_count++;
+		}
+	}
+}
 
 static void h3_hud_load(void)
 {
@@ -1163,10 +1326,11 @@ static void h3_hud_load(void)
 	h3_hud.generation = halo_map_generation;
 	h3_hud.sandbox_definition = NONE;
 	h3_hud.scoreboard_definition = NONE;
+	h3_hud.survival_definition = NONE;
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
-	cache = h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+	cache = h3_level_map_open(scenario + 3, why, sizeof(why));
 	if (!cache)
 	{
 		platform_log("h3 hud: %s: %s: this engine's HUD", scenario + 3, why);
@@ -1186,6 +1350,43 @@ static void h3_hud_load(void)
 			h3_hud.north = h3_cache_readf(cache, st.address + 0xC);
 	}
 	h3_hud.unit_definition = unit_tag != NONE ? definition_read(cache, unit_tag) : NONE;
+	if (h3_hud.odst && h3_survival_asked())
+	{
+		long survival_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\survival_scoreboard");
+
+		long k;
+
+		h3_hud.survival_definition = survival_tag != NONE ? definition_read(cache, survival_tag) : NONE;
+		long first = 0, range = 0;
+
+		h3_cache_unic_range(cache, h3_cache_find_tag(cache, 'unic', "multiplayer\\in_game_survival_messages"), &first, &range);
+		memset(h3_hud.survival_event_words, 0, sizeof(h3_hud.survival_event_words));
+		for (k = 0; k < h3_survival_event_count() && k < (long)NUMBEROF(h3_hud.survival_event_words); k++)
+		{
+			unsigned long id = h3_cache_string_id(cache, h3_survival_event_name(k));
+			char const *text = id && range > 0 ? h3_cache_locale_text(cache, id, first, range) : NULL;
+			char *out = h3_hud.survival_event_words[k];
+			int n = 0;
+
+			/* (its printable ASCII: a markup's <..> left out) */
+			for (; text && *text && n < (int)sizeof(h3_hud.survival_event_words[k]) - 1; text++)
+			{
+				if (*text == '<')
+				{
+					while (*text && *text != '>')
+						text++;
+					if (!*text)
+						break;
+					continue;
+				}
+				if ((unsigned char)*text >= 0x20 && (unsigned char)*text < 0x7F)
+					out[n++] = *text;
+			}
+			out[n] = 0;
+			if (h3_hud_setting("HALO_H3_HUD_LOG"))
+				platform_log("h3 hud: Firefight's event %s: string id %08lx, words \"%s\"", h3_survival_event_name(k), id, out);
+		}
+	}
 	/* (Forge's monitor HUD, a multiplayer map's) */
 	{
 		long sandbox_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\sandbox");
@@ -1302,8 +1503,10 @@ static void h3_hud_load(void)
 		name = h3_cache_tag_name(cache, i);
 		last = strrchr(name, '\\');
 		snprintf(h3_hud.weapons[h3_hud.weapon_count].name, sizeof(h3_hud.weapons[0].name), "%s", last ? last + 1 : name);
+		h3_hud.weapons[h3_hud.weapon_count].tag = i;
 		h3_hud.weapons[h3_hud.weapon_count++].definition = definition;
 	}
+	vehicle_seats_read(cache);
 	sprites_read(cache);
 	h3_cache_close(cache);
 	{
@@ -1422,6 +1625,13 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 	unsigned int key[2];
 #endif
 	boolean odst_curved;
+
+	if (h3_hud_objective_line && !h3_hud.odst)
+	{
+		*out_x = (0.5f * w + (x - 0.5f * w) * 0.925f) * h3_hud.view_scale;
+		*out_y = (0.5f * h + (y - 0.5f * h) * 0.8625f) * h3_hud.view_scale;
+		return;
+	}
 
 	if (h3_hud_objective_line && !h3_hud.odst)
 	{
@@ -1625,6 +1835,14 @@ static boolean anchor_point(short anchor, float *x, float *y)
 	case CHUD_ANCHOR_EQUIPMENT: *x = 37.0f, *y = 0.0f; break;
 	/* (the scoreboard's places - S.B. Friendly 10, S.B. Enemy 11 -: score_meter_draw's two bars' right
 	ends, the friendly over the enemy. Forge's budget bar hangs from the friendly's) */
+	/* (ODST Firefight's score display: 31 its top bar's, 32..35 the players' bars' - each bar right-justified at its point, its
+	emblem 160 to the left. STAND-IN: the canvas's top right corner for all five, the bars' own offsets under it - which
+	anchor is where in ODST is not read; solo shows the first bar alone) */
+	case 31: case 32: case 33: case 34: case 35:
+		if (!h3_hud.odst || h3_hud.survival_definition == NONE)
+			return FALSE;
+		*x = w, *y = 0.0f;
+		break;
 	/* (29, 30: the score display's markers beside its friendly and enemy bars, at their points) */
 	case 29: case 30:
 		if (!h3_hud_score_display_drawn)
@@ -1713,8 +1931,24 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_SCORE_FRIENDLY: return h3_hud_scores[0];
 	case CHUD_INPUT_SCORE_ENEMY: return h3_hud_scores[1];
 	case CHUD_INPUT_SCORE_MAXIMUM: return h3_hud_scores[2];
-	default: return 0.0f;
+	default: break;
 	}
+	/* (ODST Firefight's, h3_survival.c: the score, the set from 1, the lives) */
+	if (h3_hud.odst && h3_survival_state()->on)
+	{
+		struct h3_survival_state const *survival = h3_survival_state();
+
+		switch (input)
+		{
+		case CHUD_INPUT_ODST_SURVIVAL_SCORE_1: return (float)survival->score;
+		case CHUD_INPUT_ODST_SURVIVAL_SET: return (float)(survival->set < 0 ? 1 : survival->set + 1);
+		case CHUD_INPUT_ODST_SURVIVAL_LIVES: return (float)(survival->lives < 0 ? 0 : survival->lives);
+		case CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME: return (float)h3_survival_bonus_ticks_left() / 30.0f;
+		case CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE: return (float)(survival->bonus_timer_since != NONE ? survival->score - survival->bonus_score_start : 0);
+		default: break;
+		}
+	}
+	return 0.0f;
 }
 
 /* an input as a share of its whole (0..1): what an animation driven by it is
@@ -1780,35 +2014,24 @@ static boolean h3_hud_gamma(void)
 
 /* (as measured on the 360: a HUD colour c is stored 32 x c, linearly, in the 10-bit float target (3-bit exponent, bias 3, 7-bit
 mantissa, below 0.25 without the hidden bit; 1 and over clip at code 1023); the screen shows its 10 bits as a plain
-0..1023 number through the game's gamma ramp (its table, linear between). So c reaches the screen as
-ramp(code(32 c)): 1 -> 1.0, 0.5 -> 0.668, 0.25 -> 0.440, 0.125 -> 0.285. HALO_H3_PV1=0: the square root, as before.
-ODST: the square root too - this was measured on Halo 3 only) */
+0..1023 number through the game's display ramp, the same as the level's picture (h3_frame_display_ramp, at the player's
+brightness setting). So c reaches the screen as ramp(code(32 c)): at the default 1 -> 1.0, 0.5 -> 0.701, 0.25 -> 0.491,
+0.125 -> 0.344. HALO_H3_PV1=0: the square root, as before. ODST: the square root too - this was measured on Halo 3 only) */
 static float hud_encode(float c)
 {
-	static float const ramp[34] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
-		0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
-		0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f };
-	float y, v, t, f;
-	int e, i;
-
 	if (!h3_pv1_enabled() || h3_hud.odst)
 		return sqrtf(c > 0.0f ? c : 0.0f);
-	y = (c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c) * 32.0f;
-	if (y < 0.25f)
-		v = y * 512.0f;
-	else
-	{
-		e = (int)floorf(log2f(y));
-		e = e > 4 ? 4 : e;
-		v = 128.0f * (float)(e + 3) + fminf((y / exp2f((float)e) - 1.0f) * 128.0f, 127.0f);
-	}
-	/* (code 1023, the top: the ramp's last entry, 1.0 - so white is 255, not 254) */
-	if (v >= 1023.0f)
+	/* (code 1023, the top - 32 c from 31.875 -: white is 255 on the 360's screen, not 254) */
+	if (c >= 31.875f / 32.0f)
 		return 1.0f;
-	t = v / 32.0f;
-	i = (int)t > 31 ? 31 : (int)t;
-	f = t - (float)i;
-	return ramp[i] + (ramp[i + 1] - ramp[i]) * f;
+	return h3_frame_display_ramp(c);
+}
+
+/* (what the encoded colours depend on besides the colour: the ramp's exponent - the brightness setting - and its
+BT.709 re-encode) */
+static float hud_ramp_key(void)
+{
+	return h3_frame_ramp_exponent() * (h3_frame_ramp_bt709() ? -1.0f : 1.0f);
 }
 
 /* (the 360's sprites blend in the stored space. STAND-IN, see the header: the sprite's colour x its alpha is
@@ -1867,10 +2090,11 @@ static float hud_through(float e, float a)
 	static float table[HUD_THROUGH_STEPS + 1][HUD_THROUGH_STEPS + 1];
 	static boolean made;
 	static int made_pv1 = -1;
+	static float made_ramp;
 	float fe, fa, m0, m1;
 	int ie, ia;
 
-	if (!made || made_pv1 != (int)h3_pv1_enabled())
+	if (!made || made_pv1 != (int)h3_pv1_enabled() || made_ramp != hud_ramp_key())
 	{
 		float scene[HUD_THROUGH_SAMPLES + 1], sum_dd = 0.0f;
 		int i, j, k;
@@ -1902,6 +2126,7 @@ static float hud_through(float e, float a)
 		}
 		made = TRUE;
 		made_pv1 = (int)h3_pv1_enabled();
+		made_ramp = hud_ramp_key();
 	}
 	e = e < 0.0f ? 0.0f : e > 1.0f ? 1.0f : e;
 	a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
@@ -2141,6 +2366,15 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	key[1] = dynamic ? (item->render.output_scalar[1] == 6 ? scalar[1] : floorf(scalar[1] + 0.5f)) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
 	key[3] = dynamic ? values->flash : 0.0f;
+	/* (the display ramp changed - the brightness setting -: every texture of the item made again, none made before
+	drawn) */
+	if (item->made_ramp != hud_ramp_key())
+	{
+		item->made = FALSE;
+		for (k = 0; k < CHUD_MADE_BEFORE; k++)
+			item->made_before[k].width = -1;
+		item->made_ramp = hud_ramp_key();
+	}
 	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
 		item->premultiplied == premultiplied)
 		return item->texture != NULL;
@@ -2198,11 +2432,20 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 				item->premultiplied = was_premultiplied;
 				return TRUE;
 			}
-			/* (the one let go to make room) */
-			texture_free(texture);
-			texture_free(through);
-			item->texture = NULL;
-			item->through = NULL;
+			/* (the one let go to make room: of the size the item's texels are, it is written again below rather than
+			freed and a new one made - a flashing meter let one go and made one with every frame) */
+			if (texture && item->texels && t_w == item->texture_width && t_h == item->texture_height)
+			{
+				item->texture = texture;
+				item->through = through;
+			}
+			else
+			{
+				texture_free(texture);
+				texture_free(through);
+				item->texture = NULL;
+				item->through = NULL;
+			}
 			item->made = FALSE;
 		}
 	}
@@ -3195,7 +3438,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
 	{
 		struct chud_widget const *widget = &h3_hud.widgets[w];
-		boolean widget_shown, objective;
+		boolean widget_shown, objective, survival_line = FALSE;
 		wchar_t const *objective_words = NULL;
 
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
@@ -3204,8 +3447,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		/* (a game-start card: its collections for this game, intro_draw) */
 		if (definition == h3_hud_intro_drawing && !intro_collection_wanted(widget->name))
 			continue;
-		/* (ODST: the widgets that "die on active" are its start-up lines) */
-		if (h3_hud.odst && (widget->base_flags & 1))
+		/* (ODST: the widgets that "die on active" are its start-up lines; not Firefight's score display's) */
+		if (h3_hud.odst && (widget->base_flags & 1) && definition != h3_hud.survival_definition)
 			continue;
 		widget_shown = state_holds(widget->state, values->state);
 		/* (the mission's objective line - the collection "campaign_objectives", a bar and its words -: its state
@@ -3213,6 +3456,45 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		objective = !strcmp(widget->name, "campaign_objectives");
 		if (objective)
 			widget_shown = h3_campaign_text_line(&objective_words);
+		/* (ODST Firefight's line - survival_state, a yellow bar and its words -: up while an event of the scripts' is,
+		h3_survival.c, its words the map's English for the event's string id) */
+		else if (h3_hud.odst && !strncmp(widget->name, "survival_state", 14))
+		{
+			static wchar_t survival_words[64];
+			long event = h3_survival_event_shown(NULL);
+			char const *words = event >= 0 && event < (long)NUMBEROF(h3_hud.survival_event_words) ? h3_hud.survival_event_words[event] : "";
+			long k;
+
+			if (widget_shown && words[0])
+			{
+				long n = 0;
+
+				/* (its token: the bonus round's target, the scripts') */
+				for (k = 0; words[k] && n < (long)NUMBEROF(survival_words) - 1; k++)
+				{
+					if (!strncmp(words + k, "#bonus_round_target_score", 25))
+					{
+						char number[16];
+						int d;
+
+						snprintf(number, sizeof(number), "%ld", h3_survival_state()->bonus_target);
+						for (d = 0; number[d] && n < (long)NUMBEROF(survival_words) - 1; d++)
+							survival_words[n++] = (wchar_t)number[d];
+						k += 24;
+						continue;
+					}
+					survival_words[n++] = (wchar_t)(unsigned char)words[k];
+				}
+				/* (its trailing space left out) */
+				while (n > 0 && survival_words[n - 1] == L' ')
+					n--;
+				survival_words[n] = 0;
+				objective_words = survival_words;
+				survival_line = TRUE;
+			}
+			else
+				widget_shown = FALSE;
+		}
 		if (!widget_shown && !animated)
 		{
 			if (log)
@@ -3272,6 +3554,15 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				alpha = 0.35f;
 			if (posed)
 				;
+			/* (Firefight's line: its parts rest clear - its animations bring them in, not played on ODST's HUD -: up whole
+			while the event is, faded in over its first quarter second and out over its last half) */
+			else if (survival_line)
+			{
+				long age = 0;
+
+				h3_survival_event_shown(&age);
+				alpha *= PIN(MIN((float)age / 8.0f, (float)(120 - age) / 15.0f), 0.0f, 1.0f);
+			}
 			else if (h3_hud.odst)
 				alpha *= item->rest_alpha;
 			/* (the widget's alpha scale on Simple and Really Simple sprites - the helmet's edges 0.25; where the scale is
@@ -3360,7 +3651,20 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				}
 				if ((item->render.input == CHUD_INPUT_PICKUP && !posed) || item->render.input == CHUD_INPUT_ZERO)
 					continue;
+				/* (Firefight's: the score, the set and the lives shown; the timer - no time limit read -, the score's
+				changes, the other players', the skulls' multiplier and the lives given are not kept: not shown) */
+				if (definition == h3_hud.survival_definition && item->render.input != CHUD_INPUT_ODST_SURVIVAL_SCORE_1 &&
+					item->render.input != CHUD_INPUT_ODST_SURVIVAL_SET && item->render.input != CHUD_INPUT_ODST_SURVIVAL_LIVES &&
+					item->render.input != CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME && item->render.input != CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE)
+					continue;
 				snprintf(text, sizeof(text), "%ld", (long)(value + 0.5f));
+				/* (the bonus round's time left: "0:42", rounded up) */
+				if (definition == h3_hud.survival_definition && item->render.input == CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME)
+				{
+					long seconds = (long)ceilf(value);
+
+					snprintf(text, sizeof(text), "%ld:%02ld", seconds / 60, seconds % 60);
+				}
 				/* (Forge's money left: "$2317", as Halo 3's budget meter) */
 				if (item->render.input == CHUD_INPUT_BUDGET_LEFT)
 					snprintf(text, sizeof(text), "$%ld", (long)(value + 0.5f));
@@ -3567,14 +3871,23 @@ static long weapon_definition(long definition_index)
 }
 
 /* (FALSE: the weapon has no Halo 3 HUD - a stand-in of the kit's) */
+static boolean weapon_draw_hud(short local_player_index, long weapon_index, long hud, struct chud_values *values, unsigned short place);
+
 static boolean weapon_draw(short local_player_index, long weapon_index, struct chud_values *values, unsigned short place)
 {
 	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+
+	return weapon && weapon_draw_hud(local_player_index, weapon_index, weapon_definition(weapon->definition_index), values, place);
+}
+
+/* a weapon's values drawn by the Halo 3 HUD hud (NONE: FALSE, none) */
+static boolean weapon_draw_hud(short local_player_index, long weapon_index, long hud, struct chud_values *values, unsigned short place)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 	struct weapon_definition *definition;
-	long hud;
 	boolean magazine;
 
-	if (!weapon || (hud = weapon_definition(weapon->definition_index)) == NONE)
+	if (!weapon || hud == NONE)
 		return FALSE;
 	definition = weapon_definition_get(weapon->definition_index);
 	magazine = definition->weapon.magazines.count > 0 && definition->weapon.heat_loss_per_second <= 0.0f;
@@ -3600,6 +3913,82 @@ static boolean weapon_draw(short local_player_index, long weapon_index, struct c
 		values->state[CHUD_STATE_AUTOAIM] = (unsigned short)(0x0001 | ((h3_hud_anims_pickups() & 0x10) ? 0x0002 : 0));
 	}
 	definition_draw(local_player_index, hud, values);
+	return TRUE;
+}
+
+/* a vehicle of vehicle_seats_read's by its tag's last part; NONE none */
+static long vehicle_find(char const *name)
+{
+	long v;
+
+	for (v = 0; v < h3_hud.vehicle_count; v++)
+	{
+		if (!strcmp(h3_hud.vehicles[v].name, name))
+			return v;
+	}
+	return NONE;
+}
+
+/* (h3_hud_draw) a seated unit's seat as the vehicles' tags give it (vehicle_seats_read): its own HUD (NONE none) and
+whether its rider keeps his weapons. The made vehicle is named after its Halo 3 vehicle (h2\\vehicles\\warthog: warthog);
+a seat the vehicle's own tag does not hold is one of the vehicles it attaches (the Warthog's gunner seat is its
+turret's). FALSE: not seated, or a seat the tags do not hold (drawn as before). HALO_H3_HUD_SEATS=0: as before */
+static boolean seat_hud_find(struct unit_datum const *unit, long *seat_hud, boolean *keeps_weapons)
+{
+	struct object_datum *vehicle;
+	struct unit_definition const *definition;
+	struct unit_seat const *seat;
+	static char const *const stock[][2] =
+	{
+		{ "W-driver", "warthog_d" }, { "W-passenger", "warthog_p" }, { "W-gunner", "warthog_g" }, { "G-driver", "ghost_d" },
+	};
+	char const *name, *last, *label;
+	long found = NONE, v, k, c;
+
+	if ((h3_hud_setting("HALO_H3_HUD_SEATS") && !atoi(h3_hud_setting("HALO_H3_HUD_SEATS"))) ||
+		unit->object.parent_object_index == NONE || unit->unit.parent_seat_index == NONE ||
+		!(vehicle = object_try_and_get(unit->object.parent_object_index)) || !TEST_FLAG(_object_mask_unit, vehicle->object.type))
+	{
+		return FALSE;
+	}
+	definition = unit_definition_get(vehicle->definition_index);
+	if (unit->unit.parent_seat_index < 0 || unit->unit.parent_seat_index >= definition->unit.seats.count ||
+		!(name = tag_get_name(vehicle->definition_index)))
+	{
+		return FALSE;
+	}
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, unit->unit.parent_seat_index, struct unit_seat);
+	label = seat->label;
+	/* (the made Warthog and Ghost keep their stand-in's labels for Halo 3's: h2_vehicles.c) */
+	for (k = 0; k < (long)NUMBEROF(stock); k++)
+	{
+		if (!strcmp(label, stock[k][0]))
+			label = stock[k][1];
+	}
+	last = strrchr(name, '\\');
+	last = last ? last + 1 : name;
+	if ((v = vehicle_find(last)) == NONE)
+		return FALSE;
+	/* (the seat on the vehicle itself, else on one it attaches) */
+	for (c = -1; c < h3_hud.vehicles[v].child_count && found == NONE; c++)
+	{
+		long o = c < 0 ? v : vehicle_find(h3_hud.vehicles[v].children[c]);
+
+		if (o == NONE)
+			continue;
+		for (k = h3_hud.vehicles[o].first_seat; k < h3_hud.vehicles[o].first_seat + h3_hud.vehicles[o].seat_count; k++)
+		{
+			if (!strcmp(h3_hud.seats[k].label, label))
+			{
+				found = k;
+				break;
+			}
+		}
+	}
+	if (found == NONE)
+		return FALSE;
+	*seat_hud = h3_hud.seats[found].definition;
+	*keeps_weapons = TEST_FLAG(h3_hud.seats[found].flags, CHUD_SEAT_FLAG_WEAPONS);
 	return TRUE;
 }
 
@@ -3756,10 +4145,12 @@ int h3_hud_draw(
 {
 	struct unit_datum *unit;
 	struct chud_values values;
-	long weapon_index = NONE, left_weapon_index;
+	long weapon_index = NONE, left_weapon_index, gunner_hud = NONE;
 	float width, height;
 	boolean weapon_drawn;
 	boolean campaign = !game_engine_running();
+	boolean seated, keeps_weapons = TRUE;
+	long seat_hud = NONE;
 
 	h3_hud_load();
 	/* (ODST: VISR follows the player's flashlight - the PC's flashlight key,
@@ -3807,6 +4198,10 @@ int h3_hud_draw(
 	left_weapon_index = dual_wield_left_weapon(unit_index);
 	if (unit->unit.current_weapon_index != NONE)
 		weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+	/* (seated: his weapons' HUDs only where the seat lets him keep them) */
+	seated = seat_hud_find(unit, &seat_hud, &keeps_weapons);
+	if (seated && !keeps_weapons)
+		weapon_index = left_weapon_index = NONE;
 	/* (the animations': the HUD made anew for another unit, the pickups, and the warnings widgets flash by - the
 	shields out, each grenade kind with none left: the 360's bits 2..5 of their word, MCC's 8..11) */
 	if (!h3_hud.odst)
@@ -3854,8 +4249,13 @@ int h3_hud_draw(
 		values.state[CHUD_STATE_ZOOM] = (unsigned short)(level == NONE ? 1 : level == 0 ? 2 : 4);
 		h3_hud1_zoomed = level != NONE;
 	}
-	/* (bit 0 no weapon in hand - the unarmed crosshair -, bit 1 one) */
-	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index != NONE ? 2 : 1);
+	/* (bit 0 no weapon in hand - the unarmed crosshair -, bit 1 one, bit 2 two: while a second weapon is
+	held Halo 3 sets the two-weapon bit in place of the one-weapon bit. The Spartan HUD's grenade widgets ask
+	for bit 0 or 1, so they go while dual wielding and the left weapon's rounds take their corner, as in
+	Halo 3. HALO_H3_HUD_DUAL_HANDS=0: the one-weapon bit while dual wielding too, as before) */
+	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index == NONE ? CHUD_HANDS_NONE :
+		left_weapon_index != NONE && !(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS") && !atoi(h3_hud_setting("HALO_H3_HUD_DUAL_HANDS"))) ?
+		CHUD_HANDS_TWO : CHUD_HANDS_ONE);
 	/* (the unit: the sensor, the grenade chosen, shields; bit 7 is set of
 	everything the Spartan's HUD shows in play; bit 8 the helmet's edges, which
 	the tag test shows in the campaign and not in a multiplayer game) */
@@ -3882,6 +4282,14 @@ int h3_hud_draw(
 		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
 		values.state[CHUD_STATE_UNIT] |= 0x0100;
 		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
+		/* (Firefight, h3_survival.c: the game engine word's survival bit - 0x8000; infection 0x1000, VIP 0x0800 and
+		juggernaut 0x0100 by the widgets that ask them - and the show word's 0x40, the two survival_state asks.
+		HALO_ODST_SURVIVAL_HUD=0: not shown) */
+		if (h3_survival_state()->on && !(h3_hud_setting("HALO_ODST_SURVIVAL_HUD") && !atoi(h3_hud_setting("HALO_ODST_SURVIVAL_HUD"))))
+		{
+			values.state[0] |= 0x8000;
+			values.state[0x0E / 2] |= 0x0040;
+		}
 	}
 
 	/* (tests: HALO_H3_HUD_BACKDROP=RRGGBB, the view filled with a colour
@@ -3912,10 +4320,51 @@ int h3_hud_draw(
 		h3_hud1_pass = 2;
 	}
 	definition_draw(local_player_index, h3_hud.unit_definition, &values);
-	weapon_drawn = weapon_draw(local_player_index, weapon_index, &values, 0x0001);
+	/* (ODST Firefight: its ticker - the round's backing, the waves reached, the set, the lives - and the score) */
+	if (h3_hud.survival_definition != NONE && h3_survival_state()->on && !h3_hud1_zoomed &&
+		!(h3_hud_setting("HALO_ODST_SURVIVAL_HUD") && !atoi(h3_hud_setting("HALO_ODST_SURVIVAL_HUD"))))
+	{
+		struct h3_survival_state const *survival = h3_survival_state();
+		short round = survival->bonus ? 3 : (short)PIN(survival->round, 0, 2), wave = (short)PIN(survival->wave, 0, 4);
+
+		/* (bit 6: the bonus round's clock up - its widget's) */
+		values.state[CHUD_STATE_ODST_SURVIVAL_WAVE] = (unsigned short)((1 << round) | (survival->wave >= 0 && !survival->bonus ?
+			1 << (9 + wave) : 0) | (survival->bonus_timer_shown ? 1 << 6 : 0));
+		definition_draw(local_player_index, h3_hud.survival_definition, &values);
+	}
+	/* (a gunner - the Warthog's, the Elephant turret's, a mounted turret's: the gun of the vehicle he sits in, by
+	its Halo 3 weapon's HUD - its reticle, rounds and heat -, the gun Halo 3 makes his. He holds no weapon of his own
+	there, so nothing was drawn: no reticle. HALO_H3_HUD_GUNNER=0: as before) */
+	{
+		struct object_datum *vehicle = unit->object.parent_object_index != NONE ? object_try_and_get(unit->object.parent_object_index) : NULL;
+		struct unit_datum *vehicle_unit = (struct unit_datum *)vehicle;
+		char const *setting = h3_hud_setting("HALO_H3_HUD_GUNNER");
+
+		if (vehicle && vehicle->object.type == _object_type_vehicle && vehicle_unit->unit.gunner_object_index == unit_index &&
+			vehicle_unit->unit.current_weapon_index != NONE && !(setting && !atoi(setting)))
+		{
+			long gun = h3_vehicles_gun(tag_get_name(vehicle->definition_index)), k;
+
+			for (k = 0; gun != NONE && k < h3_hud.weapon_count; k++)
+			{
+				if (h3_hud.weapons[k].tag == gun)
+				{
+					weapon_index = vehicle_unit->unit.weapon_object_indices[vehicle_unit->unit.current_weapon_index];
+					gunner_hud = h3_hud.weapons[k].definition;
+					break;
+				}
+			}
+		}
+	}
+	weapon_drawn = gunner_hud != NONE ? weapon_draw_hud(local_player_index, weapon_index, gunner_hud, &values, 0x0001) :
+		weapon_draw(local_player_index, weapon_index, &values, 0x0001);
 	if (left_weapon_index != NONE)
 		weapon_draw(local_player_index, left_weapon_index, &values, 0x0002);
-	/* (the weapon on the back: its HUD's backpack widgets) */
+	/* (the seat's own HUD) */
+	if (seated && seat_hud != NONE)
+		definition_draw(local_player_index, seat_hud, &values);
+	/* (the weapon on the back: its HUD's backpack widgets; none while the seat puts his weapons away) */
+	if (!seated || keeps_weapons)
 	{
 		short slot;
 
@@ -3992,7 +4441,7 @@ int h3_hud_sandbox_draw(
 	values.state[CHUD_STATE_SCREEN] = 0x0001;
 	values.state[CHUD_STATE_SENSOR_RANGE] = 0x0002;
 	values.state[CHUD_STATE_ZOOM] = 0x0001;
-	values.state[CHUD_STATE_HANDS] = 0x0001;
+	values.state[CHUD_STATE_HANDS] = CHUD_HANDS_NONE;
 	values.state[CHUD_STATE_UNIT] = 0x0001 | 0x0080;
 	values.state[CHUD_STATE_AUTOAIM] = 0x0001;
 	values.state[CHUD_STATE_LOCK] = 0x0001;
@@ -4005,6 +4454,12 @@ int h3_hud_sandbox_draw(
 	return TRUE;
 }
 
+
+/* (h3_warm.c, the loading screen still up) the level's HUD read now, as its first draw reads it */
+void h3_hud_read(void)
+{
+	h3_hud_load();
+}
 
 /* ---------- the HUD's parts in files of their own (h3_hud_parts.h) */
 
@@ -4026,7 +4481,7 @@ struct h3_cache *h3_hud_parts_cache(void)
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded())
 		return NULL;
 	why[0] = 0;
-	return h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+	return h3_level_map_open(scenario + 3, why, sizeof(why));
 }
 
 float h3_hud_parts_width(void)

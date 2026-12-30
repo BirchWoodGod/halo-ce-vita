@@ -2,7 +2,7 @@
 MEDAL_LINES.H
 
 Which kill feed line a local player's medals go with (display.medals,
-port/linux/game/medal_hud.c). A kill's medals are worked out just before
+port/common/ui/game/medal_hud.c). A kill's medals are worked out just before
 the game prints the kill's line, in the same tick: they wait here for the
 next line printed that tick, and are kept with it by its time and number.
 Medals no line took (none was printed in their tick) are leftovers: the

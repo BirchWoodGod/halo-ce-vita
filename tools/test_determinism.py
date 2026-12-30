@@ -29,9 +29,11 @@ replays with every [tuning] drawing knob at its most (TUNING_MOST): the
 knobs change only what is drawn, so the hashes must still agree. With
 --display-extras the replays turn on the display settings that only change
 this machine's view (DISPLAY_EXTRAS: the death camera kept on the body, the
-scoreboard always up, other players drawn red), and must agree too. A replay
-counts as a local game for them (render.c's render_tuning), so every one
-goes as far as it can.
+scoreboard always up, other players drawn red, the cameras following the
+recording's aim), and must agree too. A replay counts as a local game for
+them (render.c's render_tuning), so every one goes as far as it can. The
+replays must log that the replay camera is on and the recording must not,
+so --display-extras fails on a build without debug.replay_camera.
 
 With --host-rules every run plays with the host's own rules on
 (HOST_RULES_ON: items respawning every 5 seconds, the host spectating), the
@@ -78,6 +80,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULT_MAP = "bloodgulch"
+# the game type every run hosts (--variant: any built-in's name, as
+# debug.network_test takes it: ctf, grifball, gun_game, ...)
+VARIANT = "slayer"
 # the stock maps --save-golden and --golden play, one game each
 GOLDEN_MAPS = ("bloodgulch", "hangemhigh", "chillout", "prisoner", "damnation", "sidewinder")
 DEFAULT_TICKS = 900  # 30 seconds of play
@@ -125,6 +130,7 @@ HOST_RULES_LINES = (b"host rules: weapons and powerups respawn every 5 s", b"hos
 DISPLAY_EXTRAS = {
     "HALO_DEATH_CAMERA": "body",
     "HALO_AUTO_SCOREBOARD": "always",
+    "HALO_REPLAY_CAMERA": "true",
     "HALO_SIMPLE_COLORS": "true",
 }
 
@@ -251,7 +257,7 @@ def play(binary, maps, work, name, mode, inputs, game_map, ticks, seed, local_pl
     env = copy_environment(folder, maps, address)
     hashes = os.path.join(folder, "hashes.txt")
     env.update({
-        "HALO_NETWORK_TEST": f"host:{game_map}:slayer",
+        "HALO_NETWORK_TEST": f"host:{game_map}:{VARIANT}",
         # (split screen players join the lobby a second apart, from its
         # second second: network_test.c)
         "HALO_NETWORK_TEST_START": str(HOST_START + local_players),
@@ -386,6 +392,12 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
         extra_env=replay_env)
     replay_b = play(binary, maps, work, "replay-b", "replay", inputs, game_map, ticks, seed, local_players,
         extra_env=replay_env)
+    if display_extras:
+        for name in ("record", "replay-a", "replay-b"):
+            with open(os.path.join(work, name, "out.log"), "rb") as output:
+                enabled = b"determinism: replay camera enabled" in output.read()
+            if enabled != (name != "record"):
+                raise RuntimeError(f"{name}: unexpected replay camera state")
     if air_turn_aim:
         for name in ("record", "replay-a", "replay-b"):
             with open(os.path.join(work, name, "out.log"), "rb") as output:
@@ -552,10 +564,13 @@ def test_recording_keeps_the_host_rule():
 
 
 def main():
+    global VARIANT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", default=os.path.join(ROOT, "build", "linux", "chupathingy"))
     parser.add_argument("--maps", required=True, help="a folder of the stock Xbox maps")
     parser.add_argument("--map", default=DEFAULT_MAP)
+    parser.add_argument("--variant", default=VARIANT,
+        help="the built-in game type the runs host (slayer; ctf, grifball, gun_game, ...)")
     parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--local-players", type=int, default=1, help="split screen players, 1 to 4")
@@ -581,6 +596,7 @@ def main():
     parser.add_argument("--drawn", action="store_true",
         help="draw every run offscreen with OpenGL (the render runs beside the tick)")
     args = parser.parse_args()
+    VARIANT = args.variant
     if args.save_golden or args.golden:
         try:
             if args.save_golden:

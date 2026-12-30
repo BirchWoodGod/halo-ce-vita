@@ -127,6 +127,18 @@ host path below the data root. Components are matched case-insensitively
 against what exists on disk, as the Xbox file system is case-insensitive. */
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 const char *platform_data_root(void);
+/* the platform layer's files by Xbox path, for the port's own code (the
+Win32 calls the game makes, CreateDirectoryA and FindFirstFileA, are these):
+a folder made, 0, else -1 with errno; whether a file (not a folder) is
+there; a folder's entries whose names match a pattern (the path's last
+part, '*' and '?' as Win32's), the next one's name into name, 0 at the end.
+(A file by its host path, one platform_translate_path gave, is opened with
+platform_host_fopen, xbox_files.c) */
+int platform_make_folder(const char *xbox_path);
+int platform_file_exists(const char *xbox_path);
+void *platform_find_open(const char *xbox_pattern);
+int platform_find_next(void *find, char *name, unsigned long size);
+void platform_find_close(void *find);
 /* on the desktop, when the data root has no maps folder: offers to copy it
 out of an Xbox disc image into destination (sdl_platform.c; the launcher's
 Welcome, launcher.c), and quits if the player declines; nonzero once
@@ -220,6 +232,9 @@ const char *platform_game_assets_game(int index, const char **pack);
 /* whether the data root has assets_<game>/maps for a pack id (the game's
 name in game, its size game_size), else FALSE */
 int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+/* whether Stubbs the Zombie's maps folder holds its PC release's maps,
+which the game can't play, rather than the Xbox's (xbox_files.c) */
+int platform_stubbs_pc_maps(void);
 /* one of the game's own folders (port_folders.h: data/ and logs/ in the
 data root, cache/ and private/ in the save root, or paths.logs and
 paths.cache), made if need be */
@@ -303,12 +318,15 @@ its window lower (HALO_CONSOLE_WINDOW_HIGH) */
 Android build's: four times a 128 MB development kit's, for their larger
 texture cache (halo_port_capacity.h), and eight times in the 64-bit builds,
 whose window is in their own Xbox address space and backed only where it is
-written (xbox_memory.c): the 64-bit desktop clients and Android's, not the
-dedicated server, iOS and tvOS (their memory limits) or a console port; the
-same test as halo_port_capacity.h's texture cache, and
-port/windows/src/win32_memory_watch.c has the same */
-#if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && \
-	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
+written (xbox_memory.c): the 64-bit desktop clients and Android's, not
+iOS and tvOS (their memory limits) or a console port; the same test as
+halo_port_capacity.h's texture cache but for the dedicated server, and
+port/windows/src/win32_memory_watch.c has the same. The 64-bit dedicated
+server has it in a build with the modes, where its Halo 3 tag cache is the
+clients' (halo_port_capacity.h, a Halo 3 level's room: 256 MB, which with
+its 256 MB texture cache does not fit 512 MB), and 512 MB otherwise */
+#if defined(HALO_64BIT) && (!defined(HALO_SERVER) || defined(HALO_HALO2)) && !defined(HALO_CONSOLE) && \
+	!defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
 #define PLATFORM_CONTIGUOUS_SIZE 0x40000000U
 #else
 #define PLATFORM_CONTIGUOUS_SIZE 0x20000000U
@@ -445,6 +463,13 @@ void memory_watch_prepare_write(void *address, unsigned long size);
 void memory_watch_forget(void *address, unsigned long size);
 
 /* ---------- time */
+
+/* the platform layer's own, for the port's code (the Win32 calls the game
+makes, Sleep and QueryPerformanceCounter, are its imitation of the Xbox's):
+the calling thread waits milliseconds; a monotonic clock in microseconds,
+which debug.fixed_step doesn't hold (xbox_kernel.c) */
+void platform_sleep_ms(unsigned long milliseconds);
+unsigned long long platform_microseconds(void);
 
 /* sleep until a CLOCK_MONOTONIC deadline (clock_nanosleep with
 TIMER_ABSTIME, which macOS lacks) */

@@ -17,7 +17,7 @@ MAP_ARCHIVE_MAXIMUM_SIZE, and to exactly its stated size and CRC-32.
 The header is then checked as the game's loader reads it (cache_files.c,
 map_families.c): a Custom Edition multiplayer map, its ranges within the
 file, named for the map asked for, and the host's version of it. The game's
-own checks (port/linux/game/ce_map_checks.c) still read the whole map
+own checks (port/common/content/game/ce_map_checks.c) still read the whole map
 before it is played.
 */
 

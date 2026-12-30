@@ -155,6 +155,9 @@ its pointers' alignment, so the rest start sizeof(definition) in. */
 /* the same, contiguous, for code that walks them as an array (hs_runtime.c) */
 short const *hs_function_parameter_types(
 	struct hs_function_definition const *function);
+/* port: those copies let go (a Halo 2 level's functions made again) */
+void hs_function_parameter_types_forget(
+	void);
 #endif
 
 struct hs_external_global_definition
@@ -214,6 +217,10 @@ boolean hs_runtime_waiting_on_call(
 not a map's own script or global (hs_runtime.c) */
 boolean hs_runtime_thread_is_console(
 	long thread_index);
+/* port: the expression the running script evaluates now (a function's
+call while its function runs), NONE when no script runs (hs_runtime.c) */
+long hs_runtime_executing_expression(
+	void);
 char const *hs_runtime_get_executing_thread_name(
 	void);
 /* port: a map's own script global by its name, its value's place (Lua's

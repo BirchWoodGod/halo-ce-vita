@@ -22,15 +22,22 @@ On a Halo 2 level only: a Halo 3 one's particles are as before.
 #include "effects/particles.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
+#include "physics/collisions.h"
+#include "tag_files/tag_files.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
 #include "h2_level_fast.h"
 #include "h2_particle_styles.h"
 
+#include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 boolean halo3_mode_active(void);
+void platform_log(const char *format, ...);
+/* (h3_equipment.c) the forward of the level's own effect nearest a point, within distance; FALSE none */
+boolean h3_level_effect_forward_near(float const point[3], float distance, float forward[3]);
 
 enum
 {
@@ -66,6 +73,99 @@ void h2_particle_move(void const *definition, real_vector3d *velocity, real dt)
 {
 	if (h2_particle_rules())
 		h2_particle_style_motion(definition, &velocity->i, dt);
+}
+
+/* (a test's, HALO_H3_FX_ACCEL_LOG=1) a self-accelerated particle's place, velocity and acceleration, each second of
+its age; =2: every Halo 3 particle with a motion of its own, accelerated or not. HALO_H3_FX_ACCEL_LOG_NEAR="x,y,z,r":
+those within r of the point alone. At most 20000 lines */
+static int h3_particle_log_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_FX_ACCEL_LOG") ? atoi(getenv("HALO_H3_FX_ACCEL_LOG")) : 0;
+	return wanted;
+}
+
+static void h3_particle_accelerate_log(struct particle_datum const *particle, float const acceleration[3], float dt)
+{
+	static int lines, near_read;
+	static float near_point[4];
+
+	if (!h3_particle_log_wanted() || lines >= 20000 || (long)particle->age == (long)(particle->age - dt))
+		return;
+	if (!near_read)
+	{
+		near_read = 1;
+		if (!getenv("HALO_H3_FX_ACCEL_LOG_NEAR") ||
+			sscanf(getenv("HALO_H3_FX_ACCEL_LOG_NEAR"), "%f,%f,%f,%f", &near_point[0], &near_point[1], &near_point[2], &near_point[3]) != 4)
+			near_point[3] = 0.0f;
+	}
+	if (near_point[3] > 0.0f && (particle->position.x - near_point[0]) * (particle->position.x - near_point[0]) +
+		(particle->position.y - near_point[1]) * (particle->position.y - near_point[1]) +
+		(particle->position.z - near_point[2]) * (particle->position.z - near_point[2]) > near_point[3] * near_point[3])
+		return;
+	lines++;
+	platform_log("h3 particle motion: particle %04x tag %lx object %lx age %.2f of %.2f at %.3f %.3f %.3f velocity %.3f %.3f %.3f "
+		"acceleration %.3f %.3f %.3f radius %.3f %s", (unsigned)(unsigned short)particle->header.identifier, (unsigned long)particle->definition_index,
+		(unsigned long)particle->object_index, particle->age, particle->lifespan, particle->position.x, particle->position.y,
+		particle->position.z, particle->translational_velocity.i, particle->translational_velocity.j, particle->translational_velocity.k,
+		acceleration[0], acceleration[1], acceleration[2], particle->radius, tag_get_name(particle->definition_index));
+}
+
+/* (h2_particle_styles.h) the log's line for a Halo 3 particle with no self acceleration */
+void h3_particle_motion_log(float const velocity[3], float dt)
+{
+	static float const none[3] = { 0.0f, 0.0f, 0.0f };
+
+	if (h3_particle_log_wanted() >= 2)
+		h3_particle_accelerate_log((struct particle_datum const *)((char const *)velocity - offsetof(struct particle_datum, translational_velocity)),
+			none, dt);
+}
+
+/* (h2_particle_styles.h) a Halo 3 particle's self acceleration. velocity is its datum's translational velocity (every
+caller of h2_particle_style_motion passes that): the datum gives its age and a number of its own - its datum's
+identifier, its life and its tag, none of them the game's random numbers */
+void h3_particle_accelerate(unsigned char number, float velocity[3], float dt)
+{
+	struct particle_datum const *particle = (struct particle_datum const *)((char const *)velocity -
+		offsetof(struct particle_datum, translational_velocity));
+	unsigned long life_bits = 0, seed;
+	real_vector3d forward;
+	int local = 0;
+	float acceleration[3], age = particle->lifespan > 0.0f ? particle->age / particle->lifespan : 0.0f;
+
+	memcpy(&life_bits, &particle->lifespan, sizeof(particle->lifespan) < sizeof(life_bits) ? sizeof(particle->lifespan) : sizeof(life_bits));
+	seed = (unsigned long)(unsigned short)particle->header.identifier * 40503UL + (life_bits & 0xFFFFFFFFUL) * 31UL +
+		(unsigned long)particle->definition_index;
+	if (!h3_particle_acceleration(number, age, seed, acceleration, &local))
+		return;
+	/* (one in its effect's own coordinates: a particle on an object lives in its node's, where the vector is as it
+	is. A free one - an effect scenery's, which is no object here - lives in the world's: the vector is turned to the
+	effect's way, the nearest of the level's own effects' (h3_equipment.c) - its forward exactly; its left and up a
+	stand-in, the level ones about that forward, since such an effect is given a forward alone. None near: as it is) */
+	if (local && particle->object_index == NONE && h3_level_effect_forward_near(&particle->position.x, 8.0f, &forward.i))
+	{
+		real_vector3d up, left;
+		real along = forward.k;
+
+		set_real_vector3d(&up, -along * forward.i, -along * forward.j, 1.0f - along * forward.k);
+		if (magnitude_squared3d(&up) < 0.0001f)
+			set_real_vector3d(&up, 1.0f, 0.0f, 0.0f);
+		normalize3d(&up);
+		cross_product3d(&up, &forward, &left);
+		{
+			float x = acceleration[0], y = acceleration[1], z = acceleration[2];
+
+			acceleration[0] = x * forward.i + y * left.i + z * up.i;
+			acceleration[1] = x * forward.j + y * left.j + z * up.j;
+			acceleration[2] = x * forward.k + y * left.k + z * up.k;
+		}
+	}
+	velocity[0] += acceleration[0] * dt;
+	velocity[1] += acceleration[1] * dt;
+	velocity[2] += acceleration[2] * dt;
+	h3_particle_accelerate_log(particle, acceleration, dt);
 }
 
 /* a direction within the cone about an axis */
@@ -298,4 +398,27 @@ boolean h2_particle_draw_mesh(struct build_sprite_data *data, struct particle_de
 	group->sprite_count += (short)triangles;
 	data->sprite_count += (short)triangles;
 	return TRUE;
+}
+
+/* (a soft particle moved toward the eye by its radius - h2_particle_style_nearer - was drawn in front of a wall thinner
+than that: Construct's lift and beam glows, 1.3 to 2 world units across, showed through the walls around them. The way
+toward the eye is tested against the level and its objects that stand still, and the sprite stops short of the first
+surface on it, so the depth test still hides it behind that surface. HALO_H3_FX_SOFT_THROUGH=1: not tested, as before) */
+float h2_particle_nearer_unblocked(float share, float const *at, float const *eye)
+{
+	char const *through = HALO_ENV_TICK("HALO_H3_FX_SOFT_THROUGH");
+	struct collision_result hit;
+	real_point3d from;
+	real_vector3d way;
+
+	if (!(share > 0.0f) || (through && atoi(through)))
+		return share;
+	from.x = at[0], from.y = at[1], from.z = at[2];
+	way.i = (eye[0] - at[0]) * share, way.j = (eye[1] - at[1]) * share, way.k = (eye[2] - at[2]) * share;
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_light_fixtures_bit), &from, &way, NONE, &hit))
+		return share;
+	/* (short of it by a tenth of the way, at least) */
+	return hit.t > 0.1f ? share * (hit.t - 0.1f) : 0.0f;
 }

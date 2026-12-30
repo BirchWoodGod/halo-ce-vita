@@ -1062,6 +1062,51 @@ static void read_social_game(struct reader *reader, struct social_game *game)
 	}
 }
 
+/* a title's key ("halo2") as titles.h's number: 0 for none, -1 for one
+this build doesn't know */
+static int read_title_key(struct reader *reader)
+{
+	char title[16];
+	int found;
+
+	text_value(reader, title, sizeof(title));
+	found = title[0] ? titles_from_key(title) : 0;
+	return title[0] && !found ? -1 : found;
+}
+
+/* a friend's party, as their row says it (null: none) */
+static void read_friend_party(struct reader *reader, struct social_friend *buddy)
+{
+	char key[32];
+	int first = 1;
+
+	space(reader);
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "size"))
+			buddy->party_size = (int)number_value(reader);
+		else if (!strcmp(key, "largest"))
+			buddy->party_largest = (int)number_value(reader);
+		else if (!strcmp(key, "title"))
+			buddy->party_title = read_title_key(reader);
+		else if (!strcmp(key, "with_you"))
+			buddy->party_with_you = boolean_value(reader);
+		else if (!strcmp(key, "joinable"))
+			buddy->party_joinable = boolean_value(reader);
+		else
+			skip_value(reader, 1);
+	}
+	if (buddy->party_size < 0 || buddy->party_size > SOCIAL_PARTY_LARGEST)
+		buddy->party_size = 0;
+	if (buddy->party_largest <= 0 || buddy->party_largest > SOCIAL_PARTY_LARGEST)
+		buddy->party_largest = SOCIAL_PARTY_LARGEST;
+}
+
 static void read_social_friend(struct reader *reader, struct social_friend *buddy)
 {
 	char key[32], title[16];
@@ -1098,6 +1143,13 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 			if (title[0] && !buddy->title)
 				buddy->title = -1;
 		}
+		else if (!strcmp(key, "party"))
+			read_friend_party(reader, buddy);
+		/* (what they're doing and who their lobby takes: newer sites') */
+		else if (!strcmp(key, "activity"))
+			text_value(reader, buddy->activity, sizeof(buddy->activity));
+		else if (!strcmp(key, "lobby"))
+			text_value(reader, buddy->lobby, sizeof(buddy->lobby));
 		else
 			skip_value(reader, 1);
 	}
@@ -1185,6 +1237,17 @@ static void read_social_invite(struct reader *reader, struct social_invite *invi
 			invite->expires = number_value(reader);
 		else if (!strcmp(key, "game"))
 			read_social_game(reader, &invite->game);
+		/* (another title's game says which; one this build doesn't know
+		is -1) */
+		else if (!strcmp(key, "title"))
+		{
+			char title[16];
+
+			text_value(reader, title, sizeof(title));
+			invite->title = title[0] ? titles_from_key(title) : 0;
+			if (title[0] && !invite->title)
+				invite->title = -1;
+		}
 		else
 			skip_value(reader, 1);
 	}
@@ -1270,6 +1333,8 @@ static void read_party_go(struct reader *reader, struct social_party_go *go)
 			text_value(reader, go->reason, sizeof(go->reason));
 		else if (!strcmp(key, "error"))
 			text_value(reader, go->error, sizeof(go->error));
+		else if (!strcmp(key, "title"))
+			go->title = read_title_key(reader);
 		else
 			skip_value(reader, 1);
 	}
@@ -1309,6 +1374,8 @@ static void read_party(struct reader *reader, struct social_party *party)
 			text_value(reader, party->tag, sizeof(party->tag));
 		else if (!strcmp(key, "go"))
 			read_party_go(reader, &party->go);
+		else if (!strcmp(key, "title"))
+			party->title = read_title_key(reader);
 		else if (!strcmp(key, "members") && take(reader, '['))
 		{
 			struct social_party_member skipped;
@@ -1358,9 +1425,77 @@ static void read_party_invite(struct reader *reader, struct social_party_invite 
 			invite->time = number_value(reader);
 		else if (!strcmp(key, "expires"))
 			invite->expires = number_value(reader);
+		else if (!strcmp(key, "title"))
+			invite->title = read_title_key(reader);
 		else
 			skip_value(reader, 1);
 	}
+}
+
+/* a message of the state's "messages" (social.h's struct social_message) */
+static void read_social_message(struct reader *reader, struct social_message *message)
+{
+	char key[32], text[24];
+	int first = 1;
+
+	memset(message, 0, sizeof(*message));
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "id"))
+			text_value(reader, message->id, sizeof(message->id));
+		else if (!strcmp(key, "kind"))
+		{
+			text_value(reader, text, sizeof(text));
+			message->kind = social_message_kind(text);
+		}
+		else if (!strcmp(key, "from"))
+			text_value(reader, message->from, sizeof(message->from));
+		else if (!strcmp(key, "display"))
+			text_value(reader, message->display, sizeof(message->display));
+		else if (!strcmp(key, "time"))
+			message->time = number_value(reader);
+		else if (!strcmp(key, "expires"))
+			message->expires = number_value(reader);
+		else if (!strcmp(key, "unread"))
+			message->unread = boolean_value(reader);
+		else if (!strcmp(key, "text"))
+			text_value(reader, message->text, sizeof(message->text));
+		else if (!strcmp(key, "invite"))
+			text_value(reader, message->invite, sizeof(message->invite));
+		else if (!strcmp(key, "title"))
+		{
+			text_value(reader, text, sizeof(text));
+			message->title = text[0] ? titles_from_key(text) : 0;
+			if (text[0] && !message->title)
+				message->title = -1;
+		}
+		else if (!strcmp(key, "clan") && take(reader, '{'))
+		{
+			char part[16];
+			int part_first = 1;
+
+			while (!reader->failed && member(reader, part, sizeof(part), &part_first))
+			{
+				if (!strcmp(part, "name"))
+					text_value(reader, message->clan, sizeof(message->clan));
+				else if (!strcmp(part, "tag"))
+					text_value(reader, message->clan_tag, sizeof(message->clan_tag));
+				else
+					skip_value(reader, 2);
+			}
+		}
+		else
+			skip_value(reader, 1);
+	}
+	/* (one this build can't answer, or not valid: none) */
+	if (!message->kind || !social_message_id_valid(message->id) ||
+		(message->kind == SOCIAL_MESSAGE_GAME_INVITE && !social_invite_id_valid(message->invite)))
+		message->id[0] = 0;
 }
 
 /* "party" and "party_invites" (a state's, or /v1/party's answer): 1 if the
@@ -1468,22 +1603,45 @@ int delta_profile_parse_social(const char *text, struct social_state *state)
 					read_social_friend(&reader, &skipped);
 			}
 		}
-		else if (!strcmp(key, "invites") && take(&reader, '['))
+		else if ((!strcmp(key, "invites") || !strcmp(key, "pending_invites")) && take(&reader, '['))
 		{
 			struct social_invite skipped;
+			/* (the short-lived ones, or those kept until answered: newer
+			sites') */
+			int pending = key[0] == 'p', *count = pending ? &state->pending_count : &state->invite_count;
+			struct social_invite *invites = pending ? state->pending : state->invites;
 
 			while (!reader.failed && item(&reader, &item_first))
 			{
-				if (state->invite_count < SOCIAL_MAXIMUM_INVITES)
+				if (*count < SOCIAL_MAXIMUM_INVITES)
 				{
-					read_social_invite(&reader, &state->invites[state->invite_count]);
-					if (state->invites[state->invite_count].id[0] && state->invites[state->invite_count].from[0])
-						state->invite_count++;
+					read_social_invite(&reader, &invites[*count]);
+					if (invites[*count].id[0] && invites[*count].from[0] && (!pending || social_invite_id_valid(invites[*count].id)))
+						(*count)++;
 				}
 				else
 					read_social_invite(&reader, &skipped);
 			}
 		}
+		else if (!strcmp(key, "messages") && take(&reader, '['))
+		{
+			struct social_message skipped;
+
+			state->messages_said = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				if (state->message_count < SOCIAL_MAXIMUM_MESSAGES)
+				{
+					read_social_message(&reader, &state->messages[state->message_count]);
+					if (state->messages[state->message_count].id[0])
+						state->message_count++;
+				}
+				else
+					read_social_message(&reader, &skipped);
+			}
+		}
+		else if (!strcmp(key, "messages_unread"))
+			state->messages_unread = (int)number_value(&reader);
 		else if (!strcmp(key, "recent") && take(&reader, '['))
 		{
 			struct social_recent skipped;

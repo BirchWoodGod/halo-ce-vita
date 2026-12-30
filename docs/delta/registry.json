@@ -598,7 +598,7 @@
     "map_share_tcp": 5153
   },
   "titles": {
-    "status": "internal",
+    "status": "in use",
     "description": "which game a copy plays (port/linux/include/titles.h). One Delta profile plays every title; each title keeps its own lists, games and stats. Not said, or 0: Halo 1. Numbers are never reused",
     "rows": [
       { "value": 0, "key": "unknown", "meaning": "not said: read as halo1" },
@@ -606,11 +606,15 @@
       { "value": 2, "key": "halo2", "meaning": "Project Ark (Halo 2): the ark mode" },
       { "value": 3, "key": "halo3", "meaning": "Project Ark (Halo 3): the halo3 mode" },
       { "value": 4, "key": "stubbs", "meaning": "Stubbs the Zombie: the stubbs mode" },
-      { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Shadowthingy Xbox build" },
+      { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Xbox Shadowrun build" },
       { "value": 6, "key": "halo3odst", "meaning": "Project Ark (Halo 3: ODST): the halo3 mode on ODST's maps, hidden and offline (never listed or reported)" },
-      { "value": 7, "key": "reach", "meaning": "Halo: Reach: reserved, hidden (no mode plays it yet)" }
+      { "value": 7, "key": "reserved7", "meaning": "reserved" }
     ]
   },
+  "title_results": [
+    { "title": "halo2", "version": 1, "status": "in use", "meaning": "Halo 2's full results of a game, POST /v1/title_results (title-results.md): everything Halo 2 sent its stats services; the services keep it whole" },
+    { "title": "halo3", "version": 1, "status": "in use", "meaning": "Halo 3's, the same document: the shared fields now; Halo 3's own (its 51 statistics, 58 medals, 61 damage types, carry events) are added to it as Halo 3's collection lands" }
+  ],
   "xbox_title_id": {
     "value": "0x43480001",
     "where": "the original Xbox build (warthog-xbox), not this repository"
@@ -904,12 +908,21 @@
         {
           "bytes": [
             5,
-            16
+            15
           ],
           "name": null,
           "meaning": "zero, but for the old Delta layout (peer.md, The old layout)",
           "for": null,
           "status": "reserved"
+        },
+        {
+          "bytes": [
+            16
+          ],
+          "name": "title",
+          "meaning": "a Chupathingy host of Halo 2 or Halo 3 says its title's number (titles: 2 or 3), which a list believes before anything else; 0 from every other host, Halo 1's included (none said: Halo 1, or the Shadowrun prototype by its engine). Written only past the old Delta layout's wire text (byte 15 zero). OpenCE's machines leave and ignore it",
+          "for": "Chupathingy (titles)",
+          "status": "in use"
         },
         {
           "bytes": [
@@ -1084,9 +1097,10 @@
         },
         {
           "byte": 7,
-          "name": null,
-          "meaning": "none yet: a host sends 0",
-          "status": "reserved"
+          "name": "title",
+          "meaning": "a Chupathingy host of Halo 2 or Halo 3 says its title's number (titles: 2 or 3), which a browser believes before anything else; 0 from every other host, Halo 1's and OpenCE's included (none said: Halo 1, or the Shadowrun prototype by its engine). OpenCE's browsers keep it as it came and read nothing from it",
+          "for": "Chupathingy (titles)",
+          "status": "in use"
         }
       ]
     }
@@ -1397,6 +1411,25 @@
       "name": "pack"
     }
   ],
+  "project_ark_map_identity": {
+    "description": "a Project Ark (Halo 2 and Halo 3) host's map identity in the game record (services.md, Content checks for Project Ark). The map version: bits 28 to 30 the files' kind, bit 31 a custom map, bits 12 to 27 16 bits of the map's digest, bits 0 to 11 12 of shared.map's; 0 from an older host. A custom map's whole identity follows its name in the record's map name, bytes 64 to 127, every number little-endian",
+    "kinds": [
+      { "value": 1, "key": "xbox", "meaning": "the Xbox's files (Halo 2)" },
+      { "value": 2, "key": "mcc", "meaning": "MCC's files" },
+      { "value": 3, "key": "xbox360", "meaning": "the Xbox 360's files (Halo 3)" }
+    ],
+    "custom_bit": "0x80000000",
+    "custom_tail": [
+      { "offset": 0, "size": 2, "name": "mark", "meaning": "\"CM\"" },
+      { "offset": 2, "size": 1, "name": "layout", "meaning": "1" },
+      { "offset": 3, "size": 1, "name": "title", "meaning": "2 (Halo 2) or 3 (Halo 3)" },
+      { "offset": 4, "size": 8, "name": "workshop_id", "meaning": "the package's Workshop item; 0 for a map with no package" },
+      { "offset": 12, "size": 6, "name": "mod_version", "meaning": "ModVersion: major, minor, patch, 2 bytes each; 0 with no package" },
+      { "offset": 18, "size": 2, "name": "zero", "meaning": "0" },
+      { "offset": 20, "size": 32, "name": "digest", "meaning": "SHA-256 of \"MCC custom map 1\", the file's size (8 bytes), every byte of the .map file and its package metadata digest: SHA-256 of \"MCC package metadata 1\", then ModInfo.json and the map's JSON sorted by lowercase path, each as its path, a zero byte, its length (4 bytes) and its bytes; all zeros with no package" },
+      { "offset": 52, "size": 12, "name": "zero", "meaning": "0" }
+    ]
+  },
   "host_rules_flags": [
     {
       "value": 1,
@@ -1560,7 +1593,7 @@
     },
     {
       "value": 67108864,
-      "name": "owner",
+      "name": "lead",
       "meaning": "the issuing network's project lead"
     }
   ],

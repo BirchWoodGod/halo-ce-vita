@@ -1293,7 +1293,7 @@ static void set_local_player_controls_from_player_profile(
 		case _button_preset_bumper_jumper:
 			/* port: as Halo: The Master Chief Collection's Bumper Jumper.
 			The Xbox's white button is the left bumper and its black button
-			the right (port/linux/src/xinput_sdl.c) */
+			the right (port/common/input/host/xinput_sdl.c) */
 			preferences.game_control_to_xbox_buttons[0] = _gamepad_analog_button_white;
 			preferences.game_control_to_xbox_buttons[1] = _gamepad_analog_button_a;
 			preferences.game_control_to_xbox_buttons[2] = _gamepad_analog_button_b;
@@ -1310,7 +1310,7 @@ static void set_local_player_controls_from_player_profile(
 
 #ifndef HALO_CONSOLE_NO_CONTROLS
 		case _button_preset_custom:
-			/* port: the player's own layout (port/linux/src/controller_layout.c),
+			/* port: the player's own layout (port/common/input/host/controller_layout.c),
 			kept in config.toml; without one, the default */
 			controller_layout_preset(
 				_button_preset_custom,
@@ -1416,7 +1416,7 @@ void player0_look_invert_pitch(
 }
 
 /* port: a local player's button and stick layouts (the Controls screen,
-port/linux/game/controls_screen.c): kept in their profile, saved at once (as
+port/common/ui/game/controls_screen.c): kept in their profile, saved at once (as
 player0_look_invert_pitch saves), and in the profile being edited if it is
 that one, so that Settings' SAVE CHANGES keeps them; in force at once */
 void player_ui_set_local_player_layouts(
@@ -1525,7 +1525,7 @@ static void clear_profile_edit_data(
 }
 
 /* port: the profile being edited, for chester's MCC Settings screens
-(port/linux/game/mcc_ui.c) */
+(port/common/mcc/game/mcc_ui.c) */
 long player_ui_get_edit_profile_index(
 	void)
 {

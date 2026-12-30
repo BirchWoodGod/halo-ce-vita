@@ -275,7 +275,7 @@ symbols in this file:
 #include "units/vehicles.h"
 #include "units/biped_definitions.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -3841,7 +3841,7 @@ void prop_status_refresh(
 		prop->ignore = TEST_FLAG(unit->unit.flags, _unit_ignored_by_actors_bit);
 		/* port: or another rider of the actor's parent, in a seat its
 		riders ignore, OpenSauce's (only on an OpenSauce map:
-		port/linux/game/opensauce_units.c) */
+		port/common/modes/opensauce/game/opensauce_units.c) */
 		if (opensauce_units_ignores_seated(actor->meta.unit_index, prop->unit_index))
 			prop->ignore = TRUE;
 		if (prop->player &&

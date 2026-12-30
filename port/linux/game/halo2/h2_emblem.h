@@ -89,6 +89,10 @@ unsigned long h2_emblem_team_rgb(short team);
 game, Halo CE's list's, worn in Halo 2 as the nearest of Halo 2's */
 short h2_emblem_nearest_color(unsigned long rgb);
 short h2_emblem_profile_classic_color(long profile_index);
+/* a player's armor's primary as h2_emblem_update gives it (0xRRGGBB): its
+own Halo 2 appearance's, else its swatch; FALSE: none known (the game's own
+color, game_engine_player_get_change_color, the caller's) */
+boolean h2_emblem_player_primary_rgb(long player_index, unsigned long *rgb);
 
 /* a profile's emblem (Halo 2's new profile's, h2_emblem_default, if it has
 none), saved */

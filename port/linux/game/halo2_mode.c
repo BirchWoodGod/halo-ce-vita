@@ -74,7 +74,6 @@ void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
 int halo2_files_pick(const char *id, const char **set);
-const char *halo2_files_pick_id(int game, const char *set);
 int halo2_files_set_folder(int game, const char *set, char *path, unsigned long size);
 const char *halo2_files_set(void);
 const char *halo3_files_set(void);
@@ -82,6 +81,7 @@ const char *halo2_files_none_why(int game, const char *set);
 int halo3odst_files_folder(char *path, unsigned long size);
 void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
+void h3_cache_check_folder(char const *maps_directory);
 int platform_gamepad_describe(int index, char *name, size_t size);
 
 /* (halo2_mode_game's: Halo 3 mode on ODST's maps) */
@@ -200,6 +200,9 @@ int halo2_mode_game(
 				/* (Halo 3 mode only: its threads' stacks sized before most
 				are made - h3_memory.c) */
 				h3_memory_mode_started();
+				/* (HALO_H3_CACHE_CHECK=1, debug only: each of its maps read
+				once, a line on what was read - halo2/h3_cache_check.c) */
+				h3_cache_check_folder(HALO3_MODE_MAPS_PATH);
 			}
 		}
 		/* (Halo 3: ODST, hidden: picked only by its id, never listed; Halo 3
@@ -220,7 +223,7 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
-		/* (each game's own controls: port/linux/src/controller_layout.c; Halo 2's
+		/* (each game's own controls: port/common/input/host/controller_layout.c; Halo 2's
 		layout kept in config.toml, Halo 3's in its profile - h3_menu.c) */
 		controller_layout_set_game(game);
 		if (game == 2)
@@ -234,6 +237,20 @@ boolean halo2_mode_active(
 	void)
 {
 	return halo2_mode_game() != 0;
+}
+
+/* (rasterizer_transparent_geometry.c, rasterizer_memory_pool.c) whether a
+Halo 2 or Halo 3 frame keeps the desktop's transparent groups and rasterizer
+pool, as before they were raised (halo_port_capacity.h):
+HALO_H2_FRAME_LIMITS_OLD=1, a test */
+boolean halo2_frame_limits_old(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_FRAME_LIMITS_OLD") && atoi(getenv("HALO_H2_FRAME_LIMITS_OLD"));
+	return old != 0;
 }
 
 boolean halo3_mode_active(
@@ -262,6 +279,26 @@ boolean halo3_mode_sky_depth(
 	}
 	return setting && halo3_mode_active();
 }
+
+/* the near plane the depth-tested sky is drawn with: Halo CE's own sky near (1/256, what its sky draw without depth
+sets). The made sky model stands round the eye at a small fraction of its size (render_sky.c's 1/1024 of the made
+model's), so a near layer - Guardian's tree bark and branches, 24 to 103 units from the sky's middle - came inside the
+scene's near plane (1/16) and was clipped away whole. HALO_H3_SKY_NEAR: another near plane; 0 the scene's, as before */
+float halo3_mode_sky_z_near(
+	void)
+{
+	static float setting = -1.0f;
+
+	if (setting < 0.0f)
+	{
+		char const *value = getenv("HALO_H3_SKY_NEAR");
+
+		setting = value ? (float)atof(value) : 1.0f / 256.0f;
+		if (setting < 0.0f)
+			setting = 0.0f;
+	}
+	return halo3_mode_sky_depth() ? setting : 0.0f;
+}
 #endif
 
 void halo2_mode_log(
@@ -280,9 +317,290 @@ void halo2_mode_log(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/h2_map_storage.h"
+#include "halo2/h2_workshop_maps.h"
+#include "halo2/h2_workshop_join.h"
+#include "halo2/map_loaders.h"
+#include <pthread.h>
+
+#include "../include/halo_port_features.h"
+#if HALO_MCC
+int workshop_browser_opted_out(const char *id);
+int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long size);
+int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
+int steam_workshop_item_files(const char *item_id, const char *ending);
+#endif
+#include "halo2/h3_cache.h"
+boolean h2_cache_file_is_mcc(char const *path);
+unsigned long long vita_host_time_us(void);
+void platform_log(const char *format, ...);
+
+/* ---------- (port) MCC Workshop maps: <file>@<item id>
+
+A Halo 2 or Halo 3 level named <file>@<item id> is that Workshop item's map,
+read where the item lies (h2_workshop_maps.h). It plays only when: its
+author hasn't asked that it stay in MCC (the map blacklist's Workshop ids,
+workshop_browser_opted_out); the item is installed and has the map; the
+mode's files are MCC's (a Workshop map is built on MCC's shared files); and
+the file is an MCC map of the mode's game this reader can read (Halo 2's:
+h2_map_storage.h). A Halo 3 map is also opened once and its pages in shared
+files read (halo3_workshop_check): it is refused when they don't read
+against the shared.map it plays with. Else it is refused with one plain
+line (halo2_mode_refuses_map). The answers are kept 2 s (the menus and the
+HUD ask each frame) */
+
+enum { WORKSHOP_KEPT = 8, WORKSHOP_KEPT_US = 2000000 };
+
+struct halo2_mode_workshop
+{
+	char level[64];
+	boolean ok;
+	char folder[H2_WORKSHOP_FOLDER_SIZE];
+	char stem[H2_WORKSHOP_STEM_SIZE];
+	char why[H2_WORKSHOP_WHY_SIZE];
+	unsigned long long asked;
+};
+
+struct halo2_mode_workshop;
+static void halo3_workshop_map(struct halo2_mode_workshop *made, char const *id, char const *stem, char const *level);
+
+static struct halo2_mode_workshop const *halo2_mode_workshop_map(
+	char const *map_name)
+{
+	static struct halo2_mode_workshop kept[WORKSHOP_KEPT];
+	static unsigned next;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static struct halo2_mode_workshop answer;
+	char const *level = map_name && strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
+	char id[H2_WORKSHOP_ID_SIZE], stem[H2_WORKSHOP_STEM_SIZE], path[400], host[1024];
+	unsigned long long now = vita_host_time_us();
+	int found;
+	struct halo2_mode_workshop made;
+	long k;
+
+	int game = halo2_mode_game();
+
+#if !HALO_MCC
+	/* (a build without MCC's maps, a console's: none of them) */
+	(void)kept, (void)next, (void)lock, (void)answer, (void)id, (void)stem, (void)path, (void)host, (void)now, (void)made,
+		(void)k, (void)found, (void)level, (void)game;
+	return NULL;
+#else
+	if ((game != 2 && game != 3) || !level || strlen(level) >= sizeof(made.level) ||
+		!h2_workshop_level_parse(level, id, stem, sizeof(stem)))
+	{
+		return NULL;
+	}
+	pthread_mutex_lock(&lock);
+	for (k = 0; k < WORKSHOP_KEPT; k++)
+	{
+		if (kept[k].asked && now - kept[k].asked < WORKSHOP_KEPT_US && !_stricmp(kept[k].level, level))
+		{
+			answer = kept[k];
+			pthread_mutex_unlock(&lock);
+			return &answer;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	memset(&made, 0, sizeof(made));
+	snprintf(made.level, sizeof(made.level), "%s", level);
+	if (workshop_browser_opted_out(id))
+		snprintf(made.why, sizeof(made.why), "Its author asked that it be played only in MCC.");
+	else if (!steam_workshop_item_folder(id, host, sizeof(host)))
+		snprintf(made.why, sizeof(made.why), "Workshop item %s is not installed.", id);
+	else if ((found = steam_workshop_item_map(id, stem, strlen(level) >= H2_WORKSHOP_LEVEL_LETTERS, host, sizeof(host))) != 1)
+		snprintf(made.why, sizeof(made.why), found ? "Workshop item %s has more than one map named %s." :
+			"Workshop item %s has no map named %s.", id, stem);
+	else if (game == 3)
+		halo3_workshop_map(&made, id, stem, level);
+	else if (snprintf(path, sizeof(path), "%sshared.map", HALO2_MODE_MAPS_PATH) >= (int)sizeof(path) ||
+		!h2_cache_file_is_mcc(path))
+	{
+		snprintf(made.why, sizeof(made.why), "Halo 2 Workshop maps play on Halo 2's MCC files.");
+	}
+	else
+	{
+		unsigned char header[H2_MAP_STORAGE_HEADER_SIZE];
+		long long size = -1;
+		FILE *file;
+
+		snprintf(made.folder, sizeof(made.folder), "%s", h2_workshop_level_folder(level));
+		snprintf(made.stem, sizeof(made.stem), "%s", level);
+		snprintf(path, sizeof(path), "%s%s.map", made.folder, made.stem);
+		if ((file = fopen(path, "rb")) != NULL)
+		{
+			if (fread(header, 1, sizeof(header), file) == sizeof(header) && fseek(file, 0, SEEK_END) == 0)
+				size = (long long)ftell(file);
+			fclose(file);
+		}
+		if (size < 0 || map_format_of_file(path) != _map_format_halo2_mcc)
+			snprintf(made.why, sizeof(made.why), "%s is not a Halo 2 MCC map.", stem);
+		else if (h2_map_storage(header, sizeof(header), (unsigned long long)size) == _h2_map_stored_none)
+			snprintf(made.why, sizeof(made.why), "%s is stored in a way this game can't read.", stem);
+		else
+			made.ok = TRUE;
+	}
+	if (!made.ok)
+		made.folder[0] = made.stem[0] = 0;
+	made.asked = now ? now : 1;
+	pthread_mutex_lock(&lock);
+	/* (each answer said once a run while it stays the same) */
+	for (k = 0; k < WORKSHOP_KEPT && (_stricmp(kept[k].level, level) || kept[k].ok != made.ok); k++)
+		;
+	if (k == WORKSHOP_KEPT)
+		platform_log("%s: Workshop map %s: %s", game == 3 ? "halo3" : "halo2", level, made.ok ? "found in its item" : made.why);
+	for (k = 0; k < WORKSHOP_KEPT && _stricmp(kept[k].level, level); k++)
+		;
+	if (k == WORKSHOP_KEPT)
+		k = (long)(next++ % WORKSHOP_KEPT);
+	kept[k] = made;
+	answer = made;
+	pthread_mutex_unlock(&lock);
+	return &answer;
+#endif
+}
+
+/* (port) the file a level of this mode's is (path, its .map) and its stem:
+a stock or set map's in the mode's folder, or an MCC Workshop item's map in
+its item (halo2_mode_workshop_map). FALSE if the name is neither, or is a
+Workshop map that can't be played */
+static boolean halo2_mode_map_source(
+	char const *map_name,
+	char *path,
+	size_t size,
+	char const **stem);
+
+#if HALO_MCC
+/* (halo3_workshop_map) a Halo 3 Workshop map opened and its pages in shared
+files read, once a run for each level (the check opens the map, about a second):
+NULL if it plays, else why not. The survey's rules (272 items, #4414):
+- A, 85.7%: no base files, every page in the map itself: nothing to check;
+- B, 5.5%: the play tag's layout, its pages on MCC's shared.map: plays
+  when they read; one built for an older MCC build fails ~half of them
+  (an outdated item, 46%) and is refused;
+- C, 7.7%: its own shared.map, read clean only against itself: that
+  shared.map, for the item's own maps (h2_workshop_maps.h);
+- D, 1.1%: the zone's layout with its shared pages stored (codec -1) at
+  file offsets in its own shared.map, whose section table is all zero: read
+  as they are, inside that file (h3_cache.c's page_get). A stored page in a
+  shared file of MCC's layout can't be told right, so such a map is refused */
+static char const *halo3_workshop_check(char const *folder, char const *level, char *why, size_t why_size)
+{
+	enum { CHECKED = 16 };
+	static struct
+	{
+		char level[64];
+		char why[H2_WORKSHOP_WHY_SIZE];
+	} checked[CHECKED];
+	static unsigned next;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	char opened[160] = "";
+	struct h3_cache *cache;
+	struct h3_cache_shared_check check;
+	long k;
+
+	pthread_mutex_lock(&lock);
+	for (k = 0; k < CHECKED; k++)
+	{
+		if (checked[k].level[0] && !_stricmp(checked[k].level, level))
+		{
+			snprintf(why, why_size, "%s", checked[k].why);
+			pthread_mutex_unlock(&lock);
+			return why[0] ? why : NULL;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	why[0] = 0;
+	if (!(cache = h3_cache_open(folder, level, opened, sizeof(opened))))
+		snprintf(why, why_size, "It can't be read: %s.", opened[0] ? opened : "its header is damaged");
+	else
+	{
+		h3_cache_shared_pages_check(cache, &check);
+		if (check.failed)
+		{
+			snprintf(why, why_size, "It was made for a different %s (%ld of %ld reads failed).",
+				check.failed_file[0] ? check.failed_file : "shared.map", check.failed, check.sampled);
+		}
+		else if (check.stored_in_sectioned)
+			snprintf(why, why_size, "Its shared pages are stored for a shared.map its item doesn't ship.");
+		platform_log("halo3: Workshop map %s: %s layout, %ld of its pages in shared files (%ld stored), %ld read, %ld failed",
+			level, check.zone_layout ? "the zone's" : "the play tag's", check.shared_pages, check.stored_pages, check.sampled,
+			check.failed);
+		h3_cache_close(cache);
+	}
+	pthread_mutex_lock(&lock);
+	k = (long)(next++ % CHECKED);
+	snprintf(checked[k].level, sizeof(checked[k].level), "%s", level);
+	snprintf(checked[k].why, sizeof(checked[k].why), "%s", why);
+	pthread_mutex_unlock(&lock);
+	return why[0] ? why : NULL;
+}
+
+/* (halo2_mode_workshop_map) a Halo 3 Workshop map: the mode's files MCC's,
+no changed halo3.dll asked for (4 of the 272 items surveyed: this game
+can't use one), an MCC Halo 3 map whose pages read (halo3_workshop_check).
+Its FMOD sound banks (22% of items) aren't read by Halo 3's sound here: it
+plays without them, and says so once */
+static void halo3_workshop_map(struct halo2_mode_workshop *made, char const *id, char const *stem, char const *level)
+{
+	char path[400], why[H2_WORKSHOP_WHY_SIZE];
+	long banks;
+
+	if (snprintf(path, sizeof(path), "%sshared.map", HALO3_MODE_MAPS_PATH) >= (int)sizeof(path) || !h3_cache_file_is_halo3(path))
+	{
+		snprintf(made->why, sizeof(made->why), "Halo 3 Workshop maps play on Halo 3's MCC files.");
+		return;
+	}
+	if (steam_workshop_item_files(id, "halo3.dll") > 0)
+	{
+		snprintf(made->why, sizeof(made->why), "It needs a changed halo3.dll, which this game can't use.");
+		return;
+	}
+	snprintf(made->folder, sizeof(made->folder), "%s", h3_workshop_level_folder(level));
+	snprintf(made->stem, sizeof(made->stem), "%s", level);
+	snprintf(path, sizeof(path), "%s%s.map", made->folder, made->stem);
+	if (map_format_of_file(path) != _map_format_halo3_mcc)
+	{
+		snprintf(made->why, sizeof(made->why), "%s is not a Halo 3 MCC map.", stem);
+		return;
+	}
+	if (halo3_workshop_check(made->folder, made->stem, why, sizeof(why)))
+	{
+		snprintf(made->why, sizeof(made->why), "%s", why);
+		return;
+	}
+	if ((banks = steam_workshop_item_files(id, ".fsb")) > 0)
+	{
+		static char said[8][H2_WORKSHOP_ID_SIZE];
+		static unsigned next;
+		unsigned k;
+
+		for (k = 0; k < 8 && strcmp(said[k], id); k++)
+			;
+		if (k == 8)
+		{
+			snprintf(said[next++ % 8], H2_WORKSHOP_ID_SIZE, "%s", id);
+			platform_log("halo3: Workshop item %s ships %ld FMOD sound banks: Halo 3's sound here doesn't read them, so its maps "
+				"play without their own sounds", id, banks);
+		}
+	}
+	made->ok = TRUE;
+}
+#else
+static void halo3_workshop_map(struct halo2_mode_workshop *made, char const *id, char const *stem, char const *level)
+{
+	(void)made, (void)id, (void)stem, (void)level;
+}
+#endif
+#endif
+
+#ifdef HALO_HALO2
 /* the map's file name in the mode's folder: the last part of a level's
 path (levels\test\zanzibar\zanzibar), less "@halo2" (the pack notation
-the menus' rows use); NULL for another pack's or family's map */
+the menus' rows use); NULL for another pack's or family's map. The level
+names this mode plays are made from file names, so this is the file's
+name, never the map's own scenario path or header name, which a custom map
+may share with a stock one (halo2_mode_map_custom) */
 static char const *halo2_mode_file_name(
 	char const *map_name,
 	char *buffer,
@@ -302,6 +620,17 @@ static char const *halo2_mode_file_name(
 		length = strlen(name);
 	else if (!_stricmp(at + 1, halo2_mode_game() == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID))
 		length = (size_t)(at - name);
+	/* (port: an MCC Workshop item's map, <file>@<item id>: its file's stem,
+	the level the mode makes; its folder is halo2_mode_map_source's) */
+	else if (halo2_mode_workshop_map(name))
+	{
+		struct halo2_mode_workshop const *workshop = halo2_mode_workshop_map(name);
+
+		if (!workshop->ok || strlen(workshop->stem) >= size)
+			return NULL;
+		snprintf(buffer, size, "%s", workshop->stem);
+		return buffer;
+	}
 	else
 		return NULL;
 	if (!length || length >= size)
@@ -309,6 +638,42 @@ static char const *halo2_mode_file_name(
 	memcpy(buffer, name, length);
 	buffer[length] = 0;
 	return buffer;
+}
+
+static boolean halo2_mode_map_source(
+	char const *map_name,
+	char *path,
+	size_t size,
+	char const **stem)
+{
+	static char file[64];
+	struct halo2_mode_workshop const *workshop;
+	char const *name;
+
+	if (stem)
+		*stem = NULL;
+	if (!map_name || !map_name[0])
+		return FALSE;
+	if ((workshop = halo2_mode_workshop_map(map_name)) != NULL)
+	{
+		if (!workshop->ok || snprintf(path, size, "%s%s.map", workshop->folder, workshop->stem) >= (int)size)
+			return FALSE;
+		if (stem)
+		{
+			snprintf(file, sizeof(file), "%s", workshop->stem);
+			*stem = file;
+		}
+		return TRUE;
+	}
+	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(path, size, "%s%s.map", halo2_mode_game() == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH, name) >=
+			(int)size)
+	{
+		return FALSE;
+	}
+	if (stem)
+		*stem = name;
+	return TRUE;
 }
 
 /* a cache header's name (0x20, 32 bytes) the map's as the game names it:
@@ -333,6 +698,8 @@ static void halo2_mode_header_name(
 
 #ifdef HALO_HALO2
 #include "halo2/map_loaders.h"
+#include "halo2/mcc_custom_map.h"
+#include "halo2/lang.h"
 #ifdef HALO_HALO2
 #include "halo2/h3_pause.h"
 #endif
@@ -347,16 +714,21 @@ boolean halo2_mode_map_path(
 	long size)
 {
 #ifdef HALO_HALO2
-	char source[300], why[MAP_LOADER_WHY_SIZE], file[64];
+	char source[300], why[MAP_LOADER_WHY_SIZE], file[64], folder[300];
+	char const *stem;
 	short format;
 
-	char const *folder = halo2_mode_game() == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH;
-
-	if (!halo2_mode_active() || !(map_name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(source, sizeof(source), "%s%s.map", folder, map_name) >= (int)sizeof(source))
+	/* (the map's file: the mode's folder's, or an MCC Workshop item's,
+	halo2_mode_map_source; the folder its loader reads it and its shared
+	files from) */
+	if (!halo2_mode_active() || !halo2_mode_map_source(map_name, source, sizeof(source), &stem) || !stem ||
+		strlen(stem) >= sizeof(file))
 	{
 		return FALSE;
 	}
+	snprintf(file, sizeof(file), "%s", stem);
+	map_name = file;
+	snprintf(folder, sizeof(folder), "%.*s", (int)(strlen(source) - strlen(file) - 4), source);
 	format = map_format_of_file(source);
 	if (halo2_mode_game() == 3 ? (format != _map_format_halo3_mcc && format != _map_format_halo3_xbox360) :
 		(format != _map_format_halo2_mcc && format != _map_format_halo2_xbox))
@@ -379,6 +751,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -395,7 +768,141 @@ void h3_level_direct_unload_named(char const *name);
 boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
 	long why_size);
 void h3_level_direct_room_remember(char const *name, unsigned long room);
+unsigned long h3_level_direct_written_take(void);
 #endif
+
+/* ---------- Halo 3 mode's tag cache, filled
+
+The loader fills the tag cache with 0xCD before a map's tags are read or
+made, and again around each structure BSP it loads: the whole of it, so all
+of it is memory in use whatever the level's size. The 64-bit desktop
+clients' Halo 3 tag cache (halo_port_capacity.h, a Halo 3 level's room) is
+address space for the largest levels, more than most need: filled whole,
+every level would take all of it.
+
+There the fill is 0xCD up to the size the other builds have, as ever, and
+past that zeros, and only as far as a level has written (the furthest of
+its tags' end, a BSP the maker put in place, and the end of each BSP the
+loader read). Past that the cache has never been written and reads as
+zeros already. So what is in the tag cache outside a level's own bytes is
+the same on every load, whatever was loaded before, and a level that fits
+the other builds' size uses the memory it did. On Linux the pages cleared
+are given back to the system, which hands them out again as zeros. */
+
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+#ifdef __linux__
+#include <stdint.h>
+#include <unistd.h>
+/* (sys/mman.h's, which this unit's strict C does not declare) */
+int madvise(void *address, size_t length, int advice);
+#ifndef MADV_DONTNEED
+#define MADV_DONTNEED 4
+#endif
+#endif
+
+enum
+{
+	/* (the other builds' Halo 3 tag cache: halo_port_capacity.h) */
+	H3_TAG_CACHE_FILLED_SIZE = 0x6000000
+};
+
+/* (an offset in the tag cache) nothing past it has been written since it was last cleared */
+static unsigned long h3_tag_cache_written;
+
+/* size bytes at at zeros again, written the first of them that may hold anything else (at or past at) */
+static void h3_tag_cache_zero(unsigned char *at, unsigned long size, unsigned long written)
+{
+#ifdef __linux__
+	uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+	uintptr_t start = (uintptr_t)at, end = start + size;
+	uintptr_t first = (start + page - 1) & ~(page - 1), last = end & ~(page - 1);
+
+	/* (the window is the process's own anonymous memory, port/linux/src/xbox_memory.c: pages let go read as zeros
+	and are no longer in use - all of them to the end, written or not, at no cost) */
+	if (last > first && !madvise((void *)first, last - first, MADV_DONTNEED))
+	{
+		memset(at, 0, first - start);
+		memset((void *)last, 0, end - last);
+		return;
+	}
+#endif
+	memset(at, 0, written < size ? written : size);
+}
+#endif
+
+#ifdef HALO_HALO2
+boolean halo3_mode_tag_cache_fill(
+	void *tag_cache,
+	void *start,
+	unsigned long size)
+{
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+	unsigned char *base = tag_cache;
+	unsigned long from, to, low, high;
+
+	if (!halo3_mode_active() || (unsigned char *)start < base)
+		return FALSE;
+	from = (unsigned long)((unsigned char *)start - base);
+	to = from + size;
+	/* (a fill that starts inside the cache starts where a level's bytes end) */
+	if (from > h3_tag_cache_written)
+		h3_tag_cache_written = from;
+	if (from < H3_TAG_CACHE_FILLED_SIZE)
+		memset(base + from, 0xCD, (to < H3_TAG_CACHE_FILLED_SIZE ? to : H3_TAG_CACHE_FILLED_SIZE) - from);
+	low = from > H3_TAG_CACHE_FILLED_SIZE ? from : H3_TAG_CACHE_FILLED_SIZE;
+	high = to < h3_tag_cache_written ? to : h3_tag_cache_written;
+	if (to > low)
+		h3_tag_cache_zero(base + low, to - low, high > low ? high - low : 0);
+	/* (the whole cache filled: nothing written is left) */
+	if (!from && to >= h3_tag_cache_written)
+		h3_tag_cache_written = 0;
+	return TRUE;
+#else
+	(void)tag_cache;
+	(void)start;
+	(void)size;
+	return FALSE;
+#endif
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (the renderer's, NULL with none: a level's load begins - bgfx makes the
+pipelines of its passes it listed before while the loading screen is up,
+d3d8_bgfx.inl's bg_h2_pipelines_frame) */
+void (*halo_gpu_level_loading)(char const *name) = NULL;
+/* (game.c) a map's blocking load under way: the game's start, not the
+lobby's precache before it */
+static boolean halo2_mode_level_loading;
+#endif
+
+void halo2_mode_level_load(
+	char const *map_name,
+	boolean on)
+{
+#ifdef HALO_HALO2
+	static unsigned char probe[0x800];
+	char const *name;
+	char file[64];
+
+	halo2_mode_level_loading = on;
+	/* (a level whose header the lobby's precache read: Halo 3's loading
+	screen up now, as its load begins - in the lobby it stood over the host's
+	countdown, 10 s of a bar at 0%, h2_loading.c) */
+	if (on && halo3_mode_active() && (name = halo2_mode_file_name(map_name, file, sizeof(file))) != NULL &&
+		h3_level_direct_header(name, probe))
+	{
+		void game_loading_screen_h3_begin(char const *name);
+
+		game_loading_screen_h3_begin(name);
+		if (halo_gpu_level_loading)
+			halo_gpu_level_loading(name);
+	}
+#else
+	(void)map_name;
+	(void)on;
+#endif
+}
 
 boolean halo2_mode_direct_header(
 	char const *map_name,
@@ -413,8 +920,14 @@ boolean halo2_mode_direct_header(
 
 		if (!h3_level_direct_header(name, header))
 			return FALSE;
-		/* (its load begins: Halo 3's loading screen up for it, h3_loading_ui.inc) */
-		game_loading_screen_h3_begin(name);
+		/* (its load begins: Halo 3's loading screen up for it, h3_loading_ui.inc -
+		for a blocking load alone, halo2_mode_level_load: the lobby's precache
+		reads the header too, long before its load; the renderer makes the
+		level's listed pipelines then too) */
+		if (halo2_mode_level_loading)
+			game_loading_screen_h3_begin(name);
+		if (halo2_mode_level_loading && halo_gpu_level_loading)
+			halo_gpu_level_loading(name);
 		return TRUE;
 	}
 	if (!h2_level_direct_header(name, header))
@@ -425,6 +938,8 @@ boolean halo2_mode_direct_header(
 
 		h2_loading_level_begin(name);
 	}
+	if (halo_gpu_level_loading)
+		halo_gpu_level_loading(name);
 	return TRUE;
 #else
 	(void)map_name;
@@ -482,7 +997,7 @@ boolean halo2_mode_direct_make(
 	unsigned long held = 0, peak = 0;
 	char file[64];
 	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
-	boolean made;
+	boolean made, kept;
 
 	if (!name)
 	{
@@ -504,8 +1019,40 @@ boolean halo2_mode_direct_make(
 			halo2_mode_map_path(map_name, path, sizeof(path));
 		}
 	}
-	made = halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
-		h2_level_direct_make(name, tags, room, header, why, why_size);
+	/* (a dedicated server: the level it made before and kept, if it is
+	still what a make would make - h2_level_keep.h; else made, and kept) */
+	{
+		char before[80];
+
+		/* (a test's: the program's memory before and after, tools/level_keep_audit.py) */
+		snprintf(before, sizeof(before), "pre-%s", name);
+		h2_level_keep_audit(before);
+	}
+	kept = h2_level_keep_take(halo3_mode_active() ? 3 : 2, name, tags, room, header);
+	made = kept || (halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
+		h2_level_direct_make(name, tags, room, header, why, why_size));
+	{
+		char after[80];
+
+		snprintf(after, sizeof(after), "post-%s", name);
+		h2_level_keep_audit(after);
+	}
+	{
+		unsigned long written = halo3_mode_active() ? h3_level_direct_written_take() : 0;
+
+		if (made && !kept)
+			h2_level_keep_put(halo3_mode_active() ? 3 : 2, name, tags, room, header, written);
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+		/* (how far the make wrote, made or not: the tag cache's next fill clears that much) */
+		if (halo3_mode_active())
+		{
+			if (written > room)
+				written = room;
+			if (written > h3_tag_cache_written)
+				h3_tag_cache_written = written;
+		}
+#endif
+	}
 	if (made)
 	{
 		halo2_mode_header_name(header, map_name);
@@ -520,8 +1067,9 @@ boolean halo2_mode_direct_make(
 	}
 	h2_files_memory_usage(&held, &peak);
 	platform_log("%s: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
-		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name, made ? "made" : "not made",
-		held / 1024, peak / 1024, made || !why[0] ? "" : ": ", made ? "" : why);
+		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name,
+		kept ? "kept from an earlier make" : made ? "made" : "not made", held / 1024, peak / 1024, made || !why[0] ? "" : ": ",
+		made ? "" : why);
 	return made;
 #else
 	(void)map_name;
@@ -550,6 +1098,80 @@ int h2_texture_sidecar_read(long tag_index, long offset, long size, void *buffer
 static boolean halo2_mode_sources_open;
 #endif
 
+#ifdef HALO_HALO2
+#include "tag_files/tag_groups.h"
+
+/* this process's resident memory in KB (0 where it is not known) */
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+static unsigned long halo2_mode_resident_kb(
+	void)
+{
+	unsigned long kb = 0;
+#ifdef __linux__
+	/* (read by the system calls themselves: the game's fopen and open take a
+	path as one of the game's own files and found no /proc there - the log
+	said 0 KB; Android's unistd.h always declares syscall, the C library's
+	only for _DEFAULT_SOURCE, which the game's units don't have) */
+#ifndef __ANDROID__
+	long syscall(long number, ...);
+#endif
+	char text[2048];
+	int fd = (int)syscall(SYS_openat, -100L /* AT_FDCWD */, "/proc/self/status", 0L /* O_RDONLY */);
+	long got = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
+	char const *at;
+
+	if (fd >= 0)
+		close(fd);
+	if (got > 0)
+	{
+		text[got] = 0;
+		if ((at = strstr(text, "VmRSS:")) != NULL)
+			kb = strtoul(at + 6, NULL, 10);
+	}
+#endif
+	return kb;
+}
+
+/* (a Halo 2 or Halo 3 level loaded) its tags' list in the log as one number:
+each tag's group, index and name, in order. A joiner makes the level's
+objects as the host does, by these indices (h2_net_stamp.c), so two
+machines - or a dedicated server made without what only a screen needs
+(h2_map_source_headless) and a player's machine - agree on a level when
+this number does */
+static void halo2_mode_tags_fingerprint(
+	char const *map_name)
+{
+	void *cache_files_tag_instances(long *count);
+	unsigned long long hash = 14695981039346656037ULL;
+	long i, count = 0;
+	struct cache_file_tag_instance const *tags = cache_files_tag_instances(&count);
+
+	if (!tags || count <= 0)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		struct cache_file_tag_instance const *tag = &tags[i];
+		unsigned long words[2];
+		char const *text = tag->name ? (char const *)xbox_pointer(tag->name) : NULL;
+		unsigned char const *b;
+		int k;
+
+		/* (each word's four bytes low first: the same number on every platform) */
+		words[0] = (unsigned long)tag->group_tag & 0xFFFFFFFFUL;
+		words[1] = (unsigned long)tag->tag_index & 0xFFFFFFFFUL;
+		for (k = 0; k < 8; k++)
+			hash = (hash ^ ((words[k / 4] >> (8 * (k % 4))) & 0xFF)) * 1099511628211ULL;
+		for (b = (unsigned char const *)(text ? text : ""); *b; b++)
+			hash = (hash ^ *b) * 1099511628211ULL;
+		hash = (hash ^ 0xFF) * 1099511628211ULL;
+	}
+	platform_log("halo2: %s: its tags' fingerprint %016llx (%ld tags)", map_name ? map_name : "?", hash, count);
+}
+#endif
+
 void halo2_mode_level_loaded(
 	char const *map_name,
 	long scenario_tag_index)
@@ -557,6 +1179,29 @@ void halo2_mode_level_loaded(
 #ifdef HALO_HALO2
 	char file[64];
 	char const *name;
+
+	if (halo2_mode_active())
+	{
+		boolean h2_map_source_headless(void);
+
+		halo2_mode_tags_fingerprint(map_name);
+		h2_level_keep_audit(map_name);
+		/* (a dedicated server: what the make freed given back to the system -
+		the C heap's free blocks, the Xbox memory's free pages -, which a
+		player's machine soon takes again for its textures and sounds) */
+		if (h2_map_source_headless())
+		{
+			unsigned long h2_heap_trim(void);
+			unsigned long platform_contiguous_trim(void);
+			unsigned long before = halo2_mode_resident_kb(), heap, pages;
+
+			heap = h2_heap_trim();
+			pages = platform_contiguous_trim();
+			platform_log("halo2: %s: a dedicated server gave back what the level's make freed: %lu KB resident, %lu KB before "
+				"(the heap's free blocks %lu KB, the Xbox memory's free pages %lu KB)", map_name ? map_name : "?",
+				halo2_mode_resident_kb(), before, heap, pages);
+		}
+	}
 
 	/* (the last map's physics props' kinds forgotten, whatever this map is:
 	a Halo 2 level reads its own below, ragdolls_props.c) */
@@ -599,8 +1244,9 @@ void halo2_mode_level_loaded(
 		}
 		return;
 	}
+	/* (installed: the level's own name asked, an MCC Workshop map's too) */
 	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		!halo2_mode_map_installed(name))
+		!halo2_mode_map_installed(map_name))
 	{
 		return;
 	}
@@ -725,8 +1371,18 @@ boolean halo2_mode_bitmap_read(
 	boolean *read)
 {
 #ifdef HALO_HALO2
+	boolean h2_map_source_headless(void);
+
 	if (!halo2_mode_sources_open || tag_index == NONE)
 		return FALSE;
+	/* (a dedicated server draws nothing: its textures' reads are zeros, none
+	made again from the map - h2_map_source_headless) */
+	if (h2_map_source_headless() && (h2_texture_sidecar_owns(tag_index) || h2_texture_source_owns(tag_index, offset)))
+	{
+		memset(buffer, 0, (size_t)size);
+		*read = TRUE;
+		return TRUE;
+	}
 	if (h2_texture_sidecar_owns(tag_index))
 	{
 		*read = h2_texture_sidecar_read(tag_index, offset, size, buffer) ? TRUE : FALSE;
@@ -849,7 +1505,9 @@ unsigned long halo2_mode_tag_cache_size(
 	a Halo 3 mission's own tags are 45-60 MB - its whole sandbox -, and a
 	structure BSP's part goes after them: The Ark's 60 MB of tags and 22 MB
 	BSP and The Covenant's 49 MB and 28 MB were "too big for the tag cache"
-	at 64 MB. HALO3_MODE_TAG_CACHE_SIZE, halo2_mode.h) */
+	at 64 MB. HALO3_MODE_TAG_CACHE_SIZE, halo2_mode.h: more in the 64-bit
+	desktop clients, for the multiplayer levels whose instanced geometry
+	did not fit) */
 	if (halo3_mode_active())
 		return HALO3_MODE_TAG_CACHE_SIZE;
 	return halo2_mode_active() ? HALO2_MODE_TAG_CACHE_SIZE : halo_size;
@@ -863,7 +1521,8 @@ unsigned long halo2_mode_game_state_base(
 {
 #ifdef HALO_HALO2
 	/* (the tag cache 0x803A6000 to 0x843A6000; Project Ark's place. Halo 3
-	mode's larger one ends at 0x863A6000: the game state just above it) */
+	mode's larger one ends at 0x863A6000 - higher in the 64-bit desktop
+	clients -: the game state just above it) */
 	if (halo3_mode_active())
 		return (0x803A6000UL + HALO3_MODE_TAG_CACHE_SIZE + 0xFFFFFUL) & ~0xFFFFFUL;
 	return halo2_mode_active() ? (0x803A6000UL + HALO2_MODE_TAG_CACHE_SIZE + 0xFFFFFUL) & ~0xFFFFFUL : halo_base;
@@ -872,24 +1531,38 @@ unsigned long halo2_mode_game_state_base(
 #endif
 }
 
+#ifdef HALO_HALO2
+/* Halo 3's files in use are one set, MCC's or the Xbox 360's (halo2_files.h:
+the found folder's, told by its shared.map), and a map plays only with its
+own set's shared maps. A folder may hold files of both (MCC's maps with the
+disc's mainmenu.map, a disc's folder with some of MCC's maps): whether a
+Halo 3 map's format is the set's in use. Either when the set isn't known; the
+sets' names are halo2_files.h's HALO2_FILES_SET_* */
+static boolean halo3_mode_format_in_use(
+	short format)
+{
+	char const *set = halo3_files_set();
+
+	if (format != _map_format_halo3_mcc && format != _map_format_halo3_xbox360)
+		return FALSE;
+	if (!set)
+		return TRUE;
+	return format == (!strcmp(set, "xbox360") ? _map_format_halo3_xbox360 : _map_format_halo3_mcc);
+}
+#endif
+
 boolean halo2_mode_map_installed(
 	char const *map_name)
 {
 #ifdef HALO_HALO2
-	char const *name;
-	char source[300], file[64];
+	char source[300];
 	short format;
 
-	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
+	if (!halo2_mode_active() || !halo2_mode_map_source(map_name, source, sizeof(source), NULL))
 		return FALSE;
-	if (snprintf(source, sizeof(source), "%s%s.map", halo3_mode_active() ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
-		name) >= (int)sizeof(source))
-	{
-		return FALSE;
-	}
 	format = map_format_of_file(source);
 	if (halo3_mode_active())
-		return format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360;
+		return halo3_mode_format_in_use(format);
 	return format == _map_format_halo2_mcc || format == _map_format_halo2_xbox;
 #else
 	(void)map_name;
@@ -916,6 +1589,38 @@ boolean halo2_mode_refuses_map(
 	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
 	if (!_stricmp(name, "ui") || halo2_mode_map_installed(map_name))
 		return FALSE;
+	/* (an MCC Workshop map that can't be played: why, in one line) */
+	{
+		struct halo2_mode_workshop const *workshop = halo2_mode_workshop_map(map_name);
+
+		if (workshop && !workshop->ok)
+		{
+			error(_error_silent, "halo2: Workshop map %s refused: %s", map_name, workshop->why);
+			if (reason && reason_size > 0)
+				snprintf(reason, (size_t)reason_size, "%s", workshop->why);
+			return TRUE;
+		}
+	}
+	/* (Halo 3's, of the set of files not in use: said so) */
+	if (halo3_mode_active())
+	{
+		char source[300], file[64];
+		char const *own = halo2_mode_file_name(map_name, file, sizeof(file));
+		short format = own && snprintf(source, sizeof(source), "%s%s.map", HALO3_MODE_MAPS_PATH, own) < (int)sizeof(source) ?
+			map_format_of_file(source) : NONE;
+
+		if (format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360)
+		{
+			boolean mcc = format == _map_format_halo3_mcc;
+
+			error(_error_silent, "halo3: %s is one of %s Halo 3 files, and the files in use are %s: refused", map_name,
+				mcc ? "MCC's" : "the Xbox 360's", mcc ? "the Xbox 360's" : "MCC's");
+			if (reason && reason_size > 0)
+				snprintf(reason, (size_t)reason_size, "%s is one of %s Halo 3 files. This game is playing %s.", name,
+					mcc ? "MCC's" : "the Xbox 360's", mcc ? "the Xbox 360 files" : "MCC's files");
+			return TRUE;
+		}
+	}
 	error(_error_silent, "halo2: %s is no Halo %d map: refused (Halo %d mode plays its own maps)", map_name,
 		halo3_mode_active() ? 3 : 2, halo3_mode_active() ? 3 : 2);
 	if (reason && reason_size > 0)
@@ -925,6 +1630,145 @@ boolean halo2_mode_refuses_map(
 	(void)map_name;
 	(void)reason;
 	(void)reason_size;
+	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+char const *cache_file_loaded_map_name(void);
+
+/* what map_name's file (a level name's last part, or a file's stem) in a
+title's (2, 3) folder is: a stock map, or a custom map with its package
+(halo2/mcc_custom_map.h); FALSE if the name is no file's. Its identity is
+the package and the file's stem, never the header's name or scenario path:
+Coldsnap's header says snowbound and it is still Coldsnap */
+static boolean halo2_mode_custom_map_of(
+	int title,
+	char const *map_name,
+	struct mcc_custom_map *map)
+{
+	char source[300], path[1024], file[64];
+	char const *name;
+
+	/* (an MCC Workshop item's: its own file, halo2_mode_map_source) */
+	if (title == halo2_mode_game() && halo2_mode_workshop_map(map_name))
+	{
+		if (!halo2_mode_map_source(map_name, source, sizeof(source), NULL))
+			return FALSE;
+	}
+	else if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(source, sizeof(source), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
+			name) >= (int)sizeof(source))
+	{
+		return FALSE;
+	}
+	platform_translate_path(source, path, sizeof(path));
+	if (!mcc_custom_map_find(title, path, lang_current(), map))
+		return FALSE;
+	/* (said once a run for each custom map) */
+	if (map->custom)
+	{
+		static char said[32][MCC_CUSTOM_MAP_STEM_SIZE + 4];
+		static int said_count;
+		int k;
+
+		for (k = 0; k < said_count && (said[k][0] != (char)title || strcmp(said[k] + 1, map->stem)); k++)
+			;
+		if (k == said_count && said_count < 32)
+		{
+			said[said_count][0] = (char)title;
+			snprintf(said[said_count] + 1, MCC_CUSTOM_MAP_STEM_SIZE + 3, "%s", map->stem);
+			said_count++;
+			if (map->package[0])
+				platform_log("halo%d: %s is a custom map, not a stock one: \"%s\", Workshop item %llu, version %u.%u.%u%s", title,
+					map->stem, map->name, map->workshop_id, map->version[0], map->version[1], map->version[2],
+					map->map_json[0] ? "" : " (no map JSON names it)");
+			else
+				platform_log("halo%d: %s is a custom map, not a stock one (no package beside it)", title, map->stem);
+		}
+	}
+	return TRUE;
+}
+#endif
+
+boolean halo2_mode_map_custom(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	struct mcc_custom_map map;
+
+	return halo2_mode_active() && halo2_mode_map_installed(map_name) &&
+		halo2_mode_custom_map_of(halo3_mode_active() ? 3 : 2, map_name, &map) && map.custom;
+#else
+	(void)map_name;
+	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+/* text into out (size bytes), cut where it doesn't fit, never inside a
+UTF-8 character */
+static void halo2_mode_copy_utf8(
+	char *out,
+	long size,
+	char const *text)
+{
+	size_t length = strlen(text);
+
+	if (!out || size <= 0)
+		return;
+	if (length >= (size_t)size)
+	{
+		length = (size_t)size - 1;
+		while (length && ((unsigned char)text[length] & 0xC0) == 0x80)
+			length--;
+	}
+	memcpy(out, text, length);
+	out[length] = 0;
+}
+#endif
+
+boolean halo2_mode_custom_map_text(
+	char const *map_name,
+	char *name,
+	long name_size,
+	char *description,
+	long description_size)
+{
+#ifdef HALO_HALO2
+	struct mcc_custom_map map;
+
+	if (!halo2_mode_map_custom(map_name) || !halo2_mode_custom_map_of(halo3_mode_active() ? 3 : 2, map_name, &map))
+		return FALSE;
+	halo2_mode_copy_utf8(name, name_size, map.name[0] ? map.name : map.stem);
+	halo2_mode_copy_utf8(description, description_size, map.description);
+	return TRUE;
+#else
+	(void)map_name;
+	(void)name;
+	(void)name_size;
+	(void)description;
+	(void)description_size;
+	return FALSE;
+#endif
+}
+
+boolean halo2_mode_loaded_map_custom(
+	void)
+{
+#ifdef HALO_HALO2
+	static unsigned long generation = 0xFFFFFFFFUL;
+	static boolean custom;
+
+	/* (asked again once another map loads) */
+	if (generation != halo_map_generation)
+	{
+		generation = halo_map_generation;
+		custom = halo2_mode_map_custom(cache_file_loaded_map_name());
+	}
+	return halo2_mode_active() && custom;
+#else
 	return FALSE;
 #endif
 }
@@ -940,9 +1784,17 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	char const *name;
 	char path[300], file[64];
 	struct map_loader_entry entry;
+	struct mcc_custom_map custom;
 
-	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
-		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
+		return FALSE;
+	/* (an MCC Workshop item's: its own file, halo2_mode_map_source) */
+	if (title == halo2_mode_game() && halo2_mode_workshop_map(map_name))
+	{
+		if (!halo2_mode_map_source(map_name, path, sizeof(path), NULL) || !map_loader_for_file(path, &entry))
+			return FALSE;
+	}
+	else if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		snprintf(path, sizeof(path), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
 			name) >= (int)sizeof(path) ||
 		!map_loader_for_file(path, &entry))
@@ -951,17 +1803,25 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	}
 	if (title == 3)
 	{
-		/* (Halo 3's multiplayer levels are under levels\multi, its map packs'
-		under levels\dlc; its campaign's under levels\solo, its front end's
-		under levels\ui) */
-		if (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360)
+		/* (the scenario's own type, its header's copy: 1 for every stock
+		multiplayer level, under levels\multi or levels\dlc, and for the
+		ones built with the Editing Kit, whose scenarios may be anywhere; 0
+		for the campaign's, 2 for the front end's, 3 and 4 for the shared
+		maps) */
+		if (!halo3_mode_format_in_use(entry.format))
 			return FALSE;
-		return entry.scenario[0] && (strstr(entry.scenario, "\\multi\\") != NULL || strstr(entry.scenario, "\\dlc\\") != NULL);
+		/* (a custom map listed in its package's MultiplayerMaps is one, wherever
+		its scenario's path is: Koi Swamp's is levels\mod_levels\...) */
+		if (halo2_mode_custom_map_of(title, map_name, &custom) && custom.custom && custom.map_json[0])
+			return TRUE;
+		return entry.scenario[0] && entry.scenario_type == _map_loader_scenario_multiplayer;
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 	{
 		return FALSE;
 	}
+	if (halo2_mode_custom_map_of(title, map_name, &custom) && custom.custom && custom.map_json[0])
+		return TRUE;
 	/* (a campaign level's scenario is under scenarios\solo; the shared maps
 	hold none) */
 	return entry.scenario[0] && !strstr(entry.scenario, "\\solo\\");
@@ -992,11 +1852,33 @@ int halo2_mode_title_of_map(
 {
 	/* (a map of both, zanzibar, is this copy's own title's in Halo 3 mode,
 	else Halo 2's) */
+#ifdef HALO_HALO2
+	/* (a Halo 3 campaign level: a network co-op game's, h3_coop.c) */
+	{
+		extern boolean h3_coop_campaign_level(char const *map_name);
+
+		if (halo2_mode_game() == 3 && h3_coop_campaign_level(map_name))
+			return 3;
+	}
+#endif
 	if (halo2_mode_game() == 3)
 		return halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 :
 			halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 : 0;
-	return halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 :
-		halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 : 0;
+	if (halo2_mode_title_files_multiplayer_map(2, map_name))
+		return 2;
+	if (halo2_mode_title_files_multiplayer_map(3, map_name))
+		return 3;
+#ifdef HALO_HALO2
+	/* (a Halo 2 campaign level: a network co-op game's, by its scenario's
+	path - the campaign's level names, not the files here) */
+	{
+		extern long h2_campaign_level_index(char const *map_name);
+
+		if (h2_campaign_level_index(map_name) != NONE)
+			return 2;
+	}
+#endif
+	return 0;
 }
 
 #ifdef HALO_HALO2
@@ -1074,11 +1956,45 @@ static struct
 
 /* a listed game's map as its title's menus name it: Halo 3's (3) or Halo
 2's (else), by file; a map not known is named by its file */
+#ifdef HALO_HALO2
+/* a custom map's own name (its JSON's Title), kept a while for the caller;
+NULL for a stock map or one with no name. A custom map never takes a stock
+map's name, even with a stock map's file name */
+static char const *halo2_mode_custom_map_title(
+	int title,
+	char const *file,
+	boolean *custom)
+{
+	static char names[4][MCC_CUSTOM_MAP_NAME_SIZE];
+	static int next;
+	struct mcc_custom_map map;
+	char *name;
+
+	*custom = FALSE;
+	if (!file || !file[0] || !halo2_mode_custom_map_of(title, file, &map) || !map.custom)
+		return NULL;
+	*custom = TRUE;
+	if (!map.name[0])
+		return NULL;
+	name = names[next];
+	next = (next + 1) % 4;
+	snprintf(name, MCC_CUSTOM_MAP_NAME_SIZE, "%s", map.name);
+	return name;
+}
+#endif
+
 char const *halo2_mode_title_map_title(
 	int title,
 	char const *file)
 {
 	size_t index;
+#ifdef HALO_HALO2
+	boolean custom;
+	char const *named;
+
+	if (title == 3 && ((named = halo2_mode_custom_map_title(3, file, &custom)) != NULL || custom))
+		return named ? named : file;
+#endif
 
 	if (title != 3)
 		return halo2_mode_map_title(file);
@@ -1092,6 +2008,13 @@ char const *halo2_mode_map_title(
 	char const *file)
 {
 	size_t index;
+#ifdef HALO_HALO2
+	boolean custom;
+	char const *named = halo2_mode_custom_map_title(2, file, &custom);
+
+	if (named || custom)
+		return named ? named : file;
+#endif
 
 	for (index = 0; file && index < sizeof(halo2_mode_titles) / sizeof(*halo2_mode_titles); index++)
 		if (!_stricmp(halo2_mode_titles[index].file, file))
@@ -1182,6 +2105,110 @@ long halo2_mode_list_maps(
 }
 
 #ifdef HALO_HALO2
+#include "halo2/workshop_map_list.h"
+#if HALO_MCC
+int steam_workshop_content_folders(char (*folders)[512], int maximum);
+
+/* (halo2_mode_workshop_maps) the list's checks: the map blacklist's
+Workshop ids, and the loaders' own (halo2_mode_workshop_map) for the game
+being played */
+static int halo2_mode_workshop_opted_out(char const *item_id, void *context)
+{
+	(void)context;
+	return workshop_browser_opted_out(item_id);
+}
+
+static int halo2_mode_workshop_refused(int title, char const *level, char *why, unsigned long why_size, void *context)
+{
+	struct halo2_mode_workshop const *workshop;
+
+	(void)context;
+	if (title != halo2_mode_game() || !(workshop = halo2_mode_workshop_map(level)))
+		return 0;
+	if (!workshop->ok)
+	{
+		snprintf(why, (size_t)why_size, "%s", workshop->why);
+		return 1;
+	}
+	/* (Halo 3's: MCC's maps, which the Xbox 360's set of files doesn't play - halo2_mode_map_installed) */
+	if (title == 3)
+	{
+		char path[160];
+
+		snprintf(path, sizeof(path), "levels\\multi\\%s\\%s", level, level);
+		if (!halo2_mode_map_installed(path))
+		{
+			snprintf(why, (size_t)why_size, "It is one of MCC's Halo 3 maps. This game is playing the Xbox 360 files.");
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+#endif
+
+int halo2_mode_workshop_maps(
+	int title,
+	struct workshop_map_entry *entries,
+	int most)
+{
+#if defined(HALO_HALO2) && HALO_MCC
+	enum { FOLDERS = 32 };
+	static char folders[FOLDERS][512];
+	char const *folder_list[FOLDERS];
+	struct workshop_map_list_hooks hooks;
+	int folder_count, count, kept = 0, opted_out = 0, k;
+
+	if ((title != 2 && title != 3) || title != halo2_mode_game() || !entries || most <= 0)
+		return 0;
+	folder_count = steam_workshop_content_folders(folders, FOLDERS);
+	for (k = 0; k < folder_count; k++)
+		folder_list[k] = folders[k];
+	memset(&hooks, 0, sizeof(hooks));
+	hooks.opted_out = halo2_mode_workshop_opted_out;
+	hooks.refused = halo2_mode_workshop_refused;
+	hooks.language = lang_current();
+	count = workshop_map_list_build(title, folder_list, folder_count, &hooks, entries, most, &opted_out);
+	/* (a map that can't be played isn't listed, as a map not in the folder
+	isn't: its one line said once a run, h2_menu_make.c's and h3_menu.c's) */
+	for (k = 0; k < count; k++)
+	{
+		if (!entries[k].refused)
+		{
+			if (kept != k)
+				entries[kept] = entries[k];
+			kept++;
+			continue;
+		}
+		{
+			static char said[32][WORKSHOP_MAP_LIST_LEVEL_SIZE + WORKSHOP_MAP_LIST_ID_SIZE];
+			static int said_count;
+			char key[WORKSHOP_MAP_LIST_LEVEL_SIZE + WORKSHOP_MAP_LIST_ID_SIZE];
+			int s;
+
+			snprintf(key, sizeof(key), "%s %s", entries[k].item_id, entries[k].level);
+			for (s = 0; s < said_count && strcmp(said[s], key); s++)
+				;
+			if (s == said_count && said_count < 32)
+			{
+				snprintf(said[said_count++], sizeof(said[0]), "%s", key);
+				platform_log("halo%d: Workshop map %s (item %s) not listed: %s", title, entries[k].level[0] ? entries[k].level :
+					entries[k].stem, entries[k].item_id, entries[k].why);
+			}
+		}
+	}
+	platform_log("halo%d: %d Workshop maps listed in %d libraries (%d not playable, %d items kept in MCC by their authors)", title,
+		kept, folder_count, count - kept, opted_out);
+	return kept;
+#else
+	(void)title;
+	(void)entries;
+	(void)most;
+	return 0;
+#endif
+}
+
+#ifdef HALO_HALO2
 short h2_map_picture_frame(char const *name, boolean campaign);
 boolean h2_map_picture_for_frame(short frame, struct bitmap_data **picture);
 #endif
@@ -1219,6 +2246,8 @@ int h2_menu_lobby_shown(void);
 boolean h2_menu_shell_standing_in(void);
 boolean h3_menu_basic_active(void);
 boolean h3_menu_basic_shown(void);
+/* (h3_menu.c) whether the level up is Halo 3's own front end's, mainmenu.map */
+boolean h3_menu_scene(void);
 int h3_menu_basic_draw(void const *bounds);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
@@ -1284,15 +2313,16 @@ boolean halo3_mode_without_ui_map(void)
 		if (!halo2_mode_file("d:\\maps\\", "ui"))
 		{
 			if (asked && asked[0] && strlen(asked) < 40 && !strchr(asked, '\\') && !strchr(asked, '/') &&
-				halo2_mode_file(HALO3_MODE_MAPS_PATH, asked))
+				halo2_mode_map_installed(asked))
 			{
 				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", asked, asked);
 			}
 			else if (halo2_mode_file("d:\\maps\\", "bloodgulch"))
 				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\test\\bloodgulch\\bloodgulch");
+			/* (one of the set of files in use: a folder may hold the other set's too) */
 			for (k = 0; !halo3_mode_shell_map[0] && k < sizeof(levels) / sizeof(*levels); k++)
 			{
-				if (halo2_mode_file(HALO3_MODE_MAPS_PATH, levels[k]))
+				if (halo2_mode_map_installed(levels[k]))
 					snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", levels[k], levels[k]);
 			}
 			without = halo3_mode_shell_map[0] != 0;
@@ -1407,14 +2437,9 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	boolean ui_online_games_start_network(void);
 	void h2_menu_join_from_outside(int system_link);
 	unsigned long system_milliseconds(void);
-	int halo2_mode_join_switches(char const *invite);
 	char const *start;
 	long length = 0;
 
-	/* (a listed game on the other set of this title's files, which this copy
-	has too: started again in that set's pick, which joins it - h2_port_stubs.c) */
-	if (link && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]) && halo2_mode_join_switches(link))
-		return TRUE;
 	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
 	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
 	{
@@ -1653,6 +2678,13 @@ long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, 
 	char const *name;
 	char const *kinds[2] = { NULL, NULL };
 
+	/* (a Halo 3 level: a built-in variant's vehicle set, from the level's own settings - halo2/h3_gametypes.c) */
+	if (halo2_mode_game() == 3)
+	{
+		long h3_gametypes_set_vehicle(long definition_index);
+
+		return h3_gametypes_set_vehicle(vehicle_definition_index);
+	}
 	if (!halo2_mode_rules_vehicles_by_placement())
 		return -2;
 	if (set == 1)
@@ -1794,7 +2826,6 @@ int halo2_mode_environment_overbright(void)
 	HALO_H3_FRAME=0 have no exposure, tone curve or transfer to take the doubled light back) */
 	if (halo2_mode_game() == 3)
 	{
-		boolean h3_menu_scene(void);
 		int h3_frame_pass_drawing(void);
 
 #if defined(HALO_VITA)
@@ -1994,37 +3025,6 @@ boolean halo2_mode_switch_to_title(
 		text[0] ? text : NULL) != 0;
 #else
 	(void)title;
-	(void)link;
-	(void)address;
-	return FALSE;
-#endif
-}
-
-boolean halo2_mode_switch_to_files(
-	char const *pick,
-	char const *link,
-	unsigned long address)
-{
-#if defined(HALO_HALO2) && defined(HALO_LAUNCHER)
-	char text[24];
-	char const *set = NULL;
-	int title = halo2_files_pick(pick, &set);
-
-	if (!title || !set || !halo2_files_set_folder(title, set, NULL, 1024))
-	{
-		platform_log("halo2: no %s files here to join that game with", pick ? pick : "?");
-		return FALSE;
-	}
-	text[0] = 0;
-	if (address)
-	{
-		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
-			(address >> 8) & 0xFF, address & 0xFF);
-	}
-	platform_log("halo%d: the game plays the %s files: starting again in the %s pick to join it", title, set, pick);
-	return launcher_switch_title(pick, link, text[0] ? text : NULL) != 0;
-#else
-	(void)pick;
 	(void)link;
 	(void)address;
 	return FALSE;
@@ -2251,7 +3251,6 @@ static boolean h3_shell_standing_in(void)
 {
 	extern boolean main_menu_is_active(void);
 	boolean h3_menu_wanted(void);
-	boolean h3_menu_scene(void);
 	boolean h3_net_lobby_kept(boolean *forge);
 	unsigned long system_milliseconds(void);
 	char const *mission = getenv("HALO_H3_START_MISSION");
@@ -2266,6 +3265,35 @@ static boolean h3_shell_standing_in(void)
 	if (game_connection() != _game_connection_local && !h3_net_lobby_kept(NULL))
 		return FALSE;
 	return !h3_shell_since || system_milliseconds() - h3_shell_since < H3_STAND_IN_MS;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (Halo 3 mode) whether joins are made from Halo 3's front end - its own or the basic one -: the mode is Halo 3's, its
+front end is in use (not declined, not an automated test's game played without it, no mission asked for in its place).
+A join by address then opens the front end's lobby (direct_join.c), and a refused join is said in the front end's own
+dialog (halo2_mode_join_message) */
+boolean halo2_mode_front_end_joins(void)
+{
+	boolean h3_menu_wanted(void);
+	char const *mission = getenv("HALO_H3_START_MISSION");
+
+	return halo2_mode_game() == 3 && h3_menu_wanted() && !front_end_testing() && !(mission && mission[0]);
+}
+
+/* why a join was refused, said to the player: TRUE when Halo 3's front end takes it for its own dialog (h3_net.c's
+h3_net_refused_say: shown at once, or as soon as the front end is up again); FALSE when the caller is to say it as
+before (the system's message box). Before, Halo 3 mode raised the message box for every refusal, also beside the
+front end's own line */
+boolean halo2_mode_join_message(char const *text)
+{
+	void h3_net_refused_say(char const *text);
+
+	if (!text || !text[0] || !halo2_mode_front_end_joins())
+		return FALSE;
+	platform_log("%s: %s", JOIN_FAILED_TITLE, text);
+	h3_net_refused_say(text);
+	return TRUE;
 }
 #endif
 
@@ -2290,6 +3318,9 @@ void halo2_mode_menu_update(void)
 	}
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
+	/* (a join's Workshop map being got from Steam: halo2/h2_workshop_join.c) */
+	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
+		h2_workshop_join_update();
 	/* (Halo 3's loading screen, a level in whose first frame drew no HUD: gone all the same, h2_loading.c) */
 	if (halo2_mode_game() == 3)
 	{
@@ -2361,11 +3392,30 @@ void halo2_mode_menu_update(void)
 	{
 		void h2_emblem_net_lobby_tick(void);
 		void h3_appearance_net_lobby_tick(void);
+		void h3_host_migration_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
 		if (halo2_mode_game() == 3)
 			h3_appearance_net_lobby_tick();
+		/* (network.host_migration: the lobby's roster, a lobby taken over) */
+		if (halo2_mode_game() == 3)
+			h3_host_migration_lobby_tick();
+	}
+	/* (the lobby's nameplates, granted on Delta: h2_nameplate.c) */
+	{
+		void h2_nameplate_lobby_tick(void);
+
+		if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
+			h2_nameplate_lobby_tick();
+	}
+	/* (a network co-op level won: the next one started, h2_progress.c -
+the tests' games too, which have no front end) */
+	if (halo2_mode_game() == 2)
+	{
+		void h2_progress_coop_next_tick(void);
+
+		h2_progress_coop_next_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
@@ -2419,7 +3469,9 @@ void halo2_mode_menu_update(void)
 			boolean direct_join_command_line_pending(void);
 			boolean direct_join_active(void);
 
-			if (h3_shell_since && (direct_join_command_line_pending() || direct_join_active()))
+			/* (the command line's address is joined from Halo 3's front end once that is up - direct_join.c -: its
+			level is not held back for it) */
+			if (h3_shell_since && ((direct_join_command_line_pending() && !halo2_mode_front_end_joins()) || direct_join_active()))
 				h3_shell_since = system_milliseconds();
 		}
 		if (h3_shell_since && !h3_menu_basic_active() && h3_menu_wanted())
@@ -2485,8 +3537,6 @@ void halo2_mode_menu_update(void)
 int halo2_mode_menu_scene(void)
 {
 #ifdef HALO_HALO2
-	boolean h3_menu_scene(void);
-
 	/* (Halo 3's main menu scene: h3_menu.c) */
 	if (halo2_mode_game() == 3)
 		return h3_menu_scene();
@@ -2649,13 +3699,14 @@ int halo2_mode_version_raised(void)
 	return 0;
 }
 
-/* (ui_widget.c, the main menu's music) Halo 2 mode: this engine's main menu
-is Halo 2's front end's stand-in, never heard; Halo 3 mode's basic front end
-stands over it likewise (halo2/h3_menu_basic.c) */
+/* (ui_widget.c, the main menu's music: Halo 1's title theme) never in Halo 2
+or Halo 3 mode: this engine's main menu is only their front ends' stand-in
+(Halo 2's h2_menu.c and Halo 3's menus play their own titles' music), and
+Halo 3's full menu once let Halo 1's theme start under its own */
 #ifdef HALO_HALO2
 int halo2_mode_menu_music_off(void)
 {
-	return halo2_mode_game() == 2 || (halo2_mode_game() == 3 && (h3_menu_basic_active() || h3_shell_standing_in()));
+	return halo2_mode_game() != 0;
 }
 #endif
 
@@ -2712,7 +3763,6 @@ int halo2_mode_menu_takes_pad(void)
 {
 #ifdef HALO_HALO2
 	boolean h2_menu_takes_pad(void);
-	boolean h3_menu_scene(void);
 	boolean h3_pause_has_controller(short gamepad_index);
 	boolean h3_report_up(void);
 
@@ -2726,6 +3776,15 @@ int halo2_mode_menu_takes_pad(void)
 }
 
 #ifdef HALO_HALO2
+/* (ui_widget.c's menus check, Halo 2 and Halo 3 builds only) whether Halo 3's own front end - its main menu level's
+menus, Chupathingy's or the basic one over this engine's main menu, the shell standing in for the menus - has the
+keyboard: its keys are then the menus' (the arrows the d-pad, Enter A, Escape B, WASD the stick: xinput_sdl.c
+keyboard_gamepad), not the game's controls, which none of those menus reads. 0 in Halo 1 and Halo 2 */
+int halo2_mode_menu_takes_keyboard(void)
+{
+	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in());
+}
+
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
 enum
 {
@@ -2806,6 +3865,138 @@ static unsigned long identity_file_bits(
 	return bits ? bits : 1;
 }
 
+void h2_tag_map_set_other_set(boolean other_set);
+
+/* a custom map's whole identity (map_name's file in the mode's folder):
+FALSE for a stock map, or one that can't be read */
+static boolean halo2_mode_custom_identity(
+	char const *map_name,
+	struct delta_content_custom *custom)
+{
+	int title = halo2_mode_game() == 3 ? 3 : 2;
+	struct mcc_custom_map map;
+	char source[300], path[1024], file[64];
+	char const *name;
+	unsigned long system_milliseconds(void);
+	unsigned long started;
+
+	memset(custom, 0, sizeof(*custom));
+	(void)file;
+	/* (the map's own file: the mode's folder's, or an MCC Workshop item's,
+	<file>@<item id>, halo2_mode_map_source) */
+	if (!halo2_mode_map_custom(map_name) || !halo2_mode_custom_map_of(title, map_name, &map) ||
+		!halo2_mode_map_source(map_name, source, sizeof(source), &name) || !name)
+	{
+		return FALSE;
+	}
+	platform_translate_path(source, path, sizeof(path));
+	started = system_milliseconds();
+	if (!mcc_custom_map_digest(path, &map, custom->digest))
+	{
+		platform_log("halo%d: the custom map %s couldn't be read whole: no identity", title, name);
+		return FALSE;
+	}
+	if (system_milliseconds() - started > 250)
+		platform_log("halo%d: the custom map %s read whole for its identity in %lu ms", title, name,
+			system_milliseconds() - started);
+	custom->title = title;
+	custom->workshop_id = map.workshop_id;
+	memcpy(custom->version, map.version, sizeof(custom->version));
+	return TRUE;
+}
+
+/* why the mode refused the last join (halo2_mode_join_refused: the host's
+files are not this machine's, its map is not here), as the player was told;
+"" for none. Halo 3's front ends say it on their game lists (h3_net.c) */
+static char halo2_mode_join_refusal_text[192];
+
+char const *halo2_mode_join_refusal(void)
+{
+	return halo2_mode_join_refusal_text;
+}
+
+void halo2_mode_join_refusal_clear(void)
+{
+	halo2_mode_join_refusal_text[0] = 0;
+}
+
+/* a refused join's line said (Halo 2's front end: its own error dialog,
+which shows in a full screen game too; Halo 3's front end: its own dialog;
+without the front end, the message box) */
+static void halo2_mode_join_refusal_say(
+	char const *message)
+{
+	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
+	if (halo2_mode_game() == 2)
+	{
+		void h2_menu_join_refused(char const *text);
+
+		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
+		h2_menu_join_refused(message);
+	}
+	else if (!halo2_mode_join_message(message))
+		platform_show_message(JOIN_FAILED_TITLE, message);
+}
+
+void halo2_mode_join_refusal_show(
+	char const *message)
+{
+	if (message && message[0])
+		halo2_mode_join_refusal_say(message);
+}
+
+boolean halo2_mode_workshop_files_mcc(void)
+{
+	char path[300];
+
+	if (halo2_mode_game() == 3)
+		return snprintf(path, sizeof(path), "%sshared.map", HALO3_MODE_MAPS_PATH) < (int)sizeof(path) &&
+			h3_cache_file_is_halo3(path);
+	return halo2_mode_game() == 2 && snprintf(path, sizeof(path), "%sshared.map", HALO2_MODE_MAPS_PATH) < (int)sizeof(path) &&
+		h2_cache_file_is_mcc(path);
+}
+
+/* (identity_refused) a game on a custom map - the host's identity has the
+custom bit, or this machine's map of the name is custom -: its whole
+identity (the record's map name's last 64 bytes: map_name is that field)
+against this machine's. A host that sent none is refused, a map not here is
+left to the join's own check (it isn't in the player's files) */
+static boolean custom_identity_refused(
+	char const *map_name,
+	unsigned long version)
+{
+	int title = halo2_mode_game() == 3 ? TITLE_HALO3 : TITLE_HALO2;
+	struct delta_content_custom host, mine;
+	boolean host_sent, mine_custom;
+	unsigned long identity;
+	char message[192], shown[MCC_CUSTOM_MAP_NAME_SIZE], file[64];
+	char const *name;
+	int verdict;
+
+	if (!halo2_mode_map_installed(map_name))
+		return FALSE;
+	host_sent = delta_content_custom_unpack(map_name, &host);
+	mine_custom = halo2_mode_custom_identity(map_name, &mine);
+	identity = halo2_mode_map_identity(map_name);
+	verdict = delta_content_custom_check(title, version, host_sent ? &host : NULL, identity,
+		mine_custom ? &mine : NULL);
+	if (!delta_content_refused(verdict))
+	{
+		platform_log("halo%d: the game's custom map %s is this machine's: Workshop item %llu, version %u.%u.%u (%08lx)",
+			title, map_name, mine.workshop_id, mine.version[0], mine.version[1], mine.version[2], identity);
+		return FALSE;
+	}
+	name = halo2_mode_file_name(map_name, file, sizeof(file));
+	if (!halo2_mode_custom_map_text(map_name, shown, (long)sizeof(shown), NULL, 0))
+		snprintf(shown, sizeof(shown), "%s", name ? halo2_mode_title_map_title(title, name) : map_name);
+	delta_content_custom_refusal(title, verdict, version, host_sent ? &host : NULL, identity,
+		mine_custom ? &mine : NULL, shown, message, (int)sizeof(message));
+	platform_log("halo%d: not joining the game on the custom map %s (verdict %d): its files are %08lx%s, ours %08lx: %s",
+		title, map_name, verdict, version, host_sent ? "" : " with no custom identity", identity, message);
+	halo2_mode_join_refusal_say(message);
+	return TRUE;
+}
+
 /* whether a host's map identity (version: halo2_mode_map_identity on the
 host; 0 from a host older than it, checked for nothing) is not this
 machine's for the map: then the player is told which files differ (the
@@ -2820,6 +4011,11 @@ static boolean identity_refused(
 	char const *name;
 	int verdict;
 
+	h2_tag_map_set_other_set(FALSE);
+	/* (a custom map, the host's or this machine's of the name: its whole
+	identity checked, never joined unchecked) */
+	if (((unsigned long)version & DELTA_CONTENT_CUSTOM) || halo2_mode_map_custom(map_name))
+		return custom_identity_refused(map_name, version);
 	/* (an older host's 0: nothing to check, and no file read) */
 	if (!version || !(version >> DELTA_CONTENT_KIND_SHIFT))
 		return FALSE;
@@ -2828,20 +4024,21 @@ static boolean identity_refused(
 	if (!delta_content_refused(verdict))
 		return FALSE;
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
+	/* (Halo 2: the other set of a map measured to play the same - an Xbox
+	host's Lockout on MCC's files, or the reverse -: joined, the game's
+	messages naming tags by name, h2_tag_map.c; the host's level checked
+	once it is loaded, by its digest with its build stamp, h2_net_stamp.c) */
+	if (name && delta_content_other_set_playable(title, version, mine, name))
+	{
+		h2_tag_map_set_other_set(TRUE);
+		platform_log("halo2: joining the game on %s on the other set of its files (%08lx, ours %08lx): measured to play the same",
+			map_name, version, mine);
+		return FALSE;
+	}
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
 		(int)sizeof(message));
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
-	/* (Halo 2's front end: its own error dialog, which shows in a full
-	screen game too; Halo 3's: the message box) */
-	if (halo2_mode_game() == 2)
-	{
-		void h2_menu_join_refused(char const *text);
-
-		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
-		h2_menu_join_refused(message);
-	}
-	else
-		platform_show_message(JOIN_FAILED_TITLE, message);
+	halo2_mode_join_refusal_say(message);
 	return TRUE;
 }
 #endif
@@ -2855,11 +4052,10 @@ unsigned long halo2_mode_map_identity(
 	char const *name;
 	unsigned long kind, map_bits, shared_bits;
 
-	if (!halo2_mode_map_installed(map_name) || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(path, sizeof(path), "%s%s.map", folder, name) >= (int)sizeof(path))
-	{
+	(void)file;
+	/* (the map's own file: the mode's folder's, or an MCC Workshop item's) */
+	if (!halo2_mode_map_installed(map_name) || !halo2_mode_map_source(map_name, path, sizeof(path), &name) || !name)
 		return 0;
-	}
 	switch (map_format_of_file(path))
 	{
 	case _map_format_halo2_xbox: kind = IDENTITY_KIND_XBOX; break;
@@ -2867,15 +4063,63 @@ unsigned long halo2_mode_map_identity(
 	case _map_format_halo3_xbox360: kind = IDENTITY_KIND_XBOX360; break;
 	default: return 0;
 	}
-	if (!(map_bits = identity_file_bits(path, IDENTITY_MAP_MASK)))
-		return 0;
-	snprintf(path, sizeof(path), "%sshared.map", folder);
+	/* (a custom map: its whole digest's first bits, and the custom bit; its
+	whole identity rides in the record's map name, halo2_mode_map_name_identity) */
+	{
+		struct delta_content_custom custom;
+
+		if (halo2_mode_custom_identity(map_name, &custom))
+		{
+			map_bits = ((unsigned long)custom.digest[0] << 8 | custom.digest[1]) & IDENTITY_MAP_MASK;
+			kind |= DELTA_CONTENT_CUSTOM >> IDENTITY_KIND_SHIFT;
+		}
+		else if (halo2_mode_map_custom(map_name))
+			return 0;
+		else if (!(map_bits = identity_file_bits(path, IDENTITY_MAP_MASK)))
+			return 0;
+	}
+	/* (and the shared.map it plays with: an MCC Workshop item's own, when it
+	ships one, h2_resource_directory) */
+	if (h2_map_storage_workshop_folder(path))
+	{
+		char const *h2_resource_directory(char const *preferred, char const *file);
+		char map_folder[300];
+
+		snprintf(map_folder, sizeof(map_folder), "%.*s", (int)(strlen(path) - strlen(name) - 4), path);
+		snprintf(path, sizeof(path), "%sshared.map", h2_resource_directory(map_folder, "shared.map"));
+	}
+	else if (h3_map_storage_workshop_folder(path))
+	{
+		char map_folder[300];
+
+		snprintf(map_folder, sizeof(map_folder), "%.*s", (int)(strlen(path) - strlen(name) - 4), path);
+		snprintf(path, sizeof(path), "%sshared.map", h3_workshop_shared_folder(map_folder, "shared.map"));
+	}
+	else
+		snprintf(path, sizeof(path), "%sshared.map", folder);
 	/* (none: 0, as every copy without one has) */
 	shared_bits = identity_file_bits(path, IDENTITY_SHARED_MASK);
-	return kind << IDENTITY_KIND_SHIFT | map_bits << IDENTITY_MAP_SHIFT | shared_bits;
+	return (kind << IDENTITY_KIND_SHIFT | map_bits << IDENTITY_MAP_SHIFT | shared_bits) & 0xFFFFFFFFUL;
 #else
 	(void)map_name;
 	return 0;
+#endif
+}
+
+void halo2_mode_map_name_identity(
+	char *map_name,
+	long size)
+{
+#ifdef HALO_HALO2
+	struct delta_content_custom custom;
+
+	/* (outside the modes nothing is touched: Halo 1's record is as it was) */
+	if (!halo2_mode_active() || !map_name || size < DELTA_CONTENT_CUSTOM_OFFSET + DELTA_CONTENT_CUSTOM_SIZE)
+		return;
+	delta_content_custom_pack(map_name, halo2_mode_custom_identity(map_name, &custom) ? &custom : NULL);
+#else
+	(void)map_name;
+	(void)size;
 #endif
 }
 
@@ -2892,9 +4136,31 @@ boolean halo2_mode_join_refused(
 	if (halo3odst_mode_active())
 	{
 		platform_log("halo3odst: not joining the game on %s: ODST plays offline", map_name ? map_name : "?");
+#ifdef HALO_HALO2
+		if (halo2_mode_join_message("ODST plays offline."))
+			return TRUE;
+#endif
 		platform_show_message(JOIN_FAILED_TITLE, "ODST plays offline.");
 		return TRUE;
 	}
+#ifdef HALO_HALO2
+	/* (an MCC Workshop map the player doesn't have: the join left, and the
+	item offered from Steam - never from the host -, the game joined again
+	once it is in place and its map checked in full then, custom_identity_refused;
+	or why not, in one line: halo2/h2_workshop_join.c) */
+	if (map_name && map_name[0] && (halo2_mode_game() == 2 || halo2_mode_game() == 3) &&
+		!halo2_mode_map_installed(map_name))
+	{
+		memset(&host, 0, sizeof(host));
+		if (client)
+			network_game_client_get_remote_server_address(client, &host);
+		if (h2_workshop_join_offer(map_name, host.address_length == 4 ? (unsigned long)host.address.long_words[0] : 0,
+			(unsigned short)host.port))
+		{
+			return TRUE;
+		}
+	}
+#endif
 	/* (the host's files not this machine's - MCC's and the Xbox's, or
 	another version of the map: refused before the game starts, which would
 	never load the level) */
@@ -2921,15 +4187,34 @@ boolean halo2_mode_join_refused(
 		int game = halo2_mode_game();
 		char file[64];
 
-		if (map_name && map_name[0] && !halo2_mode_multiplayer_map(map_name))
+		/* (Halo 2: a campaign level, a network co-op game's, whose file is
+		in the player's Halo 2 files) */
+		extern long h2_campaign_level_index(char const *map_name);
+		extern boolean h3_coop_campaign_level(char const *map_name);
+		/* (Halo 3 likewise: one of its missions, in the player's Halo 3 files - h3_coop.c) */
+		boolean campaign = ((game == 2 && map_name && h2_campaign_level_index(map_name) != NONE) ||
+			(game == 3 && h3_coop_campaign_level(map_name))) && halo2_mode_map_installed(map_name);
+
+		if (map_name && map_name[0] && !campaign && !halo2_mode_multiplayer_map(map_name))
 		{
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
 			snprintf(message, sizeof(message), "%s isn't in your Halo %d files.",
 				name ? halo2_mode_title_map_title(game, name) : map_name, game);
+			snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
-			platform_show_message(JOIN_FAILED_TITLE, message);
+			/* (Halo 2's front end: its own error dialog, as identity_refused's;
+			Halo 3's: its own dialog) */
+			if (game == 2)
+			{
+				void h2_menu_join_refused(char const *text);
+
+				platform_log("%s: %s", JOIN_FAILED_TITLE, message);
+				h2_menu_join_refused(message);
+			}
+			else if (!halo2_mode_join_message(message))
+				platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
 		return FALSE;
@@ -3015,6 +4300,31 @@ void halo3_mode_update(
 #endif
 }
 
+/* (game.c, each tick of a network co-op joiner, which runs no scripts - only
+the host does, and with them Halo 3's campaign, AI, kill volumes and
+automatic turrets: halo3_mode_update) a Halo 3 level's own updates a
+multiplayer game's joiner runs too: equipment, vehicles' stalls, water; and
+the co-op log (h3_coop.c) */
+#ifdef HALO_HALO2
+void halo3_mode_coop_client_update(
+	void)
+{
+	void h3_equipment_update(void);
+	void h3_vehicle_stall_update(void);
+	void h3_water_update(void);
+	void h3_coop_client_update(void);
+	void hud1_zoom_tick(void);
+
+	if (!halo3_mode_active())
+		return;
+	hud1_zoom_tick();
+	h3_equipment_update();
+	h3_vehicle_stall_update();
+	h3_water_update();
+	h3_coop_client_update();
+}
+#endif
+
 #ifdef HALO_HALO2
 /* (h3_campaign.c's cinematic frame bursts, HALO_H3_CINEMATIC_BURST: Ark's
 main.c's "@shots"; this engine's screenshots take no burst, so they stay
@@ -3069,6 +4379,9 @@ Halo's own game has none of them. pad_switch: the controller's own switch
 weapon button is down. HALO_CONTROLS_LOG=1: a line each time the keys held
 change, before and after */
 static boolean halo2_controls_dual_key[MAXIMUM_GAMEPADS];
+/* the keyboard's actions down at the controller's last reading (h2_dual_wield.c: a Halo 3 pad's bumpers are the
+pad's own, not the keys that share their controls) */
+static unsigned long halo2_controls_keys[MAXIMUM_GAMEPADS];
 
 unsigned long halo2_mode_controls_keyboard(
 	short controller_index,
@@ -3087,6 +4400,7 @@ unsigned long halo2_mode_controls_keyboard(
 		FLAG(HALO_KEYBOARD_RELOAD_LEFT));
 	if (game == 0 || controller_index < 0 || controller_index >= MAXIMUM_GAMEPADS)
 		return held;
+	halo2_controls_keys[controller_index] = keys;
 	halo2_controls_dual_key[controller_index] = FALSE;
 	if (TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD))
 	{
@@ -3140,6 +4454,12 @@ boolean halo2_mode_controls_dual_key(
 	short controller_index)
 {
 	return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && halo2_controls_dual_key[controller_index];
+}
+
+unsigned long halo2_mode_controls_keys_down(
+	short controller_index)
+{
+	return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS ? halo2_controls_keys[controller_index] : 0;
 }
 
 /* (h2_hud.c's dual wield prompt) the left hand's key as the prompts show a

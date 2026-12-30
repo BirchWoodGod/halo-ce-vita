@@ -680,7 +680,7 @@ static void movers_update(unsigned long now)
 	long m;
 	static unsigned long logged;
 	boolean log_now = scene_log() && (long)(now - logged) > 3000;
-	boolean relative = getenv("HALO_H3_MENU_MOVERS_RELATIVE") && atoi(getenv("HALO_H3_MENU_MOVERS_RELATIVE"));
+	boolean relative = HALO_ENV_TICK("HALO_H3_MENU_MOVERS_RELATIVE") && atoi(HALO_ENV_TICK("HALO_H3_MENU_MOVERS_RELATIVE"));
 
 	if (log_now)
 		logged = now;
@@ -738,9 +738,9 @@ static void movers_update(unsigned long now)
 				/* (a level's start: the script's random start frame once) */
 				offset_set = TRUE;
 				offset_started = h3s.started;
-				offset = getenv("HALO_H3_MENU_CRUISER_FRAME") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_FRAME")) : (float)(35 + (long)(system_milliseconds() % 5));
+				offset = HALO_ENV_TICK("HALO_H3_MENU_CRUISER_FRAME") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_CRUISER_FRAME")) : (float)(35 + (long)(system_milliseconds() % 5));
 				platform_log("h3 menu scene: the second cruiser starts at its frame %.0f (the script's random_range 35 40%s)", offset,
-					getenv("HALO_H3_MENU_CRUISER_FRAME") ? ": set by HALO_H3_MENU_CRUISER_FRAME" : "");
+					HALO_ENV_TICK("HALO_H3_MENU_CRUISER_FRAME") ? ": set by HALO_H3_MENU_CRUISER_FRAME" : "");
 			}
 			frame_real = fmodf((flown >= 0.0f ? flown * 1000.0f : (float)(now - h3s.started)) * 0.03f * speed * (m & 1 ? 0.01f : 0.009f) + (m & 1 ? offset : 0.0f),
 				(float)(mover->frames[which] - 1));
@@ -771,7 +771,7 @@ static void movers_update(unsigned long now)
 		not the camera 300 units up, as earlier versions had them. HALO_H3_MENU_MOVERS_RELATIVE=0 / 1: none / all
 		from their placements) */
 		{
-			boolean held = h3s_held[m].set && !(getenv("HALO_H3_MENU_MOVERS_RELATIVE") && !relative);
+			boolean held = h3s_held[m].set && !(HALO_ENV_TICK("HALO_H3_MENU_MOVERS_RELATIVE") && !relative);
 			float const *basis = h3s_held[m].basis;
 			float local[3];
 			int a;
@@ -813,7 +813,7 @@ static void movers_update(unsigned long now)
 static void flashes_update(unsigned long now)
 {
 	long count = h3_level_menu_flash_count(), i;
-	float seconds = getenv("HALO_H3_EXPLOSION_TIME") ? (float)atof(getenv("HALO_H3_EXPLOSION_TIME")) : (float)(now - h3s.started) * 0.001f;
+	float seconds = HALO_ENV_TICK("HALO_H3_EXPLOSION_TIME") ? (float)atof(HALO_ENV_TICK("HALO_H3_EXPLOSION_TIME")) : (float)(now - h3s.started) * 0.001f;
 
 	if ((long)(now - h3s.flash_at) < H3S_FLASH_MS)
 		return;
@@ -910,11 +910,11 @@ static void storm_update(unsigned long now)
 	static unsigned long started;
 	static int logged;
 	struct object_datum *object;
-	float cycle = getenv("HALO_H3_MENU_STORM_CYCLE") ? (float)atof(getenv("HALO_H3_MENU_STORM_CYCLE")) : 800.0f, turns, angle, c, sn;
-	int ring = getenv("HALO_H3_MENU_STORM_RING") ? atoi(getenv("HALO_H3_MENU_STORM_RING")) : 3;
+	float cycle = HALO_ENV_TICK("HALO_H3_MENU_STORM_CYCLE") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_STORM_CYCLE")) : 800.0f, turns, angle, c, sn;
+	int ring = HALO_ENV_TICK("HALO_H3_MENU_STORM_RING") ? atoi(HALO_ENV_TICK("HALO_H3_MENU_STORM_RING")) : 3;
 	real_vector3d side, forward;
 
-	if (h3s_storm.frames < 2 || (getenv("HALO_H3_MENU_STORM_TURN") && !atoi(getenv("HALO_H3_MENU_STORM_TURN"))) || cycle <= 0.0f)
+	if (h3s_storm.frames < 2 || (HALO_ENV_TICK("HALO_H3_MENU_STORM_TURN") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_STORM_TURN"))) || cycle <= 0.0f)
 		return;
 	if (h3s_storm.object_index == NONE)
 	{
@@ -952,7 +952,7 @@ static void storm_update(unsigned long now)
 	/* (each ring's turns a cycle, from the animation's own frames: its angle's steps summed) */
 	{
 		short f, node, wanted = (short)(ring >= 1 && ring < h3s_storm.nodes ? ring : h3s_storm.nodes - 1);
-		float seconds = getenv("HALO_H3_MENU_STORM_AT") ? (float)atof(getenv("HALO_H3_MENU_STORM_AT")) : (float)(now - started) * 0.001f;
+		float seconds = HALO_ENV_TICK("HALO_H3_MENU_STORM_AT") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_STORM_AT")) : (float)(now - started) * 0.001f;
 		float angles[H3S_STORM_NODES] = { 0.0f };
 
 		turns = 0.0f;
@@ -1020,7 +1020,7 @@ void h3_menu_scene_update(void)
 	flashes_update(now);
 	/* (tests: HALO_H3_MENU_TRACK_FILE=path - the camera's track and frame written there ten times a
 	second, for a capture script to name its shots by) */
-	if (getenv("HALO_H3_MENU_TRACK_FILE"))
+	if (HALO_ENV_TICK("HALO_H3_MENU_TRACK_FILE"))
 	{
 		static unsigned long written;
 
@@ -1028,7 +1028,7 @@ void h3_menu_scene_update(void)
 		{
 			float frame = 0.0f;
 			short track = h3_menu_camera_track(&frame);
-			FILE *f = fopen(getenv("HALO_H3_MENU_TRACK_FILE"), "w");
+			FILE *f = fopen(HALO_ENV_TICK("HALO_H3_MENU_TRACK_FILE"), "w");
 
 			written = now;
 			if (f)
@@ -1360,7 +1360,7 @@ static boolean scene_draw_wanted(void)
 		h3s_draw_lightning = !(getenv("HALO_H3_MENU_LIGHTNING") && !atoi(getenv("HALO_H3_MENU_LIGHTNING")));
 		h3s_draw_beam = !(getenv("HALO_H3_MENU_BEAM") && !atoi(getenv("HALO_H3_MENU_BEAM")));
 	}
-	if (getenv("HALO_H3_MENU_SCENE") && !atoi(getenv("HALO_H3_MENU_SCENE")))
+	if (HALO_ENV_TICK("HALO_H3_MENU_SCENE") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_SCENE")))
 		return FALSE;
 	return h3s.read && h3_menu_scene() && h3_menu_camera_track(&frame) != NONE;
 }
@@ -1421,7 +1421,7 @@ void h3_menu_scene_draw(void)
 		most = getenv("HALO_H3_MENU_LIGHTNING_MAX") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_MAX")) : 6.0f;
 		h3s_sky.seed = now | 1;
 	}
-	if (getenv("HALO_H3_MENU_SCENE") && !atoi(getenv("HALO_H3_MENU_SCENE")))
+	if (HALO_ENV_TICK("HALO_H3_MENU_SCENE") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_SCENE")))
 		return;
 	if (!h3s.read || !h3_menu_scene() || h3_menu_camera_track(&frame) == NONE)
 		return;
@@ -1489,13 +1489,13 @@ void h3_menu_scene_draw(void)
 			wide as it is tall, upright between the cloud and the plain, facing the camera, added - with a
 			soft glow at its head. Its place, height, length and strokes are still this file's STAND-INs:
 			the particle system's own values are not read. HALO_H3_MENU_LIGHTNING_DRAWN=1: the older lines) */
-			if (h3s_sky.bolt_map && !(getenv("HALO_H3_MENU_LIGHTNING_DRAWN") && atoi(getenv("HALO_H3_MENU_LIGHTNING_DRAWN"))))
+			if (h3s_sky.bolt_map && !(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_DRAWN") && atoi(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_DRAWN"))))
 			{
 				real_point3d const *top = &bolt->points[0], *bottom = &bolt->points[H3S_BOLT_POINTS - 1];
 				float ax, ay, bx, by, nx, ny, length, half, xs[4], ys[4], u0 = 0.25f * (float)bolt->stroke;
 				struct dynamic_screen_vertex vertices[4];
 				struct rasterizer_dynamic_screen_geometry_parameters parameters;
-				float gain = getenv("HALO_H3_MENU_LIGHTNING_LIGHT") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_LIGHT")) : 0.8f;
+				float gain = HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_LIGHT") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_LIGHTNING_LIGHT")) : 0.8f;
 				pixel32 tint = sky_color(0.62f, 0.76f, 1.0f, strength * gain);
 
 				if (!sky_project(top, &ax, &ay) || !sky_project(bottom, &bx, &by) || sky_hidden(top))
@@ -1548,10 +1548,10 @@ void h3_menu_scene_draw(void)
 			struct object_datum *object;
 			real_point3d top, bottom, middle;
 			float waver = 0.85f + 0.15f * sinf((float)now * 0.021f + (float)m * 1.7f) * sinf((float)now * 0.0043f);
-			float width = getenv("HALO_H3_MENU_BEAM_WIDTH") ? (float)atof(getenv("HALO_H3_MENU_BEAM_WIDTH")) : 1.3f;
+			float width = HALO_ENV_TICK("HALO_H3_MENU_BEAM_WIDTH") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_BEAM_WIDTH")) : 1.3f;
 			/* (fainter and thinner than the older lines, by the 360's captures - a pale thread and a small flare; a STAND-IN
 			still: the digging beam's own beam and particle tags are not read. HALO_H3_MENU_BEAM_LIGHT, 0.55) */
-			float light = getenv("HALO_H3_MENU_BEAM_LIGHT") ? (float)atof(getenv("HALO_H3_MENU_BEAM_LIGHT")) : 0.55f;
+			float light = HALO_ENV_TICK("HALO_H3_MENU_BEAM_LIGHT") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_BEAM_LIGHT")) : 0.55f;
 
 			if (mover->with_camera || mover->object_index == NONE || !(object = object_try_and_get(mover->object_index)))
 				continue;

@@ -19,7 +19,7 @@ On a Halo 2 level none were drawn, for two reasons:
   texture, its alpha 0: the alpha test the shadow texture keeps dropped
   every pixel (here the test is off for them).
 
-Tiers (HALO_H2_SHADOWS, config.toml's graphics.h2_shadows; live):
+Tiers (HALO_H2_SHADOWS, config.toml's halo2.shadows; live):
 - off: no objects' shadows on a Halo 2 level;
 - cheap: this engine's shadows as the Xbox draws them (the shadow's
   direction the lightmap's incident one, at least 45 degrees up, softened
@@ -35,6 +35,8 @@ The Vita, its null build and Android default to off.
 #define __H2_SHADOWS_H
 
 #include "cseries.h"
+
+struct render_lighting;
 
 enum
 {
@@ -59,15 +61,26 @@ object's share of its shadow, 0 none to 1 whole - its place among the four
 and its distance's fade; in split screen too (HALO_H2_SPLIT_SCREEN_SHADOWS=0: none, as the Xbox) */
 void h2_shadows_view_begin(long const *object_indices, short object_count, float (*object_pixels)(long object_index),
 	unsigned char (*object_is_first_person)(long object_index));
-float h2_shadows_view_alpha(long object_index);
+float h2_shadows_view_alpha(long object_index, struct render_lighting const *lighting);
 
 /* (h2_weapons.c, as a level loads) the distance a loaded definition's
 shadow begins to fade at, from its Halo 2 model's tag; none below 0 */
 void h2_shadows_fade_set(long definition_index, float start);
 
-/* whether a Halo 2 level's shadows are cast from its sun, darker and
-softer: HALO_H2_SUN_SHADOWS=1 with the full tier in force. Off by default:
-without it the full tier draws this engine's own shadows, as cheap does */
+/* whether Halo 2's own rules for its objects' shadows are in force: four
+a view, faded by distance (the full tier) */
+boolean h2_shadows_retail_rules(void);
+
+/* (object_lights.c, an object's lighting made) on a Halo 2 level with
+Halo 2's rules, its shadow's direction as Halo 2's: the lightmap's
+incident direction at it (toward the light) turned down, z at most -0.75 */
+void h2_shadows_retail_direction(float shadow_vector[3], float const incident[3]);
+
+/* whether a Halo 2 level's shadows are the sun's, darker and softer:
+display.lighting "max" (the LIGHTING row's), or HALO_H2_SUN_SHADOWS=1, with
+the full tier in force. Their direction stays Halo 2's (the lightmap's under
+each object) unless HALO_H2_SHADOW_DIRECTION_OLD=1, which casts them from
+the level's sun as before. Off by default */
 boolean h2_shadows_sun(void);
 
 /* (rasterizer_xbox_shadows.c) the sun shadows' extra softening: the scale
@@ -85,6 +98,10 @@ radians: Zanzibar's 168 and 36 degrees); FALSE if it has none */
 struct h2_cache;
 boolean h2_shadows_sun_from_cache(struct h2_cache *cache, float *yaw, float *pitch);
 boolean h2_shadows_sun_get(real_vector3d *toward);
+/* (h2_sun_shadows.c) the level's sun, toward it, unit: its sky's light,
+else the lightmap's incident directions averaged (found once a structure);
+FALSE: neither */
+boolean h2_shadows_level_sun(real_vector3d *toward);
 
 /* the level cache's header words the sun is kept in (h2_level.c writes
 them; a level made before they were is given them from its map once, by

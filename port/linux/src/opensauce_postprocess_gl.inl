@@ -3,7 +3,7 @@ OPENSAUCE_POSTPROCESS_GL.INL
 
 The OpenGL renderer's part of OpenSauce's post-processing
 (opensauce_postprocess.h; the game's part is
-port/linux/game/opensauce_postprocess.c), included at the end of d3d8_gl.c
+port/common/modes/opensauce/game/opensauce_postprocess.c), included at the end of d3d8_gl.c
 for the back buffer's targets. It does what OpenSauce's Direct3D 9 code and
 D3DX do for an effect:
 - an effect's compiled binary read and each pass's shaders turned into

@@ -254,7 +254,7 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "game/game.h"
 #include "game/game_engine.h"
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "titles.h" /* port: port/linux/game/titles.c */
 #include "game/players.h"
 #include "networking/network_connection.h"
@@ -1848,6 +1848,7 @@ boolean network_game_server_handle_client_message(
 
 			case _message_type_data:
 				/* the distributed netcode's messages (port/linux/NETCODE.md) */
+				HALO2(if (halo3_mode_active() && !network_game_server_client_machine_is_joined_to_game(server, machine)) { if (!h3_host_migration_rejoin_message(machine, message, message_buffer_size)) result = FALSE; break; }) /* port (Halo 3 mode's host migration: a machine of the game this machine took over, halo2/h3_host_migration.c; any other message from a connection that has not joined is unread, as before) */
 #ifdef HALO_GAME_BROWSER
 				/* port: map sharing's (83 to 86) from a machine that joined,
 				loaded or not, in the lobby or in the game: a machine
@@ -2170,6 +2171,33 @@ boolean network_game_server_handle_datagram(
 
 /* ---------- private code */
 
+/* port: whether the game has the player a client machine asks to add: one
+of its own, at the same controller */
+static boolean network_game_server_player_already_in_game(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *client_machine,
+	struct network_player const *player)
+{
+	struct network_game *game = network_game_server_get_game(server);
+	long machine_index = NONE;
+	long index;
+
+	network_game_server_get_client_machine(server, client_machine, &machine_index);
+	if (!game || player->machine_index != machine_index)
+		return FALSE;
+	for (index = 0; index < (long)NUMBEROF(game->players); index++)
+	{
+		if (network_player_is_valid(&game->players[index]) &&
+			game->players[index].machine_index == player->machine_index &&
+			game->players[index].controller_index == player->controller_index)
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 /* a player a client machine asked to add in game, queued: only one of its
 own (the queue takes the player's machine for the machine that asked) */
 static void network_game_server_queue_client_player(
@@ -2356,6 +2384,15 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			  advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |= delta_peer_advertised_flags();
 			  delta_peer_advertised_wire(advertisement.reserved, (int)sizeof(advertisement.reserved),
 				  (int)game->variant.game_engine_index, kind); }
+			/* (a Halo 2 or Halo 3 host's title, byte 16, so the lists
+			believe it before anything else; Halo 1's stays 0, as ever. Past
+			the old Delta layout's wire text, which ends by byte 15:
+			titles.h) */
+			if (titles_said_number(title_current()) &&
+				!advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET - 1])
+			{
+				advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET] = (byte)titles_said_number(title_current());
+			}
 #endif
 			if (network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server))
@@ -2851,7 +2888,21 @@ static boolean network_game_server_handle_message_client_add_player_request_preg
 			/* (port: its name kept to text that draws, as every name from
 			the wire, and told apart from the other players') */
 			network_game_server_clean_player_name(server, &player, NONE);
-			if (network_game_server_add_player_to_game(server, client_machine, &player))
+			/* port: a player already in the game, asked for again: the
+			pregame screen asks every half second until the settings it is
+			sent have the player (network_game_client_add_player), and a
+			reply slower than that crosses a second ask. The settings that
+			add it are on their way: nothing to do, and no failure in the
+			log (network_game_server_queue_player_for_addition does the same
+			for a game in progress) */
+			if (network_game_server_player_already_in_game(server, client_machine, &player))
+			{
+				network_event(
+					"server already has the player from machine #%d at controller index #%d (a repeated request)",
+					player.machine_index,
+					player.controller_index);
+			}
+			else if (network_game_server_add_player_to_game(server, client_machine, &player))
 			{
 				if (!network_game_server_send_game_data_pregame(server))
 				{

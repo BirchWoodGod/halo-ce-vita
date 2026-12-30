@@ -163,6 +163,7 @@ there), or all of it for its menus' hosted games: halo_port_features.h */
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "items/weapons.h"
+#include "game/game_engine_slayer.h" /* a Gun Game's scores, logged */
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "items/items.h"
@@ -2012,7 +2013,15 @@ static void network_test_elevator(
 	if (cinematic_in_progress())
 	{
 		if (network_test.mode == _network_test_host || network_coop_skip_offered())
-			network_coop_vote_skip();
+		{
+			short local_player_index;
+
+			for (local_player_index = local_player_get_next(NONE); local_player_index != NONE;
+				local_player_index = local_player_get_next(local_player_index))
+			{
+				network_coop_vote_skip(local_player_index);
+			}
+		}
 		return;
 	}
 	/* (and the scripts given five seconds after it, which may switch the
@@ -2335,7 +2344,7 @@ static void network_test_password(
 	char const *password = config_string("debug.network_test_password");
 	char const *file = config_string("debug.network_test_invite_file");
 
-	if (network_test.mode == _network_test_host)
+	if (network_test.mode == _network_test_host HALO2(|| (network_test.mode == _network_test_watch && halo2_mode_active()))) /* (Halo 2 and Halo 3 modes: a dedicated server's too - its listing locked, for the game lists' password lines) */
 	{
 		char link[160];
 
@@ -2507,6 +2516,9 @@ void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
 {
+	void determinism_campaign_update(boolean menu_loaded);
+
+	determinism_campaign_update(main_menu_loaded);
 	if (!network_test.checked)
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)
@@ -2589,7 +2601,7 @@ void network_test_update(
 			else if (network_test.download_started && browser_screen_active() &&
 				(long)(network_test.menu_seconds / 5.0f) != (long)((network_test.menu_seconds - seconds) / 5.0f))
 			{
-				static char const *const states[] = { "answered", "waiting", "offline", "none", "off" };
+				static char const *const states[] = { "answered", "waiting", "offline", "none", "off", "unavailable" };
 				static struct browser_game games[BROWSER_MAXIMUM_GAMES];
 				int count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
 				int status = browser_list_status();
@@ -2759,6 +2771,74 @@ void network_test_update(
 			}
 		}
 #ifdef HALO_GAME_BROWSER
+		/* (a Gun Game, as each machine has it: every player's score, the
+		weapon of their level and the weapons they hold, for
+		tools/test_gun_game_match.py) */
+		if (game_mode_gun_game_levels() > 0)
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+				long wanted = game_mode_gun_game_weapon(iterator.datum_index);
+				long held = NONE;
+				short slot, count = 0;
+
+				if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+					continue;
+				for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+				{
+					if (unit->unit.weapon_object_indices[slot] == NONE)
+						continue;
+					count++;
+					held = weapon_get(unit->unit.weapon_object_indices[slot])->definition_index;
+				}
+				platform_log("network test: gun game: tick %ld player %ld score %ld of %ld level's weapon \"%s\" holds %d: \"%s\"",
+					game_time_get(), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+					game_engine_slayer_player_score(iterator.datum_index), game_mode_gun_game_levels(),
+					wanted != NONE ? tag_get_name(wanted) : "none", (int)count,
+					held != NONE ? tag_get_name(held) : "nothing");
+			}
+		}
+		/* (an Infection game, as each machine has it: the round's phase and
+		every player's role, team, score and speed, and whether a living one
+		holds a skull, for tools/test_infection_match.py) */
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+			long phase = 0, score = 0;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				long role = game_mode_infection_report(iterator.datum_index, &phase, &score);
+				struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+				long ball = get_ball_definition_index();
+				short slot, weapons = 0, skulls = 0;
+
+				if (role == NONE)
+					break;
+				for (slot = 0; unit && slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+				{
+					if (unit->unit.weapon_object_indices[slot] == NONE)
+						continue;
+					weapons++;
+					skulls += weapon_get(unit->unit.weapon_object_indices[slot])->definition_index == ball;
+				}
+				platform_log("network test: infection: tick %ld phase %ld player %ld role %ld team %ld score %ld speed %.2f "
+					"%s weapons %d skulls %d shields %.2f slayer %ld teams %ld %ld left %ld",
+					game_time_get(), phase, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), role,
+					(long)player->team_index, score, player->speed_multiplier,
+					unit && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? "alive" : "dead", (int)weapons,
+					(int)skulls, unit ? unit->object.maximum_shield_vitality : 0.0f,
+					game_engine_slayer_player_score(iterator.datum_index),
+					game_engine_slayer_team_score(0), game_engine_slayer_team_score(1),
+					game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_mode_time_played());
+			}
+		}
 		/* (the teams' scores in a Bomb game, as each machine has them) */
 		if (game_engine_bomb_round() > 0)
 		{
@@ -3103,6 +3183,12 @@ void network_test_update(
 					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen") != NONE)
 				{
 					player_ui_fast_setup_network_server();
+#ifdef HALO_HALO2
+					/* (Halo 2's menu's Split Screen: this machine's players
+					alone, as the server made without the lobby) */
+					if (network_test.request_local)
+						network_game_accept_remote_connections(FALSE);
+#endif
 				}
 				else if (network_test_server_without_lobby())
 				{
@@ -3494,8 +3580,9 @@ void network_test_request(char const *map, char const *variant, int local)
 	platform_log("network test: %s:%s:%s asked for (Halo 2's menu)", local ? "local" : "host", map, network_test.variant_name);
 }
 
-/* (Halo 2's Xbox Live and its game browser) no game joined: Halo 2 mode
-plays offline */
+/* (Halo 2's XBOX LIVE: Quickmatch while matchmaking is down, and a code
+typed) no game joined here; a listed game is joined by its invite instead
+(h2_menu.c, halo2_mode_join_invite) */
 void network_test_request_join_public(void)
 {
 	platform_log("network test: Halo 2's Xbox Live: Halo 2 mode plays offline");
@@ -3504,13 +3591,6 @@ void network_test_request_join_public(void)
 void network_test_request_join_code(char const *code)
 {
 	(void)code;
-	network_test_request_join_public();
-}
-
-void network_test_request_join_lobby(char const *id, char const *name)
-{
-	(void)id;
-	(void)name;
 	network_test_request_join_public();
 }
 

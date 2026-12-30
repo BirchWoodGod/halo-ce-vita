@@ -470,10 +470,10 @@ symbols in this file:
 #include "scenario/scenario_definitions.h"
 #include "units/bipeds.h"
 #include "units/units.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_horde.h" /* port: port/common/modes/stubbs/game/stubbs_horde.c */
 #include "units/unit_definitions.h"
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -3271,7 +3271,7 @@ void ai_scripting_attach_unit(
 				/* port: a Stubbs squad with no variant of its own takes the
 				biped's spawned actor variant (a10's extra zombies join the
 				"zombies" squad that way; Stubbs mode only:
-				port/linux/game/stubbs_mode.c) */
+				port/common/modes/stubbs/game/stubbs_mode.c) */
 				if (actor_variant_index == NONE && stubbs_mode_active() &&
 					/* (port: and a unit deleted since the script had it
 					has none: #1861) */
@@ -3280,7 +3280,7 @@ void ai_scripting_attach_unit(
 					actor_variant_index = unit_definition_get(
 						unit_get(unit_index)->definition_index)->unit.spawned_actor_variant.index;
 					/* (none of its own either: the map's variant of its kind,
-					port/linux/game/stubbs_horde.c) */
+					port/common/modes/stubbs/game/stubbs_horde.c) */
 					if (actor_variant_index == NONE)
 						actor_variant_index = stubbs_horde_palette_variant_for_unit(unit_index);
 					error(_error_silent, "ai_attach: Stubbs mode: %s/%s takes actor variant %08lX for unit tag %08lX",
@@ -4316,7 +4316,7 @@ void ai_scripting_place(
 
 		encounter_create(ai_reference & UNSIGNED_SHORT_MAX, platoon_index, squad_index);
 		/* port: Stubbs's zombies brought along to an encounter of his
-		horde (Stubbs mode only: port/linux/game/stubbs_horde.c) */
+		horde (Stubbs mode only: port/common/modes/stubbs/game/stubbs_horde.c) */
 		if (stubbs_mode_active())
 			stubbs_horde_encounter_placed(ai_reference);
 	}
@@ -4582,7 +4582,7 @@ static void ai_scripting_go_to_vehicle_internal(
 	/* port: OpenSauce lets bipeds have seats, and an OpenSauce map's
 	scripts send AI into them (SPV3's d30): on an OpenSauce map they go,
 	while every machine in the game takes a biped's seats
-	(port/linux/game/opensauce_units.c). Otherwise the order to a biped is
+	(port/common/modes/opensauce/game/opensauce_units.c). Otherwise the order to a biped is
 	passed over and said once */
 	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce() &&
 		!opensauce_units_biped_seats_allowed())

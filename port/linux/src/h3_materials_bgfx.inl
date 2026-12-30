@@ -57,7 +57,7 @@ extern int nv2a_vertex_extra_output;
 enum
 {
 	BG_H3M_SLOTS = BG_STAGES - D3DTSS_MAXSTAGES,
-	BG_H3M_PROGRAMS = 3
+	BG_H3M_PROGRAMS = 4
 };
 
 static struct

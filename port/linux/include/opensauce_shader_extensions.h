@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_SHADER_EXTENSIONS.H
 
-OpenSauce's shader extensions (port/linux/game/opensauce_shader_extensions.c):
+OpenSauce's shader extensions (port/common/modes/opensauce/game/opensauce_shader_extensions.c):
 a model shader in a map built with OpenSauce's tools may carry, in its tag's
 padding, a base normal map, two detail normal maps, a specular color map and
 specular lighting, which OpenSauce draws for each pixel. The bgfx renderer

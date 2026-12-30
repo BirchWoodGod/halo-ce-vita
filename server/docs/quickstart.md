@@ -72,15 +72,13 @@ has the lines you can set for one kind of player.
 
 ## 4. Make yourself a moderator
 
-1. Join your server from the game.
-2. Open the Moderation screen (Y on a controller, or M, from the pause
-   menu) and sign in (A). This proves to the server who you are.
-3. Find your number, then give yourself a role:
+1. Join your server from the game. A Chupathingy game with a Delta
+   profile proves who you are by itself. Without one, open the Moderation
+   screen (Y on a controller, or M, from the pause menu) and sign in (A).
+2. In the control panel's People tab, press **Make admin** on your row.
 
-   ```
-   sv_players
-   sv_mod_add 1 admin
-   ```
+On the console it's `sv_players` to find your number, then
+`sv_mod_add 1 admin`.
 
 An admin can warn, kick and ban, and change maps, playlists and settings,
 from the game's Moderation screen and the control panel. A moderator can

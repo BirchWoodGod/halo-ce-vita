@@ -9,7 +9,7 @@ import re
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FILES = ROOT / "port/linux/src/halo2_files.c"
 HEADER = ROOT / "port/linux/src/halo2_files.h"
-LAUNCHER = ROOT / "port/linux/src/launcher.c"
+LAUNCHER = ROOT / "port/common/ui/host/launcher.c"
 MODE = ROOT / "port/linux/game/halo2_mode.c"
 BROWSER = ROOT / "port/linux/src/browser.c"
 ASSETS = ROOT / "port/linux/game/game_assets.h"
@@ -63,26 +63,56 @@ def test_bare_ids_still_name_the_game():
     picks = picks[:picks.index("};")]
     assert "{ HALO2_FILES_MODE_ID, 2, NULL, HALO2_FILES_FOLDER }" in picks
     assert "{ HALO3_FILES_MODE_ID, 3, NULL, HALO3_FILES_FOLDER }" in picks
-    # (the launcher: a bare id plays the pick whose files are in the data folder first, logged)
+    # (the launcher: a bare id, or a pick by its set, names the game's one row on PLAY, which plays
+    # the set [halo2] menus or [halo3] menus names: tools/test_launcher_game_rows.py)
     launcher = read(LAUNCHER)
     find = function(launcher, "static int mode_find(const char *id)")
-    assert "the bare %s id plays the %s pick" in find
-    assert "its files are in the data folder" in find
+    assert "halo2_files_pick(launcher.modes[index].id, NULL) == game" in find
 
 
-def test_join_across_sets_switches_picks():
-    browser = read(BROWSER)
-    switch = function(browser, "const char *browser_files_switch(")
-    assert "halo2_files_set_folder(title, game->files, NULL, 1024)" in switch
-    assert "Joins with your %s files." in switch
-    differ = function(browser, "int browser_files_differ(")
-    assert "browser_files_switch(game, title, NULL, 0)" in differ and "They play in %s." in differ
+def test_join_across_sets_joins_with_own_files():
+    # (a listed Halo 2 or Halo 3 game on the other set of files - MCC's and the Xbox's or the Xbox 360's - is
+    # joined with this copy's own files, never by starting again in the other set's pick; the join's own check,
+    # halo2_mode.c's identity_refused, lets it in or says why not. A game of another title still starts again
+    # in that title's mode: halo2_mode_switch_to_title)
+    sources = [read(BROWSER), read(MODE), read(STUBS), read(H2_MENU), read(H3_BASIC),
+               (ROOT / "port/linux/game/halo2/h3_menu_net.inc").read_text(encoding="utf-8"),
+               (ROOT / "port/linux/src/browser.h").read_text(encoding="utf-8"),
+               (ROOT / "port/linux/include/halo2_mode.h").read_text(encoding="utf-8")]
+    for text in sources:
+        for gone in ("browser_files_switch", "browser_files_differ", "halo2_mode_switch_to_files",
+                     "halo2_mode_join_switches", "starting again in the %s pick"):
+            assert gone not in text
     mode = read(MODE)
-    assert "launcher_switch_title(pick, link," in function(mode, "boolean halo2_mode_switch_to_files(")
-    assert "halo2_mode_join_switches(link)" in function(mode, "boolean halo2_mode_join_invite(char const *link, int open)")
-    assert "halo2_mode_switch_to_files(pick, games[k].invite, 0)" in read(STUBS)
-    assert "halo2_mode_join_switches(entry->id)" in read(H2_MENU)
-    assert "halo2_mode_switch_to_files(basic.online[focus].files_pick" in read(H3_BASIC)
+    assert "launcher_switch_title(title == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID" in function(
+        mode, "boolean halo2_mode_switch_to_title(")
+    assert "delta_content_other_set_playable(title, version, mine, name)" in function(mode, "static boolean identity_refused(")
+    assert "return browser_join(id, 0);" in read(STUBS)
+
+
+def test_halo3_front_end_and_maps_follow_the_set_in_use():
+    # a folder may hold files of both sets (MCC's maps with the disc's mainmenu.map): the set in use decides
+    mode = read(MODE)
+    in_use = function(mode, "static boolean halo3_mode_format_in_use(")
+    assert "halo3_files_set()" in in_use
+    assert "halo3_mode_format_in_use(format)" in function(mode, "boolean halo2_mode_map_installed(")
+    assert "halo3_mode_format_in_use(entry.format)" in function(mode, "static boolean halo2_mode_title_files_multiplayer_map(")
+    # (the definition: its prototype and the stub of the builds without the front end come first)
+    text = read(H3_BASIC)
+    basic = text[text.rindex("boolean h3_menu_basic_active(void)\n{"):]
+    basic = basic[:basic.index("\n}\n")]
+    assert "screens_ours()" in basic
+    # (screens_ours: the one place the screens are picked, [halo3] menus read)
+    picker = text[text.index("static boolean screens_ours(void)\n{"):]
+    picker = picker[:picker.index("\n}\n")]
+    assert 'halo2_mode_map_installed("levels\\\\ui\\\\mainmenu\\\\mainmenu")' in picker
+    assert 'config_string("halo3.menus")' in picker
+    # ("mcc": ours on any files, before the 360's mainmenu.map is looked for)
+    assert picker.index('!strcmp(wanted, "mcc")') < picker.index("halo2_mode_map_installed(")
+    menu = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "halo2_mode_multiplayer_map(h3m_maps[map])" in function(menu, "static boolean map_installed(short map)")
+    missing = function(read(FILES), "static void missing_of(")
+    assert 'map_kind(folder, "mainmenu.map") != shared_map_kind(folder)' in missing
 
 
 def test_older_folders_move_on_a_client_only_and_never_over_one():

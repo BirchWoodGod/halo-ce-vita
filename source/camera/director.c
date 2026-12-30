@@ -118,14 +118,14 @@ symbols in this file:
 /* ---------- headers */
 
 #include "director.h"
-#include "mcc_camera.h" /* port: port/linux/game/mcc_camera.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "mcc_camera.h" /* port: port/common/mcc/game/mcc_camera.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 
 #include "camera_scripting.h"
 #include "dead_camera.h"
 #include "coop_spectate.h" /* port: port/linux/game/coop_spectate.c */
-#include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
+#include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #include "editor_flying_camera.h"
@@ -144,7 +144,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #ifndef HALO_CONSOLE_NO_FORGE
-#include "forge.h" /* port: port/linux/game/forge.c */
+#include "forge.h" /* port: port/common/modes/forge/game/forge.c */
 #endif
 
 /* network_game_globals.c's */
@@ -249,7 +249,7 @@ boolean *director_camera_scripted;
 /* ---------- public code */
 
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
-/* port/linux/src/xinput_sdl.c */
+/* port/common/input/host/xinput_sdl.c */
 int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up, int *down, int *switch_key,
 	float *wheel);
 #endif
@@ -491,7 +491,7 @@ short director_desired_perspective(
 	HALO2({ boolean h3_weapon_camera_following(long unit_index); if (h3_weapon_camera_following(unit_index)) {
 		*perspective = _director_perspective_third_person; following = TRUE; } })
 	/* port: Stubbs mode's camera behind Stubbs, the same for drawing and
-	aiming (port/linux/game/stubbs_player.c) */
+	aiming (port/common/modes/stubbs/game/stubbs_player.c) */
 	if (stubbs_mode_active() && stubbs_player_camera_following(unit_index, perspective))
 		following = TRUE;
 
@@ -879,7 +879,7 @@ static void director_choose_camera_game(
 				(port/linux/game/coop_spectate.c), or its own body if nobody is
 				alive; in multiplayer, one with a long wait to respawn follows a
 				living player once the death camera is done
-				(port/linux/game/follow_camera.c) */
+				(port/common/ui/game/follow_camera.c) */
 				boolean coop = coop_spectating();
 				long watched_unit_index = coop ? coop_spectate_unit(local_player_index) :
 					follow_camera_unit(local_player_index);
@@ -980,7 +980,7 @@ static boolean director_update_controls(
 	controls->local_player_index = local_player_index;
 	controls->seconds_elapsed = director_globals.dtime;
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c) flies the flying
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c) flies the flying
 	camera by its own controls; the player's are not read */
 	{
 		struct forge_camera_input forge_input;
@@ -1241,7 +1241,7 @@ void director_update(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: Forge's monitor (port/linux/game/forge.c): the flying camera at
+/* port: Forge's monitor (port/common/modes/forge/game/forge.c): the flying camera at
 position looking along forward, as debug_camera_load puts it (fly), or the
 player's own camera again */
 void director_forge_camera(

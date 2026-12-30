@@ -1,5 +1,5 @@
 """The setup screen's PLAY as a shelf (launcher.game_list = "shelf",
-port/linux/src/launcher.c): the installed titles first, then the others,
+port/common/ui/host/launcher.c): the installed titles first, then the others,
 four to a line; the D-pad and arrows move across a line and between the
 lines and the two shelves, keeping the column, and left of the first column
 goes out to the sections; the lines shown scroll so the title picked shows,
@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "launcher.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 
 
 def shelf_logic():

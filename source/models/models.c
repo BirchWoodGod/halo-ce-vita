@@ -73,9 +73,9 @@ symbols in this file:
 #include "game/game.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
-#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_regions.h" /* port: port/common/modes/stubbs/game/stubbs_regions.c */
+#include "stubbs_looks.h" /* port: port/common/modes/stubbs/game/stubbs_looks.c */
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
 #include "render/render.h"
@@ -2148,7 +2148,7 @@ void render_model(
 		RASTERIZER_MAXIMUM_NODES_PER_MODEL). A Custom Edition model may have
 		more nodes, up to the model's maximum (a first-person weapon's, the
 		arms' nodes and its own), whose vertices are checked to be skinned to
-		none past them (port/linux/game/ce_models.c) */
+		none past them (port/common/content/game/ce_models.c) */
 		model_parameters.skinning.node_matrix_count =
 			MIN(node_count, RASTERIZER_MAXIMUM_NODES_PER_MODEL - 1);
 #else

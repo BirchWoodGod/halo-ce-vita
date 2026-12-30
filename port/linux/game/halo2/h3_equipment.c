@@ -121,7 +121,9 @@ nothing followed (as before).
 #include "h3_equipment.h"
 #include "h3_grenades.h"
 #include "h3_gameplay.h"
+#include "h3_campaign.h"
 #include "h3_anim.h"
+#include "h2_make_state.h"
 #include "made_bind.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
@@ -322,6 +324,8 @@ static struct
 	unsigned short next_net_id;      /* (the network: the last deploy's number) */
 	long base_damage_tag;            /* a loaded damage effect an explosion borrows */
 } h3e;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3e);
 
 static void h3e_cover_regions(struct h3e_kind *kind);
 static boolean h3e_follows(void);
@@ -331,12 +335,15 @@ static void h3e_net_client_apply(void);
 
 /* ---------- private code: settings, bytes */
 
-static boolean h3e_setting_off(char const *name)
+static boolean h3e_setting_off_of(char const *value)
 {
-	char const *value = getenv(name);
-
 	return value && !atoi(value);
 }
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3e_setting_off(name) h3e_setting_off_of(HALO_ENV_TICK("" name))
 
 static boolean h3e_log(void)
 {
@@ -2105,7 +2112,7 @@ static void h3e_deployed_update(void)
 
 The host's word on the level's equipment, to its clients. Entries of 44 bytes, little endian, each whole by itself
 (a message is any number of them, in any order; one of a kind not known is passed over):
-	0	kind: 1 what a player carries, 2 a pickup, 3 a deployed object
+	0	kind: 1 what a player carries, 2 a pickup, 3 a deployed object (4: a device group of a multiplayer level, below)
 	1	which: the player (its index among the game's players), the pickup's or the deployed object's slot
 	2	flags: bit 0 there (a player carries it, the pickup lies there, the object is deployed); a pickup's
 		bit 1: one a player dropped; a deployed object's bit 1: at rest, bit 2 (not there): it ended in its
@@ -2122,13 +2129,21 @@ The host's word on the level's equipment, to its clients. Entries of 44 bytes, l
 The host sends an entry reliably when it changes - but for the age, and the place and velocity of one that flies
 (a client flies its copy from its first place as the host does, and is put where the host's came to rest) - and a
 dozen of them, round the lot, unreliably twice a second; a machine that has loaded is sent them all. A client
-keeps the last of each and makes its own match (h3e_net_client_apply). */
+keeps the last of each and makes its own match (h3e_net_client_apply).
+
+The message also carries the device groups a multiplayer level's switches set (h3_campaign_devices.inc: Orbital's base
+doors), in messages of their own, whether or not the level has equipment: kind 4, byte 1 the group, byte 2's bit 0
+whether a switch has set it this game, its value a float at 8. Reliably when one changes, all of them unreliably once
+a second, and to a machine that has loaded. */
 
 enum
 {
 	H3E_NET_CARRIED = 1,
 	H3E_NET_PICKUP = 2,
 	H3E_NET_DEPLOYED = 3,
+	H3E_NET_DEVICE_GROUP = 4,
+	H3E_NET_DEVICE_GROUPS = 64,     /* (the groups looked at) */
+	H3E_NET_DEVICE_REFRESH_TICKS = 30,
 	H3E_NET_ENTRY_SIZE = 44,
 	H3E_NET_ENTRIES = 24,           /* (a message's most: a datagram's worth) */
 	H3E_NET_SLOTS = H3E_MAXIMUM_PLAYERS + H3E_MAXIMUM_PICKUPS + H3E_MAXIMUM_DEPLOYED,
@@ -2169,6 +2184,8 @@ static struct
 	boolean pickup_taken[H3E_MAXIMUM_PICKUPS];
 	long messages, entries;
 } h3e_net;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3e_net);
 
 /* (the level's make: told_too) nothing sent, nothing heard; (a level begun again) the host tells all of it again,
 and a client follows again all it was told */
@@ -2369,6 +2386,62 @@ unsigned short h3_equipment_net_entry_size(void)
 	return H3E_NET_ENTRY_SIZE;
 }
 
+/* (the host) a multiplayer level's device groups: machine_index NONE - those that changed to every client, reliably,
+and all of them once a second; else all of them to that machine */
+static void h3e_net_device_groups(long machine_index)
+{
+	static unsigned char sent[H3E_NET_DEVICE_GROUPS][H3E_NET_ENTRY_SIZE];
+	static boolean sent_known[H3E_NET_DEVICE_GROUPS];
+	static long sent_tick, refresh_tick;
+	struct h3e_net_message message;
+	long now = game_time_get();
+	boolean refresh;
+	short count = 0, all = 0;
+	int which;
+
+	if (!h3_level_direct_loaded() || game_connection() != _game_connection_network_server || !h3e_net_on())
+		return;
+	/* (a game begun again: everything told again) */
+	if (now < sent_tick)
+		memset(sent_known, 0, sizeof(sent_known));
+	sent_tick = now;
+	refresh = machine_index == NONE && (now - refresh_tick >= H3E_NET_DEVICE_REFRESH_TICKS || now < refresh_tick);
+	for (which = 0; which < H3E_NET_DEVICE_GROUPS && count < H3E_NET_ENTRIES; which++)
+	{
+		if (!h3_campaign_net_group_entry(which, message.entries[count]))
+			continue;
+		all++;
+		if (machine_index == NONE && sent_known[which] && !memcmp(sent[which], message.entries[count], H3E_NET_ENTRY_SIZE))
+			continue;
+		if (machine_index == NONE)
+		{
+			memcpy(sent[which], message.entries[count], H3E_NET_ENTRY_SIZE);
+			sent_known[which] = TRUE;
+			if (h3e_log())
+				platform_log("h3 equipment: network: tick %ld: device group %d %s at %d (to every client)", now, which,
+					(message.entries[count][2] & 1) ? "set" : "as the level starts it", (int)(message.entries[count][11] != 0));
+		}
+		count++;
+	}
+	if (count && machine_index != NONE)
+		distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h3_equipment, count,
+			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE));
+	else if (count)
+		distributed_send(&message, _distributed_message_h3_equipment, count,
+			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients_reliably);
+	if (!refresh || !all)
+		return;
+	refresh_tick = now;
+	for (which = 0, count = 0; which < H3E_NET_DEVICE_GROUPS && count < H3E_NET_ENTRIES; which++)
+	{
+		if (h3_campaign_net_group_entry(which, message.entries[count]))
+			count++;
+	}
+	if (count)
+		distributed_send(&message, _distributed_message_h3_equipment, count,
+			(word)(sizeof(message.header) + (size_t)count * H3E_NET_ENTRY_SIZE), _distributed_to_clients);
+}
+
 /* (the host, network_distributed.c's tick) what changed, reliably; a dozen of the lot, unreliably, twice a second */
 void h3_equipment_net_host_tick(void)
 {
@@ -2377,6 +2450,7 @@ void h3_equipment_net_host_tick(void)
 	short count = 0;
 	int which, looked;
 
+	h3e_net_device_groups(NONE);
 	if (!h3e_net_host())
 		return;
 	for (which = 0; which < H3E_NET_SLOTS; which++)
@@ -2423,6 +2497,7 @@ void h3_equipment_net_send_all(long machine_index)
 	short count = 0;
 	int which;
 
+	h3e_net_device_groups(machine_index);
 	if (!h3e_net_host())
 		return;
 	for (which = 0; which < H3E_NET_SLOTS; which++)
@@ -2447,7 +2522,19 @@ void h3_equipment_net_handle(void const *entries, short count, long machine_inde
 	unsigned char const *bytes = (unsigned char const *)entries;
 	short index;
 
-	if (machine_index != NONE || !network_game_distributed_client() || !h3e_net_on() || !h3e.any || !h3_level_direct_loaded())
+	if (machine_index != NONE || !network_game_distributed_client() || !h3e_net_on() || !h3_level_direct_loaded())
+		return;
+	/* (a multiplayer level's device groups come in messages of their own) */
+	if (count > 0 && bytes[0] == H3E_NET_DEVICE_GROUP)
+	{
+		for (index = 0; index < count; index++)
+		{
+			if (bytes[(size_t)index * H3E_NET_ENTRY_SIZE] == H3E_NET_DEVICE_GROUP)
+				h3_campaign_net_group_told(bytes + (size_t)index * H3E_NET_ENTRY_SIZE);
+		}
+		return;
+	}
+	if (!h3e.any)
 		return;
 	if (!h3e_net.heard)
 		platform_log("h3 equipment: network: the host's equipment heard: this machine follows it");
@@ -2792,7 +2879,7 @@ static void h3_team_colours_update(void)
 		{
 			static long said;
 
-			if (said < 8 && getenv("HALO_H3_TEAM_COLOURS_LOG"))
+			if (said < 8 && HALO_ENV_TICK("HALO_H3_TEAM_COLOURS_LOG"))
 			{
 				said++;
 				platform_log("h3 team colours: player %ld (team %d): its armour's primary %.2f %.2f %.2f", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
@@ -2803,7 +2890,7 @@ static void h3_team_colours_update(void)
 	/* the flags of a team game (Capture the Flag: the engine's flag objects, their owner team set
 	as they are made) in their team's colour too, as Halo 3's flag takes its team's: the flag's change colour A.
 	HALO_H3_FLAG_COLOURS=0: as before */
-	if (!getenv("HALO_H3_FLAG_COLOURS") || atoi(getenv("HALO_H3_FLAG_COLOURS")))
+	if (!HALO_ENV_TICK("HALO_H3_FLAG_COLOURS") || atoi(HALO_ENV_TICK("HALO_H3_FLAG_COLOURS")))
 	{
 		struct object_iterator objects;
 		struct object_datum *flag;
@@ -2829,7 +2916,9 @@ static void h3_team_colours_update(void)
 
 /* ---------- the level's own effects */
 
-enum { H3E_LEVEL_EFFECTS = 128 };
+/* (512: Halo 3: ODST's hub has 161 effect scenery placements of one to three effects each, made by its scripts a
+folder at a time) */
+enum { H3E_LEVEL_EFFECTS = 512 };
 
 static struct
 {
@@ -2841,8 +2930,13 @@ static struct
 		real_point3d point;
 		real_vector3d forward;
 		long tag, effect;
+		/* (one a script makes: its object name's index and its editor folder; waits until it is made) */
+		short object_name, folder;
+		boolean waits;
 	} places[H3E_LEVEL_EFFECTS];
 } h3e_level;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3e_level);
 
 void h3_level_effects_clear(void)
 {
@@ -2860,7 +2954,67 @@ void h3_level_effect_add(char const *effect, float const point[3], float const f
 	h3e_level.places[i].point.x = point[0], h3e_level.places[i].point.y = point[1], h3e_level.places[i].point.z = point[2];
 	h3e_level.places[i].forward.i = forward[0], h3e_level.places[i].forward.j = forward[1], h3e_level.places[i].forward.k = forward[2];
 	h3e_level.places[i].tag = h3e_level.places[i].effect = NONE;
+	h3e_level.places[i].object_name = h3e_level.places[i].folder = NONE;
+	h3e_level.places[i].waits = FALSE;
 	h3e_level.count++;
+}
+
+void h3_level_effect_add_scripted(char const *effect, float const point[3], float const forward[3], long object_name, long folder)
+{
+	long i = h3e_level.count;
+
+	h3_level_effect_add(effect, point, forward);
+	if (h3e_level.count == i)
+		return;
+	h3e_level.places[i].object_name = (short)object_name;
+	h3e_level.places[i].folder = (short)folder;
+	h3e_level.places[i].waits = TRUE;
+}
+
+void h3_level_effects_scripted(long object_name, long folder, boolean made)
+{
+	long i, changed = 0;
+
+	for (i = 0; i < h3e_level.count; i++)
+	{
+		if (h3e_level.places[i].object_name == NONE && h3e_level.places[i].folder == NONE)
+			continue;
+		if ((object_name != NONE && h3e_level.places[i].object_name == object_name) || (folder != NONE && h3e_level.places[i].folder == folder))
+		{
+			changed += h3e_level.places[i].waits == made;
+			h3e_level.places[i].waits = !made;
+		}
+	}
+	if (changed && !h3e_setting_off("HALO_H3_LEVEL_FX"))
+		platform_log("h3 level: %ld of the level's effect scenery %s by a script (object name %ld, folder %ld)", changed,
+			made ? "made" : "destroyed", object_name, folder);
+}
+
+boolean h3_level_effect_forward_near(float const point[3], float distance, float forward[3])
+{
+	long i, nearest = NONE;
+	real least = distance * distance, length;
+	real_vector3d const *way;
+
+	for (i = 0; i < h3e_level.count; i++)
+	{
+		real_point3d const *at = &h3e_level.places[i].point;
+		real d;
+
+		if (h3e_level.places[i].waits)
+			continue;
+		d = (point[0] - at->x) * (point[0] - at->x) + (point[1] - at->y) * (point[1] - at->y) + (point[2] - at->z) * (point[2] - at->z);
+		if (d <= least)
+			least = d, nearest = i;
+	}
+	if (nearest == NONE)
+		return FALSE;
+	way = &h3e_level.places[nearest].forward;
+	length = square_root(way->i * way->i + way->j * way->j + way->k * way->k);
+	if (!(length > 0.0001f))
+		return FALSE;
+	forward[0] = way->i / length, forward[1] = way->j / length, forward[2] = way->k / length;
+	return TRUE;
 }
 
 /* each played again as it ends, for as long as the level is */
@@ -2885,6 +3039,8 @@ static void h3e_level_effects_update(void)
 	}
 	for (i = 0; i < h3e_level.count; i++)
 	{
+		if (h3e_level.places[i].waits)
+			continue;
 		if (h3e_level.places[i].tag != NONE && (h3e_level.places[i].effect == NONE || !datum_try_and_get(effect_data, h3e_level.places[i].effect)))
 			h3e_level.places[i].effect = effect_new_unattached_from_markers(h3e_level.places[i].tag, NONE, NULL, 1, markers,
 				&h3e_level.places[i].point, &h3e_level.places[i].forward, 1.0f, 1.0f, NULL, NULL, FALSE);
@@ -3389,6 +3545,30 @@ void h3_level_effect_add(char const *effect, float const point[3], float const f
 	(void)effect;
 	(void)point;
 	(void)forward;
+}
+
+void h3_level_effect_add_scripted(char const *effect, float const point[3], float const forward[3], long object_name, long folder)
+{
+	(void)effect;
+	(void)point;
+	(void)forward;
+	(void)object_name;
+	(void)folder;
+}
+
+void h3_level_effects_scripted(long object_name, long folder, boolean made)
+{
+	(void)object_name;
+	(void)folder;
+	(void)made;
+}
+
+boolean h3_level_effect_forward_near(float const point[3], float distance, float forward[3])
+{
+	(void)point;
+	(void)distance;
+	(void)forward;
+	return FALSE;
 }
 
 long h3_equipment_blast(struct h3_cache *cache, long model_tag)
