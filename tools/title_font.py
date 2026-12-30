@@ -3,24 +3,29 @@
 (port/assets/fonts):
 
     python tools/title_font.py             # port/assets/fonts/ChupathingyTitles-Regular.ttf
-    python tools/title_font.py --measure   # its spacing, measured from titles.json
+    python tools/title_font.py --measure   # how the maps space its letters (titles.json)
 
 The maps' titles are set in a commercial typeface, which cannot be shipped.
-Chupathingy Titles is Newtown (Roger White, 1994), a typeface in the same style that its
-author released into the public domain (port/assets/fonts/Newtown-LICENSE.txt),
-respaced to set the titles as the maps do. Only its spacing is changed: its
-outlines are Newtown's (port/assets/fonts/Newtown-Regular.ttf, unmodified),
-the glyphs below only moved sideways in their boxes.
+Chupathingy Titles is Halo Classic Title, by Aaron Summers (2026), a
+recreation of Halo's large menu font that its author dedicated to the public
+domain (CC0 1.0: port/assets/fonts/Classic-Title-LICENSE.txt). Its outlines,
+its spacing and its kerning are Halo Classic Title's own
+(port/assets/fonts/classic_title.ttf, unmodified). Only its names and its
+vertical metrics change.
 
-The spacing is measured from the maps' title pictures: tools/title_assets.py
-places each letter where it covers the old one best and records where
-(port/assets/titles/titles.json), and --measure solves, by least squares over
-the letter pairs, the space beside each letter (and a spacing for each title,
-which the titles were set with by hand), the pairs that still differ by 10
-units or more becoming kerning pairs. Its values are pasted into SPACING,
-SPACE and KERNING. Newtown's own kerning pairs between letters left as they
-were are kept; its pairs with a respaced letter are replaced by the measured
-ones.
+The vertical metrics are the ones the menus were laid out with: those of the
+earlier Chupathingy Titles (Newtown: ascent 729 and descent 190 over capitals
+719 tall, the descent stored as a positive number, a line gap of 0), scaled
+by the capitals' height. The overlay sizes a title by its ascent less its
+descent (stb_truetype's stbtt_ScaleForPixelHeight, posix_ui_font.c), so a
+title drawn live (ONLINE GAMES, the Delta Profile, the setup screen) keeps
+its capitals' size and its baseline.
+
+--measure solves, by least squares over the letter pairs of the maps' title
+pictures (tools/title_assets.py places each letter where it covers the old
+one best and records where: port/assets/titles/titles.json), the space
+beside each letter and the pairs that still differ by 10 units or more, in
+the source's units, to compare with the font's own spacing.
 
 Chupathingy Titles is under the SIL Open Font License 1.1
 (ChupathingyTitles-OFL.txt), without a Reserved Font Name. Needs
@@ -33,32 +38,19 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "port/assets/fonts/Newtown-Regular.ttf"
+SOURCE = ROOT / "port/assets/fonts/classic_title.ttf"
 OUTPUT = ROOT / "port/assets/fonts/ChupathingyTitles-Regular.ttf"
 TITLES = ROOT / "port/assets/titles/titles.json"
 FAMILY = "Chupathingy Titles"
 POSTSCRIPT = "ChupathingyTitles"
-VERSION = "2.000"
-COPYRIGHT = ("Chupathingy Titles: Newtown, by Roger White (1994), released by its author into the public domain; "
-             "respaced by The OpenCE Project Authors (2026)")
+VERSION = "3.000"
+COPYRIGHT = ("Chupathingy Titles: Halo Classic Title, by Aaron Summers (2026), dedicated by its author to the "
+             "public domain (CC0 1.0); prepared for the menus by OpenRift and The Chupathingy Project Authors (2026)")
 
-# the space beside each respaced character (left, right of its ink), in font
-# units (1000 to the em, capitals 719 tall)
-SPACING = {
-    "1": (60, 71), "2": (25, 34), ":": (26, 58), "A": (-31, -29), "C": (35, 25), "D": (68, 26),
-    "E": (29, 46), "F": (57, 29), "G": (24, 46), "H": (59, 50), "I": (68, 68), "K": (74, -31),
-    "L": (56, -2), "M": (69, 63), "N": (67, 69), "O": (22, 24), "P": (72, 24), "R": (67, 10),
-    "S": (28, 24), "T": (2, -12), "U": (58, 67), "V": (-36, -27), "Y": (-42, -43),
-}
-
-# the width of a space
-SPACE = 379
-
-# pairs set closer (negative) or further apart than their spacing gives
-KERNING = {
-    "AP": -12, "CU": 18, "MA": 14, "MS": 11, "NL": -14, "NT": -10, "OA": 11, "OO": 36,
-    "OS": -12,
-}
+# the earlier titles' vertical metrics, in its units: (ascent, descent as a
+# positive number, Windows ascent, Windows descent) over capitals CAPITALS tall
+METRICS = (729, 190, 964, 234)
+CAPITALS = 719
 
 
 def ink(font: TTFont, character: str) -> tuple:
@@ -70,24 +62,12 @@ def ink(font: TTFont, character: str) -> tuple:
 
 def build(output: Path = OUTPUT) -> Path:
     font = TTFont(SOURCE)
-    glyf, hmtx, cmap = font["glyf"], font["hmtx"], font.getBestCmap()
-    respaced = set()
-    for character, (left, right) in SPACING.items():
-        name, x_min, x_max = ink(font, character)
-        glyph = glyf[name]
-        if left != x_min:
-            glyph.coordinates.translate((left - x_min, 0))
-            glyph.recalcBounds(glyf)
-        hmtx[name] = (left + (x_max - x_min) + right, left)
-        respaced.add(name)
-    space = cmap[ord(" ")]
-    hmtx[space] = (SPACE, hmtx[space][1])
-    table = font["kern"].kernTables[0]
-    pairs = {pair: value for pair, value in table.kernTable.items()
-             if pair[0] not in respaced and pair[1] not in respaced}
-    for pair, value in KERNING.items():
-        pairs[cmap[ord(pair[0])], cmap[ord(pair[1])]] = value
-    table.kernTable = pairs
+    capitals = font["glyf"][font.getBestCmap()[ord("H")]].yMax
+    ascent, descent, win_ascent, win_descent = (round(value * capitals / CAPITALS) for value in METRICS)
+    hhea, os2 = font["hhea"], font["OS/2"]
+    hhea.ascent, hhea.descent, hhea.lineGap = ascent, descent, 0
+    os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = ascent, descent, 0
+    os2.usWinAscent, os2.usWinDescent = win_ascent, win_descent
     names = {
         0: COPYRIGHT,
         1: FAMILY,
@@ -96,6 +76,8 @@ def build(output: Path = OUTPUT) -> Path:
         4: f"{FAMILY} Regular",
         5: f"Version {VERSION}",
         6: f"{POSTSCRIPT}-Regular",
+        8: "Aaron Summers",
+        9: "Aaron Summers",
         13: "This Font Software is licensed under the SIL Open Font License, Version 1.1.",
         14: "https://openfontlicense.org",
     }
@@ -110,8 +92,9 @@ def build(output: Path = OUTPUT) -> Path:
 
 
 def measure():
-    """SPACING, KERNING and SPACE as the maps' titles place the letters
-    (titles.json), printed to be pasted above."""
+    """The spacing, kerning and space the maps' titles place the letters
+    with (titles.json), in the source's units, printed to compare with the
+    font's own."""
     import json
 
     import numpy as np
@@ -155,7 +138,7 @@ def measure():
         rows.append(row)
         values.append(gap)
     # (the titles' own spacing averages nothing; the letters' left and right
-    # spaces balance as Newtown's do)
+    # spaces balance as the source's do)
     rows.append(10 * np.array([1.0 if isinstance(key, tuple) and key[0] == "title" else 0.0 for key in column]))
     values.append(0)
     row = np.zeros(len(column))

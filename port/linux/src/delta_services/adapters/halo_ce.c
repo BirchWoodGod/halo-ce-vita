@@ -254,6 +254,12 @@ static int live_match_state(struct social_match *match, int *serial)
 	return browser_match_get(match, serial);
 }
 
+static int live_privacy_set(const char *field, int value)
+{
+	browser_profile_privacy(field, value);
+	return 1;
+}
+
 void delta_adapter_live_backend(struct delta_services_backend *backend)
 {
 	memset(backend, 0, sizeof(*backend));
@@ -276,6 +282,7 @@ void delta_adapter_live_backend(struct delta_services_backend *backend)
 	backend->clan_roster = live_clan_roster;
 	backend->clan_act = live_clan_act;
 	backend->clan_act_answer = live_clan_act_answer;
+	backend->privacy_set = live_privacy_set;
 }
 
 int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players)

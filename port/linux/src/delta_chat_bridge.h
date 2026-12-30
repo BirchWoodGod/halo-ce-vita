@@ -19,6 +19,7 @@ entry. Text is printable ASCII without "|", at most 63 characters.
 #define HALO_DELTA_CHAT_BRIDGE_H
 
 #include "delta_wire.h"
+#include "delta_chat_strikes.h"
 
 enum
 {
@@ -80,6 +81,7 @@ struct delta_chat_bridge_budget
 	struct delta_rate rate;
 	int paused;
 	delta_u32 paused_until;
+	struct delta_chat_strikes strikes;
 	int has_last;
 	delta_u32 last_fingerprint;
 	delta_u32 last_time;
@@ -139,6 +141,10 @@ too soon. An enum delta_chat_refusal (with too fast, the seconds left in
 *paused_seconds when paused), or 0 with the line counted */
 int delta_chat_bridge_take(struct delta_chat_bridge_budget *budget, delta_u32 now, delta_u32 cooldown,
 	const char *text, int length, int *paused_seconds);
+/* ... with the pauses growing with repeat spam, and long lines counting
+for two, when grows (delta_chat_strikes.h) */
+int delta_chat_bridge_take_grows(struct delta_chat_bridge_budget *budget, delta_u32 now, delta_u32 cooldown,
+	int grows, const char *text, int length, int *paused_seconds);
 /* the line taken went on: the repeat check remembers it */
 void delta_chat_bridge_said(struct delta_chat_bridge_budget *budget, delta_u32 now, const char *text, int length);
 

@@ -29,9 +29,11 @@ replays with every [tuning] drawing knob at its most (TUNING_MOST): the
 knobs change only what is drawn, so the hashes must still agree. With
 --display-extras the replays turn on the display settings that only change
 this machine's view (DISPLAY_EXTRAS: the death camera kept on the body, the
-scoreboard always up, other players drawn red), and must agree too. A replay
-counts as a local game for them (render.c's render_tuning), so every one
-goes as far as it can.
+scoreboard always up, other players drawn red, the cameras following the
+recording's aim), and must agree too. A replay counts as a local game for
+them (render.c's render_tuning), so every one goes as far as it can. The
+replays must log that the replay camera is on and the recording must not,
+so --display-extras fails on a build without debug.replay_camera.
 
 With --host-rules every run plays with the host's own rules on
 (HOST_RULES_ON: items respawning every 5 seconds, the host spectating), the
