@@ -78,6 +78,17 @@ show_hud_help_text_for_player) */
 boolean stubbs_functions_help_text_hidden_from(short local_player_index);
 /* (hud.c: Halo's show_hud_help_text, for every player) */
 void stubbs_functions_help_text_shown_to_all(boolean show);
+/* the disguises the AI knows (ai_set_disguise_known and the rest): the team
+an actor sees a unit on (props.c's prop_new, ai.c's allegiance change: a
+body the hand has taken looks like a civilian to one who doesn't know the
+"possessed" disguise, and like the possessed it is to one who does), and
+ai.c's ai_scripting_try_to_fight_player, which has the actors learn the
+disguises of the players they see */
+short stubbs_functions_prop_team(long actor_index, long unit_index, short team_index);
+void stubbs_functions_disguise_fight_player(long actor_index);
+/* (stubbs_possession.c: the hand took a body, or let it go: the actors
+that see him see him anew) */
+void stubbs_functions_disguise_unit_changed(long unit_index);
 #else
 /* (a console leaves Stubbs mode out, HALO_CONSOLE_NO_STUBBS in
 halo_console_features.h: empty ones here) */
@@ -99,6 +110,10 @@ static __inline boolean stubbs_functions_name_placed_on_demand(short object_name
 static __inline void stubbs_functions_activation_pvs(unsigned long *pvs) { (void)pvs; }
 static __inline void stubbs_functions_activation_initialize(void) { }
 static __inline void stubbs_functions_activation_initialize_for_new_map(void) { }
+static __inline short stubbs_functions_prop_team(long actor_index, long unit_index, short team_index)
+{ (void)actor_index; (void)unit_index; return team_index; }
+static __inline void stubbs_functions_disguise_fight_player(long actor_index) { (void)actor_index; }
+static __inline void stubbs_functions_disguise_unit_changed(long unit_index) { (void)unit_index; }
 #endif
 
 #endif
