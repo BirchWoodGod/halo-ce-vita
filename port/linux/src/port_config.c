@@ -900,6 +900,12 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_xbox,
 		"A team game's scoreboard. \"teams\" gives each team a column.\n"
 		"\"score\" lists everyone in order of score." },
+	/* port: game_engine.c's scoreboard_stats_shown (a multiplayer game's
+	scoreboard has kills, assists and deaths outside Xbox content, unasked) */
+	{ "display.coop_scoreboard_stats", _config_boolean, "false", "HALO_COOP_SCOREBOARD_STATS", _environment_value,
+		_platform_all,
+		"Show each player's kills and deaths on the network co-op scoreboard.\n"
+		"Off by default: neither the Xbox nor Halo PC had a co-op scoreboard." },
 	{ "display.scoreboard_background", _config_boolean, "true", "HALO_SCOREBOARD_BACKGROUND", _environment_value,
 		_platform_all | _platform_xbox,
 		"Draw a panel behind the multiplayer scoreboard." },
