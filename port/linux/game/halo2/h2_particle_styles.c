@@ -614,8 +614,19 @@ void h2_particle_style_stretch(void const *definition, float age, float lifespan
 
 	motion_pending = 1.0f;
 	style_stretch(definition, age, lifespan, stretch);
+	/* (its flight in a frame is added to its length, whatever its aspect ratio made that: times it, a spark ten times
+	as long as wide was drawn out ten flights long, a hair metres long from a bullet's impact.
+	HALO_H3_FX_MOTION_TIMES=1: times it, as before) */
 	if (motion != 1.0f)
-		stretch[motion_pending_side == 2 ? 1 : 0] *= motion;
+	{
+		int side = motion_pending_side == 2 ? 1 : 0;
+		char const *times = HALO_ENV_ONCE("HALO_H3_FX_MOTION_TIMES");
+
+		if (times && atoi(times))
+			stretch[side] *= motion;
+		else
+			stretch[side] += motion - 1.0f;
+	}
 }
 
 static void style_stretch(void const *definition, float age, float lifespan, float stretch[3])
