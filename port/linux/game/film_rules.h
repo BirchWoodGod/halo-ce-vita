@@ -80,6 +80,14 @@ enum
 	FILM_KIND_HOST,
 };
 
+/* INFO's set of files (Halo 2's: a film plays only on the same files) */
+enum
+{
+	FILM_FILE_SET_NONE = 0,
+	FILM_FILE_SET_XBOX,
+	FILM_FILE_SET_MCC,
+};
+
 /* END's reasons */
 enum
 {
