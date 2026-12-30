@@ -4044,7 +4044,11 @@ static void draw_header(void)
 
 	text_fit(UI_FONT_TITLE, 15.5f, launcher.left + width * 0.086f, 25.0f, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW,
 		width * 0.62f, screen_title());
+#ifdef HALO_VITA_SETUP_TOOL
+	snprintf(line, sizeof(line), "Warthog Vita Setup %s", build_identity_version());
+#else
 	snprintf(line, sizeof(line), "Chupathingy %s", build_identity_version());
+#endif
 	ui_overlay_text(UI_FONT_MENU, 8.5f, corner, 27.0f, UI_ALIGN_RIGHT, COLOR_WHITE, line);
 	snprintf(line, sizeof(line), "%s %s", build_identity_platform(), sizeof(void *) == 8 ? "64-bit" : "32-bit");
 	ui_overlay_text(UI_FONT_MENU, 7.5f, corner, 41.0f, UI_ALIGN_RIGHT, COLOR_FAINT, line);
@@ -4065,6 +4069,15 @@ static void draw_sections(void)
 	{
 		int picked = index == launcher.section;
 		int lit = picked && !launcher.in_panel;
+		const char *name = section_names[index];
+
+#ifdef HALO_VITA_SETUP_TOOL
+		/* (Warthog Vita Setup: its page and QUIT, nothing that plays: open_section) */
+		if (index != _section_maps && index != _section_quit)
+			continue;
+		if (index == _section_maps)
+			name = "SET UP YOUR VITA";
+#endif
 
 		if (index == _section_quit)
 		{
@@ -4074,7 +4087,7 @@ static void draw_sections(void)
 		if (picked)
 			ui_style_row(x, y, column, 29.0f, lit);
 		text_fit(UI_FONT_MENU, 16.0f, x + 9.5f, y + 6.5f, UI_ALIGN_LEFT, picked ? COLOR_WHITE : COLOR_NAV,
-			lit ? COLOR_SELECTED_GLOW : COLOR_NAV_GLOW, column - 18.0f, section_names[index]);
+			lit ? COLOR_SELECTED_GLOW : COLOR_NAV_GLOW, column - 18.0f, name);
 		target_add(x, y, x + column, y + 29.0f, _target_section, index);
 		y += 33.0f;
 	}
@@ -6839,6 +6852,24 @@ static void open_section(int section)
 	static const int screens[NUMBER_OF_SECTIONS] = { _screen_play, _screen_maps, _screen_settings, _screen_logs,
 		_screen_about, _screen_play };
 
+#ifdef HALO_VITA_SETUP_TOOL
+	/* (Warthog Vita Setup: only its page and QUIT - any other section steps between the two; the page itself is opened
+	again from its row, so nothing that plays is ever reached) */
+	(void)screens;
+	if (section != _section_maps && section != _section_quit)
+		section = launcher.section == _section_maps ? _section_quit : _section_maps;
+	launcher.section = section;
+	if (section == _section_maps && launcher.screen != _screen_vita_wizard)
+	{
+		struct row opener;
+
+		memset(&opener, 0, sizeof(opener));
+		opener.action = _action_vita_wizard;
+		enter_screen(_screen_maps);
+		act(&opener);
+	}
+	return;
+#endif
 	launcher.section = section;
 	if (section != _section_quit)
 		enter_screen(screens[section]);

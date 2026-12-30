@@ -564,6 +564,12 @@ static void data_check_maps(void)
 	char where[1400];
 	BOOL quiet = platform_run_is_quiet();
 
+#ifdef HALO_VITA_SETUP_TOOL
+	/* (Warthog Vita Setup needs no Halo CE maps: its page, whatever the maps folder holds) */
+	platform_log("maps folder: not read (Warthog Vita Setup)");
+	(void)maps, (void)message, (void)where;
+	return;
+#endif
 	new_defaults_offer(quiet);
 #ifdef HALO_METAL_ASK
 	metal_testing_offer(quiet);
