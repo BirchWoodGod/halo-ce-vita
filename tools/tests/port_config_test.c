@@ -224,7 +224,7 @@ void SDL_free(void *memory)
 int settings_rows_test_main(int argc, char **argv);
 #endif
 
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_XBOX360_CONSOLE)
 static void setting_say(int kind, const char *text)
 {
 	printf("say%d: %s\n", kind, text);
@@ -399,7 +399,7 @@ int main(int argc, char **argv)
 			word ? word : "(none)");
 		return 0;
 	}
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_XBOX360_CONSOLE)
 	else if (argc >= 2 && !strcmp(argv[1], "setting"))
 	{
 		char line[600] = "";
