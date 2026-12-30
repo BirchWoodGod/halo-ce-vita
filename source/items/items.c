@@ -103,12 +103,10 @@ enum
 
 /* ---------- prototypes */
 
-/* the surface an item rests on is a signed short in the datum. a collision
-surface past 32767 is negative there (39748 is kept as its low 16 bits).
-read back unsigned, it is that surface. none stays none, and 65535 is
-none's pattern, so a surface that high is not recorded */
 /* port: the marker an item rests on. A Halo 3 weapon lies on its side where its model's marker would stand it up
-(h3_objphys.c): Halo 3 rests a weapon by its physics model, and many of its models keep an upright marker or none */
+(h3_objphys.c): Halo 3 rests a weapon by its physics model, and many of its models keep an upright marker or none.
+A build without the modes calls the original's lookup itself, so its code stays as it was */
+#ifdef HALO_HALO2
 static short item_ground_point(
 	long item_index,
 	struct object_marker *marker)
@@ -118,7 +116,14 @@ static short item_ground_point(
 	HALO2({ short h3_objphys_item_ground_point(long, struct object_marker *, short); count = h3_objphys_item_ground_point(item_index, marker, count); })
 	return count;
 }
+#else
+#define item_ground_point(item_index, marker) object_get_marker_by_name(item_index, "ground point", marker, 1)
+#endif
 
+/* the surface an item rests on is a signed short in the datum. a collision
+surface past 32767 is negative there (39748 is kept as its low 16 bits).
+read back unsigned, it is that surface. none stays none, and 65535 is
+none's pattern, so a surface that high is not recorded */
 static long item_rested_surface_index(
 	struct item_datum const *item);
 static struct collision_surface const *item_rested_surface(
