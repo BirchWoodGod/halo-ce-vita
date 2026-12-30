@@ -31,7 +31,7 @@ runs:
           tools/test_probe_names.py \
           tools/test_online_off_workshop.py tools/test_h3_crosshair_position.py \
           tools/test_title_overrides.py tools/test_titles_registry.py \
-          tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py \
+          tools/test_halo2_mode.py tools/test_halo2_key_tables.py tools/test_halo2_hooks_reviewed.py tools/test_android_parity.py \
           tools/test_h2_dual_wield_asks.py tools/test_h3_dual_wield.py tools/test_h3_x360_output_budget.py tools/test_h3_static_state.py
     # (the Legacy wire: Halo 1 games with OpenCE's machines of network 44,
     # 45 and 46 never break. Every message's bytes against upstream's table,

@@ -3989,7 +3989,11 @@ slept: CLOCK_BOOTTIME counts it and CLOCK_MONOTONIC (the game's clock)
 doesn't, so the gap between them grows by it. The log says how long, for a
 bug report after a wake; the frames' pacing starts again (returns 1). A
 network game goes on as it does after any silence: the host's or this
-machine's timeout ends it, and the game is left to the menu as then */
+machine's timeout ends it, and a game this machine joined is joined again
+from the menu (browser_screen_host_lost, through platform_slept_recently) */
+static Uint64 steam_deck_woke_at;
+static unsigned int steam_deck_slept_milliseconds;
+
 static int steam_deck_woke(void)
 {
 	static long long gap_before = -1;
@@ -4003,11 +4007,24 @@ static int steam_deck_woke(void)
 	if (gap_before >= 0 && gap - gap_before >= 2000)
 	{
 		platform_log("steam deck: woke from a sleep of %.1f s", (double)(gap - gap_before) / 1000.0);
+		steam_deck_woke_at = SDL_GetTicks();
+		steam_deck_slept_milliseconds = gap - gap_before > 0x7FFFFFFF ? 0x7FFFFFFFu : (unsigned int)(gap - gap_before);
 		gap_before = gap;
 		return 1;
 	}
 	gap_before = gap;
 	return 0;
+}
+
+unsigned int platform_slept_recently(unsigned int within_milliseconds)
+{
+	/* (a wake this frame's swap has not looked for yet: a game lost in the
+	first frame after it; the swap's pacing starts again by itself, its
+	frame being late) */
+	steam_deck_woke();
+	if (!steam_deck_woke_at || SDL_GetTicks() - steam_deck_woke_at > within_milliseconds)
+		return 0;
+	return steam_deck_slept_milliseconds;
 }
 #else
 #define frame_wait_ns frame_delay_ns
@@ -4015,11 +4032,16 @@ static int steam_deck_woke(void)
 
 /* port/linux/game/stats_log.c's: display.stats_log's shown= */
 void stats_log_frame_shown(void);
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (the app's, each frame, with the time this one waited for the next:
+port/android/native64/android64_handheld.c) */
+void android64_handheld_frame(Uint64 waited_ns);
+#endif
 
 void platform_video_swap(void)
 {
 	static Uint64 next_frame;
-	Uint64 interval, now;
+	Uint64 interval, now, waited;
 	Uint64 swap_start = SDL_GetTicks(), swap_time;
 
 #ifdef HALO_VULKAN
@@ -4065,15 +4087,25 @@ void platform_video_swap(void)
 		next_frame = 0;
 #endif
 	if (!interval)
+	{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+		android64_handheld_frame(0);
+#endif
 		return;
+	}
 	now = frame_clock_ns();
+	waited = 0;
 	if (next_frame > now)
 	{
-		frame_wait_ns(next_frame - now);
+		waited = next_frame - now;
+		frame_wait_ns(waited);
 		now = next_frame;
 	}
 	/* (a frame more than an interval late starts the count again) */
 	next_frame = now - next_frame > interval ? now + interval : next_frame + interval;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	android64_handheld_frame(waited);
+#endif
 }
 
 #ifdef HALO_ANDROID

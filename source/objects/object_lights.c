@@ -701,7 +701,7 @@ void sample_diffuse_texture(
 object's integrated light (a unit's "integrated light power", a weapon's
 "integrated light"), directly or through one of its other functions. The
 original Xbox leaves these undrawn in a big match (game_engine.c,
-match_light_limits.h); the flashlight's simulation runs as before */
+match_light_limits.h), a Legacy host's players' among them */
 enum
 {
 	/* (units.c's _unit_function_integrated_light_power) */

@@ -566,7 +566,7 @@ static void hud_show_action_response(
 				hud_set_state_message_icon(
 					render.local_player_index,
 					0,
-					icon);
+					icon); HALO2({ /* port: a Halo 3 weapon's own picture in its prompt, not its stand-in's (h3_hud_messages.c) */ void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index); h3_hud_prompt_weapon_note(render.local_player_index, icon, weapon->definition_index); })
 			}
 			else
 			{
@@ -609,7 +609,7 @@ static void hud_show_action_response(
 				hud_set_state_message_icon(
 					render.local_player_index,
 					0,
-					icon);
+					icon); HALO2({ /* port: a Halo 3 weapon's own picture in its prompt, not its stand-in's (h3_hud_messages.c) */ void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index); h3_hud_prompt_weapon_note(render.local_player_index, icon, weapon->definition_index); })
 			}
 			else
 			{
@@ -765,7 +765,7 @@ static void hud_show_action_response(
 								hud_set_state_message_icon(
 									render.local_player_index,
 									0,
-									icon);
+									icon); HALO2({ void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index); h3_hud_prompt_weapon_note(render.local_player_index, icon, candidate_weapon->definition_index); })
 							}
 							else
 							{
@@ -1235,6 +1235,8 @@ static boolean hud_player_name_in_sight_this_tick(
 	return hud_player_name_sight[view][slot].in_sight;
 }
 
+HALO2(static real hud_h2_name_opacity = 1.0f; /* port: the aimed player's name's fade on a Halo 2 level (h2_hud.c), 1 otherwise */)
+
 static void hud_draw_player_name(
 	long player_index,
 	boolean ally,
@@ -1339,6 +1341,7 @@ static void hud_draw_player_name(
 		/* (whole up to four fifths of the range, then fading out) */
 		color.alpha = PIN((enemy_range - distance) / (0.2f * enemy_range), 0.0f, 1.0f);
 	}
+	HALO2(color.alpha *= hud_h2_name_opacity;)
 	/* (centred: 2; scaled about its bottom's middle, over the head) */
 	draw_string_set_draw_mode(font_index, NONE, 2, 0, &color);
 	rasterizer_text_set_scale(hud_player_name_scale(), (real)x, (real)y);
@@ -1417,6 +1420,7 @@ HALO2(hud_draw_player_name(player_index, player_get(player_index)->team_index ==
 HALO2(return FALSE;)
 #endif
 HALO2(})
+HALO2(boolean hud_h2_draw_aimed_player_name_faded(long player_index, real opacity) { boolean drawn; hud_h2_name_opacity = opacity; drawn = hud_h2_draw_aimed_player_name(player_index); hud_h2_name_opacity = 1.0f; return drawn; })
 
 static void temporary_hud_draw(
 	void)
@@ -1568,7 +1572,7 @@ void hud_draw_screen(
 	director_perspective perspective = director_get_perspective(render.local_player_index);
 
 	rasterizer_hud_begin(); HALO2_HOOK_HUD_MENU();
-	if (player_index != NONE)
+	if (player_index != NONE HALO2(&& !(__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ int h3_theater_hud_draw(short); h3_theater_hud_draw(render.local_player_index); /* port: a Halo 3 film's Theater HUD, the watched player's (port/linux/game/halo2/h3_theater.c) */ }))))
 	{
 		struct player_datum *player = player_get(player_index);
 

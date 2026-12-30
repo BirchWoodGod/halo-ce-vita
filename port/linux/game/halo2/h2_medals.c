@@ -27,6 +27,12 @@ string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 - A vehicle destroyed with its driver: MCC's medal of that name
   (_game_results_medal_new_destroy_opponents_vehicle_killing_driver, read as
   a string in MCC's files).
+Checked against Kirk's Halo 2 decompilation (Halo 2: kirklandsig/halo2-decompiled, src/
+paths; credit KirkLazarus and contributors): the medal kinds match
+include/game_rules/game_results_queries.h:56 e_game_medal, and the chain's
+four seconds game_rules/multiplayer_score_tracking.cpp:60
+k_kill_chain_seconds. The vehicle-with-its-driver medal is MCC's, not the
+Xbox's.
 (This file's rules were first written from a Halo
 2 decompilation; re-stated here from the published rules above, which say
 the same. Where a detail below was only in that source - which counters

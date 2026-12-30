@@ -114,6 +114,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "bink/bink_playback.h"
 #include "../../../linux/src/about.h"
 #include "../../../linux/src/browser.h"
+#include "../../../linux/src/halo2_files.h"
 #include "halo_map_families.h"
 #include "../../../linux/src/delta_peer.h"
 #include "../../../linux/src/clan_emblem.h"
@@ -3256,6 +3257,10 @@ static void match_has_refresh(void)
 	on one of them needs "h2packs") */
 	if (browser_files_map_packs(title_current()) && strlen(has) + 8 < sizeof(has))
 		strcat(has, ",h2packs");
+	/* (and Halo 3's cross-set mark with its files: this copy plays across
+	sets where the game lets it, halo2_files.h) */
+	if (title_current() == TITLE_HALO3 && browser_files_set(TITLE_HALO3) && strlen(has) + 9 < sizeof(has))
+		strcat(has, "," HALO3_FILES_SET_CROSS);
 	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
 	browser_match_set_has(has);
 }
@@ -7404,6 +7409,20 @@ void guide_update(boolean menu_open)
 	report_player_update();
 	/* (logs sent with SEND MY LOGS' window closed: their code) */
 	guide_logs_update();
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the app's import picked Download from Steam: WORKSHOP, with each
+	game's files from MCC at its top; asked again until the Guide opens) */
+	{
+		extern int android64_steam_downloads_asked(int take);
+
+		if (android64_steam_downloads_asked(0))
+		{
+			guide_open_workshop();
+			if (guide.open && guide.section == SOCIAL_SECTION_WORKSHOP)
+				android64_steam_downloads_asked(1);
+		}
+	}
+#endif
 	/* (WORKSHOP's folders watched while it shows, or an item waits on Steam) */
 	guide_workshop_update(guide.open && guide.section == SOCIAL_SECTION_WORKSHOP);
 	/* (a section no longer listed, PLAYERS HERE as a game ends: the next

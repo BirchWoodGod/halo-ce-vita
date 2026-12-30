@@ -104,6 +104,13 @@ debug.network_test_bomb_keep leaves the carrier where it picked the bomb
 up (with debug.network_test_melee: blows at a carrier), and
 debug.network_test_bomb_save has the host stand a defender on the bomb
 planted in its goal as it arms, which saves it.
+debug.network_test_vehicle_kill has the host destroy the vehicle the last
+player rides that many seconds in (debug.network_test_vehicle seats him),
+else one no one rides (HALO_NETWORK_TEST_VEHICLE_NAME: the first whose tag's
+name has it), with damage enough to kill it, as a weapon's would, and
+every machine log each dead vehicle and the regions destroyed on it every
+second after ("network test: dead vehicle ..."), for the wrecks on the
+clients to be compared with the host's (#4279).
 debug.network_test_elevator rides a campaign level's elevator in co-op
 (network_test_elevator: the host switches to its structure BSP, every
 machine stands its players on it, the host sends it up and down, and each
@@ -170,6 +177,8 @@ there), or all of it for its menus' hosted games: halo_port_features.h */
 #include "items/projectile_definitions.h"
 #include "items/items.h"
 #include "objects/damage.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
 #include "physics/collisions.h"
 #include "physics/collision_usage.h"
 #include "scenario/scenario.h"
@@ -346,6 +355,10 @@ static struct
 	boolean bomb_keep;
 	boolean bomb_save;
 	real fall_interval;
+	/* debug.network_test_vehicle_kill, and whether the host has */
+	real vehicle_kill_time;
+	boolean vehicle_killed;
+	long vehicle_log_tick;
 	/* debug.network_test_place: where the first local player is put, facing
 	which way (degrees), when (seconds); debug.network_test_camouflage: when
 	every player gets active camouflage, for 20 seconds */
@@ -613,6 +626,7 @@ static void network_test_read_settings(
 	network_test.bomb_keep = config_boolean("debug.network_test_bomb_keep");
 	network_test.bomb_save = config_boolean("debug.network_test_bomb_save");
 	network_test.fall_interval = (real)config_real("debug.network_test_fall");
+	network_test.vehicle_kill_time = (real)config_real("debug.network_test_vehicle_kill");
 	snprintf(network_test.place, sizeof(network_test.place), "%s", config_string("debug.network_test_place"));
 	network_test.camouflage_time = (real)config_real("debug.network_test_camouflage");
 	network_test.flip_time = (real)config_real("debug.network_test_flip");
@@ -772,11 +786,12 @@ static void network_test_log_players(
 			struct object_datum *placed = object->object.parent_object_index != NONE ?
 				object_get(object->object.parent_object_index) : object;
 
-			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d",
+			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s%s g%d/%d",
 				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), placed->object.position.x,
 				placed->object.position.y, placed->object.position.z, object->object.body_vitality,
 				object->object.shield_vitality, placed != object ? " riding" : "",
 				TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? " camo" : "",
+				TEST_FLAG(unit->unit.flags, _unit_integrated_light_on_bit) ? " light" : "",
 				unit->unit.grenade_counts[0], unit->unit.grenade_counts[1]);
 #if defined(HALO_MCC) && HALO_MCC
 			/* (an OpenSauce map's or MCC's third and fourth grenade types:
@@ -1837,6 +1852,159 @@ static void network_test_fall(
 	object_set_position(last->unit_index, &position, NULL, NULL);
 	platform_log("network test: fall: the last player lifted to (%.2f %.2f %.2f)", position.x, position.y, position.z);
 }
+
+#ifdef HALO_GAME_BROWSER
+/* debug.network_test_vehicle_kill: kill (TRUE, the host's) the vehicle the
+last player rides (debug.network_test_vehicle seats him), else the nearest no
+one rides (with HALO_NETWORK_TEST_VEHICLE_NAME, the first whose tag's name
+has it), with the damage effect that hurts most, scaled to kill it, as a
+weapon's damage kills it (a campaign vehicle, which takes damage only with a driver,
+with a unit standing in as its driver for that blow). Else
+log (every machine) each dead vehicle and its destroyed regions, which each
+client must show as the host does */
+static void network_test_vehicle_kill(
+	boolean kill)
+{
+	struct object_iterator vehicles;
+	char const *name = getenv("HALO_NETWORK_TEST_VEHICLE_NAME");
+	long target_index = NONE;
+
+	object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+	while (object_iterator_next(&vehicles))
+	{
+		struct unit_datum *vehicle = unit_get(vehicles.index);
+
+		if (!kill && TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
+		{
+			platform_log("network test: dead vehicle %ld (%s): regions destroyed 0x%02x",
+				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(vehicles.index),
+				tag_get_name(object_get(vehicles.index)->definition_index),
+				(unsigned int)vehicle->object.regions_destroyed_flags);
+		}
+	}
+	if (!kill)
+		return;
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+		struct player_datum *last = NULL;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			last = player;
+		if (last && last->unit_index != NONE && object_get(last->unit_index)->object.parent_object_index != NONE &&
+			object_try_and_get_and_verify_type(object_get(last->unit_index)->object.parent_object_index,
+				_object_mask_vehicle))
+		{
+			long ride = object_get(last->unit_index)->object.parent_object_index;
+
+			if (!name || !*name || strstr(tag_get_name(object_get(ride)->definition_index), name))
+				target_index = ride;
+		}
+	}
+	if (target_index == NONE)
+	{
+		real nearest = 0.0f;
+		struct data_iterator iterator;
+		struct player_datum *player;
+		real_point3d const *near = NULL;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (player->unit_index != NONE)
+				near = &object_get(player->unit_index)->object.position;
+		}
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while (object_iterator_next(&vehicles))
+		{
+			struct unit_datum *vehicle = unit_get(vehicles.index);
+			long child_index = vehicle->object.first_child_object_index;
+
+			if (TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
+				(name && *name && !strstr(tag_get_name(object_get(vehicles.index)->definition_index), name)))
+			{
+				continue;
+			}
+			/* (no one riding it: a biped among its children; its own guns are
+			children too) */
+			while (child_index != NONE && object_get(child_index)->object.type != _object_type_biped)
+				child_index = object_get(child_index)->object.next_object_index;
+			/* Prefer the one nearest the last player. */
+			if (child_index == NONE && (target_index == NONE || (near &&
+				distance_squared3d(near, &vehicle->object.position) < nearest)))
+			{
+				if (near)
+					nearest = distance_squared3d(near, &vehicle->object.position);
+				target_index = vehicles.index;
+			}
+		}
+	}
+	if (target_index == NONE)
+	{
+		platform_log("network test: no vehicle to destroy");
+		return;
+	}
+	{
+		struct unit_datum *vehicle = unit_get(target_index);
+		char const *vehicle_name = tag_get_name(object_get(target_index)->definition_index);
+		struct tag_iterator tags;
+		struct damage_data damage;
+		long damage_index;
+
+		long each_index;
+		real most = 0.0f;
+
+		/* (the damage effect that hurts most, a rocket's or a grenade's: the
+		first may hurt nothing at all) */
+		damage_index = NONE;
+		tag_iterator_new(&tags, 'jpt!');
+		while ((each_index = tag_iterator_next(&tags)) != NONE)
+		{
+			struct damage_effect_definition *effect = damage_effect_definition_get(each_index);
+
+			if (effect->damage.damage_upper_bound > most)
+			{
+				most = effect->damage.damage_upper_bound;
+				damage_index = each_index;
+			}
+		}
+		if (damage_index == NONE)
+			return;
+		damage_data_new(&damage, damage_index);
+		/* (damage enough to kill it, not an instant kill: that empties the
+		body without destroying the regions that die with it, on the host
+		too, where a weapon's damage destroys them) */
+		damage.scale = 100.0f;
+		object_get_origin(target_index, &damage.origin);
+		damage.epicenter = damage.origin;
+		/* (an empty campaign vehicle takes no damage, damage.c's "only hurt
+		while occupied": a unit stands in as its driver for this one blow,
+		not seated, so the vehicle's death doesn't kill it) */
+		{
+			long driver_index = vehicle->unit.driver_object_index;
+			struct object_iterator units;
+
+			if (driver_index == NONE)
+			{
+				object_iterator_new(&units, _object_mask_biped, 0);
+				if (object_iterator_next(&units))
+					vehicle->unit.driver_object_index = units.index;
+			}
+			object_cause_damage(&damage, target_index, NONE, NONE, NONE, NULL);
+			if (object_try_and_get_and_verify_type(target_index, _object_mask_vehicle))
+				vehicle->unit.driver_object_index = driver_index;
+		}
+		platform_log("network test: the host destroys vehicle %ld (%s, with %s): dead %d, regions destroyed 0x%02x",
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(target_index), vehicle_name,
+			tag_get_name(damage_index),
+			object_try_and_get_and_verify_type(target_index, _object_mask_vehicle) &&
+				TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0,
+			object_try_and_get_and_verify_type(target_index, _object_mask_vehicle) ?
+				(unsigned int)vehicle->object.regions_destroyed_flags : 0u);
+	}
+}
+#endif
 
 
 /* debug.network_test_place = "<x> <y> <z> <yaw> <pitch>[@<seconds>]": the
@@ -2999,6 +3167,23 @@ void network_test_update(
 			if (game_time_get() >= interval && game_time_get() % interval < TICKS_PER_SECOND)
 				network_test_fall();
 		}
+#ifdef HALO_GAME_BROWSER
+		if (network_test.vehicle_kill_time > 0.0f)
+		{
+			long when = (long)(network_test.vehicle_kill_time * TICKS_PER_SECOND);
+
+			if (network_test.mode == _network_test_host && game_time_get() >= when && !network_test.vehicle_killed)
+			{
+				network_test.vehicle_killed = TRUE;
+				network_test_vehicle_kill(TRUE);
+			}
+			else if (game_time_get() > when && game_time_get() >= network_test.vehicle_log_tick)
+			{
+				network_test.vehicle_log_tick = game_time_get() + TICKS_PER_SECOND;
+				network_test_vehicle_kill(FALSE);
+			}
+		}
+#endif
 		network_test_place();
 		if (network_test.camouflage_time > 0.0f)
 			network_test_camouflage();

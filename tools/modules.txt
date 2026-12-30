@@ -32,6 +32,7 @@ port/android/host/host_vk_texture.c                                 platform/and
 port/android/host/host_vk_visibility.c                              platform/android  android-host    vulkan
 
 # port/android/native64
+port/android/native64/android64_handheld.c                          platform/android  android64
 port/android/native64/android64_main.c                              platform/android  android64
 port/android/native64/android64_spv3.c                              modes/spv3        android64
 port/android/native64/android64_steam_secret.c                      steam             android64
@@ -478,6 +479,7 @@ port/linux/game/halo2/h3_characters.c                               modes/halo2 
 port/linux/game/halo2/h3_coop.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_emblem.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_film.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_host_migration.c                           modes/halo2       halo2
 port/linux/game/halo2/h3_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_online.c                                   modes/halo2       halo2
@@ -490,6 +492,7 @@ port/linux/game/halo2/h3_frame.c                                    modes/halo2 
 port/linux/game/halo2/h3_fx_tags.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_gameplay.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_gametypes.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_theater.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_variants.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_grenades.c                                 modes/halo2       halo2
 port/linux/game/halo2/h3_hud.c                                      modes/halo2       halo2
@@ -514,6 +517,7 @@ port/linux/game/halo2/h3_sandbox.c                                  modes/halo2 
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_armor.c                                    modes/halo2       halo2
+port/linux/game/halo2/h3_account.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spartan.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spec_ai.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spec_ai3.c                                 modes/halo2       halo2
