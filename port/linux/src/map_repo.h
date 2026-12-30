@@ -115,6 +115,15 @@ the entry's reason in reason (size bytes), else 0 */
 int map_repo_blocked(const unsigned char *sha256, const unsigned char *map_hash, long long now, char *reason,
 	int reason_size);
 
+/* whether a Steam Workshop item (its id) is on the blacklist of the index
+held, expired or not (map_index_workshop_blacklisted): its author asked
+that it not be played outside MCC. 1 with the entry's reason in reason,
+else 0 */
+int map_repo_workshop_blocked(const char *workshop_id, char *reason, int reason_size);
+/* a number that changes each time another index is held (its answers
+kept until it does) */
+unsigned int map_repo_generation(void);
+
 /* whether an index is held, expired or not: its blacklist is in force (a
 map from a game's host is never downloaded without one) */
 int map_repo_index_held(void);

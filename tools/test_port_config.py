@@ -310,6 +310,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
+	shutil.copy(ROOT / "port/linux/src/steam_deck_model.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
@@ -3007,12 +3008,62 @@ def test_steamdeck_rows(program, directory, kind):
 	check("\nmax_fps = 40" in case.text() and "\nmenu_fps = 0" in case.text(), f"steamdeck/picks: {output}")
 
 
+def test_steamdeck_lcd_rows(program, directory, kind):
+	"""The LCD Deck (board "Jupiter", HALO_STEAM_DECK_BOARD) is 60 Hz and
+	SDR: FRAME RATE has no 90 there and HDR no HDR DISPLAY, and a file's 90
+	and HDR DISPLAY (an OLED Deck's) run as 60 and TONE MAPPED, quietly and
+	for the run alone: config.toml keeps them. The OLED Deck ("Galileo") and
+	a machine that isn't a Deck keep every choice and the file's values."""
+	def lists(case, board):
+		_, output = case.run("rows", "valuelists", environment_extra={"HALO_STEAM_DECK_BOARD": board})
+		return dict(re.findall(r"^(display\.max_fps|display\.hdr)\.rowvalues=(.*)$", output, re.M))
+
+	def shown(case, board):
+		extra = {"HALO_STEAM_DECK_BOARD": board}
+		values, _ = case.run("get", "display.max_fps", "display.hdr", "display.hdr_output", environment_extra=extra)
+		_, output = case.run("rows", "value", "display.max_fps", "display.hdr", environment_extra=extra)
+		return values, row_values(output)
+
+	every_rate, every_hdr = "30|40|45|60|90|0", "off|tone_mapped|hdr_display"
+	case = Case(program, directory / "steamdeck_lcd_fresh")
+	fresh_file(case, "desktop")
+	for board, rates, hdr in (("Jupiter", "30|40|45|60|0", "off|tone_mapped"), ("Galileo", every_rate, every_hdr),
+			("", every_rate, every_hdr)):
+		label = f"steamdeck/{board or 'no deck'}"
+		check(lists(case, board) == {"display.max_fps": rates, "display.hdr": hdr},
+			f"{label}: {lists(case, board)}")
+		_, rows = shown(case, board)
+		count = rates.count("|") + 1
+		check(rows["display.max_fps"] == ("DISPLAY", count - 1, count - 1, count), f"{label}/fresh: {rows}")
+	# (an OLED Deck's file)
+	case = Case(program, directory / "steamdeck_lcd_oled_file")
+	fresh_file(case, "desktop")
+	case.path.write_text(with_lines(case.text(),
+		{"display.max_fps": "90", "display.hdr": "true", "display.hdr_output": "true"}))
+	before = case.text()
+	values, rows = shown(case, "Jupiter")
+	check((values["display.max_fps"], values["display.hdr_output"]) == ("60", "false"), f"steamdeck/lcd file: {values}")
+	check(rows["display.max_fps"][:2] == ("60", 3) and rows["display.hdr"][:2] == ("TONE MAPPED", 1),
+		f"steamdeck/lcd file rows: {rows}")
+	check(case.text() == before, "steamdeck/lcd file: config.toml written")
+	for board in ("Galileo", ""):
+		values, rows = shown(case, board)
+		check((values["display.max_fps"], values["display.hdr_output"]) == ("90", "true"),
+			f"steamdeck/{board or 'no deck'} file: {values}")
+		check(rows["display.max_fps"][:2] == ("90 (OLED)", 4) and rows["display.hdr"][:2] == ("HDR DISPLAY", 2),
+			f"steamdeck/{board or 'no deck'} file rows: {rows}")
+	# (a pick on the LCD Deck is written as on any other)
+	_, output = case.run("rows", "choose", "display.max_fps", "1", environment_extra={"HALO_STEAM_DECK_BOARD": "Jupiter"})
+	check(re.search(r"^max_fps = 40$", case.text(), re.M), f"steamdeck/lcd pick: {output}")
+
+
 def test_rows_frame_rate(program, directory, kind):
-	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
-	an older file's display.interpolation off while display.max_fps isn't
-	set; a pick writes display.max_fps alone, and smooth motion follows it.
-	Its DEFAULTS give DISPLAY, written where the older setting would show 30
-	without it. SMOOTH MOTION has no row."""
+	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED; Android's
+	with 40, 45 and 90 too, #4694) shows 30 for an older file's
+	display.interpolation off while display.max_fps isn't set; a pick writes
+	display.max_fps alone, and smooth motion follows it. Its DEFAULTS give
+	DISPLAY, written where the older setting would show 30 without it.
+	SMOOTH MOTION has no row."""
 	case = Case(program, directory / "rows_frame")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "display.max_fps", "display.interpolation")
@@ -3024,7 +3075,9 @@ def test_rows_frame_rate(program, directory, kind):
 	if kind == "console":
 		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
 		return
-	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
+	# (where DISPLAY is, of how many, and the one a step from 30 gives)
+	display, count, step = (7, 9, "40") if kind == "android" else (4, 6, "60")
+	check(rows["display.max_fps"] == ("DISPLAY", display, display, count), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
 	check(row_values(output)["display.max_fps"][:2] == ("30 (XBOX)", 0) and "\nmax_fps = 30" in case.text() and
@@ -3034,22 +3087,22 @@ def test_rows_frame_rate(program, directory, kind):
 	older = with_lines(text, {"display.interpolation": "false"})
 	case.path.write_text(older)
 	_, output = case.run("rows", "value", "display.max_fps")
-	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
+	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, display, count), f"rows/frame: older {output}")
 	_, output = case.run("rows", "change", "display.max_fps", "1")
-	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
+	check(row_values(output)["display.max_fps"][:2] == (step, 1) and f"\nmax_fps = {step}" in case.text() and
 		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
 		f"rows/frame: older step {output}")
 	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
 	# line commented out where it is)
 	for defaulted, accepted in (("1", "2"), ("0", "2")):
 		case.path.write_text(older)
-		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
-		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
+		_, output = case.run("rows", "page", f"display.max_fps:{display}:{defaulted}", "value", "display.max_fps")
+		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", display)
 			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
 			f"rows/frame: defaults {defaulted} {output}")
 	# (DEFAULTS over a new file's 30: reset, as other rows are)
 	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
-	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
+	_, output = case.run("rows", "page", f"display.max_fps:{display}:1", "value", "display.max_fps")
 	check("display.max_fps.accept=2" in output and not re.search(r"^max_fps = ", case.text(), re.M) and
 		interpolation_of(case) == 1, f"rows/frame: defaults {output}")
 	# (a number the row doesn't list, from an older version: shown as it is)
@@ -4130,11 +4183,11 @@ def main():
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
 				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
-				test_steamdeck_rows):
+				test_steamdeck_rows, test_steamdeck_lcd_rows):
 				# (the Steam Deck build: a desktop build's rows, but its own
 				# frame rates, which port_settings.py's lists don't have)
 				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
-						kind != "steamdeck" and test is test_steamdeck_rows):
+						kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)):
 					continue
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)

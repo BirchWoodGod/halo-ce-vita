@@ -757,7 +757,10 @@ enum
 	/* a shot fired while turned in mid-air goes where the player aims (the
 	180 glitch fixed: network.air_turn_aim). Without it the Xbox's shot */
 	DELTA_WIRE_HOST_AIR_TURN_AIM = 0x10,
-	DELTA_WIRE_HOST_KNOWN_FLAGS = 0x1F
+	/* the host takes Delta machines only (a dedicated server's delta_only):
+	a Legacy machine is told, then dropped */
+	DELTA_WIRE_HOST_DELTA_ONLY = 0x20,
+	DELTA_WIRE_HOST_KNOWN_FLAGS = 0x3F
 };
 
 /* TRAITS's game kinds: what the traits are for */
@@ -820,6 +823,11 @@ struct delta_wire_hello
 	build before it). A host waits for a late joiner's other players only
 	when it says it has some */
 	unsigned char local_players;
+	/* the second capability word (1 << _delta_capability_2_...: bits 32 to
+	63) and the title's own features (registry.md, Title features), after
+	the local players; 0 from a build before them */
+	delta_u32 capabilities_2;
+	delta_u32 title_features;
 };
 
 struct delta_wire_welcome
@@ -836,6 +844,13 @@ struct delta_wire_welcome
 	char build[DELTA_WIRE_BUILD_SIZE + 1];
 	/* the game modes the host plays, after the build text (as HELLO's) */
 	delta_u32 modes;
+	/* after the modes: the host's second capability word and the agreed
+	one, the host's title features and the agreed ones (0 from a build
+	before them) */
+	delta_u32 capabilities_2;
+	delta_u32 agreed_2;
+	delta_u32 title_features;
+	delta_u32 title_features_agreed;
 };
 
 /* the modes field's size, after the build text of a HELLO or WELCOME */
@@ -843,6 +858,12 @@ struct delta_wire_welcome
 /* HELLO's local players field, after its modes: the count (1) and 3
 reserved bytes */
 #define DELTA_WIRE_LOCAL_PLAYERS_SIZE 4
+/* HELLO's second capability word and title features, after its local
+players (4 each); WELCOME's, after its modes (the host's and the agreed,
+4 each); ROSTER's room second word, after its entries */
+#define DELTA_WIRE_HELLO_WORDS_SIZE 8
+#define DELTA_WIRE_WELCOME_WORDS_SIZE 16
+#define DELTA_WIRE_ROSTER_WORDS_SIZE 4
 
 enum
 {
@@ -947,6 +968,9 @@ struct delta_wire_roster
 	/* the most players the room's machines take (delta_peer_room_limit) */
 	unsigned char room_players;
 	unsigned char count;
+	/* the room's second capability word, after the entries when it fits
+	(0 from a build before it) */
+	delta_u32 room_capabilities_2;
 	struct delta_wire_roster_entry entries[DELTA_WIRE_MAXIMUM_ROSTER_ENTRIES];
 };
 

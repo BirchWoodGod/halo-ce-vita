@@ -4,7 +4,7 @@ H3_HOST_MIGRATION.C
 (Halo 3 mode) Host migration for a game a player hosts: when the host's
 machine leaves or is lost, one of the other machines becomes the host and
 the game goes on - the same map, players, scores, clock and objects.
-network.host_migration, off by default. A dedicated server's game is never
+network.host_migration, on by default. A dedicated server's game is never
 moved, nor a split screen game, nor a Halo 1 or Halo 2 game.
 
 The game is a star: each client talks to the host alone, and only the host
@@ -1021,6 +1021,25 @@ boolean h3_host_migration_host_lost(void)
 			display_error_when_main_menu_loaded(error);
 		return FALSE;
 	}
+	return TRUE;
+}
+
+/* (network_client_message_handler.c: the host said it is going down - it quit in the lobby or at the scores,
+its graceful exit) TRUE: the host's word is let go of and its game is kept, so that the connection's close,
+which follows at once, is taken as the host's loss and the game moves on as above; FALSE: the client shuts its
+game down, as it always did (the setting off, no roster yet, or a game nobody here can take over). In a game the
+host says nothing and only closes its connection */
+boolean h3_host_migration_host_leaving(void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+
+	if (!h3hm_on() || !client || global_network_game_server_get() || h3hm_phase() == H3HM_PHASE_NONE ||
+		h3hm.state != _h3hm_idle || !h3hm_roster_usable())
+	{
+		return FALSE;
+	}
+	platform_log("h3 host migration: tick %ld: the host is leaving; its game is kept for the next host",
+		(long)game_time_get());
 	return TRUE;
 }
 

@@ -179,7 +179,9 @@ int delta_platform_policy_coop(int platform)
 	then, from chupa-44b on, the game modes (4): a build before them reads
 	the fields it knows and sends none (read as 0)
 	then, from 0.9.3 on, the local players (1: 1 to 4) and 3 reserved
-	bytes: a build before them sends none (read as 0, not said) */
+	bytes: a build before them sends none (read as 0, not said)
+	then the second capability word (4) and the title features (4): a
+	build before them sends none (read as 0) */
 
 int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_wire_hello *hello)
 {
@@ -201,6 +203,15 @@ int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_w
 		hello->modes = content_u32le(payload + DELTA_WIRE_HELLO_SIZE + length);
 	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE)
 		hello->local_players = payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE];
+	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE +
+		DELTA_WIRE_HELLO_WORDS_SIZE)
+	{
+		const unsigned char *words = payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
+			DELTA_WIRE_LOCAL_PLAYERS_SIZE;
+
+		hello->capabilities_2 = content_u32le(words);
+		hello->title_features = content_u32le(words + 4);
+	}
 	return 1;
 }
 
@@ -221,10 +232,15 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 1] = 0;
 	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 2] = 0;
 	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 3] = 0;
+	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE,
+		hello->capabilities_2);
+	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE + 4,
+		hello->title_features);
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_hello,
-		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE, session);
+		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE +
+		DELTA_WIRE_HELLO_WORDS_SIZE, session);
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
-		DELTA_WIRE_LOCAL_PLAYERS_SIZE;
+		DELTA_WIRE_LOCAL_PLAYERS_SIZE + DELTA_WIRE_HELLO_WORDS_SIZE;
 }
 
 /* ---------- WELCOME
@@ -236,7 +252,10 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	12 legacy table serial (4)
 	16 platform key (8)
 	24 build
-	then, from chupa-44b on, the game modes (4), as HELLO's */
+	then, from chupa-44b on, the game modes (4), as HELLO's
+	then the host's second capability word (4), the agreed one (4), the
+	host's title features (4) and the agreed ones (4): a build before them
+	sends none (read as 0) */
 
 int delta_wire_read_welcome(const unsigned char *payload, int size, struct delta_wire_welcome *welcome)
 {
@@ -257,6 +276,15 @@ int delta_wire_read_welcome(const unsigned char *payload, int size, struct delta
 	read_text(payload + DELTA_WIRE_WELCOME_SIZE, length, welcome->build);
 	if (size >= DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE)
 		welcome->modes = content_u32le(payload + DELTA_WIRE_WELCOME_SIZE + length);
+	if (size >= DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_WELCOME_WORDS_SIZE)
+	{
+		const unsigned char *words = payload + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+
+		welcome->capabilities_2 = content_u32le(words);
+		welcome->agreed_2 = content_u32le(words + 4);
+		welcome->title_features = content_u32le(words + 8);
+		welcome->title_features_agreed = content_u32le(words + 12);
+	}
 	return 1;
 }
 
@@ -274,9 +302,18 @@ int delta_wire_write_welcome(unsigned char *data, delta_u32 session, const struc
 	delta_wire_write_key(payload + 16, &welcome->key);
 	write_text(payload + DELTA_WIRE_WELCOME_SIZE, welcome->build, length);
 	write_u32(payload + DELTA_WIRE_WELCOME_SIZE + length, welcome->modes);
+	{
+		unsigned char *words = payload + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+
+		write_u32(words, welcome->capabilities_2);
+		write_u32(words + 4, welcome->agreed_2);
+		write_u32(words + 8, welcome->title_features);
+		write_u32(words + 12, welcome->title_features_agreed);
+	}
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_welcome,
-		DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+		DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_WELCOME_WORDS_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE +
+		DELTA_WIRE_WELCOME_WORDS_SIZE;
 }
 
 /* ---------- ROSTER
@@ -294,7 +331,9 @@ int delta_wire_write_welcome(unsigned char *data, delta_u32 session, const struc
 	   16 profile revision (4)
 	   20 player ID (16)
 	An entry's size is fixed for this major: a later one appends fields
-	after the entries, not inside them. */
+	after the entries, not inside them.
+	then, when it fits in the datagram, the room's second capability word
+	(4): a build before it sends none (read as 0) */
 
 int delta_wire_read_roster(const unsigned char *payload, int size, struct delta_wire_roster *roster)
 {
@@ -327,6 +366,8 @@ int delta_wire_read_roster(const unsigned char *payload, int size, struct delta_
 		for (byte = 0; byte < DELTA_WIRE_PLAYER_ID_SIZE; byte++)
 			out->player_id[byte] = entry[20 + byte];
 	}
+	if (size >= DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE + DELTA_WIRE_ROSTER_WORDS_SIZE)
+		roster->room_capabilities_2 = content_u32le(payload + DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE);
 	return 1;
 }
 
@@ -335,6 +376,7 @@ int delta_wire_write_roster(unsigned char *data, delta_u32 session, const struct
 	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
 	int count = roster->count;
 	int index;
+	int size;
 
 	if (count > DELTA_WIRE_MAXIMUM_ROSTER_ENTRIES)
 		return 0;
@@ -356,9 +398,15 @@ int delta_wire_write_roster(unsigned char *data, delta_u32 session, const struct
 		for (byte = 0; byte < DELTA_WIRE_PLAYER_ID_SIZE; byte++)
 			entry[20 + byte] = in->player_id[byte];
 	}
-	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_roster,
-		DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE;
+	size = DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE;
+	/* (the room's second word, when it fits: a full roster has no room) */
+	if (size + DELTA_WIRE_ROSTER_WORDS_SIZE <= DELTA_WIRE_MAXIMUM_PAYLOAD)
+	{
+		write_u32(payload + size, roster->room_capabilities_2);
+		size += DELTA_WIRE_ROSTER_WORDS_SIZE;
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_roster, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
 }
 
 /* ---------- PROFILE

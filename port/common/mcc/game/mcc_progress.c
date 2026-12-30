@@ -81,7 +81,8 @@ static boolean mcc_progress_carry(char const *profile_file, char const *new_dire
  * Carry the MCC companion across that boundary, or leave the old profile intact.
  * The port's other files kept beside the profile go with it too: each game's
  * profile (titles.txt: Halo 2's name and look, Halo 3's look), Halo 3's
- * settings (halo3_profile.txt), Halo 2's campaign and saved game, the Delta
+ * settings (halo3_profile.txt), Halo 2's campaign, Halo 2's, Halo 3's and
+ * ODST's saved games (savegame_h2.bin, savegame_h3.bin, savegame_odst.bin), the Delta
  * account choice and the service record. Before, renaming a profile (Halo's
  * Settings, Halo 3's PROFILE) left them in the deleted directory: the profile
  * came back with the new name and every other game's choices gone. One that
@@ -91,7 +92,8 @@ boolean mcc_progress_copy(char const *profile_file, char const *new_directory)
 {
     static char const *const companions[] =
     {
-        "titles.txt", "halo3_profile.txt", "campaign_h2.txt", "savegame_h2.bin", "delta_account.txt", "service_record.txt",
+        "titles.txt", "halo3_profile.txt", "campaign_h2.txt", "savegame_h2.bin", "savegame_h3.bin", "savegame_odst.bin",
+        "delta_account.txt", "service_record.txt",
     };
     size_t k;
     if (!mcc_progress_carry(profile_file, new_directory, "mcc_completed.dat"))

@@ -1184,7 +1184,9 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
-	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	/* (justification is Halo 3's - 0 left, 1 centred, 2 right -; the engine's are 0 left, 1 right, 2 centred, so a
+	centred text was drawn against its right edge and a right-justified one centred) */
+	draw_string_set_draw_mode(font, NONE, (short)(justification == 1 ? 2 : justification == 2 ? 1 : 0), 0, &color);
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
 
@@ -1445,6 +1447,13 @@ static float panel_alpha(float alpha)
 }
 
 /* ---------- public code */
+
+/* (h3_warm.c, the loading screen still up) a game's score display and scoreboard read now, as their first draw reads them */
+void h3_hud_scoreboard_read(void)
+{
+	if (h3_hud_scoreboard_enabled() && game_engine && game_engine->get_player_score && game_engine_running())
+		h3sb_load();
+}
 
 int h3_hud_scoreboard_draw(long player_index, float alpha)
 {

@@ -9,7 +9,7 @@ The code started as BirchWoodGod's and is relicensed to this project's license
 
 ## The old test build
 
-Until 0.9.4 there was a second copy: the `--ark` test build of the 32-bit Linux
+Until 0.9.3a there was a second copy: the `--ark` test build of the 32-bit Linux
 game (`port/linux/game/ark`, `port/linux/game/ark_mode.c`,
 `port/linux/src/ark_files.c`). It came from a later snapshot of
 project-ark-dev than `halo2/` did. No release, CI job or console used it, and it
