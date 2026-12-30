@@ -4556,9 +4556,9 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	lower right, where the retail game shows its own) */
 	if (index == H2_MENU_SCREEN_START && h2_menu_xbox() && !h2_menu_motion_out)
 	{
-		const char *build_identity_version(void);
+		const char *build_identity_shown(void);
 
-		h2_menu_lobby_text(bars, h2_menu_font_named("conduit"), 2, -396, 200, -436, 560, 0.75f, 0.82f, 0.95f, build_identity_version());
+		h2_menu_lobby_text(bars, h2_menu_font_named("conduit"), 2, -396, 200, -436, 560, 0.75f, 0.82f, 0.95f, build_identity_shown());
 	}
 	if (index == H2_MENU_SCREEN_MAIN && h2_menu_motion_on && !h2_menu_motion_out)
 		h2_menu_game_files_note(bars, now);
