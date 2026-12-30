@@ -15,12 +15,23 @@ A %s or %d is filled by the screen; the comment says with what.
 
 /* ---------- where things are on the PC and in Warthog's menus */
 
-/* the desktop app, and the way to its Vita page */
+/* the desktop app, and the way to its Vita page: the release's own PC tool "Warthog Vita Setup", which opens on
+the page (build.py --vita-pc-tool setup: VITA_PC_TOOL_SETUP), or desktop Chupathingy's Maps, Set Up Your Vita */
+#if defined(VITA_PC_TOOL_SETUP) && VITA_PC_TOOL_SETUP
+#define WORDS_PC_APP "Warthog Vita Setup"
+#define WORDS_PC_STEP_1 "On your PC, open " WORDS_PC_APP "."
+#define WORDS_PC_STEP_2 "Pick your games and the levels you want."
+#define WORDS_PC_STEP_3 "Follow the steps on the PC's screen."
+#define WORDS_PC_SHORT "on your PC open " WORDS_PC_APP
+#define WORDS_PC_PAGE WORDS_PC_APP "."
+#else
 #define WORDS_PC_APP "Chupathingy"
 #define WORDS_PC_STEP_1 "On your PC, open " WORDS_PC_APP "."
 #define WORDS_PC_STEP_2 "Choose Maps, then Set Up Your Vita."
 #define WORDS_PC_STEP_3 "Follow the steps on the PC's screen."
 #define WORDS_PC_SHORT "on your PC open " WORDS_PC_APP ", then Maps, then Set Up Your Vita"
+#define WORDS_PC_PAGE WORDS_PC_APP ", Maps, Set Up Your Vita."
+#endif
 /* where these screens are later (tools/vita_menus.py's rows) */
 #define WORDS_SETTINGS_GAMES "Settings, Network Setup, Your Games"
 #define WORDS_SETTINGS_SAVES "Settings, Network Setup, Copy Old Saves"
@@ -95,12 +106,12 @@ the matter, then the one thing to do */
 
 /* a level in a game's own list, dimmed, and a campaign with no mission here */
 #define WORDS_LEVEL_WHY_SEND_AGAIN "This level was made for another version of Warthog. Send it again from your PC: " \
-	WORDS_PC_APP ", Maps, Set Up Your Vita."
+	WORDS_PC_PAGE
 #define WORDS_LEVEL_WHY_NO_MAP "This level's original map is not on this Vita. Send the level again from your PC and " \
 	"the map comes with it."
 #define WORDS_LEVEL_WHY_NOT_MADE "This level is not made for this Vita yet. Make and send it from your PC: " \
-	WORDS_PC_APP ", Maps, Set Up Your Vita."
-#define WORDS_CAMPAIGN_MISSING "Not on this Vita yet. Make and send it from your PC: " WORDS_PC_APP ", Maps, Set Up Your Vita."
+	WORDS_PC_PAGE
+#define WORDS_CAMPAIGN_MISSING "Not on this Vita yet. Make and send it from your PC: " WORDS_PC_PAGE
 /* a level this build keeps closed (setup_games_level_closed): a campaign's
 while the campaigns are off, and a Halo 3 map that does not fit yet */
 #define WORDS_CAMPAIGN_LATER "Campaign coming in a later update"

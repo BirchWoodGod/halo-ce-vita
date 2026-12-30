@@ -91,9 +91,10 @@ PREVIEW = {
     "vita_h3_label": "early-access",
     "vita_update_channel": "beta",
     "vita_pc_play": "later",
+    "vita_pc_tool": "setup",
 }
 PREVIEW_PLAIN = {"vita_campaign": "on", "vita_h3_hidden_maps": "", "vita_h3_bots": "0,4", "vita_h3_label": "none",
-                 "vita_update_channel": "stable", "vita_pc_play": "on"}
+                 "vita_update_channel": "stable", "vita_pc_play": "on", "vita_pc_tool": "chupathingy"}
 
 
 def preview_settings(args: Any) -> dict:
@@ -124,6 +125,8 @@ def preview_defines(args: Any, halo3_program: bool) -> List[str]:
         defines.append("-DHALO_CONSOLE_LEVELS_CLOSED")
     if chosen["vita_pc_play"] == "later":
         defines.append("'-DHALO_CONSOLE_STAMP_WORDS=\"Playing Halo 2 and Halo 3 with PCs comes in the next update.\"'")
+    if chosen["vita_pc_tool"] == "setup":
+        defines.append("-DVITA_PC_TOOL_SETUP=1")
     if chosen["vita_h3_label"] == "early-access":
         defines.append("-DVITA_H3_EARLY_ACCESS=1")
     if halo3_program:
@@ -687,6 +690,10 @@ def add_arguments(parser: Any) -> None:
                         help="later: a Halo 2 / Halo 3 game left because a PC's build differs says \"Playing Halo 2 "
                              "and Halo 3 with PCs comes in the next update.\" (HALO_CONSOLE_STAMP_WORDS; such games "
                              "are left either way, by the build stamp); on: the engine's own words (default on)")
+    parser.add_argument("--vita-pc-tool", choices=["setup", "chupathingy"],
+                        help="what the Vita's screens tell players to open on the PC: setup = the release's own "
+                             "\"Warthog Vita Setup\" tool (VITA_PC_TOOL_SETUP), chupathingy = desktop Chupathingy, Maps, "
+                             "Set Up Your Vita (default chupathingy)")
     parser.add_argument("--vita-version-suffix", metavar="TEXT", default="",
                         help="put after the game's version where the Vita shows it and in the update's list, "
                              "\"-beta.1\": 0.9.3-beta.1 (build N); the network's version is the game's own")
