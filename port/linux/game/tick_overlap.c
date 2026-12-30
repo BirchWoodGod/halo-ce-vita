@@ -1420,6 +1420,29 @@ int halo_tick_overlap_wanted(void)
 	if (forge_game_active() || forge_variant_playing())
 		return FALSE;
 #endif
+#ifdef HALO_HALO2
+	/* HALO_TICK_OVERLAP_HALO3=0 in the environment (or the build's
+	HALO_CONSOLE_TICK_OVERLAP_HALO3=0 as the default): a Halo 3 level keeps the
+	tick on the game's thread, the other games' levels as they are */
+	{
+		extern boolean halo3_mode_active(void);
+		static int halo3_overlap = -1;
+
+		if (halo3_overlap < 0)
+		{
+			const char *setting = getenv("HALO_TICK_OVERLAP_HALO3");
+
+#ifndef HALO_CONSOLE_TICK_OVERLAP_HALO3
+#define HALO_CONSOLE_TICK_OVERLAP_HALO3 1
+#endif
+			halo3_overlap = setting && *setting ? atoi(setting) != 0 : HALO_CONSOLE_TICK_OVERLAP_HALO3;
+			if (!halo3_overlap)
+				platform_log("tick overlap: off on Halo 3's levels");
+		}
+		if (!halo3_overlap && halo3_mode_active())
+			return FALSE;
+	}
+#endif
 	return TRUE;
 }
 
@@ -1438,6 +1461,14 @@ void halo_tick_overlap_start(float delta)
 	tick_overlap_publish_begin();
 	__atomic_store_n(&overlap.started, overlap.started + 1, __ATOMIC_RELEASE);
 	tick_overlap_publish_end(_waiter_tick);
+}
+
+static unsigned long render_races[NUMBER_OF_TICK_OVERLAP_RACES];
+
+void halo_tick_overlap_render_race(int which)
+{
+	if (which >= 0 && which < NUMBER_OF_TICK_OVERLAP_RACES)
+		render_races[which]++;
 }
 
 /* the epoch's end: on the game's thread at the join, with the tick done */
@@ -1510,6 +1541,13 @@ void halo_tick_overlap_join(void)
 #ifdef HALO_CONSOLE_RENDER_VIEW
 		render_view_report(overlap.frames);
 #endif
+		if (render_races[_tick_overlap_race_particle] || render_races[_tick_overlap_race_first_person])
+		{
+			platform_log("tick overlap: the render drew around the tick's changes: %lu particles from their copies, "
+				"%lu first-person passes skipped", render_races[_tick_overlap_race_particle],
+				render_races[_tick_overlap_race_first_person]);
+			render_races[_tick_overlap_race_particle] = render_races[_tick_overlap_race_first_person] = 0;
+		}
 		overlap.frames = 0;
 		overlap.wait_us = overlap.update_total_us = overlap.join_us = overlap.capture_total_us = 0;
 		overlap.syncs = overlap.tombstones = overlap.creations = overlap.graveyard_bytes = overlap.deferred_blocks = 0;

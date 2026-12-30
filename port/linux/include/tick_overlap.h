@@ -78,6 +78,17 @@ void halo_tick_overlap_join(void);
 /* the main thread, while an update runs: a call into the game state made at
 the join instead (0: none runs, call it now) */
 int halo_tick_overlap_defer(void (*call)(void));
+/* the render found what the tick changed under it, and drew around it
+(counted, and logged with the 300-frame line when any): a particle deleted
+or its slot given to a new one since the render's walk found it (drawn from
+its copy), a first-person weapon or unit not found (that pass skipped) */
+enum
+{
+	_tick_overlap_race_particle,
+	_tick_overlap_race_first_person,
+	NUMBER_OF_TICK_OVERLAP_RACES
+};
+void halo_tick_overlap_render_race(int which);
 /* the tick, before it changes what the render cannot have changed under it
 (a structure bsp switch): waits until the frame is presented */
 void halo_tick_overlap_wait_for_render(void);
