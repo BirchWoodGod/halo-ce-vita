@@ -429,6 +429,47 @@ void h3_gameplay_map_loaded(void)
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
 }
 
+#include "game/game.h"
+
+/* (network_distributed.c, the host taking a client's word for where its player's unit is on foot) how far from the
+host's copy it is taken, and how near it is blended rather than moved: Halo 3's simulation_evaluate_position_update
+(tu/networkinglibxbox/simulation_game_internal.cpp:541, Aaron Summers' Halo 3 decomp at f0728e3), in its client
+prediction context: a prediction further than position_update_distance_remote (2.5 wu, network_configuration.cpp:425-428)
+is not taken, 2.5 times that within a second of the unit being in a phantom (a man cannon or a lift); one further than
+0.2 wu is moved to (a warp), one nearer has its velocity adjusted - blended here, as before. Halo CE's (ACCEPT 3.5, BLEND
+0.25) on anything but a Halo 3 game. The client's own correction, 3.0 wu, is already retail's
+position_update_distance for a biped in the predicted context, so it stays */
+boolean halo3_mode_active(void);
+boolean h2_phantoms_riding(long object_index);
+
+real h3_gameplay_position_accept(short player_index, long unit_index, real accept)
+{
+	/* (each player's last tick in a phantom, plus one: 0 never) */
+	static long phantom_tick[64];
+	long now = game_time_get();
+
+	if (!halo3_mode_active())
+		return accept;
+	accept = 2.5f;
+	if (player_index >= 0 && player_index < (short)NUMBEROF(phantom_tick))
+	{
+		long *last = &phantom_tick[player_index];
+
+		if (h2_phantoms_riding(unit_index))
+			*last = now + 1;
+		else if (*last > now + 1)
+			*last = 0;
+		if (*last > 0 && now - (*last - 1) < TICKS_PER_SECOND)
+			accept *= 2.5f;
+	}
+	return accept;
+}
+
+real h3_gameplay_position_blend(real blend)
+{
+	return halo3_mode_active() ? 0.2f : blend;
+}
+
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
 #include "cache/cache_files.h"

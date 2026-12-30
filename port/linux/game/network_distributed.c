@@ -2977,7 +2977,7 @@ static void distributed_take_prediction(
 	dy = position.y - object->object.position.y;
 	dz = position.z - object->object.position.z;
 	/* (each refusal counted for the server's moderators: host_evidence.h) */
-	if (!(dx * dx + dy * dy + dz * dz <= HOST_ACCEPT_TOLERANCE * HOST_ACCEPT_TOLERANCE))
+	if (!(dx * dx + dy * dy + dz * dz <= HALO2_ELSE(__extension__ ({ real h3_gameplay_position_accept(short player_index, long unit_index, real accept); real accept = h3_gameplay_position_accept(player_index, unit_index, HOST_ACCEPT_TOLERANCE); /* port: a Halo 3 game's own distance (halo2/h3_gameplay.c) */ accept * accept; }), HOST_ACCEPT_TOLERANCE * HOST_ACCEPT_TOLERANCE)))
 	{
 		host_evidence_note(distributed_player_machine(player_index), _host_evidence_movement);
 		return;
@@ -3015,7 +3015,7 @@ static void distributed_take_prediction(
 		return;
 	}
 	/* (the client told which of its ticks the host has it at) */
-	if (distributed_apply_state(_net_monitor_host, unit_index, state, &position, 0.0f, HOST_BLEND_DISTANCE,
+	if (distributed_apply_state(_net_monitor_host, unit_index, state, &position, 0.0f, HALO2_ELSE(__extension__ ({ real h3_gameplay_position_blend(real blend); h3_gameplay_position_blend(HOST_BLEND_DISTANCE); }), HOST_BLEND_DISTANCE),
 		bound->speed,
 		distributed_on_foot_fall_speed(bound, position.z)))
 	{
