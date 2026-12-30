@@ -209,7 +209,7 @@ static void say(
 		(void)chat_server_say(text);
 }
 
-static void tell(
+static void vote_tell(
 	long machine_index,
 	char const *text)
 {
@@ -384,24 +384,24 @@ static boolean vote_start(
 
 	if (!(server_votes.kinds & kind_bits[kind]))
 	{
-		tell(machine_index, kind == _vote_kick ? "Vote kicks are off on this server" :
+		vote_tell(machine_index, kind == _vote_kick ? "Vote kicks are off on this server" :
 			kind == _vote_shuffle ? "Shuffle votes are off on this server" : "End game votes are off on this server");
 		return TRUE;
 	}
 	if (server_votes.vote.state == _vote_rules_voting)
 	{
-		tell(machine_index, "A vote is running: say !yes or !no");
+		vote_tell(machine_index, "A vote is running: say !yes or !no");
 		return TRUE;
 	}
 	if (VALID_INDEX(machine_index, HALO_PORT_MAXIMUM_NETWORK_MACHINES) && server_votes.started[machine_index] &&
 		now - server_votes.started[machine_index] < (unsigned long)server_votes.cooldown * 1000UL)
 	{
-		tell(machine_index, "Wait a bit before starting another vote");
+		vote_tell(machine_index, "Wait a bit before starting another vote");
 		return TRUE;
 	}
 	if (kind == _vote_shuffle && !game->variant.universal_variant.teams)
 	{
-		tell(machine_index, "This game has no teams");
+		vote_tell(machine_index, "This game has no teams");
 		return TRUE;
 	}
 	if (kind == _vote_kick)
@@ -409,12 +409,12 @@ static boolean vote_start(
 		about = find_slot(game, rest);
 		if (about == NONE)
 		{
-			tell(machine_index, rest[0] ? "No one by that name, or more than one" : "Say who: !kick <name>");
+			vote_tell(machine_index, rest[0] ? "No one by that name, or more than one" : "Say who: !kick <name>");
 			return TRUE;
 		}
 		if (game->players[about].machine_index == machine_index)
 		{
-			tell(machine_index, "You can't vote yourself out");
+			vote_tell(machine_index, "You can't vote yourself out");
 			return TRUE;
 		}
 	}
@@ -433,7 +433,7 @@ static boolean vote_start(
 	if (!vote_rules_start(&server_votes.vote, &settings, may_vote, (int)about, seed, now))
 	{
 		snprintf(text, sizeof(text), "A vote needs %d Chupathingy players", server_votes.minimum_players);
-		tell(machine_index, text);
+		vote_tell(machine_index, text);
 		return TRUE;
 	}
 	server_votes.kind = kind;
@@ -610,7 +610,7 @@ static boolean ballot_chat_line(
 		return FALSE;
 	if (!slot_may_vote(game, slot))
 	{
-		tell(machine_index, "Votes are for Chupathingy players");
+		vote_tell(machine_index, "Votes are for Chupathingy players");
 		return TRUE;
 	}
 	/* (a player who came in during the report votes too) */
@@ -618,12 +618,12 @@ static boolean ballot_chat_line(
 		server_votes.ballot.machines[slot] = machine_index;
 	if (choice != VOTE_RULES_REVOTE && choice >= server_votes.ballot.dealt_count)
 	{
-		tell(machine_index, "That's not one of the choices");
+		vote_tell(machine_index, "That's not one of the choices");
 		return TRUE;
 	}
 	if (!vote_rules_cast(&server_votes.ballot.vote, (int)slot, choice))
 	{
-		tell(machine_index, choice == VOTE_RULES_REVOTE ? "No revotes left" : "That's not one of the choices");
+		vote_tell(machine_index, choice == VOTE_RULES_REVOTE ? "No revotes left" : "That's not one of the choices");
 		return TRUE;
 	}
 	if (choice == VOTE_RULES_REVOTE)
@@ -637,7 +637,7 @@ static boolean ballot_chat_line(
 			sizeof(variant));
 		snprintf(said, sizeof(said), "Voted for %s, %s", map, variant);
 	}
-	tell(machine_index, said);
+	vote_tell(machine_index, said);
 	return TRUE;
 }
 
@@ -872,19 +872,19 @@ static boolean veto_chat_line(
 		return FALSE;
 	if (!slot_may_vote(game, slot))
 	{
-		tell(machine_index, "Votes are for Chupathingy players");
+		vote_tell(machine_index, "Votes are for Chupathingy players");
 		return TRUE;
 	}
 	if (!server_votes.veto.vote.may_vote[slot] && vote_rules_join(&server_votes.veto.vote, (int)slot))
 		server_votes.veto.machines[slot] = machine_index;
 	if (!vote_rules_cast(&server_votes.veto.vote, (int)slot, VOTE_RULES_VETO))
 	{
-		tell(machine_index, "No vetoes left");
+		vote_tell(machine_index, "No vetoes left");
 		return TRUE;
 	}
 	snprintf(said, sizeof(said), "Voted to veto (%d of %d needed)", vote_rules_count(&server_votes.veto.vote,
 		VOTE_RULES_VETO), vote_rules_needed(&server_votes.veto.vote));
-	tell(machine_index, said);
+	vote_tell(machine_index, said);
 	return TRUE;
 }
 
@@ -929,19 +929,19 @@ boolean server_votes_chat_line(
 		return FALSE;
 	if (!slot_may_vote(game, slot))
 	{
-		tell(machine_index, "Votes are for Chupathingy players");
+		vote_tell(machine_index, "Votes are for Chupathingy players");
 		return TRUE;
 	}
 	if (kind < VOTE_KINDS)
 		return vote_start(game, machine_index, slot, name, (enum vote_kind)kind, rest);
 	if (server_votes.vote.state != _vote_rules_voting)
 	{
-		tell(machine_index, "No vote is running");
+		vote_tell(machine_index, "No vote is running");
 		return TRUE;
 	}
 	if (!vote_rules_cast(&server_votes.vote, (int)slot, choice))
 	{
-		tell(machine_index, slot == server_votes.vote.about ? "This vote is about you" :
+		vote_tell(machine_index, slot == server_votes.vote.about ? "This vote is about you" :
 			"You joined after this vote started");
 		return TRUE;
 	}
@@ -951,7 +951,7 @@ boolean server_votes_chat_line(
 
 		tally_text(tally, sizeof(tally));
 		snprintf(said, sizeof(said), "Voted %s: %s", choice == VOTE_RULES_YES ? "yes" : "no", tally);
-		tell(machine_index, said);
+		vote_tell(machine_index, said);
 	}
 	return TRUE;
 }
