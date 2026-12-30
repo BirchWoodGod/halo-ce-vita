@@ -2588,6 +2588,7 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 #ifdef HALO_HALO2
 	boolean h2_rules_level(void);
 	boolean h2_rules_vehicle_placement_allowed(void const *placement);
+	boolean h3_placement_rules_vehicle_withheld(void const *placement);
 
 	/* (a Halo 3 level: its map's own vehicles, every one, whatever the
 	variant's vehicle set - as Halo 3's game types place a map's vehicles;
@@ -2598,6 +2599,12 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 
 		if (setting && atoi(setting))
 			return 0;
+		/* (but one placed for games of the other symmetry: h3_placement_rules.c) */
+		if (h3_placement_rules_vehicle_withheld(placement))
+		{
+			*allowed = 0;
+			return 1;
+		}
 		if (getenv("HALO_H3_VEHICLE_LOG"))
 			platform_log("halo3: vehicle placement %p allowed", placement);
 		*allowed = 1;
@@ -3348,6 +3355,12 @@ void halo2_mode_menu_update(void)
 		/* (network.host_migration: the lobby's roster, a lobby taken over) */
 		if (halo2_mode_game() == 3)
 			h3_host_migration_lobby_tick();
+		/* (the host's map variant told to the machines that join, before they load: halo2/h3_map_variant_net.c) */
+		{
+			void h3_map_variant_net_tick(void);
+
+			h3_map_variant_net_tick();
+		}
 	}
 	/* (the lobby's nameplates, granted on Delta: h2_nameplate.c) */
 	{

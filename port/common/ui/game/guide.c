@@ -3806,6 +3806,19 @@ boolean guide_match_elsewhere(void)
 	return guide.match_known && guide.match.seat == SOCIAL_SEAT_ELSEWHERE && guide.match.seat_busy;
 }
 
+boolean guide_match_playlist_levels(short index, int *level, int *required_level, boolean *always_listed)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide_match_playlist_count())
+		return FALSE;
+	playlist = &guide.match.playlists[index];
+	*level = playlist->level;
+	*required_level = playlist->required_level;
+	*always_listed = playlist->always_listed != 0;
+	return TRUE;
+}
+
 boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
 {
 	boolean on = match_state() == SOCIAL_MATCH_SEARCHING;

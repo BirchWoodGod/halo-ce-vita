@@ -70,6 +70,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_level.h"
 #include "h3_sandbox.h"
 #include "h3_forge.h"
+#include "h3_map_variant.h"
 #include "h3_frame.h"
 #include "../halo3/h3_sky_cards.h"
 #include "h3_object_light.h"
@@ -28416,6 +28417,8 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
 	/* (... and the object name its placement names as its parent, NONE: none) */
 	short flag_parent[NETGAME_MAXIMUM_STARTS];
+	/* (each hill's spawn order, its multiplayer properties' at 8) */
+	signed char hill_order[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
 	memset(flag_spare, 0, sizeof(flag_spare));
@@ -28610,8 +28613,10 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						f->type = 8;
 						f->team = ng->hill_count;
 					}
-					platform_log("h3 level: netgame: hill %d at %.1f %.1f %.1f: shape %d, %.1f x %.1f, %.1f up, %.1f down",
-						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below);
+					hill_order[ng->hill_count] = (signed char)mp[4];
+					platform_log("h3 level: netgame: hill %d at %.1f %.1f %.1f: shape %d, %.1f x %.1f, %.1f up, %.1f down, order %d",
+						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below,
+						(int)hill_order[ng->hill_count]);
 					ng->hill_count++;
 					continue;
 				}
@@ -28765,6 +28770,28 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			else if (ng->item_count < NETGAME_MAXIMUM_ITEMS)
 				ng->items[ng->item_count++] = p;
 		}
+	}
+	/* King's hills in their spawn order (a map variant's Spawn Order), those of one order in the map's: Halo 3 moves
+	through its hills sorted so (summers-aaron/halo-3 fd0106503 game/game_engine_area_set.cpp,
+	c_area_set_compare_by_order_index). HALO_H3_HILL_ORDER=0: the map's order alone, as before */
+	if (ng->hill_count > 1 && !(getenv("HALO_H3_HILL_ORDER") && !atoi(getenv("HALO_H3_HILL_ORDER"))))
+	{
+		short rank[NETGAME_MAXIMUM_STARTS], h, other;
+		boolean moved = FALSE;
+
+		for (h = 0; h < ng->hill_count; h++)
+		{
+			rank[h] = 0;
+			for (other = 0; other < ng->hill_count; other++)
+				if (hill_order[other] < hill_order[h] || (hill_order[other] == hill_order[h] && other < h))
+					rank[h]++;
+			moved = moved || rank[h] != h;
+		}
+		for (i = 0; moved && i < ng->flag_count; i++)
+			if (ng->flags[i].type == 8 && ng->flags[i].team >= 0 && ng->flags[i].team < ng->hill_count)
+				ng->flags[i].team = rank[ng->flags[i].team];
+		if (moved)
+			platform_log("h3 level: netgame: %d hills in their spawn order", (int)ng->hill_count);
 	}
 	/* the two-way teleporters (their flags' team -1 - channel), each channel's in a ring: each one's sender leads to
 	the next one's receiver (two of a channel: each to the other), by a number of their own past the one-way
@@ -30356,7 +30383,17 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 		h3_forge_clear();
 		return;
 	}
-	h3_forge_begin(h3_cache_name(cache), h3_cache_readf(cache, build->scenario + H3_SCNR(0x14)));
+	/* (a map variant laid over the map: its own budget - Foundry's 3000, its Onslaught variant's 700 -, the
+	map's Sandbox Budget otherwise) */
+	{
+		struct h3_map_variant_applied *applied = malloc(sizeof(*applied));
+		float budget = h3_cache_readf(cache, build->scenario + H3_SCNR(0x14));
+
+		if (applied && h3_map_variant_applied_get(h3_cache_name(cache), applied) && applied->budget > 0.0f)
+			budget = applied->budget;
+		free(applied);
+		h3_forge_begin(h3_cache_name(cache), budget);
+	}
 	for (f = 0; f < NUMBER_OF_H3_FORGE_PALETTES; f++)
 	{
 		long count, i;

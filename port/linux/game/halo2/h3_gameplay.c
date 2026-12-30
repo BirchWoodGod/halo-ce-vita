@@ -422,8 +422,11 @@ void h3_gameplay_map_loaded(void)
 	/* (the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c) */
 	void h3_weapons_grenade_damage_apply(void);
+	void h3_placement_rules_map_loaded(void);
 
 	h3_weapons_grenade_damage_apply();
+	/* (the map's scenery and crates placed for the other kind of game: h3_placement_rules.c) */
+	h3_placement_rules_map_loaded();
 	if (getenv("HALO_H3_GRAVITY") && !atoi(getenv("HALO_H3_GRAVITY")))
 		return;
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
@@ -456,6 +459,7 @@ void h3_gameplay_map_loaded(void)
 #include "physics/collisions.h"
 #include "physics/bsp3d.h"
 #include "h3_level.h"
+#include "../halo3/h3_placement_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -4435,6 +4439,13 @@ int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, l
 	extern unsigned long halo_map_generation;
 	long now = (long)game_time_get();
 
+	/* (a placement for games of the other symmetry makes nothing in this one: h3_placement_rules.c) */
+	if (h3_level_direct_loaded() && equipment_index >= 0 && equipment_index < global_scenario_get()->netgame_equipment.count &&
+		h3_placement_rules_withheld(&TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_equipment, equipment_index,
+			struct scenario_netgame_equipment)->position.x))
+	{
+		return 0;
+	}
 	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
 		!powerup_collection(collection_index))
 	{
@@ -4476,6 +4487,12 @@ int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, l
 
 void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
 {
+	/* (a map variant's weapon: its rounds as its spare clips say, h3_placement_rules.c) */
+	if (h3_level_direct_loaded() && equipment_index >= 0 && equipment_index < global_scenario_get()->netgame_equipment.count)
+	{
+		h3_placement_rules_item_made(&TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_equipment, equipment_index,
+			struct scenario_netgame_equipment)->position.x, item_index);
+	}
 	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
 		powerup_spawns[equipment_index].item_index != NONE || powerup_spawns_tick != (long)game_time_get())
 	{
@@ -4643,6 +4660,7 @@ long h3_gameplay_powerup_in_reach(long unit_index, short n)
 
 void h3_gameplay_update(void)
 {
+	h3_placement_rules_update();
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
 	Guardian's player spawning with no weapon) */
 	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
