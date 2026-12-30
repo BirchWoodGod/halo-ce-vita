@@ -447,6 +447,25 @@
       ]
     },
     {
+      "name": "Xenia (the Xbox 360's texture layout)",
+      "use": "Reading Xbox 360 textures in Halo 3 mode: the tiled layout's block offsets (port/linux/game/halo2/h3_x360.c, tiled_offset, after Xenia's GetTiledOffset2D) and the CTX1 normal maps' layout (port/linux/game/halo2/h3_level.c).",
+      "source": "https://github.com/xenia-project/xenia",
+      "copyright": [
+        "Copyright (c) 2015, Ben Vanik."
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/notices/xenia-LICENSE.txt"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/linux/game/halo2/h3_x360.c"
+      ]
+    },
+    {
       "name": "Chupathingy's Steam link code",
       "use": "The Steam content client and the Steam bridge, which Chupathingy offers under MIT so other projects can reuse them.",
       "source": "https://github.com/ChupathingyCE/chupathingyce (port/linux/src/steam_content and the Steam bridge)",
@@ -667,17 +686,17 @@
       ]
     },
     {
-      "name": "Chupathingy Titles and Newtown",
-      "use": "The menus' titles: Newtown by Roger White (public domain), respaced as Chupathingy Titles.",
+      "name": "Chupathingy Titles and Halo Classic Title",
+      "use": "The menus' titles: Halo Classic Title by Aaron Summers (public domain, CC0 1.0), prepared for the menus as Chupathingy Titles.",
       "source": "port/assets/fonts",
       "copyright": [
-        "Copyright 2026 The OpenCE Project Authors, for its changes to Newtown's spacing",
-        "Newtown: copyright (c) Roger White, 1994, released by its author into the public domain"
+        "Copyright 2026 OpenRift and The Chupathingy Project Authors, for Chupathingy Titles' changes to Halo Classic Title",
+        "Halo Classic Title: by Aaron Summers, 2026, dedicated by its author to the public domain (CC0 1.0)"
       ],
-      "license": "SIL Open Font License 1.1 (Chupathingy Titles); public domain (Newtown)",
+      "license": "SIL Open Font License 1.1 (Chupathingy Titles); CC0 1.0 (Halo Classic Title)",
       "files": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
-        "port/assets/fonts/Newtown-LICENSE.txt"
+        "port/assets/fonts/Classic-Title-LICENSE.txt"
       ],
       "packages": [
         "game",
@@ -686,8 +705,8 @@
       "covers": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
         "port/assets/fonts/ChupathingyTitles-Regular.ttf",
-        "port/assets/fonts/Newtown-LICENSE.txt",
-        "port/assets/fonts/Newtown-Regular.ttf"
+        "port/assets/fonts/Classic-Title-LICENSE.txt",
+        "port/assets/fonts/classic_title.ttf"
       ]
     },
     {

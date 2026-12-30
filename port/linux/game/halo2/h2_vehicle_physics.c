@@ -115,6 +115,11 @@ HALO_H2_VEHICLE_LOG: each driven vehicle's state every 5 ticks.
 #include "units/vehicle_datum.h"
 #include "models/model_animation_definitions.h"
 #include "h2_vehicle_physics.h"
+
+/* (h3_sound1.c: a Halo 3 vehicle's points touching - its rolling and grinding sounds) */
+boolean h3_level_direct_loaded(void);
+void h3_sound1_vehicle_contact(long vehicle_index, real_point3d const *point, long object_index, short material_index, short material_type,
+	real speed, real slip, boolean wheel);
 #include "h2_collision_damage.h"
 #include "h2_jolt_hull.h"
 
@@ -1119,6 +1124,17 @@ static boolean h2vp_friction(struct h2vp_vehicle *s, struct vehicle_datum const 
 						sliding ? "S" : "g", n->i, n->j, n->k, (unsigned long)contact.object_index);
 				}
 			}
+		}
+		/* (a touching wheel's rolling or grinding sound: its speed over the ground, its slip past its threshold) */
+		if (touching && h3_level_direct_loaded())
+		{
+			real_vector3d planar = velocity;
+			real slip = 0.0f;
+
+			h2vp_add_scaled(&planar, &contact.plane.n, -h2vp_dot(&velocity, &contact.plane.n));
+			slip = (real)sqrt(MAX(h2vp_dot(&planar, &planar) - h2vp_dot(&planar, &roll) * h2vp_dot(&planar, &roll), 0.0f));
+			h3_sound1_vehicle_contact(vehicle_index, &contact.point, contact.object_index, contact.material_index,
+				NONE, h2vp_length(&planar), MAX(slip - f->moving_velocity_difference, 0.0f), TRUE);
 		}
 		h2vp_apply(step, &radius, &force);
 		if (!touching || sliding)
@@ -2905,6 +2921,20 @@ boolean h2_vehicle_physics_update(
 				hull = TRUE;
 				s->hull_points++;
 				s->hull_mask |= 1UL << i;
+				/* (the hull touching: its rolling or grinding sound by the body's speed and
+				the point's own speed along the surface, as Halo 3's contacts tell them) */
+				if (h3_level_direct_loaded())
+				{
+					real_vector3d radius, sliding;
+
+					radius.i = mass_points[i].position.x - step.center.x;
+					radius.j = mass_points[i].position.y - step.center.y;
+					radius.k = mass_points[i].position.z - step.center.z;
+					h2vp_point_velocity(&step, &radius, &sliding);
+					h2vp_add_scaled(&sliding, &mass_points[i].ground_plane.n, -h2vp_dot(&sliding, &mass_points[i].ground_plane.n));
+					h3_sound1_vehicle_contact(vehicle_index, &mass_points[i].position, NONE, NONE, mass_points[i].ground_material_type,
+						h2vp_length(&step.velocity), h2vp_length(&sliding), FALSE);
+				}
 			}
 		}
 		if (rigid_hull)

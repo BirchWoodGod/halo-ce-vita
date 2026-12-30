@@ -1432,7 +1432,7 @@ static void h3_phantoms_map_loaded(char const *map_name)
 	static struct { unsigned long placements, palette, size; } const blocks[] = {
 		{ 0xB4, 0xC0, 0xB4 }, { 0x5BC, 0x5C8, 0xB0 }, { 0x138, 0x144, 0x88 } };
 	char why[160];
-	struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+	struct h3_cache *cache = h3_level_map_open(map_name, why, sizeof(why));
 	struct h3_cache_tag scenario;
 	unsigned b;
 

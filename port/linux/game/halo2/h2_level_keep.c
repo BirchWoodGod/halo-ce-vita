@@ -32,6 +32,12 @@ first.
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifdef __linux__
+#include <sys/types.h>
+#include <unistd.h>
+/* (unistd.h's, which strict C hides when the port's prefix headers came first) */
+ssize_t readlink(char const *path, char *buffer, size_t size);
+#endif
 
 /* (the C library's own heap and files: a kept level is the size of a
 level's tags, and its files are the server's own, never the mode's

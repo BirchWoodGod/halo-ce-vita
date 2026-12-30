@@ -4039,6 +4039,45 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 		return FALSE;
 	}
 	h2_hud_prompt_player = local_player_index;
+	/* (a Halo 3 level: the switch the player stands at, with nothing else to take - its control's own words, its button
+	token, U+E445, the action button's key) */
+	if (player->action_object_index == NONE)
+	{
+		boolean h3_level_direct_loaded(void);
+		boolean h3_campaign_control_prompt(long unit_index, char *out, long size);
+		char words[96];
+
+		if (h3_level_direct_loaded() && h3_campaign_control_prompt(player->unit_index, words, sizeof(words)))
+		{
+			unsigned char const *p = (unsigned char const *)words;
+			long n = 0;
+
+			out = tails[local_player_index];
+			while (*p && n < 240)
+			{
+				unsigned long c = *p++;
+
+				if (c >= 0xE0 && p[0] && p[1])
+					c = ((c & 0x0F) << 12) | ((unsigned long)(p[0] & 0x3F) << 6) | (p[1] & 0x3F), p += 2;
+				else if (c >= 0xC0 && p[0])
+					c = ((c & 0x1F) << 6) | (p[0] & 0x3F), p += 1;
+				if (c == 0xE445)
+				{
+					out[n] = 0;
+					h2_hud_ascii_append(out, 256, "%action");
+					while (out[n])
+						n++;
+				}
+				else
+					out[n++] = (wchar_t)c;
+			}
+			out[n] = 0;
+			h2_hud_prompt_keys(local_player_index, out, 256);
+			hud_enable_custom_state_message(local_player_index, TRUE);
+			hud_set_state_text(local_player_index, out);
+			return TRUE;
+		}
+	}
 	object_index = player->action_object_index;
 	switch (player->action_result)
 	{

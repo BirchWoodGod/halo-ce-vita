@@ -1120,6 +1120,30 @@ const char *halo2_files_row_pick(int game)
 	return set ? halo2_files_pick_id(game, set) : NULL;
 }
 
+/* the Xbox's Halo 2 map packs' maps (MCC has them too): Containment and
+Warlock, Sanctuary and Turf, Backwash, Elongation, Gemini, Relic and
+Terminal, Desolation and Tombstone, by their files' names */
+static const char *const halo2_map_pack_maps[] =
+{
+	"containment.map", "warlock.map", "deltatap.map", "turf.map", "backwash.map", "elongation.map", "gemini.map",
+	"dune.map", "triplicate.map", "derelict.map", "highplains.map",
+};
+
+int halo2_files_map_packs(void)
+{
+	char folder[STEAM_WORKSHOP_PATH_SIZE];
+	size_t index;
+
+	if (!halo2_files_folder(folder, sizeof(folder)))
+		return 0;
+	for (index = 0; index < sizeof(halo2_map_pack_maps) / sizeof(*halo2_map_pack_maps); index++)
+	{
+		if (!has_file(folder, halo2_map_pack_maps[index]))
+			return 0;
+	}
+	return 1;
+}
+
 int halo2_files_row_choices(int game)
 {
 	if (game != 2 && game != 3)
@@ -1172,6 +1196,11 @@ const char *halo2_files_none_why(int game, const char *set)
 	(void)game;
 	(void)set;
 	return "";
+}
+
+int halo2_files_map_packs(void)
+{
+	return 0;
 }
 
 void halo2_files_forget(void)
