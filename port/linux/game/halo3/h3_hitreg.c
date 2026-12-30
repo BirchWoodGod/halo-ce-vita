@@ -28,7 +28,8 @@ Here:
   projectiles.c asks for every impact's scale).
 - h3_hitreg_instant_reach: how far a projectile that travels
   instantaneously, whose impact damage that is, goes in its first update
-  (its initial speed: a tick's way); -1 for none.
+  (its initial speed: a tick's way); -1 for none. Found once a game for
+  each damage (h3_hitreg_forget empties the table at a new game).
 - h3_hitreg_test_update: the duel test aid (below).
 
 The duel (HALO_NETWORK_TEST_DUEL=<distance in world units>, every machine
@@ -86,19 +87,30 @@ static struct
 	real flown;
 } h3_hitreg_impact = { NONE, NONE };
 
+/* (HALO_H3_HITREG_DEBUG, read once) */
+static int h3_hitreg_debug = -1;
+
+boolean halo3_mode_active(void);
+
 void h3_hitreg_note_impact(
 	long projectile_index,
 	real_point3d const *point)
 {
-	struct projectile_datum *projectile = (struct projectile_datum *)object_try_and_get(projectile_index);
+	struct projectile_datum *projectile;
 
+	/* (a Halo 3 game's only) */
+	if (!halo3_mode_active())
+		return;
+	projectile = (struct projectile_datum *)object_try_and_get(projectile_index);
 	if (!projectile || !point)
 		return;
 	h3_hitreg_impact.time = game_time_get();
 	h3_hitreg_impact.projectile_index = projectile_index;
 	h3_hitreg_impact.point = *point;
 	h3_hitreg_impact.flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
-	if (getenv("HALO_H3_HITREG_DEBUG"))
+	if (h3_hitreg_debug < 0)
+		h3_hitreg_debug = getenv("HALO_H3_HITREG_DEBUG") != NULL;
+	if (h3_hitreg_debug)
 		platform_log("h3 hitreg: impact of %s (owner player %lx) at %.2f flown (tick %ld)", tag_get_name(projectile->definition_index),
 			(unsigned long)projectile->object.owner_player_index, (double)h3_hitreg_impact.flown, (long)h3_hitreg_impact.time);
 }
@@ -121,14 +133,12 @@ boolean h3_hitreg_noted_impact(
 
 /* ---------- a shot that travels instantaneously */
 
-real h3_hitreg_instant_reach(
+static real h3_hitreg_instant_reach_uncached(
 	long damage_definition_index)
 {
 	struct tag_iterator iterator;
 	long tag_index;
 
-	if (damage_definition_index == NONE)
-		return -1.0f;
 	tag_iterator_new(&iterator, PROJECTILE_DEFINITION_TAG);
 	while ((tag_index = tag_iterator_next(&iterator)) != NONE)
 	{
@@ -143,6 +153,48 @@ real h3_hitreg_instant_reach(
 		}
 	}
 	return -1.0f;
+}
+
+/* (each damage's reach, found once a game: h3_hitreg_forget empties it) */
+#define H3_HITREG_REACH_CACHE_SIZE 64
+static struct
+{
+	long damage_definition_index;
+	real reach;
+} h3_hitreg_reaches[H3_HITREG_REACH_CACHE_SIZE];
+static short h3_hitreg_reach_count;
+
+real h3_hitreg_instant_reach(
+	long damage_definition_index)
+{
+	short index;
+	real reach;
+
+	if (damage_definition_index == NONE)
+		return -1.0f;
+	for (index = 0; index < h3_hitreg_reach_count; index++)
+	{
+		if (h3_hitreg_reaches[index].damage_definition_index == damage_definition_index)
+			return h3_hitreg_reaches[index].reach;
+	}
+	reach = h3_hitreg_instant_reach_uncached(damage_definition_index);
+	if (h3_hitreg_reach_count < H3_HITREG_REACH_CACHE_SIZE)
+	{
+		h3_hitreg_reaches[h3_hitreg_reach_count].damage_definition_index = damage_definition_index;
+		h3_hitreg_reaches[h3_hitreg_reach_count].reach = reach;
+		h3_hitreg_reach_count++;
+	}
+	return reach;
+}
+
+/* (a new game, network_damage_new_game) the reaches and the impact noted,
+forgotten: the next map's tags are not this one's */
+void h3_hitreg_forget(
+	void)
+{
+	h3_hitreg_reach_count = 0;
+	h3_hitreg_impact.time = NONE;
+	h3_hitreg_impact.projectile_index = NONE;
 }
 
 /* ---------- the duel test aid */

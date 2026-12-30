@@ -507,7 +507,7 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "hit_report_burst_ms", SERVER_FIELD_INTEGER, 250, 3000, "HALO_DEDICATED_HIT_REPORT_BURST_MS",
 		"Milliseconds of fire a player's reported hits may come in one burst (3000: Halo's own)" },
 	{ "hit_aim_cone", SERVER_FIELD_INTEGER, 0, 90, "HALO_DEDICATED_HIT_AIM_CONE",
-		"Degrees off the shooter's aim, as the server had it, past which a reported shot's hit is refused (0: off)" },
+		"Degrees off the shooter's aim, as the server had it, past which a reported shot's hit is refused (0: off; not Halo 3 games, whose server fires the shot itself)" },
 	{ "hit_explosion_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_EXPLOSION_CHECK",
 		"Refuse a reported explosion's hit unless it went off on the path of that player's projectile" },
 	{ "hit_melee_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_MELEE_CHECK",

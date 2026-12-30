@@ -98,7 +98,7 @@ long game_engine_network_player_score(long player_index);
 extern real global_gravity;
 /* port_config.c's */
 int config_boolean(char const *name);
-char const *config_string(char const *name); /* port (Halo 2 mode, dual wielding: the left-hand weapon, at the file's end - one line, so that the mode-off build's line numbers stay) */ HALO2(static void h2_damage_note_left_weapon(short player_index, long unit_index); static real h2_damage_dual_rate(short player_index, long damage_index, real rate);) HALO2(struct distributed_damage_event; enum { _damage_event_static_state_bit = 7 }; static boolean h3_static_state_take(struct distributed_damage_event const *event);) /* port (a Halo 3 level: scenery and machines broken before a machine loaded, at the file's end) */ HALO2(struct distributed_hit_report; static struct { boolean active; long object_index; real_vector3d normal; } h3_refire; static int h3_hitreg_report(short player_index, struct distributed_hit_report const *report, boolean area, boolean grenade, struct distributed_hit_report *refired, char const **reason); static boolean h3_hitreg_host_deals(struct damage_data const *damage, long object_index);) /* port (a Halo 3 game: hits registered the way Halo 3's are, at the file's end) */
+char const *config_string(char const *name); /* port (Halo 2 mode, dual wielding: the left-hand weapon, at the file's end - one line, so that the mode-off build's line numbers stay) */ HALO2(static void h2_damage_note_left_weapon(short player_index, long unit_index); static real h2_damage_dual_rate(short player_index, long damage_index, real rate);) HALO2(struct distributed_damage_event; enum { _damage_event_static_state_bit = 7 }; static boolean h3_static_state_take(struct distributed_damage_event const *event);) /* port (a Halo 3 level: scenery and machines broken before a machine loaded, at the file's end) */ HALO2(struct distributed_hit_report; static struct { boolean active; long object_index; real_vector3d normal; } h3_refire; static int h3_hitreg_report(short player_index, struct distributed_hit_report const *report, boolean area, boolean grenade, struct distributed_hit_report *refired, char const **reason); static boolean h3_hitreg_host_deals(struct damage_data const *damage, long object_index); static void h3_hitreg_new_game(void); static short h3_effect_damage_depth; boolean halo3_mode_active(void);) /* port (a Halo 3 game: hits registered the way Halo 3's are, at the file's end) */
 
 enum
 {
@@ -994,7 +994,7 @@ void network_damage_from_effect(
 
 	vehicle_effect_damage = distributed_vehicle_effect(attached_object_index, damage->owner_object_index,
 		damage->definition_index) ? damage : NULL;
-	area_of_effect_cause_damage(damage, NONE);
+	HALO2(h3_effect_damage_depth++;) area_of_effect_cause_damage(damage, NONE); HALO2(h3_effect_damage_depth--;) /* port (a Halo 3 game: an effect's damage, an explosion, is the host's own: h3_hitreg_host_deals, at the file's end) */
 	vehicle_effect_damage = previous;
 }
 
@@ -1166,13 +1166,13 @@ version 34 the host deals itself, whoever placed it) */
 		recorded reported its hits, which the film deals: halo2/h3_film.c) */
 		boolean h3_film_machine_is_client(long machine_index);
 
-		if (owner && !owner->quit_out_of_game &&
+		if (owner && !owner->quit_out_of_game && !h3_hitreg_host_deals(damage, object_index) && /* (a Halo 3 game: not what the host's own copy of the player's projectile deals, which no report brings, and which a film's playback deals as the recording host did) */
 			(h3_film_machine_is_client(owner->network_player_data.machine_index) ||
 				(owner_machine != NONE &&
 					!network_game_server_port_machine_is_virtual(owner->network_player_data.machine_index))) &&
 #else
 
-		if (owner && !owner->quit_out_of_game && owner_machine != NONE && HALO2(!h3_hitreg_host_deals(damage, object_index) &&)
+		if (owner && !owner->quit_out_of_game && owner_machine != NONE &&
 			!network_game_server_port_machine_is_virtual(owner->network_player_data.machine_index) &&
 #endif
 			!(network_rules_of_version(NETWORK_RULES_STATIC_SHIELDS_VERSION) &&
@@ -3610,7 +3610,7 @@ static boolean distributed_report_valid(
 		!distributed_point_near_target_center(report, target, &report->damage.origin, reach))
 	{
 		REPORT_REFUSED("origin");
-	}
+	} HALO2(if (!melee && !collision && (area || grenade_type != NONE) && halo3_mode_active()) { damage_report_refused_quietly = TRUE; REPORT_REFUSED("host_simulated"); }) /* port (a Halo 3 game: an explosion, a grenade's hit, is the host's own projectile's, refused before it spends a throw: at the file's end) */
 	/* what only a grenade of theirs deals, from one the host saw them throw
 	that has not gone off: its explosion once (the explosion's other objects
 	that tick come free, distributed_report_paid, and its other damage takes
@@ -3932,8 +3932,8 @@ static boolean distributed_handle_report(
 		void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
 			short region_index, short material_index, real_vector3d const *normal);
 
-		h3_film_report_damage(&damage, report->object_index, node_index, region_index, material_index,
-			report->has_normal ? &report->object_normal : NULL);
+		h3_film_report_damage(&damage, h3_refire.active ? h3_refire.object_index : report->object_index, node_index,
+			region_index, material_index, h3_refire.active ? &h3_refire.normal : report->has_normal ? &report->object_normal : NULL); /* (a re-fired hit: the object and normal the host's line met, as dealt below) */
 	}
 #endif
 	damage_dealing_report = TRUE;
@@ -4677,7 +4677,7 @@ void network_damage_new_game(
 	host_marks_vehicle_pushes = FALSE;
 	next_predicted_push = 0;
 	csmemset(damage_predicted_pushes, NONE, sizeof(damage_predicted_pushes));
-	damage_host_tables_reset();
+	damage_host_tables_reset(); HALO2(h3_hitreg_new_game();)
 }
 
 #ifdef HALO_BIG_ENDIAN
@@ -4999,7 +4999,7 @@ static boolean h3_static_state_take(
 	return TRUE;
 }
 
-/* ---------- Halo 3 games: hits registered the way Halo 3's are (halo2/h3_hitreg.c)
+/* ---------- Halo 3 games: hits registered the way Halo 3's are (halo3/h3_hitreg.c)
 
 Halo 3 (Aaron Summers' Halo 3 decomp, summers-aaron, commit f0728e3) has
 the host fire every shot itself, and keeps no history:
@@ -5023,12 +5023,21 @@ from the shooter's camera through it; what the line meets first takes the
 damage at the host's own point, node and material (a head is the host's
 headshot). The line meeting the level, or nothing, is a miss. A report of
 anything else is refused, quietly (no evidence): the host's own copy of the
-projectile deals it (h3_hitreg_host_deals). Melee and a vehicle's
-collision keep their own checks.
+projectile deals it (h3_hitreg_host_deals); an explosion's or a grenade's
+before it spends the throw the host saw. Melee and a vehicle's collision
+keep their own checks.
+
+Two more ways this differs from Halo 3's: the host's line
+starts at the shooter's camera, where Halo 3's projectile leaves the barrel
+(weapons.cpp:5245); and a shot the client had miss is not fired by the host
+at all (Halo 3's host fires it either way, simulation_game_weapons.cpp:1456,
+:1489), so the host's own first-update hit of it is held back and deals
+nothing.
 
 Kept from before: the report's player, target, numbers and stamp, the
 weapon's rate and the shot the host saw fired. Not looked at: where the
-host had the target before (the history), the aim cone, the line of sight
+host had the target before (the history), the aim cone (a server's
+hit_aim_cone too: the host's line is aimed at the point), the line of sight
 (the host's line is the shot), the region check. */
 
 boolean halo3_mode_active(void);
@@ -5039,7 +5048,10 @@ boolean h3_equipment_projectile_line(real_point3d const *from, real_point3d cons
 
 /* how much further than the shot's first update the host may have the
 point from its shooter: the client's own player is within #4686's 2.5 world
-units of the host's, and the muzzle is off the camera */
+units of the host's, and the muzzle is off the camera. Both sides use it: a
+report is re-fired within it (h3_hitreg_report), and the host's own copy of
+the shot is held back within it (h3_hitreg_host_deals), so that one hit is
+dealt once */
 #define H3_HITREG_REACH_SLACK 3.0f
 /* the host's line goes this far past the point, which is on a surface */
 #define H3_HITREG_PAST 0.25f
@@ -5051,14 +5063,30 @@ arrives within 14 ticks */
 #define H3_HITREG_MAXIMUM_AGE_TICKS TARGET_HISTORY_TICKS
 
 /* (the last re-fired hit: one shot that the client had pass through two
-objects is two reports, and the host's line meets the first twice) */
+objects is two reports of the same stamp, each naming its own object, and
+the host's line meets the first twice. Two shots taken in one tick, a burst
+or automatic fire, are not that: the second names the same object, or
+another stamp) */
 static struct
 {
 	short player_index;
 	long time;
 	long definition_index;
+	long host_time;
+	long report_object_index;
 	long parent_index;
-} h3_refire_last = { NONE, NONE, NONE, NONE };
+} h3_refire_last = { NONE, NONE, NONE, NONE, NONE, NONE };
+
+void h3_hitreg_forget(void);
+
+/* (a new game) */
+static void h3_hitreg_new_game(
+	void)
+{
+	h3_refire_last.player_index = NONE;
+	h3_refire_last.time = NONE;
+	h3_hitreg_forget();
+}
 
 /* -1 refused (reason), 0 not a Halo 3 game's (the usual checks), 1 the
 host's shot hit: refired is the report as the host's line met it */
@@ -5133,7 +5161,9 @@ static int h3_hitreg_report(
 	}
 	hit_parent = object_get_ultimate_parent(collision.object_index);
 	if (h3_refire_last.player_index == player_index && h3_refire_last.time == game_time_get() &&
-		h3_refire_last.definition_index == report->damage.definition_index && h3_refire_last.parent_index == hit_parent)
+		h3_refire_last.definition_index == report->damage.definition_index &&
+		h3_refire_last.host_time == report->host_time && h3_refire_last.report_object_index != report->object_index &&
+		h3_refire_last.parent_index == hit_parent)
 	{
 		*reason = "rate";
 		return -1;
@@ -5141,6 +5171,8 @@ static int h3_hitreg_report(
 	h3_refire_last.player_index = player_index;
 	h3_refire_last.time = game_time_get();
 	h3_refire_last.definition_index = report->damage.definition_index;
+	h3_refire_last.host_time = report->host_time;
+	h3_refire_last.report_object_index = report->object_index;
 	h3_refire_last.parent_index = hit_parent;
 	*refired = *report;
 	refired->object_index = collision.object_index;
@@ -5160,15 +5192,31 @@ static int h3_hitreg_report(
 }
 
 /* (the host, a client's player's damage that no report brings) whether
-the host deals it on a Halo 3 game: its own copy of the player's
-projectile hitting at a point, unless the projectile travels
-instantaneously and this is its first update (the client's report is that
-hit), and its explosions; not a melee blow or a collision, which come as
-reports */
+the host deals it on a Halo 3 game: an effect's (an explosion's: a
+grenade's, a rocket's, a bolt's, network_damage_from_effect), decided by
+the effect and not by what the host's tables have of the player (a throw a
+report spent, an explosion only a report notes); and its own copy of the
+player's projectile hitting at a point, unless the projectile travels
+instantaneously and the point is within the reach a report of it is
+re-fired from (h3_hitreg_report: the client's report is that hit). Not a
+melee blow or a collision, which come as reports.
+
+The two sides measure the same length: from the shooter's camera, as the
+host has it, to the point (the report's moved with its target, the host's
+own impact). They differ only where the point differs, by how far the
+client's copy of the target was off the host's, and where the shooter moved
+between the two (the report comes about a trip after the host's own shot):
+at the reach's edge a hit can then be dealt twice, or not at all, by that
+much. A shot the client had miss that the host's copy hit within the reach
+deals nothing: no report comes, and the host's is held back (Halo 3 fires
+the host's shot either way, simulation_game_weapons.cpp:1456, :1489; this
+favors the target). */
 static boolean h3_hitreg_host_deals(
 	struct damage_data const *damage,
 	long object_index)
 {
+	static int logs = -1;
+	struct player_datum *owner;
 	short player_index;
 	real flown;
 	boolean deals;
@@ -5179,23 +5227,31 @@ static boolean h3_hitreg_host_deals(
 	player_index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(damage->owner_player_index);
 	if (player_index >= DAMAGE_HOST_PLAYERS)
 		return FALSE;
-	if (h3_hitreg_noted_impact(damage, &flown))
+	if (h3_effect_damage_depth > 0)
+		deals = TRUE;
+	else if (h3_hitreg_noted_impact(damage, &flown))
 	{
 		real reach = h3_hitreg_instant_reach(damage->definition_index);
+		long unit_index;
 
-		deals = !(reach >= 0.0f && flown <= reach + 0.01f);
+		(void)flown;
+		owner = distributed_player(player_index);
+		unit_index = owner ? distributed_living_unit(owner) : NONE;
+		deals = TRUE;
+		/* (no living shooter: its report is refused, "shooter") */
+		if (reach >= 0.0f && unit_index != NONE)
+		{
+			real_point3d camera;
+
+			unit_get_camera_position(unit_index, &camera);
+			deals = !(distance3d(&camera, &damage->origin) <= reach + H3_HITREG_REACH_SLACK);
+		}
 	}
 	else
-	{
-		byte kinds;
-		struct damage_reach fired_reach;
-		short grenade_type;
-
-		distributed_player_deals(player_index, damage->definition_index, &kinds, &fired_reach, &grenade_type);
-		deals = TEST_FLAG(kinds, _damage_source_area_bit) && !TEST_FLAG(kinds, _damage_source_melee_bit) &&
-			!TEST_FLAG(kinds, _damage_source_collision_bit);
-	}
-	if (deals && getenv("HALO_NET_HIT_REPORT_LOG"))
+		deals = FALSE;
+	if (logs < 0)
+		logs = getenv("HALO_NET_HIT_REPORT_LOG") != NULL;
+	if (deals && logs)
 		platform_log("hit report %ld: host dealt: %s", (long)game_time_get(), tag_get_name(damage->definition_index));
 	return deals;
 }
