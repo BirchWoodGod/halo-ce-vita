@@ -152,7 +152,8 @@ also rose while the trigger was held and through recovery - between a battle
 rifle's bursts it grew where Halo 2's shrinks - and a dual wielded weapon's
 moved at the single rates. TRUE: done (a Halo 2 level).
 Halo 2: kirklandsig/halo2-decompiled weapons/weapons.cpp:4398-4422 (the barrel's
-update in weapon_tick @0xfdfb0: "if (active)" rises spread and kick, else
+update in weapon_tick @0xfdfb0: "if (active)" - a barrel in its firing state, taking a shot or
+waiting for its burst's next one, :4312-4337 - rises spread and kick, else
 both decay while spread > 0), :3683-3688 (the barrel blend and
 uses_dual_wield_spread), characters/unit_accessors.cpp:275
 unit_weapon_get_barrel_blend @0xd1490; the same code in the title updates (TU1
@@ -168,7 +169,12 @@ H2_ALIGN boolean h2_spread_update(long weapon_index, short trigger_index, boolea
 
 	if (!h2_player_physics_level_fast())
 		return FALSE;
-	active = spewing;
+	{
+		extern boolean h2_burst_continues(long weapon_index, short trigger_index);
+
+		/* (Halo 2's barrel in its firing state: a shot this tick, or between a burst's rounds) */
+		active = spewing || h2_burst_continues(weapon_index, trigger_index);
+	}
 	if (slot >= 0 && slot < H2_RECOIL_SLOTS && trigger_index >= 0 && trigger_index < 2 &&
 		h2_spread_fired[slot].weapon_index == weapon_index && h2_spread_fired[slot].tick[trigger_index] == (long)game_time_get())
 	{

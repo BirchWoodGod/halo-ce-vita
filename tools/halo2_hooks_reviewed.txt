@@ -495,9 +495,9 @@ source/items/weapons.c 8b6fa1ee01034df2
 source/items/weapons.c 8e0efb4e988e45f3
 source/items/weapons.c 97337fd07c813702
 source/items/weapons.c 9a5fc877d411eda2
+source/items/weapons.c a8de087ce6320cfa
 source/items/weapons.c aa233f7fe5184093
 source/items/weapons.c abfbb885e51b02b8
-source/items/weapons.c b0c9dc6122e34943
 source/items/weapons.c b17a2ce22a1c6a1c
 source/items/weapons.c ba58a0865024af62
 source/items/weapons.c c163c6090982bd31
