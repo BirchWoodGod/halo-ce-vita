@@ -19,6 +19,14 @@ each territory it holds each second, to the variant's score to win.
   his own; out of the territory it falls three ticks a tick, and it starts
   again from 0 in another territory or when the territory changes hands.
 - A holder who quits leaves the territory neutral.
+- Checked against Kirk's Halo 2 decompilation (Halo 2: kirklandsig/halo2-decompiled,
+  src/ paths; credit KirkLazarus and contributors): the shape and the
+  times match game_rules/hill_and_territories.cpp:139-143 (radius 1 at
+  least, 0.1 below, 0.9 above, the top 0.8 over the highest, time falling
+  3 ticks a tick), :1175 territories_update_players @0x2bfc40, :1626
+  territories_update_holders @0x2bff80 and :1582 territories_update_scores
+  @0x2c0a90. The built-in variant's times below are MCC's, not the code's
+  defaults.
 - The built-in variant is MCC's "3 Plots": a team game, 300 s to win (5
   minutes), 3 territories, 3 s contest time, 5 s control time, 10 s respawn,
   5 s suicide penalty; free for all plays the same rules.

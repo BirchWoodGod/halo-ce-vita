@@ -50,6 +50,8 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "text/draw_string.h"
 #include "text/font_group.h"
 #include "h3_font.h"
+#include "h3_theater.h"
+#include "h3_hud_parts.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -60,6 +62,8 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 boolean h3_forge_ui_available(void) { return FALSE; }
+boolean h3_theater_ui_bar_draw(struct h3_theater_view const *view) { (void)view; return FALSE; }
+boolean h3_theater_ui_pad_draw(struct h3_theater_view const *view) { (void)view; return FALSE; }
 boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view) { (void)view; return FALSE; }
 short h3_forge_ui_category_count(void) { return 0; }
 boolean h3_forge_ui_category(short index, char *name, int name_size, char *header, int header_size) { (void)index; (void)name; (void)name_size; (void)header; (void)header_size; return FALSE; }
@@ -71,6 +75,7 @@ boolean h3_forge_ui_words(char const *text, char *out, int size) { (void)text; i
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret) { (void)title; (void)description; (void)name; (void)caret; return FALSE; }
 boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, char const *name, boolean caret, struct h3_forge_ui_keyboard const *keyboard) { (void)title; (void)description; (void)name; (void)caret; (void)keyboard; return FALSE; }
 boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammunition, wchar_t *out, int size) { (void)weapon; (void)count; (void)ammunition; (void)out; (void)size; return FALSE; }
+unsigned short h3_forge_ui_weapon_picture(char const *weapon) { (void)weapon; return 0; }
 boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
 
 boolean h3_pause_ui_available(boolean campaign) { (void)campaign; return FALSE; }
@@ -121,6 +126,7 @@ enum
 	H3FU_SET_FORGE,
 	H3FU_SET_PAUSE,
 	H3FU_SET_REPORT,
+	H3FU_SET_THEATER,
 	NUMBER_OF_H3FU_SETS
 };
 
@@ -213,6 +219,7 @@ struct h3fu_weapon
 {
 	char name[40];
 	unsigned long picked_up;     /* (a string id) */
+	unsigned short picture;      /* (its picture in its prompts: the HUD font's character, 0 none) */
 };
 
 struct h3fu_category
@@ -515,6 +522,20 @@ static char const *string_raw(struct h3fu_screen const *screen, unsigned long id
 	return NULL;
 }
 
+/* a weapon's picture: the first character U+E000..U+E3FF (the buttons' tokens are U+E4xx) of a prompt of its ("Hold <button> to pick up" and, on the
+next line, its picture, a character of the HUD's font: U+E116 the Brute Shot's); 0 none */
+static unsigned short prompt_picture(char const *text)
+{
+	unsigned char const *p = (unsigned char const *)text;
+
+	for (; p && *p; p++)
+	{
+		if (p[0] == 0xEE && p[1] >= 0x80 && p[1] <= 0x8F && (p[2] & 0xC0) == 0x80)
+			return (unsigned short)(0xE000 | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F));
+	}
+	return 0;
+}
+
 /* the weapons' "picked up" message string ids (weap 0x118, among its item
 messages; 0x10 on in an ODST map), by the last part of their tags' names */
 static void weapon_lines_read(struct h3fu_raw *raw)
@@ -545,8 +566,13 @@ static void weapon_lines_read(struct h3fu_raw *raw)
 			{
 				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
 
+				unsigned char prompt[4];
+
 				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : name);
 				w->picked_up = be32(ids + k);
+				/* (its pick up prompt, the first of its item messages: 0x10 before its "picked up" line) */
+				w->picture = raw_at(raw, raw_v2f(raw, be32(raw->tags + 8 * i + 4)) + 0x108 + k, sizeof(prompt), prompt) ?
+					prompt_picture(string_raw(NULL, be32(prompt))) : 0;
 				break;
 			}
 		}
@@ -621,8 +647,14 @@ static void cache_lines_read(char const *name)
 			{
 				struct h3fu_weapon *w = &h3fs.weapons[h3fs.weapon_count++];
 
+				unsigned long first;
+
 				snprintf(w->name, sizeof(w->name), "%s", slash ? slash + 1 : tag_name);
 				w->picked_up = line;
+				/* (its pick up prompt: 0x10 before its "picked up" line; else any of its messages') */
+				w->picture = prompt_picture(string_raw(NULL, h3_cache_read32(cache, t.address + k - 0x10)));
+				for (first = 0xFC; !w->picture && first <= 0x12C; first += 4)
+					w->picture = prompt_picture(string_raw(NULL, h3_cache_read32(cache, t.address + first)));
 				break;
 			}
 		}
@@ -2227,6 +2259,56 @@ boolean h3_forge_ui_weapon_line(char const *weapon, long count, boolean ammuniti
 	return weapon_line_of(weapon, count, ammunition, out, size);
 }
 
+/* the name a made weapon's tag has after "h2\\weapons\\h3_" as Halo 3's own tag's last part, where they differ
+(h3_weapons.c's collections) */
+static char const *weapon_tag_part(char const *weapon)
+{
+	static struct { char const *made, *h3; } const parts[] =
+	{
+		{ "carbine", "covenant_carbine" }, { "energy_sword", "energy_blade" }, { "brute_plasma_rifle", "plasma_rifle_red" },
+		{ "sentinel_beam", "sentinel_gun" },
+	};
+	unsigned k;
+
+	for (k = 0; k < sizeof(parts) / sizeof(parts[0]); k++)
+	{
+		if (!strcmp(weapon, parts[k].made))
+			return parts[k].h3;
+	}
+	return weapon;
+}
+
+static unsigned short weapon_picture_of(char const *weapon)
+{
+	long i;
+
+	for (i = 0; i < h3fs.weapon_count; i++)
+	{
+		if (!strcmp(h3fs.weapons[i].name, weapon) || !strcmp(h3fs.weapons[i].name, weapon_tag_part(weapon)))
+			return h3fs.weapons[i].picture;
+	}
+	return 0;
+}
+
+/* (h3_hud_messages.c) a Halo 3 weapon's picture in its pick up and swap prompts: the character of the HUD's font the
+map's own prompt names; weapon as h3_forge_ui_weapon_line's. 0: none read */
+unsigned short h3_forge_ui_weapon_picture(char const *weapon)
+{
+	unsigned short picture;
+
+	if (!weapon)
+		return 0;
+	h3fs_load();
+	if (!h3fs.weapon_count && h3fs_set == &h3fs_sets[0] && H3FS_PICKUP_SET->weapon_count)
+	{
+		h3fs_set = H3FS_PICKUP_SET;
+		picture = weapon_picture_of(weapon);
+		h3fs_set = &h3fs_sets[0];
+		return picture;
+	}
+	return weapon_picture_of(weapon);
+}
+
 /* (h3_forge_ui_weapon_line) the line from h3fs' strings */
 static boolean weapon_line_of(char const *weapon, long count, boolean ammunition, wchar_t *out, int size)
 {
@@ -2235,7 +2317,7 @@ static boolean weapon_line_of(char const *weapon, long count, boolean ammunition
 
 	for (i = 0; i < h3fs.weapon_count && !line; i++)
 	{
-		if (!strcmp(h3fs.weapons[i].name, weapon))
+		if (!strcmp(h3fs.weapons[i].name, weapon) || !strcmp(h3fs.weapons[i].name, weapon_tag_part(weapon)))
 			line = string_raw(NULL, h3fs.weapons[i].picked_up);
 	}
 	if (!line)
@@ -2461,5 +2543,6 @@ boolean h3_forge_ui_hud_draw(char const *budget, char const *held)
 
 #include "h3_pause_ui.inc"
 #include "h3_report_ui.inc"
+#include "h3_theater_ui.inc"
 
 #endif

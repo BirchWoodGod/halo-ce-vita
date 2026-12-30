@@ -1,5 +1,5 @@
 # windows_cc: $windows_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1418 units, 22 sets of flags (tools/compile_flags.py)
+# 1419 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk
   build\windows\generated\hud_hires_assets.c -> build\windows\obj\build\windows\generated\hud_hires_assets.o
@@ -34,6 +34,8 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\mcc\host\mcc_preview_image.c -> build\windows\obj\port\common\mcc\host\mcc_preview_image.o
   port\common\mcc\host\mcc_texture_bridge.c -> build\windows\obj\port\common\mcc\host\mcc_texture_bridge.o
   port\common\modes\forge\host\forge_store.c -> build\windows\obj\port\common\modes\forge\host\forge_store.o
+  port\common\modes\spv3\host\spv3_installer.c -> build\windows\obj\port\common\modes\spv3\host\spv3_installer.o
+  port\common\modes\spv3\host\spv3_updates.c -> build\windows\obj\port\common\modes\spv3\host\spv3_updates.o
   port\common\ui\host\guide_layout.c -> build\windows\obj\port\common\ui\host\guide_layout.o
   port\common\ui\host\launcher.c -> build\windows\obj\port\common\ui\host\launcher.o
   port\common\ui\host\lobby_layout.c -> build\windows\obj\port\common\ui\host\lobby_layout.o
@@ -145,8 +147,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\src\service_record.c -> build\windows\obj\port\linux\src\service_record.o
   port\linux\src\settings_rows.c -> build\windows\obj\port\linux\src\settings_rows.o
   port\linux\src\social.c -> build\windows\obj\port\linux\src\social.o
-  port\linux\src\spv3_installer.c -> build\windows\obj\port\linux\src\spv3_installer.o
-  port\linux\src\spv3_updates.c -> build\windows\obj\port\linux\src\spv3_updates.o
   port\linux\src\steam_bridge_api.c -> build\windows\obj\port\linux\src\steam_bridge_api.o
   port\linux\src\steam_bridge_cmd.c -> build\windows\obj\port\linux\src\steam_bridge_cmd.o
   port\linux\src\steam_bridge_find.c -> build\windows\obj\port\linux\src\steam_bridge_find.o
@@ -710,6 +710,8 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\shadowrun\game\shadowrun_network.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_network.o
   port\common\modes\shadowrun\game\shadowrun_test_carry.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_test_carry.o
   port\common\modes\shadowrun\game\tag_schema_shadowrun.c -> build\windows\obj\port\common\modes\shadowrun\game\tag_schema_shadowrun.o
+  port\common\modes\spv3\game\spv3_initc.c -> build\windows\obj\port\common\modes\spv3\game\spv3_initc.o
+  port\common\modes\spv3\game\spv3_mode.c -> build\windows\obj\port\common\modes\spv3\game\spv3_mode.o
   port\common\modes\stubbs\game\stubbs_campaign.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_campaign.o
   port\common\modes\stubbs\game\stubbs_engine.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_engine.o
   port\common\modes\stubbs\game\stubbs_functions.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_functions.o
@@ -848,10 +850,9 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\report_player.c -> build\windows\obj\port\linux\game\report_player.o
   port\linux\game\rocket_lighting.c -> build\windows\obj\port\linux\game\rocket_lighting.o
   port\linux\game\script_rcon.c -> build\windows\obj\port\linux\game\script_rcon.o
+  port\linux\game\second_screen.c -> build\windows\obj\port\linux\game\second_screen.o
   port\linux\game\server_browser.c -> build\windows\obj\port\linux\game\server_browser.o
   port\linux\game\shield_look.c -> build\windows\obj\port\linux\game\shield_look.o
-  port\linux\game\spv3_initc.c -> build\windows\obj\port\linux\game\spv3_initc.o
-  port\linux\game\spv3_mode.c -> build\windows\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows\obj\port\linux\game\structure_culling.o
   port\linux\game\team_change.c -> build\windows\obj\port\linux\game\team_change.o

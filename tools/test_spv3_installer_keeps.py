@@ -1,6 +1,6 @@
 """Tests that ADD SPV3, run again, never writes over a file in SPV3's folder
 that isn't its release's without the player's yes
-(port/linux/src/spv3_installer.c): such a file is kept and counted for the
+(port/common/modes/spv3/host/spv3_installer.c): such a file is kept and counted for the
 setup screen's question, a missing one is still written, and the yes counts
 for one run.
 

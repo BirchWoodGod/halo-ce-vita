@@ -1782,6 +1782,25 @@ void hud_print_message(
 	return;
 }
 
+/* port: a bystander's kill feed line (game_engine.c's kill feed) only in a
+free line: it never takes the place of a pickup or the player's own
+messages, which still take the oldest's. From OpenCE #958 by chester */
+void hud_print_kill_feed_message(
+	short local_player_index,
+	wchar_t const *message_text)
+{
+	if (local_player_index != NONE)
+	{
+		struct hud_messaging_datum_definition *datum =
+			&hud_messaging_globals->message_data[local_player_index];
+
+		if (!find_free_hud_message(datum, NONE, 0)->valid)
+			hud_print_message(local_player_index, message_text);
+	}
+
+	return;
+}
+
 void hud_add_item_message(
 	short local_player_index,
 	long item_definition_index,
@@ -2270,6 +2289,7 @@ void hud_messaging_update(
 
 										if (icon)
 										{
+											HALO2(if (__extension__ ({ boolean h3_hud_prompt_weapon_draw(short local_player_index, void const *icon, rectangle2d const *line_bounds, rectangle2d *cursor_bounds, pixel32 color); /* port: a Halo 3 weapon's own picture, the HUD font's character its prompt names (h3_hud_messages.c) */ h3_hud_prompt_weapon_draw(local_player_index, icon, &line_bounds, &line_cursor, pixel_color); })) { } else)
 											render_state_bitmap(
 												&line_bounds,
 												&line_cursor,

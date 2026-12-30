@@ -1717,6 +1717,16 @@ long mpbots_bot_of_machine(long machine_index)
 
 int mpbots_machine_is_bot(long machine_index)
 {
+#ifdef HALO_HALO2
+	/* (a Halo 3 film played back: the machines of its bots, which the film plays:
+	port/linux/game/halo2/h3_film.c) */
+	{
+		boolean h3_film_machine_is_bot(long machine_index);
+
+		if (h3_film_machine_is_bot(machine_index))
+			return TRUE;
+	}
+#endif
 	return mpbots_bot_of_machine(machine_index) != NONE;
 }
 
@@ -9120,6 +9130,14 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 		{
 			return;
 		}
+#ifdef HALO_HALO2
+		/* (a Halo 3 film records it: halo2/h3_film.c) */
+		{
+			void h3_film_bot_enters_seat(long unit_index, long vehicle_index, long seat_index);
+
+			h3_film_bot_enters_seat(unit_index, bot->vehicle_index, bot->vehicle_seat_index);
+		}
+#endif
 		unit_enter_seat(unit_index, bot->vehicle_index, bot->vehicle_seat_index);
 	}
 }
@@ -10581,6 +10599,15 @@ void mpbots_update_actions(struct player_action *actions)
 
 	if (!game_engine_running() || !mpbots_play_here())
 		return;
+#ifdef HALO_HALO2
+	/* (a Halo 3 film played back plays its bots' actions itself: halo2/h3_film.c) */
+	{
+		boolean h3_film_playing(void);
+
+		if (h3_film_playing())
+			return;
+	}
+#endif
 	started = mpbots_time_us();
 	mpbots_profile_enabled();
 	mpbots_globals.skill = mpbots_skill();
