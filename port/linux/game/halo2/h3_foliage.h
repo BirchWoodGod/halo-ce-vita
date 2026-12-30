@@ -24,7 +24,13 @@ or the frame pass off (HALO_H3_FRAME=0). Split screen draws them in every window
 
 enum
 {
+#if defined(HALO_VITA)
+	/* (the Vita draws no decorators - h3_foliage.c - and plays one-BSP levels: one slot, not 32 - 490 KB less of its
+	static memory; a level of more BSPs made on the Vita keeps its last BSP's sets) */
+	H3_FOLIAGE_SLOTS = 1,
+#else
 	H3_FOLIAGE_SLOTS = 32,             /* (a slot a structure BSP of the map) */
+#endif
 	H3_FOLIAGE_MAXIMUM_SETS = 64,
 	H3_FOLIAGE_MAXIMUM_VARIANTS = 16,
 	H3_FOLIAGE_VERTEX_FLOATS = 8,      /* position xyz, texture coordinate uv; the mesh normal xyz (unit, 0 unknown) */
