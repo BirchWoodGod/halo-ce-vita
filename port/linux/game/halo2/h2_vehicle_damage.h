@@ -134,8 +134,10 @@ struct h2vd_definition
 
 /* (the builder) a converted vehicle's damage, kept for the level */
 void h2_vehicle_damage_define(struct h2vd_definition const *definition);
-/* (the builder) a vehicle's (its tag's) name in Halo 2's words */
+/* (the builder) a vehicle's (its tag's) name in Halo 2's words, for its flip prompt */
 void h2_vehicle_prompt_name_define(char const *vehicle, char const *name);
+/* (hud.c) a Halo 2 vehicle's flip prompt, the words after the button; NULL none */
+wchar_t const *h2_vehicle_flip_prompt(long vehicle_index);
 void h2_vehicle_prompt_names_clear(void);
 /* (the builder) a vehicle's (its tag's) seat prompt in Halo 2's words: the
 text of its Halo 2 seat's "enter seat string" (seat +0x84, a string of

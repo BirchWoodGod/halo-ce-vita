@@ -1,6 +1,6 @@
 """Tests what the setup screen's SPV3 UPDATES row makes of an install of the
 release ADD SPV3 installs, held against a newer release's list
-(port/linux/src/spv3_updates.c, spv3_installer.c): no count of files, and
+(port/common/modes/spv3/host/spv3_updates.c, spv3_installer.c): no count of files, and
 the newer release named.
 
 The installer is built as its fuzz target builds it
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-UPDATES = (ROOT / "port" / "linux" / "src" / "spv3_updates.c").read_text(encoding="utf-8")
+UPDATES = (ROOT / "port" / "common" / "modes" / "spv3" / "host" / "spv3_updates.c").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "port" / "common" / "ui" / "host" / "launcher.c").read_text(encoding="utf-8")
 TARGET = json.loads((ROOT / "tools" / "tests" / "host_fuzz" / "spv3_release" / "target.json").read_text())
 

@@ -1,6 +1,8 @@
-Copyright 2026 The OpenCE Project Authors, for its changes to Newtown's spacing.
-Chupathingy Titles is based on Newtown, by Roger White (1994), which its
-author released into the public domain (Newtown-LICENSE.txt).
+Copyright 2026 OpenRift and The Chupathingy Project Authors, for their
+changes to Halo Classic Title (its names and vertical metrics).
+Chupathingy Titles is based on Halo Classic Title, by Aaron Summers (2026),
+which its author dedicated to the public domain under CC0 1.0
+(Classic-Title-LICENSE.txt).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
