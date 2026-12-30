@@ -56,7 +56,7 @@ HALO_H3_SOUND=0: the stand-ins as before.
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
-char const *h3_maps_directory_of(char const *name);
+struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size);
 
 /* ---------- constants */
 
@@ -155,6 +155,21 @@ static struct
 	{ NULL, NULL }
 };
 
+/* the stand-ins' loops a projectile carries in flight (the engine's looping
+sounds, given Halo 3's samples also when Halo 3's sound plays natively): the
+rocket's (Halo 3's rocket_proj lsnd's loop) and the plasma grenade's (its
+projectile's attached lsnd, plas_proj: its first track's loop) */
+static struct
+{
+	char const *stand_in;
+	char const *h3;
+} const h3_projectile_loop_rows[] =
+{
+	{ "sound\\sfx\\weapons\\rocket launcher\\rl_projectile", "weapons\\rocket_launcher\\rocket_proj\\projectile\\loop" },
+	{ "sound\\sfx\\weapons\\plasma grenade\\plasma_projectile", "weapons\\plasma_grenade\\plas_proj" },
+	{ NULL, NULL }
+};
+
 /* the main menu level's: the front end's cursor, accept and back (h3_menu.c plays the stand-ins) */
 static struct
 {
@@ -206,8 +221,24 @@ static unsigned long field32(struct h3_cache *cache, unsigned long address)
 	return h3_cache_read32(cache, address);
 }
 
+/* a looping sound's (lsnd) first track's loop sound (its tracks 0x28, 0x90
+each: the loop at 0x24, as h3_sound1.c's loops read them), NONE if none */
+static long lsnd_first_loop(struct h3_cache *cache, char const *path)
+{
+	long tag = h3_cache_find_tag(cache, 'lsnd', path), count = 0;
+	unsigned long at = 0;
+	struct h3_cache_tag t;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + 0x28, 0x90, &count, &at) || count < 1)
+	{
+		return NONE;
+	}
+	return h3_cache_reference(cache, at + 0x24);
+}
+
 /* a Halo 3 sound's first pitch range's permutations added to out (at most
-room): FALSE if the sound is not in the map */
+room): FALSE if the sound (a snd!, else an lsnd's first loop) is not in the map */
 static long sound_permutations_read(struct h3_cache *cache, char const *name, long *out, long room)
 {
 	char path[256];
@@ -220,6 +251,8 @@ static long sound_permutations_read(struct h3_cache *cache, char const *name, lo
 
 	snprintf(path, sizeof(path), "sound\\%s", name);
 	tag = h3_cache_find_tag(cache, 'snd!', path);
+	if (tag == NONE)
+		tag = lsnd_first_loop(cache, path);
 	gestalt = h3_cache_find_tag(cache, 'ugh!', NULL);
 	if (tag == NONE || gestalt == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_tag_get(cache, gestalt, &g))
 		return 0;
@@ -380,7 +413,7 @@ void h3_sounds_map_loaded(char const *map_name)
 		return;
 	}
 #endif
-	h3_sound.cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+	h3_sound.cache = h3_level_map_open(map_name, why, sizeof(why));
 	if (!h3_sound.cache)
 	{
 		platform_log("h3 sound: %s: %s", map_name, why);
@@ -396,23 +429,28 @@ void h3_sounds_map_loaded(char const *map_name)
 	no stand-in given Halo 3's; the main menu as before. HALO_H3_SOUND1=0: the stand-ins given Halo 3's samples) */
 	if (strcmp(map_name, "mainmenu") && h3_sound1_wanted())
 	{
-		/* (but the vehicles' engine loops: the engine's looping sounds keep
-		the stand-ins' Halo 3 samples until h3_sound1 plays the engines' left/right
-		pairs itself, as Halo 3 does - not done yet) */
+		/* (but the vehicles' engine loops, their in and out parts with them:
+		the engine's looping sounds keep the stand-ins' Halo 3 samples until
+		h3_sound1 plays the engines' left/right pairs itself, as Halo 3 does -
+		not done yet. An in or out started as an impulse is h3_sound1's route,
+		the engine's kept silent) */
 		for (row = 0; h3_sound_rows[row].stand_in; row++)
 		{
 			char const *stand_in = h3_sound_rows[row].stand_in;
 
-			if (!strstr(stand_in, "\\vehicles\\") || strstr(stand_in, "start") || strstr(stand_in, "stop") ||
-				strstr(stand_in, "_in") || strstr(stand_in, "_out"))
-			{
+			if (!strstr(stand_in, "\\vehicles\\"))
 				continue;
-			}
 			before = h3_sound.count;
 			row_apply(stand_in, h3_sound_rows[row].h3);
 			sounds += h3_sound.count > before;
 		}
-		platform_log("h3 sound: %s: %ld engine loops given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
+		for (row = 0; h3_projectile_loop_rows[row].stand_in; row++)
+		{
+			before = h3_sound.count;
+			row_apply(h3_projectile_loop_rows[row].stand_in, h3_projectile_loop_rows[row].h3);
+			sounds += h3_sound.count > before;
+		}
+		platform_log("h3 sound: %s: %ld engine and projectile loops and their parts given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
 		h3_sound1_level_loaded(h3_sound.cache, map_name);
 		return;
 	}

@@ -37,6 +37,16 @@ You don't need to sign in to Delta to use it.
 
 In a party, the leader searches for everyone. FIND GAME is on the Delta Guide's **PARTY** page too. When matchmaking can't be used, the line beside FIND GAME says why.
 
+### Playlist sizes and parties
+
+Halo 2's playlist sizes and party limits follow the original game. Halo 3's are our own for now.
+
+- Each playlist has a team size (for example 4 vs 4, or free for all) and a party limit.
+- A party bigger than the limit can't search in that playlist. Its row says **Party too big**.
+- A party is never split. Everyone in it plays on the same team, in the same game.
+
+The [Playlists page](https://chupathingy.org/play/playlists) lists every playlist with its team size, player count and party limit.
+
 ## Host a game
 
 Pick **CREATE GAME** in ONLINE GAMES. Everything about hosting, and what to do if friends can't join, is on [Hosting and Servers](hosting-and-servers.md).
@@ -56,7 +66,7 @@ Everyone on the same Wi-Fi or network sees the game. The lobby's **BOTS** row ad
 For a game the list can't see, such as a friend's server.
 
 1. Pick **MULTIPLAYER > SYSTEM LINK PLAY**, then your profile.
-2. Pick **DIRECT IP**, the first row.
+2. Pick **DIRECT IP**, the last row of the list, or press **X**.
 3. Enter the host's address under **SERVER ADDRESS**. Add `:port` if the host doesn't use port 5150.
 4. Pick **JOIN GAME**.
 

@@ -47,6 +47,12 @@ void h3_medals_bomb_planted(long player_index);
 a player's count of one and of all */
 long h3_medals_count(void);
 char const *h3_medals_name(long medal);
+/* a medal's name in words, the level map's own ("Beat Down"; "" when the map has none) */
+char const *h3_medals_words(long medal);
+/* the string id of a medal's name, by kind (0 .. H3_MEDALS_NAME_KINDS - 1): "medal_bash_kill" -> "bash_kill",
+"medal_multikill_2" -> "multiple_kill_2", ...; "" none of that kind */
+enum { H3_MEDALS_NAME_KINDS = 5 };
+void h3_medals_name_id(char const *medal_id, int kind, char *out, size_t size);
 long h3_medals_player_count(long player_index, long medal);
 long h3_medals_player_total(long player_index);
 
