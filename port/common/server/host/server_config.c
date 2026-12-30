@@ -520,6 +520,20 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"reserved_names.txt's" },
 	{ "delta_only", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_DELTA_ONLY",
 		"Delta players only: a game without Delta (OpenCE's) is told how to get it, then dropped" },
+	{ "vote_kick", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_VOTE_KICK", "Players may vote to kick a player (!kick)" },
+	{ "vote_shuffle", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_VOTE_SHUFFLE",
+		"Players may vote to shuffle the teams (!shuffle)" },
+	{ "vote_end_game", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_VOTE_END_GAME",
+		"Players may vote to end the game (!endgame)" },
+	{ "vote_seconds", SERVER_FIELD_INTEGER, 10, 120, "HALO_DEDICATED_VOTE_SECONDS", "Seconds a chat vote lasts" },
+	{ "vote_percent", SERVER_FIELD_INTEGER, 1, 100, "HALO_DEDICATED_VOTE_PERCENT",
+		"Percent of the players whose yes passes a chat vote" },
+	{ "vote_minimum_players", SERVER_FIELD_INTEGER, 2, SERVER_SETTINGS_MAXIMUM_PLAYERS,
+		"HALO_DEDICATED_VOTE_MINIMUM_PLAYERS", "Fewest Chupathingy players a chat vote needs" },
+	{ "vote_cooldown", SERVER_FIELD_INTEGER, 0, 3600, "HALO_DEDICATED_VOTE_COOLDOWN",
+		"Seconds before a player may start another chat vote" },
+	{ "vote_kick_ban_minutes", SERVER_FIELD_INTEGER, 0, 1440, "HALO_DEDICATED_VOTE_KICK_BAN_MINUTES",
+		"Minutes a player voted out is kept out (0: a kick alone)" },
 };
 
 /* ---------- private code */

@@ -1,0 +1,590 @@
+/*
+SERVER_VOTES.C
+
+A dedicated server's chat votes (server_votes.h; server/docs/moderation.md,
+Chat votes). One vote at a time, on vote_rules.h's yes or no vote: the
+player who starts it says yes, the player a kick is about can't vote, and it
+passes once the share of the players set for it said yes. The players are
+the game's Chupathingy players (each with a Delta session, never a bot) when
+it starts. Everything goes to everyone as the server's lines, OpenCE players
+too as the host's notice, so a vote never needs a new message.
+
+Design reference: ElDorito's vote kick and votes (no code used). #201's rule
+holds: players on other builds can be voted on, but can't start or join a
+vote, since their lines can't be told from someone else's.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifdef HALO_GAME_BROWSER
+#ifdef HALO_SERVER
+
+#include "cseries.h"
+#include "cseries/errors.h"
+#include "game/game.h"
+#include "game/players.h"
+#include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
+#include "networking/network_server_manager.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_moderation.h"
+#include "../../../linux/host/server_roles.h"
+#include "../../../linux/host/server_votes.h"
+#include "../../../linux/src/delta_peer.h"
+#include "../../../linux/src/vote_rules.h"
+#include "../../../linux/src/posix.h"
+#include "../../../linux/game/team_change.h"
+#include "chat.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+/* (cseries_windows.c's: the game's clock, in milliseconds; the platform
+layer's log) */
+unsigned long system_milliseconds(void);
+void platform_log(const char *format, ...);
+/* (network_server_manager_internal.h's) */
+struct network_game *network_game_server_get_game(struct network_game_server *server);
+
+/* ---------- constants */
+
+enum
+{
+	VOTE_KINDS = 3,
+	/* the settings' defaults and limits */
+	DEFAULT_SECONDS = 30,
+	MINIMUM_SECONDS = 10,
+	MAXIMUM_SECONDS = 120,
+	DEFAULT_PERCENT = 60,
+	DEFAULT_MINIMUM_PLAYERS = 3,
+	DEFAULT_COOLDOWN = 60,
+	MAXIMUM_COOLDOWN = 3600,
+	DEFAULT_KICK_BAN_MINUTES = 5,
+	MAXIMUM_KICK_BAN_MINUTES = 1440,
+	/* "10 seconds left" said once, this long before the end */
+	REMINDER_SECONDS = 10,
+	TEXT_SIZE = 128,
+	NAME_SIZE = 32,
+};
+
+enum vote_kind
+{
+	_vote_kick = 0,
+	_vote_shuffle,
+	_vote_end_game
+};
+
+/* ---------- globals */
+
+static struct
+{
+	int kinds;
+	int seconds;
+	int percent;
+	int minimum_players;
+	int cooldown;
+	int kick_ban_minutes;
+	/* the vote, its kind, who started it, and what it's about (a kick's
+	player: their slot's machine and name, so a new player in the slot is
+	not them) */
+	struct vote_rules vote;
+	enum vote_kind kind;
+	char starter[NAME_SIZE];
+	long about_machine;
+	char about_name[NAME_SIZE];
+	boolean reminded;
+	/* each machine's last start (system_milliseconds, 0 none) */
+	unsigned long started[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	/* each voter's machine when the vote started */
+	long machines[VOTE_RULES_MAXIMUM_VOTERS];
+} server_votes =
+{
+	0, DEFAULT_SECONDS, DEFAULT_PERCENT, DEFAULT_MINIMUM_PLAYERS, DEFAULT_COOLDOWN, DEFAULT_KICK_BAN_MINUTES
+};
+
+static char const *const kind_words[VOTE_KINDS] = { "!kick", "!shuffle", "!endgame" };
+static int const kind_bits[VOTE_KINDS] = { SERVER_VOTES_KICK, SERVER_VOTES_SHUFFLE, SERVER_VOTES_END_GAME };
+
+/* ---------- private code */
+
+static struct network_game *server_game(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	return server ? network_game_server_get_game(server) : NULL;
+}
+
+/* a slot's player's name, as plain text */
+static void slot_name(
+	struct network_game const *game,
+	long slot,
+	char *name,
+	long size)
+{
+	long character;
+
+	for (character = 0; character < (long)NUMBEROF(game->players[slot].name) && game->players[slot].name[character] &&
+		character < size - 1; character++)
+	{
+		name[character] = player_name_character_ascii(game->players[slot].name[character]);
+	}
+	name[character] = 0;
+}
+
+/* whether a slot's player may vote: a Chupathingy machine's (a Delta
+session), never a bot's */
+static boolean slot_may_vote(
+	struct network_game const *game,
+	long slot)
+{
+	long machine;
+
+	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) || slot >= VOTE_RULES_MAXIMUM_VOTERS ||
+		!network_player_is_valid(&game->players[slot]))
+	{
+		return FALSE;
+	}
+	machine = game->players[slot].machine_index;
+	return delta_peer_game_machine_session((int)machine) > 0 && !delta_peer_game_machine_is_bot((int)machine);
+}
+
+static void say(
+	char const *text)
+{
+	platform_log("votes: %s", text);
+	if (!chat_host_say_everyone(text))
+		(void)chat_server_say(text);
+}
+
+static void tell(
+	long machine_index,
+	char const *text)
+{
+	(void)chat_host_notice((int)machine_index, text);
+}
+
+/* the word a line starts with, alone ("!kicker" is not "!kick"); the rest
+after it, its spaces skipped */
+static boolean line_word(
+	char const *text,
+	char const *word,
+	char const **rest)
+{
+	long length = 0;
+
+	while (word[length] && tolower((unsigned char)text[length]) == word[length])
+		length++;
+	if (word[length] || (text[length] && text[length] != ' '))
+		return FALSE;
+	text += length;
+	while (*text == ' ')
+		text++;
+	*rest = text;
+	return TRUE;
+}
+
+/* the player a kick names: a number from sv_players, a whole name in either
+case, else the one name that starts with it. NONE for none, or for more
+than one */
+static long find_slot(
+	struct network_game const *game,
+	char const *text)
+{
+	char name[NAME_SIZE];
+	long slot;
+	long found = NONE;
+	long length = (long)strlen(text);
+	long number = 0;
+	long index;
+
+	while (length > 0 && text[length - 1] == ' ')
+		length--;
+	if (!length)
+		return NONE;
+	for (index = 0; index < length && isdigit((unsigned char)text[index]); index++)
+		number = number * 10 + (text[index] - '0');
+	if (index == length && number >= 1 && number <= HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
+		network_player_is_valid(&game->players[number - 1]))
+	{
+		return number - 1;
+	}
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		if (!network_player_is_valid(&game->players[slot]))
+			continue;
+		slot_name(game, slot, name, sizeof(name));
+		if ((long)strlen(name) == length && !_strnicmp(name, text, (size_t)length))
+			return slot;
+	}
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		if (!network_player_is_valid(&game->players[slot]))
+			continue;
+		slot_name(game, slot, name, sizeof(name));
+		if (!_strnicmp(name, text, (size_t)length))
+		{
+			if (found != NONE)
+				return NONE;
+			found = slot;
+		}
+	}
+	return found;
+}
+
+static void tally_text(
+	char *text,
+	long size)
+{
+	snprintf(text, (size_t)size, "%d of %d yes", vote_rules_count(&server_votes.vote, VOTE_RULES_YES),
+		vote_rules_needed(&server_votes.vote));
+}
+
+/* the teams evened out at random (team_change_move: no one's death, no
+penalty), each player told */
+static void shuffle_teams(
+	struct network_game *game)
+{
+	long slots[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long count = 0;
+	long index;
+
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		if (network_player_is_valid(&game->players[index]))
+			slots[count++] = index;
+	}
+	/* (a shuffle on the vote's own random numbers, never the game's) */
+	for (index = count - 1; index > 0; index--)
+	{
+		long other = (long)(vote_rules_next_random(&server_votes.vote) % (unsigned long)(index + 1));
+		long kept = slots[index];
+
+		slots[index] = slots[other];
+		slots[other] = kept;
+	}
+	for (index = 0; index < count; index++)
+	{
+		char text[96];
+		short team = (short)(index % 2);
+
+		if (game->players[slots[index]].team_index == team)
+			continue;
+		(void)team_change_move(slots[index], team, text, sizeof(text));
+		(void)server_moderation_notice(game->players[slots[index]].machine_index, FALSE, NULL,
+			team ? "Teams shuffled: you're on Blue Team" : "Teams shuffled: you're on Red Team");
+	}
+}
+
+/* what passed, done as an OP's command is, in the log and the audit file */
+static void vote_passed(
+	void)
+{
+	struct network_game *game = server_game();
+	char line[TEXT_SIZE];
+	char result[256];
+	char text[TEXT_SIZE];
+	long number;
+
+	switch (server_votes.kind)
+	{
+	case _vote_kick:
+		number = server_commands_machine_player(server_votes.about_machine, NULL, 0);
+		snprintf(text, sizeof(text), "Vote passed: %s is kicked", server_votes.about_name);
+		say(text);
+		if (number <= 0)
+			break;
+		if (server_votes.kick_ban_minutes > 0)
+			snprintf(line, sizeof(line), "sv_ban %ld %dm \"Voted out\"", number, server_votes.kick_ban_minutes);
+		else
+			snprintf(line, sizeof(line), "sv_kick %ld \"Voted out\"", number);
+		(void)server_commands_run_as(line, "chat", "vote", SERVER_ROLE_MODERATOR,
+			server_role_permissions(SERVER_ROLE_MODERATOR), result, sizeof(result));
+		break;
+	case _vote_shuffle:
+		say("Vote passed: teams shuffled");
+		if (game && game->variant.universal_variant.teams)
+			shuffle_teams(game);
+		break;
+	case _vote_end_game:
+		say("Vote passed: the game ends");
+		(void)server_commands_run_as("sv_end_game", "chat", "vote", SERVER_ROLE_MODERATOR,
+			server_role_permissions(SERVER_ROLE_MODERATOR), result, sizeof(result));
+		break;
+	}
+}
+
+static boolean vote_start(
+	struct network_game *game,
+	long machine_index,
+	long slot,
+	char const *name,
+	enum vote_kind kind,
+	char const *rest)
+{
+	struct vote_rules_settings settings;
+	unsigned char may_vote[VOTE_RULES_MAXIMUM_VOTERS];
+	unsigned long now = system_milliseconds();
+	unsigned long seed = 0;
+	char text[TEXT_SIZE];
+	long about = NONE;
+	long index;
+
+	if (!(server_votes.kinds & kind_bits[kind]))
+	{
+		tell(machine_index, kind == _vote_kick ? "Vote kicks are off on this server" :
+			kind == _vote_shuffle ? "Shuffle votes are off on this server" : "End game votes are off on this server");
+		return TRUE;
+	}
+	if (server_votes.vote.state == _vote_rules_voting)
+	{
+		tell(machine_index, "A vote is running: say !yes or !no");
+		return TRUE;
+	}
+	if (VALID_INDEX(machine_index, HALO_PORT_MAXIMUM_NETWORK_MACHINES) && server_votes.started[machine_index] &&
+		now - server_votes.started[machine_index] < (unsigned long)server_votes.cooldown * 1000UL)
+	{
+		tell(machine_index, "Wait a bit before starting another vote");
+		return TRUE;
+	}
+	if (kind == _vote_shuffle && !game->variant.universal_variant.teams)
+	{
+		tell(machine_index, "This game has no teams");
+		return TRUE;
+	}
+	if (kind == _vote_kick)
+	{
+		about = find_slot(game, rest);
+		if (about == NONE)
+		{
+			tell(machine_index, rest[0] ? "No one by that name, or more than one" : "Say who: !kick <name>");
+			return TRUE;
+		}
+		if (game->players[about].machine_index == machine_index)
+		{
+			tell(machine_index, "You can't vote yourself out");
+			return TRUE;
+		}
+	}
+	csmemset(may_vote, 0, sizeof(may_vote));
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS && index < VOTE_RULES_MAXIMUM_VOTERS; index++)
+	{
+		may_vote[index] = slot_may_vote(game, index) ? 1 : 0;
+		server_votes.machines[index] = may_vote[index] ? game->players[index].machine_index : NONE;
+	}
+	csmemset(&settings, 0, sizeof(settings));
+	settings.kind = _vote_rules_yes_no;
+	settings.seconds = server_votes.seconds;
+	settings.pass_percent = server_votes.percent;
+	settings.minimum_players = server_votes.minimum_players;
+	posix_random_bytes(&seed, sizeof(seed));
+	if (!vote_rules_start(&server_votes.vote, &settings, may_vote, (int)about, seed, now))
+	{
+		snprintf(text, sizeof(text), "A vote needs %d Chupathingy players", server_votes.minimum_players);
+		tell(machine_index, text);
+		return TRUE;
+	}
+	server_votes.kind = kind;
+	server_votes.reminded = FALSE;
+	snprintf(server_votes.starter, sizeof(server_votes.starter), "%s", name);
+	server_votes.about_machine = about != NONE ? game->players[about].machine_index : NONE;
+	if (about != NONE)
+		slot_name(game, about, server_votes.about_name, sizeof(server_votes.about_name));
+	else
+		server_votes.about_name[0] = 0;
+	if (VALID_INDEX(machine_index, HALO_PORT_MAXIMUM_NETWORK_MACHINES))
+		server_votes.started[machine_index] = now ? now : 1;
+	(void)vote_rules_cast(&server_votes.vote, (int)slot, VOTE_RULES_YES);
+	if (kind == _vote_kick)
+	{
+		snprintf(text, sizeof(text), "%s wants to kick %s. Say !yes or !no (%ds)", name, server_votes.about_name,
+			server_votes.seconds);
+	}
+	else
+	{
+		snprintf(text, sizeof(text), "%s wants to %s. Say !yes or !no (%ds)", name,
+			kind == _vote_shuffle ? "shuffle the teams" : "end the game", server_votes.seconds);
+	}
+	say(text);
+	server_audit("chat", name, SERVER_ROLE_NONE, "vote_start", kind_words[kind] + 1,
+		server_votes.about_name[0] ? server_votes.about_name : NULL, TRUE, NULL);
+	return TRUE;
+}
+
+/* ---------- public code */
+
+boolean server_votes_chat_line(
+	long machine_index,
+	long slot,
+	char const *name,
+	char const *text)
+{
+	struct network_game *game = server_game();
+	char const *rest;
+	long kind;
+	int choice;
+
+	while (*text == ' ')
+		text++;
+	if (!game || text[0] != '!' || !VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+		return FALSE;
+	for (kind = 0; kind < VOTE_KINDS; kind++)
+	{
+		if (line_word(text, kind_words[kind], &rest))
+			break;
+	}
+	if (kind < VOTE_KINDS)
+		choice = VOTE_RULES_NONE;
+	else if (line_word(text, "!yes", &rest))
+		choice = VOTE_RULES_YES;
+	else if (line_word(text, "!no", &rest))
+		choice = VOTE_RULES_NO;
+	else
+		return FALSE;
+	/* (a vote's words on a server with every kind off are a chat line like
+	any other) */
+	if (!server_votes.kinds)
+		return FALSE;
+	if (!slot_may_vote(game, slot))
+	{
+		tell(machine_index, "Votes are for Chupathingy players");
+		return TRUE;
+	}
+	if (kind < VOTE_KINDS)
+		return vote_start(game, machine_index, slot, name, (enum vote_kind)kind, rest);
+	if (server_votes.vote.state != _vote_rules_voting)
+	{
+		tell(machine_index, "No vote is running");
+		return TRUE;
+	}
+	if (!vote_rules_cast(&server_votes.vote, (int)slot, choice))
+	{
+		tell(machine_index, slot == server_votes.vote.about ? "This vote is about you" :
+			"You joined after this vote started");
+		return TRUE;
+	}
+	{
+		char tally[48];
+		char said[TEXT_SIZE];
+
+		tally_text(tally, sizeof(tally));
+		snprintf(said, sizeof(said), "Voted %s: %s", choice == VOTE_RULES_YES ? "yes" : "no", tally);
+		tell(machine_index, said);
+	}
+	return TRUE;
+}
+
+void server_votes_update(
+	void)
+{
+	struct network_game *game = server_game();
+	unsigned long now = system_milliseconds();
+	enum vote_rules_result result;
+	char text[TEXT_SIZE];
+	char tally[48];
+	long index;
+
+	if (server_votes.vote.state != _vote_rules_voting)
+		return;
+	if (!game)
+	{
+		vote_rules_stop(&server_votes.vote);
+		return;
+	}
+	/* (players who left, or whose slot is someone else's now, take their
+	vote with them; a kick ends when its player left) */
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS && index < VOTE_RULES_MAXIMUM_VOTERS; index++)
+	{
+		boolean gone = !network_player_is_valid(&game->players[index]) ||
+			(server_votes.machines[index] != NONE && game->players[index].machine_index != server_votes.machines[index]);
+
+		if (index == server_votes.vote.about)
+		{
+			if (!network_player_is_valid(&game->players[index]) ||
+				game->players[index].machine_index != server_votes.about_machine)
+			{
+				snprintf(text, sizeof(text), "Vote over: %s left", server_votes.about_name);
+				say(text);
+				vote_rules_stop(&server_votes.vote);
+				return;
+			}
+			continue;
+		}
+		if (gone && server_votes.vote.may_vote[index])
+		{
+			(void)vote_rules_leave(&server_votes.vote, (int)index);
+			server_votes.machines[index] = NONE;
+		}
+	}
+	result = vote_rules_update(&server_votes.vote, now);
+	tally_text(tally, sizeof(tally));
+	if (result == _vote_rules_passed)
+	{
+		vote_passed();
+		server_audit("chat", server_votes.starter, SERVER_ROLE_NONE, "vote_passed", kind_words[server_votes.kind] + 1,
+			server_votes.about_name[0] ? server_votes.about_name : NULL, TRUE, tally);
+		vote_rules_stop(&server_votes.vote);
+	}
+	else if (result == _vote_rules_failed)
+	{
+		snprintf(text, sizeof(text), "Vote failed: %s", tally);
+		say(text);
+		vote_rules_stop(&server_votes.vote);
+	}
+	else if (!server_votes.reminded && vote_rules_seconds_left(&server_votes.vote, now) <= REMINDER_SECONDS &&
+		server_votes.seconds > 2 * REMINDER_SECONDS)
+	{
+		server_votes.reminded = TRUE;
+		snprintf(text, sizeof(text), "%d seconds left to vote: %s", REMINDER_SECONDS, tally);
+		say(text);
+	}
+}
+
+void server_votes_set_kinds(
+	int kinds)
+{
+	server_votes.kinds = kinds & SERVER_VOTES_ALL;
+}
+
+void server_votes_set_seconds(
+	int seconds)
+{
+	server_votes.seconds = PIN(seconds, MINIMUM_SECONDS, MAXIMUM_SECONDS);
+}
+
+void server_votes_set_percent(
+	int percent)
+{
+	server_votes.percent = PIN(percent, 1, 100);
+}
+
+void server_votes_set_minimum_players(
+	int players)
+{
+	server_votes.minimum_players = PIN(players, 2, HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
+}
+
+void server_votes_set_cooldown(
+	int seconds)
+{
+	server_votes.cooldown = PIN(seconds, 0, MAXIMUM_COOLDOWN);
+}
+
+void server_votes_set_kick_ban_minutes(
+	int minutes)
+{
+	server_votes.kick_ban_minutes = PIN(minutes, 0, MAXIMUM_KICK_BAN_MINUTES);
+}
+
+int server_votes_kinds(void) { return server_votes.kinds; }
+int server_votes_seconds(void) { return server_votes.seconds; }
+int server_votes_percent(void) { return server_votes.percent; }
+int server_votes_minimum_players(void) { return server_votes.minimum_players; }
+int server_votes_cooldown(void) { return server_votes.cooldown; }
+int server_votes_kick_ban_minutes(void) { return server_votes.kick_ban_minutes; }
+
+#endif
+#endif
