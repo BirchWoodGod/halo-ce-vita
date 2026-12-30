@@ -1,7 +1,7 @@
-# The fuzz targets, every night and by hand. A pull request's tests only
-# replay the host's targets' saved regressions and seeds
-# (tools/fuzz_support.py), so a crash that fuzzing turns up fails here, on
-# main, and never someone else's change. The host's targets
+# The fuzz targets, every night and by hand. Each target replays its saved
+# regressions and seeds first (tools/fuzz_support.py): the Build's tests
+# don't replay them again (docs/ci.md). A crash that fuzzing turns up fails
+# here, on main, and never someone else's change. The host's targets
 # (tools/test_host_fuzz.py) and the Steam content and Workshop readers
 # (tools/test_steam_content.py, tools/test_workshop_list.py) each fuzz for
 # the seconds given; the map loader's targets (tools/test_map_fuzz.py) run

@@ -217,9 +217,11 @@ struct index_reader
 	int kind;
 	int matches;
 	struct map_index_entry *entry;
-	/* (blacklisted: the hashes, either NULL) */
+	/* (blacklisted: the hashes, either NULL; or a Workshop item's id as
+	its entry's hash spells it, NULL) */
 	const unsigned char *sha256;
 	const unsigned char *map_hash;
+	const char *workshop_hash;
 	int blocked;
 	struct map_index_block *block;
 };
@@ -405,6 +407,8 @@ static int read_block(struct json *json, struct index_reader *reader, char *why,
 				block.kind = MAP_INDEX_BLOCK_SHA256;
 			else if (!strcmp(text, "map_hash"))
 				block.kind = MAP_INDEX_BLOCK_MAP_HASH;
+			else if (!strcmp(text, "workshop"))
+				block.kind = MAP_INDEX_BLOCK_WORKSHOP;
 			else
 				known_kind = 0;
 		}
@@ -432,6 +436,24 @@ static int read_block(struct json *json, struct index_reader *reader, char *why,
 	/* (a kind of hash this build does not know: one it has no file of) */
 	if (!known_kind)
 		return 1;
+	if (block.kind == MAP_INDEX_BLOCK_WORKSHOP)
+	{
+		/* (an id's digits, zeros before them: nothing else is one) */
+		int index;
+
+		for (index = 0; index < 64; index++)
+		{
+			if (hash_text[index] < '0' || hash_text[index] > '9' || (index < 44 && hash_text[index] != '0'))
+				return fail(why, why_size, "a blacklist entry's Workshop id is wrong");
+		}
+		if (reader && !reader->blocked && reader->workshop_hash && !strcmp(reader->workshop_hash, hash_text))
+		{
+			reader->blocked = 1;
+			if (reader->block)
+				*reader->block = block;
+		}
+		return 1;
+	}
 	if (reader && !reader->blocked)
 	{
 		const unsigned char *hash = block.kind == MAP_INDEX_BLOCK_SHA256 ? reader->sha256 : reader->map_hash;
@@ -728,6 +750,29 @@ int map_index_blacklisted(const char *document, size_t size, const unsigned char
 	memset(&reader, 0, sizeof(reader));
 	reader.sha256 = sha256;
 	reader.map_hash = map_hash;
+	reader.block = block;
+	return read_index(document, size, &info, &reader, why, (int)sizeof(why)) && reader.blocked;
+}
+
+int map_index_workshop_blacklisted(const char *document, size_t size, const char *workshop_id,
+	struct map_index_block *block)
+{
+	struct map_index_info info;
+	struct index_reader reader;
+	char why[8], hash[65];
+	size_t length = workshop_id ? strlen(workshop_id) : 0, index;
+
+	if (!length || length > 20)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		if (workshop_id[index] < '0' || workshop_id[index] > '9')
+			return 0;
+	}
+	memset(hash, '0', 64 - length);
+	memcpy(hash + 64 - length, workshop_id, length + 1);
+	memset(&reader, 0, sizeof(reader));
+	reader.workshop_hash = hash;
 	reader.block = block;
 	return read_index(document, size, &info, &reader, why, (int)sizeof(why)) && reader.blocked;
 }

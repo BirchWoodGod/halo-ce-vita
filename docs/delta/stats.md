@@ -48,6 +48,16 @@ its own report of the game; a game it hosted, unless
 `network.report_hosted_games` is off. A host's word about who a player is is never taken. No
 IP address is ever recorded or sent, by the game or the site.
 
+### Bots
+
+A game with bots in it (the multiplayer bots, or a dedicated server's bots
+module, such as [C] Red vs Blue's) is recorded when a person played in it
+too. Each bot's line has `"bot": true` and is in full, like a Chupathingy
+player's. A game of bots alone, with no person in it, is not sent. The site
+keeps bots' lines on the match page, marked as bots, and counts them for no
+player, player count, medal, leaderboard or record (below). Older builds
+never sent a game that had bots in it; the batch's fields are the same.
+
 ## The batch
 
 JSON, gzip on the wire. `t` is seconds since the game started; positions
@@ -235,5 +245,6 @@ server health 90, moderation 365; past a size budget
 go first. Pages: `/matches/N`, `/players/<who>/stats`, `/maps`,
 `/maps/<map>`, `/servers`, `/servers/N`, `/records`; the interface is on
 the site's `/api`. Leaderboards and records count ranked matches only (two
-or more players, no bots, a minute or more). A confirmed player can hide
+or more players, no bots, a minute or more): a game with bots is on the
+match pages and in its players' own stats, but never ranked. A confirmed player can hide
 their stats or their heatmaps from their profile.
