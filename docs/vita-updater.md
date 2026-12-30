@@ -36,15 +36,15 @@ ends quietly.
 | --- | --- | --- |
 | `update.auto` | `true` | one check at each start |
 | `update.channel` | `"stable"` | `"stable"`, `"beta"` or `"nightly"` |
-| `update.repository` | `"ChupathingyCE/halo-ce-vita"` | the GitHub repository, owner/name |
+| `update.repository` | `"ChupathingyCE/warthog-vita"` | the GitHub repository, owner/name |
 | `update.api` | `"https://api.github.com"` | where the release list is asked for |
 | `update.downloads` | `""` | where a release's files are; empty: the repository's releases on GitHub |
 
 Only `https://` addresses are taken. A test build (below) also takes `http://`.
 
 **Where the updates come from is a setting, not part of the build.**
-`ChupathingyCE/halo-ce-vita` is only the default, a placeholder until the
-beta's repository exists. To point an installed app at another repository,
+`ChupathingyCE/warthog-vita` (once `ChupathingyCE/halo-ce-vita`, whose old
+name GitHub sends on to the new one) is only the default. To point an installed app at another repository,
 with no rebuild, either:
 
 - edit `ux0:data/warthog-vita/config.toml` on the card:
