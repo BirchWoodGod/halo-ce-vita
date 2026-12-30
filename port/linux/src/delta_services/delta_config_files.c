@@ -16,6 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta_titles.h"
 #include "delta_config_files.h"
 #include "../game_files.h"
+#include "../game_files_readers.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -708,6 +709,150 @@ int delta_config_tip(int title, unsigned int pick, char *text, int size)
 			}
 		}
 	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+/* ---------- the JSON kinds */
+
+/* the settings a title's network.json may set, with the built-in values
+(a title not here has none). Halo 2's search tuning is the original's
+(halo2-decompiled, network_tuning_defaults.cpp:
+network_configuration_set_defaults), read for the searches and ranks to
+come; the events' are ours (port_config.c's network.events_*) */
+static const struct game_files_setting halo1_settings[] =
+{
+	{ "events_positions", 2, 0, 60 },
+	{ "events_limit", 40000, 64, 200000 },
+};
+
+static const struct game_files_setting halo2_settings[] =
+{
+	{ "events_positions", 2, 0, 60 },
+	{ "events_limit", 40000, 64, 200000 },
+	{ "extra_gather_time", 60000, 0, 3600000 },
+	{ "base_search_time", 240000, 0, 3600000 },
+	{ "extra_search_time", 60000, 0, 3600000 },
+	{ "maximum_search_result_count", 150, 1, 1000 },
+	{ "initial_search_score", 200, 0, 10000 },
+	{ "final_search_score", 100, 0, 10000 },
+	{ "rewarded_level_gap", 4, 0, 100 },
+	{ "equal_level_bonus", 100, 0, 10000 },
+	{ "level_bonus_baseline", 25, 0, 10000 },
+	{ "exact_fit_bonus", 50, 0, 10000 },
+	{ "partial_results_wait_time", 5000, 0, 600000 },
+	{ "missing_player_wait_time", 10000, 0, 600000 },
+	{ "maximum_wait_bonus", 100, 0, 10000 },
+	{ "party_team_bonus", 100, 0, 10000 },
+	{ "rating_gap_penalty", 50, 0, 10000 },
+};
+
+static const struct game_files_setting *title_settings(int title, int *count)
+{
+	switch (titles_known(title))
+	{
+	case TITLE_HALO1:
+		*count = (int)(sizeof(halo1_settings) / sizeof(halo1_settings[0]));
+		return halo1_settings;
+	case TITLE_HALO2:
+		*count = (int)(sizeof(halo2_settings) / sizeof(halo2_settings[0]));
+		return halo2_settings;
+	default:
+		*count = 0;
+		return NULL;
+	}
+}
+
+/* (under the lock) the set's file of a kind for title: its bytes and
+length, else NULL */
+static const char *kind_data(int title, int kind, size_t *size)
+{
+	const struct game_files_entry *entry;
+	int at = 0;
+
+	if (!files.set || files.set->title != titles_known(title) || !(entry = set_entry(files.set, kind, &at)))
+		return NULL;
+	*size = entry->size;
+	return files.set->data[at];
+}
+
+int delta_config_setting(int title, const char *playlist, const char *name, long long *value)
+{
+	long long values[GAME_FILES_READERS_SETTINGS_MOST];
+	const struct game_files_setting *settings;
+	const char *data;
+	size_t size = 0;
+	int count, index, result = DELTA_SERVICE_OFFLINE;
+
+	settings = title_settings(title, &count);
+	for (index = 0; index < count && (!name || strcmp(settings[index].name, name)); index++)
+		;
+	if (!value || index >= count)
+		return DELTA_SERVICE_BAD;
+	*value = settings[index].fallback;
+	pthread_mutex_lock(&files_lock);
+	data = kind_data(title, DELTA_CONFIG_NETWORK, &size);
+	if (data && game_files_network(data, size, settings, count, playlist, values))
+	{
+		*value = values[index];
+		result = DELTA_SERVICE_OK;
+	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+int delta_config_playlist_text(int title, const char *playlist, char *name, int name_size, char *description,
+	int description_size)
+{
+	const char *data;
+	size_t size = 0;
+	int result = DELTA_SERVICE_OFFLINE;
+
+	if (name && name_size > 0)
+		name[0] = 0;
+	if (description && description_size > 0)
+		description[0] = 0;
+	pthread_mutex_lock(&files_lock);
+	data = kind_data(title, DELTA_CONFIG_PLAYLISTS, &size);
+	if (data && game_files_playlist(data, size, playlist, name, name_size > 0 ? (size_t)name_size : 0,
+		description, description_size > 0 ? (size_t)description_size : 0))
+	{
+		result = DELTA_SERVICE_OK;
+	}
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+int delta_config_game_set(int title, const char *id, struct game_files_game_set *set)
+{
+	const char *data;
+	size_t size = 0;
+	int result = DELTA_SERVICE_OFFLINE;
+
+	if (!set)
+		return DELTA_SERVICE_BAD;
+	memset(set, 0, sizeof(*set));
+	pthread_mutex_lock(&files_lock);
+	data = kind_data(title, DELTA_CONFIG_GAME_SETS, &size);
+	if (data && game_files_game_set(data, size, id, set))
+		result = DELTA_SERVICE_OK;
+	pthread_mutex_unlock(&files_lock);
+	return result;
+}
+
+int delta_config_ban_text(int title, int reason, char *text, int size)
+{
+	const char *data;
+	size_t length = 0;
+	int result = DELTA_SERVICE_OFFLINE;
+
+	if (!text || size <= 0)
+		return DELTA_SERVICE_BAD;
+	text[0] = 0;
+	pthread_mutex_lock(&files_lock);
+	data = kind_data(title, DELTA_CONFIG_BAN_TEXTS, &length);
+	if (data && game_files_ban_text(data, length, reason, text, (size_t)size))
+		result = DELTA_SERVICE_OK;
 	pthread_mutex_unlock(&files_lock);
 	return result;
 }

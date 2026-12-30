@@ -27,8 +27,8 @@ void h3_gameplay_player_rules_apply(unsigned char *collision_model, unsigned cha
 
 /* (halo2_mode.c, a Halo 3 level loaded) Halo 3's gravity: 4.1712594 world
 units a second squared, Halo 2's (the constant sits in the disc's executable;
-a jump in Xenia falls at 4.24 +-2%), where Halo CE's is 3.2087 */
-void h3_gameplay_map_loaded(void);
+a jump in Xenia falls at 4.24 +-2%), where Halo CE's is 3.2087; and the level's own magnetism and movement numbers, read from MAP_NAME's globals */
+void h3_gameplay_map_loaded(char const *map_name);
 
 /* each tick (h3_equipment_update): the body's recharge, the probe */
 void h3_gameplay_update(void);

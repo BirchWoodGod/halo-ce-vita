@@ -1329,7 +1329,8 @@
   function showLink(link) {
     const before = linkState;
     linkState = link.enabled ? link.state : 'off';
-    const url = link.code ? link.site + '/servers/link?code=' + encodeURIComponent(link.code) : '';
+    // (the server says which page; an older server's answer has no page)
+    const url = link.code ? (link.page || link.site + '/servers/link?code=' + encodeURIComponent(link.code)) : '';
     const states = {
       off: 'Not linked. Linking lets you manage this server, and give people roles here, from your profile on the Chupathingy site.',
       linking: link.code ? 'Linking: the code is ' + link.code + '.' : 'Linking: the owner is finishing it on the site.',

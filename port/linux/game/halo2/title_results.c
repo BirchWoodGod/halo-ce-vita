@@ -256,6 +256,73 @@ void title_results_free(char *json)
 	free(json);
 }
 
+char *title_results_own_json(struct title_results_game const *game, int const *local, int local_count, size_t *length)
+{
+	struct text text = { NULL, 0, 0, 0 };
+	int index, other;
+
+	text_append(&text, "{\"version\": %d, \"kind\": \"own\", \"title\": ", TITLE_RESULTS_VERSION);
+	text_string(&text, game->title ? game->title : "");
+	/* the game, as the host's document names it */
+	text_append(&text, ",\n \"game\": {");
+	if (game->invite[0])
+	{
+		text_append(&text, "\"invite\": ");
+		text_string(&text, game->invite);
+		text_append(&text, ", ");
+	}
+	text_append(&text, "\"map\": ");
+	text_string(&text, game->map);
+	text_append(&text, ", \"gametype\": ");
+	text_string(&text, game->gametype);
+	if (game->playlist[0])
+	{
+		text_append(&text, ", \"playlist\": ");
+		text_string(&text, game->playlist);
+	}
+	text_append(&text, ", \"teams\": %d, \"ended\": %ld},\n \"reporter\": {\"slots\": [", game->teams ? 1 : 0,
+		game->ended);
+	for (index = 0, other = 0; local && index < local_count; index++)
+	{
+		if (local[index] < 0 || local[index] >= game->player_count || !game->players[local[index]].used)
+			continue;
+		text_append(&text, "%s%d", other++ ? ", " : "", local[index]);
+	}
+	text_append(&text, "]},\n \"teams\": [");
+	for (index = 0, other = 0; index < game->team_count; index++)
+	{
+		struct title_results_team const *team = &game->team_rows[index];
+
+		if (!team->used)
+			continue;
+		text_append(&text, "%s{\"team\": %d, \"place\": %d, \"score\": %ld}", other++ ? ", " : "", team->team,
+			team->place, team->score);
+	}
+	text_append(&text, "],\n \"players\": [");
+	for (index = 0, other = 0; index < game->player_count; index++)
+	{
+		struct title_results_player const *player = &game->players[index];
+
+		if (!player->used)
+			continue;
+		text_append(&text, "%s\n  {\"slot\": %d, \"name\": ", other++ ? "," : "", index);
+		text_string(&text, player->name);
+		text_append(&text, ", \"team\": %d, \"bot\": %s, \"quit\": %s, \"place\": %d, \"score\": %ld, "
+			"\"kills\": %ld, \"deaths\": %ld, \"assists\": %ld, \"betrayals\": %ld, \"suicides\": %ld}",
+			player->team, player->bot ? "true" : "false", player->quit ? "true" : "false", player->place, player->score,
+			player->kills, player->deaths, player->assists, player->betrayals, player->suicides);
+	}
+	text_append(&text, "]}\n");
+	if (text.failed)
+	{
+		free(text.data);
+		return NULL;
+	}
+	if (length)
+		*length = text.length;
+	return text.data;
+}
+
 char *title_results_json(struct title_results_game const *game, size_t *length)
 {
 	struct text text = { NULL, 0, 0, 0 };

@@ -854,6 +854,25 @@ static real fade(long until, long now)
 	return left <= 0 ? 0.0f : left >= FADE_TICKS ? 1.0f : (real)left / (real)FADE_TICKS;
 }
 
+/* (hud_messaging.c, a Halo 2 level's HUD messages drawn) how far down
+the messages' lines may reach this frame, each local player's: the
+objective line goes under them, not over the action prompt or a printed
+line ("Updating profile...") */
+static struct
+{
+	short bottom;
+	long at;
+} h2_text_messages[MAXIMUM_LOCAL_PLAYERS];
+
+void h2_script_text_messages_bottom(short local_player_index, short bottom)
+{
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+	{
+		h2_text_messages[local_player_index].bottom = bottom;
+		h2_text_messages[local_player_index].at = game_time_get();
+	}
+}
+
 /* (hud.c, after the messages) the scripts' text on the HUD */
 void h2_script_text_draw(short local_player_index)
 {
@@ -1004,8 +1023,18 @@ void h2_script_text_draw(short local_player_index)
 	/* (the training prompt: centred, a third down) */
 	if (h2_text.training_shown && h2_text.training[0])
 		text_draw(h2_text.training, (short)(x0 + width / 6), (short)(x1 - width / 6), (short)(y0 + height / 3), height, 2, 1.0f);
-	/* (a new objective: left, under the HUD's top) */
+	/* (a new objective: left, under the HUD's top - under the HUD
+	messages' lines when they reach further, which share that corner) */
 	if (h2_text.objective[0] && now < h2_text.objective_until)
-		text_draw(h2_text.objective, (short)(x0 + width / 24), (short)(x0 + width / 2), (short)(y0 + height / 5), height, 0,
+	{
+		short top = (short)(y0 + height / 5);
+
+		if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS &&
+			now - h2_text_messages[local_player_index].at <= 1 && y0 + h2_text_messages[local_player_index].bottom > top)
+		{
+			top = (short)(y0 + h2_text_messages[local_player_index].bottom);
+		}
+		text_draw(h2_text.objective, (short)(x0 + width / 24), (short)(x0 + width / 2), top, height, 0,
 			fade(h2_text.objective_until, now));
+	}
 }

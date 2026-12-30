@@ -474,7 +474,7 @@ static short find_aim_assist_targets_recursive(
 
 		if (TEST_FLAG(_object_mask_unit, object->object.type) &&
 			!TEST_FLAG(object->object.flags, _object_invisible_bit) &&
-			unit_get(object_index)->unit.active_camouflage<1.f &&
+			unit_get(object_index)->unit.active_camouflage<HALO2_ELSE(__extension__ ({ boolean halo3_mode_active(void); /* port: Halo 3 passes over a target 0.9 or more camouflaged (tu/blamlibxbox/aim_assist.cpp:391, Aaron Summers' decomp f0728e3) */ halo3_mode_active() ? 0.9f : 1.f; }), 1.f) &&
 			sphere_intersects_cone3d(&object->object.bounding_sphere_center, object->object.bounding_sphere_radius,
 				position, direction, distance, angle_sine, angle_cosine))
 		{

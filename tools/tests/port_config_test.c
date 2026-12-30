@@ -220,6 +220,13 @@ void SDL_free(void *memory)
 int settings_rows_test_main(int argc, char **argv);
 #endif
 
+static int test_nvidia;
+
+static int test_renderer_nvidia(void)
+{
+	return test_nvidia;
+}
+
 int main(int argc, char **argv)
 {
 	int index = 2;
@@ -482,6 +489,18 @@ int main(int argc, char **argv)
 		return 0;
 	}
 #endif
+	else if (argc >= 3 && !strcmp(argv[1], "renderer"))
+	{
+		/* (the RENDERER row's value on a card that is NVIDIA's, or not, and
+		with a pick written first: config_renderer_shown) */
+		test_nvidia = !strcmp(argv[2], "nvidia");
+		config_renderer_nvidia = test_renderer_nvidia;
+		if (argc >= 4 && !config_write("display.renderer", argv[3]))
+			printf("write failed\n");
+		printf("display.renderer_shown=%s\n", config_renderer_shown());
+		printf("display.renderer_chosen=%d\n", config_chosen("display.renderer"));
+		return 0;
+	}
 	else if (argc >= 3 && !strcmp(argv[1], "answer"))
 	{
 		config_new_defaults_answer(!strcmp(argv[2], "new"));
