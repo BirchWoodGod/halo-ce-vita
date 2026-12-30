@@ -63,9 +63,12 @@ HALO_H3_SOUND=0: the stand-ins as before.
 #undef realloc
 #undef calloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+/* (the reads of the level's map through the sound's mirror: h3_sound_mirror.c) */
+#include "../halo3/h3_sound_mirror.h"
 
 void platform_log(char const *format, ...);
 struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size);
+void h3_sound1_mirror_walk(void);
 
 /* ---------- constants */
 
@@ -465,6 +468,8 @@ void h3_sounds_map_loaded(char const *map_name)
 		platform_log("h3 sound: %s: %s", map_name, why);
 		return;
 	}
+	/* (its reads noted from now on, for a mirror the cache can close for) */
+	h3sm_level_begin(h3_sound.cache);
 	if (!h3_cache_is_x360(h3_sound.cache))
 	{
 		/* (MCC's maps' sounds are FMOD banks: not read here) */
@@ -551,7 +556,7 @@ float h3_sound_stand_in_seconds(char const *stand_in)
 	struct sound_pitch_range const *range;
 	struct sound_permutation const *p;
 
-	if (!h3_sound.cache || tag_index == NONE || !(d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index)) ||
+	if ((!h3_sound.cache && !h3sm_frozen()) || tag_index == NONE || !(d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index)) ||
 		d->pitch_ranges.count < 1)
 	{
 		return 0.0f;
@@ -572,15 +577,40 @@ void h3_sounds_unloaded(void)
 	if (h3_sound.cache)
 		h3_cache_close(h3_sound.cache);
 	h3_sound.cache = NULL;
+	h3sm_level_end();
 	h3_sound.count = 0;
 #if !defined(HALO_BINK_FFMPEG)
 	h3_sound_pack_close();
 #endif
 }
 
+/* (a console's Halo 3 level settled, port/linux/game/halo3/h3_settle.c) a
+level playing its sound pack: what the sound may read of the map kept in the
+sound's mirror, and the map's cache closed, so its tag section's translation
+can be let go. The mirror's KB, -1 if the cache stays open */
+long h3_sounds_cache_release(void)
+{
+	long kb = -1;
+
+#if !defined(HALO_BINK_FFMPEG)
+	if (!h3_sound.cache || !h3_sound_pack_is_open())
+		return -1;
+	h3_sound1_cache_lock(TRUE);
+	h3_sound1_mirror_walk();
+	kb = h3sm_freeze();
+	if (kb >= 0)
+	{
+		h3_cache_close(h3_sound.cache);
+		h3_sound.cache = NULL;
+	}
+	h3_sound1_cache_lock(FALSE);
+#endif
+	return kb;
+}
+
 boolean h3_sound_permutation(struct sound_permutation const *permutation)
 {
-	return h3_sound.cache && (unsigned long)permutation->samples.pad == H3_SOUND_MAGIC &&
+	return (h3_sound.cache || h3sm_frozen()) && (unsigned long)permutation->samples.pad == H3_SOUND_MAGIC &&
 		permutation->compression == H2_SOUND_PERMUTATION_COMPRESSION &&
 		permutation->samples.file_offset >= 0 && permutation->samples.file_offset < h3_sound.count;
 }

@@ -139,6 +139,8 @@ int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
 #ifdef HALO_64BIT
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 #endif
+/* (the reads of the level's map through the sound's mirror, kept once the map is closed: h3_sound_mirror.c) */
+#include "../halo3/h3_sound_mirror.h"
 
 void platform_log(char const *format, ...);
 long h3_level_made_bsp(void);
@@ -3321,6 +3323,36 @@ void h3_sound1_cache_lock(boolean take)
 boolean h3_sound1_active(void)
 {
 	return s1.active;
+}
+
+/* (h3_sound.c, the sound's lock held, before its mirror is made) what the
+sound may read of the level's map later read now, so the mirror holds it:
+every sound tag's definition (while the sounds' table has room for them all
+and the sounds still to come), the acoustics of every cluster */
+void h3_sound1_mirror_walk(void)
+{
+	long i, tags, sounds = 0, read = 0;
+	struct h3_cache_tag t;
+
+	if (!s1.cache)
+		return;
+	tags = h3_cache_tag_count(s1.cache);
+	for (i = 0; i < tags; i++)
+	{
+		if (h3_cache_tag_get(s1.cache, i, &t) && t.group_tag == 'snd!')
+			sounds++;
+	}
+	if (s1.sound_count + sounds <= S1_SOUNDS - 256)
+	{
+		for (i = 0; i < tags; i++)
+		{
+			if (h3_cache_tag_get(s1.cache, i, &t) && t.group_tag == 'snd!' && sound_get(i) != NONE)
+				read++;
+		}
+	}
+	acoustics_most_used();
+	platform_log("h3 sound1: %s: before the mirror: %ld of the level's %ld sound tags read (%ld in the sounds' table)", s1.map, read,
+		sounds, s1.sound_count);
 }
 
 void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)

@@ -567,6 +567,7 @@ port/linux/game/halo2/h3_foliage.c                                  modes/halo2 
 port/linux/game/halo2/h3_sound1.c                                   modes/halo2       halo2
 port/linux/game/halo3/h3_sound_pack.c                               modes/halo2       halo2
 port/linux/game/halo3/h3_settle.c                                   modes/halo2       halo2
+port/linux/game/halo3/h3_sound_mirror.c                             modes/halo2       halo2
 port/linux/game/halo2/hud1_zoom.c                                   modes/halo2       halo2
 port/linux/game/halo2/title_profile.c                               modes/halo2       halo2
 port/linux/game/halo2/workshop_map_list.c                           modes/halo2       halo2

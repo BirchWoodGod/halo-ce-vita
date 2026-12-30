@@ -10,8 +10,9 @@ window).
 The level's load, its HUD, scoreboard, waypoints, medals and Forge strings
 open the map and close it in the first frames; in play only the pause screen
 opens it again (h3_pause_ui.inc reads its screens once a level), so they are
-read here first. A level whose sound pack is open keeps its translation: the
-sound reads Halo 3's sound tags from it all match (h3_sound1.c).
+read here first. A level whose sound pack is open has the sound read Halo 3's
+sound tags all match: what it reads is kept in its mirror first and its cache
+closed (h3_sound.c, h3_sound_mirror.c; HALO_H3_SOUND_MIRROR=0 keeps it open).
 
 HALO_H3_UNPARK=0 in the environment (env.txt on the Vita) leaves the
 translation parked, as before.
@@ -25,6 +26,7 @@ translation parked, as before.
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
 boolean h3_pause_ui_available(boolean campaign);
+long h3_sounds_cache_release(void);
 boolean game_engine_running(void);
 long game_time_get(void);
 extern long global_scenario_index;
@@ -54,6 +56,13 @@ void h3_level_settle_update(void)
 	}
 	settled = halo_map_generation;
 	h3_pause_ui_available(FALSE);
+	/* (a level playing its sound pack: the sound's reads kept in its mirror, its cache closed, h3_sound.c) */
+	{
+		long mirror_kb = h3_sounds_cache_release();
+
+		if (mirror_kb >= 0)
+			platform_log("h3 settle: the sound's reads of the map kept apart (%ld KB): its cache closed", mirror_kb);
+	}
 #ifdef H3_CACHE_UNPARK
 	{
 		long freed_kb = h3_cache_translation_unpark();
@@ -61,7 +70,7 @@ void h3_level_settle_update(void)
 		if (freed_kb >= 0)
 			platform_log("h3 settle: the level's map translation let go (%ld KB)", freed_kb);
 		else
-			platform_log("h3 settle: the level's map translation is held by an open cache (the sound's, with a sound pack): kept");
+			platform_log("h3 settle: the level's map translation is held by an open cache: kept");
 	}
 #else
 	platform_log("h3 settle: the pause screen read; this build keeps the map's translation parked");
