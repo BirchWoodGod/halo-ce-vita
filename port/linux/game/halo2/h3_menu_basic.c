@@ -62,7 +62,17 @@ interface font.
 #include "halo2_mode.h"
 #include "mpbots.h"
 #include "h3_appearance.h"
+#include "h3_armor.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
+#include "camera/director.h"
+#include "physics/collisions.h"
+#include "game/game_engine.h"
+#include "tag_files/tag_groups.h"
 #include "h3_cache.h"
+#include "h3_sound1.h"
+#include "networking/network_game_globals.h"
+#include "h3_fx_tags.h"
 #include "player_models.h"
 #include "../title_profile.h"
 #include "interface/player_ui.h"
@@ -70,6 +80,7 @@ interface font.
 #include "saved games/saved_game_files.h"
 #include "h3_menu_basic_look.h"
 #include "h3_match.h"
+#include "h3_social.h"
 #include "h3_film.h"
 #include "h3_online.h"
 #include "../../src/delta_services/delta_config_files.h"
@@ -104,6 +115,10 @@ void h3_menu_basic_update(void);
 int h3_menu_basic_draw(void const *bounds);
 char const *h3_menu_basic_map_title(char const *file);
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);
+/* (Chupathingy's own front end, halo3/h3_front_screens.inc and h3_front_scene.inc, included below) */
+boolean h3_front_ours(void);
+char const *h3_front_scene_map(void);
+boolean h3_front_scene_up(void);
 boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer);
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
@@ -120,6 +135,11 @@ int h3_menu_basic_draw(void const *bounds) { (void)bounds; return FALSE; }
 boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer) { (void)pointer; return FALSE; }
 char const *h3_menu_basic_map_title(char const *file) { (void)file; return NULL; }
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial) { (void)file; *width = *height = *serial = 0; return NULL; }
+boolean h3_front_ours(void) { return FALSE; }
+char const *h3_front_scene_map(void) { return NULL; }
+boolean h3_front_scene_up(void) { return FALSE; }
+int h3_front_frame_wanted(void) { return FALSE; }
+void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra) { (void)pixels; (void)width; (void)height; (void)bgra; }
 
 #else
 
@@ -152,9 +172,25 @@ enum
 	/* (MATCHMAKING: Delta's Halo 3 playlists, the 360's flow - h3_match.c) */
 	_basic_screen_matchmaking,
 	_basic_screen_playlists,
+	/* (FRIENDS: Delta's friends, a player's card - h3_social.c) */
+	_basic_screen_friends,
+	_basic_screen_player,
+	/* (FRIENDS' clan row: the clan's roster) */
+	_basic_screen_clan,
 	/* (THEATER: its lobby - FILM, START FILM, SAVE FILM - and SELECT FILM, the films this engine records: h3_film.h) */
 	_basic_screen_theater,
 	_basic_screen_films,
+	/* (Chupathingy's own front end's screens, h3_front_screens.inc: the campaign lobby and its SELECT MISSION and SELECT
+	DIFFICULTY, JOIN GAME, the Forge lobby, SETTINGS' CONTROLS and DISPLAY tabs - APPEARANCE is PROFILE -,
+	SELECT GAME TYPE; its THEATER is the Theater above, h3_film.h) */
+	_basic_screen_campaign3,
+	_basic_screen_missions,
+	_basic_screen_difficulty,
+	_basic_screen_join,
+	_basic_screen_forge,
+	_basic_screen_controls,
+	_basic_screen_display,
+	_basic_screen_games,
 	NUMBER_OF_BASIC_SCREENS,
 
 	_basic_up = 0,
@@ -163,6 +199,9 @@ enum
 	_basic_right,
 	_basic_accept,
 	_basic_back,
+	/* (LB / RB, Q / E: SETTINGS' tabs, Chupathingy's own front end's) */
+	_basic_tab_left,
+	_basic_tab_right,
 	NUMBER_OF_BASIC_INPUTS,
 
 	_basic_main_host = 0,
@@ -177,6 +216,14 @@ enum
 	_basic_main_matchmaking,
 	_basic_main_forge,
 	_basic_main_theater,
+	_basic_main_friends,
+	/* (Chupathingy's own front end's CLAN: FRIENDS' clan row on the main menu) */
+	_basic_main_clan,
+	/* (Chupathingy's own front end's main menu: h3_front_screens.inc) */
+	_basic_main_custom,
+	_basic_main_join,
+	_basic_main_settings,
+	_basic_main_quit,
 	NUMBER_OF_BASIC_MAIN_ROWS,
 
 	/* (the Theater lobby's rows: FILM, START FILM, SAVE FILM - a recent film kept with the saved films) */
@@ -197,6 +244,11 @@ enum
 	_basic_profile_new,
 	_basic_profile_name,
 	_basic_profile_model,
+	/* (the armour worn on each of the four parts: the multiplayer bipeds' own permutations, read from the files) */
+	_basic_profile_helmet,
+	_basic_profile_left,
+	_basic_profile_right,
+	_basic_profile_chest,
 	_basic_profile_primary,
 	_basic_profile_secondary,
 	_basic_profile_detail,
@@ -424,6 +476,36 @@ static struct
 	char film_chosen_file[256];
 } basic;
 
+/* (Chupathingy's own front end: its screens' presses and drawing, h3_front_screens.inc; its background,
+h3_front_scene.inc) */
+static boolean front_accept(void);
+static boolean front_back(void);
+static boolean front_move(short input, short rows);
+static short front_row_count(void);
+static short front_main_rows(short *rows);
+static int front_draw(boolean scene);
+static void h3fs_camera_update(unsigned long now);
+static boolean h3fs_stills_draw(float left, float right, unsigned long now);
+static void h3fs_sounds_keep(void);
+static void h3fs_sound(short which);
+static void h3fs_returned(void);
+static float h3fs_fade_now(void);
+static void h3fs_remember_played(void);
+static boolean front_quit_asked(void);
+static void front_quit_answer(boolean quit);
+static void front_tab_step(short delta);
+static boolean front_maps_for_forge(void);
+static boolean front_campaign_here(void);
+static boolean front_lobby_kept_campaign(void);
+/* (a press on Chupathingy's own front end: the screen, the focus, the dialogs and the note before it; the press, and
+whether it changed a value sideways) */
+struct front_press
+{
+	short screen, focus, input;
+	boolean dialog, quit, side;
+	unsigned long note_at;
+};
+static void front_press_sound(struct front_press const *before);
 /* (h3_menu_basic_choice_open) a question of the game's own over the screen (h2_workshop_join.c's): its title, message
 and up to three answers, one focused; its answer kept for the asker - NONE until there is one, the answer's row, or
 count for B */
@@ -1297,6 +1379,136 @@ static short color_nearest(uint8_t const rgb[3])
 	return best;
 }
 
+/* the armour's choices: each part's permutations of the multiplayer bipeds' own models (objects\characters\masterchief\
+mp_masterchief\mp_masterchief, objects\characters\elite\mp_elite\mp_elite: the render model's regions at 0xC, 0x10 each - the
+name's string id first, the permutations at 4, 0x18 each, a name's string id first), from the first multiplayer map that
+opens, "base" first. "realtime" and "ui" are not armour, nor a name a profile can't keep (h3_appearance_valid: lower case
+letters, digits and "_") */
+enum { BASIC_ARMOR_CHOICES = 128, BASIC_ARMOR_NAME = 16 };
+static struct
+{
+	boolean read;
+	short count[H3_APPEARANCE_MODELS][H3_APPEARANCE_PARTS];
+	char names[H3_APPEARANCE_MODELS][H3_APPEARANCE_PARTS][BASIC_ARMOR_CHOICES][BASIC_ARMOR_NAME];
+} basic_armor;
+
+static void armor_read(void)
+{
+	static char const *const models[H3_APPEARANCE_MODELS] =
+	{
+		"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\elite\\mp_elite\\mp_elite",
+	};
+	short k, m, p;
+
+	if (basic_armor.read)
+		return;
+	basic_armor.read = TRUE;
+	for (m = 0; m < H3_APPEARANCE_MODELS; m++)
+		for (p = 0; p < H3_APPEARANCE_PARTS; p++)
+		{
+			snprintf(basic_armor.names[m][p][0], BASIC_ARMOR_NAME, "base");
+			basic_armor.count[m][p] = 1;
+		}
+	for (k = 0; k < basic.map_count; k++)
+	{
+		char why[160];
+		struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(basic.maps[k].file), basic.maps[k].file, why, sizeof(why));
+		boolean found = FALSE;
+
+		if (!cache)
+			continue;
+		for (m = 0; m < H3_APPEARANCE_MODELS; m++)
+		{
+			long tag = h3_cache_find_tag(cache, 'mode', models[m]), region_count = 0, r;
+			struct h3_cache_tag t;
+			unsigned long regions = 0;
+
+			if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address || !h3_cache_block(cache, t.address + 0xC, 0x10, &region_count, &regions))
+				continue;
+			found = TRUE;
+			for (r = 0; r < region_count && r < 64; r++)
+			{
+				char const *region = h3_cache_string(cache, h3_cache_read32(cache, regions + 0x10 * (unsigned long)r));
+				long permutation_count = 0, j;
+				unsigned long permutations = 0;
+
+				p = !region ? NONE : !strcmp(region, "helmet") || !strcmp(region, "head") ? 0 : !strcmp(region, "leftshoulder") ? 1 :
+					!strcmp(region, "rightshoulder") ? 2 : !strcmp(region, "chest") ? 3 : NONE;
+				if (p == NONE || !h3_cache_block(cache, regions + 0x10 * (unsigned long)r + 4, 0x18, &permutation_count, &permutations))
+					continue;
+				for (j = 0; j < permutation_count && basic_armor.count[m][p] < BASIC_ARMOR_CHOICES; j++)
+				{
+					char const *name = h3_cache_string(cache, h3_cache_read32(cache, permutations + 0x18 * (unsigned long)j));
+
+					if (!name || !name[0] || strlen(name) >= BASIC_ARMOR_NAME || strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_") != strlen(name) ||
+						!strcmp(name, "base") || !strcmp(name, "realtime") || !strcmp(name, "ui"))
+						continue;
+					snprintf(basic_armor.names[m][p][basic_armor.count[m][p]++], BASIC_ARMOR_NAME, "%s", name);
+				}
+			}
+		}
+		h3_cache_close(cache);
+		if (found)
+		{
+			platform_log("h3 menu: armour choices from %s: Spartan %d %d %d %d, Elite %d %d %d %d", basic.maps[k].file,
+				(int)basic_armor.count[0][0], (int)basic_armor.count[0][1], (int)basic_armor.count[0][2], (int)basic_armor.count[0][3],
+				(int)basic_armor.count[1][0], (int)basic_armor.count[1][1], (int)basic_armor.count[1][2], (int)basic_armor.count[1][3]);
+			break;
+		}
+	}
+}
+
+/* an armour piece's name as a row shows it ("mark_v" Mark V, "base" Standard), "(Locked)" after one the player may not wear */
+static void armor_value(struct h3_appearance const *a, short part, char *out, size_t size)
+{
+	char const *name = a->armor[part][0] ? a->armor[part] : "base";
+	size_t k = 0, n = 0;
+	boolean start = TRUE;
+
+	if (!strcmp(name, "base"))
+	{
+		snprintf(out, size, "Standard");
+		return;
+	}
+	for (k = 0; name[k] && n + 1 < size; k++)
+	{
+		char c = name[k] == '_' ? ' ' : name[k];
+
+		out[n++] = start && c >= 'a' && c <= 'z' ? (char)(c - 32) : c;
+		start = c == ' ';
+	}
+	out[n] = 0;
+	if (!h3_armor_open(a->model, name, h3_armor_proofs_local(0)) && n + 10 < size)
+		snprintf(out + n, size - n, " (Locked)");
+}
+
+/* a part's armour one choice on (delta 1) or back (-1), past those the player may not wear */
+static void armor_change(struct h3_appearance *a, short part, short delta)
+{
+	short m = a->model ? 1 : 0, count, now, k, step;
+	unsigned proofs = h3_armor_proofs_local(0);
+
+	armor_read();
+	count = basic_armor.count[m][part];
+	for (now = 0; now < count && strcmp(basic_armor.names[m][part][now], a->armor[part][0] ? a->armor[part] : "base"); now++)
+		;
+	if (now >= count)
+		now = 0;
+	for (step = 1; step <= count; step++)
+	{
+		struct h3_appearance tried = *a;
+
+		k = (short)((now + delta * step + count * step) % count);
+		snprintf(tried.armor[part], sizeof(tried.armor[part]), "%s", basic_armor.names[m][part][k]);
+		/* (one the player may wear, and the profile can keep) */
+		if (h3_armor_open(a->model, basic_armor.names[m][part][k], proofs) && h3_appearance_valid(&tried))
+		{
+			*a = tried;
+			return;
+		}
+	}
+}
+
 /* a look row's value one choice on (delta 1) or back (-1), kept with the profile (one made if there is none) */
 static void look_change(short row, short delta)
 {
@@ -1322,6 +1534,15 @@ static void look_change(short row, short delta)
 	{
 	case _basic_profile_model:
 		a.model = (uint8_t)!a.model;
+		/* (the other species' armour has other pieces: its standard ones) */
+		for (k = 0; k < H3_APPEARANCE_PARTS; k++)
+			snprintf(a.armor[k], sizeof(a.armor[k]), "base");
+		break;
+	case _basic_profile_helmet:
+	case _basic_profile_left:
+	case _basic_profile_right:
+	case _basic_profile_chest:
+		armor_change(&a, (short)(row - _basic_profile_helmet), delta);
 		break;
 	case _basic_profile_primary:
 	case _basic_profile_secondary:
@@ -1345,9 +1566,9 @@ static void look_change(short row, short delta)
 	default:
 		return;
 	}
-	platform_log("h3 menu: basic: profile %ld's look: %s %02X%02X%02X %02X%02X%02X %02X%02X%02X, emblem %d on %d (%s)", index,
-		a.model ? "elite" : "spartan", a.colors[0][0], a.colors[0][1], a.colors[0][2], a.colors[1][0], a.colors[1][1], a.colors[1][2],
-		a.colors[2][0], a.colors[2][1], a.colors[2][2], (int)a.emblem[0], (int)a.emblem[1],
+	platform_log("h3 menu: basic: profile %ld's look: %s %s %s %s %s %02X%02X%02X %02X%02X%02X %02X%02X%02X, emblem %d on %d (%s)", index,
+		a.model ? "elite" : "spartan", a.armor[0], a.armor[1], a.armor[2], a.armor[3], a.colors[0][0], a.colors[0][1], a.colors[0][2],
+		a.colors[1][0], a.colors[1][1], a.colors[1][2], a.colors[2][0], a.colors[2][1], a.colors[2][2], (int)a.emblem[0], (int)a.emblem[1],
 		h3_appearance_profile_set(index, &a) ? "kept" : "not kept");
 }
 
@@ -1631,6 +1852,26 @@ boolean menu_controls_up(void);
 #define BASIC_CONTROLS_PAGE 0
 #endif
 
+/* FRIENDS: the list and the card's actions, read each frame either is up (h3_social.c) */
+static struct
+{
+	struct h3_social_row rows[H3_SOCIAL_ROWS];
+	int count;
+	struct h3_social_row clan_rows[H3_SOCIAL_ROWS];
+	int clan_count;
+	short actions[H3_SOCIAL_ACTIONS];
+	int action_count;
+	/* (the card's screen came from: FRIENDS or the clan's) */
+	short card_from;
+} basic_social;
+
+static void basic_social_read(void)
+{
+	basic_social.count = h3_social_rows(basic_social.rows, H3_SOCIAL_ROWS);
+	basic_social.clan_count = h3_social_clan_rows(basic_social.clan_rows, H3_SOCIAL_ROWS);
+	basic_social.action_count = h3_social_actions(basic_social.actions, H3_SOCIAL_ACTIONS);
+}
+
 /* the main screen's rows: ONLINE GAMES only where it is offered, CONTROLS where the build has it, PROFILE last */
 static short main_rows(short *rows)
 {
@@ -1666,6 +1907,10 @@ static short main_rows(short *rows)
 		/* (after the custom games, as the 360's main menu lists THEATER after them) */
 		rows[count++] = _basic_main_theater;
 	}
+#if defined(HALO_GAME_BROWSER)
+	/* (Delta's friends, the 360's Y) */
+	rows[count++] = _basic_main_friends;
+#endif
 #if BASIC_CONTROLS_PAGE
 	rows[count++] = _basic_main_controls;
 #endif
@@ -1683,6 +1928,8 @@ static short main_row(short place)
 
 static short row_count(void)
 {
+	if (h3_front_ours() && front_row_count() != NONE)
+		return front_row_count();
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
@@ -1701,6 +1948,9 @@ static short row_count(void)
 	case _basic_screen_matchmaking: return NUMBER_OF_BASIC_MATCH_ROWS;
 	case _basic_screen_playlists: return h3_match_playlist_count();
 	case _basic_screen_direct: return (short)(1 + h3_net_saved_count());
+	case _basic_screen_friends: return (short)basic_social.count;
+	case _basic_screen_player: return (short)basic_social.action_count;
+	case _basic_screen_clan: return (short)basic_social.clan_count;
 	case _basic_screen_theater: return NUMBER_OF_BASIC_THEATER_ROWS;
 	case _basic_screen_films: return basic.film_count;
 	}
@@ -1713,6 +1963,8 @@ static void basic_accept(void)
 	struct h3_net_game game;
 	boolean network;
 
+	if (h3_front_ours() && front_accept())
+		return;
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
@@ -1734,6 +1986,14 @@ static void basic_accept(void)
 		{
 			platform_log("h3 menu: basic: PROFILE");
 			screen_open(_basic_screen_profile);
+			break;
+		}
+		if (focus == _basic_main_friends)
+		{
+			h3_social_screen(1);
+			basic_social_read();
+			platform_log("h3 menu: basic: FRIENDS (%d rows)", basic_social.count);
+			screen_open(_basic_screen_friends);
 			break;
 		}
 		if (focus == _basic_main_theater)
@@ -1948,6 +2208,35 @@ static void basic_accept(void)
 			platform_log("h3 menu: basic: DIRECT IP: saved address %d %s", (int)focus, h3_net_join_saved((short)(focus - 1)) ?
 				"is looked for" : "is not joined");
 		break;
+	case _basic_screen_friends:
+	case _basic_screen_clan:
+	{
+		struct h3_social_row const *rows = basic.screen == _basic_screen_clan ? basic_social.clan_rows : basic_social.rows;
+		int count = basic.screen == _basic_screen_clan ? basic_social.clan_count : basic_social.count;
+
+		if (focus < 0 || focus >= count)
+			break;
+		if (rows[focus].flags & H3_SOCIAL_CLAN_ROW)
+		{
+			basic_social_read();
+			platform_log("h3 menu: basic: CLAN (%d rows)", basic_social.clan_count);
+			screen_open(_basic_screen_clan);
+			basic.focus[_basic_screen_clan] = 0;
+			break;
+		}
+		if (h3_social_card_open(&rows[focus]))
+		{
+			basic_social.card_from = basic.screen;
+			basic_social.action_count = h3_social_actions(basic_social.actions, H3_SOCIAL_ACTIONS);
+			screen_open(_basic_screen_player);
+			basic.focus[_basic_screen_player] = 0;
+		}
+		break;
+	}
+	case _basic_screen_player:
+		if (focus >= 0 && focus < basic_social.action_count)
+			h3_social_act(basic_social.actions[focus]);
+		break;
 	case _basic_screen_theater:
 	{
 		struct h3_film_entry const *film = film_chosen();
@@ -2054,6 +2343,8 @@ static void basic_accept(void)
 
 static void back(void)
 {
+	if (h3_front_ours() && front_back())
+		return;
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
@@ -2095,6 +2386,16 @@ static void back(void)
 	case _basic_screen_firefight:
 	case _basic_screen_theater:
 		screen_open(_basic_screen_main);
+		break;
+	case _basic_screen_friends:
+		h3_social_screen(0);
+		screen_open(_basic_screen_main);
+		break;
+	case _basic_screen_player:
+		screen_open(basic_social.card_from == _basic_screen_clan ? _basic_screen_clan : _basic_screen_friends);
+		break;
+	case _basic_screen_clan:
+		screen_open(_basic_screen_friends);
 		break;
 	case _basic_screen_films:
 		basic.screen = _basic_screen_theater;
@@ -2166,6 +2467,10 @@ static boolean input_down(short input)
 		return (pad && pad->buttons[_gamepad_analog_button_a]) || input_key_is_down(_key_return);
 	case _basic_back:
 		return (pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_back])) || input_key_is_down(_key_escape);
+	case _basic_tab_left:
+		return (pad && pad->buttons[_gamepad_analog_button_white]) || input_key_is_down(_key_q);
+	case _basic_tab_right:
+		return (pad && pad->buttons[_gamepad_analog_button_black]) || input_key_is_down(_key_e);
 	}
 	return FALSE;
 }
@@ -2193,7 +2498,7 @@ second the front end is shown; ";" parts, the next each time it is shown again a
 machine's player is in the lobby - on the games' list, until a game is listed */
 static short test_press(void)
 {
-	char const *script = getenv("HALO_TEST_H3_MENU");
+	char const *script = getenv("HALO_TEST_H3_MENU"), *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
 	static long done, segment = -1, held_ms;
 	static unsigned long shown;
 	long due, k, step;
@@ -2214,11 +2519,7 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	{
-		char const *step_setting = getenv("HALO_TEST_H3_MENU_STEP_MS");
-
-		step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
-	}
+	step = step_setting && atol(step_setting) > 100 ? atol(step_setting) : 1500;
 	due = ((long)(system_milliseconds() - basic.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
@@ -2256,6 +2557,8 @@ static short test_press(void)
 	case 'r': return _basic_right;
 	case 'a': return _basic_accept;
 	case 'b': return _basic_back;
+	case 'q': return _basic_tab_left;
+	case 'e': return _basic_tab_right;
 	}
 	return NONE;
 }
@@ -2581,6 +2884,25 @@ static void list_draw(float x, float y, float width, short count, short focus, v
 		text_draw(FALSE, 9.0f, x + width + 6.0f, y + 22.0f * (float)(BASIC_ROWS_SHOWN - 1) + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "v");
 }
 
+static void friend_row(short k, char *text, long size, char *value, long value_size)
+{
+	snprintf(text, (size_t)size, "%s", basic_social.rows[k].name);
+	snprintf(value, (size_t)value_size, "%s", basic_social.rows[k].column);
+}
+
+static void clan_row(short k, char *text, long size, char *value, long value_size)
+{
+	snprintf(text, (size_t)size, "%s", basic_social.clan_rows[k].name);
+	snprintf(value, (size_t)value_size, "%s", basic_social.clan_rows[k].column);
+}
+
+static void action_row(short k, char *text, long size, char *value, long value_size)
+{
+	(void)value;
+	(void)value_size;
+	snprintf(text, (size_t)size, "%s", h3_social_action_name(basic_social.actions[k]));
+}
+
 static void map_row(short k, char *text, long size, char *value, long value_size)
 {
 	snprintf(text, (size_t)size, "%s", basic.maps[k].title);
@@ -2692,6 +3014,10 @@ static void direct_row(short k, char *text, long size, char *value, long value_s
 		text[0] = 0;
 }
 
+/* ---------- Chupathingy's own front end (port/linux/game/halo3) */
+
+#include "../halo3/h3_front_scene.inc"
+#include "../halo3/h3_front_screens.inc"
 /* (a NAME, a password or an address being typed) the keyboard types: its keys reach the game as keystrokes - the
 letters, digits, space and Backspace typed, not this front end's stick, A and B (xinput_sdl.c keyboard_gamepad);
 Enter still keeps it, Escape still cancels, the arrows still move along it -, as this engine's own text fields have
@@ -2719,8 +3045,12 @@ static void basic_text_field(boolean up)
 static boolean screens_ours(void)
 {
 	char const *wanted = config_string("halo3.menus");
+	char const *front_end = config_string("halo3.front_end");
 
 	if (wanted && !strcmp(wanted, "mcc"))
+		return TRUE;
+	/* ([halo3] front_end "chupathingy": Chupathingy's own front end, h3_front_screens.inc, with any files) */
+	if (front_end && !strcmp(front_end, "chupathingy"))
 		return TRUE;
 	if (wanted && wanted[0] && strcmp(wanted, "xbox360"))
 		platform_log("h3 menu: [halo3] menus \"%s\" is not known: the Xbox 360's where the files have them", wanted);
@@ -2741,6 +3071,8 @@ boolean h3_menu_basic_active(void)
 	if (!basic.looked)
 	{
 		FILE *file = fopen(H3_MAPS_FOLDER "mainmenu.map", "rb");
+		char const *front_end = config_string("halo3.front_end");
+		boolean front_end_chosen = front_end && !strcmp(front_end, "chupathingy");
 
 		basic.looked = TRUE;
 		basic.without_menu_map = screens_ours();
@@ -2754,6 +3086,8 @@ boolean h3_menu_basic_active(void)
 			basic.without_menu_map = TRUE;
 			platform_log("h3 menu: ODST: its own front end (CAMPAIGN, FIREFIGHT), not the mainmenu.map's");
 		}
+		else if (basic.without_menu_map && front_end_chosen)
+			platform_log("h3 menu: [halo3] front_end \"chupathingy\": Chupathingy's own front end, whatever the files hold");
 		else if (!file)
 			platform_log("h3 menu: no mainmenu.map in the Halo 3 files: the basic front end (custom games from maps\\info)");
 		else if (basic.without_menu_map)
@@ -2799,7 +3133,12 @@ void h3_menu_basic_update(void)
 	unsigned long now = system_milliseconds();
 	boolean was_on = basic.on;
 	short rows, input, scripted;
+	struct front_press before;
 
+	h3fs_remember_played();
+	/* (Chupathingy's own front end: the menus' sounds kept from the Halo 3 level up, the background's or a game's) */
+	if (h3_front_ours() && h3_sound1_active())
+		h3fs_sounds_keep();
 	basic.on = h3_menu_basic_active() && main_menu_is_active() && game_in_progress();
 	if (!basic.on)
 	{
@@ -2831,6 +3170,18 @@ void h3_menu_basic_update(void)
 		platform_log("h3 menu: basic: the custom games lobby for a game joined by its %s%s", basic.direct_lobby ? "address" : "invite",
 			basic.matched ? " (a match's)" : "");
 	}
+	/* (FRIENDS: the list and the card read, an action's answer and its line) */
+	{
+		char title[32], text[H3_SOCIAL_LINE];
+
+		if (basic.screen == _basic_screen_friends || basic.screen == _basic_screen_player || basic.screen == _basic_screen_clan)
+			basic_social_read();
+		h3_social_update();
+		if (h3_social_done() && basic.screen == _basic_screen_player)
+			screen_open(basic_social.card_from == _basic_screen_clan ? _basic_screen_clan : _basic_screen_friends);
+		if (h3_social_said(title, (int)sizeof(title), text, (int)sizeof(text)))
+			note(text);
+	}
 	/* (a refused join's reason: this front end's dialog) */
 	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
 	{
@@ -2838,8 +3189,10 @@ void h3_menu_basic_update(void)
 		basic.dialog_title = NULL;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
-	/* (CAMPAIGN's screen, ODST's or Halo 3's: controllers 2 to 4 join and leave, h3_coop.c) */
-	h3_coop_lobby_update(basic.screen == _basic_screen_campaign);
+	/* (CAMPAIGN's screen, ODST's or Halo 3's, Chupathingy's own front end's campaign lobby and the custom games lobby
+	hosted here: controllers 2 to 4 join and leave - split screen, h3_coop.c; a joined game's lobby takes none) */
+	h3_coop_lobby_update(basic.screen == _basic_screen_campaign || (h3_front_ours() && front_campaign_here()) ||
+		(basic.screen == _basic_screen_lobby && h3_net_mode() != H3_NET_JOINED));
 	if (!was_on)
 	{
 		/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are
@@ -2850,11 +3203,18 @@ void h3_menu_basic_update(void)
 
 			player_ui_assign_player1_profile();
 		}
+		/* (Chupathingy's own front end: a profile made for a first start, named "Player 1" or the like, changed in
+		SETTINGS' APPEARANCE - its card at the top right says so) */
+		if (h3_front_ours() && profile_now(FALSE) == NONE && profile_now(TRUE) != NONE)
+			platform_log("h3 front: a first profile made");
 		basic.shown_at = now | 1;
 		memset(basic.held, TRUE, sizeof(basic.held));
-		/* (back from a Theater film: the Theater lobby; from a game: its lobby, kept; none: the main screen) */
+		/* (back from a Theater film: the Theater lobby; from a game: its lobby, kept - Chupathingy's own front end's
+		campaign lobby for a network co-op game's -; none: the main screen) */
 		if (h3_film_theater_returned())
 			screen_open(_basic_screen_theater);
+		else if (h3_net_lobby_kept(NULL) && h3_front_ours() && front_lobby_kept_campaign())
+			screen_open(_basic_screen_campaign3);
 		else if (h3_net_lobby_kept(NULL))
 			screen_open(_basic_screen_lobby);
 		/* (back from a match's game: MATCHMAKING, as the 360's matchmaking lobby, to search again) */
@@ -2870,6 +3230,8 @@ void h3_menu_basic_update(void)
 		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" :
 			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : basic.screen == _basic_screen_theater ? "the Theater lobby" :
 			"the main screen");
+		if (h3_front_ours())
+			h3fs_returned();
 	}
 	/* (a Theater film whose game was let go a moment after this was shown again: its lobby) */
 	else if (h3_film_theater_returned())
@@ -2899,7 +3261,8 @@ void h3_menu_basic_update(void)
 	/* (the lobby's game gone - its host left, the join not reached: the main screen; an invite's game, ONLINE GAMES'
 	or a link's: ONLINE GAMES, with why under its list - the host's refusal when the game was never reached (full,
 	another version, its files), as Halo 3's own XBOX LIVE GAMES says it) */
-	if ((basic.screen == _basic_screen_lobby || (basic.screen == _basic_screen_maps && !basic.forge_pick)) && !h3_net_lobby_kept(NULL))
+	if ((basic.screen == _basic_screen_lobby || (basic.screen == _basic_screen_maps && !basic.forge_pick &&
+		!(h3_front_ours() && front_maps_for_forge()))) && !h3_net_lobby_kept(NULL))
 	{
 		/* (a match's: MATCHMAKING again, where the Guide's search goes on - a failed join back in the queue) */
 		if (basic.matched)
@@ -2981,10 +3344,21 @@ void h3_menu_basic_update(void)
 		return;
 	}
 #endif
+	/* (Chupathingy's own front end over its level: the camera on its path) */
+	if (h3_front_ours() && h3_front_scene_up())
+		h3fs_camera_update(now);
 	scripted = test_press();
 	basic_text_field(TRUE);
 	if (basic.screen == _basic_screen_profile && basic.naming)
 		name_keys();
+	/* (Chupathingy's own front end: what a press did, for its sound - h3_front_scene.inc) */
+	before.screen = basic.screen;
+	before.focus = basic.focus[basic.screen];
+	before.dialog = basic.dialog_on;
+	before.quit = front_quit_asked();
+	before.note_at = basic.note_at;
+	before.input = NONE;
+	before.side = FALSE;
 	if (basic.password.on && !basic.dialog_on)
 		h3_net_password_keys(&basic.password);
 	if (basic.address.on && !basic.dialog_on)
@@ -3010,6 +3384,7 @@ void h3_menu_basic_update(void)
 			}
 			break;
 		}
+		before.input = input;
 		/* (the dialog: A or B reads it; nothing else is pressed under it) */
 		if (basic.dialog_on)
 		{
@@ -3017,6 +3392,23 @@ void h3_menu_basic_update(void)
 			{
 				basic.dialog_on = FALSE;
 				platform_log("h3 menu: basic: dialog read");
+			}
+			break;
+		}
+		/* (QUIT's question: A quits, B doesn't) */
+		if (front_quit_asked())
+		{
+			if (input == _basic_accept || input == _basic_back)
+				front_quit_answer(input == _basic_accept);
+			break;
+		}
+		/* (SETTINGS' tabs, Chupathingy's own front end's) */
+		if (input == _basic_tab_left || input == _basic_tab_right)
+		{
+			if (h3_front_ours() && !basic.naming && (basic.screen == _basic_screen_controls || basic.screen == _basic_screen_profile ||
+				basic.screen == _basic_screen_display))
+			{
+				front_tab_step((short)(input == _basic_tab_left ? -1 : 1));
 			}
 			break;
 		}
@@ -3041,6 +3433,11 @@ void h3_menu_basic_update(void)
 				name_move((short)(input == _basic_left ? -1 : 1));
 			break;
 		}
+		if (h3_front_ours() && input <= _basic_right && front_move(input, rows))
+		{
+			before.side = input == _basic_left || input == _basic_right;
+			break;
+		}
 		switch (input)
 		{
 		case _basic_up:
@@ -3053,12 +3450,15 @@ void h3_menu_basic_update(void)
 			break;
 		case _basic_left:
 		case _basic_right:
+			before.side = TRUE;
 			if (basic.screen == _basic_screen_lobby && h3_net_is_host())
 				option_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
 			else if (basic.screen == _basic_screen_profile && basic.focus[basic.screen] == _basic_profile_which)
 				profile_step((short)(input == _basic_left ? -1 : 1));
 			else if (basic.screen == _basic_screen_profile && basic.focus[basic.screen] >= _basic_profile_model)
 				look_change(basic.focus[basic.screen], (short)(input == _basic_left ? -1 : 1));
+			else
+				before.side = FALSE;
 			break;
 		case _basic_accept:
 			basic_accept();
@@ -3070,12 +3470,15 @@ void h3_menu_basic_update(void)
 		/* (one press a frame: the screen may have changed under the rest) */
 		break;
 	}
+	if (h3_front_ours())
+		front_press_sound(&before);
 }
 
 int h3_menu_basic_draw(void const *bounds)
 {
 	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES",
-		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST", "THEATER LOBBY", "SELECT FILM" };
+		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST", "FRIENDS", "PLAYER DETAILS", "CLAN",
+		"THEATER LOBBY", "SELECT FILM" };
 	boolean odst = halo3odst_mode_active();
 	char const *game_title = odst ? "HALO 3: ODST" : "HALO 3";
 	short focus = basic.focus[basic.screen];
@@ -3092,6 +3495,9 @@ int h3_menu_basic_draw(void const *bounds)
 #else
 	basic_overlay = FALSE;
 #endif
+	/* (Chupathingy's own front end: its screens, over its level when that is up) */
+	if (basic_overlay && h3_front_ours() && front_draw(h3_front_scene_up()))
+		return TRUE;
 	basic_look = basic_overlay && h3_menu_basic_look_on();
 	if (basic_look)
 	{
@@ -3117,7 +3523,7 @@ int h3_menu_basic_draw(void const *bounds)
 	case _basic_screen_main:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE",
-			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING", "FORGE", "THEATER" };
+			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING", "FORGE", "THEATER", "FRIENDS", "CLAN" };
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 
@@ -3149,8 +3555,9 @@ int h3_menu_basic_draw(void const *bounds)
 	}
 	case _basic_screen_profile:
 	{
-		static char const *const labels[NUMBER_OF_BASIC_PROFILE_ROWS] = { "PROFILE", "NEW PROFILE", "NAME", "MODEL", "PRIMARY COLOR",
-			"SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND", "SCREEN BRIGHTNESS" };
+		static char const *const labels[NUMBER_OF_BASIC_PROFILE_ROWS] = { "PROFILE", "NEW PROFILE", "NAME", "MODEL", "HELMET",
+			"LEFT SHOULDER", "RIGHT SHOULDER", "BODY", "PRIMARY COLOR", "SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND",
+			"SCREEN BRIGHTNESS" };
 		/* (the brightness steps, darkest to brightest) */
 		static char const *const brightness_steps[5] = { "-2", "-1", "NORMAL", "+1", "+2" };
 		int brightness = h3_menu_brightness_step(0);
@@ -3163,7 +3570,7 @@ int h3_menu_basic_draw(void const *bounds)
 		h3_appearance_profile_get(index, &a);
 		for (k = 0; k < NUMBER_OF_BASIC_PROFILE_ROWS; k++)
 		{
-			float top = y + 22.0f * (float)k;
+			float top = y + 20.0f * (float)k;
 
 			value[0] = 0;
 			switch (k)
@@ -3177,6 +3584,9 @@ int h3_menu_basic_draw(void const *bounds)
 					snprintf(value, sizeof(value), "%s", name);
 				break;
 			case _basic_profile_model: snprintf(value, sizeof(value), "%s", a.model ? "ELITE" : "SPARTAN"); break;
+			case _basic_profile_helmet: case _basic_profile_left: case _basic_profile_right: case _basic_profile_chest:
+				armor_value(&a, (short)(k - _basic_profile_helmet), value, sizeof(value));
+				break;
 			case _basic_profile_emblem: snprintf(value, sizeof(value), "ICON %d", (int)a.emblem[0] + 1); break;
 			case _basic_profile_emblem_background: snprintf(value, sizeof(value), "BACKGROUND %d", (int)a.emblem[1] + 1); break;
 			case _basic_profile_brightness:
@@ -3200,7 +3610,7 @@ int h3_menu_basic_draw(void const *bounds)
 		rect_draw(484.0f, y + 120.0f, 100.0f, 30.0f, ((unsigned int)a.colors[2][0] << 24) | ((unsigned int)a.colors[2][1] << 16) | ((unsigned int)a.colors[2][2] << 8) | 0xFFu);
 		text_draw(TRUE, 16.0f, 392.0f, y + 8.0f, UI_ALIGN_LEFT, BASIC_WHITE, name[0] ? name : "No profile");
 		text_draw(FALSE, 11.0f, 392.0f, y + 32.0f, UI_ALIGN_LEFT, BASIC_WHITE, a.model ? "Elite" : "Spartan");
-		text_draw(FALSE, 10.0f, x + 8.0f, y + 22.0f * NUMBER_OF_BASIC_PROFILE_ROWS + 12.0f, UI_ALIGN_LEFT, BASIC_DIM,
+		text_draw(FALSE, 10.0f, x + 8.0f, y + 20.0f * NUMBER_OF_BASIC_PROFILE_ROWS + 4.0f, UI_ALIGN_LEFT, BASIC_DIM,
 			basic.naming ? "Type the name, or change each letter with up and down." : "Kept with the profile, as the Xbox 360's menus keep it.");
 		break;
 	}
@@ -3435,6 +3845,41 @@ int h3_menu_basic_draw(void const *bounds)
 			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, detail);
 		}
 		break;
+	case _basic_screen_friends:
+		list_draw(x, y, 300.0f, (short)basic_social.count, focus, friend_row);
+		if (focus >= 0 && focus < basic_social.count)
+		{
+			char detail[H3_SOCIAL_LINE + 96];
+
+			h3_social_row_line(&basic_social.rows[focus], detail, (int)sizeof(detail));
+			text_draw(FALSE, 12.0f, 380.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic_social.rows[focus].name);
+			wrapped_width_draw(380.0f, y + 26.0f, 200.0f, 8, 10.0f, BASIC_DIM, detail);
+		}
+		break;
+	case _basic_screen_clan:
+	{
+		char title[64], detail[H3_SOCIAL_LINE + 96];
+
+		h3_social_clan_title(title, (int)sizeof(title));
+		text_draw(TRUE, 14.0f, x + 8.0f, y + 2.0f, UI_ALIGN_LEFT, BASIC_WHITE, title);
+		list_draw(x, y + 30.0f, 300.0f, (short)basic_social.clan_count, focus, clan_row);
+		h3_social_clan_line(focus >= 0 && focus < basic_social.clan_count ? &basic_social.clan_rows[focus] : NULL, detail,
+			(int)sizeof(detail));
+		wrapped_width_draw(380.0f, y + 34.0f, 200.0f, 8, 10.0f, BASIC_DIM, detail);
+		break;
+	}
+	case _basic_screen_player:
+	{
+		char name[H3_SOCIAL_NAME], status[96];
+
+		h3_social_card(name, (int)sizeof(name), status, (int)sizeof(status));
+		text_draw(TRUE, 14.0f, x + 8.0f, y + 2.0f, UI_ALIGN_LEFT, BASIC_WHITE, name);
+		wrapped_width_draw(x + 8.0f, y + 24.0f, 484.0f, 1, 10.0f, BASIC_DIM, status);
+		list_draw(x, y + 50.0f, 300.0f, (short)basic_social.action_count, focus, action_row);
+		if (focus >= 0 && focus < basic_social.action_count && !note_shown())
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, h3_social_action_line(basic_social.actions[focus]));
+		break;
+	}
 	case _basic_screen_browser:
 		if (!basic.listed_count)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Looking for games on the local network...");
