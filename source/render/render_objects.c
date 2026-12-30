@@ -424,7 +424,7 @@ void render_objects(
 		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
 			HALO2_HOOK_SUN_SHADOWS_CAST(0)
-			first_person_weapon_draw();
+			HALO2(if (!(__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_theater_hides_first_person_weapon(short); h3_theater_hides_first_person_weapon(render.local_player_index); /* port: a Halo 3 film's Theater view not the watched player's eyes: no first-person weapon drawn (port/linux/game/halo2/h3_theater.c) */ })))) first_person_weapon_draw();
 			HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		}
 		else
@@ -488,7 +488,7 @@ static boolean object_is_first_person_camera(
 		? NONE
 		: player_get(local_player_get_player_index(render.local_player_index))->unit_index;
 
-	return (unit_index == object_index &&
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_theater_hides(long, short, long *); h3_theater_hides(object_index, render.local_player_index, &unit_index); })) return TRUE; /* port: a Halo 3 film's Theater: the eyes of the player its view is, not the local player's unless they are his (port/linux/game/halo2/h3_theater.c) */) return (unit_index == object_index &&
 		director_get_perspective(render.local_player_index) ==
 			_director_perspective_first_person) ||
 		scripted_camera_object_is_first_person_camera(object_index);
@@ -601,6 +601,29 @@ static void find_rendered_objects(
 	return;
 }
 
+/* port: display.lod_by_distance (on by default): models pick their level
+of detail by their straight-line distance from the camera
+(object_get_level_of_detail_pixels). Not in the modes that keep the
+original Xbox's look, Halo CE+ Xbox's and Stubbs' (game.pack_menus): there
+it is the Xbox's, by the depth in the view */
+static boolean render_object_lod_by_distance(
+	void)
+{
+	extern char const *map_pack_menus(void);
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean lod_by_distance = TRUE;
+
+	if (read_at != config_changes())
+	{
+		char const *pack = map_pack_menus();
+
+		read_at = config_changes();
+		lod_by_distance = config_boolean("display.lod_by_distance") != 0 &&
+			!(pack && (!_stricmp(pack, "cex") || !_stricmp(pack, "stubbs")));
+	}
+	return lod_by_distance;
+}
+
 static real object_get_level_of_detail_pixels(
 	long object_index)
 {
@@ -614,6 +637,22 @@ static real object_get_level_of_detail_pixels(
 	}
 
 	object_get_bounding_sphere(object_index, &center, &radius);
+
+	/* port: display.lod_by_distance: the size from the straight-line
+	distance to the bounding sphere's center, not from its depth in the view
+	(render_frustum_sphere_diameter_in_pixels), which is less than the
+	distance towards the edges of the screen: there objects counted as
+	bigger, so their levels of detail changed, and small ones showed and
+	hid, as the camera turned in place. Visibility still culls with the
+	frustum; only the drawing changes, never the game.
+	Based on Halo 1 Unlimited by Llama Juice (AnthonyChester3D), CC0,
+	commit f7050227. */
+	if (render_object_lod_by_distance())
+	{
+		real distance = distance3d(&render.camera.position, &center);
+
+		return (render.frustum.projection_world_to_screen.j / MAX(distance, 0.1f)) * radius * 2.0f;
+	}
 
 	return render_frustum_sphere_diameter_in_pixels(&render.frustum, &center, radius);
 }

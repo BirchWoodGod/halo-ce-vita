@@ -99,6 +99,15 @@ long title_report_h2_member(struct h2_medal_record const *record, long seconds_a
 		used = append(text, size, used, "%s\"%s\": %u", any ? ", " : "", h2_keys[medal], (unsigned)record->counts[medal]);
 		any = 1;
 	}
+	/* (our extra medals, after Halo 2's: h2_medals_protocol.h) */
+	for (medal = 0; medal < H2_EXTRA_MEDAL_COUNT; medal++)
+	{
+		if (!record->extras[medal])
+			continue;
+		used = append(text, size, used, "%s\"%s\": %u", any ? ", " : "", h2_extra_medal_key(medal),
+			(unsigned)record->extras[medal]);
+		any = 1;
+	}
 	used = append(text, size, used, "}, \"best_spree\": %u, \"head_shots\": %u, \"alive\": %ld}",
 		(unsigned)record->best_spree, (unsigned)record->head_shots, seconds_alive < 0 ? 0L : seconds_alive);
 	return finish(text, size, used);

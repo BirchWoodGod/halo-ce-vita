@@ -436,6 +436,9 @@ struct social_recent
 	int requested;
 	/* verified in a game this run (not from the site) */
 	int here;
+	/* their Halo 2 look as appearance sync keeps it (8 numbers: colors,
+	emblem, flags, model), "" not said (a site from before) */
+	char halo2_look[48];
 };
 
 /* this run's verified players, newest first */
@@ -915,6 +918,18 @@ enum
 	SOCIAL_MATCH_JOIN_TIME = 30000,
 };
 
+/* one profile on two machines (POST /v1/social/seat {}: which machine of
+the profile may search and be in a party; a site without it, or Halo 1's
+copy, which doesn't ask: unknown) */
+enum
+{
+	SOCIAL_SEAT_UNKNOWN = 0,
+	SOCIAL_SEAT_HERE,
+	SOCIAL_SEAT_FREE,
+	SOCIAL_SEAT_ELSEWHERE,
+	SOCIAL_SEAT_PLATFORM_SIZE = 24,
+};
+
 /* the state the site says */
 enum
 {
@@ -958,12 +973,21 @@ struct social_match
 	char match[SOCIAL_MATCH_ID_SIZE];
 	char map[SOCIAL_MATCH_NAME_SIZE];
 	char game_type[SOCIAL_MATCH_NAME_SIZE];
+	/* the starting weapons over the game type's ("br": the battle rifle start; "" its own) */
+	char loadout[SOCIAL_MATCH_NAME_SIZE];
 	/* 0 red, 1 blue, -1 none */
 	int team;
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char ticket[SOCIAL_MATCH_TICKET_SIZE];
 	long long expires;
 	int poll_seconds;
+	/* (kept by browser.c from its own ask, not from /v1/match) the
+	profile's seat, whether the profile is busy (searching, in a match or
+	a party: on the other machine when the seat is elsewhere), and the
+	other machine's platform */
+	int seat;
+	int seat_busy;
+	char seat_platform[SOCIAL_SEAT_PLATFORM_SIZE];
 };
 
 /* the playlist of that ID in match, or NULL */

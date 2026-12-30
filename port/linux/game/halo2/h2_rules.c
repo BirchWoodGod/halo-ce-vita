@@ -1,8 +1,22 @@
-/* Not yet confirmed against the original game. The rules noted here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Two rules noted here are checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  - the spawn influences' weight: players/player_spawn_influences.cpp:237
+        spawn_influences_get_weight @0x23b060 and :354 spawn_point_score
+        @0x23ba90 (the same formula, the random bias included). Retail
+        also has the ball's and the hill's influences (types 5-8), which
+        this file does not add yet;
+  - the flag carrier: game_rules/ctf_assault.cpp:873
+        c_ctf_assault_engine::get_player_speed_multiplier @0x240e30 (the
+        variant's 0 is 0.75x: include/game_rules/game_variant_validation.h:153)
+        and game_rules/game_engine_shared_rules.cpp:2369
+        game_engine_damage_scale_between_players (extra damage x1.5,
+        k_bonus_damage_multiplier).
+The zone bits are not the same: retail's Juggernaut reads its own bit (6),
+which h2_zone_game does not have. The other rules noted here are not yet
+checked against it; each is kept as it is until it is, or until it is
+observed - the real game (MCC, or the H2EK's tag test run as a program)
+against this port on the retail maps.
   - spawn influences: each living enemy, friend, enemy/friendly/empty
         vehicle, moving vehicle and live grenade (at its lead time), each
         dead ally where he died, and the static respawn zones, by the
@@ -106,6 +120,12 @@ running over a level h2_level.c built from the player's Halo 2 map).
   (Halo 2's "teleporter used" event is its sound alone, to that player).
   This engine's "left the source" latch, telefrag and flash stay the CE
   maps'.
+
+- The Xbox's places on MCC files (h2_rules_xbox_places): MCC's files
+  move a few netgame flags of the Xbox's, which change where a teleporter
+  is entered. A loaded level from MCC's files gets the Xbox's places, so
+  that players on the two sets of files play the same game (h2_tag_map.c).
+  The made level is left as it is; HALO_H2_MCC_FLAGS=1 keeps MCC's.
 
 HALO_H2_SPAWN_LOG=1 logs each spawn's weighing; HALO_H2_ITEM_LOG=1 each
 item's and vehicle's respawn; HALO_H2_RESPAWN_ON_EMPTY=seconds (tests) the
@@ -753,11 +773,23 @@ static void h2_influence_add_type(struct h2_influence_list *list, short type, re
 
 /* a zone's game bits (Halo 2's relevant games: slayer 0, oddball 1, king
 2, CTF 3, race 4) for the running game type */
+/* Juggernaut running (this engine's Oddball with the "terminator" ball type, 2) */
+static boolean h2_juggernaut_running(void)
+{
+	return h2_game_type_running() == game_engine_oddball &&
+		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type == 2;
+}
+
 static boolean h2_zone_game(unsigned long games)
 {
 	/* (Territories, Halo 2's engine 8: bit 7) */
 	if (territories_active())
 		return TEST_FLAG(games, 7);
+	/* (Juggernaut, which this engine plays as an Oddball variant: its own zones, bit 6, not Oddball's bit 1.
+	Halo 2: kirklandsig/halo2-decompiled players/player_spawn_influences.cpp:390 spawn_influences_collect_zones
+	@0x23b170, _zone_juggernaut_bit 6; unchanged in TU1 @0x23b1f0, TU2 @0x23b3b0, TU3 @0x23d270) */
+	if (h2_juggernaut_running())
+		return TEST_FLAG(games, 6);
 	switch (h2_game_type_running())
 	{
 	case game_engine_slayer:
@@ -803,6 +835,38 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 			continue;
 		h2_influence_add(list, &zone->position, zone->inner_radius, zone->outer_radius,
 			zone->upper_height, zone->lower_height, zone->weight);
+	}
+	/* (Oddball) each ball where it is, and (King of the Hill) the hill's middle: two influences each, Halo 2's game
+	types' own ("ball" 6 then 5, "hill" 8 then 7, each its type's radii and weight). This engine added neither, so a
+	player's spawn took no account of the ball or the hill. The hill's middle is this engine's hill's (its corners'
+	middle).
+	Halo 2: kirklandsig/halo2-decompiled game_rules/team_ball_scoring.cpp:178 c_ball_possession_engine::add_spawn_influences
+	@0x2bcd50, game_rules/hill_and_territories.cpp:1768 c_hill_game_engine::add_spawn_influences @0x2bdb00 (both
+	called from players/player_spawn_influences.cpp:636); unchanged in TU1 @0x2bcde0 / @0x2bdb90, TU2 @0x2bd140 /
+	@0x2bde00, TU3 @0x2c3110 / @0x2c3e40 */
+	if (h2_game_type_running() == game_engine_oddball && !h2_juggernaut_running())
+	{
+		long ball_definition_index = get_ball_definition_index();
+
+		object_iterator_new(&objects, _object_mask_weapon, 0);
+		while (ball_definition_index != NONE && (object = object_iterator_next(&objects)) != NULL)
+		{
+			if (object->definition_index != ball_definition_index)
+				continue;
+			h2_influence_add_type(list, _influence_oddball_exclusion, &object->object.bounding_sphere_center);
+			h2_influence_add_type(list, _influence_oddball_inclusion, &object->object.bounding_sphere_center);
+		}
+	}
+	else if (h2_game_type_running() == game_engine_king)
+	{
+		extern boolean game_engine_king_hill_center(real_point3d *center);
+		real_point3d hill;
+
+		if (game_engine_king_hill_center(&hill))
+		{
+			h2_influence_add_type(list, _influence_hill_exclusion, &hill);
+			h2_influence_add_type(list, _influence_hill_inclusion, &hill);
+		}
 	}
 	/* (Territories) the territories the player's side holds (the engine's
 	influences: "controlled territory") */
@@ -899,7 +963,8 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	}
 }
 
-/* the influences' weight at a point */
+/* the influences' weight at a point (Halo 2: kirklandsig/halo2-decompiled
+players/player_spawn_influences.cpp:237 spawn_influences_get_weight @0x23b060) */
 static real h2_influences_weight(struct h2_influence_list const *list, real_point3d const *point)
 {
 	real total = 0.0f;
@@ -1411,6 +1476,76 @@ boolean h2_rules_level(void)
 	return h2_rules_level_answer;
 }
 
+/* the netgame flags MCC's files moved, as the Xbox's map packs have them:
+each by its scenario, its type and its place on MCC's files (measured on
+both sets, field by field). The Xbox game sends a player who stands within
+half a unit of the entrance marker's own place (halo2-decompiled
+src/teleporters.cpp: teleporter_find_markers @retail 0x19cb20 takes each
+key's first entrance marker, teleporter_mark_players_near_entrance @retail
+0x19ce10 tests the distance against g_teleporter_entrance_radius_squared,
+0.25), so a place 0.1 lower is a different teleporter to walk into */
+static struct
+{
+	char const *scenario;
+	short type;
+	real x, y, mcc_z, xbox_z;
+} const h2_rules_xbox_place_table[] =
+{
+	/* Relic: its two teleporter entrances, 0.1 lower on MCC's */
+	{ "scenarios\\multi\\dune\\dune", _netgame_flag_teleporter_source, 54.9392f, -186.854f, -1.44361f, -1.34360909f },
+	{ "scenarios\\multi\\dune\\dune", _netgame_flag_teleporter_source, 64.3922f, -135.0f, -2.25971f, -2.15971088f },
+};
+
+/* (h2_rules_map_loaded) a level from MCC's files: the netgame flags it moved
+put where the Xbox's files have them, in the loaded level (its made file is
+left as it is). A Workshop item's map keeps its author's */
+static void h2_rules_xbox_places(
+	struct h2_cache *cache,
+	char const *map_name)
+{
+	char const *path = h2_cache_scenario_path(cache);
+	struct tag_iterator iterator;
+	struct scenario *scenario;
+	long scenario_index, k, f, moved = 0;
+
+	if (!path || !h2_cache_is_mcc(cache) || h2_cache_is_workshop(cache) ||
+		(getenv("HALO_H2_MCC_FLAGS") && atoi(getenv("HALO_H2_MCC_FLAGS"))))
+	{
+		return;
+	}
+	for (k = 0; k < (long)NUMBEROF(h2_rules_xbox_place_table); k++)
+	{
+		if (!_stricmp(path, h2_rules_xbox_place_table[k].scenario))
+			break;
+	}
+	if (k == (long)NUMBEROF(h2_rules_xbox_place_table))
+		return;
+	tag_iterator_new(&iterator, SCENARIO_TAG);
+	scenario_index = tag_iterator_next(&iterator);
+	if (scenario_index == NONE || strncmp(tag_get_name(scenario_index), "h2\\", 3))
+		return;
+	scenario = (struct scenario *)tag_get(SCENARIO_TAG, scenario_index);
+	for (k = 0; k < (long)NUMBEROF(h2_rules_xbox_place_table); k++)
+	{
+		if (_stricmp(path, h2_rules_xbox_place_table[k].scenario))
+			continue;
+		for (f = 0; f < scenario->netgame_flags.count; f++)
+		{
+			struct scenario_netgame_flag *flag = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, f, struct scenario_netgame_flag);
+
+			if (flag->type == h2_rules_xbox_place_table[k].type &&
+				fabsf(flag->position.x - h2_rules_xbox_place_table[k].x) < 0.01f &&
+				fabsf(flag->position.y - h2_rules_xbox_place_table[k].y) < 0.01f &&
+				fabsf(flag->position.z - h2_rules_xbox_place_table[k].mcc_z) < 0.001f)
+			{
+				flag->position.z = h2_rules_xbox_place_table[k].xbox_z;
+				moved++;
+			}
+		}
+	}
+	platform_log("h2 rules: %s: %ld netgame flags put at the Xbox's places", map_name, moved);
+}
+
 void h2_rules_map_loaded(
 	char const *map_name)
 {
@@ -1451,6 +1586,7 @@ void h2_rules_map_loaded(
 	h2_rules.respawn_zone_count = h2_rules.initial_zone_count = 0;
 	h2_rules_read_scenario(cache);
 	h2_rules_read_item_angles(cache);
+	h2_rules_xbox_places(cache, map_name);
 	/* (its territories: h2_territories.c) */
 	h2_territories_map_loaded(cache, map_name);
 	/* (its bombs and plates: h2_assault.c) */
@@ -1832,6 +1968,28 @@ boolean h2_rules_king_uncontested(
 	if (every < 0)
 		every = getenv("HALO_H2_KING_UNCONTESTED") && atoi(getenv("HALO_H2_KING_UNCONTESTED")) != 0;
 	return h2_rules_level() && (every || game_engine_has_teams());
+}
+
+/* (units.c unit_throw_grenade_release) whether a unit's cut-short throw
+keeps its full speed: on a Halo 2 level a player's does. Halo 2 weakens an
+interrupted throw (the throw's share of its release time, the rest a slow
+toss along the aim) only for a unit no player controls; a player's grenade
+always leaves at the unit's full grenade velocity. This engine weakened a
+player's too (a throw cut short by a melee, a weapon switch or boarding).
+Halo 2: kirklandsig/halo2-decompiled characters/unit_actions.cpp:1001
+unit_action_release_grenade @0xe7900 ("interrupted = false" for a controlling
+player); unchanged in the title updates (TU1 @0xe78e0, TU2 @0xe7bc0, TU3
+@0xe8f30) */
+boolean h2_rules_throw_kept(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+
+	boolean kept = unit && h2_rules_level() && unit->unit.player_index != NONE && unit->unit.actor_index == NONE;
+
+	if (kept && getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: unit %08lx's grenade released: thrown (a player's throw is never cut short)", (long)game_time_get(), (unsigned long)unit_index);
+	return kept;
 }
 
 /* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
@@ -2652,7 +2810,21 @@ static boolean h2_rules_variant_stock(
 	variant of this engine each stands for, its score to win (Slayer and
 	Juggernaut kills, CTF captures; King and Oddball this engine's minutes,
 	MCC's seconds / 60), respawn and suicide penalty in seconds. MCC's round
-	time limit is 0 (none) in every one */
+	time limit is 0 (none) in every one.
+	The Xbox's built-in variants are the same in every value here. Kirk's
+	decomp: ui_game_variant_build_default @0x1489b5
+	(menus_and_screens/ui_definition.cpp:95) lays the game variant settings
+	tag's per-game-type defaults over variant_defaults_initialize's, and
+	game_variant_settings_add_presets @0x149f88
+	(game_rules/game_variant_presets.cpp:17) lays each preset over those.
+	The tag in the Xbox disc's mainmenu.map
+	(multiplayer\game_variant_settings\multiplayer_game_settings, read with
+	tools/h2_variant_presets.py) gives: no round time limit in any game type
+	(the code's 480 s is never seen); Slayer 25, 5 s, 5 s; Team Slayer 50;
+	Multi Flag CTF 3, 10 s, 10 s; King 120 s, Crazy King's hill moving
+	every 60 s, Team King 60 s with 10 s respawn and the hill still; Oddball
+	120 s, Team Ball 10 s respawn; 2 on 1 (the first Juggernaut) 15, 5 s,
+	5 s */
 	static struct
 	{
 		struct game_variant *(*build)(struct game_variant *variant);
@@ -2718,6 +2890,11 @@ static boolean h2_rules_variant_stock_apply(
 	variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
 	variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
 	/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+	the Xbox's too: the code's default is 2, fast, 1.5 times
+	(k_variant_default_juggernaut_speed, game_variant_validation.h:120;
+	c_juggernaut_engine::get_player_speed_multiplier @0x1924c0), but the
+	mainmenu.map tag's Juggernaut defaults set setting 96 (the mode
+	parameter, game_variant_fields.cpp:568) to 1 for every Juggernaut.
 	Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
 	HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
 	if (build == build_game_variant_juggernaut &&
@@ -2730,7 +2907,8 @@ static boolean h2_rules_variant_stock_apply(
 	if (variant->game_engine_index == game_engine_ctf)
 		variant->game_engine_variant.ctf.flag_must_reset = TRUE;
 	/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
-	is all game; Halo CE's Team King moves it every minute, as Crazy King
+	is all game, as the Xbox's mainmenu.map King defaults have it (moving
+	hill 0, Team King's preset leaves it); Halo CE's Team King moves it every minute, as Crazy King
 	does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
 	Halo CE) */
 	if (build == build_game_variant_team_king &&
@@ -2742,7 +2920,9 @@ static boolean h2_rules_variant_stock_apply(
 short h2_rules_time_limit(
 	short options_time_limit)
 {
-	/* (MCC's default variants have none: the options') */
+	/* (MCC's default variants have none, nor do the Xbox's built-in ones:
+	mainmenu.map's defaults set round time limit 0, over the code's 480 s:
+	the options') */
 	return options_time_limit;
 }
 
@@ -2812,13 +2992,50 @@ boolean h2_rules_jump_pressed(
 	return TRUE;
 }
 
+/* the tick each player last took off (h2_rules_jump_ready), and the map it was on */
+static long h2_rules_takeoff_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static unsigned long h2_rules_takeoff_generation[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
 void h2_rules_jumped(
 	long player_index)
 {
+	extern unsigned long halo_scenario_generation;
 	long slot;
 
 	if (h2_rules_jump_rule(player_index, &slot))
+	{
 		h2_rules_jump_held[slot] = H2_RULES_JUMP_PRESS_TICKS;
+		h2_rules_takeoff_tick[slot] = (long)game_time_get();
+		h2_rules_takeoff_generation[slot] = halo_scenario_generation;
+	}
+}
+
+/* (bipeds.c, a biped's jump test) Halo CE lets a biped jump again only
+after 6 updates on the ground since it landed (its jump recovery timer
+counts only there). Halo 2 asks that more than 0.16 seconds have gone by
+since the biped last took off - 5 updates, in the air included - so a
+press held from up to 0.3 seconds before a landing (h2_rules_jump_pressed)
+jumps again on the landing itself. TRUE: a player on a Halo 2 level whose
+last takeoff was that long ago (the rest of the test stays Halo CE's: on
+the ground, or in Halo 2's first 0.18 seconds of a fall, and not in a hard
+landing).
+Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:4219
+biped_update_jump_control @0xe4680 (k_jump_contact_delay_seconds 0.16,
+k_jump_hold_seconds 0.3), :4259 biped_apply_takeoff_velocity @0xe4770 (the
+count zeroed at takeoff); unchanged in the title updates (TU1 @0xe4660 /
+@0xe4750, TU2 @0xe4940 / @0xe4a30, TU3 @0xe5cb0 / @0xe5da0) */
+boolean h2_rules_jump_ready(
+	long player_index)
+{
+	extern unsigned long halo_scenario_generation;
+	long slot;
+	boolean ready;
+
+	if (!h2_rules_jump_rule(player_index, &slot))
+		return FALSE;
+	ready = h2_rules_takeoff_generation[slot] != halo_scenario_generation ||
+		((long)game_time_get() - h2_rules_takeoff_tick[slot]) * (1.0f / TICKS_PER_SECOND) > 0.16f;
+	return ready;
 }
 
 /* (weapons.c, weapon_handle_potential_inventory_item) a player who walks
@@ -2899,6 +3116,27 @@ static boolean h2_rules_carriers(
 	if (kept < 0)
 		kept = getenv("HALO_H2_CARRIER_RULES") && atoi(getenv("HALO_H2_CARRIER_RULES")) == 0;
 	return !kept && h2_rules_level();
+}
+
+/* (game_engine_oddball.c, an Oddball game's start) the ticks until a ball
+spawns: Halo 2 spawns every missing ball at once - its ball engine's update,
+each tick, makes any ball that has no objective entry - where Halo CE waits 15
+seconds for the first and 15 more for each further one. So on a Halo 2 level
+each ball spawns on the game's first update (a tick, as this engine's timer
+counts). A ball returned or lost after that is as before (40 s untouched, the
+kill plane).
+Halo 2: kirklandsig/halo2-decompiled game_rules/game_engine_defaults.cpp:826
+c_ball_possession_engine::update @0x2bcbb0 and game_rules/team_ball_scoring.cpp:149
+oddball_spawn_ball @0x2bc1f0; unchanged in the title updates (TU1 @0x2bcc50,
+TU2 @0x2bcf60, TU3 @0x2c2f30) */
+long h2_rules_oddball_spawn_delay(
+	long ticks)
+{
+	if (!h2_rules_level())
+		return ticks;
+	if (getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: a ball's spawn in 1 tick (the variant's delay %ld ticks)", (long)game_time_get(), ticks);
+	return 1;
 }
 
 /* a player's speed as Halo 2 moves it toward his game type's: down to it at
@@ -3066,4 +3304,24 @@ long h2_rules_vehicle_driver_assist(long killer_player_index, short dead_team_in
 		platform_log("h2 rules %ld: player %ld's kill from the vehicle player %ld drives: his assist", (long)game_time_get(),
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer_player_index), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_get(driver)->unit.player_index));
 	return unit_get(driver)->unit.player_index;
+}
+
+/* (units.c unit_can_enter_seat) whether an enemy aboard leaves an empty
+seat free to take: in Halo 2 multiplayer it does. Halo 2 refuses an ordinary
+seat because an enemy rides the vehicle only outside multiplayer, so a player
+may jump into the empty gunner or passenger seat of an enemy's Warthog; an
+occupied seat and the boarding seats' own rules are as before. This engine
+refused it (a Halo CE rule), which a Halo 2 player never met.
+Halo 2: kirklandsig/halo2-decompiled characters/unit_object_type.cpp:5248
+vehicle_seat_can_take_unit @0xc92c0 ("enemy_aboard &&
+g_current_game->game_mode != _game_mode_multiplayer"); unchanged in the title
+updates (TU1 @0xc9280, TU2 @0xc9560, TU3 @0xca620) */
+boolean h2_rules_enemy_seat_free(
+	void)
+{
+	boolean free = h2_rules_level() && game_engine_running();
+
+	if (free && getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: a seat beside an enemy free to take", (long)game_time_get());
+	return free;
 }

@@ -58,6 +58,7 @@ Vita's shaders.pak lacks.
 #include "halo2_mode.h"
 #include "h3_loading.h"
 #include "h3_level.h"
+#include "../halo3/h3_warm.h"
 
 void platform_log(const char *format, ...);
 
@@ -901,7 +902,11 @@ boolean h3_loading_cover_draw(void)
 	/* (the first frame's every pass covered - the unseen ones first, the
 	frame's own last -, then a few frames more) */
 	if (h3e.cover_frame == NONE)
+	{
 		h3e.cover_frame = render.frame_index;
+		/* (the HUD's own reads made under the screen, not in the first frame after it: h3_warm.c) */
+		h3_warm_hud();
+	}
 	else if (render.frame_index != h3e.cover_frame && !h3e.cover_shown_ms)
 		h3e.cover_shown_ms = now ? now : 1;
 	if (!h3_loading_active() || (h3e.cover_shown_ms && now - h3e.cover_shown_ms >= H3E_COVER_MS))
@@ -1220,7 +1225,6 @@ void h2_loading_cover_draw(void)
 /* ---------- a level's build */
 
 boolean game_loading_screen_h2_begin(char const *map_name);
-void game_loading_screen_frame(real progress);
 void game_loading_screen_end(void);
 boolean game_loading_screen_up_here(void);
 int halo_thread_index(void);
