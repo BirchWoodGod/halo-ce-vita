@@ -485,6 +485,12 @@ enum
 	SERVER_SETTING_VOTE_MINIMUM_PLAYERS,
 	SERVER_SETTING_VOTE_COOLDOWN,
 	SERVER_SETTING_VOTE_KICK_BAN_MINUTES,
+	/* the vote on the next game, as the carnage report shows
+	(server_votes.h): off unless set; its choices, seconds and revotes */
+	SERVER_SETTING_MAP_VOTE,
+	SERVER_SETTING_MAP_VOTE_CHOICES,
+	SERVER_SETTING_MAP_VOTE_SECONDS,
+	SERVER_SETTING_MAP_VOTE_REVOTES,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

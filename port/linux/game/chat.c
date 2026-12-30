@@ -2460,6 +2460,13 @@ static void test_step(void)
 
 /* ---------- each frame */
 
+/* (network_test.c's HALO_NETWORK_TEST_SAY: a test's player says a line to
+everyone, as typed) */
+void chat_test_say(char const *text)
+{
+	say(_delta_chat_scope_all, text, (int)strlen(text));
+}
+
 void chat_update(void)
 {
 	int role = chat_role();

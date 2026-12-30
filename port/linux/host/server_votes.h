@@ -1,7 +1,9 @@
 /*
 SERVER_VOTES.H
 
-A dedicated server's chat votes (server/docs/moderation.md, Chat votes):
+A dedicated server's votes: the lobby's vote on the next game, while the
+carnage report shows (server/docs/playlists.md, Voting on the next game),
+and the chat votes (server/docs/moderation.md, Chat votes):
 players start a vote with `!kick <player>`, `!shuffle` or `!endgame` and
 vote with `!yes` and `!no`. The server counts on vote_rules.h's rules, says
 each step to everyone as its own line, and does what passed as an OP's
@@ -30,6 +32,26 @@ boolean server_votes_chat_line(long machine_index, long slot, char const *name, 
 
 /* each frame (server_commands.c): the time and the players looked at */
 void server_votes_update(void);
+
+/* (dedicated.c) the carnage report began: the vote on the next game dealt,
+when it's on and the playlist has two games to choose from; it ended early
+(a command's next game) */
+void server_votes_postgame_begin(void);
+void server_votes_postgame_end(void);
+/* (dedicated.c) whether the carnage report waits for the vote: still
+running, or its winner still shown */
+boolean server_votes_ballot_holds(void);
+
+/* the vote on the next game: on or off, its choices (2 to 6), seconds (5
+to 60) and revotes (0 to 3) */
+void server_votes_set_ballot(boolean on);
+void server_votes_set_ballot_choices(int choices);
+void server_votes_set_ballot_seconds(int seconds);
+void server_votes_set_ballot_revotes(int revotes);
+boolean server_votes_ballot(void);
+int server_votes_ballot_choices(void);
+int server_votes_ballot_seconds(void);
+int server_votes_ballot_revotes(void);
 
 /* the settings: the kinds on (SERVER_VOTES_*), how long a vote lasts, the
 share of the players that passes it (percent), the fewest players a vote

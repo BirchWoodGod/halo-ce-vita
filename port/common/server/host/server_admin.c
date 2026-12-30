@@ -1848,6 +1848,10 @@ static void setting_now(
 	case SERVER_SETTING_VOTE_MINIMUM_PLAYERS: snprintf(text, (size_t)size, "%d", server_votes_minimum_players()); break;
 	case SERVER_SETTING_VOTE_COOLDOWN: snprintf(text, (size_t)size, "%d", server_votes_cooldown()); break;
 	case SERVER_SETTING_VOTE_KICK_BAN_MINUTES: snprintf(text, (size_t)size, "%d", server_votes_kick_ban_minutes()); break;
+	case SERVER_SETTING_MAP_VOTE: snprintf(text, (size_t)size, "%s", server_votes_ballot() ? "true" : "false"); break;
+	case SERVER_SETTING_MAP_VOTE_CHOICES: snprintf(text, (size_t)size, "%d", server_votes_ballot_choices()); break;
+	case SERVER_SETTING_MAP_VOTE_SECONDS: snprintf(text, (size_t)size, "%d", server_votes_ballot_seconds()); break;
+	case SERVER_SETTING_MAP_VOTE_REVOTES: snprintf(text, (size_t)size, "%d", server_votes_ballot_revotes()); break;
 	case SERVER_SETTING_JOIN_HISTORY:
 		snprintf(text, (size_t)size, "%s", server_identity_join_history() ? "true" : "false");
 		break;
@@ -2010,7 +2014,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_ALLOW_SHIELD_LOOK || setting == SERVER_SETTING_KILL_FEED ||
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_DELTA_ONLY ||
-		(setting >= SERVER_SETTING_VOTE_KICK && setting <= SERVER_SETTING_VOTE_KICK_BAN_MINUTES) ||
+		(setting >= SERVER_SETTING_VOTE_KICK && setting <= SERVER_SETTING_MAP_VOTE_REVOTES) ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
 		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_HIT_MELEE_CHECK) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
@@ -2143,7 +2147,8 @@ boolean server_admin_set(
 				"flag_kills_per_minute_action, flag_ban_minutes, hit_region_check, hit_shot_check, "
 				"hit_report_rate_percent, hit_report_burst_ms, hit_aim_cone, hit_explosion_check, "
 				"hit_melee_check, team_damage_kick, reserved_names, delta_only, vote_kick, vote_shuffle, vote_end_game, "
-				"vote_seconds, vote_percent, vote_minimum_players, vote_cooldown, vote_kick_ban_minutes)\n");
+				"vote_seconds, vote_percent, vote_minimum_players, vote_cooldown, vote_kick_ban_minutes, map_vote, "
+				"map_vote_choices, map_vote_seconds, map_vote_revotes)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2267,6 +2272,10 @@ boolean server_admin_set(
 	case SERVER_SETTING_VOTE_MINIMUM_PLAYERS: server_votes_set_minimum_players(change.values[setting]); break;
 	case SERVER_SETTING_VOTE_COOLDOWN: server_votes_set_cooldown(change.values[setting]); break;
 	case SERVER_SETTING_VOTE_KICK_BAN_MINUTES: server_votes_set_kick_ban_minutes(change.values[setting]); break;
+	case SERVER_SETTING_MAP_VOTE: server_votes_set_ballot(change.values[setting] ? TRUE : FALSE); break;
+	case SERVER_SETTING_MAP_VOTE_CHOICES: server_votes_set_ballot_choices(change.values[setting]); break;
+	case SERVER_SETTING_MAP_VOTE_SECONDS: server_votes_set_ballot_seconds(change.values[setting]); break;
+	case SERVER_SETTING_MAP_VOTE_REVOTES: server_votes_set_ballot_revotes(change.values[setting]); break;
 	case SERVER_SETTING_JOIN_HISTORY:
 		server_identity_set_join_history(change.values[setting] ? TRUE : FALSE, server_identity_join_history_days());
 		break;

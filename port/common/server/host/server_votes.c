@@ -1,8 +1,18 @@
 /*
 SERVER_VOTES.C
 
-A dedicated server's chat votes (server_votes.h; server/docs/moderation.md,
-Chat votes). One vote at a time, on vote_rules.h's yes or no vote: the
+A dedicated server's votes (server_votes.h).
+
+The vote on the next game (server/docs/playlists.md, Voting on the next
+game): as the carnage report shows, the server deals two to six of its
+playlist's games (never the one just played while there are others), and
+players vote with !1 to !6, or !revote for a fresh set while revotes are
+left. A tie goes to the later choice, as in Reach. The winner is said and
+shown for a few seconds, then the lobby opens on it, and the playlist goes
+on after it. The report waits for the vote. The Xbox original had none (its
+host picked): it's off unless set, for Halo 1 and Halo 2 alike.
+
+The chat votes (server/docs/moderation.md, Chat votes). One vote at a time, on vote_rules.h's yes or no vote: the
 player who starts it says yes, the player a kick is about can't vote, and it
 passes once the share of the players set for it said yes. The players are
 the game's Chupathingy players (each with a Delta session, never a bot) when
@@ -29,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_config.h"
 #include "../../../linux/host/server_moderation.h"
 #include "../../../linux/host/server_roles.h"
 #include "../../../linux/host/server_votes.h"
@@ -48,6 +59,8 @@ unsigned long system_milliseconds(void);
 void platform_log(const char *format, ...);
 /* (network_server_manager_internal.h's) */
 struct network_game *network_game_server_get_game(struct network_game_server *server);
+/* (browser_screen.c's: a map's name as players know it) */
+char const *browser_screen_map_name(char const *map, char *text, long size);
 
 /* ---------- constants */
 
@@ -66,6 +79,14 @@ enum
 	MAXIMUM_KICK_BAN_MINUTES = 1440,
 	/* "10 seconds left" said once, this long before the end */
 	REMINDER_SECONDS = 10,
+	/* the vote on the next game's defaults and limits, and how long its
+	winner shows before the lobby */
+	DEFAULT_BALLOT_CHOICES = 3,
+	DEFAULT_BALLOT_SECONDS = 15,
+	MINIMUM_BALLOT_SECONDS = 5,
+	MAXIMUM_BALLOT_SECONDS = 60,
+	MAXIMUM_BALLOT_REVOTES = 3,
+	BALLOT_SHOWN_SECONDS = 4,
 	TEXT_SIZE = 128,
 	NAME_SIZE = 32,
 };
@@ -100,9 +121,27 @@ static struct
 	unsigned long started[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	/* each voter's machine when the vote started */
 	long machines[VOTE_RULES_MAXIMUM_VOTERS];
+
+	/* the vote on the next game: its settings, the vote, the playlist's
+	entries dealt (the pool's indexes), and each voter's machine */
+	struct
+	{
+		boolean on;
+		int choices;
+		int seconds;
+		int revotes;
+		struct vote_rules vote;
+		long pool[DEDICATED_MAXIMUM_ENTRIES];
+		int pool_count;
+		int dealt[VOTE_RULES_MAXIMUM_CHOICES];
+		int dealt_count;
+		long machines[VOTE_RULES_MAXIMUM_VOTERS];
+	} ballot;
 } server_votes =
 {
-	0, DEFAULT_SECONDS, DEFAULT_PERCENT, DEFAULT_MINIMUM_PLAYERS, DEFAULT_COOLDOWN, DEFAULT_KICK_BAN_MINUTES
+	0, DEFAULT_SECONDS, DEFAULT_PERCENT, DEFAULT_MINIMUM_PLAYERS, DEFAULT_COOLDOWN, DEFAULT_KICK_BAN_MINUTES,
+	{ 0 }, 0, { 0 }, NONE, { 0 }, FALSE, { 0 }, { 0 },
+	{ FALSE, DEFAULT_BALLOT_CHOICES, DEFAULT_BALLOT_SECONDS, 0 }
 };
 
 static char const *const kind_words[VOTE_KINDS] = { "!kick", "!shuffle", "!endgame" };
@@ -414,6 +453,263 @@ static boolean vote_start(
 	return TRUE;
 }
 
+/* ---------- the vote on the next game */
+
+/* a playlist game's names as players know them: the map's ("Blood Gulch")
+and the game type's ("team_slayer" as "Team Slayer") */
+static void entry_names(
+	long entry,
+	char *map,
+	long map_size,
+	char *variant,
+	long variant_size)
+{
+	char const *name = dedicated_playlist_variant(entry);
+	boolean word_start = TRUE;
+	long index;
+
+	(void)browser_screen_map_name(dedicated_playlist_map(entry), map, map_size);
+	if (!_stricmp(name, "ctf"))
+		name = "CTF";
+	else if (!_stricmp(name, "koth"))
+		name = "King of the Hill";
+	for (index = 0; name[index] && index < variant_size - 1; index++)
+	{
+		char character = name[index] == '_' ? ' ' : name[index];
+
+		variant[index] = word_start ? (char)toupper((unsigned char)character) : character;
+		word_start = character == ' ';
+	}
+	variant[index] = 0;
+}
+
+/* the choices said to everyone, one line each */
+static void ballot_say_choices(
+	void)
+{
+	char text[TEXT_SIZE];
+	char map[64];
+	char variant[DEDICATED_VARIANT_SIZE];
+	int choice;
+
+	snprintf(text, sizeof(text), "Vote for the next game (%ds):", server_votes.ballot.seconds);
+	say(text);
+	for (choice = 0; choice < server_votes.ballot.dealt_count; choice++)
+	{
+		entry_names(server_votes.ballot.pool[server_votes.ballot.dealt[choice]], map, sizeof(map), variant,
+			sizeof(variant));
+		snprintf(text, sizeof(text), "!%d %s, %s", choice + 1, map, variant);
+		say(text);
+	}
+	if (server_votes.ballot.vote.dealt_again < server_votes.ballot.vote.settings.deals_again)
+		say("!revote for new choices");
+}
+
+/* a fresh set dealt from the pool: none of the last set's while there are
+enough others, never the game just played while there are others */
+static void ballot_deal(
+	int avoid)
+{
+	int previous[VOTE_RULES_MAXIMUM_CHOICES];
+	int previous_count = server_votes.ballot.dealt_count;
+
+	csmemcpy(previous, server_votes.ballot.dealt, sizeof(previous));
+	server_votes.ballot.dealt_count = vote_rules_deal(&server_votes.ballot.vote, server_votes.ballot.pool_count, avoid,
+		previous, previous_count, server_votes.ballot.dealt, server_votes.ballot.choices);
+}
+
+static void ballot_update(
+	void)
+{
+	struct network_game *game = server_game();
+	unsigned long now = system_milliseconds();
+	enum vote_rules_result result;
+	long index;
+
+	if (server_votes.ballot.vote.state == _vote_rules_idle)
+		return;
+	if (!game)
+	{
+		vote_rules_stop(&server_votes.ballot.vote);
+		return;
+	}
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS && index < VOTE_RULES_MAXIMUM_VOTERS; index++)
+	{
+		if (server_votes.ballot.vote.may_vote[index] && (!network_player_is_valid(&game->players[index]) ||
+			game->players[index].machine_index != server_votes.ballot.machines[index]))
+		{
+			(void)vote_rules_leave(&server_votes.ballot.vote, (int)index);
+		}
+	}
+	if (server_votes.ballot.vote.state != _vote_rules_voting)
+		return;
+	result = vote_rules_update(&server_votes.ballot.vote, now);
+	if (result == _vote_rules_deal_again)
+	{
+		say("Revote: new choices");
+		ballot_deal(VOTE_RULES_NONE);
+		vote_rules_restart(&server_votes.ballot.vote, now);
+		server_votes.ballot.vote.settings.choices = server_votes.ballot.dealt_count;
+		ballot_say_choices();
+	}
+	else if (result == _vote_rules_winner && server_votes.ballot.vote.winner >= 0 &&
+		server_votes.ballot.vote.winner < server_votes.ballot.dealt_count)
+	{
+		long entry = server_votes.ballot.pool[server_votes.ballot.dealt[server_votes.ballot.vote.winner]];
+		char text[TEXT_SIZE];
+		char map[64];
+		char variant[DEDICATED_VARIANT_SIZE];
+		int votes = vote_rules_count(&server_votes.ballot.vote, server_votes.ballot.vote.winner);
+
+		entry_names(entry, map, sizeof(map), variant, sizeof(variant));
+		snprintf(text, sizeof(text), "Next: %s, %s (%d vote%s)", map, variant, votes, votes == 1 ? "" : "s");
+		say(text);
+		dedicated_server_vote_next(entry);
+	}
+}
+
+/* a ballot's chat line: !1 to !6 or !revote. FALSE when it's none */
+static boolean ballot_chat_line(
+	struct network_game *game,
+	long machine_index,
+	long slot,
+	char const *text)
+{
+	char const *rest;
+	int choice = VOTE_RULES_NONE;
+	char said[TEXT_SIZE];
+
+	if (line_word(text, "!revote", &rest))
+		choice = VOTE_RULES_REVOTE;
+	else if (text[0] == '!' && text[1] >= '1' && text[1] <= '6' && (!text[2] || text[2] == ' '))
+		choice = text[1] - '1';
+	else
+		return FALSE;
+	if (server_votes.ballot.vote.state != _vote_rules_voting)
+		return FALSE;
+	if (!slot_may_vote(game, slot))
+	{
+		tell(machine_index, "Votes are for Chupathingy players");
+		return TRUE;
+	}
+	/* (a player who came in during the report votes too) */
+	if (!server_votes.ballot.vote.may_vote[slot] && vote_rules_join(&server_votes.ballot.vote, (int)slot))
+		server_votes.ballot.machines[slot] = machine_index;
+	if (choice != VOTE_RULES_REVOTE && choice >= server_votes.ballot.dealt_count)
+	{
+		tell(machine_index, "That's not one of the choices");
+		return TRUE;
+	}
+	if (!vote_rules_cast(&server_votes.ballot.vote, (int)slot, choice))
+	{
+		tell(machine_index, choice == VOTE_RULES_REVOTE ? "No revotes left" : "That's not one of the choices");
+		return TRUE;
+	}
+	if (choice == VOTE_RULES_REVOTE)
+		snprintf(said, sizeof(said), "Voted to revote");
+	else
+	{
+		char map[64];
+		char variant[DEDICATED_VARIANT_SIZE];
+
+		entry_names(server_votes.ballot.pool[server_votes.ballot.dealt[choice]], map, sizeof(map), variant,
+			sizeof(variant));
+		snprintf(said, sizeof(said), "Voted for %s, %s", map, variant);
+	}
+	tell(machine_index, said);
+	return TRUE;
+}
+
+void server_votes_postgame_begin(
+	void)
+{
+	struct network_game *game = server_game();
+	struct vote_rules_settings settings;
+	unsigned char may_vote[VOTE_RULES_MAXIMUM_VOTERS];
+	unsigned long seed = 0;
+	long current = dedicated_playlist_entry();
+	long count = dedicated_playlist_count();
+	int avoid = VOTE_RULES_NONE;
+	long entry;
+	long index;
+
+	vote_rules_stop(&server_votes.ballot.vote);
+	server_votes.ballot.dealt_count = 0;
+	if (!server_votes.ballot.on || !game)
+		return;
+	/* (the pool: the playlist's games the server can play now) */
+	server_votes.ballot.pool_count = 0;
+	for (entry = 0; entry < count && server_votes.ballot.pool_count < DEDICATED_MAXIMUM_ENTRIES; entry++)
+	{
+		char reason[160];
+
+		if (!dedicated_server_can_play(dedicated_playlist_map(entry), dedicated_playlist_variant(entry), reason,
+			sizeof(reason)))
+		{
+			continue;
+		}
+		if (entry == current)
+			avoid = server_votes.ballot.pool_count;
+		server_votes.ballot.pool[server_votes.ballot.pool_count++] = entry;
+	}
+	if (server_votes.ballot.pool_count < 2)
+		return;
+	csmemset(may_vote, 0, sizeof(may_vote));
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS && index < VOTE_RULES_MAXIMUM_VOTERS; index++)
+	{
+		may_vote[index] = slot_may_vote(game, index) ? 1 : 0;
+		server_votes.ballot.machines[index] = may_vote[index] ? game->players[index].machine_index : NONE;
+	}
+	csmemset(&settings, 0, sizeof(settings));
+	settings.kind = _vote_rules_ballot;
+	settings.choices = server_votes.ballot.choices;
+	settings.seconds = server_votes.ballot.seconds;
+	settings.shown_seconds = BALLOT_SHOWN_SECONDS;
+	settings.deals_again = server_votes.ballot.revotes;
+	settings.pass_percent = 50;
+	settings.minimum_players = 1;
+	posix_random_bytes(&seed, sizeof(seed));
+	if (!vote_rules_start(&server_votes.ballot.vote, &settings, may_vote, VOTE_RULES_NONE, seed, system_milliseconds()))
+		return;
+	ballot_deal(avoid);
+	if (server_votes.ballot.dealt_count < 2)
+	{
+		vote_rules_stop(&server_votes.ballot.vote);
+		return;
+	}
+	server_votes.ballot.vote.settings.choices = server_votes.ballot.dealt_count;
+	ballot_say_choices();
+}
+
+void server_votes_postgame_end(
+	void)
+{
+	vote_rules_stop(&server_votes.ballot.vote);
+}
+
+boolean server_votes_ballot_holds(
+	void)
+{
+	return server_votes.ballot.vote.state == _vote_rules_voting ||
+		(server_votes.ballot.vote.state == _vote_rules_decided &&
+		!vote_rules_shown(&server_votes.ballot.vote, system_milliseconds()));
+}
+
+void server_votes_set_ballot(boolean on) { server_votes.ballot.on = on ? TRUE : FALSE; }
+void server_votes_set_ballot_choices(int choices)
+{
+	server_votes.ballot.choices = PIN(choices, VOTE_RULES_MINIMUM_CHOICES, VOTE_RULES_MAXIMUM_CHOICES);
+}
+void server_votes_set_ballot_seconds(int seconds)
+{
+	server_votes.ballot.seconds = PIN(seconds, MINIMUM_BALLOT_SECONDS, MAXIMUM_BALLOT_SECONDS);
+}
+void server_votes_set_ballot_revotes(int revotes) { server_votes.ballot.revotes = PIN(revotes, 0, MAXIMUM_BALLOT_REVOTES); }
+boolean server_votes_ballot(void) { return server_votes.ballot.on; }
+int server_votes_ballot_choices(void) { return server_votes.ballot.choices; }
+int server_votes_ballot_seconds(void) { return server_votes.ballot.seconds; }
+int server_votes_ballot_revotes(void) { return server_votes.ballot.revotes; }
+
 /* ---------- public code */
 
 boolean server_votes_chat_line(
@@ -429,8 +725,13 @@ boolean server_votes_chat_line(
 
 	while (*text == ' ')
 		text++;
-	if (!game || text[0] != '!' || !VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+	if (!game || text[0] != '!' || !VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ||
+		slot >= VOTE_RULES_MAXIMUM_VOTERS)
+	{
 		return FALSE;
+	}
+	if (ballot_chat_line(game, machine_index, slot, text))
+		return TRUE;
 	for (kind = 0; kind < VOTE_KINDS; kind++)
 	{
 		if (line_word(text, kind_words[kind], &rest))
@@ -487,6 +788,7 @@ void server_votes_update(
 	char tally[48];
 	long index;
 
+	ballot_update();
 	if (server_votes.vote.state != _vote_rules_voting)
 		return;
 	if (!game)
