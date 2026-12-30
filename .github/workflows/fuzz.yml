@@ -69,3 +69,39 @@ jobs:
           name: fuzz-failures
           path: fuzz-out
           retention-days: 14
+
+  # the targets whose game units a --halo2 build compiles with Halo 2 and
+  # Halo 3 modes' calls (the desktop builds as shipped), against that build:
+  # tools/tests/host_fuzz/halo2_stubs.c answers for the modes' own units
+  host-halo2:
+    if: github.repository == 'ChupathingyCE/chupathingyce'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HALO_FUZZ_SECONDS: ${{ inputs.seconds || '120' }}
+      HALO_SANITIZERS_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang lld libclang-rt-dev
+
+      - name: Configure
+        run: python3 configure.py --portable --release --pgo=off --halo2
+
+      - name: Fuzz the host's targets (Halo 2 build)
+        run: |
+          mkdir -p fuzz-out
+          cd fuzz-out
+          python3 -u ../tools/test_host_fuzz.py --seconds "$HALO_FUZZ_SECONDS" --workers "$(nproc)" \
+            --budget-minutes 20 --keep-failures . --target client_messages --target client_messages_44 \
+            --target distributed_messages --target mcc_prepare --target server_messages
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-failures-halo2
+          path: fuzz-out
+          retention-days: 14
