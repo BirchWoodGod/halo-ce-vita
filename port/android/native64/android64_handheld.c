@@ -33,6 +33,9 @@ A second screen (display.second_screen): what the game knows, five times
 a second, for the app to draw on a dual-screen handheld's other panel
 (port/linux/game/second_screen.c, SecondScreen.java).
 
+The first start's picture settings by the GPU, which the app picks
+(GpuPresets.java): written to config.toml on the first frame ever.
+
 STEADY SPEED (tuning.sustained_performance) asks the activity for Android's
 sustained performance mode, where the device has it.
 
@@ -526,6 +529,47 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_HaloActivity_nativeSecondScreenChoos
 	(*env)->ReleaseStringUTFChars(env, choice, value);
 }
 
+/* ---------- the first start's picture by the GPU (GpuPresets.java) */
+
+/* first_start_preset.txt, beside config.toml, which the app writes before
+the first start ever: "<setting> <value>" lines, written to config.toml as
+the rows would write them, then the file deleted. Only the two settings
+the app picks */
+static void first_start_preset(void)
+{
+	const char *root = getenv("HALO_DATA_ROOT");
+	char path[1024], line[128];
+	FILE *file;
+
+	if (!root || !*root)
+		return;
+	snprintf(path, sizeof(path), "%s/first_start_preset.txt", root);
+	file = fopen(path, "r");
+	if (!file)
+		return;
+	while (fgets(line, sizeof(line), file))
+	{
+		char *value = strchr(line, ' '), *end;
+
+		if (!value)
+			continue;
+		*value++ = 0;
+		for (end = value; *end && *end != '\n' && *end != '\r'; end++)
+			;
+		*end = 0;
+		if ((!strcmp(line, "display.resolution_limit") && (!strcmp(value, "480") || !strcmp(value, "720") ||
+			!strcmp(value, "900") || !strcmp(value, "1080"))) ||
+			(!strcmp(line, "display.anti_aliasing") && (!strcmp(value, "off") || !strcmp(value, "fxaa") ||
+			!strcmp(value, "msaa2x"))))
+		{
+			config_write(line, value);
+			platform_log("first start: %s = %s, for this device's GPU", line, value);
+		}
+	}
+	fclose(file);
+	remove(path);
+}
+
 /* ---------- each frame */
 
 /* STEADY SPEED, when it changes */
@@ -547,6 +591,8 @@ void android64_handheld_frame(Uint64 waited_ns)
 	static Uint64 second_at, mode_at;
 	Uint64 now = SDL_GetTicksNS(), ms = now / 1000000u;
 
+	if (read_at == (unsigned long)-1)
+		first_start_preset();
 	if (read_at != config_changes())
 	{
 		read_at = config_changes();
