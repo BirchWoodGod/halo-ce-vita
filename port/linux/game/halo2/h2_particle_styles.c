@@ -14,7 +14,6 @@ the particle tag, struct particle_definition):
 */
 
 #include "h2_particle_styles.h"
-#include "made_bind.h"
 #include "render_epoch.h"
 
 #include <math.h>
@@ -250,25 +249,6 @@ void h3_particle_accelerations_clear(void)
 	accelerations.count = 0;
 #endif
 	halo3_particle_log = getenv("HALO_H3_FX_ACCEL_LOG") && atoi(getenv("HALO_H3_FX_ACCEL_LOG")) >= 2;
-}
-
-/* (the bind, made_bind.h: a level loaded with no make - the Vita's from a PC-made level) the accelerations as the
-effects' make added them: the made particles' styles name them by number */
-void h3_particle_accelerations_bind(struct made_bind *bind)
-{
-	if (!made_bind_writing(bind))
-		h3_particle_accelerations_clear();
-#if defined(HALO_VITA)
-	/* (its room made to read into, a writer's too when it made none: the bind keeps the table whole) */
-	if (!accelerations_made && !(accelerations_made = calloc(1, sizeof(*accelerations_made))))
-	{
-		made_bind_fail(bind, "the particle accelerations: no room");
-		return;
-	}
-	made_bind_plain(bind, "accelerations", accelerations_made, (unsigned long)sizeof(*accelerations_made));
-#else
-	MADE_BIND_PLAIN(bind, accelerations);
-#endif
 }
 
 static float vector_length(float const v[3])
@@ -756,4 +736,27 @@ int h2_particle_style_both_sides(void const *definition)
 
 	memcpy(&mark, p + STYLE_MARK, 4);
 	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) && (p[STYLE_FLAGS + 1] & 0x40);
+}
+
+/* ---------- the Vita layer (warthog-vita): the bind (made_bind.h) - a level loaded with no make, the Vita's from a
+PC-made level - kept at the file's end, apart from main's code */
+
+#include "made_bind.h"
+
+/* the accelerations as the effects' make added them: the made particles' styles name them by number */
+void h3_particle_accelerations_bind(struct made_bind *bind)
+{
+	if (!made_bind_writing(bind))
+		h3_particle_accelerations_clear();
+#if defined(HALO_VITA)
+	/* (its room made to read into, a writer's too when it made none: the bind keeps the table whole) */
+	if (!accelerations_made && !(accelerations_made = calloc(1, sizeof(*accelerations_made))))
+	{
+		made_bind_fail(bind, "the particle accelerations: no room");
+		return;
+	}
+	made_bind_plain(bind, "accelerations", accelerations_made, (unsigned long)sizeof(*accelerations_made));
+#else
+	MADE_BIND_PLAIN(bind, accelerations);
+#endif
 }

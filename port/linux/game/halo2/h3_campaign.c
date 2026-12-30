@@ -12022,8 +12022,6 @@ remake_later:
 
 #endif /* !HALO_VITA (the campaign) */
 
-#include "made_bind.h"
-
 /* ---------- Halo 3's scenario kill triggers (h3pc5)
 
 A multiplayer level's kill trigger volumes (scnr 0x484, 2 bytes each: a trigger
@@ -12060,13 +12058,6 @@ static struct
 } h3k;
 /* (a dedicated server's kept level brings it back: h2_make_state.h) */
 H2_MAKE_STATE(h3k);
-
-/* (the bind, made_bind.h: a level loaded with no make - the Vita's from a PC-made level) the kill triggers and the
-recycling volume as the make gathered them */
-void h3_kill_volumes_bind(struct made_bind *bind)
-{
-	MADE_BIND_PLAIN(bind, h3k);
-}
 
 #if !defined(HALO_VITA)
 /* (the play harness) the put-backs so far */
@@ -13248,11 +13239,6 @@ boolean h3_campaign_bot_switch(long index, float *place, long *door)
 void h3_kill_volumes_update(void)
 {
 }
-
-void h3_kill_volumes_bind(struct made_bind *bind)
-{
-	(void)bind;
-}
 #endif
 
 /* (h3_net.c, the front end's level put in again after a game: no such level in these builds) */
@@ -13291,4 +13277,22 @@ void h3_campaign_coop_client_update(void)
 {
 }
 
+#endif
+
+/* ---------- the Vita layer (warthog-vita): the bind (made_bind.h) - a level loaded with no make, the Vita's from a
+PC-made level - kept at the file's end, apart from main's code */
+
+#include "made_bind.h"
+
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
+/* the kill triggers and the recycling volume as the make gathered them */
+void h3_kill_volumes_bind(struct made_bind *bind)
+{
+	MADE_BIND_PLAIN(bind, h3k);
+}
+#else
+void h3_kill_volumes_bind(struct made_bind *bind)
+{
+	(void)bind;
+}
 #endif
