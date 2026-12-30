@@ -103,7 +103,8 @@ struct h2_graph_layout
 	'_' and ' ', a "bip01 " prefix): Halo 3's l_thigh is Halo 2's l thigh */
 	boolean names_loose;
 	/* the entry's byte the aiming and looking screens are taken by: a_screen, but 0x12 (its type, so always the second
-	screen) for the Halo 3 graphs made before the players' Elite, whose aim is as it was */
+	screen) for the Halo 3 graphs made before the players' Elite, whose aim is as it was - unless that screen's grid
+	does not fit the overlay's frames and its own does (h2_animation.c's screen_index) */
 	unsigned short screen_used;
 };
 

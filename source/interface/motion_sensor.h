@@ -29,6 +29,15 @@ void motion_sensor_draw_screen(
 	boolean in_multiplayer,
 	union point2d const *pt);
 
+/* port: the tracker as it reads now, for a second screen (motion_sensor.c) */
+short motion_sensor_port_blips(
+	short local_player_index,
+	short maximum,
+	char *types,
+	union real_point2d *offsets,
+	real *yaw,
+	real *range);
+
 /* ---------- globals */
 
 /* ---------- public code */

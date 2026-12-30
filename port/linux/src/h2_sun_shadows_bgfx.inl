@@ -333,6 +333,9 @@ static void bg_sun_cast(struct vertex_shader_object *program, BOOL immediate, ui
 	entry = bg_program_entry(vertex, bg_sun.fragment);
 	if (!entry || !BGFX_HANDLE_IS_VALID(entry->program))
 		return;
+	/* (all of the draw's uniforms with the casts: they are drawn in the shadow maps' views, in an order of
+	their own, so none can count on an earlier draw's: bg_uniforms_sent) */
+	bg_uniforms_send(TRUE);
 	memcpy(saved_scale, device.constants[scale_at], sizeof(saved_scale));
 	memcpy(saved_offset, device.constants[offset_at], sizeof(saved_offset));
 	for (row = 0; row < 4; row++)

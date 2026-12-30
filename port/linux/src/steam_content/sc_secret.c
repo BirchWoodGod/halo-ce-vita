@@ -4,9 +4,10 @@ SC_SECRET.C
 Where the Steam refresh token is kept (sc_internal.h): the system's own
 secret store where there is one (macOS: the login Keychain; Windows: the
 token sealed with DPAPI to the player's Windows account; Linux and BSD:
-libsecret, the desktop's keyring, loaded at run time when installed),
-else only the sign-in file (readable by the player alone). The token is
-never logged.
+libsecret, the desktop's keyring, loaded at run time when installed;
+Android: the program's own, a key in the Android Keystore sealing it,
+steam_content_host's secret_*), else only the sign-in file (readable by
+the player alone). The token is never logged.
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -20,6 +21,17 @@ SPDX-License-Identifier: MIT
 #include <string.h>
 
 #define SERVICE "Chupathingy Steam link"
+
+/* (each system's own store below, under these names; the program's own,
+steam_content_host's secret_*, goes ahead of it where the program gives one) */
+#define sc_secret_store_name system_secret_store_name
+#define sc_secret_put system_secret_put
+#define sc_secret_get system_secret_get
+#define sc_secret_delete system_secret_delete
+const char *system_secret_store_name(void);
+int system_secret_put(const char *account, const char *token);
+int system_secret_get(const char *account, char *token, size_t size);
+void system_secret_delete(const char *account);
 
 #if defined(__APPLE__)
 
@@ -402,6 +414,7 @@ void sc_secret_delete(const char *account)
 
 #else
 
+/* (Android: none of the system's own; the app gives its own, steam_content_host's) */
 const char *sc_secret_store_name(void)
 {
 	return NULL;
@@ -428,4 +441,45 @@ void sc_secret_delete(const char *account)
 }
 
 #endif
+
+#undef sc_secret_store_name
+#undef sc_secret_put
+#undef sc_secret_get
+#undef sc_secret_delete
+
+/* ---------- the program's own store first (Android: a key in the Android
+Keystore seals the token, through Java), else the system's */
+
+static int program_store(void)
+{
+	return sc_host.secret_store_name && sc_host.secret_put && sc_host.secret_get && sc_host.secret_delete;
+}
+
+const char *sc_secret_store_name(void)
+{
+	return program_store() ? sc_host.secret_store_name : system_secret_store_name();
+}
+
+int sc_secret_put(const char *account, const char *token)
+{
+	return program_store() ? sc_host.secret_put(account, token) != 0 : system_secret_put(account, token);
+}
+
+int sc_secret_get(const char *account, char *token, size_t size)
+{
+	if (!program_store())
+		return system_secret_get(account, token, size);
+	if (!size || size > 65536)
+		return 0;
+	token[0] = 0;
+	return sc_host.secret_get(account, token, (int)size) && token[0];
+}
+
+void sc_secret_delete(const char *account)
+{
+	if (program_store())
+		sc_host.secret_delete(account);
+	else
+		system_secret_delete(account);
+}
 #endif /* HALO_MCC */

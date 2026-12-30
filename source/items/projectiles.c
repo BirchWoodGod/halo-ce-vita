@@ -200,7 +200,7 @@ enum projectile_detonation_timer_starts
 enum projectile_potential_response_flags
 {
 	_projectile_potential_response_only_against_units_bit = 0,
-	/* port: MCC's (H1A tools), read on an MCC map alone */
+	/* port: MCC's (H1A tools) and Halo 3's: read on an MCC map and on a Halo 3 level alone */
 	_projectile_potential_response_never_against_units_bit,
 	NUMBER_OF_PROJECTILE_POTENTIAL_RESPONSE_FLAGS,
 };
@@ -1483,7 +1483,7 @@ static void projectile_detonate(
 
 	object_get_origin(projectile_index, &marker_points[0]);
 	object_get_orientation(projectile_index, &marker_forwards[0], &up);
-	marker_points[1] = marker_points[0]; HALO2(marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0];)
+	marker_points[1] = marker_points[0]; HALO2({ /* port: on a Halo 3 level the detonation's "normal" is the surface it hit (up when none) */ void h3_projectile_surface_normal(long projectile_index, real_vector3d *normal); marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0]; h3_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 	marker_forwards[1] = *global_down3d; HALO2({ extern boolean h2_damage_rules(void); h2_attached_first = h2_damage_rules_fast(); } if (h2_attached_first) projectile_attached_detonation_damage(projectile_index, definition);)
 	effect_new_unattached_from_markers(
 		effect_definition_index,
@@ -1524,7 +1524,7 @@ static void projectile_detonate(
 				&definition->projectile.material_responses,
 				projectile->projectile.hit_material_type,
 				struct projectile_material_response_definition) :
-			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
+			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect (a Halo 3 one's keeps the projectile's way) */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); marker_forwards[2] = marker_forwards[0]; h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 
 		effect_new_unattached_from_markers(
 			material_response->detonation_effect.index,
@@ -1656,7 +1656,7 @@ static void projectile_collision(
 			(collision->type == _collision_result_object &&
 				object_try_and_get_and_verify_type(collision->object_index, _object_mask_unit))) &&
 		(!TEST_FLAG(material_response->potential_flags, _projectile_potential_response_never_against_units_bit) ||
-			!mcc_cache_tags_loaded() ||
+			(!mcc_cache_tags_loaded() HALO2(&& !__extension__ ({ boolean h3_level_direct_loaded(void); /* port: a Halo 3 projectile's "never against units" stands, as on MCC's Halo 1 tags: the fuel rod bolt's bounce is one */ h3_level_direct_loaded(); }))) ||
 			!(collision->type == _collision_result_object &&
 				object_try_and_get_and_verify_type(collision->object_index, _object_mask_unit))) &&
 		real_random() >= material_response->potential_skip_fraction)
@@ -1667,7 +1667,7 @@ static void projectile_collision(
 	else
 	{
 		response = material_response->default_response;
-		effect_definition_index = material_response->default_effect.index;
+		effect_definition_index = material_response->default_effect.index; HALO2({ extern boolean h3_level_direct_loaded(void); extern long h3_impact_effect(long projectile_definition_index, long material_index, long chosen); /* port: on a Halo 3 level, Halo 3's impact effect for the very surface's material, not its type's alone (port/linux/game/halo3/h3_impact_effects.c); a bounce's and sticking's are the type's */ if (h3_level_direct_loaded() && collision->type == _collision_result_structure && response != _projectile_material_response_reflect && response != _projectile_material_response_attach) effect_definition_index = h3_impact_effect(projectile->definition_index, collision->material_index, effect_definition_index); })
 	}
 
 	if (collision->type == _collision_result_structure &&
@@ -1814,6 +1814,7 @@ static void projectile_collision(
 		for (marker_index = 0; marker_index < NUMBER_OF_EFFECT_MARKERS; marker_index++)
 			marker_points[marker_index] = collision->point;
 
+		HALO2({ extern void h3_spec_impact_log(long projectile_index, short collision_type, short material_type, short response, boolean potential, long effect_index, real impact_velocity, real_point3d const *point); /* port: a test's log of each hit's response and effect, HALO_H3_IMPACT_LOG=1 (h3_spec_weapons.c) */ h3_spec_impact_log(projectile_index, collision->type, material_type, response, effect_definition_index != material_response->default_effect.index || response != material_response->default_response, effect_definition_index, impact_velocity, &collision->point); })
 		if (impact_velocity > 1.0f / 120.0f)
 		{
 			projectile_effect_new(
@@ -1823,8 +1824,9 @@ static void projectile_collision(
 				marker_points,
 				marker_forwards,
 				effect_scale,
-				material_effect_scale);
+				material_effect_scale); HALO2({ extern boolean h3_level_direct_loaded(void); extern long h3_impact_second_effect(long projectile_definition_index, long material_index); /* port: on a Halo 3 level, the weapon's own impact effect with the material's - its material effects line's second effect (port/linux/game/halo3/h3_impact_effects.c) */ if (h3_level_direct_loaded() && collision->type == _collision_result_structure && response != _projectile_material_response_reflect && response != _projectile_material_response_attach) { long h3_second = h3_impact_second_effect(projectile->definition_index, collision->material_index); if (h3_second != NONE) projectile_effect_new(projectile_index, h3_second, collision, marker_points, marker_forwards, effect_scale, material_effect_scale); } })
 		}
+		HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_projectile_hit(long, struct collision_result const *, short); /* port: a Halo 3 round's hit plays its own projectile's material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded() && impact_velocity > 1.0f / 120.0f) h3_sound1_projectile_hit(projectile_index, collision, response); })
 
 		if (!TEST_FLAG(projectile->projectile.flags, _projectile_counting_down_bit) &&
 			(TEST_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit) ||
@@ -2214,6 +2216,54 @@ void projectile_attached_detonation_damage(
 	}
 }
 
+/* (Halo 3 mode) a projectile with a collision radius that hit something on
+its line also hits an object nearer than that within its radius: Halo 3
+moves it as a sphere of that radius and stops at the first thing the sphere
+meets. This engine's test tries the radius only when the line meets nothing,
+so the Spartan laser's beam (radius 0.15), aimed at a target standing in
+front of the ground or Valhalla's river, passed beside the target's middle
+and burst on what lay behind. The side lines are this engine's own (the
+objects only, as projectile_collision_test_line's).
+HALO_H3_PROJECTILE_RADIUS_NEARER=0: as before */
+static void projectile_collision_fat_nearer_halo3(
+	long projectile_index,
+	real_point3d const *new_position,
+	struct collision_result *collision)
+{
+	extern boolean h3_level_direct_loaded(void);
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+	struct projectile_definition const *definition = projectile_definition_get(projectile->definition_index);
+	static int nearer = -1;
+	real_vector3d forward, left;
+	short side;
+
+	if (nearer < 0)
+	{
+		char const *setting = getenv("HALO_H3_PROJECTILE_RADIUS_NEARER");
+
+		nearer = !(setting && !atoi(setting));
+	}
+	if (!nearer || !h3_level_direct_loaded() || definition->projectile.collision_radius < _real_epsilon)
+		return;
+	vector_from_points3d(&projectile->object.position, new_position, &forward);
+	if (normalize3d(cross_product3d(global_up3d, &forward, &left)) == 0.0f)
+		left = *global_left3d;
+	for (side = 0; side < 2; side++)
+	{
+		real radius = side ? -definition->projectile.collision_radius : definition->projectile.collision_radius;
+		real_point3d from, to;
+		struct collision_result fat;
+
+		point_from_line3d(&projectile->object.position, &left, radius, &from);
+		point_from_line3d(new_position, &left, radius, &to);
+		if (collision_test_line(_collision_test_for_projectiles_fat_flags, &from, &to, projectile->projectile.ignore_object_index, &fat) &&
+			fat.type == _collision_result_object && fat.t < collision->t)
+		{
+			*collision = fat;
+		}
+	}
+}
+
 /* (Halo 3 mode: Project Ark's projectiles.c) a Halo 3 level's deployed
 bubble shield is a surface to projectiles alone (h3_equipment.c: FALSE at
 once where none stands): met before whatever else the line meets, it is
@@ -2230,6 +2280,14 @@ boolean projectile_collision_test_line_halo3(
 
 	if (!halo3_mode_active())
 		return hit;
+	if (hit)
+		projectile_collision_fat_nearer_halo3(projectile_index, new_position, collision);
+	if (hit && collision->type == _collision_result_object)
+	{
+		extern void h3_spec_projectile_struck(long projectile_definition_index, long object_index);
+
+		h3_spec_projectile_struck(projectile_get(projectile_index)->definition_index, collision->object_index);
+	}
 	return h3_equipment_projectile_line(&projectile_get(projectile_index)->object.position, new_position, hit, collision) ||
 		hit;
 }
