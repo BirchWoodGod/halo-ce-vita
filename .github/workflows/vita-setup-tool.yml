@@ -2,11 +2,23 @@ name: Warthog Vita Setup
 
 # Warthog Vita Setup, the PS Vita's PC tool (configure.py --vita-setup-tool: SET UP YOUR VITA, the maker and the sender,
 # never a game), built for Windows (x64) and macOS from this branch, by hand (gh workflow run vita-setup-tool.yml --ref
-# <branch>). Each build is the game's CI build (tools/ci_build.py <platform> release) with CI_VITA_SETUP_TOOL=1; its
+# <branch>) or on a push to a tool branch that changes it. Each build is the game's CI build (tools/ci_build.py <platform> release) with CI_VITA_SETUP_TOOL=1; its
 # folder - the program, its libraries, LICENSE.txt and THIRD-PARTY-NOTICES.txt - is uploaded to the run as it is. No game
 # files are read or uploaded.
 on:
   workflow_dispatch:
+  # (a fork's run: a workflow that is not on the default branch is started by a push to its branch)
+  push:
+    branches:
+      - "birchwood-vita-*-tool-chupathingy"
+    paths:
+      - .github/workflows/vita-setup-tool.yml
+      - tools/ci_build.py
+      - port/linux/src/launcher.c
+      - port/linux/src/sdl_platform.c
+      - port/linux/src/vita_wizard*
+      - port/linux/game/halo2/h3_vita_maps.c
+      - port/linux/game/halo2/vita_maps_send.c
 
 permissions:
   contents: read
