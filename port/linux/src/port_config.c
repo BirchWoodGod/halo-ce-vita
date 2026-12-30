@@ -2884,6 +2884,12 @@ static const struct config_setting config_settings[] =
 	{ "debug.network_test_fall", _config_real, "0.0", "HALO_NETWORK_TEST_FALL", _environment_value, _platform_all,
 		"In an automated test game, the last player is lifted 10 world units\n"
 		"every this many seconds, for a fall that kills. 0 never does." },
+	{ "debug.network_test_vehicle_kill", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE_KILL", _environment_value,
+		_platform_all,
+		"In an automated test game, the host destroys the vehicle the last\n"
+		"player rides, else one no one rides, this many seconds in, and every\n"
+		"machine logs each dead vehicle's\n"
+		"destroyed regions each second after. 0 never does." },
 	{ "debug.network_test_place", _config_string, "\"\"", "HALO_NETWORK_TEST_PLACE", _environment_value,
 		_platform_all,
 		"In an automated test game, \"<x> <y> <z> <yaw> <pitch>[@<seconds>]\" puts\n"
