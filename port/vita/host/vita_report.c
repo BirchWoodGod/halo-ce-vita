@@ -88,7 +88,7 @@ static void report_thread(void *argument)
 	SceKernelFreeMemorySizeInfo memory;
 	struct mallinfo heap = mallinfo();
 	uint64_t maximum = 0, free_bytes = 0;
-	char folder[160], from[256], to[256], dump[128], line[240];
+	char folder[160], from[320], to[320], dump[128], line[240];
 	long long dump_bytes = 0, total = 0;
 	int index, files = 0, failed = 0;
 	FILE *summary;
@@ -182,8 +182,8 @@ static void report_thread(void *argument)
 	if (!files)
 		snprintf(report_line, sizeof(report_line), "The card would not take the report. Is it full?");
 	else
-		snprintf(report_line, sizeof(report_line), "It is the folder %s in %s. Copy it to a computer and send it.",
-			report_name, data);
+		/* (short: the Guide's toast shows one line of about 80 letters) */
+		snprintf(report_line, sizeof(report_line), "Folder %s in %s. Copy it to a PC.", report_name, data);
 	__atomic_store_n(&report_state, files ? REPORT_SAVED : REPORT_FAILED, __ATOMIC_RELEASE);
 }
 

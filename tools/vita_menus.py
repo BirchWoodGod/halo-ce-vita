@@ -132,9 +132,10 @@ VITA_SETUP_ROWS = [
     port_settings.Action("COPY OLD SAVES:", "port_screen_saves", "port console screen",
                          "Copy profiles from older Halo apps. Warthog starts again.", None),
     # (no screen: port/vita/host/vita_report.c writes the folder, and the
-    # Guide's toast says where it is)
+    # Guide's toast says where it is. One line of help: a second runs into
+    # the buttons' bar)
     port_settings.Action("SAVE REPORT:", "port_screen_report", "port console screen",
-                         "Write the logs to a folder on the memory card,\nto send with a bug report.", None),
+                         "Save the logs to the memory card, for a bug report.", None),
 ]
 # help texts that name what a TV console has
 HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}
