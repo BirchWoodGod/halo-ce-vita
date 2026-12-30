@@ -23,8 +23,9 @@ the game's renderer starts.
 	                             COPY OLD SAVES rows
 	                             (HALO_CONSOLE_PORT_SCREENS): the game
 	                             started again, into that screen
-	                             (and SAVE REPORT, which starts
-	                             nothing again: host/vita_report.c)
+	                             (and SAVE REPORT and CLEAR BANS, which
+	                             start nothing again: host/vita_report.c,
+	                             clear_bans)
 	launcher_restart_to_setup,
 	console_game_picker_offered,
 	console_level_refused, console_level_without_map,
@@ -779,6 +780,39 @@ static int start_again_for(const char *word)
 	return 0;
 }
 
+/* CLEAR BANS, Halo CE Vita's row of that name: the players the host banned
+from its games (the game's bans.txt in the data folder, which every join is
+checked against: its network_distributed.c) may join again. The file is
+kept as bans-cleared.txt, the one before it replaced, for a ban taken off
+by mistake to be put back by hand; the Guide's toast says what was done */
+#define BANS_FILE VITA_DATA_DIRECTORY "/bans.txt"
+#define BANS_CLEARED_FILE VITA_DATA_DIRECTORY "/bans-cleared.txt"
+
+#ifdef VITA_GAME_LIST
+void guide_toast(const char *title, const char *line);
+#endif
+
+static int clear_bans(void)
+{
+	SceIoStat status;
+	int had = sceIoGetstat(BANS_FILE, &status) >= 0 && status.st_size > 0;
+	int cleared = 0;
+
+	if (had)
+	{
+		sceIoRemove(BANS_CLEARED_FILE);
+		cleared = sceIoRename(BANS_FILE, BANS_CLEARED_FILE) >= 0;
+	}
+	vita_host_log(!had ? "setup: the settings' row CLEAR BANS: nobody is banned" : cleared ?
+		"setup: the settings' row CLEAR BANS: bans.txt kept as bans-cleared.txt" :
+		"setup: the settings' row CLEAR BANS: bans.txt could not be moved");
+#ifdef VITA_GAME_LIST
+	guide_toast(!had ? "NO BANS" : cleared ? "BANS CLEARED" : "BANS NOT CLEARED", !had ? "Nobody is banned from your games." :
+		cleared ? "Banned players can join your games again." : "The memory card would not let the list go.");
+#endif
+	return !had || cleared;
+}
+
 int console_port_screen(const char *row)
 {
 	const char *word = strstr(row, "port_screen_games") ? "games" : strstr(row, "port_screen_saves") ? "saves" :
@@ -792,6 +826,9 @@ int console_port_screen(const char *row)
 		vita_host_log("setup: the settings' row SAVE REPORT");
 		return console_port_report_start();
 	}
+	/* (CLEAR BANS: no screen either) */
+	if (strstr(row, "port_screen_bans"))
+		return clear_bans();
 
 	snprintf(line, sizeof(line), "setup: the settings' row %s: %s", row, word ? "starting again for its screen" :
 		"no screen of that name");

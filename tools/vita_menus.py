@@ -52,9 +52,10 @@ replaces one, as on every platform.
 - Network Setup's own list ends with SWITCH GAME (CHOOSE A GAME,
   port/vita/setup/setup_pick.c), YOUR GAMES and COPY OLD SAVES, the first
   start's screens again (port/vita/setup/setup_first.c): rows that act
-  (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS). SAVE REPORT, the
-  last, writes a folder of logs for a bug report (port/vita/host/
-  vita_report.c), as the Guide's row of that name does.
+  (the game's menu_functions.c, HALO_CONSOLE_PORT_SCREENS). SAVE REPORT
+  writes a folder of logs for a bug report (port/vita/host/vita_report.c),
+  as the Guide's row of that name does, and CLEAR BANS, the last, takes off
+  the bans the host's MODERATION made (the game's bans.txt).
 - The main menu (chupathingy/main_menu.xml) as the game has it, with its
   DELTA row for the consoles too: the game puts the row before QUIT when
   delta.menu_item is on, the Vita's default, as there is no Guide button,
@@ -136,6 +137,10 @@ VITA_SETUP_ROWS = [
     # the buttons' bar)
     port_settings.Action("SAVE REPORT:", "port_screen_report", "port console screen",
                          "Save the logs to the memory card, for a bug report.", None),
+    # (Halo CE Vita's Clear bans: the host's bans, the pause menu's MODERATION,
+    # are for ever or for a while; this takes them all off)
+    port_settings.Action("CLEAR BANS:", "port_screen_bans", "port console screen",
+                         "Let the players you banned join your games again.", None),
 ]
 # help texts that name what a TV console has
 HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}
