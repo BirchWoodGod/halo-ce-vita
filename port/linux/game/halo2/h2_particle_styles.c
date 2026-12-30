@@ -15,6 +15,7 @@ the particle tag, struct particle_definition):
 
 #include "h2_particle_styles.h"
 #include "render_epoch.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -224,6 +225,9 @@ static struct
 	struct { float along[3], aside[3], angle, length[2]; } turns[H3_PARTICLE_ACCELERATIONS];
 	int count;
 } accelerations;
+/* (the level's make fills it - h3_particle_acceleration_add -, the particles read it as they move: a kept level brings it
+back, h2_make_state.h) */
+H2_MAKE_STATE(accelerations);
 
 void h3_particle_accelerations_clear(void)
 {

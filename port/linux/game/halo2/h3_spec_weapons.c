@@ -58,6 +58,7 @@ and after, in points) logged - for probing these rules.
 #include "units/bipeds.h"
 #include "h3_spec_rules.h"
 #include "game/aim_assist.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -1056,6 +1057,8 @@ static struct
 	/* (that weapon magnetizes only zoomed and is not zoomed: no magnetism) */
 	boolean no_magnetism;
 } sw_aim;
+/* (the make's: each weapon's falloff, noted as it is made - a kept level brings them back, h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(sw_aim, count, weapons);
 
 static boolean sw_aim_on(void)
 {
