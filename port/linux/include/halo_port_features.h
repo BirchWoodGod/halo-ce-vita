@@ -403,6 +403,15 @@ shared code calls into no-ops, and the MCC sources build to nothing */
 #endif
 #endif
 
+/* the Android app's own Steam download (port/linux/src/steam_bridge_pipe.c,
+steam_content): the Workshop tab, GET, a join's missing Workshop map and
+the game's own library's items in the map lists, as on the desktop. The
+native 64-bit app's (HALO_STEAM_CONTENT; __ANDROID__ is the NDK's), not
+iOS's, which also sets HALO_ANDROID */
+#if HALO_MCC && defined(HALO_ANDROID) && defined(__ANDROID__) && defined(HALO_STEAM_CONTENT)
+#define HALO_PORT_ANDROID_STEAM
+#endif
+
 /* ragdolls (port/common/modes/ragdolls/game/ragdolls.c, display.ragdolls): a dead body's
 pose drawn from a rigid body ragdoll on Jolt Physics. The builds that
 compile Jolt (HALO_JOLT: the desktop build scripts set it), and on no

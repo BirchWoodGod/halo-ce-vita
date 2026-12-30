@@ -143,6 +143,16 @@ scripts (`.lua` files, or a `.zip` of a `chimera\lua` folder) go into
 computer, while CHIMERA SCRIPTS is on, on the MODS page of the Guide's
 SETTINGS.
 
+MCC's Steam Workshop items download on the phone as on a computer: the
+Delta Guide's **Workshop** tab lists them, **GET** downloads one straight
+from Steam, and a join on a Workshop map you don't have offers it (refer to
+[docs/mcc.md](../../docs/mcc.md)). Link Steam once with the sign-in window's
+**STEAM APP**, or by scanning its code with the Steam app on another device.
+The items go in `steam/steamapps/workshop/content/976730` of the data
+folder. The sign-in's token is sealed with a key in the Android Keystore
+and kept in the app's private storage (`SteamSecret.java`,
+`native64/android64_steam_secret.c`), never in the data folder.
+
 Or copy the files from a computer, for example
 `adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.
 The older `maps/ce` and `md_maps` of earlier versions are moved into

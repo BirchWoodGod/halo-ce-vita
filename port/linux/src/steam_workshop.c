@@ -65,7 +65,10 @@ static int steam_folders_enabled(void)
 /* (1: Steam's folders too; 2: the game's own library alone; 0: none) */
 static int discovery_enabled(void)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_PORT_ANDROID_STEAM)
+	/* (the phone: the game's own library alone; it has no Steam folders) */
+	return WORKSHOP_OWN_ITEMS_ALWAYS_LISTED ? 2 : 0;
+#elif defined(HALO_ANDROID)
 	return 0;
 #else
 	return steam_folders_enabled() ? 1 : WORKSHOP_OWN_ITEMS_ALWAYS_LISTED ? 2 : 0;
