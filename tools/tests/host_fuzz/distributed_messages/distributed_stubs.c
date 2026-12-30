@@ -94,6 +94,10 @@ void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_heard(int allowed) { (void)allowed; }
 void opence_wire_shield_look_new_game(void);
 void opence_wire_shield_look_new_game(void) { }
+void opence_wire_kill_feed_heard(int allowed);
+void opence_wire_kill_feed_heard(int allowed) { (void)allowed; }
+void opence_wire_kill_feed_new_game(void);
+void opence_wire_kill_feed_new_game(void) { }
 /* (no machine joined with the lobby bit, so no 113 is sent) */
 int opence_wire_host_machine_reads_shield_look(long machine_index);
 int opence_wire_host_machine_reads_shield_look(long machine_index) { (void)machine_index; return 0; }
