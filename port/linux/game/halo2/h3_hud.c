@@ -229,10 +229,18 @@ enum
 	/* (room for a large Workshop map's: Hugetowers has 105 chud definitions
 	and 158 weapons and equipment. At 64, 47 of the weapons and equipment
 	read last had no HUD of their own) */
+#if defined(HALO_VITA)
+	/* (the Vita plays no Workshop maps: the stock levels' room, 1.6 MB less of its static memory) */
+	CHUD_MAXIMUM_DEFINITIONS = 64,
+	CHUD_MAXIMUM_WIDGETS = 640,
+	CHUD_MAXIMUM_ITEMS = 2400,
+	CHUD_MAXIMUM_SOURCES = 96,
+#else
 	CHUD_MAXIMUM_DEFINITIONS = 192,
 	CHUD_MAXIMUM_WIDGETS = 1280,
 	CHUD_MAXIMUM_ITEMS = 4800,
 	CHUD_MAXIMUM_SOURCES = 192,
+#endif
 	CHUD_MAXIMUM_VEHICLES = 48,
 	CHUD_MAXIMUM_SEATS = 160,
 
