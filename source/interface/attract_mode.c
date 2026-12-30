@@ -20,7 +20,7 @@ ATTRACT_MODE.C
 #ifdef HALO_MAP_LIST
 #include "halo_map_packs.h"
 #endif
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 
 /* ---------- constants */
 

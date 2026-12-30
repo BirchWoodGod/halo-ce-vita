@@ -53,18 +53,19 @@ void stubbs_player_note_unit_definition(void const *tag_instance, void const *de
 	void const *tag_cache, unsigned long tag_data_size);
 
 /* a player's biped about to move (bipeds.c, *state_desired its move
-state): TRUE with *state_desired his sprint state while the player holds
-the crouch button and the unit has a sprint animation */
+state): TRUE with *state_desired his sprint state while he sprints and the
+unit has a sprint animation (its button is not known yet: never for now) */
 boolean stubbs_player_sprint(long biped_index, short *state_desired);
-
-/* whether a biped's crouch button never crouches it (bipeds.c): a Stubbs
-player's is his sprint */
-boolean stubbs_player_never_crouches(long biped_index);
 
 /* the Halo icon type to draw for a Stubbs map's HUD message icon
 (hud_messaging.c): his flatulence, hand and head buttons in place of the
 three Halo icons his maps use for them */
 short stubbs_player_hud_message_icon(short icon);
+
+/* Controls Setup's name for one of Halo's actions (controls_screen.c): in
+Stubbs mode, what the button does for Stubbs where that is something else
+(SWITCH WEAPON is his FLATULENCE); the same name otherwise */
+char const *stubbs_player_control_title(char const *title);
 
 /* draws a living player's Stubbs HUD over Halo's (hud.c's hud_draw_screen,
 inside the HUD's begin and end): nothing for now */
@@ -110,8 +111,8 @@ static __inline void stubbs_player_note_unit_definition(void const *tag_instance
 	void const *tag_cache, unsigned long tag_data_size)
 { (void)tag_instance; (void)definition; (void)tag_cache; (void)tag_data_size; }
 static __inline boolean stubbs_player_sprint(long biped_index, short *state_desired) { (void)biped_index; (void)state_desired; return FALSE; }
-static __inline boolean stubbs_player_never_crouches(long biped_index) { (void)biped_index; return FALSE; }
 static __inline short stubbs_player_hud_message_icon(short icon) { return icon; }
+static __inline char const *stubbs_player_control_title(char const *title) { return title; }
 static __inline void stubbs_player_hud_draw(short local_player_index, long unit_index) { (void)local_player_index; (void)unit_index; }
 static __inline void stubbs_player_hud_show_special_attack(short special_attack, boolean show) { (void)special_attack; (void)show; }
 static __inline void stubbs_player_tags_new_map(void) { }

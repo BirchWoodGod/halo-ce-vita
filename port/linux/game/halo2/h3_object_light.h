@@ -30,6 +30,10 @@ void h3_object_light_probe_add(int kind, float const position[3], float const di
 	float const terms[9][3]);
 void h3_object_light_end(float exposure, short lightprobe_atlas);
 
+/* (scenario.c) a structure BSP is in: the first after the level's make is
+the one the lightprobe texture kept is of */
+void h3_object_light_structure_loaded(void);
+
 /* (h3_level.c) the level's lightprobe texture's coefficients at a lightmap
 coordinate of its atlas page: FALSE none kept */
 boolean h3_level_lightprobe_at(float u, float v, float sh[4][3], float intensity[3]);

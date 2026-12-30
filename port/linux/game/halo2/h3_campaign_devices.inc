@@ -92,7 +92,7 @@ As Halo's device_set_desired_position, a script's device_set_position of a contr
 that group follows); as Halo's control_toggle on a touch, the player's action button within H3D_CONTROL_REACH of a powered
 control toggles its group (type 0's rule: over a half -> 0, else 1; the control tag's type is not read, STAND-IN). 020's
 command-centre door (cave_a_door_command) opens only by its panel 020_01_c1a: the walker stood at it 25 s and was assisted.
-HALO_H3_CONTROLS=0: none, as before) */
+Each control's prompt is its tag's action string (h3_campaign_control_prompt). HALO_H3_CONTROLS=0: none, as before) */
 #define H3D_MAXIMUM_CONTROLS 256
 #define H3D_CONTROL_REACH 1.6f
 #define H3D_CONTROL_FRONT 0.05f
@@ -100,7 +100,8 @@ HALO_H3_CONTROLS=0: none, as before) */
 static struct
 {
 	long count, uses, script_sets;
-	struct { short name, power_group, position_group; unsigned long device_flags; float place[3]; float power; long last_use; float yaw; } c[H3D_MAXIMUM_CONTROLS];
+	struct { short name, power_group, position_group; unsigned long device_flags; float place[3]; float power; long last_use; float yaw;
+		char words[96]; /* (its control tag's action string, the map's English: "Hold <action> to open the gate"; "" none) */ } c[H3D_MAXIMUM_CONTROLS];
 	boolean action_was;
 	long front_refused;
 	/* (a level without scripts: each player's action button as last seen) */
@@ -132,6 +133,8 @@ static struct
 
 static void devices_tour(void);
 static void devices_take(long name, long object_index);
+static void devices_place(struct h3d_machine *m, float before);
+static void devices_destroyed_update(long clock, long segment);
 static void devices_remake(void);
 static void devices_platform_place(struct h3d_machine const *m, float position, real_vector3d const *forward, real_vector3d const *up,
 	real_point3d *at);
@@ -373,14 +376,30 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 	memset(&h3dk, 0, sizeof(h3dk));
 	if (!(getenv("HALO_H3_CONTROLS") && !atoi(getenv("HALO_H3_CONTROLS"))) && h3_cache_block(cache, scenario + H3D_AT(0x168), 0x78, &count, &placements))
 	{
+		/* (the Controls palette after them, 0x10 a tag) */
+		if (!h3_cache_block(cache, scenario + H3D_AT(0x174), 0x10, &palette_count, &palette))
+			palette_count = 0;
 		for (i = 0; i < count && h3dk.count < H3D_MAXIMUM_CONTROLS; i++)
 		{
 			unsigned char e[0x78];
-			long k, doors_in_group = 0;
+			long k, doors_in_group = 0, tag;
 			char first[64];
+			struct h3_cache_tag t;
 
 			if (!h3_cache_read(cache, placements + 0x78 * (unsigned long)i, 0x78, e) || (short)get16(e) < 0 || (get32(e + 4) & 0x9))
 				continue;
+			/* (its prompt: the control tag's action string - ctrl 0x198, after its type, its trigger and its call value -,
+			as Halo 3's HUD shows it for the control the player may use) */
+			h3dk.c[h3dk.count].words[0] = 0;
+			if ((short)get16(e) < palette_count && (tag = h3_cache_reference(cache, palette + 0x10 * (unsigned long)get16(e))) != NONE &&
+				h3_cache_tag_get(cache, tag, &t) && t.group_tag == 'ctrl')
+			{
+				unsigned long action = h3_cache_read32(cache, t.address + H3D_MACH(0x198));
+				char const *text = action ? h3_cache_locale_text(cache, action, 0, 0) : NULL;
+
+				if (text && strlen(text) < sizeof(h3dk.c[0].words))
+					snprintf(h3dk.c[h3dk.count].words, sizeof(h3dk.c[0].words), "%s", text);
+			}
 			h3dk.c[h3dk.count].name = (short)get16(e + 2);
 			h3dk.c[h3dk.count].place[0] = getf(e + 8), h3dk.c[h3dk.count].place[1] = getf(e + 12), h3dk.c[h3dk.count].place[2] = getf(e + 16);
 			/* (its placement's yaw - the rotation after the position - for the front-side test) */
@@ -400,10 +419,11 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 							h3s.objects[h3d.machines[k].name].name : h3d.machines[k].tag);
 				}
 			if (h3d.log || doors_in_group)
-				platform_log("h3 devices: control %s at %.1f %.1f %.1f yaw %.2f: power group %d, position group %d, flags %lx; machines of its group %ld (%s)",
+				platform_log("h3 devices: control %s at %.1f %.1f %.1f yaw %.2f: power group %d, position group %d, flags %lx; machines of its group %ld (%s); prompt %s",
 					h3dk.c[h3dk.count].name >= 0 && h3dk.c[h3dk.count].name < h3s.object_count ? h3s.objects[h3dk.c[h3dk.count].name].name : "(no name)",
 					h3dk.c[h3dk.count].place[0], h3dk.c[h3dk.count].place[1], h3dk.c[h3dk.count].place[2], h3dk.c[h3dk.count].yaw, (int)h3dk.c[h3dk.count].power_group,
-					(int)h3dk.c[h3dk.count].position_group, h3dk.c[h3dk.count].device_flags, doors_in_group, first);
+					(int)h3dk.c[h3dk.count].position_group, h3dk.c[h3dk.count].device_flags, doors_in_group, first,
+					h3dk.c[h3dk.count].words[0] ? "its own" : "none");
 			h3dk.count++;
 		}
 		platform_log("h3 devices: %ld controls the level places", h3dk.count);
@@ -893,6 +913,54 @@ static boolean devices_alone_switches_on(void)
 	return on != 0;
 }
 
+/* the control a player's unit would press now, NONE for none: within reach (a computer player's own reach), powered,
+with a position group, not pressed in the last second (nor ever, one that changes only once), faced (a person's aim),
+from its front, with nothing of the level between - the nearest such; *distance its distance */
+static long devices_control_at(long unit_index, boolean bot, float *distance)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_get(unit_index);
+	long k, best = NONE;
+	float best_d = bot ? H3D_BOT_CONTROL_REACH : H3D_CONTROL_REACH;
+	real_point3d here;
+
+	object_get_origin(unit_index, &here);
+	for (k = 0; k < h3dk.count; k++)
+	{
+		float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, dz = h3dk.c[k].place[2] - here.z, d = sqrtf(dx * dx + dy * dy);
+		real_vector3d const *aim = &unit->unit.aiming_vector;
+		float flat = sqrtf(aim->i * aim->i + aim->j * aim->j), length, keep;
+		real_point3d eye = here, panel;
+		real_vector3d ray;
+		struct collision_result hit;
+
+		if (h3dk.c[k].position_group < 0 || h3dk.c[k].position_group >= H3S_MAXIMUM_DEVICE_GROUPS || fabsf(dz) > 2.0f || d >= best_d ||
+			!devices_control_powered(k) || h3s.clock - h3dk.c[k].last_use < 30 ||
+			((h3dk.c[k].device_flags & 4) && h3dk.c[k].last_use > -100000))
+		{
+			continue;
+		}
+		if (!bot && d > 0.05f && flat > 0.01f && (aim->i * dx + aim->j * dy) / (flat * d) < 0.5f)
+			continue;
+		if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT)
+			continue;
+		eye.z += 0.6f;
+		panel.x = h3dk.c[k].place[0], panel.y = h3dk.c[k].place[1], panel.z = h3dk.c[k].place[2];
+		vector_from_points3d(&eye, &panel, &ray);
+		length = sqrtf(ray.i * ray.i + ray.j * ray.j + ray.k * ray.k);
+		keep = length > 0.4f ? (length - 0.35f) / length : 0.0f;
+		ray.i *= keep, ray.j *= keep, ray.k *= keep;
+		if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | (bot ?
+			FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+			FLAG(_collision_test_objects_machines_bit) : 0), &eye, &ray, unit_index, &hit))
+		{
+			continue;
+		}
+		best = k, best_d = d;
+	}
+	*distance = best_d;
+	return best;
+}
+
 static void devices_alone_controls_update(void)
 {
 	struct object_iterator iterator;
@@ -904,7 +972,7 @@ static void devices_alone_controls_update(void)
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
 		struct unit_datum *unit = (struct unit_datum *)object;
-		long player = unit->unit.player_index, slot, k, best = NONE;
+		long player = unit->unit.player_index, slot, best = NONE;
 		boolean bot, action, was;
 		real_point3d here;
 		float best_d;
@@ -919,41 +987,8 @@ static void devices_alone_controls_update(void)
 		/* (a computer player is looked at every third of a second) */
 		if (bot ? (h3s.clock + slot) % 10 != 0 : (!action || was))
 			continue;
-		best_d = bot ? H3D_BOT_CONTROL_REACH : H3D_CONTROL_REACH;
+		best = devices_control_at(iterator.index, bot, &best_d);
 		object_get_origin(iterator.index, &here);
-		for (k = 0; k < h3dk.count; k++)
-		{
-			float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, dz = h3dk.c[k].place[2] - here.z, d = sqrtf(dx * dx + dy * dy);
-			real_vector3d const *aim = &unit->unit.aiming_vector;
-			float flat = sqrtf(aim->i * aim->i + aim->j * aim->j), length, keep;
-			real_point3d eye = here, panel;
-			real_vector3d ray;
-			struct collision_result hit;
-
-			if (h3dk.c[k].position_group < 0 || h3dk.c[k].position_group >= H3S_MAXIMUM_DEVICE_GROUPS || fabsf(dz) > 2.0f || d >= best_d ||
-				!devices_control_powered(k) || h3s.clock - h3dk.c[k].last_use < 30 ||
-				((h3dk.c[k].device_flags & 4) && h3dk.c[k].last_use > -100000))
-			{
-				continue;
-			}
-			if (!bot && d > 0.05f && flat > 0.01f && (aim->i * dx + aim->j * dy) / (flat * d) < 0.5f)
-				continue;
-			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT)
-				continue;
-			eye.z += 0.6f;
-			panel.x = h3dk.c[k].place[0], panel.y = h3dk.c[k].place[1], panel.z = h3dk.c[k].place[2];
-			vector_from_points3d(&eye, &panel, &ray);
-			length = sqrtf(ray.i * ray.i + ray.j * ray.j + ray.k * ray.k);
-			keep = length > 0.4f ? (length - 0.35f) / length : 0.0f;
-			ray.i *= keep, ray.j *= keep, ray.k *= keep;
-			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | (bot ?
-				FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-				FLAG(_collision_test_objects_machines_bit) : 0), &eye, &ray, iterator.index, &hit))
-			{
-				continue;
-			}
-			best = k, best_d = d;
-		}
 		if (best != NONE)
 		{
 			short g = h3dk.c[best].position_group;
@@ -1014,6 +1049,29 @@ boolean h3_campaign_bot_switch(long index, float *place, long *door)
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* (h2_hud.c, a person's HUD) the prompt of the control a player's unit would press now - its control tag's own action
+string, in the map's English, with Halo 3's button token in it ("Hold <action> to open the gate") -; FALSE: none in
+reach, or the control has no words */
+boolean h3_campaign_control_prompt(long unit_index, char *out, long size)
+{
+	struct unit_datum const *unit = unit_try_and_get(unit_index);
+	float distance;
+	long k;
+
+	if (size > 0)
+		out[0] = 0;
+	if (!unit || !h3d.on || !h3dk.count || !h3_level_direct_loaded() || unit->object.parent_object_index != NONE ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		return FALSE;
+	}
+	k = devices_control_at(unit_index, FALSE, &distance);
+	if (k == NONE || !h3dk.c[k].words[0])
+		return FALSE;
+	snprintf(out, (size_t)size, "%s", h3dk.c[k].words);
+	return TRUE;
 }
 
 /* (the network, h3_equipment.c) the host's word on device group 'which' of a level without scripts, as an entry of the
@@ -1579,30 +1637,46 @@ static void devices_update(void)
 			m->riding = FALSE;
 			m->ride_log_at = 0;
 		}
-		if (m->object == NONE || !object_try_and_get(m->object))
-			continue;
-		if (m->moves && (m->position != before || !m->moved_ever || m->apply_once) && (DEVICE_OPENING(m) > 0.0f || m->moved_ever || m->apply_once))
-		{
-			real_point3d at;
-			real_vector3d forward, up;
-			struct object_datum *object = object_get(m->object);
-
-			at.x = m->place[0], at.y = m->place[1], at.z = m->place[2] + m->lift * DEVICE_OPENING(m);
-			forward = object->object.forward;
-			up = object->object.up;
-			object_set_position(m->object, &at, &forward, &up);
-			m->moved_ever = TRUE;
-		}
-		else if (m->type == 1 && m->path && (m->position != before || !m->moved_ever || m->apply_once) && (m->position > 0.0f || m->moved_ever || m->apply_once))
-			devices_platform_move(m, m->apply_once ? m->position : before);
-		else if (m->type == 1 && !m->path && m->position != before && !m->logged)
-		{
-			m->logged = TRUE;
-			run_event("device", "%s (%s, platform) asked to move to %.2f: not moved here (its animation path is not read)",
-				m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "a machine", m->tag, m->wanted);
-		}
-		m->apply_once = FALSE;
+		devices_place(m, before);
 	}
+	devices_destroyed_update(h3s.clock, h3s.segments);
+}
+
+/* a machine's object put where its position says: a door lifted by it, a platform along its path (before: its position
+the last time) */
+static void devices_place(struct h3d_machine *m, float before)
+{
+	if (m->object == NONE || !object_try_and_get(m->object))
+		return;
+	if (m->moves && (m->position != before || !m->moved_ever || m->apply_once) && (DEVICE_OPENING(m) > 0.0f || m->moved_ever || m->apply_once))
+	{
+		real_point3d at;
+		real_vector3d forward, up;
+		struct object_datum *object = object_get(m->object);
+
+		at.x = m->place[0], at.y = m->place[1], at.z = m->place[2] + m->lift * DEVICE_OPENING(m);
+		forward = object->object.forward;
+		up = object->object.up;
+		object_set_position(m->object, &at, &forward, &up);
+		m->moved_ever = TRUE;
+	}
+	else if (m->type == 1 && m->path && (m->position != before || !m->moved_ever || m->apply_once) && (m->position > 0.0f || m->moved_ever || m->apply_once))
+		devices_platform_move(m, m->apply_once ? m->position : before);
+	else if (m->type == 1 && !m->path && m->position != before && !m->logged)
+	{
+		m->logged = TRUE;
+		run_event("device", "%s (%s, platform) asked to move to %.2f: not moved here (its animation path is not read)",
+			m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "a machine", m->tag, m->wanted);
+	}
+	m->apply_once = FALSE;
+}
+
+/* (each tick: clock the mission's, or a co-op joiner's game time; segment the level's part or make, counted) named
+objects the scripts destroyed: their objects in the level deleted */
+static void devices_destroyed_update(long clock, long segment)
+{
+	long i;
+
 	/* (named objects the scripts destroyed: their objects in the level deleted) */
 	for (i = 0; i < h3d.count; i++)
 	{
@@ -1625,13 +1699,13 @@ static void devices_update(void)
 	light fixtures: a fence or shield the scripts destroy to open the way
 	(Outskirts' exit fence01/02, crash_shield) -: found by their place, once
 	a second, and deleted; again in each part the level makes) */
-	if (h3s.clock % 30 == 15)
+	if (clock % 30 == 15)
 	{
 		devices_remake();
-		if (h3d.destroyed_segment != h3s.segments)
+		if (h3d.destroyed_segment != segment)
 		{
 			memset(h3d.destroyed_done, 0, sizeof(h3d.destroyed_done));
-			h3d.destroyed_segment = h3s.segments;
+			h3d.destroyed_segment = segment;
 		}
 		for (i = 0; i < h3s.object_count && i < H3S_MAXIMUM_DEVICES; i++)
 		{
@@ -2450,4 +2524,169 @@ static void equipment_spawn_check(void)
 		else
 			equipment_give((short)chosen, TRUE, "the start (its first profile has no weapon)");
 	}
+}
+
+/* ---------- the network: a co-op joiner's machines and named objects as the host's
+
+Only the host runs the scripts and the machines (devices_update), so a joiner's doors stood as the level placed them
+- an initially open door or one the scripts or a player opened was shut in the joiner's way - and the named objects
+the scripts destroy stayed there. The host tells its joiners both as entries of the Halo 3 equipment's message
+(h3_equipment.c), 44 bytes each:
+- kind 9, which 0 to 15: the positions of machines 32 x which to 32 x which + 31, a byte each from 4 (0 shut, 255
+  open), in the order the level places them (the same on every machine);
+- kind 10, which 0 to 15: the scripts' states of named objects 128 x which to 128 x which + 127, two bits each from 4
+  (0 as placed, 1 created, 2 destroyed).
+Reliably when one changes, all of them once a second, and to a machine that has loaded. A joiner puts each machine's
+object where the host's position says (devices_place) and takes out (or makes again) the named objects as the host
+did (devices_destroyed_update). HALO_H3_DEVICES_NET=0: nothing told or followed. */
+
+enum
+{
+	H3D_NET_MACHINES = 9,
+	H3D_NET_STATES = 10,
+	H3D_NET_BLOCKS = 16,
+	H3D_NET_MACHINES_PER = 32,
+	H3D_NET_STATES_PER = 128
+};
+
+static struct
+{
+	boolean heard;
+	unsigned char position[H3D_MAXIMUM_MACHINES];
+	boolean known[H3D_MAXIMUM_MACHINES];
+	long bind_time, installed, segment;
+	void const *scenario;
+} h3d_net;
+
+static boolean devices_net_on(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_DEVICES_NET") && !atoi(getenv("HALO_H3_DEVICES_NET")) ? 0 : 1;
+	return wanted > 0;
+}
+
+static void devices_net_level(void)
+{
+	if (h3d_net.scenario != global_scenario_get())
+	{
+		memset(&h3d_net, 0, sizeof(h3d_net));
+		h3d_net.scenario = global_scenario_get();
+		h3d_net.installed = NONE;
+	}
+}
+
+/* (the network, h3_equipment.c) the host's entry 'which' (0 to 15 machines' positions, 16 to 31 named objects'
+states) of a campaign level, as 44 bytes (FALSE: none) */
+boolean h3_campaign_net_devices_entry(int which, unsigned char *entry)
+{
+	long first, i;
+
+	if (!devices_net_on() || !h3s.gathered || h3s.devices_alone || !h3d.on || which < 0 || which >= 2 * H3D_NET_BLOCKS)
+		return FALSE;
+	memset(entry, 0, 44);
+	if (which < H3D_NET_BLOCKS)
+	{
+		first = (long)which * H3D_NET_MACHINES_PER;
+		if (first >= h3d.count)
+			return FALSE;
+		entry[0] = H3D_NET_MACHINES;
+		entry[1] = (unsigned char)which;
+		for (i = 0; i < H3D_NET_MACHINES_PER && first + i < h3d.count; i++)
+		{
+			float position = h3d.machines[first + i].position;
+
+			entry[4 + i] = (unsigned char)(position <= 0.0f ? 0 : position >= 1.0f ? 255 : (int)(position * 255.0f + 0.5f));
+		}
+		return TRUE;
+	}
+	first = (long)(which - H3D_NET_BLOCKS) * H3D_NET_STATES_PER;
+	if (first >= h3s.object_count || first >= H3S_MAXIMUM_DEVICES || !h3d.count)
+		return FALSE;
+	entry[0] = H3D_NET_STATES;
+	entry[1] = (unsigned char)(which - H3D_NET_BLOCKS);
+	for (i = 0; i < H3D_NET_STATES_PER && first + i < h3s.object_count && first + i < H3S_MAXIMUM_DEVICES; i++)
+		entry[4 + i / 4] |= (unsigned char)((h3s.object_state[first + i] & 3) << (2 * (i % 4)));
+	return TRUE;
+}
+
+/* (a co-op joiner) the host's word on its machines or named objects: kept, and followed each tick */
+void h3_campaign_net_devices_told(unsigned char const *entry)
+{
+	long first, i;
+
+	if (!devices_net_on() || !h3s.gathered || h3s.devices_alone || !h3d.on || entry[1] >= H3D_NET_BLOCKS ||
+		game_connection() != _game_connection_network_client)
+	{
+		return;
+	}
+	devices_net_level();
+	if (!h3d_net.heard)
+		platform_log("h3 devices: the host's machines and named objects heard: this machine follows them");
+	h3d_net.heard = TRUE;
+	if (entry[0] == H3D_NET_MACHINES)
+	{
+		first = (long)entry[1] * H3D_NET_MACHINES_PER;
+		for (i = 0; i < H3D_NET_MACHINES_PER && first + i < h3d.count; i++)
+		{
+			h3d_net.position[first + i] = entry[4 + i];
+			h3d_net.known[first + i] = TRUE;
+		}
+	}
+	else if (entry[0] == H3D_NET_STATES)
+	{
+		first = (long)entry[1] * H3D_NET_STATES_PER;
+		for (i = 0; i < H3D_NET_STATES_PER && first + i < h3s.object_count && first + i < H3S_MAXIMUM_DEVICES; i++)
+		{
+			unsigned char state = (unsigned char)((entry[4 + i / 4] >> (2 * (i % 4))) & 3);
+
+			if (state <= H3S_OBJECT_DESTROYED && state != h3s.object_state[first + i])
+			{
+				if (h3d.log || state == H3S_OBJECT_DESTROYED)
+					platform_log("h3 devices: the host's word: %s %s", h3s.objects[first + i].name,
+						state == H3S_OBJECT_DESTROYED ? "destroyed" : state == H3S_OBJECT_CREATED ? "created" : "as placed");
+				h3s.object_state[first + i] = state;
+			}
+		}
+	}
+}
+
+/* (each tick of a co-op joiner, h3_coop.c) its machines put where the host has them, and the named objects the
+host's scripts destroyed taken out */
+void h3_campaign_coop_client_devices(void)
+{
+	long now = game_time_get(), i;
+
+	if (!devices_net_on() || !h3s.gathered || h3s.devices_alone || !h3d.on || !h3d.count ||
+		game_connection() != _game_connection_network_client)
+	{
+		return;
+	}
+	devices_net_level();
+	if (!h3d_net.heard)
+		return;
+	/* (a part put in: its objects found again, and the destroyed ones taken out of it again) */
+	if (h3_level_parts_installed() != h3d_net.installed)
+	{
+		h3d_net.installed = h3_level_parts_installed();
+		h3d_net.segment++;
+		h3d_net.bind_time = now - 60;
+	}
+	if (now - h3d_net.bind_time >= 60 || now < h3d_net.bind_time)
+	{
+		h3d_net.bind_time = now;
+		devices_bind();
+	}
+	for (i = 0; i < h3d.count; i++)
+	{
+		struct h3d_machine *m = &h3d.machines[i];
+		float before = m->position;
+
+		if (!h3d_net.known[i])
+			continue;
+		m->position = m->wanted = (float)h3d_net.position[i] / 255.0f;
+		devices_place(m, before);
+	}
+	devices_destroyed_update(now, h3d_net.segment);
 }

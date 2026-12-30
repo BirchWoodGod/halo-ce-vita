@@ -1693,7 +1693,7 @@ static void modes_find(void)
 			continue;
 		root_path(name, path, sizeof(path));
 		/* (SPV3: its menus are its ui.yelo, a Custom Edition map read
-		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
+		with OpenSauce's larger tag window, port/common/modes/spv3/game/spv3_mode.c; only
 		with the player's own install here, never a download) */
 		if (!SDL_strcasecmp(suffix, "spv3"))
 		{
