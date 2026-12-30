@@ -352,7 +352,7 @@ static boolean render_particle_place(
 #endif
 		particle_render_position(rendered_particle->particle_index, position);
 		*direction = particle->direction;
-		/* January explicitly reasserts the detached sentinel here. */
+		/* (a loose particle's object set to NONE again, as the game does) */
 		particle->object_index = NONE;
 	}
 

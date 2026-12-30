@@ -2307,7 +2307,7 @@ static void first_person_weapon_update(
 
 			first_person_weapon->moving_animation.frame_index= 0;
 			HALO2({ short frames= HALO2_FP_MOVING_BLEND(TRUE, 0); /* port: a Halo 2 level's walk blended in (h2_dual_fp.c) */ if (frames>0 && (first_person_weapon->interpolation_frame_count==0 || first_person_weapon->interpolation_frame_count-first_person_weapon->interpolation_frame_index<frames)) first_person_weapon_start_interpolation(local_player_index, frames); })
-			/* no NULL test (January, and the later first-party build at /Od 0x61fcea): a non-NONE
+			/* no NULL test: a non-NONE
 			 * weapon_index is only committed by first_person_weapon_switch_weapons inside
 			 * `if (animation_graph->first_person_weapon_animations.count)` for this same graph. The
 			 * new-map reset leaves weapon_index 0 but unit_index NONE, and first_person_weapon_new_unit
@@ -2336,8 +2336,8 @@ static void first_person_weapon_update(
 							struct animation_graph_first_person_weapon_animations);
 
 				first_person_weapon->overcharged_jitter_animation.frame_index= 0.0f;
-				/* no NULL test: the same switch_weapons invariant as the moving animation above
-				 * (January and /Od 0x61fd96). */
+				/* no NULL test: the same switch_weapons invariant as the moving animation
+				 * above. */
 				first_person_weapon->overcharged_jitter_animation.index=
 					VALID_INDEX(
 						_first_person_weapon_animation_overcharged_jitter,
