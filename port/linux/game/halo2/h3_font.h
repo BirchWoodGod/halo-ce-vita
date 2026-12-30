@@ -32,6 +32,10 @@ struct h3_font_glyph
 	struct bitmap_data *texture;
 };
 boolean h3_font_glyph(short font_id, wchar_t character, struct h3_font_glyph *glyph);
+/* a weapon's picture, a character of the HUD's font (U+E112 up), from the font package or, where there is none, MCC's
+icon package; FALSE none */
+boolean h3_font_picture(wchar_t character, struct h3_font_glyph *glyph);
+void h3_font_picture_draw(struct h3_font_glyph const *glyph, float x, float bottom, float scale, pixel32 color);
 void h3_font_discard(void);
 
 #endif

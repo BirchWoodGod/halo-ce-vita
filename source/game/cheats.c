@@ -388,7 +388,7 @@ void cheats_update(
 
 						if (gamepad->buttons[button_index]==1)
 						{
-							console_printf(FALSE, cheat_strings[button_index]);
+							console_printf(FALSE, "%s", cheat_strings[button_index]); /* port: never a format */
 							if (!hs_compile_and_evaluate(cheat_strings[button_index]))
 								cheat_strings[button_index][0] = 0;
 						}

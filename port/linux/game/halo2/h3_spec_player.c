@@ -14,7 +14,9 @@ the other measured rules (h3_spec_rules.c).
   (measured; the busy gate 36);
 - after a switch (Y) the new weapon's first round comes in update 27 from
   the press - sniper 28, shotgun 30, rocket 33 (measured; the
-  switch animation's own timing agrees).
+  switch animation's own timing agrees);
+- a melee asked while zoomed leaves the zoom and strikes (not the other
+  measured rules' switch: Halo 3's own order, on every Halo 3 level).
 */
 
 #include "cseries.h"
@@ -24,6 +26,8 @@ the other measured rules (h3_spec_rules.c).
 #include "items/weapons.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
+#include "units/bipeds.h"
 #include "tag_files/tag_groups.h"
 #include "h3_spec_rules.h"
 
@@ -286,8 +290,7 @@ static short sp_switch_ready(long weapon_index)
 	return 28;
 }
 
-/* (h3_spec_rules.c: a BR burst ends when a switch was asked -
-the press - since its last round) */
+/* (h3_spec_rules.c: a battle rifle's burst ends when a switch was asked - the press - since its last round) */
 boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 {
 	long i = sp_find(unit_index, FALSE);
@@ -295,6 +298,7 @@ boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
 	return i != NONE && sp.request_tick[i] != NONE && sp.request_tick[i] >= tick;
 }
 
+/* (h3_spec_rules.c, a trigger about to fire: FALSE while its holder's throw or switch still keeps the weapon busy) */
 boolean h3_spec_player_may_fire(long weapon_index)
 {
 	struct object_datum *weapon = object_try_and_get(weapon_index);
@@ -323,4 +327,106 @@ boolean h3_spec_player_may_fire(long weapon_index)
 		return FALSE;
 	}
 	return TRUE;
+}
+
+/* ---------- a seat's look (player_control.c's player_control_modify_desired_angles) */
+
+boolean h3_level_direct_loaded(void);
+
+/* whether the camera of this unit's seat is a Halo 3 seat's on a Halo 3 level, its camera's flags in *flags.
+Halo 3's player_control_modify_desired_angles (player_control.cpp 0x215568) takes the camera's pitch range as it is,
+in the world: Halo 1's turned the range, and the level its look settles at, by the vehicle's pitch along the look
+(its "tilt"), so a Banshee whose nose was held up by a cliff dragged its pilot's look up with it, the fighter seeking
+that look - and climbing the cliff (#4458) */
+boolean h3_spec_player_seat_look(long unit_index, short seat_index, unsigned long *flags)
+{
+	struct object_datum *unit = unit_index != NONE ? object_try_and_get(unit_index) : NULL;
+	struct unit_definition *definition;
+	struct unit_seat const *seat;
+	unsigned long stamp;
+
+	if (!unit || seat_index == NONE || !h3_level_direct_loaded())
+		return FALSE;
+	definition = (struct unit_definition *)object_definition_get(unit->definition_index);
+	if (!definition || seat_index < 0 || seat_index >= definition->unit.seats.count)
+		return FALSE;
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+	stamp = (unsigned long)seat->unused2[2];
+	if ((stamp & 0xFFFF0000UL) != UNIT_SEAT_H3_CAMERA_MAGIC)
+		return FALSE;
+	if (flags)
+		*flags = stamp & 0xFFFFUL;
+	return TRUE;
+}
+
+/* (the look's auto level while moving) Halo 3 counts the camera unit's speed up to 3 wu/s (0.1 a tick), less any
+early mover's under it (none on a multiplayer level): the share of Halo 1's speed it keeps */
+real h3_spec_player_level_speed_scale(long unit_index, short seat_index, real speed)
+{
+	if (!h3_spec_player_seat_look(unit_index, seat_index, NULL) || speed <= 0.1f)
+		return 1.0f;
+	return 0.1f / speed;
+}
+
+/* (after the look's pitch is held to the range) Halo 3, for a seat's camera without flag 0 and with a range, turns
+the look into the vehicle's frame and holds its pitch there to the range, then turns it back (player_control.cpp,
+the end of player_control_modify_desired_angles). The world's range is the same one as is: a look within both is
+left alone */
+void h3_spec_player_seat_look_clamp(long unit_index, short seat_index, long player_unit_index, real_euler_angles2d *look)
+{
+	struct object_datum *unit;
+	struct unit_definition *definition;
+	struct unit_seat const *seat;
+	unsigned long flags = 0;
+	real_matrix4x3 basis;
+	real_vector3d view, local;
+	real_euler_angles2d angles;
+
+	if (!h3_spec_player_seat_look(unit_index, seat_index, &flags) || (flags & 1) || unit_index == player_unit_index)
+		return;
+	unit = object_get(unit_index);
+	definition = (struct unit_definition *)object_definition_get(unit->definition_index);
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+	if (seat->camera.pitch_minimum == 0.0f && seat->camera.pitch_maximum == 0.0f)
+		return;
+	matrix4x3_rotation_from_vectors(&basis, &unit->object.forward, &unit->object.up);
+	basis.position = *global_origin3d;
+	vector3d_from_euler_angles2d(&view, look);
+	matrix4x3_inverse_transform_vector(&basis, &view, &local);
+	euler_angles2d_from_vector3d(&angles, &local);
+	if (angles.pitch <= seat->camera.pitch_maximum && angles.pitch >= seat->camera.pitch_minimum)
+		return;
+	angles.pitch = PIN(angles.pitch, seat->camera.pitch_minimum, seat->camera.pitch_maximum);
+	vector3d_from_euler_angles2d(&local, &angles);
+	matrix4x3_transform_vector(&basis, &local, &view);
+	euler_angles2d_from_vector3d(look, &view);
+	if (look->yaw < 0.0f)
+		look->yaw += 2.0f * (real)_pi;
+	look->pitch = PIN(look->pitch, -1.492256522f, 1.492256522f);
+}
+
+/* (h2_spec_play.c, a player's action before anything acts on it) A melee asked while zoomed. This engine's strike
+is Halo 1's, which is refused while the unit is zoomed: the button did nothing and the scope stayed up. Halo 3 leaves
+the zoom and then starts the strike, when the strike can start at all - not during another, nor with a weapon that
+has none. So the unit is unzoomed here, and the action's own zoom with it (it would zoom the unit again before the
+strike is looked at): the strike starts in this update as from no zoom */
+boolean h3_level_direct_loaded(void);
+
+void h3_spec_player_melee_unzoom(long unit_index, void *player_action)
+{
+	struct player_action *action = (struct player_action *)player_action;
+	struct unit_datum *unit;
+
+	if (!h3_level_direct_loaded() || !TEST_FLAG(action->control_flags, _unit_control_use_equipment_bit) ||
+		!(unit = unit_try_and_get(unit_index)) || unit->object.type != _object_type_biped ||
+		(unit->unit.current_zoom_level == NONE && action->desired_zoom_level == NONE) ||
+		((struct biped_datum const *)unit)->biped.player_melee_ticks)
+	{
+		return;
+	}
+	if (!weapon_prevents_melee_attack(unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index)))
+	{
+		unit_unzoom(unit_index);
+		action->desired_zoom_level = NONE;
+	}
 }

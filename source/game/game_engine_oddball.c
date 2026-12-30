@@ -733,6 +733,7 @@ static boolean oddball_engine_initialize_for_new_map(
 		for (ball_index = 0; ball_index < ball_spawn_count; ball_index++)
 		{
 			spawn_delay += ODDBALL_SPAWN_DELAY_TICKS; HALO2({ extern long h3_spec_oddball_ticks(long ticks, long halo3_seconds); spawn_delay += h3_spec_oddball_ticks(ODDBALL_SPAWN_DELAY_TICKS, 3) - ODDBALL_SPAWN_DELAY_TICKS; /* port: Halo 3's ball spawn delay is 3 s, not Halo CE's 15 (h3_spec_rules.c) */ })
+			HALO2({ extern long h2_rules_oddball_spawn_delay(long ticks); spawn_delay = h2_rules_oddball_spawn_delay(spawn_delay); /* port: Halo 2 spawns every missing ball at once (h2_rules.c) */ })
 			oddball_globals.ball_spawn_timer[ball_index] = spawn_delay;
 		}
 	}

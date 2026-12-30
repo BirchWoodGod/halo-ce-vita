@@ -53,10 +53,13 @@ by distance (a level's backdrop mountains in front of its cloud layers and dome)
 the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, in part order */
 #ifdef HALO_HALO2
 boolean halo3_mode_sky_depth(void);
+/* (render.c, h3_frame.c) the near plane that sky is drawn with; 0: the scene's */
+float halo3_mode_sky_z_near(void);
 #else
 /* (combined build: compiled out where there is no Halo 3 mode, so those builds'
 render.c and models.c stay as they were) */
 #define halo3_mode_sky_depth() FALSE
+#define halo3_mode_sky_z_near() 0.0f
 #endif
 
 /* a line in debug.txt, in Halo 2 mode only */
@@ -101,6 +104,20 @@ boolean halo2_mode_refuses_map(char const *map_name, char *reason, long reason_s
 Halo 2's multiplayer maps in maps_halo2: Halo 2 mode only, never a campaign
 level */
 boolean halo2_mode_multiplayer_map(char const *map_name);
+/* whether map_name's file in the mode's folder is a custom map, not one of
+its title's stock maps: an MCC Workshop item's (its package beside it,
+links followed), or one whose file name is no stock map's. A map's identity
+is its package and its file's name, never its header's name or scenario
+path (port/linux/game/halo2/mcc_custom_map.h). FALSE outside the modes */
+boolean halo2_mode_map_custom(char const *map_name);
+/* the same for the level loaded now: the stock maps' own fixes and looks,
+keyed on their names, are for the stock maps alone */
+boolean halo2_mode_loaded_map_custom(void);
+/* a custom map's own name and description (its per-map JSON's Title and
+Description, in the player's language where it has it; the name its file's
+when it has none), UTF-8: FALSE for a stock map */
+boolean halo2_mode_custom_map_text(char const *map_name, char *name, long name_size, char *description,
+	long description_size);
 /* (titles.c) the title whose maps include map_name, as a closed game of
 another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
 player's Halo 2 files have it as a multiplayer map; to a copy in Halo 3 mode,
@@ -203,20 +220,38 @@ whose host is not on this network (system link plays: the host's address
 private, link-local or loopback - network_rules_address_is_local); online
 games not yet (the player is told) */
 struct network_game_client;
+/* (map_name: the game record's map name field, 128 bytes, a custom map's
+whole identity in its last 64: halo2_mode_map_name_identity) */
 boolean halo2_mode_join_refused(char const *map_name, unsigned long version, struct network_game_client *client);
+/* (cache_files_map_choose) a host's game record's map name (size bytes):
+on a custom map, its whole identity after the name (bytes 64 to 127: its
+Workshop item, ModVersion and the SHA-256 of the whole map file and its
+package's metadata, delta_content_custom_pack), else those bytes cleared.
+Nothing outside the modes */
+void halo2_mode_map_name_identity(char *map_name, long size);
 
 /* (builds with the modes) Halo 3 mode with its front end in use: a refused join's reason is taken for the front
 end's own dialog (TRUE); FALSE: the caller says it as before, in the system's message box */
 boolean halo2_mode_join_message(char const *text);
 /* (builds with the modes) whether joins are made from Halo 3's front end, which then opens its lobby for them */
 boolean halo2_mode_front_end_joins(void);
+/* (builds with the modes) a refused join's line said as the mode says its own: Halo 2's error dialog, Halo 3's front
+end's dialog, else the system's message box (halo2/h2_workshop_join.c's lines) */
+void halo2_mode_join_refusal_show(char const *message);
+/* why the mode refused the last join, as the player was told ("" none) */
+char const *halo2_mode_join_refusal(void);
+/* whether the mode's files are MCC's, which a Halo 2 or Halo 3 Workshop map plays on */
+boolean halo2_mode_workshop_files_mcc(void);
 
 /* a Halo 2 or Halo 3 mode map's identity, the version a host sends in its
 game record (cache_files_map_version): which files it is (its top 4 bits:
 1 the Xbox's, 2 MCC's, 3 the Xbox 360's) and a digest of the map file and
 of its shared.map, so a client of other files is told before the game
 starts (halo2_mode_join_refused) rather than never loading the level. 0 for
-any other map, or outside those modes; a host of 0 is checked for nothing */
+any other map, or outside those modes; a host of 0 is checked for nothing,
+except on a custom map. A custom map's has its top bit set (8 above its
+files' kind) and its 16 map bits from its whole digest; 0 if it can't be
+read whole */
 unsigned long halo2_mode_map_identity(char const *map_name);
 
 /* whether a machine from elsewhere is kept out of this one's game: in Halo

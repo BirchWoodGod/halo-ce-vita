@@ -166,6 +166,7 @@ symbols in this file:
 #include "mcc_ui.h"
 #ifndef HALO_CONSOLE_NO_CONTROLS
 #include "../../port/linux/src/controller_layout.h"
+#include "stubbs_mode.h" /* port: Stubbs mode's button layouts */
 
 const char *config_string(const char *name);
 #endif
@@ -1208,6 +1209,17 @@ static void set_local_player_controls_from_player_profile(
 	preferences.joystick_controls = controls->joystick_preset > _joystick_preset_legacy_south_paw ?
 		_joystick_preset_legacy_south_paw : controls->joystick_preset;
 
+#if !defined(HALO_CONSOLE_NO_CONTROLS) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* port: Stubbs mode's layouts are Stubbs the Zombie's own, in the
+	profile's same six places (port/common/input/host/controller_layout.c);
+	the custom one is the player's, as in Halo */
+	controller_layout_set_stubbs(stubbs_mode_active());
+	if (stubbs_mode_active() && controls->button_preset != _button_preset_custom)
+	{
+		controller_layout_preset(controls->button_preset, NULL, preferences.game_control_to_xbox_buttons);
+	}
+	else
+#endif
 	switch (controls->button_preset)
 	{
 		case _button_preset_standard:
