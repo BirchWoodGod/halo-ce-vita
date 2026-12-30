@@ -851,17 +851,15 @@ static struct
 	long object[MAXIMUM_OBJECTS_PER_MAP];
 	short stun_ticks[MAXIMUM_OBJECTS_PER_MAP];
 	real last_body[MAXIMUM_OBJECTS_PER_MAP];
-	/* ticks the shield has been full */
-	short full_ticks[MAXIMUM_OBJECTS_PER_MAP];
 } gr = { NONE, ~0UL };
 
-/* Halo 3's multiplayer body regeneration starts 90 ticks
-after the shield is full again (1/150 of the body a tick, the rate the
-rules already give: 5 s from empty); the measured
-timeline - blast at H, shield full at H+210, body rises from H+300 - puts the
-body's first tick 90 after the first tick the shield reads full: 90 here */
-#define GR_SPEC_BODY_DELAY 90
-
+/* Halo 3's body recharge, campaign and multiplayer alike: object_damage_update (tu/objectslibxbox/damage.cpp:4194, 0xdd9e0,
+Aaron Summers' Halo 3 decomp at f0728e3) runs the body on its own timer. A body hit of more than the model's minimum stun
+damage sets body_stun_ticks to its stun time (object_damage_body, damage.cpp:2816-2829); the timer runs down, and then
+the body refills at its recharge rate a second up to its recharge fraction. A shield hit alone does not touch it. (An
+earlier rule here waited, in multiplayer, for the shield to be full for 90 ticks: it was fitted to one measured blast -
+shield full at +210, body rising from +300 - which the body's own 10 s stun gives as well; it also paused the body for
+a shield-only hit, which Halo 3 does not.) Not ported: the difficulty's team scale on the rate (campaign) */
 static struct damage_resistance const *gr_resistance(struct object_datum const *object)
 {
 	struct object_definition const *definition = object_definition_get(object->definition_index);
@@ -876,9 +874,6 @@ static void gr_update(void)
 	extern unsigned long halo_map_generation;
 	struct object_iterator iterator;
 	struct object_datum *object;
-	boolean h3_spec_multiplayer(void);
-	boolean spec = h3_spec_multiplayer();
-
 	if (HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE")))
 		return;
 	if (gr.scenario != global_scenario_index || gr.generation != halo_map_generation)
@@ -903,7 +898,6 @@ static void gr_update(void)
 		{
 			gr.object[slot] = iterator.index;
 			gr.stun_ticks[slot] = 0;
-			gr.full_ticks[slot] = 0;
 			gr.last_body[slot] = object->object.body_vitality;
 		}
 		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.0f)
@@ -918,19 +912,7 @@ static void gr_update(void)
 			gr.stun_ticks[slot] = (short)(r->port_body_stun_time * TICKS_PER_SECOND + 0.5f);
 		}
 		fraction = r->port_body_recharge_fraction > 0.0f ? r->port_body_recharge_fraction : 1.0f;
-		if (spec && object->object.maximum_shield_vitality > 0.0f)
-		{
-			/* Halo 3: the shield full 90 ticks, then the body
-			(full: its 60th tick of refill leaves 0.9999997, the next reads 1.0;
-			counted from there, as Halo 3 counts it) */
-			if (object->object.shield_vitality < 0.9999f)
-				gr.full_ticks[slot] = 0;
-			else if (gr.full_ticks[slot] < GR_SPEC_BODY_DELAY)
-				gr.full_ticks[slot]++;
-			else if (object->object.body_vitality < fraction)
-				object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
-		}
-		else if (gr.stun_ticks[slot] > 0)
+		if (gr.stun_ticks[slot] > 0)
 			gr.stun_ticks[slot]--;
 		else if (object->object.body_vitality < fraction)
 			object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
