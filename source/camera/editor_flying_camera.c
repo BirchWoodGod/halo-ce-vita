@@ -538,7 +538,7 @@ void editor_camera_set_mode(
 	}
 
 	camera_mode = mode;
-	console_printf(FALSE, mode_names[mode]);
+	console_printf(FALSE, "%s", mode_names[mode]); /* port: never a format */
 
 	return;
 }
