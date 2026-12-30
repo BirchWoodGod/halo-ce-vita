@@ -213,14 +213,15 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 				return;
 			h2_net_stamp.refused = TRUE;
 			h2_net_stamp.said = 0;
-			platform_log("halo2: leaving the game: the host's level plays by %06lx, ours by %06lx (the other set of files)",
-				host_digest, digest);
+			platform_log("halo%d: leaving the game: the host's level plays by %06lx, ours by %06lx (the other set of files)",
+				halo2_mode_game(), host_digest, digest);
 			snprintf(text, sizeof(text), "This server's map plays differently from your files. Pick another game.");
 			h2_net_stamp_say_text(text);
 			return;
 		}
 		if (h2_net_stamp.said != (long)theirs)
-			platform_log("halo2: the host's level plays by %06lx, as ours does (the other set of files)", host_digest);
+			platform_log("halo%d: the host's level plays by %06lx, as ours does (the other set of files)", halo2_mode_game(),
+				host_digest);
 	}
 	if (theirs == mine)
 	{
