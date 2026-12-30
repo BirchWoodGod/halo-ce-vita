@@ -673,6 +673,11 @@ static struct
 	/* (the silenced SMG every Halo 3 map holds and some place: the SMG's
 	type - its weap's label is "smg" -, its own model, values and graph) */
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "smg" },
+	/* (the Collection's later weapons its Forge palettes name: the Automag, a pistol of its own model and values on
+	the kit's pistol with the Magnum's type; the Golf Club, a melee weapon - its melee lunges, its label its class's -
+	on the kit's plasma pistol as the gravity hammer is) */
+	{ "automag", "objects\\weapons\\pistol\\automag\\automag", "weapons\\pistol\\pistol", FALSE, FALSE, "hp" },
+	{ "golf_club", "objects\\levels\\dlc\\shared\\golf_club\\golf_club", "weapons\\plasma pistol\\plasma pistol", FALSE, TRUE, "hammer" },
 };
 
 /* the first-person animations' names (Halo 2's state, this engine's slot) */
@@ -2088,7 +2093,7 @@ H2_ALIGN static short h2w_meter_shader_made(struct build *build, long shader_tag
 	}
 	swizzle_into(pixels, argb, w, h, 4);
 	free(argb);
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s meter", tag_short_name(h2_cache_tag_name(cache, shader_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s meter", h2_made_tag_name(cache, shader_tag));
 	b = bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 	if (b == NONE)
 		return NONE;
@@ -2392,9 +2397,9 @@ H2_ALIGN static short h2w_plasma_masked_made(struct build *build, long shader_ta
 	swizzle_into(pixels, rgba, w, h, 4);
 	free(rgba);
 	if (current)
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", tag_short_name(h2_cache_tag_name(cache, mask)), current_colour);
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", h2_made_tag_name(cache, mask), current_colour);
 	else
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow", tag_short_name(h2_cache_tag_name(cache, mask)));
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow", h2_made_tag_name(cache, mask));
 	b = bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 	if (b == NONE)
 		return NONE;
@@ -8158,6 +8163,22 @@ struct h2_weapon_fields const *h2_weapon_fields_get(long definition_index)
 	return NULL;
 }
 
+/* (h2_burst.c) a made weapon's heat lost a second while it is overheated, 0: none of its own. For a Halo 3 level's
+weapons, whose other fields in the table are not read (h2_weapon_fields_get is a Halo 2 level's) */
+real h2_weapon_overheated_heat_loss(long definition_index)
+{
+	struct h2_weapon_fields const *fields = h2w_loaded_count != NONE ? h2w_loaded_fields : h2w_fields;
+	long count = h2w_loaded_count != NONE ? h2w_loaded_count : h2w_fields_count;
+	long i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (fields[i].definition_index == definition_index)
+			return fields[i].overheated_heat_loss;
+	}
+	return 0.0f;
+}
+
 /* (cache_files.c, as a map's tags load) the loaded level's weapons' fields
 read from its MCC map, as h2_weapons_write writes a level's: each made
 weapon (h2\\weapons\\<name>, with triggers) its Halo 2 weapon's. Nothing for
@@ -9257,9 +9278,8 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 	/* (none read - a Halo 3 weapon's, h3_weapons.c -: the stand-in's kept) */
 	if (w->deviation >= 0.0f)
 		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.aim_assist_parameters.deviation_angle)), w->deviation);
-	/* (its movement penalties Halo 2's - none for any multiplayer weapon,
-	where the kit's rocket launcher's 0.25 stayed on the rocket launcher
-	and the Brute Shot) */
+	/* (its movement penalties its own game's, not the stand-in's: none for any Halo 2 multiplayer weapon, where the
+	kit's rocket launcher's 0.25 had stayed on the rocket launcher and the Brute Shot) */
 	if (getenv("HALO_H2_WEAPON_LOG"))
 		platform_log("h2 weapon fields: %s movement penalty %.2f %.2f -> %.2f %.2f (mode %d)", w->name,
 			readf(region_at(r, root + offsetof(struct weapon_definition, weapon.forward_movement_penalty))),
@@ -9267,6 +9287,9 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 			w->movement_penalty[0], w->movement_penalty[1], w->movement_penalized);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.forward_movement_penalty)), w->movement_penalty[0]);
 	writef(region_at(r, root + offsetof(struct weapon_definition, weapon.sideways_movement_penalty)), w->movement_penalty[1]);
+	/* (a Halo 3 weapon's: when its penalties count, its own too - the stand-in's stayed) */
+	if (w->h3)
+		write16(region_at(r, root + offsetof(struct weapon_definition, weapon.movement_penalty_mode)), (unsigned short)w->movement_penalized);
 	/* heat (Halo 2's plasma weapons) */
 	if (w->heat[1] > 0.0f)
 	{
@@ -9837,6 +9860,10 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 			beam rifle - bit 5 in both games) */
 			if (w->h2_flags & (1UL << _weapon_aim_assists_only_when_zoomed_bit))
 				flags |= FLAG(_weapon_aim_assists_only_when_zoomed_bit);
+			/* (a Halo 3 support weapon - a turret torn off its stand, the missile pod, the flamethrower -: carried
+			on top of the two weapons, as this engine's "doesn't count toward maximum" (h3_weapons.c)) */
+			if (w->h3 && (w->h2_flags & (1UL << _weapon_doesnt_count_toward_maximum_bit)))
+				flags |= FLAG(_weapon_doesnt_count_toward_maximum_bit);
 			write32(region_at(r, root + offsetof(struct weapon_definition, weapon.flags)), flags);
 		}
 		/* (Halo 2's first-person weapon offset: forward, left, up) */

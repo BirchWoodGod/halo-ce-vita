@@ -48,7 +48,7 @@ static unsigned int const forge_file_groups[] =
 static char const *const forge_file_result_names[NUMBER_OF_FORGE_FILE_RESULTS] =
 {
 	"ok", "shorter than its header", "larger than 64 KB", "not a Forge layout (magic)", "a bad version",
-	"made by a newer build (this build reads layout versions 1 to 7 and 11 to 16)", "another header size", "unknown flags", "a bad map name", "of another map", "a count past its limit",
+	"made by a newer build (this build reads layout versions 1 to 7 and 11 to 21)", "another header size", "unknown flags", "a bad map name", "of another map", "a count past its limit",
 	"its size is not its counts'", "its checksum is wrong", "a bad pack", "a bad tag path", "a group Forge does not place",
 	"a tag path twice", "a bad record", "bad title, author, description or date", "no room to write it",
 };
@@ -537,6 +537,79 @@ static int forge_file_params_zero(
 	return 1;
 }
 
+/* whether a record's kind may hold Halo 3's object properties (version 17):
+an object, a player spawn, a game type object, a teleporter */
+static int forge_file_kind_halo3(
+	int kind)
+{
+	return kind == _forge_record_object || kind == _forge_record_player_spawn || kind == _forge_record_flag ||
+		forge_file_kind_teleporter(kind);
+}
+
+/* whether a record holds Halo 3's object properties (some of its own bytes
+not zero, on a kind that may hold them) */
+static int forge_file_record_halo3(
+	struct forge_file_record const *record)
+{
+	return forge_file_kind_halo3(record->kind) && !forge_file_params_zero(record);
+}
+
+/* (version 17) Halo 3's object properties in range: the symmetry 0 to 2 (a
+game type object's a CTF flag's alone); an object's spare clips a weapon's
+alone; a hill point's shape none, a cylinder or a box, its sizes at most
+FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE, a depth a box's alone, none without a
+shape; every other byte zero. 1 when they are (or the bytes are all zero) */
+static int forge_file_halo3_check(
+	struct forge_file_layout const *layout,
+	int version,
+	struct forge_file_record const *record)
+{
+	unsigned char const *params = record->params;
+	int first_zero = FORGE_FILE_HALO3_PARAM_SYMMETRY + 1;
+	int index;
+
+	if (forge_file_params_zero(record))
+		return 1;
+	if (version < FORGE_FILE_HALO3_VERSION || !forge_file_kind_halo3(record->kind) ||
+		params[FORGE_FILE_HALO3_PARAM_SYMMETRY] > 2)
+	{
+		return 0;
+	}
+	if (record->kind == _forge_record_object)
+	{
+		if (params[FORGE_FILE_HALO3_PARAM_SPARE_CLIPS] && (record->path_index >= layout->path_count ||
+			layout->paths[record->path_index].group_tag != FORGE_GROUP_WEAPON))
+		{
+			return 0;
+		}
+		first_zero = FORGE_FILE_HALO3_PARAM_SPARE_CLIPS + 1;
+	}
+	else if (record->kind == _forge_record_flag && record->variant == FORGE_FILE_FLAG_TYPE_HILL)
+	{
+		int shape = params[FORGE_FILE_HALO3_PARAM_SHAPE];
+		unsigned char const *size = params + FORGE_FILE_HALO3_PARAM_SHAPE_SIZE;
+
+		if (params[FORGE_FILE_HALO3_PARAM_SYMMETRY] || (shape != 0 && shape != 2 && shape != 3))
+			return 0;
+		for (index = 0; index < 4; index++)
+		{
+			if (size[index] > FORGE_FILE_HALO3_MAXIMUM_SHAPE_SIZE || (!shape && size[index]) || (index == 1 && shape != 3 && size[index]))
+				return 0;
+		}
+		first_zero = FORGE_FILE_HALO3_PARAM_SHAPE_SIZE + 4;
+	}
+	else if (record->kind == _forge_record_flag && record->variant != FORGE_FILE_FLAG_TYPE_CTF)
+	{
+		return 0;
+	}
+	for (index = first_zero; index < FORGE_FILE_RECORD_PARAMS_SIZE; index++)
+	{
+		if (params[index])
+			return 0;
+	}
+	return 1;
+}
+
 /* (version 16) an effect's or a decal's record: its path one of its group,
 its yaw alone, nothing else of an object's; its own bytes its repeat (an
 effect's, 0 to 60) or size (a decal's, 1 to 40), then zeros */
@@ -644,12 +717,27 @@ static int forge_file_volume_check(
 
 	if (version < FORGE_FILE_VOLUMES_VERSION || record->path_index != FORGE_FILE_NO_PATH || record->team < -1 || record->team > 1 ||
 		record->variant >= NUMBER_OF_FORGE_FILE_VOLUME_TYPES || record->respawn_seconds || record->count ||
+		(record->variant == FORGE_FILE_VOLUME_GARBAGE && version < FORGE_FILE_GARBAGE_VERSION) ||
 		record->game_types || record->flags || record->ai_team || record->ai_behavior || record->ai_route ||
 		record->ai_options)
 	{
 		return 0;
 	}
-	if (shape >= NUMBER_OF_FORGE_FILE_VOLUME_SHAPES || params[FORGE_FILE_VOLUME_PARAM_TARGET] >= NUMBER_OF_FORGE_FILE_VOLUME_TARGETS)
+	if (shape >= NUMBER_OF_FORGE_FILE_VOLUME_SHAPES)
+		return 0;
+	/* (version 19's garbage volume: its target byte the kinds it removes, at least one; no team; its wait at once, 3,
+	5 or 10 seconds) */
+	if (record->variant == FORGE_FILE_VOLUME_GARBAGE)
+	{
+		int kinds = params[FORGE_FILE_VOLUME_PARAM_TARGET];
+
+		if (!kinds || (kinds & ~FORGE_FILE_GARBAGE_MASK) || record->team != -1 ||
+			(amount != 0 && amount != 3 && amount != 5 && amount != FORGE_FILE_MAXIMUM_GARBAGE_SECONDS))
+		{
+			return 0;
+		}
+	}
+	else if (params[FORGE_FILE_VOLUME_PARAM_TARGET] >= NUMBER_OF_FORGE_FILE_VOLUME_TARGETS)
 		return 0;
 	/* (a team's: its players only) */
 	if (record->team != -1 && params[FORGE_FILE_VOLUME_PARAM_TARGET] != FORGE_FILE_VOLUME_PLAYERS)
@@ -668,11 +756,37 @@ static int forge_file_volume_check(
 	}
 	if (record->variant == FORGE_FILE_VOLUME_KILL ? amount != 0 :
 		record->variant == FORGE_FILE_VOLUME_DAMAGE ? amount < 1 || amount > FORGE_FILE_MAXIMUM_VOLUME_DAMAGE :
+		record->variant == FORGE_FILE_VOLUME_GARBAGE ? amount > FORGE_FILE_MAXIMUM_GARBAGE_SECONDS :
 		amount > FORGE_FILE_MAXIMUM_VOLUME_GRAVITY)
 	{
 		return 0;
 	}
 	return forge_file_record_floats_check(record) && record->angles[1] == 0.f && record->angles[2] == 0.f;
+}
+
+/* (versions 20 and 21) a layout option's record: no path, nothing of an object's; the map's barriers off every
+field zero, the lobby camera its place, its yaw and pitch alone */
+static int forge_file_option_check(
+	int version,
+	struct forge_file_record const *record)
+{
+	int camera = record->kind == _forge_record_lobby_camera;
+	int axis;
+
+	if (version < (camera ? FORGE_FILE_LOBBY_CAMERA_VERSION : FORGE_FILE_BARRIERS_VERSION) ||
+		record->path_index != FORGE_FILE_NO_PATH || record->team || record->respawn_seconds || record->count ||
+		record->game_types || record->variant || record->flags || record->ai_team || record->ai_behavior ||
+		record->ai_route || record->ai_options || !forge_file_params_zero(record) || !forge_file_record_floats_check(record) ||
+		record->angles[2] != 0.f)
+	{
+		return 0;
+	}
+	for (axis = 0; !camera && axis < 3; axis++)
+	{
+		if (record->position[axis] != 0.f || record->angles[axis] != 0.f)
+			return 0;
+	}
+	return 1;
 }
 
 static int forge_file_kind_ai_marker(
@@ -698,6 +812,9 @@ static int forge_file_record_check(
 	/* (version 14's volume: its own checks) */
 	if (record->kind == _forge_record_volume)
 		return forge_file_volume_check(version, record);
+	/* (versions 20 and 21's layout options: their own checks) */
+	if (record->kind == _forge_record_barriers_off || record->kind == _forge_record_lobby_camera)
+		return forge_file_option_check(version, record);
 	if (record->kind >= NUMBER_OF_FORGE_RECORD_KINDS && !forge_file_kind_ai_marker(record->kind))
 		return 0;
 	/* (version 12's route point and patrol area: no path, their route in
@@ -724,8 +841,9 @@ static int forge_file_record_check(
 	once its group is known; none before version 12) */
 	if (version < 12 && (record->ai_behavior || record->ai_route || record->ai_options))
 		return 0;
-	/* (no other kind has bytes of its own) */
-	if (!forge_file_params_zero(record))
+	/* (no other kind has bytes of its own but Halo 3's object properties,
+version 17) */
+	if (!forge_file_halo3_check(layout, version, record))
 		return 0;
 	/* (the kinds no build has written: a hill, a kill zone - refused in any
 	version, as unknown kinds are) */
@@ -869,13 +987,23 @@ int forge_file_layout_version(
 		return layout->version;
 	if (layout->flags & FORGE_FILE_FLAG_CANVAS)
 		version = 11;
+	if (layout->flags & FORGE_FILE_FLAG_PREFAB)
+		version = FORGE_FILE_PREFAB_VERSION;
 	/* (the highest any record needs) */
 	for (index = 0; index < layout->record_count && index < FORGE_FILE_MAXIMUM_RECORDS; index++)
 	{
 		struct forge_file_record const *record = &layout->records[index];
 		int needs = FORGE_FILE_FIRST_VERSION;
 
-		if (record->kind == _forge_record_effect || record->kind == _forge_record_decal)
+		if (record->kind == _forge_record_lobby_camera)
+			needs = FORGE_FILE_LOBBY_CAMERA_VERSION;
+		else if (record->kind == _forge_record_barriers_off)
+			needs = FORGE_FILE_BARRIERS_VERSION;
+		else if (record->kind == _forge_record_volume && record->variant == FORGE_FILE_VOLUME_GARBAGE)
+			needs = FORGE_FILE_GARBAGE_VERSION;
+		else if (forge_file_record_halo3(record))
+			needs = FORGE_FILE_HALO3_VERSION;
+		else if (record->kind == _forge_record_effect || record->kind == _forge_record_decal)
 			needs = FORGE_FILE_EFFECTS_VERSION;
 		else if (record->kind == _forge_record_environment)
 			needs = FORGE_FILE_ENVIRONMENT_VERSION;
@@ -923,6 +1051,11 @@ int forge_file_layout_check(
 	int environments = 0;
 	int effects = 0;
 	int decals = 0;
+	int halo3 = 0;
+	int garbage = 0;
+	int barriers = 0;
+	int lobby_cameras = 0;
+	int prefab = (layout->flags & FORGE_FILE_FLAG_PREFAB) != 0;
 	unsigned char hill_points[FORGE_FILE_MAXIMUM_HILLS];
 	unsigned int sender_channels = 0;
 	unsigned int receiver_channels = 0;
@@ -1054,6 +1187,33 @@ int forge_file_layout_check(
 			effects++;
 		if (layout->records[index].kind == _forge_record_decal)
 			decals++;
+		if (forge_file_record_halo3(&layout->records[index]))
+			halo3++;
+		if (layout->records[index].kind == _forge_record_volume && layout->records[index].variant == FORGE_FILE_VOLUME_GARBAGE)
+			garbage++;
+		if (layout->records[index].kind == _forge_record_barriers_off)
+			barriers++;
+		if (layout->records[index].kind == _forge_record_lobby_camera)
+			lobby_cameras++;
+		/* (a prefab's: an object's that is no AI character's, near where it was saved from) */
+		if (prefab)
+		{
+			int axis;
+
+			if (layout->records[index].kind != _forge_record_object || layout->records[index].path_index >= layout->path_count ||
+				layout->paths[layout->records[index].path_index].group_tag == FORGE_GROUP_ACTOR_VARIANT)
+			{
+				return _forge_file_bad_record;
+			}
+			for (axis = 0; axis < 3; axis++)
+			{
+				if (!(layout->records[index].position[axis] >= -FORGE_FILE_PREFAB_MAXIMUM_OFFSET &&
+					layout->records[index].position[axis] <= FORGE_FILE_PREFAB_MAXIMUM_OFFSET))
+				{
+					return _forge_file_bad_record;
+				}
+			}
+		}
 		/* (version 6's game type objects: a hill's points counted, its
 		number checked in range with the record) */
 		if (layout->records[index].kind == _forge_record_flag)
@@ -1082,18 +1242,35 @@ int forge_file_layout_check(
 	respawning character, 4 for a player spawn, 5 for a teleporter, 6 for a
 	game type object, 7 for an object's physics, 11 for the map's own
 	objects, 12 for AI movement, 13 for more than 256 records, 14 for a
-	volume, 15 for a sky and fog, 16 for an effect or a decal: a file of
-	one without it is not one a writer made) */
+	volume, 15 for a sky and fog, 16 for an effect or a decal, 17 for Halo
+	3's object properties, 18 for a prefab, 19 for a garbage volume, 20 for
+	the map's barriers switched off, 21 for a lobby camera: a file of one
+	without it is not one a writer made) */
 	if ((version == 3 && !respawning) || (version == 4 && !player_spawns) || (version == 5 && !teleporters) ||
 		(version == 6 && !game_objects) || (version == 7 && !physics) ||
 		(version == 11 && !(layout->flags & FORGE_FILE_FLAG_CANVAS)) || (version == 12 && !ai_movement) ||
 		(version == FORGE_FILE_MORE_RECORDS_VERSION && layout->record_count <= FORGE_FILE_EARLIER_MAXIMUM_RECORDS) ||
 		(version == FORGE_FILE_VOLUMES_VERSION && !volumes) ||
 		(version == FORGE_FILE_ENVIRONMENT_VERSION && !environments) ||
-		(version == FORGE_FILE_EFFECTS_VERSION && !effects && !decals))
+		(version == FORGE_FILE_EFFECTS_VERSION && !effects && !decals) ||
+		(version == FORGE_FILE_HALO3_VERSION && !halo3) ||
+		(version == FORGE_FILE_PREFAB_VERSION && !prefab) ||
+		(version == FORGE_FILE_GARBAGE_VERSION && !garbage) ||
+		(version == FORGE_FILE_BARRIERS_VERSION && !barriers) ||
+		(version == FORGE_FILE_LOBBY_CAMERA_VERSION && !lobby_cameras))
 	{
 		return _forge_file_bad_version;
 	}
+	if (barriers > 1 || lobby_cameras > 1)
+		return _forge_file_too_many;
+	/* (a prefab: of version 18 on, of no map - and no other file has its map's name -, no packs, no map's own
+	objects, 1 to 64 records) */
+	if (prefab != !strcmp(layout->map_name, FORGE_FILE_PREFAB_MAP_NAME))
+		return _forge_file_bad_flags;
+	if (prefab && (version < FORGE_FILE_PREFAB_VERSION || (layout->flags & FORGE_FILE_FLAG_CANVAS) || layout->pack_count))
+		return _forge_file_bad_flags;
+	if (prefab && (layout->record_count < 1 || layout->record_count > FORGE_FILE_MAXIMUM_PREFAB_RECORDS))
+		return _forge_file_too_many;
 	if (volumes > FORGE_FILE_MAXIMUM_VOLUMES)
 		return _forge_file_too_many;
 	if (environments > 1)

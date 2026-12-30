@@ -329,6 +329,9 @@ void event_log_player_totals(int slot, struct event_log_player_totals const *tot
 /* the player left (EVENT_LOG_LEFT_*) at the tick; joined again: a new
 session from the tick */
 void event_log_player_left(int slot, int tick, int how);
+/* a player's line is a bot's after all (a bot the host learned of after the
+line began): it stays one */
+void event_log_player_bot(int slot);
 void event_log_player_rejoined(int slot, int tick);
 
 /* shots a player fired with a weapon (its tag folder: weapons\assault
@@ -348,8 +351,8 @@ event_log_add works out. */
 int event_log_add(struct event_log_record const *record);
 
 /* the game's batch as JSON (malloc'd, NUL-terminated, its length in
-*length), NULL if there is nothing to send (no game, or no player) or no
-memory. final: the game's end (the log is empty after); else a part of
+*length), NULL if there is nothing to send (no game, or no player but
+bots: a game of bots alone is no one's, game issue #4423) or no memory. final: the game's end (the log is empty after); else a part of
 the game so far (sent during a long game: the log goes on). invite: the
 game's listed invite, "" if none. */
 char *event_log_finish(struct event_log_end const *end, char const *invite, int final, size_t *length);
