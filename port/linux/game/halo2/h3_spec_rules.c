@@ -11,9 +11,8 @@ rule here off (the level plays by this engine's own rules).
 
 The rules here:
 - damage that breaks the shield goes on to the body 1:1, at the body's own
-  rate (measured), except a rifle or
-  pistol melee and the Banshee bomb, which stop at the shield
-  (measured);
+  rate (measured) - a melee's too -, except the Banshee bomb, which stops
+  at the shield (measured);
 - an explosion's distance to a biped is measured to its body capsule's
   surface, from outside or inside (measured: a
   Spartan's axis 0.16-0.55 above its feet, radius 0.175);
@@ -109,36 +108,18 @@ boolean h3_spec_multiplayer(void)
 
 /* ---------- damage kinds, by the made damage effect's name */
 
-/* (h3_weapons.c names a weapon's made effects "h2\weapons\h3_<weapon> <part>") */
-static boolean sr_named(long definition_index, char const *part)
-{
-	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
-
-	return name && strstr(name, part) != NULL;
-}
-
-/* measured: a rifle-class (AR, BR, SMG, sniper,
-shotgun, spike rifle ...) or pistol-class (magnum, plasma pistol, needler)
-melee takes the whole shield and nothing more; the heavy ones (Spartan
-laser, rocket launcher, gravity hammer) and the sword spill */
+/* a damage effect that takes the shield and nothing more. A melee is not one: Halo 3 spills what is left of any
+blow into the body, 1 to 1. A rifle's or a pistol's strike is 70 points, a full Spartan shield, so on a full shield it
+looks as if it stopped there; a heavier strike (72, 80, 90) or one on a shield partly gone goes on into the body */
 boolean h3_spec_damage_stops_at_shield(long definition_index)
 {
 	char const *name;
-	size_t length;
 
 	if (definition_index == NONE || !h3_spec_rules())
 		return FALSE;
 	name = tag_get_name(definition_index);
-	if (!name)
-		return FALSE;
 	/* measured: the Banshee bomb, no spill-over outside the body (its spike zone kills) */
-	if (strstr(name, "banshee") && strstr(name, "bomb"))
-		return !sr_spike_on;
-	length = strlen(name);
-	if (strncmp(name, "h2\\weapons\\h3_", 14) || length < 6 || strcmp(name + length - 6, " melee"))
-		return FALSE;
-	return !strstr(name, "rocket_launcher") && !strstr(name, "spartan_laser") && !strstr(name, "gravity_hammer") &&
-		!strstr(name, "energy_blade") && !strstr(name, "missile_pod") && !strstr(name, "brute_shot");
+	return name && strstr(name, "banshee") && strstr(name, "bomb") && !sr_spike_on;
 }
 
 /* ---------- explosions */
@@ -596,33 +577,38 @@ void h3_spec_grenades_update(void)
 
 /* (player_control.c, a local player's action button as its control is made:
 the updates it has been down, 0 none) Halo 3 takes a seat - an empty one, or
-a rider's it boards - once the button has been held: the original asks for
-the seat 13 to 14 updates after the button goes down and has the player in
-it an update later, and a button let go before that takes no seat (held 14
-updates: none; 15: seated). Halo CE takes the seat at the press. On a Halo 3
-level, while a seat is what the button would take, the control carries no
-action until the button's 14th update down; the press itself reloads, as a
-press away from a vehicle does, unless the key only acts. Made where the
-control is made, so every machine sees the player's action when the seat is
-taken, and a bot, whose press is one update long, takes its seat at once.
-Measured here: the player is in the seat 14 updates after the button goes
-down; a button held 13 updates takes none, one held 14 does (the original's
-first is 15).
+a rider's it boards - only once the button has been held; Halo CE takes it
+at the press. The original asks for the seat 13 to 14 updates after the
+button goes down and has the player in it an update later: a button held 14
+updates takes none there, one held 15 does. Here, on a Halo 3 level, while
+a seat is what the button would take, the control carries no action until
+the button's 14th update down (a button held 13 updates takes none, one held
+14 does); the press itself reloads, as a press away from a vehicle does,
+unless the key only acts. Made where the control is made, so every machine
+sees the player's action when the seat is taken, and a bot, whose press is
+one update long, takes its seat at once. The seat's prompt says "Hold" for
+it (h3_spec_seat_held).
 HALO_H3_SEAT_HOLD=0: at the press, as Halo CE */
 enum
 {
 	H3_SEAT_HOLD_TICKS = 14,
 };
 
-void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+static boolean seat_hold_off(void)
 {
 	static int off = -1;
-	struct unit_datum *unit;
-	struct player_datum *player;
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_HOLD") && !atoi(getenv("HALO_H3_SEAT_HOLD"));
-	if (off || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
+	return off;
+}
+
+void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, unsigned long *unit_control_flags)
+{
+	struct unit_datum *unit;
+	struct player_datum *player;
+
+	if (seat_hold_off() || held_ticks <= 0 || held_ticks >= H3_SEAT_HOLD_TICKS || !h3_spec_rules() || unit_index == NONE ||
 		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index != NONE || unit->unit.player_index == NONE ||
 		!(player = player_try_and_get(unit->unit.player_index)) ||
 		(player->action_result != _player_action_result_enter_vehicle && player->action_result != _player_action_result_evict_from_vehicle))
@@ -634,9 +620,20 @@ void h3_spec_seat_hold(long unit_index, long held_ticks, boolean action_only, un
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_reload_bit, TRUE);
 }
 
+/* (hud.c, the seat prompt) whether the seat the unit's action would take is taken only with the button held, as
+above: its prompt then says "Hold", as Halo 3's does ("Hold RB to ride in Warthog"), not the stand-in's "Press". A
+unit already in a seat changes seats at the press */
+boolean h3_spec_seat_held(long unit_index)
+{
+	struct unit_datum *unit;
+
+	return !seat_hold_off() && h3_spec_rules() && unit_index != NONE && (unit = unit_try_and_get(unit_index)) != NULL &&
+		unit->object.parent_object_index == NONE;
+}
+
 /* ---------- semi-automatic and burst weapons: the fastest a shot follows
-the last (measured: the player tapping as
-fast as the game takes it; automatic weapons keep their own rate) */
+the last (measured: the player tapping as fast as the game takes it;
+automatic weapons keep their own rate) */
 
 static struct sr_weapon_interval
 {
@@ -1232,8 +1229,11 @@ void h3_spec_level_update(void)
 	{
 		/* (the energy sword's and the gravity hammer's dash at the one they lunge at: h2_sword.c) */
 		void h2_sword_update(void);
+		void h3_spec_melee_lunge_update(void);
 
 		h2_sword_update();
+		/* (and every other strike's way to the one it goes at: h2_spec_play.c) */
+		h3_spec_melee_lunge_update();
 	}
 }
 

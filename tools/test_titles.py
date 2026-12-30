@@ -427,11 +427,11 @@ def test_listing_says_the_files():
         assert line in header
     tags = source[source.index("const char *browser_files_tag("):source.index("static void announce(")]
     assert 'return "MCC";' in tags and 'return "Xbox";' in tags and 'return "360";' in tags
-    assert "DELTA_CONTENT_OTHER_FILES" in tags
+    # (the lists show the set as a tag alone; the join's own check says when it can't be joined)
     stubs = (ROOT / "port/linux/game/halo2/h2_port_stubs.c").read_text(encoding="utf-8")
-    assert "browser_files_differ(game, TITLE_HALO2, entry->rules" in stubs
+    assert "browser_files_tag(game->files)" in stubs
     basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
-    assert "browser_files_differ(&games[k], TITLE_HALO3" in basic
+    assert "browser_files_tag(games[k].files)" in basic
 
 
 def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
@@ -478,7 +478,9 @@ def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
     assert "browser_host_listing(&status)" in net
     basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
     live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
-    assert "h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game)" in basic
+    # (HOST GAME with no network: a local lobby, BirchWood's host-offline)
+    assert ("h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : network ? H3_NET_SYSTEM_LINK : H3_NET_LOCAL, "
+            "&game)") in basic
     assert "h3_net_host(H3_NET_LISTED, &game)" in live
     for text in (basic, live):
         assert "h3_net_listing_line()" in text

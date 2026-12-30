@@ -71,6 +71,11 @@ int halo2_files_in_place(void);
 /* the found folder's set of files (HALO2_FILES_SET_*), NULL for none */
 const char *halo2_files_set(void);
 
+/* whether that folder has every map of the Xbox's map packs (Containment
+to Tombstone: MCC's files have them all); the matchmaking set "h2packs" */
+int halo2_files_map_packs(void);
+#define HALO2_FILES_SET_MAP_PACKS "h2packs"
+
 /* the Halo CE map Halo 2 mode makes its kit of Halo 1 effects and sounds
 from (port/linux/game/halo2/h2_level.c's kit_open), Halo 3 mode's too, and
 the sentences shown when it is not here (folder: where the Xbox maps go,

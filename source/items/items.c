@@ -682,6 +682,7 @@ boolean item_update(
 					impact_scale = 1.f;
 				}
 
+				HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_item_landed(long, struct collision_result const *, real); /* port: a Halo 3 weapon landing plays its own material effect sounds for the surface (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_item_landed(item_index, &collision, impact_scale); })
 				if (definition->item.material_effects.index != NONE &&
 					material_effect_visible(&collision.point))
 				{

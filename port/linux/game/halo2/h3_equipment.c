@@ -123,6 +123,7 @@ nothing followed (as before).
 #include "h3_gameplay.h"
 #include "h3_campaign.h"
 #include "h3_anim.h"
+#include "h2_make_state.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -322,6 +323,8 @@ static struct
 	unsigned short next_net_id;      /* (the network: the last deploy's number) */
 	long base_damage_tag;            /* a loaded damage effect an explosion borrows */
 } h3e;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3e);
 
 static void h3e_cover_regions(struct h3e_kind *kind);
 static boolean h3e_follows(void);
@@ -2180,6 +2183,8 @@ static struct
 	boolean pickup_taken[H3E_MAXIMUM_PICKUPS];
 	long messages, entries;
 } h3e_net;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3e_net);
 
 /* (the level's make: told_too) nothing sent, nothing heard; (a level begun again) the host tells all of it again,
 and a client follows again all it was told */
@@ -2929,6 +2934,8 @@ static struct
 		boolean waits;
 	} places[H3E_LEVEL_EFFECTS];
 } h3e_level;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3e_level);
 
 void h3_level_effects_clear(void)
 {

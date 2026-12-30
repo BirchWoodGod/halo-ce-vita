@@ -1365,6 +1365,105 @@ static void h2_menu_video_additions(struct h2_menu_file_screen *screen)
 		screen->list_visible = (short)screen->item_count;
 }
 
+/* the pause's row of this project's, in the campaign's GAME PAUSED and a
+multiplayer game's GAME MENU: the first-person view's width
+(display.field_of_view), after the row that opens the settings - left and
+right step it, A too, and the view behind the menu follows at once.
+Halo 2 has none: its list is the rows of campaign_pause_screen_create in
+Kirk's Halo 2 decompilation (Continue, Revert, Restart, Controller Settings,
+Save and Quit), whose panel has the room for a sixth */
+#define H2_MENU_FIELD_OF_VIEW_ROW "ark_field_of_view"
+#define H2_MENU_FIELD_OF_VIEW_SETTING "display.field_of_view"
+/* (the widths the settings screens' FIELD OF VIEW offers, settings_rows.c) */
+static short const h2_menu_field_of_view_choices[] = { 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120 };
+
+static void h2_menu_field_of_view_addition(struct h2_menu_file_screen *screen)
+{
+	int config_setting_kind(char const *name);
+	long at, k;
+
+	if (screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS ||
+		config_setting_kind(H2_MENU_FIELD_OF_VIEW_SETTING) < 0)
+	{
+		return;
+	}
+	for (at = 0; at < screen->item_count && strcmp(screen->item_ids[at], "settings") &&
+		strcmp(screen->item_ids[at], "controller_settings"); at++)
+		;
+	at = at < screen->item_count ? at + 1 : screen->item_count;
+	for (k = screen->item_count; k > at; k--)
+	{
+		memcpy(screen->items[k], screen->items[k - 1], sizeof(screen->items[0]));
+		memcpy(screen->item_ids[k], screen->item_ids[k - 1], sizeof(screen->item_ids[0]));
+		memcpy(screen->descriptions[k], screen->descriptions[k - 1], sizeof(screen->descriptions[0]));
+	}
+	/* (its words with the setting's value: h2_menu_field_of_view_words) */
+	screen->items[at][0] = 0;
+	snprintf(screen->item_ids[at], sizeof(screen->item_ids[0]), "%s", H2_MENU_FIELD_OF_VIEW_ROW);
+	screen->descriptions[at][0] = 0;
+	screen->item_count++;
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+}
+
+/* the setting's degrees, as the row shows and steps them */
+static long h2_menu_field_of_view(void)
+{
+	double config_real(const char *name);
+	double degrees = config_real(H2_MENU_FIELD_OF_VIEW_SETTING);
+
+	/* (0: a build without the setting; past its range, what is drawn) */
+	return degrees > 0.0 ? (long)(PIN(degrees, 50.0, 120.0) + 0.5) : 70;
+}
+
+/* the row's words, "Field of View: 70", as the pause opens and at each step */
+static void h2_menu_field_of_view_words(struct h2_menu_file_screen *screen)
+{
+	long k;
+
+	for (k = 0; k < screen->item_count; k++)
+	{
+		if (!strcmp(screen->item_ids[k], H2_MENU_FIELD_OF_VIEW_ROW))
+		{
+			snprintf(screen->items[k], H2_MENU_WORDS, "%s: %ld", h2_menu_words(N_("Field of View")),
+				h2_menu_field_of_view());
+		}
+	}
+}
+
+/* a step of the row: to the next width up or down, at once and kept. A goes
+round from the widest to the narrowest, left and right stop there */
+static boolean h2_menu_field_of_view_step(struct h2_menu_file_screen *screen, int step, boolean round)
+{
+	int config_write(char const *name, char const *value);
+	long const count = (long)NUMBEROF(h2_menu_field_of_view_choices);
+	long degrees = h2_menu_field_of_view(), next, k;
+	boolean written;
+	char value[16];
+
+	/* (from a width typed into config.toml too: the next one past it) */
+	if (step > 0)
+	{
+		for (k = 0; k < count && h2_menu_field_of_view_choices[k] <= degrees; k++)
+			;
+		k = k < count ? k : round ? 0 : count - 1;
+	}
+	else
+	{
+		for (k = count - 1; k > 0 && h2_menu_field_of_view_choices[k] >= degrees; k--)
+			;
+	}
+	next = h2_menu_field_of_view_choices[k];
+	/* (left stops at the narrowest, below it too) */
+	if (next == degrees || (step < 0 && next > degrees))
+		return FALSE;
+	snprintf(value, sizeof(value), "%ld", next);
+	written = config_write(H2_MENU_FIELD_OF_VIEW_SETTING, value) != 0;
+	platform_log("h2 pause: field of view %s: %s", value, written ? "written" : "not written");
+	h2_menu_field_of_view_words(screen);
+	return written;
+}
+
 /* the Lighting row's value: display.lighting's word, or Custom */
 static char const *h2_menu_lighting_value(void)
 {
@@ -1603,6 +1702,8 @@ static void h2_menu_load(void)
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
 		h2_menu_video_additions(&f->screens[H2_MENU_SCREEN_VIDEO]);
+		h2_menu_field_of_view_addition(&f->screens[H2_MENU_SCREEN_MP_PAUSE]);
+		h2_menu_field_of_view_addition(&f->screens[H2_MENU_SCREEN_SP_PAUSE]);
 		h2_menu_hide_unavailable(f);
 		h2_menu_messages_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
 		h2_menu_online_games_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
@@ -2105,6 +2206,25 @@ static char const *h2_menu_keys_text(char const *text, char *out, long size, cha
 	return out;
 }
 
+/* the title screen's line for the device in use. Each file set has one
+line: the Xbox disc's "PRESS START TO CONTINUE", and Halo 2 Vista's "PRESS
+ANY KEY TO CONTINUE" in MCC's files. A pad on MCC's files was told to press
+a key, and a keyboard on the Xbox's to press START. Both are Halo 2's own
+words, so each device gets its own on either set (the English lines; another
+language's line stays as its file has it) */
+static char const *h2_menu_start_words(short index, char const *words)
+{
+	int halo_keyboard_prompts(void);
+
+	if (index != H2_MENU_SCREEN_START)
+		return words;
+	if (!strcmp(words, "PRESS ANY KEY TO CONTINUE") && !halo_keyboard_prompts())
+		return "PRESS START TO CONTINUE";
+	if (!strcmp(words, "PRESS START TO CONTINUE") && halo_keyboard_prompts())
+		return "PRESS ANY KEY TO CONTINUE";
+	return words;
+}
+
 /* for the mouse: a right-aligned button key's words - "(A) SELECT (B) BACK" -
 each its button's, from its icon (or its key) on */
 static void h2_menu_button_key_targets(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *text)
@@ -2267,6 +2387,28 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 	}
 }
 
+static boolean h2_menu_workshop_level(char const *id);
+
+/* (port) a Workshop map's picture, made for its map select row (h2_menu_make.c's "h2\\menu\\workshop <level>"):
+NULL for none */
+static struct bitmap_data *h2_menu_workshop_picture(char const *level)
+{
+	static char const prefix[] = "h2\\menu\\workshop ";
+	long k;
+
+	for (k = 0; level && k < h2_menu.file->bitmap_count; k++)
+	{
+		struct h2_menu_file_bitmap const *bitmap = &h2_menu.file->bitmaps[k];
+
+		if (bitmap->owner == H2_MENU_SCREEN_MAP_SELECT && !strncmp(bitmap->tag, prefix, sizeof(prefix) - 1) &&
+			!strcmp(bitmap->tag + sizeof(prefix) - 1, level) && h2_menu.bitmap_tags[k] != NONE)
+		{
+			return h2_menu_bitmap(h2_menu.bitmap_tags[k]);
+		}
+	}
+	return NULL;
+}
+
 /* a text drawn in its bounds (units, the origin added), justified as its
 flags say (bit 0 left, bit 1 right, else centred), its top the bounds',
 its words wrapped at the bounds' width ("\r\n" and "|n" breaks kept) */
@@ -2349,6 +2491,94 @@ static void h2_menu_draw_text(struct h2_menu_frame const *frame, struct h2_menu_
 			break;
 		text += next;
 	}
+}
+
+/* (port) a line of text as h2_menu_draw_text wraps it at width: how much of
+it the line holds, and where the next line starts (*next; 0 none) */
+static long h2_menu_text_line(struct h2_menu_file_font const *font, char const *text, real width, long *next)
+{
+	long length = 0, fits = 0, after;
+
+	while (text[length] && text[length] != '\r' && text[length] != '\n' && !(text[length] == '|' && text[length + 1] == 'n'))
+	{
+		length++;
+		if ((text[length] == ' ' || !text[length] || text[length] == '\r' || text[length] == '\n' || text[length] == '|') &&
+			h2_menu_text_width(font, text, length) <= width)
+		{
+			fits = length;
+		}
+		if (h2_menu_text_width(font, text, length) > width && fits)
+			break;
+	}
+	if (!fits || (!text[length] || text[length] == '\r' || text[length] == '\n' || text[length] == '|'))
+		fits = length;
+	after = fits;
+	while (text[after] == ' ' || text[after] == '\r' || text[after] == '\n')
+		after++;
+	if (text[after] == '|' && text[after + 1] == 'n')
+		after += 2;
+	*next = after;
+	return fits;
+}
+
+/* (port) a Workshop map's description - its maker's words, which may be
+longer than the box Halo 2 made for its own maps' -: never cut, shown a page
+at a time, five seconds each, the box's last line kept clear of the button
+prompt under it. What to draw from, the box's bottom moved up a line when it
+pages; the text as it is when it fits */
+static char const *h2_menu_description_page(struct h2_menu_file_text *shown, char const *text)
+{
+	struct h2_menu_file_font const *font;
+	real top, bottom, line_height, width;
+	long fit, lines = 0, page, k, next;
+	char const *at = text, *starts[64];
+
+	if (!text || !text[0] || shown->font >= h2_menu.file->font_count)
+		return text;
+	font = &h2_menu.file->fonts[shown->font];
+	width = (real)abs(shown->bounds[3] - shown->bounds[1]);
+	top = (real)MAX(shown->bounds[0], shown->bounds[2]);
+	bottom = (real)MIN(shown->bounds[0], shown->bounds[2]);
+	line_height = (real)(font->ascent + font->descent) * 0.85f;
+	if (h2_menu_xbox() && !strncmp(font->name, "conduit", 7))
+		line_height = (real)(font->ascent + font->descent);
+	/* (the lines h2_menu_draw_text draws in the box) */
+	for (fit = 0; top - (real)font->ascent - line_height * (real)fit - (real)font->descent >= bottom - 0.5f * line_height; fit++)
+		;
+	while (*at && lines < (long)NUMBEROF(starts))
+	{
+		starts[lines++] = at;
+		h2_menu_text_line(font, at, width, &next);
+		if (!next)
+			break;
+		at += next;
+	}
+	if (lines <= fit || fit < 3)
+		return text;
+	fit--;
+	shown->bounds[shown->bounds[0] < shown->bounds[2] ? 0 : 2] = (short)(bottom + line_height);
+	page = (long)((system_milliseconds() / 5000) % (unsigned long)((lines + fit - 1) / fit));
+	k = page * fit;
+	return starts[k < lines ? k : 0];
+}
+
+/* (port) a Workshop map's row's mark: "Workshop", dim, at the right of the
+row's text - left out where the map's name leaves no room for it */
+static void h2_menu_workshop_mark(struct h2_menu_frame const *frame, struct h2_menu_file_text const *t, char const *name, real x,
+	real y, real alpha)
+{
+	struct h2_menu_file_text shown = *t;
+	struct h2_menu_file_font const *font;
+	char const *mark = h2_menu_words(N_("Workshop"));
+	real width = (real)abs(t->bounds[3] - t->bounds[1]);
+
+	if (t->font >= h2_menu.file->font_count)
+		return;
+	font = &h2_menu.file->fonts[t->font];
+	if (h2_menu_text_width(font, name, (long)strlen(name)) + h2_menu_text_width(font, mark, (long)strlen(mark)) + 12.0f > width)
+		return;
+	shown.flags = (shown.flags & ~3UL) | 2UL;
+	h2_menu_draw_text(frame, &shown, mark, x, y, alpha * 0.5f);
 }
 
 /* an item's alpha: its skin's item animations - the focused item's fade
@@ -2720,8 +2950,10 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			if (owner < H2_MENU_SCREENS && (strstr(b->tag, "unknown_map") || strstr(b->tag, "temp_map_mp_") || strstr(b->tag, "load_level_load_level")) &&
 				!b->unused && h2_menu_item_picture(owner))
 				continue;
-			/* (the campaign pause's icon: an objective's each, drawn with them) */
-			if ((owner == H2_MENU_SCREEN_SP_PAUSE || owner == H2_MENU_SCREEN_MP_PAUSE) && h2_menu_xbox() && strstr(b->tag, "live_icons"))
+			/* (the campaign pause's icon: an objective's each, drawn with them -
+			on MCC's files too, where it was drawn once as the tag stands, on
+			the first objective's words) */
+			if ((owner == H2_MENU_SCREEN_SP_PAUSE || (owner == H2_MENU_SCREEN_MP_PAUSE && h2_menu_xbox())) && strstr(b->tag, "live_icons"))
 				continue;
 			/* (MCC's GAME MENU: its online status and rank icons, which
 			MCC's own code fills in - drawn here as the tag stands, over
@@ -2792,6 +3024,10 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 				struct bitmap_data *picture = owner == H2_MENU_SCREEN_SQUAD_BROWSER ?
 					h2_map_picture_get(h2_menu_squad_focused(0), FALSE, &u1, &v1) :
 					game ? h2_map_picture_get(name ? name + 1 : game->map.name, FALSE, &u1, &v1) : NULL;
+
+				/* (port: a Workshop map's, the item's own picture its map select row shows) */
+				if (!picture && owner == H2_MENU_SCREEN_LOBBY && game && h2_menu_workshop_level(name ? name + 1 : game->map.name))
+					picture = h2_menu_workshop_picture(name ? name + 1 : game->map.name), u1 = v1 = 1.0f;
 
 				if (picture)
 				{
@@ -3731,6 +3967,25 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	}
 	else if (server_game)
 		snprintf(text, sizeof(text), "The game starts soon");
+	/* (a host that waits for a second player - game.start_with_one_player
+	off, as on the Xbox: a second machine, or split screen's second player,
+	the engine's own rule, server_has_enough_machines - says so in Halo 2's
+	words, its "%d more player(s) needed", where it said "Waiting for you to
+	start the game" over a START GAME that did nothing) */
+	else if (host && !network_game_solo_game() &&
+		(network_game_is_splitscreen_local() ? game->player_count < 2 : game->machine_count < 2))
+	{
+		char const *words = h2_menu_lobby_words("players_needed");
+		char const *number = strstr(words, "%d");
+
+		if (number)
+			snprintf(text, sizeof(text), "%.*s1%s", (int)(number - words), words, number + 2);
+		/* (the menu's file left the count's token out) */
+		else if (words[0])
+			snprintf(text, sizeof(text), "1%s%s", words[0] == ' ' ? "" : " ", words);
+		else
+			snprintf(text, sizeof(text), "1 more player(s) needed");
+	}
 	else
 		snprintf(text, sizeof(text), "%s", h2_menu_lobby_words(host ? "game_start_when_you_get_off_your_ass" : "not_squad_leader"));
 	/* (the joiner's "Waiting for  to start the game" - the
@@ -4059,6 +4314,16 @@ static struct
 	void (*other)(void);
 	char message[H2_MENU_DESCRIPTION];
 } h2_menu_confirm;
+
+/* (h2_menu_choice_open) a question of the game's own in the choice dialog,
+its answer kept for the asker: NONE until there is one, the answer's index,
+or count for B (or the dialog gone another way) */
+static struct
+{
+	boolean open;
+	int count;
+	int answer;
+} h2_menu_choice;
 
 
 /* (the virtual keyboard's, below) */
@@ -4503,6 +4768,14 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				}
 				h2_menu_draw_text(frame, &shown, named, 0.0f, 0.0f, 1.0f);
 			}
+			else if (focus >= 0 && focus < count && (index == H2_MENU_SCREEN_MAP_SELECT || index == H2_MENU_SCREEN_LEVELS) &&
+				h2_menu_workshop_level(screen->item_ids[focus]))
+			{
+				/* (port: a Workshop row's description, its maker's words, a page at a time: h2_menu_description_page) */
+				char const *page = h2_menu_description_page(&shown, screen->descriptions[focus]);
+
+				h2_menu_draw_text(frame, &shown, page, 0.0f, 0.0f, 1.0f);
+			}
 			else if (focus >= 0 && focus < count)
 				h2_menu_draw_text(frame, &shown, screen->descriptions[focus], 0.0f, 0.0f, 1.0f);
 		}
@@ -4579,11 +4852,9 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			far, under MISSION OBJECTIVES - h2_script_text.c) */
 			char objectives[1024];
 
-			if (h2_script_text_objectives_list(objectives, sizeof(objectives)) > 0 && !h2_menu_xbox())
-				h2_menu_draw_text(frame, t, objectives, 0.0f, 0.0f, 1.0f);
-			else if (objectives[0])
+			if (h2_script_text_objectives_list(objectives, sizeof(objectives)) > 0)
 			{
-				/* (the Xbox's: an objective a paragraph, the
+				/* (an objective a paragraph, the
 				screen's icon at its left - the files hold one, at the
 				header's right -, its words indented past it, as the retail
 				game shows them; one completed fainter) */
@@ -4712,7 +4983,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			h2_menu_draw_text(frame, &shown, t->words, 0.0f, 0.0f, 1.0f);
 		}
 		else
-			h2_menu_draw_text(frame, t, t->words, 0.0f, 0.0f, 1.0f);
+			h2_menu_draw_text(frame, t, h2_menu_start_words(index, t->words), 0.0f, 0.0f, 1.0f);
 		h2_menu_fade = kept;
 	}
 	/* (its header: the list's skin's font, above the list) */
@@ -4845,7 +5116,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	char const *button_words = index == H2_MENU_SCREEN_PCR && h2_menu_buttons_shown ? h2_menu_buttons_shown : screen->buttons;
 
 	if (button_words[0] && skin && !h2_menu_motion_out && (h2_menu_shell_screen(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause))))
+		index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE || h2_menu.pause))
 	{
 		for (k = 0; k < f->text_count; k++)
 		{
@@ -5059,6 +5330,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				else
 					h2_menu_draw_text(frame, t, screen->items[item], x + (index == H2_MENU_SCREEN_CHOOSE_COLOR ?
 						H2_MENU_CHOOSER_SWATCH_LEFT + H2_MENU_CHOOSER_SWATCH_WIDE - 8.0f : 0.0f), y, alpha);
+				/* (port: a Workshop map's row, its small mark at the row's right) */
+				if (k == first_text && (index == H2_MENU_SCREEN_MAP_SELECT || index == H2_MENU_SCREEN_LEVELS) &&
+					h2_menu_workshop_level(screen->item_ids[item]))
+				{
+					h2_menu_workshop_mark(frame, t, screen->items[item], x, y, alpha);
+				}
 			}
 		}
 	}
@@ -5631,7 +5908,7 @@ static long h2_menu_current_choice(short screen)
 				the folder has no row) */
 				for (row = 0; row < levels->item_count; row++)
 				{
-					long index = h2_campaign_level_index(levels->item_ids[row]);
+					long index = h2_menu_workshop_level(levels->item_ids[row]) ? NONE : h2_campaign_level_index(levels->item_ids[row]);
 
 					if (index != NONE && index <= next && index > best)
 						best = index, at = row;
@@ -5828,6 +6105,51 @@ static long h2_menu_clans_keyboard_most(void);
 static boolean h2_menu_clans_keyboard_done(void);
 static void h2_menu_keyboard_typing(boolean typing);
 
+/* (port) whether a row's id is an MCC Workshop level's, <file>@<item id>
+(h2_menu_make.c's rows after the stock ones): a map select's level, a level
+select's scenario path ending in one */
+static boolean h2_menu_workshop_level(char const *id)
+{
+	char const *last = id ? strrchr(id, '\\') : NULL, *at;
+
+	last = last ? last + 1 : id;
+	if (!last || !(at = strrchr(last, '@')) || at == last || !at[1])
+		return FALSE;
+	for (at++; *at; at++)
+	{
+		if (*at < '0' || *at > '9')
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* (port) the Workshop rows' pictures (h2_menu_make.c's "h2\\menu\\workshop
+<level>") bound to their rows as the screen now lists them: the level
+select drops the locked stock levels before them. A picture whose row isn't
+shown is never drawn */
+static void h2_menu_workshop_pictures_bound(short screen, struct h2_menu_file_screen const *shown)
+{
+	static char const prefix[] = "h2\\menu\\workshop ";
+	long k, row;
+
+	for (k = 0; k < h2_menu.file->bitmap_count; k++)
+	{
+		struct h2_menu_file_bitmap *bitmap = &h2_menu.file->bitmaps[k];
+		char const *level = bitmap->tag + sizeof(prefix) - 1;
+
+		if (bitmap->owner != screen || strncmp(bitmap->tag, prefix, sizeof(prefix) - 1))
+			continue;
+		for (row = 0; row < shown->item_count; row++)
+		{
+			char const *last = strrchr(shown->item_ids[row], '\\');
+
+			if (!strcmp(last ? last + 1 : shown->item_ids[row], level))
+				break;
+		}
+		bitmap->unused = (short)(row < shown->item_count ? row + 1 : H2_MENU_MAXIMUM_ITEMS + 1);
+	}
+}
+
 static void h2_menu_campaign_refresh(short screen)
 {
 	struct h2_menu_file_screen *shown = &h2_menu.file->screens[screen], *master;
@@ -5861,12 +6183,31 @@ static void h2_menu_campaign_refresh(short screen)
 
 		*shown = *master;
 		/* (the items are in the campaign's order: a prefix; a level whose map is
-		not in the folder has no item) */
-		for (k = 0; k < shown->item_count && h2_campaign_level_index(shown->item_ids[k]) < unlocked; k++)
+		not in the folder has no item. Then the Workshop's campaigns, after the
+		stock levels (h2_menu_make.c): each unlocked, its levels its item's) */
+		for (k = 0; k < shown->item_count && !h2_menu_workshop_level(shown->item_ids[k]) &&
+			h2_campaign_level_index(shown->item_ids[k]) < unlocked; k++)
 			;
-		shown->item_count = k;
-		platform_log("h2 menu: the level select lists %ld of %ld levels", (long)shown->item_count,
-			(long)master->item_count);
+		{
+			long locked = k, workshop = k;
+
+			for (; k < master->item_count; k++)
+			{
+				if (!h2_menu_workshop_level(master->item_ids[k]))
+					continue;
+				if (workshop != k)
+				{
+					memcpy(shown->items[workshop], master->items[k], sizeof(shown->items[0]));
+					memcpy(shown->item_ids[workshop], master->item_ids[k], sizeof(shown->item_ids[0]));
+					memcpy(shown->descriptions[workshop], master->descriptions[k], sizeof(shown->descriptions[0]));
+				}
+				workshop++;
+			}
+			shown->item_count = workshop;
+			h2_menu_workshop_pictures_bound(H2_MENU_SCREEN_LEVELS, shown);
+			platform_log("h2 menu: the level select lists %ld of %ld levels and %ld Workshop campaigns", locked,
+				(long)master->item_count - (workshop - locked), workshop - locked);
+		}
 		return;
 	}
 	*shown = *master;
@@ -5946,12 +6287,16 @@ static void h2_menu_campaign_refresh(short screen)
 
 		if (!strcmp(id, "resume_solo_campaign"))
 			show = profile && h2_progress_saved_game(path, sizeof(path), &difficulty, NULL, 0);
+		/* (Halo 2's list, c_campaign_options_list's constructor in
+		kirklandsig/halo2-decompiled src/settings_and_options_screens.cpp: a
+		profile with no level recorded gets New Campaign and Cooperative, its
+		first run's menu; one with a level recorded gets Select Level in New
+		Campaign's place. That holds for both file sets: the MCC files' menu
+		left New Campaign out for a new profile) */
 		else if (!strcmp(id, "solo"))
-			show = !profile || (h2_menu_xbox() && h2_progress_unlocked() <= 1);
+			show = !profile || h2_progress_unlocked() <= 1;
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && (!(h2_menu_xbox() && h2_progress_unlocked() <= 1) || h2_menu_levels_open() > 1);   /* (New Campaign
-			by the levels won, not the levels listed - a new profile keeps it -, and with every level
-			listed Select Level beside it) */
+			show = profile && h2_progress_unlocked() > 1;   /* (a fresh profile shows New Campaign and Cooperative only, as the original) */
 		if (!show)
 			continue;
 		memcpy(shown->items[count], master->items[k], sizeof(shown->items[0]));
@@ -5996,6 +6341,13 @@ static void h2_menu_open(short screen)
 
 static void h2_menu_back(void)
 {
+	/* (B on a question of h2_menu_choice_open's: its last answer, the one
+	that changes nothing) */
+	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CONFIRM && h2_menu_choice.open)
+	{
+		h2_menu_choice.answer = h2_menu_choice.count;
+		h2_menu_choice.open = FALSE;
+	}
 	/* (Quick Match's and OptiMatch's B: the leader's search cancelled -
 	Halo 2's B left matchmaking -, and the dialog closed) */
 	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
@@ -6211,6 +6563,8 @@ static void h2_menu_pause_choose(short screen, char const *id)
 {
 	if (!strcmp(id, "continue"))
 		h2_menu_pause_close("continue");
+	else if (!strcmp(id, H2_MENU_FIELD_OF_VIEW_ROW))
+		h2_menu_field_of_view_step(&h2_menu.file->screens[screen], 1, TRUE);
 	else if ((!strcmp(id, "settings") || !strcmp(id, "controller_settings")) &&
 		h2_menu.file->screens[H2_MENU_SCREEN_CONTROLLER].item_count > 0)
 	{
@@ -7174,6 +7528,14 @@ static void h2_menu_choose(short screen, long item)
 	/* (the main menu's row chosen last: focused when the menu is shown again) */
 	if (screen == H2_MENU_SCREEN_MAIN)
 		snprintf(h2_menu_main_chosen, sizeof(h2_menu_main_chosen), "%s", id);
+	/* (a question of h2_menu_choice_open's: its answer kept) */
+	if (screen == H2_MENU_SCREEN_CONFIRM && h2_menu_choice.open && !strncmp(id, "choice_", 7))
+	{
+		h2_menu_choice.answer = atoi(id + 7);
+		h2_menu_choice.open = FALSE;
+		h2_menu_back();
+		return;
+	}
 	/* (the choice dialog's answer: its first the deed, its second back) */
 	if (screen == H2_MENU_SCREEN_CONFIRM)
 	{
@@ -7977,6 +8339,77 @@ int h2_menu_party_ask(char const *title, char const *message, char const *yes, c
 	return 1;
 }
 
+/* (h2_workshop_join.c) a question of the game's own in the choice dialog's
+look, with up to three answers (words), over the screen up: 1 if asked,
+0 when the menu can't show it now (asked again later) */
+int h2_menu_choice_open(char const *title, char const *message, char const *const *words, int count)
+{
+	struct h2_menu_file_screen *screen;
+	int k;
+
+	if (!h2_menu.loaded || !h2_menu.file || !h2_menu_scene() || h2_menu.leaving || h2_menu.lobby_loading ||
+		count < 1 || count > 3)
+	{
+		return 0;
+	}
+	/* (one already up: its words changed in place) */
+	if (h2_menu_screen() == H2_MENU_SCREEN_CONFIRM && !h2_menu_choice.open)
+		return 0;
+	screen = &h2_menu.file->screens[H2_MENU_SCREEN_CONFIRM];
+	snprintf(screen->header, sizeof(screen->header), "%s", title);
+	for (k = 0; k < count; k++)
+	{
+		snprintf(screen->items[k], H2_MENU_WORDS, "%s", words[k]);
+		snprintf(screen->item_ids[k], 96, "choice_%d", k);
+		screen->descriptions[k][0] = 0;
+	}
+	screen->item_count = (short)count;
+	/* (every answer shown: the dialog's list holds two rows, and has room for a third) */
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+	snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", message);
+	h2_menu_confirm.chosen = h2_menu_confirm.other = NULL;
+	h2_menu_choice.count = count;
+	h2_menu_choice.answer = NONE;
+	if (!h2_menu_choice.open || h2_menu_screen() != H2_MENU_SCREEN_CONFIRM)
+	{
+		h2_menu_choice.open = TRUE;
+		platform_log("h2 menu: asked: %s", title);
+		h2_menu_open(H2_MENU_SCREEN_CONFIRM);
+	}
+	h2_menu.focus[H2_MENU_SCREEN_CONFIRM] = 0;
+	return 1;
+}
+
+int h2_menu_choice_answer(void)
+{
+	/* (the dialog gone without an answer - the main menu loaded again under
+	it -: the last answer's) */
+	if (h2_menu_choice.open && (!h2_menu.loaded || h2_menu.depth < 1 || h2_menu_screen() != H2_MENU_SCREEN_CONFIRM))
+	{
+		h2_menu_choice.open = FALSE;
+		h2_menu_choice.answer = h2_menu_choice.count;
+	}
+	return h2_menu_choice.open ? NONE : h2_menu_choice.answer;
+}
+
+void h2_menu_choice_text(char const *message)
+{
+	if (h2_menu_choice.open)
+		snprintf(h2_menu_confirm.message, sizeof(h2_menu_confirm.message), "%s", message);
+}
+
+void h2_menu_choice_close(void)
+{
+	if (h2_menu_choice.open && h2_menu.depth > 0 && h2_menu_screen() == H2_MENU_SCREEN_CONFIRM)
+	{
+		h2_menu_choice.open = FALSE;
+		h2_menu_back();
+	}
+	h2_menu_choice.open = FALSE;
+	h2_menu_choice.answer = NONE;
+}
+
 /* (XBOX LIVE's X) the PARTY dialog, in CAMPAIGN OPTIONS' look */
 static void h2_menu_party_open(void)
 {
@@ -8469,14 +8902,6 @@ static void h2_menu_browser_choose(long item)
 		return;
 	}
 	platform_log("h2 menu: joining the listed game \"%s\"", entry->name);
-	/* (on the other set of Halo 2's files, which this copy has too: started
-	again in that set's pick, which joins it - h2_port_stubs.c) */
-	{
-		int halo2_mode_join_switches(char const *invite);
-
-		if (halo2_mode_join_switches(entry->id))
-			return;
-	}
 	h2_menu.game_kind = 2;
 	h2_menu_keyboard.code[0] = 0;
 	h2_menu_keyboard.looking_up = TRUE;
@@ -9411,6 +9836,15 @@ made again as the Delta state comes) */
 			h2_menu_appearance_step(s->item_ids[*focus], step);
 			h2_menu_sound(_h2_menu_sound_cursor);
 		}
+	}
+	/* (the pause's Field of View: left and right step it) */
+	if ((screen == H2_MENU_SCREEN_SP_PAUSE || screen == H2_MENU_SCREEN_MP_PAUSE) && count > 0 &&
+		!strcmp(s->item_ids[*focus], H2_MENU_FIELD_OF_VIEW_ROW))
+	{
+		int step = h2_menu_pressed(_h2_menu_right, now) ? 1 : h2_menu_pressed(_h2_menu_left, now) ? -1 : 0;
+
+		if (step && h2_menu_field_of_view_step(&h2_menu.file->screens[screen], step, FALSE))
+			h2_menu_sound(_h2_menu_sound_cursor);
 	}
 	if (count > 0 && h2_menu_pressed(_h2_menu_up, now))
 	{
@@ -10363,6 +10797,7 @@ boolean h2_menu_pause_open(void)
 		return FALSE;
 	if (screen == H2_MENU_SCREEN_MP_PAUSE)
 		h2_menu_pause_team_row();
+	h2_menu_field_of_view_words(&h2_menu.file->screens[screen]);
 	h2_menu.pause = TRUE;
 	h2_menu.leaving = FALSE;
 	h2_menu.depth = 1;

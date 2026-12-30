@@ -109,6 +109,15 @@ char const *h2_cache_name(
 	struct h2_cache const *cache);
 char const *h2_cache_scenario_path(
 	struct h2_cache const *cache);
+/* (port) whether its file is an MCC Workshop item's (h2_map_storage.h):
+its author's tags, which the Xbox's words are never written over */
+/* (port) whether the map at path (an MCC Workshop map stored whole) keeps
+its bitmaps' pixels in itself rather than in textures.dat, as found when it
+was opened */
+boolean h2_cache_textures_in_map(
+	char const *path);
+boolean h2_cache_is_workshop(
+	struct h2_cache const *cache);
 
 long h2_cache_tag_count(
 	struct h2_cache const *cache);
@@ -392,6 +401,10 @@ boolean h2_cache_value_set(
 /* (h2_xbox_tags.c) a multiplayer map's gameplay values as the Xbox's last
 title update set them (HALO_H2_GAMEPLAY=disc: as the Xbox disc shipped) */
 void h2_xbox_values_apply(
+	struct h2_cache *cache);
+/* (h2_xbox_tags.c) an MCC multiplayer map's words that change play set to
+the Xbox's, which every Halo 2 game plays by */
+void h2_xbox_flags_apply(
 	struct h2_cache *cache);
 
 void h2_cache_io_read_noted(

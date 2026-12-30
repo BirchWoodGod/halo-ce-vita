@@ -30,7 +30,6 @@ l (LB), r (RB).
 #include "interface/ui_widget.h"
 #include "main/main.h"
 #include "networking/network_game_globals.h"
-#include "networking/network_game_globals.h"
 #include "saved games/game_state.h"
 #include "scenario/scenario.h"
 #include "sound/game_sound.h"

@@ -66,6 +66,11 @@ boolean stubbs_player_never_crouches(long biped_index);
 three Halo icons his maps use for them */
 short stubbs_player_hud_message_icon(short icon);
 
+/* Controls Setup's name for one of Halo's actions (controls_screen.c): in
+Stubbs mode, what the button does for Stubbs where that is something else
+(JUMP is his FLATULENCE); the same name otherwise */
+char const *stubbs_player_control_title(char const *title);
+
 /* draws a living player's Stubbs HUD over Halo's (hud.c's hud_draw_screen,
 inside the HUD's begin and end): nothing for now */
 void stubbs_player_hud_draw(short local_player_index, long unit_index);
@@ -112,6 +117,7 @@ static __inline void stubbs_player_note_unit_definition(void const *tag_instance
 static __inline boolean stubbs_player_sprint(long biped_index, short *state_desired) { (void)biped_index; (void)state_desired; return FALSE; }
 static __inline boolean stubbs_player_never_crouches(long biped_index) { (void)biped_index; return FALSE; }
 static __inline short stubbs_player_hud_message_icon(short icon) { return icon; }
+static __inline char const *stubbs_player_control_title(char const *title) { return title; }
 static __inline void stubbs_player_hud_draw(short local_player_index, long unit_index) { (void)local_player_index; (void)unit_index; }
 static __inline void stubbs_player_hud_show_special_attack(short special_attack, boolean show) { (void)special_attack; (void)show; }
 static __inline void stubbs_player_tags_new_map(void) { }

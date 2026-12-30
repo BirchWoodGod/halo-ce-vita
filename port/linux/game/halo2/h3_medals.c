@@ -19,7 +19,8 @@ plugins give them, checked on both sets of files):
   section (h3_cache_locale_text); the players' and teams' names are put in
   for #cause_player, #effect_player, #cause_team and #effect_team.
 - the HUD globals (chgd): its first skin's medal sheet (a bitmap, 0x15C)
-  and medal names (0x16C, a string id each). A medal's number is its place
+  and medal names (0x16C, a string id each; each one's words the map's
+  English strings', h3_medals_words). A medal's number is its place
   in that list, its picture the sheet's sequence of that number. The medal
   scale and width are the skin's first attributes' (0x74: 0x4C, 0x50).
 
@@ -213,6 +214,8 @@ static struct
 
 	long medal_count;
 	char medal_names[H3_MEDALS_MAXIMUM][H3M_NAME];
+	/* each medal's name in words, the level map's own English ("Beat Down"; "" none found) */
+	char medal_words[H3_MEDALS_MAXIMUM][H3M_NAME];
 	unsigned char *sprites[H3_MEDALS_MAXIMUM];
 	long sprite_width[H3_MEDALS_MAXIMUM], sprite_height[H3_MEDALS_MAXIMUM];
 	boolean layout_known;
@@ -235,7 +238,6 @@ static struct
 extern unsigned long halo_map_generation;
 void platform_log(char const *format, ...);
 boolean h3_hud_messages_line(short local_player_index, wchar_t const *text, long entry);
-char const *h3_maps_directory_of(char const *name);
 
 /* ---------- private code */
 
@@ -260,6 +262,7 @@ static void h3m_discard(void)
 	}
 	h3m.event_count = 0;
 	h3m.medal_count = 0;
+	memset(h3m.medal_words, 0, sizeof(h3m.medal_words));
 	h3m.layout_known = FALSE;
 	h3m.loaded = FALSE;
 }
@@ -366,6 +369,61 @@ static void h3m_sprites_read(struct h3_cache *cache, long bitmap_tag)
 		h3m.medal_count);
 }
 
+/* (h3_medals.h) the medal's name's string id, by kind: the medal names - the mainmenu's, a level map's (and their
+"..._description" strings) - are under the medal's own id without "medal_" ("medal_bash_kill": "bash_kill") or a
+form of it - the multiple kills' word ("multikill_2": "multiple_kill_2"), a spree's count first
+("kill_spree_10": "10_kills_in_a_row"), a weapon spree's "kill" ("sniper_5": "sniper_kill_5"),
+no "_player" at its end ("deadplayer_kill_player": "deadplayer_kill"). "" none of that kind */
+void h3_medals_name_id(char const *medal_id, int kind, char *out, size_t size)
+{
+	char const *base = strncmp(medal_id, "medal_", 6) ? medal_id : medal_id + 6, *digits;
+	size_t length = strlen(base);
+
+	out[0] = 0;
+	digits = strrchr(base, '_');
+	switch (kind)
+	{
+	case 0:
+		snprintf(out, size, "%s", base);
+		break;
+	case 1:
+		if (!strncmp(base, "multikill_", 10))
+			snprintf(out, size, "multiple_kill_%s", base + 10);
+		break;
+	case 2:
+		if (!strncmp(base, "kill_spree_", 11))
+			snprintf(out, size, "%s_kills_in_a_row", base + 11);
+		break;
+	case 3:
+		if (digits && digits[1] >= '0' && digits[1] <= '9' && !strstr(base, "kill"))
+			snprintf(out, size, "%.*s_kill%s", (int)(digits - base), base, digits);
+		break;
+	case 4:
+		if (length > 7 && !strcmp(base + length - 7, "_player"))
+			snprintf(out, size, "%.*s", (int)(length - 7), base);
+		break;
+	}
+}
+
+/* (h3m_read) a medal's name in words from the map's English strings: its string id's own, else a form of it (above:
+"medal_bash_kill": "bash_kill", "Beat Down"), on both sets of files */
+static void h3m_medal_words_read(struct h3_cache *cache, long medal, unsigned long string_id)
+{
+	char const *text = h3_cache_locale_text(cache, string_id, 0, 0);
+	int kind;
+
+	for (kind = 0; kind < H3_MEDALS_NAME_KINDS && (!text || !text[0]); kind++)
+	{
+		char id[64];
+
+		h3_medals_name_id(h3m.medal_names[medal], kind, id, sizeof(id));
+		string_id = id[0] ? h3_cache_string_id(cache, id) : 0;
+		text = string_id ? h3_cache_locale_text(cache, string_id, 0, 0) : NULL;
+	}
+	if (text && text[0] && strlen(text) < sizeof(h3m.medal_words[medal]))
+		snprintf(h3m.medal_words[medal], sizeof(h3m.medal_words[medal]), "%s", text);
+}
+
 static void h3m_read(struct h3_cache *cache)
 {
 	static unsigned short const lists[H3M_KINDS] = { 0x88, 0x94, 0xA0, 0xAC, 0xB8, 0xC4, 0xD0, 0xDC, 0xE8, 0xF4, 0x100 };
@@ -382,9 +440,18 @@ static void h3m_read(struct h3_cache *cache)
 
 		if (h3_cache_block(cache, skins + 0x16C, 4, &count, &names))
 		{
+			long worded = 0;
+
 			for (k = 0; k < count && k < H3_MEDALS_MAXIMUM; k++)
-				snprintf(h3m.medal_names[k], sizeof(h3m.medal_names[k]), "%s", h3_cache_string(cache, h3_cache_read32(cache, names + 4 * (unsigned long)k)));
+			{
+				unsigned long id = h3_cache_read32(cache, names + 4 * (unsigned long)k);
+
+				snprintf(h3m.medal_names[k], sizeof(h3m.medal_names[k]), "%s", h3_cache_string(cache, id));
+				h3m_medal_words_read(cache, k, id);
+				worded += h3m.medal_words[k][0] != 0;
+			}
 			h3m.medal_count = k;
+			platform_log("h3 medals: %s: %ld of %ld medals named in the map's own words", h3_cache_name(cache), worded, k);
 		}
 		if (h3_cache_block(cache, skins + 0x74, 0x60, &attribute_count, &attributes) && attribute_count > 0)
 		{
@@ -468,7 +535,7 @@ static void h3m_load(void)
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || h3_level_direct_odst() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
-	cache = h3_cache_open(h3_maps_directory_of(scenario + 3), scenario + 3, why, sizeof(why));
+	cache = h3_level_map_open(scenario + 3, why, sizeof(why));
 	if (!cache)
 	{
 		platform_log("h3 medals: %s: %s: Halo CE's lines", scenario + 3, why);
@@ -903,6 +970,11 @@ long h3_medals_count(void)
 char const *h3_medals_name(long medal)
 {
 	return medal >= 0 && medal < h3m.medal_count ? h3m.medal_names[medal] : "";
+}
+
+char const *h3_medals_words(long medal)
+{
+	return medal >= 0 && medal < h3m.medal_count ? h3m.medal_words[medal] : "";
 }
 
 long h3_medals_player_count(long player_index, long medal)

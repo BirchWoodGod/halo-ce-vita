@@ -20,6 +20,10 @@ the map and the scenario's palettes.
 #include "h3_gren1.h"
 #include "h3_fx_tags.h"
 #include "h2_map_source.h"
+#include "h2_make_state.h"
+
+/* (the make's sorts and float maths the same on every machine, #4383) */
+#include "h3_make_portable.h"
 
 /* Halo 3's effects (h3_effects.inc: on h2_effects.c's maker) */
 #include "h3_effects.inc"
