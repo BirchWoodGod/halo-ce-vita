@@ -556,6 +556,9 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	VITA_MAPS_SET("HALO_NETWORK_TEST_START", "3");
 	VITA_MAPS_SET("HALO_SOLO_GAME", "true");
 	VITA_MAPS_SET("HALO_H2_SHELL", "0");
+	/* (no kept level: the keep turns itself off with the pixel pack's and the Vita's settings already - a second guard,
+	Milenko's #24) */
+	VITA_MAPS_SET("HALO_LEVEL_KEEP", "0");
 	VITA_MAPS_SET("HALO_HIDDEN_WINDOW", "true");
 	VITA_MAPS_SET("SDL_AUDIO_DRIVER", "dummy");
 	VITA_MAPS_SET("HALO_NET_ONLINE", "false");
