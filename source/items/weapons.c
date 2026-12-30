@@ -3678,7 +3678,7 @@ boolean weapon_update(
 			}
 		}
 
-		HALO2({ extern boolean h2_spread_update(long, short, boolean, real, real, real *); /* port: a Halo 2 weapon's spread and recoil, Halo 2's rule (h2_recoil.c) */ if (h2_spread_update(weapon_index, trigger_index, trigger->state == _trigger_spewing || (triggers_down[trigger_index] && !TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit) && trigger->state == _trigger_recovering), trigger_definition->runtime_error_acceleration_time, trigger_definition->runtime_error_deceleration_time, &trigger->error)) continue; })
+		HALO2({ extern boolean h2_spread_update(long, short, boolean, boolean, real, real, real *); /* port: a Halo 2 weapon's spread and recoil, Halo 2's rule (h2_recoil.c) */ if (h2_spread_update(weapon_index, trigger_index, trigger->state == _trigger_spewing, triggers_down[trigger_index] && !TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit), trigger_definition->runtime_error_acceleration_time, trigger_definition->runtime_error_deceleration_time, &trigger->error)) continue; })
 		if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
 		{
 			trigger->error+= trigger_definition->runtime_error_acceleration_time;

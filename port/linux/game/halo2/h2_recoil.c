@@ -83,6 +83,7 @@ static struct
 {
 	long weapon_index;
 	long tick[2];
+	long interval[2];
 } h2_spread_fired[H2_RECOIL_SLOTS];
 
 /* (weapons.c, weapon_trigger_fire: a round fired, misfire or not) */
@@ -103,7 +104,10 @@ H2_ALIGN void h2_recoil_fired(long weapon_index, short trigger_index, long owner
 			{
 				h2_spread_fired[slot].weapon_index = weapon_index;
 				h2_spread_fired[slot].tick[0] = h2_spread_fired[slot].tick[1] = -1;
+				h2_spread_fired[slot].interval[0] = h2_spread_fired[slot].interval[1] = 0;
 			}
+			h2_spread_fired[slot].interval[trigger_index] = h2_spread_fired[slot].tick[trigger_index] >= 0 ?
+				(long)game_time_get() - h2_spread_fired[slot].tick[trigger_index] : 0;
 			h2_spread_fired[slot].tick[trigger_index] = (long)game_time_get();
 		}
 	}
@@ -142,8 +146,9 @@ H2_ALIGN void h2_recoil_update(long weapon_index, short trigger_index, boolean f
 weapon's spread (this engine's trigger error, 0 to 1 between the barrel's two
 angles) and its recoil fraction, as Halo 2's barrel moves them: both rise only
 while the barrel fires - a tick it shoots, and a tick it is in its burst or its
-automatic fire (this engine's spewing trigger, or an automatic one held
-between its rounds: "spewing" here) - and fall every other tick,
+automatic fire (this engine's spewing trigger, or an automatic trigger
+held no longer since its last round than the time between its last two) -
+and fall every other tick,
 recovery included, the recoil only while the spread is above 0. The spread's
 rise and fall rates are blended toward the barrel's dual wield ones by the
 weapon's dual blend (h2_spec_play.c: 1 just after the other hand fired, 0 once
@@ -160,7 +165,7 @@ uses_dual_wield_spread), characters/unit_accessors.cpp:275
 unit_weapon_get_barrel_blend @0xd1490; the same code in the title updates (TU1
 @0xfdf60 / @0xd14a0, TU2 @0xfe220 / @0xd1780, TU3 @0x1021d0 / @0xd2940; the rates are
 tag values, the last title update's by h2_xbox_tags.c) */
-H2_ALIGN boolean h2_spread_update(long weapon_index, short trigger_index, boolean spewing, real rise, real fall, real *error)
+H2_ALIGN boolean h2_spread_update(long weapon_index, short trigger_index, boolean spewing, boolean held_automatic, real rise, real fall, real *error)
 {
 	extern real h2_spec_dual_blend(long weapon_index);
 	struct h2_weapon_fields const *fields;
@@ -175,6 +180,16 @@ H2_ALIGN boolean h2_spread_update(long weapon_index, short trigger_index, boolea
 
 		/* (Halo 2's barrel in its firing state: a shot this tick, or between a burst's rounds) */
 		active = spewing || h2_burst_continues(weapon_index, trigger_index);
+	}
+	if (held_automatic && slot >= 0 && slot < H2_RECOIL_SLOTS && trigger_index >= 0 && trigger_index < 2 &&
+		h2_spread_fired[slot].weapon_index == weapon_index && h2_spread_fired[slot].tick[trigger_index] >= 0)
+	{
+		/* (held between its rounds: no longer since the last than the last gap, a second at most) */
+		long since = (long)game_time_get() - h2_spread_fired[slot].tick[trigger_index];
+		long gap = h2_spread_fired[slot].interval[trigger_index];
+
+		if (gap > 0 && gap <= TICKS_PER_SECOND && since <= gap)
+			active = TRUE;
 	}
 	if (slot >= 0 && slot < H2_RECOIL_SLOTS && trigger_index >= 0 && trigger_index < 2 &&
 		h2_spread_fired[slot].weapon_index == weapon_index && h2_spread_fired[slot].tick[trigger_index] == (long)game_time_get())
