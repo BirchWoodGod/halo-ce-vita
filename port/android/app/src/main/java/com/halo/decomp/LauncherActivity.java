@@ -1,6 +1,7 @@
 package com.halo.decomp;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
@@ -161,12 +162,45 @@ public class LauncherActivity extends Activity {
             || new File(dataRoot, "maps/ui.map").isFile());
     }
 
+    /**
+     * The running game brought to the front, if there is one: its process
+     * (HaloActivity's, ":game") is alive. HaloActivity is the only one of its
+     * kind (singleInstance) and its process ends with it, so starting it
+     * again shows the one that is running, as it is. Its task can't be asked
+     * for instead: Android hides it from the app's own task list once this
+     * screen's task is there.
+     */
+    private boolean resumeRunningGame() {
+        try {
+            ActivityManager manager = getSystemService(ActivityManager.class);
+            List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+            if (processes == null)
+                return false;
+            for (ActivityManager.RunningAppProcessInfo process : processes) {
+                if ((getPackageName() + ":game").equals(process.processName)) {
+                    startActivity(new Intent(this, HaloActivity.class));
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            // (no answer from the system: the start as before)
+        }
+        return false;
+    }
+
     private boolean gameStarted;
 
     private void startGame() {
         if (gameStarted)
             return;
         gameStarted = true;
+        // (the game is up already, left with Home and come back to by the
+        // icon or a link: back to it as it is. The list would be a lie
+        // there: a pick can't change the game that is running)
+        if (resumeRunningGame()) {
+            finish();
+            return;
+        }
         // (with a mode installed beside Halo, the ways to play, as the setup
         // screen asks on a computer: the game takes the one picked for this run)
         List<String[]> modes = modes();
