@@ -1420,7 +1420,11 @@ HALO2(hud_draw_player_name(player_index, player_get(player_index)->team_index ==
 HALO2(return FALSE;)
 #endif
 HALO2(})
+#ifndef HALO_CONSOLE_NO_PLAYER_NAMES
 HALO2(boolean hud_h2_draw_aimed_player_name_faded(long player_index, real opacity) { boolean drawn; hud_h2_name_opacity = opacity; drawn = hud_h2_draw_aimed_player_name(player_index); hud_h2_name_opacity = 1.0f; return drawn; })
+#else
+HALO2(boolean hud_h2_draw_aimed_player_name_faded(long player_index, real opacity) { (void)opacity; return hud_h2_draw_aimed_player_name(player_index); } /* port: no names drawn in this build (HALO_CONSOLE_NO_PLAYER_NAMES): nothing to fade */)
+#endif
 
 static void temporary_hud_draw(
 	void)
