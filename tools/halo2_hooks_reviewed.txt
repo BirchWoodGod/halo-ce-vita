@@ -379,10 +379,10 @@ source/interface/first_person_weapons.c f1dee2d9e1acbff7
 source/interface/first_person_weapons.c f85a1176161a381a
 source/interface/first_person_weapons.c ff352bad28dcdd23
 source/interface/hud.c 1b3099692600d36b
-source/interface/hud.c 239752a840eebe5f
 source/interface/hud.c 39418a1f9a7e9ab2
 source/interface/hud.c 464a61e393422477
 source/interface/hud.c 471cec501f93e3be
+source/interface/hud.c 570faa51eb0898f2
 source/interface/hud.c 82c9f8d0b174d968
 source/interface/hud.c 833ceb5f7f451850
 source/interface/hud.c 9151c972717b1a0b
