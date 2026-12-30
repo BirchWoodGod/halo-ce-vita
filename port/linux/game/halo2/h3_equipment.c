@@ -2516,6 +2516,8 @@ void h3_equipment_net_send_all(long machine_index)
 }
 
 /* a message of the kind: the host's, on a client - kept, and followed at this machine's next tick */
+static void h3e_net_point(unsigned char const *bytes, real_point3d *point);
+
 void h3_equipment_net_handle(void const *entries, short count, long machine_index)
 {
 	unsigned char const *bytes = (unsigned char const *)entries;
@@ -2552,6 +2554,20 @@ void h3_equipment_net_handle(void const *entries, short count, long machine_inde
 			which = H3E_MAXIMUM_PLAYERS + H3E_MAXIMUM_PICKUPS + entry[1];
 		else
 			continue;
+		/* (a place or a speed no world has, a damaged message's: dropped, as
+		the other kinds' are - network_distributed.c) */
+		if (entry[0] != H3E_NET_CARRIED)
+		{
+			real_point3d at, speed;
+
+			h3e_net_point(entry + 8, &at);
+			h3e_net_point(entry + 32, &speed);
+			if (!distributed_point_valid(&at, UNIT_WORLD_BOUND) ||
+				(entry[0] == H3E_NET_DEPLOYED && !distributed_point_valid(&speed, UNIT_WORLD_BOUND)))
+			{
+				continue;
+			}
+		}
 		memcpy(h3e_net.told[which], entry, H3E_NET_ENTRY_SIZE);
 		h3e_net.told_known[which] = h3e_net.told_fresh[which] = TRUE;
 		h3e_net.entries++;
