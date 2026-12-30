@@ -12,6 +12,7 @@ bots. What it leaves out or limits is chosen when the app is built, each by its 
 | `--vita-h3-bots` | `2,3` | `0,4` | the Halo 3 program's bots: how many a game starts with when the player never set BOTS, and the most that join |
 | `--vita-h3-label` | `early-access` | `none` | "Early access" beside Halo 3 on CHOOSE A GAME |
 | `--vita-update-channel` | `beta` | `stable` | the updater's channel until the player picks one (Settings, Network Setup, Updates) |
+| `--vita-pc-tool` | `setup` | `chupathingy` | the Vita's screens send players to the release's own PC tool, "Warthog Vita Setup" (it opens on Set Up Your Vita), instead of desktop Chupathingy's Maps, Set Up Your Vita |
 | `--vita-pc-play` | `later` | `on` | a Halo 2 / Halo 3 game left because the other machine's build stamp differs (a PC's Chupathingy of another make) says "Playing Halo 2 and Halo 3 with PCs comes in the next update." instead of "update the game"; such games are left either way |
 
 `--vita-version-suffix TEXT` is separate (no default): it goes after the version where the Vita shows it and in the
