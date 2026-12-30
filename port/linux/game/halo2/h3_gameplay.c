@@ -417,13 +417,129 @@ void h3_gameplay_starting_weapon_place(long unit_index, struct object_placement_
 	placement->position = unit->object.bounding_sphere_center;
 }
 
-void h3_gameplay_map_loaded(void)
+#include "h3_cache.h"
+#include "scenario/scenario.h"
+#include "game/game.h"
+
+void platform_log(char const *format, ...);
+
+/* the level's own Halo 3 file, open (h3_level.c keeps it): by the level's name as loaded */
+static struct h3_cache *gp_level_cache(char const *map_name)
 {
+	char why[H3_CACHE_WHY_SIZE];
+	struct h3_cache *cache;
+
+	why[0] = 0;
+	cache = map_name && map_name[0] ? h3_level_map_open(map_name, why, sizeof(why)) : NULL;
+	if (!cache)
+		platform_log("h3 gameplay: the level's file not open (%s: %s)", map_name ? map_name : "no name", why);
+	return cache;
+}
+
+/* the level's own globals (matg, MCC's layout - a 360 file's is translated as it is read, h3_cache.c -), its first element of
+a block at offset (element_size each): its address, 0 none */
+static unsigned long gp_globals_element(struct h3_cache *cache, unsigned long offset, unsigned long element_size)
+{
+	long tag = cache ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count = 0;
+	struct h3_cache_tag t;
+	unsigned long elements = 0;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address || !h3_cache_block(cache, t.address + offset, element_size, &count, &elements) ||
+		count < 1)
+	{
+		return 0;
+	}
+	return elements;
+}
+
+/* Halo 3's magnetism, from the level's globals. Halo 3: player_control_get_controller_input
+(tu/blamlibxbox/player_control.cpp:1188-1203, Aaron Summers' Halo 3 decomp at f0728e3) slows the look by
+1 - PIN(magnetism_scale, 0, 1) * the target's score and adds the target's turn rate times PIN(magnetism_limit, 0, 1) *
+that score, the rate held to +-pi a second (yaw) and +-pi/2 (pitch): player_control.c's magnetism term for term (its
+6 and 3 degrees a tick are the same limits at 30 ticks a second), so only the numbers were this engine's own. They are
+the globals' player control block's first three floats (s_player_control_constants magnetism_scale, magnetism_limit and
+aim_assist_scale, include/game/player_control_constants.h: MCC's block at 0x404, 0x6C each, the 360's 0x84), written
+here over the kit's (the Halo CE globals the level is played with). Kept as this engine has it: no magnetism with the
+mouse (player_control.c; the original game had none) */
+static void gp_magnetism_apply(struct h3_cache *cache, struct game_globals *globals)
+{
+	struct game_globals_player_control *control;
+	unsigned long element = gp_globals_element(cache, 0x404, 0x6C);
+	float scale, limit, target_scale;
+
+	if (!element || !globals || globals->player_control.count < 1 ||
+		!(control = TAG_BLOCK_GET_ELEMENT(&globals->player_control, 0, struct game_globals_player_control)))
+	{
+		platform_log("h3 player control: no globals read (%s), the kit's magnetism kept", !cache ? "no level file" : !element ? "no block" : "no kit block");
+		return;
+	}
+	scale = h3_cache_readf(cache, element + 0x0);
+	limit = h3_cache_readf(cache, element + 0x4);
+	target_scale = h3_cache_readf(cache, element + 0x8);
+	platform_log("h3 player control: the kit's magnetism friction %.3f adhesion %.3f inconsequential %.3f; the level's %.3f %.3f %.3f",
+		control->magnetism_friction, control->magnetism_adhesion, control->magnetism_inconsequential_target_scale, scale, limit,
+		target_scale);
+	if (!(scale >= 0.0f && scale <= 1.0f && limit >= 0.0f && limit <= 1.0f && target_scale >= 0.0f && target_scale <= 1.0f))
+		return;
+	control->magnetism_friction = scale;
+	control->magnetism_adhesion = limit;
+	control->magnetism_inconsequential_target_scale = target_scale;
+}
+
+/* the level's own globals' player information (MCC's block at 0x434, 0xC0 each; the 360's 0x158, 0x184 each), as
+read at its load: its sneak forward speed (world units a second; 0 not read) */
+static struct { real sneak_forward; } gp_information;
+
+static void gp_player_information_read(struct h3_cache *cache)
+{
+	unsigned long element = gp_globals_element(cache, 0x434, 0xC0);
+
+	gp_information.sneak_forward = element ? h3_cache_readf(cache, element + 0x14) : 0.0f;
+	if (!(gp_information.sneak_forward > 0.0f && gp_information.sneak_forward < 10.0f))
+		gp_information.sneak_forward = 0.0f;
+}
+
+real h3_gameplay_sneak_forward(void)
+{
+	return gp_information.sneak_forward;
+}
+
+void h3_gameplay_map_loaded(char const *map_name)
+{
+	struct h3_cache *cache = gp_level_cache(map_name);
+	/* (the kit's globals, as loaded: scenario.c sets global_game_globals only after this) */
+	long globals_index = tag_loaded(GAME_GLOBALS_TAG, "globals\\globals");
+	struct game_globals *globals = globals_index != NONE ? game_globals_definition_get(globals_index) : NULL;
+
 	/* (the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c) */
 	void h3_weapons_grenade_damage_apply(void);
 
 	h3_weapons_grenade_damage_apply();
+	gp_magnetism_apply(cache, globals);
+	gp_player_information_read(cache);
+	if (getenv("HALO_H3_GLOBALS_LOG"))
+	{
+		unsigned long e = gp_globals_element(cache, 0x434, 0xC0);
+		struct game_globals *g = globals;
+
+		if (e)
+			platform_log("h3 player information: walk %.3f run %.3f %.3f %.3f accel %.3f sneak %.3f %.3f %.3f accel %.3f air %.3f stun %.3f %.3f %.3f",
+				h3_cache_readf(cache, e), h3_cache_readf(cache, e + 4), h3_cache_readf(cache, e + 8), h3_cache_readf(cache, e + 12),
+				h3_cache_readf(cache, e + 16), h3_cache_readf(cache, e + 20), h3_cache_readf(cache, e + 24), h3_cache_readf(cache, e + 28),
+				h3_cache_readf(cache, e + 32), h3_cache_readf(cache, e + 36), h3_cache_readf(cache, e + 0x34), h3_cache_readf(cache, e + 0x38),
+				h3_cache_readf(cache, e + 0x3C));
+		if (g && g->player_information.count > 0)
+		{
+			struct game_globals_player_information const *p =
+				TAG_BLOCK_GET_ELEMENT(&g->player_information, 0, struct game_globals_player_information);
+
+			platform_log("h3 player information: the kit's walk %.3f run %.3f %.3f %.3f accel %.3f sneak %.3f %.3f %.3f accel %.3f air %.3f mp %.3f",
+				p->walking_speed, p->run_forward_speed, p->run_backward_speed, p->run_sideways_speed, p->run_acceleration,
+				p->sneak_forward_speed, p->sneak_backward_speed, p->sneak_sideways_speed, p->sneak_acceleration, p->airborne_acceleration,
+				p->multiplayer_only_speed_muliplier);
+		}
+	}
 	if (getenv("HALO_H3_GRAVITY") && !atoi(getenv("HALO_H3_GRAVITY")))
 		return;
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
