@@ -28,6 +28,7 @@ the lobby on, for the machines still in it.
 
 #include "h3_appearance.h"
 #include "h3_armor.h"
+#include "h3_film.h"
 #include "h3_emblem.h"
 #include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
@@ -413,6 +414,9 @@ boolean h3_appearance_player(long player_index, struct h3_appearance *appearance
 	h3_appearance_default(appearance);
 	if (!player)
 		return FALSE;
+	/* (a film played back: the appearances it recorded, h3_film.c) */
+	if (h3_film_appearance(player_index, appearance))
+		return TRUE;
 	/* (the multiplayer bots: this machine's own, or a host's as a joiner's Delta link tells it) */
 	if (player->local_player_index == NONE && delta_peer_game_machine_is_bot((int)player->network_player_data.machine_index))
 	{
@@ -447,6 +451,20 @@ long h3_appearance_unit(long player_index, long unit_definition_index)
 	/* (the host decides: a network game's units are the server's) */
 	if (game_connection() != _game_connection_local && game_connection() != _game_connection_network_server)
 		return unit_definition_index;
+	/* (a mission's co-op: the second player the Arbiter, the third and fourth the Elite, where the level made their
+	bodies - h3_characters.c) */
+	{
+		boolean h3_coop_active(void);
+		short h3_coop_player_slot(long player_index);
+		short slot = h3_coop_active() ? h3_coop_player_slot(player_index) : NONE;
+		long body = slot >= 1 ? tag_loaded('bipd', slot == 1 ? "h3\\characters\\coop_dervish" : "h3\\characters\\coop_elite_sp") : NONE;
+
+		if (body != NONE)
+		{
+			platform_log("h3 coop: player %d spawns as the %s", (int)slot, slot == 1 ? "Arbiter" : "Elite");
+			return body;
+		}
+	}
 	elite = tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED);
 	if (elite == NONE || unit_definition_index != tag_loaded('bipd', H3_APPEARANCE_KIT_BIPED))
 		return unit_definition_index;

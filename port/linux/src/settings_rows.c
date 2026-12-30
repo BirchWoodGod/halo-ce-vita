@@ -31,6 +31,9 @@ a preset of its own the same way (config_lighting_shown).
 #ifdef HALO_CAPTURE
 #include "capture.h"
 #endif
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 
 #include <ctype.h>
 #include <stdio.h>
@@ -240,7 +243,8 @@ static const char *const hdr_peak_names[] = { "AUTO", "400", "600", "800", "1000
 #ifdef HALO_HD_BUTTONS
 /* the prompts' buttons (ui_overlay.c): input.button_style's, input.button_look's
 and input.hud_buttons' */
-static const char *const button_style_choices[] = { "auto", "duke", "xbox", "playstation", "switch", NULL };
+static const char *const button_style_choices[] = { "auto", "duke", "xbox", "xbox_360", "xbox_slim", "playstation",
+	"switch", NULL };
 static const char *const button_look_choices[] = { "gem", "flat", "dark_gems", NULL };
 static const char *const hud_buttons_choices[] = { "classic", "hd", NULL };
 #endif
@@ -272,6 +276,18 @@ static const char *const ray_tracing_choices[] = { "off", "shadows", "ao", NULL 
 static const char *const ray_tracing_names[] = { "OFF", "SHADOWS", "SHADOWS + AO", NULL };
 static const char *const rt_quality_choices[] = { "auto", "low", "medium", "high", NULL };
 #endif
+/* (input.paddle_*: a back paddle as one of the controller's buttons,
+xinput_sdl.c's gamepad_paddles_merge) */
+static const char *const paddle_choices[] = { "none", "a", "b", "x", "y", "black", "white", "lt", "rt", "ls", "rs",
+	"back", "start", "up", "down", "left", "right", NULL };
+static const char *const paddle_names[] = { "NONE", "A", "B", "X", "Y", "BLACK", "WHITE", "LEFT TRIGGER",
+	"RIGHT TRIGGER", "LEFT STICK", "RIGHT STICK", "BACK", "START", "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT",
+	"D-PAD RIGHT", NULL };
+#if defined(HALO_ANDROID)
+/* (display.second_screen: second_screen.c, SecondScreen.java) */
+static const char *const second_screen_choices[] = { "off", "tracker", "scoreboard", "map", "chat", NULL };
+static const char *const second_screen_names[] = { "OFF", "MOTION TRACKER", "SCOREBOARD", "MAP", "CHAT", NULL };
+#endif
 static const char *const theme_names[] = { "HALO BLUE", "DASHBOARD GREEN", "VISOR ORANGE", "LIVE ORANGE", "CHUPATHINGY RED", NULL };
 /* the Chupathingy menus' settings pages' own values (Video, Audio and
 Network Setup, menu_screens.c), as tools/port_settings.py has them for the
@@ -289,6 +305,12 @@ static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
 for the battery, and the OLED Deck's 90; DISPLAY follows the slider) */
 static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "0", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90 (OLED)", "DISPLAY", NULL };
+#elif defined(HALO_ANDROID)
+/* (Android's: a handheld's 40 and 45 for the battery, as the Steam Deck's,
+and the 90 and 120 Hz panels'; the display's refresh rate follows the one
+chosen, android64_handheld.c) */
+static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "120", "144", "0", "-1", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90", "120", "144", "DISPLAY", "UNLIMITED", NULL };
 #else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
@@ -455,6 +477,7 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "KILL FEED", "display.kill_feed", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
 #if !defined(HALO_CONSOLE) && !defined(HALO_GL_ES)
@@ -587,6 +610,17 @@ static const struct settings_row settings_rows[] =
 	menu_screens.c lists them by key, as the Guide's pages do theirs) */
 	{ 0, "RESOLUTION", "display.resolution_limit", _kind_choices, resolution_limit_choices, resolution_limit_names, 0, 0 },
 	{ _in_guide, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
+#if defined(HALO_ANDROID)
+	/* (the app's own for phones and handhelds: its HANDHELD page) */
+	{ _in_guide, "LOWER WHEN HOT", "tuning.heat_resolution", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "STEADY SPEED", "tuning.sustained_performance", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "SWAP A/B", "input.swap_ab", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "SECOND SCREEN", "display.second_screen", _kind_choices, second_screen_choices, second_screen_names, 0, 0 },
+#endif
+	{ _in_guide, "PADDLE P1", "input.paddle_1", _kind_choices, paddle_choices, paddle_names, 0, 0 },
+	{ _in_guide, "PADDLE P2", "input.paddle_2", _kind_choices, paddle_choices, paddle_names, 0, 0 },
+	{ _in_guide, "PADDLE P3", "input.paddle_3", _kind_choices, paddle_choices, paddle_names, 0, 0 },
+	{ _in_guide, "PADDLE P4", "input.paddle_4", _kind_choices, paddle_choices, paddle_names, 0, 0 },
 #ifdef HALO_STEAM_DECK
 	/* (the Steam Deck build's own: its STEAM DECK page) */
 	{ _in_guide, "MENU FRAME RATE", "tuning.menu_fps", _kind_choices, menu_fps_choices, menu_fps_names, 0, 0 },
@@ -618,6 +652,7 @@ static const struct settings_row settings_rows[] =
 	{ 0, "SCOREBOARD LAYOUT", "display.scoreboard_team_layout", _kind_choices, scoreboard_layout_choices,
 	  scoreboard_layout_names, 0, 0 },
 	{ 0, "SCOREBOARD PANEL", "display.scoreboard_background", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "CO-OP KILLS AND DEATHS", "display.coop_scoreboard_stats", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "POWERUP TIMERS", "display.powerup_timers", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "MATCH TIMER", "display.match_timer", _kind_choices, match_timer_choices, NULL, 0, 0 },
 	{ 0, "FOLLOW CAMERA", "display.follow_camera", _kind_choices, follow_camera_choices, NULL, 0, 0 },
@@ -770,6 +805,19 @@ static void values_of(const struct settings_row *row, struct values *values)
 	values_mark_xbox(row, values);
 }
 
+#ifdef HALO_STEAM_DECK
+/* what the LCD Deck's 60 Hz SDR screen can't show: FRAME RATE's 90 and HDR's
+HDR DISPLAY (steam_deck_model.h; a file's runs as 60 or TONE MAPPED there,
+port_config.c). The OLED Deck has both */
+static int lcd_deck_hides(const struct settings_row *row, const char *choice)
+{
+	if (steam_deck_model() != STEAM_DECK_LCD)
+		return 0;
+	return (!strcmp(row->key, "display.max_fps") && !strcmp(choice, "90")) ||
+		(row->kind == _kind_hdr && !strcmp(choice, "hdr_display"));
+}
+#endif
+
 static void values_list(const struct settings_row *row, struct values *values)
 {
 	int index;
@@ -800,7 +848,13 @@ static void values_list(const struct settings_row *row, struct values *values)
 	case _kind_choices:
 	case _kind_hdr:
 		for (index = 0; row->choices[index]; index++)
+		{
+#ifdef HALO_STEAM_DECK
+			if (lcd_deck_hides(row, row->choices[index]))
+				continue;
+#endif
 			values_add(values, row->choices[index], row->names ? row->names[index] : NULL);
+		}
 		break;
 	case _kind_vsync:
 		values_add(values, "off", "OFF");
@@ -1189,6 +1243,9 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef HALO_STEAM_DECK
 	"STEAM DECK",
 #endif
+#if defined(HALO_ANDROID)
+	"HANDHELD",
+#endif
 	"ABOUT", "SHADOWRUN",
 };
 
@@ -1207,6 +1264,7 @@ static const char *const display_lines[] =
 	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
 	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
+	"display.kill_feed",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks",
 	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
@@ -1226,6 +1284,10 @@ static const char *const game_lines[] =
 {
 	"game.forge",
 	"#MOUSE", "input.mouse_sensitivity",
+#ifndef HALO_ANDROID
+	/* (the back paddles: Android's are on its HANDHELD page) */
+	"#PADDLES", "input.paddle_1", "input.paddle_2", "input.paddle_3", "input.paddle_4",
+#endif
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	/* (IMPORT MAPS: Android's, the Guide's own row, guide.c) */
 	"#MAPS", "@import_maps",
@@ -1267,6 +1329,17 @@ static const char *const steam_deck_lines[] =
 	NULL
 };
 #endif
+#if defined(HALO_ANDROID)
+/* (the app's settings for phones and handhelds in one place: the heat's
+and the speed's, android64_handheld.c) */
+static const char *const handheld_lines[] =
+{
+	"#SCREENS", "display.second_screen",
+	"#HEAT", "tuning.heat_resolution", "tuning.sustained_performance",
+	"#CONTROLLER", "input.swap_ab", "input.paddle_1", "input.paddle_2", "input.paddle_3", "input.paddle_4",
+	NULL
+};
+#endif
 static const char *const about_lines[] =
 {
 	"#CHUPATHINGY", "=version", "=platform", "@setup", "@about",
@@ -1298,6 +1371,9 @@ static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 #endif
 #ifdef HALO_STEAM_DECK
 	steam_deck_lines,
+#endif
+#if defined(HALO_ANDROID)
+	handheld_lines,
 #endif
 	about_lines, shadowrun_lines,
 };
@@ -1775,6 +1851,8 @@ static const struct
 	  "Show team games by team, or all players by score." },
 	{ "display.scoreboard_background",
 	  "Draw a panel behind the scoreboard." },
+	{ "display.coop_scoreboard_stats",
+	  "Show kills and deaths on the co-op scoreboard." },
 	{ "display.scoreboard_icons",
 	  "Platform logos and the Delta mark beside names. Off shows just names and scores." },
 	{ "display.powerup_timers",
@@ -1787,6 +1865,8 @@ static const struct
 	  "Body keeps the death camera on your body." },
 	{ "display.auto_scoreboard",
 	  "Show the scoreboard without holding its button." },
+	{ "display.kill_feed",
+	  "Show who killed whom, as on Halo PC. Not on Xbox maps." },
 	{ "display.simple_colors",
 	  "Without teams, everyone else is red." },
 	{ "display.hdr",
@@ -2199,6 +2279,8 @@ static const struct
 	{ "display.specular_light_limit", "SHINE LIGHTS", "Of those, the most that shine on metal.", "0|1|2|4|8",
 	  "0=NO LIMIT", NULL },
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
+	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
+	  NULL },
 	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
 	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
@@ -2364,6 +2446,8 @@ static const struct
 	{ "network.team_change_margin", "TEAM SWITCH MARGIN", "With Balanced: how much bigger a team may be.", "0:16:1",
 	  NULL, NULL },
 	{ "network.allow_player_names", "ALLOW PLAYER NAMES", "Names above heads in games you host.", NULL, NULL, NULL },
+	{ "network.kill_feed", "ALLOW KILL FEED", "Players may show everyone's kills in games you host.", NULL, NULL,
+	  NULL },
 	{ "network.allow_shield_look", "ALLOW SHIELD LOOK", "Players may pick Enhanced shields in games you host.", NULL,
 	  NULL, NULL },
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
@@ -2560,7 +2644,7 @@ static int all_tab_row(const char *key)
 }
 
 /* why a setting does nothing on this computer, or NULL where it works
-(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD and
+(ALL shows it only there): the CRT filter and dithering are bgfx's, MCC PRELOAD and
 TEXTURE DECODE are OpenGL's, and the refresh rate is set on Windows and X11
 only */
 static const char *all_not_here(const char *key)
@@ -2572,11 +2656,14 @@ static const char *all_not_here(const char *key)
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
 	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
-		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look"))
+		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look") &&
+		strcmp(key, "display.dithering"))
 	{
 		return NULL;
 	}
 	current("display.renderer", renderer, sizeof(renderer));
+	if (!strcmp(key, "display.dithering"))
+		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
 	if (!strcmp(key, "display.crt_filter") || !strcmp(key, "display.shield_look"))
 		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
