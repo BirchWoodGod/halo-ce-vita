@@ -147,7 +147,7 @@ carnage report when one came.
              "victim_pos"?, "headshot"?, "betrayal"?, "suicide"?}
           | {"t", "kind": "holder" | "flag_score", "player",
              "objective": flag|bomb|ball|hill|vip|juggernaut, "pos"}],
- "positions"?: [[t, slot, x, y, z]] (Halo 3),
+ "positions"?: [[t, slot, x, y, z]] (Halo 2, Halo 3),
  "limits": {"events" (4000), "dropped", "positions"? (16000),
             "positions_seconds"?, "positions_dropped"?}}
 ```
@@ -215,6 +215,31 @@ A Halo 2 or Halo 3 level names its tags flat, and its weapon's damage
 after the weapon: `h2\weapons\smg bullet damage` and `h2\weapons\smg
 melee` count for `h2\weapons\smg`. Damage of no weapon (a fall, a kill
 volume) is `globals`.
+
+### Halo 2's events and positions
+
+The original kept three kinds of event in its game results, each with the
+time and where it happened (`src/game_results_recording.cpp`):
+
+- **A kill** (`game_results_record_kill`, from
+  `src/multiplayer_score_tracking.cpp` `game_engine_score_unit_death`): the
+  killer, the victim, both positions and the damage category. Only an
+  enemy's kill was kept, and only when both positions were known.
+- **An objective holder** (`game_results_record_objective_holder`): a
+  flag's or the bomb's carrier, the ball's, or a player on the hill, with
+  their position, at most once a second across all players.
+- **A flag score** (`game_results_record_flag_score`): the scorer's
+  position and the flag.
+
+A position was the player's unit's, or their dead body's
+(`src/game_results_record_and_updates.cpp` `player_get_body_position`).
+This document sends the same events, and the deaths the original left
+out too (betrayals, suicides, falls), with whatever positions are known.
+
+The original sent no position samples. For heatmaps, a Halo 2 game also
+sends `positions`, as Halo 3's below: each living player's position every
+`network.events_positions` seconds, Halo 1's rows, with the same 16000-row
+room and the same thinning.
 
 ### What the originals sent that this does not
 

@@ -419,7 +419,7 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 		text_append(&text, "}");
 	}
 	text_append(&text, "]");
-	/* (Halo 3's) the sampled positions, as the events batch's rows: [t, slot,
+	/* the sampled positions, as the events batch's rows: [t, slot,
 	x, y, z] */
 	if (game->position_count > 0)
 	{

@@ -16,9 +16,9 @@ field and its source) is gathered here:
   an event with where the killer and the victim were.
 - Each second: who holds an objective (a flag, the bomb, a ball, the hill)
   and where, as Halo 2's results did, and each flag scored.
-- (Halo 3's and ODST's) each living player's position every
-  network.events_positions seconds, for heatmaps, as Halo 1's events batch
-  samples them.
+- Each living player's position every network.events_positions seconds,
+  for heatmaps, as Halo 1's events batch samples them (Halo 2's, Halo 3's
+  and ODST's).
 - (Halo 3's and ODST's) each player's home network: the network whose
   root key signed the issuer certificate of the card the host checked for
   them (Delta Peer's verified names). A player with no card has none.
@@ -221,13 +221,17 @@ static char const *document_title(void)
 	return title == TITLE_HALO3ODST && odst_test ? titles_key(title) : NULL;
 }
 
-/* whether a title's games sample their players' positions (Halo 3 and
-ODST; Halo 2's are its own to turn on) */
+/* whether a title's games sample their players' positions: Halo 2's, Halo
+3's and ODST's. None of the originals sampled them (Halo 2's results kept
+kills and objective holders only: Kirk's halo2-decompiled
+src/game_results_recording.cpp, game_results_record_kill and
+game_results_record_objective_holder); Halo 1's events batch does, and the
+heatmaps read the same rows from every title */
 static boolean positions_sampled(void)
 {
 	int title = title_current();
 
-	return title == TITLE_HALO3 || title == TITLE_HALO3ODST;
+	return title == TITLE_HALO2 || title == TITLE_HALO3 || title == TITLE_HALO3ODST;
 }
 
 /* (Halo 3's and ODST's; Halo 2's are its own to name) a player's home
