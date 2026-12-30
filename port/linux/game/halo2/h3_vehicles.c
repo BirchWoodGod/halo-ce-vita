@@ -1072,7 +1072,7 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 	p->ground_moving_friction = h3_cache_readf(cache, physics + 0x10);
 	p->slope[0] = h3_cache_readf(cache, physics + 0x14);
 	p->slope[1] = h3_cache_readf(cache, physics + 0x18);
-	p->maximum_normal_force = h3_cache_readf(cache, physics + 0x1C);
+	p->maximum_friction_acceleration = h3_cache_readf(cache, physics + 0x1C);
 	p->bank_lift = h3_cache_readf(cache, physics + 0x20);
 	p->bank_reaction = h3_cache_readf(cache, physics + 0x24);
 	p->gravity_scale = h3_cache_readf(cache, physics + 0x28);
