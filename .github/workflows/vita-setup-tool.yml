@@ -54,13 +54,14 @@ jobs:
     env:
       CI_VITA_SETUP_TOOL: "1"
     steps:
+      # (ninja alone: ccache's dependencies are built from source on the Intel runner, past the step's time)
       - name: Install the toolchain
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_ANALYTICS: "1"
-        run: brew install ninja ccache
+        run: brew install ninja
       - uses: actions/checkout@v4
       - name: Release
         run: python3 tools/ci_build.py macos release
