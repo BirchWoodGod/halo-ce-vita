@@ -108,12 +108,16 @@ digest columns. Exit status 0 = same, 1 = different, 2 = unreadable trace.
 
 Local harness, configured by environment or `$VERIFY_DIR/verify.env` (`VERIFY_DIR` defaults to the folder holding the
 worktree; `MAPS_CE`, `MAPS_H2`, `MAPS_H3`, `XVFB`, `H3_SRC`/`H2_SRC` for the builds). Every run is in its own private
-network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log uploader pointed at a dead port.
+network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log uploader pointed at a dead port. Each
+run has its own `config.toml` too (`saves/config.toml` in its run folder, `HALO_CONFIG_PATH`), made with the build's
+defaults, or copied from `CONFIG=<file>` for a test that needs its own settings. The one beside the binary is never
+read: the game writes its settings back, so a run that changed one (the lobby's bot skill, for one) changed every later
+run of that binary, and a replay of the same input parted from its baseline.
 
 | Script | |
 |---|---|
 | `xvfb.sh start|stop N...` | Xvfb displays (the modes need an OpenGL window; SDL's dummy driver leaves them off) |
-| `run.sh MAP SECS NAME [ENV...]` | one run (`GAME=h3|h2`, `ASAN=1`, `DISP=`, `NSPID=` to share another run's namespace) |
+| `run.sh MAP SECS NAME [ENV...]` | one run (`GAME=h3|h2`, `ASAN=1`, `DISP=`, `NSPID=` to share another run's namespace, `CONFIG=` its settings) |
 | `replay_check.sh determinism|baseline|check SCENARIO...` | record + two replays must agree; keep a baseline; replay a baseline with this build and diff (first tick/field); `check` replays as many ticks as the baseline holds and fails when the row counts differ |
 | `sanitize.sh TAG h3|h2 [RUN...]` | the regression games on `build/linux-asan` (`tools/sanitized_build.py --build linux --clean --recover`) |
 | `asan_report.py --src ROOT RUNDIR...` | the sanitizer reports, deduplicated by kind and top frames |

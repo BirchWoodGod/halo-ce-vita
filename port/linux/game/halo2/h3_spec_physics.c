@@ -53,6 +53,9 @@ Tests only: "@equip gp phys place|ledge|keys|revertland|landreset|otrace|object|
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
+#include "physics/collisions.h"
+#include "physics/physics_definitions.h"
+#include "physics/mass_point_datum.h"
 #include "h3_spec_rules.h"
 #include "halo_keyboard.h"
 
@@ -79,6 +82,8 @@ enum
 	PH_FUSE,        /* plasma / spike grenades count from rest */
 	PH_CANNON,      /* man cannons */
 	PH_DEATHS,      /* a Spartan's death by the side hit, h_kill = blast death */
+	PH_PUSH,        /* a vehicle's push keeps a biped on the near side of the level; a player inside it dies */
+	PH_PIVOT,       /* a Banshee touching the level still turns */
 	NUMBER_OF_PH_GROUPS
 };
 
@@ -100,6 +105,8 @@ static struct
 	{ "fuse", "HALO_H3_PHYS_FUSE", TRUE },
 	{ "cannon", "HALO_H3_PHYS_CANNON", TRUE },
 	{ "deaths", "HALO_H3_PHYS_DEATHS", TRUE },
+	{ "push", "HALO_H3_PHYS_PUSH", TRUE },
+	{ "pivot", "HALO_H3_PHYS_PIVOT", TRUE },
 };
 
 static int ph_log_level = -1;
@@ -651,6 +658,196 @@ static long ph_ram_vehicle = NONE; /* (h3_phys_ram: a vehicle running into a bip
 void h3_phys_ram(long vehicle_index)
 {
 	ph_ram_vehicle = vehicle_index;
+}
+
+/* (physics.c physics_compute_biped_collision, a vehicle's push on a biped, and bipeds.c biped_update, the biped's own
+move: the place he is put, his origin) Halo 3 has no such push in its game code: a vehicle and a biped meet as two
+bodies in the physics world, whose level is fixed, so nothing a vehicle does moves a biped through the ground. Here
+the push moves the biped's pill by twice its push and keeps any place where the pill tests clear, and the biped's
+own move, started with his pill in a vehicle's, slides along the vehicle's surfaces: a Mongoose or a Warthog coming
+down on a standing player put his feet under the ground a tick at a time and he fell through it to a surface 3 wu
+under Valhalla (#4464). So a move that takes the centre of the pill's bottom sphere through the level's ground or a
+wall (a front-facing surface; objects left out - the vehicle is one) stops there: the sphere rests on the surface it
+met. A move the engine's own sweep made never meets one (it stops the sphere a radius off any surface) */
+void h3_phys_push_clip(long biped_index, real_point3d *origin)
+{
+	struct object_datum *biped = object_try_and_get(biped_index);
+	real_point3d base, from, to;
+	real_vector3d line;
+	real height, width;
+	struct collision_result collision;
+
+	if (!biped || biped->object.type != _object_type_biped || biped->object.parent_object_index != NONE ||
+		!h3_level_direct_loaded() || !ph_on(PH_PUSH))
+	{
+		return;
+	}
+	biped_get_physics_pill(biped_index, &base, &height, &width);
+	from = base;
+	to.x = origin->x + base.x - biped->object.position.x;
+	to.y = origin->y + base.y - biped->object.position.y;
+	to.z = origin->z + base.z - biped->object.position.z;
+	vector_from_points3d(&from, &to, &line);
+	if (magnitude_squared3d(&line) < 1e-8f)
+		return;
+	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+			&from, &line, biped_index, &collision))
+	{
+		real_point3d was = *origin;
+		real lift = width + 0.005f;
+
+		origin->x = collision.point.x + collision.plane.n.i * lift - (base.x - biped->object.position.x);
+		origin->y = collision.point.y + collision.plane.n.j * lift - (base.y - biped->object.position.y);
+		origin->z = collision.point.z + collision.plane.n.k * lift - (base.z - biped->object.position.z);
+		if (ph_log())
+			platform_log("h3 phys %ld: %08lx kept on the level: %.3f %.3f %.3f, not %.3f %.3f %.3f (from %.3f %.3f %.3f, normal k %.2f)",
+				(long)game_time_get(), (unsigned long)biped_index, origin->x, origin->y, origin->z, was.x, was.y, was.z,
+				biped->object.position.x, biped->object.position.y, biped->object.position.z, collision.plane.n.k);
+	}
+}
+
+/* (physics.c physics_update_with_forces, before the hull's step) whether this is a Halo 3 fighter flying by its own
+model: havok_vehicle_physics_update sets the body's spin from the fighter's torque, and the physics world's contacts
+act on the body as it turns; here the mass points' contacts are springs and drags whose torque, on top of the spin
+set, held a Banshee against a cliff nose up whatever it asked (its spin went against the one it wanted). So for one
+the mass points' torque is left out (their forces kept), and the sweep keeps the hull out of the level as it turns
+(h3_phys_hull_pivot) */
+boolean h3_phys_hull_spin_set(long object_index)
+{
+	boolean h3vp_fighter_flying(long vehicle_index, real *boost);
+
+	return h3_level_direct_loaded() && ph_on(PH_PIVOT) && h3vp_fighter_flying(object_index, NULL);
+}
+
+/* (physics.c physics_update_new, the hull's sweep: a mass point met the level this pass) Halo 3's fighter sets the
+body's spin each tick (havok_vehicle_physics.cpp's havok_vehicle_physics_update) and the physics world keeps the body
+out of the level while it turns, so a Banshee against a cliff pivots on the contact back toward the attitude it
+asks for. This engine's sweep scales the turn by the time of the first contact, so a hull already touching can't
+turn at all: one that met a cliff nose up kept that attitude, and its push along its nose took it up the face
+(#4458). So for a Halo 3 fighter the turn this pass (its forward and up already turned) is kept where the hull,
+turned, stands clear of the level where it is or moved a little away from the surface it met (1/32 to 1/4 wu along
+its normal - the push out of the contact); FALSE (the engine's: the turn scaled) where it stands clear nowhere */
+boolean h3_phys_hull_pivot(long object_index, struct physics_definition const *physics, struct mass_point_datum const *mass_points,
+	short mass_point_count, real_point3d *position, real_vector3d const *forward, real_vector3d const *up, real_vector3d const *normal)
+{
+	static real const away[] = { 0.0f, 0.03125f, 0.0625f, 0.125f, 0.25f };
+	boolean h3vp_fighter_flying(long vehicle_index, real *boost);
+	short k, i;
+
+	if (!h3_level_direct_loaded() || !ph_on(PH_PIVOT) || !h3vp_fighter_flying(object_index, NULL) || mass_point_count <= 0)
+		return FALSE;
+	for (k = 0; k < (short)NUMBEROF(away); k++)
+	{
+		real_point3d at;
+		real_matrix4x3 world_matrix;
+		real_point3d center_of_mass;
+		boolean clear = TRUE;
+
+		at.x = position->x + normal->i * away[k];
+		at.y = position->y + normal->j * away[k];
+		at.z = position->z + normal->k * away[k];
+		matrix4x3_from_point_and_vectors(&world_matrix, &at, forward, up);
+		set_real_point3d(&center_of_mass, -physics->center_of_mass.x, -physics->center_of_mass.y, -physics->center_of_mass.z);
+		matrix4x3_transform_point(&world_matrix, &center_of_mass, &center_of_mass);
+		world_matrix.position = center_of_mass;
+		for (i = 0; i < mass_point_count && clear; i++)
+		{
+			struct mass_point_definition const *definition = TAG_BLOCK_GET_ELEMENT(&physics->mass_points, i,
+				struct mass_point_definition);
+			real_point3d swept;
+			real_vector3d delta;
+			struct collision_result collision;
+
+			matrix4x3_transform_point(&world_matrix, &definition->position, &swept);
+			vector_from_points3d(&mass_points[i].position, &swept, &delta);
+			if (collision_test_vector(_collision_test_for_vehicles_flags | FLAG(_collision_test_front_facing_surfaces_bit),
+					&mass_points[i].position, &delta, object_index, &collision))
+			{
+				clear = FALSE;
+				if (ph_log() >= 3)
+					platform_log("h3 phys %ld: %08lx pivot %.3f: mass point %d of %d meets %.2f %.2f %.2f at t %.3f (moving %.3f)",
+						(long)game_time_get(), (unsigned long)object_index, away[k], (int)i, (int)mass_point_count,
+						collision.plane.n.i, collision.plane.n.j, collision.plane.n.k, collision.t, magnitude3d(&delta));
+			}
+		}
+		if (clear)
+		{
+			if (ph_log() >= 2)
+				platform_log("h3 phys %ld: %08lx turns in contact, %.3f off the surface (normal %.2f %.2f %.2f)", (long)game_time_get(),
+					(unsigned long)object_index, away[k], normal->i, normal->j, normal->k);
+			*position = at;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* (h3_gameplay.c, each tick: players_update_after_game's illegal position) Halo 3 kills a player whose unit is inside
+the level for over half a second: unit_calculate_is_in_illegal_position (units.cpp 0x122b60) tests the centre of
+mass of the unit's ultimate parent, and 0.2 wu over it, and both must be inside; players.cpp's update tests it every
+16th tick (offset by the player's index) and every tick once it has counted, the count going to 0 when the test
+fails, the unit killed past 15 ticks. Here the level's solid (its 3D BSP, not objects) and the bounding sphere's
+centre stand in for the rigid body's centre of mass */
+void h3_phys_illegal_positions(void)
+{
+	static unsigned char ticks[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static unsigned long generation = ~0UL;
+	extern unsigned long halo_map_generation;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long tick = (long)game_time_get();
+
+	if (generation != halo_map_generation)
+	{
+		generation = halo_map_generation;
+		memset(ticks, 0, sizeof(ticks));
+	}
+	if (!h3_level_direct_loaded() || !ph_on(PH_PUSH))
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		short index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		long root = player->unit_index;
+		struct object_datum *object;
+		boolean inside = FALSE;
+
+		if (index < 0 || index >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			continue;
+		if (root == NONE || !(object = object_try_and_get(root)) || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		{
+			ticks[index] = 0;
+			continue;
+		}
+		while (object->object.parent_object_index != NONE && object_try_and_get(object->object.parent_object_index))
+		{
+			root = object->object.parent_object_index;
+			object = object_get(root);
+		}
+		if ((tick + index) % 16 == 0 || ticks[index] != 0)
+		{
+			real_point3d center = object->object.bounding_sphere_center;
+
+			if (collision_test_point(FLAG(_collision_test_structure_bit), &center, NONE))
+			{
+				center.z += 0.2f;
+				inside = collision_test_point(FLAG(_collision_test_structure_bit), &center, NONE);
+			}
+		}
+		ticks[index] = inside ? (unsigned char)MIN(ticks[index] + 1, 254) : 0;
+		if (inside && ph_log())
+			platform_log("h3 phys %ld: player %d inside the level at %.3f %.3f %.3f (%d ticks)", tick, (int)index,
+				object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
+				object->object.bounding_sphere_center.z, (int)ticks[index]);
+		if (ticks[index] > 15)
+		{
+			platform_log("h3 phys %ld: player %d killed inside the level at %.3f %.3f %.3f", tick, (int)index,
+				object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
+				object->object.bounding_sphere_center.z);
+			ticks[index] = 0;
+			unit_kill(player->unit_index);
+		}
+	}
 }
 
 /* (h3_anim.c's hit record) a melee blow or a ram under way: no blast (no h_kill for them) */

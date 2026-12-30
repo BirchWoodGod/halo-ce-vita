@@ -87,6 +87,11 @@ enum
 	carbine and rifles not: Halo 3's dual set) */
 	H3W_WEAP_FLAGS_H3 = 0x18C,
 	H3W_WEAP_DUAL_WIELD_BIT = 16,
+	/* (the flags only Halo 3's support weapons have - the machine gun turret, the plasma cannon, the missile pod and
+	the flamethrower: 0x9100 on each, on no other weapon of the multiplayer maps. Halo 3 carries a support weapon on
+	top of the two weapons, in hand alone, and drops it on a switch. Which of the three bits names that is not read
+	here: the three together stand in for it) */
+	H3W_WEAP_SUPPORT_FLAGS = 0x9100,
 	/* (its heat: seven reals as Halo 2's at 0x150 - recovery threshold 0.1,
 	overheated threshold 1, detonation threshold, detonation fraction, loss
 	a second (plasma rifle 0.8525, plasma pistol 0.6, laser 1, flamethrower
@@ -1811,7 +1816,12 @@ the explosion's 160 - explosion_small's 0.5 on both. HALO_H3_DAMAGE_TABLE=0:
 the stand-in's modifiers, as before. */
 static struct
 {
+	/* the map whose table this is: its open cache and its name. The cache's address alone was taken for the map:
+	a later level's cache opened where an earlier one had been freed was given the earlier map's table - Guardian
+	made after the main menu got the main menu's multipliers (x1 on the Spartan where Guardian's are x0.5), in some
+	processes and not others, as the allocator gave the address back or not */
 	void const *cache;
+	char map[64];
 	boolean read;
 	unsigned long table;        /* (table 0's groups block's element address, its count) */
 	long group_count;
@@ -1889,13 +1899,15 @@ static boolean h3w_armor_listed(struct h3_cache *cache, char const *armor)
 H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const *general, char const *specific, float *out)
 {
 	static char const *const materials[2] = { "energy_shield_thin_hum_masterchief", "hard_metal_thin_hum_masterchief" };
+	char const *map;
 	long side;
 
 	/* (-1: none - the stand-in's modifiers stay) */
 	out[0] = out[1] = -1.0f;
 	if (getenv("HALO_H3_DAMAGE_TABLE") && !atoi(getenv("HALO_H3_DAMAGE_TABLE")))
 		return;
-	if (h3w_dt.cache != cache)
+	map = h3_cache_name(cache) ? h3_cache_name(cache) : "";
+	if (h3w_dt.cache != cache || strcmp(h3w_dt.map, map))
 	{
 		long matg = h3_cache_find_tag(cache, 'matg', NULL), count, i, k;
 		unsigned long tables, elements;
@@ -1903,6 +1915,7 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 
 		memset(&h3w_dt, 0, sizeof(h3w_dt));
 		h3w_dt.cache = cache;
+		snprintf(h3w_dt.map, sizeof(h3w_dt.map), "%s", map);
 		if (matg != NONE && h3_cache_tag_get(cache, matg, &t) && t.address &&
 			h3_cache_block(cache, t.address + 0x3EC, 0xC, &count, &tables) && count > 0 &&
 			h3_cache_block(cache, tables, 0x10, &h3w_dt.group_count, &h3w_dt.table) &&
@@ -2339,6 +2352,13 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	/* (Halo 2's "can be dual wielded" is bit 22: h2_weapons_write reads it
 	there, with the graph's dual set) */
 	w->h2_flags = (h3->flags & (1UL << H3W_WEAP_DUAL_WIELD_BIT)) ? 1UL << 22 : 0;
+	/* (a support weapon: this engine's "doesn't count toward maximum", bit 4 in Halo 2's flags and this engine's -
+	h2_weapons_write sets it; HALO_H3_SUPPORT_WEAPONS=0: counted as any weapon, as before) */
+	if ((h3->flags & H3W_WEAP_SUPPORT_FLAGS) == H3W_WEAP_SUPPORT_FLAGS &&
+		!(getenv("HALO_H3_SUPPORT_WEAPONS") && !atoi(getenv("HALO_H3_SUPPORT_WEAPONS"))))
+	{
+		w->h2_flags |= 1UL << 4;
+	}
 	for (i = 0; i < 7; i++)
 		w->heat[i] = h3_cache_readf(cache, address + H3W_WEAP_HEAT + 4 * (unsigned long)i);
 	if (h3_cache_block(cache, address + H3W_WEAP_MAGAZINES, H3W_MAGAZINE_SIZE, &count, &block) && count > 0)
@@ -2517,7 +2537,23 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		h3_spec_aim_falloff_note(w->name, h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 8),
 			h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x14));
 	}
-	w->movement_penalized = 0;
+	/* its movement penalties: when they count (0 always, 1 zoomed, 2 zoomed or reloading) and the share of the forward
+	and the sideways throttle they take - the carried turrets' and the missile pod's 0.4, none on the others. Values
+	that are no share are left out */
+	w->movement_penalized = h3_cache_read16(cache, address + H3W_WEAP_AUTOAIM + 0x30);
+	w->movement_penalty[0] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x34);
+	w->movement_penalty[1] = h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x38);
+	if (w->movement_penalized < 0 || w->movement_penalized > 2 || !(w->movement_penalty[0] >= 0.0f && w->movement_penalty[0] <= 1.0f) ||
+		!(w->movement_penalty[1] >= 0.0f && w->movement_penalty[1] <= 1.0f))
+	{
+		platform_log("h3 weapons: %s: movement penalty %d %g %g is no share of the throttle: none", w->name, (int)w->movement_penalized,
+			w->movement_penalty[0], w->movement_penalty[1]);
+		w->movement_penalized = 0;
+		w->movement_penalty[0] = w->movement_penalty[1] = 0.0f;
+	}
+	else if (w->movement_penalty[0] > 0.0f || w->movement_penalty[1] > 0.0f)
+		platform_log("h3 weapons: %s: movement penalty %.2f forward, %.2f sideways (mode %d)", w->name, w->movement_penalty[0],
+			w->movement_penalty[1], (int)w->movement_penalized);
 	w->ready_time = 0.0f;
 	w->ground_scale = 0.0f;
 	snprintf(h3->class_name, sizeof(h3->class_name), "%s", h3_cache_string(cache, h3_cache_read32(cache, address + H3W_WEAP_CLASS)));
@@ -2525,16 +2561,23 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	hammer classes have no weapon type of their own) */
 	snprintf(h3->label, sizeof(h3->label), "%s",
 		h2w_kinds[w->kind].sword ? h3->class_name : h3_cache_string(cache, h3_cache_read32(cache, address + H3W_WEAP_LABEL)));
-	/* (the machine gun turret torn off its stand, "mgt": the player graph's
-	turret class has the plasma cannon's, the flamethrower's and the missile
-	pod's types and not its own; held as the plasma cannon is, the other gun
-	carried at the hip in both hands. Without it no seat takes it) */
-	if (!strcmp(h3->class_name, "turret") && !strcmp(h3->label, "mgt"))
-		snprintf(h3->label, sizeof(h3->label), "pgt");
 }
 
-/* a multiplayer map's Elite's first-person arms (its render model's tag), NONE: the map has none, or its players' models
-are not made (h3_players.inc) */
+/* the arms Halo 3 holds a player's first-person weapon in: the globals'
+player representation's hands (2 a multiplayer Spartan, 3 an Elite:
+h3_cache_player_hands). An Editing Kit map can name its own - Hugetowers'
+Spartan's are mp_masterchief_lite's fp_lite, which no name below finds.
+NONE: none there, or an ODST map (its globals are not read here) */
+H2_ALIGN static long h3w_representation_hands(struct h3_cache *cache, long representation)
+{
+	if (h3w_object_shift(cache))
+		return NONE;
+	return h3_cache_player_hands(cache, representation);
+}
+
+/* a multiplayer map's Elite's first-person arms (its render model's tag: the
+globals' Elite's, else the stock name), NONE: the map has none, or its
+players' models are not made (h3_players.inc) */
 H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
@@ -2542,7 +2585,11 @@ H2_ALIGN static long h3w_elite_arms(struct h3_cache *cache)
 
 	if ((models && !atoi(models)) || (setting && !atoi(setting)))
 		return NONE;
-	return h3_cache_find_tag(cache, 'mode', "objects\\characters\\elite\\mp_elite\\fp\\fp");
+	{
+		long arms = h3w_representation_hands(cache, 3);
+
+		return arms != NONE ? arms : h3_cache_find_tag(cache, 'mode', "objects\\characters\\elite\\mp_elite\\fp\\fp");
+	}
 #else
 	(void)cache;
 	return NONE;
@@ -2629,7 +2676,7 @@ H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h
 	{
 		long fp_model = h3_cache_reference(cache, block);
 		long jmad = h3_cache_reference(cache, block + 0x10);
-		long arms = NONE;
+		long arms = h3w_representation_hands(cache, 2);
 
 		for (i = 0; i < (long)(sizeof(arms_names) / sizeof(arms_names[0])) && arms == NONE; i++)
 			arms = h3_cache_find_tag(cache, 'mode', arms_names[i]);
@@ -3202,6 +3249,8 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 
 	h3w_bitmaps.count = 0;
 	h3w_grenades_made = FALSE;
+	/* (the damage table read again for this level's map) */
+	memset(&h3w_dt, 0, sizeof(h3w_dt));
 	{
 		long a, b, c;
 
@@ -3528,6 +3577,14 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 	if (trigger_count > 1 && w->second_barrel_index != NONE)
 	{
 		unsigned long second = triggers + sizeof(struct weapon_trigger_definition);
+		/* (a charged fire of several rounds - the laser's beam, five rounds of
+		0.04 battery -: one round of this engine's, released when the charge
+		is (h3_spec_weapons.c, which also deals the beam's five updates of
+		damage); its battery the five rounds' sum, 0.2 a fire, five fires a
+		battery as Halo 3's. Read as 0.04 a fire, the laser fired 25 times.
+		HALO_H3_LASER_FIRE_AGE=0: a round's, with the burst, as before) */
+		boolean one_fire = h3->charges && h3->shots[1] > 1 && w->rounds_loaded <= 0 &&
+			!(getenv("HALO_H3_LASER_FIRE_AGE") && !atoi(getenv("HALO_H3_LASER_FIRE_AGE")));
 
 		if (h3->charges)
 		{
@@ -3541,10 +3598,11 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 		if (w->heat[1] > 0.0f)
 			writef(region_at(r, second + offsetof(struct weapon_trigger_definition, heat_generated_per_round)), h3->heat[1]);
 		if (w->rounds_loaded <= 0 && h3->age[1] > 0.0f)
-			writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)), h3->age[1]);
-		/* (its shots a fire - the laser's beam's five rounds at its rate -
-		a burst of this engine's, items/weapons.c, as the battle rifle's) */
-		if (h3->shots[1] > 1)
+			writef(region_at(r, second + offsetof(struct weapon_trigger_definition, age_generated_per_round)),
+				one_fire ? h3->age[1] * (float)h3->shots[1] : h3->age[1]);
+		/* (its shots a fire a burst of this engine's, items/weapons.c, as the
+		battle rifle's) */
+		if (h3->shots[1] > 1 && !one_fire)
 		{
 			write32(region_at(r, second + offsetof(struct weapon_trigger_definition, port_burst_tag)), WEAPON_TRIGGER_BURST_TAG);
 			write16(region_at(r, second + offsetof(struct weapon_trigger_definition, burst_shots)), (unsigned short)h3->shots[1]);
@@ -3553,9 +3611,9 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 		if (h3->fires_nothing[1])
 			region_reference(r, second + offsetof(struct weapon_trigger_definition, projectile), 0, 0xFFFFFFFFUL);
 		if (getenv("HALO_H2_WEAPON_LOG") || getenv("HALO_H2_DEBUG"))
-			platform_log("h3 weapons: %s: second trigger: %scharging %.2f s, charged %.2f s, action %d, heat %.2f, age %.3f a round, %d rounds a fire",
+			platform_log("h3 weapons: %s: second trigger: %scharging %.2f s, charged %.2f s, action %d, heat %.2f, age %.3f a round, %d rounds a fire%s",
 				w->name, h3->charges ? "" : "no charge; ", h3->charging_time, h3->charged_time, (int)h3->overcharged_action, h3->heat[1],
-				h3->age[1], (int)(h3->shots[1] > 1 ? h3->shots[1] : 1));
+				h3->age[1], (int)(h3->shots[1] > 1 ? h3->shots[1] : 1), one_fire ? " (one round of their whole age)" : "");
 	}
 }
 

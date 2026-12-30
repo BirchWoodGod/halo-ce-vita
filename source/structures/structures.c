@@ -1085,9 +1085,10 @@ void structure_get_planar_fog(
 					&structure->fog_planes,
 					cluster->fog_reference & SHORT_MAX,
 					struct structure_fog_plane_render);
-				/* BUG: January and two independent later reconstructions scale
-				 * the authored animation distance by a literal zero, disabling
-				 * planar-fog motion. */
+				/* The authored animation distance is scaled by a literal zero,
+				 * so planar fog never moves. The retail Xbox game does the same
+				 * (0x000521cf: the distance times a 0.0f constant), so this is
+				 * kept as it is. */
 				offset = definition->animation_distance * 0.0f;
 
 				fog->plane.d += offset;

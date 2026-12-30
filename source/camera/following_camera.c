@@ -257,6 +257,14 @@ void following_camera_update(
 		}
 
 		facing = *player_control_get_facing_angles(controls->local_player_index);
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+		{
+			real_euler_angles2d const *aim = determinism_camera_facing(controls->local_player_index);
+
+			if (aim)
+				facing = *aim;
+		}
+#endif
 		facing.yaw += camera->facing_offset.yaw;
 		facing.pitch = PIN(
 			facing.pitch + camera->facing_offset.pitch,

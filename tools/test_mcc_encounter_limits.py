@@ -24,6 +24,7 @@ FOOTER = (ROOT / "port" / "linux" / "game" / "mcc_checkpoint_footer.inl").read_t
 ENCOUNTERS = (ROOT / "source" / "ai" / "encounters.c").read_text(encoding="latin-1")
 ENCOUNTERS_H = (ROOT / "source" / "ai" / "encounters.h").read_text(encoding="latin-1")
 CACHE = (ROOT / "port" / "common" / "mcc" / "game" / "mcc_cache.c").read_text(encoding="latin-1")
+TAIL = (ROOT / "port" / "linux" / "include" / "game_state_tail.h").read_text(encoding="latin-1")
 
 
 def function(source, signature):
@@ -59,6 +60,7 @@ static struct { unsigned char *original, *address; unsigned long bytes; } mcc_en
 static struct encounter_limits mcc_encounter_limits;
 static struct squad_datum *native_squads;
 static struct platoon_datum *native_platoons;
+@TAIL@
 @PUT@
 @CHECKSUMS@
 @PREPARE@
@@ -121,6 +123,12 @@ int main(void)
 	CHECK((unsigned char *)platoon_array == mcc_encounters.address + 1600 * sizeof(struct squad_datum));
 	CHECK(extended_encounter_limits->platoons == 400);
 	release();
+	/* room only in the tail's head (OpenSauce's and the nav points':
+	game_state_tail.h): refused, nothing changed */
+	arena_used = (unsigned long)(threads - arena) - 1600 * sizeof(struct squad_datum) -
+		400 * sizeof(struct platoon_datum) - 1000;
+	CHECK(mcc_checkpoint_prepare_encounters(&block, threads) == 0);
+	CHECK(!mcc_encounters.bytes && squad_array == native_squad_memory && !extended_encounter_limits);
 	/* no room between the used arena and the threads: refused, nothing changed */
 	arena_used = (unsigned long)(threads - arena) - 1000;
 	CHECK(mcc_checkpoint_prepare_encounters(&block, threads) == 0);
@@ -141,7 +149,8 @@ def program():
     unpack_guard = ("#define MCC_CHECKPOINT_FOOTER_VERSION_ENCOUNTERS " +
                     re.search(r"#define MCC_CHECKPOINT_FOOTER_VERSION_ENCOUNTERS (\d+)u", FOOTER).group(1) + "u\n"
                     "static int unpack_takes(uint32_t version) { return " + guard.group(1) + "; }")
-    return (PROGRAM.replace("@PUT@", function(CHECKPOINT, "static void mcc_checkpoint_put("))
+    tail = TAIL[TAIL.index("enum\n{"):TAIL.index("#endif /* __GAME_STATE_TAIL_H */")]
+    return (PROGRAM.replace("@TAIL@", tail).replace("@PUT@", function(CHECKPOINT, "static void mcc_checkpoint_put("))
             .replace("@CHECKSUMS@", function(CHECKPOINT, "static uint32_t mcc_checkpoint_checksum_continue(") +
                      function(CHECKPOINT, "static uint32_t mcc_checkpoint_checksum("))
             .replace("@PREPARE@", function(CHECKPOINT, "int mcc_checkpoint_prepare_encounters("))

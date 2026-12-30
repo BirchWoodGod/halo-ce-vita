@@ -1433,6 +1433,7 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 		snprintf(match->playlist, sizeof(match->playlist), "%s", heard->playlist);
 		snprintf(match->map, sizeof(match->map), "%s", heard->map);
 		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
+		snprintf(match->loadout, sizeof(match->loadout), "%s", heard->loadout);
 		match->teams = heard->teams;
 		match->minimum_players = heard->minimum_players;
 		match->bots = heard->bots;
