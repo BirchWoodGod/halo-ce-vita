@@ -628,6 +628,10 @@ enum
 	BROWSER_CLIP_FAILED,
 };
 int browser_clip_upload(const char *path, const unsigned char *token);
+/* a GET of url with this device's token (Authorization: Delta): its HTTP
+status, 401 when there is no token to send; its body in response, its
+length in *length. The browser thread's (the game files' test channel) */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size);
 int browser_clip_state(void);
 /* the clips in <data root>/clips (capture's: *.mp4 no bigger than the site
 takes), newest first, at most most (16): their paths and file names; the

@@ -1,8 +1,13 @@
-/* Not yet confirmed against the original game. The rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* One rule here is checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and matches it: the rider thrown out of an upside-down
+vehicle, characters/bipeds.cpp:938 biped_tick_movement_and_animation
+@0xdd360 (k_inverted_exit_delay_seconds 0.55, bipeds.cpp:250, the seat's
+own time first). Righting a vehicle is h2_spec_play.c's FLIP_RULES
+(vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870). The
+other rules listed here are not yet checked against it; each is kept as it
+is until it is, or until it is observed - the real game (MCC, or the H2EK's
+tag test run as a program) against this port on the retail maps.
   - the force model: controls and steering, the Warthog's and the
         Ghost's, the engine and gears, the brakes, the contact counters, the
         friction and anti-gravity points, the step and its brake. Observe:
@@ -3355,7 +3360,14 @@ boolean h2_vehicle_physics_impulse(
 /* (units.c) a rider getting in (entering TRUE: or boarding) or out of a
 Halo 2 force model's vehicle pushes it down at the rider: a
 velocity of the rider's mass over the vehicle's x dt x gravity x the
-vehicle's seat entrance or exit scale, at the rider's place */
+vehicle's seat entrance or exit scale, at the rider's place - but, as Halo 2
+has it, only a vehicle that itself has a parent (one riding another object)
+takes the push: a Ghost or a Warthog on the ground does not dip as a rider gets
+in or out, where this engine pushed every vehicle once.
+Halo 2: kirklandsig/halo2-decompiled vehicles/vehicle_seat_impulse.cpp:28
+biped_apply_vehicle_seat_impulse @0xe5300 ("if (vehicle->parent_index !=
+NONE)"); unchanged in the title updates (TU1 @0xe52e0, TU2 @0xe55c0, TU3
+@0xe6930) */
 void h2_vehicle_physics_rider_push(
 	long vehicle_index,
 	real_point3d const *at,
@@ -3366,8 +3378,11 @@ void h2_vehicle_physics_rider_push(
 	real factor, scale;
 	real_vector3d change;
 
-	if (!object || object->object.type != _object_type_vehicle || (d = h2vp_definition_of(object->definition_index)) == NULL)
+	if (!object || object->object.type != _object_type_vehicle || object->object.parent_object_index == NONE ||
+		(d = h2vp_definition_of(object->definition_index)) == NULL)
+	{
 		return;
+	}
 	factor = entering ? d->seat_entrance_scale : d->seat_exit_scale;
 	if (factor <= 0.0f || d->rider_mass <= 0.0f)
 		return;

@@ -549,6 +549,11 @@ struct h3s_squad
 	long placed_clock;      /* the tick it was last placed */
 	short lent_from;        /* the squad whose encounter it took (NONE) */
 	char riding_seat[24];
+	long template_tag;      /* (ODST: the squad template it names, 0x50 - a Firefight wave's makeup -: a tag index, NONE none) */
+	/* (ODST Firefight: each starting location's round and set ranges, h3_campaign_squad_conditions; NULL: every one always) */
+	short (*conditions)[4];
+	short conditions_count;
+	void *made_locations;   /* (its encounter's starting locations as made, squad_locations_for_now; NULL not yet kept) */
 };
 
 enum
@@ -2591,6 +2596,8 @@ static void h3cin_update(void)
 		}
 		if (s->bsp >= 0 && s->bsp != h3_level_parts_installed())
 		{
+			long h3_film_cinematic_part_switch(void);
+			void h3_film_cinematic_part_switched(void);
 			int state = h3_level_part_request_urgent(s->bsp);
 
 			/* (the tick the scene's part was published at depended on
@@ -2598,8 +2605,11 @@ static void h3cin_update(void)
 			determinism check - HALO_DETERMINISM, or HALO_H3_PARTS_WAIT=1 - the game waits for the part here, as a
 			teleport's switch and the return switch do: the switch at the tick the scene asks, every run. Play
 			otherwise holds the frame while the game ticks, as before; HALO_H3_SPEC_RULES=0 too) */
+			/* (a mission's film played back: at the film's tick, h3_film_campaign.inc) */
+			long film = h3_film_cinematic_part_switch();
+
 			if (state != 2 && state != 3 && h3_spec_rules() && ((HALO_ENV_TICK("HALO_DETERMINISM") && *HALO_ENV_TICK("HALO_DETERMINISM")) ||
-				(HALO_ENV_TICK("HALO_H3_PARTS_WAIT") && atoi(HALO_ENV_TICK("HALO_H3_PARTS_WAIT")))))
+				(HALO_ENV_TICK("HALO_H3_PARTS_WAIT") && atoi(HALO_ENV_TICK("HALO_H3_PARTS_WAIT"))) || film == 1))
 			{
 				unsigned long long waited = vita_host_time_us();
 
@@ -2609,11 +2619,15 @@ static void h3cin_update(void)
 					(vita_host_time_us() - waited) / 1e3, s->bsp);
 			}
 
+			/* (the film's game switched later: the frame held until then) */
+			if (film == 0 && state == 2)
+				state = 1;
 			if (state == 2)
 			{
 				unsigned long long began = vita_host_time_us();
 
 				scenario_switch_structure_bsp((short)h3_level_part_scenario_index(s->bsp));
+				h3_film_cinematic_part_switched();
 				platform_log("h3 cinematics: scene %s: switched to its structure BSP %ld in %.0f ms (tick %ld, the cinematic's frame %ld)", s->name, s->bsp,
 					(vita_host_time_us() - began) / 1e3, (long)game_time_get(), h3cin.frame);
 			}
@@ -3067,6 +3081,21 @@ static boolean begin_sets(unsigned long datum)
 player3 -, else 0); how many */
 enum { H3S_SURVIVAL_ARGUMENTS = 4 };
 
+/* (Firefight: a skull's number from its name in a script - skull_iron .. skull_mythic, Halo 3's primary skulls in their order,
+then the secondary ones from 9 -: -1 not known) */
+static long survival_skull_named(char const *name)
+{
+	static char const *const names[] = { "iron", "black_eye", "tough_luck", "catch", "fog", "famine", "thunderstorm", "tilt", "mythic",
+		"assassin", "blind", "superman", "birthday_party", "daddy", "third_person", "directors_cut" };
+	long k;
+
+	for (k = 0; k < (long)NUMBEROF(names); k++)
+		if (!strcmp(name, names[k]))
+			return k;
+	platform_log("h3 survival: a skull not known: skull_%s", name);
+	return -1;
+}
+
 static long survival_arguments(unsigned long argument, float *arguments, int depth)
 {
 	long count = 0;
@@ -3081,7 +3110,8 @@ static long survival_arguments(unsigned long argument, float *arguments, int dep
 			unsigned char const *head = expression_is_group(a) ? expression_at(get32(a + 0x10)) : a;
 			char const *text = head ? expression_text(head) : "";
 
-			arguments[count] = !strncmp(text, "player", 6) && text[6] >= '0' && text[6] <= '3' && !text[7] ? (float)(text[6] - '0') : 0.0f;
+			arguments[count] = !strncmp(text, "player", 6) && text[6] >= '0' && text[6] <= '3' && !text[7] ? (float)(text[6] - '0') :
+				!strncmp(text, "skull_", 6) ? (float)survival_skull_named(text + 6) : 0.0f;
 		}
 		count++;
 	}
@@ -3541,6 +3571,20 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 				*value = !vehicle_there(v) ? -1.0f : v->dropship ? 1.0f : TEST_FLAG(object_get(v->object)->object.damage_flags, _object_dead_bit) ? 0.0f :
 					object_get(v->object)->object.body_vitality;
+				return TRUE;
+			}
+		}
+		/* (Firefight: an object global with no object in it - the scripts' v_sur_phantom_01..04 start as none and are set
+		only when a Phantom brings a wave, which none does here (a vehicle made for one was answered above): -1, an object
+		that does not exist. Not known before, so each wave's end waited for ever on the four dropships' health being under 0
+		and the second wave never came) */
+		if (index == NONE && object && (get16(object + 6) & 0xFF) == H3S_EXPRESSION_GLOBAL && h3_survival_state()->on)
+		{
+			float handle;
+
+			if (!evaluate(argument, &handle, 1) || handle < 0.0f)
+			{
+				*value = -1.0f;
 				return TRUE;
 			}
 		}
@@ -4997,27 +5041,98 @@ static boolean spare_waits_for_bsp(struct h3s_squad const *s)
 
 /* an encounter's squad written again with a squad's kept places
 (as many as it has room for), variants, team and name; how many */
+/* (ODST Firefight) whether a squad's starting location k plays now: its fire team's round and set ranges hold ({0, 0} any). ODST's
+rounds and sets count from 1 - sc100's Bugger squads: four Buggers for round 1, a captain and three for rounds 2 to 4. As the ODST
+decomp ee05873 (squads.cpp squad_spawn_conditions_met) tests them: a round range with neither bound above 0, or a set range of
+{0, 0}, holds always */
+static boolean squad_location_plays(struct h3s_squad const *s, long k)
+{
+	struct h3_survival_state const *state = h3_survival_state();
+	short const *c;
+	long round, set;
+
+	if (!s->conditions || k < 0 || k >= s->conditions_count || !state->on)
+		return TRUE;
+	c = s->conditions[k];
+	round = state->round >= 0 ? state->round + 1 : 1;
+	set = state->set >= 0 ? state->set + 1 : 1;
+	return (!(c[0] > 0 || c[1] > 0) || (round >= c[0] && round <= c[1])) && ((c[2] == 0 && c[3] == 0) || (set >= c[2] && set <= c[3]));
+}
+
+/* (ODST Firefight, a squad with its own encounter, as it is placed) its starting locations those whose ranges hold now
+(squad_location_plays), from the places it was made with; FALSE: none of them plays - not placed */
+static boolean squad_locations_for_now(struct h3s_squad *s, char const *who)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct encounter_definition *e;
+	struct squad_definition *d;
+	long k, n = 0;
+
+	if (!s->conditions || s->encounter == NONE || s->lent_from != NONE || !h3_survival_state()->on || !scenario ||
+		s->encounter >= scenario->ai_encounters.count)
+		return TRUE;
+	e = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, s->encounter, struct encounter_definition);
+	if (e->squads.count < 1)
+		return TRUE;
+	d = TAG_BLOCK_GET_ELEMENT(&e->squads, 0, struct squad_definition);
+	/* (the places as made, first: the block holds every one, those that play now moved to its front each time) */
+	if (!s->made_locations)
+	{
+		s->made_locations = malloc(sizeof(struct actor_starting_location) * (size_t)s->conditions_count);
+		if (!s->made_locations || d->starting_locations.count != s->conditions_count)
+		{
+			free(s->made_locations);
+			s->made_locations = NULL;
+			return TRUE;
+		}
+		memcpy(s->made_locations, TAG_BLOCK_GET_ELEMENT(&d->starting_locations, 0, struct actor_starting_location),
+			sizeof(struct actor_starting_location) * (size_t)s->conditions_count);
+	}
+	d->starting_locations.count = s->conditions_count;
+	for (k = 0; k < s->conditions_count; k++)
+	{
+		if (squad_location_plays(s, k))
+			*TAG_BLOCK_GET_ELEMENT(&d->starting_locations, n++, struct actor_starting_location) =
+				((struct actor_starting_location *)s->made_locations)[k];
+	}
+	d->starting_locations.count = n;
+	d->min_count = d->max_count = (short)n;
+	if (n > 0)
+		d->actor_palette_index = TAG_BLOCK_GET_ELEMENT(&d->starting_locations, 0, struct actor_starting_location)->actor_variant_index;
+	if (n < s->conditions_count)
+		run_event("place", "%s: %s: %ld of its %d places play in set %d round %d", who, s->name, n, (int)s->conditions_count,
+			(int)h3_survival_state()->set + 1, (int)h3_survival_state()->round + 1);
+	return n > 0;
+}
+
 static long encounter_write(short encounter, struct h3s_squad const *s, long room)
 {
 	struct scenario *scenario = global_scenario_get();
 	struct encounter_definition *e = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, encounter, struct encounter_definition);
 	struct squad_definition *d = TAG_BLOCK_GET_ELEMENT(&e->squads, 0, struct squad_definition);
-	long n = s->spare->count < room ? s->spare->count : room, k;
+	long n = 0, k, first = 0;
 
 	ai_scripting_erase((long)encounter);
-	for (k = 0; k < n; k++)
+	/* (ODST Firefight: those of its places that play now alone, squad_location_plays) */
+	for (k = 0; k < s->spare->count && n < room; k++)
 	{
-		struct actor_starting_location *l = TAG_BLOCK_GET_ELEMENT(&d->starting_locations, k, struct actor_starting_location);
+		struct actor_starting_location *l;
 
+		if (!squad_location_plays(s, k))
+			continue;
+		if (!n)
+			first = k;
+		l = TAG_BLOCK_GET_ELEMENT(&d->starting_locations, n, struct actor_starting_location);
 		l->position.x = s->spare->positions[k][0];
 		l->position.y = s->spare->positions[k][1];
 		l->position.z = s->spare->positions[k][2];
 		l->facing = s->spare->positions[k][3];
 		l->cluster_index = NONE;
 		l->actor_variant_index = s->spare->variants[k];
+		n++;
 	}
 	d->starting_locations.count = n;
-	d->actor_palette_index = s->spare->variants[0];
+	d->actor_palette_index = s->spare->variants[first];
 	d->min_count = d->max_count = (short)n;
 	e->team_index = s->spare->team;
 	/* (the encounter's own record too - made with the lender's team as the level began, it gave the spare's
@@ -5249,6 +5364,8 @@ static void ai_act(short kind, unsigned long value, char const *script_name)
 			if (s->encounter == NONE && s->spare && !spare_waits_for_bsp(s))
 				spare_encounter(squad, script_name);
 			if (s->encounter == NONE || s->placed)
+				continue;
+			if (!squad_locations_for_now(s, script_name))
 				continue;
 			if (squad_deferred(s))
 			{
@@ -5538,19 +5655,22 @@ static boolean sound_call_blocking(unsigned long datum)
 	return argument != 0xFFFFFFFFUL && expression_at(argument) && evaluate(argument, &value, 0) && value != 0.0f;
 }
 
-/* a sound call (a group naming one) played: its length in ticks, -1 none */
-static long sound_call(unsigned long datum)
+/* a sound call's (a group naming one) function and arguments, as the host plays it (units: those of the mission's
+actors and players it names; a co-op joiner, which has no actors, takes the host's units instead - with_units FALSE);
+the argument count, -1 none */
+static long sound_arguments(unsigned long datum, struct h3_sound1_argument *a, char const **function_out, boolean with_units)
 {
 	unsigned char const *name = call_name(datum);
 	unsigned long argument;
-	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
 	char const *function;
 	long n = 0;
 	boolean line;
 
+	*function_out = NULL;
 	if (!name)
 		return -1;
 	function = expression_text(name);
+	*function_out = function;
 	if (!h3_sound1_script_function(function))
 		return -1;
 	line = strstr(function, "play_line") != NULL;
@@ -5580,12 +5700,13 @@ static long sound_call(unsigned long datum)
 		}
 		else if (text && !strcmp(text, "none"))
 			p->kind = H3_SOUND1_ARGUMENT_NONE;
-		else if ((unit = expression_object_unit(x)) != NONE)
+		else if (with_units && (unit = expression_object_unit(x)) != NONE)
 		{
 			p->kind = H3_SOUND1_ARGUMENT_OBJECT;
 			p->object = unit;
 		}
-		else if (line && n == 0 && (get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (unit = ai_value_unit(get32(x + 0x10))) != NONE)
+		else if (with_units && line && n == 0 && (get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE &&
+			(unit = ai_value_unit(get32(x + 0x10))) != NONE)
 		{
 			p->kind = H3_SOUND1_ARGUMENT_OBJECT;
 			p->object = unit;
@@ -5605,7 +5726,7 @@ static long sound_call(unsigned long datum)
 		else if (line && n == 0 && strcmp(function, "cs_play_line"))
 		{
 			/* (a vignette's role, an AI not placed: the nearest actor - inferred) */
-			if ((unit = speaker_nearest()) != NONE)
+			if (with_units && (unit = speaker_nearest()) != NONE)
 			{
 				p->kind = H3_SOUND1_ARGUMENT_OBJECT;
 				p->object = unit;
@@ -5617,6 +5738,344 @@ static long sound_call(unsigned long datum)
 	/* (the line's name: the last argument, a text - a string id) */
 	if (line && n > 0 && a[n - 1].kind != H3_SOUND1_ARGUMENT_TEXT)
 		a[n - 1].kind = H3_SOUND1_ARGUMENT_TEXT;
+	return n;
+}
+
+/* ---------- the network: a co-op joiner hears the host's scripted sounds
+
+Only the host runs the scripts, so each sound call it plays (dialogue, music, a mission's cues) is told to its
+joiners, which play the same call: entries of the Halo 3 equipment's message (h3_equipment.c), 44 bytes each, kind 8,
+byte 1 the slot (of H3S_NET_SOUNDS, in turn), 4 the call's number (counting up from 1 each level), 8 the host's tick,
+12 the call's expression (the same in every machine's copy of the map), 16 the arguments' kinds (3 bits each), 20
+the units the arguments name (6 datum indices: a unit is at the same index on every machine). A joiner works the
+arguments out of the call as the host does and takes the kinds and units from the host. Sent reliably once, never
+again: a joiner plays a call newer than the last it played, at most H3S_NET_SOUND_LATE ticks late.
+HALO_H3_SOUND_NET=0: none told or played. */
+
+enum
+{
+	H3S_NET_SOUND = 8,
+	H3S_NET_SOUNDS = 16,
+	H3S_NET_SOUND_LATE = 3 * 30
+};
+
+static struct
+{
+	unsigned char entries[H3S_NET_SOUNDS][44];
+	unsigned long count;             /* (the host) the calls told this level */
+	unsigned long played;            /* (a joiner) the newest call played */
+	void const *scenario;
+} h3s_net_sounds;
+
+static boolean sound_net_on(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_SOUND_NET") && !atoi(getenv("HALO_H3_SOUND_NET")) ? 0 : 1;
+	return wanted > 0;
+}
+
+static void sound_net_level(void)
+{
+	if (h3s_net_sounds.scenario != global_scenario_get())
+	{
+		memset(&h3s_net_sounds, 0, sizeof(h3s_net_sounds));
+		h3s_net_sounds.scenario = global_scenario_get();
+	}
+}
+
+static void sound_net_put32(unsigned char *bytes, unsigned long value)
+{
+	bytes[0] = (unsigned char)value, bytes[1] = (unsigned char)(value >> 8);
+	bytes[2] = (unsigned char)(value >> 16), bytes[3] = (unsigned char)(value >> 24);
+}
+
+static unsigned long sound_net_get32(unsigned char const *bytes)
+{
+	return (unsigned long)bytes[0] | ((unsigned long)bytes[1] << 8) | ((unsigned long)bytes[2] << 16) | ((unsigned long)bytes[3] << 24);
+}
+
+/* (the host of a co-op game) a call played, kept for its joiners */
+static void sound_net_note(unsigned long datum, struct h3_sound1_argument const *a, long n)
+{
+	unsigned char *entry;
+	unsigned long kinds = 0;
+	long i;
+
+	if (!sound_net_on() || !network_coop_active() || game_connection() != _game_connection_network_server)
+		return;
+	sound_net_level();
+	entry = h3s_net_sounds.entries[h3s_net_sounds.count % H3S_NET_SOUNDS];
+	h3s_net_sounds.count++;
+	memset(entry, 0, 44);
+	entry[0] = H3S_NET_SOUND;
+	entry[1] = (unsigned char)((h3s_net_sounds.count - 1) % H3S_NET_SOUNDS);
+	sound_net_put32(entry + 4, h3s_net_sounds.count);
+	sound_net_put32(entry + 8, (unsigned long)game_time_get());
+	sound_net_put32(entry + 12, datum);
+	for (i = 0; i < n && i < H3_SOUND1_ARGUMENTS; i++)
+	{
+		kinds |= (unsigned long)(a[i].kind & 7) << (3 * i);
+		sound_net_put32(entry + 20 + 4 * i, a[i].kind == H3_SOUND1_ARGUMENT_OBJECT ? (unsigned long)a[i].object : (unsigned long)NONE);
+	}
+	sound_net_put32(entry + 16, kinds);
+}
+
+/* (the network, h3_equipment.c) the host's call kept in slot 'which', as an entry (FALSE: none) */
+boolean h3_campaign_net_sound_entry(int which, unsigned char *entry)
+{
+	if (!sound_net_on() || which < 0 || which >= H3S_NET_SOUNDS || game_connection() != _game_connection_network_server)
+		return FALSE;
+	sound_net_level();
+	if (h3s_net_sounds.entries[which][0] != H3S_NET_SOUND)
+		return FALSE;
+	memcpy(entry, h3s_net_sounds.entries[which], 44);
+	return TRUE;
+}
+
+/* (a co-op joiner) the host's word on a call: played here, once */
+void h3_campaign_net_sound_told(unsigned char const *entry)
+{
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	unsigned long number = sound_net_get32(entry + 4), kinds = sound_net_get32(entry + 16);
+	long tick = (long)sound_net_get32(entry + 8), n, i, length;
+	char const *function;
+
+	if (!sound_net_on() || entry[0] != H3S_NET_SOUND || game_connection() != _game_connection_network_client || !h3s.gathered)
+		return;
+	sound_net_level();
+	if (number <= h3s_net_sounds.played)
+		return;
+	h3s_net_sounds.played = number;
+	if (game_time_get() - tick > H3S_NET_SOUND_LATE || (n = sound_arguments(sound_net_get32(entry + 12), a, &function, FALSE)) < 0)
+		return;
+	for (i = 0; i < n; i++)
+	{
+		short kind = (short)((kinds >> (3 * i)) & 7);
+
+		if (kind == H3_SOUND1_ARGUMENT_OBJECT)
+		{
+			long unit = (long)sound_net_get32(entry + 20 + 4 * i);
+
+			a[i].object = unit != NONE && object_try_and_get(unit) ? unit : NONE;
+			kind = a[i].object != NONE ? H3_SOUND1_ARGUMENT_OBJECT : H3_SOUND1_ARGUMENT_NONE;
+		}
+		/* (a place the host worked out from the level's own placement: worked out here the same way) */
+		else if (kind == H3_SOUND1_ARGUMENT_POINT && a[i].kind != H3_SOUND1_ARGUMENT_POINT)
+			kind = H3_SOUND1_ARGUMENT_NONE;
+		a[i].kind = kind;
+	}
+	length = h3_sound1_script_call(function, a, n);
+	/* (the first of a level logged; each with HALO_H3_SOUND_NET_LOG=1) */
+	if (number == 1 || (HALO_ENV_TICK("HALO_H3_SOUND_NET_LOG") && atoi(HALO_ENV_TICK("HALO_H3_SOUND_NET_LOG"))))
+		platform_log("h3 campaign: tick %ld: the host's sound call %lu played here: %s (%ld ticks)", game_time_get(), number, function, length);
+}
+
+/* ---------- the network: the scripts' looping sounds (music, ambience) on a co-op joiner
+
+A loop is state, not an event: a joiner that came in after it began, or a revert on the host that stopped it, must
+see the host's loops as they are. The host keeps the loops its scripts started (each: the call that started it, by
+its sound tag's argument) - kept with a checkpoint, put back by a revert, all stopped as the scripts begin again - and
+tells them as entries of the Halo 3 equipment's message, 44 bytes each: kind 11, byte 1 the slot (of H3S_NET_LOOPS),
+byte 2 bit 0 a loop is there, 8 its sound tag's argument, 12 the call that started it, 16 the arguments' kinds, 20 the
+units they name (as kind 8's). Reliably when one changes, all of them once a second, and to a machine that has
+loaded. A joiner stops the loop it started in a slot that changed and starts the host's. Loop starts and stops are
+not told as kind 8's calls. */
+
+enum
+{
+	H3S_NET_LOOP = 11,
+	H3S_NET_LOOPS = 16
+};
+
+struct h3s_net_loop
+{
+	boolean on;
+	unsigned long key, datum, kinds;
+	long units[H3_SOUND1_ARGUMENTS];
+};
+
+static struct
+{
+	void const *scenario;
+	struct h3s_net_loop now[H3S_NET_LOOPS], kept[H3S_NET_LOOPS];  /* (the host's) */
+	struct h3s_net_loop here[H3S_NET_LOOPS];                      /* (a joiner's: what it started from each slot) */
+} h3s_net_loops;
+
+static void loop_net_level(void)
+{
+	if (h3s_net_loops.scenario != global_scenario_get())
+	{
+		memset(&h3s_net_loops, 0, sizeof(h3s_net_loops));
+		h3s_net_loops.scenario = global_scenario_get();
+	}
+}
+
+static boolean loop_function(char const *function, boolean *start)
+{
+	*start = !strcmp(function, "sound_looping_start");
+	return *start || !strcmp(function, "sound_looping_stop") || !strcmp(function, "sound_looping_stop_immediately");
+}
+
+/* (the host) a loop started or stopped by the scripts, kept for the joiners */
+static void loop_net_note(unsigned long datum, char const *function, struct h3_sound1_argument const *a, long n)
+{
+	boolean start;
+	long k, slot = NONE, i;
+
+	if (!sound_net_on() || n < 1 || a[0].kind != H3_SOUND1_ARGUMENT_TAG || !loop_function(function, &start))
+		return;
+	loop_net_level();
+	for (k = 0; k < H3S_NET_LOOPS; k++)
+	{
+		if (h3s_net_loops.now[k].on && h3s_net_loops.now[k].key == a[0].datum)
+			slot = k;
+	}
+	if (!start)
+	{
+		if (slot != NONE)
+			h3s_net_loops.now[slot].on = FALSE;
+		return;
+	}
+	for (k = 0; slot == NONE && k < H3S_NET_LOOPS; k++)
+	{
+		if (!h3s_net_loops.now[k].on)
+			slot = k;
+	}
+	if (slot == NONE)
+		return;
+	memset(&h3s_net_loops.now[slot], 0, sizeof(h3s_net_loops.now[slot]));
+	h3s_net_loops.now[slot].on = TRUE;
+	h3s_net_loops.now[slot].key = a[0].datum;
+	h3s_net_loops.now[slot].datum = datum;
+	for (i = 0; i < n && i < H3_SOUND1_ARGUMENTS; i++)
+	{
+		h3s_net_loops.now[slot].kinds |= (unsigned long)(a[i].kind & 7) << (3 * i);
+		h3s_net_loops.now[slot].units[i] = a[i].kind == H3_SOUND1_ARGUMENT_OBJECT ? a[i].object : NONE;
+	}
+}
+
+/* (the host's checkpoint_take / checkpoint_restore / campaign_start) its loops as h3_sound1_checkpoint keeps them */
+static void loop_net_checkpoint(int what)
+{
+	loop_net_level();
+	if (what == H3_SOUND1_CHECKPOINT_TAKE)
+		memcpy(h3s_net_loops.kept, h3s_net_loops.now, sizeof(h3s_net_loops.kept));
+	else if (what == H3_SOUND1_CHECKPOINT_RESTORE)
+		memcpy(h3s_net_loops.now, h3s_net_loops.kept, sizeof(h3s_net_loops.now));
+	else
+		memset(h3s_net_loops.now, 0, sizeof(h3s_net_loops.now));
+}
+
+/* (the network, h3_equipment.c) the host's loop in slot 'which', as an entry (FALSE: none to tell - not a campaign
+level's host) */
+boolean h3_campaign_net_loop_entry(int which, unsigned char *entry)
+{
+	struct h3s_net_loop const *l;
+	long i;
+
+	if (!sound_net_on() || which < 0 || which >= H3S_NET_LOOPS || game_connection() != _game_connection_network_server ||
+		!h3s.gathered || !h3s.script_count)
+	{
+		return FALSE;
+	}
+	loop_net_level();
+	l = &h3s_net_loops.now[which];
+	memset(entry, 0, 44);
+	entry[0] = H3S_NET_LOOP;
+	entry[1] = (unsigned char)which;
+	entry[2] = l->on ? 1 : 0;
+	if (l->on)
+	{
+		sound_net_put32(entry + 8, l->key);
+		sound_net_put32(entry + 12, l->datum);
+		sound_net_put32(entry + 16, l->kinds);
+		for (i = 0; i < H3_SOUND1_ARGUMENTS; i++)
+			sound_net_put32(entry + 20 + 4 * i, (unsigned long)l->units[i]);
+	}
+	return TRUE;
+}
+
+/* (a joiner) a call of the host's played here as the host played it: its kinds and units */
+static long sound_net_play(unsigned long datum, unsigned long kinds, long const *units, char const *as)
+{
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	char const *function;
+	long n = sound_arguments(datum, a, &function, FALSE), i;
+
+	if (n < 0)
+		return -1;
+	for (i = 0; i < n; i++)
+	{
+		short kind = (short)((kinds >> (3 * i)) & 7);
+
+		if (kind == H3_SOUND1_ARGUMENT_OBJECT)
+		{
+			a[i].object = units[i] != NONE && object_try_and_get(units[i]) ? units[i] : NONE;
+			kind = a[i].object != NONE ? H3_SOUND1_ARGUMENT_OBJECT : H3_SOUND1_ARGUMENT_NONE;
+		}
+		/* (a place the host worked out from the level's own placement: worked out here the same way) */
+		else if (kind == H3_SOUND1_ARGUMENT_POINT && a[i].kind != H3_SOUND1_ARGUMENT_POINT)
+			kind = H3_SOUND1_ARGUMENT_NONE;
+		a[i].kind = kind;
+	}
+	/* (a loop's stop: the call that started it, its sound tag alone) */
+	if (as)
+		return h3_sound1_script_call(as, a, 1);
+	return h3_sound1_script_call(function, a, n);
+}
+
+/* (a co-op joiner) the host's word on a loop slot: the loop this machine started from it stopped, the host's started */
+void h3_campaign_net_loop_told(unsigned char const *entry)
+{
+	struct h3s_net_loop told, *here;
+	long i;
+
+	if (!sound_net_on() || entry[0] != H3S_NET_LOOP || entry[1] >= H3S_NET_LOOPS ||
+		game_connection() != _game_connection_network_client || !h3s.gathered)
+	{
+		return;
+	}
+	loop_net_level();
+	memset(&told, 0, sizeof(told));
+	told.on = (entry[2] & 1) != 0;
+	if (told.on)
+	{
+		told.key = sound_net_get32(entry + 8);
+		told.datum = sound_net_get32(entry + 12);
+		told.kinds = sound_net_get32(entry + 16);
+		for (i = 0; i < H3_SOUND1_ARGUMENTS; i++)
+			told.units[i] = (long)sound_net_get32(entry + 20 + 4 * i);
+	}
+	here = &h3s_net_loops.here[entry[1]];
+	if (here->on == told.on && (!told.on || (here->datum == told.datum && here->key == told.key)))
+		return;
+	if (here->on)
+	{
+		sound_net_play(here->datum, here->kinds, here->units, "sound_looping_stop");
+		platform_log("h3 campaign: tick %ld: the host's loop %d stopped here", game_time_get(), (int)entry[1]);
+	}
+	if (told.on && sound_net_play(told.datum, told.kinds, told.units, NULL) >= 0)
+		platform_log("h3 campaign: tick %ld: the host's loop %d started here", game_time_get(), (int)entry[1]);
+	*here = told;
+}
+
+/* a sound call (a group naming one) played: its length in ticks, -1 none */
+static long sound_call(unsigned long datum)
+{
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	char const *function;
+	long n = sound_arguments(datum, a, &function, TRUE);
+	boolean start;
+
+	if (n < 0)
+		return -1;
+	/* (a loop's start or stop: its slot's state told, not the call) */
+	if (loop_function(function, &start))
+		loop_net_note(datum, function, a, n);
+	else
+		sound_net_note(datum, a, n);
 	return h3_sound1_script_call(function, a, n);
 }
 
@@ -5628,10 +6087,11 @@ ai_place_wave (and its _in_limbo kind: no dropship carries a wave here yet, so b
 group, count squads of it. The wave's makeup: the scenario's own survival squads, as ODST's levels author them - a family of
 squads for each kind of wave, one squad a spawn place: sq_sur_initial_<x>_NN (a round's first wave), sq_sur_waveNN_NN (the
 waves between: one family at random, none twice in a round while others are left), sq_sur_final_<x>_NN (a round's last),
-sq_sur_bonus_round_NN (the bonus round). count of a family's squads are placed, chosen at random. The game variant's own
-choice of squad templates (MCC's variants) is not read yet. */
+sq_sur_bonus_round_NN (the bonus round). count of a family's squads are placed, chosen at random. With MCC's game variant the
+wave's squad type picks them instead, by the squad templates the squads name (survival_wave_typed); the families are what is
+left for a type none of the level's squads plays, and for games with no variant. */
 
-enum { H3S_WAVE_FAMILIES = 48, H3S_WAVE_FAMILY_SQUADS = 16 };
+enum { H3S_WAVE_FAMILIES = 48, H3S_WAVE_FAMILY_SQUADS = 16, H3S_WAVE_MEMBERS = 64 };
 
 static struct
 {
@@ -5680,14 +6140,15 @@ static boolean wave_family(char const *name, short kind, char *family, size_t si
 	return TRUE;
 }
 
-/* a wave's squad sent at the players: awake wherever it stands, knowing where they are, coming to them. A STAND-IN for the
-survival objective's tasks, which move a wave through the arena in ODST (the objectives of an ODST level are not read yet);
-HALO_H3_SURVIVAL_ADVANCE=0: left where it is placed */
+/* a wave's squad sent at the players: awake wherever it stands, knowing where they are, coming to them. An earlier STAND-IN
+for the survival objective's tasks, from before an ODST level's objectives were read; off now - the level's own tasks move
+a wave through the arena, and it fights from their areas (sc100: with it the wave closed to 3-5 wu before it fired, without
+it it fired from 11-12 wu). HALO_H3_SURVIVAL_ADVANCE=1: on, as before */
 static void survival_wave_advance(long squad)
 {
 	struct h3s_squad const *q = &h3s.squads[squad];
 
-	if (q->encounter == NONE || !q->placed || (HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE") && !atoi(HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE"))))
+	if (q->encounter == NONE || !q->placed || !(HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE") && atoi(HALO_ENV_TICK("HALO_H3_SURVIVAL_ADVANCE"))))
 		return;
 	ai_scripting_force_active((long)q->encounter, TRUE);
 	ai_scripting_magically_see_players((long)q->encounter);
@@ -5708,13 +6169,71 @@ static void survival_wave_update(void)
 	}
 }
 
-static void survival_wave_place(unsigned long group_value, long count, char const *who)
+/* (ai_place_wave) the wave's squads by its squad type: those of the group whose squad template the type lists (ODST's squads name
+their template, which the tool also wrote out as their fire teams); none in the group: the level's. Returns how many were found */
+static long survival_wave_typed(short type, unsigned long group_value, long *members, long most_out)
+{
+	long i, count = 0, found[H3S_WAVE_MEMBERS], found_count = 0, templates = h3_survival_type_templates(type), j, k;
+	int pass;
+	short taken[16], most[16], fewest[16];
+	long tags[16];
+
+	for (pass = (group_value >> 29) == 2 ? 0 : 1; pass < 2 && !found_count; pass++)
+	{
+		for (i = 0; i < h3s.squad_count && found_count < H3S_WAVE_MEMBERS; i++)
+		{
+			if ((h3s.squads[i].encounter != NONE || h3s.squads[i].spare) && h3s.squads[i].template_tag != NONE &&
+				h3_survival_type_lists_template(type, h3s.squads[i].template_tag) && (pass || squad_in_group(i, (long)(group_value & 0xFFFF))))
+				found[found_count++] = i;
+		}
+	}
+	/* (in the order they are to be placed: each template's fewest first, in the type's order, then one at a time from a template
+	still under its most, then the rest - each a random squad of its template) */
+	if (templates > 16)
+		templates = 16;
+	for (j = 0; j < templates; j++)
+		tags[j] = h3_survival_type_template(type, j, &most[j], &fewest[j]), taken[j] = 0;
+	for (pass = 0; pass < 3; pass++)
+	{
+		for (;;)
+		{
+			long candidates[16], candidate_count = 0, pick, left;
+
+			for (j = 0; j < templates; j++)
+			{
+				if (pass == 0 ? taken[j] >= fewest[j] : pass == 1 ? taken[j] >= most[j] : FALSE)
+					continue;
+				for (k = 0; k < found_count && h3s.squads[found[k]].template_tag != tags[j]; k++)
+					;
+				if (k < found_count)
+					candidates[candidate_count++] = j;
+			}
+			if (!candidate_count || count >= most_out)
+				break;
+			j = pass == 0 ? candidates[0] : candidates[rand() % candidate_count];
+			for (k = 0, left = 0; k < found_count; k++)
+				left += h3s.squads[found[k]].template_tag == tags[j];
+			pick = rand() % left;
+			for (k = 0; k < found_count; k++)
+			{
+				if (h3s.squads[found[k]].template_tag == tags[j] && pick-- == 0)
+					break;
+			}
+			members[count++] = found[k];
+			found[k] = found[--found_count];
+			taken[j]++;
+		}
+	}
+	return count;
+}
+
+static void survival_wave_place(short type, unsigned long group_value, long count, char const *who)
 {
 	short kind = h3_survival_wave_kind();
 	struct h3_survival_state const *state = h3_survival_state();
 	char families[H3S_WAVE_FAMILIES][32], family[32];
-	long family_count = 0, fresh = 0, members[H3S_WAVE_FAMILY_SQUADS], member_count = 0, i, k, pick, placed = 0, actors = 0;
-	boolean in_group = FALSE;
+	long family_count = 0, fresh = 0, members[H3S_WAVE_MEMBERS], member_count = 0, i, k, pick, placed = 0, actors = 0;
+	boolean in_group = FALSE, ordered = FALSE;
 	/* (the arena's letter - sc130's sq_sur_a_.., sq_sur_a2_.. against sq_sur_b_..: that of most of the group's squads, 0 none):
 	where the group holds none of the kind, the families of its arena before every one) */
 	char arena = 0;
@@ -5744,6 +6263,22 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 		for (k = 0; k < 26; k++)
 			if (letters[k] > (arena ? letters[arena - 'a'] : 0))
 				arena = (char)('a' + k);
+	}
+	/* (the game variant's squad type for the wave, as the scripts give it: the squads whose template it lists - sc100's
+	sq_sur_wave01_01 names sq_sur_grunt, which the type "grunts" lists. How many of each of a type's templates: survival_wave_typed's
+	order, from the wave tag's first two bytes for each template read as most and fewest (a STAND-IN reading). No such squad: by
+	family, below, as before. HALO_H3_SURVIVAL_TYPED=0: by family always) */
+	if (type != NONE && !(HALO_ENV_TICK("HALO_H3_SURVIVAL_TYPED") && !atoi(HALO_ENV_TICK("HALO_H3_SURVIVAL_TYPED"))))
+	{
+		member_count = survival_wave_typed(type, group_value, members, H3S_WAVE_MEMBERS);
+		if (member_count > 0)
+		{
+			char const *name = h3_survival_type_name(type);
+
+			snprintf(family, sizeof(family), "type %d %s", (int)type, name ? name : "?");
+			ordered = TRUE;
+			goto place;
+		}
 	}
 families:
 	for (i = 0; i < h3s.squad_count; i++)
@@ -5836,6 +6371,7 @@ families:
 			!strcmp(other, family) && (!in_group || squad_in_group(i, (long)(group_value & 0xFFFF))))
 			members[member_count++] = i;
 	}
+place:
 	/* (the group's count is this wave's alone) */
 	if ((group_value >> 29) == 2)
 	{
@@ -5847,10 +6383,14 @@ families:
 		count = 1;
 	for (; placed < count && member_count > 0; placed++)
 	{
-		long at = rand() % member_count, squad = members[at];
+		long at = ordered ? 0 : rand() % member_count, squad = members[at];
 		struct h3s_squad *q = &h3s.squads[squad];
 
-		members[at] = members[--member_count];
+		/* (the typed wave's in its order: survival_wave_typed) */
+		if (ordered)
+			memmove(members, members + 1, sizeof(*members) * (size_t)--member_count);
+		else
+			members[at] = members[--member_count];
 		/* (one of an earlier wave, all of it dead: placed again) */
 		if (q->placed && squad_living(squad) <= 0)
 			q->placed = FALSE;
@@ -6840,12 +7380,15 @@ static void script_run_steps(long script, long tick)
 			unsigned char const *head = call ? expression_at(get32(call + 0x10)) : NULL;
 			unsigned char const *which = head ? expression_at(expression_next(head)) : NULL;
 			unsigned char const *group = which ? expression_at(expression_next(which)) : NULL;
-			float count = 0.0f;
+			float count = 0.0f, type = -1.0f;
 
 			if (group && expression_at(expression_next(group)))
 				evaluate(expression_next(group), &count, 0);
+			/* (the wave's squad type - survival_mode_get_wave_squad's, or a number the scripts give) */
+			if (which && !evaluate(expression_next(head), &type, 0))
+				type = -1.0f;
 			if (group)
-				survival_wave_place(ai_value_of(group), (long)count, s->name);
+				survival_wave_place(type >= 0.0f && type < 256.0f ? (short)type : NONE, ai_value_of(group), (long)count, s->name);
 			s->pc++;
 			break;
 		}
@@ -7483,6 +8026,7 @@ static void checkpoint_take(void)
 	h3s_pinned_saved = h3s_pinned;
 	/* (the scripts' music, cues and class gains kept with it) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
+	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
 	{
 		void h3_ai1_checkpoint(boolean restore);
 
@@ -7586,6 +8130,7 @@ static boolean checkpoint_restore(void)
 	h3s.checkpoint.restored++;
 	/* (the scripts' sound as it was then, the lines asked for since dropped) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_RESTORE);
+	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_RESTORE);
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then (saved in structure BSP %ld, made now %ld)",
 		h3s.checkpoint.tick, h3s.checkpoint.bsp, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp());
 	platform_log("h3 campaign: reverted to the checkpoint of tick %ld: the scripts as they were then (clock %ld)", h3s.checkpoint.tick, h3s.clock);
@@ -7617,6 +8162,7 @@ static void campaign_start(void)
 	arrival_free();
 	/* (the scripts begin again - their loops stopped, the classes' gains whole) */
 	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_BEGIN);
+	loop_net_checkpoint(H3_SOUND1_CHECKPOINT_BEGIN);
 
 	for (i = 0; i < h3s.script_count; i++)
 	{
@@ -7916,7 +8462,7 @@ void h3_campaign_clear(void)
 		long k;
 
 		for (k = 0; h3s.squads && k < h3s.squad_count; k++)
-			free(h3s.squads[k].spare);
+			free(h3s.squads[k].spare), free(h3s.squads[k].conditions), free(h3s.squads[k].made_locations);
 	}
 	free(h3s.squads);
 	free(h3s.steps);
@@ -8182,6 +8728,7 @@ void h3_campaign_gather(
 
 			h3s.squads[i].encounter = NONE;
 			h3s.squads[i].lent_from = NONE;
+			h3s.squads[i].template_tag = NONE;
 			if (!s)
 				continue;
 			memcpy(h3s.squads[i].name, s, 31);
@@ -8218,6 +8765,7 @@ void h3_campaign_gather(
 					}
 				}
 				h3s.squads[i].vehicles = riding > 0 && !on_foot;
+				h3s.squads[i].template_tag = h3_cache_tag_from_datum(cache, h3_cache_read32(cache, squad + 0x50));
 			}
 			else
 			{
@@ -8350,6 +8898,27 @@ void h3_campaign_spare_squad(
 		spare->variants[k] = variants[k];
 	}
 	h3s.spare_count++;
+}
+
+void h3_campaign_squad_conditions(
+	long h3_squad,
+	long count,
+	short const (*conditions)[4])
+{
+	struct h3s_squad *q;
+
+	if (!h3s.gathered || h3_squad < 0 || h3_squad >= h3s.squad_count || count < 1)
+		return;
+	q = &h3s.squads[h3_squad];
+	free(q->conditions);
+	free(q->made_locations);
+	q->made_locations = NULL;
+	q->conditions_count = 0;
+	q->conditions = malloc(sizeof(*q->conditions) * (size_t)count);
+	if (!q->conditions)
+		return;
+	memcpy(q->conditions, conditions, sizeof(*q->conditions) * (size_t)count);
+	q->conditions_count = (short)count;
 }
 
 void h3_campaign_squad_places(
@@ -8500,6 +9069,112 @@ static boolean teleport_switch(long bsp)
 		return FALSE;
 	h3s.outside_checks = 0;
 	return parts_switch_to(bsp);
+}
+
+/* ---------- a network co-op joiner's level parts
+
+A joiner runs none of the campaign's update (the scripts and the switches are
+the host's): the host's structure BSP and the BSPs of its zone set come in the
+engine's co-op structure BSP message (network_distributed.c), and here the
+joiner makes the parts of that zone set on its worker, switches to the host's
+part once it is made, and makes each part's objects (its instanced geometry,
+props and machines), which the campaign's update makes on the host */
+static struct
+{
+	void const *scenario;          /* (the level the host's word is for) */
+	short wanted;                  /* the host's structure BSP (the scenario's index) */
+	unsigned short zone_mask;      /* the BSPs of the host's zone set (0: not told) */
+	unsigned short trimmed_for;
+	unsigned long long waited_since;
+} h3cj = { NULL, NONE, 0, 0, 0 };
+
+boolean halo3_mode_active(void);
+
+/* (the host, network_distributed.c) the BSPs of its zone set, for its joiners: 0 when this is no level made in
+parts, or one of more BSPs than the message holds */
+unsigned short h3_campaign_coop_zone_mask(void)
+{
+	unsigned long mask;
+
+	if (!halo3_mode_active() || !h3_level_direct_loaded() || !h3_level_parts_on() || h3s.zone_set < 0 || h3s.zone_set >= h3s.zone_set_count)
+		return 0;
+	mask = h3s.zone_set_bsps[h3s.zone_set];
+	return (mask & ~0xFFFFUL) ? 0 : (unsigned short)mask;
+}
+
+/* (a joiner, network_distributed.c) the host's structure BSP and zone set: TRUE when it is a Halo 3 level made in
+parts, whose switch is made here (h3_campaign_coop_client_update) and not by the engine's */
+boolean h3_campaign_coop_client_structure_bsp(short index, unsigned short zone_mask)
+{
+	if (!halo3_mode_active() || !h3_level_direct_loaded() || !h3_level_parts_on())
+		return FALSE;
+	if (h3cj.scenario != global_scenario_get())
+	{
+		h3cj.scenario = global_scenario_get();
+		h3cj.trimmed_for = 0;
+		h3cj.waited_since = 0;
+	}
+	if (index != h3cj.wanted || zone_mask != h3cj.zone_mask)
+		platform_log("h3 coop: the host's structure BSP %d, its zone set's BSPs %x", (int)index, (unsigned)zone_mask);
+	h3cj.wanted = index;
+	if (zone_mask)
+		h3cj.zone_mask = zone_mask;
+	return TRUE;
+}
+
+/* (a joiner, every tick: h3_coop.c) */
+void h3_campaign_coop_client_update(void)
+{
+	enum { PART_READY_STATE = 2, PART_FAILED_STATE = 3 };
+	long bsp, k;
+	int state;
+
+	if (!h3_level_direct_loaded() || !h3_level_parts_on())
+		return;
+	/* (the first part's objects, made on the host at its first tick) */
+	parts_objects_make();
+	if (h3cj.scenario != global_scenario_get())
+		return;
+	for (k = 0; k < 16; k++)
+		if (h3cj.zone_mask & (1U << k))
+			h3_level_part_request(k);
+	if (h3cj.zone_mask && h3cj.trimmed_for != h3cj.zone_mask)
+	{
+		h3cj.trimmed_for = h3cj.zone_mask;
+		h3_level_parts_trim(h3cj.zone_mask);
+	}
+	if (h3cj.wanted < 0 || h3cj.wanted == global_structure_bsp_index)
+		return;
+	for (bsp = 0; bsp < 32 && h3_level_part_scenario_index(bsp) != h3cj.wanted; bsp++)
+		;
+	if (bsp == 32)
+		return;
+	/* (the part not made yet - the zone set's are asked for as it changes, so seldom -: waited for a few seconds at
+	most, the game stopped as the host's is; then again next tick, so that the connection is not silent for long) */
+	{
+		unsigned long long began = vita_host_time_us() / 1000ULL;
+
+		while ((state = h3_level_part_request(bsp)) != PART_READY_STATE && state != PART_FAILED_STATE &&
+			vita_host_time_us() / 1000ULL - began < 4000)
+			Sleep(5);
+		if (state != PART_READY_STATE && state != PART_FAILED_STATE)
+		{
+			if (!h3cj.waited_since)
+				h3cj.waited_since = began;
+			return;
+		}
+		if (state == PART_FAILED_STATE)
+		{
+			platform_log("h3 coop: the host's structure BSP %ld: its part cannot be made here", bsp);
+			h3cj.wanted = NONE;
+			return;
+		}
+		platform_log("h3 coop: structure BSP %ld switched to as the host did (its part waited for %lu ms)", bsp,
+			(unsigned long)(vita_host_time_us() / 1000ULL - (h3cj.waited_since ? h3cj.waited_since : began)));
+		h3cj.waited_since = 0;
+	}
+	if (!parts_switch_to(bsp))
+		platform_log("h3 coop: structure BSP %ld: the switch did not put its part in", bsp);
 }
 
 /* (010 at -62.6 36.0 - the switch refused, he was put back, then walked through the same opened
@@ -8720,16 +9395,19 @@ static void parts_switch_check(real_point3d const *point)
 	/* (a cinematic playing switches to its scenes' BSPs itself: h3cin_update) */
 	if (h3cin.playing != NONE)
 		return;
-	/* (the zone set's parts asked for, and those made published: each tick;
-	as the zone set changes, the parts none of its BSPs is let go) */
-	for (k = 0; k < 32; k++)
-		if (mask & (1UL << k))
-			h3_level_part_request(k);
+	/* (as the zone set changes, the parts none of its BSPs is let go first, then the zone set's parts asked for, and
+	those made published: each tick. Asked for first, the new zone set's parts took the windows of the virtual file
+	the old zone set's still held: Sierra 117's set_path_b (BSPs 5 6 7 8 10) after set_substation (4 5 6 10 12) found
+	all six windows in use for BSP 8, its part failed, and the level was made again on BSP 8 when the player walked in
+	- then at every BSP after it, some 20 s each) */
 	if (h3s.parts_trimmed_for != h3s.zone_set + 1)
 	{
 		h3s.parts_trimmed_for = h3s.zone_set + 1;
 		h3_level_parts_trim(mask);
 	}
+	for (k = 0; k < 32; k++)
+		if (mask & (1UL << k))
+			h3_level_part_request(k);
 	p[0] = point->x;
 	p[1] = point->y;
 	p[2] = point->z + 0.3f;
@@ -9687,13 +10365,14 @@ static void run_update(void)
 	{
 		char const *setting = HALO_ENV_TICK("HALO_H3_RUN");
 
-		if (h3r.began || !setting || (strncmp(setting, "fast", 4) && strncmp(setting, "play", 4)))
+		if (h3r.began || !setting || (strncmp(setting, "fast", 4) && strncmp(setting, "play", 4) && strncmp(setting, "hold", 4)))
 		{
 			h3r.began = TRUE;
 			return;
 		}
-		/* (HALO_H3_RUN=play: h3_campaign_play.inc - walked, nothing forced until a stall) */
-		h3r.mode = strncmp(setting, "play", 4) ? 1 : 2;
+		/* (HALO_H3_RUN=play: h3_campaign_play.inc - walked, nothing forced until a stall. HALO_H3_RUN=hold: the player stays
+		where he starts and fights - a Firefight test -, nothing else) */
+		h3r.mode = !strncmp(setting, "play", 4) ? 2 : !strncmp(setting, "hold", 4) ? 3 : 1;
 		h3r.limit = (setting[4] == ':' ? atol(setting + 5) : h3r.mode == 2 ? 7200 : 2700) * 30;
 		h3r.shots = HALO_ENV_TICK("HALO_H3_RUN_SHOTS") && atoi(HALO_ENV_TICK("HALO_H3_RUN_SHOTS"));
 		h3r.passive = HALO_ENV_TICK("HALO_H3_RUN_PASSIVE") && atoi(HALO_ENV_TICK("HALO_H3_RUN_PASSIVE"));
@@ -9701,7 +10380,7 @@ static void run_update(void)
 		h3r.enemies_since = h3r.pending_volume = h3r.target_volume = h3r.in_vehicle_since = NONE;
 		h3r.last_cheat = -100000;
 		run_event("harness", "mission %s: %s, limit %ld s; %ld scripts, %ld beats (dormant scripts some wake names), %ld squads (%ld named by "
-			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.mode == 2 ? "play" : "fast", h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
+			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.mode == 2 ? "play" : h3r.mode == 3 ? "hold" : "fast", h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
 			h3s.squads_named, h3s.volume_count, h3s.zone_set_count);
 		/* (the run's switches first - every HALO_H3_* / HALO_STATE_* set in the environment) */
 		{
@@ -9755,13 +10434,15 @@ static void run_update(void)
 	if (h3s.clock >= h3r.limit)
 		run_summary("the limit");
 	/* (the fight: the nearest seen enemy faced and shot at, as Halo 2's harness) */
-	if (!h3r.passive && h3r.mode == 1)
+	if (!h3r.passive && (h3r.mode == 1 || h3r.mode == 3))
 	{
 		if (h3s.clock % 60 == 0)
 			player_control_aim_test_command((h3s.clock / 60) % 10 == 5 ? "near fight" : "face visible fight");
 		else if (h3s.clock % 60 == 1)
 			player_control_aim_test_command("pad 0 0 0 0 1 55 fight");
 	}
+	if (h3r.mode == 3)
+		return;
 	/* (the clock went back - a death's revert to a checkpoint -:
 	the harness's own times with it; before, it stood idle until the clock
 	caught up with them again, a minute of the mission's time) */
@@ -10241,6 +10922,353 @@ void h3_level_structure_bsp_leaving(short to)
 	h3_level_part_left(deleted);
 }
 
+/* ---------- items lying in a structure BSP not put in
+
+A mission made in parts has one structure BSP in at a time. A weapon or equipment lying where the new one has no floor
+(on Crow's Nest's floor of BSP 0, the player gone into BSP 5; on a part's scenery, deleted with the part) woke there
+and fell out of the world, on every machine, and was gone when its BSP came back. Now, as a BSP is loaded and before
+the objects are connected to it (h3_level_parts_loaded), an item lying still (at rest, or woken as the part's object it
+lay on went with its part) that does not lie on a floor of the new BSP is left out of the map - kept as it lies, not
+drawn, not moved -, and marked with the BSP it lay in. A floor the test meets need not hold an item (Crow's Nest's SMG
+by the hangar fell through BSP 5's), so for 3 s after the load the host also watches the items it left in: one that
+falls 3 units is put back where it lay and left out as well. When its own BSP is in again and that part's objects are
+made, it is put back where it lay. HALO_H3_PARK_OBJECTS=0: as before. */
+enum { H3S_PARKED_MAXIMUM = 1024 };
+
+static struct
+{
+	void const *scenario;
+	long count;
+	long objects[H3S_PARKED_MAXIMUM];  /* (each item left out this level: its datum index, NONE a free place) */
+	long home[H3S_PARKED_MAXIMUM];     /* (and the BSP it lay in) */
+	long parked, returned, caught;
+	long last_bsp;                     /* (the BSP in before this one: NONE at the level's start) */
+	/* (the items left in at the last BSP's load, watched for a while: one found falling is put back and left out) */
+	long watch_count, watch_until, watch_home;
+	long watch[H3S_PARKED_MAXIMUM];
+	real_point3d watch_at[H3S_PARKED_MAXIMUM];
+} h3s_parked;
+
+static boolean park_on(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_PARK_OBJECTS") && !atoi(getenv("HALO_H3_PARK_OBJECTS")) ? 0 : 1;
+	return wanted > 0;
+}
+
+static void park_level(void)
+{
+	if (h3s_parked.scenario != global_scenario_get())
+	{
+		memset(&h3s_parked, 0, sizeof(h3s_parked));
+		h3s_parked.scenario = global_scenario_get();
+		h3s_parked.last_bsp = NONE;
+	}
+}
+
+/* whether the item lies on a floor of the structure within 0.4 units. Not invisible surfaces, which an item passes,
+nor breakable ones: a seam's sealer is a breakable surface kept broken (h3_campaign_update), and an item on a broken one
+falls */
+static boolean park_floor(struct object_datum *object, long object_index)
+{
+	struct collision_result hit;
+	real_point3d from = object->object.position;
+	real_vector3d down;
+
+	from.z += 0.25f;
+	down.i = 0.0f, down.j = 0.0f, down.k = -0.65f;
+	return collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_ignore_invisible_surfaces_bit) | FLAG(_collision_test_ignore_breakable_surfaces_bit), &from, &down,
+		object_index, &hit);
+}
+
+/* a parked item: still there, unheld and out of the map */
+static struct object_datum *park_get(long i)
+{
+	struct object_datum *object = h3s_parked.objects[i] != NONE ? object_try_and_get(h3s_parked.objects[i]) : NULL;
+
+	if (!object || TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE)
+		return NULL;
+	return object;
+}
+
+/* an item left out, with the BSP it lay in */
+static void park_note(long object_index, long home)
+{
+	long i, spare = NONE;
+
+	for (i = 0; i < h3s_parked.count; i++)
+	{
+		if (h3s_parked.objects[i] == object_index)
+			break;
+		if (spare == NONE && !park_get(i))
+			spare = i;
+	}
+	if (i == h3s_parked.count)
+	{
+		if (spare != NONE)
+			i = spare;
+		else if (h3s_parked.count < H3S_PARKED_MAXIMUM)
+			i = h3s_parked.count++;
+		else
+			return;
+	}
+	h3s_parked.objects[i] = object_index;
+	h3s_parked.home[i] = home;
+}
+
+static boolean park_still(struct object_datum *object)
+{
+	return TEST_FLAG(object->object.flags, _object_at_rest_bit) || magnitude_squared3d(&object->object.translational_velocity) <= 0.0001f;
+}
+
+void h3_campaign_park_objects(long bsp)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long left = 0, home;
+
+	/* (a network client follows its host's word on which items are left out: h3_campaign_net_park_told; nothing while
+	the level is loaded, before the game's time runs) */
+	if (!park_on() || bsp < 0)
+		return;
+	park_level();
+	home = h3s_parked.last_bsp;
+	h3s_parked.last_bsp = bsp;
+	h3s_parked.watch_count = 0;
+	if (home == NONE || home == bsp || game_connection() == _game_connection_network_client || !game_in_progress())
+		return;
+	/* (those lying still, with no floor of the new BSP under them: left out - objects_reconnect_to_structure_bsp passes
+	over them; the rest watched for 3 s) */
+	h3s_parked.watch_until = game_time_get() + 90;
+	h3s_parked.watch_home = home;
+	object_iterator_new(&iterator, _object_mask_weapon | _object_mask_equipment, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		if (!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE ||
+			!park_still(object))
+		{
+			continue;
+		}
+		if (park_floor(object, iterator.index))
+		{
+			if (h3s_parked.watch_count < H3S_PARKED_MAXIMUM)
+			{
+				h3s_parked.watch[h3s_parked.watch_count] = iterator.index;
+				h3s_parked.watch_at[h3s_parked.watch_count++] = object->object.position;
+			}
+			continue;
+		}
+		park_note(iterator.index, home);
+		SET_FLAG(object->object.flags, _object_connected_to_map_bit, FALSE);
+		left++;
+	}
+	h3s_parked.parked += left;
+	if (left)
+		platform_log("h3 campaign: structure BSP %ld in: %ld items of BSP %ld with no floor of it under them left out of the map", bsp, left,
+			home);
+}
+
+/* (the host, each tick) a watched item that has fallen 3 units since its BSP's load: put back where it lay, and left
+out of the map */
+static void park_watch(void)
+{
+	long i, caught = 0;
+
+	if (!park_on() || !h3s_parked.watch_count || !game_in_progress())
+		return;
+	if (game_time_get() > h3s_parked.watch_until || game_time_get() < h3s_parked.watch_until - 120)
+	{
+		h3s_parked.watch_count = 0;
+		return;
+	}
+	for (i = 0; i < h3s_parked.watch_count; i++)
+	{
+		long object_index = h3s_parked.watch[i];
+		struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+		real_vector3d forward, up;
+
+		if (!object || !TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE ||
+			object->object.position.z > h3s_parked.watch_at[i].z - 3.0f)
+		{
+			continue;
+		}
+		h3s_parked.watch[i] = NONE;
+		forward = object->object.forward, up = object->object.up;
+		object_set_position(object_index, &h3s_parked.watch_at[i], &forward, &up);
+		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+		object_disconnect_from_map(object_index);
+		park_note(object_index, h3s_parked.watch_home);
+		caught++;
+	}
+	if (caught)
+	{
+		h3s_parked.caught += caught;
+		platform_log("h3 campaign: %ld items falling where they lay after the BSP's load put back and left out of the map", caught);
+	}
+}
+
+/* (the part's objects made) the items left out of this BSP put back where they lay */
+static void park_settle(void)
+{
+	struct object_datum *object;
+	long i, back = 0, bsp = h3_level_parts_installed();
+
+	if (!park_on() || game_connection() == _game_connection_network_client || bsp == NONE)
+		return;
+	park_level();
+	for (i = 0; i < h3s_parked.count; i++)
+	{
+		if (h3s_parked.home[i] == bsp && (object = park_get(i)) != NULL)
+		{
+			object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+			object_reconnect_to_map(h3s_parked.objects[i], NULL);
+			/* (at rest again, as it lay: reconnecting wakes an object, and an item the level placed need not lie on
+			anything it collides with - it stays where it was placed until something moves it) */
+			SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
+			h3s_parked.objects[i] = NONE;
+			back++;
+		}
+	}
+	h3s_parked.returned += back;
+	if (back)
+		platform_log("h3 campaign: structure BSP %ld's objects made: %ld of its items left out put back", bsp, back);
+}
+
+/* the network: a co-op joiner leaves out the items its host left out. An item is the host's, at the same index on
+every machine, and the host stops telling where one is once it is out of the map, so a joiner that decided for itself
+kept some the host had left out (and the reverse), and its copy of one the host caught falling went on falling. The
+host tells the items it has out as entries of the Halo 3 equipment's message, 44 bytes each: kind 12, byte 1 the slot
+(of H3S_PARK_NET_SLOTS), then two items from 4, 20 bytes each - its datum index (-1 none) and where it lies (3 floats)
+- reliably when one changes, all of them once a second, and to a machine that has loaded. A joiner puts its copy of
+each there and takes it out of the map, and puts back (at rest) its copies of the ones no longer named. */
+enum { H3S_PARK_NET = 12, H3S_PARK_NET_SLOTS = 64, H3S_PARK_NET_PER = 2, H3S_PARK_NET_TOLD = H3S_PARK_NET_SLOTS * H3S_PARK_NET_PER };
+
+static struct
+{
+	void const *scenario;
+	long told[H3S_PARK_NET_TOLD];      /* (a joiner: the host's word, slot by slot) */
+	long out[H3S_PARK_NET_TOLD];       /* (a joiner: its copies it took out) */
+	long out_count;
+} h3s_park_net;
+
+static void park_net_level(void)
+{
+	if (h3s_park_net.scenario != global_scenario_get())
+	{
+		long i;
+
+		h3s_park_net.scenario = global_scenario_get();
+		h3s_park_net.out_count = 0;
+		for (i = 0; i < H3S_PARK_NET_TOLD; i++)
+			h3s_park_net.told[i] = NONE;
+	}
+}
+
+static void park_net_put_real(unsigned char *bytes, float value)
+{
+	unsigned long bits = 0;
+
+	memcpy(&bits, &value, 4);
+	sound_net_put32(bytes, bits);
+}
+
+static float park_net_get_real(unsigned char const *bytes)
+{
+	unsigned long bits = sound_net_get32(bytes);
+	unsigned int word = (unsigned int)bits;
+	float value;
+
+	memcpy(&value, &word, 4);
+	return value;
+}
+
+/* (the network, h3_equipment.c) the host's slot 'which' of the items it has out of the map (FALSE: none to tell) */
+boolean h3_campaign_net_park_entry(int which, unsigned char *entry)
+{
+	struct object_datum *object;
+	long i, n = 0, k;
+
+	if (!park_on() || which < 0 || which >= H3S_PARK_NET_SLOTS || game_connection() != _game_connection_network_server ||
+		!h3s.gathered || !h3_level_parts_on())
+	{
+		return FALSE;
+	}
+	park_level();
+	memset(entry, 0, 44);
+	entry[0] = H3S_PARK_NET;
+	entry[1] = (unsigned char)which;
+	for (i = 0; i < H3S_PARK_NET_PER; i++)
+		sound_net_put32(entry + 4 + 20 * i, (unsigned long)NONE);
+	for (i = 0, k = 0; i < h3s_parked.count && n < H3S_PARK_NET_PER; i++)
+	{
+		if (!(object = park_get(i)))
+			continue;
+		if (k++ / H3S_PARK_NET_PER != which)
+			continue;
+		sound_net_put32(entry + 4 + 20 * n, (unsigned long)h3s_parked.objects[i]);
+		park_net_put_real(entry + 8 + 20 * n, object->object.position.x);
+		park_net_put_real(entry + 12 + 20 * n, object->object.position.y);
+		park_net_put_real(entry + 16 + 20 * n, object->object.position.z);
+		n++;
+	}
+	return TRUE;
+}
+
+/* (a co-op joiner) the host's word on a slot of the items it has out: this machine's copies made to match */
+void h3_campaign_net_park_told(unsigned char const *entry)
+{
+	long i, k;
+	struct object_datum *object;
+
+	if (!park_on() || entry[0] != H3S_PARK_NET || entry[1] >= H3S_PARK_NET_SLOTS || game_connection() != _game_connection_network_client)
+		return;
+	park_net_level();
+	for (i = 0; i < H3S_PARK_NET_PER; i++)
+		h3s_park_net.told[entry[1] * H3S_PARK_NET_PER + i] = (long)sound_net_get32(entry + 4 + 20 * i);
+	/* (put back: those it took out that no slot names now) */
+	for (k = 0; k < h3s_park_net.out_count; k++)
+	{
+		long object_index = h3s_park_net.out[k];
+
+		for (i = 0; i < H3S_PARK_NET_TOLD && h3s_park_net.told[i] != object_index; i++)
+			;
+		if (i < H3S_PARK_NET_TOLD)
+			continue;
+		if ((object = object_try_and_get(object_index)) != NULL && !TEST_FLAG(object->object.flags, _object_connected_to_map_bit) &&
+			object->object.parent_object_index == NONE)
+		{
+			object_reconnect_to_map(object_index, NULL);
+			SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
+		}
+		h3s_park_net.out[k--] = h3s_park_net.out[--h3s_park_net.out_count];
+	}
+	/* (taken out where the host has it: those named that it has in the map) */
+	for (i = 0; i < H3S_PARK_NET_PER; i++)
+	{
+		long object_index = h3s_park_net.told[entry[1] * H3S_PARK_NET_PER + i];
+		real_point3d at;
+		real_vector3d forward, up;
+
+		if (object_index == NONE || !(object = object_try_and_get_and_verify_type(object_index, _object_mask_weapon | _object_mask_equipment)) ||
+			!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) || object->object.parent_object_index != NONE ||
+			h3s_park_net.out_count == H3S_PARK_NET_TOLD)
+		{
+			continue;
+		}
+		at.x = park_net_get_real(entry + 8 + 20 * i);
+		at.y = park_net_get_real(entry + 12 + 20 * i);
+		at.z = park_net_get_real(entry + 16 + 20 * i);
+		forward = object->object.forward, up = object->object.up;
+		object_set_position(object_index, &at, &forward, &up);
+		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+		object_disconnect_from_map(object_index);
+		h3s_park_net.out[h3s_park_net.out_count++] = object_index;
+	}
+}
+
 /* (each tick) the part put in: its objects made */
 static void parts_objects_make(void)
 {
@@ -10292,10 +11320,20 @@ static void parts_objects_make(void)
 		}
 		else if (device)
 			ungrouped++;
+		/* (a machine: it does not operate automatically, as the made static geometry's machine placements of a level made
+		whole say. A part's took the engine's door rule - its made kind is a door by its zeroes -, so on the host each went
+		to 1 and back whenever a biped came near, and a co-op joiner's copy, which nothing opens, stayed at 0. Halo 3's own
+		doors are moved by h3_campaign_devices.inc. HALO_H3_PART_MACHINES_STILL=0: as before) */
+		if (device && object_get(object)->object.type == _object_type_machine &&
+			!(HALO_ENV_TICK("HALO_H3_PART_MACHINES_STILL") && !atoi(HALO_ENV_TICK("HALO_H3_PART_MACHINES_STILL"))))
+		{
+			((struct machine_datum *)object_get(object))->machine.flags |= FLAG(_machine_does_not_operate_automatically_bit);
+		}
 		made++;
 	}
 	platform_log("h3 parts: structure BSP %ld's objects made: %ld of %ld (%ld refused, %ld devices without groups) in %lu ms",
 		h3_level_parts_installed(), made, count, refused, ungrouped, (unsigned long)(vita_host_time_us() / 1000ULL - began));
+	park_settle();
 }
 
 /* (h3_net.c) the objects of a level just put in, made now and not at its next tick */
@@ -10616,6 +11654,24 @@ static void ground_drive_update(void)
 	}
 }
 
+/* (Firefight, every player dead: the level's scripts walked on - its survival_end_game waits for survival_players_dead, plays
+its lines and ends the game with game_won (mission_won_update) - with the waves and the kills' points; nothing here that needs
+a player's body) */
+static void survival_players_dead_update(void)
+{
+	long i;
+
+	h3s.clock++;
+	for (i = 0; i < h3s.script_count; i++)
+	{
+		if (h3s.scripts[i].running)
+			script_run(i, h3s.clock);
+	}
+	mission_won_update();
+	survival_wave_update();
+	h3_survival_kills_update();
+}
+
 /* whether another map than the level the scripts were read from is in: going to the main menu keeps the Halo 3
 level's scripts and its made level while the menu's own map (ui) is in */
 static boolean campaign_other_map(void)
@@ -10654,6 +11710,7 @@ void h3_campaign_update(void)
 		h3s.checkpoint.saves_seen = game_state_port_checkpoints_saved();
 		return;
 	}
+	park_watch();
 
 	/* (the seam sealers' surfaces - breakable surface 254, h3_level.c - kept broken: the player walks from one
 	structure BSP into the next as in Halo 3. HALO_H3_SEAMS_OPEN=0: walls, as before) */
@@ -10792,10 +11849,13 @@ void h3_campaign_update(void)
 	}
 	test_death();
 	h3_coop_update();
-	h3_survival_over_update();
-	/* (not before a player stands in the level) */
+	/* (not before a player stands in the level; a game of Firefight begun goes on without one) */
 	if (!player_position(&point))
+	{
+		if (h3s.clock > 0 && h3_survival_state()->on)
+			survival_players_dead_update();
 		return;
+	}
 	h3s.clock++;
 	if (h3s.equipment_pending)
 		equipment_give(h3s.equipment_pending - 1, h3s.equipment_pending_reset, "a script, before the player was there");
@@ -12225,6 +13285,63 @@ void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 void h3_campaign_gather_machines(struct h3_cache *cache)
 {
 	(void)cache;
+}
+
+boolean h3_campaign_net_devices_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_devices_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+void h3_campaign_coop_client_devices(void)
+{
+}
+
+boolean h3_campaign_net_sound_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_sound_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+boolean h3_campaign_net_loop_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_loop_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+boolean h3_campaign_net_park_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_park_told(unsigned char const *entry)
+{
+	(void)entry;
+}
+
+void h3_campaign_park_objects(long bsp)
+{
+	(void)bsp;
 }
 
 boolean h3_campaign_net_group_entry(int which, unsigned char *entry)

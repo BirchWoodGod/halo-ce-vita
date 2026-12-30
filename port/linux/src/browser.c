@@ -1616,6 +1616,40 @@ int browser_identity_revoked(const unsigned char *device_id)
 #define identity_wipe_key(data, size) memset((data), 0, (size_t)(size))
 #endif
 
+/* a GET of url with this device's token (Authorization: Delta), for what
+the network gives only to some devices (the game files' test channel): its
+HTTP status, its body in response and its length in *length. No token to
+send (none yet, no identity, not over HTTPS): 401, as the site would answer
+a device it doesn't grant. The browser thread's */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size)
+{
+	int status = 401;
+
+	if (length)
+		*length = 0;
+	if (response && size > 0)
+		response[0] = 0;
+	if (!url || !safe_for_key(url))
+		return status;
+#ifdef HALO_DELTA_IDENTITY
+	{
+		char token[IDENTITY_TOKEN_SIZE], headers[IDENTITY_TOKEN_SIZE + 64];
+
+		update_token();
+		if (identity_token(&identity, identity_clock(), token, sizeof(token)))
+		{
+			snprintf(headers, sizeof(headers), "Authorization: Delta %s\r\n", token);
+			status = posix_browser_send(url, NULL, 0, NULL, headers, response, size, error, error_size);
+			identity_wipe(token, sizeof(token));
+			identity_wipe(headers, sizeof(headers));
+			if (length)
+				*length = status && response ? (int)strlen(response) : 0;
+		}
+	}
+#endif
+	return status;
+}
+
 /* a request that takes the player key (members: the body's other JSON
 members, or ""): with this device's token (Authorization: Delta) when it
 has one. A token the site lost is asked for again and the request sent
@@ -3094,6 +3128,7 @@ key, architecture, build, capabilities and its game's machines by platform
 (counts only). A list from before them ignores them */
 /* (host_rules.c's: whether this host takes no new machines now) */
 int host_rules_joins_locked_now(void);
+int host_rules_delta_only_now(void);
 
 static void host_fields(char *form, int size, const struct hosted_game *game)
 {
@@ -3120,6 +3155,11 @@ static void host_fields(char *form, int size, const struct hosted_game *game)
 	/* (joins locked: sv_lock, a moderator's LOCK; the list shows it) */
 	if (host_rules_joins_locked_now())
 		form_add(form, size, "locked", "1");
+	/* (Delta machines only: a dedicated server's delta_only, which drops
+	Legacy machines; the list labels the game. Never when hosted with the
+	legacy protocol alone, where delta_only lets everyone in) */
+	if (host_rules_delta_only_now() && game->has_delta && game->delta.delta)
+		form_add(form, size, "delta_only", "1");
 	if (!game->has_delta || !game->delta.delta)
 		return;
 	text[0] = 0;
@@ -4620,7 +4660,10 @@ static struct
 	int polling;
 	unsigned long poll_time;
 	int logged_state;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1 };
+	/* the site has no seat for profiles on two machines (404): not asked
+	again this session */
+	int seat_absent;
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0 };
 
 static const char *match_state_word(int state)
 {
@@ -4658,6 +4701,10 @@ static const char *match_refusal(const char *reason, int status)
 		return "Party too big";
 	if (!strcmp(reason, "needs_maps"))
 		return "Missing maps";
+	/* (one profile on two machines: the other one is searching or in a
+	party; this one stays signed in) */
+	if (!strcmp(reason, "other_machine"))
+		return "You're playing on another machine.";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
 	/* (the playlist's servers run another build of the game than this copy:
@@ -4681,6 +4728,10 @@ of a POST too */
 static void match_keep(const struct social_match *read)
 {
 	struct social_match kept = matchmaking.match;
+	int seat = kept.seat, seat_busy = kept.seat_busy;
+	char seat_platform[SOCIAL_SEAT_PLATFORM_SIZE];
+
+	memcpy(seat_platform, kept.seat_platform, sizeof(seat_platform));
 
 	if (read->playlist_count || !read->has_state)
 	{
@@ -4717,8 +4768,42 @@ static void match_keep(const struct social_match *read)
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
 	}
+	/* (the seat is browser.c's own ask's, not /v1/match's) */
+	kept.seat = seat;
+	kept.seat_busy = seat_busy;
+	memcpy(kept.seat_platform, seat_platform, sizeof(kept.seat_platform));
 	matchmaking.match = kept;
 	matchmaking.serial++;
+}
+
+/* (another title's copy, linked, after its playlists are listed) which of
+the profile's machines holds its seat: POST /v1/social/seat {} reads it,
+changing nothing (docs: one machine at a time); a site without it (404)
+isn't asked again. Halo 1's copy doesn't ask: its asks stay as they were */
+static void update_match_seat(char *response)
+{
+	char error[256], platform[SOCIAL_SEAT_PLATFORM_SIZE];
+	int status, no_key, value = SOCIAL_SEAT_UNKNOWN, busy = 0;
+
+	response[0] = 0;
+	status = site_request("/v1/social/seat", "", response, SOCIAL_RESPONSE, error, sizeof(error), &no_key);
+	platform[0] = 0;
+	if (status != 200 || !delta_profile_parse_seat(response, &value, &busy, platform, (int)sizeof(platform)))
+		value = SOCIAL_SEAT_UNKNOWN, busy = 0;
+	pthread_mutex_lock(&browser_lock);
+	if (status == 404)
+		matchmaking.seat_absent = 1;
+	if (matchmaking.match.seat != value || matchmaking.match.seat_busy != busy ||
+		strcmp(matchmaking.match.seat_platform, platform))
+	{
+		if (value == SOCIAL_SEAT_ELSEWHERE && busy && !(matchmaking.match.seat == value && matchmaking.match.seat_busy))
+			platform_log("Matchmaking: this profile is playing on another machine");
+		matchmaking.match.seat = value;
+		matchmaking.match.seat_busy = busy;
+		snprintf(matchmaking.match.seat_platform, sizeof(matchmaking.match.seat_platform), "%s", platform);
+		matchmaking.serial++;
+	}
+	pthread_mutex_unlock(&browser_lock);
 }
 
 static void update_match(void)
@@ -4788,6 +4873,8 @@ static void update_match(void)
 			matchmaking.serial++;
 		}
 		pthread_mutex_unlock(&browser_lock);
+		if (parsed && title && linked && !matchmaking.seat_absent)
+			update_match_seat(response);
 		return;
 	}
 	if (polling)

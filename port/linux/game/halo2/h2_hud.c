@@ -1,8 +1,12 @@
-/* Not yet confirmed against the original game: the rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The motion sensor's moving rule here is checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus
+and contributors) and matches it: menus_and_screens/hud/radar_blips.cpp:228
+motion_sensor_object_moving @0x1a1d55 (vertical speed x0.33, a player's unit
+at 1.05 x the globals' crouched forward speed, others the HUD's minimum;
+radar_blips.cpp:52-53). The other rules listed here are not yet checked
+against it; each is kept as it is until it is, or until it is observed -
+the real game (MCC, or the H2EK's tag test run as a program) against this
+port on the retail maps.
   - the score display: the charge meter ("player is arming bomb": the
         bomb's arming or a territory's taking) and the Territories bars,
         each in its holder's (else contender's) team colour, filled to its
@@ -3269,10 +3273,10 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
-player information's sneak forward speed (a crouched walk shows not;
-not yet confirmed: a biped or
-vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
-others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
+player information's sneak forward speed (a crouched walk shows not; a
+unit with a player against the globals' 0x134 block's +0x3C times 1.05,
+others against the HUD globals' minimum: Halo 2: kirklandsig/halo2-decompiled
+menus_and_screens/hud/radar_blips.cpp:228 motion_sensor_object_moving @0x1a1d55). FALSE: not a Halo 2 level or none
 read */
 int h2_hud_motion_sensor_player_speed(real *per_tick)
 {
@@ -3815,6 +3819,8 @@ boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, l
 			h2_medals_player_killed(killing_player_index, dead_player_index, friendly_fire,
 				killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0,
 				dead_unit ? dead_unit->unit.last_damage_category : 0);
+		if (!getenv("HALO_H2_NO_MEDAL_COUNTS"))
+			h2_medals_kill_extras(killing_player_index, dead_player_index, friendly_fire, victim_spree);
 	}
 	h2_hud_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire,
 		killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0, victim_spree);
@@ -5564,4 +5570,151 @@ char const *h2_hud_word(char const *id)
 			return h2_hud.words[k].text;
 	}
 	return NULL;
+}
+
+/* ---------- the motion sensor's samples */
+
+extern unsigned long halo_scenario_generation;
+
+/* Halo 2 samples its motion sensor every tick: each tick its list of the
+players' units is made again and a new sample taken of every listed object
+that shows (its place, its moving test), so a blip moves each tick. Its list
+of the other units (the AI, a vehicle no player drives), alive and within 1.5
+times the sensor's range of a local player's eye, not counting height, is made
+again only when its half second's count runs out (15 ticks, then a 16th tick's
+remake). This engine took a whole new scan only every 15 ticks and showed the
+last one between them: a moving blip stepped every half second.
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/radar_blips.cpp:859
+motion_sensor_sample_players @0x1a22b4, motion_sensor_update_player_units
+@0x1a2336, motion_sensor_update_other_objects @0x1a2505 (k_sensor_search_interval_seconds
+0.5, k_sensor_search_range_scale 1.5), motion_sensor_object_valid @0x1a2084,
+motion_sensor_build_sample @0x1a264e; unchanged in the title updates (TU1
+@0x1a22a4, TU2 @0x1a3e64, TU3 @0x1a5c14). */
+
+#define H2_SENSOR_OTHER_MAXIMUM 256
+
+static struct
+{
+	long generation;
+	long scenario;
+	long countdown;
+	long count;
+	long objects[H2_SENSOR_OTHER_MAXIMUM];
+} h2_sensor_list = { -1, NONE, 0, 0 };
+
+static boolean h2_hud_sensor_level(void)
+{
+	extern boolean h2_rules_level(void);
+
+	return h2_rules_level() && h2_hud_motion_sensor(NULL, NULL);
+}
+
+/* the other units' list made again: every living unit without a player within
+1.5 times the range of a local player's eye, height not counted */
+static void h2_hud_sensor_list_make(void)
+{
+	real_point3d eyes[MAXIMUM_LOCAL_PLAYERS];
+	short eye_count = 0, local_player_index, k;
+	real range = 0.0f, reach_squared;
+	struct object_iterator iterator;
+
+	h2_hud_motion_sensor(&range, NULL);
+	reach_squared = range * 1.5f * range * 1.5f;
+	for (local_player_index = local_player_get_next(NONE); local_player_index != NONE;
+		local_player_index = local_player_get_next(local_player_index))
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+		long unit_index = player_index != NONE ? player_get(player_index)->unit_index : NONE;
+
+		if (unit_index != NONE && eye_count < MAXIMUM_LOCAL_PLAYERS)
+			unit_get_camera_position(unit_index, &eyes[eye_count++]);
+	}
+	h2_sensor_list.count = 0;
+	object_iterator_new(&iterator, _object_mask_unit, TRUE);
+	while (object_iterator_next(&iterator) && h2_sensor_list.count < H2_SENSOR_OTHER_MAXIMUM)
+	{
+		struct unit_datum *unit = unit_get(iterator.index);
+		real_point3d center;
+		real radius;
+
+		if (unit->unit.player_index != NONE || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+			continue;
+		object_get_bounding_sphere(iterator.index, &center, &radius);
+		for (k = 0; k < eye_count; k++)
+		{
+			real di = center.x - eyes[k].x, dj = center.y - eyes[k].y;
+
+			if (di * di + dj * dj <= reach_squared)
+			{
+				h2_sensor_list.objects[h2_sensor_list.count++] = iterator.index;
+				break;
+			}
+		}
+	}
+}
+
+/* (motion_sensor.c motion_sensor_update, each tick) TRUE on a Halo 2 level: a
+new sample this tick; the other units' list made again when its count runs out */
+boolean h2_hud_motion_sensor_every_tick(long game_time)
+{
+	(void)game_time;
+	if (!h2_hud_sensor_level())
+		return FALSE;
+	if (h2_sensor_list.generation != (long)halo_scenario_generation || h2_sensor_list.scenario != global_scenario_index)
+	{
+		h2_sensor_list.generation = (long)halo_scenario_generation;
+		h2_sensor_list.scenario = global_scenario_index;
+		h2_sensor_list.countdown = 0;
+	}
+	if (h2_sensor_list.countdown == 0)
+	{
+		h2_hud_sensor_list_make();
+		h2_sensor_list.countdown = 15;
+	}
+	else
+		h2_sensor_list.countdown--;
+	if (getenv("HALO_H2_SENSOR_LOG"))
+		platform_log("h2 sensor: tick %ld sample; other units listed %ld (next list in %ld ticks)", game_time,
+			(long)h2_sensor_list.count, (long)h2_sensor_list.countdown);
+	return TRUE;
+}
+
+/* (motion_sensor.c's scan) whether a unit may take a blip: a player's unit
+always (its list is made each tick), any other only when the last half
+second's list has it. TRUE off a Halo 2 level */
+boolean h2_hud_motion_sensor_listed(long object_index)
+{
+	struct unit_datum *unit;
+	long k;
+
+	if (!h2_hud_sensor_level())
+		return TRUE;
+	unit = unit_get(object_index);
+	if (unit->unit.player_index != NONE)
+		return TRUE;
+	for (k = 0; k < h2_sensor_list.count; k++)
+	{
+		if (h2_sensor_list.objects[k] == object_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (motion_sensor.c's should_draw_object) a unit firing the weapon in its left
+hand shows on a Halo 2 level's sensor standing still, as one firing its right
+one does: Halo 2 shows a unit holding its primary or its offhand fire. Here a
+dual wielder's left trigger is its grenade button (h2_dual_wield.c), which
+starts no throw, so it showed not.
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/radar_blips.cpp:443
+motion_sensor_object_visible @0x1a20e6 (k_sensor_fire_mask: primary fire held
+and offhand primary fire); unchanged in TU1 @0x1a20d6, TU2 @0x1a3c96, TU3
+@0x1a5a46 */
+boolean h2_hud_motion_sensor_offhand_fire(long object_index)
+{
+	struct unit_datum *unit;
+
+	if (!h2_hud_sensor_level())
+		return FALSE;
+	unit = unit_get(object_index);
+	return TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) && dual_wield_left_weapon(object_index) != NONE;
 }

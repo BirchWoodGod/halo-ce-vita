@@ -44,6 +44,18 @@ void *texture_cache_steal_memory(
 	long size);
 void texture_cache_debug_render(
 	void);
+#ifdef HALO_XBOX_CONSOLE
+/* port: the original Xbox's: the tag cache's memory a map leaves free, lent
+to the texture cache until the map closes (cache_files.c), where that
+memory ends (NULL: none lent), and the cache's memory in all (KB) */
+void texture_cache_lend(
+	void *start,
+	long size);
+void *texture_cache_lent_end(
+	void);
+long texture_cache_usable_kilobytes(
+	void);
+#endif
 
 /* ---------- globals */
 

@@ -71,6 +71,8 @@ public class LauncherActivity extends Activity {
         if (dataRoot != null && !new File(dataRoot, "maps").isDirectory())
             new File(dataRoot, "assets_halo/maps").mkdirs();
         passOnHardwareId();
+        // (the picture for this GPU, before the first start ever)
+        GpuPresets.firstStart(dataRoot);
         passOnInvite(getIntent());
         addImportShortcut();
         if (haveData()) {

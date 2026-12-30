@@ -166,6 +166,26 @@ int main(void)
 	delta_party_title_follows(1);
 	CHECK(delta_party_title_following(), "a title's menus follow");
 
+	/* ---------- one profile on two machines: the seat read (/v1/social/seat) */
+	{
+		char platform[SOCIAL_SEAT_PLATFORM_SIZE];
+		int seat, busy;
+
+		CHECK(delta_profile_parse_seat("{\"seat\": \"elsewhere\", \"platform\": \"pc_windows\", \"since\": 5, \"busy\": true}",
+			&seat, &busy, platform, (int)sizeof(platform)) && seat == SOCIAL_SEAT_ELSEWHERE && busy &&
+			!strcmp(platform, "pc_windows"), "the seat on the other machine, busy there");
+		CHECK(delta_profile_parse_seat("{\"seat\": \"here\", \"busy\": false, \"platform\": \"pc_linux\"}",
+			&seat, &busy, platform, (int)sizeof(platform)) && seat == SOCIAL_SEAT_HERE && !busy && !platform[0],
+			"the seat here: no other machine named");
+		CHECK(delta_profile_parse_seat("{\"seat\": \"free\", \"busy\": false}", &seat, &busy, platform,
+			(int)sizeof(platform)) && seat == SOCIAL_SEAT_FREE, "a free seat");
+		CHECK(!delta_profile_parse_seat("{\"error\": \"Not found.\"}", &seat, &busy, platform, (int)sizeof(platform)) &&
+			seat == SOCIAL_SEAT_UNKNOWN && !busy, "no seat on this site");
+		CHECK(!delta_profile_parse_seat("{\"seat\": \"under the table\"}", &seat, &busy, platform, (int)sizeof(platform)),
+			"a seat word it doesn't know");
+		CHECK(!delta_profile_parse_seat("not json", &seat, &busy, platform, (int)sizeof(platform)), "not JSON");
+	}
+
 	printf("%s\n", failures ? "FAILED" : "PASS");
 	return failures != 0;
 }

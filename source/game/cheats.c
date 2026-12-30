@@ -69,7 +69,7 @@ symbols in this file:
 #include "scenario/scenario_definitions.h" /* port: cheats_refused_on_map */
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 #include "map_kind.h" /* port: cheats_refused_on_map */
 #ifdef HALO_64BIT
 #include "cseries/errors.h"

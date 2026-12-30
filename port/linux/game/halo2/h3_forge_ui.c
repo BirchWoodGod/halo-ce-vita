@@ -35,6 +35,7 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "h3_level.h"
 #include "h3_forge_ui.h"
 #include "h3_pause.h"
+#include "h3_menu_pointer.h"
 #include "h3_report.h"
 #include "h3_medals.h"
 #include "game/game.h"
@@ -50,6 +51,8 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "text/draw_string.h"
 #include "text/font_group.h"
 #include "h3_font.h"
+#include "h3_theater.h"
+#include "h3_hud_parts.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -60,6 +63,8 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 boolean h3_forge_ui_available(void) { return FALSE; }
+boolean h3_theater_ui_bar_draw(struct h3_theater_view const *view) { (void)view; return FALSE; }
+boolean h3_theater_ui_pad_draw(struct h3_theater_view const *view) { (void)view; return FALSE; }
 boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view) { (void)view; return FALSE; }
 short h3_forge_ui_category_count(void) { return 0; }
 boolean h3_forge_ui_category(short index, char *name, int name_size, char *header, int header_size) { (void)index; (void)name; (void)name_size; (void)header; (void)header_size; return FALSE; }
@@ -77,6 +82,7 @@ boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_
 boolean h3_pause_ui_available(boolean campaign) { (void)campaign; return FALSE; }
 boolean h3_pause_ui_words(char const *id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view) { (void)view; return FALSE; }
+struct h3_pointer *h3_pause_ui_pointer(void) { return NULL; }
 boolean h3_report_ui_available(void) { return FALSE; }
 boolean h3_report_ui_draw(struct h3_report_ui_view const *view) { (void)view; return FALSE; }
 
@@ -122,6 +128,7 @@ enum
 	H3FU_SET_FORGE,
 	H3FU_SET_PAUSE,
 	H3FU_SET_REPORT,
+	H3FU_SET_THEATER,
 	NUMBER_OF_H3FU_SETS
 };
 
@@ -2538,5 +2545,6 @@ boolean h3_forge_ui_hud_draw(char const *budget, char const *held)
 
 #include "h3_pause_ui.inc"
 #include "h3_report_ui.inc"
+#include "h3_theater_ui.inc"
 
 #endif

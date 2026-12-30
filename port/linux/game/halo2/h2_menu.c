@@ -1,8 +1,13 @@
-/* Not yet confirmed against the original game: the rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The medal page's rule here is checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus
+and contributors) and matches it: menus_and_screens/postgame_statistics.cpp:1364
+(up to k_shown_medal_limit 8 names, from the highest medal kind down) and
+:735-743 postgame_statistics_build_rows (the chains' and the sprees' highest alone). Retail's report has
+six tabs (k_postgame_tab_count, postgame_statistics.cpp:162), an accuracy
+tab among them. The other rules listed here are not yet checked against it;
+each is kept as it is until it is, or until it is observed - the real game
+(MCC, or the H2EK's tag test run as a program) against this port on the
+retail maps.
   - the postgame report's screen: a tab bar over the pages (team stats
         first in a team game; player, kill, pvp - against the focused row's
         player -, medal stats), each page's columns as listed below, a
@@ -1124,6 +1129,11 @@ enum
 	_h2_menu_dialog_player,
 	_h2_menu_dialog_recent,
 	_h2_menu_dialog_sign_in,
+	/* (a recent player's options: join their game, a friend request) */
+	_h2_menu_dialog_recent_player,
+	/* (Edit Profile's Xbox Live row: Appear Offline, Delta's privacy -
+	h2_menu_social_fill) */
+	_h2_menu_dialog_appear_offline,
 	/* (XBOX LIVE's MESSAGES and one message's options: h2_menu_messages.inc) */
 	_h2_menu_dialog_messages,
 	_h2_menu_dialog_message,
@@ -3499,10 +3509,9 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		/* (no controls page in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
 #endif
-		/* (the Xbox's Voice Masking and Xbox Live rows: no masks, no Xbox
-		Live here; Voice Output opens VOICE, h2_voice.c) */
+		/* (the Xbox's Voice Masking row: no masks here; Voice Output opens
+		VOICE, h2_voice.c; Xbox Live opens Appear Offline) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
-		{ H2_MENU_SCREEN_PLAYER, "xbox_live_settings" },
 		{ H2_MENU_SCREEN_VIDEO, "resolution" },
 		{ H2_MENU_SCREEN_VIDEO, "aspect_ratio" },
 		{ H2_MENU_SCREEN_VIDEO, "gamma_setting" },
@@ -6766,6 +6775,47 @@ static void h2_menu_social_row(struct h2_menu_file_screen *shown, long *count, c
 	(*count)++;
 }
 
+/* a recent player's look as their row's line begins ("Elite \xC2\xB7 Red"),
+"" for none known (h2_emblem.h's color names, the player's own files') */
+static void h2_menu_recent_look(char const *look, char *line, size_t size)
+{
+	char const *color = NULL;
+	int model, index;
+
+	line[0] = 0;
+	if (!delta_social_halo2_look(look, &model, &index))
+		return;
+	if (h2_emblem_available())
+		color = h2_emblem_color_name((short)index);
+	snprintf(line, size, "%s%s%s", h2_menu_words(model ? "Elite" : "Spartan"), color && color[0] ? " \xC2\xB7 " : "",
+		color && color[0] ? color : "");
+}
+
+/* Join Game on a recent player: their game asked of the site, its answer
+taken as a friend's is (h2_menu_friend_join_update) */
+static void h2_menu_recent_join(char const *handle)
+{
+	char line[H2_MENU_DESCRIPTION];
+	int answer;
+
+	if (h2_menu_friend_join.on)
+	{
+		h2_menu_sound(_h2_menu_sound_error);
+		return;
+	}
+	answer = delta_social_join_recent(handle, line, (int)sizeof(line));
+	platform_log("h2 menu: recent players: %s's game asked: %s", handle, delta_service_result_text(answer));
+	if (answer != DELTA_SERVICE_WAITING)
+	{
+		h2_menu_error_open(line[0] ? line : "Can't join right now.");
+		return;
+	}
+	h2_menu_friend_join.on = TRUE;
+	h2_menu_friend_join.since = system_milliseconds();
+	snprintf(h2_menu_friend_join.handle, sizeof(h2_menu_friend_join.handle), "%s", handle);
+	h2_menu_sound(_h2_menu_sound_forward);
+}
+
 /* (h2_menu_campaign_refresh) a Delta dialog's rows: FALSE for another dialog */
 static boolean h2_menu_social_fill(struct h2_menu_file_screen *shown)
 {
@@ -6835,15 +6885,80 @@ static boolean h2_menu_social_fill(struct h2_menu_file_screen *shown)
 		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_words("RECENT PLAYERS"));
 		for (k = 0; k < found; k++)
 		{
+			char line[H2_MENU_DESCRIPTION];
+
 			snprintf(id, sizeof(id), "recent:%s", recent[k].handle);
-			h2_menu_social_row(shown, &count, id, recent[k].name, recent[k].is_friend || recent[k].requested ?
-				recent[k].status : h2_menu_words("Send them a friend request."));
+			/* (their Spartan or Elite and armor color first, as Halo 2's
+			recent players cache kept them: recent_players_cache.cpp) */
+			h2_menu_recent_look(recent[k].halo2_look, line, sizeof(line));
+			snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", line[0] ? " \xC2\xB7 " : "",
+				recent[k].status);
+			h2_menu_social_row(shown, &count, id, recent[k].name, line);
 		}
 		if (found <= 0)
 		{
 			h2_menu_social_row(shown, &count, "recent:", h2_menu_words(found == DELTA_SERVICE_WAITING ? "LOADING" : "NONE YET"),
 				h2_menu_words(found == DELTA_SERVICE_WAITING ? "Your recent players are on their way." :
 				"Players you meet in Delta games show up here."));
+		}
+	}
+	else if (h2_menu_dialog == _h2_menu_dialog_recent_player)
+	{
+		struct delta_social_recent recent[24];
+		int found = delta_social_recent(recent, (int)NUMBEROF(recent)), k;
+		boolean is_friend = FALSE, requested = FALSE;
+
+		for (k = 0; k < found; k++)
+		{
+			if (!strcmp(recent[k].handle, h2_menu_social.handle))
+			{
+				is_friend = recent[k].is_friend != 0;
+				requested = recent[k].requested != 0;
+			}
+		}
+		snprintf(shown->header, sizeof(shown->header), "%s", h2_menu_social.name);
+		h2_menu_social_row(shown, &count, "recent_act:join", h2_menu_words("Join Game"),
+			h2_menu_words("Join their game, if it takes you."));
+		if (!is_friend && !requested)
+		{
+			h2_menu_social_row(shown, &count, "recent_act:add", h2_menu_words("Send Friend Request"),
+				h2_menu_words("Send them a friend request."));
+		}
+		else
+		{
+			h2_menu_social_row(shown, &count, "recent_act:", h2_menu_words(is_friend ? "Friends" : "Friend Request Sent"),
+				h2_menu_words(is_friend ? "You're friends already." : "Your friend request is on its way."));
+		}
+	}
+	else if (h2_menu_dialog == _h2_menu_dialog_appear_offline)
+	{
+		/* (Halo 2's own two rows, Appear Offline first - settings_and_options_screens.cpp's
+		Xbox Live row, profile_and_variant_screens.cpp:c_xbox_live_appear_offline_list -,
+		the one in effect said below it) */
+		struct h2_menu_file_screen const *player = &h2_menu.file->screens[H2_MENU_SCREEN_PLAYER];
+		int offline = delta_social_appear_offline();
+		long k;
+
+		/* (the header the row's own words, Halo 2's) */
+		shown->header[0] = 0;
+		for (k = 0; k < player->item_count; k++)
+		{
+			if (!strcmp(player->item_ids[k], "xbox_live_settings"))
+				snprintf(shown->header, sizeof(shown->header), "%s", player->items[k]);
+		}
+		if (offline < 0)
+		{
+			h2_menu_social_row(shown, &count, offline == DELTA_SERVICE_WAITING ? "appear:" : "signin",
+				h2_menu_words(offline == DELTA_SERVICE_WAITING ? "LOADING" : "Sign In"),
+				h2_menu_words(offline == DELTA_SERVICE_WAITING ? "Your Delta profile is on its way." :
+				"Sign in with your Delta profile first."));
+		}
+		else
+		{
+			h2_menu_social_row(shown, &count, "appear:offline", h2_menu_words("Appear Offline"),
+				h2_menu_words(offline ? "You appear offline to your friends." : "Friends won't see you online."));
+			h2_menu_social_row(shown, &count, "appear:online", h2_menu_words("Appear Online"),
+				h2_menu_words(offline ? "Friends see you online again." : "Your friends see you online."));
 		}
 	}
 	else if (h2_menu_dialog == _h2_menu_dialog_sign_in)
@@ -7282,13 +7397,54 @@ static boolean h2_menu_social_choose(char const *id)
 		{
 			if (strcmp(recent[k].handle, id + 7))
 				continue;
-			if (recent[k].is_friend || recent[k].requested)
-				h2_menu_error_open(recent[k].is_friend ? "You're friends already." : "Your friend request is on its way.");
-			else
-				h2_menu_social_act(DELTA_SOCIAL_ACT_ADD, recent[k].handle);
+			/* (their options: join, a friend request) */
+			snprintf(h2_menu_social.handle, sizeof(h2_menu_social.handle), "%s", recent[k].handle);
+			snprintf(h2_menu_social.name, sizeof(h2_menu_social.name), "%s", recent[k].name);
+			h2_menu_social_switch(_h2_menu_dialog_recent_player);
+			h2_menu_sound(_h2_menu_sound_forward);
 			return TRUE;
 		}
 		h2_menu_sound(_h2_menu_sound_error);
+		return TRUE;
+	}
+	if (h2_menu_dialog == _h2_menu_dialog_recent_player)
+	{
+		if (!strcmp(id, "recent_act:join"))
+		{
+			h2_menu_recent_join(h2_menu_social.handle);
+			return TRUE;
+		}
+		if (!strcmp(id, "recent_act:add"))
+		{
+			h2_menu_social_act(DELTA_SOCIAL_ACT_ADD, h2_menu_social.handle);
+			return TRUE;
+		}
+		h2_menu_sound(_h2_menu_sound_error);
+		return TRUE;
+	}
+	if (h2_menu_dialog == _h2_menu_dialog_appear_offline)
+	{
+		/* (chosen: the profile's privacy asked of the site, and the dialog
+		closed, as Halo 2's closed; Sign In opens SIGN IN) */
+		if (!strcmp(id, "signin"))
+		{
+			h2_menu_social.signin_decided = h2_menu_social.signed_out = FALSE;
+			h2_menu_social_switch(_h2_menu_dialog_sign_in);
+			return TRUE;
+		}
+		if (strcmp(id, "appear:offline") && strcmp(id, "appear:online"))
+		{
+			h2_menu_sound(_h2_menu_sound_error);
+			return TRUE;
+		}
+		if (delta_social_set_appear_offline(!strcmp(id, "appear:offline")) != DELTA_SERVICE_WAITING)
+		{
+			h2_menu_error_open("Can't change that right now.");
+			return TRUE;
+		}
+		platform_log("h2 menu: appear %s chosen", id + 7);
+		h2_menu_sound(_h2_menu_sound_forward);
+		h2_menu_back();
 		return TRUE;
 	}
 	if (h2_menu_dialog == _h2_menu_dialog_sign_in)
@@ -7328,11 +7484,14 @@ place of another: back to the friends list. TRUE when taken */
 static boolean h2_menu_social_back(short screen, unsigned long now)
 {
 	if (screen != H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
-		(h2_menu_dialog != _h2_menu_dialog_player && h2_menu_dialog != _h2_menu_dialog_recent) ||
+		(h2_menu_dialog != _h2_menu_dialog_player && h2_menu_dialog != _h2_menu_dialog_recent &&
+		h2_menu_dialog != _h2_menu_dialog_recent_player) ||
 		!h2_menu_pressed(_h2_menu_back, now))
 		return FALSE;
 	h2_menu_sound(_h2_menu_sound_back);
-	h2_menu_social_switch(_h2_menu_dialog_friends);
+	/* (a recent player's options: back to RECENT PLAYERS) */
+	h2_menu_social_switch(h2_menu_dialog == _h2_menu_dialog_recent_player ? _h2_menu_dialog_recent :
+		_h2_menu_dialog_friends);
 	return TRUE;
 }
 
@@ -7553,6 +7712,15 @@ static void h2_menu_choose(short screen, long item)
 	and mouse keys, over the menu) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))
 		return;
+	/* (Xbox Live: Appear Offline, in CAMPAIGN OPTIONS' look, the focus on
+	the one in effect, as Halo 2's - c_xbox_live_appear_offline_list::initialize) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "xbox_live_settings"))
+	{
+		h2_menu_dialog = _h2_menu_dialog_appear_offline;
+		h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+		h2_menu.focus[H2_MENU_SCREEN_CAMPAIGN_OPTIONS] = delta_social_appear_offline() == 0 ? 1 : 0;
+		return;
+	}
 	/* (Voice Output: VOICE, in CAMPAIGN OPTIONS' look - h2_voice.c) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "voice_output"))
 	{
@@ -9605,10 +9773,11 @@ made again as the Delta state comes) */
 	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && (h2_menu_dialog == _h2_menu_dialog_friends ||
 		h2_menu_dialog == _h2_menu_dialog_recent || h2_menu_dialog == _h2_menu_dialog_player ||
+		h2_menu_dialog == _h2_menu_dialog_recent_player ||
 		h2_menu_dialog == _h2_menu_dialog_messages || h2_menu_dialog == _h2_menu_dialog_message ||
 		h2_menu_dialog == _h2_menu_dialog_clan || h2_menu_dialog == _h2_menu_dialog_clan_member ||
 		h2_menu_dialog == _h2_menu_dialog_party || h2_menu_dialog == _h2_menu_dialog_voice ||
-		h2_menu_dialog == _h2_menu_dialog_match))
+		h2_menu_dialog == _h2_menu_dialog_match || h2_menu_dialog == _h2_menu_dialog_appear_offline))
 	{
 		static unsigned long made;
 

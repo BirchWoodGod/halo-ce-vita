@@ -125,6 +125,20 @@ static int language_valid(const char *text)
 	return strlen(text) == 2 && text[0] >= 'a' && text[0] <= 'z' && text[1] >= 'a' && text[1] <= 'z';
 }
 
+static int channel_valid(const char *text)
+{
+	size_t length = strlen(text), index;
+
+	if (length < 1 || length >= GAME_FILES_CHANNEL_SIZE)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		if (text[index] < 'a' || text[index] > 'z')
+			return 0;
+	}
+	return 1;
+}
+
 static int title_valid(const char *text)
 {
 	size_t length = strlen(text), index;
@@ -292,7 +306,7 @@ const char *game_files_kind_name(int kind)
 
 int game_files_parse(const char *document, size_t size, struct game_files_manifest *manifest, char *why, int why_size)
 {
-	enum { HAS_VERSION = 1, HAS_TITLE = 2, HAS_LANGUAGE = 4, HAS_SERIAL = 8, HAS_FILES = 16 };
+	enum { HAS_VERSION = 1, HAS_TITLE = 2, HAS_LANGUAGE = 4, HAS_SERIAL = 8, HAS_FILES = 16, HAS_CHANNEL = 32 };
 	struct json json;
 	unsigned long total = 0;
 	int seen = 0, index, other;
@@ -331,6 +345,9 @@ int game_files_parse(const char *document, size_t size, struct game_files_manife
 				if (ok)
 					manifest->serial = (unsigned int)value;
 			}
+			else if (!strcmp(key, "channel"))
+				bit = HAS_CHANNEL, ok = json_string(&json, manifest->channel, sizeof(manifest->channel)) &&
+					channel_valid(manifest->channel);
 			else if (!strcmp(key, "files"))
 			{
 				bit = HAS_FILES;
@@ -368,7 +385,7 @@ int game_files_parse(const char *document, size_t size, struct game_files_manife
 	skip_space(&json);
 	if (json.at != json.end)
 		return fail(why, why_size, "something follows the manifest");
-	if (seen != (HAS_VERSION | HAS_TITLE | HAS_LANGUAGE | HAS_SERIAL | HAS_FILES))
+	if ((seen & ~HAS_CHANNEL) != (HAS_VERSION | HAS_TITLE | HAS_LANGUAGE | HAS_SERIAL | HAS_FILES))
 		return fail(why, why_size, "the manifest lacks a field it must have");
 	if (total > GAME_FILES_SET_SIZE)
 		return fail(why, why_size, "the set is too large");
