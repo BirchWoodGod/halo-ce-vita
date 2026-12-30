@@ -64,7 +64,9 @@ four face buttons flat, then the PlayStation's and the Switch's four face
 buttons gem then flat, each in UI_BUTTON_A to Y's order (the Switch's by
 position, as SDL gives them: its B, A, Y and X), then the Duke's four face
 buttons as Dark Gems (port/assets/buttons_dark: the menus' button redraws
-from OpenCE, CC0) */
+from OpenCE, CC0), then chester's Xbox 360 and Xbox Slim buttons
+(port/assets/buttons_360): the 360's A, B, X, Y, Start and Back, and the
+Slim's white and black buttons, Start and Back */
 enum
 {
 	SNAPCHIPPER_ICONS = 10,
@@ -75,8 +77,15 @@ enum
 	HD_SWITCH_GEM = HD_PLAYSTATION_FLAT + 4,
 	HD_SWITCH_FLAT = HD_SWITCH_GEM + 4,
 	HD_DUKE_DARK = HD_SWITCH_FLAT + 4,
+	HD_X360 = HD_DUKE_DARK + 4,
+	HD_X360_START = HD_X360 + 4,
+	HD_X360_BACK,
+	HD_SLIM_WHITE,
+	HD_SLIM_BLACK,
+	HD_SLIM_START,
+	HD_SLIM_BACK,
 #ifdef HALO_HD_BUTTONS
-	NUMBER_OF_ICONS = HD_DUKE_DARK + 4,
+	NUMBER_OF_ICONS = HD_SLIM_BACK + 1,
 #else
 	NUMBER_OF_ICONS = SNAPCHIPPER_ICONS,
 #endif
@@ -345,6 +354,10 @@ enum
 	BUTTON_STYLE_XBOX,
 	BUTTON_STYLE_PLAYSTATION,
 	BUTTON_STYLE_SWITCH,
+	/* (chester's: the Xbox 360 controller's, and the Xbox Slim's, the
+	original Xbox's Controller S, with the 360's face buttons) */
+	BUTTON_STYLE_XBOX_360,
+	BUTTON_STYLE_XBOX_SLIM,
 };
 
 /* input.button_look's choices: DKrumpp's gems, his flat buttons, or the
@@ -365,7 +378,8 @@ static void button_settings(int *style, int *flat)
 
 	if (read_at != config_changes())
 	{
-		static const char *const names[] = { "auto", "duke", "xbox", "playstation", "switch" };
+		static const char *const names[] = { "auto", "duke", "xbox", "playstation", "switch", "xbox_360",
+			"xbox_slim" };
 		const char *value = config_string("input.button_style");
 		int index;
 
@@ -395,7 +409,9 @@ static int style_scheme(int style)
 	switch (style)
 	{
 	case BUTTON_STYLE_DUKE:
-	case BUTTON_STYLE_XBOX: return PROMPT_SCHEME_XBOX;
+	case BUTTON_STYLE_XBOX:
+	case BUTTON_STYLE_XBOX_360:
+	case BUTTON_STYLE_XBOX_SLIM: return PROMPT_SCHEME_XBOX;
 	case BUTTON_STYLE_PLAYSTATION: return PROMPT_SCHEME_PLAYSTATION;
 	case BUTTON_STYLE_SWITCH: return PROMPT_SCHEME_NINTENDO;
 	default: return device;
@@ -2067,6 +2083,27 @@ static int prompt_icon(int button, int style, int flat, int device)
 		if (flat == BUTTON_LOOK_DARK_GEMS && face_button(button))
 			return HD_DUKE_DARK + button;
 		return button_icon(button) >= 0 ? HD_DUKE_GEM + button_icon(button) : -1;
+	}
+	/* (chester's 360 and Slim buttons, in every look: he drew one. The
+	360's bumpers and triggers are snapchipper's LB, RB, LT and RT; the
+	Slim's white and black buttons are his, its triggers the Duke's) */
+	if (style == BUTTON_STYLE_XBOX_360 || style == BUTTON_STYLE_XBOX_SLIM)
+	{
+		int slim = style == BUTTON_STYLE_XBOX_SLIM;
+
+		if (face_button(button))
+			return HD_X360 + button;
+		if (button == UI_BUTTON_START)
+			return slim ? HD_SLIM_START : HD_X360_START;
+		if (button == UI_BUTTON_BACK)
+			return slim ? HD_SLIM_BACK : HD_X360_BACK;
+		if (slim && button == UI_BUTTON_LEFT_SHOULDER)
+			return HD_SLIM_WHITE;
+		if (slim && button == UI_BUTTON_RIGHT_SHOULDER)
+			return HD_SLIM_BLACK;
+		if (slim && (button == UI_BUTTON_LEFT_TRIGGER || button == UI_BUTTON_RIGHT_TRIGGER))
+			return HD_DUKE_GEM + button_icon(button);
+		return button_icon(button);
 	}
 	/* (a PlayStation pad's and a Switch pad's face buttons, his; their other
 	buttons stay Kenney's and the pills: he drew none) */
