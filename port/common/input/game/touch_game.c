@@ -33,12 +33,13 @@ int touch_game_cinematic_playing(void)
 	return cinematic_globals && game_in_progress() && cinematic_in_progress();
 }
 
-/* asks whether a game is up to play: a map running (the main menu's too,
-whose menus hide the controls anyway) and no movie over it; not while the
-game starts, before its first map */
+/* asks whether a game is up to play: a map running and no movie over it; not
+while the game starts, before its first map, and not on the main menu's map,
+which runs for a moment before its menus are up (the controls drew over the
+title then: seconds of them at a first start, while its shaders are made) */
 int touch_game_playing(void)
 {
-	return cinematic_globals && game_in_progress() && !bink_playback_in_progress();
+	return cinematic_globals && game_in_progress() && !main_menu_is_active() && !bink_playback_in_progress();
 }
 
 #ifdef HALO_ANDROID

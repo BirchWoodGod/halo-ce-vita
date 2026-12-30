@@ -68,6 +68,8 @@ void ragdolls_props_swing_nodes_apply(long object_index);
 /* (network_distributed.c) the host, each tick: where its props are, to
 its clients; a client: the host's word */
 void ragdolls_props_network_host_tick(void);
+/* (h3_objphys.c) a Halo 3 level's crates in the same message */
+void ragdolls_props_network_send_scenery(long const *object_indices, unsigned char const *at_rest, short count);
 word ragdolls_props_network_entry_size(void);
 void ragdolls_props_network_handle_states(void const *entries, short count);
 

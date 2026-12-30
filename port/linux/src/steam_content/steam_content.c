@@ -92,6 +92,13 @@ struct depot_want
 	int part_count;
 	char parts[STEAM_CONTENT_MAXIMUM_PARTS][STEAM_CONTENT_PART_SIZE];
 	char install[STEAM_CONTENT_INSTALL_SIZE];
+	/* placed (steam_content_get_depot_placed): each part's folder, "" for
+	MCC's install folder; and the files wanted of them (NULL: all) */
+	int placed;
+	char targets[STEAM_CONTENT_MAXIMUM_PARTS][STEAM_CONTENT_PATH_SIZE];
+	int (*keep)(const char *name);
+	/* steam_content_check_depot: looked at, nothing downloaded */
+	int check;
 };
 
 struct item
@@ -753,6 +760,8 @@ struct download
 	struct depot_want depot;
 	/* a depot's: each file already whole in the install folder, left there */
 	unsigned char *in_install;
+	/* a depot's check: the wanted files' bytes already in place */
+	unsigned long long check_have;
 	/* where it is put together, and where it goes once whole */
 	char folder[STEAM_CONTENT_PATH_SIZE + 64];
 	char final_folder[STEAM_CONTENT_PATH_SIZE + 64];
@@ -892,16 +901,31 @@ static int file_path(const struct download *download, const struct sc_file *file
 	return !is_link(path);
 }
 
-/* a depot's file's path in the install folder, checked as file_path's is */
+static int part_of(const char *name, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count);
+
+/* a depot's file's path in the install folder (placed: its part's target,
+the part's path left off), checked as file_path's is */
 static int install_path(const struct download *download, const struct sc_file *file, char *path, size_t size)
 {
+	const char *base = download->final_folder, *rest = file->name;
 	size_t at;
 
-	if (!sc_name_safe(file->name) || snprintf(path, size, "%s/%s", download->final_folder, file->name) >= (int)size)
+	if (download->depot.placed)
+	{
+		int part = part_of(file->name, download->depot.parts, download->depot.part_count);
+
+		if (part < 0)
+			return 0;
+		base = download->depot.targets[part];
+		rest = file->name + strlen(download->depot.parts[part]);
+		if (!rest[0])
+			return 0;
+	}
+	if (!sc_name_safe(file->name) || snprintf(path, size, "%s/%s", base, rest) >= (int)size)
 		return 0;
-	if (is_link(download->final_folder))
+	if (is_link(base))
 		return 0;
-	for (at = strlen(download->final_folder) + 1; path[at]; at++)
+	for (at = strlen(base) + 1; path[at]; at++)
 	{
 		if (path[at] == '/')
 		{
@@ -941,6 +965,59 @@ static int name_in_parts(const char *name, const char (*parts)[STEAM_CONTENT_PAR
 			return 1;
 	}
 	return 0;
+}
+
+/* which of parts a manifest's file is under (any case), the part itself
+not counted: its index, else -1 */
+static int part_of(const char *name, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count)
+{
+	int part;
+
+	for (part = 0; part < part_count; part++)
+	{
+		size_t length = strlen(parts[part]), index;
+
+		for (index = 0; index < length && name[index]; index++)
+		{
+			char a = name[index], b = parts[part][index];
+
+			if (a >= 'A' && a <= 'Z')
+				a = (char)(a + 32);
+			if (b >= 'A' && b <= 'Z')
+				b = (char)(b + 32);
+			if (a != b)
+				break;
+		}
+		if (index == length && name[index])
+			return part;
+	}
+	return -1;
+}
+
+/* a depot's manifest cut to what its download wants: the files under its
+parts, and of those (placed) only the ones its keep takes, a folder
+outside the parts never kept */
+static void manifest_keep_wanted(struct sc_manifest *manifest, const struct depot_want *want)
+{
+	int index, kept = 0;
+
+	sc_manifest_keep(manifest, want->parts, want->part_count);
+	if (!want->placed)
+		return;
+	manifest->total = 0;
+	for (index = 0; index < manifest->file_count; index++)
+	{
+		const struct sc_file *file = &manifest->files[index];
+
+		if (part_of(file->name, want->parts, want->part_count) < 0)
+			continue;
+		if (!(file->flags & SC_FILE_DIRECTORY) && want->keep && !want->keep(file->name))
+			continue;
+		manifest->files[kept++] = *file;
+		if (!(file->flags & SC_FILE_DIRECTORY))
+			manifest->total += file->size;
+	}
+	manifest->file_count = kept;
 }
 
 void sc_manifest_keep(struct sc_manifest *manifest, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count)
@@ -1682,7 +1759,31 @@ static int download_item(struct download *download, const char *library, char *w
 	}
 	/* (a title's depot: only the files it needs) */
 	if (download->depot.depot)
-		sc_manifest_keep(&download->manifest, download->depot.parts, download->depot.part_count);
+		manifest_keep_wanted(&download->manifest, &download->depot);
+	/* (a check: what is wanted, and how much of it is in place at its size; nothing fetched) */
+	if (download->depot.check)
+	{
+		char installed[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64];
+		struct stat information;
+		int index;
+
+		if (!download_folders(download, library))
+			return STEAM_CONTENT_FAILED;
+		for (index = 0; index < download->manifest.file_count; index++)
+		{
+			const struct sc_file *file = &download->manifest.files[index];
+
+			if (!(file->flags & SC_FILE_DIRECTORY) && install_path(download, file, installed, sizeof(installed)) &&
+				stat(installed, &information) == 0 && (unsigned long long)information.st_size == file->size)
+			{
+				download->check_have += file->size;
+			}
+		}
+		sc_log("Steam: depot %u: %d files wanted, %llu MB, %llu MB of it here", download->depot.depot,
+			download->manifest.file_count, (unsigned long long)(download->manifest.total >> 20),
+			download->check_have >> 20);
+		return STEAM_CONTENT_OK;
+	}
 	return download_content(download, why, why_size);
 }
 
@@ -1783,7 +1884,7 @@ static int download_content(struct download *download, char *why, size_t why_siz
 			needed += had < file->size ? file->size - had : 0;
 		}
 		room = disk_free(download->folder);
-		if (room && room < needed + (64ull << 20))
+		if (room && room < needed + (sc_host.keep_free ? sc_host.keep_free : 64ull << 20))
 		{
 			snprintf(why, why_size, "%llu MB is needed and the disk has %llu MB free", needed >> 20, room >> 20);
 			return STEAM_CONTENT_DISK_FULL;
@@ -2091,6 +2192,9 @@ static void *worker_thread(void *context)
 				item->progress.error = result;
 				if (download && result == STEAM_CONTENT_OK)
 					item->progress.done = item->progress.total = download->manifest.total;
+				/* (a check: what is already in place) */
+				if (download && result == STEAM_CONTENT_OK && depot.check)
+					item->progress.done = download->check_have;
 			}
 			if (result == STEAM_CONTENT_SIGN_IN)
 				client.linked = 0;
@@ -2124,6 +2228,20 @@ int sc_fetch_depot(unsigned depot, const char *const *parts, int part_count, con
 	if (!depot_want_make(&want, depot, parts, part_count, install))
 		return STEAM_CONTENT_FAILED;
 	sc_manifest_keep(manifest, want.parts, want.part_count);
+	return fetch(STEAM_CONTENT_DEPOT_ID(depot), &want, library, key, hosts, host_count, tls, manifest, why, why_size);
+}
+
+static int depot_place_make(struct depot_want *want, unsigned depot, const struct steam_content_place *place);
+
+int sc_fetch_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library,
+	const unsigned char key[32], const char *const *hosts, int host_count, int tls, struct sc_manifest *manifest,
+	char *why, size_t why_size)
+{
+	struct depot_want want;
+
+	if (!depot_place_make(&want, depot, place))
+		return STEAM_CONTENT_FAILED;
+	manifest_keep_wanted(manifest, &want);
 	return fetch(STEAM_CONTENT_DEPOT_ID(depot), &want, library, key, hosts, host_count, tls, manifest, why, why_size);
 }
 
@@ -2389,6 +2507,54 @@ int steam_content_get_depot(unsigned depot, const char *const *parts, int part_c
 	if (!depot_want_make(&want, depot, parts, part_count, install))
 		return 0;
 	return get(STEAM_CONTENT_DEPOT_ID(depot), library, &want);
+}
+
+/* a placed depot's wish: 0 when a part or target is bad (a target is a
+whole path, with no ".." and no link checked here: install_path checks) */
+static int depot_place_make(struct depot_want *want, unsigned depot, const struct steam_content_place *place)
+{
+	int index;
+
+	if (!place || !place->parts || !place->targets || place->count <= 0 ||
+		!depot_want_make(want, depot, place->parts, place->count, "placed"))
+	{
+		return 0;
+	}
+	for (index = 0; index < place->count; index++)
+	{
+		const char *target = place->targets[index];
+		size_t length = strlen(want->parts[index]);
+
+		if (!length || want->parts[index][length - 1] != '/' || !target || target[0] != '/' ||
+			strlen(target) >= sizeof(want->targets[0]) || strstr(target, "/../") ||
+			(strlen(target) >= 3 && !strcmp(target + strlen(target) - 3, "/..")))
+		{
+			return 0;
+		}
+		snprintf(want->targets[index], sizeof(want->targets[0]), "%s", target);
+	}
+	want->placed = 1;
+	want->keep = place->keep;
+	return 1;
+}
+
+int steam_content_get_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library)
+{
+	struct depot_want want;
+
+	if (!depot_place_make(&want, depot, place))
+		return 0;
+	return get(STEAM_CONTENT_DEPOT_ID(depot), library, &want);
+}
+
+int steam_content_check_depot(unsigned depot, const struct steam_content_place *place, const char *library)
+{
+	struct depot_want want;
+
+	if (!depot_place_make(&want, depot, place))
+		return 0;
+	want.check = 1;
+	return get(STEAM_CONTENT_CHECK_ID(depot), library, &want);
 }
 
 int steam_content_logon_rest(void)
