@@ -40,6 +40,7 @@ typedef unsigned char boolean;
 STUB_LEVELS = r"""
 struct h2_level_build_result { char why[160]; };
 #define H2_LEVEL_NO_TEXTURES "no textures"
+#define H2_MAPS_FOLDER "d:\\maps_halo2\\"
 boolean h2_level_direct_enabled(void);
 boolean h2_level_direct_prepare(char const *, char const *, char *, long, char *, long);
 boolean h2_level_cache_path(char const *, char const *, char *, long, struct h2_level_build_result *);
@@ -67,21 +68,28 @@ boolean h3_level_direct_prepare(char const *a, char const *b, char *c, long d, c
 int main(int count, char **paths)
 {
 	int index;
-	for (index = 1; index < count; index++)
+	/* ("-t" first: each file's scenario type alone) */
+	int types = count > 1 && !strcmp(paths[1], "-t");
+	for (index = 1 + types; index < count; index++)
 	{
 		struct map_loader_entry entry;
 		struct map_loader const *loader = map_loader_for_file(paths[index], &entry);
-		printf("%d %s|%s|%s\n", map_format_of_file(paths[index]), loader ? loader->label : "-",
-			loader ? entry.name : "", loader ? entry.scenario : "");
+		if (types)
+			printf("%d\n", loader ? entry.scenario_type : -100);
+		else
+			printf("%d %s|%s|%s\n", map_format_of_file(paths[index]), loader ? loader->label : "-",
+				loader ? entry.name : "", loader ? entry.scenario : "");
 	}
 	return 0;
 }
 """
 
 
-def header_x360(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian", size=0x3000, foot=True):
+def header_x360(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian", size=0x3000, foot=True, kind=1):
     data = bytearray(size)
     data[0:8] = b"head" + struct.pack(">I", 11)
+    if size >= 0x13E:
+        data[0x13C:0x13E] = struct.pack(">h", kind)
     data[0x18C:0x18C + len(name)] = name
     data[0x1B0:0x1B0 + len(scenario)] = scenario
     if foot and size >= 0x3000:
@@ -89,9 +97,10 @@ def header_x360(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian",
     return bytes(data)
 
 
-def header_mcc3(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian"):
+def header_mcc3(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian", kind=1):
     data = bytearray(0x4000)
     data[0:8] = b"daeh" + struct.pack("<I", 13)
+    data[0x18:0x1A] = struct.pack("<h", kind)
     data[0xC0:0xC0 + len(name)] = name
     data[0xE0:0xE0 + len(scenario)] = scenario
     data[0x3FFC:0x4000] = b"toof"
@@ -142,6 +151,7 @@ def program(tmp_path_factory):
     work.mkdir()
     shutil.copy(HALO2 / "map_loaders.c", work / "map_loaders.c")
     shutil.copy(HALO2 / "map_loaders.h", work / "map_loaders.h")
+    shutil.copy(HALO2 / "h2_map_storage.h", work / "h2_map_storage.h")
     shutil.copy(GAME / "content_map_header.h", top / "content_map_header.h")
     shutil.copy(GAME / "content_bytes.h", top / "content_bytes.h")
     (work / "cseries.h").write_text(STUB_CSERIES)
@@ -245,6 +255,44 @@ def test_other_mcc_games_and_compressed_maps_are_no_format(program, tmp_path):
                      short3=header_mcc3()[:0x3000])
     for name in ("other", "compressed", "short3"):
         assert result[name] == "0 -||", (name, result[name])
+
+
+def types_of(program, tmp_path, **files):
+    paths = []
+    for name, data in files.items():
+        path = tmp_path / f"{name}.map"
+        path.write_bytes(data)
+        paths.append(str(path))
+    lines = subprocess.run([str(program), "-t", *paths], capture_output=True, text=True, check=True).stdout.splitlines()
+    return {name: int(line) for name, line in zip(files, lines)}
+
+
+def test_halo_3s_scenario_type_from_the_header(program, tmp_path):
+    """Halo 3's multiplayer test is the scenario's own type (the header's
+    copy: MCC's at 0x18, the 360's at 0x13C, big-endian), not its path: an
+    Editing Kit map's scenario may be under neither levels\\multi nor
+    levels\\dlc. The others' headers hold none (-1)"""
+    result = types_of(program, tmp_path,
+                      mcc_multi=header_mcc3(),
+                      mcc_mod=header_mcc3(b"koi", b"levels\\mod_levels\\koi\\koi"),
+                      mcc_solo=header_mcc3(b"010_jungle", b"levels\\solo\\010_jungle\\010_jungle", kind=0),
+                      mcc_shared=header_mcc3(b"shared", b"maps\\shared.map", kind=3),
+                      x360_multi=header_x360(),
+                      x360_menu=header_x360(b"mainmenu", b"levels\\ui\\mainmenu\\mainmenu", kind=2),
+                      x360_solo=header_x360(b"010_jungle", b"levels\\solo\\010_jungle\\010_jungle", kind=0),
+                      halo2=header_mcc2(), halo1=header_halo1())
+    assert result == {"mcc_multi": 1, "mcc_mod": 1, "mcc_solo": 0, "mcc_shared": 3,
+                      "x360_multi": 1, "x360_menu": 2, "x360_solo": 0, "halo2": -1, "halo1": -1}
+
+
+def test_the_multiplayer_test_reads_the_type():
+    """halo2_mode.c's Halo 3 multiplayer test: the scenario's type, not a
+    path under levels\\multi or levels\\dlc"""
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text()
+    start = mode.index("static boolean halo2_mode_title_files_multiplayer_map(")
+    body = mode[start:mode.index("\n}\n", start)]
+    assert "entry.scenario_type == _map_loader_scenario_multiplayer" in body
+    assert '"\\\\dlc\\\\"' not in body
 
 
 def kinds_of(kinds, tmp_path, **files):

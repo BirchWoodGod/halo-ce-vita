@@ -155,9 +155,12 @@ the object part (0x17C bytes) is Halo's, the biped and vehicle parts after
 the unit part are Halo's, and the unit part has fields of Stubbs's own
 among Halo's. Each is rewritten in place, in Halo's layout (it is longer,
 so it fits): Halo's fields copied from where Stubbs has them, as far as
-they are known, the rest zero. Not known yet, and left empty: the unit's
-powered seats, initial weapons and seats (Stubbs's blocks after the
-grenades do not match Halo's; the seats are: stubbs_unit_seats_convert) */
+they are known, the rest zero. Stubbs's blocks after the grenades are not
+where Halo has them: his powered seats and initial weapons are at 0x3C0
+and 0x3CC (Halo's 0x2CC and 0x2D8), in Halo's elements (the retail game's
+unit_update reads the powered seats there, 0x44 bytes each, and its unit
+placement the weapons, 0x24 bytes each, the tag reference first), and his
+seats are stubbs_unit_seats_convert's */
 
 enum
 {
@@ -191,7 +194,15 @@ static struct
 	{ 0x2A8, 0x30C, 0x18 },
 	/* grenade velocity, type and count */
 	{ 0x2C0, 0x324, 0x08 },
+	/* the powered seats and initial weapons blocks: without the powered
+	seats a vehicle's driver seat had no power, and a vehicle's force
+	(the scout's, scaled by it) was none: a30's sod-o-mobile did not move */
+	{ 0x2CC, 0x3C0, 0x18 },
 };
+
+typedef char stubbs_unit_powered_seats_offset_assert[
+	offsetof(struct unit_definition, unit.powered_seats) == 0x2CC &&
+	offsetof(struct unit_definition, unit.initial_weapons) == 0x2D8 ? 1 : -1];
 
 /* an actor variant: Stubbs's is 0x4C bytes longer than Halo's. Up to its
 major upgrade it is Halo's; then it has 0x64 bytes of its own (two more
@@ -363,6 +374,41 @@ static void stubbs_unit_seats_convert(unsigned char *definition, unsigned char c
 	memcpy(definition + HALO_UNIT_SEATS_BLOCK_OFFSET, stubbs + STUBBS_UNIT_SEATS_BLOCK_OFFSET, 12);
 	stubbs_mode_log("unit seats: %lu kept (%s%s)", count, (char const *)seats + 4,
 		count > 1 ? ", ..." : "");
+}
+
+/* a vehicle's type: Stubbs has nine, Halo seven (tank, jeep, boat, plane,
+scout, fighter, turret). The retail game's vehicle_update runs its type 8
+(a30's sod-o-mobile, b10's and b30's) on the scout's physics, the same
+case as its type 4, and its vehicle_find_pathfinding_surface_index puts
+both on the ground alike. Its type 7 runs the turret's physics after a
+push of its own (not done here). Halo's tag check made each a tank, on
+the tank's physics. Each is given the Halo type the retail game runs it
+as */
+enum
+{
+	HALO_VEHICLE_TYPE_OFFSET = 0x2F4,
+	HALO_VEHICLE_TYPE_ALIEN_SCOUT = 4,
+	HALO_VEHICLE_TYPE_TURRET = 6,
+	STUBBS_VEHICLE_TYPE_PUSHED_TURRET = 7,
+	STUBBS_VEHICLE_TYPE_SCOUT = 8,
+};
+typedef char stubbs_vehicle_type_offset_assert[
+	HALO_VEHICLE_TYPE_OFFSET == HALO_UNIT_SIZE + 4 ? 1 : -1];
+
+static void stubbs_vehicle_type_convert(unsigned char *definition)
+{
+	short type;
+
+	memcpy(&type, definition + HALO_VEHICLE_TYPE_OFFSET, 2);
+	if (type == STUBBS_VEHICLE_TYPE_SCOUT)
+		type = HALO_VEHICLE_TYPE_ALIEN_SCOUT;
+	else if (type == STUBBS_VEHICLE_TYPE_PUSHED_TURRET)
+		type = HALO_VEHICLE_TYPE_TURRET;
+	else
+		return;
+	stubbs_mode_log("a vehicle of Stubbs's type %d runs as Halo's type %d", type == HALO_VEHICLE_TYPE_ALIEN_SCOUT ?
+		STUBBS_VEHICLE_TYPE_SCOUT : STUBBS_VEHICLE_TYPE_PUSHED_TURRET, type);
+	memcpy(definition + HALO_VEHICLE_TYPE_OFFSET, &type, 2);
 }
 
 static void stubbs_unit_convert(unsigned char *definition, unsigned long halo_part_size)
@@ -1420,6 +1466,8 @@ void stubbs_mode_convert_tags(
 		stubbs_possession_note_unit_definition(instance, definition, base, tag_data_size);
 		stubbs_player_note_unit_definition(instance, definition, base, tag_data_size);
 		stubbs_unit_convert(definition, halo_part);
+		if (kind == 1)
+			stubbs_vehicle_type_convert(definition);
 		converted[kind]++;
 	}
 	stubbs_mode_log("%ld bipeds and %ld vehicles rewritten in Halo's unit layout", converted[0], converted[1]);
