@@ -1289,6 +1289,21 @@ static const struct config_setting config_settings[] =
 		"sleeps a millisecond at a time and spins the end, as other builds do.\n"
 		"Changes at once." },
 #endif
+#ifdef HALO_ANDROID
+	/* (the app's, for phones and handhelds: port/android/native64/
+	android64_handheld.c, its HANDHELD page) */
+	{ "tuning.heat_resolution", _config_boolean, "true", "HALO_HEAT_RESOLUTION", _environment_value, _platform_android,
+		"When Android says the device is about to slow itself down from heat,\n"
+		"draw one step fewer lines (display.resolution_limit: 1080 to 900, 900\n"
+		"to 720, 720 to 480, never under 480), and go back up once it has\n"
+		"cooled for a minute. For this session only: the setting is never\n"
+		"changed. Nothing happens at 480. Changes at once." },
+	{ "tuning.sustained_performance", _config_boolean, "false", "HALO_SUSTAINED_PERFORMANCE", _environment_value,
+		_platform_android,
+		"Ask Android for the speed the device can keep up for a long time,\n"
+		"where it offers that: steadier frames in a long game, but a lower top\n"
+		"speed. Changes at once." },
+#endif
 	/* (the drawing's knobs: render.c's render_tuning, which holds them in
 	network games) */
 	{ "tuning.particle_thinning", _config_integer, "1", "HALO_PARTICLE_THINNING", _environment_value,
