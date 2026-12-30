@@ -78,13 +78,16 @@ def test_the_ai_hint_is_in_bits_older_builds_ignore():
     sent = function(distributed, "distributed_state_from_player")
     death = sent[sent.index("if (unit_index == NONE && player_index < MAXIMUM_TRACKED_PLAYERS"):]
     assert "_distributed_unit_killed_by_biped_bit, death->killed_by_biped" in death
-    # (the killing blow's flags: 3, after the telefrag's; static state is 7)
+    # (the killing blow's flags: 3, after the telefrag's, then the boost's push at 4; static state is 7)
     damage = read("port/linux/game/network_damage.c")
     flags = damage[damage.index("_damage_event_friendly_fire_bit = 0,"):]
     flags = flags[:flags.index("};")]
     names = re.findall(r"(_damage_event_\w+_bit)", flags)
     assert names == ["_damage_event_friendly_fire_bit", "_damage_event_killed_by_vehicle_bit",
-                     "_damage_event_telefragged_bit", "_damage_event_killed_by_biped_bit"]
+                     "_damage_event_telefragged_bit", "_damage_event_killed_by_biped_bit",
+                     "_damage_event_vehicle_push_bit"]
+    # (bit 4, the Spectre boost's push on an aftermath, stays OpenCE's own)
+    assert "_damage_event_vehicle_push_bit = 4," in flags
     # (the network format record: the bit recorded, the version unchanged)
     record = read("port/linux/network_format.txt")
     assert "enum _distributed_unit_killed_by_biped_bit 4" in record
