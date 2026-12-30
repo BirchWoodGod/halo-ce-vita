@@ -2575,6 +2575,7 @@ static const struct
 	{ "network.ce_servers", "not finished: the console's ce_connect" },
 	{ "network.opensauce_coop", "not finished" },
 	{ "network.game_files_test", "for testing" },
+	{ "films.record", "not finished: films play back in a later step" },
 	/* (a dedicated server's Delta Stats) */
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
