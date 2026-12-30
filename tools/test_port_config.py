@@ -310,6 +310,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
+	shutil.copy(ROOT / "port/linux/src/steam_deck_model.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
@@ -3007,6 +3008,55 @@ def test_steamdeck_rows(program, directory, kind):
 	check("\nmax_fps = 40" in case.text() and "\nmenu_fps = 0" in case.text(), f"steamdeck/picks: {output}")
 
 
+def test_steamdeck_lcd_rows(program, directory, kind):
+	"""The LCD Deck (board "Jupiter", HALO_STEAM_DECK_BOARD) is 60 Hz and
+	SDR: FRAME RATE has no 90 there and HDR no HDR DISPLAY, and a file's 90
+	and HDR DISPLAY (an OLED Deck's) run as 60 and TONE MAPPED, quietly and
+	for the run alone: config.toml keeps them. The OLED Deck ("Galileo") and
+	a machine that isn't a Deck keep every choice and the file's values."""
+	def lists(case, board):
+		_, output = case.run("rows", "valuelists", environment_extra={"HALO_STEAM_DECK_BOARD": board})
+		return dict(re.findall(r"^(display\.max_fps|display\.hdr)\.rowvalues=(.*)$", output, re.M))
+
+	def shown(case, board):
+		extra = {"HALO_STEAM_DECK_BOARD": board}
+		values, _ = case.run("get", "display.max_fps", "display.hdr", "display.hdr_output", environment_extra=extra)
+		_, output = case.run("rows", "value", "display.max_fps", "display.hdr", environment_extra=extra)
+		return values, row_values(output)
+
+	every_rate, every_hdr = "30|40|45|60|90|0", "off|tone_mapped|hdr_display"
+	case = Case(program, directory / "steamdeck_lcd_fresh")
+	fresh_file(case, "desktop")
+	for board, rates, hdr in (("Jupiter", "30|40|45|60|0", "off|tone_mapped"), ("Galileo", every_rate, every_hdr),
+			("", every_rate, every_hdr)):
+		label = f"steamdeck/{board or 'no deck'}"
+		check(lists(case, board) == {"display.max_fps": rates, "display.hdr": hdr},
+			f"{label}: {lists(case, board)}")
+		_, rows = shown(case, board)
+		count = rates.count("|") + 1
+		check(rows["display.max_fps"] == ("DISPLAY", count - 1, count - 1, count), f"{label}/fresh: {rows}")
+	# (an OLED Deck's file)
+	case = Case(program, directory / "steamdeck_lcd_oled_file")
+	fresh_file(case, "desktop")
+	case.path.write_text(with_lines(case.text(),
+		{"display.max_fps": "90", "display.hdr": "true", "display.hdr_output": "true"}))
+	before = case.text()
+	values, rows = shown(case, "Jupiter")
+	check((values["display.max_fps"], values["display.hdr_output"]) == ("60", "false"), f"steamdeck/lcd file: {values}")
+	check(rows["display.max_fps"][:2] == ("60", 3) and rows["display.hdr"][:2] == ("TONE MAPPED", 1),
+		f"steamdeck/lcd file rows: {rows}")
+	check(case.text() == before, "steamdeck/lcd file: config.toml written")
+	for board in ("Galileo", ""):
+		values, rows = shown(case, board)
+		check((values["display.max_fps"], values["display.hdr_output"]) == ("90", "true"),
+			f"steamdeck/{board or 'no deck'} file: {values}")
+		check(rows["display.max_fps"][:2] == ("90 (OLED)", 4) and rows["display.hdr"][:2] == ("HDR DISPLAY", 2),
+			f"steamdeck/{board or 'no deck'} file rows: {rows}")
+	# (a pick on the LCD Deck is written as on any other)
+	_, output = case.run("rows", "choose", "display.max_fps", "1", environment_extra={"HALO_STEAM_DECK_BOARD": "Jupiter"})
+	check(re.search(r"^max_fps = 40$", case.text(), re.M), f"steamdeck/lcd pick: {output}")
+
+
 def test_rows_frame_rate(program, directory, kind):
 	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
 	an older file's display.interpolation off while display.max_fps isn't
@@ -4130,11 +4180,11 @@ def main():
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
 				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
-				test_steamdeck_rows):
+				test_steamdeck_rows, test_steamdeck_lcd_rows):
 				# (the Steam Deck build: a desktop build's rows, but its own
 				# frame rates, which port_settings.py's lists don't have)
 				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
-						kind != "steamdeck" and test is test_steamdeck_rows):
+						kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)):
 					continue
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)

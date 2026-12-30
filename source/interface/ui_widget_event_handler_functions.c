@@ -949,7 +949,7 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: opensauce_maps_cooperative_level */
 #ifdef HALO_GAME_BROWSER
 #include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */
@@ -1446,6 +1446,63 @@ static struct widget_instance *advanced_controller_option_spinner(
 	while (option_spinner && option_spinner->type != 2)
 		option_spinner = option_spinner->next;
 	return option_spinner;
+}
+
+/* port: Stubbs the Zombie's advanced controller settings. Its list has
+three rows, in its own order: look sensitivity, controller vibration,
+auto-center (its invert is with the thumbsticks in CONTROLLER SETUP, and it
+has no flight stick row). Read as Halo's five, by their places, the
+sensitivity row showed and set invert, the vibration row the sensitivity
+(a sensitivity past 2 has no option there: "<missing string>") and the
+auto-center row the vibration. In Stubbs mode the three rows are read as
+what they are. TRUE once done (Stubbs mode); FALSE for Halo's list. */
+static boolean stubbs_advanced_controller_settings(
+	struct widget_instance *widget,
+	struct player_profile *profile,
+	boolean change)
+{
+	struct widget_instance *list_item;
+	struct widget_instance *option_spinner;
+
+	if (!stubbs_mode_active())
+		return FALSE;
+	/* look sensitivity: 1 to 10 */
+	list_item = widget->child;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+	{
+		long selected_index = option_spinner->parameters.list.selected_index;
+
+		if (selected_index >= 0 && selected_index <= 9)
+			profile->controller_settings.look_sensitivity = (byte)(selected_index + 1);
+	}
+	else
+	{
+		option_spinner->parameters.list.selected_index =
+			profile->controller_settings.look_sensitivity > 0 && profile->controller_settings.look_sensitivity <= 10 ?
+			profile->controller_settings.look_sensitivity - 1 : 0;
+	}
+	/* controller vibration: YES, NO */
+	list_item = list_item->next;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+		profile->controller_settings.vibration_disabled = option_spinner->parameters.list.selected_index == 1;
+	else
+		option_spinner->parameters.list.selected_index = profile->controller_settings.vibration_disabled ? 1 : 0;
+	/* auto-center: YES, NO */
+	list_item = list_item->next;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+		profile->controller_settings.autocenter = option_spinner->parameters.list.selected_index == 0;
+	else
+		option_spinner->parameters.list.selected_index = profile->controller_settings.autocenter ? 0 : 1;
+	return TRUE;
 }
 
 static boolean player_profile_change_advanced_controller_settings(
@@ -4936,6 +4993,8 @@ static boolean player_profile_change_advanced_controller_settings(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3984, widget->type == 3, "expected column list for advanced controller settings widget");
 	if (profile)
 	{
+		if (stubbs_advanced_controller_settings(widget, profile, TRUE)) /* port */
+			return TRUE;
 		list_item = widget->child;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3992, list_item, "expected 'invert joystick' list item");
 		option_spinner = advanced_controller_option_spinner(list_item);
@@ -5437,6 +5496,8 @@ static boolean player_profile_initialize_advanced_controller_settings(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3844, widget->type == 3, "expected column list for advanced controller settings widget");
 	if (profile)
 	{
+		if (stubbs_advanced_controller_settings(widget, profile, FALSE)) /* port */
+			return TRUE;
 		list_item = widget->child;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3852, list_item, "expected 'invert joystick' list item");
 		option_spinner = advanced_controller_option_spinner(list_item);

@@ -58,7 +58,9 @@ struct h3_net_listed
 {
 	char leader[H3_NET_NAME];    /* the host's game name - its party leader */
 	char map[48];
-	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb) */
+	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb; 0 co-op) */
+	boolean coop;                /* a co-op game of a campaign level (its lobby: CAMPAIGN's, h3_coop.c): no game engine,
+	                                its map a levels\solo\ one */
 	short players, maximum;
 	boolean open, playing, compatible;
 	/* (the game itself: its host's session key id and address, as advertised - two hosts may have one name) */
@@ -129,6 +131,9 @@ short h3_net_mode(void);
 /* a lobby hosted (LOCAL: split screen; SYSTEM LINK: the LAN's; H3_NET_LISTED: the internet's, announced on the game
 list) with the game chosen; FALSE if no server could be made */
 boolean h3_net_host(short mode, struct h3_net_game const *game);
+/* whether this machine has a network the LAN can reach it on: FALSE with no address but loopback (Wi-Fi off, a network
+namespace of its own), where a System Link lobby's own client finds the network down and the lobby ends at once */
+boolean h3_net_network_available(void);
 /* whether the lobby hosted is one for the game list, and how its listing stands, a line for the lobby ("" when it is
 not one): listed, or why not */
 boolean h3_net_hosting_listed(void);
@@ -152,6 +157,11 @@ boolean h3_net_join_invite(char const *invite, int open);
 boolean h3_net_outside_join_take(void);
 /* the lobby's players (at most `maximum`), their count */
 long h3_net_players(struct h3_net_player *players, long maximum);
+/* the most players a lobby's header says it takes ("1 Player (16 max)"): co-op's 4 (H3_COOP_MAXIMUM_PLAYERS), else the
+lobby's network game's own most - its game type's, as its host made it -, never more than H3_NET_LOBBY_MOST; with no
+network game, H3_NET_LOBBY_MOST */
+#define H3_NET_LOBBY_MOST 16
+short h3_net_lobby_most(boolean coop);
 /* LB / RB: this machine's player on the other team */
 boolean h3_net_change_team(void);
 /* whether this machine leads the lobby (hosts it), whether the joined game's start is counting down (seconds, NONE) */

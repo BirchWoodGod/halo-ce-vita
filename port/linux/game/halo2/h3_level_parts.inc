@@ -131,6 +131,10 @@ void h3_level_structure_bsp_entered(short index)
 	struct h3_part *p;
 	long bsp, k;
 
+	/* (the objects of a part not put in are not made: a network joiner that lost its host went to the main
+	menu's map with the level's part still marked to be made, and made it into that map - "i don't think ... is a
+	tag index") */
+	parts.objects_pending = FALSE;
 	if (!parts.on || !h3_level_direct_loaded() || index < 0 || index >= parts.bsp_count)
 		return;
 	bsp = parts.bsp_of_ce[index];
@@ -227,6 +231,7 @@ void h3_level_structure_bsp_entered(short index)
 
 		halo_map_generation++;
 	}
+	parts.put_ins++;
 	platform_log("h3 parts: structure BSP %ld put in: %ld tags, %ld placements", bsp, p->tag_count, p->placed.count);
 	if (getenv("HALO_H3_PARTS_DEBUG"))
 	{
@@ -459,14 +464,52 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 	pthread_mutex_lock(&direct.lock);
 	pthread_mutex_lock(&native_workers.lock);
 	base = native.count;
+	p->publish_later = FALSE;
 	/* (the records' room is kept at the level's make: the workers read them
-	without a lock, the array never moves - parts_records_reserve) */
-	if (native.count + p->record_count > native.capacity)
+	without a lock, the array never moves - parts_records_reserve. Past it,
+	the room of a part let go: the records of every part made in play were
+	added after the last, and a mission whose parts were made again and again -
+	Crow's Nest with MCC files after some 40 makes - had none left: the part
+	failed and the level was made again at every BSP the player entered) */
+	if (p->record_count && native.count + p->record_count > native.capacity)
 	{
-		pthread_mutex_unlock(&native_workers.lock);
-		pthread_mutex_unlock(&direct.lock);
-		snprintf(p->why, sizeof(p->why), "no room for its %ld native bitmaps' records", p->record_count);
-		return FALSE;
+		long k;
+
+		for (k = 0; k < parts.record_span_count && parts.record_spans[k].count < p->record_count; k++)
+			;
+		if (k == parts.record_span_count)
+		{
+			pthread_mutex_unlock(&native_workers.lock);
+			pthread_mutex_unlock(&direct.lock);
+			snprintf(p->why, sizeof(p->why), "no room for its %ld native bitmaps' records", p->record_count);
+			return FALSE;
+		}
+		/* (only while no read of a record is queued or running: one begun for the part let go would keep its
+		bytes under the index now another's) */
+		if (native_workers.head || native_workers.running)
+		{
+			pthread_mutex_unlock(&native_workers.lock);
+			pthread_mutex_unlock(&direct.lock);
+			p->publish_later = TRUE;
+			return FALSE;
+		}
+		base = parts.record_spans[k].base;
+		parts.record_spans[k].base += p->record_count;
+		parts.record_spans[k].count -= p->record_count;
+		if (!parts.record_spans[k].count)
+			parts.record_spans[k] = parts.record_spans[--parts.record_span_count];
+		for (i = base; i < base + p->record_count; i++)
+		{
+			if (!native_kept_has(i))
+				continue;
+			free(native_kept.entries[i].bytes);
+			native_kept.bytes -= native_kept.entries[i].size;
+			native_kept.entries[i].bytes = NULL;
+			native_kept.entries[i].size = 0;
+			native_kept.kept_count--;
+		}
+		platform_log("h3 parts: structure BSP %ld's %ld native bitmaps' records put in a let-go part's room (from %ld)", p->bsp,
+			p->record_count, base);
 	}
 	if (direct.range_count + p->range_count > direct.range_capacity)
 	{
@@ -484,8 +527,11 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 		direct.range_capacity = capacity;
 	}
 	if (p->record_count)
-		memcpy(native.records + native.count, p->records, (size_t)p->record_count * sizeof(*p->records));
-	native.count += p->record_count;
+		memcpy(native.records + base, p->records, (size_t)p->record_count * sizeof(*p->records));
+	if (base == native.count)
+		native.count += p->record_count;
+	p->record_base = base;
+	p->record_span = p->record_count;
 	for (i = 0; i < p->range_count; i++)
 	{
 		struct direct_range r = p->ranges[i];
@@ -515,7 +561,7 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 	write32(tags + parts.bsps + 32 * ce + 8, parts.image_link);
 	p->state = PART_READY;
 	platform_log("h3 parts: structure BSP %ld published: %ld tags, %lu KB image, %ld native bitmaps; made in %.0f ms on the worker",
-		p->bsp, p->tag_count, p->size / 1024, base == native.count ? 0L : native.count - base, p->made_us / 1e3);
+		p->bsp, p->tag_count, p->size / 1024, p->record_span, p->made_us / 1e3);
 	{
 		char when[64];
 
@@ -656,9 +702,17 @@ int h3_level_part_request(long bsp)
 	}
 	p = &parts.part[bsp];
 	state = __atomic_load_n(&p->state, __ATOMIC_ACQUIRE);
+	/* (a part refused only because every window of the virtual file was in use is asked for again once one is free:
+	the zone set's own parts are never let go, so the refusal stood for as long as the zone set did) */
+	if (state == PART_FAILED && p->window_refused && parts.window_slots &&
+		(parts.window_used & ((1UL << parts.window_slots) - 1)) != ((1UL << parts.window_slots) - 1))
+	{
+		p->window_refused = FALSE;
+		p->state = state = PART_NONE;
+	}
 	if (state == PART_MADE)
 	{
-		if (!part_publish(p))
+		if (!part_publish(p) && !p->publish_later)
 		{
 			platform_log("h3 parts: structure BSP %ld not published: %s", bsp, p->why);
 			p->state = PART_FAILED;
@@ -679,6 +733,7 @@ int h3_level_part_request(long bsp)
 		{
 			snprintf(p->why, sizeof(p->why), "no window of the virtual file free (%ld in use)", parts.window_slots);
 			platform_log("h3 parts: structure BSP %ld asked for: %s", bsp, p->why);
+			p->window_refused = TRUE;
 			p->state = PART_FAILED;
 			return p->state;
 		}
@@ -836,6 +891,13 @@ void h3_level_parts_trim(unsigned long keep_mask)
 		/* (its window given back) */
 		if (parts.window_slots && p->window_plus1 > 0)
 			parts.window_used &= ~(1UL << (p->window_plus1 - 1));
+		/* (and its native records' room, for a later part's) */
+		if (state == PART_READY && p->record_span > 0 && parts.record_span_count < (long)NUMBEROF(parts.record_spans))
+		{
+			parts.record_spans[parts.record_span_count].base = p->record_base;
+			parts.record_spans[parts.record_span_count].count = p->record_span;
+			parts.record_span_count++;
+		}
 		memset(p, 0, sizeof(*p));
 		freed++;
 	}
@@ -882,4 +944,18 @@ void h3_level_parts_stop(void)
 	parts_worker.cancel = 1;
 	parts_worker_join();
 	parts_worker.cancel = 0;
+}
+
+/* (scenario.c's loaded hook, through h3_level_native_bitmaps_warm: a structure BSP of a mission made in parts loaded,
+before the objects are connected to it) the items with no floor of it under them left out of the map, and those left
+out that have one put back (h3_campaign.c) */
+short global_structure_bsp_index_get(void);
+
+void h3_level_parts_loaded(void)
+{
+	short index = global_structure_bsp_index_get();
+
+	if (!parts.on || !h3_level_direct_loaded() || index < 0 || index >= parts.bsp_count)
+		return;
+	h3_campaign_park_objects(parts.bsp_of_ce[index]);
 }
