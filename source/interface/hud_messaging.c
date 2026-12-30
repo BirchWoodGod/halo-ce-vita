@@ -2270,6 +2270,7 @@ void hud_messaging_update(
 
 										if (icon)
 										{
+											HALO2(if (__extension__ ({ boolean h3_hud_prompt_weapon_draw(short local_player_index, void const *icon, rectangle2d const *line_bounds, rectangle2d *cursor_bounds, pixel32 color); /* port: a Halo 3 weapon's own picture, the HUD font's character its prompt names (h3_hud_messages.c) */ h3_hud_prompt_weapon_draw(local_player_index, icon, &line_bounds, &line_cursor, pixel_color); })) { } else)
 											render_state_bitmap(
 												&line_bounds,
 												&line_cursor,

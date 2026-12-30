@@ -82,6 +82,7 @@ blur ones, of the types Halo PC's and OpenSauce's scripts give them
 #include "interface/ui_widget.h"
 #include "halo_map_packs.h"
 #include "opensauce.h"
+#include "game_state_tail.h"
 #include "opensauce_postprocess.h"
 #include "opensauce_transforms.h"
 #include "opensauce_bsp_sets.h"
@@ -487,6 +488,11 @@ struct opensauce_runtime_values
 typedef char opensauce_runtime_values_fit[
 	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET + OPENSAUCE_GAME_STATE_BSP_SETS_BYTES <=
 		OPENSAUCE_GAME_STATE_RUNTIME_OFFSET ? 1 : -1];
+/* (and they end before the scripts' nav points past the Xbox's 4 begin:
+game_state_tail.h) */
+typedef char opensauce_runtime_values_below_nav_points[
+	OPENSAUCE_GAME_STATE_RUNTIME_OFFSET + sizeof(struct opensauce_runtime_values) <=
+		GAME_STATE_TAIL_NAV_POINTS_OFFSET ? 1 : -1];
 
 static struct
 {
