@@ -22,9 +22,10 @@ int h2_caps_tier(void)
 
 	if (tier < 0)
 	{
-		char const *text = getenv("HALO_H2_CAPS");
+		char const *text = getenv("HALO_H2_CAPS"), *vita_make = getenv("HALO_H3_VITA_MAKE");
 
-		tier = text && !strcmp(text, "vita") ? _h2_caps_tier_vita : _h2_caps_tier_pc;
+		/* (HALO_H3_VITA_MAKE=1: levels made for the Vita, at its tier) */
+		tier = (text && !strcmp(text, "vita")) || (vita_make && atoi(vita_make)) ? _h2_caps_tier_vita : _h2_caps_tier_pc;
 		platform_log("h2 caps: the %s tier%s", tier == _h2_caps_tier_pc ? "PC" : "Vita",
 			text && tier == _h2_caps_tier_vita ? " (HALO_H2_CAPS=vita)" : "");
 	}

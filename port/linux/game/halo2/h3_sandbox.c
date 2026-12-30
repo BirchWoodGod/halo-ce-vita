@@ -15,6 +15,7 @@ the map and the scenario's palettes.
 #ifdef H2_LEVEL_INTERNAL
 
 #include "h3_sandbox.h"
+#include "made_bind.h"
 #include "h3_level.h"
 #include "h3_grenades.h"
 #include "h3_gren1.h"
@@ -130,7 +131,9 @@ would have come to without it (each encoded multipurpose map at its
 A8R8G8B8 bytes): over the budget, it is the sandbox the second gathering
 made; not, it is let go and gathered as before. A mission's (under its
 budget, The Covenant's 377 bitmaps among them) as before.
-HALO_H3_SANDBOX_COMPACT_FIRST=0: every level as before */
+HALO_H3_SANDBOX_COMPACT_FIRST=0: every level as before. Not on the Vita's make
+on a computer (h3_level_vita_make): the Vita gathers its sandbox plainly
+first, and the pixel pack keeps what each gathering noted */
 struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *name, struct h3_cache *cache,
 	struct h3_sandbox_palettes const *palettes, unsigned char *kit)
 {
@@ -138,7 +141,7 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	char const *setting = getenv("HALO_H3_SANDBOX_COMPACT_FIRST");
 
 	if (!palettes->scenario && h3sb_budget() && !h3_spartan_multipurpose_compact && !getenv("HALO_H3_SPARTAN_MP_DXT") &&
-		!(setting && !atoi(setting)))
+		!(setting && !atoi(setting)) && !h3_level_vita_make())
 	{
 		struct h3_sandbox *sb;
 
@@ -202,6 +205,7 @@ static struct h3_sandbox *h3sb_gather(char const *maps_directory, char const *na
 		}
 	}
 	h2_build_heap_unit("the Halo 3 level's weapons and vehicles");
+	h3w_memo_reset();
 	h3_weapons_level_begin(maps_directory, name, sb->paths, sb->path_count, cache);
 	h3_sandbox_begin_state();
 	h3_load_make_step("weapons", h3sb_end(H3LP_WEAPONS), 4000.0f);
@@ -220,6 +224,7 @@ static struct h3_sandbox *h3sb_gather(char const *maps_directory, char const *na
 	h3_load_make_step("effects", h3sb_end(H3LP_EFFECTS), 1500.0f);
 	sb->effects = h3_effects_gather(build, cache);
 	h3_weapons_level_end();
+	h3w_memo_reset();
 	sb->grenades = h3_weapons_grenades_h3();
 	if (!h2w.count && !h2v.count && !sb->grenades && !h3c_tag_count())
 	{
@@ -416,6 +421,24 @@ void h3_sandbox_tag_parents(unsigned long group, unsigned long *parent, unsigned
 	}
 }
 
+/* (a level's pixel pack being written) a made bitmap noted in it, as its
+pixels go to the level's file: changed since it was made, the note is taken
+back */
+H2_ALIGN static void sandbox_memo_check(struct bitmap const *b)
+{
+	struct h3_pixel_memo now;
+
+	if (b->memo != BITMAP_MEMO_NOTED || !b->pixels)
+		return;
+	memset(&now, 0, sizeof(now));
+	now.width = b->width;
+	now.height = b->height;
+	now.format = b->format;
+	now.mipmaps = b->mipmaps;
+	now.size = b->pixels_size;
+	h3_level_pixel_memo_check(b->memo_key, &now, b->pixels);
+}
+
 boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned long instances, long tag_count, long first,
 	unsigned long scenario_root, unsigned long vertex_table, unsigned long index_table, long buffer_first, h3_sandbox_pixels_put put,
 	void *context)
@@ -497,7 +520,14 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 			break;
 		if (b->pixels && b->pixels_size)
 		{
+			sandbox_memo_check(b);
 			b->file_offset = put(context, b->pixels, b->pixels_size);
+			b->size = b->pixels_size;
+		}
+		else if (b->memo == BITMAP_MEMO_TAKEN && !b->pixels_put && b->pixels_size)
+		{
+			/* (the level's pixel pack's bytes: put as a range of it; context the level's stream) */
+			b->file_offset = h3_level_pixel_memo_put(context, b->memo_pack_offset, b->pixels_size);
 			b->size = b->pixels_size;
 		}
 		else if (b->pixels_put && b->size)
@@ -542,15 +572,29 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 void h3_sandbox_pixels_flush(struct h3_sandbox *sandbox, h3_sandbox_pixels_put put, void *context)
 {
 	struct build *build = sandbox->build;
-	unsigned long bytes = 0;
-	long i, count = 0;
+	unsigned long bytes = 0, taken_bytes = 0;
+	long i, count = 0, taken = 0;
 
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		struct bitmap *b = &build->bitmaps[i];
 
+		/* (a made map the level's pixel pack has: its bytes there made a range
+		of the level's file, where its pixels would have been put - context is
+		the level's stream) */
+		if (b->memo == BITMAP_MEMO_TAKEN && !b->pixels && b->pixels_size && !b->pixels_put)
+		{
+			b->file_offset = h3_level_pixel_memo_put(context, b->memo_pack_offset, b->pixels_size);
+			b->size = b->pixels_size;
+			b->pixels_put = TRUE;
+			taken_bytes += b->pixels_size;
+			b->pixels_size = 0;
+			taken++;
+			continue;
+		}
 		if (!b->pixels || !b->pixels_size)
 			continue;
+		sandbox_memo_check(b);
 		b->file_offset = put(context, b->pixels, b->pixels_size);
 		b->size = b->pixels_size;
 		b->pixels_put = TRUE;
@@ -561,6 +605,8 @@ void h3_sandbox_pixels_flush(struct h3_sandbox *sandbox, h3_sandbox_pixels_put p
 		count++;
 	}
 	platform_log("h3 sandbox: %ld bitmaps' pixels (%lu KB) into the level's file before its tags", count, bytes / 1024);
+	if (taken)
+		platform_log("h3 sandbox: %ld more bitmaps (%lu KB) are the level's pixel pack's: not made, not held", taken, taken_bytes / 1024);
 }
 
 long h3_sandbox_weapon(struct h3_sandbox const *sandbox, char const *h3_path)
@@ -676,6 +722,165 @@ void h3_sandbox_free(struct h3_sandbox *sandbox)
 	free(sandbox->shader_soso);
 	free(sandbox->soso_shader);
 	free(sandbox);
+}
+
+/* ---------- the bind (made_bind.h): what the sandbox's units leave at a level's make's end
+
+A level loaded with no make (its tag image and bind) is given the tables these units leave as the make leaves them:
+those play reads (the grenades' Spartan damage, the vehicles' seat entrances, Halo 3's water impacts and exposure,
+the characters' melee) and those only the make reads (the weapons', vehicles' and players' gathers, Halo 3's effects'
+sheets), so a load leaves the program as a make does. The heap the gathers made is the make's and let go at its end
+(h3_sandbox_free): its pointers are kept as not set */
+
+static struct made_bind_field const sandbox_bind_made_fields[] = {
+	MADE_BIND_FIELD(struct model_made, part_count, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(struct model_made, parts, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct model_made, scale, extent),
+	MADE_BIND_FIELD(struct model_made, anim, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(struct model_made, regions, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct model_made, h2_render_model_plus1, prt_vertices),
+	MADE_BIND_FIELD(struct model_made, prt_basis, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct model_made, prt_basis_count, adding_section_plus1),
+};
+static struct made_bind_layout const sandbox_bind_made = MADE_BIND_LAYOUT(struct model_made, sandbox_bind_made_fields);
+
+static struct made_bind_field const sandbox_bind_model_fields[] = {
+	MADE_BIND_RUN(struct h2w_model, model, markers),
+	MADE_BIND_NESTED(struct h2w_model, made, sandbox_bind_made),
+	MADE_BIND_FIELD(struct h2w_model, regioned, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(struct h2w_model, merge, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(struct h2w_model, piece_region, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct h2w_model, levels, ground_on_first_permutation),
+};
+static struct made_bind_layout const sandbox_bind_model = MADE_BIND_LAYOUT(struct h2w_model, sandbox_bind_model_fields);
+
+static struct made_bind_field const sandbox_bind_extra_grenade_fields[] = {
+	MADE_BIND_RUN(struct h2w_extra_grenade, name, h3_detonation),
+	MADE_BIND_FIELD(struct h2w_extra_grenade, pickup, MADE_BIND_WCHAR),
+};
+static struct made_bind_layout const sandbox_bind_extra_grenade = MADE_BIND_LAYOUT(struct h2w_extra_grenade,
+	sandbox_bind_extra_grenade_fields);
+
+typedef __typeof__(h2w) sandbox_bind_h2w_type;
+static struct made_bind_field const sandbox_bind_h2w_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h2w_type, count, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(sandbox_bind_h2w_type, weapons, MADE_BIND_POINTER),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, grenades, sandbox_bind_model),
+	MADE_BIND_RUN(sandbox_bind_h2w_type, grenade_equipment, extra_grenades),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, extra_grenade, sandbox_bind_extra_grenade),
+	MADE_BIND_RUN(sandbox_bind_h2w_type, sound_count, kit_pistol),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, powerups, sandbox_bind_model),
+	MADE_BIND_NESTED(sandbox_bind_h2w_type, custom_powerup, sandbox_bind_model),
+	MADE_BIND_RUN(sandbox_bind_h2w_type, powerup_equipment, loops),
+};
+static struct made_bind_layout const sandbox_bind_h2w = MADE_BIND_LAYOUT(sandbox_bind_h2w_type, sandbox_bind_h2w_fields);
+
+typedef __typeof__(h2v) sandbox_bind_h2v_type;
+static struct made_bind_field const sandbox_bind_h2v_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, count, MADE_BIND_BYTES),
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, vehicles, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h2v_type, kit_rocket, debris_count),
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, debris, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h2v_type, extra_debris_count, blast_count),
+	MADE_BIND_FIELD(sandbox_bind_h2v_type, cache_for_names, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h2v_type, blasts, splatter),
+};
+static struct made_bind_layout const sandbox_bind_h2v = MADE_BIND_LAYOUT(sandbox_bind_h2v_type, sandbox_bind_h2v_fields);
+
+static struct made_bind_field const sandbox_bind_species_fields[] = {
+	MADE_BIND_RUN(struct h3c_species, hlmt, name),
+	MADE_BIND_FIELD(struct h3c_species, graph, MADE_BIND_POINTER),
+	MADE_BIND_RUN(struct h3c_species, inheriting, section_names),
+};
+static struct made_bind_layout const sandbox_bind_species = MADE_BIND_LAYOUT(struct h3c_species, sandbox_bind_species_fields);
+
+typedef __typeof__(h3p) sandbox_bind_h3p_type;
+static struct made_bind_field const sandbox_bind_h3p_fields[] = {
+	MADE_BIND_RUN(sandbox_bind_h3p_type, kit_biped, kit_collision),
+	MADE_BIND_FIELD(sandbox_bind_h3p_type, cache, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(sandbox_bind_h3p_type, made, MADE_BIND_BYTES),
+	MADE_BIND_NESTED(sandbox_bind_h3p_type, models, sandbox_bind_model),
+	MADE_BIND_NESTED(sandbox_bind_h3p_type, elite, sandbox_bind_species),
+};
+static struct made_bind_layout const sandbox_bind_h3p = MADE_BIND_LAYOUT(sandbox_bind_h3p_type, sandbox_bind_h3p_fields);
+
+typedef __typeof__(h3fx) sandbox_bind_h3fx_type;
+static struct made_bind_field const sandbox_bind_h3fx_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h3fx_type, cache, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h3fx_type, x360, level_materials),
+	MADE_BIND_FIELD(sandbox_bind_h3fx_type, build, MADE_BIND_POINTER),
+	MADE_BIND_FIELD(sandbox_bind_h3fx_type, native, MADE_BIND_POINTER),
+};
+static struct made_bind_layout const sandbox_bind_h3fx = MADE_BIND_LAYOUT(sandbox_bind_h3fx_type, sandbox_bind_h3fx_fields);
+
+typedef __typeof__(h3w_dt) sandbox_bind_h3w_dt_type;
+static struct made_bind_field const sandbox_bind_h3w_dt_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_h3w_dt_type, cache, MADE_BIND_POINTER),
+	MADE_BIND_RUN(sandbox_bind_h3w_dt_type, map, slot_unlisted),
+};
+static struct made_bind_layout const sandbox_bind_h3w_dt = MADE_BIND_LAYOUT(sandbox_bind_h3w_dt_type, sandbox_bind_h3w_dt_fields);
+
+static void *sandbox_bind_alloc(size_t size)
+{
+	return malloc(size);
+}
+
+static void sandbox_bind_release(void *memory)
+{
+	free(memory);
+}
+
+typedef struct { unsigned long *pointer; } sandbox_bind_names_type;
+static struct made_bind_field const sandbox_bind_names_fields[] = {
+	MADE_BIND_FIELD(sandbox_bind_names_type, pointer, MADE_BIND_POINTER),
+};
+static struct made_bind_layout const sandbox_bind_names = MADE_BIND_LAYOUT(sandbox_bind_names_type, sandbox_bind_names_fields);
+
+void h3_sandbox_bind(struct made_bind *bind)
+{
+	made_bind_table(bind, "h2w", &h2w, &sandbox_bind_h2w, 1);
+	MADE_BIND_PLAIN(bind, h2w_fields);
+	MADE_BIND_PLAIN(bind, h2w_fields_count);
+	made_bind_table(bind, "h2v", &h2v, &sandbox_bind_h2v, 1);
+	MADE_BIND_PLAIN(bind, h3_seat_entries);
+	MADE_BIND_PLAIN(bind, h3w_bitmaps);
+	made_bind_table(bind, "h3w_dt", &h3w_dt, &sandbox_bind_h3w_dt, 1);
+	MADE_BIND_PLAIN(bind, h3w_grenade_spartan);
+	MADE_BIND_PLAIN(bind, h3v_kind_paths);
+	MADE_BIND_PLAIN(bind, h3v_made);
+	MADE_BIND_PLAIN(bind, h3v_made_kind);
+	made_bind_table(bind, "h3p", &h3p, &sandbox_bind_h3p, 1);
+	MADE_BIND_PLAIN(bind, h3c_melee);
+	made_bind_table(bind, "h3fx", &h3fx, &sandbox_bind_h3fx, 1);
+	MADE_BIND_PLAIN(bind, h3fx1_bake_exposure);
+	MADE_BIND_PLAIN(bind, h3_seat_entry_count);
+	MADE_BIND_PLAIN(bind, h3v_made_count);
+	MADE_BIND_PLAIN(bind, h3c_melee_count);
+	MADE_BIND_PLAIN(bind, h3w_grenades_made);
+	MADE_BIND_PLAIN(bind, h3_effects_water_impacts);
+	MADE_BIND_PLAIN(bind, h2_particle_styles_written);
+	MADE_BIND_PLAIN(bind, h2fx_light_first);
+	MADE_BIND_PLAIN(bind, h2fx_decal_first);
+	MADE_BIND_PLAIN(bind, h2fx_write_instances);
+	MADE_BIND_PLAIN(bind, h2fx_write_tag_count);
+	/* (the sandbox's writes' tags' names: count + 1 of them) */
+	{
+		long *count;
+		sandbox_bind_names_type *names;
+
+		if (!made_bind_writing(bind))
+		{
+			free(reference_names);
+			reference_names = NULL;
+			reference_name_count = 0;
+		}
+		count = MADE_BIND_PLAIN(bind, reference_name_count);
+		names = made_bind_table(bind, "sandbox reference_names", &reference_names, &sandbox_bind_names, 1);
+		if (count && names)
+			made_bind_heap_bytes(bind, "sandbox reference_names.names", (void **)&names->pointer, reference_names || !made_bind_writing(bind) ?
+				(unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long) : 0, (unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long),
+				sandbox_bind_alloc, sandbox_bind_release);
+	}
 }
 
 #else

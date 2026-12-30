@@ -85,6 +85,25 @@ struct h3_cache_read_control
 	void (*progress)(unsigned long bytes);
 };
 
+/* (a memo's proof) what one thread read of a cache between
+h3_cache_record_begin and h3_cache_record_end: the tag data's ranges (every
+read of it goes through h3_cache_read: the tags, the resources' controls,
+the pages' records with their checksums), the tag table's entries, the tags'
+names and the string ids looked up. A make that reads the same notes and
+finds the same bytes there read the same map for it */
+struct h3_cache_note
+{
+	unsigned int kind;          /* H3_CACHE_NOTE_* */
+	unsigned int a, b;          /* a range's address and size; a tag's index; a string id */
+};
+enum
+{
+	H3_CACHE_NOTE_RANGE = 1,
+	H3_CACHE_NOTE_TAG,          /* h3_cache_tag_get and h3_cache_tag_from_datum's: its group and address */
+	H3_CACHE_NOTE_NAME,         /* a tag's name */
+	H3_CACHE_NOTE_STRING,       /* a string id's text */
+};
+
 /* ---------- prototypes/H3_CACHE.C */
 
 /* whether the file at path is an MCC Halo 3 map */
@@ -242,6 +261,17 @@ unsigned long h3_cache_page_size(
 	struct h3_cache *cache,
 	long page);
 
+/* a page's own record in the map as it is there (the file it is in, where,
+its sizes and its data's checksums) copied to out: its bytes, 0 if there is
+no such page or size is under H3_CACHE_PAGE_RECORD_SIZE - what says two
+reads of a page give the same bytes (a memo's key) */
+enum { H3_CACHE_PAGE_RECORD_SIZE = 0x58 };
+unsigned long h3_cache_page_record(
+	struct h3_cache *cache,
+	long page,
+	unsigned char *out,
+	unsigned long size);
+
 /* the requests read, one pass over each page they name (its deflate
 stream inflated once, a window at a time); FALSE (and why) if a page cannot
 be read - the requests got before it are done - or control's word stopped
@@ -253,6 +283,15 @@ boolean h3_cache_pages_read(
 	char *why,
 	long why_size,
 	struct h3_cache_read_control const *control);
+/* the same, each request's buffer the make's scratch (h2_heap_scratch_malloc:
+outside the window on a console whose Xbox addresses are a window of its
+memory) - for bytes the make reads and lets go and the game never points at */
+boolean h3_cache_pages_read_scratch(
+	struct h3_cache *cache,
+	struct h3_page_request *requests,
+	long count,
+	char *why,
+	long why_size);
 
 /* (the point of use: the cache file thread's, after the make) size bytes at
 offset of a page's uncompressed data into out. A raw deflate page is begun
@@ -315,5 +354,24 @@ struct h3_cache_shared_check
 void h3_cache_shared_pages_check(
 	struct h3_cache *cache,
 	struct h3_cache_shared_check *check);
+
+/* a thread's reads of the cache noted from now on (one recording at a
+time: FALSE if another is on) */
+boolean h3_cache_record_begin(
+	struct h3_cache *cache);
+/* the recording ended: its notes, sorted, a range met by another one range
+(malloc'd: the caller frees; NULL and 0 if none or out of memory), and their
+sum (h3_cache_record_sum). FALSE if the notes were not all kept */
+boolean h3_cache_record_end(
+	struct h3_cache *cache,
+	struct h3_cache_note **notes,
+	long *count,
+	unsigned long long *sum);
+/* what the notes read now: a 64-bit sum of the notes and of every byte,
+entry and text they name */
+unsigned long long h3_cache_record_sum(
+	struct h3_cache *cache,
+	struct h3_cache_note const *notes,
+	long count);
 
 #endif

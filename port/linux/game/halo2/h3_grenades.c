@@ -50,6 +50,7 @@ damage and is not the one a stuck grenade deals its carrier.
 
 #include "cseries.h"
 #include "h3_grenades.h"
+#include "made_bind.h"
 #include "h3_gren1.h"
 #include "h2_make_state.h"
 
@@ -1172,7 +1173,22 @@ void h3_grenades_update(void)
 	h3g_thrown_update();
 }
 
+/* (the bind, made_bind.h: a level loaded with no make) the grenades' types and kinds as the make gathered them; its
+serial one on, as the make's clear leaves it, so the next update resolves them again */
+void h3_grenades_bind(struct made_bind *bind)
+{
+	__typeof__(h3g) *copy = made_bind_plain(bind, "h3g", &h3g, (unsigned long)sizeof(h3g));
+
+	if (copy && !made_bind_writing(bind))
+		copy->serial = h3g.serial + 1;
+}
+
 #else
+
+void h3_grenades_bind(struct made_bind *bind)
+{
+	(void)bind;
+}
 
 void h3_grenades_clear(void)
 {

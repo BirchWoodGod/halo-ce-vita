@@ -28,6 +28,15 @@ bitmap's pixels while they are uploaded): their own when they are in the
 Xbox address space, else a copy's in the heap (*copy, given back with
 h2_heap_free once the field lets go of it); 0 if there is no room */
 unsigned int h2_heap_address_for(void const *data, size_t size, void **copy);
+/* scratch a level's make reads and writes itself and the game never points
+at (a map's pages as read, a decoded source texture, an Xbox 360 map's tags
+before they are gathered): on a console whose Xbox addresses are a window of
+its memory, a block of 1 MB or more is asked of the memory outside the window
+first (the Vita: video memory, the contiguous pool, user RAM), so the window
+keeps its room for what the game does point at. The heap's own otherwise;
+freed and grown with h2_heap_free and h2_heap_realloc either way */
+void *h2_heap_scratch_malloc(size_t size);
+void *h2_heap_scratch_calloc(size_t count, size_t size);
 #endif
 #ifndef H2_HEAP_IMPLEMENTATION
 #undef malloc
@@ -46,4 +55,6 @@ unsigned int h2_heap_address_for(void const *data, size_t size, void **copy);
 #else
 #define h2_heap_address_for(data, size, copy) (*(copy) = 0, (void *)(data))
 #define h2_heap_free(pointer) free(pointer)
+#define h2_heap_scratch_malloc(size) malloc(size)
+#define h2_heap_scratch_calloc(count, size) calloc(count, size)
 #endif

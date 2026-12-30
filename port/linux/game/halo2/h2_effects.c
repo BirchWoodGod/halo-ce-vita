@@ -1395,7 +1395,7 @@ H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long ind
 		entry_bytes = b->recipe.args[1];
 		format = 15;
 	}
-	else if (b->pixels || !reference || reference == 0xFFFFFFFFUL)
+	else if (b->pixels || b->memo == BITMAP_MEMO_TAKEN || !reference || reference == 0xFFFFFFFFUL)
 		return NONE;
 	p = h2_cache_texture_read(build->cache, reference, entry_bytes, &got);
 	if (!p)
@@ -1425,6 +1425,7 @@ H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long ind
 	c->pixels = pixels;
 	c->pixels_size = got;
 	c->size = got;
+	c->memo = 0;
 	c->format = (unsigned short)made;
 	c->file_offset = 0;
 	c->pixels_put = FALSE;
@@ -1511,7 +1512,8 @@ H2_ALIGN static void h2fx_image_dxt3(struct build *build, long index)
 	unsigned long got = 0, i;
 	unsigned char *p;
 
-	if (b->format != 15 || b->pixels || b->width > 256 || b->height > 256 || getenv("HALO_H2_EFFECTS_DXT3"))
+	if (b->format != 15 || b->pixels || b->memo == BITMAP_MEMO_TAKEN || b->width > 256 || b->height > 256 ||
+		getenv("HALO_H2_EFFECTS_DXT3"))
 		return;
 	unsigned long entry_bytes = b->size;
 
@@ -3212,7 +3214,7 @@ H2_ALIGN static short h2fx_decal_for(struct build *build, long tag)
 	HALO_H2_DECAL_SPRITE_SIZE_OLD=1 the largest sprite, as before, which the
 	Vita and its null build keep) */
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (readf(h + 0xA4) > 0.0f && !getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD"))
+	if (readf(h + 0xA4) > 0.0f && !getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD") && !vita_output())
 		d->extent = readf(h + 0xA4);
 #endif
 	d->chain = NONE;
@@ -5918,9 +5920,9 @@ H2_ALIGN static unsigned long h2fx_effect_write(struct region *r, short index, u
 			writef(o + 0x14, m->offset[0]);
 			writef(o + 0x18, m->offset[1]);
 			writef(o + 0x1C, m->offset[2]);
-			writef(o + 0x20, cosf(yaw) * cosf(pitch));
-			writef(o + 0x24, sinf(yaw) * cosf(pitch));
-			writef(o + 0x28, sinf(pitch));
+			writef(o + 0x20, (float)cos(yaw) * (float)cos(pitch));
+			writef(o + 0x24, (float)sin(yaw) * (float)cos(pitch));
+			writef(o + 0x28, (float)sin(pitch));
 			/* (attached: it moves with its marker - a muzzle flash; random
 			orientation: a screen-facing sprite turned any way) */
 			write32(o + 0x64, (m->attached ? 1UL : 0) | (m->orientation == 0 && m->spins ? 2UL : 0));
