@@ -2092,12 +2092,16 @@ static const struct config_setting config_settings[] =
 		"Off plays as the Xbox did: the shot leaves at an angle." },
 #if HALO_MPBOTS
 	/* ---- the multiplayer bots (port/linux/game/mpbots.c, mpbots_lobby.c) */
-	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
+	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value,
+		_platform_all | _platform_xbox,
 		"Computer players (bots) in a split screen multiplayer game, or in a\n"
 		"system link game you host: 0 (the default) to 15 join its lobby with\n"
 		"the players, as far as the game has room. In a game you host, the\n"
-		"bots fill the slots left, so 15 fills a 16 player game." },
-	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value, _platform_all,
+		"bots fill the slots left, so 15 fills a 16 player game. On the\n"
+		"original Xbox, a build with the bots in it (Warthog's --xbox-bots)\n"
+		"takes their memory only while it hosts a game with them." },
+	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value,
+		_platform_all | _platform_xbox,
 		"Bots in the public internet games you host too (the ones anyone may\n"
 		"join from the game list). false (the default) keeps them to split\n"
 		"screen and system link games, and private ones." },
@@ -2107,19 +2111,23 @@ static const struct config_setting config_settings[] =
 		"leaving as each person joins. The game list counts people alone, and\n"
 		"a server with only bots waits as an empty one does. false (the\n"
 		"default): none, as before. Never on a matchmaking server." },
-	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
+	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value,
+		_platform_all | _platform_xbox,
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
 		"the players are not on." },
-	{ "mpbots.skill", _config_string, "\"normal\"", "HALO_MPBOTS_SKILL", _environment_value, _platform_all,
+	{ "mpbots.skill", _config_string, "\"normal\"", "HALO_MPBOTS_SKILL", _environment_value,
+		_platform_all | _platform_xbox,
 		"How well the bots play: \"easy\", \"normal\", \"heroic\" or \"legendary\",\n"
 		"scaled as Halo CE's difficulty scales its AI: how soon they react, how\n"
 		"well they aim and fire, their grenades and blows, their damage to\n"
 		"players and how much players' damage hurts them." },
-	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value, _platform_all,
+	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value,
+		_platform_all | _platform_xbox,
 		"The bots drive and ride the map's vehicles (Warthogs, Ghosts and\n"
 		"Scorpions) to goals a long way off; false keeps them on foot." },
-	{ "mpbots.routes", _config_string, "\"direct\"", "HALO_MPBOTS_ROUTES", _environment_value, _platform_all,
+	{ "mpbots.routes", _config_string, "\"direct\"", "HALO_MPBOTS_ROUTES", _environment_value,
+		_platform_all | _platform_xbox,
 		"The ways the bots go to their goals: \"direct\" (the shortest way),\n"
 		"\"lanes\" (the attackers spread over the map's side lanes, flanking) or\n"
 		"\"mixed\" (most direct, a few on the side lanes)." },
