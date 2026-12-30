@@ -45,6 +45,10 @@ void direct_join_screen_alive(void);
 (never the address: direct_address_saved_name) */
 short direct_join_saved_count(void);
 boolean direct_join_saved_name(short index, char *name, int size);
+/* the game at a host's address joined again (first byte highest; port 0
+for the game's), as direct_join_start, the address not kept in the saved
+list: a join left for a map the player then got (halo2/h2_workshop_join.c) */
+boolean direct_join_again(unsigned long ipv4, unsigned short port);
 /* the saved address at index joined (TRUE as direct_join_start) */
 boolean direct_join_saved_start(short index);
 

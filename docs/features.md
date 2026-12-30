@@ -44,6 +44,8 @@ from MCC on Steam, and a `bloodgulch.map` from your Halo CE.
 - Dedicated server: our own servers run Halo 2. The server downloads don't
   have it yet; a server built with `configure.py --halo2` does.
 - The campaign's levels load and play, with gaps.
+- MCC Workshop maps and campaign levels, on MCC's files: in the menus, played
+  in place, and downloaded when you join ([MCC Workshop](mcc.md)).
 - Windows, Mac and Linux, and early on the Android app
   ([how](halo2.md#on-android)). Not on the consoles.
 
@@ -80,6 +82,8 @@ MCC on Steam. [How](halo2.md#halo-3-beta).
   Direct IP. Matchmaking is in the menus of both sets.
 - Host migration for LAN games, off by default (**HOST MIGRATION** in the
   settings).
+- MCC Workshop maps, on MCC's files: in the menus, played in place, and
+  downloaded when you join ([MCC Workshop](mcc.md)).
 - Windows, Mac and Linux, and early on the Android app
   ([how](halo2.md#on-android)). Not on the consoles.
 

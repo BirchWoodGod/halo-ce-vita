@@ -77,6 +77,10 @@ void h3_sandbox_bake_exposure_set(
 
 /* its tags (from the first index the level gives it) and its models' parts
 (the vertex and index buffer entries they take) */
+long h3_sandbox_coop_body(
+	struct h3_sandbox const *sandbox,
+	short k,
+	long *bipd);
 long h3_sandbox_tag_count(
 	struct h3_sandbox const *sandbox);
 

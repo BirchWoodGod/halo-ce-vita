@@ -52,14 +52,16 @@ What plays:
   charge, overheat, melee: the sounds its tag's effects and its first-person
   animations name, read from the weap tag -, the engine's kept silent. A fire
   round's sound is cut 7 updates after it starts when another follows.
-- Other Custom Edition sounds the stand-in table named (footsteps, shields,
-  grenades, the multiplayer game's, vehicles' in and out): the Halo 3 sound
-  of that row played natively (H3S1 routing below - STAND-IN routing, to be
-  derived from the tags later).
+- Footsteps, weapons landing, rounds hitting and melee hits: the sounds
+  the objects' material effects give for the surface's global material,
+  picked as the original does (material effects, below); the kit's own
+  sounds for them kept silent.
+- Other Custom Edition sounds the stand-in table named (shields, grenades,
+  the multiplayer game's, vehicles' in and out): the Halo 3 sound of that
+  row played natively (STAND-IN routing by name, below).
 
-Not yet: AI combat chatter (the characters' dialogue - next),
-footsteps and foley from the materials, the vehicle engines' scale
-crossfades, occlusion.
+Not yet: AI combat chatter (the characters' dialogue - next), the vehicle
+engines' scale crossfades and collisions, shell casings, occlusion.
 
 Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
@@ -81,11 +83,14 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #include "units/units.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "physics/collisions.h"
+#include "game/game_globals.h"
 #include "camera/observer.h"
 #include "game/players.h"
 #include "game/game.h"
 #include "tag_files/tag_files.h"
 #include "math/real_math.h"
+#include "scenario/scenario.h"
 
 #include <xtl.h>
 #include <math.h>
@@ -135,6 +140,7 @@ enum
 	S1_TRACK_AHEAD_FRAMES = 154000, /* (a loop's track: ~3.5 s - the bed survives a level's start-up stall) */
 	S1_SCENERY = 512,
 	S1_WEAPONS = 40,
+	S1_GUNLESS = 32,
 	S1_WEAPON_SOUNDS = 48,
 	S1_LINES = 16,
 	S1_JOBS = 256,
@@ -310,8 +316,9 @@ struct s1_loop
 	long detail_count;
 	boolean alternate;
 	boolean stopping;
-	short owner;                /* 0 scripts, 1 background, 2 scenery, 3 weapon, 4 radio, 5 an object's (h3_sound1_object_loop_start) */
+	short owner;                /* 0 scripts, 1 background, 2 scenery, 3 weapon, 4 radio, 5 an object's (h3_sound1_object_loop_start), 6 a vehicle's engine, 7 a contact's rolling or grinding, 8 the HUD's, 9 the listener's under water */
 	long owner_index;
+	float scale_gain;           /* (its tracks' gain by its scale - an engine's, a contact's -: 1 whole) */
 };
 
 struct s1_scenery
@@ -329,11 +336,13 @@ struct s1_weapon_sound
 	long tag;                   /* (lsnd or snd!) */
 	boolean looping;
 	short source;               /* 0 a firing effect, 1 an empty effect, 2 other effects, 3 the animations */
+	short barrel;               /* (a firing or empty effect's: its barrel; NONE another's) */
 };
 
 struct s1_weapon
 {
-	long ce_definition;
+	long ce_definition;         /* (the made weapon's; NONE: a vehicle's gun) */
+	long vehicle_definition;    /* (a vehicle's gun: the vehicle's definition, the gun's own may be a stand-in's shared by others; else NONE) */
 	char name[48];
 	struct s1_weapon_sound sounds[S1_WEAPON_SOUNDS];
 	long count;
@@ -346,6 +355,9 @@ struct s1_weapon
 	long fire_loop_object;
 	long last_round_tick;
 	boolean preloaded;          /* (its sounds asked for: first seen near the listener or in a hand, or first used) */
+	long foot;                  /* (its material effects: a drop's sounds) */
+	unsigned char size;         /* (its sweetener size) */
+	long projectile_foot[2];    /* (its barrels' projectiles' material effects: their hits' sounds) */
 };
 
 struct s1_line
@@ -411,6 +423,9 @@ static struct
 	float scenery_timer, weapons_timer;
 	/* weapons */
 	struct s1_weapon weapons[S1_WEAPONS];
+	/* (vehicles asked for a gun's sounds that have none here) */
+	long gunless[S1_GUNLESS];
+	long gunless_count;
 	long weapon_count, weapons_preloaded;
 	/* mission dialogue */
 	long dialogue_tag;
@@ -499,8 +514,9 @@ static struct
 } s1_checkpoint;
 
 /* ---------- the routing of Custom Edition sounds with no Halo 3 source here
-(STAND-IN routing, until these are derived from the tags: footsteps, the
-interface, grenades/explosions, vehicles). Played natively. */
+(STAND-IN routing by name, until these are derived from the tags: the
+interface, grenades/explosions, vehicles; the footsteps' rows only where the
+players' bipeds' material effects are not read). Played natively. */
 static struct
 {
 	char const *ce;
@@ -573,6 +589,17 @@ static char const *const s1_class_names[S1_CLASSES] =
 
 static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argument const *a, long count);
 static long footstep_route(char const *name);
+static long s1m_vehicle_tag(long definition_index);
+long h3_level_object_h3_tag(long definition_index);
+char const *h3_characters_biped_h3_name(char const *biped_tag_name);
+static void s1m_forget(void);
+static void s1v_forget(void);
+static void s1v_engines_read(void);
+static void s1h_forget(void);
+static void s1h_update(void);
+static void s1v_engines_update(float dt);
+static void s1v_contacts_update(void);
+static void s1m_silence_kit(void);
 
 /* ---------- private code: small things */
 
@@ -1226,6 +1253,8 @@ static float voice_gain(struct s1_voice const *v)
 {
 	float gain = db_to_gain(v->level_db + H3S1_MIX_DB) * v->fade * s1.classes[v->sound_class].script_gain;
 
+	if (v->loop != NONE && v->loop >= 0 && v->loop < S1_LOOPS && s1.loops[v->loop].used)
+		gain *= s1.loops[v->loop].scale_gain;
 	if (v->three_d)
 	{
 		real_point3d p;
@@ -1850,6 +1879,7 @@ static long loop_start(long tag, boolean three_d, long object, real_point3d cons
 		l->point = *point;
 	l->gain_db = gain_db;
 	l->fade = l->fade_target = 1.0f;
+	l->scale_gain = 1.0f;
 	l->owner = owner;
 	l->owner_index = owner_index;
 	if (h3_cache_block(s1.cache, ht.address + 0x28, 0x90, &count, &at))
@@ -2234,6 +2264,9 @@ static void scenery_update(void)
 
 /* ---------- private code: weapons */
 
+/* (weapon_read: the barrel whose effects are being read, NONE outside them) */
+static short s1_reading_barrel = NONE;
+
 static void weapon_sound_add(struct s1_weapon *w, long tag, short source)
 {
 	struct h3_cache_tag t;
@@ -2264,6 +2297,7 @@ static void weapon_sound_add(struct s1_weapon *w, long tag, short source)
 		return;
 	w->sounds[w->count].tag = tag;
 	w->sounds[w->count].source = source;
+	w->sounds[w->count].barrel = s1_reading_barrel;
 	w->count++;
 }
 
@@ -2292,39 +2326,46 @@ static void weapon_effect_sounds(struct s1_weapon *w, long effect, short source)
 	}
 }
 
-static void weapon_read(long ce_definition, char const *h3_short)
+/* a Halo 3 weapon's sounds read: a made weapon's (its definition here), or
+a vehicle's gun's (the vehicle's definition) */
+static struct s1_weapon *weapon_read(long ce_definition, long vehicle_definition, long tag, char const *h3_short)
 {
 	struct s1_weapon *w;
-	long tag = NONE, i, count = 0, k;
+	long i, count = 0, k;
 	unsigned long at = 0;
 	struct h3_cache_tag t;
 
-	if (s1.weapon_count >= S1_WEAPONS)
-		return;
-	for (i = 0; i < s1.tag_count; i++)
-	{
-		char const *name;
-		char const *slash;
-
-		if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'weap' || !t.address)
-			continue;
-		name = h3_cache_tag_name(s1.cache, i);
-		slash = strrchr(name, '\\');
-		if (!strcmp(slash ? slash + 1 : name, h3_short))
-		{
-			tag = i;
-			break;
-		}
-	}
-	if (tag == NONE)
-		return;
+	if (s1.weapon_count >= S1_WEAPONS || tag == NONE || !h3_cache_tag_get(s1.cache, tag, &t) || t.group_tag != 'weap' || !t.address)
+		return NULL;
 	w = &s1.weapons[s1.weapon_count];
 	memset(w, 0, sizeof(*w));
 	w->ce_definition = ce_definition;
+	w->vehicle_definition = vehicle_definition;
 	w->charge_loop = NONE;
 	w->fire_loop = NONE;
 	w->shots_per_effect = 1;
 	snprintf(w->name, sizeof(w->name), "%s", h3_short);
+	/* (its material effects, the object's 0x80, and its sweetener size, 0x1A; its first two barrels'
+	projectiles' (the barrel's 0x98) - what its drops and its rounds' hits play) */
+	w->foot = h3_cache_reference(s1.cache, t.address + 0x80);
+	w->size = field8(t.address + 0x1A);
+	w->projectile_foot[0] = w->projectile_foot[1] = NONE;
+	if (h3_cache_block(s1.cache, t.address + 0x43C, 0x134, &count, &at))
+	{
+		for (i = 0; i < count && i < 2; i++)
+		{
+			long projectile = h3_cache_reference(s1.cache, at + 0x134 * (unsigned long)i + 0x98);
+			struct h3_cache_tag pt;
+
+			if (projectile != NONE && h3_cache_tag_get(s1.cache, projectile, &pt) && pt.group_tag == 'proj' && pt.address)
+				w->projectile_foot[i] = h3_cache_reference(s1.cache, pt.address + 0x80);
+		}
+	}
+	if (s1_log(1))
+		platform_log("h3 sound1: weapon %s: material effects %s, size %d; its rounds' %s, %s", w->name,
+			w->foot != NONE ? h3_cache_tag_name(s1.cache, w->foot) : "none", (int)w->size,
+			w->projectile_foot[0] != NONE ? h3_cache_tag_name(s1.cache, w->projectile_foot[0]) : "none",
+			w->projectile_foot[1] != NONE ? h3_cache_tag_name(s1.cache, w->projectile_foot[1]) : "none");
 	/* barrels 0x43C (0x134): firing effects 0x128 (0xC4: firing 4, misfire 0x14, empty 0x24, secondary 0x34) */
 	if (h3_cache_block(s1.cache, t.address + 0x43C, 0x134, &count, &at))
 	{
@@ -2343,8 +2384,10 @@ static void weapon_read(long ce_definition, char const *h3_short)
 				if (i == 0 && k == 0)
 					w->shots_per_effect = field16(o + 2) > 0 ? field16(o + 2) : 1;
 
+				s1_reading_barrel = (short)i;
 				weapon_effect_sounds(w, h3_cache_reference(s1.cache, o + 0x4), 0);
 				weapon_effect_sounds(w, h3_cache_reference(s1.cache, o + 0x24), 1);
+				s1_reading_barrel = NONE;
 				weapon_effect_sounds(w, h3_cache_reference(s1.cache, o + 0x14), 2);
 			}
 		}
@@ -2410,6 +2453,7 @@ static void weapon_read(long ce_definition, char const *h3_short)
 				s1_class_names[w->sounds[k].sound_class], (int)w->sounds[k].source);
 	}
 	s1.weapon_count++;
+	return w;
 }
 
 static void weapons_read(void)
@@ -2431,7 +2475,7 @@ static void weapons_read(void)
 		slash = strrchr(name, '\\');
 		snprintf(ce, sizeof(ce), "h2\\weapons\\h3_%s", slash ? slash + 1 : name);
 		if ((definition = tag_loaded(WEAPON_DEFINITION_TAG, ce)) != NONE)
-			weapon_read(definition, slash ? slash + 1 : name);
+			weapon_read(definition, NONE, i, slash ? slash + 1 : name);
 	}
 	platform_log("h3 sound1: %ld weapons given their own sounds", s1.weapon_count);
 }
@@ -2491,9 +2535,96 @@ static void weapons_preload_update(void)
 	}
 }
 
+/* a Halo 3 vehicle's gun: its first child object's unit weapon (the default
+variant's objects - the Warthog's turret's -, hlmt 0x64: 0x30 each, objects
+0x20: 0x1C each, the object 0xC), else its own (the unit's weapons 0x24C, 16
+each; not a horn), as h3_vehicles.c picks the gun it gives the vehicle */
+static long vehicle_gun_tag(long vehicle_tag)
+{
+	struct h3_cache_tag t, ht, ct;
+	long model, count = 0, i;
+	unsigned long at = 0;
+
+	if (vehicle_tag == NONE || !h3_cache_tag_get(s1.cache, vehicle_tag, &t) || !t.address)
+		return NONE;
+	model = h3_cache_reference(s1.cache, t.address + 0x34);
+	if (model != NONE && h3_cache_tag_get(s1.cache, model, &ht) && ht.address &&
+		h3_cache_block(s1.cache, ht.address + 0x64, 0x30, &count, &at) && count > 0)
+	{
+		unsigned long wanted = field32(t.address + 0x30), variant = at;
+		long objects = 0;
+		unsigned long object_at = 0;
+
+		for (i = 0; i < count; i++)
+		{
+			if (wanted && field32(at + 0x30 * (unsigned long)i) == wanted)
+				variant = at + 0x30 * (unsigned long)i;
+		}
+		if (h3_cache_block(s1.cache, variant + 0x20, 0x1C, &objects, &object_at))
+		{
+			for (i = 0; i < objects; i++)
+			{
+				long child = h3_cache_reference(s1.cache, object_at + 0x1C * (unsigned long)i + 0xC), weapons = 0;
+				unsigned long weapon_at = 0;
+
+				if (child != NONE && h3_cache_tag_get(s1.cache, child, &ct) && ct.group_tag == 'vehi' && ct.address &&
+					h3_cache_block(s1.cache, ct.address + 0x24C, 16, &weapons, &weapon_at) && weapons > 0 &&
+					h3_cache_reference(s1.cache, weapon_at) != NONE)
+				{
+					return h3_cache_reference(s1.cache, weapon_at);
+				}
+			}
+		}
+	}
+	if (h3_cache_block(s1.cache, t.address + 0x24C, 16, &count, &at) && count > 0)
+	{
+		long weapon = h3_cache_reference(s1.cache, at);
+
+		if (weapon != NONE && !strstr(h3_cache_tag_name(s1.cache, weapon), "_horn"))
+			return weapon;
+	}
+	return NONE;
+}
+
+/* a vehicle's gun's sounds (read the first time it is asked for), NULL when
+this level's files have no such vehicle or it has no gun */
+static struct s1_weapon *weapon_of_vehicle(long definition_index)
+{
+	long k, vehicle_tag, tag;
+	char const *name, *slash;
+
+	for (k = 0; k < s1.weapon_count; k++)
+	{
+		if (s1.weapons[k].vehicle_definition == definition_index)
+			return &s1.weapons[k];
+	}
+	for (k = 0; k < s1.gunless_count; k++)
+	{
+		if (s1.gunless[k] == definition_index)
+			return NULL;
+	}
+	vehicle_tag = h3_level_object_h3_tag(definition_index);
+	if (vehicle_tag == NONE)
+		vehicle_tag = s1m_vehicle_tag(definition_index);
+	tag = vehicle_gun_tag(vehicle_tag);
+	name = tag != NONE ? h3_cache_tag_name(s1.cache, tag) : NULL;
+	slash = name ? strrchr(name, '\\') : NULL;
+	platform_log("h3 sound1: vehicle %s: its gun %s", tag_get_name(definition_index), name ? name : "none in this level's files");
+	if (name)
+	{
+		struct s1_weapon *w = weapon_read(NONE, definition_index, tag, slash ? slash + 1 : name);
+
+		if (w)
+			return w;
+	}
+	if (s1.gunless_count < S1_GUNLESS)
+		s1.gunless[s1.gunless_count++] = definition_index;
+	return NULL;
+}
+
 static struct s1_weapon *weapon_of_object(long object, long *weapon_object)
 {
-	struct object_datum *o = object_try_and_get(object);
+	struct object_datum *o = object_try_and_get(object), *vehicle = NULL;
 	long k;
 
 	if (!o)
@@ -2510,6 +2641,8 @@ static struct s1_weapon *weapon_of_object(long object, long *weapon_object)
 			if (u->unit.current_weapon_index >= 0 && u->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT)
 				w = u->unit.weapon_object_indices[u->unit.current_weapon_index];
 		}
+		if (o->object.type == _object_type_vehicle)
+			vehicle = o;
 		if (w == NONE || !(o = object_try_and_get(w)) || o->object.type != _object_type_weapon)
 			return NULL;
 		object = w;
@@ -2522,6 +2655,18 @@ static struct s1_weapon *weapon_of_object(long object, long *weapon_object)
 			weapon_preload(&s1.weapons[k], "first used");
 			return &s1.weapons[k];
 		}
+	}
+	/* (a vehicle's gun - this engine's is a stand-in's, which several
+	vehicles may share -: the Halo 3 vehicle's own gun's sounds) */
+	if (!vehicle && o->object.parent_object_index != NONE)
+		vehicle = object_try_and_get(o->object.parent_object_index);
+	if (vehicle && vehicle->object.type == _object_type_vehicle)
+	{
+		struct s1_weapon *w = weapon_of_vehicle(vehicle->definition_index);
+
+		if (w)
+			weapon_preload(w, "first used");
+		return w;
 	}
 	return NULL;
 }
@@ -3103,7 +3248,7 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 		s1.worker_cache = NULL;
 		if (!(own && !atoi(own)) && map_name)
 		{
-			s1.worker_cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+			s1.worker_cache = h3_level_map_open(map_name, why, sizeof(why));
 			if (s1.worker_cache && !h3_cache_translation_shared(s1.worker_cache, cache))
 			{
 				h3_cache_close(s1.worker_cache);
@@ -3146,6 +3291,9 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 	}
 	s1.radio_static_tag = tag_index_of('lsnd', "sound\\dsp_effects\\radio_static\\radio_static");
 	weapons_read();
+	s1m_silence_kit();
+	s1v_forget();
+	s1v_engines_read();
 	/* (the bed's loops asked for now, so they are there by update 3) */
 	{
 		long entry = acoustics_most_used();
@@ -3225,6 +3373,9 @@ void h3_sound1_level_unloaded(void)
 	free(s1_route_of_ce);
 	s1_route_of_ce = NULL;
 	s1_route_ce_count = 0;
+	s1m_forget();
+	s1v_forget();
+	s1h_forget();
 	s1.permutations = NULL;
 	s1.sounds = NULL;
 	s1.sound_of_tag = NULL;
@@ -3232,6 +3383,7 @@ void h3_sound1_level_unloaded(void)
 	s1.decoded_bytes = 0;
 	s1.scenery_count = 0;
 	s1.weapon_count = 0;
+	s1.gunless_count = 0;
 	s1.weapons_preloaded = 0;
 	s1.weapons_timer = 0.0f;
 	s1.cache = NULL;
@@ -3256,12 +3408,10 @@ opened, 3 voices fed, 4 the rest) */
 static void h3_sound1_update_locked(real dt)
 {
 	long i;
-	unsigned long long t0;
 	long tick_now;
 
 	if (!s1.active)
 		return;
-	t0 = vita_host_time_us();
 	if (dt < 0.0f || dt > 0.25f)
 		dt = dt < 0.0f ? 0.0f : 0.25f;
 	s1.seconds += dt;
@@ -3309,6 +3459,9 @@ static void h3_sound1_update_locked(real dt)
 		if (s1.loops[i].used)
 			S1_PART(1, loop_update(i, dt));
 	}
+	S1_PART(1, s1v_engines_update(dt));
+	S1_PART(1, s1v_contacts_update());
+	S1_PART(4, s1h_update());
 	S1_PART(6, lines_update());
 	for (i = 0; i < S1_WEAPONS && i < s1.weapon_count; i++)
 	{
@@ -3401,7 +3554,6 @@ static void h3_sound1_update_locked(real dt)
 		}
 	}
 	S1_PART(7, decoded_trim());
-	(void)t0;
 	{
 		/* (the cost, every 1800 frames: the game thread's share - counted in
 		entry_unlock, from before the lock, the hooks included; the decoding
@@ -3428,7 +3580,1718 @@ static void h3_sound1_update_locked(real dt)
 	}
 }
 
+/* ---------- private code: Halo 3's material effects (footsteps, drops, impacts)
+
+How the original picks the sound of a step, a weapon landing or a round
+hitting a surface (Halo 3's effects/material_effects.cpp
+material_effect_find_effects, units/bipeds.cpp biped_make_footstep,
+physics/impacts.cpp impacts_find_material_effects, items/projectiles.cpp;
+summers-aaron/halo-3 fd0106503): the object's material effects tag (foot,
+the object's 0x80) has one entry an effect type (walk, run, sliding,
+shuffle, jump, jump land, ..., 10 + size a collision, 15 impact, 16 fizzle,
+17 overpenetrate, 18 attach, 19 bounce, 20 ricochet); each entry two lists
+of materials (0xC the sounds, 0x18 the effects; 0x28 each: the tag 0, a
+second tag 0x10, the global material 0x24, the sweetener mode 0x26). The
+entry of the surface's global material is looked for, then of its parent's
+and so on; none in the object's tag: the same in the foot tag of the
+object's own global material (and its parents'). A type with no materials
+falls back (fizzle and overpenetrate to impact, bounce to fizzle, ricochet
+to bounce, bodyfall to jump land). With the sweetener on, the surface
+material's sweetener sound of the object's size is added (the globals'
+materials, 0x464, 0x170 each: parent 8, sounds 0x40). A sound list's tags
+play as sounds; an effect list's tags are effects, whose sound parts play */
+
+enum
+{
+	S1_MATG_MATERIALS = 0x464,
+	S1_MATERIAL_SIZE = 0x170,
+	S1_SBSP_COLLISION_MATERIALS = 0x28,
+	S1_COLLISION_MATERIAL_SIZE = 0x18,
+	S1_SURFACE_MATERIALS = 1024,
+	S1_SILENT = -3,             /* (a route: the engine's sound kept silent, nothing played for it) */
+	S1_CHARACTERS = 48,
+};
+
+static struct
+{
+	boolean read;
+	long material_count;
+	unsigned long materials;
+	/* (the made structure BSP's collision materials' global materials) */
+	long surface_bsp;
+	long surface_count;
+	short surface[S1_SURFACE_MATERIALS];
+	/* (the players' bipeds: Spartan, Elite - their foot tags and sizes) */
+	long biped_foot[2];
+	unsigned char biped_size[2];
+	short biped_material[2][2]; /* (its model's materials' global materials: its body's, its shield's) */
+	long biped_melee_sound[2];  /* (its own melee sound, obje 0x90: a melee hit on it) */
+	long biped_dialog[2][2];    /* (its violent and quiet deaths: dialog\combat\<name>\dth, dth_slnt) */
+	/* (the level's made characters' bipeds: each one's Halo 3 biped's material effects and size, NONE none) */
+	struct
+	{
+		long ce_definition;
+		long foot;
+		unsigned char size;
+	} characters[S1_CHARACTERS];
+	long character_count;
+	long ce_elite;              /* (the made Elite biped's definition) */
+	long ce_spartan;            /* (the kit's player biped, a Spartan's) */
+	unsigned long played, missed;
+	char last_surface[160];     /* (the last surface looked at, for the log) */
+	boolean known;              /* (the last object definition looked up: its Halo 3 tag) */
+	long known_definition, known_tag;
+} s1m;
+
+boolean h3_level_parts_on(void);
+long h3_level_parts_installed(void);
+short h2_effects_surface_material(char const *name);
+char const *h2_effects_material_stand_in(short type, long k);
+
+static boolean s1m_material_valid(short m)
+{
+	return m >= 0 && m < s1m.material_count;
+}
+
+static unsigned long s1m_material(short m)
+{
+	return s1m.materials + S1_MATERIAL_SIZE * (unsigned long)m;
+}
+
+static short s1m_parent(short m)
+{
+	return (short)field16(s1m_material(m) + 8);
+}
+
+/* (the original's material_effects_fallback_effect_type) */
+static short s1m_fallback(short type)
+{
+	switch (type)
+	{
+	case 16: case 17: return 15;
+	case 19: return 16;
+	case 20: return 19;
+	case 13: return 14;
+	case 8: return 5;
+	default: return NONE;
+	}
+}
+
+/* a foot tag's entry of the effect type (or its fallback) with materials in
+the list (0xC sounds, 0x18 effects): the list's material entry of material
+or its nearest parent, 0 none */
+static unsigned long s1m_find_material(long foot, short effect_type, unsigned long list, short material)
+{
+	struct h3_cache_tag t;
+	long types = 0, count = 0, k;
+	unsigned long entries = 0, elements = 0;
+	short type, current, guard;
+
+	if (foot == NONE || !h3_cache_tag_get(s1.cache, foot, &t) || t.group_tag != 'foot' || !t.address ||
+		!h3_cache_block(s1.cache, t.address, 0x24, &types, &entries))
+	{
+		return 0;
+	}
+	for (type = effect_type; type != NONE; type = s1m_fallback(type))
+	{
+		if (type < types && h3_cache_block(s1.cache, entries + 0x24 * (unsigned long)type + list, 0x28, &count, &elements) && count > 0)
+			break;
+	}
+	if (type == NONE)
+		return 0;
+	for (current = material, guard = 0; s1m_material_valid(current) && guard < 32; current = s1m_parent(current), guard++)
+	{
+		for (k = 0; k < count; k++)
+		{
+			unsigned long e = elements + 0x28 * (unsigned long)k;
+
+			if (field16(e + 0x24) == current)
+				return e;
+		}
+	}
+	return 0;
+}
+
+/* the object's own foot tag's entry, else the one of its own global
+material's (or its parents') foot tag (global_material_material_effect_find_material_recursive) */
+static unsigned long s1m_find(long foot, short own_material, short effect_type, unsigned long list, short target)
+{
+	unsigned long e = s1m_find_material(foot, effect_type, list, target);
+	short current, guard;
+
+	for (current = own_material, guard = 0; !e && s1m_material_valid(current) && guard < 32; current = s1m_parent(current), guard++)
+	{
+		long own_foot = h3_cache_reference(s1.cache, s1m_material(current) + 0x154);
+
+		if (own_foot != NONE)
+			e = s1m_find_material(own_foot, effect_type, list, target);
+	}
+	return e;
+}
+
+/* a tag's sounds onto the list (a sound; an effect's sound parts), at most room */
+static int s1m_add_sounds(long tag, long *sounds, int count, int room)
+{
+	struct h3_cache_tag t;
+	long events = 0, e, k, n;
+	unsigned long event_at = 0;
+	long found[8];
+	int found_count = 0;
+
+	if (tag == NONE || !h3_cache_tag_get(s1.cache, tag, &t) || !t.address)
+		return count;
+	if (t.group_tag == 'snd!')
+		found[found_count++] = tag;
+	else if (t.group_tag == 'effe' && h3_cache_block(s1.cache, t.address + 0x2C, 0x44, &events, &event_at))
+	{
+		/* (effe: events 0x2C (0x44), parts 0x20 (0x60): its tag at 0x10) */
+		for (e = 0; e < events && found_count < 8; e++)
+		{
+			long parts = 0;
+			unsigned long part_at = 0;
+
+			if (!h3_cache_block(s1.cache, event_at + 0x44 * (unsigned long)e + 0x20, 0x60, &parts, &part_at))
+				continue;
+			for (k = 0; k < parts && found_count < 8; k++)
+			{
+				long part = h3_cache_reference(s1.cache, part_at + 0x60 * (unsigned long)k + 0x10);
+				struct h3_cache_tag pt;
+
+				if (part != NONE && h3_cache_tag_get(s1.cache, part, &pt) && pt.group_tag == 'snd!')
+					found[found_count++] = part;
+			}
+		}
+	}
+	for (k = 0; k < found_count && count < room; k++)
+	{
+		long sound = sound_get(found[k]);
+
+		for (n = 0; n < count && sounds[n] != sound; n++)
+			;
+		if (sound != NONE && n == count)
+			sounds[count++] = sound;
+	}
+	return count;
+}
+
+/* the sounds Halo 3 plays for an effect type of an object (its foot tag,
+its own global material) on a surface's global material, the object's
+sweetener size (0 small, 1 medium, 2 large; NONE none): their s1 sounds */
+static int s1m_sounds(long foot, short own_material, short target, short effect_type, short size, long *sounds, int room)
+{
+	short resolved = effect_type == 13 ? 14 : effect_type;
+	boolean looping = effect_type == 13 || effect_type == 14;
+	unsigned long first = s1m_find(foot, own_material, resolved, 0xC, target);
+	unsigned long second = s1m_find(foot, own_material, effect_type, 0x18, target);
+	unsigned long surface = s1m_material_valid(target) ? s1m_material(target) : 0;
+	int count = 0;
+
+	if (first)
+	{
+		count = s1m_add_sounds(h3_cache_reference(s1.cache, first), sounds, count, room);
+		count = s1m_add_sounds(h3_cache_reference(s1.cache, first + 0x10), sounds, count, room);
+		/* (the sweetener: the surface's effect sound of that size, or its looping one) */
+		if (field8(first + 0x26) == 1 && size >= 0 && size < 3 && surface && !looping)
+			count = s1m_add_sounds(h3_cache_reference(s1.cache, surface + 0x40 + 0x10 * (unsigned long)size), sounds, count, room);
+	}
+	if (second)
+	{
+		count = s1m_add_sounds(h3_cache_reference(s1.cache, second), sounds, count, room);
+		count = s1m_add_sounds(h3_cache_reference(s1.cache, second + 0x10), sounds, count, room);
+		if (field8(second + 0x26) == 1 && size >= 0 && size < 3 && surface && !looping)
+			count = s1m_add_sounds(h3_cache_reference(s1.cache, surface + 0xC0 + 0x10 * (unsigned long)size), sounds, count, room);
+	}
+	return count;
+}
+
+/* the H3 bipd named by a name part pair: its foot tag and size */
+static void s1m_biped_read(int which, char const *a, char const *b)
+{
+	long i;
+
+	s1m.biped_foot[which] = NONE;
+	for (i = 0; i < s1.tag_count; i++)
+	{
+		struct h3_cache_tag t;
+		char const *name;
+
+		if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'bipd' || !t.address)
+			continue;
+		name = h3_cache_tag_name(s1.cache, i);
+		if (!name || !strstr(name, a) || !strstr(name, b))
+			continue;
+		s1m.biped_foot[which] = h3_cache_reference(s1.cache, t.address + 0x80);
+		s1m.biped_size[which] = field8(t.address + 0x1A);
+		s1m.biped_melee_sound[which] = h3_cache_reference(s1.cache, t.address + 0x90);
+		/* (its model, the object's 0x34: the hlmt's materials, 0x7C (0x14 each, the global material at 0x10)) */
+		{
+			long model = h3_cache_reference(s1.cache, t.address + 0x34), count = 0;
+			struct h3_cache_tag mt;
+			unsigned long materials = 0;
+
+			long k;
+
+			/* (the Spartan's: hard_metal_thin_hum_masterchief its body, energy_shield_thin_hum_masterchief its shield) */
+			s1m.biped_material[which][0] = s1m.biped_material[which][1] = NONE;
+			if (model != NONE && h3_cache_tag_get(s1.cache, model, &mt) && mt.address &&
+				h3_cache_block(s1.cache, mt.address + 0x7C, 0x14, &count, &materials))
+			{
+				for (k = 0; k < count; k++)
+				{
+					short m = (short)field16(materials + 0x14 * (unsigned long)k + 0x10);
+					char const *global = s1m_material_valid(m) ? h3_cache_string(s1.cache, field32(s1m_material(m))) : NULL;
+					int shield = global && strstr(global, "shield") ? 1 : 0;
+
+					if (global && s1m.biped_material[which][shield] == NONE)
+						s1m.biped_material[which][shield] = m;
+				}
+			}
+		}
+		platform_log("h3 sound1: %s's footsteps: %s (size %d), its materials %d and %d (shield), its melee sound %s", name,
+			s1m.biped_foot[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_foot[which]) : "no material effects", (int)s1m.biped_size[which],
+			(int)s1m.biped_material[which][0], (int)s1m.biped_material[which][1],
+			s1m.biped_melee_sound[which] != NONE ? h3_cache_tag_name(s1.cache, s1m.biped_melee_sound[which]) : "none");
+		if (s1m.biped_foot[which] != NONE)
+			return;
+	}
+}
+
+/* the kit's sounds that start outside h3_sound1_ce_impulse (looping
+sounds, a weapon's charging) and that Halo 3 has none of here: made silent
+for the level, their gains 0, as Halo 2's silent rows (h2_sound.c) */
+static void s1m_silence_kit(void)
+{
+	static char const *const silent[] =
+	{
+		/* (the kit plasma rifle's charge: Halo 3's plasma rifle has no charge; the plasma pistol's is its own, played here) */
+		"sound\\sfx\\weapons\\plasma rifle\\startcharge",
+		NULL
+	};
+	long k, silenced = 0;
+
+	for (k = 0; silent[k]; k++)
+	{
+		long tag_index = tag_loaded(SOUND_DEFINITION_TAG, silent[k]);
+		struct sound_definition *d = tag_index != NONE ? (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index) : NULL;
+
+		if (!d)
+			continue;
+		d->gain_modifier = 0.0f;
+		d->zero_gain_modifier = 0.0f;
+		d->one_gain_modifier = 0.0f;
+		silenced++;
+	}
+	platform_log("h3 sound1: %ld kit sounds Halo 3 has none of made silent", silenced);
+}
+
+/* (a level's: read again on the next) */
+static void s1m_forget(void)
+{
+	if (s1m.read && s1.map[0])
+		platform_log("h3 sound1: %s: %lu material effect sounds played, %lu events with none", s1.map, s1m.played, s1m.missed);
+	memset(&s1m, 0, sizeof(s1m));
+}
+
+static void s1m_read(void)
+{
+	long matg = tag_index_of('matg', NULL);
+	struct h3_cache_tag t;
+
+	memset(&s1m, 0, sizeof(s1m));
+	s1m.surface_bsp = NONE;
+	s1m.biped_foot[0] = s1m.biped_foot[1] = NONE;
+	s1m.read = TRUE;
+	if (matg == NONE || !h3_cache_tag_get(s1.cache, matg, &t) || !t.address ||
+		!h3_cache_block(s1.cache, t.address + S1_MATG_MATERIALS, S1_MATERIAL_SIZE, &s1m.material_count, &s1m.materials))
+	{
+		s1m.material_count = 0;
+		return;
+	}
+	s1m_biped_read(0, "masterchief", "mp");
+	s1m_biped_read(1, "elite", "mp");
+	/* (a campaign level's files hold the campaign's player bipeds, not the multiplayer ones) */
+	if (s1m.biped_foot[0] == NONE)
+		s1m_biped_read(0, "characters\\masterchief\\masterchief", "masterchief");
+	if (s1m.biped_foot[1] == NONE)
+		s1m_biped_read(1, "characters\\dervish\\dervish", "dervish");
+	s1m.biped_dialog[0][0] = sound_named("dialog\\combat\\masterchief\\dth");
+	s1m.biped_dialog[0][1] = sound_named("dialog\\combat\\masterchief\\dth_slnt");
+	s1m.biped_dialog[1][0] = sound_named("dialog\\combat\\elite_mp\\dth");
+	s1m.biped_dialog[1][1] = sound_named("dialog\\combat\\elite_mp\\dth_slnt");
+	s1m.ce_elite = tag_loaded('bipd', "h3\\characters\\mp_elite");
+	s1m.ce_spartan = tag_loaded('bipd', "characters\\cyborg_mp\\cyborg_mp");
+	platform_log("h3 sound1: %ld global materials; footsteps from the bipeds' material effects", s1m.material_count);
+}
+
+/* the global material of a structure surface's collision material (the
+made BSP's: its nth sbsp's, 0x28: 0x18 each, the global material at 0x10) */
+static short s1m_surface_material(short collision_material)
+{
+	long bsp = h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp();
+
+	if (bsp != s1m.surface_bsp)
+	{
+		long i, order = 0;
+		unsigned long elements = 0;
+
+		s1m.surface_bsp = bsp;
+		s1m.surface_count = 0;
+		for (i = 0; i < s1.tag_count && bsp != NONE; i++)
+		{
+			struct h3_cache_tag t;
+
+			if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'sbsp')
+				continue;
+			if (order++ != bsp)
+				continue;
+			if (t.address && h3_cache_block(s1.cache, t.address + S1_SBSP_COLLISION_MATERIALS, S1_COLLISION_MATERIAL_SIZE,
+				&s1m.surface_count, &elements))
+			{
+				long k;
+
+				if (s1m.surface_count > S1_SURFACE_MATERIALS)
+					s1m.surface_count = S1_SURFACE_MATERIALS;
+				for (k = 0; k < s1m.surface_count; k++)
+					s1m.surface[k] = (short)field16(elements + S1_COLLISION_MATERIAL_SIZE * (unsigned long)k + 0x10);
+			}
+			break;
+		}
+	}
+	return collision_material >= 0 && collision_material < s1m.surface_count ? s1m.surface[collision_material] : NONE;
+}
+
+/* (STAND-IN: an object's surface - this engine's collision models keep
+only this engine's material type -: the first of the globals' materials of
+that type by its name, h2_effects_surface_material's rule) */
+static short s1m_material_of_type(short type)
+{
+	short m;
+	long k;
+	char const *name;
+
+	for (m = 0; m < s1m.material_count && type != NONE; m++)
+	{
+		if (h2_effects_surface_material(h3_cache_string(s1.cache, field32(s1m_material(m)))) == type)
+			return m;
+	}
+	/* (a type no Halo 3 material's name stands for - the sentinel's and the
+	monitor's, the Halo 2 vehicles' armor -: the material h2_effects.c's
+	impacts give it) */
+	for (k = 0; type != NONE && (name = h2_effects_material_stand_in(type, k)) != NULL; k++)
+	{
+		for (m = 0; m < s1m.material_count; m++)
+		{
+			if (!strcmp(h3_cache_string(s1.cache, field32(s1m_material(m))), name))
+				return m;
+		}
+	}
+	return NONE;
+}
+
+/* a player's biped: its Halo 3 biped's (the Spartan's or the Elite's); NONE another object */
+static int s1m_player_biped(long object_index)
+{
+	struct object_datum const *o = object_try_and_get(object_index);
+
+	if (!o || o->object.type != _object_type_biped || o->definition_index == NONE)
+		return -1;
+	if (o->definition_index == s1m.ce_elite)
+		return 1;
+	/* (the kit's player biped; a campaign level's player's, whatever stands in for it) */
+	return o->definition_index == s1m.ce_spartan || ((struct unit_datum const *)o)->unit.player_index != NONE ? 0 : -1;
+}
+
+/* a made character's biped (h3_characters.c's h3\characters\<name>): its
+Halo 3 biped's material effects (the object's 0x80) and sweetener size
+(0x1A), read the first time it steps; NONE: not a made character's */
+static long s1m_character(long definition_index)
+{
+	long k;
+	char const *path;
+	struct h3_cache_tag t;
+	long tag;
+
+	for (k = 0; k < s1m.character_count; k++)
+	{
+		if (s1m.characters[k].ce_definition == definition_index)
+			return k;
+	}
+	if (s1m.character_count >= S1_CHARACTERS || !(path = h3_characters_biped_h3_name(tag_get_name(definition_index))))
+		return NONE;
+	k = s1m.character_count++;
+	s1m.characters[k].ce_definition = definition_index;
+	s1m.characters[k].foot = NONE;
+	tag = h3_cache_find_tag(s1.cache, 'bipd', path);
+	if (tag != NONE && h3_cache_tag_get(s1.cache, tag, &t) && t.address)
+	{
+		s1m.characters[k].foot = h3_cache_reference(s1.cache, t.address + 0x80);
+		s1m.characters[k].size = field8(t.address + 0x1A);
+	}
+	platform_log("h3 sound1: %s (%s)'s footsteps: %s (size %d)", tag_get_name(definition_index), path,
+		s1m.characters[k].foot != NONE ? h3_cache_tag_name(s1.cache, s1m.characters[k].foot) : "no material effects", (int)s1m.characters[k].size);
+	return k;
+}
+
+/* a player's material by this engine's type: its shield's (the cyborg's
+and the Elite's energy shield types) or its body's */
+static short s1m_player_material(int which, short material_type)
+{
+	int shield = material_type == _material_cyborg_energy_shield || material_type == _material_elite_energy_shield;
+
+	return s1m.biped_material[which][shield] != NONE ? s1m.biped_material[which][shield] : s1m.biped_material[which][!shield];
+}
+
+/* a Halo 3 object's surface's global material: its collision model's
+material (the model's 0x10; materials 0x14, 4 each: the name) of that index
+named in the model's materials (hlmt 0x7C, 0x14 each: the name, its global
+material at 0x10) - h3_level.c's prop_collision_types' rule; its first
+material where the index is none of them */
+static short s1m_object_tag_material(long tag, short material_index)
+{
+	struct h3_cache_tag t, mt, ct;
+	long model, collision, named = 0, count = 0, k;
+	unsigned long names = 0, materials = 0;
+	unsigned long name = 0;
+
+	if (tag == NONE || !h3_cache_tag_get(s1.cache, tag, &t) || !t.address ||
+		(model = h3_cache_reference(s1.cache, t.address + 0x34)) == NONE || !h3_cache_tag_get(s1.cache, model, &mt) || !mt.address ||
+		!h3_cache_block(s1.cache, mt.address + 0x7C, 0x14, &named, &names) || named < 1)
+	{
+		return NONE;
+	}
+	collision = h3_cache_reference(s1.cache, mt.address + 0x10);
+	if (material_index >= 0 && collision != NONE && h3_cache_tag_get(s1.cache, collision, &ct) && ct.address &&
+		h3_cache_block(s1.cache, ct.address + 0x14, 4, &count, &materials) && material_index < count)
+	{
+		name = field32(materials + 4 * (unsigned long)material_index);
+	}
+	for (k = 0; k < named && name; k++)
+	{
+		if (field32(names + 0x14 * (unsigned long)k) == name)
+			return (short)field16(names + 0x14 * (unsigned long)k + 0x10);
+	}
+	return (short)field16(names + 0x10);
+}
+
+/* a vehicle's Halo 3 vehicle in this level's files: the one its tag's last
+part names (h2_vehicles.c makes h2\vehicles\banshee from
+objects\vehicles\banshee\banshee), NONE if this level has none */
+static long s1m_vehicle_tag(long definition_index)
+{
+	char const *name = tag_get_name(definition_index), *last;
+	char path[160];
+	long tag, i;
+
+	if (!name || !(last = strrchr(name, '\\')) || !last[1])
+		return NONE;
+	last++;
+	snprintf(path, sizeof(path), "objects\\vehicles\\%s\\%s", last, last);
+	tag = h3_cache_find_tag(s1.cache, 'vehi', path);
+	/* (one kept elsewhere - a mounted turret, objects\weapons\turret\... -: the vehicle of that last part) */
+	for (i = 0; tag == NONE && i < s1.tag_count; i++)
+	{
+		struct h3_cache_tag t;
+		char const *h3_name, *slash;
+
+		if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'vehi' || !t.address)
+			continue;
+		h3_name = h3_cache_tag_name(s1.cache, i);
+		slash = h3_name ? strrchr(h3_name, '\\') : NULL;
+		if (slash && !strcmp(slash + 1, last))
+			tag = i;
+	}
+	return tag;
+}
+
+/* an object's surface: a player's, its Halo 3 biped model's material of that type; a level object's, its Halo 3
+object's; NONE another's */
+static short s1m_object_material(long object_index, short material_type, short material_index)
+{
+	struct object_datum const *o = object_try_and_get(object_index);
+	int which = s1m_player_biped(object_index);
+
+	if (which >= 0)
+		return s1m_player_material(which, material_type);
+	if (!o)
+		return NONE;
+	if (!s1m.known || o->definition_index != s1m.known_definition)
+	{
+		s1m.known = TRUE;
+		s1m.known_definition = o->definition_index;
+		s1m.known_tag = h3_level_object_h3_tag(o->definition_index);
+		if (s1m.known_tag == NONE && o->object.type == _object_type_vehicle)
+			s1m.known_tag = s1m_vehicle_tag(o->definition_index);
+	}
+	return s1m_object_tag_material(s1m.known_tag, material_index);
+}
+
+static short s1m_collision_material(struct collision_result const *c)
+{
+	short m = NONE;
+	struct object_datum const *o = c->type == _collision_result_object ? object_try_and_get(c->object_index) : NULL;
+
+	snprintf(s1m.last_surface, sizeof(s1m.last_surface), "collision %d, this engine's type %d, material %d%s%s", (int)c->type,
+		(int)c->material_type, (int)c->material_index, o ? ", object " : "", o ? tag_get_name(o->definition_index) : "");
+
+	if (c->type == _collision_result_structure)
+		m = s1m_surface_material(c->material_index);
+	else if (c->type == _collision_result_object)
+		m = s1m_object_material(c->object_index, c->material_type, c->material_index);
+	if (!s1m_material_valid(m))
+		m = s1m_material_of_type(c->material_type);
+	return m;
+}
+
+/* the original's proximity: only near a listener (material_effect_find_effects's radii) */
+static boolean s1m_near(real_point3d const *point, short effect_type)
+{
+	float radius = effect_type == 12 ? 40.0f : effect_type == 13 || effect_type == 14 ? 15.0f :
+		effect_type == 15 || effect_type == 17 ? 70.0f : effect_type >= 11 ? 20.0f : 10.0f;
+
+	return s1.listener_known && distance_to_listener(point) <= radius;
+}
+
+/* (HALO_H3_SOUND1_LOG=1: a lookup that found nothing - the foot tag's
+materials for that type in both lists and the surface's parents, once a foot and type) */
+static void s1m_log_missed(long foot, short effect_type, short target)
+{
+	static struct { long foot; short type; } seen[64];
+	static long seen_count;
+	struct h3_cache_tag t;
+	long types = 0, k, list;
+	unsigned long entries = 0;
+	char text[900];
+	int n = 0;
+	short current, guard;
+
+	for (k = 0; k < seen_count; k++)
+	{
+		if (seen[k].foot == foot && seen[k].type == effect_type)
+			return;
+	}
+	if (seen_count < 64)
+	{
+		seen[seen_count].foot = foot;
+		seen[seen_count++].type = effect_type;
+	}
+	if (foot == NONE || !h3_cache_tag_get(s1.cache, foot, &t) || !t.address || !h3_cache_block(s1.cache, t.address, 0x24, &types, &entries))
+		return;
+	n += snprintf(text + n, sizeof(text) - n, "h3 sound1: %s type %d (of %ld):", h3_cache_tag_name(s1.cache, foot), (int)effect_type, types);
+	for (list = 0; list < 2 && effect_type < types; list++)
+	{
+		long count = 0;
+		unsigned long elements = 0;
+
+		h3_cache_block(s1.cache, entries + 0x24 * (unsigned long)effect_type + (list ? 0x18 : 0xC), 0x28, &count, &elements);
+		n += snprintf(text + n, sizeof(text) - n, " list %ld:", list);
+		for (k = 0; k < count && n < (int)sizeof(text) - 80; k++)
+		{
+			short m = (short)field16(elements + 0x28 * (unsigned long)k + 0x24);
+
+			n += snprintf(text + n, sizeof(text) - n, " %s", s1m_material_valid(m) ? h3_cache_string(s1.cache, field32(s1m_material(m))) : "?");
+		}
+	}
+	n += snprintf(text + n, sizeof(text) - n, "; the surface's chain:");
+	for (current = target, guard = 0; s1m_material_valid(current) && guard < 32 && n < (int)sizeof(text) - 80; current = s1m_parent(current), guard++)
+		n += snprintf(text + n, sizeof(text) - n, " %s", h3_cache_string(s1.cache, field32(s1m_material(current))));
+	platform_log("%s", text);
+}
+
+/* Halo 3's sounds of the event played at the point: whether any played */
+static boolean s1m_play(char const *what, long foot, short own_material, short target, short effect_type, short size,
+	real_point3d const *point, float scale)
+{
+	long sounds[8];
+	int count, k;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!s1m.material_count || !s1m_near(point, effect_type))
+		return FALSE;
+	count = s1m_sounds(foot, own_material, target, effect_type, size, sounds, 8);
+	if (s1_log(1))
+		platform_log("h3 sound1: %s: type %d on %s (%d): %d sounds%s%s", what, (int)effect_type,
+			s1m_material_valid(target) ? h3_cache_string(s1.cache, field32(s1m_material(target))) : "?", (int)target, count,
+			count ? ", the first " : "", count ? h3_cache_tag_name(s1.cache, s1.sounds[sounds[0]].tag) : "");
+	if (!count)
+	{
+		s1m.missed++;
+		if (s1_log(1))
+			s1m_log_missed(foot, effect_type, target);
+	}
+	if (!s1m_material_valid(target) && s1_log(1))
+		platform_log("h3 sound1: %s: no surface material (%s)", what, s1m.last_surface);
+	for (k = 0; k < count; k++)
+	{
+		struct s1_play p;
+
+		sound_preload(sounds[k]);
+		play_defaults(&p, sounds[k]);
+		p.scale = scale >= 0.0f && scale <= 1.0f ? scale : 1.0f;
+		p.three_d = TRUE;
+		p.point = *point;
+		play(&p);
+		s1m.played++;
+	}
+	return count > 0;
+}
+
+/* ---------- private code: vehicles' and particles' impacts, contacts and engines
+
+How the original sounds a vehicle touching things (Halo 3's
+physics/impacts.cpp c_impact::update_state and update_effects,
+physics/havok_vehicle_physics.cpp; summers-aaron/halo-3 fd0106503):
+- a collision: the impact's speed into the surface between 0.6 and 4 wu/s
+  for a vehicle (0.3..2 for a character) scales its sound, the vehicle's
+  material effects' type 10 + its sweetener size on the surface's material
+  (impacts_find_material_effects), at most one in half a second;
+- a contact (a friction point - a wheel - on the ground, or the hull):
+  rolling while its speed is over 0.05 wu/s and its sideways slip under an
+  eighth of it (volume (speed - 0.05) / (7 - 0.05)), else grinding while the
+  slip is over 0.05 (volume (slip - 0.05) / (4 - 0.05)); a vehicle's
+  contacts on one surface material are one sound (the grinding ones when
+  they are as many as the rolling ones, their volumes averaged). The sound
+  is the material effects' rolling entry's looping sound (type 14; grinding
+  looks up rolling's and plays the loop's alternate), with the surface
+  material's looping sweetener where the entry asks; started after 3
+  updates in the state, stopped half a second after its last.
+- a particle's first collision: its prt3's collision attachments (prt3
+  flags 0, attachments 4 - 0x14 each: the tag 0, the event 0x10, 1 a
+  collision): a sound played at it, or a material effects tag's type 10
+  (particle_impact) on the surface, small when the prt3's flag 4 is set,
+  its volume the speed less 0.5 wu/s (effects/particle.cpp
+  particle_handle_collision_event, particle_movement_definitions.cpp). */
+
+enum
+{
+	S1V_VEHICLES = 48,
+	S1V_CONTACTS = 24,
+	S1V_ENGINES = 24,
+	S1V_ENGINE_LOOPS = 4,
+	S1V_PARTICLES = 96,
+	S1V_PARTICLE_SEEN = 256,
+	S1V_OBJECT_ATTACHMENTS = 0xBC,
+};
+
+/* (a vehicle definition's Halo 3 vehicle: its foot, size, material) */
+struct s1v_vehicle
+{
+	long ce_definition;
+	long tag;
+	long foot;
+	short size;
+	short material;
+	short wheel_material;       /* (its first friction point's collision global material: its wheels' contacts') */
+};
+
+struct s1v_contact
+{
+	boolean used;
+	long vehicle;               /* (the object) */
+	short material;             /* (the surface's global material) */
+	boolean wheel;              /* (its wheels' - their material's, no material effects of the vehicle's -, else the hull's) */
+	long tick;                  /* (the update its points were added in) */
+	short rolling, grinding;
+	float rolling_volume, grinding_volume;
+	real_point3d point;
+	short state;                /* (2 rolling, 3 grinding, 1 neither) */
+	short in_state;             /* (updates in a sounding state) */
+	short quiet;                /* (updates since it last sounded) */
+	long loop[2];
+	float volume;
+};
+
+struct s1v_engine
+{
+	long ce_definition;
+	short function_index;       /* (the stand-in's loop's scale: this engine's object function, NONE none) */
+	long tags[S1V_ENGINE_LOOPS];
+	long tag_count;
+};
+
+static struct
+{
+	boolean read;
+	struct s1v_vehicle vehicles[S1V_VEHICLES];
+	long vehicle_count;
+	struct { long object; long tick; } crashes[16];
+	struct s1v_contact contacts[S1V_CONTACTS];
+	struct s1v_engine engines[S1V_ENGINES];
+	long engine_count;
+	struct { long object; long engine; long loops[S1V_ENGINE_LOOPS]; } engine_objects[S1V_VEHICLES];
+	float engines_timer;
+	struct { long ce_definition; long prt3; } particles[S1V_PARTICLES];
+	long particle_count;
+	long particle_seen[S1V_PARTICLE_SEEN];
+	long particle_seen_next;
+	unsigned long crashes_played, contacts_started, particle_sounds;
+} s1v;
+
+static void s1v_forget(void)
+{
+	long k;
+
+	if (s1v.read && s1.map[0])
+		platform_log("h3 sound1: %s: %lu vehicle collisions, %lu rolling/grinding loops, %lu particle collisions sounded", s1.map,
+			s1v.crashes_played, s1v.contacts_started, s1v.particle_sounds);
+	memset(&s1v, 0, sizeof(s1v));
+	for (k = 0; k < S1V_PARTICLE_SEEN; k++)
+		s1v.particle_seen[k] = NONE;
+	s1v.read = FALSE;
+}
+
+/* (the H3 object's own global material: its model's first named material) */
+static short s1v_own_material(long tag)
+{
+	return s1m_object_tag_material(tag, NONE);
+}
+
+/* a vehicle definition's Halo 3 vehicle (its foot, size, material), NULL if this level has none */
+static struct s1v_vehicle *s1v_vehicle_of(long definition_index)
+{
+	long k;
+	struct s1v_vehicle *v;
+	struct h3_cache_tag t;
+
+	for (k = 0; k < s1v.vehicle_count; k++)
+	{
+		if (s1v.vehicles[k].ce_definition == definition_index)
+			return s1v.vehicles[k].tag != NONE ? &s1v.vehicles[k] : NULL;
+	}
+	if (s1v.vehicle_count >= S1V_VEHICLES)
+		return NULL;
+	v = &s1v.vehicles[s1v.vehicle_count++];
+	memset(v, 0, sizeof(*v));
+	v->ce_definition = definition_index;
+	v->tag = h3_level_object_h3_tag(definition_index);
+	if (v->tag == NONE)
+		v->tag = s1m_vehicle_tag(definition_index);
+	v->foot = NONE;
+	v->material = NONE;
+	if (v->tag != NONE && h3_cache_tag_get(s1.cache, v->tag, &t) && t.address)
+	{
+		v->foot = h3_cache_reference(s1.cache, t.address + 0x80);
+		v->size = (short)(signed char)field8(t.address + 0x1A);
+		v->material = s1v_own_material(v->tag);
+		/* (the havok vehicle physics, 0x338: friction points 0x48, 0x4C each, the collision global material 0x40) */
+		{
+			long count = 0;
+			unsigned long at = 0;
+
+			v->wheel_material = NONE;
+			if (h3_cache_block(s1.cache, t.address + 0x338 + 0x48, 0x4C, &count, &at) && count > 0)
+				v->wheel_material = (short)field16(at + 0x40);
+			if (!s1m_material_valid(v->wheel_material))
+				v->wheel_material = v->material;
+		}
+	}
+	platform_log("h3 sound1: vehicle %s: %s, material effects %s, size %d, material %s, its wheels' %s", tag_get_name(definition_index),
+		v->tag != NONE ? h3_cache_tag_name(s1.cache, v->tag) : "no Halo 3 vehicle",
+		v->foot != NONE ? h3_cache_tag_name(s1.cache, v->foot) : "none", (int)v->size,
+		s1m_material_valid(v->material) ? h3_cache_string(s1.cache, field32(s1m_material(v->material))) : "none",
+		s1m_material_valid(v->wheel_material) ? h3_cache_string(s1.cache, field32(s1m_material(v->wheel_material))) : "none");
+	return v->tag != NONE ? v : NULL;
+}
+
+/* the surface's global material under a point (structure or object), the
+engine's material type the stand-in where neither tells */
+static short s1v_surface_under(long ignore, real_point3d const *point, real_vector3d const *normal, short material_type)
+{
+	struct collision_result collision;
+	real_point3d from = *point;
+	real_vector3d down;
+
+	from.x += normal->i * 0.1f;
+	from.y += normal->j * 0.1f;
+	from.z += normal->k * 0.1f;
+	down.i = -normal->i * 0.5f;
+	down.j = -normal->j * 0.5f;
+	down.k = -normal->k * 0.5f;
+	if (collision_test_vector(_collision_test_objects_sight_blocking_flags | FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit),
+		&from, &down, ignore, &collision))
+	{
+		return s1m_collision_material(&collision);
+	}
+	return s1m_material_of_type(material_type);
+}
+
+/* the surface material of a contact the engine found (its object, its
+collision material index, its material type) */
+static short s1v_contact_material(long object_index, short material_index, short material_type)
+{
+	struct collision_result c;
+
+	memset(&c, 0, sizeof(c));
+	c.type = object_index != NONE ? _collision_result_object : _collision_result_structure;
+	c.object_index = object_index;
+	c.material_index = material_index;
+	c.material_type = material_type;
+	return s1m_collision_material(&c);
+}
+
+/* (vehicles.c's create_crashing_effects) a vehicle's hull hitting the
+ground or a wall, its speed change an update */
+static void h3_sound1_vehicle_crash_locked(long vehicle_index, real_point3d const *point, real_vector3d const *normal, real speed)
+{
+	struct object_datum const *o = object_try_and_get(vehicle_index);
+	struct s1v_vehicle *v;
+	float per_second = speed * (float)TICKS_PER_SECOND, scale;
+	long k, slot = 0, oldest = 0x7FFFFFFF;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!o || o->object.type != _object_type_vehicle || !(v = s1v_vehicle_of(o->definition_index)) || v->foot == NONE)
+		return;
+	/* (Halo 3's vehicle impact: 0.6 .. 4 wu/s) */
+	if (per_second <= 0.6f)
+		return;
+	scale = (MIN(per_second, 4.0f) - 0.6f) / (4.0f - 0.6f);
+	/* (one an object in half a second: impacts_minimum_collision_time) */
+	for (k = 0; k < (long)NUMBEROF(s1v.crashes); k++)
+	{
+		if (s1v.crashes[k].object == vehicle_index && s1v.crashes[k].tick != 0)
+		{
+			if (s1.ticks >= s1v.crashes[k].tick && s1.ticks - s1v.crashes[k].tick < TICKS_PER_SECOND / 2)
+				return;
+			slot = k;
+			oldest = -1;
+			break;
+		}
+		if (s1v.crashes[k].tick < oldest)
+		{
+			oldest = s1v.crashes[k].tick;
+			slot = k;
+		}
+	}
+	s1v.crashes[slot].object = vehicle_index;
+	s1v.crashes[slot].tick = s1.ticks ? s1.ticks : 1;
+	if (s1m_play("vehicle collision", v->foot, v->material, s1v_surface_under(vehicle_index, point, normal, NONE),
+		(short)(10 + PIN(v->size, 0, 2)), PIN(v->size, 0, 2), point, scale))
+	{
+		s1v.crashes_played++;
+	}
+}
+
+/* the looping sounds of a contact's state on a surface: the rolling
+entry's (first list) loop, and the surface material's looping sweetener
+where the entry asks (material_effect_find_effects for types 13/14) */
+static int s1v_contact_loops(long foot, short own_material, short target, short size, long *tags)
+{
+	unsigned long e = s1m_find(foot, own_material, 14, 0xC, target);
+	int count = 0;
+	struct h3_cache_tag t;
+	long tag;
+
+	if (!e)
+		return 0;
+	tag = h3_cache_reference(s1.cache, e);
+	if (tag != NONE && h3_cache_tag_get(s1.cache, tag, &t) && t.group_tag == 'lsnd')
+		tags[count++] = tag;
+	if (field8(e + 0x26) == 1 && size >= 0 && s1m_material_valid(target))
+	{
+		tag = h3_cache_reference(s1.cache, s1m_material(target) + 0x70);
+		if (tag != NONE && h3_cache_tag_get(s1.cache, tag, &t) && t.group_tag == 'lsnd')
+			tags[count++] = tag;
+	}
+	return count;
+}
+
+/* a loop's gain by a scale 0..1: its class's gain bounds (inferred: the
+original's impact and engine loops pass their scale to the sound) */
+static float s1v_scale_gain(long loop, float scale)
+{
+	struct s1_class const *c;
+
+	if (loop == NONE || !s1.loops[loop].used)
+		return 1.0f;
+	c = &s1.classes[s1.loops[loop].sound_class];
+	scale = PIN(scale, 0.0f, 1.0f);
+	if (c->gain[1] - c->gain[0] < 0.5f)
+		return 0.25f + 0.75f * scale;
+	return db_to_gain((c->gain[0] - c->gain[1]) * (1.0f - scale));
+}
+
+static void s1v_contact_end(struct s1v_contact *c)
+{
+	int k;
+
+	for (k = 0; k < 2; k++)
+	{
+		if (c->loop[k] != NONE && s1.loops[c->loop[k]].used && s1.loops[c->loop[k]].owner == 7)
+			loop_stop(c->loop[k], FALSE);
+		c->loop[k] = NONE;
+	}
+	c->used = FALSE;
+}
+
+/* a contact's update's points summed: its state, its loops started,
+switched (rolling / grinding: the alternate), scaled or stopped */
+static void s1v_contact_settle(struct s1v_contact *c)
+{
+	struct object_datum const *o = object_try_and_get(c->vehicle);
+	struct s1v_vehicle *v = o ? s1v_vehicle_of(o->definition_index) : NULL;
+	short state = 1;
+	float volume = 0.0f;
+	int k;
+
+	if (!v || (!c->wheel && v->foot == NONE))
+	{
+		s1v_contact_end(c);
+		return;
+	}
+	if (c->grinding > 0 && c->grinding >= c->rolling)
+	{
+		state = 3;
+		volume = c->grinding_volume / (float)c->grinding;
+	}
+	else if (c->rolling > 0)
+	{
+		state = 2;
+		volume = c->rolling_volume / (float)c->rolling;
+	}
+	c->rolling = c->grinding = 0;
+	c->rolling_volume = c->grinding_volume = 0.0f;
+	if (state == 1)
+	{
+		/* (quiet half a second: its loops stopped) */
+		if (++c->quiet > TICKS_PER_SECOND / 2)
+			s1v_contact_end(c);
+		c->in_state = 0;
+		return;
+	}
+	c->quiet = 0;
+	c->in_state = (short)MIN(c->in_state + 1, 126);
+	c->state = state;
+	c->volume = volume;
+	if (c->loop[0] == NONE && c->loop[1] == NONE && c->in_state > 2 && s1m_near(&c->point, state == 3 ? 13 : 14))
+	{
+		long tags[2];
+		/* (a wheel's contact carries its friction point's material, not the
+		vehicle's material effects - impacts_find_material_effects reads the
+		object's only for a contact with no material of its own -; the hull's
+		the vehicle's) */
+		int count = c->wheel ? s1v_contact_loops(NONE, v->wheel_material, c->material, PIN(v->size, 0, 2), tags) :
+			s1v_contact_loops(v->foot, v->material, c->material, PIN(v->size, 0, 2), tags);
+
+		if (s1_log(1))
+			platform_log("h3 sound1: vehicle %s %s %s on %s: %d loops%s%s", tag_get_name(o->definition_index), c->wheel ? "wheels" : "hull",
+				state == 3 ? "grinding" : "rolling",
+				s1m_material_valid(c->material) ? h3_cache_string(s1.cache, field32(s1m_material(c->material))) : "?", count,
+				count ? ", the first " : "", count ? h3_cache_tag_name(s1.cache, tags[0]) : "");
+		for (k = 0; k < count; k++)
+		{
+			c->loop[k] = loop_start(tags[k], TRUE, c->vehicle, &c->point, 0.0f, 7, (long)(c - s1v.contacts));
+			if (c->loop[k] != NONE)
+				s1v.contacts_started++;
+		}
+		if (!count)
+			s1m.missed++;
+	}
+	for (k = 0; k < 2; k++)
+	{
+		if (c->loop[k] == NONE)
+			continue;
+		if (!s1.loops[c->loop[k]].used || s1.loops[c->loop[k]].owner != 7)
+		{
+			c->loop[k] = NONE;
+			continue;
+		}
+		s1.loops[c->loop[k]].alternate = state == 3;
+		s1.loops[c->loop[k]].scale_gain = s1v_scale_gain(c->loop[k], volume);
+		s1.loops[c->loop[k]].point = c->point;
+	}
+}
+
+/* (h2_vehicle_physics.c) one of a vehicle's points touching this update:
+a wheel's (its speed over the ground and its sideways slip past its
+threshold, wu/s), or the hull's (the body's speed, and the point's own
+speed along the surface - its sliding) */
+static void h3_sound1_vehicle_contact_locked(long vehicle_index, real_point3d const *point, long object_index, short material_index,
+	short material_type, real speed, real slip, boolean wheel)
+{
+	struct object_datum const *o = object_try_and_get(vehicle_index);
+	struct s1v_contact *c = NULL;
+	short material;
+	long k, free_slot = NONE;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!o || o->object.type != _object_type_vehicle || !s1v_vehicle_of(o->definition_index))
+		return;
+	material = s1v_contact_material(object_index, material_index, material_type);
+	for (k = 0; k < S1V_CONTACTS; k++)
+	{
+		struct s1v_contact *e = &s1v.contacts[k];
+
+		if (!e->used)
+		{
+			if (free_slot == NONE)
+				free_slot = k;
+			continue;
+		}
+		/* (a vehicle's earlier update summed as its next begins) */
+		if (e->vehicle == vehicle_index && e->tick != s1.ticks)
+		{
+			e->tick = s1.ticks;
+			s1v_contact_settle(e);
+			if (!e->used)
+			{
+				if (free_slot == NONE)
+					free_slot = k;
+				continue;
+			}
+		}
+		if (e->vehicle == vehicle_index && e->material == material && e->wheel == wheel)
+			c = e;
+	}
+	if (!c)
+	{
+		if (free_slot == NONE)
+			return;
+		c = &s1v.contacts[free_slot];
+		memset(c, 0, sizeof(*c));
+		c->used = TRUE;
+		c->vehicle = vehicle_index;
+		c->material = material;
+		c->wheel = wheel;
+		c->tick = s1.ticks;
+		c->loop[0] = c->loop[1] = NONE;
+	}
+	c->point = *point;
+	/* (impacts.cpp's rolling and sliding rule: a friction point's bounds - rolling while its speed is over 8 times its
+	slip, whole at 7 wu/s -, or a body's own contact's - over 1.25 times, whole at 0.5) */
+	if (speed > 0.05f && (slip < 0.001f || speed / slip > (wheel ? 8.0f : 1.25f)))
+	{
+		float top = wheel ? 7.0f : 0.5f;
+
+		c->rolling++;
+		c->rolling_volume += (MIN(speed, top) - 0.05f) / (top - 0.05f);
+	}
+	else if (slip > 0.05f)
+	{
+		c->grinding++;
+		c->grinding_volume += (MIN(slip, 4.0f) - 0.05f) / (4.0f - 0.05f);
+	}
+}
+
+/* the contacts of vehicles that touched nothing this update: summed as quiet */
+static void s1v_contacts_update(void)
+{
+	long k;
+
+	for (k = 0; k < S1V_CONTACTS; k++)
+	{
+		struct s1v_contact *c = &s1v.contacts[k];
+
+		if (c->used && c->tick != s1.ticks && (s1.ticks < c->tick || s1.ticks - c->tick > 1))
+		{
+			c->tick = s1.ticks;
+			if (!object_alive(c->vehicle))
+				s1v_contact_end(c);
+			else
+				s1v_contact_settle(c);
+		}
+	}
+}
+
+/* (the level's start) the made vehicles whose stand-in's engine is another
+vehicle's - the Banshee, Hornet, Chopper and Wraith are made from the
+Ghost, the Mongoose from the Warthog -: the stand-in's looping sounds taken
+off, the Halo 3 vehicle's own (its object's attachments, 0xBC: 0x20 each,
+the tag 0, the primary scale's string id 0x18) played on each of its
+objects here, by the scale function the stand-in's loop followed. Its
+boost's loops are h2_vehicles.c's; the engine's pitch does not follow
+(inferred) */
+static void s1v_engines_read(void)
+{
+	/* (h2_vehicles.c's made vehicles: h2\vehicles\<name>) */
+	static char const *const names[] =
+	{
+		"banshee", "hornet", "brute_chopper", "wraith", "mongoose", "mauler", "behemoth", "warthog", "warthog_gauss", "warthog_troop",
+		"ghost", "scorpion", "shade", "plasma_cannon", "machinegun_turret", NULL
+	};
+	long i;
+
+	s1v.engine_count = 0;
+	for (i = 0; names[i] && s1v.engine_count < S1V_ENGINES; i++)
+	{
+		char made[64], *last;
+		char const *name = made;
+		long definition_index;
+		struct object_definition *definition;
+		struct s1v_engine *e;
+		struct h3_cache_tag t;
+		long k, attachments = 0, h3_tag;
+		unsigned long at = 0;
+		boolean other = FALSE;
+		short function_index = NONE;
+
+		snprintf(made, sizeof(made), "h2\\vehicles\\%s", names[i]);
+		definition_index = tag_loaded('vehi', made);
+		if (definition_index == NONE || !(definition = object_definition_get(definition_index)))
+			continue;
+		last = made + 12;
+		for (k = 0; k < definition->object.attachments.count; k++)
+		{
+			struct object_attachment_definition const *a =
+				TAG_BLOCK_GET_ELEMENT(&definition->object.attachments, k, struct object_attachment_definition);
+			char const *loop_name = a->type.group_tag == LOOPING_SOUND_DEFINITION_TAG && a->type.index != NONE ? tag_get_name(a->type.index) : NULL;
+
+			if (loop_name && !strstr(loop_name, last))
+			{
+				other = TRUE;
+				if (function_index == NONE)
+					function_index = (short)(a->primary_scale_function_reference - 1);
+			}
+		}
+		if (!other || (h3_tag = s1m_vehicle_tag(definition_index)) == NONE || !h3_cache_tag_get(s1.cache, h3_tag, &t) || !t.address ||
+			!h3_cache_block(s1.cache, t.address + S1V_OBJECT_ATTACHMENTS, 0x20, &attachments, &at))
+		{
+			continue;
+		}
+		e = &s1v.engines[s1v.engine_count];
+		memset(e, 0, sizeof(*e));
+		e->ce_definition = definition_index;
+		e->function_index = function_index;
+		for (k = 0; k < attachments && e->tag_count < S1V_ENGINE_LOOPS; k++)
+		{
+			unsigned long q = at + 0x20 * (unsigned long)k;
+			long tag = h3_cache_reference(s1.cache, q);
+			struct h3_cache_tag lt;
+			char const *scale = field32(q + 0x18) ? h3_cache_string(s1.cache, field32(q + 0x18)) : "";
+			char const *tag_name = h3_cache_tag_name(s1.cache, tag);
+
+			if (tag == NONE || !h3_cache_tag_get(s1.cache, tag, &lt) || lt.group_tag != 'lsnd' || (scale && strstr(scale, "boost")) ||
+				(tag_name && strstr(tag_name, "boost")))
+			{
+				continue;
+			}
+			e->tags[e->tag_count++] = tag;
+			platform_log("h3 sound1: %s's engine: %s (scale %s)", name, h3_cache_tag_name(s1.cache, tag), scale && scale[0] ? scale : "none");
+		}
+		if (!e->tag_count)
+			continue;
+		/* (the stand-in's loops off: Halo 3's own play here) */
+		for (k = 0; k < definition->object.attachments.count; k++)
+		{
+			struct object_attachment_definition *a =
+				TAG_BLOCK_GET_ELEMENT(&definition->object.attachments, k, struct object_attachment_definition);
+			char const *loop_name = a->type.group_tag == LOOPING_SOUND_DEFINITION_TAG && a->type.index != NONE ? tag_get_name(a->type.index) : NULL;
+
+			if (loop_name && !strstr(loop_name, last))
+			{
+				platform_log("h3 sound1: %s: the stand-in's %s taken off (by function %d)", name, loop_name, (int)function_index);
+				a->type.index = NONE;
+			}
+		}
+		s1v.engine_count++;
+	}
+}
+
+/* each made vehicle of those: its Halo 3 loops started when it is near,
+stopped when it is gone or far, their gain by the stand-in's function */
+static void s1v_engines_update(float dt)
+{
+	long k, n;
+	struct object_iterator iterator;
+	struct object_datum *o;
+
+	if (!s1v.engine_count)
+		return;
+	/* (gone ones' loops stopped) */
+	for (k = 0; k < S1V_VEHICLES; k++)
+	{
+		long object = s1v.engine_objects[k].object;
+
+		if (!object || object == NONE)
+			continue;
+		if (!object_alive(object))
+		{
+			for (n = 0; n < S1V_ENGINE_LOOPS; n++)
+			{
+				long loop = s1v.engine_objects[k].loops[n];
+
+				if (loop != NONE && s1.loops[loop].used && s1.loops[loop].owner == 6 && s1.loops[loop].owner_index == object)
+					loop_stop(loop, FALSE);
+			}
+			s1v.engine_objects[k].object = NONE;
+			continue;
+		}
+		/* (the gain each update, by its function) */
+		{
+			struct s1v_engine const *e = &s1v.engines[s1v.engine_objects[k].engine];
+			real value = 1.0f;
+
+			if (e->function_index >= 0 && !object_get_function_value(object, e->function_index, &value))
+				value = 1.0f;
+			for (n = 0; n < S1V_ENGINE_LOOPS; n++)
+			{
+				long loop = s1v.engine_objects[k].loops[n];
+
+				if (loop != NONE && s1.loops[loop].used && s1.loops[loop].owner == 6 && s1.loops[loop].owner_index == object)
+					s1.loops[loop].scale_gain = s1v_scale_gain(loop, value);
+			}
+		}
+	}
+	if ((s1v.engines_timer -= dt) > 0.0f)
+		return;
+	s1v.engines_timer = 0.25f;
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((o = object_iterator_next(&iterator)) != NULL)
+	{
+		long object = iterator.index, engine = NONE, slot = NONE;
+
+		for (k = 0; k < s1v.engine_count && engine == NONE; k++)
+		{
+			if (s1v.engines[k].ce_definition == o->definition_index)
+				engine = k;
+		}
+		if (engine == NONE)
+			continue;
+		for (k = 0; k < S1V_VEHICLES; k++)
+		{
+			if (s1v.engine_objects[k].object == object)
+				break;
+			if (slot == NONE && (!s1v.engine_objects[k].object || s1v.engine_objects[k].object == NONE))
+				slot = k;
+		}
+		if (k < S1V_VEHICLES || slot == NONE)
+			continue;
+		s1v.engine_objects[slot].object = object;
+		s1v.engine_objects[slot].engine = engine;
+		for (n = 0; n < S1V_ENGINE_LOOPS; n++)
+		{
+			real_point3d zero = { 0.0f, 0.0f, 0.0f };
+
+			s1v.engine_objects[slot].loops[n] = n < s1v.engines[engine].tag_count ?
+				loop_start(s1v.engines[engine].tags[n], TRUE, object, &zero, 0.0f, 6, object) : NONE;
+		}
+	}
+}
+
+/* a made particle's Halo 3 prt3 (h2_effects.c names it h2\particles\<the
+prt3's last name part> <n>): the first prt3 of that name with collision
+attachments, NONE none */
+static long s1v_particle_prt3(long definition_index)
+{
+	char const *name = tag_get_name(definition_index), *space;
+	char short_name[64];
+	long k, i;
+
+	for (k = 0; k < s1v.particle_count; k++)
+	{
+		if (s1v.particles[k].ce_definition == definition_index)
+			return s1v.particles[k].prt3;
+	}
+	if (s1v.particle_count >= S1V_PARTICLES)
+		return NONE;
+	k = s1v.particle_count++;
+	s1v.particles[k].ce_definition = definition_index;
+	s1v.particles[k].prt3 = NONE;
+	if (!name || strncmp(name, "h2\\particles\\", 13) || !(space = strrchr(name, ' ')) || space - (name + 13) >= (long)sizeof(short_name))
+		return NONE;
+	memcpy(short_name, name + 13, (size_t)(space - (name + 13)));
+	short_name[space - (name + 13)] = 0;
+	for (i = 0; i < s1.tag_count; i++)
+	{
+		struct h3_cache_tag t;
+		char const *tag_name, *last;
+		long count = 0;
+		unsigned long at = 0;
+
+		if (!h3_cache_tag_get(s1.cache, i, &t) || t.group_tag != 'prt3' || !t.address || !(tag_name = h3_cache_tag_name(s1.cache, i)))
+			continue;
+		last = strrchr(tag_name, '\\');
+		if (strcmp(last ? last + 1 : tag_name, short_name) || !h3_cache_block(s1.cache, t.address + 4, 0x14, &count, &at) || count < 1)
+			continue;
+		s1v.particles[k].prt3 = i;
+		break;
+	}
+	if (s1_log(1))
+		platform_log("h3 sound1: particle %s: %s", name, s1v.particles[k].prt3 != NONE ? h3_cache_tag_name(s1.cache, s1v.particles[k].prt3) :
+			"no Halo 3 particle with collision attachments");
+	return s1v.particles[k].prt3;
+}
+
+/* (particles.c) a particle hitting the structure */
+static void h3_sound1_particle_collision_locked(long definition_index, long particle_index, real_point3d const *point,
+	real_vector3d const *normal, real_vector3d const *velocity, short material_type)
+{
+	long prt3, count = 0, k;
+	unsigned long at = 0, flags;
+	struct h3_cache_tag t;
+	float intensity;
+	short target = NONE;
+
+	if (!s1m.read)
+		s1m_read();
+	/* (its first collision only) */
+	for (k = 0; k < S1V_PARTICLE_SEEN; k++)
+	{
+		if (s1v.particle_seen[k] == particle_index)
+			return;
+	}
+	if ((prt3 = s1v_particle_prt3(definition_index)) == NONE || !h3_cache_tag_get(s1.cache, prt3, &t) || !t.address)
+		return;
+	flags = field32(t.address);
+	/* (prt3 flag 7: it has collision attachments) */
+	if (!(flags & (1UL << 7)) || !h3_cache_block(s1.cache, t.address + 4, 0x14, &count, &at))
+		return;
+	s1v.particle_seen[s1v.particle_seen_next] = particle_index;
+	s1v.particle_seen_next = (s1v.particle_seen_next + 1) % S1V_PARTICLE_SEEN;
+	intensity = PIN(magnitude3d(velocity) * (float)TICKS_PER_SECOND - 0.5f, 0.0f, 1.0f);
+	for (k = 0; k < count; k++)
+	{
+		unsigned long e = at + 0x14 * (unsigned long)k;
+		long tag = h3_cache_reference(s1.cache, e);
+		struct h3_cache_tag at_tag;
+
+		if (field8(e + 0x10) != 1 || tag == NONE || !h3_cache_tag_get(s1.cache, tag, &at_tag))
+			continue;
+		if (at_tag.group_tag == 'foot')
+		{
+			if (target == NONE)
+				target = s1v_surface_under(NONE, point, normal, material_type);
+			if (s1m_play("particle", tag, NONE, target, 10, (flags & (1UL << 4)) ? 0 : NONE, point, intensity))
+				s1v.particle_sounds++;
+		}
+		else if (at_tag.group_tag == 'snd!' && s1m_near(point, 10))
+		{
+			long sound = sound_get(tag);
+			struct s1_play p;
+
+			if (sound == NONE)
+				continue;
+			sound_preload(sound);
+			play_defaults(&p, sound);
+			p.three_d = TRUE;
+			p.point = *point;
+			if (play(&p) != NONE)
+				s1v.particle_sounds++;
+		}
+	}
+}
+
+/* ---------- private code: the HUD's sounds, the listener under water
+
+The HUD's sounds (Halo 3's interface/chud/chud.cpp chud_play_sound and
+c_chud_update_user_data::get_sound_flags; summers-aaron/halo-3 fd0106503):
+the HUD globals (chgd) hold a row a biped's HUD (0x1C8 each, the Spartan's
+first, the Elite's second), each with up to 8 sounds (0x80), a sound or a
+looping sound latched to states (see s1h_read for what of them arrives here).
+The states of the player's shield: 1 recharging, 2 hit, 4 low (under a
+quarter, not empty), 8 empty - this engine's unit HUD works out the same four
+(hud_unit.c), given here. A sound plays once when one of its states comes
+on; a looping sound plays while one is on. Halo 3 sets no state for the
+body's health: nothing plays for it. Its other states (16 up: a weapon's
+lock, ready and overheat, the game types' roles) are not told here.
+
+Under water (sound/game_sound.cpp's listener update, the same source): when
+the listener's camera goes under, the globals' default acoustics (sgp!)
+play their enter sound (0x28), their background looping sound (0x10, its
+gain 0x24) while under, and their exit sound (0x38) coming out - with one
+local player only. Their reverb (0) is not played here */
+
+enum
+{
+	S1H_SOUNDS = 8,
+	S1H_SKINS = 2,
+};
+
+static struct
+{
+	boolean read;
+	long skins;
+	long counts[S1H_SKINS];
+	struct
+	{
+		long tag;
+		boolean looping;
+		unsigned long mask;
+		float scale;
+	} sounds[S1H_SKINS][S1H_SOUNDS];
+	int skin;
+	long loops[S1H_SOUNDS];
+	unsigned short on;
+	float told;                 /* (s1.seconds of the HUD's last word) */
+	boolean water;              /* (the files have default acoustics) */
+	long water_background, water_enter, water_exit;
+	float water_background_gain;
+	boolean underwater;
+	long water_loop;
+	unsigned long played, water_played;
+} s1h;
+
+static void s1h_forget(void)
+{
+	long k;
+
+	if (s1h.read && s1.map[0])
+		platform_log("h3 sound1: %s: %lu HUD sounds, %lu water sounds played", s1.map, s1h.played, s1h.water_played);
+	memset(&s1h, 0, sizeof(s1h));
+	for (k = 0; k < S1H_SOUNDS; k++)
+		s1h.loops[k] = NONE;
+	s1h.water_loop = NONE;
+}
+
+static void s1h_read(void)
+{
+	long tag = tag_index_of('chgd', NULL), count = 0, k, i;
+	unsigned long at = 0;
+	struct h3_cache_tag t;
+
+	s1h_forget();
+	s1h.read = TRUE;
+	/* (a row's sounds, 0x80: read here in MCC's layout - 0x14 each, the states
+	first - as the Xbox 360 map's tags are handed over; the 360's own entry
+	holds the sound and the Elite's beside the states, which that layout has
+	no place for, so the references do not arrive. STAND-IN until they do: an
+	entry's sound is the level's tag of the name the retail files give that
+	state, the Elite's HUD its "dervish" one, at the whole scale) */
+	if (tag != NONE && h3_cache_tag_get(s1.cache, tag, &t) && t.address && h3_cache_block(s1.cache, t.address, 0x1C8, &count, &at))
+	{
+		static struct
+		{
+			unsigned long state;
+			unsigned long group;
+			char const *names[S1H_SKINS];
+		} const stand_ins[] =
+		{
+			{ 2, 'snd!', { "sound\\game_sfx\\ui\\shield_hit", "sound\\game_sfx\\ui\\shield_hit" } },
+			{ 1, 'lsnd', { "sound\\game_sfx\\ui\\shield_charge\\shield_charge", "sound\\game_sfx\\ui\\shield_charge_dervish\\shield_charge_dervish" } },
+			{ 4, 'lsnd', { "sound\\game_sfx\\ui\\shield_low\\shield_low", "sound\\game_sfx\\ui\\shield_low_dervish\\shield_low_dervish" } },
+			{ 8, 'lsnd', { "sound\\game_sfx\\ui\\shield_depleted\\shield_depleted", "sound\\game_sfx\\ui\\shield_depleted_dervish\\shield_depleted_dervish" } },
+		};
+
+		for (k = 0; k < count && k < S1H_SKINS; k++)
+		{
+			long sounds = 0;
+			unsigned long sound_at = 0;
+
+			s1h.skins = k + 1;
+			if (!h3_cache_block(s1.cache, at + 0x1C8 * (unsigned long)k + 0x80, 0x14, &sounds, &sound_at))
+				continue;
+			for (i = 0; i < sounds && i < S1H_SOUNDS; i++)
+			{
+				unsigned long mask = field32(sound_at + 0x14 * (unsigned long)i);
+				long n, sound = NONE;
+
+				for (n = 0; n < (long)NUMBEROF(stand_ins) && sound == NONE; n++)
+				{
+					if (stand_ins[n].state == mask)
+						sound = h3_cache_find_tag(s1.cache, stand_ins[n].group, stand_ins[n].names[k]);
+				}
+				s1h.sounds[k][i].tag = sound;
+				s1h.sounds[k][i].mask = mask;
+				s1h.sounds[k][i].scale = 1.0f;
+				if (sound != NONE)
+				{
+					struct h3_cache_tag st;
+
+					s1h.sounds[k][i].looping = h3_cache_tag_get(s1.cache, sound, &st) && st.group_tag == 'lsnd';
+					if (!s1h.sounds[k][i].looping)
+						sound_preload(sound_get(sound));
+				}
+				platform_log("h3 sound1: HUD %ld sound %ld: states %lx: %s", k, i, mask,
+					sound != NONE ? h3_cache_tag_name(s1.cache, sound) : "none known here");
+			}
+			s1h.counts[k] = MIN(sounds, S1H_SOUNDS);
+		}
+	}
+	s1h.water_background = s1h.water_enter = s1h.water_exit = NONE;
+	/* (the default acoustics: the level's one tag of its group, the one the
+	globals' sound globals name; used only when its references are of the
+	groups they should be) */
+	{
+		long acoustics = tag_index_of('sgp!', NULL);
+
+		if (acoustics != NONE && h3_cache_tag_get(s1.cache, acoustics, &t) && t.address)
+		{
+			struct h3_cache_tag rt;
+			long background = h3_cache_reference(s1.cache, t.address + 0x10), enter = h3_cache_reference(s1.cache, t.address + 0x28);
+			long leave = h3_cache_reference(s1.cache, t.address + 0x38);
+
+			if (background != NONE && !(h3_cache_tag_get(s1.cache, background, &rt) && rt.group_tag == 'lsnd'))
+				background = NONE;
+			if (enter != NONE && !(h3_cache_tag_get(s1.cache, enter, &rt) && rt.group_tag == 'snd!'))
+				enter = NONE;
+			if (leave != NONE && !(h3_cache_tag_get(s1.cache, leave, &rt) && rt.group_tag == 'snd!'))
+				leave = NONE;
+			s1h.water = enter != NONE || leave != NONE || background != NONE;
+			s1h.water_background = background;
+			s1h.water_background_gain = fieldf(t.address + 0x24);
+			if (s1h.water_background_gain < -60.0f || s1h.water_background_gain > 12.0f)
+				s1h.water_background_gain = 0.0f;
+			s1h.water_enter = enter;
+			s1h.water_exit = leave;
+			if (enter != NONE)
+				sound_preload(sound_get(enter));
+			if (leave != NONE)
+				sound_preload(sound_get(leave));
+			platform_log("h3 sound1: under water: %s: enter %s, exit %s, background %s at %.1f dB", h3_cache_tag_name(s1.cache, acoustics),
+				enter != NONE ? h3_cache_tag_name(s1.cache, enter) : "none", leave != NONE ? h3_cache_tag_name(s1.cache, leave) : "none",
+				background != NONE ? h3_cache_tag_name(s1.cache, background) : "none", s1h.water_background_gain);
+		}
+	}
+}
+
+static boolean s1h_loop_playing(long loop, short owner, long owner_index)
+{
+	return loop != NONE && s1.loops[loop].used && s1.loops[loop].owner == owner && s1.loops[loop].owner_index == owner_index &&
+		!s1.loops[loop].stopping;
+}
+
+/* the HUD's sounds for the states on now; FALSE when the files tell none
+(the engine's own HUD sounds then) */
+static boolean h3_sound1_hud_sounds_locked(long unit_index, unsigned long states)
+{
+	int skin;
+	long i;
+
+	if (!s1.active)
+		return FALSE;
+	if (!s1h.read)
+		s1h_read();
+	if (s1h.skins < 1)
+		return FALSE;
+	if (!s1m.read)
+		s1m_read();
+	skin = s1m_player_biped(unit_index) == 1 && s1h.skins > 1 ? 1 : 0;
+	/* (another biped's HUD: the last one's sounds end) */
+	if (skin != s1h.skin && s1h.on)
+		h3_sound1_hud_sounds_locked(NONE, 0);
+	if (unit_index != NONE)
+		s1h.skin = skin;
+	else
+		skin = s1h.skin;
+	s1h.told = s1.seconds;
+	states &= 0xF;
+	for (i = 0; i < s1h.counts[skin]; i++)
+	{
+		long tag = s1h.sounds[skin][i].tag;
+
+		if (tag != NONE && (s1h.sounds[skin][i].mask & states) != 0)
+		{
+			if (s1h.sounds[skin][i].looping)
+			{
+				if (!s1h_loop_playing(s1h.loops[i], 8, i))
+				{
+					s1h.loops[i] = loop_start(tag, FALSE, NONE, NULL, 0.0f, 8, i);
+					if (s1h.loops[i] != NONE)
+					{
+						s1.loops[s1h.loops[i]].scale_gain = s1v_scale_gain(s1h.loops[i], s1h.sounds[skin][i].scale);
+						s1h.played++;
+					}
+				}
+			}
+			else if (!(s1h.on & (1U << i)))
+			{
+				struct s1_play p;
+
+				play_defaults(&p, sound_get(tag));
+				p.scale = PIN(s1h.sounds[skin][i].scale, 0.0f, 1.0f);
+				if (play(&p) != NONE)
+					s1h.played++;
+				if (s1_log(1))
+					platform_log("h3 sound1: HUD sound %s (states %lx) tick %ld", h3_cache_tag_name(s1.cache, tag), states, s1.ticks);
+			}
+			s1h.on |= (unsigned short)(1U << i);
+		}
+		else
+		{
+			if (s1h_loop_playing(s1h.loops[i], 8, i))
+				loop_stop(s1h.loops[i], FALSE);
+			s1h.loops[i] = NONE;
+			s1h.on &= (unsigned short)~(1U << i);
+		}
+	}
+	return TRUE;
+}
+
+/* (every update) the HUD's sounds ended when the HUD stopped telling its
+states (no unit: dead, a cutscene); the listener going under water and
+coming out */
+static void s1h_update(void)
+{
+	struct observer_result const *camera = observer_get_camera(0);
+	boolean underwater;
+
+	if (!s1h.read)
+		s1h_read();
+	if (s1h.on && s1.seconds - s1h.told > 0.5f)
+		h3_sound1_hud_sounds_locked(NONE, 0);
+	if (!s1h.water)
+		return;
+	underwater = local_player_count() <= 1 && camera && camera->location.cluster_index != NONE &&
+		scenario_location_underwater(&camera->location, &camera->position, NULL);
+	if (underwater == s1h.underwater)
+		return;
+	s1h.underwater = underwater;
+	{
+		long tag = underwater ? s1h.water_enter : s1h.water_exit;
+		struct s1_play p;
+
+		if (tag != NONE && sound_get(tag) != NONE)
+		{
+			play_defaults(&p, sound_get(tag));
+			if (play(&p) != NONE)
+				s1h.water_played++;
+		}
+		if (s1_log(1))
+			platform_log("h3 sound1: the listener %s water: %s tick %ld", underwater ? "under" : "out of",
+				tag != NONE ? h3_cache_tag_name(s1.cache, tag) : "no sound", s1.ticks);
+	}
+	if (underwater)
+	{
+		if (s1h.water_background != NONE && !s1h_loop_playing(s1h.water_loop, 9, 0))
+			s1h.water_loop = loop_start(s1h.water_background, FALSE, NONE, NULL, s1h.water_background_gain, 9, 0);
+	}
+	else
+	{
+		if (s1h_loop_playing(s1h.water_loop, 9, 0))
+			loop_stop(s1h.water_loop, FALSE);
+		s1h.water_loop = NONE;
+	}
+}
+
 /* ---------- public code: the engine's sounds */
+
+/* the kit's sounds of the events Halo 3 plays from its material effects
+here (h3_sound1_footstep, _item_landed, _projectile_hit): its footsteps
+(when the players' bipeds' material effects are read), its weapons' drops
+and its material effects' impacts - kept silent, the original's own play */
+static boolean kit_sound_silent(char const *name)
+{
+	static char const *const prefixes[] =
+	{
+		"sound\\sfx\\impulse\\weapon_drops\\",
+		"sound\\sfx\\impulse\\material_effects\\",
+		"sound\\sfx\\impulse\\impacts\\",
+		"sound\\sfx\\impulse\\melee\\",
+		/* (the kit's flashlight click is of the weapons' idle class: the weapon in hand's pose sound played for it. Halo 3's
+		own click is not found here yet: none plays) */
+		"sound\\sfx\\weapons\\assault rifle\\flashlight",
+		/* (a casing landing: its Halo 3 particle's collision sounds play, h3_sound1_particle_collision) */
+		"sound\\sfx\\impulse\\shellcasings\\",
+		/* (the stand-in bolt's hit, a vehicle's gun's: its Halo 3 gun's projectile's material effects play, h3_sound1_projectile_hit) */
+		"sound\\sfx\\weapons\\plasma rifle\\plasmahit",
+		/* (the kit's announcer: h3_hud_messages.c and h3_medals.c tell Halo 3's own lines) */
+		"sound\\dialog\\multiplayer1\\",
+		NULL
+	};
+	long k;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!strncmp(name, "sound\\sfx\\impulse\\footsteps\\", strlen("sound\\sfx\\impulse\\footsteps\\")))
+		return s1m.biped_foot[0] != NONE;
+	for (k = 0; prefixes[k]; k++)
+	{
+		if (!strncmp(name, prefixes[k], strlen(prefixes[k])))
+			return TRUE;
+	}
+	return FALSE;
+}
 
 static long route_of_ce(long definition_index)
 {
@@ -3452,6 +5315,9 @@ static long route_of_ce(long definition_index)
 		return s1_route_of_ce[definition_index];
 	s1_route_of_ce[definition_index] = NONE;
 	name = tag_get_name(definition_index);
+	/* (a footstep where the bipeds' material effects play: silent, the table's rows for it not used - both played before) */
+	if (name && !strncmp(name, "sound\\sfx\\impulse\\footsteps\\", strlen("sound\\sfx\\impulse\\footsteps\\")) && kit_sound_silent(name))
+		return s1_route_of_ce[definition_index] = S1_SILENT;
 	for (k = 0; name && s1_routes[k].ce; k++)
 	{
 		if (!strcmp(name, s1_routes[k].ce))
@@ -3462,7 +5328,7 @@ static long route_of_ce(long definition_index)
 		}
 	}
 	if (name && s1_route_of_ce[definition_index] == NONE)
-		s1_route_of_ce[definition_index] = footstep_route(name);
+		s1_route_of_ce[definition_index] = kit_sound_silent(name) ? S1_SILENT : footstep_route(name);
 	return s1_route_of_ce[definition_index];
 }
 
@@ -3471,8 +5337,9 @@ sound\sfx\impulse\footsteps\cyborg\<material>\<gait> - not in the table:
 Chief's own of that material and gait where the map has them
 (characters\footsteps\chief\<material>\<gait>: the material's name, else
 its alias; the gait's name, else its alias). Played at the tag's own level
-(-8.5 .. -23.5 dB measured, with a random part). STAND-IN routing by name until
-the Halo 3 material under the foot is known here, inferred */
+(-8.5 .. -23.5 dB measured, with a random part). STAND-IN routing by name, used
+only where the players' bipeds' material effects are not read (the
+footsteps then come from h3_sound1_footstep), inferred */
 static long footstep_route(char const *name)
 {
 	static char const *const materials[][2] =
@@ -3545,7 +5412,90 @@ static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_s
 	if (!s1.active || definition_index == NONE || !(definition = (struct sound_definition const *)tag_get(SOUND_DEFINITION_TAG, definition_index)))
 		return FALSE;
 	s1.ce_seen++;
+	/* (a player's death: the kit's Chief's lines - violent, quiet - are the
+	dying player's Halo 3 biped's own, dialog\combat\<masterchief|elite_mp>\dth
+	and dth_slnt; STAND-IN by name: this engine's death does not go through
+	Halo 3's dialogue) */
+	{
+		char const *name = tag_get_name(definition_index);
+		int quiet = name && !strcmp(name, "sound\\dialog\\chief\\deathquiet") ? 1 :
+			name && !strcmp(name, "sound\\dialog\\chief\\deathviolent") ? 0 : -1;
+
+		if (quiet >= 0)
+		{
+			int which = source_identifier != NONE ? s1m_player_biped(source_identifier) : 0;
+			long line;
+
+			if (!s1m.read)
+				s1m_read();
+			line = s1m.biped_dialog[which < 0 ? 0 : which][quiet];
+			s1.ce_silenced++;
+			if (line != NONE && sound_decodable(line))
+			{
+				play_defaults(&p, line);
+				p.three_d = source->spatialization_mode != 0;
+				p.object = source_identifier != NONE && object_alive(source_identifier) ? source_identifier : NONE;
+				p.point = source->location.position;
+				play(&p);
+			}
+			return TRUE;
+		}
+	}
+	/* (the flag readied: the kit's sound is Halo 3's Elite's own,
+	characters\elite\flag_ready, for an Elite holding it; a Spartan's map has
+	no flag sound of its own: silent. STAND-IN by name: this engine plays it
+	from the kit flag's animation, not the holder's) */
+	{
+		char const *name = tag_get_name(definition_index);
+
+		if (name && !strcmp(name, "sound\\sfx\\weapons\\weapon_anims\\flag_ready"))
+		{
+			struct object_datum const *holder = source_identifier != NONE ? object_try_and_get(source_identifier) : NULL;
+			long line = NONE;
+
+			if (holder && holder->object.type != _object_type_biped && holder->object.parent_object_index != NONE)
+				holder = object_try_and_get(holder->object.parent_object_index);
+			if (!s1m.read)
+				s1m_read();
+			if (holder && holder->definition_index == s1m.ce_elite)
+				line = sound_named("characters\\elite\\flag_ready");
+			s1.ce_silenced++;
+			if (line != NONE && sound_decodable(line))
+			{
+				play_defaults(&p, line);
+				p.three_d = TRUE;
+				p.object = source_identifier;
+				p.point = source->location.position;
+				play(&p);
+			}
+			return TRUE;
+		}
+	}
+	/* (the engine's splash as its listener goes under water and comes out -
+	its globals' first two sounds -: Halo 3's default acoustics play their own, s1h_update) */
+	if (s1h.water)
+	{
+		struct game_globals *globals = scenario_get_game_globals();
+		long k;
+
+		for (k = 0; globals && k < 2 && k < globals->sounds.count; k++)
+		{
+			if (TAG_BLOCK_GET_ELEMENT(&globals->sounds, k, struct tag_reference)->index == definition_index)
+			{
+				s1.ce_silenced++;
+				return TRUE;
+			}
+		}
+	}
 	sound = route_of_ce(definition_index);
+	if (sound == S1_SILENT)
+	{
+		if (s1_log(2))
+			platform_log("h3 sound1: engine sound %s (class %d) kept silent: Halo 3's material effects play", tag_get_name(definition_index),
+				(int)definition->sound_class);
+		s1.ce_silenced++;
+		return TRUE;
+	}
 	/* (a weapon's sound: classes 4-10 - fire .. idle - from a weapon or the
 	unit holding it; the impacts 13-15 only from the weapon itself: a unit's
 	body hitting something is not its weapon's) */
@@ -3630,9 +5580,18 @@ static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index
 	struct s1_weapon *w;
 	struct s1_play p;
 
-	(void)trigger_index;
+	boolean own_barrel = FALSE;
+
 	if (!s1.active || !(w = weapon_of_object(weapon_index, &weapon_object)))
 		return;
+	/* (a vehicle's gun of several barrels - the Banshee's bolts and its bomb -:
+	a trigger's round plays that barrel's sounds, this engine's trigger the
+	barrel's place; a hand weapon's rounds play as before) */
+	if (w->vehicle_definition != NONE)
+	{
+		for (k = 0; k < w->count && !own_barrel; k++)
+			own_barrel = w->sounds[k].barrel == trigger_index && w->sounds[k].source == (kind == 2 ? 1 : 0);
+	}
 	if (kind == 0)
 	{
 		struct s1_weapon_sound const *fire_loop = weapon_loop_sound(w, FALSE);
@@ -3666,6 +5625,8 @@ static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index
 		{
 			continue;
 		}
+		if (own_barrel && ws->barrel != trigger_index)
+			continue;
 		if ((sound = sound_get(ws->tag)) == NONE)
 			continue;
 		/* (a burst's sound - the battle rifle's fire_burst_h3, 3.2 s: one take holds the burst - not started again by
@@ -4028,6 +5989,280 @@ void h3_sound1_update(real dt)
 	t0 = entry_lock();
 	h3_sound1_update_locked(dt);
 	entry_unlock(t0, TRUE);
+}
+
+/* ---------- public code: Halo 3's material effects */
+
+/* (bipeds.c) a biped's step, shuffle, jump or landing - this engine's
+events 0-5 are Halo 3's walk, run, sliding, shuffle, jump and jump land - at
+its contact point: the surface under it found as this engine's own step
+does (0.15 above, 0.3 down), the biped's foot tag (the Spartan's or the
+Elite's) and its size; no material of its own (biped_make_footstep passes
+none) */
+static void h3_sound1_footstep_locked(long biped_index, short event_index, real_point3d const *point)
+{
+	struct object_datum const *o = object_try_and_get(biped_index);
+	struct collision_result collision;
+	real_point3d from = *point;
+	real_vector3d down = { 0.0f, 0.0f, -0.3f };
+	int which;
+	long foot;
+	short size;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!o || event_index < 0 || event_index > 5)
+		return;
+	which = s1m_player_biped(biped_index);
+	if (which >= 0)
+	{
+		foot = s1m.biped_foot[which];
+		size = (short)s1m.biped_size[which];
+	}
+	else
+	{
+		/* (a level's character - a Marine, a Grunt, a Brute -: its own Halo 3 biped's) */
+		long k = s1m_character(o->definition_index);
+
+		if (k == NONE)
+			return;
+		foot = s1m.characters[k].foot;
+		size = (short)s1m.characters[k].size;
+	}
+	if (foot == NONE)
+		return;
+	from.z += 0.15f;
+	if (!collision_test_vector(_collision_test_objects_sight_blocking_flags | FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit),
+		&from, &down, biped_index, &collision))
+	{
+		return;
+	}
+	s1m_play("footstep", foot, NONE, s1m_collision_material(&collision), event_index, size, &collision.point, 1.0f);
+}
+
+/* (items.c) a weapon landing or bouncing: its own foot tag, the collision
+type of its size (10 + size: impacts_find_material_effects), on the surface */
+static void h3_sound1_item_landed_locked(long item_index, struct collision_result const *collision, real scale)
+{
+	struct object_datum const *o = object_try_and_get(item_index);
+	long k;
+
+	if (!o || o->object.type != _object_type_weapon)
+		return;
+	for (k = 0; k < s1.weapon_count; k++)
+	{
+		struct s1_weapon const *w = &s1.weapons[k];
+
+		if (w->ce_definition == o->definition_index && w->foot != NONE)
+		{
+			s1m_play(w->name, w->foot, NONE, s1m_collision_material(collision), (short)(10 + w->size), (short)w->size, &collision->point, scale);
+			return;
+		}
+	}
+}
+
+/* (projectiles.c) a round hitting: its Halo 3 projectile's foot tag (the
+made projectile is h2\weapons\h3_<weapon> bullet, or bullet 2 for the second
+barrel's), the effect type of the response (this engine's: disappear a
+fizzle - Halo 3's fizzle is made a disappear (h2_weapons.c), a needle's on
+metal; a fizzle with no entry falls back to an impact -, detonate an impact,
+reflect a ricochet, overpenetrate, attach), small */
+static void h3_sound1_projectile_hit_locked(long projectile_index, struct collision_result const *collision, short response)
+{
+	static short const types[] = { 16, 15, 20, 17, 18 };
+	struct object_datum const *o = object_try_and_get(projectile_index);
+	char const *name = o ? tag_get_name(o->definition_index) : NULL;
+	char const *prefix = "h2\\weapons\\h3_";
+	long k;
+
+	if (!name || response < 0 || response >= (short)NUMBEROF(types))
+		return;
+	/* (a vehicle's gun's round - the stand-in gun's own projectile, fired by
+	the vehicle or its rider -: the Halo 3 gun's barrel's projectile's material
+	effects, the barrel the stand-in gun's trigger that fires this projectile) */
+	if (strncmp(name, prefix, strlen(prefix)))
+	{
+		struct object_datum const *owner = o->object.owner_object_index != NONE ? object_try_and_get(o->object.owner_object_index) : NULL;
+		struct s1_weapon *w;
+		int barrel = 0;
+
+		while (owner && owner->object.type != _object_type_vehicle && owner->object.parent_object_index != NONE)
+			owner = object_try_and_get(owner->object.parent_object_index);
+		if (!owner || owner->object.type != _object_type_vehicle || !(w = weapon_of_vehicle(owner->definition_index)))
+			return;
+		{
+			struct unit_datum const *u = (struct unit_datum const *)owner;
+			long gun = u->unit.current_weapon_index >= 0 && u->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+				u->unit.weapon_object_indices[u->unit.current_weapon_index] : NONE;
+			struct object_datum const *gun_object = gun != NONE ? object_try_and_get(gun) : NULL;
+			struct weapon_definition const *definition = gun_object && gun_object->object.type == _object_type_weapon ?
+				(struct weapon_definition const *)tag_get(WEAPON_DEFINITION_TAG, gun_object->definition_index) : NULL;
+
+			for (k = 0; definition && k < definition->weapon.triggers.count && k < 2; k++)
+			{
+				if (TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, k, struct weapon_trigger_definition)->projectile.index == o->definition_index)
+					barrel = (int)k;
+			}
+		}
+		if (w->projectile_foot[barrel] != NONE)
+			s1m_play(w->name, w->projectile_foot[barrel], NONE, s1m_collision_material(collision), types[response], 0, &collision->point, 1.0f);
+		return;
+	}
+	name += strlen(prefix);
+	for (k = 0; k < s1.weapon_count; k++)
+	{
+		struct s1_weapon const *w = &s1.weapons[k];
+		size_t n = strlen(w->name);
+		int barrel;
+
+		if (strncmp(name, w->name, n) || strncmp(name + n, " bullet", 7))
+			continue;
+		barrel = !strcmp(name + n, " bullet 2") ? 1 : 0;
+		if (w->projectile_foot[barrel] != NONE)
+			s1m_play(w->name, w->projectile_foot[barrel], NONE, s1m_collision_material(collision), types[response], 0, &collision->point, 1.0f);
+		return;
+	}
+}
+
+/* (units.c's unit_melee_sound) a melee strike landing on this engine's
+material type: Halo 3's unit_cause_melee_effects (units/units.cpp) plays the
+target's own melee sound (the object's 0x90), else the surface material's
+melee sweetener of the striker's size (the material's sounds 5-7). This
+engine knows the type only: a character's types are a player struck (an
+Elite's 14 and 30, else a Spartan), the others the first global material of
+that type (STAND-IN by name). Melee-only weapons keep their own sounds */
+static void h3_sound1_melee_hit_locked(long unit_index, short material_type)
+{
+	struct object_datum const *o = object_try_and_get(unit_index);
+	int striker, struck = -1;
+	short size, m = NONE;
+	long tag = NONE;
+	struct s1_play p;
+	long sound;
+
+	if (!s1m.read)
+		s1m_read();
+	if (!o || !s1m.material_count || material_type == NONE)
+		return;
+	striker = s1m_player_biped(unit_index);
+	size = striker >= 0 ? (short)s1m.biped_size[striker] : 1;
+	if ((material_type >= _material_grunt && material_type <= _material_monitor) || material_type == _material_elite_energy_shield ||
+		material_type == _material_hunter_shield)
+	{
+		struck = material_type == _material_elite || material_type == _material_elite_energy_shield ? 1 : 0;
+	}
+	if (struck >= 0)
+	{
+		tag = s1m.biped_melee_sound[struck];
+		m = s1m_player_material(struck, material_type);
+	}
+	else
+		m = s1m_material_of_type(material_type);
+	if (tag == NONE && s1m_material_valid(m) && size >= 0 && size < 3)
+		tag = h3_cache_reference(s1.cache, s1m_material(m) + 0x40 + 0x10 * (unsigned long)(5 + size));
+	sound = sound_get(tag);
+	if (s1_log(1))
+		platform_log("h3 sound1: melee on type %d (%s): %s", (int)material_type,
+			s1m_material_valid(m) ? h3_cache_string(s1.cache, field32(s1m_material(m))) : "?", sound != NONE ? h3_cache_tag_name(s1.cache, tag) : "none");
+	if (sound == NONE)
+		return;
+	play_defaults(&p, sound);
+	p.three_d = TRUE;
+	p.object = unit_index;
+	object_get_origin(unit_index, &p.point);
+	play(&p);
+}
+
+void h3_sound1_melee_hit(long unit_index, short material_type)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_melee_hit_locked(unit_index, material_type);
+	entry_unlock(t0, FALSE);
+}
+
+void h3_sound1_footstep(long biped_index, short event_index, real_point3d const *point)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_footstep_locked(biped_index, event_index, point);
+	entry_unlock(t0, FALSE);
+}
+
+void h3_sound1_item_landed(long item_index, struct collision_result const *collision, real scale)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_item_landed_locked(item_index, collision, scale);
+	entry_unlock(t0, FALSE);
+}
+
+void h3_sound1_projectile_hit(long projectile_index, struct collision_result const *collision, short response)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_projectile_hit_locked(projectile_index, collision, response);
+	entry_unlock(t0, FALSE);
+}
+
+void h3_sound1_vehicle_crash(long vehicle_index, real_point3d const *point, real_vector3d const *normal, real speed)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_vehicle_crash_locked(vehicle_index, point, normal, speed);
+	entry_unlock(t0, FALSE);
+}
+
+void h3_sound1_vehicle_contact(long vehicle_index, real_point3d const *point, long object_index, short material_index, short material_type,
+	real speed, real slip, boolean wheel)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_vehicle_contact_locked(vehicle_index, point, object_index, material_index, material_type, speed, slip, wheel);
+	entry_unlock(t0, FALSE);
+}
+
+void h3_sound1_particle_collision(long definition_index, long particle_index, real_point3d const *point, real_vector3d const *normal,
+	real_vector3d const *velocity, short material_type)
+{
+	unsigned long long t0;
+
+	if (!s1.active)
+		return;
+	t0 = entry_lock();
+	h3_sound1_particle_collision_locked(definition_index, particle_index, point, normal, velocity, material_type);
+	entry_unlock(t0, FALSE);
+}
+
+boolean h3_sound1_hud_sounds(long unit_index, unsigned long states)
+{
+	boolean result;
+	unsigned long long t0;
+
+	if (!s1.active)
+		return FALSE;
+	t0 = entry_lock();
+	result = h3_sound1_hud_sounds_locked(unit_index, states);
+	entry_unlock(t0, FALSE);
+	return result;
 }
 
 boolean h3_sound1_ce_impulse(long definition_index, struct sound_source const *source_in, long source_identifier)

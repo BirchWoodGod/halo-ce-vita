@@ -64,11 +64,11 @@ runs on. A static musl program has none of that.
 
 The server is the game: the same sources, the same network code and
 version (`configure.py --game-browser`'s, with the dedicated server's
-director, `port/linux/host`). The 32-bit server is `ninja linux`'s units, the
+director, `port/common/server/host`). The 32-bit server is `ninja linux`'s units, the
 x64 and arm64 ones `ninja linux64`'s (64-bit, `tools/lp64_build.py`). What
 it leaves out is what a player sits in front of:
 
-| The game's | The server's (`server/platform`) |
+| The game's | The server's (`port/common/server/host`) |
 | --- | --- |
 | `sdl_platform.c`: SDL's window, events, clipboard | `server_platform.c`: no window; SIGTERM and SIGINT stop it; checks its maps and playlist at start-up |
 | `xinput_sdl.c`: controllers, keyboard and mouse | `server_input.c`: one controller that never moves, as the game's dedicated mode had |
