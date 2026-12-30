@@ -480,7 +480,9 @@ HALO_CONSOLE_PORT_REPORT
 	on the card for the player to copy off (the Vita's: its port's
 	host/vita_report.c), where the console's HTTPS client can't send the
 	logs: the Guide's row is SAVE REPORT in SEND MY LOGS' place
-	(guide_logs.c), its window saying where the report is. The port defines
+	(guide_logs.c), its window saying where the report is, and after it a
+	note of the port's (the state's line: a line break, then the note; the
+	Vita's says a crash dump is in the report). The port defines
 	console_port_report_start, console_port_report_state and
 	console_port_report_forget
 HALO_CONSOLE_GAME_PICKER

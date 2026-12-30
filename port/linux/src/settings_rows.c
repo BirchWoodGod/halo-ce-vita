@@ -922,19 +922,44 @@ int settings_key_hdr_level(const char *key)
 /* whether a row shows in this build now: its key this build's, and the
 rows that depend on something only where it is */
 #ifdef HALO_VITA_CONSOLE
-/* (the Vita's: rows whose key its build keeps, read by code it leaves out
-or for hardware it has not, so a change would do nothing there: no mouse;
-no Custom Edition maps, so no OpenSauce looks and no hit sound files; no
-developer flames (no verified names on consoles), no players' names over
-their heads (HALO_CONSOLE_NO_PLAYER_NAMES), no MCC HUD; its display has no
-HDR, VRR or v-sync choice, no anti-aliasing pass and no clipboard; its
-screenshots have no clips beside them, which need a video encoder) */
+/* (the Vita's: rows whose key its build keeps while nothing in it reads the
+setting, so a change would do nothing there. Each one's readers, none of
+them in the Vita's program:
+input.mouse_sensitivity: the mouse's turn (xinput_sdl.c), and Lua's
+	Chimera commands (HALO_LUA);
+display.developer_flames: developer_flames.c (HALO_DEVELOPER_FLAMES) and
+	the profile names' card (profile_names.c, without
+	HALO_CONSOLE_NO_DELTA_PROFILE);
+display.player_names, display.player_name_scale: the names over players'
+	heads (interface/hud.c, without HALO_CONSOLE_NO_PLAYER_NAMES);
+display.mcc_hud_safe_zone: mcc_hud_draw.c, built to nothing without MCC's
+	maps (HALO_MCC 0: the row stays in a Vita build that has them);
+display.vsync, display.vrr: the window's swap interval and frame pacing
+	(sdl_platform.c); the Vita's display shows each frame at its vertical
+	blank whatever they say;
+display.anti_aliasing: the desktop renderer's passes (d3d8_gl.c); the
+	Vita's halo_screen_anti_alias does nothing;
+display.hdr and the rest of HDR's: the desktop renderer's float buffer
+	and tone mapping (d3d8_gl.c), the HDR window (sdl_platform.c);
+display.opensauce_*: opensauce_additive.c, opensauce_postprocess.c and
+	opensauce_shader_extensions.c, all Custom Edition's and no console's;
+clips.*: the clip recorder with a video encoder (capture_clips.c with
+	HALO_BINK_FFMPEG); without one, only the clip key's notice, and the
+	key is the keyboard's (xinput_sdl.c);
+network.copy_to_clipboard, network.join_from_clipboard: the desktop's
+	clipboard (sdl_platform.c); the Vita has none.
+A setting something in the Vita's program reads keeps its row, even when
+no map of the Vita's uses it: audio.hit_sounds, which objects/damage.c
+reads to play a map's own hit tone) */
 static int vita_row_inert(const char *key)
 {
 	static const char *const keys[] = {
-		"input.mouse_sensitivity", "audio.hit_sounds", "display.developer_flames", "display.player_names",
-		"display.player_name_scale", "display.mcc_hud_safe_zone", "display.vrr", "display.vsync",
-		"display.anti_aliasing", "network.copy_to_clipboard", "network.join_from_clipboard", NULL
+		"input.mouse_sensitivity", "display.developer_flames", "display.player_names", "display.player_name_scale",
+#if !HALO_MCC
+		"display.mcc_hud_safe_zone",
+#endif
+		"display.vrr", "display.vsync", "display.anti_aliasing", "network.copy_to_clipboard",
+		"network.join_from_clipboard", NULL
 	};
 	int index;
 

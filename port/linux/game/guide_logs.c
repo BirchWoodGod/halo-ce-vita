@@ -19,7 +19,8 @@ under gamescope, the Steam Deck's Game Mode, which has none).
 A console whose port saves a report of its own (HALO_CONSOLE_PORT_REPORT)
 has SAVE REPORT as its row: nothing is asked, as nothing leaves the
 console, and the window says where the report is once the port has
-written it.
+written it; a note of the port's after that (a line break, then the note)
+is in the window too, and has a toast of its own after the first.
 */
 
 #include "cseries.h"
@@ -48,11 +49,22 @@ int updater_gamescope(void);
 
 #ifdef HALO_CONSOLE_PORT_REPORT
 /* the port's report (halo_console_features.h): begun (0: it couldn't be);
-where it is - 0 none, 1 being written, 2 written (line: where), 3 failed
-(line: why); and its answer done with */
+where it is - 0 none, 1 being written, 2 written (line: where, and after a
+line break a note, if the port has one), 3 failed (line: why); and its
+answer done with */
 int console_port_report_start(void);
 int console_port_report_state(char *line, int size);
 void console_port_report_forget(void);
+#endif
+
+/* the window's text: at most this many lines (a port's report: where it
+is, and the port's note) */
+#ifdef HALO_CONSOLE_PORT_REPORT
+#define LOGS_WINDOW_LINES 6
+/* (the note's toast: this long after the first, a toast's time) */
+#define REPORT_NOTE_AFTER 5000
+#else
+#define LOGS_WINDOW_LINES 3
 #endif
 
 enum
@@ -394,7 +406,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 {
 	const float padding = 16, gap = 8, title_height = 16, line = 12, button_height = 26;
 	short phase = logs_phase();
-	char lines[3][GUIDE_LAYOUT_LINE_SIZE], code[32], error[256];
+	char lines[LOGS_WINDOW_LINES][GUIDE_LAYOUT_LINE_SIZE], code[32], error[256];
 	char const *title, *text, *left_word, *right_word;
 	float width = 300, height, x, y, center, extra = 0;
 	int count, index;
@@ -459,7 +471,7 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 	if (width > right - left - 24)
 		width = right - left - 24;
 	count = guide_layout_wrap(text, width - 2 * padding, ui_style_text_size(UI_TEXT_LINE), measure_font,
-		(void *)(intptr_t)ui_style_text_font(UI_TEXT_LINE), 3, lines, NULL);
+		(void *)(intptr_t)ui_style_text_font(UI_TEXT_LINE), LOGS_WINDOW_LINES, lines, NULL);
 	height = padding + title_height + gap + (float)count * line + gap + extra + line + gap + button_height + padding;
 	x = left + (right - left - width) * 0.5f;
 	y = top + (bottom - top - height) * 0.5f;
@@ -525,17 +537,35 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 #ifdef HALO_CONSOLE_PORT_REPORT
 
 /* a report written with no window up (closed while it was written, or
-asked for by the port's own row in the menus): where it is, in a toast */
+asked for by the port's own row in the menus): where it is, in a toast;
+the port's note, as a toast holds one line, in a second once the first has
+had its time */
 void guide_logs_update(void)
 {
-	char line[256];
+	static char note[96];
+	static unsigned long note_from;
+	char line[256], *second;
 	int state;
 
+	if (note[0] && system_milliseconds() - note_from >= REPORT_NOTE_AFTER)
+	{
+		guide_toast("REPORT SAVED", note);
+		note[0] = 0;
+	}
 	if (logs_view.open)
 		return;
 	state = console_port_report_state(line, (int)sizeof(line));
 	if (state != 2 && state != 3)
 		return;
+	second = strchr(line, '\n');
+	if (second)
+		*second++ = 0;
+	note[0] = 0;
+	if (state == 2 && second && *second)
+	{
+		snprintf(note, sizeof(note), "%s", second);
+		note_from = system_milliseconds();
+	}
 	guide_toast(state == 2 ? "REPORT SAVED" : "REPORT NOT SAVED", line);
 	console_port_report_forget();
 }
