@@ -377,10 +377,10 @@ player_action_test_jump: each test is true once any player has pressed it
 since the scripts' last (player_action_test_reset). Halo's own tests
 (player_control.c) don't know Stubbs's buttons, so the input of each tick
 is noted here as well (stubbs_functions_action_note). Stubbs's buttons
-are Halo's in the same places, the way the retail game's help text names
-them: melee is Halo's melee, its action Halo's action, flatulence Halo's
-jump (A), the gut grenade Halo's grenade, the hand Halo's switch grenades
-(black) and the head Halo's flashlight (white). The dance-off's
+are Halo's controls the way controller_layout.c's Stubbs layouts place
+them: melee is Halo's melee (X by default), its action Halo's action (Y),
+flatulence Halo's switch weapon (B), the gut grenade Halo's grenade, the
+hand Halo's switch grenades (black) and the head Halo's flashlight (white). The dance-off's
 four directions are the left stick's (keyboard: W, S, A, D) */
 
 enum
@@ -419,6 +419,7 @@ void stubbs_functions_action_note(
 	short local_player_index,
 	unsigned long unit_control_flags,
 	boolean switch_grenades,
+	boolean switch_weapons,
 	real throttle_forward,
 	real throttle_left)
 {
@@ -435,7 +436,7 @@ void stubbs_functions_action_note(
 		flags |= FLAG(_stubbs_action_melee_bit);
 	if (TEST_FLAG(unit_control_flags, _unit_control_action_bit))
 		flags |= FLAG(_stubbs_action_action_bit);
-	if (TEST_FLAG(unit_control_flags, _unit_control_jump_bit))
+	if (switch_weapons)
 		flags |= FLAG(_stubbs_action_flatulence_bit);
 	if (TEST_FLAG(unit_control_flags, _unit_control_throw_grenade_bit))
 		flags |= FLAG(_stubbs_action_grenade_bit);

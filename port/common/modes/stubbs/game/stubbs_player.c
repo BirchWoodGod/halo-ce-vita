@@ -359,15 +359,21 @@ long stubbs_player_melee_damage(
 
 /* ---------- the sprint
 
-Stubbs runs while the player holds Halo's crouch button (the keyboard's
-crouch key, a pad's left stick click): his "sprint f" animation plays in
-place of his walk, and as all his movement comes from his animations'
-frame data (bipeds.c), he moves at its pace (about half as fast again). It
-only takes him forward, as in the retail game; sideways and back are his
-walks. stubbs_mode.c puts the sprint in Halo's sliding-front slot, which
-Halo itself never plays, so the slide-front state is his sprint state. A
-unit without one (the hand, a possessed body) walks. Crouching itself is
-his sprint button too, so a Stubbs player never crouches. */
+Stubbs's "sprint f" animation plays in place of his walk while he sprints,
+and as all his movement comes from his animations' frame data (bipeds.c),
+he moves at its pace (about half as fast again). It only takes him
+forward; sideways and back are his walks. stubbs_mode.c puts the sprint in
+Halo's sliding-front slot, which Halo itself never plays, so the
+slide-front state is his sprint state. A unit without one (the hand, a
+possessed body) walks.
+
+What starts it in the retail game is not known yet. It was the crouch
+button here until 0.9.3b, but the retail game's CONTROLLER SETUP puts
+crouch on the left stick's click and his animations have a crouch of their
+own (crouch idle, moves, turns and melee), so that button is his crouch
+now, as Halo's, and the sprint waits for its button (STUBBS_SPRINT_BUTTON
+stays 0 until then) */
+#define STUBBS_SPRINT_BUTTON 0
 
 boolean stubbs_player_sprint(
 	long biped_index,
@@ -380,9 +386,8 @@ boolean stubbs_player_sprint(
 	struct animation_graph_weapon_class *weapon_class;
 	short animation_index;
 
-	if (!unit || unit->unit.player_index == NONE || *state_desired != _unit_state_move_front ||
-		!TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) ||
-		unit->object.parent_object_index != NONE)
+	if (!STUBBS_SPRINT_BUTTON || !unit || unit->unit.player_index == NONE ||
+		*state_desired != _unit_state_move_front || unit->object.parent_object_index != NONE)
 	{
 		return FALSE;
 	}
@@ -407,31 +412,24 @@ boolean stubbs_player_sprint(
 	return TRUE;
 }
 
-boolean stubbs_player_never_crouches(
-	long biped_index)
-{
-	struct unit_datum *unit = unit_try_and_get(biped_index);
-
-	return unit && unit->unit.player_index != NONE;
-}
-
 /* ---------- the buttons a HUD message names
 
-Stubbs's maps' HUD messages use three of Halo's icons for buttons of his
-own, by what their words say: a10's "Press [21] to unleash your
-flatulence", a40's "Use [21] to holster/unholster your gun" (possessed)
-and "Use [24] to throw your hand", a50's "Use [25] to bowl your head".
-Halo's names for them are the flashlight (21), switch weapons (24) and
-switch grenades (25). Stubbs's buttons are Halo's in the places
-stubbs_functions.c lists: his flatulence is Halo's jump (A), his hand
-Halo's switch grenades (black) and his head Halo's flashlight (white).
-Halo's icon types: 21 the flashlight, 22 jump, 24 switch weapons, 25
-switch grenades (hud_messaging.c's hud_icon_type) */
+Stubbs's maps' HUD messages use three of Halo's icon numbers for buttons of
+his own, by his game's own names for them (its ui_widget table of icon
+names: 21 "flatulence", 24 "hand", 25 "head"): a10's "Press [21] to
+unleash your flatulence", a40's "Use [21] to holster/unholster your gun"
+(possessed) and "Use [24] to throw your hand", a50's "Use [25] to bowl your
+head". Halo's names for them are the flashlight (21), switch weapons (24)
+and switch grenades (25). His buttons are Halo's controls in the places
+controller_layout.c's Stubbs layouts put them: his flatulence is Halo's
+switch weapon (B by default), his hand Halo's switch grenades (black) and
+his head Halo's flashlight (white). Halo's icon types: 21 the flashlight,
+22 jump, 24 switch weapons, 25 switch grenades (hud_messaging.c's
+hud_icon_type) */
 
 enum
 {
 	HALO_ICON_INTEGRATED_LIGHT = 21,
-	HALO_ICON_JUMP = 22,
 	HALO_ICON_ROTATE_WEAPONS = 24,
 	HALO_ICON_ROTATE_GRENADES = 25,
 };
@@ -442,7 +440,7 @@ short stubbs_player_hud_message_icon(
 	switch (icon)
 	{
 	case HALO_ICON_INTEGRATED_LIGHT: /* flatulence (or a gun holstered) */
-		return HALO_ICON_JUMP;
+		return HALO_ICON_ROTATE_WEAPONS;
 	case HALO_ICON_ROTATE_WEAPONS: /* the hand */
 		return HALO_ICON_ROTATE_GRENADES;
 	case HALO_ICON_ROTATE_GRENADES: /* the head */
@@ -455,12 +453,12 @@ short stubbs_player_hud_message_icon(
 /* ---------- the controls' names
 
 Controls Setup (the pause menu's CONTROLS: controls_screen.c) names Halo's
-actions. Stubbs's buttons are Halo's in the same places (above, and
-stubbs_functions.c), so in Stubbs mode the rows whose button does something
-else for him say what it does: his flatulence is Halo's jump, his gut
-grenade its grenade, his hand its switch grenades, his head its flashlight
-and his run its crouch. The rest (fire, melee, action, switch weapon, zoom)
-are the same for him or for a human he drives, and keep their names. */
+actions. In Stubbs mode the rows whose control does something else for him
+say what it does (the controls the Stubbs layouts put his buttons on,
+controller_layout.c): his flatulence is Halo's switch weapon, his gut
+grenade its grenade, his hand its switch grenades and his head its
+flashlight. The rest (jump, fire, melee, action, crouch, zoom) are the
+same for him or for a human he drives, and keep their names. */
 
 char const *stubbs_player_control_title(
 	char const *title)
@@ -471,12 +469,11 @@ char const *stubbs_player_control_title(
 		char const *stubbs;
 	} const titles[] =
 	{
-		{ "JUMP", "FLATULENCE" },
+		{ "SWITCH WEAPON", "FLATULENCE" },
 		{ "GRENADE", "GUT GRENADE" },
 		{ "THROW GRENADE", "GUT GRENADE" },
 		{ "SWITCH GRENADE", "HAND" },
 		{ "FLASHLIGHT", "HEAD" },
-		{ "CROUCH", "RUN" },
 	};
 	short index;
 
