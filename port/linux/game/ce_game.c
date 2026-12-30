@@ -58,7 +58,7 @@ void network_objects_set_seat(long unit_index, long vehicle_index, short seat_in
 /* network_distributed.c's: how a player died, for the death the game
 shows (its killer by absolute index, 0xff: none) */
 void distributed_set_death(short dead_player_index, byte killing_player_index, boolean friendly_fire,
-	boolean killed_by_vehicle);
+	boolean killed_by_vehicle, boolean killed_by_biped);
 
 enum
 {
@@ -273,7 +273,7 @@ static void unit_killed(const struct ce_delta *delta)
 			long told = ce_game.death_told_time[absolute];
 
 			if (told == NONE || game_time_get() - told > DEATH_TOLD_TICKS)
-				distributed_set_death((short)absolute, NO_KILLER, FALSE, FALSE);
+				distributed_set_death((short)absolute, NO_KILLER, FALSE, FALSE, FALSE);
 			ce_game.death_told_time[absolute] = NONE;
 		}
 	}
@@ -338,7 +338,7 @@ static void hud_message(const struct ce_delta *delta)
 	distributed_set_death((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead),
 		killer != NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(killer) < PLAYERS ?
 			(byte)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer) : (byte)NO_KILLER,
-		death.friendly_fire ? TRUE : FALSE, death.by_vehicle ? TRUE : FALSE);
+		death.friendly_fire ? TRUE : FALSE, death.by_vehicle ? TRUE : FALSE, FALSE);
 	ce_game.death_told_time[DATUM_INDEX_TO_ABSOLUTE_INDEX(dead)] = game_time_get();
 	ce_game.deaths_told++;
 	if (ce_game.deaths_told <= 8)

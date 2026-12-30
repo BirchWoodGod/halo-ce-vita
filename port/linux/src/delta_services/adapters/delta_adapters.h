@@ -11,10 +11,11 @@ per title and way in.
 - ark_halo2.c, ark_halo3.c: Project Ark's Halo 2 and Halo 3 menus, which
   call the services directly: their data providers (the player's name,
   friends, the playlist, ranks), Delta's data or a placeholder;
-- halo2_core_stubs.c, halo3_core_stubs.c: native cores, whose online
-  library calls (Halo 2's XOnline and XNet calls, Halo 3's XSession, XUser
-  and Guide calls) each map to one service. Only the call names and the
-  answer each gets are here: no library code.
+- halo2_core_stubs.c, halo3_core_stubs.c: plans, not wired. Native cores
+  (none exists yet) whose online library calls (Halo 2's XOnline and XNet
+  calls, Halo 3's XSession, XUser and Guide calls) would each map to one
+  service. Nothing in the game calls them; the services' tests read them.
+  Only the call names and the answer each gets are here: no library code.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -119,7 +120,8 @@ int ark_halo3_menu_rank(char *text, int size);
 void ark_halo3_menu_live(long profile_index, struct ark_menu_live *live);
 int ark_halo3_menu_join(const char *handle, char *line, int size);
 
-/* ---------- native cores' stub tables (halo2_core_stubs.c, halo3_core_stubs.c) */
+/* ---------- native cores' stub tables (halo2_core_stubs.c, halo3_core_stubs.c):
+a plan, not wired. No game code calls these; the tests check them */
 
 /* how a stub answers (each call's own success or "none") */
 enum

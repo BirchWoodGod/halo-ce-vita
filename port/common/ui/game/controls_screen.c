@@ -51,6 +51,7 @@ presses A; a click on a prompt presses its button.
 #include "../../../linux/src/controller_layout.h"
 #include "../../../linux/src/ui_overlay.h"
 #include "halo_ui_pointer.h"
+#include "stubbs_player.h" /* (Stubbs mode's names for the actions: stubbs_player_control_title) */
 
 int config_write(char const *name, char const *value);
 int config_default(char const *name, char *text, size_t size);
@@ -829,7 +830,7 @@ static void render_controller(
 		else
 			snprintf(text, sizeof(text), "%s", controller_layout_button_name(controls_screen.kind,
 				controls_screen.layout[action]));
-		snprintf(label, sizeof(label), "%s:", controller_layout_action_title(action));
+		snprintf(label, sizeof(label), "%s:", stubbs_player_control_title(controller_layout_action_title(action)));
 		render_row((short)(index + 1), label, text, NULL, FALSE);
 	}
 
@@ -882,7 +883,7 @@ static void render_keyboard(
 			else
 				snprintf(shown[slot], sizeof(shown[slot]), "%s", name);
 		}
-		render_row(row, keys[key].label, shown[0], shown[1], FALSE);
+		render_row(row, stubbs_player_control_title(keys[key].label), shown[0], shown[1], FALSE);
 	}
 	if (controls_screen.key_capturing)
 		render_help("Press a key or mouse button. Escape cancels,", "Delete clears.");
@@ -1094,7 +1095,7 @@ char const *controls_shared_key_label(
 {
 	short key = key_in_group(group, row);
 
-	return key != NONE ? keys[key].label : "";
+	return key != NONE ? stubbs_player_control_title(keys[key].label) : "";
 }
 
 void controls_shared_key_shown(
@@ -1175,7 +1176,8 @@ void controls_shared_button_label(
 	char *text,
 	size_t size)
 {
-	snprintf(text, size, "%s:", row >= 0 && row < BUTTON_ROWS ? controller_layout_action_title(button_row_actions[row]) : "");
+	snprintf(text, size, "%s:", row >= 0 && row < BUTTON_ROWS ?
+		stubbs_player_control_title(controller_layout_action_title(button_row_actions[row])) : "");
 }
 
 void controls_shared_button_shown(

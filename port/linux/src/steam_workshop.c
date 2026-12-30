@@ -10,6 +10,7 @@ The subscribed Steam Workshop items' Halo CE maps, found in place (steam_worksho
 
 #include "steam_workshop.h"
 #include "workshop_decisions.h"
+#include "workshop_games.h"
 #include "mcc_manifest.h"
 #include "mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 #include "port_config.h"
@@ -19,6 +20,13 @@ The subscribed Steam Workshop items' Halo CE maps, found in place (steam_worksho
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#ifdef _WIN32
+#define strncasecmp _strnicmp
+#define strcasecmp _stricmp
+#else
+#include <strings.h>
+#endif
 
 #define STEAM_APP "976730"
 #define CONTENT_FOLDER "steamapps/workshop/content/" STEAM_APP
@@ -57,7 +65,10 @@ static int steam_folders_enabled(void)
 /* (1: Steam's folders too; 2: the game's own library alone; 0: none) */
 static int discovery_enabled(void)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_PORT_ANDROID_STEAM)
+	/* (the phone: the game's own library alone; it has no Steam folders) */
+	return WORKSHOP_OWN_ITEMS_ALWAYS_LISTED ? 2 : 0;
+#elif defined(HALO_ANDROID)
 	return 0;
 #else
 	return steam_folders_enabled() ? 1 : WORKSHOP_OWN_ITEMS_ALWAYS_LISTED ? 2 : 0;
@@ -202,7 +213,8 @@ int steam_workshop_read_item(const char *text, int length, struct steam_workshop
 		return 0;
 	neutral_title(text, length, item->title);
 	if (mcc_json_string(text, length, engine_path, engine, sizeof(engine)))
-		item->halo1 = !strcmp(engine, "Halo1");
+		item->game = workshop_game_of_engine(engine);
+	item->halo1 = item->game == WORKSHOP_GAME_HALO1;
 	mcc_json_boolean(text, length, campaign_path, &item->has_campaign);
 	if (mcc_json_find(text, length, maps_path, &found))
 	{
@@ -494,6 +506,8 @@ static void json_map_name(const char *json, char name[64])
 	name[length] = 0;
 }
 
+int workshop_browser_opted_out(const char *id);
+
 static void scan_item(const char *item_folder, const char *item_id)
 {
 	static struct steam_workshop_item_text item;
@@ -521,6 +535,13 @@ static void scan_item(const char *item_folder, const char *item_id)
 	/* (another game's item: not ours to list) */
 	if (!item.halo1)
 		return;
+	/* (its author asked that it not be played outside MCC: the map
+	blacklist's Workshop id, workshop_browser_opted_out) */
+	if (workshop_browser_opted_out(item_id))
+	{
+		steam_workshop_unlisted(item_id, "", "Not available", "its author asked that it stay in MCC");
+		return;
+	}
 	if (!resolve(item_folder, "maps", maps_folder, sizeof(maps_folder)) || !is_directory(maps_folder))
 	{
 		steam_workshop_unlisted(item_id, "", "No maps", "it has no maps folder");
@@ -820,6 +841,215 @@ int steam_workshop_package_folder(const char *item_id, char *folder, unsigned lo
 		return 0;
 	*last = 0;
 	return 1;
+}
+
+/* port: any game's item folder, <library>/steamapps/workshop/content/976730/<id>, from the libraries the catalog
+scans (the game's own only with STEAM'S MCC MAPS off). A folder found is kept while it is there: a level's reads
+ask for it at every open, and the libraries' list is files read */
+int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long size)
+{
+	enum { KEPT = 8 };
+	static struct
+	{
+		char id[STEAM_WORKSHOP_ID_SIZE];
+		char folder[STEAM_WORKSHOP_PATH_SIZE];
+	} kept[KEPT];
+	static unsigned next;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	char (*paths)[STEAM_WORKSHOP_PATH_SIZE], found[STEAM_WORKSHOP_PATH_SIZE], content[STEAM_WORKSHOP_PATH_SIZE];
+	int count, index, enabled = discovery_enabled();
+
+	if (!item_id || !digits(item_id) || strlen(item_id) >= STEAM_WORKSHOP_ID_SIZE || !enabled)
+		return 0;
+	found[0] = 0;
+	pthread_mutex_lock(&lock);
+	for (index = 0; index < KEPT && !found[0]; index++)
+	{
+		if (kept[index].folder[0] && !strcmp(kept[index].id, item_id))
+			snprintf(found, sizeof(found), "%s", kept[index].folder);
+	}
+	pthread_mutex_unlock(&lock);
+	if (found[0] && is_directory(found) && strlen(found) < size)
+	{
+		snprintf(folder, size, "%s", found);
+		return 1;
+	}
+	found[0] = 0;
+	paths = malloc(sizeof(*paths) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	if (!paths)
+		return 0;
+	count = libraries(paths, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	for (index = 0; index < count && !found[0]; index++)
+	{
+		if (enabled == 2 && strcmp(paths[index], own_library))
+			continue;
+		if (!join(content, sizeof(content), paths[index], CONTENT_FOLDER) || !join(found, sizeof(found), content, item_id) ||
+			!is_directory(found))
+		{
+			found[0] = 0;
+		}
+	}
+	free(paths);
+	if (!found[0] || strlen(found) >= size)
+		return 0;
+	pthread_mutex_lock(&lock);
+	index = (int)(next++ % KEPT);
+	snprintf(kept[index].id, sizeof(kept[index].id), "%s", item_id);
+	snprintf(kept[index].folder, sizeof(kept[index].folder), "%s", found);
+	pthread_mutex_unlock(&lock);
+	snprintf(folder, size, "%s", found);
+	return 1;
+}
+
+/* port: the Workshop content folders of the libraries the catalog scans (the game's own only with STEAM'S MCC
+MAPS off), for Halo 2's and Halo 3's map pickers (workshop_map_list.c): how many were written */
+int steam_workshop_content_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE], int maximum)
+{
+	char (*paths)[STEAM_WORKSHOP_PATH_SIZE];
+	int count, index, written = 0, enabled = discovery_enabled();
+
+	if (!enabled || maximum <= 0)
+		return 0;
+	paths = malloc(sizeof(*paths) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	if (!paths)
+		return 0;
+	count = libraries(paths, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	for (index = 0; index < count && written < maximum; index++)
+	{
+		if (enabled == 2 && strcmp(paths[index], own_library))
+			continue;
+		if (join(folders[written], STEAM_WORKSHOP_PATH_SIZE, paths[index], CONTENT_FOLDER) && is_directory(folders[written]))
+			written++;
+	}
+	free(paths);
+	return written;
+}
+
+/* (steam_workshop_item_map) a folder's .map files, depth folders below too: those `stem` names - the same, any
+case, or with cut its start - counted, the first's host path kept; shared files are no level's */
+static int item_maps_named(const char *folder, int depth, const char *stem, int cut, char *found, unsigned long size)
+{
+	static const char *const shared[] = { "shared", "single_player_shared", "mainmenu", "campaign" };
+	void *directory = posix_directory_open(folder);
+	char name[256], child[STEAM_WORKSHOP_PATH_SIZE];
+	unsigned long stem_length = (unsigned long)strlen(stem);
+	int count = 0;
+
+	if (!directory)
+		return 0;
+	while (posix_directory_next(directory, name, sizeof(name)))
+	{
+		unsigned long length = (unsigned long)strlen(name), k;
+		int base = 0;
+
+		if (!length || name[0] == '.' || !join(child, sizeof(child), folder, name))
+			continue;
+		if (length > 4 && !strcasecmp(name + length - 4, ".map") && is_file(child))
+		{
+			for (k = 0; k < sizeof(shared) / sizeof(shared[0]); k++)
+				base |= length - 4 == strlen(shared[k]) && !strncasecmp(name, shared[k], length - 4);
+			if (base || (cut ? length - 4 < stem_length : length - 4 != stem_length) || strncasecmp(name, stem, stem_length))
+				continue;
+			if (!count++ && strlen(child) < size)
+				snprintf(found, size, "%s", child);
+			continue;
+		}
+		if (depth > 0 && is_directory(child))
+		{
+			char other[STEAM_WORKSHOP_PATH_SIZE];
+
+			count += item_maps_named(child, depth - 1, stem, cut, count ? other : found, count ? sizeof(other) : size);
+		}
+	}
+	posix_directory_close(directory);
+	return count;
+}
+
+/* port: a Halo 2 or Halo 3 level's map in its item (h2_workshop_maps.h): the .map file `stem` names, anywhere three
+folders deep (items keep them in maps, Maps, halo2 or h2_maps_win64_dx11); with cut (a name cut short to fit
+a level's), the one map it starts when no map has it whole. 1 and its host path; 0 none; -1 more than one */
+int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size)
+{
+	enum { KEPT = 8 };
+	static struct
+	{
+		char id[STEAM_WORKSHOP_ID_SIZE];
+		char stem[64];
+		char path[STEAM_WORKSHOP_PATH_SIZE];
+	} kept[KEPT];
+	static unsigned next;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	char folder[STEAM_WORKSHOP_PATH_SIZE], found[STEAM_WORKSHOP_PATH_SIZE];
+	int index, count;
+
+	if (!stem || !stem[0] || strlen(stem) >= sizeof(kept[0].stem) || strchr(stem, '/') || strchr(stem, '\\') ||
+		!steam_workshop_item_folder(item_id, folder, sizeof(folder)))
+	{
+		return 0;
+	}
+	found[0] = 0;
+	pthread_mutex_lock(&lock);
+	for (index = 0; index < KEPT && !found[0]; index++)
+	{
+		if (kept[index].path[0] && !strcmp(kept[index].id, item_id) && !strcasecmp(kept[index].stem, stem))
+			snprintf(found, sizeof(found), "%s", kept[index].path);
+	}
+	pthread_mutex_unlock(&lock);
+	if (found[0] && is_file(found) && strlen(found) < size)
+	{
+		snprintf(path, size, "%s", found);
+		return 1;
+	}
+	found[0] = 0;
+	count = item_maps_named(folder, 3, stem, 0, found, sizeof(found));
+	if (!count && cut)
+		count = item_maps_named(folder, 3, stem, 1, found, sizeof(found));
+	if (count != 1)
+		return count ? -1 : 0;
+	if (strlen(found) >= size)
+		return 0;
+	pthread_mutex_lock(&lock);
+	index = (int)(next++ % KEPT);
+	snprintf(kept[index].id, sizeof(kept[index].id), "%s", item_id);
+	snprintf(kept[index].stem, sizeof(kept[index].stem), "%s", stem);
+	snprintf(kept[index].path, sizeof(kept[index].path), "%s", found);
+	pthread_mutex_unlock(&lock);
+	snprintf(path, size, "%s", found);
+	return 1;
+}
+
+/* (steam_workshop_item_files) a folder's files whose names end with `ending`, depth folders below too */
+static int item_files_ending(const char *folder, int depth, const char *ending)
+{
+	void *directory = posix_directory_open(folder);
+	char name[256], child[STEAM_WORKSHOP_PATH_SIZE];
+	unsigned long ending_length = (unsigned long)strlen(ending);
+	int count = 0;
+
+	if (!directory)
+		return 0;
+	while (posix_directory_next(directory, name, sizeof(name)))
+	{
+		unsigned long length = (unsigned long)strlen(name);
+
+		if (!length || name[0] == '.' || !join(child, sizeof(child), folder, name))
+			continue;
+		if (length >= ending_length && !strcasecmp(name + length - ending_length, ending) && is_file(child))
+			count++;
+		else if (depth > 0 && is_directory(child))
+			count += item_files_ending(child, depth - 1, ending);
+	}
+	posix_directory_close(directory);
+	return count;
+}
+
+int steam_workshop_item_files(const char *item_id, const char *ending)
+{
+	char folder[STEAM_WORKSHOP_PATH_SIZE];
+
+	if (!ending || !ending[0] || !steam_workshop_item_folder(item_id, folder, sizeof(folder)))
+		return 0;
+	return item_files_ending(folder, 4, ending);
 }
 
 /* Only the two resource names in MCC package/shared namespaces are redirected.

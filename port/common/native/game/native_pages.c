@@ -31,6 +31,15 @@ now - calloc's large blocks are given pages as they are written too) */
 #else
 #define NATIVE_PAGES_RESERVE 1
 #include <sys/mman.h>
+/* (the game's strict C may leave MAP_ANON undefined: glibc defines it only
+for _DEFAULT_SOURCE or _GNU_SOURCE, as native_tags.c's madvise; it is 0x20 on
+Linux, and the BSDs' and macOS's headers always define it) */
+#if !defined(MAP_ANON) && defined(MAP_ANONYMOUS)
+#define MAP_ANON MAP_ANONYMOUS
+#endif
+#if !defined(MAP_ANON) && defined(__linux__)
+#define MAP_ANON 0x20
+#endif
 #endif
 
 /* (host memory: the C library's, never the Xbox address space's heap) */

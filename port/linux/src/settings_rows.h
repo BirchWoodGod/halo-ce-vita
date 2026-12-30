@@ -127,6 +127,10 @@ enum
 	battery's, HDR) */
 	SETTINGS_PAGE_STEAM_DECK,
 #endif
+#ifdef HALO_ANDROID
+	/* (the app's settings for phones and handhelds: heat, speed) */
+	SETTINGS_PAGE_HANDHELD,
+#endif
 	SETTINGS_PAGE_ABOUT,
 	/* (the Shadowrun prototype's mode's: shown only with it loaded,
 	settings_page_count) */
