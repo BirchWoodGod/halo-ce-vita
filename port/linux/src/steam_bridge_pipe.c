@@ -332,6 +332,8 @@ static void pipe_init(void)
 	host.secret_delete = android64_steam_secret_delete;
 	host.store_required = 1;
 	host.file_only = 0;
+	/* (and 256 MB of the phone's storage always left free, as the app's import leaves) */
+	host.keep_free = 256ull << 20;
 #endif
 	/* (the size limits, in MB: 0 or less keeps the content client's defaults) */
 	if (config_integer("game.workshop_item_limit_mb") > 0)
@@ -566,6 +568,229 @@ static unsigned long long title_depot(int title, int which)
 	return STEAM_CONTENT_DEPOT_ID(known->depots[which].depot);
 }
 
+#ifdef __ANDROID__
+/* ---------- the phone: a title's files where the app's import puts them
+
+(port/android/app/.../Halo2Files.java): Halo 2's maps in maps_halo2_mcc
+and its fonts in h2_fonts, Halo 3's maps (with their info and fonts
+folders) in maps_halo3_mcc, beside assets_halo. Halo CE's go where they do
+on a computer, MCC's install in the game's own library (NULL here), where
+the Workshop's maps find MCC's shared files and Halo 2 and Halo 3 find
+MCC's bloodgulch.map for their kit (halo2_files_kit_source). Each depot's
+parts are steam_bridge_title's, in its order */
+static const struct
+{
+	int title;
+	const char *folders[STEAM_TITLE_MAXIMUM_PARTS];
+} android_places[] =
+{
+	{ STEAM_TITLE_HALO1, { NULL } },
+	{ STEAM_TITLE_HALO2, { "maps_halo2_mcc", "h2_fonts" } },
+	{ STEAM_TITLE_HALO3, { "maps_halo3_mcc" } },
+};
+
+/* (MCC's folders beside its maps that the game never reads, and the kinds
+of file it never reads there: the app's import leaves the same out,
+Halo2Files.Import) */
+static const char *const android_unread_folders[] =
+{
+	"preload", "prebuild", "terminals", "game_variants", "hopper_game_variants", "map_variants",
+	"hopper_map_variants", "screenshots", "movie", "bink", "fmod", "waves",
+};
+static const char *const android_unread_kinds[] = { ".txt", ".lua", ".zip", ".dll", ".cfg", ".exe", ".pdb" };
+
+static int same_text(const char *a, const char *b, size_t length)
+{
+	size_t index;
+
+	for (index = 0; index < length; index++)
+	{
+		char x = a[index], y = b[index];
+
+		if (x >= 'A' && x <= 'Z')
+			x = (char)(x + 32);
+		if (y >= 'A' && y <= 'Z')
+			y = (char)(y + 32);
+		if (x != y)
+			return 0;
+		if (!x)
+			return 1;
+	}
+	return 1;
+}
+
+/* whether the game reads a file of a title's depot (by its name in the
+depot): not MCC's Halo 2 sounds_remastered.dat (1.5 GB, never read), nor
+what is in a folder it never reads, nor a program, script or note */
+int steam_bridge_android_keeps(const char *name)
+{
+	const char *part = name, *leaf = strrchr(name, '/');
+	size_t index, length;
+
+	leaf = leaf ? leaf + 1 : name;
+	length = strlen(leaf);
+	if (same_text(leaf, "sounds_remastered.dat", sizeof("sounds_remastered.dat")))
+		return 0;
+	for (index = 0; index < sizeof(android_unread_kinds) / sizeof(*android_unread_kinds); index++)
+	{
+		size_t kind = strlen(android_unread_kinds[index]);
+
+		if (length >= kind && same_text(leaf + length - kind, android_unread_kinds[index], kind + 1))
+			return 0;
+	}
+	while (part < leaf)
+	{
+		const char *slash = strchr(part, '/');
+		size_t size = (size_t)(slash - part);
+
+		for (index = 0; index < sizeof(android_unread_folders) / sizeof(*android_unread_folders); index++)
+		{
+			if (strlen(android_unread_folders[index]) == size && same_text(part, android_unread_folders[index], size))
+				return 0;
+		}
+		part = slash + 1;
+	}
+	return 1;
+}
+
+/* a title's which-th depot's place on the phone (its folders' whole paths in folders): 0 when it has none */
+static int android_place(int title, int which, struct steam_content_place *place,
+	char (*folders)[STEAM_BRIDGE_PATH_SIZE], const char **targets)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+	const char *data = platform_data_root();
+	size_t index;
+	int part;
+
+	if (!known || which < 0 || which >= known->depot_count || !data || !data[0])
+		return 0;
+	for (index = 0; index < sizeof(android_places) / sizeof(*android_places); index++)
+	{
+		if (android_places[index].title != title)
+			continue;
+		for (part = 0; part < known->depots[which].part_count; part++)
+		{
+			const char *folder = android_places[index].folders[part];
+			int length;
+
+			/* (MCC's install in the game's own library: the part's own path there) */
+			if (!folder)
+			{
+				length = (int)strlen(known->depots[which].parts[part]);
+				if (!pipe_folder[0] || snprintf(folders[part], STEAM_BRIDGE_PATH_SIZE, "%s/steamapps/common/"
+					STEAM_BRIDGE_MCC_INSTALL "/%.*s", pipe_folder, length > 0 ? length - 1 : 0,
+					known->depots[which].parts[part]) >= STEAM_BRIDGE_PATH_SIZE)
+				{
+					return 0;
+				}
+			}
+			else if (snprintf(folders[part], STEAM_BRIDGE_PATH_SIZE, "%s/%s", data, folder) >= STEAM_BRIDGE_PATH_SIZE)
+				return 0;
+			targets[part] = folders[part];
+		}
+		place->parts = known->depots[which].parts;
+		place->targets = targets;
+		place->count = known->depots[which].part_count;
+		place->keep = steam_bridge_android_keeps;
+		return 1;
+	}
+	return 0;
+}
+
+/* which titles' checks were asked for this run (a failed one may be asked again) */
+static int android_checks_asked[STEAM_TITLE_COUNT];
+
+void steam_link_title_check(int title)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+	int which;
+
+	pipe_init();
+	folder_default();
+	if (!known || title >= STEAM_TITLE_COUNT || !pipe_folder[0] ||
+		steam_link_title_checked(title, NULL, NULL, 0) == STEAM_LINK_CHECK_CHECKING)
+	{
+		return;
+	}
+	if (android_checks_asked[title] && steam_link_title_checked(title, NULL, NULL, 0) != STEAM_LINK_CHECK_FAILED)
+		return;
+	android_checks_asked[title] = 1;
+	for (which = 0; which < known->depot_count; which++)
+	{
+		struct steam_content_place place;
+		char folders[STEAM_TITLE_MAXIMUM_PARTS][STEAM_BRIDGE_PATH_SIZE];
+		const char *targets[STEAM_TITLE_MAXIMUM_PARTS];
+
+		if (android_place(title, which, &place, folders, targets))
+			steam_content_check_depot(known->depots[which].depot, &place, pipe_folder);
+	}
+}
+
+int steam_link_title_checked(int title, unsigned long long *bytes, char *error, int error_size)
+{
+	const struct steam_bridge_title *known = steam_bridge_title(title);
+	unsigned long long need = 0;
+	int which, checking = 0, owned = 0, not_owned = 0, failed = 0;
+
+	if (bytes)
+		*bytes = 0;
+	if (error && error_size > 0)
+		error[0] = 0;
+	if (!known)
+		return STEAM_LINK_CHECK_NONE;
+	for (which = 0; which < known->depot_count; which++)
+	{
+		struct steam_content_progress progress;
+
+		if (!steam_content_progress(STEAM_CONTENT_CHECK_ID(known->depots[which].depot), &progress))
+			continue;
+		if (progress.state == STEAM_CONTENT_ITEM_QUEUED || progress.state == STEAM_CONTENT_ITEM_DOWNLOADING)
+			checking++;
+		else if (progress.state == STEAM_CONTENT_ITEM_INSTALLED)
+		{
+			owned++;
+			need += progress.total > progress.done ? progress.total - progress.done : 0;
+		}
+		else if (progress.state == STEAM_CONTENT_ITEM_FAILED && progress.error == STEAM_CONTENT_NOT_OWNED)
+			not_owned++;
+		else if (progress.state == STEAM_CONTENT_ITEM_FAILED)
+		{
+			if (!failed++ && error && error_size > 0)
+				snprintf(error, (size_t)error_size, "%s", steam_content_error_text(progress.error));
+		}
+	}
+	if (checking)
+		return STEAM_LINK_CHECK_CHECKING;
+	/* (any depot the account doesn't own: not offered) */
+	if (not_owned)
+		return STEAM_LINK_CHECK_NOT_OWNED;
+	if (failed)
+		return STEAM_LINK_CHECK_FAILED;
+	if (owned == known->depot_count)
+	{
+		if (bytes)
+			*bytes = need;
+		return STEAM_LINK_CHECK_OWNED;
+	}
+	return STEAM_LINK_CHECK_NONE;
+}
+#else
+void steam_link_title_check(int title)
+{
+	(void)title;
+}
+
+int steam_link_title_checked(int title, unsigned long long *bytes, char *error, int error_size)
+{
+	(void)title;
+	if (bytes)
+		*bytes = 0;
+	if (error && error_size > 0)
+		error[0] = 0;
+	return STEAM_LINK_CHECK_OWNED;
+}
+#endif
+
 /* each of a title's depots asked for, in its order: the downloads go one
 after another, a file the depots share fetched once (the second finds it
 whole in the install) */
@@ -585,6 +810,22 @@ int steam_link_get_title(int title)
 		if (fake_on())
 		{
 			asked += fake_get(title_depot(title, which));
+			continue;
+		}
+#endif
+#ifdef __ANDROID__
+		/* (the phone: where the app's import puts them, only what the game reads) */
+		{
+			struct steam_content_place place;
+			char folders[STEAM_TITLE_MAXIMUM_PARTS][STEAM_BRIDGE_PATH_SIZE];
+			const char *targets[STEAM_TITLE_MAXIMUM_PARTS];
+
+			if (android_place(title, which, &place, folders, targets))
+			{
+				asked += steam_content_get_depot_placed(known->depots[which].depot, &place, pipe_folder);
+				continue;
+			}
+			/* (a game with no place on the phone: none asked for) */
 			continue;
 		}
 #endif
@@ -942,6 +1183,16 @@ int steam_link_title_progress(int title, unsigned long long *done, unsigned long
 	return STEAM_BRIDGE_ITEM_UNKNOWN;
 }
 void steam_link_title_stop(int title) { (void)title; }
+void steam_link_title_check(int title) { (void)title; }
+int steam_link_title_checked(int title, unsigned long long *bytes, char *error, int error_size)
+{
+	(void)title;
+	if (bytes)
+		*bytes = 0;
+	if (error && error_size > 0)
+		error[0] = 0;
+	return STEAM_LINK_CHECK_NONE;
+}
 int steam_link_title_part_kept(int title) { (void)title; return 0; }
 void steam_link_title_discard(int title) { (void)title; }
 int steam_link_progress(const char *id_text, unsigned long long *done, unsigned long long *total, char *error,

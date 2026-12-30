@@ -45,6 +45,8 @@ public class HaloActivity extends SDLActivity {
 
     /** the way to play the launcher picked: "spv3", or "vanilla" for the game's own menus */
     static final String EXTRA_MODE = "dev.horrible.chupathingyce.MODE";
+    /** the import's "Download from Steam (MCC)" from outside the game: the Guide's WORKSHOP once it starts */
+    static final String EXTRA_STEAM_DOWNLOADS = "dev.horrible.chupathingyce.STEAM_DOWNLOADS";
 
     @Override
     protected String[] getLibraries() {
@@ -77,7 +79,32 @@ public class HaloActivity extends SDLActivity {
         acquireMulticastLock();
         // a new version looked for while the game starts
         Updater.start(this);
+        steamDownloadsAsked(getIntent());
     }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        steamDownloadsAsked(intent);
+    }
+
+    private void steamDownloadsAsked(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_STEAM_DOWNLOADS, false)) {
+            intent.removeExtra(EXTRA_STEAM_DOWNLOADS);
+            openSteamDownloads();
+        }
+    }
+
+    /** the Delta Guide's WORKSHOP opened, with each game's files from MCC at its top (android64_steam_secret.c) */
+    void openSteamDownloads() {
+        try {
+            nativeOpenSteamDownloads();
+        } catch (UnsatisfiedLinkError e) {
+            // (the game's library isn't loaded: nothing to open)
+        }
+    }
+
+    private static native void nativeOpenSteamDownloads();
 
     /** the system's file picker, for the touch layout; no storage permission */
     public void chooseLayoutFile(boolean export, String configuration) {

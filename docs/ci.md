@@ -25,6 +25,10 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 
 Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, for every system when a push to main does (so a baseline two pull requests left stale fails on main, not on the next unrelated pull request), and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
 
+### Android parity
+
+`tools/test_android_parity.py` (in the Linux tests) holds the Android app against the desktop builds: a unit or a `-DHALO_*` switch in the Linux, Mac or Windows baselines of `tools/compile_flags/` that Android's lacks, a desktop-only setting in `port_config.c`, or a new `#if` on `HALO_ANDROID` in the shared code fails until it is in the app, or listed with its reason in `tools/android_parity.txt` or `tools/android_gates_reviewed.txt`. [docs/android-parity.md](android-parity.md) is the list for people.
+
 ### Console gates
 
 `pr.yml` builds no console, and each console builds the game only in its own repository: on a game bump and in its nightly. Console gates builds them for a pull request that changes what they build, before a bump takes it to them:
