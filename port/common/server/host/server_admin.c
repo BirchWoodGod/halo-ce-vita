@@ -60,6 +60,8 @@ void chat_host_set_cooldown(int seconds);
 void chat_host_set_legacy(int legacy);
 int chat_host_legacy(void);
 int chat_host_cooldown(void);
+void chat_host_set_cooldown_grows(int grows);
+int chat_host_cooldown_grows(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);
 void chat_host_set_welcome_everyone(int everyone);
@@ -1747,6 +1749,9 @@ static void setting_now(
 	case SERVER_SETTING_CHAT_FILTER: snprintf(text, (size_t)size, "%s", chat_host_filter() ? "true" : "false"); break;
 	case SERVER_SETTING_WELCOME: snprintf(text, (size_t)size, "%s", chat_host_welcome()); break;
 	case SERVER_SETTING_CHAT_COOLDOWN: snprintf(text, (size_t)size, "%d", chat_host_cooldown()); break;
+	case SERVER_SETTING_CHAT_COOLDOWN_GROWS:
+		snprintf(text, (size_t)size, "%s", chat_host_cooldown_grows() ? "true" : "false");
+		break;
 	case SERVER_SETTING_CHAT_LEGACY: snprintf(text, (size_t)size, "%s", chat_host_legacy() ? "true" : "false"); break;
 	case SERVER_SETTING_OPENCE_WELCOME:
 		snprintf(text, (size_t)size, "%s", chat_host_opence_welcome() ? "true" : "false");
@@ -1972,6 +1977,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_CHAT || setting == SERVER_SETTING_CHAT_FILTER ||
 		setting == SERVER_SETTING_WELCOME || setting == SERVER_SETTING_POSTGAME_SECONDS ||
 		setting == SERVER_SETTING_SKIP_LOBBY || setting == SERVER_SETTING_CHAT_COOLDOWN ||
+		setting == SERVER_SETTING_CHAT_COOLDOWN_GROWS ||
 		setting == SERVER_SETTING_PLAYLIST_SHUFFLE || setting == SERVER_SETTING_CHAT_LEGACY ||
 		setting == SERVER_SETTING_TEAM_CHANGE || setting == SERVER_SETTING_TEAM_CHANGE_MARGIN ||
 		setting == SERVER_SETTING_GAMESPY_LISTING || setting == SERVER_SETTING_GAMESPY_PORT ||
@@ -2101,7 +2107,8 @@ boolean server_admin_set(
 			"the playlist is set with sv_playlist_use");
 		if (setting < 0)
 			command_output_printf(output, "(name, maximum_players, minimum_players, idle_limit, public, name_filter, "
-				"chat, chat_filter, welcome, postgame_seconds, skip_lobby, chat_cooldown, team_change, "
+				"chat, chat_filter, welcome, postgame_seconds, skip_lobby, chat_cooldown, chat_cooldown_grows, "
+				"team_change, "
 				"team_change_margin, playlist_shuffle, chat_legacy, gamespy_listing, gamespy_port, ce_joins, "
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
@@ -2163,6 +2170,7 @@ boolean server_admin_set(
 			chat_host_set_welcome(change.welcome);
 		break;
 	case SERVER_SETTING_CHAT_COOLDOWN: chat_host_set_cooldown(change.values[setting]); break;
+	case SERVER_SETTING_CHAT_COOLDOWN_GROWS: chat_host_set_cooldown_grows(change.values[setting]); break;
 	case SERVER_SETTING_CHAT_LEGACY: chat_host_set_legacy(change.values[setting]); break;
 	case SERVER_SETTING_OPENCE_WELCOME:
 		chat_host_set_opence_welcome(change.values[setting], chat_host_opence_welcome_text());

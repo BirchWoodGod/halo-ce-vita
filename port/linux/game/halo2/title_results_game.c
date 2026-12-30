@@ -792,6 +792,11 @@ static void finish(void)
 					if (key && key[0])
 						title_results_count_add(entry->medals, &entry->medal_count, TITLE_RESULTS_MEDALS, key, record.counts[medal]);
 				}
+				/* (our extra medals, in Halo 2's spare medal slots:
+				h2_medals_protocol.h) */
+				for (medal = 0; medal < H2_EXTRA_MEDAL_COUNT; medal++)
+					title_results_count_add(entry->medals, &entry->medal_count, TITLE_RESULTS_MEDALS,
+						h2_extra_medal_key(medal), record.extras[medal]);
 				statistic(entry, "head_shots", record.head_shots);
 				if (record.best_spree > results.seen[slot].best_spree)
 					statistic(entry, "most_kills_in_a_row", record.best_spree - results.seen[slot].best_spree);

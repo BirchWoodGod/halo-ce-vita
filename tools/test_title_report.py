@@ -20,7 +20,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [ROOT / "port" / "linux" / "tests" / "title_report_test.c",
-           ROOT / "port" / "linux" / "game" / "halo2" / "title_report.c"]
+           ROOT / "port" / "linux" / "game" / "halo2" / "title_report.c",
+           ROOT / "port" / "linux" / "game" / "halo2" / "h2_medals_protocol.c"]
 # the site's rule for a medal's key (list_server.py MEDAL_KEY)
 KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}\Z")
 
@@ -64,6 +65,21 @@ def test_halo2_line(output):
     # (every one of the 24, each at the record's most)
     assert len(found["h2_all"]["medals"]) == 24
     assert set(found["h2_all"]["medals"].values()) == {255}
+
+
+def test_halo2_extra_medals(output):
+    # (our extras after Halo 2's 24, in the same "medals" map)
+    found = cases(output)
+    assert found["h2_extras"]["medals"] == {"multiple_kill_2": 2, "sniper_kill": 1, "kills_in_a_row_5": 1,
+                                            "killjoy": 1, "kill_from_the_grave": 2}
+    assert list(found["h2_extras"]["medals"])[-2:] == ["killjoy", "kill_from_the_grave"]
+    extras = [line.split(" ", 1)[1] for line in output if line.startswith("extra ")]
+    keys = [line.split(" ", 1)[1] for line in output if line.startswith("key ")]
+    assert extras == ["killjoy", "kill_from_the_grave"]
+    assert all(KEY.match(key) for key in extras) and not set(extras) & set(keys)
+    # (no more than the eight spare slots of the original's record)
+    assert len(extras) <= 8
+    assert "extra-past []" in output
 
 
 def test_halo2_keys(output):

@@ -282,6 +282,10 @@ server set to OpenCE's protocol alone (`HALO_NET_PROTOCOL=opence`) has no Delta 
 `delta_only` lets everyone in there. The log says which machine was told and
 dropped, never who or from where.
 
+While it's on, the server's game list entry says so (`delta_only=1` in its
+announcement), so the list can show the game as Delta only before a Legacy
+player tries to join, and Chupathingy players are told in the host's rules.
+
 ### One ban list for all your servers
 
 If you run several servers, a cheater banned on one can just join the
