@@ -392,6 +392,32 @@ A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`,
 | 5 | Halo 3's equipment message carries the host's grenade detonations and their things' ends (`h3_grenades.c`) |
 | 6 | Kept for a cross-set change that needs one; not taken yet |
 
+### Mode kinds
+
+The game's own distributed message kinds that only Halo 2 and Halo 3 games
+carry (`port/linux/game/network_distributed.h`, `h2_net_kinds.c`). A copy
+not in one of those modes sends none and drops them as kinds it does not
+know, so a Halo 1 game is as it was. The numbers are kept whatever the
+build; take the next free one here first.
+
+| Kind | Name | Carries |
+|---|---|---|
+| 50 | `props_states` | Halo 2 levels' physics props |
+| 52 | `h2_medals` | Halo 2's medals and post-game counts |
+| 53 | `h2_emblems` | Halo 2's emblems |
+| 54 | (connection streams) | the lobby's emblems |
+| 55 | `h2_dual_wield` | dual wielding |
+| 56 | (connection streams) | a dedicated server's playlist |
+| 57 | `h2_build_stamp` | the host's build stamp |
+| 58 | (connection streams) | the lobby's nameplates |
+| 59 | `h2_boot_request` | held: a client's ask that its host boot a betrayer (`h2_betrayal.c`) |
+| 60 | `h3_appearance` | Halo 3's appearances |
+| 62 | `h3_equipment` | Halo 3's equipment |
+| 63 | `h3_host_migration` | Halo 3's host migration |
+| 92 | `h3_forge_edits` | Halo 3's Forge edits |
+
+51 and 61 are free.
+
 ### Halo 3 equipment message (kind 62) entry kinds
 
 Byte 0 of each entry (`h3_equipment.c`):

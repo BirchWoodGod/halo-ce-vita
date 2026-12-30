@@ -70,6 +70,7 @@ boolean h2_net_kind(int type)
 	case _distributed_message_h2_emblems:
 	case _distributed_message_h2_dual_wield:
 	case _distributed_message_h2_build_stamp:
+	case _distributed_message_h2_boot_request:
 	case _distributed_message_h3_appearance:
 	case _distributed_message_h3_equipment:
 	case _distributed_message_h3_host_migration:

@@ -92,6 +92,11 @@ enum
 	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
 	build without it drops it as a kind it does not know */
 	_distributed_message_h2_build_stamp = 57,
+	/* (Halo 2 mode) held for a client's ask that its host boot a betrayer
+	(halo2/h2_betrayal.c; the original's simulation_event_request_player_boot).
+	Nothing sends it yet; a build without it drops it as a kind it does not
+	know. Kept whatever the build, as the ones above */
+	_distributed_message_h2_boot_request = 59,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every
 	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
