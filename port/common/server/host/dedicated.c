@@ -136,6 +136,9 @@ boolean server_shared_bans_set(char const *path);
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
+/* (network_distributed.c's: a game played, the bans for a number of games
+counted down) */
+void network_distributed_bans_game_ended(unsigned long started);
 /* (parties kept on one team, port/linux/game/party_teams.h) */
 void party_teams_host_set(boolean keep);
 
@@ -149,6 +152,7 @@ enum
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "halo_port_features.h"
 #if HALO_MPBOTS
@@ -285,6 +289,9 @@ static struct
 	long score;
 	unsigned long empty_time;
 	unsigned long start_time;
+	/* when the game being played started (Unix seconds): the bans for a
+	number of games made before it count it (sv_ban <player> 3g) */
+	unsigned long game_started;
 	/* (a test's: its games start with nobody in them, HALO_DEDICATED_TEST_EMPTY_GAMES) */
 	boolean test_empty_games;
 
@@ -1699,6 +1706,7 @@ void dedicated_server_update(
 			dedicated.entry_hosted = FALSE;
 			dedicated.skipped_in_a_row = 0;
 			dedicated.skipped_all_rounds = 0;
+			dedicated.game_started = (unsigned long)time(NULL);
 			dedicated.score_time = now;
 			dedicated.score = 0;
 			dedicated.empty_time = 0;
@@ -1751,6 +1759,12 @@ void dedicated_server_update(
 		/* (the host's A on the carnage report: the server has no one to press
 		it; at once when a command wanted the next game) */
 		dedicated.end_requested = FALSE;
+		/* (a game played: the bans for a number of games count it) */
+		if (dedicated.last_state != DEDICATED_SERVER_STATE_POSTGAME && dedicated.game_started)
+		{
+			network_distributed_bans_game_ended(dedicated.game_started);
+			dedicated.game_started = 0;
+		}
 		if (dedicated.postgame_skipped)
 		{
 			dedicated.postgame_skipped = FALSE;

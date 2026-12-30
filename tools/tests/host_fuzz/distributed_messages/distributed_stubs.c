@@ -350,6 +350,8 @@ long net_monitor_layout_bytes(void);
 long net_monitor_layout_bytes(void) { return 0; }
 long net_monitor_message_in(void);
 long net_monitor_message_in(void) { return 0; }
+void latency_meter_host_tick(long game_time);
+void latency_meter_host_tick(long game_time) { (void)game_time; }
 long net_monitor_message_out(void);
 long net_monitor_message_out(void) { return 0; }
 long net_monitor_notice(void);

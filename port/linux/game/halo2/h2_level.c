@@ -27197,14 +27197,25 @@ H2_ALIGN static boolean level_make(
 					starting_count = 16;
 				for (i = 0; i < starting_count; i++)
 				{
+					unsigned char const *h = h2_cache_at(build->cache, starting_items + 0x9C * i, 0x9C);
+					char line[320] = "";
+
 					for (k = 0; k < 6; k++)
 					{
 						long collection = h2_cache_reference(build->cache, starting_items + 0x9C * i + 0x3C + 8 * k);
-						long n = collection != NONE ? netgame_stand_in(h2_cache_tag_name(build->cache, collection)) : NONE;
+						char const *name = collection != NONE ? h2_cache_tag_name(build->cache, collection) : NULL;
+						long n = collection != NONE ? netgame_stand_in(name) : NONE;
 
 						if (n != NONE && netgame_stand_ins[n].group != 'vehi' && stand_in_itmc[n] == NONE)
 							stand_in_itmc[n] = itmc_count++;
+						if (name)
+							snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s", name);
 					}
+					/* (what a player starts with, by game type: Halo 2's game types' numbers) */
+					if (h)
+						platform_log("h2 level: starting equipment %ld: game types %d %d %d %d, flags %lx:%s", i, (int)(short)read16(h + 4),
+							(int)(short)read16(h + 6), (int)(short)read16(h + 8), (int)(short)read16(h + 10), (unsigned long)(read32(h) & 3),
+							line[0] ? line : " none");
 				}
 			}
 			else

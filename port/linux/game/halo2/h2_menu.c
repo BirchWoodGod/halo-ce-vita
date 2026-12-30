@@ -1131,6 +1131,9 @@ enum
 	_h2_menu_dialog_sign_in,
 	/* (a recent player's options: join their game, a friend request) */
 	_h2_menu_dialog_recent_player,
+	/* (Edit Profile's Xbox Live row: Appear Offline, Delta's privacy -
+	h2_menu_social_fill) */
+	_h2_menu_dialog_appear_offline,
 	/* (XBOX LIVE's MESSAGES and one message's options: h2_menu_messages.inc) */
 	_h2_menu_dialog_messages,
 	_h2_menu_dialog_message,
@@ -3506,10 +3509,9 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		/* (no controls page in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
 #endif
-		/* (the Xbox's Voice Masking and Xbox Live rows: no masks, no Xbox
-		Live here; Voice Output opens VOICE, h2_voice.c) */
+		/* (the Xbox's Voice Masking row: no masks here; Voice Output opens
+		VOICE, h2_voice.c; Xbox Live opens Appear Offline) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
-		{ H2_MENU_SCREEN_PLAYER, "xbox_live_settings" },
 		{ H2_MENU_SCREEN_VIDEO, "resolution" },
 		{ H2_MENU_SCREEN_VIDEO, "aspect_ratio" },
 		{ H2_MENU_SCREEN_VIDEO, "gamma_setting" },
@@ -6928,6 +6930,37 @@ static boolean h2_menu_social_fill(struct h2_menu_file_screen *shown)
 				h2_menu_words(is_friend ? "You're friends already." : "Your friend request is on its way."));
 		}
 	}
+	else if (h2_menu_dialog == _h2_menu_dialog_appear_offline)
+	{
+		/* (Halo 2's own two rows, Appear Offline first - settings_and_options_screens.cpp's
+		Xbox Live row, profile_and_variant_screens.cpp:c_xbox_live_appear_offline_list -,
+		the one in effect said below it) */
+		struct h2_menu_file_screen const *player = &h2_menu.file->screens[H2_MENU_SCREEN_PLAYER];
+		int offline = delta_social_appear_offline();
+		long k;
+
+		/* (the header the row's own words, Halo 2's) */
+		shown->header[0] = 0;
+		for (k = 0; k < player->item_count; k++)
+		{
+			if (!strcmp(player->item_ids[k], "xbox_live_settings"))
+				snprintf(shown->header, sizeof(shown->header), "%s", player->items[k]);
+		}
+		if (offline < 0)
+		{
+			h2_menu_social_row(shown, &count, offline == DELTA_SERVICE_WAITING ? "appear:" : "signin",
+				h2_menu_words(offline == DELTA_SERVICE_WAITING ? "LOADING" : "Sign In"),
+				h2_menu_words(offline == DELTA_SERVICE_WAITING ? "Your Delta profile is on its way." :
+				"Sign in with your Delta profile first."));
+		}
+		else
+		{
+			h2_menu_social_row(shown, &count, "appear:offline", h2_menu_words("Appear Offline"),
+				h2_menu_words(offline ? "You appear offline to your friends." : "Friends won't see you online."));
+			h2_menu_social_row(shown, &count, "appear:online", h2_menu_words("Appear Online"),
+				h2_menu_words(offline ? "Friends see you online again." : "Your friends see you online."));
+		}
+	}
 	else if (h2_menu_dialog == _h2_menu_dialog_sign_in)
 	{
 		char handle[DELTA_SOCIAL_HANDLE_SIZE], tag[DELTA_SOCIAL_NAME_SIZE * 4];
@@ -7389,6 +7422,31 @@ static boolean h2_menu_social_choose(char const *id)
 		h2_menu_sound(_h2_menu_sound_error);
 		return TRUE;
 	}
+	if (h2_menu_dialog == _h2_menu_dialog_appear_offline)
+	{
+		/* (chosen: the profile's privacy asked of the site, and the dialog
+		closed, as Halo 2's closed; Sign In opens SIGN IN) */
+		if (!strcmp(id, "signin"))
+		{
+			h2_menu_social.signin_decided = h2_menu_social.signed_out = FALSE;
+			h2_menu_social_switch(_h2_menu_dialog_sign_in);
+			return TRUE;
+		}
+		if (strcmp(id, "appear:offline") && strcmp(id, "appear:online"))
+		{
+			h2_menu_sound(_h2_menu_sound_error);
+			return TRUE;
+		}
+		if (delta_social_set_appear_offline(!strcmp(id, "appear:offline")) != DELTA_SERVICE_WAITING)
+		{
+			h2_menu_error_open("Can't change that right now.");
+			return TRUE;
+		}
+		platform_log("h2 menu: appear %s chosen", id + 7);
+		h2_menu_sound(_h2_menu_sound_forward);
+		h2_menu_back();
+		return TRUE;
+	}
 	if (h2_menu_dialog == _h2_menu_dialog_sign_in)
 	{
 		char const *error = h2_menu_social_logon_error();
@@ -7654,6 +7712,15 @@ static void h2_menu_choose(short screen, long item)
 	and mouse keys, over the menu) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))
 		return;
+	/* (Xbox Live: Appear Offline, in CAMPAIGN OPTIONS' look, the focus on
+	the one in effect, as Halo 2's - c_xbox_live_appear_offline_list::initialize) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "xbox_live_settings"))
+	{
+		h2_menu_dialog = _h2_menu_dialog_appear_offline;
+		h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+		h2_menu.focus[H2_MENU_SCREEN_CAMPAIGN_OPTIONS] = delta_social_appear_offline() == 0 ? 1 : 0;
+		return;
+	}
 	/* (Voice Output: VOICE, in CAMPAIGN OPTIONS' look - h2_voice.c) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "voice_output"))
 	{
@@ -9710,7 +9777,7 @@ made again as the Delta state comes) */
 		h2_menu_dialog == _h2_menu_dialog_messages || h2_menu_dialog == _h2_menu_dialog_message ||
 		h2_menu_dialog == _h2_menu_dialog_clan || h2_menu_dialog == _h2_menu_dialog_clan_member ||
 		h2_menu_dialog == _h2_menu_dialog_party || h2_menu_dialog == _h2_menu_dialog_voice ||
-		h2_menu_dialog == _h2_menu_dialog_match))
+		h2_menu_dialog == _h2_menu_dialog_match || h2_menu_dialog == _h2_menu_dialog_appear_offline))
 	{
 		static unsigned long made;
 

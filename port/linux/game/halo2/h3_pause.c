@@ -20,6 +20,7 @@ l (LB), r (RB).
 #include "halo2_mode.h"
 #include "h3_level.h"
 #include "h3_pause.h"
+#include "h3_menu_pointer.h"
 #include "h3_sound.h"
 #include "h3_appearance.h"
 #include "h3_theater.h"
@@ -187,6 +188,14 @@ static void row_do(char const *id)
 		h3_pause.settings = "display.field_of_view";
 }
 
+/* a letter key held while the keyboard is the menus' pad (xinput_sdl.c: the letters reach no key check then) */
+static boolean letter_down(char letter)
+{
+	unsigned long halo_keyboard_menu_letters(void);
+
+	return (halo_keyboard_menu_letters() & (1UL << (letter - 'a'))) != 0;
+}
+
 static boolean input_down(short input)
 {
 	short controller = h3_pause.controller;
@@ -221,10 +230,10 @@ static boolean input_down(short input)
 		return (pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_start])) || input_key_is_down(_key_escape);
 	case _h3_pause_tab_left:
 		return (pad && (pad->buttons[_gamepad_analog_button_white] || pad->buttons[_gamepad_binary_button_dpad_left])) ||
-			input_key_is_down(_key_q) || input_key_is_down(_key_left_arrow);
+			input_key_is_down(_key_q) || letter_down('q') || input_key_is_down(_key_left_arrow);
 	case _h3_pause_tab_right:
 		return (pad && (pad->buttons[_gamepad_analog_button_black] || pad->buttons[_gamepad_binary_button_dpad_right])) ||
-			input_key_is_down(_key_e) || input_key_is_down(_key_right_arrow);
+			input_key_is_down(_key_e) || letter_down('e') || input_key_is_down(_key_right_arrow);
 	}
 	return FALSE;
 }
@@ -459,8 +468,66 @@ void h3_pause_update(void)
 		return;
 	}
 	for (k = 0; k < NUMBER_OF_H3_PAUSE_INPUTS && h3_pause.open; k++)
-		if (input_pressed(k, now))
+	{
+		struct h3_pointer *pointer = h3_pause_ui_pointer();
+
+		/* (the mouse's presses, read as the pad's: h3_pause_pointer_take) */
+		if (input_pressed(k, now) || (pointer && h3_pointer_take_press(pointer, k)))
 			press(k);
+	}
+}
+
+/* the mouse over the menu, on top of its presses as Halo 3's own screens take a focus and an A (c_gui_list_widget::
+set_focused_item_index, c_gui_screen_widget::handle_controller_input_message): a hover focuses the row or the answer
+under it, a left click presses A on it - on a tab, LB or RB to it -, a right click B, the wheel up and down */
+boolean h3_pause_pointer_take(struct halo_ui_pointer *pointer)
+{
+	struct h3_pointer *p = h3_pause_ui_pointer();
+	struct h3_pause_ui_view *view = &h3_pause.view;
+	struct h3_pointer_target const *t;
+	short k;
+
+	if (!h3_pause.open || !p || !h3_pointer_shown(p))
+		return FALSE;
+	if (pointer->moved && (t = h3_pointer_at(p, pointer->x, pointer->y, NULL)) != NULL)
+	{
+		if (t->kind == H3_PAUSE_TARGET_ROW && !view->message[0] && view->focus != (short)t->value)
+		{
+			view->focus = (short)t->value;
+			sound_play(H3_MENU_SOUND_CURSOR);
+		}
+		else if (t->kind == H3_PAUSE_TARGET_ANSWER && view->message[0] && view->answer != (short)t->value)
+		{
+			view->answer = (short)t->value;
+			sound_play(H3_MENU_SOUND_CURSOR);
+		}
+	}
+	if (pointer->left_clicks)
+		h3_pointer_dump(p, "pause", pointer->click_x, pointer->click_y);
+	if (pointer->left_clicks && (t = h3_pointer_at(p, pointer->click_x, pointer->click_y, NULL)) != NULL)
+	{
+		if (t->kind == H3_PAUSE_TARGET_TAB && !view->message[0])
+		{
+			if ((short)t->value != view->tab)
+				h3_pointer_press(p, t->value == H3_PAUSE_TAB_SETTINGS ? _h3_pause_tab_right : _h3_pause_tab_left);
+		}
+		else if (t->kind == H3_PAUSE_TARGET_ROW && !view->message[0])
+		{
+			view->focus = (short)t->value;
+			h3_pointer_press(p, _h3_pause_accept);
+		}
+		else if (t->kind == H3_PAUSE_TARGET_ANSWER && view->message[0])
+		{
+			view->answer = (short)t->value;
+			h3_pointer_press(p, _h3_pause_accept);
+		}
+	}
+	if (pointer->right_clicks)
+		h3_pointer_press(p, _h3_pause_back);
+	for (k = 0; k < ABS(pointer->wheel_steps) && k < 4; k++)
+		h3_pointer_press(p, pointer->wheel_steps > 0 ? _h3_pause_up : _h3_pause_down);
+	h3_pointer_used(pointer);
+	return TRUE;
 }
 
 int h3_pause_draw(void)

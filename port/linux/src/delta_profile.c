@@ -12,6 +12,7 @@ known is skipped, and text keeps no control characters.
 #include "delta_profile.h"
 #include "social.h"
 #include "titles.h"
+#include "delta_services/delta_file_share.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -1905,6 +1906,8 @@ static void read_match_found(struct reader *reader, struct social_match *match)
 			text_value(reader, match->map, sizeof(match->map));
 		else if (!strcmp(key, "game_type"))
 			text_value(reader, match->game_type, sizeof(match->game_type));
+		else if (!strcmp(key, "loadout"))
+			text_value(reader, match->loadout, sizeof(match->loadout));
 		else if (!strcmp(key, "team"))
 		{
 			space(reader);
@@ -1922,6 +1925,157 @@ static void read_match_found(struct reader *reader, struct social_match *match)
 		else
 			skip_value(reader, 1);
 	}
+}
+
+/* (File Share) the site's words for titles, kinds and states */
+static int file_share_title(const char *word)
+{
+	if (!strcmp(word, "halo1"))
+		return TITLE_HALO1;
+	if (!strcmp(word, "halo2"))
+		return TITLE_HALO2;
+	if (!strcmp(word, "halo3"))
+		return TITLE_HALO3;
+	if (!strcmp(word, "odst"))
+		return TITLE_HALO3ODST;
+	return 0;
+}
+
+static int file_share_kind(const char *word)
+{
+	if (!strcmp(word, "film"))
+		return DELTA_FILE_FILM;
+	if (!strcmp(word, "clip"))
+		return DELTA_FILE_CLIP;
+	if (!strcmp(word, "screenshot"))
+		return DELTA_FILE_SCREENSHOT;
+	if (!strcmp(word, "gametype"))
+		return DELTA_FILE_GAME_VARIANT;
+	if (!strcmp(word, "map"))
+		return DELTA_FILE_MAP_VARIANT;
+	return 0;
+}
+
+static int file_share_state(const char *word)
+{
+	if (!word[0] || !strcmp(word, "shared"))
+		return DELTA_FILE_SHARED;
+	if (!strcmp(word, "waiting"))
+		return DELTA_FILE_WAITING;
+	if (!strcmp(word, "scanning"))
+		return DELTA_FILE_SCANNING;
+	if (!strcmp(word, "refused"))
+		return DELTA_FILE_REFUSED;
+	if (!strcmp(word, "taken_down"))
+		return DELTA_FILE_TAKEN_DOWN;
+	return -1;
+}
+
+static int file_share_hex(const char *text, int length)
+{
+	int k;
+
+	for (k = 0; k < length; k++)
+	{
+		if (!((text[k] >= '0' && text[k] <= '9') || (text[k] >= 'a' && text[k] <= 'f')))
+			return 0;
+	}
+	return !text[length];
+}
+
+int delta_profile_parse_file_share(const char *text, struct delta_file_share *share, long long *bytes_used,
+	struct delta_file_slot *files, int most)
+{
+	struct reader reader;
+	char key[32];
+	int first = 1, found = 0, count = 0;
+	long long slots = 0, used = 0, bytes = 0, bytes_in = 0;
+
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!take(&reader, '{'))
+		return -1;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		int item_first = 1;
+
+		if (!strcmp(key, "slots"))
+			slots = number_value(&reader);
+		else if (!strcmp(key, "slots_used"))
+			used = number_value(&reader);
+		else if (!strcmp(key, "bytes"))
+			bytes = number_value(&reader);
+		else if (!strcmp(key, "bytes_used"))
+			bytes_in = number_value(&reader);
+		else if (!strcmp(key, "items") && take(&reader, '['))
+		{
+			found = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				char field[32], title[16] = "", kind[16] = "", state[16] = "";
+				struct delta_file_slot file;
+				int field_first = 1;
+
+				memset(&file, 0, sizeof(file));
+				if (!take(&reader, '{'))
+				{
+					skip_value(&reader, 0);
+					continue;
+				}
+				while (!reader.failed && member(&reader, field, sizeof(field), &field_first))
+				{
+					if (!strcmp(field, "file_id"))
+						text_value(&reader, file.id, sizeof(file.id));
+					else if (!strcmp(field, "slot"))
+						file.slot = int_value(&reader);
+					else if (!strcmp(field, "title"))
+						text_value(&reader, title, sizeof(title));
+					else if (!strcmp(field, "kind"))
+						text_value(&reader, kind, sizeof(kind));
+					else if (!strcmp(field, "name"))
+						text_value(&reader, file.name, sizeof(file.name));
+					else if (!strcmp(field, "size"))
+						file.size = number_value(&reader);
+					else if (!strcmp(field, "sha256"))
+						text_value(&reader, file.sha256, sizeof(file.sha256));
+					else if (!strcmp(field, "created_at"))
+						file.time = number_value(&reader);
+					else if (!strcmp(field, "state"))
+						text_value(&reader, state, sizeof(state));
+					else
+						skip_value(&reader, 1);
+				}
+				file.title = file_share_title(title);
+				file.kind = file_share_kind(kind);
+				file.state = file_share_state(state);
+				/* (a file this copy can name, fetch and check: f and 16 hex
+				digits, 64 of SHA-256, a slot, a size) */
+				if (reader.failed || !file.title || !file.kind || file.state < 0 || file.slot < 1 ||
+					file.slot > 1000 || file.size <= 0 || file.id[0] != 'f' || !file_share_hex(file.id + 1, 16) ||
+					!file_share_hex(file.sha256, 64) || !file.name[0])
+				{
+					continue;
+				}
+				if (count < most && files)
+					files[count++] = file;
+			}
+		}
+		else
+			skip_value(&reader, 1);
+	}
+	if (reader.failed || !found)
+		return -1;
+	if (slots < 0 || slots > 1000 || used < 0 || used > slots || bytes < 0 || bytes_in < 0)
+		slots = used = bytes = bytes_in = 0;
+	if (share)
+	{
+		share->slots = (int)slots;
+		share->used = (int)used;
+		share->quota_bytes = bytes;
+	}
+	if (bytes_used)
+		*bytes_used = bytes_in;
+	return count;
 }
 
 int delta_profile_parse_match(const char *text, struct social_match *match)

@@ -938,6 +938,10 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_console_gl,
 		"Show your ping at the top right in a network game, with \"Connection\n"
 		"problem\" when the host goes quiet. The host sees its slowest player's." },
+	{ "display.net_info", _config_boolean, "false", "HALO_NET_INFO", _environment_value,
+		_platform_all | _platform_console_gl,
+		"Show network info under the ping in a network game: the host's\n"
+		"updates lost, your game traffic up and down, and your NAT type." },
 	{ "display.show_quit_players", _config_boolean, "true", "HALO_SHOW_QUIT_PLAYERS", _environment_value,
 		_platform_all | _platform_xbox,
 		"Keep players who quit on the multiplayer scoreboard." },
@@ -2352,6 +2356,10 @@ static const struct config_setting config_settings[] =
 	{ "network.report_events", _config_boolean, "true", "HALO_NET_REPORT_EVENTS", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: record the games you host for the site's match pages." },
+	{ "network.game_files_test", _config_boolean, "false", "HALO_GAME_FILES_TEST", _environment_value,
+		_platform_all | _platform_server,
+		"Delta: testers get the network's test game files first (needs the\n"
+		"testers' grant on your profile)." },
 	{ "network.events_token", _config_string, "\"\"", "HALO_EVENTS_TOKEN", _environment_value,
 		_platform_all | _platform_server,
 		"A dedicated server's Delta Stats token, from the game list's operator." },
