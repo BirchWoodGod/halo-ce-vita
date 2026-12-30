@@ -1707,6 +1707,176 @@ int delta_wire_write_lobby_state(unsigned char *data, delta_u32 session, const s
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_LOBBY_STATE_SIZE;
 }
 
+/* ---------- votes */
+
+/* a vote's name read: as many bytes as it says, at most the field,
+NUL-ended; FALSE for a control character */
+static int read_vote_name(const unsigned char *field, int length, char *name)
+{
+	int index;
+
+	if (length > DELTA_WIRE_VOTE_NAME_SIZE)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		if (field[index] < 0x20 || field[index] == 0x7F)
+			return 0;
+		name[index] = (char)field[index];
+	}
+	name[length] = 0;
+	return 1;
+}
+
+/* a vote's name written: its bytes up to the field, cut at a character's
+start (a name cut short elsewhere may end in part of one); how many */
+static int write_vote_name(unsigned char *field, const char *name)
+{
+	int length = 0;
+	int start;
+	int needs;
+	unsigned char lead;
+
+	while (name[length] && length < DELTA_WIRE_VOTE_NAME_SIZE)
+		length++;
+	start = length;
+	while (start > 0 && ((unsigned char)name[start - 1] & 0xC0) == 0x80)
+		start--;
+	if (start > 0 && (unsigned char)name[start - 1] >= 0xC0)
+	{
+		lead = (unsigned char)name[start - 1];
+		needs = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
+		if (length - (start - 1) < needs)
+			length = start - 1;
+	}
+	copy(field, name, length);
+	return length;
+}
+
+int delta_wire_read_vote_state(const unsigned char *payload, int size, struct delta_wire_vote_state *state)
+{
+	int entries;
+	int index;
+
+	clear(state, (int)sizeof(*state));
+	if (!payload || size < DELTA_WIRE_VOTE_STATE_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD || !payload[0])
+		return 0;
+	state->kind = payload[1];
+	state->state = payload[2];
+	state->result = payload[3];
+	state->generation = content_u32le(payload + 4);
+	state->seconds_left = payload[8];
+	state->choices = payload[9];
+	state->winner = payload[10];
+	state->flags = (unsigned char)(payload[11] & DELTA_WIRE_VOTE_KNOWN_FLAGS);
+	state->dealt_again = payload[12];
+	state->deals_again = payload[13];
+	state->needed = payload[14];
+	state->voters = payload[15];
+	copy(state->mine, payload + 16, DELTA_WIRE_VOTE_LOCAL_PLAYERS);
+	entries = state->choices + 1;
+	if (!state->generation || state->kind >= NUMBER_OF_DELTA_VOTE_KINDS || state->state >= NUMBER_OF_DELTA_VOTE_STATES ||
+		state->result >= NUMBER_OF_DELTA_VOTE_RESULTS || state->choices < 1 ||
+		state->choices > DELTA_WIRE_VOTE_MAXIMUM_CHOICES ||
+		(state->winner != DELTA_WIRE_VOTE_NONE && state->winner >= state->choices) ||
+		size < DELTA_WIRE_VOTE_STATE_SIZE + entries * DELTA_WIRE_VOTE_ENTRY_SIZE)
+	{
+		clear(state, (int)sizeof(*state));
+		return 0;
+	}
+	for (index = 0; index < entries; index++)
+	{
+		const unsigned char *entry = payload + DELTA_WIRE_VOTE_STATE_SIZE + index * DELTA_WIRE_VOTE_ENTRY_SIZE;
+
+		state->entries[index].votes = entry[0];
+		if (!read_vote_name(entry + 4, entry[2], state->entries[index].first) ||
+			!read_vote_name(entry + 4 + DELTA_WIRE_VOTE_NAME_SIZE, entry[3], state->entries[index].second))
+		{
+			clear(state, (int)sizeof(*state));
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int delta_wire_write_vote_state(unsigned char *data, delta_u32 session, const struct delta_wire_vote_state *state)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int entries;
+	int size;
+	int index;
+
+	if (!state->generation || state->kind >= NUMBER_OF_DELTA_VOTE_KINDS || state->state >= NUMBER_OF_DELTA_VOTE_STATES ||
+		state->result >= NUMBER_OF_DELTA_VOTE_RESULTS || state->choices < 1 ||
+		state->choices > DELTA_WIRE_VOTE_MAXIMUM_CHOICES || (state->flags & ~DELTA_WIRE_VOTE_KNOWN_FLAGS) ||
+		(state->winner != DELTA_WIRE_VOTE_NONE && state->winner >= state->choices))
+	{
+		return 0;
+	}
+	entries = state->choices + 1;
+	size = DELTA_WIRE_VOTE_STATE_SIZE + entries * DELTA_WIRE_VOTE_ENTRY_SIZE;
+	clear(payload, size);
+	payload[0] = DELTA_WIRE_VOTE_STATE_VERSION;
+	payload[1] = state->kind;
+	payload[2] = state->state;
+	payload[3] = state->result;
+	write_u32(payload + 4, state->generation);
+	payload[8] = state->seconds_left;
+	payload[9] = state->choices;
+	payload[10] = state->winner;
+	payload[11] = state->flags;
+	payload[12] = state->dealt_again;
+	payload[13] = state->deals_again;
+	payload[14] = state->needed;
+	payload[15] = state->voters;
+	copy(payload + 16, state->mine, DELTA_WIRE_VOTE_LOCAL_PLAYERS);
+	for (index = 0; index < entries; index++)
+	{
+		unsigned char *entry = payload + DELTA_WIRE_VOTE_STATE_SIZE + index * DELTA_WIRE_VOTE_ENTRY_SIZE;
+
+		entry[0] = state->entries[index].votes;
+		entry[2] = (unsigned char)write_vote_name(entry + 4, state->entries[index].first);
+		entry[3] = (unsigned char)write_vote_name(entry + 4 + DELTA_WIRE_VOTE_NAME_SIZE, state->entries[index].second);
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_vote_state, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
+}
+
+int delta_wire_read_vote_choice(const unsigned char *payload, int size, struct delta_wire_vote_choice *choice)
+{
+	clear(choice, (int)sizeof(*choice));
+	if (!payload || size < DELTA_WIRE_VOTE_CHOICE_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	choice->sequence = content_u32le(payload);
+	choice->generation = content_u32le(payload + 4);
+	choice->player = payload[8];
+	choice->choice = payload[9];
+	if (!choice->generation || choice->player >= DELTA_WIRE_VOTE_LOCAL_PLAYERS ||
+		(choice->choice > DELTA_WIRE_VOTE_REVOTE && choice->choice != DELTA_WIRE_VOTE_NONE))
+	{
+		clear(choice, (int)sizeof(*choice));
+		return 0;
+	}
+	return 1;
+}
+
+int delta_wire_write_vote_choice(unsigned char *data, delta_u32 session, const struct delta_wire_vote_choice *choice)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+
+	if (!choice->generation || choice->player >= DELTA_WIRE_VOTE_LOCAL_PLAYERS ||
+		(choice->choice > DELTA_WIRE_VOTE_REVOTE && choice->choice != DELTA_WIRE_VOTE_NONE))
+	{
+		return 0;
+	}
+	clear(payload, DELTA_WIRE_VOTE_CHOICE_SIZE);
+	write_u32(payload, choice->sequence);
+	write_u32(payload + 4, choice->generation);
+	payload[8] = choice->player;
+	payload[9] = choice->choice;
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_vote_choice, DELTA_WIRE_VOTE_CHOICE_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_VOTE_CHOICE_SIZE;
+}
+
 int delta_wire_lobby_state_ready(const struct delta_wire_lobby_state *state, int player)
 {
 	if (!state || player < 0 || player >= DELTA_WIRE_LOBBY_PLAYERS)

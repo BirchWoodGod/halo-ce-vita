@@ -181,6 +181,27 @@ enum
 	DELTA_WIRE_LOBBY_STARTED = 0x01,
 	DELTA_WIRE_LOBBY_WAITS = 0x02,
 	DELTA_WIRE_LOBBY_KNOWN_FLAGS = 0x03,
+	/* votes (docs/delta/peer.md, Votes): VOTE_STATE is a version, the
+	vote's kind, state and result, the host's generation, seconds left,
+	choices, the winner, flags, revotes or vetoes used and allowed, the
+	votes needed, the voters, this machine's players' votes and reserved
+	(24), then choices + 1 entries: votes, reserved, the two names' lengths
+	and the names; VOTE_CHOICE is a sequence, the generation it answers, the
+	local player, the choice and reserved */
+	DELTA_WIRE_VOTE_STATE_SIZE = 24,
+	DELTA_WIRE_VOTE_STATE_VERSION = 1,
+	DELTA_WIRE_VOTE_ENTRY_SIZE = 64,
+	DELTA_WIRE_VOTE_NAME_SIZE = 30,
+	DELTA_WIRE_VOTE_MAXIMUM_CHOICES = 6,
+	DELTA_WIRE_VOTE_LOCAL_PLAYERS = 4,
+	DELTA_WIRE_VOTE_CHOICE_SIZE = 12,
+	/* a choice: none, Revote */
+	DELTA_WIRE_VOTE_NONE = 0xFF,
+	DELTA_WIRE_VOTE_REVOTE = 6,
+	/* VOTE_STATE's flags: Revote offered, a veto offered */
+	DELTA_WIRE_VOTE_REVOTE_OFFERED = 0x01,
+	DELTA_WIRE_VOTE_VETO_OFFERED = 0x02,
+	DELTA_WIRE_VOTE_KNOWN_FLAGS = 0x03,
 	DELTA_WIRE_HOST_NUMBER_VERSION = 1,
 	/* HOST_RULES's team changes (team_change.h's policies), and the most
 	their margin may be */
@@ -590,7 +611,42 @@ enum delta_message_type
 	/* client to host, if both agreed to shadowrun: its players' purchases
 	and magic selections, sent again until the host's state says it has
 	them */
-	_delta_message_shadowrun_request = 47
+	_delta_message_shadowrun_request = 47,
+	/* host to client, if both agreed to vote: the vote's state, at once
+	when it changes and every 2 seconds while it runs */
+	_delta_message_vote_state = 48,
+	/* client to host: one of its players' choice in the vote */
+	_delta_message_vote_choice = 49
+};
+
+/* a vote's kind and state on the wire (VOTE_STATE); a number is never
+reused */
+enum delta_vote_kind
+{
+	_delta_vote_ballot = 0,
+	_delta_vote_veto = 1,
+	_delta_vote_kick = 2,
+	_delta_vote_shuffle = 3,
+	_delta_vote_end_game = 4,
+	NUMBER_OF_DELTA_VOTE_KINDS
+};
+
+enum delta_vote_state
+{
+	_delta_vote_none = 0,
+	_delta_vote_voting = 1,
+	_delta_vote_decided = 2,
+	NUMBER_OF_DELTA_VOTE_STATES
+};
+
+enum delta_vote_result
+{
+	_delta_vote_running = 0,
+	_delta_vote_winner = 1,
+	_delta_vote_deal_again = 2,
+	_delta_vote_passed = 3,
+	_delta_vote_failed = 4,
+	NUMBER_OF_DELTA_VOTE_RESULTS
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -1106,6 +1162,52 @@ struct delta_wire_lobby_state
 	unsigned char ready[DELTA_WIRE_LOBBY_READY_BYTES];
 };
 
+/* votes (VOTE_STATE, VOTE_CHOICE) */
+struct delta_wire_vote_entry
+{
+	unsigned char votes;
+	/* a map's name, or the player a kick is about; a game type's name
+	(UTF-8, NUL-ended here) */
+	char first[DELTA_WIRE_VOTE_NAME_SIZE + 1];
+	char second[DELTA_WIRE_VOTE_NAME_SIZE + 1];
+};
+
+struct delta_wire_vote_state
+{
+	/* enum delta_vote_kind, delta_vote_state, delta_vote_result */
+	unsigned char kind;
+	unsigned char state;
+	unsigned char result;
+	/* the host's count, raised with each new vote or deal (never 0) */
+	delta_u32 generation;
+	unsigned char seconds_left;
+	/* 1 to DELTA_WIRE_VOTE_MAXIMUM_CHOICES */
+	unsigned char choices;
+	/* the choice that won, DELTA_WIRE_VOTE_NONE for none */
+	unsigned char winner;
+	/* DELTA_WIRE_VOTE_*_OFFERED */
+	unsigned char flags;
+	unsigned char dealt_again;
+	unsigned char deals_again;
+	unsigned char needed;
+	unsigned char voters;
+	/* this machine's local players' choices, DELTA_WIRE_VOTE_NONE for none */
+	unsigned char mine[DELTA_WIRE_VOTE_LOCAL_PLAYERS];
+	/* choices + 1: the last is Revote's, or a veto's or a chat vote's yes */
+	struct delta_wire_vote_entry entries[DELTA_WIRE_VOTE_MAXIMUM_CHOICES + 1];
+};
+
+struct delta_wire_vote_choice
+{
+	delta_u32 sequence;
+	delta_u32 generation;
+	/* the machine's local player, 0 to 3 */
+	unsigned char player;
+	/* a ballot's 0 to 5, DELTA_WIRE_VOTE_REVOTE, a veto's 0, a chat vote's
+	1 yes or 0 no; DELTA_WIRE_VOTE_NONE takes the vote back */
+	unsigned char choice;
+};
+
 /* voice (VOICE_UP, VOICE_DOWN, VOICE_CONFIG); the Opus packet itself is
 read in place: payload + DELTA_WIRE_VOICE_*_SIZE, length bytes */
 struct delta_wire_voice_up
@@ -1422,6 +1524,11 @@ int delta_wire_write_lobby_state(unsigned char *data, delta_u32 session, const s
 /* a player's bit of a LOBBY_STATE (0 past its players) */
 int delta_wire_lobby_state_ready(const struct delta_wire_lobby_state *state, int player);
 void delta_wire_lobby_state_set(struct delta_wire_lobby_state *state, int player, int ready);
+/* votes (docs/delta/peer.md, Votes) */
+int delta_wire_read_vote_state(const unsigned char *payload, int size, struct delta_wire_vote_state *state);
+int delta_wire_write_vote_state(unsigned char *data, delta_u32 session, const struct delta_wire_vote_state *state);
+int delta_wire_read_vote_choice(const unsigned char *payload, int size, struct delta_wire_vote_choice *choice);
+int delta_wire_write_vote_choice(unsigned char *data, delta_u32 session, const struct delta_wire_vote_choice *choice);
 /* the host's number: 1 to 65535 (0 is refused); a later version is read as
 far as this build knows */
 int delta_wire_read_host_number(const unsigned char *payload, int size, unsigned *number);

@@ -86,7 +86,7 @@ How Delta's versions meet the game protocol's: [versioning.md](versioning.md).
 | 5 | `md_maps` | retired before use: `ce_maps` carries every Halo PC family. Never set, never reused |
 | 6 | `coop` | network co-op extensions beyond OpenCE's |
 | 7 | `ai_sync` | AI sync extensions |
-| 8 | `vote` | map and game type votes |
+| 8 | `vote` | votes: the host runs a lobby ballot of maps and game types, a matchmaking veto or a chat vote (kick, shuffle, end game) and tells each machine its state (VOTE_STATE); a client sends its players' choices (VOTE_CHOICE). A machine without it votes by chat lines. See "Votes" |
 | 9 | `console_slots` | retired before use: a console's slots are its platform key's limits (below). Never set, never reused |
 | 10 | `moderation` | a dedicated server's moderators sign in and act from the game (below, "Moderation") |
 | 11 | `bomb` | Bomb game types (Bomb, Grifball, Open Pitch: [bomb.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/bomb.md)) and their player traits (TRAITS). Room-wide: a host playing one drops every machine without it |
@@ -114,8 +114,8 @@ How Delta's versions meet the game protocol's: [versioning.md](versioning.md).
 `platform` is the one capability a port needs for plain cross-play. Bits 5
 and 9 were retired before use: never set them. Bits 12 (`ping`) and 18
 (`host_cheats`) belong to the game list alone ([list.md](list.md)): never
-send them in a HELLO or WELCOME. Bits 6 (`coop`), 7 (`ai_sync`) and 8
-(`vote`) are assigned, but no build offers them yet. The
+send them in a HELLO or WELCOME. Bits 6 (`coop`) and 7 (`ai_sync`) are assigned, but no build offers them
+yet; 8 (`vote`) is a proposal, built and not released. The
 numbers are also in [registry.md](registry.md).
 
 What the first ones carry:
@@ -292,6 +292,8 @@ a later version may append):
 | 45 | SCRIPT_COMMAND | client to host, if both agreed to `script_rcon` | password length (1, 0 to 31), command length (1, 1 to 255), reserved (2), password (printable ASCII, no space), command (printable ASCII). Its scripts' (or its player's) rcon command, for the host's scripts' `EVENT_COMMAND`; it never runs a server command. At most 30 a second from a machine |
 | 46 | SHADOWRUN_STATE | host to client, if both agreed to `shadowrun` | the game type's state, 1 to 1188 bytes, version 1 first (`port/linux/game/shadowrun_network.c` lays it out). Ten times a second |
 | 47 | SHADOWRUN_REQUEST | client to host, if both agreed to `shadowrun` | version (1), count (1), then 8-byte requests: number (2), the player's index (1), kind (1), argument (4). Sent again every 200 ms until the host's state says it took them; the host checks each as its own buy menu would |
+| 48 | VOTE_STATE | host to client, if both agreed to `vote` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), kind (1: 0 ballot, 1 veto, 2 kick, 3 shuffle, 4 end game), state (1: 0 none, 1 voting, 2 decided), result (1: 0 running, 1 a choice won or the pick stands, 2 deal again, 3 passed, 4 failed), generation (4, the host's count, raised with each new vote or deal; 0 refused), seconds left (1), choices (1, 1 to 6; 1 for a veto or a chat vote), winner (1, the choice that won; 255 none), flags (1: 0x01 Revote offered, 0x02 a veto offered), dealt again (1, revotes or vetoes used), deals again (1, allowed), needed (1, the votes a veto or a chat vote needs), voters (1), this machine's votes (4, one per local player: the choice, 255 none), reserved (4), then choices + 1 entries of 64 bytes (the last is Revote's, or a veto's or a chat vote's yes): votes (1), reserved (1), first length (1, 0 to 30), second length (1, 0 to 30), first (30: a map's name, or the player a kick is about), second (30: a game type's name). Names are UTF-8, cut at a character's start. Sent at once when it changes and every 2 seconds while a vote runs; a client keeps the newest generation |
+| 49 | VOTE_CHOICE | client to host, if both agreed to `vote` | sequence (4, above the session's last), generation (4, the VOTE_STATE's it answers), player (1, the machine's local player, 0 to 3), choice (1: a ballot's 0 to 5, 6 Revote, a veto's 0, a chat vote's 1 yes or 0 no; 255 takes the vote back), reserved (2). A sequence not above the last, a generation not the host's newest or a choice the vote doesn't take is dropped; at most 4 a second from one machine |
 
 A roster covers every machine of the game, in as many datagrams as it takes
 (32 machines each). A client forgets a machine the roster has not named for
@@ -966,6 +968,54 @@ word for it, so it rides on `lobby_ready` (bit 26):
 - **Each lobby is newer.** Between lobbies (a game, GAME SETUP, CHANGE MAP)
   the host sends no state but keeps its generation, so the next lobby's
   state is newer than the one a client holds.
+
+## Votes
+
+One vote state for every vote (`port/linux/src/vote_rules.h`): the lobby's
+map and game vote between games, matchmaking's veto and the chat votes. The
+host keeps it, deals the choices and counts; players only ever send a
+choice. It rides on `vote` (bit 8):
+
+- **A ballot.** Between games the host deals two to six map and game type
+  pairs from its pool (never the one just played while the pool has
+  others), and optionally Revote after them. Each player has one vote and
+  may change it until the time is up. The most votes win; a tie goes to the
+  later choice, as in Reach, so a ballot nobody voted on plays its last
+  choice. Revote wins only with more votes than every choice, and only
+  while revotes are left: a fresh set is dealt (none of the last set's
+  while the pool has enough) and the vote runs again. The winner is shown
+  for a few seconds before the game loads, so every machine has the map.
+- **A veto.** Matchmaking's playlist deals one pick, and players vote to
+  veto it. It passes once the share of the players the playlist sets have
+  voted, rounded up; a fresh pick is dealt, up to the vetoes it allows,
+  and after the last one the pick is shown and played. A playlist with
+  vetoes off never offers one.
+- **A chat vote.** `!kick <player>`, `!shuffle` and `!endgame` start one,
+  `!yes` and `!no` vote. It passes once the share of the players set for
+  it said yes, rounded up, and fails when the time is up or it can no
+  longer pass. The player a kick is about is not counted and can't vote.
+  Each kind can be turned off, and a vote needs the fewest players set for
+  it.
+- **Who votes.** The players in the game when a vote starts. A player who
+  joins can vote on a ballot or a veto, not on a chat vote; a player who
+  leaves takes their vote with them, and a kick ends when its player
+  leaves.
+- **Everyone hears it.** VOTE_STATE goes to each machine that agreed, at
+  once when it changes and every 2 seconds while a vote runs, with that
+  machine's own players' votes. A machine without `vote` (OpenCE's, an
+  older build, a console without it) gets the vote as the server's chat
+  lines and votes with `!1` to `!6`, `!revote`, `!veto`, `!yes` and `!no`
+  in chat. A Halo 1 host that has OpenCE's postgame ballot (its messages 94 and
+  95) sends the ballot that way too, so Legacy players vote in their own;
+  Revote and the other settings are ours alone. Nothing changes on the
+  Legacy wire.
+- **Random numbers.** Dealing uses the vote's own small random numbers
+  from a seed the host picks, never the game's, so a vote never changes a
+  game's simulation.
+- **Halo 2.** The original had no lobby vote and no veto: both are a
+  server or playlist option, off on playlists that copy the original. Chat
+  votes are the same on Halo 2's servers. Xbox and MCC files behave the
+  same.
 
 ## Team changes
 
