@@ -53,6 +53,32 @@ enum
 	H2_MEDAL_COUNT
 };
 
+/* our extra medals: not Halo 2's, counted for the report to Delta only (never
+shown in the game: the HUD and the postgame report stay Halo 2's). They ride
+the spare medal slots of Halo 2's own results record: its statistic table
+ends with eight medal counters nothing writes ("unused1" .. "unused8", 78 to
+85, src/game_results_record_and_updates.cpp g_game_results_statistic_table),
+so the record keeps its shape and each extra keeps a slot of its own.
+- Killjoy: a kill of an enemy on a spree of 5 or more, Halo 2's own "spree
+  ended" moment (its flavor event, h2_hud.c), as a medal;
+- Kill from the grave: a kill made while the killer was dead (a grenade, a
+  rocket on its way) */
+enum
+{
+	H2_EXTRA_MEDAL_KILLJOY = 0,
+	H2_EXTRA_MEDAL_KILL_FROM_THE_GRAVE,
+	H2_EXTRA_MEDAL_COUNT
+};
+
+/* the spare slots, and the original's statistic index of the first */
+#define H2_EXTRA_MEDAL_SLOTS 8
+#define H2_EXTRA_MEDAL_FIRST_STATISTIC 78
+/* how many of them the host's entry carries (its two spare bytes) */
+#define H2_EXTRA_MEDAL_SENT 2
+
+typedef char h2_extra_medals_fit_check[H2_EXTRA_MEDAL_COUNT <= H2_EXTRA_MEDAL_SENT &&
+	H2_EXTRA_MEDAL_SENT <= H2_EXTRA_MEDAL_SLOTS ? 1 : -1];
+
 /* the game's players (their absolute indices), and how many of them the
 kills between pairs are kept for (Halo 2's own sixteen: the report's
 "killed" and "killed by" columns) */
@@ -83,6 +109,8 @@ struct h2_medal_record
 	uint32_t life_ticks;
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
+	/* our extra medals' counts, by spare slot (H2_EXTRA_MEDAL_*) */
+	uint8_t extras[H2_EXTRA_MEDAL_SLOTS];
 };
 
 /* the host's entry for one player (56 bytes) */
@@ -95,9 +123,10 @@ struct h2_medals_net_entry
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
-	/* (version 2) the head shots, and two bytes of 0 */
+	/* (version 2) the head shots, then the first two extra medals (bytes a
+	build without them sent as 0 and never read: the version stays) */
 	uint16_t head_shots;
-	uint16_t reserved;
+	uint8_t extras[H2_EXTRA_MEDAL_SENT];
 };
 
 typedef char h2_medals_net_entry_size_check[sizeof(struct h2_medals_net_entry) == 56 ? 1 : -1];
@@ -122,6 +151,9 @@ struct h2_medals_table
 for it when the player's map has none */
 char const *h2_medal_string_id(int medal);
 char const *h2_medal_fallback_words(int medal);
+/* an extra medal's report key and plain words, "" past the last */
+char const *h2_extra_medal_key(int extra);
+char const *h2_extra_medal_words(int extra);
 
 void h2_medals_net_encode(struct h2_medals_net_entry *entry, int player, struct h2_medal_record const *record);
 /* 1 and the player and record it carries; 0 for one that cannot be taken

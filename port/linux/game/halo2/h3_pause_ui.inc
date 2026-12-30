@@ -365,6 +365,16 @@ static void h3pu_rectangle(short const *bounds, float *x0, float *y0, float *x1,
 	*y1 = bounds[2] >= H3FU_FRAME_HEIGHT - 1 ? h3pu.height : h3fu_top + h3fu_scale * (float)bounds[2];
 }
 
+/* the mouse's targets (h3_menu_pointer.h): the tabs, the rows, the question's answers, in the view's units; h3_pause.c
+reads them (h3_pause_ui_pointer) */
+static struct h3_pointer h3pu_pointer;
+
+static void h3pu_target(short kind, long value, float top, float left, float bottom, float right)
+{
+	h3_pointer_add(&h3pu_pointer, kind, value, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
+		h3fu_top + h3fu_scale * bottom);
+}
+
 static void h3pu_blur(short const *bounds)
 {
 	float x0, y0, x1, y1;
@@ -590,11 +600,50 @@ static void h3pu_row_draw(struct h3fu_list const *list, float top, float left, f
 	engine_row_bar[1] = 0.0f;
 }
 
+/* a legend as the device in use shows it, as the front end's (h3_menu.c legend_keys): the controller's button pictures
+as they are; while the prompts show the keyboard's keys, each picture the key that presses it in the menus -
+"[Enter] Select   [Esc] Back" -, the HUD's own answer for a button's key (input_abstraction_port_icon_key). The keys
+in square brackets where the font has them, else bare. The text itself with nothing to change, else out */
+static wchar_t const *h3pu_legend_keys(wchar_t const *text, wchar_t *out, long size, short font)
+{
+	boolean input_abstraction_port_icon_key(short local_player_index, short icon_type, boolean menus, wchar_t *text, long count);
+	int halo_keyboard_prompts(void);
+	boolean brackets = !h3_font_ready() || (h3_font_has(font, L'[') && h3_font_has(font, L']'));
+	long n = 0, k;
+
+	if (!halo_keyboard_prompts())
+		return text;
+	for (; *text && n < size - 3; text++)
+	{
+		wchar_t key[40];
+
+		key[0] = 0;
+		if (*text >= 0xE100 && *text <= 0xE103)
+			input_abstraction_port_icon_key(0, (short)(*text - 0xE100), TRUE, key, NUMBEROF(key));
+		if (!key[0])
+		{
+			out[n++] = *text;
+			continue;
+		}
+		/* (the key's name between its brackets) */
+		if (brackets)
+			out[n++] = L'[';
+		for (k = 1; key[k] && key[k + 1] && n < size - 2; k++)
+			out[n++] = key[k];
+		if (brackets)
+			out[n++] = L']';
+	}
+	out[n] = 0;
+	return out;
+}
+
 static void h3pu_legend_draw(struct h3fu_screen const *screen)
 {
 	/* (U+E100, U+E101: the A and B buttons in Halo 3's fonts) */
 	static wchar_t const words[] = { 0xE100, ' ', 'S', 'e', 'l', 'e', 'c', 't', ' ', ' ', 0xE101, ' ', 'B', 'a', 'c', 'k', 0 };
 	short bounds[4] = { 578, 232, 610, 800 };
+	int halo_keyboard_prompts(void);
+	wchar_t keyed[H3FU_TEXT];
 
 	if (screen->legend_present)
 	{
@@ -602,20 +651,31 @@ static void h3pu_legend_draw(struct h3fu_screen const *screen)
 		wchar_t text[H3FU_TEXT];
 		long n;
 
-		/* (without Halo 3's fonts - MCC's files have no font package - the buttons' pictures, U+E100 to U+E103, are
-		their letters, as this menu's own legend has them: this engine's font has no such pictures) */
+		/* (without Halo 3's fonts - MCC's files have no font package - the buttons' pictures, U+E100 to U+E103, come
+		from MCC's icon package with our own font's words; their letters, as this menu's own legend has them, where
+		that is not there either) */
 		for (n = 0; screen->legend_text[n] && n < H3FU_TEXT - 1; n++)
 		{
 			wchar_t c = screen->legend_text[n];
 
-			text[n] = !h3_font_ready() && c >= 0xE100 && c <= 0xE103 ? (wchar_t)"ABXY"[c - 0xE100] : c;
+			text[n] = !h3_font_ready() && c >= 0xE100 && c <= 0xE103 && !h3_font_has(H3_FONT_OURS, c) ? (wchar_t)"ABXY"[c - 0xE100] : c;
 		}
 		text[n] = 0;
 		text_color(&screen->legend, 1.0f, argb);
-		text_draw(text, screen->legend.bounds, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
+		/* (the keys' names are longer than the pictures: the line runs on to the frame's right) */
+		if (h3pu_legend_keys(screen->legend_text, keyed, NUMBEROF(keyed), screen->legend.font) != screen->legend_text)
+		{
+			short wide[4];
+
+			memcpy(wide, screen->legend.bounds, sizeof(wide));
+			wide[3] = H3FU_FRAME_WIDTH - 1;
+			text_draw(keyed, wide, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
+		}
+		else
+			text_draw(text, screen->legend.bounds, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
 	}
-	else if (h3_font_ready())
-		text_draw(words, bounds, h3pu_lit, FLAG(3) | FLAG(18), 1);
+	else if (h3_font_ready() || halo_keyboard_prompts())
+		text_draw(h3pu_legend_keys(words, keyed, NUMBEROF(keyed), 1), bounds, h3pu_lit, FLAG(3) | FLAG(18), 1);
 	else
 		text_draw_ascii("A Select   B Back", bounds, h3pu_lit, FLAG(3) | FLAG(18), 1);
 }
@@ -668,6 +728,7 @@ static void h3pu_menu_draw(struct h3_pause_ui_view const *view)
 		bounds[0] = (short)(top + 2), bounds[2] = (short)(top + 46);
 		bounds[1] = (short)(left + (k == H3_PAUSE_TAB_GAME ? 2 : 366)), bounds[3] = (short)(bounds[1] + 300);
 		text_draw_ascii(words, bounds, k == view->tab ? h3pu_lit : h3pu_dim, FLAG(6) | FLAG(16) | FLAG(18), 2);
+		h3pu_target(H3_PAUSE_TARGET_TAB, k, (float)bounds[0], (float)bounds[1], (float)bounds[2], (float)bounds[3]);
 	}
 	if (!built)
 		helped = h3pu_texts_draw(pane, shown);
@@ -689,8 +750,12 @@ static void h3pu_menu_draw(struct h3_pause_ui_view const *view)
 		text_draw_ascii(view->values[view->focus], bounds, h3pu_lit, FLAG(3) | FLAG(18), 1);
 	}
 	for (k = 0; k < view->row_count && k < H3_PAUSE_ROWS; k++)
-		h3pu_row_draw(list, (float)(top + 70 + H3PU_ROW_HEIGHT * k), (float)(left + 45), 285.0f, view->rows[k], view->values[k],
-			k == view->focus);
+	{
+		float row_top = (float)(top + 70 + H3PU_ROW_HEIGHT * k);
+
+		h3pu_row_draw(list, row_top, (float)(left + 45), 285.0f, view->rows[k], view->values[k], k == view->focus);
+		h3pu_target(H3_PAUSE_TARGET_ROW, k, row_top, (float)(left + 25), row_top + (float)H3PU_ROW_HEIGHT, (float)(left + 25 + 285));
+	}
 	h3pu_legend_draw(pane);
 }
 
@@ -728,8 +793,15 @@ static void h3pu_question_draw(struct h3_pause_ui_view const *view)
 	}
 	text_draw_ascii(view->title, title, h3pu_lit, FLAG(3) | FLAG(6) | FLAG(18), 2);
 	text_draw_ascii(view->message, message, h3pu_ice, FLAG(3), 1);
+	/* (over the menu: the answers' targets alone) */
+	h3pu_pointer.count = 0;
 	for (k = 0; k < 2; k++)
-		h3pu_row_draw(list, top + (list && list->rows > k ? (float)list->row_top[k] : 26.0f * (float)k), left, 392.0f, view->answers[k], NULL, k == view->answer);
+	{
+		float row_top = top + (list && list->rows > k ? (float)list->row_top[k] : 26.0f * (float)k);
+
+		h3pu_row_draw(list, row_top, left, 392.0f, view->answers[k], NULL, k == view->answer);
+		h3pu_target(H3_PAUSE_TARGET_ANSWER, k, row_top, left - 20.0f, row_top + (float)H3PU_ROW_HEIGHT, left - 20.0f + 392.0f);
+	}
 	if (screen->legend_present)
 		h3pu_legend_draw(screen);
 }
@@ -779,10 +851,16 @@ boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view)
 	h3fu_set = &h3fu_sets[H3FU_SET_PAUSE];
 	if (h3pu_strings_used)
 		h3fs_set = &h3pu_strings;
+	h3_pointer_begin(&h3pu_pointer, h3pu.width, h3pu.height);
 	h3pu_menu_draw(view);
 	if (view->message[0])
 		h3pu_question_draw(view);
 	h3fs_set = &h3fs_sets[0];
 	h3fu_set = &h3fu_sets[H3FU_SET_FORGE];
 	return TRUE;
+}
+
+struct h3_pointer *h3_pause_ui_pointer(void)
+{
+	return &h3pu_pointer;
 }

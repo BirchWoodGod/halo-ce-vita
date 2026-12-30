@@ -30,6 +30,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
+#include "units/vehicles.h"
+#include "units/vehicle_definitions.h"
 #include "../../../../linux/game/content_bytes.h"
 
 #include <stdio.h>
@@ -44,9 +46,34 @@ following camera (following_camera.c, as a vehicle's third-person seats
 use), on the camera tracks of Stubbs's own unit tag (its "loose" track
 first: Sigmmma's reclaimer, GPL-3.0, stubbs/defs/unit.py), which
 stubbs_mode.c copies to where Halo has them. Only a living unit on foot:
-in a seat the seat's own camera is Halo's choice, and a dead one gets
-Halo's death camera. director_desired_perspective asks this for drawing and
-for aiming alike (director_camera_deterministic), so both agree. */
+a dead one gets Halo's death camera. director_desired_perspective asks
+this for drawing and for aiming alike (director_camera_deterministic), so
+both agree.
+
+In a vehicle's seat too: Halo follows a seat from behind only when the
+seat has its third-person camera flag, and the sod-o-mobile's driver seat
+(a30, b10, b30) has not, so Stubbs drove it from inside its hull. The
+retail game's code reads a seat's driver and gunner flags where Halo's
+does, but nowhere its third-person camera flags: in it a seat is seen as
+the game is, from behind, on the seat's own camera
+track (Halo's following camera already takes a driver seat's). So a seat
+with a track is followed, Halo's perspective for it kept. */
+
+static boolean stubbs_player_seat_followed(
+	struct unit_datum *unit)
+{
+	struct unit_datum *vehicle = vehicle_try_and_get(unit->object.parent_object_index);
+	struct unit_seat const *seat;
+
+	if (!vehicle || unit->unit.parent_seat_index == NONE)
+		return FALSE;
+	seat = TAG_BLOCK_GET_ELEMENT(&vehicle_definition_get(vehicle->definition_index)->unit.seats,
+		unit->unit.parent_seat_index, struct unit_seat);
+	/* (the following camera's own choice of the seat's camera, so the
+	track it follows on is the seat's: following_camera.c) */
+	return seat && (seat->flags & (FLAG(_unit_seat_invisible_bit) | FLAG(_unit_seat_driver_bit) |
+		FLAG(_unit_seat_third_person_camera_bit))) && seat->camera.unit_camera_tracks.count > 0;
+}
 
 boolean stubbs_player_camera_following(
 	long unit_index,
@@ -58,11 +85,10 @@ boolean stubbs_player_camera_following(
 	if (unit_index == NONE)
 		return FALSE;
 	unit = unit_try_and_get(unit_index);
-	if (!unit || unit->object.parent_object_index != NONE ||
-		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
-	{
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		return FALSE;
-	}
+	if (unit->object.parent_object_index != NONE)
+		return stubbs_player_seat_followed(unit);
 	/* (the camera needs a track: a unit without one keeps Halo's first
 	person, since the globals' default track is cleared in Stubbs's maps) */
 	definition = unit_definition_get(unit->definition_index);
@@ -359,15 +385,21 @@ long stubbs_player_melee_damage(
 
 /* ---------- the sprint
 
-Stubbs runs while the player holds Halo's crouch button (the keyboard's
-crouch key, a pad's left stick click): his "sprint f" animation plays in
-place of his walk, and as all his movement comes from his animations'
-frame data (bipeds.c), he moves at its pace (about half as fast again). It
-only takes him forward, as in the retail game; sideways and back are his
-walks. stubbs_mode.c puts the sprint in Halo's sliding-front slot, which
-Halo itself never plays, so the slide-front state is his sprint state. A
-unit without one (the hand, a possessed body) walks. Crouching itself is
-his sprint button too, so a Stubbs player never crouches. */
+Stubbs's "sprint f" animation plays in place of his walk while he sprints,
+and as all his movement comes from his animations' frame data (bipeds.c),
+he moves at its pace (about half as fast again). It only takes him
+forward; sideways and back are his walks. stubbs_mode.c puts the sprint in
+Halo's sliding-front slot, which Halo itself never plays, so the
+slide-front state is his sprint state. A unit without one (the hand, a
+possessed body) walks.
+
+What starts it in the retail game is not known yet. It was the crouch
+button here until 0.9.3b, but the retail game's CONTROLLER SETUP puts
+crouch on the left stick's click and his animations have a crouch of their
+own (crouch idle, moves, turns and melee), so that button is his crouch
+now, as Halo's, and the sprint waits for its button (STUBBS_SPRINT_BUTTON
+stays 0 until then) */
+#define STUBBS_SPRINT_BUTTON 0
 
 boolean stubbs_player_sprint(
 	long biped_index,
@@ -380,9 +412,8 @@ boolean stubbs_player_sprint(
 	struct animation_graph_weapon_class *weapon_class;
 	short animation_index;
 
-	if (!unit || unit->unit.player_index == NONE || *state_desired != _unit_state_move_front ||
-		!TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) ||
-		unit->object.parent_object_index != NONE)
+	if (!STUBBS_SPRINT_BUTTON || !unit || unit->unit.player_index == NONE ||
+		*state_desired != _unit_state_move_front || unit->object.parent_object_index != NONE)
 	{
 		return FALSE;
 	}
@@ -407,31 +438,24 @@ boolean stubbs_player_sprint(
 	return TRUE;
 }
 
-boolean stubbs_player_never_crouches(
-	long biped_index)
-{
-	struct unit_datum *unit = unit_try_and_get(biped_index);
-
-	return unit && unit->unit.player_index != NONE;
-}
-
 /* ---------- the buttons a HUD message names
 
-Stubbs's maps' HUD messages use three of Halo's icons for buttons of his
-own, by what their words say: a10's "Press [21] to unleash your
-flatulence", a40's "Use [21] to holster/unholster your gun" (possessed)
-and "Use [24] to throw your hand", a50's "Use [25] to bowl your head".
-Halo's names for them are the flashlight (21), switch weapons (24) and
-switch grenades (25). Stubbs's buttons are Halo's in the places
-stubbs_functions.c lists: his flatulence is Halo's jump (A), his hand
-Halo's switch grenades (black) and his head Halo's flashlight (white).
-Halo's icon types: 21 the flashlight, 22 jump, 24 switch weapons, 25
-switch grenades (hud_messaging.c's hud_icon_type) */
+Stubbs's maps' HUD messages use three of Halo's icon numbers for buttons of
+his own, by his game's own names for them (its ui_widget table of icon
+names: 21 "flatulence", 24 "hand", 25 "head"): a10's "Press [21] to
+unleash your flatulence", a40's "Use [21] to holster/unholster your gun"
+(possessed) and "Use [24] to throw your hand", a50's "Use [25] to bowl your
+head". Halo's names for them are the flashlight (21), switch weapons (24)
+and switch grenades (25). His buttons are Halo's controls in the places
+controller_layout.c's Stubbs layouts put them: his flatulence is Halo's
+switch weapon (B by default), his hand Halo's switch grenades (black) and
+his head Halo's flashlight (white). Halo's icon types: 21 the flashlight,
+22 jump, 24 switch weapons, 25 switch grenades (hud_messaging.c's
+hud_icon_type) */
 
 enum
 {
 	HALO_ICON_INTEGRATED_LIGHT = 21,
-	HALO_ICON_JUMP = 22,
 	HALO_ICON_ROTATE_WEAPONS = 24,
 	HALO_ICON_ROTATE_GRENADES = 25,
 };
@@ -442,7 +466,7 @@ short stubbs_player_hud_message_icon(
 	switch (icon)
 	{
 	case HALO_ICON_INTEGRATED_LIGHT: /* flatulence (or a gun holstered) */
-		return HALO_ICON_JUMP;
+		return HALO_ICON_ROTATE_WEAPONS;
 	case HALO_ICON_ROTATE_WEAPONS: /* the hand */
 		return HALO_ICON_ROTATE_GRENADES;
 	case HALO_ICON_ROTATE_GRENADES: /* the head */
@@ -450,6 +474,43 @@ short stubbs_player_hud_message_icon(
 	default:
 		return icon;
 	}
+}
+
+/* ---------- the controls' names
+
+Controls Setup (the pause menu's CONTROLS: controls_screen.c) names Halo's
+actions. In Stubbs mode the rows whose control does something else for him
+say what it does (the controls the Stubbs layouts put his buttons on,
+controller_layout.c): his flatulence is Halo's switch weapon, his gut
+grenade its grenade, his hand its switch grenades and his head its
+flashlight. The rest (jump, fire, melee, action, crouch, zoom) are the
+same for him or for a human he drives, and keep their names. */
+
+char const *stubbs_player_control_title(
+	char const *title)
+{
+	static struct
+	{
+		char const *halo;
+		char const *stubbs;
+	} const titles[] =
+	{
+		{ "SWITCH WEAPON", "FLATULENCE" },
+		{ "GRENADE", "GUT GRENADE" },
+		{ "THROW GRENADE", "GUT GRENADE" },
+		{ "SWITCH GRENADE", "HAND" },
+		{ "FLASHLIGHT", "HEAD" },
+	};
+	short index;
+
+	if (!title || !stubbs_mode_active())
+		return title;
+	for (index = 0; index < (short)NUMBEROF(titles); index++)
+	{
+		if (!strcmp(title, titles[index].halo))
+			return titles[index].stubbs;
+	}
+	return title;
 }
 
 /* ---------- the HUD

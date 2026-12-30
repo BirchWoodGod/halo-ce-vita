@@ -213,6 +213,17 @@ said yes to starting that title (delta_social_join's other-title line):
 as delta_social_join, with *other the title they play */
 int delta_social_join_any(int title, const char *handle, int *other, char *line, int size);
 
+/* Appear Offline (Halo 2's own row; the Guide's privacy switch): 1 when
+this player appears offline to friends, 0 when not, or
+DELTA_SERVICE_OFFLINE / _WAITING as delta_social_friends'. A choice just
+made reads as made until the friends state says it, or a few states later
+(the site said no) */
+int delta_social_appear_offline(void);
+/* Appear Offline chosen (1) or not (0): the profile's privacy setting
+("appear_offline") asked of the site. DELTA_SERVICE_WAITING (asked), or
+_OFFLINE (no profile here) */
+int delta_social_set_appear_offline(int on);
+
 /* how many messages are unread (delta_inbox.h's), or DELTA_SERVICE_OFFLINE
 / _WAITING as delta_social_friends'; 0 from a site that sends none */
 int delta_social_messages(int title);

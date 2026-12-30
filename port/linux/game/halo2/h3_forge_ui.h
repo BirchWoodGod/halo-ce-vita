@@ -73,6 +73,8 @@ a count of them, "%d"): Halo 3's words from the map's English locale
 ("Picked up a Spike Grenade") for the item whose string id is named name
 ("claymore_grenade"), else made in their pattern; FALSE when the map has no
 words for name */
+/* a Halo 3 weapon's picture in its prompts (a character of the HUD's font, from the map's own pick up prompt); 0 none */
+unsigned short h3_forge_ui_weapon_picture(char const *weapon);
 struct h3_cache;
 boolean h3_forge_ui_pickup_text(
 	struct h3_cache *cache,
