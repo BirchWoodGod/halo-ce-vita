@@ -102,6 +102,8 @@ int h3_match_server_list(void);
 /* the party the lobby lists (its members' names, the leader's place in
 leader, -1 for none): how many, 0 when not in one */
 int h3_match_party(char names[][32], int most, int *leader);
+/* whether the game this copy is in was found and joined by the search */
+boolean h3_match_matchmade(void);
 /* the site's map and game type IDs, as Halo 3 names them */
 char const *h3_match_map_name(char const *id);
 char const *h3_match_game_type_name(char const *id);

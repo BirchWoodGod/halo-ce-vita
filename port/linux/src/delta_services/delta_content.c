@@ -32,6 +32,20 @@ static const char *const delta_content_halo2_measured[] =
 	"triplicate", "turf", "warlock",
 };
 
+/* Halo 3's maps whose Xbox 360 and MCC files were measured to play the same:
+the level as each machine makes it - its collision, start points, netgame
+flags and items, its placed objects in their order, and the weapons',
+projectiles' and damage's numbers. Seven of the eleven on the 360's disc.
+On The Pit, Sandtrap, Snowbound and Last Resort the level's instanced pieces
+are made in another order on each set (some as scenery on one and machines
+on the other), so an object's index names another piece; they keep the
+exact-files check until the level make orders them the same. MCC's other
+maps (the downloadable ones) keep it too: a 360 player has no file of them */
+static const char *const delta_content_halo3_measured[] =
+{
+	"chill", "construct", "deadlock", "guardian", "isolation", "riverworld", "salvation",
+};
+
 unsigned long delta_content_identity(unsigned long kind, unsigned long map_bits, unsigned long shared_bits)
 {
 	if (kind < DELTA_CONTENT_KIND_XBOX || kind > DELTA_CONTENT_KIND_XBOX360)
@@ -71,21 +85,29 @@ int delta_content_other_set_playable(int title, unsigned long host, unsigned lon
 {
 	unsigned long host_kind = (host & 0xFFFFFFFFul) >> DELTA_CONTENT_KIND_SHIFT;
 	unsigned long mine_kind = (mine & 0xFFFFFFFFul) >> DELTA_CONTENT_KIND_SHIFT;
-	size_t i;
+	unsigned long console_kind;
+	const char *const *measured;
+	size_t i, count;
 
-	if (titles_known(title) != TITLE_HALO2 || delta_content_check(title, host, mine) != DELTA_CONTENT_OTHER_FILES ||
-		!map_file)
+	title = titles_known(title);
+	if ((title != TITLE_HALO2 && title != TITLE_HALO3) ||
+		delta_content_check(title, host, mine) != DELTA_CONTENT_OTHER_FILES || !map_file)
 	{
 		return 0;
 	}
-	if (!((host_kind == DELTA_CONTENT_KIND_XBOX && mine_kind == DELTA_CONTENT_KIND_MCC) ||
-		(host_kind == DELTA_CONTENT_KIND_MCC && mine_kind == DELTA_CONTENT_KIND_XBOX)))
+	/* (each title's console files against MCC's: Halo 2's Xbox, Halo 3's 360) */
+	console_kind = title == TITLE_HALO3 ? DELTA_CONTENT_KIND_XBOX360 : DELTA_CONTENT_KIND_XBOX;
+	if (!((host_kind == console_kind && mine_kind == DELTA_CONTENT_KIND_MCC) ||
+		(host_kind == DELTA_CONTENT_KIND_MCC && mine_kind == console_kind)))
 	{
 		return 0;
 	}
-	for (i = 0; i < sizeof(delta_content_halo2_measured) / sizeof(delta_content_halo2_measured[0]); i++)
+	measured = title == TITLE_HALO3 ? delta_content_halo3_measured : delta_content_halo2_measured;
+	count = title == TITLE_HALO3 ? sizeof(delta_content_halo3_measured) / sizeof(delta_content_halo3_measured[0]) :
+		sizeof(delta_content_halo2_measured) / sizeof(delta_content_halo2_measured[0]);
+	for (i = 0; i < count; i++)
 	{
-		if (!strcmp(map_file, delta_content_halo2_measured[i]))
+		if (!strcmp(map_file, measured[i]))
 			return 1;
 	}
 	return 0;

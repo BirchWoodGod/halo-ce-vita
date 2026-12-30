@@ -36,9 +36,9 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1's colors on the profile |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
-| 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
+| 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title; Halo 1, Halo 2 and Halo 3 say what you're doing (`activity`: menus, campaign, custom, matchmaking, split screen, and Halo 3's `forge` and `theater`), Halo 3 its detail too (`stage`, `difficulty`, `coop`, `game_type`, `map`: keys only) | presence without a game ("Halo 2 · Campaign") |
 | 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title; a friend in another title reads "Playing <title>"; joining a friend from Halo 2's FRIENDS goes through the invite join; Halo 2's squad is a party (`delta_party.h`): a party keeps its leader's title, friends' rows show a friend's party, and members follow the leader's lobby through Halo 2's invite join | Halo 3's lobby as a party |
-| 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | live in the game: it reads a signed set when the site has one (none yet), its message of the day and tips on the main menu (Halo CE on the Guide's toast, Halo 2 in its own style) | each title's readers of the JSON kinds |
+| 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | live in the game: it reads a signed set when the site has one (none yet), its message of the day and tips on the main menu (Halo CE on the Guide's toast, Halo 2 in its own style; Halo 3 in its headquarters tab and its matchmaking search screen) | each title's readers of the JSON kinds |
 | 8 | `playlists` | Playlists | live: FIND GAME's Halo CE playlists; a dedicated server's playlist in its lobby | playlists v2 (types, parties, guests, skill range, vetoes, game sets) |
 | 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Halo 2's and Halo 3's say their title and carry their own carnage report on each line (their medals; Halo 2's best spree, head shots and time alive); each title keeps its own service record | per playlist records |
 | 10 | `ratings` | Ranks and ratings | not yet | |
@@ -101,6 +101,16 @@ by index (`port/linux/game/halo2/h2_tag_map.c`), and the host sends a digest
 of what its level plays by with its build stamp. A joiner whose digest
 differs leaves with one line ("This server's map plays differently from
 your files.").
+
+Halo 3's Xbox 360 and MCC files join the same way, on seven of the eleven
+maps on the 360's disc. Its digest also takes the level's placed objects in
+the order the level makes them (messages name them by index), the weapons it
+hands out and the globals' player movement and grenades. The objects Halo 3's
+level makers number in the order they meet them are named on the wire by
+their shape (their bounds, collision and graph), since that order differs
+between the two sets. On The Pit, Sandtrap, Snowbound and Last Resort the
+pieces themselves are made in another order, so those maps keep the
+exact-files check.
 
 ## Online service providers
 
@@ -279,9 +289,13 @@ Halo build already reads as "not joinable"; and a Halo 2 or Halo 3 host's
 title's number in a byte its LAN advertisement and its internet listing
 left zero, which OpenCE's machines ignore). A list believes the title a
 game says, and a game that says none is Halo 1's. A Halo CE request is byte
-for byte what it was. The game doesn't send `activity` yet: the site takes
-it, and the presence service can make it, but presence without a game
-comes later.
+for byte what it was. Presence says `activity` with or without a game, and
+Halo 3 adds its detail after it: `stage` (`lobby`, `searching`, `playing`),
+a campaign's `difficulty` (`easy` .. `legendary`) and `"coop": true`, a
+custom game's `game_type` (`slayer`, `ctf`, `oddball`, `koth`,
+`juggernaut`, `infection`, `vip`, `territories`, `assault`), a Forge game's
+`map` (the level's file name). Each is a key (`[a-z0-9_]`, at most 31),
+never words a player typed.
 
 The spec has these: [services.md](https://github.com/ChupathingyCE/delta-spec/blob/main/services.md)
 and the registry's [titles](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#titles).

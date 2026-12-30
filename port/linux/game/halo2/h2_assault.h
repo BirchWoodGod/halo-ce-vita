@@ -100,6 +100,9 @@ void h2_assault_display_name(
 	char *text,
 	long size);
 
+/* whether a player carries a bomb now (the host's; a client's from its state) */
+boolean h2_assault_carrying(
+	long player_index);
 /* (h2_menu.c's carnage report) the player's bombs armed and bomb carriers
 killed in this game (the host's counts on every machine) */
 boolean h2_assault_player_counts(

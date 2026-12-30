@@ -141,6 +141,25 @@ def test_renewed_token_stored(driver, tmp_path):
     assert "the sign-in was renewed" in result.stderr
 
 
+def test_program_store_keeps_the_token(driver, tmp_path):
+    """the program's own secret store (Android's Keystore): the renewed token goes there, never in the file"""
+    numbers, lines, result, _, _ = run(driver, tmp_path, 5, "store-ok")
+    assert numbers["logons"] == 1 and numbers["installed"] == 5, result.stdout + result.stderr[-3000:]
+    assert lines["store"] == "refresh-2"
+    assert lines["stored"] == ""
+    sign_in = (tmp_path / "data" / "steam_sign_in.txt").read_text()
+    assert "store=system" in sign_in and "token=" not in sign_in
+
+
+def test_program_store_refusing_keeps_nothing_new(driver, tmp_path):
+    """a store that refuses: the renewed token isn't written to the file instead"""
+    numbers, lines, result, _, _ = run(driver, tmp_path, 5, "store-refuse")
+    assert numbers["installed"] == 5, result.stdout + result.stderr[-3000:]
+    assert lines["store"] == "none"
+    assert lines["stored"] == "refresh-1"
+    assert "the test's store refused the sign-in; it isn't kept" in result.stderr
+
+
 def test_lost_connection_logs_on_again(driver, tmp_path):
     """the kept connection lost at item 50: one logon more, with the renewed token, and the rest go on"""
     numbers, lines, result, _, _ = run(driver, tmp_path, 120, "drop")

@@ -910,6 +910,18 @@ void guide_workshop_link_modal_press(void)
 		link_begin(get[0] ? get : NULL);
 		return;
 	}
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the phone: its code opened in the Steam app on this phone, the
+	window left up for the approval; CANCEL on the right) */
+	if (link == STEAM_LINK_WAITING && !workshop_view.modal_option)
+	{
+		char code[256];
+
+		if (steam_link_poll(code, sizeof(code), NULL, 0) == STEAM_LINK_WAITING && !strncmp(code, "https://", 8))
+			platform_open_url(code);
+		return;
+	}
+#endif
 	link_modal_close();
 }
 
@@ -1141,7 +1153,12 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 
 		text_line(UI_TEXT_TITLE, center, layout.title.y, layout.title.width, UI_ALIGN_CENTER, "LINK STEAM");
 		link_qr_draw(layout.qr, link == STEAM_LINK_WAITING || link == STEAM_LINK_SCANNED ? text : NULL);
+#ifdef HALO_PORT_ANDROID_STEAM
+		text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER,
+			"Scan with the Steam app, or press STEAM APP");
+#else
 		text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER, "Scan with the Steam app");
+#endif
 		if (done)
 		{
 			snprintf(status, sizeof(status), "Linked");
@@ -1182,6 +1199,22 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 			modal_button(back, "BACK", workshop_view.modal_option != 0, 1, target);
 			return;
 		}
+#ifdef HALO_PORT_ANDROID_STEAM
+		/* (the phone: the code can't be scanned from its own screen, so it
+		opens in the Steam app here too: STEAM APP, and CANCEL) */
+		if (link == STEAM_LINK_WAITING)
+		{
+			struct guide_rect open = layout.button, cancel = layout.button;
+			float each = 100, gap = 8;
+
+			open.width = cancel.width = each;
+			open.x = center - gap * 0.5f - each;
+			cancel.x = center + gap * 0.5f;
+			modal_button(open, "STEAM APP", !workshop_view.modal_option, 0, target);
+			modal_button(cancel, "CANCEL", workshop_view.modal_option != 0, 1, target);
+			return;
+		}
+#endif
 		modal_button(layout.button, done ? "DONE" : "CANCEL", TRUE, 0, target);
 	}
 }
@@ -2313,7 +2346,8 @@ static void control_render(short row, float left, float y, boolean on,
 		upper(label, label, sizeof(label));
 		switch (workshop_browser_title(workshop_view.row_view[row], state, sizeof(state)))
 		{
-		case WORKSHOP_TITLE_GET: upper(title->size, value, sizeof(value)); break;
+		/* (the phone's: the size Steam gave, else the table's) */
+		case WORKSHOP_TITLE_GET: upper(state[0] ? state : title->size, value, sizeof(value)); break;
 		case WORKSHOP_TITLE_LINK: snprintf(value, sizeof(value), "LINK STEAM"); break;
 		case WORKSHOP_TITLE_NOT_OWNED: snprintf(value, sizeof(value), "NOT OWNED"); break;
 		case WORKSHOP_TITLE_STEAM: snprintf(value, sizeof(value), "IN STEAM"); break;
