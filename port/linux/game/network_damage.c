@@ -4877,7 +4877,7 @@ static int h3_hitreg_report(
 	vector_from_points3d(&camera, &predicted, &direction);
 	length = normalize3d(&direction);
 	/* (further than its first update: the host's own shot flies there) */
-	if (length > reach + H3_HITREG_REACH_SLACK && !getenv("HALO_H3_HITREG_REFIRE_ANY"))
+	if (length > reach + H3_HITREG_REACH_SLACK)
 		return -1;
 	point_from_line3d(&predicted, &direction, H3_HITREG_PAST, &end);
 	if (global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
