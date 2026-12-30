@@ -78,6 +78,7 @@ interface font.
 #include "rasterizer/rasterizer.h"
 #include "../../src/ui_overlay.h"
 #include "halo_join_reasons.h"
+#include "h3_menu_pointer.h"
 #if defined(HALO_GAME_BROWSER)
 #include "../../src/browser.h"
 #include "titles.h"
@@ -99,6 +100,7 @@ void h3_menu_basic_update(void);
 int h3_menu_basic_draw(void const *bounds);
 char const *h3_menu_basic_map_title(char const *file);
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);
+boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer);
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -110,6 +112,7 @@ void h3_menu_basic_choice_close(void) {}
 boolean h3_menu_basic_shown(void) { return FALSE; }
 void h3_menu_basic_update(void) {}
 int h3_menu_basic_draw(void const *bounds) { (void)bounds; return FALSE; }
+boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer) { (void)pointer; return FALSE; }
 char const *h3_menu_basic_map_title(char const *file) { (void)file; return NULL; }
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial) { (void)file; *width = *height = *serial = 0; return NULL; }
 
@@ -410,6 +413,21 @@ static struct
 	char message[256];
 	char words[3][24];
 } basic_choice = { FALSE, 0, 0, NONE, "", "", { "", "", "" } };
+
+/* the mouse (h3_menu_pointer.h): what each frame drew that can be pointed at - a row of the screen's list (its index,
+the screen's focus as the d-pad moves it), an answer of the question, the dialog, the prompts' A and B. A hover
+focuses the row as the d-pad would, a click presses A on it (on a setting's arrows, left or right), a right click B,
+the wheel up and down; the presses are read as the pad's, below */
+enum
+{
+	_basic_target_row,
+	_basic_target_answer,
+	_basic_target_dialog,
+	_basic_target_accept,
+	_basic_target_back,
+};
+
+static struct h3_pointer basic_pointer;
 
 /* ---------- private code: the maps */
 
@@ -2109,7 +2127,32 @@ static void row_draw(float x, float y, float width, boolean focused, boolean ena
 		text_draw(FALSE, 12.0f, x + width - 8.0f, y + 4.0f, UI_ALIGN_RIGHT, focused ? BASIC_WHITE : enabled ? BASIC_TEXT : BASIC_DIM, value);
 }
 
-static float prompt_draw(float x, float y, int button, char const *key, char const *text)
+/* a row the mouse can point at, row k of the screen's list (its focus as the d-pad moves it), drawn as row_draw draws
+it. A row whose value left and right step (steps) shows its value between arrows while focused, as the Xbox 360's
+OPTIONS shows its focused row's (h3_menu.c arrows_draw); a click on them steps it, as left and right do */
+static void row_pointed_draw(short k, float x, float y, float width, boolean focused, boolean enabled, char const *text,
+	char const *value, boolean steps)
+{
+	char between[96];
+	float right = x + width - 8.0f;
+
+	if (steps && focused && value && value[0])
+	{
+		snprintf(between, sizeof(between), "%s  %s  %s", basic_overlay ? "\xE2\x80\xB9" : "<", value, basic_overlay ? "\xE2\x80\xBA" : ">");
+		value = between;
+	}
+	row_draw(x, y, width, focused, enabled, text, value);
+	h3_pointer_add(&basic_pointer, _basic_target_row, k, x, y, x + width, y + 22.0f);
+	if (steps)
+	{
+		/* (a row with no value - an armour colour's, its swatch at the row's end -: the swatch's place) */
+		float shown = value && value[0] ? text_width(12.0f, value) : 40.0f;
+
+		h3_pointer_arrows(&basic_pointer, right - shown - 6.0f, right - 0.5f * shown);
+	}
+}
+
+static float prompt_drawn(float x, float y, int button, char const *key, char const *text)
 {
 #if defined(HALO_GAME_BROWSER)
 	if (basic_overlay)
@@ -2130,6 +2173,16 @@ static float prompt_draw(float x, float y, int button, char const *key, char con
 		x += 110.0f;
 	}
 	return x;
+}
+
+/* a prompt, "[ENTER] Select": a click on it is its button's press */
+static float prompt_draw(float x, float y, int button, char const *key, char const *text)
+{
+	float end = prompt_drawn(x, y, button, key, text);
+
+	h3_pointer_add(&basic_pointer, button == UI_BUTTON_B ? _basic_target_back : _basic_target_accept, 0, x - 2.0f, y - 3.0f, end - 12.0f,
+		y + 17.0f);
+	return end;
 }
 
 /* a description wrapped at spaces, `columns` characters a line at most */
@@ -2263,7 +2316,7 @@ static void list_draw(float x, float y, float width, short count, short focus, v
 
 		text[0] = value[0] = 0;
 		row(k, text, sizeof(text), value, sizeof(value));
-		row_draw(x, y + 22.0f * (float)(k - first), width, k == focus, TRUE, text, value[0] ? value : NULL);
+		row_pointed_draw(k, x, y + 22.0f * (float)(k - first), width, k == focus, TRUE, text, value[0] ? value : NULL, FALSE);
 	}
 	if (first > 0)
 		text_draw(FALSE, 9.0f, x + width + 6.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "^");
@@ -2370,6 +2423,24 @@ static void direct_row(short k, char *text, long size, char *value, long value_s
 		text[0] = 0;
 }
 
+/* (a NAME, a password or an address being typed) the keyboard types: its keys reach the game as keystrokes - the
+letters, digits, space and Backspace typed, not this front end's stick, A and B (xinput_sdl.c keyboard_gamepad);
+Enter still keeps it, Escape still cancels, the arrows still move along it -, as this engine's own text fields have
+it (menu_direct_ip.c). Else the keyboard is the menus' pad. `up`: the front end is up this frame */
+static void basic_text_field(boolean up)
+{
+	void platform_text_field(int typing);
+	static boolean typing;
+	boolean now = up && !basic.dialog_on && !basic_choice.open &&
+		((basic.screen == _basic_screen_profile && basic.naming) || basic.password.on || basic.address.on);
+
+	if (now != typing)
+	{
+		typing = now;
+		platform_text_field(typing);
+	}
+}
+
 /* ---------- public code */
 
 /* the one place Halo 3's menu screens are picked: TRUE for ours (this file's), FALSE for the Xbox 360's own
@@ -2442,6 +2513,7 @@ void h3_menu_basic_update(void)
 	basic.on = h3_menu_basic_active() && main_menu_is_active() && game_in_progress();
 	if (!basic.on)
 	{
+		basic_text_field(FALSE);
 		online_follow(FALSE);
 		return;
 	}
@@ -2611,6 +2683,7 @@ void h3_menu_basic_update(void)
 	}
 #endif
 	scripted = test_press();
+	basic_text_field(TRUE);
 	if (basic.screen == _basic_screen_profile && basic.naming)
 		name_keys();
 	if (basic.password.on && !basic.dialog_on)
@@ -2621,7 +2694,7 @@ void h3_menu_basic_update(void)
 	{
 		struct h3_net_password *typed = basic.password.on ? &basic.password : basic.address.on ? &basic.address : NULL;
 
-		if (!pressed(input, now) && scripted != input)
+		if (!pressed(input, now) && scripted != input && !h3_pointer_take_press(&basic_pointer, input))
 			continue;
 		/* (a question: up and down its answers, A the focused one, B the last; nothing else is pressed under it) */
 		if (basic_choice.open)
@@ -2713,6 +2786,8 @@ int h3_menu_basic_draw(void const *bounds)
 	(void)bounds;
 	if (!h3_menu_basic_shown())
 		return FALSE;
+	/* (the frame's targets for the mouse, in the menus' 640 x 480) */
+	h3_pointer_begin(&basic_pointer, 640.0f, 480.0f);
 #if defined(HALO_GAME_BROWSER)
 	basic_overlay = ui_overlay_available() != 0;
 #else
@@ -2751,7 +2826,8 @@ int h3_menu_basic_draw(void const *bounds)
 		{
 			if (rows[k] == _basic_main_profile)
 				profile_name_of(profile_now(FALSE), name, sizeof(name));
-			row_draw(x, y + 22.0f * (float)k, 260.0f, focus == k, TRUE, labels[rows[k]], rows[k] == _basic_main_profile && name[0] ? name : NULL);
+			row_pointed_draw(k, x, y + 22.0f * (float)k, 260.0f, focus == k, TRUE, labels[rows[k]], rows[k] == _basic_main_profile && name[0] ? name : NULL,
+				FALSE);
 		}
 		if (basic_look)
 			h3_menu_basic_look_card(496.0f, y, 72.0f);
@@ -2798,8 +2874,9 @@ int h3_menu_basic_draw(void const *bounds)
 				snprintf(value, sizeof(value), "%s", brightness >= 0 && brightness <= 4 ? brightness_steps[brightness] : "NORMAL");
 				break;
 			}
-			row_draw(x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new || k == _basic_profile_brightness, labels[k],
-				value[0] ? value : NULL);
+			/* (PROFILE and the look's rows step with left and right: their arrows; NAME being typed none) */
+			row_pointed_draw(k, x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new || k == _basic_profile_brightness, labels[k],
+				value[0] ? value : NULL, k == _basic_profile_which || k >= _basic_profile_model);
 			/* (an armour colour: its swatch at the row's end) */
 			if (k >= _basic_profile_primary && k <= _basic_profile_detail)
 			{
@@ -2833,8 +2910,17 @@ int h3_menu_basic_draw(void const *bounds)
 		}
 		else
 			lobby_game(&game);
-		row_draw(x, y, 300.0f, !joined && focus == _basic_lobby_game, !joined, "GAME", game_label);
-		row_draw(x, y + 22.0f, 300.0f, !joined && focus == _basic_lobby_map, !joined, "MAP", joined && !game.map[0] ? "" : map ? map->title : "");
+		/* (the host's rows: a joined machine's are its host's, not pointed at) */
+		if (joined)
+		{
+			row_draw(x, y, 300.0f, FALSE, FALSE, "GAME", game_label);
+			row_draw(x, y + 22.0f, 300.0f, FALSE, FALSE, "MAP", !game.map[0] ? "" : map ? map->title : "");
+		}
+		else
+		{
+			row_pointed_draw(_basic_lobby_game, x, y, 300.0f, focus == _basic_lobby_game, TRUE, "GAME", game_label, TRUE);
+			row_pointed_draw(_basic_lobby_map, x, y + 22.0f, 300.0f, focus == _basic_lobby_map, TRUE, "MAP", map ? map->title : "", FALSE);
+		}
 		{
 			/* (the options: a joined machine's, its host's as sent; the bots are the host's own settings) */
 			char value[32];
@@ -2845,14 +2931,27 @@ int h3_menu_basic_draw(void const *bounds)
 				if (!strcmp(basic_games[g].variant, game.variant))
 					score_label = basic_games[g].score_label;
 			snprintf(value, sizeof(value), "%ld", game.score_to_win);
-			row_draw(x, y + 22.0f * row++, 300.0f, !joined && focus == _basic_lobby_score, !joined, score_label, joined && !game.map[0] ? "" : value);
+			if (joined)
+				row_draw(x, y + 22.0f * row++, 300.0f, FALSE, FALSE, score_label, !game.map[0] ? "" : value);
+			else
+				row_pointed_draw(_basic_lobby_score, x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_score, TRUE, score_label, value, TRUE);
 			if (game.time_limit)
 				snprintf(value, sizeof(value), "%d MINUTE%s", (int)game.time_limit, game.time_limit == 1 ? "" : "S");
 			else
 				snprintf(value, sizeof(value), "NO LIMIT");
-			row_draw(x, y + 22.0f * row++, 300.0f, !joined && focus == _basic_lobby_time_limit, !joined, "TIME LIMIT", joined && !game.map[0] ? "" : value);
-			row_draw(x, y + 22.0f * row++, 300.0f, !joined && focus == _basic_lobby_friendly_fire, !joined, "FRIENDLY FIRE",
-				joined && !game.map[0] ? "" : game.no_friendly_fire ? "DISABLED" : "ENABLED");
+			if (joined)
+			{
+				row_draw(x, y + 22.0f * row++, 300.0f, FALSE, FALSE, "TIME LIMIT", !game.map[0] ? "" : value);
+				row_draw(x, y + 22.0f * row++, 300.0f, FALSE, FALSE, "FRIENDLY FIRE", !game.map[0] ? "" : game.no_friendly_fire ? "DISABLED" :
+					"ENABLED");
+			}
+			else
+			{
+				row_pointed_draw(_basic_lobby_time_limit, x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_time_limit, TRUE, "TIME LIMIT", value,
+					TRUE);
+				row_pointed_draw(_basic_lobby_friendly_fire, x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_friendly_fire, TRUE, "FRIENDLY FIRE",
+					game.no_friendly_fire ? "DISABLED" : "ENABLED", TRUE);
+			}
 			if (!joined)
 			{
 				char const *skill = basic_skills[skill_index()];
@@ -2862,13 +2961,16 @@ int h3_menu_basic_draw(void const *bounds)
 					snprintf(value, sizeof(value), "%ld", mpbots_wanted_count());
 				else
 					snprintf(value, sizeof(value), "OFF");
-				row_draw(x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_bots, TRUE, "BOTS", value);
+				row_pointed_draw(_basic_lobby_bots, x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_bots, TRUE, "BOTS", value, TRUE);
 				for (c = 0; skill[c] && c < (long)sizeof(value) - 1; c++)
 					value[c] = (char)(skill[c] >= 'a' && skill[c] <= 'z' ? skill[c] - 32 : skill[c]);
 				value[c] = 0;
-				row_draw(x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_bot_skill, TRUE, "BOT SKILL", value);
+				row_pointed_draw(_basic_lobby_bot_skill, x, y + 22.0f * row++, 300.0f, focus == _basic_lobby_bot_skill, TRUE, "BOT SKILL", value, TRUE);
 			}
-			row_draw(x, y + 22.0f * row, 300.0f, !joined && focus == _basic_lobby_start, !joined, "START GAME", NULL);
+			if (joined)
+				row_draw(x, y + 22.0f * row, 300.0f, FALSE, FALSE, "START GAME", NULL);
+			else
+				row_pointed_draw(_basic_lobby_start, x, y + 22.0f * row, 300.0f, focus == _basic_lobby_start, TRUE, "START GAME", NULL, FALSE);
 		}
 		if (seconds > 0)
 		{
@@ -2929,13 +3031,14 @@ int h3_menu_basic_draw(void const *bounds)
 		h3_match_view(&view);
 		on = view.state == _h3_match_searching || view.state == _h3_match_found;
 		snprintf(value, sizeof(value), "%s", view.state <= _h3_match_offline ? "LOCAL" : view.guest ? "XBOX LIVE (GUEST)" : "XBOX LIVE");
-		row_draw(x, y, 300.0f, focus == _basic_match_network, TRUE, "NETWORK", value);
+		row_pointed_draw(_basic_match_network, x, y, 300.0f, focus == _basic_match_network, TRUE, "NETWORK", value, FALSE);
 		snprintf(value, sizeof(value), "%s", view.chosen != NONE && view.state >= _h3_match_member ? view.playlist : "NOT AVAILABLE");
-		row_draw(x, y + 22.0f, 300.0f, focus == _basic_match_playlist, view.state == _h3_match_ready, "PLAYLIST", value);
+		row_pointed_draw(_basic_match_playlist, x, y + 22.0f, 300.0f, focus == _basic_match_playlist, view.state == _h3_match_ready, "PLAYLIST", value,
+			FALSE);
 		/* (no playlist for these files: START MATCHMAKING opens ONLINE GAMES, so it's offered) */
-		row_draw(x, y + 44.0f, 300.0f, focus == _basic_match_start,
+		row_pointed_draw(_basic_match_start, x, y + 44.0f, 300.0f, focus == _basic_match_start,
 			view.state == _h3_match_ready || view.state == _h3_match_no_playlists || (on && view.can_cancel),
-			on ? "STOP SEARCHING" : "START MATCHMAKING", on && view.time[0] ? view.time : NULL);
+			on ? "STOP SEARCHING" : "START MATCHMAKING", on && view.time[0] ? view.time : NULL, FALSE);
 		wrapped_width_draw(x + 8.0f, y + 78.0f, 300.0f, 2, 10.0f, BASIC_DIM, view.playlist_line);
 		wrapped_width_draw(x + 8.0f, y + 112.0f, 300.0f, 3, 11.0f, view.state >= _h3_match_ready ? BASIC_WHITE : BASIC_DIM, view.status);
 		/* (the party, as the 360's roster beside the lobby: its leader marked; none, this player) */
@@ -3041,6 +3144,9 @@ int h3_menu_basic_draw(void const *bounds)
 		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
 		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
 		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
+		/* (over the screen: its targets alone, a click on it its OK) */
+		basic_pointer.count = 0;
+		h3_pointer_add(&basic_pointer, _basic_target_dialog, 0, 110.0f, 150.0f, 530.0f, 320.0f);
 		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic.dialog_title ? basic.dialog_title : JOIN_FAILED_TITLE);
 		/* (each of the reason's lines, wrapped; an empty line between its parts) */
 		while (*at && lines < 7)
@@ -3075,11 +3181,81 @@ int h3_menu_basic_draw(void const *bounds)
 		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, basic_choice.title);
 		lines = wrapped_width_draw(126.0f, 194.0f, 388.0f, 3, 10.0f, BASIC_TEXT, basic_choice.message);
 		(void)lines;
+		/* (over the screen: its answers' targets alone) */
+		basic_pointer.count = 0;
 		for (k = 0; k < basic_choice.count; k++)
+		{
 			row_draw(126.0f, 236.0f + 20.0f * (float)k, 200.0f, k == basic_choice.focus, TRUE, basic_choice.words[k], NULL);
+			h3_pointer_add(&basic_pointer, _basic_target_answer, k, 126.0f, 236.0f + 20.0f * (float)k, 326.0f, 256.0f + 20.0f * (float)k);
+		}
 		px = prompt_draw(126.0f, 298.0f, UI_BUTTON_A, "ENTER", "Select");
 		prompt_draw(px, 298.0f, UI_BUTTON_B, "ESC", basic_choice.words[basic_choice.count - 1]);
 	}
+	return TRUE;
+}
+
+/* (halo2_mode.c, for ui_widget.c, each frame) the mouse, while this front end is on the screen: TRUE when it took it.
+A hover focuses the row under it, as the d-pad moves the focus (Halo 3's own lists, c_gui_list_widget::
+set_focused_item_index: the focus is the list's one selection, its scroll following it); a left click presses A on
+it - on a setting's arrows, left or right - as the focused item's A is handled (c_gui_screen_widget::
+handle_controller_input_message, handle_focused_widget_selected); a right click is B, the wheel up and down (the
+list's tab up and down, c_gui_list_widget::handle_tab_direction). Nothing points while a NAME, a password or an
+address is typed but the prompts */
+boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer)
+{
+	struct h3_pointer_target const *t;
+	boolean typing = (basic.screen == _basic_screen_profile && basic.naming) || basic.password.on || basic.address.on;
+	short k;
+	float ux;
+
+	if (!h3_menu_basic_shown() || !h3_pointer_shown(&basic_pointer))
+		return FALSE;
+#if BASIC_CONTROLS_PAGE
+	/* (the controls page over this screen takes the pointer itself) */
+	if (menu_controls_up())
+		return FALSE;
+#endif
+	if (pointer->moved && !typing && (t = h3_pointer_at(&basic_pointer, pointer->x, pointer->y, NULL)) != NULL)
+	{
+		if (t->kind == _basic_target_row && basic.focus[basic.screen] != (short)t->value)
+			basic.focus[basic.screen] = (short)t->value;
+		else if (t->kind == _basic_target_answer && basic_choice.open)
+			basic_choice.focus = (short)t->value;
+	}
+	if (pointer->left_clicks)
+		h3_pointer_dump(&basic_pointer, "basic", pointer->click_x, pointer->click_y);
+	if (pointer->left_clicks && (t = h3_pointer_at(&basic_pointer, pointer->click_x, pointer->click_y, &ux)) != NULL)
+	{
+		switch (t->kind)
+		{
+		case _basic_target_row:
+		{
+			int step = h3_pointer_arrow_step(t, ux);
+
+			if (typing)
+				break;
+			basic.focus[basic.screen] = (short)t->value;
+			h3_pointer_press(&basic_pointer, step < 0 ? _basic_left : step > 0 ? _basic_right : _basic_accept);
+			break;
+		}
+		case _basic_target_answer:
+			basic_choice.focus = (short)t->value;
+			h3_pointer_press(&basic_pointer, _basic_accept);
+			break;
+		case _basic_target_dialog:
+		case _basic_target_accept:
+			h3_pointer_press(&basic_pointer, _basic_accept);
+			break;
+		case _basic_target_back:
+			h3_pointer_press(&basic_pointer, _basic_back);
+			break;
+		}
+	}
+	if (pointer->right_clicks)
+		h3_pointer_press(&basic_pointer, _basic_back);
+	for (k = 0; !typing && k < ABS(pointer->wheel_steps) && k < 4; k++)
+		h3_pointer_press(&basic_pointer, pointer->wheel_steps > 0 ? _basic_up : _basic_down);
+	h3_pointer_used(pointer);
 	return TRUE;
 }
 

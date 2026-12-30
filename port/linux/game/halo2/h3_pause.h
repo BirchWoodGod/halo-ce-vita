@@ -49,6 +49,14 @@ boolean h3_pause_ui_available(boolean campaign);
 where it has them; FALSE for one it does not know */
 boolean h3_pause_ui_words(char const *id, char *out, int size);
 boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view);
+/* the mouse's targets of the last frame drawn (h3_menu_pointer.h): a tab's, a row's, an answer's, each its index */
+enum
+{
+	H3_PAUSE_TARGET_TAB,
+	H3_PAUSE_TARGET_ROW,
+	H3_PAUSE_TARGET_ANSWER,
+};
+struct h3_pointer *h3_pause_ui_pointer(void);
 
 /* ---------- h3_pause.c */
 
@@ -60,5 +68,8 @@ void h3_pause_update(void);
 int h3_pause_draw(void);
 /* whether the menu has that controller: the player stands still under it */
 boolean h3_pause_has_controller(short gamepad_index);
+/* (ui_widget.c, through halo2_mode.c) the mouse while the menu is up: TRUE when it took it */
+struct halo_ui_pointer;
+boolean h3_pause_pointer_take(struct halo_ui_pointer *pointer);
 
 #endif

@@ -127,6 +127,8 @@ void h3_menu_update(void);
 boolean h3_menu_wanted(void);
 #include "h3_loading.h"
 #include "h3_armor.h"
+#include "h3_menu_pointer.h"
+boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer);
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
 boolean halo3_mode_active(void);
 /* (h3_menu_scene.c: the scene's life - its explosions, banshees and cruisers) */
@@ -154,6 +156,7 @@ boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return F
 void h3_menu_actor_held(char const *name, float const *position) { (void)name; (void)position; }
 short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
+boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer) { (void)pointer; return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
 int h3_menu_choice_open(char const *title, char const *message, char const *const *words, int count) { (void)title; (void)message; (void)words; (void)count; return 0; }
@@ -6116,6 +6119,10 @@ static void emblem_lists_draw(struct h3m_screen const *screen, short focus)
 	}
 }
 
+/* the mouse's targets: the rows of the screen on top, each its row (h3_menu_pointer_take) */
+static struct h3_pointer h3m_pointer;
+static void h3m_text_field(boolean on);
+
 static void list_draw(short which, struct h3m_list const *list, short rows, short focus)
 {
 	short first = 0, visible = list->rows, k;
@@ -6184,6 +6191,24 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		argb[0] *= list_color[0] * (offered ? 1.0f : 0.45f);
 		text_draw(text, bounds, offset, argb, list->skin_text_present ? list->skin_text.flags | FLAG(18) : FLAG(3), list->skin_text_present ?
 			list->skin_text.font : 1);
+		/* (the screen on top's row, for the mouse: its bar's place, else its text's) */
+		if (h3m_phase.top && !h3m_phase.out)
+		{
+			float y0 = top, y1 = top + 30.0f, x0 = left + 8.0f, x1 = left + 400.0f;
+
+			if (list->skin_bar_present && list->skin_bar.bounds[2] > list->skin_bar.bounds[0] && list->skin_bar.bounds[3] > list->skin_bar.bounds[1])
+			{
+				y0 = top + (float)list->skin_bar.bounds[0], y1 = top + (float)list->skin_bar.bounds[2];
+				x0 = left + (float)list->skin_bar.bounds[1], x1 = left + (float)list->skin_bar.bounds[3];
+			}
+			else if (list->skin_text_present)
+				y0 = (float)bounds[0], y1 = (float)bounds[2], x0 = (float)bounds[1], x1 = (float)bounds[3];
+			h3_pointer_add(&h3m_pointer, 0, row, h3m_left + h3m_scale * x0, h3m_top + h3m_scale_y * y0, h3m_left + h3m_scale * x1,
+				h3m_top + h3m_scale_y * y1);
+			/* (OPTIONS: the value's column, 404 right of the row's text, steps with left and right) */
+			if (which == _h3m_screen_options && h3o_row_changes(row))
+				h3_pointer_arrows(&h3m_pointer, h3m_left + h3m_scale * ((float)bounds[1] + 380.0f), h3m_left + h3m_scale * ((float)bounds[1] + 554.0f));
+		}
 		/* (SELECT GAME TYPE's submenu as Xenia's - the focused type's built-in variants in a dim column right
 		of the list, from its first row; SELECT MAP's the focused map's one variant (its own name) on its row. Shown, not
 		picked: this engine plays a type's own variant) */
@@ -7346,6 +7371,9 @@ static boolean stick_toward(short input, short value, int sign)
 
 static boolean input_down(short input)
 {
+	/* (the letters held while the keyboard is the menus' pad: xinput_sdl.c - its X is none of the pad's buttons, E is
+	the pad's X, Q its left bumper) */
+	unsigned long halo_keyboard_menu_letters(void);
 	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
 	static int scripted_player = -1;
 
@@ -7379,7 +7407,8 @@ static boolean input_down(short input)
 	/* (X: the 360's X - Edit Game Options; LB and RB: Change Teams - the pad's, or X and Q on the keyboard; E too,
 	the menus' key for X everywhere else and the one "[E] Edit Game Options" names) */
 	case _h3m_x:
-		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x) || input_key_is_down(_key_e);
+		return (pad && pad->buttons[_gamepad_analog_button_x]) || input_key_is_down(_key_x) || input_key_is_down(_key_e) ||
+			(halo_keyboard_menu_letters() & (1UL << ('x' - 'a')));
 	case _h3m_change_teams:
 		return (pad && (pad->buttons[_gamepad_analog_button_black] || pad->buttons[_gamepad_analog_button_white])) || input_key_is_down(_key_q);
 	}
@@ -8764,6 +8793,7 @@ void h3_menu_update(void)
 	h3_coop_menu_update(main_menu_is_active() || h3_menu_scene());
 	if (!h3_menu_scene())
 	{
+		h3m_text_field(FALSE);
 		h3o_online_follow(FALSE);
 		h3_frame_screen_effect_set(NULL);
 		/* (a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
@@ -8856,6 +8886,9 @@ void h3_menu_update(void)
 	/* (XBOX LIVE GAMES' password line: the keyboard types it; left with the list) */
 	if (h3o.password.on && (screen != _h3m_screen_browser || !h3o.live_list))
 		h3_net_password_close(&h3o.password);
+	/* (a line typed: the keyboard's keys reach the game as keystrokes - typed, not this front end's stick, A and B, Enter
+	still trying it and Escape leaving it -, as this engine's own text fields have it, menu_direct_ip.c) */
+	h3m_text_field(h3o.password.on || (h3o.address.on && screen == _h3m_screen_browser && h3o.direct_list));
 	if (h3o.password.on)
 		h3_net_password_keys(&h3o.password);
 	/* (DIRECT IP's address line, typed as a password's) */
@@ -8865,7 +8898,7 @@ void h3_menu_update(void)
 		h3_net_password_keys(&h3o.address);
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 	{
-		if (!pressed((short)input, now) && scripted != input)
+		if (!pressed((short)input, now) && scripted != input && !h3_pointer_take_press(&h3m_pointer, (short)input))
 			continue;
 		h3m_idle_since = now;
 		/* (a password being typed: up and down change its caret's character, left and right move the caret, A tries it,
@@ -9074,6 +9107,75 @@ void h3_menu_update(void)
 	}
 }
 
+/* (h3_menu_update) a line typed - a password, an address -, or none (on: FALSE as the front end goes) */
+static void h3m_text_field(boolean on)
+{
+	void platform_text_field(int typing);
+	static boolean typing;
+
+	if (on != typing)
+	{
+		typing = on;
+		platform_text_field(typing);
+	}
+}
+
+/* (halo2_mode.c, for ui_widget.c, each frame) the mouse while this front end is on the screen: TRUE when it took it.
+On top of Halo 3's own focus and A (c_gui_list_widget::set_focused_item_index - the list's one focused item, its
+scroll following -, c_gui_screen_widget::handle_controller_input_message and handle_focused_widget_selected - A on
+the focused item, B backing out): a hover focuses the row under it as the d-pad would, a left click presses A on it
+(on OPTIONS' value, left or right, as its arrows), a right click B, the wheel up and down (c_gui_list_widget::
+handle_tab_direction). Nothing is pointed at while a row is being changed, a second column is in use or a line is
+typed: the click is then that screen's A, as the pad's */
+boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer)
+{
+	struct h3_pointer_target const *t;
+	boolean held;
+	short screen, k;
+	float ux;
+
+	if (!h3_menu_scene() || !h3m.loaded || h3m.depth < 1 || !h3_pointer_shown(&h3m_pointer))
+		return FALSE;
+	screen = h3m.stack[h3m.depth - 1];
+	held = h3m.editing || h3m_tag_edit.on || h3o.password.on || h3o.address.on ||
+		((screen == _h3m_screen_network || screen == _h3m_screen_selection) && h3o.sub != NONE) ||
+		(screen == _h3m_screen_settings_emblem && emblem_lists_on());
+	if (pointer->moved && !held && (t = h3_pointer_at(&h3m_pointer, pointer->x, pointer->y, NULL)) != NULL &&
+		h3m.focus[h3m.depth - 1] != (short)t->value)
+	{
+		h3m.focus_before = h3m.focus[h3m.depth - 1];
+		h3m.focus_at = ui_now();
+		h3m.focus[h3m.depth - 1] = (short)t->value;
+		sound_play(H3_MENU_SOUND_CURSOR);
+	}
+	if (pointer->left_clicks)
+		h3_pointer_dump(&h3m_pointer, "360", pointer->click_x, pointer->click_y);
+	if (pointer->left_clicks)
+	{
+		t = h3_pointer_at(&h3m_pointer, pointer->click_x, pointer->click_y, &ux);
+		if (held)
+			h3_pointer_press(&h3m_pointer, _h3m_accept);
+		else if (t)
+		{
+			int step = h3_pointer_arrow_step(t, ux);
+
+			if (h3m.focus[h3m.depth - 1] != (short)t->value)
+			{
+				h3m.focus_before = h3m.focus[h3m.depth - 1];
+				h3m.focus_at = ui_now();
+				h3m.focus[h3m.depth - 1] = (short)t->value;
+			}
+			h3_pointer_press(&h3m_pointer, step < 0 ? _h3m_left : step > 0 ? _h3m_right : _h3m_accept);
+		}
+	}
+	if (pointer->right_clicks)
+		h3_pointer_press(&h3m_pointer, _h3m_back);
+	for (k = 0; k < ABS(pointer->wheel_steps) && k < 4; k++)
+		h3_pointer_press(&h3m_pointer, pointer->wheel_steps > 0 ? _h3m_up : _h3m_down);
+	h3_pointer_used(pointer);
+	return TRUE;
+}
+
 int h3_menu_draw(void)
 {
 	float width, height;
@@ -9122,6 +9224,7 @@ int h3_menu_draw(void)
 	}
 	h3m_view_width = width;
 	h3m_view_height = height;
+	h3_pointer_begin(&h3m_pointer, width, height);
 	screen = h3m.stack[h3m.depth - 1];
 	extra_reset();
 	/* (the scene's lightning and digging beams, under the interface: h3_menu_scene.c) */

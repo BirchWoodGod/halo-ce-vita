@@ -35,6 +35,7 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include "h3_level.h"
 #include "h3_forge_ui.h"
 #include "h3_pause.h"
+#include "h3_menu_pointer.h"
 #include "h3_report.h"
 #include "h3_medals.h"
 #include "game/game.h"
@@ -76,6 +77,7 @@ boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_
 boolean h3_pause_ui_available(boolean campaign) { (void)campaign; return FALSE; }
 boolean h3_pause_ui_words(char const *id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_pause_ui_draw(struct h3_pause_ui_view const *view) { (void)view; return FALSE; }
+struct h3_pointer *h3_pause_ui_pointer(void) { return NULL; }
 boolean h3_report_ui_available(void) { return FALSE; }
 boolean h3_report_ui_draw(struct h3_report_ui_view const *view) { (void)view; return FALSE; }
 
