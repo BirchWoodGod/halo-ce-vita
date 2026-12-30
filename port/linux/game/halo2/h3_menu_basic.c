@@ -2880,6 +2880,24 @@ void h3_menu_basic_update(void)
 		}
 		else if (basic.screen != _basic_screen_browser || h3_net_mode() != H3_NET_SEARCHING)
 			screen_open(_basic_screen_main);
+#if defined(HALO_VITA)
+		/* (the Vita while internet play is off: the cursor starts on HOST GAME - MATCHMAKING, main's first row, stays in
+		the list, but it needs internet play) */
+		if (basic.screen == _basic_screen_main)
+		{
+			int config_boolean(char const *name);
+			short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
+
+			for (k = 0; k < count && !config_boolean("network.online"); k++)
+			{
+				if (rows[k] == _basic_main_host)
+				{
+					basic.focus[_basic_screen_main] = k;
+					break;
+				}
+			}
+		}
+#endif
 		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" :
 			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : basic.screen == _basic_screen_theater ? "the Theater lobby" :
 			"the main screen");
