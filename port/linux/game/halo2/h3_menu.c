@@ -6050,6 +6050,20 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 /* the spinner's arrows either side of a text at bounds (left_arrow before it, right_arrow after
 its last letter, as the 360's BUTTON LAYOUT spinner); the one last pressed swells a quarter for
 an eighth of a second (the spinner's left_arrow_activated / right_arrow_activated: 1.25 to 1 in 128 ms) */
+/* a value's width between its arrows, as arrows_draw measures it (in capitals) */
+static float value_measure(wchar_t const *source, short font_id)
+{
+	wchar_t text[96];
+	long n;
+	short font;
+
+	for (n = 0; source[n] && n < (long)NUMBEROF(text) - 1; n++)
+		text[n] = source[n] >= 'a' && source[n] <= 'z' ? (wchar_t)(source[n] - 'a' + 'A') : source[n];
+	text[n] = 0;
+	font = text_font(font_id, text);
+	return font != NONE ? h3_font_measure(font, text, n) : 9.0f * (float)n;
+}
+
 static void arrows_draw(wchar_t const *source, short const *bounds, float const *offset, short font_id, float alpha)
 {
 	wchar_t text[96];
@@ -6275,9 +6289,6 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 				y0 = (float)bounds[0], y1 = (float)bounds[2], x0 = (float)bounds[1], x1 = (float)bounds[3];
 			h3_pointer_add(&h3m_pointer, 0, row, h3m_left + h3m_scale * x0, h3m_top + h3m_scale_y * y0, h3m_left + h3m_scale * x1,
 				h3m_top + h3m_scale_y * y1);
-			/* (OPTIONS: the value's column, 404 right of the row's text, steps with left and right) */
-			if (which == _h3m_screen_options && h3o_row_changes(row))
-				h3_pointer_arrows(&h3m_pointer, h3m_left + h3m_scale * ((float)bounds[1] + 380.0f), h3m_left + h3m_scale * ((float)bounds[1] + 554.0f));
 		}
 		/* (SELECT GAME TYPE's submenu as Xenia's - the focused type's built-in variants in a dim column right
 		of the list, from its first row; SELECT MAP's the focused map's one variant (its own name) on its row. Shown, not
@@ -6356,6 +6367,10 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			}
 			text_draw(variant, shifted, offset, dim, list->skin_text_present ? list->skin_text.flags | FLAG(18) : FLAG(3), list->skin_text_present ?
 				list->skin_text.font : 1);
+			/* (the second column in use: each of its rows, for the mouse - kind 1, h3_menu_pointer_take) */
+			if (in_sub && h3m_phase.top && !h3m_phase.out)
+				h3_pointer_add(&h3m_pointer, 1, sub, h3m_left + h3m_scale * (float)shifted[1], h3m_top + h3m_scale_y * (float)bounds[0],
+					h3m_left + h3m_scale * (float)shifted[3], h3m_top + h3m_scale_y * (float)bounds[2]);
 		}
 		/* (a settings sub-pane's row: its value in the second column, in capitals - the
 		reference's 609 across, 363 right of the row's text) */
@@ -6379,6 +6394,20 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 					list->skin_text_present ? list->skin_text.font : 1);
 				if (focused && h3m_phase.top && !h3m_phase.out && h3o_row_changes(row))
 					arrows_draw(value, shown, offset, list->skin_text_present ? list->skin_text.font : 1, argb[0]);
+				/* (the mouse: the row's target reaches over its value and both arrows, and a click from the left arrow on
+				steps the value - back left of the value's middle, forward right of it; the value is as wide as its text,
+				so the arrows' places are measured, as arrows_draw measures them) */
+				if (h3m_phase.top && !h3m_phase.out && h3o_row_changes(row) && h3m_pointer.count > 0 &&
+					h3m_pointer.targets[h3m_pointer.count - 1].kind == 0 && h3m_pointer.targets[h3m_pointer.count - 1].value == row)
+				{
+					struct h3_pointer_target *target = &h3m_pointer.targets[h3m_pointer.count - 1];
+					float value_left = (float)shown[1] + offset[0], value_width = value_measure(value, list->skin_text_present ? list->skin_text.font : 1);
+					float end = h3m_left + h3m_scale * (value_left + value_width + 7.0f + 24.0f);
+
+					if (target->x1 < end)
+						target->x1 = end;
+					h3_pointer_arrows(&h3m_pointer, h3m_left + h3m_scale * (value_left - 24.0f), h3m_left + h3m_scale * (value_left + 0.5f * value_width));
+				}
 			}
 			if (slot > 0 && slot != _h3m_slot_colors && row < H3M_PANE_ROWS && value_text(slot, row, value, NUMBEROF(value)))
 			{
@@ -7469,6 +7498,11 @@ static boolean input_down(short input)
 		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].x, 1) | (pad->buttons[_gamepad_binary_button_dpad_right] != 0))) ||
 			input_key_is_down(_key_right_arrow);
 	case _h3m_accept:
+		/* (a password or an address being typed: Enter is the pad's Start there, given only once Enter has been let go
+		of since the line opened - xinput_sdl.c typing_gamepad -, so the Enter that opened the line, still held,
+		doesn't try it when the key repeats) */
+		if (h3o.password.on || h3o.address.on)
+			return pad && (pad->buttons[_gamepad_analog_button_a] || pad->buttons[_gamepad_binary_button_start]);
 		return (pad && pad->buttons[_gamepad_analog_button_a]) || input_key_is_down(_key_return);
 	case _h3m_start:
 		return (pad && pad->buttons[_gamepad_binary_button_start]) || input_key_is_down(_key_tab);
@@ -9237,7 +9271,7 @@ typed: the click is then that screen's A, as the pad's */
 boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer)
 {
 	struct h3_pointer_target const *t;
-	boolean held;
+	boolean held, column;
 	short screen, k;
 	float ux;
 
@@ -9247,6 +9281,15 @@ boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer)
 	held = h3m.editing || h3m_tag_edit.on || h3o.password.on || h3o.address.on ||
 		((screen == _h3m_screen_network || screen == _h3m_screen_selection) && h3o.sub != NONE) ||
 		(screen == _h3m_screen_settings_emblem && emblem_lists_on());
+	/* (a second column in use: its rows are pointed at - a hover moves in it, a click is A on the row under it and
+	nothing anywhere else, where it was A on the column's focused row whatever it was on) */
+	column = (screen == _h3m_screen_network || screen == _h3m_screen_selection) && h3o.sub != NONE;
+	if (column && pointer->moved && (t = h3_pointer_at(&h3m_pointer, pointer->x, pointer->y, NULL)) != NULL && t->kind == 1 &&
+		h3o.sub != (short)t->value)
+	{
+		h3o.sub = (short)t->value;
+		sound_play(H3_MENU_SOUND_CURSOR);
+	}
 	if (pointer->moved && !held && (t = h3_pointer_at(&h3m_pointer, pointer->x, pointer->y, NULL)) != NULL &&
 		h3m.focus[h3m.depth - 1] != (short)t->value)
 	{
@@ -9260,7 +9303,19 @@ boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer)
 	if (pointer->left_clicks)
 	{
 		t = h3_pointer_at(&h3m_pointer, pointer->click_x, pointer->click_y, &ux);
-		if (held)
+		if (column)
+		{
+			if (t && t->kind == 1)
+			{
+				h3o.sub = (short)t->value;
+				h3_pointer_press(&h3m_pointer, _h3m_accept);
+			}
+		}
+		/* (a line being typed: a click does not enter it - it tried a half-typed password or address wherever it
+		landed -, as the stand-in's rows take none; Enter does, a right click backs out) */
+		else if (h3o.password.on || h3o.address.on)
+			;
+		else if (held)
 			h3_pointer_press(&h3m_pointer, _h3m_accept);
 		else if (t)
 		{

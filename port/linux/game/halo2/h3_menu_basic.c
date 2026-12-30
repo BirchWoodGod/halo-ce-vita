@@ -1920,6 +1920,11 @@ static boolean input_down(short input)
 		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].x, 1) | (pad->buttons[_gamepad_binary_button_dpad_right] != 0))) ||
 			input_key_is_down(_key_right_arrow);
 	case _basic_accept:
+		/* (a NAME, a password or an address being typed: Enter is the pad's Start there, given only once Enter has been
+		let go of since the field opened - xinput_sdl.c typing_gamepad -, so the Enter that opened the field, still
+		held, doesn't finish it when the key repeats) */
+		if ((basic.screen == _basic_screen_profile && basic.naming) || basic.password.on || basic.address.on)
+			return pad && (pad->buttons[_gamepad_analog_button_a] || pad->buttons[_gamepad_binary_button_start]);
 		return (pad && pad->buttons[_gamepad_analog_button_a]) || input_key_is_down(_key_return);
 	case _basic_back:
 		return (pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_back])) || input_key_is_down(_key_escape);
