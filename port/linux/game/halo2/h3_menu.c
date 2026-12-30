@@ -91,13 +91,14 @@ this front end alone, never to this engine's menus or its Guide).
 /* (the roster bar's nameplates: roster_unfocused_ui's images on the 360's files) */
 #define H3M_NAMEPLATE_BARS 4
 #include "h3_appearance.h"
-#include "title_profile.h"
-#include "appearance_sync.h"
+#include "../title_profile.h"
+#include "../appearance_sync.h"
 #include "player_models.h"
 #include "../../src/controller_layout.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
 #include "../../src/port_folders.h"
+#include "../../src/forge_store.h"
 #include "../halo3/h3_level_names.h"
 #include "workshop_map_list.h"
 #include "sound/game_sound.h"
@@ -505,49 +506,96 @@ static char const *const h3m_missions[] =
 	"005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc",
 	"120_halo", "130_epilogue",
 };
-/* the Forge lobby's START FORGE as the multiplayer branch's Halo 3 Forge, where the build has it. forge.c's
-functions are the same on both branches (declared here as forge.h has them); what tells the builds apart is forge.c's
-table of maps: the multiplayer branch's lists Halo 3's levels (levels\multi\guardian\guardian ...), this branch's the
-Xbox's alone - so here no map's path is the chosen level's and nothing changes. (A weak reference to that branch's
-forge_map_is_halo3 was tried first: tools/linux_link_check.py refuses a weak reference no object defines) */
+/* the Forge lobby's START FORGE: Halo 3's Forge (forge.c, whose table of maps lists Halo 3's levels; its palette and
+budget are the map's own, forge_halo3.inc). forge.c's functions, declared here as forge.h has them */
 short forge_map_count(void);
 char const *forge_map_path(short map_index);
 boolean forge_game_start(short map_index, char const *variant_file, char *why, int why_size);
+boolean forge_map_available(short map_index);
+boolean forge_map_is_halo3(short map_index);
 int config_boolean(char const *name);
 int config_set(const char *name, const char *value);
 const char *config_string(char const *name);
 int config_write_string(char const *name, char const *value);
 
 boolean forge_game_request_hosted(short map_index, char *why, int why_size);
+char const *forge_map_short(short map_index);
 
 static boolean h3o_forge_hosted(char const *level);
 
-static boolean h3m_forge_start(char const *level)
+/* (HALO_H3_MENU_FORGE=0: no Forge from Halo 3's menus - the row not listed, START FORGE a local game) */
+static boolean forge_wanted(void)
 {
-	char why[160];
+	return !(getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE")));
+}
+
+/* whether Halo 3's Forge can start from here: one of Halo 3's maps in forge.c's table is installed (the table's are
+this mode's alone: forge_map_available) */
+static boolean forge_offered(void)
+{
 	short map_index;
 
-	if (getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE")))
+	if (!forge_wanted())
 		return FALSE;
+	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	{
+		if (forge_map_is_halo3(map_index) && forge_map_available(map_index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the Forge lobby's layout (OPTIONS' LAYOUT, h3_menu_net.inc): the saved layout START FORGE starts from, its file and
+title and the map it is a layout of; no file: the map as it is */
+static struct
+{
+	char map[64];
+	char file[FORGE_FILE_NAME_SIZE];
+	char title[FORGE_FILE_TITLE_SIZE];
+} h3m_forge_layout;
+
+static short h3m_forge_map_index(char const *level)
+{
+	short map_index;
+
 	for (map_index = 0; map_index < forge_map_count(); map_index++)
 	{
 		char const *path = forge_map_path(map_index);
 
-		if (!path || _stricmp(path, level))
-			continue;
-		why[0] = 0;
-		/* (integration build: Halo 3 Forge - its palette, budget, menus - runs only with Forge on (game.forge); START
-		FORGE turns it on for this run, as HALO_FORGE=1 would - config.toml is not changed) */
-		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
-			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
-		if (forge_game_start(map_index, NULL, why, sizeof(why)))
-		{
-			platform_log("h3 menu: forge: %s started as Halo 3's Forge", level);
-			return TRUE;
-		}
-		platform_log("h3 menu: forge: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
-		return FALSE;
+		if (path && !_stricmp(path, level))
+			return map_index;
 	}
+	return NONE;
+}
+
+/* the layout chosen for a level's Forge game: its file, NULL with none (or one of another map) */
+static char const *h3m_forge_layout_of(char const *level)
+{
+	short map_index = h3m_forge_map_index(level);
+	char const *name = map_index == NONE ? NULL : forge_map_short(map_index);
+
+	return name && h3m_forge_layout.file[0] && !strcmp(h3m_forge_layout.map, name) ? h3m_forge_layout.file : NULL;
+}
+
+static boolean h3m_forge_start(char const *level)
+{
+	char why[160];
+	short map_index = h3m_forge_map_index(level);
+
+	if (map_index == NONE || (getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE"))))
+		return FALSE;
+	why[0] = 0;
+	/* (integration build: Halo 3 Forge - its palette, budget, menus - runs only with Forge on (game.forge); START
+	FORGE turns it on for this run, as HALO_FORGE=1 would - config.toml is not changed) */
+	if (!config_boolean("game.forge") && config_set("game.forge", "true"))
+		platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
+	if (forge_game_start(map_index, h3m_forge_layout_of(level), why, sizeof(why)))
+	{
+		platform_log("h3 menu: forge: %s started as Halo 3's Forge%s%s", level, h3m_forge_layout_of(level) ? ", from the layout " : "",
+			h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
+		return TRUE;
+	}
+	platform_log("h3 menu: forge: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
 	return FALSE;
 }
 
@@ -632,29 +680,43 @@ static boolean const h3m_main_offered[] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE }
 port's Halo 3 mode does not keep yet -: the campaign's chosen mission at once, alone. The rows
 after it are the scenes', H3M_MAIN_FIRST on: the focus starts on CAMPAIGN, as the 360 captures) */
 enum { H3M_MAIN_FIRST = 1 };
-/* (the rows listed: MATCHMAKING is left off without the Guide - no Xbox LIVE here, so it only led to a screen
-that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's. THEATER is
-listed: its lobby chooses and plays the films this engine records (h3_menu_theater.inc).
-FORGE (4) is left off: its START FORGE opens Halo: CE's editor, not Halo 3's. It returns here, and in
-h3m_lobbies_shown, when Halo 3 Forge exists) */
-#if defined(HALO_GUIDE)
-/* (MATCHMAKING listed: Delta's playlists - h3_match.c) */
-static short const h3m_main_shown[] = { 0, 1, 2, 3, 5 };
-#else
-static short const h3m_main_shown[] = { 0, 1, 3, 5 };
+/* (the lobbies, the main menu's rows after its first: their scenes' numbers) */
+enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games, _h3m_main_forge, _h3m_main_theater };
+/* (the rows listed, each an index of h3m_main_items - the scenes' numbers stay Halo 3's - and SWITCH LOBBY's, the
+lobbies' numbers: made by rows_shown_make as the front end is read. MATCHMAKING is listed with the Guide (Delta's
+playlists, h3_match.c): without it the row only led to a screen that said there is no Xbox LIVE. FORGE is listed where
+Halo 3's Forge can start (forge_offered). THEATER is listed: its lobby chooses and plays the films this engine records
+(h3_menu_theater.inc); H3M_THEATER_OFFERED is the one switch for it, on the main menu and in SWITCH LOBBY) */
+#define H3M_THEATER_OFFERED 1
+static short h3m_main_shown[NUMBEROF(h3m_main_items)], h3m_main_shown_count;
+static short h3m_lobbies_shown[NUMBEROF(h3m_main_items) - 1], h3m_lobbies_shown_count;
+
+static void rows_shown_make(void)
+{
+	boolean forge = forge_offered();
+	short lobby;
+
+	h3m_main_shown_count = h3m_lobbies_shown_count = 0;
+	/* (START SOLO GAME, the main menu's alone; then a row a lobby) */
+	h3m_main_shown[h3m_main_shown_count++] = 0;
+	for (lobby = 0; lobby < (short)NUMBEROF(h3m_lobbies_shown); lobby++)
+	{
+#if !defined(HALO_GUIDE)
+		if (lobby == _h3m_main_matchmaking)
+			continue;
 #endif
-/* (SWITCH LOBBY's rows, FORGE left off - and MATCHMAKING without the Guide: the lobbies' numbers) */
-#if defined(HALO_GUIDE)
-static short const h3m_lobbies_shown[] = { 0, 1, 2, 4 };
-#else
-static short const h3m_lobbies_shown[] = { 0, 2, 4 };
-#endif
+		if ((lobby == _h3m_main_forge && !forge) || (lobby == _h3m_main_theater && !H3M_THEATER_OFFERED))
+			continue;
+		h3m_main_shown[h3m_main_shown_count++] = (short)(lobby + H3M_MAIN_FIRST);
+		h3m_lobbies_shown[h3m_lobbies_shown_count++] = lobby;
+	}
+}
+
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
 	{ "custom_games", "custom_in", "custom_path" }, { "editor", "editor_in", "editor_path" }, { "theater", "theater_in", "theater_path" },
 };
-enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games, _h3m_main_forge, _h3m_main_theater };
 /* the custom games lobby's rows (lobby_list_multiplayer, as a 360 shows it offline: SWITCH LOBBY and
 NETWORK: LOCAL shown, not offered here; GAME, MAP, START GAME) */
 enum { _h3m_lobby_switch, _h3m_lobby_network, _h3m_lobby_game, _h3m_lobby_map, _h3m_lobby_start, H3M_LOBBY_ROWS };
@@ -953,7 +1015,9 @@ halo3_profile.txt; with no profile, the save root's private folder's): each pane
 options, the armour of each species, and the campaign's last mission started (RESUME SOLO GAME) */
 static struct
 {
-	boolean read, appearance_chosen, solo_saved;
+	/* (appearance_chosen: a look was chosen here or kept with the profile - what look_to_store keeps; look_read: the
+	options hold the look the game puts on the player, a chosen one or a new profile's own) */
+	boolean read, appearance_chosen, look_read, solo_saved;
 	short options[H3M_PANE_SLOTS][H3M_PANE_ROWS];
 	short armor[2][4];
 	char service_tag[8];
@@ -1211,8 +1275,8 @@ static void screen_effect_read(struct h3m_raw *raw)
 		h3m.screen_effect[6 + index] = bef(e + 0x78 + 4 * index);
 	}
 	h3m.screen_effect_read = TRUE;
-	platform_log("h3 menu: screen effect: desaturation %.2f, gamma reduce %.2f enhance %.2f, filter %.3f %.3f %.3f, floor %.3f %.3f %.3f",
-		h3m.screen_effect[0], h3m.screen_effect[1], h3m.screen_effect[2], h3m.screen_effect[3], h3m.screen_effect[4], h3m.screen_effect[5],
+	platform_log("h3 menu: screen effect: light %.2f stops, desaturation %.2f, gamma reduce %.2f enhance %.2f, filter %.3f %.3f %.3f, floor %.3f %.3f %.3f",
+		bef(e + 0x4C), h3m.screen_effect[0], h3m.screen_effect[1], h3m.screen_effect[2], h3m.screen_effect[3], h3m.screen_effect[4], h3m.screen_effect[5],
 		h3m.screen_effect[6], h3m.screen_effect[7], h3m.screen_effect[8]);
 }
 
@@ -2857,15 +2921,22 @@ static void look_to_store(void)
 }
 
 /* the look kept in that store - chosen here, or on MCC's files in the basic front end - taken by the appearance panes
-once their choices are read: the model, the armour by name, each colour the profile colour nearest it, the emblem */
+once their choices are read: the model, the armour by name, each colour the profile colour nearest it, the emblem.
+With nothing kept (a new profile, or none) the look is the one the game puts on such a player, h3_appearance_profile_get's
+- shown from the start, and not a chosen one: nothing is written to the store for it */
 static void look_from_store(void)
 {
 	char text[TITLE_PROFILE_VALUE_LENGTH];
 	struct h3_appearance a;
 	long profile_index = player_models_first_profile();
+	boolean kept = profile_index != NONE && title_profile_get(profile_index, TITLE_PROFILE_HALO3, "model", text, sizeof(text));
 	short species, region, k, i;
 
-	if (profile_index == NONE || h3m.profile_color_count <= 0 || !title_profile_get(profile_index, TITLE_PROFILE_HALO3, "model", text, sizeof(text)))
+	if (h3m.profile_color_count <= 0)
+		return;
+	h3p.look_read = TRUE;
+	/* (nothing kept, a look chosen here: the options stand as the settings' file has them) */
+	if (!kept && h3p.appearance_chosen)
 		return;
 	h3_appearance_profile_get(profile_index, &a);
 	species = a.model ? 1 : 0;
@@ -2905,14 +2976,19 @@ static void look_from_store(void)
 		if (best >= 0)
 			h3p.options[_h3m_slot_colors][k] = (short)best;
 	}
-	for (k = 0; k < 3; k++)
+	/* (the emblem: a kept one's; with none kept the options keep a new profile's, and the emblem is drawn unchosen,
+	as the game draws it - h3_emblem_colours) */
+	for (k = 0; k < 3 && kept; k++)
 	{
 		h3p.options[_h3m_slot_emblem][k] = (short)(a.emblem[k] < H3M_MAXIMUM_OPTIONS ? a.emblem[k] : 0);
 		if (a.emblem[3 + k] < h3m.profile_color_count)
 			h3p.options[_h3m_slot_colors][3 + k] = (short)a.emblem[3 + k];
 	}
-	h3p.appearance_chosen = TRUE;
-	platform_log("h3 menu: the look kept with profile %ld taken (%s)", profile_index, a.model ? "elite" : "spartan");
+	if (kept)
+		h3p.appearance_chosen = TRUE;
+	platform_log("h3 menu: the look %s profile %ld taken (%s, colours %06lX %06lX %06lX for %02X%02X%02X %02X%02X%02X %02X%02X%02X)",
+		kept ? "kept with" : "of a new", profile_index, a.model ? "elite" : "spartan", profile_color(0), profile_color(1), profile_color(2),
+		a.colors[0][0], a.colors[0][1], a.colors[0][2], a.colors[1][0], a.colors[1][1], a.colors[1][2], a.colors[2][0], a.colors[2][1], a.colors[2][2]);
 }
 
 /* BUTTON LAYOUT's option as Halo 3's layout (controller_layout.c's, by the option's name; by
@@ -3088,6 +3164,12 @@ int h3_menu_brightness_step(int delta)
 	return *brightness;
 }
 
+/* whether the options hold the player's look: one chosen, or the one read for the profile (look_from_store) */
+static boolean look_known(void)
+{
+	return h3p.appearance_chosen || h3p.look_read;
+}
+
 static unsigned long profile_color(short row)
 {
 	short value = option_value(_h3m_slot_colors, row);
@@ -3095,14 +3177,14 @@ static unsigned long profile_color(short row)
 	return h3m.profile_color_count > 0 ? h3m.profile_colors[value < h3m.profile_color_count ? value : 0] : 0x5E6A73UL;
 }
 
-/* the player's look given to the lobby's characters (h3_level.h), once the player has chosen
-one (till then they keep their own defaults) */
+/* the player's look given to the lobby's characters (h3_level.h), once it is known - chosen, or a new
+profile's own (till then they keep the scenario's) */
 static void appearance_apply(void)
 {
 	struct h3_menu_appearance a;
 	short species, region;
 
-	if (!h3p.appearance_chosen)
+	if (!look_known())
 		return;
 	/* (the locks as they are now: the preview can come before the ARMOR pane is ever asked for) */
 	armour_locks_refresh();
@@ -3111,12 +3193,23 @@ static void appearance_apply(void)
 	a.primary = profile_color(0);
 	a.secondary = profile_color(1);
 	a.detail = profile_color(2);
-	a.emblem_primary = profile_color(3);
-	a.emblem_secondary = profile_color(4);
-	a.emblem_background_colour = profile_color(5);
-	a.emblem_foreground = option_value(_h3m_slot_emblem, 0);
-	a.emblem_background = option_value(_h3m_slot_emblem, 1);
-	a.emblem_toggle = option_value(_h3m_slot_emblem, 2);
+	if (h3p.appearance_chosen)
+	{
+		a.emblem_primary = profile_color(3);
+		a.emblem_secondary = profile_color(4);
+		a.emblem_background_colour = profile_color(5);
+		a.emblem_foreground = option_value(_h3m_slot_emblem, 0);
+		a.emblem_background = option_value(_h3m_slot_emblem, 1);
+		a.emblem_toggle = option_value(_h3m_slot_emblem, 2);
+	}
+	else
+	{
+		/* (no emblem chosen: the first icon on the blank background in the colours the game draws such an emblem
+		in, h3_emblem_colours) */
+		a.emblem_primary = 0xE8E8E8UL;
+		a.emblem_secondary = 0x5A7590UL;
+		a.emblem_background_colour = 0x2C3A4CUL;
+	}
 	for (species = 0; species < 2; species++)
 	{
 		for (region = 0; region < 4; region++)
@@ -3150,10 +3243,16 @@ static void appearance_apply(void)
 /* (the Forge's END GAME: forge_menu_halo3.inc) the front end opens on the Forge lobby when its
 level is loaded next - Halo 3's END GAME goes back to the lobby, LEAVE GAME (FALSE) to the main menu */
 static boolean h3m_forge_lobby_next;
+/* (the map of the Forge game ended: the lobby's map, so its LAYOUT row lists the layouts just saved) */
+static char h3m_forge_lobby_map[64];
 
 void h3_menu_return_to_forge_lobby(boolean wanted)
 {
+	char const *h3_forge_map(void);
+	char const *map = h3_forge_map();
+
 	h3m_forge_lobby_next = wanted;
+	snprintf(h3m_forge_lobby_map, sizeof(h3m_forge_lobby_map), "%s", wanted && map ? map : "");
 }
 
 /* the campaign's last mission started, for the main menu's RESUME SOLO GAME (the campaign's
@@ -3975,6 +4074,7 @@ static void h3m_load(void)
 	if (h3m.tried && h3m.scenario_index == global_scenario_index && h3m.generation == halo_map_generation)
 		return;
 	h3m_discard();
+	rows_shown_make();
 	h3m.tried = TRUE;
 	h3m.scenario_index = global_scenario_index;
 	h3m.generation = halo_map_generation;
@@ -4299,9 +4399,17 @@ static void h3m_load(void)
 	/* (back from a Forge game's END GAME - its lobby, over the main menu, as Halo 3's) */
 	if (h3m_forge_lobby_next && h3m.loaded)
 	{
+		long k;
+
 		screen_open(_h3m_screen_lobby_forge, 1);
+		/* (the lobby opened with the map it had last: the map of the game ended is its map now) */
+		for (k = 0; k < (long)NUMBEROF(h3m_maps); k++)
+		{
+			if (h3m_forge_lobby_map[0] && !strcmp(h3m_maps[k], h3m_forge_lobby_map))
+				h3m.map = (short)k;
+		}
 		h3m.leaving = NONE;
-		platform_log("h3 menu: back to the Forge lobby (END GAME)");
+		platform_log("h3 menu: back to the Forge lobby (END GAME), its map %s", h3m_maps[h3m.map]);
 	}
 	h3m_forge_lobby_next = FALSE;
 	/* (back from a custom game: its lobby, the party kept - as the 360 is back in its lobby after a game: h3_net.c) */
@@ -4517,13 +4625,13 @@ static short screen_row_count(short screen)
 {
 	switch (screen)
 	{
-	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_shown);
+	case _h3m_screen_main: return h3m_main_shown_count;
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
 	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_forge: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
-	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
+	case _h3m_screen_switch_lobby: return h3m_lobbies_shown_count;
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
 	case _h3m_screen_dialog: return (short)(h3m_choice_up() ? h3m_choice_count() : h3o.refusal_on ? 1 : 2);
 	case _h3m_screen_browser: return (short)h3o.listed_count;
@@ -5119,6 +5227,46 @@ unsigned char *posix_ui_image_decode_up_to(const unsigned char *data, int size, 
 void posix_ui_image_free(unsigned char *pixels);
 #endif
 
+#ifdef HALO_GAME_BROWSER
+/* a picture's texture made of its pixels (rgba, kept; none or too large: no bitmap) */
+static void picture_made_of(struct h3m_picture *picture, unsigned char const *rgba, int w, int h)
+{
+	unsigned char *bgra;
+	long x, y;
+
+	if (rgba && w > 0 && h > 0 && w <= 2048 && h <= 2048)
+	{
+		picture->width = w;
+		picture->height = h;
+		picture->texture_width = power_of_two(w);
+		picture->texture_height = power_of_two(h);
+		if ((bgra = calloc((size_t)(picture->texture_width * picture->texture_height), 4)) != NULL)
+		{
+			for (y = 0; y < h; y++)
+			{
+				for (x = 0; x < w; x++)
+				{
+					unsigned char const *in = rgba + 4 * (y * w + x);
+					unsigned char *out = bgra + 4 * (y * picture->texture_width + x);
+
+					out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
+				}
+			}
+			picture->bitmap = texture_new(picture->texture_width, picture->texture_height, bgra);
+			free(bgra);
+		}
+	}
+}
+
+/* a picture's texture made of its decoded pixels (rgba, freed here) */
+static void picture_made(struct h3m_picture *picture, unsigned char *rgba, int w, int h)
+{
+	picture_made_of(picture, rgba, w, h);
+	if (rgba)
+		posix_ui_image_free(rgba);
+}
+#endif
+
 /* a level's or map's picture (maps\images\NAME.blf) made a texture in picture (its name, size
 and bitmap; no bitmap where it is not read) */
 static void picture_load(struct h3m_picture *picture, char const *name)
@@ -5130,10 +5278,9 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 	{
 		char path[512];
 		FILE *file;
-		unsigned char header[0x44], *data = NULL, *rgba = NULL, *bgra, *copied = NULL;
+		unsigned char header[0x44], *data = NULL, *rgba = NULL, *copied = NULL;
 		unsigned long size = 0;
 		int w = 0, h = 0;
-		long x, y;
 
 		snprintf(path, sizeof(path), "%simages\\%s.blf", H3_MAPS_FOLDER, name);
 		/* (port: a Workshop map's, w_<level>: its item's first of Large, Thumbnail and LoadingScreen that decodes,
@@ -5168,36 +5315,18 @@ static void picture_load(struct h3m_picture *picture, char const *name)
 			fclose(file);
 		}
 		free(data);
-		if (rgba && w > 0 && h > 0 && w <= 2048 && h <= 2048)
-		{
-			picture->width = w;
-			picture->height = h;
-			picture->texture_width = power_of_two(w);
-			picture->texture_height = power_of_two(h);
-			if ((bgra = calloc((size_t)(picture->texture_width * picture->texture_height), 4)) != NULL)
-			{
-				for (y = 0; y < h; y++)
-				{
-					for (x = 0; x < w; x++)
-					{
-						unsigned char const *in = rgba + 4 * (y * w + x);
-						unsigned char *out = bgra + 4 * (y * picture->texture_width + x);
-
-						out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = 255;
-					}
-				}
-				picture->bitmap = texture_new(picture->texture_width, picture->texture_height, bgra);
-				free(bgra);
-			}
-		}
 		if (copied)
+		{
+			picture_made_of(picture, copied, w, h);
 			free(copied);
-		else if (rgba)
-			posix_ui_image_free(rgba);
+		}
+		else
+			picture_made(picture, rgba, w, h);
 		platform_log("h3 menu: picture %s: %dx%d%s", name, w, h, picture->bitmap ? "" : " (not read)");
 	}
 #endif
 }
+
 
 static struct h3m_picture const *picture_of(char const *name)
 {
@@ -5239,9 +5368,8 @@ static struct h3m_picture const *picture_of(char const *name)
 	return picture->bitmap ? picture : NULL;
 }
 
-static void picture_draw(char const *name, struct h3m_bitmap const *b, float top, float left, float const *argb)
+static void picture_draw_of(struct h3m_picture const *picture, struct h3m_bitmap const *b, float top, float left, float const *argb)
 {
-	struct h3m_picture const *picture = picture_of(name);
 	float x0 = h3m_left + h3m_scale * left, y0 = h3m_top + h3m_scale_y * top;
 
 	if (!picture || argb[0] <= 0.0f || b->bounds[3] <= b->bounds[1] || b->bounds[2] <= b->bounds[0])
@@ -5272,6 +5400,79 @@ static void picture_draw(char const *name, struct h3m_bitmap const *b, float top
 		quad_draw(picture->bitmap, x0, y0, x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]),
 			y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]), u0, v0, u1, v1, argb_of(argb), 0);
 	}
+}
+
+static void picture_draw(char const *name, struct h3m_bitmap const *b, float top, float left, float const *argb)
+{
+	picture_draw_of(picture_of(name), b, top, left, argb);
+}
+
+/* the Forge lobby's layout's picture (the lobby camera's view, taken in Forge and kept beside the layout:
+forge_store.h): read once, and again when the file is another or has changed; NULL where the layout has none */
+static struct h3m_picture const *layout_picture(void)
+{
+	static struct h3m_picture picture;
+	static char file_read[FORGE_FILE_NAME_SIZE + 64];
+	static long long stamp_read;
+	static unsigned long looked_at;
+	static boolean looked;
+	char level[128], name[FORGE_FILE_NAME_SIZE + 64];
+	long long stamp = 0;
+
+	snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+	if (!h3m_forge_layout_of(level))
+		return NULL;
+	snprintf(name, sizeof(name), "%s/%s", h3m_forge_layout.map, h3m_forge_layout.file);
+	/* (the file looked at twice a second, not each frame) */
+	if (looked && !strcmp(name, file_read) && system_milliseconds() - looked_at < 500)
+		return picture.bitmap ? &picture : NULL;
+	looked = TRUE;
+	looked_at = system_milliseconds();
+	if (!forge_store_picture_stamp(h3m_forge_layout.map, h3m_forge_layout.file, &stamp))
+	{
+		file_read[0] = 0;
+		return NULL;
+	}
+	if (strcmp(name, file_read) || stamp_read != stamp)
+	{
+		snprintf(file_read, sizeof(file_read), "%s", name);
+		stamp_read = stamp;
+		/* (the texture before it stays the renderer's: a layout's picture changes when its camera is set again) */
+		memset(&picture, 0, sizeof(picture));
+#ifdef HALO_GAME_BROWSER
+		{
+			unsigned long size = 0;
+			unsigned char *data = forge_store_picture_read(h3m_forge_layout.map, h3m_forge_layout.file, &size), *rgba = NULL;
+			int w = 0, h = 0;
+
+			if (data)
+				rgba = posix_ui_image_decode_up_to(data, (int)size, 8192, &w, &h);
+			forge_store_picture_free(data);
+			/* (a large window's view: every second, third... pixel kept, in place - the lobby's picture is small) */
+			if (rgba && w > 1024)
+			{
+				int step = (w + 1023) / 1024, x, y, w2 = w / step, h2 = h / step;
+
+				for (y = 0; y < h2; y++)
+				{
+					for (x = 0; x < w2; x++)
+					{
+						/* (byte by byte: the first pixel's place is its own, and this unit's memcpy halts on a copy
+						over itself) */
+						unsigned char const *from = rgba + 4 * ((size_t)(y * step) * (size_t)w + (size_t)(x * step));
+						unsigned char *to = rgba + 4 * (y * w2 + x);
+
+						to[0] = from[0], to[1] = from[1], to[2] = from[2], to[3] = from[3];
+					}
+				}
+				w = w2, h = h2;
+			}
+			picture_made(&picture, rgba, w, h);
+			platform_log("h3 menu: forge: the layout's picture of %s: %dx%d%s", name, w, h, picture.bitmap ? "" : " (not read)");
+		}
+#endif
+	}
+	return picture.bitmap ? &picture : NULL;
 }
 
 /* ---------- private code: text */
@@ -6167,10 +6368,10 @@ static void arrows_draw(wchar_t const *source, short const *bounds, float const 
 }
 
 /* the player's colour on the interface (the roster's bar, the appearance panes' card): the
-profile's primary armour colour once chosen, else HALO_H3_PLAYER_COLOR or Halo 3's steel */
+profile's primary armour colour once its look is known, else HALO_H3_PLAYER_COLOR or Halo 3's steel */
 static unsigned long player_color(void)
 {
-	if (h3p.appearance_chosen && h3m.profile_color_count > 0)
+	if (look_known() && h3m.profile_color_count > 0)
 		return profile_color(0);
 	return getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73;
 }
@@ -6507,7 +6708,7 @@ empty under its last row, and the frame's row they begin at; 0 where every place
 static short main_spare(short *from)
 {
 	struct h3m_screen const *screen = &h3m.screens[_h3m_screen_main];
-	short shown = (short)NUMBEROF(h3m_main_shown);
+	short shown = h3m_main_shown_count;
 
 	if (screen->list_count < 1 || shown < 1 || shown >= screen->lists[0].rows)
 		return 0;
@@ -6598,6 +6799,12 @@ static void screen_draw(short which, short focus)
 			/* (a map without a picture of its own - High Ground's -: the disc's generic one) */
 			if (!picture_of(name))
 				snprintf(name, sizeof(name), "m");
+			/* (the Forge lobby with a layout chosen that has its lobby camera's picture: that view of the map) */
+			if (which == _h3m_screen_lobby_forge && layout_picture())
+			{
+				picture_draw_of(layout_picture(), b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], color);
+				continue;
+			}
 			picture_draw(name, b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], color);
 			continue;
 		}
@@ -6908,6 +7115,10 @@ static void screen_draw(short which, short focus)
 			float color[4], offset[2];
 			boolean focused = strstr(drawn[q]->name, "hilite") != NULL;
 
+			/* (the emblem's picture is this machine's player's own: a bot's row, or another machine's player's, has
+			none - theirs are not made here) */
+			if (!strncmp(drawn[q]->name, "player_emblem", 13) && !players[r].local)
+				continue;
 			widget_state(drawn[q]->animation, focused, color, offset);
 			if (color[0] <= 0.0f && !h3m_phase.wait && !h3m_phase.out)
 				color[0] = 1.0f;
@@ -7424,17 +7635,36 @@ Xenia: the film began between 302 and 315 s. Played by this engine's Bink path (
 waits. HALO_H3_MENU_ATTRACT_SECONDS: the wait (0: none) */
 static unsigned long h3m_idle_since;
 
+static short test_press(void);
+static boolean pressed(short input, unsigned long now);
+
 static boolean attract_update(unsigned long now, short screen)
 {
 	static short next;
+	static unsigned long shown;
 	float seconds = HALO_ENV_TICK("HALO_H3_MENU_ATTRACT_SECONDS") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_ATTRACT_SECONDS")) : 300.0f;
 
 	if (bink_playback_active())
 	{
+		short input;
+		boolean stop = test_press() != NONE;
+
+		/* (any of the menu's buttons or keys stops the film, and is spent on that: the film's own check takes the
+		controller's face buttons alone, so a d-pad's press, Start or a key went nowhere while it played) */
+		for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
+			stop |= pressed(input, now);
+		if (stop)
+			bink_playback_stop();
 		h3m_idle_since = now;
-		return TRUE;
+		return bink_playback_active();
 	}
 	bink_playback_crop_aspect = 0.0f;
+	/* (the front end shown anew - after a game -: the wait begins again; the time before the game is not the menu's) */
+	if (shown != h3m.shown_at)
+	{
+		shown = h3m.shown_at;
+		h3m_idle_since = now;
+	}
 	if (screen != _h3m_screen_main || h3m.depth != 1 || seconds <= 0.0f || !h3m_idle_since)
 	{
 		h3m_idle_since = now;
@@ -7754,7 +7984,7 @@ static void lobby_row_open(boolean switching, short lobby)
 		short row;
 
 		/* (its own lobby's row focused) */
-		for (row = 0; row < (short)NUMBEROF(h3m_lobbies_shown) - 1 && h3m_lobbies_shown[row] != lobby; row++)
+		for (row = 0; row < h3m_lobbies_shown_count - 1 && h3m_lobbies_shown[row] != lobby; row++)
 			;
 		screen_open(_h3m_screen_switch_lobby, row);
 	}
@@ -7814,40 +8044,37 @@ started once this machine's player and the bots are in (h3o_update) */
 static boolean h3o_forge_hosted(char const *level)
 {
 	char why[160];
-	short map_index;
+	short map_index = h3m_forge_map_index(level);
 	struct h3_net_game game;
 
-	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	if (map_index == NONE)
+		return FALSE;
+	if (!config_boolean("game.forge") && config_set("game.forge", "true"))
+		platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
+	/* (the lobby's layout: the hosted game's, for this run) */
+	if (h3m_forge_layout_of(level) || h3m_forge_layout.map[0])
+		config_set("game.forge_hosted_layout", h3m_forge_layout_of(level) ? h3m_forge_layout_of(level) : "");
+	memset(&game, 0, sizeof(game));
+	snprintf(game.map, sizeof(game.map), "%s", level);
+	snprintf(game.variant, sizeof(game.variant), "forge");
+	if (h3_net_mode() != H3_NET_NONE)
+		h3_net_leave("START FORGE with bots");
+	why[0] = 0;
+	/* (the game hosted first: a Forge game asked for and no game hosted for it would load the next LOCAL custom
+	game of that map as Forge) */
+	if (!h3_net_host(H3_NET_LOCAL, &game))
+		return FALSE;
+	if (!forge_game_request_hosted(map_index, why, sizeof(why)))
 	{
-		char const *path = forge_map_path(map_index);
-
-		if (!path || _stricmp(path, level))
-			continue;
-		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
-			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
-		memset(&game, 0, sizeof(game));
-		snprintf(game.map, sizeof(game.map), "%s", level);
-		snprintf(game.variant, sizeof(game.variant), "forge");
-		if (h3_net_mode() != H3_NET_NONE)
-			h3_net_leave("START FORGE with bots");
-		why[0] = 0;
-		/* (the game hosted first: a Forge game asked for and no game hosted for it would load the next LOCAL custom
-		game of that map as Forge) */
-		if (!h3_net_host(H3_NET_LOCAL, &game))
-			return FALSE;
-		if (!forge_game_request_hosted(map_index, why, sizeof(why)))
-		{
-			platform_log("h3 menu: forge: %s with bots: %s", level, why[0] ? why : "not Forge's");
-			h3_net_leave("not a Forge map");
-			return FALSE;
-		}
-		h3_net_lobby_forge(TRUE);
-		h3o.start_pending = TRUE;
-		h3o.start_asked = system_milliseconds();
-		platform_log("h3 menu: forge: %s with %ld bots: a split screen game hosted", level, mpbots_wanted_count());
-		return TRUE;
+		platform_log("h3 menu: forge: %s with bots: %s", level, why[0] ? why : "not Forge's");
+		h3_net_leave("not a Forge map");
+		return FALSE;
 	}
-	return FALSE;
+	h3_net_lobby_forge(TRUE);
+	h3o.start_pending = TRUE;
+	h3o.start_asked = system_milliseconds();
+	platform_log("h3 menu: forge: %s with %ld bots: a split screen game hosted", level, mpbots_wanted_count());
+	return TRUE;
 }
 
 
@@ -7864,6 +8091,10 @@ static boolean h3o_lobby_start(void)
 		return FALSE;
 	}
 	h3o_game(&game);
+	/* (OPTIONS' LAYOUT: the saved Forge layout a game hosted for others is played on, for this run; the row never
+	touched leaves the setting as it is) */
+	if (h3m_forge_layout_of(game.map) || h3m_forge_layout.map[0])
+		config_set("game.forge_game_layout", h3m_forge_layout_of(game.map) ? h3m_forge_layout_of(game.map) : "");
 	if (h3_net_is_host())
 	{
 		h3_net_set_game(&game);
@@ -8349,21 +8580,17 @@ static boolean accept(void)
 		{
 			char level[128];
 
-			/* (this engine's Forge - forge.c, game.forge - edits Halo: CE's maps alone; on a
-			Halo 3 level it has no objects' palette nor budget. START FORGE starts the map as a
-			local game - free for all slayer, the map's own objects -: no editor, a STAND-IN) */
 			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", map_file(h3m.map), map_file(h3m.map));
-			/* (Halo 3's Forge is made on the multiplayer branch (forge.c's forge_halo3.inc: the map's own
-			palette and budget). Built with it - its table of maps has the level - START FORGE starts the chosen map as
-			its Forge game, forge_game_start; else, or if the game does not start, the local game as before.
-			HALO_H3_MENU_FORGE=0: the local game) */
+			/* (START FORGE starts the chosen map as Halo 3's Forge game, forge_game_start - forge.c's table of maps has
+			the level, its palette and budget the map's own. If the game does not start, or with HALO_H3_MENU_FORGE=0:
+			the map as a local game - free for all slayer, the map's own objects, no editor) */
 			/* (with bots - OPTIONS' BOTS, as the custom games lobby's -: Forge's game a split screen game hosted here, the
 			bots joining it: h3_net.c) */
 			if (mpbots_wanted_count() > 0 && h3o_forge_hosted(level))
 				break;
 			if (h3m_forge_start(level))
 				break;
-			platform_log("h3 menu: forge: %s - Forge's editor is not in Halo 3 mode: the map started as a local game", level);
+			platform_log("h3 menu: forge: %s - Forge did not start: the map started as a local game", level);
 			game_set_game_variant_from_name("slayer");
 			main_set_map_name(level);
 		}

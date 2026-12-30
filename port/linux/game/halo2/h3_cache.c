@@ -49,6 +49,7 @@ tag fields 0): they are opened for their pages only.
 #include "h3_cache.h"
 #include "../halo3/h3_tags.h"
 #include "h3_x360.h"
+#include "h3_map_variant.h"
 #include "h2_workshop_maps.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
@@ -89,6 +90,9 @@ make's: h2_build_heap.h; the desktop's PC tier as before) */
 void platform_log(char const *format, ...);
 
 /* ---------- constants */
+
+/* where the bytes of replaced blocks (h3_cache_overlay_block) are read: addresses no tag section reaches */
+#define H3_OVERLAY_BASE 0xE0000000UL
 
 enum
 {
@@ -144,6 +148,8 @@ struct h3_cache
 	ODST's, build 13895, by ODST's tables into MCC ODST's: h3x_header_is_odst) */
 	boolean x360;
 	boolean x360_odst;
+	/* (an Xbox 360 map) the CRC-32 of its header's signature, which a map variant saved on it keeps */
+	unsigned long signature_hash;
 	struct h3x_section x;
 	boolean x_shared;       /* (x.data is the shared translation's: x360_shared) */
 	long resource_type_count;
@@ -172,6 +178,19 @@ struct h3_cache
 	unsigned long locale_size;
 	unsigned long string_sets[H3_STRING_SET_MAXIMUM];
 	long string_set_count;
+
+	/* (h3_cache_overlay_block) tag blocks given other elements for this cache's readers: the block at
+	address has count elements whose bytes are data, read at the addresses from base on (past any tag
+	section's) */
+	struct h3_overlay
+	{
+		unsigned long address;
+		long count;
+		unsigned char *data;
+		unsigned long base, size;
+	} overlays[H3_OVERLAY_MAXIMUM];
+	long overlay_count;
+	unsigned long overlay_next;
 
 	/* the tag section's blocks read so far */
 	/* (h3_tags.h) the tag section in place - MCC's mapped from the file,
@@ -288,6 +307,21 @@ H3_ALIGN static void why_set(char *why, long why_size, char const *text)
 		strncpy(why, text, why_size - 1);
 		why[why_size - 1] = 0;
 	}
+}
+
+/* (Halo 3's CRC-32: from all ones, not inverted at the end) */
+H3_ALIGN static unsigned long h3_cache_signature_crc(unsigned char const *bytes, unsigned long size)
+{
+	unsigned long crc = 0xFFFFFFFFUL, k;
+	int bit;
+
+	for (k = 0; k < size; k++)
+	{
+		crc ^= bytes[k];
+		for (bit = 0; bit < 8; bit++)
+			crc = crc & 1 ? (crc >> 1) ^ 0xEDB88320UL : crc >> 1;
+	}
+	return crc & 0xFFFFFFFFUL;
 }
 
 /* a file's position set to offset: up to 4 GB (a page's offset is 32 bits),
@@ -1094,6 +1128,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	}
 	if (cache->map.x360)
 	{
+		cache->signature_hash = h3_cache_signature_crc(header + H3_CACHE_X360_SIGNATURE, H3_CACHE_X360_SIGNATURE_SIZE);
 		if (!open_x360(cache, header, why, why_size))
 			goto failed;
 		goto resources;
@@ -1310,6 +1345,8 @@ resources:
 	}
 	free(group_tags);
 	free(header);
+	/* (a selected map variant of this map: its objects over the scenario's, for every reader of this cache) */
+	h3_map_variant_cache_opened(cache, maps_directory);
 
 	return cache;
 
@@ -1348,6 +1385,8 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 	free(cache->locale_ids);
 	free(cache->locale_offsets);
 	free(cache->locale_data);
+	for (i = 0; i < cache->overlay_count; i++)
+		free(cache->overlays[i].data);
 	for (i = 0; i < cache->access_count; i++)
 	{
 		long k;
@@ -1385,6 +1424,15 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
 {
 	return cache && cache->x360;
+}
+
+H3_ALIGN boolean h3_cache_map_signature_hash(struct h3_cache const *cache, unsigned long *hash)
+{
+	if (!cache || !cache->x360)
+		return FALSE;
+	if (hash)
+		*hash = cache->signature_hash;
+	return TRUE;
 }
 
 H3_ALIGN boolean h3_cache_translation_shared(struct h3_cache const *cache, struct h3_cache const *other)
@@ -1447,10 +1495,67 @@ H3_ALIGN long h3_cache_tag_from_datum(struct h3_cache const *cache, unsigned lon
 	return index;
 }
 
+H3_ALIGN boolean h3_cache_overlay_block(struct h3_cache *cache, unsigned long address, unsigned long element_size, long count,
+	void const *data)
+{
+	struct h3_overlay *overlay;
+	unsigned long size = (unsigned long)count * element_size;
+	long i;
+
+	if (count < 0 || count > 0x10000 || element_size < 1 || element_size > 0x1000)
+		return FALSE;
+	for (i = 0; i < cache->overlay_count && cache->overlays[i].address != address; i++)
+		;
+	if (i >= H3_OVERLAY_MAXIMUM || cache->overlay_next > 0x0FFFFFFFUL - size)
+		return FALSE;
+	overlay = &cache->overlays[i];
+	if (i < cache->overlay_count)
+		free(overlay->data);
+	overlay->data = malloc(size ? size : 1);
+	if (!overlay->data)
+	{
+		/* (the block as the map has it again) */
+		overlay->address = 0xFFFFFFFFUL;
+		overlay->count = 0;
+		overlay->size = 0;
+		if (i == cache->overlay_count)
+			cache->overlay_count++;
+		return FALSE;
+	}
+	if (size)
+		memcpy(overlay->data, data, size);
+	overlay->address = address;
+	overlay->count = count;
+	overlay->size = size;
+	overlay->base = H3_OVERLAY_BASE + cache->overlay_next;
+	/* (each one's bytes at addresses of its own, a multiple of 16 on) */
+	cache->overlay_next += (size + 0x1F) & ~0xFUL;
+	if (i == cache->overlay_count)
+		cache->overlay_count++;
+	return TRUE;
+}
+
 H3_ALIGN boolean h3_cache_read(struct h3_cache *cache, unsigned long address, unsigned long size, void *out)
 {
 	unsigned char *o = out;
 
+	if (address >= H3_OVERLAY_BASE)
+	{
+		long i;
+
+		for (i = 0; i < cache->overlay_count; i++)
+		{
+			struct h3_overlay const *overlay = &cache->overlays[i];
+
+			if (overlay->data && address >= overlay->base && address - overlay->base <= overlay->size &&
+				size <= overlay->size - (address - overlay->base))
+			{
+				memcpy(o, overlay->data + (address - overlay->base), size);
+				return TRUE;
+			}
+		}
+		return FALSE;
+	}
 	if (address > cache->map.section_size[2] || size > cache->map.section_size[2] - address)
 		return FALSE;
 	if (cache->x360)
@@ -1571,6 +1676,20 @@ H3_ALIGN boolean h3_cache_block(struct h3_cache *cache, unsigned long address, u
 
 	*count = 0;
 	*elements = 0;
+	/* (a block given other elements: h3_cache_overlay_block) */
+	for (n = 0; n < cache->overlay_count; n++)
+	{
+		struct h3_overlay const *overlay = &cache->overlays[n];
+
+		if (overlay->address == address && overlay->data)
+		{
+			if ((unsigned long long)overlay->count * element_size > overlay->size)
+				return FALSE;
+			*count = overlay->count;
+			*elements = overlay->count ? overlay->base : 0;
+			return TRUE;
+		}
+	}
 	if (!h3_cache_read(cache, address, 8, b))
 		return FALSE;
 	n = (long)le32(b);
@@ -2654,6 +2773,13 @@ H3_ALIGN void h3_cache_access_keep(struct h3_cache *cache, long const *pages, lo
 		free(a->points);
 	}
 	cache->access_count = kept;
+}
+
+H3_ALIGN long h3_cache_locale_count(struct h3_cache *cache)
+{
+	if (!cache->locale_tried)
+		locale_read(cache);
+	return cache->locale_count;
 }
 
 H3_ALIGN char const *h3_cache_locale_text_at(struct h3_cache *cache, long index, unsigned long *string_id)

@@ -131,6 +131,10 @@ boolean guide_match_battle_rifles(void);
 /* a playlist's size: teams (0 free for all), the fewest and most
 players, the largest party it takes; FALSE past the last */
 boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party);
+/* (Halo 2's hopper rules) a playlist's level for this copy's player (1 to
+50 as shown, 0 none yet), the access level it needs (0 to 7) and whether
+it is listed to everyone anyway; FALSE past the last */
+boolean guide_match_playlist_levels(short index, int *level, int *required_level, boolean *always_listed);
 /* whether this profile is busy on another of its machines (searching, in a
 match or a party there: the site's seat for one profile on two machines),
 so this one can't search until it's done */

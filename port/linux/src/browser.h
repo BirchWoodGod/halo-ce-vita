@@ -518,6 +518,9 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* whether this player's voice chat is on, said with the activity (another
+title's only: Halo 2's friend record's voice flag, delta_presence.h) */
+void browser_presence_voice(int on);
 /* the members a title adds after the activity (delta_presence_detail_fields'
 text, "" none), sent with the next activity of that title */
 void browser_presence_detail(int title, const char *members);

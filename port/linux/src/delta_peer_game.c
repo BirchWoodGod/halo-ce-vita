@@ -767,6 +767,37 @@ int delta_peer_game_nameplate_check(int machine_index, int local_player, int own
 #endif
 }
 
+int delta_peer_game_local_plate(int local_player, int title)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	unsigned char grant[IDENTITY_NAMEPLATE_SIZE], issuer_data[IDENTITY_ISSUER_SIZE];
+	struct identity_issuer issuer;
+	struct identity_nameplate nameplate;
+	const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+	time_t now = time(NULL);
+	int root_count;
+
+	/* (the grant the local player proves with, its account already the
+	certificate's: checked against the home network's keys as a host
+	checks it, with no game) */
+	if (now <= 0 || !delta_peer_game_local_nameplate(local_player, title, grant, issuer_data))
+		return -1;
+	roots = networks_home_roots(&root_count);
+	if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+			IDENTITY_OK ||
+		identity_check_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &issuer, (unsigned long)now, &nameplate) != IDENTITY_OK ||
+		nameplate.title != title || nameplate.plate < 0 || nameplate.plate > 7)
+	{
+		return -1;
+	}
+	return nameplate.plate;
+#else
+	(void)local_player;
+	(void)title;
+	return -1;
+#endif
+}
+
 #if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY) && defined(HALO_IDENTITY_TEST_KEY)
 /* (a test's build alone, identity_key.h's root keys a test's: never the real
 keys) HALO_ARMOR_STAFF_TEST names, for each of this machine's local players

@@ -316,6 +316,9 @@ static unsigned friend_flags(const struct social_friend *buddy, int title, const
 		flags |= DELTA_FRIEND_PLAYING;
 	if (buddy->joinable)
 		flags |= DELTA_FRIEND_JOINABLE;
+	/* (Halo 2's voice flag: online, with their voice chat on) */
+	if (buddy->online && buddy->voice)
+		flags |= DELTA_FRIEND_VOICE;
 	if (found)
 		flags |= titles_known(found->title ? found->title : TITLE_HALO1) == titles_known(title) ? DELTA_FRIEND_INVITE_HERE :
 			DELTA_FRIEND_INVITE_OTHER;

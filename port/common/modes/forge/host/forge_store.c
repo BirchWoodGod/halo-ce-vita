@@ -41,6 +41,10 @@ void platform_log(const char *format, ...);
 #define FORGE_STORE_SPACE_MARGIN (256 * 1024)
 #define FORGE_STORE_TEMPORARY_EXTENSION ".tmp"
 #define FORGE_STORE_OLD_EXTENSION ".prev"
+/* (a layout's lobby camera picture, and the one a session took and has not saved with a layout yet) */
+#define FORGE_STORE_PICTURE_EXTENSION ".png"
+#define FORGE_STORE_NEW_PICTURE "lobby_camera.new"
+#define FORGE_STORE_PICTURE_MAXIMUM_SIZE (16 * 1024 * 1024)
 #define FORGE_STORE_BAD_EXTENSION ".bad"
 /* the most map folders looked in */
 #define FORGE_STORE_MAXIMUM_MAPS 64
@@ -327,7 +331,8 @@ int forge_store_list(
 		{
 			while (map_count < FORGE_STORE_MAXIMUM_MAPS && posix_directory_next(directory, name, sizeof(name)))
 			{
-				if (forge_file_map_name_valid(name))
+				/* (the prefabs' folder is no map's: listed by its own name alone) */
+				if (forge_file_map_name_valid(name) && strcmp(name, FORGE_FILE_PREFAB_MAP_NAME))
 					snprintf(maps[map_count++], sizeof(maps[0]), "%s", name);
 			}
 			posix_directory_close(directory);
@@ -546,6 +551,78 @@ int forge_store_save(
 	return 1;
 }
 
+int forge_store_picture_path(
+	char const *map_name,
+	char const *file_name,
+	char *path,
+	int size)
+{
+	char folder[FORGE_STORE_PATH_SIZE];
+
+	if (file_name && file_name[0])
+		return forge_store_file_path(map_name, file_name, FORGE_STORE_PICTURE_EXTENSION, path, size);
+	return forge_store_folder(map_name, 1, folder, sizeof(folder)) &&
+		snprintf(path, (size_t)size, "%s/%s", folder, FORGE_STORE_NEW_PICTURE) < size;
+}
+
+int forge_store_picture_save(
+	char const *map_name,
+	char const *file_name,
+	int keep)
+{
+	char taken[FORGE_STORE_PATH_SIZE];
+	char path[FORGE_STORE_PATH_SIZE];
+
+	if (!forge_store_picture_path(map_name, NULL, taken, sizeof(taken)) ||
+		!forge_store_picture_path(map_name, file_name, path, sizeof(path)))
+	{
+		return 0;
+	}
+	if (!keep)
+	{
+		remove(taken);
+		remove(path);
+		return 0;
+	}
+	if (!forge_store_file_exists(taken) || posix_replace_file(taken, path) != 0)
+		return 0;
+	platform_log("forge store: %s/%s has its lobby camera's picture", map_name, file_name);
+	return 1;
+}
+
+int forge_store_picture_copy(
+	char const *map_name,
+	char const *from_file,
+	char const *to_file)
+{
+	char from[FORGE_STORE_PATH_SIZE];
+	char to[FORGE_STORE_PATH_SIZE];
+	unsigned char *bytes;
+	FILE *file;
+	long size = 0;
+	int copied = 0;
+
+	if (!forge_store_picture_path(map_name, from_file, from, sizeof(from)) ||
+		!forge_store_picture_path(map_name, to_file, to, sizeof(to)) || !(file = fopen(from, "rb")))
+	{
+		return 0;
+	}
+	bytes = malloc(FORGE_STORE_PICTURE_MAXIMUM_SIZE);
+	if (bytes)
+		size = (long)fread(bytes, 1, FORGE_STORE_PICTURE_MAXIMUM_SIZE, file);
+	fclose(file);
+	if (size > 0 && size < FORGE_STORE_PICTURE_MAXIMUM_SIZE && (file = fopen(to, "wb")) != NULL)
+	{
+		copied = fwrite(bytes, 1, (size_t)size, file) == (size_t)size;
+		if (fclose(file) != 0)
+			copied = 0;
+		if (!copied)
+			remove(to);
+	}
+	free(bytes);
+	return copied;
+}
+
 int forge_store_delete(
 	char const *map_name,
 	char const *file_name)
@@ -555,8 +632,10 @@ int forge_store_delete(
 
 	if (!forge_store_file_path(map_name, file_name, NULL, path, sizeof(path)) || remove(path) != 0)
 		return 0;
-	/* (its last good copy too: a deleted variant must not come back) */
+	/* (its last good copy too: a deleted variant must not come back; and its picture) */
 	if (forge_store_file_path(map_name, file_name, FORGE_STORE_OLD_EXTENSION, prev, sizeof(prev)))
+		remove(prev);
+	if (forge_store_file_path(map_name, file_name, FORGE_STORE_PICTURE_EXTENSION, prev, sizeof(prev)))
 		remove(prev);
 	platform_log("forge store: %s/%s deleted", map_name, file_name);
 	return 1;
@@ -577,4 +656,51 @@ void forge_store_date_now(
 	}
 	snprintf(date, (size_t)size, "%04d-%02d-%02d %02d:%02d", local->tm_year + 1900, local->tm_mon + 1, local->tm_mday,
 		local->tm_hour, local->tm_min);
+}
+
+int forge_store_picture_stamp(
+	char const *map_name,
+	char const *file_name,
+	long long *stamp)
+{
+	char path[FORGE_STORE_PATH_SIZE];
+	struct posix_file_information status;
+
+	if (!forge_store_picture_path(map_name, file_name, path, (int)sizeof(path)) || posix_stat(path, &status) != 0 ||
+		status.size_high || !status.size_low || status.size_low >= FORGE_STORE_PICTURE_MAXIMUM_SIZE)
+		return 0;
+	*stamp = ((long long)status.modification_seconds * 1000LL + (long long)(status.modification_nanoseconds / 1000000)) * 1000003LL +
+		(long long)status.size_low;
+	return 1;
+}
+
+unsigned char *forge_store_picture_read(
+	char const *map_name,
+	char const *file_name,
+	unsigned long *size)
+{
+	char path[FORGE_STORE_PATH_SIZE];
+	unsigned char *bytes = NULL;
+	FILE *file;
+	long read = 0;
+
+	*size = 0;
+	if (!forge_store_picture_path(map_name, file_name, path, (int)sizeof(path)) || (file = fopen(path, "rb")) == NULL)
+		return NULL;
+	if ((bytes = malloc(FORGE_STORE_PICTURE_MAXIMUM_SIZE)) != NULL)
+		read = (long)fread(bytes, 1, FORGE_STORE_PICTURE_MAXIMUM_SIZE, file);
+	fclose(file);
+	if (read <= 0 || read >= FORGE_STORE_PICTURE_MAXIMUM_SIZE)
+	{
+		free(bytes);
+		return NULL;
+	}
+	*size = (unsigned long)read;
+	return bytes;
+}
+
+void forge_store_picture_free(
+	unsigned char *bytes)
+{
+	free(bytes);
 }
