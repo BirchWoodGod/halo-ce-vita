@@ -320,14 +320,6 @@ struct h2w_animation
 	short sound;                /* (h2w.sounds') its first sound event's, NONE none */
 	short sound_frame;
 	short graph_sound;          /* (its graph's sound references') */
-	/* (a Halo 3 level's first-person graph and the level's pixel pack,
-	h3_weapons.c) 0: nothing of it. MODEL_PART_MEMO_NOTED: its defaults and
-	frames were noted in the pack being written under its graph's memo_key,
-	memo_sum their sum - checked as they are written. MODEL_PART_MEMO_TAKEN:
-	the pack read has them - none held: its defaults and then its frames are
-	the pack's at memo_offset, read as its graph is written */
-	unsigned char memo;
-	unsigned long memo_offset, memo_sum;
 };
 
 struct h2w_graph
@@ -348,7 +340,6 @@ struct h2w_graph
 	/* its sound references (h2w.sounds') */
 	long sound_count;
 	short sounds[32];
-	unsigned char memo_key[16];     /* (its animations' memo's, the level's pixel pack) */
 };
 
 /* a Halo 2 projectile's material response (proj @19C, 0x58 each, MCC's
@@ -3414,12 +3405,6 @@ H2_ALIGN static boolean h2w_model_finish(struct build *build, struct h2w_model *
 		}
 		if (finest != (p < model->part_count))
 			continue;
-		/* (a part the level's pixel pack has: its largest as it was made) */
-		if (part->memo == MODEL_PART_MEMO_TAKEN)
-		{
-			largest = part->memo_largest > largest ? part->memo_largest : largest;
-			continue;
-		}
 		for (n = 0; n < part->vertex_count; n++)
 		{
 			unsigned char *v = part->vertices + 32 * n;
@@ -3438,24 +3423,20 @@ H2_ALIGN static boolean h2w_model_finish(struct build *build, struct h2w_model *
 	for (p = 0; p < model->part_count; p++)
 	{
 		struct model_part_made *part = &model->parts[p];
+		unsigned char const *side = part->vertices + (unsigned long)part->vertex_count * 32;
 
-		/* (a taken part: finished as it is read from the pack, at the write) */
-		if (part->memo == MODEL_PART_MEMO_TAKEN)
+		for (n = 0; n < part->vertex_count; n++)
 		{
-			part->memo_scale = model->scale;
-			part->memo_unfinished = TRUE;
-			continue;
+			unsigned char *v = part->vertices + 32 * n;
+			float u = readf(v + 24), w = readf(v + 28);
+
+			write16(v + 24, compress_model_real(u / model->scale));
+			write16(v + 26, compress_model_real(w / model->scale));
+			v[28] = (unsigned char)(3 * side[4 * n]);
+			v[29] = (unsigned char)(3 * side[4 * n + 1]);
+			v[30] = side[4 * n + 2];
+			v[31] = side[4 * n + 3];
 		}
-		/* (a noted part: the same bytes as noted, or the note taken back; then
-		its finished bytes' sum, for the write's check) */
-		if (part->memo == MODEL_PART_MEMO_NOTED && model_part_sum(part, (unsigned long)part->vertex_count * 36) != part->memo_sum)
-		{
-			h3_level_piece_memo_withdraw(part->memo_key, "was changed before its model was finished");
-			part->memo = 0;
-		}
-		model_part_coordinates_finish(part, model->scale);
-		if (part->memo == MODEL_PART_MEMO_NOTED)
-			part->memo_sum = model_part_sum(part, part->vertex_bytes);
 	}
 	grown = realloc(build->models, (build->model_count + 1) * sizeof(*grown));
 	if (!grown)
@@ -4125,18 +4106,6 @@ H2_ALIGN static boolean h2w_animation_make(struct h2w_graph *graph, struct h2w_m
 	return TRUE;
 }
 
-/* an animation's bytes' sum: its defaults, then its frames */
-H2_ALIGN static unsigned long h2w_animation_sum(struct h2w_animation const *a)
-{
-	unsigned long sum = 2166136261UL, i;
-
-	for (i = 0; a->defaults && i < a->default_size; i++)
-		sum = ((sum ^ a->defaults[i]) * 16777619UL) & 0xFFFFFFFFUL;
-	for (i = 0; a->frames && i < a->frame_bytes; i++)
-		sum = ((sum ^ a->frames[i]) * 16777619UL) & 0xFFFFFFFFUL;
-	return sum;
-}
-
 H2_ALIGN static void h2w_graph_free(struct h2w_graph *graph)
 {
 	long i;
@@ -4665,18 +4634,6 @@ H2_ALIGN static void h2w_graph_write(struct region *r, unsigned long root, struc
 			write32(region_at(r, o + offsetof(struct animation, nodes_with_rotation_flags) + 4 * w), a->rotation_flags[w]);
 			write32(region_at(r, o + offsetof(struct animation, nodes_with_scale_flags) + 4 * w), a->scale_flags[w]);
 		}
-		/* (an animation the level's pixel pack has: its bytes from it; one
-		noted in the pack being written: as noted, or the note taken back) */
-		if (a->memo == MODEL_PART_MEMO_TAKEN)
-		{
-			if (a->default_size)
-				region_data_from_pack(r, o + offsetof(struct animation, default_data), a->memo_offset, a->default_size);
-			if (a->frame_bytes)
-				region_data_from_pack(r, o + offsetof(struct animation, data), a->memo_offset + a->default_size, a->frame_bytes);
-			continue;
-		}
-		if (a->memo == MODEL_PART_MEMO_NOTED && h2w_animation_sum(a) != a->memo_sum)
-			h3_level_piece_memo_withdraw(graph->memo_key, "was changed before it was written");
 		if (a->default_size)
 			region_data(r, o + offsetof(struct animation, default_data), a->defaults, a->default_size);
 		if (a->frame_bytes)
@@ -5593,9 +5550,7 @@ H2_ALIGN static void h2w_textures_compress(struct build *build, long first, unsi
 		unsigned char *p, *out;
 		long levels = 0;
 
-		/* (a made bitmap - one whose pixels are a level's pixel pack's too) */
-		if (b->pixels || b->memo == BITMAP_MEMO_TAKEN || !(b->format == 10 || b->format == 11) || b->type != 0 || (w & (w - 1)) ||
-			(h & (h - 1)) || w < 4 || h < 4)
+		if (b->pixels || !(b->format == 10 || b->format == 11) || b->type != 0 || (w & (w - 1)) || (h & (h - 1)) || w < 4 || h < 4)
 			continue;
 		p = h2_cache_texture_read(build->cache, b->reference, b->size, &got);
 		if (!p || got < w * h * 4)

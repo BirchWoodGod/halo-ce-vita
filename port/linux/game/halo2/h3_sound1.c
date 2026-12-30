@@ -63,15 +63,6 @@ What plays:
 Not yet: AI combat chatter (the characters' dialogue - next), the vehicle
 engines' scale crossfades and collisions, shell casings, occlusion.
 
-A build with no FFmpeg (the Vita) plays the same from the level's sound
-pack (../halo3/h3_sound_pack.h: every permutation made Xbox ADPCM at its own
-rate and channels on the PC, from the same map): a permutation's bytes are
-read from the pack into the sound pool (one block of memory of its own,
-HALO_H3_SOUND1_POOL_KB, 2048 by default) instead of decoded, and its voice is
-an Xbox ADPCM stream whose packets point into the pool (the mixer decodes
-them as it plays them). A packet keeps its permutation from being let go
-until the mixer is done with it.
-
 Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 */
@@ -100,11 +91,6 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #include "tag_files/tag_files.h"
 #include "math/real_math.h"
 #include "scenario/scenario.h"
-#if !defined(HALO_BINK_FFMPEG)
-#include "cache/cache_files.h"
-#include "xbox_adpcm_encoder.h"
-#include "../halo3/h3_sound_pack.h"
-#endif
 
 #include <xtl.h>
 #include <math.h>
@@ -282,9 +268,6 @@ struct s1_voice
 	long started_tick;
 	unsigned long statuses[S1_PACKETS];
 	unsigned long sizes[S1_PACKETS];
-#if !defined(HALO_BINK_FFMPEG)
-	long packet_permutation[S1_PACKETS];  /* (a packet's permutation, kept until the mixer is done with it; NONE none) */
-#endif
 	int next_packet;
 	long lfe_of;                /* (an LFE voice: the voice it follows) */
 	long next_permutation;      /* (a track's: the one it goes on with, asked for; NONE none yet) */
@@ -416,12 +399,7 @@ static struct
 	long codec_count, playback_count, scale_count, parameter_count, range_count, permutation_count, chunk_count;
 	unsigned long codecs, playbacks, scales, parameters, ranges, permutations_at, chunks;
 	struct s1_permutation *permutations;
-	long *made_list;            /* (the permutations made - state 2 -, in no order: what decoded_trim looks through) */
-	long made_count;
 	unsigned long decoded_bytes, decoded_limit, decoded_peak, trimmed;
-	unsigned long pool_full;    /* (no FFmpeg: reads put off for want of room in the pool) */
-	unsigned long dropped_unmade;           /* (voices let go waiting for samples never made in time) */
-	unsigned long opened_late, late_ticks;  /* (voices that waited for their samples, and the updates they waited) */
 	unsigned long clock;
 	/* sounds read */
 	struct s1_sound *sounds;
@@ -501,18 +479,6 @@ static void s1_part_add(int n, unsigned long us)
 	if (us > s1_part_max[n])
 		s1_part_max[n] = us;
 }
-
-/* (a made permutation's bytes held: 16-bit PCM, or the pack's Xbox ADPCM in
-the pool; and how they are let go) */
-#if !defined(HALO_BINK_FFMPEG)
-#define S1_HELD_BYTES(q) ((q)->pcm_frames / XBOX_ADPCM_BLOCK_SAMPLES * XBOX_ADPCM_BLOCK_BYTES * (unsigned long)(q)->channels)
-#define S1_SAMPLES_FREE(pointer) h3_sound_pool_free(pointer)
-/* (the pool too full for a permutation just now: asked again later, not failed) */
-static volatile int s1_pool_full;
-#else
-#define S1_HELD_BYTES(q) ((q)->pcm_frames * (unsigned long)(q)->channels * sizeof(short))
-#define S1_SAMPLES_FREE(pointer) free(pointer)
-#endif
 
 /* (the log's own writes timed: part 9) */
 #define platform_log(...) do { unsigned long long log_t0 = vita_host_time_us(); platform_log(__VA_ARGS__); \
@@ -622,7 +588,6 @@ static char const *const s1_class_names[S1_CLASSES] =
 };
 
 static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argument const *a, long count);
-static long route_of_ce(long definition_index);
 static long footstep_route(char const *name);
 static long s1m_vehicle_tag(long definition_index);
 long h3_level_object_h3_tag(long definition_index);
@@ -715,9 +680,7 @@ static boolean gestalt_read(void)
 		return FALSE;
 	}
 	s1.permutations = calloc((size_t)(s1.permutation_count > 0 ? s1.permutation_count : 1), sizeof(*s1.permutations));
-	s1.made_list = malloc((size_t)(s1.permutation_count > 0 ? s1.permutation_count : 1) * sizeof(*s1.made_list));
-	s1.made_count = 0;
-	return s1.permutations != NULL && s1.made_list != NULL;
+	return s1.permutations != NULL;
 }
 
 static void classes_read(void)
@@ -1070,35 +1033,12 @@ done:
 	return ok;
 }
 #else
-/* (no FFmpeg) a permutation's Xbox ADPCM read from the level's sound pack into the pool: its frames whole blocks */
 static boolean permutation_decode(struct s1_permutation *q, short **out, unsigned long *out_frames)
 {
-	long p = (long)(q - s1.permutations);
-	int channels = 1;
-	unsigned long bytes = h3_sound_pack_bytes(p, &channels), blocks, frames;
-	void *samples;
-
+	(void)q;
 	*out = NULL;
 	*out_frames = 0;
-	if (!bytes || channels != q->channels)
-		return FALSE;
-	blocks = bytes / (XBOX_ADPCM_BLOCK_BYTES * (unsigned long)channels);
-	frames = (q->frames + XBOX_ADPCM_BLOCK_SAMPLES - 1) / XBOX_ADPCM_BLOCK_SAMPLES * XBOX_ADPCM_BLOCK_SAMPLES;
-	if (!blocks)
-		return FALSE;
-	if (!(samples = h3_sound_pool_alloc(bytes)))
-	{
-		s1_pool_full = 1;
-		return FALSE;
-	}
-	if (!h3_sound_pack_read(p, samples, bytes))
-	{
-		h3_sound_pool_free(samples);
-		return FALSE;
-	}
-	*out = samples;
-	*out_frames = frames < blocks * XBOX_ADPCM_BLOCK_SAMPLES ? frames : blocks * XBOX_ADPCM_BLOCK_SAMPLES;
-	return TRUE;
+	return FALSE;
 }
 #endif
 
@@ -1128,12 +1068,7 @@ static void *worker(void *unused)
 			unsigned long long at = vita_host_time_us();
 
 			ok = permutation_decode(q, &pcm, &frames);
-#if !defined(HALO_BINK_FFMPEG)
-			/* (the pack's samples are not PCM: nothing to measure) */
-			if (0)
-#else
 			if (s1.log >= 3 && ok)
-#endif
 			{
 				double sum = 0.0;
 				unsigned long n;
@@ -1150,22 +1085,12 @@ static void *worker(void *unused)
 		{
 			q->pcm = pcm;
 			q->pcm_frames = frames;
-			s1.decoded_bytes += S1_HELD_BYTES(q);
+			s1.decoded_bytes += frames * (unsigned long)q->channels * sizeof(short);
 			if (s1.decoded_bytes > s1.decoded_peak)
 				s1.decoded_peak = s1.decoded_bytes;
 			q->state = 2;
-			s1.made_list[s1.made_count++] = p;
 			s1.made++;
 		}
-#if !defined(HALO_BINK_FFMPEG)
-		else if (s1_pool_full)
-		{
-			/* (asked again when it is next wanted, once others are let go) */
-			s1_pool_full = 0;
-			q->state = 0;
-			s1.pool_full++;
-		}
-#endif
 		else
 		{
 			q->state = 3;
@@ -1180,55 +1105,27 @@ static void *worker(void *unused)
 no voice plays (on the game's thread) */
 static void decoded_trim(void)
 {
-	enum { TRIM_CANDIDATES = 64 };
-	long candidates[TRIM_CANDIDATES];
-
 	while (s1.decoded_bytes > s1.decoded_limit)
 	{
-		long m, k, count = 0;
+		long p, oldest = NONE;
 
-		/* (one pass over the permutations made finds the oldest no voice
-		plays - up to 64, in age order -, let go oldest first: a pass over
-		the whole gestalt for each one let go cost 2-7 ms of a frame on the
-		Vita, where a small budget is over its limit most of the time) */
-		pthread_mutex_lock(&s1.lock);
-		for (m = 0; m < s1.made_count; m++)
+		for (p = 0; p < s1.permutation_count; p++)
 		{
-			long p = s1.made_list[m];
 			struct s1_permutation const *q = &s1.permutations[p];
 
-			if (q->state != 2 || q->users ||
-				(count == TRIM_CANDIDATES && q->used_at >= s1.permutations[candidates[TRIM_CANDIDATES - 1]].used_at))
-			{
-				continue;
-			}
-			k = count < TRIM_CANDIDATES ? count++ : TRIM_CANDIDATES - 1;
-			for (; k > 0 && s1.permutations[candidates[k - 1]].used_at > q->used_at; k--)
-				candidates[k] = candidates[k - 1];
-			candidates[k] = p;
+			if (q->state == 2 && !q->users && (oldest == NONE || q->used_at < s1.permutations[oldest].used_at))
+				oldest = p;
 		}
-		for (k = 0; k < count && s1.decoded_bytes > s1.decoded_limit; k++)
-		{
-			struct s1_permutation *q = &s1.permutations[candidates[k]];
-
-			s1.trimmed++;
-			s1_trims_frame++;
-			s1.decoded_bytes -= S1_HELD_BYTES(q);
-			S1_SAMPLES_FREE(q->pcm);
-			q->pcm = NULL;
-			q->state = 0;
-			for (m = 0; m < s1.made_count; m++)
-			{
-				if (s1.made_list[m] == candidates[k])
-				{
-					s1.made_list[m] = s1.made_list[--s1.made_count];
-					break;
-				}
-			}
-		}
-		pthread_mutex_unlock(&s1.lock);
-		if (!count)
+		if (oldest == NONE)
 			return;
+		pthread_mutex_lock(&s1.lock);
+		s1.trimmed++;
+		s1_trims_frame++;
+		s1.decoded_bytes -= s1.permutations[oldest].pcm_frames * (unsigned long)s1.permutations[oldest].channels * sizeof(short);
+		free(s1.permutations[oldest].pcm);
+		s1.permutations[oldest].pcm = NULL;
+		s1.permutations[oldest].state = 0;
+		pthread_mutex_unlock(&s1.lock);
 	}
 }
 
@@ -1477,22 +1374,12 @@ static boolean voice_open(struct s1_voice *v)
 	LPDIRECTSOUNDSTREAM stream = NULL;
 
 	memset(&format, 0, sizeof(format));
-#if !defined(HALO_BINK_FFMPEG)
-	/* (the pack's samples: Xbox ADPCM, decoded by the mixer as it plays them) */
-	format.wFormatTag = WAVE_FORMAT_XBOX_ADPCM;
-	format.nChannels = (WORD)v->channels;
-	format.nSamplesPerSec = (DWORD)v->rate;
-	format.wBitsPerSample = 4;
-	format.nBlockAlign = (WORD)(XBOX_ADPCM_BLOCK_BYTES * v->channels);
-	format.nAvgBytesPerSec = (DWORD)(v->rate / XBOX_ADPCM_BLOCK_SAMPLES * XBOX_ADPCM_BLOCK_BYTES * v->channels);
-#else
 	format.wFormatTag = WAVE_FORMAT_PCM;
 	format.nChannels = (WORD)v->channels;
 	format.nSamplesPerSec = (DWORD)v->rate;
 	format.wBitsPerSample = 16;
 	format.nBlockAlign = (WORD)(2 * v->channels);
 	format.nAvgBytesPerSec = (DWORD)(v->rate * 2 * v->channels);
-#endif
 	memset(&description, 0, sizeof(description));
 	description.dwFlags = v->three_d ? DSSTREAMCAPS_CTRL3D : 0;
 	description.lpwfxFormat = &format;
@@ -1580,18 +1467,6 @@ static void voice_free_body(long index)
 	}
 	if (v->permutation != NONE && s1.permutations[v->permutation].users > 0)
 		s1.permutations[v->permutation].users--;
-#if !defined(HALO_BINK_FFMPEG)
-	/* (its stream flushed: the mixer holds none of its packets now) */
-	{
-		int k;
-
-		for (k = 0; k < S1_PACKETS; k++)
-		{
-			if (v->packet_permutation[k] != NONE && s1.permutations[v->packet_permutation[k]].users > 0)
-				s1.permutations[v->packet_permutation[k]].users--;
-		}
-	}
-#endif
 	if (v->has_lfe)
 	{
 		long k;
@@ -1633,14 +1508,6 @@ static long voice_new(void)
 			s1.voices[i].lfe_of = NONE;
 			s1.voices[i].next_permutation = NONE;
 			s1.voices[i].fade = s1.voices[i].fade_target = 1.0f;
-#if !defined(HALO_BINK_FFMPEG)
-			{
-				int k;
-
-				for (k = 0; k < S1_PACKETS; k++)
-					s1.voices[i].packet_permutation[k] = NONE;
-			}
-#endif
 			return i;
 		}
 		/* (all taken: the oldest impulse gives way) */
@@ -1721,18 +1588,8 @@ static void voice_feed(long index)
 		if (count > S1_PACKET_FRAMES)
 			count = S1_PACKET_FRAMES;
 		memset(&packet, 0, sizeof(packet));
-#if !defined(HALO_BINK_FFMPEG)
-		/* (whole blocks: cursor and count are; the slot's last packet done, its permutation let be) */
-		packet.pvBuffer = (unsigned char *)q->pcm + v->cursor / XBOX_ADPCM_BLOCK_SAMPLES * XBOX_ADPCM_BLOCK_BYTES * (unsigned long)v->channels;
-		packet.dwMaxSize = count / XBOX_ADPCM_BLOCK_SAMPLES * XBOX_ADPCM_BLOCK_BYTES * (unsigned long)v->channels;
-		if (v->packet_permutation[slot] != NONE && s1.permutations[v->packet_permutation[slot]].users > 0)
-			s1.permutations[v->packet_permutation[slot]].users--;
-		v->packet_permutation[slot] = v->permutation;
-		q->users++;
-#else
 		packet.pvBuffer = q->pcm + v->cursor * (unsigned long)v->channels;
 		packet.dwMaxSize = count * 2 * (unsigned long)v->channels;
-#endif
 		packet.pdwStatus = &v->statuses[slot];
 		v->statuses[slot] = XMEDIAPACKET_STATUS_PENDING;
 		v->sizes[slot] = count;
@@ -3290,10 +3147,11 @@ boolean h3_sound1_wanted(void)
 		s1.wanted_read = TRUE;
 		s1.wanted = !(setting && !atoi(setting));
 #if !defined(HALO_BINK_FFMPEG)
-		/* (a build without FFmpeg decodes no Halo 3 sample: it plays a level's
-		sound pack, h3_sound.c opens it - without one the engine's own sound is kept) */
+		/* (a build without FFmpeg decodes no Halo 3 sample: the engine's own sound
+		is kept) */
 		if (s1.wanted)
-			platform_log("h3 sound1: this build has no FFmpeg (no XMA2 decoder): Halo 3 levels play their sound packs");
+			platform_log("h3 sound1: this build has no FFmpeg (no XMA2 decoder): Halo 3 levels keep B.3's sound");
+		s1.wanted = FALSE;
 #endif
 	}
 	return s1.wanted;
@@ -3322,11 +3180,6 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 	h3_sound1_level_unloaded();
 	if (!cache || !h3_sound1_wanted())
 		return;
-#if !defined(HALO_BINK_FFMPEG)
-	/* (no FFmpeg: the level's sound pack, opened by h3_sound.c, or nothing) */
-	if (!h3_sound_pack_is_open())
-		return;
-#endif
 	s1.log = log ? atoi(log) : 0;
 	s1.cache = cache;
 	snprintf(s1.map, sizeof(s1.map), "%s", map_name ? map_name : "");
@@ -3368,24 +3221,6 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 		if (limit && atoi(limit) > 16)
 			s1.decoded_limit = (unsigned long)atoi(limit) << 20;
 	}
-#if !defined(HALO_BINK_FFMPEG)
-	/* (no FFmpeg: the pack's samples in the pool - made once, kept for the
-	next level -, three quarters of it the budget, the rest room for the parts
-	not lying side by side) */
-	{
-		char const *pool_kb = getenv("HALO_H3_SOUND1_POOL_KB");
-		/* (2 MB: with 1 MB, Guardian with 4 bots let four times as many sounds go unplayed, their samples not read in time) */
-		unsigned long bytes = (pool_kb && atoi(pool_kb) >= 256 ? (unsigned long)atoi(pool_kb) : 2048UL) << 10;
-
-		if (!h3_sound_pool_make(bytes))
-		{
-			platform_log("h3 sound1: %s: the sound pool (%lu KB) cannot be made: no Halo 3 sound", s1.map, bytes >> 10);
-			return;
-		}
-		s1.decoded_limit = h3_sound_pool_size() / 4 * 3;
-		s1.pool_full = 0;
-	}
-#endif
 	classes_read();
 	for (i = 0; i < S1_VOICES; i++)
 	{
@@ -3411,10 +3246,6 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 		char why[160] = "";
 
 		s1.worker_cache = NULL;
-#if !defined(HALO_BINK_FFMPEG)
-		/* (no FFmpeg: the worker reads the pack, never the map) */
-		own = "0";
-#endif
 		if (!(own && !atoi(own)) && map_name)
 		{
 			s1.worker_cache = h3_level_map_open(map_name, why, sizeof(why));
@@ -3426,11 +3257,7 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 			}
 		}
 		platform_log("h3 sound1: %s: the decoding worker reads %s (%.1f ms)%s%s", s1.map,
-#if !defined(HALO_BINK_FFMPEG)
-			"the level's sound pack, never the map",
-#else
 			s1.worker_cache ? "through its own reader: the game's thread does not wait on its disc reads" : "through the shared reader, under the lock",
-#endif
 			(double)(vita_host_time_us() - opened) / 1000.0, s1.worker_cache || (own && !atoi(own)) ? "" : ": ",
 			s1.worker_cache || (own && !atoi(own)) ? "" : why);
 	}
@@ -3494,30 +3321,6 @@ with every weapon's. HALO_H3_SOUND1_MB= another) */
 			}
 		}
 	}
-#if !defined(HALO_BINK_FFMPEG)
-	/* (no FFmpeg - the Vita -: the level's Custom Edition sounds' Halo 3
-	routes found now, in the load, not at their first play - a tag name's
-	search of the map on the game's thread mid-play; HALO_H3_SOUND1_ROUTES_AT_LOAD=0: as they come) */
-	{
-		char const *at_load = getenv("HALO_H3_SOUND1_ROUTES_AT_LOAD");
-
-		if (!(at_load && !atoi(at_load)))
-		{
-			unsigned long long t0 = vita_host_time_us();
-			struct tag_iterator iterator;
-			long ce, routed = 0, seen = 0;
-
-			tag_iterator_new(&iterator, SOUND_DEFINITION_TAG);
-			while ((ce = tag_iterator_next(&iterator)) != NONE)
-			{
-				seen++;
-				routed += route_of_ce(ce) != NONE;
-			}
-			platform_log("h3 sound1: %s: %ld of the level's %ld Custom Edition sounds routed to Halo 3's in the load (%.1f ms)", s1.map,
-				routed, seen, (double)(vita_host_time_us() - t0) / 1000.0);
-		}
-	}
-#endif
 	s1.test = getenv("HALO_H3_SOUND1_TEST");
 	s1.test_next = 0;
 	s1.ticks = 0;
@@ -3541,11 +3344,6 @@ void h3_sound1_level_unloaded(void)
 			s1.frame_count ? (double)s1.frame_us_total / s1.frame_count / 1000.0 : 0.0, (double)s1.frame_us_max / 1000.0,
 			(double)s1.first_frames_us_max / 1000.0, s1.frame_over[0], s1.frame_over[1], s1.frame_over[2], s1.frame_over[3],
 			s1.frame_over[4], s1.frame_count, (double)s1.wait_us_max / 1000.0, s1.waits_over_1ms, (double)s1.worker_hold_us_max / 1000.0);
-#if !defined(HALO_BINK_FFMPEG)
-	if (s1.active)
-		platform_log("h3 sound1: %s: the sound pool %lu KB (budget %lu KB): %lu reads put off for want of room", s1.map,
-			h3_sound_pool_size() >> 10, s1.decoded_limit >> 10, s1.pool_full);
-#endif
 	for (i = 0; i < S1_VOICES; i++)
 		voice_free(i);
 	memset(s1.loops, 0, sizeof(s1.loops));
@@ -3567,12 +3365,9 @@ void h3_sound1_level_unloaded(void)
 	if (s1.permutations)
 	{
 		for (i = 0; i < s1.permutation_count; i++)
-			S1_SAMPLES_FREE(s1.permutations[i].pcm);
+			free(s1.permutations[i].pcm);
 	}
 	free(s1.permutations);
-	free(s1.made_list);
-	s1.made_list = NULL;
-	s1.made_count = 0;
 	free(s1.sounds);
 	free(s1.sound_of_tag);
 	free(s1_route_of_ce);
@@ -3598,7 +3393,6 @@ void h3_sound1_level_unloaded(void)
 	s1.wait_us_total = 0;
 	s1.decoded_peak = 0;
 	s1.trimmed = 0;
-	s1.dropped_unmade = s1.opened_late = s1.late_ticks = 0;
 	memset(s1.frame_over, 0, sizeof(s1.frame_over));
 	memset(s1_part_max, 0, sizeof(s1_part_max));
 	memset(s1_part_frame, 0, sizeof(s1_part_frame));
@@ -3698,17 +3492,11 @@ static void h3_sound1_update_locked(real dt)
 			if (q->state == 3 || (s1.ticks - v->started_tick > 90 && v->role != _role_track))
 			{
 				/* (never made, or made too late to matter for an impulse) */
-				s1.dropped_unmade++;
 				voice_free(i);
 				continue;
 			}
 			if (!permutation_ready(v->permutation))
 				continue;
-			if (s1.ticks > v->started_tick)
-			{
-				s1.opened_late++;
-				s1.late_ticks += (unsigned long)(s1.ticks - v->started_tick);
-			}
 			v->waiting = FALSE;
 			{
 				boolean opened;
@@ -3788,13 +3576,6 @@ static void h3_sound1_update_locked(real dt)
 				s1.decoded_bytes / 1024, s1.started, s1.made, s1.ce_silenced, s1_part_max[0] / 1000.0, s1_part_max[1] / 1000.0,
 				s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0, s1_part_max[5] / 1000.0,
 				s1_part_max[6] / 1000.0, s1_part_max[7] / 1000.0, s1_part_max[8] / 1000.0, s1_part_max[9] / 1000.0);
-#if !defined(HALO_BINK_FFMPEG)
-			/* (the pool: what its size costs) */
-			platform_log("h3 sound1: %s: the sound pool %lu KB: %lu permutations made, %lu let go, %lu reads put off for want of "
-				"room; %lu sounds started late (%.1f updates on average), %lu let go waiting for their samples", s1.map,
-				h3_sound_pool_size() >> 10, s1.made, s1.trimmed, s1.pool_full, s1.opened_late,
-				s1.opened_late ? (double)s1.late_ticks / (double)s1.opened_late : 0.0, s1.dropped_unmade);
-#endif
 		}
 	}
 }

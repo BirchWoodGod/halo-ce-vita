@@ -35,9 +35,7 @@ the light at the directions square to it. An object's light stops at 1
 (the model path has no overbright pass): not worked around.
 
 HALO_H3_OBJECT_LIGHT=0: the lighting as before (the lightmap texel under
-the object through Halo 2's object terms). The Vita lights only the
-instances placed as objects this way (their per-vertex lighting's mean, from
-the made level), the rest by the lightmap under them. HALO_H3_OBJECT_LIGHT_LOG=1: each
+the object through Halo 2's object terms). HALO_H3_OBJECT_LIGHT_LOG=1: each
 object's probe and lights logged. HALO_H3_OBJECT_LIGHT_GAIN: times the
 fitted lights (1). HALO_H3_OBJECT_LIGHT_TEST=v: every object's ambient v,
 no lights (a test of the model path's scale).
@@ -46,143 +44,15 @@ no lights (a test of the model path's scale).
 #include "cseries.h"
 #include "h3_object_light.h"
 
-#include <math.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "objects/objects.h"
-#include "render/render.h"
-
-void platform_log(char const *format, ...);
-
-/* ---------- every build's: the light of an order-2 probe with its dominant light, and the lights an object is drawn by
-fitted to it */
-
-/* the level's surfaces' light at a normal: order 2 less the dominant light,
-and the dominant light's lobe (as the original game does) */
-static void order_2_dominant_light(float const sh[4][3], float const direction[3], float const intensity[3], float const n[3],
-	float light[3])
-{
-	float cosine = direction[0] * n[0] + direction[1] * n[1] + direction[2] * n[2];
-	int k;
-
-	if (cosine < 0.0f)
-		cosine = 0.0f;
-	for (k = 0; k < 3; k++)
-	{
-		float lx = sh[3][k] + 0.4886025f * direction[0] * intensity[k];
-		float ly = sh[1][k] + 0.4886025f * direction[1] * intensity[k];
-		float lz = -sh[2][k] + 0.4886025f * direction[2] * intensity[k];
-		float constant = sh[0][k] - 0.2820948f * intensity[k];
-
-		light[k] = (0.886227f * constant - 2.0f * 0.511664f * (n[0] * lx + n[1] * ly + n[2] * lz)) / 3.1415926535f +
-			cosine * intensity[k] * 0.281f;
-	}
-}
-
-/* a probe's dominant light's direction: the linear coefficients' luminance
-(the original game's first step) */
-static boolean dominant_direction(float const terms[][3], float d[3])
-{
-	float length;
-
-	d[0] = -(terms[3][0] * 0.212656f + terms[3][1] * 0.715158f + terms[3][2] * 0.0721856f);
-	d[1] = -(terms[1][0] * 0.212656f + terms[1][1] * 0.715158f + terms[1][2] * 0.0721856f);
-	d[2] = terms[2][0] * 0.212656f + terms[2][1] * 0.715158f + terms[2][2] * 0.0721856f;
-	length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-	if (length < 1e-6f)
-	{
-		d[0] = d[1] = 0.0f;
-		d[2] = 1.0f;
-		return FALSE;
-	}
-	d[0] /= length;
-	d[1] /= length;
-	d[2] /= length;
-	return TRUE;
-}
-
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-static float env_value_of(char const *value, float fallback)
-{
-	return value && *value ? (float)atof(value) : fallback;
-}
-
-/* (a setting's text is read from the environment once, and again when the
-settings change, by the line that asks: HALO_ENV_TICK. The name is a string
-literal) */
-#define env_value(name, fallback) env_value_of(HALO_ENV_TICK("" name), (fallback))
-#else
-static float env_value(char const *name, float fallback)
-{
-	char const *value = getenv(name);
-
-	return value && *value ? (float)atof(value) : fallback;
-}
-#endif
-
-/* the directions an object's light is fitted at: its dominant light's d, behind it, and side, two square to it and to
-each other */
-static void fit_sides(float const d[3], float side[2][3])
-{
-	float axis[3] = { 0.0f, 0.0f, 1.0f }, length;
-	int k;
-
-	if (fabsf(d[2]) > 0.9f)
-	{
-		axis[0] = 1.0f;
-		axis[2] = 0.0f;
-	}
-	side[0][0] = d[1] * axis[2] - d[2] * axis[1];
-	side[0][1] = d[2] * axis[0] - d[0] * axis[2];
-	side[0][2] = d[0] * axis[1] - d[1] * axis[0];
-	length = sqrtf(side[0][0] * side[0][0] + side[0][1] * side[0][1] + side[0][2] * side[0][2]);
-	for (k = 0; k < 3; k++)
-		side[0][k] /= length;
-	side[1][0] = d[1] * side[0][2] - d[2] * side[0][1];
-	side[1][1] = d[2] * side[0][0] - d[0] * side[0][2];
-	side[1][2] = d[0] * side[0][1] - d[1] * side[0][0];
-}
-
-/* the six directions fitted, s: toward the dominant light, behind it, then the sides both ways */
-static void fit_direction(float const d[3], float const side[2][3], int s, float n[3])
-{
-	int k;
-
-	for (k = 0; k < 3; k++)
-		n[k] = s == 0 ? d[k] : s == 1 ? -d[k] : s == 2 ? side[0][k] : s == 3 ? -side[0][k] : s == 4 ? side[1][k] : -side[1][k];
-}
-
-/* the lights an object is drawn by, from its drawn light at the six directions (fit_direction's order; the screen's
-units, the light's root x the exposure): the first distant light toward the dominant light d, the second from behind
-it, the ambient the light square to it - each stopped at most */
-static void fit_lights(float const drawn[6][3], float const d[3], float most, struct render_lighting *lighting)
-{
-	int k;
-
-	lighting->distant_light_count = 2;
-	for (k = 0; k < 3; k++)
-	{
-		float square = 0.25f * (drawn[2][k] + drawn[3][k] + drawn[4][k] + drawn[5][k]);
-		float ambient = drawn[1][k] < square ? 0.5f * (square + drawn[1][k]) : square;
-		float front = drawn[0][k] - ambient, back = drawn[1][k] - ambient;
-
-		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, most);
-		lighting->distant_lights[0].color.n[k] = PIN(front, 0.0f, most);
-		lighting->distant_lights[1].color.n[k] = PIN(back, 0.0f, most);
-		/* (a distant light's direction is the way its light travels) */
-		lighting->distant_lights[0].direction.n[k] = -d[k];
-		lighting->distant_lights[1].direction.n[k] = d[k];
-	}
-}
-
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
 #include "math/real_math.h"
+#include "objects/objects.h"
 #include "units/units.h"
 #include "ai/actors.h"
 #include "ai/actor_definitions.h"
 #include "objects/object_definitions.h"
+#include "render/render.h"
 #include "scenario/scenario.h"
 #include "render/render_cameras.h"
 #include "render/render_cameras_internal.h"
@@ -191,6 +61,12 @@ static void fit_lights(float const drawn[6][3], float const d[3], float most, st
 #include "game/game_engine.h"
 #include "game/game_allegiance.h"
 #include "h3_frame.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+void platform_log(char const *format, ...);
 
 struct probe
 {
@@ -320,6 +196,60 @@ static void object_probe_light(float const sh[4][3], float const direction[3], f
 		light[k] = (rest > 0.0f ? rest : 0.0f) + (lobe > 0.0f ? lobe : 0.0f);
 	}
 }
+
+/* the level's surfaces' light at a normal: order 2 less the dominant light,
+and the dominant light's lobe (as the original game does) */
+static void order_2_dominant_light(float const sh[4][3], float const direction[3], float const intensity[3], float const n[3],
+	float light[3])
+{
+	float cosine = direction[0] * n[0] + direction[1] * n[1] + direction[2] * n[2];
+	int k;
+
+	if (cosine < 0.0f)
+		cosine = 0.0f;
+	for (k = 0; k < 3; k++)
+	{
+		float lx = sh[3][k] + 0.4886025f * direction[0] * intensity[k];
+		float ly = sh[1][k] + 0.4886025f * direction[1] * intensity[k];
+		float lz = -sh[2][k] + 0.4886025f * direction[2] * intensity[k];
+		float constant = sh[0][k] - 0.2820948f * intensity[k];
+
+		light[k] = (0.886227f * constant - 2.0f * 0.511664f * (n[0] * lx + n[1] * ly + n[2] * lz)) / 3.1415926535f +
+			cosine * intensity[k] * 0.281f;
+	}
+}
+
+/* a probe's dominant light's direction: the linear coefficients' luminance
+(the original game's first step) */
+static boolean dominant_direction(float const terms[][3], float d[3])
+{
+	float length;
+
+	d[0] = -(terms[3][0] * 0.212656f + terms[3][1] * 0.715158f + terms[3][2] * 0.0721856f);
+	d[1] = -(terms[1][0] * 0.212656f + terms[1][1] * 0.715158f + terms[1][2] * 0.0721856f);
+	d[2] = terms[2][0] * 0.212656f + terms[2][1] * 0.715158f + terms[2][2] * 0.0721856f;
+	length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+	if (length < 1e-6f)
+	{
+		d[0] = d[1] = 0.0f;
+		d[2] = 1.0f;
+		return FALSE;
+	}
+	d[0] /= length;
+	d[1] /= length;
+	d[2] /= length;
+	return TRUE;
+}
+
+static float env_value_of(char const *value, float fallback)
+{
+	return value && *value ? (float)atof(value) : fallback;
+}
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define env_value(name, fallback) env_value_of(HALO_ENV_TICK("" name), (fallback))
 
 /* (first_person_weapons.c: the black first-person
 weapon at the spawns it missed) the first-person weapon and arms are lit by
@@ -1307,12 +1237,30 @@ static boolean h3_object_light_own(long object_index, struct render_lighting *li
 		memcpy(d, ground_d, sizeof(d));
 	else
 		dominant_direction(sh, d);
-	fit_sides(d, side);
+	{
+		float axis[3] = { 0.0f, 0.0f, 1.0f }, length;
+
+		if (fabsf(d[2]) > 0.9f)
+		{
+			axis[0] = 1.0f;
+			axis[2] = 0.0f;
+		}
+		side[0][0] = d[1] * axis[2] - d[2] * axis[1];
+		side[0][1] = d[2] * axis[0] - d[0] * axis[2];
+		side[0][2] = d[0] * axis[1] - d[1] * axis[0];
+		length = sqrtf(side[0][0] * side[0][0] + side[0][1] * side[0][1] + side[0][2] * side[0][2]);
+		for (k = 0; k < 3; k++)
+			side[0][k] /= length;
+		side[1][0] = d[1] * side[0][2] - d[2] * side[0][1];
+		side[1][1] = d[2] * side[0][0] - d[0] * side[0][2];
+		side[1][2] = d[0] * side[0][1] - d[1] * side[0][0];
+	}
 	for (s = 0; s < 6; s++)
 	{
 		float n[3], light[3];
 
-		fit_direction(d, side, s, n);
+		for (k = 0; k < 3; k++)
+			n[k] = s == 0 ? d[k] : s == 1 ? -d[k] : s == 2 ? side[0][k] : s == 3 ? -side[0][k] : s == 4 ? side[1][k] : -side[1][k];
 		if (order_3)
 			order_3_light(blended.terms, n, light);
 		else if (object_form)
@@ -1326,9 +1274,24 @@ static boolean h3_object_light_own(long object_index, struct render_lighting *li
 	probes' as baked, the lightprobe's and the per-vertex mean's as read) */
 	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain,
 		order_3 ? NULL : (float const (*)[3])sh, object_form ? bounce : NULL);
-	/* (not capped at 1 - the model draws take a quarter of these and give the
-	colour back times 4 into the float frame, h3_model_scale_begin; HALO_H3_OBJECT_UNCAPPED=0: capped, as before) */
-	fit_lights(drawn, d, model_scale_on() ? 4.0f : 1.0f, lighting);
+	lighting->distant_light_count = 2;
+	for (k = 0; k < 3; k++)
+	{
+		float square = 0.25f * (drawn[2][k] + drawn[3][k] + drawn[4][k] + drawn[5][k]);
+		float ambient = drawn[1][k] < square ? 0.5f * (square + drawn[1][k]) : square;
+		float front = drawn[0][k] - ambient, back = drawn[1][k] - ambient;
+
+		/* (not capped at 1 - the model draws take a quarter of these and give the
+		colour back times 4 into the float frame, h3_model_scale_begin; HALO_H3_OBJECT_UNCAPPED=0: capped, as before) */
+		float most = model_scale_on() ? 4.0f : 1.0f;
+
+		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, most);
+		lighting->distant_lights[0].color.n[k] = PIN(front, 0.0f, most);
+		lighting->distant_lights[1].color.n[k] = PIN(back, 0.0f, most);
+		/* (a distant light's direction is the way its light travels) */
+		lighting->distant_lights[0].direction.n[k] = -d[k];
+		lighting->distant_lights[1].direction.n[k] = d[k];
+	}
 	if (log_on)
 	{
 		platform_log("h3 object light: %s at %.2f %.2f %.2f: %s, dominant %.2f %.2f %.2f; drawn toward it %.3f %.3f %.3f, behind %.3f %.3f %.3f, square %.3f %.3f %.3f; ambient %.3f %.3f %.3f, lights %.3f %.3f %.3f | %.3f %.3f %.3f (exposure %.2f; nearest scenery probe %.2f)",
@@ -1371,59 +1334,11 @@ void h3_object_light_structure_loaded(void)
 }
 
 struct render_lighting *h3_first_person_lighting(long unit_index, struct render_lighting *cached) { (void)unit_index; return cached; }
-
-/* (the Vita) an instance placed as an object - a definition placed twice or more, made a model (h3_level.c) - lit by its
-own per-vertex lighting's mean, as the desktop lights it (the made level keeps each one's place and mean, the bind
-carries them: h3_level_instance_light_at), fitted to the ambient and two distant lights as above and stopped at 1 (no
-overbright model pass here). Everything else keeps the Vita's own light (the lightmap under it): the desktop's scenery
-and air probes and its lightprobe texture are not made for the Vita. HALO_H3_VITA_INSTANCE_LIGHT=0 or
-HALO_H3_OBJECT_LIGHT=0: none, as before; HALO_H3_OBJECT_LIGHT_LOG=1: each one logged */
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v, float const ground[3])
 {
-	static int on = -1, log_on, machines;
-	static float gain;
-	struct object_datum *object;
-	float sh[4][3], intensity[3], exposure, d[3], side[2][3], drawn[6][3];
-	int k, s;
-
-	(void)sampled; (void)lightmap_bitmap; (void)u; (void)v; (void)ground;
-	if (on < 0)
-	{
-		char const *setting = getenv("HALO_H3_OBJECT_LIGHT"), *vita = getenv("HALO_H3_VITA_INSTANCE_LIGHT");
-		char const *own = getenv("HALO_H3_INSTANCE_OWN_PROBE");
-
-		on = !(setting && !atoi(setting)) && !(vita && *vita && !atoi(vita));
-		log_on = getenv("HALO_H3_OBJECT_LIGHT_LOG") != NULL;
-		gain = env_value("HALO_H3_OBJECT_LIGHT_GAIN", 1.0f);
-		machines = !(own && *own && !atoi(own));
-	}
-	if (!on || !(object = object_try_and_get(object_index)))
-		return FALSE;
-	/* (the level places its instances as scenery and machines only) */
-	if (object->object.type != _object_type_scenery && !(machines && object->object.type == _object_type_machine))
-		return FALSE;
-	if (!h3_level_instance_light_at(object->object.position.n, sh, intensity, &exposure))
-		return FALSE;
-	dominant_direction(sh, d);
-	fit_sides(d, side);
-	for (s = 0; s < 6; s++)
-	{
-		float n[3], light[3];
-
-		fit_direction(d, side, s, n);
-		order_2_dominant_light(sh, d, intensity, n, light);
-		for (k = 0; k < 3; k++)
-			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * exposure) * gain : 0.0f;
-	}
-	fit_lights(drawn, d, 1.0f, lighting);
-	if (log_on)
-		platform_log("h3 object light: object %08lx at %.2f %.2f %.2f: its per-vertex lighting, dominant %.2f %.2f %.2f; ambient %.3f %.3f %.3f, lights %.3f %.3f %.3f | %.3f %.3f %.3f (exposure %.2f)",
-			(unsigned long)object_index, object->object.position.x, object->object.position.y, object->object.position.z, d[0], d[1], d[2],
-			lighting->ambient_color.red, lighting->ambient_color.green, lighting->ambient_color.blue,
-			lighting->distant_lights[0].color.red, lighting->distant_lights[0].color.green, lighting->distant_lights[0].color.blue,
-			lighting->distant_lights[1].color.red, lighting->distant_lights[1].color.green, lighting->distant_lights[1].color.blue, exposure);
-	return TRUE;
+	(void)object_index; (void)lighting; (void)sampled; (void)lightmap_bitmap; (void)u; (void)v;
+	return FALSE;
 }
 void h3_model_scale_begin(int sky, int effect_type, int first_person, long unique_identifier) { (void)sky; (void)effect_type; (void)first_person; (void)unique_identifier; }
 void h3_model_scale_end(void) { }

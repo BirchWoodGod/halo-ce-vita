@@ -3379,12 +3379,8 @@ H2_ALIGN static boolean model_write(struct h2_biped_host const *host, struct mad
 		for (j = 0; j < g->part_count && !host->failed(c); j++)
 		{
 			struct made_part const *part = &g->parts[j];
-			/* (the buffers' region: the tags', or the geometry's apart from them) */
-			unsigned long (*buffer_alloc)(void *, unsigned long) = host->geometry_alloc ? host->geometry_alloc : host->alloc;
-			unsigned char *(*buffer_at)(void *, unsigned long) = host->geometry_alloc ? host->geometry_at : host->at;
-			unsigned long buffer_link = host->geometry_alloc ? host->geometry_link : host->link;
-			unsigned long vertices = buffer_alloc(c, (unsigned long)part->vertex_count * VERTEX_SIZE);
-			unsigned long strip = buffer_alloc(c, (unsigned long)part->strip_count * 2);
+			unsigned long vertices = host->alloc(c, (unsigned long)part->vertex_count * VERTEX_SIZE);
+			unsigned long strip = host->alloc(c, (unsigned long)part->strip_count * 2);
 			long vb = host->first_buffer + next_buffer, ib = host->first_index_buffer + next_buffer;
 			unsigned char *o;
 			int k;
@@ -3396,8 +3392,8 @@ H2_ALIGN static boolean model_write(struct h2_biped_host const *host, struct mad
 			{
 				unsigned long vertex_bytes = (unsigned long)part->vertex_count * VERTEX_SIZE;
 
-				if (!host->spill_get(c, buffer_at(c, vertices), vertex_bytes, part->spill) ||
-					!host->spill_get(c, buffer_at(c, strip), (unsigned long)part->strip_count * 2, part->spill + vertex_bytes))
+				if (!host->spill_get(c, host->at(c, vertices), vertex_bytes, part->spill) ||
+					!host->spill_get(c, host->at(c, strip), (unsigned long)part->strip_count * 2, part->spill + vertex_bytes))
 				{
 					platform_log("h2 bipeds: %s: a part's vertices not read back from the spill file (%lu bytes at %lu)", biped->name,
 						vertex_bytes, (unsigned long)part->spill);
@@ -3406,11 +3402,11 @@ H2_ALIGN static boolean model_write(struct h2_biped_host const *host, struct mad
 			}
 			else
 			{
-				memcpy(buffer_at(c, vertices), part->vertices, (unsigned long)part->vertex_count * VERTEX_SIZE);
-				memcpy(buffer_at(c, strip), part->strip, (unsigned long)part->strip_count * 2);
+				memcpy(host->at(c, vertices), part->vertices, (unsigned long)part->vertex_count * VERTEX_SIZE);
+				memcpy(host->at(c, strip), part->strip, (unsigned long)part->strip_count * 2);
 			}
-			write32(host->at(c, host->vertex_table + 12 * vb + 4), buffer_link + vertices);
-			write32(host->at(c, host->index_table + 12 * ib + 4), buffer_link + strip);
+			write32(host->at(c, host->vertex_table + 12 * vb + 4), host->link + vertices);
+			write32(host->at(c, host->index_table + 12 * ib + 4), host->link + strip);
 			o = host->at(c, parts + CE_MODEL_PART_SIZE * j);
 			write16(o + 0x04, shader_slot[part->shader]);
 			o[6] = 0xFF;
@@ -3422,11 +3418,11 @@ H2_ALIGN static boolean model_write(struct h2_biped_host const *host, struct mad
 				writef(o + 0x14 + 4 * k, part->centroid[k]);
 			write16(o + 0x44, 1);       /* a strip */
 			write32(o + 0x48, (unsigned long)(part->strip_count - 2));
-			write32(o + 0x4C, buffer_link + strip);
+			write32(o + 0x4C, host->link + strip);
 			write32(o + 0x50, host->link + host->index_table + 12 * ib);
 			write16(o + 0x54, 5);       /* compressed model vertices */
 			write32(o + 0x58, (unsigned long)part->vertex_count);
-			write32(o + 0x60, buffer_link + vertices);
+			write32(o + 0x60, host->link + vertices);
 			write32(o + 0x64, host->link + host->vertex_table + 12 * vb);
 		}
 	}

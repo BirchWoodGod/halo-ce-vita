@@ -241,32 +241,4 @@ or -1 if the connection closed */
 int posix_discord_read(int handle, void *buffer, int length);
 void posix_discord_close(int handle);
 
-/* ---------- a program run as a child and read while it runs (the Vita
-levels' maker, port/linux/game/halo2/h3_vita_maps.c; posix_process.c, and
-port/windows/src/win32_process.c on Windows). None of it on Android, iOS or
-a console */
-
-/* this program's own file, as the system names it; 1 if it is known */
-int posix_process_executable(char *path, posix_ulong size);
-/* milliseconds on a clock that only goes forward (wrapping), for how long
-something took */
-posix_ulong posix_process_milliseconds(void);
-/* starts the program arguments[0] with those arguments (NULL-ended) and this
-process's environment changed by each of environment's ("NAME=VALUE" set,
-"NAME" alone taken out; NULL-ended, or NULL for no change). It has no window
-and its output and errors both come through posix_process_read. It does not
-outlive this process, however this process ends. Returns it, or NULL with
-why in error */
-void *posix_process_start(const char *const *arguments, const char *const *environment, char *error,
-	posix_ulong error_size);
-/* what it has written that was not read yet, waiting up to wait_milliseconds
-for some: the bytes copied, or 0 */
-int posix_process_read(void *process, char *buffer, int size, int wait_milliseconds);
-/* without waiting: 0 while it runs; 1 once it has ended, with its exit
-status, or -1 there when it did not end by itself (it crashed, or was
-ended) */
-int posix_process_ended(void *process, int *status);
-/* ended now if it still runs, and let go */
-void posix_process_stop(void *process);
-
 #endif

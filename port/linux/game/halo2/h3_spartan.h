@@ -113,15 +113,7 @@ struct h3_spartan_bitmap
 	h3_spartan_multipurpose_compact) the bytes it has as A8R8G8B8 with its
 	mips, as it is made otherwise; 0: as made */
 	unsigned long full_size;
-	/* (a sandbox's read, the level's pixel pack - h3_level.h) 0: none of it.
-	H3_SPARTAN_MEMO_NOTED: its pixels were noted in the pack being written
-	under memo_key. H3_SPARTAN_MEMO_TAKEN: the pack read has it - it was not
-	made: no pixels, its size bytes are the pack's at pack_offset */
-	unsigned char memo;
-	unsigned char memo_key[16];
-	unsigned long pack_offset;
 };
-enum { H3_SPARTAN_MEMO_NOTED = 1, H3_SPARTAN_MEMO_TAKEN = 2 };
 
 /* a material as this engine's model shaders and Halo 2's per-pixel model pass
 (h2_materials.h) draw it: base map, detail map, bump map, multipurpose map
@@ -195,9 +187,6 @@ struct h3_spartan
 	/* (the assault rifle's compass - its bitmap's eight images, made as its own, picked by the facing;
 	NONE each when there is none) */
 	short compass_bitmaps[8];
-	/* (h3_spartan_geometry_deferred) read without its meshes: no parts, its
-	materials and bitmaps as a whole read makes them */
-	boolean geometry_deferred;
 };
 
 /* the armour a model offers (h3_spartan_catalog): each region's permutations
@@ -308,14 +297,6 @@ struct h3_spartan *h3_model_read(
 	char *why,
 	long why_size);
 
-/* (a sandbox's model taken from the level's pack, h3_weapons.c) the reads
-from now on, until it is called with FALSE, of the materials and bitmaps
-alone: the meshes' pages not read, no part made, the model's
-geometry_deferred set. Everything else as a whole read does it, so its
-materials and bitmaps are the same */
-void h3_spartan_geometry_deferred(
-	boolean deferred);
-
 /* a render method tag's value of a name (four numbers); FALSE if it has none */
 boolean h3_material_argument(
 	struct h3_cache *cache,
@@ -348,16 +329,6 @@ void h3_bitmaps_read_rgba(
 	unsigned char **pixels,
 	unsigned long *widths,
 	unsigned long *heights);
-/* (a level's pixel pack, h3_level.h) which bytes of the map a bitmap's first
-image is, as h3_bitmaps_read_rgba reads it - its tag's name, its image's
-record, its resource's control data and its pages' own records with their
-checksums, and the settings the read goes by - hashed to identity (16
-bytes); FALSE if it is not a bitmap with a resource of its own */
-boolean h3_bitmap_identity(
-	struct h3_cache *cache,
-	long tag,
-	unsigned char *identity);
-
 void h3_bitmap_free(
 	unsigned char *pixels);
 /* (h3_effects.inc: set while it reads a distortion particle's map - V8U8

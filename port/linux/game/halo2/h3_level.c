@@ -91,13 +91,9 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cache/physical_memory_map.h"
 
 #include "tag_relocate.h"
-#include "pack_record.h"
-#include "made_bind.h"
-#include "made_delta.h"
 
 #include <unistd.h>
 #include <math.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -119,17 +115,6 @@ make's: h2_build_heap.h; the desktop's PC tier as before) */
 #include "h3_make_portable.h"
 
 #define H3_ALIGN __attribute__((force_align_arg_pointer))
-
-/* (the C library's float functions - a PC's and the Vita's - differ in their last bit, and what the make computes with
-them goes into the level's tags, BSP and lightmaps: each is worked in doubles and rounded once here, so a level made
-on a PC has the Vita's bytes) */
-#define sinf(x) ((float)sin((double)(x)))
-#define cosf(x) ((float)cos((double)(x)))
-#define asinf(x) ((float)asin((double)(x)))
-#define atan2f(y, x) ((float)atan2((double)(y), (double)(x)))
-#define expf(x) ((float)exp((double)(x)))
-#define exp2f(x) ((float)exp2((double)(x)))
-#define powf(x, y) ((float)pow((double)(x), (double)(y)))
 
 void platform_log(char const *format, ...);
 /* (h3_survival.c: the insertion point asked for, NONE for none; the level's first Firefight start's) */
@@ -311,15 +296,7 @@ enum
 	/* (the instances' budget before the room was raised: a level too big for the tag cache with the larger one is
 	made at least as before - level_make_fitted) */
 	EARLIER_SURFACE_BUDGET = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE - 3072,
-	/* (the Vita's make on a computer, h3_level_vita_make: the Vita's own structure BSP room, instances' budget and tag
-	cache - a console's halo_port_capacity.h sizes, not the 64-bit desktop's larger ones -, so its level is the one the
-	Vita makes) */
-	VITA_MAKE_BSP_SURFACES = 0x60000,
-	VITA_MAKE_VERTEX_BUDGET = 900000,
-	VITA_MAKE_TAG_CACHE_ROOM = 0x6000000,
 };
-/* (the surfaces a structure BSP is made with at most: the Vita's on its make) */
-#define MAKE_BSP_SURFACES (h3_level_vita_make() ? (long)VITA_MAKE_BSP_SURFACES : (long)MAXIMUM_BSP_SURFACES)
 
 /* ---------- structures */
 
@@ -607,98 +584,11 @@ static int h3o8_float_compare(void const *a, void const *b)
 struct build;
 /* (h3_object_light.c: HALO_H3_OBJ_MATERIALS and a part's switch) */
 int h3_obj8_on(char const *name);
-/* (the level's tag image: h3_level.c's "the level's tag image" below) where the make put the pieces an image keeps
-apart (the writer's), and the image a make takes them from (the loader's) */
-enum { LEVEL_IMAGE_MADE_BITMAPS = 64 };
-/* (the kit this make reads, h2kit.pack: its data's size, sum and builder - a tag image's kit ranges are that pack's
-bytes, taken only from a kit with the same) */
-static struct
-{
-	boolean known;
-	unsigned long size, crc, version;
-} level_kit_identity;
-static struct
-{
-	unsigned long bsp_offset, bsp_size, bsp_link, lightmap_offset;
-	boolean exposure_known;
-	float exposure;
-	long lit_count;
-	struct { unsigned long bitmap, width, height, format, mipmaps, offset, size; } lit[LEVEL_IMAGE_MADE_BITMAPS];
-} level_image_marks;
-static struct
-{
-	FILE *file;
-	boolean on;
-	char path[400];
-	unsigned long tag_bytes, range_count, ranges_at, data_at, end;
-	unsigned long bsp_offset, bsp_size, bsp_link, lightmap_offset;
-	unsigned char *table;
-	long bsp_taken, light_taken, ranges_added;
-	boolean exposure_known;
-	float exposure;
-	long lit_count;
-	struct { unsigned long bitmap, width, height, format, mipmaps, offset, size; } lit[LEVEL_IMAGE_MADE_BITMAPS];
-	unsigned long records_at, records_size, record_count;
-	unsigned char *sums;            /* each range's bytes' sum (8 bytes each, the image's own ranges'; 0 others) */
-	long sums_taken;
-	unsigned long sums_taken_bytes;
-	unsigned long identity_size, identity_sum;  /* (the bind's tie to it) the image's size, its head's and header's sum */
-	unsigned char *bind;            /* its bind's records (the level's tables, made_bind.h), NULL none */
-	unsigned long bind_size;
-	char bind_why[200];             /* (none) why */
-	boolean whole_taken;            /* the level taken whole (level_image_whole_take) */
-	long bitmaps_taken;             /* the read's made bitmaps taken (level_image_bitmaps_take) */
-	boolean module_ok[4];           /* each module's key this build's (the BSP, the bitmaps, the light, the tags) */
-	unsigned long kit_size, kit_crc, kit_version;   /* (its kit ranges') the kit's identity; 0 none */
-} level_image;
-/* (the bind) the water splashes' first made bitmap the make mapped them from (NONE: none) */
-static long level_bind_water_first = NONE;
-struct stream;
-H3_ALIGN static unsigned long long level_image_range_sum(unsigned char const *bytes, unsigned long size, unsigned long long sum);
-H3_ALIGN static boolean level_image_put_same(struct stream *s, void const *data, unsigned long size);
-/* (the level's tag image) the bitmaps the read made: the writer's marks - each bitmap's record as the read found it,
-which the pixel pack gave, the records written -, and the loader's take - each bitmap taken, its place in the virtual
-file */
-struct level_image_bitmap_taken
-{
-	unsigned long offset, size;
-	boolean taken, written, placed;
-};
-static struct
-{
-	unsigned char *before;
-	unsigned char *pack_taken;
-	long count;
-	unsigned char *records;
-	unsigned long size, capacity;
-	long record_count;
-	boolean failed;
-	struct level_image_bitmap_taken *taken;
-	long taken_count;
-} level_image_made;
-H3_ALIGN static void level_image_made_clear(void);
-H3_ALIGN static void level_image_bitmaps_begin(struct build *build);
-H3_ALIGN static boolean level_image_bitmap_taken(long index);
-H3_ALIGN static boolean level_image_bitmaps_place(struct build *build);
-H3_ALIGN static boolean level_image_bitmaps_end(struct build *build);
-H3_ALIGN static boolean level_image_bsp_take(struct bytes *b, unsigned long link);
-H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigned long room, unsigned char *header,
-	struct h3_level_build_result *result);
-H3_ALIGN static void level_image_open(char const *maps_directory, char const *name);
-H3_ALIGN static void level_bind_open(char const *maps_directory, char const *name);
-H3_ALIGN static void level_bind_written(char const *name, char const *image_path, FILE *(*open)(char const *path, char const *mode));
-H3_ALIGN static void level_bind(struct made_bind *bind);
-H3_ALIGN static void level_image_close(char const *name, boolean made);
-struct build;
-H3_ALIGN static boolean level_image_light_take(struct build *build);
-H3_ALIGN static unsigned long level_image_own(unsigned long offset, unsigned long size);
-
 H3_ALIGN static boolean h3t4_wanted(void);
 H3_ALIGN static long h3sm_layer(struct build *build, unsigned long postprocess, long template_tag, char const *name, int option,
 	char const *base_name, char const *detail_name, char const *detail2_name, float const *base_scale, long blend_mode, boolean added);
 H3_ALIGN static void h3sm_alpha_one(long record, boolean alpha_one);
 H3_ALIGN static void h3sm_shader_write(unsigned char *schi, struct shader const *s);
-H3_ALIGN static void vita_reduction_note(char const *name, unsigned long w, unsigned long h, unsigned long limit);
 H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
 H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
 	unsigned long group_tag, int albedo);
@@ -727,7 +617,6 @@ struct material
 	long vertex_count;
 	long triangle_count;
 	double centroid[3];
-	long order;     /* (its place before the BSP's sort: material_compare) */
 };
 
 struct atlas
@@ -960,7 +849,6 @@ struct build
 	long sky_radius_count[H3_SKY_RADIUS_BINS];
 	float *instance_probes;      /* (the objects' light) each instance placed as an object: its position, then its per-vertex lighting's mean (15 floats) */
 	long instance_probe_count;
-	long instance_probe_vertices;  /* (the log's) the vertices of the instances placed as objects, each place counted */
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
 	boolean menu_level;          /* the main menu's level (levels\ui\mainmenu\mainmenu): its own sky rules, menu_rule */
 	double air_light_sum[4][3];  /* (the air and scenery probes, summed: L0 and the three linear terms of each colour, as x y z - the dominant light's in -) and their number (h3t4 terrain cubes: the light along a ray) */
@@ -981,13 +869,6 @@ struct build
 	struct collision_bsp collision;
 	long definition_count;
 	struct collision_bsp *definition_collision;
-	/* (h3vita) the instanced geometry's collision arrays' page requests: read
-	where they are used - the gather's placing, the writes' - into the make's
-	scratch, and let go between (definition_collisions_read, _let_go); not
-	held in the window from the level's read to its end */
-	struct h3_page_request *definition_requests;
-	long definition_request_count;
-	boolean definition_collisions_held;
 	float *definition_radius;
 	float *definition_centre;
 	struct object_key *keys;
@@ -1393,26 +1274,6 @@ H3_ALIGN static boolean geometry_open(struct build *build, struct geometry *g, u
 	return TRUE;
 }
 
-/* a geometry's buffers as read, and their per-vertex light, let go: its
-tables kept (geometry_close lets go the rest) */
-H3_ALIGN static void geometry_buffers_let_go(struct geometry *g)
-{
-	long i;
-
-	for (i = 0; i < g->vertex_buffer_count; i++)
-	{
-		free(g->vertex_buffers[i].data);
-		g->vertex_buffers[i].data = NULL;
-		free(g->vertex_buffers[i].sh);
-		g->vertex_buffers[i].sh = NULL;
-	}
-	for (i = 0; i < g->index_buffer_count; i++)
-	{
-		free(g->index_buffers[i].data);
-		g->index_buffers[i].data = NULL;
-	}
-}
-
 H3_ALIGN static void geometry_close(struct geometry *g)
 {
 	long i;
@@ -1710,14 +1571,6 @@ H3_ALIGN static void section_frame(struct section *s)
 enum { H3_WATER_LIGHT_SAMPLES = 4096 };
 static float h3_water_light_at[H3_WATER_LIGHT_SAMPLES][2];
 static long h3_water_light_count;
-/* (water_light_take) the lightprobe's light at those places, taken after the
-bake - before the lightprobe's slices are let go -, for the water's tags */
-static struct
-{
-	boolean taken;
-	float light[3];
-	long got;
-} h3_water_light;
 static long h3_water_vertex_count;   /* (the water vertices that hold their maps' own coordinates) */
 /* (the water triangles' corners: x y and their colour and shape map coordinates, four reals a corner - the map of a
 world place's coordinates is made from them, h3_water_coordinates_make) */
@@ -2535,7 +2388,7 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 #ifdef HALO_VITA
 	limit = getenv("HALO_H3_MAXIMUM_TEXTURE") ? (unsigned long)atol(getenv("HALO_H3_MAXIMUM_TEXTURE")) : 256;
 #else
-	limit = getenv("HALO_H3_MAXIMUM_TEXTURE") ? (unsigned long)atol(getenv("HALO_H3_MAXIMUM_TEXTURE")) : h3_level_vita_make() ? 256 : 1024;
+	limit = getenv("HALO_H3_MAXIMUM_TEXTURE") ? (unsigned long)atol(getenv("HALO_H3_MAXIMUM_TEXTURE")) : 1024;
 #endif
 	if (limit < 4)
 		limit = 4;
@@ -2560,9 +2413,6 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	/* (a bump map: this engine's P8 bump, a byte a texel, 512 a side at most) */
 	if (mode == 7 && limit > 512)
 		limit = 512;
-	/* (the Vita's make on a PC: the textures its side makes smaller, for the manifest) */
-	if (mode != 4 && mode != 6 && mode != 8)
-		vita_reduction_note(h3_cache_tag_name(cache, tag), top_w, top_h, limit);
 	convert = mode != 8 && (!(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0);
 	/* (an add by the texels' alpha is made on decoded texels) */
 	if ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha)
@@ -3394,7 +3244,7 @@ H3_ALIGN static boolean image_encode(unsigned char *rgba, unsigned long w, unsig
 			break;
 		levels++;
 	}
-	*out = h2_heap_scratch_malloc(total);
+	*out = malloc(total);
 	if (!*out)
 		return FALSE;
 	for (mw = w, mh = h; ; )
@@ -3527,7 +3377,7 @@ H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned cha
 	unsigned char **out, unsigned long *out_size, unsigned short *format, unsigned short *mipmaps)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (!h3_level_vita_make() && menu_rule(build, "HALO_H3_SKY_ARGB") && image_encode_argb(rgba, w, h, out, out_size, format, mipmaps))
+	if (menu_rule(build, "HALO_H3_SKY_ARGB") && image_encode_argb(rgba, w, h, out, out_size, format, mipmaps))
 		return TRUE;
 #endif
 	return image_encode(rgba, w, h, out, out_size, format, mipmaps);
@@ -6431,7 +6281,6 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 			/* (the desktop: Halo 3's own water pass - its colour texture the
 			base map, where it has one) */
-			if (!h3_level_vita_make())
 			{
 				long before_ripple = s->ripple, before_reflection = s->reflection;
 
@@ -8545,16 +8394,6 @@ H3_ALIGN static void frame_atmospheres_write(struct build *build, struct h3_fram
 	}
 }
 
-/* (the Vita's make, and a PC making a level for it: the sky's haze by Halo 3's own phase term - atmosphere_scatter) */
-H3_ALIGN static boolean sky_haze_halo3_phase(void)
-{
-	static int on = -1;
-
-	if (on < 0)
-		on = env_float("HALO_H3_VITA_SKY_HG", 1.0f) != 0.0f;
-	return h3_level_vita_make() && on;
-}
-
 /* Halo 3's scattering between a view point and a point of the scene
 (atmosphere.fx compute_scattering, read for its rule): the extinction
 (times the scene's light) and the inscatter (added), linear light */
@@ -8597,11 +8436,8 @@ H3_ALIGN static void atmosphere_scatter(struct atmosphere const *a, float const 
 	plus one", 1 + g, not the textbook's 1 + g squared - with it the far
 	haze of Guardian comes out the tag test's, 0.034 0.158 0.118 against
 	0.036 0.167 0.123 measured at 1.77 stops; with g squared it is 1.24 x
-	that. The old term with the frame pass off, the look before - but not in the Vita's make: there the sky's maps take
-	their haze from this alone, and the old term's sun glow, eight times Halo 3's toward the sun, lifted the mean haze of a
-	layer that wraps round the sky (Guardian's bark and branches) over the dome behind it, where the original shows the
-	trees darker than the haze round them. HALO_H3_VITA_SKY_HG=0: the old term there too) */
-	hg = powf(1.0f + (h3_frame_enabled() || sky_haze_halo3_phase() ? a->g : a->g * a->g) - 2.0f * a->g * c, -1.5f);
+	that. The old term with the frame pass off, the look before) */
+	hg = powf(1.0f + (h3_frame_enabled() ? a->g : a->g * a->g) - 2.0f * a->g * c, -1.5f);
 	for (k = 0; k < 3; k++)
 	{
 		float total = a->rayleigh[k] + a->mie[k];
@@ -9175,19 +9011,6 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 	}
 }
 
-/* a section's vertex n placed by an instance's matrix (its rotation): its light from its per-vertex lighting
-(vertex_sh, 15 floats a vertex) at its normal turned into the world */
-H3_ALIGN static void instance_vertex_light(struct section const *s, float const *matrix, float const *vertex_sh, long n, float light[3])
-{
-	float normal[3], turned[3];
-	int k;
-
-	unpack_vector(s->packed[3 * n], normal);
-	for (k = 0; k < 3; k++)
-		turned[k] = normal[0] * matrix[k] + normal[1] * matrix[3 + k] + normal[2] * matrix[6 + k];
-	vertex_light(vertex_sh + 15 * n, turned, light);
-}
-
 /* an instance placed as an object takes one probe (h3_object_light.c lights it as order 2 with
 the dominant light: E(n) = A + B.n + C max(n.d, 0), ravi_light's form). Its vertices each have their own light at their
 own normal (as Halo 3: light at the normal x the vertex's visibility - the per-vertex bake holds both). The
@@ -9433,33 +9256,6 @@ H3_ALIGN static boolean lightprobe_sample(struct build *build, float u, float v,
 	return TRUE;
 }
 
-/* the lightprobe's light on the level's water: its first coefficient,
-saturated, its mean over the places the water's vertices were sampled at
-(h3_water_light_at); 1 where none is lit. Taken once (h3_water_light): after
-the bake the lightprobe's slices are let go */
-H3_ALIGN static void water_light_take(struct build *build)
-{
-	double sum[3] = { 0.0, 0.0, 0.0 };
-	long n, got = 0;
-	int k;
-
-	for (n = 0; n < h3_water_light_count; n++)
-	{
-		float sh[4][3], intensity[3];
-
-		if (lightprobe_sample(build, h3_water_light_at[n][0], h3_water_light_at[n][1], sh, intensity))
-		{
-			for (k = 0; k < 3; k++)
-				sum[k] += sh[0][k] < 0.0f ? 0.0f : sh[0][k] > 1.0f ? 1.0f : sh[0][k];
-			got++;
-		}
-	}
-	for (k = 0; k < 3; k++)
-		h3_water_light.light[k] = got ? (float)(sum[k] / got) : 1.0f;
-	h3_water_light.got = got;
-	h3_water_light.taken = TRUE;
-}
-
 /* the exposure the light is drawn at (the texels' light times it).
 Halo 3 exposes each frame automatically (exposure_downsample.hlsl: the
 frame's mean log intensity) toward its camera fx's target, within the
@@ -9481,21 +9277,12 @@ H3_ALIGN static float exposure_auto(struct build *build, float median)
 		albedo = 0.15f;
 	if (build->exposure_set || !build->exposure_known || median <= 0.0f)
 		return build->lightmap_scale;
-	/* (in doubles, rounded once: the float functions of a PC's C library and the Vita's differ in their last bit, and
-	the exposure goes into the level's shaders - a level made on a PC had other bytes in its tags) */
-	stops = (float)((double)build->exposure_range[2] - log2((double)albedo * (double)median));
+	stops = build->exposure_range[2] - log2f(albedo * median);
 	if (stops < build->exposure_range[0])
 		stops = build->exposure_range[0];
 	if (stops > build->exposure_range[1])
 		stops = build->exposure_range[1];
-	/* (the Vita's make - no frame pass, the level shown at this one exposure: the camera fx's least stops, where
-	Halo 3's own frames settle (h3_frame.c: every view measured near the range's bottom) and where the desktop's frame
-	pass aims for; this static meter took the darker levels over it - Guardian 2.5 stops where the original showed
-	1.13-1.21, The Pit 1.39 for 0.44-0.47, Narrows 0.15 for its least -0.5 - a washed-out picture.
-	HALO_H3_VITA_EXPOSURE_LEAST=0: the static meter's, as before) */
-	if (h3_level_vita_make() && env_float("HALO_H3_VITA_EXPOSURE_LEAST", 1.0f) != 0.0f)
-		stops = build->exposure_range[0];
-	return (float)exp2((double)stops);
+	return exp2f(stops);
 }
 
 /* the level's albedo (linear, as Halo 3 lights it): its surfaces' base
@@ -9811,11 +9598,10 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 				}
 			}
 			build->exposure = exposure;
-			platform_log("h3 level: lighting: %ld lit texels, median light %.3f (p90 %.3f, p99 %.3f), albedo %.3f; exposure %.2f (stops %.2f..%.2f, target %.2f)%s%s"
-				"; as floats: median %.9g, albedo %.9g, exposure %.9g",
+			platform_log("h3 level: lighting: %ld lit texels, median light %.3f (p90 %.3f, p99 %.3f), albedo %.3f; exposure %.2f (stops %.2f..%.2f, target %.2f)%s%s",
 				stats_count, light_stats[stats_count / 2], light_stats[stats_count * 9 / 10], light_stats[stats_count * 99 / 100], level_albedo(build), exposure,
 				build->exposure_range[0], build->exposure_range[1], build->exposure_range[2], build->exposure_set ? " (set)" : "",
-				two_pass ? " (two passes)" : "", light_stats[stats_count / 2], level_albedo(build), exposure);
+				two_pass ? " (two passes)" : "");
 		}
 		if (round == 0)
 		{
@@ -10059,95 +9845,6 @@ H3_ALIGN static void object_light_gather(struct build *build)
 		air, scenery, unplaced, build->instance_probe_count, object_lightprobe.lightprobe_slices ? "kept" : "not kept", build->exposure);
 }
 #endif
-
-/* ---------- private code: the instances' light kept for play
-
-A level made for the Vita (h3_level_vita_make) keeps each instance placed as an object - its place, then its per-vertex
-lighting's mean as the make found it (18 floats: build->instance_probes) - and the exposure it was baked at, for the
-Vita's object light (h3_object_light.c lights the instance by it as the desktop does). The bind carries them to a load
-with no make (level_bind). A desktop make keeps none here: object_light_gather gives its objects' light.
-HALO_H3_VITA_INSTANCE_LIGHT=0: none kept (the Vita lights them by the lightmap under them, as before) */
-static float *instance_light;           /* (18 floats an instance) */
-static long instance_light_count;
-static float instance_light_exposure;
-
-H3_ALIGN static boolean instance_light_vita_on(void)
-{
-	static int on = -1;
-
-	if (on < 0)
-	{
-		char const *setting = getenv("HALO_H3_VITA_INSTANCE_LIGHT");
-
-		on = !(setting && *setting && !atoi(setting));
-	}
-	return on != 0;
-}
-
-/* a choice of how an instance's mean is found: the desktop's setting (h3_obj8_on: its materials' switch and the choice's
-own), a Vita make's on unless the choice's own switch is 0 - the desktop's default - the same on the PC and the Vita */
-H3_ALIGN static int instance_light_choice(char const *name)
-{
-	char const *setting;
-
-	if (!h3_level_vita_make())
-		return h3_obj8_on(name);
-	setting = getenv(name);
-	return !(setting && *setting && !atoi(setting));
-}
-
-H3_ALIGN static void instance_light_forget(void)
-{
-	free(instance_light);
-	instance_light = NULL;
-	instance_light_count = 0;
-	instance_light_exposure = 0.0f;
-}
-
-/* (a level's make, its lighting's end) the instances' means kept */
-H3_ALIGN static void instance_light_keep(struct build *build)
-{
-	instance_light_forget();
-	if (!h3_level_vita_make() || !instance_light_vita_on() || build->instance_probe_count <= 0 || !build->instance_probes)
-		return;
-	instance_light = malloc((size_t)build->instance_probe_count * 18 * sizeof(float));
-	if (!instance_light)
-	{
-		platform_log("h3 level: the instances' per-vertex lighting not kept: out of memory");
-		return;
-	}
-	memcpy(instance_light, build->instance_probes, (size_t)build->instance_probe_count * 18 * sizeof(float));
-	instance_light_count = build->instance_probe_count;
-	instance_light_exposure = build->exposure;
-	/* (and what their light a vertex would take: a colour, 4 bytes, at each placed vertex) */
-	platform_log("h3 level: %ld instances placed as objects keep their per-vertex lighting's mean (%lu bytes, exposure %.2f); a colour a vertex would be %ld vertices, %lu KB",
-		instance_light_count, (unsigned long)instance_light_count * 18 * (unsigned long)sizeof(float), instance_light_exposure,
-		build->instance_probe_vertices, (unsigned long)build->instance_probe_vertices * 4UL / 1024UL);
-}
-
-boolean h3_level_instance_light_at(float const position[3], float sh[4][3], float intensity[3], float *exposure)
-{
-	long i;
-	int c, k;
-
-	for (i = 0; i < instance_light_count; i++)
-	{
-		float const *o = instance_light + 18 * i;
-		float dx = o[0] - position[0], dy = o[1] - position[1], dz = o[2] - position[2];
-
-		if (dx * dx + dy * dy + dz * dz >= 0.05f * 0.05f)
-			continue;
-		for (k = 0; k < 3; k++)
-		{
-			intensity[k] = o[3 + k];
-			for (c = 0; c < 4; c++)
-				sh[c][k] = o[6 + 3 * c + k];
-		}
-		*exposure = instance_light_exposure > 0.0f ? instance_light_exposure : 1.0f;
-		return TRUE;
-	}
-	return FALSE;
-}
 
 /* ---------- private code: render geometry */
 
@@ -11800,8 +11497,6 @@ static boolean menu_decorators_last(struct build const *build)
 	return build->menu_level && env_float("HALO_H3_MENU_DECORATORS_LAST", 1.0f) != 0.0f;
 }
 
-/* (both orders total - the surface's index, the material's place before the sort last -: qsort's order of equal keys is
-the C library's own, and a PC's and the Vita's differ, so a level made on a PC had other bytes in its BSP) */
 H3_ALIGN static int surface_ref_compare(void const *a, void const *b)
 {
 	struct surface_ref const *p = a, *q = b;
@@ -11817,8 +11512,7 @@ H3_ALIGN static int material_compare(void const *a, void const *b)
 {
 	struct material const *x = a, *y = b;
 
-	return x->atlas != y->atlas ? x->atlas - y->atlas : x->shader != y->shader ? x->shader - y->shader :
-		x->order < y->order ? -1 : x->order > y->order ? 1 : 0;
+	return x->atlas != y->atlas ? x->atlas - y->atlas : x->shader - y->shader;
 }
 
 struct tag_ids
@@ -13087,78 +12781,6 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 
 #include "h3_level_nav.inc"
 
-/* (debug, HALO_H3_MAKE_TIMES=1) the bitmaps' share of the read: the 360 tiles' untiling (bitmap_untile) and the
-making (bitmap_made: decoded, resized, encoded), all of them and the ones a level could take from the map as they are -
-a DXT1/3/5 kept in its own format (an original level at the size made), or a DXT5 made DXT1 (its colour blocks) */
-static struct
-{
-	long count, cheap;
-	unsigned long long untile_us, made_us, cheap_untile_us, cheap_made_us, bytes, cheap_bytes, source_bytes, cheap_source_bytes;
-} bitmap_times;
-
-H3_ALIGN static void bitmap_times_note(struct bitmap const *before, struct bitmap const *after, unsigned long long untile_us,
-	unsigned long long made_us, unsigned long made_bytes)
-{
-	boolean dxt = before->format >= 14 && before->format <= 16;
-	boolean cheap = dxt && (after->format == before->format || (before->format == 16 && after->format == 14));
-
-	bitmap_times.count++;
-	bitmap_times.untile_us += untile_us;
-	bitmap_times.made_us += made_us;
-	bitmap_times.bytes += made_bytes;
-	bitmap_times.source_bytes += before->size;
-	if (cheap)
-	{
-		bitmap_times.cheap++;
-		bitmap_times.cheap_untile_us += untile_us;
-		bitmap_times.cheap_made_us += made_us;
-		bitmap_times.cheap_bytes += made_bytes;
-		bitmap_times.cheap_source_bytes += before->size;
-	}
-}
-
-/* (debug, HALO_H3_MAKE_TIMES=1: the time of each of the make's stages below, from the make's setup and from the
-stage before) */
-H3_ALIGN static void make_time_stage(char const *what)
-{
-	static int on = -1;
-	static unsigned long long began, last;
-	unsigned long long now;
-
-	if (on < 0)
-		on = getenv("HALO_H3_MAKE_TIMES") && atoi(getenv("HALO_H3_MAKE_TIMES"));
-	if (!on)
-		return;
-	now = vita_host_time_us();
-	if (!strcmp(what, "setup") || !began)
-		began = last = now;
-	platform_log("h3 level: make time: %s at %.0f ms (%.0f ms after the last)", what, (double)(now - began) / 1e3,
-		(double)(now - last) / 1e3);
-	if (!strcmp(what, "setup"))
-		memset(&bitmap_times, 0, sizeof(bitmap_times));
-	else if (bitmap_times.count)
-	{
-		platform_log("h3 level: make time: bitmaps made so far %ld (%llu KB read, %llu KB made): untiled in %.1f ms, made in %.1f ms; "
-			"of them a DXT kept as it is (or DXT5 -> DXT1) %ld (%llu KB read, %llu KB made): untiled in %.1f ms, made in %.1f ms",
-			bitmap_times.count, bitmap_times.source_bytes >> 10, bitmap_times.bytes >> 10, bitmap_times.untile_us / 1e3,
-			bitmap_times.made_us / 1e3, bitmap_times.cheap, bitmap_times.cheap_source_bytes >> 10, bitmap_times.cheap_bytes >> 10,
-			bitmap_times.cheap_untile_us / 1e3, bitmap_times.cheap_made_us / 1e3);
-		memset(&bitmap_times, 0, sizeof(bitmap_times));
-	}
-	last = now;
-}
-
-/* (debug, HALO_HEAP_STAGES=1: the modes' heap at a make's stage, h2_host_compat.c) */
-#ifdef HALO_WINDOW_TRANSLATED
-void h2_heap_stage(char const *what);
-#define HEAP_STAGE(what) (make_time_stage(what), h2_heap_stage(what))
-#else
-#define HEAP_STAGE(what) make_time_stage(what)
-#endif
-/* (debug, HALO_H3_BSP_LAYOUT_LOG=1: where in the BSP's bytes each of bsp_write's parts begins) */
-#define BSP_MARK(what) do { if (getenv("HALO_H3_BSP_LAYOUT_LOG")) \
-	platform_log("h3 level: the BSP's layout: %s from %lu", (what), (unsigned long)r->b.size); HEAP_STAGE("BSP: " what); } while (0)
-
 H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct tag_ids const *ids)
 {
 	struct h3_cache *cache = build->cache;
@@ -13234,7 +12856,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			memcpy(region_at(r, root + 0xC8), bounds, 24);
 	}
 
-	BSP_MARK("collision materials");
 	/* collision materials: each one's render method's shader */
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_COLLISION_MATERIALS, H3_COLLISION_MATERIAL_SIZE, &count, &elements))
 		return build_fail(build, "its collision materials are damaged"), FALSE;
@@ -13306,7 +12927,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
-	BSP_MARK("the collision BSP");
 	/* the collision BSP */
 	field = region_block(r, root + 0xB0, 1, 0x60);
 	have_merged = collision_merge(build, &merged);
@@ -13365,12 +12985,10 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		collision_merge_free(&merged);
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
 	}
-	BSP_MARK("the navigation");
 	navf_write(r, field);
 	memset(collision_nav_extra, 0, sizeof(collision_nav_extra));
 	if (h3_level_seam_surfaces_made || h3_level_seam_floors_kept)
 		platform_log("h3 level: seam sealers: %ld surfaces let through, %ld floors kept solid", h3_level_seam_surfaces_made, h3_level_seam_floors_kept);
-	BSP_MARK("pathfinding");
 	pathfinding_write(r, root, field);
 	pathfinding_close_objects(build, r, root, field);
 	navf_flags(r, root);
@@ -13393,7 +13011,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
-	BSP_MARK("leaves");
 	/* leaves: each one's cluster */
 	field = region_block(r, root + 0xE0, have_merged ? merged.bsp.counts[2] : build->collision.counts[2], 16);
 	if (r->b.failed)
@@ -13414,10 +13031,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	}
 	collision_merge_free(&merged);
 
-	BSP_MARK("surfaces and lightmaps");
 	/* surfaces and lightmaps: the materials in atlas order */
-	for (i = 0; i < build->ce_material_count; i++)
-		build->materials[i].order = i;
 	qsort(build->materials, build->ce_material_count, sizeof(*build->materials), material_compare);
 	material_first = calloc(build->ce_material_count + 1, sizeof(long));
 	if (!material_first)
@@ -13428,12 +13042,12 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		/* (the surfaces the engine's structure BSP holds, MAXIMUM_BSP_SURFACES: a material past them keeps what fits.
 		Written whole, the map's check emptied each material past the block's end and the level halted at its first
 		frame, its lightmap's last material holding no surface - Longshore, 135892 surfaces of its own against 131072) */
-		if (total_surfaces + build->materials[i].triangle_count > MAKE_BSP_SURFACES)
+		if (total_surfaces + build->materials[i].triangle_count > MAXIMUM_BSP_SURFACES)
 		{
-			long kept = MAKE_BSP_SURFACES - total_surfaces;
+			long kept = MAXIMUM_BSP_SURFACES - total_surfaces;
 
 			platform_log("h3 level: material %ld: %ld of its %ld surfaces are past the structure BSP's %ld: left out", i,
-				build->materials[i].triangle_count - kept, build->materials[i].triangle_count, MAKE_BSP_SURFACES);
+				build->materials[i].triangle_count - kept, build->materials[i].triangle_count, (long)MAXIMUM_BSP_SURFACES);
 			build->materials[i].triangle_count = kept;
 		}
 		total_surfaces += build->materials[i].triangle_count;
@@ -13510,7 +13124,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
-	BSP_MARK("clusters");
 	/* clusters: their surfaces in subclusters of 128, their portals */
 	cluster_surfaces = calloc(build->cluster_count + 1, sizeof(*cluster_surfaces));
 	cluster_surface_counts = calloc(build->cluster_count + 1, sizeof(long));
@@ -13689,7 +13302,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	free(cluster_surface_counts);
 	free(material_first);
 
-	BSP_MARK("cluster visibility");
 	/* every cluster sees every other (the portals cull) */
 	{
 		long words = (build->cluster_count + 31) / 32;
@@ -13703,7 +13315,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			free(all);
 		}
 	}
-	BSP_MARK("cluster portals");
 	/* cluster portals */
 	if (h3_cache_block(cache, build->sbsp + H3_SBSP_CLUSTER_PORTALS, H3_PORTAL_SIZE, &count, &elements))
 	{
@@ -13795,7 +13406,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 	}
 
-	BSP_MARK("the vertex buffers' table");
 	/* the header: the BSP, then each material's vertex and lightmap vertex buffers */
 	{
 		unsigned long vertex_buffers = region_alloc(r, 12UL * build->ce_material_count);
@@ -13830,7 +13440,6 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		write32(region_at(r, header + 16), r->link + lightmap_buffers);
 		write32(region_at(r, header + 20), 'sbsp');
 	}
-	BSP_MARK("the end");
 	build->result->surfaces = total_surfaces;
 	build->result->vertices = total_vertices;
 	build->result->materials = build->ce_material_count;
@@ -14124,9 +13733,7 @@ enum direct_range_kind
 	_direct_range_kept,             /* memory: the kept pieces' (kept_alloc), let go all at once */
 	_direct_range_in_place,         /* memory: the tag cache, where the loader reads it to (the BSP): nothing to copy, nothing freed */
 	_direct_range_native_bitmap,    /* a native bitmap's pixels, read from the map when asked (native_bitmap_read): its record at pack_offset */
-	_direct_range_spilled,          /* the spill's (spill_write): its page there at pack_offset - none of the address space */
-	_direct_range_pixel_pack,       /* a built level's pixels (pixel_pack): the pack file's bytes at pack_offset */
-	_direct_range_image             /* a level made before: its tag image's bytes at pack_offset (direct.image) */
+	_direct_range_spilled           /* the spill's (spill_write): its page there at pack_offset - none of the address space */
 };
 
 struct direct_range
@@ -14149,7 +13756,6 @@ static struct
 	long range_count, range_capacity;
 	unsigned long end;              /* the virtual file's length */
 	FILE *pack;                     /* h2kit.pack, open for the kit's data */
-	FILE *image;                    /* the level's tag image, open for its ranges' reads (_direct_range_image) */
 	unsigned long kept_bytes;       /* (the log) memory kept */
 	unsigned long spilled_bytes;    /* (the log) the spill's */
 	/* (another level prepared while this one is made and may be up: the host's map looked up from its lobby, over the
@@ -14164,11 +13770,6 @@ static struct
 	unsigned char in_place_header[24];  /* the BSP made in place: its header as made, checked at its read */
 	unsigned long tags_room;        /* (the kept level's: h3_level_direct_keep_save) the room the tags were made in */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
-
-H3_ALIGN static char const *direct_level_name(void)
-{
-	return direct.name;
-}
 
 /* (the desktop's 32-bit build) the virtual file's large ranges - the made
 bitmaps' pixels, the sandbox's, the lightmaps, a BSP: 120-160 MB a level
@@ -14200,76 +13801,11 @@ static struct
 	boolean tried;
 	long long end;                  /* (the next range's place: page-aligned, never reused) */
 	unsigned long long bytes, peak; /* held now, the most held */
-#ifdef HALO_VITA
-	FILE *file;                     /* (the Vita's spill: a file on its card, below) */
-#endif
 } spill = { PTHREAD_MUTEX_INITIALIZER, -1 };
-
-#ifdef HALO_VITA
-/* The Vita's spill is a file on its card, in the modes' folder: the level's
-large ranges - 70 MB of Guardian's pixels, lightmaps and BSP - are written
-there as they are made and read from there as the loader asks, where they
-were memory blocks for as long as the level was loaded (more than the Vita
-has beside the make). Written over by each level's make and removed when
-the level goes; only what the player's own map gave, on the player's card.
-HALO_H3_SPILL=0: in memory, as before. The calls below stand in for the
-desktop's anonymous memory file's. */
-#define SPILL_FILE H2_LEVEL_FOLDER "\\h3level.spill"
-void h2_level_folder_create(void);
-void h2_file_unbuffered(FILE *file);
-
-H3_ALIGN static int spill_file_open(void)
-{
-	h2_level_folder_create();
-	spill.file = fopen(SPILL_FILE, "w+b");
-	h2_file_unbuffered(spill.file);
-	return spill.file ? 1 : -1;
-}
-
-H3_ALIGN static long spill_file_write(void const *data, unsigned long size, long long at)
-{
-	long written;
-
-	pthread_mutex_lock(&spill.lock);
-	written = spill.file && fseek(spill.file, (long)at, SEEK_SET) == 0 ? (long)fwrite(data, 1, size, spill.file) : -1;
-	pthread_mutex_unlock(&spill.lock);
-	return written;
-}
-
-H3_ALIGN static long spill_file_read(void *out, unsigned long size, long long at)
-{
-	long got;
-
-	pthread_mutex_lock(&spill.lock);
-	got = spill.file && fseek(spill.file, (long)at, SEEK_SET) == 0 ? (long)fread(out, 1, size, spill.file) : -1;
-	pthread_mutex_unlock(&spill.lock);
-	return got;
-}
-
-/* (every range let go: the file with them) */
-H3_ALIGN static void spill_file_close(void)
-{
-	pthread_mutex_lock(&spill.lock);
-	if (spill.file)
-	{
-		fclose(spill.file);
-		remove(SPILL_FILE);
-	}
-	spill.file = NULL;
-	spill.fd = -1;
-	spill.tried = FALSE;
-	spill.end = 0;
-	spill.bytes = 0;
-	pthread_mutex_unlock(&spill.lock);
-}
-#define memfd_create(name, flags) spill_file_open()
-#define pwrite64(fd, data, size, at) spill_file_write(data, size, at)
-#define fallocate64(fd, mode, offset, length) 0
-#endif
 
 H3_ALIGN static boolean spill_wanted(void)
 {
-#if defined(HALO_GXM_NULL)
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return FALSE;
 #else
 	char const *setting = getenv("HALO_H3_SPILL");
@@ -14329,10 +13865,6 @@ H3_ALIGN static boolean spill_read(unsigned long page, unsigned long offset, uns
 	static unsigned char bounce[0x10000];
 	unsigned long done = 0;
 
-#ifdef HALO_VITA
-	/* (the Vita protects no page: the card's read goes straight to out) */
-	return spill_file_read(out, size, (long long)page * SPILL_PAGE + (long long)offset) == (long)size;
-#endif
 	while (done < size)
 	{
 		unsigned long n = size - done < sizeof(bounce) ? size - done : sizeof(bounce);
@@ -14478,23 +14010,15 @@ H3_ALIGN static unsigned char *kept_alloc(unsigned long size)
 	unsigned char *at;
 	long i;
 
-#if !H2_BUILD_HEAP && !(defined(HALO_VITA) && defined(HALO_WINDOW_TRANSLATED))
+#if !H2_BUILD_HEAP
 	if (!getenv("HALO_H3_KEPT_BLOCKS") || !atoi(getenv("HALO_H3_KEPT_BLOCKS")))
 		return NULL;
 #else
-	/* (on by default where the build has a heap of its own, and on the Vita
-	whose Xbox addresses are a window: what the level keeps to be read as its
-	file leaves the window's heap to what the game points at) */
 	if (getenv("HALO_H3_KEPT_BLOCKS") && !atoi(getenv("HALO_H3_KEPT_BLOCKS")))
 		return NULL;
 #endif
 	if (!size || kept.count >= KEPT_PIECES_MAXIMUM || make_part.active)
 		return NULL;
-#ifdef HALO_VITA
-	/* (a range the card's spill takes is not kept in memory) */
-	if (size >= SPILL_MINIMUM && spill_wanted() && (spill.fd >= 0 || !spill.tried))
-		return NULL;
-#endif
 	size = (size + KEPT_ALIGNMENT - 1) & ~(unsigned long)(KEPT_ALIGNMENT - 1);
 	if (size > KEPT_PIECE / 2)
 	{
@@ -14557,8 +14081,6 @@ H3_ALIGN static void native_workers_drain(void);
 H3_ALIGN static void native_kept_free(void);
 
 /* (under the lock, or before any read) every range let go, the pack closed */
-H3_ALIGN static void pixel_pack_close(void);
-
 H3_ALIGN static void direct_ranges_free(void)
 {
 	long i;
@@ -14571,10 +14093,6 @@ H3_ALIGN static void direct_ranges_free(void)
 			spill_release(direct.ranges[i].pack_offset, direct.ranges[i].size);
 	}
 	kept_free_all();
-	pixel_pack_close();
-#ifdef HALO_VITA
-	spill_file_close();
-#endif
 	native_workers_drain();
 	if (native.reads || native.failures)
 		platform_log("h3 level: native bitmaps: %ld reads where they were used in %.0f ms (the longest %.1f ms), %llu KB made; the map's "
@@ -14594,9 +14112,6 @@ H3_ALIGN static void direct_ranges_free(void)
 	if (direct.pack)
 		fclose(direct.pack);
 	direct.pack = NULL;
-	if (direct.image)
-		fclose(direct.image);
-	direct.image = NULL;
 }
 
 /* a range of the virtual file at offset: memory's (taken: freed at unload)
@@ -14688,9 +14203,6 @@ H3_ALIGN static void stream_put(struct stream *s, void const *data, unsigned lon
 {
 	if (s->failed)
 		return;
-	/* (a level made before: bytes its image holds at this place, the same: the image's range, nothing kept or spilled) */
-	if (data && size && level_image_put_same(s, data, size))
-		return;
 	if (data && size)
 	{
 		unsigned char *copy = kept_alloc(size);
@@ -14761,15 +14273,6 @@ H3_ALIGN static void stream_put_native(struct stream *s, long record, unsigned l
 	s->total += size;
 }
 
-/* size bytes of a level made before (its tag image's, at `where` there) at the stream's end, read from the image when
-asked */
-H3_ALIGN static void stream_put_image(struct stream *s, unsigned long where, unsigned long size)
-{
-	if (!s->failed && !direct_range_add(stream_offset(s), size, _direct_range_image, NULL, where))
-		s->failed = TRUE;
-	s->total += size;
-}
-
 H3_ALIGN static void stream_pad(struct stream *s, unsigned long alignment)
 {
 	while (stream_offset(s) & (alignment - 1))
@@ -14807,8 +14310,6 @@ static struct make_times
 {
 	unsigned long long read, pages, bitmaps, products, gather, light, sky, sandbox, writes;
 	unsigned long long decode, resize;
-	unsigned long long collisions;     /* (the instanced geometry's collision read where it is used: definition_collisions_read) */
-	long collision_reads;
 	long bitmap_reads;
 	unsigned long long bitmap_read_bytes;
 } make_times;
@@ -15105,9 +14606,9 @@ H3_ALIGN static unsigned char *bump_p8_make(unsigned char const *rgba, unsigned 
 		if (lw == 1 && lh == 1)
 			break;
 	}
-	out = h2_heap_scratch_malloc(total);
-	normals = h2_heap_scratch_malloc(w * h * 3 * sizeof(float));
-	next = h2_heap_scratch_malloc(w * h * 3 * sizeof(float));
+	out = malloc(total);
+	normals = malloc(w * h * 3 * sizeof(float));
+	next = malloc(w * h * 3 * sizeof(float));
 	if (!out || !normals || !next)
 	{
 		free(out);
@@ -15258,8 +14759,8 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 	}
 	if (b->convert)
 	{
-		unsigned char *rgba = h2_heap_scratch_malloc((unsigned long)b->width * b->height * 4);
-		unsigned char *resized = h2_heap_scratch_malloc((unsigned long)b->made_width * b->made_height * 4);
+		unsigned char *rgba = malloc((unsigned long)b->width * b->height * 4);
+		unsigned char *resized = malloc((unsigned long)b->made_width * b->made_height * 4);
 		unsigned long made_size;
 		unsigned short format, mipmaps;
 
@@ -15533,7 +15034,7 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 
 				for (lw = b->made_width; lw >= 16 && levels < 4; lw /= 2, levels++)
 					total += lw * lw * 4;
-				made = h2_heap_scratch_malloc(total);
+				made = malloc(total);
 				if (made && b->made_width == b->made_height)
 				{
 					for (i = 0; i < n; i++)
@@ -15628,7 +15129,7 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 		unsigned long bpp = b->format == 10 || b->format == 11 ? 4 : b->format == 3 || b->format == 6 ||
 			b->format == 8 || b->format == 9 ? 2 : 1;
 		unsigned long w = b->width, h = b->height, x, y, m = w < h ? w : h;
-		unsigned char *swizzled = got < w * h * bpp ? NULL : h2_heap_scratch_malloc(w * h * bpp);
+		unsigned char *swizzled = got < w * h * bpp ? NULL : malloc(w * h * bpp);
 
 		if (swizzled)
 		{
@@ -15751,1089 +15252,26 @@ static long h3o8_asking_object = NONE;
 #include "h3_sky_maps.inc"
 #include "h3_cube.inc"
 
-
-/* ---------- private code: a level's pixels built ahead (the pixel pack)
-
-A level's bitmaps are most of its make: Guardian's are 173 reads of 73 MB
-of its map, each decoded, resized and encoded - on a Vita more time and more
-memory than it has beside the rest of the make. A pixel pack is those made
-bitmaps kept in a file, built once where there is room (a PC: Setup's part)
-from the player's own map, and copied to the player's card beside the
-modes' other files: <level>.h3pixels in the modes' folder. Nothing of it is
-ever anywhere else.
-
-It is a memo of bitmap_got, no more. As the builder makes a plain bitmap
-(read, made and written: not a source kept for a product, a composite, a
-sky's held map) it notes the bitmap's record as it was before - every field
-the make planned it with -, as it was after, and the bytes written
-(HALO_H3_PIXEL_PACK_WRITE=1). A make that finds the pack takes a bitmap
-whose record is the noted one's, byte for byte, with the same scale: its
-record becomes the noted after, its range in the virtual file the pack's
-bytes, and its pixels are neither read from the map nor made. Any other
-bitmap is made as before, so a pack that is another build's, another
-tier's or another map's layout gives nothing rather than something wrong.
-(Not checked: a map of the same layout with other pixels.) The pack stays
-open while the level is loaded: the texture cache reads its ranges from it.
-HALO_H3_PIXEL_PACK=0: none read.
-
-The sandbox's made maps (h3_spartan.c's, of the weapons', vehicles' and
-arms' models, and h3_effects.inc's baked sprite sheets: Guardian's are 482
-maps of 41 MB, made at every load and held until the gather's end) are in
-the same file, as a second memo. Each of their makers is a function of its
-source images and a few values, so each made map has a key: a hash of the
-maker, the map's name, each source image's identity in the level's map (its
-tag's name, its record, the kept level, its pages' records with their
-checksums, the bytes asked of them) and every setting the maker reads. The
-run that writes the pack notes a made map's bytes under its key as it is
-made, and takes the note back if the bytes are not the same when they go to
-the level's file (or if two makes under one key ever differ). A make that
-finds a key asks no page of the source images, makes nothing and holds no
-pixels: the map's range of the virtual file is the pack's bytes, put where
-the made pixels would have been. A key not found is made as before.
-HALO_H3_PIXEL_PACK_SANDBOX=0: the sandbox's maps always made.
-
-Elsewhere than on the Vita a pack is read only when asked
-(HALO_H3_PIXEL_PACK=1: a builder's check of what it wrote), so a pack left
-behind changes nothing of a level's make there. The modes' folder is kept
-in memory there (h2_memory_files.c), so a builder names a folder of the
-computer's for its packs: HALO_H3_PIXEL_PACK_FOLDER, <level>.h3pixels
-written to it and read from it. A device that makes the material passes'
-store plans its bitmaps for that, and no pack is written or read with it:
-the builder's run sets HALO_H3_TEX_ROUND4=0, the plain make.
-
-The file: the bytes, the level's entries, the sandbox's memos, a footer of
-eight words (magic, an entry's size, their count, their offset, a memo's
-size, their count, their offset, 0). A file of another layout - the first
-version's four-word footer - is refused whole and everything made.
-
-The file is the same on every machine that makes it: each record is written
-field by field (pp_put: little-endian, fixed widths, a pointer only as
-whether it is set), never as the structure the build lays out, so a pack a
-64-bit PC wrote is the Vita's byte for byte, and a bitmap is matched to an
-entry by its record written so (pixel_pack_bitmap_put), not by its bytes in
-memory. A footer of another magic - the packs written before ("3px2", whose
-records were the build's own structures) - is refused whole. */
-#define PIXEL_PACK_MAGIC 0x33787033UL /* "3px3" */
-enum
-{
-	PIXEL_PACK_VERSION = 4,
-	/* (version 4: 16 bytes before the footer - "3pxk", the bitmaps' maker's version that made its plain bitmaps,
-	0, 0; version 3 had none: its bitmaps the first version's) */
-	PIXEL_PACK_TRAILER = 16
-};
-#define PIXEL_PACK_TRAILER_MAGIC 0x6B787033UL /* "3pxk" */
-/* (a compiled level's folder: its manifest's format - the folder's layout, not its files' versions, which each file
-and module says itself) */
-enum { H3_VITA_MAPS_FORMAT = 3 };
-
-/* ---------- the pack's records as written (fixed widths, little-endian: pack_record.h) */
-
-/* (a field of each kind: put and got; i32 / u32 hold a long / unsigned long - every one of struct bitmap's is 32
-bits' worth on a 64-bit build too) */
-#define PP_BYTES_u8 1
-#define PP_BYTES_i16 2
-#define PP_BYTES_u16 2
-#define PP_BYTES_i32 4
-#define PP_BYTES_u32 4
-#define PP_BYTES_f32 4
-#define PP_BYTES_f64 8
-#define PP_TYPE_u8 unsigned char
-#define PP_TYPE_i16 short
-#define PP_TYPE_u16 unsigned short
-#define PP_TYPE_i32 long
-#define PP_TYPE_u32 unsigned long
-#define PP_TYPE_f32 float
-#define PP_TYPE_f64 double
-
-H3_ALIGN static void pp_put_u8(unsigned char **p, unsigned char v) { pack_put(p, v, 1); }
-H3_ALIGN static void pp_put_i16(unsigned char **p, short v) { pack_put(p, (unsigned short)v, 2); }
-H3_ALIGN static void pp_put_u16(unsigned char **p, unsigned short v) { pack_put(p, v, 2); }
-H3_ALIGN static void pp_put_i32(unsigned char **p, long v) { pack_put(p, (unsigned long)v & 0xFFFFFFFFUL, 4); }
-H3_ALIGN static void pp_put_u32(unsigned char **p, unsigned long v) { pack_put(p, v & 0xFFFFFFFFUL, 4); }
-H3_ALIGN static void pp_put_f32(unsigned char **p, float v)
-{
-	unsigned int bits;
-
-	memcpy(&bits, &v, 4);
-	pack_put(p, bits, 4);
-}
-H3_ALIGN static void pp_put_f64(unsigned char **p, double v)
-{
-	unsigned long long bits;
-
-	memcpy(&bits, &v, 8);
-	pack_put(p, bits, 8);
-}
-H3_ALIGN static unsigned char pp_get_u8(unsigned char const **p) { return (unsigned char)pack_get(p, 1); }
-H3_ALIGN static short pp_get_i16(unsigned char const **p) { return (short)(unsigned short)pack_get(p, 2); }
-H3_ALIGN static unsigned short pp_get_u16(unsigned char const **p) { return (unsigned short)pack_get(p, 2); }
-H3_ALIGN static long pp_get_i32(unsigned char const **p) { return (long)(int)(unsigned int)pack_get(p, 4); }
-H3_ALIGN static unsigned long pp_get_u32(unsigned char const **p) { return (unsigned long)pack_get(p, 4); }
-H3_ALIGN static float pp_get_f32(unsigned char const **p)
-{
-	unsigned int bits = (unsigned int)pack_get(p, 4);
-	float v;
-
-	memcpy(&v, &bits, 4);
-	return v;
-}
-H3_ALIGN static double pp_get_f64(unsigned char const **p)
-{
-	unsigned long long bits = pack_get(p, 8);
-	double v;
-
-	memcpy(&v, &bits, 8);
-	return v;
-}
-
-/* struct bitmap's every field, in its order: S a scalar, A an array of
-scalars (any shape), C a string, P a pointer (written as set or not). A
-field added to struct bitmap is added here too: pixel_pack_layout_check
-refuses packs (written or read) when the list leaves a hole in the structure */
-#define PP_BITMAP_FIELDS(S, A, C, P) \
-	S(i32, h3_tag) C(path) S(u16, width) S(u16, height) S(u16, mipmaps) S(u16, format) S(i32, page) S(u32, offset) \
-	S(u32, size) S(u32, file_offset) S(u32, file_size) S(u16, tint) S(u8, alpha) S(u8, written) S(u8, convert) \
-	S(u8, x360_tiled) S(u8, x360_linear) A(u8, x360_packed) S(u8, generated) S(i16, mode) S(u32, tint_key) \
-	S(u8, premultiplied) S(u8, under_light) A(f32, material_tint) S(f32, material_add) A(f32, material_add_colour) \
-	S(u8, add_by_alpha) P(kept) A(f32, mean) S(u8, composite) A(i32, sources) S(i32, scale_source) \
-	S(i32, scale_source2_plus_one) S(i16, type) S(u8, swizzled) S(i16, generated_kind) A(f32, source_scales) \
-	A(i32, detail_sources) S(u8, needs_alpha) S(i16, force_alpha) S(u8, keep) S(u8, additive) S(u8, white) \
-	S(u8, sprite) S(i16, shader) S(u16, made_width) S(u16, made_height) S(f32, detail_levels) S(u8, curve) \
-	S(u8, not_colour) S(u8, product) S(i16, product_option) S(u8, product_base) S(i16, sky_maps_plus_one) S(u8, sky_added) S(u8, sky_layer) A(f32, channel_tints) \
-	S(u8, character_own_colours) S(i16, armor) S(i16, flash) A(f32, product_tint) A(f32, plasma_colours) \
-	S(u8, product_plain) S(i16, layer_count) S(f32, layer_depth) S(f32, layer_darken) A(f32, product_light) \
-	S(u8, sky_illum) S(u8, sky_lit) S(u8, sky_illum_added) S(f32, illum_gain) S(u8, hazed) P(held_rgba) \
-	A(f64, haze_sum) A(f64, air_sum) S(u8, cloud) S(u8, haze_coloured) S(u8, haze_added) S(u8, haze_texel) \
-	S(i32, haze_detail) S(f32, haze_detail_scale) S(i16, haze_detail_shader) P(haze_cells) P(haze_grid) S(u8, native) \
-	S(u8, native_stats) S(u8, stats_known) S(u8, stats_alpha) S(i32, native_record) S(u8, lit_blend) \
-	S(i16, lit_blend_shader)
-
-#define PP_FIELD_COUNT(f) (sizeof(((struct bitmap *)0)->f))
-#define PPS_BYTES(k, f) + PP_BYTES_##k
-#define PPA_BYTES(k, f) + PP_BYTES_##k * (PP_FIELD_COUNT(f) / sizeof(PP_TYPE_##k))
-#define PPC_BYTES(f) + PP_FIELD_COUNT(f)
-#define PPP_BYTES(f) + 1
-enum { PIXEL_PACK_BITMAP_BYTES = 0 PP_BITMAP_FIELDS(PPS_BYTES, PPA_BYTES, PPC_BYTES, PPP_BYTES) };
-
-/* a bitmap's record as the pack writes it */
-H3_ALIGN static void pixel_pack_bitmap_put(struct bitmap const *b, unsigned char *out)
-{
-	unsigned char *p = out;
-	unsigned long n;
-
-#define PPS_PUT(k, f) pp_put_##k(&p, b->f);
-#define PPA_PUT(k, f) for (n = 0; n < PP_FIELD_COUNT(f) / sizeof(PP_TYPE_##k); n++) pp_put_##k(&p, ((PP_TYPE_##k const *)(void const *)&b->f)[n]);
-#define PPC_PUT(f) memset(p, 0, PP_FIELD_COUNT(f)); for (n = 0; n + 1 < PP_FIELD_COUNT(f) && b->f[n]; n++) p[n] = (unsigned char)b->f[n]; p += PP_FIELD_COUNT(f);
-#define PPP_PUT(f) pp_put_u8(&p, b->f != NULL);
-	PP_BITMAP_FIELDS(PPS_PUT, PPA_PUT, PPC_PUT, PPP_PUT)
-#undef PPS_PUT
-#undef PPA_PUT
-#undef PPC_PUT
-#undef PPP_PUT
-}
-
-/* a record as written made a bitmap again (every pointer NULL); FALSE if it
-says one was set */
-H3_ALIGN static boolean pixel_pack_bitmap_get(unsigned char const *in, struct bitmap *b)
-{
-	unsigned char const *p = in;
-	unsigned long n;
-	boolean pointers = FALSE;
-
-	memset(b, 0, sizeof(*b));
-#define PPS_GET(k, f) b->f = pp_get_##k(&p);
-#define PPA_GET(k, f) for (n = 0; n < PP_FIELD_COUNT(f) / sizeof(PP_TYPE_##k); n++) ((PP_TYPE_##k *)(void *)&b->f)[n] = pp_get_##k(&p);
-#define PPC_GET(f) memcpy(b->f, p, PP_FIELD_COUNT(f)); b->f[PP_FIELD_COUNT(f) - 1] = 0; p += PP_FIELD_COUNT(f);
-#define PPP_GET(f) if (pp_get_u8(&p)) pointers = TRUE;
-	PP_BITMAP_FIELDS(PPS_GET, PPA_GET, PPC_GET, PPP_GET)
-#undef PPS_GET
-#undef PPA_GET
-#undef PPC_GET
-#undef PPP_GET
-	return !pointers;
-}
-
-/* whether PP_BITMAP_FIELDS is struct bitmap whole: each field's place
-right after the one before it, but for the padding its alignment asks
-(less than its own scalar's size), and the structure's end after the last */
-H3_ALIGN static boolean pixel_pack_layout_check(void)
-{
-	static int checked = -1;
-	struct field { unsigned long at, size, scalar; };
-	static struct field const fields[] = {
-#define PPS_ROW(k, f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), sizeof(PP_TYPE_##k) },
-#define PPA_ROW(k, f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), sizeof(PP_TYPE_##k) },
-#define PPC_ROW(f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), 1 },
-#define PPP_ROW(f) { (unsigned long)offsetof(struct bitmap, f), PP_FIELD_COUNT(f), sizeof(void *) },
-		PP_BITMAP_FIELDS(PPS_ROW, PPA_ROW, PPC_ROW, PPP_ROW)
-#undef PPS_ROW
-#undef PPA_ROW
-#undef PPC_ROW
-#undef PPP_ROW
-	};
-	unsigned long k, end = 0, bad = 0;
-
-	if (checked >= 0)
-		return checked != 0;
-	checked = 1;
-	for (k = 0; k < sizeof(fields) / sizeof(fields[0]); k++)
-	{
-		if (checked && (fields[k].at < end || fields[k].at - end >= fields[k].scalar || fields[k].size % fields[k].scalar))
-			checked = 0, bad = k;
-		end = fields[k].at + fields[k].size;
-	}
-	if (checked && (end > sizeof(struct bitmap) || sizeof(struct bitmap) - end >= 8))
-		checked = 0, bad = k;
-	if (!checked)
-		platform_log("h3 level: the pixel pack's list of a bitmap's fields is not struct bitmap's (at its field %lu): no pack written or "
-			"read", bad);
-	return checked != 0;
-}
-
-/* an entry as written: its bytes' place and size, the scale it was made
-at, its record before and after (pixel_pack_bitmap_put) */
-enum { PIXEL_PACK_ENTRY_BYTES = 4 + 4 + 4 + 1 + 2 * PIXEL_PACK_BITMAP_BYTES };
-struct pixel_pack_entry
-{
-	unsigned long data_offset, size;
-	float scale_mean;
-	unsigned long scaled;
-	unsigned char before[PIXEL_PACK_BITMAP_BYTES], after[PIXEL_PACK_BITMAP_BYTES];
-};
-
-struct pixel_pack_memo
-{
-	unsigned char key[H3_PIXEL_MEMO_KEY_SIZE];
-	char name[64];
-	unsigned long data_offset, size, sum;
-	unsigned short width, height, format, mipmaps;
-	unsigned long good;                 /* 0: taken back (never taken) */
-	unsigned long aux_size;
-	unsigned char aux[H3_PIXEL_MEMO_AUX_SIZE];
-};
-enum { PIXEL_PACK_MEMO_BYTES = H3_PIXEL_MEMO_KEY_SIZE + 64 + 3 * 4 + 4 * 2 + 1 + 4 + H3_PIXEL_MEMO_AUX_SIZE };
-
-H3_ALIGN static void pixel_pack_entry_put(struct pixel_pack_entry const *e, unsigned char *out)
-{
-	unsigned char *p = out;
-
-	pp_put_u32(&p, e->data_offset);
-	pp_put_u32(&p, e->size);
-	pp_put_f32(&p, e->scale_mean);
-	pp_put_u8(&p, (unsigned char)(e->scaled != 0));
-	memcpy(p, e->before, PIXEL_PACK_BITMAP_BYTES), p += PIXEL_PACK_BITMAP_BYTES;
-	memcpy(p, e->after, PIXEL_PACK_BITMAP_BYTES);
-}
-
-H3_ALIGN static void pixel_pack_entry_get(unsigned char const *in, struct pixel_pack_entry *e)
-{
-	unsigned char const *p = in;
-
-	e->data_offset = pp_get_u32(&p);
-	e->size = pp_get_u32(&p);
-	e->scale_mean = pp_get_f32(&p);
-	e->scaled = pp_get_u8(&p);
-	memcpy(e->before, p, PIXEL_PACK_BITMAP_BYTES), p += PIXEL_PACK_BITMAP_BYTES;
-	memcpy(e->after, p, PIXEL_PACK_BITMAP_BYTES);
-}
-
-H3_ALIGN static void pixel_pack_memo_put(struct pixel_pack_memo const *m, unsigned char *out)
-{
-	unsigned char *p = out;
-	unsigned long n;
-
-	memcpy(p, m->key, H3_PIXEL_MEMO_KEY_SIZE), p += H3_PIXEL_MEMO_KEY_SIZE;
-	memset(p, 0, 64);
-	for (n = 0; n + 1 < 64 && m->name[n]; n++)
-		p[n] = (unsigned char)m->name[n];
-	p += 64;
-	pp_put_u32(&p, m->data_offset);
-	pp_put_u32(&p, m->size);
-	pp_put_u32(&p, m->sum);
-	pp_put_u16(&p, m->width);
-	pp_put_u16(&p, m->height);
-	pp_put_u16(&p, m->format);
-	pp_put_u16(&p, m->mipmaps);
-	pp_put_u8(&p, (unsigned char)(m->good != 0));
-	pp_put_u32(&p, m->aux_size);
-	memcpy(p, m->aux, H3_PIXEL_MEMO_AUX_SIZE);
-}
-
-H3_ALIGN static void pixel_pack_memo_get(unsigned char const *in, struct pixel_pack_memo *m)
-{
-	unsigned char const *p = in;
-
-	memset(m, 0, sizeof(*m));
-	memcpy(m->key, p, H3_PIXEL_MEMO_KEY_SIZE), p += H3_PIXEL_MEMO_KEY_SIZE;
-	memcpy(m->name, p, 64), p += 64;
-	m->name[63] = 0;
-	m->data_offset = pp_get_u32(&p);
-	m->size = pp_get_u32(&p);
-	m->sum = pp_get_u32(&p);
-	m->width = pp_get_u16(&p);
-	m->height = pp_get_u16(&p);
-	m->format = pp_get_u16(&p);
-	m->mipmaps = pp_get_u16(&p);
-	m->good = pp_get_u8(&p);
-	m->aux_size = pp_get_u32(&p);
-	memcpy(m->aux, p, H3_PIXEL_MEMO_AUX_SIZE);
-}
-
-static struct
-{
-	FILE *read, *write;
-	struct pixel_pack_entry *entries;   /* the read pack's (let go at the make's end), or the ones written */
-	long count, capacity;
-	struct pixel_pack_memo *memos;      /* the sandbox's, the same way */
-	long memo_count, memo_capacity;
-	boolean memo_off;                   /* HALO_H3_PIXEL_PACK_SANDBOX=0 */
-	unsigned long write_end;
-	long taken, made;
-	unsigned long taken_bytes;
-	long memo_taken, memo_missed, memo_withdrawn;
-	unsigned long memo_taken_bytes;
-	/* (the sandbox's models' pieces, h3_level_piece_memo_*: memos of the same
-	table, counted apart) */
-	boolean piece_off;                  /* HALO_H3_PIXEL_PACK_MODELS=0 */
-	long piece_noted, piece_withdrawn, piece_taken, piece_missed;
-	unsigned long piece_noted_bytes, piece_taken_bytes;
-	char path[512];
-	unsigned long bitmaps_version;      /* (the read pack's) the bitmaps' maker that made its plain bitmaps */
-	boolean bitmaps_refused;            /* its plain bitmaps another maker's: none taken (its made maps' and pieces' own keys) */
-} pixel_pack;
-
-/* (h3_level.h) The Vita's make on a PC: what a level's make does
-otherwise on a Vita than on a PC, each made the Vita's where
-h3_level_vita_make() (HALO_H3_VITA_MAKE=1) - the textures' largest side 256
-(HALO_H3_MAXIMUM_TEXTURE's default) and the sandbox's base maps' 256; no
-material passes' store (the Vita has none); no frame pass (h3_frame.c: the
-level made for a device without it - its atmosphere the level's fog and the
-sky's maps); the Halo 2 converters' Vita caps (h2_caps.c); no desktop water
-pass, no objects' light probes but the instances' per-vertex means
-(instance_light_keep), no atmosphere fog of the desktop, no sky
-ARGB, no baked repeats, no ODST layouts, no characters' AI (Forge's kinds
-and the Map Variant weapons made as on a PC, for a network game's same
-tags); the native bitmaps' budget 0. Not changed: the Vita's
-memory (its spill, kept blocks, the window) - room, not what is made */
-boolean h3_level_vita_make(void)
-{
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
-	return TRUE;
-#else
-	static int on = -1;
-
-	if (on < 0)
-	{
-		char const *setting = getenv("HALO_H3_VITA_MAKE");
-
-		on = setting && atoi(setting) != 0;
-		if (on)
-			platform_log("h3 level: levels made as the Vita makes them (HALO_H3_VITA_MAKE=1)");
-	}
-	return on != 0;
-#endif
-}
-
-/* (the written pack's counts, for a Vita make's manifest: h3_vita_maps.c) */
-static struct
-{
-	long bitmaps, maps, pieces, withdrawn;
-} vita_pack_counts;
-
-/* (the make's last audit sums, for the manifest) */
-static struct
-{
-	boolean known, file_known;
-	unsigned long tags, header, ranges, places, file;
-} audit_last;
-
-/* the textures made smaller than the map has them, for the Vita (the
-Vita's largest side): their names and sides, once each */
-static struct
-{
-	long count, listed;
-	char text[16384];
-	unsigned long used;
-} vita_reductions;
-
-/* (the memos, the written file: the sandbox's makers may note from a thread of their own) */
-static pthread_mutex_t pixel_pack_lock = PTHREAD_MUTEX_INITIALIZER;
-
-void h2_file_unbuffered(FILE *file);
-void h2_level_folder_create(void);
-
-H3_ALIGN static boolean pixel_pack_plain(struct bitmap const *b)
-{
-	return !b->generated && !b->composite && !b->product && b->mode != 2 && b->mode != 6 && !b->hazed && !b->keep && !b->kept &&
-		!b->held_rgba && !b->haze_cells && !b->haze_grid && !b->native && !b->lit_blend && !b->sky_illum && !b->sky_lit &&
-		b->h3_tag != NONE && b->page != NONE && b->size > 0;
-}
-
-H3_ALIGN static boolean vita_map_check(char const *path, unsigned long *size, unsigned long *check);
-
-/* (the Vita) a level compiled on a PC: d:\vitamaps\halo3\<level>\ (the
-data folder's vitamaps/halo3/<level>/, h3_vita_maps.c), its pack taken
-only if its manifest names this map - its size and check - and this
-format; else said why, and the pack in the modes' folder read as before
-(none: the level made here). TRUE and path set: that folder's pack */
-H3_ALIGN static boolean pixel_pack_compiled(char const *maps_directory, char const *name, char *path, unsigned long path_size)
-{
-	char manifest[400], line[512], map[700], source_map[256] = "", expected[300];
-	unsigned long source_size = 0, source_check = 0, size = 0, check = 0;
-	long format = -1;
-	boolean sized = FALSE, checked = FALSE;
-	FILE *file;
-
-	/* (what a send to the card left - patches, new files - put in place first: made_delta.h) */
-	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo3\\%s\\", name);
-	if (!made_delta_settle(manifest, line, sizeof(line)))
-		platform_log("h3 level: %s: vitamaps/halo3/%s: a send to the card could not be put in place whole: %s", name, name, line);
-	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo3\\%s\\manifest.txt", name);
-	file = fopen(manifest, "r");
-	if (!file)
-		return FALSE;
-	while (fgets(line, sizeof(line), file))
-	{
-		char *end = strpbrk(line, "\r\n");
-
-		if (end)
-			*end = 0;
-		if (!strncmp(line, "format ", 7))
-			format = atol(line + 7);
-		else if (!strncmp(line, "source_map ", 11))
-			snprintf(source_map, sizeof(source_map), "%s", line + 11);
-		else if (!strncmp(line, "source_size ", 12))
-			source_size = strtoul(line + 12, NULL, 10), sized = TRUE;
-		else if (!strncmp(line, "source_check ", 13))
-			source_check = strtoul(line + 13, NULL, 16), checked = TRUE;
-	}
-	fclose(file);
-	snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
-	if (format != H3_VITA_MAPS_FORMAT)
-	{
-		platform_log("h3 level: %s: vitamaps/halo3/%s was made for another version of Warthog Vita (format %ld, this one reads %d): not "
-			"used, the level is made here (make it again in Setup)", name, name, format, (int)H3_VITA_MAPS_FORMAT);
-		return FALSE;
-	}
-	snprintf(expected, sizeof(expected), "%s.map", name);
-	if (!vita_map_check(map, &size, &check) || !sized || !checked || size != source_size || check != source_check ||
-		strcasecmp(source_map, expected))
-	{
-		platform_log("h3 level: %s: vitamaps/halo3/%s was made from another map (%s, %lu bytes, check %08lx; this card's %s is %lu bytes, "
-			"check %08lx): not used, the level is made here (make it again in Setup from the same map)", name, name,
-			source_map[0] ? source_map : "?", source_size, source_check, expected, size, check);
-		return FALSE;
-	}
-	snprintf(path, path_size, "d:\\vitamaps\\halo3\\%s\\%s.h3pixels", name, name);
-	platform_log("h3 level: %s: the level compiled on a PC taken (vitamaps/halo3/%s: made from %s, %lu bytes, check %08lx)", name, name,
-		source_map, source_size, source_check);
-	return TRUE;
-}
-
-/* (a level's make begins) its pack opened to read, or begun to write */
-H3_ALIGN static void pixel_pack_begin(char const *maps_directory, char const *name)
-{
-	char const *setting = getenv("HALO_H3_PIXEL_PACK"), *writing = getenv("HALO_H3_PIXEL_PACK_WRITE");
-	char const *sandbox = getenv("HALO_H3_PIXEL_PACK_SANDBOX"), *pieces = getenv("HALO_H3_PIXEL_PACK_MODELS");
-	long k;
-#ifndef HALO_VITA
-	/* (xbox_files.c's: the computer's own path opened as it is - this unit's
-	fopen takes Xbox paths, and a path with no drive as one under the data
-	folder) */
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
-	boolean host = folder && *folder;
-#endif
-	unsigned long footer[8], magic = 0;
-
-	/* (a level made again to fit: the first try's pack) */
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (pixel_pack.read)
-		fclose(pixel_pack.read);
-	if (pixel_pack.write)
-		fclose(pixel_pack.write);
-	free(pixel_pack.entries);
-	free(pixel_pack.memos);
-	memset(&pixel_pack, 0, sizeof(pixel_pack));
-	pixel_pack.memo_off = sandbox && !atoi(sandbox);
-	pixel_pack.piece_off = pixel_pack.memo_off || (pieces && !atoi(pieces));
-	pthread_mutex_unlock(&pixel_pack_lock);
-	if (make_part.active)
-		return;
-	if (h3t4_wanted())
-	{
-		if (writing && atoi(writing))
-			platform_log("h3 level: no pixel pack written: the material passes' store is on (HALO_H3_TEX_ROUND4=0 for a builder's run)");
-		return;
-	}
-	if (!pixel_pack_layout_check())
-		return;
-#ifndef HALO_VITA
-	if (host)
-		snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s/%s.h3pixels", folder, name);
-	else
-#endif
-	snprintf(pixel_pack.path, sizeof(pixel_pack.path), "%s\\%s.h3pixels", H2_LEVEL_FOLDER, name);
-	if (writing && atoi(writing))
-	{
-		h2_level_folder_create();
-#ifndef HALO_VITA
-		if (host)
-			pixel_pack.write = platform_host_fopen(pixel_pack.path, "wb");
-		else
-#endif
-		pixel_pack.write = fopen(pixel_pack.path, "wb");
-		if (!pixel_pack.write)
-			platform_log("h3 level: %s: the pixel pack cannot be written", pixel_pack.path);
-		return;
-	}
-#ifdef HALO_VITA
-	if (setting && !atoi(setting))
-		return;
-	/* (a level compiled on a PC, in its own folder, first) */
-	pixel_pack_compiled(maps_directory, name, pixel_pack.path, sizeof(pixel_pack.path));
-#else
-	(void)maps_directory;
-	if (!setting || !atoi(setting))
-		return;
-#endif
-#ifndef HALO_VITA
-	if (host)
-		pixel_pack.read = platform_host_fopen(pixel_pack.path, "rb");
-	else
-#endif
-	pixel_pack.read = fopen(pixel_pack.path, "rb");
-	if (!pixel_pack.read)
-		return;
-	h2_file_unbuffered(pixel_pack.read);
-	memset(footer, 0, sizeof(footer));
-	{
-		unsigned char raw[32], *records = NULL;
-		unsigned char const *q = raw;
-		unsigned long n;
-
-		if (fseek(pixel_pack.read, -(long)sizeof(raw), SEEK_END) == 0 && fread(raw, 1, sizeof(raw), pixel_pack.read) == sizeof(raw))
-			pack_footer_get(q, footer);
-		magic = footer[0];
-		if (footer[0] != PIXEL_PACK_MAGIC || footer[1] != PIXEL_PACK_ENTRY_BYTES || footer[4] != PIXEL_PACK_MEMO_BYTES ||
-			(footer[7] != PIXEL_PACK_VERSION && footer[7] != 3) || footer[2] > 65536 || footer[5] > 65536 || !(footer[2] || footer[5]) ||
-			(pixel_pack.entries = malloc((footer[2] + 1) * sizeof(struct pixel_pack_entry))) == NULL ||
-			(pixel_pack.memos = malloc((footer[5] + 1) * sizeof(struct pixel_pack_memo))) == NULL ||
-			(records = malloc(footer[2] * PIXEL_PACK_ENTRY_BYTES + footer[5] * PIXEL_PACK_MEMO_BYTES + 1)) == NULL ||
-			fseek(pixel_pack.read, (long)footer[3], SEEK_SET) != 0 ||
-			fread(records, PIXEL_PACK_ENTRY_BYTES, footer[2], pixel_pack.read) != footer[2] ||
-			fseek(pixel_pack.read, (long)footer[6], SEEK_SET) != 0 ||
-			fread(records + footer[2] * PIXEL_PACK_ENTRY_BYTES, PIXEL_PACK_MEMO_BYTES, footer[5], pixel_pack.read) != footer[5])
-		{
-			footer[5] = 0;
-			footer[0] = 0;
-		}
-		else
-		{
-			/* (the bitmaps' maker: version 4's trailer, version 3's the first) */
-			pixel_pack.bitmaps_version = 1;
-			if (footer[7] >= 4)
-			{
-				unsigned char trailer[PIXEL_PACK_TRAILER];
-				unsigned char const *t = trailer;
-
-				if (fseek(pixel_pack.read, -(long)(sizeof(raw) + PIXEL_PACK_TRAILER), SEEK_END) == 0 &&
-					fread(trailer, 1, sizeof(trailer), pixel_pack.read) == sizeof(trailer) && pack_get(&t, 4) == PIXEL_PACK_TRAILER_MAGIC)
-					pixel_pack.bitmaps_version = (unsigned long)pack_get(&t, 4);
-				else
-					pixel_pack.bitmaps_version = 0;
-			}
-			pixel_pack.bitmaps_refused = pixel_pack.bitmaps_version != H3_LEVEL_BITMAPS_VERSION;
-			for (n = 0; n < footer[2]; n++)
-				pixel_pack_entry_get(records + n * PIXEL_PACK_ENTRY_BYTES, &pixel_pack.entries[n]);
-			for (n = 0; n < footer[5]; n++)
-				pixel_pack_memo_get(records + footer[2] * PIXEL_PACK_ENTRY_BYTES + n * PIXEL_PACK_MEMO_BYTES, &pixel_pack.memos[n]);
-		}
-		free(records);
-	}
-	/* (a memo whose bytes are not in the file's data: not this file's) */
-	for (k = 0; k < (long)footer[5]; k++)
-	{
-		struct pixel_pack_memo const *m = &pixel_pack.memos[k];
-
-		if (m->data_offset > footer[3] || m->size > footer[3] - m->data_offset)
-			footer[0] = 0;
-	}
-	if (footer[0] != PIXEL_PACK_MAGIC)
-	{
-		platform_log("h3 level: %s: not a pixel pack of this version (%s): the level's pixels are made", pixel_pack.path,
-			magic == 0x32787033UL ? "an older one, its records the build's own structures" : magic == PIXEL_PACK_MAGIC ?
-			"its records' sizes or version differ, or it is cut short" : "another file");
-		free(pixel_pack.entries);
-		free(pixel_pack.memos);
-		fclose(pixel_pack.read);
-		k = pixel_pack.memo_off | (pixel_pack.piece_off << 1);
-		memset(&pixel_pack, 0, sizeof(pixel_pack));
-		pixel_pack.memo_off = (boolean)(k & 1);
-		pixel_pack.piece_off = (boolean)((k >> 1) & 1);
-		return;
-	}
-	pixel_pack.count = (long)footer[2];
-	pixel_pack.memo_count = (long)footer[5];
-	platform_log("h3 level: %s: a pixel pack of %ld bitmaps and %ld of the sandbox's made maps and models' pieces%s", pixel_pack.path,
-		pixel_pack.count, pixel_pack.memo_count, pixel_pack.memo_off ? " (not taken: HALO_H3_PIXEL_PACK_SANDBOX=0)" :
-		pixel_pack.piece_off ? " (the models' pieces not taken: HALO_H3_PIXEL_PACK_MODELS=0)" : "");
-	if (pixel_pack.bitmaps_refused)
-		platform_log("h3 level: %s: its %ld bitmaps were made by another version of the bitmaps' maker (%lu, this one %d): made "
-			"here; its made maps and pieces taken by their own keys", pixel_pack.path, pixel_pack.count, pixel_pack.bitmaps_version,
-			(int)H3_LEVEL_BITMAPS_VERSION);
-}
-
-/* (a level's make ends) the written pack's index and footer; the read
-pack's index let go (its file stays open for the ranges: pixel_pack_close) */
-H3_ALIGN static void pixel_pack_end(boolean made)
-{
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (pixel_pack.write)
-	{
-		unsigned long footer[8] = { PIXEL_PACK_MAGIC, PIXEL_PACK_ENTRY_BYTES, (unsigned long)pixel_pack.count, pixel_pack.write_end,
-			PIXEL_PACK_MEMO_BYTES, (unsigned long)pixel_pack.memo_count,
-			pixel_pack.write_end + (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES, PIXEL_PACK_VERSION };
-		unsigned long n, bytes = (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES + (unsigned long)pixel_pack.memo_count *
-			PIXEL_PACK_MEMO_BYTES + PIXEL_PACK_TRAILER + 32;
-		unsigned char *records = malloc(bytes + 1), *q;
-		boolean ok = made && records && (pixel_pack.count || pixel_pack.memo_count);
-
-		if (records)
-		{
-			for (n = 0; n < (unsigned long)pixel_pack.count; n++)
-				pixel_pack_entry_put(&pixel_pack.entries[n], records + n * PIXEL_PACK_ENTRY_BYTES);
-			q = records + (unsigned long)pixel_pack.count * PIXEL_PACK_ENTRY_BYTES;
-			for (n = 0; n < (unsigned long)pixel_pack.memo_count; n++)
-				pixel_pack_memo_put(&pixel_pack.memos[n], q + n * PIXEL_PACK_MEMO_BYTES);
-			q += (unsigned long)pixel_pack.memo_count * PIXEL_PACK_MEMO_BYTES;
-			pack_put(&q, PIXEL_PACK_TRAILER_MAGIC, 4);
-			pack_put(&q, H3_LEVEL_BITMAPS_VERSION, 4);
-			pack_put(&q, 0, 8);
-			pack_footer_put(q, footer);
-		}
-		ok = ok && fwrite(records, 1, bytes, pixel_pack.write) == bytes;
-		free(records);
-
-		fclose(pixel_pack.write);
-		pixel_pack.write = NULL;
-		if (!ok)
-			remove(pixel_pack.path);
-		vita_pack_counts.bitmaps = ok ? pixel_pack.count : 0;
-		vita_pack_counts.maps = ok ? pixel_pack.memo_count - pixel_pack.piece_noted - (pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn) : 0;
-		vita_pack_counts.pieces = ok ? pixel_pack.piece_noted - pixel_pack.piece_withdrawn : 0;
-		vita_pack_counts.withdrawn = pixel_pack.memo_withdrawn;
-		platform_log("h3 level: %s: %s, %ld bitmaps, %ld of the sandbox's made maps (%ld more taken back), %ld of its models' pieces "
-			"(%lu KB; %ld more taken back), %lu KB", pixel_pack.path, ok ? "the pixel pack written" : "no pixel pack written", pixel_pack.count,
-			pixel_pack.memo_count - pixel_pack.piece_noted - (pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn),
-			pixel_pack.memo_withdrawn - pixel_pack.piece_withdrawn, pixel_pack.piece_noted - pixel_pack.piece_withdrawn,
-			pixel_pack.piece_noted_bytes / 1024, pixel_pack.piece_withdrawn, pixel_pack.write_end / 1024);
-	}
-	else if (pixel_pack.read)
-		platform_log("h3 level: the pixel pack gave %ld bitmaps (%lu KB), %ld were made here; of the sandbox's made maps %ld (%lu KB), "
-			"%ld were made here; of its models' pieces %ld (%lu KB), %ld were made here", pixel_pack.taken, pixel_pack.taken_bytes / 1024,
-			pixel_pack.made, pixel_pack.memo_taken, pixel_pack.memo_taken_bytes / 1024, pixel_pack.memo_missed, pixel_pack.piece_taken,
-			pixel_pack.piece_taken_bytes / 1024, pixel_pack.piece_missed);
-	free(pixel_pack.entries);
-	pixel_pack.entries = NULL;
-	pixel_pack.count = pixel_pack.capacity = 0;
-	free(pixel_pack.memos);
-	pixel_pack.memos = NULL;
-	pixel_pack.memo_count = pixel_pack.memo_capacity = 0;
-	if (pixel_pack.read && !made)
-	{
-		fclose(pixel_pack.read);
-		pixel_pack.read = NULL;
-	}
-	pthread_mutex_unlock(&pixel_pack_lock);
-}
-
-H3_ALIGN static void pixel_pack_close(void)
-{
-	if (pixel_pack.read)
-		fclose(pixel_pack.read);
-	pixel_pack.read = NULL;
-}
-
-H3_ALIGN static boolean pixel_pack_read(unsigned long offset, unsigned long size, unsigned char *out)
-{
-	return pixel_pack.read && fseek(pixel_pack.read, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, pixel_pack.read) == size;
-}
-
-/* (the builder) a bitmap made and written, noted */
-H3_ALIGN static void pixel_pack_note(struct bitmap const *before, struct bitmap const *after, unsigned char const *bytes, unsigned long size,
-	float const *scale_mean)
-{
-	struct pixel_pack_entry *e;
-
-	if (!pixel_pack.write || !size || !after->written || !pixel_pack_plain(before) || !pixel_pack_plain(after))
-		return;
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (!pixel_pack.write)
-	{
-		pthread_mutex_unlock(&pixel_pack_lock);
-		return;
-	}
-	if (pixel_pack.count >= pixel_pack.capacity)
-	{
-		long capacity = pixel_pack.capacity ? 2 * pixel_pack.capacity : 256;
-		struct pixel_pack_entry *grown = realloc(pixel_pack.entries, (size_t)capacity * sizeof(*grown));
-
-		if (!grown)
-		{
-			pthread_mutex_unlock(&pixel_pack_lock);
-			return;
-		}
-		pixel_pack.entries = grown;
-		pixel_pack.capacity = capacity;
-	}
-	if (fwrite(bytes, 1, size, pixel_pack.write) != size)
-	{
-		platform_log("h3 level: the pixel pack's write failed: none written");
-		fclose(pixel_pack.write);
-		pixel_pack.write = NULL;
-		remove(pixel_pack.path);
-		pthread_mutex_unlock(&pixel_pack_lock);
-		return;
-	}
-	e = &pixel_pack.entries[pixel_pack.count++];
-	memset(e, 0, sizeof(*e));
-	e->data_offset = pixel_pack.write_end;
-	e->size = size;
-	e->scaled = scale_mean != NULL;
-	e->scale_mean = scale_mean ? *scale_mean : 0.0f;
-	pixel_pack_bitmap_put(before, e->before);
-	{
-		struct bitmap noted = *after;
-
-		noted.file_offset = 0;
-		pixel_pack_bitmap_put(&noted, e->after);
-	}
-	pixel_pack.write_end += size;
-	pthread_mutex_unlock(&pixel_pack_lock);
-}
-
-H3_ALIGN static void stream_put_pixel_pack(struct stream *s, unsigned long pack_offset, unsigned long size)
-{
-	if (!s->failed && !direct_range_add(stream_offset(s), size, _direct_range_pixel_pack, NULL, pack_offset))
-		s->failed = TRUE;
-	s->total += size;
-}
-
-/* a bitmap about to be read and made: TRUE when the pack has it, the bitmap
-then as the builder left it and its pixels the pack's */
-H3_ALIGN static boolean pixel_pack_take(struct build *build, struct bitmap *b)
-{
-	unsigned char record[PIXEL_PACK_BITMAP_BYTES];
-	long k;
-
-	if (!pixel_pack.read || !pixel_pack.entries || pixel_pack.bitmaps_refused || b->written || !pixel_pack_plain(b))
-		return FALSE;
-	pixel_pack_bitmap_put(b, record);
-	for (k = 0; k < pixel_pack.count; k++)
-	{
-		struct pixel_pack_entry const *e = &pixel_pack.entries[k];
-		struct bitmap after;
-
-		if (memcmp(e->before, record, sizeof(record)))
-			continue;
-		if (e->scaled != (unsigned long)(b->scale_source != NONE) || (e->scaled && e->scale_mean != bitmap_scale_mean(build, b)))
-			continue;
-		if (!pixel_pack_bitmap_get(e->after, &after))
-			continue;
-		*b = after;
-		stream_pad(build->stream, 0x80);
-		b->file_offset = stream_offset(build->stream);
-		b->file_size = e->size;
-		stream_put_pixel_pack(build->stream, e->data_offset, e->size);
-		b->written = TRUE;
-		build->result->bitmap_bytes += e->size;
-		pixel_pack.taken++;
-		pixel_pack.taken_bytes += e->size;
-		/* (the tag image's writer: given by the pack, not made by the read) */
-		if (level_image_made.pack_taken && b >= build->bitmaps && b < build->bitmaps + level_image_made.count)
-			level_image_made.pack_taken[b - build->bitmaps] = 1;
-		return TRUE;
-	}
-	return FALSE;
-}
-
-/* ---------- the sandbox's made maps in the pixel pack (h3_level.h) */
-
-int h3_level_pixel_memo_mode(void)
-{
-	int mode;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	mode = pixel_pack.memo_off ? 0 : pixel_pack.write ? 2 : pixel_pack.read && pixel_pack.memos && pixel_pack.memo_count ? 1 : 0;
-	pthread_mutex_unlock(&pixel_pack_lock);
-	return mode;
-}
-
-unsigned long h3_level_pixel_memo_sum(void const *bytes, unsigned long size)
-{
-	unsigned char const *b = bytes;
-	unsigned long sum = 2166136261UL, i;
-
-	for (i = 0; i < size; i++)
-		sum = ((sum ^ b[i]) * 16777619UL) & 0xFFFFFFFFUL;
-	return sum;
-}
-
-/* (under the lock) the memo of a key; NULL none */
-H3_ALIGN static struct pixel_pack_memo *pixel_pack_memo_find(unsigned char const *key)
-{
-	long k;
-
-	for (k = 0; k < pixel_pack.memo_count; k++)
-	{
-		if (!memcmp(pixel_pack.memos[k].key, key, H3_PIXEL_MEMO_KEY_SIZE))
-			return &pixel_pack.memos[k];
-	}
-	return NULL;
-}
-
-/* (under the lock) a memo of the read pack taken: TRUE and memo set if it
-has the key */
-H3_ALIGN static boolean pixel_pack_memo_take(unsigned char const *key, struct h3_pixel_memo *memo, boolean piece)
-{
-	struct pixel_pack_memo const *m;
-	boolean found = FALSE;
-
-	if (pixel_pack.read && pixel_pack.memos && !pixel_pack.memo_off && !(piece && pixel_pack.piece_off))
-	{
-		m = pixel_pack_memo_find(key);
-		if (m && m->good && m->size)
-		{
-			memcpy(memo->name, m->name, sizeof(memo->name));
-			memo->name[sizeof(memo->name) - 1] = 0;
-			memo->width = m->width;
-			memo->height = m->height;
-			memo->format = m->format;
-			memo->mipmaps = m->mipmaps;
-			memo->size = m->size;
-			memo->sum = m->sum;
-			memo->pack_offset = m->data_offset;
-			memo->aux_size = m->aux_size <= sizeof(memo->aux) ? m->aux_size : 0;
-			memcpy(memo->aux, m->aux, sizeof(memo->aux));
-			if (piece)
-				pixel_pack.piece_taken++, pixel_pack.piece_taken_bytes += m->size;
-			else
-				pixel_pack.memo_taken++, pixel_pack.memo_taken_bytes += m->size;
-			found = TRUE;
-		}
-		else if (piece)
-			pixel_pack.piece_missed++;
-		else
-			pixel_pack.memo_missed++;
-	}
-	return found;
-}
-
-boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo)
-{
-	boolean found;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	found = pixel_pack_memo_take(key, memo, FALSE);
-	pthread_mutex_unlock(&pixel_pack_lock);
-	return found;
-}
-
-H3_ALIGN static void pixel_pack_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels, boolean piece);
-
-void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels)
-{
-	pixel_pack_memo_note(key, memo, pixels, FALSE);
-}
-
-H3_ALIGN static void pixel_pack_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels, boolean piece)
-{
-	struct pixel_pack_memo *m;
-
-	memo->sum = h3_level_pixel_memo_sum(pixels, memo->size);
-	memo->pack_offset = 0;
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (!pixel_pack.write || pixel_pack.memo_off || (piece && pixel_pack.piece_off) || !memo->size)
-	{
-		pthread_mutex_unlock(&pixel_pack_lock);
-		return;
-	}
-	/* (made before under this key: the same bytes, or the key does not say
-	what they are - never taken) */
-	if ((m = pixel_pack_memo_find(key)) != NULL)
-	{
-		if (m->good && (m->size != memo->size || m->sum != memo->sum || m->width != memo->width || m->height != memo->height ||
-			m->format != memo->format || m->mipmaps != memo->mipmaps || strcmp(m->name, memo->name) || m->aux_size != memo->aux_size ||
-			memcmp(m->aux, memo->aux, sizeof(m->aux))))
-		{
-			platform_log("h3 level: the pixel pack: one key, two made maps (%ux%u format %u, %lu bytes and %ux%u format %u, %lu bytes, %s): "
-				"not kept", m->width, m->height, m->format, m->size, memo->width, memo->height, memo->format, memo->size, memo->name);
-			m->good = 0;
-			pixel_pack.memo_withdrawn++;
-			if (piece)
-				pixel_pack.piece_withdrawn++;
-		}
-		pthread_mutex_unlock(&pixel_pack_lock);
-		return;
-	}
-	if (pixel_pack.memo_count >= pixel_pack.memo_capacity)
-	{
-		long capacity = pixel_pack.memo_capacity ? 2 * pixel_pack.memo_capacity : 1024;
-		struct pixel_pack_memo *grown = realloc(pixel_pack.memos, (size_t)capacity * sizeof(*grown));
-
-		if (!grown)
-		{
-			pthread_mutex_unlock(&pixel_pack_lock);
-			return;
-		}
-		pixel_pack.memos = grown;
-		pixel_pack.memo_capacity = capacity;
-	}
-	if (fwrite(pixels, 1, memo->size, pixel_pack.write) != memo->size)
-	{
-		platform_log("h3 level: the pixel pack's write failed: none written");
-		fclose(pixel_pack.write);
-		pixel_pack.write = NULL;
-		remove(pixel_pack.path);
-		pthread_mutex_unlock(&pixel_pack_lock);
-		return;
-	}
-	m = &pixel_pack.memos[pixel_pack.memo_count++];
-	memset(m, 0, sizeof(*m));
-	memcpy(m->key, key, H3_PIXEL_MEMO_KEY_SIZE);
-	snprintf(m->name, sizeof(m->name), "%s", memo->name);
-	m->aux_size = memo->aux_size <= sizeof(m->aux) ? memo->aux_size : 0;
-	memcpy(m->aux, memo->aux, sizeof(m->aux));
-	m->data_offset = pixel_pack.write_end;
-	m->size = memo->size;
-	m->sum = memo->sum;
-	m->width = memo->width;
-	m->height = memo->height;
-	m->format = memo->format;
-	m->mipmaps = memo->mipmaps;
-	m->good = 1;
-	pixel_pack.write_end += memo->size;
-	if (piece)
-		pixel_pack.piece_noted++, pixel_pack.piece_noted_bytes += memo->size;
-	pthread_mutex_unlock(&pixel_pack_lock);
-}
-
-/* ---------- the sandbox's models' pieces in the pixel pack (h3_level.h) */
-
-int h3_level_piece_memo_mode(void)
-{
-	int mode;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	mode = pixel_pack.memo_off || pixel_pack.piece_off ? 0 : pixel_pack.write ? 2 :
-		pixel_pack.read && pixel_pack.memos && pixel_pack.memo_count ? 1 : 0;
-	pthread_mutex_unlock(&pixel_pack_lock);
-	return mode;
-}
-
-boolean h3_level_piece_memo_take(unsigned char const *key, struct h3_pixel_memo *memo)
-{
-	boolean found;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	found = pixel_pack_memo_take(key, memo, TRUE);
-	pthread_mutex_unlock(&pixel_pack_lock);
-	return found;
-}
-
-void h3_level_piece_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, void const *bytes)
-{
-	pixel_pack_memo_note(key, memo, bytes, TRUE);
-}
-
-void h3_level_piece_memo_withdraw(unsigned char const *key, char const *why)
-{
-	struct pixel_pack_memo *m;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (pixel_pack.write && (m = pixel_pack_memo_find(key)) != NULL && m->good)
-	{
-		platform_log("h3 level: the pixel pack: a model's piece (%s) %s: not kept", m->name, why);
-		m->good = 0;
-		pixel_pack.memo_withdrawn++;
-		pixel_pack.piece_withdrawn++;
-	}
-	pthread_mutex_unlock(&pixel_pack_lock);
-}
-
-void h3_level_pixel_memo_check(unsigned char const *key, struct h3_pixel_memo const *now, unsigned char const *pixels)
-{
-	unsigned long sum = h3_level_pixel_memo_sum(pixels, now->size);
-	struct pixel_pack_memo *m;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	if (pixel_pack.write && (m = pixel_pack_memo_find(key)) != NULL && m->good &&
-		(m->size != now->size || m->sum != sum || m->width != now->width || m->height != now->height || m->format != now->format ||
-			m->mipmaps != now->mipmaps))
-	{
-		platform_log("h3 level: the pixel pack: a made map (%ux%u format %u, %lu bytes) was changed before it went to the level's file "
-			"(%ux%u format %u, %lu bytes): not kept", m->width, m->height, m->format, m->size, now->width, now->height, now->format,
-			now->size);
-		m->good = 0;
-		pixel_pack.memo_withdrawn++;
-	}
-	pthread_mutex_unlock(&pixel_pack_lock);
-}
-
-boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out)
-{
-	boolean ok;
-
-	pthread_mutex_lock(&pixel_pack_lock);
-	ok = pixel_pack_read(pack_offset, size, out);
-	pthread_mutex_unlock(&pixel_pack_lock);
-	return ok;
-}
-
-unsigned long h3_level_pixel_memo_put(void *stream, unsigned long pack_offset, unsigned long size)
-{
-	struct stream *s = stream;
-	unsigned long at;
-
-	stream_pad(s, 0x80);
-	at = stream_offset(s);
-	stream_put_pixel_pack(s, pack_offset, size);
-	return at;
-}
-
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
 	struct stream *stream = build->stream;
 	float scale_mean = bitmap_scale_mean(build, b);
 	unsigned char *made = NULL, *bytes;
 	unsigned long got = 0;
-	struct bitmap before = *b;
-	unsigned long long untile_at, made_at;
 
-	/* (a bitmap the pack has after all - its record as noted only now: its
-	pixels were read, but are not made) */
-	if (pixel_pack_take(build, b))
-		return;
-	if (pixel_pack.read)
-		pixel_pack.made++;
-	untile_at = vita_host_time_us();
 	bitmap_untile(b, p);
-	made_at = vita_host_time_us();
 
 	h3t4_substitute_keep(build, b, p, b->scale_source != NONE ? &scale_mean : NULL);
 	bytes = bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, FALSE, p, &got, &made);
 	if (!bytes)
 		return;
-	bitmap_times_note(&before, b, made_at - untile_at, vita_host_time_us() - made_at, got);
 	stream_pad(stream, 0x80);
 	b->file_offset = stream_offset(stream);
 	h3t4_substitute_offset(build, b, b->file_offset);
 	b->file_size = got;
 	stream_put_pixels(stream, bytes, got);
-	b->written = TRUE;
-	pixel_pack_note(&before, b, bytes, got, b->scale_source != NONE ? &scale_mean : NULL);
 	free(made);
+	b->written = TRUE;
 	build->result->bitmap_bytes += got;
 	if (getenv("HALO_H3_DEBUG"))
 		fprintf(stderr, "h3 level: bitmap written %lu %ux%u %s (format %d mode %d convert %d)\n", got, b->width, b->height, b->path, (int)b->format, (int)b->mode, (int)b->convert);
@@ -17134,7 +15572,7 @@ H3_ALIGN static unsigned long native_kept_budget(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 		long mb = setting ? atol(setting) : 0;
 #else
-		long mb = setting ? atol(setting) : h3_level_vita_make() ? 0 : 192;
+		long mb = setting ? atol(setting) : 192;
 #endif
 
 		native_kept.budget = mb > 0 ? (unsigned long)mb << 20 : 0;
@@ -17320,10 +15758,6 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 }
 
 void cache_file_request_finish(void *completion_flag, int ok);
-/* (platform.h: the memory a read wrote marked written, so that a texture
-decoded from those addresses before is decoded again - the Vita's memory
-watch, vita_memory_watch.c, sees no write but those it is told of) */
-void memory_watch_prepare_write(void *address, unsigned long size);
 
 H3_ALIGN static void *native_worker(void *unused)
 {
@@ -17348,8 +15782,6 @@ H3_ALIGN static void *native_worker(void *unused)
 		ok = native_bitmap_read(job->record, job->start, job->size, job->out);
 		if (job->zeros)
 			memset(job->out + job->size, 0, job->zeros);
-		/* (written: marked, as h3_level_direct_read's copies are) */
-		memory_watch_prepare_write(job->out, job->size + job->zeros);
 		cache_file_request_finish(job->completion, ok);
 		free(job);
 		pthread_mutex_lock(&native_workers.lock);
@@ -17447,7 +15879,8 @@ H3_ALIGN static void sky_atmosphere_color(struct build *build, float elevation, 
 	}
 }
 
-/* (a device with no frame pass: a desktop renderer without it, the Vita's make) the level's atmosphere (its first setting, the
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+/* (the desktop) the level's atmosphere (its first setting, the
 one Halo 3 draws the level's surfaces through - atmosphere.fx's
 compute_scattering, atmosphere_scatter) as this engine's sky's outdoor fog,
 the one a CE sky gives every cluster that shows it: a linear ramp of
@@ -17549,8 +15982,6 @@ H3_ALIGN static boolean atmosphere_fog(struct build *build, float fog[6])
 		a->name, fog[0], fog[1], fog[2], fog[3], fog[4], fog[5], half, a->sea_level, a->distance_bias, a->maximum_thickness, build->view_point[0], build->view_point[1], build->view_point[2]);
 	return TRUE;
 }
-
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
 /* (the desktop) whether Halo 3 draws the level's sky as its
 atmosphere's inscatter alone: the sky setting's extinction to the sky
@@ -17715,21 +16146,6 @@ H3_ALIGN static void lit_blend_write(struct build *build)
 			stream_put_pixels(build->stream, made, made_size);
 			b->written = TRUE;
 			build->result->bitmap_bytes += made_size;
-			/* (the tag image's note of it) */
-			if (!make_part.active && level_image_marks.lit_count < LEVEL_IMAGE_MADE_BITMAPS)
-			{
-				long n = level_image_marks.lit_count++;
-
-				level_image_marks.lit[n].bitmap = (unsigned long)i;
-				level_image_marks.lit[n].width = b->width;
-				level_image_marks.lit[n].height = b->height;
-				level_image_marks.lit[n].format = b->format;
-				level_image_marks.lit[n].mipmaps = b->mipmaps;
-				level_image_marks.lit[n].offset = b->file_offset;
-				level_image_marks.lit[n].size = b->file_size;
-			}
-			else if (!make_part.active)
-				level_image_marks.lit_count = LEVEL_IMAGE_MADE_BITMAPS + 1;
 		}
 		free(made);
 		free(b->held_rgba);
@@ -20398,7 +18814,6 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			struct vertex_buffer *v = &build->bsp_geometry.vertex_buffers[c->index];
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			long n, count = (long)(r->size / 20);
-			boolean vita_make = h3_level_vita_make();
 
 			/* (an Xbox 360 map's are in this order already - four bytes a
 			word, the exponent last, not a big-endian word -, but their
@@ -20466,10 +18881,7 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 				for (w = 0; v->sh && w < 5; w++)
 				{
 					unsigned char const *word = r->out + 20 * n + 4 * w;
-					/* (a Vita make keeps these, the instances' means (instance_light_keep): worked in doubles and
-					rounded once, as the C libraries' exp2f differ in their last bit between the PC and the Vita) */
-					float scale = vita_make ? (float)exp2((double)((word[3] / 255.0f * 2.0f - 1.0f) * 31.75f)) :
-						exp2f((word[3] / 255.0f * 2.0f - 1.0f) * 31.75f);
+					float scale = exp2f((word[3] / 255.0f * 2.0f - 1.0f) * 31.75f);
 
 					v->sh[15 * n + 3 * w] = (word[0] / 255.0f * 2.0f - 1.0f) * scale;
 					v->sh[15 * n + 3 * w + 1] = (word[1] / 255.0f * 2.0f - 1.0f) * scale;
@@ -20498,85 +18910,6 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 /* ---------- private code: gathering */
 
 /* a request added (grown as need be); NULL if out of memory */
-/* (h3vita) the instanced geometry's collision arrays read where they are
-used (build->definition_requests, level_read's) into the make's scratch:
-outside the window on the Vita, where nothing else of the make's stays.
-FALSE (the make failed, and why) if they cannot be read */
-H3_ALIGN static boolean definition_collisions_read(struct build *build)
-{
-	long n = build->definition_request_count, i;
-	struct h3_page_request *q;
-	struct request_context *c;
-	char why[H3_CACHE_WHY_SIZE];
-	unsigned long long at;
-	boolean read;
-
-	if (build->definition_collisions_held)
-		return TRUE;
-	if (!n)
-	{
-		build->definition_collisions_held = TRUE;
-		return TRUE;
-	}
-	q = malloc((size_t)n * sizeof(*q));
-	c = calloc((size_t)n, sizeof(*c));
-	if (!q || !c)
-	{
-		free(q);
-		free(c);
-		return build_fail(build, "out of memory"), FALSE;
-	}
-	for (i = 0; i < n; i++)
-	{
-		q[i] = build->definition_requests[i];
-		q[i].out = NULL;
-		q[i].got = FALSE;
-		c[i].build = build;
-		c[i].kind = REQUEST_DEFINITION_COLLISION;
-		c[i].index = -2L - (long)(intptr_t)build->definition_requests[i].context;
-		q[i].context = &c[i];
-		q[i].done = request_done;
-	}
-	at = vita_host_time_us();
-	why[0] = 0;
-	read = h3_cache_pages_read_scratch(build->cache, q, n, why, sizeof(why));
-	make_times.collisions += vita_host_time_us() - at;
-	make_times.collision_reads++;
-	for (i = 0; i < n; i++)
-	{
-		if (!q[i].got)
-			free(q[i].out);
-	}
-	free(q);
-	free(c);
-	/* (held - even if not all read: let go whole by definition_collisions_let_go) */
-	build->definition_collisions_held = TRUE;
-	if (!read)
-		return build_fail(build, why[0] ? why : "its instanced geometry's collision cannot be read"), FALSE;
-	return TRUE;
-}
-
-/* (h3vita) the instanced geometry's collision arrays let go - their counts
-kept (key_collision's) - until definition_collisions_read reads them again;
-nothing if they were read with the level (HALO_H3_COLLISION_LATER=0) */
-H3_ALIGN static void definition_collisions_let_go(struct build *build)
-{
-	long i;
-	int k;
-
-	if (!build->definition_request_count)
-		return;
-	for (i = 0; i < build->definition_count && build->definition_collision; i++)
-	{
-		for (k = 0; k < 8; k++)
-		{
-			free(build->definition_collision[i].arrays[k]);
-			build->definition_collision[i].arrays[k] = NULL;
-		}
-	}
-	build->definition_collisions_held = FALSE;
-}
-
 H3_ALIGN static struct h3_page_request *request_add(struct h3_page_request **requests, long *count, long *capacity)
 {
 	struct h3_page_request *r;
@@ -21197,19 +19530,23 @@ whether Forge is on or not. They are tags of the made level, and a network
 game needs the same tags on every machine: with Forge's setting deciding, a
 dedicated server (Forge off by default) made fewer tags than a joining
 computer (Forge on), every weapon after them had another number there, and
-the joiner spawned with no weapon. The Vita (and the Vita's make on a PC)
-makes them too: a Vita joining a PC's game, or hosting one, needs the PC's
-tags, and the Vita build has no Forge setting. HALO_H3_FORGE_KINDS=0 never */
+the joiner spawned with no weapon. Not on the Vita (its memory: Forge's
+rule, game.forge, stays). HALO_H3_FORGE_KINDS=0 never */
+int config_boolean(char const *name);
 H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
 {
 	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
 		return FALSE;
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	if (!config_boolean("game.forge"))
+		return FALSE;
+#endif
 	return h3_cache_read16(build->cache, build->scenario) == 1;
 }
 
 /* (mp-gaps) whether a multiplayer map's Map Variant weapon palette's kinds are made whether Forge is on or not: the
 weapons the map holds for its game types and variants beside the ones its own placements name (the beam rifle on
-ten of the eleven disc maps). The Vita too, for a network game's same tags. HALO_H3_MAP_VARIANT_WEAPONS=0: as
+ten of the eleven disc maps). Not on the Vita (its memory: Forge's rule stays). HALO_H3_MAP_VARIANT_WEAPONS=0: as
 before (Forge's rule alone) */
 H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
 {
@@ -21217,6 +19554,10 @@ H3_ALIGN static boolean h3_map_variant_weapons_wanted(struct build *build)
 
 	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
 		return FALSE;
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	if (!setting)
+		return FALSE;
+#endif
 	return h3_cache_read16(build->cache, build->scenario) == 1 && !(setting && !atoi(setting));
 }
 
@@ -24039,12 +22380,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 				Guardian's canopy came out a flat bright mint - its maps are a
 				flat grey, its colour Halo 3's lighting of the sky object, which
 				is not read yet) */
-				/* (but in the Vita's make, and a PC making a level for it, they are: with no frame pass to haze them a
-				pixel, Guardian's canopy - 47..93 units up, through haze that keeps 0.18 of its light - was drawn as its
-				grey map alone, a pale sheet over the bright haze the original shows there. Still lit by 1, a stand-in for
-				the sky object's lighting. HALO_H3_VITA_SKY_HAZE_BLENDED=0: not hazed, as before) */
-				if (sh && sh->bitmap != NONE && (sh->group == 'senv' || (build->bitmaps[sh->bitmap].product && (getenv("HALO_H3_HAZE_BLENDED") ||
-					(h3_level_vita_make() && env_float("HALO_H3_VITA_SKY_HAZE_BLENDED", 1.0f) != 0.0f)))) &&
+				if (sh && sh->bitmap != NONE && (sh->group == 'senv' || (build->bitmaps[sh->bitmap].product && getenv("HALO_H3_HAZE_BLENDED"))) &&
 					!sh->dome && !sh->water &&
 					build->atmosphere_sky.on && (!build->bitmaps[sh->bitmap].composite || build->bitmaps[sh->bitmap].product) &&
 					strstr(h3_cache_tag_name(cache, sh->h3_tag), "\\sky\\") &&
@@ -24399,9 +22735,8 @@ H3_ALIGN static boolean level_read(struct build *build)
 	{
 		unsigned long datum = h3_cache_read32(cache, build->sbsp + H3_SBSP_COLLISION_RESOURCE);
 		struct h3_resource *r = &build->collision_resource;
-		long first, first_collision, later_capacity = 0;
+		long first;
 		unsigned long kind, at, definitions;
-		boolean later;
 
 		boolean large = FALSE;
 
@@ -24422,7 +22757,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 			build_fail(build, "its collision is damaged");
 			goto done;
 		}
-		first = first_collision = request_count;
+		first = request_count;
 		if (!collision_request(build, at, &build->collision, &requests, &request_count, &request_capacity, large))
 		{
 			build_fail(build, "its collision BSP is damaged");
@@ -24448,12 +22783,6 @@ H3_ALIGN static boolean level_read(struct build *build)
 			for (o = 0; build->definition_count && o < 0x1A0 && definitions + o + 4 <= r->control_size; o += 4)
 				fprintf(stderr, " def+%03lX %08lX %g\n", o, read32(r->control + definitions + o), readf(r->control + definitions + o));
 		}
-		/* (h3vita: the instanced geometry's arrays not read here but where they are used, definition_collisions_read;
-		HALO_H3_COLLISION_LATER=0: read here and held to the make's end, as before) */
-		later = !(getenv("HALO_H3_COLLISION_LATER") && !atoi(getenv("HALO_H3_COLLISION_LATER")));
-		free(build->definition_requests);
-		build->definition_requests = NULL;
-		build->definition_request_count = 0;
 		build->definition_collision = calloc(build->definition_count + 1, sizeof(*build->definition_collision));
 		build->definition_radius = calloc(build->definition_count + 1, sizeof(float));
 		build->definition_centre = calloc(3 * (build->definition_count + 1), sizeof(float));
@@ -24466,45 +22795,28 @@ H3_ALIGN static boolean level_read(struct build *build)
 		{
 			long k;
 
-			struct h3_page_request **list = later ? &build->definition_requests : &requests;
-			long *list_count = later ? &build->definition_request_count : &request_count;
-			long *list_capacity = later ? &later_capacity : &request_capacity;
-
-			first = *list_count;
+			first = request_count;
 			build->definition_radius[i] = readf(r->control + definitions + H3_DEFINITION_SIZE * i + 0x10);
 			for (k = 0; k < 3; k++)
 				build->definition_centre[3 * i + k] = readf(r->control + definitions + H3_DEFINITION_SIZE * i + 4 + 4 * k);
 			if (!collision_request(build, definitions + H3_DEFINITION_SIZE * i + 0x14, &build->definition_collision[i],
-				list, list_count, list_capacity, FALSE))
+				&requests, &request_count, &request_capacity, FALSE))
 			{
-				*list_count = first;
+				request_count = first;
 				memset(&build->definition_collision[i], 0, sizeof(build->definition_collision[i]));
 				continue;
 			}
-			for (k = first; k < *list_count; k++)
-				(*list)[k].context = (void *)(intptr_t)(-2L - i);
-		}
-		build->definition_collisions_held = !later;
-		{
-			unsigned long level_bytes = 0, definition_bytes = 0;
-
-			for (i = first_collision; i < request_count; i++)
-				if (requests[i].tag >= 1000 && requests[i].tag < 1008)
-					*((intptr_t)requests[i].context == -1 ? &level_bytes : &definition_bytes) += requests[i].size;
-			for (i = 0; i < build->definition_request_count; i++)
-				definition_bytes += build->definition_requests[i].size;
-			platform_log("h3 level: collision: the level's %lu KB, the instanced geometry's %lu KB (%ld definitions)%s", level_bytes / 1024,
-				definition_bytes / 1024, build->definition_count, later ? ", read where they are used" : "");
+			for (k = first; k < request_count; k++)
+				requests[k].context = (void *)(intptr_t)(-2L - i);
 		}
 	}
 
-	/* the bitmaps (a level made before: those its read made as its tag image has them) */
-	level_image_bitmaps_begin(build);
+	/* the bitmaps */
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		struct h3_page_request *q;
 
-		if (build->bitmaps[i].generated || build->bitmaps[i].composite || build->bitmaps[i].mode == 3 || level_image_bitmap_taken(i))
+		if (build->bitmaps[i].generated || build->bitmaps[i].composite || build->bitmaps[i].mode == 3)
 			continue;
 		/* (a native bitmap: not read here, but for its means and alpha) */
 		if (native_bitmaps_wanted() && bitmap_native_eligible(&build->bitmaps[i]))
@@ -24514,9 +22826,6 @@ H3_ALIGN static boolean level_read(struct build *build)
 			if (!build->bitmaps[i].native_stats)
 				continue;
 		}
-		/* (a built level's: its pixels the pack's, not read) */
-		if (pixel_pack_take(build, &build->bitmaps[i]))
-			continue;
 		q = request_add(&requests, &request_count, &request_capacity);
 		if (!q)
 			break;
@@ -24620,15 +22929,12 @@ H3_ALIGN static boolean level_read(struct build *build)
 		boolean read = h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL);
 
 		make_times.pages += vita_host_time_us() - at;
-		HEAP_STAGE("read: the level's pages read");
 		if (!read)
 		{
 			build_fail(build, why);
 			goto done;
 		}
 	}
-	if (!level_image_bitmaps_place(build))
-		goto done;
 	/* (the second pass: the lit bases, their details' means known) */
 	{
 		struct h3_page_request *second = calloc(build->bitmap_count + 1, sizeof(*second));
@@ -24645,7 +22951,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		}
 		for (i = 0; i < build->bitmap_count; i++)
 		{
-			if (build->bitmaps[i].mode != 3 || level_image_bitmap_taken(i))
+			if (build->bitmaps[i].mode != 3)
 				continue;
 			if (native_bitmaps_wanted() && bitmap_native_eligible(&build->bitmaps[i]))
 			{
@@ -24654,8 +22960,6 @@ H3_ALIGN static boolean level_read(struct build *build)
 				if (!build->bitmaps[i].native_stats)
 					continue;
 			}
-			if (pixel_pack_take(build, &build->bitmaps[i]))
-				continue;
 			second[n].page = build->bitmaps[i].page;
 			second[n].offset = build->bitmaps[i].offset;
 			second[n].size = build->bitmaps[i].size;
@@ -24687,8 +22991,6 @@ H3_ALIGN static boolean level_read(struct build *build)
 		free(second);
 		free(second_contexts);
 	}
-	if (!level_image_bitmaps_place(build))
-		goto done;
 	if (!native_bitmaps_place(build))
 	{
 		build_fail(build, "out of memory for the native bitmaps");
@@ -24700,10 +23002,6 @@ H3_ALIGN static boolean level_read(struct build *build)
 
 		for (i = 0; i < build->bitmap_count; i++)
 		{
-			if (!level_image_bitmaps_place(build))
-				goto done;
-			if (level_image_bitmap_taken(i))
-				continue;
 			if (build->bitmaps[i].product)
 				bitmap_product_write(build, &build->bitmaps[i]);
 			else if (build->bitmaps[i].composite)
@@ -24711,8 +23009,6 @@ H3_ALIGN static boolean level_read(struct build *build)
 		}
 		make_times.products += vita_host_time_us() - at;
 	}
-	if (!level_image_bitmaps_end(build))
-		goto done;
 	HEAP_SAMPLE();
 	ok = TRUE;
 
@@ -25087,12 +23383,9 @@ struct instance_order { long index; float size; };
 
 H3_ALIGN static int instance_order_compare(void const *a, void const *b)
 {
-	struct instance_order const *p = a, *q = b;
-	float x = p->size, y = q->size;
+	float x = ((struct instance_order const *)a)->size, y = ((struct instance_order const *)b)->size;
 
-	/* (total - the instance's index last -: qsort's order of equal keys is the C library's own, and the instances' order
-	places their light in the lightmaps and their surfaces in the BSP) */
-	return x > y ? -1 : x < y ? 1 : p->index < q->index ? -1 : p->index > q->index ? 1 : 0;
+	return x > y ? -1 : x < y ? 1 : 0;
 }
 
 /* where a direction of the sky dome is on its map: the zenith the middle, the
@@ -25105,22 +23398,6 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 	r = r < 0.0f ? 0.0f : r > 1.0f ? 1.0f : r;
 	uv[0] = 0.5f + 0.48f * r * (flat > 1e-3f ? q[0] / flat : 0.0f);
 	uv[1] = 0.5f + 0.48f * r * (flat > 1e-3f ? q[1] / flat : 0.0f);
-}
-
-/* whether a dome vertex lies under its map's rim (more than 15 degrees under the horizon, where sky_dome_coordinates clamps
-it to the rim circle). The map holds the dome above its rim alone: a vertex under it has no place on the map of its own -
-one straight under the middle, the centre of Guardian's floor disc 39 units under the level, is put at the map's middle,
-the zenith, and the floor's triangles were drawn from there out to the rim over the whole sky, their haze that of points
-under the level (0.04 where the dome over them takes 0.18 overhead and 0.9 toward the sun). In the Vita's make, and a PC
-making a level for it, a triangle with a corner under the rim is not drawn: its texels take their drawn neighbours'
-(sky_dome_write). HALO_H3_VITA_DOME_RIM=0: drawn, as before */
-H3_ALIGN static boolean sky_dome_under_rim(float const *q)
-{
-	static int on = -1;
-
-	if (on < 0)
-		on = env_float("HALO_H3_VITA_DOME_RIM", 1.0f) != 0.0f;
-	return on && h3_level_vita_make() && atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) + 1.0f) < -0.2617994f;
 }
 
 /* a dome texel's light from its triangle's corners (weights w): their lit
@@ -25219,11 +23496,6 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 		long x0, x1, y0, y1, x, y;
 		int k;
 
-		if (sky_dome_under_rim(s->positions + 3 * corner[0]) || sky_dome_under_rim(s->positions + 3 * corner[1]) ||
-			sky_dome_under_rim(s->positions + 3 * corner[2]))
-		{
-			continue;
-		}
 		for (k = 0; k < 3; k++)
 		{
 			mesh_uv[k][0] = s->coordinates[2 * corner[k]];
@@ -26497,15 +24769,7 @@ H3_ALIGN static int grass_item_compare(void const *a, void const *b)
 		if (x->cell[k] != y->cell[k])
 			return x->cell[k] < y->cell[k] ? -1 : 1;
 	}
-	/* (then every field: an order of equal keys is the C library's own) */
-	if (x->layer != y->layer)
-		return (int)x->layer - (int)y->layer;
-	for (k = 0; k < 3; k++)
-	{
-		if (x->position[k] != y->position[k])
-			return (int)x->position[k] - (int)y->position[k];
-	}
-	return (int)x->color - (int)y->color;
+	return (int)x->layer - (int)y->layer;
 }
 
 H3_ALIGN static void grass_gather(struct build *build)
@@ -26737,7 +25001,7 @@ H3_ALIGN static void repeats_bake(struct build *build, struct instance_order con
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : 0;
 #else
-	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : h3_level_vita_make() ? 0 : 2;
+	long mode = getenv("HALO_H3_REPEATS") ? atol(getenv("HALO_H3_REPEATS")) : 2;
 #endif
 	long mesh_count = build->bsp_geometry.mesh_count, vertices = build->result->vertices, surfaces = build->result->surfaces;
 	long candidates = 0, baked = 0, placed = 0, full = 0, i;
@@ -26849,12 +25113,10 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	boolean *definition_read;
 	struct instance_order *order;
 	long budget = fit_vertex_budget ? fit_vertex_budget :
-		getenv("HALO_H3_VERTEX_BUDGET") ? atol(getenv("HALO_H3_VERTEX_BUDGET")) :
-		h3_level_vita_make() ? (long)VITA_MAKE_VERTEX_BUDGET : (long)DEFAULT_VERTEX_BUDGET;
+		getenv("HALO_H3_VERTEX_BUDGET") ? atol(getenv("HALO_H3_VERTEX_BUDGET")) : DEFAULT_VERTEX_BUDGET;
 	long surface_budget = fit_surface_budget ? fit_surface_budget :
 		getenv("HALO_H3_SURFACE_BUDGET") ? atol(getenv("HALO_H3_SURFACE_BUDGET")) :
-		fit_surface_default ? fit_surface_default : h3_level_vita_make() ? (long)VITA_MAKE_BSP_SURFACES - 3072 :
-		(long)DEFAULT_SURFACE_BUDGET;
+		fit_surface_default ? fit_surface_default : DEFAULT_SURFACE_BUDGET;
 	long sky_cluster = 0, sky_cluster_size = -1;
 	boolean *modelled = NULL;
 	boolean merged_drawn;
@@ -27170,7 +25432,6 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		}
 	}
 
-	HEAP_STAGE("gather: the clusters added");
 	/* the sky, in the largest cluster */
 	if (!getenv("HALO_H3_NO_SKY"))
 	{
@@ -27308,15 +25569,14 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		instance->placed = TRUE;
 		if (modelled[definition])
 		{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 			long probes_before = build->instance_probe_count;
 
 			/* (the object's light, h3_object_light.c: Halo 3 lights the
 			instance by its own per-vertex lighting - the mean of its
 			vertices' intensity and coefficients kept, the light field they
-			average to. A Vita make keeps it too, for the Vita's object light:
-			instance_light_keep) */
-			build->instance_probe_vertices += s->vertex_count;
-			if ((!h3_level_vita_make() || instance_light_vita_on()) && index < lbsp_instance_count && s->vertex_count)
+			average to) */
+			if (index < lbsp_instance_count && s->vertex_count)
 			{
 				unsigned char const *l = h3_cache_at(cache, lbsp_instances + 8 * index, 8);
 				short block = l ? read16(l + 2) : NONE;
@@ -27345,8 +25605,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						storm, 30 views) it scored 0.615 st against the lit-half mean's 0.565 - one probe for a tree's crown and
 						trunk takes the crown's many lit vertices (con-s90 -0.12 -> +0.77, sie-p0-y140 +0.34 -> +0.75).
 						HALO_H3_INSTANCE_FIT=1: on) */
-						if (!h3_level_vita_make() && h3_obj8_on(NULL) && getenv("HALO_H3_INSTANCE_FIT") &&
-							atoi(getenv("HALO_H3_INSTANCE_FIT")) == 1 && s->vertex_count >= 4)
+						if (h3_obj8_on(NULL) && getenv("HALO_H3_INSTANCE_FIT") && atoi(getenv("HALO_H3_INSTANCE_FIT")) == 1 &&
+							s->vertex_count >= 4)
 						{
 							float *normals = malloc((size_t)s->vertex_count * 3 * sizeof(float));
 							float *lights = malloc((size_t)s->vertex_count * 3 * sizeof(float));
@@ -27388,7 +25648,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						an object's light) - used now only where the least-squares fit above is off or fails; do not build on it */
 						/* (small props only - a definition of a radius under HALO_H3_INSTANCE_LIT_RADIUS (3 wu): a tree
 						taken by its lit half drew its trunk too bright - Sierra 117's sie-p0-y140 +0.27 -> +0.79 stop) */
-						if (instance_light_choice("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
+						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
 							build->definition_radius[definition] * (instance->matrix[12] > 0.0f ? instance->matrix[12] : 1.0f) <
 							env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
 						{
@@ -27401,9 +25661,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 								for (n = 0; n < s->vertex_count; n++)
 								{
-									float one[3];
+									float normal[3], turned[3], one[3];
 
-									instance_vertex_light(s, instance->matrix, sh, n, one);
+									unpack_vector(s->packed[3 * n], normal);
+									for (k = 0; k < 3; k++)
+										turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+									vertex_light(sh + 15 * n, turned, one);
 									lum[n] = sorted[n] = 0.2126f * one[0] + 0.7152f * one[1] + 0.0722f * one[2];
 								}
 								qsort(sorted, (size_t)s->vertex_count, sizeof(float), h3o8_float_compare);
@@ -27438,9 +25701,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 							for (n = 0; n < s->vertex_count; n++)
 							{
-								float one[3], luminance;
+								float normal[3], turned[3], one[3], luminance;
 
-								instance_vertex_light(s, instance->matrix, sh, n, one);
+								unpack_vector(s->packed[3 * n], normal);
+								for (k = 0; k < 3; k++)
+									turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+								vertex_light(sh + 15 * n, turned, one);
 								luminance = 0.2126f * one[0] + 0.7152f * one[1] + 0.0722f * one[2];
 								if (luminance < 0.0f)
 									luminance = 0.0f;
@@ -27464,8 +25730,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			near black (in Halo 3 an object is lit by its own light, Halo 3's own data). Its light is
 			the lightprobe texels at its own coordinates, averaged over its vertices - order 2 with the dominant
 			light, as the per-vertex mean above. HALO_H3_INSTANCE_OWN_PROBE=0: as before */
-			if (build->instance_probe_count == probes_before && s->vertex_count && (!h3_level_vita_make() || instance_light_vita_on()) &&
-				instance_light_choice("HALO_H3_INSTANCE_OWN_PROBE") && build->lightprobe.whole)
+			if (build->instance_probe_count == probes_before && s->vertex_count && h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE") && build->lightprobe.whole)
 			{
 				short block = index < instance_count ? h3_cache_read16(cache, instances + H3_INSTANCE_SIZE * index + 0x38) : NONE;
 				long list_count = 0;
@@ -27514,6 +25779,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					}
 				}
 			}
+#endif
 			continue;
 		}
 		if (!s->vertex_count)
@@ -27556,13 +25822,18 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					all fit; flagged) */
 					if (fit_shared_vertex_light)
 					{
-						float light[3] = { 0.0f, 0.0f, 0.0f }, one[3];
+						float light[3] = { 0.0f, 0.0f, 0.0f }, one[3], normal[3];
 						long px, py, count = 0;
 						short atlas;
 
 						for (v = 0; v < s->vertex_count; v++, count++)
 						{
-							instance_vertex_light(s, instance->matrix, per_vertex_sh, v, one);
+							float turned[3];
+
+							unpack_vector(s->packed[3 * v], normal);
+							for (k = 0; k < 3; k++)
+								turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+							vertex_light(per_vertex_sh + 15 * v, turned, one);
 							for (k = 0; k < 3; k++)
 								light[k] += one[k] > 0.0f ? one[k] : 0.0f;
 						}
@@ -27690,9 +25961,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				{
 					for (v = 0; v < s->vertex_count; v++)
 					{
-						float one[3];
+						float normal[3], turned[3], one[3];
 
-						instance_vertex_light(s, instance->matrix, per_vertex_sh, v, one);
+						unpack_vector(s->packed[3 * v], normal);
+						for (k = 0; k < 3; k++)
+							turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+						vertex_light(per_vertex_sh + 15 * v, turned, one);
 						for (k = 0; k < 3; k++)
 							mean[k] += (one[k] > 0.0f ? one[k] : 0.0f) / (float)s->vertex_count;
 					}
@@ -27723,12 +25997,6 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		build->result->instances_lightmapped, build->result->instances, build->result->instances_vertex_lit,
 		build->result->instances_vertex_averaged);
 
-	/* (h3vita: the BSP's buffers as read and their per-vertex light - 10 MB on Guardian - are the clusters' and the
-	instances' alone, made sections now: let go here, not after the gather, under its models and keys.
-	HALO_H3_BSP_BUFFERS_EARLY=0: after the gather, as before) */
-	if (!(getenv("HALO_H3_BSP_BUFFERS_EARLY") && !atoi(getenv("HALO_H3_BSP_BUFFERS_EARLY"))))
-		geometry_buffers_let_go(&build->bsp_geometry);
-	HEAP_STAGE("gather: the instances added");
 	/* the decorators kept (geometry: decorators_add) */
 	decorators_add(build);
 	/* the neighbouring structure BSPs' clusters, with what the
@@ -27743,7 +26011,6 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	build->decorator_buffers_open = FALSE;
 	grass_gather(build);
 
-	HEAP_STAGE("gather: decorators, neighbours, grass");
 	/* the props' placements, instances of their own keys (a prop at a
 scale each): turned as the engine turns them (matrix4x3_rotation_from_angles
 of Halo 3's angles, which instance_angles gives back) */
@@ -27835,7 +26102,6 @@ of Halo 3's angles, which instance_angles gives back) */
 		}
 	}
 
-	HEAP_STAGE("gather: the props placed");
 	/* the models (a key each of a modelled definition), then the objects'
 	slots: the models' first (the most placed first), then the collision's
 	of the BSP's own (the largest first), as many as the palettes hold */
@@ -28022,7 +26288,6 @@ of Halo 3's angles, which instance_angles gives back) */
 	}
 	if (foliage_wanted(build))   /* (no instance left out for want of a slot, as Halo 3) */
 		foliage_keys_alias(build);
-	HEAP_STAGE("gather: the models made");
 	/* the keys a placement of which this engine would not place as scenery
 	or a light fixture (object_types_place_objects: its origin and centre
 	outside the level's leaves - a palm tree's foot in the ground, a brace's
@@ -28031,9 +26296,6 @@ of Halo 3's angles, which instance_angles gives back) */
 	{
 		long kinds = 0, brought = 0, still = 0;
 
-		/* (the instanced geometry's collision: read for this, let go after) */
-		if (!definition_collisions_read(build))
-			return FALSE;
 		for (i = 0; i < build->key_count; i++)
 		{
 			long left = 0, count = key_centre_into_level(build, i, &left);
@@ -28042,7 +26304,6 @@ of Halo 3's angles, which instance_angles gives back) */
 			brought += count;
 			still += left;
 		}
-		definition_collisions_let_go(build);
 		platform_log("h3 level: objects: %ld kinds with collision had their sphere's centre moved into the level's leaves: %ld placements' "
 			"centres that were in no leaf are in one now, %ld are still in none", kinds, brought, still);
 	}
@@ -28352,7 +26613,6 @@ of Halo 3's angles, which instance_angles gives back) */
 		else if (build->keys[i].model != NONE)
 			build->result->object_instances += build->keys[i].uses;
 	}
-	HEAP_STAGE("gather: the keys placed");
 	/* (the sky's model last) */
 	build->sky_model_index = NONE;
 	if (build->sky_model.part_count)
@@ -28558,10 +26818,6 @@ H3_ALIGN static unsigned char *kit_load(struct build *build, struct scene_pack_i
 	tag_validate_pack_allow_globals(FALSE);
 	platform_log("h3 level: the kit from h2kit.pack: %ld tags, %lu KB of tags, %lu KB of data", info->tag_count,
 		info->tags_size / 1024, info->data_size / 1024);
-	level_kit_identity.known = TRUE;
-	level_kit_identity.size = info->data_size;
-	level_kit_identity.crc = info->data_crc;
-	level_kit_identity.version = info->builder_version;
 
 	return tags;
 }
@@ -31134,7 +29390,7 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 		{
 			float fog[6];
 
-			if (!h3_level_vita_make() && !wr->pt->b.failed && atmosphere_fog(build, fog))
+			if (!wr->pt->b.failed && atmosphere_fog(build, fog))
 			{
 				unsigned char *o = region_at(wr->pt, root);
 				int c;
@@ -31197,26 +29453,6 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 			}
 		}
 #endif
-		/* (the Vita's make - a device with no frame pass, as the desktop renderer without one above: the level's
-		atmosphere as its outdoor fog, the per-vertex fog the Xbox renderer draws; the sky made as before, its model
-		kept. Before: no fog at all on a Halo 3 level on the Vita, its distance as clear as its foreground.
-		HALO_H3_FOG=0: none, as before) */
-		if (h3_level_vita_make() && !wr->pt->b.failed)
-		{
-			float fog[6];
-
-			if (atmosphere_fog(build, fog))
-			{
-				unsigned char *o = region_at(wr->pt, root);
-				int c;
-
-				for (c = 0; c < 3; c++)
-					writef(o + 0x58 + 4 * c, fog[c]);
-				writef(o + 0x6C, fog[3]);
-				writef(o + 0x70, fog[4]);
-				writef(o + 0x74, fog[5]);
-			}
-		}
 		region_reference(wr->pt, root, 'mode', sky_model ? tag_id(L->model_first + build->sky_model_index) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0x10, 'antr', 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0x98, 'fog ', 0xFFFFFFFFUL);
@@ -31514,13 +29750,22 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				confirmed - the lightprobe's first coefficient at each pixel, saturated;
 				here its mean over the water's vertices) */
 				{
-					long got;
+					double sum[3] = { 0.0, 0.0, 0.0 };
+					long n, got = 0;
 
-					if (!h3_water_light.taken)
-						water_light_take(build);
-					got = h3_water_light.got;
+					for (n = 0; n < h3_water_light_count; n++)
+					{
+						float sh[4][3], intensity[3];
+
+						if (lightprobe_sample(build, h3_water_light_at[n][0], h3_water_light_at[n][1], sh, intensity))
+						{
+							for (k = 0; k < 3; k++)
+								sum[k] += sh[0][k] < 0.0f ? 0.0f : sh[0][k] > 1.0f ? 1.0f : sh[0][k];
+							got++;
+						}
+					}
 					for (k = 0; k < 3; k++)
-						w->light[k] = h3_water_light.light[k];
+						w->light[k] = got ? (float)(sum[k] / got) : 1.0f;
 					platform_log("h3 level: water: the lightmap's light on it %.3f %.3f %.3f (%ld vertices); shadow mark %.2f", w->light[0],
 						w->light[1], w->light[2], got, w->shadow_intensity_mark);
 				}
@@ -31971,62 +30216,8 @@ void h3_load_step_part(float done, float ms)
 	pthread_mutex_unlock(&h3lp.lock);
 }
 
-H3_ALIGN static char const *direct_level_name(void);
-
-/* (debug, the Vita) HALO_H3_STATICS_STAGES=1 with the audit: the static data each stretch of the make wrote, in
-<level>.statics-<n>-<stretch> (the stretch named by the step that ends it); the stretches together are the make's */
-#ifdef HALO_VITA
-void vita_host_statics_mark(void);
-void vita_host_statics_diff(void *opened, const char *path);
-static struct
-{
-	int on, count;
-	char last[32];
-} statics_stages;
-
-static void statics_stage(char const *what)
-{
-	char path[300];
-	FILE *file;
-
-	if (!statics_stages.on)
-		return;
-	snprintf(path, sizeof(path), "%s\\%s.statics-%02d-%s", H2_LEVEL_FOLDER, direct_level_name(), statics_stages.count++,
-		statics_stages.last);
-	if ((file = fopen(path, "w")) != NULL)
-	{
-		vita_host_statics_diff(file, path);
-		fclose(file);
-	}
-	snprintf(statics_stages.last, sizeof(statics_stages.last), "%s", what);
-	vita_host_statics_mark();
-}
-#define STATICS_STAGE(what) statics_stage(what)
-
-/* (debug) HALO_H3_STATICS_DUMP=1 with the audit: all the program's static data at the make's end (or a made level's
-load's end) in <level>.statics.bin, for a table-by-table compare of two runs */
-void vita_host_statics_dump(void *opened);
-
-static void statics_dump(char const *name)
-{
-	char path[300];
-	FILE *file;
-
-	snprintf(path, sizeof(path), "%s\\%s.statics.bin", H2_LEVEL_FOLDER, name);
-	if ((file = fopen(path, "wb")) != NULL)
-	{
-		vita_host_statics_dump(file);
-		fclose(file);
-	}
-}
-#else
-#define STATICS_STAGE(what) ((void)0)
-#endif
-
 void h3_load_make_step(char const *what, float to, float ms)
 {
-	STATICS_STAGE(what);
-	HEAP_STAGE(what);
 	h3_load_step(what, 0.0f, to * h3lp.make, ms);
 }
 
@@ -32056,46 +30247,7 @@ void h3_load_progress_end(char const *name)
 	pthread_mutex_unlock(&h3lp.lock);
 }
 
-
-H3_ALIGN static boolean level_make_made(
-	char const *maps_directory,
-	char const *name,
-	unsigned char *tags_base,
-	unsigned long room,
-	unsigned char *header,
-	struct h3_level_build_result *result);
-
-/* (the make, between its pixel pack's begin and end) */
 H3_ALIGN static boolean level_make(
-	char const *maps_directory,
-	char const *name,
-	unsigned char *tags_base,
-	unsigned long room,
-	unsigned char *header,
-	struct h3_level_build_result *result)
-{
-	boolean part = make_part.active, made;
-
-	if (!part)
-	{
-		memset(&vita_reductions, 0, sizeof(vita_reductions));
-		memset(&vita_pack_counts, 0, sizeof(vita_pack_counts));
-		level_bind_water_first = NONE;
-		pixel_pack_begin(maps_directory, name);
-		memset(&level_image_marks, 0, sizeof(level_image_marks));
-		level_image_made_clear();
-		level_image_open(maps_directory, name);
-	}
-	made = level_make_made(maps_directory, name, tags_base, room, header, result);
-	if (!part)
-	{
-		level_image_close(name, made);
-		pixel_pack_end(made);
-	}
-	return made;
-}
-
-H3_ALIGN static boolean level_make_made(
 	char const *maps_directory,
 	char const *name,
 	unsigned char *tags_base,
@@ -32133,7 +30285,6 @@ H3_ALIGN static boolean level_make_made(
 	short *soso_shader = NULL;
 	long soso_count = 0;
 	unsigned long lightmap_file_offset;
-	boolean light_taken = FALSE;
 	unsigned long scenario_root, sbsp_instance;
 	boolean ok = FALSE;
 	long i;
@@ -32186,7 +30337,6 @@ H3_ALIGN static boolean level_make_made(
 	build->lightprobe.atlas = NONE;
 	h3_water_count = 0;
 	h3_water_light_count = 0;
-	memset(&h3_water_light, 0, sizeof(h3_water_light));
 	h3_water_vertex_count = 0;
 	h3_water_corner_count = 0;
 	free(h3_water_coordinates);
@@ -32220,8 +30370,7 @@ H3_ALIGN static boolean level_make_made(
 	with |xy| 0.04..0.37, as the CTX1 maps beside them. HALO_H3_DXN_UNSIGNED=0: never, =1 always) */
 	dxn_unsigned = h3_x360 && (getenv("HALO_H3_DXN_UNSIGNED") ? atoi(getenv("HALO_H3_DXN_UNSIGNED")) != 0 : TRUE);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	h3_odst = !h3_level_vita_make() &&
-		(h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
+	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
 	if (h3_odst)
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
@@ -32502,15 +30651,6 @@ part_things_done:
 	/* (a part's: its window of the virtual file, past the level's) */
 	if (part_only)
 		stream->base = parts.window_first + parts.window_size * (unsigned long)parts_window_of(make_part.bsp);
-	/* (the last level's instances' light let go: this one's comes from its bind or its make) */
-	if (!part_only)
-		instance_light_forget();
-	/* (a test: the level taken whole from its tag image, nothing more made) */
-	if (!part_only && !parts_mode && !build->menu_level && level_image_whole_take(tags_base, room, header, result))
-	{
-		ok = TRUE;
-		goto done;
-	}
 	kit_data_offset = stream_offset(stream);
 	if (!part_only)
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
@@ -32539,7 +30679,6 @@ part_things_done:
 	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
 	if (!level_gather(build))
 		goto done;
-	HEAP_STAGE("the gather's end");
 	make_times.gather = vita_host_time_us() - phase;
 	PARTS_CHECK("gather");
 	HEAP_SAMPLE();
@@ -32563,41 +30702,14 @@ part_things_done:
 	HEAP_SAMPLE();
 	phase = vita_host_time_us();
 	h3_load_make_step("light", H3LP_LIGHT, 300.0f);
-	/* (a level made before - its tag image's -: the light as it was made - the exposure, the blended materials' maps
-	lit by it, the lightmaps -, not baked again) */
-	light_taken = !part_only && !parts_mode && !build->menu_level && level_image_light_take(build);
-	if (!light_taken)
-		lightprobe_bake(build);
-	/* (the texels' normals - 12 MB - were the bake's alone: let go here, not
-	at the make's end, they are not under the sandbox and the writes at the
-	make's most) */
-	free(build->lightprobe_normals);
-	build->lightprobe_normals = NULL;
-	if (!light_taken)
-		lit_blend_write(build);
-	if (!part_only)
-	{
-		level_image_marks.exposure_known = TRUE;
-		level_image_marks.exposure = build->exposure;
-	}
+	lightprobe_bake(build);
+	lit_blend_write(build);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	/* (the objects' light: the level's first part's - a part made in play
 	keeps it, h3_object_light.c is the game's) */
-	if (!part_only && !h3_level_vita_make())
+	if (!part_only)
 		object_light_gather(build);
 #endif
-	if (!part_only)
-		instance_light_keep(build);
-	/* (h3vita: the lightprobe's slices as read - 10 MB, held from the read - were the gather's and the bake's; the
-	water's light, their one use after, taken here: let go, not at the make's end, under the sandbox and the writes.
-	HALO_H3_LIGHTPROBE_EARLY=0: held, as before) */
-	if (!(getenv("HALO_H3_LIGHTPROBE_EARLY") && !atoi(getenv("HALO_H3_LIGHTPROBE_EARLY"))))
-	{
-		water_light_take(build);
-		free(build->lightprobe_slices);
-		free(build->intensity_slices);
-		build->lightprobe_slices = build->intensity_slices = NULL;
-	}
 	make_times.light = vita_host_time_us() - phase;
 	PARTS_CHECK("light");
 	phase = vita_host_time_us();
@@ -32666,27 +30778,6 @@ part_things_done:
 	}
 	stream_pad(stream, 0x80);
 	lightmap_file_offset = stream_offset(stream);
-	/* (the light taken from the tag image: its lightmaps') */
-	if (light_taken)
-	{
-		unsigned long size = (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2, where;
-
-		for (i = 0; i < build->atlas_count; i++)
-		{
-			where = level_image_own(stream_offset(stream), size);
-			if (lightmap_file_offset != level_image.lightmap_offset || !where)
-			{
-				build_fail(build, "the tag image's lightmaps are not where this make's go (HALO_H3_LEVEL_IMAGE=0 makes the level here)");
-				goto done;
-			}
-			stream_put_image(stream, where, size);
-			level_image.ranges_added++;
-			free(build->atlases[i].rgb);
-			build->atlases[i].rgb = NULL;
-			result->lightmap_bytes += size;
-		}
-	}
-	else
 	{
 		unsigned char *p = malloc((unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2);
 
@@ -32764,10 +30855,7 @@ part_things_done:
 	/* (the water splashes' sprites: their made bitmaps' tag datums - the
 	level's own make's alone: a part made on the worker has none of them) */
 	if (!make_part.active)
-	{
 		h3_water_splash_bitmaps_map(tag_id, bitmap_first);
-		level_bind_water_first = bitmap_first;
-	}
 	collision_count = 0;
 	for (i = 0; i < build->slot_count; i++)
 	{
@@ -32830,9 +30918,7 @@ part_things_done:
 		palettes.context = build;
 		/* (its lights as bright as the frame's light, h3_effects.inc) */
 		h3_sandbox_bake_exposure_set(build->effects_exposure > 0.0f ? build->effects_exposure : build->exposure);
-		STATICS_STAGE("sandbox");
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
-		HEAP_STAGE("the sandbox gathered");
 		h3_load_make_step("records", H3LP_SANDBOX, 1500.0f);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
@@ -32848,10 +30934,6 @@ part_things_done:
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
 part_sandbox_done:
-	/* (the instanced geometry's collision for the writes: the objects' collision tags, the BSP's; let go after the
-	BSP) */
-	if (!definition_collisions_read(build))
-		goto done;
 	/* (the netgame items' collections) */
 	part_end = tag_count;
 	itmc_first = tag_count;
@@ -33386,7 +31468,6 @@ part_sandbox_done:
 			}
 		}
 
-		HEAP_STAGE("writes: the level's tags");
 		/* the multiplayer level's spawns, items and vehicles */
 		netgame_write(&tags, ng, scenario_root, instances, itmc_first, sandbox_first);
 
@@ -33416,7 +31497,6 @@ part_sandbox_done:
 			goto done;
 		if (result->why[0])
 			goto done;
-		HEAP_STAGE("writes: the objects");
 		/* the sandbox's tags: the Halo 3 weapons, grenades and vehicles on
 		their kit stand-ins, their models, shaders and bitmaps (h3_sandbox.c) */
 		if (sandbox && !h3_sandbox_write(sandbox, &tags, instances, tag_count, sandbox_first, scenario_root, build->vertex_table,
@@ -33433,7 +31513,6 @@ part_sandbox_done:
 			}
 			goto done;
 		}
-		HEAP_STAGE("writes: the sandbox's tags");
 		/* (h3_obj8.inc: the sandbox's model shaders name their records) */
 		if (sandbox)
 			h3o8_sandbox_mark(&tags, instances, sandbox_first, sandbox);
@@ -33456,7 +31535,6 @@ part_sandbox_done:
 		if (h3_sandbox_elite_biped(sandbox) != NONE)
 			player_rules_write(build, &tags, instances, sandbox_first + h3_sandbox_elite_biped(sandbox), TRUE);
 
-		HEAP_STAGE("writes: the players");
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))
 			goto done;
@@ -33480,18 +31558,9 @@ part_sandbox_done:
 		ids.lightmap_bitmap = tag_id(lightmap_index);
 		ids.first_shader = tag_id(shader_first);
 		HEAP_SAMPLE();
-		HEAP_STAGE("writes: the BSP begins");
-		STATICS_STAGE("BSP");
-		/* (a level made before - its tag image's - whose BSP lies where this make's goes: its bytes taken, the BSP's
-		collision, navigation, leaves and clusters not made again) */
-		if (parts_mode || part_only || !level_image_bsp_take(&bsp.b, bsp.link))
-		{
-			if (!bsp_write(build, &bsp, &ids))
-				goto done;
-		}
-		STATICS_STAGE("BSP's tags");
+		if (!bsp_write(build, &bsp, &ids))
+			goto done;
 		HEAP_SAMPLE();
-		HEAP_STAGE("writes: the BSP written");
 		while (bsp.b.size & 0xFFF)
 			bytes_grow(&bsp.b, 1), bsp.b.data[bsp.b.size - 1] = 0;
 		/* (in parts: the part's tags after its BSP, linked there - one image
@@ -33586,8 +31655,6 @@ part_sandbox_done:
 		}
 		write32(region_at(&tags, sbsp_instance + 20), 0);
 	}
-	definition_collisions_let_go(build);
-	HEAP_STAGE("writes: the BSP's tags");
 	/* the BSP: (h3vita) its bytes copied to where the loader reads it to -
 	the tag cache, right after the tags (bsp.link: the room was checked above)
 	- and that range of the virtual file served from there: nothing of it
@@ -33661,14 +31728,6 @@ part_sandbox_done:
 	}
 	stream->total += (unsigned long)result->bsp_bytes;
 	memset(&bsp.b, 0, sizeof(bsp.b));
-	/* (the tag image's marks: the BSP's range and place, the lightmaps') */
-	if (!part_only)
-	{
-		level_image_marks.bsp_offset = parts_mode ? 0 : bsp_file_offset;
-		level_image_marks.bsp_size = parts_mode ? 0 : (unsigned long)result->bsp_bytes;
-		level_image_marks.bsp_link = parts_mode ? 0 : bsp.link;
-		level_image_marks.lightmap_offset = lightmap_file_offset;
-	}
 	/* (a part made in play: kept - its table's entries, placements, water and
 	atmospheres, ranges and records - for part_publish on the game thread) */
 	PARTS_CHECK("image");
@@ -33797,7 +31856,6 @@ part_sandbox_done:
 done:
 	result->microseconds = vita_host_time_us() - started;
 	make_times.writes = vita_host_time_us() - phase;
-	HEAP_STAGE("the writes' end");
 	/* (the kit's pack kept open for its data's reads) */
 	if (ok && !part_only)
 		direct.pack = kit_file;
@@ -33843,7 +31901,6 @@ done:
 	for (i = 0; i < build->definition_count && build->definition_collision; i++)
 		collision_free(&build->definition_collision[i]);
 	free(build->definition_collision);
-	free(build->definition_requests);
 	free(build->definition_radius);
 	free(build->definition_centre);
 	for (i = 0; i < build->prop_count; i++)
@@ -33954,13 +32011,6 @@ done:
 	free(soso_shader);
 	free(build);
 	result->heap_peak = heap_peak - heap_base;
-#ifdef HALO_WINDOW_TRANSLATED
-	{
-		void h2_heap_census(char const *why);
-
-		h2_heap_census("the make's end");
-	}
-#endif
 	platform_log("h3 level: memory: the build's heap peak about %lu KB (the samples' most less the %lu KB before)",
 		(heap_peak - heap_base) / 1024, heap_base / 1024);
 	platform_log("h3 level: %s: the make's ms: read %.0f (the pages' reads %.0f, of them the bitmaps' pixels made %.0f; the made albedos "
@@ -33968,9 +32018,6 @@ done:
 		make_times.read / 1e3, make_times.pages / 1e3, make_times.bitmaps / 1e3, make_times.products / 1e3, make_times.bitmap_reads,
 		make_times.bitmap_read_bytes / 1024, make_times.decode / 1e3, make_times.resize / 1e3, make_times.gather / 1e3, make_times.light / 1e3, make_times.sky / 1e3,
 		make_times.sandbox / 1e3, make_times.writes / 1e3);
-	if (make_times.collision_reads)
-		platform_log("h3 level: %s: the instanced geometry's collision read where it is used: %ld reads, %.0f ms", name,
-			make_times.collision_reads, make_times.collisions / 1e3);
 	platform_log("h3 level: %s %s in %.1f s: %ld tags (%ld the globals' pack's), BSP %ld KB, tags %ld KB, "
 		"bitmaps %ld KB, lightmaps %ld KB, %ld surfaces, %ld vertices, %ld materials, %ld clusters, %ld instances "
 		"(%ld left out), %ld placed as objects of %ld models (%ld vertices), %ld object definitions%s%s",
@@ -34162,11 +32209,9 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 	Last Resort, over the fixed 22 MB - made in the fixed one first, each was
 	made twice, the first failing late after a 168 MB build peak) */
 	{
-		unsigned long hint = h3_direct_room_hint(name), size = hint ? hint : (unsigned long)TAG_CACHE_SIZE;
+		unsigned long hint = h3_direct_room_hint(name);
 
-		if (h3_level_vita_make() && size > VITA_MAKE_TAG_CACHE_ROOM)
-			size = VITA_MAKE_TAG_CACHE_ROOM;
-		write32(h + 0x730, size);
+		write32(h + 0x730, hint ? hint : (unsigned long)TAG_CACHE_SIZE);
 	}
 	write32(h + 0x7FC, 'foot');
 	if (apart)
@@ -34220,13 +32265,7 @@ game thread the screen stood still for the whole make, 3.6-6.5 s on PC);
 HALO_H3_DIRECT_THREAD=0, or no thread to be had: on the caller */
 enum
 {
-	/* (a console with little memory names its own: the stack is user RAM
-	for the whole make on the Vita, where Guardian's make went 196 KB deep) */
-#ifdef HALO_CONSOLE_H3_MAKE_STACK_BYTES
-	DIRECT_MAKE_STACK_BYTES = HALO_CONSOLE_H3_MAKE_STACK_BYTES
-#else
 	DIRECT_MAKE_STACK_BYTES = 8 * 1024 * 1024
-#endif
 };
 
 struct direct_make_job
@@ -34406,8 +32445,6 @@ H3_ALIGN static void *direct_make_thread(void *argument)
 	return NULL;
 }
 
-H3_ALIGN static void vita_make_progress(float progress);
-
 H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *name, unsigned char *tags, unsigned long room,
 	unsigned char *header, struct h3_level_build_result *result)
 {
@@ -34444,10 +32481,7 @@ H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *
 		float progress = h3_load_progress();
 
 		if (progress >= 0.0f)
-		{
 			game_loading_screen_frame(progress);
-			vita_make_progress(progress);
-		}
 		now = vita_host_time_us();
 		if (now - last > longest)
 			longest = now - last;
@@ -34458,1954 +32492,6 @@ H3_ALIGN static boolean direct_make_run(char const *maps_directory, char const *
 	platform_log("h3 level: %s: made on its own thread in %.0f ms, the game thread's longest wait %.0f ms", name,
 		(vita_host_time_us() - started) / 1000.0, longest / 1000.0);
 	return job.ok;
-}
-
-/* (debug) HALO_H3_MAKE_AUDIT=1: what a make leaves, for a level made ahead
-and loaded from a file: a sum of each megabyte of the tag cache's room, of
-the made header and of the virtual file's ranges in the log - two makes of
-one level with the same sums made the same bytes at the same addresses - and
-on the Vita the program's own static data the make wrote (its tables), as
-runs of bytes in <level>.statics in the modes' folder */
-#ifdef HALO_VITA
-void vita_host_statics_mark(void);
-void vita_host_statics_diff(void *opened, const char *path);
-#endif
-
-H3_ALIGN static unsigned long make_audit_sum(void const *data, unsigned long size, unsigned long sum)
-{
-	unsigned char const *bytes = data;
-	unsigned long i;
-
-	for (i = 0; i < size; i++)
-		sum = ((sum ^ bytes[i]) * 16777619UL) & 0xFFFFFFFFUL;
-	return sum;
-}
-
-H3_ALIGN static boolean make_audit_on(void)
-{
-	return getenv("HALO_H3_MAKE_AUDIT") && atoi(getenv("HALO_H3_MAKE_AUDIT"));
-}
-
-H3_ALIGN static void audit_last_set(unsigned long tags, unsigned long header, unsigned long ranges, unsigned long places);
-H3_ALIGN static void audit_last_file_set(unsigned long file);
-
-/* (the lock held, the ranges sorted) */
-H3_ALIGN static void make_audit_log(char const *name, unsigned char const *tags, unsigned long room, unsigned char const *header)
-{
-	unsigned long megabyte, ranges = 2166136261UL, places = 2166136261UL, all = 2166136261UL, last_used = 0;
-	char line[512];
-	int used = 0;
-	long i;
-
-	for (megabyte = 0; megabyte < room; megabyte += 1UL << 20)
-	{
-		unsigned long size = room - megabyte < (1UL << 20) ? room - megabyte : 1UL << 20;
-		unsigned long sum = make_audit_sum(tags + megabyte, size, 2166136261UL);
-
-		all = make_audit_sum(&sum, sizeof(sum), all);
-		/* (a megabyte of zeros: nothing made there) */
-		if (sum != make_audit_sum(NULL, 0, 2166136261UL) && memcmp(tags + megabyte, tags + megabyte + 1, size - 1))
-			last_used = megabyte + size;
-		used += snprintf(line + used, sizeof(line) - (size_t)used, " %08lx", sum);
-		if (used > 400 || megabyte + size >= room)
-		{
-			platform_log("h3 level: %s: audit: the tag cache's megabytes to %lu:%s", name, (megabyte + size) >> 20, line);
-			used = 0;
-		}
-	}
-	for (i = 0; i < direct.range_count; i++)
-	{
-		unsigned long fields[3];
-
-		fields[0] = direct.ranges[i].offset;
-		fields[1] = direct.ranges[i].size;
-		fields[2] = (unsigned long)direct.ranges[i].kind;
-		ranges = make_audit_sum(fields, sizeof(fields), ranges);
-		/* (where the bytes are held - memory, the spill, a pixel pack - is not what the file is) */
-		places = make_audit_sum(fields, 2 * sizeof(fields[0]), places);
-	}
-	audit_last_set(all, make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), ranges, places);
-	platform_log("h3 level: %s: audit: the tag cache at %p, %lu MB room, written to %lu KB, sum %08lx; the header's sum %08lx; "
-		"%ld ranges' offsets, sizes and kinds %08lx, offsets and sizes alone %08lx", name, (void const *)tags, room >> 20, last_used >> 10,
-		all, make_audit_sum(header, CACHE_HEADER_SIZE, 2166136261UL), direct.range_count, ranges, places);
-}
-
-/* ---------- the level's tag image (<level>.h3level, beside its pixel pack)
-
-What a make leaves for the engine's loader, so a level made once - on a PC by --make-vita-maps, or on the Vita - is
-loaded from the card without the make: the made header, the tag cache's bytes as the make leaves them (the tags'
-addresses are the Xbox window's, the same on every build: nothing in them is the host's), and the virtual file as
-ranges. A range's bytes are the image's own (the lightmaps, the BSP, the made bitmaps, the kit's pixels: read as the
-loader reads them, wherever the make held them), the pixel pack's (its offset there: the pack of the same make, its
-size and sum told), or the tag cache's (a BSP made in place). Every field little-endian at a fixed width
-(pack_record.h), so a PC's image and the Vita's are the same bytes:
-
-	0      the image's head (LEVEL_IMAGE_HEAD bytes): magic, version, the tag bytes, the range count, the virtual
-	       file's length, where each part begins, the pixel pack's size and sum, the source map's size and check
-	       ...    the made header (0x800)
-	       ...    the tag cache's first `tag bytes`
-	       ...    the ranges (LEVEL_IMAGE_RANGE bytes each: offset, size, kind, where)
-	       ...    the notes (LEVEL_IMAGE_NOTE bytes each): what the make found that the ranges do not say (the light's
-	              exposure, the maps it lit), for a make that takes its pieces from the image
-	       ...    the records (each its kind, index and size, then its bytes): the bitmaps the read made, as it made them
-	       ...    the image's own ranges' bytes, each at a 4 KB boundary
-	       ...    each range's bytes' sum (8 bytes; 0 for the pack's and the tag cache's): a make that takes the image
-	              puts the image's range where its own bytes there are the same (none: the head's word 0)
-	end-32 the footer (magic first, version last)
-
-The made level's modules (version 4: the head's module table at LEVEL_IMAGE_MODULES): the image is several pieces of a
-make, each made by a maker of its own from the map and from pieces made before it - the BSP (from the map), the read's
-made bitmaps (from the map), the light (from the BSP and the bitmaps), the tags and tables (from all of them, the pixel
-pack too). Each one's key is a hash of the source map's size and check, the make's settings, the module's own version
-(h3_level.h) and the keys of the modules it is made from, so a change to one maker - its version raised - is a new key
-for that module and the ones made from it, and the same key for the rest. A make takes each module whose key is this
-build's (the BSP, the light, the bitmaps as before, each on its own) and makes the others; the level is taken whole only
-when the tags' key is this build's. A version 3 image (no table) is taken as before: all or nothing by the make's
-version. */
-enum
-{
-	LEVEL_IMAGE_VERSION = 4,
-	LEVEL_IMAGE_MODULES = 168,      /* (the head) the module count, then each one's number, version and key (16 bytes) */
-	LEVEL_IMAGE_HEAD = 256,
-	LEVEL_IMAGE_RANGE = 24,
-	LEVEL_IMAGE_NOTE = 32,          /* a note: its kind, seven words */
-	_level_image_note_exposure = 1, /* the light's exposure (its float's bits) */
-	_level_image_note_lit_blend,    /* a blended material's map lit by the level's light: its bitmap, width, height,
-	                                   format, mipmaps, place in the virtual file and size */
-	_level_image_own = 0,           /* the image's bytes at `where` */
-	_level_image_pixel_pack,        /* the pixel pack's bytes at `where` */
-	_level_image_tag_cache,         /* the tag cache's bytes at `where` from its start */
-	_level_image_kit,               /* the kit's (h2kit.pack, on the card already) data at `where`: a kit of the head's identity */
-	LEVEL_IMAGE_KIT = 240           /* (the head) the kit's data size, sum and builder version (12 bytes; 0 0 0 no kit range) */
-};
-#define LEVEL_IMAGE_MAGIC 0x6C766C33UL  /* "3lvl" */
-
-H3_ALIGN static boolean vita_map_check(char const *path, unsigned long *size, unsigned long *check);
-
-/* the level's pixel pack's size and the sum of its last 64 KB (its records and footer: what its make wrote of it),
-the pack this make read or wrote; 0 0 none */
-H3_ALIGN static void level_image_pack_identity(unsigned long *size, unsigned long *sum)
-{
-	unsigned char *tail = malloc(65536);
-	FILE *file = NULL;
-	long length;
-#ifndef HALO_VITA
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
-#endif
-
-	*size = *sum = 0;
-	if (pixel_pack.path[0] && tail)
-	{
-#ifndef HALO_VITA
-		if (folder && *folder)
-			file = platform_host_fopen(pixel_pack.path, "rb");
-		else
-#endif
-		file = fopen(pixel_pack.path, "rb");
-	}
-	if (file && fseek(file, 0, SEEK_END) == 0 && (length = ftell(file)) > 0)
-	{
-		unsigned long n = length < 65536 ? (unsigned long)length : 65536UL;
-
-		if (fseek(file, (long)(length - (long)n), SEEK_SET) == 0 && fread(tail, 1, n, file) == n)
-		{
-			*size = (unsigned long)length;
-			*sum = make_audit_sum(tail, n, 2166136261UL);
-		}
-	}
-	if (file)
-		fclose(file);
-	free(tail);
-}
-
-/* ---------- the made level's modules (the tag image's head; h3_level.h's versions) */
-
-enum
-{
-	_level_module_bsp,
-	_level_module_bitmaps,
-	_level_module_light,
-	_level_module_tags,
-	NUMBER_OF_LEVEL_MODULES
-};
-
-static char const *const level_module_names[NUMBER_OF_LEVEL_MODULES] = { "the BSP", "the bitmaps", "the light", "the tags" };
-
-H3_ALIGN static unsigned long level_module_version(int module)
-{
-	return module == _level_module_bsp ? H3_LEVEL_BSP_VERSION : module == _level_module_bitmaps ? H3_LEVEL_BITMAPS_VERSION :
-		module == _level_module_light ? H3_LEVEL_LIGHT_VERSION : H3_LEVEL_MAKE_VERSION;
-}
-
-/* the settings a made level's bytes hang on: the Vita's make and the textures' largest side */
-H3_ALIGN static unsigned long level_module_settings(void)
-{
-	char const *limit = getenv("HALO_H3_MAXIMUM_TEXTURE");
-	unsigned long side;
-
-#ifdef HALO_VITA
-	side = limit ? (unsigned long)atol(limit) : 256;
-#else
-	side = limit ? (unsigned long)atol(limit) : h3_level_vita_make() ? 256 : 1024;
-#endif
-	return (h3_level_vita_make() ? 1UL : 0UL) | (side << 8);
-}
-
-H3_ALIGN static unsigned long long level_module_hash(unsigned long long hash, unsigned long long value, int bytes)
-{
-	int k;
-
-	for (k = 0; k < bytes; k++)
-		hash = (hash ^ ((value >> (8 * k)) & 0xFF)) * 1099511628211ULL;
-	return hash;
-}
-
-/* each module's key for a make of this map with this pack (versions: each module's maker's, NULL this build's) */
-H3_ALIGN static void level_module_keys(unsigned long map_size, unsigned long map_check, unsigned long pack_size,
-	unsigned long pack_sum, unsigned long const *versions, unsigned long long *keys)
-{
-	static int const from[NUMBER_OF_LEVEL_MODULES][3] = {
-		{ -1, -1, -1 },                                                 /* the BSP: the map */
-		{ -1, -1, -1 },                                                 /* the bitmaps: the map */
-		{ _level_module_bsp, _level_module_bitmaps, -1 },               /* the light */
-		{ _level_module_bsp, _level_module_bitmaps, _level_module_light } /* the tags (and the pack) */
-	};
-	int m, k;
-
-	for (m = 0; m < NUMBER_OF_LEVEL_MODULES; m++)
-	{
-		unsigned long long h = 14695981039346656037ULL;
-
-		h = level_module_hash(h, 0x646F6D33UL, 4); /* "3mod" */
-		h = level_module_hash(h, (unsigned long long)m, 4);
-		h = level_module_hash(h, versions ? versions[m] : level_module_version(m), 4);
-		h = level_module_hash(h, map_size, 8);
-		h = level_module_hash(h, map_check, 4);
-		h = level_module_hash(h, level_module_settings(), 4);
-		for (k = 0; k < 3; k++)
-			if (from[m][k] >= 0)
-				h = level_module_hash(h, keys[from[m][k]], 8);
-		if (m == _level_module_tags)
-		{
-			h = level_module_hash(h, pack_size, 8);
-			h = level_module_hash(h, pack_sum, 4);
-		}
-		keys[m] = h;
-	}
-}
-
-/* (the lock not held, the level made: h3_level_direct_make) the image written to path; TRUE written */
-H3_ALIGN static boolean level_image_write(char const *name, FILE *file, unsigned char const *tags, unsigned char const *header)
-{
-	unsigned long tag_bytes = read32(header + 0x14), data_at, at, i, own = 0, own_bytes = 0, sum = 2166136261UL;
-	unsigned long map_size = 0, map_check = 0, pack_size = 0, pack_sum = 0, records_at, records_size, record_count, sums_at;
-	unsigned char *sums = NULL;
-	unsigned char head[LEVEL_IMAGE_HEAD], *table = NULL, *q, *buffer = NULL, notes[LEVEL_IMAGE_NOTE * (LEVEL_IMAGE_MADE_BITMAPS + 1)];
-	long note_count;
-	unsigned long const chunk = 256UL * 1024UL;
-	boolean ok = file != NULL;
-	char map[700];
-	long k, kit_ranges = 0;
-
-	if (!ok)
-		return FALSE;
-	/* (a BSP made in place: its bytes the tag cache's, in the image's tag bytes) */
-	for (k = 0; k < direct.range_count; k++)
-	{
-		struct direct_range const *r = &direct.ranges[k];
-
-		if (r->kind == _direct_range_in_place && (unsigned long)(r->memory - tags) + r->size > tag_bytes)
-			tag_bytes = (unsigned long)(r->memory - tags) + r->size;
-	}
-	tag_bytes = (tag_bytes + 0xFFF) & ~0xFFFUL;
-	snprintf(map, sizeof(map), "%s%s.map", direct.maps_directory, name);
-	vita_map_check(map, &map_size, &map_check);
-	level_image_pack_identity(&pack_size, &pack_sum);
-	table = calloc((size_t)direct.range_count + 1, LEVEL_IMAGE_RANGE);
-	sums = calloc((size_t)direct.range_count + 1, 8);
-	buffer = malloc(chunk);
-	ok = table && buffer && sums;
-	/* (the notes: the exposure, then the lit maps - none if there were more than the notes hold) */
-	note_count = level_image_marks.exposure_known && level_image_marks.lit_count <= LEVEL_IMAGE_MADE_BITMAPS ?
-		1 + level_image_marks.lit_count : 0;
-	memset(notes, 0, sizeof(notes));
-	for (k = 0, q = notes; k < note_count; k++)
-	{
-		unsigned long words[8];
-		int w;
-
-		memset(words, 0, sizeof(words));
-		if (k == 0)
-		{
-			unsigned int bits;
-
-			memcpy(&bits, &level_image_marks.exposure, 4);
-			words[0] = _level_image_note_exposure;
-			words[1] = bits;
-		}
-		else
-		{
-			words[0] = _level_image_note_lit_blend;
-			words[1] = level_image_marks.lit[k - 1].bitmap;
-			words[2] = level_image_marks.lit[k - 1].width;
-			words[3] = level_image_marks.lit[k - 1].height;
-			words[4] = level_image_marks.lit[k - 1].format;
-			words[5] = level_image_marks.lit[k - 1].mipmaps;
-			words[6] = level_image_marks.lit[k - 1].offset;
-			words[7] = level_image_marks.lit[k - 1].size;
-		}
-		for (w = 0; w < 8; w++)
-			pack_put(&q, words[w], 4);
-	}
-	/* (the records: the bitmaps the read made - none if they could not all be noted) */
-	records_size = level_image_made.records && !level_image_made.failed ? level_image_made.size : 0;
-	record_count = records_size ? level_image_made.record_count : 0;
-	records_at = LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE + tag_bytes + (unsigned long)direct.range_count * LEVEL_IMAGE_RANGE +
-		(unsigned long)note_count * LEVEL_IMAGE_NOTE;
-	/* (the ranges: where each one's bytes are) */
-	data_at = records_at + records_size;
-	data_at = (data_at + 0xFFF) & ~0xFFFUL;
-	at = data_at;
-	for (k = 0, q = table; ok && k < direct.range_count; k++)
-	{
-		struct direct_range const *r = &direct.ranges[k];
-		int kind = r->kind == _direct_range_pixel_pack ? _level_image_pixel_pack : r->kind == _direct_range_in_place ?
-			_level_image_tag_cache : r->kind == _direct_range_pack && level_kit_identity.known ? _level_image_kit : _level_image_own;
-		unsigned long where = kind == _level_image_pixel_pack || kind == _level_image_kit ? r->pack_offset :
-			kind == _level_image_tag_cache ? (unsigned long)(r->memory - tags) : at;
-
-		pack_put(&q, r->offset, 4);
-		pack_put(&q, r->size, 4);
-		pack_put(&q, (unsigned long long)kind, 4);
-		pack_put(&q, where, 8);
-		pack_put(&q, 0, 4);
-		if (kind == _level_image_own)
-		{
-			at += (r->size + 0xFFF) & ~0xFFFUL;
-			own++;
-			own_bytes += r->size;
-		}
-		kit_ranges += kind == _level_image_kit;
-	}
-	/* (the head) */
-	memset(head, 0, sizeof(head));
-	q = head;
-	pack_put(&q, LEVEL_IMAGE_MAGIC, 4);
-	pack_put(&q, LEVEL_IMAGE_VERSION, 4);
-	pack_put(&q, CACHE_HEADER_SIZE, 4);
-	pack_put(&q, tag_bytes, 4);
-	pack_put(&q, (unsigned long long)direct.range_count, 4);
-	pack_put(&q, direct.end, 4);
-	pack_put(&q, LEVEL_IMAGE_HEAD, 4);                                  /* the header */
-	pack_put(&q, LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE, 4);              /* the tag bytes */
-	pack_put(&q, LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE + tag_bytes, 4);  /* the ranges */
-	sums_at = at;
-	pack_put(&q, data_at, 8);                                           /* the image's own ranges' bytes */
-	pack_put(&q, sums_at + 8UL * (unsigned long)direct.range_count, 8); /* the footer's place (after the ranges' sums) */
-	pack_put(&q, pack_size, 8);
-	pack_put(&q, pack_sum, 4);
-	pack_put(&q, map_size, 8);
-	pack_put(&q, map_check, 4);
-	pack_put(&q, H3_LEVEL_MAKE_VERSION, 4);
-	pack_put_string(&q, name, 32);
-	pack_put(&q, level_image_marks.bsp_offset, 4);
-	pack_put(&q, level_image_marks.bsp_size, 4);
-	pack_put(&q, level_image_marks.bsp_link, 4);
-	pack_put(&q, level_image_marks.lightmap_offset, 4);
-	pack_put(&q, LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE + tag_bytes + (unsigned long)direct.range_count * LEVEL_IMAGE_RANGE, 4);
-	pack_put(&q, (unsigned long long)note_count, 4);
-	pack_put(&q, records_at, 8);
-	pack_put(&q, record_count, 4);
-	pack_put(&q, records_size, 8);
-	pack_put(&q, sums_at, 8);                                           /* each range's bytes' sum, 8 bytes each */
-	{
-		/* (the modules' table: each one's number, version and key) */
-		unsigned long long keys[NUMBER_OF_LEVEL_MODULES];
-		int m;
-
-		level_module_keys(map_size, map_check, pack_size, pack_sum, NULL, keys);
-		q = head + LEVEL_IMAGE_MODULES;
-		pack_put(&q, NUMBER_OF_LEVEL_MODULES, 4);
-		for (m = 0; m < NUMBER_OF_LEVEL_MODULES; m++)
-		{
-			pack_put(&q, (unsigned long long)m, 4);
-			pack_put(&q, level_module_version(m), 4);
-			pack_put(&q, keys[m], 8);
-		}
-		/* (the kit its kit ranges are) */
-		q = head + LEVEL_IMAGE_KIT;
-		pack_put(&q, kit_ranges ? level_kit_identity.size : 0, 4);
-		pack_put(&q, kit_ranges ? level_kit_identity.crc : 0, 4);
-		pack_put(&q, kit_ranges ? level_kit_identity.version : 0, 4);
-	}
-	ok = ok && fwrite(head, 1, sizeof(head), file) == sizeof(head);
-	sum = make_audit_sum(head, sizeof(head), sum);
-	ok = ok && fwrite(header, 1, CACHE_HEADER_SIZE, file) == CACHE_HEADER_SIZE;
-	sum = make_audit_sum(header, CACHE_HEADER_SIZE, sum);
-	ok = ok && fwrite(tags, 1, tag_bytes, file) == tag_bytes;
-	sum = make_audit_sum(tags, tag_bytes, sum);
-	ok = ok && fwrite(table, 1, (size_t)direct.range_count * LEVEL_IMAGE_RANGE, file) == (size_t)direct.range_count * LEVEL_IMAGE_RANGE;
-	sum = make_audit_sum(table, (unsigned long)direct.range_count * LEVEL_IMAGE_RANGE, sum);
-	ok = ok && fwrite(notes, LEVEL_IMAGE_NOTE, (size_t)note_count, file) == (size_t)note_count;
-	sum = make_audit_sum(notes, (unsigned long)note_count * LEVEL_IMAGE_NOTE, sum);
-	ok = ok && (!records_size || fwrite(level_image_made.records, 1, records_size, file) == records_size);
-	if (records_size)
-		sum = make_audit_sum(level_image_made.records, records_size, sum);
-	/* (zeros to the bytes' place, then each one's bytes as the loader reads them, each to a 4 KB boundary) */
-	memset(buffer, 0, chunk);
-	for (i = records_at + records_size; ok && i < data_at; i++)
-		ok = fputc(0, file) != EOF;
-	for (k = 0; ok && k < direct.range_count; k++)
-	{
-		struct direct_range const *r = &direct.ranges[k];
-		unsigned long done, padded = (r->size + 0xFFF) & ~0xFFFUL;
-		unsigned long long range_sum = 14695981039346656037ULL;
-
-		if (r->kind == _direct_range_pixel_pack || r->kind == _direct_range_in_place ||
-			(r->kind == _direct_range_pack && level_kit_identity.known))
-			continue;
-		for (done = 0; ok && done < padded; done += chunk)
-		{
-			unsigned long n = padded - done < chunk ? padded - done : chunk, real = done < r->size ? r->size - done : 0;
-
-			if (real > n)
-				real = n;
-			memset(buffer, 0, n);
-			if (real && !h3_level_direct_read(r->offset + done, real, buffer))
-			{
-				platform_log("h3 level: %s: the tag image: range %ld's bytes could not be read", name, k);
-				ok = FALSE;
-			}
-			ok = ok && fwrite(buffer, 1, n, file) == n;
-			sum = make_audit_sum(buffer, n, sum);
-			range_sum = level_image_range_sum(buffer, real, range_sum);
-		}
-		q = sums + 8 * (size_t)k;
-		pack_put(&q, range_sum, 8);
-	}
-	/* (each range's sum: a make that takes the image puts the image's range where its own bytes are the same) */
-	ok = ok && fwrite(sums, 8, (size_t)direct.range_count, file) == (size_t)direct.range_count;
-	sum = make_audit_sum(sums, 8UL * (unsigned long)direct.range_count, sum);
-	at = sums_at + 8UL * (unsigned long)direct.range_count;
-	{
-		unsigned long footer[PACK_FOOTER_WORDS] = { LEVEL_IMAGE_MAGIC, tag_bytes, (unsigned long)direct.range_count, own, own_bytes,
-			sum, (unsigned long)(at - data_at), LEVEL_IMAGE_VERSION };
-		unsigned char raw[PACK_FOOTER_BYTES];
-
-		pack_footer_put(raw, footer);
-		ok = ok && fwrite(raw, 1, sizeof(raw), file) == sizeof(raw);
-	}
-	platform_log("h3 level: %s: the tag image %s: %lu KB of tags, %ld ranges (%lu the image's own, %lu KB), %lu records (%lu KB), "
-		"%lu KB in all; sum %08lx", name, ok ? "written" : "NOT written", tag_bytes >> 10, direct.range_count, own, own_bytes >> 10,
-		record_count, records_size >> 10, (at + PACK_FOOTER_BYTES) >> 10, sum);
-	{
-		/* (the log: where the make held each kind of range) */
-		unsigned long kinds[8][2];
-
-		memset(kinds, 0, sizeof(kinds));
-		for (k = 0; k < direct.range_count; k++)
-		{
-			int kind = direct.ranges[k].kind >= 0 && direct.ranges[k].kind < 8 ? direct.ranges[k].kind : 7;
-
-			kinds[kind][0]++;
-			kinds[kind][1] += direct.ranges[k].size;
-		}
-		platform_log("h3 level: %s: the tag image's ranges as the make held them: memory %lu (%lu KB), the kit's pack %lu (%lu KB), "
-			"kept %lu (%lu KB), in place %lu (%lu KB), native %lu (%lu KB), spilled %lu (%lu KB), the pixel pack %lu (%lu KB)", name,
-			kinds[0][0], kinds[0][1] >> 10, kinds[1][0], kinds[1][1] >> 10, kinds[2][0], kinds[2][1] >> 10, kinds[3][0], kinds[3][1] >> 10,
-			kinds[4][0], kinds[4][1] >> 10, kinds[5][0], kinds[5][1] >> 10, kinds[6][0], kinds[6][1] >> 10);
-	}
-	free(table);
-	free(sums);
-	free(buffer);
-	return ok;
-}
-
-/* (level_image_open, a version 4 image) which of the image's modules are this build's: each one whose key is the
-key this make would give it (level_image.module_ok); FALSE (why) none */
-H3_ALIGN static boolean level_image_modules_taken(unsigned char const *head, unsigned long map_size, unsigned long map_check,
-	unsigned long pack_size, unsigned long pack_sum, char *why, unsigned long why_size)
-{
-	unsigned long long mine[NUMBER_OF_LEVEL_MODULES], theirs[NUMBER_OF_LEVEL_MODULES];
-	unsigned long versions[NUMBER_OF_LEVEL_MODULES], count, k;
-	unsigned char const *q = head + LEVEL_IMAGE_MODULES;
-	boolean any = FALSE;
-	size_t n = 0;
-
-	count = (unsigned long)pack_get(&q, 4);
-	if (count != NUMBER_OF_LEVEL_MODULES)
-	{
-		snprintf(why, why_size, "its modules are not this build's (%lu)", count);
-		return FALSE;
-	}
-	for (k = 0; k < count; k++)
-	{
-		unsigned long m = (unsigned long)pack_get(&q, 4);
-
-		versions[k] = (unsigned long)pack_get(&q, 4);
-		theirs[k] = pack_get(&q, 8);
-		if (m != k)
-		{
-			snprintf(why, why_size, "its modules' table is not whole");
-			return FALSE;
-		}
-	}
-	level_module_keys(map_size, map_check, pack_size, pack_sum, NULL, mine);
-	for (k = 0; k < count; k++)
-	{
-		level_image.module_ok[k] = mine[k] == theirs[k];
-		any = any || level_image.module_ok[k];
-		if (!level_image.module_ok[k])
-			n += (size_t)snprintf(why + n, why_size - n, "%s%s %s", n ? ", " : "", level_module_names[k], versions[k] !=
-				level_module_version((int)k) ? "by another version of its maker" : k == _level_module_tags ? "from other modules or pack" :
-				"from other modules");
-		if (n >= why_size)
-			n = why_size - 1;
-	}
-	if (!any)
-		return FALSE;
-	why[0] = 0;
-	return TRUE;
-}
-
-/* (the make's start, its pixel pack begun) the level's tag image opened if it is this level's, made from this card's
-map with this make's version and beside the very pack this make reads: a level compiled on a PC (vitamaps/, the
-folder its pack is taken from), or with HALO_H3_LEVEL_IMAGE=1 one the Vita wrote itself (HALO_H3_LEVEL_IMAGE_WRITE=1)
-in the modes' folder. HALO_H3_LEVEL_IMAGE=0: none taken. A make that writes a pack or an image takes none */
-H3_ALIGN static void level_image_open(char const *maps_directory, char const *name)
-{
-	char const *setting = getenv("HALO_H3_LEVEL_IMAGE"), *pack = pixel_pack.path;
-	unsigned char head[LEVEL_IMAGE_HEAD], raw[PACK_FOOTER_BYTES];
-	unsigned char const *q = head;
-	unsigned long footer[PACK_FOOTER_WORDS], map_size = 0, map_check = 0, pack_size = 0, pack_sum = 0, v[28], size, check;
-	char map[700], why[200] = "";
-	size_t length = strlen(pack);
-	long end;
-	int k;
-#ifndef HALO_VITA
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
-#endif
-
-	free(level_image.table);
-	free(level_image.sums);
-	free(level_image.bind);
-	if (level_image.file)
-		fclose(level_image.file);
-	memset(&level_image, 0, sizeof(level_image));
-	if ((setting && !atoi(setting)) || make_part.active || !pixel_pack.read || pixel_pack.write ||
-		(getenv("HALO_H3_LEVEL_IMAGE_WRITE") && atoi(getenv("HALO_H3_LEVEL_IMAGE_WRITE"))) || length < 9 ||
-		strcmp(pack + length - 9, ".h3pixels"))
-		return;
-	/* (beside the pack: a compiled level's folder, or the modes' own when asked) */
-	if (strncmp(pack, "d:\\vitamaps\\", 11) && !(setting && atoi(setting)))
-		return;
-	snprintf(level_image.path, sizeof(level_image.path), "%.*s.h3level", (int)(length - 9), pack);
-#ifndef HALO_VITA
-	if (folder && *folder)
-		level_image.file = platform_host_fopen(level_image.path, "rb");
-	else
-#endif
-	level_image.file = fopen(level_image.path, "rb");
-	if (!level_image.file)
-		return;
-	if (fread(head, 1, sizeof(head), level_image.file) != sizeof(head) || fseek(level_image.file, -(long)PACK_FOOTER_BYTES, SEEK_END) ||
-		(end = ftell(level_image.file)) < 0 || fread(raw, 1, sizeof(raw), level_image.file) != sizeof(raw))
-		snprintf(why, sizeof(why), "it cannot be read");
-	else
-	{
-		pack_footer_get(raw, footer);
-		for (k = 0; k < 6; k++)
-			v[k] = (unsigned long)pack_get(&q, 4);
-		for (k = 6; k < 9; k++)
-			v[k] = (unsigned long)pack_get(&q, 4);
-		v[9] = (unsigned long)pack_get(&q, 8), v[10] = (unsigned long)pack_get(&q, 8);
-		v[11] = (unsigned long)pack_get(&q, 8), v[12] = (unsigned long)pack_get(&q, 4);
-		v[13] = (unsigned long)pack_get(&q, 8), v[14] = (unsigned long)pack_get(&q, 4);
-		v[15] = (unsigned long)pack_get(&q, 4);
-		q += 32;
-		for (k = 16; k < 22; k++)
-			v[k] = (unsigned long)pack_get(&q, 4);
-		v[22] = (unsigned long)pack_get(&q, 8), v[23] = (unsigned long)pack_get(&q, 4), v[24] = (unsigned long)pack_get(&q, 8);
-		v[25] = (unsigned long)pack_get(&q, 8);
-		snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
-		level_image_pack_identity(&pack_size, &pack_sum);
-		if (v[0] != LEVEL_IMAGE_MAGIC || (v[1] != LEVEL_IMAGE_VERSION && v[1] != 3) || footer[0] != LEVEL_IMAGE_MAGIC ||
-			footer[PACK_FOOTER_WORDS - 1] != v[1] || v[2] != CACHE_HEADER_SIZE || v[10] != (unsigned long)end)
-			snprintf(why, sizeof(why), "not a tag image of this version");
-		else if (!vita_map_check(map, &size, &check) || size != v[13] || check != v[14])
-			snprintf(why, sizeof(why), "made from another map (%lu bytes, check %08lx; this one's %lu, %08lx)", v[13], v[14], size, check);
-		else if (v[1] == 3 && v[15] != H3_LEVEL_MAKE_VERSION)
-			snprintf(why, sizeof(why), "made by another version of the make (%lu, this one %d)", v[15], (int)H3_LEVEL_MAKE_VERSION);
-		else if (v[1] == 3 && (pack_size != v[11] || pack_sum != v[12]))
-			snprintf(why, sizeof(why), "made with another pixel pack (%lu bytes, %08lx; this one %lu, %08lx)", v[11], v[12], pack_size,
-				pack_sum);
-		else if (v[1] != 3 && !level_image_modules_taken(head, size, check, pack_size, pack_sum, why, sizeof(why)))
-			;
-		else if (!(level_image.table = malloc((size_t)v[4] * LEVEL_IMAGE_RANGE + 1)) || fseek(level_image.file, (long)v[8], SEEK_SET) ||
-			fread(level_image.table, LEVEL_IMAGE_RANGE, (size_t)v[4], level_image.file) != (size_t)v[4])
-			snprintf(why, sizeof(why), "its ranges cannot be read");
-	}
-	if (why[0])
-	{
-		platform_log("h3 level: %s: the tag image %s not taken: %s (the level is made here)", name, level_image.path, why);
-		free(level_image.table);
-		fclose(level_image.file);
-		memset(&level_image, 0, sizeof(level_image));
-		return;
-	}
-	level_image.on = TRUE;
-	if (v[1] == 3)
-		for (k = 0; k < NUMBER_OF_LEVEL_MODULES; k++)
-			level_image.module_ok[k] = TRUE;
-	else
-	{
-		q = head + LEVEL_IMAGE_KIT;
-		level_image.kit_size = (unsigned long)pack_get(&q, 4);
-		level_image.kit_crc = (unsigned long)pack_get(&q, 4);
-		level_image.kit_version = (unsigned long)pack_get(&q, 4);
-	}
-	level_image.tag_bytes = v[3];
-	level_image.range_count = v[4];
-	level_image.end = v[5];
-	level_image.ranges_at = v[8];
-	level_image.data_at = v[9];
-	level_image.bsp_offset = v[16];
-	level_image.bsp_size = v[17];
-	level_image.bsp_link = v[18];
-	level_image.lightmap_offset = v[19];
-	level_image.records_at = v[22];
-	level_image.record_count = v[23];
-	level_image.records_size = v[24];
-	/* (its notes) */
-	if (v[21] >= 1 && v[21] <= LEVEL_IMAGE_MADE_BITMAPS + 1 && fseek(level_image.file, (long)v[20], SEEK_SET) == 0)
-	{
-		unsigned char note[LEVEL_IMAGE_NOTE];
-		unsigned long n, words[8];
-		int w;
-
-		for (n = 0; n < v[21] && fread(note, 1, sizeof(note), level_image.file) == sizeof(note); n++)
-		{
-			q = note;
-			for (w = 0; w < 8; w++)
-				words[w] = (unsigned long)pack_get(&q, 4);
-			if (words[0] == _level_image_note_exposure)
-			{
-				unsigned int bits = (unsigned int)words[1];
-
-				memcpy(&level_image.exposure, &bits, 4);
-				level_image.exposure_known = TRUE;
-			}
-			else if (words[0] == _level_image_note_lit_blend && level_image.lit_count < LEVEL_IMAGE_MADE_BITMAPS)
-			{
-				long l = level_image.lit_count++;
-
-				level_image.lit[l].bitmap = words[1], level_image.lit[l].width = words[2], level_image.lit[l].height = words[3];
-				level_image.lit[l].format = words[4], level_image.lit[l].mipmaps = words[5], level_image.lit[l].offset = words[6];
-				level_image.lit[l].size = words[7];
-			}
-		}
-	}
-	/* (its ranges' sums, if it has them: 0 none) */
-	level_image.sums = v[25] ? malloc((size_t)level_image.range_count * 8 + 1) : NULL;
-	if (level_image.sums && (fseek(level_image.file, (long)v[25], SEEK_SET) ||
-		fread(level_image.sums, 8, (size_t)level_image.range_count, level_image.file) != (size_t)level_image.range_count))
-	{
-		free(level_image.sums);
-		level_image.sums = NULL;
-	}
-	h2_file_unbuffered(level_image.file);
-	{
-		char modules[200] = "";
-		size_t n = 0;
-
-		for (k = 0; k < NUMBER_OF_LEVEL_MODULES; k++)
-			n += (size_t)snprintf(modules + n, sizeof(modules) - n, "%s%s %s", k ? ", " : "", level_module_names[k],
-				level_image.module_ok[k] ? "taken" : "made here");
-		platform_log("h3 level: %s: the tag image %s taken: %lu KB of tags, %lu ranges, the BSP %lu KB, %lu records; its modules: %s", name,
-			level_image.path, level_image.tag_bytes >> 10, level_image.range_count, level_image.bsp_size >> 10, level_image.record_count,
-			modules);
-	}
-	if (level_image.module_ok[_level_module_tags])
-		level_bind_open(maps_directory, name);
-}
-
-/* (the make's end) */
-H3_ALIGN static void level_image_close(char const *name, boolean made)
-{
-	if (level_image.on)
-	{
-		char what[160] = "";
-		long bitmaps = level_image.bitmaps_taken;
-
-		if (level_image.whole_taken)
-			snprintf(what, sizeof(what), "the whole level (its tags, ranges%s)", level_image.bind ? " and tables" : "; no tables: a test");
-		else
-		{
-			size_t n;
-
-			snprintf(what, sizeof(what), "%s%s", level_image.bsp_taken ? ", the BSP" : "", level_image.light_taken ? ", the light" : "");
-			n = strlen(what);
-			if (bitmaps)
-				snprintf(what + n, sizeof(what) - n, ", %ld bitmaps the read made", bitmaps);
-			if (!what[0])
-				snprintf(what, sizeof(what), ", nothing");
-			memmove(what, what + 2, strlen(what + 2) + 1);
-		}
-		platform_log("h3 level: %s: from the tag image: %s; %ld of the make's own puts the image's same bytes (%lu KB), not kept "
-			"or spilled", name, what, level_image.sums_taken, level_image.sums_taken_bytes >> 10);
-	}
-	free(level_image.table);
-	free(level_image.sums);
-	free(level_image.bind);
-	free(level_image_made.taken);
-	free(level_image_made.before);
-	free(level_image_made.pack_taken);
-	level_image_made.taken = NULL;
-	level_image_made.before = level_image_made.pack_taken = NULL;
-	level_image_made.taken_count = level_image_made.count = 0;
-	if (!made)
-	{
-		free(level_image_made.records);
-		level_image_made.records = NULL;
-		level_image_made.size = level_image_made.capacity = 0;
-		level_image_made.record_count = 0;
-	}
-	/* (its ranges the virtual file's: the image read by the loader from here on) */
-	if (level_image.file && made && level_image.ranges_added)
-	{
-		pthread_mutex_lock(&direct.lock);
-		if (direct.image)
-			fclose(direct.image);
-		direct.image = level_image.file;
-		pthread_mutex_unlock(&direct.lock);
-	}
-	else if (level_image.file)
-		fclose(level_image.file);
-	memset(&level_image, 0, sizeof(level_image));
-}
-
-/* (the light stage) the light as the image's make made it: the exposure, each blended material's map lit by it -
-the same bitmaps, in the same order, at the same places of the virtual file -, the lightmaps' bytes there; TRUE
-taken (the bake and the lit maps not made), FALSE (nothing changed): baked here */
-H3_ALIGN static boolean level_image_light_take(struct build *build)
-{
-	unsigned long at = stream_offset(build->stream), size = (unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * 2;
-	long i, lit = 0, k;
-
-	if (!level_image.on || !level_image.module_ok[_level_module_light] || !level_image.exposure_known || !build->stream ||
-		(getenv("HALO_H3_LEVEL_IMAGE_LIGHT") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_LIGHT"))))
-		return FALSE;
-	/* (every lit map's bitmap the image's next, where the image put it) */
-	for (i = 0; i < build->bitmap_count; i++)
-	{
-		struct bitmap const *b = &build->bitmaps[i];
-
-		if (!b->lit_blend || !b->held_rgba)
-			continue;
-		if (lit >= level_image.lit_count || level_image.lit[lit].bitmap != (unsigned long)i)
-			return FALSE;
-		while (at & 0x7F)
-			at++;
-		if (level_image.lit[lit].offset != at || !level_image_own(at, level_image.lit[lit].size))
-			return FALSE;
-		at += level_image.lit[lit].size;
-		lit++;
-	}
-	if (lit != level_image.lit_count)
-		return FALSE;
-	for (k = 0; k < build->atlas_count; k++)
-		if (!level_image_own(level_image.lightmap_offset + (unsigned long)k * size, size))
-			return FALSE;
-	build->exposure = level_image.exposure;
-	for (lit = 0, i = 0; i < build->bitmap_count; i++)
-	{
-		struct bitmap *b = &build->bitmaps[i];
-
-		if (!b->lit_blend || !b->held_rgba)
-			continue;
-		b->width = (unsigned short)level_image.lit[lit].width;
-		b->height = (unsigned short)level_image.lit[lit].height;
-		b->format = (unsigned short)level_image.lit[lit].format;
-		b->mipmaps = (unsigned short)level_image.lit[lit].mipmaps;
-		stream_pad(build->stream, 0x80);
-		b->file_offset = stream_offset(build->stream);
-		b->file_size = level_image.lit[lit].size;
-		stream_put_image(build->stream, level_image_own(b->file_offset, b->file_size), b->file_size);
-		level_image.ranges_added++;
-		b->written = TRUE;
-		build->result->bitmap_bytes += b->file_size;
-		free(b->held_rgba);
-		b->held_rgba = NULL;
-		lit++;
-	}
-	level_image.light_taken++;
-	platform_log("h3 level: the light taken from the tag image: exposure %.3f, %ld blended materials' maps; the bake not made",
-		build->exposure, lit);
-	return TRUE;
-}
-
-/* an own range of the image at the virtual file's offset: its bytes' place in the image; 0 none */
-H3_ALIGN static unsigned long level_image_own(unsigned long offset, unsigned long size)
-{
-	unsigned long k;
-
-	for (k = 0; level_image.table && k < level_image.range_count; k++)
-	{
-		unsigned char const *q = level_image.table + LEVEL_IMAGE_RANGE * k;
-		unsigned long o = (unsigned long)pack_get(&q, 4), n = (unsigned long)pack_get(&q, 4), kind = (unsigned long)pack_get(&q, 4);
-		unsigned long where = (unsigned long)pack_get(&q, 8);
-
-		if (o == offset && n == size && kind == _level_image_own)
-			return where;
-	}
-	return 0;
-}
-
-/* (the writes) the level's BSP, made for the tag cache at link: the image's, if its BSP was made for the same place;
-FALSE: make it */
-H3_ALIGN static boolean level_image_bsp_take(struct bytes *b, unsigned long link)
-{
-	unsigned long where;
-	unsigned char *p;
-
-	if (!level_image.on || !level_image.module_ok[_level_module_bsp] || !level_image.bsp_size || level_image.bsp_link != link || b->size ||
-		getenv("HALO_H3_LEVEL_IMAGE_BSP") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_BSP")))
-		return FALSE;
-	where = level_image_own(level_image.bsp_offset, level_image.bsp_size);
-	if (!where || !(p = bytes_grow(b, level_image.bsp_size)) || fseek(level_image.file, (long)where, SEEK_SET) ||
-		fread(p, 1, level_image.bsp_size, level_image.file) != level_image.bsp_size)
-	{
-		platform_log("h3 level: the tag image's BSP cannot be read: made here");
-		bytes_free(b);
-		return FALSE;
-	}
-	level_image.bsp_taken++;
-	platform_log("h3 level: the BSP taken from the tag image (%lu KB at %08lx): its collision, navigation and clusters not made",
-		level_image.bsp_size >> 10, link);
-	return TRUE;
-}
-
-/* a range's bytes' sum (FNV-1a, 64 bits, a 32-bit word at a time; the bytes past the last whole word one at a time) */
-H3_ALIGN static unsigned long long level_image_range_sum(unsigned char const *bytes, unsigned long size, unsigned long long sum)
-{
-	unsigned long i = 0;
-
-	for (; i + 4 <= size; i += 4)
-		sum = (sum ^ ((unsigned long long)bytes[i] | (unsigned long long)bytes[i + 1] << 8 | (unsigned long long)bytes[i + 2] << 16 |
-			(unsigned long long)bytes[i + 3] << 24)) * 1099511628211ULL;
-	for (; i < size; i++)
-		sum = (sum ^ bytes[i]) * 1099511628211ULL;
-	return sum;
-}
-
-/* (a make that takes an image, the stream's put) bytes the make made that the image holds at the same place of the
-virtual file, the same bytes (its range's size and sum): put as the image's range - not copied into kept memory or
-written to the spill; FALSE: put as before. HALO_H3_LEVEL_IMAGE_SAME=0: never */
-H3_ALIGN static boolean level_image_put_same(struct stream *s, void const *data, unsigned long size)
-{
-	unsigned long offset = stream_offset(s), k;
-	static int on = -1;
-
-	if (!level_image.on || !level_image.sums || !level_image.table || make_part.active || s->failed)
-		return FALSE;
-	if (on < 0)
-		on = !(getenv("HALO_H3_LEVEL_IMAGE_SAME") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_SAME")));
-	if (!on)
-		return FALSE;
-	for (k = 0; k < level_image.range_count; k++)
-	{
-		unsigned char const *q = level_image.table + LEVEL_IMAGE_RANGE * k, *qs = level_image.sums + 8 * k;
-		unsigned long o = (unsigned long)pack_get(&q, 4), n = (unsigned long)pack_get(&q, 4), kind = (unsigned long)pack_get(&q, 4);
-		unsigned long where = (unsigned long)pack_get(&q, 8);
-
-		if (o != offset)
-			continue;
-		if (n != size || kind != _level_image_own ||
-			pack_get(&qs, 8) != level_image_range_sum(data, size, 14695981039346656037ULL))
-			return FALSE;
-		stream_put_image(s, where, size);
-		level_image.ranges_added++;
-		level_image.sums_taken++;
-		level_image.sums_taken_bytes += size;
-		return TRUE;
-	}
-	return FALSE;
-}
-
-/* ---------- the level's bind (made_bind.h): its tables as its make left them
-
-<level>.h3bind, beside the tag image (the writer's: a make that writes the image writes it too, at the make's end):
-  0  head (LEVEL_BIND_HEAD bytes, little-endian words): magic "3bnd", version, the title (3: Halo 3), the make's version,
-     the source map's size and check (vita_map_check), the image's size and its head's and made header's sum (the
-     bind is the image's own make's), the records' size and sum, the tables' and heap blocks' counts, the level's name
-     (16 bytes)
-  .. the records (made_bind.c: the units' tables in level_bind's order)
-  .. the footer (magic first, version last)
-A load that takes the image whole (no make) puts these tables back after the setup, all or none: what the make's read,
-gather, light, sky, sandbox and writes fill and the game reads after it (and what only the make reads, so a load
-leaves the program as a make does). A bind not of this image or build is not taken: the make runs as before, taking
-the image's BSP, light and bitmaps */
-enum { LEVEL_BIND_VERSION = 1, LEVEL_BIND_HEAD = 64, LEVEL_BIND_TITLE = 3 };
-#define LEVEL_BIND_MAGIC 0x646E6233UL  /* "3bnd" */
-
-H3_ALIGN static void *level_bind_alloc(size_t size)
-{
-	return malloc(size);
-}
-
-H3_ALIGN static void level_bind_release(void *memory)
-{
-	free(memory);
-}
-
-typedef __typeof__(h3o8_props) level_bind_h3o8_type;
-static struct made_bind_field const level_bind_h3o8_fields[] = {
-	MADE_BIND_FIELD(level_bind_h3o8_type, lock, MADE_BIND_SKIP),
-	MADE_BIND_FIELD(level_bind_h3o8_type, lock_made, MADE_BIND_SKIP),
-	MADE_BIND_FIELD(level_bind_h3o8_type, entries, MADE_BIND_POINTER),
-	MADE_BIND_RUN(level_bind_h3o8_type, count, none),
-};
-static struct made_bind_layout const level_bind_h3o8 = MADE_BIND_LAYOUT(level_bind_h3o8_type, level_bind_h3o8_fields);
-
-typedef __typeof__(h3cube) level_bind_h3cube_type;
-static struct made_bind_field const level_bind_h3cube_fields[] = {
-	MADE_BIND_FIELD(level_bind_h3cube_type, lock, MADE_BIND_SKIP),
-	MADE_BIND_RUN(level_bind_h3cube_type, count, cluster_bounds),
-};
-static struct made_bind_layout const level_bind_h3cube = MADE_BIND_LAYOUT(level_bind_h3cube_type, level_bind_h3cube_fields);
-
-typedef struct { unsigned long *pointer; } level_bind_names_type;
-static struct made_bind_field const level_bind_names_fields[] = {
-	MADE_BIND_FIELD(level_bind_names_type, pointer, MADE_BIND_POINTER),
-};
-static struct made_bind_layout const level_bind_names = MADE_BIND_LAYOUT(level_bind_names_type, level_bind_names_fields);
-
-typedef struct { float *pointer; } level_bind_floats_type;
-static struct made_bind_field const level_bind_floats_fields[] = {
-	MADE_BIND_FIELD(level_bind_floats_type, pointer, MADE_BIND_POINTER),
-};
-static struct made_bind_layout const level_bind_floats = MADE_BIND_LAYOUT(level_bind_floats_type, level_bind_floats_fields);
-
-/* every unit's tables, in one order (the writer's is the reader's) */
-H3_ALIGN static void level_bind(struct made_bind *bind)
-{
-	boolean writing = made_bind_writing(bind) != 0;
-
-	h3_sandbox_bind(bind);
-	h3_frame_bind(bind);
-	h3_forge_bind(bind);
-	h3_equipment_bind(bind);
-	h3_grenades_bind(bind);
-	h3_spec_weapons_bind(bind);
-	h3_objphys_bind(bind);
-	h3_vehicle_stall_bind(bind);
-	/* (this unit's: the change colours' objects - a render hook's - and the reflection cubes, the tags' names for a part's
-	make, the water's light, the teams' colours, the water splashes' first bitmap) */
-	{
-		level_bind_h3o8_type *o;
-
-		if (!writing)
-		{
-			/* (the last level's let go: the bind's are the table's own from here, a make's after a failed bind made again) */
-			h3o8_props_lock();
-			free(h3o8_props.entries);
-			h3o8_props.entries = NULL;
-			h3o8_props.count = h3o8_props.capacity = 0;
-			pthread_mutex_unlock(&h3o8_props.lock);
-		}
-		o = made_bind_table(bind, "h3o8_props", &h3o8_props, &level_bind_h3o8, 1);
-		if (o)
-			made_bind_heap_bytes(bind, "h3o8_props.entries", (void **)&o->entries, (unsigned long)o->count * (unsigned long)sizeof(*o->entries),
-				(unsigned long)o->capacity * (unsigned long)sizeof(*o->entries), level_bind_alloc, level_bind_release);
-	}
-	made_bind_table(bind, "h3cube", &h3cube, &level_bind_h3cube, 1);
-	{
-		long *count;
-		level_bind_names_type *names;
-
-		if (!writing)
-		{
-			free(reference_names);
-			reference_names = NULL;
-			reference_name_count = 0;
-		}
-		count = MADE_BIND_PLAIN(bind, reference_name_count);
-		names = made_bind_table(bind, "reference_names", &reference_names, &level_bind_names, 1);
-		if (count && names)
-			made_bind_heap_bytes(bind, "reference_names.names", (void **)&names->pointer, reference_names || !writing ?
-				(unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long) : 0, (unsigned long)(*count + 1) * (unsigned long)sizeof(unsigned long),
-				level_bind_alloc, level_bind_release);
-	}
-	/* (the instances' light, instance_light_keep) */
-	{
-		long *count;
-		level_bind_floats_type *probes;
-
-		if (!writing)
-			instance_light_forget();
-		count = MADE_BIND_PLAIN(bind, instance_light_count);
-		MADE_BIND_PLAIN(bind, instance_light_exposure);
-		probes = made_bind_table(bind, "instance_light", &instance_light, &level_bind_floats, 1);
-		if (count && probes)
-			made_bind_heap_bytes(bind, "instance_light.probes", (void **)&probes->pointer, instance_light || !writing ?
-				(unsigned long)*count * 18 * (unsigned long)sizeof(float) : 0, (unsigned long)*count * 18 * (unsigned long)sizeof(float),
-				level_bind_alloc, level_bind_release);
-	}
-	MADE_BIND_PLAIN(bind, h3_water_light);
-	MADE_BIND_PLAIN(bind, h3_water_light_at);
-	MADE_BIND_PLAIN(bind, h3_water_light_count);
-	MADE_BIND_PLAIN(bind, h3_level_team_colours);
-	MADE_BIND_PLAIN(bind, h3_level_team_colour_count);
-	MADE_BIND_PLAIN(bind, level_bind_water_first);
-}
-
-/* an image's tie for its bind: its size, and its head's and made header's sum; FALSE it cannot be read */
-H3_ALIGN static boolean level_image_identity(FILE *file, unsigned long *size, unsigned long *sum)
-{
-	unsigned char bytes[LEVEL_IMAGE_HEAD + CACHE_HEADER_SIZE];
-	long end;
-	unsigned long k, h = 2166136261UL;
-
-	if (fseek(file, 0, SEEK_END) || (end = ftell(file)) < 0 || fseek(file, 0, SEEK_SET) ||
-		fread(bytes, 1, sizeof(bytes), file) != sizeof(bytes))
-		return FALSE;
-	for (k = 0; k < sizeof(bytes); k++)
-		h = ((h ^ bytes[k]) * 16777619UL) & 0xFFFFFFFFUL;
-	*size = (unsigned long)end;
-	*sum = h;
-	return TRUE;
-}
-
-H3_ALIGN static unsigned long level_bind_sum(unsigned char const *bytes, unsigned long size)
-{
-	unsigned long k, h = 2166136261UL;
-
-	for (k = 0; k < size; k++)
-		h = ((h ^ bytes[k]) * 16777619UL) & 0xFFFFFFFFUL;
-	return h;
-}
-
-/* (the writer, after the image at image_path: its make's end) the bind beside it */
-H3_ALIGN static void level_bind_written(char const *name, char const *image_path, FILE *(*open)(char const *path, char const *mode))
-{
-	struct made_bind *bind = made_bind_begin_write();
-	unsigned char head[LEVEL_BIND_HEAD], raw[PACK_FOOTER_BYTES];
-	unsigned char *q = head;
-	unsigned char const *data = NULL;
-	unsigned long size = 0, image_size = 0, image_sum = 0, map_size = 0, map_check = 0, tables = 0, blocks = 0, bytes = 0;
-	char path[720], map[700];
-	size_t length = strlen(image_path);
-	FILE *file;
-
-	if (!bind)
-		return;
-	file = open(image_path, "rb");
-	if (!file || !level_image_identity(file, &image_size, &image_sum))
-	{
-		if (file)
-			fclose(file);
-		platform_log("h3 level: %s: no bind written: its tag image %s cannot be read back", name, image_path);
-		made_bind_end(bind);
-		return;
-	}
-	fclose(file);
-	level_bind(bind);
-	data = made_bind_data(bind, &size);
-	if (!data)
-	{
-		platform_log("h3 level: %s: no bind written: %s", name, made_bind_why(bind));
-		made_bind_end(bind);
-		return;
-	}
-	made_bind_figures(bind, &tables, &blocks, &bytes);
-	snprintf(map, sizeof(map), "%s%s.map", direct.maps_directory, name);
-	vita_map_check(map, &map_size, &map_check);
-	memset(head, 0, sizeof(head));
-	pack_put(&q, LEVEL_BIND_MAGIC, 4);
-	pack_put(&q, LEVEL_BIND_VERSION, 4);
-	pack_put(&q, LEVEL_BIND_TITLE, 4);
-	pack_put(&q, H3_LEVEL_MAKE_VERSION, 4);
-	pack_put(&q, map_size, 4);
-	pack_put(&q, map_check, 4);
-	pack_put(&q, image_size, 4);
-	pack_put(&q, image_sum, 4);
-	pack_put(&q, size, 4);
-	pack_put(&q, level_bind_sum(data, size), 4);
-	pack_put(&q, tables, 4);
-	pack_put(&q, blocks, 4);
-	pack_put_string(&q, name, 16);
-	{
-		unsigned long footer[PACK_FOOTER_WORDS] = { LEVEL_BIND_MAGIC, size, tables, blocks, 0, 0, 0, LEVEL_BIND_VERSION };
-
-		pack_footer_put(raw, footer);
-	}
-	snprintf(path, sizeof(path), "%.*s.h3bind", (int)(length > 8 && !strcmp(image_path + length - 8, ".h3level") ? length - 8 : length),
-		image_path);
-	file = open(path, "wb");
-	if (!file || fwrite(head, 1, sizeof(head), file) != sizeof(head) || fwrite(data, 1, (size_t)size, file) != (size_t)size ||
-		fwrite(raw, 1, sizeof(raw), file) != sizeof(raw))
-		platform_log("h3 level: %s: the bind %s cannot be written", name, path);
-	else
-		platform_log("h3 level: %s: the bind written to %s: %lu tables, %lu heap blocks, %lu KB", name, path, tables, blocks,
-			(size + LEVEL_BIND_HEAD + PACK_FOOTER_BYTES) >> 10);
-	if (file)
-		fclose(file);
-	made_bind_end(bind);
-}
-
-/* (the loader, the image taken) its bind read and checked, kept for the whole take (none: level_image.bind_why) */
-H3_ALIGN static void level_bind_open(char const *maps_directory, char const *name)
-{
-	unsigned char head[LEVEL_BIND_HEAD], raw[PACK_FOOTER_BYTES];
-	unsigned char const *q = head;
-	unsigned long v[12], footer[PACK_FOOTER_WORDS], map_size = 0, map_check = 0;
-	char path[420], map[700];
-	size_t length = strlen(level_image.path);
-	long end;
-	int k;
-	FILE *file;
-#ifndef HALO_VITA
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
-#endif
-
-	level_image.bind = NULL;
-	level_image.bind_size = 0;
-	snprintf(level_image.bind_why, sizeof(level_image.bind_why), "none beside it");
-	if (!level_image.file || !level_image_identity(level_image.file, &level_image.identity_size, &level_image.identity_sum))
-		return;
-	snprintf(path, sizeof(path), "%.*s.h3bind", (int)(length > 8 ? length - 8 : length), level_image.path);
-#ifndef HALO_VITA
-	if (folder && *folder)
-		file = platform_host_fopen(path, "rb");
-	else
-#endif
-	file = fopen(path, "rb");
-	if (!file)
-		return;
-	snprintf(map, sizeof(map), "%s%s.map", maps_directory ? maps_directory : "", name);
-	if (fread(head, 1, sizeof(head), file) != sizeof(head) || fseek(file, -(long)PACK_FOOTER_BYTES, SEEK_END) ||
-		(end = ftell(file)) < 0 || fread(raw, 1, sizeof(raw), file) != sizeof(raw))
-		snprintf(level_image.bind_why, sizeof(level_image.bind_why), "it cannot be read");
-	else
-	{
-		for (k = 0; k < 12; k++)
-			v[k] = (unsigned long)pack_get(&q, 4);
-		pack_footer_get(raw, footer);
-		vita_map_check(map, &map_size, &map_check);
-		if (v[0] != LEVEL_BIND_MAGIC || v[1] != LEVEL_BIND_VERSION || footer[0] != LEVEL_BIND_MAGIC ||
-			footer[PACK_FOOTER_WORDS - 1] != LEVEL_BIND_VERSION || v[2] != LEVEL_BIND_TITLE ||
-			(unsigned long)end != LEVEL_BIND_HEAD + v[8])
-			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "not a Halo 3 level's bind of this version");
-		else if (v[3] != H3_LEVEL_MAKE_VERSION)
-			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "made by another version of the make (%lu)", v[3]);
-		else if (v[4] != map_size || v[5] != map_check)
-			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "made from another map");
-		else if (v[6] != level_image.identity_size || v[7] != level_image.identity_sum)
-			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "made with another tag image");
-		else if (!(level_image.bind = malloc((size_t)v[8] + 1)) || fseek(file, LEVEL_BIND_HEAD, SEEK_SET) ||
-			fread(level_image.bind, 1, (size_t)v[8], file) != (size_t)v[8])
-			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "its records cannot be read");
-		else if (level_bind_sum(level_image.bind, v[8]) != v[9])
-			snprintf(level_image.bind_why, sizeof(level_image.bind_why), "its records are not whole (their sum)");
-		else
-		{
-			level_image.bind_size = v[8];
-			level_image.bind_why[0] = 0;
-			platform_log("h3 level: %s: the bind %s found: %lu tables, %lu heap blocks, %lu KB", name, path, v[10], v[11], v[8] >> 10);
-		}
-	}
-	fclose(file);
-	if (level_image.bind_why[0])
-	{
-		free(level_image.bind);
-		level_image.bind = NULL;
-		platform_log("h3 level: %s: the bind %s not taken: %s (the image's BSP, light and bitmaps taken, the rest made here)", name,
-			path, level_image.bind_why);
-	}
-}
-
-/* (after the make's setup) the level as its image and bind have it - the made header, the tag cache's bytes, every
-range of the virtual file, the tables the make fills (level_bind) - and nothing more made: a load with no make. Taken
-when the image has a bind of its own (HALO_H3_LEVEL_IMAGE_WHOLE=0: never - the make runs, taking the image's BSP,
-light and bitmaps; =1: also with no bind, a test: the tables the make fills not filled, the level not fit to play).
-TRUE taken; FALSE the make goes on (nothing of the bind put back) */
-H3_ALIGN static boolean level_image_whole_take(unsigned char *tags_base, unsigned long room, unsigned char *header,
-	struct h3_level_build_result *result)
-{
-	char const *setting = getenv("HALO_H3_LEVEL_IMAGE_WHOLE");
-	unsigned long k, own = 0, tables = 0, blocks = 0, bytes = 0;
-	unsigned char *table = NULL;
-	boolean wanted = setting ? atoi(setting) != 0 : level_image.bind != NULL;
-
-	if (!level_image.on || !level_image.module_ok[_level_module_tags] || !wanted || level_image.tag_bytes > room || !level_image.table)
-		return FALSE;
-	/* (its kit ranges: this card's kit, the same one) */
-	if (level_image.kit_size && (!level_kit_identity.known || level_kit_identity.size != level_image.kit_size ||
-		level_kit_identity.crc != level_image.kit_crc || level_kit_identity.version != level_image.kit_version))
-	{
-		platform_log("h3 level: the tag image's kit ranges are another kit's (%lu KB, sum %08lx, builder %lu; this card's %lu KB, %08lx, %lu): "
-			"made here", level_image.kit_size >> 10, level_image.kit_crc, level_image.kit_version, level_kit_identity.size >> 10,
-			level_kit_identity.crc, level_kit_identity.version);
-		return FALSE;
-	}
-	table = level_image.table;
-	if (fseek(level_image.file, LEVEL_IMAGE_HEAD, SEEK_SET) || fread(header, 1, CACHE_HEADER_SIZE, level_image.file) != CACHE_HEADER_SIZE ||
-		fread(tags_base, 1, level_image.tag_bytes, level_image.file) != level_image.tag_bytes)
-	{
-		platform_log("h3 level: the tag image's tags cannot be read: made here");
-		return FALSE;
-	}
-	/* (the tables, all or none) */
-	if (level_image.bind)
-	{
-		struct made_bind *bind = made_bind_begin_read(level_image.bind, level_image.bind_size);
-		boolean bound;
-
-		if (!bind)
-			return FALSE;
-		level_bind(bind);
-		bound = made_bind_commit(bind) != 0;
-		made_bind_figures(bind, &tables, &blocks, &bytes);
-		if (!bound)
-			platform_log("h3 level: the bind cannot be put back: %s (made here)", made_bind_why(bind));
-		made_bind_end(bind);
-		if (!bound)
-			return FALSE;
-	}
-	for (k = 0; k < level_image.range_count; k++)
-	{
-		unsigned char const *q = table + LEVEL_IMAGE_RANGE * k;
-		unsigned long o = (unsigned long)pack_get(&q, 4), n = (unsigned long)pack_get(&q, 4), kind = (unsigned long)pack_get(&q, 4);
-		unsigned long where = (unsigned long)pack_get(&q, 8);
-		boolean added;
-
-		if (kind == _level_image_pixel_pack)
-			added = direct_range_add(o, n, _direct_range_pixel_pack, NULL, where);
-		else if (kind == _level_image_kit)
-			added = direct_range_add(o, n, _direct_range_pack, NULL, where);
-		else if (kind == _level_image_tag_cache && where + n <= room)
-		{
-			added = direct_range_add(o, n, _direct_range_in_place, tags_base + where, 0);
-			memcpy(direct.in_place_header, tags_base + where, sizeof(direct.in_place_header));
-		}
-		else
-			added = direct_range_add(o, n, _direct_range_image, NULL, where), own++;
-		if (!added)
-		{
-			platform_log("h3 level: the tag image's ranges cannot be taken: out of memory");
-			return FALSE;
-		}
-	}
-	/* (the water splashes' sprites: their made bitmaps' tag datums, as the writes map them - the setup read them) */
-	if (level_image.bind && level_bind_water_first != NONE)
-		h3_water_splash_bitmaps_map(tag_id, level_bind_water_first);
-	level_image.ranges_added++;
-	level_image.whole_taken = TRUE;
-	result->tag_bytes = (long)level_image.tag_bytes;
-	if (level_image.bind)
-		platform_log("h3 level: the level taken whole from its tag image and bind: %lu KB of tags, %lu ranges (%lu the image's), %lu "
-			"tables and %lu heap blocks (%lu KB) put back; nothing made after the setup", level_image.tag_bytes >> 10,
-			level_image.range_count, own, tables, blocks, bytes >> 10);
-	else
-		platform_log("h3 level: the level taken whole from its tag image (a test, no bind): %lu KB of tags, %lu ranges (%lu the "
-			"image's); nothing made after the setup, the tables the make fills NOT filled", level_image.tag_bytes >> 10,
-			level_image.range_count, own);
-	return TRUE;
-}
-
-/* ---------- the bitmaps the read made, in the tag image
-
-A make that writes an image notes at its read's end each bitmap the read made rather than took from the pixel pack -
-the terrains' composites, the albedo products, the details and sources kept for them, the sky's maps held for their
-haze, the blended materials' maps held for their light, any the pack lacks -: its record as the read found it and as
-the read left it (pixel_pack_bitmap_put), and of the pixels it holds those a later stage reads (a sky map's or a lit
-map's held pixels, the sky dome's and a haze detail's kept ones). A composite also names what it set of its shader
-(the detail and bump it is drawn with). A make that finds the same bitmaps, each as the read found it, takes them:
-each one is the image's record, its pixels the image's range at the same place of the virtual file; it is not read
-from the map or made. A record: its kind, an index, its payload's size (4 bytes each), the payload */
-enum
-{
-	_level_image_record_bitmaps = 1,    /* index: the read's bitmap count; no payload */
-	_level_image_record_bitmap,         /* index: the bitmap; the records before and after, the kept and held bytes'
-	                                       sizes (4 each), the kept bytes, the held bytes */
-	_level_image_record_shader,         /* index: the shader; detail, bump, bump scale u v, detail scale, detail 2 and
-	                                       its scale */
-	LEVEL_IMAGE_RECORD_HEAD = 12,
-	LEVEL_IMAGE_SHADER_BYTES = 28
-};
-
-H3_ALIGN static void level_image_made_clear(void)
-{
-	free(level_image_made.before);
-	free(level_image_made.pack_taken);
-	free(level_image_made.records);
-	free(level_image_made.taken);
-	memset(&level_image_made, 0, sizeof(level_image_made));
-}
-
-/* (the writer) n more bytes of the records: their place, NULL out of memory (the records then none) */
-H3_ALIGN static unsigned char *level_image_record_room(unsigned long n)
-{
-	if (level_image_made.failed)
-		return NULL;
-	if (level_image_made.size + n > level_image_made.capacity)
-	{
-		unsigned long capacity = level_image_made.capacity ? level_image_made.capacity : 65536;
-		unsigned char *grown;
-
-		while (capacity < level_image_made.size + n)
-			capacity *= 2;
-		grown = realloc(level_image_made.records, capacity);
-		if (!grown)
-		{
-			free(level_image_made.records);
-			level_image_made.records = NULL;
-			level_image_made.size = level_image_made.capacity = 0;
-			level_image_made.record_count = 0;
-			level_image_made.failed = TRUE;
-			return NULL;
-		}
-		level_image_made.records = grown;
-		level_image_made.capacity = capacity;
-	}
-	level_image_made.size += n;
-	return level_image_made.records + level_image_made.size - n;
-}
-
-H3_ALIGN static unsigned char *level_image_record_add(unsigned long kind, unsigned long index, unsigned long size)
-{
-	unsigned char *p = level_image_record_room(LEVEL_IMAGE_RECORD_HEAD + size);
-
-	if (!p)
-		return NULL;
-	pack_put(&p, kind, 4);
-	pack_put(&p, index, 4);
-	pack_put(&p, size, 4);
-	level_image_made.record_count++;
-	return p;
-}
-
-/* whether a later stage reads bitmap i's kept pixels: the sky dome's own map (the gather draws it into the dome), a
-sky map's haze detail (the sky's stage multiplies it in) */
-H3_ALIGN static boolean level_image_kept_read_later(struct build const *build, long i)
-{
-	long k;
-
-	if (build->sky_dome_map_plus_one == i + 1)
-		return TRUE;
-	for (k = 0; k < build->bitmap_count; k++)
-		if (build->bitmaps[k].hazed && build->bitmaps[k].haze_detail == i)
-			return TRUE;
-	return FALSE;
-}
-
-H3_ALIGN static void level_image_bitmaps_take(struct build *build);
-
-/* (the read, before its bitmaps) the writer: every bitmap's record as the read finds it; the loader: the image's
-bitmaps taken */
-H3_ALIGN static void level_image_bitmaps_begin(struct build *build)
-{
-	char const *writing = getenv("HALO_H3_LEVEL_IMAGE_WRITE");
-	long i;
-
-	if (make_part.active)
-		return;
-	if (writing && atoi(writing))
-	{
-		level_image_made_clear();
-		level_image_made.count = build->bitmap_count;
-		level_image_made.before = malloc((size_t)build->bitmap_count * PIXEL_PACK_BITMAP_BYTES + 1);
-		level_image_made.pack_taken = calloc((size_t)build->bitmap_count + 1, 1);
-		if (!level_image_made.before || !level_image_made.pack_taken)
-		{
-			level_image_made_clear();
-			return;
-		}
-		for (i = 0; i < build->bitmap_count; i++)
-			pixel_pack_bitmap_put(&build->bitmaps[i], level_image_made.before + (size_t)i * PIXEL_PACK_BITMAP_BYTES);
-		return;
-	}
-	level_image_bitmaps_take(build);
-}
-
-/* (the loader) the image's records of the bitmaps its read made, each taken if it is this read's bitmap as the
-image's read found it; all or none (nothing changed) */
-H3_ALIGN static void level_image_bitmaps_take(struct build *build)
-{
-	struct pending
-	{
-		long index;
-		unsigned char after[PIXEL_PACK_BITMAP_BYTES];
-		unsigned char *kept, *held;
-	} *pending = NULL;
-	struct pending_shader
-	{
-		long index;
-		unsigned char fields[LEVEL_IMAGE_SHADER_BYTES];
-	} *shaders = NULL;
-	long pending_count = 0, shader_count = 0, n;
-	unsigned char head[LEVEL_IMAGE_RECORD_HEAD], *record = NULL, mine[PIXEL_PACK_BITMAP_BYTES];
-	unsigned long kept_bytes = 0, held_bytes = 0, bitmap_bytes = 0;
-	char why[160] = "";
-	boolean counted = FALSE;
-
-	if (!level_image.on || !level_image.module_ok[_level_module_bitmaps] || !level_image.record_count || build->menu_level ||
-		!build->stream || (getenv("HALO_H3_LEVEL_IMAGE_BITMAPS") && !atoi(getenv("HALO_H3_LEVEL_IMAGE_BITMAPS"))))
-		return;
-	pending = calloc(level_image.record_count + 1, sizeof(*pending));
-	shaders = calloc(level_image.record_count + 1, sizeof(*shaders));
-	record = malloc(2 * PIXEL_PACK_BITMAP_BYTES + 8 + LEVEL_IMAGE_SHADER_BYTES);
-	if (!pending || !shaders || !record || fseek(level_image.file, (long)level_image.records_at, SEEK_SET))
-		snprintf(why, sizeof(why), "out of memory, or its records cannot be read");
-	for (n = 0; !why[0] && n < (long)level_image.record_count; n++)
-	{
-		unsigned char const *q = head;
-		unsigned long kind, index, size;
-
-		if (fread(head, 1, sizeof(head), level_image.file) != sizeof(head))
-		{
-			snprintf(why, sizeof(why), "its records are cut short");
-			break;
-		}
-		kind = (unsigned long)pack_get(&q, 4);
-		index = (unsigned long)pack_get(&q, 4);
-		size = (unsigned long)pack_get(&q, 4);
-		if (kind == _level_image_record_bitmaps && !size)
-		{
-			if (index != (unsigned long)build->bitmap_count)
-				snprintf(why, sizeof(why), "its read had %lu bitmaps, this one %ld", index, build->bitmap_count);
-			counted = TRUE;
-		}
-		else if (kind == _level_image_record_bitmap && size >= 2 * PIXEL_PACK_BITMAP_BYTES + 8 && index < (unsigned long)build->bitmap_count)
-		{
-			struct pending *p = &pending[pending_count++];
-			unsigned long kept_size, held_size;
-
-			p->index = (long)index;
-			if (fread(record, 1, 2 * PIXEL_PACK_BITMAP_BYTES + 8, level_image.file) != 2 * PIXEL_PACK_BITMAP_BYTES + 8)
-			{
-				snprintf(why, sizeof(why), "its records are cut short");
-				break;
-			}
-			pixel_pack_bitmap_put(&build->bitmaps[index], mine);
-			if (memcmp(record, mine, PIXEL_PACK_BITMAP_BYTES))
-			{
-				snprintf(why, sizeof(why), "bitmap %lu (%s) is not as its read found it", index, build->bitmaps[index].path);
-				break;
-			}
-			memcpy(p->after, record + PIXEL_PACK_BITMAP_BYTES, PIXEL_PACK_BITMAP_BYTES);
-			q = record + 2 * PIXEL_PACK_BITMAP_BYTES;
-			kept_size = (unsigned long)pack_get(&q, 4);
-			held_size = (unsigned long)pack_get(&q, 4);
-			if (size != 2 * PIXEL_PACK_BITMAP_BYTES + 8 + kept_size + held_size ||
-				(kept_size && ((p->kept = malloc(kept_size)) == NULL || fread(p->kept, 1, kept_size, level_image.file) != kept_size)) ||
-				(held_size && ((p->held = malloc(held_size)) == NULL || fread(p->held, 1, held_size, level_image.file) != held_size)))
-			{
-				snprintf(why, sizeof(why), "bitmap %lu's pixels cannot be read", index);
-				break;
-			}
-			kept_bytes += kept_size;
-			held_bytes += held_size;
-		}
-		else if (kind == _level_image_record_shader && size == LEVEL_IMAGE_SHADER_BYTES && index < (unsigned long)build->shader_count)
-		{
-			shaders[shader_count].index = (long)index;
-			if (fread(shaders[shader_count++].fields, 1, LEVEL_IMAGE_SHADER_BYTES, level_image.file) != LEVEL_IMAGE_SHADER_BYTES)
-				snprintf(why, sizeof(why), "its records are cut short");
-		}
-		else
-			snprintf(why, sizeof(why), "a record of a kind this make does not know (%lu)", kind);
-	}
-	if (!why[0] && !counted)
-		snprintf(why, sizeof(why), "its records do not count the read's bitmaps");
-	if (!why[0])
-		level_image_made.taken = calloc((size_t)build->bitmap_count + 1, sizeof(*level_image_made.taken));
-	if (!why[0] && !level_image_made.taken)
-		snprintf(why, sizeof(why), "out of memory");
-	if (why[0])
-	{
-		platform_log("h3 level: the tag image's bitmaps not taken: %s (they are made here)", why);
-		for (n = 0; pending && n < pending_count; n++)
-		{
-			free(pending[n].kept);
-			free(pending[n].held);
-		}
-		free(pending);
-		free(shaders);
-		free(record);
-		free(level_image_made.taken);
-		level_image_made.taken = NULL;
-		return;
-	}
-	level_image_made.taken_count = build->bitmap_count;
-	for (n = 0; n < pending_count; n++)
-	{
-		struct bitmap *b = &build->bitmaps[pending[n].index];
-		struct level_image_bitmap_taken *t = &level_image_made.taken[pending[n].index];
-
-		free(b->kept);
-		free(b->held_rgba);
-		pixel_pack_bitmap_get(pending[n].after, b);
-		b->kept = pending[n].kept;
-		b->held_rgba = pending[n].held;
-		t->taken = TRUE;
-		t->written = b->written;
-		t->offset = b->file_offset;
-		t->size = b->file_size;
-		if (b->written)
-			bitmap_bytes += b->file_size;
-	}
-	for (n = 0; n < shader_count; n++)
-	{
-		struct shader *s = &build->shaders[shaders[n].index];
-		unsigned char const *q = shaders[n].fields;
-
-		s->detail = (long)(int)pack_get(&q, 4);
-		s->bump = (long)(int)pack_get(&q, 4);
-		s->bump_scale[0] = pack_get_float(&q);
-		s->bump_scale[1] = pack_get_float(&q);
-		s->detail_scale = pack_get_float(&q);
-		s->detail2 = (long)(int)pack_get(&q, 4);
-		s->detail2_scale = pack_get_float(&q);
-	}
-	level_image.bitmaps_taken = pending_count;
-	platform_log("h3 level: the tag image's bitmaps taken: %ld the read made (%lu KB), their kept and held pixels (%lu KB, %lu KB); "
-		"%ld shaders' maps as they were: not read or made", pending_count, bitmap_bytes >> 10, kept_bytes >> 10, held_bytes >> 10,
-		shader_count);
-	free(pending);
-	free(shaders);
-	free(record);
-}
-
-H3_ALIGN static boolean level_image_bitmap_taken(long index)
-{
-	return level_image_made.taken && index >= 0 && index < level_image_made.taken_count && level_image_made.taken[index].taken;
-}
-
-/* (the loader, the read) the taken bitmaps' pixels whose place in the virtual file is the next: the image's range
-there; FALSE (the make failed) if the image has none there */
-H3_ALIGN static boolean level_image_bitmaps_place(struct build *build)
-{
-	for (;;)
-	{
-		unsigned long at = (stream_offset(build->stream) + 0x7FUL) & ~0x7FUL, where;
-		struct level_image_bitmap_taken *t = NULL;
-		long k;
-
-		for (k = 0; level_image_made.taken && k < level_image_made.taken_count; k++)
-		{
-			struct level_image_bitmap_taken *c = &level_image_made.taken[k];
-
-			if (c->taken && c->written && !c->placed && c->size && c->offset == at)
-			{
-				t = c;
-				break;
-			}
-		}
-		if (!t)
-			return TRUE;
-		where = level_image_own(at, t->size);
-		if (!where)
-		{
-			platform_log("h3 level: the tag image has no range for bitmap %ld at %08lx (%lu bytes)", k, at, t->size);
-			build_fail(build, "the tag image's bitmaps are not where this make's go (HALO_H3_LEVEL_IMAGE=0 makes the level here)");
-			return FALSE;
-		}
-		stream_pad(build->stream, 0x80);
-		stream_put_image(build->stream, where, t->size);
-		level_image.ranges_added++;
-		build->result->bitmap_bytes += t->size;
-		t->placed = TRUE;
-	}
-}
-
-/* (the read's end) the writer: the records of the bitmaps the read made; the loader: every taken bitmap placed */
-H3_ALIGN static boolean level_image_bitmaps_end(struct build *build)
-{
-	long i, made = 0;
-
-	if (level_image_made.taken)
-	{
-		if (!level_image_bitmaps_place(build))
-			return FALSE;
-		for (i = 0; i < level_image_made.taken_count; i++)
-		{
-			struct level_image_bitmap_taken const *t = &level_image_made.taken[i];
-
-			if (t->taken && t->written && t->size && !t->placed)
-			{
-				platform_log("h3 level: the tag image's bitmap %ld (%s, %08lx, %lu bytes) was not placed", i, build->bitmaps[i].path,
-					t->offset, t->size);
-				build_fail(build, "the tag image's bitmaps are not where this make's go (HALO_H3_LEVEL_IMAGE=0 makes the level here)");
-				return FALSE;
-			}
-		}
-		free(level_image_made.taken);
-		level_image_made.taken = NULL;
-		level_image_made.taken_count = 0;
-		return TRUE;
-	}
-	if (!level_image_made.before || !level_image_made.pack_taken || level_image_made.count != build->bitmap_count)
-	{
-		level_image_made_clear();
-		return TRUE;
-	}
-	level_image_record_add(_level_image_record_bitmaps, (unsigned long)build->bitmap_count, 0);
-	for (i = 0; i < build->bitmap_count; i++)
-	{
-		struct bitmap const *b = &build->bitmaps[i];
-		unsigned long pixels = (unsigned long)b->made_width * b->made_height * 4;
-		unsigned long kept = b->kept && level_image_kept_read_later(build, i) ? pixels : 0, held = b->held_rgba ? pixels : 0;
-		unsigned char *p;
-
-		if (level_image_made.pack_taken[i] || b->native)
-			continue;
-		p = level_image_record_add(_level_image_record_bitmap, (unsigned long)i, 2 * PIXEL_PACK_BITMAP_BYTES + 8 + kept + held);
-		if (!p)
-			break;
-		memcpy(p, level_image_made.before + (size_t)i * PIXEL_PACK_BITMAP_BYTES, PIXEL_PACK_BITMAP_BYTES);
-		p += PIXEL_PACK_BITMAP_BYTES;
-		pixel_pack_bitmap_put(b, p);
-		p += PIXEL_PACK_BITMAP_BYTES;
-		pack_put(&p, kept, 4);
-		pack_put(&p, held, 4);
-		if (kept)
-			memcpy(p, b->kept, kept), p += kept;
-		if (held)
-			memcpy(p, b->held_rgba, held);
-		made++;
-		if (b->composite && b->shader >= 0 && b->shader < build->shader_count)
-		{
-			struct shader const *s = &build->shaders[b->shader];
-
-			p = level_image_record_add(_level_image_record_shader, (unsigned long)b->shader, LEVEL_IMAGE_SHADER_BYTES);
-			if (!p)
-				break;
-			pack_put(&p, (unsigned long long)(unsigned int)s->detail, 4);
-			pack_put(&p, (unsigned long long)(unsigned int)s->bump, 4);
-			pack_put_float(&p, s->bump_scale[0]);
-			pack_put_float(&p, s->bump_scale[1]);
-			pack_put_float(&p, s->detail_scale);
-			pack_put(&p, (unsigned long long)(unsigned int)s->detail2, 4);
-			pack_put_float(&p, s->detail2_scale);
-		}
-	}
-	free(level_image_made.before);
-	free(level_image_made.pack_taken);
-	level_image_made.before = NULL;
-	level_image_made.pack_taken = NULL;
-	if (level_image_made.records)
-		platform_log("h3 level: the tag image's records: %ld bitmaps the read made, %lu KB", made, level_image_made.size >> 10);
-	return TRUE;
-}
-
-/* (h3_level_direct_make, the level made) HALO_H3_LEVEL_IMAGE_WRITE=1 (a Vita make on a PC sets it): the image beside
-the pixel pack - the PC's HALO_H3_PIXEL_PACK_FOLDER, the Vita's modes' folder */
-H3_ALIGN static FILE *level_bind_fopen(char const *path, char const *mode)
-{
-	return fopen(path, mode);
-}
-
-H3_ALIGN static void level_image_written(char const *name, unsigned char const *tags, unsigned char const *header)
-{
-	char const *setting = getenv("HALO_H3_LEVEL_IMAGE_WRITE");
-	char path[700];
-	FILE *file;
-#ifndef HALO_VITA
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *folder = getenv("HALO_H3_PIXEL_PACK_FOLDER");
-#endif
-
-	if (!setting || !atoi(setting) || make_part.active)
-		return;
-#ifndef HALO_VITA
-	if (folder && *folder)
-	{
-		snprintf(path, sizeof(path), "%s/%s.h3level", folder, name);
-		file = platform_host_fopen(path, "wb");
-	}
-	else
-#endif
-	{
-		snprintf(path, sizeof(path), "%s\\%s.h3level", H2_LEVEL_FOLDER, name);
-		h2_level_folder_create();
-		file = fopen(path, "wb");
-	}
-	if (!file)
-	{
-		platform_log("h3 level: %s: the tag image cannot be written to %s", name, path);
-		return;
-	}
-	if (!level_image_write(name, file, tags, header))
-	{
-		platform_log("h3 level: %s: the tag image %s is not whole", name, path);
-		fclose(file);
-		return;
-	}
-	fclose(file);
-	/* (and its bind: the tables as the make left them) */
-#ifndef HALO_VITA
-	if (folder && *folder)
-		level_bind_written(name, path, platform_host_fopen);
-	else
-#endif
-	level_bind_written(name, path, level_bind_fopen);
-}
-
-/* (the lock not held, the level made) the virtual file read whole as the
-loader reads it - every range from wherever it is held, the gaps zeros -
-and summed: two makes with this sum made the same file, whatever holds its
-bytes */
-H3_ALIGN static void make_audit_file(char const *name)
-{
-	unsigned long const chunk = 256UL * 1024UL, piece_size = 8UL << 20;
-	unsigned long at, end = direct.end, sum = 2166136261UL, piece = 2166136261UL, failed = 0;
-	unsigned char *buffer = malloc(chunk);
-	char line[512];
-	int used = 0;
-
-	if (!buffer)
-		return;
-	for (at = 0; at < end; at += chunk)
-	{
-		unsigned long size = end - at < chunk ? end - at : chunk;
-
-		if (!h3_level_direct_read(at, size, buffer))
-			failed++;
-		sum = make_audit_sum(buffer, size, sum);
-		piece = make_audit_sum(buffer, size, piece);
-		if (!((at + size) % piece_size) || at + size >= end)
-		{
-			used += snprintf(line + used, sizeof(line) - (size_t)used, " %08lx", piece);
-			piece = 2166136261UL;
-			if (used > 400 || at + size >= end)
-			{
-				platform_log("h3 level: %s: audit: the virtual file's 8 MB pieces to %lu MB:%s", name, (at + size + piece_size - 1) / piece_size * 8,
-					line);
-				used = 0;
-			}
-		}
-	}
-	platform_log("h3 level: %s: audit: the virtual file's %lu bytes as read: sum %08lx (%lu reads failed)", name, end, sum, failed);
-	audit_last_file_set(sum);
-	/* (HALO_H3_MAKE_AUDIT=2: each range's own sum, to find which one two makes differ in) */
-	if (atoi(getenv("HALO_H3_MAKE_AUDIT")) >= 2)
-	{
-		long i, count = direct.range_count;
-
-		for (i = 0; i < count; i++)
-		{
-			unsigned long offset = direct.ranges[i].offset, size = direct.ranges[i].size, done;
-			int kind = direct.ranges[i].kind;
-
-			sum = 2166136261UL;
-			used = 0;
-			for (done = 0; done < size; done += chunk)
-			{
-				unsigned long n = size - done < chunk ? size - done : chunk;
-
-				h3_level_direct_read(offset + done, n, buffer);
-				sum = make_audit_sum(buffer, n, sum);
-				/* (a range of megabytes: its 256 KB pieces' sums too) */
-				if (size >= (4UL << 20))
-				{
-					used += snprintf(line + used, sizeof(line) - (size_t)used, " %08lx", make_audit_sum(buffer, n, 2166136261UL));
-					if (used > 400 || done + n >= size)
-					{
-						platform_log("h3 level: %s: audit: range %ld's 256 KB pieces to %lu KB:%s", name, i, (done + n) >> 10, line);
-						used = 0;
-					}
-				}
-			}
-			platform_log("h3 level: %s: audit: range %ld: %lu bytes at %lu, kind %d: sum %08lx", name, i, size, offset, kind, sum);
-		}
-	}
-	/* (HALO_H3_MAKE_DUMP_RANGE=n: range n's bytes as read to <level>.range<n> beside the pack, to find which bytes two makes
-	differ in) */
-	if (getenv("HALO_H3_MAKE_DUMP_RANGE"))
-	{
-		long i = atol(getenv("HALO_H3_MAKE_DUMP_RANGE"));
-		char path[300];
-		FILE *file;
-
-		snprintf(path, sizeof(path), "%s\\%s.range%ld", H2_LEVEL_FOLDER, name, i);
-		if (i >= 0 && i < direct.range_count && (file = fopen(path, "wb")) != NULL)
-		{
-			unsigned long offset = direct.ranges[i].offset, size = direct.ranges[i].size, done;
-
-			for (done = 0; done < size; done += chunk)
-			{
-				unsigned long n = size - done < chunk ? size - done : chunk;
-
-				h3_level_direct_read(offset + done, n, buffer);
-				fwrite(buffer, 1, n, file);
-			}
-			fclose(file);
-			platform_log("h3 level: %s: audit: range %ld's %lu bytes written to %s", name, i, size, path);
-		}
-	}
-	free(buffer);
-}
-
-/* ---------- private code: a level made for the Vita on a PC (h3_vita_maps.c's child)
-
-A copy run by --make-vita-maps (h3_vita_maps.c) makes one level as the Vita
-makes it (h3_level_vita_make) and writes its pixel pack where it is told
-(HALO_H3_PIXEL_PACK_FOLDER); HALO_H3_VITA_MAKE_RESULT names a file where it
-then says what it made - the source map, its size and check, the pack's
-counts, the textures made smaller than the map's and the audit's sums - for
-the manifest, and HALO_H3_VITA_MAKE_EXIT=1 ends the copy there. It prints
-"vita make progress: N" as the make goes. The source map's check (also the
-Vita's, for a manifest it reads) is a sum of its first 64 KB, 4 KB at each
-megabyte and its last 4 KB: it tells two maps apart without reading 100 MB
-on a memory card. */
-
-/* the check of a map file: FALSE if it cannot be read */
-H3_ALIGN static boolean vita_map_check(char const *path, unsigned long *size, unsigned long *check)
-{
-	FILE *file = fopen(path, "rb");
-	unsigned char *buffer;
-	unsigned long sum = 2166136261UL, end, at;
-	boolean ok = TRUE;
-
-	*size = *check = 0;
-	if (!file)
-		return FALSE;
-	buffer = malloc(0x10000);
-	if (!buffer || fseek(file, 0, SEEK_END) != 0 || (long)(end = (unsigned long)ftell(file)) < 0)
-		ok = FALSE;
-	for (at = 0; ok && at < end; at = at ? at + 0x100000UL : 0x100000UL)
-	{
-		unsigned long n = at ? 0x1000UL : 0x10000UL;
-
-		n = end - at < n ? end - at : n;
-		if (fseek(file, (long)at, SEEK_SET) != 0 || fread(buffer, 1, n, file) != n)
-			ok = FALSE;
-		else
-			sum = make_audit_sum(buffer, n, sum);
-	}
-	if (ok && end > 0x1000UL)
-	{
-		if (fseek(file, (long)(end - 0x1000UL), SEEK_SET) != 0 || fread(buffer, 1, 0x1000UL, file) != 0x1000UL)
-			ok = FALSE;
-		else
-			sum = make_audit_sum(buffer, 0x1000UL, sum);
-	}
-	free(buffer);
-	fclose(file);
-	*size = end;
-	*check = ok ? (sum ^ (end & 0xFFFFFFFFUL)) & 0xFFFFFFFFUL : 0;
-	return ok;
-}
-
-/* (h3_level.h) the same check for another title's compiled levels (h2_level.c's Halo 2 folders) */
-boolean h3_level_vita_map_check(char const *path, unsigned long *size, unsigned long *check)
-{
-	return vita_map_check(path, size, check);
-}
-
-
-H3_ALIGN static void audit_last_set(unsigned long tags, unsigned long header, unsigned long ranges, unsigned long places)
-{
-	audit_last.known = TRUE;
-	audit_last.tags = tags, audit_last.header = header, audit_last.ranges = ranges, audit_last.places = places;
-}
-
-H3_ALIGN static void audit_last_file_set(unsigned long file)
-{
-	audit_last.file_known = TRUE;
-	audit_last.file = file;
-}
-
-
-H3_ALIGN static void vita_reduction_note(char const *name, unsigned long w, unsigned long h, unsigned long limit)
-{
-	char line[400];
-	int n;
-
-	if (!h3_level_vita_make() || (w <= limit && h <= limit))
-		return;
-	n = snprintf(line, sizeof(line), "texture %s %lux%lu -> %lu\n", name ? name : "?", w, h, limit);
-	if (n <= 0 || strstr(vita_reductions.text, line))
-		return;
-	vita_reductions.count++;
-	if (vita_reductions.used + (unsigned long)n < sizeof(vita_reductions.text))
-	{
-		memcpy(vita_reductions.text + vita_reductions.used, line, (size_t)n + 1);
-		vita_reductions.used += (unsigned long)n;
-		vita_reductions.listed++;
-	}
-}
-
-H3_ALIGN static void vita_make_progress(float progress)
-{
-#ifndef HALO_VITA
-	static int last = -1;
-	int percent = (int)(progress * 100.0f);
-
-	if (!getenv("HALO_H3_VITA_MAKE_RESULT") || percent == last || percent < 0 || percent > 100)
-		return;
-	last = percent;
-	printf("vita make progress: %d\n", percent);
-	fflush(stdout);
-#else
-	(void)progress;
-#endif
-}
-
-/* (h3_level_direct_make, the make done or failed) what was made, for the manifest */
-H3_ALIGN static void vita_make_result(char const *name, boolean ok, char const *why, struct h3_level_build_result const *result)
-{
-#ifndef HALO_VITA
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *path = getenv("HALO_H3_VITA_MAKE_RESULT");
-	char map[700];
-	unsigned long size = 0, check = 0;
-	FILE *file;
-
-	if (!path || !*path || !h3_level_vita_make())
-		return;
-	snprintf(map, sizeof(map), "%s%s.map", direct.maps_directory, name ? name : "");
-	file = platform_host_fopen(path, "w");
-	if (file)
-	{
-		fprintf(file, "made %d\n", ok ? 1 : 0);
-		fprintf(file, "why %s\n", ok ? "" : why ? why : "");
-		fprintf(file, "level %s\n", name ? name : "");
-		if (vita_map_check(map, &size, &check))
-			fprintf(file, "source_map %s.map\nsource_size %lu\nsource_check %08lx\n", name ? name : "", size, check);
-		fprintf(file, "source_files %s\n", h3_x360 ? "xbox360" : "mcc");
-		fprintf(file, "format %d\n", (int)H3_VITA_MAPS_FORMAT);
-		fprintf(file, "pack_bitmaps %ld\npack_maps %ld\npack_pieces %ld\npack_withdrawn %ld\n", vita_pack_counts.bitmaps,
-			vita_pack_counts.maps, vita_pack_counts.pieces, vita_pack_counts.withdrawn);
-		if (ok && result)
-			fprintf(file, "made_seconds %.1f\ntags %ld\ntag_kb %ld\nbsp_kb %ld\nbitmap_kb %ld\nlightmap_kb %ld\n", result->microseconds / 1e6,
-				result->tag_count, result->tag_bytes / 1024, result->bsp_bytes / 1024, result->bitmap_bytes / 1024,
-				result->lightmap_bytes / 1024);
-		if (audit_last.known)
-			fprintf(file, "audit_pc tag_cache %08lx header %08lx ranges %08lx places %08lx\n", audit_last.tags, audit_last.header,
-				audit_last.ranges, audit_last.places);
-		if (audit_last.file_known)
-			fprintf(file, "audit_pc file %08lx\n", audit_last.file);
-		fprintf(file, "textures_smaller %ld\n", vita_reductions.count);
-		fputs(vita_reductions.text, file);
-		fclose(file);
-	}
-	if (getenv("HALO_H3_VITA_MAKE_EXIT") && atoi(getenv("HALO_H3_VITA_MAKE_EXIT")))
-	{
-		platform_log("h3 level: %s: made for the Vita (%s): the copy ends", name ? name : "?", ok ? "made" : "not made");
-		fflush(NULL);
-		_exit(ok ? 0 : 3);
-	}
-#else
-	(void)name;
-	(void)ok;
-	(void)why;
-	(void)result;
-#endif
 }
 
 H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
@@ -36438,9 +32524,6 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	direct_ranges_free();
 	direct.made = FALSE;
 	pthread_mutex_unlock(&direct.lock);
-	/* (the Vita's make on a computer: the Vita's tag cache, VITA_MAKE_TAG_CACHE_ROOM) */
-	if (h3_level_vita_make() && room > VITA_MAKE_TAG_CACHE_ROOM)
-		room = VITA_MAKE_TAG_CACHE_ROOM;
 	/* (the loading screen's bar: the make begun, h3_load_step) */
 	h3_load_make_step("setup", H3LP_SETUP, 1500.0f);
 	memset(&result, 0, sizeof(result));
@@ -36456,40 +32539,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		snprintf(when, sizeof(when), "%s: before its make", name);
 		h3_memory_report(when);
 	}
-#ifdef HALO_VITA
-	if (make_audit_on())
-	{
-		vita_host_statics_mark();
-		statics_stages.on = getenv("HALO_H3_STATICS_STAGES") && atoi(getenv("HALO_H3_STATICS_STAGES"));
-		statics_stages.count = 0;
-		snprintf(statics_stages.last, sizeof(statics_stages.last), "setup");
-	}
-#endif
 	ok = direct_make_run(direct.maps_directory, name, tags, room, made_header, &result);
-#ifdef HALO_VITA
-	if (make_audit_on() && getenv("HALO_H3_STATICS_DUMP") && atoi(getenv("HALO_H3_STATICS_DUMP")))
-		statics_dump(name);
-	if (make_audit_on() && statics_stages.on)
-	{
-		STATICS_STAGE("end");
-		statics_stages.on = 0;
-	}
-	else if (make_audit_on())
-	{
-		char path[300];
-
-		snprintf(path, sizeof(path), "%s\\%s.statics", H2_LEVEL_FOLDER, name);
-		{
-			FILE *file = fopen(path, "w");
-
-			if (file)
-			{
-				vita_host_statics_diff(file, path);
-				fclose(file);
-			}
-		}
-	}
-#endif
 	h2_build_heap_end();
 	h2_build_heap_video_memory(0);
 	{
@@ -36504,7 +32554,6 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		direct_ranges_free();
 		pthread_mutex_unlock(&direct.lock);
 		snprintf(why, (size_t)why_size, "%s", result.why[0] ? result.why : "the level could not be made");
-		vita_make_result(name, FALSE, why, &result);
 		return FALSE;
 	}
 	qsort(direct.ranges, (size_t)direct.range_count, sizeof(*direct.ranges), direct_range_compare);
@@ -36512,13 +32561,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	memcpy(header, made_header, CACHE_HEADER_SIZE);
 	direct.tags_room = room;
 	direct.made = TRUE;
-	if (make_audit_on())
-		make_audit_log(name, tags, room, made_header);
 	pthread_mutex_unlock(&direct.lock);
-	if (make_audit_on())
-		make_audit_file(name);
-	level_image_written(name, tags, made_header);
-	level_image_made_clear();
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
 		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own), %lu KB in the spill", name,
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
@@ -36593,7 +32636,6 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		platform_log("h3 level: %s: the make's output: header %016llx, tags %016llx (%ld KB), virtual file %016llx (%ld ranges, %lu KB)", name,
 			header_hash, tags_hash, result.tag_bytes / 1024, file_hash, direct.range_count, direct.end / 1024);
 	}
-	vita_make_result(name, TRUE, NULL, &result);
 	/* (the loading screen's next step: the tags loaded into the tag cache) */
 	h3_load_step("tags", 0.0f, h3_load_make_done() + 0.01f, 200.0f);
 	return TRUE;
@@ -36826,19 +32868,6 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 		}
 		else if (r->kind == _direct_range_memory || r->kind == _direct_range_kept || r->kind == _direct_range_in_place)
 			memcpy(out + (start - offset), r->memory + (start - r->offset), end - start);
-		else if (r->kind == _direct_range_pixel_pack)
-		{
-			ok = pixel_pack_read(r->pack_offset + (start - r->offset), end - start, out + (start - offset));
-			if (!ok)
-				platform_log("h3 level: the pixel pack's read of %lu bytes at %lu failed", end - start, start);
-		}
-		else if (r->kind == _direct_range_image)
-		{
-			ok = direct.image && fseek(direct.image, (long)(r->pack_offset + (start - r->offset)), SEEK_SET) == 0 &&
-				fread(out + (start - offset), 1, end - start, direct.image) == end - start;
-			if (!ok)
-				platform_log("h3 level: the tag image's read of %lu bytes at %lu failed", end - start, start);
-		}
 		else if (r->kind == _direct_range_spilled)
 		{
 			ok = spill_read(r->pack_offset, start - r->offset, end - start, out + (start - offset));
@@ -36901,16 +32930,6 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 	if (offset + size > zeroed)
 		memset(out + (zeroed - offset), 0, offset + size - zeroed);
 	pthread_mutex_unlock(&direct.lock);
-	/* (the bytes written marked so, after the copies - a texture cache
-	block refilled with another bitmap: the Vita has no page protection to
-	see a write by the program, and its renderer, which keeps a decoded copy
-	of each texture by its address, format and size until the memory watch
-	says those pages were written, drew the bitmap last held there when the
-	new one has the same size and format - another surface's map, another
-	digit on a weapon's counter. The desktop's protection has seen the
-	writes already) */
-	if (size)
-		memory_watch_prepare_write(buffer, size);
 	return ok;
 }
 

@@ -28,14 +28,6 @@ the size in the low 26 bits of 4). A permutation's chunks are XMA2 packets
 of 2048 bytes, one stream (mono or two channels) - decoded by FFmpeg's xma2
 decoder (wmapro), given the XMA2WAVEFORMATEX it wants.
 
-A build with no FFmpeg (the Vita) plays a level's sounds from its sound
-pack, made on the PC from the same map (../halo3/h3_sound_pack.h): h3_sound1
-plays Halo 3's own from it, and the engine loops' rows below are made from
-its Xbox ADPCM as they load. A level without one keeps its stand-ins.
-HALO_H3_SOUND_PACK_WRITE=PATH (the PC's --make-vita-maps): the level's
-(HALO_H3_SOUND_PACK_LEVEL's) pack written there, what it holds written to
-HALO_H3_SOUND_PACK_RESULT, and the program ends.
-
 HALO_H3_SOUND=0: the stand-ins as before.
 */
 
@@ -47,7 +39,6 @@ HALO_H3_SOUND=0: the stand-ins as before.
 #include "h2_sound.h"
 #include "xbox_adpcm_encoder.h"
 #include "h3_sound1.h"
-#include "../halo3/h3_sound_pack.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -213,7 +204,6 @@ struct h3_sound_permutation
 	unsigned long frames;   /* at the source's rate */
 	int channels;
 	long rate;
-	long gestalt;           /* (its permutation in the gestalt: the sound pack's entry) */
 };
 
 static struct
@@ -294,7 +284,6 @@ static long sound_permutations_read(struct h3_cache *cache, char const *name, lo
 		if (chunk_count < 1 || first_chunk < 0 || first_chunk + chunk_count > chunks_count)
 			continue;
 		s->resource = (long)(resource & 0xFFFF);
-		s->gestalt = p;
 		s->offset = field32(cache, chunks + 0x20 * (unsigned long)first_chunk);
 		s->size = field32(cache, chunks + 0x20 * (unsigned long)first_chunk + 4) & 0x3FFFFFFUL;
 		{
@@ -400,31 +389,6 @@ static void row_apply(char const *stand_in, char const *h3)
 	SET_FLAG(d->flags, _sound_definition_linked_permutations_bit, FALSE);
 }
 
-/* (HALO_H3_SOUND_PACK_WRITE) the level's sound pack written to path (the
-computer's), its result to HALO_H3_SOUND_PACK_RESULT; the program then ends */
-static void sound_pack_write(char const *map_name, char const *path, char const *open_why)
-{
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *result_path = getenv("HALO_H3_SOUND_PACK_RESULT");
-	char summary[4096] = "", why[300];
-	boolean made = FALSE;
-	FILE *file;
-
-	if (h3_sound.cache)
-		made = h3_sound_pack_write(h3_sound.cache, map_name, path, getenv("HALO_H3_SOUND_PACK_SHARED"), summary, sizeof(summary), why,
-			sizeof(why));
-	else
-		snprintf(why, sizeof(why), "the level's map cannot be opened (%s)", open_why);
-	platform_log("h3 sound: %s: the sound pack %s%s", map_name, made ? "written to " : "not written: ", made ? path : why);
-	if (result_path && *result_path && (file = platform_host_fopen(result_path, "w")) != NULL)
-	{
-		fprintf(file, "made %d\nwhy %s\nlevel %s\n%s", made ? 1 : 0, made ? "" : why, map_name, made ? summary : "");
-		fclose(file);
-	}
-	fflush(NULL);
-	_exit(made ? 0 : 3);
-}
-
 /* ---------- public code */
 
 void h3_sounds_map_loaded(char const *map_name)
@@ -439,27 +403,17 @@ void h3_sounds_map_loaded(char const *map_name)
 #if !defined(HALO_BINK_FFMPEG)
 	/* (a build without FFmpeg decodes no
 	XMA2 - a stand-in given Halo 3's samples would play silence -: a level's
-	stand-ins keep their own sounds, as HALO_H3_SOUND=0, unless the level's
-	folder has its sound pack. Not the main menu:
+	stand-ins keep their own sounds, as HALO_H3_SOUND=0. Not the main menu:
 	its rows carry the menu's music, interface sounds and lightning on kit
 	weapon sounds, so they keep Halo 3's (silent here, as before) rather than
 	play a pistol's dry fire for the cursor) */
-	if (strcmp(map_name, "mainmenu") && !h3_sound_pack_present(map_name))
+	if (strcmp(map_name, "mainmenu"))
 	{
-		platform_log("h3 sound: %s: this build has no FFmpeg (no XMA2 decoder) and the level has no sound pack: the stand-in sounds "
-			"play as they are", map_name);
+		platform_log("h3 sound: %s: this build has no FFmpeg (no XMA2 decoder): the stand-in sounds play as they are", map_name);
 		return;
 	}
 #endif
 	h3_sound.cache = h3_level_map_open(map_name, why, sizeof(why));
-	/* (the PC's make of the Vita's levels: the level's sound pack written, and the copy ends) */
-	{
-		char const *write = getenv("HALO_H3_SOUND_PACK_WRITE"), *level = getenv("HALO_H3_SOUND_PACK_LEVEL");
-
-		/* (the level asked for: not the interface's map loaded before it) */
-		if (write && *write && (!level || !*level || !strcmp(level, map_name)))
-			sound_pack_write(map_name, write, why);
-	}
 	if (!h3_sound.cache)
 	{
 		platform_log("h3 sound: %s: %s", map_name, why);
@@ -471,29 +425,6 @@ void h3_sounds_map_loaded(char const *map_name)
 		h3_sounds_unloaded();
 		return;
 	}
-#if !defined(HALO_BINK_FFMPEG)
-	/* (the level's sound pack, checked against this map and its gestalt:
-	without one that is this map's, the stand-ins as they are) */
-	if (strcmp(map_name, "mainmenu"))
-	{
-		long gestalt = h3_cache_find_tag(h3_sound.cache, 'ugh!', NULL), permutations = 0;
-		unsigned long at = 0;
-		struct h3_cache_tag g;
-
-		if (gestalt == NONE || !h3_cache_tag_get(h3_sound.cache, gestalt, &g) ||
-			!h3_cache_block(h3_sound.cache, g.address + UGH_PERMUTATIONS, 0x14, &permutations, &at))
-		{
-			permutations = 0;
-		}
-		if (!h3_sound_pack_open(map_name, permutations, why, sizeof(why)))
-		{
-			platform_log("h3 sound: %s: %s: the stand-in sounds play as they are", map_name, why);
-			h3_sounds_unloaded();
-			return;
-		}
-		platform_log("h3 sound: %s: Halo 3's sounds from the level's sound pack (%ld permutations)", map_name, permutations);
-	}
-#endif
 	/* (a Halo 3 level's own sound played natively - h3_sound1.c -,
 	no stand-in given Halo 3's; the main menu as before. HALO_H3_SOUND1=0: the stand-ins given Halo 3's samples) */
 	if (strcmp(map_name, "mainmenu") && h3_sound1_wanted())
@@ -573,9 +504,6 @@ void h3_sounds_unloaded(void)
 		h3_cache_close(h3_sound.cache);
 	h3_sound.cache = NULL;
 	h3_sound.count = 0;
-#if !defined(HALO_BINK_FFMPEG)
-	h3_sound_pack_close();
-#endif
 }
 
 boolean h3_sound_permutation(struct sound_permutation const *permutation)
@@ -584,47 +512,6 @@ boolean h3_sound_permutation(struct sound_permutation const *permutation)
 		permutation->compression == H2_SOUND_PERMUTATION_COMPRESSION &&
 		permutation->samples.file_offset >= 0 && permutation->samples.file_offset < h3_sound.count;
 }
-
-#if !defined(HALO_BINK_FFMPEG)
-/* (a build with no FFmpeg) a permutation's Xbox ADPCM from the level's sound
-pack made mono at the output rate, into buffer (bytes), as decode below
-makes it from the XMA2 */
-static boolean decode_from_pack(struct h3_sound_permutation const *s, unsigned char *buffer, unsigned long bytes)
-{
-	int channels = 1;
-	unsigned long size = h3_sound_pack_bytes(s->gestalt, &channels), at;
-	unsigned long block_bytes = XBOX_ADPCM_BLOCK_BYTES * (unsigned long)channels, frames = 0;
-	unsigned char *stream;
-	struct xbox_adpcm_encoder encoder;
-	struct xbox_adpcm_rate rate;
-	boolean ok = FALSE;
-
-	if (!size || channels != s->channels || !(stream = malloc(size)))
-		return FALSE;
-	if (h3_sound_pack_read(s->gestalt, stream, size) && xbox_adpcm_encoder_begin(&encoder, buffer, (uint32_t)bytes, 1) &&
-		xbox_adpcm_rate_begin(&rate, &encoder, s->rate, H3_SOUND_OUTPUT_RATE))
-	{
-		for (at = 0; at + block_bytes <= size; at += block_bytes)
-		{
-			short samples[XBOX_ADPCM_BLOCK_SAMPLES * XBOX_ADPCM_MAXIMUM_CHANNELS];
-			int n;
-
-			xbox_adpcm_block_decode(stream + at, channels, samples);
-			for (n = 0; n < XBOX_ADPCM_BLOCK_SAMPLES && frames < s->frames; n++, frames++)
-			{
-				int mono = channels == 2 ? (samples[2 * n] + samples[2 * n + 1]) / 2 : samples[n];
-
-				xbox_adpcm_rate_frame(&rate, &mono);
-			}
-		}
-		xbox_adpcm_rate_finish(&rate);
-		xbox_adpcm_encoder_finish(&encoder);
-		ok = TRUE;
-	}
-	free(stream);
-	return ok;
-}
-#endif
 
 #if defined(HALO_BINK_FFMPEG)
 /* a permutation's XMA2 stream decoded and made Xbox ADPCM, mono, at the
@@ -748,9 +635,6 @@ boolean h3_sound_cache_load(struct sound_permutation *permutation, void *buffer,
 	memset(buffer, 0, permutation->sample_buffer_size);
 #if defined(HALO_BINK_FFMPEG)
 	ok = decode(&h3_sound.permutations[permutation->samples.file_offset], buffer, permutation->sample_buffer_size);
-#else
-	ok = h3_sound_pack_is_open() &&
-		decode_from_pack(&h3_sound.permutations[permutation->samples.file_offset], buffer, permutation->sample_buffer_size);
 #endif
 	if (ok)
 		h3_sound.made++;
