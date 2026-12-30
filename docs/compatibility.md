@@ -123,9 +123,14 @@ More on each: [Maps](maps.md), [MCC Workshop](mcc.md), [SPV3](spv3.md),
 - **The same files.** A Halo 2 or Halo 3 game is joined by players with the
   host's set of files: MCC, Xbox or Xbox 360. Maps for those games are
   never downloaded from a host.
-- **Halo 2 on either set.** On the twelve maps the Xbox shipped with, Xbox
-  and MCC players join the same Halo 2 game. Each sees their own files. The
-  game plays by the Xbox's rules on both. MCC's other maps still need the
-  host's files, and so does Halo 3 for now.
+- **Halo 2 on either set.** On the twelve maps the Xbox shipped with and
+  the eleven of its map packs, Xbox and MCC players join the same Halo 2
+  game. Each sees their own files. The game plays by the Xbox's rules on
+  both. Uplift and District, which only MCC has, still need the host's
+  files.
+- **Halo 3 on either set.** On Construct, Epitaph, Guardian, High Ground,
+  Isolation, Narrows and Valhalla, Xbox 360 and MCC players join the same
+  Halo 3 game. Each sees their own files. The Pit, Sandtrap, Snowbound, Last
+  Resort and the downloadable maps still need the host's files.
 - **Your files carry over.** Saves, profiles and settings stay when you
   update.

@@ -7229,7 +7229,12 @@ void h2_sound_source_log(
 	real gain)
 {
 	static int on = -1;
+#if defined(HALO_VITA)
+	/* (the Vita: made when the log is on, not 128 KB of its static memory for a test's log) */
+	static unsigned short *counts;
+#else
 	static unsigned short counts[0x10000];
+#endif
 	boolean halo2_mode_active(void);
 	boolean halo3_mode_active(void);
 	struct sound_definition const *d;
@@ -7238,6 +7243,10 @@ void h2_sound_source_log(
 
 	if (on < 0)
 		on = getenv("HALO_SOUND_SOURCE_LOG") && atoi(getenv("HALO_SOUND_SOURCE_LOG")) != 0;
+#if defined(HALO_VITA)
+	if (on > 0 && !counts && !(counts = calloc(0x10000, sizeof(*counts))))
+		on = 0;
+#endif
 	if (!on || definition_index == NONE || !permutation || gain <= 0.f || !halo2_mode_active())
 		return;
 	d = sound_definition_get(definition_index);

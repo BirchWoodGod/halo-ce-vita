@@ -361,6 +361,9 @@ void director_dispose_from_old_map(
 	}
 
 	*director_camera_scripted = FALSE;
+	/* port: (Stubbs mode: camera_scripting.c) */
+	if (stubbs_mode_active())
+		scripted_camera_forget_animation();
 	return;
 }
 

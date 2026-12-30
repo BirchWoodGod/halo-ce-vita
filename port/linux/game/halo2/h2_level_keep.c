@@ -58,7 +58,9 @@ enum
 	KEEP_PART_HEADER_SIZE = 16,
 	/* (a file's identity: its size, and this many bytes of each end, as a
 	map's identity is read - halo2_mode_map_identity) */
-	KEEP_FILE_SAMPLE = 0x10000
+	KEEP_FILE_SAMPLE = 0x10000,
+	/* (a whole file's digest reads it this much at a time) */
+	KEEP_DIGEST_BUFFER = 1 << 16
 };
 
 static unsigned char const keep_magic[8] = { 'C', 'H', 'L', 'V', 'K', 'E', 'E', 'P' };
@@ -488,7 +490,12 @@ int h2_level_keep_on(void)
 /* a file's digest: its size and its ends; zeros if there is no such file */
 static void file_digest(char const *path, unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE])
 {
+#if defined(HALO_VITA)
+	/* (the Vita keeps no levels - a dedicated server's -: the sample made when asked, not 64 KB of its static memory) */
+	unsigned char *sample;
+#else
 	static unsigned char sample[KEEP_FILE_SAMPLE];
+#endif
 	struct content_sha256 context;
 	FILE *file = h2_files_fopen(path, "rb");
 	long long size;
@@ -497,39 +504,61 @@ static void file_digest(char const *path, unsigned char digest[H2_LEVEL_KEEP_KEY
 	memset(digest, 0, H2_LEVEL_KEEP_KEY_SIZE);
 	if (!file)
 		return;
+#if defined(HALO_VITA)
+	if (!(sample = malloc(KEEP_FILE_SAMPLE)))
+	{
+		fclose(file);
+		return;
+	}
+#endif
 	content_sha256_begin(&context);
 	fseek(file, 0, SEEK_END);
 	size = (long long)ftell(file);
 	key_add_word(&context, (unsigned long long)size);
 	fseek(file, 0, SEEK_SET);
-	got = fread(sample, 1, sizeof(sample), file);
+	got = fread(sample, 1, KEEP_FILE_SAMPLE, file);
 	content_sha256_add(&context, sample, got);
-	if (size > (long long)sizeof(sample))
+	if (size > (long long)KEEP_FILE_SAMPLE)
 	{
-		fseek(file, -(long)sizeof(sample), SEEK_END);
-		got = fread(sample, 1, sizeof(sample), file);
+		fseek(file, -(long)KEEP_FILE_SAMPLE, SEEK_END);
+		got = fread(sample, 1, KEEP_FILE_SAMPLE, file);
 		content_sha256_add(&context, sample, got);
 	}
 	fclose(file);
+#if defined(HALO_VITA)
+	free(sample);
+#endif
 	content_sha256_end(&context, digest);
 }
 
 /* a whole file's digest (the kit pack, the executable); FALSE if it cannot be read */
 static int whole_digest(FILE *file, unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE], unsigned long long *size)
 {
-	static unsigned char buffer[1 << 16];
+#if defined(HALO_VITA)
+	/* (made when asked, as file_digest's sample) */
+	unsigned char *buffer;
+#else
+	static unsigned char buffer[KEEP_DIGEST_BUFFER];
+#endif
 	struct content_sha256 context;
 	size_t got;
 
 	*size = 0;
 	if (!file)
 		return 0;
+#if defined(HALO_VITA)
+	if (!(buffer = malloc(KEEP_DIGEST_BUFFER)))
+		return 0;
+#endif
 	content_sha256_begin(&context);
-	while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+	while ((got = fread(buffer, 1, KEEP_DIGEST_BUFFER, file)) > 0)
 	{
 		content_sha256_add(&context, buffer, got);
 		*size += got;
 	}
+#if defined(HALO_VITA)
+	free(buffer);
+#endif
 	content_sha256_end(&context, digest);
 	return 1;
 }

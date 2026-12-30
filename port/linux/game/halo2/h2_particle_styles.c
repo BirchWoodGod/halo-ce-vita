@@ -216,18 +216,38 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 
 /* ---------- Halo 3's self accelerations (h2_particle_styles.h) */
 
+#if defined(HALO_VITA)
+void platform_log(char const *format, ...);
+
+/* (the Vita: made on the make's first one, in the C heap, and let go at the next clear. A level loaded from its
+PC-made files has no make, so none is made: 81 KB less of the program's static memory) */
+static struct h3_particle_accelerations_table
+#else
 static struct
+#endif
 {
 	struct h3_particle_acceleration entries[H3_PARTICLE_ACCELERATIONS];
 	/* (each entry's ends as a turn: the first end's direction, the direction a quarter turn from it toward the second,
 	the angle between them, their lengths) */
 	struct { float along[3], aside[3], angle, length[2]; } turns[H3_PARTICLE_ACCELERATIONS];
 	int count;
+#if defined(HALO_VITA)
+} *accelerations_made;
+#define accelerations (*accelerations_made)
+#define ACCELERATIONS_COUNT (accelerations_made ? accelerations_made->count : 0)
+#else
 } accelerations;
+#define ACCELERATIONS_COUNT accelerations.count
+#endif
 
 void h3_particle_accelerations_clear(void)
 {
+#if defined(HALO_VITA)
+	free(accelerations_made);
+	accelerations_made = NULL;
+#else
 	accelerations.count = 0;
+#endif
 	halo3_particle_log = getenv("HALO_H3_FX_ACCEL_LOG") && atoi(getenv("HALO_H3_FX_ACCEL_LOG")) >= 2;
 }
 
@@ -243,6 +263,14 @@ unsigned char h3_particle_acceleration_add(struct h3_particle_acceleration const
 	float first_length = a > 0.0f ? a : b;
 	int i, k;
 
+#if defined(HALO_VITA)
+	if (!accelerations_made)
+	{
+		if (!(accelerations_made = calloc(1, sizeof(*accelerations_made))))
+			return 0;
+		platform_log("h3 particles: the self accelerations' table made (%lu KB)", (unsigned long)(sizeof(*accelerations_made) >> 10));
+	}
+#endif
 	for (i = 0; i < accelerations.count; i++)
 	{
 		if (!memcmp(&accelerations.entries[i], acceleration, sizeof(*acceleration)))
@@ -317,7 +345,7 @@ int h3_particle_acceleration(unsigned char number, float age, unsigned long seed
 	int i, k;
 
 	acceleration[0] = acceleration[1] = acceleration[2] = 0.0f;
-	if (number < 1 || number > accelerations.count)
+	if (number < 1 || number > ACCELERATIONS_COUNT)
 		return 0;
 	i = number - 1;
 	e = &accelerations.entries[i];

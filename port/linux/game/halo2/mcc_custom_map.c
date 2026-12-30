@@ -565,7 +565,12 @@ int mcc_custom_map_read(int title, char const *path, char const *language, struc
 
 enum
 {
+#if defined(HALO_VITA)
+	/* (the Vita has no MCC files: 150 KB less of its static memory) */
+	MCC_CUSTOM_MAP_KEPT = 2,
+#else
 	MCC_CUSTOM_MAP_KEPT = 32,
+#endif
 	/* (an answer kept this many seconds: a package's files changed are read again then) */
 	MCC_CUSTOM_MAP_KEPT_SECONDS = 10,
 };

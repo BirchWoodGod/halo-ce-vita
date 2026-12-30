@@ -24,7 +24,13 @@ or the frame pass off (HALO_H3_FRAME=0). Split screen draws them in every window
 
 enum
 {
+#if defined(HALO_VITA)
+	/* (the Vita draws no decorators - h3_foliage.c - and plays one-BSP levels: one slot, not 32 - 490 KB less of its
+	static memory; a level of more BSPs made on the Vita keeps its last BSP's sets) */
+	H3_FOLIAGE_SLOTS = 1,
+#else
 	H3_FOLIAGE_SLOTS = 32,             /* (a slot a structure BSP of the map) */
+#endif
 	H3_FOLIAGE_MAXIMUM_SETS = 64,
 	H3_FOLIAGE_MAXIMUM_VARIANTS = 16,
 	H3_FOLIAGE_VERTEX_FLOATS = 8,      /* position xyz, texture coordinate uv; the mesh normal xyz (unit, 0 unknown) */
@@ -77,6 +83,16 @@ struct halo_h3_foliage_frame
 	float display_scale;               /* (1 with the frame pass, 0.5 without - split screen) */
 	int debug;
 	int front_clockwise;               /* (one-sided sets: which winding faces out) */
+	/* the frame's wind, for the "wind" sets (h3_foliage_make.inc's foliage_wind_frame; all 0: still) */
+	float wind_bend[2];                /* (world x, y: the tag's bend at the wind's speed, along the wind) */
+	float wind_oscillation;            /* (the tag's oscillation at the wind's speed) */
+	float wind_frequency;              /* (the tag's frequency at the wind's speed) */
+	float wind_phase;                  /* (game seconds) */
+	float wind_gust;                   /* (1 / the tag's gust size: the noise's repeats a world unit) */
+	float wind_scroll[2];              /* (the noise's offset: carried along the wind) */
+	int wind_texture_id;               /* (the gust noise - the texture store's id, the frame's generation; -1: none) */
+	int wind_measured;                 /* (1: the original's program - bend plus the signed noise times the oscillation, the bent
+	                                      vertex's height shortened; 0: the earlier stand-in, HALO_H3_FOLIAGE_WIND_R2=1) */
 	int set_count;
 	struct halo_h3_foliage_set const *sets;
 	/* the slot's data (uploaded when generation is new) */
@@ -113,6 +129,7 @@ struct h3_foliage_view
 	float sun[3];
 	float sun_colour[3];
 	float bake_exposure, display_scale;
+	float seconds;                     /* (game time: the wind's) */
 	int debug;
 };
 void h3_foliage_level_frame(struct h3_foliage_view const *view);

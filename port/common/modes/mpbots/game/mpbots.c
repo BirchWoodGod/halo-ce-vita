@@ -1557,6 +1557,36 @@ static struct
 	unsigned long long sight_us;
 } mpbots_profile = { -1 };
 
+#ifdef HALO_HALO2
+/* (HALO_TICK_PROFILE, a build with the Halo 2 and Halo 3 modes) a search's
+answer taken (mpbots_search_build), by step: the path with its avoidance,
+the same with one object left out, the learning, the path without the
+avoidance; each step's time and count */
+static struct
+{
+	unsigned long long us[4];
+	long count[4];
+} mpbots_profile_answers;
+
+/* a step timed to here from *started, which moves on to now */
+static void mpbots_profile_answer_step(int step, unsigned long long *started)
+{
+	unsigned long long now;
+
+	if (mpbots_profile.enabled <= 0)
+		return;
+	now = mpbots_time_us();
+	mpbots_profile_answers.us[step] += now - *started;
+	mpbots_profile_answers.count[step]++;
+	*started = now;
+}
+#define MPBOTS_PROFILE_ANSWER_BEGIN() unsigned long long answer_started = mpbots_profile.enabled > 0 ? mpbots_time_us() : 0
+#define MPBOTS_PROFILE_ANSWER_STEP(step) mpbots_profile_answer_step((step), &answer_started)
+#else
+#define MPBOTS_PROFILE_ANSWER_BEGIN() ((void)0)
+#define MPBOTS_PROFILE_ANSWER_STEP(step) ((void)0)
+#endif
+
 static int mpbots_profile_enabled(void)
 {
 	if (mpbots_profile.enabled < 0)
@@ -1582,11 +1612,17 @@ static void mpbots_profile_part(int part, unsigned long long *started)
 
 /* ---------- settings */
 
+/* the most bots a build lets join (MPBOTS_MAXIMUM unless the build sets
+fewer: a handheld whose frame rate holds only so many) */
+#ifndef MPBOTS_WANTED_MOST
+#define MPBOTS_WANTED_MOST MPBOTS_MAXIMUM
+#endif
+
 long mpbots_wanted_count(void)
 {
 	long count = config_integer("mpbots.count");
 
-	return count < 0 ? 0 : count > MPBOTS_MAXIMUM ? MPBOTS_MAXIMUM : count;
+	return count < 0 ? 0 : count > MPBOTS_WANTED_MOST ? MPBOTS_WANTED_MOST : count;
 }
 
 static boolean mpbots_is_enemy(struct player_datum *player, struct player_datum *other);
@@ -4985,58 +5021,118 @@ static boolean mpbots_path_unsmoothed(struct path_state *state, real_point3d con
 	if (!mpbots_path_raw_steps(state, raw_steps, &raw_step_count, &steps_finish_path, &endpoint))
 		return FALSE;
 	csmemset(&result, 0, sizeof(result));
-	/* port: (a Halo 3 level's added floors: each step kept in from the floors' open edges first - but
-	for the path's own end -, so that a step at a platform's lip beside the bot is not passed over as
-	reached: the next one was then walked to in a line from the bot's place, off the platform's side,
-	where the floor between is a strip along the lip. And where the straight way from one step to the
-	next runs along such an edge - in at a platform's corner, on along its lip -, places on it moved in
-	likewise are steps between them) */
+#ifdef HALO_HALO2
 	if (ai_nav_added_surfaces())
 	{
-		for (step = 0; step < raw_step_count - (steps_finish_path ? 1 : 0); step++)
-		{
-			if (ai_nav_added_edge_margin(&raw_steps[step].point, MPBOTS_EDGE_MARGIN))
-				mpbots_globals.steps_moved_in++;
-		}
-		for (step = 0; step < raw_step_count; step++)
-		{
-			real_point3d const *from = step ? &raw_steps[step - 1].point : start, *to = &raw_steps[step].point;
-			real across = mpbots_distance2d(from, to);
-			long parts = (long)(across / MPBOTS_EDGE_SPACING), part;
+		/* (the steps made as they are taken: a path's first four past where the bot stands are all it
+		keeps, and each step's places are searches of the added floors - a long way's sixty-four steps
+		made whole were most of a search's answer, 0.1 s of a tick on a handheld) */
+		short raw_next = 0, margin_end = raw_step_count - (steps_finish_path ? 1 : 0);
 
-			for (part = 1; part < parts && step_count < (short)NUMBEROF(steps) - 1; part++)
+		for (step = 0;;)
+		{
+			/* (the step after this one too: mpbots_step_reached looks one ahead) */
+			while (step + 1 >= step_count && raw_next < raw_step_count)
 			{
-				real_point3d place, ground, moved;
-				real along = (real)part / (real)parts;
+				real_point3d const *from, *to;
+				real across;
+				long parts, part;
 
-				place.x = from->x + (to->x - from->x) * along;
-				place.y = from->y + (to->y - from->y) * along;
-				place.z = from->z + (to->z - from->z) * along + 0.5f;
-				if (ai_nav_added_surface(&place, 1.0f, &ground) == NONE)
-					continue;
-				moved = ground;
-				if (!ai_nav_added_edge_margin(&moved, MPBOTS_EDGE_MARGIN) || mpbots_distance2d(&moved, &ground) < 0.08f)
-					continue;
-				steps[step_count].surface_index = raw_steps[step].surface_index;
-				steps[step_count++].point = moved;
-				mpbots_globals.steps_moved_in++;
+				if (raw_next < margin_end && ai_nav_added_edge_margin(&raw_steps[raw_next].point, MPBOTS_EDGE_MARGIN))
+					mpbots_globals.steps_moved_in++;
+				from = raw_next ? &raw_steps[raw_next - 1].point : start;
+				to = &raw_steps[raw_next].point;
+				across = mpbots_distance2d(from, to);
+				parts = (long)(across / MPBOTS_EDGE_SPACING);
+				for (part = 1; part < parts && step_count < (short)NUMBEROF(steps) - 1; part++)
+				{
+					real_point3d place, ground, moved;
+					real along = (real)part / (real)parts;
+
+					place.x = from->x + (to->x - from->x) * along;
+					place.y = from->y + (to->y - from->y) * along;
+					place.z = from->z + (to->z - from->z) * along + 0.5f;
+					if (ai_nav_added_surface(&place, 1.0f, &ground) == NONE)
+						continue;
+					moved = ground;
+					if (!ai_nav_added_edge_margin(&moved, MPBOTS_EDGE_MARGIN) || mpbots_distance2d(&moved, &ground) < 0.08f)
+						continue;
+					steps[step_count].surface_index = raw_steps[raw_next].surface_index;
+					steps[step_count++].point = moved;
+					mpbots_globals.steps_moved_in++;
+				}
+				if (step_count < (short)NUMBEROF(steps))
+					steps[step_count++] = raw_steps[raw_next];
+				else
+					steps_finish_path = FALSE;
+				raw_next++;
 			}
-			if (step_count < (short)NUMBEROF(steps))
-				steps[step_count++] = raw_steps[step];
-			else
-				steps_finish_path = FALSE;
+			if (step >= step_count || count >= (short)NUMBEROF(result.steps))
+				break;
+			if (!count && mpbots_step_reached(&steps[step].point, step + 1 < step_count ? &steps[step + 1].point : NULL, start))
+			{
+				step++;
+				continue;
+			}
+			result.steps[count++] = steps[step++];
 		}
 	}
 	else
+#endif
 	{
-		for (step = 0; step < raw_step_count; step++)
-			steps[step_count++] = raw_steps[step];
-	}
-	for (step = 0; step < step_count && count < (short)NUMBEROF(result.steps); step++)
-	{
-		if (!count && mpbots_step_reached(&steps[step].point, step + 1 < step_count ? &steps[step + 1].point : NULL, start))
-			continue;
-		result.steps[count++] = steps[step];
+		/* port: (a Halo 3 level's added floors: each step kept in from the floors' open edges first - but
+		for the path's own end -, so that a step at a platform's lip beside the bot is not passed over as
+		reached: the next one was then walked to in a line from the bot's place, off the platform's side,
+		where the floor between is a strip along the lip. And where the straight way from one step to the
+		next runs along such an edge - in at a platform's corner, on along its lip -, places on it moved in
+		likewise are steps between them) */
+		if (ai_nav_added_surfaces())
+		{
+			for (step = 0; step < raw_step_count - (steps_finish_path ? 1 : 0); step++)
+			{
+				if (ai_nav_added_edge_margin(&raw_steps[step].point, MPBOTS_EDGE_MARGIN))
+					mpbots_globals.steps_moved_in++;
+			}
+			for (step = 0; step < raw_step_count; step++)
+			{
+				real_point3d const *from = step ? &raw_steps[step - 1].point : start, *to = &raw_steps[step].point;
+				real across = mpbots_distance2d(from, to);
+				long parts = (long)(across / MPBOTS_EDGE_SPACING), part;
+
+				for (part = 1; part < parts && step_count < (short)NUMBEROF(steps) - 1; part++)
+				{
+					real_point3d place, ground, moved;
+					real along = (real)part / (real)parts;
+
+					place.x = from->x + (to->x - from->x) * along;
+					place.y = from->y + (to->y - from->y) * along;
+					place.z = from->z + (to->z - from->z) * along + 0.5f;
+					if (ai_nav_added_surface(&place, 1.0f, &ground) == NONE)
+						continue;
+					moved = ground;
+					if (!ai_nav_added_edge_margin(&moved, MPBOTS_EDGE_MARGIN) || mpbots_distance2d(&moved, &ground) < 0.08f)
+						continue;
+					steps[step_count].surface_index = raw_steps[step].surface_index;
+					steps[step_count++].point = moved;
+					mpbots_globals.steps_moved_in++;
+				}
+				if (step_count < (short)NUMBEROF(steps))
+					steps[step_count++] = raw_steps[step];
+				else
+					steps_finish_path = FALSE;
+			}
+		}
+		else
+		{
+			for (step = 0; step < raw_step_count; step++)
+				steps[step_count++] = raw_steps[step];
+		}
+		for (step = 0; step < step_count && count < (short)NUMBEROF(result.steps); step++)
+		{
+			if (!count && mpbots_step_reached(&steps[step].point, step + 1 < step_count ? &steps[step + 1].point : NULL, start))
+				continue;
+			result.steps[count++] = steps[step];
+		}
 	}
 	if (!count)
 		return FALSE;
@@ -5107,6 +5203,7 @@ static boolean mpbots_search_build(struct mpbots_bot *bot, struct mpbots_search 
 {
 	struct path_state *state = &search->state_memory;
 	long object_index;
+	MPBOTS_PROFILE_ANSWER_BEGIN();
 
 	if (!search->found || state->node_count <= 0)
 		return FALSE;
@@ -5115,7 +5212,11 @@ static boolean mpbots_search_build(struct mpbots_bot *bot, struct mpbots_search 
 	if (!reached && state->heap_count <= 1 && mpbots_search_teleporter(bot, search, path))
 		return TRUE;
 	if (path_state_build_path(state, path) && path->step_count > 0)
+	{
+		MPBOTS_PROFILE_ANSWER_STEP(0);
 		return TRUE;
+	}
+	MPBOTS_PROFILE_ANSWER_STEP(0);
 	object_index = mpbots_object_at(&search->goal_point);
 	if (object_index == NONE)
 		object_index = mpbots_object_at(&search->start_point);
@@ -5124,13 +5225,21 @@ static boolean mpbots_search_build(struct mpbots_bot *bot, struct mpbots_search 
 		state->input.ignore_target_object_index = object_index;
 		csmemset(path, 0, sizeof(*path));
 		if (path_state_build_path(state, path) && path->step_count > 0)
+		{
+			MPBOTS_PROFILE_ANSWER_STEP(1);
 			return TRUE;
+		}
+		MPBOTS_PROFILE_ANSWER_STEP(1);
 	}
 	/* (something new learnt: a new search, round it; port: not from a
 	vehicle's search, whose width, not the scenery, finds no way where a
 	biped walks) */
 	if (search->radius <= MPBOTS_PATH_RADIUS && mpbots_paths_learn(&search->start_point, &search->goal_point) > 0)
+	{
+		MPBOTS_PROFILE_ANSWER_STEP(2);
 		return FALSE;
+	}
+	MPBOTS_PROFILE_ANSWER_STEP(2);
 #ifdef HALO_HALO2
 	/* (port, Halo 3 mode: the search's own steps, unsmoothed - the next surfaces' entry points, a new
 	search as they end -, not the smoothing's straight line, which on a Halo 3 level runs through the
@@ -5138,12 +5247,17 @@ static boolean mpbots_search_build(struct mpbots_bot *bot, struct mpbots_search 
 	if (halo3_mode_active() && h3_ai_nav_learn_full_stops() && mpbots_path_unsmoothed(state, &search->start_point, path))
 	{
 		mpbots_globals.search_unavoided++;
+		MPBOTS_PROFILE_ANSWER_STEP(3);
 		return TRUE;
 	}
 #endif
 	if (!mpbots_build_path_unavoided(state, path))
+	{
+		MPBOTS_PROFILE_ANSWER_STEP(3);
 		return FALSE;
+	}
 	mpbots_globals.search_unavoided++;
+	MPBOTS_PROFILE_ANSWER_STEP(3);
 	return TRUE;
 }
 
@@ -10417,6 +10531,16 @@ static void mpbots_report(void)
 	char line[600];
 	int length = 0;
 
+#ifdef HALO_HALO2
+	/* (with the tick's profile on, HALO_TICK_PROFILE, twenty seconds apart: a slow machine's test run is over
+	before the game's first minute) */
+	if (mpbots_profile_enabled() && mpbots_globals.last_report_tick != NONE &&
+		now - mpbots_globals.last_report_tick < TICKS_PER_SECOND * 20)
+	{
+		return;
+	}
+	if (!mpbots_profile_enabled())
+#endif
 	if (mpbots_globals.last_report_tick != NONE && now - mpbots_globals.last_report_tick < TICKS_PER_SECOND * 60)
 		return;
 	mpbots_globals.last_report_tick = now;
@@ -10553,6 +10677,14 @@ static void mpbots_report(void)
 			mpbots_profile.part_us[_mpbots_part_walk] / ticks, mpbots_profile.part_us[_mpbots_part_rest] / ticks,
 			mpbots_profile.part_us[_mpbots_part_scan] / ticks, mpbots_profile.below_rays / ticks,
 			mpbots_profile.below_us / ticks, mpbots_profile.sight_rays / ticks, mpbots_profile.sight_us / ticks);
+#ifdef HALO_HALO2
+		platform_log("mpbots: tick %ld answers (count, ms each): the path with its avoidance %ld, %.1f; with one object left out "
+			"%ld, %.1f; the learning %ld, %.1f; the path without the avoidance %ld, %.1f", now,
+			mpbots_profile_answers.count[0], mpbots_profile_answers.count[0] ? mpbots_profile_answers.us[0] / 1000.0 / mpbots_profile_answers.count[0] : 0.0,
+			mpbots_profile_answers.count[1], mpbots_profile_answers.count[1] ? mpbots_profile_answers.us[1] / 1000.0 / mpbots_profile_answers.count[1] : 0.0,
+			mpbots_profile_answers.count[2], mpbots_profile_answers.count[2] ? mpbots_profile_answers.us[2] / 1000.0 / mpbots_profile_answers.count[2] : 0.0,
+			mpbots_profile_answers.count[3], mpbots_profile_answers.count[3] ? mpbots_profile_answers.us[3] / 1000.0 / mpbots_profile_answers.count[3] : 0.0);
+#endif
 	}
 }
 

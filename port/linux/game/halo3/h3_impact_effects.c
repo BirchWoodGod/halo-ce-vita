@@ -19,6 +19,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(HALO_VITA)
+void platform_log(char const *format, ...);
+#endif
+
 /* ---------- constants */
 
 enum
@@ -32,7 +36,13 @@ enum
 /* ---------- structures */
 
 /* the make's: names alone, no tag indices (a kept level comes back in another run) */
+#if defined(HALO_VITA)
+/* (the Vita: made on the make's first line, in the game's heap, and let go at the next clear. A level loaded from its
+PC-made files has no make, so none is made: 272 KB less of the program's static memory) */
+static struct impact_effects_table
+#else
 static struct
+#endif
 {
 	long projectile_count;
 	long effect_count;
@@ -44,8 +54,15 @@ static struct
 	/* (the second effects, the same way; the last: on anything with no line) */
 	unsigned short seconds[MAXIMUM_PROJECTILES][MAXIMUM_MATERIALS + 1];
 	long second_count;
+#if defined(HALO_VITA)
+} *impact_effects_made;
+#define impact_effects (*impact_effects_made)
+#define IMPACT_EFFECTS_MADE (impact_effects_made != NULL)
+#else
 } impact_effects;
 H2_MAKE_STATE(impact_effects);
+#define IMPACT_EFFECTS_MADE 1
+#endif
 
 /* the game's: where each effect's tag was found last (tried first, checked by its name: tag_loaded_near) */
 static long effect_tags[MAXIMUM_EFFECTS];
@@ -54,7 +71,13 @@ static long effect_tags[MAXIMUM_EFFECTS];
 
 void h3_impact_effects_clear(void)
 {
+#if defined(HALO_VITA)
+	if (impact_effects_made)
+		free(impact_effects_made);
+	impact_effects_made = NULL;
+#else
 	memset(&impact_effects, 0, sizeof(impact_effects));
+#endif
 }
 
 /* the make's line: which projectile and which effect (FALSE: no room) */
@@ -64,6 +87,15 @@ static unsigned char impact_effects_place(char const *projectile, char const *ef
 
 	if (!projectile || !effect || !projectile[0] || !effect[0] || strlen(projectile) >= NAME_SIZE || strlen(effect) >= NAME_SIZE)
 		return FALSE;
+#if defined(HALO_VITA)
+	if (!impact_effects_made)
+	{
+		if (!(impact_effects_made = malloc(sizeof(*impact_effects_made))))
+			return FALSE;
+		memset(impact_effects_made, 0, sizeof(*impact_effects_made));
+		platform_log("h3 impact effects: the table made (%lu KB)", (unsigned long)(sizeof(*impact_effects_made) >> 10));
+	}
+#endif
 	for (p = 0; p < impact_effects.projectile_count && strcmp(impact_effects.projectiles[p], projectile); p++)
 		;
 	for (e = 0; e < impact_effects.effect_count && strcmp(impact_effects.effects[e], effect); e++)
@@ -114,7 +146,7 @@ unsigned char h3_impact_effects_add_second(char const *projectile, long material
 
 long h3_impact_effects_count(void)
 {
-	return impact_effects.line_count;
+	return IMPACT_EFFECTS_MADE ? impact_effects.line_count : 0;
 }
 
 /* whether the lines are asked for (HALO_H3_FX_SURFACE_IMPACTS=0: not) */
@@ -159,7 +191,7 @@ long h3_impact_effect(long projectile_definition_index, long material_index, lon
 {
 	long p, effect;
 
-	if (!impact_effects_on() || !impact_effects.line_count || material_index < 0 || material_index >= MAXIMUM_MATERIALS)
+	if (!impact_effects_on() || !IMPACT_EFFECTS_MADE || !impact_effects.line_count || material_index < 0 || material_index >= MAXIMUM_MATERIALS)
 		return chosen;
 	p = impact_effects_projectile(projectile_definition_index);
 	if (p == NONE)
@@ -179,7 +211,7 @@ long h3_impact_second_effect(long projectile_definition_index, long material_ind
 
 		on = !setting || atoi(setting) != 0;
 	}
-	if (!on || !impact_effects_on() || !impact_effects.second_count)
+	if (!on || !impact_effects_on() || !IMPACT_EFFECTS_MADE || !impact_effects.second_count)
 		return NONE;
 	p = impact_effects_projectile(projectile_definition_index);
 	if (p == NONE)

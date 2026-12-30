@@ -381,7 +381,10 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 			continue;
 		ch->character = (word)c;
 		ch->hardware_character_index = NONE;
-		ch->character_width = (short)floor(scale * (real)(short)h2f_read16(record) + 0.5f);
+		/* (the Xbox disc's Conduit: the game's layout steps on by the glyph's
+		origin too where that is to the right, as h2f_text_run draws it) */
+		ch->character_width = (short)floor(scale * (real)((short)h2f_read16(record) +
+			(h2_font_files_xbox() && !strncmp(name, "conduit", 7) && (short)h2f_read16(record + 8) > 0 ? (short)h2f_read16(record + 8) : 0)) + 0.5f);
 		table[h2f_table_slot(c)] = (short)k;
 		if (!w || !h || !size)
 			continue;
@@ -1582,6 +1585,12 @@ static void h2f_text_run(long first, long end)
 	/* (the shadow a unit of the 480 lines down and right, as the tag's: on whole pixels) */
 	real shadow = (real)floor(pixels + 0.5f) / pixels;
 	real pens[H2F_TEXT_CHARACTERS];
+	/* (the Xbox disc's Conduit: a glyph steps on by its origin too where that
+	is to the right, as the HUD's and the menus' own lines place it - h2_hud.c,
+	h2_menu.c. Halo 2 adds a character's left bearing to the pen before its
+	advance; without it this font's space, most of which is its bearing, was a
+	sliver: "to flipWarthog") */
+	boolean origin_steps = h2_font_files_xbox() && !strncmp(atlas->file, "conduit", 7);
 	long k;
 
 	for (k = first; k < end; k++)
@@ -1594,10 +1603,11 @@ static void h2f_text_run(long first, long end)
 			real gap = h2f_text.characters[k].pen_x - (h2f_text.characters[k - 1].pen_x + h2f_text.characters[k - 1].width);
 			real space_width = h2f_text.space_width;
 
-			pen += space_width > 0.0f && space ? (real)floor(gap / space_width + 0.5f) * space->advance : gap * pixels;
+			pen += space_width > 0.0f && space ?
+				(real)floor(gap / space_width + 0.5f) * (space->advance + (origin_steps ? space->origin_step : 0.0f)) : gap * pixels;
 		}
 		pens[k - first] = pen;
-		pen += g ? g->advance : h2f_text.characters[k].width * pixels;
+		pen += g ? g->advance + (origin_steps ? g->origin_step : 0.0f) : h2f_text.characters[k].width * pixels;
 	}
 	game_end = (h2f_text.characters[end - 1].pen_x + h2f_text.characters[end - 1].width) * pixels;
 	if (h2f_text.characters[first].justification == 1)

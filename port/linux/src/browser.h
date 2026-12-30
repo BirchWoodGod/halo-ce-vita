@@ -156,6 +156,9 @@ struct browser_game
 /* the files this copy plays a title's games with (halo2_files.h's sets),
 NULL for a title that has none to say (Halo 1's) or none found */
 const char *browser_files_set(int title);
+/* whether this copy's files of the title have the Xbox's Halo 2 map packs' maps (Halo 2 alone): the
+matchmaking set HALO2_FILES_SET_MAP_PACKS, "h2packs" */
+int browser_files_map_packs(int title);
 /* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
 when not said */
 const char *browser_files_tag(const char *files);
@@ -515,6 +518,9 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* the members a title adds after the activity (delta_presence_detail_fields'
+text, "" none), sent with the next activity of that title */
+void browser_presence_detail(int title, const char *members);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,

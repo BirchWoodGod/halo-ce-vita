@@ -26,7 +26,12 @@ digest of what the host's level plays by, little endian (h2_tag_map_digest;
 A joiner on the other set of the map's files (an Xbox one on MCC's, let in
 for a map measured to play the same: halo2_mode.c's join check) whose own
 digest is another leaves and says so. A joiner whose stamp
-is another leaves the game and says why. A build before this one drops the
+is another leaves the game and says why. The site's matchmaking keeps them
+apart before that: a pool server's status and a copy's search both say the
+stamp (h2_net_stamp_build), and a match goes only to a server of its
+players' stamp (12-29: a Halo 2 pool server three days older than its
+0.9.3a joiner, stamp 1 against 4, was given the match, and the joiner left
+as the game started). A build before this one drops the
 message as a kind it does not know and plays on as it did. A host before
 this one sends none: its joiner, H2_NET_STAMP_WAIT after its game has
 started with no stamp heard, leaves too and says why (12-22: a Halo 2
@@ -118,6 +123,14 @@ static unsigned int h2_net_stamp_own(void)
 	return (unsigned int)own;
 }
 
+/* (the site's matchmaking: a pool server's status says it, server_matchmaking.c,
+and a copy's search does, browser.c, so the site puts a copy only with a server
+of its own stamp; this copy's, HALO_H2_BUILD_STAMP_TEST's too) */
+unsigned int h2_net_stamp_build(void)
+{
+	return h2_net_stamp_own();
+}
+
 int h2_net_stamp_host_physics(void)
 {
 	return h2_net_stamp.host_physics;
@@ -162,10 +175,17 @@ static void h2_net_stamp_say(boolean newer)
 	char const *title = halo2_mode_game() == 3 ? "Halo 3" : "Halo 2";
 	char text[160];
 
+#ifdef HALO_CONSOLE_STAMP_WORDS
+	/* (a console build that knows its builds and the PCs' differ for now: its own words, newer or older alike) */
+	(void)newer;
+	(void)title;
+	snprintf(text, sizeof(text), "%s", HALO_CONSOLE_STAMP_WORDS);
+#else
 	if (newer)
 		snprintf(text, sizeof(text), "This server runs a newer version of %s for Chupathingy. Update the game to join it.", title);
 	else
 		snprintf(text, sizeof(text), "This server runs an older version of %s for Chupathingy. Pick another game.", title);
+#endif
 	h2_net_stamp_say_text(text);
 }
 
@@ -213,14 +233,15 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 				return;
 			h2_net_stamp.refused = TRUE;
 			h2_net_stamp.said = 0;
-			platform_log("halo2: leaving the game: the host's level plays by %06lx, ours by %06lx (the other set of files)",
-				host_digest, digest);
+			platform_log("halo%d: leaving the game: the host's level plays by %06lx, ours by %06lx (the other set of files)",
+				halo2_mode_game(), host_digest, digest);
 			snprintf(text, sizeof(text), "This server's map plays differently from your files. Pick another game.");
 			h2_net_stamp_say_text(text);
 			return;
 		}
 		if (h2_net_stamp.said != (long)theirs)
-			platform_log("halo2: the host's level plays by %06lx, as ours does (the other set of files)", host_digest);
+			platform_log("halo%d: the host's level plays by %06lx, as ours does (the other set of files)", halo2_mode_game(),
+				host_digest);
 	}
 	if (theirs == mine)
 	{

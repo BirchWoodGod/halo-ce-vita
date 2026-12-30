@@ -306,6 +306,9 @@ static struct
 	int presence_activity;
 	int presence_lobby;
 	unsigned long presence_activity_said;
+	/* the members a title adds after its activity, and that title (browser_presence_detail) */
+	int presence_detail_title;
+	char presence_detail[DELTA_PRESENCE_DETAIL_SIZE];
 	struct delta_presence_schedule presence_schedule;
 
 	/* appearance sync (browser_appearance_*): the request the game asked
@@ -3101,6 +3104,11 @@ const char *browser_files_set(int title)
 	return NULL;
 }
 
+int browser_files_map_packs(int title)
+{
+	return title == TITLE_HALO2 && halo2_files_set() && halo2_files_map_packs();
+}
+
 const char *browser_files_tag(const char *files)
 {
 	if (!files || !files[0])
@@ -3941,6 +3949,7 @@ static void update_presence(void)
 		with the game's invite when it has one; the site's last word
 		waited out as below) */
 		int lobby = browser.presence_lobby, title = browser.presence_title;
+		char detail[DELTA_PRESENCE_DETAIL_SIZE];
 		int choices = (inputs.share ? 1 : 0) | (inputs.linked ? 2 : 0) | (inputs.hidden ? 4 : 0);
 
 		if (choices != browser.presence.choices)
@@ -3957,10 +3966,14 @@ static void update_presence(void)
 			pthread_mutex_unlock(&browser_lock);
 			return;
 		}
+		/* (what more the title said: Halo 3's, delta_presence_detail_fields) */
+		snprintf(detail, sizeof(detail), "%s", browser.presence_detail_title == title ? browser.presence_detail : "");
 		pthread_mutex_unlock(&browser_lock);
 		if (delta_presence_fields_lobby(fields, sizeof(fields), title, activity,
 			inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby) < 0)
 			return;
+		if (detail[0] && strlen(fields) + strlen(detail) < sizeof(fields))
+			strcat(fields, detail);
 		pthread_mutex_lock(&browser_lock);
 		if (!delta_presence_due(&browser.presence_schedule, fields, p2p_now()))
 		{
@@ -4520,6 +4533,27 @@ static const char *match_state_word(int state)
 		state == SOCIAL_MATCH_NO_GAME ? "no_game" : "idle";
 }
 
+/* (Halo 2 and Halo 3) the build stamp, h2_net_stamp.c's, after the title: the
+site matches this copy only on a server of the same stamp, which a joiner of
+another leaves as the game starts. Halo 1's asks are as they were */
+static int match_stamp_append(char *fields, int size)
+{
+#ifdef HALO_HALO2
+	unsigned int h2_net_stamp_build(void);
+	size_t used = strlen(fields);
+	int added;
+
+	if (title_current() == TITLE_HALO1)
+		return 0;
+	added = snprintf(fields + used, (size_t)size - used, ", \"stamp\": %u", h2_net_stamp_build());
+	return added < 0 || (size_t)added >= (size_t)size - used ? -1 : 0;
+#else
+	(void)fields;
+	(void)size;
+	return 0;
+#endif
+}
+
 /* a refusal's reason in the player's words */
 static const char *match_refusal(const char *reason, int status)
 {
@@ -4531,6 +4565,12 @@ static const char *match_refusal(const char *reason, int status)
 		return "Missing maps";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
+	/* (the playlist's servers run another build of the game than this copy:
+	a newer one, or an older one still being updated) */
+	if (!strcmp(reason, "update"))
+		return "Update the game to play this.";
+	if (!strcmp(reason, "updating"))
+		return "Its servers are updating. Try again soon.";
 	/* (another title's playlist, or a party member in another game) */
 	if (!strcmp(reason, "title"))
 		return "Your party is in another game.";
@@ -4658,7 +4698,7 @@ static void update_match(void)
 	if (polling)
 		action[0] = value[0] = 0;
 	if (social_match_fields(fields, sizeof(fields), action, value, players, name, local_platform_name(), has) < 0 ||
-		delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
+		delta_title_append_field(fields, sizeof(fields), title_current()) < 0 || match_stamp_append(fields, sizeof(fields)) < 0)
 	{
 		pthread_mutex_lock(&browser_lock);
 		if (wanted)
@@ -6254,6 +6294,15 @@ void browser_presence_playing(int playing)
 	pthread_mutex_lock(&browser_lock);
 	browser.presence_playing = playing != 0;
 	browser.presence_said = p2p_now();
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_presence_detail(int title, const char *members)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	browser.presence_detail_title = title;
+	snprintf(browser.presence_detail, sizeof(browser.presence_detail), "%s", members ? members : "");
 	pthread_mutex_unlock(&browser_lock);
 }
 

@@ -870,7 +870,7 @@ host: Workshop content comes from Steam */
 static boolean mcc_workshop_offerable(
 	struct browser_game const *game)
 {
-#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && !defined(HALO_ANDROID)
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && (!defined(HALO_ANDROID) || defined(HALO_PORT_ANDROID_STEAM))
 	char id[24];
 
 	return mcc_map_item(game->map, id, sizeof(id)) && ce_map_state(game, FALSE) == _ce_map_missing &&
@@ -2373,7 +2373,9 @@ static void fetch_games(
 	void)
 {
 	char invite[BROWSER_INVITE_LENGTH + 1];
+#if !defined(HALO_VITA)
 	static struct browser_game sorted[BROWSER_MAXIMUM_GAMES];
+#endif
 	short order[BROWSER_MAXIMUM_GAMES];
 	short index, other;
 
@@ -2413,9 +2415,33 @@ static void fetch_games(
 		}
 		order[other] = game;
 	}
+#if defined(HALO_VITA)
+	/* (the Vita: the order put in place a cycle at a time, one game held aside, not through a copy of the list -
+	108 KB of its static memory) */
+	for (index = 0; index < browser_screen.count; index++)
+	{
+		struct browser_game held;
+		short at = index;
+
+		if (order[index] == index)
+			continue;
+		held = browser_screen.games[index];
+		while (order[at] != index)
+		{
+			short from = order[at];
+
+			browser_screen.games[at] = browser_screen.games[from];
+			order[at] = at;
+			at = from;
+		}
+		browser_screen.games[at] = held;
+		order[at] = at;
+	}
+#else
 	for (index = 0; index < browser_screen.count; index++)
 		sorted[index] = browser_screen.games[order[index]];
 	csmemcpy(browser_screen.games, sorted, sizeof(sorted[0]) * (size_t)browser_screen.count);
+#endif
 	browser_screen.listed = browser_screen.count;
 	browser_screen.listed_players = 0;
 	browser_screen.empty_count = 0;
@@ -2879,7 +2905,7 @@ void browser_screen_workshop_missing(
 	char const *id,
 	char const *title)
 {
-#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && !defined(HALO_ANDROID)
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && (!defined(HALO_ANDROID) || defined(HALO_PORT_ANDROID_STEAM))
 	if (browser_screen.offer != _offer_none || browser_screen.rejoin_pending ||
 		workshop_join_setting() == WORKSHOP_JOIN_NEVER || !workshop_browser_offered())
 	{

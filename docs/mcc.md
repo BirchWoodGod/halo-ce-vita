@@ -17,7 +17,7 @@ An author who doesn't want an item played outside MCC can ask in the issue track
 ## Setting up
 
 The game downloads Workshop items itself, straight from Steam, on Windows,
-Mac and Linux. It needs no Steam client and no steamcmd.
+Mac, Linux and the Android app. It needs no Steam client and no steamcmd.
 
 1. **Link Steam.** While Steam isn't linked, a **STEAM** row (NOT LINKED)
    sits at the top of the list. Pick it, or press **GET** on an item, or
@@ -30,10 +30,19 @@ Mac and Linux. It needs no Steam client and no steamcmd.
 
 The game keeps the sign-in in the macOS Keychain (Windows: a file sealed to
 your Windows account; Linux: your desktop's keyring, else a private file in
-the data folder, which is not encrypted). Choose **STEAM ACCOUNT** again and
+the data folder, which is not encrypted; Android: a file in the app's
+private storage, sealed by a key that stays in the Android Keystore, never
+in the data folder). Choose **STEAM ACCOUNT** again and
 **UNLINK** to forget it: the game also tells Steam to revoke it.
 
 Your running Steam app stays signed in while the game downloads.
+
+**On Android.** The phone can't scan its own screen, so the sign-in window
+also has **STEAM APP**, which hands the code's link to the phone: where the
+Steam app takes it, approve it there. Or scan the code with the Steam app on
+another phone or tablet signed in to the same account. The downloads go in the app's own data folder; there is no
+**WORKSHOP FOLDER** setting and no **STEAM'S MCC MAPS**, as the phone has
+no Steam library of its own.
 
 Items already downloaded never need the link: after you unlink, with Steam
 closed and no internet, they still show as **Installed** and in the map

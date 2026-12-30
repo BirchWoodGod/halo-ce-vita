@@ -82,6 +82,8 @@ interface font.
 #include "saved games/saved_game_files.h"
 #include "h3_menu_basic_look.h"
 #include "h3_match.h"
+#include "h3_online.h"
+#include "../../src/delta_services/delta_config_files.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/interface.h"
@@ -120,6 +122,7 @@ int h3_menu_basic_choice_answer(void) { return NONE; }
 void h3_menu_basic_choice_text(char const *message) { (void)message; }
 void h3_menu_basic_choice_close(void) {}
 boolean h3_menu_basic_shown(void) { return FALSE; }
+short h3_menu_basic_online_where(void) { return 0; }
 void h3_menu_basic_update(void) {}
 int h3_menu_basic_draw(void const *bounds) { (void)bounds; return FALSE; }
 char const *h3_menu_basic_map_title(char const *file) { (void)file; return NULL; }
@@ -148,6 +151,9 @@ int launcher_restart_to_setup(void);
 int console_level_refused(int title, char const *level, char *why, unsigned long why_size);
 int console_level_without_map(int title, int index, char *level, unsigned long level_size, char *name, unsigned long name_size);
 char const *console_campaign_missing_words(void);
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+int console_level_closed(int title, char const *level, int campaign, char *why, unsigned long why_size);
+#endif
 #else
 #define BASIC_GAME_PICKER 0
 #endif
@@ -225,7 +231,13 @@ enum
 	NUMBER_OF_BASIC_LOBBY_ROWS,
 
 	/* (the stock maps and map packs', then the Workshop's: workshop_map_list.h) */
-	BASIC_MAXIMUM_MAPS = 64 + WORKSHOP_MAP_LIST_MOST,
+#if defined(HALO_VITA)
+	/* (the Vita lists no Workshop maps: one row's room, 250 KB less of its static memory) */
+	BASIC_WORKSHOP_MOST = 1,
+#else
+	BASIC_WORKSHOP_MOST = WORKSHOP_MAP_LIST_MOST,
+#endif
+	BASIC_MAXIMUM_MAPS = 64 + BASIC_WORKSHOP_MOST,
 	BASIC_LISTED_GAMES = 9,
 	BASIC_ONLINE_GAMES = 32,
 	BASIC_ROWS_SHOWN = 12,
@@ -359,7 +371,7 @@ struct basic_map
 };
 
 /* (port) the installed Workshop maps the game can play, listed after the others (maps_read) */
-static struct workshop_map_entry basic_workshop[WORKSHOP_MAP_LIST_MOST];
+static struct workshop_map_entry basic_workshop[BASIC_WORKSHOP_MOST];
 
 static struct
 {
@@ -661,7 +673,7 @@ static void utf8_copy(char *out, size_t size, char const *text)
 can't play and their authors' opted out left out) */
 static void workshop_maps_add(void)
 {
-	int count = halo2_mode_workshop_maps(3, basic_workshop, WORKSHOP_MAP_LIST_MOST), k;
+	int count = halo2_mode_workshop_maps(3, basic_workshop, BASIC_WORKSHOP_MOST), k;
 
 	for (k = 0; k < count && basic.map_count < BASIC_MAXIMUM_MAPS; k++)
 	{
@@ -708,6 +720,25 @@ static void maps_read(void)
 		if (!console_level_refused(3, basic.maps[k].file, basic.maps[k].refused, sizeof(basic.maps[k].refused)))
 			basic.maps[k].refused[0] = 0;
 	}
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+	/* (and the levels the console's build keeps closed and unlisted: off the list) */
+	{
+		short kept = 0;
+
+		for (k = 0; k < basic.map_count; k++)
+		{
+			if (console_level_closed(3, basic.maps[k].file, 0, NULL, 0) == 2)
+			{
+				platform_log("h3 menu: basic: %s left off the map list (closed in this build)", basic.maps[k].file);
+				continue;
+			}
+			if (kept != k)
+				basic.maps[kept] = basic.maps[k];
+			kept++;
+		}
+		basic.map_count = kept;
+	}
+#endif
 	for (k = 0; basic.map_count < BASIC_MAXIMUM_MAPS; k++)
 	{
 		struct basic_map *map = &basic.maps[basic.map_count];
@@ -717,6 +748,10 @@ static void maps_read(void)
 			break;
 		if (map_of_file(map->file) != NONE)
 			continue;
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+		if (console_level_closed(3, map->file, 0, NULL, 0) == 2)
+			continue;
+#endif
 		if (!console_level_refused(3, map->file, map->refused, sizeof(map->refused)))
 			continue;
 		basic.map_count++;
@@ -1086,7 +1121,13 @@ static boolean option_change(short row, short delta)
 		break;
 	case _basic_lobby_bots:
 	{
-		long bots = (mpbots_wanted_count() + delta + MPBOTS_MAXIMUM + 1) % (MPBOTS_MAXIMUM + 1);
+		/* (from none to the most the build lets join: MPBOTS_WANTED_MOST, a handheld's fewer) */
+#ifdef MPBOTS_WANTED_MOST
+		long const most = MPBOTS_WANTED_MOST;
+#else
+		long const most = MPBOTS_MAXIMUM;
+#endif
+		long bots = (mpbots_wanted_count() + delta + most + 1) % (most + 1);
 		char text[8];
 
 		snprintf(text, sizeof(text), "%ld", bots);
@@ -2546,6 +2587,27 @@ boolean h3_menu_basic_shown(void)
 	return basic.on && main_menu_is_active();
 }
 
+/* (h3_online.c, presence) where the front end is: its main screen, the custom games lobby, MATCHMAKING and its search,
+the campaign's list; _h3_online_where_none when not up */
+short h3_menu_basic_online_where(void)
+{
+	struct h3_match_view view;
+
+	if (!h3_menu_basic_shown())
+		return _h3_online_where_none;
+	switch (basic.screen)
+	{
+	case _basic_screen_lobby: return basic.matched ? _h3_online_where_matchmaking_lobby : _h3_online_where_custom_lobby;
+	case _basic_screen_campaign: return _h3_online_where_campaign_lobby;
+	case _basic_screen_matchmaking:
+	case _basic_screen_playlists:
+		h3_match_view(&view);
+		return view.state == _h3_match_searching || view.state == _h3_match_found ? _h3_online_where_searching :
+			_h3_online_where_matchmaking_lobby;
+	}
+	return _h3_online_where_main;
+}
+
 /* (halo2_mode.c, each frame, after h3_menu_update - which runs the lobby's network game, h3_net_update) */
 void h3_menu_basic_update(void)
 {
@@ -2887,6 +2949,16 @@ int h3_menu_basic_draw(void const *bounds)
 		else
 			snprintf(line, sizeof(line), "%d multiplayer maps in your Halo 3 files.", (int)basic.map_count);
 		text_draw(FALSE, 10.0f, x + 8.0f, y + 22.0f * (float)count + 16.0f, UI_ALIGN_LEFT, BASIC_DIM, line);
+		/* (the message of the day, Halo 3's headquarters' - the Halo 3 set of Delta's game files: h3_online.c) */
+		{
+			char heading[96], motd[DELTA_CONFIG_LINE_SIZE];
+
+			if (!odst && h3_online_motd(heading, (int)sizeof(heading), motd, (int)sizeof(motd)))
+			{
+				text_draw(FALSE, 11.0f, 340.0f, y + 120.0f, UI_ALIGN_LEFT, BASIC_TEXT, heading[0] ? heading : "MESSAGE OF THE DAY");
+				wrapped_width_draw(340.0f, y + 140.0f, 280.0f, 6, 10.0f, BASIC_WHITE, motd);
+			}
+		}
 		break;
 	}
 	case _basic_screen_profile:
@@ -3069,6 +3141,16 @@ int h3_menu_basic_draw(void const *bounds)
 			on ? "STOP SEARCHING" : "START MATCHMAKING", on && view.time[0] ? view.time : NULL);
 		wrapped_width_draw(x + 8.0f, y + 78.0f, 300.0f, 2, 10.0f, BASIC_DIM, view.playlist_line);
 		wrapped_width_draw(x + 8.0f, y + 112.0f, 300.0f, 3, 11.0f, view.state >= _h3_match_ready ? BASIC_WHITE : BASIC_DIM, view.status);
+		/* (while it searches, a tip - the search screen's on the 360: h3_online.c) */
+		{
+			char tip[DELTA_CONFIG_LINE_SIZE];
+
+			if (on && h3_online_tip(0, tip, (int)sizeof(tip)))
+			{
+				text_draw(FALSE, 10.0f, x + 8.0f, y + 166.0f, UI_ALIGN_LEFT, BASIC_TEXT, "TIP");
+				wrapped_width_draw(x + 8.0f, y + 182.0f, 300.0f, 3, 10.0f, BASIC_DIM, tip);
+			}
+		}
 		/* (the party, as the 360's roster beside the lobby: its leader marked; none, this player) */
 		text_draw(FALSE, 11.0f, 372.0f, y + 2.0f, UI_ALIGN_LEFT, BASIC_TEXT, "PARTY");
 		members = h3_match_party(names, 8, &leader);
