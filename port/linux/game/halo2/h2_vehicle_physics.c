@@ -3360,7 +3360,14 @@ boolean h2_vehicle_physics_impulse(
 /* (units.c) a rider getting in (entering TRUE: or boarding) or out of a
 Halo 2 force model's vehicle pushes it down at the rider: a
 velocity of the rider's mass over the vehicle's x dt x gravity x the
-vehicle's seat entrance or exit scale, at the rider's place */
+vehicle's seat entrance or exit scale, at the rider's place - but, as Halo 2
+has it, only a vehicle that itself has a parent (one riding another object)
+takes the push: a Ghost or a Warthog on the ground does not dip as a rider gets
+in or out, where this engine pushed every vehicle once.
+Halo 2: kirklandsig/halo2-decompiled vehicles/vehicle_seat_impulse.cpp:28
+biped_apply_vehicle_seat_impulse @0xe5300 ("if (vehicle->parent_index !=
+NONE)"); unchanged in the title updates (TU1 @0xe52e0, TU2 @0xe55c0, TU3
+@0xe6930) */
 void h2_vehicle_physics_rider_push(
 	long vehicle_index,
 	real_point3d const *at,
@@ -3371,8 +3378,11 @@ void h2_vehicle_physics_rider_push(
 	real factor, scale;
 	real_vector3d change;
 
-	if (!object || object->object.type != _object_type_vehicle || (d = h2vp_definition_of(object->definition_index)) == NULL)
+	if (!object || object->object.type != _object_type_vehicle || object->object.parent_object_index == NONE ||
+		(d = h2vp_definition_of(object->definition_index)) == NULL)
+	{
 		return;
+	}
 	factor = entering ? d->seat_entrance_scale : d->seat_exit_scale;
 	if (factor <= 0.0f || d->rider_mass <= 0.0f)
 		return;
