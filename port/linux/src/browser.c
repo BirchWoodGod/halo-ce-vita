@@ -1718,7 +1718,8 @@ static void open_profile(void)
 		memset(body, 0, sizeof(body));
 	}
 	response[strcspn(response, "\r\n")] = 0;
-	if (status != 200 || strncmp(response, "ok ", 3) || strspn(response + 3, "0123456789abcdef") != 64)
+	if (status != 200 || strncmp(response, "ok ", 3) || strspn(response + 3, "0123456789abcdef") != 64 ||
+		response[3 + 64])
 	{
 		platform_log("Game list: could not open the profile page (%s)", status ? response : error);
 		return;
