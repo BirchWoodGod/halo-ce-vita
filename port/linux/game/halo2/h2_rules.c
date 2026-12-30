@@ -2978,6 +2978,23 @@ static boolean h2_rules_carriers(
 	return !kept && h2_rules_level();
 }
 
+/* (game_engine_oddball.c, an Oddball game's start) the ticks until a ball
+spawns: Halo 2 spawns every missing ball at once - its ball engine's update,
+each tick, makes any ball that has no objective entry - where Halo CE waits 15
+seconds for the first and 15 more for each further one. So on a Halo 2 level
+each ball spawns on the game's first update (a tick, as this engine's timer
+counts). A ball returned or lost after that is as before (40 s untouched, the
+kill plane).
+Halo 2: kirklandsig/halo2-decompiled game_rules/game_engine_defaults.cpp:826
+c_ball_possession_engine::update @0x2bcbb0 and game_rules/team_ball_scoring.cpp:149
+oddball_spawn_ball @0x2bc1f0; unchanged in the title updates (TU1 @0x2bcc50,
+TU2 @0x2bcf60, TU3 @0x2c2f30) */
+long h2_rules_oddball_spawn_delay(
+	long ticks)
+{
+	return h2_rules_level() ? 1 : ticks;
+}
+
 /* a player's speed as Halo 2 moves it toward his game type's: down to it at
 once, up to it by 0.15 a second (a dropped flag or ball gives his speed back
 over a second and a half, not at once) */
