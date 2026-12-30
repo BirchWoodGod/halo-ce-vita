@@ -2594,6 +2594,8 @@ static const struct
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
 	{ "display.duct_tape_logo", "a main menu secret" },
+	/* (MCC maps' nav point trail: a map may turn it on itself) */
+	{ "game.mcc_nav_points", "config.toml only" },
 	/* (the Steam Link's performance mode: PRESET's) */
 	{ "display.performance_mode", "PRESET sets it" },
 	{ "display.performance_lines", "PRESET sets it" },
