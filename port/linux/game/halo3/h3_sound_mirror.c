@@ -37,6 +37,17 @@ four-letter names with commas between.
 #include <stdlib.h>
 #include <string.h>
 
+/* (the C library's allocator, not the engine's debug one the game's headers
+name: on the 64-bit console builds the modes' heap, inside the window, as
+h3_sound1.c's) */
+#undef malloc
+#undef free
+#undef realloc
+#undef calloc
+#ifdef HALO_64BIT
+#include "h2_heap.h"
+#endif
+
 void platform_log(char const *format, ...);
 /* (the 64-bit builds compile the units as strict C, which hides it) */
 int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
@@ -90,6 +101,8 @@ static struct
 	unsigned long *tag_groups, *tag_addresses;
 	long *name_offsets;
 	char *names;
+	unsigned long (*by_address)[2];  /* the tags with data, by address: their address and index */
+	long by_address_count;
 	struct h3sm_string *strings;
 	long string_count;
 	char *string_text;
@@ -139,6 +152,9 @@ static void h3sm_forget(void)
 	free(h3sm.names);
 	free(h3sm.strings);
 	free(h3sm.string_text);
+	free(h3sm.by_address);
+	h3sm.by_address = NULL;
+	h3sm.by_address_count = 0;
 	h3sm.ranges = NULL;
 	h3sm.string_ids = NULL;
 	h3sm.bytes = NULL;
@@ -244,7 +260,29 @@ static unsigned char const *mirror_bytes(unsigned long address, unsigned long si
 	if (found >= 0 && address - h3sm.runs[found].start + size <= h3sm.runs[found].size)
 		return h3sm.bytes + h3sm.runs[found].offset + (address - h3sm.runs[found].start);
 	if (h3sm.misses++ < 24)
-		platform_log("h3 sound mirror: a read it does not hold: %lu bytes at %08lx", size, address);
+	{
+		/* (the tag whose data it is in, as far as the addresses tell) */
+		long tag = NONE;
+
+		low = 0;
+		high = h3sm.by_address_count - 1;
+		while (low <= high)
+		{
+			long middle = (low + high) / 2;
+
+			if (h3sm.by_address[middle][0] <= address)
+			{
+				tag = (long)h3sm.by_address[middle][1];
+				low = middle + 1;
+			}
+			else
+				high = middle - 1;
+		}
+		platform_log("h3 sound mirror: a read it does not hold: %lu bytes at %08lx (after tag %ld, %c%c%c%c %s)", size, address, tag,
+			tag != NONE ? (int)(char)(h3sm.tag_groups[tag] >> 24) : '-', tag != NONE ? (int)(char)(h3sm.tag_groups[tag] >> 16) : '-',
+			tag != NONE ? (int)(char)(h3sm.tag_groups[tag] >> 8) : '-', tag != NONE ? (int)(char)h3sm.tag_groups[tag] : '-',
+			tag != NONE && h3sm.name_offsets[tag] >= 0 ? h3sm.names + h3sm.name_offsets[tag] : "");
+	}
 	return NULL;
 }
 
@@ -575,7 +613,8 @@ long h3sm_freeze(void)
 		note_range(start, end - start);
 		whole += end - start;
 	}
-	free(sorted);
+	h3sm.by_address = sorted;
+	h3sm.by_address_count = k;
 	sorted = NULL;
 	/* the ranges joined, copied */
 	qsort(h3sm.ranges, (size_t)h3sm.range_count, sizeof(*h3sm.ranges), range_compare);

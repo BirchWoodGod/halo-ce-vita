@@ -3351,6 +3351,12 @@ void h3_sound1_mirror_walk(void)
 		}
 	}
 	acoustics_most_used();
+	/* (each acoustics entry's two loops, as the bed asks them: background_update) */
+	for (i = 0; i < s1.acoustics_count; i++)
+	{
+		h3_cache_reference(s1.cache, s1.acoustics + 0x54 * (unsigned long)i + 0x1C);
+		h3_cache_reference(s1.cache, s1.acoustics + 0x54 * (unsigned long)i + 0x2C);
+	}
 	platform_log("h3 sound1: %s: before the mirror: %ld of the level's %ld sound tags read (%ld in the sounds' table)", s1.map, read,
 		sounds, s1.sound_count);
 }
