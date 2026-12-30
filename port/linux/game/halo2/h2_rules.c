@@ -1911,6 +1911,24 @@ boolean h2_rules_king_uncontested(
 	return h2_rules_level() && (every || game_engine_has_teams());
 }
 
+/* (units.c unit_throw_grenade_release) whether a unit's cut-short throw
+keeps its full speed: on a Halo 2 level a player's does. Halo 2 weakens an
+interrupted throw (the throw's share of its release time, the rest a slow
+toss along the aim) only for a unit no player controls; a player's grenade
+always leaves at the unit's full grenade velocity. This engine weakened a
+player's too (a throw cut short by a melee, a weapon switch or boarding).
+Halo 2: kirklandsig/halo2-decompiled characters/unit_actions.cpp:1001
+unit_action_release_grenade @0xe7900 ("interrupted = false" for a controlling
+player); unchanged in the title updates (TU1 @0xe78e0, TU2 @0xe7bc0, TU3
+@0xe8f30) */
+boolean h2_rules_throw_kept(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+
+	return unit && h2_rules_level() && unit->unit.player_index != NONE && unit->unit.actor_index == NONE;
+}
+
 /* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
 juggernaut makes the killer the juggernaut and scores nothing (the
 juggernaut's kills alone score), and a game with no juggernaut (its start,

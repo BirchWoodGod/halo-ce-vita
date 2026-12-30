@@ -12041,6 +12041,7 @@ static void unit_throw_grenade_release(
 				}
 			}
 
+			HALO2({ extern boolean h2_rules_throw_kept(long unit_index); /* port: Halo 2 never weakens a player's cut-short throw (h2_rules.c) */ if (h2_rules_throw_kept(unit_index)) premature = FALSE; })
 			if (premature)
 			{
 				real power = (real)unit->unit.grenade_throw_ticks/(real)unit->unit.grenade_throw_full_power_ticks;
