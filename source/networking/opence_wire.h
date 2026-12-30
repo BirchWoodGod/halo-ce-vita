@@ -407,6 +407,17 @@ int opence_wire_shield_look_allowed(void);
 /* (a host) whether a machine reads 113: it joined with the lobby bit (OpenCE
   46 and our own clients); a Legacy 44 client is never sent it */
 int opence_wire_host_machine_reads_shield_look(long machine_index);
+/* OpenCE's kill feed policy (message 114, their 46 from 1.1.1 on): whether
+this machine's players may have the kill feed (display.kill_feed).
+- (network_distributed.c, a client) what a host's 114 says (1 or 0), and a
+  new game, which takes it back to "allowed" until the host says;
+- whether they may: with no network game, yes; a host by its own
+  network.kill_feed (network_distributed_host_allows_kill_feed, sent as 114
+  to the machines that read 113); a client as its host last said (a host
+  that sends none leaves each player their own). game_engine.c asks it */
+void opence_wire_kill_feed_heard(int allowed);
+void opence_wire_kill_feed_new_game(void);
+int opence_wire_kill_feed_allowed(void);
 
 /* (a client, as the host's settings come) logs the optional rules the host
 turned on for the round when they change: "OpenCE's enemy vehicle entry is on

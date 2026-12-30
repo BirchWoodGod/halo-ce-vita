@@ -104,5 +104,15 @@ def test_levels_read(tmp_path):
 def test_halo1_asks_no_ranks():
     # (the levels are asked only by another title's copy, after its playlists)
     source = (SRC / "browser.c").read_text(encoding="utf-8")
-    assert "if (parsed && title && linked && !matchmaking.ratings_absent)" in source
+    assert "if (parsed && title && linked && !matchmaking.ratings_absent && elapsed(matchmaking.ratings_failed, RATINGS_RETRY))" in source
+
+
+def test_ranks_off_degrade():
+    # (a site without the service, or an answer that isn't its, is not asked
+    # again; a failure otherwise waits before the next ask)
+    source = (SRC / "browser.c").read_text(encoding="utf-8")
+    body = source[source.index("static void update_match_levels"):]
+    body = body[:body.index("\n}\n")]
+    assert "status == 404 || status == 501 || (status == 200 && count < 0)" in body
+    assert "matchmaking.ratings_failed = p2p_now();" in body
     assert '"/v2/ratings/players/"' in source

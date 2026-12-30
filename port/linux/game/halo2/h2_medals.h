@@ -27,6 +27,10 @@ last damage category (units.c's marks: the category in the low byte, bit 8
 a stuck grenade's detonation, bit 9 a melee from behind) */
 void h2_medals_player_killed(long killing_player_index, long dead_player_index, boolean friendly_fire,
 	short multiple_kills, short kills_in_a_row, short marks);
+/* (h2_hud.c) our extra medals of the same kill, not Halo 2's: counted for
+the report only (h2_medals_protocol.h); victim_spree the dead player's
+kills in a row before it */
+void h2_medals_kill_extras(long killing_player_index, long dead_player_index, boolean friendly_fire, short victim_spree);
 /* (damage.c, units.c) a unit's damage as the marks above (a Halo 1
 level's: category as it is) */
 struct damage_data;

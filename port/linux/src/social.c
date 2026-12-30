@@ -1201,6 +1201,8 @@ static const char *const party_reasons[][2] =
 	{ "member", "They're in the party already." },
 	{ "busy", "Too many tries. Wait a minute." },
 	{ "not_available", "That party isn't available." },
+	/* (one profile on two machines: the other one holds its seat) */
+	{ "other_machine", "You're playing on another machine." },
 };
 
 const char *social_party_refusal(const char *reason, int status)
@@ -1229,6 +1231,7 @@ static const char *const party_invite_reasons[][2] =
 	{ "friends_only", "You can invite friends only." },
 	{ "member", "They're in your party already." },
 	{ "full", "Your party is full." },
+	{ "other_machine", "You're playing on another machine." },
 	{ "busy", "Too many invites. Wait a minute." },
 	{ "unknown", "No profile has that handle." },
 };

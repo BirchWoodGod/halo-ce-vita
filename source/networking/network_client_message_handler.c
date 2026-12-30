@@ -1815,6 +1815,7 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_preg
 				&packet_version,
 				_network_game_packet_class_pregame))
 			{
+				HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); }))) /* port (Halo 3 mode, network.host_migration: the next host takes the lobby or the scores over, halo2/h3_host_migration.c) */
 				network_game_client_game_shutdown(client);
 			}
 			else
@@ -2162,6 +2163,7 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_post
 				network_event("failed to decode a message_server_graceful_game_exit_postgame packet (not critical)");
 			}
 
+			HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); }))) /* port (Halo 3 mode, network.host_migration: the next host takes the lobby or the scores over, halo2/h3_host_migration.c) */
 			network_game_client_game_shutdown(client);
 		}
 		else

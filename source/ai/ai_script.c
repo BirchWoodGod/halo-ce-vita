@@ -472,6 +472,7 @@ symbols in this file:
 #include "units/units.h"
 #include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 #include "stubbs_horde.h" /* port: port/common/modes/stubbs/game/stubbs_horde.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 #include "units/unit_definitions.h"
 #include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 
@@ -4092,6 +4093,9 @@ void ai_scripting_try_to_fight_player(
 		actor;
 		actor = ai_index_actor_iterator_next(&iterator))
 	{
+		/* port: (Stubbs mode) the actor learns the disguises of the players
+		it sees, as the retail Stubbs game's has it */
+		stubbs_functions_disguise_fight_player(iterator.actor_index);
 		actor->external_orders.desired_target_type = _desired_target_player;
 	}
 

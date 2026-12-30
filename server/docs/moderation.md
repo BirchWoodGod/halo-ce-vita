@@ -282,6 +282,10 @@ server set to OpenCE's protocol alone (`HALO_NET_PROTOCOL=opence`) has no Delta 
 `delta_only` lets everyone in there. The log says which machine was told and
 dropped, never who or from where.
 
+While it's on, the server's game list entry says so (`delta_only=1` in its
+announcement), so the list can show the game as Delta only before a Legacy
+player tries to join, and Chupathingy players are told in the host's rules.
+
 ### One ban list for all your servers
 
 If you run several servers, a cheater banned on one can just join the
@@ -686,9 +690,10 @@ another site (HTTPS only).
 
 ## Security notes
 
-**What is exposed.** With nothing set: nothing (the console only). With
-`HALO_DEDICATED_CONTROL`: one TCP port, on 127.0.0.1 unless you say
-otherwise, HTTPS beyond the machine. With Delta Peer (on by default, the
+**What is exposed.** With nothing set: the control panel and its API on one
+TCP port, 127.0.0.1:8080, this machine only (`off` in our Docker image).
+`HALO_DEDICATED_CONTROL` moves it, or `off` turns it off; beyond this machine
+it is HTTPS. With Delta Peer (on by default, the
 game's own UDP 5160 beside 5150): signed moderation messages from games
 already in the server's game. With the link: outbound HTTPS to the site.
 

@@ -147,8 +147,32 @@ void mcc_skulls_restore(unsigned long mask)
     for (i = 0; i < MCC_SKULL_COUNT; i++) mcc_skull_values[i] = (mask & (1u << i)) != 0;
 }
 
+#ifdef HALO_HALO2
+boolean h3_survival_mcc_skull(short skull);
+
+/* Halo 3 mode: a Firefight game's Mythic and Catch on an ODST level (h3_survival.c), as below */
+static real mcc_skulls_firefight_difficulty_scale(short value_type)
+{
+    switch (value_type) {
+    case _game_difficulty_value_enemy_vitality:
+    case _game_difficulty_value_enemy_shield:
+        return h3_survival_mcc_skull(MCC_SKULL_MYTHIC) ? 2.0f : 1.0f;
+    case _game_difficulty_value_grenade_chance_scale:
+        return h3_survival_mcc_skull(MCC_SKULL_CATCH) ? 3.0f : 1.0f;
+    case _game_difficulty_value_grenade_timer_scale:
+        return h3_survival_mcc_skull(MCC_SKULL_CATCH) ? 0.5f : 1.0f;
+    default:
+        return 1.0f;
+    }
+}
+#endif
+
 boolean mcc_skull_active(short skull)
 {
+#ifdef HALO_HALO2
+    /* Halo 3 mode: a Firefight game's skulls on an ODST level (h3_survival.c; FALSE with no such game on) */
+    if (skull >= 0 && skull < MCC_SKULL_COUNT && h3_survival_mcc_skull(skull)) return TRUE;
+#endif
     return skull >= 0 && skull < MCC_SKULL_COUNT && mcc_skulls_owned &&
         mcc_cache_tags_loaded() && mcc_skull_values[skull];
 }
@@ -163,6 +187,10 @@ static boolean mcc_skulls_enemy_team(short team_index)
 real mcc_skulls_difficulty_scale(short value_type)
 {
     real scale = 1.0f;
+#ifdef HALO_HALO2
+    if (h3_survival_mcc_skull(MCC_SKULL_MYTHIC) || h3_survival_mcc_skull(MCC_SKULL_CATCH))
+        return mcc_skulls_firefight_difficulty_scale(value_type);
+#endif
     if (!mcc_skulls_owned || !mcc_cache_tags_loaded()) return scale;
     switch (value_type) {
     /* Mythic: "Enemies have increased health"; CEA doubled Covenant

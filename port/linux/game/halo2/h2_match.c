@@ -33,6 +33,10 @@ stage (searching, then the game) and B leaves matchmaking. Here:
   and Halo 2's menu takes the game as its own.
 - The site's refusals are its words: Party too big, Missing maps, Only the
   party leader can search, Your party is in another game.
+- One profile on two machines: while the other machine searches or plays
+  (the site's seat), ANOTHER MACHINE says so in place of the playlists; a
+  search refused for it says You're playing on another machine. Neither
+  machine is signed out (Halo 2 signed out the older sign-in).
 - Two ways there is nothing to search, told apart: the site isn't
   answering (MATCHMAKING IS DOWN), or it answers with no playlist for
   this copy's set of files (NO PLAYLISTS, naming the set). Quick Match
@@ -107,6 +111,28 @@ static struct
 	short said;
 } h2_match = { FALSE, "", -1 };
 
+/* a playlist's size and party limit, as Halo 3's lobby says them (h3_match.c's
+h3_match_playlist) but with commas: Halo 2's font has no middle dot. "4 vs
+4, parties up to 4", "Free for all, 2-8 players"; "" when the site said none */
+static void h2_match_playlist_size(short index, char *line, size_t size)
+{
+	int teams = 0, minimum = 0, maximum = 0, party = 0;
+	size_t used;
+
+	line[0] = 0;
+	if (!guide_match_playlist_size(index, &teams, &minimum, &maximum, &party) || maximum <= 0)
+		return;
+	if (teams >= 2 && maximum >= teams)
+		snprintf(line, size, teams == 2 ? "%d vs %d" : "%d teams of %d", teams == 2 ? maximum / 2 : teams, maximum / teams);
+	else if (minimum > 0 && maximum > minimum)
+		snprintf(line, size, "Free for all, %d-%d players", minimum, maximum);
+	else
+		snprintf(line, size, "Free for all");
+	used = strlen(line);
+	if (party > 1 && used < size)
+		snprintf(line + used, size - used, ", parties up to %d", party);
+}
+
 /* Halo 2's names of its maps and game types, as the site sends their ids */
 static char const *h2_match_name(char const *id)
 {
@@ -177,6 +203,9 @@ static boolean h2_match_listed(short index)
 
 	if (!guide_match_playlist_levels(index, &level, &required, &always))
 		return FALSE;
+	/* (no level needed: listed, the plate's grant not checked each frame) */
+	if (always || required <= 0)
+		return TRUE;
 	return h2_playlist_listed(required, always, h2_match_access_level()) != 0;
 }
 
@@ -252,8 +281,8 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 	snprintf(shown->header, sizeof(shown->header), "%s", h2_match.quick ? "QUICK MATCH" : "OPTIMATCH");
 	if (guide_match_found(map, sizeof(map), game_type, sizeof(game_type), &joined))
 	{
-		snprintf(line, sizeof(line), "%s on %s. %s", h2_match_name(game_type), h2_match_name(map),
-			joined ? "Joined." : "Joining the game...");
+		snprintf(line, sizeof(line), "%s on %s%s. %s", h2_match_name(game_type), h2_match_name(map),
+			guide_match_battle_rifles() ? ", BR starts" : "", joined ? "Joined." : "Joining the game...");
 		count = h2_match_row(shown, count, "MATCH FOUND", "mfound", line);
 		if (h2_match.said != 2)
 			platform_log("h2 match: found %s on %s", game_type, map), h2_match.said = 2;
@@ -287,13 +316,22 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 		count = h2_match_row(shown, count, "PARTY LEADER SEARCHES", "mnone",
 			"Your party leader picks the playlist. You go with the party.");
 	}
+	else if (access == _guide_match_open && guide_match_elsewhere())
+	{
+		/* (one profile on two machines: the other one is searching or in
+		a game; this one stays signed in, as Halo 2's would not) */
+		count = h2_match_row(shown, count, "ANOTHER MACHINE", "mnone",
+			"You're playing on another machine. Search here when you're done there.");
+		if (h2_match.said != 3)
+			platform_log("h2 match: the profile is busy on another machine"), h2_match.said = 3;
+	}
 	else if (access == _guide_match_open)
 	{
 		/* (No game found, the last search's end) */
 		count_lines = guide_match_status(lines, 1);
 		for (k = 0; k < guide_match_playlist_count(); k++)
 		{
-			char words[H2_MENU_WORDS];
+			char words[H2_MENU_WORDS], shape[64];
 			size_t n;
 
 			/* (a playlist above this profile's access level: not listed) */
@@ -304,16 +342,18 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 			for (n = 0; words[n]; n++)
 				words[n] = (char)((words[n] >= 'a' && words[n] <= 'z') ? words[n] - 32 : words[n]);
 			snprintf(id, sizeof(id), "mplaylist:%d", (int)k);
-			/* (this copy's level in it, when the site says one: Halo 2's
-			1 to 50) */
+			/* (how it's played and the biggest party it takes, then how many search it, or why it can't be searched) */
+			h2_match_playlist_size(k, shape, sizeof(shape));
+			/* (this copy's level in it first, when the site says one:
+			Halo 2's 1 to 50) */
 			{
 				int level = 0, required = 0;
 				boolean always = FALSE;
-				char shown[16] = "";
+				char level_text[16] = "";
 
 				if (guide_match_playlist_levels(k, &level, &required, &always) && level > 0)
-					snprintf(shown, sizeof(shown), "Level %d. ", level);
-				snprintf(line, sizeof(line), "%s%s%s", shown, value,
+					snprintf(level_text, sizeof(level_text), "Level %d. ", level);
+				snprintf(line, sizeof(line), "%s%s%s%s%s", level_text, shape, shape[0] ? ". " : "", value,
 					count_lines > 0 && k == 0 ? ". No game found last time: try again." : "");
 			}
 			count = h2_match_row(shown, count, words, id, line);
