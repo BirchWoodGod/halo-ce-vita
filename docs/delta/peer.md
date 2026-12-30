@@ -1141,6 +1141,14 @@ game, over `host_rules` (bit 19):
   OpenCE player's turned shot going where they look while their own machine
   fired it at an angle. That's only what is drawn: hits follow each
   shooter's own machine.
+- **Delta only** (0x20, off by default: a dedicated server's `delta_only`,
+  server/docs/moderation.md). The server takes only machines that speak
+  Delta: a Legacy machine is told how to get Delta, then dropped the way a
+  closed game drops a player. Mixed games stay the default. The flag tells
+  our clients, and the server's Delta List announcement says
+  `delta_only=1` ([list.md](list.md#the-hosts-fields)), so a list can label
+  the game before anyone tries to join. A Legacy listing (the brokers') has
+  no room for it: its flags byte is full. A player's host never sets it.
 - **A host that says nothing** (OpenCE's, an older Chupathingy, a console
   without Delta) gets the Xbox's rules: no extras. A game played alone
   (split screen) is its own host's.
