@@ -3101,6 +3101,11 @@ const char *browser_files_set(int title)
 	return NULL;
 }
 
+int browser_files_map_packs(int title)
+{
+	return title == TITLE_HALO2 && halo2_files_set() && halo2_files_map_packs();
+}
+
 const char *browser_files_tag(const char *files)
 {
 	if (!files || !files[0])

@@ -90,7 +90,20 @@ def test_a_join_across_sets_is_for_measured_maps_alone():
     measured = re.search(r"delta_content_halo2_measured\[\] =\s*\{(.*?)\};", content, re.S).group(1)
     names = re.findall(r'"([a-z_]+)"', measured)
     assert sorted(names) == sorted(["ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron",
-                                    "foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar"])
+                                    "foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar",
+                                    # (the Xbox's map packs')
+                                    "backwash", "containment", "deltatap", "derelict", "dune", "elongation", "gemini",
+                                    "highplains", "triplicate", "turf", "warlock"])
+    # (the maps only MCC has: Uplift and District)
+    assert "needle" not in names and "street_sweeper" not in names
+
+
+def test_mcc_relic_takes_the_xboxs_teleporter_entrances():
+    rules = read(GAME / "halo2" / "h2_rules.c")
+    places = function(rules, "static void h2_rules_xbox_places(")
+    assert "h2_cache_is_mcc(cache)" in places and "h2_cache_is_workshop(cache)" in places and "HALO_H2_MCC_FLAGS" in places
+    assert '"scenarios\\\\multi\\\\dune\\\\dune", _netgame_flag_teleporter_source' in rules
+    assert "h2_rules_xbox_places(cache, map_name);" in function(rules, "void h2_rules_map_loaded(")
 
 
 def test_mcc_takes_the_xboxs_words_that_change_play():
