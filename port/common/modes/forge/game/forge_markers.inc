@@ -549,6 +549,12 @@ static void forge_markers_render(
 		}
 		if (spawn->kind == _forge_spawn_ai_area)
 			marker.area_radius = forge_ai_area_radii[PIN(spawn->option, 0, FORGE_FILE_AI_AREA_SIZES - 1)];
+		/* (a Halo 3 hill's shape: a ring at its cylinder's radius, or round its box) */
+		if (spawn->kind == _forge_spawn_hill && spawn->shape == _forge_shape_cylinder)
+			marker.area_radius = (real)spawn->shape_size[0] * 0.5f;
+		else if (spawn->kind == _forge_spawn_hill && spawn->shape == _forge_shape_box)
+			marker.area_radius = 0.25f * square_root((real)spawn->shape_size[0] * spawn->shape_size[0] +
+				(real)spawn->shape_size[1] * spawn->shape_size[1]);
 		if (dot_product3d(&to_marker, &render.camera.forward) < -FORGE_MARKER_INITIAL_HEIGHT ||
 			!render_frustum_sphere_visible(&render.frustum, &marker.position, FORGE_MARKER_INITIAL_HEIGHT))
 		{
@@ -705,6 +711,11 @@ static void forge_marker_drop(
 	home.up = *global_up3d;
 	spawn->home = home;
 	forge_spawn_log("moved", spawn);
+#ifdef HALO_HALO2
+	/* (a network client: where it was let go asked of the host) */
+	if (forge_net_client())
+		forge_net_client_ask_marker_move(spawn);
+#endif
 }
 
 /* (render.c, each player's window, after the objects) Forge's markers */
@@ -714,4 +725,7 @@ void forge_render_world(
 	if (!forge_globals.game_active)
 		return;
 	forge_markers_render();
+	/* (multi-select's outlines: forge_select.inc) */
+	forge_select_render();
+	forge_magnets_render();
 }

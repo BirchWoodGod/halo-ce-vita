@@ -47,6 +47,7 @@ HALO_H3_BASIC_LOOK_LOG=1: each picture read, logged.
 #endif
 
 #include "h3_menu_basic_look.h"
+#include "halo2_mode.h"
 
 #if !H3BL_DRAWN
 
@@ -120,6 +121,14 @@ static struct
 	{ { "snowbound", "construct", "guardian" }, "ui\\halox\\pregame_lobby\\line_ui" },
 	{ { "snowbound", "construct", "guardian" }, "ui\\halox\\common\\roster\\roster_flashy_ui" },
 };
+
+/* whether a look's map is the stock map of its name: a custom map whose file
+has that name (an MCC Workshop item's) has its own pictures, not the stock
+map's (halo2_mode_map_custom) */
+static boolean look_map_stock(char const *name)
+{
+	return !halo2_mode_map_custom(name);
+}
 
 /* ---------- globals */
 
@@ -225,8 +234,9 @@ static void look_read(void)
 		for (m = 0; m < 3 && look_sources[k].maps[m] && !look.pixels[k]; m++)
 		{
 			char const *name = look_sources[k].maps[m];
-			char why[H3_CACHE_WHY_SIZE];
-			struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+			char why[H3_CACHE_WHY_SIZE] = "a custom map";
+			struct h3_cache *cache = look_map_stock(name) ? h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why)) :
+				NULL;
 			long j;
 
 			if (!cache)
@@ -382,7 +392,8 @@ static void look_emblem_update(void)
 		{
 			char const *name = look_sources[_look_band].maps[m];
 			char why[H3_CACHE_WHY_SIZE];
-			struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+			struct h3_cache *cache = look_map_stock(name) ? h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why)) :
+				NULL;
 			long tag;
 
 			if (!cache)

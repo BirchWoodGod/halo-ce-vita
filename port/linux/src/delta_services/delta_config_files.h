@@ -26,6 +26,16 @@ Anything that fails a check is refused with one log line and the set in
 use is kept: the cached one, else none, when each title shows what it
 shows today. The site serves none yet: then nothing changes.
 
+The test channel: a tester (network.game_files_test on) asks for the
+title's test set first, at /v2/files/<title>/<language>/manifest?channel=test
+(its signature and files likewise) with the device's token. The network
+answers it only for a device whose profile has the testers' grant; any
+other answer, or none there, and the main set is used, as for everyone.
+A test set's manifest says "channel": "test" in its signed bytes, has its
+own serials and its own cache (delta_game_files/<title>/<language>-test/),
+so the main set's serial is never measured against it and going back to
+the main channel is never a rollback.
+
 What reads them now: the message of the day and tips, on the Guide's
 toast at the main menu (game/guide.c), in every title. The rest of the
 kinds are fetched and cached for their readers to come.
@@ -123,6 +133,12 @@ struct delta_config_files_io
 	unsigned long (*now)(void);
 	/* the keys a manifest is taken from (game_files_delta_keys()) */
 	const struct game_files_keys *keys;
+	/* the channel asked for first: "" (or NULL) the main one,
+	GAME_FILES_TEST_CHANNEL a tester's (network.game_files_test) */
+	const char *(*channel)(void);
+	/* a GET as get, with this device's token: a channel's sets are only
+	for the devices the network grants it (NULL: the main channel alone) */
+	int (*get_granted)(const char *url, char *response, int size, int *length, char *error, int error_size);
 };
 
 /* what a fetch came to */

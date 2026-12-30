@@ -24,6 +24,18 @@ file at 4 - NONE this map, else a shared file's index - the offset in the
 file's resource section at 8, compressed and uncompressed sizes at 0xC and
 0x10: raw deflate when they differ), locations at 0x3C (0x10 each:
 required and optional page, their offsets at 4 and 8).
+A map built with the Editing Kit has no play tag's data: its zone holds
+the same layout inline at 0x1C (the gestalt's layout table, the CC0 Halo 3
+decomp's s_cache_file_resource_gestalt: zone 0x1C + k is the play tag's
++k), and its pages' offsets are the file's own, not the resource
+section's (measured on the Workshop's maps: each page inflates to its size
+at the offset alone, and none at the section's start plus the offset).
+A page's codec is the signed byte at 3 (the layout table's codecs, the
+decomp's s_cache_file_resource_gestalt): -1 stored, its two sizes equal,
+read as it is; else raw deflate. A Workshop item's own shared.map may have
+an all-zero section table (Joust): its stored pages' offsets count from the
+header's end, inside the file (page_get). h3_cache_shared_pages_check reads
+a sample of a map's pages in shared files before a Workshop map plays.
 A string id's index is its low 19 bits, its set the 8 bits above them: the
 sets' sizes are a table in the debug section (its count at 0x40, its offset
 at 0x44); set 0's first size are the global table's first, set 0 past them
@@ -37,6 +49,8 @@ tag fields 0): they are opened for their pages only.
 #include "h3_cache.h"
 #include "../halo3/h3_tags.h"
 #include "h3_x360.h"
+#include "h3_map_variant.h"
+#include "h2_workshop_maps.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
 #include <stdio.h>
@@ -76,6 +90,9 @@ make's: h2_build_heap.h; the desktop's PC tier as before) */
 void platform_log(char const *format, ...);
 
 /* ---------- constants */
+
+/* where the bytes of replaced blocks (h3_cache_overlay_block) are read: addresses no tag section reaches */
+#define H3_OVERLAY_BASE 0xE0000000UL
 
 enum
 {
@@ -131,6 +148,8 @@ struct h3_cache
 	ODST's, build 13895, by ODST's tables into MCC ODST's: h3x_header_is_odst) */
 	boolean x360;
 	boolean x360_odst;
+	/* (an Xbox 360 map) the CRC-32 of its header's signature, which a map variant saved on it keeps */
+	unsigned long signature_hash;
 	struct h3x_section x;
 	boolean x_shared;       /* (x.data is the shared translation's: x360_shared) */
 	long resource_type_count;
@@ -159,6 +178,19 @@ struct h3_cache
 	unsigned long locale_size;
 	unsigned long string_sets[H3_STRING_SET_MAXIMUM];
 	long string_set_count;
+
+	/* (h3_cache_overlay_block) tag blocks given other elements for this cache's readers: the block at
+	address has count elements whose bytes are data, read at the addresses from base on (past any tag
+	section's) */
+	struct h3_overlay
+	{
+		unsigned long address;
+		long count;
+		unsigned char *data;
+		unsigned long base, size;
+	} overlays[H3_OVERLAY_MAXIMUM];
+	long overlay_count;
+	unsigned long overlay_next;
 
 	/* the tag section's blocks read so far */
 	/* (h3_tags.h) the tag section in place - MCC's mapped from the file,
@@ -189,6 +221,7 @@ struct h3_cache
 	unsigned long info_size;
 	unsigned long pages;
 	long page_count;
+	boolean pages_in_file;          /* (the zone's layout: the pages' offsets the file's) */
 	unsigned long locations;
 	long location_count;
 	unsigned long sizes;            /* (the play tag's part sizes: 0x24, 0x10 each) */
@@ -276,9 +309,38 @@ H3_ALIGN static void why_set(char *why, long why_size, char const *text)
 	}
 }
 
+/* (Halo 3's CRC-32: from all ones, not inverted at the end) */
+H3_ALIGN static unsigned long h3_cache_signature_crc(unsigned char const *bytes, unsigned long size)
+{
+	unsigned long crc = 0xFFFFFFFFUL, k;
+	int bit;
+
+	for (k = 0; k < size; k++)
+	{
+		crc ^= bytes[k];
+		for (bit = 0; bit < 8; bit++)
+			crc = crc & 1 ? (crc >> 1) ^ 0xEDB88320UL : crc >> 1;
+	}
+	return crc & 0xFFFFFFFFUL;
+}
+
+/* a file's position set to offset: up to 4 GB (a page's offset is 32 bits),
+past the 2 GB a 32-bit long can seek to - 2 of the 710 Workshop maps
+surveyed, and 3 items' shared.map, are larger) */
+H3_ALIGN static boolean file_seek(FILE *file, unsigned long long offset)
+{
+#ifdef _WIN32
+	return _fseeki64(file, (long long)offset, SEEK_SET) == 0;
+#else
+	/* (the C library's long: 64 bits on the 64-bit desktops, which this
+	file's own long, made 32 bits there, is not) */
+	return fseek(file, (long long)offset, SEEK_SET) == 0;
+#endif
+}
+
 H3_ALIGN static boolean file_read_at(FILE *file, unsigned long offset, void *out, unsigned long size)
 {
-	return fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
+	return file_seek(file, offset) && fread(out, 1, size, file) == size;
 }
 
 /* a map's header read and checked: its sections */
@@ -292,7 +354,18 @@ H3_ALIGN static boolean file_open(struct h3_file *f, char const *path, unsigned 
 		return FALSE;
 	if (fseek(f->file, 0, SEEK_END) != 0)
 		goto failed;
-	f->file_size = (unsigned long)ftell(f->file);
+	/* (4 GB at most: a page's offset is 32 bits) */
+	{
+#ifdef _WIN32
+		long long end = _ftelli64(f->file);
+#else
+		long long end = (long long)ftell(f->file);
+#endif
+
+		if (end < 0 || end > 0xFFFFFFFFLL)
+			goto failed;
+		f->file_size = (unsigned long)end;
+	}
 	if (f->file_size < H3_CACHE_HEADER_SIZE || !file_read_at(f->file, 0, header, H3_CACHE_HEADER_SIZE))
 		goto failed;
 	/* (the Xbox 360's: 'head' big-endian, version 11, 'foot' at 0x2FFC; its
@@ -398,7 +471,10 @@ H3_ALIGN static struct h3_file *shared_file(struct h3_cache *cache, long index)
 		unsigned char *header = malloc(H3_CACHE_HEADER_SIZE);
 
 		cache->shared_tried[index] = TRUE;
-		snprintf(path, sizeof(path), "%s%s", cache->directory, cache->shared_names[index]);
+		/* (an MCC Workshop item's map: its item's own shared.map and
+		campaign.map when it ships them, else MCC's, h2_workshop_maps.h) */
+		snprintf(path, sizeof(path), "%s%s", h3_workshop_shared_folder(cache->directory, cache->shared_names[index]),
+			cache->shared_names[index]);
 		if (!header || !file_open(&cache->shared[index], path, header))
 			memset(&cache->shared[index], 0, sizeof(cache->shared[index]));
 		free(header);
@@ -407,7 +483,32 @@ H3_ALIGN static struct h3_file *shared_file(struct h3_cache *cache, long index)
 	return cache->shared[index].file ? &cache->shared[index] : NULL;
 }
 
-/* the page's file, where its data starts in it, its sizes */
+/* whether a file's section table is all zero (an Editing Kit item's own
+shared.map: its pages at file offsets anywhere past the header) */
+H3_ALIGN static boolean file_sections_empty(struct h3_file const *f)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		if (f->section_offset[i] || f->section_size[i])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* the page's file, where its data starts in it, its sizes. A page's codec
+index is its byte at 3 (the layout table's codecs block, the CC0 Halo 3
+decomp's s_cache_file_resource_layout_table): -1, none, a page stored as it
+is, whose packed size must be its size. In the zone's layout (an Editing
+Kit map's) every page's offset is a file offset: the map's own pages and a
+shared file's inside that file's resource section, or, in a shared file
+whose section table is all zero, after its header: the offset counts from
+the header's end, 0x4000, and the page may lie anywhere up to the file's
+end (the survey's Ultimate Smash and Joust; Joust's 4-byte pages at 0 and
+0x58000 are the 1-pixel bitmaps 404040ff and ffffffff at 0x4000 and
+0x5C000, where at the file's own offsets they would be its header and
+zeros) */
 H3_ALIGN static boolean page_get(struct h3_cache *cache, long page, struct h3_file **file, unsigned long *offset,
 	unsigned long *compressed, unsigned long *size)
 {
@@ -425,11 +526,86 @@ H3_ALIGN static boolean page_get(struct h3_cache *cache, long page, struct h3_fi
 		return FALSE;
 	*compressed = le32(p + 0xC);
 	*size = le32(p + 0x10);
+	if (!cache->x360 && (signed char)p[3] < 0 && *compressed != *size)
+		return FALSE;
+	if (cache->pages_in_file)
+	{
+		unsigned long at = le32(p + 8);
+
+		if (shared >= 0 && file_sections_empty(*file))
+		{
+			if ((*file)->file_size < H3_CACHE_HEADER_SIZE || at > (*file)->file_size - H3_CACHE_HEADER_SIZE ||
+				*compressed > (*file)->file_size - H3_CACHE_HEADER_SIZE - at)
+			{
+				return FALSE;
+			}
+			*offset = H3_CACHE_HEADER_SIZE + at;
+			return TRUE;
+		}
+		else if (at < (*file)->section_offset[1] || at - (*file)->section_offset[1] > (*file)->section_size[1] ||
+			*compressed > (*file)->section_size[1] - (at - (*file)->section_offset[1]))
+		{
+			return FALSE;
+		}
+		*offset = at;
+		return TRUE;
+	}
 	*offset = (*file)->section_offset[1] + le32(p + 8);
 	if (le32(p + 8) > (*file)->section_size[1] || *compressed > (*file)->section_size[1] - le32(p + 8))
 		return FALSE;
 
 	return TRUE;
+}
+
+/* (h3_cache_shared_pages_check) a page's raw deflate stream inflated from
+the file, its first `most` bytes of output at most: whether it inflates
+cleanly to its size (or, cut short at most, as far as that) */
+H3_ALIGN static boolean page_inflates(struct h3_file *file, unsigned long offset, unsigned long compressed, unsigned long size,
+	unsigned long most)
+{
+	enum { IN = 0x10000, OUT = 0x40000 };
+	unsigned char *in = malloc(IN), *out = malloc(OUT);
+	unsigned long read = 0, made = 0, want = size < most ? size : most;
+	z_stream stream;
+	boolean ok = FALSE;
+	int status = Z_OK;
+
+	memset(&stream, 0, sizeof(stream));
+	if (!in || !out || inflateInit2(&stream, -15) != Z_OK)
+	{
+		free(in);
+		free(out);
+		return FALSE;
+	}
+	if (!file_seek(file->file, offset))
+		goto done;
+	while (made < want && status != Z_STREAM_END)
+	{
+		if (stream.avail_in == 0)
+		{
+			unsigned long n = compressed - read < IN ? compressed - read : IN;
+
+			if (!n || fread(in, 1, n, file->file) != n)
+				goto done;
+			read += n;
+			stream.next_in = in;
+			stream.avail_in = (uInt)n;
+		}
+		stream.next_out = out;
+		stream.avail_out = OUT;
+		status = inflate(&stream, Z_NO_FLUSH);
+		if (status != Z_OK && status != Z_STREAM_END)
+			goto done;
+		made += OUT - stream.avail_out;
+	}
+	/* (whole: it ends exactly at its size; cut short: it got that far) */
+	ok = want < size ? made >= want : status == Z_STREAM_END && made == size;
+
+done:
+	inflateEnd(&stream);
+	free(in);
+	free(out);
+	return ok;
 }
 
 H3_ALIGN static int request_compare(void const *a, void const *b)
@@ -630,6 +806,34 @@ H3_ALIGN static void x360_shared_drop_other(struct h3_cache *cache)
 	free(data);
 	free(groups);
 	free(addresses);
+}
+
+/* (h3_cache.h) a parked translation freed now, for a caller that knows the
+map is not read again soon (a console's level a few seconds into its game,
+its first frames' reads done): a cache of the map opened later makes it
+again */
+H3_ALIGN long h3_cache_translation_unpark(void)
+{
+	unsigned char *data = NULL;
+	unsigned long *groups = NULL, *addresses = NULL;
+	long kb = 0;
+
+	pthread_mutex_lock(&x360_shared_lock);
+	if (x360_shared.data && x360_shared.references > 0)
+		kb = -1;
+	else if (x360_shared.data)
+	{
+		kb = (long)(x360_shared.size / 1024);
+		data = x360_shared.data;
+		groups = x360_shared.tag_groups;
+		addresses = x360_shared.tag_addresses;
+		memset(&x360_shared, 0, sizeof(x360_shared));
+	}
+	pthread_mutex_unlock(&x360_shared_lock);
+	free(data);
+	free(groups);
+	free(addresses);
+	return kb;
 }
 
 /* an Xbox 360 map's names, string ids and tags (h3_x360.h): its tag section
@@ -924,6 +1128,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	}
 	if (cache->map.x360)
 	{
+		cache->signature_hash = h3_cache_signature_crc(header + H3_CACHE_X360_SIGNATURE, H3_CACHE_X360_SIGNATURE_SIZE);
 		if (!open_x360(cache, header, why, why_size))
 			goto failed;
 		goto resources;
@@ -1068,15 +1273,20 @@ resources:
 		long play = h3_cache_find_tag(cache, 'play', NULL);
 		long shared_count;
 		unsigned long shared;
+		unsigned long layout;
 
-		if (zone == NONE || play == NONE ||
+		/* (the play tag's layout; with no play tag's data, a map built
+		with the Editing Kit's, the zone's own at 0x1C - its pages' offsets
+		the file's) */
+		cache->pages_in_file = play == NONE;
+		layout = play != NONE ? cache->tag_addresses[play] : zone != NONE ? cache->tag_addresses[zone] + 0x1C : 0;
+		if (zone == NONE || !layout ||
 			!h3_cache_block(cache, cache->tag_addresses[zone] + 0x64, H3_ZONE_RESOURCE_SIZE, &cache->resource_count,
 				&cache->resources) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x18, H3_PLAY_PAGE_SIZE, &cache->page_count, &cache->pages) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x3C, H3_PLAY_LOCATION_SIZE, &cache->location_count,
-				&cache->locations) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x0C, H3_PLAY_SHARED_SIZE, &shared_count, &shared) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x24, 0x10, &cache->size_count, &cache->sizes))
+			!h3_cache_block(cache, layout + 0x18, H3_PLAY_PAGE_SIZE, &cache->page_count, &cache->pages) ||
+			!h3_cache_block(cache, layout + 0x3C, H3_PLAY_LOCATION_SIZE, &cache->location_count, &cache->locations) ||
+			!h3_cache_block(cache, layout + 0x0C, H3_PLAY_SHARED_SIZE, &shared_count, &shared) ||
+			!h3_cache_block(cache, layout + 0x24, 0x10, &cache->size_count, &cache->sizes))
 		{
 			why_set(why, why_size, "its resources are damaged");
 			goto failed;
@@ -1135,6 +1345,8 @@ resources:
 	}
 	free(group_tags);
 	free(header);
+	/* (a selected map variant of this map: its objects over the scenario's, for every reader of this cache) */
+	h3_map_variant_cache_opened(cache, maps_directory);
 
 	return cache;
 
@@ -1173,6 +1385,8 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 	free(cache->locale_ids);
 	free(cache->locale_offsets);
 	free(cache->locale_data);
+	for (i = 0; i < cache->overlay_count; i++)
+		free(cache->overlays[i].data);
 	for (i = 0; i < cache->access_count; i++)
 	{
 		long k;
@@ -1210,6 +1424,15 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
 {
 	return cache && cache->x360;
+}
+
+H3_ALIGN boolean h3_cache_map_signature_hash(struct h3_cache const *cache, unsigned long *hash)
+{
+	if (!cache || !cache->x360)
+		return FALSE;
+	if (hash)
+		*hash = cache->signature_hash;
+	return TRUE;
 }
 
 H3_ALIGN boolean h3_cache_translation_shared(struct h3_cache const *cache, struct h3_cache const *other)
@@ -1272,10 +1495,67 @@ H3_ALIGN long h3_cache_tag_from_datum(struct h3_cache const *cache, unsigned lon
 	return index;
 }
 
+H3_ALIGN boolean h3_cache_overlay_block(struct h3_cache *cache, unsigned long address, unsigned long element_size, long count,
+	void const *data)
+{
+	struct h3_overlay *overlay;
+	unsigned long size = (unsigned long)count * element_size;
+	long i;
+
+	if (count < 0 || count > 0x10000 || element_size < 1 || element_size > 0x1000)
+		return FALSE;
+	for (i = 0; i < cache->overlay_count && cache->overlays[i].address != address; i++)
+		;
+	if (i >= H3_OVERLAY_MAXIMUM || cache->overlay_next > 0x0FFFFFFFUL - size)
+		return FALSE;
+	overlay = &cache->overlays[i];
+	if (i < cache->overlay_count)
+		free(overlay->data);
+	overlay->data = malloc(size ? size : 1);
+	if (!overlay->data)
+	{
+		/* (the block as the map has it again) */
+		overlay->address = 0xFFFFFFFFUL;
+		overlay->count = 0;
+		overlay->size = 0;
+		if (i == cache->overlay_count)
+			cache->overlay_count++;
+		return FALSE;
+	}
+	if (size)
+		memcpy(overlay->data, data, size);
+	overlay->address = address;
+	overlay->count = count;
+	overlay->size = size;
+	overlay->base = H3_OVERLAY_BASE + cache->overlay_next;
+	/* (each one's bytes at addresses of its own, a multiple of 16 on) */
+	cache->overlay_next += (size + 0x1F) & ~0xFUL;
+	if (i == cache->overlay_count)
+		cache->overlay_count++;
+	return TRUE;
+}
+
 H3_ALIGN boolean h3_cache_read(struct h3_cache *cache, unsigned long address, unsigned long size, void *out)
 {
 	unsigned char *o = out;
 
+	if (address >= H3_OVERLAY_BASE)
+	{
+		long i;
+
+		for (i = 0; i < cache->overlay_count; i++)
+		{
+			struct h3_overlay const *overlay = &cache->overlays[i];
+
+			if (overlay->data && address >= overlay->base && address - overlay->base <= overlay->size &&
+				size <= overlay->size - (address - overlay->base))
+			{
+				memcpy(o, overlay->data + (address - overlay->base), size);
+				return TRUE;
+			}
+		}
+		return FALSE;
+	}
 	if (address > cache->map.section_size[2] || size > cache->map.section_size[2] - address)
 		return FALSE;
 	if (cache->x360)
@@ -1396,6 +1676,20 @@ H3_ALIGN boolean h3_cache_block(struct h3_cache *cache, unsigned long address, u
 
 	*count = 0;
 	*elements = 0;
+	/* (a block given other elements: h3_cache_overlay_block) */
+	for (n = 0; n < cache->overlay_count; n++)
+	{
+		struct h3_overlay const *overlay = &cache->overlays[n];
+
+		if (overlay->address == address && overlay->data)
+		{
+			if ((unsigned long long)overlay->count * element_size > overlay->size)
+				return FALSE;
+			*count = overlay->count;
+			*elements = overlay->count ? overlay->base : 0;
+			return TRUE;
+		}
+	}
 	if (!h3_cache_read(cache, address, 8, b))
 		return FALSE;
 	n = (long)le32(b);
@@ -1415,6 +1709,38 @@ H3_ALIGN boolean h3_cache_block(struct h3_cache *cache, unsigned long address, u
 H3_ALIGN long h3_cache_reference(struct h3_cache *cache, unsigned long address)
 {
 	return h3_cache_tag_from_datum(cache, h3_cache_read32(cache, address + 0xC));
+}
+
+/* (the globals' player representations: Halo 3's s_game_globals
+player_representations, 0x54 an element at 0x164 on the 360 - the
+first-person hands, body and third-person unit, its variant, two sounds.
+MCC's keep them at 0x440, 0x5C an element, eight bytes first - a name and
+its flags - and the hands' reference at 8. On every stock MCC
+multiplayer map the Spartan's (2) and the Elite's (3) are mp_masterchief's
+and mp_elite's fp: the arms the weapons were made with by name) */
+#define H3_GLOBALS_PLAYER_REPRESENTATIONS 0x440UL
+#define H3_PLAYER_REPRESENTATION_SIZE 0x5CUL
+#define H3_PLAYER_REPRESENTATION_HANDS 0x8UL
+
+/* Halo 3 attaches a player's first-person weapon to the hands of its
+character's representation (first_person_weapon_attach:
+game_globals->player_representations[character].first_person_hands; a
+multiplayer Spartan is 2, an Elite 3 - game_get_player_character_type) */
+H3_ALIGN long h3_cache_player_hands(struct h3_cache *cache, long representation)
+{
+	long tag = cache && !cache->x360 ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count, hands;
+	struct h3_cache_tag t;
+	unsigned long elements;
+
+	if (representation < 0 || tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + H3_GLOBALS_PLAYER_REPRESENTATIONS, H3_PLAYER_REPRESENTATION_SIZE, &count, &elements) ||
+		representation >= count)
+	{
+		return NONE;
+	}
+	hands = h3_cache_reference(cache, elements + H3_PLAYER_REPRESENTATION_SIZE * (unsigned long)representation +
+		H3_PLAYER_REPRESENTATION_HANDS);
+	return hands != NONE && h3_cache_tag_get(cache, hands, &t) && t.group_tag == 'mode' && t.address ? hands : NONE;
 }
 
 /* the English strings: the globals' (matg) English table in MCC's layout
@@ -1608,7 +1934,7 @@ H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struc
 	control_offset = le32(e + 0x14);
 	resource->control_size = le32(e + 0x18);
 	location = (short)(e[0x22] | (e[0x23] << 8));
-	resource->root = le32(e + 0x24) & 0x0FFFFFFFUL;
+	resource->root = le32(e + 0x24) & 0x1FFFFFFFUL;
 	if (control_offset > cache->info_size || resource->control_size > cache->info_size - control_offset ||
 		!h3_cache_block(cache, cache->resources + H3_ZONE_RESOURCE_SIZE * index + 0x28, 8, &fixup_count, &fixups))
 	{
@@ -1716,8 +2042,16 @@ H3_ALIGN boolean h3_resource_pointer(struct h3_resource const *resource, unsigne
 	if (!resource->control || offset + 4 > resource->control_size)
 		return FALSE;
 	v = le32(resource->control + offset);
-	*kind = v >> 28;
-	*target = v & 0x0FFFFFFFUL;
+	/* (a fixup's type is its top three bits and its offset the other 29,
+	as Halo 3 splits it: 1 the control, 2 the page's data, 3 the optional
+	page's - c_tag_resource_cache_file_datum_handler::
+	get_permanent_resource_root_address, e_tag_resource_fixup_type. Kinds
+	2, 4 and 6 here are those types doubled, as when the top four bits
+	were read: they agree for every offset under 256 MB. An Editing Kit
+	level's geometry can pass it - Koi Swamp's index buffers start at 335
+	MB, and read as kind 5 they were none) */
+	*kind = (v >> 29) << 1;
+	*target = v & 0x1FFFFFFFUL;
 	if (*kind == 2 && *target >= resource->control_size)
 		return FALSE;
 	return *kind == 2 || *kind == 4 || *kind == 6;
@@ -1893,7 +2227,7 @@ H3_ALIGN static boolean kept_inflate_to(struct h3_cache *cache, struct h3_kept *
 				*stopped = TRUE;
 				return FALSE;
 			}
-			if (!n || fseek(file->file, (long)(offset + k->read), SEEK_SET) != 0 || fread(k->in, 1, n, file->file) != n)
+			if (!n || !file_seek(file->file, (unsigned long long)offset + k->read) || fread(k->in, 1, n, file->file) != n)
 			{
 				k->failed = TRUE;
 				break;
@@ -1973,8 +2307,8 @@ H3_ALIGN static boolean stream_begin(z_stream *stream, struct h3_file *file, uns
 	*at = from ? from->out : 0;
 	*read = from ? from->in : 0;
 	if (!from)
-		return fseek(file->file, (long)offset, SEEK_SET) == 0;
-	if (fseek(file->file, (long)(offset + from->in - (from->bits ? 1 : 0)), SEEK_SET) != 0)
+		return file_seek(file->file, offset);
+	if (!file_seek(file->file, (unsigned long long)offset + from->in - (from->bits ? 1 : 0)))
 		return FALSE;
 	if (from->bits)
 	{
@@ -2322,7 +2656,7 @@ H3_ALIGN boolean h3_cache_page_range_read(struct h3_cache *cache, long page, uns
 	}
 	at = from ? from->out : 0;
 	used_in = read_to = from ? from->in : 0;
-	if (fseek(file->file, (long)(file_offset + used_in - (from && from->bits ? 1 : 0)), SEEK_SET) != 0)
+	if (!file_seek(file->file, (unsigned long long)file_offset + used_in - (from && from->bits ? 1 : 0)))
 		ok = FALSE;
 	if (ok && from && from->bits)
 	{
@@ -2441,6 +2775,13 @@ H3_ALIGN void h3_cache_access_keep(struct h3_cache *cache, long const *pages, lo
 	cache->access_count = kept;
 }
 
+H3_ALIGN long h3_cache_locale_count(struct h3_cache *cache)
+{
+	if (!cache->locale_tried)
+		locale_read(cache);
+	return cache->locale_count;
+}
+
 H3_ALIGN char const *h3_cache_locale_text_at(struct h3_cache *cache, long index, unsigned long *string_id)
 {
 	if (!cache->locale_tried)
@@ -2460,4 +2801,60 @@ H3_ALIGN struct native_tags *h3_cache_tags(struct h3_cache *cache)
 H3_ALIGN boolean h3_cache_in_place(struct h3_cache const *cache)
 {
 	return cache && (cache->in_place || (cache->x360 && cache->section));
+}
+
+H3_ALIGN void h3_cache_shared_pages_check(struct h3_cache *cache, struct h3_cache_shared_check *check)
+{
+	long page, step, next;
+
+	memset(check, 0, sizeof(*check));
+	if (!cache)
+		return;
+	check->zone_layout = cache->pages_in_file;
+	for (page = 0; page < cache->page_count; page++)
+	{
+		unsigned char const *p = h3_cache_at(cache, cache->pages + H3_PLAY_PAGE_SIZE * page, H3_PLAY_PAGE_SIZE);
+
+		if (p && (short)(p[4] | (p[5] << 8)) >= 0 && le32(p + 0xC))
+		{
+			check->shared_pages++;
+			check->stored_pages += (signed char)p[3] < 0;
+		}
+	}
+	if (!check->shared_pages)
+		return;
+	step = check->shared_pages / H3_CACHE_CHECK_SAMPLES;
+	if (step < 1)
+		step = 1;
+	for (page = 0, next = 0; page < cache->page_count && check->sampled < H3_CACHE_CHECK_SAMPLES; page++)
+	{
+		unsigned char const *p = h3_cache_at(cache, cache->pages + H3_PLAY_PAGE_SIZE * page, H3_PLAY_PAGE_SIZE);
+		struct h3_file *file;
+		unsigned long offset, compressed, size;
+		short shared;
+		boolean ok;
+
+		if (!p || (shared = (short)(p[4] | (p[5] << 8))) < 0 || !le32(p + 0xC))
+			continue;
+		if (next++ % step)
+			continue;
+		check->sampled++;
+		ok = page_get(cache, page, &file, &offset, &compressed, &size);
+		if (ok && compressed == size)
+		{
+			/* (stored: its bytes can't be checked, only where they lie) */
+			if (cache->pages_in_file && !file_sections_empty(file))
+				check->stored_in_sectioned = TRUE;
+		}
+		else if (ok)
+			ok = page_inflates(file, offset, compressed, size, 4UL << 20);
+		if (!ok)
+		{
+			if (!check->failed++ && shared < cache->shared_count)
+				snprintf(check->failed_file, sizeof(check->failed_file), "%s", cache->shared_names[shared]);
+		}
+	}
+	platform_log("h3 cache: %s: %ld pages in shared files (%ld stored), %ld of them read, %ld failed%s%s", cache->name,
+		check->shared_pages, check->stored_pages, check->sampled, check->failed, check->failed ? " - the first in " : "",
+		check->failed_file);
 }

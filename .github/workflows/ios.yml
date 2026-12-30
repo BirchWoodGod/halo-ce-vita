@@ -16,10 +16,6 @@ name: iOS
 # caches are main's and this never runs there. No ccache: the game's build
 # takes a few minutes.
 on:
-  pull_request:
-    paths:
-      - "port/ios/**"
-      - ".github/workflows/ios.yml"
   workflow_dispatch:
 
 permissions:
