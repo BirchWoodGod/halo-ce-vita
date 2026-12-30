@@ -35,9 +35,15 @@ What the words in the tables mean:
 | PSP, Vita, PS4, PS5 | Community | No | No | No | | No | | Community |
 
 - Every desktop build is 64-bit. On a 32-bit PC, stay on
-  [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3).
+  [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3):
+  its updater offers 0.9.3a, then stops without changing anything. The
+  32-bit Linux dedicated server still ships.
 - On the Steam Deck, play the Linux AppImage. The Deck has a build of its
   own too, still a test build ([Steam Deck](steamdeck.md)).
+- On Android, Halo 2 and Halo 3 are an early look: Halo 2's lighting is
+  the classic one and its shadows are off. Gaming handhelds run the same
+  app ([Android handhelds](android-handhelds.md)); none has been tested
+  by the project yet.
 - The renderer can be changed on the setup screen's **RENDERER** row
   ([Settings](settings.md#renderers)).
 - The consoles are homebrew test builds, each in its own repository:
@@ -93,7 +99,7 @@ Where each set goes is in [Maps](maps.md#halo-2-and-halo-3-files).
 | Halo PC maps | `assets_halo/pc` | Desktop and Android | Yes |
 | HaloMD maps | `assets_halo/md` | Every build | Yes, with the same map file |
 | Xbox map packs (Halo CE+ Xbox and others) | `assets_halo/cex`, or a folder named for the pack | Every build, the consoles' too | Yes, with the same pack. Legacy players can't join these games |
-| MCC Workshop maps and campaigns | From the Delta Guide's **WORKSHOP** page | Windows, Mac and Linux | Yes. Joining asks before it downloads |
+| MCC Workshop maps and campaigns (Halo CE and Halo 2), maps (Halo 3). Halo 2 and Halo 3 items play on MCC's files | From the Delta Guide's **WORKSHOP** page | Windows, Mac and Linux | Yes. Joining asks before it downloads |
 | MCC custom maps | `assets_halo/mcc` | Desktop and Android | Yes |
 | SPV3 3.3.0 | **ADD SPV3** on the setup screen's **MAPS** page | 64-bit desktop builds and Android | Co-op is experimental and off by default |
 | OpenSauce maps | `assets_halo/os` | 64-bit desktop builds and Android | Early. A dedicated server can host them for Chupathingy players |
@@ -112,17 +118,23 @@ More on each: [Maps](maps.md), [MCC Workshop](mcc.md), [SPV3](spv3.md),
   IP.
 - **Legacy players, both ways.** Halo CE plays with OpenCE-compatible
   clients, which we call Legacy, on network versions 44, 45 and 46. They
-  join our games and we join theirs. Every pull request runs a test game
-  against each of those versions ([CI](ci.md#which-tests-run)).
+  join our games and we join theirs. The nightly build runs a wire test
+  for each ([CI](ci.md#which-tests-run)), and a game against a real OpenCE
+  build.
 - **Custom Edition players** on Halo PC can join servers that allow them.
 - **Halo 2 and Halo 3** play on our own network. Play on the same version
   as the host. Matchmaking on the Xbox and Xbox 360 files needs 0.9.3a.
 - **The same files.** A Halo 2 or Halo 3 game is joined by players with the
   host's set of files: MCC, Xbox or Xbox 360. Maps for those games are
   never downloaded from a host.
-- **Halo 2 on either set.** On the twelve maps the Xbox shipped with, Xbox
-  and MCC players join the same Halo 2 game. Each sees their own files. The
-  game plays by the Xbox's rules on both. MCC's other maps still need the
-  host's files, and so does Halo 3 for now.
+- **Halo 2 on either set.** On the twelve maps the Xbox shipped with and
+  the eleven of its map packs, Xbox and MCC players join the same Halo 2
+  game. Each sees their own files. The game plays by the Xbox's rules on
+  both. Uplift and District, which only MCC has, still need the host's
+  files.
+- **Halo 3 on either set.** On Construct, Epitaph, Guardian, High Ground,
+  Isolation, Narrows and Valhalla, Xbox 360 and MCC players join the same
+  Halo 3 game. Each sees their own files. The Pit, Sandtrap, Snowbound, Last
+  Resort and the downloadable maps still need the host's files.
 - **Your files carry over.** Saves, profiles and settings stay when you
   update.

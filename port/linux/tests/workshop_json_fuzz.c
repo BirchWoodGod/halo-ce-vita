@@ -25,7 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 NEVER(posix_directory_close) NEVER(posix_directory_next) NEVER(posix_directory_open)
 NEVER(posix_file_information) NEVER(posix_file_is_directory) NEVER(posix_find_entry_case_insensitive)
 NEVER(posix_stat) NEVER(platform_data_root) NEVER(config_boolean) NEVER(config_string)
-NEVER(mcc_manifest_load)
+NEVER(mcc_manifest_load) NEVER(workshop_browser_opted_out)
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {

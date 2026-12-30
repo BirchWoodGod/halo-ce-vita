@@ -311,6 +311,36 @@ def test_depot_wanted_folders_only(depot_driver, tmp_path):
     assert again.served() == 0
 
 
+def test_depot_placed(depot_driver, tmp_path):
+    """a title's depot placed as the Android app has it: each part's files in
+    a folder of its own, the part's path left off, the files keep refuses
+    never fetched, nothing in MCC's install; a second GET fetches nothing"""
+    binary, chunks, count, wanted = depot_driver
+    server = ContentServer(chunks)
+    try:
+        result = subprocess.run([str(binary), "get-depot-placed", str(tmp_path), server.address],
+                                capture_output=True, text=True, timeout=120)
+    finally:
+        server.close()
+    assert "result 0" in result.stdout, result.stdout + result.stderr
+    assert f"shared {10 * 65536 + 77}" in result.stdout, result.stdout
+    assert (tmp_path / "maps_halo2_mcc" / "shared.map").is_file()
+    assert (tmp_path / "h2_fonts" / "conduit-13").stat().st_size == 900
+    assert not (tmp_path / "maps_halo2_mcc" / "lockout.map").exists()
+    assert not (tmp_path / INSTALL).exists()
+    assert not (tmp_path / "steamapps" / "downloading").exists()
+    # (lockout.map's six chunks never asked for)
+    assert server.served() == wanted - 6
+    again = ContentServer(chunks)
+    try:
+        result = subprocess.run([str(binary), "get-depot-placed", str(tmp_path), again.address],
+                                capture_output=True, text=True, timeout=120)
+    finally:
+        again.close()
+    assert "result 0" in result.stdout, result.stdout + result.stderr
+    assert again.served() == 0
+
+
 def test_depot_install_link_refused(depot_driver, tmp_path):
     """a title's depot: an install folder that is a link refused before
     anything is fetched or made"""

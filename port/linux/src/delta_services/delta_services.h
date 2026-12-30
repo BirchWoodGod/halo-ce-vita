@@ -180,6 +180,9 @@ struct delta_services_backend
 	/* that change's answer: DELTA_SERVICE_OK, _WAITING or _REFUSED (line:
 	the site's words) */
 	int (*clan_act_answer)(char *line, int line_size);
+	/* a privacy setting of the profile changed (the site's /v1/game/privacy
+	field, "appear_offline"): 1 when asked, else 0 */
+	int (*privacy_set)(const char *field, int value);
 };
 
 /* the backend the services read from now on (NULL: none) */
