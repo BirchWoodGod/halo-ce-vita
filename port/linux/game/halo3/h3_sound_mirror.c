@@ -469,7 +469,8 @@ char const *h3sm_string(struct h3_cache const *cache, unsigned long string_id)
 			if (h3sm.strings[i].id == string_id)
 				return h3sm.string_text + h3sm.strings[i].offset;
 		}
-		h3sm.misses++;
+		if (h3sm.misses++ < 24)
+			platform_log("h3 sound mirror: a string id it does not hold: %08lx", string_id);
 		return "";
 	}
 	if (noting(cache))

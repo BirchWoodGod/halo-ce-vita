@@ -646,6 +646,7 @@ static void s1h_update(void);
 static void s1v_engines_update(float dt);
 static void s1v_contacts_update(void);
 static void s1m_silence_kit(void);
+static void s1m_mirror_walk(void);
 
 /* ---------- private code: small things */
 
@@ -3351,6 +3352,7 @@ void h3_sound1_mirror_walk(void)
 		}
 	}
 	acoustics_most_used();
+	s1m_mirror_walk();
 	/* (each acoustics entry's two loops, as the bed asks them: background_update) */
 	for (i = 0; i < s1.acoustics_count; i++)
 	{
@@ -4125,6 +4127,16 @@ static void s1m_biped_read(int which, char const *a, char const *b)
 /* the kit's sounds that start outside h3_sound1_ce_impulse (looping
 sounds, a weapon's charging) and that Halo 3 has none of here: made silent
 for the level, their gains 0, as Halo 2's silent rows (h2_sound.c) */
+/* (h3_sound1_mirror_walk) every global material's name asked, as the
+footsteps, impacts and vehicles' contacts ask them in play */
+static void s1m_mirror_walk(void)
+{
+	short m;
+
+	for (m = 0; m < s1m.material_count; m++)
+		h3_cache_string(s1.cache, field32(s1m_material(m)));
+}
+
 static void s1m_silence_kit(void)
 {
 	static char const *const silent[] =
