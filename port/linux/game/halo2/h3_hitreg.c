@@ -95,6 +95,9 @@ void h3_hitreg_note_impact(
 	h3_hitreg_impact.projectile_index = projectile_index;
 	h3_hitreg_impact.point = *point;
 	h3_hitreg_impact.flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
+	if (getenv("HALO_H3_HITREG_DEBUG"))
+		platform_log("h3 hitreg: impact of %s (owner player %lx) at %.2f flown (tick %ld)", tag_get_name(projectile->definition_index),
+			(unsigned long)projectile->object.owner_player_index, (double)h3_hitreg_impact.flown, (long)h3_hitreg_impact.time);
 }
 
 /* whether the damage is the impact noted this tick (its origin the point),
@@ -155,6 +158,7 @@ static struct
 	long last_evidence;
 	long last_tick;
 	long last_check;
+	long unseen;
 	long weapon_definition;
 	char weapon[64];
 	unsigned long seed;
@@ -240,9 +244,6 @@ static void duel_stage(
 		scenario_location_from_point(&location, &position);
 		if (location.cluster_index == NONE)
 			continue;
-		scenario_location_from_point(&location, &center);
-		if (location.cluster_index == NONE || !duel_in_sight(shooter_unit, &center))
-			continue;
 		below = position;
 		below.z -= 2.0f;
 		if (global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
@@ -254,6 +255,11 @@ static void duel_stage(
 		if (!ground)
 			continue;
 		position.z = collision.point.z + 0.1f;
+		center = position;
+		center.z += 0.6f;
+		scenario_location_from_point(&location, &center);
+		if (location.cluster_index == NONE || !duel_in_sight(shooter_unit, &center))
+			continue;
 		object_set_position(target_unit, &position, NULL, NULL);
 		duel.stages++;
 		platform_log("network test: duel: stage %ld: player 1 at %.1f wu from player 0 (host tick %ld)", duel.stages,
@@ -395,8 +401,13 @@ void h3_hitreg_test_update(
 
 			duel.last_check = now;
 			gap = distance3d(&object_get(shooter_unit)->object.position, &target->object.position);
-			if (fabsf(gap - duel.distance) > 3.0f || !duel_in_sight(shooter_unit, &target->object.bounding_sphere_center))
+			/* (out of sight three checks running, or off the distance) */
+			duel.unseen = duel_in_sight(shooter_unit, &target->object.bounding_sphere_center) ? 0 : duel.unseen + 1;
+			if (fabsf(gap - duel.distance) > 3.0f || duel.unseen >= 3)
+			{
+				duel.unseen = 0;
 				duel_stage(shooter_unit, target_unit);
+			}
 		}
 		return;
 	}
@@ -426,7 +437,8 @@ void h3_hitreg_test_update(
 				duel.strafe = duel.strafe > 0.0f ? -1.0f : 1.0f;
 				duel.strafe_until = now + 10 + (long)((duel.seed >> 16) % 21);
 			}
-			test_input_hold_pad(duel.strafe, 0.0f, 0.0f, 0.0f, 0, 4);
+			/* (held until the next tick's: a pad is read every frame) */
+			test_input_hold_pad(duel.strafe, 0.0f, 0.0f, 0.0f, 0, 100000);
 			return;
 		}
 		if (duel.last_fire != NONE && now - duel.last_fire < duel.fire_ticks && now >= duel.last_fire)
@@ -438,7 +450,7 @@ void h3_hitreg_test_update(
 		}
 		duel.last_fire = now;
 		duel.pulls++;
-		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 1, 2);
+		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 1, 6);
 		platform_log("network test: duel: pull %ld at %.1f wu (tick %ld, host tick %ld)", duel.pulls, (double)gap, now,
 			distributed_latest_host_time());
 	}
