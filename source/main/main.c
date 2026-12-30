@@ -2772,6 +2772,8 @@ static boolean main_coop_host_revert(
 
 	if (!game_state_port_saved_game_valid())
 		return FALSE;
+	/* port: the co-op scoreboard's kills and deaths kept across it */
+	network_coop_reverting();
 	game_state_revert();
 	network_coop_reverted(now);
 	ui_widgets_disable_pause_game(30);

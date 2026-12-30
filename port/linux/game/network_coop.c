@@ -606,6 +606,7 @@ static struct
 /* ---------- prototypes */
 
 static void client_play_presentation(void);
+static void coop_restore_counts(void);
 /* unit_scripting_commands.c */
 void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); static boolean h2_versus_devices_host(void); static boolean h2_versus_devices_client(void); static short h2_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK; /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
 
@@ -3301,11 +3302,90 @@ void network_coop_reverted(
 		game_state_port_restamp_revert_time();
 		hs_runtime_port_shift_sleep_times(ticks);
 	}
+	/* (the scoreboard's kills and deaths from before the revert) */
+	coop_restore_counts();
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
 	HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
+}
+
+/* port: the co-op scoreboard's kills (display.coop_scoreboard_stats), which
+the original tallied for no one: the host counts each enemy a player kills,
+a living actor's biped of a team hostile to the player's, by the player who
+dealt the killing blow (a corpse shot to pieces has no actor any more), and
+its clients are sent the count with the players' statistics. From OpenCE
+#966 by Guven and chester. */
+void network_coop_record_kill(
+	long dead_unit_index,
+	long killing_player_index)
+{
+	struct unit_datum *dead_unit;
+	struct player_datum *killing_player;
+
+	if (killing_player_index == NONE || !coop_host())
+		return;
+	dead_unit = (struct unit_datum *)object_try_and_get_and_verify_type(dead_unit_index, _object_mask_biped);
+	if (!dead_unit || (dead_unit->unit.actor_index == NONE && dead_unit->unit.swarm_actor_index == NONE))
+		return;
+	killing_player = player_try_and_get(killing_player_index);
+	if (killing_player &&
+		game_team_is_enemy((short)killing_player->team_index, dead_unit->object.owner_team_index) &&
+		killing_player->statistics.kills[0] < SHORT_MAX)
+	{
+		killing_player->statistics.kills[0]++;
+	}
+}
+
+/* the co-op scoreboard's kills and deaths as the host reverts, by the
+players' slots (the session keeps them): a failed attempt's deaths and the
+kills before it stay counted, the checkpoint's other statistics are its own */
+static struct
+{
+	boolean valid;
+	short kills;
+	short deaths;
+} coop_reverting_counts[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+void network_coop_reverting(
+	void)
+{
+	short slot;
+
+	csmemset(coop_reverting_counts, 0, sizeof(coop_reverting_counts));
+	if (!coop_host())
+		return;
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		struct player_datum *player = distributed_player(slot);
+
+		if (!player || player->quit_out_of_game)
+			continue;
+		coop_reverting_counts[slot].valid = TRUE;
+		coop_reverting_counts[slot].kills = player->statistics.kills[0];
+		coop_reverting_counts[slot].deaths = player->statistics.deaths;
+	}
+}
+
+static void coop_restore_counts(
+	void)
+{
+	short slot;
+
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		struct player_datum *player = distributed_player(slot);
+
+		if (!coop_reverting_counts[slot].valid || !player || player->quit_out_of_game)
+			continue;
+		player->statistics.kills[0] = coop_reverting_counts[slot].kills;
+		/* (no unit and no deaths is how players.c knows a player's first
+		spawn on the level, which one the checkpoint has not spawned gets) */
+		if (player->unit_index != NONE || player->statistics.deaths != 0)
+			player->statistics.deaths = coop_reverting_counts[slot].deaths;
+	}
+	csmemset(coop_reverting_counts, 0, sizeof(coop_reverting_counts));
 }
 
 void network_coop_skip_done(
