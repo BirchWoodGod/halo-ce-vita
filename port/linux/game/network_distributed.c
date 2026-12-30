@@ -5552,6 +5552,10 @@ tell: their Discord user and names). The Discord user of the machine at
 the index, if it is one in the game (NONE: none). A ban for a while has
 until= last, when it ends (seconds since 1970, UTC); one without is for
 ever */
+/* (network_distributed_ban_games's) the games the next BANS_FILE line
+written keeps its machine out for (0: none, a time's ban or for ever) */
+static long distributed_record_games;
+
 static void distributed_write_player_record(
 	char const *file_name,
 	char const *address,
@@ -5601,6 +5605,10 @@ static void distributed_write_player_record(
 		kept_names, kept_reason);
 	if (until)
 		fprintf(file, "\tuntil=%lu", until);
+	/* (a ban for a number of games: those that start from now on count,
+	network_distributed_bans_game_ended) */
+	if (distributed_record_games > 0 && !strcmp(file_name, BANS_FILE))
+		fprintf(file, "\tgames=%ld\tgames_after=%lu", distributed_record_games, (unsigned long)now);
 #ifdef HALO_GAME_BROWSER
 	/* (a machine whose players proved who they are over Delta Peer, bound
 	to this host: their accounts and device, so the ban follows the account
@@ -5711,6 +5719,19 @@ static unsigned long distributed_ban_until(
 	return strtoul(text, NULL, 10);
 }
 
+/* whether a line of BANS_FILE's ban is over: for a while, and that time
+past; or for a number of games ("games="), and none left */
+static boolean distributed_ban_over(
+	char const *line)
+{
+	unsigned long until = distributed_ban_until(line);
+	char text[24];
+
+	if (until && (unsigned long)time(NULL) >= until)
+		return TRUE;
+	return distributed_ban_field(line, "games=", text, sizeof(text)) && strtol(text, NULL, 10) <= 0;
+}
+
 /* whether a line of BANS_FILE's is a ban (an address or a hardware id to
 refuse, or a dedicated server's name rule: a field "name="; # begins a
 comment) */
@@ -5758,14 +5779,12 @@ boolean network_distributed_name_banned(
 		return FALSE;
 	while (!banned && fgets(line, sizeof(line), file))
 	{
-		unsigned long until;
 		char const *start;
 		char const *end;
 
 		if (line[0] == '#' || !distributed_ban_field(line, "name=", text, sizeof(text)))
 			continue;
-		until = distributed_ban_until(line);
-		if (until && (unsigned long)time(NULL) >= until)
+		if (distributed_ban_over(line))
 			continue;
 		/* (the rule's own text, as it is in the file: UTF-8 kept for its
 		key, unlike distributed_ban_field's printable copy) */
@@ -5917,7 +5936,6 @@ boolean network_distributed_banned(
 		hashed[0] = 0;
 	while (!banned && fgets(line, sizeof(line), file))
 	{
-		unsigned long until = distributed_ban_until(line);
 		char const *ip = strstr(line, "ip=");
 		char const *hwid = strstr(line, "hwid=");
 		size_t length = csstrlen(text);
@@ -5926,7 +5944,7 @@ boolean network_distributed_banned(
 
 		line_number++;
 		/* (not a comment, nor a ban for a while that is over) */
-		if (!distributed_ban_line(line) || (until && (unsigned long)time(NULL) >= until))
+		if (!distributed_ban_line(line) || distributed_ban_over(line))
 			continue;
 
 		/* (the whole address: 1.2.3.4 is not 1.2.3.45) */
@@ -6011,10 +6029,9 @@ boolean network_distributed_identity_banned(
 		return distributed_more_bans && distributed_more_bans("", "", identity);
 	while (!banned && fgets(line, sizeof(line), file))
 	{
-		unsigned long until = distributed_ban_until(line);
 		char const *cursor;
 
-		if (!distributed_ban_line(line) || (until && (unsigned long)time(NULL) >= until))
+		if (!distributed_ban_line(line) || distributed_ban_over(line))
 			continue;
 		if (device[0] && distributed_ban_field(line, "device=", field, sizeof(field)) && !strcmp(field, device))
 			banned = TRUE;
@@ -6132,6 +6149,233 @@ void network_distributed_ban_until(
 		console_warning("%s", notice);
 		error(_error_log, "%s", notice);
 	}
+}
+
+/* BANS_FILE rewritten, each ban line (not a comment, nor another's) given
+to edit, which changes it in place (within LINE_SIZE) and answers whether
+it stays; FALSE when nothing changed, or the file could not be rewritten */
+typedef boolean (*distributed_ban_edit)(char *line, long size, void *context, boolean *changed);
+
+static boolean distributed_bans_rewrite(
+	distributed_ban_edit edit,
+	void *context)
+{
+	enum
+	{
+		MAXIMUM_BANS_FILE_SIZE = 1024 * 1024,
+	};
+	char *contents;
+	char line[512];
+	long size = 0;
+	boolean changed = FALSE;
+	FILE *file = fopen(BANS_FILE, "r");
+
+	if (!file)
+		return FALSE;
+	contents = malloc(MAXIMUM_BANS_FILE_SIZE);
+	if (!contents)
+	{
+		fclose(file);
+		error(_error_log, "no memory to rewrite %s", BANS_FILE);
+		return FALSE;
+	}
+	while (fgets(line, sizeof(line), file))
+	{
+		long length;
+
+		if (distributed_ban_line(line) && !edit(line, (long)sizeof(line), context, &changed))
+		{
+			changed = TRUE;
+			continue;
+		}
+		length = (long)strlen(line);
+		if (size + length >= MAXIMUM_BANS_FILE_SIZE)
+		{
+			fclose(file);
+			free(contents);
+			error(_error_log, "%s is too large to rewrite", BANS_FILE);
+			return FALSE;
+		}
+		csmemcpy(contents + size, line, length);
+		size += length;
+	}
+	fclose(file);
+	if (changed)
+	{
+		file = fopen(BANS_FILE, "w");
+		if (!file || (size && fwrite(contents, 1, (size_t)size, file) != (size_t)size))
+		{
+			if (file)
+				fclose(file);
+			error(_error_log, "could not write %s", BANS_FILE);
+			changed = FALSE;
+		}
+		else
+			fclose(file);
+	}
+	free(contents);
+	return changed;
+}
+
+/* a line's "games=" set to games, the rest of it as it was */
+static void distributed_ban_set_games(
+	char *line,
+	long size,
+	long games)
+{
+	char rest[512];
+	char *field = strstr(line, "\tgames=");
+	char *end;
+
+	if (!field)
+		return;
+	field += 7;
+	end = field;
+	while (*end >= '0' && *end <= '9')
+		end++;
+	if (*end == '-')
+		end++;
+	snprintf(rest, sizeof(rest), "%s", end);
+	snprintf(field, (size_t)(size - (field - line)), "%ld%s", games, rest);
+}
+
+struct distributed_ban_games_add
+{
+	char const *hardware_id;
+	char const *address;
+	long games;
+	boolean added;
+};
+
+/* (network_distributed_ban_games's) a games ban of the same machine, not
+over: its games added to */
+static boolean distributed_ban_games_add_edit(
+	char *line,
+	long size,
+	void *context,
+	boolean *changed)
+{
+	struct distributed_ban_games_add *add = (struct distributed_ban_games_add *)context;
+	char text[48];
+	long games;
+
+	if (add->added || !distributed_ban_field(line, "games=", text, sizeof(text)) || distributed_ban_over(line))
+		return TRUE;
+	games = strtol(text, NULL, 10);
+	if ((add->hardware_id[0] && distributed_ban_field(line, "hwid=", text, sizeof(text)) &&
+		!strcmp(text, add->hardware_id)) ||
+		(add->address[0] && distributed_ban_field(line, "ip=", text, sizeof(text)) && !strcmp(text, add->address)))
+	{
+		distributed_ban_set_games(line, size, games + add->games);
+		add->added = TRUE;
+		*changed = TRUE;
+	}
+	return TRUE;
+}
+
+/* (the dedicated server's sv_ban <player> 3g) a machine banned for a
+number of games, the games that start from now on: as
+network_distributed_ban_until does, with "games=" in its line; a games ban
+of that machine already (by hardware id or address) gets them added to
+what it has left */
+void network_distributed_ban_games(
+	long machine_index,
+	unsigned long address,
+	char const *names,
+	char const *reason,
+	long games)
+{
+	struct distributed_ban_games_add add;
+	char text[32];
+	char hashed[48];
+	char kept_address[48];
+	char hardware_id[40] = "";
+
+	if (games < 1)
+		return;
+	distributed_address_text(address, text, sizeof(text));
+	distributed_ban_address(text, hashed, sizeof(hashed));
+	distributed_printable(kept_address, sizeof(kept_address), hashed);
+	if (machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES)
+		p2p_hardware_id_sanitize(hardware_id, 33, network_game_server_machine_hardware_id(machine_index));
+	add.hardware_id = hardware_id;
+	add.address = kept_address;
+	add.games = games;
+	add.added = FALSE;
+	if (distributed_bans_rewrite(distributed_ban_games_add_edit, &add) && add.added)
+	{
+		error(_error_log, "%s: %ld more games on their ban", names, games);
+		return;
+	}
+	distributed_record_games = games;
+	network_distributed_ban_until(machine_index, address, names, reason, 0);
+	distributed_record_games = 0;
+}
+
+/* (network_distributed_bans_game_ended's) a games ban made before the
+game started: one game fewer; none left, the line taken out */
+static boolean distributed_ban_game_ended_edit(
+	char *line,
+	long size,
+	void *context,
+	boolean *changed)
+{
+	unsigned long started = *(unsigned long const *)context;
+	char text[24];
+	long games;
+
+	if (!distributed_ban_field(line, "games=", text, sizeof(text)))
+		return TRUE;
+	games = strtol(text, NULL, 10);
+	if (distributed_ban_field(line, "games_after=", text, sizeof(text)) && strtoul(text, NULL, 10) >= started)
+		return TRUE;
+	*changed = TRUE;
+	if (games <= 1)
+	{
+		char players[96];
+
+		distributed_ban_field(line, "players=", players, sizeof(players));
+		error(_error_log, "the ban of %s is over: its games are played", players[0] ? players : "a machine");
+		return FALSE;
+	}
+	distributed_ban_set_games(line, size, games - 1);
+	return TRUE;
+}
+
+/* (the dedicated server: dedicated.c, as a game ends) the bans for a number
+of games counted down: each one made before the game started (Unix seconds)
+has one game fewer, and one with none left is taken out of BANS_FILE.
+Nothing is written when no line has "games=" */
+void network_distributed_bans_game_ended(
+	unsigned long started)
+{
+	(void)distributed_bans_rewrite(distributed_ban_game_ended_edit, &started);
+}
+
+/* (the dedicated server's sv_banlist) the games BANS_FILE's index-th ban
+(as network_distributed_ban_entry counts) has left: 0 when it is not a
+ban for a number of games */
+long network_distributed_ban_entry_games(
+	long index)
+{
+	char line[512];
+	char text[24];
+	FILE *file = fopen(BANS_FILE, "r");
+	long count = 0;
+	long games = 0;
+
+	if (!file)
+		return 0;
+	while (fgets(line, sizeof(line), file))
+	{
+		if (!distributed_ban_line(line) || count++ != index)
+			continue;
+		if (distributed_ban_field(line, "games=", text, sizeof(text)))
+			games = strtol(text, NULL, 10);
+		break;
+	}
+	fclose(file);
+	return games > 0 ? games : 0;
 }
 
 void network_distributed_ban(
