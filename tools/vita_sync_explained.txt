@@ -23,3 +23,8 @@ line: else only the sign-in file (readable by the player alone): Android, and a
 line: console, whose build defines SC_SECRET_FILE_ONLY. The token is
 # (the maker's copy plays a local game, no game port: Milenko's Mac with 5150 taken, 12-30)
 line: snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=host:%s:slayer", level);
+# main 50d73c8a6: the maker's copy plays a local game (HALO_NETWORK_TEST=local:LEVEL), so the test's stand-in reads "local:";
+# the tick overlap's save line keeps its && !tick_overlapped behind main's film step (HALO2(... goto h3_film_save_held ...))
+line: if (test && !strncmp(test, "host:", 5))
+line: snprintf(level, sizeof(level), "%s", test + 5);
+line: if (main_globals.saving_map && !tick_overlapped)
