@@ -107,7 +107,9 @@ PROMPT_ICONS = [Path("port/assets/prompts") / f"{name}.png" for name in (
 # ui_overlay.c's order (HD_ICON_*): the Duke's in his gem style (A, B, X, Y,
 # Start, LT, RT, white, black, Back), its face buttons flat, then the
 # PlayStation's and the Switch's face buttons, gem then flat, then the Duke's
-# face buttons as Dark Gems (the menus' redraws, CC0: input.button_look)
+# face buttons as Dark Gems (the menus' redraws, CC0: input.button_look), then
+# chester's Xbox 360 and Xbox Slim buttons (port/assets/buttons_360: the 360's
+# A, B, X, Y, Start and Back, the Slim's white, black, Start and Back)
 HD_BUTTON_ICONS = [Path("port/assets/buttons_hd") / f"{name}.png" for name in (
     "duke-a-gem", "duke-b-gem", "duke-x-gem", "duke-y-gem", "duke-start", "duke-trigger-left", "duke-trigger-right",
     "duke-white", "duke-black", "duke-back",
@@ -116,7 +118,10 @@ HD_BUTTON_ICONS = [Path("port/assets/buttons_hd") / f"{name}.png" for name in (
     "ps-cross-flat", "ps-circle-flat", "ps-square-flat", "ps-triangle-flat",
     "switch-b-gem", "switch-a-gem", "switch-y-gem", "switch-x-gem",
     "switch-b-flat", "switch-a-flat", "switch-y-flat", "switch-x-flat")] + [
-    Path("port/assets/buttons_dark") / f"duke-{button}-dark.png" for button in "abxy"]
+    Path("port/assets/buttons_dark") / f"duke-{button}-dark.png" for button in "abxy"] + [
+    Path("port/assets/buttons_360") / f"{name}.png" for name in (
+        "x360-a", "x360-b", "x360-x", "x360-y", "x360-start", "x360-back",
+        "slim-white", "slim-black", "slim-start", "slim-back")]
 # the medals' icons (port/assets/medals, tools/medal_assets.py from the site's
 # medals): the 64-pixel atlas, in the builds with them (HALO_MEDAL_ICONS:
 # halo_console_features.h). The 32-pixel one is kept for a console later
