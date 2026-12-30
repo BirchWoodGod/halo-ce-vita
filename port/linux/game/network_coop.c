@@ -606,6 +606,7 @@ static struct
 /* ---------- prototypes */
 
 static void client_play_presentation(void);
+static void coop_restore_counts(void);
 /* unit_scripting_commands.c */
 void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); static boolean h2_versus_devices_host(void); static boolean h2_versus_devices_client(void); static short h2_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK; /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
 
