@@ -104,6 +104,7 @@ unsigned long system_milliseconds(void);
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
 void chat_host_set_cooldown(int seconds);
+void chat_host_set_cooldown_grows(int grows);
 void chat_host_set_legacy(int legacy);
 void chat_host_set_welcome(char const *text);
 void chat_host_set_opence_welcome(int on, char const *text);
