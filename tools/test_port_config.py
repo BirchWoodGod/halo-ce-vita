@@ -1628,6 +1628,38 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
 
 
+def test_windows_nvidia_renderer(program, directory):
+	"""Windows on an NVIDIA card (#4712): while display.renderer follows the
+	default, Direct3D 12, the RENDERER row shows Direct3D 11, the one that
+	draws (config_renderer_shown); another card's shows Direct3D 12. Picking
+	Direct3D 12 there writes it, uncommented and chosen, though it is the
+	default, and it then draws and shows. A file that names it, or
+	display.vulkan_blocklist = false, keeps Direct3D 12 too."""
+	case = Case(program, directory / "nvidia_follows")
+	text = fresh_file(case, "windows64")
+	for card, expected in (("nvidia", "d3d11"), ("other", "d3d12")):
+		values, _ = case.run("renderer", card)
+		check(values["display.renderer_shown"] == expected, f"nvidia/{card}: shows {values['display.renderer_shown']}")
+		check(values["display.renderer_chosen"] == "0", f"nvidia/{card}: chosen before a pick")
+	check(case.text() == text, "nvidia: the file changed without a pick")
+	values, _ = case.run("renderer", "nvidia", "d3d12")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/picked: shows {values['display.renderer_shown']}")
+	check(values["display.renderer_chosen"] == "1", "nvidia/picked: not chosen")
+	lines, commented = value_lines(case.text(), "renderer")
+	check(lines == ['renderer = "d3d12"'] and not commented, f"nvidia/picked: {lines} {commented}")
+	values, _ = case.run("renderer", "nvidia")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/picked/next run: shows {values['display.renderer_shown']}")
+	check(values["display.renderer_chosen"] == "1", "nvidia/picked/next run: not chosen")
+	# (another pick on the row, then back: what the menu leaves)
+	values, _ = case.run("renderer", "nvidia", "d3d11")
+	check(values["display.renderer_shown"] == "d3d11", f"nvidia/d3d11: shows {values['display.renderer_shown']}")
+	case = Case(program, directory / "nvidia_blocklist_off")
+	text = fresh_file(case, "windows64")
+	case.path.write_text(re.sub(r"^# vulkan_blocklist = .*$", "vulkan_blocklist = false", text, flags=re.M))
+	values, _ = case.run("renderer", "nvidia")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/blocklist off: shows {values['display.renderer_shown']}")
+
+
 def test_windows_renderer_default(program, directory):
 	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
 	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
@@ -4169,7 +4201,8 @@ def part_x360(cc, directory):
 def part_windows64(cc, directory):
 	lines = []
 	program = build(cc, "windows64", directory / "windows64")
-	run_tests(lines, "windows64: ", (test_windows_renderer_default,), program, directory / "windows64" / "cases")
+	run_tests(lines, "windows64: ", (test_windows_renderer_default, test_windows_nvidia_renderer), program,
+		directory / "windows64" / "cases")
 	return lines
 
 

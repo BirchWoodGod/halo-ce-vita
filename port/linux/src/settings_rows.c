@@ -726,6 +726,13 @@ static void current(const char *key, char *text, int size)
 		snprintf(text, (size_t)size, "%s", config_audio_spatial_word());
 		return;
 	}
+	/* (RENDERER: what draws, Direct3D 11 on NVIDIA while it follows the
+	default, config_renderer_shown) */
+	if (!strcmp(key, "display.renderer") && config_setting_kind(key) >= 0)
+	{
+		snprintf(text, (size_t)size, "%s", config_renderer_shown());
+		return;
+	}
 	if (!config_text(key, text, (size_t)size))
 		text[0] = '\0';
 	/* (FRAME RATE: 30, the Xbox's own frames, while an older file's
@@ -2284,7 +2291,7 @@ static const struct
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
 	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
 	  NULL },
-	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
+	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
 	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
 	  NULL, NULL, NULL },
