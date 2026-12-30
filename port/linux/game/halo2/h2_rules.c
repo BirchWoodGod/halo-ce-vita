@@ -3158,5 +3158,9 @@ updates (TU1 @0xc9280, TU2 @0xc9560, TU3 @0xca620) */
 boolean h2_rules_enemy_seat_free(
 	void)
 {
-	return h2_rules_level() && game_engine_running();
+	boolean free = h2_rules_level() && game_engine_running();
+
+	if (free && getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: a seat beside an enemy free to take", (long)game_time_get());
+	return free;
 }
