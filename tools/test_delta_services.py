@@ -135,6 +135,10 @@ static int match(struct social_match *out, int *serial)
 	out->playlists[0].maximum = 8;
 	snprintf(out->playlists[1].id, sizeof(out->playlists[1].id), "%s", "ffa");
 	snprintf(out->playlists[1].name, sizeof(out->playlists[1].name), "%s", "Free for All");
+	/* (a level the site said for this copy's player, and Halo 2's hopper rules) */
+	out->playlists[1].level = 12;
+	out->playlists[1].required_level = 3;
+	out->playlists[1].always_listed = 1;
 	*serial = 1;
 	return 1;
 }
@@ -563,6 +567,25 @@ int main(void)
 		CHECK(!strcmp(text, "H2 Team Slayer"), "the dedicated server's playlist first");
 		fake_lobby = "";
 		CHECK(delta_playlists_search(TITLE_HALO2, "ts", 1) == DELTA_SERVICE_NOT_YET, "search: not yet");
+		CHECK(delta_playlists_list(TITLE_HALO1, rows, DELTA_PLAYLISTS_MOST) == 2 && rows[1].level == 12 &&
+			rows[1].required_level == 3 && rows[1].always_listed && !rows[0].level && !rows[0].required_level,
+			"a playlist's level and hopper rules, as the site said them");
+	}
+
+	/* ---------- ranks: this copy's own level, as the playlists say it */
+	{
+		struct delta_rating rating;
+
+		CHECK(delta_ratings_get(TITLE_HALO1, "ffa", 0, &rating) == DELTA_SERVICE_OK && rating.level == 12 &&
+			rating.title == TITLE_HALO1, "this copy's level in a playlist");
+		CHECK(delta_ratings_get(TITLE_HALO1, "team_slayer", 0, &rating) == DELTA_SERVICE_NOT_YET && !rating.level,
+			"a playlist with no level yet: no rank");
+		CHECK(delta_ratings_get(TITLE_HALO1, "nope", 0, &rating) == DELTA_SERVICE_NOT_YET, "no such playlist");
+		CHECK(delta_ratings_get(TITLE_HALO1, "ffa", 7, &rating) == DELTA_SERVICE_NOT_YET && !rating.level,
+			"another player's: not yet");
+		CHECK(delta_ratings_best(TITLE_HALO1, text, sizeof(text)) == 12 && !strcmp(text, "Free for All"),
+			"the best level, and where");
+		CHECK(delta_ratings_best(TITLE_HALO2, text, sizeof(text)) == 0 && !text[0], "another title's: none");
 	}
 
 	/* ---------- the services not built yet */
