@@ -243,6 +243,11 @@ manifest changed), then into library/steamapps/common/<install>/ */
 int sc_fetch_depot(unsigned depot, const char *const *parts, int part_count, const char *install,
 	const char *library, const unsigned char key[32], const char *const *hosts, int host_count, int tls,
 	struct sc_manifest *manifest, char *why, size_t why_size);
+/* placed (steam_content_get_depot_placed): the files place wants, each
+into its part's target */
+int sc_fetch_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library,
+	const unsigned char key[32], const char *const *hosts, int host_count, int tls, struct sc_manifest *manifest,
+	char *why, size_t why_size);
 /* a manifest cut to the files (and folders) under one of parts, any case;
 its total made again. part_count 0 keeps all */
 void sc_manifest_keep(struct sc_manifest *manifest, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count);

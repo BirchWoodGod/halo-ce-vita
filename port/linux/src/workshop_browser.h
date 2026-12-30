@@ -327,6 +327,11 @@ enum
 	WORKSHOP_TITLE_STEAM,
 	/* STOP pressed: RESUME goes on from its part, DELETE deletes it */
 	WORKSHOP_TITLE_STOPPED,
+	/* the Android app: Steam being asked whether the account owns the game,
+	and how much is to come (GET only once it says) */
+	WORKSHOP_TITLE_CHECKING,
+	/* that asking failed (offline, Steam busy): RETRY asks again */
+	WORKSHOP_TITLE_CHECK_FAILED,
 };
 
 /* where a game's files stand (WORKSHOP_TITLE_*), and its value in words

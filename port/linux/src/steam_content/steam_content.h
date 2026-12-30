@@ -10,8 +10,9 @@ never sees a password. The sign-in gives a refresh token, kept in the
 game's data folder (owner-only permissions, never logged) with the
 account's name, a LoginID made at random once per install, and the Steam
 persona name to show; the token itself goes in the system's secret store
-where there is one (sc_secret.c), else in that file. Sign out deletes both
-and revokes the token at Steam.
+where there is one (sc_secret.c; the program's own on Android), else in
+that file (never on Android: store_required). Sign out deletes both and
+revokes the token at Steam.
 
 The LoginID: Steam keeps one session per account, public address and
 LoginID. The Steam client makes its LoginID from the computer's private
@@ -140,10 +141,26 @@ struct steam_content_host
 	void (*log)(const char *format, ...);
 	/* 1: the token only in the sign-in file, never the system's secret store (tests) */
 	int file_only;
+	/* the program's own secret store, where the system's is reached only
+	through the program (Android: a key in the Android Keystore, through
+	Java): its name for the player, and the token put, got (1 when found)
+	and deleted, as sc_secret.c's. Any thread calls them, one at a time.
+	NULL where the system's store is called directly (sc_secret.c) */
+	const char *secret_store_name;
+	int (*secret_put)(const char *account, const char *token);
+	int (*secret_get)(const char *account, char *token, int size);
+	void (*secret_delete)(const char *account);
+	/* 1: the token is never written in the sign-in file: a sign-in the
+	secret store won't take isn't kept (Android, whose data folder is
+	shared storage) */
+	int store_required;
 	/* the largest item (its files together) and file a download takes, in
 	bytes; 0 for STEAM_CONTENT_DEFAULT_ITEM_LIMIT and _FILE_LIMIT */
 	unsigned long long item_limit;
 	unsigned long long file_limit;
+	/* the disk space a download leaves free, in bytes: one that would take
+	more fails as STEAM_CONTENT_DISK_FULL before it starts; 0 for 64 MB */
+	unsigned long long keep_free;
 };
 
 void steam_content_init(const struct steam_content_host *host);
@@ -180,6 +197,32 @@ argument is bad */
 #define STEAM_CONTENT_DEPOT_ID(depot) (STEAM_CONTENT_DEPOT_BIT | (unsigned long long)(depot))
 int steam_content_get_depot(unsigned depot, const char *const *parts, int part_count, const char *library,
 	const char *install);
+/* where a depot's files go (steam_content_get_depot_placed and
+steam_content_check_depot): the files under each of parts (path prefixes
+inside the depot, each ending in '/') into the folder of the same index in
+targets (a whole path), the part's own path left off:
+"halo2/h2_maps_win64_dx11/shared.map" into <target>/shared.map. keep, when
+given, says which of those files are wanted (by their name inside the
+depot; 0 leaves one out). Nothing else in the targets is touched */
+struct steam_content_place
+{
+	const char *const *parts;
+	const char *const *targets;
+	int count;
+	int (*keep)(const char *name);
+};
+/* a depot of MCC put together as steam_content_get_depot's are, its files
+then moved into place's targets in place of MCC's install folder; queued
+with the items, its progress and cancel by STEAM_CONTENT_DEPOT_ID(depot) */
+int steam_content_get_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library);
+/* a depot looked at, nothing downloaded: Steam asked for its key (given
+only to an account that owns it) and its manifest. Its progress by
+STEAM_CONTENT_CHECK_ID(depot): INSTALLED, with total the bytes of the files
+place wants and done those of them already in their targets at their size;
+or FAILED (STEAM_CONTENT_NOT_OWNED: the account doesn't own it) */
+#define STEAM_CONTENT_CHECK_BIT 0x4000000000000000ull
+#define STEAM_CONTENT_CHECK_ID(depot) (STEAM_CONTENT_DEPOT_BIT | STEAM_CONTENT_CHECK_BIT | (unsigned long long)(depot))
+int steam_content_check_depot(unsigned depot, const struct steam_content_place *place, const char *library);
 /* an item's (or a depot's) progress: 1 if known this run */
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
