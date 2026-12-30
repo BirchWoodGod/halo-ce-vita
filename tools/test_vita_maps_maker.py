@@ -102,9 +102,10 @@ static int copy(char const *result_path)
 	int image_pass = is("HALO_H3_LEVEL_IMAGE_WRITE", "1"), k;
 	FILE *file;
 
-	if (test && !strncmp(test, "host:", 5))
+	/* (a local game: the copy never takes the network's port, so a make runs beside a game that holds it) */
+	if (test && !strncmp(test, "local:", 6))
 	{
-		snprintf(level, sizeof(level), "%s", test + 5);
+		snprintf(level, sizeof(level), "%s", test + 6);
 		if (strchr(level, ':'))
 			*strchr(level, ':') = 0;
 	}
