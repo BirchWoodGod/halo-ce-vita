@@ -710,4 +710,30 @@ void determinism_check_tick_end(
 {
 }
 
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+/* a console's network test for its menus' games alone
+(HALO_CONSOLE_NETWORK_TEST_MENU_ONLY, halo_port_features.h): the cameras, the
+saved game and the test's update still ask these (observer.h's declaration is
+the network test's), so they answer that nothing is checked */
+boolean determinism_campaign_active(
+	void)
+{
+	return FALSE;
+}
+
+void determinism_campaign_update(
+	boolean menu_loaded)
+{
+	(void)menu_loaded;
+}
+
+real_euler_angles2d const *determinism_camera_facing(
+	short local_player_index)
+{
+	(void)local_player_index;
+	return NULL;
+}
+
+#endif
+
 #endif
