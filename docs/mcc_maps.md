@@ -135,7 +135,7 @@ in the folder: the id on the first line and, optionally, the title on the
 second. The host sends the id and title in the map name's reserved tail
 (`mcc_workshop.c`). MCC protocol 64 versions this extension without changing
 the settings record's size; older MCC peers are refused. Xbox/CE retain
-OpenCE protocol 41. See the [wire contract](../port/linux/NETCODE.md#gulchce-crossplay-boundary).
+OpenCE protocol 41. See the [wire contract](delta/peer.md#mcc-games).
 
 The item is advisory: the level filename and content fingerprint still decide
 admission. A known local item is recognized even if its older package lacks
@@ -443,7 +443,7 @@ remains for checkpoint identity and engine bookkeeping; it is no longer the
 MCC network content proof. Existing save identities are unchanged by SHA-256.
 MCC peers need matching GulchCE MCC protocols. Xbox and Custom Edition retain
 their original matching/loading behavior and the OpenCE protocol baseline
-specified in [the crossplay boundary](../port/linux/NETCODE.md#gulchce-crossplay-boundary). Network
+specified in [the crossplay boundary](delta/peer.md#mcc-games). Network
 support uses OpenCE's host-authoritative engine, not official MCC clients.
 
 The shared identity integration uses the settings record's appended digest,
