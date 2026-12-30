@@ -706,6 +706,7 @@ void weapon_ready(
 	return;
 }
 
+/* checked against the retail Xbox game (0x000bf950): the same */
 boolean weapon_put_away(
 	long weapon_index,
 	boolean immediate)
@@ -2334,7 +2335,7 @@ static long weapon_effect_new(
 	return result;
 }
 
-// TODO: finish
+/* checked against the retail Xbox game (0x000bf870): the same */
 static void weapon_reset(
 	long weapon_index)
 {
@@ -2410,6 +2411,8 @@ void weapon_preprocess_node_orientations(
 	return;
 }
 
+/* checked against the retail Xbox game (0x000bef70): the same state and
+animation table */
 static boolean weapon_set_state(
 	long weapon_index,
 	short new_state,
