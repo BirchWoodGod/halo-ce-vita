@@ -75,11 +75,20 @@ render's walk finds is copied whole, by its slot, and drawn from the copy:
 the tick deletes particles and gives their slots to new ones while the
 render reads them (a particle then read half as the new one: an object of
 NONE, a node of -1). A slot the tick touched since the walk found it gives
-the particle as the tick deleted it (kept until the join) */
-static struct particle_datum render_particles_copies[MAXIMUM_RENDERED_PARTICLES];
+the particle as the tick deleted it (kept until the join). The copies are
+on render_particles' stack (the game thread's), as many as the Xbox drew at
+most; a particle past them is read live, as without the copies */
+enum
+{
+	RENDER_PARTICLE_COPIES = 1024
+};
+static struct particle_datum *render_particles_copies;
+/* (by slot: the particle's copy, or NONE: read live) */
+static short *render_particles_copy_of_slot;
 static boolean render_particles_copying;
 #define RENDERED_PARTICLE_GET(rendered) \
-	(render_particles_copying ? &render_particles_copies[(word)(rendered)->particle_index] : \
+	(render_particles_copying && render_particles_copy_of_slot[(word)(rendered)->particle_index] != NONE ? \
+		&render_particles_copies[render_particles_copy_of_slot[(word)(rendered)->particle_index]] : \
 		particle_get((rendered)->particle_index))
 #define PLACE_OBJECT_INDEX place_object_index
 #define PLACE_NODE_INDEX place_node_index
@@ -244,16 +253,24 @@ static short render_particles_run_keys[MAXIMUM_RENDERED_PARTICLES];
 static short render_particles_run_order[MAXIMUM_RENDERED_PARTICLES];
 
 #ifdef HALO_CONSOLE_TICK_OVERLAP
-/* the walk's copy of a particle (NULL: none to draw) */
+/* the walk's copy of a particle (the live one past the copies; NULL: none
+to draw) */
 static struct particle_datum *render_particle_copy(
 	long particle_index,
-	struct particle_datum *live)
+	struct particle_datum *live,
+	short *copy_count)
 {
 	word slot = (word)particle_index;
-	struct particle_datum *copy = &render_particles_copies[slot];
+	struct particle_datum *copy;
 
 	if (slot >= MAXIMUM_RENDERED_PARTICLES)
 		return NULL;
+	if (*copy_count >= RENDER_PARTICLE_COPIES)
+	{
+		render_particles_copy_of_slot[slot] = NONE;
+		return live;
+	}
+	copy = &render_particles_copies[*copy_count];
 	csmemcpy(copy, live, sizeof(*copy));
 	/* (the tick marks a slot before it writes a new particle in it) */
 	__atomic_thread_fence(__ATOMIC_ACQUIRE);
@@ -267,6 +284,8 @@ static struct particle_datum *render_particle_copy(
 			return NULL;
 		csmemcpy(copy, kept, sizeof(*copy));
 	}
+	render_particles_copy_of_slot[slot] = *copy_count;
+	(*copy_count)++;
 	return copy;
 }
 
@@ -742,11 +761,18 @@ void render_particles(
 	weapon's), and one in how many of them tuning.particle_thinning draws */
 	long loose_particle_count = 0;
 	short thinning = 1;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	struct particle_datum copies[RENDER_PARTICLE_COPIES];
+	short copy_of_slot[MAXIMUM_RENDERED_PARTICLES];
+	short copy_count = 0;
+#endif
 
 	rendered_particle_count = 0;
 	profile_enter(render_particles_section);
 #ifdef HALO_CONSOLE_TICK_OVERLAP
 	render_particles_copying = halo_epoch_render_overlapped();
+	render_particles_copies = copies;
+	render_particles_copy_of_slot = copy_of_slot;
 #endif
 
 	if (render_particles_enabled)
@@ -768,7 +794,7 @@ void render_particles(
 			boolean owned_by_local_player;
 
 #ifdef HALO_CONSOLE_TICK_OVERLAP
-			if (render_particles_copying && !(particle = render_particle_copy(particle_index, particle)))
+			if (render_particles_copying && !(particle = render_particle_copy(particle_index, particle, &copy_count)))
 				continue;
 #endif
 			owned_by_local_player =
@@ -1088,6 +1114,10 @@ void render_particles(
 		}
 	}
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	/* (the copies were this call's) */
+	render_particles_copying = FALSE;
+#endif
 	profile_exit(render_particles_section);
 	return;
 }
