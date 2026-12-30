@@ -100,9 +100,10 @@ enum
 enum { BLOWS = 8 };
 
 /* (TITLE_RESULTS_RECORD_ON_HEAP: the record made in the C library's heap when a game it hosts starts recording, and let
-go when the game ends or stops - 390 KB of the Vita's static memory. Off for now: on the Vita a hosted Halo 3 game's end
-then hung in the C library's malloc, its heap damaged - something writes past the record -, and the report never
-opened; with the record static it does. Back on once that is found) */
+go when the game ends or stops - the Vita's static memory. Off for now: in the Vita's units calloc is the modes' heap's
+(h2_heap_calloc), and the record went back with the C library's free - a hosted Halo 3 game's end then hung in the C
+library's malloc, its heap damaged, and the report never opened; with the record static it does. Back on with the
+allocation and the free from one heap) */
 #if defined(HALO_VITA) && defined(TITLE_RESULTS_RECORD_ON_HEAP)
 /* (the Vita: made in the C library's heap when a game it hosts starts recording, and let go when the game ends or
 stops - 390 KB of its static memory, which every game and menu had to spare; with no room the game is not recorded) */
