@@ -1390,8 +1390,10 @@ invite (the tunnel to it), or on the local network, as a picked game is */
 static void rejoin(
 	void)
 {
+	boolean wake = browser_screen.wake_rejoin;
+
 	browser_screen.rejoin_pending = FALSE;
-	if (browser_screen.wake_rejoin)
+	if (wake)
 		platform_log("steam deck: joining the game again after the sleep%s",
 			browser_screen.rejoin_invite[0] ? " (through its invite)" : " (on the local network)");
 	else
@@ -1407,6 +1409,10 @@ static void rejoin(
 	}
 	browser_screen.connecting = TRUE;
 	browser_screen.connecting_map_checked = FALSE;
+	/* (after a sleep, straight back into the game under way, without the
+	lobby's preview of it: the player was in it a moment ago) */
+	if (wake)
+		browser_screen.connecting_previewed = TRUE;
 	csstrncpy(browser_screen.connecting_invite, browser_screen.rejoin_host, sizeof(browser_screen.connecting_invite) - 1);
 	browser_screen.connecting_invite[sizeof(browser_screen.connecting_invite) - 1] = 0;
 	browser_screen.connecting_time = system_milliseconds();
