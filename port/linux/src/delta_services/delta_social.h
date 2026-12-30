@@ -137,6 +137,9 @@ struct delta_social_recent
 	char status[DELTA_SOCIAL_STATUS_SIZE];
 	int is_friend;
 	int requested;
+	/* their Halo 2 look (appearance sync's "appearance": colors, emblem,
+	flags, model), "" not known */
+	char halo2_look[48];
 };
 
 /* the summary a menu line shows */
@@ -196,6 +199,15 @@ int delta_social_pending(int title, struct delta_social_invite *rows, int most);
 /* RECENT: the players played with lately, up to most: the count, or
 DELTA_SERVICE_OFFLINE / _WAITING */
 int delta_social_recent(struct delta_social_recent *rows, int most);
+/* A on a recent player's row: their game asked of the site as a friend's
+is (POST /v1/social/join: the site says whether it takes this player - a
+game open to anyone does), answered by delta_social_join_answer. As
+delta_social_join, with "They aren't on your recent players." for a handle
+not on the list */
+int delta_social_join_recent(const char *handle, char *line, int size);
+/* a Halo 2 look's model and first color: 1 when look is one (8 numbers up
+to 255), else 0 (*model 0 Spartan, 1 Elite) */
+int delta_social_halo2_look(const char *look, int *model, int *color);
 /* a row's flags, as delta_social_people makes them (for a friend's
 handle): 0 for none known */
 unsigned delta_social_flags(int title, const char *handle);

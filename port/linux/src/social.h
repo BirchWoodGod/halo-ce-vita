@@ -436,6 +436,9 @@ struct social_recent
 	int requested;
 	/* verified in a game this run (not from the site) */
 	int here;
+	/* their Halo 2 look as appearance sync keeps it (8 numbers: colors,
+	emblem, flags, model), "" not said (a site from before) */
+	char halo2_look[48];
 };
 
 /* this run's verified players, newest first */

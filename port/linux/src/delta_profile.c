@@ -1180,6 +1180,36 @@ static void read_social_request(struct reader *reader, struct social_request *re
 	}
 }
 
+/* a recent player's looks ({"<title>": {field: value}}, appearance sync's
+shape): Halo 2's "appearance" kept, the rest passed over */
+static void read_recent_looks(struct reader *reader, struct social_recent *player)
+{
+	char title[8], field[32];
+	int first = 1, inner;
+
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, title, sizeof(title), &first))
+	{
+		if (strcmp(title, "2") || !take(reader, '{'))
+		{
+			skip_value(reader, 1);
+			continue;
+		}
+		inner = 1;
+		while (!reader->failed && member(reader, field, sizeof(field), &inner))
+		{
+			if (!strcmp(field, "appearance"))
+				text_value(reader, player->halo2_look, sizeof(player->halo2_look));
+			else
+				skip_value(reader, 1);
+		}
+	}
+}
+
 static void read_social_recent(struct reader *reader, struct social_recent *player)
 {
 	char key[32];
@@ -1205,6 +1235,9 @@ static void read_social_recent(struct reader *reader, struct social_recent *play
 			player->is_friend = boolean_value(reader);
 		else if (!strcmp(key, "requested"))
 			player->requested = boolean_value(reader);
+		/* (their looks: newer sites') */
+		else if (!strcmp(key, "looks"))
+			read_recent_looks(reader, player);
 		else
 			skip_value(reader, 1);
 	}
