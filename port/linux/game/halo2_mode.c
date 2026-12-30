@@ -1111,8 +1111,11 @@ static unsigned long halo2_mode_resident_kb(
 #ifdef __linux__
 	/* (read by the system calls themselves: the game's fopen and open take a
 	path as one of the game's own files and found no /proc there - the log
-	said 0 KB) */
+	said 0 KB; Android's unistd.h always declares syscall, the C library's
+	only for _DEFAULT_SOURCE, which the game's units don't have) */
+#ifndef __ANDROID__
 	long syscall(long number, ...);
+#endif
 	char text[2048];
 	int fd = (int)syscall(SYS_openat, -100L /* AT_FDCWD */, "/proc/self/status", 0L /* O_RDONLY */);
 	long got = fd >= 0 ? read(fd, text, sizeof(text) - 1) : -1;
@@ -3688,6 +3691,16 @@ int halo2_mode_menu_lobby_holds_input(void)
 #endif
 }
 
+#ifdef HALO_HALO2
+/* (halo2_hooks.h HALO2_HOOK_PAUSE, any controller's START in a game) */
+int halo2_mode_menu_pause_open_controller(short controller)
+{
+	if (halo2_mode_game() == 3)
+		return h3_pause_open_controller(controller);
+	return controller == 0 && halo2_mode_game() == 2 && h2_menu_pause_open();
+}
+#endif
+
 int halo2_mode_menu_pause_open(void)
 {
 #ifdef HALO_HALO2
@@ -3723,10 +3736,55 @@ int halo2_mode_menu_takes_pad(void)
 /* (ui_widget.c's menus check, Halo 2 and Halo 3 builds only) whether Halo 3's own front end - its main menu level's
 menus, Chupathingy's or the basic one over this engine's main menu, the shell standing in for the menus - has the
 keyboard: its keys are then the menus' (the arrows the d-pad, Enter A, Escape B, WASD the stick: xinput_sdl.c
-keyboard_gamepad), not the game's controls, which none of those menus reads. 0 in Halo 1 and Halo 2 */
+keyboard_gamepad), not the game's controls, which none of those menus reads. And Halo 3's pause on a level
+(h3_pause.c), as Halo 2's own pause has them (h2_menu_pointer_wanted): before, its arrows and Enter were the game's
+controls under it, and only Escape - the game's Start - reached it. It keeps the keyboard until the key that closed
+it is let go of (h3_pause_has_controller): an Escape still held is not the game's Start again, opening it anew. 0 in
+Halo 1 and Halo 2 */
 int halo2_mode_menu_takes_keyboard(void)
 {
-	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in());
+	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in() || h3_pause_has_controller(0));
+}
+
+/* (ui_widget.c, each frame, Halo 2 and Halo 3 builds only) the mouse, handed to Halo 3's menu on the screen - the
+pause, the basic front end, the Xbox 360's front end (h3_menu_pointer.h) -: TRUE when one took it, none of it then
+left for this engine's menus hidden under it. FALSE in Halo 1 and Halo 2 */
+int halo2_mode_menu_pointer_take(struct halo_ui_pointer *pointer)
+{
+	boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer);
+	boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer);
+
+	extern boolean invite_prompt_active(void);
+
+	if (halo2_mode_game() != 3 || invite_prompt_active())
+		return FALSE;
+	/* (the Guide, the Forge menu and this engine's controls page, drawn over Halo 3's menus, take the pointer
+	themselves: ui_widget.c) */
+#ifdef HALO_GUIDE
+	{
+		extern boolean guide_active(void);
+
+		if (guide_active())
+			return FALSE;
+	}
+#endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+	{
+		extern boolean forge_menu_active(void);
+
+		if (forge_menu_active())
+			return FALSE;
+	}
+#endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	{
+		boolean menu_controls_up(void);
+
+		if (menu_controls_up())
+			return FALSE;
+	}
+#endif
+	return h3_pause_pointer_take(pointer) || h3_menu_basic_pointer_take(pointer) || h3_menu_pointer_take(pointer);
 }
 
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
@@ -3968,15 +4026,16 @@ static boolean identity_refused(
 	if (!delta_content_refused(verdict))
 		return FALSE;
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
-	/* (Halo 2: the other set of a map measured to play the same - an Xbox
-	host's Lockout on MCC's files, or the reverse -: joined, the game's
-	messages naming tags by name, h2_tag_map.c; the host's level checked
-	once it is loaded, by its digest with its build stamp, h2_net_stamp.c) */
+	/* (the other set of a map measured to play the same - an Xbox host's
+	Lockout on MCC's files, a 360 host's Guardian on MCC's, or the reverse -:
+	joined, the game's messages naming tags by name, h2_tag_map.c; the host's
+	level checked once it is loaded, by its digest with its build stamp,
+	h2_net_stamp.c) */
 	if (name && delta_content_other_set_playable(title, version, mine, name))
 	{
 		h2_tag_map_set_other_set(TRUE);
-		platform_log("halo2: joining the game on %s on the other set of its files (%08lx, ours %08lx): measured to play the same",
-			map_name, version, mine);
+		platform_log("halo%d: joining the game on %s on the other set of its files (%08lx, ours %08lx): measured to play the same",
+			title == TITLE_HALO3 ? 3 : 2, map_name, version, mine);
 		return FALSE;
 	}
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,

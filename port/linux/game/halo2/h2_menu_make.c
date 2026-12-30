@@ -1288,6 +1288,7 @@ static struct
 	{ H2_MENU_SCREEN_LOBBY, "game_setup", NULL },
 	{ H2_MENU_SCREEN_LOBBY, "game_start_when_you_get_off_your_ass", NULL },
 	{ H2_MENU_SCREEN_LOBBY, "not_squad_leader", NULL },
+	{ H2_MENU_SCREEN_LOBBY, "players_needed", NULL },
 	{ H2_MENU_SCREEN_LOBBY, "game_start_countdown_in_progress", NULL },
 	{ H2_MENU_SCREEN_LOBBY, "game_start_countdown_in_progress_not_leader", NULL },
 	{ H2_MENU_SCREEN_LOBBY, "open", NULL },

@@ -774,6 +774,34 @@ H3_ALIGN static void x360_shared_drop_other(struct h3_cache *cache)
 	free(addresses);
 }
 
+/* (h3_cache.h) a parked translation freed now, for a caller that knows the
+map is not read again soon (a console's level a few seconds into its game,
+its first frames' reads done): a cache of the map opened later makes it
+again */
+H3_ALIGN long h3_cache_translation_unpark(void)
+{
+	unsigned char *data = NULL;
+	unsigned long *groups = NULL, *addresses = NULL;
+	long kb = 0;
+
+	pthread_mutex_lock(&x360_shared_lock);
+	if (x360_shared.data && x360_shared.references > 0)
+		kb = -1;
+	else if (x360_shared.data)
+	{
+		kb = (long)(x360_shared.size / 1024);
+		data = x360_shared.data;
+		groups = x360_shared.tag_groups;
+		addresses = x360_shared.tag_addresses;
+		memset(&x360_shared, 0, sizeof(x360_shared));
+	}
+	pthread_mutex_unlock(&x360_shared_lock);
+	free(data);
+	free(groups);
+	free(addresses);
+	return kb;
+}
+
 /* an Xbox 360 map's names, string ids and tags (h3_x360.h): its tag section
 read whole and rebuilt in MCC's layout; FALSE and why if not */
 H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *header, char *why, long why_size)

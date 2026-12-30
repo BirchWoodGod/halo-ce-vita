@@ -33,7 +33,7 @@ Change any single look setting after that and the row shows **CUSTOM**.
 | RENDERER | Setup screen, DISPLAY tab | Direct3D 12 on Windows, Metal on a Mac, Vulkan on Linux, FreeBSD and Android. **OPENGL (FALLBACK)** if those fail. |
 | MASTER, MUSIC and EFFECTS VOLUME | Audio Setup | The volumes. |
 | OUTPUT | Audio Setup | Which speakers or headphones play the sound. |
-| LOUDNESS | Setup screen, SOUND tab, or the Guide | **XBOX** plays at the original Xbox's level, which is quiet. **LOUDER** plays it 6 dB louder. |
+| LOUDNESS | Setup screen, SOUND tab | **XBOX** plays at the original Xbox's level, which is quiet. **LOUDER** plays it 6 dB louder. |
 | INTERNET PLAY | Network Setup | Off plays offline and on your own network only. |
 | MAP DOWNLOADS | Network Setup | Whether the game asks before it downloads a missing map. |
 | UPDATES | Network Setup | Update checks, and which builds you get. |

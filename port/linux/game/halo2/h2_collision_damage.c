@@ -1,8 +1,20 @@
-/* Not yet confirmed against the original game. The rules (1)-(4) here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The rules (1)-(4) here are checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  (1) weapons/impact_damage_events.cpp:269
+      physlib_collision_apply_transferred_damage @0x1da6d0 (over a quarter
+      of the impulse, k_transferred_damage_impulse_fraction 0.25; none under
+      k_transferred_damage_minimum_speed 1.5 wu/s);
+  (2) impact_damage_events.cpp:198 physlib_collision_apply_speed_damage
+      @0x1da9e0 (k_speed_damage_minimum_speed 4 wu/s);
+  (3) the recent-impact window, 0.35 s (impact_damage_events.cpp:179);
+  (4) physics/physlib_component_collision_damage.cpp:76
+      physlib_component_apply_collision_damage @0x1d96d0.
+One known difference is kept on purpose: retail places transferred damage
+at the level's origin (its position argument is unused); ours uses the
+real contact point.
+The observations below still compare the real game (MCC, or the H2EK's
+tag test run as a program) against this port on the retail maps.
   (1)   the other object's blow: over a quarter of the fixed impulse, the
         other's share of the faster speed times its transfer scale times the
         larger impulse is a force (none when both are under 1.5 wu/s), the

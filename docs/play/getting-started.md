@@ -98,10 +98,12 @@ You need Android 9 or later on a 64-bit phone, tablet or handheld.
 1. Download `Chupathingy-<version>-Android-arm64.apk`.
 2. Open it to install it. Your phone may ask you to allow installs from your browser or file manager first.
 3. Copy your disc image to the phone.
-4. Start Chupathingy, press the button and pick your disc image.
+4. Start Chupathingy, press **Choose disc image** and pick it. With the `.map` files instead, press **Choose maps**.
 5. Wait while it copies the maps (about 1.8 GB). Then the game starts. You can delete the disc image afterwards.
 
-Touch controls work, and so does a controller. A new version installs over the old one and keeps your saves.
+If you own Halo: The Master Chief Collection on Steam, you can skip the copying for Halo 2, Halo 3 and Halo CE. Choose **Download from Steam (MCC)** in **Import maps, SPV3, Lua** (or the Guide's **IMPORT MAPS**), link Steam once, and the files for each game you own come straight from Steam. The row says how much space it needs. Halo itself still needs its Xbox maps; see [Android handhelds](../android-handhelds.md) and the [Android app's README](../../port/android/README.md).
+
+Touch controls work, and so does a controller. A new version installs over the old one and keeps your saves. On a gaming handheld, see [Android handhelds](../android-handhelds.md).
 
 ## FreeBSD
 

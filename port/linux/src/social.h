@@ -958,6 +958,8 @@ struct social_match
 	char match[SOCIAL_MATCH_ID_SIZE];
 	char map[SOCIAL_MATCH_NAME_SIZE];
 	char game_type[SOCIAL_MATCH_NAME_SIZE];
+	/* the starting weapons over the game type's ("br": the battle rifle start; "" its own) */
+	char loadout[SOCIAL_MATCH_NAME_SIZE];
 	/* 0 red, 1 blue, -1 none */
 	int team;
 	char join[SOCIAL_PARTY_LINK_SIZE];

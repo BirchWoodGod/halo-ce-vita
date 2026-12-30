@@ -127,8 +127,18 @@ kicked or banned player's leaving is recorded as such. Delta Control's
 audit hands each action to `server_roles_set_recorder()`'s recorder, on any
 thread; `server/platform/server_events.c` queues it
  for the game's thread. A game that ends with everyone gone is sent as `empty`; a
-server that stops mid-game sends nothing for it. Anti-cheat `flags` are a
-schema slot with nothing filling it yet.
+server that stops mid-game sends nothing for it.
+
+Flags: a dedicated server's suspicion flags (its combat checks,
+`server_combat.c`: aim, fire rate, hits through walls, impossible damage
+and the rest of `combat.log`'s rules) go in `flags` as they are raised, so
+they reach the network's moderators and not just the one server: `kind` is
+the rule's name, `detail` its evidence (the game's numbers, never an
+address), `severity` 1 when it was only noted, 2 when the rule's action
+kicked the player, 3 when it banned them. A flag is never an action of the
+network's: moderators look at it. A player not on Chupathingy gets no flag
+row, as with every other event row about them; the server's own log still
+has it.
 
 ## Medals
 

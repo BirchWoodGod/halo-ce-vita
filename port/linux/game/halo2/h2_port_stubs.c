@@ -159,9 +159,18 @@ static boolean h2_save_campaign_level(void)
 		h2_campaign_level_index(tag_get_name(global_scenario_index)) != NONE;
 }
 
+/* (game_state_xbox.c) the profile's save file in Halo 2 and Halo 3 modes:
+never Halo CE's savegame.bin, which a Halo 3 mission's SAVE AND QUIT
+(h3_pause.c) and a Halo 2 multiplayer level's header read used to write over
+or open. Halo 3's is savegame_h3.bin (ODST's savegame_odst.bin), written by
+SAVE AND QUIT and read back when the mission starts again; Halo 2's is
+savegame_h2.bin */
 char const *halo2_save_file_name(void)
 {
-	return h2_save_chosen == 2 || h2_save_campaign_level() ? "savegame_h2.bin" : "savegame.bin";
+	boolean halo3_mode_active(void);
+	boolean halo3odst_mode_active(void);
+
+	return halo3odst_mode_active() ? "savegame_odst.bin" : halo3_mode_active() ? "savegame_h3.bin" : "savegame_h2.bin";
 }
 
 int halo2_checkpoint_to_profile(int begin)

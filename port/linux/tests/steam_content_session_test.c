@@ -274,6 +274,35 @@ static void fake_close(struct sc_cm *cm)
 	cm->connection = NULL;
 }
 
+/* ---------- the program's own secret store ("store" modes: Android's, a test stand-in) */
+
+static char program_token[256];
+static int program_refuses;
+
+static int program_put(const char *account, const char *token)
+{
+	(void)account;
+	if (program_refuses)
+		return 0;
+	snprintf(program_token, sizeof(program_token), "%s", token);
+	return 1;
+}
+
+static int program_get(const char *account, char *token, int size)
+{
+	(void)account;
+	if (!program_token[0])
+		return 0;
+	snprintf(token, (size_t)size, "%s", program_token);
+	return 1;
+}
+
+static void program_delete(const char *account)
+{
+	(void)account;
+	program_token[0] = 0;
+}
+
 /* ---------- the run */
 
 static int run(const char *data, const char *library, const char *server, int count, const char *mode)
@@ -307,6 +336,19 @@ static int run(const char *data, const char *library, const char *server, int co
 	snprintf(host.data_folder, sizeof(host.data_folder), "%s", data);
 	host.log = log_line;
 	host.file_only = 1;
+	/* (store-...: the program's own store, the token never in the file,
+	as the Android app has it; store-refuse: a store that takes nothing) */
+	if (!strncmp(mode, "store-", 6))
+	{
+		host.file_only = 0;
+		host.store_required = 1;
+		host.secret_store_name = "the test's store";
+		host.secret_put = program_put;
+		host.secret_get = program_get;
+		host.secret_delete = program_delete;
+		program_refuses = !strcmp(mode, "store-refuse");
+		fake.mode = "rotate";
+	}
 	steam_content_init(&host);
 	/* (asked for as a player asks: a few at a time, more as they finish) */
 	while (next < count || waiting_count)
@@ -361,6 +403,7 @@ static int run(const char *data, const char *library, const char *server, int co
 	if (file)
 		fclose(file);
 	printf("stored %s\n", stored);
+	printf("store %s\n", program_token[0] ? program_token : "none");
 	return 0;
 }
 

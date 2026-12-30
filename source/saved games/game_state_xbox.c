@@ -955,7 +955,8 @@ boolean game_state_read_persistent_storage_header_in(
 	boolean result = FALSE;
 	size_t length = directory ? strlen(directory) : 0;
 
-	if (!length || length + sizeof("\\savegame.bin") > sizeof(path))
+	/* port: room for the longest name a profile's save has (ODST's, h2_port_stubs.c) */
+	if (!length || length + sizeof("\\savegame_odst.bin") > sizeof(path))
 		return FALSE;
 	strcpy(path, directory);
 	if (path[length - 1] != '\\')

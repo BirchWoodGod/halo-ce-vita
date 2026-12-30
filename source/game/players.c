@@ -2580,6 +2580,15 @@ boolean players_respawn_coop(
 
 	players_globals->respawn_failure = 0;
 	result = FALSE;
+	/* port: Stubbs mode only: its scripts turn co-op respawns off
+	(player_enable_respawn, port/common/modes/stubbs/game/stubbs_functions.c);
+	as in the retail Stubbs game an unforced respawn then fails with a
+	reason of its own */
+	if (!players_globals->respawn_failed && stubbs_mode_active() && stubbs_functions_respawn_disabled())
+	{
+		players_globals->respawn_failure = 5;
+		goto result_complete;
+	}
 	if (!players_globals->respawn_failed)
 	{
 		if (dangerous_projectiles_near_player() ||
@@ -4159,7 +4168,7 @@ static void player_set_action_result(
 			&object_get(player->action_object_index)->object.position;
 		new_position = &object_get(object_index)->object.position;
 		set_action = distance3d(unit_position, current_position) >
-			distance3d(unit_position, new_position);
+			distance3d(unit_position, new_position); HALO2(if (action_result == _player_action_result_enter_vehicle || action_result == _player_action_result_evict_from_vehicle) { boolean h3_level_direct_loaded(void); boolean h3_gameplay_seat_vehicle_nearer(long, long, long, boolean *); if (h3_level_direct_loaded()) h3_gameplay_seat_vehicle_nearer(player->unit_index, object_index, player->action_object_index, &set_action); /* (port: on a Halo 3 level, of two vehicles offering a seat the one with the lower aim score wins - h3_gameplay.c) */ })
 	}
 	else if (action_result > player->action_result)
 	{
@@ -4951,6 +4960,7 @@ void players_update_before_game(
 		mpbots_update_actions(actions);
 #endif
 		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
+		HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film records the tick's actions, or puts its own in their place (port/linux/game/halo2/h3_film.c) */ void h3_film_actions(struct player_action *); h3_film_actions(actions); })
 		while (player = data_iterator_next(&iterator))
 		{
 			action_index = (short)iterator.datum_index;

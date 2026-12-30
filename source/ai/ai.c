@@ -243,6 +243,7 @@ symbols in this file:
 #include "main/console.h"
 #endif
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 
 #undef COLLISIONS_EXTERNAL_COLLISION_TEST_LINE
 #undef REAL_MATH_EXTERNAL_NORMALIZE3D
@@ -1207,6 +1208,8 @@ void ai_update_team_status(
 			struct unit_datum *unit = unit_get(prop->unit_index);
 
 			prop->team_index = unit->object.owner_team_index;
+			/* port: (Stubbs mode) the team a disguise shows this actor */
+			prop->team_index = stubbs_functions_prop_team(actor_iterator.index, prop->unit_index, prop->team_index);
 			prop->enemy = game_team_is_enemy(
 				actor->meta.team_index,
 				prop->team_index);

@@ -1,6 +1,6 @@
 # MCC Workshop
 
-Chupathingy can play Halo CE maps from the Steam Workshop of
+Chupathingy can play Halo CE, Halo 2 and Halo 3 maps from the Steam Workshop of
 Halo: The Master Chief Collection (MCC). You need to own MCC on Steam. The
 files come from your own Steam account and stay in your own folders. The
 game reads them where they are and never copies them.
@@ -17,7 +17,7 @@ An author who doesn't want an item played outside MCC can ask in the issue track
 ## Setting up
 
 The game downloads Workshop items itself, straight from Steam, on Windows,
-Mac and Linux. It needs no Steam client and no steamcmd.
+Mac, Linux and the Android app. It needs no Steam client and no steamcmd.
 
 1. **Link Steam.** While Steam isn't linked, a **STEAM** row (NOT LINKED)
    sits at the top of the list. Pick it, or press **GET** on an item, or
@@ -30,10 +30,28 @@ Mac and Linux. It needs no Steam client and no steamcmd.
 
 The game keeps the sign-in in the macOS Keychain (Windows: a file sealed to
 your Windows account; Linux: your desktop's keyring, else a private file in
-the data folder, which is not encrypted). Choose **STEAM ACCOUNT** again and
+the data folder, which is not encrypted; Android: a file in the app's
+private storage, sealed by a key that stays in the Android Keystore, never
+in the data folder). Choose **STEAM ACCOUNT** again and
 **UNLINK** to forget it: the game also tells Steam to revoke it.
 
 Your running Steam app stays signed in while the game downloads.
+
+**Your own MCC files on Android.** The Workshop tab's **HALO 2 FROM YOUR
+MCC**, **HALO 3 FROM YOUR MCC** and **HALO CE FROM YOUR MCC** rows work on
+the phone too (the import's **Download from Steam (MCC)** opens them). There
+the game first asks Steam whether your account owns the game and shows the
+size, then **GET** downloads only the files the game reads: Halo 2's maps
+into `maps_halo2_mcc` and its fonts into `h2_fonts`, Halo 3's into
+`maps_halo3_mcc`, beside `assets_halo`, and Halo CE's into the game's own
+Steam library. See [Halo 2 on Android](halo2.md#on-android).
+
+**On Android.** The phone can't scan its own screen, so the sign-in window
+also has **STEAM APP**, which hands the code's link to the phone: where the
+Steam app takes it, approve it there. Or scan the code with the Steam app on
+another phone or tablet signed in to the same account. The downloads go in the app's own data folder; there is no
+**WORKSHOP FOLDER** setting and no **STEAM'S MCC MAPS**, as the phone has
+no Steam library of its own.
 
 Items already downloaded never need the link: after you unlink, with Steam
 closed and no internet, they still show as **Installed** and in the map
@@ -133,8 +151,8 @@ campaign level, which our host doesn't plan yet.
 
 ## Halo 2 and Halo 3 custom maps
 
-Halo 2 and Halo 3 Workshop items are custom maps for those modes. They
-aren't listed in the Workshop tab yet (#4418).
+Halo 2 and Halo 3 Workshop items are custom maps for those modes. They're
+listed in the Workshop tab, and their maps join the modes' map menus.
 
 A custom map is never taken for a stock map. Some reuse a stock map's
 header name or scenario path: Coldsnap's header says `snowbound` and its

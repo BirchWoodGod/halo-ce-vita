@@ -58,7 +58,7 @@ You need your own copy of each game. Chupathingy never includes or downloads Mic
 - **Halo 3: ODST (Alpha)**, Campaign and Firefight, offline, with two players on one screen.
 - **Halo: Combat Evolved**, the Xbox game: the campaign, co-op and every multiplayer map from your disc. It plays like the original, and every extra is a setting.
 - **Halo PC, Custom Edition and HaloMD maps**, beside the Xbox maps.
-- **MCC Workshop maps** and campaigns, from your Halo: The Master Chief Collection on Steam.
+- **MCC Workshop** maps and campaigns for Halo CE, and Workshop maps for Halo 2 and Halo 3, from your Halo: The Master Chief Collection on Steam.
 - **Halo CE+ Xbox**, VKMT's map pack, with its own menus.
 - **SPV3**, the SPV3 team's campaign mod.
 - **Stubbs the Zombie (Beta)**, all twelve levels, with two players on one screen if you like.
@@ -129,7 +129,7 @@ More in [Online](https://docs.chupathingy.org/online/). To run a server, see [Ho
 ## Mods and maps
 
 - **Custom Edition maps** go in their own folders beside the Xbox maps. Join a game on a map you don't have, and the game can get it from the host once you allow it.
-- **MCC Workshop** maps and campaigns come from the Delta Guide's **WORKSHOP** page, if you have MCC on Steam. [How](docs/mcc.md).
+- **MCC Workshop** maps for Halo CE, Halo 2 and Halo 3 come from the Delta Guide's **WORKSHOP** page, if you have MCC on Steam. Halo 2 and Halo 3 Workshop maps play on MCC's files. [How](docs/mcc.md).
 - **SPV3 3.3.0** installs from **ADD SPV3** on the setup screen's **MAPS** page. [How](docs/spv3.md).
 - **Lua** scripts for Chimera run in the game, and SAPP scripts run on servers.
 - **Forge**, the map layout editor, is in the Multiplayer menu on computers.
@@ -195,7 +195,9 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   (`port/assets/buttons_hd`); not under our license. Controller button icons
   by snapchipper (CC0). The Duke's Dark Gems buttons by saulob and MrBruh,
   from OpenCE before its license change (CC0), by way of OpenH1
-  (`port/assets/buttons_dark`).
+  (`port/assets/buttons_dark`). The Xbox 360 and Xbox Slim buttons are
+  chester's redraws from OpenCE, used under GPL-3.0 with his permission
+  (`port/assets/buttons_360`).
 - Grifball: SlappyThePirate's "Grifball Beta" court, used with credit; the
   map isn't included.
 - Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Halo Classic
