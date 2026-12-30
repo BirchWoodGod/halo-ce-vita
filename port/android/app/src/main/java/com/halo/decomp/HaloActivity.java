@@ -74,7 +74,7 @@ public class HaloActivity extends SDLActivity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
-        preferHighestRefreshRate();
+        applyFrameRate();
         trackGestureInsets();
         acquireMulticastLock();
         // a new version looked for while the game starts
@@ -241,6 +241,8 @@ public class HaloActivity extends SDLActivity {
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
+        // (the surface is made again after the app comes back)
+        applyFrameRate();
         if (touchControls != null && getWindow().getDecorView().hasWindowFocus())
             touchControls.startDeviceInput();
     }
@@ -259,8 +261,11 @@ public class HaloActivity extends SDLActivity {
         }
         super.onWindowFocusChanged(hasFocus);
         // (a dialog, the Options screen or the notification shade brings
-        // the bars back with them)
-        if (hasFocus) hideSystemBars();
+        // the bars back with them; the surface is there again by now)
+        if (hasFocus) {
+            hideSystemBars();
+            applyFrameRate();
+        }
     }
 
     /**
@@ -371,25 +376,78 @@ public class HaloActivity extends SDLActivity {
         }
     }
 
+    /** the frames a second the game draws at (FRAME RATE); 0 for the display's fastest */
+    private volatile float framesWanted;
+
     /**
      * The game draws a frame at every display refresh, between its 30 Hz
-     * ticks (port/linux/game/render_interpolation.c); Android otherwise
-     * often keeps an app at 60 Hz on a faster display.
+     * ticks (port/linux/game/render_interpolation.c), up to FRAME RATE.
+     * The display's mode follows FRAME RATE: the slowest refresh rate at
+     * the current resolution that shows each frame for the same number of
+     * refreshes (60 Hz for 60 or 30 on a 120 Hz panel, 90 Hz for 45, 120
+     * for 40), else the fastest. DISPLAY and UNLIMITED (0) take the
+     * fastest, as the app always did. Android otherwise often keeps an app
+     * at 60 Hz on a faster display. The game's native code calls this
+     * through JNI by name and signature when FRAME RATE changes
+     * (port/android/native64/android64_handheld.c: "followFrameRate",
+     * "(F)V"), so it must not be renamed, retyped or removed as unused.
      */
-    private void preferHighestRefreshRate() {
+    public void followFrameRate(float fps) {
+        framesWanted = fps > 0 && fps < 1000 ? fps : 0;
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) applyFrameRate();
+        });
+    }
+
+    /** the mode for framesWanted, and the surface's own rate (Android 11 and later) */
+    private void applyFrameRate() {
+        float fps = framesWanted;
         Display display = getWindowManager().getDefaultDisplay();
         Display.Mode current = display.getMode();
-        Display.Mode best = current;
+        Display.Mode fastest = current, matched = null;
 
         for (Display.Mode mode : display.getSupportedModes()) {
-            if (mode.getPhysicalWidth() == current.getPhysicalWidth() &&
-                mode.getPhysicalHeight() == current.getPhysicalHeight() &&
-                mode.getRefreshRate() > best.getRefreshRate()) {
-                best = mode;
+            if (mode.getPhysicalWidth() != current.getPhysicalWidth() ||
+                mode.getPhysicalHeight() != current.getPhysicalHeight())
+                continue;
+            float rate = mode.getRefreshRate();
+            if (rate > fastest.getRefreshRate()) fastest = mode;
+            if (fps > 0 && rate >= fps - 0.5f) {
+                float refreshes = rate / fps;
+                if (Math.abs(refreshes - Math.round(refreshes)) < 0.02f &&
+                    (matched == null || rate < matched.getRefreshRate()))
+                    matched = mode;
             }
         }
+        Display.Mode chosen = matched != null ? matched : fastest;
         WindowManager.LayoutParams attributes = getWindow().getAttributes();
-        attributes.preferredDisplayModeId = best.getModeId();
-        getWindow().setAttributes(attributes);
+        if (attributes.preferredDisplayModeId != chosen.getModeId()) {
+            attributes.preferredDisplayModeId = chosen.getModeId();
+            getWindow().setAttributes(attributes);
+        }
+        StringBuilder modes = new StringBuilder();
+        for (Display.Mode mode : display.getSupportedModes())
+            modes.append(modes.length() > 0 ? ", " : "").append(mode.getModeId()).append(": ")
+                .append(mode.getPhysicalWidth()).append('x').append(mode.getPhysicalHeight())
+                .append(" at ").append(Math.round(mode.getRefreshRate() * 100) / 100f);
+        android.util.Log.i("chupathingyce", "display: mode " + chosen.getModeId() + " (" +
+            Math.round(chosen.getRefreshRate() * 100) / 100f + " Hz) for " +
+            (fps > 0 ? Math.round(fps) + " frames a second" : "the display's fastest") + "; modes " + modes);
+        // (the surface's own rate: a display that changes rate without
+        // changing mode, an LTPO panel's, takes it from here)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mSurface != null) {
+            android.view.Surface surface = mSurface.getHolder().getSurface();
+            if (surface != null && surface.isValid()) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                        surface.setFrameRate(fps, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                            android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+                    else
+                        surface.setFrameRate(fps, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                } catch (RuntimeException e) {
+                    // (a surface already gone)
+                }
+            }
+        }
     }
 }

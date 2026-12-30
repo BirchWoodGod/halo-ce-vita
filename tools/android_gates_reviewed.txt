@@ -116,6 +116,7 @@ port/linux/src/sdl_platform.c 254ed66199eb4cc4 1  # platform
 port/linux/src/sdl_platform.c 4310a397d6c63888 3  # gap: Halo 2 and Halo 3 need Halo's own maps on Android to start (LauncherActivity)
 port/linux/src/sdl_platform.c 5870c2671f2c4ea8 17  # platform
 port/linux/src/sdl_platform.c 5ac97e48d7b336ef 1  # platform
+port/linux/src/sdl_platform.c 6e27457b7bdda1fd 3  # platform
 port/linux/src/sdl_platform.c 6e9f9e9db3ccc399 1  # platform
 port/linux/src/sdl_platform.c 729c2a7c020b6a27 2  # platform
 port/linux/src/sdl_platform.c 996c5da028ba9fcb 1  # platform
@@ -133,7 +134,7 @@ port/linux/src/sdl_platform.c f83bacb7c0138060 1  # platform
 port/linux/src/sdl_platform.h bac4dae01c2fecf1 1  # platform
 port/linux/src/settings_rows.c 5870c2671f2c4ea8 5  # gap: anti-aliasing has four choices: no SMAA, supersampling or MSAA 8X on a phone's GPU
 port/linux/src/settings_rows.c 6e27457b7bdda1fd 3  # gap: Forge needs a controller: the touch controls have none of its buttons
-port/linux/src/settings_rows.c d397a75b9321e047 1  # platform
+port/linux/src/settings_rows.c d397a75b9321e047 2  # platform
 port/linux/src/settings_rows.h fd595027519160cc 1  # platform
 port/linux/src/spv3_installer.c 5870c2671f2c4ea8 1  # platform
 port/linux/src/spv3_installer.c 5ac97e48d7b336ef 1  # platform
