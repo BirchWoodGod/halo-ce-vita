@@ -9,12 +9,12 @@ game_engine_build_lighting; source/game/game_engine.c):
 - no flashlights with 5 or more players, or with 4 or more vehicles, or
   when there are no dynamic lights.
 
-Here it decides only what is drawn (HALO_CONSOLE_MATCH_LIGHT_LIMITS: the
-original Xbox's GPU). The retail game also stopped the flashlight itself
-(its toggle, its battery, its effect: unit_update), which is simulation; a
-console in a game with a PC, another console or an OpenCE player keeps the
-flashlight's simulation as every other machine runs it, and only its beam
-goes undrawn.
+Every build keeps the flashlight rule as retail did: the flashlight itself
+stops (its toggle, its battery, its effect: unit_update), decided on every
+machine in the game from the same players and vehicles. The dynamic light
+rule is kept only where HALO_CONSOLE_MATCH_LIGHT_LIMITS asks for it (the
+original Xbox's GPU), where it decides only what is drawn, and the
+flashlights' beams go undrawn there too.
 */
 
 #ifndef __MATCH_LIGHT_LIMITS_H

@@ -701,6 +701,10 @@ static const char *parse_match(const char *payload, int object, struct control_l
 	{
 		return "no playlist, map or game type";
 	}
+	/* (newer sites) the starting weapons over the game type's: one word
+	("br"); none said, or not a word, the game type's own */
+	if (!member_word(payload, object, "loadout", match->loadout, sizeof(match->loadout)))
+		match->loadout[0] = 0;
 	value = control_json_member(payload, json_tokens, object, "teams");
 	if (value < 0 || !control_json_boolean(payload, &json_tokens[value], &match->teams))
 		return "no teams";

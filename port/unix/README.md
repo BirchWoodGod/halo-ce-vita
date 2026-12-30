@@ -2,8 +2,9 @@
 
 `ninja freebsd64` builds the same game as the 64-bit Linux build
 (`ninja linux64`, [port/linux/README.md](../linux/README.md#64-bit)) as native
-x86-64 code on FreeBSD: `build/freebsd64/chupathingy`. Releases and nightlies have
-it as `chupathingyce-freebsd64-release.zip`, built by the Build workflow in a
+x86-64 code on FreeBSD: `build/freebsd64/chupathingy`. Releases have
+it as `Chupathingy-<version>-FreeBSD-x86_64.zip` (nightlies keep the build's name,
+`chupathingyce-freebsd64-release.zip`), built by the Build workflow in a
 FreeBSD 15.1 virtual machine, and a release's build updates itself from the
 next release's FreeBSD zip (`updater.c`, "freebsd64"). A host whose builds the
 project does not publish (`published` in `tools/unix64_build.py`) is built by
@@ -57,7 +58,7 @@ FFmpeg's build with them.
 
 ### The released build
 
-Unzip `chupathingyce-freebsd64-release.zip` and add the maps next to `chupathingy`.
+Unzip `Chupathingy-<version>-FreeBSD-x86_64.zip` and add the maps next to `chupathingy`.
 It is built on FreeBSD 15.1 and needs FreeBSD 15 or later (amd64), and the
 system's SDL3: `pkg install sdl3`. On FreeBSD 14, build it yourself (above).
 

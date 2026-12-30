@@ -30,7 +30,7 @@ Matchmaking; docs/delta/peer.md, Match tickets.
 - control_link_match_grows: whether the site's reservation again for the
   match taken, with more players, adds them (players who searched later,
   filling the match's open places; chupathingyce #4128): while it waits or
-  plays, the same playlist, map, game type and teams, every player taken
+  plays, the same playlist, map, game type, loadout and teams, every player taken
   still there as they were, more of them, all within the reservation's
   most, and their players within the game's
 */

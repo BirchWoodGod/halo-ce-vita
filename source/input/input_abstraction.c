@@ -69,6 +69,10 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "halo_keyboard.h" /* port */
+#if !defined(HALO_CONSOLE_NO_CONTROLS) && !defined(HALO_CONSOLE_NO_STUBBS)
+#include "stubbs_mode.h" /* port: Stubbs mode's default buttons */
+#include "../../port/linux/src/controller_layout.h"
+#endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
 /* port: port/common/modes/forge/game/forge.c's */
@@ -1256,6 +1260,15 @@ static void set_default_game_input_preferences(
 	preferences->joystick_controls = _joystick_controls_default;
 	preferences->invert_look = FALSE;
 	preferences->invert_look_aircraft_control = FALSE; HALO2_HOOK_GAME_BUTTONS(preferences->game_control_to_xbox_buttons)
+#if !defined(HALO_CONSOLE_NO_CONTROLS) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* port: Stubbs mode's default is Stubbs the Zombie's own (A jump, B
+	flatulence, X melee, Y use: port/common/input/host/controller_layout.c) */
+	if (stubbs_mode_active())
+	{
+		controller_layout_set_stubbs(TRUE);
+		controller_layout_preset(CONTROLLER_PRESET_DEFAULT, NULL, preferences->game_control_to_xbox_buttons);
+	}
+#endif
 
 	return;
 }
