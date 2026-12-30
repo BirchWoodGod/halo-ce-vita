@@ -3990,11 +3990,16 @@ static int steam_deck_woke(void)
 
 /* port/linux/game/stats_log.c's: display.stats_log's shown= */
 void stats_log_frame_shown(void);
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (the app's, each frame, with the time this one waited for the next:
+port/android/native64/android64_handheld.c) */
+void android64_handheld_frame(Uint64 waited_ns);
+#endif
 
 void platform_video_swap(void)
 {
 	static Uint64 next_frame;
-	Uint64 interval, now;
+	Uint64 interval, now, waited;
 	Uint64 swap_start = SDL_GetTicks(), swap_time;
 
 #ifdef HALO_VULKAN
@@ -4040,15 +4045,25 @@ void platform_video_swap(void)
 		next_frame = 0;
 #endif
 	if (!interval)
+	{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+		android64_handheld_frame(0);
+#endif
 		return;
+	}
 	now = frame_clock_ns();
+	waited = 0;
 	if (next_frame > now)
 	{
-		frame_wait_ns(next_frame - now);
+		waited = next_frame - now;
+		frame_wait_ns(waited);
 		now = next_frame;
 	}
 	/* (a frame more than an interval late starts the count again) */
 	next_frame = now - next_frame > interval ? now + interval : next_frame + interval;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	android64_handheld_frame(waited);
+#endif
 }
 
 #ifdef HALO_ANDROID

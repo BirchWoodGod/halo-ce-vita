@@ -289,6 +289,12 @@ static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
 for the battery, and the OLED Deck's 90; DISPLAY follows the slider) */
 static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "0", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90 (OLED)", "DISPLAY", NULL };
+#elif defined(HALO_ANDROID)
+/* (Android's: a handheld's 40 and 45 for the battery, as the Steam Deck's,
+and the 90 and 120 Hz panels'; the display's refresh rate follows the one
+chosen, android64_handheld.c) */
+static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "120", "144", "0", "-1", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90", "120", "144", "DISPLAY", "UNLIMITED", NULL };
 #else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };

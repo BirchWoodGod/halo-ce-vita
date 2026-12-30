@@ -83,7 +83,7 @@ SCREENS = {
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
         # the desktop's; the consoles' frame rate in the others')
-        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console"],
+        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console", "max_fps_android"],
         "rows": [
             ("DISPLAY MODE:", "display.mode",
              [("FULLSCREEN", "fullscreen"), ("BORDERLESS", "borderless"), ("WINDOWED", "windowed")],
@@ -121,7 +121,15 @@ SCREENS = {
              [("30 (XBOX)", "30"), ("60", "60"), ("120", "120"), ("144", "144"), ("DISPLAY", "0"),
               ("UNLIMITED", "-1")],
              "30 is the Xbox's. The others are smoothed.",
-             NOT_CONSOLE),
+             "desktop switch"),
+            # (Android's: a handheld's 40 and 45, and the 90 and 120 Hz
+            # panels'; the display's refresh rate follows the one chosen,
+            # port/android/native64/android64_handheld.c)
+            ("FRAME RATE:", "display.max_fps",
+             [("30 (XBOX)", "30"), ("40", "40"), ("45", "45"), ("60", "60"), ("90", "90"), ("120", "120"),
+              ("144", "144"), ("DISPLAY", "0"), ("UNLIMITED", "-1")],
+             "30 is the Xbox's. The others are smoothed.",
+             "android", "max_fps_android"),
             # (the Xbox 360 and the Wii U always wait for the TV and have no
             # limiter: there a number above the TV's rate is the same as AUTO,
             # #1675)
