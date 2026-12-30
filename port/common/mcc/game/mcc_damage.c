@@ -8,6 +8,9 @@
 #include "tag_files/tag_groups.h"
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
+#include "game/game_engine.h"
+#include "objects/objects.h"
+#include "units/units.h"
 #include "../../../linux/game/mcc_cache.h"
 #include "../../../linux/game/mcc_damage.h"
 #include <float.h>
@@ -60,5 +63,17 @@ boolean mcc_damage_acceleration(struct damage_definition const *definition,
 invalid:
     acceleration->i = acceleration->j = acceleration->k = 0.f;
     return FALSE;
+}
+
+/* MCC's flag 15 ("doesn't hurt players"): area damage spares a unit with a
+ * player while no multiplayer game engine runs (campaign and co-op). Only
+ * area damage reads it; direct hits, melee and collisions never do. Flag 14,
+ * which Cursed Halo's kicks also set, is not read here. */
+boolean mcc_damage_spares_player(struct damage_definition const *definition, long object_index)
+{
+    struct unit_datum *unit;
+    if (!mcc_cache_tags_loaded() || !(definition->flags & 0x8000u) || game_engine_running()) return FALSE;
+    unit = unit_try_and_get(object_index);
+    return unit && unit->unit.player_index != NONE;
 }
 #endif /* HALO_MCC */

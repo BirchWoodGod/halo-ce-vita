@@ -3257,6 +3257,21 @@ int browser_files_map_packs(int title)
 	return title == TITLE_HALO2 && halo2_files_set() && halo2_files_map_packs();
 }
 
+/* (the sets guide.c's match_has_refresh says, from the files alone: the
+first listing's, before the Guide has looked) */
+int browser_files_match_sets(int title, char *out, int size)
+{
+	const char *set = browser_files_set(title);
+
+	if (size > 0)
+		out[0] = 0;
+	if (!set || !set[0] || size <= 0)
+		return 0;
+	snprintf(out, (size_t)size, "%s%s%s", set, browser_files_map_packs(title) ? "," HALO2_FILES_SET_MAP_PACKS : "",
+		title == TITLE_HALO3 ? "," HALO3_FILES_SET_CROSS : "");
+	return 1;
+}
+
 const char *browser_files_tag(const char *files)
 {
 	if (!files || !files[0])
@@ -4702,7 +4717,12 @@ static struct
 	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
 	int ratings_absent;
 	unsigned long ratings_failed;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, 0, { "" }, { 0 }, 0, 0 };
+	/* (Halo 2 and Halo 3) whether the Guide said the sets, and the sets the
+	last listing named: the first listing waits for the files to be known,
+	and a listing for other sets than these is asked again at once */
+	int has_set;
+	char listed_has[SOCIAL_MATCH_HAS_SIZE];
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, 0, { "" }, { 0 }, 0, 0, 0, "" };
 
 /* (the ratings service down or unreachable: asked again no sooner than this, ms) */
 enum { RATINGS_RETRY = 300000 };
@@ -4938,10 +4958,16 @@ static void update_match(void)
 	static char *response;
 	static struct social_match read;
 	char fields[384], error[256], action[12], value[SOCIAL_MATCH_ID_SIZE], name[48], reason[32], url[512];
-	char has[SOCIAL_MATCH_HAS_SIZE];
+	char has[SOCIAL_MATCH_HAS_SIZE], sets[SOCIAL_MATCH_HAS_SIZE];
 	int wanted, polling, listing, players, status, no_key, parsed, linked;
+	/* (a title's copy - Halo 2, Halo 3 - names its sets on the listing:
+	none until its files are known, which the Guide's may not be yet) */
+	int titled = delta_title_field(title_current()) != NULL;
+	int sets_known = titled ? browser_files_match_sets(title_current(), sets, sizeof(sets)) : 1;
 
 	pthread_mutex_lock(&browser_lock);
+	if (titled && !matchmaking.has_set && sets_known)
+		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", sets);
 	wanted = matchmaking.action_wanted;
 	matchmaking.action_wanted = 0;
 	snprintf(action, sizeof(action), "%s", matchmaking.action);
@@ -4954,8 +4980,10 @@ static void update_match(void)
 	site has matchmaking, so that it learns its leader searched) */
 	polling = !wanted && matchmaking.known == 1 && (matchmaking.polling ? elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL) :
 		browser.party.has && elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL_PARTY));
-	listing = !wanted && !polling && !matchmaking.absent && (!matchmaking.known || elapsed(matchmaking.listed_time,
-		matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN));
+	listing = !wanted && !polling && !matchmaking.absent && (!titled || matchmaking.has_set || sets_known) &&
+		(!matchmaking.known || elapsed(matchmaking.listed_time, matchmaking.list_wanted == 2 ? 2000 :
+			matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN) ||
+		(titled && strcmp(has, matchmaking.listed_has) && elapsed(matchmaking.listed_time, 2000)));
 	pthread_mutex_unlock(&browser_lock);
 	if (!wanted && !polling && !listing)
 		return;
@@ -4980,6 +5008,7 @@ static void update_match(void)
 		pthread_mutex_lock(&browser_lock);
 		matchmaking.listed_time = p2p_now() | 1;
 		matchmaking.list_wanted = 0;
+		snprintf(matchmaking.listed_has, sizeof(matchmaking.listed_has), "%s", has);
 		if (parsed)
 		{
 			if (matchmaking.known != 1)
@@ -5083,13 +5112,23 @@ int browser_match_get(struct social_match *match, int *serial)
 void browser_match_list(void)
 {
 	pthread_mutex_lock(&browser_lock);
-	matchmaking.list_wanted = 1;
+	if (!matchmaking.list_wanted)
+		matchmaking.list_wanted = 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_match_list_now(void)
+{
+	pthread_mutex_lock(&browser_lock);
+	matchmaking.list_wanted = 2;
 	pthread_mutex_unlock(&browser_lock);
 }
 
 void browser_match_set_has(const char *has)
 {
 	pthread_mutex_lock(&browser_lock);
+	if (has)
+		matchmaking.has_set = 1;
 	if (has && strcmp(has, matchmaking.has))
 	{
 		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", has);

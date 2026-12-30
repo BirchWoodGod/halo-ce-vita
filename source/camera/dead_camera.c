@@ -25,6 +25,8 @@ symbols in this file:
 #include "game/players.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "game/game_globals.h"
+#include "scenario/scenario.h"
 #include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 
 /* ---------- constants */
@@ -113,6 +115,113 @@ static real dead_camera_multiplayer_switch_timer(
 	}
 	return stays ? FLT_MAX : dead_camera_constants.multiplayer_switch_timer;
 }
+
+#ifdef HALO_HALO2
+/* port: a Halo 2 level's death camera on a body falling to its death, as
+Halo 2's spectator watches one (Kirk's decompilation, cameras/
+camera_director_and_spectator.cpp camera_spectator_on_update @retail
+0x23de50, k_spectator_fall_seconds 0.33): after a third of a second of the
+fall the camera stays where it is and turns to follow the body down. This
+camera followed it, into the fog under Lockout, and the screen was flat
+fog until the respawn. A body falling faster than the globals' deadly fall
+speed is falling to its death here */
+struct game_globals_falling_damage_h2
+{
+	long falling_unused[2];
+	real falling_distance_lower_bound;
+	real falling_distance_upper_bound;
+	struct tag_reference falling_damage;
+	long terminal_velocity_unused[2];
+	real maximum_distance;
+	struct tag_reference maximum_distance_damage;
+	struct tag_reference vehicle_hit_environment_damage_effect;
+	struct tag_reference vehicle_killed_unit_damage_effect;
+	struct tag_reference vehicle_collision_damage;
+	struct tag_reference flaming_death_damage;
+	long unused7c[4];
+	real runtime_maximum_falling_velocity;
+	real runtime_minimum_damage_velocity;
+	real runtime_maximum_damage_velocity;
+};
+
+#define DEAD_CAMERA_H2_FALL_SECONDS 0.33f
+
+static struct
+{
+	struct dead_camera const *camera;
+	long unit_index;
+	real falling_seconds;
+	boolean fixed;
+	real_point3d eye, last_eye, target;
+} dead_camera_h2_falls[MAXIMUM_LOCAL_PLAYERS];
+
+static void dead_camera_h2_fall(
+	struct dead_camera const *camera,
+	struct object_datum const *unit,
+	real seconds_elapsed,
+	struct dead_camera_command *result)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+	short k, slot = NONE, free_slot = NONE;
+	real_vector3d direction;
+	real distance;
+
+	for (k = 0; k < MAXIMUM_LOCAL_PLAYERS && slot == NONE; k++)
+	{
+		if (dead_camera_h2_falls[k].camera == camera)
+			slot = k;
+		else if (free_slot == NONE && !dead_camera_h2_falls[k].camera)
+			free_slot = k;
+	}
+	if (slot == NONE)
+	{
+		slot = free_slot != NONE ? free_slot : 0;
+		dead_camera_h2_falls[slot].camera = camera;
+		dead_camera_h2_falls[slot].unit_index = NONE;
+	}
+	/* (a new body watched: its fall begins again) */
+	if (dead_camera_h2_falls[slot].unit_index != camera->unit_index)
+	{
+		dead_camera_h2_falls[slot].unit_index = camera->unit_index;
+		dead_camera_h2_falls[slot].falling_seconds = 0.f;
+		dead_camera_h2_falls[slot].fixed = FALSE;
+		dead_camera_h2_falls[slot].last_eye = result->position;
+	}
+	if (unit)
+		dead_camera_h2_falls[slot].target = result->position;
+	if (!dead_camera_h2_falls[slot].fixed)
+	{
+		if (unit && unit->object.type == _object_type_biped && globals && globals->falling_damage.count > 0 &&
+			(dead_camera_h2_falls[slot].falling_seconds > 0.f ||
+				unit->object.translational_velocity.k < -TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0,
+					struct game_globals_falling_damage_h2)->runtime_maximum_falling_velocity))
+		{
+			dead_camera_h2_falls[slot].falling_seconds += seconds_elapsed;
+		}
+		if (dead_camera_h2_falls[slot].falling_seconds < DEAD_CAMERA_H2_FALL_SECONDS)
+		{
+			/* (where this camera looks from: its body less its distance along its forward) */
+			dead_camera_h2_falls[slot].last_eye.x = result->position.x - result->forward.i * result->depth;
+			dead_camera_h2_falls[slot].last_eye.y = result->position.y - result->forward.j * result->depth;
+			dead_camera_h2_falls[slot].last_eye.z = result->position.z - result->forward.k * result->depth;
+			return;
+		}
+		dead_camera_h2_falls[slot].fixed = TRUE;
+		dead_camera_h2_falls[slot].eye = dead_camera_h2_falls[slot].last_eye;
+	}
+	vector_from_points3d(&dead_camera_h2_falls[slot].eye, &dead_camera_h2_falls[slot].target, &direction);
+	distance = magnitude3d(&direction);
+	if (distance < 0.01f || distance > 4000.f)
+		return;
+	scale_vector3d(&direction, 1.f / distance, &direction);
+	result->position = dead_camera_h2_falls[slot].target;
+	result->forward = direction;
+	observer_up_from_forward(&result->forward, &result->up);
+	result->depth = distance;
+	result->distance_timer = 0.f;
+	result->distance_flags = 3;
+}
+#endif
 
 /* ---------- public code */
 
@@ -256,6 +365,14 @@ void dead_camera_update(
 			: dead_camera_constants.singleplayer_switch_timer;
 	}
 
+#ifdef HALO_HALO2
+	{
+		boolean h2_rules_level(void);
+
+		if (h2_rules_level())
+			dead_camera_h2_fall(camera, unit, controls->seconds_elapsed, result);
+	}
+#endif
 	match_vassert(
 		"c:\\halo\\SOURCE\\camera\\dead_camera.c",
 		158,

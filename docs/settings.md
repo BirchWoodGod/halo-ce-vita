@@ -631,6 +631,11 @@ start, is skipped, or closed or hung the last time before its first map was
 drawn, the game tries Direct3D 12 for that start, then Direct3D 11, then
 bgfx's OpenGL, then OpenGL.
 
+On NVIDIA cards, Direct3D 12 flashed whole frames white in 0.9.3a, so since
+0.9.3b they start on Direct3D 11 while `renderer` follows the default. To
+use Direct3D 12 there anyway, set `renderer = "d3d12"` under `[display]`.
+`vulkan_blocklist = false` turns this off too.
+
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](play/fixing-problems.md#black-screen-or-a-crash-at-start).
 

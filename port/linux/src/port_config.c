@@ -1284,8 +1284,9 @@ static const struct config_setting config_settings[] =
 	{ "display.vulkan_blocklist", _config_boolean, "true", "HALO_VULKAN_BLOCKLIST", _environment_value,
 		_platform_desktop,
 		"With the bgfx renderer, skip Vulkan drivers known to be broken or slow\n"
-		"on older computers and draw with OpenGL instead. Set false to try\n"
-		"Vulkan anyway. Read when Chupathingy starts." },
+		"on older computers and draw with OpenGL instead, and on Windows start\n"
+		"NVIDIA cards on Direct3D 11 unless renderer names \"d3d12\". Set false\n"
+		"to try them anyway. Read when Chupathingy starts." },
 #endif
 #endif
 #if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
@@ -2384,6 +2385,10 @@ static const struct config_setting config_settings[] =
 	{ "network.events_limit", _config_integer, "40000", "HALO_EVENTS_LIMIT", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: the most events kept for a game, from 64 to 200000." },
+	{ "network.events_tracks", _config_integer, "0", "HALO_EVENTS_TRACKS", _environment_value,
+		_platform_all | _platform_server,
+		"Delta Stats: milliseconds between each player's tracks for the site's\n"
+		"game viewer, from 100 to 10000. 0 for none." },
 	{ "network.events_part_minutes", _config_integer, "30", "HALO_EVENTS_PART_MINUTES", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: send a long game in parts, one every this many minutes.\n"
@@ -8472,6 +8477,19 @@ const char *config_override_note(const char *name)
 line at its default taken out of its comment, now that the player chose
 it), the rest of the file kept as it is */
 void (*config_renderer_written)(void);
+int (*config_renderer_nvidia)(void);
+
+const char *config_renderer_shown(void)
+{
+	const char *renderer = config_string("display.renderer");
+
+#ifdef HALO_BGFX_D3D12_DEFAULT
+	if (!strcmp(renderer, "d3d12") && config_renderer_nvidia && !config_chosen("display.renderer") &&
+		config_boolean("display.vulkan_blocklist") && config_renderer_nvidia())
+		return "d3d11";
+#endif
+	return renderer;
+}
 
 int config_write(const char *name, const char *value)
 {
@@ -9035,7 +9053,8 @@ int config_chosen(const char *name)
 	/* (the file read first) */
 	config_value(name, config_settings[index].type);
 	pthread_mutex_lock(&config_lock);
-	chosen = config_given[index] && !config_pending[index];
+	/* (written this run, or given by the file or the environment) */
+	chosen = (config_touched[index] > 0 || (!config_touched[index] && config_given[index])) && !config_pending[index];
 	pthread_mutex_unlock(&config_lock);
 	return chosen;
 }

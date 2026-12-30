@@ -1236,9 +1236,9 @@ void halo2_mode_level_loaded(
 		h3_phantoms_level_loaded(name);
 		/* (and Halo 3's gravity: h3_gameplay.c) */
 		{
-			void h3_gameplay_map_loaded(void);
+			void h3_gameplay_map_loaded(char const *map_name);
 
-			h3_gameplay_map_loaded();
+			h3_gameplay_map_loaded(name);
 		}
 		return;
 	}
