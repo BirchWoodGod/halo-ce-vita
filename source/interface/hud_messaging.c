@@ -1782,6 +1782,25 @@ void hud_print_message(
 	return;
 }
 
+/* port: a bystander's kill feed line (game_engine.c's kill feed) only in a
+free line: it never takes the place of a pickup or the player's own
+messages, which still take the oldest's. From OpenCE #958 by chester */
+void hud_print_kill_feed_message(
+	short local_player_index,
+	wchar_t const *message_text)
+{
+	if (local_player_index != NONE)
+	{
+		struct hud_messaging_datum_definition *datum =
+			&hud_messaging_globals->message_data[local_player_index];
+
+		if (!find_free_hud_message(datum, NONE, 0)->valid)
+			hud_print_message(local_player_index, message_text);
+	}
+
+	return;
+}
+
 void hud_add_item_message(
 	short local_player_index,
 	long item_definition_index,

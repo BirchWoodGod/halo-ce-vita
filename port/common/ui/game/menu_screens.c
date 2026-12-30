@@ -210,7 +210,7 @@ static char const *const video_interface[] =
 	"display.mcc_hud_safe_zone", "display.console_style", "input.button_style", "input.button_look",
 	"input.hud_buttons", "display.player_names", "display.player_name_scale", "display.scoreboard_team_layout",
 	"display.scoreboard_background", "display.scoreboard_icons", "display.auto_scoreboard", "display.simple_colors",
-	"display.powerup_timers", "display.match_timer", NULL
+	"display.powerup_timers", "display.match_timer", "display.kill_feed", NULL
 };
 static char const *const video_hdr[] =
 {
