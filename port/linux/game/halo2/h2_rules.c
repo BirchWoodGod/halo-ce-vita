@@ -107,6 +107,12 @@ running over a level h2_level.c built from the player's Halo 2 map).
   This engine's "left the source" latch, telefrag and flash stay the CE
   maps'.
 
+- The Xbox's places on MCC files (h2_rules_xbox_places): MCC's files
+  move a few netgame flags of the Xbox's, which change where a teleporter
+  is entered. A loaded level from MCC's files gets the Xbox's places, so
+  that players on the two sets of files play the same game (h2_tag_map.c).
+  The made level is left as it is; HALO_H2_MCC_FLAGS=1 keeps MCC's.
+
 HALO_H2_SPAWN_LOG=1 logs each spawn's weighing; HALO_H2_ITEM_LOG=1 each
 item's and vehicle's respawn; HALO_H2_RESPAWN_ON_EMPTY=seconds (tests) the
 vehicles' respawn-on-empty time in place of the map's;
@@ -1411,6 +1417,76 @@ boolean h2_rules_level(void)
 	return h2_rules_level_answer;
 }
 
+/* the netgame flags MCC's files moved, as the Xbox's map packs have them:
+each by its scenario, its type and its place on MCC's files (measured on
+both sets, field by field). The Xbox game sends a player who stands within
+half a unit of the entrance marker's own place (halo2-decompiled
+src/teleporters.cpp: teleporter_find_markers @retail 0x19cb20 takes each
+key's first entrance marker, teleporter_mark_players_near_entrance @retail
+0x19ce10 tests the distance against g_teleporter_entrance_radius_squared,
+0.25), so a place 0.1 lower is a different teleporter to walk into */
+static struct
+{
+	char const *scenario;
+	short type;
+	real x, y, mcc_z, xbox_z;
+} const h2_rules_xbox_place_table[] =
+{
+	/* Relic: its two teleporter entrances, 0.1 lower on MCC's */
+	{ "scenarios\\multi\\dune\\dune", _netgame_flag_teleporter_source, 54.9392f, -186.854f, -1.44361f, -1.34360909f },
+	{ "scenarios\\multi\\dune\\dune", _netgame_flag_teleporter_source, 64.3922f, -135.0f, -2.25971f, -2.15971088f },
+};
+
+/* (h2_rules_map_loaded) a level from MCC's files: the netgame flags it moved
+put where the Xbox's files have them, in the loaded level (its made file is
+left as it is). A Workshop item's map keeps its author's */
+static void h2_rules_xbox_places(
+	struct h2_cache *cache,
+	char const *map_name)
+{
+	char const *path = h2_cache_scenario_path(cache);
+	struct tag_iterator iterator;
+	struct scenario *scenario;
+	long scenario_index, k, f, moved = 0;
+
+	if (!path || !h2_cache_is_mcc(cache) || h2_cache_is_workshop(cache) ||
+		(getenv("HALO_H2_MCC_FLAGS") && atoi(getenv("HALO_H2_MCC_FLAGS"))))
+	{
+		return;
+	}
+	for (k = 0; k < (long)NUMBEROF(h2_rules_xbox_place_table); k++)
+	{
+		if (!_stricmp(path, h2_rules_xbox_place_table[k].scenario))
+			break;
+	}
+	if (k == (long)NUMBEROF(h2_rules_xbox_place_table))
+		return;
+	tag_iterator_new(&iterator, SCENARIO_TAG);
+	scenario_index = tag_iterator_next(&iterator);
+	if (scenario_index == NONE || strncmp(tag_get_name(scenario_index), "h2\\", 3))
+		return;
+	scenario = (struct scenario *)tag_get(SCENARIO_TAG, scenario_index);
+	for (k = 0; k < (long)NUMBEROF(h2_rules_xbox_place_table); k++)
+	{
+		if (_stricmp(path, h2_rules_xbox_place_table[k].scenario))
+			continue;
+		for (f = 0; f < scenario->netgame_flags.count; f++)
+		{
+			struct scenario_netgame_flag *flag = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, f, struct scenario_netgame_flag);
+
+			if (flag->type == h2_rules_xbox_place_table[k].type &&
+				fabsf(flag->position.x - h2_rules_xbox_place_table[k].x) < 0.01f &&
+				fabsf(flag->position.y - h2_rules_xbox_place_table[k].y) < 0.01f &&
+				fabsf(flag->position.z - h2_rules_xbox_place_table[k].mcc_z) < 0.001f)
+			{
+				flag->position.z = h2_rules_xbox_place_table[k].xbox_z;
+				moved++;
+			}
+		}
+	}
+	platform_log("h2 rules: %s: %ld netgame flags put at the Xbox's places", map_name, moved);
+}
+
 void h2_rules_map_loaded(
 	char const *map_name)
 {
@@ -1451,6 +1527,7 @@ void h2_rules_map_loaded(
 	h2_rules.respawn_zone_count = h2_rules.initial_zone_count = 0;
 	h2_rules_read_scenario(cache);
 	h2_rules_read_item_angles(cache);
+	h2_rules_xbox_places(cache, map_name);
 	/* (its territories: h2_territories.c) */
 	h2_territories_map_loaded(cache, map_name);
 	/* (its bombs and plates: h2_assault.c) */

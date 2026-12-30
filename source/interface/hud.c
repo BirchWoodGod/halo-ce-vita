@@ -636,7 +636,7 @@ static void hud_show_action_response(
 			render.local_player_index,
 			0,
 			hud_vehicle_name_index(player->action_object_index),
-			FALSE); HALO2({ /* port: a Halo 3 vehicle's own name, not its stand-in's ("flip Ghost" on a Wraith); h3_spec_vehicles.c */ wchar_t const *h3_vehicle_flip_prompt(long vehicle_index); void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); hud_h2_prompt_tail_set(render.local_player_index, h3_vehicle_flip_prompt(player->action_object_index)); })
+			FALSE); HALO2({ /* port: a Halo 2 or Halo 3 vehicle's own name, not its stand-in's ("flip Ghost" on a Wraith), in one run of text; h2_vehicle_damage.c, h3_spec_vehicles.c (both answer NULL off their levels) */ wchar_t const *h2_vehicle_flip_prompt(long vehicle_index); wchar_t const *h3_vehicle_flip_prompt(long vehicle_index); void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); wchar_t const *h3_flip = h3_vehicle_flip_prompt(player->action_object_index); hud_h2_prompt_tail_set(render.local_player_index, h3_flip ? h3_flip : h2_vehicle_flip_prompt(player->action_object_index)); })
 		return;
 
 	default:

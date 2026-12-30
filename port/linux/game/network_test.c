@@ -72,7 +72,9 @@ next with their weapon's projectile: a client's through its report to the
 host) and debug.network_test_vehicle (the host seats the last player as a
 vehicle's driver that many seconds in, takes them out 15 seconds on, and 5
 seconds later stands them at a vehicle's driver's entrance, where a joining
-machine's player holds the action button, as getting in does) and
+machine's player holds the action button, as getting in does),
+debug.network_test_flip (the host turns the vehicle under its last player
+over that many seconds in and stands them beside it, for the flip prompt) and
 debug.network_test_enemy_entry (OpenCE's enemy vehicle entry, in a team
 game: the host seats the first player as a vehicle's driver that many
 seconds in, both machines stand the last player at another of its seats 5
@@ -255,6 +257,12 @@ static struct
 	real menu_seconds;
 	boolean set_up;
 	real setup_seconds;
+	/* (Halo 2's and Halo 3's menus asked for the game, network_test_request:
+	a player's pick, not a test's script - its map, game type and player
+	set as soon as its server and client are there, not on the tests' one
+	and two second marks, which showed the player a lobby of "0 players in
+	party" on a "Custom Game" with no score for two seconds) */
+	boolean menu_request;
 	boolean started;
 	boolean joined;
 	/* debug.network_test_preview's: the seconds to look at a game under way
@@ -293,6 +301,11 @@ static struct
 	/* debug.network_test_leave: a client's game left this many seconds in (once) */
 	real leave_seconds;
 	boolean left;
+	/* debug.network_test_host_leave: the host's game (its lobby, its game or its scores) left this many
+	seconds after the test began (once), and the time counted */
+	real host_leave_seconds;
+	real host_leave_elapsed;
+	boolean host_left;
 	real shoot_interval;
 	boolean shoot_walls;
 	/* debug.network_test_shoot_flight, debug.network_test_shoot_weapon: the
@@ -339,6 +352,11 @@ static struct
 	char place[400];
 	boolean placed;
 	real camouflage_time;
+	/* debug.network_test_flip: the seconds into the game the host turns the
+	vehicle under its last player over, and the tick it did in this game (0
+	not yet) */
+	real flip_time;
+	long flip_game_tick;
 	/* debug.network_test_elevator: the seconds between the host's sends of
 	the picked elevator (its ordinal among the map's elevators) to its other
 	end, the elevators listed, and the last tick its riders were logged */
@@ -566,6 +584,7 @@ static void network_test_read_settings(
 	network_test.start_delay = (real)config_real("debug.network_test_start");
 	network_test.kill_interval = (real)config_real("debug.network_test_kill");
 	network_test.leave_seconds = (real)config_real("debug.network_test_leave");
+	network_test.host_leave_seconds = (real)config_real("debug.network_test_host_leave");
 	network_test.shoot_interval = (real)config_real("debug.network_test_shoot");
 	network_test.shoot_walls = config_boolean("debug.network_test_shoot_walls") != 0;
 	network_test.shoot_flight = config_boolean("debug.network_test_shoot_flight") != 0;
@@ -596,6 +615,7 @@ static void network_test_read_settings(
 	network_test.fall_interval = (real)config_real("debug.network_test_fall");
 	snprintf(network_test.place, sizeof(network_test.place), "%s", config_string("debug.network_test_place"));
 	network_test.camouflage_time = (real)config_real("debug.network_test_camouflage");
+	network_test.flip_time = (real)config_real("debug.network_test_flip");
 	{
 		char const *elevator = config_string("debug.network_test_elevator");
 		float elevator_seconds = 0.0f;
@@ -2220,6 +2240,81 @@ static void network_test_camouflage(
 		platform_log("network test: camouflage: every player camouflaged");
 }
 
+/* debug.network_test_flip: the vehicle under the host's last player (the
+one they are seated in, else the nearest) is put on its back where it is,
+at rest, and the player is stood beside it facing it, where the game offers
+the flip. The player is taken out of the seat first, as a vehicle that
+turns over puts its riders out */
+static void network_test_flip(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct player_datum *last = NULL;
+	struct object_iterator vehicles;
+	struct object_datum *vehicle;
+	long vehicle_index = NONE;
+	real nearest_distance = 0.0f;
+	real_point3d position, beside;
+	real_vector3d forward, up = { 0.0f, 0.0f, -1.0f }, toward;
+	real reach;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		last = player;
+	if (!last || last->unit_index == NONE)
+		return;
+	vehicle_index = object_get(last->unit_index)->object.parent_object_index;
+	if (vehicle_index != NONE)
+	{
+		unit_exit_seat_end(last->unit_index);
+	}
+	else
+	{
+		real_point3d const *player_position = &object_get(last->unit_index)->object.position;
+
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while (object_iterator_next(&vehicles))
+		{
+			real distance = distance_squared3d(player_position, &object_get(vehicles.index)->object.position);
+
+			if (vehicle_index == NONE || distance < nearest_distance)
+			{
+				vehicle_index = vehicles.index;
+				nearest_distance = distance;
+			}
+		}
+	}
+	if (vehicle_index == NONE || object_get(vehicle_index)->object.type != _object_type_vehicle)
+	{
+		platform_log("network test: flip: no vehicle");
+		return;
+	}
+	vehicle = object_get(vehicle_index);
+	position = vehicle->object.position;
+	forward = vehicle->object.forward;
+	/* (level, so that its back is flat on the ground it stood on) */
+	forward.k = 0.0f;
+	if (normalize3d(&forward) <= 0.0f)
+		forward.i = 1.0f, forward.j = 0.0f;
+	reach = vehicle->object.bounding_sphere_radius;
+	position.z += reach * 0.5f;
+	object_set_position(vehicle_index, &position, &forward, &up);
+	vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+	vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+	/* (at its side, a step inside its bounding sphere) */
+	beside.x = position.x - forward.j * reach * 0.9f;
+	beside.y = position.y + forward.i * reach * 0.9f;
+	beside.z = position.z;
+	toward.i = position.x - beside.x, toward.j = position.y - beside.y, toward.k = 0.0f;
+	normalize3d(&toward);
+	object_set_position(last->unit_index, &beside, &toward, NULL);
+	if (last->local_player_index != NONE)
+		player_control_set_facing(last->local_player_index, &toward);
+	platform_log("network test: flip: vehicle %lx (%s) turned over, the last player beside it", vehicle_index,
+		tag_get_name(vehicle->definition_index));
+}
+
 /* debug.network_test_melee: in each interval's first second the host brings
 its last player a step in front of its first; from its second to its fifth
 the striking machine's player (the host's in even intervals, the joining
@@ -2684,6 +2779,19 @@ void network_test_update(
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
 		network_test_melee();
+	/* (the host's game left, wherever it is - the lobby, the game, the scores -, as leaving it from the menus
+	does: the next frame ends the game and lets go of its server, which tells its clients it is going down in the
+	lobby and at the scores) */
+	if (network_test.host_leave_seconds > 0.0f && !network_test.host_left && global_network_game_server_get())
+	{
+		network_test.host_leave_elapsed += seconds;
+		if (network_test.host_leave_elapsed >= network_test.host_leave_seconds)
+		{
+			network_test.host_left = TRUE;
+			platform_log("network test: the host leaves its game");
+			network_game_abort();
+		}
+	}
 	/* (a client's game left, as LEAVE GAME does) */
 	if (network_test.leave_seconds > 0.0f && !network_test.left && game_in_progress() && !main_menu_loaded &&
 		game_connection() == _game_connection_network_client &&
@@ -2894,6 +3002,19 @@ void network_test_update(
 		network_test_place();
 		if (network_test.camouflage_time > 0.0f)
 			network_test_camouflage();
+		if (network_test.mode == _network_test_host && network_test.flip_time > 0.0f)
+		{
+			long flip_tick = (long)(network_test.flip_time * TICKS_PER_SECOND);
+
+			/* (once a game: a new game's time is behind the tick it was done at) */
+			if (game_time_get() < flip_tick)
+				network_test.flip_game_tick = 0;
+			else if (!network_test.flip_game_tick)
+			{
+				network_test.flip_game_tick = game_time_get();
+				network_test_flip();
+			}
+		}
 		if (network_test.mode == _network_test_host && network_test.vehicle_time > 0.0f)
 		{
 			long enter_time = (long)(network_test.vehicle_time * TICKS_PER_SECOND);
@@ -3221,7 +3342,7 @@ void network_test_update(
 			network_test.setup_seconds += seconds;
 			/* the map (fast setup clears it), and a player for controller 1, as
 			pressing A in the lobby adds one */
-			if (!network_test.map_set && network_test.setup_seconds >= 1.0f && global_network_game_server_get())
+			if (!network_test.map_set && (network_test.menu_request || network_test.setup_seconds >= 1.0f) && global_network_game_server_get())
 			{
 				char path[128];
 				char variant_name[64];
@@ -3335,7 +3456,8 @@ void network_test_update(
 				}
 				network_test.map_set = TRUE;
 			}
-			if (!network_test.player_added && network_test.setup_seconds >= 2.0f && global_network_game_client_get())
+			if (!network_test.player_added && (network_test.menu_request ? network_test.map_set : network_test.setup_seconds >= 2.0f) &&
+				global_network_game_client_get())
 			{
 				network_test.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
 				if (network_test.player_added)
@@ -3570,6 +3692,7 @@ void network_test_request(char const *map, char const *variant, int local)
 	network_test.player_added = FALSE;
 	network_test.game_over = FALSE;
 	network_test.start_delay = 1.0e9f;
+	network_test.menu_request = TRUE;
 	network_test.request_local = local != 0;
 	network_test.variant_index = 0;
 	network_test.map_entry = 0;
