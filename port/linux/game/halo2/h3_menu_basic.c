@@ -52,6 +52,8 @@ Xbox 360's is not in its build -, and with it:
 
 Halo 3: ODST (halo3odst_mode_active, an Alpha, offline): the main screen's rows are CAMPAIGN (its levels that play,
 each from its start) and FIREFIGHT (the ten arenas, h3_survival.c), then CONTROLS and PROFILE; no custom games.
+Halo 3 on MCC's files: CAMPAIGN first (its missions whose files are here, Sierra 117 on), as the 360's main menu has
+it, then the custom games' rows.
 
 B on the main screen: this engine's own menus, until the game is started
 again (as B on the Xbox 360's main menu).
@@ -306,10 +308,27 @@ static struct
 	{ "l200", "Chasm Ten", NONE }, { "l300", "Last Exit", NONE }, { "h100", "Crater (Night)", 7 },
 	{ "h100", "Rally (Night)", 8 },
 };
+/* Halo 3's campaign on MCC's files (whose maps have no mainmenu.map, so no front end of Halo 3's own: its CAMPAIGN
+row is this one's), the missions in the game's order, as the 360's SELECT MISSION names them (005_intro, Arrival, and
+130_epilogue are cinematics alone: left out). A row shows only when its mission's file is in the player's files; each
+is started as HALO_H3_START_MISSION and Halo 3's own front end start one, levels\solo\<file>\<file> */
+static struct
+{
+	char const *file;
+	char const *title;
+} const basic_h3_levels[] =
+{
+	{ "010_jungle", "Sierra 117" }, { "020_base", "Crow's Nest" }, { "030_outskirts", "Tsavo Highway" },
+	{ "040_voi", "The Storm" }, { "050_floodvoi", "Floodgate" }, { "070_waste", "The Ark" },
+	{ "100_citadel", "The Covenant" }, { "110_hc", "Cortana" }, { "120_halo", "Halo" },
+};
 enum
 {
 	BASIC_ODST_LEVELS = sizeof(basic_odst_levels) / sizeof(basic_odst_levels[0]),
 	BASIC_ODST_ARENAS = sizeof(basic_odst_arenas) / sizeof(basic_odst_arenas[0]),
+	BASIC_H3_LEVELS = sizeof(basic_h3_levels) / sizeof(basic_h3_levels[0]),
+	/* (either game's campaign rows: the room for them) */
+	BASIC_CAMPAIGN_ROOM = BASIC_ODST_LEVELS > BASIC_H3_LEVELS ? BASIC_ODST_LEVELS : BASIC_H3_LEVELS,
 };
 
 /* a game of the game list (ONLINE GAMES' row) */
@@ -394,10 +413,11 @@ static struct
 	char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 	short name_at;
 	boolean keys_held[40];
-	/* (ODST: which levels' files are here, read once; the rows shown, as indices of the tables above) */
+	/* (ODST's, or Halo 3's on MCC's files: which levels' files are here, read once; the rows shown, as indices of the
+	tables above - basic_odst_levels, or basic_h3_levels -) */
 	boolean odst_read;
-	boolean odst_here[BASIC_ODST_LEVELS];
-	short odst_levels[BASIC_ODST_LEVELS], odst_level_count;
+	boolean odst_here[BASIC_CAMPAIGN_ROOM];
+	short odst_levels[BASIC_CAMPAIGN_ROOM], odst_level_count;
 	short odst_arenas[BASIC_ODST_ARENAS], odst_arena_count;
 } basic;
 
@@ -718,7 +738,23 @@ static void maps_read(void)
 		named_by_files ? "their files" : "maps\\info");
 }
 
-/* (ODST) a file of the folder: which of the levels it is */
+/* the campaign's levels in this mode: ODST's, else Halo 3's - their count, and a level's file and title */
+static short campaign_levels(void)
+{
+	return halo3odst_mode_active() ? BASIC_ODST_LEVELS : BASIC_H3_LEVELS;
+}
+
+static char const *campaign_file(short k)
+{
+	return halo3odst_mode_active() ? basic_odst_levels[k].file : basic_h3_levels[k].file;
+}
+
+static char const *campaign_title(short k)
+{
+	return halo3odst_mode_active() ? basic_odst_levels[k].title : basic_h3_levels[k].title;
+}
+
+/* a file of the folder: which of the campaign's levels it is */
 static void odst_found(char const *file_name, char const *suffix)
 {
 	size_t length = strlen(file_name), suffix_length = strlen(suffix);
@@ -726,9 +762,9 @@ static void odst_found(char const *file_name, char const *suffix)
 
 	if (length <= suffix_length || _stricmp(file_name + length - suffix_length, suffix))
 		return;
-	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+	for (k = 0; k < campaign_levels(); k++)
 	{
-		if (strlen(basic_odst_levels[k].file) == length - suffix_length && !_strnicmp(basic_odst_levels[k].file, file_name, length - suffix_length))
+		if (strlen(campaign_file(k)) == length - suffix_length && !_strnicmp(campaign_file(k), file_name, length - suffix_length))
 			basic.odst_here[k] = TRUE;
 	}
 }
@@ -737,15 +773,15 @@ static boolean odst_level_here(char const *file)
 {
 	short k;
 
-	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+	for (k = 0; k < campaign_levels(); k++)
 	{
-		if (!strcmp(basic_odst_levels[k].file, file))
+		if (!strcmp(campaign_file(k), file))
 			return basic.odst_here[k];
 	}
 	return FALSE;
 }
 
-/* (ODST) the campaign's and Firefight's rows: those whose levels are in the files */
+/* the campaign's rows (ODST's, or Halo 3's) and ODST's Firefight rows: those whose levels are in the files */
 static void odst_read(void)
 {
 	short k;
@@ -756,9 +792,14 @@ static void odst_read(void)
 	memset(basic.odst_here, 0, sizeof(basic.odst_here));
 	maps_list(H3_MAPS_FOLDER, ".map", odst_found);
 	basic.odst_level_count = basic.odst_arena_count = 0;
-	for (k = 0; k < BASIC_ODST_LEVELS; k++)
+	for (k = 0; k < campaign_levels(); k++)
 		if (basic.odst_here[k])
 			basic.odst_levels[basic.odst_level_count++] = k;
+	if (!halo3odst_mode_active())
+	{
+		platform_log("h3 menu: basic: Halo 3: %d campaign missions in the files", (int)basic.odst_level_count);
+		return;
+	}
 	for (k = 0; k < BASIC_ODST_ARENAS; k++)
 		if (odst_level_here(basic_odst_arenas[k].file))
 			basic.odst_arenas[basic.odst_arena_count++] = k;
@@ -771,7 +812,11 @@ static void odst_start(char const *file, boolean firefight, short insertion, cha
 {
 	char level[128];
 
-	snprintf(level, sizeof(level), "levels\\atlas\\%s\\%s", file, file);
+	/* (Halo 3's missions are its levels\solo\ ones, as its own front end starts them) */
+	if (halo3odst_mode_active())
+		snprintf(level, sizeof(level), "levels\\atlas\\%s\\%s", file, file);
+	else
+		snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", file, file);
 	h3_survival_pick(firefight, insertion);
 	/* (the campaign: a local player for the first controller and each one joined on CAMPAIGN's screen - split screen
 	co-op, h3_coop.c -; Firefight one, as before) */
@@ -779,7 +824,8 @@ static void odst_start(char const *file, boolean firefight, short insertion, cha
 		h3_coop_solo_start();
 	else
 		h3_coop_lobby_start();
-	platform_log("h3 menu: basic: ODST %s: %s (%s)", firefight ? "FIREFIGHT" : "CAMPAIGN", level, title);
+	platform_log("h3 menu: basic: %s %s: %s (%s)", halo3odst_mode_active() ? "ODST" : "Halo 3", firefight ? "FIREFIGHT" : "CAMPAIGN",
+		level, title);
 	main_set_difficulty(_game_difficulty_level_normal);
 	main_set_map_name(level);
 }
@@ -1474,8 +1520,15 @@ static short main_rows(short *rows)
 	}
 	else
 	{
+#if !defined(HALO_VITA)
+		/* (Halo 3's campaign, first as on the 360's main menu, where its missions' files are here; not on the Vita, whose
+		Halo 3 plays its multiplayer levels alone) */
+		odst_read();
+		if (basic.odst_level_count)
+			rows[count++] = _basic_main_campaign;
+#endif
 #if defined(HALO_GUIDE)
-		/* (first, as the 360's main menu lists MATCHMAKING before CUSTOM GAMES) */
+		/* (then MATCHMAKING, as the 360's main menu lists it before CUSTOM GAMES) */
 		rows[count++] = _basic_main_matchmaking;
 #endif
 		rows[count++] = _basic_main_host;
@@ -1770,7 +1823,7 @@ static void basic_accept(void)
 		break;
 	case _basic_screen_campaign:
 		if (focus >= 0 && focus < basic.odst_level_count)
-			odst_start(basic_odst_levels[basic.odst_levels[focus]].file, FALSE, NONE, basic_odst_levels[basic.odst_levels[focus]].title);
+			odst_start(campaign_file(basic.odst_levels[focus]), FALSE, NONE, campaign_title(basic.odst_levels[focus]));
 		break;
 	case _basic_screen_firefight:
 		if (focus >= 0 && focus < basic.odst_arena_count)
@@ -2364,7 +2417,7 @@ static void odst_level_row(short k, char *text, long size, char *value, long val
 {
 	(void)value;
 	(void)value_size;
-	snprintf(text, (size_t)size, "%s", basic_odst_levels[basic.odst_levels[k]].title);
+	snprintf(text, (size_t)size, "%s", campaign_title(basic.odst_levels[k]));
 }
 
 static void odst_arena_row(short k, char *text, long size, char *value, long value_size)
@@ -2516,8 +2569,7 @@ void h3_menu_basic_update(void)
 		return;
 	}
 	maps_read();
-	if (halo3odst_mode_active())
-		odst_read();
+	odst_read();
 	/* (a game joined by its invite - another title's game list, a link opened, ONLINE GAMES' row -: the lobby, that
 	game's) */
 	if (h3_net_outside_join_take())
@@ -2547,8 +2599,8 @@ void h3_menu_basic_update(void)
 		basic.dialog_title = NULL;
 		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
-	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
-	h3_coop_lobby_update(halo3odst_mode_active() && basic.screen == _basic_screen_campaign);
+	/* (CAMPAIGN's screen, ODST's or Halo 3's: controllers 2 to 4 join and leave, h3_coop.c) */
+	h3_coop_lobby_update(basic.screen == _basic_screen_campaign);
 	if (!was_on)
 	{
 		/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are
@@ -2978,7 +3030,8 @@ int h3_menu_basic_draw(void const *bounds)
 		break;
 	case _basic_screen_campaign:
 		if (!basic.odst_level_count)
-			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No campaign levels in your ODST files.");
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, halo3odst_mode_active() ?
+				"No campaign levels in your ODST files." : "No campaign missions in your Halo 3 files.");
 		list_draw(x, y, 260.0f, basic.odst_level_count, focus, odst_level_row);
 		text_draw(FALSE, 10.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Each level starts from its beginning, on Normal.");
 		/* (split screen co-op: who plays, h3_coop.c) */
