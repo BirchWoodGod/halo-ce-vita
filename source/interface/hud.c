@@ -546,7 +546,7 @@ static void hud_show_action_response(
 				hud_set_state_message_icon(
 					render.local_player_index,
 					0,
-					icon);
+					icon); HALO2({ /* port: a Halo 3 weapon's own picture in its prompt, not its stand-in's (h3_hud_messages.c) */ void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index); h3_hud_prompt_weapon_note(render.local_player_index, icon, weapon->definition_index); })
 			}
 			else
 			{
@@ -589,7 +589,7 @@ static void hud_show_action_response(
 				hud_set_state_message_icon(
 					render.local_player_index,
 					0,
-					icon);
+					icon); HALO2({ /* port: a Halo 3 weapon's own picture in its prompt, not its stand-in's (h3_hud_messages.c) */ void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index); h3_hud_prompt_weapon_note(render.local_player_index, icon, weapon->definition_index); })
 			}
 			else
 			{
@@ -745,7 +745,7 @@ static void hud_show_action_response(
 								hud_set_state_message_icon(
 									render.local_player_index,
 									0,
-									icon);
+									icon); HALO2({ void h3_hud_prompt_weapon_note(short local_player_index, void const *icon, long definition_index); h3_hud_prompt_weapon_note(render.local_player_index, icon, candidate_weapon->definition_index); })
 							}
 							else
 							{
