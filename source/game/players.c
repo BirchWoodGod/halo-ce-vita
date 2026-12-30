@@ -2580,6 +2580,15 @@ boolean players_respawn_coop(
 
 	players_globals->respawn_failure = 0;
 	result = FALSE;
+	/* port: Stubbs mode only: its scripts turn co-op respawns off
+	(player_enable_respawn, port/common/modes/stubbs/game/stubbs_functions.c);
+	as in the retail Stubbs game an unforced respawn then fails with a
+	reason of its own */
+	if (!players_globals->respawn_failed && stubbs_mode_active() && stubbs_functions_respawn_disabled())
+	{
+		players_globals->respawn_failure = 5;
+		goto result_complete;
+	}
 	if (!players_globals->respawn_failed)
 	{
 		if (dangerous_projectiles_near_player() ||
