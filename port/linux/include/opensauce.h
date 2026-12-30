@@ -31,7 +31,8 @@ enum
 /* the game state's unused tail (game_state_port_cpu_region), past every
 allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
 the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
-scripts' runtime values (opensauce_scripts.c) */
+scripts' runtime values (opensauce_scripts.c); the tail's whole layout:
+game_state_tail.h */
 enum
 {
 	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET = 0,

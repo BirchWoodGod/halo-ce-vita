@@ -199,6 +199,9 @@ enum
 
 /* a property at address read (f zeroed, then what is there) */
 void h3fxt_function_read(struct h3_cache *cache, unsigned long address, struct h3fxt_function *f);
+/* a function's data alone, a data reference at address (a tag's function with no property about it); f as it
+stands, its data's fields filled when the data is there */
+void h3fxt_function_data(struct h3_cache *cache, unsigned long address, struct h3fxt_function *f);
 
 /* a type 8 curve's (its words at s: a segment count, then each segment a
 kind - a byte, its word's first: the word's top on a 360 map (its words made
