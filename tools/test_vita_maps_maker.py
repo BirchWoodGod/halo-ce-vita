@@ -464,5 +464,17 @@ def test_made_levels_are_sent_and_only_what_changed_again(binary, tmp_path):
         server.close()
 
 
+def test_a_send_goes_only_to_the_local_network(binary, tmp_path):
+    """--send-vita-maps sends only to this computer or its local network (127/8, 10/8, 172.16/12, 192.168/16,
+    169.254/16: Milenko's chupathingyce #4616): a public address is refused before anything is sent, and says why"""
+    made = tmp_path / "made"
+    make(binary, made, "halo2:lockout")
+    for address in ("8.8.8.8:1337", "172.32.0.1:1337", "193.168.0.2:1337"):
+        result = subprocess.run([str(binary), "--send-vita-maps", str(made), address],
+                                capture_output=True, text=True, env=environment(), timeout=60)
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "is not on this computer's local network" in result.stdout + result.stderr, result.stdout + result.stderr
+
+
 if __name__ == "__main__":
     sys.exit(subprocess.call([sys.executable, "-m", "pytest", "-q", __file__]))
