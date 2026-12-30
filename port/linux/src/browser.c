@@ -62,6 +62,7 @@ title with or without Delta Peer's identity) */
 #include "titles.h"
 #include "network_service.h"
 #include "halo2_files.h"
+#include "retry_backoff.h"
 #include "delta_services/delta_titles.h"
 #include "delta_services/delta_services.h"
 #include "delta_services/delta_config_files.h"
@@ -96,6 +97,9 @@ enum
 	LIST_INTERVAL = 5000,
 	/* (asked again this long after a failure) */
 	RETRY_INTERVAL = 15000,
+	/* (and after a 429 that says no Retry-After, in seconds; at most) */
+	ANNOUNCE_BUSY_SECONDS = 60,
+	ANNOUNCE_BUSY_MOST = 600,
 	/* the last list's games are kept through failures this long, then
 	dropped (the games heard directly stay: browser_get_games) */
 	LIST_STALE = 90000,
@@ -228,6 +232,11 @@ static struct
 	browser_host_listing */
 	int announce_tried;
 	int announce_status;
+	/* refused for asking too often (429: the network's limit for this
+	address, which its other servers share): no announcement before this,
+	and whether the log said so since the last answer */
+	unsigned long announce_busy_until;
+	int announce_busy_said;
 
 	/* a finished game's carnage report, waiting to be sent (JSON, without
 	the invite, which is the listing's) */
@@ -3265,7 +3274,7 @@ static void announce(const char *invite, const struct hosted_game *game)
 {
 	/* (the form: a roster of BROWSER_HOSTED_ROSTER names, URL encoded) */
 	static char form[16384], roster[8192];
-	char url[512], response[256], error[256], text[128];
+	char url[512], response[256], error[256] = "", text[128];
 	int status;
 
 	server_url("/v1/announce", url, sizeof(url));
@@ -3359,8 +3368,22 @@ static void announce(const char *invite, const struct hosted_game *game)
 	browser.announce_tried = 1;
 	browser.announce_status = status;
 	pthread_mutex_unlock(&browser_lock);
+	if (status == 429)
+	{
+		long seconds = retry_backoff_after(error);
+
+		seconds = seconds <= 0 ? ANNOUNCE_BUSY_SECONDS : seconds > ANNOUNCE_BUSY_MOST ? ANNOUNCE_BUSY_MOST : seconds;
+		browser.announce_busy_until = p2p_now() + (unsigned long)seconds * 1000UL;
+		if (!browser.announce_busy_said)
+			platform_log("Game list: the list says this address asks too often (HTTP 429): the next announcement "
+				"in %ld seconds", seconds);
+		browser.announce_busy_said = 1;
+		return;
+	}
+	browser.announce_busy_until = 0;
 	if (status == 200)
 	{
+		browser.announce_busy_said = 0;
 		if (strcmp(browser.listed_invite, invite))
 			platform_log("Game list: the game is listed on %s", config_string("network.browser_url"));
 		pthread_mutex_lock(&browser_lock);
@@ -3400,6 +3423,8 @@ static void update_hosting(void)
 	/* (a new invite: the old one's listing withdrawn first) */
 	if (browser.listed_invite[0] && strcmp(browser.listed_invite, invite))
 		withdraw();
+	if (browser.announce_busy_until && (long)(p2p_now() - browser.announce_busy_until) < 0)
+		return;
 	if (!browser.listed_invite[0]
 		? elapsed(browser.announce_time, browser.announce_time ? RETRY_INTERVAL : 0)
 		: elapsed(browser.announce_time, ANNOUNCE_INTERVAL) ||

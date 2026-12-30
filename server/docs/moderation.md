@@ -681,11 +681,11 @@ page. The server dials out to the site: no port to open, and it works
 behind any router.
 
 1. On the server's console (or the panel's Settings, as owner): `sv_link`.
-   The server prints a link, `https://stats.chupathingy.org/servers/link?code=<code>`
+   The server prints a link, `https://chupathingy.org/account/servers/add?code=<code>`
    (the panel shows it too, with a button to copy it).
 2. Open it, signed in to the site, and confirm (the code is good once, for
-   30 minutes, as the console says; it can also be typed in at Servers, Link
-   a server). The panel
+   30 minutes, as the console says; it can also be typed in at Add a server, in
+   your account). The panel
    shows "Linked" by itself.
 3. On the server's page on the site, give other accounts a role: moderator
    or admin. Their games' moderator keys (from Link Profile) come with the

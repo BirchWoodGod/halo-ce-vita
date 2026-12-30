@@ -461,6 +461,24 @@ struct control_link_status
 
 int control_link_status_json(const struct control_link_status *status, char *out, size_t size);
 
+/* the page an owner opens to link a server, with the code when there is one
+(out has size bytes): our network's (the site is chupathingy.org, a name
+under it, or the old halo.milenko.org) is Add a server in the account on
+chupathingy.org; another network's is <site>/servers/link. The length, or -1
+if it does not fit */
+int control_link_page(const char *site, const char *code, char *out, size_t size);
+
+/* how long to leave the site after an answer: on a 429 (too many requests
+from this address), what its Retry-After says (in error, posix_browser.c's
+"HTTP 429, Retry-After: 120"), else CONTROL_LINK_BUSY_SECONDS, at most
+CONTROL_LINK_BUSY_MOST; 0 for any other answer */
+enum
+{
+	CONTROL_LINK_BUSY_SECONDS = 60,
+	CONTROL_LINK_BUSY_MOST = 600,
+};
+int control_link_busy_seconds(int status, const char *error);
+
 /* whether the site's address may be the link's: https://<host>..., or plain
 http:// to this machine alone for tests (the host exactly 127.0.0.1,
 localhost or [::1], then a port, a path or nothing): 1, else 0 */
