@@ -1866,11 +1866,11 @@ static const struct config_setting config_settings[] =
 #endif
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 	/* ---- films */
-	{ "films.record", _config_boolean, "true", "HALO_FILMS_RECORD", _environment_value, _platform_desktop,
+	{ "films.record", _config_boolean, "true", "HALO_FILMS_RECORD", _environment_value, _platform_all,
 		"Record films of your last games in the films folder, beside your\n"
 		"saves: split screen and games with bots for now. false records\n"
 		"nothing. Read when Chupathingy starts." },
-	{ "films.keep", _config_integer, "25", "HALO_FILMS_KEEP", _environment_value, _platform_desktop,
+	{ "films.keep", _config_integer, "25", "HALO_FILMS_KEEP", _environment_value, _platform_all,
 		"How many recorded films are kept. The oldest go first." },
 #endif
 
@@ -2765,7 +2765,7 @@ static const struct config_setting config_settings[] =
 		"console's forge commands. Local games only. On by default on the\n"
 		"computers. FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
 #ifdef HALO_HALO2
-	{ "game.forge_halo2", _config_boolean, "false", "HALO_FORGE_HALO2", _environment_value, _platform_desktop,
+	{ "game.forge_halo2", _config_boolean, "false", "HALO_FORGE_HALO2", _environment_value, _platform_all,
 		"Halo 2 mode only: Forge on Halo 2's multiplayer maps, the console's\n"
 		"forge commands for now. Halo 2 had no Forge. Off by default. See\n"
 		"docs/forge.md." },

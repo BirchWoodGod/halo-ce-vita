@@ -6762,6 +6762,58 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 	}
+	/* An additive halogram whose self-illumination is plasma (option 3) and whose look no object function drives,
+	with no base map of its own and an edge fade whose centre is dim - Hugetowers' Covenant shield dome,
+	cov_shield_dome_inner1, _outer1 and _domecap (options 2 3 1 1 0 2 1 0: albedo a constant colour, plasma, overlay
+	additive detail, edge fade; intensity 6, 12 and 11; edge fade centre tint 0.12 0.13 0.15). The full-shield rule
+	above takes only a plasma its shield drives, so the dome fell to the overlay rule below and was drawn as its grid
+	alone, a faint veil. Drawn now as its plasma over its alpha mask (bitmap_plasma: the tag's colours times its
+	intensity, a still moment), added, times that centre tint, as the overlay rule dims its grid (inferred from the
+	tint's name, not confirmed against the game). Its outline layers (_outline, intensity 0) have no plasma and keep
+	the tinted grid. Only a halogram whose centre tint is below 1 is taken: every stock map's halogram drawn by the
+	overlay rule has 1 (the teleporters' plasma, intensity 0, among them), so stock maps are unchanged.
+	HALO_H3_HALOGRAM_STILL_PLASMA=0: as before */
+	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
+		template_option(build, template_tag, 1) == 3 && template_option(build, template_tag, 6) == 1 &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
+		env_float("HALO_H3_HALOGRAM_STILL_PLASMA", 1.0f) != 0.0f)
+	{
+		float mask_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, centre[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, sum = 0.0f;
+		long mask = shader_texture(build, postprocess, template_tag, "alpha_mask_map", mask_scale);
+		long product = NONE;
+		int j, c;
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		for (j = 0; j < 3; j++)
+			if (shader_constant(build, postprocess, template_tag, plasma_colour_names[j], colour))
+				sum += colour[0] + colour[1] + colour[2];
+		if (shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre) &&
+			centre[0] >= 0.0f && centre[1] >= 0.0f && centre[2] >= 0.0f && centre[0] + centre[1] + centre[2] < 3.0f &&
+			intensity[0] > 0.0f && sum * intensity[0] > 0.01f && mask != NONE && bitmap_is_real(build, mask))
+		{
+			product = bitmap_plasma(build, postprocess, template_tag, mask, mask_scale);
+		}
+		if (product != NONE)
+		{
+			for (j = 0; j < 3; j++)
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].plasma_colours[j][c] *= centre[c] < 1.0f ? centre[c] : 1.0f;
+			s = &build->shaders[build->shader_count];
+			s->bitmap = product;
+			base_tag = mask;
+			base_scale[0] = mask_scale[0];
+			base_scale[1] = mask_scale[1];
+			detail_tag = NONE;
+			platform_log("h3 level: %s: a still plasma halogram (%s, intensity %.2f; medium %.3f %.3f %.3f, wide %.3f %.3f %.3f, "
+				"sharp %.3f %.3f %.3f after the centre tint %.2f)", name, tag_short_name(h3_cache_tag_name(cache, mask)), intensity[0],
+				build->bitmaps[product].plasma_colours[0][0], build->bitmaps[product].plasma_colours[0][1],
+				build->bitmaps[product].plasma_colours[0][2], build->bitmaps[product].plasma_colours[1][0],
+				build->bitmaps[product].plasma_colours[1][1], build->bitmaps[product].plasma_colours[1][2],
+				build->bitmaps[product].plasma_colours[2][0], build->bitmaps[product].plasma_colours[2][1],
+				build->bitmaps[product].plasma_colours[2][2], centre[0]);
+		}
+	}
 	/* an additive halogram of a constant albedo seen through its own alpha mask and overlay - Construct's
 	waterfall mist, waterfall_mist (070_waste's sky\waterfall: options 2 3 1 0 0 3 0 - albedo a constant colour 0.75,
 	no base or self-illumination map of its own, overlay waterfall_mist_overlay, alpha_mask_map waterfall_mist_mask),

@@ -23,6 +23,10 @@ extern struct steam_content_host sc_host;
 long long sc_milliseconds(void);
 void sc_log(const char *format, ...);
 
+/* a password sign-in's password encrypted with Steam's key (its modulus
+and exponent in hex: RSA PKCS#1 v1.5), in base64: 1 done (steam_content.c) */
+int sc_password_encrypt(const char *modulus, const char *exponent, const char *password, char *out, size_t size);
+
 /* ---------- the CM (sc_cm.c) */
 
 enum
@@ -68,6 +72,7 @@ enum
 	SC_RESULT_NOT_LOGGED_ON = 21,
 	SC_RESULT_RATE_LIMIT = 84,
 	SC_RESULT_LOGON_THROTTLE = 87,
+	SC_RESULT_TWO_FACTOR_MISMATCH = 88,
 };
 
 struct sc_message
