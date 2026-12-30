@@ -13,7 +13,8 @@ engine and its netcode; nothing here is Xbox Live's).
   says why not;
 - the playlist: the one the dedicated server tells its lobby (kind 56,
   h2_lobby_info.c), else what the title's playlists are (playlists);
-- ranks: not yet (ratings), its line said.
+- ranks: this copy's best Halo 2 level (ratings), as the site's playlists
+  say it, else the line that says ranks are coming.
 
 The providers for Halo 3 are the same with its title (ark_halo3.c).
 
@@ -27,11 +28,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../delta_services.h"
 #include "../delta_identity.h"
 #include "../delta_playlists.h"
+#include "../delta_ratings.h"
 #include "../delta_social.h"
 #include "../delta_titles.h"
 #include "delta_adapters.h"
 #include "ark_menu.h"
-#include "../../../game/halo2/title_profile.h"
+#include "../../../game/title_profile.h"
 #include "../../port_config.h"
 #include "network_service.h"
 
@@ -122,7 +124,17 @@ int ark_menu_playlist_for(int title, char *text, int size)
 
 int ark_menu_rank_for(int title, char *text, int size)
 {
-	(void)title;
+	char playlist[DELTA_PLAYLIST_NAME_SIZE];
+	int level;
+
+	ark_halo2_services_start();
+	/* (this copy's best level, as the site's playlists say it) */
+	level = delta_ratings_best(title, playlist, (int)sizeof(playlist));
+	if (level > 0)
+	{
+		snprintf(text, (size_t)size, "Level %d in %s", level, playlist);
+		return DELTA_SERVICE_OK;
+	}
 	snprintf(text, (size_t)size, "%s", delta_service_not_yet(DELTA_SERVICE_RATINGS));
 	return DELTA_SERVICE_NOT_YET;
 }

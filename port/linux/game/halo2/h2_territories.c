@@ -29,7 +29,13 @@ each territory it holds each second, to the variant's score to win.
   defaults.
 - The built-in variant is MCC's "3 Plots": a team game, 300 s to win (5
   minutes), 3 territories, 3 s contest time, 5 s control time, 10 s respawn,
-  5 s suicide penalty; free for all plays the same rules.
+  5 s suicide penalty; free for all plays the same rules. The Xbox's is the
+  same: its first Territories preset is 3 Plots, and the Xbox disc's
+  mainmenu.map (tools/h2_variant_presets.py) gives it 300 s, 5 s suicide
+  penalty and 3 s contest over Territories' defaults of 3 territories, 5 s
+  control and 10 s respawn (presets over defaults:
+  game_variant_settings_add_presets @0x149f88). The code's 5 s contest time
+  is Land Grab's and the defaults', not 3 Plots'.
 
 Built on King of the Hill: a Territories game type is a King variant with
 Territories' magic and settings in the variant's bytes past King's one
