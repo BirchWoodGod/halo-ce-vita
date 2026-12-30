@@ -794,6 +794,8 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\developer_flames.c -> build\windows\obj\port\linux\game\developer_flames.o
   port\linux\game\direct_join.c -> build\windows\obj\port\linux\game\direct_join.o
   port\linux\game\discord_game.c -> build\windows\obj\port\linux\game\discord_game.o
+  port\linux\game\first_person_body.c -> build\windows\obj\port\linux\game\first_person_body.o
+  port\linux\game\first_person_body_rules.c -> build\windows\obj\port\linux\game\first_person_body_rules.o
   port\linux\game\game_events.c -> build\windows\obj\port\linux\game\game_events.o
   port\linux\game\game_list_claims.c -> build\windows\obj\port\linux\game\game_list_claims.o
   port\linux\game\game_stats.c -> build\windows\obj\port\linux\game\game_stats.o
