@@ -227,25 +227,27 @@ static void duel_stage(
 	struct object_datum *shooter = object_get(shooter_unit);
 	short attempt;
 
-	for (attempt = 0; attempt < 24; attempt++)
+	for (attempt = 0; attempt < 72; attempt++)
 	{
-		real angle = (real)(duel.stages * 7 + attempt) * 0.2617994f;
+		/* (36 ways round, at the distance and 2 world units nearer) */
+		real angle = (real)(duel.stages * 7 + attempt) * 0.1745329f;
+		real distance = attempt < 36 ? duel.distance : duel.distance - 2.0f;
 		real_point3d position = shooter->object.position;
 		real_point3d center, below;
 		struct location location;
 		struct collision_result collision;
 		boolean ground;
 
-		position.x += cosf(angle) * duel.distance;
-		position.y += sinf(angle) * duel.distance;
-		position.z += 0.3f;
+		position.x += cosf(angle) * distance;
+		position.y += sinf(angle) * distance;
+		position.z += 2.0f;
 		center = position;
 		center.z += 0.6f;
 		scenario_location_from_point(&location, &position);
 		if (location.cluster_index == NONE)
 			continue;
 		below = position;
-		below.z -= 2.0f;
+		below.z -= 8.0f;
 		if (global_current_collision_user_depth >= MAXIMUM_COLLISION_USER_STACK_DEPTH)
 			return;
 		global_current_collision_users[global_current_collision_user_depth++] = _collision_user_debugging;
