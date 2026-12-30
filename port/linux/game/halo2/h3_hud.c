@@ -58,7 +58,8 @@ weapon's picture coming and going - are the map's own, played by
 h3_hud_anims.c (HALO_H3_HUD_ANIMS=0: none, each widget at rest as before).
 
 Not Halo 3's (stated): scopes; the scoreboard, medals, messages, waypoints;
-the numbers' font; the blips are this engine's.
+the numbers' font. The motion sensor's blips are drawn by h3_hud_tracker.c,
+who shows by Halo 3's own rule (from Aaron Summers' Halo 3 decomp).
 
 PC only (HALO_H3_HUD=0: this engine's HUD as before).
 */
