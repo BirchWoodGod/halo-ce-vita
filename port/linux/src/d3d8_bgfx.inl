@@ -1708,6 +1708,9 @@ struct bg_dxgi_object
 
 static unsigned bg_dxgi_vendor(void)
 {
+	static int known;
+	static unsigned found;
+
 	/* IDXGIFactory1's ID */
 	static const unsigned char factory_id[16] = { 0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25,
 		0x3c, 0x83, 0xd1, 0xb3, 0x87 };
@@ -1716,6 +1719,10 @@ static unsigned bg_dxgi_vendor(void)
 	void *library = win32_system_library("dxgi.dll");
 	unsigned index, vendor = 0;
 
+	/* (once: the RENDERER row asks too) */
+	if (known)
+		return found;
+	known = 1;
 	if (!library)
 		return 0;
 	create_factory = (long (__stdcall *)(const void *, void **))SDL_LoadFunction((SDL_SharedObject *)library,
@@ -1738,7 +1745,14 @@ static unsigned bg_dxgi_vendor(void)
 		adapter->table->release(adapter);
 	}
 	factory->table->release(factory);
+	found = vendor;
 	return vendor;
+}
+
+/* config_renderer_nvidia's (sdl_platform.c sets it) */
+int bg_windows_nvidia(void)
+{
+	return bg_dxgi_vendor() == 0x10de;
 }
 
 /* the DXBC for the HLSL (malloc'd, *size its bytes), or NULL with why */
@@ -13065,8 +13079,8 @@ static BOOL bg_initialize(void)
 			setting follows the default, as display.vulkan_blocklist leaves
 			out Vulkan drivers known to be broken. A file that names "d3d12"
 			gets it) */
-			if (!strcmp(renderer, "d3d12") && !config_chosen("display.renderer") &&
-				config_boolean("display.vulkan_blocklist") && bg_dxgi_vendor() == 0x10de)
+			config_renderer_nvidia = bg_windows_nvidia;
+			if (strcmp(config_renderer_shown(), renderer))
 			{
 				platform_log("bgfx: NVIDIA: Direct3D 11 by default; set renderer = \"d3d12\" to choose it");
 				renderer = "d3d11";

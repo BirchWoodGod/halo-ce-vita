@@ -726,6 +726,13 @@ static void current(const char *key, char *text, int size)
 		snprintf(text, (size_t)size, "%s", config_audio_spatial_word());
 		return;
 	}
+	/* (RENDERER: what draws, Direct3D 11 on NVIDIA while it follows the
+	default, config_renderer_shown) */
+	if (!strcmp(key, "display.renderer") && config_setting_kind(key) >= 0)
+	{
+		snprintf(text, (size_t)size, "%s", config_renderer_shown());
+		return;
+	}
 	if (!config_text(key, text, (size_t)size))
 		text[0] = '\0';
 	/* (FRAME RATE: 30, the Xbox's own frames, while an older file's
