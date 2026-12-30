@@ -3736,10 +3736,55 @@ int halo2_mode_menu_takes_pad(void)
 /* (ui_widget.c's menus check, Halo 2 and Halo 3 builds only) whether Halo 3's own front end - its main menu level's
 menus, Chupathingy's or the basic one over this engine's main menu, the shell standing in for the menus - has the
 keyboard: its keys are then the menus' (the arrows the d-pad, Enter A, Escape B, WASD the stick: xinput_sdl.c
-keyboard_gamepad), not the game's controls, which none of those menus reads. 0 in Halo 1 and Halo 2 */
+keyboard_gamepad), not the game's controls, which none of those menus reads. And Halo 3's pause on a level
+(h3_pause.c), as Halo 2's own pause has them (h2_menu_pointer_wanted): before, its arrows and Enter were the game's
+controls under it, and only Escape - the game's Start - reached it. It keeps the keyboard until the key that closed
+it is let go of (h3_pause_has_controller): an Escape still held is not the game's Start again, opening it anew. 0 in
+Halo 1 and Halo 2 */
 int halo2_mode_menu_takes_keyboard(void)
 {
-	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in());
+	return halo2_mode_game() == 3 && (h3_menu_scene() || h3_menu_basic_shown() || h3_shell_standing_in() || h3_pause_has_controller(0));
+}
+
+/* (ui_widget.c, each frame, Halo 2 and Halo 3 builds only) the mouse, handed to Halo 3's menu on the screen - the
+pause, the basic front end, the Xbox 360's front end (h3_menu_pointer.h) -: TRUE when one took it, none of it then
+left for this engine's menus hidden under it. FALSE in Halo 1 and Halo 2 */
+int halo2_mode_menu_pointer_take(struct halo_ui_pointer *pointer)
+{
+	boolean h3_menu_basic_pointer_take(struct halo_ui_pointer *pointer);
+	boolean h3_menu_pointer_take(struct halo_ui_pointer *pointer);
+
+	extern boolean invite_prompt_active(void);
+
+	if (halo2_mode_game() != 3 || invite_prompt_active())
+		return FALSE;
+	/* (the Guide, the Forge menu and this engine's controls page, drawn over Halo 3's menus, take the pointer
+	themselves: ui_widget.c) */
+#ifdef HALO_GUIDE
+	{
+		extern boolean guide_active(void);
+
+		if (guide_active())
+			return FALSE;
+	}
+#endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+	{
+		extern boolean forge_menu_active(void);
+
+		if (forge_menu_active())
+			return FALSE;
+	}
+#endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	{
+		boolean menu_controls_up(void);
+
+		if (menu_controls_up())
+			return FALSE;
+	}
+#endif
+	return h3_pause_pointer_take(pointer) || h3_menu_basic_pointer_take(pointer) || h3_menu_pointer_take(pointer);
 }
 
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
