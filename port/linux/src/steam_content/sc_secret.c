@@ -6,9 +6,8 @@ secret store where there is one (macOS: the login Keychain; Windows: the
 token sealed with DPAPI to the player's Windows account; Linux and BSD:
 libsecret, the desktop's keyring, loaded at run time when installed;
 Android: the program's own, a key in the Android Keystore sealing it,
-steam_content_host's secret_*), else only the sign-in file (readable by
-the player alone): a console, whose build defines SC_SECRET_FILE_ONLY. The
-token is never logged.
+steam_content_host's secret_*), else only the sign-in file (readable by the
+player alone; a console: SC_SECRET_FILE_ONLY). The token is never logged.
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
