@@ -15,7 +15,7 @@ on:
       - .github/workflows/vita-setup-tool.yml
       - tools/ci_build.py
       - tools/ffmpeg_build.py
-      - port/linux/src/launcher.c
+      - port/common/ui/host/launcher.c
       - port/linux/src/sdl_platform.c
       - port/windows/halo.rc
       - port/art/warthog-vita-setup.png
