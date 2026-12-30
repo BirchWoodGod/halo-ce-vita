@@ -36,7 +36,9 @@ compiles each game unit once more with the same flags (clang's
 holds what each gave, until the unit changes), and with --maps, checks the tables
 against the maps' tags (which blocks hold elements the tables do not
 describe). Nothing it reads from the maps is written into the tables but
-their group hierarchy, a fact of the game's tag groups.
+their group hierarchy, a fact of the game's tag groups (the committed tables
+are made with --maps and the retail maps: their groups' comments name the
+parents' structures too).
 
 usage: tools/tag_swap_generate.py [--build DIR] [--target NAME] [--maps DIR] [--output FILE] [--jobs N]
 """
@@ -318,8 +320,13 @@ SHADER_TYPE_GROUPS = {3: group_value("senv"), 4: group_value("soso"), 5: group_v
 SHADER_TYPE_WORDS = {3: "environment", 4: "model", 5: "generic", 6: "chicago", 7: "water", 8: "glass",
                      9: "meter", 10: "plasma"}
 
-ACCESSORS = ("tag_block_get_element", "tag_block_get_element_with_size")
-GETTERS = ("tag_get", "tag_get_definition")
+# (and their inline forms, which a console's release-style build reads in
+# its busiest units: tag_groups.h's tag_block_get_element_fast and
+# tag_get_fast, under HALO_CONSOLE_INLINE_ACCESSORS. The tables are the same
+# whichever way the console's build is configured)
+ACCESSORS = ("tag_block_get_element", "tag_block_get_element_with_size", "tag_block_get_element_fast")
+SIZED_ACCESSORS = ("tag_block_get_element_with_size", "tag_block_get_element_fast")
+GETTERS = ("tag_get", "tag_get_definition", "tag_get_fast")
 
 
 def pointee(type_: str) -> Optional[str]:
@@ -431,7 +438,7 @@ def collect_ast(tree: dict, elements: Dict[tuple, Set[str]], roots: Dict[int, Se
             function_name = callee(node)
             if function_name:
                 arguments = node["inner"][1:]
-                if function_name == "tag_block_get_element_with_size" and len(arguments) == 3:
+                if function_name in SIZED_ACCESSORS and len(arguments) == 3:
                     key = block_key(arguments[0])
                     size = strip(arguments[2])
                     if key and size.get("kind") == "UnaryExprOrTypeTraitExpr" and size.get("name") == "sizeof":
@@ -458,7 +465,9 @@ def collect_ast(tree: dict, elements: Dict[tuple, Set[str]], roots: Dict[int, Se
 
 def analyze(unit: Tuple[str, List[str], str, str]) -> Tuple[str, dict]:
     source, flags, build, built = unit
-    key = hashlib.sha1((" ".join(flags) + source).encode() + (ROOT / source).read_bytes()).hexdigest()
+    # (this script's own bytes too: what it reads from a unit changes with it)
+    key = hashlib.sha1((" ".join(flags) + source).encode() + (ROOT / source).read_bytes() +
+                       Path(__file__).read_bytes()).hexdigest()
     # (what each unit gave, in the build's own build/tag_swap)
     cache = Path(build) / "build" / "tag_swap"
     cached = cache / (source.replace("/", "_") + ".pickle")

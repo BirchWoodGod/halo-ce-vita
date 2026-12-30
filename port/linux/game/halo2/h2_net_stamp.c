@@ -20,9 +20,18 @@ The host sends it to a machine when that machine has loaded
 (_distributed_message_h2_build_stamp, reliably: a version byte, the title,
 the stamp as 16 bits little endian, a byte of the host's physics - bit 0:
 its vehicles' hulls on Rukus, halo2.physics_engine "rukus", which the
-joiner then plays with too (h2_jolt_hull.c) - and three bytes of 0; a
-build before the byte sent 0 there, classic). A joiner whose stamp
-is another leaves the game and says why. A build before this one drops the
+joiner then plays with too (h2_jolt_hull.c) - and three bytes of the
+digest of what the host's level plays by, little endian (h2_tag_map_digest;
+0 none: a build before it sent 0 there, as it did the physics byte, classic).
+A joiner on the other set of the map's files (an Xbox one on MCC's, let in
+for a map measured to play the same: halo2_mode.c's join check) whose own
+digest is another leaves and says so. A joiner whose stamp
+is another leaves the game and says why. The site's matchmaking keeps them
+apart before that: a pool server's status and a copy's search both say the
+stamp (h2_net_stamp_build), and a match goes only to a server of its
+players' stamp (12-29: a Halo 2 pool server three days older than its
+0.9.3a joiner, stamp 1 against 4, was given the match, and the joiner left
+as the game started). A build before this one drops the
 message as a kind it does not know and plays on as it did. A host before
 this one sends none: its joiner, H2_NET_STAMP_WAIT after its game has
 started with no stamp heard, leaves too and says why (12-22: a Halo 2
@@ -47,8 +56,15 @@ refusal with one build.
 #include <string.h>
 #include <stdio.h>
 
-/* raise with the level builders' output and the modes' message layouts */
-#define H2_NET_BUILD_STAMP 1
+/* raise with the level builders' output and the modes' message layouts
+(2: 0.9.3a, 12-28 - a 0.9.3 server and a 0.9.3a joiner disagreed on
+Halo 2's level objects and the joiner never spawned, with stamp 1 on both;
+3: 0.9.4 - the tags a message names go as their keys, h2_tag_map.c;
+4: 0.9.3a, 12-28 - a Halo 3 server, with no frame pass, made other effects'
+sheets than its joiner: 72 more tags on Guardian, h3_effects.inc;
+5: Halo 3's equipment message carries the host's grenade detonations, whose
+things every machine throws and only the host's damage, h3_grenades.c) */
+#define H2_NET_BUILD_STAMP 5
 
 enum
 {
@@ -56,7 +72,8 @@ enum
 	H2_NET_STAMP_ENTRY_SIZE = 8,
 	/* (a joiner: how long a started game may go without the host's stamp) */
 	H2_NET_STAMP_WAIT = 20000,
-	/* (a joiner: a pause this long between looks is a new map's load) */
+	/* (a joiner: a pause this long between looks is a stall of this machine,
+	or a new map's load when the map changed meanwhile) */
 	H2_NET_STAMP_LOAD_GAP = 3000,
 };
 
@@ -71,6 +88,8 @@ unsigned long system_milliseconds(void);
 void platform_show_message(char const *title, char const *text);
 boolean h2_net_kinds_on(void);
 void h2_menu_join_refused(char const *text);
+unsigned long h2_tag_map_digest(void);
+boolean h2_tag_map_other_set(void);
 
 /* (the maps loaded: halo2_mode_map_loaded. Not halo_map_generation, which a Halo 3 mission made in parts also moves
 at each structure BSP put in - h3_level_parts.inc) */
@@ -108,6 +127,14 @@ static unsigned int h2_net_stamp_own(void)
 	return (unsigned int)own;
 }
 
+/* (the site's matchmaking: a pool server's status says it, server_matchmaking.c,
+and a copy's search does, browser.c, so the site puts a copy only with a server
+of its own stamp; this copy's, HALO_H2_BUILD_STAMP_TEST's too) */
+unsigned int h2_net_stamp_build(void)
+{
+	return h2_net_stamp_own();
+}
+
 int h2_net_stamp_host_physics(void)
 {
 	return h2_net_stamp.host_physics;
@@ -132,9 +159,18 @@ void h2_net_stamp_send(long machine_index)
 	message.entry[2] = (unsigned char)(stamp & 0xFF);
 	message.entry[3] = (unsigned char)(stamp >> 8);
 	message.entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;
+	{
+		unsigned long digest = h2_tag_map_digest();
+
+		message.entry[5] = (unsigned char)digest;
+		message.entry[6] = (unsigned char)(digest >> 8);
+		message.entry[7] = (unsigned char)(digest >> 16);
+	}
 	distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h2_build_stamp, 1,
 		(word)sizeof(message));
 }
+
+static void h2_net_stamp_say_text(char const *text);
 
 /* (a joiner) why it leaves: the host's build newer than this one, or older
 (or one from before the stamp) */
@@ -147,6 +183,12 @@ static void h2_net_stamp_say(boolean newer)
 		snprintf(text, sizeof(text), "This server runs a newer version of %s for Chupathingy. Update the game to join it.", title);
 	else
 		snprintf(text, sizeof(text), "This server runs an older version of %s for Chupathingy. Pick another game.", title);
+	h2_net_stamp_say_text(text);
+}
+
+/* (the line said as the game is left) */
+static void h2_net_stamp_say_text(char const *text)
+{
 	if (halo2_mode_game() == 2)
 	{
 		platform_log("%s: %s", JOIN_FAILED_TITLE, text);
@@ -173,6 +215,31 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 	if (h2_net_stamp.host_physics != (int)entry[4])
 		platform_log("halo2: the host plays its vehicles on %s", (entry[4] & H2_NET_STAMP_PHYSICS_RUKUS) ? "Rukus" : "the classic physics");
 	h2_net_stamp.host_physics = (int)entry[4];
+	/* (a joiner on the other set of the map's files: the host's level must
+	play as this one does) */
+	if (theirs == mine && h2_tag_map_other_set())
+	{
+		unsigned long host_digest = (unsigned long)entry[5] | (unsigned long)entry[6] << 8 | (unsigned long)entry[7] << 16;
+		unsigned long digest = h2_tag_map_digest();
+
+		if (host_digest && digest && host_digest != digest)
+		{
+			char text[160];
+
+			if (h2_net_stamp.refused)
+				return;
+			h2_net_stamp.refused = TRUE;
+			h2_net_stamp.said = 0;
+			platform_log("halo%d: leaving the game: the host's level plays by %06lx, ours by %06lx (the other set of files)",
+				halo2_mode_game(), host_digest, digest);
+			snprintf(text, sizeof(text), "This server's map plays differently from your files. Pick another game.");
+			h2_net_stamp_say_text(text);
+			return;
+		}
+		if (h2_net_stamp.said != (long)theirs)
+			platform_log("halo%d: the host's level plays by %06lx, as ours does (the other set of files)", halo2_mode_game(),
+				host_digest);
+	}
 	if (theirs == mine)
 	{
 		if (h2_net_stamp.said != (long)theirs)
@@ -212,6 +279,12 @@ boolean h2_net_stamp_refused(boolean started)
 		h2_net_stamp.started_at = 0;
 		h2_net_stamp.gave_up = FALSE;
 	}
+	/* (a stall of this machine in the game - its first frames drawn on a slow
+	machine: nothing read meanwhile, so the stamp the host sent may still be
+	waiting to be read - is not counted in the wait: H2_NET_STAMP_WAIT is
+	the time this machine was looking) */
+	else if (h2_net_stamp.started_at && now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP)
+		h2_net_stamp.started_at += now - h2_net_stamp.looked_at;
 	h2_net_stamp.looked_at = now;
 	h2_net_stamp.looked_generation = halo_scenario_generation;
 	if (refused || !h2_net_kinds_on() || global_network_game_server_get() || network_game_is_splitscreen_local())

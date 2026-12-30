@@ -17,6 +17,7 @@ thread of its own (posix_browser_send). Moved here from the setup screen
 #include "port_folders.h"
 #include "crash_report.h"
 #include "browser_http.h"
+#include "network_gate.h"
 #include "build_identity.h"
 #include <ctype.h>
 #include <pthread.h>
@@ -307,9 +308,12 @@ static int json_string(const char *json, const char *name, char *value, size_t s
 static void *upload_thread(void *context)
 {
 	(void)context;
+	/* (the player's Send logs: sent with internet play off too, network_gate.h) */
+	network_player_asks_begin();
 	log_send.status = posix_browser_send(log_send.url, log_send.body, log_send.body_length, log_send.content_type,
 		log_send.headers, log_send.response, (int)sizeof(log_send.response), log_send.error,
 		(int)sizeof(log_send.error));
+	network_player_asks_end();
 	free(log_send.body);
 	log_send.body = NULL;
 	__atomic_store_n(&log_send.done, 1, __ATOMIC_SEQ_CST);

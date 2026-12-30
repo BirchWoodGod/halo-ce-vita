@@ -36,6 +36,7 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "game/game_engine.h"
 #include "../../../linux/host/command_line.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_config.h"
 #include "voice_game.h"
@@ -2150,7 +2151,12 @@ boolean server_admin_set(
 #ifdef HALO_GAME_BROWSER
 	case SERVER_SETTING_CHAT: chat_host_set(change.values[setting], chat_host_filter()); break;
 	case SERVER_SETTING_CHAT_FILTER: chat_host_set(chat_host_mode(), change.values[setting]); break;
-	case SERVER_SETTING_WELCOME: chat_host_set_welcome(change.welcome); break;
+	case SERVER_SETTING_WELCOME:
+		/* (a donated server's welcome is its network's: kept in the file
+		only) */
+		if (!server_matchmaking_donated())
+			chat_host_set_welcome(change.welcome);
+		break;
 	case SERVER_SETTING_CHAT_COOLDOWN: chat_host_set_cooldown(change.values[setting]); break;
 	case SERVER_SETTING_CHAT_LEGACY: chat_host_set_legacy(change.values[setting]); break;
 	case SERVER_SETTING_OPENCE_WELCOME:

@@ -129,6 +129,9 @@ and Online Games draw them) */
 /* (the "=" as near its button and its word as the pages of widgets have it) */
 #define PROMPT_WORD_X 20.5f
 #define PROMPT_EQUALS_KERN 4.0f
+/* (a key cap's "=" as far from it as the pages of widgets have it: they
+draw the cap to the right of its 20 wide place, the "=" 2 past it) */
+#define PROMPT_KEY_CAP_GAP 2.5f
 
 #define COLOR_TEXT 0x2896FFFF
 #define COLOR_VALUE 0xCCCCCCFF
@@ -800,15 +803,16 @@ static float prompt_render(
 {
 	float width = ui_overlay_button_width(glyph, UI_PROMPT_BUTTON_SIZE);
 	float right = x + width, equals = ui_overlay_text_width(UI_FONT_MENU, PROMPT_TEXT, "=") - PROMPT_EQUALS_KERN;
+	float gap = PROMPT_WORD_X - 20.0f + (ui_overlay_keyboard() ? PROMPT_KEY_CAP_GAP : 0.0f);
 
 	if (word)
-		right += PROMPT_WORD_X - 20.0f + equals + ui_overlay_text_width(UI_FONT_MENU, PROMPT_TEXT, word);
+		right += gap + equals + ui_overlay_text_width(UI_FONT_MENU, PROMPT_TEXT, word);
 	if (measure)
 		return right - x;
 	ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE, x, PROMPT_Y + (PROMPT_HEIGHT - UI_PROMPT_BUTTON_SIZE) * 0.5f, 0xFFFFFFFF);
 	if (word)
 	{
-		float at = x + width + PROMPT_WORD_X - 20.0f;
+		float at = x + width + gap;
 
 		ui_overlay_text(UI_FONT_MENU, PROMPT_TEXT, at, PROMPT_Y + 0.5f, UI_ALIGN_LEFT, COLOR_TEXT, "=");
 		ui_overlay_text(UI_FONT_MENU, PROMPT_TEXT, at + equals, PROMPT_Y + 0.5f, UI_ALIGN_LEFT, COLOR_TEXT, word);

@@ -6,7 +6,9 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
 
 - **Idle.** The server hosts its playlist's first game as usual, but on no
   list and with the countdown held, so nobody plays there. Its status tells
-  the site it is free, and which playlists it plays.
+  the site it is free, which playlists it plays, and (Halo 2, Halo 3) its
+  set of files and its build stamp (h2_net_stamp.c): the site gives it only
+  that set's playlists, and only players of that stamp.
 - **Reserved.** The site's poll answer names a match: the server checks it
   can play the map and game type (else it refuses it, and the site tries
   another server), plays them next (dedicated_server_play), and makes a
@@ -27,6 +29,15 @@ control.md, Matchmaking; docs/delta/peer.md, Match tickets).
   every reserved machine is in, or after START_WAIT with at least the
   match's minimum, the countdown runs; fewer than that, and the match ends
   unplayed, so its players go back to the queue.
+- **Bots.** A match the site started short of its playlist's least (no
+  one else searched in time) names the bots to add ("bots"). Once it
+  starts, the multiplayer bots (mpbots_lobby.c) fill it: at most
+  MATCH_BOTS_PER_PLAYER for each of its people in the game, never more than
+  the site said, and never into a reserved player's place. A player who
+  leaves takes their bots with them; all gone, the game ends as an empty
+  one does. The status says the server can add them ("bots": true; not
+  with HALO_DEDICATED_MATCHMAKING_BOTS=false, nor in a build without the
+  bots), and the site starts a short match only on such a server.
 - **Playing, done.** A player who leaves is marked as having quit; one who
   comes back shows a ticket again (the site makes a fresh one while the
   match is on), and a machine without one is dropped within
@@ -55,6 +66,7 @@ at first: a good one lets its machine in however it was known before.
 
 #ifdef HALO_GAME_BROWSER
 
+#include "halo_port_features.h"
 #include "cseries.h"
 #include "cseries/errors.h"
 #include "game/game.h"
@@ -66,6 +78,7 @@ at first: a good one lets its machine in however it was known before.
 #include "networking/network_game_protocol.h"
 #include "networking/network_server_manager.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
 #include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_moderation.h"
 
@@ -80,6 +93,24 @@ unsigned long system_milliseconds(void);
 #ifdef HALO_SERVER
 
 #include "../../../linux/host/server_link.h"
+#include "../../../linux/game/content_sha256.h"
+#include "halo_map_families.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h"
+#include "../../../linux/src/halo2_files.h"
+#endif
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
+
+/* (posix_files.c's) a game path ("d:\\maps\\x.map") as this computer's */
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+/* (cache_files.c's) the Xbox maps' folder, as a game path */
+char const *cache_files_map_directory(void);
+/* (port/linux/src/log_address.c) the log's addresses masked */
+void log_address_set_masked(int on);
+/* (port/linux/game/chat.c) the welcome each Chupathingy player is sent once */
+void chat_host_set_welcome(char const *text);
 
 /* (network_server_manager_internal.h's) */
 word network_game_server_get_state(struct network_game_server *server, short *state_data);
@@ -140,6 +171,8 @@ enum
 	DROP_RETRY_MILLISECONDS = 1000,
 	MAXIMUM_MACHINES = HALO_PORT_MAXIMUM_NETWORK_MACHINES,
 	MAXIMUM_SLOTS = SERVER_LINK_MATCH_PLAYERS,
+	/* a match started short: the most bots for each of its people */
+	MATCH_BOTS_PER_PLAYER = 3,
 	PLAYLISTS_SIZE = 256,
 	RESULT_SIZE = 8192,
 };
@@ -171,6 +204,8 @@ static struct
 {
 	boolean initialized;
 	boolean active;
+	/* the server adds bots to a match started short (the site's "bots") */
+	boolean bots;
 	char playlists[PLAYLISTS_SIZE];
 	int state;
 	unsigned long state_time;
@@ -231,6 +266,42 @@ static struct
 	} slots[MAXIMUM_SLOTS];
 } matchmaking;
 
+enum
+{
+	/* a map's file read this much a frame while it is hashed (only while the
+	server is idle: a match's frames are never held up) */
+	DONATE_HASH_STEP = 4 * 1024 * 1024,
+	DONATE_DIGEST_SIZE = 2 * CONTENT_SHA256_SIZE + 1,
+	DONATE_PATH_SIZE = 1024,
+};
+
+/* a donated server (HALO_DEDICATED_DONATE; docs/delta/control.md, Donated
+servers): the network it is donated to, its donor's handle and invite; the
+network's word (its state, the line its players are shown); the maps the
+network asked about and their digests, hashed a little each frame while the
+server is idle */
+static struct
+{
+	boolean active;
+	char network[128];
+	char handle[32];
+	char invite[SERVER_LINK_DONATE_INVITE_SIZE];
+	char state[SERVER_LINK_DONATE_STATE_SIZE];
+	char line[SERVER_LINK_DONATE_LINE_SIZE];
+	int map_count;
+	struct
+	{
+		char name[SERVER_LINK_DONATE_MAP_SIZE];
+		/* "" until hashed; "missing" when the server has no such file */
+		char digest[DONATE_DIGEST_SIZE];
+	} maps[SERVER_LINK_DONATE_WANTED];
+	/* the map being hashed (its index; -1 none) and its file */
+	int hashing;
+	FILE *file;
+	struct content_sha256 context;
+	char problems[SERVER_LINK_DONATE_PROBLEMS * SERVER_LINK_DONATE_PROBLEM_SIZE];
+} donate;
+
 /* ---------- private code */
 
 static void initialize(
@@ -243,9 +314,294 @@ static void initialize(
 		return;
 	snprintf(matchmaking.playlists, sizeof(matchmaking.playlists), "%s", playlists);
 	matchmaking.active = TRUE;
+#if HALO_MPBOTS
+	{
+		char const *bots = getenv("HALO_DEDICATED_MATCHMAKING_BOTS");
+
+		matchmaking.bots = !bots || !(!strcmp(bots, "false") || !strcmp(bots, "0") || !strcmp(bots, "no"));
+	}
+#endif
 	matchmaking.state = _state_idle;
 	matchmaking.changed = TRUE;
 	platform_log("matchmaking: this server plays the site's matches (%s); it is on no list", playlists);
+	/* (donated: server_platform.c checked the settings before anything
+	started; the welcome is the network's line alone) */
+	{
+		char const *network = getenv("HALO_DEDICATED_DONATE");
+
+		if (network && network[0])
+		{
+			char why[256];
+
+			if (!server_link_donate_check(network, getenv("HALO_DEDICATED_DONATE_HANDLE"),
+				getenv("HALO_DEDICATED_DONATE_INVITE"), donate.invite, why, (int)sizeof(why)))
+			{
+				platform_log("matchmaking: not donated: %s", why);
+				return;
+			}
+			donate.active = TRUE;
+			donate.hashing = -1;
+			log_address_set_masked(1);
+			snprintf(donate.network, sizeof(donate.network), "%s", network);
+			snprintf(donate.handle, sizeof(donate.handle), "%s", getenv("HALO_DEDICATED_DONATE_HANDLE"));
+			snprintf(donate.state, sizeof(donate.state), "pending");
+			chat_host_set_welcome("");
+			platform_log("matchmaking: donated to %s's matchmaking; it takes matches once the network's staff "
+				"approve it", donate.network);
+		}
+	}
+}
+
+/* ---------- donated servers */
+
+static void hex(unsigned char const *bytes, long count, char *text);
+static void put(char *text, long size, long *length, char const *format, ...);
+
+/* a map's file as this computer has it (the name as the site writes it:
+"bloodgulch", "dangercanyon@ce", Halo 2's or Halo 3's "lockout"): 1, else 0 */
+static int donate_map_path(
+	char const *name,
+	char *path,
+	unsigned long size)
+{
+	char game_path[DONATE_PATH_SIZE];
+	char file[64];
+	short family;
+
+	if (!server_link_donate_map_valid(name))
+		return 0;
+#ifdef HALO_HALO2
+	if (halo2_mode_active())
+	{
+		char folder[DONATE_PATH_SIZE];
+		int found = halo2_mode_game() == 3 ? halo3_files_folder(folder, sizeof(folder)) :
+			halo2_files_folder(folder, sizeof(folder));
+		size_t length = strlen(folder);
+
+		if (!found || strchr(name, '@'))
+			return 0;
+		while (length && (folder[length - 1] == '/' || folder[length - 1] == '\\'))
+			folder[--length] = 0;
+		snprintf(path, size, "%s/%s.map", folder, name);
+		return 1;
+	}
+#endif
+	family = map_family_parse(name, file, sizeof(file));
+	if (family == _map_family_xbox)
+	{
+		snprintf(game_path, sizeof(game_path), "%s%s.map", cache_files_map_directory(), file);
+		platform_translate_path(game_path, path, size);
+		return 1;
+	}
+#ifdef HALO_CUSTOM_EDITION
+	if (map_family_find(family, file, game_path, sizeof(game_path)))
+	{
+		platform_translate_path(game_path, path, size);
+		return 1;
+	}
+#endif
+	return 0;
+}
+
+/* the network's word: its state, its line (the welcome), the maps it asks
+about (those it asked before keep their digests) */
+static void donate_take(
+	struct server_link_donate const *word)
+{
+	int index, kept;
+
+	if (strcmp(donate.state, word->state))
+	{
+		platform_log("matchmaking: the network says this donated server is %s", word->state);
+		if (!strcmp(word->state, "wrong_network") || !strcmp(word->state, "invite") || !strcmp(word->state, "off"))
+		{
+			platform_log("matchmaking: %s", !strcmp(word->state, "wrong_network") ? "the site is not the network "
+				"named by --donate" : !strcmp(word->state, "invite") ? "the invite is not one of the network's, or "
+				"another server used it" : "the network takes no donated servers now");
+		}
+	}
+	snprintf(donate.state, sizeof(donate.state), "%s", word->state);
+	{
+		char problems[sizeof(donate.problems)] = "";
+		size_t length = 0;
+
+		for (index = 0; index < word->problem_count; index++)
+		{
+			length += (size_t)snprintf(problems + length, sizeof(problems) - length, "%s%s", index ? ", " : "",
+				word->problems[index]);
+			if (length >= sizeof(problems))
+				break;
+		}
+		if (strcmp(problems, donate.problems))
+		{
+			snprintf(donate.problems, sizeof(donate.problems), "%s", problems);
+			if (problems[0])
+				platform_log("matchmaking: the network's checks found: %s", problems);
+		}
+	}
+	/* (the line: the network's, approved by its staff; "" takes it away) */
+	if (strcmp(donate.line, word->line))
+	{
+		snprintf(donate.line, sizeof(donate.line), "%s", word->line);
+		chat_host_set_welcome(donate.line);
+		platform_log(donate.line[0] ? "matchmaking: players are told who donated this server" :
+			"matchmaking: no donor line for now");
+	}
+	/* (the maps asked about: a new list keeps what was hashed of it) */
+	{
+		static char names[SERVER_LINK_DONATE_WANTED][SERVER_LINK_DONATE_MAP_SIZE];
+		static char digests[SERVER_LINK_DONATE_WANTED][DONATE_DIGEST_SIZE];
+		boolean same = word->wanted_count == donate.map_count;
+
+		for (index = 0; same && index < word->wanted_count; index++)
+			same = !strcmp(word->wanted[index], donate.maps[index].name);
+		if (same)
+			return;
+		for (index = 0; index < word->wanted_count; index++)
+		{
+			snprintf(names[index], sizeof(names[index]), "%s", word->wanted[index]);
+			digests[index][0] = 0;
+			for (kept = 0; kept < donate.map_count; kept++)
+			{
+				if (!strcmp(donate.maps[kept].name, names[index]) && kept != donate.hashing)
+					snprintf(digests[index], sizeof(digests[index]), "%s", donate.maps[kept].digest);
+			}
+		}
+		if (donate.file)
+			fclose(donate.file);
+		donate.file = NULL;
+		donate.hashing = -1;
+		for (index = 0; index < word->wanted_count; index++)
+		{
+			snprintf(donate.maps[index].name, sizeof(donate.maps[index].name), "%s", names[index]);
+			snprintf(donate.maps[index].digest, sizeof(donate.maps[index].digest), "%s", digests[index]);
+		}
+		donate.map_count = word->wanted_count;
+		matchmaking.changed = TRUE;
+	}
+}
+
+/* (each frame, while idle) a little more of the maps' files hashed */
+/* (the host's own fopen: donate_map_path's paths are the host's already,
+and the port's fopen would translate them again as Xbox paths) */
+#ifdef fopen
+#undef fopen
+#endif
+
+static void donate_hash_step(
+	void)
+{
+	static unsigned char buffer[64 * 1024];
+	size_t total = 0;
+
+	if (donate.hashing < 0)
+	{
+		int index;
+
+		for (index = 0; index < donate.map_count && donate.maps[index].digest[0]; index++)
+			;
+		if (index >= donate.map_count)
+			return;
+		{
+			char path[DONATE_PATH_SIZE];
+			int named = donate_map_path(donate.maps[index].name, path, sizeof(path));
+
+			donate.file = named ? fopen(path, "rb") : NULL;
+			/* (the donor's own log says where it looked) */
+			if (!donate.file)
+				platform_log("matchmaking: the network asked about %s, which this server doesn't have%s%s",
+					donate.maps[index].name, named ? ": no file at " : " (not a map it can play)", named ? path : "");
+		}
+		if (!donate.file)
+		{
+			snprintf(donate.maps[index].digest, sizeof(donate.maps[index].digest), "missing");
+			matchmaking.changed = TRUE;
+			return;
+		}
+		donate.hashing = index;
+		content_sha256_begin(&donate.context);
+	}
+	while (total < DONATE_HASH_STEP)
+	{
+		size_t got = fread(buffer, 1, sizeof(buffer), donate.file);
+
+		if (got)
+			content_sha256_add(&donate.context, buffer, got);
+		total += got;
+		if (got < sizeof(buffer))
+		{
+			unsigned char digest[CONTENT_SHA256_SIZE];
+			int failed = ferror(donate.file) != 0;
+
+			fclose(donate.file);
+			donate.file = NULL;
+			content_sha256_end(&donate.context, digest);
+			if (failed)
+				snprintf(donate.maps[donate.hashing].digest, DONATE_DIGEST_SIZE, "missing");
+			else
+				hex(digest, CONTENT_SHA256_SIZE, donate.maps[donate.hashing].digest);
+			donate.hashing = -1;
+			matchmaking.changed = TRUE;
+			return;
+		}
+	}
+}
+
+/* the "donate" member of the status: the network, the handle, the invite,
+the maps' digests as far as they are hashed; and, until the network approves
+the server, its game's invite, for the network's reachability check */
+const char *updater_version(void);
+
+static void donate_status_json(
+	char *text,
+	long size,
+	long *length)
+{
+	int index;
+	boolean hashing = FALSE;
+	char build[32];
+	const char *version = updater_version();
+
+	/* (the build, as the network's build check reads it: its version, kept
+	only as plain characters) */
+	for (index = 0; version && version[index] && index < (int)sizeof(build) - 1; index++)
+	{
+		char character = version[index];
+
+		build[index] = character > ' ' && character < 127 && character != '"' && character != '\\' ? character : '?';
+	}
+	build[index] = 0;
+	put(text, size, length, ", \"donate\": {\"network\": \"%s\", \"handle\": \"%s\", \"invite\": \"%s\", "
+		"\"build\": \"%s\", \"maps\": {", donate.network, donate.handle, donate.invite, build);
+	for (index = 0; index < donate.map_count; index++)
+	{
+		if (!donate.maps[index].digest[0])
+		{
+			hashing = TRUE;
+			continue;
+		}
+		put(text, size, length, "%s\"%s\": \"%s\"", *length && text[*length - 1] == '{' ? "" : ", ",
+			donate.maps[index].name, donate.maps[index].digest);
+	}
+	put(text, size, length, "}, \"hashing\": %s", hashing ? "true" : "false");
+	if (strcmp(donate.state, "approved") && strcmp(donate.state, "suspended") && matchmaking.state == _state_idle)
+	{
+		char invite[128];
+
+		if (p2p_hosting_invite(invite, (int)sizeof(invite)))
+		{
+			char const *at;
+
+			put(text, size, length, ", \"game\": \"");
+			for (at = invite; *at; at++)
+			{
+				if ((*at >= '0' && *at <= '9') || (*at >= 'a' && *at <= 'f'))
+					put(text, size, length, "%c", *at);
+			}
+			put(text, size, length, "\"");
+		}
+	}
+	put(text, size, length, "}");
 }
 
 static void set_state(
@@ -427,6 +783,12 @@ static void take_match(
 		refuse(match, "not one of this server's playlists");
 		return;
 	}
+	/* (a donated server plays only once its network approved it) */
+	if (donate.active && strcmp(donate.state, "approved"))
+	{
+		refuse(match, "a donated server not approved yet");
+		return;
+	}
 	if (!dedicated_server_can_play(match->map, match->game_type, reason, sizeof(reason)))
 	{
 		refuse(match, reason);
@@ -441,8 +803,9 @@ static void take_match(
 	matchmaking.invite[0] = 0;
 	matchmaking.started = FALSE;
 	set_state(_state_reserved);
-	error(_error_silent, "matchmaking: took a match: %s on %s, %ld machines, at least %d players", match->game_type,
-		match->map, (long)match->player_count, match->minimum_players);
+	error(_error_silent, "matchmaking: took a match: %s on %s, %ld machines, at least %d players, %d bots",
+		match->game_type, match->map, (long)match->player_count, match->minimum_players,
+		matchmaking.bots ? match->bots : 0);
 }
 
 /* a machine dropped, told why once (FALSE: not yet, it is still joining);
@@ -510,6 +873,19 @@ static void machine_players(
 		if (network_player_is_valid(player) && player->machine_index >= 0 && player->machine_index < MAXIMUM_MACHINES)
 			counts[player->machine_index]++;
 	}
+}
+
+/* the machine is one of the server's own bots (mpbots_lobby.c's: a
+virtual machine that needs no ticket) */
+static boolean machine_is_bot(
+	long machine)
+{
+#if HALO_MPBOTS
+	return mpbots_machine_is_bot(machine) ? TRUE : FALSE;
+#else
+	(void)machine;
+	return FALSE;
+#endif
 }
 
 /* a machine let in to its ticket's slot (FALSE: the slot is another
@@ -584,8 +960,11 @@ static boolean crowded_by_unticketed(
 		return FALSE;
 	for (machine = 0; machine < MAXIMUM_MACHINES; machine++)
 	{
-		if (counts[machine] && !matchmaking.machines[machine].admitted && !matchmaking.machines[machine].pending)
+		if (counts[machine] && !matchmaking.machines[machine].admitted && !matchmaking.machines[machine].pending &&
+			!machine_is_bot(machine))
+		{
 			unticketed += counts[machine];
+		}
 	}
 	return control_link_match_crowded((int)game->maximum_players, (int)game->player_count, (int)unticketed,
 		(int)reserved_places_open()) != 0;
@@ -670,6 +1049,9 @@ static void admit(
 			}
 			continue;
 		}
+		/* (the server's own bots: no ticket, no slot) */
+		if (machine_is_bot(machine))
+			continue;
 		if (!matchmaking.machines[machine].present)
 		{
 			matchmaking.machines[machine].present = TRUE;
@@ -976,6 +1358,27 @@ char const *server_matchmaking_playlists(
 	return server_matchmaking_active() ? matchmaking.playlists : "";
 }
 
+long server_matchmaking_bots(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	long index, slots, people, reserved = 0, bots;
+
+	if (!server_matchmaking_active() || !matchmaking.bots || matchmaking.match.bots <= 0 || !game ||
+		!(matchmaking.state == _state_playing || (matchmaking.state == _state_waiting && matchmaking.started)))
+	{
+		return 0;
+	}
+	for (index = 0; index < matchmaking.match.player_count; index++)
+		reserved += matchmaking.match.players[index].players;
+	arrivals(&slots, &people);
+	bots = MIN((long)matchmaking.match.bots, MATCH_BOTS_PER_PLAYER * people);
+	/* (the reserved places stay free for their players) */
+	bots = MIN(bots, (long)game->maximum_players - reserved);
+	return MAX(bots, 0);
+}
+
 void server_matchmaking_update(
 	void)
 {
@@ -1015,8 +1418,17 @@ void server_matchmaking_update(
 			go_idle();
 		}
 	}
+	if (donate.active)
+	{
+		static struct server_link_donate word;
+
+		if (server_link_take_donate(&word))
+			donate_take(&word);
+	}
 	if (news & SERVER_LINK_MATCH_NEW)
 		take_match(&heard);
+	if (donate.active && matchmaking.state == _state_idle)
+		donate_hash_step();
 	switch (matchmaking.state)
 	{
 	case _state_reserved:
@@ -1151,6 +1563,29 @@ long server_matchmaking_status_json(
 		at += strspn(at, ", ");
 	}
 	put(text, size, &length, "]");
+	/* (additive: Halo 2's and Halo 3's set of files, "mcc", "xbox" or
+	"xbox360", so the site gives this server only its set's playlists) */
+	{
+		char const *id, *name, *files, *files_name;
+
+		server_commands_title(&id, &name, &files, &files_name);
+		if (files)
+		{
+			put(text, size, &length, ", \"files\": \"%s\"", files);
+#ifdef HALO_HALO2
+			/* (additive: the build stamp its joiners must share, h2_net_stamp.c;
+			the site gives this server only a match of players of that stamp, so
+			none joins to leave as the game starts) */
+			{
+				unsigned int h2_net_stamp_build(void);
+
+				put(text, size, &length, ", \"stamp\": %u", h2_net_stamp_build());
+			}
+#endif
+		}
+	}
+	if (matchmaking.bots)
+		put(text, size, &length, ", \"bots\": true");
 	if (matchmaking.state != _state_idle)
 		put(text, size, &length, ", \"id\": \"%s\"", matchmaking.match.id);
 	if ((matchmaking.state == _state_waiting || matchmaking.state == _state_playing) && matchmaking.invite[0])
@@ -1184,7 +1619,23 @@ long server_matchmaking_status_json(
 	if (matchmaking.result[0])
 		put(text, size, &length, ", \"result\": %s", matchmaking.result);
 	put(text, size, &length, "}");
+	/* (a donated server's own member, beside "match") */
+	if (donate.active)
+		donate_status_json(text, size, &length);
 	return length < size - 1 ? length : 0;
+}
+
+boolean server_matchmaking_donated(
+	void)
+{
+	return server_matchmaking_active() && donate.active;
+}
+
+void server_matchmaking_mask_address(
+	char *text)
+{
+	if (server_matchmaking_donated())
+		server_link_mask_address(text);
 }
 
 boolean server_matchmaking_status_changed(
@@ -1218,6 +1669,12 @@ void server_matchmaking_update(
 {
 }
 
+long server_matchmaking_bots(
+	void)
+{
+	return 0;
+}
+
 boolean server_matchmaking_pregame(
 	struct network_game *game)
 {
@@ -1238,6 +1695,18 @@ boolean server_matchmaking_status_changed(
 	void)
 {
 	return FALSE;
+}
+
+boolean server_matchmaking_donated(
+	void)
+{
+	return FALSE;
+}
+
+void server_matchmaking_mask_address(
+	char *text)
+{
+	(void)text;
 }
 
 #endif

@@ -36,14 +36,14 @@ Numbers are kept forever and never reused (the registry's `titles`).
 | 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live; Halo 2 and Halo 3 looks kept on the profile ([appearance sync](#appearance-sync)) | Halo 1's colors on the profile |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
-| 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
+| 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title; Halo 1, Halo 2 and Halo 3 say what you're doing (`activity`: menus, campaign, custom, matchmaking, split screen, and Halo 3's `forge` and `theater`), Halo 3 its detail too (`stage`, `difficulty`, `coop`, `game_type`, `map`: keys only) | presence without a game ("Halo 2 · Campaign") |
 | 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title; a friend in another title reads "Playing <title>"; joining a friend from Halo 2's FRIENDS goes through the invite join; Halo 2's squad is a party (`delta_party.h`): a party keeps its leader's title, friends' rows show a friend's party, and members follow the leader's lobby through Halo 2's invite join | Halo 3's lobby as a party |
-| 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | live in the game: it reads a signed set when the site has one (none yet), its message of the day and tips on the main menu (Halo CE on the Guide's toast, Halo 2 in its own style) | each title's readers of the JSON kinds |
+| 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | live in the game: it reads a signed set when the site has one (none yet), its message of the day and tips on the main menu (Halo CE on the Guide's toast, Halo 2 in its own style; Halo 3 in its headquarters tab and its matchmaking search screen) | each title's readers of the JSON kinds |
 | 8 | `playlists` | Playlists | live: FIND GAME's Halo CE playlists; a dedicated server's playlist in its lobby | playlists v2 (types, parties, guests, skill range, vetoes, game sets) |
 | 9 | `stats` | Stats and carnage reports | live: Halo CE's reports; Halo 2's and Halo 3's say their title and carry their own carnage report on each line (their medals; Halo 2's best spree, head shots and time alive); each title keeps its own service record | per playlist records |
 | 10 | `ratings` | Ranks and ratings | not yet | |
 | 11 | `bans` | Network-wide matchmaking bans, with reason texts | not yet (servers keep their own bans) | |
-| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | voice messages, mutes on the profile, Halo 3's clan screens, clan playlists |
+| 12 | `inbox` | Messages, clans in the menus, mutes on the profile, reviews as reports | messages: friend requests, game invites, party invites and clan recruits in one list with an unread count (Halo 2's MESSAGES on XBOX LIVE); text only. Clans (`delta_clans.h`): the roster with ranks, create, recruit, promote, demote, kick, hand over and leave (Halo 2's CLAN on XBOX LIVE), and the tag before a verified player's name in Halo 2's lobby | mutes on the profile, Halo 3's clan screens, clan playlists (no voice messages) |
 | 13 | `file_share` | File share: slots and quota for films, clips, screenshots, variants, Forge layouts | not yet | |
 | 14 | `achievements` | Achievements as per-title badges | not yet | |
 
@@ -80,7 +80,68 @@ version: which files it has (the Xbox's, MCC's or the Xbox 360's) and a
 digest of the map and of shared.map. A joining copy with other files is
 told before the game starts, in one line ("This server uses MCC's Halo 2
 files. Yours are the Xbox files."). A host that sends none is checked for
-nothing, and older copies ignore it.
+nothing on a stock map, and older copies ignore it.
+
+A custom map (a Workshop item's, or any map that isn't the title's own) is
+checked in full: the host sends its Workshop item, its ModVersion and a
+SHA-256 over the whole map file and the package's metadata, after the map's
+name in the record (`delta_content_custom_check`; the layout is in
+[registry.md](registry.md#project-ark-map-identity)). A joining copy is
+told which differs: another item, another version ("This server has version
+1.0.1 of Coldsnap. Yours is 1.0.0."), another copy, or a stock map of the
+same name on one side. A game on a custom map whose host sends no custom
+identity, an older build's, is never joined: "This server's custom map
+can't be checked. The host needs a newer version of the game." An older
+copy sees a custom map's identity as other files and stays out too.
+
+Halo 2's Xbox and MCC files are let into one game on the maps measured to
+play the same (`delta_content_other_set_playable`: the twelve the Xbox
+shipped with and the eleven of its map packs). The game's messages then name tags by group and name, not
+by index (`port/linux/game/halo2/h2_tag_map.c`), and the host sends a digest
+of what its level plays by with its build stamp. A joiner whose digest
+differs leaves with one line ("This server's map plays differently from
+your files.").
+
+Halo 3's Xbox 360 and MCC files join the same way, on seven of the eleven
+maps on the 360's disc. Its digest also takes the level's placed objects in
+the order the level makes them (messages name them by index), the weapons it
+hands out and the globals' player movement and grenades. The objects Halo 3's
+level makers number in the order they meet them are named on the wire by
+their shape (their bounds, collision and graph), since that order differs
+between the two sets. On The Pit, Sandtrap, Snowbound and Last Resort the
+pieces themselves are made in another order, so those maps keep the
+exact-files check.
+
+## Online service providers
+
+The services can come from another provider for the games it covers:
+`network.service` in config.toml, `"delta"` (the default) or `"ogh_live"`.
+`port/linux/include/network_service.h` holds the providers, the titles each
+covers and the services each serves.
+
+| Provider | `network.service` | Titles | Serves |
+| --- | --- | --- | --- |
+| Delta | `"delta"` | every title | every service |
+| OGH.Live | `"ogh_live"` | Halo 2, Halo 3, ODST | nothing yet: its adapter isn't written |
+
+- A title the chosen provider doesn't cover uses Delta. Halo 1 always does,
+  so Halo 1's play with older releases and with Legacy never depends on it.
+- A service the chosen provider doesn't serve is not available. Nothing is
+  asked of any site for it, and the menus show their empty or off state.
+  The game list says "OGH.Live isn't available yet."
+- Only the services change hands: sign-in and the profile, presence, friends
+  and invites, the game list, matchmaking, stats, title storage and
+  messages. The game's own traffic between players is its title's protocol
+  either way. Updates, crash reports, clips, the chat filter's names and
+  Delta's signed tables stay ours.
+- In the code, every request to Delta's site goes through one URL builder
+  that knows each path's service (`network_service_of_path`), and the game
+  list's thread runs each service only while it is served. Project Ark's
+  menus get an empty backend, whose sign-in reads "cannot access the
+  service".
+- Network Settings shows ONLINE SERVICE with `debug.service_choice` on, or
+  once something other than Delta is picked. It's hidden otherwise, because
+  only Delta serves anything yet.
 
 ## The services list
 
@@ -99,6 +160,41 @@ of a planned service (and anything under it) answers 501 with
 `{"error": "<the not_yet line>", "reason": "not_yet", "service": "<key>"}`;
 an unknown path still answers 404. `version` changes only if the shape
 does; new members may be added and readers skip what they don't know.
+
+## Service status
+
+A network may say how its services are doing, for people rather than
+games: a page at `/status` and the same data at `GET /status.json`.
+Chupathingy's network has both built, checked once a minute, and puts
+them up with its new site.
+
+```json
+{"version": 1, "updated": 1798416000, "overall": "normal",
+ "days": ["2026-12-26", "2026-12-27"],
+ "groups": [{"name": "Matchmaking", "state": "up", "uptime": [null, 99.9],
+             "services": [{"name": "Halo 2 matchmaking", "state": "up", "uptime": [null, 99.9]}]}],
+ "outages": [{"service": "Halo 2 matchmaking", "group": "Matchmaking",
+              "start": 1798400000, "end": 1798400300, "minutes": 5}],
+ "maintenance": [{"what": "Server updates", "start": 1798480000, "end": 1798487200, "state": "upcoming"}],
+ "imported": [{"day": "2026-12-26", "source": "analytics"}]}
+```
+
+- Times are Unix seconds. `days` holds up to 90 of the network's own
+  calendar days (Chupathingy's are US Eastern), oldest first, and every
+  `uptime` row has one number per day: the percent of that day's checked
+  minutes the service was up, or `null` for a day with no data.
+- `state` is `up`, `down`, `maintenance` or `not watched`. A group takes
+  its worst service's state. `overall` is `down` if any group is down,
+  `maintenance` if any group or window is, else `normal`.
+- An outage's `end` is `null` while it lasts. A maintenance window is
+  `upcoming`, `ongoing` or `done`.
+- `imported` names days whose numbers came from records kept before the
+  checks began, and where from (`analytics`: Chupathingy's game list and
+  game reports, before 2026-12-27). Other days are from the checks.
+- Names are public names only. A status file never carries a host name,
+  an address, a port or anything else about where a service runs.
+- `version` changes only if the shape does. Readers skip members they
+  don't know. Chupathingy's is cached for 30 seconds.
 
 ## Appearance sync
 
@@ -189,10 +285,18 @@ Everything here is additive. No new Delta Peer messages and no new
 capability bits: the title rides in fields older readers already skip
 (`title` on presence, invites and party go in the site's requests; the
 closed bit on another title's advertised network version, which every
-Halo build already reads as "not joinable"). A Halo CE request is byte
-for byte what it was. The game doesn't send `activity` yet: the site takes
-it, and the presence service can make it, but presence without a game
-comes later.
+Halo build already reads as "not joinable"; and a Halo 2 or Halo 3 host's
+title's number in a byte its LAN advertisement and its internet listing
+left zero, which OpenCE's machines ignore). A list believes the title a
+game says, and a game that says none is Halo 1's. A Halo CE request is byte
+for byte what it was. Presence says `activity` with or without a game, and
+Halo 3 adds its detail after it: `stage` (`lobby`, `searching`, `playing`),
+a campaign's `difficulty` (`easy` .. `legendary`) and `"coop": true`, a
+custom game's `game_type` (`slayer`, `ctf`, `oddball`, `koth`,
+`juggernaut`, `infection`, `vip`, `territories`, `assault`), a Forge game's
+`map` (the level's file name). Each is a key (`[a-z0-9_]`, at most 31),
+never words a player typed.
 
-These are internal until the Delta specification takes them up: the
-registry here carries the title numbers.
+The spec has these: [services.md](https://github.com/ChupathingyCE/delta-spec/blob/main/services.md)
+and the registry's [titles](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#titles).
+This page adds where Chupathingy's code does each part.

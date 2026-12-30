@@ -2,7 +2,7 @@
 
 The consoles run Chupathingy as homebrew. These are test builds, so expect rough edges. Console players join the same online games as PCs, Macs and phones, from **Multiplayer > Online Games** or System Link.
 
-Every console needs the `maps` folder from your own Halo disc. Use the North American (NTSC) maps, version 01.10.12.2276. No build includes game files.
+Every console needs the `maps` folder from your own Halo disc. Use the North American (NTSC) maps, version 01.10.12.2276.
 
 | Console | You need | Install and builds |
 | --- | --- | --- |
@@ -25,4 +25,4 @@ Each page has the install steps and says where the console's log is, for bug rep
 - Halo 2, Halo 3, Stubbs the Zombie, Shadowrun and SPV3 aren't on the consoles yet. They play Halo: Combat Evolved.
 - Forge isn't in the console builds yet.
 
-For older PCs, see [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases), the 32-bit build.
+On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.

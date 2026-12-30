@@ -376,6 +376,8 @@ static struct
 	char doorbell_topic[TOPIC_SIZE];
 	int doorbell_rings;
 	int doorbell_only;
+	/* internet play turned off (p2p_signal_offline): no broker used */
+	int offline;
 
 	/* hosting */
 	int hosting;
@@ -1910,7 +1912,25 @@ void p2p_signal_start(void)
 /* whether a broker is in use now (with the doorbell alone, only ours) */
 static int broker_used(const struct broker *broker)
 {
-	return !signalling.doorbell_only || broker->ours;
+	return !signalling.offline && (!signalling.doorbell_only || broker->ours);
+}
+
+void p2p_signal_offline(int offline)
+{
+	int index;
+
+	if (!offline == !signalling.offline)
+		return;
+	signalling.offline = offline != 0;
+	for (index = 0; index < signalling.broker_count; index++)
+	{
+		struct broker *broker = &signalling.brokers[index];
+
+		/* (off: every connection closed; on again: each made at once) */
+		broker_close(broker, 0);
+		broker->failures = 0;
+		broker->state_time = p2p_now() - MAXIMUM_RETRY_INTERVAL;
+	}
 }
 
 void p2p_signal_doorbell(const char *doorbell)

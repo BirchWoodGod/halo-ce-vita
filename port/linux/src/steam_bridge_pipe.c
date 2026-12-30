@@ -25,7 +25,8 @@ SPDX-License-Identifier: MIT
 #include <stdio.h>
 #include <string.h>
 
-#if defined(HALO_STEAM_CONTENT) && !defined(HALO_ANDROID)
+/* (the Android app's too: __ANDROID__, not iOS's, which also sets HALO_ANDROID) */
+#if defined(HALO_STEAM_CONTENT) && (!defined(HALO_ANDROID) || defined(__ANDROID__))
 
 #include "steam_content/steam_content.h"
 #ifdef HALO_GAME_BROWSER
@@ -45,6 +46,12 @@ void platform_log(const char *format, ...);
 int config_boolean(const char *name);
 long config_integer(const char *name);
 const char *config_string(const char *name);
+
+#ifdef __ANDROID__
+int android64_steam_secret_put(const char *account, const char *token);
+int android64_steam_secret_get(const char *account, char *token, int size);
+void android64_steam_secret_delete(const char *account);
+#endif
 
 static char pipe_folder[STEAM_BRIDGE_PATH_SIZE];
 static int pipe_ready;
@@ -315,6 +322,17 @@ static void pipe_init(void)
 #endif
 	host.log = platform_log;
 	host.file_only = config_boolean("debug.steam_link_file");
+#ifdef __ANDROID__
+	/* (the phone: the token sealed by a key in the Android Keystore, in the
+	app's private storage; never in the data folder, which is shared storage:
+	port/android/native64/android64_steam_secret.c) */
+	host.secret_store_name = "the Android Keystore";
+	host.secret_put = android64_steam_secret_put;
+	host.secret_get = android64_steam_secret_get;
+	host.secret_delete = android64_steam_secret_delete;
+	host.store_required = 1;
+	host.file_only = 0;
+#endif
 	/* (the size limits, in MB: 0 or less keeps the content client's defaults) */
 	if (config_integer("game.workshop_item_limit_mb") > 0)
 		host.item_limit = (unsigned long long)config_integer("game.workshop_item_limit_mb") << 20;

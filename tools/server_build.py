@@ -6,7 +6,8 @@ network code as the Linux builds (tools/linux_build.py for x86,
 tools/lp64_build.py for x64 and arm64), with the dedicated server's director
 (port/linux/host) and without anything a player sits in front of: SDL's window,
 input and sound are replaced by port/linux/host's headless units, so the
-program links only the C library. It needs SDL's headers to compile (the
+program links only the C library (and, with Halo 2 mode, the C++ library for
+Jolt Physics, below). It needs SDL's headers to compile (the
 renderer's OpenGL declarations, which it never calls), fetched once from
 SDL's release (SDL_TARBALL_URL), never its library.
 
@@ -14,7 +15,17 @@ Linked against musl (Alpine Linux, as tools/ci_build.py --alpine builds it, or
 any musl host), the server is one static executable that runs on any Linux
 of its architecture: no libraries, no loader, no glibc version to match.
 Against glibc (a developer's machine) it is an ordinary dynamically linked
-program that needs only the C library.
+program that needs only the C library (and the C++ library with Halo 2 mode).
+
+A server with Halo 2 mode (configure.py --halo2) moves Halo 2's loose props
+on Jolt Physics (Rukus, port/third_party/rukus; HALO_JOLT), as the players'
+games and their listen hosts do, so the machine that runs the game and the
+players it sends the props to step them alike (ragdolls_props.c picks the
+engine the same way everywhere: HALO_PHYSICS_ENGINE). Jolt's C++ needs the
+C++ library: with musl, its static archive (libstdc++.a, Alpine's
+libstdc++-dev) and libgcc's, linked into the one executable. A server
+without Halo 2 mode builds no Jolt: Halo 1 has nothing on it on a server
+(the ragdolls are drawn only: halo_port_features.h).
 
 Targets, where this machine can link them:
   server-x86    32-bit x86 (i686 and up, SSE2): an x86 host, or an x86-64
@@ -263,7 +274,10 @@ def generate_server_build(n: Writer, sln: Any) -> None:
     # the server always has the game list and the dedicated server's director
     server_sln = SimpleNamespace(**vars(sln))
     server_sln.game_browser = True
-    libs = "-lm -lpthread"
+    # (Jolt Physics for Halo 2 mode's props, as the players' games: the
+    # module docstring; configure.py --without-ragdolls leaves it out, as it
+    # does from theirs)
+    jolt = bool(getattr(server_sln, "halo2", False)) and getattr(sln, "with_ragdolls", True)
     # (SDL's headers; Monocypher's, for the control API's credentials; Mbed
     # TLS's, for its HTTPS beyond the machine: control_tls.c, whose library
     # the game list's requests already link)
@@ -287,6 +301,10 @@ def generate_server_build(n: Writer, sln: Any) -> None:
         # control_web.c, which serves them)
         native_sources = SERVER_NATIVE_SOURCES + webui_build(n, rule_name, build_dir / "generated" / "webui_assets.c")
 
+        # (Halo 2 mode, and so Jolt, is the 64-bit servers' only)
+        arch_jolt = jolt and arch.lp64
+        # (Jolt's C++ library: with -static, libstdc++.a and libgcc's archives)
+        libs = " ".join([*(["-lstdc++"] if arch_jolt else []), "-lm", "-lpthread"])
         if arch.lp64:
             lp64 = Lp64Build(n, server_sln, rule_name, cc, extra_roots=[SERVER_PLATFORM_DIR, *module_folders])
             host = Lp64Host(
@@ -302,6 +320,8 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 platform_sources=SERVER_PLATFORM_SOURCES,
                 # (SAPP's Lua scripts: port/linux/game/lua_sapp.c)
                 lua=True,
+                # (Halo 2 mode's props on Jolt Physics: the module docstring)
+                jolt=arch_jolt,
                 # (Halo 2 mode's units, 64-bit servers only: configure.py --halo2)
                 halo2=getattr(sln, "halo2", False),
                 game_unit_sources=module_sources,

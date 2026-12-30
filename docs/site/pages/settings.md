@@ -1,10 +1,8 @@
 # Settings
 
-Chupathingy plays like the Xbox game out of the box. Everything extra is a setting you can turn on.
-
 ## Where they are
 
-There are three places. They change the same settings.
+Three places, all changing the same settings.
 
 - **In the game:** **SETTINGS** on the main menu. It has **CONTROLS SETUP**, **VIDEO SETUP**, **AUDIO SETUP** and **NETWORK SETUP**. On a computer, **ADVANCED SETUP** restarts the game on the setup screen.
 - **In the Delta Guide:** press **F3** (backslash `\` on a Mac), then go to **SETTINGS**. It works over a game in progress.
@@ -35,7 +33,7 @@ Change any single look setting after that and the row shows **CUSTOM**.
 | RENDERER | Setup screen, DISPLAY tab | Direct3D 12 on Windows, Metal on a Mac, Vulkan on Linux, FreeBSD and Android. **OPENGL (FALLBACK)** if those fail. |
 | MASTER, MUSIC and EFFECTS VOLUME | Audio Setup | The volumes. |
 | OUTPUT | Audio Setup | Which speakers or headphones play the sound. |
-| LOUDNESS | Setup screen, SOUND tab, or the Guide | **XBOX** plays at the original Xbox's level, which is quiet. **LOUDER** plays it 6 dB louder. |
+| LOUDNESS | Setup screen, SOUND tab | **XBOX** plays at the original Xbox's level, which is quiet. **LOUDER** plays it 6 dB louder. |
 | INTERNET PLAY | Network Setup | Off plays offline and on your own network only. |
 | MAP DOWNLOADS | Network Setup | Whether the game asks before it downloads a missing map. |
 | UPDATES | Network Setup | Update checks, and which builds you get. |

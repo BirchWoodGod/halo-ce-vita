@@ -5,13 +5,16 @@ A hand-run check of the Steam content client (port/linux/src/steam_content)
 against Steam itself, outside the game:
 
 	steam_content_live <data folder> signin [qr text file]
-	steam_content_live <data folder> get <item id> <library folder>
+	steam_content_live <data folder> get <item id>[,<item id>...] <library folder>
+	steam_content_live <data folder> get @<file of item ids> <library folder>
 	steam_content_live <data folder> status
 	steam_content_live <data folder> signout
 	steam_content_live <data folder> appinfo <depot>
 
 appinfo logs on anonymously (no account) and prints MCC's public manifest
 id for the depot, as a title download looks it up (sc_cm_depot_manifest).
+get fetches the items one after another on one logon (SC_PACE_MS, default
+1000, between them), and stops once Steam has refused the logon.
 signin prints the QR's text (and writes it to the file, to be drawn as an
 image) and waits up to five minutes for the scan. Built by
 tools/test_steam_content.py --live.
@@ -136,36 +139,80 @@ int main(int argc, char **argv)
 	}
 	if (!strcmp(argv[2], "get") && argc >= 5)
 	{
-		unsigned long long id = strtoull(argv[3], NULL, 10);
-		struct steam_content_progress progress;
-		time_t last = 0;
+		static unsigned long long ids[4096];
+		int count = 0, index, failed = 0, pace = getenv("SC_PACE_MS") ? atoi(getenv("SC_PACE_MS")) : 1000;
 
-		if (!steam_content_get_item(id, argv[4]))
+		if (argv[3][0] == '@')
 		{
-			printf("FAILED: not signed in, or a bad id\n");
-			return 1;
-		}
-		for (;;)
-		{
-			steam_content_progress(id, &progress);
-			if (time(NULL) != last)
+			FILE *file = fopen(argv[3] + 1, "r");
+			unsigned long long id;
+
+			if (!file)
 			{
-				last = time(NULL);
-				printf("state %d: %llu / %llu\n", progress.state, progress.done, progress.total);
-				fflush(stdout);
-			}
-			if (progress.state == STEAM_CONTENT_ITEM_INSTALLED)
-			{
-				printf("INSTALLED %llu bytes\n", progress.total);
-				return 0;
-			}
-			if (progress.state == STEAM_CONTENT_ITEM_FAILED)
-			{
-				printf("FAILED: %s\n", steam_content_error_text(progress.error));
+				printf("FAILED: no list %s\n", argv[3] + 1);
 				return 1;
 			}
-			usleep(100000);
+			while (count < (int)(sizeof(ids) / sizeof(ids[0])) && fscanf(file, "%llu", &id) == 1)
+				ids[count++] = id;
+			fclose(file);
 		}
+		else
+		{
+			char *at = argv[3];
+
+			while (*at && count < (int)(sizeof(ids) / sizeof(ids[0])))
+			{
+				ids[count++] = strtoull(at, &at, 10);
+				while (*at == ',')
+					at++;
+			}
+		}
+		for (index = 0; index < count; index++)
+		{
+			unsigned long long id = ids[index];
+			struct steam_content_progress progress;
+			time_t last = 0;
+
+			if (index && pace > 0)
+				usleep((useconds_t)pace * 1000);
+			if (!steam_content_get_item(id, argv[4]))
+			{
+				printf("%llu FAILED: not signed in, or a bad id\n", id);
+				failed++;
+				break;
+			}
+			for (;;)
+			{
+				steam_content_progress(id, &progress);
+				if (time(NULL) != last)
+				{
+					last = time(NULL);
+					printf("state %d: %llu / %llu\n", progress.state, progress.done, progress.total);
+					fflush(stdout);
+				}
+				if (progress.state == STEAM_CONTENT_ITEM_INSTALLED || progress.state == STEAM_CONTENT_ITEM_FAILED)
+					break;
+				usleep(100000);
+			}
+			if (progress.state == STEAM_CONTENT_ITEM_INSTALLED)
+				printf("%llu INSTALLED %llu bytes\n", id, progress.total);
+			else
+			{
+				printf("%llu FAILED: %s\n", id, steam_content_error_text(progress.error));
+				failed++;
+			}
+			fflush(stdout);
+			/* (Steam refused the logon: the rest not tried, never a logon each) */
+			if (steam_content_logon_rest())
+			{
+				printf("STOPPED: Steam refused the logon; the next one in %d min; %d items not tried\n",
+					steam_content_logon_rest(), count - index - 1);
+				break;
+			}
+		}
+		/* (the logon's connection closed, logged off) */
+		steam_content_shutdown();
+		return failed ? 1 : 0;
 	}
 	fprintf(stderr, "unknown command\n");
 	return 2;

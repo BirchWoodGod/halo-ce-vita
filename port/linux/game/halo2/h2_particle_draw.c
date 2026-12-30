@@ -22,6 +22,7 @@ On a Halo 2 level only: a Halo 3 one's particles are as before.
 #include "effects/particles.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
+#include "physics/collisions.h"
 #include "tag_files/tag_files.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
@@ -397,4 +398,27 @@ boolean h2_particle_draw_mesh(struct build_sprite_data *data, struct particle_de
 	group->sprite_count += (short)triangles;
 	data->sprite_count += (short)triangles;
 	return TRUE;
+}
+
+/* (a soft particle moved toward the eye by its radius - h2_particle_style_nearer - was drawn in front of a wall thinner
+than that: Construct's lift and beam glows, 1.3 to 2 world units across, showed through the walls around them. The way
+toward the eye is tested against the level and its objects that stand still, and the sprite stops short of the first
+surface on it, so the depth test still hides it behind that surface. HALO_H3_FX_SOFT_THROUGH=1: not tested, as before) */
+float h2_particle_nearer_unblocked(float share, float const *at, float const *eye)
+{
+	char const *through = HALO_ENV_TICK("HALO_H3_FX_SOFT_THROUGH");
+	struct collision_result hit;
+	real_point3d from;
+	real_vector3d way;
+
+	if (!(share > 0.0f) || (through && atoi(through)))
+		return share;
+	from.x = at[0], from.y = at[1], from.z = at[2];
+	way.i = (eye[0] - at[0]) * share, way.j = (eye[1] - at[1]) * share, way.k = (eye[2] - at[2]) * share;
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_light_fixtures_bit), &from, &way, NONE, &hit))
+		return share;
+	/* (short of it by a tenth of the way, at least) */
+	return hit.t > 0.1f ? share * (hit.t - 0.1f) : 0.0f;
 }

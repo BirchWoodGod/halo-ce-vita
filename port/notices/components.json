@@ -16,7 +16,7 @@
     {
       "name": "SDL3",
       "use": "The game's window, input, sound and files (beside the game on Linux and Windows, inside the app on macOS and Android).",
-      "source": "https://github.com/libsdl-org/SDL (release 3.4.16; 3.4.22 on Linux)",
+      "source": "https://github.com/libsdl-org/SDL (release 3.4.16; 3.4.22 on Linux, with our changes in tools/sdl-patches)",
       "copyright": [
         "Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>"
       ],
@@ -367,6 +367,25 @@
       ]
     },
     {
+      "name": "CELT",
+      "use": "Halo 2 and Halo 3 modes: the CELT sounds of MCC's Halo CE banks (dialogue, music and streamed sounds), decoded as they load.",
+      "source": "https://downloads.xiph.org/releases/celt/celt-0.11.0.tar.gz (release 0.11.0: its library files, unchanged; port/third_party/celt/README.md)",
+      "copyright": [
+        "Copyright 2001-2011 Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Xiph.Org Foundation, Gregory Maxwell, Mark Borgerding, and other contributors"
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/third_party/celt/COPYING"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/celt"
+      ]
+    },
+    {
       "name": "libva headers",
       "use": "Clips on Linux (F10): the VAAPI headers FFmpeg's H.264 encoder is built with. libva itself is the system's own, loaded when clips start, and is not in the download.",
       "source": "https://github.com/intel/libva (release 2.22.0: its headers, from the release tarball, tools/ffmpeg_build.py)",
@@ -390,7 +409,7 @@
     },
     {
       "name": "Rukus (with Jolt Physics)",
-      "use": "The physics of the ragdolls (display.ragdolls) and of Halo 2 mode's loose objects and vehicle hulls.",
+      "use": "The physics of the ragdolls (display.ragdolls) and of Halo 2 mode's loose objects and vehicle hulls, in the game and in the Halo 2 dedicated server.",
       "source": "Rukus, Chupathingy's physics module, built on https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
       "copyright": [
         "Copyright 2026 Milenko x Horrible Dev",
@@ -401,7 +420,8 @@
         "port/third_party/rukus/LICENSE"
       ],
       "packages": [
-        "game"
+        "game",
+        "server"
       ],
       "covers": [
         "port/third_party/rukus"
@@ -424,6 +444,25 @@
       ],
       "covers": [
         "port/third_party/smaa"
+      ]
+    },
+    {
+      "name": "Xenia (the Xbox 360's texture layout)",
+      "use": "Reading Xbox 360 textures in Halo 3 mode: the tiled layout's block offsets (port/linux/game/halo2/h3_x360.c, tiled_offset, after Xenia's GetTiledOffset2D) and the CTX1 normal maps' layout (port/linux/game/halo2/h3_level.c).",
+      "source": "https://github.com/xenia-project/xenia",
+      "copyright": [
+        "Copyright (c) 2015, Ben Vanik."
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/notices/xenia-LICENSE.txt"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/linux/game/halo2/h3_x360.c"
       ]
     },
     {
@@ -647,17 +686,17 @@
       ]
     },
     {
-      "name": "Chupathingy Titles and Newtown",
-      "use": "The menus' titles: Newtown by Roger White (public domain), respaced as Chupathingy Titles.",
+      "name": "Chupathingy Titles and Halo Classic Title",
+      "use": "The menus' titles: Halo Classic Title by Aaron Summers (public domain, CC0 1.0), prepared for the menus as Chupathingy Titles.",
       "source": "port/assets/fonts",
       "copyright": [
-        "Copyright 2026 The OpenCE Project Authors, for its changes to Newtown's spacing",
-        "Newtown: copyright (c) Roger White, 1994, released by its author into the public domain"
+        "Copyright 2026 OpenRift and The Chupathingy Project Authors, for Chupathingy Titles' changes to Halo Classic Title",
+        "Halo Classic Title: by Aaron Summers, 2026, dedicated by its author to the public domain (CC0 1.0)"
       ],
-      "license": "SIL Open Font License 1.1 (Chupathingy Titles); public domain (Newtown)",
+      "license": "SIL Open Font License 1.1 (Chupathingy Titles); CC0 1.0 (Halo Classic Title)",
       "files": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
-        "port/assets/fonts/Newtown-LICENSE.txt"
+        "port/assets/fonts/Classic-Title-LICENSE.txt"
       ],
       "packages": [
         "game",
@@ -666,8 +705,8 @@
       "covers": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
         "port/assets/fonts/ChupathingyTitles-Regular.ttf",
-        "port/assets/fonts/Newtown-LICENSE.txt",
-        "port/assets/fonts/Newtown-Regular.ttf"
+        "port/assets/fonts/Classic-Title-LICENSE.txt",
+        "port/assets/fonts/classic_title.ttf"
       ]
     },
     {

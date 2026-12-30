@@ -208,6 +208,21 @@ HALO2_DEFINES = ["-DHALO_HALO2"]
 WMA_DIR = Path("port/third_party/ffmpeg-wma")
 HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
 HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
+# (and its CELT sounds' decoder: Xiph's libcelt 0.11.0, BSD,
+# port/third_party/celt - MCC's Halo CE dialogue, music and streamed sounds,
+# FMOD's CELT banks: the library's files as sources.txt lists them, each with
+# celt_port.h first (its configuration and its names' celt011_ prefix, apart
+# from Opus's CELT), and the port's face on it, fsb_celt.c; native objects,
+# Halo 2 mode's only)
+CELT_DIR = Path("port/third_party/celt")
+CELT_FLAGS = ("-std=gnu11", "-O2", f"-include {CELT_DIR / 'celt_port.h'}", f"-I{CELT_DIR / 'libcelt'}", "-w")
+
+
+def celt_sources() -> List[Path]:
+    """libcelt's sources (port/third_party/celt/sources.txt) and fsb_celt.c
+    (the manifest's halo2-celt set)"""
+    return ([CELT_DIR / line.strip() for line in (CELT_DIR / "sources.txt").read_text().splitlines() if line.strip()]
+            + manifest().units("halo2-celt"))
 
 
 def halo2_sources() -> List[Path]:
@@ -428,14 +443,28 @@ def game_browser_defines(sln: Any) -> List[str]:
     # updates itself (port/linux/src/packaged_install.h)
     if getattr(sln, "packaged", False):
         defines.append("-DHALO_PACKAGED")
+    # configure.py --steam-deck: the Steam Deck's own build (docs/steamdeck.md)
+    if getattr(sln, "steam_deck", False):
+        defines.append("-DHALO_STEAM_DECK")
     return defines
+
+
+# the Steam Deck's processor (its APU's Zen 2 cores, 4 cores and 8 threads):
+# configure.py --steam-deck. -march implies the same -mtune. The game's
+# arithmetic is the same as the x86-64 build's: -ffp-contract=off keeps FMA
+# out of its sums (LP64_ABI_FLAGS, LINUX_ABI_FLAGS), and nothing is built
+# with fast-math, so only how fast it runs changes
+STEAM_DECK_MARCH = "-march=znver2"
 
 
 def march_flag(sln: Any) -> str:
     """The instruction set of the native x86 builds: this machine's
     (-march=native, the default), or with configure.py --portable the
     baseline every x86-64 processor has (SSE2), for builds that run on other
-    computers. The game stays 32-bit code either way."""
+    computers; with --steam-deck the Steam Deck's (STEAM_DECK_MARCH). The
+    game stays 32-bit code either way."""
+    if getattr(sln, "steam_deck", False):
+        return STEAM_DECK_MARCH
     return "-march=x86-64" if getattr(sln, "port_portable", False) else "-march=native"
 
 
@@ -776,6 +805,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         for source in halo2_sources():
             add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
         add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
+        for source in celt_sources():
+            add_object(source, " ".join([abi, *CELT_FLAGS]))
     # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
         for source in director_sources():

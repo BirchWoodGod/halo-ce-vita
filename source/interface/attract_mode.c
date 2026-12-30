@@ -50,6 +50,24 @@ static short data_002e4c84 = NONE;
 
 /* ---------- public code */
 
+#ifdef HALO_GUIDE
+/* port: the overlay takes input before the event manager sees it, so time
+in it would count as idle. Hold the countdown while it is open, or a menu
+screen other than the main menu's own is; closing it leaves the full
+countdown. The same while another window has the focus: the player is
+away, and coming back leaves the full countdown. Each frame from
+process_ui_widgets too, as an overlay screen up takes the frame before
+attract_mode_should_start would run (SETTINGS, the profiles: #2822) */
+void attract_mode_hold_update(
+	void)
+{
+	if (guide_active() || (menu_screens_active() && !menu_screens_main_menu_up()) || platform_window_unfocused())
+	{
+		attract_mode_reset_timer();
+	}
+}
+#endif
+
 boolean attract_mode_should_start(
 	void)
 {
@@ -75,15 +93,8 @@ boolean attract_mode_should_start(
 		unsigned long time_since_last_event;
 
 #ifdef HALO_GUIDE
-		/* port: the overlay takes input before the event manager sees it, so time
-		in it would count as idle. Hold the countdown while it is open, or a menu
-		screen other than the main menu's own is; closing it leaves the full
-		countdown. The same while another window has the focus: the player is
-		away, and coming back leaves the full countdown */
-		if (guide_active() || (menu_screens_active() && !menu_screens_main_menu_up()) || platform_window_unfocused())
-		{
-			attract_mode_reset_timer();
-		}
+		/* port: the countdown held while the overlay is up (attract_mode_hold_update) */
+		attract_mode_hold_update();
 #endif
 		current_time = system_milliseconds();
 		time_since_last_event = event_manager_time_of_last_event();

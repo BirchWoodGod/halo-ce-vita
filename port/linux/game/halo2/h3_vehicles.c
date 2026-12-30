@@ -101,7 +101,9 @@ enum
 	H3V_SEAT_MARKER = 0x8,
 	H3V_SEAT_ENTRY_MARKER = 0xC,
 	H3V_SEAT_TURNOVER = 0x24,
+	H3V_SEAT_CAMERA_FLAGS = 0x68,
 	H3V_SEAT_CAMERA_MARKER = 0x6C,
+	H3V_SEAT_CAMERA_AUTO_LEVEL = 0x74,
 	H3V_SEAT_CAMERA_PITCH = 0x78,
 	H3V_SEAT_CAMERA_TRACKS = 0x80,
 	H3V_SEAT_YAW = 0xB4,
@@ -267,6 +269,11 @@ H2_ALIGN static boolean h3v_seat_read(struct h3_cache *cache, unsigned long at, 
 		seat->camera_marker[0] = 0;
 	seat->camera_pitch[0] = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_PITCH);
 	seat->camera_pitch[1] = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_PITCH + 4);
+	/* (the camera's flags and auto level, s_unit_camera: player_control.cpp's player_control_modify_desired_angles
+	reads them) */
+	seat->camera_flags = (unsigned short)h3_cache_read16(cache, at + H3V_SEAT_CAMERA_FLAGS);
+	seat->camera_auto_level = h3_cache_readf(cache, at + H3V_SEAT_CAMERA_AUTO_LEVEL);
+	seat->camera_halo3 = TRUE;
 	seat->maximum_relative_velocity = h3_cache_readf(cache, at + H3V_SEAT_RELATIVE_VELOCITY);
 	if (turnover)
 		*turnover = h3_cache_readf(cache, at + H3V_SEAT_TURNOVER);
@@ -533,6 +540,7 @@ H2_ALIGN static void h3v_phmo_read(struct h3_cache *cache, struct h2v_vehicle *v
 }
 
 #include "physics/collision_model_definitions.h"
+#include "h2_make_state.h"
 
 /* a Halo 3 vehicle's own collision model (h2_vehicles.c
 writes it in its own tag, has_h3_collision): the stand-in's copied - its
@@ -979,6 +987,14 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 				p->slide[3] = h3_cache_readf(cache, at + 0x28);
 			}
 			p->flying_torque_scale = h3_cache_readf(cache, at + 0x34);
+			/* (the whole block as it is, for Halo 3's own fighter, h2_vehicle_physics.c h3vp_fighter) */
+			{
+				int f;
+
+				for (f = 0; f < (int)NUMBEROF(p->h3_fighter); f++)
+					p->h3_fighter[f] = h3_cache_readf(cache, at + 4 * (unsigned long)f);
+				p->has_h3_fighter = 1;
+			}
 			memcpy(v->slide, p->slide, sizeof(v->slide));
 			{
 				char line[512];
@@ -1056,7 +1072,7 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 	p->ground_moving_friction = h3_cache_readf(cache, physics + 0x10);
 	p->slope[0] = h3_cache_readf(cache, physics + 0x14);
 	p->slope[1] = h3_cache_readf(cache, physics + 0x18);
-	p->maximum_normal_force = h3_cache_readf(cache, physics + 0x1C);
+	p->maximum_friction_acceleration = h3_cache_readf(cache, physics + 0x1C);
 	p->bank_lift = h3_cache_readf(cache, physics + 0x20);
 	p->bank_reaction = h3_cache_readf(cache, physics + 0x24);
 	p->gravity_scale = h3_cache_readf(cache, physics + 0x28);
@@ -1184,7 +1200,7 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	struct h3_cache_tag t, pt, jt;
 	long count, trigger_count;
 	unsigned long barrels, triggers, barrel;
-	short primary = 0, secondary = NONE;
+	short primary = 0, secondary = NONE, secondary_input = NONE;
 
 	h3->weapon = weapon;
 	if (weapon == NONE || !h3_cache_tag_get(cache, weapon, &t) || t.group_tag != 'weap' ||
@@ -1196,12 +1212,15 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 	{
 		primary = h3_cache_read16(cache, triggers + 8);
 		secondary = h3_cache_read16(cache, triggers + H3W_TRIGGER_SECONDARY_BARREL);
+		if (secondary != NONE)
+			secondary_input = h3_cache_read16(cache, triggers + H3W_TRIGGER_INPUT);
 		/* (a second trigger's own barrel: the Banshee's bomb, the Hornet's missiles;
 		HALO_H3_VEHICLE_SECOND_TRIGGER=0: none, as before) */
 		if (trigger_count > 1 && secondary == NONE &&
 			!(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER") && !atoi(getenv("HALO_H3_VEHICLE_SECOND_TRIGGER"))))
 		{
 			secondary = h3_cache_read16(cache, triggers + H3W_TRIGGER_SIZE + 8);
+			secondary_input = h3_cache_read16(cache, triggers + H3W_TRIGGER_SIZE + H3W_TRIGGER_INPUT);
 			/* (its bomb is a second trigger on its gun: a gun of its own, the stand-in's
 			copied - the stand-in's is the other vehicles' too) */
 			if (secondary >= 0 && secondary < count && secondary != (primary >= 0 && primary < count ? primary : 0) &&
@@ -1303,10 +1322,74 @@ H2_ALIGN static void h3v_gun_read(struct h3_cache *cache, struct h2v_vehicle *v,
 			/* (its damage Halo 3's: h2w_projectile_write takes a Halo 2 tag;
 			the kit rocket's detonation stands in - flagged) */
 			v->gun2_projectile = NONE;
-			platform_log("h3 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s, range %.1f (its damage the kit rocket's: flagged)",
-				v->name, v->gun2_rate, tag_short_name(h3_cache_tag_name(cache, projectile2)), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f, v->gun2_range);
+			/* (the trigger's input, @4: 0 the right trigger, 1 the left, 2 the melee button. Halo 3 fires a trigger
+			from the press its input names - weapon_update's trigger_down[trigger_definition->input], set by
+			units.cpp's unit_update_weapons from the unit's control bits 18, 19 and 31, which player_control.cpp's
+			player_control_get_controller_input sets from the right trigger, the left trigger and, in a seat, B;
+			Aaron Summers' (summers-aaron) Halo 3 decomp, commit f0728e3, objectslibxbox/weapons.cpp,
+			objectslibxbox/units.cpp, blamlibxbox/player_control.cpp. The Banshee's bomb is on B) */
+			v->gun2_input = secondary_input;
+			v->gun2_no_boost_fire = (h3_cache_read32(cache, t.address + H3W_WEAP_FLAGS) & (1UL << 19)) != 0;
+			{
+				long detonation = h3_cache_reference(cache, pt.address + H3W_PROJ_DETONATION_DAMAGE);
+				long impact = h3_cache_reference(cache, pt.address + H3W_PROJ_IMPACT_DAMAGE);
+				struct h3w_jpt dj, ij;
+				boolean has_detonation = h3w_jpt_read(cache, detonation, &dj), has_impact = h3w_jpt_read(cache, impact, &ij);
+
+				/* (its detonation's damage Halo 3's - 140 out to 1.5 wu for the Banshee's bomb, hurting its owner
+				as every other -, on the bomb's own copy of the kit rocket's explosion, h2_vehicles.c: the kit's
+				Halo 1 rocket explosion reached farther and hurt more, a bomb bursting on a wall killed the
+				pilot. HALO_H3_BOMB_KIT_DAMAGE=1: the kit rocket's, as before) */
+				if (has_detonation && !getenv("HALO_H3_BOMB_KIT_DAMAGE"))
+				{
+					v->gun2_h3_damage_read = TRUE;
+					memcpy(v->gun2_h3_radius, dj.radius, sizeof(v->gun2_h3_radius));
+					memcpy(v->gun2_h3_damage, dj.damage, sizeof(v->gun2_h3_damage));
+					v->gun2_h3_acceleration = dj.acceleration;
+					v->gun2_h3_flags = dj.flags;
+					v->gun2_h3_side_effect = dj.side_effect;
+					v->gun2_h3_spartan[0] = dj.spartan[0];
+					v->gun2_h3_spartan[1] = dj.spartan[1];
+					snprintf(v->gun2_h3_damage_name, sizeof(v->gun2_h3_damage_name), "%s", dj.name);
+				}
+				platform_log("h3 vehicles: %s: its second barrel %.2f a second, %s at %.1f wu/s, gravity %.2f, guided %.1f deg/s, range %.1f (its damage %s); "
+					"its trigger's input %d (%s); the gun %s fire while boosting; its detonation %s %.1f..%.1f out to %.2f..%.2f, flags %lx (%s the owner), its impact %s %.1f",
+					v->name, v->gun2_rate, tag_short_name(h3_cache_tag_name(cache, projectile2)), v->gun2_velocity, v->gun2_gravity, v->gun2_guided * 57.29578f, v->gun2_range,
+					v->gun2_h3_damage_read ? "its detonation's, on the kit rocket's explosion" : "the kit rocket's",
+					(int)secondary_input, secondary_input == 0 ? "right trigger" : secondary_input == 1 ? "left trigger" : secondary_input == 2 ? "melee" : "none",
+					(h3_cache_read32(cache, t.address + H3W_WEAP_FLAGS) & (1UL << 19)) ? "cannot" : "can",
+					has_detonation ? dj.name : "none", dj.damage[1], dj.damage[2], dj.radius[0], dj.radius[1], has_detonation ? dj.flags : 0UL,
+					(has_detonation && (dj.flags & 1)) ? "spares" : "hurts", has_impact ? ij.name : "none", ij.damage[2]);
+			}
 		}
 	}
+}
+
+/* (h2_vehicles.c, the bomb's tags) a Halo 3 second barrel's detonation
+damage written on the bomb's own copy of the kit rocket's explosion at root:
+Halo 3's radii, damage, acceleration, flags and Spartan multipliers
+(h3w_jpt_write); FALSE: none read, the copy left the kit's */
+H2_ALIGN static boolean h3v_bomb_damage_write(struct region *r, unsigned long root, struct h2v_vehicle const *v)
+{
+	struct h3w_jpt j;
+
+	if (!v->gun2_h3_damage_read)
+		return FALSE;
+	memset(&j, 0, sizeof(j));
+	j.valid = TRUE;
+	j.tag = NONE;
+	memcpy(j.radius, v->gun2_h3_radius, sizeof(j.radius));
+	memcpy(j.damage, v->gun2_h3_damage, sizeof(j.damage));
+	j.acceleration = v->gun2_h3_acceleration;
+	j.flags = v->gun2_h3_flags;
+	j.side_effect = v->gun2_h3_side_effect;
+	j.spartan[0] = v->gun2_h3_spartan[0];
+	j.spartan[1] = v->gun2_h3_spartan[1];
+	snprintf(j.name, sizeof(j.name), "%s", v->gun2_h3_damage_name);
+	h3w_jpt_write(r, root, &j);
+	platform_log("h3 vehicles: %s: its bomb's detonation Halo 3's %s: %.1f..%.1f out to %.2f..%.2f, %s its owner", v->name, j.name,
+		j.damage[1], j.damage[2], j.radius[0], j.radius[1], (j.flags & 1) ? "sparing" : "hurting");
+	return TRUE;
 }
 
 /* ---------- private code: the graph */
@@ -1786,6 +1869,9 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	v->blip_size = -1;
 	v->gun_sound = NONE;
 	v->gun_damage_tag = v->gun_detonation_tag = v->gun2_impact_tag = v->gun2_projectile = NONE;
+	v->gun2_input = NONE;
+	v->gun2_no_boost_fire = FALSE;
+	v->gun2_h3_damage_read = FALSE;
 	v->h2_collision = v->h2_render_model = NONE;
 	snprintf(v->name, sizeof(v->name), "%s", k->collection);
 	snprintf(h3->h3_name, sizeof(h3->h3_name), "%s", tag_short_name(k->pieces[0].render_model));
@@ -1896,8 +1982,13 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		long c;
 
 		for (c = 0; c < v->model.marker_count; c++)
-			if (strstr(v->model.markers[c].name, "enter"))
-				platform_log("h3 vehicles: %s marker '%s' (node %d)", v->name, v->model.markers[c].name, (int)v->model.markers[c].node);
+			if (strstr(v->model.markers[c].name, "enter") || (atoi(getenv("HALO_H3_SEAT_LOG")) >= 3 &&
+				(!strcmp(v->model.markers[c].name, "driver") || !strcmp(v->model.markers[c].name, "passenger") ||
+				!strcmp(v->model.markers[c].name, "gunner") || strstr(v->model.markers[c].name, "camera"))))
+				platform_log("h3 vehicles: %s marker '%s' (node %d) at %.3f %.3f %.3f turned %.3f %.3f %.3f %.3f", v->name, v->model.markers[c].name,
+					(int)v->model.markers[c].node, v->model.markers[c].translation[0], v->model.markers[c].translation[1],
+					v->model.markers[c].translation[2], v->model.markers[c].rotation[0], v->model.markers[c].rotation[1],
+					v->model.markers[c].rotation[2], v->model.markers[c].rotation[3]);
 	}
 	h2v_native_begin(v);
 	h3v_model_unturn_root(v);
@@ -1918,9 +2009,10 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 
 			if (!h3v_seat_read(cache, block + H3V_SEAT_SIZE * (unsigned long)i, seat, &turnover))
 				continue;
-			platform_log("h3 vehicles: %s seat %s: marker '%s' flags %lx, turnover %.2f, entry radius %.2f, maximum relative velocity %.2f, camera '%s' pitch %.1f..%.1f, %ld track points",
+			platform_log("h3 vehicles: %s seat %s: marker '%s' flags %lx, turnover %.2f, entry radius %.2f, maximum relative velocity %.2f, camera '%s' pitch %.1f..%.1f (flags %x, auto level %.1f), %ld track points",
 				v->name, seat->label, seat->marker, seat->flags, turnover, seat->entry_radius, seat->maximum_relative_velocity, seat->camera_marker,
-				seat->camera_pitch[0] * 57.29578f, seat->camera_pitch[1] * 57.29578f, seat->camera_point_count);
+				seat->camera_pitch[0] * 57.29578f, seat->camera_pitch[1] * 57.29578f, (unsigned)seat->camera_flags,
+				seat->camera_auto_level * 57.29578f, seat->camera_point_count);
 			v->seat_count++;
 		}
 	}
@@ -1943,8 +2035,8 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 				;
 			if (q < v->seat_count)
 				continue;
-			platform_log("h3 vehicles: %s child seat %s (%s): marker '%s' camera '%s' pitch %.1f..%.1f, %ld track points", v->name, seat->label,
-				tag_short_name(h3_cache_tag_name(cache, h3->child_vehi[i])), seat->marker, seat->camera_marker, seat->camera_pitch[0] * 57.29578f,
+			platform_log("h3 vehicles: %s child seat %s (%s): marker '%s' flags %lx camera '%s' pitch %.1f..%.1f, %ld track points", v->name, seat->label,
+				tag_short_name(h3_cache_tag_name(cache, h3->child_vehi[i])), seat->marker, seat->flags, seat->camera_marker, seat->camera_pitch[0] * 57.29578f,
 				seat->camera_pitch[1] * 57.29578f, seat->camera_point_count);
 			if (seat->camera_point_count > 0)
 				seat->track_slot = v->seat_track_count++;
@@ -1969,10 +2061,11 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			v->seats[i].track_slot = v->seat_track_count++;
 	}
 	/* each seat's entry marker in the made model's frame: its place, and its forward - the quaternion's
-	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged) */
-	for (i = 0; i < v->seat_count; i++)
+	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged);
+	its child objects' seats too, whose entry markers are on their pieces (the Elephant turret's gunner) */
+	for (i = 0; i < v->seat_count + v->child_seat_count; i++)
 	{
-		struct h2v_seat *seat = &v->seats[i];
+		struct h2v_seat *seat = i < v->seat_count ? &v->seats[i] : &v->child_seats[i - v->seat_count];
 		char name[40];
 		long c;
 		int q;
@@ -2053,7 +2146,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			/* (the turrets somebody mounts: solid, and broken by damage) */
 			!strcmp(v->name, "machinegun_turret") || !strcmp(v->name, "plasma_cannon") || !strcmp(v->name, "shade"));
 	}
-	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
+	v->physics.secondary_on_melee = v->gun2_rate > 0.0f && v->gun2_input == 2 ? 1 | (v->gun2_no_boost_fire ? 2 : 0) : 0;
 	/* its vitality (the hlmt's damage info) */
 	if (h3_cache_block(cache, ht.address + H3V_HLMT_DAMAGE_INFO, 4, &count, &block) && count > 0)
 		v->vitality = h3_cache_readf(cache, block + H3V_DAMAGE_INFO_VITALITY);
@@ -2123,6 +2216,29 @@ H2_ALIGN static boolean h3v_vehphys1_ghost(void)
 static struct h3v_vehicle h3v_made[H2V_MAXIMUM_VEHICLES];
 static long h3v_made_kind[H2V_MAXIMUM_VEHICLES];
 static long h3v_made_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3v_made);
+H2_MAKE_STATE(h3v_made_kind);
+H2_MAKE_STATE(h3v_made_count);
+
+/* the Halo 3 weap tag of the gun a made Halo 3 vehicle's gunner fires - its child's unit weapon, or its own: h3v_gun_read
+- by the vehicle's tag name (its last part the kind's collection: warthog, behemoth, machinegun_turret); NONE none. The
+tag is the level's map's, kept with the made vehicles (a kept level's too) */
+long h3_vehicles_gun(char const *vehicle_name)
+{
+	char const *last = vehicle_name ? strrchr(vehicle_name, '\\') : NULL;
+	long i;
+
+	last = last ? last + 1 : vehicle_name;
+	for (i = 0; last && i < h3v_made_count; i++)
+	{
+		long kind = h3v_made_kind[i];
+
+		if (kind >= 0 && kind < (long)(sizeof(h2v_kinds) / sizeof(h2v_kinds[0])) && !strcmp(h2v_kinds[kind].collection, last))
+			return h3v_made[i].weapon;
+	}
+	return NONE;
+}
 
 /* the Halo 3 vehicles gathered into h2v.vehicles (h2_vehicles_gather, after
 its Halo 2 kinds, before the debris): those the level places (as a Halo 2
@@ -2185,7 +2301,7 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 			continue;
 		if (!getenv("HALO_H2_STANDIN_VEHICLE_GRAPH"))
 			v->graph = h3v_graph_make(build, cache, v, h3);
-		v->tag = h2_vehicles_tag_count() - h2v.blast_count;
+		v->tag = h2_vehicles_tag_count() - h2v.blast_count - h2v.object_blast_count;
 		h3v_made_kind[h3v_made_count++] = k;
 		h2v.vehicles[h2v.count++] = v;
 	}

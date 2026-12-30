@@ -119,6 +119,23 @@ public class HaloActivity extends SDLActivity {
         });
     }
 
+    /**
+     * The game's Steam sign-in, sealed by a key in the Android Keystore
+     * (SteamSecret): the game's own Steam download calls these from its
+     * threads through JNI by name (port/android/native64/android64_steam_secret.c).
+     */
+    public boolean steamSecretPut(String account, byte[] token) {
+        return SteamSecret.put(getApplicationContext(), account, token);
+    }
+
+    public byte[] steamSecretGet(String account) {
+        return SteamSecret.get(getApplicationContext(), account);
+    }
+
+    public void steamSecretDelete(String account) {
+        SteamSecret.delete(getApplicationContext(), account);
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (MapImporter.isRequest(request)) {
             MapImporter.handleResult(this, result, data, null); return;

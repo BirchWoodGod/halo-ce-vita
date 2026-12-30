@@ -48,7 +48,7 @@ You need Windows 10 or later.
 4. If Windows says it protected your PC, choose **More info**, then **Run anyway**.
 5. Add your maps ([The first start](#the-first-start)).
 
-On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
+On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now: its updater offers 0.9.3a, then stops without changing anything. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
 
 ## Mac
 
@@ -86,6 +86,8 @@ The Linux AppImage runs on the Steam Deck. Do the first start in Desktop Mode: G
 6. Go back to Game Mode and play it from your library.
 
 The Steam button opens Steam's menu, not the Delta Guide. Open the Guide from the pause menu's **DELTA** instead.
+
+There is also a test build made for the Deck, `Chupathingy-<version>-SteamDeck.zip`, with the Deck's own defaults and a STEAM DECK page in the Guide. To set it up, see [The Steam Deck build](../steamdeck.md).
 
 When a new version is out, the main menu says so. Install it in **SETTINGS > NETWORK SETUP > UPDATES**. It works in Game Mode.
 

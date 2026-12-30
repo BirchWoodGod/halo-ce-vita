@@ -212,9 +212,13 @@ long h2_particle_style_layers(void const *definition);
 /* whether a particle's mesh is drawn from both its sides (Halo 3's bubble shield's hexagons, seen from within as well) */
 int h2_particle_style_both_sides(void const *definition);
 
-/* how far towards the eye, a share of its distance, a soft particle (Halo 3's depth fade) is drawn, as much smaller: by its
-radius, so that a wall or floor it touches does not cut it straight across. 0 for any other */
-float h2_particle_style_nearer(void const *definition, float radius, float distance);
+/* how far towards the eye, a share of the way from at to eye, a soft particle (Halo 3's depth fade) is drawn, as much
+smaller: by its radius, so that a wall or floor it touches does not cut it straight across - but never past a surface
+between it and the eye. 0 for any other */
+float h2_particle_style_nearer(void const *definition, float radius, float const *at, float const *eye);
+/* (h2_particle_draw.c) that share of the way from at to eye, or less: short of the first surface of the level or its
+still objects on it */
+float h2_particle_nearer_unblocked(float share, float const *at, float const *eye);
 
 /* a Halo 2 particle's sort bias (its particle system's: render_particles.c
 draws its group as if that much farther from the camera, a negative one

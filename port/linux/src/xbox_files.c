@@ -672,6 +672,65 @@ static void translate_halo2(const char *cursor, char *resolved, unsigned long si
 	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_in_place, halo3_files_folder);
 }
 
+/* maps_halo2_workshop\<item id>\... (or maps_halo3_workshop\...): an MCC Workshop item's own folder (a Halo 2 or
+Halo 3 item's maps and shared files), in the Steam library that has it, read in place (halo2/h2_map_storage.h,
+steam_workshop_item_folder). The rest of the path after the id in rest */
+static void translate_halo2_workshop(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	static const char halo2[] = "maps_halo2_workshop", halo3[] = "maps_halo3_workshop";
+	char id[STEAM_WORKSHOP_ID_SIZE], found[1024];
+	unsigned long length = (unsigned long)strlen(halo2), digits = 0;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if ((strncasecmp(cursor, halo2, length) && strncasecmp(cursor, halo3, length)) ||
+		(cursor[length] != '\\' && cursor[length] != '/'))
+	{
+		return;
+	}
+	cursor += length + 1;
+	while (cursor[digits] >= '0' && cursor[digits] <= '9' && digits + 1 < sizeof(id))
+	{
+		id[digits] = cursor[digits];
+		digits++;
+	}
+	id[digits] = 0;
+	if (!digits || (cursor[digits] && cursor[digits] != '\\' && cursor[digits] != '/') ||
+		!steam_workshop_item_folder(id, found, sizeof(found)) || strlen(found) >= size)
+	{
+		return;
+	}
+	cursor += digits;
+	/* (a level's map, <file>@<item id>.map right below the item: its .map
+	file wherever it is in the item, h2_workshop_maps.h; its name may be cut
+	short to fit a level's 31 letters) */
+	{
+		const char *name = cursor + 1;
+		unsigned long name_length = (unsigned long)strlen(cursor[0] ? name : ""), stem_length;
+		char stem[64], map[1024];
+
+		if (cursor[0] && !strchr(name, '\\') && !strchr(name, '/') && name_length > digits + 5 &&
+			!strcasecmp(name + name_length - 4, ".map") && name[name_length - 5 - digits] == '@' &&
+			!strncmp(name + name_length - 4 - digits, id, digits))
+		{
+			stem_length = name_length - 5 - digits;
+			if (!stem_length || stem_length >= sizeof(stem))
+				return;
+			memcpy(stem, name, stem_length);
+			stem[stem_length] = 0;
+			/* (more than one, or none: no such file, the read fails) */
+			if (steam_workshop_item_map(id, stem, name_length - 4 >= 31, map, sizeof(map)) != 1 || strlen(map) >= size)
+				snprintf(map, sizeof(map), "%s/%s", found, name);
+			snprintf(resolved, size, "%s", map);
+			*rest = name + name_length;
+			return;
+		}
+	}
+	snprintf(resolved, size, "%s", found);
+	trim_separators(resolved);
+	*rest = cursor;
+}
+
 /* mcc\... (the Halo content folder Halo 2 and Halo 3 modes' kit looks in for
 MCC's own bloodgulch.map, h2_level.c) where the data root has no mcc folder:
 MCC's install in the player's Steam library, read in place. Those modes only */
@@ -941,6 +1000,58 @@ int platform_game_assets_present(const char *pack, char *game, unsigned long gam
 		NULL))
 		return 0;
 	snprintf(game, game_size, "%s", found_game ? found_game : "");
+	return 1;
+}
+
+/* whether Stubbs the Zombie's maps folder (assets_stubbs/maps, else
+maps_stubbs) holds its PC release's maps rather than the Xbox's. Both are
+cache version 5, but the PC's are stored whole (the header's length is the
+file's own; the Xbox's are compressed) and have no build string (the
+Xbox's is "400"). The game reads only the Xbox's (stubbs_mode.c): the
+PC's ui.map failed to decompress, and the game sat on a black screen with
+nothing said (#4084) */
+#define STUBBS_PACK "stubbs" /* (stubbs_mode.h's STUBBS_MODE_PACK_ID) */
+int platform_stubbs_pc_maps(void)
+{
+	char folder[1200], on_disk[256], path[1500];
+	unsigned char header[CONTENT_MAP_BUILD_OFFSET + 1];
+	unsigned long version, length;
+	long size = -1;
+	FILE *file;
+
+	if (!game_assets_maps_folder(STUBBS_PACK, (unsigned long)strlen(STUBBS_PACK), "ui.map", folder, sizeof(folder),
+			NULL, NULL) ||
+		!posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		if (!posix_find_entry_case_insensitive(platform_data_root(), "maps_" STUBBS_PACK, on_disk, sizeof(on_disk)))
+			return 0;
+		snprintf(folder, sizeof(folder), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+			return 0;
+	}
+	snprintf(path, sizeof(path), "%s/%s", folder, on_disk);
+	file = fopen(path, "rb");
+	if (!file)
+		return 0;
+	if (fread(header, 1, sizeof(header), file) != sizeof(header) || fseek(file, 0, SEEK_END) != 0 ||
+		(size = ftell(file)) <= 0)
+	{
+		fclose(file);
+		return 0;
+	}
+	fclose(file);
+	version = (unsigned long)header[CONTENT_MAP_VERSION_OFFSET] |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 1] << 8) |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 2] << 16) |
+		((unsigned long)header[CONTENT_MAP_VERSION_OFFSET + 3] << 24);
+	length = (unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET] |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 1] << 8) |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 2] << 16) |
+		((unsigned long)header[CONTENT_MAP_FILE_LENGTH_OFFSET + 3] << 24);
+	if (version != CONTENT_MAP_VERSION_XBOX || length != (unsigned long)size || header[CONTENT_MAP_BUILD_OFFSET])
+		return 0;
+	platform_log("Stubbs: %s holds Stubbs the Zombie's PC maps (ui.map stored whole, %lu bytes, no build); "
+		"Stubbs plays from its Xbox maps", folder, length);
 	return 1;
 }
 
@@ -1741,6 +1852,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		if (drive == 'd')
 			translate_workshop(cursor, resolved, sizeof(resolved), &cursor);
 #ifdef HALO_HALO2
+		/* port: an MCC Workshop item's Halo 2 and Halo 3 maps, in place */
+		if (drive == 'd')
+			translate_halo2_workshop(cursor, resolved, sizeof(resolved), &cursor);
 		/* port: Halo 2 mode's files in MCC's install, in place (halo2_files.c) */
 		if (drive == 'd')
 			translate_halo2(cursor, resolved, sizeof(resolved), &cursor);

@@ -23,7 +23,7 @@ Each game has its own list. Halo 1's ONLINE GAMES shows Halo 1 games only.
 - **Halo 2 (Beta):** pick **XBOX LIVE** on Halo 2's main menu. It opens the Halo 2 games in the game list.
 - **Halo 3 (Beta):** with MCC's files, **ONLINE GAMES** on the custom games screen lists the Halo 3 games online. **HOST GAME** and **FIND GAME** there are for your local network.
 
-Each game in those lists shows its set of files: MCC, Xbox or 360. You join on a map your own files have. Halo 2 and Halo 3 maps never download from a host. A game on your other set of files joins by switching to that pick.
+Each game in those lists shows its set of files: MCC, Xbox or 360. You join on a map your own files have. Halo 2 and Halo 3 maps never download from a host. You join with your own files, whichever set the host plays. Halo 2's Xbox and MCC players play together on the twelve Xbox maps. A Halo 3 game on the other set is refused for now.
 
 More: [Halo 2 and Halo 3](halo2-and-halo3.md).
 
@@ -56,7 +56,7 @@ Everyone on the same Wi-Fi or network sees the game. The lobby's **BOTS** row ad
 For a game the list can't see, such as a friend's server.
 
 1. Pick **MULTIPLAYER > SYSTEM LINK PLAY**, then your profile.
-2. Pick **DIRECT IP**, the first row.
+2. Pick **DIRECT IP**, the last row of the list, or press **X**.
 3. Enter the host's address under **SERVER ADDRESS**. Add `:port` if the host doesn't use port 5150.
 4. Pick **JOIN GAME**.
 
@@ -131,6 +131,6 @@ You can turn each report off. See [What your game shares](https://github.com/Chu
 
 ## Playing with other Halo players
 
-Custom Edition players on Halo PC can join Chupathingy servers that allow it. See [Hosting and Servers](hosting-and-servers.md). Chupathingy also plays with OpenCE players when the network versions match. Their games are in the **LEGACY** list.
+Custom Edition players on Halo PC can join Chupathingy servers that allow it. See [Hosting and Servers](hosting-and-servers.md). Players on Legacy builds can play with you when the network versions match. Their games are in the **LEGACY** list.
 
 More: [online.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/online.md) and [Playing online](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/play/playing-online.md).

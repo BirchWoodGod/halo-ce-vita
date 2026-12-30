@@ -2,7 +2,7 @@
 # pull request is opened or reopened. The names are the repository's
 # existing labels; a pull request touching several areas gets each.
 
-rendering:
+"area: renderer":
   - changed-files:
       - any-glob-to-any-file:
           - source/rasterizer/**
@@ -20,7 +20,7 @@ rendering:
 # transport, the p2p layer, the game variant the lobby sends (game_engine.h)
 # and the network version (halo_port_limits.h).
 # A change here may need HALO_PORT_NETWORK_VERSION raised.
-network:
+"area: online":
   - changed-files:
       - any-glob-to-any-file:
           - source/networking/**
@@ -38,27 +38,27 @@ network:
           - port/windows/src/win32_p2p.c
           - port/windows/src/win32_upnp.c
 
-android:
+"platform: Android":
   - changed-files:
       - any-glob-to-any-file:
           - port/android/**
           - tools/android_*.py
           - tools/android64_build.py
 
-macos:
+"platform: macOS":
   - changed-files:
       - any-glob-to-any-file:
           - port/macos/**
           - tools/macos_build.py
 
-windows:
+"platform: Windows":
   - changed-files:
       - any-glob-to-any-file:
           - port/windows/**
 
 # port/linux/src and port/linux/game are the platform layer of every port,
 # so only what is Linux's alone counts here.
-linux:
+"platform: Linux":
   - changed-files:
       - any-glob-to-any-file:
           - port/linux/README.md
@@ -67,7 +67,7 @@ linux:
           - tools/linux_*.py
           - tools/linux64_build.py
 
-maps:
+"area: maps":
   - changed-files:
       - any-glob-to-any-file:
           - port/common/content/**

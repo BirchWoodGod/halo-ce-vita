@@ -79,6 +79,11 @@ assets_halo/ce"): on the consoles, their old names */
 #define GAME_ASSETS_SHOWN_MCC GAME_ASSETS_SHOWN("maps_mcc", "assets_halo/mcc")
 #define GAME_ASSETS_SHOWN_CEX GAME_ASSETS_SHOWN("maps_cex", "assets_halo/cex")
 #define GAME_ASSETS_SHOWN_STUBBS GAME_ASSETS_SHOWN("maps_stubbs", "assets_stubbs/maps")
+/* what Stubbs with its PC release's maps says (platform_stubbs_pc_maps):
+it plays from the Xbox's only */
+#define STUBBS_PC_MAPS_WANTED \
+	"These are Stubbs the Zombie's PC maps. Stubbs plays from its Xbox maps: put your Xbox disc's maps in " \
+	GAME_ASSETS_SHOWN_STUBBS "."
 #define GAME_ASSETS_SHOWN_QUARANTINE GAME_ASSETS_SHOWN("maps_quarantine", "assets_halo/quarantine")
 #define GAME_ASSETS_SHOWN_BINK GAME_ASSETS_SHOWN("bink", "assets_halo/bink")
 

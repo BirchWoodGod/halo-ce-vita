@@ -165,6 +165,12 @@ static boolean stubbs_body_taken(
 	return FALSE;
 }
 
+boolean stubbs_possession_unit_taken(
+	long unit_index)
+{
+	return unit_index != NONE && stubbs_body_taken(unit_index);
+}
+
 /* the vitality Stubbs's collision model gives a possessed body (0 for
 none: Halo's layout has padding there, which stubbs_mode.c keeps) */
 static real stubbs_possessed_vitality(
@@ -393,6 +399,8 @@ static boolean stubbs_possession_begin(
 	}
 
 	possession->body_unit_index = human_unit_index;
+	/* (the AI sees him in the disguise now: stubbs_functions.c) */
+	stubbs_functions_disguise_unit_changed(human_unit_index);
 	stubbs_engine_hand_rides(local_player_index, human_unit_index);
 	stubbs_mode_log("the hand took %s", tag_get_name(human->definition_index));
 	return TRUE;
@@ -435,15 +443,21 @@ void stubbs_possession_player_input(
 		else if (!stubbs_unit_alive(possession->body_unit_index))
 		{
 			/* dead under the player: stubbs_engine.c sends him home */
+			long body_unit_index = possession->body_unit_index;
+
 			stubbs_mode_log("the possessed body died");
 			stubbs_possession_forget(local_player_index);
+			stubbs_functions_disguise_unit_changed(body_unit_index);
 		}
 		else if (unit_index != possession->body_unit_index)
 		{
 			/* black: the hand went home (stubbs_engine.c), the human is
 			the game's again */
+			long body_unit_index = possession->body_unit_index;
+
 			stubbs_possession_give_back(local_player_index);
 			stubbs_possession_forget(local_player_index);
+			stubbs_functions_disguise_unit_changed(body_unit_index);
 		}
 		return;
 	}

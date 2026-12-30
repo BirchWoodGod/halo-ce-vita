@@ -106,6 +106,7 @@ HALO_H2_EFFECTS_DEBUG=1 logs each one, and each emitter left out and why.
 #include "h3_equipment.h"
 #include "h2_lighting.h"
 #include <errno.h>
+#include "h2_make_state.h"
 
 #include <math.h>
 #ifdef HALO_LINUX
@@ -136,7 +137,7 @@ enum
 	H2FX_ENTRY_COUNT = 250,
 	H2FX_MAXIMUM_SOURCES = 2,           /* Halo 2 effects merged into one (an impact and its sweetener) */
 	H2FX_MAXIMUM_TARGETS_CAPPED = 1200, /* (the Vita's) */
-	H2FX_MAXIMUM_TARGETS = 2400,        /* (512 was full once grenades' bounces were made: Zanzibar 512+) */
+	H2FX_MAXIMUM_TARGETS = 3600,        /* (512 was full once grenades' bounces were made: Zanzibar 512+; 2400 once a Halo 3 round had its ricochets and its surfaces' own impacts: Valhalla 2400+) */
 	H2FX_FUNCTION_FLOATS = 40,
 
 	/* this engine's effect (effects.c's layouts) */
@@ -558,6 +559,7 @@ struct h2fx_emitter
 	short count[2];
 	short repeat;               /* entries written of it (its count each) */
 	float chance;               /* (its rate under a particle a tick: that fraction, 0 none) */
+	float gust[4];              /* (a Halo 3 rate that is a wave of the game's time: its frequency a second - 0 none -, its phase, and the wave's two ends as fractions of its count; effects.c counts each event's by it, h3_effect_gust_count) */
 	boolean one_generation;     /* (made anew each tick it loops, one tick's alone alive: h2_effect_particle_in_distance) */
 	short distribution;
 	float distances[4];         /* (its rate times its system's distance fade: near, the range it fades in over, far, the range it fades out over; far 0 none) */
@@ -711,6 +713,11 @@ static long h2fx_light_first, h2fx_decal_first;
 /* (h2_effects_write, for the parts naming a tag by name) */
 static unsigned long h2fx_write_instances;
 static long h2fx_write_tag_count;
+/* (a dedicated server's kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h2fx_bitmap_first);
+H2_MAKE_STATE(h2fx_light_first);
+H2_MAKE_STATE(h2fx_decal_first);
+H2_MAKE_STATE(h2fx_write_tag_count);
 /* (h2_effects_write, for bsp_write after h2fx is let go) the weather
 palette's tags (NONE: an entry not made) and how many */
 static long h2fx_weather_tags[16], h2fx_weather_tag_count;
@@ -1123,7 +1130,7 @@ H2_ALIGN static long h2fx_image(struct build *build, long tag, long image)
 	{
 		return NONE;
 	}
-	snprintf(b->path, sizeof(b->path), "h2\\bitmaps\\%s %ld", tag_short_name(h2_cache_tag_name(build->cache, tag)), image);
+	snprintf(b->path, sizeof(b->path), "h2\\bitmaps\\%s %ld", h2_made_tag_name(build->cache, tag), image);
 	/* (its usage marks which image it is: written as 0 - h2_effects_bitmaps_write) */
 	b->usage = (unsigned short)(0x80 + image);
 	return build->bitmap_count++;
@@ -4778,7 +4785,7 @@ H2_ALIGN static void h2fx_purposes_gather(struct build *build)
 			unsigned long info, sections, responses;
 			char object_name[96];
 
-			if (!build->objects[i].explosive || build->objects[i].collision == NONE ||
+			if (!(build->objects[i].explosive || build->objects[i].wreck) || build->objects[i].collision == NONE ||
 				!h2_cache_tag_get(cache, build->objects[i].h2_tag, &ot) || (model = h2_cache_reference(cache, ot.address + 0x34)) == NONE ||
 				!h2_cache_tag_get(cache, model, &mt) || !h2_cache_block(cache, mt.address + 0x60, 0xF8, &info_count, &info) || info_count < 1 ||
 				!h2_cache_block(cache, info + 0xBC, 0x38, &section_count, &sections))
@@ -5964,6 +5971,13 @@ H2_ALIGN static unsigned long h2fx_effect_write(struct region *r, short index, u
 				for (c = 0; c < 4; c++)
 					writef(o + 0xD0 + 4 * c, m->distances[c]);
 			}
+			/* (a Halo 3 emitter whose rate is a wave of the game's time: the wave, for effects.c's count of each
+			event - h3_effect_gust_count) */
+			if (m->gust[0] > 0.0f)
+			{
+				for (c = 0; c < 4; c++)
+					writef(o + 0x2C + 4 * c, m->gust[c]);
+			}
 			if (h2fx_scale_counts)
 				write32(o + 0xE0, 1UL << 5);   /* (count scaled by A: the attachment's scale) */
 			writef(o + 0x70, m->emission_radius[0]);
@@ -6648,7 +6662,17 @@ H2_ALIGN static void h2fx_target_write(struct region *r, unsigned long instances
 					/* (the stand-in's response the way it goes: Halo 2's event
 					of it - a bounce's 19, sticking's 18, the rest's 15; a
 					timed one's detonation on it, 15) */
-					if (t->kind == _h2fx_target_projectile_material && (h2fx_response_event(type) == t->event ||
+					if (t->kind == _h2fx_target_projectile_material && t->event == 20)
+					{
+						/* (a ricochet, Halo 3's event 20: the potential response's effect where that
+						response is a reflection - a round glancing off) */
+						if ((short)read16(region_at(r, response + offsetof(struct projectile_material_response_definition, potential_response))) ==
+							_projectile_material_response_reflect)
+						{
+							fields[field_count++] = response + offsetof(struct projectile_material_response_definition, potential_effect);
+						}
+					}
+					else if (t->kind == _h2fx_target_projectile_material && (h2fx_response_event(type) == t->event ||
 						(t->event == 17 && type == _projectile_material_response_overpenetrate)))
 					{
 						fields[field_count++] = response + offsetof(struct projectile_material_response_definition, default_effect);
@@ -7376,6 +7400,13 @@ H2_ALIGN static short h2fx_surface_material(char const *name)
 			return names[i].ce;
 	}
 	return NONE;
+}
+
+/* (h3_sound1.c) the k-th Halo 2 material name that stands for this
+engine's material type on an impact (h2fx_materials'), NULL past them */
+H2_ALIGN char const *h2_effects_material_stand_in(short type, long k)
+{
+	return h2fx_material_stand_in(type, k);
 }
 
 /* (h3_level.c) the same for a Halo 3 global material's name: Halo 3 names

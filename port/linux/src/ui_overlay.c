@@ -26,6 +26,10 @@ are the controller's button icons (a texture array, a layer each).
 #include "menu_files.h"
 #include "halo_prompt_schemes.h"
 #include "text_shown.h"
+#if defined(HALO_MEDAL_ICONS) && defined(HALO_MODS)
+#include "medal_icons.h"
+#include "port_assets.h"
+#endif
 
 #include <math.h>
 #include <stdint.h>
@@ -235,11 +239,15 @@ static struct
 	GLint cellwall_location;
 	/* the medals' atlas (ui_overlay_medal), premultiplied as the icons are,
 	made when a medal is first drawn (the GL texture filled from it, then it
-	is let go), and whether one is drawn this frame */
+	is let go), and whether one is drawn this frame; made again, the mods'
+	icons over it, when what the mods replace changes (port_assets.c: the
+	generation it was made at, and bgfx's serial of it) */
 	GLuint medals;
 	GLint medals_location;
 	unsigned char *medal_texels;
 	int medals_uploaded, medals_drawn;
+	unsigned long medals_generation;
+	int medals_serial;
 	/* each icon's drawn columns (from its left, of ui_prompt_icon_size) */
 	int icon_left[NUMBER_OF_ICONS], icon_right[NUMBER_OF_ICONS];
 	int icons_measured;
@@ -1652,8 +1660,17 @@ static void pictures_resolve(const unsigned char **pixels, int *width, int *heig
 
 /* ---------- the medals */
 
+#if defined(HALO_MEDAL_ICONS) && defined(HALO_MODS)
+/* a medal's key by its place in the atlas (port_assets_atlas's names) */
+static const char *medal_key(int index)
+{
+	return medal_icon(index)->key;
+}
+#endif
+
 /* the atlas's texels, premultiplied (so that its smaller levels keep no
-dark fringe), made once; NULL without them */
+dark fringe), with the mods' icons over the game's (port_assets.c), made
+once a generation of them; NULL without them */
 static const unsigned char *medal_texels(void)
 {
 #ifdef HALO_MEDAL_ICONS
@@ -1674,6 +1691,12 @@ static const unsigned char *medal_texels(void)
 			to[texel * 4 + 2] = (unsigned char)(from[texel * 4 + 2] * alpha / 255);
 			to[texel * 4 + 3] = (unsigned char)alpha;
 		}
+#ifdef HALO_MODS
+		/* (the medals' margin, as tools/medal_assets.py draws them) */
+		port_assets_atlas(to, ui_medal_atlas_width, ui_medal_atlas_height, ui_medal_atlas_cell,
+			ui_medal_atlas_cell / 32 > 1 ? ui_medal_atlas_cell / 32 : 1, ui_medal_atlas_width / ui_medal_atlas_cell,
+			MEDAL_ICON_COUNT, "medals", medal_key);
+#endif
 		overlay.medal_texels = to;
 	}
 #endif
@@ -1696,9 +1719,24 @@ void ui_overlay_medal(int medal, float x, float y, float size, unsigned int colo
 	float cell_width = (float)ui_medal_atlas_cell / (float)ui_medal_atlas_width;
 	float cell_height = (float)ui_medal_atlas_cell / (float)ui_medal_atlas_height;
 	int columns = ui_medal_atlas_width / ui_medal_atlas_cell;
+#ifdef HALO_MODS
+	unsigned long generation = port_assets_generation();
+#endif
 
 	if (medal < 0 || medal >= columns * (ui_medal_atlas_height / ui_medal_atlas_cell) || !(color & 0xFF))
 		return;
+#ifdef HALO_MODS
+	/* (the mods found again, or turned on or off: the atlas made again and
+	sent again) */
+	if (generation != overlay.medals_generation)
+	{
+		overlay.medals_generation = generation;
+		free(overlay.medal_texels);
+		overlay.medal_texels = NULL;
+		overlay.medals_uploaded = 0;
+		overlay.medals_serial++;
+	}
+#endif
 	quad = new_quad();
 	if (!quad)
 		return;
@@ -3106,8 +3144,9 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 			overlay.plasma_serial, overlay.plasma_shift, overlay.cellwall,
 #ifdef HALO_MEDAL_ICONS
 			overlay.medals_drawn ? medal_texels() : NULL, ui_medal_atlas_width, ui_medal_atlas_height,
+			overlay.medals_serial,
 #else
-			NULL, 0, 0,
+			NULL, 0, 0, 0,
 #endif
 			(const float (*)[4])cutouts, window_width, window_height) && overlay.medal_texels)
 		{

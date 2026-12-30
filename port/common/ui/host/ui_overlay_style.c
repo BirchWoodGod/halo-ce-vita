@@ -676,6 +676,22 @@ void ui_style_setting_opens(void)
 	setting_opens = 1;
 }
 
+/* the last ui_style_setting's arrows (ui_style_setting_arrows) */
+static float setting_arrow_left, setting_arrow_middle;
+
+void ui_style_setting_arrows(float *left, float *middle)
+{
+	*left = setting_arrow_left;
+	*middle = setting_arrow_middle;
+}
+
+int ui_style_setting_arrow_step(float left, float middle, float x)
+{
+	if (left <= 0.0f || x < left)
+		return 0;
+	return x < middle ? -1 : 1;
+}
+
 void ui_style_info(float x, float y, float width, float height, const char *label, const char *value, int rule)
 {
 	float size = ui_style_text_size(UI_TEXT_NAME), scale = 1.0f, label_end, room, value_width;
@@ -715,6 +731,8 @@ void ui_style_setting(float x, float y, float width, float height, float scale, 
 	float value_width;
 	char shown[160];
 
+	setting_arrow_left = 0.0f;
+	setting_arrow_middle = 0.0f;
 	ui_style_row(x, y, width, height, selected);
 	label_end = x + size * 1.1f + ui_style_text_scaled(UI_TEXT_NAME, scale, x + size * 1.1f, text_y, UI_ALIGN_LEFT,
 		label);
@@ -763,6 +781,11 @@ void ui_style_setting(float x, float y, float width, float height, float scale, 
 	ui_style_text_scaled(UI_TEXT_NAME, scale, right - size * 1.2f, text_y, UI_ALIGN_RIGHT, value);
 	ui_overlay_text(UI_FONT_MENU, size, right - size * 1.8f - value_width, text_y, UI_ALIGN_RIGHT, PALETTE(TAB),
 		"\xE2\x80\xB9");
+	/* (a click from just left of the left arrow on steps the value: back
+	left of its middle, on past it) */
+	setting_arrow_left = right - size * 2.8f - value_width -
+		ui_overlay_text_width(UI_FONT_MENU, size, "\xE2\x80\xB9");
+	setting_arrow_middle = right - size * 1.2f - value_width * 0.5f;
 }
 
 /* a bumper's glyph: the device's, or (the keyboard) the screen's own key */

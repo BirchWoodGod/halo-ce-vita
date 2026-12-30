@@ -187,6 +187,7 @@ static char const *const video_main[] =
 {
 	"display.mode", "display.resolution", "display.window_size", "display.resolution_limit", "display.vsync",
 	"display.vrr", "display.max_fps", "display.anti_aliasing", "display.preset", "display.lighting",
+	"display.gamma",
 	">view", ">advanced", ">interface", ">hdr", ">lighting", NULL
 };
 static char const *const video_view[] =
@@ -243,8 +244,8 @@ static struct screen_page const audio_pages[] =
 
 static char const *const network_main[] =
 {
-	"network.online", "network.allow_upnp", "network.map_downloads", "network.map_downloads_from_host",
-	"network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
+	"network.online", "network.service", "network.allow_upnp", "network.map_downloads",
+	"network.map_downloads_from_host", "network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
 	">updates", ">chat", ">privacy", NULL
 };
 static char const *const network_updates[] =
@@ -294,13 +295,16 @@ enum
 #define SETTINGS_WIDGETS "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\"
 
 /* (the spacing and the help line's place: the pages of widgets',
-tools/port_settings.py) */
+tools/port_settings.py. A screen's row widget, whose looks every row takes,
+is one built on every platform the overlay runs on: VIDEO SETUP's DISPLAY
+MODE is the desktop's alone, and Android drew no rows, #4246;
+tools/test_menu_screens_widgets.py) */
 static struct screen const screens[NUMBER_OF_SCREENS] =
 {
 	{ "VIDEO SETUP", "pc\\chupathingy\\settings\\video_settings_screen", "settings/video",
 		73.0f, 24.0f, 23.0f, 368.0f,
 		(short)NUMBEROF(video_pages), video_pages,
-		SETTINGS_WIDGETS "video_settings\\op_mode", SETTINGS_WIDGETS "video_settings\\help" },
+		SETTINGS_WIDGETS "video_settings\\op_preset", SETTINGS_WIDGETS "video_settings\\help" },
 	{ "AUDIO SETUP", "pc\\chupathingy\\settings\\audio_settings_screen", "settings/audio",
 		73.0f, 30.0f, 25.0f, 376.0f,
 		(short)NUMBEROF(audio_pages), audio_pages,
@@ -1161,6 +1165,20 @@ static void size_shown(
 		snprintf(value, (size_t)value_size, "%ld x %ld", width, height);
 }
 
+/* a row's label as the pages of widgets have it, where the setup screen's
+and the Guide's say it otherwise: AUDIO SETUP's OUTPUT DEVICE and MODS */
+static char const *widget_page_label(
+	struct settings_row const *row)
+{
+	char const *key = settings_row_key(row);
+
+	if (!strcmp(key, "audio.device"))
+		return "OUTPUT DEVICE";
+	if (!strcmp(key, "game.mods"))
+		return "MODS";
+	return settings_row_label(row);
+}
+
 /* a line's label, value (NULL: none, a row that opens a page), whether it
 steps (arrows), whether it can be used, and its help */
 static void line_shown(
@@ -1276,7 +1294,7 @@ static void line_shown(
 	{
 		struct staged const *staged = staged_of_row(line->row);
 
-		snprintf(label, (size_t)label_size, "%s", settings_row_label(line->row));
+		snprintf(label, (size_t)label_size, "%s", widget_page_label(line->row));
 		*help = settings_row_help(line->row);
 		if (settings_row_unavailable(line->row))
 		{
@@ -1294,6 +1312,9 @@ static void line_shown(
 			*arrows = settings_row_arrows(line->row);
 		}
 		size_shown(line->row, value, value_size);
+		/* (the system's output, as the pages of widgets say it) */
+		if (!strcmp(settings_row_key(line->row), "audio.device") && !strcmp(value, "SYSTEM DEFAULT"))
+			snprintf(value, (size_t)value_size, "DEFAULT");
 		/* (why it can't be on here: RAY TRACING: NO RAY TRACING ON THIS GPU) */
 		if (settings_row_note(line->row))
 			*help = settings_row_note(line->row);

@@ -4,7 +4,7 @@ If nothing here helps, [send your logs](#send-your-logs) and [report the bug](re
 
 ## Where are my logs?
 
-In the `logs` folder of your data folder. The log is `logs/debug.txt`. On the setup screen, **LOGS & HELP** has **OPEN LOGS FOLDER**. Where the data folder is: [Getting Started](getting-started.md).
+In the `logs` folder of your data folder. The log is `logs/debug.txt`. On the setup screen, **LOGS & HELP** has **OPEN LOGS FOLDER**. [Getting Started](getting-started.md) says where the data folder is.
 
 ## Send your logs
 
@@ -38,10 +38,10 @@ If the setup screen doesn't open either, open `config.toml` in a text editor. Un
 
 ## Known issues
 
-The full list, by game, is in [Known issues](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/known-issues.md). The big ones in 0.9.3:
+The full list, by game, is in [Known issues](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/known-issues.md). The big ones in 0.9.3a:
 
-- **Halo 2 and Halo 3 are betas.** Effects, physics, lighting and menus still have gaps. In Halo 2's beta, CAMPAIGN, SPLIT SCREEN and SYSTEM LINK are grayed out on the main menu. Halo 3's menus are stand-ins.
-- **Halo 2 and Halo 3 online:** if the host leaves, the game ends. A game hosted on another version of Chupathingy can leave you at the sky without spawning, so play on the same version as the host.
+- **Halo 2 and Halo 3 are betas.** Effects, physics, lighting and menus still have gaps, and so do their campaigns. Halo 3's menus are still rough.
+- **Halo 2 and Halo 3 online:** if the host leaves, the game ends, unless it's a Halo 3 LAN game with HOST MIGRATION on. A game hosted on another version of Chupathingy can leave you at the sky without spawning, so play on the same version as the host.
 - **Windows:** Windows may warn that the app isn't recognized, because the build isn't signed yet. Direct3D 12 can drop frames in big 16 player games.
 - **Android:** light glows and lens flares can be missing, and some older Adreno 6xx phones crash at launch.
 - **Steam Deck:** with Steam's menu open, controller presses can still reach the game.

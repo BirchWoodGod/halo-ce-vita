@@ -77,11 +77,6 @@ struct h3o_online
 	boolean closed;
 	/* (it has a password: joined once the password line's opens its invite) */
 	boolean locked;
-	/* (its files when not this copy's: the line saying so; or, with those files here too under their own pick, that
-	pick and its line - browser.h's browser_files_differ, browser_files_switch) */
-	char files_differ[200];
-	char files_pick[16];
-	char files_switch[48];
 };
 
 static struct
@@ -179,7 +174,7 @@ static void h3o_game(struct h3_net_game *out)
 
 	h3o_defaults();
 	memset(out, 0, sizeof(*out));
-	snprintf(out->map, sizeof(out->map), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+	snprintf(out->map, sizeof(out->map), "levels\\multi\\%s\\%s", map_file(h3m.map), map_file(h3m.map));
 	snprintf(out->variant, sizeof(out->variant), "%s", h3o_variant(game));
 	out->score_to_win = h3o.score[game];
 	out->time_limit = h3o.time_limit;
@@ -513,7 +508,7 @@ static void h3o_online_fill(void)
 	{
 		struct h3_net_listed *row = &h3o.listed[h3o.listed_count];
 		struct h3o_online *online = &h3o.online[h3o.listed_count];
-		char const *file = strrchr(games[k].map, '\\'), *pick;
+		char const *file = strrchr(games[k].map, '\\');
 		long c;
 
 		if ((games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]) ||
@@ -538,11 +533,10 @@ static void h3o_online_fill(void)
 		row->maximum = (short)(games[k].maximum_players > 16 ? 16 : games[k].maximum_players);
 		online->closed = games[k].joins_locked;
 		online->locked = games[k].locked;
-		browser_files_differ(&games[k], TITLE_HALO3, online->files_differ, (int)sizeof(online->files_differ));
-		pick = browser_files_switch(&games[k], TITLE_HALO3, online->files_switch, (int)sizeof(online->files_switch));
-		snprintf(online->files_pick, sizeof(online->files_pick), "%s", pick ? pick : "");
 		row->open = !online->closed;
-		row->compatible = !online->files_differ[0];
+		/* (on either set of Halo 3's files: joined with this copy's own, the join's own check saying when they
+		can't be) */
+		row->compatible = TRUE;
 		h3o.listed_count++;
 	}
 #else
@@ -554,19 +548,8 @@ static void h3o_online_fill(void)
 /* a row's game joined by its invite - the row's own, or the one its password opened */
 static boolean h3o_online_join_invite(short row, char const *invite)
 {
-	struct h3o_online const *online = &h3o.online[row];
 	boolean halo2_mode_join_invite(char const *link, int open);
 
-	/* (on the other set of Halo 3's files, which this copy has too: started again in that set's pick, which joins it) */
-	if (online->files_pick[0])
-	{
-		platform_log("h3 menu: xbox live: joining the listed game \"%s\" with the %s pick", h3o.listed[row].leader, online->files_pick);
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_switch);
-		if (halo2_mode_switch_to_files(online->files_pick, invite, 0))
-			return TRUE;
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
-		return FALSE;
-	}
 	platform_log("h3 menu: xbox live: joining the listed game \"%s\"", h3o.listed[row].leader);
 	if (!halo2_mode_join_invite(invite, 0))
 	{
@@ -620,11 +603,6 @@ static boolean h3o_online_join(short row)
 	if (online->closed)
 	{
 		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game takes no new players now.");
-		return FALSE;
-	}
-	if (online->files_differ[0])
-	{
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_differ);
 		return FALSE;
 	}
 	if (online->locked)
@@ -689,7 +667,6 @@ static void h3o_online_description(short focus, wchar_t *out, long size)
 		struct h3o_online const *online = &h3o.online[focus];
 		char password[3 * H3_NET_PASSWORD_LENGTH + 96];
 		char const *line = h3o.live_note[0] && (h3o.live_note_row == NONE || h3o.live_note_row == focus) ? h3o.live_note : online->closed ? "That game takes no new players now." :
-			online->files_differ[0] ? online->files_differ : online->files_switch[0] ? online->files_switch :
 			online->locked ? "This game has a password." : "";
 
 		/* (its password being typed: the line, and how - or that the last one was wrong) */
@@ -724,6 +701,8 @@ static char const *h3o_engine_name(short engine)
 	case 3: return "Oddball";
 	case 4: return "King of the Hill";
 	case 6: return "Assault";
+	/* (no game engine: a co-op game, h3_net_games lists no other) */
+	case 0: return "Campaign";
 	}
 	return "Unknown";
 }
@@ -733,9 +712,9 @@ static void h3o_map_name(char const *file, wchar_t *out, long size)
 {
 	short k;
 
-	for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
+	for (k = 0; k < map_count(); k++)
 	{
-		if (!_stricmp(h3m_maps[k], file))
+		if (!_stricmp(map_file(k), file))
 		{
 			memcpy(out, h3m.map_names[k], sizeof(wchar_t) * (size_t)MIN(size, 48));
 			out[size - 1] = 0;
@@ -898,7 +877,8 @@ static boolean h3o_match_offered(short row)
 	if (row < 2)
 		return TRUE;
 	h3_match_view(&view);
-	return view.state == _h3_match_ready || h3o_match_searching(view.state);
+	/* (no playlist for these files: START MATCHMAKING opens the server list) */
+	return view.state == _h3_match_ready || h3o_match_searching(view.state) || (row == 3 && view.state == _h3_match_no_playlists);
 }
 
 static boolean h3o_playlist_offered(short row)
@@ -930,7 +910,7 @@ static boolean h3o_match_status(wchar_t *out, long size)
 static boolean h3o_searching_text(char const *name, wchar_t *out, long size)
 {
 	struct h3_match_view view;
-	char line[H3_MATCH_LINE + 32];
+	char line[DELTA_CONFIG_LINE_SIZE];
 
 	h3_match_view(&view);
 	line[0] = 0;
@@ -947,8 +927,13 @@ static boolean h3o_searching_text(char const *name, wchar_t *out, long size)
 			view.looking ? "Looking for a Server" : "Looking for Players");
 	else if (!strcmp(name, "status"))
 		snprintf(line, sizeof(line), "%s", view.status);
+	/* (a tip from the Halo 3 set of Delta's game files, a new one every tip_cycle_time seconds - h3_online.c -; with
+	none, the playlist's line) */
 	else if (!strcmp(name, "tips"))
-		snprintf(line, sizeof(line), "%s", view.playlist_line);
+	{
+		if (!h3_online_tip(h3m.tip_cycle, line, (int)sizeof(line)))
+			snprintf(line, sizeof(line), "%s", view.playlist_line);
+	}
 	else if (!strcmp(name, "party_leader"))
 	{
 		char names[8][32];

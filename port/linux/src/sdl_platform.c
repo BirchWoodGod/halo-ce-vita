@@ -10,6 +10,9 @@ and the debug keyboard that the game's console reads.
 */
 
 #include "platform.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #include "sdl_platform.h"
 #include "gl.h"
 /* (bgfx's switch, and the older drivers' path: XGPU_GL_LEGACY_AT_RUN_TIME) */
@@ -735,6 +738,31 @@ static void title_maps_folder_ready(void)
 }
 #endif
 
+/* whether this run starts in Stubbs mode, asked as halo2_mode_wanted asks:
+--mode, else HALO_PACK_MENUS, else launcher.mode, else game.pack_menus */
+static int stubbs_mode_wanted(void)
+{
+	const char *named;
+#ifdef HALO_LAUNCHER
+	char argument[512];
+	int index;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strncmp(argument, "--mode=", 7))
+			return !SDL_strcasecmp(argument + 7, "stubbs");
+		if (!strcmp(argument, "--mode"))
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) &&
+				!SDL_strcasecmp(argument, "stubbs");
+	}
+	named = config_launcher_mode_named();
+	if (!getenv("HALO_PACK_MENUS") && named && named[0])
+		return !SDL_strcasecmp(named, "stubbs");
+#endif
+	named = config_string("game.pack_menus");
+	return named && !SDL_strcasecmp(named, "stubbs");
+}
+
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
 When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
@@ -752,6 +780,22 @@ static void data_check_maps(void)
 #ifdef HALO_METAL_ASK
 	metal_testing_offer(quiet);
 #endif
+	/* port: Stubbs with its PC release's maps, which it can't play
+	(platform_stubbs_pc_maps): said so, rather than a black screen (#4084) */
+	if (stubbs_mode_wanted() && platform_stubbs_pc_maps())
+	{
+		platform_log("maps folder: %s", STUBBS_PC_MAPS_WANTED);
+#ifdef HALO_LAUNCHER
+		if (!quiet)
+		{
+			launcher_open_on_maps_saying(STUBBS_PC_MAPS_WANTED);
+			return;
+		}
+#endif
+		if (!quiet)
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", STUBBS_PC_MAPS_WANTED, NULL);
+		exit(EXIT_FAILURE);
+	}
 	/* port: a game in its own folder (assets_<game>/maps, xbox_files.c's
 	platform_game_assets_game) chosen by game.pack_menus plays from its own
 	ui.map: Halo's Xbox maps are not needed */
@@ -1217,6 +1261,16 @@ BOOL platform_sdl_initialize(void)
 #endif
 	/* which build this is, first in its log (build_identity.c) */
 	build_identity_log();
+#ifdef HALO_STEAM_DECK
+	{
+		/* (the Steam Deck build: the Deck it runs on, and its defaults) */
+		const char *deck = steam_deck_model_name(steam_deck_model());
+
+		platform_log("steam deck: the Steam Deck build on %s; frame wait %s, menus at %ld fps (tuning.menu_fps)",
+			deck ? deck : "a machine that isn't a Steam Deck", config_string("tuning.frame_wait"),
+			config_integer("tuning.menu_fps"));
+	}
+#endif
 #ifndef HALO_ANDROID
 	/* (the last update settled before anything else: updater.c) */
 	updater_prepare();
@@ -3847,6 +3901,93 @@ static void frame_delay_ns(Uint64 nanoseconds)
 }
 #endif
 
+#ifdef HALO_STEAM_DECK
+/* (the Steam Deck build) the wait for the next frame, as tuning.frame_wait
+says: "sleep", one sleep of the whole wait, or "precise", SDL_DelayPrecise's
+millisecond sleeps and a spin at the end, as everywhere else. On the Deck
+the spin and the wake-ups cost battery for no frame the player sees: the
+display or gamescope holds the frame anyway, and a sleep is late by tens of
+microseconds */
+static void frame_wait_ns(Uint64 nanoseconds)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static BOOL precise;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		precise = !strcmp(config_string("tuning.frame_wait"), "precise");
+	}
+	if (precise)
+		frame_delay_ns(nanoseconds);
+	else
+		SDL_DelayNS(nanoseconds);
+}
+
+/* when the menus last said they were up (platform_menus_drawn: the menus'
+own update each frame, ui_widget.c through halo_ui_pointer_update), and
+whether they were. The loading screen says it is a menu too
+(platform_menus_set_active), but never through here: a map's pipelines are
+made a few each frame there (d3d8_bgfx.inl's bg_warm), so it is not held */
+static Uint64 menus_drawn_at;
+static BOOL menus_drawn;
+
+void platform_menus_drawn(BOOL active)
+{
+	menus_drawn = active;
+	menus_drawn_at = SDL_GetTicks();
+}
+
+/* (the Steam Deck build) the time between frames in the menus and the pause
+menu, at least tuning.menu_fps's (0: interval as it is): they look the same
+at 30 frames a second, and the GPU and the processor rest */
+static Uint64 menus_frame_interval_ns(Uint64 interval)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static Uint64 menu_interval;
+
+	if (read_at != config_changes())
+	{
+		long fps;
+
+		read_at = config_changes();
+		fps = config_integer("tuning.menu_fps");
+		menu_interval = fps > 0 ? (Uint64)(1000000000ull / (unsigned long)fps) : 0;
+	}
+	if (!menu_interval || !menus_drawn || SDL_GetTicks() - menus_drawn_at > 250)
+		return interval;
+	return interval > menu_interval ? interval : menu_interval;
+}
+
+/* (the Steam Deck build) a sleep of the Deck, seen as the time the system
+slept: CLOCK_BOOTTIME counts it and CLOCK_MONOTONIC (the game's clock)
+doesn't, so the gap between them grows by it. The log says how long, for a
+bug report after a wake; the frames' pacing starts again (returns 1). A
+network game goes on as it does after any silence: the host's or this
+machine's timeout ends it, and the game is left to the menu as then */
+static int steam_deck_woke(void)
+{
+	static long long gap_before = -1;
+	struct timespec boot, monotonic;
+	long long gap;
+
+	if (clock_gettime(CLOCK_BOOTTIME, &boot) || clock_gettime(CLOCK_MONOTONIC, &monotonic))
+		return 0;
+	gap = ((long long)boot.tv_sec - (long long)monotonic.tv_sec) * 1000 +
+		((long long)boot.tv_nsec - (long long)monotonic.tv_nsec) / 1000000;
+	if (gap_before >= 0 && gap - gap_before >= 2000)
+	{
+		platform_log("steam deck: woke from a sleep of %.1f s", (double)(gap - gap_before) / 1000.0);
+		gap_before = gap;
+		return 1;
+	}
+	gap_before = gap;
+	return 0;
+}
+#else
+#define frame_wait_ns frame_delay_ns
+#endif
+
 /* port/linux/game/stats_log.c's: display.stats_log's shown= */
 void stats_log_frame_shown(void);
 
@@ -3893,12 +4034,17 @@ void platform_video_swap(void)
 	if (swap_time >= 2000)
 		platform_log("display: showing a frame took %.1f s in the graphics driver", (double)swap_time / 1000.0);
 	interval = frame_interval_ns();
+#ifdef HALO_STEAM_DECK
+	interval = menus_frame_interval_ns(interval);
+	if (steam_deck_woke())
+		next_frame = 0;
+#endif
 	if (!interval)
 		return;
 	now = frame_clock_ns();
 	if (next_frame > now)
 	{
-		frame_delay_ns(next_frame - now);
+		frame_wait_ns(next_frame - now);
 		now = next_frame;
 	}
 	/* (a frame more than an interval late starts the count again) */

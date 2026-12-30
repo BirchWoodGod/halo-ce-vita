@@ -569,6 +569,8 @@ struct guide_target
 	float x0, y0, x1, y1;
 	short kind;
 	short index;
+	/* a setting's arrows (ui_style_setting_arrows; 0: none) */
+	float arrow_left, arrow_middle;
 };
 
 /* ---------- globals */
@@ -849,7 +851,21 @@ static void target_add(float x0, float y0, float x1, float y1, short kind, short
 	guide.targets[guide.target_count].y1 = y1;
 	guide.targets[guide.target_count].kind = kind;
 	guide.targets[guide.target_count].index = index;
+	guide.targets[guide.target_count].arrow_left = 0.0f;
+	guide.targets[guide.target_count].arrow_middle = 0.0f;
 	guide.target_count++;
+}
+
+/* the target just added is a setting's row: the arrows ui_style_setting
+drew on it */
+static void target_arrows(void)
+{
+	struct guide_target *target;
+
+	if (!guide.target_count)
+		return;
+	target = &guide.targets[guide.target_count - 1];
+	ui_style_setting_arrows(&target->arrow_left, &target->arrow_middle);
 }
 
 /* the game's UTF-16 as UTF-8 */
@@ -3188,6 +3204,11 @@ static void match_has_refresh(void)
 	that title needs; each title its own list) */
 	if (browser_files_set(title_current()))
 		social_copy_text(has, sizeof(has), browser_files_set(title_current()));
+	/* (and Halo 2's map packs, when every one of their maps is here: MCC's
+	files have them, an Xbox player's hard drive may - a playlist's entry
+	on one of them needs "h2packs") */
+	if (browser_files_map_packs(title_current()) && strlen(has) + 8 < sizeof(has))
+		strcat(has, ",h2packs");
 	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
 	browser_match_set_has(has);
 }
@@ -3662,8 +3683,12 @@ short guide_match_access(void)
 	if (preview == _match_preview_down)
 		return _guide_match_not_answering;
 	/* (signed in or not: a guest's copy searches too) */
-	if (!guide.match_known || guide.match.playlist_count <= 0)
+	if (!guide.match_known)
 		return _guide_match_not_answering;
+	/* (the site has playlists for this title - browser.c's known -, none of
+	them for these files: match_names_shown left each one out) */
+	if (guide.match.playlist_count <= 0)
+		return _guide_match_no_playlists;
 	return _guide_match_open;
 }
 
@@ -6153,6 +6178,7 @@ static void render_settings(void)
 				extra_row_label(setting), NULL, NULL, on);
 		}
 		target_add(CONTENT_LEFT, y, CONTENT_RIGHT, y + SETTING_HEIGHT, _target_setting, setting);
+		target_arrows();
 		y += heights[line];
 	}
 	/* (more rows than show: a slim bar in the panel's edge beside them, where
@@ -8113,7 +8139,13 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 			if (target->index >= settings_count())
 				extra_row_activate(target->index);
 			else
-				setting_change(target->index, 1);
+			{
+				/* (on the left arrow's side of the value, back; elsewhere on) */
+				short step = (short)ui_style_setting_arrow_step(target->arrow_left, target->arrow_middle,
+					(float)pointer->click_x);
+
+				setting_change(target->index, step ? step : 1);
+			}
 			break;
 		case _target_option:
 			if (guide.section == SOCIAL_SECTION_WORKSHOP)

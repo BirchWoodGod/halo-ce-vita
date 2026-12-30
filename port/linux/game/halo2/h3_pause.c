@@ -30,7 +30,6 @@ l (LB), r (RB).
 #include "main/main.h"
 #include "render/render.h"
 #include "networking/network_game_globals.h"
-#include "networking/network_game_globals.h"
 #include "saved games/game_state.h"
 #include "scenario/scenario.h"
 #include "sound/game_sound.h"
@@ -405,6 +404,8 @@ boolean h3_pause_open_controller(short controller)
 	{
 		h3_pause.view.player_color = (unsigned long)appearance.colors[0][0] << 16 | (unsigned long)appearance.colors[0][1] << 8 |
 			appearance.colors[0][2];
+		memcpy(h3_pause.view.emblem, appearance.emblem, sizeof(h3_pause.view.emblem));
+		h3_pause.view.has_emblem = TRUE;
 	}
 	rows_make();
 	/* (the press that opened it is not its first: held until let go) */

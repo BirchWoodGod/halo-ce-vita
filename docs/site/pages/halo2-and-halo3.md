@@ -1,27 +1,23 @@
 # Halo 2 and Halo 3 (beta)
 
-Chupathingy plays Halo 2 and Halo 3 multiplayer on the same engine as Halo. Both come from Project Ark, [Lord BirchWood](https://github.com/BirchWoodGod)'s work. Things in the world move on Rukus, our own physics module, built on Jolt Physics.
+Halo 2 and Halo 3 run through Project Ark, our layer for them that started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work. Physics run on Rukus, our own physics module, built on Jolt Physics.
 
-Both are betas. Expect missing effects and rough edges. Halo plays as it always did, and nothing changes until you pick one.
-
-You need your own copy. None of their files come with Chupathingy, and none are downloaded.
+Both are betas, so expect missing effects and rough edges.
 
 ## What you need
 
-Each game has a pick in **PLAY** for each set of files:
+Each game has one row in **PLAY**. It plays one set of files at a time:
 
-| Pick | Your files | Folder in the data folder |
+| Set of files | Your files | Folder in the data folder |
 | --- | --- | --- |
-| Halo 2 (MCC) | Halo: The Master Chief Collection on Steam, or a copy of its `halo2/h2_maps_win64_dx11` folder | `maps_halo2_mcc` |
-| Halo 2 (Xbox) | The `maps` folder of the Halo 2 Xbox disc | `maps_halo2_xbox` |
-| Halo 3 (MCC) | MCC on Steam, or a copy of its `halo3/maps` folder, with its `info` folder | `maps_halo3_mcc` |
-| Halo 3 (Xbox 360) | The `maps` folder of the Halo 3 Xbox 360 disc | `maps_halo3_xbox360` |
+| MCC | Halo: The Master Chief Collection on Steam, or a copy of its `halo2/h2_maps_win64_dx11` folder | `maps_halo2_mcc` |
+| Xbox | The `maps` folder of the Halo 2 Xbox disc | `maps_halo2_xbox` |
+| MCC | MCC on Steam, or a copy of its `halo3/maps` folder, with its `info` folder | `maps_halo3_mcc` |
+| Xbox 360 | The `maps` folder of the Halo 3 Xbox 360 disc | `maps_halo3_xbox360` |
 
 The folders go beside `assets_halo`, not inside it. Copying a whole `maps` folder into one works too.
 
 Both games also need one file from Halo: `bloodgulch.map`, in `assets_halo/maps`. That's all they need of Halo's. Without it, their picks in **PLAY** say so.
-
-A few things to know:
 
 - MCC's Halo 2 needs `shared.map`, `textures.dat` and the sound banks beside the maps.
 - MCC's Halo 3 has no `mainmenu.map`, so it gets our own basic menus.
@@ -46,7 +42,7 @@ Put the disc's files in `maps_halo3_xbox360`, beside `assets_halo`. Any of these
 
 The folder needs `shared.map` and at least one Halo 3 level, like `guardian.map`. Keep `mainmenu.map` and the `info` folder for Halo 3's own menus.
 
-An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Games on Demand copy from a 360's hard drive has to be unpacked to plain files first. If the folder is there but the files aren't right, the **Halo 3 (Xbox 360)** row in **PLAY** says what it found.
+An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Games on Demand copy from a 360's hard drive has to be unpacked to plain files first. If the folder is there but the files aren't right, the **Halo 3** row in **PLAY** says what it found.
 
 **CHECK MY MAPS** tells you which game a folder of maps belongs to.
 
@@ -60,7 +56,9 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 
 ### Halo 2
 
-- Halo 2's own title, main menu, lobby and pause menu, read from your files.
+- Halo 2's own title, full main menu, lobby and pause menu, read from your files.
+- Campaign co-op for up to four players in split screen, from Halo 2's sign-in screen, or over the network.
+- Matchmaking from **XBOX LIVE**, with Quick Match and OptiMatch.
 - Mouse, keyboard and controller all work. On the keyboard, Left Shift dual wields.
 - Maps: Lockout, Midship, Zanzibar, Ascension, Coagulation, Beaver Creek and the rest.
 - Game types: Slayer, Capture the Flag, Assault, Oddball, King of the Hill, Territories and Juggernaut.
@@ -72,12 +70,14 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 
 - Maps such as Guardian, Valhalla, The Pit, Snowbound, Sandtrap, Sandbox, Longshore, Edge and Icebox, with equipment, powerups and turrets.
 - Custom games: host one on your local network (System Link), find one there, or join a Halo 3 game from the game list.
+- Matchmaking, in the menus of both sets of files.
+- Dual wielding, and campaign co-op for 2 to 4 players in split screen or over the network.
 - The menus are stand-ins for now. With MCC's files you get our own basic screens. With the Xbox 360 files you get Halo 3's own screens, in our font.
-- With the Xbox 360 files, Halo 3's menus open the campaign too. It's early.
+- The campaign: **CAMPAIGN** on the main screen with MCC's files (Sierra 117 on, each mission from its start, on Normal), or Halo 3's own menus with the Xbox 360 files. It's early.
 
 ### Halo 3: ODST (Alpha)
 
-With ODST's files from MCC (or its maps in `maps_halo3odst`, beside `assets_halo`), **Halo 3: ODST (Alpha)** shows in PLAY. Its menu has **CAMPAIGN** and **FIREFIGHT**, solo and offline. It's early. Expect rough edges.
+With ODST's files from MCC (or its maps in `maps_halo3odst`, beside `assets_halo`), **Halo 3: ODST (Alpha)** shows in PLAY. Its menu has **CAMPAIGN** and **FIREFIGHT**, offline, with two players in split screen if you like. It's early. Expect rough edges.
 
 ## Playing online
 
@@ -95,15 +95,14 @@ To run a Halo 2 or Halo 3 server, see [Hosting and Servers](hosting-and-servers.
 
 ## Not there yet
 
-- **Halo 2:** **CAMPAIGN**, **SPLIT SCREEN** and **SYSTEM LINK** are grayed out on the main menu in this beta. So are a few settings rows the engine sets elsewhere, such as resolution and the Xbox Live profile.
-- **Halo 2:** you can't host a game from the menus yet. Online games are on dedicated servers.
-- **Halo 3:** **MATCHMAKING** and **THEATER** are left off.
-- **Halo 3: ODST:** loose debris doesn't move, and some of it hangs in the air. The sky doesn't move, its clouds look blocky, and its seams show.
+- **Halo 2:** a few settings rows the engine sets elsewhere, such as resolution and the Xbox Live profile, are grayed out.
+- **Halo 3:** **THEATER** isn't there yet.
+- **Co-op:** in Halo 3, every player is the Chief for now.
 - Both: some effects and sounds are missing. Dialogue and music kept in MCC's sound banks are silent.
 
 ## Platforms
 
-The 64-bit Windows, Mac and Linux builds. Not on Android or the consoles yet.
+The 64-bit Windows, Mac and Linux builds, and early on the 64-bit Android app. Not on the consoles yet.
 
 ## More
 

@@ -116,7 +116,8 @@ ready image, `ghcr.io/chupathingyce/server`: see
   panel on the same port. See [docs/admin.md](docs/admin.md).
 - Checks what players' games tell it, for OpenCE players too: it refuses
   moves and hits that don't add up, hits through walls (logged only by
-  default, `HALO_NET_HIT_LINE_OF_SIGHT`), lobby requests past a burst of 32 and 16
+  default, `HALO_NET_HIT_LINE_OF_SIGHT`; refused in Halo 2 games,
+  `HALO_NET_HIT_LINE_OF_SIGHT_HALO2`), lobby requests past a burst of 32 and 16
   a second from one machine, and more than 8 machines from one internet
   address (`HALO_DEDICATED_MAX_MACHINES_PER_ADDRESS`). Moderators see the
   refusals with `sv_evidence`. Betrayal, team damage and AFK kicks are there too, off
@@ -204,8 +205,8 @@ version sees a message saying which version each side is on.
 | [docs/building.md](docs/building.md) | Building the server: the targets, musl and glibc, and how it differs from the game. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in the server, release by release. |
 
-The dedicated server's own sources are in `port/linux/host/`, compiled into
-the game: its director (`dedicated.c`), its commands (`server_commands.c`),
+The dedicated server's own sources are in `port/common/server/host/` (their
+headers in `port/linux/host/`), compiled into the game: its director (`dedicated.c`), its commands (`server_commands.c`),
 the command line (`command_line.c`) and the game list's probe (`probe.c`).
 In this folder: `platform/` is
 the server's own platform layer, with no window, input or sound, and its

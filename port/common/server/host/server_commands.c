@@ -2561,6 +2561,12 @@ static boolean command_welcome(
 	}
 #endif
 	text = !_stricmp(line->words[1], "off") ? "" : line->words[1];
+	/* (a donated server's welcome is its network's) */
+	if (server_matchmaking_donated())
+	{
+		command_output_printf(output, "a donated server's welcome is its network's line\n");
+		return FALSE;
+	}
 	/* (the environment's wins over the settings file: then until a restart) */
 	if (getenv("HALO_DEDICATED_WELCOME") && getenv("HALO_DEDICATED_WELCOME")[0])
 	{
@@ -4026,7 +4032,8 @@ a moderator key; never an address or a hardware id */
 static void link_status(
 	void)
 {
-	static char text[16 * 1024];
+	/* (at most the link's status: control_link.c's STATUS_SIZE) */
+	static char text[24 * 1024];
 	static struct server_player players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	struct command_output output;
 	struct network_game_server *server = global_network_game_server_get();
@@ -4072,7 +4079,7 @@ static void link_status(
 	command_output_printf(&output, "]");
 	/* (a matchmaking server's state: server_matchmaking.c) */
 	{
-		static char match[10 * 1024];
+		static char match[18 * 1024];
 
 		if (server_matchmaking_status_json(match, sizeof(match)) > 0)
 			command_output_printf(&output, ", %s", match);

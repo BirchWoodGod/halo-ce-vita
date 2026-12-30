@@ -2384,6 +2384,15 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			  advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |= delta_peer_advertised_flags();
 			  delta_peer_advertised_wire(advertisement.reserved, (int)sizeof(advertisement.reserved),
 				  (int)game->variant.game_engine_index, kind); }
+			/* (a Halo 2 or Halo 3 host's title, byte 16, so the lists
+			believe it before anything else; Halo 1's stays 0, as ever. Past
+			the old Delta layout's wire text, which ends by byte 15:
+			titles.h) */
+			if (titles_said_number(title_current()) &&
+				!advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET - 1])
+			{
+				advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET] = (byte)titles_said_number(title_current());
+			}
 #endif
 			if (network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server))

@@ -130,7 +130,7 @@
     },
     {
       "id": "halo2",
-      "name": "Halo 2 (Beta)",
+      "name": "Halo 2",
       "console": "xbox",
       "args": [
         "--mode=halo2"
@@ -142,7 +142,7 @@
     },
     {
       "id": "halo3",
-      "name": "Halo 3 (Beta)",
+      "name": "Halo 3",
       "console": "x360",
       "args": [
         "--mode=halo3"
@@ -154,10 +154,22 @@
     },
     {
       "id": "odst",
-      "name": "Halo 3: ODST (Alpha)",
+      "name": "Halo 3: ODST",
       "console": "x360",
       "args": [
         "--mode=halo3odst"
+      ],
+      "opens": "game"
+    },
+    {
+      "id": "stubbs",
+      "name": "Stubbs the Zombie",
+      "console": "xbox",
+      "args": [
+        "--mode=stubbs"
+      ],
+      "inputs": [
+        "game"
       ],
       "opens": "game"
     }

@@ -18,6 +18,7 @@ Paths are UTF-8, as SDL gives them.
 
 #include "update.h"
 #include "build_identity.h"
+#include "network_gate.h"
 
 #define TIMEOUT_MILLISECONDS 20000
 
@@ -52,6 +53,18 @@ int update_download(const char *url, const char *path, unsigned long long maximu
 	unsigned long long received = 0;
 	int succeeded = 0;
 
+	/* (internet play off: only the player's own Check Now and the update it
+	offers, network_gate.h) */
+#ifdef HALO_GAME_BROWSER
+	if (!network_request_allowed(url))
+#else
+	if (!network_online_allowed())
+#endif
+	{
+		if (error && error_size > 0)
+			snprintf(error, (size_t)error_size, "%s", NETWORK_GATE_REFUSED);
+		return 0;
+	}
 	if (!wide_from_utf8(url, wide_url, 2048) || !wide_from_utf8(path, wide_path, MAX_PATH * 2) ||
 		!wide_from_utf8(build_identity_user_agent(), user_agent, 128))
 	{

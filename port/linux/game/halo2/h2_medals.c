@@ -132,6 +132,13 @@ void h2_hud_mp_event(int kind, int event, long cause_player_index, long effect_p
 
 /* ---------- private code */
 
+/* the medals' debug lines in the log (HALO_H2_MEDAL_LOG set): each medal,
+head shot and objective count as it is given */
+static boolean h2_medals_logging(void)
+{
+	return getenv("HALO_H2_MEDAL_LOG") != NULL;
+}
+
 /* whether this machine runs the game (not a joiner) */
 static boolean h2_medals_runs_game(void)
 {
@@ -163,7 +170,7 @@ static void h2_medals_award(long player_index, int medal)
 	if (record->counts[medal] < 255)
 		record->counts[medal]++;
 	h2_medals.due = TRUE;
-	if (getenv("HALO_H2_EVENT_LOG") || getenv("HALO_H2_MEDAL_LOG"))
+	if (getenv("HALO_H2_EVENT_LOG") || h2_medals_logging())
 		platform_log("h2 medals: player %ld: %s (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), h2_medal_string_id(medal),
 			(int)record->counts[medal]);
 }
@@ -212,7 +219,7 @@ static void h2_medals_slot_clear(long absolute)
 	for (other = 0; absolute < H2_MEDALS_VERSUS && other < H2_MEDALS_PLAYERS; other++)
 		h2_medals.records[other].kills_of[absolute] = 0;
 	h2_medals.due = TRUE;
-	if (getenv("HALO_H2_MEDAL_LOG"))
+	if (h2_medals_logging())
 		platform_log("h2 medals: slot %ld has a new player: its records start again", absolute);
 }
 
@@ -453,7 +460,7 @@ void h2_medals_head_shot(long killing_player_index, long dead_player_index)
 	if (record->head_shots < 0xFFFF)
 		record->head_shots++;
 	h2_medals.due = TRUE;
-	if (getenv("HALO_H2_MEDAL_LOG"))
+	if (h2_medals_logging())
 		platform_log("h2 medals: player %ld: a head shot (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index),
 			(int)record->head_shots);
 }
@@ -601,7 +608,7 @@ static void h2_medals_type_count(long player_index, int which)
 	if (record->type_counts[which] < 0xFFFF)
 		record->type_counts[which]++;
 	h2_medals.due = TRUE;
-	if (getenv("HALO_H2_MEDAL_LOG"))
+	if (h2_medals_logging())
 		platform_log("h2 medals: player %ld: objective count %d (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), which,
 			(int)record->type_counts[which]);
 }
@@ -628,6 +635,13 @@ void h2_medals_territory_changed(long previous_player_index, long holder_player_
 		h2_medals_type_count(previous_player_index, H2_MEDALS_TYPE_TERRITORIES_LOST);
 	if (holder_player_index != NONE && player_try_and_get(holder_player_index))
 		h2_medals_type_count(holder_player_index, H2_MEDALS_TYPE_TERRITORIES_TAKEN);
+}
+
+boolean h2_medals_carrying(long player_index)
+{
+	long absolute = player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
+
+	return absolute >= 0 && absolute < H2_MEDALS_PLAYERS && h2_medals.carrying[absolute];
 }
 
 boolean h2_medals_active(void)
@@ -779,7 +793,7 @@ void h2_medals_network_handle(void const *entries, short count, long machine_ind
 	if (taken)
 	{
 		h2_medals.any_taken = TRUE;
-		if (getenv("HALO_H2_MEDAL_LOG"))
+		if (h2_medals_logging())
 			platform_log("h2 medals: the host's records: %d of %d entries taken", taken, (int)count);
 	}
 }

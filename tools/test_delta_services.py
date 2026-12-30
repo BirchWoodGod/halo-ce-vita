@@ -164,9 +164,11 @@ int main(void)
 	{
 		const struct delta_service_row *row = delta_service_row(service);
 		CHECK(row && row->service == service && row->key[0] && row->name[0], "each service has its row");
-		if (row && row->status != DELTA_SERVICE_LIVE && service != DELTA_SERVICE_BANS)
+		/* (bans and messages promise nothing: no voice messages, ever) */
+		if (row && row->status != DELTA_SERVICE_LIVE && service != DELTA_SERVICE_BANS && service != DELTA_SERVICE_INBOX)
 			CHECK(delta_service_not_yet(service)[0], "a service not done says what's coming");
 	}
+	CHECK(!delta_service_not_yet(DELTA_SERVICE_INBOX)[0], "messages: no voice messages promised");
 	CHECK(!delta_service_row(0) && !delta_service_row(NUMBER_OF_DELTA_SERVICES), "no row past the ends");
 	CHECK(!strcmp(delta_service_result_text(DELTA_SERVICE_NOT_YET), "not yet"), "result words");
 
@@ -250,6 +252,23 @@ int main(void)
 		"Halo 3's presence with its game");
 	CHECK(delta_social_invite_fields(b, sizeof(b), TITLE_HALO2, "church", INVITE) > 0 &&
 		!strcmp(b, "\"to\": \"church\", \"invite\": \"" INVITE "\", \"title\": \"halo2\""), "Halo 2's invite names it");
+	{
+		struct delta_presence_detail detail;
+
+		memset(&detail, 0, sizeof(detail));
+		detail.stage = "playing";
+		detail.difficulty = "legendary";
+		detail.coop = 1;
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO3, &detail) > 0 &&
+			!strcmp(b, ", \"stage\": \"playing\", \"difficulty\": \"legendary\", \"coop\": true"), "Halo 3's presence detail");
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO1, &detail) == 0 && !b[0], "Halo 1 says no detail");
+		detail.map = "Last Resort";
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO3, &detail) == -1 && !b[0], "a detail that is not a key: none");
+		detail.map = "zanzibar";
+		CHECK(delta_presence_detail_fields(b, 20, TITLE_HALO3, &detail) == -1 && !b[0], "no room: none");
+		CHECK(delta_presence_activity_of("forge") == DELTA_ACTIVITY_FORGE && delta_presence_activity_of("theater") == DELTA_ACTIVITY_THEATER &&
+			!strcmp(delta_presence_activity_words(DELTA_ACTIVITY_FORGE), "Forge"), "Halo 3's Forge and Theater activities");
+	}
 	delta_presence_line(TITLE_HALO2, DELTA_ACTIVITY_CAMPAIGN, text, sizeof(text));
 	CHECK(!strcmp(text, "Project Ark (Halo 2) \xC2\xB7 Campaign"), "a friend's presence line");
 	delta_presence_line(TITLE_HALO1, 0, text, 7);
@@ -329,7 +348,116 @@ int main(void)
 		CHECK(!strcmp(text, "This server has a different version of Halo 2's shared.map."), "shared.map line");
 		CHECK(delta_content_refusal(TITLE_HALO2, DELTA_CONTENT_SAME, mcc, mcc, "", text, sizeof(text)) == 0 && !text[0],
 			"no line when it joins");
+		CHECK(delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "lockout") &&
+			delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "zanzibar"), "a measured map: both sets join");
+		CHECK(delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map pack's map: both sets join");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "needle") &&
+			!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "street_sweeper"), "a map the Xbox never had: refused");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, other_map, mcc, "lockout") &&
+			!delta_content_other_set_playable(TITLE_HALO2, mcc, mcc, "lockout"), "the same set: the plain check");
+		{
+			unsigned long x360 = delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 0x1234, 0x56);
+
+			CHECK(delta_content_other_set_playable(TITLE_HALO3, mcc, x360, "guardian") &&
+				delta_content_other_set_playable(TITLE_HALO3, x360, mcc, "riverworld"), "Halo 3: a measured map, both sets join");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, x360, "sandbox"), "Halo 3: a map the 360 files lack: refused");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, x360, mcc, "cyberdyne"),
+				"Halo 3: a map whose pieces are made in another order: refused");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, xbox, mcc, "guardian"),
+				"Halo 3: Halo 2's Xbox kind is no Halo 3 set");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO2, x360, mcc, "lockout"), "Halo 2: the 360's kind is no Halo 2 set");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, x360, x360, "guardian"), "Halo 3: the same set: the plain check");
+		}
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, NULL), "no map named: refused");
 		CHECK(delta_content_map_sets(TITLE_HALO2, "ts", text, sizeof(text)) == DELTA_SERVICE_NOT_YET, "map sets: not yet");
+	}
+
+	/* ---------- content: custom maps (their whole identity in the map name) */
+	{
+		struct delta_content_custom host, mine, got;
+		unsigned long stock = delta_content_identity(DELTA_CONTENT_KIND_MCC, 0x1234, 0x56);
+		unsigned long custom = DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_MCC, 0xABCD, 0x56);
+		char name[128];
+		int k;
+
+		memset(&host, 0, sizeof(host));
+		host.title = TITLE_HALO3;
+		host.workshop_id = 3837531017ull;
+		host.version[0] = 1; host.version[1] = 0; host.version[2] = 1;
+		for (k = 0; k < 32; k++)
+			host.digest[k] = (unsigned char)(k * 7 + 1);
+		mine = host;
+		memset(name, 0x5A, sizeof(name));
+		strcpy(name, "levels\\multi\\coldsnap\\coldsnap");
+		CHECK(delta_content_custom_pack(name, &host) == 1, "packed");
+		CHECK(!strcmp(name, "levels\\multi\\coldsnap\\coldsnap"), "the name itself kept");
+		CHECK((unsigned char)name[64] == 'C' && (unsigned char)name[65] == 'M' && name[66] == 1 && name[67] == TITLE_HALO3,
+			"its marks");
+		CHECK((unsigned char)name[68] == (3837531017ull & 0xFF) && name[76] == 1 && name[78] == 0 && name[80] == 1,
+			"little-endian id and version");
+		for (k = 116; k < 128 && !name[k]; k++)
+			;
+		CHECK(k == 128, "zeros after the digest");
+		CHECK(delta_content_custom_unpack(name, &got) == 1 && !memcmp(&got, &host, sizeof(got)), "unpacked the same");
+		CHECK(delta_content_custom_pack(name, NULL) == 0 && !delta_content_custom_unpack(name, &got), "cleared: none");
+		memset(name, 'x', 70);
+		name[70] = 0;
+		CHECK(delta_content_custom_pack(name, &host) == 0 && name[64] == 'x', "a name too long: nothing written");
+		CHECK(!delta_content_custom_unpack(NULL, &got) && !delta_content_custom_unpack(name, &got), "nothing to read");
+
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_SAME, "the same map");
+		CHECK(delta_content_custom_check(TITLE_HALO3, stock, NULL, stock, NULL) == DELTA_CONTENT_SAME,
+			"stock on both: the stock check");
+		CHECK(delta_content_custom_check(TITLE_HALO3, 0, NULL, stock, NULL) == DELTA_CONTENT_NOT_CHECKED,
+			"stock, an older host: as before");
+		CHECK(delta_content_custom_check(TITLE_HALO3, 0, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"custom, a host of 0: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"the custom bit with no identity: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO2, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"another title's identity: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, stock, NULL, custom, &mine) == DELTA_CONTENT_CUSTOM_STOCK,
+			"a stock host, a custom map here");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, stock, NULL) == DELTA_CONTENT_CUSTOM_STOCK,
+			"a custom host, the stock map here");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, 0, &mine) == DELTA_CONTENT_CUSTOM_UNCHECKED,
+			"ours unread: refused");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host,
+			DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 0xABCD, 0x56), &mine) ==
+			DELTA_CONTENT_OTHER_FILES, "another set");
+		mine.workshop_id = 1;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_ITEM,
+			"another item");
+		mine = host;
+		mine.version[2] = 0;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_VERSION,
+			"another version");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_OTHER_VERSION, custom, &host, custom, &mine,
+			"Coldsnap", text, sizeof(text));
+		CHECK(!strcmp(text, "This server has version 1.0.1 of Coldsnap. Yours is 1.0.0."), "the version line");
+		mine = host;
+		mine.digest[31] ^= 1;
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom, &mine) == DELTA_CONTENT_CUSTOM_OTHER_COPY,
+			"another copy");
+		CHECK(delta_content_custom_check(TITLE_HALO3, custom, &host, custom ^ 1, &host) == DELTA_CONTENT_OTHER_SHARED,
+			"another shared.map");
+		CHECK(delta_content_custom_check(TITLE_HALO1, custom, &host, custom, &host) == DELTA_CONTENT_NOT_CHECKED,
+			"Halo CE: its own check");
+		for (k = DELTA_CONTENT_CUSTOM_UNCHECKED; k <= DELTA_CONTENT_CUSTOM_OTHER_COPY; k++)
+			CHECK(delta_content_refused(k) && delta_content_custom_refusal(TITLE_HALO3, k, custom, &host, custom, &mine,
+				"Coldsnap", text, sizeof(text)) > 0, "each custom verdict refuses, with a line");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_UNCHECKED, 0, NULL, custom, &mine, "Coldsnap",
+			text, sizeof(text));
+		CHECK(!strcmp(text, "This server's custom map can't be checked. The host needs a newer version of the game."),
+			"the unchecked line");
+		delta_content_custom_refusal(TITLE_HALO3, DELTA_CONTENT_CUSTOM_OTHER_ITEM, custom, &host, custom, &mine,
+			"Coldsnap", text, sizeof(text));
+		CHECK(!strcmp(text, "This server's Coldsnap is a different map (Workshop item 3837531017)."), "the item line");
+		delta_content_refusal(TITLE_HALO3, DELTA_CONTENT_OTHER_FILES, custom,
+			DELTA_CONTENT_CUSTOM | delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1), "Coldsnap", text,
+			sizeof(text));
+		CHECK(!strcmp(text, "This server uses MCC's Halo 3 files. Yours are the Xbox 360 files."),
+			"the custom bit kept out of the files' line");
 	}
 
 	/* ---------- social */

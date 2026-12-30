@@ -1,5 +1,10 @@
 # Federation (proposal)
 
+The spec's current text, with node certificates, signed requests between
+nodes and what's planned, is
+[delta-spec's federation.md](https://github.com/ChupathingyCE/delta-spec/blob/main/federation.md).
+This copy is the older proposal.
+
 **Status: proposal.** Nothing on this page is built yet. It describes how
 any project can run its own network on the open network spec (the formats
 on these pages), with its own accounts and servers, and still play and

@@ -127,6 +127,21 @@ Halo 2 and Halo 3 servers are new in 0.9.3 and still in beta.
 
 The steps: [Halo 2 and Halo 3 servers](https://github.com/ChupathingyCE/chupathingyce/blob/main/server/docs/quickstart.md#halo-2-and-halo-3-servers) in the server quick start.
 
+## Donate a server
+
+You can give a dedicated server to Chupathingy matchmaking. It plays our playlists and our matches, and we look after its players and bans. For now this is invite only: ask the staff on Discord for an invite.
+
+- You need a dedicated server of the current release in matchmaking mode, on a machine that stays up, with `HALO_NET_TUNNEL_PORT=2302` set and UDP 2302 open, and your own files for the playlists it plays.
+- The staff send the playlists' game types with your invite. Put them in the server's `admin/gametypes` folder.
+- Start it with the invite: `--donate chupathingy.org --donor YourName --donate-invite ABCD-EFGH`, and `HALO_DEDICATED_MATCHMAKING` naming the playlists. Then link it to your Delta profile with `sv_link`.
+- The server checks its maps against ours and the site checks that players can reach it. Then it waits for the staff to approve it. Until then it gets no matches.
+- Once your name is approved, players who join see "This matchmaking server was donated by YourName."
+- Ranked playlists don't run on donated servers.
+- The server's own welcome line is turned off, and players' addresses in its logs are cut short.
+- The staff can suspend a server at any time. To stop donating, stop the server or tell the staff.
+
+The settings: [Server settings](https://github.com/ChupathingyCE/chupathingyce/blob/main/server/docs/settings.md).
+
 ## Bots on a server
 
 Bots can fill a dedicated server's lobby before anyone joins, and make way as people come in. They're off unless you turn them on:

@@ -173,7 +173,8 @@ def run(build, show):
 		objects.append(output)
 
 		test = directory / "network_messages_test"
-		cc = words[0]
+		# (the build's compiler, after its launcher if it has one: ccache in CI)
+		cc = words[1] if Path(words[0]).name in ("ccache", "sccache") else words[0]
 		target = [word for word in words if word.startswith("--target=")]
 		subprocess.run([cc, *target, *sanitize, "-o", str(test),
 			str(ROOT / "tools/tests/network_messages_test.c"), *map(str, objects)], check=True)

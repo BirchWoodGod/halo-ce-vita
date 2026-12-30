@@ -5,8 +5,6 @@ You need two things:
 - Chupathingy for your device, from the [Releases page](https://github.com/ChupathingyCE/chupathingyce/releases/latest).
 - Your own copy of Halo: Combat Evolved for the original Xbox, as a disc image (`.iso` or `.xiso`). Any region works.
 
-Chupathingy doesn't include any game files, and it never downloads Microsoft's files for you.
-
 ## Downloads
 
 | Device | Download | You need |
@@ -19,7 +17,7 @@ Chupathingy doesn't include any game files, and it never downloads Microsoft's f
 | FreeBSD | `Chupathingy-<version>-FreeBSD-x86_64.zip` | FreeBSD 15 or later, amd64 |
 | Consoles | see [Consoles](consoles.md) | |
 
-On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
+On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now: its updater offers 0.9.3a, then stops without changing anything. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
 
 ## Install it
 
@@ -38,11 +36,11 @@ On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/r
 
 The Steam button opens Steam's menu, not the Delta Guide. Use **DELTA** in the pause menu instead.
 
-**Android.** Unzip the download and install the `.apk` inside. Your phone may ask you to allow installs from your browser or file manager first. Copy your disc image to the phone, start Chupathingy and pick the disc image. A new version installs over the old one and keeps your saves.
+**Android.** Open the `.apk` to install it. Your phone may ask you to allow installs from your browser or file manager first. Copy your disc image to the phone, start Chupathingy and pick the disc image. A new version installs over the old one and keeps your saves.
 
 **FreeBSD.** Run `pkg install sdl3`, unzip the download and start `chupathingy`.
 
-Every step, in full: [Getting started](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/play/getting-started.md) and [install.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/install.md).
+Every step is in [Getting started](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/play/getting-started.md) and [install.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/install.md).
 
 ## The first start
 

@@ -61,6 +61,9 @@ void h3_campaign_net_group_told(
 	unsigned char const *entry);
 /* (mpbots.c) the index'th switch a computer player shut in by its door may go to and press (FALSE past the last):
 the place it is pressed from (x, y, z), and the door it opens (NONE for none) */
+/* (h2_hud.c) the prompt of the control a player's unit would press now, its control's own words in UTF-8 (Halo 3's
+button token in them); FALSE: none */
+boolean h3_campaign_control_prompt(long unit_index, char *out, long size);
 boolean h3_campaign_bot_switch(
 	long index,
 	float *place,
@@ -105,6 +108,11 @@ void h3_campaign_clear(void);
 
 /* a tick of the game (hs_runtime.c) */
 void h3_campaign_update(void);
+
+/* (h2_ai_object_cannot_die, a Halo 3 level's) whether the mission's
+scripts pinned the object's vitality: ai_cannot_die, object_cannot_die */
+boolean h3_campaign_object_pinned(
+	long object_index);
 
 /* Halo 3's scenario kill triggers: read with the level (h3_level.c), applied
 each tick (hs_runtime.c) */

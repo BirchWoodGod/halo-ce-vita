@@ -2926,6 +2926,7 @@ void scene_packs_mcc_sound_hooks(void)
 {
 	scene_pack_ce_mcc_sound_open = scene_packs_mcc_sound_open;
 	scene_pack_ce_mcc_sound_close = scene_packs_mcc_sound_close;
+	scene_pack_ce_mcc_celt_read = mcc_sound_celt_read;
 }
 
 static void scene_packs_update_internal(void);

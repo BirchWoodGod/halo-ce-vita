@@ -223,6 +223,11 @@ boolean h2_sound_table_replaces(
 
 /* ---------- the sound cache's (custom_edition_sounds.c) */
 
+void h2_sound_source_log(
+	long definition_index,
+	struct sound_permutation const *permutation,
+	real gain);
+
 boolean h2_sound_permutation_is_h2(
 	struct sound_permutation const *permutation);
 /* the Halo 2 stream a permutation is: its chunks live as long as the level */

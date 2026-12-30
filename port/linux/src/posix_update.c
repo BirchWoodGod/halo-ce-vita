@@ -25,6 +25,7 @@ Built with the host's ABI, as the other posix_*.c.
 
 #include "update.h"
 #include "build_identity.h"
+#include "network_gate.h"
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
 #endif
@@ -603,6 +604,18 @@ int update_download(const char *url, const char *path, unsigned long long maximu
 {
 	int succeeded;
 
+	/* (internet play off: only the player's own Check Now and the update it
+	offers, network_gate.h) */
+#ifdef HALO_GAME_BROWSER
+	if (!network_request_allowed(url))
+#else
+	if (!network_online_allowed())
+#endif
+	{
+		if (error && error_size > 0)
+			snprintf(error, (size_t)error_size, "%s", NETWORK_GATE_REFUSED);
+		return 0;
+	}
 	/* (in turn with the game list's requests, which use the same Mbed TLS:
 	it has no locks of its own, and two threads setting up its PSA crypto
 	or drawing on its random generator at once crash it) */

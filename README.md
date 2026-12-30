@@ -45,7 +45,7 @@
 <a href="https://discord.gg/chupathingy"><img src="https://img.shields.io/discord/1555995995555365045?label=discord&color=5865F2" alt="Discord"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/hero.jpg" width="820" alt="Chupathingy in a multiplayer game"></p>
+<p align="center"><img src="docs/screenshots/hero.jpg" width="820" alt="A Halo CE game on Blood Gulch, looking at the red base"></p>
 
 Chupathingy is a port of the Halo: Combat Evolved decompilation, and we want it to be the best place to play Halo content. It runs on your PC, Mac, Steam Deck, phone and a growing list of consoles, all in the same online games.
 
@@ -53,17 +53,20 @@ You need your own copy of each game. Chupathingy never includes or downloads Mic
 
 ## What you can play
 
-- **Halo: Combat Evolved**, the Xbox game: the campaign, co-op and every multiplayer map from your disc. It plays like the Xbox game, and everything extra is a setting.
+- **Halo 2 (Beta)**, from your Xbox disc or MCC: the full main menu, multiplayer, split screen, online games, matchmaking, and an early campaign with co-op for up to four players.
+- **Halo 3 (Beta)**, from your Xbox 360 disc or MCC: multiplayer, matchmaking, dual wielding and an early campaign with co-op for 2 to 4 players.
+- **Halo 3: ODST (Alpha)**, Campaign and Firefight, offline, with two players on one screen.
+- **Halo: Combat Evolved**, the Xbox game: the campaign, co-op and every multiplayer map from your disc. It plays like the original, and every extra is a setting.
 - **Halo PC, Custom Edition and HaloMD maps**, beside the Xbox maps.
-- **MCC Workshop maps** and campaigns, from your Halo: The Master Chief Collection on Steam.
+- **MCC Workshop** maps and campaigns for Halo CE, and Workshop maps for Halo 2 and Halo 3, from your Halo: The Master Chief Collection on Steam.
 - **Halo CE+ Xbox**, VKMT's map pack, with its own menus.
 - **SPV3**, the SPV3 team's campaign mod.
-- **Halo 2 (Beta)** and **Halo 3 (Beta)**: multiplayer and online games. They come from Project Ark, [Lord BirchWood](https://github.com/BirchWoodGod)'s work.
-- **Halo 3: ODST (Alpha)**: Campaign and Firefight, solo and offline.
-- **Stubbs the Zombie (Beta)**: the campaign, with two players on one screen.
-- **Shadowrun**: FASA's unreleased prototype, built on Halo's engine. Early.
+- **Stubbs the Zombie (Beta)**, all twelve levels, with two players on one screen if you like.
+- **Shadowrun**, FASA's unreleased prototype on Halo's engine. Early.
 
-What works in each one: [What plays where](docs/features.md). What doesn't yet: [Known issues](docs/known-issues.md). Every game and mode: [Games and Modes](https://docs.chupathingy.org/games-and-modes/).
+Halo 2 and Halo 3 run through Project Ark, which started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work.
+
+See [Compatibility](docs/compatibility.md) for every platform, set of files and mod, [What plays where](docs/features.md), [Known issues](docs/known-issues.md) and [What's new](docs/whats-new.md).
 
 <p align="center">
 <img src="docs/screenshots/game-halo-xbox.jpg" width="32%" alt="The Silent Cartographer's beach, Marines fighting the Covenant">
@@ -81,48 +84,57 @@ What works in each one: [What plays where](docs/features.md). What doesn't yet: 
 
 ## Get started
 
-1. Download Chupathingy for your device from the [Releases page](https://github.com/ChupathingyCE/chupathingyce/releases/latest).
+1. Download Chupathingy from the [Releases page](https://github.com/ChupathingyCE/chupathingyce/releases/latest): the zip for Windows or Mac, the AppImage for Linux, or the APK for Android.
 2. Start it. The first time, the Welcome screen (**ADD YOUR MAPS**) opens.
 3. Pick **COPY FROM MY XBOX DISC IMAGE** and choose your Halo disc image (`.iso` or `.xiso`). It copies about 2 GB of maps.
 4. In **PLAY**, pick **Halo**. For online games, pick **MULTIPLAYER**, then **ONLINE GAMES**.
 
-The Welcome screen also takes Halo PC or Custom Edition (**ADD HALO PC OR CUSTOM EDITION TOO**), or a `maps` folder you already have. The builds aren't signed yet, so Windows may warn you the first time. Choose **More info**, then **Run anyway**.
+The Welcome screen also takes Halo PC or Custom Edition (**ADD HALO PC OR CUSTOM EDITION TOO**), or a `maps` folder you already have. If Windows warns you the first time, choose **More info**, then **Run anyway**. On Android, open the APK to install it, then start Chupathingy and pick your disc image.
 
-Step by step for your device: [Getting Started](https://docs.chupathingy.org/getting-started/). Where your files go and which build to pick: [docs/install.md](docs/install.md).
+[Getting Started](https://docs.chupathingy.org/getting-started/) goes step by step for each device, and [docs/install.md](docs/install.md) covers which build to pick and where your files go.
 
 ## Platforms
 
 | | |
 | --- | --- |
-| **Computers and phones** | Windows, Mac, Linux (and the Steam Deck), Android and FreeBSD. There are 32-bit Windows and Linux builds too, and [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) for older PCs. |
+| **Computers and phones** | Windows, Mac, Linux (and the Steam Deck), Android and FreeBSD, all 64-bit. On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. |
 | **Consoles, in testing** | [Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme) and [Switch](https://github.com/ChupathingyCE/warthog-switch#readme), as homebrew. |
 | **Community ports** | [Xbox Series](https://github.com/ChupathingyCE/warthog-UWP#readme), [PS3](https://github.com/ChupathingyCE/warthog-ps3), PSP, Vita, PS4 and PS5. |
 
-Halo plays everywhere. Halo 2, Halo 3, Halo 3: ODST, Stubbs the Zombie and Shadowrun are on the 64-bit Windows, Mac and Linux builds, and Halo 2 and Halo 3 are early on Android. Every download: [docs/install.md](docs/install.md#download). The consoles: [Consoles](https://docs.chupathingy.org/consoles/).
+Halo CE runs on all of them. Halo 2 and Halo 3 run on Windows, Mac, Linux and Android (early on Android). Halo 3: ODST and Shadowrun need Windows, Mac or Linux, and Stubbs the Zombie plays on Android too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
+
+## Compatibility
+
+- Halo CE plays with Legacy players (OpenCE-compatible clients) in both directions. Every pull request runs a wire test, and a game against a real OpenCE build runs every night.
+- For Halo 2 and Halo 3, play on the same version as the host, with the same set of files: MCC, Xbox or Xbox 360.
+- Every desktop build is 64-bit. On a 32-bit PC, stay on 0.9.3: its updater offers 0.9.3a, then stops without changing anything.
+- Your saves, profiles and settings carry over when you update.
+
+The tables are in [docs/compatibility.md](docs/compatibility.md).
 
 ## Online
 
-<p align="center"><img src="docs/screenshots/online-games.jpg" width="70%" alt="Online Games"></p>
+<p align="center"><img src="docs/screenshots/online-games.jpg" width="70%" alt="ONLINE GAMES, with the Halo 2 and Halo 3 game lists below it"></p>
 
 Computers, phones and consoles play in the same games.
 
 - **ONLINE GAMES** lists the games being played now. Halo 2 and Halo 3 have their own lists.
-- **FIND GAME** is matchmaking, in beta. Pick a playlist, alone or with your party, and we put you in a game on one of our servers.
-- **Host a game** from the game, or play on your own network with **SYSTEM LINK**. **DIRECT IP** joins a game by its address.
-- **Delta** is our network: your profile, friends, parties and stats. Open the Delta Guide with **F3** or the controller's **Guide** button. You can play without a profile.
-- Custom Edition players on Halo PC can join servers that allow it. Chupathingy also plays with OpenCE players when the network versions match.
+- **FIND GAME** is matchmaking, in beta. Pick a playlist, alone or with your party, and we put you in a game on one of our servers. Halo 2 and Halo 3 have it in their own menus.
+- **Host a game** from the game, or play on your own network with **SYSTEM LINK PLAY**. **DIRECT IP**, at the end of the System Link list, joins a game by its address.
+- **Delta** is our network: your profile, friends, parties and stats. Open the Delta Guide with **F3** (the backslash key on a Mac) or the controller's **Guide** button. You can play without a profile.
+- Custom Edition players on Halo PC can join servers that allow it. Players on Legacy builds can join too when the network versions match, and their games are in the **LEGACY** list.
 
-How it all works: [Online](https://docs.chupathingy.org/online/). Running a server: [Hosting and Servers](https://docs.chupathingy.org/hosting-and-servers/) and the [server guide](server/README.md). See who's playing on [stats.chupathingy.org](https://stats.chupathingy.org).
+More in [Online](https://docs.chupathingy.org/online/). To run a server, see [Hosting and Servers](https://docs.chupathingy.org/hosting-and-servers/) and the [server guide](server/README.md). See who's playing on [stats.chupathingy.org](https://stats.chupathingy.org).
 
 ## Mods and maps
 
 - **Custom Edition maps** go in their own folders beside the Xbox maps. Join a game on a map you don't have, and the game can get it from the host once you allow it.
-- **MCC Workshop:** with MCC on Steam, the Delta Guide's **WORKSHOP** page gets Halo CE maps and campaigns. [How](docs/mcc.md).
-- **SPV3 3.3.0:** pick **ADD SPV3** on the setup screen's **MAPS** page. [How](docs/spv3.md).
-- **Lua:** Chimera scripts run in the game, and SAPP scripts run on servers.
+- **MCC Workshop** maps for Halo CE, Halo 2 and Halo 3 come from the Delta Guide's **WORKSHOP** page, if you have MCC on Steam. Halo 2 and Halo 3 Workshop maps play on MCC's files. [How](docs/mcc.md).
+- **SPV3 3.3.0** installs from **ADD SPV3** on the setup screen's **MAPS** page. [How](docs/spv3.md).
+- **Lua** scripts for Chimera run in the game, and SAPP scripts run on servers.
 - **Forge**, the map layout editor, is in the Multiplayer menu on computers.
 
-More: [Maps](https://docs.chupathingy.org/maps/) and [Mods and Lua](https://docs.chupathingy.org/mods-and-lua/). Every map folder: [docs/maps.md](docs/maps.md).
+More in [Maps](https://docs.chupathingy.org/maps/) and [Mods and Lua](https://docs.chupathingy.org/mods-and-lua/), and every map folder is in [docs/maps.md](docs/maps.md).
 
 ## Help
 
@@ -137,11 +149,11 @@ More: [Maps](https://docs.chupathingy.org/maps/) and [Mods and Lua](https://docs
 python3 configure.py && ninja
 ```
 
-Every platform and option: [docs/building.md](docs/building.md). All the technical docs: [For developers](docs/developers.md).
+[docs/building.md](docs/building.md) has every platform and option, and [For developers](docs/developers.md) has the rest of the technical docs.
 
-Want to help? Read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on the [Discord](https://discord.gg/chupathingy). Most of our issues are plans, not bugs. The [board](https://github.com/orgs/ChupathingyCE/projects/1) is our roadmap, and the [milestones](https://github.com/ChupathingyCE/chupathingyce/milestones) show what's next.
+Want to help? Read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on the [Discord](https://discord.gg/chupathingy). Most of our issues are plans, not bugs. [What's coming](docs/roadmap.md) has the plan by milestone, and the [board](https://github.com/orgs/ChupathingyCE/projects/1) has every item.
 
-**Support:** [Ko-fi](https://ko-fi.com/milenko) or [Patreon](https://www.patreon.com/c/chupathingy) pays for the site and the servers.
+[Ko-fi](https://ko-fi.com/milenko) and [Patreon](https://www.patreon.com/c/chupathingy) pay for the site and the servers.
 
 ## Generative AI
 
@@ -186,8 +198,9 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   (`port/assets/buttons_dark`).
 - Grifball: SlappyThePirate's "Grifball Beta" court, used with credit; the
   map isn't included.
-- Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Newtown by
-  Roger White), Overpass, Noto Sans and Hack (SIL OFL, public domain, MIT);
+- Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Halo Classic
+  Title by Aaron Summers, brought in by OpenRift), Overpass, Noto Sans and
+  Hack (SIL OFL, CC0, MIT);
   Kenney's Input Prompts (CC0).
 - Platform logos from [Simple Icons](https://simpleicons.org) (CC0) and
   Wikimedia Commons; the names and logos are their holders' trademarks, used

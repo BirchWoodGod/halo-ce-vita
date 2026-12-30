@@ -50,6 +50,7 @@ the retail shared.map; Assembly's Halo 2 plugins as a guide):
 
 #include "cseries.h"
 #include "h2_biped.h"
+#include "h2_make_state.h"
 #include "h2_aim.h"
 #include "h2_animation.h"
 #include "h2_map_source.h"
@@ -4170,6 +4171,10 @@ collision model these, its nodes' places in them */
 shader's (h2_bipeds_overshield_shader) */
 static struct { unsigned long biped, shader; } overshields[NUMBER_OF_H2_BIPEDS];
 static short overshield_count = 0;
+/* (a dedicated server's kept level brings them back - the game reads the loaded level's first,
+h2_bipeds_overshields_map_loaded: h2_make_state.h) */
+H2_MAKE_STATE(overshields);
+H2_MAKE_STATE(overshield_count);
 
 /* whether Halo 2's biped flies, as biped_write makes it fly: a vehicle its
 AI flies (the Enforcer), a biped whose physics say so (a Sentinel's
@@ -6292,9 +6297,10 @@ H2_ALIGN long h2_bipeds_made_from(
 	/* (the main menu's - its APPEARANCE screen's turning
 	player model, h2_menu.c - its own appearance bipeds, alpha_masterchief
 	and alpha_elite; the Spartan's masterchief if it has no such -
-	on the Xbox's maps alone, whose menus are laid out as the Xbox's. HALO_H2_MENU_MODEL=0: none made) */
+	on the Xbox's maps and MCC's, whose APPEARANCE has the same place for it.
+	HALO_H2_MENU_MODEL=0: none made) */
 	if ((biped == H2_BIPED_SPARTAN || biped == H2_BIPED_ELITE) && strstr(h2_cache_scenario_path(cache), "\\ui\\mainmenu\\") &&
-		h2_map_source_kind(cache) == _h2_map_source_xbox && !(getenv("HALO_H2_MENU_MODEL") && !strcmp(getenv("HALO_H2_MENU_MODEL"), "0")))
+		!(getenv("HALO_H2_MENU_MODEL") && !strcmp(getenv("HALO_H2_MENU_MODEL"), "0")))
 	{
 		tag = h2_cache_tag_find(cache, 'bipd', biped == H2_BIPED_SPARTAN ? "scenarios\\ui\\mainmenu\\alpha_temp\\alpha_masterchief" :
 			"scenarios\\ui\\mainmenu\\alpha_temp\\alpha_elite");

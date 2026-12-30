@@ -150,6 +150,9 @@ void p2p_probe_answer_heard(const unsigned char *token, const unsigned char *mes
 
 /* connects to the brokers, if not already; called from the p2p thread */
 void p2p_signal_start(void);
+/* internet play turned off (network.online, network_gate.h): every broker's
+connection closed and none made, until it is turned on again */
+void p2p_signal_offline(int offline);
 /* adds the signalling sockets to the p2p thread's select lists */
 void p2p_signal_select_sets(int *read, int *read_count, int *write, int *write_count, int maximum_count);
 /* services the sockets and timers; called from the p2p thread each pass */

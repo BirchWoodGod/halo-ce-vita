@@ -1965,3 +1965,11 @@ int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_load
 		return silence > grace;
 	return silence > timeout;
 }
+
+int network_rules_first_frames_timed_out(uint32_t silence, uint32_t since_loaded, int first_frames_over,
+	uint32_t timeout, uint32_t grace, uint32_t limit, uint32_t window)
+{
+	if (!first_frames_over && since_loaded < window && limit > grace)
+		return silence > limit;
+	return network_rules_loaded_machine_timed_out(silence, since_loaded, timeout, grace);
+}

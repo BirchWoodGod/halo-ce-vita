@@ -10,8 +10,9 @@ never sees a password. The sign-in gives a refresh token, kept in the
 game's data folder (owner-only permissions, never logged) with the
 account's name, a LoginID made at random once per install, and the Steam
 persona name to show; the token itself goes in the system's secret store
-where there is one (sc_secret.c), else in that file. Sign out deletes both
-and revokes the token at Steam.
+where there is one (sc_secret.c; the program's own on Android), else in
+that file (never on Android: store_required). Sign out deletes both and
+revokes the token at Steam.
 
 The LoginID: Steam keeps one session per account, public address and
 LoginID. The Steam client makes its LoginID from the computer's private
@@ -140,6 +141,19 @@ struct steam_content_host
 	void (*log)(const char *format, ...);
 	/* 1: the token only in the sign-in file, never the system's secret store (tests) */
 	int file_only;
+	/* the program's own secret store, where the system's is reached only
+	through the program (Android: a key in the Android Keystore, through
+	Java): its name for the player, and the token put, got (1 when found)
+	and deleted, as sc_secret.c's. Any thread calls them, one at a time.
+	NULL where the system's store is called directly (sc_secret.c) */
+	const char *secret_store_name;
+	int (*secret_put)(const char *account, const char *token);
+	int (*secret_get)(const char *account, char *token, int size);
+	void (*secret_delete)(const char *account);
+	/* 1: the token is never written in the sign-in file: a sign-in the
+	secret store won't take isn't kept (Android, whose data folder is
+	shared storage) */
+	int store_required;
 	/* the largest item (its files together) and file a download takes, in
 	bytes; 0 for STEAM_CONTENT_DEFAULT_ITEM_LIMIT and _FILE_LIMIT */
 	unsigned long long item_limit;
@@ -162,7 +176,8 @@ int steam_content_sign_in_poll(char *qr_text, int size, int *error);
 void steam_content_sign_in_cancel(void);
 
 /* the item downloaded into library/steamapps/workshop/content/976730/<id>/
-(queued: one item at a time; its progress through steam_content_progress).
+(queued: one item at a time, all on one logon while they keep coming; its
+progress through steam_content_progress).
 0 when not signed in or the id or folder is bad */
 int steam_content_get_item(unsigned long long id, const char *library);
 /* an MCC title's files: a depot of MCC (app 976730; Steam gives its key
@@ -183,6 +198,10 @@ int steam_content_get_depot(unsigned depot, const char *const *parts, int part_c
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
 void steam_content_cancel(unsigned long long id);
+/* minutes until Steam is asked for a logon again, after it refused one
+(too many in a while); 0 when not waiting. Items asked for meanwhile fail
+with no logon of their own */
+int steam_content_logon_rest(void);
 /* 0 when the stored token is linked but only in the private file (no
 secret store took it), so the program can say so; 1 otherwise */
 int steam_content_store_secure(void);

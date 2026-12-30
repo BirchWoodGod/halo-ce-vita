@@ -30,6 +30,10 @@ enum
 
 boolean attract_mode_should_start(void);
 void attract_mode_reset_timer(void);
+#ifdef HALO_GUIDE
+/* port: the countdown held while the overlay is up, each frame (attract_mode.c) */
+void attract_mode_hold_update(void);
+#endif
 const char *attract_mode_get_localized_movie_path(short movie);
 void attract_mode_start(void);
 void game_end_credits_start(void);

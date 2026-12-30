@@ -75,7 +75,8 @@ static const char bg_h3f_light_source[] =
 	"#define mode_level h3f[7].x\n"
 	"#define mode_sky h3f[7].y\n"
 	"#define mode_debug h3f[7].z\n"
-	"#define exposures h3f[8]\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most (0 none) */
+	"#define sky_card_floor h3f[7].w\n" /* a sky pixel's light past this is a card's own, not held to exposures.w (0 none) */
+	"#define exposures h3f[8]\n"         /* the bake's, the frame's, the sky's bake's, a sky pixel's most shown (h3_frame.c's sky_most; 0 none) */
 	"#define visr h3f[9]\n"
 	"#define visr_color h3f[10]\n"
 	"#define sky_ground h3f[11]\n"
@@ -208,7 +209,12 @@ static const char bg_h3f_light_source[] =
 	"	float made = d < 1.0 ? exposures.x : exposures.z;\n"
 	"	c = c * extinction + inscatter * made + added;\n"
 	"	c *= exposures.y / made;\n"
-	"	if (d >= 1.0 && exposures.w > 0.0) c = min(c, vec3(exposures.w));\n"
+	/* (but for a card's own light - h3_frame.c's sky_card_floor: what the pixel holds past it) */
+	"	if (d >= 1.0 && exposures.w > 0.0)\n"
+	"	{\n"
+	"		vec3 card = sky_card_floor > 0.0 ? max(c - vec3(sky_card_floor), vec3(0.0)) : vec3(0.0);\n"
+	"		c = min(c - card, vec3(exposures.w)) + card;\n"
+	"	}\n"
 	"	if (visr.x > 0.0 && d < 1.0)\n"
 	"	{\n"
 	"		float lx = -6.0 * view_depth;\n"
@@ -368,8 +374,16 @@ static const char bg_h3f_composite_source[] =
 	"#define screen_floor h3f[7]\n"
 	"#define target_size h3f[8].xy\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
-	/* (the game's gamma ramp at v = 0, 32 .. 992, and 1 at 1024) */
-	"float ramp_at(int i) { return h3f[9 + i / 4][i % 4]; }\n"
+	"#define ramp h3f[9].xy\n"           /* the display ramp's exponent; y > 0: re-encoded for a BT.709 television */
+	/* (the display ramp's steps k (0..128): the 10-bit code 8 k decoded to
+	the toned value, to the exponent; 1 past the last - h3_frame.c's
+	h3_frame_display_ramp) */
+	"vec3 ramp_step(vec3 k)\n"
+	"{\n"
+	"	vec3 e = floor(k / 16.0), m = 8.0 * k - 128.0 * e;\n"
+	"	vec3 v = (min(e, vec3(1.0)) + m / 128.0) * exp2(max(e, vec3(1.0)) - 8.0);\n"
+	"	return mix(pow(max(v, vec3(1e-30)), ramp.xxx), vec3(1.0), step(vec3(127.5), k)) * step(vec3(0.5), k);\n"
+	"}\n"
 	"void main()\n"
 	"{\n"
 	"	vec2 uv = gl_FragCoord.xy / target_size;\n"
@@ -382,9 +396,15 @@ static const char bg_h3f_composite_source[] =
 	"	if (bloom_alpha > 0.0) { vec4 s = textureLod(tex1, uv, 0.0); bloom = s.rgb; frame_share = s.a / tone.x; }\n"
 	"	bool shown = mode_debug < 0.5 || (mode_debug > 2.5 && mode_debug < 3.5);\n"
 	"	bool bloom_alone = mode_debug > 1.5 && mode_debug < 2.5;\n"
+	/* (debug 6: a strip of eight known toned values, 0.002 0.005 0.01 0.02
+	0.05 0.18 0.5 1 from the left, through the encode alone - a test of the
+	display ramp) */
+	"	bool strip = mode_debug > 5.5 && mode_debug < 6.5;\n"
 	"	if (bloom_alone) c = bloom; else if (shown) c = (display.x < -2.5 ? min(c, tone.xxx) : c) * frame_share + bloom;\n"
-	"	if (shown || bloom_alone)\n"
+	"	if (shown || bloom_alone || strip)\n"
 	"	{\n"
+	"		if (!strip)\n"
+	"		{\n"
 	/* (a screen effect, in the order of the Xbox 360's final composite:
 	the frame and its bloom, the effect's saturation, filter and floor, the
 	colour times pow(l, gamma) / l of its mean, then the clamp at white and
@@ -402,26 +422,37 @@ static const char bg_h3f_composite_source[] =
 	"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
 	"		c = max(c, vec3(0.0));\n"
 	"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
+	"		}\n"
+	"		else\n"
+	"		{\n"
+	"			float b = floor(clamp(uv.x, 0.0, 0.9999) * 8.0);\n"
+	"			c = vec3(b < 0.5 ? 0.002 : b < 1.5 ? 0.005 : b < 2.5 ? 0.01 : b < 3.5 ? 0.02 : b < 4.5 ? 0.05 : b < 5.5 ? 0.18 : b < 6.5 ? 0.5 : 1.0);\n"
+	"		}\n"
 	/* (the display's encode. display.x < -2.5: the Xbox 360's output
 	transfer - the toned value times 32 in its 10-bit float target, those
-	10 bits read as 0..1023, then the game's gamma ramp; < -1.5: BT.709's;
+	10 bits read as 0..1023, then the game's display ramp; < -1.5: BT.709's;
 	< 0: the 360's piecewise encode; > 0: a power; 0: sRGB) */
 	"		if (display.x < -2.5)\n"
 	"		{\n"
 	"			vec3 y = clamp(c, 0.0, 1.0) * 32.0;\n"
 	"			vec3 e = min(floor(log2(max(y, vec3(0.25)))), vec3(4.0));\n"
 	"			vec3 v = mix(128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, vec3(127.0)), y * 512.0, step(y, vec3(0.25)));\n"
-	"			vec3 t = min(v, vec3(1023.0)) / 32.0;\n"
-	"			ivec3 i = ivec3(min(floor(t), vec3(31.0)));\n"
-	"			vec3 f = t - vec3(i);\n"
-	"			c = vec3(mix(ramp_at(i.x), ramp_at(i.x + 1), f.x), mix(ramp_at(i.y), ramp_at(i.y + 1), f.y), mix(ramp_at(i.z), ramp_at(i.z + 1), f.z));\n"
+	"			vec3 t = min(v, vec3(1023.0)) / 8.0;\n"
+	"			vec3 i = min(floor(t), vec3(127.0));\n"
+	"			c = mix(ramp_step(i), ramp_step(i + 1.0), t - i);\n"
+	"			if (ramp.y > 0.0)\n"
+	"			{\n"
+	"				vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));\n"
+	"				c = mix(4.5 * l, 1.099 * pow(l, vec3(0.45)) - 0.099, step(vec3(0.018), l));\n"
+	"			}\n"
 	"		}\n"
 	"		else if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
 	"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 	"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 	"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
-	/* (screen_floor.a: the player's brightness setting, a power of the
-	encoded picture; 0 none) */
+	/* (screen_floor.a: the player's brightness setting as a power of the
+	encoded picture, with an encode other than the 360's (whose ramp takes
+	it); 0 none) */
 	"		if (screen_floor.a > 0.0) c = pow(max(c, vec3(0.0)), vec3(screen_floor.a));\n"
 	/* (dithered by a triangular half step of the 8-bit screen) */
 	"		vec2 p = gl_FragCoord.xy;\n"
@@ -806,6 +837,7 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 	values[7][0] = (float)parameters->level.on;
 	values[7][1] = (float)parameters->sky_inscatter;
 	values[7][2] = (float)parameters->debug;
+	values[7][3] = parameters->sky_card_floor;
 	values[8][0] = parameters->bake_exposure;
 	values[8][1] = parameters->exposure;
 	values[8][2] = parameters->sky_bake_exposure;
@@ -935,14 +967,8 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 	memcpy(values[7], parameters->screen_floor, sizeof(values[7]));
 	values[8][0] = (float)width;
 	values[8][1] = (float)height;
-	{
-		static const float ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f,
-			0.0714f, 0.0841f, 0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f,
-			0.3294f, 0.3685f, 0.4057f, 0.4399f, 0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f,
-			1.0f, 1.0f };
-
-		memcpy(values[9], ramp, sizeof(ramp));
-	}
+	values[9][0] = parameters->ramp[0];
+	values[9][1] = parameters->ramp[1];
 	bg_h3f_view(framebuffer, width, height);
 	bgfx_set_texture(0, bg.samplers[0], bg_h3f.light, nearest);
 	for (level = 0; level < 3; level++)
@@ -964,4 +990,78 @@ static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, 
 				parameters->meter_cells[index] = bg_h3f.cell_values[index] * ratio;
 		}
 	}
+}
+
+/* (d3d8_gl.c's screen_blur_pass on bgfx: Halo 3's widgets flagged "render as
+screen blur" - its menus' glass, the pause menu's and its question's backdrop)
+the frame's rectangle (x0 y0 x1 y1, fractions of the frame from its top left)
+blurred: the frame as it stands copied, a quarter of it made, blurred there
+passes times along and across with the bloom's blur (each pass's step a
+quarter longer, as OpenGL's), stretched back over the rectangle alone. Nothing where the
+frame pass's targets are not there (a frame drawn without the pass) */
+static void bg_screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
+{
+	static float values[BG_H3F_UNIFORMS][4];
+	struct bg_target *back_buffer = bg_h3f_back_buffer();
+	bgfx_frame_buffer_handle_t framebuffer;
+	uint64_t linear = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+	unsigned long width, height, quarter_width, quarter_height;
+	uint16_t rect[4];
+	float step = 1.0f;
+	int pass;
+
+	if (!back_buffer || passes <= 0 || x1 <= x0 || y1 <= y0)
+		return;
+	framebuffer = bg_framebuffer_get(back_buffer, NULL);
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) || bg.view + 4 + 2 * passes >= BG_MAXIMUM_VIEWS)
+		return;
+	width = back_buffer->pixel_width;
+	height = back_buffer->pixel_height;
+	quarter_width = (width >> 2) > 0 ? width >> 2 : 1;
+	quarter_height = (height >> 2) > 0 ? height >> 2 : 1;
+	x0 = x0 < 0.0f ? 0.0f : x0, y0 = y0 < 0.0f ? 0.0f : y0;
+	x1 = x1 > 1.0f ? 1.0f : x1, y1 = y1 > 1.0f ? 1.0f : y1;
+	rect[0] = (uint16_t)(x0 * (float)width);
+	rect[1] = (uint16_t)(y0 * (float)height);
+	rect[2] = (uint16_t)(x1 * (float)width + 0.5f) - rect[0];
+	rect[3] = (uint16_t)(y1 * (float)height + 0.5f) - rect[1];
+	if (!rect[2] || !rect[3] || !bg_h3f_copy(bg_h3f.before))
+		return;
+	/* (the copy is not the frame pass's: that one is made again before its effects) */
+	bg_h3f.before_valid = FALSE;
+	memset(values, 0, sizeof(values));
+	values[1][0] = (float)quarter_width;
+	values[1][1] = (float)quarter_height;
+	bg_h3f_view(bg_h3f.bloom_framebuffers[0][0], quarter_width, quarter_height);
+	bgfx_set_texture(0, bg.samplers[0], bg_h3f.before, linear);
+	bg_h3f_submit(_bg_h3f_down, values, TRUE);
+	/* (the blur's taps lean half a texel along and across: every other pass the other way, so the picture is not
+	moved) */
+	for (pass = 0; pass < passes; pass++, step *= -1.25f)
+	{
+		values[0][0] = step / (float)quarter_width;
+		values[0][1] = 0.0f;
+		values[0][2] = 0.0f;
+		values[0][3] = (step < 0.0f ? -0.5f : 0.5f) / (float)quarter_height;
+		bg_h3f_view(bg_h3f.bloom_framebuffers[0][1], quarter_width, quarter_height);
+		bgfx_set_texture(0, bg.samplers[0], bg_h3f.blooms[0][0], linear);
+		bg_h3f_submit(_bg_h3f_blur, values, TRUE);
+		values[0][0] = 0.0f;
+		values[0][1] = -step / (float)quarter_height;
+		values[0][2] = (step < 0.0f ? 0.5f : -0.5f) / (float)quarter_width;
+		values[0][3] = 0.0f;
+		bg_h3f_view(bg_h3f.bloom_framebuffers[0][0], quarter_width, quarter_height);
+		bgfx_set_texture(0, bg.samplers[0], bg_h3f.blooms[0][1], linear);
+		bg_h3f_submit(_bg_h3f_blur, values, TRUE);
+	}
+	/* back over the rectangle, the frame's alpha kept */
+	memset(values, 0, sizeof(values));
+	values[1][0] = (float)width;
+	values[1][1] = (float)height;
+	bg_h3f_view(framebuffer, width, height);
+	bgfx_set_scissor(rect[0], rect[1], rect[2], rect[3]);
+	bgfx_set_texture(0, bg.samplers[0], bg_h3f.blooms[0][0], linear);
+	bg_h3f_submit(_bg_h3f_down, values, FALSE);
+	/* (the game's next draw starts a view of its own: bg_view_set) */
+	bg.view_used = TRUE;
 }

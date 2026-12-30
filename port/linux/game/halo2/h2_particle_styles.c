@@ -614,8 +614,19 @@ void h2_particle_style_stretch(void const *definition, float age, float lifespan
 
 	motion_pending = 1.0f;
 	style_stretch(definition, age, lifespan, stretch);
+	/* (its flight in a frame is added to its length, whatever its aspect ratio made that: times it, a spark ten times
+	as long as wide was drawn out ten flights long, a hair metres long from a bullet's impact.
+	HALO_H3_FX_MOTION_TIMES=1: times it, as before) */
 	if (motion != 1.0f)
-		stretch[motion_pending_side == 2 ? 1 : 0] *= motion;
+	{
+		int side = motion_pending_side == 2 ? 1 : 0;
+		char const *times = HALO_ENV_ONCE("HALO_H3_FX_MOTION_TIMES");
+
+		if (times && atoi(times))
+			stretch[side] *= motion;
+		else
+			stretch[side] += motion - 1.0f;
+	}
 }
 
 static void style_stretch(void const *definition, float age, float lifespan, float stretch[3])
@@ -665,17 +676,20 @@ void h2_particle_style_layers_write(void *definition, long layers, int soft, int
 	}
 }
 
-float h2_particle_style_nearer(void const *definition, float radius, float distance)
+float h2_particle_style_nearer(void const *definition, float radius, float const *at, float const *eye)
 {
 	unsigned char const *p = (unsigned char const *)definition;
 	unsigned long mark;
-	float share;
+	float share, distance;
 
 	memcpy(&mark, p + STYLE_MARK, 4);
-	if (mark != STYLE_MARK_VALUE || !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) || !(p[STYLE_FLAGS + 1] & 0x80) || !(distance > 0.0f))
+	if (mark != STYLE_MARK_VALUE || !(p[STYLE_FLAGS] & H2_PARTICLE_STYLE_LAYERS) || !(p[STYLE_FLAGS + 1] & 0x80))
+		return 0.0f;
+	distance = sqrtf((eye[0] - at[0]) * (eye[0] - at[0]) + (eye[1] - at[1]) * (eye[1] - at[1]) + (eye[2] - at[2]) * (eye[2] - at[2]));
+	if (!(distance > 0.0f))
 		return 0.0f;
 	share = radius / distance;
-	return share < 0.5f ? share : 0.5f;
+	return h2_particle_nearer_unblocked(share < 0.5f ? share : 0.5f, at, eye);
 }
 
 long h2_particle_style_layers(void const *definition)

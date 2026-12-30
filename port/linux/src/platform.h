@@ -232,6 +232,9 @@ const char *platform_game_assets_game(int index, const char **pack);
 /* whether the data root has assets_<game>/maps for a pack id (the game's
 name in game, its size game_size), else FALSE */
 int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+/* whether Stubbs the Zombie's maps folder holds its PC release's maps,
+which the game can't play, rather than the Xbox's (xbox_files.c) */
+int platform_stubbs_pc_maps(void);
 /* one of the game's own folders (port_folders.h: data/ and logs/ in the
 data root, cache/ and private/ in the save root, or paths.logs and
 paths.cache), made if need be */

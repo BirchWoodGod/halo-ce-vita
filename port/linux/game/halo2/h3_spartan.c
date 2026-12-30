@@ -182,6 +182,9 @@ struct image_wanted
 	unsigned long top_size;
 	unsigned char *chain;        /* the rest (or everything) from the required page */
 	unsigned long chain_size;
+	boolean blank;               /* (a dedicated server: model_read_blank) its pixels neither read nor held */
+	unsigned char blank_parts;   /* (blank) 1: it has a top level (top_size), 2: a chain (chain_size) */
+	long request_first;          /* its requests' first (the top level's, then the chain's) */
 };
 
 /* ---------- private code */
@@ -1290,6 +1293,74 @@ H3_ALIGN static boolean sandbox_setting(char const *name)
 	return model_read_sandbox;
 }
 
+/* (a dedicated server, h2_map_source_headless: nothing it makes is drawn) a
+model's maps made blank: each bitmap of the size, format and levels a
+player's machine makes, but its image's pages neither read nor decoded and
+its pixels never made - the level's file holds zeros for every bitmap's
+pixels on a server (stream_put_pixels). The weapons', vehicles' and players'
+models spent most of a Halo 3 server's sandbox reading, decoding and
+remaking maps it never shows. Not for a map whose made format its pixels
+choose - a base or detail map of a side not a power of two, or an
+uncompressed one, that base_bitmap_make DXT-encodes, DXT1 or DXT5 by its
+alpha: model_read reads it as before (image_unblank) -, nor while the
+multipurpose maps are DXT-encoded. HALO_H2_HEADLESS=0: made in full */
+static boolean model_read_blank;
+
+/* (a blank image's requests: counted as before, never read - model_read
+leaves them out of its pages' read) */
+enum { BLANK_REQUEST = -2 };
+
+boolean h2_map_source_headless(void);
+
+H3_ALIGN static boolean blank_wanted(void)
+{
+	return h2_map_source_headless() && !h3_spartan_multipurpose_compact && !getenv("HALO_H3_SPARTAN_MP_DXT");
+}
+
+/* the sides image_rgba gives, and whether it would give any (a blank image's
+too: its pixels are not needed for that) */
+H3_ALIGN static boolean blank_sides(struct image_wanted const *image, unsigned long *w, unsigned long *h)
+{
+	unsigned short f = image->format;
+	boolean top = image->blank ? (image->blank_parts & 1) != 0 : image->top != NULL;
+	boolean chain = image->blank ? (image->blank_parts & 2) != 0 : image->chain != NULL;
+	unsigned long size = top ? image->top_size : chain ? image->chain_size : 0;
+	boolean single = f == H3_FORMAT_DXT5A_ALPHA || f == H3_FORMAT_DXT5A_MONO || f == H3_FORMAT_DXN_MONO_ALPHA || f == H3_FORMAT_DXT5A ||
+		f == H3_FORMAT_DXT3A_ALPHA || f == H3_FORMAT_DXT3A_MONO;
+
+	*w = (unsigned long)image->width >> image->level;
+	*h = (unsigned long)image->height >> image->level;
+	if (!top && !chain)
+		return FALSE;
+	if (f != H3_FORMAT_CTX1 && !format_plain(f) && f != 14 && f != 15 && f != 16 && f != H3_FORMAT_DXN && !single)
+		return FALSE;
+	return mip_bytes(f, *w, *h) != 0 && mip_bytes(f, *w, *h) <= size;
+}
+
+/* (a blank image) read after all: its buffers made, its requests read */
+H3_ALIGN static boolean image_unblank(struct image_wanted *image, struct h3_page_request *requests)
+{
+	long r = image->request_first;
+
+	if (image->blank_parts & 1)
+	{
+		if (!(image->top = malloc(image->top_size)))
+			return FALSE;
+		requests[r].out = image->top;
+		requests[r++].tag = 0;
+	}
+	if (image->blank_parts & 2)
+	{
+		if (!(image->chain = malloc(image->chain_size)))
+			return FALSE;
+		requests[r].out = image->chain;
+		requests[r].tag = 0;
+	}
+	image->blank = FALSE;
+	image->blank_parts = 0;
+	return TRUE;
+}
+
 /* (h3_level.c's rule) the power of two a side is made at: the one below it,
 or the one above when the side is within 40% of it; not more than the limit */
 H3_ALIGN static unsigned long side_made(unsigned long side, unsigned long limit)
@@ -1415,6 +1486,8 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	{
 		return FALSE;
 	}
+	image->blank = model_read_blank;
+	image->request_first = first_request;
 	/* (a resource kept even when the plan then fails: the images' count is not
 	the resources') */
 	if (*resource_kept >= maximum)
@@ -1442,8 +1515,9 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 			(image->height + side - 1) / side, mip_bytes(image->format, side, side));
 		int which = r->page[1] != NONE && tiled <= r->size[1] ? 1 : r->page[0] != NONE && tiled <= r->size[0] ? 0 : -1;
 
-		if (which < 0 || !(image->top = malloc(tiled)))
+		if (which < 0 || (!image->blank && !(image->top = malloc(tiled))))
 			return FALSE;
+		image->blank_parts = image->blank ? 1 : 0;
 		image->level = 0;
 		image->interleave_x = interleave_x;
 		image->interleave_y = interleave_y;
@@ -1455,6 +1529,7 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 		requests[*request_count].offset = r->offset[which];
 		requests[*request_count].size = tiled;
 		requests[*request_count].out = image->top;
+		requests[*request_count].tag = image->blank ? BLANK_REQUEST : 0;
 		(*request_count)++;
 		return TRUE;
 	}
@@ -1503,13 +1578,15 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 		if (level < optional_levels)
 		{
 			image->top_size = optional_bytes - before;
-			image->top = malloc(image->top_size);
-			if (!image->top)
+			if (image->blank)
+				image->blank_parts |= 1;
+			else if (!(image->top = malloc(image->top_size)))
 				goto failed;
 			requests[*request_count].page = r->page[1];
 			requests[*request_count].offset = r->offset[1] + before;
 			requests[*request_count].size = image->top_size;
 			requests[*request_count].out = image->top;
+			requests[*request_count].tag = image->blank ? BLANK_REQUEST : 0;
 			(*request_count)++;
 		}
 		else
@@ -1528,16 +1605,18 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	if (chain)
 	{
 		image->chain_size = chain;
-		image->chain = malloc(chain);
-		if (!image->chain)
+		if (image->blank)
+			image->blank_parts |= 2;
+		else if (!(image->chain = malloc(chain)))
 			goto failed;
 		requests[*request_count].page = r->page[0];
 		requests[*request_count].offset = r->offset[0] + skip;
 		requests[*request_count].size = chain;
 		requests[*request_count].out = image->chain;
+		requests[*request_count].tag = image->blank ? BLANK_REQUEST : 0;
 		(*request_count)++;
 	}
-	if (image->top || image->chain)
+	if (image->top || image->chain || image->blank_parts)
 		return TRUE;
 
 failed:
@@ -1545,6 +1624,9 @@ failed:
 	free(image->top);
 	free(image->chain);
 	image->top = image->chain = NULL;
+	image->blank_parts = 0;
+	for (m = first_request; m < *request_count; m++)
+		requests[m].tag = 0;
 	*request_count = first_request;
 	return FALSE;
 }
@@ -1561,6 +1643,9 @@ H3_ALIGN static unsigned char *image_rgba(struct image_wanted const *image, unsi
 {
 	*w = (unsigned long)image->width >> image->level;
 	*h = (unsigned long)image->height >> image->level;
+	/* (a blank image beside a read one: zeros) */
+	if (image->blank)
+		return blank_sides(image, w, h) ? calloc(1, *w * *h * 4) : NULL;
 	return image->top ? dxt_rgba(image->top, image->top_size, *w, *h, image->format) :
 		image->chain ? dxt_rgba(image->chain, image->chain_size, *w, *h, image->format) : NULL;
 }
@@ -1584,6 +1669,7 @@ H3_ALIGN static short made_bitmap_add(struct h3_spartan *spartan, char const *na
 	bitmap->mipmaps = mipmaps;
 	bitmap->pixels = pixels;
 	bitmap->size = size;
+	bitmap->full_size = 0;
 	return spartan->bitmap_count++;
 }
 
@@ -1640,7 +1726,20 @@ H3_ALIGN static short argb_bitmap_make(struct h3_spartan *spartan, char const *n
 	bitmap->mipmaps = (unsigned short)(levels - 1);
 	bitmap->pixels = out;
 	bitmap->size = size;
+	bitmap->full_size = 0;
 	return spartan->bitmap_count++;
+}
+
+/* (a blank image's) argb_bitmap_make's bitmap of side, its pixels zeros */
+H3_ALIGN static short blank_argb_add(struct h3_spartan *spartan, char const *name, char const *suffix, unsigned long side)
+{
+	unsigned long size = 0, s;
+	unsigned short levels = 0;
+
+	for (s = side; s >= 4; s /= 2)
+		size += s * s * 4, levels++;
+	return made_bitmap_add(spartan, name, suffix, malloc(size ? size : 1), size, side, H3_SPARTAN_FORMAT_A8R8G8B8,
+		(unsigned short)(levels - 1));
 }
 
 /* its multipurpose map: red the specular mask (the base map's alpha), green
@@ -1650,8 +1749,25 @@ H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const
 	struct image_wanted const *cc, struct image_wanted const *illum, short *made)
 {
 	unsigned long bw, bh, cw = 0, ch = 0, iw = 0, ih = 0, x, y, side = 4;
-	unsigned char *b = image_rgba(base, &bw, &bh), *c = cc ? image_rgba(cc, &cw, &ch) : NULL;
-	unsigned char *g = illum ? image_rgba(illum, &iw, &ih) : NULL, *out, *grown;
+	unsigned char *b, *c, *g, *out, *grown;
+
+	/* (blank: made of the sides alone - A8R8G8B8 whatever its maps' pixels) */
+	if (model_read_blank)
+	{
+		boolean made_base = blank_sides(base, &bw, &bh), made_cc = cc ? blank_sides(cc, &cw, &ch) : TRUE;
+
+		if (illum)
+			blank_sides(illum, &iw, &ih);
+		if (!made_base || !made_cc)
+			return FALSE;
+		while (side < MULTIPURPOSE_SIDE && side < base_side_limit() && (side < bw || side < bh || side < cw || side < ch || side < iw || side < ih))
+			side *= 2;
+		*made = blank_argb_add(spartan, name, "multipurpose", side);
+		return *made != NONE;
+	}
+	b = image_rgba(base, &bw, &bh);
+	c = cc ? image_rgba(cc, &cw, &ch) : NULL;
+	g = illum ? image_rgba(illum, &iw, &ih) : NULL;
 
 	/* (no larger than what it is made from: an armour's maps are 512s, and an
 	armoury holds some twenty of them; nor than the limit the maps are kept
@@ -1776,6 +1892,15 @@ H3_ALIGN static boolean multipurpose_make(struct h3_spartan *spartan, char const
 			encoded = NULL;
 		free(out);
 		*made = made_bitmap_add(spartan, name, "multipurpose", encoded, encoded_size, side, format, mipmaps);
+		/* (the bytes argb_bitmap_make would have made of it: h3_sandbox.c's budget) */
+		if (*made != NONE && h3_spartan_multipurpose_compact && !getenv("HALO_H3_SPARTAN_MP_DXT"))
+		{
+			unsigned long s, full = 0;
+
+			for (s = side; s >= 4; s /= 2)
+				full += s * s * 4;
+			spartan->bitmaps[*made].full_size = full;
+		}
 		return *made != NONE;
 	}
 	*made = argb_bitmap_make(spartan, name, "multipurpose", out, side);
@@ -1795,6 +1920,34 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 	the limit the maps are kept at) */
 	while (side < BUMP_SIDE && side < base_side_limit() && (side < w || side < h))
 		side *= 2;
+	/* (blank: made of its side alone, as below) */
+	if (model_read_blank)
+	{
+		boolean has = image->blank ? image->blank_parts != 0 : data != NULL;
+
+		if (image->blank)
+			size = (image->blank_parts & 1) ? image->top_size : image->chain_size;
+		if (!has || (image->format != H3_FORMAT_V8U8 && image->format != H3_FORMAT_DXN && image->format != H3_FORMAT_CTX1) ||
+			mip_bytes(image->format, w, h) == 0 || mip_bytes(image->format, w, h) > size)
+		{
+			return NONE;
+		}
+		if (sandbox_setting("HALO_H3_SPARTAN_P8_BUMP"))
+		{
+			unsigned long total = 0, lw, lh;
+			unsigned short levels = 0;
+
+			for (lw = side, lh = side; ; lw = lw > 1 ? lw / 2 : 1, lh = lh > 1 ? lh / 2 : 1)
+			{
+				total += lw * lh;
+				levels++;
+				if (lw == 1 && lh == 1)
+					break;
+			}
+			return made_bitmap_add(spartan, name, "bump", malloc(total), total, side, H3_SPARTAN_FORMAT_P8_BUMP, (unsigned short)(levels - 1));
+		}
+		return blank_argb_add(spartan, name, "bump", side);
+	}
 	xy = malloc(w * h * 2);
 	out = malloc(side * side * 4);
 
@@ -1922,8 +2075,13 @@ H3_ALIGN static short base_bitmap_make(struct h3_spartan *spartan, struct image_
 			/* (the side it is made at: side_made's of the image's top, not more
 			than the limit - image_plan kept the level for it) */
 			unsigned long iw, ih, side = side_made(image->width > image->height ? image->width : image->height, base_side_limit()), x, y;
-			unsigned char *from = image_rgba(image, &iw, &ih), *to = malloc(side * side * 4);
+			unsigned char *from, *to;
 
+			/* (blank: made of its side alone - A8R8G8B8; a map DXT-encoded here is read: image_unblank) */
+			if (image->blank && !sandbox_setting("HALO_H3_SPARTAN_DXT"))
+				return blank_sides(image, &iw, &ih) ? blank_argb_add(spartan, name, "base", side) : NONE;
+			from = image_rgba(image, &iw, &ih);
+			to = malloc(side * side * 4);
 			if (!from || !to)
 			{
 				free(from);
@@ -1963,6 +2121,7 @@ H3_ALIGN static short base_bitmap_make(struct h3_spartan *spartan, struct image_
 	bitmap->height = (unsigned short)(image->height >> image->level);
 	bitmap->format = image->format;
 	bitmap->size = size;
+	bitmap->full_size = 0;
 	bitmap->mipmaps = 0;
 	{
 		unsigned long used = mip_bytes(image->format, bitmap->width, bitmap->height);
@@ -1984,8 +2143,29 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 	char const *name)
 {
 	unsigned long w = 0, h = 0, i;
-	unsigned char *rgba = image_rgba(image, &w, &h);
+	unsigned char *rgba;
 
+	/* (blank: made of its side alone - DXT1 when encoded, every texel made
+	opaque below) */
+	if (model_read_blank)
+	{
+		unsigned long total = 0, mw;
+		unsigned short levels = 0;
+
+		if (!blank_sides(image, &w, &h) || w != h || (w & (w - 1)) || w < 4)
+			return NONE;
+		if (!sandbox_setting("HALO_H3_SPARTAN_DXT"))
+			return blank_argb_add(spartan, name, "illumination", w);
+		for (mw = w; ; mw /= 2)
+		{
+			total += ((mw + 3) / 4) * ((mw + 3) / 4) * 8;
+			if (mw <= 4)
+				break;
+			levels++;
+		}
+		return made_bitmap_add(spartan, name, "illumination", malloc(total), total, w, 14, levels);
+	}
+	rgba = image_rgba(image, &w, &h);
 	if (!rgba || w != h || (w & (w - 1)) || w < 4)
 	{
 		free(rgba);
@@ -2052,10 +2232,21 @@ H3_ALIGN static short plasma_bitmap_make(struct h3_cache *cache, struct h3_spart
 	static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
 	static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
 	unsigned long w = 0, h = 0, w2 = 0, h2 = 0, i;
-	unsigned char *rgba = image_rgba(a, &w, &h), *other = image_rgba(b, &w2, &h2);
+	unsigned char *rgba, *other;
 	float colour[3][4], thin[3][4], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	int j, c, channel[2] = { 0, 0 };
 
+	/* (blank: made of its side alone) */
+	if (model_read_blank)
+	{
+		boolean made_a = blank_sides(a, &w, &h), made_b = blank_sides(b, &w2, &h2);
+
+		if (!made_a || !made_b || w != h || (w & (w - 1)) || w < 4 || !w2 || !h2)
+			return NONE;
+		return blank_argb_add(spartan, m->name, "illumination", w);
+	}
+	rgba = image_rgba(a, &w, &h);
+	other = image_rgba(b, &w2, &h2);
 	if (!rgba || !other || w != h || (w & (w - 1)) || w < 4 || !w2 || !h2)
 	{
 		free(rgba);
@@ -3086,6 +3277,8 @@ H3_ALIGN static struct h3_spartan *model_read(struct h3_cache *cache, long tag, 
 	float bounds[10];
 	long i, j, wanted = 0;
 	boolean ok = FALSE;
+
+	model_read_blank = blank_wanted();
 	char log_look[256] = "";
 	int log_length = 0;
 	char flag_text[8];
@@ -3468,6 +3661,39 @@ reads it, for its fingers: fingers_held) */
 		if (!skeleton->nodes || own)
 			idle_plan(cache, look_model(look), "combat:rifle:aim_still_up", &aim, requests, &request_count);
 	}
+	/* (blank: a base or detail map whose made format its pixels choose, read) */
+	if (model_read_blank && sandbox_setting("HALO_H3_SPARTAN_DXT"))
+	{
+		for (i = 0; i < spartan->material_count; i++)
+		{
+			short const *wanted_images = material_images[i];
+			int k;
+
+			for (k = 0; k < 2 && wanted_images[_material_base] != NONE; k++)
+			{
+				short image = wanted_images[k ? _material_detail : _material_base];
+				struct image_wanted *w = image != NONE ? &images[image] : NULL;
+
+				if (w && w->blank && ((w->width & (w->width - 1)) || (w->height & (w->height - 1)) || format_plain(w->format)) &&
+					!image_unblank(w, requests))
+				{
+					why_set(why, why_size, "out of memory%s", NULL);
+					goto done;
+				}
+			}
+		}
+	}
+	if (model_read_blank)
+	{
+		long kept = 0;
+
+		for (i = 0; i < request_count; i++)
+		{
+			if (requests[i].tag != BLANK_REQUEST)
+				requests[kept++] = requests[i];
+		}
+		request_count = kept;
+	}
 	times[0] = vita_host_time_us();
 	if (read_stopped(control, why, why_size) || !h3_cache_pages_read(cache, requests, request_count, why, why_size, control))
 		goto done;
@@ -3483,7 +3709,16 @@ reads it, for its fingers: fingers_held) */
 			struct image_wanted *image = &images[i];
 			unsigned long side = mip_bytes(image->format, 4, 4) == mip_bytes(image->format, 1, 1) ? 4 : 1;
 			unsigned long block = mip_bytes(image->format, side, side), linear = mip_bytes(image->format, image->width, image->height);
-			unsigned char *untiled = image->top ? malloc(linear) : NULL;
+			unsigned char *untiled;
+
+			/* (blank: its untiled size, nothing untiled) */
+			if (image->blank)
+			{
+				if (image->blank_parts & 1)
+					image->top_size = linear;
+				continue;
+			}
+			untiled = image->top ? malloc(linear) : NULL;
 
 			if (untiled && h3x_untile_at(image->top, image->top_size, untiled, (image->width + side - 1) / side,
 				(image->height + side - 1) / side, block, block == 4 && side == 1 ? 4 : 2, image->interleave_x, image->interleave_y))

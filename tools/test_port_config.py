@@ -212,6 +212,9 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (the Steam Deck build's, a 64-bit Linux build with its own defaults and
+	# Guide page: configure.py --steam-deck)
+	"steamdeck": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA", "-DHALO_STEAM_DECK"],
 	# (a 64-bit Windows build's renderer default, Direct3D 12, without the rest
 	# of _WIN32: test_windows_renderer_default)
 	"windows64": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
@@ -2430,6 +2433,25 @@ def test_rows_preset_accept(program, directory, kind):
 	check(row_values(output)["display.lighting"][0] == "ENHANCED" and
 		row_values(output)["display.preset"][0] == ("CUSTOM" if custom else "PERFORMANCE"),
 		f"accept/enhanced next start: {output}")
+	# (XBOX's file, a setting it sets put back at its default by hand: the
+	# default written, not reset to XBOX's value, and PRESET then CUSTOM)
+	case = case_with("xbox_hand", {"display.preset": '"xbox"'})
+	_, hand = case.run("rows", "value", "display.preset", "display.shadow_resolution")
+	shadows = row_values(hand).get("display.shadow_resolution")
+	if shadows and row_values(hand)["display.preset"][0] == "XBOX" and shadows[1] != shadows[2]:
+		_, hand = case.run("rows", "page", f"display.shadow_resolution:{shadows[2]}:0")
+		check("display.shadow_resolution.accept=1" in hand and
+			file_values(case, "display.shadow_resolution")["display.shadow_resolution"] is not None,
+			f"accept/xbox by hand: {hand} {case.text()}")
+		# (and so at the next start)
+		_, hand = case.run("rows", "value", "display.preset", "display.shadow_resolution")
+		check(row_values(hand)["display.shadow_resolution"][1] == shadows[2] and
+			row_values(hand)["display.preset"][0] == "CUSTOM", f"accept/xbox by hand, next start: {hand}")
+		# (and DEFAULTS' (defaulted): back to following XBOX)
+		_, hand = case.run("rows", "page", f"display.shadow_resolution:{shadows[2]}:1", "value",
+			"display.preset", "display.shadow_resolution")
+		check("display.shadow_resolution.accept=2" in hand and
+			row_values(hand)["display.preset"][0] == "XBOX", f"accept/xbox defaulted: {hand}")
 	# (CUSTOM: nothing written)
 	case = case_with("custom", None)
 	before = case.text()
@@ -2966,6 +2988,23 @@ def test_frame_rate(program, directory, defaults, kind):
 		case.run("frame", "reset")
 		check(interpolation_of(case) == 1 and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M),
 			f"{label}: reset")
+
+
+def test_steamdeck_rows(program, directory, kind):
+	"""The Steam Deck build's own rows (configure.py --steam-deck): FRAME
+	RATE has the Deck's slider rates (30 (XBOX), 40, 45, 60, 90 (OLED),
+	DISPLAY) with DISPLAY its default; MENU FRAME RATE (tuning.menu_fps) is
+	30 and FRAME WAIT (tuning.frame_wait) SLEEP; a pick of 40 writes
+	display.max_fps 40, and OFF tuning.menu_fps 0."""
+	case = Case(program, directory / "steamdeck_rows")
+	fresh_file(case, "desktop")
+	_, output = case.run("rows", "value", "display.max_fps", "tuning.menu_fps", "tuning.frame_wait")
+	rows = row_values(output)
+	check(rows["display.max_fps"] == ("DISPLAY", 5, 5, 6), f"steamdeck/frame: {rows}")
+	check(rows["tuning.menu_fps"] == ("30", 1, 1, 4), f"steamdeck/menus: {rows}")
+	check(rows["tuning.frame_wait"] and rows["tuning.frame_wait"][0] == "SLEEP", f"steamdeck/wait: {rows}")
+	_, output = case.run("rows", "choose", "display.max_fps", "1", "choose", "tuning.menu_fps", "0")
+	check("\nmax_fps = 40" in case.text() and "\nmenu_fps = 0" in case.text(), f"steamdeck/picks: {output}")
 
 
 def test_rows_frame_rate(program, directory, kind):
@@ -4086,13 +4125,19 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list):
+				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
+				test_steamdeck_rows):
+				# (the Steam Deck build: a desktop build's rows, but its own
+				# frame rates, which port_settings.py's lists don't have)
+				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
+						kind != "steamdeck" and test is test_steamdeck_rows):
+					continue
 				try:
-					test(program, directory / f"{kind}_rows" / "cases", kind)
+					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)
 					print(f"ok   {kind}: {test.__name__}")
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")

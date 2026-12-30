@@ -448,6 +448,9 @@ struct distributed_pickup
 };
 
 typedef char distributed_pickup_size_assert[sizeof(struct distributed_pickup) == 8 ? 1 : -1];
+/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+typedef char distributed_pickup_definition_offset_assert[
+	offsetof(struct distributed_pickup, definition_index) == H2_TAG_MAP_PICKUP_DEFINITION ? 1 : -1];
 
 struct distributed_player_statistics
 {
@@ -542,7 +545,7 @@ typedef char distributed_unit_bits_assert[_distributed_unit_alive_bit == 0 && _d
 	_distributed_unit_part_powerups_bit == 3 && _distributed_unit_part_camouflage_bit == 4 &&
 	_distributed_unit_part_killer_bit == 5 && NUMBER_OF_PLAYER_POWERUPS == 2 ? 1 : -1];
 static void distributed_send_boundary(long machine_index);
-static boolean distributed_held_back(byte type); HALO2(boolean h2_net_kind_held_back(int type); boolean h2_net_kind_known(int type); void h2_net_kind_sent(int type, int size); unsigned short h2_net_stamp_entry_size(void); void h2_net_stamp_send(long machine_index); void h2_net_stamp_handle(void const *entries, short count, long machine_index);) /* port (Halo 2 and Halo 3 modes' kinds: halo2/h2_net_kinds.c) */
+static boolean distributed_held_back(byte type); HALO2(boolean h2_net_kind_held_back(int type); boolean h2_net_kind_known(int type); void h2_net_kind_sent(int type, int size); unsigned short h2_net_stamp_entry_size(void); void h2_net_stamp_send(long machine_index); void h2_net_stamp_handle(void const *entries, short count, long machine_index); void *h2_tag_map_out(void *message, word size); void const *h2_tag_map_in(void const *message, word size);) /* port (Halo 2 and Halo 3 modes' kinds: halo2/h2_net_kinds.c; their tags by name, halo2/h2_tag_map.c) */
 static void distributed_checkpoint_reset(boolean keep_receive_times);
 /* the checkpoint epoch: a host's own (counted up at each map and co-op
 revert), a client's as the host's boundary message last said (0: none yet,
@@ -1763,7 +1766,7 @@ void distributed_send(
 {
 	HALO2(if (type == _distributed_message_h2_dual_wield && (destination == _distributed_to_host_reliably || destination == _distributed_to_host) && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: to the host, %d bytes%s", (int)size, distributed_held_back(type) ? " (held back)" : "");) if (distributed_held_back(type) HALO2(|| h2_net_kind_held_back(type)))
 		return;
-	distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
+	distributed_fill_header(message, type, count, size); HALO2(message = h2_tag_map_out(message, size);) WIRE_MESSAGE_OUT(message, size);
 	switch (destination)
 	{
 	case _distributed_to_clients:
@@ -1793,7 +1796,7 @@ void distributed_send_to_machine(
 {
 	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES HALO2(|| h2_net_kind_held_back(type)))
 		return;
-	distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
+	distributed_fill_header(message, type, count, size); HALO2(message = h2_tag_map_out(message, size);) WIRE_MESSAGE_OUT(message, size);
 	distributed_batch_add((short)machine_index, message, size, distributed_entry_size(count, size));
 }
 
@@ -1804,7 +1807,7 @@ void distributed_send_to_machine_reliably(
 	short count,
 	word size)
 {
-	HALO2(if (h2_net_kind_held_back(type)) return;) distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
+	HALO2(if (h2_net_kind_held_back(type)) return;) distributed_fill_header(message, type, count, size); HALO2(message = h2_tag_map_out(message, size);) WIRE_MESSAGE_OUT(message, size);
 	distributed_wire_send(_distributed_wire_to_machine_reliably, machine_index, message, size);
 }
 
@@ -6440,6 +6443,14 @@ static void distributed_handle_message(
 		entries = (byte const *)message + sizeof(header);
 	}
 #endif
+	/* port (Halo 2 and Halo 3 modes): the tags a message names come as their
+	keys, made this machine's indices (halo2/h2_tag_map.c); a batch's
+	messages each as it is handled */
+	HALO2(if (((struct distributed_message_header const *)message)->type != _distributed_message_batch)
+	{
+		message = (word const *)h2_tag_map_in(message, size);
+		entries = (byte const *)message + sizeof(header);
+	})
 	csmemcpy(&header, message, sizeof(header));
 	/* (the server monitor: each message, and a datagram's tick from the host
 	as it arrived) */

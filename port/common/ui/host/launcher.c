@@ -41,6 +41,7 @@ upload, which have threads of their own.
 /* (posix_ui_image_decode: a banner's picture; posix_browser_send: SteamGridDB's) */
 #include "../../../linux/src/ui_font.h"
 #include "../../../linux/src/browser_http.h"
+#include "../../../linux/src/network_gate.h"
 #endif
 #include "../../../linux/src/build_identity.h"
 #include "../../../linux/src/about.h"
@@ -332,6 +333,8 @@ struct target
 	float x0, y0, x1, y1;
 	int kind;
 	int index;
+	/* a row's arrows (ui_style_setting_arrows; 0: none) */
+	float arrow_left, arrow_middle;
 };
 
 /* the input, as the screens take it */
@@ -1266,6 +1269,11 @@ static int mode_maps_ready(int mode_index)
 	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_ready(launcher.modes[mode_index].id) >= 0)
 		return launcher_title_ready(launcher.modes[mode_index].id);
 #endif
+	/* (Stubbs with its PC release's maps, which it can't play: said so,
+	STUBBS_PC_MAPS_WANTED) */
+	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "stubbs") &&
+		platform_stubbs_pc_maps())
+		return 0;
 	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
 		return xbox_maps_ready();
 	for (index = 0; index < sizeof(shadowrun_folders) / sizeof(shadowrun_folders[0]); index++)
@@ -1291,6 +1299,9 @@ static const char *mode_maps_wanted(int mode_index)
 	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_needed(launcher.modes[mode_index].id))
 		return launcher_title_needed(launcher.modes[mode_index].id);
 #endif
+	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "stubbs") &&
+		xbox_maps_ready() && platform_stubbs_pc_maps())
+		return STUBBS_PC_MAPS_WANTED;
 	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
 		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
 }
@@ -3515,7 +3526,19 @@ static void target_add(float x0, float y0, float x1, float y1, int kind, int ind
 	launcher.targets[launcher.target_count].y1 = y1;
 	launcher.targets[launcher.target_count].kind = kind;
 	launcher.targets[launcher.target_count].index = index;
+	launcher.targets[launcher.target_count].arrow_left = 0.0f;
+	launcher.targets[launcher.target_count].arrow_middle = 0.0f;
 	launcher.target_count++;
+}
+
+/* the target just added has arrows: a click from left on steps its value,
+back left of middle */
+static void target_arrows(float left, float middle)
+{
+	if (!launcher.target_count)
+		return;
+	launcher.targets[launcher.target_count - 1].arrow_left = left;
+	launcher.targets[launcher.target_count - 1].arrow_middle = middle;
 }
 
 /* the backdrop: dark space and stars (the plasma is the selection's: the
@@ -3671,8 +3694,12 @@ static float draw_row(const struct row *row, int index, float x, float y, float 
 	/* (a setting: the row the Guide's SETTINGS draws too) */
 	if ((row->setting || row->key[0]) && row->cycles)
 	{
+		float left, middle;
+
 		ui_style_setting(x, y, width, height, 1.3f, row->label, row->badge, row->value, picked && lit);
+		ui_style_setting_arrows(&left, &middle);
 		target_add(x, y, x + width, y + height, _target_row, index);
+		target_arrows(left, middle);
 		return height;
 	}
 	ui_style_row(x, y, width, height, picked && lit);
@@ -3720,6 +3747,9 @@ static float draw_row(const struct row *row, int index, float x, float y, float 
 			picked && lit ? COLOR_ROW_GLOW : 0, x + width - 11.0f - value_width - label_x, row->label);
 	}
 	target_add(x, y, x + width, y + height, _target_row, index);
+	/* (the arrows: right - 129 to right) */
+	if (row->cycles)
+		target_arrows(x + width - 11.0f - 135.0f, x + width - 11.0f - 62.0f);
 	return height;
 }
 
@@ -5039,7 +5069,10 @@ static void shelf_key_forget(void)
 
 static int shelf_fetch_thread(void *argument)
 {
+	/* (the player's GET ART: fetched with internet play off too, network_gate.h) */
+	network_player_asks_begin();
 	shelf_fetch_run(argument);
+	network_player_asks_end();
 	SDL_SetAtomicInt(&shelf_fetch_state, 2);
 	return 0;
 }
@@ -6675,8 +6708,14 @@ static void point_at_layout(float layout_x, float layout_y, int click)
 			launcher.selected = target->index;
 			launcher.status[0] = '\0';
 		}
+		/* (on a row's arrows: the left one's side of its value back, the
+		right one's on) */
 		if (click)
-			input(_button_a);
+		{
+			int step = ui_style_setting_arrow_step(target->arrow_left, target->arrow_middle, layout_x);
+
+			input(step < 0 ? _button_left : step > 0 ? _button_right : _button_a);
+		}
 		break;
 	case _target_section:
 		if (click)

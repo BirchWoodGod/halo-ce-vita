@@ -398,20 +398,20 @@ void h3_campaign_text_checkpoint(boolean restore)
 Only the host runs the mission's scripts, so a joiner's titles, objective
 line, objectives and navigation points are the host's word, carried as
 entries of the Halo 3 equipment's message (h3_equipment.c), 44 bytes each:
-- kind 5, which 0: the state. Byte 2: bit 0 a chapter title is up, bit 1
+- kind 6, which 0: the state. Byte 2: bit 0 a chapter title is up, bit 1
   the objective line is up. 4: the title's entry, 8: the tick it began
   (the host's game time, which a joiner's follows), 12: the line's entry,
   16: the tick it began, 20: the objectives shown up to, 24: done up to
   (32 bits each, little endian; NONE -1);
-- kind 6, which 1 to 16: navigation point which - 1. Byte 2's bit 0: raised.
+- kind 7, which 1 to 16: navigation point which - 1. Byte 2's bit 0: raised.
   4: its cutscene flag, 8: its place (3 floats), 20: how far over it.
 A machine with none of a level's text (a multiplayer level) tells none.
 HALO_H3_CAMPAIGN_TEXT_NET=0: nothing told or followed. */
 
 enum
 {
-	H3CT_NET_STATE = 5,
-	H3CT_NET_NAV_POINT = 6,
+	H3CT_NET_STATE = 6,
+	H3CT_NET_NAV_POINT = 7,
 	H3CT_NET_ENTRY_SIZE = 44
 };
 

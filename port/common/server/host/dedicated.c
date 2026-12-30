@@ -284,6 +284,8 @@ static struct
 	long score;
 	unsigned long empty_time;
 	unsigned long start_time;
+	/* (a test's: its games start with nobody in them, HALO_DEDICATED_TEST_EMPTY_GAMES) */
+	boolean test_empty_games;
 
 	/* a map and game type a command chose (sv_map): to be played next, and
 	being played (the playlist's entry is then the one after it) */
@@ -318,6 +320,14 @@ static struct
 } dedicated;
 
 /* ---------- private code */
+
+/* (network_server_manager.c) whether this is a test's server, whose games
+start with nobody in them (HALO_DEDICATED_TEST_EMPTY_GAMES) */
+boolean dedicated_test_empty_games(
+	void)
+{
+	return dedicated.test_empty_games;
+}
 
 /* the game's bots (mpbots.dedicated: mpbots_lobby.c), and its people: its
 players without them */
@@ -630,6 +640,20 @@ static void initialize(
 		dedicated.maximum_players = HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 	if (dedicated.maximum_players < dedicated.minimum_players)
 		dedicated.maximum_players = dedicated.minimum_players;
+	/* (a test's server - a playlist's level loads timed with no client -
+	starts each game with nobody in it, which then ends as an empty game
+	does. Its clock runs only with a player in the game: give it a bot,
+	HALO_MPBOTS_COUNT=1 HALO_MPBOTS_DEDICATED=true. Off unless 1) */
+	{
+		char const *empty_games = getenv("HALO_DEDICATED_TEST_EMPTY_GAMES");
+
+		dedicated.test_empty_games = empty_games && !strcmp(empty_games, "1");
+		if (dedicated.test_empty_games)
+		{
+			dedicated.minimum_players = 0;
+			error(_error_silent, "dedicated: a test's server: its games start with nobody in them");
+		}
+	}
 	/* (a game nobody scores in ends: 5 minutes unless set) */
 	dedicated.idle_limit = setting_number("HALO_DEDICATED_IDLE_LIMIT", &settings, SERVER_SETTING_IDLE_LIMIT, 5);
 	if (dedicated.idle_limit < 0)
@@ -737,9 +761,20 @@ static void initialize(
 		chat_host_set_cooldown((int)cooldown);
 		if ((!welcome || !welcome[0]) && settings.set[SERVER_SETTING_WELCOME])
 			welcome = settings.welcome;
-		chat_host_set_welcome(welcome);
-		if (welcome && welcome[0])
-			error(_error_silent, "dedicated: a welcome message for each Chupathingy player");
+		/* (a donated server's welcome is its network's line alone:
+		server_matchmaking.c) */
+		if (server_matchmaking_donated())
+		{
+			if (welcome && welcome[0])
+				error(_error_silent, "dedicated: a donated server's welcome is its network's: HALO_DEDICATED_WELCOME "
+					"and the welcome setting are left out");
+		}
+		else
+		{
+			chat_host_set_welcome(welcome);
+			if (welcome && welcome[0])
+				error(_error_silent, "dedicated: a welcome message for each Chupathingy player");
+		}
 	}
 	/* the line each OpenCE player gets that this is a Chupathingy server: off
 	unless set, its text the built-in one unless set */
@@ -1626,8 +1661,8 @@ void dedicated_server_update(
 			lobby's players start it, and the server has none of its own
 			(bots alone never: a person first) */
 			network_game_server_pause_countdown(server,
-				!game || game->player_count < dedicated.minimum_players || game_people(game) < 1 ||
-				dedicated.hold_countdown);
+				!game || ((game->player_count < dedicated.minimum_players || game_people(game) < 1) &&
+				!dedicated.test_empty_games) || dedicated.hold_countdown);
 			/* (after a carnage report, with the lobby skipped: the next game at
 			once if enough players stayed, else the lobby as always) */
 			if (dedicated.skip_lobby_now)

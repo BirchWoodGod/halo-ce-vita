@@ -201,6 +201,10 @@ static struct
 	time, so a server whose clock is off still takes them */
 	long long match_heard_offset;
 	long long match_offset;
+	/* a donated server's network's latest word, for the main thread
+	(server_link_take_donate) */
+	int donate_news;
+	struct control_link_donate donate_heard;
 } link_state;
 
 /* ---------- private code */
@@ -888,6 +892,12 @@ static int run_poll(void)
 		snprintf(link_state.match_done, sizeof(link_state.match_done), "%s", poll.match_done);
 		link_state.match_news |= SERVER_LINK_MATCH_DONE;
 	}
+	/* (a donated server's network) its state and line, the digests it wants */
+	if (poll.has_donate)
+	{
+		link_state.donate_heard = poll.donate;
+		link_state.donate_news = 1;
+	}
 	/* (newer sites) the reports it took, what it has of the shared bans, the
 	lists this server takes */
 	if (poll.reports_taken_count)
@@ -1298,6 +1308,112 @@ void server_link_set_status(const char *json)
 	pthread_mutex_unlock(&link_mutex);
 }
 
+/* ---------- donated servers (server_link.h) */
+
+int server_link_take_donate(struct server_link_donate *donate)
+{
+	int news;
+	int index;
+
+	pthread_mutex_lock(&link_mutex);
+	news = link_state.donate_news;
+	link_state.donate_news = 0;
+	if (news)
+	{
+		const struct control_link_donate *heard = &link_state.donate_heard;
+
+		memset(donate, 0, sizeof(*donate));
+		snprintf(donate->state, sizeof(donate->state), "%s", heard->state);
+		snprintf(donate->line, sizeof(donate->line), "%s", heard->line);
+		for (index = 0; index < heard->wanted_count && index < SERVER_LINK_DONATE_WANTED; index++)
+			snprintf(donate->wanted[donate->wanted_count++], SERVER_LINK_DONATE_MAP_SIZE, "%s", heard->wanted[index]);
+		for (index = 0; index < heard->problem_count && index < SERVER_LINK_DONATE_PROBLEMS; index++)
+		{
+			snprintf(donate->problems[donate->problem_count++], SERVER_LINK_DONATE_PROBLEM_SIZE, "%s",
+				heard->problems[index]);
+		}
+	}
+	pthread_mutex_unlock(&link_mutex);
+	return news;
+}
+
+int server_link_donate_check(const char *domain, const char *handle, const char *invite, char *clean_invite,
+	char *why, int why_size)
+{
+	const char *url = getenv("HALO_DEDICATED_LINK_URL");
+	char made[512];
+
+	if (!control_link_donate_domain_valid(domain))
+	{
+		snprintf(why, (size_t)why_size, "--donate takes a network's domain, such as chupathingy.org (lowercase, "
+			"no https:// and no path)");
+		return 0;
+	}
+	if (!handle || !control_link_donate_handle_valid(handle))
+	{
+		snprintf(why, (size_t)why_size, "--donor takes the name you are credited by: 1 to 24 letters, digits, "
+			"spaces, _, . and -");
+		return 0;
+	}
+	if (!invite || !control_link_donate_invite_clean(invite, clean_invite))
+	{
+		snprintf(why, (size_t)why_size, "--donate-invite takes the invite the network's staff gave you (ABCD-EFGH)");
+		return 0;
+	}
+	/* (the link goes to the network the server is donated to, and nowhere
+	else. With no address set: the one the link would use (HALO_NET_BROWSER,
+	else the built-in site's) when it is that network's, else the domain's) */
+	if (!url || !url[0])
+	{
+		const char *usual = getenv("HALO_NET_BROWSER");
+
+		if (!usual || !usual[0])
+			usual = "https://stats.chupathingy.org";
+		if (control_link_donate_url_matches(usual, domain))
+			snprintf(made, sizeof(made), "%s", usual);
+		else
+			snprintf(made, sizeof(made), "https://%s", domain);
+#ifdef _WIN32
+		{
+			char variable[sizeof(made) + 32];
+
+			snprintf(variable, sizeof(variable), "HALO_DEDICATED_LINK_URL=%s", made);
+			_putenv(variable);
+		}
+#else
+		setenv("HALO_DEDICATED_LINK_URL", made, 1);
+#endif
+		url = made;
+	}
+	if (!control_link_url_allowed(url) || !control_link_donate_url_matches(url, domain))
+	{
+		snprintf(why, (size_t)why_size, "HALO_DEDICATED_LINK_URL is not %s's address: a donated server links to "
+			"the network it is donated to", domain);
+		return 0;
+	}
+	{
+		const char *setting = getenv("HALO_DEDICATED_LINK");
+
+		if (setting && (!strcmp(setting, "0") || !strcasecmp(setting, "false") || !strcasecmp(setting, "no") ||
+			!strcasecmp(setting, "off")))
+		{
+			snprintf(why, (size_t)why_size, "HALO_DEDICATED_LINK is off: a donated server needs its link");
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int server_link_donate_map_valid(const char *name)
+{
+	return control_link_donate_map_valid(name);
+}
+
+void server_link_mask_address(char *text)
+{
+	control_link_mask_address(text);
+}
+
 /* ---------- matchmaking (server_link.h) */
 
 int server_link_take_match(struct server_link_match *match, char *cancel, char *done)
@@ -1319,6 +1435,7 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
 		match->teams = heard->teams;
 		match->minimum_players = heard->minimum_players;
+		match->bots = heard->bots;
 		/* (the site's expiry by this server's clock: the site said its own
 		time with the reservation, "now") */
 		{

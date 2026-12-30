@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_server_manager.h"
 #include "../../../linux/host/command_line.h"
 #include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_identity.h"
 #include "../../../linux/host/server_joins.h"
 #include "../../../linux/host/server_moderation.h"
@@ -113,6 +114,8 @@ static void machine_address(
 	}
 	snprintf(text, (size_t)size, "%lu.%lu.%lu.%lu", (address >> 24) & 255, (address >> 16) & 255, (address >> 8) & 255,
 		address & 255);
+	/* (a donated server's join history keeps it masked) */
+	server_matchmaking_mask_address(text);
 }
 
 /* a machine's hardware id, its hex digits alone (empty: none told) */

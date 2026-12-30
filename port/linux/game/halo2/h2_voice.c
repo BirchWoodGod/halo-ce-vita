@@ -14,9 +14,9 @@ Halo 2's own menus:
   Mic: audio.voice_chat), TALK TO (Game, or Party when in one), then a row
   for each other player in the game, A to mute or hear them. A mute is
   this copy's alone (chat.c's, the Guide's Players' too) and never sent.
-- a lobby row's speaker: bright while its player talks, dim while not, red
-  while muted here; as the retail rows have it while this copy's voice is
-  off.
+- a lobby row's speaker: only for a player who can talk, as Halo 2's
+  voice icon - bright while its player talks, dim while not, red while
+  muted here; none while this copy's voice is off.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -177,18 +177,56 @@ int h2_voice_choose(char const *id)
 	return 0;
 }
 
+/* (the machines heard talking this game, kept each frame by
+h2_voice_update: a remote player's speaker shows from then on, as no
+machine says yet whether it has a microphone) */
+static unsigned long long h2_voice_heard;
+
+static void h2_voice_heard_update(void)
+{
+	struct network_game *game = network_game_get_game();
+	long index;
+
+	/* (forgotten when the game is left) */
+	if (!game)
+	{
+		h2_voice_heard = 0;
+		return;
+	}
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *player = h2_voice_player(game, index);
+
+		if (player && player->machine_index >= 0 && player->machine_index < 64 && voice_game_machine_talking(player->machine_index))
+			h2_voice_heard |= 1ULL << player->machine_index;
+	}
+}
+
+/* a lobby row's speaker, as Halo 2 shows a player's voice icon
+(c_y_menu_recent_players_list::bind_item_row, 0x2b3a9d): muted, speaking,
+voice turned off, or able to talk (voice_player_can_talk, 0x53b40: the
+player has a communicator and voice on) - and none at all for a player
+who can't talk. Here: none while this copy's voice is off; this player's
+while voice is on and the microphone isn't missing or refused; another's
+once their voice was heard this game, or red while muted here */
 int h2_voice_lobby_speaker(struct network_player const *player, float *alpha, float tint[3])
 {
 	short local = network_game_client_get_local_machine_index();
 	boolean you;
+	int microphone;
 
 	*alpha = 1.0f;
 	tint[0] = tint[1] = tint[2] = 1.0f;
-	/* (voice off here: the retail row's speaker, as it was) */
 	if (voice_mode() == _voice_mode_off || !player)
-		return 1;
+		return 0;
 	you = player->machine_index == local;
-	if (!you && chat_local_muted(player->machine_index, player->name))
+	if (you)
+	{
+		microphone = voice_microphone();
+		if (microphone == _voice_microphone_missing || microphone == _voice_microphone_denied)
+			return 0;
+	}
+	else if (chat_local_muted(player->machine_index, player->name))
 	{
 		/* (muted here) */
 		*alpha = 0.8f;
@@ -198,10 +236,14 @@ int h2_voice_lobby_speaker(struct network_player const *player, float *alpha, fl
 	if (voice_game_machine_talking(player->machine_index))
 	{
 		/* (talking: a light green) */
+		if (player->machine_index >= 0 && player->machine_index < 64)
+			h2_voice_heard |= 1ULL << player->machine_index;
 		tint[0] = 0.6f;
 		tint[2] = 0.6f;
 		return 1;
 	}
+	if (!you && !(player->machine_index >= 0 && player->machine_index < 64 && (h2_voice_heard & (1ULL << player->machine_index))))
+		return 0;
 	*alpha = 0.35f;
 	return 1;
 }
@@ -216,6 +258,7 @@ void h2_voice_update(void)
 	unsigned long after = 0;
 	long index;
 
+	h2_voice_heard_update();
 	/* (test builds: a player muted by their game name, "<name>[:<seconds>]"
 	that long after they are first in the game, for the automated two-copy
 	test) */
@@ -235,7 +278,8 @@ void h2_voice_update(void)
 		struct network_player const *player = h2_voice_player(game, index);
 		char text[64];
 
-		if (!player)
+		/* (another machine's: copies on one computer share a name) */
+		if (!player || player->machine_index == network_game_client_get_local_machine_index())
 			continue;
 		h2_voice_name(text, (int)sizeof(text), player->name, (int)NUMBEROF(player->name));
 		if (!csstrcasecmp(text, name))

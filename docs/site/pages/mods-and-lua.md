@@ -36,13 +36,15 @@ The `mods` folder in the data folder, beside `assets_halo`, holds mods made as H
 
 **MODS FOLDER** on the Guide's **MODS** page turns them off. The design and most of that code are MrBruh's, with thanks. More: [mods.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/mods.md).
 
+A mod can also replace the medal icons on your HUD and in the **SERVICE RECORD**: put one PNG per medal in `assets/medals/` in the mod, named after the medal's key, such as `mods/my_medals/assets/medals/double_kill.png`. Any size works, and a medal you have no file for stays as it is. `tools/medal_pack.py` turns a folder of SVGs into them. The keys: [mod-assets.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/mod-assets.md).
+
 ## SPV3 and OpenSauce
 
-SPV3's own Lua scripts run on their own in SPV3 mode. You don't need to turn anything on. OpenSauce maps have their own rows on the Guide's **MODS** page, such as **OPENSAUCE EFFECTS** and **MOTION BLUR**. Both are early. See [Games and Modes](games-and-modes.md#spv3-early).
+SPV3's own Lua scripts run on their own in SPV3 mode. OpenSauce maps have their own rows on the Guide's **MODS** page, such as **OPENSAUCE EFFECTS** and **MOTION BLUR**. Both are early. See [Games and Modes](games-and-modes.md#spv3-early).
 
 ## MCC Workshop
 
-If you own Halo: The Master Chief Collection on Steam, you can get its Halo CE Workshop maps inside the game. Only Halo CE items are listed.
+If you own Halo: The Master Chief Collection on Steam, you can get its Workshop items inside the game: Halo CE maps and campaigns, and Halo 2 and Halo 3 multiplayer maps. Halo 2 and Halo 3 Workshop maps play on MCC's files.
 
 1. Open the Delta Guide and go to **WORKSHOP**.
 2. Follow the rows at the top of the list. They say what's missing.
