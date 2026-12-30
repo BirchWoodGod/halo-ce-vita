@@ -221,6 +221,7 @@ void ragdolls_props_map_loaded(char const *map_name);
 unsigned short ragdolls_props_network_entry_size(void);
 void ragdolls_props_network_handle_states(void const *entries, short count);
 void ragdolls_props_network_host_tick(void);
+void h3_objphys_network_host_tick(void);
 void ragdolls_props_note_area_damage(long object_index, struct damage_data const *damage);
 void ragdolls_props_note_damage(long object_index, struct damage_data const *damage);
 void ragdolls_props_note_struck_node(long object_index, short node_index);
