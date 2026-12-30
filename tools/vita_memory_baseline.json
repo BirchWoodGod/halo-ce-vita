@@ -1,0 +1,6 @@
+{
+  "_about": "Each Vita program's static memory at its last device-good build (tools/vita_memory_budget.py). Update a program's entry only after a device session proves the new build; say which session.",
+  "h3": {"text": 23792516, "data": 1294416, "bss": 48091372, "build": "h3-12 (heap3, md5 26e4414ac8cf8c2a053776fa6ad9d6c2)", "device": "s6q/s7p 12-29: 2 bots, least free user 5-8 MB", "renderer_up_free_user_kb": 37888},
+  "h2": {"text": 23848988, "data": 1294432, "bss": 48041340, "build": "ctl-h2-5 (controls lane)", "device": "the controls lane's sessions 12-29"},
+  "ce": {"text": 17789300, "data": 294316, "bss": 25097708, "build": "rc4 warthog.elf (the Beta 1 candidate)", "device": "nye 12-29"}
+}

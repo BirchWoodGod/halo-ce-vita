@@ -170,12 +170,13 @@ def main():
         label = args.against
     else:
         against_ref = args.against or FETCHED
-        # (a tag or branch of Chupathingy not in this repository yet - the 0.9.3b tag on its day -: fetched first)
-        known = subprocess.run(["git", "-C", args.engine, "rev-parse", "--verify", "--quiet", f"{against_ref}^{{commit}}"],
-                               capture_output=True, text=True)
-        if known.returncode and args.against:
+        # (a tag or branch name - v0.9.3b, main -: Chupathingy's, fetched fresh, never a local name of the same
+        # spelling, which may be anything; a full ref or a commit of this repository as it is)
+        local_only = args.against and (args.against.startswith("refs/") or
+                                       re.fullmatch(r"[0-9a-f]{7,40}", args.against) is not None)
+        if args.against and not local_only:
             local = f"refs/remotes/vita-sync-check/{args.against.replace('/', '-')}"
-            for remote_ref in (f"refs/tags/{args.against}", f"refs/heads/{args.against}", args.against):
+            for remote_ref in (f"refs/tags/{args.against}", f"refs/heads/{args.against}"):
                 got = subprocess.run(["git", "-C", args.engine, "fetch", "--quiet", "--no-tags", MAIN_URL,
                                       f"+{remote_ref}:{local}"], capture_output=True, text=True)
                 if got.returncode == 0:
@@ -183,7 +184,7 @@ def main():
                     against_ref = local
                     break
             else:
-                print(f"{args.against}: not in this repository and not fetched from {MAIN_URL}")
+                print(f"{args.against}: not fetched from {MAIN_URL}")
                 return 2
         against = Tree(args.engine, against_ref)
         label = against_ref
