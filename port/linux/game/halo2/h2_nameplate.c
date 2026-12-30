@@ -68,6 +68,13 @@ enum
 	H2_NAMEPLATE_UNKNOWN = 0xFF,
 	H2_NAMEPLATE_VERSION = 1,
 	H2_NAMEPLATE_MACHINES = 128,
+#if defined(HALO_VITA)
+	/* (the Vita: its joiners' grants, which only a host keeps, by its own machines' numbers - 113 KB of its static
+	memory for 128) */
+	H2_NAMEPLATE_GRANT_MACHINES = HALO_PORT_MAXIMUM_NETWORK_MACHINES,
+#else
+	H2_NAMEPLATE_GRANT_MACHINES = H2_NAMEPLATE_MACHINES,
+#endif
 	H2_NAMEPLATE_PLAYERS = 4,
 	H2_NAMEPLATE_ENTRIES = 32,
 	/* (told again this often: a joiner that came in after, a host that
@@ -117,7 +124,7 @@ static struct
 		byte grant[IDENTITY_NAMEPLATE_SIZE];
 		byte issuer[IDENTITY_ISSUER_SIZE];
 		unsigned long checked_at;
-	} grants[H2_NAMEPLATE_MACHINES][H2_NAMEPLATE_PLAYERS];
+	} grants[H2_NAMEPLATE_GRANT_MACHINES][H2_NAMEPLATE_PLAYERS];
 	unsigned long changed, told_changed;
 	unsigned long told_at, own_checked_at;
 	int title;
@@ -236,6 +243,13 @@ static void h2_nameplate_host_check(struct network_game *game, short own, unsign
 		}
 		else
 		{
+#if defined(HALO_VITA)
+			if (machine >= H2_NAMEPLATE_GRANT_MACHINES)
+			{
+				h2_nameplate_set(machine, controller, h2_nameplate_plain());
+				continue;
+			}
+#endif
 			if (h2_nameplate.grants[machine][controller].checked_at &&
 				now - h2_nameplate.grants[machine][controller].checked_at < H2_NAMEPLATE_CHECK_MS &&
 				h2_nameplate.levels[machine][controller] != H2_NAMEPLATE_UNKNOWN)
@@ -381,7 +395,7 @@ boolean h2_nameplate_lobby_message(long machine_index, void const *message, long
 
 		/* (a joiner's grant: its own player's, its machine as this host has
 		it; checked at the next tick) */
-		if (!host || narrow_size < (int)sizeof(told) || machine_index < 0 || machine_index >= H2_NAMEPLATE_MACHINES)
+		if (!host || narrow_size < (int)sizeof(told) || machine_index < 0 || machine_index >= H2_NAMEPLATE_GRANT_MACHINES)
 			return TRUE;
 		memcpy(&told, narrow, sizeof(told));
 		if (told.direction != 0 || told.controller >= H2_NAMEPLATE_PLAYERS)
