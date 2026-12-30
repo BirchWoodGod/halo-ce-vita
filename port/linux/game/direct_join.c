@@ -443,6 +443,43 @@ boolean direct_join_start(
 	return TRUE;
 }
 
+boolean direct_join_again(
+	unsigned long ipv4,
+	unsigned short port)
+{
+	short client_state = NONE;
+	void *client = global_network_game_client_get();
+
+	direct_join.status[0] = 0;
+	if (direct_join.state != _direct_join_idle || !ipv4)
+	{
+		status_set(STATUS_BUSY);
+		return FALSE;
+	}
+	if (client && network_game_client_get_state(client, NULL) != 0)
+		client_state = network_game_client_get_state(client, NULL);
+	if (global_network_game_server_get() || (client_state != NONE && client_state != 0) ||
+		(game_in_progress() && !main_menu_is_active()
+#ifdef HALO_HALO2
+		&& !h3_net_front_end_ready()
+#endif
+		))
+	{
+		status_set(STATUS_IN_GAME);
+		return FALSE;
+	}
+	/* (the address the game was joined at, never typed: not kept in the
+	saved list, which holds only the player's own) */
+	csmemset(&direct_join.address, 0, sizeof(direct_join.address));
+	direct_join.address.kind = _direct_address_ipv4;
+	direct_join.address.ipv4 = ipv4;
+	direct_join.address.port = port;
+	direct_join.from_screen = FALSE;
+	direct_join.ipv4 = ipv4;
+	look_for_host();
+	return direct_join.state != _direct_join_idle;
+}
+
 boolean direct_join_saved_start(
 	short index)
 {

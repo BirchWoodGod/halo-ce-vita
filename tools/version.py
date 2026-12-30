@@ -2,7 +2,7 @@
 windows_build.py, macos_build.py; port/android/app/build.gradle reads the
 same):
 
-  - VERSION, in the repository's root, is the version being made: 0.5.0b.
+  - VERSION, in the repository's root, is the version being made (0.9.3a).
   - A release is built by GitHub Actions from its tag, v<VERSION>
     (tools/ci_build.py gives HALO_VERSION, and HALO_RELEASE_BUILD=1, the
     only builds whose self-updater looks for newer releases).
@@ -14,7 +14,8 @@ same):
     the release channel.
   - Each build also records its channel (release, nightly, dev or custom)
     and its commit (HALO_COMMIT, else git's; "unknown" without either), for
-    its logs (port/linux/src/build_identity.c).
+    its logs (port/linux/src/build_identity.c). A build of changes not yet
+    committed shows its commit with a "+" (commit_changed).
 """
 
 import functools
@@ -108,16 +109,31 @@ def commit() -> str:
     return os.environ.get("HALO_COMMIT") or _git("rev-parse", "--short=8", "HEAD") or "unknown"
 
 
+@functools.lru_cache(maxsize=None)
+def commit_changed() -> bool:
+    """whether the checkout's tracked files differ from its commit (a build
+    of changes not committed yet, its commit shown with a "+"); never with
+    HALO_COMMIT"""
+    if os.environ.get("HALO_COMMIT"):
+        return False
+    return bool(_git("status", "--porcelain", "--untracked-files=no"))
+
+
 def commit_inputs() -> List[Path]:
-    """what changes with the checkout's commit (its HEAD's log), for
-    build.ninja to be configured again, and the commit recorded again"""
+    """what changes with the checkout's commit (its HEAD's log) or with the
+    changes staged on it (its index), for build.ninja to be configured
+    again, and the commit recorded again"""
     if os.environ.get("HALO_COMMIT"):
         return []
-    log = _git("rev-parse", "--git-path", "logs/HEAD")
-    if not log:
-        return []
-    path = Path(log) if Path(log).is_absolute() else ROOT / log
-    return [path] if path.is_file() else []
+    paths = []
+    for name in ("logs/HEAD", "index"):
+        found = _git("rev-parse", "--git-path", name)
+        if not found:
+            continue
+        path = Path(found) if Path(found).is_absolute() else ROOT / found
+        if path.is_file():
+            paths.append(path)
+    return paths
 
 
 # a GitHub repository's name, owner/name
@@ -158,6 +174,8 @@ def identity_defines() -> str:
     """the defines of the build's identity (port/linux/src/build_identity.c),
     escaped as the builds' updater_defines are"""
     defines = f'-DHALO_CHANNEL=\\"{channel()}\\" -DHALO_COMMIT=\\"{commit()}\\"'
+    if commit_changed():
+        defines += " -DHALO_COMMIT_CHANGED=1"
     if update_channel():
         defines += f' -DHALO_UPDATE_CHANNEL=\\"{update_channel()}\\"'
     if update_repository():

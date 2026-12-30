@@ -106,6 +106,8 @@ void xgpu_gl_state_invalidate(void);
 /* a compiled shader, or a linked program of two, or 0 with the log
 written */
 GLuint xgpu_compile_shader(GLenum type, const char *code, const char *what);
+/* (the text given to a shader as xgpu_compile_shader gives it, not compiled) */
+void xgpu_shader_source(GLuint shader, GLenum type, const char *code);
 GLuint xgpu_link_program(GLuint vertex_shader, GLuint fragment_shader, const char *what);
 
 /* the draws' shaders by their text (xgpu_shader_cache.c): a text compiled

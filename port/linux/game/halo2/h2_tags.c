@@ -49,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 /* ---------- headers */
 
 #include "h2_tags.h"
+#include "h2_map_storage.h"
 #include "../../../common/native/game/native_pages.h"
 
 #include <stdio.h>
@@ -117,7 +118,6 @@ enum
 	H2_MCC_VERSION = 13,
 	H2_MCC_HEADER_SIZE = 0x380,
 	H2_MCC_CHUNK_SIZE = 0x40000,
-	H2_MCC_MAXIMUM_BYTES = 256 * 1024 * 1024,
 	H2_MAXIMUM_TAGS = 0x10000,
 	H2_SCENARIO_STRUCTURES = 0x210,
 	H2_SCENARIO_STRUCTURE_SIZE = 0x44,
@@ -134,6 +134,7 @@ struct h2_mcc_file
 	struct native_file_map file;
 	struct native_pages pages;
 	boolean pages_begun;
+	int storage;                        /* (h2_map_storage.h's) */
 	unsigned long long whole;
 	unsigned long index_offset;
 	unsigned long base;                 /* (mask less the index's offset, modulo 2^32) */
@@ -463,7 +464,9 @@ static boolean mcc_file_open(
 	file->whole = read_le32(h + 8);
 	file->index_offset = read_le32(h + 0x10);
 	file->base = (read_le32(h + 0x2D0) - file->index_offset) & 0xFFFFFFFFUL;
-	return file->whole >= H2_MCC_HEADER_SIZE && file->whole <= H2_MCC_MAXIMUM_BYTES && file->index_offset < file->whole;
+	/* (stored whole or in chunks, by the header alone: h2_map_storage.h) */
+	file->storage = h2_map_storage(h, (unsigned long)file->file.size, (unsigned long long)file->file.size);
+	return file->storage != _h2_map_stored_none && file->index_offset < file->whole;
 }
 
 /* (MCC) a file's pages over its place in the region: the header as it is,
@@ -476,6 +479,15 @@ static boolean mcc_file_pages(
 	unsigned long table = read_le32(h + 0x310), chunks = read_le32(h + 0x314), k;
 	unsigned long long at = H2_MCC_HEADER_SIZE;
 
+	/* (stored whole: the file is the image, one page - a chunk table it
+	still carries is not its own, h2_map_storage.h) */
+	if (file->storage == _h2_map_stored_whole)
+	{
+		if (!native_pages_begin(&file->pages, &file->file, image, file->whole, 1))
+			return FALSE;
+		file->pages_begun = TRUE;
+		return native_pages_set(&file->pages, 0, NATIVE_PAGE_STORED, 0, file->whole, 0, file->whole);
+	}
 	if (table > file->file.size || chunks > (file->file.size - table) / 8 ||
 		!native_pages_begin(&file->pages, &file->file, image, file->whole, (long)chunks + 1))
 	{

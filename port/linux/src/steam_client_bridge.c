@@ -808,9 +808,12 @@ int steam_bridge_platform_child_line(void *child, char *line, int size, int mill
 }
 void steam_bridge_platform_child_end(void *child) { (void)child; }
 int steam_bridge_platform_open_sign_in(const char *steamcmd) { (void)steamcmd; return 0; }
+#ifndef __ANDROID__
+/* (the Android app's own: posix_steam_bridge.c, for the game's own Steam download) */
 int steam_bridge_platform_merge_folder(const char *from, const char *to) { (void)from; (void)to; return 0; }
 int steam_bridge_platform_remove_folder(const char *path) { (void)path; return 0; }
 int steam_bridge_platform_is_folder(const char *path) { (void)path; return 0; }
+#endif
 #endif
 
 #endif /* HALO_MCC */

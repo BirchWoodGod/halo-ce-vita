@@ -406,11 +406,12 @@ toward the eye is tested against the level and its objects that stand still, and
 surface on it, so the depth test still hides it behind that surface. HALO_H3_FX_SOFT_THROUGH=1: not tested, as before) */
 float h2_particle_nearer_unblocked(float share, float const *at, float const *eye)
 {
+	char const *through = HALO_ENV_TICK("HALO_H3_FX_SOFT_THROUGH");
 	struct collision_result hit;
 	real_point3d from;
 	real_vector3d way;
 
-	if (!(share > 0.0f) || (getenv("HALO_H3_FX_SOFT_THROUGH") && atoi(getenv("HALO_H3_FX_SOFT_THROUGH"))))
+	if (!(share > 0.0f) || (through && atoi(through)))
 		return share;
 	from.x = at[0], from.y = at[1], from.z = at[2];
 	way.i = (eye[0] - at[0]) * share, way.j = (eye[1] - at[1]) * share, way.k = (eye[2] - at[2]) * share;
