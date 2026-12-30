@@ -321,7 +321,7 @@ static void duel_arm(
 	{
 		struct weapon_datum *weapon = weapon_get(held);
 
-		if (weapon->weapon.magazines[0].rounds_total + weapon->weapon.magazines[0].rounds_loaded >= 12)
+		if (weapon->weapon.magazines[0].rounds_total + weapon->weapon.magazines[0].rounds_loaded >= 4)
 			return;
 		object_delete(held);
 	}
