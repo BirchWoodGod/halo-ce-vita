@@ -1,0 +1,93 @@
+name: Warthog Vita Setup
+
+# Warthog Vita Setup, the PS Vita's PC tool (configure.py --vita-setup-tool: SET UP YOUR VITA, the maker and the sender,
+# never a game), built for Windows (x64) and macOS from this branch, by hand (gh workflow run vita-setup-tool.yml --ref
+# <branch>) or on a push to a tool branch that changes it. Each build is the game's CI build (tools/ci_build.py <platform> release) with CI_VITA_SETUP_TOOL=1; its
+# folder - the program, its libraries, LICENSE.txt and THIRD-PARTY-NOTICES.txt - is uploaded to the run as it is. No game
+# files are read or uploaded.
+on:
+  workflow_dispatch:
+  # (a fork's run: a workflow that is not on the default branch is started by a push to its branch)
+  push:
+    branches:
+      - "birchwood-vita-*-tool-chupathingy"
+    paths:
+      - .github/workflows/vita-setup-tool.yml
+      - tools/ci_build.py
+      - tools/ffmpeg_build.py
+      - port/linux/src/launcher.c
+      - port/linux/src/sdl_platform.c
+      - port/windows/halo.rc
+      - port/art/warthog-vita-setup.png
+      - port/linux/src/vita_wizard*
+      - port/linux/game/halo2/h3_vita_maps.c
+      - port/linux/game/halo2/vita_maps_send.c
+
+permissions:
+  contents: read
+
+jobs:
+  windows64:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_VITA_SETUP_TOOL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/windows-toolchain
+      - name: Release
+        run: python tools/ci_build.py windows64 release
+      - name: The tool's folder
+        run: |
+          d=dist/chupathingyce-windows64-release
+          mv "$d/chupathingy.exe" "$d/warthog-vita-setup.exe"
+          ls -la "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warthog-vita-setup-windows64
+          path: dist/chupathingyce-windows64-release
+
+  macos:
+    # (Intel: the fork's arm64 Mac jobs waited 15 minutes for a runner and were cancelled)
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      CI_VITA_SETUP_TOOL: "1"
+    steps:
+      # (ninja alone: ccache's dependencies are built from source on the Intel runner, past the step's time)
+      - name: Install the toolchain
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: brew install ninja
+      - uses: actions/checkout@v4
+      - name: Release
+        run: python3 tools/ci_build.py macos release
+      # (the application named as the tool's window is - its name in Finder and the menu bar -, signed again for its own
+      # name, as the build signed it; then tarred, so that it keeps its links and modes)
+      - name: The tool's folder
+        run: |
+          d=dist/chupathingyce-macos-release
+          mv "$d/ChupathingyCE.app" "$d/Warthog Vita Setup.app"
+          plist="$d/Warthog Vita Setup.app/Contents/Info.plist"
+          plutil -replace CFBundleName -string "Warthog Vita Setup" "$plist"
+          plutil -replace CFBundleDisplayName -string "Warthog Vita Setup" "$plist"
+          # (its icon: the project's, port/art/warthog-vita-setup.png, in every size macOS asks for)
+          set=$RUNNER_TEMP/AppIcon.iconset; mkdir -p "$set"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size port/art/warthog-vita-setup.png --out "$set/icon_${size}x${size}.png" >/dev/null
+            sips -z $((size * 2)) $((size * 2)) port/art/warthog-vita-setup.png --out "$set/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$set" -o "$d/Warthog Vita Setup.app/Contents/Resources/AppIcon.icns"
+          codesign --force --deep --sign - "$d/Warthog Vita Setup.app"
+          codesign --verify --deep "$d/Warthog Vita Setup.app"
+          tar -C dist -cf warthog-vita-setup-macos.tar chupathingyce-macos-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warthog-vita-setup-macos
+          path: warthog-vita-setup-macos.tar

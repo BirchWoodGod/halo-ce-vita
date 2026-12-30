@@ -12,8 +12,13 @@
 #define VFT_APP 0x00000001L
 #define VFT2_UNKNOWN 0x00000000L
 
-// (the first icon is the executable's in Explorer and the taskbar)
+// (the first icon is the executable's in Explorer and the taskbar; Warthog Vita Setup's, the PS Vita's PC tool:
+// configure.py --vita-setup-tool, its own from port/art/warthog-vita-setup.png)
+#ifdef HALO_VITA_SETUP_TOOL
+1 ICON "warthog_vita_setup.ico"
+#else
 1 ICON "halo.ico"
+#endif
 
 // (the manifest Windows reads when it starts the program: resource 1 of
 // type 24, CREATEPROCESS_MANIFEST_RESOURCE_ID and RT_MANIFEST)
@@ -34,11 +39,19 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "ChupathingyCE"
+#ifdef HALO_VITA_SETUP_TOOL
+            VALUE "FileDescription", "Warthog Vita Setup"
+            VALUE "FileVersion", HALO_RC_VERSION_STRING
+            VALUE "InternalName", "warthog-vita-setup"
+            VALUE "OriginalFilename", "warthog-vita-setup.exe"
+            VALUE "ProductName", "Warthog Vita Setup"
+#else
             VALUE "FileDescription", "Chupathingy"
             VALUE "FileVersion", HALO_RC_VERSION_STRING
             VALUE "InternalName", "chupathingy"
             VALUE "OriginalFilename", "chupathingy.exe"
             VALUE "ProductName", "Chupathingy"
+#endif
             VALUE "ProductVersion", HALO_RC_VERSION_STRING
         END
     END

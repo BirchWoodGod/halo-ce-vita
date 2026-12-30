@@ -504,6 +504,9 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     numbers, text = resource_version()
     resource_header.parent.mkdir(parents=True, exist_ok=True)
     header_text = f'#define HALO_RC_VERSION_NUMBERS {numbers}\n#define HALO_RC_VERSION_STRING "{text}"\n'
+    # (configure.py --vita-setup-tool: Warthog Vita Setup's icon and names in its executable, halo.rc)
+    if getattr(sln, "vita_setup_tool", False):
+        header_text += "#define HALO_VITA_SETUP_TOOL 1\n"
     if not resource_header.is_file() or resource_header.read_text(encoding="utf-8") != header_text:
         resource_header.write_text(header_text, encoding="utf-8")
     n.variable(f"{prefix}_rc", rc)
@@ -513,7 +516,8 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         description=f"{label} RC $out",
     )
     n.build(outputs=resource, rule=f"{prefix}_rc", inputs=PORT_DIR / "halo.rc",
-            implicit=[PORT_DIR / "halo.ico", PORT_DIR / "chupathingy.manifest", resource_header])
+            implicit=[PORT_DIR / "halo.ico", PORT_DIR / "warthog_vita_setup.ico", PORT_DIR / "chupathingy.manifest",
+                      resource_header])
     n.rule(
         name=f"{prefix}_copy",
         command="$python -c \"import shutil,sys; shutil.copyfile(sys.argv[1], sys.argv[2])\" $in $out",

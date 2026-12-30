@@ -451,6 +451,10 @@ def game_browser_defines(sln: Any) -> List[str]:
     # configure.py --steam-deck: the Steam Deck's own build (docs/steamdeck.md)
     if getattr(sln, "steam_deck", False):
         defines.append("-DHALO_STEAM_DECK")
+    # configure.py --vita-setup-tool: Warthog Vita Setup, the PS Vita's PC
+    # tool (port/linux/src/launcher.c): SET UP YOUR VITA alone, no game
+    if getattr(sln, "vita_setup_tool", False):
+        defines.append("-DHALO_VITA_SETUP_TOOL")
     return defines
 
 
