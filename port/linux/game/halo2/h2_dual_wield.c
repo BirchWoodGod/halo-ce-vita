@@ -106,11 +106,25 @@ struct dw_entry
 	while they are fresh the left weapon reloads by its own key, not by the reload control (0: X reloads both) */
 	unsigned char reload_keys;
 	long reload_time;
+#if !defined(HALO_VITA)
 	/* (the log's: each hand's rounds and battery at the last update, a shot told by their change) */
 	short log_rounds[2];
 	real log_age[2];
 	long log_weapon[2];
+#endif
 };
+
+#if defined(HALO_VITA)
+/* (the Vita: the log's fields in a table of their own, made when the log is first written - 160 KB less of its
+static memory: an entry for every object of the map) */
+struct dw_log_entry
+{
+	short log_rounds[2];
+	real log_age[2];
+	long log_weapon[2];
+};
+static struct dw_log_entry *dw_log_table;
+#endif
 
 enum
 {
@@ -784,6 +798,17 @@ void h2_dual_wield_unit_update(long unit_index)
 	{
 		long hands[2];
 		int hand;
+#if defined(HALO_VITA)
+		/* (no room for the table: one entry for every unit, the log's shots and reloads then less sure) */
+		static struct dw_log_entry no_room;
+		struct dw_log_entry *logged;
+
+		if (!dw_log_table)
+			dw_log_table = calloc(DW_TABLE_SIZE, sizeof(*dw_log_table));
+		logged = dw_log_table && entry ? &dw_log_table[entry - dw_table] : &no_room;
+#else
+		struct dw_entry *logged = entry;
+#endif
 
 		hands[0] = right;
 		hands[1] = left;
@@ -791,22 +816,22 @@ void h2_dual_wield_unit_update(long unit_index)
 		{
 			struct weapon_datum *w = weapon_get(hands[hand]);
 
-			if (entry->log_weapon[hand] == hands[hand] &&
-				(w->weapon.magazines[0].rounds_loaded < entry->log_rounds[hand] || w->weapon.age > entry->log_age[hand]))
+			if (logged->log_weapon[hand] == hands[hand] &&
+				(w->weapon.magazines[0].rounds_loaded < logged->log_rounds[hand] || w->weapon.age > logged->log_age[hand]))
 			{
 				platform_log("h2 dual wield %ld: unit %08lx shot: %s %s, rounds %d, battery %.3f", (long)game_time_get(),
 					(unsigned long)unit_index, hand ? "left" : "right", tag_get_name(w->definition_index),
 					(int)w->weapon.magazines[0].rounds_loaded, 1.0f - w->weapon.age);
 			}
-			else if (entry->log_weapon[hand] == hands[hand] && w->weapon.magazines[0].rounds_loaded > entry->log_rounds[hand])
+			else if (logged->log_weapon[hand] == hands[hand] && w->weapon.magazines[0].rounds_loaded > logged->log_rounds[hand])
 			{
 				platform_log("h2 dual wield %ld: unit %08lx reloaded: %s %s, rounds %d, reserve %d", (long)game_time_get(),
 					(unsigned long)unit_index, hand ? "left" : "right", tag_get_name(w->definition_index),
 					(int)w->weapon.magazines[0].rounds_loaded, (int)w->weapon.magazines[0].rounds_total);
 			}
-			entry->log_weapon[hand] = hands[hand];
-			entry->log_rounds[hand] = w->weapon.magazines[0].rounds_loaded;
-			entry->log_age[hand] = w->weapon.age;
+			logged->log_weapon[hand] = hands[hand];
+			logged->log_rounds[hand] = w->weapon.magazines[0].rounds_loaded;
+			logged->log_age[hand] = w->weapon.age;
 		}
 	}
 	if (dw_logging() && (left_down || right_down) && (game_time_get() % 15) == 0)
