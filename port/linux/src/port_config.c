@@ -2065,13 +2065,14 @@ static const struct config_setting config_settings[] =
 		"did: the death camera alone." },
 #ifdef HALO_HALO2
 	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
-	{ "network.host_migration", _config_boolean, "false", "HALO_NET_HOST_MIGRATION", _environment_value,
+	{ "network.host_migration", _config_boolean, "true", "HALO_NET_HOST_MIGRATION", _environment_value,
 		_platform_all,
 		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
 		"player's machine takes the game over and it goes on. A host with it\n"
 		"on tells its players each other's addresses; a player with it on can\n"
 		"become the host. The host's bots, the lobby and the scores move too.\n"
-		"LAN games only for now. Off ends the game when the host leaves." },
+		"LAN games only for now. On by default; off ends the game when the\n"
+		"host leaves." },
 #endif
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
@@ -2765,6 +2766,11 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_unlisted,
 		"An automated test client leaves its game this many seconds in, as\n"
 		"LEAVE GAME does. 0 never does." },
+	{ "debug.network_test_host_leave", _config_real, "0.0", "HALO_NETWORK_TEST_HOST_LEAVE", _environment_value,
+		_platform_all | _platform_unlisted,
+		"An automated test host leaves its game (its lobby, the game or the\n"
+		"scores) this many seconds after the test began, as leaving it from\n"
+		"the menus does. 0 never does." },
 	{ "debug.network_test_team_change", _config_real, "0.0", "HALO_NETWORK_TEST_TEAM_CHANGE", _environment_value,
 		_platform_all,
 		"A test player changes teams every this many seconds. 0 never does." },
@@ -2891,6 +2897,12 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_flip", _config_real, "0.0", "HALO_NETWORK_TEST_FLIP", _environment_value, _platform_all,
+		"Seconds into a test game for the host to turn the vehicle under its\n"
+		"last player over (the one they sit in, else the nearest) and stand\n"
+		"them beside it, where the flip prompt shows. 0 never does. For\n"
+		"automated tests only: it changes the game itself, so never leave it\n"
+		"set on a host." },
 	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
 		_platform_all,
 		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
@@ -5514,6 +5526,29 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 
 	if (answered_generation >= CONFIG_DEFAULTS_GENERATION)
 		return;
+	/* (a file with no config_version that holds none of the game's settings,
+	named or commented out, is no older version's: every version wrote all
+	of its settings, as values before config_version and commented out
+	since. It is a file made by hand - a test's one line, a note - and like
+	a new file it takes this version's defaults and is not asked. Read as an
+	old file, it kept every changed default at its old value, a hosted game
+	waiting for a second player among them, with no one to answer) */
+	if (version.type == TOML_UNKNOWN)
+	{
+		size_t index;
+		int held = 0;
+
+		for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS && !held; index++)
+		{
+			held = toml_seek(table, config_settings[index].name).type != TOML_UNKNOWN ||
+				config_text_has_commented_key(text, config_settings[index].name);
+		}
+		if (!held)
+		{
+			platform_log("settings: config.toml holds none of the game's settings: it takes this version's defaults, as a new file does");
+			return;
+		}
+	}
 	for (old = 0; old < NUMBER_OF_CONFIG_OLD_DEFAULTS; old++)
 	{
 		long index = config_old_defaults[old].change ? config_setting_index(config_old_defaults[old].name) : -1;

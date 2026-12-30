@@ -379,10 +379,10 @@ source/interface/first_person_weapons.c f1dee2d9e1acbff7
 source/interface/first_person_weapons.c f85a1176161a381a
 source/interface/first_person_weapons.c ff352bad28dcdd23
 source/interface/hud.c 1b3099692600d36b
-source/interface/hud.c 239752a840eebe5f
 source/interface/hud.c 39418a1f9a7e9ab2
 source/interface/hud.c 464a61e393422477
 source/interface/hud.c 471cec501f93e3be
+source/interface/hud.c 570faa51eb0898f2
 source/interface/hud.c 58e71ffc53ab3843
 source/interface/hud.c 82c9f8d0b174d968
 source/interface/hud.c 833ceb5f7f451850
@@ -549,6 +549,7 @@ source/networking/network_client_manager.c 2a51f370779a3e79
 source/networking/network_client_manager.c 9601722f9a2b0c4a
 source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
+source/networking/network_client_message_handler.c d379f888071295fd
 source/networking/network_server_manager.c f1dee2d9e1acbff7
 source/networking/network_server_message_handler.c 2dd5c513070e18b6
 source/networking/network_server_message_handler.c b576ce47deceaa18
