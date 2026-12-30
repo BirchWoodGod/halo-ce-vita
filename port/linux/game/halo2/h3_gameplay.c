@@ -423,7 +423,8 @@ void h3_gameplay_starting_weapon_place(long unit_index, struct object_placement_
 
 void platform_log(char const *format, ...);
 
-/* the level's own Halo 3 file, open (h3_level.c keeps it): by the level's name as loaded */
+/* the level's own Halo 3 file, opened by the level's name as loaded: a cache of its own (h3_level_map_open opens a new
+one each call), which the caller closes with h3_cache_close */
 static struct h3_cache *gp_level_cache(char const *map_name)
 {
 	char why[H3_CACHE_WHY_SIZE];
@@ -540,6 +541,8 @@ void h3_gameplay_map_loaded(char const *map_name)
 				p->multiplayer_only_speed_muliplier);
 		}
 	}
+	/* (closed here, its numbers read: left open it held the shared 360 tag translation for good, h3_cache.c) */
+	h3_cache_close(cache);
 	if (getenv("HALO_H3_GRAVITY") && !atoi(getenv("HALO_H3_GRAVITY")))
 		return;
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
