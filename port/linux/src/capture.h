@@ -22,6 +22,11 @@ desktop builds' only (HALO_CAPTURE: halo_console_features.h).
 
 /* the input's: asks for a screenshot of the next frame (any thread) */
 void capture_request_screenshot(void);
+/* the console's "screenshot <name>": the same, saved as <name>.png (only
+letters, digits, - and _ kept) for the tools that compare pictures
+(tools/renderer_gate.py), with no toast; an empty name takes the usual
+one */
+void capture_request_screenshot_named(const char *name);
 
 /* whether a screenshot has been asked for and not yet taken (the game's,
 as it draws: the frame it draws then is the one the shot is of) */
@@ -48,6 +53,10 @@ they cost nothing: no thread, no buffers, one test a frame. */
 
 /* the input's: save the clip (any thread) */
 void capture_request_clip(void);
+/* whether this system has no encoder for clips (Linux without a VAAPI
+H.264 encoder: capture_clips.c), which Settings' CLIPS row shows. The first
+call looks, which can take a moment */
+int capture_clips_unavailable(void);
 /* the renderer's, at each present: whether a frame is wanted now (clips on,
 its time come, and room for it), and the size to make it from a back buffer
 of source_width by source_height (*width, *height: the GPU's scaled copy;

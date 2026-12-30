@@ -69,6 +69,15 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "halo_keyboard.h" /* port */
+#if !defined(HALO_CONSOLE_NO_CONTROLS) && !defined(HALO_CONSOLE_NO_STUBBS)
+#include "stubbs_mode.h" /* port: Stubbs mode's default buttons */
+#include "../../port/linux/src/controller_layout.h"
+#endif
+
+#ifndef HALO_CONSOLE_NO_FORGE
+/* port: port/common/modes/forge/game/forge.c's */
+extern boolean forge_takes_dpad_up(short gamepad_index);
+#endif
 
 /* ---------- constants */
 
@@ -237,6 +246,78 @@ static void keyboard_hold_ticks(
 
 static boolean local_player_is_seated(short controller_index);
 
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's movement settings, as a map's scripts set them
+(input_abstraction.h), by local player. Halo PC keeps them in the player's
+profile (haloce.exe 1.0.10: four reals at 0x6ABB38 on, 0x85C a player); here
+they are the map's and start over with each map */
+static real input_script_movement[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS][NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS] =
+{
+	{ 1.f, 1.f, 1.f, 1.f }, { 1.f, 1.f, 1.f, 1.f }, { 1.f, 1.f, 1.f, 1.f }, { 1.f, 1.f, 1.f, 1.f },
+};
+
+void input_abstraction_script_movement_set(
+	short local_player_index,
+	short setting,
+	real value)
+{
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ||
+		setting < 0 || setting >= NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS)
+	{
+		return;
+	}
+	/* (0 to 1, as Halo PC pins them; NaN taken as 0) */
+	if (!(value >= 0.f))
+		value = 0.f;
+	input_script_movement[local_player_index][setting] = MIN(value, 1.f);
+
+	return;
+}
+
+real input_abstraction_script_movement_get(
+	short local_player_index,
+	short setting)
+{
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ||
+		setting < 0 || setting >= NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS)
+	{
+		return 0.f;
+	}
+
+	return input_script_movement[local_player_index][setting];
+}
+
+void input_abstraction_script_movement_reset(
+	void)
+{
+	short local_player_index;
+	short setting;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		for (setting = 0; setting < NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS; setting++)
+			input_script_movement[local_player_index][setting] = 1.f;
+	}
+
+	return;
+}
+
+/* a stick's movement with Halo PC's threshold: pushed that far (or further)
+it moves at full speed, and less in proportion (1, the whole push, is the
+stick as it is; 0 any push at all) */
+static real input_script_stick_movement(
+	real movement,
+	real threshold)
+{
+	if (threshold >= 1.f)
+		return movement;
+	if (threshold <= 0.f)
+		return movement > 0.f ? 1.f : movement < 0.f ? -1.f : 0.f;
+
+	return PIN(movement / threshold, -1.f, 1.f);
+}
+#endif
+
 static void keyboard_controls_update(
 	long controller_index,
 	struct game_input_state *state)
@@ -245,6 +326,7 @@ static void keyboard_controls_update(
 	long control_index;
 	long x, y;
 
+	HALO2({ extern unsigned long halo2_mode_controls_keyboard(short, unsigned long, boolean); /* port: Halo 2 and Halo 3 modes' own actions' keys given to the game's controls (halo2_mode.c; the controller's own switch weapon button, keyboard_game_controls' fourth, told apart from them); Halo's own as they are */ held = halo2_mode_controls_keyboard((short)controller_index, held, state->buttons[3] != 0); })
 	/* (controls.vehicle_secondary_fire, when it has a key: in a vehicle's
 	seat the grenade control, a vehicle's secondary fire, is its key's and
 	not the grenade key's) */
@@ -286,6 +368,14 @@ static void keyboard_controls_update(
 #endif
 		state->forward_movement = y * length;
 		state->strafe = -x * length;
+#ifdef HALO_CUSTOM_EDITION
+		/* (Halo PC's digital throttles a map's scripts set: the keys move
+		that far) */
+		state->forward_movement *= input_abstraction_script_movement_get((short)controller_index,
+			_input_script_digital_forward_throttle);
+		state->strafe *= input_abstraction_script_movement_get((short)controller_index,
+			_input_script_digital_strafe_throttle);
+#endif
 	}
 	return;
 }
@@ -405,8 +495,11 @@ boolean input_abstraction_port_icon_key(
 
 	if (local_player_index == NONE)
 		local_player_index = 0;
-	if (local_player_index != 0 || count < 4 || !halo_keyboard_prompts())
+	if (local_player_index != 0 || count < 4 ||
+		!HALO2_ELSE(/* port: Halo 2 and Halo 3 modes, split screen: the first player's own devices decide, not another player's controller (xinput_sdl.c) */ __extension__ ({ extern int halo2_mode_game(void); halo2_mode_game() ? halo_keyboard_prompts_player(0) : halo_keyboard_prompts(); }), halo_keyboard_prompts()))
+	{
 		return FALSE;
+	}
 	if (icon_type == _port_icon_accept)
 		icon_type = menus ? _port_icon_start_button : _port_icon_a_button;
 	else if (icon_type == _port_icon_back)
@@ -573,7 +666,7 @@ byte input_abstraction_port_back(
 }
 
 /* port: which way the controller's player cycles a dead player's follow
-camera (port/linux/game/follow_camera.c) on the keyboard: the flashlight key
+camera (port/common/ui/game/follow_camera.c) on the keyboard: the flashlight key
 (Q) back, the action key (E) or switch weapons (Tab) on, as held this tick */
 short input_abstraction_port_follow_cycle(
 	short controller_index)
@@ -763,6 +856,7 @@ void input_abstraction_update(
 			real_point2d right_stick;
 			long control_index;
 			boolean invert_look;
+			byte dpad_up;
 
 			player_look_yaw_rate[controller_index] = input_abstraction_globals.player_control_preferences[controller_index].yaw_rate;
 			player_look_pitch_rate[controller_index] = input_abstraction_globals.player_control_preferences[controller_index].pitch_rate;
@@ -868,6 +962,14 @@ void input_abstraction_update(
 			{
 				invert_look = local_player_is_piloting_aircraft((short)controller_index);
 			}
+			/* port: in a Forge session its player's d-pad up is the monitor
+			and Spartan button (port/common/modes/forge/game/forge.c): not a step forward
+			or a look up for its Spartan */
+			dpad_up = gamepad->buttons[_gamepad_binary_button_dpad_up];
+#ifndef HALO_CONSOLE_NO_FORGE
+			if (dpad_up && forge_takes_dpad_up((short)controller_index))
+				dpad_up = 0;
+#endif
 			switch (input_abstraction_globals.player_control_preferences[controller_index].joystick_controls)
 			{
 				case _joystick_controls_default:
@@ -883,7 +985,7 @@ void input_abstraction_update(
 					{
 						state->strafe = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->forward_movement = 1.f;
 					}
@@ -911,7 +1013,7 @@ void input_abstraction_update(
 					{
 						state->yaw = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->pitch = invert_look ? -1.f : 1.f;
 					}
@@ -939,7 +1041,7 @@ void input_abstraction_update(
 					{
 						state->yaw = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->forward_movement = 1.f;
 					}
@@ -967,7 +1069,7 @@ void input_abstraction_update(
 					{
 						state->strafe = -left_stick.x;
 					}
-					if (gamepad->buttons[_gamepad_binary_button_dpad_up])
+					if (dpad_up)
 					{
 						state->pitch = invert_look ? -1.f : 1.f;
 					}
@@ -986,6 +1088,17 @@ void input_abstraction_update(
 					error(_error_silent, "unknown joystick preset");
 					break;
 			}
+#ifdef HALO_CUSTOM_EDITION
+			/* port: Halo PC's gamepad thresholds a map's scripts set (1, the
+			stick as it is, unless they do) */
+			if (controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+			{
+				state->forward_movement = input_script_stick_movement(state->forward_movement,
+					input_script_movement[controller_index][_input_script_gamepad_forward_threshold]);
+				state->strafe = input_script_stick_movement(state->strafe,
+					input_script_movement[controller_index][_input_script_gamepad_strafe_threshold]);
+			}
+#endif
 			keyboard_controls_update(controller_index, state);
 			input_abstraction_globals.controller_available[controller_index] = TRUE;
 		}
@@ -1146,7 +1259,19 @@ static void set_default_game_input_preferences(
 	preferences->game_control_to_xbox_buttons[_game_control_zoom] = _gamepad_binary_button_right_thumb;
 	preferences->joystick_controls = _joystick_controls_default;
 	preferences->invert_look = FALSE;
-	preferences->invert_look_aircraft_control = FALSE;
+	preferences->invert_look_aircraft_control = FALSE; HALO2_HOOK_GAME_BUTTONS(preferences->game_control_to_xbox_buttons)
+#if !defined(HALO_CONSOLE_NO_CONTROLS) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* port: Stubbs mode's default is Stubbs the Zombie's own (A jump, B
+	flatulence, X melee, Y use: port/common/input/host/controller_layout.c) */
+	if (stubbs_mode_active())
+	{
+		controller_layout_set_stubbs(TRUE);
+		controller_layout_preset(CONTROLLER_PRESET_DEFAULT, NULL, preferences->game_control_to_xbox_buttons);
+	}
+#endif
 
 	return;
 }
+
+HALO2(boolean input_abstraction_default_stick_layout(short controller_index) { /* port: whether the left stick moves the player (the default layout: Halo 3's stick reading, h3_spec_physics.c) */ return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && input_abstraction_globals.player_control_preferences[controller_index].joystick_controls == _joystick_controls_default; })
+HALO2(void input_abstraction_test_stick_layout(short controller_index, short layout) { /* port, tests only: "@equip gp phys layout N" (h3_spec_physics.c) */ if (controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS) input_abstraction_globals.player_control_preferences[controller_index].joystick_controls = layout; })

@@ -113,6 +113,7 @@ symbols in this file:
 #include "physics/collision_usage.h"
 #include "scenario/scenario.h"
 #include "structures/structure_bsp_definitions.h"
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -779,6 +780,14 @@ static boolean observer_collision_test_with_t(
 	{
 		SET_FLAG(flags, _collision_test_media_bit, FALSE);
 	}
+	/* port: Stubbs mode's camera behind Stubbs (stubbs_player.c) kept on
+	his side of doors too: Halo's camera passes machines, and a40's lineup
+	puts Stubbs with his back to the police station's door, the camera
+	behind it looking at its star */
+	if (stubbs_mode_active())
+	{
+		SET_FLAG(flags, _collision_test_objects_machines_bit, TRUE);
+	}
 
 	match_assert(
 		"c:\\halo\\SOURCE\\camera\\observer.c",
@@ -948,19 +957,40 @@ static void observer_update_polynomial(
 	return;
 }
 
+/* port: whether this step of the observer is a frame shorter than a tick
+(a frame rate above 30): only then are the smallest turns kept
+(observer_apply_rotational_displacement, observer_rotational_displacement).
+At a tick a frame the observer steps as the Xbox's did, cutoff and all, and
+so do the scripts' camera snaps (camera_scripting.c's observer_update of
+0.0001 s, the Xbox's own) */
+static boolean observer_port_frame_within_tick(
+	void)
+{
+	return observer_globals.dtime > 0.001f && observer_globals.dtime < (real)(0.999/30.0);
+}
+
 static void observer_apply_rotational_displacement(
 	real_vector3d const *rotational_displacement,
 	real_vector3d *forward,
 	real_vector3d *up)
 {
 	real_vector3d axis = *rotational_displacement;
-	real angle = normalize3d(&axis);
+	/* port: by the step's own length in a frame shorter than a tick.
+	normalize3d takes a vector shorter than 0.0001 for none, and the observer
+	steps every drawn frame: at very high frame rates a turn's steps fell
+	under it and were dropped (the main menu's camera moved but never turned,
+	d40's ending camera turned away) */
+	real angle = observer_port_frame_within_tick() ? magnitude3d(&axis) : normalize3d(&axis);
 
-	if (angle != 0.f)
+	if (angle > 0.f)
 	{
-		real sine_value = (real)sin(angle);
-		real cosine_value = (real)cos(angle);
+		real sine_value;
+		real cosine_value;
 
+		if (observer_port_frame_within_tick())
+			scale_vector3d(&axis, 1.f / angle, &axis);
+		sine_value = (real)sin(angle);
+		cosine_value = (real)cos(angle);
 		rotate_vector_about_axis(forward, &axis, sine_value, cosine_value);
 		rotate_vector_about_axis(up, &axis, sine_value, cosine_value);
 	}
@@ -1108,7 +1138,38 @@ static void observer_rotational_displacement(
 
 	matrix4x3_rotation_from_vectors(&matrix0, forward0, up0);
 	matrix4x3_rotation_from_vectors(&matrix1, forward1, up1);
-	vector_from_matrices4x3(&matrix0, &matrix1, rotation);
+	/* port: vector_from_matrices4x3's turn, measured without normalize3d's
+	cutoff in a frame shorter than a tick (a turn under about 0.0002 read as
+	none, and the observer's timers steered a turn that wasn't happening at
+	very high frame rates); still the shorter way round. At a tick a frame,
+	the Xbox's measure */
+	if (!observer_port_frame_within_tick())
+		vector_from_matrices4x3(&matrix0, &matrix1, rotation);
+	else
+	{
+		real_matrix4x3 inverse1;
+		real_matrix4x3 relative;
+		real_quaternion quaternion;
+		real length;
+		real angle;
+
+		matrix4x3_inverse(&matrix1, &inverse1);
+		matrix4x3_multiply(&matrix0, &inverse1, &relative);
+		matrix4x3_rotation_to_quaternion(&relative, &quaternion);
+		*rotation = quaternion.v;
+		length = magnitude3d(rotation);
+		if (length > 0.f)
+		{
+			scale_vector3d(rotation, 1.f / length, rotation);
+			angle = 2.f * arctangent(length, quaternion.w);
+			if (angle > _pi)
+			{
+				negate_vector3d(rotation, rotation);
+				angle = _pi * 2.f - angle;
+			}
+			scale_vector3d(rotation, angle, rotation);
+		}
+	}
 
 	return;
 }
@@ -1261,6 +1322,8 @@ static void observer_postcheck(
 	real focus_distance = PIN(observer->focus_distance, 0.f, REAL_MAX);
 	real_vector2d heading;
 	real water_depth;
+
+	HALO2(if (h2_scripts_level_fast()) { /* port: Halo 2's camera_observer_build_view: a view whose forward and up are not an orthonormal pair - either length squared off 1 by 0.001 or more, or their dot 0.001 or more - is built looking along the world's forward with the world's up, both kept. A camera looking along its own up otherwise gave the frustum a side axis of rounding (08a's frustum-integrity errors). HALO_H2_OBSERVER_AXES_OLD=1: as before, a test */ static signed char h2_old = -1; real h2_dot = dot_product3d(&observer->forward, &observer->up); if (h2_old < 0) h2_old = getenv("HALO_H2_OBSERVER_AXES_OLD") != NULL; if (!h2_old && !(fabs(magnitude_squared3d(&observer->forward) - 1.0f) < 0.001f && fabs(magnitude_squared3d(&observer->up) - 1.0f) < 0.001f && fabs(h2_dot) < 0.001f)) { observer->forward = *global_forward3d; observer->up = *global_up3d; } })
 
 	match_assert(
 		"c:\\halo\\SOURCE\\camera\\observer.c",

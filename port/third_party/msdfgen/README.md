@@ -28,7 +28,6 @@ Technical University in Prague, 2015).
   upstream file whose checksum it matches; the commit above is the source
   it was translated from.
 - What uses it: `port/linux/src/text_hires.c` (the high-res text's glyphs,
-  made as they are first drawn, in every build that has the high-res text)
-  and `port/linux/tests/text_fields_test.c` (`tools/test_text_fields.py`).
+  made as they are first drawn, in every build that has the high-res text).
   The downloads carry the license in `THIRD-PARTY-NOTICES.txt`
   (`port/notices/components.json`).

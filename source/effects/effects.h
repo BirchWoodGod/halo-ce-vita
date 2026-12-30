@@ -52,6 +52,8 @@ void effect_stop(
 	boolean and_delete);
 boolean dangerous_effects_near_player(
 	void);
+boolean dangerous_effects_near_unit(
+	long unit_index);
 long effect_new_looping(
 	long definition_index,
 	long object_index,

@@ -1,0 +1,8 @@
+# the Jackals with the arm shield (jackal, jackal_major) at 10 and 20 wu, for hit registration and damage: a shield held up in front
+# absorbs rounds. Real beach: bearings >= 0 only (a rock stands right of its line). Teams are explicit: a Covenant actor is the
+# player's enemy (a squad-less actor otherwise takes its carrier squad's team, a Marine's - and a friend's hit is not an enemy's).
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor jj10 jackal plasma_pistol 10 6 team=covenant
+actor jm10 jackal_major plasma_pistol 10 18 team=covenant
+actor jj20 jackal plasma_pistol 20 28 team=covenant
+actor jm20 jackal_major plasma_pistol 20 40 team=covenant

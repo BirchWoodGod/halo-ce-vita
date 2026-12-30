@@ -1303,12 +1303,14 @@ static void render_debug_camera(
 					struct structure_lightmap)->materials,
 				material_index,
 				struct structure_material);
+			/* port: the tag reference's name is an Xbox address */
+			char const *shader_name = xbox_pointer(material->shader.name);
 
 			_snprintf(
 				text + csstrlen(text),
 				sizeof(text) - csstrlen(text),
 				"|n%s",
-				material->shader.name);
+				shader_name ? shader_name : "");
 		}
 
 		interface_set_bitmap_text_draw_mode(

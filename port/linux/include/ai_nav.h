@@ -116,9 +116,50 @@ NULL while there is none for the loaded structure: given to path.c as a
 search's structure (path_state's) */
 struct structure_bsp;
 struct structure_bsp *ai_nav_structure(boolean vehicle);
+/* A Halo 3 level's added surfaces (its instanced geometry's floors and the
+copies of its own walkable surfaces joined to them: no ray meets them):
+whether the level has any, and the highest one at or under a point, no
+further under it than depth - its index among the level's collision
+surfaces, NONE for none - and the point on it. */
+boolean ai_nav_added_surfaces(void);
+long ai_nav_added_surface(real_point3d const *from, real depth, real_point3d *ground);
+/* a point on them moved in from their open edges (a drop's lip, a wall's
+foot) by what it lacks of the margin; TRUE when moved */
+boolean ai_nav_added_edge_margin(real_point3d *point, real margin);
+boolean ai_nav_added_walk_clear(real_point3d const *from, real_point3d const *to);
+/* The engine's own searches (its actors') on a level with added floors: a
+search's start and goal put on the added floors where they are over both
+(path.c, as a search begins - begin - and as a goal is given to one made);
+the surface a distance is asked to, likewise; and the added surface under a
+biped that stands on none of the level's own (NONE for none). A thread that
+searches for itself (the bots' helper) says so once and is left alone. */
+struct path_state;
+void ai_nav_actor_path(struct path_state *state, boolean begin);
+long ai_nav_actor_path_end(struct path_state const *state, real_point3d const *point, long surface_index);
+long ai_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point);
+void ai_nav_helper_thread(void);
+
 /* the level's surface under a point, and the ground there (NONE: none
 within a few units) */
 long ai_nav_ground_surface(real_point3d const *point, real_point3d *ground);
+/* whether a walkable surface is open in the copy a search walks (the
+bipeds' or the vehicles'): FALSE when closed, or no copy is made yet */
+boolean ai_nav_walkable(long surface_index, boolean vehicle);
+/* what a user learns is in the way, from now on for the map: the walkable
+surfaces an object stands across closed in both copies (scenery or a machine
+a path's obstacle avoidance found no way past: Sidewinder's blast door is
+scenery); why: for the log */
+void ai_nav_close_object(long object_index, char const *why);
+/* a vehicle stuck with the level before it (a bank a biped walks up, a
+ledge's foot): the walkable surfaces just before it (point) closed to the
+vehicles' copy alone, as far about as the vehicle is wide (1.5 units at
+least), those under it and near its goal left open */
+void ai_nav_close_for_vehicles(real_point3d const *point, real_point3d const *vehicle_point,
+	real_point3d const *goal_point, real vehicle_radius);
+/* a user whose searches read the copies on another thread: called before
+the copies are let go (a map's end, a new structure, a game started again),
+to stop them first. One user's; NULL for none */
+void ai_nav_set_release(void (*release)(void));
 /* (debug.ai_nav_test, network_test.c) the map's navigation made in a
 network test's game and a path searched between its two starting
 locations furthest apart: the log says what was found */

@@ -1,0 +1,33 @@
+# example_snipers: a custom game type, to show how one is made.
+#
+# A game type file starts from a built-in (base) and changes what it likes.
+# A playlist then names it like a built-in: "bloodgulch example_snipers"
+# (playlists/custom_game_types.txt does). Players need nothing new.
+#
+# Make your own under another name: copy this file, or on the console
+#   sv_gametype_new my_snipers example_snipers
+#   sv_gametype_set my_snipers score_limit 25
+# or use the control panel. The server wrote this file once, at its first
+# start: it is yours to change or delete.
+# sv_gametype example_snipers lists every setting there is.
+base = "team_slayer"
+name = "Snipers"
+score_limit = 50
+time_limit = 15
+
+[players]
+respawn_time = 5
+
+[items]
+weapon_set = "sniping"
+
+[indicators]
+players_on_radar = "none"
+
+[team_play]
+friendly_fire = "on"
+auto_balance = true
+
+[vehicles]
+red = "none"
+blue = "none"

@@ -22,13 +22,14 @@ enum
 	MAXIMUM_AI_DEBUG_IDLE_LOOK_PROPS = 32,
 	NUMBER_OF_AI_DEBUG_COMMUNICATION_TYPES = 57,
 	NUMBER_OF_AI_DEBUG_VOCALIZATION_TYPES = 209,
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_DEBUG_TOOLS)
 	MAXIMUM_AI_DEBUG_LINEOFSIGHT_POINTS = 16384,
 	MAXIMUM_AI_DEBUG_LINEOFSIGHT_PAIRS = 8192,
 #else
 	/* port: the line of sight display's rays (ai_debug.render_lineofsight
-	only), few on the console: 300 KB of a 64 MB Xbox's image (the state's
-	later offsets differ from the Xbox game's there) */
+	only), few on the original Xbox and on a console built without the
+	developer tools (HALO_CONSOLE_NO_DEBUG_TOOLS): 300 KB of the image (the
+	state's later offsets differ from the Xbox game's there) */
 	MAXIMUM_AI_DEBUG_LINEOFSIGHT_POINTS = 256,
 	MAXIMUM_AI_DEBUG_LINEOFSIGHT_PAIRS = 128,
 #endif
@@ -385,7 +386,7 @@ typedef char ai_debug_state_render_offset_assert[
 	offsetof(struct ai_debug_state, render) == 0xA5 ? 1 : -1];
 typedef char ai_debug_state_last_render_id_offset_assert[
 	offsetof(struct ai_debug_state, last_render_id) == 0xF4 ? 1 : -1];
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_DEBUG_TOOLS)
 typedef char ai_debug_state_ballistic_lineoffire_valid_offset_assert[
 	offsetof(struct ai_debug_state, ballistic_lineoffire_valid) == 0x4C2F4 ? 1 : -1];
 typedef char ai_debug_state_ballistic_lineoffire_point_count_offset_assert[

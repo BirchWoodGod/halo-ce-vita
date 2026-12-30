@@ -126,11 +126,6 @@ void preview_cache_fail(struct preview_cache *cache, const char *id, unsigned lo
 		retry_backoff_failed(&failure->backoff, now, status, retry_after);
 }
 
-int preview_cache_failed(const struct preview_cache *cache, const char *id)
-{
-	return failure_find(cache, id) != NULL;
-}
-
 int preview_cache_ready(const struct preview_cache *cache, const char *id, unsigned long now)
 {
 	const struct preview_cache_failure *failure = failure_find(cache, id);
@@ -165,13 +160,4 @@ void preview_cache_wait(struct preview_cache *cache, const char *id, unsigned lo
 int preview_cache_waiting(const struct preview_cache *cache, const char *id, unsigned long changes)
 {
 	return id_usable(id) && !strcmp(cache->waiting, id) && cache->waiting_changes == changes;
-}
-
-void preview_cache_clear(struct preview_cache *cache)
-{
-	int index;
-
-	for (index = 0; index < PREVIEW_CACHE_KEPT; index++)
-		free(cache->kept[index].pixels);
-	memset(cache, 0, sizeof(*cache));
 }

@@ -85,10 +85,11 @@ symbols in this file:
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/rasterizer_model_types.h"
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/xbox/rasterizer_xbox_draw_primitives.h"
+HALO2(boolean h2_shadows_level(void);)
 #ifdef HALO_64BIT
 #include "rasterizer/rasterizer_model_types.h"
 #endif
@@ -185,10 +186,11 @@ static void rasterizer_shadow_convolve_pass(
 	short source_target,
 	short destination_target,
 	real offset);
+static void rasterizer_shadow_quad(
+	void);
 
 /* ---------- globals */
 
-extern D3DDevice *global_d3d_device;
 extern struct pixel_shader_definition pixel_shader;
 
 static boolean shadow_restored = TRUE;
@@ -199,6 +201,36 @@ static real_matrix4x3 local_shadow_matrix = { 0 };
 static struct rasterizer_model_begin_parameters const *local_parameters = NULL;
 static boolean shadow_setup = FALSE;
 static boolean shadow_used = FALSE;
+/* (the parts each stage's sampler sets: addressing and filters; and the
+samplers: wrapped, the border, clamped (in three ways for a cube), the
+border with a point mip filter (the maps' blur), all linear) */
+#define SHADOWS_SAMPLER_PARTS (_rd_sampler_address_u_bit | _rd_sampler_address_v_bit | _rd_sampler_magnify_bit | \
+	_rd_sampler_minify_bit | _rd_sampler_mip_bit)
+static struct rd_sampler const shadows_wrap_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_wrap, _rd_address_wrap, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const shadows_border_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_border, _rd_address_border, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const shadows_clamp_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const shadows_cube_clamp_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, _rd_address_clamp },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const shadows_border_point_mip =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_border, _rd_address_border, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_point, 0, 0, 0, 0.0f, 0
+};
 
 /* ---------- public code */
 
@@ -265,18 +297,12 @@ boolean _rasterizer_environment_shadow_begin(
 			158,
 			object_bounding_radius>0.0f);
 
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_CCW);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHABLENDENABLE, FALSE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE, TRUE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHAREF, 0x7F);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZENABLE, FALSE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+		rd_set_color_write(0x7);
+		rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit, TRUE, 0, 0x7F);
+		rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
+		rd_set_z_bias(0);
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 		pixel_shader.texture_modes = 1;
@@ -311,11 +337,7 @@ boolean _rasterizer_environment_shadow_begin(
 		vsh_constants__screenproj[17] = 0.0f;
 		vsh_constants__screenproj[18] = 0.0f;
 		vsh_constants__screenproj[19] = 0.0f;
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-68,
-			vsh_constants__screenproj,
-			5);
+		rd_set_constants(-68, (float const *)vsh_constants__screenproj, 5);
 
 		rasterizer_set_target(
 			2,
@@ -431,55 +453,43 @@ void _rasterizer_environment_shadow_model_draw(
 
 			if (TEST_FLAG(model->flags, _shader_model_two_sided_bit))
 			{
-				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_NONE);
+				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
 			}
 			else
 			{
-				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_CCW);
+				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 			}
 			rasterizer_set_vertex_shader_permutation(
 				_shadow_model_vertex_shader_index,
 				vertex_buffer->type,
 				0);
 
+			/* port: a Halo 2 level's object shaders are converted as model
+			shaders that are not alpha tested. Their draw here reads no
+			texture, so the pixel's alpha is 0 and the alpha test set in
+			_rasterizer_environment_shadow_begin (over 0x7F) dropped every
+			pixel: the shadow map stayed empty and no object cast a shadow.
+			On those levels the test follows the shader's own flag. Halo CE
+			maps keep the test as it was */
+			HALO2(if (h2_shadows_level())
+			{
+				rd_set_alpha_test_parts(_rd_alpha_test_enable_bit,
+					!TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit), 0, 0);
+			})
 			if (TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit))
 			{
-				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_PSTEXTUREMODES, 0);
+				rd_set_pixel_word(RD_PIXEL_WORD_TEXTURE_MODES, 0);
 			}
 			else
 			{
-				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_PSTEXTUREMODES, 1);
+				rd_set_pixel_word(RD_PIXEL_WORD_TEXTURE_MODES, 1);
 				rasterizer_set_texture(
 					0,
 					0,
 					1,
 					model->base_map.index,
 					bitmap_index);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					0,
-					D3DTSS_ADDRESSU,
-					D3DTADDRESS_WRAP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					0,
-					D3DTSS_ADDRESSV,
-					D3DTADDRESS_WRAP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					0,
-					D3DTSS_MAGFILTER,
-					D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					0,
-					D3DTSS_MINFILTER,
-					D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					0,
-					D3DTSS_MIPFILTER,
-					D3DTEXF_LINEAR);
+				rd_set_sampler_parts(0, SHADOWS_SAMPLER_PARTS, &shadows_wrap_linear);
 			}
 
 			{
@@ -506,11 +516,7 @@ void _rasterizer_environment_shadow_model_draw(
 					global_frame_parameters.game_time_sec,
 					&vertex_constants[1],
 					&vertex_constants[2]);
-				IDirect3DDevice8_SetVertexShaderConstant(
-					global_d3d_device,
-					-84,
-					vertex_constants,
-					NUMBEROF(vertex_constants));
+				rd_set_constants(-84, (float const *)vertex_constants, NUMBEROF(vertex_constants));
 			}
 
 			rasterizer_draw_static_triangles_static_vertices(
@@ -552,6 +558,9 @@ void _rasterizer_environment_shadow_end(
 		carries casts one each frame it is drawn) */
 		static boolean empty_shadow_reported = FALSE;
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		halo_d3d_scissor(NULL);
+#endif
 		if (!shadow_used && !empty_shadow_reported)
 		{
 			error(
@@ -574,6 +583,55 @@ void _rasterizer_environment_shadow_end(
 
 	return;
 }
+
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* port: an object's shadow drawn over the structure clipped to the screen
+rectangle of the box it can darken. The pass multiplies by one minus the
+shadow: the shadow map read at 0.5 + 0.5 * (forward, -left) . (point -
+position) / radius with border addressing (0 outside the square of half-size
+radius), times the linear corner fade read, clamped, at (up . d / 4 radius,
+-2 up . d / radius), which reaches 0 at either coordinate's 1: half a radius
+above the shadow's origin and four radii below it along up (the constants
+at -81 below). Outside that box the pass leaves the pixel as it was. The box
+is 10% larger (half a texel of either texture's filter), its screen
+rectangle as a light's (rasterizer_screen_box, rasterizer_xbox_environment.c).
+HALO_SHADOW_SCISSOR=0: unclipped, as before. From Lord BirchWood's Vita port */
+static void rasterizer_environment_shadow_scissor(
+	void)
+{
+	static int enabled = -1;
+	real radius = local_object_bounding_radius;
+	real_point3d centre;
+	real_vector3d axes[3];
+	float rectangle[4];
+
+	if (enabled < 0)
+	{
+		char const *setting = getenv("HALO_SHADOW_SCISSOR");
+
+		enabled = !setting || atoi(setting) != 0;
+	}
+	halo_d3d_scissor(NULL);
+	if (enabled && radius > 0.0f)
+	{
+		/* (along up from -0.5 to 4 radii: centred at 1.75, 2.25 each way,
+		10% more) */
+		centre.x = local_shadow_matrix.position.x + local_shadow_matrix.up.i * 1.75f * radius;
+		centre.y = local_shadow_matrix.position.y + local_shadow_matrix.up.j * 1.75f * radius;
+		centre.z = local_shadow_matrix.position.z + local_shadow_matrix.up.k * 1.75f * radius;
+		scale_vector3d(&local_shadow_matrix.forward, 1.1f * radius, &axes[0]);
+		scale_vector3d(&local_shadow_matrix.left, 1.1f * radius, &axes[1]);
+		scale_vector3d(&local_shadow_matrix.up, 2.5f * radius, &axes[2]);
+		if (rasterizer_screen_box(&centre, axes, rectangle))
+		{
+			halo_d3d_scissor(rectangle);
+		}
+	}
+
+	return;
+}
+
+#endif
 
 void _rasterizer_environment_shadow_draw(
 	struct shader const *shader,
@@ -609,145 +667,29 @@ void _rasterizer_environment_shadow_draw(
 				0,
 				(rasterizer_debug_options.shadow_convolution_enabled != FALSE) + 2,
 				FALSE);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_BORDER);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_BORDER);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_LINEAR);
+			rd_set_sampler_parts(0, SHADOWS_SAMPLER_PARTS, &shadows_border_linear);
 
 			rasterizer_set_texture_direct(
 				1,
 				global_rasterizer_data->linear_corner_fade.index,
 				0);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				1,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				1,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				1,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				1,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				1,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_LINEAR);
+			rd_set_sampler_parts(1, SHADOWS_SAMPLER_PARTS, &shadows_clamp_linear);
 
 			rasterizer_set_texture_direct(
 				2,
 				global_rasterizer_data->vector_normalization.index,
 				0);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				2,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				2,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				2,
-				D3DTSS_ADDRESSW,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				2,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				2,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				2,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_LINEAR);
+			rd_set_sampler_parts(2, SHADOWS_SAMPLER_PARTS | _rd_sampler_address_w_bit, &shadows_cube_clamp_linear);
 
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_CULLMODE,
-				D3DCULL_CCW);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_COLORWRITEENABLE,
-				D3DCOLORWRITEENABLE_ALL);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_SRCBLEND,
-				D3DBLEND_ZERO);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_DESTBLEND,
-				D3DBLEND_INVSRCCOLOR);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_BLENDOP,
-				D3DBLENDOP_ADD);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHAREF,
-				0);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZFUNC,
-				D3DCMP_EQUAL);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZBIAS,
-				0);
+			rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+			rd_set_color_write(0xF);
+			rd_set_blend_parts(_rd_blend_enable_bit | _rd_blend_source_bit | _rd_blend_destination_bit |
+				_rd_blend_operation_bit, TRUE, _rd_blend_zero, _rd_blend_inverse_source_color, _rd_blend_add);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit, TRUE, 0, 0);
+			/* (the compare before the writes, as before) */
+			rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_compare_bit, TRUE, FALSE, _rd_compare_equal);
+			rd_set_depth_parts(_rd_depth_write_bit, FALSE, FALSE, 0);
+			rd_set_z_bias(0);
 
 			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 			pixel_shader.texture_modes = 0x00000021;
@@ -767,10 +709,7 @@ void _rasterizer_environment_shadow_draw(
 			if (rasterizer_debug_options.shadow_debug_enabled)
 			{
 				pixel_shader.final_combiner_inputs_abcd = 0x0000000C;
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_ALPHATESTENABLE,
-					FALSE);
+				rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
 			}
 			rasterizer_set_pixel_shader(&pixel_shader);
 
@@ -816,11 +755,7 @@ void _rasterizer_environment_shadow_draw(
 			vertex_constants[4][1] = local_shadow_matrix.up.j;
 			vertex_constants[4][2] = local_shadow_matrix.up.k;
 			vertex_constants[4][3] = 0.0f;
-			IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-81,
-				vertex_constants,
-				5);
+			rd_set_constants(-81, (float const *)vertex_constants, 5);
 
 			if (!shadow_restored)
 			{
@@ -832,6 +767,9 @@ void _rasterizer_environment_shadow_draw(
 					TRUE);
 				shadow_restored = TRUE;
 			}
+#ifdef HALO_CONSOLE_FILL_SAVERS
+			rasterizer_environment_shadow_scissor();
+#endif
 
 			shadow_setup = TRUE;
 		}
@@ -862,6 +800,9 @@ void _rasterizer_environment_shadow_draw(
 void _rasterizer_environment_shadows_end(
 	void)
 {
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	halo_d3d_scissor(NULL);
+#endif
 	rasterizer_profile_end(_rasterizer_profile_environment_shadows);
 
 	return;
@@ -889,59 +830,15 @@ static void rasterizer_shadow_convolve(
 		for (stage = 0; stage < 4; stage++)
 		{
 			rasterizer_set_target_as_texture(stage, 2, FALSE);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				stage,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_BORDER);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				stage,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_BORDER);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				stage,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				stage,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				stage,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_POINT);
+			rd_set_sampler_parts(stage, SHADOWS_SAMPLER_PARTS, &shadows_border_point_mip);
 		}
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_CCW);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHABLENDENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHATESTENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+		rd_set_color_write(0x7);
+		rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+		rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
+		rd_set_z_bias(0);
 
 		rasterizer_set_vertex_shader_permutation(
 			_shadow_convolution_vertex_shader_index,
@@ -988,11 +885,7 @@ static void rasterizer_shadow_convolve(
 				vertex_constants[distance][3] /= (real)scale;
 			}
 		}
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-81,
-			vertex_constants,
-			8);
+		rd_set_constants(-81, (float const *)vertex_constants, 8);
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 		pixel_shader.texture_modes = 0x00008421;
@@ -1006,32 +899,7 @@ static void rasterizer_shadow_convolve(
 
 		rasterizer_set_target(3, 0, 0, FALSE, FALSE);
 
-		IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 0);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			-1.0078125f,
-			1.0078125f);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 0);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			0.9921875f,
-			1.0078125f);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 1);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			0.9921875f,
-			-0.9921875f);
-		IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 1);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			-1.0078125f,
-			-0.9921875f);
-		IDirect3DDevice8_End(global_d3d_device);
+		rasterizer_shadow_quad();
 
 		/* port: the passes that widen the blur of a larger map, back and
 		forth between the maps, ending in the secondary */
@@ -1040,6 +908,7 @@ static void rasterizer_shadow_convolve(
 			rasterizer_shadow_convolve_pass(3, 2, (real)distance / (real)(128 * scale));
 			rasterizer_shadow_convolve_pass(2, 3, (real)distance / (real)(128 * scale));
 		}
+		HALO2({ /* port: a Halo 2 level's sun shadows (h2_shadows.h, HALO_H2_SUN_SHADOWS=1) softened more: two wider passes, to the other map and back */ extern float h2_shadows_sun_softness(void); real h2_softness = h2_shadows_sun_softness(); if (h2_softness > 0.0f) { rasterizer_shadow_convolve_pass(3, 2, 1.2f * 0.00390625f * h2_softness); rasterizer_shadow_convolve_pass(2, 3, 2.8f * 0.00390625f * h2_softness); } })
 	}
 
 	return;
@@ -1086,24 +955,59 @@ static void rasterizer_shadow_convolve_pass(
 	vertex_constants[5][3] = offset;
 	vertex_constants[6][3] = offset;
 	vertex_constants[7][3] = -offset;
-	IDirect3DDevice8_SetVertexShaderConstant(
-		global_d3d_device,
-		-81,
-		vertex_constants,
-		8);
+	rd_set_constants(-81, (float const *)vertex_constants, 8);
 
 	rasterizer_set_target(destination_target, 0, 0, FALSE, FALSE);
 
-	IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 0);
-	IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, -1.0078125f, 1.0078125f);
-	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 0);
-	IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, 0.9921875f, 1.0078125f);
-	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 1, 1);
-	IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, 0.9921875f, -0.9921875f);
-	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, 0, 1);
-	IDirect3DDevice8_SetVertexData2f(global_d3d_device, 0, -1.0078125f, -0.9921875f);
-	IDirect3DDevice8_End(global_d3d_device);
+	rasterizer_shadow_quad();
+
+	return;
+}
+
+/* the shadow map's quad, a fan of its four corners as immediate mode: Begin,
+each corner's texture coordinates (register 4, two shorts) and position
+(register 0, two floats), End */
+static void rasterizer_shadow_quad(
+	void)
+{
+	struct shadow_quad_vertex
+	{
+		short texture_coordinates[2];
+		real position[2];
+	};
+	static struct rd_vertex_element const elements[2] =
+	{
+		{ 4, 0, _rd_vertex_short2, 0, offsetof(struct shadow_quad_vertex, texture_coordinates), 0 },
+		{ 0, 0, _rd_vertex_float2, 0, offsetof(struct shadow_quad_vertex, position), 0 },
+	};
+	static struct shadow_quad_vertex const corners[4] =
+	{
+		{ { 0, 0 }, { -1.0078125f, 1.0078125f } },
+		{ { 1, 0 }, { 0.9921875f, 1.0078125f } },
+		{ { 1, 1 }, { 0.9921875f, -0.9921875f } },
+		{ { 0, 1 }, { -1.0078125f, -0.9921875f } },
+	};
+	static rd_layout layout;
+	struct rd_stream stream;
+	uint32_t offset;
+	void *memory = rd_frame_alloc(sizeof(corners), &offset);
+
+	if (!layout.id)
+	{
+		layout = rd_layout_make(elements, NUMBEROF(elements));
+	}
+	if (memory)
+	{
+		csmemcpy(memory, corners, sizeof(corners));
+		stream.buffer.id = RD_FRAME_MEMORY;
+		stream.offset = offset;
+		stream.stride = sizeof(corners[0]);
+		stream.byte_order = 0;
+		stream.pad = 0;
+		rd_set_layout(layout);
+		rd_set_streams(&stream, 1);
+		rd_draw(_rd_primitive_triangle_fan, 0, NUMBEROF(corners));
+	}
 
 	return;
 }

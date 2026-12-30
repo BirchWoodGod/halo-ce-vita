@@ -152,21 +152,21 @@ static void structure_render_sort_surface_indices(
 	long *surface_indices,
 	long count);
 static void structure_render_dynamic_triangles_from_bitvector(
-	short surface_count,
+	rendered_surface_count surface_count,
 	long *surface_indices,
 	unsigned long *surface_flags,
 	short *triangles);
 static void structure_render_dynamic_triangles_from_indices(
-	short surface_count,
+	rendered_surface_count surface_count,
 	long *surface_indices,
 	short *triangles);
 static long structure_render_build_dynamic_triangles(
 	long *surface_indices,
-	short surface_count,
+	rendered_surface_count surface_count,
 	unsigned long *surface_flags);
 static void structure_render_pass(
 	long *surface_indices,
-	short surface_count,
+	rendered_surface_count surface_count,
 	long dynamic_triangles_index,
 	void (*begin_lightmap)(struct bitmap_data const *lightmap_bitmap),
 	void (*draw_triangles)(
@@ -426,13 +426,13 @@ static void structure_render_sort_surface_indices(
 }
 
 static void structure_render_dynamic_triangles_from_bitvector(
-	short surface_count,
+	rendered_surface_count surface_count,
 	long *surface_indices,
 	unsigned long *surface_flags,
 	short *triangles)
 {
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
-	short surface_index_index = 0;
+	rendered_surface_count surface_index_index = 0;
 	long word_count = (structure_bsp->surfaces.count + LONG_BITS - 1) / LONG_BITS;
 	long word_index;
 
@@ -477,12 +477,12 @@ static void structure_render_dynamic_triangles_from_bitvector(
 }
 
 static void structure_render_dynamic_triangles_from_indices(
-	short surface_count,
+	rendered_surface_count surface_count,
 	long *surface_indices,
 	short *triangles)
 {
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
-	short surface_index_index;
+	rendered_surface_count surface_index_index;
 
 	structure_render_sort_surface_indices(surface_indices, surface_count);
 
@@ -508,7 +508,7 @@ static void structure_render_dynamic_triangles_from_indices(
 
 static long structure_render_build_dynamic_triangles(
 	long *surface_indices,
-	short surface_count,
+	rendered_surface_count surface_count,
 	unsigned long *surface_flags)
 {
 	struct structure_bsp *structure_bsp = global_structure_bsp_get();
@@ -557,7 +557,7 @@ static long structure_render_build_dynamic_triangles(
 
 static void structure_render_pass(
 	long *surface_indices,
-	short surface_count,
+	rendered_surface_count surface_count,
 	long dynamic_triangles_index,
 	void (*begin_lightmap)(struct bitmap_data const *lightmap_bitmap),
 	void (*draw_triangles)(
@@ -639,7 +639,7 @@ static void structure_render_pass(
 			struct structure_material *material;
 			struct shader *shader;
 			long *chunk_start;
-			short chunk_count;
+			rendered_surface_count chunk_count;
 
 			if (surface_index_cursor >= surface_index_end)
 			{
@@ -666,7 +666,7 @@ static void structure_render_pass(
 			while (surface_index_cursor < surface_index_end
 				&& *surface_index_cursor < material->first_surface_index + material->surface_count);
 
-			chunk_count = (short)(surface_index_cursor - chunk_start);
+			chunk_count = (rendered_surface_count)(surface_index_cursor - chunk_start);
 
 			if (breakable_surface_extant(material->breakable_surface_index))
 			{
@@ -717,7 +717,7 @@ static void structure_render_pass(
 	match_vassert(
 		"c:\\halo\\SOURCE\\structures\\structure_render.c",
 		599,
-		surface_index_cursor >= surface_index_end,
+		surface_index_cursor >= surface_index_end HALO2(|| HALO2_SCRIPTS_LEVEL()),
 		"there are more surfaces than materials that reference them, stupid.");
 
 	return;
@@ -830,7 +830,7 @@ void structure_render_diffuse_texture(
 			NULL,
 			NULL);
 
-		rasterizer_environment_diffuse_textures_end();
+		rasterizer_environment_diffuse_textures_end(); HALO2_HOOK_ENVIRONMENT_GLOW();
 	}
 
 	profile_exit(render_structure_diffuse_textures_section);

@@ -108,11 +108,6 @@ build does not know), and a name's tier (_server_badge_tier_none for none) */
 const char *server_badge_tier_name(int tier);
 int server_badge_tier_number(const char *name);
 
-/* a certificate from its file's text (lowercase or uppercase hexadecimal on
-one line; lines starting with '#' and blank lines skipped): its size, 0 if
-there is none */
-int server_badge_from_text(const char *text, unsigned char *certificate, int size);
-
 /* ---------- what a game made of the hosts it joined
 
 The list's badge is the site's word; a game that joins the host checks it

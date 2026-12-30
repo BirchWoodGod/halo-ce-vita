@@ -1,0 +1,199 @@
+# tools/test_rd_lower.py's table: each input of rd_lower.h's lowering and
+# the fields it lands in (the pipeline key, the pixel variant, the draw
+# record, the stages' values), or "-" and why it lands nowhere. Stage states
+# are stage 0's; stages 1 to 3 are checked against them. program_words: the
+# render states the rd_ draw hash takes as they are, the pixel program's
+# words. A change to the lowering changes this table with it, reviewed.
+
+D3DRS_PS_MIN: program_words
+D3DRS_PSALPHAINPUTS1: program_words
+D3DRS_PSALPHAINPUTS2: program_words
+D3DRS_PSALPHAINPUTS3: program_words
+D3DRS_PSALPHAINPUTS4: program_words
+D3DRS_PSALPHAINPUTS5: program_words
+D3DRS_PSALPHAINPUTS6: program_words
+D3DRS_PSALPHAINPUTS7: program_words
+D3DRS_PSFINALCOMBINERINPUTSABCD: program_words
+D3DRS_PSFINALCOMBINERINPUTSEFG: program_words
+D3DRS_PSCONSTANT0_0: program_words
+D3DRS_PSCONSTANT0_1: program_words
+D3DRS_PSCONSTANT0_2: program_words
+D3DRS_PSCONSTANT0_3: program_words
+D3DRS_PSCONSTANT0_4: program_words
+D3DRS_PSCONSTANT0_5: program_words
+D3DRS_PSCONSTANT0_6: program_words
+D3DRS_PSCONSTANT0_7: program_words
+D3DRS_PSCONSTANT1_0: program_words
+D3DRS_PSCONSTANT1_1: program_words
+D3DRS_PSCONSTANT1_2: program_words
+D3DRS_PSCONSTANT1_3: program_words
+D3DRS_PSCONSTANT1_4: program_words
+D3DRS_PSCONSTANT1_5: program_words
+D3DRS_PSCONSTANT1_6: program_words
+D3DRS_PSCONSTANT1_7: program_words
+D3DRS_PSALPHAOUTPUTS0: program_words
+D3DRS_PSALPHAOUTPUTS1: program_words
+D3DRS_PSALPHAOUTPUTS2: program_words
+D3DRS_PSALPHAOUTPUTS3: program_words
+D3DRS_PSALPHAOUTPUTS4: program_words
+D3DRS_PSALPHAOUTPUTS5: program_words
+D3DRS_PSALPHAOUTPUTS6: program_words
+D3DRS_PSALPHAOUTPUTS7: program_words
+D3DRS_PSRGBINPUTS0: program_words
+D3DRS_PSRGBINPUTS1: program_words
+D3DRS_PSRGBINPUTS2: program_words
+D3DRS_PSRGBINPUTS3: program_words
+D3DRS_PSRGBINPUTS4: program_words
+D3DRS_PSRGBINPUTS5: program_words
+D3DRS_PSRGBINPUTS6: program_words
+D3DRS_PSRGBINPUTS7: program_words
+D3DRS_PSCOMPAREMODE: program_words
+D3DRS_PSFINALCOMBINERCONSTANT0: program_words
+D3DRS_PSFINALCOMBINERCONSTANT1: program_words
+D3DRS_PSRGBOUTPUTS0: program_words
+D3DRS_PSRGBOUTPUTS1: program_words
+D3DRS_PSRGBOUTPUTS2: program_words
+D3DRS_PSRGBOUTPUTS3: program_words
+D3DRS_PSRGBOUTPUTS4: program_words
+D3DRS_PSRGBOUTPUTS5: program_words
+D3DRS_PSRGBOUTPUTS6: program_words
+D3DRS_PSRGBOUTPUTS7: program_words
+D3DRS_PSCOMBINERCOUNT: program_words
+D3DRS_54: program_words
+D3DRS_PSDOTMAPPING: variant.dot_mapping, program_words
+D3DRS_PSINPUTTEXTURE: variant.input_texture, program_words
+D3DRS_ZFUNC: key.depth_compare
+D3DRS_ALPHAFUNC: variant.alpha_compare
+D3DRS_ALPHABLENDENABLE: key.flags
+D3DRS_ALPHATESTENABLE: variant.alpha_test
+D3DRS_ALPHAREF: record.alpha_reference
+D3DRS_SRCBLEND: key.blend_source, key.alpha_source
+D3DRS_DESTBLEND: key.blend_destination, key.alpha_destination
+D3DRS_ZWRITEENABLE: key.flags
+D3DRS_DITHERENABLE: - the Xbox's dithering of 16-bit targets: the game never sets it, and no backend reads it
+D3DRS_SHADEMODE: - flat shading: the game never sets it, and no backend reads it
+D3DRS_COLORWRITEENABLE: key.color_write
+D3DRS_STENCILZFAIL: key.stencil_operations[1], key.stencil_operations[4]
+D3DRS_STENCILPASS: key.stencil_operations[2], key.stencil_operations[5]
+D3DRS_STENCILFUNC: key.stencil_compare, key.back_stencil_compare
+D3DRS_STENCILREF: record.stencil_reference
+D3DRS_STENCILMASK: key.stencil_read_mask
+D3DRS_STENCILWRITEMASK: key.stencil_write_mask
+D3DRS_BLENDOP: key.blend_operation, key.alpha_operation
+D3DRS_BLENDCOLOR: record.blend_constant
+D3DRS_SWATHWIDTH: - the Xbox's fill swath, a speed setting with no effect on pixels: the game never sets it, and no backend reads it
+D3DRS_POLYGONOFFSETZSLOPESCALE: record.slope_bias
+D3DRS_POLYGONOFFSETZOFFSET: record.depth_bias
+D3DRS_POINTOFFSETENABLE: - the ZBias setter writes it with D3DRS_SOLIDOFFSETENABLE; the game draws no points
+D3DRS_WIREFRAMEOFFSETENABLE: - the ZBias setter writes it with D3DRS_SOLIDOFFSETENABLE, whose bit stands for both; the game's wireframe is debug only
+D3DRS_SOLIDOFFSETENABLE: key.flags
+D3DRS_FOGENABLE: variant.fog
+D3DRS_FOGTABLEMODE: variant.fog_mode
+D3DRS_FOGSTART: record.fog_start
+D3DRS_FOGEND: record.fog_end
+D3DRS_FOGDENSITY: record.fog_density
+D3DRS_RANGEFOGENABLE: - fixed-function fog (the game's vertex programs write fog themselves): the game never sets it, and no backend reads it
+D3DRS_WRAP0: - cylindrical texture wrapping: the game never sets it, and no backend reads it
+D3DRS_WRAP1: - cylindrical texture wrapping: the game never sets it, and no backend reads it
+D3DRS_WRAP2: - cylindrical texture wrapping: the game never sets it, and no backend reads it
+D3DRS_WRAP3: - cylindrical texture wrapping: the game never sets it, and no backend reads it
+D3DRS_LIGHTING: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing
+D3DRS_SPECULARENABLE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing
+D3DRS_LOCALVIEWER: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_COLORVERTEX: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_BACKSPECULARMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_BACKDIFFUSEMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_BACKAMBIENTMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_BACKEMISSIVEMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_SPECULARMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_DIFFUSEMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_AMBIENTMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_EMISSIVEMATERIALSOURCE: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_BACKAMBIENT: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_AMBIENT: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing; the game never sets it
+D3DRS_POINTSIZE: - points: the game draws none and never sets it
+D3DRS_POINTSIZE_MIN: - points: the game draws none and never sets it
+D3DRS_POINTSPRITEENABLE: - points: the game draws none and never sets it
+D3DRS_POINTSCALEENABLE: - points: the game draws none and never sets it
+D3DRS_POINTSCALE_A: - points: the game draws none and never sets it
+D3DRS_POINTSCALE_B: - points: the game draws none and never sets it
+D3DRS_POINTSCALE_C: - points: the game draws none and never sets it
+D3DRS_POINTSIZE_MAX: - points: the game draws none and never sets it
+D3DRS_PATCHEDGESTYLE: - curved patches: the game never sets it, and no backend reads it
+D3DRS_PATCHSEGMENTS: - curved patches: the game never sets it, and no backend reads it
+D3DRS_PSTEXTUREMODES: variant.texture_modes
+D3DRS_VERTEXBLEND: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing
+D3DRS_FOGCOLOR: record.fog_color
+D3DRS_FILLMODE: key.flags
+D3DRS_BACKFILLMODE: - back faces filled as the front's (D3DRS_FILLMODE): the game sets it; the Direct3D 8 layer stores it and nothing draws by it
+D3DRS_TWOSIDEDLIGHTING: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing
+D3DRS_NORMALIZENORMALS: - fixed-function vertex work: every draw of the game's goes through a vertex program, where it does nothing
+D3DRS_ZENABLE: key.flags
+D3DRS_STENCILENABLE: key.flags, key.stencil_operations[0], key.stencil_operations[1], key.stencil_operations[2], key.stencil_operations[3], key.stencil_operations[4], key.stencil_operations[5]
+D3DRS_STENCILFAIL: key.stencil_operations[0], key.stencil_operations[3]
+D3DRS_FRONTFACE: key.front_face
+D3DRS_CULLMODE: key.cull
+D3DRS_TEXTUREFACTOR: record.texture_factor
+D3DRS_ZBIAS: - the Direct3D 8 layer writes it as D3DRS_SOLIDOFFSETENABLE and D3DRS_POLYGONOFFSETZOFFSET (D3DDevice_SetRenderState_ZBias), which are lowered
+D3DRS_LOGICOP: - the Xbox's logic operation on pixels: the game sets it; the Direct3D 8 layer stores it and nothing draws by it
+D3DRS_EDGEANTIALIAS: - the Xbox's line smoothing: the game sets it; the Direct3D 8 layer stores it and nothing draws by it
+D3DRS_MULTISAMPLEANTIALIAS: - the Xbox's anti-aliasing: the port's is a look, not the game's
+D3DRS_MULTISAMPLEMASK: - the Xbox's anti-aliasing: the port's is a look, not the game's
+D3DRS_MULTISAMPLETYPE: - the Xbox's anti-aliasing: the port's is a look, not the game's
+D3DRS_SHADOWFUNC: - the Xbox's shadow-buffer comparison: the game sets it; the Direct3D 8 layer stores it and nothing draws by it
+D3DRS_LINEWIDTH: key.line_width
+D3DRS_DXT1NOISEENABLE: - the Xbox's DXT1 decode noise: the textures' decoding is the content's (the DXT decoder), not a draw's
+D3DRS_YUVENABLE: - YUV textures: the game sets it; the Direct3D 8 layer stores it and nothing draws by it
+D3DRS_OCCLUSIONCULLENABLE: - the Xbox's hardware early culling, a speed setting with no effect on pixels
+D3DRS_STENCILCULLENABLE: - the Xbox's hardware early culling, a speed setting with no effect on pixels
+D3DRS_ROPZCMPALWAYSREAD: - the Xbox's depth read settings, a speed setting with no effect on pixels
+D3DRS_ROPZREAD: - the Xbox's depth read settings, a speed setting with no effect on pixels
+D3DRS_DONOTCULLUNCOMPRESSED: - the Xbox's hardware early culling, a speed setting with no effect on pixels
+D3DTSS_COLOROP: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_COLORARG0: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_COLORARG1: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_COLORARG2: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_ALPHAOP: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_ALPHAARG0: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_ALPHAARG1: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_ALPHAARG2: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_RESULTARG: - the fixed-function texture stages: the game draws through the combiners (the pixel program's words); the game never sets it, and no backend reads it
+D3DTSS_TEXTURETRANSFORMFLAGS: - fixed-function texture transforms: the game never sets it, and no backend reads it
+D3DTSS_ADDRESSU: record.samplers[0].address[0]
+D3DTSS_ADDRESSV: record.samplers[0].address[1]
+D3DTSS_ADDRESSW: record.samplers[0].address[2]
+D3DTSS_MAGFILTER: record.samplers[0].magnify
+D3DTSS_MINFILTER: record.samplers[0].minify
+D3DTSS_MIPFILTER: record.samplers[0].mip
+D3DTSS_MIPMAPLODBIAS: record.samplers[0].lod_bias
+D3DTSS_MAXMIPLEVEL: record.samplers[0].top_level
+D3DTSS_MAXANISOTROPY: record.samplers[0].anisotropy
+D3DTSS_COLORKEYOP: variant.color_key_operation[0]
+D3DTSS_COLORSIGN: variant.color_sign[0]
+D3DTSS_ALPHAKILL: variant.alpha_kill[0]
+D3DTSS_BUMPENVMAT00: stage_values[0].bump_matrix[0]
+D3DTSS_BUMPENVMAT01: stage_values[0].bump_matrix[1]
+D3DTSS_BUMPENVMAT11: stage_values[0].bump_matrix[3]
+D3DTSS_BUMPENVMAT10: stage_values[0].bump_matrix[2]
+D3DTSS_BUMPENVLSCALE: stage_values[0].bump_scale
+D3DTSS_BUMPENVLOFFSET: stage_values[0].bump_offset
+D3DTSS_TEXCOORDINDEX: variant.texture_coordinate_index[0]
+D3DTSS_BORDERCOLOR: record.samplers[0].border
+D3DTSS_COLORKEYCOLOR: stage_values[0].color_key_color
+D3DTSS_31: - no state: the table's last slot
+input.viewport.x: record.viewport[0]
+input.viewport.y: record.viewport[1]
+input.viewport.width: record.viewport[2]
+input.viewport.height: record.viewport[3]
+input.minimum_z: record.depth_range[0]
+input.maximum_z: record.depth_range[1]
+input.color_format: key.color_format[0], key.color_count
+input.depth_format: key.depth_format
+input.texture_kind[0]: variant.texture_kind[0]
+input.texture_kind[1]: variant.texture_kind[1]
+input.texture_kind[2]: variant.texture_kind[2]
+input.texture_kind[3]: variant.texture_kind[3]
+input.hdr_kind: variant.extensions
+input.opensauce_model: variant.extensions
+input.opensauce_lightmap: variant.extensions
+input.mcc_bump_attenuation: variant.extensions

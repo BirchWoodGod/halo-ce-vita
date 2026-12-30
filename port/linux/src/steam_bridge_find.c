@@ -12,7 +12,8 @@ Where the bridge's client backend finds a steam_api library
 - macOS, Linux and the BSDs: MCC's library is a Windows one, and Steam
   itself ships none (only its client library, whose interfaces are not
   documented), so the steam_api library some other installed game ships,
-  found in steamapps/common within a bounded walk. One built for another
+  found in steamapps/common within a bounded walk (on Linux the newest SDK's
+  first: rank_libraries). One built for another
   architecture (an x86_64-only one under arm64) won't load, and the next
   is tried (steam_bridge_api.c).
 
@@ -126,6 +127,105 @@ static void walk(struct walk *state, const char *folder, int depth)
 	posix_directory_close(directory);
 }
 
+#ifdef __linux__
+enum
+{
+	/* the libraries a Linux walk gathers before it picks (rank_libraries) */
+	LINUX_CANDIDATES = 32,
+};
+
+void platform_log(const char *format, ...);
+
+/* whether a library's file names SteamAPI_InitFlat (SDK 1.58 and later):
+its export's name, as its dynamic string table holds it, ended by a zero.
+Read, not loaded: loading runs the library's own code */
+static int exports_init_flat(const char *path)
+{
+	static const char name[] = "SteamAPI_InitFlat";
+	enum { NAME = sizeof(name), CHUNK = 65536, MOST = 64 << 20 };
+	unsigned char *buffer = malloc(CHUNK + NAME);
+	FILE *file = buffer ? fopen(path, "rb") : NULL;
+	size_t kept = 0, got, read_in = 0, index;
+	int found = 0;
+
+	while (file && !found && read_in < MOST && (got = fread(buffer + kept, 1, CHUNK, file)) > 0)
+	{
+		size_t have = kept + got;
+
+		read_in += got;
+		for (index = 0; index + NAME <= have && !found; index++)
+		{
+			if (buffer[index] == 'S' && !memcmp(buffer + index, name, NAME))
+				found = 1;
+		}
+		/* (a name across two reads: the last bytes kept for the next) */
+		kept = have < NAME - 1 ? have : NAME - 1;
+		memmove(buffer, buffer + have - kept, kept);
+	}
+	if (file)
+		fclose(file);
+	free(buffer);
+	return found;
+}
+
+/* the game folder a library is in (the name after steamapps/common), for
+the log: never the player's own folders */
+static const char *library_game(const char *path, char *game, size_t size)
+{
+	const char *common = strstr(path, "/steamapps/common/");
+	size_t length;
+
+	if (!common)
+		return "another folder";
+	common += strlen("/steamapps/common/");
+	length = strcspn(common, "/");
+	snprintf(game, size, "%.*s", (int)length, common);
+	return game;
+}
+
+/* game issue #2468: any game's library may be the one found first, and an
+old one crashed in the Workshop's first item query. The libraries found are
+ranked: one exporting SteamAPI_InitFlat (the newest SDKs) first, then the
+newest file; the rest stay after them, each tried in turn if the one before
+won't load (steam_bridge_api.c) */
+static int rank_libraries(char (*found)[STEAM_BRIDGE_PATH_SIZE], int count,
+	char (*paths)[STEAM_BRIDGE_PATH_SIZE], int maximum)
+{
+	int flat[LINUX_CANDIDATES], used[LINUX_CANDIDATES], index, out, best;
+	posix_ulong time[LINUX_CANDIDATES];
+	char game[128];
+
+	for (index = 0; index < count; index++)
+	{
+		struct posix_file_information information;
+
+		flat[index] = exports_init_flat(found[index]);
+		time[index] = posix_stat(found[index], &information) == 0 ? information.modification_seconds : 0;
+		used[index] = 0;
+	}
+	for (out = 0; out < maximum && out < count; out++)
+	{
+		best = -1;
+		for (index = 0; index < count; index++)
+		{
+			if (!used[index] && (best < 0 || flat[index] > flat[best] ||
+				(flat[index] == flat[best] && time[index] > time[best])))
+			{
+				best = index;
+			}
+		}
+		used[best] = 1;
+		snprintf(paths[out], STEAM_BRIDGE_PATH_SIZE, "%s", found[best]);
+		if (!out)
+			platform_log("Workshop: the steam_api library first tried is %s's, of %d found (%s)",
+				library_game(found[best], game, sizeof(game)), count,
+				flat[best] ? "the newest SDK's: it has SteamAPI_InitFlat" :
+				"none has SteamAPI_InitFlat: the newest file");
+	}
+	return out;
+}
+#endif
+
 #if !defined(_WIN32) || defined(_WIN64)
 /* the Steam libraries walked: MCC's install on Windows, the games elsewhere */
 static int walk_libraries(char (*paths)[STEAM_BRIDGE_PATH_SIZE], int maximum)
@@ -133,12 +233,24 @@ static int walk_libraries(char (*paths)[STEAM_BRIDGE_PATH_SIZE], int maximum)
 	char (*libraries)[STEAM_WORKSHOP_PATH_SIZE] = malloc(sizeof(*libraries) * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
 	int count = libraries ? steam_workshop_libraries(libraries, STEAM_WORKSHOP_MAXIMUM_LIBRARIES) : 0, index;
 	struct walk state;
+#ifdef __linux__
+	/* (Linux: more gathered than asked for, then ranked: rank_libraries) */
+	char (*found)[STEAM_BRIDGE_PATH_SIZE] = malloc(sizeof(*found) * LINUX_CANDIDATES);
 
+	if (!found)
+	{
+		free(libraries);
+		return 0;
+	}
+	state.paths = found;
+	state.maximum = LINUX_CANDIDATES;
+#else
 	state.paths = paths;
 	state.maximum = maximum;
+#endif
 	state.count = 0;
 	state.budget = WALK_BUDGET;
-	for (index = 0; index < count && state.count < maximum; index++)
+	for (index = 0; index < count && state.count < state.maximum; index++)
 	{
 		char folder[STEAM_WORKSHOP_PATH_SIZE + 64];
 
@@ -151,7 +263,13 @@ static int walk_libraries(char (*paths)[STEAM_BRIDGE_PATH_SIZE], int maximum)
 #endif
 	}
 	free(libraries);
+#ifdef __linux__
+	count = rank_libraries(found, state.count, paths, maximum);
+	free(found);
+	return count;
+#else
 	return state.count;
+#endif
 }
 #endif
 

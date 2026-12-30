@@ -19,7 +19,12 @@ makes its own, and keeps them in its cache.
 
 ```
 python3 tools/shader_keys.py record --build build/macos/chupathingy
+python3 tools/shader_keys.py record --build build/macos/chupathingy --renderer bgfx --output bgfx/bgfx.keys
+python3 tools/shader_keys.py merge port/assets/shaders/stock.keys port/assets/shaders bgfx
 ```
+
+The second run plays each map on bgfx, so its lists have the pipelines
+(`s` lines) too; merging keeps both.
 
 runs the build on each stock map with `debug.draw_every_shader`: the map's
 first frame is drawn first, unseen, through every shader its tags hold
@@ -38,6 +43,7 @@ chupathingy shader keys 1
 p <number> <slot>:<value> ...
 map <name>
 k <vertex code> <flags> <packed mask> <pixel key number>
+s <vertex code> <flags> <packed mask> <pixel key number> <state> <stencil> <target>
 ```
 
 - `p` numbers a pixel shader key for the `k` lines after it, until another
@@ -49,7 +55,9 @@ k <vertex code> <flags> <packed mask> <pixel key number>
   coverage alpha, 118 per-pixel lighting, 119 the alpha test's samples, 120
   point thresholds, 121 the Light effects, 122 an MCC map's bump
   attenuation, 123 display.hdr's glow (a draw brightened past white), 124
-  the high-res text's distance fields (texture 0 is their atlas). A
+  the high-res text's distance fields (texture 0 is their atlas), 125 an
+  OpenSauce map's model shader extensions (their parts' bits), 126 an
+  OpenSauce map's directional lightmaps. A
   new field takes the next number, and a number is never used again, so
   an older list still reads: a slot a build doesn't know is skipped, and a
   field a list doesn't give is 0.
@@ -59,6 +67,17 @@ k <vertex code> <flags> <packed mask> <pixel key number>
   words as little-endian bytes), its flags (1 immediate mode, 2 lit for each
   pixel, 4 drawn with a depth bias, 8 the Light effects' form) and its packed attributes, in
   hexadecimal, and the number of its pixel key.
+
+- `s` is a pipeline, for bgfx: a key as `k` has it, then the draw's bgfx
+  state without `BGFX_STATE_MSAA`, its stencil (the front's in the low 32
+  bits, the back's in the high), and the kinds of target it drew into (the
+  color target's in the low 4 bits, the depth buffer's in the next 4: 1 one
+  of the game's own size, 2 one of the screen's pixels, 3 the back buffer).
+  Metal and Vulkan make a pipeline at the first draw of each program, state
+  and kind of target, so bgfx draws each listed one into a small target of
+  its own at the loading screen, as this machine's settings make that kind
+  (its samples, display.hdr), and play doesn't stop for it. A build without
+  `s` lines skips them, as it skips any line it doesn't know.
 
 Every value is written out as a number, so a list is the same on every
 machine, whatever its byte order or word size.

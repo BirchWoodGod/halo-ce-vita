@@ -1,8 +1,8 @@
 {
   "about": [
-    "What every download's THIRD-PARTY-NOTICES.txt lists (tools/third_party_notices.py writes it at build time; tools/test_third_party_notices.py checks this list).",
+    "What every download's THIRD-PARTY-NOTICES.txt lists (tools/third_party_notices.py writes it at build time).",
     "One entry per component built into the game or the dedicated server: what it is for, its copyright lines, and the license files whose full texts the notices carry.",
-    "packages: the downloads it is in (game, server). requires: only when the build has it (sdl3: the SDL3 library ships with the game; bgfx: the bgfx renderer; vulkan: bgfx's Vulkan renderer, Linux and Windows; spirv-cross: bgfx's SPIRV-Cross, macOS and 64-bit Windows; appimage: the Linux AppImage's own runtime; vulkan-android: the 64-bit Android app's Vulkan renderer).",
+    "packages: the downloads it is in (game, server). requires: only when the build has it (sdl3: the SDL3 library ships with the game; bgfx: the bgfx renderer; vulkan: bgfx's Vulkan renderer, Linux and Windows; spirv-cross: bgfx's SPIRV-Cross, macOS and 64-bit Windows; appimage: the Linux AppImage's own runtime; ffmpeg: the movies' FFmpeg, built into every game but one made with configure.py --without-ffmpeg; vulkan-android: the 64-bit Android app's Vulkan renderer).",
     "shared: a license text printed once at the end (shared_texts) for every entry under it. covers: the folders and files in the repository the entry accounts for. fetched: where a build puts the license of a library it downloads, compared with the copy here (port/notices).",
     "A new library in port/third_party, or a new font or data set, needs an entry here, or the test fails."
   ],
@@ -16,7 +16,7 @@
     {
       "name": "SDL3",
       "use": "The game's window, input, sound and files (beside the game on Linux and Windows, inside the app on macOS and Android).",
-      "source": "https://github.com/libsdl-org/SDL (release 3.4.16)",
+      "source": "https://github.com/libsdl-org/SDL (release 3.4.16; 3.4.22 on Linux, with our changes in tools/sdl-patches)",
       "copyright": [
         "Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>"
       ],
@@ -248,25 +248,6 @@
       ]
     },
     {
-      "name": "bcdec",
-      "use": "Decoding Halo MCC maps' compressed textures.",
-      "source": "https://github.com/iOrange/bcdec",
-      "copyright": [
-        "Copyright (c) 2022 Sergii Kudlai"
-      ],
-      "license": "MIT (bcdec is offered under MIT or the Unlicense)",
-      "files": [
-        "port/third_party/bcdec/LICENSE"
-      ],
-      "packages": [
-        "game",
-        "server"
-      ],
-      "covers": [
-        "port/third_party/bcdec"
-      ]
-    },
-    {
       "name": "stb",
       "use": "Fonts, pictures, screenshots and Ogg Vorbis sound.",
       "source": "https://github.com/nothings/stb",
@@ -341,21 +322,109 @@
       ]
     },
     {
-      "name": "Jolt Physics",
-      "use": "The ragdolls' physics (display.ragdolls).",
-      "source": "https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
+      "name": "FFmpeg",
+      "use": "Playing the Bink movies (the intro, the attract movies, the credits and a map pack's own), and encoding clips (F10) where the build has them.",
+      "source": "https://ffmpeg.org (release 7.1, built from its release tarball by tools/ffmpeg_build.py: the Bink demuxer and decoders, the file protocol, swscale, swresample, and for clips the MP4 muxer, the AAC and MPEG-4 Part 2 encoders, VideoToolbox's H.264 on macOS, Media Foundation's H.264 on Windows and VAAPI's H.264 on Linux; nothing else)",
       "copyright": [
-        "Copyright 2021 Jorrit Rouwe"
+        "Copyright (c) 2000-2024 the FFmpeg developers"
       ],
-      "license": "MIT",
+      "license": "LGPL-2.1-or-later (built without FFmpeg's GPL and nonfree parts). The libraries are linked into the game statically. {ffmpeg_source} The game's own source, with the scripts that build these libraries, is at {game_source}, so they can be rebuilt and linked again.",
       "files": [
-        "port/third_party/jolt/LICENSE"
+        "port/notices/FFmpeg-LICENSE.txt"
       ],
       "packages": [
         "game"
       ],
+      "requires": "ffmpeg",
       "covers": [
-        "port/third_party/jolt"
+        "port/notices/FFmpeg-LICENSE.txt"
+      ],
+      "fetched": [
+        "build/*/ffmpeg/src/COPYING.LGPLv2.1",
+        "build/*/third_party/ffmpeg-*/src/COPYING.LGPLv2.1",
+        "build/*/ffmpeg-guest/src/COPYING.LGPLv2.1"
+      ]
+    },
+    {
+      "name": "FFmpeg's WMA decoder",
+      "use": "Halo 2 mode: the WMA sounds of Halo 2's maps (the main menu music, the multiplayer announcer), decoded as they load.",
+      "source": "https://ffmpeg.org (release 8.1.1: libavcodec's WMA version 1 and 2 decoder, without libavcodec itself; port/third_party/ffmpeg-wma/PORT.md)",
+      "copyright": [
+        "Copyright (c) 2002-2007 The FFmpeg Project",
+        "Copyright (c) 2005-2006 Oded Shimon",
+        "Copyright (c) 2006-2007 Maxim Gavrilov"
+      ],
+      "license": "LGPL-2.1-or-later. Its source is in the game's own source, at {game_source}, so it can be changed and linked again.",
+      "files": [
+        "port/third_party/ffmpeg-wma/COPYING.LGPLv2.1"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/ffmpeg-wma"
+      ]
+    },
+    {
+      "name": "CELT",
+      "use": "Halo 2 and Halo 3 modes: the CELT sounds of MCC's Halo CE banks (dialogue, music and streamed sounds), decoded as they load.",
+      "source": "https://downloads.xiph.org/releases/celt/celt-0.11.0.tar.gz (release 0.11.0: its library files, unchanged; port/third_party/celt/README.md)",
+      "copyright": [
+        "Copyright 2001-2011 Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Xiph.Org Foundation, Gregory Maxwell, Mark Borgerding, and other contributors"
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/third_party/celt/COPYING"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/celt"
+      ]
+    },
+    {
+      "name": "libva headers",
+      "use": "Clips on Linux (F10): the VAAPI headers FFmpeg's H.264 encoder is built with. libva itself is the system's own, loaded when clips start, and is not in the download.",
+      "source": "https://github.com/intel/libva (release 2.22.0: its headers, from the release tarball, tools/ffmpeg_build.py)",
+      "copyright": [
+        "Copyright (c) 2007-2009 Intel Corporation. All Rights Reserved."
+      ],
+      "license": "MIT",
+      "files": [
+        "port/notices/libva-LICENSE.txt"
+      ],
+      "packages": [
+        "game"
+      ],
+      "requires": "libva",
+      "covers": [
+        "port/notices/libva-LICENSE.txt"
+      ],
+      "fetched": [
+        "build/*/ffmpeg/va/src/COPYING"
+      ]
+    },
+    {
+      "name": "Rukus (with Jolt Physics)",
+      "use": "The physics of the ragdolls (display.ragdolls) and of Halo 2 mode's loose objects and vehicle hulls, in the game and in the Halo 2 dedicated server.",
+      "source": "Rukus, Chupathingy's physics module, built on https://github.com/jrouwe/JoltPhysics (release 5.5.0)",
+      "copyright": [
+        "Copyright 2026 Milenko x Horrible Dev",
+        "Copyright 2021 Jorrit Rouwe"
+      ],
+      "license": "MIT",
+      "files": [
+        "port/third_party/rukus/LICENSE"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/rukus"
       ]
     },
     {
@@ -375,6 +444,25 @@
       ],
       "covers": [
         "port/third_party/smaa"
+      ]
+    },
+    {
+      "name": "Xenia (the Xbox 360's texture layout)",
+      "use": "Reading Xbox 360 textures in Halo 3 mode: the tiled layout's block offsets (port/linux/game/halo2/h3_x360.c, tiled_offset, after Xenia's GetTiledOffset2D) and the CTX1 normal maps' layout (port/linux/game/halo2/h3_level.c).",
+      "source": "https://github.com/xenia-project/xenia",
+      "copyright": [
+        "Copyright (c) 2015, Ben Vanik."
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/notices/xenia-LICENSE.txt"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/linux/game/halo2/h3_x360.c"
       ]
     },
     {
@@ -398,7 +486,7 @@
     },
     {
       "name": "bgfx, bx and bimg",
-      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds.",
+      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds and Android.",
       "source": "https://github.com/bkaradzic/bgfx, https://github.com/bkaradzic/bx, https://github.com/bkaradzic/bimg (tools/bgfx_build.py)",
       "copyright": [
         "Copyright 2010-2026 Branimir Karadzic"
@@ -486,7 +574,7 @@
     },
     {
       "name": "Vulkan headers",
-      "use": "The bgfx renderer's Vulkan back end (Linux and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
+      "use": "The bgfx renderer's Vulkan back end (Linux, FreeBSD and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
       "source": "https://github.com/KhronosGroup/Vulkan-Headers (as bgfx carries them, 3rdparty/khronos/vulkan-local)",
       "copyright": [
         "Copyright 2014-2026 The Khronos Group Inc."
@@ -498,6 +586,22 @@
       ],
       "requires": "vulkan",
       "covers": []
+    },
+    {
+      "name": "Vulkan headers (ray tracing)",
+      "use": "display.ray_tracing's Vulkan side path (64-bit Linux): the Khronos Vulkan headers, compiled in.",
+      "source": "https://github.com/KhronosGroup/Vulkan-Headers (header version 361)",
+      "copyright": [
+        "Copyright 2015-2026 The Khronos Group Inc."
+      ],
+      "license": "Apache-2.0 (the headers are offered under Apache-2.0 or MIT; this build takes Apache-2.0)",
+      "shared": "Apache-2.0",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/third_party/vulkan-headers"
+      ]
     },
     {
       "name": "SPIR-V headers",
@@ -582,17 +686,17 @@
       ]
     },
     {
-      "name": "Chupathingy Titles and Newtown",
-      "use": "The menus' titles: Newtown by Roger White (public domain), respaced as Chupathingy Titles.",
+      "name": "Chupathingy Titles and Halo Classic Title",
+      "use": "The menus' titles: Halo Classic Title by Aaron Summers (public domain, CC0 1.0), prepared for the menus as Chupathingy Titles.",
       "source": "port/assets/fonts",
       "copyright": [
-        "Copyright 2026 The OpenCE Project Authors, for its changes to Newtown's spacing",
-        "Newtown: copyright (c) Roger White, 1994, released by its author into the public domain"
+        "Copyright 2026 OpenRift and The Chupathingy Project Authors, for Chupathingy Titles' changes to Halo Classic Title",
+        "Halo Classic Title: by Aaron Summers, 2026, dedicated by its author to the public domain (CC0 1.0)"
       ],
-      "license": "SIL Open Font License 1.1 (Chupathingy Titles); public domain (Newtown)",
+      "license": "SIL Open Font License 1.1 (Chupathingy Titles); CC0 1.0 (Halo Classic Title)",
       "files": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
-        "port/assets/fonts/Newtown-LICENSE.txt"
+        "port/assets/fonts/Classic-Title-LICENSE.txt"
       ],
       "packages": [
         "game",
@@ -601,8 +705,8 @@
       "covers": [
         "port/assets/fonts/ChupathingyTitles-OFL.txt",
         "port/assets/fonts/ChupathingyTitles-Regular.ttf",
-        "port/assets/fonts/Newtown-LICENSE.txt",
-        "port/assets/fonts/Newtown-Regular.ttf"
+        "port/assets/fonts/Classic-Title-LICENSE.txt",
+        "port/assets/fonts/classic_title.ttf"
       ]
     },
     {
@@ -674,7 +778,7 @@
       "use": "The scoreboard's platform marks (platform_icons.ttf).",
       "source": "port/linux/ui/fonts/platform_icons",
       "copyright": [
-        "Simple Icons (https://simpleicons.org): Windows, Apple, Linux, FreeBSD, Android, Steam Deck, Nintendo Switch, PlayStation and Xbox Series marks, CC0-1.0",
+        "Simple Icons (https://simpleicons.org): Windows, Apple, Linux, FreeBSD, Android, Steam Deck, Nintendo Switch, PlayStation, PlayStation 4 and Xbox Series marks, CC0-1.0",
         "Wikimedia Commons, \"Xbox Logo 2001.svg\": public domain",
         "The Xbox 360 ring and the Wii U GamePad: Chupathingy's own drawings, CC0-1.0"
       ],
@@ -710,6 +814,26 @@
       ]
     },
     {
+      "name": "Dynamic Lighting, Dynamic Shadows and shared renderer optimisations",
+      "use": "The Light effects (display.light_effects) and the lighting and shadow work brought over from GulchCE: port/linux/game/*_lighting.c and the changes marked as his in the game's sources.",
+      "source": "https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6",
+      "copyright": [
+        "Copyright chestahh (GulchCE)"
+      ],
+      "license": "GPL-3.0-or-later, like the rest of the game (offered by chestahh under AGPL-3.0-or-later or GPL-3.0-or-later; his lines only)",
+      "credit": "Dynamic Lighting, Dynamic Shadows and shared renderer optimisations by chestahh (https://github.com/chestahh), originally developed for GulchCE (https://github.com/chestahh/GulchCE). Original OpenCE port: https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6. Our changes are in the git history.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/linux/game/plasma_lighting.c",
+        "port/linux/game/muzzle_lighting.c",
+        "port/linux/game/rocket_lighting.c",
+        "port/linux/game/covenant_lighting.c",
+        "port/linux/game/covenant_emitter_lighting.c"
+      ]
+    },
+    {
       "name": "HD controller buttons",
       "use": "The Duke's, PlayStation's and Switch's buttons in the prompts (input.button_style, input.hud_buttons).",
       "source": "DKrumpp's hd_buttons_v1 (Chupathingy Discord, November 11, 2026)",
@@ -723,6 +847,39 @@
       ],
       "covers": [
         "port/assets/buttons_hd"
+      ]
+    },
+    {
+      "name": "Xbox 360 and Xbox Slim buttons",
+      "use": "The Xbox 360's and the Xbox Slim's buttons in the prompts (input.button_style = \"xbox_360\" and \"xbox_slim\").",
+      "source": "chester's redraws in OpenCE (pull request #953, commit 98f339e89, December 22, 2026)",
+      "copyright": [
+        "chester (chestahh)"
+      ],
+      "license": "GPL-3.0-or-later (relicensed by chester, with credit)",
+      "credit": "Xbox 360 and Xbox Slim controller buttons redrawn by chester (chestahh), from OpenCE, relicensed GPL-3.0-or-later with his permission. port/assets/buttons_360/README.md lists the files.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/assets/buttons_360"
+      ]
+    },
+    {
+      "name": "Dark Gems buttons",
+      "use": "The Duke's A, B, X and Y in the prompts when input.button_look is dark_gems.",
+      "source": "The menus' button redraws added to OpenCE by saulob (October 2, 2026) and adjusted by MrBruh (October 10, 2026), before its license change; the set OpenH1 shows as Dark Gems",
+      "copyright": [
+        "saulob",
+        "MrBruh"
+      ],
+      "license": "CC0-1.0",
+      "credit": "Dark Gems buttons by saulob and MrBruh (OpenCE, CC0 1.0), the set OpenH1 shows as Dark Gems.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/assets/buttons_dark"
       ]
     },
     {
@@ -908,6 +1065,24 @@
       "requires": "vulkan-android",
       "covers": [
         "port/notices/turnip-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "TLSF",
+      "use": "Project Ark's level builder: the heap it makes a level in.",
+      "source": "https://github.com/mattconte/tlsf (commit deff9ab509341f264addbd3c8ada533678591905)",
+      "copyright": [
+        "Copyright (c) 2006-2016, Matthew Conte"
+      ],
+      "license": "BSD-3-Clause",
+      "files": [
+        "port/third_party/tlsf/LICENSE"
+      ],
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/third_party/tlsf"
       ]
     }
   ]

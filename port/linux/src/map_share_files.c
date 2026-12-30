@@ -6,6 +6,7 @@ the map it serves, and the fetch's part file and result.
 */
 
 #include "platform.h"
+#include "posix.h"
 #include "map_share_files.h"
 #include "monocypher.h"
 #include "thread_stop.h"
@@ -307,15 +308,15 @@ int map_share_write_text(const char *path, const char *text)
 	size_t length = strlen(text);
 	int ok;
 
-	if (snprintf(temporary, sizeof(temporary), "%s.tmp", path) >= (int)sizeof(temporary))
+	if (!posix_temporary_path(path, temporary, sizeof(temporary)))
 		return 0;
 	file = fopen(temporary, "wb");
 	if (!file)
 		return 0;
 	ok = fwrite(text, 1, length, file) == length;
 	ok = fclose(file) == 0 && ok;
-	remove(path);
-	if (!ok || rename(temporary, path) != 0)
+	/* (over the old one in one step: never removed first) */
+	if (!ok || posix_replace_file(temporary, path) != 0)
 	{
 		remove(temporary);
 		return 0;

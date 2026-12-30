@@ -1119,7 +1119,7 @@ static void bomb_send_home(long player_index, short count)
 		real distance;
 		short place;
 
-		if (location->team_index != player->team_index ||
+		if ((location->team_index != player->team_index HALO2(&& !__extension__ ({ boolean h3_gameplay_neutral_start(struct player_starting_location const *); /* port: a Halo 3 level's neutral start is either team's (h3_gameplay.c) */ h3_gameplay_neutral_start(location); }))) ||
 			!match_game_type(game_engine_bomb, NUMBEROF(location->game_types), location->game_types))
 		{
 			continue;
@@ -1146,19 +1146,7 @@ static void bomb_send_home(long player_index, short count)
 		unit_kill_no_statistics(player->unit_index);
 		return;
 	}
-	{
-		struct player_starting_location *location = chosen[count % chosen_count];
-		real_point3d position = location->position;
-		real_vector3d forward;
-
-		vector3d_from_angle(&forward, location->facing);
-		position.z += 0.05f;
-		object_set_position(player->unit_index, &position, &forward, global_up3d);
-		unit->object.translational_velocity = *global_zero_vector3d;
-		unit->object.body_vitality = unit->object.maximum_body_vitality > 0.0f ? 1.0f : 0.0f;
-		if (unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 1.0f)
-			unit->object.shield_vitality = 1.0f;
-	}
+	game_engine_unit_to_starting_location(player->unit_index, chosen[count % chosen_count]);
 }
 
 static void bomb_start_round(boolean timed_out)

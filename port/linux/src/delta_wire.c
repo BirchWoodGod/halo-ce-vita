@@ -177,7 +177,11 @@ int delta_platform_policy_coop(int platform)
 	12 platform key (8)
 	20 build (the length's bytes)
 	then, from chupa-44b on, the game modes (4): a build before them reads
-	the fields it knows and sends none (read as 0) */
+	the fields it knows and sends none (read as 0)
+	then, from 0.9.3 on, the local players (1: 1 to 4) and 3 reserved
+	bytes: a build before them sends none (read as 0, not said)
+	then the second capability word (4) and the title features (4): a
+	build before them sends none (read as 0) */
 
 int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_wire_hello *hello)
 {
@@ -197,6 +201,17 @@ int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_w
 	read_text(payload + DELTA_WIRE_HELLO_SIZE, length, hello->build);
 	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE)
 		hello->modes = content_u32le(payload + DELTA_WIRE_HELLO_SIZE + length);
+	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE)
+		hello->local_players = payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE];
+	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE +
+		DELTA_WIRE_HELLO_WORDS_SIZE)
+	{
+		const unsigned char *words = payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
+			DELTA_WIRE_LOCAL_PLAYERS_SIZE;
+
+		hello->capabilities_2 = content_u32le(words);
+		hello->title_features = content_u32le(words + 4);
+	}
 	return 1;
 }
 
@@ -213,9 +228,19 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	delta_wire_write_key(payload + 12, &hello->key);
 	write_text(payload + DELTA_WIRE_HELLO_SIZE, hello->build, length);
 	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length, hello->modes);
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE] = hello->local_players;
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 1] = 0;
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 2] = 0;
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 3] = 0;
+	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE,
+		hello->capabilities_2);
+	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE + 4,
+		hello->title_features);
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_hello,
-		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE;
+		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE +
+		DELTA_WIRE_HELLO_WORDS_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
+		DELTA_WIRE_LOCAL_PLAYERS_SIZE + DELTA_WIRE_HELLO_WORDS_SIZE;
 }
 
 /* ---------- WELCOME
@@ -227,7 +252,10 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	12 legacy table serial (4)
 	16 platform key (8)
 	24 build
-	then, from chupa-44b on, the game modes (4), as HELLO's */
+	then, from chupa-44b on, the game modes (4), as HELLO's
+	then the host's second capability word (4), the agreed one (4), the
+	host's title features (4) and the agreed ones (4): a build before them
+	sends none (read as 0) */
 
 int delta_wire_read_welcome(const unsigned char *payload, int size, struct delta_wire_welcome *welcome)
 {
@@ -248,6 +276,15 @@ int delta_wire_read_welcome(const unsigned char *payload, int size, struct delta
 	read_text(payload + DELTA_WIRE_WELCOME_SIZE, length, welcome->build);
 	if (size >= DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE)
 		welcome->modes = content_u32le(payload + DELTA_WIRE_WELCOME_SIZE + length);
+	if (size >= DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_WELCOME_WORDS_SIZE)
+	{
+		const unsigned char *words = payload + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+
+		welcome->capabilities_2 = content_u32le(words);
+		welcome->agreed_2 = content_u32le(words + 4);
+		welcome->title_features = content_u32le(words + 8);
+		welcome->title_features_agreed = content_u32le(words + 12);
+	}
 	return 1;
 }
 
@@ -265,9 +302,18 @@ int delta_wire_write_welcome(unsigned char *data, delta_u32 session, const struc
 	delta_wire_write_key(payload + 16, &welcome->key);
 	write_text(payload + DELTA_WIRE_WELCOME_SIZE, welcome->build, length);
 	write_u32(payload + DELTA_WIRE_WELCOME_SIZE + length, welcome->modes);
+	{
+		unsigned char *words = payload + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+
+		write_u32(words, welcome->capabilities_2);
+		write_u32(words + 4, welcome->agreed_2);
+		write_u32(words + 8, welcome->title_features);
+		write_u32(words + 12, welcome->title_features_agreed);
+	}
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_welcome,
-		DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE;
+		DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_WELCOME_WORDS_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_WELCOME_SIZE + length + DELTA_WIRE_MODES_SIZE +
+		DELTA_WIRE_WELCOME_WORDS_SIZE;
 }
 
 /* ---------- ROSTER
@@ -285,7 +331,9 @@ int delta_wire_write_welcome(unsigned char *data, delta_u32 session, const struc
 	   16 profile revision (4)
 	   20 player ID (16)
 	An entry's size is fixed for this major: a later one appends fields
-	after the entries, not inside them. */
+	after the entries, not inside them.
+	then, when it fits in the datagram, the room's second capability word
+	(4): a build before it sends none (read as 0) */
 
 int delta_wire_read_roster(const unsigned char *payload, int size, struct delta_wire_roster *roster)
 {
@@ -318,6 +366,8 @@ int delta_wire_read_roster(const unsigned char *payload, int size, struct delta_
 		for (byte = 0; byte < DELTA_WIRE_PLAYER_ID_SIZE; byte++)
 			out->player_id[byte] = entry[20 + byte];
 	}
+	if (size >= DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE + DELTA_WIRE_ROSTER_WORDS_SIZE)
+		roster->room_capabilities_2 = content_u32le(payload + DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE);
 	return 1;
 }
 
@@ -326,6 +376,7 @@ int delta_wire_write_roster(unsigned char *data, delta_u32 session, const struct
 	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
 	int count = roster->count;
 	int index;
+	int size;
 
 	if (count > DELTA_WIRE_MAXIMUM_ROSTER_ENTRIES)
 		return 0;
@@ -347,9 +398,15 @@ int delta_wire_write_roster(unsigned char *data, delta_u32 session, const struct
 		for (byte = 0; byte < DELTA_WIRE_PLAYER_ID_SIZE; byte++)
 			entry[20 + byte] = in->player_id[byte];
 	}
-	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_roster,
-		DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE;
+	size = DELTA_WIRE_ROSTER_SIZE + count * DELTA_WIRE_ROSTER_ENTRY_SIZE;
+	/* (the room's second word, when it fits: a full roster has no room) */
+	if (size + DELTA_WIRE_ROSTER_WORDS_SIZE <= DELTA_WIRE_MAXIMUM_PAYLOAD)
+	{
+		write_u32(payload + size, roster->room_capabilities_2);
+		size += DELTA_WIRE_ROSTER_WORDS_SIZE;
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_roster, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
 }
 
 /* ---------- PROFILE
@@ -405,6 +462,147 @@ int delta_wire_write_party_tag(unsigned char *data, delta_u32 session, const uns
 		payload[byte] = tag ? tag[byte] : 0;
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_party_tag, DELTA_WIRE_PARTY_TAG_SIZE, session);
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_PARTY_TAG_SIZE;
+}
+
+/* ---------- MATCH_TICKET
+	0  the ticket (128, CMTK: docs/delta/peer.md, Match tickets) */
+
+int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket)
+{
+	int byte;
+
+	clear(ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+	if (!payload || size < DELTA_WIRE_MATCH_TICKET_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	for (byte = 0; byte < DELTA_WIRE_MATCH_TICKET_SIZE; byte++)
+		ticket[byte] = payload[byte];
+	return 1;
+}
+
+int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int byte;
+
+	if (!ticket)
+		return 0;
+	for (byte = 0; byte < DELTA_WIRE_MATCH_TICKET_SIZE; byte++)
+		payload[byte] = ticket[byte];
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_match_ticket, DELTA_WIRE_MATCH_TICKET_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE;
+}
+
+/* ---------- SCRIPT_LINE
+	0  the text's length (1, 1 to 255)
+	1  reserved (3)
+	4  the text (printable ASCII)
+SCRIPT_COMMAND
+	0  the password's length (1, 0 to 31)
+	1  the command's length (1, 1 to 255)
+	2  reserved (2)
+	4  the password (printable ASCII, no space), then the command (printable
+	   ASCII) */
+
+/* (printable ASCII, and no space where spaces is 0) */
+static int script_text_valid(const unsigned char *text, int length, int spaces)
+{
+	int index;
+
+	for (index = 0; index < length; index++)
+	{
+		if (text[index] < 0x20 || text[index] > 0x7E || (!spaces && text[index] == ' '))
+			return 0;
+	}
+	return 1;
+}
+
+int delta_wire_read_script_line(const unsigned char *payload, int size, struct delta_wire_script_line *line)
+{
+	int length;
+
+	line->length = 0;
+	line->text[0] = 0;
+	if (!payload || size < DELTA_WIRE_SCRIPT_LINE_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	length = payload[0];
+	if (length < 1 || size < DELTA_WIRE_SCRIPT_LINE_SIZE + length ||
+		!script_text_valid(payload + DELTA_WIRE_SCRIPT_LINE_SIZE, length, 1))
+	{
+		return 0;
+	}
+	copy(line->text, payload + DELTA_WIRE_SCRIPT_LINE_SIZE, length);
+	line->text[length] = 0;
+	line->length = length;
+	return 1;
+}
+
+int delta_wire_write_script_line(unsigned char *data, delta_u32 session, const struct delta_wire_script_line *line)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+
+	if (!line || line->length < 1 || line->length > DELTA_WIRE_SCRIPT_TEXT_SIZE ||
+		!script_text_valid((const unsigned char *)line->text, line->length, 1))
+	{
+		return 0;
+	}
+	clear(payload, DELTA_WIRE_SCRIPT_LINE_SIZE);
+	payload[0] = (unsigned char)line->length;
+	copy(payload + DELTA_WIRE_SCRIPT_LINE_SIZE, line->text, line->length);
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_script_line, DELTA_WIRE_SCRIPT_LINE_SIZE + line->length,
+		session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_SCRIPT_LINE_SIZE + line->length;
+}
+
+int delta_wire_read_script_command(const unsigned char *payload, int size, struct delta_wire_script_command *command)
+{
+	int password_length, length;
+	const unsigned char *text;
+
+	command->password_length = 0;
+	command->password[0] = 0;
+	command->length = 0;
+	command->text[0] = 0;
+	if (!payload || size < DELTA_WIRE_SCRIPT_COMMAND_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	password_length = payload[0];
+	length = payload[1];
+	text = payload + DELTA_WIRE_SCRIPT_COMMAND_SIZE;
+	if (password_length > DELTA_WIRE_SCRIPT_PASSWORD_SIZE || length < 1 ||
+		size < DELTA_WIRE_SCRIPT_COMMAND_SIZE + password_length + length ||
+		!script_text_valid(text, password_length, 0) || !script_text_valid(text + password_length, length, 1))
+	{
+		return 0;
+	}
+	copy(command->password, text, password_length);
+	command->password[password_length] = 0;
+	command->password_length = password_length;
+	copy(command->text, text + password_length, length);
+	command->text[length] = 0;
+	command->length = length;
+	return 1;
+}
+
+int delta_wire_write_script_command(unsigned char *data, delta_u32 session,
+	const struct delta_wire_script_command *command)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int length;
+
+	if (!command || command->password_length < 0 || command->password_length > DELTA_WIRE_SCRIPT_PASSWORD_SIZE ||
+		command->length < 1 || command->length > DELTA_WIRE_SCRIPT_TEXT_SIZE ||
+		!script_text_valid((const unsigned char *)command->password, command->password_length, 0) ||
+		!script_text_valid((const unsigned char *)command->text, command->length, 1))
+	{
+		return 0;
+	}
+	length = DELTA_WIRE_SCRIPT_COMMAND_SIZE + command->password_length + command->length;
+	clear(payload, DELTA_WIRE_SCRIPT_COMMAND_SIZE);
+	payload[0] = (unsigned char)command->password_length;
+	payload[1] = (unsigned char)command->length;
+	copy(payload + DELTA_WIRE_SCRIPT_COMMAND_SIZE, command->password, command->password_length);
+	copy(payload + DELTA_WIRE_SCRIPT_COMMAND_SIZE + command->password_length, command->text, command->length);
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_script_command, length, session);
+	return DELTA_WIRE_HEADER_SIZE + length;
 }
 
 /* ---------- TABLE
@@ -1557,6 +1755,176 @@ int delta_wire_write_lobby_state(unsigned char *data, delta_u32 session, const s
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_LOBBY_STATE_SIZE;
 }
 
+/* ---------- votes */
+
+/* a vote's name read: as many bytes as it says, at most the field,
+NUL-ended; FALSE for a control character */
+static int read_vote_name(const unsigned char *field, int length, char *name)
+{
+	int index;
+
+	if (length > DELTA_WIRE_VOTE_NAME_SIZE)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		if (field[index] < 0x20 || field[index] == 0x7F)
+			return 0;
+		name[index] = (char)field[index];
+	}
+	name[length] = 0;
+	return 1;
+}
+
+/* a vote's name written: its bytes up to the field, cut at a character's
+start (a name cut short elsewhere may end in part of one); how many */
+static int write_vote_name(unsigned char *field, const char *name)
+{
+	int length = 0;
+	int start;
+	int needs;
+	unsigned char lead;
+
+	while (name[length] && length < DELTA_WIRE_VOTE_NAME_SIZE)
+		length++;
+	start = length;
+	while (start > 0 && ((unsigned char)name[start - 1] & 0xC0) == 0x80)
+		start--;
+	if (start > 0 && (unsigned char)name[start - 1] >= 0xC0)
+	{
+		lead = (unsigned char)name[start - 1];
+		needs = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
+		if (length - (start - 1) < needs)
+			length = start - 1;
+	}
+	copy(field, name, length);
+	return length;
+}
+
+int delta_wire_read_vote_state(const unsigned char *payload, int size, struct delta_wire_vote_state *state)
+{
+	int entries;
+	int index;
+
+	clear(state, (int)sizeof(*state));
+	if (!payload || size < DELTA_WIRE_VOTE_STATE_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD || !payload[0])
+		return 0;
+	state->kind = payload[1];
+	state->state = payload[2];
+	state->result = payload[3];
+	state->generation = content_u32le(payload + 4);
+	state->seconds_left = payload[8];
+	state->choices = payload[9];
+	state->winner = payload[10];
+	state->flags = (unsigned char)(payload[11] & DELTA_WIRE_VOTE_KNOWN_FLAGS);
+	state->dealt_again = payload[12];
+	state->deals_again = payload[13];
+	state->needed = payload[14];
+	state->voters = payload[15];
+	copy(state->mine, payload + 16, DELTA_WIRE_VOTE_LOCAL_PLAYERS);
+	entries = state->choices + 1;
+	if (!state->generation || state->kind >= NUMBER_OF_DELTA_VOTE_KINDS || state->state >= NUMBER_OF_DELTA_VOTE_STATES ||
+		state->result >= NUMBER_OF_DELTA_VOTE_RESULTS || state->choices < 1 ||
+		state->choices > DELTA_WIRE_VOTE_MAXIMUM_CHOICES ||
+		(state->winner != DELTA_WIRE_VOTE_NONE && state->winner >= state->choices) ||
+		size < DELTA_WIRE_VOTE_STATE_SIZE + entries * DELTA_WIRE_VOTE_ENTRY_SIZE)
+	{
+		clear(state, (int)sizeof(*state));
+		return 0;
+	}
+	for (index = 0; index < entries; index++)
+	{
+		const unsigned char *entry = payload + DELTA_WIRE_VOTE_STATE_SIZE + index * DELTA_WIRE_VOTE_ENTRY_SIZE;
+
+		state->entries[index].votes = entry[0];
+		if (!read_vote_name(entry + 4, entry[2], state->entries[index].first) ||
+			!read_vote_name(entry + 4 + DELTA_WIRE_VOTE_NAME_SIZE, entry[3], state->entries[index].second))
+		{
+			clear(state, (int)sizeof(*state));
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int delta_wire_write_vote_state(unsigned char *data, delta_u32 session, const struct delta_wire_vote_state *state)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int entries;
+	int size;
+	int index;
+
+	if (!state->generation || state->kind >= NUMBER_OF_DELTA_VOTE_KINDS || state->state >= NUMBER_OF_DELTA_VOTE_STATES ||
+		state->result >= NUMBER_OF_DELTA_VOTE_RESULTS || state->choices < 1 ||
+		state->choices > DELTA_WIRE_VOTE_MAXIMUM_CHOICES || (state->flags & ~DELTA_WIRE_VOTE_KNOWN_FLAGS) ||
+		(state->winner != DELTA_WIRE_VOTE_NONE && state->winner >= state->choices))
+	{
+		return 0;
+	}
+	entries = state->choices + 1;
+	size = DELTA_WIRE_VOTE_STATE_SIZE + entries * DELTA_WIRE_VOTE_ENTRY_SIZE;
+	clear(payload, size);
+	payload[0] = DELTA_WIRE_VOTE_STATE_VERSION;
+	payload[1] = state->kind;
+	payload[2] = state->state;
+	payload[3] = state->result;
+	write_u32(payload + 4, state->generation);
+	payload[8] = state->seconds_left;
+	payload[9] = state->choices;
+	payload[10] = state->winner;
+	payload[11] = state->flags;
+	payload[12] = state->dealt_again;
+	payload[13] = state->deals_again;
+	payload[14] = state->needed;
+	payload[15] = state->voters;
+	copy(payload + 16, state->mine, DELTA_WIRE_VOTE_LOCAL_PLAYERS);
+	for (index = 0; index < entries; index++)
+	{
+		unsigned char *entry = payload + DELTA_WIRE_VOTE_STATE_SIZE + index * DELTA_WIRE_VOTE_ENTRY_SIZE;
+
+		entry[0] = state->entries[index].votes;
+		entry[2] = (unsigned char)write_vote_name(entry + 4, state->entries[index].first);
+		entry[3] = (unsigned char)write_vote_name(entry + 4 + DELTA_WIRE_VOTE_NAME_SIZE, state->entries[index].second);
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_vote_state, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
+}
+
+int delta_wire_read_vote_choice(const unsigned char *payload, int size, struct delta_wire_vote_choice *choice)
+{
+	clear(choice, (int)sizeof(*choice));
+	if (!payload || size < DELTA_WIRE_VOTE_CHOICE_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	choice->sequence = content_u32le(payload);
+	choice->generation = content_u32le(payload + 4);
+	choice->player = payload[8];
+	choice->choice = payload[9];
+	if (!choice->generation || choice->player >= DELTA_WIRE_VOTE_LOCAL_PLAYERS ||
+		(choice->choice > DELTA_WIRE_VOTE_REVOTE && choice->choice != DELTA_WIRE_VOTE_NONE))
+	{
+		clear(choice, (int)sizeof(*choice));
+		return 0;
+	}
+	return 1;
+}
+
+int delta_wire_write_vote_choice(unsigned char *data, delta_u32 session, const struct delta_wire_vote_choice *choice)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+
+	if (!choice->generation || choice->player >= DELTA_WIRE_VOTE_LOCAL_PLAYERS ||
+		(choice->choice > DELTA_WIRE_VOTE_REVOTE && choice->choice != DELTA_WIRE_VOTE_NONE))
+	{
+		return 0;
+	}
+	clear(payload, DELTA_WIRE_VOTE_CHOICE_SIZE);
+	write_u32(payload, choice->sequence);
+	write_u32(payload + 4, choice->generation);
+	payload[8] = choice->player;
+	payload[9] = choice->choice;
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_vote_choice, DELTA_WIRE_VOTE_CHOICE_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_VOTE_CHOICE_SIZE;
+}
+
 int delta_wire_lobby_state_ready(const struct delta_wire_lobby_state *state, int player)
 {
 	if (!state || player < 0 || player >= DELTA_WIRE_LOBBY_PLAYERS)
@@ -1773,6 +2141,61 @@ int delta_wire_write_voice_config(unsigned char *data, delta_u32 session, const 
 	write_u32(payload + 8, config->mute_seconds);
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_voice_config, DELTA_WIRE_VOICE_CONFIG_SIZE, session);
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_VOICE_CONFIG_SIZE;
+}
+
+/* ---------- grenade counts */
+
+int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts)
+{
+	int index;
+
+	counts->count = 0;
+	if (!payload || size < DELTA_WIRE_GRENADE_COUNTS_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD ||
+		payload[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNTS ||
+		size < DELTA_WIRE_GRENADE_COUNTS_SIZE + payload[0] * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE)
+	{
+		return 0;
+	}
+	for (index = 0; index < payload[0]; index++)
+	{
+		const unsigned char *entry = payload + DELTA_WIRE_GRENADE_COUNTS_SIZE +
+			index * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE;
+		struct delta_wire_grenade_count *count = &counts->entries[index];
+
+		count->object = content_u32le(entry);
+		count->counts[0] = entry[4];
+		count->counts[1] = entry[5];
+		if (count->counts[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT || count->counts[1] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT)
+			return 0;
+	}
+	counts->count = payload[0];
+	return 1;
+}
+
+int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int length;
+	int index;
+
+	if (counts->count < 0 || counts->count > DELTA_WIRE_MAXIMUM_GRENADE_COUNTS)
+		return 0;
+	length = DELTA_WIRE_GRENADE_COUNTS_SIZE + counts->count * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE;
+	clear(payload, length);
+	payload[0] = (unsigned char)counts->count;
+	for (index = 0; index < counts->count; index++)
+	{
+		unsigned char *entry = payload + DELTA_WIRE_GRENADE_COUNTS_SIZE + index * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE;
+		const struct delta_wire_grenade_count *count = &counts->entries[index];
+
+		if (count->counts[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT || count->counts[1] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT)
+			return 0;
+		write_u32(entry, count->object);
+		entry[4] = count->counts[0];
+		entry[5] = count->counts[1];
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_grenade_counts, length, session);
+	return DELTA_WIRE_HEADER_SIZE + length;
 }
 
 /* ---------- object sync */
@@ -2295,4 +2718,16 @@ int delta_rate_take(struct delta_rate *rate, delta_u32 now, int rate_per_second,
 		return 0;
 	rate->tokens_milli -= 1000u;
 	return 1;
+}
+
+/* ---------- the Shadowrun game type's */
+
+int delta_wire_write_shadowrun(unsigned char *data, int type, delta_u32 session, const unsigned char *bytes, int size)
+{
+	if (!data || !bytes || size < 1 || size > DELTA_WIRE_MAXIMUM_PAYLOAD ||
+		(type != _delta_message_shadowrun_state && type != _delta_message_shadowrun_request))
+		return 0;
+	memcpy(data + DELTA_WIRE_HEADER_SIZE, bytes, (size_t)size);
+	delta_wire_write_header(data, DELTA_MAJOR, type, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
 }

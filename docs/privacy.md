@@ -6,20 +6,20 @@ When you host, your game also sends the match details (kills, medals, accuracy) 
 
 Your game never sends stats.chupathingy.org anyone's address or a hardware ID. Other players can still find your internet address, though: see [Your internet address](#your-internet-address).
 
-You can turn each of these off on the setup screen's NETWORK tab, on the Privacy page in Settings, or under `[network]` in `config.toml`:
+You can turn each of these off on the setup screen's NETWORK tab, on the PRIVACY page of Network Setup, or under `[network]` in `config.toml`:
 
 | Setting | Turns off |
 | --- | --- |
 | `report_joined_games = false` | Reports of games you join |
-| `report_events = false` | Match details of games you host |
-| `report_hosted_games = false` | All reports of games you host (they stay listed) |
+| `report_events = false` | Delta Stats of games you host (Halo 2 and Halo 3 full results still go with the carnage report) |
+| `report_hosted_games = false` | All reports of games you host, Halo 2 and Halo 3 full results included (they stay listed) |
 | `list_hosted_games = false` | Listing your hosted games, and their reports |
 
 The full list of what the site keeps is on [stats.chupathingy.org/delta#tracked](https://stats.chupathingy.org/delta#tracked).
 
 ## Your internet address
 
-In an internet game, players' computers connect straight to each other, so they have to learn each other's addresses. Anyone who has a game's invite can find out the host's internet address. Games you host are public by default, and a public game's invite is listed for everyone, so anyone can find a public host's address. When you join a public game, anyone watching that game's invite can see your addresses too: your internet address and your address on your home network.
+In an internet game, players' computers connect straight to each other, so they have to learn each other's addresses. Anyone who has a game's invite can find out the host's internet address. Games you host are public by default, and a public game's invite is listed for everyone, so anyone can find a public host's address. When you join a public game, anyone watching that game's invite can see your internet address too. Your address on your home network goes only to a host on the same network (behind the same internet address). Older builds send it to every host they join.
 
 To keep your address private, set `host_public = false` under `[network]` in `config.toml`, send your invites only to people you trust, and join games hosted by people you trust.
 
@@ -33,7 +33,7 @@ If your Halo profile plays as a guest, your line is never claimed and your copy 
 
 ## Your verified name in games
 
-If your copy is linked to a Delta profile and you share it (`share_profile`), you play under your profile's name, and other Delta players in the game see you as verified (with a small Delta mark on the scoreboard, unless they turned the mark off). To check that, your game sends the host your device certificate, and the host passes it to every Delta player in the game. It holds your account's player ID, your device's ID and its public key, your platform and your name. It never holds your address or any secret. OpenCE players see only your game name. To stop it, turn off sharing your profile.
+If your copy is linked to a Delta profile and you share it (SHARE MY PROFILE under Delta Profile > Privacy, or `share_profile`; off by default), you play under your profile's name, and other Delta players in the game see you as verified (with a small Delta mark on the scoreboard, unless they turned the mark off). To check that, your game sends the host your device certificate, and the host passes it to every Delta player in the game. It holds your account's player ID, your device's ID and its public key, your platform and your name. It never holds your address or any secret. OpenCE players see only your game name. To stop it, turn off sharing your profile.
 
 ## Showing that you're playing
 
@@ -57,13 +57,18 @@ For each device the site keeps its device ID and public key, the copy it enrolle
 
 ## Games you host
 
-Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. All of these are also on the Privacy screen in Settings (Gearbox menus).
+Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent, and so are Halo 2 and Halo 3 games' full results, which travel with it. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Setup has `report_hosted_games` (HOSTED GAME STATS), `report_events` (DELTA STATS) and `report_joined_games` (JOINED GAME STATS). The setup screen's Network tab has those and `list_hosted_games` as LIST MY GAMES.
 
 ## Voice chat
 
-Voice chat is off until you turn it on. Your voice goes through the game's
-host to the players who can hear you. Nobody records it, and it never goes
-to stats.chupathingy.org.
+On computers and Android, voice chat is push to talk by default since
+0.9.3. You hear other players, and nothing of yours is sent until you hold
+the talk key (V, or the D-pad right). The microphone opens only the first
+time you talk. Set VOICE CHAT to OFF (`voice_chat = "off"` under `[audio]`)
+to neither talk nor hear anyone. The consoles don't have voice chat.
+
+Your voice goes through the game's host to the players who can hear you.
+Nobody records it, and it never goes to stats.chupathingy.org.
 
 ## Logs and crash reports
 
@@ -75,7 +80,7 @@ network addresses are taken out first. Player names aren't.
 
 After a crash, the game asks once whether to send crash reports. Your
 answer is kept as `upload` under `[crash_reports]` in `config.toml`, and
-CRASH REPORTS on the setup screen's NETWORK tab changes it. A crash report
+CRASH REPORTS on the setup screen's NETWORK tab and on Network Setup's PRIVACY page changes it. A crash report
 has the build, your system, where the game crashed and the last lines of the
 log, with addresses taken out. On Windows it can also hold a small minidump:
 the crashed threads' stacks and registers, not the game's other memory.

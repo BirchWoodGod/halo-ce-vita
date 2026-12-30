@@ -14,7 +14,6 @@ void mcc_validation_dispose(struct mcc_runtime *runtime);
 
 /* Identity comparisons only: a legacy validator is never read as an MCC one. */
 boolean mcc_validation_owns(struct tag_validation *validation);
-boolean mcc_validation_callback_active(void);
 void mcc_validation_message(struct tag_validation *validation, boolean refuse,
     char const *format, va_list arguments);
 boolean mcc_validation_file_contains(struct tag_validation *validation, long offset, long size);

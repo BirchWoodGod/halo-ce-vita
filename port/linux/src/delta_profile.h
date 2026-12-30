@@ -197,12 +197,14 @@ struct delta_profile
 	int show_clan_tag;
 	/* its friends' privacy (friends.py): appearing offline, who may send
 	requests ("everyone", "friends_of_friends", "nobody"), who may join
-	("anyone", "friends", "invite") and who sees its status ("friends",
-	"friends_and_clan"); "" while the site doesn't say */
+	("anyone", "friends", "invite"), who sees its status ("friends",
+	"friends_and_clan") and who sees its game on its page on the site
+	("friends", "everyone"); "" while the site doesn't say */
 	int appear_offline;
 	char friend_requests[24];
 	char who_can_join[24];
 	char clan_presence[24];
+	char page_presence[24];
 	/* its clan (has_clan), and the clans that invited it */
 	int has_clan;
 	struct delta_profile_clan clan;
@@ -254,6 +256,25 @@ int delta_profile_parse_social(const char *text, struct social_state *state);
 /* /v1/party's answer ({"party", "party_invites"}) into state's party and
 party invites (the rest left as it is): 1, or 0 if not that answer */
 int delta_profile_parse_party(const char *text, struct social_state *state);
+/* /v1/match's answer (a GET's playlists, or a POST's state too) into
+match: 1, or 0 when it is not one */
+int delta_profile_parse_match(const char *text, struct social_match *match);
+/* POST /v1/social/seat's answer read ({"seat": "here" | "free" |
+"elsewhere", "busy", "platform"?}): 1 with *seat (SOCIAL_SEAT_*), *busy
+(the profile in a search, match or party) and, for elsewhere, the other
+machine's platform; 0 when it isn't that shape */
+int delta_profile_parse_seat(const char *text, int *seat, int *busy, char *platform, int size);
+
+/* (File Share, /v2/fileshare) GET /me's answer, or a player's files (GET
+/players/{account_id}/files: no usage there, slots alone) read: the slots
+and space into share and bytes_used (either may be NULL), and up to most
+files into files; the files count, or -1 when it isn't that shape (a
+hidden record's empty items: 0). A file of a title, kind or state this
+copy doesn't know is left out */
+struct delta_file_share;
+struct delta_file_slot;
+int delta_profile_parse_file_share(const char *text, struct delta_file_share *share, long long *bytes_used,
+	struct delta_file_slot *files, int most);
 /* a string member of an answer's top ({"error", "reason"}: "reason") into
 text ("" for none) */
 void delta_profile_parse_text(const char *answer, const char *name, char *text, int size);

@@ -222,6 +222,96 @@ static long profile_color_table[NUMBER_OF_AVAILABLE_PRIMARY_COLORS] =
 
 struct player_profile_runtime_globals player_profile_globals = { 0 };
 
+#ifdef HALO_CONSOLE_SAFE_SAVES
+/* port: the profiles as last read or written, by their index. Every look at
+a profile read its file (an open, a read and a close, on the game thread,
+after waiting for any write of one): the menus' profile cards and colours,
+the lobbies' players, the HUD's names. On a console's memory card each open
+waits behind whatever else is written (the Vita's testers: 3 to 6 opens a
+frame in its menus, the slowest 165 ms behind a map's copy). A profile is
+held as it is saved (the write's thread then writes the same one), and
+everything held is forgotten when the saved game files' list changes (a
+profile's index is its place there: saved_game_files_generation) or a
+profile's write fails, so a look then reads the file again. The game
+thread's alone */
+enum { PLAYER_PROFILES_HELD = 8 };
+
+static struct
+{
+	long generation;
+	long count;
+	long next;
+	long indices[PLAYER_PROFILES_HELD];
+	struct player_profile profiles[PLAYER_PROFILES_HELD];
+} player_profiles_held;
+
+/* (all held forgotten once the list has changed) */
+static void player_profiles_held_check(
+	void)
+{
+	long generation = saved_game_files_generation;
+
+	if (player_profiles_held.generation != generation)
+	{
+		player_profiles_held.generation = generation;
+		player_profiles_held.count = 0;
+		player_profiles_held.next = 0;
+	}
+
+	return;
+}
+
+static boolean player_profile_held_get(
+	long player_profile_index,
+	struct player_profile *profile)
+{
+	long i;
+
+	player_profiles_held_check();
+	for (i = 0; i < player_profiles_held.count; i++)
+	{
+		if (player_profiles_held.indices[i] == player_profile_index)
+		{
+			csmemcpy(profile, &player_profiles_held.profiles[i], sizeof(struct player_profile));
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
+static void player_profile_held_set(
+	long player_profile_index,
+	struct player_profile const *profile)
+{
+	long i;
+
+	player_profiles_held_check();
+	for (i = 0; i < player_profiles_held.count; i++)
+	{
+		if (player_profiles_held.indices[i] == player_profile_index)
+			break;
+	}
+	if (i == player_profiles_held.count)
+	{
+		if (player_profiles_held.count < PLAYER_PROFILES_HELD)
+		{
+			player_profiles_held.count++;
+		}
+		else
+		{
+			/* (the oldest held makes room) */
+			i = player_profiles_held.next;
+			player_profiles_held.next = (player_profiles_held.next + 1) % PLAYER_PROFILES_HELD;
+		}
+	}
+	player_profiles_held.indices[i] = player_profile_index;
+	csmemcpy(&player_profiles_held.profiles[i], profile, sizeof(struct player_profile));
+
+	return;
+}
+#endif
+
 /* ---------- public code */
 
 void player_profiles_dispose(
@@ -511,7 +601,20 @@ boolean player_profile_get(
 	}
 	else
 	{
+#ifdef HALO_CONSOLE_SAFE_SAVES
+		/* port: held in memory (player_profiles_held), read once */
+		long generation = saved_game_files_generation;
+
+		if (player_profile_held_get(player_profile_index, profile))
+			return TRUE;
 		succeeded = player_profile_read(player_profile_index, profile);
+		/* (not if the list changed while it was read: the index may name
+		another file now) */
+		if (succeeded && generation == saved_game_files_generation)
+			player_profile_held_set(player_profile_index, profile);
+#else
+		succeeded = player_profile_read(player_profile_index, profile);
+#endif
 	}
 
 	return succeeded;
@@ -857,6 +960,10 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 		if (!saved_game_file_write_block(player_profile_index, &block, TRUE))
 		{
 			error(_error_silent, "failed to write player profile to file");
+#ifdef HALO_CONSOLE_SAFE_SAVES
+			/* (the file is as it was: what is held is read from it again) */
+			saved_game_files_generation++;
+#endif
 		}
 		else if (!synchronize_metadata_display_name_with_profile_name(player_profile_index, profile->player_name))
 		{
@@ -886,6 +993,10 @@ static unsigned long __stdcall player_profile_write_thread_proc(
 		else
 		{
 			error(_error_silent, "failed to open player profile file");
+#ifdef HALO_CONSOLE_SAFE_SAVES
+			/* (the file is as it was: what is held is read from it again) */
+			saved_game_files_generation++;
+#endif
 		}
 
 		if (failed)
@@ -980,6 +1091,10 @@ static void player_profile_write(
 		&player_profile_globals.write_request.profile,
 		profile,
 		sizeof(struct player_profile));
+#ifdef HALO_CONSOLE_SAFE_SAVES
+	/* port: what a look sees from now on (player_profiles_held) */
+	player_profile_held_set(player_profile_index, profile);
+#endif
 
 	create_thread(
 		0,

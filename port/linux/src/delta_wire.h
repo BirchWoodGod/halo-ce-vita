@@ -54,7 +54,7 @@ enum
 	a multiple of it */
 	DELTA_WIRE_TABLE_SIZE = 16,
 	DELTA_WIRE_TABLE_CHUNK = 1024,
-	/* (17: a whole signed table, DELTA_LEGACY_SIGNED_SIZE) */
+	/* (65: a whole signed table, DELTA_LEGACY_SIGNED_SIZE) */
 	DELTA_WIRE_TABLE_CHUNKS = (DELTA_LEGACY_SIGNED_SIZE + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK,
 	DELTA_WIRE_TABLE_HAVE_SIZE = 4,
 
@@ -181,6 +181,27 @@ enum
 	DELTA_WIRE_LOBBY_STARTED = 0x01,
 	DELTA_WIRE_LOBBY_WAITS = 0x02,
 	DELTA_WIRE_LOBBY_KNOWN_FLAGS = 0x03,
+	/* votes (docs/delta/peer.md, Votes): VOTE_STATE is a version, the
+	vote's kind, state and result, the host's generation, seconds left,
+	choices, the winner, flags, revotes or vetoes used and allowed, the
+	votes needed, the voters, this machine's players' votes and reserved
+	(24), then choices + 1 entries: votes, reserved, the two names' lengths
+	and the names; VOTE_CHOICE is a sequence, the generation it answers, the
+	local player, the choice and reserved */
+	DELTA_WIRE_VOTE_STATE_SIZE = 24,
+	DELTA_WIRE_VOTE_STATE_VERSION = 1,
+	DELTA_WIRE_VOTE_ENTRY_SIZE = 64,
+	DELTA_WIRE_VOTE_NAME_SIZE = 30,
+	DELTA_WIRE_VOTE_MAXIMUM_CHOICES = 6,
+	DELTA_WIRE_VOTE_LOCAL_PLAYERS = 4,
+	DELTA_WIRE_VOTE_CHOICE_SIZE = 12,
+	/* a choice: none, Revote */
+	DELTA_WIRE_VOTE_NONE = 0xFF,
+	DELTA_WIRE_VOTE_REVOTE = 6,
+	/* VOTE_STATE's flags: Revote offered, a veto offered */
+	DELTA_WIRE_VOTE_REVOTE_OFFERED = 0x01,
+	DELTA_WIRE_VOTE_VETO_OFFERED = 0x02,
+	DELTA_WIRE_VOTE_KNOWN_FLAGS = 0x03,
 	DELTA_WIRE_HOST_NUMBER_VERSION = 1,
 	/* HOST_RULES's team changes (team_change.h's policies), and the most
 	their margin may be */
@@ -188,6 +209,30 @@ enum
 	DELTA_WIRE_HOST_TEAM_CHANGE_BALANCED = 1,
 	DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW = 2,
 	DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN = 16,
+
+	/* grenade counts (docs/delta/peer.md, Grenade counts): GRENADE_COUNTS's
+	count and reserved bytes, then 8-byte entries, as many as a datagram
+	holds; a count is at most 127 (a unit's grenade count is a signed byte) */
+	DELTA_WIRE_GRENADE_COUNTS_SIZE = 4,
+	DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE = 8,
+	/* (148) */
+	DELTA_WIRE_MAXIMUM_GRENADE_COUNTS =
+		(DELTA_WIRE_MAXIMUM_PAYLOAD - DELTA_WIRE_GRENADE_COUNTS_SIZE) / DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE,
+	DELTA_WIRE_MAXIMUM_GRENADE_COUNT = 127,
+
+	/* matchmaking (docs/delta/peer.md, Match tickets): MATCH_TICKET's
+	payload, the network's signed ticket (CMTK) as it gave it */
+	DELTA_WIRE_MATCH_TICKET_SIZE = 128,
+
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): SCRIPT_LINE's
+	length and reserved bytes, then its text; SCRIPT_COMMAND's password
+	length, command length and reserved byte, then the password and the
+	command. Text is printable ASCII (a script's line as Custom Edition's
+	rcon carries it: SAPP's |n codes and all), a password has no space */
+	DELTA_WIRE_SCRIPT_LINE_SIZE = 4,
+	DELTA_WIRE_SCRIPT_COMMAND_SIZE = 4,
+	DELTA_WIRE_SCRIPT_TEXT_SIZE = 255,
+	DELTA_WIRE_SCRIPT_PASSWORD_SIZE = 31,
 
 	/* object sync (docs/delta/peer.md, Object sync): UNIT_VITALS's count and
 	reserved bytes, then 12-byte entries, as many as a datagram holds */
@@ -545,7 +590,63 @@ enum delta_message_type
 	_delta_message_lobby_ready = 40,
 	/* host to client: who is ready, and whether the host started the
 	countdown, whenever it changes and every few seconds */
-	_delta_message_lobby_state = 41
+	_delta_message_lobby_state = 41,
+	/* host to client, if both agreed to grenade_counts: units' third and
+	fourth grenade counts, as they change and every second */
+	_delta_message_grenade_counts = 42,
+	/* client to host, if both agreed to match_ticket: the ticket the
+	network signed for this machine's place in the host's match, at once
+	and every few seconds while it has one */
+	_delta_message_match_ticket = 43,
+	/* the scripts' rcon (both agreed to script_rcon): host to client, a
+	line the host's scripts sent this machine's player (SAPP's rprint), for
+	its scripts' "rcon message" */
+	_delta_message_script_line = 44,
+	/* client to host: its scripts' (or its player's) rcon command, for the
+	host's scripts' EVENT_COMMAND */
+	_delta_message_script_command = 45,
+	/* host to client, if both agreed to shadowrun: its game type's state
+	(port/linux/game/shadowrun_network.c lays it out), ten times a second */
+	_delta_message_shadowrun_state = 46,
+	/* client to host, if both agreed to shadowrun: its players' purchases
+	and magic selections, sent again until the host's state says it has
+	them */
+	_delta_message_shadowrun_request = 47,
+	/* host to client, if both agreed to vote: the vote's state, at once
+	when it changes and every 2 seconds while it runs */
+	_delta_message_vote_state = 48,
+	/* client to host: one of its players' choice in the vote */
+	_delta_message_vote_choice = 49
+};
+
+/* a vote's kind and state on the wire (VOTE_STATE); a number is never
+reused */
+enum delta_vote_kind
+{
+	_delta_vote_ballot = 0,
+	_delta_vote_veto = 1,
+	_delta_vote_kick = 2,
+	_delta_vote_shuffle = 3,
+	_delta_vote_end_game = 4,
+	NUMBER_OF_DELTA_VOTE_KINDS
+};
+
+enum delta_vote_state
+{
+	_delta_vote_none = 0,
+	_delta_vote_voting = 1,
+	_delta_vote_decided = 2,
+	NUMBER_OF_DELTA_VOTE_STATES
+};
+
+enum delta_vote_result
+{
+	_delta_vote_running = 0,
+	_delta_vote_winner = 1,
+	_delta_vote_deal_again = 2,
+	_delta_vote_passed = 3,
+	_delta_vote_failed = 4,
+	NUMBER_OF_DELTA_VOTE_RESULTS
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -562,6 +663,11 @@ enum delta_voice_channel
 	_delta_voice_channel_everyone = 3,
 	/* the player's party (the machines whose VOICE_UP says the same tag) */
 	_delta_voice_channel_party = 4,
+	/* the game's own rules, the host's to apply (Halo 2's: the team by
+	radio, anyone near from where the speaker stands, the dead with the
+	dead; delta_peer_voice_game_route). Only said to a host whose
+	VOICE_CONFIG has DELTA_VOICE_GAME */
+	_delta_voice_channel_game = 5,
 
 	NUMBER_OF_DELTA_VOICE_CHANNELS
 };
@@ -575,11 +681,14 @@ enum
 	DELTA_VOICE_PROXIMITY = 0x02,
 	DELTA_VOICE_EVERYONE = 0x04,
 	DELTA_VOICE_PARTY = 0x08,
-	DELTA_VOICE_CHANNELS = 0x0F,
+	/* the game's own rules (_delta_voice_channel_game); an older build
+	never says or offers it */
+	DELTA_VOICE_GAME = 0x20,
+	DELTA_VOICE_CHANNELS = 0x2F,
 	/* (VOICE_CONFIG's alone) everyone hears everyone outside a game: the
 	pregame lobby and the postgame */
 	DELTA_VOICE_LOBBY = 0x10,
-	DELTA_VOICE_KNOWN_CONFIG = 0x1F
+	DELTA_VOICE_KNOWN_CONFIG = 0x3F
 };
 
 /* VOICE_DOWN's routes: how the listener plays a frame */
@@ -648,7 +757,10 @@ enum
 	/* a shot fired while turned in mid-air goes where the player aims (the
 	180 glitch fixed: network.air_turn_aim). Without it the Xbox's shot */
 	DELTA_WIRE_HOST_AIR_TURN_AIM = 0x10,
-	DELTA_WIRE_HOST_KNOWN_FLAGS = 0x1F
+	/* the host takes Delta machines only (a dedicated server's delta_only):
+	a Legacy machine is told, then dropped */
+	DELTA_WIRE_HOST_DELTA_ONLY = 0x20,
+	DELTA_WIRE_HOST_KNOWN_FLAGS = 0x3F
 };
 
 /* TRAITS's game kinds: what the traits are for */
@@ -706,6 +818,16 @@ struct delta_wire_hello
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	after the build text; 0 from a build before them (docs/modes.md) */
 	delta_u32 modes;
+	/* the players it may play with (its first and each other controller
+	that could join: split screen), 1 to 4, after the modes; 0 not said (a
+	build before it). A host waits for a late joiner's other players only
+	when it says it has some */
+	unsigned char local_players;
+	/* the second capability word (1 << _delta_capability_2_...: bits 32 to
+	63) and the title's own features (registry.md, Title features), after
+	the local players; 0 from a build before them */
+	delta_u32 capabilities_2;
+	delta_u32 title_features;
 };
 
 struct delta_wire_welcome
@@ -722,10 +844,26 @@ struct delta_wire_welcome
 	char build[DELTA_WIRE_BUILD_SIZE + 1];
 	/* the game modes the host plays, after the build text (as HELLO's) */
 	delta_u32 modes;
+	/* after the modes: the host's second capability word and the agreed
+	one, the host's title features and the agreed ones (0 from a build
+	before them) */
+	delta_u32 capabilities_2;
+	delta_u32 agreed_2;
+	delta_u32 title_features;
+	delta_u32 title_features_agreed;
 };
 
 /* the modes field's size, after the build text of a HELLO or WELCOME */
 #define DELTA_WIRE_MODES_SIZE 4
+/* HELLO's local players field, after its modes: the count (1) and 3
+reserved bytes */
+#define DELTA_WIRE_LOCAL_PLAYERS_SIZE 4
+/* HELLO's second capability word and title features, after its local
+players (4 each); WELCOME's, after its modes (the host's and the agreed,
+4 each); ROSTER's room second word, after its entries */
+#define DELTA_WIRE_HELLO_WORDS_SIZE 8
+#define DELTA_WIRE_WELCOME_WORDS_SIZE 16
+#define DELTA_WIRE_ROSTER_WORDS_SIZE 4
 
 enum
 {
@@ -735,7 +873,12 @@ enum
 	DELTA_ROSTER_PLATFORM = 0x02,
 	/* player_id and profile_revision hold its profile (it agreed to
 	profile) */
-	DELTA_ROSTER_PROFILE = 0x04
+	DELTA_ROSTER_PROFILE = 0x04,
+	/* a computer player's machine of the host's own (the multiplayer bots:
+	a machine with no connection, one player), sent without DELTA_ROSTER_DELTA
+	and only to a client that agreed to platform, which marks its player as
+	a bot (a build before it passes over an entry without Delta) */
+	DELTA_ROSTER_BOT = 0x08
 };
 
 struct delta_wire_roster_entry
@@ -825,6 +968,9 @@ struct delta_wire_roster
 	/* the most players the room's machines take (delta_peer_room_limit) */
 	unsigned char room_players;
 	unsigned char count;
+	/* the room's second capability word, after the entries when it fits
+	(0 from a build before it) */
+	delta_u32 room_capabilities_2;
 	struct delta_wire_roster_entry entries[DELTA_WIRE_MAXIMUM_ROSTER_ENTRIES];
 };
 
@@ -974,6 +1120,22 @@ struct delta_wire_chat_line
 	char text[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
 };
 
+/* a script's line (SCRIPT_LINE), and a script's rcon command
+(SCRIPT_COMMAND): their text ended with a 0 here, never on the wire */
+struct delta_wire_script_line
+{
+	int length;
+	char text[DELTA_WIRE_SCRIPT_TEXT_SIZE + 1];
+};
+
+struct delta_wire_script_command
+{
+	int password_length;
+	char password[DELTA_WIRE_SCRIPT_PASSWORD_SIZE + 1];
+	int length;
+	char text[DELTA_WIRE_SCRIPT_TEXT_SIZE + 1];
+};
+
 struct delta_wire_chat_refused
 {
 	/* the CHAT_SAY's */
@@ -1022,6 +1184,52 @@ struct delta_wire_lobby_state
 	delta_u32 generation;
 	/* bit n: the player at player list index n is ready */
 	unsigned char ready[DELTA_WIRE_LOBBY_READY_BYTES];
+};
+
+/* votes (VOTE_STATE, VOTE_CHOICE) */
+struct delta_wire_vote_entry
+{
+	unsigned char votes;
+	/* a map's name, or the player a kick is about; a game type's name
+	(UTF-8, NUL-ended here) */
+	char first[DELTA_WIRE_VOTE_NAME_SIZE + 1];
+	char second[DELTA_WIRE_VOTE_NAME_SIZE + 1];
+};
+
+struct delta_wire_vote_state
+{
+	/* enum delta_vote_kind, delta_vote_state, delta_vote_result */
+	unsigned char kind;
+	unsigned char state;
+	unsigned char result;
+	/* the host's count, raised with each new vote or deal (never 0) */
+	delta_u32 generation;
+	unsigned char seconds_left;
+	/* 1 to DELTA_WIRE_VOTE_MAXIMUM_CHOICES */
+	unsigned char choices;
+	/* the choice that won, DELTA_WIRE_VOTE_NONE for none */
+	unsigned char winner;
+	/* DELTA_WIRE_VOTE_*_OFFERED */
+	unsigned char flags;
+	unsigned char dealt_again;
+	unsigned char deals_again;
+	unsigned char needed;
+	unsigned char voters;
+	/* this machine's local players' choices, DELTA_WIRE_VOTE_NONE for none */
+	unsigned char mine[DELTA_WIRE_VOTE_LOCAL_PLAYERS];
+	/* choices + 1: the last is Revote's, or a veto's or a chat vote's yes */
+	struct delta_wire_vote_entry entries[DELTA_WIRE_VOTE_MAXIMUM_CHOICES + 1];
+};
+
+struct delta_wire_vote_choice
+{
+	delta_u32 sequence;
+	delta_u32 generation;
+	/* the machine's local player, 0 to 3 */
+	unsigned char player;
+	/* a ballot's 0 to 5, DELTA_WIRE_VOTE_REVOTE, a veto's 0, a chat vote's
+	1 yes or 0 no; DELTA_WIRE_VOTE_NONE takes the vote back */
+	unsigned char choice;
 };
 
 /* voice (VOICE_UP, VOICE_DOWN, VOICE_CONFIG); the Opus packet itself is
@@ -1115,6 +1323,21 @@ struct delta_wire_report_result
 	clip, which the site takes it by: its report names it. Without the flag,
 	or from a host before it, zeros (and no clip goes) */
 	unsigned char clip_token[DELTA_WIRE_REPORT_CLIP_TOKEN_SIZE];
+};
+
+/* a unit's third and fourth grenade counts (GRENADE_COUNTS) */
+struct delta_wire_grenade_count
+{
+	/* the host's object (its datum index: a client's copy has the same) */
+	delta_u32 object;
+	/* the third and fourth grenade types' counts, 0 to 127 */
+	unsigned char counts[2];
+};
+
+struct delta_wire_grenade_counts
+{
+	int count;
+	struct delta_wire_grenade_count entries[DELTA_WIRE_MAXIMUM_GRENADE_COUNTS];
 };
 
 /* a unit's shield and health (UNIT_VITALS) */
@@ -1287,6 +1510,22 @@ int delta_wire_write_team_result(unsigned char *data, delta_u32 session, const s
 as far as this build knows) */
 int delta_wire_read_party_tag(const unsigned char *payload, int size, unsigned char *tag);
 int delta_wire_write_party_tag(unsigned char *data, delta_u32 session, const unsigned char *tag);
+/* a match ticket (DELTA_WIRE_MATCH_TICKET_SIZE bytes, read as they are: the
+host checks the ticket itself; a longer payload is read as far as this
+build knows) */
+int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket);
+int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket);
+
+/* the scripts' rcon: an empty line or command, one past
+DELTA_WIRE_SCRIPT_TEXT_SIZE, a password past DELTA_WIRE_SCRIPT_PASSWORD_SIZE
+or with a space, or a byte that is not printable ASCII, is refused; the
+reserved bytes are ignored */
+int delta_wire_read_script_line(const unsigned char *payload, int size, struct delta_wire_script_line *line);
+int delta_wire_read_script_command(const unsigned char *payload, int size, struct delta_wire_script_command *command);
+/* (0 for what the reader would refuse) */
+int delta_wire_write_script_line(unsigned char *data, delta_u32 session, const struct delta_wire_script_line *line);
+int delta_wire_write_script_command(unsigned char *data, delta_u32 session,
+	const struct delta_wire_script_command *command);
 
 /* reports: an unknown reason, or unknown flags, are refused; a clip token
 without the clip flag is read as zeros */
@@ -1309,6 +1548,11 @@ int delta_wire_write_lobby_state(unsigned char *data, delta_u32 session, const s
 /* a player's bit of a LOBBY_STATE (0 past its players) */
 int delta_wire_lobby_state_ready(const struct delta_wire_lobby_state *state, int player);
 void delta_wire_lobby_state_set(struct delta_wire_lobby_state *state, int player, int ready);
+/* votes (docs/delta/peer.md, Votes) */
+int delta_wire_read_vote_state(const unsigned char *payload, int size, struct delta_wire_vote_state *state);
+int delta_wire_write_vote_state(unsigned char *data, delta_u32 session, const struct delta_wire_vote_state *state);
+int delta_wire_read_vote_choice(const unsigned char *payload, int size, struct delta_wire_vote_choice *choice);
+int delta_wire_write_vote_choice(unsigned char *data, delta_u32 session, const struct delta_wire_vote_choice *choice);
 /* the host's number: 1 to 65535 (0 is refused); a later version is read as
 far as this build knows */
 int delta_wire_read_host_number(const unsigned char *payload, int size, unsigned *number);
@@ -1333,6 +1577,17 @@ int delta_wire_write_voice_config(unsigned char *data, delta_u32 session, const 
 /* the most bytes a frame may be at a quality (kbps): twice a 20 ms frame's
 average share, and 16 more, never past DELTA_WIRE_VOICE_PACKET_SIZE */
 int delta_wire_voice_packet_cap(int kbps);
+/* GRENADE_COUNTS. A count of entries past what the datagram holds, or a
+grenade count past 127, is refused; the reserved bytes are ignored */
+int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts);
+/* (0 for what the reader would refuse) */
+int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts);
+
+/* SHADOWRUN_STATE and SHADOWRUN_REQUEST: the Shadowrun game type's own
+bytes (port/linux/game/shadowrun_network.c checks them), 1 to
+DELTA_WIRE_MAXIMUM_PAYLOAD of them. The written size, 0 when they do not
+fit */
+int delta_wire_write_shadowrun(unsigned char *data, int type, delta_u32 session, const unsigned char *bytes, int size);
 /* object sync's messages. A count past what the datagram holds, unknown
 flags, or names past DELTA_WIRE_MAXIMUM_OBJECT_NAMES are refused */
 int delta_wire_read_unit_vitals(const unsigned char *payload, int size, struct delta_wire_unit_vitals *vitals);

@@ -4,7 +4,7 @@ DELTA_PEER.C
 Delta Peer's sessions (delta_peer.h): the host's handshakes and roster, the
 client's handshake, and what each knows of the game's machines. No sockets
 and no platform here: struct delta_peer_env sends, logs and draws random
-numbers, so the tests (tools/test_delta_peer.py) run a host and clients in
+numbers, so a host and clients can run in
 one process.
 */
 
@@ -28,7 +28,7 @@ enum
 /* the capabilities this build knows (the retired md_maps and console_slots
 bits never count) */
 #define KNOWN_CAPABILITIES \
-	((((delta_u32)1 << NUMBER_OF_DELTA_CAPABILITIES) - 1) & ~((delta_u32)1 << _delta_capability_md_maps) & \
+	((((delta_u32)2 << (NUMBER_OF_DELTA_CAPABILITIES - 1)) - 1) & ~((delta_u32)1 << _delta_capability_md_maps) & \
 		~((delta_u32)1 << _delta_capability_console_slots))
 #define CAPABILITY(bit) ((delta_u32)1 << (bit))
 /* TRAITS (22) needs both: bomb alone is a Grifball test build 2 or 3's,
@@ -104,9 +104,19 @@ static delta_u32 offered(const struct delta_peer *peer)
 	/* (nor verified names without a way to check a proof) */
 	if (!peer->env.identity_check)
 		capabilities &= ~CAPABILITY(_delta_capability_identity);
+	/* (nor the Shadowrun game type's without its handlers: Shadowrun mode) */
+	if (!peer->shadowrun)
+		capabilities &= ~CAPABILITY(_delta_capability_shadowrun);
 	/* (nor a badge without one) */
 	if (peer->mode == _mode_host && !peer->badge_host)
 		capabilities &= ~CAPABILITY(_delta_capability_server_badge);
+	/* (nor the scripts' rcon without its scripts: a host's server
+	scripts, a client's Chimera scripts) */
+	if ((peer->mode == _mode_host && !peer->script_host) || (peer->mode == _mode_client && !peer->script_client))
+		capabilities &= ~CAPABILITY(_delta_capability_script_rcon);
+	/* (nor match tickets outside matchmaking mode) */
+	if (peer->mode == _mode_host && !peer->match_host)
+		capabilities &= ~CAPABILITY(_delta_capability_match_ticket);
 	if (!peer->env.capability_disabled)
 		return capabilities;
 	for (capability = 0; capability < NUMBER_OF_DELTA_CAPABILITIES; capability++)
@@ -209,6 +219,7 @@ static void forget_all(struct delta_peer *peer)
 	memset(&peer->client_moderation, 0, sizeof(peer->client_moderation));
 	memset(peer->game_machines, 0, sizeof(peer->game_machines));
 	peer->game_machine_count = 0;
+	memset(peer->bot_machines, 0, sizeof(peer->bot_machines));
 	memset(peer->peers, 0, sizeof(peer->peers));
 	memset(peer->rates, 0, sizeof(peer->rates));
 	memset(peer->table_checked, 0, sizeof(peer->table_checked));
@@ -221,6 +232,8 @@ static void forget_all(struct delta_peer *peer)
 	peer->machine_index = DELTA_WIRE_NO_MACHINE;
 	memset(&peer->welcome, 0, sizeof(peer->welcome));
 	peer->agreed = 0;
+	peer->agreed_2 = 0;
+	peer->title_features_agreed = 0;
 	memset(&peer->host_rate, 0, sizeof(peer->host_rate));
 	memset(&peer->host_relay, 0, sizeof(peer->host_relay));
 	peer->table_in.active = 0;
@@ -238,6 +251,7 @@ static void forget_all(struct delta_peer *peer)
 	memset(peer->machine_seen_time, 0, sizeof(peer->machine_seen_time));
 	memset(peer->machines, 0, sizeof(peer->machines));
 	peer->room_capabilities = 0;
+	peer->room_capabilities_2 = 0;
 	peer->room_players = DELTA_PEER_NO_LIMIT;
 	memset(peer->player_machines, -1, sizeof(peer->player_machines));
 	memset(peer->chat_muted, 0, sizeof(peer->chat_muted));
@@ -245,6 +259,9 @@ static void forget_all(struct delta_peer *peer)
 	memset(&peer->client_chat, 0, sizeof(peer->client_chat));
 	memset(peer->voice_talking_until, 0, sizeof(peer->voice_talking_until));
 	memset(peer->voice_rates, 0, sizeof(peer->voice_rates));
+	memset(peer->script_rates, 0, sizeof(peer->script_rates));
+	memset(&peer->client_script_line_rate, 0, sizeof(peer->client_script_line_rate));
+	memset(&peer->client_script_command_rate, 0, sizeof(peer->client_script_command_rate));
 	memset(&peer->voice_world, 0, sizeof(peer->voice_world));
 	peer->client_voice_has_config = 0;
 	memset(&peer->client_voice_config, 0, sizeof(peer->client_voice_config));
@@ -502,17 +519,27 @@ static void relay_table(struct delta_peer *peer, struct delta_peer_relay *relay,
 		in->from = from;
 		in->serial = piece.serial;
 		in->total = piece.total;
-		in->pieces = 0;
+		memset(in->pieces, 0, sizeof(in->pieces));
 	}
 	in->time = now;
-	bit = (delta_u32)1 << (piece.offset / DELTA_WIRE_TABLE_CHUNK);
-	if (!(in->pieces & bit))
 	{
-		memcpy(in->data + piece.offset, piece.data, (size_t)piece.length);
-		in->pieces |= bit;
+		int chunk = (int)(piece.offset / DELTA_WIRE_TABLE_CHUNK);
+		int chunks = (int)((in->total + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK);
+		int index;
+
+		bit = (delta_u32)1 << (chunk % 32);
+		if (!(in->pieces[chunk / 32] & bit))
+		{
+			memcpy(in->data + piece.offset, piece.data, (size_t)piece.length);
+			in->pieces[chunk / 32] |= bit;
+		}
+		/* (every piece in: the whole table) */
+		for (index = 0; index < chunks; index++)
+		{
+			if (!(in->pieces[index / 32] & ((delta_u32)1 << (index % 32))))
+				return;
+		}
 	}
-	if (in->pieces != ((delta_u32)1 << ((in->total + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK)) - 1)
-		return;
 	in->active = 0;
 	relay_name(from, name, (int)sizeof(name));
 	/* (a signature check a minute a machine: a later pass brings it again;
@@ -623,6 +650,10 @@ static void host_send_welcome(struct delta_peer *peer, int machine_index)
 	memset(&welcome, 0, sizeof(welcome));
 	welcome.capabilities = offered(peer);
 	welcome.agreed = client->agreed & welcome.capabilities;
+	welcome.capabilities_2 = peer->local.capabilities_2;
+	welcome.agreed_2 = client->agreed_2 & welcome.capabilities_2;
+	welcome.title_features = peer->local.title_features;
+	welcome.title_features_agreed = client->title_features_agreed & welcome.title_features;
 	welcome.legacy_version = peer->local.legacy_version;
 	welcome.host_machine_index = DELTA_WIRE_NO_MACHINE;
 	for (index = 0; index < peer->game_machine_count; index++)
@@ -1179,14 +1210,18 @@ static void host_chat_say(struct delta_peer *peer, delta_u32 now, int machine_in
 		}
 		client->chat.paused = 0;
 	}
-	if (!delta_rate_take(&client->chat.rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST))
+	if (!delta_rate_take(&client->chat.rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST) ||
+		(delta_chat_strikes_cost(say.length, peer->chat_grows) > 1 &&
+		!delta_rate_take(&client->chat.rate, now, DELTA_PEER_CHAT_SAY_RATE, DELTA_PEER_CHAT_SAY_BURST)))
 	{
-		if (peer->chat_cooldown)
+		delta_u32 pause = delta_chat_strikes_pause(&client->chat.strikes, now, peer->chat_cooldown, peer->chat_grows);
+
+		if (pause)
 		{
 			client->chat.paused = 1;
-			client->chat.paused_until = now + peer->chat_cooldown;
+			client->chat.paused_until = now + pause;
 		}
-		host_chat_refuse_paused(peer, machine_index, say.sequence, _delta_chat_refused_too_fast, peer->chat_cooldown);
+		host_chat_refuse_paused(peer, machine_index, say.sequence, _delta_chat_refused_too_fast, pause);
 		return;
 	}
 	say.length = delta_chat_trim(say.text, say.length);
@@ -1238,6 +1273,11 @@ void delta_peer_set_chat_mode(struct delta_peer *peer, int mode, int flags)
 		peer->chat_flags = (unsigned char)flags;
 		peer->chat_dirty = 1;
 	}
+}
+
+void delta_peer_set_chat_grows(struct delta_peer *peer, int grows)
+{
+	peer->chat_grows = grows ? 1 : 0;
 }
 
 void delta_peer_set_chat_cooldown(struct delta_peer *peer, int seconds)
@@ -1412,6 +1452,46 @@ static void client_chat_receive(struct delta_peer *peer, delta_u32 now, const st
 
 /* ---------- voice */
 
+/* (the game's own rules, as Halo 2 had them: its network voice's routing,
+read from the game's code for its behavior) */
+int delta_peer_voice_game_route(const struct delta_peer_voice_world *world, int speaker_machine, int listener_machine,
+	float range)
+{
+	const struct delta_peer_voice_member *speaker, *listener;
+	int same_side;
+	float dx, dy, dz;
+
+	if (!world || !valid_machine(speaker_machine) || !valid_machine(listener_machine) ||
+		speaker_machine == listener_machine)
+	{
+		return _delta_voice_route_none;
+	}
+	speaker = &world->members[speaker_machine];
+	listener = &world->members[listener_machine];
+	if (!speaker->present || !listener->present)
+		return _delta_voice_route_none;
+	if (!world->in_game)
+		return _delta_voice_route_global;
+	/* (a side: the team in a team game, everyone in co-op or a game
+	without teams) */
+	same_side = world->coop || !world->teams || speaker->team == listener->team;
+	/* (the dead talk with the dead of their side, and nobody alive hears
+	them) */
+	if (!speaker->alive)
+		return !listener->alive && same_side ? _delta_voice_route_global : _delta_voice_route_none;
+	/* (the living: their side by radio, the dead of it too) */
+	if (same_side)
+		return _delta_voice_route_global;
+	/* (and anyone near, an enemy too, from where they stand: the listener's
+	body if they died, where they fell) */
+	if (!listener->placed)
+		return _delta_voice_route_none;
+	dx = speaker->position[0] - listener->position[0];
+	dy = speaker->position[1] - listener->position[1];
+	dz = speaker->position[2] - listener->position[2];
+	return dx * dx + dy * dy + dz * dz <= range * range ? _delta_voice_route_proximity : _delta_voice_route_none;
+}
+
 int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const struct delta_peer_voice_world *world,
 	int speaker_machine, int listener_machine, int channel)
 {
@@ -1434,6 +1514,7 @@ int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const st
 	case _delta_voice_channel_team:
 	case _delta_voice_channel_proximity:
 	case _delta_voice_channel_everyone:
+	case _delta_voice_channel_game:
 		break;
 	default:
 		return _delta_voice_route_none;
@@ -1444,6 +1525,10 @@ int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const st
 		return rules->channels & DELTA_VOICE_LOBBY ? _delta_voice_route_global : _delta_voice_route_none;
 	switch (channel)
 	{
+	case _delta_voice_channel_game:
+		if (!(rules->channels & DELTA_VOICE_GAME))
+			return _delta_voice_route_none;
+		return delta_peer_voice_game_route(world, speaker_machine, listener_machine, (float)rules->proximity / 10.0f);
 	case _delta_voice_channel_everyone:
 		return rules->channels & DELTA_VOICE_EVERYONE ? _delta_voice_route_global : _delta_voice_route_none;
 	case _delta_voice_channel_team:
@@ -1496,6 +1581,7 @@ static int voice_channel_bit(int channel)
 	case _delta_voice_channel_proximity: return DELTA_VOICE_PROXIMITY;
 	case _delta_voice_channel_everyone: return DELTA_VOICE_EVERYONE;
 	case _delta_voice_channel_party: return DELTA_VOICE_PARTY;
+	case _delta_voice_channel_game: return DELTA_VOICE_GAME;
 	default: return 0;
 	}
 }
@@ -2221,6 +2307,182 @@ delta_u32 delta_peer_client_report_result(const struct delta_peer *peer, struct 
 	return peer->report_results;
 }
 
+/* ---------- the scripts' rcon */
+
+void delta_peer_set_script_host(struct delta_peer *peer, const struct delta_peer_script_host *host)
+{
+	peer->script_host = host && host->command ? host : NULL;
+}
+
+int delta_peer_script_capable(const struct delta_peer *peer, int machine_index)
+{
+	return peer->mode == _mode_host && peer->script_host && valid_machine(machine_index) &&
+		peer->peers[machine_index].used &&
+		(peer->peers[machine_index].agreed & offered(peer) & CAPABILITY(_delta_capability_script_rcon));
+}
+
+int delta_peer_send_script_line(struct delta_peer *peer, int machine_index, const struct delta_wire_script_line *line)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	struct delta_peer_host_peer *client;
+	int size;
+
+	if (!delta_peer_script_capable(peer, machine_index))
+		return 0;
+	client = &peer->peers[machine_index];
+	size = delta_wire_write_script_line(data, client->session, line);
+	if (!size)
+		return 0;
+	peer_send(peer, client->ipv4, client->port, data, size);
+	return 1;
+}
+
+void delta_peer_set_script_client(struct delta_peer *peer, const struct delta_peer_script_client *client)
+{
+	peer->script_client = client && client->line ? client : NULL;
+}
+
+int delta_peer_client_script_ready(const struct delta_peer *peer)
+{
+	return peer->script_client && client_chatting(peer, _delta_capability_script_rcon);
+}
+
+int delta_peer_client_script_command(struct delta_peer *peer, delta_u32 now,
+	const struct delta_wire_script_command *command)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int size;
+
+	if (!delta_peer_client_script_ready(peer) || !command)
+		return 0;
+	size = delta_wire_write_script_command(data, peer->session, command);
+	if (!size || !delta_rate_take(&peer->client_script_command_rate, now, DELTA_PEER_SCRIPT_RATE,
+		DELTA_PEER_SCRIPT_BURST))
+	{
+		return 0;
+	}
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, size);
+	return 1;
+}
+
+/* ---------- grenade counts */
+
+/* (whether a client's session takes grenade counts) */
+static int host_grenades_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts));
+}
+
+int delta_peer_grenades_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_grenades_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
+	const struct delta_wire_grenade_counts *counts)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int size;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_grenades_client(peer, client))
+			continue;
+		size = delta_wire_write_grenade_counts(data, client->session, counts);
+		if (!size)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, size);
+		sent++;
+	}
+	return sent;
+}
+
+void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client)
+{
+	peer->grenades_client = client;
+}
+
+/* ---------- the Shadowrun game type's */
+
+void delta_peer_set_shadowrun(struct delta_peer *peer, const struct delta_peer_shadowrun *shadowrun)
+{
+	peer->shadowrun = shadowrun;
+}
+
+/* (whether a client's session takes the Shadowrun game type's state) */
+static int host_shadowrun_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_shadowrun));
+}
+
+int delta_peer_shadowrun_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_shadowrun_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_shadowrun_state(struct delta_peer *peer, int machine_index, const unsigned char *bytes, int size)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int written;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_shadowrun_client(peer, client))
+			continue;
+		written = delta_wire_write_shadowrun(data, _delta_message_shadowrun_state, client->session, bytes, size);
+		if (!written)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, written);
+		sent++;
+	}
+	return sent;
+}
+
+int delta_peer_client_shadowrun_ready(const struct delta_peer *peer)
+{
+	return client_chatting(peer, _delta_capability_shadowrun);
+}
+
+int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsigned char *bytes, int size)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int written;
+
+	if (!delta_peer_client_shadowrun_ready(peer))
+		return 0;
+	written = delta_wire_write_shadowrun(data, _delta_message_shadowrun_request, peer->session, bytes, size);
+	if (!written)
+		return 0;
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, written);
+	return 1;
+}
+
 /* ---------- object sync */
 
 /* (whether a client's session takes object sync) */
@@ -2341,6 +2603,8 @@ static void host_hello(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4, u
 	client->session_time = now;
 	client->hello = hello;
 	client->agreed = hello.capabilities & offered(peer);
+	client->agreed_2 = hello.capabilities_2 & peer->local.capabilities_2;
+	client->title_features_agreed = hello.title_features & peer->local.title_features;
 	relay_start(peer, &client->relay, now, hello.legacy_table_serial);
 	if (peer->table_in.active && peer->table_in.from == machine_index)
 		peer->table_in.active = 0;
@@ -2373,9 +2637,10 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 	/* (a voice frame takes from its own machine's voice budget, once its
 	session names the machine: two players behind one address each talk at
 	the full rate. 50 frames a second would take a machine's messages'
-	budget, so voice never touches it) */
+	budget, so voice never touches it; nor do the scripts' commands, which
+	have a budget of their own the same way) */
 	if (!valid_machine(first) ||
-		(!(size > 3 && data[3] == _delta_message_voice_up) &&
+		(!(size > 3 && (data[3] == _delta_message_voice_up || data[3] == _delta_message_script_command)) &&
 			!delta_rate_take(&peer->rates[first], now, DELTA_PEER_HOST_RATE, DELTA_PEER_HOST_BURST)))
 	{
 		peer->dropped++;
@@ -2495,6 +2760,37 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 		}
 		break;
 	}
+	case _delta_message_match_ticket:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+		struct delta_peer_host_peer *client;
+		unsigned char ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+
+		if (machine_index < 0 ||
+			!(peer->peers[machine_index].agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)) ||
+			!delta_wire_read_match_ticket(payload, header.length, ticket))
+		{
+			peer->dropped++;
+			break;
+		}
+		client = &peer->peers[machine_index];
+		if (!client->has_match_ticket || memcmp(client->match_ticket, ticket, sizeof(ticket)))
+		{
+			/* (a change soon after the last one: dropped, the client sends it
+			again every DELTA_PEER_MATCH_TICKET_INTERVAL) */
+			if (client->match_ticket_serial &&
+				(delta_u32)(now - client->match_ticket_time) < (delta_u32)DELTA_PEER_MATCH_TICKET_HOLD)
+			{
+				break;
+			}
+			client->match_ticket_serial++;
+			client->match_ticket_time = now;
+			client->has_match_ticket = 1;
+			memcpy(client->match_ticket, ticket, sizeof(ticket));
+			say(peer, "Delta Peer: machine %d showed a match ticket", machine_index);
+		}
+		break;
+	}
 	case _delta_message_lobby_ready:
 	{
 		int machine_index = host_find_session(peer, ipv4, header.session);
@@ -2519,6 +2815,19 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 		host_team_request(peer, now, machine_index, &header, payload);
 		break;
 	}
+	case _delta_message_shadowrun_request:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+
+		if (machine_index < 0 || !peer->shadowrun || !peer->shadowrun->request ||
+			!host_shadowrun_client(peer, &peer->peers[machine_index]) || header.length < 1)
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->shadowrun->request(peer->shadowrun->context, machine_index, payload, header.length);
+		break;
+	}
 	case _delta_message_report:
 	{
 		int machine_index = host_find_session(peer, ipv4, header.session);
@@ -2529,6 +2838,29 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 			break;
 		}
 		host_report(peer, now, machine_index, &header, payload);
+		break;
+	}
+	case _delta_message_script_command:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+		static struct delta_wire_script_command command;
+
+		/* (a command of no session takes from the address's messages, as
+		anything else unknown does) */
+		if (machine_index < 0)
+		{
+			delta_rate_take(&peer->rates[first], now, DELTA_PEER_HOST_RATE, DELTA_PEER_HOST_BURST);
+			peer->dropped++;
+			break;
+		}
+		if (!delta_rate_take(&peer->script_rates[machine_index], now, DELTA_PEER_SCRIPT_RATE, DELTA_PEER_SCRIPT_BURST) ||
+			!delta_peer_script_capable(peer, machine_index) ||
+			!delta_wire_read_script_command(payload, header.length, &command))
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->script_host->command(peer->script_host->context, machine_index, &command);
 		break;
 	}
 	case _delta_message_voice_up:
@@ -2630,37 +2962,112 @@ static void host_roster_entry(const struct delta_peer *peer, int machine_index, 
 	}
 }
 
+static const struct delta_peer_game_machine *host_game_machine(const struct delta_peer *peer, int machine_index);
+
+/* the host's computer players' machines (delta_peer_set_bot_machines) that
+are not machines of the game it was given (a bot's has no address), in
+machine order, into bots; how many */
+static int host_bot_entries(const struct delta_peer *peer, unsigned char *bots)
+{
+	int index, count = 0;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (peer->bot_machines[index] && !host_game_machine(peer, index))
+			bots[count++] = (unsigned char)index;
+	}
+	return count;
+}
+
 static void host_send_rosters(struct delta_peer *peer)
 {
 	static struct delta_wire_roster roster;
 	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	unsigned char bots[DELTA_PEER_MAXIMUM_MACHINES];
+	int bot_count = host_bot_entries(peer, bots);
 	int client_index;
 
 	for (client_index = 0; client_index < DELTA_PEER_MAXIMUM_MACHINES; client_index++)
 	{
 		const struct delta_peer_host_peer *client = &peer->peers[client_index];
+		delta_u32 agreed = client->agreed & offered(peer);
+		/* (the bots, to a client that agreed to platform: what each machine
+		is, for its scoreboard; to any other, nothing of them) */
+		int count = peer->game_machine_count + (agreed & CAPABILITY(_delta_capability_platform) ? bot_count : 0);
 		int index;
 
 		if (!client->used)
 			continue;
 		memset(&roster, 0, sizeof(roster));
 		roster.room_capabilities = peer->room_capabilities;
+		roster.room_capabilities_2 = peer->room_capabilities_2;
 		roster.room_players = peer->room_players;
-		for (index = 0; index <= peer->game_machine_count; index++)
+		for (index = 0; index <= count; index++)
 		{
 			if (roster.count == DELTA_WIRE_MAXIMUM_ROSTER_ENTRIES ||
-				(index == peer->game_machine_count && roster.count))
+				(index == count && roster.count))
 			{
 				peer_send(peer, client->ipv4, client->port, data, delta_wire_write_roster(data, client->session, &roster));
 				roster.count = 0;
 			}
 			if (index < peer->game_machine_count)
 			{
-				host_roster_entry(peer, peer->game_machines[index].machine_index, client->agreed & offered(peer),
+				host_roster_entry(peer, peer->game_machines[index].machine_index, agreed,
 					&roster.entries[roster.count++]);
+			}
+			else if (index < count)
+			{
+				struct delta_wire_roster_entry *entry = &roster.entries[roster.count++];
+
+				memset(entry, 0, sizeof(*entry));
+				entry->machine_index = bots[index - peer->game_machine_count];
+				entry->flags = DELTA_ROSTER_BOT;
 			}
 		}
 	}
+}
+
+void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *bots)
+{
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		unsigned char bot = bots && bots[index] ? 1 : 0;
+
+		if (peer->bot_machines[index] != bot)
+		{
+			peer->bot_machines[index] = bot;
+			peer->roster_dirty = 1;
+		}
+	}
+}
+
+int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index)
+{
+	const struct delta_peer_machine *machine;
+
+	if (!valid_machine(machine_index))
+		return 0;
+	if (peer->mode == _mode_host)
+		return peer->bot_machines[machine_index] != 0;
+	machine = &peer->machines[machine_index];
+	return !machine->known && (machine->flags & DELTA_ROSTER_BOT) &&
+		!elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
+}
+
+int delta_peer_machine_is_legacy(const struct delta_peer *peer, delta_u32 now, int machine_index)
+{
+	const struct delta_peer_machine *machine;
+
+	if (!valid_machine(machine_index))
+		return 0;
+	/* (the host's: no Delta session after the handshake's window, and not
+	one of its bots) */
+	if (peer->mode == _mode_host)
+		return !peer->bot_machines[machine_index] && delta_peer_machine_session(peer, now, machine_index) == 0;
+	machine = &peer->machines[machine_index];
+	return !machine->known && machine->legacy && !elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
 }
 
 /* the game's map to each client that agreed to ce_maps: at once when it
@@ -2945,11 +3352,59 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 	return peer->peers[machine_index].hello.legacy_version;
 }
 
+int delta_peer_machine_build(const struct delta_peer *peer, int machine_index, char *text, int size)
+{
+	if (size <= 0)
+		return 0;
+	text[0] = 0;
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	snprintf(text, (size_t)size, "%s", peer->peers[machine_index].hello.build);
+	return 1;
+}
+
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index)
 {
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
 		return 0;
 	return peer->peers[machine_index].hello.key.platform;
+}
+
+int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].hello.key.memory_class;
+}
+
+int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].hello.local_players;
+}
+
+delta_u32 delta_peer_agreed_2(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host)
+		return peer->client_state == _delta_peer_client_delta ? peer->agreed_2 : 0;
+	if (!valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].agreed_2;
+}
+
+delta_u32 delta_peer_room_capabilities_2(const struct delta_peer *peer)
+{
+	return peer->room_capabilities_2;
+}
+
+delta_u32 delta_peer_title_features_agreed(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host)
+		return peer->client_state == _delta_peer_client_delta ? peer->title_features_agreed : 0;
+	if (!valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].title_features_agreed;
 }
 
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index)
@@ -2984,6 +3439,7 @@ void delta_peer_host_frame(struct delta_peer *peer, delta_u32 now, const struct 
 	int count, const signed char *player_machines)
 {
 	delta_u32 room_capabilities;
+	delta_u32 room_capabilities_2;
 	int room_players;
 	int index;
 
@@ -3035,6 +3491,7 @@ void delta_peer_host_frame(struct delta_peer *peer, delta_u32 now, const struct 
 
 	memset(peer->machines, 0, sizeof(peer->machines));
 	room_capabilities = offered(peer);
+	room_capabilities_2 = peer->local.capabilities_2;
 	room_players = peer->local.ignore_platform_limits ? DELTA_PEER_NO_LIMIT : host_limit(peer);
 	for (index = 0; index < peer->game_machine_count; index++)
 	{
@@ -3051,6 +3508,7 @@ void delta_peer_host_frame(struct delta_peer *peer, delta_u32 now, const struct 
 			machine->known = 1;
 			machine->flags = DELTA_ROSTER_DELTA;
 			machine->capabilities = client->agreed & offered(peer);
+			machine->capabilities_2 = client->agreed_2 & peer->local.capabilities_2;
 			machine->key = client->hello.key;
 			if (machine->capabilities & CAPABILITY(_delta_capability_platform))
 				machine->flags |= DELTA_ROSTER_PLATFORM;
@@ -3069,6 +3527,9 @@ void delta_peer_host_frame(struct delta_peer *peer, delta_u32 now, const struct 
 			}
 		}
 		room_capabilities &= machine->known ? machine->capabilities : 0;
+		/* (the host's own machine has its whole second word) */
+		room_capabilities_2 &= !machine->known ? 0 : peer->game_machines[index].local ? peer->local.capabilities_2 :
+			machine->capabilities_2;
 	}
 	/* (said when it limits the game below the protocol's most, or stops) */
 	if ((room_players < DELTA_PEER_MAXIMUM_PLAYERS ? room_players : DELTA_PEER_MAXIMUM_PLAYERS) !=
@@ -3082,6 +3543,13 @@ void delta_peer_host_frame(struct delta_peer *peer, delta_u32 now, const struct 
 	}
 	if (room_capabilities != peer->room_capabilities)
 		say(peer, "Delta Peer: every machine of the game shares capabilities 0x%x", (unsigned)room_capabilities);
+	if (room_capabilities_2 != peer->room_capabilities_2)
+	{
+		say(peer, "Delta Peer: every machine of the game shares second-word capabilities 0x%x",
+			(unsigned)room_capabilities_2);
+		peer->room_capabilities_2 = room_capabilities_2;
+		peer->roster_dirty = 1;
+	}
 	if (room_capabilities != peer->room_capabilities || room_players != peer->room_players)
 	{
 		peer->room_capabilities = room_capabilities;
@@ -3143,6 +3611,9 @@ static void client_send_hello(struct delta_peer *peer, delta_u32 now)
 	hello.key = peer->local.key;
 	memcpy(hello.build, peer->local.build, sizeof(hello.build));
 	hello.modes = peer->local.modes;
+	hello.local_players = peer->local.local_players;
+	hello.capabilities_2 = peer->local.capabilities_2;
+	hello.title_features = peer->local.title_features;
 	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_hello(data, peer->session, &hello));
 	peer->hello_time = now;
 }
@@ -3190,6 +3661,62 @@ int delta_peer_machine_party_tag(const struct delta_peer *peer, int machine_inde
 	return 1;
 }
 
+/* (client) the match ticket to the host, if it has one and both agreed to
+match_ticket */
+static void client_send_match_ticket(struct delta_peer *peer, delta_u32 now)
+{
+	unsigned char data[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE];
+
+	if (!peer->has_match_ticket || !(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)))
+		return;
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_match_ticket(data, peer->session,
+		peer->match_ticket));
+	peer->match_ticket_time = now;
+	if (peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK)
+		peer->match_ticket_sent++;
+}
+
+void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket)
+{
+	if (!ticket)
+	{
+		peer->has_match_ticket = 0;
+		memset(peer->match_ticket, 0, sizeof(peer->match_ticket));
+		return;
+	}
+	if (!peer->has_match_ticket || memcmp(peer->match_ticket, ticket, DELTA_WIRE_MATCH_TICKET_SIZE))
+	{
+		memcpy(peer->match_ticket, ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+		peer->has_match_ticket = 1;
+		/* (sent at the next frame) */
+		peer->match_ticket_sent = 0;
+	}
+}
+
+void delta_peer_set_match_host(struct delta_peer *peer, int on)
+{
+	peer->match_host = on != 0;
+}
+
+int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
+	unsigned int *serial)
+{
+	const struct delta_peer_host_peer *client;
+
+	if (peer->mode != _mode_host || !valid_machine(machine_index))
+		return 0;
+	client = &peer->peers[machine_index];
+	if (!client->used || !client->has_match_ticket ||
+		!(client->agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)))
+	{
+		return 0;
+	}
+	memcpy(ticket, client->match_ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+	if (serial)
+		*serial = client->match_ticket_serial;
+	return 1;
+}
+
 static void client_send_profile(struct delta_peer *peer)
 {
 	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
@@ -3212,7 +3739,10 @@ static void client_legacy(struct delta_peer *peer, const char *why)
 	memset(&peer->client_chat, 0, sizeof(peer->client_chat));
 	memset(&peer->client_badge, 0, sizeof(peer->client_badge));
 	peer->agreed = 0;
+	peer->agreed_2 = 0;
+	peer->title_features_agreed = 0;
 	peer->room_capabilities = 0;
+	peer->room_capabilities_2 = 0;
 	peer->room_players = DELTA_PEER_NO_LIMIT;
 	memset(&peer->host_relay, 0, sizeof(peer->host_relay));
 	peer->table_in.active = 0;
@@ -3291,6 +3821,12 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			int players = 0;
 			int player;
 
+			/* (a bot, or a Legacy machine, the roster stopped naming) */
+			if (!machine->known && ((machine->flags & DELTA_ROSTER_BOT) || machine->legacy) &&
+				elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY))
+			{
+				memset(machine, 0, sizeof(*machine));
+			}
 			if (!machine->known || index == machine_index || index == peer->welcome.host_machine_index)
 				continue;
 			for (player = 0; player < DELTA_PEER_MAXIMUM_PLAYERS && !players; player++)
@@ -3309,6 +3845,14 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			{
 				client_send_party_tag(peer, now);
 			}
+		}
+		/* (the match ticket: at once, again soon a few times, then now and
+		then while it has one) */
+		if (peer->has_match_ticket && (!peer->match_ticket_sent ||
+			elapsed(now, peer->match_ticket_time, peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK ?
+				DELTA_PEER_MATCH_TICKET_SOON : DELTA_PEER_MATCH_TICKET_INTERVAL)))
+		{
+			client_send_match_ticket(peer, now);
 		}
 		client_voice_frame(peer, now);
 		/* (a bind the player did not answer in time) */
@@ -3552,9 +4096,12 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 
 	if ((peer->client_state != _delta_peer_client_waiting && peer->client_state != _delta_peer_client_delta) ||
 		ipv4 != peer->host_ipv4 || port != peer->host_port ||
-		/* (voice frames take from a budget of their own) */
+		/* (voice frames and the scripts' lines take from budgets of their own) */
 		(size > 3 && data[3] == _delta_message_voice_down ?
 			!delta_rate_take(&peer->client_voice_rate, now, DELTA_PEER_VOICE_DOWN_RATE, DELTA_PEER_VOICE_DOWN_BURST) :
+		size > 3 && data[3] == _delta_message_script_line ?
+			!delta_rate_take(&peer->client_script_line_rate, now, DELTA_PEER_SCRIPT_LINE_RATE,
+				DELTA_PEER_SCRIPT_LINE_BURST) :
 			!delta_rate_take(&peer->host_rate, now, DELTA_PEER_CLIENT_RATE, DELTA_PEER_CLIENT_BURST)) ||
 		!delta_wire_read_header(data, size, &header) || header.session != peer->session)
 	{
@@ -3589,6 +4136,9 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		peer->welcome = welcome;
 		/* (never more than this machine offered, whatever the host says) */
 		peer->agreed = welcome.agreed & welcome.capabilities & offered(peer);
+		peer->agreed_2 = welcome.agreed_2 & welcome.capabilities_2 & peer->local.capabilities_2;
+		peer->title_features_agreed = welcome.title_features_agreed & welcome.title_features &
+			peer->local.title_features;
 		peer->client_state = _delta_peer_client_delta;
 		say(peer, "Delta Peer: the host speaks Delta (build %s, %s, network version %u); capabilities 0x%x, agreed 0x%x",
 			welcome.build[0] ? welcome.build : "?", platform_name(welcome.key.platform),
@@ -3610,6 +4160,8 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		relay_start(peer, &peer->host_relay, now, welcome.legacy_table_serial);
 		client_send_profile(peer);
 		client_send_party_tag(peer, now);
+		peer->match_ticket_sent = 0;
+		client_send_match_ticket(peer, now);
 		break;
 	}
 	case _delta_message_legacy:
@@ -3631,6 +4183,7 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 				(unsigned)(roster.room_capabilities & peer->agreed & offered(peer)));
 		}
 		peer->room_capabilities = roster.room_capabilities & peer->agreed & offered(peer);
+		peer->room_capabilities_2 = roster.room_capabilities_2 & peer->agreed_2;
 		peer->room_players = roster.room_players ? roster.room_players : DELTA_PEER_NO_LIMIT;
 		for (index = 0; index < roster.count; index++)
 		{
@@ -3662,7 +4215,24 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 			}
 			memset(machine, 0, sizeof(*machine));
 			if (!(entry->flags & DELTA_ROSTER_DELTA))
+			{
+				/* (a computer player of the host's: no Delta of its own,
+				marked on the scoreboard) */
+				if ((entry->flags & DELTA_ROSTER_BOT) && (peer->agreed & offered(peer) &
+					CAPABILITY(_delta_capability_platform)))
+				{
+					machine->flags = DELTA_ROSTER_BOT;
+					machine->seen_time = now;
+				}
+				/* (a machine of the game without Delta: a Legacy game's,
+				marked on the scoreboard too) */
+				else if (!(entry->flags & DELTA_ROSTER_BOT))
+				{
+					machine->legacy = 1;
+					machine->seen_time = now;
+				}
 				continue;
+			}
 			machine->known = 1;
 			machine->flags = entry->flags;
 			machine->capabilities = entry->capabilities;
@@ -3794,6 +4364,44 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 			else if (peer->objects_client->names)
 				peer->objects_client->names(peer->objects_client->context, &names);
 		}
+		break;
+	}
+	case _delta_message_script_line:
+	{
+		static struct delta_wire_script_line line;
+
+		if (!delta_peer_client_script_ready(peer) || !delta_wire_read_script_line(payload, header.length, &line))
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->script_client->line(peer->script_client->context, &line);
+		break;
+	}
+	case _delta_message_grenade_counts:
+	{
+		static struct delta_wire_grenade_counts counts;
+
+		if (peer->client_state != _delta_peer_client_delta || !peer->grenades_client ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts)) ||
+			!delta_wire_read_grenade_counts(payload, header.length, &counts))
+		{
+			peer->dropped++;
+			break;
+		}
+		if (peer->grenades_client->counts)
+			peer->grenades_client->counts(peer->grenades_client->context, &counts);
+		break;
+	}
+	case _delta_message_shadowrun_state:
+	{
+		if (peer->client_state != _delta_peer_client_delta || !peer->shadowrun || !peer->shadowrun->state ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_shadowrun)) || header.length < 1)
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->shadowrun->state(peer->shadowrun->context, payload, header.length);
 		break;
 	}
 	case _delta_message_traits:
@@ -4583,17 +5191,6 @@ int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct 
 	if (machine)
 		*machine = peer->machines[machine_index];
 	return 1;
-}
-
-int delta_peer_room_has(const struct delta_peer *peer, int capability)
-{
-	if (capability < 0 || capability >= 32)
-		return 0;
-	if (peer->mode == _mode_client && peer->client_state != _delta_peer_client_delta)
-		return 0;
-	if (peer->mode == _mode_off)
-		return 0;
-	return (peer->room_capabilities & CAPABILITY(capability)) != 0;
 }
 
 int delta_peer_room_coop(const struct delta_peer *peer)

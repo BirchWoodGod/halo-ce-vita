@@ -1,0 +1,7 @@
+# the targets without the arm shield, for damage checks: sniper Jackal, Grunt, Marine, Elite (10 wu) and Elite (20 wu)
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor jsn10 jackal_sniper beam_rifle 10 6 team=covenant
+actor gr10 grunt plasma_pistol 10 26 team=covenant
+actor mar10 marine battle_rifle 10 36 team=human
+actor elite10 elite plasma_rifle 10 16 team=covenant
+actor elite20 elite plasma_rifle 20 30 team=covenant

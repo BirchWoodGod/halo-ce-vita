@@ -16,8 +16,7 @@ What it makes stays in memory: nothing is written or exported.
 It knows each title's text and where its letters are from titles.json
 (port/assets/titles, the "from_files" titles; tools/embed_assets.py makes
 them title_tool_titles), and only uses a picture whose pixels are the ones
-those were measured on (its CRC). No SDL or game dependency, so the tests
-(port/linux/tests/title_tool_test.c) build it on their own.
+those were measured on (its CRC). No SDL or game dependency.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

@@ -1,0 +1,12 @@
+# A playlist with a custom game type in it.
+#
+# example_snipers is not a built-in: it is the file
+# admin/gametypes/example_snipers.toml in the data folder. Any game type
+# file there is named here by its file's name, like a built-in. Make your
+# own with sv_gametype_new, or in the control panel, and list it below.
+#
+# map            game type
+bloodgulch       example_snipers
+hangemhigh       slayer
+sidewinder       example_snipers
+damnation        team_slayer

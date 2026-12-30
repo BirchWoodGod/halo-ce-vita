@@ -12,7 +12,8 @@ The networks this machine trusts (networks_game.h; delta-spec's link.md,
    networks_key.h's keys, never the legacy table's): the cache,
    delta_networks.signed in the save root, read at start, then
    network.browser_url's /v1/delta/networks and .sig, fetched in the
-   background at start and every few hours. A list of an older or equal
+   background at start and every few hours while internet play is on
+   (network.online). A list of an older or equal
    serial is never taken. While the list keys are all zero, no list is
    taken or fetched;
 3. network.networks_trust: networks of the player's own, each a domain and
@@ -31,6 +32,7 @@ in this version: their device certificates' short life is the limit.
 #ifdef HALO_DELTA_PEER_IDENTITY
 
 #include "platform.h"
+#include "posix.h"
 #include "port_config.h"
 #include "identity.h"
 #include "identity_key.h"
@@ -125,18 +127,15 @@ static void cache_write(const char *signed_list, int size)
 	int ok;
 
 	cache_path(path, sizeof(path));
-	snprintf(temporary, sizeof(temporary), "%s.new", path);
+	if (!posix_temporary_path(path, temporary, sizeof(temporary)))
+		return;
 	file = fopen(temporary, "wb");
 	if (!file)
 		return;
 	ok = fwrite(signed_list, 1, (size_t)size, file) == (size_t)size;
 	ok = fclose(file) == 0 && ok;
-	/* (Windows does not rename over a file) */
-	if (ok && rename(temporary, path) != 0)
-	{
-		remove(path);
-		ok = rename(temporary, path) == 0;
-	}
+	/* (over the old one in one step: never removed first) */
+	ok = ok && posix_replace_file(temporary, path) == 0;
 	if (!ok)
 	{
 		remove(temporary);
@@ -285,7 +284,10 @@ static void *networks_thread(void *unused)
 	(void)unused;
 	for (;;)
 	{
-		int interval = networks_fetch() ? NETWORKS_REFRESH_INTERVAL : NETWORKS_RETRY_INTERVAL;
+		/* (internet play off: the cached list stands, nothing is fetched;
+		looked at again in a minute) */
+		int interval = !config_boolean("network.online") ? 60 * 1000 :
+			networks_fetch() ? NETWORKS_REFRESH_INTERVAL : NETWORKS_RETRY_INTERVAL;
 		struct timespec wait = { interval / 1000, (long)(interval % 1000) * 1000000L };
 
 		while (nanosleep(&wait, &wait) != 0)

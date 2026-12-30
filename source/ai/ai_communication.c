@@ -3057,21 +3057,23 @@ void actor_communication_update(
 			--actor->control.idle_vocalization_timer == 0)
 		{
 			long sound_definition_index = NONE;
-			long vocalization_type = in_combat != FALSE;
+			/* port: a short, as unit_test_speech reads and writes it (a long's
+			first two bytes are its high half on a big-endian machine) */
+			short vocalization_type = in_combat != FALSE;
 			short play_type = unit_test_speech(
 				actor->meta.unit_index,
 				_unit_speech_idle,
 				TRUE,
 				FALSE,
 				NULL,
-				(short *)&vocalization_type,
+				&vocalization_type,
 				&sound_definition_index);
 			if (play_type > 0)
 			{
 				struct unit_speech_item speech_item;
 
 				csmemset(&speech_item, 0, sizeof(speech_item));
-				speech_item.vocalization_type = (short)vocalization_type;
+				speech_item.vocalization_type = vocalization_type;
 				speech_item.sound_definition_index = sound_definition_index;
 				speech_item.priority = _unit_speech_idle;
 				ai_communication_packet_new(&speech_item.ai);
@@ -3692,7 +3694,7 @@ static boolean ai_conversation_find_participant(
 							rejection_counts[slot_index]);
 					}
 				}
-				console_printf(FALSE, reason_string);
+				console_printf(FALSE, "%s", reason_string); /* port: never a format */
 			}
 		}
 	}
@@ -3828,7 +3830,7 @@ void ai_communication_started(
 					csstrcat(string, temporary);
 				}
 
-				console_printf(FALSE, string);
+				console_printf(FALSE, "%s", string); /* port: the names are the map's, never a format */
 			}
 
 			if (ai_debug.print_speech)
@@ -4640,7 +4642,7 @@ static long ai_communication_find_actor_to_reply_to_player(
 		if (ai_debug.print_communication &&
 			!communication_not_focused)
 		{
-			error(2, debug_string);
+			error(2, "%s", debug_string); /* port: never a format */
 		}
 	}
 
@@ -4991,7 +4993,7 @@ void ai_communication_finished(
 			ai_debug.print_communication &&
 			!communication_not_focused)
 		{
-			error(2, debug_string);
+			error(2, "%s", debug_string); /* port: never a format */
 		}
 	}
 
@@ -5830,7 +5832,7 @@ void ai_communication_event(
 	boolean any_protagonist_considered = FALSE;
 	short team_index;
 	short priority;
-	short distance_group;
+	short distance_group; HALO2(if (h2_dialogue_communication(communication_type, subject_unit_index, cause_unit_index, hostility, damage_type)) return;)
 
 	match_assert(
 		"c:\\halo\\SOURCE\\ai\\ai_communication.c",
@@ -6206,7 +6208,7 @@ void ai_communication_event(
 		if (ai_debug.print_communication)
 		{
 			csstrcat(debug_string, "DISABLED");
-			error(2, debug_string);
+			error(2, "%s", debug_string); /* port: never a format */
 		}
 		return;
 	}
@@ -7213,7 +7215,7 @@ void ai_communication_event(
 					dialogue_get_vocalization_name(selected_possibility->vocalization_type, TRUE))));
 			if (!suppress_output)
 			{
-				error(2, debug_string);
+				error(2, "%s", debug_string); /* port: never a format */
 			}
 		}
 	}
@@ -7230,7 +7232,7 @@ void ai_communication_event(
 			csstrcat(debug_string, "NONE");
 			if (!suppress_output)
 			{
-				error(2, debug_string);
+				error(2, "%s", debug_string); /* port: never a format */
 			}
 		}
 	}

@@ -77,6 +77,30 @@ boolean input_abstraction_port_icon_key(
 void input_abstraction_port_back_word(
 	wchar_t *message,
 	long count);
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's movement settings a map's scripts set for a local player
+(set_digital_forward_throttle and the rest, hs.c): how far the movement keys
+move it, forward and sideways, and how far a stick must be pushed to move it
+at full speed, forward and sideways. All 1 at each map's start (the keys'
+whole way, a stick's whole push: as without them) */
+enum
+{
+	_input_script_digital_forward_throttle,
+	_input_script_digital_strafe_throttle,
+	_input_script_gamepad_forward_threshold,
+	_input_script_gamepad_strafe_threshold,
+	NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS
+};
+void input_abstraction_script_movement_set(
+	short local_player_index,
+	short setting,
+	real value);
+real input_abstraction_script_movement_get(
+	short local_player_index,
+	short setting);
+void input_abstraction_script_movement_reset(
+	void);
+#endif
 
 /* ---------- globals */
 

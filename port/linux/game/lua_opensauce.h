@@ -16,8 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_LUA
 
-/* whether the loaded map was built for OpenSauce (its cache header carries
-OpenSauce's, as ce_map_checks.c reads it) */
+/* whether the loaded map was built for OpenSauce (its kind: map_kind.h) */
 boolean lua_opensauce_map(void);
 
 /* Twiddlings' OpenSauce section: an access at a haloce.exe address that is

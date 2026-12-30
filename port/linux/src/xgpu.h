@@ -80,7 +80,7 @@ extern struct xgpu_capabilities xgpu_capabilities;
 
 /* port/android/guest/runtime/guest_host.h */
 int host_gl_has_extension(const char *name);
-void host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int size, void *data);
+int host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int size, void *data);
 void host_gl_buffer_write(unsigned int target, unsigned int offset, unsigned int size, const void *data);
 void host_gl_fence_frame(unsigned int slot);
 void host_gl_wait_frame(unsigned int slot);
@@ -106,6 +106,8 @@ void xgpu_gl_state_invalidate(void);
 /* a compiled shader, or a linked program of two, or 0 with the log
 written */
 GLuint xgpu_compile_shader(GLenum type, const char *code, const char *what);
+/* (the text given to a shader as xgpu_compile_shader gives it, not compiled) */
+void xgpu_shader_source(GLuint shader, GLenum type, const char *code);
 GLuint xgpu_link_program(GLuint vertex_shader, GLuint fragment_shader, const char *what);
 
 /* the draws' shaders by their text (xgpu_shader_cache.c): a text compiled
@@ -158,6 +160,12 @@ struct nv2a_vertex_lighting
 	unsigned long normal_instruction, normal_register;
 	/* (with the point lights only) */
 	unsigned long position_instruction, position_register;
+	/* the world position the clip-space position is made from (the
+	product with the world-to-clip rows c[-96] to c[-93]), found in any
+	program: handed on too (as xWorldPosition) where world_wanted asks, for
+	OpenSauce's shader extensions (opensauce_shader_extensions.h) */
+	BOOL world_found, world_wanted;
+	unsigned long world_instruction, world_register;
 };
 
 /* finds them in a model lighting program, checking that it lights its
@@ -295,6 +303,11 @@ as RGBA bytes with rows from the top; NULL for one it does not read (a cube,
 a volume, a palette's, larger than 1024 square) or without memory. The
 caller frees it */
 unsigned char *xgpu_texture_rgba(const DWORD *resource, unsigned long *width, unsigned long *height);
+/* the pixels of the high-res texture that stands for the resource's (a
+menu's title: hud_hires.c), as the texture cache draws it; NULL for none */
+unsigned char *xgpu_texture_override_rgba(const DWORD *resource, unsigned long *width, unsigned long *height);
+unsigned char *xgpu_texture_rgba_palette(const DWORD *resource, const D3DCOLOR *palette, unsigned long *width,
+	unsigned long *height);
 
 /* MCC-owned immutable resources never enter the guest physical texture cache. */
 BOOL xgpu_mcc_texture_get(DWORD const *resource, D3DCOLOR const *palette,
@@ -368,6 +381,15 @@ BOOL xgpu_texture_bc7(const struct xgpu_texture_description *description);
 unsigned long xgpu_texture_level_bytes(const struct xgpu_texture_description *description, unsigned long level);
 #endif
 
+#ifdef HALO_BGFX
+/* a DXT texture's level as 32-bit ARGB words, as xgpu_texture_decode_level
+gives the others: for bgfx, which has no channel swizzle of its own, to move
+a Halo PC texture's channels itself (d3d8_bgfx.inl's bg_texture_upload);
+FALSE if it is not DXT */
+BOOL xgpu_texture_dxt_decode_level(const struct xgpu_texture_description *description, unsigned long level,
+	const unsigned char *source, unsigned long *destination);
+#endif
+
 #ifdef HALO_VULKAN
 /* the Android app's Vulkan backend draws (display.renderer = "vulkan";
 d3d8_vk.inl): set as the window is made, so that nothing here makes an
@@ -381,6 +403,10 @@ void xgpu_vulkan_texture_rows(unsigned int name, unsigned long top, unsigned lon
 	const unsigned char *rgba);
 void xgpu_vulkan_texture_delete(unsigned int name);
 #endif
+/* the renderer drawing now, as a word (title_overrides.h): bgfx's backend
+("metal", "vulkan", "d3d11", "d3d12", "bgfx-gl"), "opengl", "native-vulkan"
+(the Android app's own) or "native" (a console's) */
+const char *xgpu_renderer_word(void);
 #ifdef HALO_BGFX
 /* display.renderer is "bgfx": the bgfx test backend draws instead of OpenGL
 (d3d8_bgfx.inl), from platform_video_initialize on */
@@ -398,19 +424,35 @@ started, the window cleared to color (0xRRGGBBAA), the overlay over it in
 the picture's place (x, y its lower left corner) and the window saved to
 screenshot (a .bmp's path, or NULL); FALSE if bgfx does not start */
 BOOL xgpu_bgfx_launcher_frame(unsigned int color, int x, int y, int width, int height, const char *screenshot);
-/* the setup screen starts the game again for a setting: a Vulkan start's
+/* the setup screen starts the game again for a setting: a bgfx start's
 note goes (d3d8_bgfx.inl) */
 void xgpu_bgfx_start_note_clear(void);
+/* the player closes the game: a bgfx start's note goes once the game has
+drawn enough steady frames (d3d8_bgfx.inl) */
+void xgpu_bgfx_closing(void);
+/* the setup screen closes the game (launcher.c): the note goes when the
+player used it (used) and it drew enough steady frames */
+void xgpu_bgfx_setup_closing(int used);
+/* the renderer question's Try again (sdl_platform.c): the backend of that
+word ("vulkan", "d3d11", "d3d12", "gl") is tried again at the next start */
+void xgpu_bgfx_try_again(const char *word);
+/* the bgfx backend drawing now: its name, and the display.renderer value
+that picks it */
+void xgpu_bgfx_backend_now(const char **name, const char **setting);
+/* whether the view is dark on purpose now: a cinematic, or the scripts'
+screen fade (port/linux/game/view_dark.c) */
+int xgpu_view_dark_on_purpose(void);
 /* the overlay's quads (ui_overlay.c) over the window's picture at Present
 (plasma_shift: the plasma's second map's place, then its threads' color;
 cellwall: the cellwall's motion, side and front tints, ui_overlay_cellwall;
-medals: the medals' atlas, premultiplied, while one is drawn, NULL before);
-whether the medals' atlas is the GPU's now (its pixels may be let go) */
+medals: the medals' atlas, premultiplied, while one is drawn, NULL before;
+medals_serial: which atlas it is, sent again when it changes);
+whether that medals' atlas is the GPU's now (its pixels may be let go) */
 int xgpu_bgfx_overlay_draw(const void *vertices, int count, int vertex_bytes, const unsigned char *atlas, int atlas_size,
 	int dirty_top, int dirty_bottom, const unsigned char *icons, int icon_size, int icon_count,
 	const unsigned char *picture, int picture_width, int picture_height, int picture_serial,
 	const unsigned char *plasma, int plasma_width, int plasma_height, int plasma_serial, const float plasma_shift[8],
-	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height,
+	const float cellwall[12], const unsigned char *medals, int medals_width, int medals_height, int medals_serial,
 	const float cutouts[4][4], int window_width, int window_height);
 #endif
 
@@ -515,7 +557,8 @@ BOOL xgpu_post_tone_map(GLuint source, GLuint destination, unsigned long width, 
 /* draws a GL_RGBA16F target's texture into the bound draw framebuffer's x,
 y, width, height (the window's, row 0 at the bottom), turned the right way
 up: as it is (SDR), or, for an HDR display's scRGB framebuffer, made linear
-and scaled to the paper white (encoding: xgpu_tone_map_encoding's) */
-BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, const float encoding[4]);
+and scaled to the paper white (encoding: xgpu_tone_map_encoding's), raised
+to power first (display.gamma's; 1 as it is) */
+BOOL xgpu_post_present(GLuint texture, int x, int y, int width, int height, const float encoding[4], float power);
 
 #endif

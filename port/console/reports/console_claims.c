@@ -11,6 +11,7 @@ its thread).
 
 #include "port/console/link/console_link.h"
 #include "port/linux/src/game_report.h"
+#include "port/linux/src/network_gate.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -141,8 +142,6 @@ void console_claims_player_sign(const unsigned char *key, const void *message, i
 	wipe(signature, sizeof(signature));
 }
 
-#ifndef CONSOLE_CLAIMS_PURE
-
 /* ---------- on the console */
 
 /* the settings' (port/linux/src/port_config.c) */
@@ -255,8 +254,9 @@ int console_claims_game_ended(int hosted, const char *invite, const char *map, c
 	unsigned char id[CONSOLE_LINK_ID_SIZE], key[KEY_SIZE];
 	int identity;
 
-	/* (the player's choice first: off sends nothing, nor asks anything) */
-	if (!config_boolean("network.report_joined_games"))
+	/* (the player's choice first: off sends nothing, nor asks anything; nor
+	with internet play off, network_gate.h) */
+	if (!config_boolean("network.report_joined_games") || !network_online_allowed())
 		return 0;
 	if (!port)
 		console_claims_port_start();
@@ -292,5 +292,3 @@ int console_claims_game_ended(int hosted, const char *invite, const char *map, c
 	}
 	return 1;
 }
-
-#endif

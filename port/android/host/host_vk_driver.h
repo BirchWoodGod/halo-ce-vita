@@ -53,4 +53,9 @@ own driver without a word when the library will not load, so a custom driver's l
 process: returns 0 and says so if it is not there. True for the phone's own driver. */
 int host_vk_driver_verify(char *text, size_t size);
 
+/* The library host_vk_driver_open opened (the system loader, or the one libadrenotools made for a custom driver), or
+NULL before it: bgfx's Vulkan renderer is given it in place of its own dlopen (d3d8_bgfx.inl, bgfx_vk_library), so
+both renderers run on the same driver. */
+void *host_vk_driver_library(void);
+
 #endif

@@ -22,11 +22,21 @@ HOST_RULES also carries the host's team change rule (team_change.c), so a
 client knows before asking whether its host takes team changes, whether
 late joiners wait for the next game (late_join.c), and whether the host's
 joins are locked (sv_lock).
+
+Two rules are the host's alone, so nothing of them is sent and every
+client, an OpenCE player's too, plays them as it is: the item respawn
+(network.item_respawn: only the host places weapons and powerups,
+game_engine.c) and the host spectating (network.host_spectates: the host's
+own players never spawn, and watch through the follow camera). Both are off
+by default.
 */
 
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
+#include "game/game_engine.h"
+#include "game/players.h"
+#include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "../src/delta_wire.h"
@@ -40,6 +50,8 @@ joins are locked (sv_lock).
 
 /* the platform layer's (port/linux/src/port_config.c) */
 int config_boolean(char const *name);
+long config_integer(char const *name);
+unsigned long config_changes(void);
 /* (network_server_manager.c's: the host's game record) */
 struct network_game *network_game_server_get_game(struct network_game_server *server);
 #ifdef HOST_RULES_DELTA
@@ -49,6 +61,8 @@ void delta_peer_game_moderation_roles_changed(void);
 
 enum
 {
+	/* the longest item respawn (network.item_respawn), in seconds */
+	HOST_RULES_ITEM_RESPAWN_MOST = 600,
 	/* a lock outlives its game this long, then joins open again: hosting
 	ended, or nobody else is in (a map's change or a moment between games
 	is shorter) */
@@ -159,6 +173,25 @@ int host_rules_joins_locked_now(void)
 	return host_rules.joins_locked ? 1 : 0;
 }
 
+boolean host_rules_delta_only(void)
+{
+#if defined(HALO_SERVER) && defined(HALO_GAME_BROWSER)
+	/* (a dedicated server's delta_only: server_delta_only.c drops the
+	Legacy machines; this only says so) */
+	extern boolean server_delta_only(void);
+
+	return server_delta_only();
+#else
+	/* (a player's host takes everyone) */
+	return FALSE;
+#endif
+}
+
+int host_rules_delta_only_now(void)
+{
+	return host_rules_delta_only() ? 1 : 0;
+}
+
 boolean host_rules_host_late_join_hold(void)
 {
 	if (host_rules.late_join_hold_set)
@@ -185,6 +218,65 @@ boolean host_rules_host_player_names(void)
 	if (host_rules.player_names_set)
 		return host_rules.player_names;
 	return config_boolean("network.allow_player_names") ? TRUE : FALSE;
+}
+
+long host_rules_item_respawn_ticks(void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static long seconds = 0;
+
+	/* (read again only when the settings change: it is asked each tick) */
+	if (read_at != config_changes())
+	{
+		long was = seconds;
+
+		read_at = config_changes();
+		seconds = PIN(config_integer("network.item_respawn"), 0, HOST_RULES_ITEM_RESPAWN_MOST);
+		if (seconds != was)
+		{
+			if (seconds)
+				error(_error_silent, "host rules: weapons and powerups respawn every %ld s", seconds);
+			else
+				error(_error_silent, "host rules: weapons and powerups respawn as the map sets");
+		}
+	}
+	return seconds * TICKS_PER_SECOND;
+}
+
+boolean host_rules_host_spectates(long player_index)
+{
+#ifdef HALO_SERVER
+	/* (a dedicated server has no players of its own) */
+	(void)player_index;
+	return FALSE;
+#else
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean spectates = FALSE;
+	/* the player each local player was last logged watching as, NONE if not */
+	static long told[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
+	struct player_datum *player;
+
+	HALO2({ int h3_film_host_watches(long player_index); int film = h3_film_host_watches(player_index); /* (a Halo 3 film played back: its host's player watches as when it was recorded, whatever game plays it back - halo2/h3_film.c) */ if (film >= 0) return film ? TRUE : FALSE; }) if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		spectates = config_boolean("network.host_spectates") ? TRUE : FALSE;
+	}
+	/* (a network game this machine hosts: not split screen, nor a client) */
+	if (!spectates || player_index == NONE || !game_engine_running() || !global_network_game_server_get() ||
+		network_game_is_splitscreen_local())
+	{
+		return FALSE;
+	}
+	player = player_try_and_get(player_index);
+	if (!player || player->local_player_index < 0 || player->local_player_index >= MAXIMUM_LOCAL_PLAYERS)
+		return FALSE;
+	if (told[player->local_player_index] != player_index)
+	{
+		told[player->local_player_index] = player_index;
+		error(_error_silent, "host rules: the host's player %d spectates", player->local_player_index + 1);
+	}
+	return TRUE;
+#endif
 }
 
 /* whether this machine is a client of another's game (FALSE: it hosts, or
@@ -298,6 +390,8 @@ void host_rules_update(void)
 		rules.flags |= DELTA_WIRE_HOST_JOINS_LOCKED;
 	if (host_rules_host_air_turn_aim())
 		rules.flags |= DELTA_WIRE_HOST_AIR_TURN_AIM;
+	if (host_rules_delta_only())
+		rules.flags |= DELTA_WIRE_HOST_DELTA_ONLY;
 	rules.team_change = (unsigned char)(policy == _team_change_allow ? DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW :
 		policy == _team_change_balanced ? DELTA_WIRE_HOST_TEAM_CHANGE_BALANCED : DELTA_WIRE_HOST_TEAM_CHANGE_OFF);
 	rules.team_change_margin = (unsigned char)(margin < 0 ? 0 : margin > DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN ?

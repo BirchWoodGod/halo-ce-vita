@@ -17,6 +17,8 @@ clears the target. Two uses:
   pair with a draw's blend, depth and target) only at a draw. These draws
   make them before the first frame is shown, not one at a time in play.
 
+Each structure is drawn so once a map: the first time it is shown.
+
 Based on work by goatbutt and the OpenH1 team (OpenH1 57834197, startupfoundry):
 their render_enumerate.c, which made a map's Metal pipelines at its first
 frame; here it feeds the key lists too.
@@ -86,10 +88,13 @@ int render_enumerate_active(void)
 
 static struct
 {
-	/* a map loaded since (its tags' indices are no map's own), and the
-	structure enumerated last (NONE: none yet) */
+	/* a map loaded since (its tags' indices are no map's own), the
+	structure enumerated last (NONE: none yet), and the map's structures
+	enumerated already (a bit each: one gone back to, as d40's first, is not
+	drawn through them all again) */
 	boolean new_map;
 	short structure_bsp_index;
+	unsigned long structures_done;
 	/* this frame's: whether the models and effects are drawn too (a new
 	map), the fog being drawn, the map's own */
 	boolean everything;
@@ -142,14 +147,18 @@ boolean render_enumerate_begin(void)
 
 	if (setting < 0)
 		setting = config_boolean("debug.draw_every_shader");
-	if ((!setting && !halo_gpu_warm_draws()) || structure_bsp_index == NONE ||
-		(!enumerate.new_map && structure_bsp_index == enumerate.structure_bsp_index))
+	if (enumerate.new_map)
+		enumerate.structures_done = 0;
+	if ((!setting && !halo_gpu_warm_draws()) || structure_bsp_index < 0 ||
+		structure_bsp_index >= MAXIMUM_STRUCTURE_BSPS_PER_SCENARIO ||
+		(!enumerate.new_map && (enumerate.structures_done & (1UL << structure_bsp_index))))
 	{
 		return FALSE;
 	}
 	enumerate.everything = enumerate.new_map;
 	enumerate.new_map = FALSE;
 	enumerate.structure_bsp_index = structure_bsp_index;
+	enumerate.structures_done |= 1UL << structure_bsp_index;
 	enumerate.own_fog = render.fog;
 	enumerate.started = system_milliseconds();
 	enumerate.fog = 0;
@@ -259,6 +268,15 @@ void render_enumerate_models(void)
 				centroid = render.camera.position;
 				render_model(model_index, 100000.0f, NULL, permutations, NULL, NULL, &lighting, &centroid, 1.0f, NULL,
 					NONE, 0, 0);
+				/* (a Halo 2 level: as a point light draws it too, by a vertex shader of its own. Not made, it was
+				left out of the frame of a map's first shot: both guns drawn white by the passes added over it) */
+				HALO2(if (HALO2_SCRIPTS_LEVEL())
+				{
+					lighting.point_light_count = 1;
+					lighting.point_light_indices[0] = NONE;
+					render_model(model_index, 100000.0f, NULL, permutations, NULL, NULL, &lighting, &centroid, 1.0f, NULL,
+						NONE, 0, 0);
+				})
 			}
 		}
 	}
@@ -283,6 +301,10 @@ static void effect_sprite(long bitmap_group_index, struct shader_effect_definiti
 
 	if (bitmap_group_index == NONE)
 		return;
+	/* (a Halo 3 level makes more particles than a frame has dynamic vertex
+	buffers, one a sprite here: those past the frame's room are left for
+	their first use, some kept back for the rest of the frame) */
+	HALO2(if (rasterizer_dynamic_vertex_buffer_free_count() < 64) return;)
 	origin.x = render.camera.position.x + render.camera.forward.i * 2.0f;
 	origin.y = render.camera.position.y + render.camera.forward.j * 2.0f;
 	origin.z = render.camera.position.z + render.camera.forward.k * 2.0f;

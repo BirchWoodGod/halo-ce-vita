@@ -32,11 +32,13 @@ Nothing here is sent anywhere, and no other player is shown.
 #include "saved games/player_profile.h"
 #include "../src/browser.h"
 #include "../src/delta_profile.h"
+#include "../src/guide_layout.h"
 #include "../src/medal_icons.h"
 #include "../src/medal_rules.h"
 #include "../src/service_record.h"
 #include "../src/ui_overlay.h"
 #include "guide_record.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -62,10 +64,20 @@ enum
 	LINE_HEIGHT = 11,
 	MEDALS_SHOWN = 5,
 	ROW_HEIGHT = 24,
-	/* a medal's tile under the panes: its height, and its icon's size */
-	TILE_HEIGHT = 40,
-	TILE_ICON = 32,
+	/* a medal's tile under the panes: its height, and its icon's size (the
+	icon at its top, its name and count under it, as long names need the
+	tile's whole width) */
+	TILE_HEIGHT = 63,
+	TILE_ICON = 24,
+	TILE_PADDING = 4,
+	/* the most lines a medal's name takes in its tile */
+	TILE_NAME_LINES = 2,
 };
+
+/* a tile's text: the sizes a medal's name is tried at, largest first, and
+its count's */
+static float const tile_name_sizes[] = { 8.5f, 7.5f, 6.5f };
+#define TILE_COUNT_SIZE 8.5f
 
 /* the theme's (ui_style_color), and white the same in all */
 #define COLOR_PANE_EDGE ui_style_color(UI_COLOR_ROW_EDGE)
@@ -102,7 +114,7 @@ static long record_profile(void)
 static void record_load(void)
 {
 	struct player_profile profile;
-	char folder[512], path[1024];
+	char folder[512], path[1024], file[64];
 	short index;
 
 	guide_record.loaded = TRUE;
@@ -127,11 +139,13 @@ static void record_load(void)
 	if (!player_profile_get_enclosing_directory_path(guide_record.profile, folder))
 		return;
 	platform_translate_path(folder, path, sizeof(path));
-	if (strlen(path) + 1 + strlen(SERVICE_RECORD_FILE_NAME) >= sizeof(path))
+	/* (the record of the title being played: service_record.h) */
+	service_record_file_name(titles_report_key(title_current()), file, (int)sizeof(file));
+	if (strlen(path) + 1 + strlen(file) >= sizeof(path))
 		return;
 	if (path[0] && path[strlen(path) - 1] != '/' && path[strlen(path) - 1] != '\\')
 		strcat(path, "/");
-	strcat(path, SERVICE_RECORD_FILE_NAME);
+	strcat(path, file);
 	service_record_load(path, &guide_record.record);
 }
 
@@ -252,7 +266,7 @@ static void render_local(float x, float y, float width)
 	pane(x, y, width, guide_record.name[0] ? guide_record.name : "THIS PROFILE", "ON THIS DEVICE");
 	if (guide_record.profile == NONE)
 	{
-		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, "Sign in to a Halo profile first.");
+		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, "Pick a profile first.");
 		return;
 	}
 	at = totals(x + 12, right, at, record->games, record->wins, record->kills, record->deaths, record->assists,
@@ -282,11 +296,11 @@ static void render_site(float x, float y, float width)
 	{
 	case BROWSER_PROFILE_NO_LIST:
 	case BROWSER_PROFILE_NO_KEY:
-		message = "Delta isn't set up on this copy.";
+		message = "Delta is off in this build.";
 		break;
 	case BROWSER_PROFILE_FAILED:
 		if (!guide_record.status.has_profile)
-			message = "Can't reach Delta right now.";
+			message = "Can't reach Delta";
 		break;
 	case BROWSER_PROFILE_LOADED:
 		break;
@@ -296,7 +310,11 @@ static void render_site(float x, float y, float width)
 		break;
 	}
 	if (!message && guide_record.status.has_profile && !site->linked)
-		message = "Not signed in. Sign in under FRIENDS.";
+		message = "Sign in to Delta to see your record";
+	/* (Internet play off: said as FRIENDS says it, where it has no record
+	of Delta's to show; there is no signing in under FRIENDS then) */
+	if (!config_boolean("network.online") && !(guide_record.status.has_profile && site->linked))
+		message = "Internet play is off.";
 	if (message)
 	{
 		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, message);
@@ -327,6 +345,74 @@ static void render_site(float x, float y, float width)
 		ui_style_text(UI_TEXT_STATUS, x + 12, y + PANE_HEIGHT - 16, UI_ALIGN_LEFT, "Hidden from everyone else.");
 }
 
+static float measure_small(void *context, float size, char const *text)
+{
+	(void)context;
+	return ui_overlay_text_width(UI_FONT_MENU_SMALL, size, text);
+}
+
+/* a medal's name in width, never cut (as the lobby's map name): on one
+line, else on two between its words, smaller where two aren't enough;
+where even the smallest isn't (a long word, Unfriggenbelievable), on one
+line made as small as it takes. Its size; its lines in lines, how many
+in *count */
+static float tile_name_fit(char const *name, float width, char lines[TILE_NAME_LINES][GUIDE_LAYOUT_LINE_SIZE],
+	int *count)
+{
+	float size;
+	int index;
+
+	for (index = 0; index < (int)NUMBEROF(tile_name_sizes); index++)
+	{
+		char const *word = name;
+		int cut = 0, fits = TRUE;
+
+		size = tile_name_sizes[index];
+		/* (a word wider than the line would be split inside it) */
+		while (*word && fits)
+		{
+			char piece[GUIDE_LAYOUT_LINE_SIZE];
+			size_t length = strcspn(word, " ");
+
+			if (length >= sizeof(piece))
+				length = sizeof(piece) - 1;
+			memcpy(piece, word, length);
+			piece[length] = 0;
+			fits = !length || measure_small(NULL, size, piece) <= width;
+			word += length;
+			word += strspn(word, " ");
+		}
+		if (!fits)
+			continue;
+		*count = guide_layout_wrap(name, width, size, measure_small, NULL, TILE_NAME_LINES, lines, &cut);
+		if (!cut && *count > 0)
+			return size;
+	}
+	size = tile_name_sizes[NUMBEROF(tile_name_sizes) - 1];
+	if (measure_small(NULL, size, name) > width && width > 0)
+		size *= width / measure_small(NULL, size, name);
+	snprintf(lines[0], GUIDE_LAYOUT_LINE_SIZE, "%s", name);
+	*count = 1;
+	return size;
+}
+
+/* a medal's name and count in a tile, centered on x, together in the
+middle of top to bottom */
+static void tile_text(float x, float top, float bottom, float width, char const *name, long count)
+{
+	char lines[TILE_NAME_LINES][GUIDE_LAYOUT_LINE_SIZE];
+	char text[32];
+	int line_count = 0, index;
+	float size = tile_name_fit(name, width, lines, &line_count);
+	float step = size + 1.5f;
+	float at = top + (bottom - top - (line_count * step + 1.0f + TILE_COUNT_SIZE)) * 0.5f;
+
+	for (index = 0; index < line_count; index++, at += step)
+		ui_overlay_text(UI_FONT_MENU_SMALL, size, x, at, UI_ALIGN_CENTER, COLOR_VALUE, lines[index]);
+	number_text(count, text, sizeof(text));
+	ui_overlay_text(UI_FONT_MENU_SMALL, TILE_COUNT_SIZE, x, at + 1.0f, UI_ALIGN_CENTER, COLOR_COUNT, text);
+}
+
 /* the medals earned most on this device */
 static void render_medals(float left, float right, float y)
 {
@@ -347,26 +433,22 @@ static void render_medals(float left, float right, float y)
 		width = 120;
 	for (index = 0; index < count; index++)
 	{
-		char text[64];
 		int icon = medal_icon_find(medal_rules_key(medals[index]));
 
 		ui_style_glass(x, y, width, TILE_HEIGHT, 6, ui_style_color(UI_COLOR_PANE), COLOR_PANE_EDGE);
 		if (icon >= 0 && ui_overlay_medals_available())
 		{
 			/* its icon, then its name and count, as the site's medal case */
-			float text_x = x + 6 + TILE_ICON + 5;
+			float text_top = y + TILE_PADDING + TILE_ICON + 2;
 
-			ui_overlay_medal(icon, x + 5, y + (TILE_HEIGHT - TILE_ICON) * 0.5f, TILE_ICON, 0xFFFFFFFF);
-			ui_overlay_text(UI_FONT_MENU_SMALL, 8.5f, text_x, y + 10, UI_ALIGN_LEFT, COLOR_VALUE,
-				medal_icon(icon)->name);
-			number_text(counts[index], text, sizeof(text));
-			ui_overlay_text(UI_FONT_MENU_SMALL, 8.5f, text_x, y + 22, UI_ALIGN_LEFT, COLOR_COUNT, text);
+			ui_overlay_medal(icon, x + (width - TILE_ICON) * 0.5f, y + TILE_PADDING, TILE_ICON, 0xFFFFFFFF);
+			tile_text(x + width * 0.5f, text_top, y + TILE_HEIGHT - 3, width - TILE_PADDING * 2,
+				medal_icon(icon)->name, counts[index]);
 		}
 		else
 		{
-			snprintf(text, sizeof(text), "%s  %ld", medal_rules_name(medals[index]), counts[index]);
-			ui_overlay_text(UI_FONT_MENU_SMALL, 8.5f, x + width * 0.5f, y + (TILE_HEIGHT - 8) * 0.5f,
-				UI_ALIGN_CENTER, COLOR_VALUE, text);
+			tile_text(x + width * 0.5f, y + 3, y + TILE_HEIGHT - 3, width - TILE_PADDING * 2,
+				medal_rules_name(medals[index]), counts[index]);
 		}
 		x += width + 6;
 	}

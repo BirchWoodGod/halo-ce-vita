@@ -10,8 +10,9 @@ never sees a password. The sign-in gives a refresh token, kept in the
 game's data folder (owner-only permissions, never logged) with the
 account's name, a LoginID made at random once per install, and the Steam
 persona name to show; the token itself goes in the system's secret store
-where there is one (sc_secret.c), else in that file. Sign out deletes both
-and revokes the token at Steam.
+where there is one (sc_secret.c; the program's own on Android), else in
+that file (never on Android: store_required). Sign out deletes both and
+revokes the token at Steam.
 
 The LoginID: Steam keeps one session per account, public address and
 LoginID. The Steam client makes its LoginID from the computer's private
@@ -25,7 +26,8 @@ hcontent_file), the manifest's request code, the depot's decryption key
 and the content servers; then fetch the manifest (filenames decrypted),
 and each file's chunks (AES, then LZMA or Zstandard, SHA-1 checked) from
 the content servers, a few at a time, retried on another server when one
-fails. Files already whole (their SHA-1 matches) are kept, so a stopped
+fails (a server that keeps failing rests a while; each chunk is tried for
+about five minutes, the wait between tries growing). Files already whole (their SHA-1 matches) are kept, so a stopped
 download resumes. The item lands in <library>/steamapps/workshop/content/
 976730/<id>/, the same layout as Steam's, so the game's Workshop code
 reads it in place (steam_workshop.c).
@@ -55,6 +57,10 @@ enum
 	STEAM_CONTENT_SIGN_IN_TIMEOUT = 5 * 60 * 1000,
 	/* chunks fetched at once */
 	STEAM_CONTENT_WORKERS = 4,
+	/* a depot download's parts (steam_content_get_depot): how many, and each's length */
+	STEAM_CONTENT_MAXIMUM_PARTS = 8,
+	STEAM_CONTENT_PART_SIZE = 96,
+	STEAM_CONTENT_INSTALL_SIZE = 128,
 };
 
 /* the player's words for what went wrong */
@@ -74,6 +80,8 @@ enum
 	STEAM_CONTENT_TOO_LARGE,
 	/* not enough free space on the disk for it */
 	STEAM_CONTENT_DISK_FULL,
+	/* Steam's content servers kept failing (they had answered: not offline) */
+	STEAM_CONTENT_SERVERS,
 };
 
 /* the size limits when the program gives none: an item's files together, and one file */
@@ -112,6 +120,9 @@ struct steam_content_progress
 	/* the item's files' bytes: written (or found whole) and all */
 	unsigned long long done;
 	unsigned long long total;
+	/* DOWNLOADING: a chunk has failed more than once and is being tried
+	again (with a growing wait, on other content servers) */
+	int retrying;
 };
 
 /* ---------- the program's side (set before anything else) */
@@ -130,10 +141,26 @@ struct steam_content_host
 	void (*log)(const char *format, ...);
 	/* 1: the token only in the sign-in file, never the system's secret store (tests) */
 	int file_only;
+	/* the program's own secret store, where the system's is reached only
+	through the program (Android: a key in the Android Keystore, through
+	Java): its name for the player, and the token put, got (1 when found)
+	and deleted, as sc_secret.c's. Any thread calls them, one at a time.
+	NULL where the system's store is called directly (sc_secret.c) */
+	const char *secret_store_name;
+	int (*secret_put)(const char *account, const char *token);
+	int (*secret_get)(const char *account, char *token, int size);
+	void (*secret_delete)(const char *account);
+	/* 1: the token is never written in the sign-in file: a sign-in the
+	secret store won't take isn't kept (Android, whose data folder is
+	shared storage) */
+	int store_required;
 	/* the largest item (its files together) and file a download takes, in
 	bytes; 0 for STEAM_CONTENT_DEFAULT_ITEM_LIMIT and _FILE_LIMIT */
 	unsigned long long item_limit;
 	unsigned long long file_limit;
+	/* the disk space a download leaves free, in bytes: one that would take
+	more fails as STEAM_CONTENT_DISK_FULL before it starts; 0 for 64 MB */
+	unsigned long long keep_free;
 };
 
 void steam_content_init(const struct steam_content_host *host);
@@ -152,16 +179,58 @@ int steam_content_sign_in_poll(char *qr_text, int size, int *error);
 void steam_content_sign_in_cancel(void);
 
 /* the item downloaded into library/steamapps/workshop/content/976730/<id>/
-(queued: one item at a time; its progress through steam_content_progress).
+(queued: one item at a time, all on one logon while they keep coming; its
+progress through steam_content_progress).
 0 when not signed in or the id or folder is bad */
 int steam_content_get_item(unsigned long long id, const char *library);
-/* an item's progress: 1 if known this run */
+/* an MCC title's files: a depot of MCC (app 976730; Steam gives its key
+only to an account that owns it), its manifest id from the app's info
+(the public branch), only the files under one of parts (path prefixes
+inside the depot, "halo2/h2_maps_win64_dx11/"; part_count 0: all of it).
+Put together in library/steamapps/downloading/976730/<depot>/, then each
+file moved into library/steamapps/common/<install>/ (MCC's install folder
+name) once all are whole; a file already whole there is left as it is,
+and nothing else there is touched. Queued with the items; its progress
+and cancel by STEAM_CONTENT_DEPOT_ID(depot). 0 when not signed in or an
+argument is bad */
+#define STEAM_CONTENT_DEPOT_BIT 0x8000000000000000ull
+#define STEAM_CONTENT_DEPOT_ID(depot) (STEAM_CONTENT_DEPOT_BIT | (unsigned long long)(depot))
+int steam_content_get_depot(unsigned depot, const char *const *parts, int part_count, const char *library,
+	const char *install);
+/* where a depot's files go (steam_content_get_depot_placed and
+steam_content_check_depot): the files under each of parts (path prefixes
+inside the depot, each ending in '/') into the folder of the same index in
+targets (a whole path), the part's own path left off:
+"halo2/h2_maps_win64_dx11/shared.map" into <target>/shared.map. keep, when
+given, says which of those files are wanted (by their name inside the
+depot; 0 leaves one out). Nothing else in the targets is touched */
+struct steam_content_place
+{
+	const char *const *parts;
+	const char *const *targets;
+	int count;
+	int (*keep)(const char *name);
+};
+/* a depot of MCC put together as steam_content_get_depot's are, its files
+then moved into place's targets in place of MCC's install folder; queued
+with the items, its progress and cancel by STEAM_CONTENT_DEPOT_ID(depot) */
+int steam_content_get_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library);
+/* a depot looked at, nothing downloaded: Steam asked for its key (given
+only to an account that owns it) and its manifest. Its progress by
+STEAM_CONTENT_CHECK_ID(depot): INSTALLED, with total the bytes of the files
+place wants and done those of them already in their targets at their size;
+or FAILED (STEAM_CONTENT_NOT_OWNED: the account doesn't own it) */
+#define STEAM_CONTENT_CHECK_BIT 0x4000000000000000ull
+#define STEAM_CONTENT_CHECK_ID(depot) (STEAM_CONTENT_DEPOT_BIT | STEAM_CONTENT_CHECK_BIT | (unsigned long long)(depot))
+int steam_content_check_depot(unsigned depot, const struct steam_content_place *place, const char *library);
+/* an item's (or a depot's) progress: 1 if known this run */
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
 void steam_content_cancel(unsigned long long id);
-/* where the sign-in's token is kept, for the player ("the macOS Keychain",
-"a private file in the data folder") */
-const char *steam_content_store(void);
+/* minutes until Steam is asked for a logon again, after it refused one
+(too many in a while); 0 when not waiting. Items asked for meanwhile fail
+with no logon of their own */
+int steam_content_logon_rest(void);
 /* 0 when the stored token is linked but only in the private file (no
 secret store took it), so the program can say so; 1 otherwise */
 int steam_content_store_secure(void);
@@ -171,7 +240,7 @@ void steam_content_sign_out(void);
 /* the threads told to stop and waited for (the game closing) */
 void steam_content_shutdown(void);
 
-/* "Not owned", "Sign in", "Offline", "Failed", "Cancelled"; "" for OK */
+/* "Not owned", "Sign in", "Offline", "Steam busy", "Failed", "Cancelled"; "" for OK */
 const char *steam_content_error_text(int error);
 
 /* ---------- the pieces, for the tests */

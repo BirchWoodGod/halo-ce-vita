@@ -61,6 +61,13 @@ enum _distributed_message_coop_sounds_retired 67
 enum _distributed_message_damage_animations 75
 enum _distributed_message_damage_events 10
 enum _distributed_message_game_state 7
+enum _distributed_message_h2_build_stamp 57
+enum _distributed_message_h2_dual_wield 55
+enum _distributed_message_h2_emblems 53
+enum _distributed_message_h2_medals 52
+enum _distributed_message_h3_appearance 60
+enum _distributed_message_h3_equipment 62
+enum _distributed_message_h3_host_migration 63
 enum _distributed_message_hit_reports 11
 enum _distributed_message_inventories 4
 enum _distributed_message_notice 17
@@ -72,6 +79,7 @@ enum _distributed_message_pings 19
 enum _distributed_message_player_inputs 14
 enum _distributed_message_player_prediction 1
 enum _distributed_message_player_statistics 3
+enum _distributed_message_props_states 50
 enum _distributed_message_relayed_actions 15
 enum _distributed_message_shield_effects 91
 enum _distributed_message_structure_bsp 65
@@ -93,6 +101,7 @@ enum _distributed_to_host_reliably 3
 enum _distributed_unit_alive_bit 0
 enum _distributed_unit_camouflaged_bit 0
 enum _distributed_unit_friendly_fire_bit 2
+enum _distributed_unit_killed_by_biped_bit 4
 enum _distributed_unit_killed_by_vehicle_bit 3
 enum _distributed_unit_part_camouflage_bit 4
 enum _distributed_unit_part_damage_bit 2
@@ -248,6 +257,7 @@ struct distributed_hit_report 9a44ca43a88b
 struct distributed_hit_report_message 37279f2addca
 struct distributed_inventory 05a279a76ba5
 struct distributed_inventory_message 11825a84dc29
+struct distributed_kill_feed_message 298aba2f12ea
 struct distributed_message_header 0e026a4933a1
 struct distributed_object_change 343e570cfa1d
 struct distributed_object_change_message 4c3679cd4dae
@@ -259,6 +269,7 @@ struct distributed_player_input a0cf65a1197c
 struct distributed_player_ping 377e0e3045f4
 struct distributed_player_statistics 2a44afb8f96c
 struct distributed_shield_effects_message c15b7eca3894
+struct distributed_shield_look_message 242c06e43190
 struct distributed_statistics_message 79134e6e9811
 struct distributed_structure_bsp 53f7d5067cc9
 struct distributed_structure_bsp_message 096278a05681

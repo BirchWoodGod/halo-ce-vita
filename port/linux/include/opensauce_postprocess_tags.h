@@ -4,8 +4,8 @@ OPENSAUCE_POSTPROCESS_TAGS.H
 OpenSauce's post-processing tags (shader_postprocess_generic,
 effect_postprocess_generic, effect_postprocess_collection and
 shader_postprocess_globals: shpg, efpg, efpc, sppg), as the tag validator
-checks them (port/linux/game/tag_schema_opensauce.c) and post-processing
-reads them (port/linux/game/opensauce_postprocess.c). Their layouts, sizes
+checks them (port/common/modes/opensauce/game/tag_schema_opensauce.c) and post-processing
+reads them (port/common/modes/opensauce/game/opensauce_postprocess.c). Their layouts, sizes
 and block maxima are OpenSauce's (Kornner Studios, GPL-3.0-or-later): its
 shader_postprocess_*_definitions.hpp and effect_postprocess_*_definitions.hpp,
 which assert their sizes, read as facts.

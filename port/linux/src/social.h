@@ -8,8 +8,7 @@ site's friends polling and what its answer holds (browser.c's thread asks,
 delta_profile.c reads it), and when this copy tells the site it is playing
 (presence: POST /v1/presence, browser.c's thread sends it).
 
-No SDL, no drawing and no game here, so its tests build anywhere
-(port/linux/tests/social_test.c, tools/test_social.py). Times are a
+No SDL, no drawing and no game here, so it builds anywhere. Times are a
 millisecond clock's (p2p_now, system_milliseconds), compared by difference
 so that they may wrap.
 */
@@ -33,6 +32,11 @@ enum
 	/* the player's medals and totals (port/linux/game/guide_record.c) */
 	SOCIAL_SECTION_SERVICE_RECORD,
 	SOCIAL_SECTION_SETTINGS,
+#ifdef HALO_HALO2
+	/* port, the Halo 2 / Halo 3 build: SWITCH GAME, the setup screen's Play
+	(port/linux/game/guide_switch.c) */
+	SOCIAL_SECTION_SWITCH_GAME,
+#endif
 	NUMBER_OF_SOCIAL_SECTIONS
 };
 
@@ -98,11 +102,6 @@ void social_list_clear(struct social_list *list);
 /* a row added at the end: its index, or -1 when the list is full. The
 row's texts are cut to fit, never past a character */
 int social_list_add(struct social_list *list, const struct social_row *row);
-/* the row with a key, or -1 */
-int social_list_find(const struct social_list *list, int key);
-/* the rows sorted: in a game first, then online, then the rest, each by
-tag (ASCII letters' case ignored) */
-void social_list_sort(struct social_list *list);
 /* fresh's rows into the cache, its serial raised if they differ: 1 if they
 did */
 int social_list_commit(struct social_list *cache, const struct social_list *fresh);
@@ -110,8 +109,9 @@ int social_list_commit(struct social_list *cache, const struct social_list *fres
 /* text copied into a field of size bytes, cut at a whole UTF-8 character */
 void social_copy_text(char *destination, int size, const char *text);
 
-/* this player's own line on the card: "Online · " and what they're doing
-(discord_activity_status_line), or "Online" alone; its length, -1 if it
+/* this player's own line on the card: how they play ("Online", "Split
+screen", "System Link", "Offline": the game's where) and what they're doing
+(discord_activity_status_line), or that word alone; its length, -1 if it
 does not fit */
 int social_own_status(const struct discord_activity_game *game, char *text, int size);
 
@@ -199,6 +199,9 @@ enum
 	/* (the handles this player blocks: FRIENDS' BLOCKED) */
 	SOCIAL_MAXIMUM_BLOCKED = 500, /* (the site keeps up to 500) */
 	SOCIAL_MAXIMUM_INVITES = 20,
+	/* a presence's activity and lobby keys, as the site sends them
+	("matchmaking", "invite") */
+	SOCIAL_PRESENCE_KEY_SIZE = 16,
 };
 
 /* a friend's game, as the game list has it (none when not listed) */
@@ -228,6 +231,22 @@ struct social_friend
 	/* the site would let this player join now */
 	int joinable;
 	struct social_game game;
+	/* the title they play (titles.h's; 0: the site said none, as a site
+	from before titles does, and for a friend not online or who hides it;
+	-1: one this build doesn't know) */
+	int title;
+	/* their party, as the site shows it to friends (party_size 0: none, or
+	not said): its size and largest, its title, whether this player is in
+	it and whether it takes them now */
+	int party_size;
+	int party_largest;
+	int party_title;
+	int party_with_you;
+	int party_joinable;
+	/* what they're doing and who their lobby takes, as their copy says it
+	("custom", "friends"; "" not said: a site or a copy from before) */
+	char activity[SOCIAL_PRESENCE_KEY_SIZE];
+	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
 };
 
 /* a friend request to this player */
@@ -247,7 +266,65 @@ struct social_invite
 	long long time;
 	long long expires;
 	struct social_game game;
+	/* the title of the game it leads to (titles.h's; 0: Halo 1's, or a
+	site that says none) */
+	int title;
 };
+
+/* ---------- messages (the site's /v1/social/messages, and "messages" in
+the state: newer sites'): everything waiting for this player's answer -
+friend requests, game invites, party invites and clan recruits - as one
+list, newest first, with what this player has read (kept on Delta, so the
+count is the same on every copy). Text only; by handle, never an address
+or a player ID */
+
+enum
+{
+	SOCIAL_MAXIMUM_MESSAGES = 24,
+	/* "friend:<handle>:<time>", "invite:<ID>", "party:<ID>:<time>",
+	"clan:<ID>:<time>" */
+	SOCIAL_MESSAGE_ID_SIZE = 64,
+	SOCIAL_MESSAGE_TEXT_SIZE = 96,
+};
+
+/* a message's kind (the site's "kind") */
+enum
+{
+	SOCIAL_MESSAGE_OTHER = 0,
+	SOCIAL_MESSAGE_FRIEND_REQUEST,
+	SOCIAL_MESSAGE_GAME_INVITE,
+	SOCIAL_MESSAGE_PARTY_INVITE,
+	SOCIAL_MESSAGE_CLAN_INVITE,
+};
+
+struct social_message
+{
+	char id[SOCIAL_MESSAGE_ID_SIZE];
+	int kind;
+	char from[SOCIAL_HANDLE_SIZE];
+	char display[SOCIAL_TAG_SIZE];
+	long long time;
+	long long expires;
+	int unread;
+	/* the site's plain line ("Wants to be your friend.") */
+	char text[SOCIAL_MESSAGE_TEXT_SIZE];
+	/* a game invite's: its pending invite's ID, the title it leads to
+	(titles.h's; 0 Halo 1's or not said, -1 one not known here) */
+	char invite[SOCIAL_INVITE_ID_SIZE];
+	int title;
+	/* a clan recruit's: the clan's name and tag */
+	char clan[SOCIAL_GAME_TEXT_SIZE];
+	char clan_tag[12];
+};
+
+/* a kind by the site's word ("friend_request"): SOCIAL_MESSAGE_* */
+int social_message_kind(const char *kind);
+/* whether text is a message's ID as the site makes them (sent back as it
+is) */
+int social_message_id_valid(const char *id);
+/* POST /v1/social/messages: a message read, accepted or declined
+(action "read", "accept", "decline") by its ID; -1 when not valid */
+int social_message_fields(char *fields, int size, const char *action, const char *id);
 
 /* ---------- parties (the site's /v1/party, and the party in the state):
 up to SOCIAL_PARTY_LARGEST players who follow their leader into games */
@@ -299,6 +376,8 @@ struct social_party_go
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char reason[16];
 	char error[96];
+	/* the leader's game's title (titles.h's; 0: Halo 1's, or not said) */
+	int title;
 };
 
 struct social_party
@@ -315,6 +394,9 @@ struct social_party
 	struct social_party_member members[SOCIAL_PARTY_LARGEST];
 	char tag[SOCIAL_PARTY_TAG_SIZE];
 	struct social_party_go go;
+	/* what the party plays, its leader's title (titles.h's; 0: not said, a
+	site from before titled parties: Halo 1's) */
+	int title;
 };
 
 /* a friend's invite to their party */
@@ -326,6 +408,8 @@ struct social_party_invite
 	int size;
 	long long time;
 	long long expires;
+	/* the party's title (titles.h's; 0: Halo 1's) */
+	int title;
 };
 
 /* ---------- RECENT: the Delta players this player shared a game with
@@ -352,6 +436,9 @@ struct social_recent
 	int requested;
 	/* verified in a game this run (not from the site) */
 	int here;
+	/* their Halo 2 look as appearance sync keeps it (8 numbers: colors,
+	emblem, flags, model), "" not said (a site from before) */
+	char halo2_look[48];
 };
 
 /* this run's verified players, newest first */
@@ -383,6 +470,10 @@ struct social_state
 	char blocked[SOCIAL_MAXIMUM_BLOCKED][SOCIAL_HANDLE_SIZE];
 	int invite_count;
 	struct social_invite invites[SOCIAL_MAXIMUM_INVITES];
+	/* the invites kept on Delta until answered (pending_invites: newer
+	sites'), newest first; their IDs are the short-lived ones' */
+	int pending_count;
+	struct social_invite pending[SOCIAL_MAXIMUM_INVITES];
 	/* the party this player is in (has 0: none), and invites to others */
 	struct social_party party;
 	int party_invite_count;
@@ -390,6 +481,12 @@ struct social_state
 	/* RECENT as the site says, newest first */
 	int recent_count;
 	struct social_recent recent[SOCIAL_MAXIMUM_RECENT];
+	/* the messages (messages_said: the site sent them - a site from before
+	doesn't), newest first, and how many are unread */
+	int messages_said;
+	int message_count;
+	int messages_unread;
+	struct social_message messages[SOCIAL_MAXIMUM_MESSAGES];
 };
 
 /* the name a profile shows: its display name, else its handle */
@@ -403,6 +500,27 @@ int social_game_line(const struct social_game *game, char *text, int size);
 /* a friend's status line: their game's line, "In a game" (one not
 listed), "Online" or "Offline" */
 void social_friend_status(const struct social_friend *buddy, char *text, int size);
+/* the same as a copy of own_title shows it: a friend online in another
+title is "Playing <its plain name>" ("Playing Halo 2", titles.h's), or
+"Playing another game" for a hidden title or one not known here; with no
+title said, as social_friend_status */
+void social_friend_status_in(const struct social_friend *buddy, int own_title, char *text, int size);
+
+/* whether a copy of own_title can join a friend's game (A on their row) */
+enum
+{
+	/* ask the site (POST /v1/social/join): it hands out the invite, or
+	says why not (social_join_refusal) */
+	SOCIAL_FRIEND_JOIN_ASK = 0,
+	/* they play another title: text is "Playing Halo 3" (or "Playing
+	another game"), nothing else is offered */
+	SOCIAL_FRIEND_JOIN_OTHER_TITLE,
+	/* not now: text says why, in the site's words ("They're offline.") */
+	SOCIAL_FRIEND_JOIN_NO,
+};
+/* which (a friend online with no title said plays Halo 1, as any record
+without one) */
+int social_friend_join_check(const struct social_friend *buddy, int own_title, char *text, int size);
 /* how many friends are online */
 int social_online_count(const struct social_state *state);
 
@@ -430,6 +548,12 @@ int social_clan_rank(const char *rank);
 another rank (the leader anyone but themself, an officer members) */
 int social_clan_can_invite(const char *rank);
 int social_clan_can_kick(const char *rank, const char *their_rank);
+/* a new clan's name and tag as the site's rules take them (clans.py's
+NAME_PATTERN and TAG_PATTERN): a name 2 to 32 letters, digits, spaces and
+' . & _ -, starting with a letter or digit; a tag 2 to 8 letters and
+digits. 1 if so */
+int social_clan_name_valid(const char *name);
+int social_clan_tag_valid(const char *tag);
 /* a member's line: their rank, then their game's line, "In a game",
 "Online" or "Offline" ("Officer \xC2\xB7 Online"); "You \xC2\xB7 Leader"
 for the player's own */
@@ -484,17 +608,25 @@ void social_toast_forget(struct social_toast_queue *queue, int kind, const char 
 /* the requests' members besides the key (browser.c's game_request): -1
 when they do not fit, or for a handle the site could not have given. The
 state asks for the profile's clan too ("clan": DELTA's CLAN, its roster
-with presence; a site from before it leaves it out) */
+with presence; a site from before it leaves it out) and the invites kept
+until answered ("pending": a site from before leaves them out) */
 int social_state_fields(char *fields, int size, const char *cursor, int limit);
+/* POST /v1/social/invites: a pending invite answered (action "accept" or
+"decline") by its ID (social_invite_id_valid); -1 when not valid */
+int social_pending_fields(char *fields, int size, const char *action, const char *id);
+/* whether text is an invite's ID as the site makes them: 1 to 39 of 0-9
+and a-f */
+int social_invite_id_valid(const char *id);
 /* action: "accept", "decline", "remove", "block" or "request"
 (/v1/game/friends) */
 int social_action_fields(char *fields, int size, const char *action, const char *handle);
 int social_join_fields(char *fields, int size, const char *handle);
 /* /v1/game/friends' privacy change: who may send requests, who may join,
-who sees this player's status (each NULL or "" left as it is); -1 for a
-value the site doesn't take, or none */
+who sees this player's status, who sees its game on its page on the site
+(each NULL or "" left as it is); -1 for a value the site doesn't take, or
+none */
 int social_friends_privacy_fields(char *fields, int size, const char *requests, const char *join,
-	const char *clan_presence);
+	const char *clan_presence, const char *page_presence);
 /* invite: the game's invite (social_presence_invite_valid), or "" for the
 one presence told the site */
 int social_invite_fields(char *fields, int size, const char *handle, const char *invite);
@@ -514,12 +646,10 @@ and the party's QR code holds (the page opens halo://party/CODE in the game) */
 page's https://stats.chupathingy.org/party/ABCDEF) in its 6 capitals into
 code (SOCIAL_PARTY_CODE_SIZE): 1, or 0 if it can't be one */
 int social_party_code_clean(const char *text, char *code);
-/* a code as shown ("ABC-DEF"); its link to share, the party page
-(SOCIAL_PARTY_PAGE "ABCDEF"); and the game's own link ("halo://party/ABCDEF"),
-which the page opens */
+/* a code as shown ("ABC-DEF"); and its link to share, the party page
+(SOCIAL_PARTY_PAGE "ABCDEF") */
 void social_party_code_shown(const char *code, char *text, int size);
 int social_party_link(const char *code, char *link, int size);
-int social_party_app_link(const char *code, char *link, int size);
 /* whether a 16-digit tag (Delta Peer's party_teams) reads as 8 bytes */
 int social_party_tag_bytes(const char *tag, unsigned char *bytes);
 /* the party's leader (NULL: none) */
@@ -556,7 +686,8 @@ const char *social_party_rule_next(const char *rule, int direction);
 /* /v1/party's request members besides the key: an action ("create",
 "invite" a handle, "accept" or "decline" a party ID, "join" a code,
 "leave", "kick" or "lead" a member ID, "rule" (who can join), "code" (a
-new party code), "go" an invite), with this copy's name (a quote or a
+new party code), "go" an invite, "join_friend" a friend's handle: the
+party they're in), with this copy's name (a quote or a
 backslash in it left out) and platform; -1 when something is not
 what the site could take, or does not fit */
 int social_party_fields(char *fields, int size, const char *action, const char *value, const char *name,
@@ -732,7 +863,6 @@ enum
 	SOCIAL_PRESENCE_NO_ANSWER,
 };
 
-void social_presence_reset(struct social_presence *presence);
 /* whether one is sent now; with 1, the request is counted as out (the
 answer comes to social_presence_answer). The wait the site's last answer
 asked for holds across gaps in the game (a map loading, the next game), so
@@ -750,5 +880,148 @@ int social_presence_invite_valid(const char *invite);
 them: the game's invite; -1 for an invite the site would not take, or when
 it does not fit */
 int social_presence_fields(char *fields, int size, const char *invite);
+
+/* ---------- matchmaking (the site's /v1/match: FIND GAME on PARTY)
+
+GET /v1/match lists the playlists (no answer, or 404: no FIND GAME);
+POST /v1/match searches, cancels, says joined or failed, and is polled every
+SOCIAL_MATCH_POLL while searching or found. Only counts of players are
+shown, never a stranger's name.
+
+Map sets: every POST says the sets of maps this copy has ("has": "xbox",
+and "ce" with Custom Edition's stock maps), sets and never map names. The
+site plays an entry of a playlist only when every player of the match has
+its set; a playlist whose every entry needs a set lists them ("needs"), and
+the pick greys it when this copy has none of them. */
+
+enum
+{
+	SOCIAL_MATCH_PLAYLISTS = 8,
+	SOCIAL_MATCH_ID_SIZE = 40,
+	SOCIAL_MATCH_NAME_SIZE = 48,
+	/* a playlist's sets ("needs"), each a name of 1 to 16 letters, digits
+	and _; this copy's sets as text ("xbox,ce") */
+	SOCIAL_MATCH_SETS = 4,
+	SOCIAL_MATCH_SET_SIZE = 17,
+	SOCIAL_MATCH_HAS_SIZE = 64,
+	/* the CMTK ticket's bytes, and its 256 hexadecimal digits */
+	SOCIAL_MATCH_TICKET_BYTES = 128,
+	SOCIAL_MATCH_TICKET_SIZE = 2 * 128 + 1,
+	SOCIAL_MATCH_POLL = 3000,
+	/* (a party's member while not searching: whether its leader did) */
+	SOCIAL_MATCH_POLL_PARTY = 5000,
+	/* (a join's failure read only this long after it started) */
+	SOCIAL_MATCH_JOIN_SETTLE = 10000,
+	/* the playlists asked for again this often (and when the Guide opens) */
+	SOCIAL_MATCH_PLAYLISTS_AGAIN = 5 * 60000,
+	/* a found game not reached in this long: failed */
+	SOCIAL_MATCH_JOIN_TIME = 30000,
+};
+
+/* one profile on two machines (POST /v1/social/seat {}: which machine of
+the profile may search and be in a party; a site without it, or Halo 1's
+copy, which doesn't ask: unknown) */
+enum
+{
+	SOCIAL_SEAT_UNKNOWN = 0,
+	SOCIAL_SEAT_HERE,
+	SOCIAL_SEAT_FREE,
+	SOCIAL_SEAT_ELSEWHERE,
+	SOCIAL_SEAT_PLATFORM_SIZE = 24,
+};
+
+/* the state the site says */
+enum
+{
+	SOCIAL_MATCH_IDLE = 0,
+	SOCIAL_MATCH_SEARCHING,
+	SOCIAL_MATCH_FOUND,
+	SOCIAL_MATCH_NO_GAME,
+};
+
+struct social_match_playlist
+{
+	char id[SOCIAL_MATCH_ID_SIZE];
+	char name[SOCIAL_MATCH_NAME_SIZE];
+	/* 0: free for all */
+	int teams;
+	int minimum;
+	int maximum;
+	int largest_party;
+	/* players searching it now */
+	int searching;
+	/* the map sets one of which a player needs to play it (none: anyone) */
+	int need_count;
+	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
+};
+
+struct social_match
+{
+	int playlist_count;
+	struct social_match_playlist playlists[SOCIAL_MATCH_PLAYLISTS];
+	/* (a POST's answer) SOCIAL_MATCH_*; has_state 0 for a GET's */
+	int has_state;
+	int state;
+	/* searching: the playlist, seconds, whether this copy leads the search,
+	the players searching, and no server free yet */
+	char playlist[SOCIAL_MATCH_ID_SIZE];
+	int seconds;
+	int leader;
+	int searching;
+	int looking;
+	/* found */
+	char match[SOCIAL_MATCH_ID_SIZE];
+	char map[SOCIAL_MATCH_NAME_SIZE];
+	char game_type[SOCIAL_MATCH_NAME_SIZE];
+	/* the starting weapons over the game type's ("br": the battle rifle start; "" its own) */
+	char loadout[SOCIAL_MATCH_NAME_SIZE];
+	/* 0 red, 1 blue, -1 none */
+	int team;
+	char join[SOCIAL_PARTY_LINK_SIZE];
+	char ticket[SOCIAL_MATCH_TICKET_SIZE];
+	long long expires;
+	int poll_seconds;
+	/* (kept by browser.c from its own ask, not from /v1/match) the
+	profile's seat, whether the profile is busy (searching, in a match or
+	a party: on the other machine when the seat is elsewhere), and the
+	other machine's platform */
+	int seat;
+	int seat_busy;
+	char seat_platform[SOCIAL_SEAT_PLATFORM_SIZE];
+};
+
+/* the playlist of that ID in match, or NULL */
+const struct social_match_playlist *social_match_playlist(const struct social_match *match, const char *id);
+/* whether a copy with the map sets has ("xbox,ce") can play the playlist:
+it needs no set, or has one of those it needs */
+int social_match_playable(const struct social_match_playlist *playlist, const char *has);
+
+/* FIND GAME's link, halo://find/<playlist> (the site's Play page): the
+playlist's ID as /v1/match lists it, 1 to SOCIAL_FIND_KEY_LENGTH of a-z,
+0-9 and _ (capitals read as small letters), one slash at its end allowed,
+nothing else. 1: a find link, its ID in key (size SOCIAL_MATCH_ID_SIZE);
+-1: a find link whose playlist doesn't read (key ""); 0: not a find link.
+The link only opens FIND GAME with the playlist chosen: the player's A
+searches, never the link */
+#define SOCIAL_FIND_LINK "halo://find/"
+#define SOCIAL_FIND_KEY_LENGTH 32
+int social_find_link_key(const char *text, char *key, int size);
+/* whether a link given to a second copy of the game is one it passes to
+the copy running (p2p_hand_off_invite), besides invites: a party's link,
+halo://party/CODE (shorter than 64), or FIND GAME's (any halo://find/:
+the running copy reads it, and says so when it doesn't read) */
+int social_link_handed_over(const char *text);
+/* the members of POST /v1/match besides the key: action ("" a poll,
+"search" with value a playlist ID, "cancel", "joined" and "failed" with
+value the match ID), the local players (1 to 4), the name and platform as
+the party's, and the map sets this copy has ("xbox,ce"; a name that is not
+one left out); -1 when something is not what the site could take */
+int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
+	const char *platform, const char *has);
+/* a ticket's hexadecimal digits as its SOCIAL_MATCH_TICKET_BYTES bytes: 1,
+else 0 */
+int social_match_ticket_bytes(const char *hex, unsigned char *bytes);
+/* "m:ss" of seconds into text */
+void social_match_time(int seconds, char *text, int size);
 
 #endif

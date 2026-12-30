@@ -10,8 +10,7 @@ another port than the player's: Windows can list another device as a
 gamepad before the one in hand, and a split screen game leaves its
 controllers on their ports. That controller has no player in the game, and
 LEAVE GAME did nothing; the keyboard (port 0) and the mouse (the screen's
-player) still left. Nothing here has a dependency;
-port/linux/tests/pause_leave_test.c tests it (tools/test_pause_leave.py).
+player) still left. Nothing here has a dependency.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

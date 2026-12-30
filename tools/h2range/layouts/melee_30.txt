@@ -1,0 +1,3 @@
+# melee and lunge range: one braindead Elite 3.0 wu in front of the player (tests: @melee 0 button)
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor m30 elite plasma_rifle 3.0 0

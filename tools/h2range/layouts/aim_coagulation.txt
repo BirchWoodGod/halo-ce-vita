@@ -1,0 +1,11 @@
+# aim and hit registration on a multiplayer map (coagulation): still Spartan targets, enemies of the player, in the open
+# at 10 / 20 / 30 wu and behind the level (the canyon's rises) at 18 / 20 / 9 wu; open ones at 12 and 16 wu between
+origin 97.99 -175.64 0.91 134
+unit e10 spartan_mp 10 0 team=covenant
+unit e20 spartan_mp 20 -65 team=covenant
+unit e30 spartan_mp 30 0 team=covenant
+unit wa spartan_mp 18 -40 team=covenant
+unit wc spartan_mp 20 -25 team=covenant
+unit we spartan_mp 9 90 team=covenant
+unit o12 spartan_mp 12 70 team=covenant
+unit o16 spartan_mp 16 -45 team=covenant

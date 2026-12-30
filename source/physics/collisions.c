@@ -115,6 +115,9 @@ symbols in this file:
 #include "units/bipeds.h"
 
 #include "halo_perf_log.h" /* port: console.perf_log */
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+#include <string.h> /* port: memcmp */
+#endif
 
 /* port: object_bounds_cache.c's */
 boolean object_bounds_cache_out_of_reach(long object_index, real_point3d const *point, real radius);
@@ -124,6 +127,17 @@ that passes nothing over, port/xbox/game/xbox_desktop_stubs.c) */
 #define object_bounds_cache_missed_by_vector(object_index, point, vector) FALSE
 #else
 boolean object_bounds_cache_missed_by_vector(long object_index, real_point3d const *point, real_vector3d const *vector);
+#endif
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+long const *object_bounds_cache_cluster_objects(short cluster_index, unsigned long flags, long *count);
+#else
+/* (a console walks the cluster's list) */
+#define object_bounds_cache_cluster_objects(cluster_index, flags, count) ((long const *)NULL)
+#endif
+
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: the point physics' leaves and cells (point_leaf_cache.c) */
+#include "physics/point_leaf_cache.h"
 #endif
 
 #undef REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
@@ -486,6 +500,241 @@ collision:
 }
 
 #ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: A cluster's collideable objects with each one's type, for
+collision_test_vector's object walk. The walk read every object's header
+for its type before anything else, where a line of sight (vehicles, scenery
+and machines only) or a vehicle's mass point passes most of a fight's
+cluster over by type (bipeds, weapons, projectiles). A table is the
+cluster's list in its order with each object's header type (and
+CLUSTER_OBJECT_TYPE_CHILD for a child) as they were when it was made, good
+while the lists of collideable objects are as they were
+(port_modification_count: a connect, a disconnect, the lists forgotten,
+made again or copied, a game state loaded): an object's type is set when it
+is made, and it becomes a child or stops being one only once it is taken
+off the map, a change of the lists either way. So the walk passes over the
+same objects in the same order. The tick's thread only
+(collision_caches_tick_thread); a walk inside another walks as before.
+32 tables of up to 256 objects by cluster index (41 KB of statics); on the
+original Xbox 16 of 128 (10 KB). From Lord BirchWood's Vita port
+(halo-ce-vita 19de6679) */
+#ifdef HALO_XBOX_CONSOLE
+#define CLUSTER_OBJECT_TYPE_TABLES 16
+#define CLUSTER_OBJECT_TYPE_TABLE_LENGTH 128
+/* (the most objects of a cluster a walk takes at once, on the stack) */
+#define COLLISION_CLUSTER_OBJECT_BATCH 256
+#else
+#define CLUSTER_OBJECT_TYPE_TABLES 32
+#define CLUSTER_OBJECT_TYPE_TABLE_LENGTH 256
+#define COLLISION_CLUSTER_OBJECT_BATCH 512
+#endif
+#define CLUSTER_OBJECT_TYPE_CHILD 0x80
+
+struct cluster_object_type_table
+{
+	boolean valid;
+	short cluster_index;
+	unsigned long changes;
+	long count;
+	long object_indices[CLUSTER_OBJECT_TYPE_TABLE_LENGTH];
+	byte types[CLUSTER_OBJECT_TYPE_TABLE_LENGTH];
+};
+
+static struct cluster_object_type_table cluster_object_type_tables[CLUSTER_OBJECT_TYPE_TABLES];
+static boolean cluster_object_types_held;
+
+/* the cluster's list and its types, read now; FALSE: none (walk as before) */
+static boolean cluster_object_types_read(
+	short cluster_index,
+	struct cluster_object_type_table *table)
+{
+	long count = cluster_get_collideable_objects(
+		cluster_index,
+		table->object_indices,
+		CLUSTER_OBJECT_TYPE_TABLE_LENGTH);
+	long index;
+
+	if (count == NONE)
+	{
+		return FALSE;
+	}
+	for (index = 0; index < count; index++)
+	{
+		struct object_header_datum const *header = object_header_get(table->object_indices[index]);
+
+		table->types[index] = (byte)(header->type |
+			(TEST_FLAG(header->flags, _object_header_child_bit) ? CLUSTER_OBJECT_TYPE_CHILD : 0));
+	}
+	table->count = count;
+
+	return TRUE;
+}
+
+/* the cluster's table, held until cluster_object_types_release; NULL (walk
+as before) off the tick's thread, for a list longer than a table, or while
+another walk holds one */
+static struct cluster_object_type_table const *cluster_object_types_get(
+	short cluster_index)
+{
+	struct cluster_object_type_table *table;
+	unsigned long changes = collideable_object_cluster_partition.port_modification_count;
+
+	if (cluster_object_types_held || cluster_index < 0 ||
+		(collision_caches_tick_thread && !collision_caches_tick_thread()))
+	{
+		return NULL;
+	}
+	table = &cluster_object_type_tables[cluster_index % CLUSTER_OBJECT_TYPE_TABLES];
+	if (table->valid && table->cluster_index == cluster_index && table->changes == changes)
+	{
+		if (table->count == NONE)
+		{
+			return NULL;
+		}
+		if (collision_caches_verify())
+		{
+			static struct cluster_object_type_table fresh;
+			boolean same = cluster_object_types_read(cluster_index, &fresh) &&
+				fresh.count == table->count &&
+				!memcmp(fresh.object_indices, table->object_indices, table->count * sizeof(long)) &&
+				!memcmp(fresh.types, table->types, table->count);
+
+			collision_caches_verify_count(1, TRUE, same);
+		}
+	}
+	else
+	{
+		if (collision_caches_verify())
+		{
+			collision_caches_verify_count(1, FALSE, TRUE);
+		}
+		table->valid = TRUE;
+		table->cluster_index = cluster_index;
+		table->changes = changes;
+		if (!cluster_object_types_read(cluster_index, table))
+		{
+			table->count = NONE;
+			return NULL;
+		}
+	}
+	cluster_object_types_held = TRUE;
+
+	return table;
+}
+
+static void cluster_object_types_release(
+	void)
+{
+	cluster_object_types_held = FALSE;
+}
+
+/* port: collision_test_vector's walk of a cluster's objects, from the
+cluster's table of their types or its list taken in one walk (kept:
+cluster_partitions.c); FALSE when it has neither (the list longer than
+either), for the caller to walk the cluster's list. An object of a type the
+test leaves out is passed over by its type, unmarked: object_test_vector
+would test neither it nor what is attached to it, and the mark only keeps a
+second visit in this test from testing it again. The object is looked up
+once to be marked, and one that object_test_vector would pass over at its
+first test (a cluster's object is at the top level, and one without
+siblings has no other effect) passed over without the call: the same tests
+on the same values, in the same order. With any_hit the walk stops at the
+first hit, as the caller's does. From Lord BirchWood's Vita port
+(halo-ce-vita 7480d38a, 8a9023dc, 19de6679) */
+static boolean collision_vector_cluster_walk(
+	short cluster_index,
+	unsigned long flags,
+	unsigned long bsp_flags,
+	real_point3d const *point,
+	real_vector3d const *vector,
+	long ignore_object_index,
+	struct collision_result *collision,
+	boolean any_hit,
+	boolean *hit)
+{
+	long batch[COLLISION_CLUSTER_OBJECT_BATCH];
+	struct cluster_object_type_table const *table = cluster_object_types_get(cluster_index);
+	long const *objects = table ? table->object_indices : batch;
+	long object_count = table ? table->count :
+		cluster_get_collideable_objects(cluster_index, batch, NUMBEROF(batch));
+	long object_slot;
+
+	if (object_count == NONE)
+	{
+		return FALSE;
+	}
+	for (object_slot = 0; object_slot < object_count; object_slot++)
+	{
+		long object_index = objects[object_slot];
+		struct object_datum *object;
+		long type;
+		boolean child;
+
+		if (table)
+		{
+			type = table->types[object_slot] & ~CLUSTER_OBJECT_TYPE_CHILD;
+			child = (table->types[object_slot] & CLUSTER_OBJECT_TYPE_CHILD) != 0;
+		}
+		else
+		{
+			struct object_header_datum const *header = object_header_get(object_index);
+
+			type = header->type;
+			child = TEST_FLAG(header->flags, _object_header_child_bit);
+		}
+		if (!child && !TEST_FLAG(flags, type + _collision_test_objects_first_type_bit))
+		{
+			continue;
+		}
+		/* (as the caller's walk: the ones the vector misses passed over on
+		the packed copy of their bounding spheres, before they are marked) */
+		if (object_bounds_cache_missed_by_vector(object_index, point, vector))
+		{
+			continue;
+		}
+		object = object_get(object_index);
+		if (object->object.magic_number == global_object_marker)
+		{
+			continue;
+		}
+		object->object.magic_number = global_object_marker;
+		if (object->object.next_object_index == NONE &&
+			(object_index == ignore_object_index ||
+				TEST_FLAG(object->object.flags, _object_invisible_bit) ||
+				!TEST_FLAG(flags, object->object.type + _collision_test_objects_first_type_bit) ||
+				!fast_vector_intersects_sphere(
+					point,
+					vector,
+					&object->object.bounding_sphere_center,
+					(object->object.bounding_sphere_radius))))
+		{
+			continue;
+		}
+		if (object_test_vector(
+			object_index,
+			flags,
+			bsp_flags,
+			point,
+			vector,
+			ignore_object_index,
+			collision))
+		{
+			*hit = TRUE;
+			if (any_hit)
+			{
+				break;
+			}
+		}
+	}
+	if (table)
+	{
+		cluster_object_types_release();
+	}
+
+	return TRUE;
+}
+#endif
+
+#ifdef HALO_CONSOLE_COLLISION_CACHES
 /* port: the structure tests of the sound obstruction rays, kept. A sound's
 ray from the camera is cast again every so often, and while the player and
 the sound stand still it is the same ray, bit for bit. collision_bsp_test_vector's
@@ -588,8 +837,10 @@ static void obstruction_memo_store(
 #define COLLISION_TEST_VECTOR_INLINE static __inline__ __attribute__((always_inline))
 #endif
 
-/* port: collision_test_vector's body, made two ways (each call passes a
-constant): as itself, and for the sound obstruction rays, whose caller asks
+/* port: collision_test_vector's body, made three ways (each call passes
+constants): as itself; with a key, for the point physics (point_leaf_cache.c:
+it names its particle or contrail point, whose end point's leaf may be known
+already, #2054); and for the sound obstruction rays, whose caller asks
 only whether anything is hit (any_hit). Those are left as soon as the answer
 is known: a structure or water hit, or the first object hit, where the full
 test goes on to find the nearest. The answer is the same: before the first
@@ -602,6 +853,7 @@ COLLISION_TEST_VECTOR_INLINE boolean collision_test_vector_internal(
 	real_vector3d const *vector,
 	long ignore_object_index,
 	struct collision_result *collision,
+	long key,
 	boolean any_hit)
 #else
 boolean collision_test_vector(
@@ -762,6 +1014,7 @@ boolean collision_test_vector(
 		}
 #endif
 
+		HALO2(if (TEST_FLAG(flags, _collision_test_media_bit)) { extern boolean h3_water_surface_crossing(void const *, void const *, real *, void *); real h3_t = collision->t; real_plane3d h3_plane; if (h3_water_surface_crossing(point, vector, &h3_t, &h3_plane)) { collision->t = h3_t; collision->plane = h3_plane; collision->type = _collision_result_media; collision->material_type = _material_water; hit = TRUE; } })
 		if (TEST_FLAG(flags, _collision_test_media_bit) &&
 			collision->location.cluster_index != NONE)
 		{
@@ -828,7 +1081,7 @@ boolean collision_test_vector(
 			goto answered;
 		}
 #endif
-		if (test_objects && bsp_result.leaf_count > 0)
+		if (test_objects && (bsp_result.leaf_count > 0 HALO2(|| __extension__ ({ short h2_machine_outside_count(void); h2_machine_outside_count(); }) > 0)))
 		{
 			long leaf_index;
 
@@ -851,10 +1104,43 @@ boolean collision_test_vector(
 				{
 					long reference_index;
 					long object_index;
+					/* port: a vector that tests for no bipeds goes through
+					the cluster's other objects of the types it tests for, in
+					the list's order, from a list of them (object_bounds_cache.c;
+					from GulchCE by chestahh, granted 2026-11-26) */
+					long cached_count = 0;
+					long cached_next = 0;
+					long const *cached = object_bounds_cache_cluster_objects((short)cluster_index, flags, &cached_count);
 
-					for (object_index = cluster_get_first_collideable_object(&reference_index, cluster_index);
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+					/* port: the cluster's objects from its table or its kept
+					list (collision_vector_cluster_walk, above) */
+					if (!cached && collision_vector_cluster_walk(
+						(short)cluster_index,
+						flags,
+						bsp_flags,
+						point,
+						vector,
+						ignore_object_index,
+						collision,
+						any_hit,
+						&hit))
+					{
+						if (any_hit && hit)
+						{
+							break;
+						}
+						continue;
+					}
+#endif
+
+					for (object_index = cached ?
+							(cached_count > 0 ? cached[0] : NONE) :
+							cluster_get_first_collideable_object(&reference_index, cluster_index);
 						object_index != NONE;
-						object_index = cluster_get_next_collideable_object(&reference_index))
+						object_index = cached ?
+							(++cached_next < cached_count ? cached[cached_next] : NONE) :
+							cluster_get_next_collideable_object(&reference_index))
 					{
 						/* port: (the ones the vector misses passed over on a
 						packed copy of their bounding spheres, before they
@@ -887,7 +1173,7 @@ boolean collision_test_vector(
 #endif
 				}
 			}
-			object_marker_end();
+			HALO2({ short h2_machine_outside_count(void); long h2_machine_outside_get(short index, boolean leafless); short h2_outside; for (h2_outside = 0; h2_outside < h2_machine_outside_count(); h2_outside++) { long h2_object_index = h2_machine_outside_get(h2_outside, bsp_result.leaf_count == 0); if (h2_object_index != NONE && !object_bounds_cache_missed_by_vector(h2_object_index, point, vector) && object_mark_function(h2_object_index) && object_test_vector(h2_object_index, flags, bsp_flags, point, vector, ignore_object_index, collision)) hit = TRUE; } }) object_marker_end();
 			structure_cluster_marker_end();
 			collision_log_end_time(
 				_collision_function_vector_objects,
@@ -939,6 +1225,13 @@ boolean collision_test_vector(
 			(real_vector3d const *)point,
 			vector,
 			(real_vector3d *)&collision->point);
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+		if (key != NONE)
+		{
+			scenario_location_from_point_keyed(&collision->location, &collision->point, key);
+		}
+		else
+#endif
 		scenario_location_from_point(&collision->location, &collision->point);
 	}
 
@@ -958,7 +1251,20 @@ boolean collision_test_vector(
 	long ignore_object_index,
 	struct collision_result *collision)
 {
-	return collision_test_vector_internal(flags, point, vector, ignore_object_index, collision, FALSE);
+	return collision_test_vector_internal(flags, point, vector, ignore_object_index, collision, NONE, FALSE);
+}
+
+/* port: collision_test_vector for the point physics, its point named by the
+key (point_leaf_cache.c) */
+boolean collision_test_vector_keyed(
+	unsigned long flags,
+	real_point3d const *point,
+	real_vector3d const *vector,
+	long ignore_object_index,
+	struct collision_result *collision,
+	long key)
+{
+	return collision_test_vector_internal(flags, point, vector, ignore_object_index, collision, key, FALSE);
 }
 
 boolean collision_test_vector_obstructed(
@@ -969,7 +1275,7 @@ boolean collision_test_vector_obstructed(
 {
 	struct collision_result collision;
 
-	return collision_test_vector_internal(flags, point, vector, ignore_object_index, &collision, TRUE);
+	return collision_test_vector_internal(flags, point, vector, ignore_object_index, &collision, NONE, TRUE);
 }
 #endif
 
@@ -1160,7 +1466,7 @@ boolean collision_get_features_in_sphere(
 				features);
 		}
 
-		if (objects && result.leaf_count > 0)
+		if (objects && (result.leaf_count > 0 HALO2(|| __extension__ ({ short h2_machine_outside_count(void); h2_machine_outside_count(); }) > 0)))
 		{
 			short leaf_reference_index;
 
@@ -1183,6 +1489,71 @@ boolean collision_get_features_in_sphere(
 				{
 					long reference_index;
 					long object_index;
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+					/* port: the cluster's list taken in one walk (kept:
+					cluster_partitions.c), each object looked up once to be
+					marked, and one that object_get_features_in_sphere would
+					pass over at its first tests (at the top level, without
+					siblings: no other effect) passed over without the call:
+					the same tests and arithmetic in the same order. From Lord
+					BirchWood's Vita port (halo-ce-vita 7480d38a, 8a9023dc) */
+					long batch[COLLISION_CLUSTER_OBJECT_BATCH];
+					long object_count = cluster_get_collideable_objects(cluster_index, batch, NUMBEROF(batch));
+
+					if (object_count != NONE)
+					{
+						long object_slot;
+
+						for (object_slot = 0; object_slot < object_count; object_slot++)
+						{
+							struct object_datum *object;
+
+							object_index = batch[object_slot];
+							if (object_bounds_cache_out_of_reach(object_index, center, radius))
+							{
+								continue;
+							}
+							object = object_get(object_index);
+							if (object->object.magic_number == global_object_marker)
+							{
+								continue;
+							}
+							object->object.magic_number = global_object_marker;
+							if (object->object.next_object_index == NONE)
+							{
+								real reach;
+
+								if (object_index == ignore_object_index ||
+									TEST_FLAG(object->object.flags, _object_invisible_bit) ||
+									TEST_FLAG(object->object.flags, _object_no_collisions_bit) ||
+									(TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
+										object->object.type == _object_type_biped))
+								{
+									continue;
+								}
+								reach = object->object.bounding_sphere_radius;
+								reach += radius;
+								if (!point_in_sphere(
+									center,
+									&object->object.bounding_sphere_center,
+									reach))
+								{
+									continue;
+								}
+							}
+							object_get_features_in_sphere(
+								flags,
+								object_index,
+								center,
+								radius,
+								height,
+								width,
+								ignore_object_index,
+								features);
+						}
+						continue;
+					}
+#endif
 
 					for (object_index = cluster_get_first_collideable_object(
 							&reference_index,
@@ -1210,7 +1581,7 @@ boolean collision_get_features_in_sphere(
 					}
 				}
 			}
-			object_marker_end();
+			HALO2({ short h2_machine_outside_count(void); long h2_machine_outside_get(short index, boolean leafless); short h2_outside; for (h2_outside = 0; h2_outside < h2_machine_outside_count(); h2_outside++) { long h2_object_index = h2_machine_outside_get(h2_outside, result.leaf_count == 0); struct object_datum const *h2_object = h2_object_index != NONE ? object_get(h2_object_index) : NULL; if (h2_object && distance_squared3d(center, &h2_object->object.bounding_sphere_center) <= (radius + h2_object->object.bounding_sphere_radius) * (radius + h2_object->object.bounding_sphere_radius) && object_mark_function(h2_object_index)) object_get_features_in_sphere(flags, h2_object_index, center, radius, height, width, ignore_object_index, features); } }) object_marker_end();
 			structure_cluster_marker_end();
 		}
 
@@ -1862,7 +2233,7 @@ static boolean object_test_point(
 		struct object_datum const *object = object_get(object_index);
 
 		if (object_index != ignore_object_index &&
-			!(object->object.flags & FLAG(_object_invisible_bit)))
+			!(object->object.flags HALO2(& HALO2_COLLIDES_INVISIBLE_MASK(object)) & FLAG(_object_invisible_bit)))
 		{
 			long object_type = object->object.type;
 
@@ -1927,7 +2298,7 @@ static boolean object_test_vector(
 		struct object_datum const *object = object_get(object_index);
 
 		if (object_index != ignore_object_index &&
-			!TEST_FLAG(object->object.flags, _object_invisible_bit) &&
+			!TEST_FLAG(object->object.flags HALO2(& HALO2_COLLIDES_INVISIBLE_MASK(object)), _object_invisible_bit) &&
 			TEST_FLAG(flags, object->object.type + _collision_test_objects_first_type_bit) &&
 			fast_vector_intersects_sphere(
 				point,
@@ -2042,7 +2413,7 @@ static void object_get_features_in_sphere(
 		struct object_datum *object = object_get(object_index);
 
 		if (object_index != ignore_object_index &&
-			!TEST_FLAG(object->object.flags, _object_invisible_bit) &&
+			!TEST_FLAG(object->object.flags HALO2(& HALO2_COLLIDES_INVISIBLE_MASK(object)), _object_invisible_bit) &&
 			!TEST_FLAG(object->object.flags, _object_no_collisions_bit) &&
 			(!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
 				object->object.type != _object_type_biped))

@@ -12,8 +12,8 @@ or the lobby, their team, alive or not, and where they stand. Delta Peer
 relays each frame to the machines its rules allow, never decoding it.
 
 A player talks on one channel at a time (audio.voice_channel):
-- PARTY: their party, wherever its members' players are (the party code
-  gives its tag: voice_game_set_party);
+- PARTY: their party's members in the game (the party code gives its tag:
+  voice_game_set_party);
 - TEAM: their team in the game (everyone in co-op);
 - PROXIMITY: anyone near them in the game, heard from where they stand
   through the game's 3D sound;
@@ -30,6 +30,17 @@ controller holds the D-pad right to talk and presses the D-pad left to
 switch. A player muted in the chat log or the Guide's Players (chat.c's
 local mute) isn't heard; a player the host muted (a moderator's, chat's mute)
 isn't relayed.
+
+Halo 2 (halo2_mode_game 2) plays by its own rules instead, as its Xbox
+Live voice did (the GAME channel, _delta_voice_channel_game: the host
+routes it, delta_peer_voice_game_route): in a game the living are heard by
+their team by radio and by anyone near from where they stand, an enemy too;
+the dead talk only with the dead of their team; in the lobby everyone hears
+everyone. There is no channel to pick but PARTY. A player dies out of the
+living's hearing a second after their death, as Halo 2's did.
+
+A player this copy's profile blocks (FRIENDS' BLOCKED) is never heard,
+whatever the game.
 
 Voice is off unless the player turns it on (audio.voice_chat): retail had
 none. Nothing is ever recorded.
@@ -56,6 +67,10 @@ none. Nothing is ever recorded.
 #include "chat.h"
 #include "../src/delta_peer.h"
 #include "../src/delta_chat_game.h"
+#include "../src/social.h"
+#include "../src/delta_services/delta_services.h"
+#include "halo2_mode.h"
+#include "../src/build_identity.h"
 #ifdef HALO_PORT_VOICE_AUDIO
 #include "../src/voice.h"
 #endif
@@ -75,21 +90,25 @@ void platform_log(char const *format, ...);
 enum
 {
 	MACHINES = DELTA_PEER_MAXIMUM_MACHINES,
-	/* a party member heard over the party's path is a speaker past the
-	game's machines */
-	PARTY_SPEAKERS = 1000,
-	PARTY_MEMBERS = 16,
 	/* a speaker's place kept this long after their last frame (ms) */
-	PLACE_TIME = 2000
+	PLACE_TIME = 2000,
+	/* (Halo 2's) a player still heard by the living this long after they
+	died (ms), and its proximity: its motion sensor's range and a
+	unit and a half more (tenths of a world unit) */
+	HALO2_DEATH_GRACE = 1000,
+	HALO2_PROXIMITY = 95,
+	/* the blocked list read again this often (ms) */
+	BLOCKED_READ_TIME = 1000
 };
+
+int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
 
 static struct
 {
 	/* the dedicated server's rules (else config.toml's) */
 	boolean host_set;
 	struct voice_host_rules host;
-	/* the party's tag (none: all 0), and its own path (none: NULL) */
-	struct voice_party_path const *party_path;
+	/* the party's tag (none: all 0) */
 	boolean has_party;
 	unsigned char party[DELTA_WIRE_VOICE_PARTY_TAG_SIZE];
 	/* this copy's: the channel, the controls, and who was heard */
@@ -101,7 +120,23 @@ static struct
 	int role;
 	signed char heard_player[MACHINES];
 	unsigned long heard_time[MACHINES];
+	/* (the host, Halo 2's rules) each machine's player's death: when, and
+	where they fell */
+	unsigned long died_time[MACHINES];
+	boolean fell[MACHINES];
+	real_point3d fell_at[MACHINES];
+	/* this profile's blocked handles, as last read */
+	unsigned long blocked_read;
+	int blocked_serial;
+	int blocked_count;
+	char blocked[SOCIAL_MAXIMUM_BLOCKED][SOCIAL_HANDLE_SIZE];
 } voice_game;
+
+/* whether Halo 2's own rules decide who hears whom (Halo 2 mode) */
+static boolean voice_game_rules(void)
+{
+	return halo2_mode_game() == 2;
+}
 
 /* ---------- the host's */
 
@@ -150,6 +185,13 @@ static boolean host_wire_rules(struct delta_wire_voice_config *config)
 		(rules.party ? DELTA_VOICE_PARTY : 0) | (rules.lobby ? DELTA_VOICE_LOBBY : 0));
 	config->kbps = (unsigned char)rules.kbps;
 	config->proximity = (unsigned short)(rules.range * 10);
+	/* (Halo 2: its own rules, which its players say on GAME, at its own
+	proximity; team and proximity are what they are made of) */
+	if (voice_game_rules() && (rules.team || rules.proximity))
+	{
+		config->channels |= DELTA_VOICE_GAME;
+		config->proximity = HALO2_PROXIMITY;
+	}
 	return TRUE;
 }
 
@@ -210,9 +252,55 @@ static void host_world(void)
 		if (world.in_game && player_place(index, &place))
 		{
 			member->alive = 1;
+			member->placed = 1;
 			member->position[0] = place.x;
 			member->position[1] = place.y;
 			member->position[2] = place.z;
+			voice_game.died_time[machine] = 0;
+			voice_game.fell[machine] = TRUE;
+			voice_game.fell_at[machine] = place;
+		}
+		else if (world.in_game && voice_game_rules())
+		{
+			/* (Halo 2's: still among the living a second after dying,
+			and heard near from where they fell) */
+			unsigned long now = system_milliseconds();
+
+			if (!voice_game.died_time[machine])
+				voice_game.died_time[machine] = now ? now : 1;
+			member->alive = voice_game.fell[machine] && now - voice_game.died_time[machine] < HALO2_DEATH_GRACE;
+			member->placed = voice_game.fell[machine];
+			member->position[0] = voice_game.fell_at[machine].x;
+			member->position[1] = voice_game.fell_at[machine].y;
+			member->position[2] = voice_game.fell_at[machine].z;
+		}
+		else if (!world.in_game)
+		{
+			voice_game.died_time[machine] = 0;
+			voice_game.fell[machine] = FALSE;
+		}
+	}
+	/* (test builds, debug.voice_test: where the host has each machine's
+	player every 2 seconds, for the automated tests' routes) */
+	if (voice_game_rules() && world.in_game && config_string("debug.voice_test")[0] &&
+		strcmp(build_identity_channel(), "release"))
+	{
+		static unsigned long logged;
+		unsigned long now = system_milliseconds();
+
+		if (!logged || now - logged >= 2000)
+		{
+			logged = now | 1;
+			for (index = 0; index < MACHINES; index++)
+			{
+				struct delta_peer_voice_member const *member = &world.members[index];
+
+				if (member->present)
+				{
+					platform_log("voice game: machine %ld team %d %s at %.1f %.1f %.1f", index, member->team,
+						member->alive ? "alive" : "dead", member->position[0], member->position[1], member->position[2]);
+				}
+			}
 		}
 	}
 	delta_peer_game_set_voice_world(&world);
@@ -224,7 +312,7 @@ static void host_world(void)
 
 static char const *const channel_settings[NUMBER_OF_DELTA_VOICE_CHANNELS] =
 {
-	"", "team", "proximity", "everyone", "party"
+	"", "team", "proximity", "everyone", "party", "game"
 };
 
 char const *voice_game_channel_name(int channel)
@@ -233,8 +321,9 @@ char const *voice_game_channel_name(int channel)
 	{
 	case _delta_voice_channel_party: return "PARTY";
 	case _delta_voice_channel_team: return "TEAM";
-	case _delta_voice_channel_proximity: return "PROXIMITY";
+	case _delta_voice_channel_proximity: return "NEARBY";
 	case _delta_voice_channel_everyone: return "EVERYONE";
+	case _delta_voice_channel_game: return "GAME";
 	default: return "";
 	}
 }
@@ -259,6 +348,12 @@ int voice_game_channel(void)
 		voice_game.settings_read = config_changes();
 		voice_game.channel = channel_from_setting(config_string("audio.voice_channel"));
 	}
+	/* (Halo 2: its own rules, or the party; Halo 1's channels the other
+	games' - audio.voice_channel keeps Halo 1's pick -) */
+	if (voice_game_rules())
+		return voice_game.channel == _delta_voice_channel_party ? _delta_voice_channel_party : _delta_voice_channel_game;
+	if (voice_game.channel == _delta_voice_channel_game)
+		return _delta_voice_channel_team;
 	return voice_game.channel;
 }
 
@@ -286,26 +381,6 @@ void voice_game_set_party(unsigned char const *tag)
 	}
 }
 
-void voice_game_set_party_path(struct voice_party_path const *path)
-{
-	voice_game.party_path = path;
-}
-
-void voice_game_party_heard(int member, wchar_t const *name, unsigned short sequence, unsigned char const *packet,
-	int length)
-{
-	/* (a member this copy muted is never played: no name, no way to tell,
-	so nothing played either) */
-	if (member < 0 || member >= PARTY_MEMBERS || !name || !name[0] || chat_local_muted(NONE, name) || !packet ||
-		length <= 0 || length > VOICE_PACKET_SIZE ||
-		voice_game_channel_state(_delta_voice_channel_party) == _voice_channel_voice_off)
-	{
-		return;
-	}
-	voice_heard(system_milliseconds(), PARTY_SPEAKERS + member, -1, _delta_voice_route_global,
-		_delta_voice_channel_party, sequence, packet, length);
-}
-
 int voice_game_channel_state(int channel)
 {
 	struct delta_wire_voice_config config;
@@ -314,9 +389,6 @@ int voice_game_channel_state(int channel)
 
 	if (voice_mode() == _voice_mode_off)
 		return _voice_channel_voice_off;
-	/* (the party's own path needs no host) */
-	if (channel == _delta_voice_channel_party && voice_game.has_party && voice_game.party_path)
-		return _voice_channel_open;
 	if (!delta_peer_game_voice_config(&config))
 		return _voice_channel_no_host;
 	if (config.flags & DELTA_VOICE_CONFIG_MUTED)
@@ -330,6 +402,11 @@ int voice_game_channel_state(int channel)
 	case _delta_voice_channel_team: bit = DELTA_VOICE_TEAM; break;
 	case _delta_voice_channel_proximity: bit = DELTA_VOICE_PROXIMITY; break;
 	case _delta_voice_channel_everyone: bit = DELTA_VOICE_EVERYONE; break;
+	case _delta_voice_channel_game:
+		if (!voice_game_rules())
+			return _voice_channel_host_off;
+		bit = DELTA_VOICE_GAME;
+		break;
 	default: return _voice_channel_host_off;
 	}
 	/* (outside a game the lobby's rule decides, whatever the channel) */
@@ -337,6 +414,8 @@ int voice_game_channel_state(int channel)
 		return config.channels & DELTA_VOICE_LOBBY ? _voice_channel_open : _voice_channel_host_off;
 	if (!(config.channels & bit))
 		return _voice_channel_host_off;
+	if (channel == _delta_voice_channel_game)
+		return _voice_channel_open;
 	if (channel == _delta_voice_channel_team && !network_coop_active() &&
 		!(game && game->variant.universal_variant.teams))
 	{
@@ -367,16 +446,20 @@ int voice_game_next_channel(void)
 		_delta_voice_channel_party, _delta_voice_channel_team, _delta_voice_channel_proximity,
 		_delta_voice_channel_everyone
 	};
+	/* (Halo 2: its own rules, or the party) */
+	static int const halo2_order[] = { _delta_voice_channel_game, _delta_voice_channel_party };
+	int const *channels = voice_game_rules() ? halo2_order : order;
+	int count = voice_game_rules() ? (int)NUMBEROF(halo2_order) : (int)NUMBEROF(order);
 	int now = voice_game_channel(), place = 0, step;
 
-	for (step = 0; step < (int)NUMBEROF(order); step++)
+	for (step = 0; step < count; step++)
 	{
-		if (order[step] == now)
+		if (channels[step] == now)
 			place = step;
 	}
-	for (step = 1; step <= (int)NUMBEROF(order); step++)
+	for (step = 1; step <= count; step++)
 	{
-		int channel = order[(place + step) % NUMBEROF(order)];
+		int channel = channels[(place + step) % count];
 
 		if (voice_game_channel_state(channel) == _voice_channel_open)
 			return channel;
@@ -387,6 +470,48 @@ int voice_game_next_channel(void)
 boolean voice_game_talking(void)
 {
 	return voice_talking(system_milliseconds()) ? TRUE : FALSE;
+}
+
+/* whether a game's player is one this copy's profile blocks (their
+verified handle on FRIENDS' BLOCKED) */
+static boolean blocked(short machine, long player)
+{
+	static struct social_state state;
+	struct network_game *game = network_game_get_game();
+	struct delta_peer_identity identity;
+	unsigned long now = system_milliseconds();
+	int index;
+
+	if (!voice_game.blocked_read || now - voice_game.blocked_read >= BLOCKED_READ_TIME)
+	{
+		struct delta_services_backend const *backend = delta_services_backend();
+		int serial = voice_game.blocked_serial, result;
+
+		voice_game.blocked_read = now | 1;
+		result = backend->social_state ? backend->social_state(&state, &serial) : DELTA_SERVICE_OFFLINE;
+		if (result == DELTA_SERVICE_OK && serial != voice_game.blocked_serial)
+		{
+			voice_game.blocked_serial = serial;
+			voice_game.blocked_count = state.blocked_count < SOCIAL_MAXIMUM_BLOCKED ? state.blocked_count :
+				SOCIAL_MAXIMUM_BLOCKED;
+			for (index = 0; index < voice_game.blocked_count; index++)
+				csmemcpy(voice_game.blocked[index], state.blocked[index], SOCIAL_HANDLE_SIZE);
+		}
+		else if (result == DELTA_SERVICE_OFFLINE)
+			voice_game.blocked_count = 0;
+	}
+	if (!voice_game.blocked_count || !game || player < 0 || player >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS ||
+		!delta_peer_game_player_identity(machine, game->players[player].controller_index, &identity) ||
+		!identity.handle[0])
+	{
+		return FALSE;
+	}
+	for (index = 0; index < voice_game.blocked_count; index++)
+	{
+		if (!csstrcasecmp(voice_game.blocked[index], identity.handle))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* a frame heard: played unless its player is muted here */
@@ -404,6 +529,9 @@ static void heard(void *context, struct delta_wire_voice_down const *down, unsig
 	{
 		return;
 	}
+	/* (a player this profile blocks is never heard) */
+	if (blocked(machine, player))
+		return;
 	voice_game.heard_player[machine] = (signed char)(player < HALO_PORT_MAXIMUM_NETWORK_PLAYERS ? player : -1);
 	voice_game.heard_time[machine] = system_milliseconds();
 	voice_heard(system_milliseconds(), machine, (int)player, down->route, down->channel, down->sequence, packet,
@@ -443,6 +571,22 @@ static void controls(boolean *push, boolean *next)
 	}
 }
 
+#if defined(HALO_HALO2)
+boolean halo3_mode_active(void);
+boolean h3_account_voice_allowed_now(boolean matchmaking);
+boolean h3_match_matchmade(void);
+#endif
+
+/* (Halo 3 mode: a player with Halo 3's voice ban is not sent in a matchmade game - halo2/h3_account.c) */
+static boolean halo3_voice_allowed(void)
+{
+#if defined(HALO_HALO2)
+	if (halo3_mode_active())
+		return h3_account_voice_allowed_now(h3_match_matchmade());
+#endif
+	return TRUE;
+}
+
 /* each frame: talking, hearing, and where the voices heard are */
 static void local_update(int role)
 {
@@ -453,8 +597,8 @@ static void local_update(int role)
 	struct voice_frame frame;
 	short machine;
 
-	/* (out of a game, only the party's own path has voice) */
-	if (!role && !(voice_game.party_path && voice_game.has_party))
+	/* (out of a game, no voice) */
+	if (!role)
 	{
 		if (voice_game.role)
 			voice_reset();
@@ -462,8 +606,6 @@ static void local_update(int role)
 		voice_update(now, FALSE, FALSE, 24);
 		return;
 	}
-	if (!role && voice_game.role)
-		voice_reset();
 	voice_game.role = role;
 	delta_peer_game_set_voice_client(&voice_client);
 	controls(&push, &next);
@@ -479,14 +621,10 @@ static void local_update(int role)
 		}
 	}
 	configured = delta_peer_game_voice_config(&config) != 0;
-	voice_update(now, push, voice_game_channel_state(channel) == _voice_channel_open, configured ? config.kbps : 24);
+	voice_update(now, push, voice_game_channel_state(channel) == _voice_channel_open && halo3_voice_allowed(),
+		configured ? config.kbps : 24);
 	while (voice_take_frame(&frame))
-	{
 		delta_peer_game_voice_say(channel, frame.sequence, frame.data, frame.length);
-		/* (a party frame to the members in other games too) */
-		if (channel == _delta_voice_channel_party && voice_game.party_path && voice_game.party_path->send)
-			voice_game.party_path->send(voice_game.party_path->context, frame.sequence, frame.data, frame.length);
-	}
 	hears = voice_hears();
 	if (!voice_game.has_party)
 		hears &= ~DELTA_VOICE_PARTY;
@@ -522,16 +660,6 @@ int voice_game_channel_state(int channel) { (void)channel; return _voice_channel
 char const *voice_game_channel_reason(int state) { (void)state; return ""; }
 char const *voice_game_channel_name(int channel) { (void)channel; return ""; }
 void voice_game_set_party(unsigned char const *tag) { (void)tag; }
-void voice_game_set_party_path(struct voice_party_path const *path) { (void)path; }
-void voice_game_party_heard(int member, wchar_t const *name, unsigned short sequence, unsigned char const *packet,
-	int length)
-{
-	(void)member;
-	(void)name;
-	(void)sequence;
-	(void)packet;
-	(void)length;
-}
 boolean voice_game_talking(void) { return FALSE; }
 
 #endif
@@ -551,10 +679,19 @@ boolean voice_game_machine_talking(short machine_index)
 #endif
 }
 
+#if defined(HALO_HALO2) && defined(HALO_PORT_VOICE_AUDIO)
+void h2_voice_update(void);
+#endif
+
 void voice_game_update(void)
 {
 	struct delta_wire_voice_config rules;
 	int role = delta_peer_game_role();
+
+#if defined(HALO_HALO2) && defined(HALO_PORT_VOICE_AUDIO)
+	if (voice_game_rules())
+		h2_voice_update();
+#endif
 
 	/* (the host's rules, offered to the machines that say HELLO from now) */
 	delta_peer_game_set_voice_rules(host_wire_rules(&rules) ? &rules : NULL);

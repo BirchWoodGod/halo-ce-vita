@@ -1,0 +1,4 @@
+# Tartarus (brute_tartarus with his gravity hammer) alone, 4 wu in front of the player where the player stands
+# (08b's boss floor after switch_bsp 3: lit), for the look of his hold, his hammer and his colours (h2logic9 captures)
+origin player
+actor ta4 brute_tartarus gravity_hammer 4 0 team=prophet

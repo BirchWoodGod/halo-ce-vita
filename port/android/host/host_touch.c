@@ -5,15 +5,21 @@ The on-screen touch controls between the overlay and the game. The overlay
 (app/.../TouchControls.java) is an Android view over SDL's surface: it
 hands its stick, buttons and view swipes over JNI on the UI thread, and the
 game reads them through host imports when it reads port 0's controller
-(port/linux/src/touch_input.c). The game hands back what the overlay needs
+(port/common/input/host/touch_input.c). The game hands back what the overlay needs
 to know: whether a menu or a cinematic is up and the input.touch_controls
 setting (host_touch_scene), and how hard port 0 rumbles. It asks the
-activity for the system's gesture insets (host_gesture_insets).
+activity for the system's gesture insets (host_gesture_insets), and opens
+the map importer's file picker for the Guide's IMPORT MAPS
+(host_choose_map_files). While the
+overlay's Options or its layout editor is open, the game is told so
+(host_touch_overlay_open) and pauses as its pause menu does.
 
-The phone's gyroscope, with the touch controls' "Gyroscope aim", is a view
-swipe too: each sample goes through gyro aiming's filter (the bias learnt
-while still, smoothing, a deadzone: port/linux/src/gyro_aim.c, Lord
-BirchWood's from his Vita port) before it is added to the swipe.
+The phone's gyroscope, with the touch controls' "Gyroscope aim", is read
+with the swipe: each sample goes through gyro aiming's filter (the bias
+learnt while still, smoothing, a deadzone: port/common/input/host/gyro_aim.c, Lord
+BirchWood's from his Vita port) and is added up as a turn of its own, to
+which the game applies input.gyro_sensitivity_* and input.gyro_invert_*
+(touch_input.c), as it does to a controller's.
 
 The native 64-bit build (tools/android64_build.py) links this file too: the
 game calls these functions directly there.
@@ -37,6 +43,10 @@ go down and up between two reads */
 /* view motion and rumble older than this are dropped: left over from the
 menus, a cinematic or the app in the background */
 #define TOUCH_STALE_NS 150000000LL
+/* the overlay counts as open this long after it closes: going from Options
+to one of its screens closes one dialog before the next opens, and the game
+would run for a frame or two between them */
+#define TOUCH_OVERLAY_LINGER_NS 250000000LL
 
 /* SDL's 15 gamepad buttons, then the left and right triggers */
 #define TOUCH_BUTTONS 15
@@ -55,6 +65,12 @@ static volatile int touch_scene;
 /* the phone's gyroscope (nativeGyro) */
 static struct gyro_filter phone_gyro;
 static int64_t phone_gyro_ns;
+/* its turn since the last read: yaw (left) and pitch (up), radians */
+static float gyro_turn[2];
+static int64_t gyro_turn_ns;
+/* the overlay's Options or layout editor (nativeOverlayOpen) */
+static int overlay_open;
+static int64_t overlay_closed_ns;
 
 static int64_t now_ns(void)
 {
@@ -133,20 +149,20 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeLookReset(JNIEnv
 	(void)cls;
 	pthread_mutex_lock(&touch_lock);
 	look_delta[0] = look_delta[1] = 0.0f;
+	gyro_turn[0] = gyro_turn[1] = 0.0f;
 	pthread_mutex_unlock(&touch_lock);
 }
 
 /* a gyroscope sample from the overlay, in the display's axes (x right, y
 up, z out of it; radians a second; GyroscopeAim.java), at time (the
-sensor's nanoseconds); scale is the overlay's logical pixels a radian, its
-sensitivity applied. restart (GyroscopeAim's): 1 after a gap or a pause,
+sensor's nanoseconds). restart (GyroscopeAim's): 1 after a gap or a pause,
 the time starts over and the bias learnt is kept; 2 after a rotation (or
 the first sample), the filter starts over. The accelerometer's latest
 reading (metres a second squared), when has_accel, tells the filter
 whether the phone lies still. The deadzone is gyro aiming's default:
 input.gyro_deadzone is the controllers' */
 JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeGyro(
-	JNIEnv *env, jclass cls, jlong time, jfloat x, jfloat y, jfloat z, jfloat scale, jint restart,
+	JNIEnv *env, jclass cls, jlong time, jfloat x, jfloat y, jfloat z, jint restart,
 	jboolean has_accel, jfloat ax, jfloat ay, jfloat az)
 {
 	float rate[3];
@@ -174,17 +190,20 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeGyro(
 		angle);
 	if (angle[0] != 0.0f || angle[1] != 0.0f)
 	{
-		/* (the turn about the display's y swipes across, about its x up
-		and down: the directions the overlay's gyroscope aim had before) */
-		look_delta[0] += angle[1] * scale;
-		look_delta[1] += angle[0] * scale;
-		look_ns = now_ns();
+		/* (the turn about the display's y turns the view across, about its
+		x up and down: the directions the overlay's gyroscope aim had
+		when it was a swipe) */
+		gyro_turn[0] -= angle[1];
+		gyro_turn[1] -= angle[0];
+		gyro_turn_ns = now_ns();
 	}
 	pthread_mutex_unlock(&touch_lock);
 }
 
 /* the guest's: the view swipe since the last read, in the overlay's
-logical pixels with its sensitivity applied */
+logical pixels with its sensitivity applied (delta[0], delta[1]), then the
+phone gyroscope's turn since the last read, yaw (left) and pitch (up) in
+radians, before the input.gyro_* settings (delta[2], delta[3]) */
 void host_touch_look_read(float *delta)
 {
 	int64_t now = now_ns();
@@ -194,6 +213,11 @@ void host_touch_look_read(float *delta)
 	if (now - look_ns > TOUCH_STALE_NS)
 		delta[0] = delta[1] = 0.0f;
 	look_delta[0] = look_delta[1] = 0.0f;
+	delta[2] = gyro_turn[0];
+	delta[3] = gyro_turn[1];
+	if (now - gyro_turn_ns > TOUCH_STALE_NS)
+		delta[2] = delta[3] = 0.0f;
+	gyro_turn[0] = gyro_turn[1] = 0.0f;
 	pthread_mutex_unlock(&touch_lock);
 }
 
@@ -223,8 +247,34 @@ JNIEXPORT jint JNICALL Java_com_halo_decomp_TouchControls_nativeRumble(JNIEnv *e
 	return amplitude;
 }
 
+/* whether the overlay's Options (and the screens it opens) or its layout
+editor is up, from the UI thread at every change of its state */
+JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeOverlayOpen(
+	JNIEnv *env, jclass cls, jboolean open)
+{
+	(void)env;
+	(void)cls;
+	pthread_mutex_lock(&touch_lock);
+	if (overlay_open && !open)
+		overlay_closed_ns = now_ns();
+	overlay_open = open ? 1 : 0;
+	pthread_mutex_unlock(&touch_lock);
+}
+
+/* the guest's, at every read of port 0: 1 while the overlay's Options or
+layout editor is open, or closed less than TOUCH_OVERLAY_LINGER_NS ago */
+int host_touch_overlay_open(void)
+{
+	int open;
+
+	pthread_mutex_lock(&touch_lock);
+	open = overlay_open || (overlay_closed_ns && now_ns() - overlay_closed_ns < TOUCH_OVERLAY_LINGER_NS);
+	pthread_mutex_unlock(&touch_lock);
+	return open;
+}
+
 /* the guest's, at every read of port 0: _touch_scene_* bits
-(port/linux/src/touch_input.c) */
+(port/common/input/host/touch_input.c) */
 void host_touch_scene(int scene)
 {
 	touch_scene = scene;
@@ -282,4 +332,38 @@ void host_gesture_insets(int *insets)
 		memcpy(logged, insets, sizeof(logged));
 		__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "system gesture insets %d,%d,%d,%d", insets[0], insets[1], insets[2], insets[3]);
 	}
+}
+
+/* the map importer (HaloActivity.chooseMapFiles, which opens the system's
+file picker on the UI thread), for the Delta Guide's IMPORT MAPS, the way in
+with a controller; the method is found on the activity's own class, as in
+host_gesture_insets. 1 if it was asked, else 0 */
+int host_choose_map_files(void)
+{
+	JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	jobject activity = (jobject)SDL_GetAndroidActivity();
+	int asked = 0;
+
+	if (env && activity)
+	{
+		jclass activity_class = (*env)->GetObjectClass(env, activity);
+		jmethodID method = activity_class ? (*env)->GetMethodID(env, activity_class, "chooseMapFiles", "()V") : NULL;
+
+		if (method)
+		{
+			(*env)->CallVoidMethod(env, activity, method);
+			asked = 1;
+		}
+		/* (a pending Java exception would break the thread's next JNI call) */
+		if ((*env)->ExceptionCheck(env))
+		{
+			(*env)->ExceptionClear(env);
+			asked = 0;
+		}
+		if (activity_class)
+			(*env)->DeleteLocalRef(env, activity_class);
+		(*env)->DeleteLocalRef(env, activity);
+	}
+	__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "map import %s", asked ? "opened" : "did not open");
+	return asked;
 }

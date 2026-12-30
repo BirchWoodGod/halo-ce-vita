@@ -118,9 +118,10 @@ h1, h2 {
 }
 
 h1 { font-size: 15px; }
-h2 + h2, .row + h2, .table-wrap + h2, .hint + h2 { margin-top: 20px; }
+h2 + h2, .row + h2, .table-wrap + h2, .hint + h2, .facts + h2, .check + h2, .codes + h2 { margin-top: 20px; }
 #set-value { min-width: 8em; }
 #site-roles { margin-bottom: 12px; }
+#people-players + h2 { margin-top: 20px; }
 .count { color: var(--muted); font-weight: 500; letter-spacing: 0.02em; text-transform: none; }
 
 .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
@@ -179,6 +180,11 @@ button.small { padding: 4px 10px; font-size: 13px; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 12px; }
 .row.end { justify-content: flex-end; margin: 12px 0 0; }
 
+.first-run-games { margin: 6px 0 4px; padding-left: 1.6em; color: var(--muted); font-size: 13px; columns: 2; column-gap: 24px; }
+.first-run-games:empty { display: none; }
+.codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; margin: 0 0 12px; padding: 0; list-style: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
+#totp-setup, #totp-off-form, #totp-recovery, #totp-facts { margin-top: 12px; }
+[data-panel="account"] h2:not(:first-child) { margin-top: 20px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 .facts dt { color: var(--muted); font-size: 13px; }
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -243,6 +249,7 @@ dialog label { margin-top: 8px; }
   .row > label { flex: 1 1 100%; }
   .row > button { flex: 1 1 auto; }
   th, td { padding: 6px 5px; }
+  .first-run-games { columns: 1; }
   /* (every tab in view: smaller, on as many lines as they take) */
   .tabs button { padding: 8px 8px; font-size: 11px; letter-spacing: 0.04em; }
   /* (a table's rows as cards: each cell under its column's name, the
@@ -284,6 +291,31 @@ td.actions select { padding: 3px 6px; font-size: 13px; margin-right: 6px; }
 .link-code a { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 
-/* the Reports tab's count of open reports, and closed rows */
+/* the Moderation tab's count of open reports, and closed rows */
 .badge { display: inline-block; min-width: 1.4em; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: var(--accent-text); font-size: 0.75em; line-height: 1.5; text-align: center; }
 tr.closed td { opacity: 0.55; }
+
+/* the Log tab's command box: its output a short log of its own */
+.row label.grow { flex: 1 1 280px; }
+.row label.grow input { width: 100%; }
+.log.command-output { height: auto; min-height: 0; max-height: 50vh; margin-top: 10px; }
+.log.command-output.bad { border-left: 3px solid var(--danger); }
+#setup-hint { margin-bottom: 12px; }
+#command-title { margin-top: 20px; }
+
+/* the join history: a block a machine */
+.history-machine { margin: 1rem 0 1.5rem; }
+.history-machine h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+
+/* the Game types tab: a game type's settings, a group a table of its file */
+.type-group { margin-top: 16px; }
+.type-group h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.type-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px 16px; align-items: end; }
+.type-field input:not([type="checkbox"]), .type-field select { width: 100%; }
+.type-field.check { color: var(--text); padding-bottom: 8px; }
+.type-field.check input { flex: none; }
+/* (a setting the file changes from its base) */
+.type-field.changed > span:first-of-type, .type-field.check.changed > span { color: var(--text); font-weight: 600; }
+td.bad-text { color: var(--danger); }
+#gametype-new-form { margin-top: 12px; }
+#gametype-editor { margin: 20px 0; padding-top: 4px; border-top: 1px solid var(--line); }

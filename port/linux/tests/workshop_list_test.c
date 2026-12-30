@@ -12,8 +12,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #define WORKSHOP_LIST_ONLY
 #include "../src/workshop_browser.h"
+#include "../src/workshop_games.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures;
@@ -76,6 +78,20 @@ int main(void)
 	CHECK(workshop_browser_steam_url("2962107814", url, sizeof(url)) &&
 		!strcmp(url, "steam://url/CommunityFilePage/2962107814"));
 	CHECK(!workshop_browser_steam_url("29621&x", url, sizeof(url)));
+	/* a picture asked for at the size it is shown (Steam's resize query) */
+	{
+		char picture[256];
+
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/", picture, sizeof(picture)) &&
+			!strcmp(picture, "https://images.steamusercontent.com/ugc/1/AB/?imw=768&imh=768&ima=fit&impolicy=Letterbox"));
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/?a=1", picture,
+			sizeof(picture)) && !strcmp(picture,
+			"https://images.steamusercontent.com/ugc/1/AB/?a=1&imw=768&imh=768&ima=fit&impolicy=Letterbox"));
+		CHECK(workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/?imw=100", picture,
+			sizeof(picture)) && !strcmp(picture, "https://images.steamusercontent.com/ugc/1/AB/?imw=100"));
+		CHECK(!workshop_browser_picture_url("https://images.steamusercontent.com/ugc/1/AB/", picture, 40));
+		CHECK(!workshop_browser_picture_url("", picture, sizeof(picture)));
+	}
 	CHECK(!workshop_browser_id_valid("") && !workshop_browser_id_valid("123456789012345678901"));
 	CHECK(!strcmp(workshop_browser_kind_name("gametypes"), "Game types"));
 	CHECK(!strcmp(workshop_browser_kind_name("odd"), "Item"));
@@ -87,8 +103,8 @@ int main(void)
 	CHECK(!size[0]);
 	CHECK(!strcmp(workshop_browser_state_name(WORKSHOP_ITEM_DOWNLOADING), "Downloading"));
 
-	/* Steam's own details (GetPublishedFileDetails): only MCC's Halo CE items
-	(tag Halo1) are kept; MCC's Workshop mixes its games */
+	/* Steam's own details (GetPublishedFileDetails): only MCC's items of the
+	three games are kept (workshop_games.h); MCC's Workshop mixes its games */
 	{
 		static const char details[] =
 			"{\"response\":{\"result\":1,\"resultcount\":4,\"publishedfiledetails\":["
@@ -104,19 +120,137 @@ int main(void)
 			"\"tags\":[{\"tag\":\"Halo1\"}]},"
 			"{\"publishedfileid\":\"2\",\"result\":9}]}}";
 
-		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 3);
+		CHECK(workshop_browser_read_details_result(details, (int)strlen(details)) == 1);
+		CHECK(items[0].games == WORKSHOP_GAME_HALO1 && !strcmp(items[1].title, "Coldsnap") &&
+			items[1].games == WORKSHOP_GAME_HALO3 && items[2].games == WORKSHOP_GAME_HALO1);
+		{
+			/* an item Steam doesn't show (private, friends-only or removed):
+			result 9 and no fields, told apart from one of another game */
+			static const char hidden[] = "{\"response\":{\"result\":1,\"resultcount\":1,\"publishedfiledetails\":["
+				"{\"publishedfileid\":\"3679496613\",\"result\":9}]}}";
+			static const char other[] = "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"1\","
+				"\"result\":1,\"consumer_app_id\":440,\"title\":\"Other game\"}]}}";
+			static const char empty[] = "{\"response\":{\"publishedfiledetails\":[]}}";
+
+			CHECK(workshop_browser_read_details(hidden, (int)strlen(hidden), items, 4) == 0);
+			CHECK(workshop_browser_read_details_result(hidden, (int)strlen(hidden)) == 9);
+			CHECK(workshop_browser_read_details(other, (int)strlen(other), items, 4) == 0);
+			CHECK(workshop_browser_read_details_result(other, (int)strlen(other)) == 1);
+			CHECK(workshop_browser_read_details_result(empty, (int)strlen(empty)) == -1);
+			CHECK(workshop_browser_read_details_result("{\"response\":", 12) == -1);
+			CHECK(workshop_browser_read_details_result("<html>", 6) == -1);
+		}
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 3);
 		CHECK(!strcmp(items[0].id, "2906110850") && !strcmp(items[0].title, "Aerial"));
 		CHECK(!strcmp(items[0].kind, "multiplayer") && items[0].tags == WORKSHOP_TAG_MULTIPLAYER && items[0].size == -1 && items[0].updated == 1700000000);
-		/* (a non-ASCII escape: the description passed over, the item kept) */
-		CHECK(!items[0].description[0]);
-		CHECK(!strcmp(items[1].id, "2886943774") && !strcmp(items[1].kind, "campaign") && items[1].size == 2265580503LL);
+		/* (a non-ASCII escape: its character; a picture's address dropped) */
+		CHECK(!strcmp(items[0].description, "A map\nabove \xC3\xA9 clouds"));
+		CHECK(!strcmp(items[2].id, "2886943774") && !strcmp(items[2].kind, "campaign") && items[2].size == 2265580503LL);
 		{
 			static const char plain[] = "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"5\","
 				"\"result\":1,\"consumer_app_id\":976730,\"title\":\"T\",\"description\":\"[h1]Hi[/h1]\\r\\nthere\","
 				"\"tags\":[{\"tag\":\"Halo1\"}]}]}}";
 
 			CHECK(workshop_browser_read_details(plain, (int)strlen(plain), items, 4) == 1);
-			CHECK(!strcmp(items[0].description, "Hi there"));
+			CHECK(!strcmp(items[0].description, "Hi\nthere"));
+		}
+		{
+			/* a long description (Mercury Rising's is 4.5 KB) reaches the
+			page whole (read_details_full), its markup out and its lines
+			kept; the item keeps its start. Past the cap, cut on a
+			character's start, ending "..." */
+			static char text[64 * 1024];
+			static const char head[] = "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"9\","
+				"\"result\":1,\"consumer_app_id\":976730,\"title\":\"Long\",\"description\":\"";
+			static const char tail[] = "\",\"tags\":[{\"tag\":\"Halo1\"}]}]}}";
+			static const char start[] = "Co-op\nThe mod supports co-op up to 4 players. Its page \n  \nBubble Shield\n"
+				"\nEmoji \xF0\x9F\x98\x80 and a lone \xEF\xBF\xBD. Pic  abc";
+			char *full[4];
+			size_t length, index;
+
+			/* (600 bytes and more: the old 400-byte field cut "supports co") */
+			snprintf(text, sizeof(text), "%s[h2]Co-op[/h2]\\nThe mod supports co-op up to 4 players. "
+				"[URL=https://example.com/a]Its page[/url] [list]\\n  [*]Bubble Shield\\n[/list]\\n"
+				"[previewyoutube=abc;full][/previewyoutube]Emoji \\ud83d\\ude00 and a lone \\ud83d. "
+				"Pic [img]https://x/[url]y[/url].png[/img] ", head);
+			length = strlen(text);
+			for (index = 0; index < 600; index++)
+				text[length++] = (char)('a' + index % 26);
+			memcpy(text + length, tail, sizeof(tail));
+			CHECK(workshop_browser_read_details_full(text, (int)strlen(text), items, 4, full) == 1);
+			CHECK(full[0] && !full[1]);
+			if (full[0])
+			{
+				length = strlen(full[0]);
+				CHECK(length > 700);
+				CHECK(!strncmp(full[0], start, sizeof(start) - 1));
+				CHECK(full[0][length - 1] == 'z' - (26 - 600 % 26));
+				CHECK(!strstr(full[0], "["));
+				/* (the item's own: the same start, cut ending "...") */
+				length = strlen(items[0].description);
+				CHECK(length < WORKSHOP_BROWSER_DESCRIPTION_SIZE && !strcmp(items[0].description + length - 3, "..."));
+				CHECK(!strncmp(items[0].description, full[0], length - 3));
+				free(full[0]);
+			}
+
+			/* over the cap: 3-byte characters, so the cut falls inside one */
+			length = strlen(head);
+			memcpy(text, head, length);
+			for (index = 0; index < 12000; index += 3)
+			{
+				memcpy(text + length, "\xE2\x82\xAC", 3);
+				length += 3;
+			}
+			memcpy(text + length, tail, sizeof(tail));
+			CHECK(workshop_browser_read_details_full(text, (int)strlen(text), items, 4, full) == 1);
+			if (full[0])
+			{
+				length = strlen(full[0]);
+				CHECK(length < WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE && length > WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE - 8);
+				CHECK(!strcmp(full[0] + length - 3, "..."));
+				CHECK((length - 3) % 3 == 0);
+				CHECK(!memcmp(full[0] + length - 6, "\xE2\x82\xAC", 3));
+				free(full[0]);
+			}
+			else
+				CHECK(full[0] != NULL);
+
+			/* a description longer than the reader's buffer (24 KB of a
+			16 KB one): still read, cut, the item kept */
+			length = strlen(head);
+			memcpy(text, head, length);
+			for (index = 0; index < 24000; index++)
+				text[length++] = index % 50 == 49 ? ' ' : 'x';
+			memcpy(text + length, tail, sizeof(tail));
+			CHECK(workshop_browser_read_details_full(text, (int)strlen(text), items, 4, full) == 1);
+			if (full[0])
+			{
+				length = strlen(full[0]);
+				CHECK(length > WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE - 8 && length < WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE);
+				CHECK(!strcmp(full[0] + length - 3, "..."));
+				free(full[0]);
+			}
+			else
+				CHECK(full[0] != NULL);
+		}
+		{
+			/* a broken escape or a control character in one item's
+			description: a space, and every item of the batch still read */
+			static const char broken[] = "{\"response\":{\"publishedfiledetails\":["
+				"{\"publishedfileid\":\"11\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"A\","
+				"\"description\":\"bad \\q escape, \\u12 short, raw\ttab\x01!\",\"tags\":[{\"tag\":\"Halo1\"}]},"
+				"{\"publishedfileid\":\"12\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"B\","
+				"\"description\":\"fine\",\"tags\":[{\"tag\":\"Halo1\"}]}]}}";
+			char *full[4];
+
+			CHECK(workshop_browser_read_details_full(broken, (int)strlen(broken), items, 4, full) == 2);
+			CHECK(!strcmp(items[0].description, "bad   escape,  12 short, raw tab !"));
+			CHECK(full[0] && !strcmp(full[0], items[0].description) && full[1] && !strcmp(full[1], "fine"));
+			free(full[0]);
+			free(full[1]);
+			/* (a document that breaks off: -1, nothing kept to free) */
+			CHECK(workshop_browser_read_details_full(broken, 120, items, 4, full) == -1 && !full[0]);
 		}
 		{
 			/* a campaign that brings multiplayer maps (Steam tags it both,
@@ -135,6 +269,47 @@ int main(void)
 			CHECK(!strcmp(items[1].kind, "campaign") && items[1].tags == WORKSHOP_TAG_CAMPAIGN);
 		}
 		CHECK(workshop_browser_read_details("{\"nope\":1}", 10, items, 4) == -1);
+	}
+	{
+		/* Halo 2's and Halo 3's multiplayer items kept, each for its game;
+		their campaign-only items, Halo 2 Anniversary's (Halo2A) and ODST's
+		(Halo3ODST) never, whatever else they are tagged */
+		static const char details[] =
+			"{\"response\":{\"result\":1,\"publishedfiledetails\":["
+			"{\"publishedfileid\":\"3115799164\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Hemostasis\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"3663541185\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Permafrost\","
+			"\"tags\":[{\"tag\":\"Multiplayer\"},{\"tag\":\"Halo3\"}]},"
+			"{\"publishedfileid\":\"11\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"H2 missions\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Campaign\"}]},"
+			"{\"publishedfileid\":\"12\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"H2A map\","
+			"\"tags\":[{\"tag\":\"Halo2A\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"13\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"H2A tagged both\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Halo2A\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"14\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"ODST map\","
+			"\"tags\":[{\"tag\":\"Halo3ODST\"},{\"tag\":\"Halo3\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"15\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Lower case\","
+			"\"tags\":[{\"tag\":\"halo2\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"16\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Reach map\","
+			"\"tags\":[{\"tag\":\"HaloReach\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"17\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Both games\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Halo3\"},{\"tag\":\"Multiplayer\"}]}]}}";
+
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 3);
+		CHECK(!strcmp(items[0].id, "3115799164") && items[0].games == WORKSHOP_GAME_HALO2 &&
+			items[0].tags == WORKSHOP_TAG_MULTIPLAYER && !strcmp(items[0].kind, "multiplayer"));
+		CHECK(!strcmp(items[1].id, "3663541185") && items[1].games == WORKSHOP_GAME_HALO3);
+		CHECK(!strcmp(items[2].id, "17") && items[2].games == (WORKSHOP_GAME_HALO2 | WORKSHOP_GAME_HALO3));
+		/* (the rule itself: refused tags win; the multiplayer-only games need Multiplayer) */
+		CHECK(workshop_games_kept(WORKSHOP_GAME_HALO1, 0, 0) == WORKSHOP_GAME_HALO1);
+		CHECK(workshop_games_kept(WORKSHOP_GAME_HALO2 | WORKSHOP_GAME_HALO3, 0, 0) == 0);
+		CHECK(workshop_games_kept(WORKSHOP_GAME_HALO1 | WORKSHOP_GAME_HALO3, 1, 1) == 0);
+		CHECK(workshop_game_of_tag("Halo3") == WORKSHOP_GAME_HALO3 && !workshop_game_of_tag("Halo3ODST") &&
+			workshop_game_tag_refused("Halo3ODST") && workshop_game_tag_refused("Halo2A") &&
+			!workshop_game_tag_refused("Halo2"));
+		CHECK(!strcmp(workshop_game_of(WORKSHOP_GAME_HALO2)->name, "HALO 2") && !workshop_game_of(8) &&
+			workshop_game_of(WORKSHOP_GAME_HALO1)->multiplayer_only == 0 &&
+			workshop_game_of(WORKSHOP_GAME_HALO3)->multiplayer_only == 1);
 	}
 	{
 		static const char page[] = "<a href=\"https://steamcommunity.com/sharedfiles/filedetails/?id=2906110850&searchtext=\">"

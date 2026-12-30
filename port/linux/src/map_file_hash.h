@@ -5,7 +5,7 @@ A map file's whole-file hash prefix (map_archive_map_hash), as a hashed
 name ends in and a host of network version 29 sends as the map's version
 (map_archive.h), read from the file once and kept for the run
 (map_file_hash.c): what finds a map of the host's version, or a hashed
-name's by its base name (port/linux/game/map_families.c), gives a host's
+name's by its base name (port/common/content/game/map_families.c), gives a host's
 map its version (cache_files.c) and checks a downloaded one
 (map_download.c).
 

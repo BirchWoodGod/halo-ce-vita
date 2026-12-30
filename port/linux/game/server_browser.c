@@ -18,6 +18,7 @@ main menu, then joins that host again (browser_screen_map_missing).
 #include "text/unicode.h"
 #include "halo_map_families.h"
 #include "halo_join_reasons.h"
+#include "game_assets.h"
 #include "halo_server_browser.h"
 #include "halo_ui_map_list.h"
 #include "../src/map_download.h"
@@ -97,19 +98,6 @@ static short ce_map_state(char const *map)
 
 /* ---------- public code */
 
-short server_browser_map_family(char const *map, wchar_t *text, short length)
-{
-	char file[MAP_FILE_LENGTH];
-	short family = map_family_parse_listed(map, file, sizeof(file));
-
-	if (family == _map_family_xbox)
-		return family;
-	ui_map_list_map_name(map, text, length);
-	if (!text[0])
-		text_from_ascii("Unknown map", text, length);
-	return family;
-}
-
 boolean server_browser_map_downloadable(char const *map)
 {
 	char file[MAP_FILE_LENGTH];
@@ -135,13 +123,13 @@ boolean server_browser_map_blocked(char const *map, wchar_t *message, short leng
 
 			map_family_stock_need(file, 0, first, sizeof(first), second, sizeof(second), text, sizeof(text));
 		}
-		/* (a pack's map: its pack's folder, maps_<pack>) */
+		/* (a pack's map: its pack's folder, assets_halo/<pack>) */
 		else if (family == _map_family_pack)
 		{
-			char pack[MAP_PACK_ID_LENGTH + 1];
+			char pack[MAP_PACK_ID_LENGTH + 1], folder[GAME_ASSETS_NAME_LENGTH + 1];
 
 			map_family_pack_id(map, pack, sizeof(pack));
-			snprintf(path, sizeof(path), "maps_%s/%s.map", pack, file);
+			snprintf(path, sizeof(path), "%s/%s.map", game_assets_pack_shown(pack, folder, sizeof(folder)), file);
 			snprintf(text, sizeof(text), JOIN_REASON_MAP_MISSING, path);
 		}
 		else

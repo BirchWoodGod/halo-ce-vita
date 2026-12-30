@@ -1,0 +1,68 @@
+name: PR
+
+# One check for a pull request that is ready for review: does it build
+# (the 32-bit Linux release build, no tests). ci-ok sums it up; main
+# requires it. Drafts get nothing, and marking one ready starts it.
+# Tests and every platform run where something is packaged: the nightly
+# and release Builds (build.yml, started by ChupathingyCE/command), or on
+# any branch by hand (gh workflow run build.yml --ref <branch>).
+# Release builds only; the caches are main's, restored
+# and never saved here.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BUILD_DEBUG: "false"
+  CACHE_RESTORE: "true"
+  CACHE_SAVE: "false"
+  CI_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 1G
+
+jobs:
+  linux:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/apt
+        with:
+          preset: linux32
+      - uses: ./.github/actions/caches
+        with:
+          name: linux-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/sdl-patches/**', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Build
+        run: python3 tools/ci_build.py linux release
+      - uses: ./.github/actions/upload
+        with:
+          name: linux
+
+  # (always(), not !cancelled(): a required check that is skipped counts as
+  # passed, so a canceled run must report ci-ok as failed)
+  ci-ok:
+    needs: [linux]
+    # (drafts get no CI; ready_for_review starts it)
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINUX: ${{ needs.linux.result }}
+        run: |
+          echo "linux: $LINUX"
+          [ "$LINUX" = success ]

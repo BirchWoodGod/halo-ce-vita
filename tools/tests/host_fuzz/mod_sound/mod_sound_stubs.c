@@ -190,3 +190,12 @@ void mcc_loading_pulse(void);
 void mcc_loading_pulse(void)
 {
 }
+
+/* (mod_hud_pictures.c's lookup of the mods' HUD pictures, which a mod's
+sounds never touch: none found) */
+int mod_hud_pictures_update(boolean remove_all);
+int mod_hud_pictures_update(boolean remove_all)
+{
+	(void)remove_all;
+	return 0;
+}

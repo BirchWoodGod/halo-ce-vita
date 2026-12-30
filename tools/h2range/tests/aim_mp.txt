@@ -1,0 +1,63 @@
+# Halo 2 aim and hit registration on coagulation (HALO_NETWORK_TEST=local:coagulation:slayer, HALO_MPBOTS_COUNT=1
+# HALO_MPBOT_PEACEFUL=1). Expected: dead-on rounds hit the open targets (the SMG's Halo 2 minimum error of 1 degree
+# misses a Spartan's narrow body often), rounds aimed 2 degrees and more off miss (the needler's homing aside), and
+# hidden_hits stays 0 for wa, wc, we (the level between).
+log on
+load aim_coagulation
+wait 60
+fire battle_rifle e10 10
+fire battle_rifle e20 10
+fire battle_rifle e30 10
+fire battle_rifle o12 10
+fire battle_rifle o16 10
+fire battle_rifle e10 10 off=1
+fire battle_rifle e10 10 off=2
+fire battle_rifle e10 10 off=5
+fire battle_rifle wa 10
+fire battle_rifle wc 10
+fire battle_rifle we 10
+fire smg e10 10
+fire smg e20 10
+fire smg e30 10
+fire smg o12 10
+fire smg o16 10
+fire smg e10 10 off=1
+fire smg e10 10 off=2
+fire smg e10 10 off=5
+fire smg wa 10
+fire smg wc 10
+fire smg we 10
+fire plasma_rifle e10 10
+fire plasma_rifle e20 10
+fire plasma_rifle e30 10
+fire plasma_rifle o12 10
+fire plasma_rifle o16 10
+fire plasma_rifle e10 10 off=1
+fire plasma_rifle e10 10 off=2
+fire plasma_rifle e10 10 off=5
+fire plasma_rifle wa 10
+fire plasma_rifle wc 10
+fire plasma_rifle we 10
+fire needler e10 10
+fire needler e20 10
+fire needler e30 10
+fire needler o12 10
+fire needler o16 10
+fire needler e10 10 off=1
+fire needler e10 10 off=2
+fire needler e10 10 off=5
+fire needler wa 10
+fire needler wc 10
+fire needler we 10
+fire magnum e10 10
+fire magnum e20 10
+fire magnum e30 10
+fire magnum o12 10
+fire magnum o16 10
+fire magnum e10 10 off=1
+fire magnum e10 10 off=2
+fire magnum e10 10 off=5
+fire magnum wa 10
+fire magnum wc 10
+fire magnum we 10
+exit

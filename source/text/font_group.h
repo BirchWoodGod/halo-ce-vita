@@ -41,7 +41,9 @@ struct font_header
 	short descending_height;
 	short leading_height;
 	short leading_width;
-	long pad[9];
+	word packed_character_codes;
+	word packed_character_code_end;
+	long pad[8];
 	struct tag_block character_tables;
 	struct tag_reference style_fonts[NUMBER_OF_TEXT_STYLES];
 	struct tag_block characters;
@@ -54,6 +56,7 @@ struct font_header
 
 /* ---------- public code */
 
+boolean font_uses_packed_character_codes(struct font_header const *font);
 struct font_character *font_get_character_by_ascii_code(struct font_header *font, word character_code);
 /* port: a character's pixels, a byte each (the verified mark's are its
 own, not the font's) */

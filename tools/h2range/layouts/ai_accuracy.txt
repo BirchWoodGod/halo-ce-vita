@@ -1,0 +1,20 @@
+# AI accuracy and bursts: one actor at a time (`watch NAME SECONDS see=1`) firing at the standing player.
+# Distances inside each character's firing range (an Elite's plasma rifle holds fire at 20 wu: "outside range" in both engines).
+# Brutes: a level that carries them (not 05a: reported MISSING there).
+# Bearings >= 0 (the real beach has a rock right of its line). Names must not be script globals of the real range (g5, g10).
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor e5 elite plasma_rifle 5 0
+actor e10 elite plasma_rifle 10 4
+actor e15 elite plasma_rifle 15 8
+actor gp5 grunt plasma_pistol 5 12
+actor gp10 grunt plasma_pistol 10 16
+actor gn5 grunt needler 5 20
+actor gn8 grunt needler 8 2
+actor js10 jackal_sniper beam_rifle 10 10
+actor js20 jackal_sniper beam_rifle 20 6
+actor js30 jackal_sniper beam_rifle 30 14
+actor jp5 jackal plasma_pistol 5 8
+actor jp10 jackal plasma_pistol 10 18
+actor br5 brute brute_plasma_rifle 5 22
+actor bs8 brute brute_shot 8 24
+actor bc8 brute covenant_carbine 8 26

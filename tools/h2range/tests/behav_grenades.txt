@@ -1,0 +1,14 @@
+# behav10: whom Halo 2's Grunts throw grenades at - the 05a ledge Grunts alone vs the ledge Marines with the player invisible to
+# the AI (twice), then vs the player alone (deathless, still, made known at 3 s; twice); grenades thrown per squad, both engines
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+hs ai_debug_invisible_player 1
+fight 40 allies_lz_ledge LZ_grunts_ledge
+fight 40 allies_lz_ledge LZ_grunts_ledge
+hs ai_debug_invisible_player 0
+watch @LZ_grunts_ledge 30 see=3
+watch @LZ_grunts_ledge 30 see=3
+exit

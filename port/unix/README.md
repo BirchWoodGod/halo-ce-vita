@@ -2,8 +2,9 @@
 
 `ninja freebsd64` builds the same game as the 64-bit Linux build
 (`ninja linux64`, [port/linux/README.md](../linux/README.md#64-bit)) as native
-x86-64 code on FreeBSD: `build/freebsd64/chupathingy`. Releases and nightlies have
-it as `chupathingyce-freebsd64-release.zip`, built by the Build workflow in a
+x86-64 code on FreeBSD: `build/freebsd64/chupathingy`. Releases have
+it as `Chupathingy-<version>-FreeBSD-x86_64.zip` (nightlies keep the build's name,
+`chupathingyce-freebsd64-release.zip`), built by the Build workflow in a
 FreeBSD 15.1 virtual machine, and a release's build updates itself from the
 next release's FreeBSD zip (`updater.c`, "freebsd64"). A host whose builds the
 project does not publish (`published` in `tools/unix64_build.py`) is built by
@@ -31,11 +32,16 @@ headers (and in `unix_host.c`) for what its C library does differently.
 ### Requirements
 
 - FreeBSD 14 or later, amd64. The base system's clang and lld.
-- `pkg install python3 ninja pkgconf sdl3 gmake` (`gmake` builds FFmpeg).
+- `pkg install python3 ninja pkgconf sdl3 gmake git libxcb libX11 wayland`
+  (`gmake` builds FFmpeg; `git` fetches bgfx, and its Vulkan code needs the
+  X11 and Wayland headers; `--without-bgfx` leaves it out).
 - `llvm` for `llvm-nm` (also found as `llvm-nm19` and the like), which the
   link check needs: configure.py stops without it (`--lto=off` leaves objects
   any `nm` reads).
 - OpenGL 4.5 (core) from the driver (Mesa or NVIDIA); the game needs it.
+  For bgfx (`renderer = "bgfx"`, to test), Vulkan: Mesa's drivers and
+  `pkg install vulkan-loader`. As on Linux, a driver the Vulkan blocklist
+  names, or no Vulkan, goes to OpenGL.
 
 ### Build
 
@@ -52,7 +58,7 @@ FFmpeg's build with them.
 
 ### The released build
 
-Unzip `chupathingyce-freebsd64-release.zip` and add the maps next to `chupathingy`.
+Unzip `Chupathingy-<version>-FreeBSD-x86_64.zip` and add the maps next to `chupathingy`.
 It is built on FreeBSD 15.1 and needs FreeBSD 15 or later (amd64), and the
 system's SDL3: `pkg install sdl3`. On FreeBSD 14, build it yourself (above).
 

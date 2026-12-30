@@ -2,7 +2,7 @@
 PLAYER_PROFILE_LIST.H
 
 port: the profile a multiplayer profile list starts on. No game or SDL
-dependency, so tools/test_player_profile_list.py builds it alone.
+dependency, so it builds alone.
 */
 
 #ifndef __PLAYER_PROFILE_LIST_H

@@ -1079,6 +1079,7 @@ short convex_hull2d_intersect(
 	real_point2d const *source = q;
 	real_plane2d plane;
 	real_point2d buffers[2][CLIP_BUFFER_SIZE];
+	real_point2d middle;
 	short index;
 
 	match_assert("c:\\halo\\SOURCE\\math\\geometry.c", 1016, maximum_count<=CLIP_BUFFER_SIZE);
@@ -1089,12 +1090,29 @@ short convex_hull2d_intersect(
 	match_assert("c:\\halo\\SOURCE\\math\\geometry.c", 1021, result);
 	match_assert("c:\\halo\\SOURCE\\math\\geometry.c", 1022, p!=result && q!=result);
 
+	/* port: the middle of p, inside each of its edges' planes */
+	middle.x = 0.0f;
+	middle.y = 0.0f;
+	for (index = 0; index < p_count; index++)
+	{
+		middle.x += p[index].x;
+		middle.y += p[index].y;
+	}
+	middle.x /= p_count;
+	middle.y /= p_count;
+
 	for (index = 0; index < p_count && result_count > 0; index++)
 	{
 		short previous_index = index != 0 ? index - 1 : p_count - 1;
 		real_point2d *output = index == p_count - 1 ? result : buffers[index & 1];
 
-		if (plane2d_from_points(&plane, p + index, p + previous_index))
+		/* port: an edge of p that turns back on itself, as rounded (a sliver
+		a step of a ten-thousandth long that an earlier clip left in a portal
+		window), has p's middle behind its plane, and clipped q away whole:
+		the clusters seen through the window went missing (#1824). Such an
+		edge is passed over, as one too short to make a plane is */
+		if (plane2d_from_points(&plane, p + index, p + previous_index) &&
+			plane2d_distance_to_point(&plane, &middle) >= 0.0f)
 		{
 			result_count = convex_polygon2d_clip_to_plane(result_count, source, &plane, maximum_count, output, NULL, NULL, epsilon);
 			if (result_count == NONE)
@@ -1185,7 +1203,14 @@ short convex_polygon2d_clip_to_plane(
 			}
 
 			vector_from_points2d(point, previous_point, &vector);
-			scale = PIN(vector_intersect_plane2d(point, &vector, plane), 0.f, 1.f);
+			scale = vector_intersect_plane2d(point, &vector, plane);
+			/* port: a point and the one before it both on the plane, as
+			rounded, make 0/0 here, not a number, which PIN keeps (as the
+			retail Xbox's does); the new point was then not a number, and a
+			portal window clipped by it hid the clusters seen through it
+			(#964). Every point between the two is on the plane, so the
+			point itself is taken */
+			scale = scale >= 0.f ? CEILING(scale, 1.f) : 0.f;
 			point_from_line2d(point, &vector, scale, result + result_count);
 			SET_FLAG(result_clip_flags, result_count, TRUE);
 			result_count++;

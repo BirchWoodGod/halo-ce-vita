@@ -26,6 +26,9 @@ enum
 	LOG_SEND_NOTHING,
 };
 
+/* whether this build can send logs at all (0 on a build without the game
+browser's HTTP, the consoles: SEND MY LOGS is left off its screens) */
+int log_send_available(void);
 /* the logs in logs_folder (and the newest of its crashes/) sent, with
 config.toml when with_settings: LOG_SEND_SENDING once begun, else
 LOG_SEND_NOTHING or LOG_SEND_FAILED with why for the player in error. One
@@ -35,6 +38,10 @@ int log_send_start(const char *logs_folder, int with_settings, char *error, int 
 (capitals) or FAILED with why for the player; IDLE before any. The answer
 stays until log_send_forget or the next start */
 int log_send_poll(char *code, int code_size, char *error, int error_size);
+/* (SENT) whether the debug.txt sent held nothing of this run: the game
+could not write its log, and the player is told so */
+int log_send_stale(void);
+#define LOG_SEND_STALE_TEXT "Chupathingy can't write to its logs folder. This log is an old one."
 /* the answer read: IDLE again (a send on its way goes on, unread) */
 void log_send_forget(void);
 

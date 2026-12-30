@@ -259,6 +259,7 @@ static struct
 } text_bounds_globals = { 0 };
 
 static struct font_drawing_globals font_drawing_globals = { 0 };
+HALO2(/* port: the justification of the line draw_string is drawing (rasterizer_text.c's Halo 2 font lays the line's characters out again at the display's pixels) */ short draw_string_line_justification = 0;)
 
 
 /* ---------- public code */
@@ -1138,6 +1139,7 @@ void draw_string(
 			break;
 		}
 
+		HALO2(draw_string_line_justification = justification;)
 		if (TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_vertically_bit) || cursor.y < line_bounds.y1)
 		{
 			draw_string_partial(
@@ -1239,7 +1241,7 @@ void draw_unicode_string(
 		short break_string_index = 0;
 		short break_line_width;
 		short previous_result = NONE;
-		short segment_end_index;
+		short segment_end_index = segment_start_index;
 		boolean done = FALSE;
 		rectangle2d line_bounds = *bounds;
 
@@ -1312,6 +1314,12 @@ void draw_unicode_string(
 							line_width = break_line_width;
 							wrapped = TRUE;
 						}
+						else if (segment_end_index > segment_start_index && font_uses_packed_character_codes(state.font_header))
+						{
+							/* Packed Japanese strings can run without a word break.
+							Draw the fitted glyphs and retry this one on the next line. */
+							wrapped = TRUE;
+						}
 						done = TRUE;
 					}
 				}
@@ -1336,6 +1344,7 @@ void draw_unicode_string(
 			break;
 		}
 
+		HALO2(draw_string_line_justification = justification;)
 		if (TEST_FLAG(font_drawing_globals.current_flags, _draw_text_wrap_vertically_bit) || cursor.y < line_bounds.y1)
 		{
 			draw_unicode_string_partial(

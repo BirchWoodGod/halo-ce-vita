@@ -3,8 +3,8 @@
   "packs": {
     "cex": {
       "aliases": ["ceplus", "ce+"],
-      "name": "Halo CE+",
-      "tag": "CE+",
+      "name": "Halo CE+ Xbox",
+      "tag": "CE+X",
       "team": "VKMT",
       "credits": "Halo CE+ X (Original Xbox) by VKMT: Sean T (project lead, tagging, Xbox porting, design and balancing), Ludus (project lead, 3D art), Elote (Canyon, the singleplayer level), and the others the release's ModDB page credits.",
       "source": ""

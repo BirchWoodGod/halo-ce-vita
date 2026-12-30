@@ -18,9 +18,11 @@ calls through a prototype is still missing: add its header here.
 On Windows (port/windows) the functions keep MSVC's COMDAT linkage in every
 other unit, and this unit adds one weak definition of each (a COFF weak
 external, which a COMDAT copy or an outright definition elsewhere overrides;
-COFF allows only one weak definition of a name, hence only here). The C
-runtime's headers come first, so that its own inline functions are left
-alone.
+COFF allows only one weak definition of a name, hence only here). This unit
+is never LTO bitcode (tools/windows_build.py): lld-link reads a weak
+definition in bitcode as an outright one, which a COMDAT copy clashes with.
+The C runtime's headers come first, so that its own inline functions are
+left alone.
 */
 
 #ifdef _WIN32

@@ -2,7 +2,9 @@
 WORKSHOP_BROWSER.H
 
 The Guide's WORKSHOP section's data (port/linux/game/guide_workshop.c draws
-it): Halo: MCC's Steam Workshop items for Halo CE, as our site lists them,
+it): Halo: MCC's Steam Workshop items for Halo CE, Halo 2 and Halo 3 (one
+game's at a time: workshop_browser_game; which item is whose:
+workshop_games.h), as Steam lists them,
 and where each stands in the player's own Steam libraries. No Steamworks:
 SUBSCRIBE opens the item's page in the Steam client
 (steam://url/CommunityFilePage/<id>), the player subscribes there, and Steam
@@ -61,7 +63,12 @@ enum
 	WORKSHOP_BROWSER_TITLE_SIZE = 160,
 	WORKSHOP_BROWSER_AUTHOR_SIZE = 48,
 	WORKSHOP_BROWSER_KIND_SIZE = 32,
+	/* an item's description in its row: its start, for search */
 	WORKSHOP_BROWSER_DESCRIPTION_SIZE = 400,
+	/* the whole description, for its page (workshop_browser_description):
+	Steam takes at most 8000 characters, kept whole with the markup out;
+	longer, cut ending "..." */
+	WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE = 8192,
 	/* the largest list document read */
 	WORKSHOP_BROWSER_MAXIMUM_DOCUMENT = 128 * 1024,
 	WORKSHOP_BROWSER_PREVIEW_WIDTH = 768,
@@ -80,6 +87,9 @@ enum
 	WORKSHOP_ITEM_INSTALLED,
 	/* the Steam bridge (steam_client_bridge.h) says Steam is downloading it */
 	WORKSHOP_ITEM_DOWNLOADING,
+	/* the game's own download of it stopped partway (STOP, the game closed,
+	or a failure): its part kept in the game's own library for a GET to go on from */
+	WORKSHOP_ITEM_STOPPED,
 };
 
 /* the setup rows at the top of the list, in order, while one isn't Ready */
@@ -162,6 +172,8 @@ before it, a failure, not taken for the new try's) */
 	int steam_subscribed;
 	unsigned long long downloaded;
 	unsigned long long total;
+	/* the game's own download is trying a chunk again (the page says Retrying) */
+	int retrying;
 	/* the download's failure in a word or two ("Not owned"); "" none */
 	char steam_error[16];
 	/* Steam's tags it has (WORKSHOP_TAG_*) */
@@ -175,6 +187,9 @@ before it, a failure, not taken for the new try's) */
 	/* who made it: Steam's id of its creator (the details'), "" unknown; its
 	name goes in author once Steam says it */
 	char creator[WORKSHOP_BROWSER_ID_SIZE];
+	/* the games it is for (WORKSHOP_GAME_*, workshop_games.h): Steam's tags,
+	or an installed item's ModInfo.json Engine; 0 unknown (our own list's) */
+	int games;
 };
 
 /* an item of Steam's browse page and who made it (the page's own words) */
@@ -193,11 +208,21 @@ one (not JSON of this form, or another version). An item without an id of
 digits or a title is passed over */
 int workshop_browser_read_list(const char *text, int length, struct workshop_browser_item *items, int maximum);
 /* Steam's answer to ISteamRemoteStorage/GetPublishedFileDetails (no key):
-how many Halo CE items of MCC's (consumer app 976730, tag Halo1, result 1)
-were written, with their title, kind (campaign, multiplayer or, tagged both,
+how many Halo CE, Halo 2 or Halo 3 items of MCC's (consumer app 976730,
+result 1, tagged for a game as workshop_games.h keeps them: their games in
+games) were written, with their title, kind (campaign, multiplayer or, tagged both,
 campaign+multiplayer), size when Steam
 gives one, update time, creator's id and a plain description; -1 if it is not one */
 int workshop_browser_read_details(const char *text, int length, struct workshop_browser_item *items, int maximum);
+/* the same, with each item's whole plain description in full[index] (up to
+WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE; NULL when it has none): the
+caller frees each; all NULL when it returns -1 */
+int workshop_browser_read_details_full(const char *text, int length, struct workshop_browser_item *items,
+	int maximum, char **full);
+/* Steam's result for the answer's first item (1: there; 9: Steam doesn't
+show it, an item that is private, friends-only or removed), -1 when the
+answer is not one */
+long long workshop_browser_read_details_result(const char *text, int length);
 /* the item ids on a page of Steam's public Workshop browse page, each once,
 in the page's order: its list's items (the page carries the list as data),
 or, on a page without it, the digits after each "filedetails/?id=": how many */
@@ -218,6 +243,12 @@ int workshop_browser_read_profile_name(const char *text, int length, char *name,
 int workshop_browser_id_valid(const char *text);
 /* the page of an item in the Steam client: steam://url/CommunityFilePage/<id>; 0 for a bad id */
 int workshop_browser_steam_url(const char *id, char *url, int size);
+/* an item's picture address asking Steam's picture host for it at most
+WORKSHOP_BROWSER_PREVIEW_WIDTH wide and as high (its own query, Steam's
+"?imw=...&imh=...&ima=fit&impolicy=Letterbox"): pictures past
+POSIX_UI_IMAGE_LARGEST can't be decoded, and the smaller copy is a tenth of
+the bytes. 0 when it doesn't fit in out */
+int workshop_browser_picture_url(const char *url, char *out, int size);
 /* a kind's words ("Multiplayer", "Campaign", "Campaign + Multiplayer", "Game types", "Item") */
 const char *workshop_browser_kind_name(const char *kind);
 /* a state's word ("Installed") */
@@ -241,6 +272,10 @@ int workshop_browser_poll(void);
 int workshop_browser_status(void);
 int workshop_browser_count(void);
 const struct workshop_browser_item *workshop_browser_item(int index);
+/* an item's whole description (Steam's details, plain), copied into out
+(WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE holds any): 1, or 0 when it isn't
+known this run (the item's own, its start, is all there is) */
+int workshop_browser_description(const char *id, char *out, int size);
 /* SUBSCRIBE: through the Steam bridge when it is on and ready, else the
 item's Steam page opened (platform_open_url); 0 for a bad index. For the
 MCC row, steamcmd asked to install MCC's Halo CE files */
@@ -270,6 +305,52 @@ int workshop_browser_page_previous(void);
 /* a setup row's button: its word ("SIGN IN"), NULL for none; and pressing it */
 const char *workshop_browser_setup_button(int index);
 int workshop_browser_setup_press(int index);
+
+/* ---------- a game's files from the player's own MCC (steam_bridge_title):
+the Workshop tab's row for each game shown, and Halo 2's setup screen */
+
+enum
+{
+	/* not offered here (a hidden game, no Steam way here) */
+	WORKSHOP_TITLE_OFF = 0,
+	/* its files are here */
+	WORKSHOP_TITLE_READY,
+	/* GET: the game's own Steam download takes them */
+	WORKSHOP_TITLE_GET,
+	/* Steam isn't linked yet: LINK first */
+	WORKSHOP_TITLE_LINK,
+	WORKSHOP_TITLE_GETTING,
+	WORKSHOP_TITLE_FAILED,
+	/* this Steam account has no MCC: the store page */
+	WORKSHOP_TITLE_NOT_OWNED,
+	/* the Steam client installs them (MCC > Properties > DLC) */
+	WORKSHOP_TITLE_STEAM,
+	/* STOP pressed: RESUME goes on from its part, DELETE deletes it */
+	WORKSHOP_TITLE_STOPPED,
+	/* the Android app: Steam being asked whether the account owns the game,
+	and how much is to come (GET only once it says) */
+	WORKSHOP_TITLE_CHECKING,
+	/* that asking failed (offline, Steam busy): RETRY asks again */
+	WORKSHOP_TITLE_CHECK_FAILED,
+};
+
+/* where a game's files stand (WORKSHOP_TITLE_*), and its value in words
+("42%", "NOT OWNED", "READY") into value. WORKSHOP_TITLE_OFF for a game
+no mode of the build plays (Halo: Reach; Halo 3: ODST unless its hidden pick
+is the mode). Each frame is fine: the folders are
+looked at again only after a download, or every few seconds */
+int workshop_browser_title(int title, char *value, int value_size);
+/* the button for it ("GET", "STOP", "RESUME", "RETRY", "STORE", "LINK", "OPEN STEAM"),
+NULL for none; and pressing it (LINK is the caller's: 0 then) */
+const char *workshop_browser_title_button(int title);
+int workshop_browser_title_press(int title);
+/* whether the game's files are here (its mode's own finder; MCC's install) */
+int workshop_browser_title_found(int title);
+/* whether a stopped or failed download of the game's files left its part
+(the game's own download, none running); DELETE: that part deleted (after a
+confirm: the Guide's) */
+int workshop_browser_title_part_kept(int title);
+int workshop_browser_title_discard(int title);
 /* the list as shown: the setup rows, the find row, then the items the
 filter and search keep, in the sort's order: Steam's page alone, its
 installed items marked by their state; INSTALLED every installed item,
@@ -287,6 +368,18 @@ void workshop_browser_set_sort(int sort);
 void workshop_browser_set_search(const char *text);
 const char *workshop_browser_filter_name(int filter);
 const char *workshop_browser_sort_name(int sort);
+/* the game whose items the list shows (WORKSHOP_GAME_*): the game being
+played when the section opens (Halo 2 or Halo 3 mode, else Halo CE), until
+the player picks another; the games offered here (bits: Halo CE always,
+Halo 2 and Halo 3 in a build with their mode); a pick of another, Steam's
+page asked for it (page 1) */
+int workshop_browser_game(void);
+int workshop_browser_games(void);
+void workshop_browser_set_game(int game);
+/* whether an item's author asked that it not be played outside MCC: its
+Workshop id on the map blacklist (the signed index's, map_repo.h). Such an
+item never shows, can't be got, and its maps are never read */
+int workshop_browser_opted_out(const char *id);
 /* a step's word ("Ready", "To do", "Working", "Not available") */
 const char *workshop_browser_step_name(int step);
 /* the game's own Steam library and steamcmd's folder set (each frame is fine) */
@@ -294,9 +387,15 @@ void workshop_browser_own_library(void);
 /* whether the item is in the game's own library (what its Workshop got),
 not only in a Steam library of Steam's */
 int workshop_browser_in_own_library(int index);
-/* CANCEL on a GET: the download stopped, its part deleted, the item back
-to Not installed (0 when it isn't being got) */
+/* STOP on a GET: the download stopped, its part kept (GET goes on from
+it); the Steam client's subscription undone where the GET made one (0 when
+it isn't being got) */
 int workshop_browser_cancel(int index);
+/* whether the game's own download left a part of the item (stopped, or
+failed) with no download of it running; DELETE: that part deleted (after a
+confirm: the Guide's), the item back to Not installed */
+int workshop_browser_part_kept(int index);
+int workshop_browser_discard(int index);
 /* the list failed, or the last page asked for did and the list is the one
 before: "Offline" (no answer) or "Failed"; "" when it didn't */
 const char *workshop_browser_list_why(void);
@@ -342,13 +441,21 @@ void workshop_join_set_setting(int setting);
 steamcmd: downloaded), the bridge turned on for it (the player's yes):
 0 with why (one or two words and what to do) when it can't be */
 /* WORKSHOP_CHECK_*: the item asked of Steam (its details, no key) before
-the player is asked: OK with Steam's own title and size for a Halo CE item
-of MCC's (consumer app 976730, tag Halo1); REFUSED otherwise; FAILED
-without an answer. workshop_join_check starts it (0: a bad id) */
-enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED };
+the player is asked: OK with Steam's own title and size for an item of
+MCC's (consumer app 976730) tagged for the game being played (Halo1, or
+Halo2 or Halo3 in those modes: halo2/h2_workshop_join.c); HIDDEN when Steam doesn't show
+the item to everyone (private, friends-only or removed); REFUSED otherwise;
+FAILED without an answer. workshop_join_check starts it (0: a bad id) */
+enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED,
+	WORKSHOP_CHECK_HIDDEN };
 int workshop_join_check(const char *id);
 int workshop_join_checked(char *title, int title_size, long long *size);
 int workshop_join_start(const char *id, char *why, int size);
+/* whether a download could start now without a step of the player's (the
+game's own Steam download signed in, steamcmd installed and signed in, or
+the Steam client open): 0 with why, a plain line, when not. Nothing is
+started */
+int workshop_join_ready(char *why, int size);
 /* where it stands (WORKSHOP_JOIN_*), its bytes when Steam says, and why it
 failed; INSTALLED once its folder has its ModInfo.json (the maps read
 again: the join then checks the host's map as for any map) */
@@ -379,6 +486,7 @@ the shared code's calls doing nothing, their arguments unevaluated */
 #define workshop_join_set_setting(a0) ((void)sizeof(a0), (void)0)
 #define workshop_join_start(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
 #define workshop_join_check(a0) ((void)sizeof(a0), 0)
+#define workshop_join_ready(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
 #define workshop_join_checked(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), WORKSHOP_CHECK_FAILED)
 #define workshop_join_poll(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), WORKSHOP_JOIN_FAILED)
 #define workshop_join_cancel() ((void)0)

@@ -1,0 +1,22 @@
+{#- The site's top bar over the guides: the brand, the site's menu, search, Download.
+    The menu's addresses are mkdocs.yml's (extra.site). -#}
+{% set place = config.extra.site %}
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="{{ lang.t('header') }}">
+    <label class="md-header__button md-icon" for="__drawer">
+      {% include ".icons/material/menu.svg" %}
+    </label>
+    <a class="site-brand" href="{{ place.home }}" aria-label="Chupathingy"><img src="{{ 'assets/mark.svg' | url }}" alt="" width="32" height="32"><span>Chupathingy</span></a>
+    <div class="site-menu">
+      {% for item in place.menu %}<a href="{{ item.href }}"{% if item.here %} class="here" aria-current="page"{% endif %}>{{ item.name }}</a>{% endfor %}
+    </div>
+    <div class="md-header__title" data-md-component="header-title"><div class="md-header__ellipsis"><div class="md-header__topic"><span class="md-ellipsis">{{ config.site_name }}</span></div><div class="md-header__topic" data-md-component="header-topic"><span class="md-ellipsis">{{ page.title }}</span></div></div></div>
+    {% if "material/search" in config.plugins %}
+      <label class="md-header__button md-icon" for="__search">
+        {% include ".icons/material/magnify.svg" %}
+      </label>
+      {% include "partials/search.html" %}
+    {% endif %}
+    <a class="site-download" href="{{ place.download }}">Download</a>
+  </nav>
+</header>

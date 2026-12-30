@@ -6,17 +6,18 @@ those two files and no other license file (tools/ci_build.py; the Android
 app has them in its assets, tools/android_build.py and android64_build.py).
 
     python tools/third_party_notices.py OUTPUT [--package game|server]
-        [--with sdl3,bgfx,vulkan,spirv-cross,appimage,vulkan-android]
+        [--with sdl3,ffmpeg,libva,bgfx,vulkan,spirv-cross,appimage,vulkan-android]
 
 What it lists is port/notices/components.json: one entry per component, the
 downloads it is in and the license files in the repository whose texts it
 carries. --with names the parts only some builds have (the SDL3 library
-beside the game, the bgfx renderer, its Vulkan back end, its SPIRV-Cross,
+beside the game, the movies' FFmpeg, libva's headers for its VAAPI on Linux, the bgfx renderer,
+its Vulkan back end, its SPIRV-Cross,
 the AppImage's own runtime: tools/linux_appimage.py writes the
 AppImage's notices again with it, and the 64-bit Android app's Vulkan
 renderer). The header says where
 the source is: this build's tag for a release, else its commit
-(tools/version.py). tools/test_third_party_notices.py checks that every
+(tools/version.py). Every
 library in port/third_party and every bundled font and data set has an entry.
 """
 
@@ -36,7 +37,7 @@ from tools.version import commit, commit_inputs, release_build, version  # noqa:
 MANIFEST = ROOT / "port/notices/components.json"
 NAME = "THIRD-PARTY-NOTICES.txt"
 REPOSITORY = "https://github.com/ChupathingyCE/chupathingyce"
-FEATURES = ("sdl3", "bgfx", "vulkan", "spirv-cross", "appimage", "vulkan-android")
+FEATURES = ("sdl3", "ffmpeg", "libva", "bgfx", "vulkan", "spirv-cross", "appimage", "vulkan-android")
 PACKAGES = ("game", "server")
 RULE = "=" * 78
 
@@ -55,7 +56,7 @@ def components(package: str, features: Iterable[str]) -> List[Dict]:
 def inputs() -> List[Path]:
     """every file the notices are made from (for the builds' rules)"""
     data = manifest()
-    files = {MANIFEST, Path(__file__).resolve()}
+    files = {MANIFEST, Path(__file__).resolve(), ROOT / "tools/ffmpeg_build.py"}
     files.update(ROOT / text["file"] for text in data["shared_texts"].values())
     for entry in data["components"]:
         files.update(ROOT / name for name in entry.get("files", []))
@@ -80,6 +81,25 @@ def source_line() -> str:
     if release_build():
         return f"{REPOSITORY}/tree/v{version()}"
     return f"{REPOSITORY}/tree/{commit()}"
+
+
+def ffmpeg_source() -> str:
+    """where the exact FFmpeg source these libraries were built from is (LGPL
+    2.1, section 6): the release tarball tools/ffmpeg_build.py pins, which the
+    command repository's Release workflow attaches to every release"""
+    from tools.ffmpeg_build import FFMPEG_SHA256, FFMPEG_VERSION
+    name = f"ffmpeg-{FFMPEG_VERSION}.tar.xz"
+    where = (f"is attached to this release, {REPOSITORY}/releases/tag/v{version()}" if release_build()
+             else f"is attached to every release ({REPOSITORY}/releases), and is FFmpeg's own at "
+                  f"https://ffmpeg.org/releases/{name}")
+    return f"The exact FFmpeg source they were built from, {name} (SHA-256 {FFMPEG_SHA256}), {where}."
+
+
+def fill(text: str) -> str:
+    """an entry's text with the places it names filled in"""
+    if "{ffmpeg_source}" in text:
+        text = text.replace("{ffmpeg_source}", ffmpeg_source())
+    return text.replace("{game_source}", source_line())
 
 
 def header(package: str) -> str:
@@ -122,8 +142,8 @@ def render(package: str, features: Iterable[str]) -> str:
     for index, entry in enumerate(entries, 1):
         out += [RULE, f"{index}. {entry['name']}", RULE, ""]
         out += wrap(f"Used for: {entry['use']}")
-        out += wrap(f"Source: {entry['source']}")
-        out += wrap(f"License: {entry['license']}")
+        out += wrap(f"Source: {fill(entry['source'])}")
+        out += wrap(f"License: {fill(entry['license'])}")
         out.append("")
         for line in entry["copyright"]:
             out += wrap(line)

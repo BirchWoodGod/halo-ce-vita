@@ -39,6 +39,12 @@ order); port in host byte order, or negative for none. Writes text (size
 bytes, LOG_ADDRESS_SIZE enough for any) and returns it */
 const char *log_address(const unsigned char *bytes, int length, int port, char *text, int size);
 
+/* (a donated server: server_matchmaking.c) an address written whole (a
+local network's, or every one with debug.log_addresses) has its last part
+written as "x" from now on ("192.168.1.x", "2001:db8:1::x"); this machine's
+own (loopback, unspecified) stay whole. Tags are as they are */
+void log_address_set_masked(int on);
+
 /* whether an address (as log_address takes it) is no one's on the internet:
 one written as it is */
 int log_address_local(const unsigned char *bytes, int length);
@@ -46,6 +52,16 @@ int log_address_local(const unsigned char *bytes, int length);
 /* the same for an IPv4 address in network byte order (a sockaddr_in's), and
 a port in network byte order (0: none) */
 const char *log_address_ipv4(unsigned long network_address, unsigned short network_port, char *text, int size);
+
+/* the same, for an internet play peer's address (p2p.c): a local network's
+as a tag too, only this machine's own (loopback, unspecified) whole. A
+peer's address is someone's whatever range it is in */
+const char *log_address_ipv4_peer(unsigned long network_address, unsigned short network_port, char *text, int size);
+
+/* the same for any address (4 or 16 bytes) as a peer's: every address a
+tag, but loopback and unspecified (what a mod's script prints:
+port/linux/game/lua_scripting.c) */
+const char *log_address_peer(const unsigned char *bytes, int length, int port, char *text, int size);
 
 /* a host name a player typed to join a game by (port/linux/game/
 direct_join.c), as the log may show it: "localhost" as it is, any other as

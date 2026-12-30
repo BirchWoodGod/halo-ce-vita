@@ -182,12 +182,15 @@ char const *transport_address_to_string(
 	a public address as log_address writes it, never whole */
 	if (addr->address_length == IPV4_ADDRESS_LENGTH)
 	{
+		/* (the address is a number in the machine's byte order: its octets
+		from the value, the same on a big-endian machine) */
+		unsigned long ip = (unsigned long)addr->address.ipv4_address;
 		unsigned char bytes[4];
 
-		bytes[0] = addr->address.bytes[3];
-		bytes[1] = addr->address.bytes[2];
-		bytes[2] = addr->address.bytes[1];
-		bytes[3] = addr->address.bytes[0];
+		bytes[0] = (unsigned char)(ip >> 24);
+		bytes[1] = (unsigned char)(ip >> 16);
+		bytes[2] = (unsigned char)(ip >> 8);
+		bytes[3] = (unsigned char)ip;
 		log_address(bytes, 4, (word)addr->port, transport_address_string, NUMBEROF(transport_address_string));
 	}
 	else if (addr->address_length == IPV6_ADDRESS_LENGTH)

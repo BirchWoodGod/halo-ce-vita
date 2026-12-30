@@ -76,9 +76,10 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #include "networking/network_server_manager.h"
 #include "saved games/game_state.h"
+#include "interface/ui_widget.h" /* port: main_menu_is_active, for debug.freeze_at_tick */
 #include "halo_perf_log.h" /* port: console.perf_log */
-#include "mcc_game_speed.h" /* port: port/linux/game/mcc_game_speed.c */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "mcc_game_speed.h" /* port: port/common/mcc/game/mcc_game_speed.c */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "scenario/scenario.h" /* port: global_structure_bsp_try_and_get */
 /* port/linux/game/network_distributed.c's */
 void network_distributed_tick(void);
@@ -91,8 +92,13 @@ enum
 {
 	SOME_LARGE_NUMBER_OF_TICKS = 1000, // 0x03E8
 	/* port: the most ticks a client's frame runs once it has fallen behind
-	(game_time_client_guard_cap) */
+	(game_time_client_guard_cap); a console may run fewer
+	(HALO_CONSOLE_CLIENT_GUARD_TICKS) */
+#ifndef HALO_CONSOLE_CLIENT_GUARD_TICKS
 	GAME_TIME_CLIENT_GUARD_TICKS = 5,
+#else
+	GAME_TIME_CLIENT_GUARD_TICKS = HALO_CONSOLE_CLIENT_GUARD_TICKS,
+#endif
 };
 
 /* ---------- macros */
@@ -142,6 +148,49 @@ struct game_time_client_guard_state
 	boolean logged;
 };
 static struct game_time_client_guard_state game_time_client_guard;
+
+/* port: debug.freeze_at_tick (0: never), read once */
+static long game_time_freeze_tick(
+	void)
+{
+	static long freeze_tick = -1;
+
+	if (freeze_tick < 0)
+	{
+		long config_integer(char const *name);
+
+		freeze_tick = config_integer("debug.freeze_at_tick");
+		if (freeze_tick < 0)
+			freeze_tick = 0;
+	}
+	return freeze_tick;
+}
+
+/* port: TRUE once a game reaches debug.freeze_at_tick; never in a network
+game (a client or host that stops ticking falls out of the game), but for a
+determinism replay's, which is hosted with no one else in it
+(tools/renderer_gate.py's action views); nor the main menu's scene, whose
+lobby has to count down */
+static boolean game_time_frozen_at_tick(
+	void)
+{
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	extern boolean determinism_check_replaying(void);
+#endif
+	short connection = game_connection();
+	boolean replaying = FALSE;
+
+	/* (as render.c's render_tuning: the consoles without the network
+	tests have no determinism check) */
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	replaying = determinism_check_replaying();
+#endif
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_holds(void); h3_film_holds(); })) return TRUE; /* port: a Halo 3 film the Theater plays holds on its last tick, and at a seek's tick (port/linux/game/halo2/h3_film.c) */) return game_time_freeze_tick() > 0 &&
+		game_time_globals->server_time >= game_time_freeze_tick() &&
+		connection != _game_connection_network_client &&
+		(connection != _game_connection_network_server || replaying) &&
+		!main_menu_is_active();
+}
 
 /* ---------- public code */
 
@@ -430,12 +479,16 @@ load, a hitch) is followed by shorter ones, and the guard needs two in a
 row with the second due more. Two growing stalls in a row on a machine
 that does keep up hold one frame to the few, and the next frame turns the
 guard off again: the host's clock covers what that frame left, as it did
-for the old cap of a second (tools/harness/tests/test_client_spiral_guard.py).
+for the old cap of a second.
 Hosts, local games and films never have it. A faster game (an MCC map's
 game speed) is due more ticks a frame at the same frame rate, so the few
 grow with the speed. Five: a client keeps every tick while a tick costs up
 to about 30 ms on the Xbox (five a frame, with the drawing), and a spiral's
-frame of a second becomes about a fifth of one */
+frame of a second becomes about a fifth of one. The original Xbox runs two
+(HALO_CONSOLE_CLIENT_GUARD_TICKS): there a tick that stays over its 33 ms
+(64 ms in a busy second online, #2012) made five a frame a third of a
+second; two make it about a seventh, the world jumping ahead on the host's
+clock in between rather than playing on at a few frames a second */
 static long game_time_client_guard_cap(
 	long ticks_due,
 	long cap,
@@ -564,6 +617,8 @@ void game_time_update(
 				break;
 			}
 			discard_leftover_time = TRUE;
+			/* port: a determinism check's game (debug.determinism) runs a tick a frame: what the scripts ask of the main loop (a BSP switch, a skip, a revert) happens between frames, after however many ticks the frame ran - one tick a frame, the same tick in every run (port/linux/game/determinism_check.c) */
+			HALO2(if (HALO2_MODE() && __extension__ ({ boolean determinism_check_tick_a_frame(void); determinism_check_tick_a_frame(); })) connection = 1;) HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { long h3_film_main_tick_limit(void); long limit = h3_film_main_tick_limit(); /* port: a Halo 3 campaign film played back runs a tick a frame, and none while the main loop has the film's next record to play (port/linux/game/halo3/h3_film_campaign.inc) */ if (limit >= 0 && connection > limit) connection = limit; })
 
 		calculate_elapsed_ticks:
 			game_time = time_delta_sec + game_time_globals->leftover_dt;
@@ -629,18 +684,27 @@ void game_time_update(
 
 					for (update_index = 0; update_index < server_updates; update_index++)
 					{
-						HALO_PERF_BEGIN(_halo_perf_tick);
+						/* port: debug.freeze_at_tick stops the game at that tick,
+						as game_speed 0 would, so that every run draws the same
+						moment (tools/renderer_gate.py's pictures) */
+						if (game_time_frozen_at_tick())
+						{
+							game_time_globals->speed = 0.f;
+							game_time_globals->leftover_dt = 0.f;
+							break;
+						}
+						HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_main_waits(void); h3_film_main_waits(); })) break; /* port: a Halo 3 campaign film played back: no tick before the loop has done what the film says came before it (port/linux/game/halo3/h3_film_campaign.inc) */) HALO_PERF_BEGIN(_halo_perf_tick); HALO2({ void halo2_test_commands_tick(void); halo2_test_commands_tick(); }) /* (port: the test commands' tick-exact dispatch, main.c halo2_test_commands_update) */
 						game_tick();
 						HALO_PERF_END(_halo_perf_tick);
 						HALO_PERF_COUNT(_halo_perf_ticks, 1);
 #ifdef HALO_PORT_RAGDOLLS
 						/* port: the dead bodies' ragdolls a tick on, after the
 						game's and before its poses are kept for the frames
-						(port/linux/game/ragdolls.c: their own state only,
+						(port/common/modes/ragdolls/game/ragdolls.c: their own state only,
 						none of the game's) */
 						ragdolls_tick();
 #endif
-						render_interpolation_tick();
+						HALO2({ void h2_phantoms_tick(void); void h2_explosives_tick(void); /* port: a Halo 2 level's physics props, then its vehicles' rigid hulls, a tick on (ragdolls_props.c, h2_jolt_hull.c) */ ragdolls_props_tick(); h2_jolt_hulls_tick(); h2_phantoms_tick(); h2_explosives_tick(); }) render_interpolation_tick();
 						game_time_globals->server_time++;
 						game_time_globals->local_time++;
 						/* the distributed netcode's per-tick state */

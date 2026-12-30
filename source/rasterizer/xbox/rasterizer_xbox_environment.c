@@ -140,7 +140,7 @@ symbols in this file:
 
 #define REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
 #include "cseries.h"
-#include "mcc_environment_shader.h" /* port: port/linux/game/mcc_environment_shader.c */
+#include "mcc_environment_shader.h" /* port: port/common/mcc/game/mcc_environment_shader.c */
 #include "bitmaps/bitmaps.h"
 #include "cseries/errors.h"
 #include "effects/decals.h"
@@ -170,6 +170,7 @@ symbols in this file:
 #include "rasterizer_xbox_internal.h"
 
 #include "plasma_lighting.h" /* port: port/linux/game/plasma_falloff.c */
+#include "opensauce_shader_extensions.h" /* port: port/common/modes/opensauce/game/opensauce_shader_extensions.c */
 
 /* ---------- constants */
 
@@ -520,6 +521,7 @@ void _rasterizer_environment_lightmap_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_lightmap", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		135,
@@ -745,7 +747,7 @@ void _rasterizer_environment_lightmap_draw(
 			348,
 			vertex_buffer);
 		shader_environment = (struct shader_environment_definition *)
-			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment); HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 		rasterizer_set_vertex_shader_permutation(
 			16,
 			vertex_buffer->type,
@@ -938,7 +940,7 @@ void _rasterizer_environment_lightmap_draw(
 		}
 		pixel_shader.final_combiner_constant_0 =
 			real_rgb_color_to_pixel32(&shader_environment->environment.diffuse.material_color);
-
+		HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, &pixel_shader, !rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal && rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal);
 		if (rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_no_lightmap)
 		{
 			real_vector4d lightmap_mode_constants[4];
@@ -1018,12 +1020,29 @@ void _rasterizer_environment_lightmap_draw(
 
 		/* port: scope MCC's tag-selected attenuation to this lightmap draw. */
 		mcc_environment_shader_begin(shader_environment->environment.flags);
+		/* port: an OpenSauce map's directional lightmaps for this draw (bgfx) */
+		if (rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal &&
+			rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal &&
+			!rasterizer_environment_globals.lightmap_missing)
+		{
+			opensauce_shader_extensions_lightmap_begin(shader);
+		}
+		HALO3_HOOK_TEX4_LIGHTMAP_PASS(shader_environment, pixel_shader.final_combiner_constant_0,
+			&shader_environment->environment.diffuse.runtime_bump_map_scale.i, shader_environment->environment.self_illumination.map.index,
+			!rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal &&
+			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal)
+		HALO2_HOOK_MATERIAL_LIGHTMAP_MAX(shader_environment, pixel_shader.final_combiner_constant_0,
+			!rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal &&
+			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal)
 		rasterizer_draw_dynamic_triangles_static_vertices2(
 			dynamic_triangle_buffer_index,
 			first_triangle_index,
 			triangle_count,
 			vertex_buffer,
 			vertex_buffer + !rasterizer_environment_globals.lightmap_missing);
+		HALO2_HOOK_MATERIAL_LIGHTMAP_END()
+		HALO3_HOOK_TEX4_END()
+		opensauce_shader_extensions_lightmap_end();
 		mcc_environment_shader_end(); /* port: no state inherited by later draws */
 		if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_enabled)
 		{
@@ -1109,6 +1128,9 @@ void _rasterizer_environment_lightmap_begin(
 		rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_diffuse_texture_times_bump_edge) &&
 		rasterizer_debug_options.draw_environment_lightmaps)
 	{
+		/* port: the lightmap page an OpenSauce map's directional lightmaps
+		are read from for this group's draws */
+		opensauce_shader_extensions_lightmap_page(lightmap_bitmap);
 		if (lightmap_bitmap)
 		{
 			rasterizer_set_texture_bitmap_data(2, lightmap_bitmap);
@@ -1158,6 +1180,99 @@ void _rasterizer_environment_diffuse_light_end(
 	return;
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* port: a dynamic light's passes over the structure clipped to the screen
+rectangle of where they can add light. Each pass adds the light times its
+distance attenuation, a volume texture read at (point - light) * 0.5 / radius
++ 0.5 along the world's axes (the vertex programs' constants at -81) with
+border addressing (_rasterizer_environment_diffuse_lights_begin; the Light
+effects' falloff, plasma_falloff.c, is read the same way): outside the cube
+of half-size radius about the light the read is the border, 0, and the pass
+adds nothing. The rectangle bounds the cube's corners on the screen, the
+cube 15% larger (the volume's linear filter reaches half a texel out), and
+is rounded outward by the renderer; none when a corner reaches the near
+plane, nor for a spot light's highlights, whose attenuation is its own.
+HALO_LIGHT_SCISSOR=0: unclipped, as before. From Lord BirchWood's Vita port */
+boolean rasterizer_screen_box(
+	real_point3d const *centre,
+	real_vector3d const *axes,
+	float rectangle[4])
+{
+	struct render_frustum const *frustum = &global_window_parameters.frustum;
+	short corner;
+
+	rectangle[0] = rectangle[1] = 1.0f;
+	rectangle[2] = rectangle[3] = -1.0f;
+	if (!frustum->projection_valid ||
+		global_window_parameters.rasterizer_target != _rasterizer_target_render_primary)
+	{
+		return FALSE;
+	}
+	for (corner = 0; corner < 8; corner++)
+	{
+		real_point3d point = *centre;
+		real_point3d view;
+		real inverse_depth, screen_x, screen_y;
+		short axis;
+
+		for (axis = 0; axis < 3; axis++)
+		{
+			real sign = ((corner >> axis) & 1) ? 1.0f : -1.0f;
+
+			point.x += sign * axes[axis].i;
+			point.y += sign * axes[axis].j;
+			point.z += sign * axes[axis].k;
+		}
+		matrix4x3_transform_point(&frustum->world_to_view, &point, &view);
+		/* (the view looks down -z) */
+		if (!(view.z < -frustum->z_near))
+		{
+			return FALSE;
+		}
+		inverse_depth = -1.0f / view.z;
+		screen_x = (frustum->projection_matrix[0][0] * view.x + frustum->projection_matrix[2][0] * view.z) * inverse_depth;
+		screen_y = -(frustum->projection_matrix[1][1] * view.y + frustum->projection_matrix[2][1] * view.z) * inverse_depth;
+		rectangle[0] = MIN(rectangle[0], screen_x);
+		rectangle[1] = MIN(rectangle[1], screen_y);
+		rectangle[2] = MAX(rectangle[2], screen_x);
+		rectangle[3] = MAX(rectangle[3], screen_y);
+	}
+
+	return !(rectangle[0] <= -1.0f && rectangle[1] <= -1.0f && rectangle[2] >= 1.0f && rectangle[3] >= 1.0f);
+}
+
+static void rasterizer_environment_light_scissor(
+	real_point3d const *position,
+	real attenuation_radius)
+{
+	static int enabled = -1;
+	real half_size = attenuation_radius * 1.15f;
+	real_vector3d axes[3];
+	float rectangle[4];
+
+	if (enabled < 0)
+	{
+		char const *setting = getenv("HALO_LIGHT_SCISSOR");
+
+		enabled = !setting || atoi(setting) != 0;
+	}
+	halo_d3d_scissor(NULL);
+	if (enabled && attenuation_radius > 0.0f)
+	{
+		csmemset(axes, 0, sizeof(axes));
+		axes[0].i = half_size;
+		axes[1].j = half_size;
+		axes[2].k = half_size;
+		if (rasterizer_screen_box(position, axes, rectangle))
+		{
+			halo_d3d_scissor(rectangle);
+		}
+	}
+
+	return;
+}
+
+#endif
 void _rasterizer_environment_diffuse_light_begin(
 	long light_index)
 {
@@ -1255,6 +1370,9 @@ void _rasterizer_environment_diffuse_light_begin(
 			D3DRS_PSCONSTANT0_0,
 			real_rgb_color_to_pixel32(&light->color));
 		plasma_falloff_begin(light_index); /* port: a Light effects light's soft falloff and walls */
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		rasterizer_environment_light_scissor(&light->position, light->radius);
+#endif
 	}
 	return;
 }
@@ -1267,6 +1385,7 @@ void _rasterizer_environment_diffuse_light_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_diffuse_light", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x333,
@@ -1421,6 +1540,9 @@ void _rasterizer_environment_diffuse_lights_begin(
 void _rasterizer_environment_diffuse_lights_end(
 	void)
 {
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	halo_d3d_scissor(NULL);
+#endif
 	rasterizer_profile_end(_rasterizer_profile_environment_diffuse_lights);
 	return;
 }
@@ -1468,7 +1590,7 @@ void _rasterizer_environment_diffuse_textures_begin(
 		D3DDevice_SetRenderState(
 			D3DRS_DESTBLEND,
 			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_overdraw);
-		D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(rasterizer_debug_options.drawing_mode != _rasterizer_drawing_mode_overdraw); D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
 		D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
 		D3DDevice_SetRenderState(
 			D3DRS_ZENABLE,
@@ -1489,6 +1611,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_diffuse_texture", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		968,
@@ -1514,7 +1637,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 			981,
 			shader);
 		shader_environment = (struct shader_environment_definition *)
-			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment); HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 		match_assert(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 			995,
@@ -1617,7 +1740,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 			texture_transform_constants[2].j = 1.0f;
 			texture_transform_constants[2].k =
 				micro_detail_map_scale.j * shader_environment->environment.diffuse.micro_detail_map_scale;
-			texture_transform_constants[2].l = 0.0f;
+			texture_transform_constants[2].l = 0.0f; HALO2_HOOK_DETAIL_ASPECT(shader_environment, texture_transform_constants);
 			shader_environment_texture_animation_evaluate(
 				shader,
 				global_frame_parameters.game_time_sec,
@@ -1746,13 +1869,15 @@ void _rasterizer_environment_diffuse_texture_draw(
 						"### ERROR unsupported drawing mode in environment texture pass");
 					break;
 			}
-			rasterizer_set_pixel_shader(&pixel_shader);
+			HALO2_HOOK_TEXTURE_PASS(shader_environment, &pixel_shader, rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal); rasterizer_set_pixel_shader(&pixel_shader);
+			HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal)
 
 			rasterizer_draw_dynamic_triangles_static_vertices(
 				dynamic_triangle_buffer_index,
 				first_triangle_index,
 				triangle_count,
 				vertex_buffer);
+			HALO3_HOOK_TEX4_END()
 			if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_enabled)
 			{
 				rasterizer_frame_statistics.diffuse_texture_dynamic_draw_count++;
@@ -1854,6 +1979,10 @@ void _rasterizer_environment_specular_light_begin(
 			specular_light_vertex_shader_permutation_index = 1;
 			rasterizer_environment_globals.specular_light_brightness =
 				real_rgb_color_brightness(&light->color);
+#ifdef HALO_CONSOLE_FILL_SAVERS
+			/* (a spot light's attenuation is its own: not clipped) */
+			halo_d3d_scissor(NULL);
+#endif
 			rasterizer_environment_specular_spot_light_begin(light_index);
 		}
 		else
@@ -1887,6 +2016,9 @@ void _rasterizer_environment_specular_light_begin(
 			vertex_constants[4].k = 0.0f;
 			vertex_constants[4].l = 1.0f;
 			D3DDevice_SetVertexShaderConstant(-81, vertex_constants, 5);
+#ifdef HALO_CONSOLE_FILL_SAVERS
+			rasterizer_environment_light_scissor(&light->position, 1.0f / inverse_radius);
+#endif
 
 			rasterizer_set_texture_direct(
 				1,
@@ -1945,6 +2077,7 @@ void _rasterizer_environment_specular_light_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_specular_light", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x660,
@@ -2084,6 +2217,9 @@ void _rasterizer_environment_specular_light_draw(
 void _rasterizer_environment_specular_lights_end(
 	void)
 {
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	halo_d3d_scissor(NULL);
+#endif
 	rasterizer_profile_end(_rasterizer_profile_environment_specular_lights);
 	return;
 }
@@ -2220,6 +2356,7 @@ void _rasterizer_environment_specular_lightmap_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_specular_lightmap", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x77B,
@@ -2237,7 +2374,7 @@ void _rasterizer_environment_specular_lightmap_draw(
 			0x784,
 			shader);
 		shader_environment = (struct shader_environment_definition *)
-			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment); HALO2_HOOK_SPECULAR_LIGHTMAP(shader, bitmap_index, dynamic_triangle_buffer_index, first_triangle_index, triangle_count, vertex_buffer);
 
 		if (shader_environment->environment.specular.brightness > 0.0f &&
 			TEST_FLAG(
@@ -2442,6 +2579,7 @@ void _rasterizer_environment_reflection_lightmap_mask_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_reflection_mask", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x873,
@@ -2529,6 +2667,7 @@ void _rasterizer_environment_reflection_mirror_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_reflection_mirror", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		2271,
@@ -2786,6 +2925,7 @@ void _rasterizer_environment_reflection_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_reflection", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		2462,
@@ -3053,6 +3193,7 @@ void _rasterizer_environment_reflection_draw(
 					: PS_REGISTER_ONE,
 				PS_REGISTER_ZERO,
 				0);
+			HALO2({ /* port: a Halo 2 level's reflection as its template passes draw it, or not at all (h2_materials_render.c) */ extern boolean halo2_mode_material_reflection(void const *shader, void *pixel_shader); if (!halo2_mode_material_reflection(shader, &pixel_shader)) return; })
 			rasterizer_set_pixel_shader(&pixel_shader);
 
 			rasterizer_draw_dynamic_triangles_static_vertices2(
@@ -3372,3 +3513,290 @@ static void rasterizer_environment_specular_spot_light_begin(
 	}
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode) a Halo 3 level's self-illumination added after the
+texture pass, as Halo 3 adds it: map x colour x intensity after the light,
+not times the base map (this engine's self-illumination is light in the
+lightmap pass, times the base in the texture pass: a glowing louver whose
+base is dark drew dark). The materials are h3_level.c's of the
+_h2_material_glow_added_bit (h2_render_port.c halo3_mode_material_glow);
+their lightmap pass leaves the self-illumination out. The frame holds the
+light's square root, so the colour (three reals in the self-illumination's
+reserved bytes, 0x184: its on/off colours are bytes in the lightmap pass) is
+the square root of colour x intensity x the bake's exposure, past 1: drawn added in as many
+passes as it needs (each draw's colour is held to 1), at most four. Added
+in square roots, a glow over a lit surface is a little brighter than the
+sum of their light. */
+boolean halo3_mode_material_glow(void const *shader);
+/* (a Halo 2 level's: its glow map times its colour, added once after the
+texture pass - h2_render_port.c) */
+boolean halo2_mode_glow_pass(void);
+boolean halo2_mode_material_glow(void const *shader);
+
+static struct pixel_shader_definition rasterizer_environment_glow_shader;
+
+boolean rasterizer_environment_glow_begin(
+	void)
+{
+	boolean halo3_mode_active(void);
+
+	if (!(halo3_mode_active() || halo2_mode_glow_pass()) ||
+		rasterizer_debug_options.drawing_mode != _rasterizer_drawing_mode_normal ||
+		!rasterizer_debug_options.draw_environment_lightmaps)
+	{
+		return FALSE;
+	}
+	D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+	D3DDevice_SetRenderState(
+		D3DRS_COLORWRITEENABLE,
+		D3DCOLORWRITEENABLE_RED |
+		D3DCOLORWRITEENABLE_GREEN |
+		D3DCOLORWRITEENABLE_BLUE);
+	D3DDevice_SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+	D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
+	D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+	D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_EQUAL);
+	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZBIAS, 0);
+	csmemset(&rasterizer_environment_glow_shader, 0, sizeof(rasterizer_environment_glow_shader));
+	rasterizer_environment_glow_shader.texture_modes = PS_TEXTUREMODES(
+		PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+	rasterizer_environment_glow_shader.combiner_count = PS_COMBINERCOUNT(1, PS_COMBINERCOUNT_UNIQUE_C0);
+	/* r0 = T1 x C0 */
+	rasterizer_environment_glow_shader.rgb_inputs[0] = PS_COMBINERINPUTS(PS_REGISTER_T1, PS_REGISTER_C0, PS_REGISTER_ZERO,
+		PS_REGISTER_ZERO);
+	rasterizer_environment_glow_shader.rgb_outputs[0] = PS_COMBINEROUTPUTS(PS_REGISTER_R0, PS_REGISTER_DISCARD,
+		PS_REGISTER_DISCARD, PS_COMBINEROUTPUT_IDENTITY);
+	rasterizer_environment_glow_shader.final_combiner_inputs_abcd = 0x0000000C;
+	rasterizer_environment_glow_shader.final_combiner_inputs_efg = 0x00001C00;
+	return TRUE;
+}
+
+void rasterizer_environment_glow_lightmap_begin(
+	struct bitmap_data const *lightmap_bitmap)
+{
+	rasterizer_environment_globals.lightmap_missing = lightmap_bitmap == NULL;
+}
+
+void rasterizer_environment_glow_draw(
+	struct shader const *shader,
+	short bitmap_index,
+	long dynamic_triangle_buffer_index,
+	long first_triangle_index,
+	long triangle_count,
+	struct vertex_buffer const *vertex_buffer)
+{
+	HALO2(HALO2_DRAW_LABEL("env_glow", shader))
+	struct shader_environment_definition *shader_environment;
+	struct shader_environment_self_illumination_properties const *illumination;
+	real_vector4d texture_transform_constants[3];
+	real_rgb_color colour, glow;
+	real most;
+	long passes, pass;
+
+	boolean halo2_glow;
+
+	if (!shader)
+		return;
+	halo2_glow = halo2_mode_material_glow(shader);
+	if (!halo2_glow && !halo3_mode_material_glow(shader))
+		return;
+	shader_environment = (struct shader_environment_definition *)
+		shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+	illumination = &shader_environment->environment.self_illumination;
+	if (illumination->map.index == NONE)
+		return;
+	if (halo2_glow)
+	{
+		/* (the level's builder halves the colour for the lightmap pass's
+		light: the colour itself here, one pass) */
+		glow.red = MIN(1.0f, 2.0f * illumination->primary_on_color.red);
+		glow.green = MIN(1.0f, 2.0f * illumination->primary_on_color.green);
+		glow.blue = MIN(1.0f, 2.0f * illumination->primary_on_color.blue);
+	}
+	else
+	{
+		csmemcpy(&glow, illumination->reserved04, sizeof(glow));
+	}
+	most = glow.red;
+	if (glow.green > most)
+		most = glow.green;
+	if (glow.blue > most)
+		most = glow.blue;
+	if (!(most > 0.001f))
+		return;
+	passes = (long)ceilf(most - 0.001f);
+	if (passes < 1)
+		passes = 1;
+	if (passes > 4)
+		passes = 4;
+	colour.red = glow.red / (real)passes;
+	colour.green = glow.green / (real)passes;
+	colour.blue = glow.blue / (real)passes;
+	if (colour.red > 1.0f) colour.red = 1.0f;
+	if (colour.green > 1.0f) colour.green = 1.0f;
+	if (colour.blue > 1.0f) colour.blue = 1.0f;
+
+	rasterizer_set_vertex_shader_permutation(
+		16,
+		vertex_buffer->type,
+		shader_get_vertex_shader_permutation(shader));
+	rasterizer_set_texture(1, 0, 0, illumination->map.index, bitmap_index);
+	D3DDevice_SetTextureState_Deferred(1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(1, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(1, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+	texture_transform_constants[0].i = shader_environment->environment.diffuse.runtime_bump_map_scale.i;
+	texture_transform_constants[0].j = shader_environment->environment.diffuse.runtime_bump_map_scale.j;
+	texture_transform_constants[0].k = illumination->map_scale;
+	texture_transform_constants[0].l = 1.0f;
+	texture_transform_constants[1].i = 1.0f;
+	texture_transform_constants[1].j = 0.0f;
+	texture_transform_constants[1].k = 0.0f;
+	texture_transform_constants[1].l = 0.0f;
+	texture_transform_constants[2].i = 0.0f;
+	texture_transform_constants[2].j = 1.0f;
+	texture_transform_constants[2].k = 0.0f;
+	texture_transform_constants[2].l = 0.0f;
+	shader_environment_texture_animation_evaluate(
+		shader,
+		global_frame_parameters.game_time_sec,
+		&texture_transform_constants[1].l,
+		&texture_transform_constants[2].l);
+	D3DDevice_SetVertexShaderConstant(-84, texture_transform_constants, 3);
+	rasterizer_environment_glow_shader.constant_0[0] = real_rgb_color_to_pixel32(&colour);
+	rasterizer_set_pixel_shader(&rasterizer_environment_glow_shader);
+	for (pass = 0; pass < passes; pass++)
+	{
+		rasterizer_draw_dynamic_triangles_static_vertices2(
+			dynamic_triangle_buffer_index,
+			first_triangle_index,
+			triangle_count,
+			vertex_buffer,
+			vertex_buffer + !rasterizer_environment_globals.lightmap_missing);
+	}
+}
+
+void rasterizer_environment_glow_end(
+	void)
+{
+	D3DDevice_SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+}
+
+/* (port, Halo 2 mode) a Halo 2 level surface's specular lightmap pass:
+Halo 2's lightmap specular (h2_materials_render.c's fragment program, set
+by h2_render_port.c's halo2_mode_material_specular) over the engine's own
+specular lightmap vertex program - the bump map in stage 0, the lightmap in
+stage 1 (the pass's), the base map in stage 2 for the mask. Halo 2's eye
+term is one direction for the whole frame, the camera's back vector, where
+this engine's vertex program takes each vertex's eye vector: the eye point
+it is given for the draw is far behind the camera, so every vertex's is
+that direction. FALSE: not a Halo 2 material that draws it (the engine's
+pass goes on) */
+boolean rasterizer_environment_halo2_specular_lightmap_draw(
+	struct shader const *shader,
+	short bitmap_index,
+	long dynamic_triangle_buffer_index,
+	long first_triangle_index,
+	long triangle_count,
+	struct vertex_buffer const *vertex_buffer)
+{
+	int halo2_mode_material_specular(void const *shader, float bump_scale_u, float bump_scale_v);
+	void halo2_mode_material_specular_end(void);
+	struct shader_environment_definition *shader_environment = (struct shader_environment_definition *)
+		shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+	struct pixel_shader_definition program;
+	real_vector4d texture_transform_constants[3];
+	real_vector4d eye;
+	int mask;
+
+	if (shader_environment->environment.diffuse.bump_map.index == NONE ||
+		shader_environment->environment.diffuse.base_map.index == NONE)
+	{
+		return FALSE;
+	}
+	mask = halo2_mode_material_specular(
+		shader,
+		shader_environment->environment.diffuse.runtime_bump_map_scale.i,
+		shader_environment->environment.diffuse.runtime_bump_map_scale.j);
+	if (!mask)
+		return FALSE;
+
+	rasterizer_set_vertex_shader_permutation(21, vertex_buffer->type, 2);
+	rasterizer_set_texture(0, 0, 3, shader_environment->environment.diffuse.bump_map.index, bitmap_index);
+	D3DDevice_SetTextureState_Deferred(0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+	rasterizer_set_texture(2, 0, 1, shader_environment->environment.diffuse.base_map.index, bitmap_index);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+
+	texture_transform_constants[0].i = shader_environment->environment.diffuse.runtime_bump_map_scale.i;
+	texture_transform_constants[0].j = shader_environment->environment.diffuse.runtime_bump_map_scale.j;
+	texture_transform_constants[0].k = 1.0f;
+	texture_transform_constants[0].l = 1.0f;
+	texture_transform_constants[1].i = 1.0f;
+	texture_transform_constants[1].j = 0.0f;
+	texture_transform_constants[1].k = 0.0f;
+	texture_transform_constants[1].l = 0.0f;
+	texture_transform_constants[2].i = 0.0f;
+	texture_transform_constants[2].j = 1.0f;
+	texture_transform_constants[2].k = 0.0f;
+	texture_transform_constants[2].l = 0.0f;
+	shader_environment_texture_animation_evaluate(
+		shader,
+		global_frame_parameters.game_time_sec,
+		&texture_transform_constants[1].l,
+		&texture_transform_constants[2].l);
+	D3DDevice_SetVertexShaderConstant(-84, texture_transform_constants, 3);
+	eye.i = global_window_parameters.camera.position.x - 65536.0f * global_window_parameters.camera.forward.i;
+	eye.j = global_window_parameters.camera.position.y - 65536.0f * global_window_parameters.camera.forward.j;
+	eye.k = global_window_parameters.camera.position.z - 65536.0f * global_window_parameters.camera.forward.k;
+	eye.l = 2.0f;
+	D3DDevice_SetVertexShaderConstant(-92, &eye, 1);
+
+	/* (the program's textures: three 2D maps) */
+	program = pixel_shader;
+	program.texture_modes = PS_TEXTUREMODES(
+		PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE);
+	rasterizer_set_pixel_shader(&program);
+	if (mask > 1)
+		D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+	rasterizer_draw_dynamic_triangles_static_vertices2(
+		dynamic_triangle_buffer_index,
+		first_triangle_index,
+		triangle_count,
+		vertex_buffer,
+		vertex_buffer + 1);
+	halo2_mode_material_specular_end();
+	if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_enabled)
+	{
+		rasterizer_frame_statistics.specular_lightmap_dynamic_draw_count++;
+		rasterizer_frame_statistics.specular_lightmap_dynamic_triangle_count += triangle_count;
+	}
+
+	/* (the pass's own state again for the next surface) */
+	if (mask > 1)
+		D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_DESTALPHA);
+	eye.i = global_window_parameters.camera.position.x;
+	eye.j = global_window_parameters.camera.position.y;
+	eye.k = global_window_parameters.camera.position.z;
+	D3DDevice_SetVertexShaderConstant(-92, &eye, 1);
+	rasterizer_set_texture_direct(2, global_rasterizer_data->vector_normalization.index, 0);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+	D3DDevice_SetTextureState_Deferred(2, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+	return TRUE;
+}
+#endif

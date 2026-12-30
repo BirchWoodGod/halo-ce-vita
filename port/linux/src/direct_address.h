@@ -4,8 +4,7 @@ DIRECT_ADDRESS.H
 A game's address as a player types it to join it directly (Direct IP, the
 console's connect: port/linux/game/direct_join.c): an IPv4 address, an IPv6
 address (bare, or in brackets with a port after), or a host name, then an
-optional :port. Parsed here with no sockets or game, so that the unit test
-(port/linux/tests/direct_address_test.c) runs it as the game does.
+optional :port. Parsed here with no sockets or game, so that it runs the same anywhere.
 
 Also how a typed address is shown once it is entered: a host name as it
 is, anything else never again (a star for each of its characters, as a

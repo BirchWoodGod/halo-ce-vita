@@ -1,4 +1,4 @@
-/* MCC's skulls on MCC maps (port/linux/game/mcc_skulls.c).
+/* MCC's skulls on MCC maps (port/common/mcc/game/mcc_skulls.c).
 
 MCC Halo CE keeps every skull as an engine global a script can read and set,
 debug_ice_cream_flavor_status_<skull> (hs_doc of the MCC HEK; the Firefight
@@ -35,8 +35,6 @@ enum mcc_skull {
 
 /* The globals themselves, mcc_skull_definitions[MCC_SKULL_COUNT], are
 declared where the engine's table lists them (source/hs/hs_globals_external.c). */
-/* TRUE for a skull global's name (mcc_campaign_global_settable). */
-boolean mcc_skull_global(char const *name);
 
 /* Level start and end (mcc_campaign_begin, mcc_campaign_dispose): every
 skull off, then the ones game.mcc_skulls names on, as MCC's menu would. */

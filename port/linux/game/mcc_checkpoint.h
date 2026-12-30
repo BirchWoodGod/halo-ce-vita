@@ -1,6 +1,11 @@
 /* MCC-only data carried in the checked, otherwise unused CPU arena tail. */
 #ifndef MCC_CHECKPOINT_H
 #define MCC_CHECKPOINT_H
+struct tag_block;
+/* (the loader, after the script threads: mcc_script_threads_prepare's
+ * storage) a map past 1,024 squads or 256 platoons gets larger arrays below
+ * the script threads; 0 when they don't fit, and the map is refused */
+int mcc_checkpoint_prepare_encounters(struct tag_block const *block, void *thread_storage);
 int mcc_checkpoint_capture(void *image, unsigned long total_bytes,
     unsigned long cpu_used, unsigned long cpu_capacity);
 int mcc_checkpoint_validate(void const *image, unsigned long total_bytes,

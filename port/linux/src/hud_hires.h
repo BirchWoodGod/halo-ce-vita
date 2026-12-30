@@ -86,6 +86,10 @@ unsigned int hud_hires_override_texture(long asset, unsigned long *levels);
 /* a GL texture drawn from an 8-bit RGBA PNG (as the tools write them), with
 all its mip levels, and their number; 0 if it could not be */
 unsigned int hud_hires_png_texture(const void *png, unsigned long size, unsigned long *levels);
+/* the asset's PNG's pixels, as hud_hires_png_pixels gives them (the
+overlay's art of a bitmap it stands for: xgpu_texture_override); NULL for
+none, or a title made from the player's files */
+unsigned char *hud_hires_override_pixels(long asset, unsigned long *width, unsigned long *height);
 /* the HUD's textures for a map's bitmaps (port/linux/game/hud_hires_tags.c),
 decoded from their PNGs as it loads, on a thread of their own, so that they
 are only uploaded when first drawn; and, as it is unloaded, that stopped and
@@ -98,11 +102,11 @@ int hud_hires_override_coverage(long asset);
 nv2a_psh.c: point_threshold) */
 int hud_hires_override_point_threshold(long asset);
 
-#ifdef HALO_CONSOLE_HOST_ART
-/* for a console's own renderer (the Switch's deko3d renderer): an 8-bit
-RGBA PNG's pixels (malloc'd, red first, rows top down) and size; NULL if it
-could not be decoded */
+/* for a console's own renderer (the Switch's deko3d renderer) and the
+overlay's art (menu_art_pixels): an 8-bit RGBA PNG's pixels (malloc'd, red
+first, rows top down) and size; NULL if it could not be decoded */
 unsigned char *hud_hires_png_pixels(const void *png, unsigned long size, unsigned long *width, unsigned long *height);
+#ifdef HALO_CONSOLE_HOST_ART
 /* the console's renderer's (the Switch's:
 port/switch/guest/xbox_textures_dk.c): a map's sheets, for the host to
 decode now; and those decoded and not drawn let go */

@@ -11,5 +11,5 @@ Sebastian Pipping). The `.c` and `.h` files are copied unchanged from its
 `expat_config.h` is ours.
 
 The native ports read the menus' XML files with it
-(`port/linux/src/menu_files.c`); it builds into the Linux, Windows and
+(`port/common/ui/host/menu_files.c`); it builds into the Linux, Windows and
 Android platform layers.

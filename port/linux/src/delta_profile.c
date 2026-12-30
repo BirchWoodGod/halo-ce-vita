@@ -11,6 +11,8 @@ known is skipped, and text keeps no control characters.
 
 #include "delta_profile.h"
 #include "social.h"
+#include "titles.h"
+#include "delta_services/delta_file_share.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -576,6 +578,8 @@ static void read_privacy(struct reader *reader, struct delta_profile *profile)
 			text_value(reader, profile->who_can_join, sizeof(profile->who_can_join));
 		else if (!strcmp(key, "clan_presence"))
 			text_value(reader, profile->clan_presence, sizeof(profile->clan_presence));
+		else if (!strcmp(key, "page_presence"))
+			text_value(reader, profile->page_presence, sizeof(profile->page_presence));
 		else
 			skip_value(reader, 1);
 	}
@@ -865,6 +869,8 @@ int delta_profile_parse_privacy(const char *text, struct delta_profile *profile)
 		memcpy(profile->who_can_join, read.who_can_join, sizeof(profile->who_can_join));
 	if (read.clan_presence[0])
 		memcpy(profile->clan_presence, read.clan_presence, sizeof(profile->clan_presence));
+	if (read.page_presence[0])
+		memcpy(profile->page_presence, read.page_presence, sizeof(profile->page_presence));
 	return 1;
 }
 
@@ -1057,9 +1063,54 @@ static void read_social_game(struct reader *reader, struct social_game *game)
 	}
 }
 
-static void read_social_friend(struct reader *reader, struct social_friend *buddy)
+/* a title's key ("halo2") as titles.h's number: 0 for none, -1 for one
+this build doesn't know */
+static int read_title_key(struct reader *reader)
+{
+	char title[16];
+	int found;
+
+	text_value(reader, title, sizeof(title));
+	found = title[0] ? titles_from_key(title) : 0;
+	return title[0] && !found ? -1 : found;
+}
+
+/* a friend's party, as their row says it (null: none) */
+static void read_friend_party(struct reader *reader, struct social_friend *buddy)
 {
 	char key[32];
+	int first = 1;
+
+	space(reader);
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "size"))
+			buddy->party_size = (int)number_value(reader);
+		else if (!strcmp(key, "largest"))
+			buddy->party_largest = (int)number_value(reader);
+		else if (!strcmp(key, "title"))
+			buddy->party_title = read_title_key(reader);
+		else if (!strcmp(key, "with_you"))
+			buddy->party_with_you = boolean_value(reader);
+		else if (!strcmp(key, "joinable"))
+			buddy->party_joinable = boolean_value(reader);
+		else
+			skip_value(reader, 1);
+	}
+	if (buddy->party_size < 0 || buddy->party_size > SOCIAL_PARTY_LARGEST)
+		buddy->party_size = 0;
+	if (buddy->party_largest <= 0 || buddy->party_largest > SOCIAL_PARTY_LARGEST)
+		buddy->party_largest = SOCIAL_PARTY_LARGEST;
+}
+
+static void read_social_friend(struct reader *reader, struct social_friend *buddy)
+{
+	char key[32], title[16];
 	int first = 1;
 
 	memset(buddy, 0, sizeof(*buddy));
@@ -1084,6 +1135,22 @@ static void read_social_friend(struct reader *reader, struct social_friend *budd
 			buddy->joinable = boolean_value(reader);
 		else if (!strcmp(key, "game"))
 			read_social_game(reader, &buddy->game);
+		/* (the title they play, by its key: one this build doesn't know
+		is -1, "another game") */
+		else if (!strcmp(key, "title"))
+		{
+			text_value(reader, title, sizeof(title));
+			buddy->title = title[0] ? titles_from_key(title) : 0;
+			if (title[0] && !buddy->title)
+				buddy->title = -1;
+		}
+		else if (!strcmp(key, "party"))
+			read_friend_party(reader, buddy);
+		/* (what they're doing and who their lobby takes: newer sites') */
+		else if (!strcmp(key, "activity"))
+			text_value(reader, buddy->activity, sizeof(buddy->activity));
+		else if (!strcmp(key, "lobby"))
+			text_value(reader, buddy->lobby, sizeof(buddy->lobby));
 		else
 			skip_value(reader, 1);
 	}
@@ -1113,6 +1180,36 @@ static void read_social_request(struct reader *reader, struct social_request *re
 	}
 }
 
+/* a recent player's looks ({"<title>": {field: value}}, appearance sync's
+shape): Halo 2's "appearance" kept, the rest passed over */
+static void read_recent_looks(struct reader *reader, struct social_recent *player)
+{
+	char title[8], field[32];
+	int first = 1, inner;
+
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, title, sizeof(title), &first))
+	{
+		if (strcmp(title, "2") || !take(reader, '{'))
+		{
+			skip_value(reader, 1);
+			continue;
+		}
+		inner = 1;
+		while (!reader->failed && member(reader, field, sizeof(field), &inner))
+		{
+			if (!strcmp(field, "appearance"))
+				text_value(reader, player->halo2_look, sizeof(player->halo2_look));
+			else
+				skip_value(reader, 1);
+		}
+	}
+}
+
 static void read_social_recent(struct reader *reader, struct social_recent *player)
 {
 	char key[32];
@@ -1138,6 +1235,9 @@ static void read_social_recent(struct reader *reader, struct social_recent *play
 			player->is_friend = boolean_value(reader);
 		else if (!strcmp(key, "requested"))
 			player->requested = boolean_value(reader);
+		/* (their looks: newer sites') */
+		else if (!strcmp(key, "looks"))
+			read_recent_looks(reader, player);
 		else
 			skip_value(reader, 1);
 	}
@@ -1171,6 +1271,17 @@ static void read_social_invite(struct reader *reader, struct social_invite *invi
 			invite->expires = number_value(reader);
 		else if (!strcmp(key, "game"))
 			read_social_game(reader, &invite->game);
+		/* (another title's game says which; one this build doesn't know
+		is -1) */
+		else if (!strcmp(key, "title"))
+		{
+			char title[16];
+
+			text_value(reader, title, sizeof(title));
+			invite->title = title[0] ? titles_from_key(title) : 0;
+			if (title[0] && !invite->title)
+				invite->title = -1;
+		}
 		else
 			skip_value(reader, 1);
 	}
@@ -1256,6 +1367,8 @@ static void read_party_go(struct reader *reader, struct social_party_go *go)
 			text_value(reader, go->reason, sizeof(go->reason));
 		else if (!strcmp(key, "error"))
 			text_value(reader, go->error, sizeof(go->error));
+		else if (!strcmp(key, "title"))
+			go->title = read_title_key(reader);
 		else
 			skip_value(reader, 1);
 	}
@@ -1295,6 +1408,8 @@ static void read_party(struct reader *reader, struct social_party *party)
 			text_value(reader, party->tag, sizeof(party->tag));
 		else if (!strcmp(key, "go"))
 			read_party_go(reader, &party->go);
+		else if (!strcmp(key, "title"))
+			party->title = read_title_key(reader);
 		else if (!strcmp(key, "members") && take(reader, '['))
 		{
 			struct social_party_member skipped;
@@ -1344,9 +1459,77 @@ static void read_party_invite(struct reader *reader, struct social_party_invite 
 			invite->time = number_value(reader);
 		else if (!strcmp(key, "expires"))
 			invite->expires = number_value(reader);
+		else if (!strcmp(key, "title"))
+			invite->title = read_title_key(reader);
 		else
 			skip_value(reader, 1);
 	}
+}
+
+/* a message of the state's "messages" (social.h's struct social_message) */
+static void read_social_message(struct reader *reader, struct social_message *message)
+{
+	char key[32], text[24];
+	int first = 1;
+
+	memset(message, 0, sizeof(*message));
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "id"))
+			text_value(reader, message->id, sizeof(message->id));
+		else if (!strcmp(key, "kind"))
+		{
+			text_value(reader, text, sizeof(text));
+			message->kind = social_message_kind(text);
+		}
+		else if (!strcmp(key, "from"))
+			text_value(reader, message->from, sizeof(message->from));
+		else if (!strcmp(key, "display"))
+			text_value(reader, message->display, sizeof(message->display));
+		else if (!strcmp(key, "time"))
+			message->time = number_value(reader);
+		else if (!strcmp(key, "expires"))
+			message->expires = number_value(reader);
+		else if (!strcmp(key, "unread"))
+			message->unread = boolean_value(reader);
+		else if (!strcmp(key, "text"))
+			text_value(reader, message->text, sizeof(message->text));
+		else if (!strcmp(key, "invite"))
+			text_value(reader, message->invite, sizeof(message->invite));
+		else if (!strcmp(key, "title"))
+		{
+			text_value(reader, text, sizeof(text));
+			message->title = text[0] ? titles_from_key(text) : 0;
+			if (text[0] && !message->title)
+				message->title = -1;
+		}
+		else if (!strcmp(key, "clan") && take(reader, '{'))
+		{
+			char part[16];
+			int part_first = 1;
+
+			while (!reader->failed && member(reader, part, sizeof(part), &part_first))
+			{
+				if (!strcmp(part, "name"))
+					text_value(reader, message->clan, sizeof(message->clan));
+				else if (!strcmp(part, "tag"))
+					text_value(reader, message->clan_tag, sizeof(message->clan_tag));
+				else
+					skip_value(reader, 2);
+			}
+		}
+		else
+			skip_value(reader, 1);
+	}
+	/* (one this build can't answer, or not valid: none) */
+	if (!message->kind || !social_message_id_valid(message->id) ||
+		(message->kind == SOCIAL_MESSAGE_GAME_INVITE && !social_invite_id_valid(message->invite)))
+		message->id[0] = 0;
 }
 
 /* "party" and "party_invites" (a state's, or /v1/party's answer): 1 if the
@@ -1454,22 +1637,45 @@ int delta_profile_parse_social(const char *text, struct social_state *state)
 					read_social_friend(&reader, &skipped);
 			}
 		}
-		else if (!strcmp(key, "invites") && take(&reader, '['))
+		else if ((!strcmp(key, "invites") || !strcmp(key, "pending_invites")) && take(&reader, '['))
 		{
 			struct social_invite skipped;
+			/* (the short-lived ones, or those kept until answered: newer
+			sites') */
+			int pending = key[0] == 'p', *count = pending ? &state->pending_count : &state->invite_count;
+			struct social_invite *invites = pending ? state->pending : state->invites;
 
 			while (!reader.failed && item(&reader, &item_first))
 			{
-				if (state->invite_count < SOCIAL_MAXIMUM_INVITES)
+				if (*count < SOCIAL_MAXIMUM_INVITES)
 				{
-					read_social_invite(&reader, &state->invites[state->invite_count]);
-					if (state->invites[state->invite_count].id[0] && state->invites[state->invite_count].from[0])
-						state->invite_count++;
+					read_social_invite(&reader, &invites[*count]);
+					if (invites[*count].id[0] && invites[*count].from[0] && (!pending || social_invite_id_valid(invites[*count].id)))
+						(*count)++;
 				}
 				else
 					read_social_invite(&reader, &skipped);
 			}
 		}
+		else if (!strcmp(key, "messages") && take(&reader, '['))
+		{
+			struct social_message skipped;
+
+			state->messages_said = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				if (state->message_count < SOCIAL_MAXIMUM_MESSAGES)
+				{
+					read_social_message(&reader, &state->messages[state->message_count]);
+					if (state->messages[state->message_count].id[0])
+						state->message_count++;
+				}
+				else
+					read_social_message(&reader, &skipped);
+			}
+		}
+		else if (!strcmp(key, "messages_unread"))
+			state->messages_unread = (int)number_value(&reader);
 		else if (!strcmp(key, "recent") && take(&reader, '['))
 		{
 			struct social_recent skipped;
@@ -1594,6 +1800,383 @@ int delta_profile_parse_join(const char *text, char *link, int size)
 	{
 		link[0] = 0;
 		return 0;
+	}
+	return 1;
+}
+
+/* ---------- matchmaking (/v1/match) */
+
+static void read_match_playlist(struct reader *reader, struct social_match_playlist *playlist)
+{
+	char key[32];
+	int first = 1;
+
+	memset(playlist, 0, sizeof(*playlist));
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "id"))
+			text_value(reader, playlist->id, sizeof(playlist->id));
+		else if (!strcmp(key, "name"))
+			text_value(reader, playlist->name, sizeof(playlist->name));
+		else if (!strcmp(key, "teams"))
+			playlist->teams = int_value(reader);
+		else if (!strcmp(key, "min_players"))
+			playlist->minimum = int_value(reader);
+		else if (!strcmp(key, "max_players"))
+			playlist->maximum = int_value(reader);
+		else if (!strcmp(key, "largest_party"))
+			playlist->largest_party = int_value(reader);
+		else if (!strcmp(key, "searching"))
+			playlist->searching = int_value(reader);
+		else if (!strcmp(key, "needs") && take(reader, '['))
+		{
+			int item_first = 1;
+
+			/* (the map sets one of which it needs: names alone, as many
+			as fit) */
+			while (!reader->failed && item(reader, &item_first))
+			{
+				char set[SOCIAL_MATCH_SET_SIZE];
+
+				text_value(reader, set, sizeof(set));
+				if (set[0] && playlist->need_count < SOCIAL_MATCH_SETS)
+					memcpy(playlist->needs[playlist->need_count++], set, sizeof(set));
+			}
+		}
+		else
+			skip_value(reader, 1);
+	}
+	if (playlist->searching < 0)
+		playlist->searching = 0;
+}
+
+static void read_match_search(struct reader *reader, struct social_match *match)
+{
+	char key[32], server[16];
+	int first = 1;
+
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "playlist"))
+			text_value(reader, match->playlist, sizeof(match->playlist));
+		else if (!strcmp(key, "seconds"))
+			match->seconds = int_value(reader);
+		else if (!strcmp(key, "leader"))
+			match->leader = boolean_value(reader);
+		else if (!strcmp(key, "searching"))
+			match->searching = int_value(reader);
+		else if (!strcmp(key, "server"))
+		{
+			text_value(reader, server, sizeof(server));
+			match->looking = !strcmp(server, "looking");
+		}
+		else
+			skip_value(reader, 1);
+	}
+}
+
+static void read_match_found(struct reader *reader, struct social_match *match)
+{
+	char key[32];
+	int first = 1;
+
+	match->team = -1;
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "match"))
+			text_value(reader, match->match, sizeof(match->match));
+		else if (!strcmp(key, "playlist"))
+			text_value(reader, match->playlist, sizeof(match->playlist));
+		else if (!strcmp(key, "map"))
+			text_value(reader, match->map, sizeof(match->map));
+		else if (!strcmp(key, "game_type"))
+			text_value(reader, match->game_type, sizeof(match->game_type));
+		else if (!strcmp(key, "loadout"))
+			text_value(reader, match->loadout, sizeof(match->loadout));
+		else if (!strcmp(key, "team"))
+		{
+			space(reader);
+			if (literal(reader, "null"))
+				match->team = -1;
+			else
+				match->team = int_value(reader);
+		}
+		else if (!strcmp(key, "join"))
+			text_value(reader, match->join, sizeof(match->join));
+		else if (!strcmp(key, "ticket"))
+			text_value(reader, match->ticket, sizeof(match->ticket));
+		else if (!strcmp(key, "expires"))
+			match->expires = number_value(reader);
+		else
+			skip_value(reader, 1);
+	}
+}
+
+int delta_profile_parse_seat(const char *text, int *seat, int *busy, char *platform, int size)
+{
+	struct reader reader;
+	char key[32], word[16] = "";
+	int first = 1;
+
+	*seat = SOCIAL_SEAT_UNKNOWN;
+	*busy = 0;
+	if (platform && size > 0)
+		platform[0] = 0;
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!take(&reader, '{'))
+		return 0;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "seat"))
+			text_value(&reader, word, sizeof(word));
+		else if (!strcmp(key, "busy"))
+			*busy = boolean_value(&reader);
+		else if (!strcmp(key, "platform") && platform && size > 0)
+			text_value(&reader, platform, size);
+		else
+			skip_value(&reader, 1);
+	}
+	*seat = !strcmp(word, "here") ? SOCIAL_SEAT_HERE : !strcmp(word, "free") ? SOCIAL_SEAT_FREE :
+		!strcmp(word, "elsewhere") ? SOCIAL_SEAT_ELSEWHERE : SOCIAL_SEAT_UNKNOWN;
+	if (reader.failed || *seat == SOCIAL_SEAT_UNKNOWN)
+	{
+		*seat = SOCIAL_SEAT_UNKNOWN;
+		*busy = 0;
+		if (platform && size > 0)
+			platform[0] = 0;
+		return 0;
+	}
+	if (*seat != SOCIAL_SEAT_ELSEWHERE && platform && size > 0)
+		platform[0] = 0;
+	return 1;
+}
+
+/* (File Share) the site's words for titles, kinds and states */
+static int file_share_title(const char *word)
+{
+	if (!strcmp(word, "halo1"))
+		return TITLE_HALO1;
+	if (!strcmp(word, "halo2"))
+		return TITLE_HALO2;
+	if (!strcmp(word, "halo3"))
+		return TITLE_HALO3;
+	if (!strcmp(word, "odst"))
+		return TITLE_HALO3ODST;
+	return 0;
+}
+
+static int file_share_kind(const char *word)
+{
+	if (!strcmp(word, "film"))
+		return DELTA_FILE_FILM;
+	if (!strcmp(word, "clip"))
+		return DELTA_FILE_CLIP;
+	if (!strcmp(word, "screenshot"))
+		return DELTA_FILE_SCREENSHOT;
+	if (!strcmp(word, "gametype"))
+		return DELTA_FILE_GAME_VARIANT;
+	if (!strcmp(word, "map"))
+		return DELTA_FILE_MAP_VARIANT;
+	return 0;
+}
+
+static int file_share_state(const char *word)
+{
+	if (!word[0] || !strcmp(word, "shared"))
+		return DELTA_FILE_SHARED;
+	if (!strcmp(word, "waiting"))
+		return DELTA_FILE_WAITING;
+	if (!strcmp(word, "scanning"))
+		return DELTA_FILE_SCANNING;
+	if (!strcmp(word, "refused"))
+		return DELTA_FILE_REFUSED;
+	if (!strcmp(word, "taken_down"))
+		return DELTA_FILE_TAKEN_DOWN;
+	return -1;
+}
+
+static int file_share_hex(const char *text, int length)
+{
+	int k;
+
+	for (k = 0; k < length; k++)
+	{
+		if (!((text[k] >= '0' && text[k] <= '9') || (text[k] >= 'a' && text[k] <= 'f')))
+			return 0;
+	}
+	return !text[length];
+}
+
+int delta_profile_parse_file_share(const char *text, struct delta_file_share *share, long long *bytes_used,
+	struct delta_file_slot *files, int most)
+{
+	struct reader reader;
+	char key[32];
+	int first = 1, found = 0, count = 0;
+	long long slots = 0, used = 0, bytes = 0, bytes_in = 0;
+
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!take(&reader, '{'))
+		return -1;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		int item_first = 1;
+
+		if (!strcmp(key, "slots"))
+			slots = number_value(&reader);
+		else if (!strcmp(key, "slots_used"))
+			used = number_value(&reader);
+		else if (!strcmp(key, "bytes"))
+			bytes = number_value(&reader);
+		else if (!strcmp(key, "bytes_used"))
+			bytes_in = number_value(&reader);
+		else if (!strcmp(key, "items") && take(&reader, '['))
+		{
+			found = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				char field[32], title[16] = "", kind[16] = "", state[16] = "";
+				struct delta_file_slot file;
+				int field_first = 1;
+
+				memset(&file, 0, sizeof(file));
+				if (!take(&reader, '{'))
+				{
+					skip_value(&reader, 0);
+					continue;
+				}
+				while (!reader.failed && member(&reader, field, sizeof(field), &field_first))
+				{
+					if (!strcmp(field, "file_id"))
+						text_value(&reader, file.id, sizeof(file.id));
+					else if (!strcmp(field, "slot"))
+						file.slot = int_value(&reader);
+					else if (!strcmp(field, "title"))
+						text_value(&reader, title, sizeof(title));
+					else if (!strcmp(field, "kind"))
+						text_value(&reader, kind, sizeof(kind));
+					else if (!strcmp(field, "name"))
+						text_value(&reader, file.name, sizeof(file.name));
+					else if (!strcmp(field, "size"))
+						file.size = number_value(&reader);
+					else if (!strcmp(field, "sha256"))
+						text_value(&reader, file.sha256, sizeof(file.sha256));
+					else if (!strcmp(field, "created_at"))
+						file.time = number_value(&reader);
+					else if (!strcmp(field, "state"))
+						text_value(&reader, state, sizeof(state));
+					else
+						skip_value(&reader, 1);
+				}
+				file.title = file_share_title(title);
+				file.kind = file_share_kind(kind);
+				file.state = file_share_state(state);
+				/* (a file this copy can name, fetch and check: f and 16 hex
+				digits, 64 of SHA-256, a slot, a size) */
+				if (reader.failed || !file.title || !file.kind || file.state < 0 || file.slot < 1 ||
+					file.slot > 1000 || file.size <= 0 || file.id[0] != 'f' || !file_share_hex(file.id + 1, 16) ||
+					!file_share_hex(file.sha256, 64) || !file.name[0])
+				{
+					continue;
+				}
+				if (count < most && files)
+					files[count++] = file;
+			}
+		}
+		else
+			skip_value(&reader, 1);
+	}
+	if (reader.failed || !found)
+		return -1;
+	if (slots < 0 || slots > 1000 || used < 0 || used > slots || bytes < 0 || bytes_in < 0)
+		slots = used = bytes = bytes_in = 0;
+	if (share)
+	{
+		share->slots = (int)slots;
+		share->used = (int)used;
+		share->quota_bytes = bytes;
+	}
+	if (bytes_used)
+		*bytes_used = bytes_in;
+	return count;
+}
+
+int delta_profile_parse_match(const char *text, struct social_match *match)
+{
+	struct reader reader;
+	char key[32], state[16];
+	int first = 1, found = 0;
+
+	memset(match, 0, sizeof(*match));
+	match->team = -1;
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!take(&reader, '{'))
+		return 0;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		int item_first = 1;
+
+		if (!strcmp(key, "playlists") && take(&reader, '['))
+		{
+			struct social_match_playlist skipped;
+
+			found = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				if (match->playlist_count < SOCIAL_MATCH_PLAYLISTS)
+				{
+					read_match_playlist(&reader, &match->playlists[match->playlist_count]);
+					if (match->playlists[match->playlist_count].id[0] && match->playlists[match->playlist_count].name[0])
+						match->playlist_count++;
+				}
+				else
+					read_match_playlist(&reader, &skipped);
+			}
+		}
+		else if (!strcmp(key, "state"))
+		{
+			text_value(&reader, state, sizeof(state));
+			match->has_state = 1;
+			match->state = !strcmp(state, "searching") ? SOCIAL_MATCH_SEARCHING : !strcmp(state, "found") ?
+				SOCIAL_MATCH_FOUND : !strcmp(state, "no_game") ? SOCIAL_MATCH_NO_GAME : SOCIAL_MATCH_IDLE;
+		}
+		else if (!strcmp(key, "search"))
+			read_match_search(&reader, match);
+		else if (!strcmp(key, "found"))
+			read_match_found(&reader, match);
+		else if (!strcmp(key, "poll_seconds"))
+			match->poll_seconds = int_value(&reader);
+		else
+			skip_value(&reader, 1);
+	}
+	if (reader.failed || (!found && !match->has_state))
+	{
+		memset(match, 0, sizeof(*match));
+		return 0;
+	}
+	/* (a found game without its link or ticket is not one to join) */
+	if (match->state == SOCIAL_MATCH_FOUND && (strncmp(match->join, "halo://join/", 12) ||
+		strlen(match->ticket) != 2 * SOCIAL_MATCH_TICKET_BYTES || !match->match[0]))
+	{
+		match->state = SOCIAL_MATCH_SEARCHING;
 	}
 	return 1;
 }

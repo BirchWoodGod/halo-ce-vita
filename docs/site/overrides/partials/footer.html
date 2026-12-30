@@ -1,0 +1,13 @@
+{#- The site's foot under the guides: its sections, Support, and the notices. -#}
+{% set place = config.extra.site %}
+<footer class="site-foot">
+  <div class="md-grid"><div class="in">
+    <div class="groups">
+      {% for group in place.foot %}<div class="group"><b>{{ group.name }}</b><ul>{% for item in group.links %}<li><a href="{{ item.href }}">{{ item.name }}</a></li>{% endfor %}</ul></div>{% endfor %}
+    </div>
+    <div class="support"><b>Support</b><a href="{{ place.kofi }}">Ko-fi</a><a href="{{ place.patreon }}">Patreon</a><span>Helps pay for the servers. Want to support a specific developer or port? Ask them directly. They may not be part of our community.</span></div>
+    <p>Chupathingy was created under Microsoft's "<a href="https://www.xbox.com/en-US/developers/rules">Game Content Usage Rules</a>" using assets from Halo. It is not endorsed by or affiliated with Microsoft.</p>
+    <p>It is also not affiliated with, endorsed by or sponsored by Xbox Game Studios, Bungie or Halo Studios. Halo, Halo: Combat Evolved and Xbox are trademarks of Microsoft Corporation. Wii U and Nintendo Switch are trademarks of Nintendo. PlayStation is a trademark of Sony Interactive Entertainment. Stubbs the Zombie is a trademark of its owners. Shadowrun is a trademark of its owners. Other platform names are trademarks of their owners, used only to identify platforms. Chupathingy does not include any game files; you need your own legally obtained copy.</p>
+    <p>© 2026 Milenko × HorribleDev</p>
+  </div></div>
+</footer>

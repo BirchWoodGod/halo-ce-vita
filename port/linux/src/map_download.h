@@ -111,9 +111,14 @@ enum
 Online Games screen's offer, docs/maps.md, the setting's help): two lines */
 #define MAP_HOST_DISCLAIMER_FIRST "This map comes straight from the host, not from us,"
 #define MAP_HOST_DISCLAIMER_SECOND "and we haven't checked it."
+/* the first time a map would come from a host, the setting never chosen:
+the question, and the warning under it (Allow or Don't allow, kept) */
+#define MAP_HOST_FIRST_QUESTION "Allow maps from other players?"
+#define MAP_HOST_FIRST_WARNING_FIRST "Maps can come from other players, not from us."
+#define MAP_HOST_FIRST_WARNING_SECOND "We don't check them. You can change this in Settings."
 /* (the setting's, where it is turned on) */
 #define MAP_HOST_DISCLAIMER_SETTING "Maps from hosts come straight from them, not from us, and we haven't checked " \
-	"them. Turn this on only if you're OK with that."
+	"them."
 
 /* what follows a download that ended (map_download_host_step) */
 enum
@@ -160,6 +165,10 @@ void map_download_reset(void);
 downloads from hosts (else off), and set (written to config.toml) */
 int map_download_host_setting(void);
 void map_download_host_set_setting(int setting);
+/* whether the player never chose the setting (it is at its default, "ask"):
+the first map from a host then asks once, Allow or Don't allow, and the
+answer is written ("always" or "off") */
+int map_download_host_first(void);
 /* the most a map from a host may be, in bytes
 (network.map_downloads_from_host_limit, in MB: map_quick_check_limit) */
 unsigned int map_download_host_limit(void);

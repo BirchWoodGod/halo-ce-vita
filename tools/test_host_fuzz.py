@@ -2,8 +2,10 @@
 own, built with libFuzzer, AddressSanitizer and UndefinedBehaviorSanitizer
 (tools/fuzz_support.py), run on every input saved in its regressions
 (tools/tests/host_fuzz/<name>/regressions: each crash once found and
-fixed), then from its seeds (seeds/ beside it), then for a few seconds of fuzzing
-(HOST_FUZZ_SECONDS, 3 by default). Without a clang that has libFuzzer the
+fixed), then on its seeds (seeds/ beside it), each once; then, with
+HALO_FUZZ_SECONDS (or HOST_FUZZ_SECONDS), for that many seconds of fuzzing
+from the seeds (0 by default: pull requests only replay, and
+.github/workflows/fuzz.yml fuzzes every night). Without a clang that has libFuzzer the
 tests are skipped (they fail where HALO_SANITIZERS_REQUIRED=1, as in CI).
 
 A target may also take game units (its "game_sources"), compiled with the
@@ -17,9 +19,16 @@ data):
 
     python3 tools/test_host_fuzz.py --target control --seconds 3600 [--jobs 4] [--corpus DIR]
     python3 tools/test_host_fuzz.py --list
+
+Every target in turn takes its seconds each, so the whole run grows with
+the number of targets. --workers N runs N targets at a time (the nightly
+run uses one per processor), and --budget-minutes M shortens each target's
+seconds, and says so, when the run would not fit in M minutes: a job that
+outgrows its time limit is cancelled and reports nothing.
 """
 
 import argparse
+import concurrent.futures
 import json
 import os
 import shutil
@@ -39,7 +48,7 @@ except ImportError:
     pytest = None
 
 TARGETS_DIR = ROOT / "tools" / "tests" / "host_fuzz"
-SECONDS = int(os.environ.get("HOST_FUZZ_SECONDS", "3"))
+SECONDS = fuzz_support.fuzz_seconds("HOST_FUZZ_SECONDS")
 
 
 def load_targets():
@@ -157,11 +166,76 @@ if pytest:
         assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-8000:]
 
 
+# checks run on a fuzz target's stand-ins: each its program (which prints
+# PASS) and the target whose units and flags it is built with
+CHECKS = {"port/linux/tests/p2p_tunnel_check.c": "p2p_tunnel"}
+
+
+def build_check(source, directory, cc):
+    """a check (CHECKS), built in directory with the sanitizers but not
+    libFuzzer: its path"""
+    target = TARGETS[CHECKS[source]]
+    binary = Path(directory) / Path(source).stem
+    command = [cc, "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer",
+               *target.get("flags", []), "-iquote", str(ROOT / "port" / "linux" / "include"),
+               *(f"-I{ROOT / folder}" for folder in target.get("includes", [])),
+               str(ROOT / source), *(str(ROOT / unit) for unit in target.get("sources", [])), "-o", str(binary)]
+    result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
+    if result.returncode != 0:
+        raise RuntimeError(f"{source}: the build failed\n{result.stdout}{result.stderr}")
+    return binary
+
+
+if pytest:
+    @pytest.mark.parametrize("source", sorted(CHECKS))
+    def test_host_checks(source, tmp_path):
+        cc = fuzz_support.libfuzzer_compiler()
+        if not cc:
+            fuzz_support.skip("no clang with libFuzzer")
+        result = subprocess.run([str(build_check(source, tmp_path, cc))], capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0 and "PASS" in result.stdout, result.stdout[-4000:] + result.stderr[-8000:]
+
+
+# seconds a target takes besides its fuzzing: its build, and its regressions
+# replayed (an estimate, for --budget-minutes)
+TARGET_OVERHEAD_SECONDS = 20
+
+
+def planned_minutes(targets, seconds, workers):
+    """about how long targets take, each fuzzed for seconds, workers at a time"""
+    rounds = -(-targets // max(workers, 1))
+    return rounds * (seconds + TARGET_OVERHEAD_SECONDS) / 60
+
+
+def seconds_within(targets, seconds, workers, budget_minutes):
+    """seconds, or the most seconds per target that fit budget_minutes (at
+    least 1)"""
+    if not budget_minutes or planned_minutes(targets, seconds, workers) <= budget_minutes:
+        return seconds
+    rounds = -(-targets // max(workers, 1))
+    return max(1, int(budget_minutes * 60 / rounds) - TARGET_OVERHEAD_SECONDS)
+
+
+def test_budget():
+    # (49 targets at 120 seconds each, one at a time, is over 90 minutes:
+    # what the nightly run had grown to)
+    assert planned_minutes(49, 120, 1) > 90
+    assert planned_minutes(49, 120, 4) < 45
+    assert seconds_within(49, 120, 4, 60) == 120
+    assert seconds_within(49, 120, 1, 60) == 53
+    assert planned_minutes(49, seconds_within(49, 120, 1, 60), 1) <= 60
+    assert seconds_within(400, 120, 1, 10) == 1
+    assert seconds_within(49, 120, 1, 0) == 120
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", action="append", help="a target (every one if none)")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=1, help="targets to run at a time")
+    parser.add_argument("--budget-minutes", type=int, default=0,
+                        help="shorten each target's seconds so that the run fits in this many minutes")
     parser.add_argument("--corpus", help="a folder to keep the corpus in (one folder per target under it)")
     parser.add_argument("--keep-failures", metavar="DIR", help="copy a failing target's inputs (crash-*, timeout-*) here")
     parser.add_argument("--list", action="store_true")
@@ -173,27 +247,53 @@ def main():
     if not cc:
         print("no clang with libFuzzer (HALO_FUZZ_CC)", file=sys.stderr)
         return 2
-    failed = 0
+    names = []
     for name in options.target or sorted(TARGETS):
         if not game_ready(TARGETS[name]):
             print(f"{name}: skipped (the game's units: python3 configure.py first, with the {GAME_BUILD} build)")
             continue
+        names.append(name)
+    workers = max(1, options.workers)
+    seconds = seconds_within(len(names), options.seconds, workers, options.budget_minutes)
+    if seconds != options.seconds:
+        # (GitHub shows the line as a warning on the run's page)
+        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else ""
+        print(f"{prefix}{len(names)} targets at {options.seconds} seconds each do not fit in "
+              f"{options.budget_minutes} minutes: {seconds} seconds each")
+    print(f"{len(names)} targets, {seconds} seconds each, {workers} at a time: "
+          f"about {planned_minutes(len(names), seconds, workers):.0f} minutes", flush=True)
+
+    def run(name):
         workdir = Path(tempfile.mkdtemp(prefix=f"host_fuzz_{name}_"))
         corpus = Path(options.corpus) / name if options.corpus else None
-        result = fuzz(name, options.seconds, workdir, cc, corpus, options.jobs)
-        # (the stats' last lines: what it ran)
-        tail = [line for line in result.stderr.splitlines() if line.startswith(("stat::", "Done", "#", "=="))]
-        print(f"{name}: exit {result.returncode}, {workdir}")
-        print("\n".join(tail[-6:]))
-        if result.returncode != 0:
-            failed += 1
-            print(result.stderr[-6000:])
-            if options.keep_failures:
-                for found in workdir.glob("*-*"):
-                    if found.is_file() and found.name.split("-")[0] in ("crash", "timeout", "leak", "oom"):
-                        shutil.copy(found, Path(options.keep_failures) / f"{name}-{found.name}")
-        else:
-            shutil.rmtree(workdir, ignore_errors=True)
+        try:
+            return workdir, fuzz(name, seconds, workdir, cc, corpus, options.jobs)
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            # (a target that does not build, or does not end: its failure, and the others still run)
+            return workdir, subprocess.CompletedProcess([name], 1, "", f"{error}\n")
+
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        running = {pool.submit(run, name): name for name in names}
+        for done in concurrent.futures.as_completed(running):
+            name = running[done]
+            workdir, result = done.result()
+            # (the stats' last lines: what it ran)
+            tail = [line for line in result.stderr.splitlines() if line.startswith(("stat::", "Done", "#", "=="))]
+            print(f"{name}: exit {result.returncode}, {workdir}")
+            print("\n".join(tail[-6:]))
+            if result.returncode != 0:
+                failed.append(name)
+                print(result.stderr[-6000:])
+                if options.keep_failures:
+                    for found in workdir.glob("*-*"):
+                        if found.is_file() and found.name.split("-")[0] in ("crash", "timeout", "leak", "oom"):
+                            shutil.copy(found, Path(options.keep_failures) / f"{name}-{found.name}")
+            else:
+                shutil.rmtree(workdir, ignore_errors=True)
+            sys.stdout.flush()
+    if failed:
+        print(f"failed: {', '.join(sorted(failed))}")
     return 1 if failed else 0
 
 

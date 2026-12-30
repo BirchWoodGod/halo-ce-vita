@@ -44,28 +44,13 @@ symbols in this file:
 #include "bitmaps/bitmap_color_conversion.h"
 #include "cseries/errors.h"
 #include "real_math.h"
-/* The January object retains out-of-line copies of the D3D inline wrappers.
- * The stock XDK definition of D3DINLINE (static __forceinline) reproduces all
- * nine wrappers, including IDirect3DDevice8_SetRenderState's 0x220-byte body.
- * Do not replace them with handwritten Microsoft dispatchers or override the
- * XDK's inline policy: taking an address or weakening __forceinline changes
- * their emitted ABI and code shape.
- * Keep this note's line count stable: debug records encode the source lines
- * of these functions and are part of the whole-object regression evidence.
- *
- * code_00162ea0 = D3DDevice_SetRenderState
- * code_00163050 = D3DDevice_SetTextureStageState
- * code_001630a0 = IDirect3DDevice8_SetRenderState
- * code_001632c0 = IDirect3DDevice8_SetTextureStageState
- * code_00163320 = IDirect3DDevice8_SetVertexShaderConstant
- * code_00163340 = IDirect3DDevice8_SetVertexData2f
- * code_00163360 = IDirect3DDevice8_SetVertexDataColor
- * code_00163370 = IDirect3DDevice8_Begin
- * code_00163380 = IDirect3DDevice8_End
- */
+/* (drawn through the renderer interface, render_device.h: its transitional
+backend makes the same Direct3D 8 calls this file made before, so the
+retail object's out-of-line copies of the D3D inline wrappers, code_00162ea0
+to code_00163380 above, are no longer this file's) */
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_console_vars.h"
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 
 /* ---------- constants */
@@ -141,7 +126,7 @@ void rasterizer_set_pixel_shader(
 
 /* ---------- globals */
 
-extern void *global_d3d_device;
+/* (global_d3d_device: render_device_d3d8.h) */
 extern struct pixel_shader_definition pixel_shader;
 
 /* ---------- public code */
@@ -186,28 +171,16 @@ void rasterizer_text_begin(
 			24,
 			!parameters->map[1] || !parameters->meter_parameters);
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_NONE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHABLENDENABLE,
-			TRUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
+		/* (only the parts this file sets: the front face, depth writes and
+		compare are the game's other files', the blend's factors and
+		operation the framebuffer blend function's, set next. No z bias:
+		the enables off, and amounts of a z bias of 0) */
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+		rd_set_color_write(1 | 2 | 4);
+		rd_set_blend_parts(_rd_blend_enable_bit, TRUE, 0, 0, 0);
+		rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
+		rd_set_depth_bias(FALSE);
+		rd_set_depth_bias_amounts(0.0f, 0.0f);
 		rasterizer_set_framebuffer_blend_function(
 			parameters->framebuffer_blend_function);
 
@@ -274,16 +247,8 @@ void rasterizer_text_begin(
 		texture_constants[5][2] = 0.0f;
 		texture_constants[5][3] = 0.0f;
 
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-68,
-			vertex_constants,
-			5);
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-63,
-			texture_constants,
-			6);
+		rd_set_constants(-68, &vertex_constants[0][0], 5);
+		rd_set_constants(-63, &texture_constants[0][0], 6);
 
 		map_index = 0;
 map_loop:
@@ -300,32 +265,20 @@ map_loop:
 			 * flow and VC7's direct signed-index loop shape. */
 			if (bitmap)
 			{
+				struct rd_sampler sampler;
+
 				rasterizer_set_texture_bitmap_data(map_index, bitmap);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_ADDRESSU,
-					parameters->clamp[map_array_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_ADDRESSV,
-					parameters->clamp[map_array_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_MAGFILTER,
-					parameters->point_filtering ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_MINFILTER,
-					parameters->point_filtering ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device,
-					map_array_index,
-					D3DTSS_MIPFILTER,
-					parameters->point_filtering ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+				/* (only the parts this file sets: what the game leaves in a
+				stage's w addressing differs from draw to draw. The texture
+				is rasterizer_set_texture_bitmap_data's) */
+				csmemset(&sampler, 0, sizeof(sampler));
+				sampler.size = RD_SIZE(struct rd_sampler);
+				sampler.address[0] = sampler.address[1] =
+					parameters->clamp[map_array_index] ? _rd_address_wrap : _rd_address_clamp;
+				sampler.magnify = sampler.minify = sampler.mip =
+					parameters->point_filtering ? _rd_filter_point : _rd_filter_linear;
+				rd_set_sampler_parts(map_array_index, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit |
+					_rd_sampler_magnify_bit | _rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
 				map_index++;
 			}
 			else
@@ -391,16 +344,16 @@ maps_done:
 		}
 
 		rasterizer_set_pixel_shader(&pixel_shader);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			0x901);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 		rasterizer_set_vertex_shader_permutation(4, 8, FALSE);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ALPHAKILL,
-			0);
+		{
+			struct rd_texture_stage texture_stage;
+
+			/* (no alpha kill; the stage's other state as it was) */
+			csmemset(&texture_stage, 0, sizeof(texture_stage));
+			texture_stage.size = RD_SIZE(struct rd_texture_stage);
+			rd_set_texture_stage_parts(0, _rd_stage_alpha_kill_bit, &texture_stage);
+		}
 	}
 
 	return;
@@ -409,9 +362,6 @@ maps_done:
 void rasterizer_text_draw_character(
 	struct rasterizer_text_vertex const *vertices)
 {
-	boolean success;
-	short vertex_index;
-
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_text.c",
 		216,
@@ -420,73 +370,35 @@ void rasterizer_text_draw_character(
 	if (rasterizer_debug_options.draw_dynamic_screen_geometry &&
 		global_window_parameters.rasterizer_target == 0)
 	{
-		success = IDirect3DDevice8_Begin(
-			global_d3d_device,
-			D3DPT_TRIANGLEFAN) >= 0;
-		for (vertex_index = 0; vertex_index < 4; vertex_index++)
+		/* (the color, the texture coordinates, then the position, as the
+		game's immediate mode had them) */
+		static struct rd_vertex_element const elements[3] =
 		{
-			if (IDirect3DDevice8_SetVertexDataColor(
-				global_d3d_device,
-				9,
-				vertices[vertex_index].color) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexDataColor(global_d3d_device, 9, vertices[vertex_index].color)");
-			}
+			{ 9, 0, _rd_vertex_color, 0, offsetof(struct rasterizer_text_vertex, color), 0 },
+			{ 4, 0, _rd_vertex_float2, 0, offsetof(struct rasterizer_text_vertex, u), 0 },
+			{ 0, 0, _rd_vertex_float2, 0, offsetof(struct rasterizer_text_vertex, x), 0 },
+		};
+		static rd_layout layout;
+		struct rd_stream stream;
+		uint32_t offset;
+		void *memory;
 
-			if (IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				4,
-				vertices[vertex_index].u,
-				vertices[vertex_index].v) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexData2f(global_d3d_device, 4, vertices[vertex_index].texcoord.u, vertices[vertex_index].texcoord.v)");
-			}
-
-			if (IDirect3DDevice8_SetVertexData2f(
-				global_d3d_device,
-				0,
-				vertices[vertex_index].x,
-				vertices[vertex_index].y) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexData2f(global_d3d_device, VSDE_VERTEX, vertices[vertex_index].position.x, vertices[vertex_index].position.y)");
-			}
-		}
-
-		if (IDirect3DDevice8_End(global_d3d_device) >= 0 && success)
+		if (!layout.id)
+			layout = rd_layout_make(elements, 3);
+		memory = rd_frame_alloc(4 * sizeof(*vertices), &offset);
+		if (!memory)
 		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_End(global_d3d_device)");
-		}
-
-		if (!success)
 			error(2, "### ERROR rasterizer_text_draw_character failed");
+			return;
+		}
+		csmemcpy(memory, vertices, 4 * sizeof(*vertices));
+		csmemset(&stream, 0, sizeof(stream));
+		stream.buffer.id = RD_FRAME_MEMORY;
+		stream.offset = offset;
+		stream.stride = sizeof(*vertices);
+		rd_set_layout(layout);
+		rd_set_streams(&stream, 1);
+		rd_draw(_rd_primitive_triangle_fan, 0, 4);
 	}
 
 	return;

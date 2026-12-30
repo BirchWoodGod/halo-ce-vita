@@ -1,0 +1,7 @@
+{
+  "about": "the clean-up of a Custom Edition server's game settings before our network game takes them: the map against the join challenge's, the game type, and every roster number put in range",
+  "harness": "port/linux/tests/ce_settings_fuzz.c",
+  "sources": ["port/linux/src/ce_settings.c"],
+  "flags": ["-std=gnu11"],
+  "max_len": 2048
+}

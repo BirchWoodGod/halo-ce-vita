@@ -92,7 +92,7 @@ void scenery_place(
 {
 	object_add_scenario_permutation(
 		object_index,
-		(struct scenario_object_permutation *)((byte *)scenario_scenery + sizeof(struct scenario_object_datum)));
+		(struct scenario_object_permutation *)((byte *)scenario_scenery + sizeof(struct scenario_object_datum))); HALO2_HOOK_SCENERY_PLACE(object_index, scenario_scenery);
 
 	return;
 }
@@ -231,7 +231,7 @@ static void scenery_animation_start_private(
 	/* port: an object deleted since the script had it is none (#1861) */
 	if (object_try_and_get(object_index) && animation_graph_index != NONE)
 	{
-		scenery = scenery_get(object_index);
+		scenery = scenery_get(object_index); HALO2(h2_object_sleep_wake(object_index);)
 		animation_graph = animation_graph_definition_get(animation_graph_index);
 		animation_index = animation_graph_get_animation_by_name(animation_graph_index, animation_name);
 		if (animation_index != NONE)
@@ -260,3 +260,43 @@ static void scenery_animation_start_private(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 level's scenery placed (Project Ark's
+scenery_place): its Halo 2 unique id - the permutation's other unused
+word, h2_level.c's - its baked light's key (h2_lighting.h), and its
+placement's scale, Halo 2's, which the level builder writes in the
+permutation's first unused word: the beach bushes 2 to 4 times their
+model's size, its node matrices and bounds again, scaled */
+#include <string.h>
+void halo2_scenery_placed(
+	long object_index,
+	struct scenario_scenery_datum *scenario_scenery)
+{
+{
+	extern boolean h2_rules_level(void);
+	struct scenario_object_permutation const *permutation = (struct scenario_object_permutation const *)
+		((byte const *)scenario_scenery + sizeof(struct scenario_object_datum));
+	real scale;
+
+	memcpy(&scale, &permutation->unused2[0], sizeof(scale));
+	/* (and its Halo 2 unique id, the other unused word: its baked
+	light's key - port/linux/game/h2_lighting.h) */
+	if (h2_rules_level())
+	{
+		extern void h2_lighting_baked_object_placed(long object_index, unsigned long uid);
+
+		h2_lighting_baked_object_placed(object_index, (unsigned long)permutation->unused2[1]);
+	}
+	if (h2_rules_level() && scale > 0.05f && scale < 20.f && scale != 1.f)
+	{
+		struct object_datum *object = object_get(object_index);
+
+		object_disconnect_from_map(object_index);
+		object->object.scale = scale;
+		object_compute_node_matrices(object_index);
+		object_reconnect_to_map(object_index, NULL);
+	}
+}
+}
+#endif

@@ -1,8 +1,8 @@
 /*
 ABOUT.C
 
-The About screen's page (about.h): CHUPATHINGY, CONTRIBUTORS, THANKS and a
-LICENSES row, top to bottom, as lines that scroll; the LICENSES row opens
+The About screen's page (about.h): CHUPATHINGY, CONTRIBUTORS, THANKS, NOTICES
+and a LICENSES row, top to bottom, as lines that scroll; the LICENSES row opens
 the list of what Chupathingy uses and their licenses in its place. The same
 words as the README's Credits, by handle only.
 
@@ -17,6 +17,9 @@ where the Guide is (HALO_GUIDE). The consoles have no Guide yet
 
 #include "about.h"
 #include "build_identity.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #include "ui_overlay.h"
 
 #include <stdio.h>
@@ -51,33 +54,41 @@ static const struct about_entry page[] =
 	{ _line_gap, NULL },
 
 	{ _line_heading, "CONTRIBUTORS" },
-	{ _line_text, "Tyberious, thelinkin3000, xshxdex98, zimm3rmann, nsafran1217, saulob, natsu-anon, lantos1618, "
-		"pfista, JoshRob297, HiIAmMoot, oatkrs, Renkoto, JizzyRivers, startupfoundry, pastudan, chestahh, "
-		"mOTA-lEV, bitmoda, theLlamaNet." },
+	{ _line_text, "BirchWoodGod, chestahh, xshxdex98, JizzyRivers, thelinkin3000, Renkoto, JoshRob297, HiIAmMoot, "
+		"Tyberious, ugoboom, startupfoundry, pastudan, goatbutt and the OpenH1 team, hkmodd, mOTA-lEV, "
+		"PeterRichardsonGolf, FulGerNet, oatkrs, lantos1618, pfista, nsafran1217, zimm3rmann, saulob, bitmoda "
+		"and natsu-anon." },
 	{ _line_gap, NULL },
 
 	{ _line_heading, "THANKS" },
+	{ _line_text, "bnunu and MrBruh." },
+	{ _line_text, "Halo PC map reports: Sabriel and ugoboom." },
+	{ _line_text, "Grifball playtesting: Sabriel, roundzabout and Mega." },
+	{ _line_text, "Guven and hispanorum." },
+	{ _line_text, "Security reports: nickarcade." },
+	{ _line_text, "Chimera (SnowyMouse, Aerocatia, Cambidd), OpenSauce (Kornner Studios), reclaimer (Sigmmma), SPV3, "
+		"HaloNet, the HAC2 map repository and MacGamingMods." },
+	{ _line_text, "Testing: FASTNOOB, FLTHY, Fujibayashi Kyou, Mega, OpenRift, roundzabout, Sabriel, Shadow Phoenix, snapchipper, TanFlo, ugoboom and Wonka." },
+	{ _line_text, "Console testing: BoganEsky, claire, deeechrome, grizz_85, JanusDuo, LD50 II, LukeShortCloud, magoostus, re4thewin, The Real Napsta, TomiG117, UncookedMoa, X-ISO, xpb4me and Xiyl." },
+	{ _line_gap, NULL },
+
+	{ _line_heading, "NOTICES" },
+	{ _line_text, "Dynamic Lighting, Dynamic Shadows and shared renderer optimisations by chestahh, originally developed for GulchCE." },
+	{ _line_text, "Based on work by goatbutt and the OpenH1 team, used under GPL-3.0 with their permission." },
+	{ _line_text, "Xbox HRTF and reverb models: OpenH1, brought into GulchCE by chestahh." },
+	{ _line_text, "mOTA-lEV's OpenCE-Faber work is used under GPL-3.0 with his permission." },
 	{ _line_text, "HUD art: Aerocatia and Jessie (Halo PC Restored)." },
 	{ _line_text, "Interface font: fizzy (Cyborg Interface Gothic)." },
 	{ _line_text, "Controller icons: snapchipper." },
 	{ _line_text, "UI art (HD controller buttons): DKrumpp." },
-	{ _line_text, "HD HUD testing: ugoboom." },
-	{ _line_text, "Chimera: SnowyMouse, Aerocatia, Cambidd and contributors (and its Lua API)." },
-	{ _line_text, "Xbox 3D sound and reverb: the OpenH1 contributors and chestahh." },
-	{ _line_text, "Security reports: nickarcade." },
+	{ _line_text, "Xbox 360 and Xbox Slim buttons: chester." },
+	{ _line_text, "Dark Gems buttons: saulob and MrBruh (OpenCE), by way of OpenH1." },
 	{ _line_text, "Grifball court: SlappyThePirate." },
-	{ _line_text, "Testing: FASTNOOB, FLTHY, Fujibayashi Kyou, Mega, OpenRift, roundzabout, Sabriel, Shadow Phoenix, snapchipper, TanFlo, ugoboom and Wonka." },
-	{ _line_text, "Console testing: BoganEsky, claire, deeechrome, grizz_85, JanusDuo, LD50 II, LukeShortCloud, magoostus, re4thewin, The Real Napsta, TomiG117, UncookedMoa, X-ISO, xpb4me and Xiyl." },
-	{ _line_text, "HaloMD map names: MacGamingMods." },
-	{ _line_text, "Map downloads: HaloNet and the HAC2 map repository." },
 	{ _line_gap, NULL },
 	{ _line_text, "Built on the Halo decompilation by punpckhdq and bnunu." },
 	{ _line_text, "Began as a fork of OpenCE, up to October 9, 2026." },
-	{ _line_text, "Fixes from OpenCE contributors: startupfoundry, "
-		"xshxdex98, hkmodd, eltanschauung, justinfilip, bertoaldo, addisonbair, thelinkin3000, bmanturner, "
-		"chestahh, FDervish, frankyfife, actes2, crowtrx and MrBruh." },
-	{ _line_text, "Also from OpenCE: the icon's helmet and Custom Edition loader findings (MrBruh), the wire format "
-		"tool (addisonbair and MrBruh), Custom Edition map findings (bnunu)." },
+	{ _line_text, "OpenCE fixes from before its license change keep their authors in the history. "
+		"The icon is MrBruh's helmet, with tusks." },
 	{ _line_gap, NULL },
 
 	{ _line_licenses, "LICENSES" },
@@ -96,14 +107,16 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Lua: MIT." },
 	{ _line_text, "Chimera's Lua API: GPL-3.0." },
 	{ _line_text, "tomlc17: MIT." },
-	{ _line_text, "musl's maths: MIT." },
+	{ _line_text, "musl's math: MIT." },
 	{ _line_text, "Expat: MIT." },
 	{ _line_text, "Monocypher: BSD-2-Clause or CC0." },
 	{ _line_text, "zlib: zlib License." },
 	{ _line_text, "Zstandard: BSD-3-Clause." },
 	{ _line_text, "LZMA SDK decoder (Igor Pavlov): public domain." },
 	{ _line_text, "Opus: BSD-3-Clause." },
-	{ _line_text, "bcdec: MIT." },
+	{ _line_text, "Jolt Physics: MIT." },
+	{ _line_text, "TLSF: BSD-3-Clause." },
+	{ _line_text, "FFmpeg (the movies): LGPL-2.1 or later." },
 	{ _line_text, "SMAA: MIT." },
 	{ _line_text, "QR Code generator (Project Nayuki): MIT." },
 	{ _line_text, "bgfx, bx and bimg (Branimir Karad\xC5\xBEi\xC4\x87): BSD-2-Clause." },
@@ -111,12 +124,15 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Steam link code (Milenko x Horrible Dev): MIT." },
 	{ _line_gap, NULL },
 	{ _line_text, "Cyborg Interface Gothic (fizzy): SIL OFL." },
-	{ _line_text, "Chupathingy Titles (Newtown by Roger White, public domain): SIL OFL." },
+	{ _line_text, "Chupathingy Titles (Halo Classic Title by Aaron Summers, CC0; OpenRift): SIL OFL." },
 	{ _line_text, "Overpass: SIL OFL." },
+	{ _line_text, "Hack (the console): MIT and the Bitstream Vera License." },
 	{ _line_text, "Noto Sans (letters Cyborg lacks): SIL OFL." },
 	{ _line_text, "Kenney's Input Prompts: CC0." },
 	{ _line_text, "Controller icons (snapchipper): CC0." },
 	{ _line_text, "HD controller buttons (DKrumpp): used with permission." },
+	{ _line_text, "Xbox 360 and Xbox Slim buttons (chester): GPL-3.0, with his permission." },
+	{ _line_text, "Dark Gems buttons (saulob, MrBruh): CC0." },
 	{ _line_text, "Platform logos: Simple Icons (CC0) and Wikimedia Commons (public domain)." },
 	{ _line_text, "BSD Daemon used with permission." },
 	{ _line_text, "Halo PC Restored HUD art: with Aerocatia's permission." },
@@ -222,8 +238,16 @@ void about_version(char *text, int size)
 
 void about_platform(char *text, int size)
 {
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build, and the Deck it runs on: steam_deck_model.h) */
+	const char *deck = steam_deck_model_name(steam_deck_model());
+
+	snprintf(text, (size_t)size, "%s %s, %d-bit, the Steam Deck build%s%s", build_identity_platform(),
+		build_identity_architecture(), (int)sizeof(void *) * 8, deck ? ", on a " : "", deck ? deck : "");
+#else
 	snprintf(text, (size_t)size, "%s %s, %d-bit", build_identity_platform(), build_identity_architecture(),
 		(int)sizeof(void *) * 8);
+#endif
 }
 
 static void version_text(char *text, int size)

@@ -48,6 +48,12 @@ void hud_initialize_nav_points(
 	void);
 void hud_initialize_nav_points_for_new_map(
 	void);
+/* port: the nav points past the Xbox's 4 kept with a checkpoint
+(hud_nav_points.c) */
+void hud_nav_points_game_state_saving(
+	void);
+void hud_nav_points_game_state_loaded(
+	void);
 void hud_dispose_nav_points_from_old_map(
 	void);
 void hud_dispose_nav_points(
@@ -122,6 +128,10 @@ boolean hud_nav_point_color(
 #endif
 short find_nav_point(
 	char const *name);
+/* port: find_nav_point's search, NONE with no error (Headhunter's skull on
+the hills: port/linux/game/headhunter.c) */
+short hud_nav_point_index(
+	char const *name);
 short hud_get_nav_point_render_type(
 	short local_player_index,
 	union real_point3d const *head,
@@ -132,6 +142,16 @@ void custom_render_nav_point(
 	union real_point3d const *position,
 	short nav_index,
 	short waypoint_type);
+/* port: custom_render_nav_point's, a goal's: with no arrow at the screen's
+edge when in_view_only (game_engine.c's _radar_nav_point_in_view), and the
+fallback's arrow (NULL for none) for a view the arrow has no sprite for */
+void hud_render_nav_point(
+	short local_player_index,
+	union real_point3d const *position,
+	short nav_index,
+	short waypoint_type,
+	boolean in_view_only,
+	char const *fallback_name);
 
 /* ---------- prototypes/HUD_SOUNDS.C */
 

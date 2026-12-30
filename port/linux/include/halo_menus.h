@@ -2,7 +2,7 @@
 HALO_MENUS.H
 
 The menus written in XML (port/assets/menus, and a menus folder beside
-config.toml), as the platform layer reads them (port/linux/src/menu_files.c)
+config.toml), as the platform layer reads them (port/common/ui/host/menu_files.c)
 for the game, which builds them into widget tags when ui.map loads
 (port/linux/game/menu_tags.c). Plain C89 types, for both: each element keeps
 its attributes as written, and the file and line it came from; the game reads
@@ -23,6 +23,9 @@ them.
 numbered from here, clear of the Xbox's (0 to 101 and 0 to 40) and the PC's
 (to 189 and 58) */
 #define PC_MENU_FUNCTION_BASE 256
+/* the PC version's "main menu quit game", by the PC's own number, as a Custom
+Edition map's widgets name it (ui_widget_event_handler_functions.c) */
+#define PC_MAIN_MENU_QUIT_GAME_FUNCTION 107
 
 /* a frame: a PNG drawn at width by height, or the map's bitmap's frame
 (map: its bitmap group tag, index: the bitmap's number in it), drawn as the
@@ -136,8 +139,6 @@ struct halo_menus
 	long conditional_count;
 	struct halo_menu_replace *replaces;
 	long replace_count;
-	/* the main menu: <menus root="..."> (the last given), else "main_menu" */
-	char const *root;
 };
 
 /* the menus, read from the files (once; the same each call after); NULL if

@@ -7,7 +7,6 @@ enum mcc_script_effect {
     MCC_EFFECT_COUNT
 };
 #define MCC_EFFECT_MASK 127u
-boolean mcc_script_effect_global(char const *name);
 void mcc_script_effects_begin(void);
 void mcc_script_effects_dispose(void);
 unsigned long mcc_script_effects_snapshot(void);

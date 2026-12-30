@@ -567,7 +567,9 @@ void game_state_read_core(
 	sprintf(path, "d:\\core\\%s", name);
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
 		NULL);
-	match_vassert(
+	/* port: evaluated in every build (match_vassert_evaluated): the read is
+	the work, and a console's build without asserts never read the core */
+	match_vassert_evaluated(
 		"c:\\halo\\SOURCE\\saved games\\game_state_xbox.c",
 		226,
 		file != INVALID_HANDLE_VALUE && game_state_read_in_place(file, buffer_size),
@@ -586,8 +588,10 @@ void game_state_read_core(
 	sprintf(path, "d:\\core\\%s", name);
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
 		NULL);
-	/* port: read beside the game state, and taken once checked */
-	match_vassert(
+	/* port: read beside the game state, and taken once checked; evaluated
+	in every build (match_vassert_evaluated): the read is the work, and a
+	console's build without asserts never read the core */
+	match_vassert_evaluated(
 		"c:\\halo\\SOURCE\\saved games\\game_state_xbox.c",
 		226,
 		image && file != INVALID_HANDLE_VALUE &&
@@ -613,7 +617,16 @@ static __inline boolean game_state_get_persistent_storage_path(
 {
 	boolean result;
 
-	result = player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE;
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
+	boolean determinism_campaign_active(void);
+
+	if (determinism_campaign_active())
+	{
+		strcpy(path, "u:\\bench\\");
+		return TRUE;
+	}
+#endif
+	result = HALO2_ELSE((HALO2_MODE() ? halo2_profile_directory(path) : player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE), player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE);
 
 	return result;
 }
@@ -654,7 +667,7 @@ static HANDLE game_state_open_persistent_storage(
 		{
 			game_state_get_persistent_storage_path(path);
 		}
-		strcat(path, "savegame.bin");
+		strcat(path, HALO2_ELSE((HALO2_MODE() ? halo2_save_file_name() : "savegame.bin"), "savegame.bin"));
 
 		file = CreateFileA(path, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, 0,
 			NULL);
@@ -922,13 +935,33 @@ boolean game_state_read_persistent_storage_header(
 	long header_size)
 {
 	char path[256];
-	HANDLE file;
-	unsigned long bytes_read;
-	boolean result = FALSE;
 
 	if (!game_state_get_persistent_storage_path(path))
 		return FALSE;
-	strcat(path, "savegame.bin");
+	return game_state_read_persistent_storage_header_in(path, header, header_size);
+}
+
+/* port: as game_state_read_persistent_storage_header, the saved game in a
+profile's folder given (its path, ending in a backslash or not), not player
+1's active profile's (SPV3's launcher's resume, spv3_mode.c) */
+boolean game_state_read_persistent_storage_header_in(
+	char const *directory,
+	void *header,
+	long header_size)
+{
+	char path[256];
+	HANDLE file;
+	unsigned long bytes_read;
+	boolean result = FALSE;
+	size_t length = directory ? strlen(directory) : 0;
+
+	/* port: room for the longest name a profile's save has (ODST's, h2_port_stubs.c) */
+	if (!length || length + sizeof("\\savegame_odst.bin") > sizeof(path))
+		return FALSE;
+	strcpy(path, directory);
+	if (path[length - 1] != '\\')
+		strcat(path, "\\");
+	strcat(path, HALO2_ELSE((HALO2_MODE() ? halo2_save_file_name() : "savegame.bin"), "savegame.bin"));
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
@@ -965,7 +998,7 @@ void *game_state_read_persistent_storage_image(
 
 	if (!game_state_get_persistent_storage_path(path))
 		return NULL;
-	strcat(path, "savegame.bin");
+	strcat(path, HALO2_ELSE((HALO2_MODE() ? halo2_save_file_name() : "savegame.bin"), "savegame.bin"));
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return NULL;

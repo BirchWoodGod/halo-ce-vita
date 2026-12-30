@@ -73,8 +73,6 @@ been drawn as, or, with none, further than a world unit) */
 #if !defined(HALO_CONSOLE_NO_NETWORK_TEST) && defined(HALO_GAME_BROWSER)
 #define NET_MONITOR_BUILT
 
-/* whether this run is the monitor */
-int net_monitor_active(void);
 /* a distributed message from the host: its kind and size, whether it came in
 a batch (a batch's own size holds its messages'), and whether its tick
 (game_time) is a sample of the host's tick rate (a datagram's outermost) */
@@ -100,14 +98,14 @@ line (a notice shown in the chat); its length and, but for a player's, its
 text (a player's is never kept) */
 void net_monitor_chat(int channel, int length, char const *text);
 void net_monitor_warning(int warning, int type, int size);
-/* the player's name for this run (debug.monitor_name), over the profile's */
+/* the player's name for this run (debug.monitor_name; an automated network
+test's, debug.network_test_name), over the profile's */
 void net_monitor_player_name(wchar_t *name, int size);
 /* each frame (network_test.c) */
 void net_monitor_update(int main_menu_loaded, float seconds);
 
 #else
 
-#define net_monitor_active() 0
 #define net_monitor_message_in(type, size, game_time, in_batch, tick_sample) ((void)0)
 #define net_monitor_game_message(message_type, packet_type, size, stream) ((void)0)
 #define net_monitor_notice(text, length) ((void)0)

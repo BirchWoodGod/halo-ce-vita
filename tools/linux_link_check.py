@@ -14,9 +14,9 @@ tools/server_build.py) imports nothing, so there it rejects the objects'
 references to wide character functions that no object defines, which the C
 library would have supplied.
 
-The units built with the host's own ABI and its 32-bit wchar_t, Jolt
-Physics and its C face (tools/linux_build.py, JOLT_DIR), may call them: a
-C++ library's inline code does (libc++'s std::find over 32-bit integers
+The units built with the host's own ABI and its 32-bit wchar_t, Rukus
+(Jolt Physics and its C interface) and the C faces on it
+(tools/linux_build.py, RUKUS_DIR), may call them: a C++ library's inline code does (libc++'s std::find over 32-bit integers
 calls wmemchr, in Jolt's ConvexHullBuilder), and there they read what the
 C library expects. A wide function only those units call is let through.
 
@@ -66,7 +66,7 @@ WIDE_FUNCTION = re.compile(r"(wcs|wmem|[a-z]*wprintf|towlower|towupper|isw)")
 
 # the objects built with the host's ABI (a 32-bit wchar_t): Jolt's units and
 # its C face (tools/linux_build.py, jolt_sources)
-HOST_ABI_OBJECT = re.compile(r"(^|/)(port/third_party/jolt/.*|port/linux/game/physics_jolt)\.o$")
+HOST_ABI_OBJECT = re.compile(r"(^|/)(port/third_party/rukus/.*|port/common/modes/ragdolls/game/physics_jolt|port/linux/game/halo2/h2_physics_jolt)\.o$")
 
 
 def wide_callers(objects: List[str]) -> Dict[str, Set[str]]:

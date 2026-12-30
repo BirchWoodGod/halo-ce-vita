@@ -896,7 +896,7 @@ boolean structure_test_vector(
 			struct structure_bsp *structure = global_structure_bsp_get();
 
 			*collision_point = collision.point;
-			if (structure_render_surface_from_point_and_leaf(
+			if ((structure_render_surface_from_point_and_leaf(
 				collision_point,
 				collision.location.leaf_index,
 				collision.plane_designator & LONG_MAX,
@@ -904,7 +904,7 @@ boolean structure_test_vector(
 				material_index,
 				surface_index,
 				s,
-				t) &&
+				t) HALO2(|| h2_lighting_surface_at_point(collision_point, lightmap_index, material_index, surface_index, s, t))) &&
 				TAG_BLOCK_GET_ELEMENT(
 					&structure->lightmaps,
 					*lightmap_index,
@@ -1085,13 +1085,18 @@ void structure_get_planar_fog(
 					&structure->fog_planes,
 					cluster->fog_reference & SHORT_MAX,
 					struct structure_fog_plane_render);
-				/* BUG: January and two independent later reconstructions scale
-				 * the authored animation distance by a literal zero, disabling
-				 * planar-fog motion. */
+				/* The authored animation distance is scaled by a literal zero,
+				 * so planar fog never moves. The retail Xbox game does the same
+				 * (0x000521cf: the distance times a 0.0f constant), so this is
+				 * kept as it is. */
 				offset = definition->animation_distance * 0.0f;
 
 				fog->plane.d += offset;
 				scale_vector3d(&fog->plane.n, offset, &vector_offset);
+				/* port: (Halo 2 mode) not while a movie plays: the frame draws no
+				structure then, which is what takes the offset back, and the next
+				frame halted on it (the main menu under its intro movie) */
+				HALO2(boolean bink_playback_in_progress(void); if (!bink_playback_in_progress()))
 				structure_render_set_fog_offset(&vector_offset);
 			}
 

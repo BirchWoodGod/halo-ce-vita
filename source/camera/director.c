@@ -118,15 +118,16 @@ symbols in this file:
 /* ---------- headers */
 
 #include "director.h"
-#include "mcc_camera.h" /* port: port/linux/game/mcc_camera.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "mcc_camera.h" /* port: port/common/mcc/game/mcc_camera.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 
 #include "camera_scripting.h"
 #include "dead_camera.h"
 #include "coop_spectate.h" /* port: port/linux/game/coop_spectate.c */
-#include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
+#include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
+#include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #include "editor_flying_camera.h"
 #include "first_person_camera.h"
 #include "flying_camera.h"
@@ -143,7 +144,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #ifndef HALO_CONSOLE_NO_FORGE
-#include "forge.h" /* port: port/linux/game/forge.c */
+#include "forge.h" /* port: port/common/modes/forge/game/forge.c */
 #endif
 
 /* network_game_globals.c's */
@@ -248,7 +249,7 @@ boolean *director_camera_scripted;
 /* ---------- public code */
 
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
-/* port/linux/src/xinput_sdl.c */
+/* port/common/input/host/xinput_sdl.c */
 int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up, int *down, int *switch_key,
 	float *wheel);
 #endif
@@ -257,8 +258,9 @@ int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up,
 gamepad (the desktop's first: halo_linux_debug_camera_input): the middle
 button held flies a free camera, R raises it and F lowers it, the wheel
 turned while the middle button is held changes its speed (up faster), and
-Backspace held switches the camera as the black button (RB) does. None on
-a console (HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS). */
+Backspace held switches the camera (as the black button, RB, does outside a
+game: director_update_controls). None on a console
+(HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS). */
 static void director_debug_keys_read(
 	short gamepad_index,
 	boolean free_camera,
@@ -359,6 +361,9 @@ void director_dispose_from_old_map(
 	}
 
 	*director_camera_scripted = FALSE;
+	/* port: (Stubbs mode: camera_scripting.c) */
+	if (stubbs_mode_active())
+		scripted_camera_forget_animation();
 	return;
 }
 
@@ -449,6 +454,9 @@ short director_desired_perspective(
 				third_person_on_enter = TEST_FLAG(seat->flags, _unit_seat_third_person_on_enter_bit);
 				if (TEST_FLAG(seat->flags, _unit_seat_third_person_camera_bit))
 					following = TRUE;
+				HALO2({ /* port: every seat of a Halo 3 vehicle is third person (the Mongoose's
+					passenger seat, its stand-in's, was first person) */ boolean h3_vehicle_seat_third_person(long vehicle_index);
+					if (h3_vehicle_seat_third_person(unit->object.parent_object_index)) following = TRUE; })
 				if (third_person_on_enter)
 				{
 					if (unit->unit.animation.state == _unit_state_entering_seat)
@@ -480,8 +488,13 @@ short director_desired_perspective(
 		*perspective = _director_perspective_third_person;
 		following = TRUE;
 	}
+	/* port: a Halo 3 turret carried off its mount (missile pod,
+	flamethrower) seen from behind, as Halo 3 shows it: no first-person model
+	for it in the maps (h3_weapon_camera.c) */
+	HALO2({ boolean h3_weapon_camera_following(long unit_index); if (h3_weapon_camera_following(unit_index)) {
+		*perspective = _director_perspective_third_person; following = TRUE; } })
 	/* port: Stubbs mode's camera behind Stubbs, the same for drawing and
-	aiming (port/linux/game/stubbs_player.c) */
+	aiming (port/common/modes/stubbs/game/stubbs_player.c) */
 	if (stubbs_mode_active() && stubbs_player_camera_following(unit_index, perspective))
 		following = TRUE;
 
@@ -506,8 +519,8 @@ desktops it is the player's, in the save root (port/linux/src/xbox_files.c),
 not beside the maps. Saving and loading act on the first local player, the
 one whose view is shown (the active player need not be the first slot: a
 game started from a controller in another port), and do nothing with none
-(a dedicated server). Map scripts can't call either
-(hs_function_allowed_in_maps): a map must not write files. */
+(a dedicated server). A downloaded map's scripts can't save it
+(hs_functions_denied_to_downloaded_maps): such a map must not write files. */
 void director_save_camera(
 	void)
 {
@@ -759,6 +772,7 @@ static void director_rotate_cameras(
 	return;
 }
 
+HALO2(boolean h3_chase_camera_cut(long unit_index);)
 static void director_choose_game_perspective(
 	short local_player_index,
 	boolean force)
@@ -780,7 +794,7 @@ static void director_choose_game_perspective(
 				director_set_camera(
 					local_player_index,
 					(director_camera_update_proc)following_camera_update,
-					!force);
+					!force HALO2(&& !h3_chase_camera_cut(unit_index)));
 			}
 		}
 		else if (force || director->camera_proc == (director_camera_update_proc)following_camera_update)
@@ -852,7 +866,7 @@ static void director_choose_camera_game(
 		the level's first checkpoint, watches too */
 		boolean use_dead_camera = player->unit_index == NONE &&
 			(player->statistics.deaths > 0 || players_coop_waiting_to_start(player_index) ||
-				late_join_waiting(player_index));
+				late_join_waiting(player_index) || host_rules_host_spectates(player_index));
 
 		/* (port: not a client in another's game, the host's rules: a flying
 		camera would see all of it, and one behind the player round its
@@ -868,18 +882,30 @@ static void director_choose_camera_game(
 				(port/linux/game/coop_spectate.c), or its own body if nobody is
 				alive; in multiplayer, one with a long wait to respawn follows a
 				living player once the death camera is done
-				(port/linux/game/follow_camera.c) */
-				long watched_unit_index = coop_spectating() ? coop_spectate_unit(local_player_index) :
+				(port/common/ui/game/follow_camera.c) */
+				boolean coop = coop_spectating();
+				long watched_unit_index = coop ? coop_spectate_unit(local_player_index) :
 					follow_camera_unit(local_player_index);
+				/* port: NONE asks dead_camera_new for the body. A respawn and
+				another death can fall between frames, leaving the camera on
+				the last teammate. In co-op, compare the actual target in
+				either case. */
+				long target_unit_index = watched_unit_index != NONE ? watched_unit_index : player->dead_unit_index;
 
 				if (director->camera_proc != (director_camera_update_proc)dead_camera_update ||
-					(watched_unit_index != NONE &&
+					(coop && ((struct dead_camera *)director->camera_data)->unit_index != target_unit_index) ||
+					(!coop && watched_unit_index != NONE &&
 						((struct dead_camera *)director->camera_data)->unit_index != watched_unit_index))
 				{
 					dead_camera_new(
 						(struct dead_camera *)director->camera_data,
 						local_player_index,
 						watched_unit_index);
+					/* port: and in network co-op the camera stays on the body until
+					coop_spectate_unit moves it to a teammate, rather than going round
+					the living itself */
+					if (coop)
+						((struct dead_camera *)director->camera_data)->switch_timer = FLT_MAX;
 					director_set_camera(
 						local_player_index,
 						(director_camera_update_proc)dead_camera_update,
@@ -957,7 +983,7 @@ static boolean director_update_controls(
 	controls->local_player_index = local_player_index;
 	controls->seconds_elapsed = director_globals.dtime;
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c) flies the flying
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c) flies the flying
 	camera by its own controls; the player's are not read */
 	{
 		struct forge_camera_input forge_input;
@@ -994,7 +1020,16 @@ static boolean director_update_controls(
 		notches are counted once) */
 		director_debug_keys_read((short)player_index, free_camera, &keys);
 		key_ticks = director_debug_switch_key_ticks(local_player_index, keys.switch_key);
-		ticks = MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks);
+		/* port: in a game the black button is a player's control (switch
+		grenades, or melee in Bumper Jumper), and holding it never switched
+		the camera there in retail, whose director_choose_camera_game leaves
+		the switch unread: only the editor's and the script camera
+		recorder's switch with it (game issue #2471: a player holding it
+		cycled from first person to the flying and following cameras each
+		second). Backspace still switches in a game */
+		ticks = director_globals.game_mode == _director_mode_game ||
+			director_globals.game_mode == _director_mode_netgame ? key_ticks :
+			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks); HALO2({ /* port: not in Halo 3, where the button is RB (enter/leave a seat); h3_spec_vehicles.c */ boolean h3_camera_switch_by_pad(void); if (!h3_camera_switch_by_pad()) ticks = key_ticks; })
 
 		if (director_camera_switch_fast)
 		{
@@ -1201,7 +1236,7 @@ void director_update(
 					FALSE);
 			}
 
-			observer_set_camera(local_player_index, &director->command);
+			HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_theater_camera(short, struct observer_command const *); h3_theater_camera(local_player_index, &director->command); })) continue; /* port: a Halo 3 film's Theater camera; the director as recorded (port/linux/game/halo2/h3_theater.c) */) observer_set_camera(local_player_index, &director->command);
 		}
 	}
 
@@ -1209,7 +1244,7 @@ void director_update(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: Forge's monitor (port/linux/game/forge.c): the flying camera at
+/* port: Forge's monitor (port/common/modes/forge/game/forge.c): the flying camera at
 position looking along forward, as debug_camera_load puts it (fly), or the
 player's own camera again */
 void director_forge_camera(

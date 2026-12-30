@@ -1,0 +1,16 @@
+# behav10: does a squad notice the player (deathless, still, at lz_start_player0, in the open) on its own after it is placed?
+# No see=: each squad's combat status over 15 s, twice (the real engine noticed within 1.5 s in one run of two, the audit's c05a/c05c)
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+watch @LZ_elites_ledge 15
+watch @LZ_elites_ridge 15
+watch @LZ_grunts_ledge 15
+watch @LZ_jackals_ridge 15
+watch @LZ_elites_ledge 15
+watch @LZ_elites_ridge 15
+watch @LZ_grunts_ledge 15
+watch @LZ_jackals_ridge 15
+exit

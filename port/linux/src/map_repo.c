@@ -91,6 +91,8 @@ static struct
 	struct map_mirrors mirrors;
 	int has_mirrors;
 	struct document_floor index_floor, mirrors_floor;
+	/* one more each time another index is held (map_repo_generation) */
+	unsigned int generation;
 } map_repo;
 
 /* ---------- private code */
@@ -417,6 +419,7 @@ int map_repo_load(const struct map_repo_transport *transport, long long now, cha
 			pthread_mutex_lock(&map_repo_lock);
 			free(map_repo.index);
 			map_repo.index = document;
+			map_repo.generation++;
 			map_repo.index_size = size;
 			map_repo.info = info;
 			map_repo.fetched = 0;
@@ -555,6 +558,7 @@ int map_repo_refresh(const struct map_repo_transport *transport, const char *bas
 		}
 		free(map_repo.index);
 		map_repo.index = document;
+		map_repo.generation++;
 		map_repo.index_size = (size_t)size;
 		map_repo.info = info;
 		map_repo.fetched = now;
@@ -625,6 +629,30 @@ int map_repo_blocked(const unsigned char *sha256, const unsigned char *map_hash,
 	pthread_mutex_lock(&map_repo_lock);
 	if (map_repo.index)
 		blocked = map_index_blacklisted(map_repo.index, map_repo.index_size, sha256, map_hash, &block);
+	pthread_mutex_unlock(&map_repo_lock);
+	if (blocked && reason && reason_size > 0)
+		snprintf(reason, (size_t)reason_size, "%s", block.reason[0] ? block.reason : "it is on the blacklist");
+	return blocked;
+}
+
+unsigned int map_repo_generation(void)
+{
+	unsigned int generation;
+
+	pthread_mutex_lock(&map_repo_lock);
+	generation = map_repo.generation;
+	pthread_mutex_unlock(&map_repo_lock);
+	return generation;
+}
+
+int map_repo_workshop_blocked(const char *workshop_id, char *reason, int reason_size)
+{
+	struct map_index_block block;
+	int blocked = 0;
+
+	pthread_mutex_lock(&map_repo_lock);
+	if (map_repo.index)
+		blocked = map_index_workshop_blacklisted(map_repo.index, map_repo.index_size, workshop_id, &block);
 	pthread_mutex_unlock(&map_repo_lock);
 	if (blocked && reason && reason_size > 0)
 		snprintf(reason, (size_t)reason_size, "%s", block.reason[0] ? block.reason : "it is on the blacklist");
@@ -742,23 +770,4 @@ int map_repo_download(const struct map_repo_transport *transport, const char *na
 	if (mismatched && refused)
 		*refused = MAP_REPO_REFUSED_MISMATCH;
 	return fail(why, why_size, "no mirror gave it (%s)", detail);
-}
-
-void map_repo_reset(void)
-{
-	pthread_mutex_lock(&map_repo_lock);
-	free(map_repo.index);
-	map_repo.index = NULL;
-	map_repo.index_size = 0;
-	memset(&map_repo.info, 0, sizeof(map_repo.info));
-	map_repo.fetched = 0;
-	map_repo.failed = 0;
-	map_repo.retry = 0;
-	map_repo.index_only = 0;
-	map_repo.mirrors_failed = 0;
-	map_repo.mirrors_retry = 0;
-	map_repo.has_mirrors = 0;
-	memset(&map_repo.index_floor, 0, sizeof(map_repo.index_floor));
-	memset(&map_repo.mirrors_floor, 0, sizeof(map_repo.mirrors_floor));
-	pthread_mutex_unlock(&map_repo_lock);
 }

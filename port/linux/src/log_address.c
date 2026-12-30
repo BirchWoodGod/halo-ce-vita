@@ -24,6 +24,8 @@ enum
 };
 
 static pthread_once_t salt_once = PTHREAD_ONCE_INIT;
+/* (a donated server's: log_address_set_masked) */
+static int masked;
 static pthread_once_t whole_once = PTHREAD_ONCE_INIT;
 static unsigned char salt[SALT_SIZE];
 
@@ -67,10 +69,25 @@ int log_address_local(const unsigned char *bytes, int length)
 	return (length == 4 || length == 16) && local_address(bytes, length);
 }
 
-const char *log_address(const unsigned char *bytes, int length, int port, char *text, int size)
+/* whether an address is this machine's own (loopback or unspecified): one
+written as it is even where a local network's are tagged */
+static int own_address(const unsigned char *bytes, int length)
+{
+	static const unsigned char zero[15] = { 0 };
+
+	if (length == 4)
+		return bytes[0] == 0 || bytes[0] == 127;
+	return !memcmp(bytes, zero, 15) && bytes[15] <= 1;
+}
+
+/* an address as the log may show it; local_whole: a local network's (and
+the other ranges local_address names) as it is, else as a tag too */
+static const char *write_address(const unsigned char *bytes, int length, int port, char *text, int size,
+	int local_whole)
 {
 	char address[48];
 	int used;
+	int whole;
 
 	if (!text || size <= 0)
 		return "";
@@ -79,11 +96,17 @@ const char *log_address(const unsigned char *bytes, int length, int port, char *
 		snprintf(text, (size_t)size, "unknown");
 		return text;
 	}
-	if (local_address(bytes, length) || config_boolean("debug.log_addresses"))
+	whole = local_whole ? local_address(bytes, length) : own_address(bytes, length);
+	if (whole || config_boolean("debug.log_addresses"))
 	{
-		if (!local_address(bytes, length))
+		if (!whole)
 			pthread_once(&whole_once, say_whole);
-		if (length == 4)
+		/* (masked: written whole only to its last part, which is "x") */
+		int shown = masked && !own_address(bytes, length);
+
+		if (length == 4 && shown)
+			snprintf(address, sizeof(address), "%u.%u.%u.x", bytes[0], bytes[1], bytes[2]);
+		else if (length == 4)
 		{
 			snprintf(address, sizeof(address), "%u.%u.%u.%u", bytes[0], bytes[1], bytes[2], bytes[3]);
 		}
@@ -91,11 +114,13 @@ const char *log_address(const unsigned char *bytes, int length, int port, char *
 		{
 			int group;
 
-			for (group = 0, used = 0; group < 8; group++)
+			for (group = 0, used = 0; group < (shown ? 3 : 8); group++)
 			{
 				used += snprintf(address + used, sizeof(address) - (size_t)used, "%s%x", group ? ":" : "",
 					(unsigned int)(bytes[2 * group] << 8 | bytes[2 * group + 1]));
 			}
+			if (shown)
+				snprintf(address + used, sizeof(address) - (size_t)used, "::x");
 		}
 	}
 	else
@@ -123,6 +148,16 @@ const char *log_address(const unsigned char *bytes, int length, int port, char *
 	return text;
 }
 
+void log_address_set_masked(int on)
+{
+	masked = on != 0;
+}
+
+const char *log_address(const unsigned char *bytes, int length, int port, char *text, int size)
+{
+	return write_address(bytes, length, port, text, size, 1);
+}
+
 const char *log_address_ipv4(unsigned long network_address, unsigned short network_port, char *text, int size)
 {
 	/* (the 32 bits of a sockaddr_in's address, in its byte order) */
@@ -133,6 +168,22 @@ const char *log_address_ipv4(unsigned long network_address, unsigned short netwo
 	memcpy(bytes, &value, 4);
 	memcpy(port, &network_port, 2);
 	return log_address(bytes, 4, network_port ? (port[0] << 8 | port[1]) : -1, text, size);
+}
+
+const char *log_address_ipv4_peer(unsigned long network_address, unsigned short network_port, char *text, int size)
+{
+	unsigned int value = (unsigned int)network_address;
+	unsigned char bytes[4];
+	unsigned char port[2];
+
+	memcpy(bytes, &value, 4);
+	memcpy(port, &network_port, 2);
+	return write_address(bytes, 4, network_port ? (port[0] << 8 | port[1]) : -1, text, size, 0);
+}
+
+const char *log_address_peer(const unsigned char *bytes, int length, int port, char *text, int size)
+{
+	return write_address(bytes, length, port, text, size, 0);
 }
 
 const char *log_address_name(const char *name, char *text, int size)

@@ -74,7 +74,7 @@ so installing a map, `sv_playlist_use` or `sv_map` gets it going.
 
 **Xbox map packs** (community packs of Xbox maps, such as Halo CE+ X), each
 in its own `maps_<pack>/` folder beside `maps/`, go in as `<name>@<pack>`:
-Halo CE+'s maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
+Halo CE+ Xbox's maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
 retail map shares the file name:
 
 ```
@@ -85,7 +85,7 @@ bloodgulch@cex   ctf
 Copy the pack's `maps` folder (its `maplist.txt` too) into `maps_<pack>/`;
 the retail maps stay in `maps/`. Pack maps are Xbox maps, so any server
 plays them (32-bit or 64-bit, no Custom Edition files needed). The server's
-listing names each by its pack's name ("Gothra", Halo CE+), from the
+listing names each by its pack's name ("Gothra", Halo CE+ Xbox), from the
 library of known packs (`port/assets/maps`) or the pack's `maplist.txt`.
 Desktop players and Xbox consoles (Warthog) of a build with map packs join
 with the same version of the pack in their own `maps_<pack>`; a player
@@ -98,7 +98,10 @@ The older folders still work: `maps/ce/` (Chupathingy 0.7.0b and before),
 `md_maps/`, and OpenCE's `custom_maps/` for Custom Edition maps. A file
 named `<name>@ce.map` (`@md`, `@pc`) in `maps/` plays too. The server reads
 the old folders where they are and never moves them (the game's
-`HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server).
+`HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server). It also reads the
+game's folders from 0.9.3 on, `assets_halo/maps`, `assets_halo/ce`,
+`assets_halo/<pack>` and the rest, where a data folder has them; it never
+moves a data folder into them.
 
 ## The playlist's map set
 
@@ -113,6 +116,58 @@ starts. See [docs/playlist-maps.md](../../docs/playlist-maps.md).
 `slayer`, `team_slayer`, `ctf`, `ironctf`, `king`, `team_king`, `oddball`,
 `team_oddball`, `race`, `team_race`, `rally`, `elimination`, `stalker`,
 `accumulation`, `bomb`, `grifball`, `grifball_open_pitch`.
+
+Those are the built-ins. A playlist can also name your own:
+[Custom game types](#custom-game-types).
+
+## Custom game types
+
+A custom game type is a small file in the data folder's
+`admin/gametypes/`. It starts from a built-in and changes what you like:
+score and time limits, lives, health, weapons, vehicles, the motion
+tracker and the rest of the game's own editor. A playlist names it by its
+file's name, like a built-in. Players need nothing new.
+
+There is one to look at: the server writes
+`admin/gametypes/example_snipers.toml` at its first start (yours to change
+or delete from then on), and `playlists/custom_game_types.txt` plays it.
+
+**Make one, on a server you reach by SSH.** In the data folder, with the
+server running:
+
+```sh
+chupathingyce-server cmd sv_gametype_new my_snipers team_slayer
+chupathingyce-server cmd sv_gametype_set my_snipers items.weapon_set sniping
+chupathingyce-server cmd sv_gametype_set my_snipers score_limit 25
+chupathingyce-server cmd sv_gametype my_snipers
+```
+
+The last line lists every setting and its value. Then play it:
+
+```sh
+chupathingyce-server cmd sv_playlist_new weekend
+chupathingyce-server cmd sv_playlist_add weekend bloodgulch my_snipers
+chupathingyce-server cmd sv_playlist_add weekend hangemhigh slayer
+chupathingyce-server cmd sv_playlist_use weekend
+```
+
+`sv_map bloodgulch my_snipers` plays it once, right now. On the server's
+own console, type the same commands without `chupathingyce-server cmd`.
+The control panel does all of it with buttons.
+
+**Bring one from the game.** Every game type you save in the game is also
+a file, `gametypes/<name>.toml` in the game's save folder (Team Snipers
+is `team_snipers.toml`). Copy it to the server's `admin/gametypes/`:
+
+```sh
+scp team_snipers.toml you@your-server:/path/to/data/admin/gametypes/
+```
+
+`sv_gametypes` then lists it, or says what is wrong with it. No restart is
+needed.
+
+**Or write the file by hand.** [Game type files](#game-type-files) below
+has the format.
 
 ### Bomb and Grifball
 
@@ -138,6 +193,17 @@ own fields: `bomb.arm_time`, `bomb.reset_time` and `bomb.round_time`
 (seconds), `bomb.new_round_on_score`, `bomb.melee_only`, and `bomb.traits`
 (`"none"`, `"grifball"`, `"open_pitch"`).
 
+### Enemy vehicle entry
+
+A game type file can set `vehicles.enemy_vehicle_entry = true`, OpenCE
+1.0.9's rule: players may take an empty seat of a vehicle an opponent rides
+in. Occupied seats stay closed, and only vehicles are affected. The server's
+`enemy_vehicle_entry_override_gametype` and `enemy_vehicle_entry` settings
+can set it for every map instead. While a game has the rule on, players
+whose build doesn't play it are refused or dropped as it starts, with
+"version too old" (OpenCE 1.0.8 and older, Chupathingy 0.9.2c and older, the
+consoles until their next build).
+
 ### SWAT and Hardcore
 
 The game modes ([docs/modes.md](../../docs/modes.md)) are OpenCE's game
@@ -145,8 +211,21 @@ types played by their rules, so OpenCE players join them on a server
 announcing network version 35 or later. The built-ins are `swat`,
 `hardcore` (team Slayer), `hc_ctf`, `hc_oddball` and `hc_king`. A game type
 file with a Slayer base can set `mode = "swat"` (or `"none"`), and one with
-any base but Bomb `hardcore = true`. Chupathingy players on a build without
+any base but Bomb `hardcore = true`. Gun Game is the built-in `gun_game`, or
+a free for all Slayer base with `mode = "gun_game"`; its own settings are
+`gun_game.weapon_order` (`"strongest"`, `"weakest"` or `"random"`) and
+`gun_game.melee_demotes`. Infection is the built-in `infection`, or a team
+Slayer base with `mode = "infection"`; its own settings are
+`infection.first_zombies` (1 to 16), `infection.zombie_speed` (100 to 200,
+percent), `infection.skull_damage` (100 to 250, percent),
+`infection.zombie_respawn` (1 to 30 seconds), `infection.countdown` (0 to 30
+seconds) and `infection.zombie_shields`. On a Halo 3 mode server `infection`
+is Halo 3's own. Chupathingy players on a build without
 the modes are dropped from such a game with a notice, as from a Bomb game.
+
+Headhunter (King's) is `headhunter` and `team_headhunter`, or any King game
+type with `king.headhunter = true`; its objectives are `nav_points_in_view`.
+Every player joins it: a build without Headhunter plays it as King.
 
 Settings of the server's (`config.toml`, or their environment
 variables) tune them:
@@ -174,6 +253,23 @@ game; if there isn't one, that player waits for a second.
 | `bloodgulch.txt` | Blood Gulch only, Team Slayer and Slayer in turn, for the biggest games. |
 | `gearbox.txt` | Halo PC's stock maps as Custom Edition has them (`@ce`), Slayer and Team Slayer in turn. |
 | `grifball.txt` | Grifball: Open Pitch on Blood Gulch, then Grifball on the smaller CTF maps. Chupathingy clients only. |
+| `halo3_beta.txt` | Halo 3 mode only: Slayer on Valhalla, Slayer on The Pit, CTF on Construct. |
+| `custom_game_types.txt` | An example: the custom game type `example_snipers` and two built-ins in turn. |
+
+## Halo 2 and Halo 3 Workshop maps
+
+A Halo 2 or Halo 3 mode server plays an MCC Workshop map from its own data
+folder. It doesn't download items: copy each item's whole folder in by
+hand, as `steam/steamapps/workshop/content/976730/<item id>/`, and name its
+map in the playlist by its level name, `<file>@<item id>`:
+
+```
+megacoag@3115799164 slayer
+```
+
+Players who join without the map are offered it from the Steam Workshop
+and get it from Steam themselves; the server never sends map files. See
+[Dedicated servers and Workshop maps](../../docs/mcc.md#dedicated-servers-and-workshop-maps).
 
 ## Event playlists
 
@@ -234,6 +330,14 @@ A side's vehicles (`vehicles.red`, `vehicles.blue`) are a vehicle set,
 `"pc"` (every vehicle the map places, as Halo PC places them) or
 `"custom"` (the counts in `vehicles.red_warthog` and the rest).
 
+`items.frag_grenades` and `items.plasma_grenades` are the grenades of each
+kind every player spawns with, 0 to 4 (`frag_grenades = 2` under
+`[items]`). They replace the game's usual count, which depends on the
+map, the number of players and the weapon set, and never go past what a
+player can carry. `"default"`, or no setting, keeps the usual count. With
+`infinite_grenades` the count never goes down. The game keeps them where
+OpenCE does, so a game type means the same on both.
+
 The game writes the same files. Every gametype a player saves, in any of
 the menus' editors (the Chupathingy menus' EDIT GAME TYPE, Gearbox's and the
 Xbox's), is also saved as `gametypes/<name>.toml` in their save folder, and
@@ -241,4 +345,4 @@ a file put there shows up in the game's gametype lists the next time the
 main menu loads. So a game type made in the game can be copied into a
 server's `admin/gametypes/` and played there, and one from a server can be
 hosted from the game; both read and play it with the same code
-(`server/src/server_config.c`, `server/src/server_gametype_variant.c`).
+(`port/common/server/host/server_config.c`, `port/common/server/host/server_gametype_variant.c`).

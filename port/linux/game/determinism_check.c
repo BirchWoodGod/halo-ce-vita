@@ -25,8 +25,8 @@ vitality (raw bits: the same build on the same machine must match exactly);
 scores: the game type's score of each player and whether it can score.
 
 With debug.determinism_positions, each player's unit also gets a line after
-each tick (for tools/test_tricks.py, which checks that movement tricks such
-as a grenade jump still work):
+each tick (for checking that movement tricks such as a grenade jump still
+work):
 
     <tick> <player> <unit> <x> <y> <z> <vx> <vy> <vz> <body> <shield> <frags> <plasmas>
 
@@ -49,8 +49,31 @@ the tick loop (game_time.c).
 #include "host_rules.h"
 #include "math/real_math.h"
 
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+/* debug.fixed_step (xbox_kernel.c, for debug.draw_hash): each game of a
+repeatable run starts from the same random numbers: the game's seed
+(debug.determinism_seed, as a determinism check's games) and the effects'
+local seed, which the game takes from the clock when it starts
+(random_math.c) and the menus and loading screens then use up over a number
+of frames that differs from run to run */
+static void determinism_fixed_step_seeds(
+	unsigned long *random_seed)
+{
+	extern int platform_fixed_step(void);
+	extern unsigned long *get_global_local_random_seed_address(void);
+	extern long config_integer(char const *name);
+
+	if (!platform_fixed_step())
+		return;
+	*random_seed = (unsigned long)config_integer("debug.determinism_seed");
+	*get_global_local_random_seed_address() = 0x2342;
+}
+#endif
+
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
+#include "main/main.h"
+#include "saved games/game_state.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +86,7 @@ every path under the data root) */
 #endif
 
 /* the platform layer's (port/linux/src/port_config.c) */
+int config_boolean(char const *name);
 const char *config_string(char const *name);
 long config_integer(char const *name);
 void platform_log(char const *format, ...);
@@ -101,6 +125,9 @@ struct determinism_action
 
 static struct
 {
+	boolean campaign_requested;
+	boolean checkpoint_loaded;
+	long last_tick;
 	boolean read;
 	long mode;
 	FILE *inputs;
@@ -111,14 +138,19 @@ static struct
 	long ticks_done;
 	boolean started;
 	boolean finished;
+	/* The cameras consume this tick's aim after the next tick is read. */
+	boolean replay_camera;
+	boolean have_facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	real_euler_angles2d facing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	/* a replay's next tick, read ahead */
 	boolean have_next;
 	struct determinism_tick_header next;
 	struct determinism_action next_actions[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 } determinism_globals;
 
-static void determinism_finish(
-	char const *reason)
+static void determinism_end(
+	char const *reason,
+	int status)
 {
 	if (determinism_globals.inputs)
 		fclose(determinism_globals.inputs);
@@ -131,7 +163,22 @@ static void determinism_finish(
 	determinism_globals.positions = NULL;
 	determinism_globals.finished = TRUE;
 	platform_log("determinism: %s after %ld ticks", reason, determinism_globals.ticks_done);
-	exit(EXIT_SUCCESS);
+	exit(status);
+}
+
+/* the run ends as planned: the recording or replay's end, a revert or reload */
+static void determinism_finish(
+	char const *reason)
+{
+	determinism_end(reason, EXIT_SUCCESS);
+}
+
+/* the run couldn't start as asked (a campaign checkpoint that isn't one, or
+wasn't loaded): a non-zero exit, so a tool sees it without reading the log */
+static void determinism_fail(
+	char const *reason)
+{
+	determinism_end(reason, EXIT_FAILURE);
 }
 
 static boolean determinism_read_next(
@@ -221,6 +268,11 @@ static void determinism_read_settings(
 		}
 		/* (the recording's rules, over this copy's config.toml) */
 		host_rules_set_air_turn_aim(TEST_FLAG(rules, _determinism_rule_air_turn_aim_bit) ? TRUE : FALSE);
+		if (config_boolean("debug.replay_camera"))
+		{
+			determinism_globals.replay_camera = TRUE;
+			platform_log("determinism: replay camera enabled");
+		}
 		determinism_globals.mode = _determinism_replay;
 		determinism_read_next();
 	}
@@ -255,12 +307,106 @@ static boolean determinism_active(
 	return determinism_globals.mode != _determinism_off && !determinism_globals.finished;
 }
 
+/* tools/bench.py stages a private copy under the isolated save root. */
+boolean determinism_campaign_active(
+	void)
+{
+	return determinism_globals.campaign_requested;
+}
+
+void determinism_campaign_update(
+	boolean menu_loaded)
+{
+	struct game_state_header header;
+	int config_boolean(char const *name);
+
+	if (!menu_loaded || !determinism_active() || !config_boolean("debug.campaign_checkpoint"))
+		return;
+	if (determinism_globals.started)
+		determinism_finish("returned to menu");
+	if (determinism_globals.campaign_requested)
+		return;
+	determinism_globals.campaign_requested = TRUE;
+	if (!game_state_read_persistent_storage_header(&header, sizeof(header)) ||
+		!header.checksum || !memchr(header.map_name, 0, sizeof(header.map_name)) ||
+		header.player_count != 1 || header.difficulty < 0 || header.difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
+	{
+		/* (it exits: main_set_map_name never sees a name with no end) */
+		determinism_fail("invalid campaign checkpoint");
+		return;
+	}
+	game_connection_set(_game_connection_local);
+	main_set_difficulty(header.difficulty);
+	main_set_map_name(header.map_name);
+	main_menu_switch_to_single_player();
+}
+
+void determinism_campaign_loaded(
+	boolean loaded)
+{
+	if (!determinism_campaign_active())
+		return;
+	if (!loaded)
+		determinism_fail("checkpoint rejected");
+	if (determinism_globals.started)
+		determinism_finish("checkpoint reloaded");
+	determinism_globals.checkpoint_loaded = TRUE;
+	platform_log("determinism: campaign checkpoint loaded");
+}
+
+void determinism_campaign_revert(
+	void)
+{
+	if (determinism_campaign_active() && determinism_globals.started)
+		determinism_finish("checkpoint revert");
+}
+
 /* game_load: every game of the check plays from the same seed */
 void determinism_check_game_load(
 	unsigned long *random_seed)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	determinism_fixed_step_seeds(random_seed);
+#endif
 	if (determinism_active())
+	{
+		void network_game_set_random_seed(long random_seed);
+
+		memset(determinism_globals.have_facing, 0, sizeof(determinism_globals.have_facing));
 		*random_seed = determinism_globals.seed;
+		/* (and the network game's, which the host took from the clock: the
+		multiplayer bots seed their own numbers from it as they join the
+		game (mpbots.c's bot->random), and a replay's bots otherwise chose
+		otherwise - a recording with bots went its own way from the bots'
+		first random choice, about 5 s in on Guardian) */
+		network_game_set_random_seed((long)determinism_globals.seed);
+	}
+#ifdef HALO_HALO2
+	{
+		/* a Halo 3 film's seed: kept, or the film's put back (halo2/h3_film.c) */
+		void h3_film_game_load(unsigned long *random_seed);
+
+		h3_film_game_load(random_seed);
+	}
+#endif
+}
+
+/* Only the view reads these angles. The controls and the actions the
+simulation sees stay the same with the replay camera on or off. */
+real_euler_angles2d const *determinism_camera_facing(
+	short local_player_index)
+{
+	long player_index, slot;
+
+	if (!determinism_globals.replay_camera || determinism_globals.finished || main_menu_is_active())
+		return NULL;
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index == NONE)
+		return NULL;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	if (slot < 0 || slot >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS || !determinism_globals.have_facing[slot])
+		return NULL;
+	return &determinism_globals.facing[slot];
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
@@ -271,10 +417,36 @@ boolean determinism_check_actions(
 {
 	long tick;
 
+#if defined(HALO_HALO2) && !defined(HALO_RELEASE)
+	{
+		/* port (tests only): the Halo 3 probe's "gp act" buttons put in the
+		first local player's action by the game tick (h3_gameplay.c) */
+		void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions);
+
+		h3_gameplay_test_actions(dequeued, actions);
+	}
+#endif
+#ifdef HALO_HALO2
+	{
+		/* a Halo 3 film's tick: recorded, or the film's in its place
+		(halo2/h3_film.c) */
+		boolean h3_film_dequeued(boolean dequeued);
+
+		dequeued = h3_film_dequeued(dequeued);
+	}
+#endif
 	if (!determinism_active() || main_menu_is_active())
 		return dequeued;
-	determinism_globals.started = TRUE;
 	tick = game_time_get();
+	if (determinism_campaign_active())
+	{
+		if (!determinism_globals.checkpoint_loaded)
+			determinism_fail("checkpoint not loaded");
+		if (determinism_globals.started && tick != determinism_globals.last_tick + 1)
+			determinism_finish("campaign tick discontinuity");
+		determinism_globals.last_tick = tick;
+	}
+	determinism_globals.started = TRUE;
 	if (determinism_globals.mode == _determinism_record)
 	{
 		struct determinism_tick_header header;
@@ -321,12 +493,23 @@ boolean determinism_check_actions(
 	{
 		long index;
 
+		/* Hold the last aim between queue updates. On an update forget
+		players that left, so their slots can be reused. */
+		if (determinism_globals.replay_camera && determinism_globals.next.dequeued)
+			memset(determinism_globals.have_facing, 0, sizeof(determinism_globals.have_facing));
 		for (index = 0; index < determinism_globals.next.action_count; index++)
 		{
 			long absolute_index = determinism_globals.next_actions[index].player_absolute_index;
 
 			if (absolute_index >= 0 && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			{
 				actions[absolute_index] = determinism_globals.next_actions[index].action;
+				if (determinism_globals.replay_camera && determinism_globals.next.dequeued)
+				{
+					determinism_globals.facing[absolute_index] = actions[absolute_index].desired_facing;
+					determinism_globals.have_facing[absolute_index] = TRUE;
+				}
+			}
 		}
 		dequeued = determinism_globals.next.dequeued ? TRUE : FALSE;
 	}
@@ -354,6 +537,79 @@ static unsigned long long determinism_hash(
 #define DETERMINISM_HASH_START 0xCBF29CE484222325ULL
 #define HASH_FIELD(hash, field) ((hash) = determinism_hash((hash), &(field), sizeof(field)))
 
+/* every object's index, tag, parent, position, velocities, facing and
+vitality, into hash; count, how many there are (a statement block: the
+tick's check's) */
+#define HASH_OBJECTS(hash, count) \
+	{ \
+		struct object_iterator objects; \
+ \
+		object_iterator_new(&objects, _object_mask_all, 0); \
+		while (object_iterator_next(&objects)) \
+		{ \
+			struct object_datum *object = object_get(objects.index); \
+ \
+			HASH_FIELD(hash, objects.index); \
+			HASH_FIELD(hash, object->definition_index); \
+			HASH_FIELD(hash, object->object.parent_object_index); \
+			HASH_FIELD(hash, object->object.position); \
+			HASH_FIELD(hash, object->object.translational_velocity); \
+			HASH_FIELD(hash, object->object.angular_velocity); \
+			HASH_FIELD(hash, object->object.forward); \
+			HASH_FIELD(hash, object->object.up); \
+			HASH_FIELD(hash, object->object.body_vitality); \
+			HASH_FIELD(hash, object->object.shield_vitality); \
+			(count)++; \
+		} \
+	}
+
+#ifdef HALO_HALO2
+/* the hashes determinism_check_tick_end writes, for a Halo 3 film's checks
+(halo2/h3_film.c): the whole state's, the random seed and the objects
+counted. TRUE: hashed */
+boolean determinism_check_state_hash(
+	unsigned long long *all,
+	unsigned long *seed,
+	long *count)
+{
+	unsigned long long players_hash = DETERMINISM_HASH_START;
+	unsigned long long objects_hash = DETERMINISM_HASH_START;
+	unsigned long long scores_hash = DETERMINISM_HASH_START;
+	unsigned long long all_hash = DETERMINISM_HASH_START;
+	unsigned long random_seed = get_random_seed();
+	long object_count = 0;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	boolean can_score = game_engine_running() ? game_engine_can_score() : FALSE;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long score = game_engine_running() && game_engine && game_engine->get_player_score ?
+			game_engine->get_player_score(iterator.datum_index, _get_score_individual) : 0;
+
+		HASH_FIELD(players_hash, iterator.datum_index);
+		HASH_FIELD(players_hash, player->unit_index);
+		HASH_FIELD(players_hash, player->team_index);
+		HASH_FIELD(players_hash, player->respawn_timer);
+		HASH_FIELD(players_hash, player->statistics.kills[0]);
+		HASH_FIELD(players_hash, player->statistics.deaths);
+		HASH_FIELD(scores_hash, iterator.datum_index);
+		HASH_FIELD(scores_hash, score);
+	}
+	HASH_FIELD(scores_hash, can_score);
+	HASH_OBJECTS(objects_hash, object_count)
+	HASH_FIELD(all_hash, random_seed);
+	HASH_FIELD(all_hash, players_hash);
+	HASH_FIELD(all_hash, objects_hash);
+	HASH_FIELD(all_hash, scores_hash);
+	*all = all_hash;
+	*seed = random_seed;
+	*count = object_count;
+	return TRUE;
+}
+#endif
+
 /* the tick loop (game_time.c), after each tick */
 void determinism_check_tick_end(
 	void)
@@ -366,6 +622,13 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
+	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
+	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
+	/* (a Halo 3 film's check of the tick: halo2/h3_film.c) */
+	{ void h3_film_tick_end(void); h3_film_tick_end(); }
+#endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
 	/* (the tick just run: game_time_get has moved past it) */
@@ -407,27 +670,7 @@ void determinism_check_tick_end(
 
 		HASH_FIELD(scores_hash, can_score);
 	}
-	{
-		struct object_iterator objects;
-
-		object_iterator_new(&objects, _object_mask_all, 0);
-		while (object_iterator_next(&objects))
-		{
-			struct object_datum *object = object_get(objects.index);
-
-			HASH_FIELD(objects_hash, objects.index);
-			HASH_FIELD(objects_hash, object->definition_index);
-			HASH_FIELD(objects_hash, object->object.parent_object_index);
-			HASH_FIELD(objects_hash, object->object.position);
-			HASH_FIELD(objects_hash, object->object.translational_velocity);
-			HASH_FIELD(objects_hash, object->object.angular_velocity);
-			HASH_FIELD(objects_hash, object->object.forward);
-			HASH_FIELD(objects_hash, object->object.up);
-			HASH_FIELD(objects_hash, object->object.body_vitality);
-			HASH_FIELD(objects_hash, object->object.shield_vitality);
-			object_count++;
-		}
-	}
+	HASH_OBJECTS(objects_hash, object_count)
 	all_hash = DETERMINISM_HASH_START;
 	HASH_FIELD(all_hash, seed);
 	HASH_FIELD(all_hash, players_hash);
@@ -454,6 +697,28 @@ long determinism_check_ticks_done(
 	return determinism_globals.ticks_done;
 }
 
+/* game_time.c (Halo 2 mode builds): whether the game runs one tick a frame -
+a check's game, recorded or replayed, so that what the main loop does
+between frames (a BSP switch, a cinematic's skip, a revert: main.c) comes
+after the same tick in every run, not after however many ticks a frame ran
+(01b's second BSP came a tick apart in a recording and its replay) */
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return determinism_active();
+}
+
+/* whether a check's game is on (player_control.c): a cutscene is not
+skipped then. The skip is the A button, read outside the player actions a
+recording holds, and its revert happens between frames: a recording whose
+scripted bot pressed A skipped the opening cutscene that its replays played
+through, so a campaign level differed from its first ticks */
+boolean determinism_check_active(
+	void)
+{
+	return determinism_active();
+}
+
 /* whether a replay is playing a recording now: render.c's render_tuning
 lets the drawing knobs go as far as in a local game only then (a setting
 naming no recording, or one that ran out, is no replay) */
@@ -465,15 +730,36 @@ boolean determinism_check_replaying(
 
 #else
 
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return FALSE;
+}
+
+boolean determinism_check_active(
+	void)
+{
+	return FALSE;
+}
+
 long determinism_check_ticks_done(
 	void)
 {
 	return -1;
 }
 
+boolean determinism_check_replaying(
+	void)
+{
+	return FALSE;
+}
+
 void determinism_check_game_load(
 	unsigned long *random_seed)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	determinism_fixed_step_seeds(random_seed);
+#endif
 	(void)random_seed;
 }
 
@@ -489,5 +775,18 @@ void determinism_check_tick_end(
 	void)
 {
 }
+
+#ifdef HALO_HALO2
+boolean determinism_check_state_hash(
+	unsigned long long *all,
+	unsigned long *seed,
+	long *count)
+{
+	*all = 0;
+	*seed = 0;
+	*count = 0;
+	return FALSE;
+}
+#endif
 
 #endif

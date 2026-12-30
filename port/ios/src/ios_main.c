@@ -114,11 +114,16 @@ static void log_to_file(const char *data_root)
 
 /* ---------- storage */
 
+/* whether root holds the Xbox maps: assets_halo/maps/ui.map, or maps/ui.map
+as before 0.9.3 (the game moves it: port/linux/game/game_assets.h) */
 static int directory_has_maps(const char *root)
 {
 	char path[1024];
 	struct stat information;
 
+	snprintf(path, sizeof(path), "%s/assets_halo/maps/ui.map", root);
+	if (stat(path, &information) == 0)
+		return 1;
 	snprintf(path, sizeof(path), "%s/maps/ui.map", root);
 	return stat(path, &information) == 0;
 }
@@ -283,7 +288,7 @@ int halo_ios_run(const char *data_root, const char *hardware_id, char *error, in
 	if (platform_xbox_address_space_error[0])
 	{
 		return fail(error, error_size,
-			"The game cannot start: iOS gave it no room for its 4 GB address space (%s).\n\n"
+			"The game can't start. iOS gave it no room for its 4 GB address space (%s).\n\n"
 			"Please report it, with your device's model and iOS version.",
 			platform_xbox_address_space_error);
 	}

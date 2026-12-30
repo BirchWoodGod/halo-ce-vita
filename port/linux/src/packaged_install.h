@@ -13,8 +13,7 @@ update.auto is off and stays off (port_config.c), and on Linux its data,
 settings and logs go in the save root's usual place,
 ~/.local/share/chupathingyce, as an AppImage's do (platform_app_folder).
 
-No SDL, system or game dependency (the caller looks for the file): port/linux/tests/packaged_install_test.c builds
-it on its own (tools/test_packaged_install.py).
+No SDL, system or game dependency (the caller looks for the file).
 */
 
 #ifndef __HALO_PACKAGED_INSTALL_H

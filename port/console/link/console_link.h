@@ -31,8 +31,7 @@ without sending anything secret (the site's console_link.py and
 Plain C, the same on a big- or little-endian console (bytes and text only),
 over a port's hooks (struct console_link_port). The requests block, so they
 run on a thread the port starts; the main thread reads a copy of the state
-(console_link_view). port/console/tests/console_link_test.c builds the pure
-parts on the host.
+(console_link_view). The pure parts build on the host.
 */
 
 #ifndef __CONSOLE_LINK_H
@@ -59,7 +58,7 @@ their terminators */
 #define CONSOLE_LINK_SITE "stats.chupathingy.org"
 #define CONSOLE_LINK_PAGE "stats.chupathingy.org/connect"
 
-/* ---------- the pure parts (console_link_test.c) */
+/* ---------- the pure parts */
 
 /* the code's alphabet (no 0, O, 1, I or L), the site's */
 extern const char console_link_alphabet[];

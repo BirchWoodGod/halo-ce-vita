@@ -7,19 +7,18 @@ supplies the Xbox SDK declarations it uses, so you don't need the SDK.
 
 ```sh
 python3 configure.py
-ninja            # the game for the computer you're on
+ninja linux64     # or windows64, macos, freebsd64: plain `ninja` on Linux and Windows builds the 32-bit game, which is no longer released
 ```
 
 | Target | Result | Instructions |
 | --- | --- | --- |
 | `ninja macos` | `build/macos/ChupathingyCE.app` | [port/macos/README.md](../port/macos/README.md) |
 | `ninja linux64` | `build/linux64/chupathingy` (64-bit) | [port/linux/README.md](../port/linux/README.md) |
-| `ninja linux` | `build/linux/chupathingy` (32-bit) | [port/linux/README.md](../port/linux/README.md) |
-| `ninja windows` | `build/windows/chupathingy.exe` | [port/windows/README.md](../port/windows/README.md) |
+| `ninja linux` | `build/linux/chupathingy`, 32-bit: CI's test build, not released from 0.9.3a | [port/linux/README.md](../port/linux/README.md) |
+| `ninja windows` | `build/windows/chupathingy.exe`, 32-bit, not released from 0.9.3a (Chupathingy32 builds it with `--window-rebase`) | [port/windows/README.md](../port/windows/README.md) |
 | `ninja windows64` | `build/windows64/chupathingy.exe`, the 64-bit game | [port/windows/README.md](../port/windows/README.md#64-bit) |
 | `ninja freebsd64` | `build/freebsd64/chupathingy`, on FreeBSD | [port/unix/README.md](../port/unix/README.md) |
-| `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#the-native-64-bit-build) |
-| `ninja android_apk` | the older Android build, no longer released | [port/android/README.md](../port/android/README.md) |
+| `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#build-and-install-the-app) |
 | `ninja server` | `build/server-<arch>/chupathingyce-server`, the dedicated server (Linux) | [server/docs/building.md](../server/docs/building.md) |
 | `ninja server-windows64` | `build/server-windows64/chupathingyce-server.exe`, the dedicated server for 64-bit Windows, on Windows | [server/docs/building.md](../server/docs/building.md) |
 
@@ -29,25 +28,35 @@ Useful `configure.py` options:
 | --- | --- |
 | `--release` | A release build, as players get. Without it, a failed check stops the game. |
 | `--portable` | A Linux or Windows build that runs on any x86-64 computer, or a universal Mac application, to give to others. The Linux builds also run on older distributions and on SteamOS: refer to "Portable build" in [port/linux/README.md](../port/linux/README.md#portable-build). |
-| `--no-game-browser` | Leaves out the server list, stats and dedicated servers. |
-| `--packaged` | A build for a package manager: it never updates itself, and on Linux keeps its data and settings in `~/.local/share/chupathingyce` ([docs/install.md](install.md#package-managers)). |
-| `--pgo=off`, `--lto=off` | Faster builds, without profile-guided or link-time optimisation. |
+| `--no-game-browser` | Leaves out the game list and server browser (on in every build unless you pass this; the dedicated server always has it). |
+| `--without-bgfx` | The 64-bit desktop builds without the bgfx renderer (Metal on macOS, Vulkan or Direct3D elsewhere). The default renderer on those builds is bgfx, and OpenGL one setting away; without bgfx it is OpenGL. The first build fetches bgfx at pinned commits. |
+| `--without-ffmpeg` | Leaves FFmpeg out, so the game skips the movies. |
+| `--without-ragdolls` | The desktop builds without ragdolls and the Jolt Physics they need, for a toolchain that can't build Jolt. |
+| `--lto={full,thin,off}` | Link-time optimisation. `full` is the default; `thin` links in parallel. |
+| `--pgo[={use,train,off}]` | Profile-guided optimisation. `use` is the default (the profiles in `pgo/`); `train` records a new profile from a build that plays every campaign level, which needs the game data and a display. |
+| `--linux-cc BINARY`, `--compiler-launcher BINARY` | The compiler for the Linux builds and the server, and a program that runs each compile (ccache). |
+| `--halo2` | Halo 2 and Halo 3 modes (Project Ark's units). The 64-bit desktop releases, the Android app (android64) and a Halo 2 server are built with it. Off by default. |
+| `--server-module DIR` | The dedicated server with a server module's units: every C file under `DIR`, with the defines in `DIR/server_module.json`. A module lives in its own repository with the game as a submodule. See [server/docs/building.md](../server/docs/building.md). |
+| `--android-ndk DIR`, `--android-guest-cc BINARY`, `--android-vulkan-validation` | The Android NDK, the clang for the Switch port's guest, and the Vulkan validation layer in the app (adds about 30 MB). |
+| `--console-limits`, `--window-rebase` | Desktop test builds of a console's side: [below](#desktop-test-builds-of-a-consoles-side). |
 
+`python3 configure.py --help` lists every option.
+| `--packaged` | A build for a package manager: it never updates itself, and on Linux keeps its data and settings in `~/.local/share/chupathingyce` ([docs/install.md](install.md#package-managers)). |
 The console ports (original Xbox, Xbox 360, Switch, Wii U, PS3) are built from their own
 repositories, with this one as a submodule: [Console ports](#console-ports), below.
 
 The iPhone, iPad and Apple TV builds come from `port/ios` (`ninja ios` and
-`ninja tvos`, with `configure.py --console-port port/ios`), on a Mac with
-Xcode: see [port/ios/README.md](../port/ios/README.md). They aren't in the
+`ninja tvos`, with `configure.py --console-port port/ios` and an SDL3 built
+for iOS), on a Mac with Xcode: see [port/ios/README.md](../port/ios/README.md). They aren't in the
 nightlies or releases yet.
 
 The version being made is in `VERSION`. Releases are built and published by
 the project's release workflow; the builds on this repository's Actions page
 are for checking changes. A pull request gets a quick check (the Linux
-build, the tests, and the platforms whose own files it changes); every
-platform builds on pushes to `main`, on batches and on pull requests labeled
-`ci: full`. One that changes only documentation doesn't build. Debug builds
-are made only for releases, nightlies and test builds. See [ci.md](ci.md).
+build, the tests and the 64-bit Linux server). Every platform builds in the
+nightly, in test builds and in releases, and by hand on any branch. Debug
+builds are made only for nightlies, test builds and releases. See
+[ci.md](ci.md).
 
 ## Console ports
 
@@ -58,7 +67,7 @@ the build's generic side (`tools/console_build.py`).
 
 | Repository | Console | Status | Maintained by |
 | --- | --- | --- | --- |
-| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16, with Halo CE+ maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
+| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16 (8 online), with Halo CE+ Xbox maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
 | [ChupathingyCE/warthog-360](https://github.com/ChupathingyCE/warthog-360) | Xbox 360 | Test builds: RGH/JTAG or a softmod (BadUpdate, BadAvatar); testers play them on real consoles, multiplayer first, up to 32 players; [releases](https://github.com/ChupathingyCE/warthog-360/releases) | Milenko |
 | [ChupathingyCE/warthog-switch](https://github.com/ChupathingyCE/warthog-switch) | Switch | Working: boots and plays on Switch hardware; [releases](https://github.com/ChupathingyCE/warthog-switch/releases) | [thelinkin3000](https://github.com/thelinkin3000) |
 | [ChupathingyCE/warthog-wiiu](https://github.com/ChupathingyCE/warthog-wiiu) | Wii U | Plays on hardware and joins servers online; [public test builds](https://github.com/ChupathingyCE/warthog-wiiu/releases) | Milenko |
@@ -106,8 +115,10 @@ adds the console's targets to the desktop ones.
 
 `port` is a `ConsolePort` (`tools/console_build.py`): `port.game` and
 `port.root` are the game's and the port's folders as `build.ninja` names
-them, and it lists the game's sources, defines and include folders
-(`port/linux/port.json`) under the game's folder. `sln` holds
+them, and it lists the game's sources (the module manifest,
+`tools/modules.txt`: `port.manifest()` finds any of the game's units by
+set, tag or name, wherever it is; [modules.md](modules.md)), defines and
+include folders (`port/linux/port.json`) under the game's folder. `sln` holds
 `configure.py`'s settings: `sln.build_dir`, `sln.port_release`, the console
 options below, and every option by name in `sln.args`. While
 `configure.py` runs, `build.py` can import the game's build modules
@@ -159,6 +170,8 @@ and what each hook asks of the port, or on its compile lines:
 | `HALO_BIG_ENDIAN` | a big-endian console: the maps' headers and tags byte-swapped as they load (`port/console/game`, `tools/tag_swap_generate.py`) |
 | `HALO_WINDOW_TRANSLATED` | with `HALO_64BIT`, a 32-bit console's Xbox addresses in a window placed wherever it has room (`source/cseries/xbox_address.h`) |
 | `HALO_CONSOLE_WINDOW_LOW` | with `HALO_WINDOW_TRANSLATED`, where a console with less memory starts that window (set in the port's own build; 0x7D000000 gives a 48 MB game heap), its heap's room logged at start and a full heap stopping the game with a message |
+| `HALO_CONSOLE_FILL_SAVERS` | lights and shadows drawn only in the screen rectangle they can reach. On by default where a port turns it on (Wii U, Xbox 360); on a build with an environment, `HALO_LIGHT_SCISSOR=0` and `HALO_SHADOW_SCISSOR=0` draw them unclipped again, to rule them out when a light or shadow ends in a straight edge |
+| `HALO_CONSOLE_COLLISION_CACHES` | the collision tests' caches, with the same answers (`halo_console_features.h`). On a build with an environment, `HALO_POINT_LEAF_CACHE=0` turns off the particles' and contrails' leaf cache, and `HALO_POINT_LEAF_CACHE_VERIFY=1` walks as well and logs any difference |
 
 ### Link Profile on a console
 
@@ -171,8 +184,7 @@ plain HTTP request to the console list's host, and later an HTTPS one; a
 thread; a lock; random bytes; the clock; the log; where the key and the
 link are kept), calls `console_link_initialize` at the start, opens the
 panel with Start on its Online Games, and defines `console_profile_id`
-with `-DHALO_CONSOLE_PROFILE_ID`. `tools/test_console_link.py` runs it on
-the host.
+with `-DHALO_CONSOLE_PROFILE_ID`. The pure parts also build on the host.
 
 A console's name stays in the shared code only for what is that console's
 alone: `HALO_XBOX_CONSOLE` is the original Xbox's own target (the game as
@@ -188,4 +200,4 @@ console repository then moves its submodule to it.
 | Option | What it does |
 | --- | --- |
 | `--console-limits` | a desktop build with the original Xbox's network and object limits, to test the console's side of cross-play on one computer; never a build to ship |
-| `--window-rebase` | the 32-bit Linux build with its Xbox memory window wherever `HALO_WINDOW_BASE` puts it, as the Switch's guest has it; never a build to ship |
+| `--window-rebase` | the 32-bit Linux build with its Xbox memory window wherever `HALO_WINDOW_BASE` puts it, as the Switch's guest has it, never a build to ship; the 32-bit Windows build with its window wherever it fits, as Chupathingy32 ships it (32-bit Windows keeps `0x80000000` for itself) |

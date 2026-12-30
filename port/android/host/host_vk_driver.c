@@ -908,6 +908,11 @@ int host_vk_driver_verify(char *text, size_t size)
 	return 0;
 }
 
+void *host_vk_driver_library(void)
+{
+	return opened_function ? opened_library : NULL;
+}
+
 /* the guest asks (the main menu, under the version number): the name of the driver archive in use into its buffer at out, of size
 bytes, or an empty string when the phone's own driver is (or no driver is open) */
 uint32_t host_vk_driver_name(char *out, uint32_t size)

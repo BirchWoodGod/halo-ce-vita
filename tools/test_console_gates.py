@@ -66,7 +66,7 @@ XBOX_EXPECTED = {
 
 # what the 360 and the Wii U keep that the other consoles leave out:
 # Chupathingy's loading picture, for a maps folder without loading.tga
-# (port/linux/game/loading_picture.c)
+# (port/common/content/game/loading_picture.c)
 BIG_ENDIAN_KEPT = {"HALO_CONSOLE_NO_LOADING_PICTURE"}
 
 

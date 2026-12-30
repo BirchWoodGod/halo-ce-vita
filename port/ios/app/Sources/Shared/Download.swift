@@ -100,7 +100,7 @@ final class Download: NSObject, URLSessionDownloadDelegate {
     if tooLarge > 0 {
       let free = Double(GameData.availableSpace) / 1e9
       finish(.failure(ImportError(String(
-        format: "The file is %.1f GB: the download and its maps need about %.1f GB free, and the device has %.1f GB.",
+        format: "The file is %.1f GB. It needs about %.1f GB free, and the device has %.1f GB.",
         Double(tooLarge) / 1e9, Double(tooLarge) * 2.05 / 1e9, free))))
     } else if cancelled {
       finish(nil)

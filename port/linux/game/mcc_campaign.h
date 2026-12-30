@@ -10,7 +10,6 @@ struct hs_function_definition;
 #define MCC_HS_CAMPAIGN_FIRST 0x7010
 struct hs_function_definition *mcc_campaign_function(short index);
 short mcc_campaign_find(char const *name);
-boolean mcc_campaign_global_settable(short index);
 void mcc_campaign_begin(void);
 void mcc_campaign_dispose(void);
 void mcc_campaign_reset_model_lighting(void);
@@ -29,7 +28,6 @@ void mcc_script_finished_evaluate(short function, long thread, boolean initializ
 /* no MCC maps in this build (HALO_MCC, halo_port_features.h): the hooks
 the shared code calls do nothing, their arguments unevaluated */
 #define mcc_campaign_fade_active() ((boolean)0)
-#define mcc_campaign_global_settable(a0) ((void)sizeof(a0), (boolean)0)
 #define mcc_campaign_mix_gain(a0) ((void)sizeof(a0), (real)1)
 #define mcc_campaign_render(a0) ((void)sizeof(a0), (void)0)
 #define mcc_campaign_reset_model_lighting() ((void)0)

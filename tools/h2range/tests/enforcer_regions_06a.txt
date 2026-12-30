@@ -1,0 +1,16 @@
+# the Enforcer's regions on 06a_sentinelwalls (layout enforcer_regions): BR taps at each shield generator and thruster marker;
+# range-rounds.tsv shot/damage lines name the region struck (r_shield_gen 8, r_thruster 9: past the object's 8) and the destroyed flags
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 0)
+wait 30
+hs (object_teleport (list_get (players) 0) player0_start)
+wait 15
+load enforcer_regions
+wait 30
+fire battle_rifle enf 16 aim=m:r_shield_gen_target
+fire battle_rifle enf 16 aim=m:l_shield_gen_target
+fire battle_rifle enf 16 aim=m:r_thruster_target
+fire battle_rifle enf 16 aim=m:l_thruster_target
+exit

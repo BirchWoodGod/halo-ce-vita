@@ -1,0 +1,7 @@
+{
+  "about": "a host's King of the Hill state as a client sizes it (opence_wire.c): the plain state, or the plain state and an OpenCE host's 20-byte block of hills (Multi-Hill King, Headhunter)",
+  "harness": "tools/tests/host_fuzz/king_state/king_state_fuzz.c",
+  "sources": ["source/networking/opence_wire.c"],
+  "flags": ["-std=c11"],
+  "max_len": 4096
+}

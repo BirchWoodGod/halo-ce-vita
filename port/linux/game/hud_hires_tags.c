@@ -24,10 +24,14 @@ reused for another bitmap, or a map unloaded, is a write, which asks again.
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmap_group_lookup.h"
 #include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
+#include "cache/cache_files.h"
+#include "interface/unit_hud_interface_definition.h"
 #include "scenario/scenario_definitions.h"
 #include "../src/hud_hires.h"
 #include "../src/mcc_texture_bridge.h"
 #include "mcc_cache.h"
+#include "content_bitmap_format.h"
 
 #include <string.h>
 
@@ -95,6 +99,64 @@ static int hud_hires_mcc_unit_sheet(
 	return 0;
 }
 
+/* whether a panel draws one of the unit HUD's sheets with a bitmap of the
+map's own: a vehicle's health panel whose background (its name and outlined
+wrench) is the map's own bitmap over the stock meter sheet, as Mercury
+Rising's Warthog's is. NULL when it doesn't, else the name of the map's own
+bitmap */
+static char const *hud_hires_mcc_panel_mixed(
+	struct metered_panel_definition const *panel)
+{
+	long background = panel->background.interface_bitmap.index;
+	long meter = panel->meter.meter_bitmap.index;
+	char const *background_name, *meter_name;
+	int background_stock, meter_stock;
+
+	if (background == NONE || meter == NONE)
+		return NULL;
+	background_name = tag_get_name(background);
+	meter_name = tag_get_name(meter);
+	background_stock = hud_hires_mcc_unit_sheet(background_name);
+	meter_stock = hud_hires_mcc_unit_sheet(meter_name);
+	if (background_stock == meter_stock)
+		return NULL;
+
+	return background_stock ? meter_name : background_name;
+}
+
+/* whether any of the map's unit HUD interfaces has a panel drawn from a
+unit HUD sheet and a bitmap of the map's own (hud_hires_mcc_panel_mixed) */
+static int hud_hires_mcc_unit_panels_mixed(
+	void)
+{
+	struct tag_iterator iterator;
+	long index;
+
+	tag_iterator_new(&iterator, UNIT_HUD_INTERFACE_DEFINITION_TAG);
+	while ((index = tag_iterator_next(&iterator)) != NONE)
+	{
+		struct unit_hud_interface_definition const *definition = unit_hud_interface_definition_get(index);
+		char const *own = hud_hires_mcc_panel_mixed(&definition->shield_meter);
+		short meter;
+
+		if (!own)
+			own = hud_hires_mcc_panel_mixed(&definition->health_meter);
+		for (meter = 0; !own && meter < definition->auxilary_meters.count; meter++)
+		{
+			own = hud_hires_mcc_panel_mixed(&TAG_BLOCK_GET_ELEMENT(&definition->auxilary_meters, meter,
+				struct auxilary_meter_definition)->panel);
+		}
+		if (own)
+		{
+			platform_log("high-res hud: %s draws a unit HUD sheet with this MCC map's own %s",
+				tag_get_name(index), own);
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 /* whether the embedded texture stands for the MCC map's bitmap of this tag,
 index, size and first mip level's checksum (as the map stores it): an MCC
 stock sheet's texture, for that sheet alone, as large as it or larger */
@@ -123,8 +185,8 @@ static int mcc_texel(
 	long y,
 	unsigned char rgba[4])
 {
-	unsigned long index = 0, bit = 0, texel;
-	long width = bitmap->width, height = bitmap->height, shift_x = 0, shift_y = 0;
+	unsigned long masks[3], texel;
+	long width = bitmap->width, height = bitmap->height;
 	int size = bitmap->format == 10 || bitmap->format == 11 ? 4 : bitmap->format == 3 ? 2 :
 		bitmap->format >= 0 && bitmap->format <= 2 ? 1 : 0;
 
@@ -134,15 +196,10 @@ static int mcc_texel(
 		return 0;
 	}
 	/* (the Xbox's swizzled order: x and y bits interleaved, x first, the
-	longer side's leftover bits on top) */
-	while ((1L << shift_x) < width || (1L << shift_y) < height)
-	{
-		if ((1L << shift_x) < width)
-			index |= (unsigned long)((x >> shift_x++) & 1) << bit++;
-		if ((1L << shift_y) < height)
-			index |= (unsigned long)((y >> shift_y++) & 1) << bit++;
-	}
-	texel = index * size;
+	longer side's leftover bits on top: content_bitmap_format.h) */
+	content_swizzle_masks((unsigned long)width, (unsigned long)height, 1, masks);
+	texel = (content_swizzle_spread(masks[0], (unsigned long)x) | content_swizzle_spread(masks[1], (unsigned long)y)) *
+		size;
 	if (texel + size > bytes)
 		return 0;
 	switch (bitmap->format)
@@ -249,8 +306,9 @@ void hud_hires_mcc_tags_loaded(
 	long asset;
 	long assets[MAXIMUM_HIRES_BITMAPS];
 
-	/* (a unit HUD sheet of the map's that is not the stock one) */
-	int unit_sheet_own = 0;
+	/* (a unit HUD sheet of the map's that is not the stock one, or a panel
+	that draws one with a bitmap of the map's own) */
+	int unit_sheet_own = hud_hires_mcc_unit_panels_mixed();
 	long index, kept;
 
 	mcc_bitmap_count = 0;
@@ -290,8 +348,9 @@ void hud_hires_mcc_tags_loaded(
 		mcc_bitmap_count++;
 	}
 	/* (a map with a unit HUD sheet of its own, as an MCC campaign mod's
-	bitmaps.map can have, keeps all of them its own: one of its backgrounds
-	with the high-res HUD's meter drew two wrenches, apart) */
+	bitmaps.map can have, or a panel that draws one with a bitmap of its own,
+	keeps all of them its own: one of its backgrounds with the high-res HUD's
+	meter drew two wrenches, apart) */
 	if (unit_sheet_own)
 	{
 		for (index = kept = 0; index < mcc_bitmap_count; index++)

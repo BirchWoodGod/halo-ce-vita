@@ -43,6 +43,18 @@ Here, once a map (a bounded step a tick, the same from run to run):
 
 A hop that fails a user (it does not come out where the hop goes) is left be
 a while, and for the map after three failures with none taken.
+
+What a user learns as it plays closes more of the copies, for the map: the
+surfaces under scenery or a machine its path's obstacle avoidance found no
+way past (ai_nav_close_object: Sidewinder's blast door is scenery, which the
+level's surfaces run under), and those before a vehicle that stuck there,
+to the vehicles' copy alone (ai_nav_close_for_vehicles: a bank a biped
+walks up). A user whose searches run on another thread is told before the
+copies are let go (ai_nav_set_release), and stops them.
+
+Kept with no caller yet: ai_nav_jump_height. The multiplayer bots
+(mpbots.c) search over the walkable copies and take the hops; Forge's characters (#1809) use ai_nav_route_kinds
+(forge_ai_move.inc).
 */
 
 #include "halo_port_features.h"
@@ -83,6 +95,8 @@ void platform_log(char const *format, ...);
 
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define NAV_WALKABLE_BIT 6
+/* (a Halo 3 level's added surface: halo2/h3_level_nav.inc) */
+#define NAV_ADDED_BIT 5
 /* the corners of a surface looked at (its ring of edges) */
 #define NAV_CORNERS 16
 /* the walkable surfaces' grid: cells this wide, hashed into these buckets */
@@ -217,14 +231,11 @@ static struct
 	long hop_failures[NUMBER_OF_AI_NAV_HOPS];
 } nav;
 
+/* (the added floors, below) */
+boolean halo3_mode_active(void);
+boolean ai_nav_added_surfaces(void);
+
 /* ---------- small helpers */
-
-static real nav_distance2d(real_point3d const *a, real_point3d const *b)
-{
-	real dx = a->x - b->x, dy = a->y - b->y;
-
-	return (real)sqrt(dx * dx + dy * dy);
-}
 
 static real nav_distance3d(real_point3d const *a, real_point3d const *b)
 {
@@ -240,11 +251,16 @@ static struct collision_bsp const *nav_bsp(void)
 	return TAG_BLOCK_GET_ELEMENT(&nav.structure->collision_bsp, 0, struct collision_bsp);
 }
 
+/* (a Halo 3 level with added surfaces: those alone are the navigation's. The level's own walkable ones keep
+their flag for the engine's actors, which stand on them and search across them as before; here their
+copies among the added ones are walked in their place) */
 static boolean nav_walkable(long surface_index)
 {
 	byte const *flags = (byte const *)xbox_pointer(nav.structure->pathfinding_surfaces.address);
 
-	return surface_index >= 0 && surface_index < nav.surface_count && TEST_FLAG(flags[surface_index], NAV_WALKABLE_BIT);
+	if (surface_index < 0 || surface_index >= nav.surface_count || !TEST_FLAG(flags[surface_index], NAV_WALKABLE_BIT))
+		return FALSE;
+	return TEST_FLAG(flags[surface_index], NAV_ADDED_BIT) || !ai_nav_added_surfaces();
 }
 
 /* a surface's corners (its ring of edges) and the surface across each edge
@@ -499,6 +515,10 @@ static boolean nav_ramp_surface(struct collision_bsp const *bsp, long surface_in
 
 	if (surface_index < 0 || surface_index >= nav.surface_count || nav_walkable(surface_index))
 		return FALSE;
+	/* (a Halo 3 level with added surfaces: every floor a biped walks is among them, and the level's own
+	that face up are not walked here but their copies among the added - not ramps left out) */
+	if (ai_nav_added_surfaces())
+		return FALSE;
 	count = nav_corners(bsp, surface_index, corners, NULL);
 	if (count < 3)
 		return FALSE;
@@ -525,12 +545,52 @@ static boolean nav_standable(long surface_index)
 		(nav.ramp[surface_index] == 1 || nav_walkable(surface_index));
 }
 
+/* whether a point on a walkable surface has no room above it: the level
+within 0.4 over it. On a Halo 3 level a floor carries plates and trims a
+hand's breadth thick, each its own piece of the level over the floor that
+goes on under it (Orbital's corridors: half its walkable surfaces were
+closed so, and its two halves had no way between them): there the point is
+open when the first ground looking down from above it is such a tread, no
+higher than a step, with room over it. A wall over the floor still closes
+it: looking down from above, its top is too high, or the floor itself is
+met first */
+#define NAV_ROOF_REACH 0.35f
+#define NAV_TREAD_HEIGHT 0.4f
+#define NAV_TREAD_LOOK_FROM 1.2f
+boolean halo3_mode_active(void);
+
+static boolean nav_roofed(real_point3d const *point)
+{
+	unsigned long both = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit);
+	real_vector3d up = { 0.0f, 0.0f, NAV_ROOF_REACH };
+	real_vector3d down = { 0.0f, 0.0f, 0.0f };
+	struct collision_result collision;
+	real_point3d start = *point, tread;
+
+	start.z += 0.05f;
+	if (!collision_test_vector(both, &start, &up, NONE, &collision))
+		return FALSE;
+	if (!halo3_mode_active())
+		return TRUE;
+	start.z = point->z + NAV_TREAD_LOOK_FROM;
+	down.k = -(NAV_TREAD_LOOK_FROM - 0.02f);
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &start,
+			&down, NONE, &collision) ||
+		collision.plane.n.k < 0.7f || collision.point.z - point->z < 0.02f ||
+		collision.point.z - point->z > NAV_TREAD_HEIGHT)
+	{
+		return TRUE;
+	}
+	tread = collision.point;
+	tread.z += 0.05f;
+	return collision_test_vector(both, &tread, &up, NONE, &collision);
+}
+
 #define NAV_ROOFS_A_TICK 16
 static void nav_roof_test(struct collision_bsp const *bsp, long surface_index)
 {
 	real_point3d corners[NAV_CORNERS], middle = { 0.0f, 0.0f, 0.0f };
-	real_vector3d up = { 0.0f, 0.0f, 0.35f };
-	struct collision_result collision;
 	long count, corner;
 
 	count = nav_corners(bsp, surface_index, corners, NULL);
@@ -542,9 +602,7 @@ static void nav_roof_test(struct collision_bsp const *bsp, long surface_index)
 		middle.y += corners[corner].y / (real)count;
 		middle.z += corners[corner].z / (real)count;
 	}
-	middle.z += 0.05f;
-	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-		FLAG(_collision_test_back_facing_surfaces_bit), &middle, &up, NONE, &collision))
+	if (nav_roofed(&middle))
 	{
 		nav.ramp[surface_index] = 2;
 		nav.roofed_count++;
@@ -987,10 +1045,29 @@ static long nav_region_below(real_point3d const *point, real depth, real *z)
 	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 		&start, &down, NONE, &collision) || collision.type != _collision_result_structure)
 	{
-		return NONE;
+		collision.surface_index = ai_nav_added_surface(&start, -down.k, &collision.point);
+		if (collision.surface_index == NONE)
+			return NONE;
+	}
+	else
+	{
+		/* (an added surface there, or over it: that one) */
+		long added = ai_nav_added_surface(&start, start.z - collision.point.z + 0.05f, &collision.point);
+
+		if (added != NONE)
+			collision.surface_index = added;
 	}
 	*z = collision.point.z;
 	return collision.surface_index >= 0 && collision.surface_index < nav.surface_count ? nav.region[collision.surface_index] : NONE;
+}
+
+/* (debug: HALO_MPBOT_NAV_LOG) which of a jump's tests it failed, in their order */
+static short nav_rejected_test;
+
+static boolean nav_rejected(short test)
+{
+	nav_rejected_test = test;
+	return FALSE;
 }
 
 /* a jump's rays: where it is taken from (on the ground of its region, back
@@ -1015,19 +1092,19 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 		takeoff.y = candidate->edge.y - candidate->out.j * 0.15f;
 		region = nav_region_below(&takeoff, 0.6f, &z);
 		if (region != candidate->from_region || fabs(z - candidate->edge.z) > 0.35f)
-			return FALSE;
+			return nav_rejected(1);
 	}
 	takeoff.z = z;
 	/* (the landing's ground, and room to stand there: a biped's height) */
 	region = nav_region_below(&candidate->landing, 0.6f, &z);
 	if (region != candidate->to_region || fabs(z - candidate->landing.z) > 0.35f)
-		return FALSE;
+		return nav_rejected(2);
 	a = candidate->landing;
 	a.z = z + 0.1f;
 	b = a;
 	b.z += 0.65f;
 	if (!nav_ray(&a, &b))
-		return FALSE;
+		return nav_rejected(3);
 	if (candidate->kind == _ai_nav_hop_jump_up)
 	{
 		/* (room to rise at the edge, up to over the landing's floor with
@@ -1038,13 +1115,13 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 		b = takeoff;
 		b.z = top;
 		if (!nav_ray(&a, &b))
-			return FALSE;
+			return nav_rejected(4);
 		a = takeoff;
 		a.z = candidate->landing.z + 0.3f;
 		b = candidate->landing;
 		b.z += 0.3f;
 		if (!nav_ray(&a, &b))
-			return FALSE;
+			return nav_rejected(5);
 		needs_jump = TRUE;
 	}
 	else
@@ -1060,10 +1137,10 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 			a.z = takeoff.z + MIN(nav.jump_height * 0.8f, 0.8f);
 			b.z = a.z;
 			if (!nav_ray(&a, &b))
-				return FALSE;
+				return nav_rejected(6);
 			/* (the fall after a hop is the higher: unharmed still) */
 			if (-candidate->rise + nav.jump_height > nav.safe_drop)
-				return FALSE;
+				return nav_rejected(7);
 			needs_jump = TRUE;
 		}
 		/* (down to the ground beyond: nothing between) */
@@ -1071,7 +1148,7 @@ static boolean nav_candidate_test(struct nav_candidate const *candidate, struct 
 		b = candidate->landing;
 		b.z += 0.15f;
 		if (candidate->rise < -0.3f && !nav_ray(&a, &b))
-			return FALSE;
+			return nav_rejected(8);
 		if (candidate->kind == _ai_nav_hop_gap && candidate->distance > 0.8f)
 			needs_jump = TRUE;
 	}
@@ -1112,6 +1189,11 @@ static boolean nav_tests_step(void)
 		if (!nav_candidate_test(candidate, &hop))
 		{
 			nav.rejected++;
+			if (getenv("HALO_MPBOT_NAV_LOG"))
+				platform_log("ai nav: no hop (test %d) %s from (%.2f %.2f %.2f) r%ld to (%.2f %.2f %.2f) r%ld, %.2f across, %+.2f",
+					(int)nav_rejected_test, candidate->kind == _ai_nav_hop_jump_up ? "up" : candidate->kind == _ai_nav_hop_drop ? "drop" : "gap",
+					candidate->edge.x, candidate->edge.y, candidate->edge.z, candidate->from_region, candidate->landing.x,
+					candidate->landing.y, candidate->landing.z, candidate->to_region, candidate->distance, candidate->rise);
 			continue;
 		}
 		nav.hops[nav.hop_count++] = hop;
@@ -1173,7 +1255,7 @@ static void nav_index_hops(void)
 
 /* ---------- the tick's step */
 
-void ai_nav_update(void)
+static void nav_update_step(void)
 {
 	long now = game_time_get();
 
@@ -1253,6 +1335,24 @@ void ai_nav_update(void)
 		break;
 	default:
 		break;
+	}
+}
+
+/* A level with added floors (a Halo 3 level's: ten thousand surfaces and more, a thousand jumps to
+test) is made several steps a tick: at a step a tick The Pit's hops were not known until two minutes
+into a game, and a bot that began on a roof found no way down from it until then. */
+#define NAV_STEPS_A_TICK_ADDED 4
+
+void ai_nav_update(void)
+{
+	long steps = nav.phase != _nav_phase_done && nav.phase != _nav_phase_none && ai_nav_added_surfaces() ? NAV_STEPS_A_TICK_ADDED : 1;
+	long step;
+
+	for (step = 0; step < steps; step++)
+	{
+		nav_update_step();
+		if (nav.phase == _nav_phase_done || nav.phase == _nav_phase_none)
+			break;
 	}
 }
 
@@ -1614,7 +1714,13 @@ static struct
 	/* the tick the knowledge was last stepped at (once a tick) */
 	long stepped_tick;
 	boolean ready_logged;
+	/* the surfaces closed to the vehicles' copy alone (a vehicle stuck before
+	them: ai_nav_close_for_vehicles) */
+	long vehicle_closed_count;
 } ai_nav_paths;
+
+/* the user's: its searches that read the copies stopped (ai_nav_set_release) */
+static void (*ai_nav_paths_release)(void);
 
 static real ai_nav_paths_distance3d(real_point3d const *a, real_point3d const *b)
 {
@@ -1625,6 +1731,9 @@ static real ai_nav_paths_distance3d(real_point3d const *a, real_point3d const *b
 
 static void ai_nav_paths_free(void)
 {
+	/* (a user's searches on another thread read the copies: stopped first) */
+	if (ai_nav_paths.walkable && ai_nav_paths_release)
+		ai_nav_paths_release();
 	/* (the port's free halts on NULL) */
 	if (ai_nav_paths.walkable)
 		free(ai_nav_paths.walkable);
@@ -1664,6 +1773,21 @@ static boolean ai_nav_paths_copy(void)
 	}
 	csmemcpy(ai_nav_paths.walkable, xbox_pointer(structure->pathfinding_surfaces.address), (size_t)count);
 	csmemcpy(ai_nav_paths.vehicle_walkable, xbox_pointer(structure->pathfinding_surfaces.address), (size_t)count);
+	/* (a Halo 3 level with added surfaces: the copies walk those alone, the level's own walkable ones
+	closed in them - the structure's own flags, which the engine's actors read, are left as they are) */
+	if (ai_nav_added_surfaces())
+	{
+		long surface_index;
+
+		for (surface_index = 0; surface_index < count; surface_index++)
+		{
+			if (!TEST_FLAG(ai_nav_paths.walkable[surface_index], NAV_ADDED_BIT))
+			{
+				ai_nav_paths.walkable[surface_index] &= (byte)~FLAG(NAV_WALKABLE_BIT);
+				ai_nav_paths.vehicle_walkable[surface_index] &= (byte)~FLAG(NAV_WALKABLE_BIT);
+			}
+		}
+	}
 	ai_nav_paths.structure = *structure;
 	ai_nav_paths.structure.pathfinding_surfaces.address = xbox_address(ai_nav_paths.walkable);
 	ai_nav_paths.vehicle_structure = *structure;
@@ -1780,7 +1904,7 @@ static boolean ai_nav_paths_surface_blocked(long object_index, real_point3d cons
 }
 
 /* the walkable surfaces an object stands across closed, in both copies */
-static void ai_nav_paths_close_object(long object_index)
+static void ai_nav_paths_close_object(long object_index, char const *why)
 {
 	struct object_datum *object = object_get(object_index);
 	struct collision_bsp const *bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.structure.collision_bsp, 0, struct collision_bsp);
@@ -1803,7 +1927,7 @@ static void ai_nav_paths_close_object(long object_index)
 		}
 	}
 	ai_nav_paths.closed_count += closed;
-	platform_log("ai nav: a machine in the way: %s at (%.1f %.1f %.1f): %ld walkable surfaces closed",
+	platform_log("ai nav: %s: %s at (%.1f %.1f %.1f): %ld walkable surfaces closed", why,
 		tag_get_name(object->definition_index), object->object.bounding_sphere_center.x,
 		object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z, closed);
 }
@@ -1829,7 +1953,7 @@ static void ai_nav_paths_close_machines(void)
 		{
 			continue;
 		}
-		ai_nav_paths_close_object(iterator.index);
+		ai_nav_paths_close_object(iterator.index, "a machine in the way");
 		closed++;
 	}
 }
@@ -1862,10 +1986,6 @@ static void ai_nav_paths_scan(void)
 		points between it and the corners) */
 		for (sample = -1; sample < corner_count; sample++)
 		{
-			unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-				FLAG(_collision_test_back_facing_surfaces_bit);
-			real_vector3d up = { 0.0f, 0.0f, 0.35f };
-			struct collision_result collision;
 			real_point3d point = middle;
 
 			if (sample >= 0)
@@ -1874,8 +1994,7 @@ static void ai_nav_paths_scan(void)
 				point.y = 0.5f * (middle.y + corners[sample].y);
 				point.z = 0.5f * (middle.z + corners[sample].z);
 			}
-			point.z += 0.05f;
-			if (collision_test_vector(flags, &point, &up, NONE, &collision))
+			if (nav_roofed(&point))
 			{
 				if (sample < 0)
 				{
@@ -1926,10 +2045,712 @@ static void ai_nav_paths_open_ramps(void)
 	platform_log("ai nav: %ld ramps opened to the searches", ai_nav_paths.ramps_open_count);
 }
 
+/* ---------- the added floors
+
+A Halo 3 level's navigation has surfaces added past the level's own: the
+tops of its instanced geometry, which this engine places as objects, and
+the copies of the level's own walkable surfaces joined to them
+(halo2/h3_level_nav.inc; their pathfinding flag has AI_NAV_ADDED_FLAG_BIT).
+No collision test meets them - no leaf of the BSP lists them -, so a ray
+down from a point finds the object, or the level's surface whose copy is
+walked in its place (nav_walkable). ai_nav_added_surface finds the added surface under a point: the
+highest one at or under it, within a depth. A grid of them across, made
+when first asked for a structure. */
+
+#define AI_NAV_ADDED_FLAG_BIT 5
+#define AI_NAV_ADDED_CELL 2.0f
+#define AI_NAV_ADDED_BUCKETS 4096
+
+static struct
+{
+	struct structure_bsp const *structure;
+	long surface_count;
+	long tick;
+	long count;
+	long buckets[AI_NAV_ADDED_BUCKETS];
+	long *entry_surface;
+	long *entry_next;
+	long entry_count;
+} ai_nav_added;
+
+static void ai_nav_added_free(void)
+{
+	if (ai_nav_added.entry_surface)
+		free(ai_nav_added.entry_surface);
+	if (ai_nav_added.entry_next)
+		free(ai_nav_added.entry_next);
+	csmemset(&ai_nav_added, 0, sizeof(ai_nav_added));
+}
+
+static unsigned long ai_nav_added_bucket(long ix, long iy)
+{
+	return ((unsigned long)ix * 73856093UL ^ (unsigned long)iy * 19349663UL) % AI_NAV_ADDED_BUCKETS;
+}
+
+/* an added surface's corners and its plane (facing up); 0 for one that is not such */
+static long ai_nav_added_corners(struct structure_bsp const *structure, struct collision_bsp const *bsp, long surface_index,
+	real_point3d *corners, real_plane3d *plane)
+{
+	byte const *flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+	struct collision_surface const *surface;
+	long edge_index, count = 0, plane_index;
+
+	if (surface_index < 0 || surface_index >= bsp->surfaces.count || surface_index >= structure->pathfinding_surfaces.count ||
+		!TEST_FLAG(flags[surface_index], AI_NAV_ADDED_FLAG_BIT))
+	{
+		return 0;
+	}
+	surface = TAG_BLOCK_GET_ELEMENT(&bsp->surfaces, surface_index, struct collision_surface);
+	plane_index = (long)(surface->plane_designator & 0x7FFFFFFF);
+	if (plane_index >= bsp->bsp3d.planes.count)
+		return 0;
+	*plane = *TAG_BLOCK_GET_ELEMENT(&bsp->bsp3d.planes, plane_index, real_plane3d);
+	if (plane->n.k < 0.5f)
+		return 0;
+	edge_index = surface->first_edge_index;
+	do
+	{
+		struct collision_edge const *edge;
+		boolean right;
+
+		if (edge_index < 0 || edge_index >= bsp->edges.count)
+			return 0;
+		edge = TAG_BLOCK_GET_ELEMENT(&bsp->edges, edge_index, struct collision_edge);
+		right = edge->surface_indices[1] == surface_index;
+		if (!VALID_INDEX(edge->vertex_indices[right], bsp->vertices.count))
+			return 0;
+		corners[count++] = TAG_BLOCK_GET_ELEMENT(&bsp->vertices, edge->vertex_indices[right], struct collision_vertex)->point;
+		edge_index = edge->edge_indices[right];
+	} while (edge_index != surface->first_edge_index && count < AI_NAV_SURFACE_CORNERS);
+	return count;
+}
+
+/* the grid made for the level's structure (again for another, or a game begun again) */
+static boolean ai_nav_added_ready(void)
+{
+	struct structure_bsp const *structure = global_structure_bsp_get();
+	struct collision_bsp const *bsp;
+	long now = game_time_get(), surface_index, pass, index;
+	byte const *flags;
+
+	if (!halo3_mode_active() || !structure || structure->collision_bsp.count <= 0 || structure->pathfinding_surfaces.count <= 0)
+	{
+		if (ai_nav_added.structure)
+			ai_nav_added_free();
+		return FALSE;
+	}
+	bsp = TAG_BLOCK_GET_ELEMENT(&structure->collision_bsp, 0, struct collision_bsp);
+	if (ai_nav_added.structure == structure && ai_nav_added.surface_count == bsp->surfaces.count && now >= ai_nav_added.tick)
+	{
+		ai_nav_added.tick = now;
+		return ai_nav_added.count > 0;
+	}
+	ai_nav_added_free();
+	ai_nav_added.structure = structure;
+	ai_nav_added.surface_count = bsp->surfaces.count;
+	ai_nav_added.tick = now;
+	for (index = 0; index < AI_NAV_ADDED_BUCKETS; index++)
+		ai_nav_added.buckets[index] = NONE;
+	flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+	/* (the entries counted, then made) */
+	for (pass = 0; pass < 2; pass++)
+	{
+		long entries = 0;
+
+		for (surface_index = 0; surface_index < bsp->surfaces.count && surface_index < structure->pathfinding_surfaces.count;
+			surface_index++)
+		{
+			real_point3d corners[AI_NAV_SURFACE_CORNERS];
+			real_plane3d plane;
+			real low_x, high_x, low_y, high_y;
+			long count, corner, x, y;
+
+			if (!TEST_FLAG(flags[surface_index], AI_NAV_ADDED_FLAG_BIT))
+				continue;
+			count = ai_nav_added_corners(structure, bsp, surface_index, corners, &plane);
+			if (count < 3)
+				continue;
+			low_x = high_x = corners[0].x;
+			low_y = high_y = corners[0].y;
+			for (corner = 1; corner < count; corner++)
+			{
+				low_x = MIN(low_x, corners[corner].x);
+				high_x = MAX(high_x, corners[corner].x);
+				low_y = MIN(low_y, corners[corner].y);
+				high_y = MAX(high_y, corners[corner].y);
+			}
+			for (x = (long)floor(low_x / AI_NAV_ADDED_CELL); x <= (long)floor(high_x / AI_NAV_ADDED_CELL); x++)
+			{
+				for (y = (long)floor(low_y / AI_NAV_ADDED_CELL); y <= (long)floor(high_y / AI_NAV_ADDED_CELL); y++)
+				{
+					if (pass)
+					{
+						unsigned long bucket = ai_nav_added_bucket(x, y);
+
+						ai_nav_added.entry_surface[entries] = surface_index;
+						ai_nav_added.entry_next[entries] = ai_nav_added.buckets[bucket];
+						ai_nav_added.buckets[bucket] = entries;
+					}
+					entries++;
+				}
+			}
+			if (!pass)
+				ai_nav_added.count++;
+		}
+		if (!pass)
+		{
+			if (!entries)
+				break;
+			ai_nav_added.entry_surface = (long *)malloc(sizeof(long) * (size_t)entries);
+			ai_nav_added.entry_next = (long *)malloc(sizeof(long) * (size_t)entries);
+			if (!ai_nav_added.entry_surface || !ai_nav_added.entry_next)
+			{
+				if (ai_nav_added.entry_surface)
+					free(ai_nav_added.entry_surface);
+				if (ai_nav_added.entry_next)
+					free(ai_nav_added.entry_next);
+				ai_nav_added.entry_surface = ai_nav_added.entry_next = NULL;
+				ai_nav_added.count = 0;
+				break;
+			}
+			ai_nav_added.entry_count = entries;
+		}
+	}
+	if (ai_nav_added.count)
+		platform_log("ai nav: %ld surfaces added to the level's for the searches (its objects' floors)", ai_nav_added.count);
+	return ai_nav_added.count > 0;
+}
+
+boolean ai_nav_added_surfaces(void)
+{
+	return ai_nav_added_ready();
+}
+
+long ai_nav_added_surface(real_point3d const *from, real depth, real_point3d *ground)
+{
+	struct structure_bsp const *structure;
+	struct collision_bsp const *bsp;
+	long entry, best = NONE;
+	real best_z = 0.0f;
+
+	if (!ai_nav_added_ready())
+		return NONE;
+	structure = ai_nav_added.structure;
+	bsp = TAG_BLOCK_GET_ELEMENT(&structure->collision_bsp, 0, struct collision_bsp);
+	for (entry = ai_nav_added.buckets[ai_nav_added_bucket((long)floor(from->x / AI_NAV_ADDED_CELL), (long)floor(from->y / AI_NAV_ADDED_CELL))];
+		entry != NONE; entry = ai_nav_added.entry_next[entry])
+	{
+		real_point3d corners[AI_NAV_SURFACE_CORNERS];
+		real_plane3d plane;
+		long surface_index = ai_nav_added.entry_surface[entry];
+		long count = ai_nav_added_corners(structure, bsp, surface_index, corners, &plane), corner;
+		long left = 0, right = 0;
+		real z;
+
+		if (count < 3)
+			continue;
+		/* (inside across: on one side of every edge, or within a finger of it) */
+		for (corner = 0; corner < count; corner++)
+		{
+			real_point3d const *a = &corners[corner], *b = &corners[(corner + 1) % count];
+			real cross = (b->x - a->x) * (from->y - a->y) - (b->y - a->y) * (from->x - a->x);
+			real length = (real)sqrt((b->x - a->x) * (b->x - a->x) + (b->y - a->y) * (b->y - a->y));
+
+			if (cross > 0.02f * length)
+				left++;
+			else if (cross < -0.02f * length)
+				right++;
+		}
+		if (left && right)
+			continue;
+		z = (plane.d - plane.n.i * from->x - plane.n.j * from->y) / plane.n.k;
+		if (z > from->z || z < from->z - depth || (best != NONE && z <= best_z))
+			continue;
+		best = surface_index;
+		best_z = z;
+	}
+	if (best != NONE && ground)
+	{
+		ground->x = from->x;
+		ground->y = from->y;
+		ground->z = best_z;
+	}
+	return best;
+}
+
+/* A point on the added floors kept a margin in from their open edges - the edges no walkable surface
+is joined across: a drop's lip, a wall's foot. A search's steps are edges' middles, and where a floor
+has a narrow strip along its lip (a kerb's top cut from it) the steps ran along the lip itself; a biped
+walking them slipped off. The point is moved in by what it lacks from each such edge near its height
+(the pushes of opposite edges set against each other: a walkway narrower than twice the margin keeps
+its middle), and left where it was when no added floor is under where it would go. TRUE when moved. */
+boolean ai_nav_added_edge_margin(real_point3d *point, real margin)
+{
+	struct structure_bsp const *structure;
+	struct collision_bsp const *bsp;
+	byte const *flags;
+	real_point3d moved, ground;
+	real last_x = 0.0f, last_y = 0.0f;
+	long pass;
+	boolean any = FALSE;
+
+	if (margin <= 0.0f || !ai_nav_added_ready())
+		return FALSE;
+	structure = ai_nav_added.structure;
+	bsp = TAG_BLOCK_GET_ELEMENT(&structure->collision_bsp, 0, struct collision_bsp);
+	flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+	moved = *point;
+	for (pass = 0; pass < 4; pass++)
+	{
+		long low_x = (long)floor((moved.x - margin) / AI_NAV_ADDED_CELL), high_x = (long)floor((moved.x + margin) / AI_NAV_ADDED_CELL);
+		long low_y = (long)floor((moved.y - margin) / AI_NAV_ADDED_CELL), high_y = (long)floor((moved.y + margin) / AI_NAV_ADDED_CELL);
+		real push_east = 0.0f, push_west = 0.0f, push_north = 0.0f, push_south = 0.0f, push_x, push_y;
+		long x, y, entry;
+
+		for (x = low_x; x <= high_x; x++)
+		{
+			for (y = low_y; y <= high_y; y++)
+			{
+				for (entry = ai_nav_added.buckets[ai_nav_added_bucket(x, y)]; entry != NONE; entry = ai_nav_added.entry_next[entry])
+				{
+					real_point3d corners[AI_NAV_SURFACE_CORNERS];
+					long neighbours[AI_NAV_SURFACE_CORNERS];
+					long surface_index = ai_nav_added.entry_surface[entry];
+					long count = nav_corners(bsp, surface_index, corners, neighbours), corner;
+					real middle_x = 0.0f, middle_y = 0.0f;
+
+					if (count < 3 || count > AI_NAV_SURFACE_CORNERS)
+						continue;
+					for (corner = 0; corner < count; corner++)
+					{
+						middle_x += corners[corner].x / (real)count;
+						middle_y += corners[corner].y / (real)count;
+					}
+					for (corner = 0; corner < count; corner++)
+					{
+						real_point3d const *a = &corners[corner], *b = &corners[(corner + 1) % count];
+						long neighbour = neighbours[corner];
+						real edge_x = b->x - a->x, edge_y = b->y - a->y;
+						real length = (real)sqrt(edge_x * edge_x + edge_y * edge_y);
+						real in_x, in_y, inside, along, near_x, near_y, near_z, distance, lack;
+
+						/* (a walkable surface joined across it: no lip) */
+						if (neighbour >= 0 && neighbour < structure->pathfinding_surfaces.count &&
+							TEST_FLAG(flags[neighbour], AI_NAV_ADDED_FLAG_BIT) && TEST_FLAG(flags[neighbour], NAV_WALKABLE_BIT))
+						{
+							continue;
+						}
+						if (length < 0.0001f)
+							continue;
+						/* (the way in across the edge: towards the surface's middle) */
+						in_x = -edge_y / length;
+						in_y = edge_x / length;
+						if ((middle_x - a->x) * in_x + (middle_y - a->y) * in_y < 0.0f)
+						{
+							in_x = -in_x;
+							in_y = -in_y;
+						}
+						/* (the point on the surface's side of it, or on it: another floor's lip beyond a
+						seam is not this point's) */
+						inside = (moved.x - a->x) * in_x + (moved.y - a->y) * in_y;
+						if (inside < -0.05f || inside >= margin)
+							continue;
+						along = ((moved.x - a->x) * edge_x + (moved.y - a->y) * edge_y) / (length * length);
+						along = PIN(along, 0.0f, 1.0f);
+						near_x = a->x + edge_x * along;
+						near_y = a->y + edge_y * along;
+						near_z = a->z + (b->z - a->z) * along;
+						if (fabs(near_z - moved.z) > 0.6f)
+							continue;
+						distance = (real)sqrt((moved.x - near_x) * (moved.x - near_x) + (moved.y - near_y) * (moved.y - near_y));
+						if (distance >= margin)
+							continue;
+						lack = margin - distance;
+						/* (past the edge's end, round its corner: away from the corner) */
+						if ((along <= 0.0f || along >= 1.0f) && distance > 0.01f)
+						{
+							in_x = (moved.x - near_x) / distance;
+							in_y = (moved.y - near_y) / distance;
+						}
+						push_east = MAX(push_east, in_x * lack);
+						push_west = MIN(push_west, in_x * lack);
+						push_north = MAX(push_north, in_y * lack);
+						push_south = MIN(push_south, in_y * lack);
+					}
+				}
+			}
+		}
+		push_x = push_east + push_west;
+		push_y = push_north + push_south;
+		if (fabs(push_x) < 0.005f && fabs(push_y) < 0.005f)
+			break;
+		/* (back the way it came: between two lips, half the way each time) */
+		if (pass && push_x * last_x + push_y * last_y < 0.0f)
+		{
+			push_x *= 0.5f;
+			push_y *= 0.5f;
+		}
+		moved.x += push_x;
+		moved.y += push_y;
+		last_x = push_x;
+		last_y = push_y;
+		any = TRUE;
+	}
+	if (!any)
+		return FALSE;
+	moved.z = point->z + 0.4f;
+	if (ai_nav_added_surface(&moved, 0.8f, &ground) == NONE)
+		return FALSE;
+	*point = ground;
+	return TRUE;
+}
+
+/* Whether the straight way between two points keeps to the added floors: a place every tenth of a
+unit along it with an added floor under it, near the height of the one before. A search's steps are
+edges' middles, each one's straight way to the next inside one surface; a biped that takes a step as
+reached from a little way off walks another line, which can leave the floor (round a platform's
+corner, over the gap beside a ramp's top). TRUE as well when the first point is on no added floor:
+nothing is known of it then. */
+boolean ai_nav_added_walk_clear(real_point3d const *from, real_point3d const *to)
+{
+	real_point3d probe, ground;
+	real across = (real)sqrt((to->x - from->x) * (to->x - from->x) + (to->y - from->y) * (to->y - from->y));
+	long count = (long)ceil(across / 0.1f), index;
+
+	if (!ai_nav_added_ready())
+		return TRUE;
+	probe = *from;
+	probe.z += 0.5f;
+	if (ai_nav_added_surface(&probe, 1.0f, &ground) == NONE)
+		return TRUE;
+	for (index = 1; index <= count && index <= 400; index++)
+	{
+		real part = (real)index / (real)count;
+
+		probe.x = from->x + (to->x - from->x) * part;
+		probe.y = from->y + (to->y - from->y) * part;
+		probe.z = ground.z + 0.5f;
+		if (ai_nav_added_surface(&probe, 1.0f, &ground) == NONE)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* ---------- the added floors for the engine's own searches
+
+The engine's actors (a campaign's allies and enemies) search the level's structure itself, from the
+surface they stand on to a firing position's or an order's - the level's own surfaces, which on a Halo 3
+level are often no more than its shell: an actor on an instanced floor stood on nothing walkable, and a
+way across such a floor was never found. Here a search's two ends are put on the added floors (path.c
+asks as a search begins, a destination is given to one already made, or a distance is asked of one): the
+added surface under each end's point, or beside it within a step. Both ends, or neither: when no added
+floor is under an end that is on a walkable surface of the level's own, the search is left on the
+level's own surfaces as before, so no actor is left with a start and a goal that no search joins. The
+level's own flags stay as they are (bipeds.c's standing surfaces are the level's). A point's answer is
+kept (a firing position is asked about again and again). HALO_H3_NAV_ACTORS=0: off. The bots' searches
+have their own copies of the structure and are left alone, as is any search off the game's own thread
+(the bots' helper). */
+
+#define AI_NAV_ACTOR_MEMO 8192
+
+static struct
+{
+	short enabled; /* 0: not read yet; 1 on; -1 off */
+	const struct structure_bsp *structure;
+	long surface_count;
+	struct
+	{
+		real_point3d point;
+		long given;
+		long answer;
+		boolean valid;
+	} memo[AI_NAV_ACTOR_MEMO];
+	/* debug.txt's line */
+	long searches_added;
+	long searches_own;
+	long start_misses;
+	long end_misses;
+	long estimates_added;
+	long bipeds_found;
+	long reported_tick;
+	long reported_total;
+} ai_nav_actor;
+
+static __thread boolean ai_nav_helper_thread_flag;
+
+void ai_nav_helper_thread(void)
+{
+	ai_nav_helper_thread_flag = TRUE;
+}
+
+static boolean ai_nav_actor_surface_added(struct structure_bsp const *structure, long surface_index)
+{
+	byte const *flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+
+	return surface_index >= 0 && surface_index < structure->pathfinding_surfaces.count &&
+		TEST_FLAG(flags[surface_index], AI_NAV_ADDED_FLAG_BIT);
+}
+
+static boolean ai_nav_actor_surface_walkable(struct structure_bsp const *structure, long surface_index)
+{
+	byte const *flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+
+	return surface_index >= 0 && surface_index < structure->pathfinding_surfaces.count &&
+		TEST_FLAG(flags[surface_index], NAV_WALKABLE_BIT);
+}
+
+/* whether the engine's searches are put on the added floors here and now */
+static boolean ai_nav_actor_on(void)
+{
+	/* (Halo 3: ODST's Firefight - HALO_H3_SURVIVAL=1 on an ODST level -: off unless HALO_H3_NAV_ACTORS=1. On sc120 every search
+	from a wave's closet to the arena on the added floors failed - actor_move_to_point gave 0 and the wave never left its
+	closets -; on the level's own floors the same searches succeed and it walks out) */
+	static int firefight_asked = -1;
+	extern boolean halo3odst_mode_active(void);
+
+	if (firefight_asked < 0)
+		firefight_asked = getenv("HALO_H3_SURVIVAL") && atoi(getenv("HALO_H3_SURVIVAL")) && !(getenv("HALO_H3_NAV_ACTORS") &&
+			atoi(getenv("HALO_H3_NAV_ACTORS")));
+	if (!ai_nav_actor.enabled)
+	{
+		char const *setting = getenv("HALO_H3_NAV_ACTORS");
+
+		ai_nav_actor.enabled = setting && !atoi(setting) ? -1 : 1;
+	}
+	if (firefight_asked && halo3odst_mode_active())
+		return FALSE;
+	if (ai_nav_actor.enabled < 0 || ai_nav_helper_thread_flag || !ai_nav_added_ready())
+		return FALSE;
+	if (ai_nav_actor.structure != ai_nav_added.structure || ai_nav_actor.surface_count != ai_nav_added.surface_count)
+	{
+		long index;
+
+		ai_nav_actor.structure = ai_nav_added.structure;
+		ai_nav_actor.surface_count = ai_nav_added.surface_count;
+		for (index = 0; index < AI_NAV_ACTOR_MEMO; index++)
+			ai_nav_actor.memo[index].valid = FALSE;
+	}
+	return TRUE;
+}
+
+/* the added surface for a point given with a surface of the level's own (or none): the one under the
+point, else under a place a step to a side of it; NONE for none */
+static long ai_nav_actor_surface(real_point3d const *point, long surface_index)
+{
+	static real const sides[8][2] = { { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+		{ 0.7f, 0.7f }, { -0.7f, 0.7f }, { 0.7f, -0.7f }, { -0.7f, -0.7f } };
+	unsigned long key;
+	real_point3d from = *point;
+	long answer, ring, side;
+
+	if (ai_nav_actor_surface_added(ai_nav_added.structure, surface_index))
+		return surface_index;
+	key = ((unsigned long)(long)floor(point->x * 16.0f) * 73856093UL ^ (unsigned long)(long)floor(point->y * 16.0f) * 19349663UL ^
+		(unsigned long)(long)floor(point->z * 16.0f) * 83492791UL ^ (unsigned long)surface_index * 2654435761UL) % AI_NAV_ACTOR_MEMO;
+	if (ai_nav_actor.memo[key].valid && ai_nav_actor.memo[key].given == surface_index &&
+		ai_nav_actor.memo[key].point.x == point->x && ai_nav_actor.memo[key].point.y == point->y &&
+		ai_nav_actor.memo[key].point.z == point->z)
+	{
+		return ai_nav_actor.memo[key].answer;
+	}
+	from.z += 0.35f;
+	answer = ai_nav_added_surface(&from, 1.0f, NULL);
+	for (ring = 1; ring <= 2 && answer == NONE; ring++)
+	{
+		for (side = 0; side < 8 && answer == NONE; side++)
+		{
+			from.x = point->x + sides[side][0] * 0.35f * (real)ring;
+			from.y = point->y + sides[side][1] * 0.35f * (real)ring;
+			answer = ai_nav_added_surface(&from, 1.0f, NULL);
+		}
+	}
+	ai_nav_actor.memo[key].point = *point;
+	ai_nav_actor.memo[key].given = surface_index;
+	ai_nav_actor.memo[key].answer = answer;
+	ai_nav_actor.memo[key].valid = TRUE;
+	return answer;
+}
+
+static void ai_nav_actor_report(void)
+{
+	long now = game_time_get();
+	long total = ai_nav_actor.searches_added + ai_nav_actor.searches_own + ai_nav_actor.estimates_added + ai_nav_actor.bipeds_found;
+
+	if (now < ai_nav_actor.reported_tick)
+		ai_nav_actor.reported_tick = now;
+	if (now - ai_nav_actor.reported_tick < 30 * 30 || total == ai_nav_actor.reported_total)
+		return;
+	ai_nav_actor.reported_tick = now;
+	ai_nav_actor.reported_total = total;
+	platform_log("ai nav: actors at tick %ld: searches on the added floors %ld, left on the level's own %ld (no added floor "
+		"under the start %ld, under the goal %ld); distances asked on the added floors %ld; bipeds and firing "
+		"positions given an added surface %ld", now, ai_nav_actor.searches_added, ai_nav_actor.searches_own, ai_nav_actor.start_misses,
+		ai_nav_actor.end_misses, ai_nav_actor.estimates_added, ai_nav_actor.bipeds_found);
+}
+
+/* (path.c: path_state_find as a search begins - begin -, and path_state_destination, whose state may be
+one already searched) */
+void ai_nav_actor_path(struct path_state *state, boolean begin)
+{
+	long start, end, start_added, end_added = NONE;
+
+	if (!state || state->structure != global_structure_bsp_get() || !state->input.start_valid || !ai_nav_actor_on() ||
+		state->structure != ai_nav_added.structure)
+	{
+		return;
+	}
+	start = state->input.start_surface_index;
+	end = state->destination_valid ? state->destination.surface_index : NONE;
+	if (!begin)
+	{
+		/* (a destination given to a search made already: put where the search went) */
+		if (state->node_count > 0 && state->destination_valid && ai_nav_actor_surface_added(state->structure, start) &&
+			!ai_nav_actor_surface_added(state->structure, end))
+		{
+			end_added = ai_nav_actor_surface(&state->destination.point, end);
+			if (end_added != NONE)
+				state->destination.surface_index = end_added;
+			else
+				ai_nav_actor.end_misses++;
+		}
+		return;
+	}
+	start_added = ai_nav_actor_surface(&state->input.start_point, start);
+	if (state->destination_valid)
+		end_added = ai_nav_actor_surface(&state->destination.point, end);
+	if (start_added == NONE)
+	{
+		ai_nav_actor.searches_own++;
+		ai_nav_actor.start_misses++;
+	}
+	else if (state->destination_valid && end_added == NONE && ai_nav_actor_surface_walkable(state->structure, end) &&
+		ai_nav_actor_surface_walkable(state->structure, start) && !ai_nav_actor_surface_added(state->structure, start))
+	{
+		/* (the goal on a floor of the level's own with no added one under it: as before) */
+		ai_nav_actor.searches_own++;
+		ai_nav_actor.end_misses++;
+	}
+	else
+	{
+		state->input.start_surface_index = start_added;
+		if (end_added != NONE)
+			state->destination.surface_index = end_added;
+		ai_nav_actor.searches_added++;
+	}
+	ai_nav_actor_report();
+}
+
+/* (path.c: path_state_estimated_distance) the surface a distance is asked to, where the search went */
+long ai_nav_actor_path_end(struct path_state const *state, real_point3d const *point, long surface_index)
+{
+	long added;
+
+	if (!state || !point || state->structure != global_structure_bsp_get() || !ai_nav_actor_on() ||
+		state->structure != ai_nav_added.structure || !ai_nav_actor_surface_added(state->structure, state->input.start_surface_index) ||
+		ai_nav_actor_surface_added(state->structure, surface_index))
+	{
+		return surface_index;
+	}
+	added = ai_nav_actor_surface(point, surface_index);
+	if (added == NONE)
+		return surface_index;
+	ai_nav_actor.estimates_added++;
+	return added;
+}
+
+/* (bipeds.c, and a firing position made ready: a biped or a point with no surface of the level's under
+it - on an instanced floor) the added surface under it and the point on it; NONE for none */
+long ai_nav_actor_ground_surface(real_point3d const *origin, real_point3d *point)
+{
+	real_point3d from = *origin, ground;
+	long added;
+
+	if (!ai_nav_actor_on())
+		return NONE;
+	from.z += 0.4f;
+	added = ai_nav_added_surface(&from, 2.4f, &ground);
+	if (added == NONE)
+		return NONE;
+	*point = ground;
+	ai_nav_actor.bipeds_found++;
+	return added;
+}
+
 /* ---------- the walkable copy: public code */
+
+void ai_nav_set_release(void (*release)(void))
+{
+	ai_nav_paths_release = release;
+}
+
+boolean ai_nav_walkable(long surface_index, boolean vehicle)
+{
+	byte const *walkable = vehicle ? ai_nav_paths.vehicle_walkable : ai_nav_paths.walkable;
+
+	if (!walkable || surface_index < 0 || surface_index >= ai_nav_paths.structure.pathfinding_surfaces.count)
+		return FALSE;
+	return TEST_FLAG(walkable[surface_index], AI_NAV_WALKABLE_FLAG_BIT) ? TRUE : FALSE;
+}
+
+void ai_nav_close_object(long object_index, char const *why)
+{
+	if (!ai_nav_paths.walkable || ai_nav_paths.source != global_structure_bsp_get() || !object_try_and_get(object_index))
+		return;
+	ai_nav_paths_close_object(object_index, why);
+}
+
+void ai_nav_close_for_vehicles(real_point3d const *point, real_point3d const *vehicle_point,
+	real_point3d const *goal_point, real vehicle_radius)
+{
+	struct collision_bsp const *bsp;
+	long surface_index, closed = 0;
+	real about = MAX(1.5f, vehicle_radius);
+
+	if (!ai_nav_paths.walkable || ai_nav_paths.source != global_structure_bsp_get())
+		return;
+	bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.vehicle_structure.collision_bsp, 0, struct collision_bsp);
+	for (surface_index = 0; surface_index < bsp->surfaces.count; surface_index++)
+	{
+		real_point3d corners[AI_NAV_SURFACE_CORNERS], middle;
+		real reach;
+		long corner_count;
+		struct collision_surface const *surface = TAG_BLOCK_GET_ELEMENT(&bsp->surfaces, surface_index, struct collision_surface);
+		struct collision_edge const *edge;
+		struct collision_vertex const *vertex;
+
+		if (surface_index >= ai_nav_paths.vehicle_structure.pathfinding_surfaces.count ||
+			!TEST_FLAG(ai_nav_paths.vehicle_walkable[surface_index], AI_NAV_WALKABLE_FLAG_BIT) ||
+			!VALID_INDEX(surface->first_edge_index, bsp->edges.count))
+		{
+			continue;
+		}
+		/* (a corner far off: the surface is, the corners of the near ones
+		alone worked out) */
+		edge = TAG_BLOCK_GET_ELEMENT(&bsp->edges, surface->first_edge_index, struct collision_edge);
+		if (!VALID_INDEX(edge->vertex_indices[0], bsp->vertices.count))
+			continue;
+		vertex = TAG_BLOCK_GET_ELEMENT(&bsp->vertices, edge->vertex_indices[0], struct collision_vertex);
+		if ((real)hypot(vertex->point.x - point->x, vertex->point.y - point->y) > 8.0f ||
+			!ai_nav_paths_walkable_surface(bsp, surface_index, corners, &corner_count, &middle, &reach))
+		{
+			continue;
+		}
+		if ((real)hypot(middle.x - point->x, middle.y - point->y) < about && fabs(middle.z - point->z) < 2.5f &&
+			(real)hypot(middle.x - vehicle_point->x, middle.y - vehicle_point->y) > 1.2f &&
+			(real)hypot(middle.x - goal_point->x, middle.y - goal_point->y) > 3.0f)
+		{
+			ai_nav_paths.vehicle_walkable[surface_index] &= (byte)~FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			closed++;
+		}
+	}
+	ai_nav_paths.vehicle_closed_count += closed;
+	platform_log("ai nav: a vehicle stuck at (%.1f %.1f %.1f): %ld walkable surfaces before it closed to vehicles (%ld in all)",
+		vehicle_point->x, vehicle_point->y, vehicle_point->z, closed, ai_nav_paths.vehicle_closed_count);
+}
 
 void ai_nav_map_reset(void)
 {
+	ai_nav_added_free();
 	ai_nav_paths_free();
 	ai_nav_reset();
 }
@@ -1981,11 +2802,14 @@ long ai_nav_ground_surface(real_point3d const *point, real_point3d *ground)
 	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 		&start, &down, NONE, &collision) && collision.type == _collision_result_structure)
 	{
+		/* (an added surface there, or over it: that one) */
+		long added = ai_nav_added_surface(&start, start.z - collision.point.z + 0.05f, &collision.point);
+
 		if (ground)
 			*ground = collision.point;
-		return collision.surface_index;
+		return added != NONE ? added : collision.surface_index;
 	}
-	return NONE;
+	return ai_nav_added_surface(&start, 6.0f, ground);
 }
 
 /* ---------- the test (debug: HALO_AI_NAV_TEST, in a network test's game) */
@@ -2124,5 +2948,487 @@ void ai_nav_test_update(void)
 		platform_log("ai nav test: %s", found ? "passed" : "failed");
 	}
 }
+
+#ifdef HALO_HALO2
+/* (Halo 3 mode: a multiplayer level's door that a switch opens, halo2/h3_campaign_devices.inc) the walkable surfaces
+the door's object stands across are closed in both copies while it is shut, and those are opened again once it is
+open. Asked again and again by its number: nothing is done while the door is as it was last told; a copy made anew
+has the door's surfaces open again, which is seen by the first of them. Not before the map's regions are made: they
+are made with the way through the door, so a search after it opens is not refused as unreachable.
+(At the file's end: the lines above keep their numbers, which the Halo 1 build's allocations carry.) */
+enum
+{
+	AI_NAV_DOORS = 16,
+	AI_NAV_DOOR_SURFACES = 128,
+};
+
+static struct
+{
+	boolean shut;
+	long count;
+	long surfaces[AI_NAV_DOOR_SURFACES];
+} ai_nav_doors[AI_NAV_DOORS];
+
+/* (the doors told shut or open so far: a way-point's walks measured before a change are measured again) */
+static long ai_nav_guide_generation;
+
+void ai_nav_door_set(long door, long object_index, boolean shut)
+{
+	struct collision_bsp const *bsp;
+	struct object_datum *object;
+	long surface_index, k;
+
+	if (door < 0 || door >= AI_NAV_DOORS || !ai_nav_map_ready() || ai_nav_paths.source != global_structure_bsp_get())
+		return;
+	/* (a copy made anew: what was closed is open again) */
+	if (ai_nav_doors[door].shut && (!ai_nav_doors[door].count || ai_nav_doors[door].surfaces[0] >= ai_nav_paths.structure.pathfinding_surfaces.count ||
+		TEST_FLAG(ai_nav_paths.walkable[ai_nav_doors[door].surfaces[0]], AI_NAV_WALKABLE_FLAG_BIT)))
+	{
+		ai_nav_doors[door].shut = FALSE;
+		ai_nav_doors[door].count = 0;
+	}
+	if (ai_nav_doors[door].shut == (shut != FALSE))
+		return;
+	if (!shut)
+	{
+		for (k = 0; k < ai_nav_doors[door].count; k++)
+		{
+			ai_nav_paths.walkable[ai_nav_doors[door].surfaces[k]] |= (byte)FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			ai_nav_paths.vehicle_walkable[ai_nav_doors[door].surfaces[k]] |= (byte)FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+		}
+		platform_log("ai nav: door %ld is open: %ld walkable surfaces opened again", door, ai_nav_doors[door].count);
+		ai_nav_doors[door].shut = FALSE;
+		ai_nav_doors[door].count = 0;
+		ai_nav_guide_generation++;
+		return;
+	}
+	if (!(object = object_try_and_get(object_index)))
+		return;
+	bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.structure.collision_bsp, 0, struct collision_bsp);
+	for (surface_index = 0; surface_index < bsp->surfaces.count && ai_nav_doors[door].count < AI_NAV_DOOR_SURFACES; surface_index++)
+	{
+		real_point3d corners[AI_NAV_SURFACE_CORNERS], middle;
+		real reach;
+		long corner_count;
+
+		if (ai_nav_paths_walkable_surface(bsp, surface_index, corners, &corner_count, &middle, &reach) &&
+			ai_nav_paths_distance3d(&middle, &object->object.bounding_sphere_center) < object->object.bounding_sphere_radius + reach + 0.5f &&
+			ai_nav_paths_surface_blocked(object_index, corners, corner_count, &middle))
+		{
+			ai_nav_paths.walkable[surface_index] &= (byte)~FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			ai_nav_paths.vehicle_walkable[surface_index] &= (byte)~FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			ai_nav_doors[door].surfaces[ai_nav_doors[door].count++] = surface_index;
+		}
+	}
+	ai_nav_doors[door].shut = ai_nav_doors[door].count > 0;
+	if (ai_nav_doors[door].shut)
+		platform_log("ai nav: door %ld is shut at (%.1f %.1f %.1f): %ld walkable surfaces closed until it opens", door,
+		object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z,
+		ai_nav_doors[door].count);
+	ai_nav_guide_generation++;
+}
+
+/* (Halo 3 mode: a level with added floors) A way-point on the way to a goal a search fell short of. A
+level's added floors are many small surfaces (Orbital's: about 8600, its corridors cut along every trim),
+and a search holds 1024 of them: from one end of a corridor to the far end of another it ran out, and its
+nearest point to the goal was a dead end beside it (the lower hallway's slope under the upper hallway,
+which a wall parts from it). A search to a room whose door is shut stopped short as well: the regions are
+made with the way through the door, so no jump was asked for, and the room's other way in is a jump. The
+surfaces the searches walk are joined across their shared edges and by the navigation's jumps, and the walk
+from every one of them to the goal's surface measured (middle to middle, and a jump's cost); from the
+start's surface the way is followed towards the goal, and the surface some way along it is the way-point,
+or the take-off of a jump met first. Measured again for another goal, when a door opens or shuts, and every
+few seconds (the machines that close surfaces in the searches' copy, a jump that failed). FALSE: the goal
+is near and no jump on the way, or it is not reached from the start, or none of this level. */
+enum
+{
+	AI_NAV_GUIDES = 4,
+	AI_NAV_GUIDE_SECONDS = 3,
+};
+
+static struct
+{
+	long goal_surface_index;
+	long surface_count;
+	byte const *walkable;
+	long generation;
+	long tick;
+	real *distance;
+	long *next;
+	long *heap;
+	/* the jump taken from a surface to its next (NONE: walked across their shared edge) */
+	long *via_hop;
+	long used_tick;
+} ai_nav_guides[AI_NAV_GUIDES];
+
+/* (a measure's) the jumps by the surface they land on: the first, and each one's next */
+static long *ai_nav_guide_hop_first;
+static long ai_nav_guide_hop_first_count;
+static long ai_nav_guide_hop_next[AI_NAV_MAXIMUM_HOPS];
+
+static void ai_nav_guide_middle(struct collision_bsp const *bsp, long surface_index, real_point3d *middle)
+{
+	real_point3d corners[AI_NAV_SURFACE_CORNERS];
+	long count = ai_nav_paths_corners(bsp, surface_index, corners), k;
+
+	middle->x = middle->y = middle->z = 0.0f;
+	for (k = 0; k < count; k++)
+	{
+		middle->x += corners[k].x / (real)count;
+		middle->y += corners[k].y / (real)count;
+		middle->z += corners[k].z / (real)count;
+	}
+}
+
+static boolean ai_nav_guide_walkable(long surface_index, long count)
+{
+	return surface_index >= 0 && surface_index < count && TEST_FLAG(ai_nav_paths.walkable[surface_index], AI_NAV_WALKABLE_FLAG_BIT);
+}
+
+/* a surface reached from another nearer the goal (by the walk or a jump): pushed, and up the heap */
+static void ai_nav_guide_push(long slot, long *heap_count, long heap_size, long surface_index, long nearer, long hop_index, real d)
+{
+	real *distance = ai_nav_guides[slot].distance;
+	long *heap = ai_nav_guides[slot].heap, i;
+
+	if ((distance[surface_index] >= 0.0f && d >= distance[surface_index] - 1e-4f) || *heap_count >= heap_size)
+		return;
+	distance[surface_index] = d;
+	ai_nav_guides[slot].next[surface_index] = nearer;
+	ai_nav_guides[slot].via_hop[surface_index] = hop_index;
+	for (i = (*heap_count)++; i > 0 && distance[heap[(i - 1) / 2]] > d; i = (i - 1) / 2)
+		heap[i] = heap[(i - 1) / 2];
+	heap[i] = surface_index;
+}
+
+/* the walk from every surface to the goal's (Dijkstra's, a binary heap of surfaces; a surface met again
+nearer is pushed again), across the surfaces' shared edges and the jumps the navigation found (not the
+teleporters and ladders: the bots take those their own way) */
+static boolean ai_nav_guide_measure(long slot, struct collision_bsp const *bsp, long goal_surface_index, long count, long now)
+{
+	real *distance = ai_nav_guides[slot].distance;
+	long *next = ai_nav_guides[slot].next, *heap = ai_nav_guides[slot].heap;
+	long heap_count = 0, heap_size = count * 4, s, hop_count = MIN(ai_nav_hop_count(), (long)AI_NAV_MAXIMUM_HOPS);
+
+	if (ai_nav_guide_hop_first_count != count)
+	{
+		if (ai_nav_guide_hop_first)
+			free(ai_nav_guide_hop_first);
+		ai_nav_guide_hop_first = (long *)malloc(sizeof(long) * (size_t)count);
+		ai_nav_guide_hop_first_count = ai_nav_guide_hop_first ? count : 0;
+	}
+	if (ai_nav_guide_hop_first)
+	{
+		for (s = 0; s < count; s++)
+			ai_nav_guide_hop_first[s] = NONE;
+		for (s = 0; s < hop_count; s++)
+		{
+			struct ai_nav_hop const *hop = ai_nav_hop_get(s);
+
+			ai_nav_guide_hop_next[s] = NONE;
+			if (hop && hop->teleporter_index == NONE && ai_nav_hop_usable(s, now) && hop->exit_surface_index >= 0 &&
+				hop->exit_surface_index < count && ai_nav_guide_walkable(hop->entrance_surface_index, count))
+			{
+				ai_nav_guide_hop_next[s] = ai_nav_guide_hop_first[hop->exit_surface_index];
+				ai_nav_guide_hop_first[hop->exit_surface_index] = s;
+			}
+		}
+	}
+	for (s = 0; s < count; s++)
+	{
+		distance[s] = -1.0f;
+		next[s] = NONE;
+		ai_nav_guides[slot].via_hop[s] = NONE;
+	}
+	distance[goal_surface_index] = 0.0f;
+	heap[heap_count++] = goal_surface_index;
+	while (heap_count > 0)
+	{
+		long surface_index = heap[0], edge_index, guard = 0, i;
+		struct collision_surface const *surface;
+		real_point3d middle;
+
+		/* (the nearest off the heap) */
+		heap[0] = heap[--heap_count];
+		for (i = 0;;)
+		{
+			long l = 2 * i + 1, r = l + 1, m = i;
+
+			if (l < heap_count && distance[heap[l]] < distance[heap[m]])
+				m = l;
+			if (r < heap_count && distance[heap[r]] < distance[heap[m]])
+				m = r;
+			if (m == i)
+				break;
+			s = heap[i], heap[i] = heap[m], heap[m] = s;
+			i = m;
+		}
+		if (surface_index < 0 || surface_index >= bsp->surfaces.count)
+			continue;
+		ai_nav_guide_middle(bsp, surface_index, &middle);
+		surface = TAG_BLOCK_GET_ELEMENT(&bsp->surfaces, surface_index, struct collision_surface);
+		edge_index = surface->first_edge_index;
+		do
+		{
+			struct collision_edge const *edge;
+			boolean right;
+			long across;
+
+			if (edge_index < 0 || edge_index >= bsp->edges.count)
+				break;
+			edge = TAG_BLOCK_GET_ELEMENT(&bsp->edges, edge_index, struct collision_edge);
+			right = edge->surface_indices[1] == surface_index;
+			across = edge->surface_indices[!right];
+			if (ai_nav_guide_walkable(across, count))
+			{
+				real_point3d other;
+
+				ai_nav_guide_middle(bsp, across, &other);
+				ai_nav_guide_push(slot, &heap_count, heap_size, across, surface_index, NONE,
+					distance[surface_index] + ai_nav_paths_distance3d(&middle, &other));
+			}
+			edge_index = edge->edge_indices[right];
+		} while (edge_index != surface->first_edge_index && ++guard < AI_NAV_SURFACE_CORNERS * 4);
+		/* (the jumps that land on it: their take-off surfaces, by the walk to the take-off and the jump's cost) */
+		for (i = ai_nav_guide_hop_first ? ai_nav_guide_hop_first[surface_index] : NONE; i != NONE; i = ai_nav_guide_hop_next[i])
+		{
+			struct ai_nav_hop const *hop = ai_nav_hop_get(i);
+			real_point3d other;
+
+			ai_nav_guide_middle(bsp, hop->entrance_surface_index, &other);
+			ai_nav_guide_push(slot, &heap_count, heap_size, hop->entrance_surface_index, surface_index, i,
+				distance[surface_index] + ai_nav_paths_distance3d(&middle, &hop->exit) + hop->cost +
+				ai_nav_paths_distance3d(&hop->entrance, &other));
+		}
+	}
+	return TRUE;
+}
+
+/* the walks to a goal's surface, measured (again when old); NONE: none of this level, or no memory */
+static long ai_nav_guide_slot(long goal_surface_index, long now, struct collision_bsp const **bsp_out, long *count_out)
+{
+	struct collision_bsp const *bsp;
+	long count, slot, oldest = 0, s;
+
+	if (!ai_nav_added_surfaces() || !ai_nav_paths.walkable || ai_nav_paths.source != global_structure_bsp_get() ||
+		ai_nav_paths.structure.collision_bsp.count <= 0)
+	{
+		return NONE;
+	}
+	bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.structure.collision_bsp, 0, struct collision_bsp);
+	count = MIN(ai_nav_paths.structure.pathfinding_surfaces.count, bsp->surfaces.count);
+	*bsp_out = bsp;
+	*count_out = count;
+	if (!ai_nav_guide_walkable(goal_surface_index, count))
+		return NONE;
+	for (slot = 0; slot < AI_NAV_GUIDES; slot++)
+	{
+		if (ai_nav_guides[slot].distance && ai_nav_guides[slot].goal_surface_index == goal_surface_index &&
+			ai_nav_guides[slot].surface_count == count && ai_nav_guides[slot].walkable == ai_nav_paths.walkable &&
+			ai_nav_guides[slot].generation == ai_nav_guide_generation && now >= ai_nav_guides[slot].tick &&
+			now - ai_nav_guides[slot].tick < TICKS_PER_SECOND * AI_NAV_GUIDE_SECONDS)
+		{
+			break;
+		}
+		if (ai_nav_guides[slot].used_tick < ai_nav_guides[oldest].used_tick)
+			oldest = slot;
+	}
+	if (slot == AI_NAV_GUIDES)
+	{
+		slot = oldest;
+		if (ai_nav_guides[slot].surface_count != count || !ai_nav_guides[slot].distance)
+		{
+			if (ai_nav_guides[slot].distance)
+				free(ai_nav_guides[slot].distance);
+			if (ai_nav_guides[slot].next)
+				free(ai_nav_guides[slot].next);
+			if (ai_nav_guides[slot].heap)
+				free(ai_nav_guides[slot].heap);
+			if (ai_nav_guides[slot].via_hop)
+				free(ai_nav_guides[slot].via_hop);
+			ai_nav_guides[slot].distance = (real *)malloc(sizeof(real) * (size_t)count);
+			ai_nav_guides[slot].via_hop = (long *)malloc(sizeof(long) * (size_t)count);
+			ai_nav_guides[slot].next = (long *)malloc(sizeof(long) * (size_t)count);
+			ai_nav_guides[slot].heap = (long *)malloc(sizeof(long) * (size_t)count * 4);
+			ai_nav_guides[slot].surface_count = count;
+			if (!ai_nav_guides[slot].distance || !ai_nav_guides[slot].next || !ai_nav_guides[slot].heap || !ai_nav_guides[slot].via_hop)
+			{
+				if (ai_nav_guides[slot].distance)
+					free(ai_nav_guides[slot].distance);
+				if (ai_nav_guides[slot].next)
+					free(ai_nav_guides[slot].next);
+				if (ai_nav_guides[slot].heap)
+					free(ai_nav_guides[slot].heap);
+				if (ai_nav_guides[slot].via_hop)
+					free(ai_nav_guides[slot].via_hop);
+				csmemset(&ai_nav_guides[slot], 0, sizeof(ai_nav_guides[slot]));
+				return NONE;
+			}
+		}
+		ai_nav_guide_measure(slot, bsp, goal_surface_index, count, now);
+		/* (debug: HALO_MPBOT_TRACE, each measure: the surfaces that reach the goal, and the jumps among them) */
+		if (getenv("HALO_MPBOT_TRACE"))
+		{
+			long reached = 0, jumps = 0, linked = 0;
+
+			for (s = 0; s < count; s++)
+			{
+				reached += ai_nav_guides[slot].distance[s] >= 0.0f;
+				jumps += ai_nav_guides[slot].via_hop[s] != NONE;
+				linked += ai_nav_guide_hop_first && ai_nav_guide_hop_first[s] != NONE;
+			}
+			platform_log("ai nav: way to s%ld measured: %ld surfaces reach it, %ld of them by a jump; %ld surfaces a jump lands on (%ld jumps)",
+				goal_surface_index, reached, jumps, linked, ai_nav_hop_count());
+		}
+		ai_nav_guides[slot].goal_surface_index = goal_surface_index;
+		ai_nav_guides[slot].walkable = ai_nav_paths.walkable;
+		ai_nav_guides[slot].generation = ai_nav_guide_generation;
+		ai_nav_guides[slot].tick = now;
+	}
+	ai_nav_guides[slot].used_tick = now;
+	return slot;
+}
+
+/* the walk from a surface to a goal's over the searches' surfaces and the jumps (as ai_nav_guide measures it);
+-1: not reached, or none of this level */
+real ai_nav_guide_walk(long start_surface_index, long goal_surface_index, long now)
+{
+	struct collision_bsp const *bsp = NULL;
+	long count = 0, slot = ai_nav_guide_slot(goal_surface_index, now, &bsp, &count);
+
+	if (slot == NONE || !ai_nav_guide_walkable(start_surface_index, count))
+		return -1.0f;
+	return ai_nav_guides[slot].distance[start_surface_index];
+}
+
+/* whether opening a door a switch moves gives a way from one surface to another over the searches' surfaces and the
+jumps (the door's surfaces taken as open; the copy itself is not changed: the searches read it meanwhile) */
+boolean ai_nav_door_opens_way(long door, long start_surface_index, long goal_surface_index, long now)
+{
+	static byte *state;
+	static long *queue, state_count;
+	struct collision_bsp const *bsp;
+	long count, head = 0, tail = 0, k, hop_count = MIN(ai_nav_hop_count(), (long)AI_NAV_MAXIMUM_HOPS);
+	boolean found = FALSE;
+
+	if (door < 0 || door >= AI_NAV_DOORS || !ai_nav_doors[door].shut || !ai_nav_added_surfaces() || !ai_nav_paths.walkable ||
+		ai_nav_paths.source != global_structure_bsp_get() || ai_nav_paths.structure.collision_bsp.count <= 0)
+	{
+		return FALSE;
+	}
+	bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.structure.collision_bsp, 0, struct collision_bsp);
+	count = MIN(ai_nav_paths.structure.pathfinding_surfaces.count, bsp->surfaces.count);
+	if (start_surface_index < 0 || start_surface_index >= count || goal_surface_index < 0 || goal_surface_index >= count)
+		return FALSE;
+	if (state_count != count)
+	{
+		if (state)
+			free(state);
+		if (queue)
+			free(queue);
+		state = (byte *)malloc((size_t)count);
+		queue = (long *)malloc(sizeof(long) * (size_t)count);
+		state_count = state && queue ? count : 0;
+		if (!state_count)
+			return FALSE;
+	}
+	/* (0 closed, 1 walkable, 2 met) */
+	for (k = 0; k < count; k++)
+		state[k] = TEST_FLAG(ai_nav_paths.walkable[k], AI_NAV_WALKABLE_FLAG_BIT) ? 1 : 0;
+	for (k = 0; k < ai_nav_doors[door].count; k++)
+		if (ai_nav_doors[door].surfaces[k] < count)
+			state[ai_nav_doors[door].surfaces[k]] = 1;
+	if (state[start_surface_index] != 1)
+		return FALSE;
+	state[start_surface_index] = 2;
+	queue[tail++] = start_surface_index;
+	while (head < tail && !found)
+	{
+		long surface_index = queue[head++], edge_index, guard = 0;
+		struct collision_surface const *surface = TAG_BLOCK_GET_ELEMENT(&bsp->surfaces, surface_index, struct collision_surface);
+
+		if (surface_index == goal_surface_index)
+		{
+			found = TRUE;
+			break;
+		}
+		edge_index = surface->first_edge_index;
+		do
+		{
+			struct collision_edge const *edge;
+			boolean right;
+			long across;
+
+			if (edge_index < 0 || edge_index >= bsp->edges.count)
+				break;
+			edge = TAG_BLOCK_GET_ELEMENT(&bsp->edges, edge_index, struct collision_edge);
+			right = edge->surface_indices[1] == surface_index;
+			across = edge->surface_indices[!right];
+			if (across >= 0 && across < count && state[across] == 1 && tail < count)
+			{
+				state[across] = 2;
+				queue[tail++] = across;
+			}
+			edge_index = edge->edge_indices[right];
+		} while (edge_index != surface->first_edge_index && ++guard < AI_NAV_SURFACE_CORNERS * 4);
+		for (k = 0; k < hop_count; k++)
+		{
+			struct ai_nav_hop const *hop = ai_nav_hop_get(k);
+
+			if (hop && hop->entrance_surface_index == surface_index && hop->teleporter_index == NONE && ai_nav_hop_usable(k, now) &&
+				hop->exit_surface_index >= 0 && hop->exit_surface_index < count && state[hop->exit_surface_index] == 1 && tail < count)
+			{
+				state[hop->exit_surface_index] = 2;
+				queue[tail++] = hop->exit_surface_index;
+			}
+		}
+	}
+	return found;
+}
+
+boolean ai_nav_guide(long start_surface_index, long goal_surface_index, real reach, long now, real_point3d *way_point,
+	long *way_surface_index, long *way_hop_index)
+{
+	struct collision_bsp const *bsp = NULL;
+	long count = 0, slot, s, steps;
+	real walked = 0.0f;
+	real_point3d at, middle;
+
+	*way_hop_index = NONE;
+	if (start_surface_index == goal_surface_index)
+		return FALSE;
+	slot = ai_nav_guide_slot(goal_surface_index, now, &bsp, &count);
+	if (slot == NONE || !ai_nav_guide_walkable(start_surface_index, count))
+		return FALSE;
+	/* (not reached: the search to the goal itself) */
+	if (ai_nav_guides[slot].distance[start_surface_index] < 0.0f)
+		return FALSE;
+	ai_nav_guide_middle(bsp, start_surface_index, &at);
+	for (s = start_surface_index, steps = 0; s != NONE && s != goal_surface_index && walked < reach && steps < count; steps++)
+	{
+		long n = ai_nav_guides[slot].next[s];
+
+		if (n == NONE)
+			return FALSE;
+		/* (a jump on the way: its take-off the way-point, and the jump) */
+		if (ai_nav_guides[slot].via_hop[s] != NONE)
+		{
+			*way_point = ai_nav_hop_get(ai_nav_guides[slot].via_hop[s])->entrance;
+			*way_surface_index = s;
+			*way_hop_index = ai_nav_guides[slot].via_hop[s];
+			return TRUE;
+		}
+		ai_nav_guide_middle(bsp, n, &middle);
+		walked += ai_nav_paths_distance3d(&at, &middle);
+		at = middle;
+		s = n;
+	}
+	if (s == NONE || s == goal_surface_index)
+		return FALSE;
+	*way_point = at;
+	*way_surface_index = s;
+	return TRUE;
+}
+#endif
 
 #endif

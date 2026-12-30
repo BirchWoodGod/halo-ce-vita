@@ -98,6 +98,7 @@ symbols in this file:
 #include "mcc_main.h" /* port: mcc_main_network_load_failed */
 #include "mcc_cache.h" /* port: mcc_level_name */
 #include "cache/cache_files.h" /* port: cache_files_map_loadable */
+#include "opensauce_maps.h" /* port: opensauce_maps_join_refusal */
 #include "interface/ui_widget.h" /* port: display_error_text_when_main_menu_loaded */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
@@ -165,6 +166,18 @@ enum
 {
 	MAXIMUM_NETWORK_MACHINE_COUNT = NETWORK_GAME_MACHINE_SLOTS,
 };
+
+/* port: the slots a host gives its players: every slot, or on a console the
+first of its hosting limit (HALO_CONSOLE_HOST_PLAYERS), as its hit checks
+keep that many players by slot (port/linux/game/network_damage.c). A
+player who quit and whose unit is still there holds his slot a little
+longer, so a full game takes the next player once it's gone. A game it
+joins has the host's slots, whatever they are */
+#if defined(HALO_CONSOLE_HOST_PLAYERS) && HALO_CONSOLE_HOST_PLAYERS < NETWORK_GAME_PLAYER_SLOTS
+#define NETWORK_GAME_HOSTED_SLOTS (global_network_game_server_get() ? HALO_CONSOLE_HOST_PLAYERS : NETWORK_GAME_PLAYER_SLOTS)
+#else
+#define NETWORK_GAME_HOSTED_SLOTS NETWORK_GAME_PLAYER_SLOTS
+#endif
 
 /* ---------- macros */
 
@@ -410,7 +423,7 @@ boolean network_game_add_player(
 					}
 				}
 				else
-				for (player_index = 0; player_index < NETWORK_GAME_PLAYER_SLOTS; player_index++)
+				for (player_index = 0; player_index < NETWORK_GAME_HOSTED_SLOTS; player_index++)
 				{
 					if (game->players[player_index].player_list_index == NONE
 						/* (not the slot of a player who left the game in progress) */
@@ -458,7 +471,7 @@ boolean network_game_has_free_player_slot(
 #endif
 #ifdef HALO_SERVER
 	/* port: a dedicated server with Custom Edition players takes 16 players,
-	the most a Custom Edition client's game holds (server/src/server_ce.c);
+	the most a Custom Edition client's game holds (port/common/server/host/server_ce.c);
 	without them, its own limit */
 	{
 		boolean server_ce_players_present(void);
@@ -475,7 +488,7 @@ boolean network_game_has_free_player_slot(
 	  if (game->player_count >= delta_peer_host_player_limit())
 		return FALSE; }
 #endif
-	for (player_index = 0; player_index < NETWORK_GAME_PLAYER_SLOTS; player_index++)
+	for (player_index = 0; player_index < NETWORK_GAME_HOSTED_SLOTS; player_index++)
 	{
 		if (game->players[player_index].player_list_index == NONE &&
 			!network_game_player_slot_held(player_index))
@@ -829,9 +842,17 @@ static void network_game_map_load_failed(
 	if (mcc_main_network_load_failed(map_name))
 		return;
 	error(_error_silent, "network game: can't load map '%s': leaving the game", map_name);
-	snprintf(message, sizeof(message),
-		"Couldn't load the game's map \"%.63s\". It's missing from the maps folder or damaged.",
-		strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name);
+	/* port: an OpenSauce map joined from a Delta host whose file this
+	machine lacks or has another of: the file it needs (opensauce_maps.h) */
+#ifdef HALO_GAME_BROWSER
+	if (!opensauce_maps_join_refusal(strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name, message,
+		(int)sizeof(message)))
+#endif
+	{
+		snprintf(message, sizeof(message),
+			"Couldn't load the game's map \"%.63s\". It's missing from the maps folder or damaged.",
+			strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name);
+	}
 	for (index = 0; message[index] && index < NUMBEROF(text) - 1; index++)
 		text[index] = (wchar_t)(unsigned char)message[index];
 	text[index] = 0;

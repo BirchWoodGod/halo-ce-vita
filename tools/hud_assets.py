@@ -222,8 +222,11 @@ MCC_MATCH = 0.5
 # MCC sheets left as the map draws them: the ammo and grenade counters'
 # panels, which MCC draws taller than the restored art (64 texels to its 56,
 # at the same size), so the art left a transparent strip along their bottom
-# (#1821); at the same size the restored art adds no detail
-MCC_OWN_SHEETS = {"hud_weapon_backgrounds__0", "hud_weapon_backgrounds__1", "hud_weapon_backgrounds__2"}
+# (#1821); at the same size the restored art adds no detail. Their outlines
+# (hud_ammo_outlines 0, 2 and 3) stay MCC's too: the restored ones have
+# another shape, so MCC's panel color ran past them (#1985)
+MCC_OWN_SHEETS = {"hud_weapon_backgrounds__0", "hud_weapon_backgrounds__1", "hud_weapon_backgrounds__2",
+                  "hud_ammo_outlines__0", "hud_ammo_outlines__2", "hud_ammo_outlines__3"}
 # the sheets whose sequences the HUD globals' button icons name
 MESSAGE_ICONS = ("ui\\hud\\bitmaps\\combined\\hud_msg_icons", "ui\\hud\\bitmaps\\hud_msg_icons_sm")
 
@@ -236,7 +239,7 @@ def mcc_level0_size(width: int, height: int, format: int) -> int:
 
 
 class MccResources:
-    """An MCC bitmaps.map: its items by name (port/linux/game/mcc_resources.c)."""
+    """An MCC bitmaps.map: its items by name (port/common/mcc/game/mcc_resources.c)."""
 
     def __init__(self, path: Path):
         self.path = path
@@ -274,7 +277,7 @@ class MccResources:
 class MccMap:
     """The tags of an MCC (version 13) cache file, and its bitmaps' pixels,
     from the map or from the bitmaps.map files given (the package's first,
-    then MCC's shared ones), as port/linux/game/mcc_cache_format.c and
+    then MCC's shared ones), as port/common/mcc/game/mcc_cache_format.c and
     mcc_bitmaps.c read them."""
 
     def __init__(self, path: Path, resources: list):

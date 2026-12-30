@@ -1,0 +1,64 @@
+name: Linux toolchain
+description: >-
+  Ubuntu's packages for a Linux job (install.sh), with clang from
+  apt.llvm.org first on PATH, its .debs cached by runner image and package
+  list.
+inputs:
+  preset:
+    description: linux32 (the 32-bit build and the tests) or linux64
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: The packages
+      id: apt
+      shell: bash
+      env:
+        PRESET: ${{ inputs.preset }}
+        SCRIPT: ${{ github.action_path }}/install.sh
+      run: |
+        set -euo pipefail
+        llvm=22
+        case "$PRESET" in
+          linux32) packages="clang-$llvm lld-$llvm llvm-$llvm libclang-rt-$llvm-dev gcc gcc-multilib libc6-dev-i386 cmake pkg-config libwayland-bin ninja-build ccache python3-pytest python3-pytest-xdist zstd" ;;
+          linux64) packages="clang-$llvm lld-$llvm llvm-$llvm gcc cmake pkg-config libwayland-bin ninja-build ccache zstd spirv-tools" ;;
+          *) echo "::error::no preset $PRESET"; exit 1 ;;
+        esac
+        echo "APT_PACKAGES=$packages" >> "$GITHUB_ENV"
+        echo "LLVM_MAJOR=$llvm" >> "$GITHUB_ENV"
+        echo "key=apt-$PRESET-$(printf '%s\n' "$ImageOS" "$ImageVersion" "$packages" | cat - "$SCRIPT" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+    # (saved at the end of a job that passed, when build.yml's CACHE_SAVE
+    # says so; a run that restores nothing, the nightly, only looks it up)
+    - if: env.CACHE_SAVE == 'true'
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/apt
+        key: ${{ steps.apt.outputs.key }}
+        restore-keys: apt-${{ inputs.preset }}-
+        lookup-only: ${{ env.CACHE_RESTORE != 'true' }}
+    - if: env.CACHE_SAVE != 'true' && env.CACHE_RESTORE == 'true'
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/apt
+        key: ${{ steps.apt.outputs.key }}
+        restore-keys: apt-${{ inputs.preset }}-
+
+    - name: Install
+      shell: bash
+      env:
+        APT_CACHE: ${{ runner.temp }}/apt
+        APT_CACHE_HIT: ${{ env.CACHE_RESTORE == 'true' && (steps.cache.outputs.cache-hit || steps.restore.outputs.cache-hit) || '' }}
+      run: |
+        timeout 1200 bash "$GITHUB_ACTION_PATH/install.sh"
+        echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
+
+    - name: Versions
+      shell: bash
+      run: |
+        clang --version | head -n 1
+        ld.lld --version
+        cmake --version | head -n 1
+        ccache --version | head -n 1

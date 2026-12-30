@@ -13,15 +13,11 @@ Kept as text, one value a line, in the profile's folder
 (SERVICE_RECORD_FILE_NAME), so it reads the same on any machine and byte
 order. Nothing here is sent anywhere.
 
-The service record itself is ours (the site's since September, and
-the Delta Guide's). Only the local totals and the top medals here follow the career
-record of mOTA-lEV's OpenCE-Faber (firefight_stats.c: a per-profile records file in the
-profile's folder, a game's local players' kills, deaths and assists added
-up as it ends, the profile's most earned medals), reworked for our medals
-and our site's rules (a win as the site counts one).
+The service record is ours (the site's since September, and the Delta
+Guide's), counted by our medals and our site's rules (a win as the site
+counts one).
 
-The platform layer's C, nothing of the game's: the unit tests
-(port/linux/tests/medal_rules_test.c) build it as it is.
+The platform layer's C, nothing of the game's.
 */
 
 #ifndef SERVICE_RECORD_H
@@ -95,6 +91,11 @@ struct service_record_game
 };
 
 void service_record_clear(struct service_record *record);
+/* the record's file in a profile's folder for a title (its report key,
+titles.h: "halo2", "halo3"; NULL or "" for Halo 1, whose file is
+SERVICE_RECORD_FILE_NAME as ever), into name (size bytes): each title keeps
+its own record, so no title's games are counted in another's */
+void service_record_file_name(char const *title, char *name, int size);
 /* a game added to the record */
 void service_record_add_game(struct service_record *record, struct service_record_game const *game);
 
@@ -105,9 +106,17 @@ int service_record_format(struct service_record const *record, char *text, int s
 nonzero when it was one */
 int service_record_parse(struct service_record *record, char const *text);
 /* read from and written to a file (written whole through a temporary file
-beside it); nonzero on success. A missing file reads as an empty record */
+beside it, flushed to the disk before it replaces the record); nonzero on
+success. A missing file reads as an empty record */
 int service_record_load(char const *path, struct service_record *record);
 int service_record_save(char const *path, struct service_record const *record);
+/* the record to add a game to: as service_record_load, but a file that is
+not a record (cut short by a stop, or damaged) is moved aside as
+<path>.bad and an empty record started in its place (2), and a whole record
+a stopped save left as <path>.tmp is taken back when there is no other. 0
+only when the unreadable file could not be moved aside: then it is left
+alone and nothing should be written over it */
+int service_record_load_or_start_over(char const *path, struct service_record *record);
 
 /* the medals earned in all */
 long service_record_medal_total(struct service_record const *record);

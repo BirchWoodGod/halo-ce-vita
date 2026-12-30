@@ -121,6 +121,8 @@ symbols in this file:
 #include "rasterizer/rasterizer_vertex_byte_order.h" /* port: (the surface walk's vertices) */
 #include "tag_files/tag_groups.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/common/modes/stubbs/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -140,6 +142,7 @@ enum
 	MAXIMUM_STRUCTURE_BSP_TRAVERSAL_DEPTH = 1024,
 	COMPRESSED_STRUCTURE_VERTEX_SIZE = 0x20,
 	_shader_type_environment = 3,
+	_shader_type_transparent_generic = 5, /* port: (Stubbs's TVs) */
 };
 
 /* ---------- macros */
@@ -435,7 +438,7 @@ static void structure_visibility_traverse_subclusters(
 		struct render_frustum *frustum;
 		long subcluster_index;
 
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 		{
 			break;
 		}
@@ -457,7 +460,7 @@ static void structure_visibility_traverse_subclusters(
 			long *surface_index_buffer;
 			long surface_list_index;
 
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+			if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 			{
 				break;
 			}
@@ -486,7 +489,7 @@ static void structure_visibility_traverse_subclusters(
 
 				if (!BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, *surface_index_buffer))
 				{
-					if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+					if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 					{
 						break;
 					}
@@ -569,7 +572,7 @@ static void structure_visibility_traverse_surface_lists(
 			{
 				long surface_index;
 
-				if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+				if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 				{
 					break;
 				}
@@ -1165,6 +1168,24 @@ boolean structure_visibility_find_mirror(
 							hull_result == _portal_hull_from_portal_degenerate)
 						{
 							struct shader *shader = shader_definition_get(mirror->shader.index);
+
+							/* port: in Stubbs mode, a mirror with a transparent
+							generic shader is a TV's screen, seen only while the
+							video camera is on, and found before any mirror
+							(stubbs_looks.c) */
+							if (stubbs_mode_active() &&
+								shader->base.type == _shader_type_transparent_generic)
+							{
+								if (!stubbs_looks_video_enabled())
+									continue;
+								result->plane = mirror->plane;
+								result->index_of_refraction = 0.0f;
+								result->depth = 0.0f;
+								result->cluster_index = (short)cluster_index;
+								result->stubbs_video = TRUE;
+								return TRUE;
+							}
+							result->stubbs_video = FALSE;
 
 							if (shader->base.type == _shader_type_environment)
 							{
@@ -1897,6 +1918,52 @@ static void structure_visibility_find_clusters(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: the sea's cluster (h2_level.c marks it 'h2wa' in its
+unused bytes) drawn whatever its portals show, through the whole view. The
+sea is a plane far past the level that Halo 2 draws apart from its
+clusters; reached through a portal, its subclusters were trimmed to that
+portal's window, and Relic's far sea was missing in whole triangles (the
+clear colour, navy, in their place). HALO_H2_WATER_BY_PORTALS=1: as before */
+static void structure_visibility_h2_sea_cluster(
+	struct structure_bsp *structure)
+{
+	short cluster_index;
+
+	if (!halo2_mode_active() || render.cluster_index == NONE || structures_use_pvs_for_vs ||
+		HALO_ENV_ONCE("HALO_H2_WATER_BY_PORTALS"))
+	{
+		return;
+	}
+	for (cluster_index = 0; cluster_index < structure->clusters.count; cluster_index++)
+	{
+		struct structure_visibility_cluster *cluster = TAG_BLOCK_GET_ELEMENT(
+			&structure->clusters,
+			cluster_index,
+			struct structure_visibility_cluster);
+		struct rendered_cluster *rendered_cluster;
+
+		if (cluster->unused[0] != 'h2wa')
+		{
+			continue;
+		}
+		if (!BIT_VECTOR_TEST_FLAG(render.visible_cluster_flags, cluster_index))
+		{
+			if (render.rendered_cluster_count >= MAXIMUM_RENDERED_CLUSTERS)
+			{
+				return;
+			}
+			structure_visibility_globals.rendered_cluster_indices[cluster_index] = render.rendered_cluster_count++;
+			BIT_VECTOR_SET_FLAG(render.visible_cluster_flags, cluster_index, TRUE);
+		}
+		rendered_cluster = rendered_cluster_get(structure_visibility_globals.rendered_cluster_indices[cluster_index]);
+		rendered_cluster->cluster_index = cluster_index;
+		render_frustum_get_projection_bounds(&render.frustum, &rendered_cluster->clip_bounds);
+		rendered_cluster->frustum = render.frustum;
+	}
+}
+#endif
+
 void structure_visibility_compute(
 	void)
 {
@@ -1943,6 +2010,7 @@ void structure_visibility_compute(
 		BIT_VECTOR_SIZE_IN_BYTES(structure->surfaces.count));
 	render.rendered_cluster_count = 0;
 	structure_visibility_find_clusters();
+	HALO2(structure_visibility_h2_sea_cluster(structure);)
 
 	if (structures_use_pvs_for_vs)
 	{

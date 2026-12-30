@@ -36,6 +36,7 @@ HALO_GAME_BROWSER; network.protocol = "opence" turns all of it off.
 #include "identity_key.h"
 #include "networks_game.h"
 #include "delta_profile.h"
+#include "armor_unlock_rules.h"
 #include <time.h>
 /* (port/linux/game/profile_names.c's: the account a local player of this
 machine proves as: 0 none, 1 the copy's own, 2 the one in account) */
@@ -57,6 +58,7 @@ int xbox_player_id(unsigned char *id);
 #endif
 
 #include <stdio.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -69,11 +71,19 @@ main menu shows next (ui_widget.c; the game's 16-bit wchar_t) */
 char *main_get_multiplayer_map_name(void);
 void network_game_abort(void);
 void display_error_text_when_main_menu_loaded(const unsigned short *text);
+/* whether this machine's file of a Halo PC map (<file>@ce, ...) is an
+OpenSauce map whose header asks for something (port/linux/game/
+opensauce_session.c) */
+int opensauce_maps_named_flagged(const char *map_name);
 /* the newest network version whose layout this build reads (port/linux/game/
 network_rules.c) */
 unsigned network_rules_layout_newest(void);
 /* (and the game modes this build plays: NETWORK_RULES_MODES_PLAYED) */
 #include "../game/network_rules.h"
+#include "../game/game_assets.h"
+
+/* (source/input/input.h's: boolean, a byte) */
+unsigned char input_has_gamepad(short gamepad_index);
 
 enum
 {
@@ -111,6 +121,11 @@ static struct
 	/* this machine's party tag, the Guide's (delta_peer_game_set_party_tag) */
 	int has_party_tag;
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
+	/* this machine's match ticket, the matchmaking client's
+	(delta_peer_game_set_match_ticket); and, hosting, matchmaking mode */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	int match_host;
 	/* the host's advertisement has had the old layout (released clients
 	before the tag read it): set once, kept */
 	int advertised_old;
@@ -158,6 +173,10 @@ static int local_platform(void)
 	return _delta_platform_xbox360;
 #elif defined(HALO_WIIU_CONSOLE)
 	return _delta_platform_wiiu;
+#elif defined(HALO_STEAM_DECK)
+	/* (the Steam Deck's own build, configure.py --steam-deck: SteamOS, 5,
+	the number for the platform with a build of its own, in either mode) */
+	return _delta_platform_steam_deck;
 #elif defined(_WIN32)
 	/* (the Windows build under Proton on the Deck: Steam sets SteamDeck=1
 	there too) */
@@ -613,6 +632,373 @@ int delta_peer_game_linked_name(int choice, const unsigned char *account, char *
 #endif
 }
 
+/* nameplates (docs/delta/link.md, "Nameplates"): the plate behind a
+player's name in a title's lobby, a grant (CPLT) of the network's issuer
+for the player's account. A local player's grant is the one that came with
+this copy's certificate, for the account its Halo profile proves as; the
+host takes a player's plate only when the grant checks against the home
+network's root keys and names the account the player proved, on Delta */
+
+/* (a player's checked card: defined below, with the machine queries) */
+int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
+
+int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_device device;
+	struct identity_nameplate nameplate;
+	unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+	char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+	int choice, certificate_size, tag_length;
+
+	choice = profile_names_local_account(local_player, account);
+	if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
+	{
+		const char *log = getenv("HALO_NAMEPLATE_LOG");
+
+		/* (HALO_NAMEPLATE_LOG=2 alone: said every time a lobby asks) */
+		if (log && log[0] == '2')
+			platform_log("nameplate: local player %d: no certificate it proves with (profile %d)", local_player, choice);
+		return 0;
+	}
+	if (!browser_identity_nameplate(title, grant, issuer) ||
+		!identity_parse_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &nameplate) ||
+		memcmp(nameplate.account, device.account, IDENTITY_ID_SIZE))
+	{
+		return 0;
+	}
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_NAMEPLATE_TEST_TAMPER=N sends plate N in the
+	grant's place, its signature as it was, for the host to refuse) */
+	if (getenv("HALO_NAMEPLATE_TEST_TAMPER"))
+		grant[6] = (unsigned char)atoi(getenv("HALO_NAMEPLATE_TEST_TAMPER"));
+#endif
+	return 1;
+#else
+	(void)local_player;
+	(void)title;
+	(void)grant;
+	(void)issuer;
+	return 0;
+#endif
+}
+
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+/* (HALO_NAMEPLATE_LOG: why a grant was not taken, never its bytes) */
+static void nameplate_say(int machine_index, int local_player, const char *why)
+{
+	if (getenv("HALO_NAMEPLATE_LOG"))
+		platform_log("nameplate: machine %d player %d: %s: plain", machine_index, local_player, why);
+}
+#endif
+
+int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
+	const unsigned char *issuer_data)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_issuer issuer;
+	struct identity_nameplate nameplate;
+	unsigned char account[IDENTITY_ID_SIZE];
+	const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+	time_t now = time(NULL);
+	int root_count;
+	int unbound = 0;
+
+	if (now <= 0 || !grant || !issuer_data || !delta_peer_game_on_delta())
+		return -1;
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_NAMEPLATE_TEST_UNBOUND=1 takes a system link
+	game's unbound proofs, for loopback tests, which host no internet game) */
+	unbound = getenv("HALO_NAMEPLATE_TEST_UNBOUND") != NULL;
+#endif
+	/* (plates in a bound game alone - an internet game's, its proofs bound
+	to its host -: on system link and offline, everyone's plain, the host's
+	own players too) */
+	if (!delta_game.peer.moderation_binding_length && !unbound)
+		return -1;
+	if (own)
+	{
+		struct identity_device device;
+		unsigned char certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		int choice, certificate_size, tag_length;
+
+		choice = profile_names_local_account(local_player, account);
+		if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
+		{
+			nameplate_say(machine_index, local_player, "no certificate of its own to check it by");
+			return -1;
+		}
+		memcpy(account, device.account, sizeof(account));
+	}
+	else
+	{
+		struct delta_peer_identity identity;
+
+		/* (a bound proof of this network's alone: an unbound card could be
+		another game's, replayed) */
+		if (!delta_peer_game_player_identity(machine_index, local_player, &identity) || (!identity.bound && !unbound) ||
+			identity.other_network)
+		{
+			nameplate_say(machine_index, local_player, "no bound proof of this network's");
+			return -1;
+		}
+		memcpy(account, identity.account, sizeof(account));
+	}
+	roots = networks_home_roots(&root_count);
+	if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+			IDENTITY_OK ||
+		identity_check_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &issuer, (unsigned long)now, &nameplate) != IDENTITY_OK ||
+		nameplate.title != title || memcmp(nameplate.account, account, sizeof(account)) || nameplate.plate < 0 ||
+		nameplate.plate > 7)
+	{
+		nameplate_say(machine_index, local_player, "a grant that doesn't check");
+		return -1;
+	}
+	return nameplate.plate;
+#else
+	(void)machine_index;
+	(void)local_player;
+	(void)own;
+	(void)title;
+	(void)grant;
+	(void)issuer_data;
+	return -1;
+#endif
+}
+
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY) && defined(HALO_IDENTITY_TEST_KEY)
+/* (a test's build alone, identity_key.h's root keys a test's: never the real
+keys) HALO_ARMOR_STAFF_TEST names, for each of this machine's local players
+in turn, split by ";", a file of a test-signed issuer certificate and device
+certificate in hex, a line each (developer_flames.c's HALO_DEVELOPER_FLAMES_TEST
+files), or nothing for none: that player's own certificate, checked as one */
+static FILE *staff_test_open(const char *path)
+{
+#pragma push_macro("fopen")
+#undef fopen
+	return fopen(path, "r");
+#pragma pop_macro("fopen")
+}
+
+static int staff_test_card(int local_player, unsigned long *capabilities)
+{
+	const char *list = getenv("HALO_ARMOR_STAFF_TEST");
+	char path[512], line[2][1024];
+	unsigned char issuer_data[IDENTITY_ISSUER_SIZE], device_data[IDENTITY_DEVICE_MOST];
+	struct identity_issuer issuer;
+	struct identity_device device;
+	FILE *file;
+	size_t path_length;
+	int length[2], index;
+
+	for (index = 0; list && index < local_player; index++)
+	{
+		list = strchr(list, ';');
+		if (list)
+			list++;
+	}
+	if (!list || !(path_length = strcspn(list, ";")) || path_length >= sizeof(path))
+		return 0;
+	memcpy(path, list, path_length);
+	path[path_length] = 0;
+	if (!(file = staff_test_open(path)))
+		return 0;
+	for (index = 0; index < 2; index++)
+	{
+		if (!fgets(line[index], sizeof(line[index]), file))
+			line[index][0] = 0;
+		length[index] = (int)strcspn(line[index], "\r\n");
+	}
+	fclose(file);
+	if (length[0] != 2 * IDENTITY_ISSUER_SIZE || length[1] % 2 || length[1] / 2 > IDENTITY_DEVICE_MOST ||
+		!identity_unhex(line[0], length[0], issuer_data, IDENTITY_ISSUER_SIZE) ||
+		!identity_unhex(line[1], length[1], device_data, length[1] / 2) ||
+		identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE,
+			(const unsigned char (*)[IDENTITY_KEY_SIZE])identity_root_keys, IDENTITY_ROOT_KEY_COUNT,
+			(unsigned long)time(NULL), &issuer) != IDENTITY_OK ||
+		identity_check_device(device_data, length[1] / 2, &issuer, (unsigned long)time(NULL), &device) != IDENTITY_OK)
+	{
+		return 0;
+	}
+	*capabilities = device.capabilities;
+	return 1;
+}
+#endif
+
+/* armor unlocks (docs/delta/link.md, "Device identity": account marks; Halo
+3's staff armor, port/linux/src/armor_unlock_rules.h): whether a player of
+the game proves staff - an account mark (developer, tester, owner) on a
+device certificate of this build's own network, checked against the home
+network's root keys. own: one of this machine's, local_player its local
+player, from its own certificate (offline too); else the machine's player as
+its checked card says. In a game whose proofs are bound to its host (an
+internet game's) the card must be bound; on system link, where none are, a
+checked card of this network's counts unbound (Milenko, 12-26: signed proofs
+are trusted there). Nothing that doesn't check is staff */
+int delta_peer_game_player_staff(int machine_index, int local_player, int own)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	unsigned long capabilities = 0;
+
+	if (own)
+	{
+		struct identity_device device;
+		struct identity_issuer issuer;
+		struct identity_device checked;
+		unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], issuer_data[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+		int choice, certificate_size, tag_length, root_count;
+		time_t now = time(NULL);
+
+#ifdef HALO_IDENTITY_TEST_KEY
+		if (getenv("HALO_ARMOR_STAFF_TEST"))
+			return staff_test_card(local_player, &capabilities) && armor_unlock_marked(capabilities);
+#endif
+		choice = profile_names_local_account(local_player, account);
+		if (now <= 0 ||
+			!local_certificate(choice, account, certificate, &certificate_size, issuer_data, &device, tag, &tag_length))
+		{
+			return 0;
+		}
+		roots = networks_home_roots(&root_count);
+		if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+				IDENTITY_OK ||
+			identity_check_device(certificate, certificate_size, &issuer, (unsigned long)now, &checked) != IDENTITY_OK)
+		{
+			return 0;
+		}
+		capabilities = checked.capabilities;
+	}
+	else
+	{
+		struct delta_peer_identity identity;
+
+		if (!delta_peer_game_player_identity(machine_index, local_player, &identity) || identity.other_network ||
+			(!identity.bound && delta_game.peer.moderation_binding_length))
+		{
+			return 0;
+		}
+		capabilities = (unsigned long)identity.capabilities;
+	}
+	return armor_unlock_marked(capabilities);
+#else
+	(void)machine_index;
+	(void)local_player;
+	(void)own;
+	return 0;
+#endif
+}
+
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY) && defined(HALO_IDENTITY_TEST_KEY)
+/* (a test's build alone, identity_key.h's root keys a test's: never the real
+keys) HALO_ARMOR_GRANT_TEST names, for each of this machine's local players
+in turn, split by ";", a file of a test-signed issuer certificate, device
+certificate and grants in hex, a line each, or nothing for none: that
+player's own grant of the title, checked as one */
+static int grant_test(int local_player, int title, unsigned long *unlocks, unsigned long *roles)
+{
+	const char *list = getenv("HALO_ARMOR_GRANT_TEST");
+	char path[512], line[2 + IDENTITY_GRANTS_MOST][1024];
+	unsigned char issuer_data[IDENTITY_ISSUER_SIZE], device_data[IDENTITY_DEVICE_MOST], grant_data[IDENTITY_GRANT_SIZE];
+	struct identity_issuer issuer;
+	struct identity_device device;
+	struct identity_grant grant;
+	unsigned long now = (unsigned long)time(NULL);
+	FILE *file;
+	size_t path_length;
+	int length[2 + IDENTITY_GRANTS_MOST], index;
+
+	for (index = 0; list && index < local_player; index++)
+	{
+		list = strchr(list, ';');
+		if (list)
+			list++;
+	}
+	if (!list || !(path_length = strcspn(list, ";")) || path_length >= sizeof(path))
+		return 0;
+	memcpy(path, list, path_length);
+	path[path_length] = 0;
+	if (!(file = staff_test_open(path)))
+		return 0;
+	for (index = 0; index < 2 + IDENTITY_GRANTS_MOST; index++)
+	{
+		if (!fgets(line[index], sizeof(line[index]), file))
+			line[index][0] = 0;
+		length[index] = (int)strcspn(line[index], "\r\n");
+	}
+	fclose(file);
+	if (length[0] != 2 * IDENTITY_ISSUER_SIZE || length[1] % 2 || length[1] / 2 > IDENTITY_DEVICE_MOST ||
+		!identity_unhex(line[0], length[0], issuer_data, IDENTITY_ISSUER_SIZE) ||
+		!identity_unhex(line[1], length[1], device_data, length[1] / 2) ||
+		identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE,
+			(const unsigned char (*)[IDENTITY_KEY_SIZE])identity_root_keys, IDENTITY_ROOT_KEY_COUNT, now, &issuer) != IDENTITY_OK ||
+		identity_check_device(device_data, length[1] / 2, &issuer, now, &device) != IDENTITY_OK)
+	{
+		return 0;
+	}
+	for (index = 2; index < 2 + IDENTITY_GRANTS_MOST; index++)
+	{
+		if (length[index] == 2 * IDENTITY_GRANT_SIZE &&
+			identity_unhex(line[index], length[index], grant_data, IDENTITY_GRANT_SIZE) &&
+			identity_check_grant(grant_data, IDENTITY_GRANT_SIZE, &issuer, now, &grant) == IDENTITY_OK &&
+			grant.title == title && !memcmp(grant.account, device.account, IDENTITY_ID_SIZE))
+		{
+			*unlocks = grant.unlocks;
+			*roles = grant.roles;
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+
+int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles)
+{
+	*unlocks = *roles = 0;
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	{
+		struct identity_device device;
+		struct identity_issuer issuer;
+		struct identity_grant grant;
+		unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+		unsigned char grant_data[IDENTITY_GRANT_SIZE], issuer_data[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+		int choice, certificate_size, tag_length, root_count;
+		time_t now = time(NULL);
+
+#ifdef HALO_IDENTITY_TEST_KEY
+		if (getenv("HALO_ARMOR_GRANT_TEST"))
+			return grant_test(local_player, title, unlocks, roles);
+#endif
+		choice = profile_names_local_account(local_player, account);
+		if (now <= 0 ||
+			!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length) ||
+			!browser_identity_grant(title, grant_data, issuer_data))
+		{
+			return 0;
+		}
+		roots = networks_home_roots(&root_count);
+		if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+				IDENTITY_OK ||
+			identity_check_grant(grant_data, IDENTITY_GRANT_SIZE, &issuer, (unsigned long)now, &grant) != IDENTITY_OK ||
+			grant.title != title || memcmp(grant.account, device.account, IDENTITY_ID_SIZE))
+		{
+			return 0;
+		}
+		*unlocks = grant.unlocks;
+		*roles = grant.roles;
+		return 1;
+	}
+#else
+	(void)local_player;
+	(void)title;
+	return 0;
+#endif
+}
+
 int delta_peer_protocol(void)
 {
 	if (!delta_game.ready)
@@ -689,10 +1075,24 @@ int delta_peer_protocol(void)
 		/* (changing teams during a game: a host offers it once its team
 		host is set, team_change.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_team_change;
+		/* (the Shadowrun game type's: offered only once Shadowrun mode set
+		its handlers, delta_peer.c's offered) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_shadowrun;
 #if defined(HALO_MCC) && HALO_MCC
 		/* (MCC maps and their messages: mcc_network_messages.h; a build
 		without MCC maps, as a Windows app package's, says it has none) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_mcc_maps;
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_GAME_BROWSER)
+		/* (an OpenSauce map's third and fourth grenade counts, which ride
+		MCC's grenade layer: mcc_network.c, which sends and takes them only
+		in a build with the game browser) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_grenade_counts;
+#endif
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+		/* (OpenSauce's seats on bipeds, which this build's seat messages
+		take: port/linux/game/opensauce_units.c, network_objects.c) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_biped_seats;
+#endif
 #endif
 #endif
 #ifdef HALO_GAME_BROWSER
@@ -718,6 +1118,10 @@ int delta_peer_protocol(void)
 		/* (a party's tag: the Guide's party says it to the host, and a host
 		keeps a party on one team where it can, party_teams.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_party_teams;
+		/* (matchmaking's tickets: the Guide's FIND GAME shows its host the
+		network's ticket; a host offers it only in matchmaking mode,
+		server_matchmaking.c) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_match_ticket;
 #endif
 #endif
 		/* (moderation: a client signs with its player key's moderator key; a
@@ -730,6 +1134,12 @@ int delta_peer_protocol(void)
 #ifdef HALO_DELTA_PEER_IDENTITY
 		/* (verified names: profile_names.c shows only these) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_identity;
+#endif
+#ifdef HALO_LUA
+		/* (the scripts' rcon: a dedicated server's scripts, lua_sapp.c, and
+		a player's Chimera scripts, lua_scripting.c, through script_rcon.c;
+		offered once the side's scripts are set) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_script_rcon;
 #endif
 		/* (Bomb game types and their traits: game_engine_bomb.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_bomb;
@@ -829,7 +1239,17 @@ static void receive(void)
 			&length);
 
 		if (size == SOCKET_ERROR)
-			break;
+		{
+			int error = WSAGetLastError();
+
+			/* (one too big for the buffer, or Windows' word that an earlier
+			datagram found no one, is passed over and counted: the rest
+			behind it are still read. Anything else ends the frame's reads) */
+			if (error != WSAEMSGSIZE && error != WSAECONNRESET)
+				break;
+			count++;
+			continue;
+		}
 		if (size > 3 && (data[3] == _delta_message_voice_up || data[3] == _delta_message_voice_down))
 		{
 			voice++;
@@ -844,7 +1264,8 @@ static void receive(void)
 		}
 		if (length < (int)sizeof(from) || from.sin_family != AF_INET)
 			continue;
-		/* (one too big is dropped by the session: read as one byte more) */
+		/* (one byte too big is read whole and dropped by the session; a
+		bigger one is cut short, and passed over above) */
 		delta_peer_receive(&delta_game.peer, GetTickCount(), (delta_u32)from.sin_addr.s_addr,
 			halo_ws_ntohs(from.sin_port), data, size);
 	}
@@ -880,7 +1301,7 @@ static void host_map(void)
 	struct delta_wire_map map;
 	const char *name = main_get_multiplayer_map_name();
 
-	if (name && name[0] && delta_maps_identity(name, &map) == 1)
+	if (name && name[0] && delta_maps_host_identity(name, &map) == 1)
 		delta_peer_set_map(&delta_game.peer, &map);
 	else
 		delta_peer_set_map(&delta_game.peer, NULL);
@@ -934,25 +1355,93 @@ static void client_map(void)
 			"there): leaving the game", name,
 			(unsigned long)((((unsigned long long)mine.size_high << 32) | mine.size_low) >> 20),
 			(unsigned long)((((unsigned long long)theirs.size_high << 32) | theirs.size_low) >> 20));
-		/* (a map pack's, named <file>.<pack> in a MAP: its maps_<pack>) */
-		if (theirs.family == _map_family_pack && strrchr(theirs.name, '.'))
+		/* (an OpenSauce map, which a host plays online only with machines
+		that have its file: port/linux/game/opensauce_session.c) */
+		if (theirs.family != _map_family_pack && opensauce_maps_named_flagged(name))
+			snprintf(message, sizeof(message), "You need %.63s (this exact version).", theirs.name);
+		/* (a map pack's, named <file>.<pack> in a MAP: its assets_halo/<pack>) */
+		else if (theirs.family == _map_family_pack && strrchr(theirs.name, '.'))
 		{
 			const char *dot = strrchr(theirs.name, '.');
+			char folder[GAME_ASSETS_NAME_LENGTH + 1];
 
+			game_assets_pack_shown(dot + 1, folder, sizeof(folder));
 			snprintf(message, sizeof(message),
-				"Your maps_%s\\%.*s.map differs from the host's. Replace it with the host's in maps_%s.", dot + 1,
-				(int)(dot - theirs.name), theirs.name, dot + 1);
+				"Your %s/%.*s.map differs from the host's. Replace it with the host's in %s.", folder,
+				(int)(dot - theirs.name), theirs.name, folder);
 		}
 		else
 			snprintf(message, sizeof(message),
 				"Your %s map %.63s.map differs from the host's. Replace the one in %s with the host's.",
-				map_family_badge(theirs.family), theirs.name, map_family_folder(theirs.family));
+				map_family_kind(theirs.family), theirs.name, map_family_folder(theirs.family));
 		for (index = 0; message[index] && index < (int)(sizeof(text) / sizeof(text[0])) - 1; index++)
 			text[index] = (unsigned short)(unsigned char)message[index];
 		text[index] = 0;
 		display_error_text_when_main_menu_loaded(text);
 		network_game_abort();
 	}
+}
+#endif
+
+#ifdef HALO_CONSOLE_DELTA
+int delta_peer_game_host_map_state(const char *map_name)
+{
+	(void)map_name;
+	return -1;
+}
+#else
+/* whether two maps' names are one, whatever their letters' case; a's
+without its folder, as the game may hold it (maps\\<name>) */
+static int same_map_name(const char *a, const char *b)
+{
+	const char *slash = strrchr(a, '\\');
+
+	if (strrchr(a, '/') > slash)
+		slash = strrchr(a, '/');
+	if (slash)
+		a = slash + 1;
+	for (; *a && *b; a++, b++)
+	{
+		if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+			return 0;
+	}
+	return !*a && !*b;
+}
+
+int delta_peer_game_host_map_state(const char *map_name)
+{
+	struct delta_wire_map theirs, mine;
+	char name[DELTA_WIRE_MAP_NAME_SIZE + 8];
+	int result;
+
+	if (!map_name || !map_name[0] || delta_peer_protocol() == _delta_peer_protocol_opence ||
+		delta_game.role != _role_client)
+	{
+		return -1;
+	}
+	/* (no answer to HELLO yet: the host may yet be a Delta one) */
+	if (delta_game.peer.client_state == _delta_peer_client_off ||
+		delta_game.peer.client_state == _delta_peer_client_waiting)
+	{
+		return 0;
+	}
+	if (delta_game.peer.client_state != _delta_peer_client_delta)
+		return -1;
+	/* (no MAP yet, or one of another map: the host's settings name the game's
+	map before its MAP does) */
+	if (!delta_peer_host_map(&delta_game.peer, &theirs) || !theirs.family ||
+		!(theirs.flags & DELTA_WIRE_MAP_HASHED) || !delta_maps_name(&theirs, name, (int)sizeof(name)) ||
+		!same_map_name(map_name, name))
+	{
+		return 0;
+	}
+	result = delta_maps_identity(name, &mine);
+	if (!result)
+		return 0;
+	if (result < 0)
+		return 2;
+	return mine.size_low == theirs.size_low && mine.size_high == theirs.size_high &&
+		!memcmp(mine.hash, theirs.hash, sizeof(mine.hash)) ? 1 : 2;
 }
 #endif
 
@@ -1037,7 +1526,7 @@ static void client_badge(void)
 
 #ifdef HALO_SERVER
 /* (Delta Control's link: plain types) */
-#include "../../../server/src/server_link.h"
+#include "../host/server_link.h"
 
 /* a joining game's BADGE_ASK: the certificate and the link key's signature
 of its nonce, this server's invite and the game's session
@@ -1164,10 +1653,24 @@ void delta_peer_game_host_frame(const struct delta_peer_game_machine *machines, 
 		delta_game.binding_read = 1;
 	}
 #endif
+	delta_peer_set_match_host(&delta_game.peer, delta_game.match_host);
 	receive();
 	identity_revoked_changed();
 #ifdef HALO_SERVER
 	host_badge();
+#endif
+#if HALO_MPBOTS
+	/* (the multiplayer bots' machines, port/linux/game/mpbots.c: marked in
+	the rosters of the clients that agreed to platform) */
+	{
+		int mpbots_machine_is_bot(long machine_index);
+		unsigned char bots[DELTA_PEER_MAXIMUM_MACHINES];
+		int index;
+
+		for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+			bots[index] = (unsigned char)(mpbots_machine_is_bot(index) SERVER_BOTS(|| server_bots_machine_is_bot(index)) ? 1 : 0);
+		delta_peer_set_bot_machines(&delta_game.peer, bots);
+	}
 #endif
 	delta_peer_host_frame(&delta_game.peer, GetTickCount(), machines, count, player_machines);
 	host_map();
@@ -1202,6 +1705,19 @@ void delta_peer_game_client_frame(int joined, delta_u32 host_ipv4, int host_spea
 	receive();
 	identity_revoked_changed();
 	delta_peer_client_set_party_tag(&delta_game.peer, delta_game.has_party_tag ? delta_game.party_tag : NULL);
+	delta_peer_client_set_match_ticket(&delta_game.peer, delta_game.has_match_ticket ? delta_game.match_ticket : NULL);
+	/* (the players this machine may play with, said in its HELLO: its first
+	and each other controller with a gamepad, the ones split screen lets
+	join, lobby_screen.c's controller_can_join. A host waits for a late
+	joiner's other players only when there are some, #2067) */
+	{
+		short controller;
+		unsigned char count = 1;
+
+		for (controller = 1; controller < 4; controller++)
+			count += input_has_gamepad(controller) ? 1 : 0;
+		delta_game.peer.local.local_players = count;
+	}
 	delta_peer_client_frame(&delta_game.peer, GetTickCount(), joined, host_ipv4, DELTA_PEER_PORT, host_speaks_delta,
 		(unsigned char)(machine_index >= 0 && machine_index < DELTA_PEER_MAXIMUM_MACHINES ? machine_index :
 			DELTA_WIRE_NO_MACHINE),
@@ -1216,6 +1732,10 @@ void delta_peer_game_stop(int host)
 {
 	if (delta_game.ready && delta_game.role == (host ? _role_host : _role_client))
 		stop();
+#ifndef HALO_CONSOLE_DELTA
+	if (host)
+		delta_maps_host_forget();
+#endif
 }
 
 /* ---------- what the game reads */
@@ -1311,7 +1831,8 @@ int delta_peer_host_coop(void)
 	return delta_peer_room_coop(&delta_game.peer);
 }
 
-int delta_peer_machine_key(int machine_index, struct delta_platform_key *key)
+/* a game's machine's platform key (0 if not known) */
+static int delta_peer_machine_key(int machine_index, struct delta_platform_key *key)
 {
 	struct delta_peer_machine machine;
 
@@ -1343,42 +1864,6 @@ int delta_peer_game_on_delta(void)
 	if (delta_game.role == _role_host)
 		return delta_peer_hosting_delta();
 	return delta_game.role == _role_client && delta_game.peer.client_state == _delta_peer_client_delta;
-}
-
-int delta_peer_machine_profile(int machine_index, unsigned char *player_id, delta_u32 *revision)
-{
-	struct delta_peer_machine machine;
-
-	if (!delta_game.ready || !delta_peer_machine(&delta_game.peer, machine_index, &machine) ||
-		!(machine.flags & DELTA_ROSTER_PROFILE))
-	{
-		return 0;
-	}
-	if (player_id)
-		memcpy(player_id, machine.profile.player_id, DELTA_WIRE_PLAYER_ID_SIZE);
-	if (revision)
-		*revision = machine.profile.revision;
-	return 1;
-}
-
-/* the profile a player's machine shares, while that machine has this one
-player alone (a machine's profile is its copy's: split screen players on it
-show by their game names) */
-int delta_peer_player_profile(int player_index, unsigned char *player_id)
-{
-	int machine, index, players = 0;
-
-	if (!delta_game.ready || player_index < 0 || player_index >= DELTA_PEER_MAXIMUM_PLAYERS)
-		return 0;
-	machine = delta_game.peer.player_machines[player_index];
-	if (machine < 0)
-		return 0;
-	for (index = 0; index < DELTA_PEER_MAXIMUM_PLAYERS; index++)
-	{
-		if (delta_game.peer.player_machines[index] == machine)
-			players++;
-	}
-	return players == 1 && delta_peer_machine_profile(machine, player_id, NULL);
 }
 
 /* a verified player of the game (its machine, and its local player: its
@@ -1494,6 +1979,13 @@ int delta_peer_game_machine_lacks(int machine_index, int capability)
 	return delta_peer_machine_lacks(&delta_game.peer, GetTickCount(), machine_index, capability);
 }
 
+int delta_peer_game_machine_local_players(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_local_players(&delta_game.peer, machine_index);
+}
+
 unsigned delta_peer_game_machine_modes(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1518,6 +2010,27 @@ int delta_peer_game_player_has(int player_index, int capability)
 	return (machine.capabilities & ((delta_u32)1 << capability)) != 0;
 }
 
+int delta_peer_game_machine_is_bot(int machine_index)
+{
+#if HALO_MPBOTS
+	int mpbots_machine_is_bot(long machine_index);
+
+	/* (this machine's own bots: a split screen game's too, with no Delta) */
+	if (machine_index >= 0 && mpbots_machine_is_bot(machine_index))
+		return 1;
+#endif
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_machine_is_bot(&delta_game.peer, GetTickCount(), machine_index);
+}
+
+int delta_peer_game_machine_is_legacy(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || !delta_peer_game_on_delta())
+		return 0;
+	return delta_peer_machine_is_legacy(&delta_game.peer, GetTickCount(), machine_index);
+}
+
 int delta_peer_game_machine_pending(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1539,11 +2052,27 @@ int delta_peer_game_machine_legacy_version(int machine_index)
 	return delta_peer_machine_legacy_version(&delta_game.peer, machine_index);
 }
 
+int delta_peer_game_machine_build(int machine_index, char *text, int size)
+{
+	if (size > 0)
+		text[0] = 0;
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_build(&delta_game.peer, machine_index, text, size);
+}
+
 int delta_peer_game_machine_platform(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 0;
 	return delta_peer_machine_platform(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_machine_memory_class(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_memory_class(&delta_game.peer, machine_index);
 }
 
 int delta_peer_game_machine_under_floor(int machine_index)
@@ -1606,6 +2135,10 @@ int delta_peer_game_host_summary(struct delta_peer_host_summary *summary)
 	delta_peer_protocol();
 	summary->key = peer->local.key;
 	summary->capabilities = peer->local.capabilities;
+	/* (the Shadowrun game type's only where it is offered, Shadowrun mode:
+	the game list shows a host's games by it, browser_screen.c) */
+	if (!peer->shadowrun)
+		summary->capabilities &= ~((delta_u32)1 << _delta_capability_shadowrun);
 	if (delta_game.role != _role_host && delta_peer_protocol() != _delta_peer_protocol_opence)
 		return 0;
 	summary->delta = delta_peer_hosting_delta();
@@ -1736,6 +2269,11 @@ void delta_peer_game_set_chat_mode(int mode, int flags)
 {
 	delta_peer_protocol();
 	delta_peer_set_chat_mode(&delta_game.peer, mode, flags);
+}
+
+void delta_peer_game_set_chat_grows(int grows)
+{
+	delta_peer_set_chat_grows(&delta_game.peer, grows);
 }
 
 void delta_peer_game_set_chat_cooldown(int seconds)
@@ -1909,6 +2447,40 @@ int delta_peer_game_machine_party_tag(int machine_index, unsigned char *tag)
 	return delta_peer_machine_party_tag(&delta_game.peer, machine_index, tag);
 }
 
+void delta_peer_game_set_match_ticket(const unsigned char *ticket)
+{
+	delta_game.has_match_ticket = ticket != NULL;
+	if (ticket)
+		memcpy(delta_game.match_ticket, ticket, sizeof(delta_game.match_ticket));
+	else
+		memset(delta_game.match_ticket, 0, sizeof(delta_game.match_ticket));
+}
+
+void delta_peer_game_set_match_host(int on)
+{
+	delta_game.match_host = on != 0;
+}
+
+int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_machine_match_ticket(&delta_game.peer, machine_index, ticket, serial);
+}
+
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account)
+{
+	struct delta_peer_identity identity;
+
+	if (!delta_game.ready || delta_game.role != _role_host ||
+		!delta_peer_game_player_identity(machine_index, 0, &identity) || !identity.bound || identity.other_network)
+	{
+		return 0;
+	}
+	memcpy(account, identity.account, DELTA_WIRE_PLAYER_ID_SIZE);
+	return 1;
+}
+
 int delta_peer_game_team_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_team_ready(&delta_game.peer);
@@ -1937,7 +2509,7 @@ int delta_peer_game_server_badge(struct server_badge *badge)
 	return 1;
 }
 
-/* ---------- reports (port/linux/game/report_player.c, server/src/server_reports.c) */
+/* ---------- reports (port/linux/game/report_player.c, port/linux/host/server_reports.c) */
 
 void delta_peer_game_set_lobby_host(const struct delta_peer_lobby_host *host)
 {
@@ -1980,6 +2552,45 @@ void delta_peer_game_set_report_host(const struct delta_peer_report_host *host)
 int delta_peer_game_report_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_report_ready(&delta_game.peer);
+}
+
+/* ---------- the scripts' rcon (port/linux/game/script_rcon.c) */
+
+void delta_peer_game_set_script_host(const struct delta_peer_script_host *host)
+{
+	delta_peer_protocol();
+	delta_peer_set_script_host(&delta_game.peer, host);
+}
+
+int delta_peer_game_script_capable(int machine_index)
+{
+	return delta_game.ready && delta_game.role == _role_host &&
+		delta_peer_script_capable(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_send_script_line(int machine_index, const struct delta_wire_script_line *line)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_script_line(&delta_game.peer, machine_index, line);
+}
+
+void delta_peer_game_set_script_client(const struct delta_peer_script_client *client)
+{
+	delta_peer_protocol();
+	delta_peer_set_script_client(&delta_game.peer, client);
+}
+
+int delta_peer_game_script_ready(void)
+{
+	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_script_ready(&delta_game.peer);
+}
+
+int delta_peer_game_script_command(const struct delta_wire_script_command *command)
+{
+	if (!delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_client_script_command(&delta_game.peer, GetTickCount(), command);
 }
 
 unsigned int delta_peer_game_report(int machine_index, int player, int reason, int clip)
@@ -2040,5 +2651,61 @@ void delta_peer_game_set_objects_client(const struct delta_peer_objects_client *
 {
 	delta_peer_protocol();
 	delta_peer_set_objects_client(&delta_game.peer, client);
+}
+
+/* ---------- grenade counts (port/linux/game/mcc_network.c) */
+
+int delta_peer_game_grenades_clients(void)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_grenades_clients(&delta_game.peer);
+}
+
+int delta_peer_game_send_grenade_counts(int machine_index, const struct delta_wire_grenade_counts *counts)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_grenade_counts(&delta_game.peer, machine_index, counts);
+}
+
+void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client *client)
+{
+	delta_peer_protocol();
+	delta_peer_set_grenades_client(&delta_game.peer, client);
+}
+
+/* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c) */
+
+void delta_peer_game_set_shadowrun(const struct delta_peer_shadowrun *shadowrun)
+{
+	delta_peer_protocol();
+	delta_peer_set_shadowrun(&delta_game.peer, shadowrun);
+}
+
+int delta_peer_game_shadowrun_clients(void)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_shadowrun_clients(&delta_game.peer);
+}
+
+int delta_peer_game_send_shadowrun_state(int machine_index, const unsigned char *bytes, int size)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_shadowrun_state(&delta_game.peer, machine_index, bytes, size);
+}
+
+int delta_peer_game_shadowrun_ready(void)
+{
+	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_shadowrun_ready(&delta_game.peer);
+}
+
+int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size)
+{
+	if (!delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_client_send_shadowrun_request(&delta_game.peer, bytes, size);
 }
 

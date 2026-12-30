@@ -2,7 +2,7 @@
 STUBBS_MULTIPLAYER.H
 
 Stubbs mode's two-player game: the co-op menus' Stubbs branches and how a
-Stubbs game is told apart online (port/linux/game/stubbs_multiplayer.c).
+Stubbs game is told apart online (port/common/modes/stubbs/game/stubbs_multiplayer.c).
 Each hook is called only in Stubbs mode (stubbs_mode_active), except
 stubbs_multiplayer_join_refused, which acts only in Stubbs mode or on a
 Stubbs game.

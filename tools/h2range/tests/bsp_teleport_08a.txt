@@ -1,0 +1,9 @@
+# 08a_deltacliffs: the mission's own test_cylinder_room script - switch_bsp 1, the player teleported to e2_test - then 20 s
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 1)
+wait 30
+hs (object_teleport (list_get (players) 0) e2_test)
+wait 600
+exit

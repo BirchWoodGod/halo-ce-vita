@@ -25,6 +25,7 @@ symbols in this file:
 #include "game/players.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 
 /* ---------- constants */
 
@@ -90,6 +91,29 @@ static struct dead_camera_constants const dead_camera_constants =
 	3.f
 };
 
+/* port_config.c's (port) */
+const char *config_string(const char *name);
+unsigned long config_changes(void);
+
+/* ---------- private code */
+
+/* port: how long a multiplayer death camera watches before it moves on to
+another player: the original 15 seconds, or for ever with
+display.death_camera "body" (only this machine's view) */
+static real dead_camera_multiplayer_switch_timer(
+	void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean stays = FALSE;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		stays = !csstrcmp(config_string("display.death_camera"), "body");
+	}
+	return stays ? FLT_MAX : dead_camera_constants.multiplayer_switch_timer;
+}
+
 /* ---------- public code */
 
 void dead_camera_new(
@@ -116,7 +140,7 @@ void dead_camera_new(
 	else
 	{
 		switch_timer = game_engine_running()
-			? dead_camera_constants.multiplayer_switch_timer
+			? dead_camera_multiplayer_switch_timer()
 			: dead_camera_constants.singleplayer_switch_timer;
 	}
 	camera->switch_timer = switch_timer;
@@ -146,6 +170,33 @@ void dead_camera_update(
 	else
 	{
 		result->position = camera->position;
+	}
+	/* port: SPV3's trap for cheat_all_weapons (cheats.c) throws the dead
+	body about 1e12 units out of the world. Halo PC's release build has no
+	check here and goes on; in SPV3 mode the camera stays at the last place
+	the body was in the world (where the player died) instead of halting.
+	Stock maps keep the check. */
+	if (spv3_mode_active())
+	{
+		real_point3d const *p = &result->position;
+
+		if (valid_real(p->x) && p->x >= -5000.f && p->x <= 5000.f &&
+			valid_real(p->y) && p->y >= -5000.f && p->y <= 5000.f &&
+			valid_real(p->z) && p->z >= -5000.f && p->z <= 5000.f)
+		{
+			camera->position = *p;
+		}
+		else
+		{
+			static long logged_unit_index = NONE;
+
+			if (logged_unit_index != camera->unit_index)
+			{
+				spv3_mode_log("dead camera: the body left the world; the view stays where the player died");
+				logged_unit_index = camera->unit_index;
+			}
+			result->position = camera->position;
+		}
 	}
 
 	result->depth = camera->distance;
@@ -201,7 +252,7 @@ void dead_camera_update(
 		}
 
 		camera->switch_timer = game_engine_running()
-			? dead_camera_constants.multiplayer_switch_timer
+			? dead_camera_multiplayer_switch_timer()
 			: dead_camera_constants.singleplayer_switch_timer;
 	}
 

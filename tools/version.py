@@ -2,7 +2,7 @@
 windows_build.py, macos_build.py; port/android/app/build.gradle reads the
 same):
 
-  - VERSION, in the repository's root, is the version being made: 0.5.0b.
+  - VERSION, in the repository's root, is the version being made (0.9.3a).
   - A release is built by GitHub Actions from its tag, v<VERSION>
     (tools/ci_build.py gives HALO_VERSION, and HALO_RELEASE_BUILD=1, the
     only builds whose self-updater looks for newer releases).
@@ -14,7 +14,8 @@ same):
     the release channel.
   - Each build also records its channel (release, nightly, dev or custom)
     and its commit (HALO_COMMIT, else git's; "unknown" without either), for
-    its logs (port/linux/src/build_identity.c).
+    its logs (port/linux/src/build_identity.c). A build of changes not yet
+    committed shows its commit with a "+" (commit_changed).
 """
 
 import functools
@@ -81,6 +82,18 @@ def channel() -> str:
     return "custom"
 
 
+# a bgfx tester build's version: <VERSION>-bgfx.<n>, made by hand from the
+# bgfx-testing branch for the bgfx testers (0.9.3-bgfx.1). It is a custom
+# build (no update channel), and it draws with bgfx by default and logs the
+# renderer's numbers (HALO_BGFX_TESTER: port/linux/src/port_config.c)
+BGFX_TESTER_VERSION = re.compile(r"^\d{1,9}\.\d{1,9}\.\d{1,9}[a-z]{0,15}-bgfx\.\d{1,9}$")
+
+
+def bgfx_tester() -> bool:
+    """whether this build is a bgfx tester build (never a release's)"""
+    return not release_build() and BGFX_TESTER_VERSION.match(version()) is not None
+
+
 def _git(*arguments: str) -> str:
     try:
         return subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, text=True,
@@ -96,16 +109,31 @@ def commit() -> str:
     return os.environ.get("HALO_COMMIT") or _git("rev-parse", "--short=8", "HEAD") or "unknown"
 
 
+@functools.lru_cache(maxsize=None)
+def commit_changed() -> bool:
+    """whether the checkout's tracked files differ from its commit (a build
+    of changes not committed yet, its commit shown with a "+"); never with
+    HALO_COMMIT"""
+    if os.environ.get("HALO_COMMIT"):
+        return False
+    return bool(_git("status", "--porcelain", "--untracked-files=no"))
+
+
 def commit_inputs() -> List[Path]:
-    """what changes with the checkout's commit (its HEAD's log), for
-    build.ninja to be configured again, and the commit recorded again"""
+    """what changes with the checkout's commit (its HEAD's log) or with the
+    changes staged on it (its index), for build.ninja to be configured
+    again, and the commit recorded again"""
     if os.environ.get("HALO_COMMIT"):
         return []
-    log = _git("rev-parse", "--git-path", "logs/HEAD")
-    if not log:
-        return []
-    path = Path(log) if Path(log).is_absolute() else ROOT / log
-    return [path] if path.is_file() else []
+    paths = []
+    for name in ("logs/HEAD", "index"):
+        found = _git("rev-parse", "--git-path", name)
+        if not found:
+            continue
+        path = Path(found) if Path(found).is_absolute() else ROOT / found
+        if path.is_file():
+            paths.append(path)
+    return paths
 
 
 # a GitHub repository's name, owner/name
@@ -126,16 +154,28 @@ def update_repository() -> str:
     return repository
 
 
+def _version_sources() -> Tuple[str, ...]:
+    try:
+        from .modules import manifest
+    except ImportError:  # (run as a script, or imported as a top-level module)
+        from modules import manifest  # type: ignore
+    return manifest().names("version")
+
+
 # the sources given the version's defines (identity_defines): the
 # self-updater, the build's identity for the logs, and the settings
-# (update.channel's default is the build's update channel)
-VERSION_SOURCES = ("updater.c", "build_identity.c", "port_config.c")
+# (update.channel's default is the build's update channel). Their file
+# names, from the module manifest's version tag (tools/modules.txt), for
+# the builds that test a name (the console ports')
+VERSION_SOURCES = _version_sources()
 
 
 def identity_defines() -> str:
     """the defines of the build's identity (port/linux/src/build_identity.c),
     escaped as the builds' updater_defines are"""
     defines = f'-DHALO_CHANNEL=\\"{channel()}\\" -DHALO_COMMIT=\\"{commit()}\\"'
+    if commit_changed():
+        defines += " -DHALO_COMMIT_CHANGED=1"
     if update_channel():
         defines += f' -DHALO_UPDATE_CHANNEL=\\"{update_channel()}\\"'
     if update_repository():

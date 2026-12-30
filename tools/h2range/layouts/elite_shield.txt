@@ -1,0 +1,4 @@
+# the Elite shield's look: one braindead Elite 3 wu in front of the player in daylight (05a's LZ); ours: @bipedhurt with the
+# battle rifle's bullet damage flares its shield. The real side: the same Elite (e5's character) on Zanzibar's beach at 3 wu.
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor es3 elite plasma_rifle 3 0

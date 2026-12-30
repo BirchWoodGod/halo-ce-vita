@@ -135,12 +135,13 @@ sounds) */
 enum
 {
 	SOUND_CACHE_PAGE_SIZE_BITS = 12,
-	SOUND_CACHE_MAXIMUM_PAGE_COUNT = 2048,
-	SOUND_CACHE_SOUNDS = 512,
+	SOUND_CACHE_MAXIMUM_PAGE_COUNT = HALO_PORT_CONSOLE_SOUND_CACHE_MAXIMUM_SIZE >> SOUND_CACHE_PAGE_SIZE_BITS,
+	SOUND_CACHE_SOUNDS = HALO_PORT_XBOX_SOUND_CACHE_SOUNDS,
 };
 
 #define SOUND_CACHE_PAGE_COUNT ((long)(SOUND_CACHE_SIZE >> SOUND_CACHE_PAGE_SIZE_BITS))
-#define SOUND_CACHE_SOUND_COUNT (SOUND_CACHE_PAGE_COUNT > 1024 ? 2 * SOUND_CACHE_SOUNDS : SOUND_CACHE_SOUNDS)
+#define SOUND_CACHE_SOUND_COUNT (SOUND_CACHE_PAGE_COUNT > (HALO_PORT_XBOX_SOUND_CACHE_SIZE >> SOUND_CACHE_PAGE_SIZE_BITS) ? \
+	2 * SOUND_CACHE_SOUNDS : SOUND_CACHE_SOUNDS)
 #endif
 
 /* ---------- macros */
@@ -289,7 +290,7 @@ void sound_cache_sound_delete(
 	/* port: and a block that is this sound's */
 	if (sound_cache_sound_get_cache_sound(sound))
 	{
-		match_vassert(
+		HALO2({ extern void h2_sound_cache_forget(struct sound_permutation *); h2_sound_cache_forget(sound); }) match_vassert(
 			"c:\\halo\\SOURCE\\cache\\xbox_sound_cache.c",
 			173,
 			((struct xbox_cache_sound_datum *)datum_get(
@@ -657,7 +658,7 @@ static void sound_cache_start_loading_sound(
 
 	cache_block_index = lruv_block_new(
 		xbox_sound_cache_globals.cache,
-		sound->samples.size);
+		HALO2_ELSE(__extension__ ({ extern long h2_sound_cache_bytes(struct sound_permutation const *); h2_sound_cache_bytes(sound); }), sound->samples.size));
 	if (cache_block_index != NONE)
 	{
 		byte *cache_address;
@@ -688,10 +689,10 @@ static void sound_cache_start_loading_sound(
 #else
 		sound->cache_base_address = (unsigned long)cache_address;
 #endif
-		cache_sound->sound = sound;
+		cache_sound->sound = sound; HALO2({ extern boolean h2_sound_cache_load(struct sound_permutation *, void *, boolean *); if (h2_sound_cache_load(sound, cache_address, &cache_sound->loaded)) return; })
 #ifdef HALO_MODS
 		/* port: or, the sound of a mod played over the map's, from memory,
-		at once (port/linux/game/mod_sounds.c) */
+		at once (port/common/content/game/mod_sounds.c) */
 		{
 			extern boolean mod_sounds_read(struct sound_permutation const *permutation, void *buffer);
 

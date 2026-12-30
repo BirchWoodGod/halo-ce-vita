@@ -5,17 +5,23 @@
  * lives in the 96-byte footer, so no arena offset moves (the saved thread
  * pointers address fixed places):
  *
- *   +0   "MCCS"           +4   footer version (1 to 4)
+ *   +0   "MCCS"           +4   footer version (1 to 5)
  *   +8   payload bytes    +12  payload CRC32
  *   +16  cache checksum   +20  campaign bytes in the payload
  *   +24  map name: 64 bytes up to version 3, 60 bytes from version 4
- *   +84  skulls (version 4: snapshot version 7, mcc_skulls.c)
- *   +88  model ambient (versions 3 and 4: snapshot version 6)
- *   +92  footer CRC32 (versions 3 and 4)
+ *   +84  skulls (versions 4 and 5: snapshot version 7, mcc_skulls.c)
+ *   +88  model ambient (versions 3 to 5: snapshot version 6)
+ *   +92  footer CRC32 (versions 3 to 5)
+ *
+ * Version 5 is version 4's footer for a map past the native squad or
+ * platoon arrays (mcc_checkpoint_prepare_encounters): its payload CRC32 also
+ * covers both arrays' sizes and the arrays themselves. Only such a map
+ * writes or takes it; every other map keeps version 4.
  *
  * The footer is full. A snapshot that grows again needs a new version here,
  * and this check stops the build until it gets one. */
 #define MCC_CHECKPOINT_FOOTER_VERSION 4u
+#define MCC_CHECKPOINT_FOOTER_VERSION_ENCOUNTERS 5u
 #define MCC_CHECKPOINT_FOOTER_NAME_V3 64u
 #define MCC_CHECKPOINT_FOOTER_NAME 60u
 typedef char mcc_checkpoint_footer_holds_the_snapshot[
@@ -64,7 +70,7 @@ static int mcc_checkpoint_campaign_pack(unsigned char const *snapshot, unsigned 
 static unsigned long mcc_checkpoint_campaign_unpack(uint32_t version, unsigned char const *payload,
     unsigned long bytes, unsigned char const *footer, unsigned char *out)
 {
-    if (version == 3u || version == 4u) {
+    if (version >= 3u && version <= MCC_CHECKPOINT_FOOTER_VERSION_ENCOUNTERS) {
         if (bytes != MCC_CAMPAIGN_SNAPSHOT_V5_BYTES) return 0;
         memcpy(out, payload, MCC_CAMPAIGN_SNAPSHOT_V5_BYTES);
         memcpy(out + MCC_CAMPAIGN_SNAPSHOT_V5_BYTES, footer + 88, 4);

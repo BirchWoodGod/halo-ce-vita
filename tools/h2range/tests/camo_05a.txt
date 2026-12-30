@@ -1,0 +1,11 @@
+# audit4 category 5: the AI against a camouflaged player - 05a LZ, the player (deathless, still at lz_start_player0) given active
+# camo for the whole test, each squad made to know it at 3 s: combat status, movement, lines (compare leader_ctrl.txt without camo)
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+hs (unit_set_active_camo (unit (list_get (players) 0)) true 600)
+watch @LZ_grunts_ledge 30 see=3 other=LZ_elites_ledge
+watch @LZ_grunts_ridge 30 see=3 other=LZ_elites_ridge
+exit

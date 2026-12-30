@@ -22,6 +22,17 @@ which run on Mesa's software Vulkan). Part of d3d8_bgfx.inl.
 #define VK_NO_PROTOTYPES
 #include <vulkan-local/vulkan_core.h>
 
+#ifdef HALO_ANDROID
+/* Android's Vulkan driver module (port/android/host/host_vk_driver.h, not
+included: its vulkan.h is the NDK's): the phone's own driver, or the
+adrenotools archive display.vk_driver names, opened once for the process.
+Both of Android's Vulkan renderers run on it */
+PFN_vkGetInstanceProcAddr host_vk_driver_open(const char *setting, char *description, size_t size);
+int host_vk_driver_verify(char *text, size_t size);
+void *host_vk_driver_library(void);
+/* the driver this start opens (bg_start: platform_vk_driver_begin's) */
+static const char *bg_vk_driver = "";
+#endif
 #ifdef _WIN32
 /* win32_posix.c's: a DLL from System32 only, never the game's folder or the
 working directory (an SDL_SharedObject, as SDL_LoadObject's are: a module) */
@@ -236,6 +247,10 @@ static int bg_vulkan_rank(VkPhysicalDeviceType type)
 	}
 }
 
+/* the GPU bg_vulkan_check leaves bgfx, by name, for the start's last line
+before bgfx_init (bg_start) */
+static char bg_vulkan_gpu_name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+
 /* whether bgfx may start on Vulkan: a GPU left after the rules, whose IDs
 go to *vendor and *device (bgfx_init_t's, so that bgfx takes that one) */
 static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
@@ -255,6 +270,7 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 	PFN_vkEnumeratePhysicalDevices enumerate_devices;
 	PFN_vkGetPhysicalDeviceProperties device_properties;
 	PFN_vkGetPhysicalDeviceProperties2 device_properties2 = NULL;
+	PFN_vkGetPhysicalDeviceFeatures device_features;
 	PFN_vkEnumerateDeviceExtensionProperties device_extensions;
 	VkApplicationInfo application = { VK_STRUCTURE_TYPE_APPLICATION_INFO };
 	VkInstanceCreateInfo create = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
@@ -265,6 +281,21 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 	int best_rank = 99;
 	VkResult result;
 
+#ifdef HALO_ANDROID
+	{
+		/* (the driver module's, which bgfx is then given: bgfx_vk_library) */
+		char description[400];
+
+		(void)loaders;
+		get_instance_proc = host_vk_driver_open(bg_vk_driver, description, sizeof(description));
+		if (!get_instance_proc)
+		{
+			platform_log("bgfx: no Vulkan driver could be opened (%s)", description);
+			return FALSE;
+		}
+		platform_log("bgfx: the Vulkan driver: %s", description);
+	}
+#else
 	for (index = 0; loaders[index] && !library; index++)
 #ifdef _WIN32
 		library = (SDL_SharedObject *)win32_system_library(loaders[index]);
@@ -277,6 +308,7 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		return FALSE;
 	}
 	get_instance_proc = (PFN_vkGetInstanceProcAddr)SDL_LoadFunction(library, "vkGetInstanceProcAddr");
+#endif
 	create_instance = get_instance_proc ? (PFN_vkCreateInstance)get_instance_proc(NULL, "vkCreateInstance") : NULL;
 	if (!create_instance)
 	{
@@ -300,11 +332,27 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		return FALSE;
 	}
 	destroy_instance = (PFN_vkDestroyInstance)get_instance_proc(instance, "vkDestroyInstance");
+#ifdef HALO_ANDROID
+	{
+		/* (the driver asked for is the one that loaded: an archive's library
+		that would not load leaves the phone's own in its place, quietly) */
+		char check[300];
+
+		if (!host_vk_driver_verify(check, sizeof(check)))
+		{
+			platform_log("bgfx: %s", check);
+			if (destroy_instance)
+				destroy_instance(instance, NULL);
+			return FALSE;
+		}
+	}
+#endif
 	enumerate_devices = (PFN_vkEnumeratePhysicalDevices)get_instance_proc(instance, "vkEnumeratePhysicalDevices");
 	device_properties = (PFN_vkGetPhysicalDeviceProperties)get_instance_proc(instance,
 		"vkGetPhysicalDeviceProperties");
 	device_extensions = (PFN_vkEnumerateDeviceExtensionProperties)get_instance_proc(instance,
 		"vkEnumerateDeviceExtensionProperties");
+	device_features = (PFN_vkGetPhysicalDeviceFeatures)get_instance_proc(instance, "vkGetPhysicalDeviceFeatures");
 	if (application.apiVersion >= VK_API_VERSION_1_1)
 		device_properties2 = (PFN_vkGetPhysicalDeviceProperties2)get_instance_proc(instance,
 			"vkGetPhysicalDeviceProperties2");
@@ -358,6 +406,21 @@ static BOOL bg_vulkan_check(uint16_t *vendor, uint16_t *device)
 		if (!blocked && bg_vulkan_rank(gpu.type) < best_rank)
 		{
 			best_rank = bg_vulkan_rank(gpu.type);
+			/* (the testers' start line, d3d8_bgfx.inl's bg_telemetry_start) */
+			snprintf(bg_vulkan_gpu_name, sizeof(bg_vulkan_gpu_name), "%s", gpu.name);
+			snprintf(bg_telemetry.driver, sizeof(bg_telemetry.driver), "%s%s%s (version %08x)", gpu.driver,
+				*gpu.driver_info ? " " : "", gpu.driver_info, (unsigned)gpu.version);
+			/* (its anisotropy, which bgfx enables where the GPU has it:
+			display.anisotropic_filtering's log, bg_reset_flags) */
+			bg_telemetry.anisotropy_known = device_features != NULL;
+			if (device_features)
+			{
+				VkPhysicalDeviceFeatures features;
+
+				memset(&features, 0, sizeof(features));
+				device_features(devices[index], &features);
+				bg_telemetry.anisotropy = features.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 0.0f;
+			}
 			/* (bgfx's IDs are 16 bits: a Khronos vendor ID such as Mesa's
 			0x10005 lets bgfx choose, as it would) */
 			*vendor = gpu.vendor <= 0xffff ? (uint16_t)gpu.vendor : 0;

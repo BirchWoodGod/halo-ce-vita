@@ -198,7 +198,7 @@ static boolean unit_get_aim_assist_parameters(
 				parameters->magnetism_angle= weapon_definition->weapon.aim_assist_parameters.magnetism_angle*inverse_magnification;
 				parameters->magnetism_distance= weapon_definition->weapon.aim_assist_parameters.magnetism_distance*magnification;
 				parameters->deviation_angle= MAX(weapon_definition->weapon.aim_assist_parameters.deviation_angle,
-					weapon_definition->weapon.aim_assist_parameters.autoaim_angle)*inverse_magnification;
+					weapon_definition->weapon.aim_assist_parameters.autoaim_angle)*inverse_magnification; HALO2({ void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct aim_assist_parameters const *parameters); /* port: a Halo 3 weapon's own aim assist falloff distances (h3_spec_weapons.c) */ h3_spec_aim_weapon(weapon->definition_index, magnification, parameters); })
 
 				return TRUE;
 			}
@@ -376,7 +376,7 @@ boolean aim_assist_compute_target(
 		target->autoaim_level= compute_composite_attenuation(target->distance, parameters->autoaim_distance,
 			angle, parameters->autoaim_angle);
 		target->magnetism_level= compute_composite_attenuation(target->distance, parameters->magnetism_distance,
-			angle, parameters->magnetism_angle);
+			angle, parameters->magnetism_angle); HALO2({ void h3_spec_aim_levels(struct aim_assist_parameters const *parameters, real distance, real angle, real *autoaim_level, real *magnetism_level); /* port: with a Halo 3 weapon, full to its own falloff distances (h3_spec_weapons.c) */ h3_spec_aim_levels(parameters, target->distance, angle, &target->autoaim_level, &target->magnetism_level); })
 		if (target->magnetism_level>0.f)
 		{
 			struct unit_datum *unit= unit_get(target->object_index);
@@ -559,7 +559,7 @@ boolean aim_assist(
 	short ignore_team_index,
 	struct aim_assist_target *target)
 {
-	if (scenario_leaf_index_from_point(position)!=NONE)
+	HALO2({ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d const *position, real_vector3d const *direction, long ignore_object_index, short ignore_team_index, long *object_index, real_point3d *point, real *autoaim_level, real *magnetism_level); /* port: on a Halo 2 level Halo 2's search: capsule and model targets, three scores (h2_aim.c) */ int found= h2_aim_find(parameters, position, direction, ignore_object_index, ignore_team_index, &target->object_index, &target->position, &target->autoaim_level, &target->magnetism_level); if (found>=0) { if (found) { vector_from_points3d(position, &target->position, &target->vector); target->direction= target->vector; target->distance= normalize3d(&target->direction); target->angle= arccosine(PIN(dot_product3d(direction, &target->direction), -1.f, 1.f)); } return found!=0; } }) if (scenario_leaf_index_from_point(position)!=NONE)
 	{
 		short cluster_index= TAG_BLOCK_GET_ELEMENT(
 			&global_structure_bsp_get()->leaves,
@@ -636,6 +636,7 @@ long player_aim_projectile(
 
 			if (aim_assist(&parameters, &camera_position, &camera_direction, player->unit_index, player->team_index, &target))
 			{
+				HALO2({ extern void h3_spec_aim_point(long unit_index, long target_object_index, real_point3d const *from, real_vector3d const *direction, real_point3d *point, real *autoaim_level); /* port: a Halo 3 weapon's autoaim pulls to the target's head or pelvis (h3_spec_weapons.c) */ h3_spec_aim_point(player->unit_index, target.object_index, &camera_position, &camera_direction, &target.position, &target.autoaim_level); })
 				vector_from_points3d(position, &target.position, &target_direction);
 				if (normalize3d(&target_direction)==0.f)
 				{
@@ -643,7 +644,7 @@ long player_aim_projectile(
 				}
 
 				autoaim_level= target.autoaim_level;
-				target_object_index= target.object_index;
+				target_object_index= target.object_index; HALO2({ long h3_spec_aim_target(long target_object_index, real autoaim_level); /* port: a Halo 3 weapon's round is guided to what its autoaim reaches only (h3_spec_weapons.c) */ target_object_index= h3_spec_aim_target(target_object_index, autoaim_level); })
 			}
 		}
 
@@ -674,7 +675,7 @@ long player_aim_projectile(
 			}
 		}
 
-		/* Blend toward the autoaim target, then pin inside the deviation cone. */
+		/* Blend toward the autoaim target, then pin inside the deviation cone. */ HALO2(if (!__extension__ ({ boolean h2_aim_bend(long player_index, long target_object_index, real_vector3d const *from, real_vector3d const *to, real level, real deviation_angle, real_vector3d *direction); h2_aim_bend(player_index, target_object_index, &collision_direction, &target_direction, autoaim_level, parameters.deviation_angle, direction); }))) /* port: on a Halo 2 level on foot no deviation cone (h2_aim.c) */
 		{
 			real_vector3d desired_direction;
 

@@ -272,6 +272,10 @@ struct event_log_game
 	char platform[24];
 	/* a dedicated server's playlist (its file's name: "slayer"), "" none */
 	char playlist[EVENT_LOG_NAME_SIZE];
+	/* the game's title, as its listing and its report say it (titles.h's
+	titles_report_key: "halo2", "halo3"); "" for Halo 1 and the titles
+	that say none, whose batches say none, as before */
+	char title[16];
 	/* the game's unix time at its start (unsigned: no 64-bit member) */
 	unsigned int start_time;
 };
@@ -312,6 +316,9 @@ void event_log_player_totals(int slot, struct event_log_player_totals const *tot
 /* the player left (EVENT_LOG_LEFT_*) at the tick; joined again: a new
 session from the tick */
 void event_log_player_left(int slot, int tick, int how);
+/* a player's line is a bot's after all (a bot the host learned of after the
+line began): it stays one */
+void event_log_player_bot(int slot);
 void event_log_player_rejoined(int slot, int tick);
 
 /* shots a player fired with a weapon (its tag folder: weapons\assault
@@ -331,8 +338,8 @@ event_log_add works out. */
 int event_log_add(struct event_log_record const *record);
 
 /* the game's batch as JSON (malloc'd, NUL-terminated, its length in
-*length), NULL if there is nothing to send (no game, or no player) or no
-memory. final: the game's end (the log is empty after); else a part of
+*length), NULL if there is nothing to send (no game, or no player but
+bots: a game of bots alone is no one's, game issue #4423) or no memory. final: the game's end (the log is empty after); else a part of
 the game so far (sent during a long game: the log goes on). invite: the
 game's listed invite, "" if none. */
 char *event_log_finish(struct event_log_end const *end, char const *invite, int final, size_t *length);
@@ -370,6 +377,11 @@ network.events_folder if set, and sent to the game list on a thread of its
 own, again later if it could not be (the latest part of a game replaces
 the one before it, waiting) */
 void event_upload_submit(char *json, size_t length, char const *game_id);
+/* a Halo 2 or Halo 3 game's full results (port/linux/game/halo2/
+title_results.h): POST /v1/title_results, the same way; and whether a host
+sends them (network.report_hosted_games, with its games listed) */
+void event_upload_submit_title_results(char *json, size_t length, char const *game_id);
+int title_results_upload_enabled(void);
 /* a moderator's action from another thread (Delta Control's recorder),
 kept until the game's thread takes it (event_upload_moderation_drain:
 event_log_moderation for each); thread-safe */

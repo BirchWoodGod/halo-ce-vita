@@ -20,7 +20,7 @@ the code that reads them. So:
   made from the block's address), so the blocks the game reads are swapped,
   element by element; one it never reads keeps its count, address and
   definition swapped and its elements as they are;
-- the tag validator's schemas (port/linux/game/tag_schema_*.c) read more:
+- the tag validator's schemas (every tag_schema_*.c of port/: the content module's and the modes') read more:
   each group's root structure and each block's element structure they
   declare are views too, so what the validator checks is in the console's
   byte order before it checks it. Where a schema's field and the game's
@@ -36,7 +36,9 @@ compiles each game unit once more with the same flags (clang's
 holds what each gave, until the unit changes), and with --maps, checks the tables
 against the maps' tags (which blocks hold elements the tables do not
 describe). Nothing it reads from the maps is written into the tables but
-their group hierarchy, a fact of the game's tag groups.
+their group hierarchy, a fact of the game's tag groups (the committed tables
+are made with --maps and the retail maps: their groups' comments name the
+parents' structures too).
 
 usage: tools/tag_swap_generate.py [--build DIR] [--target NAME] [--maps DIR] [--output FILE] [--jobs N]
 """
@@ -152,7 +154,8 @@ def game_units(build: Path, target: str) -> List[Tuple[str, List[str], str, str]
         words = shlex.split(command)
         built = words[words.index("-c") + 1]
         source = Path(os.path.relpath((build / built).resolve(), ROOT)).as_posix()
-        if not (source.startswith("source/") or source.startswith("port/linux/game/")):
+        if not (source.startswith("source/") or source.startswith("port/linux/game/")
+                or re.match(r"port/common/(?:[^/]+/|modes/[^/]+/)game/", source)):
             continue
         flags = [w for i, w in enumerate(words) if w not in ("-c",) and not w.endswith(".o")
                  and words[i - 1] not in ("-o", "-MF", "-c") and w not in ("-MMD", "-MF", "-o")]
@@ -317,8 +320,13 @@ SHADER_TYPE_GROUPS = {3: group_value("senv"), 4: group_value("soso"), 5: group_v
 SHADER_TYPE_WORDS = {3: "environment", 4: "model", 5: "generic", 6: "chicago", 7: "water", 8: "glass",
                      9: "meter", 10: "plasma"}
 
-ACCESSORS = ("tag_block_get_element", "tag_block_get_element_with_size")
-GETTERS = ("tag_get", "tag_get_definition")
+# (and their inline forms, which a console's release-style build reads in
+# its busiest units: tag_groups.h's tag_block_get_element_fast and
+# tag_get_fast, under HALO_CONSOLE_INLINE_ACCESSORS. The tables are the same
+# whichever way the console's build is configured)
+ACCESSORS = ("tag_block_get_element", "tag_block_get_element_with_size", "tag_block_get_element_fast")
+SIZED_ACCESSORS = ("tag_block_get_element_with_size", "tag_block_get_element_fast")
+GETTERS = ("tag_get", "tag_get_definition", "tag_get_fast")
 
 
 def pointee(type_: str) -> Optional[str]:
@@ -430,7 +438,7 @@ def collect_ast(tree: dict, elements: Dict[tuple, Set[str]], roots: Dict[int, Se
             function_name = callee(node)
             if function_name:
                 arguments = node["inner"][1:]
-                if function_name == "tag_block_get_element_with_size" and len(arguments) == 3:
+                if function_name in SIZED_ACCESSORS and len(arguments) == 3:
                     key = block_key(arguments[0])
                     size = strip(arguments[2])
                     if key and size.get("kind") == "UnaryExprOrTypeTraitExpr" and size.get("name") == "sizeof":
@@ -457,7 +465,9 @@ def collect_ast(tree: dict, elements: Dict[tuple, Set[str]], roots: Dict[int, Se
 
 def analyze(unit: Tuple[str, List[str], str, str]) -> Tuple[str, dict]:
     source, flags, build, built = unit
-    key = hashlib.sha1((" ".join(flags) + source).encode() + (ROOT / source).read_bytes()).hexdigest()
+    # (this script's own bytes too: what it reads from a unit changes with it)
+    key = hashlib.sha1((" ".join(flags) + source).encode() + (ROOT / source).read_bytes() +
+                       Path(__file__).read_bytes()).hexdigest()
     # (what each unit gave, in the build's own build/tag_swap)
     cache = Path(build) / "build" / "tag_swap"
     cached = cache / (source.replace("/", "_") + ".pickle")
@@ -577,6 +587,9 @@ class Layouts:
             return self.record_size(type_)
         if type_ in COMPOSITES:
             return COMPOSITES[type_][0]
+        record = schema_records_typedef(self.records, type_)
+        if record:
+            return self.record_size(record)
         return None
 
     def layout(self, type_: str):
@@ -644,7 +657,7 @@ class Layouts:
             element = array.group(1).strip()
             element_size = self.size_of(element)
             if element_size is None:
-                self.unknown_types.add(element)
+                self.unknown_types.add(f"{element} ({owner}.{field})")
                 return
             for index in range(int(array.group(2))):
                 self._add_type(element, offset + index * element_size, owner, field, candidates, blocks, rank)
@@ -661,14 +674,17 @@ class Layouts:
         if type_.endswith("*") or type_.startswith("enum "):
             candidates.append((offset, 4, rank))
             return
-        if type_ in self.records:
-            _, element_scalars, element_blocks = self.layout(type_)
+        # (a record named by its typedef, as an array's elements are:
+        # `real_vector2d map_scale[3]`)
+        record = type_ if type_ in self.records else schema_records_typedef(self.records, type_)
+        if record:
+            _, element_scalars, element_blocks = self.layout(record)
             for at, (width, element_rank) in element_scalars.items():
                 candidates.append((offset + at, width, max(rank, element_rank)))
             for at, key in element_blocks.items():
                 blocks[offset + at] = combine(blocks.get(offset + at), key)
             return
-        self.unknown_types.add(type_)
+        self.unknown_types.add(f"{type_} ({owner}.{field})")
 
     def _walk(self, node: Node, owner: str, candidates, blocks, rank: int = RANK_GAME) -> None:
         """a record's fields (a union's alternatives all go in: resolve
@@ -815,10 +831,20 @@ def main() -> int:
               f"{game_width} (the game's is swapped)", file=sys.stderr)
     for name in sorted(layouts.bitfields):
         print("note: bitfield (its bits are not the Xbox's on a big-endian target):", name, file=sys.stderr)
-    return 0
+    # (a field of a type it cannot size is not swapped: the tables would
+    # leave it little-endian without a word, so the run fails)
+    for name in sorted(layouts.unknown_types):
+        print("error: a field of a type with no layout, left unswapped:", name, file=sys.stderr)
+    return 1 if layouts.unknown_types else 0
 
 
-SCHEMA_UNITS = "port/linux/game/tag_schema"
+def schema_files() -> List[Path]:
+    """every tag_schema_*.c of the tree (the content module's, and the modes':
+    Shadowrun's and OpenSauce's), each once, in the order of their paths"""
+    found = {path.resolve() for path in (ROOT / "port").rglob("tag_schema_*.c")}
+    return sorted(found, key=lambda path: path.relative_to(ROOT).as_posix())
+
+
 # (TAG_SCHEMA_DEFINITION(name, type, fields), or one written out that ends
 # before the type does: { "name", offsetof(type, field), fields })
 SCHEMA_DEFINITION = re.compile(
@@ -832,7 +858,7 @@ SCHEMA_GROUP = re.compile(r"\{\s*'(.{4})'\s*,\s*\{[^}]*\}\s*,\s*&(\w+)\s*\}")
 
 
 def is_schema_unit(source: str) -> bool:
-    return source.startswith(SCHEMA_UNITS)
+    return Path(source).name.startswith("tag_schema_")
 
 
 def member_owner(records: Dict[str, List[Tuple[int, Node]]], record: str, path: str) -> Optional[Tuple[str, str]]:
@@ -869,6 +895,11 @@ def schema_records_typedef(records: Dict[str, List[Tuple[int, Node]]], name: str
 def schema_record(records: Dict[str, List[Tuple[int, Node]]], type_: str) -> Optional[str]:
     if type_.startswith(("struct ", "union ")):
         return type_
+    # (a scalar typedef is the scalar: `word` is a detail object count, not
+    # the drop-down console's own `struct word` (console_shell.c), which
+    # made the counts three longs)
+    if type_ in SCALARS:
+        return type_
     return schema_records_typedef(records, type_)
 
 
@@ -877,8 +908,7 @@ def schema_views(records: Dict[str, List[Tuple[int, Node]]]) -> Tuple[Dict[Tuple
                                                                          Dict[Tuple[str, str], Set[str]]]:
     """the tag validator's schemas' block elements, group roots and members
     read as other structures: the structures each schema definition names"""
-    texts = [path.read_text(encoding="utf-8", errors="replace")
-             for path in sorted((ROOT / "port" / "linux" / "game").glob("tag_schema_*.c"))]
+    texts = [path.read_text(encoding="utf-8", errors="replace") for path in schema_files()]
     # (static: each file's names are its own; another file's are its
     # extern ones)
     every_file: Dict[str, str] = {}

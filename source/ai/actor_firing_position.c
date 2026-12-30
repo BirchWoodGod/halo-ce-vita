@@ -309,7 +309,7 @@ typedef char actor_firing_position_last_discard_valid_offset_assert[
 typedef char actor_firing_position_last_discard_temporary_offset_assert[
 	offsetof(struct actor_datum, firing_positions.last_discarded_firing_position_temporary) == 0x3D9 ? 1 : -1];
 typedef char actor_firing_position_last_discard_point_offset_assert[
-	offsetof(struct actor_datum, firing_positions.last_discarded_firing_position) == 0x3DC ? 1 : -1];
+	offsetof(struct actor_datum, firing_positions.last_discarded_firing_position) == 0x3DC ? 1 : -1]; HALO2(extern boolean h2_ai_firing_position_allowed(long actor_index, struct firing_position_definition const *position); extern boolean h2_ai_firing_position_search_area(struct firing_position_definition const *position);)
 
 /* ---------- prototypes */
 
@@ -1060,7 +1060,7 @@ long actor_get_firing_position_group(
 		result = squad->firing_position_groups[index];
 	}
 
-	return result;
+	HALO2({ extern long h3_ai1_position_groups(long actor_index, boolean searching, long engine_groups); result = h3_ai1_position_groups(actor_index, actor->state.searching || group_selection_mode == _firing_position_group_when_searching || evaluation_mode == _firing_point_evaluation_mode_pursue, result); }) return result;
 }
 
 void actor_clear_discarded_firing_positions(

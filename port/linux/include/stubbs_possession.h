@@ -1,7 +1,7 @@
 /*
 STUBBS_POSSESSION.H
 
-Stubbs the Zombie's possession (port/linux/game/stubbs_possession.c): his
+Stubbs the Zombie's possession (port/common/modes/stubbs/game/stubbs_possession.c): his
 thrown hand lands on a human's head and the player drives the human until
 he lets go, the human dies, or the hand is called home. Called only in
 Stubbs mode (stubbs_mode_active), so Halo never reaches any of it. The
@@ -42,12 +42,10 @@ void stubbs_possession_player_input(short local_player_index, unsigned long unit
 possession seat, nobody drives him, he rides nothing */
 boolean stubbs_possession_unit_possessable(long unit_index);
 
-/* the nearest human the hand can reach from where it is (NONE for none) */
-long stubbs_possession_find_target(long hand_unit_index);
+/* a human the hand has taken: a player drives him now (the AI's disguises,
+stubbs_functions.c, see him as possessed) */
+boolean stubbs_possession_unit_taken(long unit_index);
 
-/* the hand on the human's head and the player driving the human (TRUE when
-it happened) */
-boolean stubbs_possession_begin(short local_player_index, long hand_unit_index, long human_unit_index);
 
 #else
 /* (a console leaves Stubbs mode out: each hook is an empty one here) */
@@ -55,6 +53,7 @@ static __inline void stubbs_possession_note_unit_definition(void const *tag_inst
 	void const *tag_cache, unsigned long tag_data_size)
 { (void)tag_instance; (void)definition; (void)tag_cache; (void)tag_data_size; }
 static __inline void stubbs_possession_tags_new_map(void) { }
+static __inline boolean stubbs_possession_unit_taken(long unit_index) { (void)unit_index; return FALSE; }
 static __inline void stubbs_possession_player_input(short local_player_index, unsigned long unit_control_flags)
 { (void)local_player_index; (void)unit_control_flags; }
 #endif

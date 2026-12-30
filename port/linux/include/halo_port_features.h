@@ -92,7 +92,7 @@ only the player under the reticle */
 #define HALO_CONSOLE_NO_PLAYER_NAMES
 #endif
 
-/* the tag schema and validator (port/linux/game/tag_validate.c): about
+/* the tag schema and validator (port/common/content/game/tag_validate.c): about
 170 KB of code and tables checking every map's tags as they load; a
 console plays its own retail maps, unchecked, as retail did */
 #ifndef HALO_CONSOLE_NO_TAG_VALIDATE
@@ -133,8 +133,8 @@ a console shakes once a tick, as retail */
 #define HALO_CONSOLE_NO_SMOOTH_SHAKE
 #endif
 
-/* the Controls screen (port/linux/game/controls_screen.c), the pause menu's
-CONTROLS and the controller's custom layout (port/linux/src/controller_layout.c):
+/* the Controls screen (port/common/ui/game/controls_screen.c), the pause menu's
+CONTROLS and the controller's custom layout (port/common/input/host/controller_layout.c):
 a console keeps its profile's layouts; the switch also leaves out
 controls.controller_layout and display.pause_controls */
 #ifndef HALO_CONSOLE_NO_CONTROLS
@@ -165,8 +165,16 @@ developer tools (HALO_CONSOLE_DEBUG_TOOLS) only */
 #define HALO_CONSOLE_NO_GPU_TRACE
 #endif
 
+/* the draw-stream hash (port/linux/src/d3d8_draw_hash.inl, debug.draw_hash,
+#1553): a developer's tool, in a console's build with its developer tools
+(HALO_CONSOLE_DEBUG_TOOLS) only; the switch also leaves out its two
+settings */
+#if !defined(HALO_CONSOLE_DEBUG_TOOLS) && !defined(HALO_CONSOLE_NO_DRAW_HASH)
+#define HALO_CONSOLE_NO_DRAW_HASH
+#endif
+
 /* the debug camera flown by mouse and keyboard (source/camera/director.c,
-halo_linux_debug_camera_input in port/linux/src/xinput_sdl.c): a console
+halo_linux_debug_camera_input in port/common/input/host/xinput_sdl.c): a console
 has no mouse, and its controller flies the camera as before */
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
 #define HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
@@ -174,7 +182,7 @@ has no mouse, and its controller flies the camera as before */
 
 #endif /* HALO_CONSOLE || HALO_XBOX_CONSOLE */
 
-/* Forge, the layout editor (port/linux/game/forge.c, game.forge): its
+/* Forge, the layout editor (port/common/modes/forge/game/forge.c, game.forge): its
 hooks in the game's sources (the monitor's camera, the HUD, the layout's
 spawn points and flags). Every console, the Switch and the Wii U too,
 which set their own switch and not HALO_CONSOLE: none builds forge.c yet */
@@ -204,7 +212,7 @@ frames without decoding them */
 #endif
 #endif
 
-/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c; input.gyro_*): the
+/* gyro aiming (port/common/input/host/gyro_aim.c, xinput_sdl.c; input.gyro_*): the
 desktop builds' and Android's, and the Switch's, whose host reads its
 controllers' sensors itself; no other console's, and not the dedicated
 server's, which has no player at the machine. HALO_PORT_GYRO_SDL reads the
@@ -265,6 +273,20 @@ loaded tags) */
 #define HALO_CONSOLE_INLINE_ACCESSORS
 #endif
 
+/* a still object's node matrices kept from the last time they were
+computed (object_compute_node_matrices, source/objects/objects.c): an
+object of a type that never interpolates (scenery, machines, controls,
+light fixtures, sound scenery, placeholders, projectiles) with no animation
+graph, no parent and at most four nodes gets the same matrices from the
+same definition, position, forward, up, scale and mirroring, so when those
+are what they were the kept copy is used rather than computed again. The
+same bits as computing them. On b30 most of the 700 objects a tick are such
+scenery. Every build but the original Xbox's (512 KB for 2,048 objects,
+too much of its 64 MB) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_NO_NODE_MATRIX_MEMO)
+#define HALO_NODE_MATRIX_MEMO
+#endif
+
 /* a filtered HUD meter's darkening faded over its edge, in two more combiner
 stages (source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c): a console
 draws its meters with retail's four stages, scaled or not. Every console's
@@ -302,6 +324,16 @@ build to nothing (plasma_occlusion.c's fields alone are 130 KB) */
 #define HALO_CONSOLE_NO_LIGHT_EFFECTS
 #endif
 
+/* the Enhanced player shield (display.shield_look, port/linux/game/shield_look.c):
+a desktop's look, drawn on bgfx only; the original Xbox, the 360 and the Wii U
+keep Classic, the map's own. Its header gives empty hooks and its source
+builds to nothing (it asks the desktop's mods folder, port_mods.c, which no
+console builds) */
+#if (defined(HALO_CONSOLE) || defined(HALO_WIIU_CONSOLE) || defined(HALO_XBOX_CONSOLE) || \
+	defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_NO_SHIELD_LOOK)
+#define HALO_CONSOLE_NO_SHIELD_LOOK
+#endif
+
 /* an object's dark lights left out of the map's clusters (object_lights.c,
 light_port_connect_lit): an attached light whose function is at 0 and whose
 color there is black lights nothing and is not drawn, so it does not join
@@ -315,6 +347,17 @@ console's build, whichever switches it sets on its own */
 #define HALO_CONSOLE_SKIP_DARK_LIGHTS
 #endif
 
+/* each cluster's collideable objects that are not bipeds kept as a list of
+their own (port/linux/game/object_bounds_cache.c), for the vectors that test
+for no bipeds, with the changes to each cluster's list counted
+(cluster_partitions.c): the desktop builds and Android, on no console. From
+GulchCE by chestahh (granted 2026-11-26) */
+#if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)) && \
+	!defined(HALO_PORT_CLUSTER_OBJECT_LISTS)
+#define HALO_PORT_CLUSTER_OBJECT_LISTS 1
+#endif
+
 /* a map's navigation for computer-controlled characters (port/linux/game/
 ai_nav.c, port/linux/include/ai_nav.h): the desktop builds' and Android's,
 on no console (its walkable copy and search memory). HALO_AI_NAV is 1 or 0;
@@ -325,6 +368,20 @@ at 0 its source builds to nothing */
 #define HALO_AI_NAV 0
 #else
 #define HALO_AI_NAV 1
+#endif
+#endif
+
+/* the multiplayer bots (port/common/modes/mpbots/game/mpbots*.c, port/linux/include/
+mpbots.h): the desktop builds' and Android's, on no console (any console's
+build, whichever switches it sets on its own). HALO_MPBOTS is 1 or 0; at 0
+the bots' sources build to nothing and the shared code's hooks are left
+out */
+#ifndef HALO_MPBOTS
+#if defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)
+#define HALO_MPBOTS 0
+#else
+#define HALO_MPBOTS 1
 #endif
 #endif
 
@@ -346,7 +403,16 @@ shared code calls into no-ops, and the MCC sources build to nothing */
 #endif
 #endif
 
-/* ragdolls (port/linux/game/ragdolls.c, display.ragdolls): a dead body's
+/* the Android app's own Steam download (port/linux/src/steam_bridge_pipe.c,
+steam_content): the Workshop tab, GET, a join's missing Workshop map and
+the game's own library's items in the map lists, as on the desktop. The
+native 64-bit app's (HALO_STEAM_CONTENT; __ANDROID__ is the NDK's), not
+iOS's, which also sets HALO_ANDROID */
+#if HALO_MCC && defined(HALO_ANDROID) && defined(__ANDROID__) && defined(HALO_STEAM_CONTENT)
+#define HALO_PORT_ANDROID_STEAM
+#endif
+
+/* ragdolls (port/common/modes/ragdolls/game/ragdolls.c, display.ragdolls): a dead body's
 pose drawn from a rigid body ragdoll on Jolt Physics. The builds that
 compile Jolt (HALO_JOLT: the desktop build scripts set it), and on no
 console (any console's build, whichever switches it sets on its own) nor a
@@ -358,15 +424,29 @@ HALO_CONSOLE_NO_RAGDOLLS */
 #define HALO_PORT_RAGDOLLS
 #endif
 
+/* Ray tracing and glow
+(port/linux/src/modern_lighting.c), their MODERN LIGHTING pages in Video
+Setup and the Guide's SETTINGS: the 64-bit desktop
+builds, where modern_lighting.c is (a machine without ray queries, or not
+on OpenGL, shows NOT SUPPORTED); not the Mac's or iOS's, whose OpenGL has
+none of it (modern_lighting.c's stubs) */
+#if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_ANDROID) && !defined(__APPLE__) && \
+	!(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
+#define HALO_PORT_MODERN_LIGHTING
+#endif
+
 /* a profile (blam.sav) written whole or not at all: to blam.sav.tmp, flushed
 to the disk, read back, and renamed over the old one in one step, with the
 last good one kept as blam.sav.bak and taken back when blam.sav is found
 damaged (source/saved games/player_profile.c, saved_game_files.c;
 port/linux/src/xbox_files.c's halo_file_write_whole). The desktop builds'
-and Android's; a console's file layer is its own, and keeps the Xbox's
-write in place until it has been checked there */
+and Android's, and a console's with HALO_CONSOLE_SAFE_SAVES
+(halo_console_features.h) but the original Xbox's, whose files are the
+XDK's: the Xbox's write in place there */
 #if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
-	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)) || \
+	(defined(HALO_CONSOLE_SAFE_SAVES) && !defined(HALO_XBOX_CONSOLE))
 #define HALO_PORT_SAFE_SAVES
 #endif
 

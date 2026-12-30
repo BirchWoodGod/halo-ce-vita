@@ -41,7 +41,7 @@ int control_password_acceptable(const char *password, const char **reason)
 
 	if (length < CONTROL_PASSWORD_MINIMUM)
 	{
-		*reason = "a password is at least 12 characters";
+		*reason = "a password is at least 8 characters";
 		return 0;
 	}
 	if (length > CONTROL_PASSWORD_MAXIMUM)
@@ -173,7 +173,10 @@ static int number_parse(const char *text, int64_t minimum, int64_t maximum, int6
 /* a line's words, split at single spaces (its end of line gone): how many,
 at most count, each at most size - 1; -1 if there are more, or one is too
 long */
-static int split_words(const char *line, char words[][80], int count)
+/* (words of a line up to this long, with their end) */
+#define WORD_SIZE 128
+
+static int split_words(const char *line, char words[][WORD_SIZE], int count)
 {
 	int found = 0;
 
@@ -181,7 +184,7 @@ static int split_words(const char *line, char words[][80], int count)
 	{
 		size_t length = strcspn(line, " \r\n");
 
-		if (found >= count || !length || length >= 80)
+		if (found >= count || !length || length >= WORD_SIZE)
 			return -1;
 		memcpy(words[found], line, length);
 		words[found][length] = 0;
@@ -197,17 +200,75 @@ static int split_words(const char *line, char words[][80], int count)
 	return found;
 }
 
+/* the keys made of the one TOTP secrets are sealed with
+(control_account_totp_key): one for the nonces' hash, one for the seal */
+static uint8_t totp_nonce_key[CONTROL_TOTP_KEY_BYTES];
+static uint8_t totp_key[CONTROL_TOTP_KEY_BYTES];
+static int has_totp_key;
+
+void control_account_totp_key(const uint8_t *key)
+{
+	has_totp_key = key != NULL;
+	if (key)
+	{
+		crypto_blake2b_keyed(totp_nonce_key, sizeof(totp_nonce_key), key, CONTROL_TOTP_KEY_BYTES,
+			(const uint8_t *)"totp nonce", 10);
+		crypto_blake2b_keyed(totp_key, sizeof(totp_key), key, CONTROL_TOTP_KEY_BYTES, (const uint8_t *)"totp seal", 9);
+	}
+	else
+	{
+		crypto_wipe(totp_nonce_key, sizeof(totp_nonce_key));
+		crypto_wipe(totp_key, sizeof(totp_key));
+	}
+}
+
+/* a TOTP secret sealed for an account's line (its id the additional data),
+as text: "s" and the nonce, tag and sealed bytes. The nonce is a keyed hash
+of the id and the secret, so a line is written the same each time and no
+two secrets share one */
+static void totp_seal(const struct control_account *account, char text[CONTROL_TOTP_SEALED_TEXT + 1])
+{
+	uint8_t sealed[24 + 16 + CONTROL_TOTP_SECRET_BYTES];
+	crypto_blake2b_ctx context;
+	uint8_t digest[64];
+
+	crypto_blake2b_keyed_init(&context, sizeof(digest), totp_nonce_key, sizeof(totp_nonce_key));
+	crypto_blake2b_update(&context, (const uint8_t *)account->id, strlen(account->id));
+	crypto_blake2b_update(&context, account->totp_secret, CONTROL_TOTP_SECRET_BYTES);
+	crypto_blake2b_final(&context, digest);
+	memcpy(sealed, digest, 24);
+	crypto_aead_lock(sealed + 40, sealed + 24, totp_key, sealed, (const uint8_t *)account->id, strlen(account->id),
+		account->totp_secret, CONTROL_TOTP_SECRET_BYTES);
+	text[0] = 's';
+	hex_text(sealed, sizeof(sealed), text + 1);
+	crypto_wipe(digest, sizeof(digest));
+}
+
+/* the reverse, for an account of the id: 1, else 0 (not one, no key, or not
+sealed with it) */
+static int totp_open(const char *text, const char *id, uint8_t secret[CONTROL_TOTP_SECRET_BYTES])
+{
+	uint8_t sealed[24 + 16 + CONTROL_TOTP_SECRET_BYTES];
+
+	if (!has_totp_key || text[0] != 's' || !hex_parse(text + 1, sealed, sizeof(sealed)))
+		return 0;
+	return !crypto_aead_unlock(secret, sealed + 24, totp_key, sealed, (const uint8_t *)id, strlen(id), sealed + 40,
+		CONTROL_TOTP_SECRET_BYTES);
+}
+
 int control_account_line(const struct control_account *account, char *out, size_t size)
 {
 	char salt[2 * CONTROL_SALT_BYTES + 1];
 	char hash[2 * CONTROL_HASH_BYTES + 1];
-	char totp[2 * CONTROL_TOTP_SECRET_BYTES + 1];
+	char totp[CONTROL_TOTP_SEALED_TEXT + 1];
 	char key[CONTROL_KEY_TEXT + 1];
 	int length;
 
 	hex_text(account->salt, CONTROL_SALT_BYTES, salt);
 	hex_text(account->hash, CONTROL_HASH_BYTES, hash);
-	if (account->has_totp)
+	if (account->has_totp && has_totp_key)
+		totp_seal(account, totp);
+	else if (account->has_totp)
 		hex_text(account->totp_secret, CONTROL_TOTP_SECRET_BYTES, totp);
 	else
 		snprintf(totp, sizeof(totp), "-");
@@ -224,7 +285,7 @@ int control_account_line(const struct control_account *account, char *out, size_
 
 int control_account_parse(const char *line, struct control_account *account)
 {
-	char words[13][80];
+	char words[13][WORD_SIZE];
 	uint8_t id[CONTROL_ID_LENGTH / 2];
 	int64_t value;
 	int count = split_words(line, words, 13);
@@ -251,11 +312,18 @@ int control_account_parse(const char *line, struct control_account *account)
 	{
 		goto refused;
 	}
-	if (strcmp(words[9], "-"))
+	if (words[9][0] == 's')
+	{
+		if (!totp_open(words[9], account->id, account->totp_secret))
+			goto refused;
+		account->has_totp = 1;
+	}
+	else if (strcmp(words[9], "-"))
 	{
 		if (!hex_parse(words[9], account->totp_secret, CONTROL_TOTP_SECRET_BYTES))
 			goto refused;
 		account->has_totp = 1;
+		account->totp_clear = 1;
 	}
 	if (!number_parse(words[10], 0, INT64_MAX / 2, &account->totp_last_step))
 		goto refused;
@@ -289,7 +357,7 @@ int control_invite_line(const struct control_invite *invite, char *out, size_t s
 
 int control_invite_parse(const char *line, struct control_invite *invite)
 {
-	char words[8][80];
+	char words[8][WORD_SIZE];
 	uint8_t id[CONTROL_ID_LENGTH / 2];
 	int count = split_words(line, words, 8);
 
@@ -320,7 +388,7 @@ int control_invite_parse(const char *line, struct control_invite *invite)
 
 int control_require_2fa_parse(const char *line, int *value)
 {
-	char words[3][80];
+	char words[3][WORD_SIZE];
 
 	if (split_words(line, words, 3) != 3 || strcmp(words[0], "v1") || strcmp(words[1], "require_2fa") ||
 		(strcmp(words[2], "0") && strcmp(words[2], "1")))
@@ -328,6 +396,120 @@ int control_require_2fa_parse(const char *line, int *value)
 		return 0;
 	}
 	*value = words[2][0] == '1';
+	return 1;
+}
+
+/* ---------- recovery codes */
+
+/* what the file keeps of a recovery code: a hash of its twelve hex digits,
+keyed with the account's id (so one account's line is no other's) */
+static void recovery_hash(const char *id, const char digits[2 * CONTROL_RECOVERY_BYTES],
+	uint8_t hash[CONTROL_RECOVERY_HASH_BYTES])
+{
+	crypto_blake2b_keyed(hash, CONTROL_RECOVERY_HASH_BYTES, (const uint8_t *)id, strlen(id), (const uint8_t *)digits,
+		2 * CONTROL_RECOVERY_BYTES);
+}
+
+void control_recovery_make(struct control_account *account,
+	const uint8_t random[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_BYTES],
+	char codes[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_TEXT + 1])
+{
+	int index;
+
+	for (index = 0; index < CONTROL_RECOVERY_CODES; index++)
+	{
+		char digits[2 * CONTROL_RECOVERY_BYTES + 1];
+
+		hex_text(random[index], CONTROL_RECOVERY_BYTES, digits);
+		recovery_hash(account->id, digits, account->recovery[index]);
+		snprintf(codes[index], CONTROL_RECOVERY_TEXT + 1, "%.4s-%.4s-%.4s", digits, digits + 4, digits + 8);
+		crypto_wipe(digits, sizeof(digits));
+	}
+	account->recovery_count = CONTROL_RECOVERY_CODES;
+}
+
+int control_recovery_take(struct control_account *account, const char *text)
+{
+	char digits[2 * CONTROL_RECOVERY_BYTES];
+	uint8_t hash[CONTROL_RECOVERY_HASH_BYTES];
+	size_t count = 0;
+	int found = -1;
+	int index;
+
+	for (; *text; text++)
+	{
+		char c = *text;
+
+		if (c == '-' || c == ' ')
+			continue;
+		if (c >= 'A' && c <= 'F')
+			c = (char)(c - 'A' + 'a');
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) || count >= sizeof(digits))
+			return 0;
+		digits[count++] = c;
+	}
+	if (count != sizeof(digits))
+		return 0;
+	recovery_hash(account->id, digits, hash);
+	crypto_wipe(digits, sizeof(digits));
+	/* (every one compared, each in constant time) */
+	for (index = 0; index < account->recovery_count; index++)
+	{
+		if (!crypto_verify16(hash, account->recovery[index]) && found < 0)
+			found = index;
+	}
+	crypto_wipe(hash, sizeof(hash));
+	if (found < 0)
+		return 0;
+	account->recovery_count--;
+	memmove(account->recovery[found], account->recovery[found + 1],
+		(size_t)(account->recovery_count - found) * CONTROL_RECOVERY_HASH_BYTES);
+	crypto_wipe(account->recovery[account->recovery_count], CONTROL_RECOVERY_HASH_BYTES);
+	return 1;
+}
+
+int control_recovery_line(const struct control_account *account, char *out, size_t size)
+{
+	int length;
+	int index;
+
+	if (account->recovery_count <= 0)
+		return 0;
+	length = snprintf(out, size, "v1 recovery %s", account->id);
+	for (index = 0; index < account->recovery_count && length > 0 && (size_t)length < size; index++)
+	{
+		char hash[2 * CONTROL_RECOVERY_HASH_BYTES + 1];
+		int more;
+
+		hex_text(account->recovery[index], CONTROL_RECOVERY_HASH_BYTES, hash);
+		more = snprintf(out + length, size - (size_t)length, " %s", hash);
+		if (more < 0)
+			return -1;
+		length += more;
+	}
+	return length < 0 || (size_t)length >= size ? -1 : length;
+}
+
+int control_recovery_parse(const char *line, char *id, uint8_t hashes[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_HASH_BYTES],
+	int *count)
+{
+	static char words[3 + CONTROL_RECOVERY_CODES][WORD_SIZE];
+	uint8_t id_bytes[CONTROL_ID_LENGTH / 2];
+	int found = split_words(line, words, 3 + CONTROL_RECOVERY_CODES);
+	int index;
+
+	if (found < 4 || strcmp(words[0], "v1") || strcmp(words[1], "recovery") ||
+		!hex_parse(words[2], id_bytes, sizeof(id_bytes)))
+	{
+		return 0;
+	}
+	for (index = 3; index < found; index++)
+	{
+		if (!hex_parse(words[index], hashes[index - 3], CONTROL_RECOVERY_HASH_BYTES))
+			return 0;
+	}
+	snprintf(id, CONTROL_ID_LENGTH + 1, "%s", words[2]);
+	*count = found - 3;
 	return 1;
 }
 

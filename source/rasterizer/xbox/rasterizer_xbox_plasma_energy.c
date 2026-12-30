@@ -34,10 +34,7 @@ symbols in this file:
 #include "shaders/shader_definitions.h"
 #include <stddef.h>
 
-/* The January translation unit retains the XDK's out-of-line D3D wrappers.
- * Keep the stock D3DINLINE definition: the real calls below make VC7 emit
- * the target's complete wrapper bodies. */
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/rasterizer_console_vars.h"
 
@@ -164,7 +161,7 @@ void rasterizer_set_pixel_shader(
 
 /* ---------- globals */
 
-extern void *global_d3d_device;
+/* (global_d3d_device: render_device_d3d8.h) */
 extern struct rasterizer_frame_begin_parameters global_frame_parameters;
 extern struct pixel_shader_definition pixel_shader;
 
@@ -187,6 +184,7 @@ void rasterizer_plasma_energy_draw(
 	real vertex_constants[6][4];
 	real color_constants[3][4];
 	short source;
+	struct rd_sampler sampler;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_plasma_energy.c",
@@ -223,33 +221,27 @@ void rasterizer_plasma_energy_draw(
 			}
 		}
 
+		/* each stage wraps in u, v and w and filters linearly */
+		sampler.size = RD_SIZE(struct rd_sampler);
+		sampler.address[0] = _rd_address_wrap;
+		sampler.address[1] = _rd_address_wrap;
+		sampler.address[2] = _rd_address_wrap;
+		sampler.magnify = _rd_filter_linear;
+		sampler.minify = _rd_filter_linear;
+		sampler.mip = _rd_filter_linear;
 		rasterizer_set_texture(0, 1, 0, plasma->primary_noise_map, group->bitmap_sequence_index);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit | _rd_sampler_address_w_bit |
+			_rd_sampler_magnify_bit | _rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
 		rasterizer_set_texture(1, 1, 0, plasma->secondary_noise_map, group->bitmap_sequence_index);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(global_d3d_device, 1, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		rd_set_sampler_parts(1, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit | _rd_sampler_address_w_bit |
+			_rd_sampler_magnify_bit | _rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
 
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_NONE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHABLENDENABLE, TRUE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_ONE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_BLENDOP, D3DBLENDOP_ADD);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE, FALSE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZENABLE, TRUE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZWRITEENABLE, FALSE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+		rd_set_color_write(1 | 2 | 4);
+		rd_set_blend(TRUE, _rd_blend_source_alpha, _rd_blend_one, _rd_blend_add);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+		rd_set_depth(TRUE, FALSE, _rd_compare_less_equal);
+		rd_set_depth_bias_amounts(0.0f, 0.0f);
 
 		rasterizer_set_vertex_shader_permutation(
 			15,
@@ -312,8 +304,8 @@ void rasterizer_plasma_energy_draw(
 		color_constants[2][2] = plasma->parallel_color.blue * tint->blue;
 		color_constants[2][3] = intensity * plasma->parallel_alpha;
 
-		IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, -81, vertex_constants, 6);
-		IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, -84, color_constants, 3);
+		rd_set_constants(-81, &vertex_constants[0][0], 6);
+		rd_set_constants(-84, &color_constants[0][0], 3);
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 		pixel_shader.texture_modes = 0x42;

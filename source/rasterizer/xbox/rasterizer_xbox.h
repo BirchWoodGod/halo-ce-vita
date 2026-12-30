@@ -172,6 +172,23 @@ boolean shader_transparent_generic_create(
 	struct shader *shader,
 	struct pixel_shader_definition *pixel_shader);
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* ---------- prototypes/RASTERIZER_XBOX_ENVIRONMENT.C (port) */
+
+/* the screen rectangle (normalized, y down) of a box, its centre plus or
+minus each of three half axes; FALSE when it reaches the near plane, or
+covers the whole view, or the window is not the primary target */
+boolean rasterizer_screen_box(
+	union real_point3d const *centre,
+	union real_vector3d const *axes,
+	float rectangle[4]);
+
+/* (the renderer's: the draws that follow clipped to the rectangle,
+normalized, y down, within the viewport; NULL for none) */
+void halo_d3d_scissor(
+	float const *rectangle);
+
+#endif
 /* ---------- globals */
 
 extern D3DDevice *global_d3d_device;

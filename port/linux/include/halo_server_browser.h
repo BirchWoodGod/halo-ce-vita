@@ -17,12 +17,6 @@ build with Halo PC map support (HALO_CUSTOM_EDITION).
 #ifndef HALO_SERVER_BROWSER_H
 #define HALO_SERVER_BROWSER_H
 
-/* a game's map's family (halo_map_families.h: a scenario's name or path is
-an Xbox map's, <file>@ce and <file>@md Halo PC maps'); for a Halo PC map,
-its name as players know it in text (an Xbox map's is the menus' to name:
-text is left alone) */
-short server_browser_map_family(char const *map, wchar_t *text, short length);
-
 /* why a game on this map can't be joined here (its family's folders lack
 the map, or the build plays no Halo PC maps), in message; FALSE if nothing
 stops it */

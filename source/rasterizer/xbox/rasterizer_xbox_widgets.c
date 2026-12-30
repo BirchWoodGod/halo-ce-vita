@@ -79,7 +79,7 @@ symbols in this file:
 #include "rasterizer/common/rasterizer_common.h"
 #include "rasterizer/rasterizer_geometry.h"
 
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "rasterizer/rasterizer_widgets.h"
@@ -164,6 +164,19 @@ struct transparent_geometry_group
 #endif
 };
 
+/* a sprite's vertex in frame memory: its color (given at the first vertex
+and held after it, as immediate mode's registers hold: render_device.h,
+1.6), its texture coordinates, and its position (x and y on the screen, and
+for a sprite in the world its depth and w) */
+struct widget_sprite_vertex
+{
+	uint32_t color;
+	byte color_given;
+	byte pad[3];
+	short texture_coordinates[2];
+	real position[4];
+};
+
 #ifdef HALO_64BIT
 typedef char rasterizer_widget_window_parameters_offset_assert[
 	offsetof(
@@ -182,6 +195,18 @@ static boolean rasterizer_widget_project_billboard(
 	real radius,
 	real_point3d *projected_center,
 	real_vector2d *projected_axes);
+static void widget_draw(
+	rd_layout *layout,
+	struct rd_vertex_element const *elements,
+	short element_count,
+	void const *vertices,
+	short vertex_size,
+	short vertex_count);
+static void widget_draw_sprite(
+	boolean world,
+	unsigned long color,
+	short const texture_coordinates[4][2],
+	real const positions[4][4]);
 
 /* ---------- globals */
 
@@ -206,32 +231,31 @@ long _rasterizer_widget_get_occlusion_test_result(
 	if (rasterizer_debug_options.lens_flare_occlusion_enabled)
 	{
 		boolean success;
-		HRESULT result;
-		ULONGLONG timestamp;
+		int result;
+		uint32_t test;
 
-		result = IDirect3DDevice8_GetVisibilityTestResult(
-			global_d3d_device,
+		/* (the count into the result's first 32 bits, as before) */
+		result = rd_query_poll(
 			occlusion_test_index,
-			(UINT *)&occlusion_test_result,
-			&timestamp);
-		if (result == D3DERR_TESTINCOMPLETE)
+			(uint32_t *)&occlusion_test_result,
+			&test);
+		if (result == 0)
 		{
 			HALO_PERF_BEGIN(_halo_perf_occlusion_wait);
 			rasterizer_spin_begin(_rasterizer_profile_screen_effect);
 			do
 			{
-				result = IDirect3DDevice8_GetVisibilityTestResult(
-					global_d3d_device,
+				result = rd_query_poll(
 					occlusion_test_index,
-					(UINT *)&occlusion_test_result,
-					&timestamp);
+					(uint32_t *)&occlusion_test_result,
+					&test);
 			}
-			while (result == D3DERR_TESTINCOMPLETE);
+			while (result == 0);
 			rasterizer_spin_end();
 			HALO_PERF_END(_halo_perf_occlusion_wait);
 		}
 
-		if (result >= 0)
+		if (result > 0)
 		{
 			success = TRUE;
 		}
@@ -267,13 +291,13 @@ long rasterizer_widget_port_occlusion_test_count(
 	long index,
 	unsigned long *test)
 {
-	UINT count = 0;
-	ULONGLONG stamp = 0;
+	uint32_t count = 0;
+	uint32_t stamp = 0;
 
-	IDirect3DDevice8_GetVisibilityTestResult(global_d3d_device, index, &count, &stamp);
-	*test = (unsigned long)stamp;
+	rd_query_poll(index, &count, &stamp);
+	*test = stamp;
 
-	return (long)MIN(count, (UINT)LONG_MAX);
+	return (long)MIN(count, (uint32_t)LONG_MAX);
 }
 #endif
 
@@ -359,42 +383,14 @@ void _rasterizer_widget_begin(
 	switch (type)
 	{
 		case _widget_type_internal_occlusion_test:
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_CULLMODE,
-				D3DCULL_CCW);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_COLORWRITEENABLE,
-				rasterizer_debug_options.lens_flare_occlusion_debug ?
-					D3DCOLORWRITEENABLE_RED |
-					D3DCOLORWRITEENABLE_GREEN |
-					D3DCOLORWRITEENABLE_BLUE :
-					0);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZFUNC,
-				D3DCMP_LESSEQUAL);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				rasterizer_debug_options.lens_flare_occlusion_debug);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZBIAS,
-				rasterizer_debug_options.zbias);
+			rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+			rd_set_color_write(rasterizer_debug_options.lens_flare_occlusion_debug ? 0x7 : 0);
+			rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+			rd_set_depth_parts(_rd_depth_test_bit, TRUE, 0, 0);
+			rd_set_depth_parts(_rd_depth_compare_bit, 0, 0, _rd_compare_less_equal);
+			rd_set_depth_parts(_rd_depth_write_bit, 0, rasterizer_debug_options.lens_flare_occlusion_debug, 0);
+			rd_set_z_bias(rasterizer_debug_options.zbias);
 			rasterizer_set_vertex_shader_permutation(
 				0x38,
 				_rasterizer_vertex_type_dynamic_unlit,
@@ -427,11 +423,7 @@ void _rasterizer_widget_begin(
 			vertex_constants[4][1] = 0.0f;
 			vertex_constants[4][2] = 0.0f;
 			vertex_constants[4][3] = 1.0f;
-			IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-68,
-				vertex_constants,
-				5);
+			rd_set_constants(-68, &vertex_constants[0][0], 5);
 			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 			pixel_shader.combiner_count = PS_COMBINERCOUNT(1, 0);
 			pixel_shader.final_combiner_inputs_abcd = PS_COMBINERINPUTS(
@@ -443,52 +435,15 @@ void _rasterizer_widget_begin(
 			break;
 
 		case _widget_type_internal_sprite:
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_CULLMODE,
-				D3DCULL_CCW);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_COLORWRITEENABLE,
-				D3DCOLORWRITEENABLE_RED |
-				D3DCOLORWRITEENABLE_GREEN |
-				D3DCOLORWRITEENABLE_BLUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_SRCBLEND,
-				D3DBLEND_SRCALPHA);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_DESTBLEND,
-				D3DBLEND_ONE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_BLENDOP,
-				D3DBLENDOP_ADD);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				TEST_FLAG(flags, _widget_zbuffer_enable_bit));
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZFUNC,
-				D3DCMP_LESSEQUAL);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				TEST_FLAG(flags, _widget_zbuffer_write_enable_bit));
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZBIAS,
-				0);
+			rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+			rd_set_color_write(0x7);
+			rd_set_blend_parts(_rd_blend_enable_bit | _rd_blend_source_bit | _rd_blend_destination_bit |
+				_rd_blend_operation_bit, TRUE, _rd_blend_source_alpha, _rd_blend_one, _rd_blend_add);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+			rd_set_depth_parts(_rd_depth_test_bit, TEST_FLAG(flags, _widget_zbuffer_enable_bit), 0, 0);
+			rd_set_depth_parts(_rd_depth_compare_bit, 0, 0, _rd_compare_less_equal);
+			rd_set_depth_parts(_rd_depth_write_bit, 0, TEST_FLAG(flags, _widget_zbuffer_write_enable_bit), 0);
+			rd_set_z_bias(0);
 			rasterizer_widget_set_tint_factor(1.0f);
 			rasterizer_set_vertex_shader_permutation(
 				0x38,
@@ -522,11 +477,7 @@ void _rasterizer_widget_begin(
 			vertex_constants[4][1] = 0.0f;
 			vertex_constants[4][2] = 0.0f;
 			vertex_constants[4][3] = 1.0f;
-			IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-68,
-				vertex_constants,
-				5);
+			rd_set_constants(-68, &vertex_constants[0][0], 5);
 			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 			pixel_shader.texture_modes = PS_TEXTUREMODES(
 				PS_TEXTUREMODES_PROJECT2D,
@@ -615,31 +566,12 @@ boolean _rasterizer_widget_set_texture(
 
 	if (!success)
 	{
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSU,
-			D3DTADDRESS_BORDER);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSV,
-			D3DTADDRESS_BORDER);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MAGFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MINFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MIPFILTER,
-			D3DTEXF_LINEAR);
+		struct rd_sampler sampler = { RD_SIZE(struct rd_sampler) };
+
+		sampler.address[0] = sampler.address[1] = _rd_address_border;
+		sampler.magnify = sampler.minify = sampler.mip = _rd_filter_linear;
+		rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit | _rd_sampler_magnify_bit |
+			_rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
 	}
 
 	return success;
@@ -652,11 +584,10 @@ void _rasterizer_widget_set_tint_factor(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_widgets.c",
 		318,
 		global_d3d_device);
-	IDirect3DDevice8_SetVertexData2f(
-		global_d3d_device,
-		10,
-		tint_factor,
-		0.0f);
+	real tint[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+	tint[0] = tint_factor;
+	rd_set_vertex_attribute(10, tint);
 
 	return;
 }
@@ -668,7 +599,7 @@ void _rasterizer_widget_set_zbuffer_enable(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_widgets.c",
 		334,
 		global_d3d_device);
-	D3DDevice_SetRenderState_ZEnable(zbuffer_enable);
+	rd_set_depth_parts(_rd_depth_test_bit, zbuffer_enable, 0, 0);
 
 	return;
 }
@@ -689,6 +620,8 @@ void _rasterizer_widget_draw_sprite2d(
 	real scale_y;
 	long texture_u;
 	long texture_v;
+	short texture_coordinates[4][2];
+	real positions[4][4];
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_widgets.c",
@@ -730,54 +663,24 @@ void _rasterizer_widget_draw_sprite2d(
 		texture_u = texture_scale ? (long)texture_scale->i : 1;
 		texture_v = texture_scale ? (long)texture_scale->j : 1;
 
-		IDirect3DDevice8_Begin(
-			global_d3d_device,
-			D3DPT_TRIANGLEFAN);
-		IDirect3DDevice8_SetVertexDataColor(
-			global_d3d_device,
-			9,
-			color);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			0,
-			0);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			point->x - scale_x * axis_x,
-			point->y - scale_y * axis_y);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			texture_u,
-			0);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			point->x + scale_x * axis_y,
-			point->y - scale_y * axis_x);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			texture_u,
-			texture_v);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			point->x + scale_x * axis_x,
-			point->y + scale_y * axis_y);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			0,
-			texture_v);
-		IDirect3DDevice8_SetVertexData2f(
-			global_d3d_device,
-			0,
-			point->x - scale_x * axis_y,
-			point->y + scale_y * axis_x);
-		IDirect3DDevice8_End(global_d3d_device);
+		csmemset(positions, 0, sizeof(positions));
+		texture_coordinates[0][0] = 0;
+		texture_coordinates[0][1] = 0;
+		positions[0][0] = point->x - scale_x * axis_x;
+		positions[0][1] = point->y - scale_y * axis_y;
+		texture_coordinates[1][0] = (short)texture_u;
+		texture_coordinates[1][1] = 0;
+		positions[1][0] = point->x + scale_x * axis_y;
+		positions[1][1] = point->y - scale_y * axis_x;
+		texture_coordinates[2][0] = (short)texture_u;
+		texture_coordinates[2][1] = (short)texture_v;
+		positions[2][0] = point->x + scale_x * axis_x;
+		positions[2][1] = point->y + scale_y * axis_y;
+		texture_coordinates[3][0] = 0;
+		texture_coordinates[3][1] = (short)texture_v;
+		positions[3][0] = point->x - scale_x * axis_y;
+		positions[3][1] = point->y + scale_y * axis_x;
+		widget_draw_sprite(FALSE, color, texture_coordinates, positions);
 	}
 
 	return;
@@ -798,9 +701,11 @@ void _rasterizer_widget_draw_sprite3d(
 	real axis_y;
 	real scale_x;
 	real scale_y;
+	real positions[4][4];
 #ifdef HALO_CONSOLE_ANAMORPHIC_SCREEN
 	real pixel_aspect;
 #endif
+	static short const texture_coordinates[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_widgets.c",
@@ -858,62 +763,17 @@ void _rasterizer_widget_draw_sprite3d(
 		scale_x /= pixel_aspect;
 #endif
 
-		IDirect3DDevice8_Begin(
-			global_d3d_device,
-			D3DPT_TRIANGLEFAN);
-		IDirect3DDevice8_SetVertexDataColor(
-			global_d3d_device,
-			9,
-			color);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			0,
-			0);
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			0,
-			projected_center.x - scale_x * axis_x,
-			projected_center.y - scale_y * axis_y,
-			projected_center.z,
-			1.0f);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			1,
-			0);
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			0,
-			projected_center.x + scale_x * axis_y,
-			projected_center.y - scale_y * axis_x,
-			projected_center.z,
-			1.0f);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			1,
-			1);
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			0,
-			projected_center.x + scale_x * axis_x,
-			projected_center.y + scale_y * axis_y,
-			projected_center.z,
-			1.0f);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			0,
-			1);
-		IDirect3DDevice8_SetVertexData4f(
-			global_d3d_device,
-			0,
-			projected_center.x - scale_x * axis_y,
-			projected_center.y + scale_y * axis_x,
-			projected_center.z,
-			1.0f);
-		IDirect3DDevice8_End(global_d3d_device);
+		positions[0][0] = projected_center.x - scale_x * axis_x;
+		positions[0][1] = projected_center.y - scale_y * axis_y;
+		positions[1][0] = projected_center.x + scale_x * axis_y;
+		positions[1][1] = projected_center.y - scale_y * axis_x;
+		positions[2][0] = projected_center.x + scale_x * axis_x;
+		positions[2][1] = projected_center.y + scale_y * axis_y;
+		positions[3][0] = projected_center.x - scale_x * axis_y;
+		positions[3][1] = projected_center.y + scale_y * axis_x;
+		positions[0][2] = positions[1][2] = positions[2][2] = positions[3][2] = projected_center.z;
+		positions[0][3] = positions[1][3] = positions[2][3] = positions[3][3] = 1.0f;
+		widget_draw_sprite(TRUE, color, texture_coordinates, positions);
 	}
 
 	return;
@@ -931,8 +791,13 @@ long _rasterizer_widget_submit_occlusion_test(
 	short x1;
 	short y1;
 	long pixel_count;
-	HRESULT result;
 	boolean success = TRUE;
+	real corners[4][4];
+	static struct rd_vertex_element const elements[1] =
+	{
+		{ 0, 0, _rd_vertex_float4, 0, 0, 0 },
+	};
+	static rd_layout layout;
 
 	if (rasterizer_debug_options.lens_flare_occlusion_enabled)
 	{
@@ -966,50 +831,22 @@ long _rasterizer_widget_submit_occlusion_test(
 			if (pixel_count > 0)
 			{
 				HALO_PERF_COUNT(_halo_perf_visibility_tests, 1);
-				IDirect3DDevice8_BeginVisibilityTest(global_d3d_device);
-				IDirect3DDevice8_Begin(
-					global_d3d_device,
-					D3DPT_TRIANGLEFAN);
-				IDirect3DDevice8_SetVertexData4f(
-					global_d3d_device,
-					0,
-					(real)x0,
-					(real)y0,
-					projected_center.z,
-					1.0f);
-				IDirect3DDevice8_SetVertexData4f(
-					global_d3d_device,
-					0,
-					(real)x1,
-					(real)y0,
-					projected_center.z,
-					1.0f);
-				IDirect3DDevice8_SetVertexData4f(
-					global_d3d_device,
-					0,
-					(real)x1,
-					(real)y1,
-					projected_center.z,
-					1.0f);
-				IDirect3DDevice8_SetVertexData4f(
-					global_d3d_device,
-					0,
-					(real)x0,
-					(real)y1,
-					projected_center.z,
-					1.0f);
-				IDirect3DDevice8_End(global_d3d_device);
+				rd_query_begin(index);
+				corners[0][0] = (real)x0;
+				corners[0][1] = (real)y0;
+				corners[1][0] = (real)x1;
+				corners[1][1] = (real)y0;
+				corners[2][0] = (real)x1;
+				corners[2][1] = (real)y1;
+				corners[3][0] = (real)x0;
+				corners[3][1] = (real)y1;
+				corners[0][2] = corners[1][2] = corners[2][2] = corners[3][2] = projected_center.z;
+				corners[0][3] = corners[1][3] = corners[2][3] = corners[3][3] = 1.0f;
+				widget_draw(&layout, elements, 1, corners, sizeof(corners[0]), 4);
 
-				result = IDirect3DDevice8_EndVisibilityTest(
-					global_d3d_device,
-					index);
-				if (result < 0)
-				{
+				/* (a failed end's line is the backend's) */
+				if (!rd_query_finish(index))
 					success = FALSE;
-					rasterizer_error(
-						result,
-						"IDirect3DDevice8_EndVisibilityTest(global_d3d_device, index)");
-				}
 			}
 		}
 		else
@@ -1098,4 +935,75 @@ static boolean rasterizer_widget_project_billboard(
 	}
 
 	return projected;
+}
+
+/* vertices from frame memory as a triangle fan, as immediate mode: Begin,
+each vertex's elements (its position, register 0, last), End */
+static void widget_draw(
+	rd_layout *layout,
+	struct rd_vertex_element const *elements,
+	short element_count,
+	void const *vertices,
+	short vertex_size,
+	short vertex_count)
+{
+	struct rd_stream stream;
+	uint32_t offset;
+	void *memory;
+
+	if (!layout->id)
+		*layout = rd_layout_make(elements, element_count);
+	memory = rd_frame_alloc(vertex_count * vertex_size, &offset);
+	if (!memory)
+	{
+		error(_error_silent, "### ERROR widget draw has no frame memory");
+		return;
+	}
+	csmemcpy(memory, vertices, vertex_count * vertex_size);
+	stream.buffer.id = RD_FRAME_MEMORY;
+	stream.offset = offset;
+	stream.stride = vertex_size;
+	stream.byte_order = 0;
+	stream.pad = 0;
+	rd_set_layout(*layout);
+	rd_set_streams(&stream, 1);
+	rd_draw(_rd_primitive_triangle_fan, 0, vertex_count);
+}
+
+/* a sprite's four corners: the color (register 9) given at the first and
+held, each corner's texture coordinates (register 4) and position (register
+0: x and y on the screen, or for a sprite in the world, x, y, z and w) */
+static void widget_draw_sprite(
+	boolean world,
+	unsigned long color,
+	short const texture_coordinates[4][2],
+	real const positions[4][4])
+{
+	static struct rd_vertex_element const elements[2][3] =
+	{
+		{
+			{ 9, 0, _rd_vertex_color, _rd_vertex_element_held_bit, offsetof(struct widget_sprite_vertex, color), 0 },
+			{ 4, 0, _rd_vertex_short2, 0, offsetof(struct widget_sprite_vertex, texture_coordinates), 0 },
+			{ 0, 0, _rd_vertex_float2, 0, offsetof(struct widget_sprite_vertex, position), 0 },
+		},
+		{
+			{ 9, 0, _rd_vertex_color, _rd_vertex_element_held_bit, offsetof(struct widget_sprite_vertex, color), 0 },
+			{ 4, 0, _rd_vertex_short2, 0, offsetof(struct widget_sprite_vertex, texture_coordinates), 0 },
+			{ 0, 0, _rd_vertex_float4, 0, offsetof(struct widget_sprite_vertex, position), 0 },
+		},
+	};
+	static rd_layout layouts[2];
+	struct widget_sprite_vertex vertices[4];
+	short index;
+
+	csmemset(vertices, 0, sizeof(vertices));
+	for (index = 0; index < 4; index++)
+	{
+		vertices[index].color = (uint32_t)color;
+		vertices[index].color_given = index == 0;
+		vertices[index].texture_coordinates[0] = texture_coordinates[index][0];
+		vertices[index].texture_coordinates[1] = texture_coordinates[index][1];
+		csmemcpy(vertices[index].position, positions[index], sizeof(vertices[index].position));
+	}
+	widget_draw(&layouts[world ? 1 : 0], elements[world ? 1 : 0], 3, vertices, sizeof(vertices[0]), 4);
 }

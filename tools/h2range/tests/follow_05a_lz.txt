@@ -1,0 +1,15 @@
+# (audit14) allies following the player inside the LZ, quiet, both engines: 05a's LZ ledge Marines on allies_lz_all ("follow
+# closest player", follow radius 2, zone 0's northern areas); the player at cutscene flags: lz_start_player0 (0 s),
+# ally_start (20 s), anchor_flag_intro (40 s). Real: MOVE_FLAGS=lz_start_player0,ally_start,anchor_flag_intro
+log on
+load audit_campaign
+wait 30
+hs (ai_erase_all)
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+hs ai_render_orders 1
+hs ai_render_firing_positions 1
+wait 15
+hs (ai_erase_all)
+wait 2
+watch @allies_lz_ledge 60 orders=allies_lz_all quiet=all_enemies moves=0:-290.227509,-269.920685,34.371395;20:-288.033142,-256.119232,39.149315;40:-290.391602,-248.187332,43.007053
+exit

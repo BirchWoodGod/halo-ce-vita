@@ -12,6 +12,7 @@ over, so later versions may add some.
 */
 
 #include "playlist_manifest.h"
+#include "../game/game_assets.h"
 #include "delta_key.h"
 #include "json_reader.h"
 #include "monocypher-ed25519.h"
@@ -345,7 +346,7 @@ static int read_file(struct json *json, struct playlist_file *file, char *pack_i
 	if (file->source != PLAYLIST_SOURCE_OWN && !strcmp(file->folder, "maps"))
 		return fail(why, why_size, "nothing is downloaded into maps");
 	if (file->source == PLAYLIST_SOURCE_HALONET && strcmp(file->folder, "maps_ce"))
-		return fail(why, why_size, "the community repositories' maps go in maps_ce");
+		return fail(why, why_size, "the community repositories' maps go in " GAME_ASSETS_SHOWN_CE);
 	return 1;
 }
 

@@ -29,7 +29,7 @@ enum
 	_machine_does_not_operate_automatically_bit = 0,
 	_machine_one_sided_bit,
 	_machine_never_appears_locked_bit,
-	_machine_opened_by_melee_attack_bit,
+	_machine_opened_by_melee_attack_bit, HALO2(_machine_does_not_close_automatically_bit, _machine_one_sided_for_player_bit,)
 	NUMBER_OF_MACHINE_DATUM_FLAGS,
 };
 

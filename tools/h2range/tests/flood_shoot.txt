@@ -1,0 +1,10 @@
+# Flood feign death + death spawn on 04b's control room (BSP 0): combat forms shot dead, no infection forms around
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 0)
+wait 30
+hs (object_teleport (list_get (players) 0) player0_control)
+wait 15
+watch @control_flood_wave_03_combat 30 shoot=3
+exit

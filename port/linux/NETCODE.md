@@ -68,8 +68,10 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
   won ends the round as in multiplayer, and the next round is the
   campaign's next level.
 
-  Cutscenes are skipped by vote: more than half the machines must press
-  skip. The host then reverts as single player does, but keeps its clock
+  Cutscenes are skipped by vote: more than half the players must press
+  skip. A client's vote says which of its players voted and how many it
+  has, in what was the message's padding; an older client sends 0 there and
+  counts as one vote, so the change takes no version. The host then reverts as single player does, but keeps its clock
   moving forward (the netcode depends on that) and moves the script
   threads' wake times along with it. The object, device and name syncs
   bring the clients up to date.
@@ -153,7 +155,7 @@ update"), and stays in the list of games. Version 1 was the first of this
 netcode; version 2 lets a machine join a game in progress; version 3 puts
 each player in its slot of the host's player list on every machine;
 version 4 plays the European (PAL) maps as the North American ones
-(`port/linux/game/pal_tags.c`); version 5 corrects a client's own player
+(`port/common/content/game/pal_tags.c`); version 5 corrects a client's own player
 against where it had them at the tick the host has them at, and checks
 what the machines send each other more closely; version 6 sends a unit's
 state and a player's input without the parts that are their defaults, fills
@@ -199,7 +201,7 @@ A client plays its file of that name and version, or one named for its hash
 (`hugeass_0e2b3ee4.map`, a download beside another version of the name),
 and still takes an older host's header checksum and the hashed level names
 (`custom_maps\hugeass_0e2b3ee4`) its map sharing gave
-(`port/linux/game/map_families.c`, `map_family_find_version`). A host hashes
+(`port/common/content/game/map_families.c`, `map_family_find_version`). A host hashes
 a map once a run, when its game is put on it.
 
 Version 30 carries the riders of an elevator by its node's movement of the
@@ -277,6 +279,25 @@ distributed header (a checkpoint epoch, with the host's boundary message
 before its objects and at each co-op revert), unit state parts a reader
 passes over, and the height of a vehicle's up that throws its riders. A
 game whose version's layout has none of them plays as before.
+
+Version 45 (OpenCE 1.0.9) changes no message, record or size: it is 44's
+layout and rules. Its hosts set the advertisement's flag 0x08 (also when
+they advertise 43 or 44), and only to such a host does an OpenCE client of
+45 set feature bits in its join request's version word: bit 14 for UTF-8
+chat, bit 15 for enemy vehicle entry. A host of 45 reads the number with
+those bits masked off (`HALO_PORT_JOIN_VERSION`) and records the features
+for that connection. A plain 43, 44 or 45 offers neither. From wire
+`chupa-45a` this build plays enemy vehicle entry, not UTF-8 chat, through the
+OpenCE compatibility wire (`source/networking/opence_wire.h`,
+`docs/opence-compat.md`): to a host whose advertisement has 0x08 its clients
+send `45 | 0x8000`, and to any other host its number alone. When the host
+turns the rule on for a round (the network game's `cooperative_flags` bit 4),
+a player may take an empty seat of a vehicle an opponent rides in. Its hosts
+always set 0x08 and take a word of 45 with feature bits while they announce
+43 to 45, so OpenCE's clients of 45 offer their features; UTF-8 chat is
+masked off (read as not offered). Only a dedicated server turns the rule on,
+and only then does a host advertise 45 and refuse a join without bit 15
+(`tools/test_opence_join_features.py`, `tools/test_opence_wire.py`).
 
 A host plays by the number it announces (`delta_legacy_announce()`: the
 built-in one, or a legacy table's), which is the number of every OpenCE
@@ -401,7 +422,8 @@ as hex only. A player dropped for cheating (on its stream's word, as
 above), and one the host bans with the
 console's `ban <player name>` (Tab completes the name; the host's alone), is
 added to `bans.txt` beside `debug.txt` (a line each, as in `cheaters.txt`,
-with `ip=` and `hwid=`): the host refuses a machine joining whose address or
+with `ip=`, the address as a keyed hash on a computer, and `hwid=`): the
+host refuses a machine joining whose address or
 hardware id is in it (a line taken out unbans). Both are as the player's
 machine tells them: anyone with administrator or root access can change
 them, and players behind one address share it. The console's `kick <player
@@ -571,7 +593,9 @@ a pregame keep-alive every five seconds from the host
    second) than the vehicle moves in the client's ticks since, those no
    more than its own since and a little jitter (twice the tag's top speed,
    or as fast as the host's own ticks sent its copy in the last few
-   seconds beyond the velocity it took of the client, whichever is more,
+   seconds beyond the velocity it took of the client, whichever is more;
+   since the vehicle's own looping effect last pushed it, a boost, the
+   host's ticks alone, which go as fast as the boost takes it,
    no more than 3 world units a tick, and a tenth more a tick, with the
    blend distance; its velocity no faster, without the tenth, so that the
    client's word does not raise it, so a vehicle falls no faster than
@@ -583,7 +607,15 @@ a pregame keep-alive every five seconds from the host
    (less the client's round trip, half a second at most, and jitter), with
    2 world units more (as a player on foot); a copy at rest that the
    client's word moves wakes, so that it falls and counts its time in the
-   air. The host sends the client its own
+   air. A vehicle's own looping effect (Extinction's Spectre boosts so)
+   pushes and turns it every tick: replayed from the host a round trip
+   late, those turns grew until it tipped over. The host marks such a
+   push's damage event (`_damage_event_vehicle_push_bit`, bit 4 of its
+   kill flags, which an older build reads only on kills), and once its
+   host has marked one, the driver's machine gives its vehicle that push
+   itself, at once, and leaves out the host's word of each one it gave.
+   Its harm stays the host's. No message changes, nor the version. The
+   host sends the client its own
    vehicle every third tick, with the client's tick it took the vehicle at
    (`_distributed_object_predicted_bit` and a 16-bit time in the object's
    state); the client compares that with where it had the vehicle at that
@@ -627,12 +659,28 @@ a pregame keep-alive every five seconds from the host
      unit or vehicle: the host keeps a second of where they were) or of
      where it is (more for a fast one; also for one that is no longer a
      player's, a body or a vehicle left); a line of sight to the target
-     where the shooter saw it (`network.hit_line_of_sight`, on by default):
-     for a shot, from where the host had the shooter between the tick the
-     report was made at and now, and before that for as long as the
-     projectile flies (their view, their head, or the gun of the vehicle
-     seat they drive or gun, each tick of the history and every third of
-     the trail; a little to either side and above too), to the target's
+     where the shooter saw it (`network.hit_line_of_sight`; off by default since
+     0.9.3, when a hit without one is dealt and logged, not refused):
+     for a shot, from where the host had the shooter when the client fired:
+     the client fires from its own player, which it drives a round trip
+     ahead of the host's copy, so the host rewinds the shooter to the
+     report's stamp plus the round trip it measures for that client (to the
+     nearest tick; the host keeps it from the client's input messages, the
+     same stamp and the same clock), and looks at the ticks around that one
+     as far as twice the round trip's jitter and a tick more, never before
+     the stamp nor after now, then back for the projectile's flight: where
+     its tags say how fast it flies, only the ticks a shot from where the
+     host had the shooter then lands within those (its fewest and most
+     ticks to the impact at its own speeds, as the game slows it, with the
+     shooter's speed carried with or against it, a share and two ticks
+     either way; one that homes in, up to its longest flight; one with no
+     range, a needle or a plasma bolt, too), else for its longest flight in
+     the share of its range
+     (their view, their head, or the gun of the vehicle seat they drive or
+     gun, each tick of the history and every third of the trail, and the
+     host's copy as it is now when the report comes before this tick's is
+     noted; a little to either side and above too, where the line from the
+     point itself there is clear), to the target's
      center, the impact or the edges of its bounding sphere and a little
      more; for an explosion, from its epicenter to the target's center or
      sphere's edges, or from a point its core reaches (as the game spreads
@@ -654,7 +702,8 @@ a pregame keep-alive every five seconds from the host
      not looked at, nor hits on the map's scenery and devices (a light set
      in a wall). A ricochet around a corner is refused. Each report takes
      a thousand collision tests at most (a refused one a few hundred); one
-     the tests run out on is taken. The host's log counts these refusals
+     the tests run out on is taken, as is one with no point of the
+     shooter's kept for those ticks. The host's log counts these refusals
      with the others ("N with no line of sight"); no message changes, and
      a client of any build is checked the same way;
      and no more reports than the weapon that deals them fires (its rate of
@@ -821,10 +870,20 @@ two machines' views of one game can be compared. `debug.network_test_kill`,
 `debug.network_test_shoot`, `debug.network_test_vehicle` and
 `debug.network_test_pickup` script kills, hits, a vehicle ride and a weapon
 swap the bots' wandering does not reach (`debug.network_test_pickup_weapon`
-picks the weapon: the first whose tag name has it in it, as "sniper"), and `debug.network_test_score`
+picks the weapon: the first whose tag name has it in it, as "sniper"; with
+`debug.network_test_shoot_weapon` the test shots use the carried weapon whose
+tag name has that in it (the host gives the last player one lying about
+while they carry none), and with `debug.network_test_shoot_flight` each
+lands as long after it is fired as its projectile takes to fly there, at
+the target as it is then, so the host's look back for a projectile's flight
+is tested), and `debug.network_test_score`
 shortens the game, to test the next (`host:<map>:<variant>,<variant>...`
 plays the variants in turn, the next once a game is over, as the host's
-button on the scores does). `debug.network_latency` and
+button on the scores does). `local:<map>[:<variant>...]` sets up a split
+screen game instead, as Multiplayer, Split Screen does: no other machine
+joins it. `debug.network_test_elevator` rides a campaign
+level's elevator in co-op, each machine logging its riders' heights over its
+own floor every tick. `debug.network_latency` and
 `debug.network_loss` hold back what a machine receives and drop some of its
 datagrams, to test as over the internet. `debug.network_corrupt` damages
 that share of the datagrams a machine receives at random (bytes changed,

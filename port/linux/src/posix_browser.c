@@ -20,6 +20,7 @@ platform.
 
 #include "browser_http.h"
 #include "http_url_rules.h"
+#include "network_gate.h"
 
 #include "mbedtls/error.h"
 #include "mbedtls/net_sockets.h"
@@ -49,6 +50,7 @@ platform.
 #include <sys/time.h>
 #include <unistd.h>
 #include <strings.h>
+#include "posix.h"
 #define close_socket close
 #endif
 #include <stdint.h>
@@ -258,6 +260,51 @@ struct connection
 	mbedtls_ssl_context ssl;
 	mbedtls_ssl_config config;
 };
+
+/* ---------- internet play's switch (network_gate.h) */
+
+/* (the calling thread's depth of network_player_asks_begin: the player's
+own requests, made with internet play off) */
+#ifdef _MSC_VER
+static __declspec(thread) int player_asks;
+#else
+static __thread int player_asks;
+#endif
+
+void network_player_asks_begin(void)
+{
+	player_asks++;
+}
+
+void network_player_asks_end(void)
+{
+	if (player_asks > 0)
+		player_asks--;
+}
+
+int network_request_allowed(const char *url)
+{
+	return player_asks > 0 || http_url_on_this_computer(url) || network_online_allowed();
+}
+
+/* a request refused by the switch: said in the log once a run (its why is
+the caller's error), so that a test can see nothing went out */
+static int refused(const char *url, char *error, int error_size)
+{
+	static int said;
+
+	if (network_request_allowed(url))
+		return 0;
+	if (!said)
+	{
+		said = 1;
+#ifndef __ANDROID__
+		platform_log("network: internet play is off (network.online): no request to another computer is made");
+#endif
+	}
+	set_error(error, error_size, NETWORK_GATE_REFUSED, 0);
+	return 1;
+}
 
 static long long monotonic_milliseconds(void)
 {
@@ -761,6 +808,8 @@ static int request_as(const char *url, const char *body_data, size_t body_length
 		set_error(error, error_size, "not an http:// or https:// address", 0);
 		return 0;
 	}
+	if (refused(url, error, error_size))
+		return 0;
 	if (secure)
 	{
 		set_up();
@@ -985,6 +1034,9 @@ static int download_request(const char *url, const char *user_agent, char *locat
 		set_error(error, error_size, "not an http:// or https:// address", 0);
 		return 0;
 	}
+	/* (each redirect's address asked again) */
+	if (refused(url, error, error_size))
+		return 0;
 	if (secure)
 	{
 		set_up();
@@ -1202,6 +1254,12 @@ int posix_browser_device_key(const char *path, unsigned char *key, int size)
 	return posix_browser_private_key(path, key, size);
 }
 
+/* the key bans' addresses are kept with (network_distributed.c): the same */
+int posix_browser_ban_key(const char *path, unsigned char *key, int size)
+{
+	return posix_browser_private_key(path, key, size);
+}
+
 /* a player key put in place of the one at path (a restored key): written
 to a new file beside it, then moved over it */
 int posix_browser_replace_key(const char *path, const unsigned char *key, int size)
@@ -1294,18 +1352,12 @@ static int private_key(const char *path, unsigned char *key, int size, const cha
 		/* (another copy of the game made it first: read that one) */
 		if (descriptor < 0)
 			continue;
-		/* (the PSA crypto set up first: load_certificates does; and the
-		random generator taken in turn with the requests) */
-		posix_browser_lock();
-		set_up();
-		ok = crypto_ready && psa_generate_random(key, (size_t)size) == PSA_SUCCESS;
-		posix_browser_unlock();
-		if (!ok)
-		{
-			close(descriptor);
-			unlink(path);
-			return 0;
-		}
+		/* (the system's random bytes, as Windows' BCryptGenRandom above: not
+		Mbed TLS's generator, which is taken under posix_browser_lock, and a
+		download holds that lock until it closes. A host's first ban made
+		this key on the game thread, and the game stood still for everyone
+		until the download ended, #4392) */
+		posix_random_bytes(key, (posix_ulong)size);
 		ok = write(descriptor, key, (size_t)size) == size && fsync(descriptor) == 0;
 		close(descriptor);
 		if (!ok)
@@ -1323,6 +1375,11 @@ int posix_browser_private_key(const char *path, unsigned char *key, int size)
 int posix_browser_device_key(const char *path, unsigned char *key, int size)
 {
 	return private_key(path, key, size, "the device key", 0);
+}
+
+int posix_browser_ban_key(const char *path, unsigned char *key, int size)
+{
+	return private_key(path, key, size, "the bans' address key", 0);
 }
 
 /* a player key put in place of the one at path (a restored key): written

@@ -92,7 +92,8 @@ static BOOL save_read_name(const char *directory, WCHAR *name, unsigned long nam
 	BOOL success;
 
 	snprintf(meta_path, sizeof(meta_path), "%s" SAVE_META_FILE, directory);
-	file = CreateFileA(meta_path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+	/* (shared for reading: two lists of saves may be read at once) */
+	file = CreateFileA(meta_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
 	memset(name, 0, name_count * sizeof(WCHAR));
@@ -131,10 +132,33 @@ DWORD WINAPI XCreateSaveGame(LPCSTR root_path_name, LPCWSTR save_game_name, DWOR
 		if (!CreateDirectoryA(directory, NULL))
 			return GetLastError();
 		snprintf(meta_path, sizeof(meta_path), "%s" SAVE_META_FILE, directory);
+		/* (a save folder is whole or not there: one whose name could not be
+		written is taken away again. Left behind, it had no name in the list
+		and every later try to make the save found it "already there") */
 		file = CreateFileA(meta_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
 		if (file == INVALID_HANDLE_VALUE)
-			return GetLastError();
-		WriteFile(file, save_game_name, (DWORD)(wcslen(save_game_name) * sizeof(WCHAR)), &written, NULL);
+		{
+			DWORD error = GetLastError();
+
+			RemoveDirectoryA(directory);
+			return error ? error : ERROR_ACCESS_DENIED;
+		}
+		{
+			DWORD size = (DWORD)(wcslen(save_game_name) * sizeof(WCHAR));
+			BOOL wrote;
+
+			written = 0;
+			wrote = WriteFile(file, save_game_name, size, &written, NULL) && written == size;
+			if (!wrote)
+			{
+				DWORD error = GetLastError();
+
+				CloseHandle(file);
+				DeleteFileA(meta_path);
+				RemoveDirectoryA(directory);
+				return error ? error : ERROR_DISK_FULL;
+			}
+		}
 		CloseHandle(file);
 	}
 	if (path_buffer && buffer_size)

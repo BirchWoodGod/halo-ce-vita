@@ -22,8 +22,7 @@ ce_repairs.c), never by its name alone, as a protected map names every tag
 "<protected>".
 
 The bitmap is bitmap_group.h's bitmap_data, in the tags' own byte order.
-Only the 2D bitmap's own fields are read; the header stands alone so that
-tools/test_ce_bitmap_reduce.py can build it.
+Only the 2D bitmap's own fields are read; the header stands alone.
 */
 
 #ifndef __CE_BITMAP_REDUCE_H
@@ -33,6 +32,8 @@ tools/test_ce_bitmap_reduce.py can build it.
 /* ---------- headers */
 
 #include <string.h>
+
+#include "content_bitmap_format.h"
 
 /* ---------- constants */
 
@@ -67,7 +68,6 @@ enum
 	CE_REDUCE_PIXELS = 512 * 512,
 	CE_REDUCE_LEVEL_BYTES = 2 * 1024 * 1024,
 	CE_REDUCE_LEVELS_AT_MOST = 2,
-	CE_BITMAP_FORMATS = 18,
 };
 
 /* ---------- inline code */
@@ -90,23 +90,19 @@ static inline long ce_bitmap_top_level_bytes(
 	short format,
 	unsigned short flags)
 {
-	/* each format's bits per pixel, 0 for none (bitmaps.c's
-	bitmap_format_bits_per_pixel_table: A8 to P8 bump) */
-	static signed char const ce_bitmap_format_bits[CE_BITMAP_FORMATS] =
-	{
-		8, 8, 8, 16, 0, 0, 16, 0, 16, 16, 32, 32, 0, 0, 4, 8, 8, 8,
-	};
+	/* (each format's bits per pixel, 0 for none: content_bitmap_format.h) */
+	long bits = content_bitmap_format_bits(format);
 	long padded_width = width > 1 ? width : 1;
 	long padded_height = height > 1 ? height : 1;
 
-	if (format < 0 || format >= CE_BITMAP_FORMATS || ce_bitmap_format_bits[format] <= 0)
+	if (bits <= 0)
 		return 0;
 	if (flags & CE_BITMAP_COMPRESSED_FLAG)
 	{
 		padded_width += (-padded_width) & 3;
 		padded_height += (-padded_height) & 3;
 	}
-	return padded_width * padded_height * ce_bitmap_format_bits[format] / 8;
+	return padded_width * padded_height * bits / 8;
 }
 
 /* a bitmap (CE_BITMAP_SIZE bytes) of a bitmap tag of group_type started at

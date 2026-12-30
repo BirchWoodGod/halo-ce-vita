@@ -138,6 +138,7 @@ static struct dref_hello port_hello(void)
 	hello.key.join_players_opt_in = 16;
 	hello.key.memory_class = 3;
 	strcpy(hello.build, "n64-port 0.1");
+	hello.local_players = 1;
 	return hello;
 }
 
@@ -178,6 +179,8 @@ static void test_welcomed(void)
 	/* the host knows the port's machine, its platform and its number... */
 	CHECK(delta_peer_machine(&host, 2, &seen) && seen.key.platform == DREF_PLATFORM_N64);
 	CHECK(delta_peer_machine_legacy_version(&host, 2) == 44);
+	/* ... and its one local player: no split-screen players to wait for */
+	CHECK(delta_peer_machine_local_players(&host, 2) == 1);
 	/* ... and keeps the game to its join limit, as its roster says */
 	CHECK(delta_peer_room_limit(&host, _delta_peer_limit_players) == 8);
 	CHECK(client.room_players == 8);

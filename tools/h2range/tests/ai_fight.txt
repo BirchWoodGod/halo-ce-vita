@@ -1,0 +1,6 @@
+# two squads fight: 3 Marines (BR, SMG) vs 2 Elites (plasma rifle), 20 wu either side of the origin, 90 s
+log on
+load ai_fight
+wait 60
+ai A vs B 90
+exit

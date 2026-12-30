@@ -95,6 +95,9 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+#include "physics/point_leaf_cache.h"
+#endif
 
 /* ---------- constants */
 
@@ -736,14 +739,22 @@ static boolean particle_update_physics(
 	{
 		boolean settled = FALSE;
 		struct point_physics_definition *physics = point_physics_definition_get(definition->physics.index);
-
+HALO2(		{ extern boolean halo3_mode_active(void); extern int h2_particle_style_motion(void const *definition, float velocity[3], float dt); if (particle->object_index != NONE && halo3_mode_active()) h2_particle_style_motion(definition, &particle->translational_velocity.i, dt); } /* port: the gravity and air friction of a Halo 3 particle attached to an object (a free one's: below) */)
 		if (particle->object_index == NONE)
 		{
 			real_vector3d collision_normal;
 			short collision_material_type;
-			unsigned long collision_flags;
+			unsigned long collision_flags; HALO2({ void h2_particle_move(void const *, real_vector3d *, real); /* port: a Halo 2 particle's own gravity and drag (h2_particle_draw.c) */ h2_particle_move(definition, &particle->translational_velocity, dt); })
 
+			HALO2({ extern boolean halo3_mode_active(void); int h2_particle_style_motion(void const *, float *, float); /* port: a Halo 3 particle's own gravity and drag (a tag made by h2_effects.c alone: h2_particle_styles.c); a Halo 2 one's: h2_particle_move above, once a tick */ if (halo3_mode_active()) h2_particle_style_motion(definition, &particle->translational_velocity.i, dt); })
+
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+			/* port: the particle names its cell (point_leaf_cache.c) */
+			collision_flags = point_physics_update_keyed(
+				POINT_LEAF_KEY(_point_leaf_particle, particle_index),
+#else
 			collision_flags = point_physics_update(
+#endif
 				0,
 				physics,
 				&particle->location,
@@ -759,6 +770,8 @@ static boolean particle_update_physics(
 			if (TEST_FLAG(collision_flags, _point_physics_collided_with_structure_bit))
 			{
 				long collision_effect_index = definition->collision_effect.index;
+
+				HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_particle_collision(long, long, real_point3d const *, real_vector3d const *, real_vector3d const *, short); /* port: a Halo 3 particle's first collision plays its own collision attachments - a casing's (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_particle_collision(particle->definition_index, particle_index, &particle->position, &collision_normal, &particle->translational_velocity, collision_material_type); })
 
 				if (collision_effect_index != NONE ||
 					definition->collision_material_effects.index)
@@ -911,7 +924,10 @@ void particle_new(
 	struct particle_datum *particle;
 	struct location location;
 	real_point3d position;
-	long particle_index;
+	long particle_index; HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (data->velocity.i != data->velocity.i || data->velocity.j != data->velocity.j || data->velocity.k != data->velocity.k || data->position.x != data->position.x)) return;)
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+	struct point_leaf_cell seed;
+#endif
 
 	match_assert_valid_real_vector3d(
 		"c:\\halo\\SOURCE\\effects\\particles.c",
@@ -953,7 +969,13 @@ void particle_new(
 		position = data->position;
 	}
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+	/* port: the point's cell kept for the particle's first move
+	(point_leaf_cache.c): the same leaf */
+	scenario_location_from_point_seed(&location, &position, &seed);
+#else
 	scenario_location_from_point(&location, &position);
+#endif
 
 	if (location.leaf_index == NONE ||
 		!new_particle_is_visible(definition, &location, &position, data->radius))
@@ -971,6 +993,9 @@ void particle_new(
 
 	if (particle_index == NONE)
 		return;
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+	point_leaf_cache_seed_store(POINT_LEAF_KEY(_point_leaf_particle, particle_index), &seed);
+#endif
 	particles_made(particle_index);
 
 	particle = particle_get(particle_index);
@@ -1332,6 +1357,7 @@ void particles_update(
 						}
 					}
 #endif
+					HALO2({ void h2_particle_shed(long, real); /* port: a Halo 2 particle's attached particle system (h2_particle_draw.c) */ if (!was_new) h2_particle_shed(particle_index, dt); })
 				}
 			}
 		}

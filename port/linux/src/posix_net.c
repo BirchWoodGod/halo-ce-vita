@@ -223,6 +223,68 @@ static void from_host_address(void *address, int *address_length)
 }
 #endif
 
+/* (tests: HALO_TEST_PORT_BASE, set by xnet.c's WSAStartup) the game's ports,
+5150 to 5189 (its game and client ports, Delta Peer's 5160, the console
+link's 5161, a split-screen game's spare ports), moved to base to base + 39
+on this machine's sockets, so that test games on other bases neither meet
+nor block each other. The game still sees 5150 and the rest: the ports are
+moved going out (bind, connect, sendto) and back coming in (recvfrom,
+accept, getsockname, getpeername). 0, off: every port as the game asks */
+enum
+{
+	GAME_PORT_FIRST = 5150,
+	GAME_PORT_COUNT = 40
+};
+
+static int port_base;
+
+void posix_socket_set_port_base(int base)
+{
+	port_base = base > 0 && base <= 65535 - GAME_PORT_COUNT ? base : 0;
+}
+
+/* an IPv4 address, in Winsock's layout or the host's, at least as long as a
+sockaddr_in; its port, in either, is its bytes 2 and 3 */
+static int moved_port_address(const void *address, int length)
+{
+	const unsigned char *bytes = (const unsigned char *)address;
+
+	return address && length >= (int)sizeof(struct sockaddr_in) &&
+		((bytes[0] == AF_INET && bytes[1] == 0) || bytes[1] == AF_INET);
+}
+
+static const void *port_moved_out(const void *address, int *length, struct sockaddr_storage *copy)
+{
+	const unsigned char *bytes = (const unsigned char *)address;
+	int port;
+
+	if (!port_base || !moved_port_address(address, *length) || (size_t)*length > sizeof(*copy))
+		return address;
+	port = (bytes[2] << 8) | bytes[3];
+	if (port < GAME_PORT_FIRST || port >= GAME_PORT_FIRST + GAME_PORT_COUNT)
+		return address;
+	memcpy(copy, address, (size_t)*length);
+	port += port_base - GAME_PORT_FIRST;
+	((unsigned char *)copy)[2] = (unsigned char)(port >> 8);
+	((unsigned char *)copy)[3] = (unsigned char)port;
+	return copy;
+}
+
+static void port_moved_in(void *address, const int *length)
+{
+	unsigned char *bytes = (unsigned char *)address;
+	int port;
+
+	if (!port_base || !length || !moved_port_address(address, *length))
+		return;
+	port = (bytes[2] << 8) | bytes[3];
+	if (port < port_base || port >= port_base + GAME_PORT_COUNT)
+		return;
+	port += GAME_PORT_FIRST - port_base;
+	bytes[2] = (unsigned char)(port >> 8);
+	bytes[3] = (unsigned char)port;
+}
+
 static int succeed(int result)
 {
 	if (result < 0)
@@ -263,6 +325,9 @@ int posix_socket_close(int socket)
 
 int posix_socket_bind(int socket, const void *address, int address_length)
 {
+	struct sockaddr_storage moved;
+
+	address = port_moved_out(address, &address_length, &moved);
 #ifdef HALO_SOCKADDR_LEN
 	struct sockaddr_storage host_address;
 	socklen_t host_length = 0;
@@ -276,6 +341,9 @@ int posix_socket_bind(int socket, const void *address, int address_length)
 int posix_socket_connect(int socket, const void *address, int address_length)
 {
 	int result;
+	struct sockaddr_storage moved;
+
+	address = port_moved_out(address, &address_length, &moved);
 #ifdef HALO_SOCKADDR_LEN
 	struct sockaddr_storage host_address;
 	socklen_t host_length = 0;
@@ -324,6 +392,8 @@ int posix_socket_accept(int socket, void *address, int *address_length)
 	if (result >= 0 && address && address_length)
 		from_host_address(address, address_length);
 #endif
+	if (result >= 0)
+		port_moved_in(address, address_length);
 	return succeed(result);
 }
 
@@ -360,6 +430,9 @@ int posix_socket_sendto(int socket, const void *buffer, int length, int flags,
 	const void *address, int address_length)
 {
 	int result;
+	struct sockaddr_storage moved;
+
+	address = port_moved_out(address, &address_length, &moved);
 #ifdef HALO_SOCKADDR_LEN
 	struct sockaddr_storage host_address;
 	socklen_t host_length = 0;
@@ -417,6 +490,8 @@ int posix_socket_recvfrom(int socket, void *buffer, int length, int flags,
 	if (result >= 0 && address && address_length)
 		from_host_address(address, address_length);
 #endif
+	if (result >= 0)
+		port_moved_in(address, address_length);
 	return traffic_received(succeed(result));
 }
 
@@ -516,6 +591,8 @@ int posix_socket_getsockname(int socket, void *address, int *address_length)
 	if (result >= 0 && address && address_length)
 		from_host_address(address, address_length);
 #endif
+	if (result >= 0)
+		port_moved_in(address, address_length);
 	return succeed(result);
 }
 
@@ -530,6 +607,8 @@ int posix_socket_getpeername(int socket, void *address, int *address_length)
 	if (result >= 0 && address && address_length)
 		from_host_address(address, address_length);
 #endif
+	if (result >= 0)
+		port_moved_in(address, address_length);
 	return succeed(result);
 }
 

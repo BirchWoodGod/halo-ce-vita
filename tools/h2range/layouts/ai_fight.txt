@@ -1,0 +1,8 @@
+# AI vs AI: two squads at 20 wu either side of the origin, facing in. group= names a side for `ai A vs B`;
+# team= sets the squad's team (human, covenant) - the real engine reads it from the squad, ours sets the actor's.
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor ma1 marine battle_rifle 20 -40 group=A team=human
+actor ma2 marine battle_rifle 20 -35 group=A team=human
+actor ma3 marine smg 20 -45 group=A team=human
+actor eb1 elite plasma_rifle 20 40 group=B team=covenant
+actor eb2 elite plasma_rifle 20 35 group=B team=covenant

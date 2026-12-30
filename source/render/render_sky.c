@@ -83,6 +83,56 @@ static void render_sky_data_error(
 
 static real render_sky_globals[MAXIMUM_SKIES_PER_SCENARIO] = {0.f};
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* port: the sky in two parts, for render_window's late sky: its lens flares
+queued in the sky's first place (render_sky_lens_flares), where
+lights_preprocess_scene submits them with the frame's others, in the same
+order, and its model drawn after the opaque scene (render_sky_model) from
+the node matrices made then, its animations stepped once. Drawn late whole,
+its flares were queued after that submission and went out a frame late, from
+the next frame's queue. render_sky does both, as before */
+enum
+{
+	_render_sky_whole,
+	_render_sky_lens_flares_only,
+	_render_sky_model_only
+};
+
+void render_sky(void);
+
+static short render_sky_part = _render_sky_whole;
+static boolean render_sky_kept = FALSE;
+static real_matrix4x3 render_sky_kept_node_matrices[MAXIMUM_NODES_PER_ANIMATION];
+
+void render_sky_lens_flares(
+	void)
+{
+	render_sky_part = _render_sky_lens_flares_only;
+	render_sky_kept = FALSE;
+	render_sky();
+	render_sky_part = _render_sky_whole;
+}
+
+void render_sky_model(
+	void)
+{
+	render_sky_part = _render_sky_model_only;
+	render_sky();
+	render_sky_part = _render_sky_whole;
+	render_sky_kept = FALSE;
+}
+
+/* (the model again from the same matrices, the frame's sky not done:
+render_window's first-person box) */
+void render_sky_model_in_box(
+	void)
+{
+	render_sky_part = _render_sky_model_only;
+	render_sky();
+	render_sky_part = _render_sky_whole;
+}
+#endif
+
 #ifdef HALO_CONSOLE_PERFORMANCE_MODE
 /* port: whether performance mode keeps the sky */
 boolean console_performance_sky(void);
@@ -122,6 +172,18 @@ void render_sky(
 		{
 			sky = scenario_get_sky(render.visible_sky_index);
 			model = model_definition_get(sky->model.index);
+#ifdef HALO_CONSOLE_FILL_SAVERS
+			if (render_sky_part == _render_sky_model_only)
+			{
+				/* (no model without its first part this frame) */
+				if (!render_sky_kept)
+				{
+					return;
+				}
+				csmemcpy(node_matrices, render_sky_kept_node_matrices, sizeof(node_matrices));
+				goto draw_model;
+			}
+#endif
 			model_get_node_orientations(model, node_orientations);
 
 			if (sky->animation_graph.index != NONE)
@@ -183,6 +245,9 @@ void render_sky(
 				global_forward3d,
 				global_up3d);
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		draw_model:
+#endif
 			/* port: no more than region_scales holds (a map's count) */
 			if (sky->render_model_regions.count>(long)NUMBEROF(region_scales))
 			{
@@ -197,6 +262,10 @@ void render_sky(
 				region_scales[i] = 1.f;
 			}
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+			/* (queued once, by its first part) */
+			if (render_sky_part != _render_sky_model_only)
+#endif
 			for (i = 0; i < sky->lights.count; i++)
 			{
 				struct sky_light *light = TAG_BLOCK_GET_ELEMENT(
@@ -258,6 +327,14 @@ void render_sky(
 				;
 			}
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+			if (render_sky_part == _render_sky_lens_flares_only)
+			{
+				csmemcpy(render_sky_kept_node_matrices, node_matrices, sizeof(render_sky_kept_node_matrices));
+				render_sky_kept = TRUE;
+				return;
+			}
+#endif
 			view_matrix = *global_identity4x3;
 			view_matrix.position.x = render.camera.position.x * 0.9990234375f;
 			view_matrix.position.y = render.camera.position.y * 0.9990234375f;

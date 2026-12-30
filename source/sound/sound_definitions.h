@@ -48,7 +48,7 @@ enum sound_definition_flags
 
 /* port: the flag (bit 31) of a sound the loader split into permutations
 played one after another (a Custom Edition map's long Ogg Vorbis sound,
-port/linux/game/ce_resources.c's ce_sound_split), which an impulse sound
+port/common/content/game/ce_resources.c's ce_sound_split), which an impulse sound
 plays through too, as a looping sound does any sound's linked
 permutations; no tool sets it, and every map's is cleared as it loads (a
 mask: FLAG would shift into an int's sign) */

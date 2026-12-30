@@ -16,8 +16,8 @@ The index never says where a file is; the mirror list never says what a
 file is. A file is taken only when its SHA-256 is the index's, and never
 when its SHA-256 or map hash is on the blacklist, from any source.
 
-No file, network or game dependency (Monocypher's Ed25519 alone): the tests
-build it by itself (tools/test_map_repo.py). Plain types only.
+No file, network or game dependency (Monocypher's Ed25519 alone). Plain
+types only.
 */
 
 #ifndef MAP_INDEX_H
@@ -67,6 +67,11 @@ enum
 {
 	MAP_INDEX_BLOCK_SHA256,
 	MAP_INDEX_BLOCK_MAP_HASH,
+	/* kind "workshop": an MCC Steam Workshop item whose author asked that it
+	not be played outside MCC, by its Workshop id. Its "hash" is the id's
+	decimal digits, zeros before them to 64 (still 64 hex digits, so a build
+	that doesn't know the kind passes the entry over) */
+	MAP_INDEX_BLOCK_WORKSHOP,
 };
 
 /* a mirror's status */
@@ -149,9 +154,6 @@ int map_index_check(const char *document, size_t size, const char *signature, si
 whose blacklist outlives it: map_repo.c) */
 int map_index_verify(const char *document, size_t size, const char *signature, size_t signature_length,
 	struct map_index_info *info, char *why, int why_size);
-/* the index alone read (its signature and expiry not checked: the tests'
-and map_index_check's) */
-int map_index_parse(const char *document, size_t size, struct map_index_info *info, char *why, int why_size);
 
 /* a map of kind in a checked index: the one named name (its name or one of
 its aliases, any case) whose version (or header checksum, an older host's)
@@ -165,6 +167,12 @@ is on a checked index's blacklist: 1 with its entry in block (NULL: not
 wanted), else 0 */
 int map_index_blacklisted(const char *document, size_t size, const unsigned char *sha256,
 	const unsigned char *map_hash, struct map_index_block *block);
+
+/* whether a Steam Workshop item (its id: 1 to 20 digits) is on a checked
+index's blacklist (kind "workshop"): 1 with its entry in block (NULL: not
+wanted), else 0 */
+int map_index_workshop_blacklisted(const char *document, size_t size, const char *workshop_id,
+	struct map_index_block *block);
 
 /* the mirror list, checked as map_index_check checks the index (over
 MAP_MIRRORS_CONTEXT) */

@@ -104,11 +104,33 @@ def svg(medal: dict, tiers: dict, shapes: dict, glyphs: dict) -> str:
         f'transform="translate(0 1.4)"/><path d="{glyph}" fill="#fff" fill-rule="evenodd"/></g></svg>')
 
 
+RSVG_MISSING = """needs rsvg-convert (librsvg), which draws SVGs:
+  macOS:          brew install librsvg
+  Debian, Ubuntu: sudo apt install librsvg2-bin
+  Fedora:         sudo dnf install librsvg2-tools
+  Arch:           sudo pacman -S librsvg
+  Windows:        it comes with MSYS2 (pacman -S mingw-w64-x86_64-librsvg), or export
+                  each SVG as a PNG from Inkscape: the game reads PNGs"""
+
+
+def require_rsvg() -> None:
+    """Stops with how to get rsvg-convert when it isn't there."""
+    if not shutil.which("rsvg-convert"):
+        sys.exit(RSVG_MISSING)
+
+
+def rsvg_convert(source: Path, output: Path, width: int, height: int, keep_aspect: bool = False) -> None:
+    """An SVG file drawn into a PNG of width by height pixels (keep_aspect:
+    within it, its shape kept)."""
+    subprocess.run(["rsvg-convert", "-w", str(width), "-h", str(height), *(["-a"] if keep_aspect else []),
+                    "-o", str(output), str(source)], check=True)
+
+
 def render(markup: str, width: int, height: int, folder: Path) -> bytes:
     """The SVG as width by height RGBA pixels (rsvg-convert)."""
     source, output = folder / "medal.svg", folder / "medal.png"
     source.write_text(markup)
-    subprocess.run(["rsvg-convert", "-w", str(width), "-h", str(height), "-o", str(output), str(source)], check=True)
+    rsvg_convert(source, output, width, height)
     got_width, got_height, pixels = png_rgba(output.read_bytes(), str(output))
     if (got_width, got_height) != (width, height):
         sys.exit(f"rsvg-convert drew {got_width}x{got_height}, not {width}x{height}")
@@ -168,8 +190,7 @@ def header(medals: list, tiers: dict, site_digest: str) -> str:
         "one's key, name, description and tier, and its tier's colors (0xRRGGBBAA,",
         "the middle and the light), in the site's order, which is their icons' order",
         "in the atlases (port/assets/medals: a cell each, MEDAL_ICON_COLUMNS to a",
-        "row; ui_overlay_medal draws one). medal_rules.h's keys are all here",
-        "(tools/test_medal_rules.py).",
+        "row; ui_overlay_medal draws one). medal_rules.h's keys are all here.",
         "",
         f"site digest {site_digest}",
         "*/",
@@ -223,8 +244,7 @@ def header(medals: list, tiers: dict, site_digest: str) -> str:
 def main() -> int:
     if len(sys.argv) != 2:
         sys.exit("usage: medal_assets.py PUMA_CHECKOUT")
-    if not shutil.which("rsvg-convert"):
-        sys.exit("needs rsvg-convert (librsvg)")
+    require_rsvg()
     site = Path(sys.argv[1]) / "web" / "site.js"
     source = site.read_text(encoding="utf-8")
     medals, tiers, shapes, glyphs = parse(source)

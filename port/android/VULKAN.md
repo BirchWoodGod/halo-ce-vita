@@ -1,8 +1,8 @@
 # The Vulkan renderer
 
-The Android app can draw the game with Vulkan instead of OpenGL ES. It is
-opt-in: OpenGL ES stays the default, and the player turns Vulkan on in
-`config.toml`. The renderer is thelinkin3000's, from his halo-ce-universal
+The Android app can draw the game with this Vulkan renderer instead of bgfx
+(the 64-bit app's default since 0.9.3) or OpenGL ES (the fallback). It is
+opt-in: the player turns it on in `config.toml`. The renderer is thelinkin3000's, from his halo-ce-universal
 fork and [PR #152](https://github.com/ChupathingyCE/chupathingyce/pull/152),
 where it was built in phases and tested on an Adreno 750 (Lenovo TB321FU) on
 the phone's own driver and on Turnip. It was written for the app's guest build
@@ -16,7 +16,8 @@ In `config.toml`, in the `[display]` section:
 
 | Setting | Meaning |
 | --- | --- |
-| `renderer = "gl"` | OpenGL ES, the default |
+| `renderer = "bgfx"` | Vulkan through bgfx, the default; OpenGL ES if it cannot start |
+| `renderer = "gl"` | OpenGL ES |
 | `renderer = "vulkan"` | Vulkan; OpenGL ES if Vulkan cannot start |
 | `vk_driver = ""` | the phone's own Vulkan driver, the default |
 | `vk_driver = "auto"` | Turnip on an Adreno GPU, downloaded by the launcher before the game starts |

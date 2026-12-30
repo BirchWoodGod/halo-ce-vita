@@ -8,7 +8,8 @@ Each SVG is 24 x 24 with a single filled path (no transforms, strokes or
 gradients; holes wind against their outline). It becomes one glyph, named by
 the file, at U+E100 plus each of its platform numbers (delta.h's enum
 delta_platform, PLATFORMS below): pc_windows.svg is platform 1, and
-playstation.svg draws every PlayStation's (10, 11, 14, 15, 16). Needs
+playstation.svg draws the PSP, Vita, PS3 and PS5 (10, 11, 14, 16); playstation4.svg
+draws the PS4 (15). Needs
 fontTools.
 """
 
@@ -32,8 +33,9 @@ BASE = 0xE100
 PLATFORMS = {
     "pc_windows": (1,), "pc_macos": (2,), "pc_linux": (3,), "android": (4,), "steam_deck": (5,), "xbox": (6,),
     "xbox360": (7,), "wiiu": (8,), "switch": (9,), "xbox_uwp": (12,), "pc_freebsd": (13,), "steamlink": (19,),
-    # (the PSP, the Vita, the PS3, the PS4 and the PS5)
-    "playstation": (10, 11, 14, 15, 16),
+    # (the PSP, the Vita, the PS3 and the PS5; the PS4 has its own logo)
+    "playstation": (10, 11, 14, 16),
+    "playstation4": (15,),
 }
 UNITS = 1024
 ASCENT = 880

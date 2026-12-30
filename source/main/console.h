@@ -32,6 +32,8 @@ one (port_config.c's config_console_command): TRUE if it was */
 boolean console_setting_line(char const *line);
 void console_warning(const char *format, ...);
 void console_startup(void);
+/* port: a file of console commands run as init.txt's are (console.c) */
+void console_execute_initial_commands(char const *path);
 void console_dispose(void);
 boolean console_update(void);
 

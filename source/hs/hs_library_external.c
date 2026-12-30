@@ -173,11 +173,26 @@ boolean hs_not(
 void hs_print(
 	char const *message)
 {
+	/* (port: in Shadowrun mode, its campaign's prints logged too, so a
+	test can follow The Artifact) */
+	{
+		boolean shadowrun_mode_active(void);
+		void shadowrun_mode_log(char const *format, ...);
+
+		if (shadowrun_mode_active())
+			shadowrun_mode_log("script print: %s", message);
+	}
 	/* (port: a scenario script's print is the game's chatter, which the
 	Xbox never showed: on screen as config.toml's game.console_log says;
 	print typed at the console, always) */
 	if (terminal_shows(terminal_command_running ? _terminal_message_serious : _terminal_message_chatter))
 		terminal_printf(global_real_argb_green, "%s", message);
+#ifdef HALO_CUSTOM_EDITION
+	/* (and, as Halo PC's print does, always while developer_mode is 4 or
+	more: Custom Edition maps' scripts set it to show their prints) */
+	else if (hs_developer_mode() >= 4)
+		terminal_printf(global_real_argb_green, "%s", message);
+#endif
 
 	return;
 }

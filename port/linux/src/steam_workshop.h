@@ -53,7 +53,9 @@ struct steam_workshop_map
 struct steam_workshop_item_text
 {
 	char title[STEAM_WORKSHOP_TITLE_SIZE];
-	/* Engine is "Halo1" */
+	/* the game its Engine names (WORKSHOP_GAME_*, workshop_games.h; 0 for
+	another game's, as Halo2A's or Halo3ODST's), and whether that is Halo CE */
+	int game;
 	int halo1;
 	int has_campaign;
 	int map_count;
@@ -98,21 +100,36 @@ int steam_workshop_libraries(char (*paths)[STEAM_WORKSHOP_PATH_SIZE], int maximu
 and the libraries their libraryfolders.vdf names). Returns how many maps were found. Each item once, by its id */
 int steam_workshop_scan(void);
 /* the same, the first time only; then the last scan's count */
-/* the Workshop items' maps folders, each once, with their item ids (item_ids
-may be NULL): their count, at most maximum; 0 with game.workshop_maps off */
-int steam_workshop_map_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE],
-	char (*item_ids)[STEAM_WORKSHOP_ID_SIZE], int maximum);
 int steam_workshop_count(void);
 const struct steam_workshop_map *steam_workshop_map(int index);
 /* the folder holding the .map files of an item (the package folder of mcc_maps\<item id>); 1 and the path, or 0
 if no scanned map belongs to that id */
 int steam_workshop_package_folder(const char *item_id, char *folder, unsigned long size);
+/* any game's Workshop item folder by its id (a Halo 2 or Halo 3 item's too): 1 and its host path, read in place
+and never written; 0 if no library the catalog scans has it */
+int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long size);
+/* a Halo 2 level's map in that item: the .map file stem names, three folders deep, any case; with cut (a name
+cut short) the one map it starts when none has it whole. 1 and its host path, 0 none, -1 more than one */
+int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
+/* the Workshop content folders (<library>/steamapps/workshop/content/976730) of the libraries the catalog scans,
+host paths, at most maximum: how many (Halo 2's and Halo 3's map pickers, workshop_map_list.c) */
+int steam_workshop_content_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE], int maximum);
+/* how many of the item's files, four folders deep, have names that end with `ending` (any case): a Halo 3
+item's FMOD banks (".fsb") or a changed "halo3.dll"; 0 if none or the item isn't installed */
+int steam_workshop_item_files(const char *item_id, const char *ending);
 /* Resolve an MCC-relative package/shared resource in place; zero keeps the existing path.
  * Explicit data-root packages/files and beside-level resources retain precedence. */
 int steam_workshop_resource_path(const char *request, const char *data_root, char *path, unsigned long size);
 /* whether a map has needed MCC's own shared files (halo1/maps) and they
 weren't found this run: the Workshop tab then offers them */
 int steam_workshop_shared_missing(void);
+
+/* the which-th Steam library's MCC install folder (0 first): 1 and its host path, read in place and never
+written (Project Ark's finder, halo2_files.c); 0 past the last */
+int steam_workshop_mcc_install(int which, char *path, unsigned long size);
+/* a folder of MCC's own install ("halo2/h2_maps_win64_dx11": '/' separators, each part found case-blind) in the
+first Steam library that has it: 1 and its host path, read in place and never written (halo2_files.c) */
+int steam_workshop_mcc_folder(const char *relative, char *path, unsigned long size);
 /* a map of an item (map "": the whole item) that can't be listed: reason is a word or two for the item's
 Workshop page ("Map missing"), detail the log's own words, file names and all. Logged once a scan and kept
 (the scan's own, and mcc_maps.c's for a map file it can't use) */
@@ -130,6 +147,10 @@ int steam_workshop_item_title(const char *item_id, char *title, unsigned long si
 the shared code calls do nothing, their arguments unevaluated */
 #define steam_workshop_package_folder(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
 #define steam_workshop_resource_path(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), 0)
+#define steam_workshop_item_folder(a0, a1, a2) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), 0)
+#define steam_workshop_item_map(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), 0)
+#define steam_workshop_item_files(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
+#define steam_workshop_content_folders(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), 0)
 #endif
 
 #endif

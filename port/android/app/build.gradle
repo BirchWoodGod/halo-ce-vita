@@ -2,21 +2,17 @@ plugins {
     id "com.android.application"
 }
 
-// The native 64-bit build (`ninja android64`, tools/android64_build.py)
-// with -Pnative64: the same app, the same ID and key, with build/android64's
-// libraries (the game itself, no guest image), built into build-native64 so
-// that the two builds' APKs sit side by side. Either installs over the other
-// and keeps the game data and saves; each updates itself from its own
-// release asset (Updater.java, HALO_UPDATE_ASSET).
-def native64 = project.hasProperty("native64")
-if (native64)
-    layout.buildDirectory = file("build-native64")
+// The app around the native 64-bit build (`ninja android64`,
+// tools/android64_build.py): build/android64's libraries, built into
+// build-native64, the folder the CI and release workflows take the APK from
+// (tools/ci_build.py). It updates itself from its release asset
+// (Updater.java, HALO_UPDATE_ASSET).
+layout.buildDirectory = file("build-native64")
 
-// build/android in the repository root, where `ninja android` stages the
-// native libraries (jniLibs) and the guest image (assets); build/android64,
-// where `ninja android64` stages the native 64-bit build's
-def staged = new File(rootDir, native64 ? "../../build/android64" : "../../build/android")
-// SDL3's Java side, which `ninja android` fetches for both
+// build/android64 in the repository root, where `ninja android64` stages
+// the native libraries (jniLibs) and the assets
+def staged = new File(rootDir, "../../build/android64")
+// SDL3's Java side, which configure.py fetches (tools/android_build.py)
 def sdlJava = new File(rootDir, "../../build/android/third_party/SDL3/android-project/app/src/main/java")
 
 // the version (tools/version.py): HALO_VERSION from the release workflow
@@ -80,8 +76,7 @@ android {
     // (Java_com_halo_decomp_*), and upstream's changes merge as they are.
     // Only the application ID, what Android and the stores know the app by,
     // is ChupathingyCE's; it decides the data folder too,
-    // /sdcard/Android/data/dev.horrible.chupathingyce/files. The native
-    // 64-bit build (native64, above) is the same app.
+    // /sdcard/Android/data/dev.horrible.chupathingyce/files.
     namespace "com.halo.decomp"
     compileSdk 35
 
@@ -94,13 +89,9 @@ android {
         buildConfigField "String", "HALO_VERSION", "\"${haloVersion}\""
         buildConfigField "boolean", "HALO_RELEASE_BUILD", "${releaseBuild}"
         buildConfigField "String", "HALO_UPDATE_CHANNEL", "\"${updateChannel}\""
-        // the release asset this build updates from: chupathingyce-android
-        // or chupathingyce-android64, then -debug.zip or -release.zip
-        buildConfigField "String", "HALO_UPDATE_ASSET", native64 ? "\"chupathingyce-android64\"" : "\"chupathingyce-android\""
-        // the native 64-bit build's heap pointers without Android's tag in
-        // their top byte, as on the desktop's 64-bit builds, whose code it
-        // is (AndroidManifest.xml); the guest build keeps the default
-        manifestPlaceholders = [heapPointerTagging: native64 ? "false" : "true"]
+        // the release asset this build updates from: chupathingyce-android64,
+        // then -debug.zip or -release.zip
+        buildConfigField "String", "HALO_UPDATE_ASSET", "\"chupathingyce-android64\""
         ndk {
             abiFilters "arm64-v8a"
         }
@@ -112,11 +103,6 @@ android {
             jniLibs.srcDirs = [new File(staged, "jniLibs")]
             assets.srcDirs = [new File(staged, "assets")]
         }
-    }
-
-    // the guest image is read straight from the APK
-    androidResources {
-        noCompress += ["elf"]
     }
 
     packaging {

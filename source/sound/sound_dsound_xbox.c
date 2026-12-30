@@ -30,7 +30,11 @@ enum
 {
 	NUMBER_OF_SOUND_SAMPLE_RATES = 2,
 	MAXIMUM_SOUND_CHANNELS = 256,
-#ifdef HALO_CUSTOM_EDITION
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_HALO2)
+	/* (sound_preferences.c: the Xbox's four, the port's four of PCM and the
+	Halo 2 mode's two of mono 44.1 kHz Xbox ADPCM and two of stereo 3D) */
+	NUMBER_OF_SOUND_CHANNEL_TYPES = 12,
+#elif defined(HALO_CUSTOM_EDITION)
 	/* (sound_preferences.c: the Xbox's four, and the port's four of PCM) */
 	NUMBER_OF_SOUND_CHANNEL_TYPES = 8,
 #else
@@ -253,6 +257,7 @@ static void interrupt_time_error(
 	char const *message);
 static boolean dsound_channel_queue_packet(
 	short index);
+HALO2(extern long h2_sound_cache_bytes(struct sound_permutation const *permutation);)
 static void dsound_channel_fill(
 	short index);
 static void dsound_channel_queue_sound(
@@ -2192,6 +2197,31 @@ static void dsound_virtual_set_properties(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* port, Halo 2 mode: the Doppler factor of the sound a channel is starting
+(its Halo 2 sound class's: h2_sound.c), given to the channel's 3D voice in
+the SDL mixer. 1 for every sound outside a Halo 2 level */
+void dsound_virtual_set_doppler_factor(
+	short virtual_channel_index,
+	real factor)
+{
+	extern void dsound_sdl_stream_doppler_factor(void *stream, float factor);
+	short channel_index= dsound_virtual_touch(virtual_channel_index);
+
+	if (channel_index!=NONE)
+	{
+		struct sound_channel *channel= channel_get(channel_index);
+
+		if (channel->stream && TEST_FLAG(channel->type_flags, _sound_channel_3d_bit))
+		{
+			dsound_sdl_stream_doppler_factor(channel->stream, factor);
+		}
+	}
+
+	return;
+}
+#endif
+
 static void dsound_virtual_queue_sound(
 	short virtual_channel_index,
 	struct sound_permutation *sound)
@@ -2819,20 +2849,21 @@ static boolean dsound_channel_queue_packet(
 			/* port: the size is the map's: one that is negative, or runs
 			past the cache (the end wrapped), or that the channel has played
 			past, is outside the range too (it reached the decoder as a
-			packet of nearly 4 GB) */
+			packet of nearly 4 GB). A Halo 2 sound's is what the sound cache
+			holds of it, which is made from the map's (h2_sound.c) */
 			if ((byte *)xbox_pointer(channel->playing_permutation->cache_base_address)>=
 					(byte *)physical_memory_get_sound_cache_base_address() &&
-				channel->playing_permutation->samples.size>=0 &&
-				channel->playing_permutation->samples.size<=SOUND_CACHE_SIZE &&
+				HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size)>=0 &&
+				HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size)<=SOUND_CACHE_SIZE &&
 				(unsigned long)((byte *)xbox_pointer(channel->playing_permutation->cache_base_address)-
 					(byte *)physical_memory_get_sound_cache_base_address())<=
-					(unsigned long)(SOUND_CACHE_SIZE-channel->playing_permutation->samples.size) &&
+					(unsigned long)(SOUND_CACHE_SIZE-HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size)) &&
 				channel->sample_offset>=0 &&
-				channel->sample_offset<=channel->playing_permutation->samples.size)
+				channel->sample_offset<=HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size))
 			{
 				struct sound_permutation *sound= channel->playing_permutation;
 				XMEDIAPACKET packet;
-				long remaining_size= sound->samples.size-channel->sample_offset;
+				long remaining_size= HALO2_ELSE(h2_sound_cache_bytes(sound), sound->samples.size)-channel->sample_offset;
 				HRESULT result;
 
 				channel->packet_count++;

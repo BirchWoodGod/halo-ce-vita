@@ -166,6 +166,7 @@ symbols in this file:
 #include "mcc_ui.h"
 #ifndef HALO_CONSOLE_NO_CONTROLS
 #include "../../port/linux/src/controller_layout.h"
+#include "stubbs_mode.h" /* port: Stubbs mode's button layouts */
 
 const char *config_string(const char *name);
 #endif
@@ -597,6 +598,36 @@ void player_ui_activate_all_solo_levels(
 	return;
 }
 
+/* port: a level started from SPV3's menus is played as player 1's
+profile: the one in use, else the one used last, else the first, as Halo
+PC plays as the profile chosen last (the profiles of SPV3 mode's own save
+folder: spv3_mode.c). Those menus never ask for one, as the Xbox's do, and
+without one player 1 had none: the
+checkpoint "save and quit" keeps, and the saved game a level's start
+takes, are the profile's (game_state_xbox.c), so neither was. FALSE if
+there is no profile. */
+boolean player_ui_assign_player1_profile(
+	void)
+{
+	struct player_profile profile;
+	long profile_index = player_ui_globals.local_players[0].active_profile_index;
+
+	if (profile_index != NONE)
+		return TRUE;
+	profile_index = player_ui_get_player1_last_used_profile_index();
+	if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+	{
+		word count = 1;
+
+		profile_index = NONE;
+		player_profiles_enumerate_available_to_local_player_index(NONE, &count, &profile_index, FALSE);
+		if ((short)count <= 0 || profile_index == NONE || !player_profile_get(profile_index, &profile))
+			return FALSE;
+	}
+	player_ui_set_active_player_profile(0, profile_index, &profile);
+	return TRUE;
+}
+
 /* port: the first player's profile (the one in use, else the one last
 used, else the first, as the PC menus' campaign has it) and its name; with
 reset, its campaign progress cleared (the levels and difficulties it
@@ -735,10 +766,8 @@ void player_ui_fast_setup_network_server(
 	game_connection_set(_game_connection_local);
 	main_set_multiplayer_map_name("");
 	player_ui_globals.multiplayer_variant_specified = FALSE;
-	/* port: the pregame screen the menus open (the PC menus' lobby when
-	they are loaded, as ui_widget.c opens it), not ui.map's by name */
 	if (ui_widget_load_by_name_or_tag(
-		pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 		NONE,
 		NULL,
 		NONE,
@@ -792,6 +821,7 @@ boolean player_ui_edit_profile_is_default_profile(
 void player_ui_remember_player1_profile(
 	boolean save)
 {
+	HALO2(saved_game_files_profiles_changed();)
 	if (player1_last_used_profile_index != player_ui_globals.local_players[0].active_profile_index)
 	{
 		if (player_ui_globals.local_players[0].active_profile_index==NONE ||
@@ -1179,6 +1209,17 @@ static void set_local_player_controls_from_player_profile(
 	preferences.joystick_controls = controls->joystick_preset > _joystick_preset_legacy_south_paw ?
 		_joystick_preset_legacy_south_paw : controls->joystick_preset;
 
+#if !defined(HALO_CONSOLE_NO_CONTROLS) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* port: Stubbs mode's layouts are Stubbs the Zombie's own, in the
+	profile's same six places (port/common/input/host/controller_layout.c);
+	the custom one is the player's, as in Halo */
+	controller_layout_set_stubbs(stubbs_mode_active());
+	if (stubbs_mode_active() && controls->button_preset != _button_preset_custom)
+	{
+		controller_layout_preset(controls->button_preset, NULL, preferences.game_control_to_xbox_buttons);
+	}
+	else
+#endif
 	switch (controls->button_preset)
 	{
 		case _button_preset_standard:
@@ -1259,7 +1300,7 @@ static void set_local_player_controls_from_player_profile(
 		case _button_preset_bumper_jumper:
 			/* port: as Halo: The Master Chief Collection's Bumper Jumper.
 			The Xbox's white button is the left bumper and its black button
-			the right (port/linux/src/xinput_sdl.c) */
+			the right (port/common/input/host/xinput_sdl.c) */
 			preferences.game_control_to_xbox_buttons[0] = _gamepad_analog_button_white;
 			preferences.game_control_to_xbox_buttons[1] = _gamepad_analog_button_a;
 			preferences.game_control_to_xbox_buttons[2] = _gamepad_analog_button_b;
@@ -1276,7 +1317,7 @@ static void set_local_player_controls_from_player_profile(
 
 #ifndef HALO_CONSOLE_NO_CONTROLS
 		case _button_preset_custom:
-			/* port: the player's own layout (port/linux/src/controller_layout.c),
+			/* port: the player's own layout (port/common/input/host/controller_layout.c),
 			kept in config.toml; without one, the default */
 			controller_layout_preset(
 				_button_preset_custom,
@@ -1302,7 +1343,7 @@ static void set_local_player_controls_from_player_profile(
 			break;
 	}
 
-	preferences.invert_look = controls->invert_look;
+	preferences.invert_look = controls->invert_look; HALO2_HOOK_GAME_BUTTONS(preferences.game_control_to_xbox_buttons)
 	preferences.invert_look_aircraft_control = controls->flight_stick_aircraft_controls;
 	controller_index = player_ui_globals.single_player_controller[local_player_index];
 	if (controller_index != NONE)
@@ -1382,7 +1423,7 @@ void player0_look_invert_pitch(
 }
 
 /* port: a local player's button and stick layouts (the Controls screen,
-port/linux/game/controls_screen.c): kept in their profile, saved at once (as
+port/common/ui/game/controls_screen.c): kept in their profile, saved at once (as
 player0_look_invert_pitch saves), and in the profile being edited if it is
 that one, so that Settings' SAVE CHANGES keeps them; in force at once */
 void player_ui_set_local_player_layouts(
@@ -1491,7 +1532,7 @@ static void clear_profile_edit_data(
 }
 
 /* port: the profile being edited, for chester's MCC Settings screens
-(port/linux/game/mcc_ui.c) */
+(port/common/mcc/game/mcc_ui.c) */
 long player_ui_get_edit_profile_index(
 	void)
 {

@@ -17,7 +17,9 @@ which keeps every Debian release, deb.debian.org, and last
 snapshot.debian.org, whose URLs (the archive as it was at a moment when the
 package was in it) do not change. SDL's source comes from its GitHub release,
 or libsdl.org's. Each download is tried a few times, and checked against the
-SHA-256 digests here.
+SHA-256 digests here. SDL's source is patched with tools/sdl-patches once
+it is unpacked (the Steam Deck's controller watchdog fed from a thread of
+its own, so the event pump no longer stalls with Steam Input off).
 
     python tools/linux_sysroot.py [--arch i386|amd64] <folder>
 
@@ -35,6 +37,7 @@ import http.client
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import time
@@ -281,15 +284,17 @@ PACKAGES_AMD64: List[Tuple[str, str, str]] = [
 # each architecture's packages (--arch)
 ARCHES: Dict[str, List[Tuple[str, str, str]]] = {"i386": PACKAGES, "amd64": PACKAGES_AMD64}
 
-# SDL3's source release (the version of the other ports' SDL), from GitHub
-# or libsdl.org
-# (as tools/windows_build.py's SDL_VERSION and tools/android_build.py's SDL_TAG)
-SDL_VERSION = "3.4.16"
+# SDL3's source release, from GitHub or libsdl.org. Ahead of the other ports'
+# SDL (tools/windows_build.py's SDL_VERSION, tools/android_build.py's SDL_TAG,
+# 3.4.16): 3.4.18 and later stop dividing a Wayland output's size by its
+# fractional scale truncated to 0 when the compositor reports a change to a
+# monitor (SIGFPE in handle_wl_output_done, #2610)
+SDL_VERSION = "3.4.22"
 SDL_URLS = [
     f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL_VERSION}/SDL3-{SDL_VERSION}.tar.gz",
     f"https://www.libsdl.org/release/SDL3-{SDL_VERSION}.tar.gz",
 ]
-SDL_SHA256 = "7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68"
+SDL_SHA256 = "60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
 
 
 # what SDL must have been built with (its SDL_build_config.h): the drivers a
@@ -317,9 +322,32 @@ def check_sdl(build_config: Path) -> None:
                  "/CMakeFiles/CMakeConfigureLog.yaml")
 
 
+# our changes to SDL's source, applied in order once it is unpacked
+# (tools/sdl-patches; git apply, which needs no repository): each is in the
+# stamp, so a changed or new one unpacks SDL again. Read with LF line ends,
+# whatever a Windows checkout made of them
+SDL_PATCHES = Path(__file__).resolve().parent / "sdl-patches"
+
+
+def sdl_patches() -> List[Tuple[str, bytes]]:
+    """our patches of SDL (SDL_PATCHES), by name, in order"""
+    return [(patch.name, patch.read_bytes().replace(b"\r\n", b"\n")) for patch in sorted(SDL_PATCHES.glob("*.patch"))]
+
+
 def stamp_text(packages: List[Tuple[str, str, str]] = PACKAGES) -> str:
     """what a complete folder's stamp holds"""
-    return "".join(f"{path} {digest}\n" for path, digest, _ in packages) + f"{SDL_URLS[0]} {SDL_SHA256}\n"
+    return ("".join(f"{path} {digest}\n" for path, digest, _ in packages) + f"{SDL_URLS[0]} {SDL_SHA256}\n"
+            + "".join(f"{name} {hashlib.sha256(text).hexdigest()}\n" for name, text in sdl_patches()))
+
+
+def patch_sdl(source: Path) -> None:
+    """applies our patches (sdl_patches) to SDL's unpacked source; one that
+    does not apply stops the build"""
+    for name, text in sdl_patches():
+        print(f"Patching SDL3: {name}", flush=True)
+        if subprocess.run(["git", "apply", "-p1", "-"], input=text, cwd=source).returncode != 0:
+            sys.exit(f"tools/sdl-patches/{name} does not apply to SDL3-{SDL_VERSION}: fix the patch "
+                     "(tools/linux_sysroot.py's SDL_VERSION)")
 
 
 # (each URL's tries, a moment apart, before the next URL)
@@ -427,6 +455,7 @@ def make(folder: Path, arch: str = "i386") -> None:
     print(f"Downloading SDL3-{SDL_VERSION}.tar.gz", flush=True)
     with tarfile.open(fileobj=io.BytesIO(download(SDL_URLS, SDL_SHA256)), mode="r:gz") as archive:
         extract(archive, folder / "SDL3", strip=1)
+    patch_sdl(folder / "SDL3")
     stamp.write_text(stamp_text(packages))
 
 

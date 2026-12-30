@@ -14,7 +14,7 @@ questions are (its box, its header, its small B and A prompts) -->
 	<widget name="chupathingy/quit_text_box" type="text" controller="1" width="239" height="159" bitmap="ui\shell\bitmaps\alert_bkd" string_list="chupathingy/quit_prompt" font="ui\large_ui" color="#FF2896FF" text_x="9" text_y="36">
 	</widget>
 	<strings name="chupathingy/quit_prompt">
-		<string text="Are you sure you want\nto quit Halo?"/>
+		<string text="Are you sure you want\nto quit Chupathingy?"/>
 	</strings>
 	<!-- (the Xbox's question prompts: B=CANCEL and A=OK, small, in the box) -->
 	<widget name="chupathingy/dialog_prompts" width="640" height="480">

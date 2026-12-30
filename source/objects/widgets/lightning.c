@@ -48,6 +48,7 @@ symbols in this file:
 #include "cache/texture_cache.h"
 #include "cseries/cseries.h"
 #include "cseries/errors.h"
+#include "game/game.h"
 #include "interface/hud_draw.h"
 #include "bitmaps/bitmap_color_conversion.h"
 #include "math/real_math.h"
@@ -261,7 +262,70 @@ static void lightning_offset_marker_position(
 
 /* ---------- public code */
 
+static void lightning_submit_shape(
+	long object_index,
+	long widget_index,
+	struct render_lighting const *lighting,
+	struct render_animation const *animation);
+
+/* port: the local random seed each lightning's shape was drawn from on the
+first frame of a tick, in each window (split screen's views). The shape's
+offsets come from that seed, and the game draws many frames a tick: at 144
+frames a second a bolt (a10's light bridges, 343 Guilty Spark's tendrils)
+took a new shape 144 times a second, not 30. Later frames of the tick draw it
+from the same seed (its ends still follow its markers as drawn), and the
+seed is put back as it was, so nothing else drawn gets other numbers. A
+lightning made again in the same slot has another datum index and starts
+afresh */
+enum
+{
+	LIGHTNING_SHAPE_SLOTS = 256, /* (lightnings_initialize's) */
+	LIGHTNING_SHAPE_WINDOWS = 4,
+};
+
+static struct
+{
+	long lightning_index;
+	long tick;
+	unsigned long seed;
+} lightning_shapes[LIGHTNING_SHAPE_SLOTS][LIGHTNING_SHAPE_WINDOWS];
+
 void lightning_submit(
+	long object_index,
+	long widget_index,
+	struct render_lighting const *lighting,
+	struct render_animation const *animation)
+{
+	unsigned long *seed = get_global_local_random_seed_address();
+	short slot = widget_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(widget_index) : NONE;
+	short window = render.window_index;
+	long tick = game_time_get();
+
+	if (slot < 0 || slot >= LIGHTNING_SHAPE_SLOTS || window < 0 || window >= LIGHTNING_SHAPE_WINDOWS)
+	{
+		lightning_submit_shape(object_index, widget_index, lighting, animation);
+	}
+	else if (lightning_shapes[slot][window].lightning_index == widget_index &&
+		lightning_shapes[slot][window].tick == tick)
+	{
+		unsigned long before = *seed;
+
+		*seed = lightning_shapes[slot][window].seed;
+		lightning_submit_shape(object_index, widget_index, lighting, animation);
+		*seed = before;
+	}
+	else
+	{
+		lightning_shapes[slot][window].lightning_index = widget_index;
+		lightning_shapes[slot][window].tick = tick;
+		lightning_shapes[slot][window].seed = *seed;
+		lightning_submit_shape(object_index, widget_index, lighting, animation);
+	}
+
+	return;
+}
+
+static void lightning_submit_shape(
 	long object_index,
 	long widget_index,
 	struct render_lighting const *lighting,

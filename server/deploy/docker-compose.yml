@@ -55,15 +55,14 @@ services:
       # cannot join (0: any port).
       HALO_NET_TUNNEL_PORT: "2302"
 
-      # The control panel and API (server/docs/admin.md): off in this image
-      # unless set (outside Docker it is on, at 127.0.0.1:8080).
-      # "8080" is the host's 127.0.0.1:8080, reachable from this machine
-      # only; its token and the first owner's setup link are printed once,
-      # in `docker compose logs`. The setup code is also in
-      # data/control_setup_code.txt until the owner's account is made.
-      # From your own computer: ssh -N -L 8080:127.0.0.1:8080 you@this-host,
-      # then open http://127.0.0.1:8080/. No password is set by default.
-      #HALO_DEDICATED_CONTROL: "8080"
+      # The control panel and API (server/docs/admin.md), at the host's
+      # 127.0.0.1:8080: reachable from this machine only. Its token and the
+      # first owner's setup link are printed once, in `docker compose logs`,
+      # and the link is in data/control_setup_code.txt until the owner's
+      # account is made. From your own computer:
+      # ssh -N -L 8080:127.0.0.1:8080 you@this-host, then open the link.
+      # No password is set by default. "off" turns the panel off.
+      HALO_DEDICATED_CONTROL: "8080"
       # Linking to your account on stats.chupathingy.org (sv_link on the
       # console) gives you My Servers and roles there. "false" turns it off.
       #HALO_DEDICATED_LINK: "true"

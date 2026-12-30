@@ -2,7 +2,8 @@
 LINK_REGISTER.H
 
 How the desktop opens halo:// links (party links, halo://party/CODE; game
-invites, halo://join/...; a player key's halo://key/...) with this game
+invites, halo://join/...; a player key's halo://key/...; FIND GAME's
+halo://find/<playlist>) with this game
 (port/linux/src/link_register.c), as carefully as discord_register.h
 registers Discord's launch command: an entry that is not this game's is
 never replaced.
@@ -25,8 +26,7 @@ program it runs is this one, another copy of this game (in the same folder,
 or named chupathingy...), or gone.
 
 A link opened while the game runs goes to the running copy (p2p.c's
-p2p_hand_off_invite). No SDL or game dependency, so its tests build anywhere
-(port/linux/tests/link_register_test.c).
+p2p_hand_off_invite). No SDL or game dependency.
 */
 
 #ifndef LINK_REGISTER_H

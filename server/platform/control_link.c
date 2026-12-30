@@ -31,16 +31,16 @@ threads), so polls are short: one every few seconds, no long poll.
 #include "control_link_protocol.h"
 #include "control_protocol.h"
 #include "control_roles.h"
-#include "../src/server_roles.h"
-#include "../src/server_link.h"
-#include "../src/server_bans.h"
-#include "../src/server_reports.h"
+#include "../../port/linux/host/server_roles.h"
+#include "../../port/linux/host/server_link.h"
+#include "../../port/linux/host/server_bans.h"
+#include "../../port/linux/host/server_reports.h"
 
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
 
 /* (the files and random bytes, on Linux and Windows) */
-#include "server_host.h"
+#include "../../port/linux/host/server_host.h"
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -130,6 +130,9 @@ static struct
 	char owner[CONTROL_LINK_HANDLE_SIZE];
 	uint8_t seed[CONTROL_LINK_SEED_BYTES];
 	uint8_t secret[CONTROL_LINK_SECRET_BYTES];
+	/* one more each time the credential is made or let go: an answer to a
+	request made with an older one is not taken */
+	uint64_t credential_epoch;
 	/* linking: the code, its poll token, until when; the server's name */
 	char code[CONTROL_LINK_CODE_SIZE];
 	char token[CONTROL_LINK_TOKEN_SIZE];
@@ -157,6 +160,8 @@ static struct
 	/* the commands for the main thread */
 	struct control_link_command commands[MAXIMUM_PENDING];
 	int command_count;
+	/* the bans the site may still send now */
+	struct control_link_ban_budget ban_budget;
 	/* their answers, for the next poll */
 	struct
 	{
@@ -182,6 +187,24 @@ static struct
 	char badge_tier[16];
 	char badge_label[32];
 	unsigned int badge_expires;
+	/* matchmaking: the site's latest reservation, cancel and acknowledged
+	result, for the main thread (server_link_take_match); and the match the
+	game took, whose tickets server_link_check_ticket checks */
+	int match_news;
+	struct control_link_match match_heard;
+	char match_cancel[CONTROL_LINK_MATCH_ID_SIZE];
+	char match_done[CONTROL_LINK_MATCH_ID_SIZE];
+	int has_match_taken;
+	struct control_link_match match_taken;
+	/* the site's clock less this server's when the reservation came (its
+	"now"; 0 when the site didn't say): tickets are checked by the site's
+	time, so a server whose clock is off still takes them */
+	long long match_heard_offset;
+	long long match_offset;
+	/* a donated server's network's latest word, for the main thread
+	(server_link_take_donate) */
+	int donate_news;
+	struct control_link_donate donate_heard;
 } link_state;
 
 /* ---------- private code */
@@ -303,6 +326,7 @@ static void forget_credential(void)
 
 	link_path(path, sizeof(path));
 	unlink(path);
+	link_state.credential_epoch++;
 	crypto_wipe(link_state.seed, sizeof(link_state.seed));
 	crypto_wipe(link_state.secret, sizeof(link_state.secret));
 	link_state.server_id[0] = 0;
@@ -666,6 +690,7 @@ static void run_linking(void)
 			return;
 		}
 		link_state.state = LINK_LINKED;
+		link_state.credential_epoch++;
 		link_state.problem[0] = 0;
 		pthread_mutex_unlock(&link_mutex);
 		server_audit("console", "", CONTROL_ROLE_OWNER, "link", owner, NULL, 1, NULL);
@@ -725,8 +750,10 @@ static int run_poll(void)
 	int status = 0;
 	int sent_results;
 	int extras_sent;
+	uint64_t epoch;
 
 	pthread_mutex_lock(&link_mutex);
+	epoch = link_state.credential_epoch;
 	length = (size_t)snprintf(payload, sizeof(payload), "{\"status\": %s, \"results\": [",
 		link_state.status[0] ? link_state.status : "null");
 	for (index = 0; index < link_state.result_count && length < sizeof(payload); index++)
@@ -776,6 +803,13 @@ static int run_poll(void)
 		return 0;
 	}
 	pthread_mutex_lock(&link_mutex);
+	/* (unlinked, or linked again, while the poll was out: its answer is for
+	a credential the server no longer has) */
+	if (link_state.state != LINK_LINKED || link_state.credential_epoch != epoch)
+	{
+		pthread_mutex_unlock(&link_mutex);
+		return 0;
+	}
 	if (status != 200)
 	{
 		set_problem(status > 0 ? "the site answered HTTP %d" : "%s", status > 0 ? status : 0);
@@ -836,6 +870,33 @@ static int run_poll(void)
 			link_state.roles_hours);
 		if (link_state.heard - link_state.roles_written >= ROLES_CACHE_SECONDS)
 			write_roles_cache();
+	}
+	/* (matchmaking sites) a reservation, a cancel, a result taken: for the
+	main thread */
+	if (poll.has_match)
+	{
+		link_state.match_heard = poll.match;
+		link_state.match_heard_offset = poll.match.site_time ?
+			(long long)poll.match.site_time - (long long)time(NULL) : 0;
+		link_state.match_news |= SERVER_LINK_MATCH_NEW;
+	}
+	else if (poll.match_refused)
+		platform_log("Delta Control: the site's match was not one the server takes (%s): left out", poll.match_refused);
+	if (poll.match_cancel[0])
+	{
+		snprintf(link_state.match_cancel, sizeof(link_state.match_cancel), "%s", poll.match_cancel);
+		link_state.match_news |= SERVER_LINK_MATCH_CANCEL;
+	}
+	if (poll.match_done[0])
+	{
+		snprintf(link_state.match_done, sizeof(link_state.match_done), "%s", poll.match_done);
+		link_state.match_news |= SERVER_LINK_MATCH_DONE;
+	}
+	/* (a donated server's network) its state and line, the digests it wants */
+	if (poll.has_donate)
+	{
+		link_state.donate_heard = poll.donate;
+		link_state.donate_news = 1;
 	}
 	/* (newer sites) the reports it took, what it has of the shared bans, the
 	lists this server takes */
@@ -1012,10 +1073,16 @@ void server_link_begin(void)
 		char *end;
 		long value = strtol(hours, &end, 10);
 
-		if (*end || value < 1 || value > CONTROL_LINK_ROLES_HOURS_MAXIMUM)
+		if (*end || value < 1)
 		{
 			platform_log("Delta Control: HALO_DEDICATED_LINK_ROLE_HOURS is a number of hours from 1 to %d; %d it is",
 				(int)CONTROL_LINK_ROLES_HOURS_MAXIMUM, (int)CONTROL_LINK_ROLES_HOURS_DEFAULT);
+		}
+		else if (value > CONTROL_LINK_ROLES_HOURS_MAXIMUM)
+		{
+			link_state.roles_hours = CONTROL_LINK_ROLES_HOURS_MAXIMUM;
+			platform_log("Delta Control: HALO_DEDICATED_LINK_ROLE_HOURS is at most %d hours; %d it is",
+				(int)CONTROL_LINK_ROLES_HOURS_MAXIMUM, (int)CONTROL_LINK_ROLES_HOURS_MAXIMUM);
 		}
 		else
 			link_state.roles_hours = (int)value;
@@ -1183,7 +1250,10 @@ int server_link_next_command(char *line, int line_size, char *handle, int handle
 		memmove(&link_state.commands[0], &link_state.commands[1],
 			(size_t)(link_state.command_count - 1) * sizeof(link_state.commands[0]));
 		link_state.command_count--;
-		if (!control_link_command_line(command.command, command.reason, line, (size_t)line_size, &why))
+		if (!control_link_command_line(command.command, command.reason, line, (size_t)line_size, &why) ||
+			(control_link_command_bans(command.command) &&
+			!control_link_ban_allowed(&link_state.ban_budget, now_seconds()) &&
+			(why = "too many bans from the site at once; try again in a minute")))
 		{
 			/* (refused here: answered so, and audited) */
 			if (link_state.result_count < MAXIMUM_PENDING)
@@ -1236,6 +1306,213 @@ void server_link_set_status(const char *json)
 	if (link_state.state == LINK_LINKED && strlen(json) < sizeof(link_state.status))
 		snprintf(link_state.status, sizeof(link_state.status), "%s", json);
 	pthread_mutex_unlock(&link_mutex);
+}
+
+/* ---------- donated servers (server_link.h) */
+
+int server_link_take_donate(struct server_link_donate *donate)
+{
+	int news;
+	int index;
+
+	pthread_mutex_lock(&link_mutex);
+	news = link_state.donate_news;
+	link_state.donate_news = 0;
+	if (news)
+	{
+		const struct control_link_donate *heard = &link_state.donate_heard;
+
+		memset(donate, 0, sizeof(*donate));
+		snprintf(donate->state, sizeof(donate->state), "%s", heard->state);
+		snprintf(donate->line, sizeof(donate->line), "%s", heard->line);
+		for (index = 0; index < heard->wanted_count && index < SERVER_LINK_DONATE_WANTED; index++)
+			snprintf(donate->wanted[donate->wanted_count++], SERVER_LINK_DONATE_MAP_SIZE, "%s", heard->wanted[index]);
+		for (index = 0; index < heard->problem_count && index < SERVER_LINK_DONATE_PROBLEMS; index++)
+		{
+			snprintf(donate->problems[donate->problem_count++], SERVER_LINK_DONATE_PROBLEM_SIZE, "%s",
+				heard->problems[index]);
+		}
+	}
+	pthread_mutex_unlock(&link_mutex);
+	return news;
+}
+
+int server_link_donate_check(const char *domain, const char *handle, const char *invite, char *clean_invite,
+	char *why, int why_size)
+{
+	const char *url = getenv("HALO_DEDICATED_LINK_URL");
+	char made[512];
+
+	if (!control_link_donate_domain_valid(domain))
+	{
+		snprintf(why, (size_t)why_size, "--donate takes a network's domain, such as chupathingy.org (lowercase, "
+			"no https:// and no path)");
+		return 0;
+	}
+	if (!handle || !control_link_donate_handle_valid(handle))
+	{
+		snprintf(why, (size_t)why_size, "--donor takes the name you are credited by: 1 to 24 letters, digits, "
+			"spaces, _, . and -");
+		return 0;
+	}
+	if (!invite || !control_link_donate_invite_clean(invite, clean_invite))
+	{
+		snprintf(why, (size_t)why_size, "--donate-invite takes the invite the network's staff gave you (ABCD-EFGH)");
+		return 0;
+	}
+	/* (the link goes to the network the server is donated to, and nowhere
+	else. With no address set: the one the link would use (HALO_NET_BROWSER,
+	else the built-in site's) when it is that network's, else the domain's) */
+	if (!url || !url[0])
+	{
+		const char *usual = getenv("HALO_NET_BROWSER");
+
+		if (!usual || !usual[0])
+			usual = "https://stats.chupathingy.org";
+		if (control_link_donate_url_matches(usual, domain))
+			snprintf(made, sizeof(made), "%s", usual);
+		else
+			snprintf(made, sizeof(made), "https://%s", domain);
+#ifdef _WIN32
+		{
+			char variable[sizeof(made) + 32];
+
+			snprintf(variable, sizeof(variable), "HALO_DEDICATED_LINK_URL=%s", made);
+			_putenv(variable);
+		}
+#else
+		setenv("HALO_DEDICATED_LINK_URL", made, 1);
+#endif
+		url = made;
+	}
+	if (!control_link_url_allowed(url) || !control_link_donate_url_matches(url, domain))
+	{
+		snprintf(why, (size_t)why_size, "HALO_DEDICATED_LINK_URL is not %s's address: a donated server links to "
+			"the network it is donated to", domain);
+		return 0;
+	}
+	{
+		const char *setting = getenv("HALO_DEDICATED_LINK");
+
+		if (setting && (!strcmp(setting, "0") || !strcasecmp(setting, "false") || !strcasecmp(setting, "no") ||
+			!strcasecmp(setting, "off")))
+		{
+			snprintf(why, (size_t)why_size, "HALO_DEDICATED_LINK is off: a donated server needs its link");
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int server_link_donate_map_valid(const char *name)
+{
+	return control_link_donate_map_valid(name);
+}
+
+void server_link_mask_address(char *text)
+{
+	control_link_mask_address(text);
+}
+
+/* ---------- matchmaking (server_link.h) */
+
+int server_link_take_match(struct server_link_match *match, char *cancel, char *done)
+{
+	int news;
+	int index;
+
+	pthread_mutex_lock(&link_mutex);
+	news = link_state.match_news;
+	link_state.match_news = 0;
+	if (news & SERVER_LINK_MATCH_NEW)
+	{
+		const struct control_link_match *heard = &link_state.match_heard;
+
+		memset(match, 0, sizeof(*match));
+		snprintf(match->id, sizeof(match->id), "%s", heard->id);
+		snprintf(match->playlist, sizeof(match->playlist), "%s", heard->playlist);
+		snprintf(match->map, sizeof(match->map), "%s", heard->map);
+		snprintf(match->game_type, sizeof(match->game_type), "%s", heard->game_type);
+		snprintf(match->loadout, sizeof(match->loadout), "%s", heard->loadout);
+		match->teams = heard->teams;
+		match->minimum_players = heard->minimum_players;
+		match->bots = heard->bots;
+		/* (the site's expiry by this server's clock: the site said its own
+		time with the reservation, "now") */
+		{
+			long long expires = heard->expires ? (long long)heard->expires - link_state.match_heard_offset : 0;
+
+			match->expires = expires <= 0 ? (heard->expires ? 1u : 0u) :
+				expires > 0xFFFFFFFFll ? 0xFFFFFFFFu : (unsigned int)expires;
+		}
+		match->player_count = heard->player_count;
+		for (index = 0; index < heard->player_count && index < SERVER_LINK_MATCH_PLAYERS; index++)
+		{
+			memcpy(match->players[index].account, heard->players[index].account, 16);
+			match->players[index].slot = heard->players[index].slot;
+			match->players[index].team = heard->players[index].team;
+			match->players[index].players = heard->players[index].players;
+			match->players[index].profile = heard->players[index].profile;
+		}
+	}
+	snprintf(cancel, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_CANCEL ? link_state.match_cancel : "");
+	snprintf(done, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_DONE ? link_state.match_done : "");
+	pthread_mutex_unlock(&link_mutex);
+	return news;
+}
+
+void server_link_use_match(const char *id)
+{
+	int taken;
+	long long offset;
+
+	pthread_mutex_lock(&link_mutex);
+	link_state.has_match_taken = id && id[0] && !strcmp(id, link_state.match_heard.id);
+	link_state.match_offset = 0;
+	if (link_state.has_match_taken)
+	{
+		link_state.match_taken = link_state.match_heard;
+		link_state.match_offset = link_state.match_heard_offset;
+	}
+	else
+		memset(&link_state.match_taken, 0, sizeof(link_state.match_taken));
+	taken = link_state.has_match_taken;
+	offset = link_state.match_offset;
+	pthread_mutex_unlock(&link_mutex);
+	/* (a clock far from the site's: said, as the tickets are checked by the
+	site's time) */
+	if (taken && (offset > 10 || offset < -10))
+	{
+		platform_log("Delta Control: this server's clock is %lld s %s the site's; match tickets are checked by the "
+			"site's", offset < 0 ? -offset : offset, offset < 0 ? "ahead of" : "behind");
+	}
+}
+
+int server_link_check_ticket(const unsigned char *ticket, unsigned int now, unsigned char *account, int *slot,
+	int *team, int *players, int *profile, const char **why)
+{
+	struct control_link_ticket read;
+	int check;
+
+	pthread_mutex_lock(&link_mutex);
+	if (!link_state.has_match_taken || link_state.state != LINK_LINKED)
+	{
+		pthread_mutex_unlock(&link_mutex);
+		*why = "no match here";
+		return -1;
+	}
+	check = control_link_check_ticket(ticket, &link_state.match_taken, link_state.server_id,
+		(uint32_t)((long long)now + link_state.match_offset), &read);
+	pthread_mutex_unlock(&link_mutex);
+	*why = control_link_ticket_check_name(check);
+	if (check != CONTROL_LINK_TICKET_GOOD)
+		return check;
+	memcpy(account, read.account, 16);
+	*slot = read.slot;
+	*team = read.team;
+	*players = read.players;
+	*profile = read.profile;
+	return 0;
 }
 
 /* ---------- the badge (docs/server-badges.md) */

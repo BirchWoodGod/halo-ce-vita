@@ -56,6 +56,8 @@ void *posix_browser_certificates(void);
 int posix_browser_private_key(const char *path, unsigned char *key, int size);
 /* the same for the device key (its own log lines: it can always be made again) */
 int posix_browser_device_key(const char *path, unsigned char *key, int size);
+/* the same for the key bans' addresses are kept with (network_distributed.c) */
+int posix_browser_ban_key(const char *path, unsigned char *key, int size);
 int posix_browser_replace_key(const char *path, const unsigned char *key, int size);
 
 #endif

@@ -7,12 +7,15 @@ in every build of both): our host with their client, and their host with
 our client. Each direction plays Slayer to a short score on an Xbox map,
 with the client leaving part way and coming back (a new copy, joining the
 game in progress), then CTF. A ChupathingyCE dedicated server can also take
-an OpenCE client and one of ours (--server).
+an OpenCE client and one of ours (--server). With --server-gametype gun_game
+or infection, or a game type file (--server-gametype-file, played by its
+name from the server's admin/gametypes/), the server plays that mode, and
+our client must show the mode and the file's settings.
 
     python3 tools/crossplay_test.py build --repo . --ref v0.7.0b --out /tmp/ours --server
     python3 tools/crossplay_test.py build --repo ../opence --ref build-145 --out /tmp/theirs
     python3 tools/crossplay_test.py run \\
-        --ours /tmp/ours/build/linux/chupathingy --theirs /tmp/theirs/build/linux/halo \\
+        --ours /tmp/ours/build/linux/chupathingy --theirs /tmp/theirs/build/linux/opence \\
         --server /tmp/ours/build/server-x86/chupathingyce-server \\
         --maps ~/halo/maps --ours-table table.json --work /tmp/crossplay --out result.json
     python3 tools/crossplay_test.py check --work /tmp/crossplay --out result.json
@@ -29,6 +32,10 @@ for our copies: how a build is made to announce, and join, an OpenCE number
 its built-in table doesn't have yet, which is the claim the test checks
 before a published table makes it. Without it ours uses what it was built
 with. Nothing reaches the internet or a list server.
+
+CROSSPLAY_WRAP, when set, is a command each copy runs under, given the
+copy's folder and its game: the cross-play gate runs each in a sandbox of
+its own (the command repository's tools/crossplay_sandbox.py, copy).
 
 **Baselines.** Each build also plays itself the same way (control-ours,
 control-theirs), at the same time. A step that fails across builds but
@@ -51,9 +58,9 @@ game ticks on every machine):
 | client_damage | the client's shots reach the host (its reports dealt) |
 | score | at the end of the Slayer game both machines agree on every player's score, kills and deaths, and someone has the variant's score |
 | end_of_game | both machines reach the end (scores shown), then both play the next game (CTF) |
-| rejoin | the client leaves; a new copy joins the game in progress, plays with both players and sees a death |
+| rejoin | the client leaves; a new copy joins the game in progress, plays with both players and sees a death (in a mode game, a team game, the late client leaves instead when it is on the host's team, as a team game whose other team is gone ends; the new copy comes back at its address) |
 | stability | no copy stops by itself (assertions a release build logs and goes on from are warnings) |
-| line_of_sight | (control-ours only, where the first client's test shots also go through walls, `debug.network_test_shoot_walls`) the host refuses some of the shots through walls for want of a line of sight, and no more refusals than shots through walls (`network.hit_line_of_sight`); counted even though it is a baseline |
+| line_of_sight | (control-ours only, where the first client's test shots also go through walls, `debug.network_test_shoot_walls`) the host logs (or, with `network.hit_line_of_sight` on, refuses) no more shots for want of a line of sight than went through walls, and some when any were hidden (no line from the camera to the target's edges; the host also tries points beside the camera, so it may take the rest); counted even though it is a baseline |
 
 A Grifball direction (grifball; docs/bomb.md) has our host play Grifball, a
 game type only machines with Delta Peer's bomb capability play, with an
@@ -69,15 +76,23 @@ OpenCE client joining its lobby and another its game in progress:
 The ours-host direction is the check that a normal game with the same host
 build is unchanged.
 
-The game modes directions (swat, hardcore; docs/modes.md) play SWAT then
-CTF, and Hardcore Slayer then CTF, our host with their client and their host
-with ours (--only swat, --only hardcore), with the usual steps and one of
-the mode's own:
+The game modes directions (swat, hardcore, gun_game, infection;
+docs/modes.md) play the mode then CTF, our host with their client and their
+host with ours (--only swat, --only hardcore, --only gun_game, --only
+infection; one way alone with --only swat-ours-host or swat-theirs-host),
+with the usual steps and one of the mode's own:
 
 | Step | Pass when |
 | --- | --- |
 | no_shields | (swat) no living player on either machine ever logs a shield above zero |
-| restore | (hardcore) after each kill the killer's health reads full on the host within 2 s |
+| restore | (hardcore) after each kill the killer's health reads full on the host within 2 s (or, hit again within that second, above its reading before the kill) |
+| levels | (gun_game) every machine logs the host's score to win, the map's weapon list's length (1 to 8), every second; and on our machines nearly every living player holds one weapon, on our host their level's |
+| roles | (infection) every machine has each player on the host's team at the same seconds, with a zombie and a human seen on each; and on our machines the round leaves waiting, a living zombie holds one skull and nothing else, and no human holds one |
+
+Gun Game is won at the weapon list's length, whatever the test's score, and
+Infection by its round (no score ends it: the score step there is the two
+machines' tables alone). In Infection the client that leaves is one whose
+team keeps another player, so the round goes on.
 
 The result, JSON:
 
@@ -86,9 +101,20 @@ The result, JSON:
         "detail": "...", "baseline_fails": false}, ...}, "warnings": [...],
         "versions": [...], "logs": "<folder>"}, ...]}
 
+OpenCE's game is build/linux/opence from build-616; build/linux/halo is a
+launcher that starts the opence beside it (and was the game before). Either
+works as --theirs: each copy gets the other one too where it is there.
+
+A copy that exits by itself within a few seconds, with an error status and
+before its network test logs anything, never started (a binary or a library
+missing beside it): its direction's versions step (the server's join steps)
+says "the build did not start (exited in N s: its last output line)", and
+the result marks the direction "did_not_start", which is not a cross-play
+result.
+
 Exit status 0 for a pass, 1 for a fail, 2 for a broken run (a binary or the
 maps missing). Linux (loopback addresses 127.0.0.10 to .79 need nothing set
-up there); 3 to 4 minutes, every direction at once, 11 copies at most.
+up there); 5 to 7 minutes, every direction at once, 11 copies at most.
 """
 
 import argparse
@@ -96,6 +122,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import statistics
@@ -112,15 +139,34 @@ START_DELAY = 4           # seconds from the host's setup to its start (network_
                           # client's team change (5 s after it joins), after which OpenCE's host starts no game
 KILL_INTERVAL = 5         # the host kills the last player this often (network_test_kill)
 SHOOT_INTERVAL = 2        # each machine hits the next this often (network_test_shoot)
-SCORE_TO_WIN = 4          # Slayer's score (network_test_score)
+SCORE_TO_WIN = 8          # Slayer's score (network_test_score) on our hosts: long enough a first game
+                          # that the returning copy (an OpenCE one takes 10 s or more to join a game in
+                          # progress) still finds it under way
+THEIR_HOST_SCORE = 6      # ... on OpenCE's, whose kills come slower (its scripted killer differs)
 LATE_AT = 5               # seconds into the first game a second client joins it in progress ("late")
 LEAVE_AT = 11             # ... the first client quits, once the late client plays (else LEAVE_LIMIT)
 LEAVE_LIMIT = 30          # ... or then at the latest
+LATE_PLAYS_BEFORE_LEAVING = 8  # ... or, the late client leaving instead (a mode game), once it played this long
 BACK_AT = 14              # ... and comes back, a new copy on its address ("back"), as long after its leave
 SECOND_GAME_PLAY = 30     # seconds of the second game (CTF) played before a direction ends
 QUIET_LIMIT = 45          # ... or seconds the host logs no play after the first game, before it ends
 NO_GAME_LIMIT = 90        # ... or seconds with no game at all
-HARD_LIMIT = 300          # everything stops
+HARD_LIMIT = 420          # everything stops
+INFECTION_LIMIT = 560     # ... an Infection direction: its round may last the 5-minute limit
+INFECTION_KILL_INTERVAL = 50  # ... and its scripted kills and test shots come this often
+MODES = ("swat", "hardcore", "gun_game", "infection")
+MODE_STEP = {"swat": "no_shields", "hardcore": "restore", "gun_game": "levels", "infection": "roles"}
+GUN_GAME_LINE = re.compile(r"network test: gun game: tick (\d+) player (\d+) score (-?\d+) of (-?\d+) "
+    r"level's weapon \"(.*?)\" holds (\d+): \"(.*?)\"")
+INFECTION_LINE = re.compile(r"network test: infection: tick (\d+) phase (\d+) player (\d+) role (\d+) team (\d+) "
+    r"score (-?\d+) speed ([\d.]+) (alive|dead) weapons (\d+) skulls (\d+)")
+MODE_START_DELAY = 14     # ... a team mode game on our host: after the OpenCE client's team change
+                          # (its first settings put it on the host's team, then it changes 5 s after
+                          # joining); a build whose lobby didn't wait for both teams in a game that
+                          # may start alone started it with one team, which ended at once
+                          # (network_rules_lobby_needs_both_teams)
+EARLY_EXIT = 10           # a copy that exits by itself (error status) within this many seconds,
+                          # before its network test logs a line, did not start
 SERVER_RUN_SECONDS = 120
 GRIFBALL_LATE_AT = 8      # seconds into the Grifball game the second OpenCE client joins it
 GRIFBALL_PLAY = 45        # seconds of the Grifball game played before the direction ends
@@ -131,6 +177,15 @@ GRIFBALL_PLAY = 45        # seconds of the Grifball game played before the direc
 # test's clients do, 5 s after joining, and again in each lobby), and drops
 # a lobby quiet for 15 s, so the second game's start is a race it can lose.
 THEIR_HOST_QUIRKS = {"next_game"}
+
+# an OpenCE build's game and its launcher: whichever --theirs names, the
+# other is copied beside it too (build-616 on: halo starts the opence beside it)
+SIBLINGS = ("opence", "halo")
+
+# a program each copy runs under, given its folder and its game (a sandbox:
+# the cross-play gate runs each copy where it can write its own folder
+# alone, and sees neither the other copies' nor the results); none, the game
+WRAP = shlex.split(os.environ.get("CROSSPLAY_WRAP", ""))
 
 TICKS_PER_SECOND = 30
 DEATH_SEEN_TICKS = 2 * TICKS_PER_SECOND
@@ -164,6 +219,7 @@ class Copy:
         self.process = None
         self.output = None
         self.returncode = None
+        self.started_at = None
         if binary is None:
             return  # (a run's logs read again)
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -171,6 +227,12 @@ class Copy:
             os.makedirs(os.path.join(self.folder, sub))
         self.binary = os.path.join(self.folder, "bin", os.path.basename(binary))
         shutil.copy2(binary, self.binary)
+        # (a launcher's game, or a game's launcher, beside it as in the build)
+        if os.path.basename(binary) in SIBLINGS:
+            for sibling in SIBLINGS:
+                source = os.path.join(os.path.dirname(binary), sibling)
+                if sibling != os.path.basename(binary) and os.path.isfile(source):
+                    shutil.copy2(source, os.path.join(self.folder, "bin", sibling))
         # (a portable build's own libraries, libSDL3.so.0, beside the game,
         # where it loads them from)
         for library in glob.glob(os.path.join(os.path.dirname(binary), "lib*.so*")):
@@ -200,11 +262,17 @@ class Copy:
             "HALO_NET_ONLINE": "false",
             "HALO_NET_LIST_GAMES": "false",
             "HALO_NET_REPORT_GAMES": "false",
+            "HALO_NET_REPORT_HOSTED": "false",
+            "HALO_NET_REPORT_EVENTS": "false",
             "HALO_NET_BROWSER": "http://127.0.0.1:9",
+            # (no map repository either: a test copy reaches nothing outside)
+            "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9",
             "HALO_NET_JOIN_FROM_CLIPBOARD": "false",
             "HALO_NET_ALLOW_UPNP": "false",
             "HALO_DEDICATED_PUBLIC": "false",
             "SDL_VIDEO_DRIVER": "dummy",
+            # (muted: nobody listens to a test copy)
+            "HALO_VOLUME": "0",
             "SDL_AUDIO_DRIVER": "dummy",
         }
         if "LD_LIBRARY_PATH" in os.environ:
@@ -217,7 +285,8 @@ class Copy:
 
     def start(self):
         self.output = open(os.path.join(self.folder, "out.log"), "wb")
-        self.process = subprocess.Popen([self.binary], cwd=os.path.join(self.folder, "data"), env=self.env,
+        self.started_at = time.time()
+        self.process = subprocess.Popen(WRAP + [self.folder, self.binary] if WRAP else [self.binary], cwd=os.path.join(self.folder, "data"), env=self.env,
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True)
         log(f"{self.name}: started")
 
@@ -236,6 +305,10 @@ class Copy:
             self.returncode = "stopped by the test"
         else:
             self.returncode = self.process.returncode
+            # (how long it ran, kept beside its logs for the checks, and for
+            # check's run of them later)
+            with open(os.path.join(self.folder, "exit.json"), "w") as file:
+                json.dump({"status": self.returncode, "seconds": round(time.time() - self.started_at, 1)}, file)
         self.output.close()
         self.process = None
 
@@ -248,6 +321,25 @@ class Copy:
 
     def out(self):
         return self.read("out.log")
+
+    def not_started(self):
+        """How the copy failed to start, or None: it exited by itself with
+        an error status within EARLY_EXIT seconds, its network test having
+        logged nothing (an OpenCE build-616 halo without its opence beside it
+        prints "Expected the opence executable beside halo." and exits 1)"""
+        lines = self.read("exit.json")
+        if not lines:
+            return None
+        try:
+            exited = json.loads("\n".join(lines))
+        except ValueError:
+            return None
+        output = self.out()
+        if exited.get("status") in (0, None) or exited.get("seconds", EARLY_EXIT) >= EARLY_EXIT or \
+                any("network test:" in line for line in output):
+            return None
+        last = next((line.strip() for line in reversed(output) if line.strip()), "no output")
+        return f"the build did not start (exited in {exited['seconds']:.0f} s: {last})"
 
     def debug(self):
         # (ChupathingyCE keeps it in the save root's logs folder since #1148,
@@ -384,6 +476,26 @@ def progress(copy):
     return games
 
 
+def latest_teams(copy):
+    """Each machine's team in a running copy's last logged second
+    (machine: team), from its players' lines; empty if none yet."""
+    last = None
+    try:
+        with open(os.path.join(copy.folder, "out.log"), "rb") as file:
+            for line in file:
+                if b"network test: tick " in line:
+                    last = line
+    except OSError:
+        return {}
+    if last is None:
+        return {}
+    text = last.decode("utf-8", "replace")
+    match = TICK_LINE.search(text)
+    if not match:
+        return {}
+    return {int(player.group(13)): int(player.group(12)) for player in PLAYER.finditer(match.group(2))}
+
+
 def distance(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
 
@@ -394,8 +506,10 @@ def step(passed, detail):
     return {"pass": bool(passed), "detail": detail}
 
 
-def check_direction(host, client, late, back, variants):
-    """The steps of one direction, from the host's and its clients' logs."""
+def check_direction(host, client, late, back, variants, leaver="first", score_to_win=SCORE_TO_WIN, teams=False):
+    """The steps of one direction, from the host's and its clients' logs
+    (leaver: which client left game 1 and came back, first or late;
+    score_to_win: the host's; teams: a team game, won by a team's score)."""
     steps = {}
     host_games, scripted = read_games(host.out())
     clients = []
@@ -494,16 +608,21 @@ def check_direction(host, client, late, back, variants):
     steps["client_damage"] = step(dealt > 0, f"the clients reported {sent} hits; the host dealt {dealt}, refused {rejected}")
 
     # hits through walls (our clients' test shots with debug.network_test_shoot_walls)
-    # refused for want of a line of sight, and no more than them (network.hit_line_of_sight)
+    # logged (refused with network.hit_line_of_sight on) for want of a line of sight, and no more than them
     if host.kind == "ours" and all(copy.kind == "ours" for copy, _ in clients):
         counts = [int(match.group(1)) for line in host.out() for match in [SIGHT_COUNTER.search(line)] if match]
         shots = [line for copy, _ in clients for line in copy.out() if "network test: player" in line and "shoots player" in line]
         walled = sum("through a wall" in line for line in shots)
+        # (the host takes a shot any of the shooter's points sees, a little to
+        # either side and above the camera too: one the camera's line alone
+        # missed may be in sight there, so some are owed only by the hidden
+        # ones, which no line from the camera to the target's edges reaches)
+        hidden = sum("(hidden)" in line for line in shots)
         if counts and walled:
             sight = max(counts)
-            steps["line_of_sight"] = step(0 < sight <= walled,
-                f"the clients' test shots: {len(shots) - walled} in sight, {walled} through walls; the host refused "
-                f"{sight} for want of a line of sight")
+            steps["line_of_sight"] = step(sight <= walled and (sight > 0 or not hidden),
+                f"the clients' test shots: {len(shots) - walled} in sight, {walled} through walls ({hidden} hidden); "
+                f"the host logged or refused {sight} for want of a line of sight")
 
     # the first game's end, on the host and the client there then
     first = host_games[0]
@@ -513,10 +632,18 @@ def check_direction(host, client, late, back, variants):
     def table(players):
         return {index: (state["score"], state["kills"], state["deaths"]) for index, state in (players or {}).items()}
 
-    reached = max((score for score, _, _ in table(host_end).values()), default=0) >= SCORE_TO_WIN
+    # (a player's score, or in a team game a team's: its players' together)
+    team_scores = {}
+    for state in (host_end or {}).values():
+        team_scores[state["team"]] = team_scores.get(state["team"], 0) + state["score"]
+    best = max([score for score, _, _ in table(host_end).values()] + (list(team_scores.values()) if teams else []),
+        default=0)
+    reached = score_to_win is None or best >= score_to_win
     steps["score"] = step(host_end is not None and table(host_end) == table(client_end) and reached,
         f"at the end of game 1 (player: score, kills, deaths) the host {table(host_end) or 'never ended'}, the client "
-        f"{table(client_end) or 'never ended'}; to win {SCORE_TO_WIN}")
+        f"{table(client_end) or 'never ended'}; "
+        + ("no score ends this game" if score_to_win is None else f"to win {score_to_win}")
+        + (" (a team's)" if teams and score_to_win is not None else ""))
     second = len(host_games) >= 2 and any(entry[2] for entry in host_games[1].ticks)
     second_client = any(game.host_game == 1 and any(entry[2] for entry in game.ticks) for _, game, _ in pairs)
     # (back in the lobby: the client's log after the game's end)
@@ -562,36 +689,125 @@ def check_direction(host, client, late, back, variants):
         role = copy.name.split("/")[-1]
         parts.append(f"{role}: joined {joined}, into game 1 in progress {in_progress}"
             + (f" (from tick {games[0].first()})" if games else "") + f", {both} s with the others, a death seen {death}")
-    # (the first client's last second before the host's game 1 ended)
-    left = bool(clients[0][1]) and clients[0][1][0].host_game == 0 and bool(host_games) and \
-        clients[0][1][-1].last() < host_games[0].last() - 3 * TICKS_PER_SECOND
-    steps["rejoin"] = step(passed and left, f"the first client left game 1: {left}; " + "; ".join(parts))
+    # (the leaving client's last second before the host's game 1 ended)
+    _, left_games = clients[1 if leaver == "late" else 0]
+    left = bool(left_games) and left_games[0].host_game == 0 and bool(host_games) and \
+        left_games[-1].last() < host_games[0].last() - 3 * TICKS_PER_SECOND
+    steps["rejoin"] = step(passed and left, f"the {leaver} client left game 1: {left}; " + "; ".join(parts))
     return steps, versions
 
 
-def check_server(server, theirs, ours):
+def overlapping(game, others):
+    """The one of another machine's games whose seconds span most of this
+    one's (a new game starts its ticks again), or None"""
+    def overlap(other):
+        return min(game.last(), other.last()) - max(game.first(), other.first())
+    found = [other for other in others if other.ticks and overlap(other) > 0]
+    return max(found, key=overlap) if found else None
+
+
+def around(game, tick):
+    """A game's seconds around a tick: (before, after, share), the same one
+    twice (share 0) when it logged that tick, else the two a second apart at
+    most on either side and how far between them the tick is; None if not"""
+    import bisect
+    ticks = [entry[0] for entry in game.ticks]
+    index = bisect.bisect_left(ticks, tick)
+    if index < len(ticks) and ticks[index] == tick:
+        return game.ticks[index][1], game.ticks[index][1], 0.0
+    if 0 < index < len(ticks) and ticks[index] - ticks[index - 1] <= TICKS_PER_SECOND:
+        return game.ticks[index - 1][1], game.ticks[index][1], (tick - ticks[index - 1]) / (ticks[index] - ticks[index - 1])
+    return None
+
+
+def server_mode_of(args):
+    """The server's mode and its game type file's settings: (mode or None,
+    {setting: value}). The mode is the game type's name, or its file's base."""
+    settings = {}
+    mode = getattr(args, "server_gametype", None) if getattr(args, "server_gametype", None) in ("gun_game", "infection") else None
+    path = getattr(args, "server_gametype_file", None)
+    if path:
+        for line in open(path):
+            found = re.match(r'\s*(\w+)\s*=\s*"?([\w.-]+)"?', line)
+            if found:
+                settings[found.group(1)] = found.group(2)
+        if settings.get("base") in ("gun_game", "infection"):
+            mode = settings["base"]
+        elif settings.get("mode") in ("gun_game", "infection"):
+            mode = settings["mode"]
+    return mode, settings
+
+
+def check_server_mode(ours, mode, settings, steps):
+    """A mode game on our server: our client shows the mode, and what the
+    game type file set (Infection's zombie speed, Gun Game's weapon order
+    and score to win)."""
+    out = ours.out()
+    if mode == "infection":
+        lines = [match for line in out for match in [INFECTION_LINE.search(line)] if match]
+        speed = int(settings.get("zombie_speed", 150)) / 100.0
+        phases = sorted({int(match.group(2)) for match in lines})
+        zombies = [match for match in lines if int(match.group(2)) == 2 and int(match.group(4)) == 2 and
+            match.group(8) == "alive"]
+        humans = [match for match in lines if int(match.group(2)) == 2 and int(match.group(4)) == 1 and
+            match.group(8) == "alive"]
+        right = sum(1 for match in zombies if abs(float(match.group(7)) - speed) < 0.01)
+        skulls = sum(1 for match in zombies if int(match.group(9)) == 1 and int(match.group(10)) == 1)
+        steps["mode"] = step(2 in phases and zombies and humans and right >= 0.9 * len(zombies) and
+            skulls >= 0.8 * len(zombies),
+            f"infection on our client: {len(lines)} lines, phases {phases}; living zombie seconds {len(zombies)}, "
+            f"at speed {speed:.2f} {right}, with their skull alone {skulls}; living human seconds {len(humans)}")
+    elif mode == "gun_game":
+        lines = [match for line in out for match in [GUN_GAME_LINE.search(line)] if match]
+        to_win = sorted({int(match.group(4)) for match in lines})
+        order = settings.get("weapon_order", "strongest")
+        first = {"strongest": "rocket", "weakest": "pistol"}.get(order)
+        at_zero = [match for match in lines if int(match.group(3)) == 0]
+        right = sum(1 for match in at_zero if first and first in match.group(5).lower() and
+            "plasma" not in match.group(5).lower())
+        held = sum(1 for match in lines if int(match.group(6)) == 1 and match.group(5) == match.group(7))
+        steps["mode"] = step(bool(lines) and len(to_win) == 1 and 1 <= to_win[0] <= 8 and
+            (first is None or (at_zero and right == len(at_zero))) and held >= 0.85 * len(lines),
+            f"gun game on our client: {len(lines)} lines, score to win {to_win}; weapon order {order}: "
+            f"level 0's weapon {sorted({match.group(5) for match in at_zero})} ({right} of {len(at_zero)} right); "
+            f"the level's weapon held alone {held}")
+
+
+def check_server(server, theirs, ours, mode=None, settings=None):
     """A dedicated server of ours with their client and ours: both join and
     play the server's game and see the same game (each other's player where
     the other has it, the same kills and deaths). The network test's
     scripted kills and shots are a host's, which a server doesn't run, so
-    this is the clients' agreement only."""
+    this is the clients' agreement only. A mode game is checked on our
+    client too (check_server_mode)."""
     steps = {}
+    if mode:
+        check_server_mode(ours, mode, settings or {}, steps)
     games = {copy.name: read_games(copy.out())[0] for copy in (theirs, ours)}
     for copy in (theirs, ours):
         played = sum(game.both() for game in games[copy.name])
         steps[f"join_{copy.kind}"] = step(played >= 10, f"{copy.name}: {played} s played with both players")
-    ticks = {entry[0]: entry[1] for game in games[theirs.name] for entry in game.ticks}
+    # (a client that got into the game after it began logs its seconds at
+    # other ticks than the other client: each second of ours is compared with
+    # theirs at the same tick, or between their two seconds around it)
     gaps, agree, differ = [], 0, []
     for game in games[ours.name]:
+        other_game = overlapping(game, games[theirs.name])
+        if not other_game:
+            continue
         for tick, players, *_ in game.ticks:
-            other = ticks.get(tick)
-            if not other or len(other) != len(players) or len(players) < 2:
+            found = around(other_game, tick)
+            if not found:
+                continue
+            before, after, share = found
+            if len(before) != len(players) or len(after) != len(players) or len(players) < 2:
                 continue
             for index, state in players.items():
-                seen = other.get(index)
-                if state["alive"] and seen and seen["alive"]:
-                    gaps.append(distance(state["position"], seen["position"]))
-            if tally(players) == tally(other):
+                seen, next_seen = before.get(index), after.get(index)
+                if state["alive"] and seen and seen["alive"] and next_seen and next_seen["alive"]:
+                    position = tuple(a + (b - a) * share for a, b in zip(seen["position"], next_seen["position"]))
+                    gaps.append(distance(state["position"], position))
+            if tally(players) in (tally(before), tally(after)):
                 agree += 1
             else:
                 differ.append(tick)
@@ -601,6 +817,15 @@ def check_server(server, theirs, ours):
         if gaps else "no second logged by both clients; ") +
         f"kills and deaths the same at {agree} seconds, different at {len(differ)} (two allowed: a second's lag)")
     return steps
+
+
+def not_started(copies):
+    """One line for the copies that never started, or None"""
+    found = [(copy.name.split("/")[-1], copy.not_started()) for copy in copies]
+    found = [(name, text) for name, text in found if text]
+    if not found:
+        return None
+    return "; ".join(f"{name}: {text}" for name, text in found)
 
 
 def stability(copies):
@@ -647,10 +872,14 @@ def check_mode(mode, host, client, late, back, steps):
     machine, Hardcore's restore of the killer on the host."""
     host_games, _ = read_games(host.out())
     if not host_games:
-        steps["no_shields" if mode == "swat" else "restore"] = step(False, "not reached: no game")
+        steps[MODE_STEP[mode]] = step(False, "not reached: no game")
         return
     first = host_games[0]
-    if mode == "swat":
+    if mode == "gun_game":
+        check_gun_game(host, (client, late, back), host_games, steps)
+    elif mode == "infection":
+        check_infection(host, (client, late, back), host_games, steps)
+    elif mode == "swat":
         # (the first game's seconds alone, on each machine: the second game
         # is CTF, with shields)
         shields = []
@@ -668,23 +897,176 @@ def check_mode(mode, host, client, late, back, steps):
         steps["no_shields"] = step(not shields, "no living player logged a shield above zero on any machine" if not shields
             else f"shields above zero (copy, tick, player, shield): {shields[:8]}")
     else:
-        restored, missed = 0, []
+        restored, missed, hit_after = 0, [], 0
         before = {}
+        health_before = {}
         for tick, players, *_ in first.ticks:
             for index, state in players.items():
                 if index in before and state["kills"] > before[index]:
                     # (the killer, whichever player it is (the scripted
                     # killer differs by direction), back to full within 2 s)
                     later = [entry[1].get(index) for entry in first.ticks if tick <= entry[0] <= tick + 2 * TICKS_PER_SECOND]
-                    full = any(killer and killer["alive"] and killer["health"] >= 0.99 for killer in later)
-                    if full:
+                    alive = [killer for killer in later if killer and killer["alive"]]
+                    full = any(killer["health"] >= 0.99 for killer in alive)
+                    # (or restored and hit again before the next second's
+                    # line: the health a second after the kill is above the
+                    # last before it, which a body's health never is by
+                    # itself, and the shots of a three-player game come
+                    # every second or so)
+                    previous = health_before.get(index)
+                    risen = bool(alive) and previous is not None and alive[0]["health"] > previous + 0.005
+                    if full or risen:
                         restored += 1
-                    elif any(killer and killer["alive"] for killer in later):
-                        missed.append((tick, index, [killer["health"] for killer in later if killer and killer["alive"]]))
+                        hit_after += 0 if full else 1
+                    elif alive:
+                        missed.append((tick, index, [killer["health"] for killer in alive]))
                 before[index] = state["kills"]
+                if state["alive"]:
+                    health_before[index] = state["health"]
+                else:
+                    health_before.pop(index, None)
         steps["restore"] = step(restored > 0 and not missed,
             f"{restored} kill(s) with the killer's health back to full on the host within 2 s"
-            + (f"; not restored (tick, victim, killer's health after): {missed[:6]}" if missed else ""))
+            + (f" ({hit_after} of them hit again within the second, their health still above the last before the kill)"
+               if hit_after else "")
+            + (f"; not restored (tick, killer, killer's health after): {missed[:6]}" if missed else ""))
+
+
+def first_game_lines(copy, pattern, games):
+    """A copy's mode lines (the matches of pattern) from its part of the
+    host's first game (games: its games that are that one, the first in its
+    log): those before its log's first second of a later game."""
+    found = []
+    ticks_seen = 0
+    limit = sum(len(game.ticks) for game in games)
+    for line in copy.out():
+        if TICK_LINE.search(line):
+            ticks_seen += 1
+            continue
+        if ticks_seen > limit:
+            break
+        match = pattern.search(line)
+        if match:
+            found.append(match)
+    return found
+
+
+def game_one(copy, host, host_games):
+    """A copy's games that are the host's first."""
+    games, _ = read_games(copy.out())
+    if copy is host:
+        return games[:1]
+    match_games(host_games, games)
+    return [game for game in games if game.host_game == 0]
+
+
+def check_gun_game(host, clients, host_games, steps):
+    """Gun Game's step: the score to win is the weapon list's length on
+    every machine, and our machines' players hold one weapon."""
+    first = host_games[0]
+    to_win = sorted({entry[3] for entry in first.ticks if entry[2]})
+    problems = []
+    if len(to_win) != 1 or not 1 <= to_win[0] <= 8:
+        problems.append(f"the host's score to win was {to_win}, not one number from 1 to 8")
+    compared = 0
+    for copy in clients:
+        for game in game_one(copy, host, host_games):
+            for entry in game.ticks:
+                if not entry[2]:
+                    continue
+                compared += 1
+                if to_win and entry[3] != to_win[-1]:
+                    problems.append(f"{copy.name.split('/')[-1]} tick {entry[0]}: to win {entry[3]}, the host {to_win[-1]}")
+    held = {}
+    for copy in (host,) + tuple(clients):
+        if copy.kind != "ours":
+            continue
+        games = game_one(copy, host, host_games)
+        lines = first_game_lines(copy, GUN_GAME_LINE, games) if games else []
+        one = sum(1 for match in lines if int(match.group(6)) == 1)
+        right = sum(1 for match in lines if int(match.group(6)) == 1 and match.group(5) == match.group(7))
+        held[copy.name.split("/")[-1]] = (len(lines), one, right)
+        if not lines:
+            if games:
+                problems.append(f"{copy.name.split('/')[-1]}: no Gun Game lines (the mode was not on there)")
+            continue
+        if one < 0.85 * len(lines):
+            problems.append(f"{copy.name.split('/')[-1]}: a living player held one weapon in only {one} of {len(lines)} player-seconds")
+        if copy is host and right < 0.85 * len(lines):
+            problems.append(f"{copy.name.split('/')[-1]}: the level's weapon in hand in only {right} of {len(lines)} player-seconds")
+    steps["levels"] = step(not problems and compared > 0,
+        f"score to win {to_win} on the host, the same at {compared} client seconds; our machines "
+        f"(player-seconds, holding one weapon, the level's): {held}"
+        + (f"; problems: {problems[:8]}" if problems else ""))
+
+
+def check_infection(host, clients, host_games, steps):
+    """Infection's step: the players' teams agree between the machines, both
+    sides were seen on each, and our machines show the round and the skulls."""
+    first = host_games[0]
+    seconds = Seconds(first)
+    problems = []
+    compared = differ = 0
+    examples = []
+    sides = {}
+    host_sides = {state["team"] for entry in first.ticks for state in entry[1].values()}
+    sides[host.name.split("/")[-1]] = sorted(host_sides)
+    for copy in clients:
+        seen = set()
+        for game in game_one(copy, host, host_games):
+            for tick, players, playing, *_ in game.ticks:
+                seen.update(state["team"] for state in players.values())
+                _, other = seconds.near(tick, within=2)
+                if not other or not playing:
+                    continue
+                for index, state in players.items():
+                    if index in other:
+                        compared += 1
+                        if other[index]["team"] != state["team"]:
+                            differ += 1
+                            examples.append((copy.name.split("/")[-1], tick, index, other[index]["team"], state["team"]))
+        if seen:
+            sides[copy.name.split("/")[-1]] = sorted(seen)
+    if host_sides != {0, 1}:
+        problems.append(f"the host's players were on teams {sorted(host_sides)}, not humans (0) and zombies (1)")
+    # (a second or two of lag as a player turns)
+    if compared == 0 or differ > max(3, 0.03 * compared):
+        problems.append(f"teams differ at {differ} of {compared} player-seconds, first (client, tick, player, host's, "
+            f"client's): {examples[:6]}")
+    ours = {}
+    for copy in (host,) + tuple(clients):
+        if copy.kind != "ours":
+            continue
+        games = game_one(copy, host, host_games)
+        if not games:
+            continue
+        lines = first_game_lines(copy, INFECTION_LINE, games)
+        phases = sorted({int(match.group(2)) for match in lines})
+        zombies = [match for match in lines if int(match.group(4)) == 2 and match.group(8) == "alive" and int(match.group(2)) == 2]
+        humans = [match for match in lines if int(match.group(4)) == 1 and match.group(8) == "alive"]
+        skulls = sum(1 for match in zombies if int(match.group(9)) == 1 and int(match.group(10)) == 1)
+        human_skulls = sum(1 for match in humans if int(match.group(10)) > 0)
+        fast = sum(1 for match in zombies if float(match.group(7)) > 1.0)
+        role = copy.name.split("/")[-1]
+        ours[role] = {"lines": len(lines), "phases": phases, "zombie_seconds": len(zombies), "with_one_skull": skulls,
+            "human_seconds": len(humans), "humans_with_skull": human_skulls}
+        if not lines:
+            problems.append(f"{role}: no Infection lines (the mode was not on there)")
+            continue
+        if not any(phase >= 2 for phase in phases):
+            problems.append(f"{role}: the round never left waiting or countdown (phases {phases})")
+        if zombies and skulls < 0.8 * len(zombies):
+            problems.append(f"{role}: a living zombie held its skull alone in only {skulls} of {len(zombies)} player-seconds")
+        if human_skulls:
+            problems.append(f"{role}: a human held a skull in {human_skulls} player-seconds")
+        # (the roles as teams: role 1 human team 0, role 2 zombie team 1)
+        wrong = sum(1 for match in lines if int(match.group(2)) >= 2 and int(match.group(4)) in (1, 2) and
+            int(match.group(5)) != int(match.group(4)) - 1)
+        if wrong > 3:
+            problems.append(f"{role}: a player's team was not its role's in {wrong} player-seconds")
+    steps["roles"] = step(not problems,
+        f"teams compared at {compared} player-seconds, {differ} differing; teams seen by machine {sides}; our machines {ours}"
+        + (f"; problems: {problems[:8]}" if problems else ""))
 
 
 # ---------- a run
@@ -700,6 +1082,16 @@ def host_map(name, kind):
     if "\\" in name and kind == "ours":
         return name.split("\\", 1)[1] + "@ce"
     return name
+
+
+def joiner_input(kind, seed):
+    """The scripted input of a copy that joins a game in progress. OpenCE's
+    bot input presses A, B, X and Y at random in the lobby too, where Y opens
+    its ADD PLAYER screen: its pregame screen then never asks for its
+    player, so it sat out the game in progress and joined the next one (game
+    issue #2795, the rejoin step). Their joiners only look about; ours walk
+    and shoot as before."""
+    return f"look:{seed}" if kind == "theirs" else f"bot:{seed}"
 
 
 def plan(args):
@@ -726,37 +1118,73 @@ def plan(args):
         client = dict(join_test, HALO_NET_ADDRESS=client_address, HALO_NET_BROADCAST=host_address,
             HALO_TEST_INPUT=f"bot:{17 + number}")
         late = dict(join_test, HALO_NET_ADDRESS=late_address, HALO_NET_BROADCAST=host_address,
-            HALO_TEST_INPUT=f"bot:{29 + number}")
-        back = dict(client, HALO_TEST_INPUT=f"bot:{37 + number}")
+            HALO_TEST_INPUT=joiner_input(client_kind, 29 + number))
+        back = dict(client, HALO_TEST_INPUT=joiner_input(client_kind, 37 + number))
+        score = SCORE_TO_WIN if host_kind == "ours" else THEIR_HOST_SCORE
+        host["HALO_NETWORK_TEST_SCORE"] = str(score)
         # (our own baseline's first client also shoots through walls: the line_of_sight step)
         if name == "control-ours":
             client["HALO_NETWORK_TEST_SHOOT_WALLS"] = "true"
-        directions.append({"name": name, "variants": variants, "copies": [
+        directions.append({"name": name, "variants": variants, "score": score, "copies": [
             (f"{name}/host-{host_kind}", host_kind, host, 0, HARD_LIMIT),
             (f"{name}/client-{client_kind}", client_kind, client, JOIN_DELAY, HARD_LIMIT),
             (f"{name}/late-{client_kind}", client_kind, late, None, HARD_LIMIT),
             (f"{name}/back-{client_kind}", client_kind, back, None, HARD_LIMIT)],
             "phase": 1 if name.startswith("control-") else 0})
     # (the game modes: SWAT then CTF, Hardcore then CTF, both ways)
-    for mode, offset in (("swat", 60), ("hardcore", 70)):
-        if args.only and mode not in args.only:
+    for mode, offset in (("swat", 60), ("hardcore", 70), ("gun_game", 80), ("infection", 90)):
+        # (the two newer modes only when asked for: their directions make
+        # eight more copies, and Infection's take longer)
+        if not args.only and mode in ("gun_game", "infection"):
             continue
         for host_kind, client_kind, more in (("ours", "theirs", 0), ("theirs", "ours", 5)):
             name = f"{mode}-{host_kind}-host"
+            # (--only swat for both ways, --only swat-ours-host for one)
+            if args.only and mode not in args.only and name not in args.only:
+                continue
             host_address, client_address, late_address = addresses(base + offset + more)
             mode_variants = [mode, "ctf"]
             host = dict(host_test, HALO_NET_ADDRESS=host_address, HALO_NET_BROADCAST=f"{client_address},{late_address}",
                 HALO_NETWORK_TEST=f"host:{host_map(args.map, host_kind)}:{','.join(mode_variants)}")
+            # (our host starts the team game once the client has its team:
+            # an OpenCE host starts none after that, so it keeps the usual delay)
+            if host_kind == "ours":
+                host["HALO_NETWORK_TEST_START"] = str(max(START_DELAY, MODE_START_DELAY))
+            score = SCORE_TO_WIN if host_kind == "ours" else THEIR_HOST_SCORE
+            host["HALO_NETWORK_TEST_SCORE"] = str(score)
+            limit = HARD_LIMIT
+            if mode == "gun_game":
+                # (won at the weapon list's length, which every machine
+                # sets: no score of the test's; free for all, so no wait
+                # for a team change)
+                del host["HALO_NETWORK_TEST_SCORE"]
+                host["HALO_NETWORK_TEST_START"] = str(START_DELAY)
+                score = "gun_game"
+            elif mode == "infection":
+                # (won by its round: the teams are the game's own)
+                del host["HALO_NETWORK_TEST_SCORE"]
+                host["HALO_NETWORK_TEST_START"] = str(START_DELAY)
+                score = None
+                limit = INFECTION_LIMIT
+                # (the scripted kills and the test's shots late: a machine
+                # joining the round joins the zombies, so the one human's
+                # death ends it (a zombie's test shot is its skull's blow),
+                # and the clients must have left and come back by then)
+                host["HALO_NETWORK_TEST_KILL"] = str(INFECTION_KILL_INTERVAL)
+                host["HALO_NETWORK_TEST_SHOOT"] = str(INFECTION_KILL_INTERVAL)
             client = dict(join_test, HALO_NET_ADDRESS=client_address, HALO_NET_BROADCAST=host_address,
                 HALO_TEST_INPUT=f"bot:{61 + more}")
             late = dict(join_test, HALO_NET_ADDRESS=late_address, HALO_NET_BROADCAST=host_address,
-                HALO_TEST_INPUT=f"bot:{67 + more}")
-            back = dict(client, HALO_TEST_INPUT=f"bot:{71 + more}")
-            directions.append({"name": name, "variants": mode_variants, "mode": mode, "copies": [
-                (f"{name}/host-{host_kind}", host_kind, host, 0, HARD_LIMIT),
-                (f"{name}/client-{client_kind}", client_kind, client, JOIN_DELAY, HARD_LIMIT),
-                (f"{name}/late-{client_kind}", client_kind, late, None, HARD_LIMIT),
-                (f"{name}/back-{client_kind}", client_kind, back, None, HARD_LIMIT)],
+                HALO_TEST_INPUT=joiner_input(client_kind, 67 + more))
+            if mode == "infection":
+                client["HALO_NETWORK_TEST_SHOOT"] = late["HALO_NETWORK_TEST_SHOOT"] = str(INFECTION_KILL_INTERVAL)
+            back = dict(client, HALO_TEST_INPUT=joiner_input(client_kind, 71 + more))
+            directions.append({"name": name, "variants": mode_variants, "mode": mode, "late_address": late_address,
+                "score": score, "copies": [
+                (f"{name}/host-{host_kind}", host_kind, host, 0, limit),
+                (f"{name}/client-{client_kind}", client_kind, client, JOIN_DELAY, limit),
+                (f"{name}/late-{client_kind}", client_kind, late, None, limit),
+                (f"{name}/back-{client_kind}", client_kind, back, None, limit)],
                 "phase": 0})
     if not args.only or "grifball" in args.only:
         host_address, client_address, late_address = addresses(base + 30)
@@ -770,7 +1198,9 @@ def plan(args):
                 HALO_NET_BROADCAST=host_address, HALO_TEST_INPUT="bot:53"), None, HARD_LIMIT)]})
     if getattr(args, "server", None) and (not args.only or "server" in args.only):
         server_address, first, second = addresses(base + 20)
-        directions.append({"name": "server", "variants": [getattr(args, "server_gametype", "slayer")], "server": True, "phase": 0, "copies": [
+        mode, settings = server_mode_of(args)
+        directions.append({"name": "server", "variants": [server_gametype_name(args)], "server": True, "phase": 0,
+            "server_mode": mode, "server_settings": settings, "copies": [
             ("server/server-ours", "server", {"HALO_NET_ADDRESS": server_address,
                 "HALO_NET_BROADCAST": f"{first},{second}", "HALO_DEDICATED": "crossplay-playlist.txt",
                 "HALO_DEDICATED_MINIMUM_PLAYERS": "2", "HALO_DEDICATED_CONSOLE": "false"}, 0, SERVER_RUN_SECONDS),
@@ -781,6 +1211,12 @@ def plan(args):
     return directions
 
 
+def server_gametype_name(args):
+    """The server's game type: the file's name (its stem), else the built-in"""
+    path = getattr(args, "server_gametype_file", None)
+    return os.path.splitext(os.path.basename(path))[0] if path else getattr(args, "server_gametype", "slayer")
+
+
 def run(args):
     for path, what in ((args.ours, "--ours"), (args.theirs, "--theirs"), (args.maps, "--maps")):
         if not os.path.exists(path):
@@ -788,6 +1224,9 @@ def run(args):
             return 2
     if args.server and not os.path.exists(args.server):
         log(f"--server {args.server}: not there")
+        return 2
+    if getattr(args, "server_gametype_file", None) and not os.path.isfile(args.server_gametype_file):
+        log(f"--server-gametype-file {args.server_gametype_file}: not there")
         return 2
     if not sys.platform.startswith("linux"):
         log("not Linux: the loopback addresses 127.0.0.10 to .79 must be set up first")
@@ -804,7 +1243,12 @@ def run(args):
                 args.ours_table, args.ce_maps)
             if kind == "server":
                 with open(os.path.join(copy.folder, "data", "crossplay-playlist.txt"), "w") as file:
-                    file.write(f"{args.map.replace('custom_maps' + chr(92), '')}{'@ce' if chr(92) in args.map else ''} {args.server_gametype}\n")
+                    file.write(f"{args.map.replace('custom_maps' + chr(92), '')}{'@ce' if chr(92) in args.map else ''} "
+                        f"{server_gametype_name(args)}\n")
+                if getattr(args, "server_gametype_file", None):
+                    folder = os.path.join(copy.folder, "data", "admin", "gametypes")
+                    os.makedirs(folder, exist_ok=True)
+                    shutil.copy2(args.server_gametype_file, folder)
             direction["live"].append({"copy": copy, "delay": delay, "until": until})
     started = time.time()
     # the cross-play directions (and the server) first, then the baselines:
@@ -842,6 +1286,11 @@ def play(directions):
                     continue
                 host, client, late, back = direction["live"]
                 if host["copy"].process is None:
+                    # (a host that has exited ends its direction: its clients
+                    # would wait for it until HARD_LIMIT)
+                    if host["copy"].returncode is not None:
+                        for entry in direction["live"]:
+                            entry["until"] = min(entry["until"], now)
                     continue
                 games = progress(host["copy"])
                 if games != direction.get("seen"):
@@ -853,11 +1302,39 @@ def play(directions):
                 # whose last opponent quits ends the game, as Halo does, and a
                 # host may take a few seconds to start a late machine, ours an
                 # OpenCE one's while it waits for a Delta HELLO)
-                if client["until"] == HARD_LIMIT and first >= LEAVE_AT and \
+                if "left_at" not in direction and first >= LEAVE_AT and \
                         (progress(late["copy"]) or first >= LEAVE_LIMIT):
-                    log(f"{direction['name']}: the first client leaves {first} s into game 1")
-                    client["until"] = now
-                    direction["left_at"] = first
+                    # (a team game ends once one team is left, as Halo's
+                    # does: in a mode game the one who leaves is the late
+                    # client when it is on the host's team, the first client
+                    # otherwise, so that both teams play on; the returning
+                    # copy comes back at the address of the one who left)
+                    leaver = "first"
+                    if direction.get("mode") == "infection":
+                        # (the one whose side keeps another player: the
+                        # round ends when a side is empty)
+                        teams = latest_teams(host["copy"])
+                        if teams.get(2) is not None and list(teams.values()).count(teams.get(2)) >= 2:
+                            leaver = "late"
+                    elif direction.get("mode"):
+                        teams = latest_teams(host["copy"])
+                        if teams.get(2) is not None and teams.get(2) == teams.get(0):
+                            leaver = "late"
+                    # (a late client that leaves plays a while first)
+                    waits = leaver == "late" and sum(progress(late["copy"])) < LATE_PLAYS_BEFORE_LEAVING and \
+                        first < LEAVE_LIMIT
+                    if not waits:
+                        log(f"{direction['name']}: the {leaver} client leaves {first} s into game 1")
+                        (late if leaver == "late" else client)["until"] = now
+                        if leaver == "late":
+                            back["copy"].env["HALO_NET_ADDRESS"] = direction["late_address"]
+                        direction["left_at"] = first
+                        direction["leaver"] = leaver
+                        try:
+                            with open(os.path.join(host["copy"].folder, "..", "leaver.txt"), "w") as file:
+                                file.write(leaver + "\n")
+                        except OSError:
+                            pass
                 if back["delay"] is None and "left_at" in direction and first >= direction["left_at"] + BACK_AT - LEAVE_AT:
                     back["delay"] = now
                 if (len(games) >= 2 and games[1] >= SECOND_GAME_PLAY) or \
@@ -895,14 +1372,30 @@ def report(args, directions, seconds):
     for direction in directions:
         copies = [entry["copy"] for entry in direction["live"]]
         if direction.get("server"):
-            steps, versions = check_server(*copies), []
+            steps, versions = check_server(*copies, direction.get("server_mode"), direction.get("server_settings")), []
         elif direction.get("grifball"):
             steps, versions = check_grifball(*copies), []
         else:
-            steps, versions = check_direction(*copies, direction["variants"])
+            score = direction.get("score", SCORE_TO_WIN)
+            if score == "gun_game":
+                # (the weapon list's length, as the host logged it)
+                host_games, _ = read_games(copies[0].out())
+                score = host_games[0].ticks[-1][3] if host_games and host_games[0].ticks else 8
+            steps, versions = check_direction(*copies, direction["variants"], leaver_of(args, direction),
+                score, direction.get("mode") in ("swat", "hardcore", "infection"))
             if direction.get("mode"):
                 check_mode(direction["mode"], *copies, steps)
         steps["stability"], warnings = stability(copies)
+        # (a copy that never started: what failed is the run, not cross-play,
+        # whatever the steps say, so the steps that would read as a version
+        # refusal say so)
+        failed_start = not_started(copies)
+        if failed_start:
+            for step_name in ("versions", "join_theirs", "join_ours"):
+                if step_name in steps and not steps[step_name]["pass"]:
+                    steps[step_name]["detail"] = failed_start
+                    steps[step_name]["did_not_start"] = True
+            direction["did_not_start"] = failed_start
         # (a refused OpenCE client's test quits by itself, cleanly: not a crash)
         if direction.get("grifball") and not steps["stability"]["pass"]:
             trouble = steps["stability"]["detail"]
@@ -934,6 +1427,8 @@ def report(args, directions, seconds):
             result["pass"] = False
         result["directions"].append({"name": name, "pass": passed, "steps": steps, "warnings": warnings,
             "versions": versions[:16], "logs": os.path.join(os.path.abspath(args.work), name)})
+        if direction.get("did_not_start"):
+            result["directions"][-1]["did_not_start"] = direction["did_not_start"]
         log(f"{name}: {'PASS' if passed else 'FAIL'}")
         for step_name, value in steps.items():
             verdict = "pass" if value["pass"] else ("fails in the host build's baseline too" if value.get("baseline_fails")
@@ -943,6 +1438,20 @@ def report(args, directions, seconds):
         json.dump(result, file, indent=2)
     log(f"{'PASS' if result['pass'] else 'FAIL'} ({result['seconds']} s); {args.out}")
     return 0 if result["pass"] else 1
+
+
+def leaver_of(args, direction):
+    """Which client left the direction's first game: as the run decided
+    (play), or as it wrote down (an earlier run's logs); the first before
+    the choice existed"""
+    if direction.get("leaver"):
+        return direction["leaver"]
+    try:
+        with open(os.path.join(args.work, direction["name"], "leaver.txt")) as file:
+            text = file.read().strip()
+    except OSError:
+        return "first"
+    return text if text in ("first", "late") else "first"
 
 
 def check_again(args):
@@ -978,10 +1487,12 @@ def build(args):
         stdout=subprocess.DEVNULL)
     targets = ["linux"] + (["server-x86"] if args.server else [])
     subprocess.run(["ninja", "-j", str(os.cpu_count() or 4)] + targets, cwd=out, check=True)
-    # (chupathingy from 0.9.0; halo before, and in OpenCE)
-    program = os.path.join(out, "build", "linux", "chupathingy")
-    if not os.path.exists(program):
-        program = os.path.join(out, "build", "linux", "halo")
+    # (chupathingy from 0.9.0; halo before; OpenCE's opence from build-616,
+    # with halo its launcher, halo before)
+    for name in ("chupathingy", "opence", "halo"):
+        program = os.path.join(out, "build", "linux", name)
+        if os.path.exists(program):
+            break
     log(f"built {args.ref}: {program}")
     return 0
 
@@ -991,11 +1502,14 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", help="play the matrix and write the result")
     run_parser.add_argument("--ours", required=True, help="ChupathingyCE's game (a Linux build)")
-    run_parser.add_argument("--theirs", required=True, help="OpenCE's game (a Linux build)")
+    run_parser.add_argument("--theirs", required=True, help="OpenCE's game (a Linux build): build/linux/opence, "
+                            "or halo (the game before build-616, its launcher since)")
     run_parser.add_argument("--server", help="ChupathingyCE's dedicated server, for the server step")
-    run_parser.add_argument("--server-gametype", default="slayer", choices=["slayer", "ctf"],
+    run_parser.add_argument("--server-gametype", default="slayer", choices=["slayer", "ctf", "gun_game", "infection"],
                             help="the server's game (slayer): in CTF a Delta server also writes the old "
                                  "advertisement layout for released clients (docs/delta/peer.md, \"The transition\")")
+    run_parser.add_argument("--server-gametype-file", help="a game type file (.toml) the server plays by its name, "
+                            "from its admin/gametypes/ (server/docs/playlists.md, \"Game type files\")")
     run_parser.add_argument("--ce-maps", help="a folder of Custom Edition maps (and bitmaps.map, sounds.map, loc.map), "
                             "as both builds' custom_maps; then --map custom_maps\\NAME plays one")
     run_parser.add_argument("--ours-table", help="a legacy table file for our copies (HALO_LEGACY_TABLE)")
@@ -1012,7 +1526,7 @@ def main():
         sub.add_argument("--maps", required=sub is run_parser, help="the Xbox maps folder (NTSC)")
         sub.add_argument("--map", default="bloodgulch")
         sub.add_argument("--only", action="append", choices=["ours-host", "theirs-host", "server", "grifball", "swat",
-            "hardcore"])
+            "hardcore", "gun_game", "infection"] + [f"{mode}-{kind}-host" for mode in MODES for kind in ("ours", "theirs")])
         sub.add_argument("--no-baseline", action="store_true", help="leave out each build playing itself")
         sub.add_argument("--work", required=True, help="a scratch folder for the copies' folders and logs")
         sub.add_argument("--out", required=True, help="the JSON result")

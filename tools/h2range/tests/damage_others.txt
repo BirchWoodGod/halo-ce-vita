@@ -1,0 +1,12 @@
+# BR at the targets without the arm shield (unchanged by the shield fix), Elite head vs torso
+log on
+load damage_others
+wait 30
+fire battle_rifle jsn10 12
+fire battle_rifle gr10 12
+fire battle_rifle mar10 12
+fire battle_rifle elite10 6 aim=head
+fire battle_rifle elite10 6 aim=center
+fire battle_rifle elite20 6 aim=center
+fire smg elite10 6 aim=center
+exit

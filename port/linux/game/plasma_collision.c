@@ -271,7 +271,9 @@ static void trace_cluster(long cluster, real_vector3d const *vector, real *depth
 	}
 }
 
-void plasma_collision_begin(unsigned long flags, real_point3d const *point, long ignore)
+static void plasma_collision_end(void);
+
+static void plasma_collision_begin(unsigned long flags, real_point3d const *point, long ignore)
 {
 	unsigned long supported = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) |
 		FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_back_facing_surfaces_bit) |
@@ -288,7 +290,7 @@ void plasma_collision_begin(unsigned long flags, real_point3d const *point, long
 	}
 }
 
-float plasma_collision_depth(unsigned long flags, real_point3d const *point, real_vector3d const *vector, long ignore)
+static float plasma_collision_depth(unsigned long flags, real_point3d const *point, real_vector3d const *vector, long ignore)
 {
 	struct collision_result fallback;
 	struct collision_bsp_test_vector_result result;
@@ -371,7 +373,7 @@ void plasma_collision_depths(unsigned long flags, real_point3d const *point,
 	plasma_collision_end();
 }
 
-void plasma_collision_end(void)
+static void plasma_collision_end(void)
 {
 	/* Model instances borrow tag and object matrices only during the batch. */
 	memset(batch.objects, 0, (size_t)batch.count * sizeof(batch.objects[0]));

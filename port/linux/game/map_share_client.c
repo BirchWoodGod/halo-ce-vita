@@ -59,6 +59,7 @@ it logs names an address.
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "map_share.h"
+#include "titles.h"
 #include "../src/map_share_files.h"
 #ifdef HALO_HOST_MAP_DOWNLOADS
 #include "../src/map_download.h"
@@ -105,7 +106,11 @@ enum
 	PROGRESS_INTERVAL = 2000,
 	KEEP_ALIVE_INTERVAL = 10000,
 	LEAVE_DELAY = 1000,
-	OUTSTANDING = 2,
+	/* the pieces asked of the host at once: a piece comes about a round trip
+	after it is asked for, so with 2 a download topped out near 15 MB a second
+	at 60 frames a second, far less at 30; the host queues up to 8 of a
+	stream's (map_share_host.c, REQUESTS_PER_STREAM) */
+	OUTSTANDING = 8,
 	MAXIMUM_HELD = 64,
 	/* the most a map may be (the clients' cap, 768 MiB) */
 	MAP_LIMIT = 0x30000000,
@@ -1044,6 +1049,10 @@ boolean map_share_player_start(
 	short fetching;
 
 	if (fetch.player || map_share_fetching() || !host || !host[0])
+		return FALSE;
+	/* (another title's maps are never asked for: Halo 2 mode plays the
+	player's own, titles.h) */
+	if (title_current() != TITLE_HALO1)
 		return FALSE;
 	/* (the network searching, as the screen's join has it: no game joined) */
 	if (network_game_client_map_fetch_state() < 0)

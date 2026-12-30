@@ -59,23 +59,36 @@ int host_gl_has_extension(const char *name)
 /* copies size bytes of a buffer object (the snapshots of the visibility
 tests' counters, d3d8_gl.c); ES has no glGetBufferSubData, and the mapping
 it offers instead is a host pointer. Binds GL_COPY_READ_BUFFER, which the
-renderer uses only for its copies, and leaves it unbound. */
-void host_gl_read_buffer(uint32_t buffer, uint32_t offset, uint32_t size, void *data)
+renderer uses only for its copies, and leaves it unbound. Returns 0, the
+bytes zeroed, where the driver won't map it (said once in the log, with
+its error): the renderer then counts with its queries instead. */
+int host_gl_read_buffer(uint32_t buffer, uint32_t offset, uint32_t size, void *data)
 {
+	static int said;
 	const void *mapping;
+	GLenum error;
 
 	glBindBuffer(GL_COPY_READ_BUFFER, buffer);
 	mapping = glMapBufferRange(GL_COPY_READ_BUFFER, offset, size, GL_MAP_READ_BIT);
 	if (mapping)
 	{
 		memcpy(data, mapping, size);
+		/* (false: the copy may have been lost, as GL_CONTEXT_LOST and the
+		like lose a mapping; the next frame's is read again) */
 		glUnmapBuffer(GL_COPY_READ_BUFFER);
+		glBindBuffer(GL_COPY_READ_BUFFER, 0);
+		return 1;
 	}
-	else
-	{
-		memset(data, 0, size);
-	}
+	error = glGetError();
+	memset(data, 0, size);
 	glBindBuffer(GL_COPY_READ_BUFFER, 0);
+	if (!said)
+	{
+		said = 1;
+		host_logf(HOST_LOG_WARN, "GPU: reading the visibility counts back failed (glMapBufferRange, error 0x%x, "
+			"%u bytes)", (unsigned)error, (unsigned)size);
+	}
+	return 0;
 }
 
 /* The renderer streams each frame's vertices and indices into the next of

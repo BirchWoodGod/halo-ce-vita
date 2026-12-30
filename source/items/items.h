@@ -22,7 +22,7 @@ enum
 	_item_on_structure_bit,
 	_item_on_object_bit,
 	_item_does_not_accelerate_bit,
-	_item_part_of_respawn_system_bit,
+	_item_part_of_respawn_system_bit, HALO2(_item_port_on_rack_bit,)
 	NUMBER_OF_ITEM_DATUM_FLAGS,
 };
 

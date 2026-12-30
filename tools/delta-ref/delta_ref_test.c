@@ -8,7 +8,7 @@ DELTA_REF_TEST.C
 The reference client's tests: its bytes against golden.h (bytes the game's
 own Delta code wrote), its readers on those bytes, the handshake's timing
 and answers, and every reader fed random and cut-short input. Needs only the
-C library: `make test` in tools/delta-ref.
+C library: `make test` in reference/.
 */
 
 #include "delta_ref.h"
@@ -61,6 +61,7 @@ static struct dref_hello port_hello(void)
 	hello.table_serial = DREF_NO_TABLES;
 	hello.key = key_of(DREF_PLATFORM_N64, 0, 0, 8, 16, 3);
 	strcpy(hello.build, "n64-port 0.1");
+	hello.local_players = 1;
 	return hello;
 }
 
@@ -94,6 +95,7 @@ static void test_written(void)
 	hello.key = key_of(3, 0, 128, 128, 128, 12);
 	strcpy(hello.build, "0.9.2");
 	hello.modes = 3;
+	hello.local_players = 2;
 	size = dref_hello_write(data, (int)sizeof(data), 0x89ABCDEFu, &hello);
 	CHECK(same(data, size, golden_hello_pc, (int)sizeof(golden_hello_pc)));
 
@@ -130,7 +132,14 @@ static void test_read(void)
 	CHECK(hello.capabilities == 1 && hello.legacy_version == 44 && hello.machine_index == 2 &&
 		hello.table_serial == DREF_NO_TABLES && hello.key.platform == DREF_PLATFORM_N64 &&
 		hello.key.join_players == 8 && hello.key.memory_class == 3 && !strcmp(hello.build, "n64-port 0.1") &&
-		hello.modes == 0);
+		hello.modes == 0 && hello.local_players == 1);
+	CHECK(hello.capabilities_2 == 0 && hello.title_features == 0);
+	/* (a HELLO of a build before the second word: the rest as it was) */
+	CHECK(dref_hello_read(golden_hello_port + DREF_HEADER_SIZE, header.length - 8, &hello) &&
+		hello.local_players == 1 && hello.capabilities_2 == 0);
+	/* (a HELLO of a build before the local players: read as 0) */
+	CHECK(dref_hello_read(golden_hello_port + DREF_HEADER_SIZE, header.length - 12, &hello) &&
+		hello.local_players == 0);
 	/* (a length that is not the datagram's: not a header) */
 	CHECK(!dref_header_read(golden_hello_port, (int)sizeof(golden_hello_port) - 1, &header));
 
@@ -139,8 +148,11 @@ static void test_read(void)
 	CHECK(hello.capabilities == 0x03FBEDDFu && hello.agreed == 1 && hello.machine_index == DREF_NO_MACHINE &&
 		hello.table_serial == 12 && hello.key.flags == 0x02 && !strcmp(hello.build, "0.9.2 server") &&
 		hello.modes == 3);
+	CHECK(hello.capabilities_2 == 0 && hello.agreed_2 == 0 && hello.title_features_agreed == 0);
+	/* (a WELCOME of a build before the second word: its modes still read) */
+	CHECK(dref_welcome_read(golden_welcome + DREF_HEADER_SIZE, header.length - 16, &hello) && hello.modes == 3);
 	/* (a WELCOME of a build before the modes: read as 0) */
-	CHECK(dref_welcome_read(golden_welcome + DREF_HEADER_SIZE, header.length - 4, &hello) && hello.modes == 0);
+	CHECK(dref_welcome_read(golden_welcome + DREF_HEADER_SIZE, header.length - 20, &hello) && hello.modes == 0);
 
 	CHECK(dref_header_read(golden_roster, (int)sizeof(golden_roster), &header) && header.type == DREF_ROSTER);
 	payload = golden_roster + DREF_HEADER_SIZE;
@@ -150,7 +162,10 @@ static void test_read(void)
 	CHECK(entry.machine_index == 2 && entry.flags == 0x03 && entry.capabilities == 1 &&
 		entry.key.platform == DREF_PLATFORM_N64 && entry.key.join_players_opt_in == 16);
 	CHECK(!dref_roster_entry(payload, header.length, 2, &entry));
-	CHECK(!dref_roster_read(payload, header.length - 1, &roster));
+	CHECK(roster.room_capabilities_2 == 0);
+	/* (a ROSTER of a build before the second word: its entries still read) */
+	CHECK(dref_roster_read(payload, header.length - 4, &roster) && roster.count == 2);
+	CHECK(!dref_roster_read(payload, header.length - 5, &roster));
 }
 
 static void test_advert(void)
@@ -193,7 +208,7 @@ static void test_advert(void)
 	}
 }
 
-/* peer.md's example of a port host's tag (layout 2): Content Evolved (2),
+/* docs/delta/peer.md's example of a port host's tag (layout 2): Content Evolved (2),
 its version 3, announcing 44 */
 static const uint8_t example_advert_project[26] = {
 	0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -268,6 +283,29 @@ static void test_advert_project(void)
 	CHECK(dref_advert_read(reserved, (int)sizeof(reserved), &advert) && advert.modded && !advert.has_tag);
 }
 
+static void test_join_mark_read(void)
+{
+	uint16_t name[32];
+	int index, clear;
+
+	memset(name, 0, sizeof(name));
+	name[0] = 'N';
+	name[1] = '6';
+	CHECK(dref_join_mark(name, 32));
+	CHECK(dref_join_mark_read(name, 32));
+	for (index = 2, clear = 1; index < 32; index++)
+		clear &= name[index] == 0;
+	CHECK(clear && name[0] == 'N');
+	/* (unmarked: 0, and stray characters past the end cleared too) */
+	name[20] = 0x1234;
+	CHECK(!dref_join_mark_read(name, 32) && name[20] == 0);
+	/* (a name with no end is left alone) */
+	for (index = 0; index < 32; index++)
+		name[index] = 'a';
+	CHECK(!dref_join_mark_read(name, 32) && name[31] == 'a');
+	CHECK(!dref_join_mark_read(NULL, 32) && !dref_join_mark_read(name, 3));
+}
+
 static void test_roster_write(void)
 {
 	struct dref_header header;
@@ -288,7 +326,7 @@ static void test_roster_write(void)
 	CHECK(!dref_roster_write(out, (int)sizeof(out), header.session, &roster, entries, 33));
 	CHECK(!dref_roster_write(out, (int)sizeof(out), header.session, &roster, NULL, 1));
 	size = dref_roster_write(out, (int)sizeof(out), 7, &roster, entries, 0);
-	CHECK(size == DREF_HEADER_SIZE + 12 && dref_header_read(out, size, &header) && header.type == DREF_ROSTER);
+	CHECK(size == DREF_HEADER_SIZE + 12 + 4 && dref_header_read(out, size, &header) && header.type == DREF_ROSTER);
 }
 
 static void test_join_mark(void)
@@ -510,6 +548,7 @@ int main(int argc, char **argv)
 	test_advert();
 	test_advert_project();
 	test_roster_write();
+	test_join_mark_read();
 	test_join_mark();
 	test_announce();
 	test_handshake();

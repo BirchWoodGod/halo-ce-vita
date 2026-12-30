@@ -7,9 +7,6 @@ an empty box, and the items whose picture couldn't be had: for the run when
 it never will be (404, too large, not a picture), else asked again only as
 retry_backoff.h says (2 s doubling to a minute, Retry-After honored).
 
-No game types, so that the build machine can test it
-(port/linux/tests/preview_cache_test.c).
-
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -73,8 +70,6 @@ int preview_cache_put(struct preview_cache *cache, const char *id, unsigned char
 Retry-After said (0: none), asked again after a wait */
 void preview_cache_fail(struct preview_cache *cache, const char *id, unsigned long now, int permanent, int status,
 	long retry_after);
-/* whether id's picture failed (its page says so) */
-int preview_cache_failed(const struct preview_cache *cache, const char *id);
 /* whether id's picture may be asked for at now: never failed, or failed
 for a while and its wait is over */
 int preview_cache_ready(const struct preview_cache *cache, const char *id, unsigned long now);
@@ -104,7 +99,5 @@ changes (the list's, Steam's details') is changes now. One item at a time */
 void preview_cache_wait(struct preview_cache *cache, const char *id, unsigned long changes);
 /* whether id is still waiting: nothing changed since (changes the same) */
 int preview_cache_waiting(const struct preview_cache *cache, const char *id, unsigned long changes);
-/* everything let go */
-void preview_cache_clear(struct preview_cache *cache);
 
 #endif

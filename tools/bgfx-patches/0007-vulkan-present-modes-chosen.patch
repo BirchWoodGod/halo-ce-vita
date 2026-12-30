@@ -1,7 +1,7 @@
 diff --git a/src/bgfx.cpp b/src/bgfx.cpp
 --- a/src/bgfx.cpp
 +++ b/src/bgfx.cpp
-@@ -45,6 +45,13 @@ char bgfx_gpu_name[256];
+@@ -46,6 +46,13 @@ char bgfx_gpu_name[256];
  extern "C" int bgfx_vk_gpu_timer;
  int bgfx_vk_gpu_timer;
  
@@ -28,7 +28,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
  	static const PresentMode s_presentMode[] =
  	{
  		{ VK_PRESENT_MODE_FIFO_KHR,         true,  "VK_PRESENT_MODE_FIFO_KHR"         },
-@@ -10346,16 +10349,30 @@ VK_DESTROY
+@@ -11748,16 +11751,30 @@ VK_DESTROY
  
  		uint32_t idx = UINT32_MAX;
  
@@ -40,7 +40,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 +		// which waits for no display either, rather than FIFO's fallback
 +		static const uint32_t s_withVsync[]        = { 0 };
 +		static const uint32_t s_withVsyncRelaxed[] = { 1, 0 };
-+		static const uint32_t s_withoutVsync[]     = { 3, 2 };
++		static const uint32_t s_withoutVsync[]     = { 2, 3 };
 +		const uint32_t* order = _vsync
 +			? (bgfx_vsync_relaxed ? s_withVsyncRelaxed : s_withVsync)
 +			: s_withoutVsync

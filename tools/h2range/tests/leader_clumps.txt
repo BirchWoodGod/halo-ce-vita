@@ -1,0 +1,12 @@
+# audit4: the clumps (ai_render_clumps) round the 05a LZ Grunts and Elites at the leader shot (10 s)
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+hs ai_render_clumps 1
+watch @LZ_grunts_ledge 20 see=3 other=LZ_elites_ledge shoot2=10
+watch @LZ_grunts_ridge 20 see=3 other=LZ_elites_ridge shoot2=10
+watch @LZ_grunts_ledge 20 see=3 other=LZ_elites_ledge shoot2=10
+watch @LZ_grunts_ridge 20 see=3 other=LZ_elites_ridge shoot2=10
+exit

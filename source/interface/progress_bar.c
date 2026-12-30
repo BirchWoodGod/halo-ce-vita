@@ -188,7 +188,7 @@ symbols in this file:
 
 #include "interface/progress_bar_internal.h"
 #include "loading_screen.h" /* port: port/linux/game/loading_screen.c */
-#include "loading_picture.h" /* port: port/linux/game/loading_picture.c */
+#include "loading_picture.h" /* port: port/common/content/game/loading_picture.c */
 
 /* ---------- constants */
 

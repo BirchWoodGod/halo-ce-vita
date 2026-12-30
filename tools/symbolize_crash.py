@@ -19,8 +19,11 @@ lines come from llvm-symbolizer, which reads the PDB. Crash lines name the
 game by either name, halo.exe or chupathingy.exe, so reports from before and
 after the rename both work, whichever program is given.
 
-A crash report's calls, on any build, against the build's kept symbols (a
-release's or a nightly's symbols-<version> in the private repository):
+A crash report's calls, on any build, against the build's kept symbols
+(from 0.9.3, a release's chupathingyce-<build>-symbols.zip beside its
+downloads, which tools/crash_symbols.sh fetches: docs/crash-symbols.md;
+else a nightly's or an older release's symbols-<version> in the private
+repository):
 
     python tools/symbolize_crash.py --symbols chupathingy.map +0x7e8697 +0x777960
     python tools/symbolize_crash.py --symbols chupathingy.pdb report.json

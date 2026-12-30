@@ -2,8 +2,7 @@
 
 Every number Delta assigns, written down in one place. The same data is in
 [registry.json](registry.json), which other projects can read and test
-against. Chupathingy's game repository has a test
-(`tools/test_delta_registry.py`) that fails if its code disagrees with the
+against. Chupathingy's game repository keeps its code in step with the
 game's own copy of this registry (`docs/delta/registry.json` and
 `registry.md` there), which is kept in step with this one. The test doesn't
 read this repository's files yet.
@@ -86,7 +85,7 @@ never carries: retired ones, and the game list's own.
 | 5 | `md_maps` | retired | yes |  |
 | 6 | `coop` | assigned, not offered yet |  |  |
 | 7 | `ai_sync` | assigned, not offered yet |  |  |
-| 8 | `vote` | assigned, not offered yet |  |  |
+| 8 | `vote` | proposal |  | votes (VOTE_STATE, 48; VOTE_CHOICE, 49). Built in Chupathingy, not released |
 | 9 | `console_slots` | retired | yes |  |
 | 10 | `moderation` | in use |  |  |
 | 11 | `bomb` | in use |  |  |
@@ -105,6 +104,32 @@ never carries: retired ones, and the game list's own.
 | 24 | `mcc_maps` | in use |  | a room-wide content gate for MCC maps, plus HOST_NUMBER (39). No map identity on the wire: MAP (17) carries families 0 to 4 only, so an MCC map is never identified by hash over Delta Peer |
 | 25 | `game_modes` | in use |  |  |
 | 26 | `lobby_ready` | in use |  |  |
+| 27 | `grenade_counts` | in use |  |  |
+| 28 | `biped_seats` | in use |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it. Offered by desktop builds with Custom Edition maps since 0.9.2c |
+| 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
+| 30 | `script_rcon` | proposal |  | the scripts' rcon: a host sends a script's line for one player (SCRIPT_LINE, 44); a client sends its scripts' rcon command (SCRIPT_COMMAND, 45). Offered by builds with Lua once that side's scripts are set; a machine without it gets the line as the server's chat line. Built in Chupathingy, not released |
+| 31 | `shadowrun` | proposal |  | the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released |
+
+### The second capability word
+
+The first word's 32 bits are all spoken for. New features take bits 32 to
+63, in a second word that rides in new trailing bytes of HELLO, WELCOME
+and ROSTER ([peer.md](peer.md#the-second-capability-word)). A machine
+before it sends none, read as 0. Every bit here is a proposal: the
+numbers are held for these features, and change status when one ships.
+
+| Bit | Name | Status | Ports never send | Note |
+| --- | --- | --- | --- | --- |
+| 32 | `fire_events` | proposal |  | Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports |
+| 33 | `unit_changes` | proposal |  | Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change |
+| 34 | `bandwidth` | proposal |  | one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227) |
+
+### Title features
+
+A title's own 32-bit feature field, beside the second word in HELLO and
+WELCOME. Its bits mean what the title the game plays ([Titles](#titles))
+says, so Halo 2 and Halo 3 features never spend Delta's capability bits.
+Halo 1 sends 0. No bit is assigned yet.
 
 ## Wire IDs
 
@@ -115,7 +140,7 @@ them, but Chupathingy assigns them, not this registry's process. Another
 implementation never writes one: its host leaves the tag out, or writes a
 layout 2 tag with its project number ([Projects](#projects),
 [ports.md](ports.md#if-you-host-games-from-your-port)). The current one
-is `chupa-44b`. The console floor, the oldest wire every
+is `chupa-45a`. The console floor, the oldest wire every
 newer one must still play with, is `chupa-32a`. The first
 wire hosts advertised is `chupa-29a`.
 
@@ -133,7 +158,8 @@ wire hosts advertised is `chupa-29a`.
 | `chupa-41a` | 0.8.1d to 0.9.0 | `chupa-28a` | 41 |
 | `chupa-43a` | development builds before 0.9.1 (no release) | `chupa-28a` | 43 |
 | `chupa-44a` | 0.9.1, 0.9.1a | `chupa-28a` | 44 |
-| `chupa-44b` | 0.9.2 (in development) | `chupa-28a` | 44 |
+| `chupa-44b` | 0.9.2 to 0.9.2c | `chupa-28a` | 44 |
+| `chupa-45a` | 0.9.3 (in development) | `chupa-28a` | 44 |
 
 ## Projects
 
@@ -198,7 +224,7 @@ Numbers seen in the wild:
 | 42 | ports that play 42's layout; Chupathingy's clients play it by the host's number |
 | 43 | OpenCE's 43 hosts; `chupa-43a`'s hosts of MCC maps (development builds, no release) |
 | 44 | current: announced when the signed table's row for a wire lists it for hosting (with no row, a desktop build or server hosts 41 and a console 32; the number built into the code is 32). From `chupa-44a`, the number a host plays an MCC map's game at ([peer.md](peer.md), HOST_NUMBER) |
-| version with bit 15 set (0x8000) | a GOAT H1 host closed to other builds: closed, never joinable |
+| version with bit 15 set (0x8000) | a GOAT H1 host closed to other builds: closed, never joinable. A Chupathingy host of any title but Halo 1 ([Titles](#titles)) sets it too, and a copy of the same title reads it off |
 | 0xFF00 to 0xFFFF | Content Evolved's modded games ([Content Evolved (Watanoge)](https://github.com/Watanoge/halo-content-evolved)): 0xFF00 plus the mod version (0xFF70 is mod version 112). All 26 of the advertisement's reserved bytes are then Content Evolved's ([LAN advertisement](#lan-advertisement)). Bit 15 is set here too: never joinable by another build |
 
 ## LAN advertisement
@@ -217,10 +243,11 @@ A version word below 0xFF00: a network version.
 | 2 | 0x01 | `distributed` | the distributed netcode (always set) | the game protocol | in use |
 | 2 | 0x02 | `in_progress` | the game is under way | the game protocol | in use |
 | 2 | 0x04 | `dedicated` | a dedicated server (version 39 and later); the old Delta layout's flag before that | the game protocol | in use |
-| 2 | 0x08 | `mcc` | the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
+| 2 | 0x08 | `mcc` | from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire `chupa-45a` and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | OpenCE's join features; the MCC network protocol (from GulchCE) | in use: OpenCE 45 hosts and Chupathingy hosts from `chupa-45a` set it; the MCC meaning only from older GulchCE builds |
 | 3 |  | `kind` | the game's kind (version 37 and later), 0 before | the game protocol | in use |
 | 4 |  | `mcc_version` | with the flag 0x08, the MCC network protocol's version | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
-| 5 to 16 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |
+| 5 to 15 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |
+| 16 |  | `title` | a Chupathingy host of Halo 2 or Halo 3 says its title's number ([Titles](#titles): 2 or 3), which a list believes before anything else; 0 from every other host, Halo 1's included (none said: Halo 1, or the Shadowrun prototype by its engine). Written only past the old Delta layout's wire text (byte 15 zero). OpenCE's machines leave and ignore it | Chupathingy (titles) | in use |
 | 17 to 25 |  | `delta_tag` | the Delta tag ([peer.md](peer.md#the-tag)): layout 1 a build of Chupathingy's code and its wire, layout 2 another project's host ([Projects](#projects)) | Delta | in use |
 
 ### Content Evolved's modded games
@@ -282,7 +309,8 @@ a browser keeps every byte as it came, including the ones it doesn't read.
 | 0 | `kind` | the game's kind, from network version 37: an OpenCE game type in the low seven bits and Hardcore in bit 7 ([versioning.md](versioning.md#legacy-versions)). A host that announces an older number, and a closed listing, send 0 | OpenCE | in use |
 | 1 | `mod_version` | with flag 64, Content Evolved's mod version, the low byte of its advertisement's version word; 0 otherwise | Content Evolved (Watanoge) | in use |
 | 2 | `map_source` | Content Evolved's map source: where the host's map comes from, in Content Evolved's own numbering (its documentation is the reference); 0 from every other host | Content Evolved (Watanoge) | in use |
-| 3 to 7 |  | none yet: a host sends 0 |  | reserved |
+| 3 to 6 |  | none yet: a host sends 0 |  | reserved |
+| 7 | `title` | a Chupathingy host of Halo 2 or Halo 3 says its title's number ([Titles](#titles): 2 or 3), which a browser believes before anything else; 0 from every other host, Halo 1's and OpenCE's included (none said: Halo 1, or the Shadowrun prototype by its engine). OpenCE's browsers keep it as it came and read nothing from it | Chupathingy (titles) | in use |
 
 ### How to ask for a flag or a stamp byte
 
@@ -342,6 +370,56 @@ sent; none means any Delta session.
 | 39 | HOST_NUMBER | host to client | `mcc_maps` |
 | 40 | LOBBY_READY | client to host | `lobby_ready` |
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
+| 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
+| 43 | MATCH_TICKET | client to host | `match_ticket` |
+| 44 | SCRIPT_LINE | host to client | `script_rcon` |
+| 45 | SCRIPT_COMMAND | client to host | `script_rcon` |
+| 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
+| 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
+| 48 | VOTE_STATE | host to client | `vote` |
+| 49 | VOTE_CHOICE | client to host | `vote` |
+
+## Halo 2 and Halo 3 build stamp
+
+A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/halo2/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
+
+| Stamp | Change |
+|---|---|
+| 1 | The first stamp |
+| 2 | 0.9.3a: Halo 2's level objects as a 0.9.3a host makes them |
+| 3 | The tags a message names go as their keys (`h2_tag_map.c`) |
+| 4 | 0.9.3a: a Halo 3 host with no frame pass makes the same effects' sheets as its joiner (`h3_effects.inc`) |
+| 5 | Halo 3's equipment message carries the host's grenade detonations and their things' ends (`h3_grenades.c`) |
+| 6 | Kept for a cross-set change that needs one; not taken yet |
+
+### Halo 3 equipment message (kind 62) entry kinds
+
+Byte 0 of each entry (`h3_equipment.c`):
+
+| Kind | Entry |
+|---|---|
+| 1 | A player's carried equipment |
+| 2 | A pickup on the ground |
+| 3 | A deployed piece of equipment |
+| 4 | A device group a multiplayer level's switches set |
+| 5 | A spike's or firebomb's detonation; with flags bit 1, one of its things' ends (`h3_grenades.c`) |
+| 6 | A campaign level's text state: titles, the objective line (`h3_campaign_text.c`) |
+| 7 | A campaign level's navigation point (`h3_campaign_text.c`) |
+| 8 | A sound call the level's scripts play (`h3_campaign.c`) |
+| 9 | A campaign level's machines' positions (`h3_campaign_devices.inc`) |
+| 10 | A campaign level's named objects' states (`h3_campaign_devices.inc`) |
+| 11 | A looping sound the level's scripts keep playing (`h3_campaign.c`) |
+| 12 | An item out of the map (`h3_campaign.c`) |
+
+### Nameplate message (kind 58, on the connection streams) directions
+
+The `direction` byte (`h2_nameplate.c`):
+
+| Direction | Message |
+|---|---|
+| 0 | A joiner's nameplate grant (CPLT), to the host |
+| 1 | The host's table of the lobby's nameplates |
+| 2 | Kept for a joiner's account grant (CGRT) to the host; not sent yet |
 
 ## Map families
 
@@ -356,6 +434,47 @@ last. There is no MCC family: `mcc_maps` carries no map identity.
 | 3 | `halo_pc`: Halo PC retail |
 | 4 | `pack`: an Xbox map pack's map |
 
+## Project Ark map identity
+
+A Project Ark (Halo 2 and Halo 3) host's map identity in the game record
+([services.md](services.md#content-checks-for-project-ark)). Halo 1's
+record is not changed.
+
+The map version (32 bits):
+
+| Bits | What |
+| --- | --- |
+| 31 | a custom map: its whole identity follows its name (below) |
+| 28 to 30 | the files' kind: 1 the Xbox's (Halo 2), 2 MCC's, 3 the Xbox 360's (Halo 3) |
+| 12 to 27 | 16 bits of the map's digest (a custom map's: the first two bytes of its whole digest) |
+| 0 to 11 | 12 bits of shared.map's digest |
+
+0 is an older host's: checked for nothing on a stock map, refused on a
+custom one.
+
+A custom map's whole identity, in the record's map name, bytes 64 to 127
+(the name itself ends before byte 64). Numbers are little-endian:
+
+| Offset | Size | What |
+| --- | --- | --- |
+| 0 | 2 | "CM" |
+| 2 | 1 | layout: 1 |
+| 3 | 1 | title: 2 (Halo 2) or 3 (Halo 3) |
+| 4 | 8 | the package's Workshop item; 0 for a map with no package |
+| 12 | 6 | ModVersion: major, minor, patch, 2 bytes each; 0 with no package |
+| 18 | 2 | 0 |
+| 20 | 32 | SHA-256 of "MCC custom map 1", the file's size (8 bytes), every byte of the .map file and its package metadata digest (below) |
+| 52 | 12 | 0 |
+
+The package metadata digest is SHA-256 of "MCC package metadata 1", then
+the package's `ModInfo.json` and the map's own JSON (its `MultiplayerMaps`
+entry), sorted by path (lowercase, `/` separators), each as its path, a zero
+byte, its length (4 bytes) and its bytes. It is all zeros for a map with no
+package.
+
+A new layout takes the next number. A copy that doesn't know a layout
+treats it as no custom identity, and refuses the game.
+
 ## Host rules flags
 
 HOST_RULES's flags byte ([peer.md](peer.md#host-rules)): what a host lets
@@ -368,6 +487,7 @@ its players turn on. A machine ignores a flag it doesn't know.
 | 0x04 | `late_join_hold` | a player who joins a game in progress waits for the next game |
 | 0x08 | `joins_locked` | the host takes no new machines now |
 | 0x10 | `air_turn_aim` | a shot fired while turned around in mid-air goes where the player aims |
+| 0x20 | `delta_only` | the host takes Delta machines only: a Legacy machine is told, then dropped |
 
 ## Game modes
 
@@ -427,6 +547,8 @@ for a certificate that chains to the root keys of the network that set it.
 | Mark | Name | Meaning |
 | --- | --- | --- |
 | 0x01000000 | `developer` | a developer of the issuing network's project |
+| 0x02000000 | `tester` | a tester of the issuing network's project |
+| 0x04000000 | `lead` | the issuing network's project lead |
 
 ## Report reasons
 
@@ -497,6 +619,45 @@ line feed and part of the label.
 | `hceu/2` | hash | a keyed hash (HMAC) in internet play's signalling |
 | `hceu/3/` | topic | the MQTT topic prefix of internet play's signalling (probe answers too) ([list.md](list.md)) |
 | `doorbell/` | topic | the MQTT topic prefix of the doorbell ([link.md](link.md)) |
+
+## Titles
+
+In the spec: [registry.md](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#titles). Which game a copy plays
+(`port/linux/include/titles.h`). One Delta profile plays every title; each
+title keeps its own lists, games and stats. A request or record that says
+no title is Halo 1. Numbers are never reused.
+
+| Number | Key | Game |
+| --- | --- | --- |
+| 0 | `unknown` | not said: read as `halo1` |
+| 1 | `halo1` | Halo: Combat Evolved, every content family (Xbox maps, CE+ Xbox, the packs, Custom Edition, HaloMD, Halo PC, MCC's Halo 1 maps, SPV3) |
+| 2 | `halo2` | Project Ark (Halo 2): the `ark` mode |
+| 3 | `halo3` | Project Ark (Halo 3): the `halo3` mode |
+| 4 | `stubbs` | Stubbs the Zombie: the `stubbs` mode |
+| 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Xbox Shadowrun build |
+| 6 | `halo3odst` | Project Ark (Halo 3: ODST): the `halo3` mode on ODST's maps, hidden and offline (never listed or reported) |
+| 7 | `reserved7` | reserved |
+
+The services that carry titles, and what each title can do on Delta:
+[services.md](services.md). No Delta Peer message or capability bit is
+added for titles: the title rides in the site's request fields, the closed
+bit above, and the number a Halo 2 or Halo 3 host says in its LAN
+advertisement (byte 16) and its internet listing (stamp byte 7). A list
+believes the title a game says; a game that says none is Halo 1's (or the
+Shadowrun prototype's, by its engine), never told by its map's name.
+
+## Title results
+
+In the spec: [registry.md](https://github.com/ChupathingyCE/delta-spec/blob/main/registry.md#title-results). The versions of a Halo 2
+or Halo 3 game's full results document, `POST /v1/title_results`
+([title-results.md](title-results.md)). A version only adds fields; the
+services keep every field, known or not. Halo 1 sends none: its events
+batch ([stats.md](stats.md)) and the Legacy wire are unchanged.
+
+| Title | Version | Status | What |
+| --- | --- | --- | --- |
+| `halo2` | 1 | in use | everything Halo 2 sent its stats services; the services keep it whole |
+| `halo3` | 1 | in use | the same document: the shared fields now; Halo 3's own (its 51 statistics, 58 medals, 61 damage types, carry events) are added as Halo 3's collection lands |
 
 ## Other numbers
 

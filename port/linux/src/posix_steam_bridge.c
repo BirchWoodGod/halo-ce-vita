@@ -3,10 +3,11 @@ POSIX_STEAM_BRIDGE.C
 
 The bridge's platform functions (steam_client_bridge.h) on Linux, macOS and
 the BSDs, built with the C library's own headers as the other posix_*.c;
-Windows has its own (port/windows/src/win32_steam_bridge.c), and Android
-none (steam_client_bridge.c's stand-ins): a
-library loaded at run time, the environment, and steamcmd as a child, its
-sign-in in a terminal, and MCC's depots moved into place.
+Windows has its own (port/windows/src/win32_steam_bridge.c): a library
+loaded at run time, the environment, and steamcmd as a child, its sign-in
+in a terminal, and MCC's depots moved into place. The Android app has only
+the folders' part (removing a download, moving files into place), for the
+game's own Steam download; the rest are steam_client_bridge.c's stand-ins.
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -82,8 +83,26 @@ void *steam_bridge_platform_library_symbol(void *library, const char *name)
 	return library ? dlsym(library, name) : NULL;
 }
 
+/* the value name had before the bridge first set it, kept for a game
+started again (posix_update.c's launch_environment: "1:" and the value, or
+"0:" where there was none). Steam's Game Mode knows the game's window by
+SteamGameId; a game started again with MCC's lost it */
+static void app_id_keep(const char *name)
+{
+	char saved[64], value[512];
+	const char *before = getenv(name);
+
+	snprintf(saved, sizeof(saved), "CHUPATHINGYCE_HOST_%s", name);
+	if (getenv(saved))
+		return;
+	snprintf(value, sizeof(value), "%s%s", before ? "1:" : "0:", before ? before : "");
+	setenv(saved, value, 1);
+}
+
 void steam_bridge_platform_set_app_id(const char *app_id)
 {
+	app_id_keep("SteamAppId");
+	app_id_keep("SteamGameId");
 	setenv("SteamAppId", app_id, 1);
 	setenv("SteamGameId", app_id, 1);
 }
@@ -427,6 +446,22 @@ int steam_bridge_platform_open_sign_in(const char *steamcmd)
 #endif
 }
 
+#endif
+
+/* (the folders' part, the Android app's too: the game's own Steam download
+there, steam_bridge_pipe.c) */
+#if !defined(_WIN32) && (!defined(HALO_ANDROID) || defined(__ANDROID__))
+
+#include "steam_client_bridge.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
 /* ---------- removing a download */
 
 int steam_bridge_platform_is_folder(const char *path)
@@ -481,7 +516,14 @@ static int make_folders(const char *path)
 				return 0;
 		}
 	}
-	return is_directory(path);
+	/* (a folder, or a link to one, as before: a library or maps folder the
+	player linked to another drive is still the place to move files into;
+	steam_bridge_platform_is_folder takes no links, for removing) */
+	{
+		struct stat information;
+
+		return stat(path, &information) == 0 && S_ISDIR(information.st_mode);
+	}
 }
 
 int steam_bridge_platform_merge_folder(const char *from, const char *to)

@@ -1,0 +1,571 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Chupathingy",
+  "repo": "ChupathingyCE/chupathingyce",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Halo Xbox disc image (.iso or .xiso). Any region works.",
+      "help": "The game copies its maps, about 2 GB. You can delete the image after.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso",
+            "xiso"
+          ]
+        }
+      ],
+      "check": {
+        "xdvdfs": "default.xbe"
+      }
+    },
+    {
+      "id": "pc",
+      "label": "Halo PC's CD image or the Custom Edition installer",
+      "role": "dlc",
+      "optional": true,
+      "help": "Adds the Halo PC and Custom Edition maps beside the Xbox ones.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso",
+            "exe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "halo2",
+      "label": "Your Halo 2 Xbox disc image (.iso or .xiso)",
+      "optional": true,
+      "help": "Not needed if Halo: The Master Chief Collection is installed through Steam.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso",
+            "xiso"
+          ]
+        }
+      ],
+      "check": {
+        "xdvdfs": "default.xbe"
+      }
+    },
+    {
+      "id": "halo3",
+      "label": "Your Halo 3 Xbox 360 disc image (.iso)",
+      "optional": true,
+      "help": "Not needed if Halo: The Master Chief Collection is installed through Steam.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        }
+      ],
+      "check": {
+        "xdvdfs": "default.xex"
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "chupathingy.exe",
+      "ChupathingyCE.app",
+      "chupathingyce-linux64-release.AppImage",
+      "chupathingy"
+    ],
+    "env": {
+      "HALO_DATA_ROOT": "{data}",
+      "HALO_SAVE_ROOT": "{data}/saves",
+      "HALO_LOG_ROOT": "{data}/logs",
+      "HALO_CACHE_ROOT": "{data}/cache",
+      "HALO_UPDATE_AUTO": "false"
+    }
+  },
+  "prepare": {
+    "program": [
+      "chupathingy.exe",
+      "ChupathingyCE.app",
+      "chupathingyce-linux64-release.AppImage",
+      "chupathingy"
+    ],
+    "args": [
+      "--prepare",
+      "--game={input:game}",
+      "--pc={input:pc}",
+      "--halo2={input:halo2}",
+      "--halo3={input:halo3}"
+    ],
+    "env": {
+      "HALO_DATA_ROOT": "{data}",
+      "HALO_SAVE_ROOT": "{data}/saves",
+      "HALO_LOG_ROOT": "{data}/logs",
+      "HALO_CACHE_ROOT": "{data}/cache"
+    },
+    "label": "Your maps, copied into the game's folder",
+    "done": [
+      "{data}/recomplauncher-setup.txt"
+    ],
+    "keeps_copy": true
+  },
+  "games": [
+    {
+      "id": "halo",
+      "name": "Halo: Combat Evolved",
+      "console": "xbox",
+      "args": [
+        "--mode=vanilla"
+      ],
+      "inputs": [
+        "game",
+        "pc"
+      ],
+      "opens": "game"
+    },
+    {
+      "id": "halo2",
+      "name": "Halo 2",
+      "console": "xbox",
+      "args": [
+        "--mode=halo2"
+      ],
+      "inputs": [
+        "halo2"
+      ],
+      "opens": "game"
+    },
+    {
+      "id": "halo3",
+      "name": "Halo 3",
+      "console": "x360",
+      "args": [
+        "--mode=halo3"
+      ],
+      "inputs": [
+        "halo3"
+      ],
+      "opens": "game"
+    },
+    {
+      "id": "odst",
+      "name": "Halo 3: ODST",
+      "console": "x360",
+      "args": [
+        "--mode=halo3odst"
+      ],
+      "opens": "game"
+    },
+    {
+      "id": "stubbs",
+      "name": "Stubbs the Zombie",
+      "console": "xbox",
+      "args": [
+        "--mode=stubbs"
+      ],
+      "inputs": [
+        "game"
+      ],
+      "opens": "game"
+    }
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [
+        {
+          "path": "{install}/config.toml",
+          "if": "{install}/chupathingy.exe"
+        },
+        {
+          "path": "{install}/config.toml",
+          "if": "{install}/chupathingy"
+        },
+        {
+          "path": "{data}/saves/config.toml"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "window",
+      "label": "Window",
+      "group": "Display",
+      "help": "Borderless fills your screen. Fullscreen gives the game the screen to itself. F11 switches while you play.",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "display/mode": "\"\""
+          }
+        },
+        {
+          "label": "Borderless",
+          "set": {
+            "display/mode": "\"borderless\""
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "display/mode": "\"fullscreen\""
+          }
+        },
+        {
+          "label": "Windowed",
+          "set": {
+            "display/mode": "\"windowed\""
+          }
+        }
+      ],
+      "defaults": {
+        "display/mode": "\"\""
+      }
+    },
+    {
+      "id": "preset",
+      "label": "Preset",
+      "group": "Display",
+      "help": "Xbox is the original game's look. Chupathingy is the best this port draws. Performance turns the heaviest drawing down.",
+      "choices": [
+        {
+          "label": "Chupathingy",
+          "set": {
+            "display/preset": "\"chupathingy\""
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "display/preset": "\"xbox\""
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "display/preset": "\"performance\""
+          }
+        }
+      ],
+      "defaults": {
+        "display/preset": "\"chupathingy\""
+      }
+    },
+    {
+      "id": "lighting",
+      "label": "Lighting",
+      "group": "Display",
+      "help": "Xbox is the original lighting. Enhanced adds light from shots and glowing things. Max adds per-pixel lighting and glow.",
+      "choices": [
+        {
+          "label": "Enhanced",
+          "set": {
+            "display/lighting": "\"enhanced\""
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "display/lighting": "\"xbox\""
+          }
+        },
+        {
+          "label": "Max",
+          "set": {
+            "display/lighting": "\"max\""
+          }
+        }
+      ],
+      "defaults": {
+        "display/lighting": "\"enhanced\""
+      }
+    },
+    {
+      "id": "frame_rate",
+      "label": "Frame Rate",
+      "group": "Display",
+      "help": "The game runs 30 ticks a second, as on the Xbox. Higher rates draw smooth frames between them.",
+      "choices": [
+        {
+          "label": "Your Display's",
+          "set": {
+            "display/max_fps": "0"
+          }
+        },
+        {
+          "label": "30, as on the Xbox",
+          "set": {
+            "display/max_fps": "30"
+          }
+        },
+        {
+          "label": "60",
+          "set": {
+            "display/max_fps": "60"
+          }
+        },
+        {
+          "label": "120",
+          "set": {
+            "display/max_fps": "120"
+          }
+        },
+        {
+          "label": "144",
+          "set": {
+            "display/max_fps": "144"
+          }
+        }
+      ],
+      "defaults": {
+        "display/max_fps": "0"
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "group": "Display",
+      "help": "Waits for your display between frames, so the picture doesn't tear.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "display/vsync": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "display/vsync": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "display/vsync": "true"
+      }
+    },
+    {
+      "id": "anti_aliasing",
+      "label": "Anti-Aliasing",
+      "group": "Display",
+      "help": "Smooths jagged edges. MSAA 4x and 8x cost the most.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/anti_aliasing": "\"off\""
+          }
+        },
+        {
+          "label": "FXAA",
+          "set": {
+            "display/anti_aliasing": "\"fxaa\""
+          }
+        },
+        {
+          "label": "SMAA",
+          "set": {
+            "display/anti_aliasing": "\"smaa\""
+          }
+        },
+        {
+          "label": "MSAA 2x",
+          "set": {
+            "display/anti_aliasing": "\"msaa2x\""
+          }
+        },
+        {
+          "label": "MSAA 4x",
+          "set": {
+            "display/anti_aliasing": "\"msaa4x\""
+          }
+        },
+        {
+          "label": "MSAA 8x",
+          "set": {
+            "display/anti_aliasing": "\"msaa8x\""
+          }
+        },
+        {
+          "label": "SSAA 2x",
+          "set": {
+            "display/anti_aliasing": "\"ssaa2x\""
+          }
+        }
+      ],
+      "defaults": {
+        "display/anti_aliasing": "\"msaa2x\""
+      }
+    },
+    {
+      "id": "fov",
+      "label": "Field of View",
+      "group": "Display",
+      "help": "In degrees. The Xbox used 70.",
+      "slider": {
+        "key": "display/field_of_view",
+        "min": 50,
+        "max": 120,
+        "step": 1,
+        "format": "%.1f"
+      },
+      "defaults": {
+        "display/field_of_view": "70.0"
+      }
+    },
+    {
+      "id": "menus",
+      "label": "Menus",
+      "group": "Display",
+      "help": "Chupathingy's own menus, or the Xbox game's.",
+      "choices": [
+        {
+          "label": "Chupathingy",
+          "set": {
+            "display/menus": "\"chupathingy\""
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "display/menus": "\"xbox\""
+          }
+        }
+      ],
+      "defaults": {
+        "display/menus": "\"chupathingy\""
+      }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "group": "Sound",
+      "slider": {
+        "key": "audio/volume",
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "format": "%.2f"
+      },
+      "defaults": {
+        "audio/volume": "1.0"
+      }
+    },
+    {
+      "id": "discord",
+      "label": "Discord Status",
+      "group": "Online",
+      "help": "What Discord shows while you play. Minimal shows only that you're playing Chupathingy.",
+      "choices": [
+        {
+          "label": "Full",
+          "set": {
+            "discord/presence": "\"full\""
+          }
+        },
+        {
+          "label": "Minimal",
+          "set": {
+            "discord/presence": "\"minimal\""
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "discord/presence": "\"off\""
+          }
+        }
+      ],
+      "defaults": {
+        "discord/presence": "\"full\""
+      }
+    }
+  ],
+  "saves": [
+    "{data}/saves"
+  ],
+  "folders": {
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{data}/mods"
+      }
+    ],
+    "maps": [
+      {
+        "path": "{data}/assets_halo"
+      }
+    ],
+    "screenshots": [
+      {
+        "path": "{data}/screenshots"
+      }
+    ],
+    "game": [
+      {
+        "path": "{data}"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    },
+    {
+      "id": "maps",
+      "label": "Open Maps Folder",
+      "help": "The Xbox maps, and a folder of its own for each other kind.",
+      "open": "maps"
+    },
+    {
+      "id": "screenshots",
+      "label": "Open Screenshots Folder",
+      "open": "screenshots"
+    },
+    {
+      "id": "cache",
+      "label": "Clear Cache",
+      "help": "What the game can make again. Clearing only helps if something looks wrong after an update.",
+      "clear": "game/cache"
+    }
+  ],
+  "handles_discord_presence": true,
+  "system": {
+    "windows": {
+      "version": "10",
+      "minimum": {
+        "os": "Windows 10 or later, 64-bit."
+      }
+    },
+    "linux": {
+      "glibc": "2.31",
+      "minimum": {
+        "os": "glibc 2.31 or later (Debian 11, Ubuntu 20.04)."
+      }
+    },
+    "macos": {
+      "version": "13",
+      "minimum": {
+        "os": "macOS 13 or later, Apple silicon or Intel."
+      }
+    }
+  }
+}

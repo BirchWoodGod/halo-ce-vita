@@ -86,7 +86,7 @@ How Delta's versions meet the game protocol's: [versioning.md](versioning.md).
 | 5 | `md_maps` | retired before use: `ce_maps` carries every Halo PC family. Never set, never reused |
 | 6 | `coop` | network co-op extensions beyond OpenCE's |
 | 7 | `ai_sync` | AI sync extensions |
-| 8 | `vote` | map and game type votes |
+| 8 | `vote` | votes: the host runs a lobby ballot of maps and game types, a matchmaking veto or a chat vote (kick, shuffle, end game) and tells each machine its state (VOTE_STATE); a client sends its players' choices (VOTE_CHOICE). A machine without it votes by chat lines. See "Votes" |
 | 9 | `console_slots` | retired before use: a console's slots are its platform key's limits (below). Never set, never reused |
 | 10 | `moderation` | a dedicated server's moderators sign in and act from the game (below, "Moderation") |
 | 11 | `bomb` | Bomb game types (Bomb, Grifball, Open Pitch: [bomb.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/bomb.md)) and their player traits (TRAITS). Room-wide: a host playing one drops every machine without it |
@@ -105,12 +105,17 @@ How Delta's versions meet the game protocol's: [versioning.md](versioning.md).
 | 24 | `mcc_maps` | MCC maps (maps_mcc and Steam Workshop items) and their game messages (OpenCE 43's numbers 97 to 100) in a 43-layout session. Room-wide for an MCC map: a host playing one drops every Delta machine without it (an older build, a console); a machine without Delta (OpenCE 43) plays by its own MCC support |
 | 25 | `game_modes` | the game modes layer ([modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md)): OpenCE's game types played by their version 35 rules. Which modes a machine plays rides in the modes field of its HELLO and WELCOME (bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection), so one bit serves them all. Room-wide for a game of a mode: a host playing one drops every Delta machine without the capability or that mode's bit, and every machine without Delta when the host announces a number before 35 (it would read a record without the mode); a machine without Delta of 35 or later plays by its own code. See "Game modes" |
 | 26 | `lobby_ready` | the game lobby's READY: a client says whether its player is ready (LOBBY_READY), the host says who is and whether it started the countdown (LOBBY_STATE); see "Lobby ready". A player host offers it while its lobby is up; a dedicated server never does. A machine without it counts as ready |
+| 27 | `grenade_counts` | a unit's third and fourth grenade counts (GRENADE_COUNTS), which the game's messages leave out: an OpenSauce map may list four grenade types. A host sends them only to clients that agreed to it; see "Grenade counts" |
+| 28 | `biped_seats` | OpenSauce's seats on bipeds: on an OpenSauce map a unit may ride a biped's seat, which the game's own seat messages name. No message of its own. Room-wide while it matters: a host lets a unit take a biped's seat only while every machine in its game has it; see "Biped seats" |
+| 29 | `match_ticket` | matchmaking: a client the network matched into a host's game shows it the network's signed ticket for its machine (MATCH_TICKET). A host offers it only in matchmaking mode, and then lets in only machines with a good ticket; see "Match tickets" |
+| 30 | `script_rcon` | the scripts' rcon ([server/docs/lua.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/server/docs/lua.md#scripts-rcon)): a host sends a line its scripts wrote for one player (SCRIPT_LINE), and a client sends its scripts' rcon command (SCRIPT_COMMAND), as Custom Edition's rcon carries them. A build with Lua offers it once that side's scripts are set. A machine without it gets the line as the server's chat line |
+| 31 | `shadowrun` | the Shadowrun prototype's game type: the host's round, money and magic (SHADOWRUN_STATE) and a client's purchases and magic choices (SHADOWRUN_REQUEST). Offered only by a machine in Shadowrun mode |
 
 `platform` is the one capability a port needs for plain cross-play. Bits 5
 and 9 were retired before use: never set them. Bits 12 (`ping`) and 18
 (`host_cheats`) belong to the game list alone ([list.md](list.md)): never
-send them in a HELLO or WELCOME. Bits 6 (`coop`), 7 (`ai_sync`) and 8
-(`vote`) are assigned, but no build offers them yet. The
+send them in a HELLO or WELCOME. Bits 6 (`coop`) and 7 (`ai_sync`) are assigned, but no build offers them
+yet; 8 (`vote`) is a proposal, built and not released. The
 numbers are also in [registry.md](registry.md).
 
 What the first ones carry:
@@ -131,6 +136,30 @@ What the first ones carry:
 Machines share what both sides of each pair agreed to: the host puts a
 machine's platform or profile in a client's roster only if both that machine
 and that client agreed to the capability.
+
+### The second capability word
+
+The first word is full, so bits 32 to 63 go in a second word, with a
+title's own feature field beside it ([registry.md](registry.md#the-second-capability-word)).
+Both ride in new trailing bytes, so a machine before them reads the fields
+it knows and sends none (read as 0):
+
+- **HELLO**, after its local players and reserved bytes: the machine's
+  second word (4) and its title features (4).
+- **WELCOME**, after its game modes: the host's second word (4), the
+  agreed second word (4), the host's title features (4) and the agreed
+  title features (4).
+- **ROSTER**, after its entries: the room's second word (4), when it fits
+  in the datagram. The entries keep their 36 bytes; a machine's own second
+  word is the agreed one from its WELCOME.
+
+The second word works like the first: the agreed word is what both
+offered, the room's is the host's ANDed with every machine's agreed word
+(0 while one has no Delta), and a bit is never reused. Title features are
+agreed the same way, but a bit's meaning is the title's: a Halo 2 game
+reads them by Halo 2's list, a Halo 3 game by Halo 3's. This is Delta
+Peer's own socket: the Legacy wire, and what a Legacy machine sees, don't
+change.
 
 ## Room-wide capabilities
 
@@ -167,7 +196,7 @@ Each platform has a policy row, the defaults its key starts from:
 | Steam Deck | 128 | 128 | 128 | 14 (16 GB) | yes |
 | Android | 128 | 128 | 128 | 11 (2 GB) | yes |
 | unknown | 128 | 128 | 128 | 0 | yes |
-| Xbox | 16 | 32 (16 on a stock build) | 128 | 6 (64 MB) | no |
+| Xbox | 16 (8 online) | 32 (16 on a stock build) | 128 | 6 (64 MB) | yes (4 players) |
 | Xbox 360, Wii U | 32 | 32 | 128 | 9, 10 (placeholders) | yes |
 | Switch | 16 | 16 | 128 | 12 (placeholder) | yes |
 | PSP, Vita | 16 | 16 | 128 | 6, 9 (placeholders) | no |
@@ -178,6 +207,7 @@ Each platform has a policy row, the defaults its key starts from:
 | Legacy PC (DOS, Windows 9x) | 16 | 16 | 128 | 7 (placeholder) | no |
 | Steam Link | 0 (doesn't host yet) | 16 | 128 | 8 | no |
 | iOS, Apple TV | 128 | 128 | 128 | 11 (2 GB) | yes |
+| Dreamcast | 0 (never hosts) | 8 | 16 | 4 (placeholder) | no |
 
 A host protects the weakest machine of its game. It takes no more players
 than the smallest of its own hosting limit and every Delta machine's join
@@ -190,7 +220,10 @@ host takes no more until the game is back under the limit. A weaker
 machine's own build should not join a game already above its limit.
 
 A host offers no network co-op while a machine of a platform without co-op
-is in its game, nor on such a platform itself.
+is in its game, nor on such a platform itself. The Xbox plays co-op games of
+up to 4 players: its own build hosts no more and leaves a co-op game that
+grows past 4. The policy row has no co-op player limit, so a desktop host
+doesn't hold its co-op game to 4 for an Xbox in it.
 
 Without Delta (a machine that never said HELLO) none of this applies: plain
 legacy behavior.
@@ -236,10 +269,10 @@ a later version may append):
 
 | Type | Name | Way | Payload |
 | --- | --- | --- | --- |
-| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0) |
-| 2 | WELCOME | host to client | host's capabilities (4), agreed (4), legacy number (2), host's machine index (1; 255 none), build length (1), legacy table serial (4), platform key (8), build; then, from `chupa-44b`, the game modes the host plays (4, as HELLO's) |
+| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0); then, from 0.9.3, its local players (1: the players it may play with, 1 to 4, its first and each other controller that could join it by split screen; 0 or none sent, not said) and reserved (3); then its second capability word (4) and title features (4). See "Late joiners' other players" and "The second capability word" |
+| 2 | WELCOME | host to client | host's capabilities (4), agreed (4), legacy number (2), host's machine index (1; 255 none), build length (1), legacy table serial (4), platform key (8), build; then, from `chupa-44b`, the game modes the host plays (4, as HELLO's); then the host's second capability word (4), the agreed second word (4), the host's title features (4) and the agreed title features (4) |
 | 3 | LEGACY | host to client | none (the header's major is the host's) |
-| 4 | ROSTER | host to client | room capabilities (4), room's player limit (1), reserved (3), entry count (1, at most 32), reserved (3), then 36-byte entries: machine index (1), flags (1: 0x01 Delta, 0x02 platform key present, 0x04 profile present), reserved (2), agreed capabilities (4), platform key (8), profile revision (4), player ID (16) |
+| 4 | ROSTER | host to client | room capabilities (4), room's player limit (1), reserved (3), entry count (1, at most 32), reserved (3), then 36-byte entries: machine index (1), flags (1: 0x01 Delta, 0x02 platform key present, 0x04 profile present), reserved (2), agreed capabilities (4), platform key (8), profile revision (4), player ID (16); then, when it fits, the room's second capability word (4) |
 | 5 | BYE | either | none |
 | 6 | PROFILE | client to host | profile revision (4), player ID (16) |
 | 7 | TABLE | either | serial (4), the signed table's whole size (4, at most 16513), offset (4, a multiple of 1024), length (2: 1024, or the rest), reserved (2), the piece's bytes |
@@ -269,14 +302,22 @@ a later version may append):
 | 31 | ID_PROOF | client to host | version (1), local player (1, 0 to 3), certificate length (1: 0 withdraws the local player and nothing follows; else 148 to 168), name length (1, at most 20), flags (1: 0x01 bound), reserved (3), time (4, Unix seconds), signature (64), issuer certificate (CISS, 112), device certificate (CDEV, the length's bytes), name (the handle in the player's capitals: `A-Z a-z 0-9 _ -`) |
 | 32 | ID_CARD | host to client | version (1), machine index (1), local player (1, 0 to 3), certificate length (1: 0 withdraws the card and nothing follows; else 148 to 168), name length (1, at most 20), reserved (3), flags (1, the proof's), reserved (3), time (4, the proof's), nonce (32: the one the host challenged that machine's session with), signature (64), CISS (112), CDEV, name. At most 412 bytes |
 | 33 | PARTY_TAG | client to host | the party's tag (8; zeros: in no party); a longer payload is read as far as this build knows. Sent once both agreed to `party_teams`, at once when it changes, and every 5 seconds while in a party |
-| 34 | VOICE_UP | client to host | sequence (2, the speaker's own count), length (1, 0 to 255: the Opus frame's bytes; 0 none), channel (1: 0 none, 1 team, 2 proximity, 3 everyone, 4 party; none with no frame), hears (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party: the channels this machine plays; 0 none), reserved (3), then the frame (length bytes); with no frame, a party's tag (8) may follow (none: all 0 or left out). The length must be the bytes that came, exactly |
+| 34 | VOICE_UP | client to host | sequence (2, the speaker's own count), length (1, 0 to 255: the Opus frame's bytes; 0 none), channel (1: 0 none, 1 team, 2 proximity, 3 everyone, 4 party, 5 game; none with no frame), hears (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party, 0x20 game: the channels this machine plays; 0 none), reserved (3), then the frame (length bytes); with no frame, a party's tag (8) may follow (none: all 0 or left out). The length must be the bytes that came, exactly |
 | 35 | VOICE_DOWN | host to client | sequence (2, the speaker's), speaker's machine (1), speaker's player (1, the game's player list index; 255 none), route (1: 1 global, played as said; 2 proximity, played from where the speaker's player is), channel (1, as VOICE_UP's), length (1, 1 to 255), reserved (1), then the frame. The length must be the bytes that came, exactly |
-| 36 | VOICE_CONFIG | host to client | version (1; 1 now, 0 refused), channels (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party, the channels the host relays; 0x10 lobby, everyone hears everyone outside a game), flags (1: 0x01 this machine is muted), quality (1, 8 to 64 kbps), proximity (2, tenths of a world unit, 50 to 1000), reserved (2), a timed mute's seconds left (4; 0 none, or until the game ends); values past their ranges refused |
+| 36 | VOICE_CONFIG | host to client | version (1; 1 now, 0 refused), channels (1: 0x01 team, 0x02 proximity, 0x04 everyone, 0x08 party, 0x20 game, the channels the host relays; 0x10 lobby, everyone hears everyone outside a game), flags (1: 0x01 this machine is muted), quality (1, 8 to 64 kbps), proximity (2, tenths of a world unit, 50 to 1000), reserved (2), a timed mute's seconds left (4; 0 none, or until the game ends); values past their ranges refused |
 | 37 | REPORT | client to host | sequence (4, above the session's last), target's machine (1), target's player (1, the absolute index of the player's datum in the host's player data, as the game's player datum index has it), reason (1: 1 cheating, 2 abuse in chat or voice, 3 griefing or betraying, 4 an offensive name, 5 something else), flags (1: 0x01 the reporter would attach a clip), reserved (16: zeros; a host ignores them) |
 | 38 | REPORT_RESULT | host to client | sequence (4, the REPORT's), result (1: 0 taken, 1 too soon, 2 no such player, 3 not taken here, 4 already reported), flags (1: 0x01 send the clip: the server is linked to the site), reserved (2), clip token (16, the host's: zeros without 0x01). A host before the token sent the first 8 bytes alone, and its 0x01 is read as no clip |
 | 39 | HOST_NUMBER | host to client, if both agreed to `mcc_maps` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), reserved (1), the network version the host's game is played at (2, little-endian; 0 refused), reserved (4). Sent at once when it changes, every second for the 20 seconds after, then every 5 seconds. When a host's lobby moves to an MCC map (its game at the MCC number, 44 from `chupa-44a`) or back, a client with `mcc_maps` plays the host's next settings record and messages at the new number without leaving (a record of another size from such a host is passed over, not fatal); the host sends its record again every 2 seconds for 20 seconds. A client that still has the map before never starts the game: the pregame load timeout drops it. Any other machine that joined at the old number is dropped with a notice |
 | 40 | LOBBY_READY | client to host, if both agreed to `lobby_ready` | sequence (4, above the session's last), player (1, the game's player list index, under 128), ready (1: 0 or 1), reserved (2). A sequence not above the last, a ready past 1 or a player past 127 is dropped; at most 2 a second from one machine, 8 at once |
 | 41 | LOBBY_STATE | host to client, if both agreed to `lobby_ready` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), flags (1: 0x01 the host started the countdown, 0x02 the host waits for READY; others ignored), reserved (2), generation (4, the host's count, raised each time the state changes; 0 refused), then 16 bytes of bits, bit n set while the player at player list index n is ready. Sent at once when it changes and every 3 seconds; a client keeps the newest generation |
+| 42 | GRENADE_COUNTS | host to client, if both agreed to `grenade_counts` | count (1, at most 148), reserved (3), then 8-byte entries: the host's object (4, its datum index, which a client's copy shares), the unit's third grenade type's count (1), its fourth's (1), reserved (2); a count past 127 is refused, reserved bytes are written 0 and ignored |
+| 43 | MATCH_TICKET | client to host, if both agreed to `match_ticket` | the ticket (128: CMTK, see "Match tickets"), as the network gave it; a longer payload is read as far as this build knows. Sent at once when both agreed (and after each WELCOME or a new ticket), again every half second three times, then every 3 seconds while the client has one. A host takes a machine's changed ticket at most once a second |
+| 44 | SCRIPT_LINE | host to client, if both agreed to `script_rcon` | text length (1, 1 to 255), reserved (3), text (printable ASCII). A line a host's scripts wrote for this machine's player (SAPP's `rprint`), sent in order, at most 30 a second to a machine (the rest wait). A client takes at most 60 a second, 120 at once |
+| 45 | SCRIPT_COMMAND | client to host, if both agreed to `script_rcon` | password length (1, 0 to 31), command length (1, 1 to 255), reserved (2), password (printable ASCII, no space), command (printable ASCII). Its scripts' (or its player's) rcon command, for the host's scripts' `EVENT_COMMAND`; it never runs a server command. At most 30 a second from a machine |
+| 46 | SHADOWRUN_STATE | host to client, if both agreed to `shadowrun` | the game type's state, 1 to 1188 bytes, version 1 first (`port/linux/game/shadowrun_network.c` lays it out). Ten times a second |
+| 47 | SHADOWRUN_REQUEST | client to host, if both agreed to `shadowrun` | version (1), count (1), then 8-byte requests: number (2), the player's index (1), kind (1), argument (4). Sent again every 200 ms until the host's state says it took them; the host checks each as its own buy menu would |
+| 48 | VOTE_STATE | host to client, if both agreed to `vote` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), kind (1: 0 ballot, 1 veto, 2 kick, 3 shuffle, 4 end game), state (1: 0 none, 1 voting, 2 decided), result (1: 0 running, 1 a choice won or the pick stands, 2 deal again, 3 passed, 4 failed), generation (4, the host's count, raised with each new vote or deal; 0 refused), seconds left (1), choices (1, 1 to 6; 1 for a veto or a chat vote), winner (1, the choice that won; 255 none), flags (1: 0x01 Revote offered, 0x02 a veto offered), dealt again (1, revotes or vetoes used), deals again (1, allowed), needed (1, the votes a veto or a chat vote needs), voters (1), this machine's votes (4, one per local player: the choice, 255 none), reserved (4), then choices + 1 entries of 64 bytes (the last is Revote's, or a veto's or a chat vote's yes): votes (1), reserved (1), first length (1, 0 to 30), second length (1, 0 to 30), first (30: a map's name, or the player a kick is about), second (30: a game type's name). Names are UTF-8, cut at a character's start. Sent at once when it changes and every 2 seconds while a vote runs; a client keeps the newest generation |
+| 49 | VOTE_CHOICE | client to host, if both agreed to `vote` | sequence (4, above the session's last), generation (4, the VOTE_STATE's it answers), player (1, the machine's local player, 0 to 3), choice (1: a ballot's 0 to 5, 6 Revote, a veto's 0, a chat vote's 1 yes or 0 no; 255 takes the vote back), reserved (2). A sequence not above the last, a generation not the host's newest or a choice the vote doesn't take is dropped; at most 4 a second from one machine |
 
 A roster covers every machine of the game, in as many datagrams as it takes
 (32 machines each). A client forgets a machine the roster has not named for
@@ -306,6 +347,7 @@ Limits and timeouts:
 | moderation: a MOD_BIND answered within | 2 minutes, else declined |
 | chat: CHAT_SAY a host takes from one machine | 1 a second, 3 at once; the same line again within 10 s is too fast |
 | chat: a machine's chat paused once it is too fast | 5 s (a dedicated server's `HALO_DEDICATED_CHAT_COOLDOWN`; 0 none) |
+| chat: pauses that grow (a host that sets it: a dedicated server's `HALO_DEDICATED_CHAT_COOLDOWN_GROWS`) | each pause twice the last, up to 10 minutes; the cooldown again 5 minutes after the last pause ended; a line of 100 bytes or more counts for two (`delta_chat_strikes.h`) |
 | chat: CHAT_LINE a client takes from its host | 10 a second, 20 at once |
 | chat: CHAT_CONFIG | at the handshake, on a change (at most every 250 ms), and every 10 s |
 | team changes: TEAM_REQUEST a host takes from one machine | 1 a second, 3 at once (and a player's changes 10 s apart: the host's rule) |
@@ -336,10 +378,10 @@ checks every block below against them byte for byte, so this page can't
 drift from the code. The session is 0x1234abcd in each.
 
 A port's HELLO: an N64 with machine index 2, playing network version 44,
-offering `platform` alone and taking no tables (48 bytes):
+offering `platform` alone and taking no tables, with one local player (60 bytes):
 
 ```hex golden_hello_port
-44 50 01 01 24 00 00 00 cd ab 34 12   header: HELLO, 36 bytes of payload, session 0x1234abcd
+44 50 01 01 30 00 00 00 cd ab 34 12   header: HELLO, 48 bytes of payload, session 0x1234abcd
 01 00 00 00                           capabilities: platform
 2c 00                                 network version 44
 02                                    machine index 2
@@ -348,12 +390,15 @@ ff ff ff ff                           legacy table serial: takes no tables
 11 01 00 00 08 10 03 00               platform key: n64, v1, hosts 0, joins 8 (16 opted in), 8 MB
 6e 36 34 2d 70 6f 72 74 20 30 2e 31   build "n64-port 0.1"
 00 00 00 00                           game modes: none
+01 00 00 00                           local players: 1, reserved
+00 00 00 00                           second capability word: none
+00 00 00 00                           title features: none
 ```
 
-A dedicated server's WELCOME to it (52 bytes):
+A dedicated server's WELCOME to it (68 bytes):
 
 ```hex golden_welcome
-44 50 01 02 28 00 00 00 cd ab 34 12   header: WELCOME, 40 bytes of payload
+44 50 01 02 38 00 00 00 cd ab 34 12   header: WELCOME, 56 bytes of payload
 df ed fb 03                           the host's capabilities
 01 00 00 00                           agreed: platform
 2c 00                                 network version 44
@@ -363,12 +408,16 @@ ff                                    the host's machine index: none (a dedicate
 03 01 02 80 80 80 0c 00               platform key: pc_linux, v1, dedicated, 128/128/128, 4 GB
 30 2e 39 2e 32 20 73 65 72 76 65 72   build "0.9.2 server"
 03 00 00 00                           game modes: SWAT, Hardcore
+00 00 00 00                           the host's second capability word: none
+00 00 00 00                           agreed second word: none
+00 00 00 00                           the host's title features: none
+00 00 00 00                           agreed title features: none
 ```
 
-A ROSTER of two machines, the room kept to the N64's 8 players (96 bytes):
+A ROSTER of two machines, the room kept to the N64's 8 players (100 bytes):
 
 ```hex golden_roster
-44 50 01 04 54 00 00 00 cd ab 34 12   header: ROSTER, 84 bytes of payload
+44 50 01 04 58 00 00 00 cd ab 34 12   header: ROSTER, 88 bytes of payload
 01 00 00 00                           room capabilities: platform
 08                                    room's player limit: 8
 00 00 00                              reserved
@@ -384,6 +433,7 @@ A ROSTER of two machines, the room kept to the N64's 8 players (96 bytes):
 11 01 00 00 08 10 03 00               platform key: n64
 00 00 00 00                           profile revision: none
 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00   player ID: none
+00 00 00 00                           the room's second capability word: none
 ```
 
 LEGACY from a host of major 2, and a BYE (header only):
@@ -397,7 +447,7 @@ LEGACY from a host of major 2, and a BYE (header only):
 ```
 
 A dedicated server's advertisement reserved bytes, announcing 44 with the
-Delta tag of wire `chupa-44b` ([The advertisement](#the-advertisement)):
+Delta tag of wire `chupa-45a` ([The advertisement](#the-advertisement)):
 
 ```hex golden_advert_tag
 2c 00                                 network version 44
@@ -407,9 +457,9 @@ Delta tag of wire `chupa-44b` ([The advertisement](#the-advertisement)):
 44 4c                                 the tag: 'D' 'L'
 01                                    Delta major 1
 01                                    the tag's layout version
-2c 62                                 the host's wire: chupa-44b
+2d 61                                 the host's wire: chupa-45a
 1c 61                                 its oldest compatible wire: chupa-28a
-9e                                    check: 0xa5 xor the eight bytes before
+9c                                    check: 0xa5 xor the eight bytes before
 ```
 
 A port host's reserved bytes, announcing 44 with a tag of layout 2: project
@@ -448,10 +498,11 @@ The stock layout:
 | Bytes | Meaning |
 | --- | --- |
 | 0, 1 | the network version the host announces (little-endian) |
-| 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the MCC network protocol ([below](#mcc-games)) |
+| 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the host reads OpenCE's join features (from their version 45; hosts of wire `chupa-45a` and later always set it), or from an older GulchCE host the MCC network protocol ([below](#mcc-games)) |
 | 3 | the game's kind (version 37 and later: a game type in the low seven bits, 0 none, 1 SWAT, 2 Infection, 3 Gun Game; Hardcore in bit 7); 0 before 37 |
 | 4 | with the flag 0x08, the MCC network protocol's version; otherwise zero, but for the old layout below |
-| 5 to 16 | zero, but for the old layout below |
+| 5 to 15 | zero, but for the old layout below |
+| 16 | a Chupathingy host of Halo 2 or Halo 3: its title's number (2 or 3, [registry.md](registry.md#titles)), else zero |
 | 17 to 25 | the Delta tag, when the host speaks Delta |
 
 ### The tag
@@ -581,11 +632,15 @@ GulchCE: the flag says the host plays an MCC map's game with that
 protocol's join and settings record, and byte 4 is the protocol's version
 (65 in Chupathingy's copy). Chupathingy carries that code but builds it
 into none of its releases: its MCC games go over Delta Peer (`mcc_maps`,
-HOST_NUMBER), so its hosts never set the flag or the byte, and its clients
-don't read them. A reader that doesn't play that protocol ignores both.
+HOST_NUMBER), and its clients don't read the flag or the byte as that
+protocol's. A reader that doesn't play that protocol ignores both.
 Current GulchCE builds no longer set them either; only older GulchCE
-hosts do. Both stay reserved, never given another meaning, so a reader
-still reads those older hosts safely.
+hosts do. Byte 4 stays reserved. The flag has a second meaning since
+OpenCE's network version 45: the host reads the feature bits of a join
+word (OpenCE's; [opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)).
+OpenCE 45 hosts set it, and so do Chupathingy's hosts from wire
+`chupa-45a`, always. Byte 4 tells the two apart: only the MCC protocol
+puts a version there.
 
 ### Content Evolved's modded games
 
@@ -627,7 +682,9 @@ legacy protocol's, otherwise as it is) in its machine name: of the name's 32
 the name's end is 0. A longer name goes unmarked. Only a Delta host is sent
 it. The host clears the mark, and for a marked machine waits up to 4 seconds
 for its HELLO before deciding which game settings record it gets
-([versioning.md](versioning.md#the-legacy-number)). A host without Delta
+([versioning.md](versioning.md#the-legacy-number)); an unmarked machine it
+waits for 1.5 seconds at most, and only when a build from before the mark
+could take another record. A host without Delta
 never looks, and machines without Delta never mark.
 
 
@@ -639,12 +696,13 @@ authors' `bigass`). Between our machines, Delta Peer says which file the host
 plays, with `ce_maps` agreed by both:
 
 - **The families**, each with the folder its files go
-  in beside `maps/` (the Xbox's own): 0 the Xbox's, 1 Halo PC
-  Custom Edition (`<file>@ce`, `maps_ce/`, with Custom Edition's
+  in, in `assets_halo/` beside `maps/` (the Xbox's own; on a console, the
+  folders' names before 0.9.3, `maps_ce/` and the rest): 0 the Xbox's, 1 Halo PC
+  Custom Edition (`<file>@ce`, `ce/`, with Custom Edition's
   `bitmaps.map`, `sounds.map` and `loc.map`), 2 HaloMD (`<file>@md`,
-  `maps_md/`), 3 Halo PC retail (`<file>@pc`, `maps_pc/`), 4 an Xbox map
-  pack's (`<file>@<pack>`, `maps_<pack>/`: Halo CE+'s `bloodgulch@cex` in
-  `maps_cex/`; named `<file>.<pack>` in a MAP, since a name has no `@`, and
+  `md/`), 3 Halo PC retail (`<file>@pc`, `pc/`), 4 an Xbox map
+  pack's (`<file>@<pack>`, `<pack>/`: Halo CE+ Xbox's `bloodgulch@cex` in
+  `cex/`; named `<file>.<pack>` in a MAP, since a name has no `@`, and
   hashed as a Halo PC map is). A family number a build does not know is
   carried as it is, and its client checks nothing.
 - **Names on the legacy wire** stay OpenCE's: a host names a Custom Edition
@@ -831,7 +889,7 @@ of Delta's goes into the game protocol.
     off; at most 63 characters of printable ASCII without `|`, one line of
     their chat. A Delta machine never gets it, nor does any machine while
     the host has no Delta (nobody can be told apart). `port/linux/game/
-    opence_welcome.c` decides it, tested in `opence_welcome_test.c`.
+    opence_welcome.c` decides it.
   - **A Chupathingy client** whose host has no Delta chat (an OpenCE host)
     follows that host's `chat_config`: it says its lines as `chat_up` once
     the host allows chat, and shows each `chat_down` as a line of the
@@ -843,18 +901,33 @@ of Delta's goes into the game protocol.
     in the chat too, as a system line, blank ones left out. Any host's do,
     one with Delta chat too (a server built on ours may send its welcome
     and its announcements as notices), and the console keeps its copy. A
-    server line the chat had within 15 seconds, as a notice or over Delta,
-    is left out, so a host that sends a line both ways shows it once. A host
+    server line that comes again within 2 seconds of its last coming, as a
+    notice or over Delta, is left out, so a host that sends a line both
+    ways, or the same notice every second, shows it once; a line the host
+    repeats further apart (a reminder) shows each time. A host
     with Delta chat is never bridged: its lines come over Delta alone.
   - A message of the wrong size is dropped and the log says so once (the
     machine's index, never its address); nothing about chat ever ends a
     connection.
 
+## Late joiners' other players
+
+A machine that joins a game in progress may have more players to come: on
+split screen, the players on its other controllers join after its first.
+A Chupathingy host keeps such a machine on its pregame screen for a few
+seconds (the host's `network.late_join_wait`, 5 by default) so they can.
+HELLO's **local players** field says whether to wait: the players the
+machine may play with, 1 to 4 (its first, and each other controller that
+could join it). The host waits only while the machine has fewer players in
+the game than it said. A machine that says 1 starts at once. A HELLO
+without the field (a build before it), or one not heard yet, is waited for
+as before. Machines without Delta are never waited for.
+
 ## Game modes
 
 The game modes layer ([modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md)) plays OpenCE's game types by
-their version 35 rules: SWAT and Hardcore in this build, Gun Game and
-Infection to come. Nothing of a mode travels over Delta Peer: every rule
+their version 35 rules: SWAT, Hardcore, Gun Game and Infection in this
+build. Nothing of a mode travels over Delta Peer: every rule
 comes from the gametype's 16 further option bytes in the game settings
 record, which machines without Delta carry too, and from the engine's own state.
 Delta carries only who can play:
@@ -927,6 +1000,54 @@ word for it, so it rides on `lobby_ready` (bit 26):
 - **Each lobby is newer.** Between lobbies (a game, GAME SETUP, CHANGE MAP)
   the host sends no state but keeps its generation, so the next lobby's
   state is newer than the one a client holds.
+
+## Votes
+
+One vote state for every vote (`port/linux/src/vote_rules.h`): the lobby's
+map and game vote between games, matchmaking's veto and the chat votes. The
+host keeps it, deals the choices and counts; players only ever send a
+choice. It rides on `vote` (bit 8):
+
+- **A ballot.** Between games the host deals two to six map and game type
+  pairs from its pool (never the one just played while the pool has
+  others), and optionally Revote after them. Each player has one vote and
+  may change it until the time is up. The most votes win; a tie goes to the
+  later choice, as in Reach, so a ballot nobody voted on plays its last
+  choice. Revote wins only with more votes than every choice, and only
+  while revotes are left: a fresh set is dealt (none of the last set's
+  while the pool has enough) and the vote runs again. The winner is shown
+  for a few seconds before the game loads, so every machine has the map.
+- **A veto.** Matchmaking's playlist deals one pick, and players vote to
+  veto it. It passes once the share of the players the playlist sets have
+  voted, rounded up; a fresh pick is dealt, up to the vetoes it allows,
+  and after the last one the pick is shown and played. A playlist with
+  vetoes off never offers one.
+- **A chat vote.** `!kick <player>`, `!shuffle` and `!endgame` start one,
+  `!yes` and `!no` vote. It passes once the share of the players set for
+  it said yes, rounded up, and fails when the time is up or it can no
+  longer pass. The player a kick is about is not counted and can't vote.
+  Each kind can be turned off, and a vote needs the fewest players set for
+  it.
+- **Who votes.** The players in the game when a vote starts. A player who
+  joins can vote on a ballot or a veto, not on a chat vote; a player who
+  leaves takes their vote with them, and a kick ends when its player
+  leaves.
+- **Everyone hears it.** VOTE_STATE goes to each machine that agreed, at
+  once when it changes and every 2 seconds while a vote runs, with that
+  machine's own players' votes. A machine without `vote` (OpenCE's, an
+  older build, a console without it) gets the vote as the server's chat
+  lines and votes with `!1` to `!6`, `!revote`, `!veto`, `!yes` and `!no`
+  in chat. A Halo 1 host that has OpenCE's postgame ballot (its messages 94 and
+  95) sends the ballot that way too, so Legacy players vote in their own;
+  Revote and the other settings are ours alone. Nothing changes on the
+  Legacy wire.
+- **Random numbers.** Dealing uses the vote's own small random numbers
+  from a seed the host picks, never the game's, so a vote never changes a
+  game's simulation.
+- **Halo 2.** The original had no lobby vote and no veto: both are a
+  server or playlist option, off on playlists that copy the original. Chat
+  votes are the same on Halo 2's servers. Xbox and MCC files behave the
+  same.
 
 ## Team changes
 
@@ -1021,6 +1142,14 @@ game, over `host_rules` (bit 19):
   OpenCE player's turned shot going where they look while their own machine
   fired it at an angle. That's only what is drawn: hits follow each
   shooter's own machine.
+- **Delta only** (0x20, off by default: a dedicated server's `delta_only`,
+  server/docs/moderation.md). The server takes only machines that speak
+  Delta: a Legacy machine is told how to get Delta, then dropped the way a
+  closed game drops a player. Mixed games stay the default. The flag tells
+  our clients, and the server's Delta List announcement says
+  `delta_only=1` ([list.md](list.md#the-hosts-fields)), so a list can label
+  the game before anyone tries to join. A Legacy listing (the brokers') has
+  no room for it: its flags byte is full. A player's host never sets it.
 - **A host that says nothing** (OpenCE's, an older Chupathingy, a console
   without Delta) gets the Xbox's rules: no extras. A game played alone
   (split screen) is its own host's.
@@ -1137,6 +1266,18 @@ the site.
     Headphone 3D, and the room's echo.
   - **EVERYONE** (3): everyone in the game, only when the host allows it
     (off unless set).
+  - **GAME** (5): the game's own rules, the host's to apply, offered only
+    by a host whose VOICE_CONFIG has 0x20 (a Halo 2 host; an older build
+    never says or offers it, and a client says it to no other host).
+    Halo 2's, from its own voice routing: a living player is heard by
+    their side (their team; everyone in co-op or a game without teams)
+    globally, the dead of it too, and by anyone else whose player is
+    within the host's proximity (an enemy too: route 2, from where the
+    speaker stands; a dead listener hears from where they fell). A dead
+    player is heard only by the dead of their side. A player counts as
+    living for one second after they die. The proximity is Halo 2's: its
+    motion sensor's range and a unit and a half (9.5 world units). There
+    is nothing to pick in Halo 2 but GAME or PARTY.
   - Outside a game (the pregame lobby, the postgame) everyone hears
     everyone on any channel but party, if the host's lobby voice is on.
 - **The host's rules** go to each client that agreed to `voice` in
@@ -1168,7 +1309,9 @@ the site.
   MOD_ACTION 6, `sv_mute`, `/mute`) is muted in voice too: the host relays
   none of their frames and tells them in VOICE_CONFIG (flag 0x01, and the
   seconds left), so their game stops sending. A player's own mutes (the
-  chat log's, the Delta Guide's PLAYERS HERE) are their game's alone and never sent.
+  chat log's, the Delta Guide's PLAYERS HERE, Halo 2's VOICE) are their game's alone and never sent.
+  A player their profile blocks (FRIENDS' BLOCKED, by their verified
+  handle) is never played either, whatever the game.
 - **The codec** is Opus (our own copy of Xiph's release), set up as
   OpenCE's voice is, so that a frame could pass between the two unchanged:
   48 kHz mono, 20 ms frames, one a datagram, VOIP with the voice signal,
@@ -1288,6 +1431,111 @@ the map and the report):
   its scripts (so they decide as the host's did), then goes at the tick
   after the next. A name the host never had an object of is not listed,
   and the client keeps its own copy of it as above.
+
+## Grenade counts
+
+A unit's third and fourth grenade counts, over `grenade_counts` (bit 27).
+The game's own messages carry two grenade counts a unit. An OpenSauce map's
+globals may list four grenade types (SPV3's cluster and anti-matter
+grenades), and the game keeps the third and fourth counts beside the first
+two; outside an MCC game (whose own message carries them) nothing else says
+them. The game messages stay as they are; a host sends these only to the
+clients that agreed to it, so machines without Delta, older builds and the
+console builds that do not offer it play as they always did (their third
+and fourth counts stay their own).
+
+- **The host** sends GRENADE_COUNTS while its game's map has more than two
+  grenade types: every tenth of a second (every third tick), each unit whose
+  counts changed, and each unit again once a second, so a datagram lost or a
+  client that comes late catches up within a second. A host with no client
+  that agreed sends none.
+- **A client** takes each unit's counts as the host has them, but for its
+  own player's unit right after it threw one of those grenades: its own
+  lower count stands until the host could have heard of the throw (its round
+  trip and 5 ticks), so the count does not jump back up meanwhile. A count
+  for an object it does not have, or that is not a unit, is dropped.
+
+## Biped seats
+
+Seats on bipeds, over `biped_seats` (bit 28). OpenSauce lets a biped have
+seats, and an OpenSauce map's scripts send units into them (SPV3's allies
+ride on the player to catch up). The game's own messages say which unit
+sits in which seat of which unit, a biped's as a vehicle's; a machine that
+doesn't know biped seats drops such a seat entry, and its copy of the rider
+stands where its own game last had it. The capability adds no message: it
+says that a machine takes these entries.
+
+- **The host** lets a unit take a biped's seat, and sends its AI into one,
+  only while every machine in its game has `biped_seats`. While any machine
+  lacks it (a machine without Delta, an older build, a console build that
+  does not offer it), a biped's seats are refused and the scripts' orders
+  into them are passed over, as before this capability; vehicles' seats are
+  as always.
+- **A client** that offers it takes a rider entering a biped's seat on an
+  OpenSauce map, with the same identity, seat and attachment checks as for
+  a vehicle. Boarding, ejecting and mounted animations, their key frame
+  effects and a seated player's melee run on the host alone; a client sees
+  the seat changes and the damage.
+
+## Match tickets
+
+Matchmaking, over `match_ticket` (bit 29). A network puts players from its
+queue into a match and reserves a server for it. Each matched machine gets
+a ticket the network signed for its place in that match, and shows it to
+the server here. The ticket lets a host that only knows the network's
+ticket key check a player it has never heard of, guests without a profile
+included.
+
+The ticket (CMTK, format 1, 128 bytes, little-endian):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | magic `CMTK` |
+| 4 | 1 | format, 1 |
+| 5 | 1 | players on the machine, 1 to 4 (split screen) |
+| 6 | 1 | team: 0 red, 1 blue, 255 none (no teams) |
+| 7 | 1 | slot: the machine's place in the reservation, 0 to 15 |
+| 8 | 4 | issued, Unix seconds |
+| 12 | 4 | expires, Unix seconds |
+| 16 | 16 | the match's ID |
+| 32 | 8 | the server's ID |
+| 40 | 16 | account: the player's profile ID, or for a guest the copy's own ID |
+| 56 | 8 | key ID: the first 8 bytes of SHA-256 of the ticket key |
+| 64 | 64 | Ed25519 signature by the ticket key of `delta match ticket v1\n` and bytes 0 to 63 |
+
+- **The client** sends MATCH_TICKET (43) once both agreed to `match_ticket`,
+  at once (after each WELCOME, and when its ticket changes), again every
+  half second three times, then every 3 seconds while it has a ticket, so
+  a lost one is sent again well inside the host's shortest wait for it. It
+  holds one only for
+  the game it was matched into.
+- **The host** offers `match_ticket` only in matchmaking mode. It learns
+  the ticket key and the reservation (match ID, players, teams) from its
+  network. It lets a machine in only when its ticket's signature checks
+  with that key, names the host's current match and the host itself, has
+  not expired (by the network's clock where the network said it, with 30
+  seconds to spare), has a slot no other account holds, and the machine has
+  no more players than the ticket says. A profile's slot (the reservation
+  says which) also needs the machine's first player verified (`identity`,
+  a bound proof) as that account; a guest's slot takes the ticket alone. A
+  machine with no ticket within 10 seconds of joining (3 while the game is
+  played; 5 while the game is full and reserved places are still open) is
+  dropped. A profile's slot waits 30 seconds for the proof (Delta Peer
+  sends a proof again every 10), and none once another machine took the
+  slot. A machine dropped before in this match for no ticket or no proof
+  (showing none, not verified as its ticket's account, or verified as
+  another; one list for all) gets 2 seconds for a ticket and 12 for a
+  proof when it comes back. A failed check or a taken slot is not held
+  against it, and a good ticket is always looked at first. So the same
+  account may come back into its slot while the match lasts, with the
+  fresh ticket the network gives it. A reserved player whose place stayed
+  open while the game was full (and not crowded) for 15 seconds in all is
+  never a no-show; the others who didn't come still are.
+- **Teams.** The host puts the machine's players on the ticket's team.
+- **What it isn't.** A ticket is a bearer token for one place in one
+  match, good for minutes. It proves nothing about a name: verified names
+  still come from `identity`. A host that isn't in matchmaking mode never
+  offers the bit and ignores the message.
 
 ## Verified names
 
@@ -1550,7 +1798,7 @@ and show their handle until their owner picks its capitals.
   later pulls those games in.)
 
 **Look-alikes.** The site and the game read names the same way
-(`lookalike_key` in puma, `identity_lookalike_key` in the game, checked
+(the site's lookalike key, `identity_lookalike_key` in the game, checked
 against the same vectors):
 1. Each character becomes the letter it looks like: A-Z as a-z; 0 o, 1 i,
    3 e, 4 a, 5 s, 7 t, 8 b; @ a, $ s, ! i, | i; the accented Latin letters

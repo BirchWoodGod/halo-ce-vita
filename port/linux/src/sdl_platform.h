@@ -16,6 +16,11 @@ controller emulation (see sdl_platform.c).
 /* the window closed, or the game was told to quit: logs "window closed",
 lets go of the OpenGL context and the window, and exits (sdl_platform.c) */
 void platform_exit_window_closed(void);
+/* the OpenGL context let go of and the window destroyed before an exit that
+starts the game again (as platform_exit_window_closed does): an overlay
+hooked into OpenGL (MangoHud) crashed on a context still current as the
+process went down */
+void platform_release_window(void);
 
 struct platform_input_state
 {
@@ -48,6 +53,15 @@ void halo_input_shown_name(const char *binding, char *shown, size_t size);
 
 /* whether a menu is up (halo_ui_pointer_update, every frame) */
 void platform_menus_set_active(BOOL active);
+#ifdef HALO_STEAM_DECK
+/* the menus' own update, each frame: whether they are up (the Steam Deck
+build's menu frame cap, tuning.menu_fps) */
+void platform_menus_drawn(BOOL active);
+/* how long the Deck last slept, in milliseconds, if it woke within the
+last within_milliseconds; 0 if not (CLOCK_BOOTTIME against CLOCK_MONOTONIC,
+each frame: the Steam Deck build's) */
+unsigned int platform_slept_recently(unsigned int within_milliseconds);
+#endif
 /* rebinding a control (Settings > Controls Setup): from now the next key,
 mouse button or wheel turn is taken, and none reaches the game or the
 menus; nor does the keyboard after, until every key and button is up */
@@ -97,12 +111,23 @@ enum
 	PLATFORM_IMPORT_XBOX_DISC,
 	PLATFORM_IMPORT_HALO_PC_DISC,
 	PLATFORM_IMPORT_CE_INSTALLER,
+	PLATFORM_IMPORT_SPV3,
+	/* (Halo 2's Xbox disc, Halo 3's Xbox 360 disc: their maps folder whole
+	into maps_halo2_xbox, maps_halo3_xbox360; builds with Halo 2 mode) */
+	PLATFORM_IMPORT_HALO2_DISC,
+	PLATFORM_IMPORT_HALO3_DISC,
 };
 int platform_import_kind(const char *path);
 BOOL platform_import_start(int kind, const char *image, const char *destination, char *error, int error_size);
+/* the import under way stopped (SPV3's install; the others run to their end) */
+void platform_import_cancel(void);
 BOOL platform_import_poll(char *file, int file_size, unsigned long long *done, unsigned long long *total,
 	BOOL *succeeded, char *error, int error_size);
 
+/* RecompLauncher's setup step: with --prepare on the command line, the maps
+copied out of the files named after it (--game=, --pc=, --halo2=, --halo3=)
+with no window, and the game exits; without it, nothing (sdl_platform.c) */
+void platform_prepare_from_command_line(void);
 BOOL platform_sdl_initialize(void);
 /* creates the window and makes its OpenGL context current on this thread */
 BOOL platform_video_initialize(unsigned long width, unsigned long height);
@@ -114,9 +139,14 @@ BOOL platform_video_reopen_for_gl(void);
 ES, or on the phone's own Vulkan driver, for good */
 void platform_offer_opengl_es(void);
 void platform_offer_system_driver(const char *driver);
+/* display.vk_driver's start note, for both of Android's Vulkan renderers
+(sdl_platform.c): the driver to open, and the note taken back */
+const char *platform_vk_driver_begin(void);
+void platform_vk_driver_note_clear(void);
 #endif
-/* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" (bgfx on
-Direct3D 11) */
+/* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" or "d3d12"
+(bgfx on Direct3D 11 or 12), or on Windows and Linux "bgfx-gl" (bgfx's
+own OpenGL) */
 BOOL platform_bgfx_chosen(void);
 #endif
 #ifndef HALO_ANDROID
@@ -130,6 +160,8 @@ int platform_display_resolutions(long *widths, long *heights, int maximum);
 /* the size Native is: the window's display's own, in pixels; 0 if not
 known (Android) */
 int platform_display_native_size(long *width, long *height);
+/* whether fullscreen can set the refresh rate: Windows, and an X server's own display */
+int platform_refresh_rates_settable(void);
 /* Video Setup's window sizes: those of each shape (4:3, 16:10, 16:9, 21:9)
 that fit the desktop, and display.window_size's; how many. None on
 Android. */
@@ -176,14 +208,20 @@ float platform_display_refresh_rate(void);
 display.interpolation is false (port/linux/game/render_interpolation.c) */
 int halo_interpolation_enabled(void);
 void platform_mouse_capture(BOOL capture);
+/* the window lost the focus to another, and hasn't got it back */
+BOOL platform_window_unfocused(void);
 
 /* handles the window's and input devices' events; main thread only, a no-op
 elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
 void platform_show_message(const char *title, const char *message);
-/* after a Vulkan start that did not get going: asks whether to stay on OpenGL */
-void platform_offer_opengl(void);
+/* the game could not start: a box when someone watches (shell_xbox.c) */
+void platform_start_failed(void);
+/* after a bgfx start that did not get going (failed_name, its backend's
+word), or while one is left out since an earlier start (earlier): asks
+whether to stay on the renderer drawing now, or try it again */
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier);
 /* a snapshot of the input state; consume_motion resets the mouse deltas */
 void platform_input_read(struct platform_input_state *state, BOOL consume_motion);
 /* a trigger past this (of SDL's 0 to 32767) is pulled */
@@ -229,6 +267,7 @@ BOOL platform_ui_pointer_read(struct platform_ui_pointer *pointer);
 /* debug.test_input's mouse: a move (button 0), a click of an SDL button, or
 wheel notches, at a point of the window (desktop builds) */
 void platform_test_pointer_event(float x, float y, int button, int wheel);
+void platform_test_pointer_button(float x, float y, int button, int down);
 
 /* returns the window's size in the units that pointer positions come in,
 which differ from the drawable's pixels on displays that scale */
@@ -238,6 +277,9 @@ BOOL platform_next_keystroke(struct platform_keystroke *keystroke);
 as the keyboard's would be, into the keystrokes the game reads (a text
 box's, the console's); modifiers are SDL's (SDL_KMOD_*) */
 void platform_test_keystroke(int scancode, int modifiers);
+/* the same, a key's press or its letting go alone (hold:'s, held between
+them) */
+void platform_test_key(int scancode, int modifiers, int down);
 /* nonzero when a key, mouse button or touch was pressed since the last call
 (which forgets them): a movie's skip (bink_playback.c) */
 int platform_movie_skip_pressed(void);

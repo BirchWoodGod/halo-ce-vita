@@ -1,0 +1,5 @@
+# one Enforcer (sentinel_enforcer, 06a_sentinelwalls) at 8 wu, facing the player: hits on each of its regions
+# (aim=m:MARKER at the model's targets: r/l_shield_gen_target, r/l_thruster_target, ...) - its right shield generator
+# and right thruster are regions 8 and 9 (a side table's past the object's 8)
+origin player
+actor enf sentinel_enforcer * 8 0 team=sentinel

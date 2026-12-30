@@ -33,6 +33,8 @@ static const char start_label[] = "chupathingy device start v1\n";
 static const char confirm_label[] = "chupathingy device confirm v1\n";
 static const char signout_label[] = "chupathingy device signout v1\n";
 static const char code_label[] = "chupathingy device code v1\n";
+static const char nameplate_label[] = "chupathingy nameplate v1\n";
+static const char grant_label[] = "chupathingy grant v1\n";
 /* (a code's characters: no 0, 1, I, L or O, as a console's Link Profile code) */
 static const char code_alphabet[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
@@ -248,6 +250,65 @@ int identity_check_device(const unsigned char *data, int size, const struct iden
 	if (small_order(device->public_key))
 		return IDENTITY_WEAK_KEY;
 	return in_date(device->issued, device->expires, now);
+}
+
+int identity_parse_nameplate(const unsigned char *data, int size, struct identity_nameplate *nameplate)
+{
+	if (!data || size != IDENTITY_NAMEPLATE_SIZE || memcmp(data, "CPLT", 4) || data[4] != 1 || data[7])
+		return 0;
+	nameplate->title = data[5];
+	nameplate->plate = data[6];
+	nameplate->issued = content_u32le(data + 8);
+	nameplate->expires = content_u32le(data + 12);
+	if (nameplate->issued >= nameplate->expires)
+		return 0;
+	memcpy(nameplate->issuer, data + 16, IDENTITY_KEY_ID_SIZE);
+	memcpy(nameplate->account, data + 24, IDENTITY_ID_SIZE);
+	return 1;
+}
+
+int identity_check_nameplate(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_nameplate *nameplate)
+{
+	if (!identity_parse_nameplate(data, size, nameplate))
+		return IDENTITY_MALFORMED;
+	if (!issuer || memcmp(nameplate->issuer, issuer->key_id, IDENTITY_KEY_ID_SIZE))
+		return IDENTITY_OTHER_ISSUER;
+	if (!signed_by(issuer->public_key, nameplate_label, data, IDENTITY_NAMEPLATE_HEADER, data + IDENTITY_NAMEPLATE_HEADER))
+		return IDENTITY_NOT_ISSUER_SIGNED;
+	if (nameplate->issued < issuer->valid_from || nameplate->issued > issuer->valid_until)
+		return IDENTITY_OUTSIDE_ISSUER;
+	return in_date(nameplate->issued, nameplate->expires, now);
+}
+
+int identity_parse_grant(const unsigned char *data, int size, struct identity_grant *grant)
+{
+	if (!data || size != IDENTITY_GRANT_SIZE || memcmp(data, "CGRT", 4) || data[4] != 1 || data[6] || data[7])
+		return 0;
+	grant->title = data[5];
+	grant->issued = content_u32le(data + 8);
+	grant->expires = content_u32le(data + 12);
+	if (grant->issued >= grant->expires)
+		return 0;
+	memcpy(grant->issuer, data + 16, IDENTITY_KEY_ID_SIZE);
+	memcpy(grant->account, data + 24, IDENTITY_ID_SIZE);
+	grant->unlocks = content_u32le(data + 40);
+	grant->roles = content_u32le(data + 44);
+	return 1;
+}
+
+int identity_check_grant(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_grant *grant)
+{
+	if (!identity_parse_grant(data, size, grant))
+		return IDENTITY_MALFORMED;
+	if (!issuer || memcmp(grant->issuer, issuer->key_id, IDENTITY_KEY_ID_SIZE))
+		return IDENTITY_OTHER_ISSUER;
+	if (!signed_by(issuer->public_key, grant_label, data, IDENTITY_GRANT_HEADER, data + IDENTITY_GRANT_HEADER))
+		return IDENTITY_NOT_ISSUER_SIGNED;
+	if (grant->issued < issuer->valid_from || grant->issued > issuer->valid_until)
+		return IDENTITY_OUTSIDE_ISSUER;
+	return in_date(grant->issued, grant->expires, now);
 }
 
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked)
@@ -474,29 +535,6 @@ void identity_device_code(const unsigned char *public_key, const unsigned char *
 		code[at++] = code_alphabet[digest[index] % (sizeof(code_alphabet) - 1)];
 	}
 	code[at] = 0;
-}
-
-int identity_clean_code(const char *typed, char *code)
-{
-	int count = 0, at = 0;
-
-	for (; typed && *typed; typed++)
-	{
-		char c = *typed;
-
-		if (c == '-' || c == ' ')
-			continue;
-		if (c >= 'a' && c <= 'z')
-			c = (char)(c - 'a' + 'A');
-		if (!strchr(code_alphabet, c) || !c || count == IDENTITY_CODE_LENGTH)
-			return code[0] = 0, 0;
-		if (count == IDENTITY_CODE_LENGTH / 2)
-			code[at++] = '-';
-		code[at++] = c;
-		count++;
-	}
-	code[at] = 0;
-	return count == IDENTITY_CODE_LENGTH || (code[0] = 0, 0);
 }
 
 int identity_approval_code(const char *typed, char *code)
@@ -997,47 +1035,6 @@ int identity_token_sent(struct identity_state *state, int status, const char *re
 	}
 	/* (anything else the site answered stands, a 400 too) */
 	return IDENTITY_SENT_DONE;
-}
-
-int identity_account_slot(const char *text, const char *profile)
-{
-	size_t length = profile ? strlen(profile) : 0;
-
-	while (text && *text && length)
-	{
-		const char *end = strchr(text, '\n');
-		size_t line = end ? (size_t)(end - text) : strlen(text);
-
-		/* ("name n": the name up to the last space, n 1 to 15) */
-		if (line > length + 1 && !strncmp(text, profile, length) && text[length] == ' ')
-		{
-			int slot = 0;
-			size_t at;
-
-			for (at = length + 1; at < line && text[at] >= '0' && text[at] <= '9' && slot < 100; at++)
-				slot = slot * 10 + (text[at] - '0');
-			while (at < line && (text[at] == '\r' || text[at] == ' '))
-				at++;
-			if (at == line && slot >= 1 && slot <= 15)
-				return slot;
-		}
-		text = end ? end + 1 : NULL;
-	}
-	return 0;
-}
-
-void identity_slot_files(int slot, char *key_name, char *cert_name, int size)
-{
-	if (slot <= 0)
-	{
-		snprintf(key_name, (size_t)size, "delta_device.key");
-		snprintf(cert_name, (size_t)size, "delta_device.cert");
-	}
-	else
-	{
-		snprintf(key_name, (size_t)size, "delta_device_%d.key", slot);
-		snprintf(cert_name, (size_t)size, "delta_device_%d.cert", slot);
-	}
 }
 
 int identity_key_allowed(const struct identity_state *state, unsigned long now)

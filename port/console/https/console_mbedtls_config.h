@@ -37,7 +37,7 @@ the desktop builds keep).
 #define MBEDTLS_PLATFORM_C
 #define MBEDTLS_PLATFORM_MEMORY
 #define MBEDTLS_MEMORY_BUFFER_ALLOC_C
-/* (the host test measures the arena: tools/test_console_https.py) */
+/* (a host build can measure the arena) */
 #ifdef CONSOLE_HTTPS_TESTS
 #define MBEDTLS_MEMORY_DEBUG
 #endif

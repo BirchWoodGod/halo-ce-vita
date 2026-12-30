@@ -7,9 +7,7 @@ for the site's duct tape one and back, and display.duct_tape_logo keeps the
 choice. The swap takes its time: the logo sinks a little, slowly, as if
 something big were coming, and then the other one is just there, with one
 small click. The parts that need no game to decide: the code's sequence
-and the swap's timing. Nothing here has a dependency but the C library;
-port/linux/tests/duct_tape_logo_test.c tests it
-(tools/test_duct_tape_logo.py).
+and the swap's timing. Nothing here has a dependency but the C library.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -67,8 +65,6 @@ struct duct_tape_logo
 };
 
 /* ---------- prototypes */
-
-void konami_code_reset(struct konami_code *code);
 
 /* whether the menus should not get this press: the code's B and A, once the
 eight arrows before them are in (the main menu's B asks to quit, its A

@@ -49,15 +49,19 @@ The host also makes up for scripts written for one player: vitality they
 set on player0 is set on every player (a10's shields), and a Pelican's
 Warthog drop brings more Warthogs in a larger game.
 
-Skipping a cutscene is a vote. Pressing the skip key during a skippable
-cutscene votes (a client sends its vote to the host every tick), and the
-host skips once more than half the machines have voted. The skip itself is
+Skipping a cutscene is a vote. Each player pressing the skip key during a
+skippable cutscene votes (a client sends its players' votes to the host
+every tick), and the host skips once more than half the players have voted. The skip itself is
 the campaign's: the host reverts to the state saved when the cutscene began
 and the script carries on past it. Clients catch up through the object,
 device and name syncs. The host keeps its clock running through the revert,
 because the netcode needs it to only go forward (network_coop_reverted).
 A failed mission (game_lost, or the scripts' game_revert) reverts the same
 way, rather than leaving the players stuck in the failure's cutscene.
+In Halo 2 mode so does everyone being dead, as in its campaign (Halo 1's
+co-op respawns everyone where they were at the checkpoint instead), and
+each revert has every client take the host's objects again
+(network_objects_h2_reverted): what died since is alive again there too.
 
 Objects (scenery and devices) that aren't synced by network_objects.c are
 found on a client by their scenario name, or, unnamed, by their object
@@ -89,6 +93,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "interface/hud_weapon.h"
+#include "items/items.h"
 #include "main/main.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -186,6 +191,23 @@ enum
 
 /* (devices.c's literal count: a change there is one here) */
 typedef char device_groups_count_assert[MAXIMUM_DEVICE_GROUPS == 1024 ? 1 : -1];
+
+/* the host's tables of what it last sent of each object (host_sent_devices,
+host_sent_transforms, host_sent_looks) and of the device groups
+(host_devices), 165 KB for every object a map can hold: held from the
+start, or on a console with HALO_CONSOLE_COOP_HEAP (halo_console_features.h)
+taken from the heap as a co-op game's host first needs them, the object
+tables only as long as the highest object index the level has used (a
+level's objects take the lowest free indices: data.c's datum_new), and
+given back at the next game's start (host_tables_take, host_objects_fit) */
+#ifdef HALO_CONSOLE_COOP_HEAP
+#define HOST_TABLE(name, count) *name
+#define HOST_OBJECT_FITS(absolute_index) host_objects_fit(absolute_index)
+static boolean host_objects_fit(short absolute_index);
+#else
+#define HOST_TABLE(name, count) name[count]
+#define HOST_OBJECT_FITS(absolute_index) ((absolute_index) < MAXIMUM_OBJECTS_PER_MAP)
+#endif
 
 /* distributed_coop_event.kind */
 enum
@@ -428,10 +450,14 @@ struct distributed_coop_object_looks_message
 	struct distributed_coop_object_look looks[MAXIMUM_OBJECT_LOOKS_PER_MESSAGE];
 };
 
-/* a client's vote to skip the cinematic, sent every tick while it stands */
+/* a client's votes to skip the cinematic, sent every tick while they stand */
 struct distributed_coop_skip_vote
 {
+	/* a bit for each local player that voted (an older client: 1 for its vote) */
 	byte voted;
+	/* pad[0]: its local players (an older client sends 0: one vote). The
+	field keeps its name so the record of the wire stays the same: the
+	bytes are, and an older host ignores them (network_format.py) */
 	byte pad[3];
 };
 
@@ -495,7 +521,18 @@ static struct
 	boolean moved[MAXIMUM_DEVICE_GROUPS];
 	short refresh_next, moved_refresh_next;
 	struct distributed_coop_device_groups_message message;
-} host_devices;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (host_send_device_groups' list of group indices) */
+	short group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
+}
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (one of the host's tables: host_tables_take) */
+	*host_devices_table;
+#define host_devices (*host_devices_table)
+#else
+	host_devices;
+#endif
 
 /* The players' maximum vitality, once the scripts have set a player's: on
 the host as they set it, on a client as the host's presentation has it.
@@ -542,17 +579,21 @@ static struct
 /* client: the object names that differed from the host's last time */
 static byte client_names_differing[OBJECT_NAME_BYTES];
 
-/* The cutscene skip vote. The host records when it last heard from each
-client that is showing the cutscene, and when that client last voted. A
-client keeps the host's latest tally for display. */
+/* The cutscene skip vote, one for each player. The host records when it
+last heard from each client that is showing the cutscene, how many players
+it has, and when it last voted and with how many of them. A client keeps the
+host's latest tally for display. */
 static struct
 {
-	boolean voted;
+	/* a bit for each local player that voted */
+	byte voted;
 	boolean offered;
 	short votes;
 	short voters;
 	long client_heard_times[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	long client_vote_times[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	byte client_votes[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	byte client_players[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	/* host: no voting before this game time (set after a skip) */
 	long cooldown_until;
 	/* host: the vote passed and main_skip_cinematic was called once */
@@ -565,8 +606,9 @@ static struct
 /* ---------- prototypes */
 
 static void client_play_presentation(void);
+static void coop_restore_counts(void);
 /* unit_scripting_commands.c */
-void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality);
+void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); static boolean h2_versus_devices_host(void); static boolean h2_versus_devices_client(void); static short h2_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK; /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
 
 /* ---------- private code */
 
@@ -699,7 +741,7 @@ static struct distributed_coop_event *event_new(
 {
 	struct distributed_coop_event *event;
 
-	if (!coop_host())
+	if (!coop_host() HALO2(&& !(kind == _coop_event_surface_broken && h2_versus_glass_host())))
 		return NULL;
 	if (coop_events.count == MAXIMUM_QUEUED_EVENTS)
 	{
@@ -863,7 +905,11 @@ within a tick or two instead of after a pass through hundreds. */
 static void host_send_device_groups(
 	void)
 {
+#ifdef HALO_CONSOLE_COOP_HEAP
+	short *group_indices = host_devices.group_indices;
+#else
 	static short group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
 	struct distributed_coop_device_group *entries = host_devices.message.groups;
 	short count = device_group_entries(entries, group_indices);
 	short moved_count = 0, moved_index = 0;
@@ -900,12 +946,12 @@ static void host_send_device_groups(
 	{
 		struct distributed_coop_device_group *entry = &entries[index];
 		short group_index = group_indices[index];
-		boolean refresh = (index - host_devices.refresh_next + count) % count < DEVICE_GROUP_REFRESHES_PER_TICK;
+		boolean refresh = (index - host_devices.refresh_next + count) % count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
 
 		if (host_devices.moved[group_index])
 		{
 			refresh = refresh || host_resend.joined ||
-				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < DEVICE_GROUP_REFRESHES_PER_TICK;
+				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
 			moved_index++;
 		}
 		entry->changed = host_devices.sends[group_index] != 0;
@@ -916,9 +962,9 @@ static void host_send_device_groups(
 		entries[sent++] = *entry;
 	}
 	host_devices.started = TRUE;
-	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % count) : 0;
+	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % count) : 0;
 	host_devices.moved_refresh_next = moved_count ?
-		(short)((host_devices.moved_refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % moved_count) : 0;
+		(short)((host_devices.moved_refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % moved_count) : 0;
 	/* (in messages of at most MAXIMUM_DEVICE_GROUPS_PER_MESSAGE, since a
 	message counts its entries in a byte: each moved to the front, where the
 	message's entries begin, over those already sent) */
@@ -968,7 +1014,7 @@ static struct
 	boolean moved;
 	real position;
 	real power;
-} host_sent_devices[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_devices, MAXIMUM_OBJECTS_PER_MAP);
 
 /* host: the structure BSP each client player's machine last said it has,
 NONE before its first input */
@@ -991,7 +1037,7 @@ static void host_send_device_states(
 		struct distributed_coop_device_state *state;
 		boolean changed;
 
-		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_devices[absolute_index].object_index != iterator.index)
 		{
@@ -1035,7 +1081,7 @@ static struct
 	boolean moved;
 	real_point3d position;
 	real_vector3d forward;
-} host_sent_transforms[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_transforms, MAXIMUM_OBJECTS_PER_MAP);
 
 /* host, each tick: the scenery and machines that moved (and, every
 OBJECT_REFRESH_TICKS, all that ever have) */
@@ -1054,7 +1100,7 @@ static void host_send_object_transforms(
 		struct distributed_coop_object_transform *transform;
 		boolean moving;
 
-		if (object->object.parent_object_index != NONE || absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (object->object.parent_object_index != NONE || absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_transforms[absolute_index].object_index != iterator.index)
 		{
@@ -1099,7 +1145,143 @@ static struct
 	boolean changed;
 	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
 	real scale;
-} host_sent_looks[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_looks, MAXIMUM_OBJECTS_PER_MAP);
+
+#ifdef HALO_CONSOLE_COOP_HEAP
+/* The host's tables (HOST_TABLE), as a co-op game's host first needs them:
+the device groups' whole, and the objects' grown as the level's highest
+object index grows, OBJECT_TABLE_STEP at a time, cleared. When the heap has
+no room, the devices, moved objects and looks of the objects past what is
+there are not sent (logged once a game), and the next tick asks again. */
+enum
+{
+	OBJECT_TABLE_STEP = 128,
+};
+
+static struct
+{
+	boolean taken;
+	/* the objects the object tables hold, and the most they held this game */
+	short object_capacity;
+	short object_peak;
+	boolean told;
+} host_tables;
+
+static boolean host_tables_take(
+	void)
+{
+	if (host_tables.taken)
+		return TRUE;
+	host_devices_table = system_malloc(sizeof(*host_devices_table));
+	if (!host_devices_table)
+	{
+		if (!host_tables.told)
+			error(_error_silent, "co-op: no room for the host's device groups (%lu KB): devices not sent",
+				(unsigned long)sizeof(*host_devices_table) / 1024);
+		host_tables.told = TRUE;
+		return FALSE;
+	}
+	csmemset(host_devices_table, 0, sizeof(*host_devices_table));
+	host_tables.taken = TRUE;
+	error(_error_silent, "co-op: the host's device groups taken from the heap (%lu KB)",
+		(unsigned long)sizeof(*host_devices_table) / 1024);
+	return TRUE;
+}
+
+/* one of the object tables at a new size, what it held copied and the
+rest cleared (the old one is left for the caller); NULL when the heap has
+no room */
+static void *host_object_table_grow(
+	void *table,
+	short old_capacity,
+	short capacity,
+	unsigned long entry_size)
+{
+	byte *grown = system_malloc(capacity * entry_size);
+
+	if (!grown)
+		return NULL;
+	if (table)
+		csmemcpy(grown, table, old_capacity * entry_size);
+	csmemset(grown + old_capacity * entry_size, 0, (capacity - old_capacity) * entry_size);
+	return grown;
+}
+
+/* whether the object tables hold the object at this index, grown to it if
+they don't yet */
+static boolean host_objects_fit(
+	short absolute_index)
+{
+	short capacity;
+	void *devices, *transforms, *looks;
+
+	if (absolute_index < host_tables.object_capacity)
+		return TRUE;
+	if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		return FALSE;
+	/* (to every object the level has made so far at once, not a step at a
+	time as the first tick meets them: one allocation, not eight) */
+	capacity = (short)MAX(absolute_index + 1, object_header_data ? object_header_data->count : 0);
+	capacity = (short)MIN((capacity + OBJECT_TABLE_STEP - 1) / OBJECT_TABLE_STEP * OBJECT_TABLE_STEP,
+		MAXIMUM_OBJECTS_PER_MAP);
+	devices = host_object_table_grow(host_sent_devices, host_tables.object_capacity, capacity, sizeof(*host_sent_devices));
+	transforms = devices ? host_object_table_grow(host_sent_transforms, host_tables.object_capacity, capacity,
+		sizeof(*host_sent_transforms)) : NULL;
+	looks = transforms ? host_object_table_grow(host_sent_looks, host_tables.object_capacity, capacity,
+		sizeof(*host_sent_looks)) : NULL;
+	/* (all three, or none: the tables stay at the size they had) */
+	if (!looks)
+	{
+		if (devices)
+			system_free(devices);
+		if (transforms)
+			system_free(transforms);
+		if (!host_tables.told)
+			error(_error_silent, "co-op: no room for the host's object tables at %d objects: objects past %d not sent",
+				(int)capacity, (int)host_tables.object_capacity);
+		host_tables.told = TRUE;
+		return FALSE;
+	}
+	if (host_sent_devices)
+	{
+		system_free(host_sent_devices);
+		system_free(host_sent_transforms);
+		system_free(host_sent_looks);
+	}
+	host_sent_devices = devices;
+	host_sent_transforms = transforms;
+	host_sent_looks = looks;
+	host_tables.object_capacity = capacity;
+	host_tables.object_peak = MAX(host_tables.object_peak, capacity);
+	error(_error_silent, "co-op: the host's object tables grown to %d objects (%lu KB)", (int)capacity,
+		(unsigned long)(capacity * (sizeof(*host_sent_devices) + sizeof(*host_sent_transforms) +
+			sizeof(*host_sent_looks))) / 1024);
+	return TRUE;
+}
+
+static void host_tables_give_back(
+	void)
+{
+	if (host_tables.taken || host_tables.object_capacity)
+	{
+		error(_error_silent, "co-op: the host's tables given back: %d objects held at most",
+			(int)host_tables.object_peak);
+	}
+	if (host_devices_table)
+		system_free(host_devices_table);
+	if (host_sent_devices)
+		system_free(host_sent_devices);
+	if (host_sent_transforms)
+		system_free(host_sent_transforms);
+	if (host_sent_looks)
+		system_free(host_sent_looks);
+	host_devices_table = NULL;
+	host_sent_devices = NULL;
+	host_sent_transforms = NULL;
+	host_sent_looks = NULL;
+	csmemset(&host_tables, 0, sizeof(host_tables));
+}
+#endif
 
 /* host, each tick: the objects whose looks changed (and, every
 OBJECT_REFRESH_TICKS, all whose looks ever have) */
@@ -1118,7 +1300,7 @@ static void host_send_object_looks(
 		struct distributed_coop_object_look *look;
 		boolean changing;
 
-		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_looks[absolute_index].object_index != iterator.index)
 		{
@@ -1247,32 +1429,81 @@ static struct
 static short host_attachment_count;
 
 /* host: the HUD state the scripts set that a late joiner would lack: the
-objective, and the nav points active (their kind, nav index, target, marker
-and offset as the note was given), resent by host_send_hud_state */
+objective, and the nav points active, resent by host_send_hud_state.
+
+The nav points are kept as the scripts gave them: one list for the team
+(a team's nav points, each with its team), until a script names a single
+unit: that unit then has a list of its own, which starts as its team's.
+The last change to a flag or an object is the one kept, a removal too: a
+change for the team is every unit's of that team, a unit's is its own. A
+unit that is dead or gone gives its list up, so a new one (a player's next
+body) starts with the team's again.
+
+A refresh sends the team's list, each followed by what a unit with its own
+list has differently for it (so no client sees a team's nav point flash up
+for a unit that had it taken off), then what the units have that the team
+hasn't. It goes at most NAV_POINT_SENDS_PER_TICK a tick, and one refresh is
+finished before the next starts. */
 enum
 {
+#ifndef HALO_XBOX_CONSOLE
+	/* (a player's HUD shows up to 64: hud_nav_points.c) */
+	MAXIMUM_NAV_POINTS = 64,
+#else
 	MAXIMUM_NAV_POINTS = 16,
+#endif
+	MAXIMUM_NAV_POINT_UNITS = 16,
+	NAV_POINT_SENDS_PER_TICK = 8,
+};
+
+struct host_nav_point
+{
+	boolean flag; /* (a cutscene flag's, else an object's) */
+	short nav_index;
+	short team_index;
+	long reference;
+	real vertical_offset;
+};
+
+struct host_nav_point_list
+{
+	short count;
+	struct host_nav_point nav_points[MAXIMUM_NAV_POINTS];
 };
 
 static struct
 {
 	short objective;
-	short nav_point_count;
+	struct host_nav_point_list team;
+	short unit_count;
 	struct
 	{
-		short kind;
-		short nav_index;
-		long target;
-		long marker;
-		real vertical_offset;
-	} nav_points[MAXIMUM_NAV_POINTS];
+		long unit_index;
+		short team_index;
+		struct host_nav_point_list list;
+	} units[MAXIMUM_NAV_POINT_UNITS];
+	/* a refresh under way: where it is (the team's list, then the units'),
+	and whether another was asked for meanwhile */
+	boolean refreshing;
+	boolean refresh_pending;
+	short next_team;
+	short next_unit;
+	short next_unit_entry;
 } host_hud_state;
 
 /* host: the looping sounds the scripts have started (music, ambience).
-They are resent every OBJECT_REFRESH_TICKS so a late joiner hears them. */
+They are resent every OBJECT_REFRESH_TICKS so a late joiner hears them.
+A host that plays no sound (the dedicated server) never hears a play-once
+sound end, so it ends one itself once it has had time to play: when it
+started, and the most ticks it can take (0: it loops, or has no length). */
 enum
 {
 	MAXIMUM_LOOPING_SOUNDS = 32,
+	/* (a part of a play-once sound longer than this is a bad tag's) */
+	MAXIMUM_PLAY_ONCE_PART_MILLISECONDS = 10 * 60 * 1000,
+	/* (after its length, how long the host waits before ending it; the
+	clients' copies may end in that time, so it isn't resent then) */
+	PLAY_ONCE_END_MARGIN_TICKS = 2 * TICKS_PER_SECOND,
 };
 
 static struct
@@ -1280,8 +1511,22 @@ static struct
 	long definition_index;
 	long object_index;
 	real scale;
+	long start_time;
+	long play_once_ticks;
 } host_looping_sounds[MAXIMUM_LOOPING_SOUNDS];
 static short host_looping_sound_count;
+
+/* client: the looping sounds that play once (a cutscene's music or
+dialogue: fake impulse ones) the host's events started here. One that is no
+longer playing here has played out, but the host's copy can play on longer
+(a dedicated server, which renders no sound, never finishes it), and its
+resends would start it again from the beginning, over and over. The host's
+stop forgets it, so the scripts can start it again. */
+static struct
+{
+	long definition_indices[MAXIMUM_LOOPING_SOUNDS];
+	short count;
+} client_looping_sounds;
 
 static void host_send_object_names(
 	void)
@@ -1308,18 +1553,32 @@ static void skip_vote_clear(
 {
 	short index;
 
-	skip_vote.voted = FALSE;
+	skip_vote.voted = 0;
 	skip_vote.votes = 0;
 	for (index = 0; index < NUMBEROF(skip_vote.client_vote_times); index++)
 	{
 		skip_vote.client_heard_times[index] = NONE;
 		skip_vote.client_vote_times[index] = NONE;
+		skip_vote.client_votes[index] = 0;
+		skip_vote.client_players[index] = 0;
 	}
 }
 
+/* the votes in a mask of local players' votes, at most players */
+static short skip_vote_count(
+	byte voted,
+	short players)
+{
+	short count = 0;
+
+	for (; voted; voted &= (byte)(voted - 1))
+		count++;
+	return MIN(count, players);
+}
+
 /* host: counts the votes to skip the cinematic, and skips when more than
-half the machines showing it have voted (one still loading, or joined since
-it began, has no say until it shows it) */
+half the players of the machines showing it have voted (a machine still
+loading, or joined since it began, has no say until it shows it) */
 static void host_count_skip_votes(
 	void)
 {
@@ -1351,19 +1610,21 @@ static void host_count_skip_votes(
 	/* already requested: main.c skips at the end of this frame */
 	if (skip_vote.requested)
 		return;
-	/* the host votes too, unless it is a dedicated server with no player */
-	skip_vote.voters = local_player_get_next(NONE) != NONE ? 1 : 0;
-	skip_vote.votes = skip_vote.voted ? 1 : 0;
+	/* the host's players vote too (a dedicated server has none) */
+	skip_vote.voters = local_player_get_next(NONE) != NONE ? local_player_count() : 0;
+	skip_vote.votes = skip_vote_count(skip_vote.voted, skip_vote.voters);
 	for (index = 0; index < machine_count; index++)
 	{
-		long heard_time = skip_vote.client_heard_times[machine_indices[index]];
-		long vote_time = skip_vote.client_vote_times[machine_indices[index]];
+		long machine_index = machine_indices[index];
+		long heard_time = skip_vote.client_heard_times[machine_index];
+		long vote_time = skip_vote.client_vote_times[machine_index];
+		short players = MAX(1, skip_vote.client_players[machine_index]);
 
 		if (heard_time == NONE || now - heard_time > SKIP_VOTE_HELD_TICKS)
 			continue;
-		skip_vote.voters++;
+		skip_vote.voters += players;
 		if (vote_time != NONE && now - vote_time <= SKIP_VOTE_HELD_TICKS)
-			skip_vote.votes++;
+			skip_vote.votes += skip_vote_count(skip_vote.client_votes[machine_index], players);
 	}
 	if (skip_vote.votes * 2 > skip_vote.voters)
 	{
@@ -1693,6 +1954,43 @@ static void client_apply_scenery_animation(
 		scenery_animation_start_at_frame(scenery_index, event->tag_index, animation->name, event->frame);
 }
 
+/* index of the looping sound in client_looping_sounds, or NONE */
+static short client_looping_sound_find(
+	long definition_index)
+{
+	short index;
+
+	for (index = 0; index < client_looping_sounds.count; index++)
+	{
+		if (client_looping_sounds.definition_indices[index] == definition_index)
+			return index;
+	}
+	return NONE;
+}
+
+static void client_looping_sound_started(
+	long definition_index)
+{
+	struct looping_sound_definition *definition = looping_sound_definition_get(definition_index);
+
+	if (TEST_FLAG(definition->flags, _looping_sound_fake_impulse_sound_bit) &&
+		definition->runtime_scripting_sound_index != NONE &&
+		client_looping_sound_find(definition_index) == NONE &&
+		client_looping_sounds.count < MAXIMUM_LOOPING_SOUNDS)
+	{
+		client_looping_sounds.definition_indices[client_looping_sounds.count++] = definition_index;
+	}
+}
+
+static void client_looping_sound_forget(
+	long definition_index)
+{
+	short index = client_looping_sound_find(definition_index);
+
+	if (index != NONE)
+		client_looping_sounds.definition_indices[index] = client_looping_sounds.definition_indices[--client_looping_sounds.count];
+}
+
 static void client_apply_sound(
 	struct distributed_coop_event const *event)
 {
@@ -1711,16 +2009,22 @@ static void client_apply_sound(
 		}
 		break;
 	case _coop_sound_looping_start:
-		/* a resent sound that is already playing here is left alone */
+		/* a resent sound that is already playing here is left alone, and so
+		is one that has played out here (client_looping_sounds) */
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG) &&
-			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE)
+			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE &&
+			client_looping_sound_find(event->tag_index) == NONE)
 		{
 			scripted_looping_sound_start(event->tag_index, object_index, scale);
+			client_looping_sound_started(event->tag_index);
 		}
 		break;
 	case _coop_sound_looping_stop:
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG))
+		{
+			client_looping_sound_forget(event->tag_index);
 			scripted_looping_sound_stop(event->tag_index);
+		}
 		break;
 	default:
 		break;
@@ -1807,6 +2111,24 @@ static void client_apply_attach(
 		objects_scripting_detach(parent_index, child_index);
 	else
 	{
+		struct object_datum *child = object_get(child_index);
+
+		/* (a child this machine holds off the map: an item an inventory here
+		named carried, taken off the map and hidden. Resent to a client that
+		joined after the script attached it, it asserted. One in a unit's
+		inventory here is left to that unit's next inventory; any other is
+		put back on the map, seen, and attached) */
+		if (child->object.parent_object_index == NONE &&
+			!TEST_FLAG(child->object.flags, _object_connected_to_map_bit))
+		{
+			if (TEST_FLAG(_object_mask_item, child->object.type) &&
+				TEST_FLAG(item_get(child_index)->item.flags, _item_attached_to_unit_bit))
+			{
+				return;
+			}
+			object_reconnect_to_map(child_index, NULL);
+			object_set_visibility(child_index, TRUE);
+		}
 		objects_scripting_attach(parent_index, object_marker_name(parent_index, event->value), child_index,
 			object_marker_name(child_index, event->frame));
 	}
@@ -1864,13 +2186,14 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)
 		{
 			real_point3d epicenter = { event->reals[0], event->reals[1], event->reals[2] };
 
-			breakable_surface_port_break(event->value, &epicenter);
+			HALO2(if (!(event->type == 1 && h2_glass_net_set_broken(event->value)))) breakable_surface_port_break(event->value, &epicenter);
 		}
 		break;
 	case _coop_event_unit_open:
@@ -1968,27 +2291,39 @@ void network_coop_new_game(
 {
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
+#ifndef HALO_CONSOLE_COOP_HEAP
 	csmemset(&host_devices, 0, sizeof(host_devices));
+#endif
 	csmemset(&client_devices, 0, sizeof(client_devices));
 	csmemset(client_names_differing, 0, sizeof(client_names_differing));
 	csmemset(client_script_sounds.definition_indices, NONE, sizeof(client_script_sounds.definition_indices));
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (taken again, cleared, by a co-op host's first tick) */
+	host_tables_give_back();
+#else
 	csmemset(host_sent_transforms, 0, sizeof(host_sent_transforms));
 	csmemset(host_sent_looks, 0, sizeof(host_sent_looks));
 	csmemset(host_sent_devices, 0, sizeof(host_sent_devices));
+#endif
 	csmemset(host_player_structure_bsps, NONE, sizeof(host_player_structure_bsps));
 	csmemset(&host_sent_screen_effect, 0, sizeof(host_sent_screen_effect));
 	csmemset(&host_resend, 0, sizeof(host_resend));
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
 	host_looping_sound_count = 0;
+	client_looping_sounds.count = 0;
 	host_hud_state.objective = NONE;
-	host_hud_state.nav_point_count = 0;
+	host_hud_state.team.count = 0;
+	host_hud_state.unit_count = 0;
+	host_hud_state.refreshing = FALSE;
+	host_hud_state.refresh_pending = FALSE;
 	skip_vote_clear();
 	skip_vote.offered = FALSE;
 	skip_vote.voters = 0;
 	skip_vote.cooldown_until = 0;
 	skip_vote.skip_save_written = FALSE;
 	coop_enemies_new_game();
+	coop_spectate_reset();
 }
 
 /* (a client of a layout with a checkpoint epoch: network_distributed.c) the
@@ -2002,6 +2337,11 @@ void network_coop_checkpoint_reset(
 		return;
 	client_stop_script_sounds();
 	client_cinematic_end();
+	/* (the host's camera is given back to the director before the record
+	of it is cleared: else the director stays scripted, held at the
+	cutscene's last shot, and the next "own camera" changes nothing) */
+	client_host_camera_set(FALSE);
+	coop_spectate_reset();
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
 	csmemset(&client_devices, 0, sizeof(client_devices));
@@ -2038,7 +2378,7 @@ boolean network_coop_player_collisions(
 boolean network_coop_devices_remote(
 	void)
 {
-	return coop_client();
+	return coop_client() HALO2(|| h2_versus_devices_client());
 }
 
 /* units.c: a vehicle left the vehicle carrying it. When a Pelican drops a
@@ -2127,8 +2467,14 @@ boolean network_coop_set_players_vitality(
 void network_coop_note_device_snap(
 	short group_index)
 {
-	if (coop_host() && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
+	if ((coop_host() HALO2(|| h2_versus_devices_host())) && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
+	{
+#ifdef HALO_CONSOLE_COOP_HEAP
+		if (!host_tables_take())
+			return;
+#endif
 		host_devices.snap_counts[group_index]++;
+	}
 }
 
 /* index of the looping sound in host_looping_sounds, or NONE */
@@ -2145,9 +2491,63 @@ static short host_looping_sound_find(
 	return NONE;
 }
 
+/* the longest a sound of a looping sound's track can play, in
+milliseconds (0 for none), capped */
+static long play_once_part_milliseconds(
+	struct tag_reference const *reference)
+{
+	if (reference->index == NONE)
+		return 0;
+	return PIN(sound_definition_get(reference->index)->longest_permutation_length, 0,
+		MAXIMUM_PLAY_ONCE_PART_MILLISECONDS);
+}
+
+/* the most ticks a looping sound that plays once (a fake impulse one: a
+cutscene's music or dialogue) can take: of its tracks, which play together,
+the longest start, plus the longer loop, plus the longer stop. 0 for a
+sound that loops, or has no length */
+static long play_once_ticks(
+	long definition_index)
+{
+	struct looping_sound_definition *definition = looping_sound_definition_get(definition_index);
+	long longest = 0;
+	short track_index;
+
+	if (!TEST_FLAG(definition->flags, _looping_sound_fake_impulse_sound_bit))
+		return 0;
+	for (track_index = 0; track_index < definition->tracks.count; track_index++)
+	{
+		struct looping_sound_track *track =
+			TAG_BLOCK_GET_ELEMENT(&definition->tracks, track_index, struct looping_sound_track);
+		long length = play_once_part_milliseconds(&track->start_sound) +
+			MAX(play_once_part_milliseconds(&track->loop_sound), play_once_part_milliseconds(&track->alternate_loop_sound)) +
+			MAX(play_once_part_milliseconds(&track->stop_sound), play_once_part_milliseconds(&track->alternate_stop_sound));
+
+		longest = MAX(longest, length);
+	}
+	return longest * TICKS_PER_SECOND / 1000;
+}
+
+/* whether this host plays no sound, so a play-once sound never ends here
+on its own (the dedicated server) */
+static boolean host_plays_no_sound(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	boolean dedicated_server_active(void);
+
+	if (dedicated_server_active())
+		return TRUE;
+#endif
+	return debug_no_drawing;
+}
+
 /* host, each tick: a looping sound that stopped without the scripts
 stopping it (it ended, or a skipped cutscene's revert took it) is stopped on
-the clients too; the rest are started again with the resent state */
+the clients too; the rest are started again with the resent state. Where no
+sound plays, a play-once sound is stopped as the scripts' stop would, once
+it has played for its length and a margin; it isn't resent in the margin,
+when the clients' copies may have ended */
 static void host_send_looping_sounds(
 	void)
 {
@@ -2156,6 +2556,7 @@ static void host_send_looping_sounds(
 	while (index < host_looping_sound_count)
 	{
 		long definition_index = host_looping_sounds[index].definition_index;
+		long play_once = host_looping_sounds[index].play_once_ticks;
 		struct distributed_coop_event *event;
 
 		if (looping_sound_definition_get(definition_index)->runtime_scripting_sound_index == NONE)
@@ -2167,6 +2568,27 @@ static void host_send_looping_sounds(
 			}
 			host_looping_sounds[index] = host_looping_sounds[--host_looping_sound_count];
 			continue;
+		}
+		if (play_once > 0 && host_plays_no_sound())
+		{
+			long played = game_time_get() - host_looping_sounds[index].start_time;
+
+			if (played >= play_once + PLAY_ONCE_END_MARGIN_TICKS)
+			{
+				short count = host_looping_sound_count;
+
+				/* (its stop goes to the clients, and takes it out of the
+				list: network_coop_note_sound) */
+				scripted_looping_sound_stop(definition_index);
+				if (host_looping_sound_count == count)
+					host_looping_sounds[index] = host_looping_sounds[--host_looping_sound_count];
+				continue;
+			}
+			if (played >= play_once)
+			{
+				index++;
+				continue;
+			}
 		}
 		if (host_resend.refresh && (event = event_new(_coop_event_sound)) != NULL)
 		{
@@ -2209,6 +2631,8 @@ void network_coop_note_sound(
 			host_looping_sounds[index].definition_index = definition_index;
 			host_looping_sounds[index].object_index = object_index;
 			host_looping_sounds[index].scale = scale;
+			host_looping_sounds[index].start_time = game_time_get();
+			host_looping_sounds[index].play_once_ticks = play_once_ticks(definition_index);
 		}
 	}
 }
@@ -2276,6 +2700,139 @@ static void send_nav_point(
 	event->reals[0] = vertical_offset;
 }
 
+/* host: whether a nav point is on an object that is gone or dead, which a
+player's HUD drops (hud_update_nav_point_local_player). It is kept, not
+forgotten: the list is outside the checkpoint, and a revert brings the
+object back with the script that marked it already past. */
+static boolean host_nav_point_object_dead(
+	struct host_nav_point const *nav_point)
+{
+	struct object_datum *object;
+
+	if (nav_point->flag)
+		return FALSE;
+	object = object_try_and_get(nav_point->reference);
+
+	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
+/* host: a list's nav point for a flag or an object (and a team, NONE for
+any), NONE for none */
+static short host_nav_point_find(
+	struct host_nav_point_list const *list,
+	boolean flag,
+	long reference,
+	short team_index)
+{
+	short index;
+
+	for (index = 0; index < list->count; index++)
+	{
+		struct host_nav_point const *nav_point = &list->nav_points[index];
+
+		if (nav_point->flag == flag && nav_point->reference == reference &&
+			(team_index == NONE || nav_point->team_index == team_index))
+		{
+			return index;
+		}
+	}
+	return NONE;
+}
+
+/* host: a nav point set in a list, or (nav index NONE) taken off it. A full
+list makes room with one on a dead object; with none, the new one isn't
+kept (it was sent all the same). */
+static void host_nav_point_set(
+	struct host_nav_point_list *list,
+	struct host_nav_point const *nav_point)
+{
+	short index = host_nav_point_find(list, nav_point->flag, nav_point->reference, nav_point->team_index);
+
+	if (nav_point->nav_index == NONE)
+	{
+		if (index != NONE)
+			list->nav_points[index] = list->nav_points[--list->count];
+		return;
+	}
+	if (index == NONE)
+	{
+		if (list->count < MAXIMUM_NAV_POINTS)
+		{
+			index = list->count++;
+		}
+		else
+		{
+			for (index = 0; index < list->count && !host_nav_point_object_dead(&list->nav_points[index]); index++)
+			{
+			}
+			if (index == list->count)
+				return;
+		}
+	}
+	list->nav_points[index] = *nav_point;
+}
+
+/* host: whether a unit with a list of its own is dead or gone */
+static boolean host_nav_point_unit_gone(
+	short unit)
+{
+	struct object_datum *object = object_try_and_get(host_hud_state.units[unit].unit_index);
+
+	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
+/* host: the units dead or gone give their lists up (not while a refresh
+walks them) */
+static void host_nav_point_units_forget(
+	void)
+{
+	short unit;
+
+	if (host_hud_state.refreshing)
+		return;
+	for (unit = 0; unit < host_hud_state.unit_count; )
+	{
+		if (host_nav_point_unit_gone(unit))
+			host_hud_state.units[unit] = host_hud_state.units[--host_hud_state.unit_count];
+		else
+			unit++;
+	}
+}
+
+/* host: a unit's own list, made from its team's the first time a script
+names it; NONE for a unit that is no player's (no HUD shows it) or no
+room */
+static short host_nav_point_unit(
+	long unit_index)
+{
+	long player_index = player_index_from_unit_index(unit_index);
+	short team_index;
+	short unit;
+	short index;
+
+	for (unit = 0; unit < host_hud_state.unit_count; unit++)
+	{
+		if (host_hud_state.units[unit].unit_index == unit_index)
+			return unit;
+	}
+	if (player_index == NONE)
+		return NONE;
+	host_nav_point_units_forget();
+	if (host_hud_state.unit_count == MAXIMUM_NAV_POINT_UNITS)
+		return NONE;
+	team_index = player_get(player_index)->team_index;
+	unit = host_hud_state.unit_count++;
+	host_hud_state.units[unit].unit_index = unit_index;
+	host_hud_state.units[unit].team_index = team_index;
+	host_hud_state.units[unit].list.count = 0;
+	for (index = 0; index < host_hud_state.team.count; index++)
+	{
+		if (host_hud_state.team.nav_points[index].team_index == team_index)
+			host_nav_point_set(&host_hud_state.units[unit].list, &host_hud_state.team.nav_points[index]);
+	}
+	return unit;
+}
+
 void network_coop_note_nav_point(
 	short kind,
 	short nav_index,
@@ -2283,36 +2840,87 @@ void network_coop_note_nav_point(
 	long marker,
 	real vertical_offset)
 {
-	short index;
+	struct host_nav_point nav_point;
+	short unit;
 
 	if (!coop_host())
 		return;
 	send_nav_point(kind, nav_index, target, marker, vertical_offset);
-	for (index = 0; index < host_hud_state.nav_point_count; index++)
+	nav_point.flag = kind == _coop_nav_point_team_flag || kind == _coop_nav_point_unit_flag;
+	nav_point.nav_index = nav_index;
+	nav_point.reference = marker;
+	nav_point.vertical_offset = vertical_offset;
+	if (kind == _coop_nav_point_team_flag || kind == _coop_nav_point_team_object)
 	{
-		if (host_hud_state.nav_points[index].kind == kind && host_hud_state.nav_points[index].target == target &&
-			host_hud_state.nav_points[index].marker == marker)
+		nav_point.team_index = (short)target;
+		host_nav_point_set(&host_hud_state.team, &nav_point);
+		/* (the last change is every unit's of the team) */
+		for (unit = 0; unit < host_hud_state.unit_count; unit++)
 		{
-			break;
+			if (host_hud_state.units[unit].team_index == nav_point.team_index)
+				host_nav_point_set(&host_hud_state.units[unit].list, &nav_point);
 		}
 	}
-	if (nav_index == NONE)
+	else if ((unit = host_nav_point_unit(target)) != NONE)
 	{
-		if (index < host_hud_state.nav_point_count)
-			host_hud_state.nav_points[index] = host_hud_state.nav_points[--host_hud_state.nav_point_count];
-		return;
+		nav_point.team_index = host_hud_state.units[unit].team_index;
+		host_nav_point_set(&host_hud_state.units[unit].list, &nav_point);
 	}
-	if (index == host_hud_state.nav_point_count)
+}
+
+/* host: a unit's nav point sent to it (or, with nav_point NULL, the one for
+the team's taken off it) */
+static void host_send_unit_nav_point(
+	short unit,
+	struct host_nav_point const *nav_point,
+	struct host_nav_point const *team_nav_point)
+{
+	struct host_nav_point const *of = nav_point ? nav_point : team_nav_point;
+
+	send_nav_point(of->flag ? _coop_nav_point_unit_flag : _coop_nav_point_unit_object,
+		nav_point ? nav_point->nav_index : NONE, host_hud_state.units[unit].unit_index, of->reference,
+		nav_point ? nav_point->vertical_offset : 0.0f);
+}
+
+/* host: a team's nav point and what each unit with its own list has
+differently for it; how many sends (only counted unless send) */
+static short host_send_team_nav_point(
+	short index,
+	boolean send)
+{
+	struct host_nav_point const *nav_point = &host_hud_state.team.nav_points[index];
+	short count = 0;
+	short unit;
+
+	/* (not one on a dead object: a script rarely takes one off a dead
+	enemy, and resent, it flashed up on every client until the client
+	dropped it again) */
+	if (host_nav_point_object_dead(nav_point))
+		return 0;
+	if (send)
 	{
-		if (index == MAXIMUM_NAV_POINTS)
-			return;
-		host_hud_state.nav_point_count++;
+		send_nav_point(nav_point->flag ? _coop_nav_point_team_flag : _coop_nav_point_team_object,
+			nav_point->nav_index, nav_point->team_index, nav_point->reference, nav_point->vertical_offset);
 	}
-	host_hud_state.nav_points[index].kind = kind;
-	host_hud_state.nav_points[index].nav_index = nav_index;
-	host_hud_state.nav_points[index].target = target;
-	host_hud_state.nav_points[index].marker = marker;
-	host_hud_state.nav_points[index].vertical_offset = vertical_offset;
+	count++;
+	for (unit = 0; unit < host_hud_state.unit_count; unit++)
+	{
+		struct host_nav_point_list const *list = &host_hud_state.units[unit].list;
+		short own;
+
+		if (host_hud_state.units[unit].team_index != nav_point->team_index)
+			continue;
+		own = host_nav_point_find(list, nav_point->flag, nav_point->reference, NONE);
+		if (own != NONE && list->nav_points[own].nav_index == nav_point->nav_index &&
+			list->nav_points[own].vertical_offset == nav_point->vertical_offset)
+		{
+			continue;
+		}
+		if (send)
+			host_send_unit_nav_point(unit, own != NONE ? &list->nav_points[own] : NULL, nav_point);
+		count++;
+	}
+	return count;
 }
 
 /* host: the active nav points again (host_resend), and the objective to a
@@ -2320,25 +2928,78 @@ machine that joined (it shows on screen when it comes, so not more often) */
 static void host_send_hud_state(
 	void)
 {
-	short index;
+	short sent = 0;
 
-	if (!host_resend.refresh)
-		return;
-	if (host_resend.joined && host_hud_state.objective != NONE)
+	if (host_resend.refresh)
 	{
-		struct distributed_coop_event *event = event_new(_coop_event_hud);
-
-		if (event)
+		if (host_resend.joined && host_hud_state.objective != NONE)
 		{
-			event->type = _coop_hud_objective;
-			event->value = host_hud_state.objective;
+			struct distributed_coop_event *event = event_new(_coop_event_hud);
+
+			if (event)
+			{
+				event->type = _coop_hud_objective;
+				event->value = host_hud_state.objective;
+			}
+		}
+		if (host_hud_state.refreshing)
+		{
+			host_hud_state.refresh_pending = TRUE;
+		}
+		else
+		{
+			host_nav_point_units_forget();
+			host_hud_state.refreshing = TRUE;
+			host_hud_state.next_team = 0;
+			host_hud_state.next_unit = 0;
+			host_hud_state.next_unit_entry = 0;
 		}
 	}
-	for (index = 0; index < host_hud_state.nav_point_count; index++)
+	if (!host_hud_state.refreshing)
+		return;
+	/* (a team's nav point goes with its units' differences, not split) */
+	while (host_hud_state.next_team < host_hud_state.team.count)
 	{
-		send_nav_point(host_hud_state.nav_points[index].kind, host_hud_state.nav_points[index].nav_index,
-			host_hud_state.nav_points[index].target, host_hud_state.nav_points[index].marker,
-			host_hud_state.nav_points[index].vertical_offset);
+		short count = host_send_team_nav_point(host_hud_state.next_team, FALSE);
+
+		if (sent && sent + count > NAV_POINT_SENDS_PER_TICK)
+			return;
+		sent += host_send_team_nav_point(host_hud_state.next_team, TRUE);
+		host_hud_state.next_team++;
+	}
+	while (host_hud_state.next_unit < host_hud_state.unit_count)
+	{
+		short unit = host_hud_state.next_unit;
+		struct host_nav_point_list const *list = &host_hud_state.units[unit].list;
+
+		while (host_hud_state.next_unit_entry < list->count)
+		{
+			struct host_nav_point const *nav_point = &list->nav_points[host_hud_state.next_unit_entry];
+
+			if (!host_nav_point_object_dead(nav_point) &&
+				host_nav_point_find(&host_hud_state.team, nav_point->flag, nav_point->reference,
+					host_hud_state.units[unit].team_index) == NONE)
+			{
+				if (sent >= NAV_POINT_SENDS_PER_TICK)
+					return;
+				host_send_unit_nav_point(unit, nav_point, NULL);
+				sent++;
+			}
+			host_hud_state.next_unit_entry++;
+		}
+		host_hud_state.next_unit++;
+		host_hud_state.next_unit_entry = 0;
+	}
+	host_hud_state.refreshing = FALSE;
+	if (host_hud_state.refresh_pending)
+	{
+		/* (the next starts on the next tick) */
+		host_hud_state.refresh_pending = FALSE;
+		host_nav_point_units_forget();
+		host_hud_state.refreshing = TRUE;
+		host_hud_state.next_team = 0;
+		host_hud_state.next_unit = 0;
+		host_hud_state.next_unit_entry = 0;
 	}
 }
 
@@ -2568,7 +3229,7 @@ static void host_send_broken_surfaces(
 			struct structure_breakable_surface *surface = TAG_BLOCK_GET_ELEMENT(&structure_bsp->breakable_surfaces,
 				index, struct structure_breakable_surface);
 
-			network_coop_note_surface_broken(index, &surface->centroid);
+			network_coop_note_surface_broken(index, &surface->centroid); HALO2(h2_versus_glass_refresh_mark(index);)
 			sent++;
 		}
 	}
@@ -2602,11 +3263,12 @@ boolean network_coop_skip_offered(
 }
 
 boolean network_coop_vote_skip(
-	void)
+	short local_player_index)
 {
 	if (!coop_host() && !coop_client())
 		return FALSE;
-	skip_vote.voted = TRUE;
+	if (local_player_index >= 0 && local_player_index < 8)
+		skip_vote.voted |= (byte)(1 << local_player_index);
 	return TRUE;
 }
 
@@ -2626,6 +3288,9 @@ void network_coop_reverted(
 
 	if (!coop_host())
 		return;
+	/* (the host keeps its clock moving forward: a restored unit can die
+	again with the same index and a later time) */
+	coop_spectate_reset();
 	/* (a game whose layout has a checkpoint epoch: the next, said to every
 	loaded client before anything of the reverted game) */
 	network_distributed_checkpoint_boundary();
@@ -2637,10 +3302,90 @@ void network_coop_reverted(
 		game_state_port_restamp_revert_time();
 		hs_runtime_port_shift_sleep_times(ticks);
 	}
+	/* (the scoreboard's kills and deaths from before the revert) */
+	coop_restore_counts();
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
+	HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
+}
+
+/* port: the co-op scoreboard's kills (display.coop_scoreboard_stats), which
+the original tallied for no one: the host counts each enemy a player kills,
+a living actor's biped of a team hostile to the player's, by the player who
+dealt the killing blow (a corpse shot to pieces has no actor any more), and
+its clients are sent the count with the players' statistics. From OpenCE
+#966 by Guven and chester. */
+void network_coop_record_kill(
+	long dead_unit_index,
+	long killing_player_index)
+{
+	struct unit_datum *dead_unit;
+	struct player_datum *killing_player;
+
+	if (killing_player_index == NONE || !coop_host())
+		return;
+	dead_unit = (struct unit_datum *)object_try_and_get_and_verify_type(dead_unit_index, _object_mask_biped);
+	if (!dead_unit || (dead_unit->unit.actor_index == NONE && dead_unit->unit.swarm_actor_index == NONE))
+		return;
+	killing_player = player_try_and_get(killing_player_index);
+	if (killing_player &&
+		game_team_is_enemy((short)killing_player->team_index, dead_unit->object.owner_team_index) &&
+		killing_player->statistics.kills[0] < SHORT_MAX)
+	{
+		killing_player->statistics.kills[0]++;
+	}
+}
+
+/* the co-op scoreboard's kills and deaths as the host reverts, by the
+players' slots (the session keeps them): a failed attempt's deaths and the
+kills before it stay counted, the checkpoint's other statistics are its own */
+static struct
+{
+	boolean valid;
+	short kills;
+	short deaths;
+} coop_reverting_counts[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+void network_coop_reverting(
+	void)
+{
+	short slot;
+
+	csmemset(coop_reverting_counts, 0, sizeof(coop_reverting_counts));
+	if (!coop_host())
+		return;
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		struct player_datum *player = distributed_player(slot);
+
+		if (!player || player->quit_out_of_game)
+			continue;
+		coop_reverting_counts[slot].valid = TRUE;
+		coop_reverting_counts[slot].kills = player->statistics.kills[0];
+		coop_reverting_counts[slot].deaths = player->statistics.deaths;
+	}
+}
+
+static void coop_restore_counts(
+	void)
+{
+	short slot;
+
+	for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+	{
+		struct player_datum *player = distributed_player(slot);
+
+		if (!coop_reverting_counts[slot].valid || !player || player->quit_out_of_game)
+			continue;
+		player->statistics.kills[0] = coop_reverting_counts[slot].kills;
+		/* (no unit and no deaths is how players.c knows a player's first
+		spawn on the level, which one the checkpoint has not spawned gets) */
+		if (player->unit_index != NONE || player->statistics.deaths != 0)
+			player->statistics.deaths = coop_reverting_counts[slot].deaths;
+	}
+	csmemset(coop_reverting_counts, 0, sizeof(coop_reverting_counts));
 }
 
 void network_coop_skip_done(
@@ -2664,7 +3409,8 @@ boolean network_coop_skip_vote_status(
 		return FALSE;
 	*votes = skip_vote.votes;
 	*voters = skip_vote.voters;
-	*voted = skip_vote.voted;
+	/* (every player here voted) */
+	*voted = skip_vote_count(skip_vote.voted, local_player_count()) >= local_player_count();
 	return TRUE;
 }
 
@@ -2674,7 +3420,7 @@ void network_coop_host_tick(
 {
 	struct distributed_coop_presentation_message message;
 
-	if (!coop_game())
+	HALO2(h2_versus_glass_tick();) if (!coop_game())
 		return;
 	host_resend_update();
 	players_vitality_keep();
@@ -2682,12 +3428,17 @@ void network_coop_host_tick(
 	host_count_skip_votes();
 	host_presentation(&message.presentation);
 	send_to_clients(&message, _distributed_message_coop_presentation, 1, sizeof(message.presentation));
-	host_send_device_groups();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (host_tables_take())
+#endif
+		host_send_device_groups();
 	if (host_resend.joined || game_time_get() % OBJECT_NAMES_INTERVAL_TICKS == 0)
 		host_send_object_names();
-	host_send_object_transforms();
-	host_send_device_states();
-	host_send_object_looks();
+	{
+		host_send_object_transforms();
+		host_send_device_states();
+		host_send_object_looks();
+	}
 	host_send_screen_effect();
 	host_send_attachments();
 	host_send_looping_sounds();
@@ -2701,7 +3452,7 @@ void network_coop_client_tick(
 	void)
 {
 	/* (a multiplayer game's input and camera are its own) */
-	if (!coop_client())
+	HALO2(h2_versus_glass_tick();) if (!coop_client())
 		return;
 	client_play_presentation();
 	players_vitality_keep();
@@ -2714,13 +3465,14 @@ void network_coop_client_tick(
 	/* sent every tick while a skip is offered, voted or not, because the
 	host only counts machines it hears from */
 	if (!network_coop_skip_offered())
-		skip_vote.voted = FALSE;
+		skip_vote.voted = 0;
 	else
 	{
 		struct distributed_coop_skip_vote_message message;
 
 		csmemset(&message.vote, 0, sizeof(message.vote));
 		message.vote.voted = skip_vote.voted;
+		message.vote.pad[0] = (byte)PIN(local_player_count(), 1, 8);
 		distributed_send(&message, _distributed_message_coop_skip_vote, 1, (word)sizeof(message), _distributed_to_host);
 	}
 }
@@ -2781,7 +3533,7 @@ void network_coop_handle_device_states(
 	struct distributed_coop_device_state const *states = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -2808,6 +3560,24 @@ word network_coop_object_transform_entry_size(
 	return sizeof(struct distributed_coop_object_transform);
 }
 
+/* port: a netcode write of an object's place (a correction, a blend, a
+co-op transform) moves its own nodes only (object_set_position); its
+children's (a held weapon, the units seated in a vehicle, what is attached)
+waited for their next update, and a frame drawn before it showed them left
+behind, then jumping after. They are worked out again now, the whole chain */
+static void network_coop_children_follow(
+	long object_index)
+{
+	long child_index;
+
+	for (child_index = object_get(object_index)->object.first_child_object_index;
+		child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		object_compute_node_matrices_recursive(child_index);
+	}
+}
+
 void network_coop_handle_object_transforms(
 	void const *entries,
 	short count)
@@ -2829,7 +3599,10 @@ void network_coop_handle_object_transforms(
 		distributed_vector_unpack(&transform->forward, DISTRIBUTED_UNIT_SCALE, &forward);
 		distributed_vector_unpack(&transform->up, DISTRIBUTED_UNIT_SCALE, &up);
 		if (distributed_point_valid(&transform->position, UNIT_WORLD_BOUND) && distributed_axes_make_valid(&forward, &up))
+		{
 			object_set_position(object_index, &transform->position, &forward, &up);
+			network_coop_children_follow(object_index);
+		}
 	}
 }
 
@@ -2902,6 +3675,8 @@ void network_coop_handle_skip_vote(
 		return;
 	skip_vote.client_heard_times[machine_index] = game_time_get();
 	skip_vote.client_vote_times[machine_index] = vote->voted ? game_time_get() : NONE;
+	skip_vote.client_votes[machine_index] = vote->voted;
+	skip_vote.client_players[machine_index] = vote->pad[0];
 }
 
 void network_coop_handle_device_groups(
@@ -2911,7 +3686,7 @@ void network_coop_handle_device_groups(
 	struct distributed_coop_device_group const *groups = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -2992,7 +3767,7 @@ void network_coop_handle_events(
 	struct distributed_coop_event const *events = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_glass_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3007,7 +3782,7 @@ void network_coop_handle_events(
 		{
 			continue;
 		}
-		client_apply_event(&events[index]);
+		HALO2(if (coop_client() || events[index].kind == _coop_event_surface_broken)) client_apply_event(&events[index]);
 	}
 }
 
@@ -3485,5 +4260,121 @@ word network_coop_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode: glass in a versus game (port/linux/game/halo2/h2_glass.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. Co-op tells its clients each breakable surface the host
+breaks (the surface note above). A versus game on a Halo 2 level does too:
+there the panes stand in the players' way and a round's one test breaks
+them by the host's random number, so a client's own test is not the host's
+(h2_glass.c: on a client it breaks nothing). The same event carries it, in
+the same message, with the same three sends and the same rotation for a
+machine that joined since or lost it - only what the host queues and what
+a client takes differ: surface notes alone. A note from the rotation is
+marked (its type 1) and breaks the pane without its shards. */
+
+boolean h2_glass_on(void);
+void h2_glass_net_tick(void);
+boolean h2_damage_rules(void);
+
+static boolean h2_versus_glass(
+	void)
+{
+	return !coop_game() && h2_glass_on() && global_structure_bsp_get() != NULL;
+}
+
+static boolean h2_versus_glass_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_glass();
+}
+
+static boolean h2_versus_glass_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_glass();
+}
+
+/* host: the note just queued for pane `index` is the rotation's */
+static void h2_versus_glass_refresh_mark(
+	short index)
+{
+	struct distributed_coop_event *event = coop_events.count ? &coop_events.events[coop_events.count - 1] : NULL;
+
+	if (event && h2_glass_on() && event->kind == _coop_event_surface_broken && event->value == index &&
+		!coop_events.sends[coop_events.count - 1])
+	{
+		event->type = 1;
+	}
+}
+
+/* ---------- Halo 2 mode: devices in a versus game
+
+A Halo 2 multiplayer level has devices players use (Zanzibar's gate switch)
+or that its scripts move, and a Halo 1 versus game synced none: each machine
+moved its own, so a gate the host lowered for one player stayed up on every
+other screen. On a Halo 2 level the host decides devices for a versus game
+as it does for co-op (a client relays its player's use: players.c), and its
+device groups and device states reach the clients by co-op's messages. The
+rotation of unchanged groups is slower than co-op's (every
+H2_DEVICE_ROTATION_TICKS), and the device states go out with the resent
+state (every two seconds, and when a machine joins): a client moves its
+devices toward the groups' values itself, and the states only correct where
+it has drifted (always-turning gears, a late join). */
+
+enum
+{
+	H2_DEVICE_ROTATION_TICKS = 6,
+};
+
+static boolean h2_versus_devices(
+	void)
+{
+	return !coop_game() && global_scenario != NULL && h2_damage_rules();
+}
+
+static boolean h2_versus_devices_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_devices();
+}
+
+static boolean h2_versus_devices_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_devices();
+}
+
+/* each machine, after each tick of a network game (before co-op's own) */
+static void h2_versus_glass_tick(
+	void)
+{
+	boolean glass, devices;
+
+	h2_glass_net_tick();
+	glass = h2_versus_glass_host();
+	devices = h2_versus_devices_host();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	devices = devices && host_tables_take();
+#endif
+	h2_device_refreshes = !devices || game_time_get() % H2_DEVICE_ROTATION_TICKS == 0 ? DEVICE_GROUP_REFRESHES_PER_TICK : 0;
+	if (!glass && !devices)
+		return;
+	host_resend_update();
+	if (glass)
+	{
+		host_send_broken_surfaces();
+		host_send_events();
+	}
+	if (devices)
+	{
+		host_send_device_groups();
+		if (host_resend.refresh)
+			host_send_device_states();
+	}
 }
 #endif

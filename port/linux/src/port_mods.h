@@ -2,7 +2,7 @@
 PORT_MODS.H
 
 The mods in the data root's mods folder and their tag files (port_mods.c),
-which the game plays over a map's own (port/linux/game/mods.c, which
+which the game plays over a map's own (port/common/content/game/mods.c, which
 declares these for itself: keep the two the same).
 */
 
@@ -21,6 +21,16 @@ long port_mods_played(void);
 any case, either slash) of the mods played on the map `map_name` (its
 file's name: "a10"), the one loaded last; -1 if none has it */
 long port_mods_file_find(const char *tag_file, const char *map_name);
+/* the file of the mods played that replaces one of the game's own files
+(port/assets: a mod's assets folder), by its path there ("medals/victory.png",
+any case, either slash), the one loaded last, whatever the map; -1 if none
+has it. The file is read as a tag's is (port_mods_file_stamp,
+port_mods_file_read) */
+long port_mods_asset_find(const char *asset_path);
+/* the mods' asset files one after another: the next after `after` (-1:
+the first), its path into *asset_path (lower case, backslashes); -1 after
+the last */
+long port_mods_asset_next(long after, const char **asset_path);
 /* a file's size and modification time now; 0 if it has gone */
 int port_mods_file_stamp(long file, unsigned long *size, unsigned long stamp[2]);
 /* reads size bytes of a file at offset into buffer (the Xbox's memory too);

@@ -10,6 +10,9 @@ and the debug keyboard that the game's console reads.
 */
 
 #include "platform.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #include "sdl_platform.h"
 #include "gl.h"
 /* (bgfx's switch, and the older drivers' path: XGPU_GL_LEGACY_AT_RUN_TIME) */
@@ -20,19 +23,27 @@ and the debug keyboard that the game's console reads.
 #include "xiso.h"
 #include "pc_disc.h"
 #include "ce_installer.h"
+#include "spv3_installer.h"
 #include "touch_input.h"
 #include "delta.h"
 #include "networks_game.h"
 #include "map_repo.h"
 #include "crash_report.h"
 #include "launcher.h"
+#include "halo2_files.h"
 #include "vrr.h"
 #include "map_pack_folders.h"
+#include "../game/content_map_header.h"
+#include "../game/game_assets.h"
 
 #include <SDL3/SDL.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef HALO_ANDROID
+#include <unistd.h>
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 #include <signal.h>
 #include <errno.h>
@@ -50,6 +61,16 @@ static SDL_ThreadID platform_event_thread;
 static BOOL platform_sdl_started = FALSE;
 
 static struct platform_input_state input_state;
+/* another window took the focus, and it hasn't come back (FALSE before the
+first focus event: a window shown without the focus, a test's hidden one) */
+static BOOL window_unfocused;
+
+/* whether the game's window lost the focus to another (attract_mode.c:
+its countdown waits while the player is away) */
+BOOL platform_window_unfocused(void)
+{
+	return window_unfocused;
+}
 /* keys pressed since the last read, so a press and release between two
 reads still counts as a press (input injected on Android, or a slow frame) */
 static unsigned char keys_pressed[SDL_SCANCODE_COUNT];
@@ -243,6 +264,7 @@ static unsigned long keystroke_head, keystroke_count;
 /* updater.c's: the desktop self-updater */
 void updater_start(void);
 void updater_poll(SDL_Window *window);
+int updater_prepare(void);
 #endif
 /* (and the version, for the window's title) */
 const char *updater_version(void);
@@ -250,7 +272,7 @@ const char *updater_version(void);
 int updater_gamescope(void);
 
 /* the older folders of Halo PC maps (maps/ce, md_maps) moved into the new
-ones (maps_ce, maps_md) once, as game.move_old_map_folders says: asked, in
+ones (assets_halo/ce, assets_halo/md) once, as game.move_old_map_folders says: asked, in
 the game's message box, when someone is there to answer; the answer kept.
 Android, whose game data is the app's own, moves them without asking */
 static void old_map_folders_offer(BOOL quiet)
@@ -278,7 +300,7 @@ static void old_map_folders_offer(BOOL quiet)
 			return;
 		}
 		snprintf(text, sizeof(text),
-			"Halo PC maps now go in maps_ce (Custom Edition), maps_md (HaloMD) and maps_pc (Halo PC disc).\n\n"
+			"Halo PC maps now go in " GAME_ASSETS_SHOWN_CE ", " GAME_ASSETS_SHOWN_MD " and " GAME_ASSETS_SHOWN_PC ".\n\n"
 			"Move your older folders there?\n\n%s\n\n"
 			"Nothing is copied or deleted.",
 			moves);
@@ -329,8 +351,35 @@ config.toml; "Use the new settings" lets them follow the new defaults. A
 new config.toml has the new defaults, and the dedicated server keeps its
 own, so neither is asked. A run that cannot ask keeps the old values and
 says so in the log. Android asks too, in the same box */
+#ifdef HALO_BGFX_DEFAULT
+/* a file from before 0.9.3 whose renderer follows the default (commented
+out at OpenGL) is asked about bgfx, unless bgfx has drawn with it already:
+a bgfx tester build (HALO_BGFX_TESTER), whose default bgfx was, leaves its
+shader cache (d3d8_bgfx.inl's bg_cache_start, cache/bgfx). That player has
+been on bgfx all along, so nothing is asked: the file follows bgfx's default
+(on Windows Direct3D 12 now, in place of the tester builds' Vulkan). "Keep
+mine" writing OpenGL there would change their renderer */
+static void new_defaults_renderer_unchanged(void)
+{
+	char path[1100];
+	SDL_PathInfo info;
+
+	if (snprintf(path, sizeof(path), "%s/bgfx", platform_folder(_port_folder_cache)) >= (int)sizeof(path))
+		return;
+	if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY &&
+		config_new_default_follow("display.renderer"))
+	{
+		platform_log("settings: bgfx has drawn here before (its shader cache), so the new renderer default is "
+			"not asked about");
+	}
+}
+#endif
+
 static void new_defaults_offer(BOOL quiet)
 {
+#ifdef HALO_BGFX_DEFAULT
+	new_defaults_renderer_unchanged();
+#endif
 	static const SDL_MessageBoxButtonData buttons[] = {
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Use the new settings" },
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep mine" },
@@ -365,6 +414,227 @@ static void new_defaults_offer(BOOL quiet)
 	config_new_defaults_answer(answer);
 }
 
+/* ---------- map sharing's question */
+
+/* the press that answered a native box, as far as this platform can tell
+it: "key 36", "mouse 1" and so on in what (empty when it can't), its
+press time in *pressed (seconds, the box's own clock: map_share_now), a
+key held down (repeating) in *repeat, and the process that sent it in
+*source (0: not known) */
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <time.h>
+
+static double map_share_now(void)
+{
+	return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
+}
+
+static void map_share_answer_press(char *what, size_t size, double *pressed, int *repeat, long *source)
+{
+	typedef void *(*message)(void *, void *);
+	void *(*get_class)(char const *) = (void *(*)(char const *))dlsym(RTLD_DEFAULT, "objc_getClass");
+	void *(*selector)(char const *) = (void *(*)(char const *))dlsym(RTLD_DEFAULT, "sel_registerName");
+	void *send = dlsym(RTLD_DEFAULT, "objc_msgSend");
+	long long (*field)(void *, int) = (long long (*)(void *, int))dlsym(RTLD_DEFAULT, "CGEventGetIntegerValueField");
+	void *application, *event, *cg;
+	unsigned long type;
+
+	what[0] = 0;
+	*pressed = 0.0;
+	*repeat = 0;
+	*source = 0;
+	if (!get_class || !selector || !send)
+		return;
+	application = ((message)send)(get_class("NSApplication"), selector("sharedApplication"));
+	event = application ? ((message)send)(application, selector("currentEvent")) : NULL;
+	if (!event)
+		return;
+	type = ((unsigned long (*)(void *, void *))send)(event, selector("type"));
+	*pressed = ((double (*)(void *, void *))send)(event, selector("timestamp"));
+	/* (NSEventTypeKeyDown 10, KeyUp 11; mouse downs and ups 1 to 4, 25
+	and 26) */
+	if (type == 10 || type == 11)
+	{
+		snprintf(what, size, "key %d%s", (int)((unsigned short (*)(void *, void *))send)(event, selector("keyCode")),
+			type == 11 ? " (up)" : "");
+		*repeat = ((signed char (*)(void *, void *))send)(event, selector("isARepeat")) != 0;
+	}
+	else if ((type >= 1 && type <= 4) || type == 25 || type == 26)
+		snprintf(what, size, "mouse %d%s", type <= 2 ? 1 : type <= 4 ? 2 : 3, type % 2 ? "" : " (up)");
+	else
+		snprintf(what, size, "event %d", (int)type);
+	cg = ((message)send)(event, selector("CGEvent"));
+	/* (kCGEventSourceUnixProcessID) */
+	if (cg && field)
+		*source = (long)field(cg, 41);
+}
+#else
+static double map_share_now(void)
+{
+	return (double)SDL_GetTicksNS() / 1e9;
+}
+
+/* (the system's box says nothing of the press) */
+static void map_share_answer_press(char *what, size_t size, double *pressed, int *repeat, long *source)
+{
+	(void)size;
+	what[0] = 0;
+	*pressed = 0.0;
+	*repeat = 0;
+	*source = 0;
+}
+#endif
+
+/* whether a key, a mouse button or a game controller's button is held: the
+press that started the game, not yet let go */
+static int map_share_input_held(void)
+{
+	int count = 0, index;
+	bool const *keys = SDL_GetKeyboardState(&count);
+	SDL_JoystickID *pads;
+
+	SDL_PumpEvents();
+	for (index = 0; keys && index < count; index++)
+	{
+		if (keys[index])
+			return 1;
+	}
+	if (SDL_GetMouseState(NULL, NULL))
+		return 1;
+	pads = SDL_GetGamepads(&count);
+	for (index = 0; pads && index < count; index++)
+	{
+		SDL_Gamepad *pad = SDL_GetGamepadFromID(pads[index]);
+		int button;
+
+		for (button = 0; pad && button < SDL_GAMEPAD_BUTTON_COUNT; button++)
+		{
+			if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)button))
+			{
+				SDL_free(pads);
+				return 1;
+			}
+		}
+	}
+	SDL_free(pads);
+	return 0;
+}
+
+/* map sharing's one question (map_share_host.c's host_sharing_ask): asked
+the first time a game the player hosts from the menus would share its map.
+1: share, 0: don't, -1: it cannot be asked in this run (a test run, Steam
+Deck Game Mode) or the box could not be shown.
+
+It comes up just after the player starts a game, so no press of then may
+answer it: the box waits (up to 3 s) for every key, mouse button and
+controller button to be let go, and comes up with the game's events
+cleared; Return answers nothing (Escape is "Don't share"); and an answer
+within MAP_SHARE_GUARD of the box coming up, or from a key held down since
+before it, is not taken: the box comes up again. Every answer is logged
+with the press that gave it (on macOS: key or mouse, its code, and the
+process that sent it), so a stray one shows in debug.txt */
+#define MAP_SHARE_GUARD 0.5
+int platform_map_share_ask(void)
+{
+	static const SDL_MessageBoxButtonData buttons[] = {
+		{ 0, 1, "Share maps" },
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Don't share" },
+	};
+	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: map sharing",
+		"This shares maps you have with players who need them.\n"
+		"You can turn it off in Settings (MAP SHARING).", 2, buttons, NULL };
+	double waited = map_share_now();
+	/* (the game's hold on the mouse - a hidden cursor kept at the window's
+	middle, which can be right over the box's buttons - let go while it is
+	up, and taken again after) */
+	bool held = platform_window &&
+		(SDL_GetWindowRelativeMouseMode(platform_window) || SDL_GetWindowMouseGrab(platform_window));
+	int tries, result = -1;
+
+	if (platform_run_is_quiet() && !(getenv("HALO_TEST_MAP_SHARE_ASK") && atoi(getenv("HALO_TEST_MAP_SHARE_ASK"))))
+		return -1;
+	while (map_share_input_held() && map_share_now() - waited < 3.0)
+		SDL_Delay(20);
+	if (held)
+	{
+		platform_log("map share: the game held the mouse; let go while the question is up");
+		platform_mouse_capture(FALSE);
+	}
+	SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+	for (tries = 0; tries < 5 && result < 0; tries++)
+	{
+		char what[32];
+		double shown = map_share_now(), pressed;
+		int answer = -1, repeat;
+		long source;
+
+		if (!SDL_ShowMessageBox(&question, &answer))
+		{
+			platform_log("map share: the question about map sharing could not be shown");
+			break;
+		}
+		map_share_answer_press(what, sizeof(what), &pressed, &repeat, &source);
+		platform_log("map share: answered \"%s\" after %.2f s by %s%s (from process %ld%s)",
+			answer == 1 ? "Share maps" : "Don't share", map_share_now() - shown, what[0] ? what : "an unknown press",
+			repeat ? ", held down" : "", source, source == (long)getpid() ? ", this game" : "");
+		if (map_share_now() - shown < MAP_SHARE_GUARD || (pressed > 0.0 && pressed < shown + MAP_SHARE_GUARD) || repeat)
+		{
+			platform_log("map share: that answer came too soon or from a key held down: not taken, asked again");
+			continue;
+		}
+		result = answer == 1 ? 1 : 0;
+	}
+	SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+	if (held)
+		platform_mouse_capture(TRUE);
+	if (result < 0)
+		platform_log("map share: no answer was taken; nothing is shared this run");
+	return result;
+}
+
+#ifdef HALO_METAL_ASK
+/* a Mac player on Metal asked once whether to go back to OpenGL (#2028:
+0.9.1's setup screen offered Metal with no testing mark). Asked before the
+window opens, so a yes draws with OpenGL from this start; either answer
+writes display.metal_asked, and it is never asked again. A player on
+OpenGL has the flag written without a question, so choosing Metal later
+(marked TESTING now) asks nothing. A run that cannot ask leaves both as they
+are and says so in the log */
+static void metal_testing_offer(BOOL quiet)
+{
+	static const SDL_MessageBoxButtonData buttons[] = {
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes" },
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No" },
+	};
+	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
+		"Metal is still in testing. Switch back to OpenGL?", 2, buttons, NULL };
+	int answer = 0;
+
+	if (quiet)
+	{
+		if (config_metal_ask_pending())
+			platform_log("settings: the game draws with Metal, which is still in testing; whether to switch back "
+				"to OpenGL is asked when the game is run where it can ask");
+		return;
+	}
+	if (!config_metal_ask_pending())
+	{
+		if (!config_boolean("display.metal_asked"))
+			config_metal_ask_answer(0);
+		return;
+	}
+	if (!SDL_ShowMessageBox(&question, &answer))
+	{
+		platform_log("settings: the question about Metal could not be shown; display.renderer stays \"bgfx\"");
+		return;
+	}
+	config_metal_ask_answer(answer == 1);
+	platform_log("settings: the player %s", answer == 1 ? "switched from Metal back to OpenGL (display.renderer = \"gl\")" :
+		"kept Metal (display.renderer = \"bgfx\")");
+}
+#endif
+
 #ifndef HALO_ANDROID
 static BOOL data_has_xbox_maps(const char *destination);
 #ifdef HALO_CONSOLE_SETUP_SCREENS
@@ -374,25 +644,215 @@ void console_setup_start(void);
 void console_setup_after_data(const char *data_root);
 #endif
 
+#ifdef HALO_HALO2
+/* whether this run starts in Halo 2 mode, asked before the launcher sets
+game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
+(launcher.c's mode_default and mode_apply, in their order), else
+game.pack_menus */
+static int halo2_mode_is_id(const char *id)
+{
+	/* (a pick by its set, halo2_xbox ..., or the bare id: halo2_files.h;
+	and ODST's, which Halo 3 mode plays) */
+	if (!id)
+		return 0;
+	if (!SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID))
+		return 3;
+	return halo2_files_pick(id, NULL);
+}
+
+/* 2 for Halo 2 mode, 3 for Halo 3 mode, 0 for another */
+static int halo2_mode_wanted(void)
+{
+#ifdef HALO_LAUNCHER
+	char argument[512];
+	int index;
+	const char *named;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strncmp(argument, "--mode=", 7))
+			return halo2_mode_is_id(argument + 7);
+		if (!strcmp(argument, "--mode"))
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) ? halo2_mode_is_id(argument) : 0;
+	}
+	named = config_launcher_mode_named();
+	if (!getenv("HALO_PACK_MENUS") && named && named[0])
+		return halo2_mode_is_id(named);
+#endif
+	return halo2_mode_is_id(config_string("game.pack_menus"));
+}
+
+/* the maps folder (d:\maps) a Halo 2 or Halo 3 pick plays with, made empty
+when the data root has none: the game's cache stops with "no valid map
+directory exists" without one (cache_files.c), though neither mode reads
+Halo's maps from it. Made where it is not there only: an existing folder is
+left as it is. FALSE when it isn't there and can't be made (a data root
+that can't be written to), folder saying where */
+static BOOL title_maps_folder_make(int title, char *where, size_t where_size)
+{
+	struct posix_file_information information;
+	char folder[1100], *slash;
+
+	platform_translate_path("d:\\maps", folder, sizeof(folder));
+	if (where && where_size)
+		snprintf(where, where_size, "%s", folder);
+	if (posix_stat(folder, &information) == 0)
+		return TRUE;
+	if ((slash = strrchr(folder, '/')) && slash > folder)
+	{
+		*slash = 0;
+		if (posix_stat(folder, &information) != 0)
+			posix_make_directory(folder);
+		*slash = '/';
+	}
+	if (posix_make_directory(folder) != 0 && posix_stat(folder, &information) != 0)
+	{
+		platform_log("maps folder: %s could not be made: Halo %d mode needs it, even empty", folder, title);
+		return FALSE;
+	}
+	platform_log("maps folder: %s made, empty (Halo %d mode needs none of its maps but the kit's)", folder, title);
+	return TRUE;
+}
+
+/* once the run's pick is final - after the setup screen, where it may be
+picked; title switching, --mode and HALO_PACK_MENUS start the game again
+with it set, data_check_maps -, a Halo 2 or Halo 3 pick's maps folder made
+(title_maps_folder_make). Halo: Combat Evolved's picks need the Xbox maps
+there, the setup screen's MAPS says so: none made for them. One that can't
+be made is said plainly, rather than the cache's halt */
+static void title_maps_folder_ready(void)
+{
+	char folder[1100], message[1400];
+	int title = halo2_mode_is_id(config_string("game.pack_menus"));
+
+	if (!title || title_maps_folder_make(title, folder, sizeof(folder)))
+		return;
+	snprintf(message, sizeof(message),
+		"Chupathingy can't make the folder %s. Halo %d needs it there, even empty.\n\n"
+		"Make that folder, or let Chupathingy write to its game folder, then start it again.",
+		folder, title);
+	platform_log("maps folder: quitting: %s", message);
+	if (!platform_run_is_quiet())
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", message, NULL);
+	exit(EXIT_FAILURE);
+}
+#endif
+
+/* whether this run starts in Stubbs mode, asked as halo2_mode_wanted asks:
+--mode, else HALO_PACK_MENUS, else launcher.mode, else game.pack_menus */
+static int stubbs_mode_wanted(void)
+{
+	const char *named;
+#ifdef HALO_LAUNCHER
+	char argument[512];
+	int index;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strncmp(argument, "--mode=", 7))
+			return !SDL_strcasecmp(argument + 7, "stubbs");
+		if (!strcmp(argument, "--mode"))
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) &&
+				!SDL_strcasecmp(argument, "stubbs");
+	}
+	named = config_launcher_mode_named();
+	if (!getenv("HALO_PACK_MENUS") && named && named[0])
+		return !SDL_strcasecmp(named, "stubbs");
+#endif
+	named = config_string("game.pack_menus");
+	return named && !SDL_strcasecmp(named, "stubbs");
+}
+
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
 When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
-as the Xbox's (game_load). Halo PC maps in maps/ itself, which only play
-from maps_ce, maps_md or maps_pc, are warned of. Then the older folders of
+as the Xbox's (game_load). Halo PC maps in the Xbox maps' folder itself,
+which only play from assets_halo/ce, md or pc, are warned of. Then the older folders of
 Halo PC maps are offered a move into the new ones (game.move_old_map_folders) */
 static void data_check_maps(void)
 {
 	struct platform_maps_folder maps;
-	char message[2048];
-	char where[1200];
+	char message[2560];
+	char where[1400];
 	BOOL quiet = platform_run_is_quiet();
 
 	new_defaults_offer(quiet);
+#ifdef HALO_METAL_ASK
+	metal_testing_offer(quiet);
+#endif
+	/* port: Stubbs with its PC release's maps, which it can't play
+	(platform_stubbs_pc_maps): said so, rather than a black screen (#4084) */
+	if (stubbs_mode_wanted() && platform_stubbs_pc_maps())
+	{
+		platform_log("maps folder: %s", STUBBS_PC_MAPS_WANTED);
+#ifdef HALO_LAUNCHER
+		if (!quiet)
+		{
+			launcher_open_on_maps_saying(STUBBS_PC_MAPS_WANTED);
+			return;
+		}
+#endif
+		if (!quiet)
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", STUBBS_PC_MAPS_WANTED, NULL);
+		exit(EXIT_FAILURE);
+	}
+	/* port: a game in its own folder (assets_<game>/maps, xbox_files.c's
+	platform_game_assets_game) chosen by game.pack_menus plays from its own
+	ui.map: Halo's Xbox maps are not needed */
+	{
+		const char *pack = config_string("game.pack_menus");
+		char game[64];
+
+		if (pack && pack[0] && platform_game_assets_present(pack, game, sizeof(game)))
+		{
+			platform_log("maps folder: game.pack_menus \"%s\" plays from assets_%s/maps: Halo's maps not needed",
+				pack, game);
+			return;
+		}
+	}
 	platform_maps_folder_check(&maps);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
+	it needs only a bloodgulch.map for its kit (the Xbox's, Custom Edition's
+	or MCC's: halo2_files_kit_source, h2_level.c's kit_open). Halo 3 mode
+	likewise with Halo 3's: with no ui.map its main menu's map is the maps
+	folder's bloodgulch.map, else one of Halo 3's own levels, halo2_mode.c's
+	halo3_mode_without_ui_map) */
+	{
+		int title = maps.state != _maps_folder_xbox ? halo2_mode_wanted() : 0;
+		const char *needed = title == 3 ? HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX) :
+			HALO2_FILES_KIT_NEEDED(GAME_ASSETS_SHOWN_XBOX);
+
+		if (title && (title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)))
+		{
+			/* (no maps folder at all - a data root with only Halo 2's or Halo 3's files -: an empty one made.
+			One that can't be made is said once the pick is final: title_maps_folder_ready) */
+			title_maps_folder_make(title, NULL, 0);
+			if (halo2_files_kit_source())
+			{
+				platform_log("maps folder: %s is not the Xbox maps, but Halo %d mode doesn't need them", maps.maps_folder,
+					title);
+				return;
+			}
+			platform_log("maps folder: Halo %d mode: %s", title, needed);
+#ifdef HALO_LAUNCHER
+			if (!quiet)
+			{
+				launcher_open_on_maps_saying(needed);
+				return;
+			}
+#endif
+			if (!quiet)
+				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", needed, NULL);
+			exit(EXIT_FAILURE);
+		}
+	}
+#endif
 	snprintf(where, sizeof(where),
-		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s/maps. "
-		"Custom Edition maps go in maps_ce, HaloMD maps in maps_md, Halo PC disc maps in maps_pc.",
-		maps.root);
+		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "
+		"Custom Edition maps go in " GAME_ASSETS_SHOWN_CE ", HaloMD maps in " GAME_ASSETS_SHOWN_MD
+		", Halo PC disc maps in " GAME_ASSETS_SHOWN_PC ".",
+		maps.maps_folder);
 	switch (maps.state)
 	{
 	case _maps_folder_xbox:
@@ -402,7 +862,7 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"These Halo PC maps are in the maps folder: %s%s.\n\n%s",
 			maps.stray_names, maps.stray_pc_maps > PLATFORM_MAPS_FOLDER_NAMED ? " and more" : "", where);
-		platform_log("maps folder: %ld Halo PC maps in %s/maps (%s)", maps.stray_pc_maps, maps.root,
+		platform_log("maps folder: %ld Halo PC maps in %s (%s)", maps.stray_pc_maps, maps.maps_folder,
 			maps.stray_names);
 		if (!quiet)
 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chupathingy", message, NULL);
@@ -411,18 +871,18 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"The maps folder holds Halo PC maps, not the Xbox maps: its ui.map is from %s.\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move this maps folder aside and start Chupathingy.",
-			maps.ui_version == 609 ? "Halo PC (Custom Edition)" : "Halo PC", where);
+			maps.ui_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION ? "Halo PC (Custom Edition)" : "Halo PC", where);
 		break;
 	default:
 		/* (Halo MCC's maps copied in, its ui.map version 13: said so, and
 		where they go) */
-		if (maps.ui_version == 13)
+		if (maps.ui_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			snprintf(message, sizeof(message),
 				"The maps folder holds Halo MCC maps, not the Xbox maps.%s\n\n%s\n\n"
 				"To copy the Xbox maps from your disc image, move this maps folder aside and start Chupathingy.",
 #if HALO_MCC
-				" They go in maps_mcc.",
+				" They go in " GAME_ASSETS_SHOWN_MCC ".",
 #else
 				"",
 #endif
@@ -440,9 +900,9 @@ static void data_check_maps(void)
 		}
 #endif
 		snprintf(message, sizeof(message),
-			"Halo's Xbox maps were not found: %s/maps has no ui.map.%s\n\n%s\n\n"
+			"Halo's Xbox maps were not found: %s has no ui.map.%s\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move the maps folder aside and start Chupathingy.",
-			maps.root, maps.stray_pc_maps || maps.pc_maps_beside ?
+			maps.maps_folder, maps.stray_pc_maps || maps.pc_maps_beside ?
 				" Halo PC maps need the Xbox maps too." : "",
 			where);
 		break;
@@ -452,13 +912,13 @@ static void data_check_maps(void)
 	rather than a message and a quit) */
 	if (!quiet)
 	{
-		platform_log("maps folder: %s/maps is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
-			maps.root, maps.ui_version);
+		platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
+			maps.maps_folder, maps.ui_version);
 		launcher_open_on_maps();
 		return;
 	}
 #endif
-	platform_log("maps folder: %s/maps is not the Xbox maps (ui.map version %ld): quitting", maps.root,
+	platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): quitting", maps.maps_folder,
 		maps.ui_version);
 	platform_log("%s", message);
 	if (!quiet)
@@ -467,7 +927,13 @@ static void data_check_maps(void)
 }
 #endif
 
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
+/* (Android's native 64-bit build too: posix_crash.c chains with its Java
+runtime's handlers. Not the 32-bit guest build's) */
+#if !defined(_WIN32) && (!defined(HALO_ANDROID) || defined(HALO_64BIT))
+#define PLATFORM_CRASH_REPORTS 1
+#endif
+
+#ifdef PLATFORM_CRASH_REPORTS
 /* crash reports (posix_crash.c; Windows's are win32_crash.c's): the handler
 for this run's crashes, then the reports earlier ones left, sent, deleted or
 asked about as crash_reports.upload says */
@@ -479,8 +945,8 @@ static void crash_reports_start(void)
 	};
 	static const char text[] =
 		"Chupathingy crashed the last time it ran.\n\n"
-		"Send crash reports to the developers?\n\n"
-		"A report holds the game's version, where it crashed and the end of debug.txt, with IP addresses "
+		"Send crash reports to the Chupathingy team?\n\n"
+		"A report holds Chupathingy's version, where it crashed and the end of the log, with IP addresses "
 		"removed.\n\n"
 		"Yes sends this report and later ones. No never sends one.";
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_WARNING, NULL, "Chupathingy crashed", text, 2, buttons, NULL };
@@ -506,6 +972,13 @@ static void crash_reports_start(void)
 	if (!strcmp(consent, "no"))
 	{
 		posix_crash_discard();
+		return;
+	}
+	/* (internet play off, network.online: the reports wait for a run with it
+	on, and nobody is asked) */
+	if (!config_boolean("network.online"))
+	{
+		platform_log("crash report: %d waiting (internet play is off)", pending);
 		return;
 	}
 	if (strcmp(consent, "yes"))
@@ -683,6 +1156,11 @@ BOOL platform_sdl_initialize(void)
 {
 	if (platform_sdl_started)
 		return TRUE;
+#if !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE_SETUP_SCREENS)
+	/* (RecompLauncher's setup step, --prepare: the maps copied, then the
+	game exits, before any window) */
+	platform_prepare_from_command_line();
+#endif
 	SDL_SetLogOutputFunction(platform_sdl_log, NULL);
 	SDL_SetLogPriority(SDL_LOG_CATEGORY_VIDEO, SDL_LOG_PRIORITY_INFO);
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
@@ -701,7 +1179,7 @@ BOOL platform_sdl_initialize(void)
 	Command-W does not quit) */
 	SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* landscape only; the back key arrives as a key event (xinput_sdl.c)
 	instead of closing the activity */
 	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
@@ -709,10 +1187,21 @@ BOOL platform_sdl_initialize(void)
 	/* touching the screen must not aim or fire (the mouse drives the
 	controller emulation in xinput_sdl.c) */
 	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+	/* input.raw_hid: USB controllers read by SDL's own drivers (HIDAPI)
+	instead of through Android's input system, at the controller's own
+	rate. SDL leaves this off on Android because Android asks the player
+	for each controller and the game then holds it; with it on, SDL's Java
+	side (HIDDeviceManager) asks for the USB controllers its drivers know
+	(Xbox, PlayStation, Switch Pro, 8BitDo and others) as they are opened,
+	and Bluetooth stays as it was. SDL's src/hidapi/android and
+	HIDDeviceManager.java are the reference for this path. (before
+	SDL_Init: the joystick subsystem reads it as it starts) */
+	if (config_boolean("input.raw_hid"))
+		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
 #endif
 #ifdef HALO_GAME_BROWSER
 	/* the dedicated server and a probe play no sound and need no display
-	(server/src) */
+	(port/linux/host) */
 	if (browser_headless())
 	{
 		SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
@@ -754,6 +1243,14 @@ BOOL platform_sdl_initialize(void)
 #endif
 	}
 	platform_sdl_started = TRUE;
+#ifdef HALO_HALO2
+	/* (tests: HALO_TEST_VIRTUAL_PAD, a scripted controller - test_virtual_pad.c) */
+	{
+		void test_virtual_pad_start(void);
+
+		test_virtual_pad_start();
+	}
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 	/* (after SDL_Init, whose handlers it passes the signals on to) */
 	quit_watchdog_start();
@@ -764,7 +1261,19 @@ BOOL platform_sdl_initialize(void)
 #endif
 	/* which build this is, first in its log (build_identity.c) */
 	build_identity_log();
+#ifdef HALO_STEAM_DECK
+	{
+		/* (the Steam Deck build: the Deck it runs on, and its defaults) */
+		const char *deck = steam_deck_model_name(steam_deck_model());
+
+		platform_log("steam deck: the Steam Deck build on %s; frame wait %s, menus at %ld fps (tuning.menu_fps)",
+			deck ? deck : "a machine that isn't a Steam Deck", config_string("tuning.frame_wait"),
+			config_integer("tuning.menu_fps"));
+	}
+#endif
 #ifndef HALO_ANDROID
+	/* (the last update settled before anything else: updater.c) */
+	updater_prepare();
 	/* found (or offered to the player, platform_offer_game_data) before the
 	game's window opens, and checked to be the Xbox maps */
 	platform_data_root();
@@ -781,6 +1290,9 @@ BOOL platform_sdl_initialize(void)
 	/* (the desktop's are moved from data_check_maps) */
 	new_defaults_offer(platform_run_is_quiet());
 	old_map_folders_offer(TRUE);
+#ifdef PLATFORM_CRASH_REPORTS
+	crash_reports_start();
+#endif
 #endif
 	/* (the legacy table: a newer one fetched meanwhile) */
 	delta_legacy_start();
@@ -828,6 +1340,9 @@ enum
 	_data_xbox_disc = PLATFORM_IMPORT_XBOX_DISC,
 	_data_halo_pc_disc = PLATFORM_IMPORT_HALO_PC_DISC,
 	_data_custom_edition_installer = PLATFORM_IMPORT_CE_INSTALLER,
+	_data_spv3 = PLATFORM_IMPORT_SPV3,
+	_data_halo2_disc = PLATFORM_IMPORT_HALO2_DISC,
+	_data_halo3_disc = PLATFORM_IMPORT_HALO3_DISC,
 };
 
 struct data_extraction
@@ -876,6 +1391,23 @@ static void *data_extraction_thread(void *context)
 		succeeded = ce_installer_extract_maps(extraction->image, extraction->destination,
 			data_extraction_progress, extraction, extraction->error, sizeof(extraction->error)) != 0;
 		break;
+	case _data_spv3:
+		succeeded = spv3_installer_install(extraction->image, extraction->destination, data_extraction_progress,
+			extraction, extraction->error, sizeof(extraction->error)) != 0;
+		break;
+	case _data_halo2_disc:
+	case _data_halo3_disc:
+	{
+		/* (the disc's maps folder whole, into the folder of its set beside
+		assets_halo: halo2_files.h) */
+		char folder[sizeof(extraction->destination) + 64];
+
+		snprintf(folder, sizeof(folder), "%s/%s", extraction->destination,
+			extraction->kind == _data_halo2_disc ? HALO2_FILES_FOLDER_XBOX : HALO3_FILES_FOLDER_XBOX360);
+		succeeded = xiso_copy_folder(extraction->image, "maps", folder, data_extraction_progress, extraction,
+			extraction->error, sizeof(extraction->error)) != 0;
+		break;
+	}
 	default:
 		succeeded = xiso_extract_maps(extraction->image, extraction->destination, data_extraction_progress,
 			extraction, extraction->error, sizeof(extraction->error)) != 0;
@@ -930,6 +1462,15 @@ BOOL platform_import_start(int kind, const char *image, const char *destination,
 	return TRUE;
 }
 
+void platform_import_cancel(void)
+{
+	/* (only SPV3's install stops part way: spv3_installer.c) */
+	pthread_mutex_lock(&extraction.lock);
+	if (extraction.kind == _data_spv3 && extraction.running && !extraction.finished)
+		spv3_installer_cancel();
+	pthread_mutex_unlock(&extraction.lock);
+}
+
 BOOL platform_import_poll(char *file, int file_size, unsigned long long *done, unsigned long long *total,
 	BOOL *succeeded, char *error, int error_size)
 {
@@ -959,6 +1500,7 @@ static BOOL data_extract(int kind, const char *image, const char *destination, u
 {
 	const char *title = kind == _data_halo_pc_disc ? "Importing Halo PC maps..." :
 		kind == _data_custom_edition_installer ? "Importing Custom Edition maps..." :
+		kind == _data_halo2_disc ? "Importing Halo 2 maps..." : kind == _data_halo3_disc ? "Importing Halo 3 maps..." :
 		"Extracting the maps folder...";
 	SDL_Window *window;
 	SDL_Renderer *renderer = NULL;
@@ -1092,23 +1634,274 @@ system too, so it is looked for first) */
 int platform_import_kind(const char *path)
 {
 	if (xiso_is_image(path))
+	{
+#ifdef HALO_HALO2
+		/* (Halo 2's and Halo 3's discs, by their maps folder; any other
+		Xbox disc is Halo's, which says what it lacks) */
+		switch (xiso_game(path))
+		{
+		case XISO_GAME_HALO2:
+			return _data_halo2_disc;
+		case XISO_GAME_HALO3:
+			return _data_halo3_disc;
+		default:
+			break;
+		}
+#endif
 		return _data_xbox_disc;
+	}
 	if (ce_installer_is_installer(path))
 		return _data_custom_edition_installer;
 	if (pc_disc_is_image(path))
 		return _data_halo_pc_disc;
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+	/* (SPV3's release, its zip or the folder it was unpacked to:
+	spv3_installer.c; only where SPV3 mode runs, the 64-bit desktop builds,
+	as the setup screen's row) */
+	if (spv3_installer_is_release(path))
+		return _data_spv3;
+#endif
 	return _data_unknown;
 }
 
-/* whether the Xbox maps are in destination's maps folder */
+/* destination's folder of the Xbox maps (into maps, size bytes), where it
+is: assets_halo/maps, or maps where that stayed (game_assets.h) */
+static const char *data_xbox_maps_folder(const char *destination, char *maps, unsigned long size)
+{
+	platform_assets_folder(destination, "maps", maps, size);
+	return maps;
+}
+
+/* whether the Xbox maps are in destination's maps folder (assets_halo/maps,
+or maps as before 0.9.3) */
 static BOOL data_has_xbox_maps(const char *destination)
 {
 	char maps[1100];
 	char on_disk[256];
 
-	snprintf(maps, sizeof(maps), "%s/maps", destination);
+	platform_assets_folder(destination, "maps", maps, sizeof(maps));
 	return posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)) != 0;
 }
+
+#if !defined(HALO_SERVER) && !defined(HALO_CONSOLE_SETUP_SCREENS)
+/* RecompLauncher's setup step (the prepare of recomplauncher.json): with
+--prepare, the maps copied out of the files the player picked on the
+launcher's setup screen, as the Welcome screen's ADD YOUR MAPS copies them,
+with no window, how far it has got said on the standard output in the
+launcher's words ("progress 0.4 <text>"), and the game exits: 0 once the
+files given are in the data folder, 1 with the reason last (and
+"wrong-input <id> <reason>" for a file that isn't what its row asked for).
+Each file is one argument, --<id>=<path> (the launcher leaves out the ones
+the player didn't pick): game, an Xbox disc image of Halo; pc, Halo PC's CD
+image or the Custom Edition installer; halo2, Halo 2's Xbox disc image;
+halo3, Halo 3's Xbox 360 disc image. Files already copied aren't copied
+again, so each new release's run is quick ("progress 1 Already built"),
+and RECOMPLAUNCHER_SETUP_DONE is written in the data folder at the end.
+Without --prepare nothing changes */
+#define RECOMPLAUNCHER_SETUP_DONE "recomplauncher-setup.txt"
+
+static const struct
+{
+	const char *id;
+	const char *what;
+	/* (the reason a file that isn't one is turned away with) */
+	const char *wrong;
+} prepare_inputs[] =
+{
+	{ "game", "your Xbox maps", "That isn't an Xbox disc image of Halo. Choose your Halo disc image (.iso or .xiso)." },
+	{ "pc", "your Halo PC maps", "That isn't a Halo PC CD image or the Custom Edition installer." },
+	{ "halo2", "your Halo 2 maps", "That isn't Halo 2's Xbox disc image." },
+	{ "halo3", "your Halo 3 maps", "That isn't Halo 3's Xbox 360 disc image." },
+};
+
+/* whether the files of that kind of import are in root already */
+static BOOL prepare_has_files(int kind, const char *root)
+{
+	char folder[1100], on_disk[256];
+
+	switch (kind)
+	{
+	case _data_xbox_disc:
+		return data_has_xbox_maps(root);
+	case _data_halo_pc_disc:
+	case _data_custom_edition_installer:
+		return platform_assets_folder(root, kind == _data_halo_pc_disc ? "maps_pc" : "maps_ce", folder,
+			sizeof(folder)) && posix_find_entry_case_insensitive(folder, "bloodgulch.map", on_disk, sizeof(on_disk));
+	case _data_halo2_disc:
+	case _data_halo3_disc:
+		snprintf(folder, sizeof(folder), "%s/%s", root,
+			kind == _data_halo2_disc ? HALO2_FILES_FOLDER_XBOX : HALO3_FILES_FOLDER_XBOX360);
+		return posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) != 0;
+	default:
+		return FALSE;
+	}
+}
+
+/* whether a row's maps are in root already: the Xbox maps; Halo PC's or
+Custom Edition's; Halo 2's; Halo 3's */
+static BOOL prepare_row_done(size_t input, const char *root)
+{
+	switch (input)
+	{
+	case 0:
+		return prepare_has_files(_data_xbox_disc, root);
+	case 1:
+		return prepare_has_files(_data_halo_pc_disc, root) || prepare_has_files(_data_custom_edition_installer, root);
+	case 2:
+		return prepare_has_files(_data_halo2_disc, root);
+	default:
+		return prepare_has_files(_data_halo3_disc, root);
+	}
+}
+
+/* the kind of file a row takes, of what platform_import_kind found:
+TRUE when it fits */
+static BOOL prepare_kind_fits(size_t input, int kind)
+{
+	switch (input)
+	{
+	case 0:
+		return kind == _data_xbox_disc;
+	case 1:
+		return kind == _data_halo_pc_disc || kind == _data_custom_edition_installer;
+	case 2:
+		return kind == _data_halo2_disc;
+	default:
+		return kind == _data_halo3_disc;
+	}
+}
+
+static void prepare_say(const char *format, ...)
+{
+	va_list arguments;
+
+	va_start(arguments, format);
+	vprintf(format, arguments);
+	va_end(arguments);
+	printf("\n");
+	fflush(stdout);
+}
+
+/* one file imported into root, its share of the progress from start to
+end, and copied set when it was copied (not there already); FALSE (and the
+lines said) when it failed */
+static BOOL prepare_import(size_t input, const char *path, const char *root, double start, double end,
+	BOOL *copied)
+{
+	const char *id = prepare_inputs[input].id;
+	int kind;
+	char error[512] = "";
+	BOOL succeeded = FALSE;
+	int said = -1;
+
+	/* (first: a file of an earlier run, gone since, is never needed again
+	once its maps are copied) */
+	if (prepare_row_done(input, root))
+	{
+		platform_log("recomplauncher: %s are in %s already", prepare_inputs[input].what, root);
+		return TRUE;
+	}
+	kind = platform_import_kind(path);
+	if (!prepare_kind_fits(input, kind))
+	{
+		platform_log("recomplauncher: --%s=%s is not what that row takes (kind %d)", id, path, kind);
+		prepare_say("wrong-input %s %s", id, prepare_inputs[input].wrong);
+		return FALSE;
+	}
+	*copied = TRUE;
+	prepare_say("progress %.2f Copying %s", start, prepare_inputs[input].what);
+	if (!platform_import_start(kind, path, root, error, sizeof(error)))
+	{
+		prepare_say("%s", error);
+		return FALSE;
+	}
+	for (;;)
+	{
+		unsigned long long done = 0, total = 0;
+		int percent;
+
+		if (platform_import_poll(NULL, 0, &done, &total, &succeeded, error, sizeof(error)))
+			break;
+		percent = total ? (int)(done * 100 / total) : 0;
+		if (percent != said)
+		{
+			said = percent;
+			prepare_say("progress %.2f Copying %s: %d%%", start + (end - start) * percent / 100.0,
+				prepare_inputs[input].what, percent);
+		}
+		SDL_Delay(250);
+	}
+	if (!succeeded)
+	{
+		platform_log("recomplauncher: copying %s failed: %s", prepare_inputs[input].what, error);
+		prepare_say("Couldn't copy %s. %s", prepare_inputs[input].what, error);
+		return FALSE;
+	}
+	platform_log("recomplauncher: copied %s from %s", prepare_inputs[input].what, path);
+	return TRUE;
+}
+
+void platform_prepare_from_command_line(void)
+{
+	char argument[1100], paths[sizeof(prepare_inputs) / sizeof(*prepare_inputs)][1100];
+	size_t input, given = 0, done = 0;
+	int index, prepare = 0;
+	BOOL copied = FALSE;
+	const char *root;
+	char marker[1200];
+	FILE *file;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strcmp(argument, "--prepare"))
+			prepare = 1;
+	}
+	if (!prepare)
+		return;
+	memset(paths, 0, sizeof(paths));
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		for (input = 0; input < sizeof(prepare_inputs) / sizeof(*prepare_inputs); input++)
+		{
+			size_t length = strlen(prepare_inputs[input].id);
+
+			if (!strncmp(argument, "--", 2) && !strncmp(argument + 2, prepare_inputs[input].id, length) &&
+				argument[2 + length] == '=' && argument[3 + length])
+			{
+				snprintf(paths[input], sizeof(paths[input]), "%s", argument + 3 + length);
+			}
+		}
+	}
+	root = platform_data_root();
+	posix_make_directory(root);
+	platform_log("recomplauncher: the setup step, into %s", root);
+	snprintf(marker, sizeof(marker), "%s/" RECOMPLAUNCHER_SETUP_DONE, root);
+	/* (taken away first: a run cut short never looks finished) */
+	remove(marker);
+	for (input = 0; input < sizeof(prepare_inputs) / sizeof(*prepare_inputs); input++)
+		given += paths[input][0] != '\0';
+	for (input = 0; input < sizeof(prepare_inputs) / sizeof(*prepare_inputs); input++)
+	{
+		if (!paths[input][0])
+			continue;
+		if (!prepare_import(input, paths[input], root, (double)done / (double)given,
+				(double)(done + 1) / (double)given, &copied))
+		{
+			exit(EXIT_FAILURE);
+		}
+		done++;
+	}
+	file = fopen(marker, "w");
+	if (file)
+	{
+		fprintf(file, "Set up by Chupathingy %s for RecompLauncher.\n", updater_version());
+		fclose(file);
+	}
+	/* (the launcher's own words for a step with nothing to do) */
+	prepare_say(copied ? "progress 1 Your maps are in place" : "progress 1 Already built");
+	exit(EXIT_SUCCESS);
+}
+#endif
 
 #if !defined(HALO_LAUNCHER) && !defined(HALO_CONSOLE_SETUP_SCREENS)
 /* "make the folders": the maps folders made empty, what goes where shown,
@@ -1123,25 +1916,26 @@ static BOOL data_make_folders(const char *destination)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Back" },
 	};
 	char message[1400];
+	char maps[1100];
 	size_t index;
 
 	for (index = 0; index < sizeof(folders) / sizeof(folders[0]); index++)
 	{
 		char path[1100];
 
-		snprintf(path, sizeof(path), "%s/%s", destination, folders[index]);
-		posix_make_directory(path);
+		platform_assets_folder_make(destination, folders[index], path, sizeof(path));
 	}
 	/* (and the map packs' folders, each with its README.txt) */
 	map_pack_folders_make(destination);
 	platform_log("made the maps folders in %s", destination);
 	snprintf(message, sizeof(message),
 		"The folders are in %s:\n\n"
-		"maps: the Xbox maps, with ui.map. Required.\n"
-		"maps_ce: Custom Edition maps, with bitmaps.map, sounds.map and loc.map.\n"
-		"maps_pc: the maps from your Halo PC disc.\n"
-		"maps_md: HaloMD maps.\n"
-		"maps_cex, maps_spv3, maps_mcc: Halo CE+ Xbox, SPV3 and Halo MCC maps. Each has a README.txt.\n\n"
+		GAME_ASSETS_SHOWN_XBOX ": the Xbox maps, with ui.map. Required.\n"
+		GAME_ASSETS_SHOWN_CE ": Custom Edition maps, with bitmaps.map, sounds.map and loc.map.\n"
+		GAME_ASSETS_SHOWN_PC ": the maps from your Halo PC disc.\n"
+		GAME_ASSETS_SHOWN_MD ": HaloMD maps.\n"
+		GAME_ASSETS_SHOWN("maps_cex, maps_spv3, maps_mcc, maps_os", "cex, spv3, mcc and os in assets_halo")
+		": Halo CE+ Xbox, SPV3, Halo MCC and OpenSauce maps. Each has a README.txt.\n\n"
 		"Put the files in, then choose Check again.",
 		destination);
 	for (;;)
@@ -1154,13 +1948,13 @@ static BOOL data_make_folders(const char *destination)
 			return FALSE;
 		if (data_has_xbox_maps(destination))
 		{
-			platform_log("the Xbox maps are in %s/maps", destination);
+			platform_log("the Xbox maps are in %s", data_xbox_maps_folder(destination, maps, sizeof(maps)));
 			return TRUE;
 		}
 		snprintf(message, sizeof(message),
-			"There is no ui.map in %s/maps yet.\n\n"
+			"There is no ui.map in %s yet.\n\n"
 			"Copy the maps folder of your Xbox disc there, then choose Check again.",
-			destination);
+			data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	}
 }
 
@@ -1181,6 +1975,7 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, _choice_quit, "Quit" },
 	};
 	char message[1400];
+	char maps[1100];
 
 	/* not for runs nobody is watching, nor under gamescope (the player adds
 	the maps from the desktop) */
@@ -1195,11 +1990,11 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		return FALSE;
 	snprintf(message, sizeof(message),
 		"Chupathingy needs the maps from your Halo: Combat Evolved Xbox disc. Add them from:\n\n"
-		"Xbox disc image: a disc image (.iso), copied into %s/maps.\n\n"
+		"Xbox disc image: a disc image (.iso), copied into %s.\n\n"
 		"Halo PC or Custom Edition (optional): a Halo PC CD image (.iso) or the "
 		"Custom Edition installer (halocesetup_en_1.00.exe).\n\n"
 		"Make the folders: empty map folders to fill yourself.",
-		destination);
+		data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	for (;;)
 	{
 		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy", message, 4, buttons,
@@ -1265,16 +2060,30 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 			platform_log("extracted the maps folder");
 			return TRUE;
 		}
+		if (kind == _data_halo2_disc || kind == _data_halo3_disc)
 		{
-			const char *folder = kind == _data_halo_pc_disc ? "maps_pc" : "maps_ce";
+			const char *folder = kind == _data_halo2_disc ? HALO2_FILES_FOLDER_XBOX : HALO3_FILES_FOLDER_XBOX360;
+			char done[400];
+
+			platform_log("imported %llu MB of maps into %s/%s", written >> 20, destination, folder);
+			halo2_files_forget();
+			snprintf(done, sizeof(done), "The %s maps are in %s.%s", kind == _data_halo2_disc ? "Halo 2" : "Halo 3",
+				folder, data_has_xbox_maps(destination) ? "" : "\n\nNext, add the Xbox maps: choose Xbox disc image.");
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Chupathingy", done, NULL);
+			if (data_has_xbox_maps(destination))
+				return TRUE;
+			continue;
+		}
+		{
+			const char *folder = kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC : GAME_ASSETS_SHOWN_CE;
 			char done[1400];
 
 			platform_log("imported %llu MB of maps into %s/%s", written >> 20, destination, folder);
 			snprintf(done, sizeof(done), "%s\n\nNext, add the Xbox maps: choose Xbox disc image.",
-				written ? (kind == _data_halo_pc_disc ? "The Halo PC maps are in maps_pc." :
-					"The Custom Edition maps are in maps_ce.") :
-				(kind == _data_halo_pc_disc ? "maps_pc already has these maps." :
-					"maps_ce already has these maps."));
+				written ? (kind == _data_halo_pc_disc ? "The Halo PC maps are in " GAME_ASSETS_SHOWN_PC "." :
+					"The Custom Edition maps are in " GAME_ASSETS_SHOWN_CE ".") :
+				(kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC " already has these maps." :
+					GAME_ASSETS_SHOWN_CE " already has these maps."));
 			if (data_has_xbox_maps(destination))
 			{
 				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Chupathingy",
@@ -1319,14 +2128,16 @@ int halo_interpolation_enabled(void)
 	if (read_at != config_changes())
 	{
 		read_at = config_changes();
-		enabled = config_boolean("display.interpolation");
+		/* (FRAME RATE's: 30 the game's own frames, any other smooth; an
+		older file's display.interpolation while it isn't set) */
+		enabled = config_interpolation();
 	}
 	return enabled;
 }
 
 #ifndef HALO_ANDROID
-/* the display mode (display.mode, else display.fullscreen's: borderless or
-the window) */
+/* the display mode (port_config.c's config_display_mode: display.mode, or
+an older file's display.fullscreen) */
 enum
 {
 	_display_mode_windowed = 0,
@@ -1336,15 +2147,11 @@ enum
 
 static int platform_display_mode(void)
 {
-	const char *mode = config_string("display.mode");
+	const char *mode = config_display_mode();
 
-	if (!SDL_strcasecmp(mode, "fullscreen"))
+	if (!strcmp(mode, "fullscreen"))
 		return _display_mode_fullscreen;
-	if (!SDL_strcasecmp(mode, "borderless"))
-		return _display_mode_borderless;
-	if (!SDL_strcasecmp(mode, "windowed"))
-		return _display_mode_windowed;
-	return config_boolean("display.fullscreen") ? _display_mode_borderless : _display_mode_windowed;
+	return !strcmp(mode, "borderless") ? _display_mode_borderless : _display_mode_windowed;
 }
 
 /* whether the window opens fullscreen (either kind), never when it is
@@ -1373,16 +2180,17 @@ static void platform_resolution_setting(long *width, long *height)
 		*width = *height = 0;
 }
 
-/* the window's size (display.window_size), else the Xbox's 640x480 times
-display.window_scale, as older versions set it */
+/* the window's size (port_config.c's config_window_size: display.window_size,
+or an older file's display.window_scale) */
 static void platform_window_size_setting(long *width, long *height)
 {
-	long scale = config_integer("display.window_scale");
+	char size[48];
 
-	if (!platform_size_parse(config_string("display.window_size"), width, height))
+	config_window_size(size, sizeof(size));
+	if (!platform_size_parse(size, width, height))
 	{
-		*width = 640 * (scale < 1 ? 1 : scale);
-		*height = 480 * (scale < 1 ? 1 : scale);
+		*width = 1280;
+		*height = 960;
 	}
 }
 
@@ -1402,7 +2210,7 @@ static BOOL platform_display_size(SDL_DisplayID display, long *width, long *heig
 on an X server's own display; not on Wayland or XWayland (whose modes are
 emulated, the display's own kept), nor under gamescope, nor on the Mac,
 iOS or Android, whose displays stay at their own rate */
-static BOOL platform_refresh_rates_settable(void)
+int platform_refresh_rates_settable(void)
 {
 #if defined(HALO_ANDROID) || defined(__APPLE__)
 	return FALSE;
@@ -1742,33 +2550,52 @@ static const short platform_window_sizes_offered[][2] =
 	{ 2560, 1080 }, { 3440, 1440 }, { 3840, 1600 }, { 5120, 2160 },
 };
 
-int platform_window_sizes(long *widths, long *heights, int maximum)
+/* the window sizes offered on a display of display_width by display_height
+(its whole size, not the part a taskbar or dock leaves: that cut 2560x1440
+and 3440x1440 from a 1440p display's, whose largest 16:9 was then 1920x1080,
+#1871), then the display's own size where the table has not got it, then
+set_width by set_height, the one set; the count */
+static int platform_window_sizes_fitting(long display_width, long display_height, long set_width, long set_height,
+	long *widths, long *heights, int maximum)
 {
-	SDL_DisplayID display;
-	SDL_Rect usable;
 	long width, height;
 	int count = 0, index;
 
-	if (maximum < 1 || !platform_sdl_initialize())
-		return 0;
-	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
-	if (!display)
-		display = SDL_GetPrimaryDisplay();
-	if (!display || !SDL_GetDisplayUsableBounds(display, &usable))
-		usable.w = usable.h = 0;
 	for (index = 0; index < (int)(sizeof(platform_window_sizes_offered) / sizeof(*platform_window_sizes_offered));
 		index++)
 	{
 		width = platform_window_sizes_offered[index][0];
 		height = platform_window_sizes_offered[index][1];
 		/* (the Xbox's own whatever the desktop's size) */
-		if (!index || (width <= usable.w && height <= usable.h))
+		if (!index || (width <= display_width && height <= display_height))
 			count = platform_resolution_add(widths, heights, count, maximum, width, height);
 	}
+	if (display_width >= 640 && display_height >= 480)
+		count = platform_resolution_add(widths, heights, count, maximum, display_width, display_height);
 	/* (the one set, though it is none of them or too big for this desktop,
 	so that Video Setup shows it) */
+	if (set_width >= 640 && set_height >= 480)
+		count = platform_resolution_add(widths, heights, count, maximum, set_width, set_height);
+	return count;
+}
+
+int platform_window_sizes(long *widths, long *heights, int maximum)
+{
+	SDL_DisplayID display;
+	SDL_Rect bounds;
+	long width, height;
+
+	if (maximum < 1 || !platform_sdl_initialize())
+		return 0;
+	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
+	if (!display)
+		display = SDL_GetPrimaryDisplay();
+	/* (in the window's units, as display.window_size is: points where the
+	display is scaled) */
+	if (!display || !SDL_GetDisplayBounds(display, &bounds))
+		bounds.w = bounds.h = 0;
 	platform_window_size_setting(&width, &height);
-	return platform_resolution_add(widths, heights, count, maximum, width, height);
+	return platform_window_sizes_fitting(bounds.w, bounds.h, width, height, widths, heights, maximum);
 }
 
 #else
@@ -1888,6 +2715,56 @@ on the phone's own driver and asks whether to keep it. A run nobody can
 answer (platform_run_is_quiet) logs it only. */
 static BOOL platform_vulkan_offer_pending, platform_vulkan_driver_offer_pending;
 static char platform_vulkan_driver_skipped[160];
+/* the start note's path while a start with a driver archive is under way */
+static char platform_vk_note_path[512];
+
+/* A driver archive (display.vk_driver) is code the game runs, and one that
+crashes would crash every start: a note is left while a start with one is
+under way, and taken back once frames are drawn (platform_vk_driver_note_clear).
+A start that finds the note runs on the phone's own driver and asks whether
+to keep it (platform_offer_system_driver). Both of Android's Vulkan
+renderers start this way (d3d8_vk.inl, d3d8_bgfx.inl): the driver to open */
+const char *platform_vk_driver_begin(void)
+{
+	const char *driver = config_string("display.vk_driver");
+	FILE *note;
+
+	platform_vk_note_path[0] = 0;
+	if (!driver || !driver[0])
+		return "";
+	snprintf(platform_vk_note_path, sizeof(platform_vk_note_path), "%s/vk_start.txt", platform_save_root());
+	note = fopen(platform_vk_note_path, "r");
+	if (note)
+	{
+		char last[160] = "";
+
+		if (fgets(last, sizeof(last), note))
+			last[strcspn(last, "\r\n")] = 0;
+		fclose(note);
+		platform_log("vulkan: the last start with the driver %s never got as far as drawing; the phone's own "
+			"driver this time", last[0] ? last : driver);
+		platform_offer_system_driver(last[0] ? last : driver);
+		platform_vk_note_path[0] = 0;
+		return "";
+	}
+	if ((note = fopen(platform_vk_note_path, "w")) != NULL)
+	{
+		fprintf(note, "%s\n", driver);
+		fclose(note);
+	}
+	else
+		platform_vk_note_path[0] = 0;
+	return driver;
+}
+
+/* the start drew its frames, or did not start at all (not a crash, which the
+note would blame the driver for): the note goes */
+void platform_vk_driver_note_clear(void)
+{
+	if (platform_vk_note_path[0])
+		remove(platform_vk_note_path);
+	platform_vk_note_path[0] = 0;
+}
 
 void platform_offer_opengl_es(void)
 {
@@ -1911,8 +2788,8 @@ static void platform_vulkan_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-		"Vulkan didn't get going, so the game is using OpenGL ES for now.\n\n"
-		"Switch to OpenGL ES for good? You can change it later in config.toml (display.renderer).",
+		"Vulkan didn't start. Chupathingy is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later on the RENDERER row of the display settings.",
 		2, renderer_buttons, NULL };
 	char driver_text[400];
 	BOOL renderer = platform_vulkan_offer_pending, driver = platform_vulkan_driver_offer_pending;
@@ -1924,8 +2801,8 @@ static void platform_vulkan_offer(void)
 	if (driver)
 	{
 		snprintf(driver_text, sizeof(driver_text),
-			"The Vulkan driver %s didn't get as far as drawing the last time, so the game is using the phone's own "
-			"driver for now.\n\nUse the phone's driver for good? You can change it later in config.toml (display.vk_driver).",
+			"The Vulkan driver %s didn't start last time. Chupathingy is using the phone's own driver for now.\n\n"
+			"Use the phone's driver for good?",
 			platform_vulkan_driver_skipped);
 		question.message = driver_text;
 		question.buttons = driver_buttons;
@@ -1956,10 +2833,17 @@ static const char *platform_bgfx_name(void)
 {
 #if defined(__APPLE__)
 	return "Metal";
-#elif defined(_WIN32)
-	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" : "Vulkan";
+#else
+#if !defined(HALO_ANDROID) && !defined(__FreeBSD__)
+	if (strcmp(config_string("display.renderer"), "bgfx-gl") == 0)
+		return "OpenGL";
+#endif
+#ifdef _WIN32
+	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" :
+		strcmp(config_string("display.renderer"), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
 #else
 	return "Vulkan";
+#endif
 #endif
 }
 
@@ -1969,20 +2853,32 @@ BOOL platform_bgfx_chosen(void)
 	static BOOL said;
 
 #ifdef _WIN32
-	if (strcmp(renderer, "d3d11") == 0)
+	if (strcmp(renderer, "d3d11") == 0 || strcmp(renderer, "d3d12") == 0)
+		return TRUE;
+#endif
+#if !defined(__APPLE__) && !defined(HALO_ANDROID) && !defined(__FreeBSD__)
+	/* (bgfx's own OpenGL renderer: Windows and Linux) */
+	if (strcmp(renderer, "bgfx-gl") == 0)
 		return TRUE;
 #endif
 	/* (a value this build doesn't have, such as "vulkan", which only
 	Android reads: OpenGL draws, and the log says so once) */
+#ifdef HALO_ANDROID
+	if (strcmp(renderer, "vulkan") == 0)
+		return FALSE;
+#endif
 	if (!said && strcmp(renderer, "bgfx") && strcmp(renderer, "gl"))
 	{
 		said = TRUE;
-#ifdef _WIN32
-		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\" or \"d3d11\"): "
-			"drawing with OpenGL", renderer);
-#else
+#if defined(_WIN32)
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\", \"d3d11\", \"d3d12\" or "
+			"\"bgfx-gl\"): drawing with OpenGL", renderer);
+#elif defined(__APPLE__) || defined(HALO_ANDROID) || defined(__FreeBSD__)
 		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\" or \"bgfx\"): drawing with OpenGL",
 			renderer);
+#else
+		platform_log("display.renderer \"%s\" isn't one this build has (\"gl\", \"bgfx\" or \"bgfx-gl\"): "
+			"drawing with OpenGL", renderer);
 #endif
 	}
 	return strcmp(renderer, "bgfx") == 0;
@@ -2009,8 +2905,15 @@ static int platform_interval_wanted = -1;
 
 /* the display's refresh rate, 0 where it is not known; read again after a
 display event (platform_refresh_rate_forget) or once a second, since under
-gamescope it is known only after the window is shown */
-#ifndef HALO_ANDROID
+gamescope it is known only after the window is shown. Android's native
+build's SDL knows it too (the 32-bit guest's doesn't); a phone's can change
+as it plays (an LTPO display's mode, the battery saver), which the second's
+reading follows */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
+#define PLATFORM_REFRESH_RATE_KNOWN 1
+#endif
+
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 static float platform_refresh_rate_value;
 static Uint64 platform_refresh_rate_read_at;
 static BOOL platform_refresh_rate_known;
@@ -2023,15 +2926,22 @@ static void platform_refresh_rate_forget(void)
 
 static float platform_refresh_rate(void)
 {
-#ifndef HALO_ANDROID
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 	Uint64 now = SDL_GetTicks();
 
 	if (!platform_refresh_rate_known || now - platform_refresh_rate_read_at >= 1000)
 	{
 		SDL_DisplayID display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
 		const SDL_DisplayMode *mode = display ? SDL_GetCurrentDisplayMode(display) : NULL;
+		float rate = mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
 
-		platform_refresh_rate_value = mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
+#ifdef HALO_ANDROID
+		/* (a phone's changes: said as they come, for a report of frames
+		held wrong) */
+		if (rate != platform_refresh_rate_value || !platform_refresh_rate_known)
+			platform_log("display: refresh rate %.2f Hz", (double)rate);
+#endif
+		platform_refresh_rate_value = rate;
 		platform_refresh_rate_read_at = now;
 		platform_refresh_rate_known = TRUE;
 	}
@@ -2039,6 +2949,24 @@ static float platform_refresh_rate(void)
 #else
 	return 0.0f;
 #endif
+}
+
+/* with V-Sync on, the rate display.max_fps holds the frames to: a limit
+under the display's refresh rate (60 at 120 Hz, #1675), 0 for the display's
+own (AUTO, NONE, or a limit at or over the refresh rate). The Android
+guest's SDL knows no refresh rate (nor does a phone that doesn't say): 60,
+as AUTO takes it */
+static float platform_vsync_held_rate(long maximum)
+{
+	float refresh = platform_refresh_rate();
+
+#ifdef HALO_ANDROID
+	if (refresh <= 0.0f)
+		refresh = 60.0f;
+#endif
+	if (refresh <= 0.0f || maximum <= 0 || (float)maximum >= refresh - 1.0f)
+		return 0.0f;
+	return (float)maximum;
 }
 
 /* ---------- display.vrr (vrr.h)
@@ -2179,7 +3107,34 @@ static int platform_swap_interval(int vsync, long maximum)
 #endif
 
 	if (vsync)
+	{
+		/* (a limit under the refresh rate that divides it, within a frame a
+		second: each frame shown for that many refreshes, 60 at 120 Hz for
+		2, as the Xbox's own presentation interval; elsewhere the clock
+		holds it, frame_interval_ns. Not with SDL's Wayland driver, which
+		takes any interval above 1 as 1, nor with adaptive's late frames) */
+		float held = platform_vsync_held_rate(maximum);
+		const char *video = SDL_GetCurrentVideoDriver();
+
+		/* (nor on Android: a phone's display can drop from 120 Hz to 60
+		as it plays, and 2 refreshes a frame would then be 30 frames a
+		second; the clock holds 60 at any rate) */
+		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")) &&
+			!(video && !strcmp(video, "android")))
+		{
+			float refresh = platform_refresh_rate();
+			int whole;
+
+			for (whole = 2; whole <= 4; whole++)
+			{
+				float apart = refresh / (float)whole - held;
+
+				if (apart >= -1.0f && apart <= 1.0f)
+					return whole;
+			}
+		}
 		return platform_present_adaptive() ? -1 : 1;
+	}
 #ifdef SWAP_INTERVAL_IN_STEP
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
@@ -2238,8 +3193,15 @@ static void platform_swap_interval_apply(BOOL force, int vsync, long maximum)
 	{
 		platform_log("frame rate: a swap interval of %d refused (%s): the clock paces the frames", interval,
 			SDL_GetError());
-		interval = 0;
-		SDL_GL_SetSwapInterval(0);
+		/* (with V-Sync, each frame still waits for the display) */
+		interval = vsync && interval > 1 && SDL_GL_SetSwapInterval(1) ? 1 : 0;
+		if (!interval)
+			SDL_GL_SetSwapInterval(0);
+	}
+	else if (interval > 1 && vsync)
+	{
+		platform_log("frame rate: display.max_fps %ld with V-Sync at the display's %.2f Hz, each frame for %d "
+			"refreshes", maximum, (double)platform_refresh_rate(), interval);
 	}
 	else if (interval > 0 && !vsync)
 	{
@@ -2255,7 +3217,7 @@ static void platform_swap_interval_apply(BOOL force, int vsync, long maximum)
 the window is first made; FALSE once the driver has none */
 static int platform_float_window = -1;
 
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 /* the attributes of a window with (or without) floating-point pixels */
 static void platform_float_window_attributes(BOOL floating)
 {
@@ -2304,11 +3266,33 @@ BOOL platform_video_hdr(float *sdr_white, float *headroom)
 	return enabled;
 }
 
+#ifdef HALO_BGFX
+/* the RENDERER row written, to any value: the record of the bgfx backends
+that did not get going (d3d8_bgfx.inl, bgfx-failed.txt) goes, so each is
+tried again (game issue #2206). Here, not in the bgfx renderer, which a
+player on OpenGL never starts */
+const char *platform_save_root(void);
+
+static void platform_renderer_record_clear(void)
+{
+	char path[1024];
+
+	if (snprintf(path, sizeof(path), "%s/bgfx-failed.txt", platform_save_root()) >= (int)sizeof(path))
+		return;
+	if (remove(path) == 0)
+		platform_log("bgfx: display.renderer changed, so every bgfx backend left out is tried again");
+}
+#endif
+
+
 BOOL platform_video_initialize(unsigned long width, unsigned long height)
 {
 	int version;
 	char title[64];
 
+#ifdef HALO_BGFX
+	config_renderer_written = platform_renderer_record_clear;
+#endif
 	if (platform_window)
 		return TRUE;
 	if (!platform_sdl_initialize())
@@ -2319,6 +3303,23 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	into; unless it could not start before (platform_video_reopen_for_gl) */
 	xgpu_bgfx = !platform_bgfx_refused && platform_bgfx_chosen();
 #endif
+#if defined(HALO_ANDROID) && defined(HALO_BGFX)
+	{
+		/* (the phone's first choice, in the log once: the 64-bit app starts
+		on bgfx by default, and the lines after say whether it got going) */
+		static BOOL said;
+
+		if (!said)
+			platform_log("renderer: display.renderer = \"%s\"%s", config_string("display.renderer"),
+#ifdef HALO_BGFX_DEFAULT
+				" (\"bgfx\" by default, OpenGL ES if it cannot start)"
+#else
+				""
+#endif
+				);
+		said = TRUE;
+	}
+#endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend draws instead (d3d8_vk.inl): a window without an
 	OpenGL ES context (Android lets one API own a window), which it makes its
@@ -2327,7 +3328,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	host_renderer_vulkan = xgpu_vulkan;
 #endif
 
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	/* display.hdr_output's floating-point window (scRGB), for an OpenGL
 	window on an HDR display; bgfx has its own HDR10 swap chain */
 	if (platform_float_window < 0)
@@ -2342,7 +3343,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		platform_float_window_attributes(TRUE);
 #endif
 
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
+	/* (HALO_ANDROID32: a 32-bit Android build whose driver is ES 3.2, built as the other consoles' ports
+	are, not as the guest build's HALO_ANDROID code paths) */
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
@@ -2406,7 +3409,11 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 			/* (a GL window's surface is stretched over the screen by the system,
 			but a Vulkan swapchain is shown as it is: without high pixel density
 			its images are the size of the window in points) */
+#ifdef HALO_BGFX
+			(xgpu_vulkan || xgpu_bgfx ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#else
 			(xgpu_vulkan ? SDL_WINDOW_HIGH_PIXEL_DENSITY : SDL_WINDOW_OPENGL) |
+#endif
 #else
 			SDL_WINDOW_OPENGL |
 #endif
@@ -2436,7 +3443,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #endif
 	if (!platform_window)
 	{
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 		if (platform_float_window_refused())
 			return platform_video_initialize(width, height);
 #endif
@@ -2468,6 +3475,10 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	{
 		platform_event_thread = SDL_GetCurrentThreadID();
 		platform_log("renderer: vulkan (the window is made; the backend starts with the device)");
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+		/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
+		title_maps_folder_ready();
+#endif
 		return TRUE;
 	}
 #endif
@@ -2480,6 +3491,10 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #ifdef HALO_LAUNCHER
 		/* (the launcher starts bgfx itself to draw: xgpu_bgfx_launcher_frame) */
 		launcher_at_start();
+#endif
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+		/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
+		title_maps_folder_ready();
 #endif
 		return TRUE;
 	}
@@ -2506,16 +3521,24 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #else
 	platform_gl_context = SDL_GL_CreateContext(platform_window);
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* ES 3.2 where the driver has it, otherwise the renderer makes do with
 	3.0 plus extensions */
+#ifdef HALO_ANDROID32
+	/* (3.1 first: a Mali-T720's, the Echo Show 5) */
+	if (!platform_gl_context)
+	{
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+		platform_gl_context = SDL_GL_CreateContext(platform_window);
+	}
+#endif
 	if (!platform_gl_context)
 	{
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 		platform_gl_context = SDL_GL_CreateContext(platform_window);
 	}
 #endif
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	if (!platform_gl_context && platform_float_window_refused())
 		return platform_video_initialize(width, height);
 #endif
@@ -2571,7 +3594,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	(void)version;
 	platform_event_thread = SDL_GetCurrentThreadID();
 	platform_log("OpenGL %s on %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
-#if !defined(HALO_ANDROID) && !defined(HALO_CONSOLE_GLES2)
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32) && !defined(HALO_CONSOLE_GLES2)
 	{
 		int floating = 0;
 		float sdr_white, headroom;
@@ -2597,21 +3620,41 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	asked for (--setup, a key held, the maps not right) */
 	launcher_at_start();
 #endif
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+	/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
+	title_maps_folder_ready();
+#endif
 	return TRUE;
 }
+
+/* (bg_initialize's question, platform_offer_renderer below) */
+static BOOL platform_opengl_offer_pending;
 
 #ifdef HALO_BGFX
 /* bgfx did not start (d3d8_bgfx.inl, bg_initialize): the window again,
 with an OpenGL context, for the OpenGL renderer, so that a computer whose
 Vulkan (or Metal) is missing or broken still shows the game */
-BOOL platform_video_reopen_for_gl(void)
+static BOOL platform_bgfx_reopen_for_gl(void)
 {
 	/* (the one asked for and the one drawing, plainly: the reason is the
 	line before, bg_start's) */
-	platform_log("renderer: asked for %s (bgfx, display.renderer = \"%s\"), which did not start: drawing with OpenGL "
-		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"));
+	platform_log("renderer: asked for %s (bgfx, display.renderer = \"%s\"), which did not start: drawing with %s "
+		"for this start; the setting stays as it is", platform_bgfx_name(), config_string("display.renderer"),
+#ifdef HALO_ANDROID
+		"OpenGL ES"
+#else
+		"OpenGL"
+#endif
+		);
 	platform_bgfx_refused = TRUE;
 	xgpu_bgfx = FALSE;
+#ifdef HALO_VULKAN
+	/* (Android: the same question as its own Vulkan renderer's fallback,
+	whether to stay on OpenGL ES; once, so not when bg_start has asked it
+	already, for a last start that never got going) */
+	if (!platform_opengl_offer_pending)
+		platform_offer_opengl_es();
+#endif
 	if (platform_window)
 	{
 		SDL_DestroyWindow(platform_window);
@@ -2619,12 +3662,23 @@ BOOL platform_video_reopen_for_gl(void)
 	}
 	return platform_video_initialize(0, 0);
 }
+#ifndef HALO_VULKAN
+BOOL platform_video_reopen_for_gl(void)
+{
+	return platform_bgfx_reopen_for_gl();
+}
+#endif
 #endif
 #ifdef HALO_VULKAN
 /* the Vulkan backend did not start (d3d8_vk.inl, vk_initialize): the window
-again, with an OpenGL ES context, for the OpenGL renderer */
+again, with an OpenGL ES context, for the OpenGL renderer (or bgfx did,
+which Android has beside it) */
 BOOL platform_video_reopen_for_gl(void)
 {
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		return platform_bgfx_reopen_for_gl();
+#endif
 	platform_log("renderer: Vulkan did not start, so OpenGL ES");
 	platform_vulkan_refused = TRUE;
 	xgpu_vulkan = FALSE;
@@ -2766,17 +3820,31 @@ static Uint64 frame_interval_ns(void)
 #endif
 	}
 	vrr_applied = vrr;
-#if defined(__APPLE__) && !defined(HALO_IOS)
-	/* (macOS's OpenGL: the context's swap interval does not hold a window's
-	frames to the display, 120 frames a second at 60 Hz on an M4 with V-Sync
-	on, half of them never shown; with V-Sync the clock holds them to the
-	refresh rate, as the Metal renderer's waits do) */
-	if (vsync && !vrr && platform_gl_context)
+	if (vsync && !vrr)
 	{
-		rate = platform_refresh_rate();
-		return rate > 0.0f ? (Uint64)(1e9f / rate) : 0;
-	}
+		/* (a limit under the refresh rate holds the frames with V-Sync on
+		too, on every renderer, #1675: OpenGL's whole swap interval where
+		one fits, platform_swap_interval, else the clock; bgfx's has no
+		interval above 1, so its frames are held by the clock) */
+		rate = platform_vsync_held_rate(maximum);
+#if !defined(__APPLE__) || defined(HALO_IOS)
+		if (platform_gl_context)
+		{
+			platform_swap_interval_apply(FALSE, vsync, maximum);
+			if (platform_interval > 1)
+				return 0;
+		}
+#else
+		/* (macOS's OpenGL: the context's swap interval does not hold a
+		window's frames to the display, 120 frames a second at 60 Hz on an
+		M4 with V-Sync on, half of them never shown; with V-Sync the clock
+		holds them to the refresh rate, as the Metal renderer's waits do) */
+		if (rate <= 0.0f && platform_gl_context)
+			rate = platform_refresh_rate();
 #endif
+		if (rate > 0.0f)
+			return (Uint64)(1e9f / rate);
+	}
 	if (vrr)
 	{
 		/* (VRR's ceiling, or display.max_fps under it; vsync alone where
@@ -2833,13 +3901,122 @@ static void frame_delay_ns(Uint64 nanoseconds)
 }
 #endif
 
+#ifdef HALO_STEAM_DECK
+/* (the Steam Deck build) the wait for the next frame, as tuning.frame_wait
+says: "sleep", one sleep of the whole wait, or "precise", SDL_DelayPrecise's
+millisecond sleeps and a spin at the end, as everywhere else. On the Deck
+the spin and the wake-ups cost battery for no frame the player sees: the
+display or gamescope holds the frame anyway, and a sleep is late by tens of
+microseconds */
+static void frame_wait_ns(Uint64 nanoseconds)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static BOOL precise;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		precise = !strcmp(config_string("tuning.frame_wait"), "precise");
+	}
+	if (precise)
+		frame_delay_ns(nanoseconds);
+	else
+		SDL_DelayNS(nanoseconds);
+}
+
+/* when the menus last said they were up (platform_menus_drawn: the menus'
+own update each frame, ui_widget.c through halo_ui_pointer_update), and
+whether they were. The loading screen says it is a menu too
+(platform_menus_set_active), but never through here: a map's pipelines are
+made a few each frame there (d3d8_bgfx.inl's bg_warm), so it is not held */
+static Uint64 menus_drawn_at;
+static BOOL menus_drawn;
+
+void platform_menus_drawn(BOOL active)
+{
+	menus_drawn = active;
+	menus_drawn_at = SDL_GetTicks();
+}
+
+/* (the Steam Deck build) the time between frames in the menus and the pause
+menu, at least tuning.menu_fps's (0: interval as it is): they look the same
+at 30 frames a second, and the GPU and the processor rest */
+static Uint64 menus_frame_interval_ns(Uint64 interval)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static Uint64 menu_interval;
+
+	if (read_at != config_changes())
+	{
+		long fps;
+
+		read_at = config_changes();
+		fps = config_integer("tuning.menu_fps");
+		menu_interval = fps > 0 ? (Uint64)(1000000000ull / (unsigned long)fps) : 0;
+	}
+	if (!menu_interval || !menus_drawn || SDL_GetTicks() - menus_drawn_at > 250)
+		return interval;
+	return interval > menu_interval ? interval : menu_interval;
+}
+
+/* (the Steam Deck build) a sleep of the Deck, seen as the time the system
+slept: CLOCK_BOOTTIME counts it and CLOCK_MONOTONIC (the game's clock)
+doesn't, so the gap between them grows by it. The log says how long, for a
+bug report after a wake; the frames' pacing starts again (returns 1). A
+network game goes on as it does after any silence: the host's or this
+machine's timeout ends it, and a game this machine joined is joined again
+from the menu (browser_screen_host_lost, through platform_slept_recently) */
+static Uint64 steam_deck_woke_at;
+static unsigned int steam_deck_slept_milliseconds;
+
+static int steam_deck_woke(void)
+{
+	static long long gap_before = -1;
+	struct timespec boot, monotonic;
+	long long gap;
+
+	if (clock_gettime(CLOCK_BOOTTIME, &boot) || clock_gettime(CLOCK_MONOTONIC, &monotonic))
+		return 0;
+	gap = ((long long)boot.tv_sec - (long long)monotonic.tv_sec) * 1000 +
+		((long long)boot.tv_nsec - (long long)monotonic.tv_nsec) / 1000000;
+	if (gap_before >= 0 && gap - gap_before >= 2000)
+	{
+		platform_log("steam deck: woke from a sleep of %.1f s", (double)(gap - gap_before) / 1000.0);
+		steam_deck_woke_at = SDL_GetTicks();
+		steam_deck_slept_milliseconds = gap - gap_before > 0x7FFFFFFF ? 0x7FFFFFFFu : (unsigned int)(gap - gap_before);
+		gap_before = gap;
+		return 1;
+	}
+	gap_before = gap;
+	return 0;
+}
+
+unsigned int platform_slept_recently(unsigned int within_milliseconds)
+{
+	/* (a wake this frame's swap has not looked for yet: a game lost in the
+	first frame after it; the swap's pacing starts again by itself, its
+	frame being late) */
+	steam_deck_woke();
+	if (!steam_deck_woke_at || SDL_GetTicks() - steam_deck_woke_at > within_milliseconds)
+		return 0;
+	return steam_deck_slept_milliseconds;
+}
+#else
+#define frame_wait_ns frame_delay_ns
+#endif
+
 /* port/linux/game/stats_log.c's: display.stats_log's shown= */
 void stats_log_frame_shown(void);
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (the app's, each frame, with the time this one waited for the next:
+port/android/native64/android64_handheld.c) */
+void android64_handheld_frame(Uint64 waited_ns);
+#endif
 
 void platform_video_swap(void)
 {
 	static Uint64 next_frame;
-	Uint64 interval, now;
+	Uint64 interval, now, waited;
 	Uint64 swap_start = SDL_GetTicks(), swap_time;
 
 #ifdef HALO_VULKAN
@@ -2879,17 +4056,66 @@ void platform_video_swap(void)
 	if (swap_time >= 2000)
 		platform_log("display: showing a frame took %.1f s in the graphics driver", (double)swap_time / 1000.0);
 	interval = frame_interval_ns();
+#ifdef HALO_STEAM_DECK
+	interval = menus_frame_interval_ns(interval);
+	if (steam_deck_woke())
+		next_frame = 0;
+#endif
 	if (!interval)
+	{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+		android64_handheld_frame(0);
+#endif
 		return;
+	}
 	now = frame_clock_ns();
+	waited = 0;
 	if (next_frame > now)
 	{
-		frame_delay_ns(next_frame - now);
+		waited = next_frame - now;
+		frame_wait_ns(waited);
 		now = next_frame;
 	}
 	/* (a frame more than an interval late starts the count again) */
 	next_frame = now - next_frame > interval ? now + interval : next_frame + interval;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	android64_handheld_frame(waited);
+#endif
 }
+
+#ifdef HALO_ANDROID
+/* (Android) a quit's exit: exit's handlers run as everywhere - the game's
+own, registered as it runs (its logs, its crash reports, the last uploads),
+then this one, registered as the game's library loads -, then _exit, before
+the destructors of the libraries loaded ahead of the game's (Android's UI
+renderer, libhwui). exit() alone ran those while Android's own threads
+(hwui's render thread) still used them, and the quit ended in an abort and
+a crash report (game issue #3893) */
+static volatile int android_exit_quietly;
+
+static void android_exit_quietly_at_exit(void)
+{
+	if (!android_exit_quietly)
+		return;
+	fflush(NULL);
+	_exit(EXIT_SUCCESS);
+}
+
+__attribute__((constructor)) static void android_exit_quietly_register(void)
+{
+	atexit(android_exit_quietly_at_exit);
+}
+
+/* the game ends, as asked: exit(EXIT_SUCCESS), Android's way */
+static void android_exit_success(void)
+{
+	android_exit_quietly = 1;
+	exit(EXIT_SUCCESS);
+}
+#define PLATFORM_EXIT_SUCCESS() android_exit_success()
+#else
+#define PLATFORM_EXIT_SUCCESS() exit(EXIT_SUCCESS)
+#endif
 
 /* The quit event comes while a frame is presented (D3DDevice_Present pumps
 the events), and the game exited from there with its OpenGL context still
@@ -2898,13 +4124,8 @@ graphics driver (or in OBS's hook of it) as the process went down, after
 "window closed". Nothing is drawn after this: the context is released and
 deleted and the window destroyed before the exit. bgfx's window is left to
 the process's end, as its device still draws into it. */
-void platform_exit_window_closed(void)
+void platform_release_window(void)
 {
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
-	/* (a quit under way: the watchdog leaves it to finish) */
-	quit_watchdog_stand_down();
-#endif
-	platform_log("window closed");
 	if (platform_gl_context)
 	{
 		SDL_GL_MakeCurrent(platform_window, NULL);
@@ -2922,7 +4143,21 @@ void platform_exit_window_closed(void)
 		SDL_DestroyWindow(platform_window);
 		platform_window = NULL;
 	}
-	exit(EXIT_SUCCESS);
+}
+
+void platform_exit_window_closed(void)
+{
+#if !defined(_WIN32) && !defined(HALO_ANDROID)
+	/* (a quit under way: the watchdog leaves it to finish) */
+	quit_watchdog_stand_down();
+#endif
+	platform_log("window closed");
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_closing();
+#endif
+	platform_release_window();
+	PLATFORM_EXIT_SUCCESS();
 }
 
 SDL_Window *platform_sdl_window(void)
@@ -3125,6 +4360,20 @@ static void queue_keystroke(const SDL_KeyboardEvent *event)
 	keystroke_count++;
 }
 
+void platform_test_key(int scancode, int modifiers, int down)
+{
+	SDL_KeyboardEvent event;
+
+	memset(&event, 0, sizeof(event));
+	event.scancode = (SDL_Scancode)scancode;
+	event.key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, (SDL_Keymod)modifiers, false);
+	event.mod = (SDL_Keymod)modifiers;
+	event.down = down != 0;
+	pthread_mutex_lock(&input_lock);
+	queue_keystroke(&event);
+	pthread_mutex_unlock(&input_lock);
+}
+
 void platform_test_keystroke(int scancode, int modifiers)
 {
 	SDL_KeyboardEvent event;
@@ -3134,6 +4383,17 @@ void platform_test_keystroke(int scancode, int modifiers)
 	event.key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, (SDL_Keymod)modifiers, false);
 	event.mod = (SDL_Keymod)modifiers;
 	pthread_mutex_lock(&input_lock);
+	/* (a key being asked for - platform_binding_capture_begin - takes a
+	test's keystroke as it takes a real one) */
+	if (binding_capture == _binding_capture_waiting)
+	{
+		binding_capture = _binding_capture_taken;
+		binding_taken_ms = SDL_GetTicks();
+		binding_capture_result = scancode == SDL_SCANCODE_ESCAPE ? 3 : scancode == SDL_SCANCODE_DELETE ? 2 : 1;
+		binding_captured_input = scancode;
+		pthread_mutex_unlock(&input_lock);
+		return;
+	}
 	event.down = true;
 	queue_keystroke(&event);
 	event.down = false;
@@ -3327,6 +4587,21 @@ static char platform_message_title[80];
 static char platform_message_text[600];
 static BOOL platform_message_pending;
 
+/* the game could not start (shell_xbox.c: its renderer or its sound would
+not initialize, the lines before this in debug.txt say why): said in a box
+when someone watches, at once, as the game is about to end; the caller
+then ends the run with a failure. The halt screen draws with the renderer,
+so it cannot show here */
+void platform_start_failed(void)
+{
+	platform_log("the game could not start (the lines above say why): quitting");
+	if (!platform_run_is_quiet())
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy",
+			"Chupathingy couldn't start the game's graphics or sound, so it closed.\n\n"
+			"debug.txt in its logs folder says why. Start it again, or pick another game in setup.",
+			platform_window);
+}
+
 /* shows the player a message in a box of its own (the network code's: a
 host of another version), and logs it */
 void platform_show_message(const char *title, const char *message)
@@ -3452,46 +4727,81 @@ static void platform_show_pending_message(void)
 #endif
 }
 
-/* a Vulkan start that did not get going (d3d8_bgfx.inl's bg_start): that
-start draws with OpenGL, and once the game's window is up the player is
-asked whether to stay on OpenGL for good. display.renderer changes only on a
-yes; a no leaves it, so the next start tries Vulkan again and asks again if
-it fails. A run nobody can answer (platform_run_is_quiet) logs it only */
-static BOOL platform_opengl_offer_pending;
+/* a bgfx start that did not get going (d3d8_bgfx.inl's bg_initialize): that
+start draws with the next renderer (on Windows the next of Direct3D 12,
+Vulkan and Direct3D 11, bgfx_backend_order.h; then bgfx's OpenGL, then
+OpenGL), and the one that did not get going
+stays left out at later starts. Once the game's window is up the player is
+asked whether to switch to what draws now for good (display.renderer), or
+to try the other again at the next start (xgpu_bgfx_try_again). Escape, or
+closing the box, changes nothing: the setting stays, and so does the
+fallback, until a renderer is picked on the RENDERER row. A run nobody can
+answer (platform_run_is_quiet) logs it only (platform_opengl_offer_pending:
+declared above, with bgfx's fallback). The buttons' labels are short: a
+system box on Windows cuts off a long one (game issue #2441) */
 
-void platform_offer_opengl(void)
+static char platform_offer_failed_name[32], platform_offer_failed_word[16];
+/* (left out since an earlier start, not the last one: asked again at each
+start while it is, so that Try again is always within reach) */
+static BOOL platform_offer_earlier;
+
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier)
 {
 	pthread_mutex_lock(&platform_message_lock);
+	platform_offer_earlier = earlier != 0;
+	snprintf(platform_offer_failed_name, sizeof(platform_offer_failed_name), "%s", failed_name);
+	snprintf(platform_offer_failed_word, sizeof(platform_offer_failed_word), "%s", failed_word);
 	platform_opengl_offer_pending = TRUE;
 	pthread_mutex_unlock(&platform_message_lock);
 }
 
 static void platform_opengl_offer(void)
 {
+	enum { _answer_none = 0, _answer_switch, _answer_try_again };
 	static const SDL_MessageBoxButtonData buttons[] = {
-		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Switch to OpenGL" },
-		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, _answer_switch, "Switch" },
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, _answer_none, "Not now" },
+		{ 0, _answer_try_again, "Try again" },
 	};
-	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-		"Vulkan didn't get going last time, so the game is using OpenGL for now.\n\n"
-		"Switch to OpenGL for good? You can change it later on the RENDERER row of the display settings.",
-		2, buttons, NULL };
-	BOOL pending;
-	int answer = 0;
+	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer", NULL, 3, buttons,
+		NULL };
+	char failed[32], word[16], message[512];
+	const char *name = "OpenGL", *setting = "gl";
+	BOOL pending, earlier;
+	int answer = _answer_none;
+
 	pthread_mutex_lock(&platform_message_lock);
 	pending = platform_opengl_offer_pending;
 	platform_opengl_offer_pending = FALSE;
+	snprintf(failed, sizeof(failed), "%s", platform_offer_failed_name[0] ? platform_offer_failed_name : "Vulkan");
+	snprintf(word, sizeof(word), "%s", platform_offer_failed_word[0] ? platform_offer_failed_word : "vulkan");
+	earlier = platform_offer_earlier;
 	pthread_mutex_unlock(&platform_message_lock);
 	if (!pending)
 		return;
+#ifdef HALO_ANDROID
+	name = "OpenGL ES";
+#endif
+#ifdef HALO_BGFX
+	/* (what draws now: a bgfx backend in the failed one's place, or the
+	OpenGL path when none started) */
+	if (xgpu_bgfx)
+		xgpu_bgfx_backend_now(&name, &setting);
+#endif
 	if (platform_run_is_quiet())
 	{
-		platform_log("bgfx: OpenGL for this start only; display.renderer stays as it is (no one to ask)");
+		platform_log("bgfx: %s for this start; display.renderer stays as it is (no one to ask)", name);
 		return;
 	}
+	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
+	it, and the question stops) */
+	snprintf(message, sizeof(message), "%s didn't start %s. Chupathingy is using %s.\n\n"
+		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
+		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
+	question.message = message;
 #ifdef HALO_ANDROID
 	if (!SDL_ShowMessageBox(&question, &answer))
-		answer = 0;
+		answer = _answer_none;
 #else
 	{
 		/* (a box cannot show above a fullscreen game) */
@@ -3501,18 +4811,26 @@ static void platform_opengl_offer(void)
 		if (fullscreen)
 			platform_window_set_fullscreen(FALSE);
 		if (!SDL_ShowMessageBox(&question, &answer))
-			answer = 0;
+			answer = _answer_none;
 		if (fullscreen)
 			platform_window_set_fullscreen(TRUE);
 	}
 #endif
-	if (answer == 1)
+	if (answer == _answer_switch)
 	{
-		config_write("display.renderer", "gl");
-		platform_log("bgfx: the player switched to OpenGL for good (display.renderer = \"gl\")");
+		config_write("display.renderer", setting);
+		platform_log("bgfx: the player switched to %s for good (display.renderer = \"%s\")", name, setting);
 	}
+#ifdef HALO_BGFX
+	else if (answer == _answer_try_again)
+	{
+		platform_log("bgfx: the player asked to try %s again", failed);
+		xgpu_bgfx_try_again(word);
+	}
+#endif
 	else
-		platform_log("bgfx: the player kept their renderer setting; Vulkan is tried again next start");
+		platform_log("bgfx: the player kept their renderer setting; %s stays left out, and is asked about again "
+			"at the next start, until it is tried again or a renderer is picked on the RENDERER row", failed);
 }
 
 /* ---------- events */
@@ -3641,7 +4959,7 @@ void platform_pump_events(void)
 	if (android_quit_requested)
 	{
 		platform_log("quit from the menus");
-		exit(EXIT_SUCCESS);
+		PLATFORM_EXIT_SUCCESS();
 	}
 #endif
 	platform_show_pending_message();
@@ -3657,7 +4975,7 @@ void platform_pump_events(void)
 	gamepad_pumps++;
 	while (SDL_PollEvent(&event))
 	{
-#ifndef HALO_ANDROID
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 		/* (the refresh rate read again: frame_interval_ns) */
 		if (event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
 			event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
@@ -3693,7 +5011,7 @@ void platform_pump_events(void)
 				if (!first_quit || now - first_quit > 2000)
 				{
 					first_quit = now;
-					platform_quit_notice("press Command-Q again to quit");
+					platform_quit_notice("Press Command-Q again to quit");
 					break;
 				}
 			}
@@ -3883,23 +5201,25 @@ void platform_pump_events(void)
 			memset(mouse_buttons_pressed, 0, sizeof(mouse_buttons_pressed));
 			gamepad_presses_clear();
 			input_state.focused = FALSE;
+			window_unfocused = TRUE;
 #ifdef MOUSE_WARP_FALLBACK
 			/* port: the held mouse let go while another window has the focus */
 			mouse_warp_release();
 #endif
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 			touch_input_cancel();
 #endif
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_GAINED:
 			input_state.focused = TRUE;
+			window_unfocused = FALSE;
 			look_at_clipboard = TRUE;
 #ifndef HALO_ANDROID
 			if (!input_state.mouse_released && !input_state.ui_pointer)
 				platform_mouse_capture(TRUE);
 #endif
 			break;
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 		case SDL_EVENT_FINGER_DOWN:
 		case SDL_EVENT_FINGER_MOTION:
 		case SDL_EVENT_FINGER_UP:
@@ -3924,30 +5244,39 @@ void platform_pump_events(void)
 			break;
 #endif
 		case SDL_EVENT_GAMEPAD_ADDED:
-#if defined(HALO_ANDROID) && !defined(HALO_IOS)
-			/* (the guest reaches SDL only through host_imports.list, which
-			has no SDL_GetGamepadName) */
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_64BIT)
+			/* (Android's 32-bit guest reaches SDL only through
+			host_imports.list, which has no SDL_GetGamepadName; the native
+			64-bit build has SDL itself) */
 			SDL_OpenGamepad(event.gdevice.which);
 #else
 			{
 				SDL_Gamepad *gamepad = SDL_OpenGamepad(event.gdevice.which);
 
 				/* (which pads the game drives: under Steam Input, Steam's
-				virtual ones, named for the controllers behind them) */
+				virtual ones, named for the controllers behind them; on
+				Android, whether SDL reads it over USB itself, input.raw_hid,
+				which only its own drivers give a path) */
 				if (gamepad)
 				{
 					const char *name = SDL_GetGamepadName(gamepad);
 
+#if defined(HALO_ANDROID) && !defined(HALO_IOS)
+					platform_log("gamepad: %s (%04x:%04x, %s)", name ? name : "(unnamed)",
+						SDL_GetGamepadVendor(gamepad), SDL_GetGamepadProduct(gamepad),
+						SDL_GetGamepadPath(gamepad) ? "USB, SDL's driver" : "Android's input");
+#else
 					platform_log("gamepad: %s", name ? name : "(unnamed)");
+#endif
 				}
 			}
 #endif
 			break;
-#if !defined(HALO_ANDROID) || defined(HALO_IOS)
+#if !defined(HALO_ANDROID) || defined(HALO_IOS) || defined(HALO_64BIT)
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			/* (SDL keeps a gamepad open until it is closed, even once the
 			controller has gone: each one plugged in again was opened anew
-			and the old one never let go. Android's guest has no
+			and the old one never let go. Android's 32-bit guest has no
 			SDL_CloseGamepad in host_imports.list) */
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(event.gdevice.which);
@@ -4028,7 +5357,7 @@ int platform_binding_capture_poll(int *input)
 	return result;
 }
 
-#ifndef HALO_ANDROID
+#if !defined(HALO_ANDROID) && !defined(HALO_ANDROID32)
 /* ---------- the menus' pointer */
 
 /* While a menu is up the mouse is released, its pointer shows (centered when
@@ -4111,6 +5440,23 @@ void platform_test_pointer_event(float x, float y, int button, int wheel)
 	SDL_PushEvent(&event);
 	event.type = SDL_EVENT_MOUSE_BUTTON_UP;
 	event.button.down = FALSE;
+	SDL_PushEvent(&event);
+}
+
+/* ... and one button only pressed (down) or let go of, at a point of the
+window, so a test can drag between the two */
+void platform_test_pointer_button(float x, float y, int button, int down)
+{
+	SDL_Event event;
+
+	memset(&event, 0, sizeof(event));
+	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	event.button.windowID = platform_window ? SDL_GetWindowID(platform_window) : 0;
+	event.button.button = (Uint8)button;
+	event.button.down = down != 0;
+	event.button.clicks = 1;
+	event.button.x = x;
+	event.button.y = y;
 	SDL_PushEvent(&event);
 }
 

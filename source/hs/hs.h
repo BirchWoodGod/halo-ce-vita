@@ -155,6 +155,9 @@ its pointers' alignment, so the rest start sizeof(definition) in. */
 /* the same, contiguous, for code that walks them as an array (hs_runtime.c) */
 short const *hs_function_parameter_types(
 	struct hs_function_definition const *function);
+/* port: those copies let go (a Halo 2 level's functions made again) */
+void hs_function_parameter_types_forget(
+	void);
 #endif
 
 struct hs_external_global_definition
@@ -196,6 +199,12 @@ void hs_runtime_initialize_for_new_map(
 /* port: network co-op (port/linux/game/network_coop.c) */
 void hs_runtime_port_shift_sleep_times(
 	long ticks);
+/* port: a loaded game state's script stacks, saved at old_base, moved to
+new_base (game_state.c) */
+void hs_runtime_port_rebase_stacks(
+	void const *old_base,
+	void const *new_base,
+	long size);
 void hs_runtime_update(
 	void);
 long hs_runtime_evaluate(
@@ -204,6 +213,14 @@ long hs_runtime_evaluate(
 is a sleep_until's condition (hs_runtime.c) */
 boolean hs_runtime_waiting_on_call(
 	void);
+/* port: whether the thread evaluates an expression given at the console,
+not a map's own script or global (hs_runtime.c) */
+boolean hs_runtime_thread_is_console(
+	long thread_index);
+/* port: the expression the running script evaluates now (a function's
+call while its function runs), NONE when no script runs (hs_runtime.c) */
+long hs_runtime_executing_expression(
+	void);
 char const *hs_runtime_get_executing_thread_name(
 	void);
 /* port: a map's own script global by its name, its value's place (Lua's
@@ -211,6 +228,9 @@ get_global and set_global): its type, _hs_unparsed for none */
 short hs_runtime_scenario_global(
 	char const *name,
 	long **value);
+/* port: whether a map's script has started (H1A's script_started) */
+boolean hs_script_started(
+	short script_index);
 boolean hs_wake_by_name(
 	char const *name);
 void render_debug_scripting(
@@ -283,11 +303,24 @@ is (hs_scenario_functions_check) */
 boolean hs_scenario_node_skipped(
 	long expression_index);
 
+/* port: whether the loaded map's scripts may not call or set this name */
+boolean hs_name_denied_to_map_scripts(
+	char const *name);
+
 /* ---------- prototypes/HS_GLOBALS_EXTERNAL.C */
+
+boolean hs_external_global_name_denied_to_maps(
+	char const *name);
 
 /* port: the external globals a map's scripts may set */
 boolean hs_external_global_settable_by_maps(
 	short global_index);
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's developer_mode, as the console or a map's script set it */
+short hs_developer_mode(
+	void);
+#endif
+
 /* ---------- prototypes/HS_COMPILE.C */
 
 void hs_compile_initialize(

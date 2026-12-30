@@ -95,6 +95,10 @@ void game_state_check_data_arrays(
 	void);
 void game_state_try_and_load_from_persistent_storage(
 	void);
+/* port: whether the core file holds a game state game_state_load_core
+would take for this map, found without halting on one it wouldn't */
+boolean game_state_core_loadable(
+	const char *name);
 void game_state_load_core(
 	const char *name);
 void game_state_initialize(
@@ -145,6 +149,12 @@ void game_state_write_to_persistent_storage(
 builds the whole file read once and checked, then taken
 (game_state_try_and_load_from_persistent_storage) */
 boolean game_state_read_persistent_storage_header(
+	void *header,
+	long header_size);
+/* port: the same, of the saved game in a profile's folder given
+(game_state_xbox.c) */
+boolean game_state_read_persistent_storage_header_in(
+	char const *directory,
 	void *header,
 	long header_size);
 #ifndef HALO_XBOX_CONSOLE

@@ -154,18 +154,18 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 788, 4, 116 },
 	{ 1252, 2, 2 },
 	{ 1256, 4, 3 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
-	{ 500, 0, 36 },
-	{ 680, 0, 37 },
-	{ 692, 0, 38 },
-	{ 716, 0, 39 },
-	{ 728, 0, 40 },
-	{ 740, 0, 41 },
-	{ 1256, 0, 42 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
+	{ 500, 0, 39 },
+	{ 680, 0, 40 },
+	{ 692, 0, 41 },
+	{ 716, 0, 42 },
+	{ 728, 0, 43 },
+	{ 740, 0, 44 },
+	{ 1256, 0, 45 },
 	{ 0, 4, 4 },
 	{ 48, 2, 4 },
 	{ 56, 4, 4 },
@@ -179,7 +179,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 56, 4, 68 },
 	{ 0, 2, 2 },
 	{ 4, 4, 10 },
-	{ 32, 0, 34 },
+	{ 32, 0, 37 },
 	{ 0, 4, 7 },
 	{ 0, 2, 2 },
 	{ 4, 4, 1 },
@@ -194,19 +194,19 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 196, 4, 10 },
 	{ 236, 2, 2 },
 	{ 240, 4, 11 },
-	{ 208, 0, 36 },
-	{ 220, 0, 37 },
+	{ 208, 0, 39 },
+	{ 220, 0, 40 },
 	{ 0, 2, 4 },
 	{ 8, 4, 3 },
 	{ 20, 2, 4 },
 	{ 28, 4, 12 },
 	{ 76, 2, 4 },
 	{ 84, 4, 6 },
-	{ 84, 0, 44 },
-	{ 96, 0, 46 },
+	{ 84, 0, 47 },
+	{ 96, 0, 49 },
 	{ 32, 2, 2 },
 	{ 36, 4, 7 },
-	{ 52, 0, 45 },
+	{ 52, 0, 48 },
 	{ 0, 2, 2 },
 	{ 4, 4, 7 },
 	{ 0, 4, 1 },
@@ -224,31 +224,31 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 212, 4, 6 },
 	{ 236, 2, 2 },
 	{ 240, 4, 106 },
-	{ 564, 0, 49 },
-	{ 576, 0, 50 },
-	{ 640, 0, 52 },
-	{ 652, 0, 53 },
+	{ 564, 0, 52 },
+	{ 576, 0, 53 },
+	{ 640, 0, 55 },
+	{ 652, 0, 56 },
 	{ 32, 4, 1 },
 	{ 36, 2, 2 },
 	{ 40, 4, 8 },
 	{ 32, 4, 13 },
-	{ 72, 0, 51 },
+	{ 72, 0, 54 },
 	{ 0, 2, 2 },
 	{ 4, 4, 7 },
 	{ 32, 2, 4 },
 	{ 40, 4, 2 },
 	{ 48, 2, 2 },
 	{ 52, 4, 3 },
-	{ 52, 0, 54 },
+	{ 52, 0, 57 },
 	{ 0, 4, 24 },
-	{ 0, 0, 55 },
-	{ 12, 0, 56 },
-	{ 24, 0, 57 },
-	{ 36, 0, 58 },
-	{ 48, 0, 59 },
-	{ 60, 0, 60 },
-	{ 72, 0, 61 },
-	{ 84, 0, 62 },
+	{ 0, 0, 58 },
+	{ 12, 0, 59 },
+	{ 24, 0, 60 },
+	{ 36, 0, 61 },
+	{ 48, 0, 62 },
+	{ 60, 0, 63 },
+	{ 72, 0, 64 },
+	{ 84, 0, 65 },
 	{ 0, 4, 3 },
 	{ 0, 4, 4 },
 	{ 0, 2, 2 },
@@ -260,7 +260,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 0, 4, 6 },
 	{ 0, 4, 4 },
 	{ 0, 4, 3 },
-	{ 0, 0, 64 },
+	{ 0, 0, 67 },
 	{ 32, 4, 4 },
 	{ 0, 2, 2 },
 	{ 4, 4, 5 },
@@ -279,7 +279,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 260, 2, 2 },
 	{ 264, 4, 7 },
 	{ 312, 4, 3 },
-	{ 312, 0, 66 },
+	{ 312, 0, 69 },
 	{ 0, 4, 26 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
@@ -292,11 +292,11 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 656, 2, 2 },
 	{ 660, 4, 1 },
 	{ 744, 4, 12 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 2, 4 },
 	{ 8, 4, 20 },
 	{ 88, 2, 2 },
@@ -315,23 +315,23 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 320, 4, 22 },
 	{ 408, 2, 4 },
 	{ 416, 4, 60 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 2, 2 },
 	{ 4, 4, 31 },
-	{ 68, 0, 71 },
+	{ 68, 0, 75 },
 	{ 36, 4, 7 },
 	{ 0, 4, 1 },
 	{ 4, 2, 2 },
 	{ 8, 4, 14 },
-	{ 40, 0, 73 },
-	{ 52, 0, 74 },
+	{ 40, 0, 77 },
+	{ 52, 0, 78 },
 	{ 0, 4, 17 },
-	{ 44, 0, 75 },
-	{ 56, 0, 76 },
+	{ 44, 0, 79 },
+	{ 56, 0, 80 },
 	{ 0, 2, 4 },
 	{ 8, 4, 24 },
 	{ 0, 2, 6 },
@@ -343,8 +343,8 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 44, 2, 4 },
 	{ 52, 4, 4 },
 	{ 152, 4, 6 },
-	{ 152, 0, 78 },
-	{ 164, 0, 79 },
+	{ 152, 0, 84 },
+	{ 164, 0, 85 },
 	{ 32, 2, 4 },
 	{ 116, 4, 9 },
 	{ 0, 2, 2 },
@@ -371,15 +371,15 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 420, 4, 89 },
 	{ 776, 2, 2 },
 	{ 780, 4, 5 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 1 },
 	{ 4, 2, 6 },
 	{ 16, 4, 20 },
-	{ 84, 0, 82 },
+	{ 84, 0, 88 },
 	{ 0, 2, 2 },
 	{ 4, 4, 4 },
 	{ 0, 2, 2 },
@@ -394,19 +394,19 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 184, 4, 13 },
 	{ 244, 4, 8 },
 	{ 0, 4, 1 },
-	{ 4, 2, 4 },
-	{ 12, 4, 36 },
-	{ 48, 0, 85 },
-	{ 124, 0, 87 },
+	{ 4, 2, 6 },
+	{ 16, 4, 35 },
+	{ 48, 0, 91 },
+	{ 124, 0, 93 },
 	{ 0, 4, 3 },
-	{ 0, 0, 86 },
+	{ 0, 0, 92 },
 	{ 0, 2, 1 },
 	{ 0, 2, 8 },
 	{ 16, 4, 1 },
 	{ 0, 4, 3 },
-	{ 0, 0, 89 },
+	{ 0, 0, 95 },
 	{ 0, 4, 3 },
-	{ 0, 0, 90 },
+	{ 0, 0, 96 },
 	{ 0, 4, 8 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
@@ -420,11 +420,11 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 396, 4, 4 },
 	{ 412, 2, 4 },
 	{ 420, 4, 89 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 32, 2, 4 },
 	{ 40, 4, 8 },
 	{ 72, 2, 2 },
@@ -469,16 +469,16 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 316, 4, 3 },
 	{ 328, 2, 2 },
 	{ 332, 4, 43 },
-	{ 124, 0, 94 },
-	{ 228, 0, 94 },
-	{ 348, 0, 96 },
+	{ 124, 0, 101 },
+	{ 228, 0, 101 },
+	{ 348, 0, 103 },
 	{ 0, 2, 4 },
 	{ 8, 4, 8 },
 	{ 40, 2, 6 },
-	{ 100, 4, 12 },
+	{ 52, 4, 24 },
 	{ 148, 2, 4 },
 	{ 156, 4, 81 },
-	{ 340, 0, 95 },
+	{ 340, 0, 102 },
 	{ 0, 4, 16 },
 	{ 64, 2, 4 },
 	{ 72, 4, 26 },
@@ -493,8 +493,8 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 64, 2, 6 },
 	{ 76, 4, 15 },
 	{ 0, 4, 32 },
-	{ 20, 0, 99 },
-	{ 32, 0, 98 },
+	{ 20, 0, 106 },
+	{ 32, 0, 105 },
 	{ 32, 2, 2 },
 	{ 40, 4, 6 },
 	{ 0, 4, 4 },
@@ -530,14 +530,17 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 928, 4, 14 },
 	{ 984, 2, 4 },
 	{ 992, 4, 28 },
-	{ 196, 0, 102 },
-	{ 352, 0, 103 },
+	{ 196, 0, 109 },
+	{ 352, 0, 110 },
 	{ 0, 2, 4 },
 	{ 8, 4, 1 },
 	{ 14, 2, 1 },
 	{ 32, 4, 5 },
 	{ 52, 2, 4 },
 	{ 60, 4, 11 },
+	{ 416, 4, 3 },
+	{ 416, 0, 112 },
+	{ 60, 4, 4 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
 	{ 264, 2, 4 },
@@ -550,15 +553,15 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 396, 4, 4 },
 	{ 412, 2, 4 },
 	{ 420, 4, 89 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 3 },
 	{ 12, 2, 2 },
 	{ 16, 4, 19 },
-	{ 0, 0, 106 },
+	{ 0, 0, 115 },
 	{ 0, 4, 21 },
 	{ 0, 4, 9 },
 	{ 36, 2, 2 },
@@ -585,7 +588,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 132, 4, 1 },
 	{ 160, 4, 2 },
 	{ 196, 4, 3 },
-	{ 196, 0, 109 },
+	{ 196, 0, 118 },
 	{ 0, 2, 4 },
 	{ 28, 4, 2 },
 	{ 40, 4, 2 },
@@ -603,11 +606,11 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 320, 4, 22 },
 	{ 408, 2, 4 },
 	{ 416, 4, 60 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 22 },
 	{ 100, 4, 4 },
 	{ 116, 2, 2 },
@@ -621,10 +624,12 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 244, 4, 1 },
 	{ 248, 2, 2 },
 	{ 0, 4, 21 },
-	{ 60, 0, 113 },
-	{ 72, 0, 114 },
+	{ 60, 0, 122 },
+	{ 72, 0, 123 },
 	{ 0, 4, 40 },
 	{ 0, 4, 26 },
+	{ 128, 4, 31 },
+	{ 240, 0, 125 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
 	{ 264, 2, 4 },
@@ -637,31 +642,31 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 660, 4, 21 },
 	{ 744, 2, 2 },
 	{ 748, 4, 14 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 107 },
-	{ 248, 0, 117 },
-	{ 260, 0, 117 },
-	{ 272, 0, 118 },
-	{ 284, 0, 120 },
-	{ 296, 0, 121 },
-	{ 308, 0, 122 },
-	{ 320, 0, 123 },
-	{ 332, 0, 117 },
-	{ 344, 0, 117 },
-	{ 356, 0, 124 },
-	{ 368, 0, 126 },
-	{ 380, 0, 127 },
-	{ 392, 0, 128 },
-	{ 404, 0, 129 },
+	{ 248, 0, 129 },
+	{ 260, 0, 129 },
+	{ 272, 0, 130 },
+	{ 284, 0, 132 },
+	{ 296, 0, 133 },
+	{ 308, 0, 134 },
+	{ 320, 0, 135 },
+	{ 332, 0, 129 },
+	{ 344, 0, 129 },
+	{ 356, 0, 136 },
+	{ 368, 0, 138 },
+	{ 380, 0, 139 },
+	{ 392, 0, 140 },
+	{ 404, 0, 141 },
 	{ 0, 4, 4 },
 	{ 0, 4, 27 },
 	{ 108, 2, 2 },
 	{ 112, 4, 4 },
-	{ 116, 0, 119 },
+	{ 116, 0, 131 },
 	{ 0, 4, 1 },
 	{ 0, 4, 161 },
 	{ 0, 2, 2 },
@@ -671,8 +676,8 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 372, 4, 14 },
 	{ 0, 4, 76 },
 	{ 0, 4, 26 },
-	{ 32, 0, 125 },
-	{ 92, 0, 117 },
+	{ 32, 0, 137 },
+	{ 92, 0, 129 },
 	{ 0, 4, 4 },
 	{ 0, 4, 61 },
 	{ 0, 4, 12 },
@@ -682,7 +687,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 72, 4, 30 },
 	{ 0, 4, 38 },
 	{ 0, 4, 221 },
-	{ 796, 0, 130 },
+	{ 796, 0, 142 },
 	{ 0, 4, 32 },
 	{ 32, 2, 2 },
 	{ 36, 4, 8 },
@@ -692,33 +697,33 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 112, 4, 18 },
 	{ 184, 2, 2 },
 	{ 188, 4, 36 },
-	{ 288, 0, 132 },
+	{ 288, 0, 144 },
 	{ 0, 4, 44 },
 	{ 0, 4, 7 },
 	{ 28, 2, 6 },
 	{ 40, 4, 48 },
-	{ 172, 0, 134 },
-	{ 184, 0, 136 },
-	{ 196, 0, 137 },
-	{ 208, 0, 140 },
-	{ 220, 0, 145 },
+	{ 172, 0, 146 },
+	{ 184, 0, 148 },
+	{ 196, 0, 149 },
+	{ 208, 0, 152 },
+	{ 220, 0, 157 },
 	{ 32, 4, 8 },
-	{ 52, 0, 135 },
+	{ 52, 0, 147 },
 	{ 4, 4, 7 },
 	{ 32, 2, 4 },
 	{ 40, 4, 29 },
 	{ 32, 4, 11 },
-	{ 64, 0, 138 },
+	{ 64, 0, 150 },
 	{ 32, 4, 1 },
 	{ 36, 2, 2 },
 	{ 40, 4, 6 },
 	{ 64, 2, 6 },
 	{ 76, 4, 3 },
-	{ 76, 0, 139 },
+	{ 76, 0, 151 },
 	{ 32, 2, 2 },
 	{ 36, 4, 7 },
 	{ 36, 4, 3 },
-	{ 36, 0, 141 },
+	{ 36, 0, 153 },
 	{ 0, 4, 1 },
 	{ 4, 2, 1 },
 	{ 8, 2, 2 },
@@ -727,9 +732,9 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 72, 4, 3 },
 	{ 84, 2, 2 },
 	{ 88, 4, 4 },
-	{ 32, 0, 142 },
-	{ 44, 0, 143 },
-	{ 56, 0, 144 },
+	{ 32, 0, 154 },
+	{ 44, 0, 155 },
+	{ 56, 0, 156 },
 	{ 0, 4, 6 },
 	{ 24, 2, 2 },
 	{ 30, 2, 1 },
@@ -737,8 +742,16 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 0, 4, 4 },
 	{ 16, 2, 2 },
 	{ 20, 4, 3 },
+	{ 0, 4, 7 },
+	{ 28, 2, 6 },
+	{ 40, 4, 48 },
+	{ 172, 0, 146 },
+	{ 184, 0, 148 },
+	{ 196, 0, 149 },
+	{ 208, 0, 152 },
+	{ 220, 0, 157 },
 	{ 0, 4, 3 },
-	{ 0, 0, 147 },
+	{ 0, 0, 160 },
 	{ 0, 4, 8 },
 	{ 64, 4, 1 },
 	{ 0, 2, 2 },
@@ -747,11 +760,11 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 272, 4, 11 },
 	{ 316, 2, 2 },
 	{ 320, 4, 15 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 38 },
 	{ 152, 2, 4 },
 	{ 160, 4, 3 },
@@ -768,21 +781,21 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 56, 4, 4 },
 	{ 72, 2, 2 },
 	{ 76, 4, 7 },
-	{ 80, 0, 151 },
-	{ 92, 0, 152 },
+	{ 80, 0, 165 },
+	{ 92, 0, 166 },
 	{ 0, 4, 1 },
 	{ 32, 4, 1 },
 	{ 36, 2, 4 },
 	{ 44, 4, 1 },
 	{ 84, 2, 2 },
 	{ 88, 4, 10 },
-	{ 92, 0, 151 },
-	{ 104, 0, 153 },
-	{ 116, 0, 154 },
+	{ 92, 0, 165 },
+	{ 104, 0, 167 },
+	{ 116, 0, 168 },
 	{ 32, 4, 36 },
 	{ 176, 2, 2 },
 	{ 180, 4, 3 },
-	{ 180, 0, 151 },
+	{ 180, 0, 165 },
 	{ 32, 4, 8 },
 	{ 64, 2, 2 },
 	{ 68, 4, 20 },
@@ -797,9 +810,9 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 312, 2, 2 },
 	{ 316, 4, 7 },
 	{ 0, 4, 32 },
-	{ 92, 0, 156 },
-	{ 104, 0, 157 },
-	{ 116, 0, 158 },
+	{ 92, 0, 170 },
+	{ 104, 0, 171 },
+	{ 116, 0, 172 },
 	{ 0, 4, 9 },
 	{ 32, 4, 24 },
 	{ 32, 2, 2 },
@@ -812,11 +825,11 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 272, 4, 11 },
 	{ 316, 2, 2 },
 	{ 320, 4, 15 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 16 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
@@ -828,12 +841,12 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 396, 4, 25 },
 	{ 496, 2, 2 },
 	{ 500, 4, 22 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
-	{ 576, 0, 162 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
+	{ 576, 0, 176 },
 	{ 0, 2, 2 },
 	{ 4, 4, 4 },
 	{ 36, 2, 2 },
@@ -842,7 +855,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 96, 4, 6 },
 	{ 144, 4, 4 },
 	{ 0, 4, 12 },
-	{ 36, 0, 164 },
+	{ 36, 0, 178 },
 	{ 32, 4, 97 },
 	{ 420, 2, 4 },
 	{ 428, 4, 7 },
@@ -859,48 +872,49 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 60, 4, 12 },
 	{ 108, 2, 2 },
 	{ 112, 4, 134 },
-	{ 164, 0, 166 },
-	{ 176, 0, 167 },
-	{ 188, 0, 168 },
-	{ 224, 0, 169 },
-	{ 236, 0, 170 },
-	{ 248, 0, 171 },
-	{ 260, 0, 172 },
-	{ 284, 0, 174 },
-	{ 296, 0, 175 },
-	{ 308, 0, 176 },
-	{ 340, 0, 182 },
-	{ 364, 0, 183 },
-	{ 376, 0, 184 },
-	{ 388, 0, 185 },
-	{ 400, 0, 186 },
-	{ 436, 0, 187 },
-	{ 448, 0, 188 },
-	{ 484, 0, 189 },
-	{ 508, 0, 190 },
-	{ 520, 0, 191 },
-	{ 588, 0, 192 },
-	{ 600, 0, 197 },
-	{ 624, 0, 198 },
-	{ 636, 0, 201 },
+	{ 164, 0, 180 },
+	{ 176, 0, 181 },
+	{ 188, 0, 182 },
+	{ 224, 0, 183 },
+	{ 236, 0, 184 },
+	{ 248, 0, 185 },
+	{ 260, 0, 186 },
+	{ 284, 0, 188 },
+	{ 296, 0, 189 },
+	{ 308, 0, 190 },
+	{ 340, 0, 196 },
+	{ 364, 0, 197 },
+	{ 376, 0, 198 },
+	{ 388, 0, 199 },
+	{ 400, 0, 200 },
+	{ 436, 0, 201 },
+	{ 448, 0, 202 },
+	{ 484, 0, 125 },
+	{ 496, 0, 125 },
+	{ 508, 0, 203 },
+	{ 520, 0, 204 },
+	{ 588, 0, 205 },
+	{ 600, 0, 210 },
+	{ 624, 0, 211 },
+	{ 636, 0, 214 },
 	{ 0, 4, 4 },
 	{ 16, 2, 2 },
 	{ 0, 4, 24 },
-	{ 0, 0, 55 },
-	{ 12, 0, 56 },
-	{ 24, 0, 57 },
-	{ 36, 0, 58 },
-	{ 48, 0, 59 },
-	{ 60, 0, 60 },
-	{ 72, 0, 61 },
-	{ 84, 0, 62 },
+	{ 0, 0, 58 },
+	{ 12, 0, 59 },
+	{ 24, 0, 60 },
+	{ 36, 0, 61 },
+	{ 48, 0, 62 },
+	{ 60, 0, 63 },
+	{ 72, 0, 64 },
+	{ 84, 0, 65 },
 	{ 6, 2, 3 },
 	{ 12, 4, 1 },
 	{ 0, 4, 2 },
 	{ 0, 2, 3 },
 	{ 0, 2, 2 },
 	{ 4, 4, 7 },
-	{ 20, 0, 173 },
+	{ 20, 0, 187 },
 	{ 0, 4, 4 },
 	{ 16, 2, 2 },
 	{ 20, 4, 8 },
@@ -918,25 +932,25 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 16, 4, 12 },
 	{ 64, 2, 2 },
 	{ 68, 4, 9 },
-	{ 40, 0, 35 },
-	{ 52, 0, 178 },
-	{ 68, 0, 179 },
-	{ 80, 0, 180 },
-	{ 92, 0, 177 },
+	{ 40, 0, 38 },
+	{ 52, 0, 192 },
+	{ 68, 0, 193 },
+	{ 80, 0, 194 },
+	{ 92, 0, 191 },
 	{ 0, 2, 1 },
 	{ 0, 4, 9 },
-	{ 24, 0, 179 },
+	{ 24, 0, 193 },
 	{ 0, 4, 1 },
 	{ 0, 4, 16 },
-	{ 52, 0, 181 },
+	{ 52, 0, 195 },
 	{ 0, 4, 3 },
 	{ 0, 2, 2 },
 	{ 4, 4, 15 },
-	{ 52, 0, 181 },
+	{ 52, 0, 195 },
 	{ 0, 4, 12 },
 	{ 0, 2, 2 },
 	{ 4, 4, 7 },
-	{ 20, 0, 181 },
+	{ 20, 0, 195 },
 	{ 36, 2, 2 },
 	{ 32, 4, 4 },
 	{ 32, 4, 4 },
@@ -945,15 +959,15 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 160, 2, 2 },
 	{ 196, 4, 11 },
 	{ 0, 4, 8 },
-	{ 20, 0, 56 },
+	{ 20, 0, 59 },
 	{ 32, 4, 4 },
 	{ 32, 4, 4 },
 	{ 0, 4, 12 },
 	{ 52, 4, 3 },
-	{ 0, 0, 194 },
-	{ 12, 0, 193 },
-	{ 24, 0, 195 },
-	{ 36, 0, 196 },
+	{ 0, 0, 207 },
+	{ 12, 0, 206 },
+	{ 24, 0, 208 },
+	{ 36, 0, 209 },
 	{ 4, 2, 1 },
 	{ 0, 2, 4 },
 	{ 8, 4, 6 },
@@ -961,32 +975,32 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 0, 4, 4 },
 	{ 0, 4, 3 },
 	{ 0, 4, 6 },
-	{ 0, 0, 199 },
-	{ 12, 0, 179 },
+	{ 0, 0, 212 },
+	{ 12, 0, 193 },
 	{ 0, 4, 4 },
-	{ 4, 0, 200 },
+	{ 4, 0, 213 },
 	{ 0, 4, 2 },
 	{ 0, 4, 6 },
-	{ 12, 0, 181 },
+	{ 12, 0, 195 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
 	{ 264, 2, 4 },
 	{ 272, 4, 11 },
 	{ 316, 2, 2 },
 	{ 320, 4, 15 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 2, 2 },
 	{ 4, 4, 7 },
 	{ 32, 2, 4 },
 	{ 42, 2, 5 },
 	{ 52, 4, 15 },
-	{ 72, 0, 204 },
-	{ 84, 0, 205 },
-	{ 96, 0, 205 },
+	{ 72, 0, 217 },
+	{ 84, 0, 218 },
+	{ 96, 0, 218 },
 	{ 0, 4, 4 },
 	{ 0, 2, 1 },
 	{ 44, 2, 2 },
@@ -1003,59 +1017,58 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 42, 2, 5 },
 	{ 52, 4, 11 },
 	{ 96, 2, 2 },
-	{ 156, 4, 6 },
-	{ 72, 0, 204 },
-	{ 84, 0, 205 },
+	{ 72, 0, 217 },
+	{ 84, 0, 218 },
 	{ 0, 4, 15 },
 	{ 60, 2, 2 },
 	{ 64, 4, 348 },
-	{ 48, 0, 208 },
-	{ 236, 0, 35 },
-	{ 516, 0, 209 },
-	{ 528, 0, 210 },
-	{ 540, 0, 211 },
-	{ 552, 0, 212 },
-	{ 564, 0, 211 },
-	{ 576, 0, 212 },
-	{ 588, 0, 211 },
-	{ 600, 0, 213 },
-	{ 612, 0, 211 },
-	{ 624, 0, 214 },
-	{ 636, 0, 211 },
-	{ 648, 0, 215 },
-	{ 660, 0, 216 },
-	{ 672, 0, 211 },
-	{ 684, 0, 217 },
-	{ 696, 0, 211 },
-	{ 708, 0, 218 },
-	{ 720, 0, 211 },
-	{ 732, 0, 219 },
-	{ 744, 0, 211 },
-	{ 840, 0, 220 },
-	{ 852, 0, 221 },
-	{ 864, 0, 222 },
-	{ 876, 0, 223 },
-	{ 888, 0, 224 },
-	{ 900, 0, 225 },
-	{ 912, 0, 226 },
-	{ 924, 0, 227 },
-	{ 948, 0, 228 },
-	{ 960, 0, 229 },
-	{ 1056, 0, 208 },
-	{ 1068, 0, 230 },
-	{ 1080, 0, 237 },
-	{ 1092, 0, 240 },
-	{ 1104, 0, 241 },
-	{ 1116, 0, 242 },
-	{ 1128, 0, 243 },
-	{ 1180, 0, 246 },
-	{ 1192, 0, 247 },
-	{ 1204, 0, 248 },
-	{ 1216, 0, 249 },
-	{ 1252, 0, 250 },
-	{ 1264, 0, 251 },
-	{ 1276, 0, 252 },
-	{ 1444, 0, 253 },
+	{ 48, 0, 221 },
+	{ 236, 0, 38 },
+	{ 516, 0, 222 },
+	{ 528, 0, 223 },
+	{ 540, 0, 224 },
+	{ 552, 0, 225 },
+	{ 564, 0, 224 },
+	{ 576, 0, 225 },
+	{ 588, 0, 224 },
+	{ 600, 0, 226 },
+	{ 612, 0, 224 },
+	{ 624, 0, 227 },
+	{ 636, 0, 224 },
+	{ 648, 0, 228 },
+	{ 660, 0, 229 },
+	{ 672, 0, 224 },
+	{ 684, 0, 230 },
+	{ 696, 0, 224 },
+	{ 708, 0, 231 },
+	{ 720, 0, 224 },
+	{ 732, 0, 232 },
+	{ 744, 0, 224 },
+	{ 840, 0, 233 },
+	{ 852, 0, 234 },
+	{ 864, 0, 235 },
+	{ 876, 0, 236 },
+	{ 888, 0, 237 },
+	{ 900, 0, 238 },
+	{ 912, 0, 239 },
+	{ 924, 0, 240 },
+	{ 948, 0, 241 },
+	{ 960, 0, 242 },
+	{ 1056, 0, 221 },
+	{ 1068, 0, 243 },
+	{ 1080, 0, 250 },
+	{ 1092, 0, 253 },
+	{ 1104, 0, 254 },
+	{ 1116, 0, 255 },
+	{ 1128, 0, 256 },
+	{ 1180, 0, 259 },
+	{ 1192, 0, 260 },
+	{ 1204, 0, 261 },
+	{ 1216, 0, 262 },
+	{ 1252, 0, 263 },
+	{ 1264, 0, 264 },
+	{ 1276, 0, 265 },
+	{ 1444, 0, 266 },
 	{ 0, 4, 4 },
 	{ 32, 2, 2 },
 	{ 0, 2, 4 },
@@ -1131,10 +1144,10 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 44, 4, 20 },
 	{ 124, 2, 2 },
 	{ 128, 4, 12 },
-	{ 128, 0, 231 },
-	{ 140, 0, 234 },
-	{ 152, 0, 235 },
-	{ 164, 0, 236 },
+	{ 128, 0, 244 },
+	{ 140, 0, 247 },
+	{ 152, 0, 248 },
+	{ 164, 0, 249 },
 	{ 32, 2, 4 },
 	{ 40, 4, 1 },
 	{ 44, 2, 2 },
@@ -1143,8 +1156,8 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 80, 4, 11 },
 	{ 124, 2, 8 },
 	{ 140, 4, 23 },
-	{ 196, 0, 232 },
-	{ 208, 0, 233 },
+	{ 196, 0, 245 },
+	{ 208, 0, 246 },
 	{ 0, 4, 7 },
 	{ 28, 2, 1 },
 	{ 32, 4, 2 },
@@ -1166,8 +1179,8 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 32, 4, 3 },
 	{ 44, 2, 2 },
 	{ 48, 4, 12 },
-	{ 48, 0, 238 },
-	{ 60, 0, 239 },
+	{ 48, 0, 251 },
+	{ 60, 0, 252 },
 	{ 0, 2, 2 },
 	{ 4, 4, 2 },
 	{ 12, 2, 8 },
@@ -1179,8 +1192,8 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 32, 2, 2 },
 	{ 36, 4, 2 },
 	{ 80, 4, 9 },
-	{ 80, 0, 244 },
-	{ 92, 0, 245 },
+	{ 80, 0, 257 },
+	{ 92, 0, 258 },
 	{ 0, 2, 6 },
 	{ 24, 2, 6 },
 	{ 68, 4, 1 },
@@ -1248,9 +1261,9 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 88, 4, 3 },
 	{ 108, 4, 6 },
 	{ 140, 4, 17 },
-	{ 172, 0, 258 },
-	{ 184, 0, 259 },
-	{ 196, 0, 260 },
+	{ 172, 0, 272 },
+	{ 184, 0, 273 },
+	{ 196, 0, 274 },
 	{ 0, 4, 1 },
 	{ 0, 2, 2 },
 	{ 4, 4, 1 },
@@ -1271,13 +1284,13 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 112, 4, 4 },
 	{ 128, 2, 2 },
 	{ 132, 4, 8 },
-	{ 152, 0, 263 },
+	{ 152, 0, 277 },
 	{ 32, 4, 3 },
 	{ 44, 2, 2 },
 	{ 48, 4, 2 },
 	{ 56, 2, 2 },
 	{ 60, 4, 3 },
-	{ 60, 0, 264 },
+	{ 60, 0, 278 },
 	{ 32, 4, 2 },
 	{ 40, 2, 2 },
 	{ 44, 4, 20 },
@@ -1307,9 +1320,9 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 32, 2, 4 },
 	{ 42, 2, 5 },
 	{ 52, 4, 14 },
-	{ 72, 0, 204 },
-	{ 84, 0, 268 },
-	{ 96, 0, 269 },
+	{ 72, 0, 217 },
+	{ 84, 0, 282 },
+	{ 96, 0, 283 },
 	{ 0, 2, 2 },
 	{ 4, 4, 10 },
 	{ 44, 2, 2 },
@@ -1342,13 +1355,13 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 272, 4, 11 },
 	{ 316, 2, 2 },
 	{ 320, 4, 15 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
 	{ 0, 4, 3 },
-	{ 0, 0, 273 },
+	{ 0, 0, 288 },
 	{ 0, 4, 5 },
 	{ 0, 2, 2 },
 	{ 4, 4, 7 },
@@ -1360,12 +1373,12 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 216, 2, 2 },
 	{ 220, 4, 2 },
 	{ 292, 4, 3 },
-	{ 292, 0, 275 },
+	{ 292, 0, 290 },
 	{ 4, 4, 1 },
 	{ 40, 4, 4 },
 	{ 56, 2, 2 },
 	{ 0, 4, 12 },
-	{ 4, 0, 277 },
+	{ 4, 0, 293 },
 	{ 0, 4, 15 },
 	{ 0, 2, 2 },
 	{ 4, 4, 1027 },
@@ -1431,14 +1444,14 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 876, 4, 5 },
 	{ 896, 2, 2 },
 	{ 900, 4, 122 },
-	{ 124, 0, 94 },
-	{ 228, 0, 94 },
-	{ 468, 0, 94 },
-	{ 708, 0, 94 },
-	{ 812, 0, 94 },
-	{ 932, 0, 280 },
-	{ 960, 0, 281 },
-	{ 972, 0, 282 },
+	{ 124, 0, 101 },
+	{ 228, 0, 101 },
+	{ 468, 0, 101 },
+	{ 708, 0, 101 },
+	{ 812, 0, 101 },
+	{ 932, 0, 296 },
+	{ 960, 0, 297 },
+	{ 972, 0, 298 },
 	{ 0, 2, 2 },
 	{ 4, 4, 2 },
 	{ 12, 2, 2 },
@@ -1449,7 +1462,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 88, 4, 4 },
 	{ 104, 2, 2 },
 	{ 108, 4, 6 },
-	{ 88, 0, 94 },
+	{ 88, 0, 101 },
 	{ 0, 4, 6 },
 	{ 0, 2, 2 },
 	{ 4, 4, 4 },
@@ -1468,7 +1481,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 194, 2, 1 },
 	{ 198, 2, 1 },
 	{ 200, 4, 31 },
-	{ 108, 0, 94 },
+	{ 108, 0, 101 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
 	{ 264, 2, 4 },
@@ -1486,23 +1499,24 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 668, 4, 10 },
 	{ 708, 2, 4 },
 	{ 716, 4, 9 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
-	{ 500, 0, 36 },
-	{ 680, 0, 37 },
-	{ 692, 0, 38 },
-	{ 716, 0, 39 },
-	{ 728, 0, 40 },
-	{ 740, 0, 41 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
+	{ 500, 0, 39 },
+	{ 680, 0, 40 },
+	{ 692, 0, 41 },
+	{ 716, 0, 42 },
+	{ 728, 0, 43 },
+	{ 740, 0, 44 },
 	{ 0, 4, 3 },
-	{ 0, 0, 273 },
+	{ 0, 0, 288 },
 	{ 0, 4, 15 },
-	{ 48, 0, 286 },
+	{ 48, 0, 302 },
 	{ 0, 2, 8 },
 	{ 16, 4, 16 },
+	{ 64, 4, 6 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
 	{ 264, 2, 4 },
@@ -1528,17 +1542,17 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 868, 4, 1 },
 	{ 896, 4, 11 },
 	{ 944, 4, 16 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
-	{ 500, 0, 36 },
-	{ 680, 0, 37 },
-	{ 692, 0, 38 },
-	{ 716, 0, 39 },
-	{ 728, 0, 40 },
-	{ 740, 0, 41 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
+	{ 500, 0, 39 },
+	{ 680, 0, 40 },
+	{ 692, 0, 41 },
+	{ 716, 0, 42 },
+	{ 728, 0, 43 },
+	{ 740, 0, 44 },
 	{ 0, 2, 2 },
 	{ 4, 4, 65 },
 	{ 264, 2, 4 },
@@ -1559,21 +1573,22 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 1024, 4, 56 },
 	{ 1248, 2, 2 },
 	{ 1252, 4, 9 },
-	{ 320, 0, 30 },
-	{ 332, 0, 31 },
-	{ 344, 0, 32 },
-	{ 356, 0, 33 },
-	{ 368, 0, 35 },
-	{ 1252, 0, 35 },
-	{ 1264, 0, 289 },
-	{ 1276, 0, 291 },
+	{ 320, 0, 33 },
+	{ 332, 0, 34 },
+	{ 344, 0, 35 },
+	{ 356, 0, 36 },
+	{ 368, 0, 38 },
+	{ 1252, 0, 38 },
+	{ 1264, 0, 306 },
+	{ 1276, 0, 308 },
 	{ 0, 4, 1 },
 	{ 4, 2, 8 },
 	{ 20, 4, 1 },
 	{ 24, 2, 2 },
 	{ 28, 4, 3 },
+	{ 40, 2, 8 },
 	{ 56, 4, 14 },
-	{ 100, 0, 290 },
+	{ 100, 0, 307 },
 	{ 0, 2, 6 },
 	{ 12, 4, 4 },
 	{ 0, 4, 8 },
@@ -1582,8 +1597,12 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 80, 2, 2 },
 	{ 84, 4, 6 },
 	{ 108, 2, 2 },
-	{ 112, 4, 41 },
-	{ 264, 0, 292 },
+	{ 112, 4, 25 },
+	{ 212, 2, 2 },
+	{ 216, 4, 2 },
+	{ 224, 2, 2 },
+	{ 228, 4, 12 },
+	{ 264, 0, 309 },
 	{ 0, 2, 2 },
 	{ 4, 4, 32 },
 	{ 0, 4, 16 },
@@ -1596,12 +1615,12 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 324, 4, 1 },
 	{ 330, 2, 1 },
 	{ 332, 4, 12 },
-	{ 96, 0, 295 },
-	{ 108, 0, 296 },
-	{ 120, 0, 297 },
-	{ 132, 0, 298 },
-	{ 144, 0, 300 },
-	{ 172, 0, 301 },
+	{ 96, 0, 312 },
+	{ 108, 0, 313 },
+	{ 120, 0, 314 },
+	{ 132, 0, 315 },
+	{ 144, 0, 317 },
+	{ 172, 0, 318 },
 	{ 0, 2, 4 },
 	{ 8, 4, 7 },
 	{ 36, 2, 2 },
@@ -1612,7 +1631,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 108, 4, 2 },
 	{ 116, 2, 4 },
 	{ 124, 4, 14 },
-	{ 124, 0, 94 },
+	{ 124, 0, 101 },
 	{ 0, 2, 4 },
 	{ 8, 4, 7 },
 	{ 36, 2, 2 },
@@ -1636,7 +1655,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 124, 4, 9 },
 	{ 0, 2, 4 },
 	{ 8, 4, 24 },
-	{ 52, 0, 299 },
+	{ 52, 0, 316 },
 	{ 0, 2, 2 },
 	{ 4, 4, 2 },
 	{ 12, 2, 2 },
@@ -1647,7 +1666,7 @@ const struct tag_swap_op tag_swap_ops[] =
 	{ 72, 4, 9 },
 	{ 0, 2, 4 },
 	{ 8, 4, 24 },
-	{ 52, 0, 96 },
+	{ 52, 0, 103 },
 	{ 0, 4, 1 },
 	{ 4, 2, 2 },
 	{ 8, 4, 14 },
@@ -1690,7 +1709,10 @@ const struct tag_swap_layout tag_swap_layouts[] =
 	{ 20, 113, 1 }, /* struct animation_graph_sound_reference */
 	{ 64, 114, 2 }, /* byte | struct animation_graph_node */
 	{ 180, 116, 7 }, /* struct animation */
-	{ 1268, 123, 33 }, /* group bipd: struct biped_definition */
+	{ 0, 123, 0 }, /* group avtc: struct opensauce_transform_collection */
+	{ 0, 123, 0 }, /* group avti: struct opensauce_transform_in */
+	{ 0, 123, 0 }, /* group avto: struct opensauce_transform_out */
+	{ 1268, 123, 33 }, /* group bipd: struct biped_definition, struct object_definition, struct unit_definition */
 	{ 72, 156, 3 }, /* struct object_attachment_definition */
 	{ 32, 159, 1 }, /* struct object_definition_widget */
 	{ 360, 160, 7 }, /* struct object_function_definition */
@@ -1728,8 +1750,9 @@ const struct tag_swap_layout tag_swap_layouts[] =
 	{ 48, 251, 1 }, /* struct color_table_color */
 	{ 324, 252, 18 }, /* group cont: struct contrail_definition */
 	{ 104, 270, 1 }, /* struct contrail_point_state */
-	{ 804, 271, 16 }, /* group ctrl: struct control_definition */
+	{ 804, 271, 16 }, /* group ctrl: struct control_definition, struct device_definition, struct object_definition */
 	{ 268, 287, 10 }, /* group deca: struct decal_definition */
+	{ 0, 297, 0 }, /* group devc: struct input_device_defaults */
 	{ 656, 297, 13 }, /* group devi: struct device_definition */
 	{ 128, 310, 3 }, /* group dobc: struct detail_object_collection_definition */
 	{ 96, 313, 1 }, /* struct detail_object_type_definition */
@@ -1738,10 +1761,12 @@ const struct tag_swap_layout tag_swap_layouts[] =
 	{ 68, 319, 3 }, /* struct effect_event_definition */
 	{ 104, 322, 2 }, /* struct effect_part_definition */
 	{ 232, 324, 4 }, /* struct effect_particles_definition */
+	{ 0, 328, 0 }, /* group efpc: struct opensauce_effect_postprocess_collection */
+	{ 0, 328, 0 }, /* group efpg: struct opensauce_effect_postprocess_generic */
 	{ 264, 328, 7 }, /* group elec: struct lightning_definition */
 	{ 228, 335, 2 }, /* struct lightning_marker_definition */
 	{ 180, 337, 10 }, /* struct lightning_shader | struct shader_effect_definition */
-	{ 800, 347, 19 }, /* group eqip: struct equipment_definition */
+	{ 800, 347, 19 }, /* group eqip: struct equipment_definition, struct item_definition, struct object_definition */
 	{ 96, 366, 4 }, /* group flag: struct flag_definition */
 	{ 52, 370, 2 }, /* struct flag_attachment_point */
 	{ 396, 372, 11 }, /* group fog : struct fog_definition, struct fog_definition_full, struct structure_planar_fog_definition */
@@ -1752,7 +1777,8 @@ const struct tag_swap_layout tag_swap_layouts[] =
 	{ 12, 393, 2 }, /* group foot: struct material_effects_definition */
 	{ 28, 395, 2 }, /* struct material_effect */
 	{ 48, 397, 1 }, /* struct material_effect_material */
-	{ 776, 398, 17 }, /* group garb: struct item_definition */
+	{ 776, 398, 17 }, /* group garb: struct item_definition, struct object_definition */
+	{ 0, 415, 0 }, /* group gelo: struct opensauce_project_yellow_globals */
 	{ 340, 415, 16 }, /* group glw!: struct glow_definition */
 	{ 504, 431, 31 }, /* group grhi: struct grenade_hud_interface_definition */
 	{ 480, 462, 7 }, /* struct multitexture_overlay_hud_element_definition */
@@ -1765,204 +1791,215 @@ const struct tag_swap_layout tag_swap_layouts[] =
 	{ 1104, 490, 32 }, /* group hudg: struct hud_globals_definition */
 	{ 16, 522, 3 }, /* struct icon_hud_element_definition */
 	{ 104, 525, 3 }, /* byte | char | struct hud_waypoint_arrow */
-	{ 776, 528, 17 }, /* group item: struct item_definition */
-	{ 92, 545, 4 }, /* group itmc: struct item_collection_definition */
-	{ 84, 549, 1 }, /* struct item_permutation_definition */
-	{ 672, 550, 17 }, /* group jpt!: struct damage_effect_definition */
-	{ 240, 567, 9 }, /* group lens: struct lens_flare_definition */
-	{ 128, 576, 9 }, /* struct lens_flare_reflection */
-	{ 656, 585, 13 }, /* group lifi: struct device_definition, struct light_fixture_definition */
-	{ 352, 598, 12 }, /* group ligh: struct light_definition, struct point_light_definition */
-	{ 84, 610, 3 }, /* group lsnd: struct hs_looping_sound_definition, struct looping_sound_definition */
-	{ 160, 613, 1 }, /* struct hs_looping_sound_track | struct looping_sound_track */
-	{ 104, 614, 1 }, /* struct looping_sound_detail */
-	{ 804, 615, 17 }, /* group mach: struct machine_definition */
-	{ 428, 632, 15 }, /* group matg: struct game_globals */
-	{ 16, 647, 1 }, /* struct tag_reference | struct tag_reference_element */
-	{ 128, 648, 4 }, /* struct game_globals_player_control */
-	{ 4, 652, 1 }, /* real */
-	{ 644, 653, 1 }, /* struct game_globals_difficulty_information */
-	{ 68, 654, 2 }, /* struct game_globals_grenade */
-	{ 428, 656, 3 }, /* struct game_globals_rasterizer_data */
-	{ 304, 659, 1 }, /* struct game_globals_interface_tag_references */
-	{ 160, 660, 3 }, /* struct game_globals_multiplayer_information */
-	{ 16, 663, 1 }, /* struct game_globals_vehicle | struct tag_reference */
-	{ 244, 664, 1 }, /* byte | struct game_globals_player_information */
-	{ 192, 665, 5 }, /* struct game_globals_first_person_interface */
-	{ 152, 670, 1 }, /* byte | struct distributed_falling_damage | struct game_globals_falling_damage */
-	{ 884, 671, 2 }, /* struct material_definition */
-	{ 128, 673, 1 }, /* struct breakable_surface_particle_effect */
-	{ 332, 674, 9 }, /* group mgs2: struct light_volume_definition */
-	{ 176, 683, 1 }, /* struct light_volume_frame */
-	{ 232, 684, 8 }, /* group mode: struct model */
-	{ 64, 692, 2 }, /* struct model_marker */
-	{ 32, 694, 1 }, /* struct model_marker_instance */
-	{ 156, 695, 2 }, /* byte | struct model_node */
-	{ 76, 697, 2 }, /* struct model_region */
-	{ 88, 699, 6 }, /* struct model_region_permutation */
-	{ 80, 705, 2 }, /* struct model_region_permutation_marker */
-	{ 48, 707, 2 }, /* struct model_geometry */
-	{ 104, 709, 11 }, /* struct model_geometry_part */
-	{ 68, 720, 0 }, /* struct model_vertex_uncompressed_element */
-	{ 32, 720, 3 }, /* struct model_vertex_compressed_element | struct rasterizer_model_vertex_compressed */
-	{ 6, 723, 1 }, /* struct model_triangle_element | word */
-	{ 32, 724, 3 }, /* struct model_shader_reference */
-	{ 12, 727, 2 }, /* group mply: struct multiplayer_scenario_description */
-	{ 68, 729, 2 }, /* struct multiplayer_scenario_description_entry | struct multiplayer_scenario_description_item */
-	{ 380, 731, 11 }, /* group obje: struct object_definition */
-	{ 356, 742, 13 }, /* group part: struct particle_definition */
-	{ 104, 755, 5 }, /* group pctl: struct particle_system_definition */
-	{ 4, 760, 1 }, /* struct particle_system_physics_constant */
-	{ 128, 761, 8 }, /* struct particle_system_type */
-	{ 192, 769, 4 }, /* struct particle_system_type_state */
-	{ 376, 773, 13 }, /* struct particle_system_type_particle_state */
-	{ 128, 786, 4 }, /* group phys: struct physics_definition */
-	{ 36, 790, 1 }, /* struct real_matrix3x3 */
-	{ 128, 791, 1 }, /* struct powered_mass_point_definition */
-	{ 128, 792, 4 }, /* struct mass_point_definition | struct physics_mass_point_definition */
-	{ 380, 796, 11 }, /* group plac: struct object_definition */
-	{ 64, 807, 1 }, /* group pphy: struct point_physics_definition */
-	{ 588, 808, 16 }, /* group proj: struct projectile_definition */
-	{ 160, 824, 7 }, /* struct projectile_material_response_definition */
-	{ 48, 831, 2 }, /* group rain: struct weather_particle_system_definition */
-	{ 604, 833, 11 }, /* struct weather_particle_type_definition */
-	{ 648, 844, 29 }, /* group sbsp: struct structure_bsp */
-	{ 20, 873, 2 }, /* struct structure_collision_material */
-	{ 96, 875, 9 }, /* struct bsp3d | struct collision_bsp */
-	{ 6, 884, 0 }, /* union byte_rectangle3d */
-	{ 16, 884, 2 }, /* struct structure_leaf */
-	{ 8, 886, 1 }, /* struct structure_surface_reference | struct structure_visibility_surface_reference */
-	{ 6, 887, 1 }, /* struct structure_surface | struct structure_visibility_surface | word */
-	{ 32, 888, 3 }, /* struct structure_lightmap */
-	{ 256, 891, 11 }, /* struct structure_material */
-	{ 16, 902, 1 }, /* struct structure_lens_flare */
-	{ 16, 903, 1 }, /* struct structure_lens_flare_marker */
-	{ 104, 904, 9 }, /* struct door_portals_cluster | struct structure_cluster | struct structure_cluster_graph | struct structure_cluster_lens_flare_data | struct structure_cluster_runtime_decals | struct structure_cluster_schema | struct structure_visibility_cluster */
-	{ 2, 913, 1 }, /* short | struct structure_portal_index */
-	{ 36, 914, 2 }, /* struct structure_subcluster | struct structure_visibility_subcluster */
-	{ 4, 916, 1 }, /* long */
-	{ 64, 917, 2 }, /* struct structure_mirror | struct structure_visibility_mirror */
-	{ 12, 919, 1 }, /* union real_point3d */
-	{ 64, 920, 3 }, /* struct door_portals_cluster_portal | struct structure_cluster_portal | struct structure_visibility_portal */
-	{ 48, 923, 1 }, /* struct structure_breakable_surface */
-	{ 32, 924, 3 }, /* struct structure_fog_plane | struct structure_fog_plane_render | struct structure_fog_plane_schema */
-	{ 40, 927, 1 }, /* struct structure_fog_region */
-	{ 136, 928, 1 }, /* struct structure_fog_palette_entry */
-	{ 240, 929, 5 }, /* struct structure_weather_palette_entry */
-	{ 32, 934, 2 }, /* struct structure_weather_polyhedron */
-	{ 1, 936, 0 }, /* byte */
-	{ 116, 936, 1 }, /* struct structure_background_sound_palette_entry */
-	{ 80, 937, 1 }, /* struct structure_sound_environment_palette_entry */
-	{ 64, 938, 6 }, /* struct structure_detail_object_data */
-	{ 6, 944, 1 }, /* struct detail_object */
-	{ 32, 945, 2 }, /* struct detail_object_cell_definition */
-	{ 2, 947, 1 }, /* unsigned short | word */
-	{ 16, 948, 1 }, /* union real_vector4d */
-	{ 16, 949, 1 }, /* struct structure_runtime_decal */
-	{ 24, 950, 3 }, /* struct map_leaf */
-	{ 16, 953, 2 }, /* struct map_leaf_face */
-	{ 8, 955, 1 }, /* union real_point2d */
-	{ 24, 956, 2 }, /* struct leaf_portal */
-	{ 380, 958, 11 }, /* group scen: struct object_definition */
-	{ 120, 969, 8 }, /* group scex: struct shader_transparent_chicago_extended_definition */
-	{ 16, 977, 1 }, /* struct shader_layer | struct tag_reference */
-	{ 220, 978, 9 }, /* struct shader_transparent_chicago_map */
-	{ 180, 987, 9 }, /* group schi: struct shader_lens_flare_fields_transparent, struct shader_transparent_chicago_definition */
-	{ 1456, 996, 50 }, /* group scnr: struct scenario */
-	{ 16, 1046, 1 }, /* struct scenario_tag_reference | struct tag_reference */
-	{ 36, 1047, 1 }, /* struct scenario_object_name */
-	{ 72, 1048, 5 }, /* placement scenery */
-	{ 48, 1053, 1 }, /* struct scenario_object_palette_entry */
-	{ 120, 1054, 5 }, /* placement unit */
-	{ 40, 1059, 4 }, /* placement equipment */
-	{ 92, 1063, 7 }, /* placement weapon */
-	{ 52, 1070, 1 }, /* char | struct scenario_device_group */
-	{ 64, 1071, 6 }, /* placement machine */
-	{ 64, 1077, 7 }, /* placement control */
-	{ 88, 1084, 6 }, /* placement light fixture */
-	{ 40, 1090, 4 }, /* placement sound scenery */
-	{ 104, 1094, 4 }, /* char | struct scenario_starting_profile */
-	{ 52, 1098, 2 }, /* struct editor_camera_player_starting_location | struct player_starting_location */
-	{ 96, 1100, 2 }, /* char | struct scenario_trigger_volume */
-	{ 64, 1102, 2 }, /* char | struct recorded_animation_definition */
-	{ 148, 1104, 3 }, /* struct scenario_netgame_flag */
-	{ 144, 1107, 3 }, /* struct scenario_netgame_equipment */
-	{ 204, 1110, 3 }, /* struct scenario_starting_equipment */
-	{ 8, 1113, 1 }, /* struct scenario_bsp_switch_trigger_volume */
-	{ 16, 1114, 1 }, /* struct scenario_decal_palette_entry */
-	{ 48, 1115, 1 }, /* struct scenario_detail_object_collection_palette_entry */
-	{ 176, 1116, 9 }, /* struct encounter_definition */
-	{ 232, 1125, 10 }, /* struct squad_definition */
-	{ 80, 1135, 5 }, /* struct move_position_definition */
-	{ 28, 1140, 3 }, /* struct actor_starting_location */
-	{ 172, 1143, 5 }, /* struct platoon_definition */
-	{ 24, 1148, 3 }, /* struct firing_position_definition */
-	{ 52, 1151, 2 }, /* struct encounter_player_starting_location | struct player_starting_location */
-	{ 96, 1153, 5 }, /* char | struct ai_command_list_definition */
-	{ 32, 1158, 4 }, /* struct ai_command_definition */
-	{ 20, 1162, 1 }, /* struct ai_command_point_definition */
-	{ 60, 1163, 1 }, /* struct ai_animation_reference_definition */
-	{ 40, 1164, 1 }, /* struct ai_script_reference_definition */
-	{ 40, 1165, 1 }, /* struct ai_recording_reference_definition */
-	{ 116, 1166, 5 }, /* char | struct ai_conversation */
-	{ 84, 1171, 3 }, /* struct scenario_conversation_participant | struct scenario_conversation_participant_view */
-	{ 124, 1174, 3 }, /* struct scenario_conversation_line | struct scenario_conversation_line_view */
-	{ 92, 1177, 2 }, /* struct hs_script */
-	{ 92, 1179, 2 }, /* struct hs_global */
-	{ 40, 1181, 1 }, /* struct hs_reference */
-	{ 52, 1182, 1 }, /* struct hs_source_file */
-	{ 92, 1183, 2 }, /* char | struct scenario_cutscene_flag */
-	{ 104, 1185, 2 }, /* char | struct scenario_cutscene_camera_point */
-	{ 96, 1187, 4 }, /* char | struct scenario_cutscene_title */
-	{ 32, 1191, 2 }, /* struct scenario_structure_bsp_reference */
-	{ 836, 1193, 30 }, /* group senv: struct shader_environment_definition, struct shader_lens_flare_fields_environment, struct structure_visibility_shader_environment */
-	{ 480, 1223, 8 }, /* group sgla: struct shader_glass_definition, struct shader_transparent_glass_definition */
-	{ 40, 1231, 3 }, /* group shdr: struct shader */
-	{ 208, 1234, 7 }, /* group sky : struct sky, struct sky_definition */
-	{ 36, 1241, 1 }, /* struct sky_render_model_region | struct sky_shader_function */
-	{ 36, 1242, 2 }, /* struct sky_animation */
-	{ 116, 1244, 2 }, /* struct sky_light */
-	{ 260, 1246, 6 }, /* group smet: struct shader_meter_definition, struct shader_transparent_meter_definition */
-	{ 164, 1252, 10 }, /* group snd!: struct hs_sound_definition, struct sound_definition */
-	{ 72, 1262, 6 }, /* struct sound_pitch_range */
-	{ 124, 1268, 3 }, /* struct sound_permutation */
-	{ 72, 1271, 3 }, /* group snde: struct sound_environment_definition */
-	{ 440, 1274, 18 }, /* group soso: struct shader_model_definition */
-	{ 108, 1292, 8 }, /* group sotr: struct shader_lens_flare_fields_transparent, struct shader_transparent_generic_definition */
-	{ 100, 1300, 8 }, /* struct shader_transparent_generic_map */
-	{ 112, 1308, 3 }, /* struct shader_transparent_generic_stage */
-	{ 332, 1311, 15 }, /* group spla: struct shader_transparent_plasma_definition */
-	{ 380, 1326, 11 }, /* group ssce: struct object_definition */
-	{ 12, 1337, 2 }, /* group str#: struct string_list */
-	{ 20, 1339, 1 }, /* struct string_list_entry */
-	{ 320, 1340, 11 }, /* group swat: struct shader_transparent_water_definition */
-	{ 76, 1351, 3 }, /* struct water_ripple */
-	{ 48, 1354, 2 }, /* group trak: struct camera_track_definition */
-	{ 60, 1356, 1 }, /* struct camera_track_control_point */
-	{ 4112, 1357, 2 }, /* group udlg: struct dialogue_definition */
-	{ 1388, 1359, 70 }, /* group unhi: struct unit_hud_interface_definition */
-	{ 132, 1429, 11 }, /* struct auxilary_overlay_definition */
-	{ 56, 1440, 1 }, /* struct hud_sound_definition */
-	{ 324, 1441, 18 }, /* struct auxilary_meter_definition */
-	{ 752, 1459, 28 }, /* group unit: struct unit_definition */
-	{ 12, 1487, 2 }, /* group ustr: struct string_list */
-	{ 60, 1489, 2 }, /* group vcky: struct virtual_keyboard_definition */
-	{ 80, 1491, 2 }, /* struct virtual_keyboard_key */
-	{ 1008, 1493, 36 }, /* group vehi: struct actor_combat_vehicle_definition_view, struct actor_perception_vehicle_definition_view, struct fight_vehicle_definition, struct unit_definition, struct vehicle_definition */
-	{ 1288, 1529, 28 }, /* group weap: struct weapon_definition */
-	{ 112, 1557, 7 }, /* struct weapon_magazine_definition */
-	{ 28, 1564, 2 }, /* struct weapon_ammunition_object */
-	{ 276, 1566, 8 }, /* byte | struct weapon_trigger_definition */
-	{ 132, 1574, 2 }, /* struct trigger_firing_effect | struct weapon_firing_effect */
-	{ 64, 1576, 1 }, /* group wind: struct wind_definition */
-	{ 380, 1577, 15 }, /* group wphi: struct weapon_hud_interface_definition */
-	{ 180, 1592, 11 }, /* struct weapon_hud_static_element */
-	{ 180, 1603, 9 }, /* struct weapon_hud_meter_element */
-	{ 160, 1612, 12 }, /* struct weapon_hud_number_element */
-	{ 104, 1624, 3 }, /* struct weapon_hud_crosshairs_element */
-	{ 108, 1627, 8 }, /* struct weapon_hud_crosshair_item */
-	{ 104, 1635, 3 }, /* struct weapon_hud_overlays_element */
-	{ 184, 1638, 9 }, /* struct hud_screen_effect_definition */
+	{ 428, 528, 2 }, /* group imef: struct stubbs_image_effect */
+	{ 164, 530, 1 }, /* struct stubbs_image_effect_stage */
+	{ 776, 531, 17 }, /* group item: struct item_definition */
+	{ 92, 548, 4 }, /* group itmc: struct item_collection_definition */
+	{ 84, 552, 1 }, /* struct item_permutation_definition */
+	{ 672, 553, 17 }, /* group jpt!: struct damage_effect_definition */
+	{ 240, 570, 9 }, /* group lens: struct lens_flare_definition */
+	{ 128, 579, 9 }, /* struct lens_flare_reflection */
+	{ 656, 588, 13 }, /* group lifi: struct device_definition, struct light_fixture_definition, struct object_definition */
+	{ 352, 601, 12 }, /* group ligh: struct light_definition, struct point_light_definition */
+	{ 84, 613, 3 }, /* group lsnd: struct hs_looping_sound_definition, struct looping_sound_definition */
+	{ 160, 616, 1 }, /* struct hs_looping_sound_track | struct looping_sound_track */
+	{ 104, 617, 1 }, /* struct looping_sound_detail */
+	{ 252, 618, 2 }, /* group m1ed: struct shadowrun_teleport_definition */
+	{ 1, 620, 0 }, /* byte */
+	{ 804, 620, 17 }, /* group mach: struct device_definition, struct machine_definition, struct object_definition */
+	{ 0, 637, 0 }, /* group magy: struct opensauce_model_animations_yelo */
+	{ 428, 637, 15 }, /* group matg: struct game_globals */
+	{ 16, 652, 1 }, /* struct tag_reference | struct tag_reference_element */
+	{ 128, 653, 4 }, /* struct game_globals_player_control */
+	{ 4, 657, 1 }, /* real */
+	{ 644, 658, 1 }, /* struct game_globals_difficulty_information */
+	{ 68, 659, 2 }, /* struct game_globals_grenade */
+	{ 428, 661, 3 }, /* struct game_globals_rasterizer_data */
+	{ 304, 664, 1 }, /* struct game_globals_interface_tag_references */
+	{ 160, 665, 3 }, /* struct game_globals_multiplayer_information */
+	{ 16, 668, 1 }, /* struct game_globals_vehicle | struct tag_reference */
+	{ 244, 669, 1 }, /* byte | struct game_globals_player_information */
+	{ 192, 670, 5 }, /* struct game_globals_first_person_interface */
+	{ 152, 675, 1 }, /* byte | struct distributed_falling_damage | struct game_globals_falling_damage */
+	{ 884, 676, 2 }, /* struct material_definition */
+	{ 128, 678, 1 }, /* struct breakable_surface_particle_effect */
+	{ 332, 679, 9 }, /* group mgs2: struct light_volume_definition */
+	{ 176, 688, 1 }, /* struct light_volume_frame */
+	{ 232, 689, 8 }, /* group mod2: struct model */
+	{ 64, 697, 2 }, /* struct model_marker */
+	{ 32, 699, 1 }, /* struct model_marker_instance */
+	{ 156, 700, 2 }, /* byte | struct model_node */
+	{ 76, 702, 2 }, /* struct model_region */
+	{ 88, 704, 6 }, /* struct model_region_permutation */
+	{ 80, 710, 2 }, /* struct model_region_permutation_marker */
+	{ 48, 712, 2 }, /* struct ml_model_geometry | struct model_geometry */
+	{ 104, 714, 11 }, /* struct ml_model_geometry_part | struct model_geometry_part */
+	{ 68, 725, 0 }, /* struct model_vertex_uncompressed_element */
+	{ 32, 725, 3 }, /* struct model_vertex_compressed | struct model_vertex_compressed_element | struct rasterizer_model_vertex_compressed */
+	{ 6, 728, 1 }, /* struct model_triangle_element | word */
+	{ 32, 729, 3 }, /* struct ml_model_shader_reference | struct model_shader_reference */
+	{ 232, 732, 8 }, /* group mode: struct model */
+	{ 12, 740, 2 }, /* group mply: struct multiplayer_scenario_description */
+	{ 68, 742, 2 }, /* struct multiplayer_scenario_description_entry | struct multiplayer_scenario_description_item */
+	{ 0, 744, 0 }, /* group ngpr: struct preferences_network_game */
+	{ 380, 744, 11 }, /* group obje: struct object_definition */
+	{ 356, 755, 13 }, /* group part: struct particle_definition */
+	{ 104, 768, 5 }, /* group pctl: struct particle_system_definition */
+	{ 4, 773, 1 }, /* struct particle_system_physics_constant */
+	{ 128, 774, 8 }, /* struct particle_system_type */
+	{ 192, 782, 4 }, /* struct particle_system_type_state */
+	{ 376, 786, 13 }, /* struct particle_system_type_particle_state */
+	{ 128, 799, 4 }, /* group phys: struct physics_definition */
+	{ 36, 803, 1 }, /* struct real_matrix3x3 */
+	{ 128, 804, 1 }, /* struct powered_mass_point_definition */
+	{ 128, 805, 4 }, /* struct mass_point_definition | struct physics_mass_point_definition */
+	{ 380, 809, 11 }, /* group plac: struct object_definition */
+	{ 64, 820, 1 }, /* group pphy: struct point_physics_definition */
+	{ 588, 821, 16 }, /* group proj: struct object_definition, struct projectile_definition */
+	{ 160, 837, 7 }, /* struct projectile_material_response_definition */
+	{ 48, 844, 2 }, /* group rain: struct weather_particle_system_definition */
+	{ 604, 846, 11 }, /* struct weather_particle_type_definition */
+	{ 648, 857, 30 }, /* group sbsp: struct structure_bsp */
+	{ 20, 887, 2 }, /* struct structure_collision_material */
+	{ 96, 889, 9 }, /* struct bsp3d | struct collision_bsp */
+	{ 6, 898, 0 }, /* union byte_rectangle3d */
+	{ 16, 898, 2 }, /* struct structure_leaf */
+	{ 8, 900, 1 }, /* struct structure_surface_reference | struct structure_visibility_surface_reference */
+	{ 6, 901, 1 }, /* struct structure_surface | struct structure_visibility_surface | unsigned short | word */
+	{ 32, 902, 3 }, /* struct structure_lightmap */
+	{ 256, 905, 11 }, /* struct structure_material */
+	{ 16, 916, 1 }, /* struct structure_lens_flare */
+	{ 16, 917, 1 }, /* struct structure_lens_flare_marker */
+	{ 104, 918, 9 }, /* struct door_portals_cluster | struct structure_cluster | struct structure_cluster_graph | struct structure_cluster_lens_flare_data | struct structure_cluster_runtime_decals | struct structure_cluster_schema | struct structure_visibility_cluster */
+	{ 2, 927, 1 }, /* short | struct structure_portal_index */
+	{ 36, 928, 2 }, /* struct structure_subcluster | struct structure_visibility_subcluster */
+	{ 4, 930, 1 }, /* long */
+	{ 64, 931, 2 }, /* struct structure_mirror | struct structure_visibility_mirror */
+	{ 12, 933, 1 }, /* union real_point3d */
+	{ 64, 934, 3 }, /* struct door_portals_cluster_portal | struct structure_cluster_portal | struct structure_visibility_portal */
+	{ 48, 937, 1 }, /* struct structure_breakable_surface */
+	{ 32, 938, 3 }, /* struct structure_fog_plane | struct structure_fog_plane_render | struct structure_fog_plane_schema */
+	{ 40, 941, 1 }, /* struct structure_fog_region */
+	{ 136, 942, 1 }, /* struct structure_fog_palette_entry */
+	{ 240, 943, 5 }, /* struct structure_weather_palette_entry */
+	{ 32, 948, 2 }, /* struct structure_weather_polyhedron */
+	{ 116, 950, 1 }, /* struct structure_background_sound_palette_entry */
+	{ 80, 951, 1 }, /* struct structure_sound_environment_palette_entry */
+	{ 64, 952, 6 }, /* struct structure_detail_object_data */
+	{ 6, 958, 1 }, /* struct detail_object */
+	{ 32, 959, 2 }, /* struct detail_object_cell_definition */
+	{ 2, 961, 1 }, /* unsigned short | word */
+	{ 16, 962, 1 }, /* union real_vector4d */
+	{ 16, 963, 1 }, /* struct structure_runtime_decal */
+	{ 24, 964, 3 }, /* struct map_leaf */
+	{ 16, 967, 2 }, /* struct map_leaf_face */
+	{ 8, 969, 1 }, /* union real_point2d */
+	{ 24, 970, 2 }, /* struct leaf_portal */
+	{ 380, 972, 11 }, /* group scen: struct object_definition */
+	{ 120, 983, 8 }, /* group scex: struct shader_transparent_chicago_extended_definition */
+	{ 16, 991, 1 }, /* struct shader_layer | struct tag_reference */
+	{ 220, 992, 9 }, /* struct shader_transparent_chicago_map */
+	{ 108, 1001, 8 }, /* group schi: struct shader, struct shader_lens_flare_fields_transparent, struct shader_transparent_chicago_definition */
+	{ 1456, 1009, 50 }, /* group scnr: struct scenario */
+	{ 16, 1059, 1 }, /* struct scenario_tag_reference | struct tag_reference */
+	{ 36, 1060, 1 }, /* struct scenario_object_name */
+	{ 72, 1061, 5 }, /* placement scenery */
+	{ 48, 1066, 1 }, /* struct scenario_object_palette_entry */
+	{ 120, 1067, 5 }, /* placement unit */
+	{ 40, 1072, 4 }, /* placement equipment */
+	{ 92, 1076, 7 }, /* placement weapon */
+	{ 52, 1083, 1 }, /* char | struct scenario_device_group */
+	{ 64, 1084, 6 }, /* placement machine */
+	{ 64, 1090, 7 }, /* placement control */
+	{ 88, 1097, 6 }, /* placement light fixture */
+	{ 40, 1103, 4 }, /* placement sound scenery */
+	{ 104, 1107, 4 }, /* char | struct scenario_starting_profile */
+	{ 52, 1111, 2 }, /* struct editor_camera_player_starting_location | struct player_starting_location */
+	{ 96, 1113, 2 }, /* char | struct scenario_trigger_volume */
+	{ 64, 1115, 2 }, /* char | struct recorded_animation_definition */
+	{ 148, 1117, 3 }, /* struct scenario_netgame_flag */
+	{ 144, 1120, 3 }, /* struct scenario_netgame_equipment */
+	{ 204, 1123, 3 }, /* struct scenario_starting_equipment */
+	{ 8, 1126, 1 }, /* struct scenario_bsp_switch_trigger_volume */
+	{ 16, 1127, 1 }, /* struct scenario_decal_palette_entry */
+	{ 48, 1128, 1 }, /* struct scenario_detail_object_collection_palette_entry */
+	{ 176, 1129, 9 }, /* struct encounter_definition */
+	{ 232, 1138, 10 }, /* struct squad_definition */
+	{ 80, 1148, 5 }, /* struct move_position_definition */
+	{ 28, 1153, 3 }, /* struct actor_starting_location */
+	{ 172, 1156, 5 }, /* struct platoon_definition */
+	{ 24, 1161, 3 }, /* struct firing_position_definition */
+	{ 52, 1164, 2 }, /* struct encounter_player_starting_location | struct player_starting_location */
+	{ 96, 1166, 5 }, /* char | struct ai_command_list_definition */
+	{ 32, 1171, 4 }, /* struct ai_command_definition */
+	{ 20, 1175, 1 }, /* struct ai_command_point_definition */
+	{ 60, 1176, 1 }, /* struct ai_animation_reference_definition */
+	{ 40, 1177, 1 }, /* struct ai_script_reference_definition */
+	{ 40, 1178, 1 }, /* struct ai_recording_reference_definition */
+	{ 116, 1179, 5 }, /* char | struct ai_conversation */
+	{ 84, 1184, 3 }, /* struct scenario_conversation_participant | struct scenario_conversation_participant_view */
+	{ 124, 1187, 3 }, /* struct scenario_conversation_line | struct scenario_conversation_line_view */
+	{ 92, 1190, 2 }, /* struct hs_script */
+	{ 92, 1192, 2 }, /* struct hs_global */
+	{ 40, 1194, 1 }, /* struct hs_reference */
+	{ 52, 1195, 1 }, /* struct hs_source_file */
+	{ 92, 1196, 2 }, /* char | struct scenario_cutscene_flag */
+	{ 104, 1198, 2 }, /* char | struct scenario_cutscene_camera_point */
+	{ 96, 1200, 4 }, /* char | struct scenario_cutscene_title */
+	{ 32, 1204, 2 }, /* struct scenario_structure_bsp_reference */
+	{ 836, 1206, 30 }, /* group senv: struct shader, struct shader_environment_definition, struct shader_lens_flare_fields_environment, struct structure_visibility_shader_environment */
+	{ 480, 1236, 8 }, /* group sgla: struct shader, struct shader_glass_definition, struct shader_transparent_glass_definition */
+	{ 40, 1244, 3 }, /* group shdr: struct shader */
+	{ 0, 1247, 0 }, /* group shpg: struct opensauce_shader_postprocess_generic */
+	{ 208, 1247, 7 }, /* group sky : struct sky, struct sky_definition */
+	{ 36, 1254, 1 }, /* struct sky_render_model_region | struct sky_shader_function */
+	{ 36, 1255, 2 }, /* struct sky_animation */
+	{ 116, 1257, 2 }, /* struct sky_light */
+	{ 260, 1259, 6 }, /* group smet: struct shader, struct shader_meter_definition, struct shader_transparent_meter_definition */
+	{ 164, 1265, 10 }, /* group snd!: struct hs_sound_definition, struct sound_definition */
+	{ 72, 1275, 6 }, /* struct sound_pitch_range */
+	{ 124, 1281, 3 }, /* struct sound_permutation */
+	{ 72, 1284, 3 }, /* group snde: struct sound_environment_definition */
+	{ 440, 1287, 18 }, /* group soso: struct environment_fog_model_shader_definition, struct shader, struct shader_model_definition */
+	{ 108, 1305, 8 }, /* group sotr: struct shader, struct shader_lens_flare_fields_transparent, struct shader_transparent_generic_definition */
+	{ 100, 1313, 8 }, /* struct shader_transparent_generic_map */
+	{ 112, 1321, 3 }, /* struct shader_transparent_generic_stage */
+	{ 332, 1324, 15 }, /* group spla: struct shader, struct shader_transparent_plasma_definition */
+	{ 0, 1339, 0 }, /* group sppg: struct opensauce_shader_postprocess_globals */
+	{ 380, 1339, 11 }, /* group ssce: struct object_definition */
+	{ 12, 1350, 2 }, /* group str#: struct string_list */
+	{ 20, 1352, 1 }, /* struct string_list_entry */
+	{ 320, 1353, 11 }, /* group swat: struct shader, struct shader_transparent_water_definition */
+	{ 76, 1364, 3 }, /* struct water_ripple */
+	{ 0, 1367, 0 }, /* group tagc: struct tag_collection */
+	{ 48, 1367, 2 }, /* group trak: struct camera_track_definition */
+	{ 60, 1369, 1 }, /* struct camera_track_control_point */
+	{ 4112, 1370, 2 }, /* group udlg: struct dialogue_definition */
+	{ 1388, 1372, 70 }, /* group unhi: struct unit_hud_interface_definition */
+	{ 132, 1442, 11 }, /* struct auxilary_overlay_definition */
+	{ 56, 1453, 1 }, /* struct hud_sound_definition */
+	{ 324, 1454, 18 }, /* struct auxilary_meter_definition */
+	{ 752, 1472, 28 }, /* group unit: struct unit_definition */
+	{ 12, 1500, 2 }, /* group ustr: struct string_list, struct tag_block */
+	{ 60, 1502, 2 }, /* group vcky: struct virtual_keyboard_definition */
+	{ 80, 1504, 2 }, /* struct virtual_keyboard_key */
+	{ 88, 1506, 1 }, /* group vege: struct stubbs_vegetation */
+	{ 1008, 1507, 36 }, /* group vehi: struct actor_combat_vehicle_definition_view, struct actor_perception_vehicle_definition_view, struct fight_vehicle_definition, struct object_definition, struct unit_definition, struct vehicle_definition */
+	{ 1288, 1543, 28 }, /* group weap: struct item_definition, struct object_definition, struct weapon_definition */
+	{ 112, 1571, 8 }, /* struct weapon_magazine_definition */
+	{ 28, 1579, 2 }, /* struct weapon_ammunition_object */
+	{ 276, 1581, 12 }, /* byte | struct weapon_trigger_definition */
+	{ 132, 1593, 2 }, /* struct trigger_firing_effect | struct weapon_firing_effect */
+	{ 64, 1595, 1 }, /* group wind: struct wind_definition */
+	{ 380, 1596, 15 }, /* group wphi: struct weapon_hud_interface_definition */
+	{ 180, 1611, 11 }, /* struct weapon_hud_static_element */
+	{ 180, 1622, 9 }, /* struct weapon_hud_meter_element */
+	{ 160, 1631, 12 }, /* struct weapon_hud_number_element */
+	{ 104, 1643, 3 }, /* struct weapon_hud_crosshairs_element */
+	{ 108, 1646, 8 }, /* struct weapon_hud_crosshair_item */
+	{ 104, 1654, 3 }, /* struct weapon_hud_overlays_element */
+	{ 184, 1657, 9 }, /* struct hud_screen_effect_definition */
+	{ 0, 1666, 0 }, /* group yelo: struct opensauce_project_yellow */
 };
 
 const struct tag_swap_group tag_swap_groups[] =
@@ -1973,78 +2010,95 @@ const struct tag_swap_group tag_swap_groups[] =
 	{ 0x61637476, 9 }, /* 'actv' */
 	{ 0x616E7421, 11 }, /* 'ant!' */
 	{ 0x616E7472, 13 }, /* 'antr' */
-	{ 0x62697064, 29 }, /* 'bipd' */
-	{ 0x6269746D, 43 }, /* 'bitm' */
-	{ 0x63646D67, 47 }, /* 'cdmg' */
-	{ 0x636F6C6C, 48 }, /* 'coll' */
-	{ 0x636F6C6F, 63 }, /* 'colo' */
-	{ 0x636F6E74, 65 }, /* 'cont' */
-	{ 0x6374726C, 67 }, /* 'ctrl' */
-	{ 0x64656361, 68 }, /* 'deca' */
-	{ 0x64657669, 69 }, /* 'devi' */
-	{ 0x646F6263, 70 }, /* 'dobc' */
-	{ 0x65666665, 72 }, /* 'effe' */
-	{ 0x656C6563, 77 }, /* 'elec' */
-	{ 0x65716970, 80 }, /* 'eqip' */
-	{ 0x666C6167, 81 }, /* 'flag' */
-	{ 0x666F6720, 83 }, /* 'fog ' */
-	{ 0x666F6E74, 84 }, /* 'font' */
-	{ 0x666F6F74, 88 }, /* 'foot' */
-	{ 0x67617262, 91 }, /* 'garb' */
-	{ 0x676C7721, 92 }, /* 'glw!' */
-	{ 0x67726869, 93 }, /* 'grhi' */
-	{ 0x686D7420, 97 }, /* 'hmt ' */
-	{ 0x68756423, 100 }, /* 'hud#' */
-	{ 0x68756467, 101 }, /* 'hudg' */
-	{ 0x6974656D, 104 }, /* 'item' */
-	{ 0x69746D63, 105 }, /* 'itmc' */
-	{ 0x6A707421, 107 }, /* 'jpt!' */
-	{ 0x6C656E73, 108 }, /* 'lens' */
-	{ 0x6C696669, 110 }, /* 'lifi' */
-	{ 0x6C696768, 111 }, /* 'ligh' */
-	{ 0x6C736E64, 112 }, /* 'lsnd' */
-	{ 0x6D616368, 115 }, /* 'mach' */
-	{ 0x6D617467, 116 }, /* 'matg' */
-	{ 0x6D677332, 131 }, /* 'mgs2' */
-	{ 0x6D6F6465, 133 }, /* 'mode' */
-	{ 0x6D706C79, 146 }, /* 'mply' */
-	{ 0x6F626A65, 148 }, /* 'obje' */
-	{ 0x70617274, 149 }, /* 'part' */
-	{ 0x7063746C, 150 }, /* 'pctl' */
-	{ 0x70687973, 155 }, /* 'phys' */
-	{ 0x706C6163, 159 }, /* 'plac' */
-	{ 0x70706879, 160 }, /* 'pphy' */
-	{ 0x70726F6A, 161 }, /* 'proj' */
-	{ 0x7261696E, 163 }, /* 'rain' */
-	{ 0x73627370, 165 }, /* 'sbsp' */
-	{ 0x7363656E, 202 }, /* 'scen' */
-	{ 0x73636578, 203 }, /* 'scex' */
-	{ 0x73636869, 206 }, /* 'schi' */
-	{ 0x73636E72, 207 }, /* 'scnr' */
-	{ 0x73656E76, 254 }, /* 'senv' */
-	{ 0x73676C61, 255 }, /* 'sgla' */
-	{ 0x73686472, 256 }, /* 'shdr' */
-	{ 0x736B7920, 257 }, /* 'sky ' */
-	{ 0x736D6574, 261 }, /* 'smet' */
-	{ 0x736E6421, 262 }, /* 'snd!' */
-	{ 0x736E6465, 265 }, /* 'snde' */
-	{ 0x736F736F, 266 }, /* 'soso' */
-	{ 0x736F7472, 267 }, /* 'sotr' */
-	{ 0x73706C61, 270 }, /* 'spla' */
-	{ 0x73736365, 271 }, /* 'ssce' */
-	{ 0x73747223, 272 }, /* 'str#' */
-	{ 0x73776174, 274 }, /* 'swat' */
-	{ 0x7472616B, 276 }, /* 'trak' */
-	{ 0x75646C67, 278 }, /* 'udlg' */
-	{ 0x756E6869, 279 }, /* 'unhi' */
-	{ 0x756E6974, 283 }, /* 'unit' */
-	{ 0x75737472, 284 }, /* 'ustr' */
-	{ 0x76636B79, 285 }, /* 'vcky' */
-	{ 0x76656869, 287 }, /* 'vehi' */
-	{ 0x77656170, 288 }, /* 'weap' */
-	{ 0x77696E64, 293 }, /* 'wind' */
-	{ 0x77706869, 294 }, /* 'wphi' */
+	{ 0x61767463, 29 }, /* 'avtc' */
+	{ 0x61767469, 30 }, /* 'avti' */
+	{ 0x6176746F, 31 }, /* 'avto' */
+	{ 0x62697064, 32 }, /* 'bipd' */
+	{ 0x6269746D, 46 }, /* 'bitm' */
+	{ 0x63646D67, 50 }, /* 'cdmg' */
+	{ 0x636F6C6C, 51 }, /* 'coll' */
+	{ 0x636F6C6F, 66 }, /* 'colo' */
+	{ 0x636F6E74, 68 }, /* 'cont' */
+	{ 0x6374726C, 70 }, /* 'ctrl' */
+	{ 0x64656361, 71 }, /* 'deca' */
+	{ 0x64657663, 72 }, /* 'devc' */
+	{ 0x64657669, 73 }, /* 'devi' */
+	{ 0x646F6263, 74 }, /* 'dobc' */
+	{ 0x65666665, 76 }, /* 'effe' */
+	{ 0x65667063, 81 }, /* 'efpc' */
+	{ 0x65667067, 82 }, /* 'efpg' */
+	{ 0x656C6563, 83 }, /* 'elec' */
+	{ 0x65716970, 86 }, /* 'eqip' */
+	{ 0x666C6167, 87 }, /* 'flag' */
+	{ 0x666F6720, 89 }, /* 'fog ' */
+	{ 0x666F6E74, 90 }, /* 'font' */
+	{ 0x666F6F74, 94 }, /* 'foot' */
+	{ 0x67617262, 97 }, /* 'garb' */
+	{ 0x67656C6F, 98 }, /* 'gelo' */
+	{ 0x676C7721, 99 }, /* 'glw!' */
+	{ 0x67726869, 100 }, /* 'grhi' */
+	{ 0x686D7420, 104 }, /* 'hmt ' */
+	{ 0x68756423, 107 }, /* 'hud#' */
+	{ 0x68756467, 108 }, /* 'hudg' */
+	{ 0x696D6566, 111 }, /* 'imef' */
+	{ 0x6974656D, 113 }, /* 'item' */
+	{ 0x69746D63, 114 }, /* 'itmc' */
+	{ 0x6A707421, 116 }, /* 'jpt!' */
+	{ 0x6C656E73, 117 }, /* 'lens' */
+	{ 0x6C696669, 119 }, /* 'lifi' */
+	{ 0x6C696768, 120 }, /* 'ligh' */
+	{ 0x6C736E64, 121 }, /* 'lsnd' */
+	{ 0x6D316564, 124 }, /* 'm1ed' */
+	{ 0x6D616368, 126 }, /* 'mach' */
+	{ 0x6D616779, 127 }, /* 'magy' */
+	{ 0x6D617467, 128 }, /* 'matg' */
+	{ 0x6D677332, 143 }, /* 'mgs2' */
+	{ 0x6D6F6432, 145 }, /* 'mod2' */
+	{ 0x6D6F6465, 158 }, /* 'mode' */
+	{ 0x6D706C79, 159 }, /* 'mply' */
+	{ 0x6E677072, 161 }, /* 'ngpr' */
+	{ 0x6F626A65, 162 }, /* 'obje' */
+	{ 0x70617274, 163 }, /* 'part' */
+	{ 0x7063746C, 164 }, /* 'pctl' */
+	{ 0x70687973, 169 }, /* 'phys' */
+	{ 0x706C6163, 173 }, /* 'plac' */
+	{ 0x70706879, 174 }, /* 'pphy' */
+	{ 0x70726F6A, 175 }, /* 'proj' */
+	{ 0x7261696E, 177 }, /* 'rain' */
+	{ 0x73627370, 179 }, /* 'sbsp' */
+	{ 0x7363656E, 215 }, /* 'scen' */
+	{ 0x73636578, 216 }, /* 'scex' */
+	{ 0x73636869, 219 }, /* 'schi' */
+	{ 0x73636E72, 220 }, /* 'scnr' */
+	{ 0x73656E76, 267 }, /* 'senv' */
+	{ 0x73676C61, 268 }, /* 'sgla' */
+	{ 0x73686472, 269 }, /* 'shdr' */
+	{ 0x73687067, 270 }, /* 'shpg' */
+	{ 0x736B7920, 271 }, /* 'sky ' */
+	{ 0x736D6574, 275 }, /* 'smet' */
+	{ 0x736E6421, 276 }, /* 'snd!' */
+	{ 0x736E6465, 279 }, /* 'snde' */
+	{ 0x736F736F, 280 }, /* 'soso' */
+	{ 0x736F7472, 281 }, /* 'sotr' */
+	{ 0x73706C61, 284 }, /* 'spla' */
+	{ 0x73707067, 285 }, /* 'sppg' */
+	{ 0x73736365, 286 }, /* 'ssce' */
+	{ 0x73747223, 287 }, /* 'str#' */
+	{ 0x73776174, 289 }, /* 'swat' */
+	{ 0x74616763, 291 }, /* 'tagc' */
+	{ 0x7472616B, 292 }, /* 'trak' */
+	{ 0x75646C67, 294 }, /* 'udlg' */
+	{ 0x756E6869, 295 }, /* 'unhi' */
+	{ 0x756E6974, 299 }, /* 'unit' */
+	{ 0x75737472, 300 }, /* 'ustr' */
+	{ 0x76636B79, 301 }, /* 'vcky' */
+	{ 0x76656765, 303 }, /* 'vege' */
+	{ 0x76656869, 304 }, /* 'vehi' */
+	{ 0x77656170, 305 }, /* 'weap' */
+	{ 0x77696E64, 310 }, /* 'wind' */
+	{ 0x77706869, 311 }, /* 'wphi' */
+	{ 0x79656C6F, 319 }, /* 'yelo' */
 };
 
-const int tag_swap_group_count = 77;
-const int tag_swap_layout_count = 302;
+const int tag_swap_group_count = 94;
+const int tag_swap_layout_count = 320;

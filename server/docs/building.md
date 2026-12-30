@@ -30,7 +30,10 @@ release once, for its headers (below).
 Against musl, the server is one static program, which runs on any Linux of
 its architecture whatever its C library and its version: what the releases
 ship. Against glibc it is an ordinary program that needs only the C library
-(no SDL, no OpenGL, no sound libraries), for working on it.
+(no SDL, no OpenGL, no sound libraries), for working on it. A server with
+Halo 2 mode (`--halo2`) also has Jolt Physics for Halo 2's loose props, as
+the players' games do, and so the C++ library: statically linked with musl
+(Alpine's `libstdc++-dev`), the system's with glibc.
 
 `configure.py` links statically when the machine's C library is musl, so a
 release's server is built in Alpine Linux, in Docker, by the script the
@@ -61,11 +64,11 @@ runs on. A static musl program has none of that.
 
 The server is the game: the same sources, the same network code and
 version (`configure.py --game-browser`'s, with the dedicated server's
-director, `server/src`). The 32-bit server is `ninja linux`'s units, the
+director, `port/common/server/host`). The 32-bit server is `ninja linux`'s units, the
 x64 and arm64 ones `ninja linux64`'s (64-bit, `tools/lp64_build.py`). What
 it leaves out is what a player sits in front of:
 
-| The game's | The server's (`server/platform`) |
+| The game's | The server's (`port/common/server/host`) |
 | --- | --- |
 | `sdl_platform.c`: SDL's window, events, clipboard | `server_platform.c`: no window; SIGTERM and SIGINT stop it; checks its maps and playlist at start-up |
 | `xinput_sdl.c`: controllers, keyboard and mouse | `server_input.c`: one controller that never moves, as the game's dedicated mode had |
@@ -88,6 +91,19 @@ compute. On ARM Linux the Xbox's 4 GB are reserved at 256 GB rather than
 1 TB, below the top of the smallest address space an ARM Linux kernel gives
 a program (512 GB). Memory pages of 4, 16 or 64 KB are all handled (16 KB is
 Apple silicon's, which the macOS build runs on).
+
+## A server module
+
+A server can be built with a module from a repository of its own, which has
+the game as its submodule: `python3 configure.py --server-module ../module`
+from the game's folder, then `ninja server-x64`. Every C file under the
+module's folder is compiled as `port/linux/game`'s are, and every unit of
+that server gets the defines its `server_module.json` names
+(`{"defines": ["HALO_SERVER_BOTS=1"]}`). The game calls a module through
+hooks that are empty without its define: a dedicated server's bots, for one,
+through `port/linux/include/server_bots_hooks.h`
+(`tools/test_server_bots_hooks.py` checks them). Without `--server-module`
+every build is as it was.
 
 ## Testing a change
 

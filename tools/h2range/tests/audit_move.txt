@@ -1,0 +1,20 @@
+# the AI / animation / sound audit (AUDIT.md, h2audit2-runs): each character watched 32 s - idle until the player is made known
+# at 4 s, fights to 20 s, ai_debug_flee_always 20-26 s, killed at 28 s. A character the level does not carry is reported MISSING.
+log on
+load audit_chars
+wait 30
+watch el 32 see=4 flee=20 unflee=26 kill=28
+watch gr 32 see=4 flee=20 unflee=26 kill=28
+watch ja 32 see=4 flee=20 unflee=26 kill=28
+watch bu 32 see=4 flee=20 unflee=26 kill=28
+watch ma 32 see=4 flee=20 unflee=26 kill=28
+watch od 32 see=4 flee=20 unflee=26 kill=28
+watch hu 32 see=4 flee=20 unflee=26 kill=28
+watch br 32 see=4 flee=20 unflee=26 kill=28
+watch fc 32 see=4 flee=20 unflee=26 kill=28
+watch fh 32 see=4 flee=20 unflee=26 kill=28
+watch fk 32 see=4 flee=20 unflee=26 kill=28
+watch fi 32 see=4 flee=20 unflee=26 kill=28
+watch se 32 see=4 flee=20 unflee=26 kill=28
+watch jo 32 see=4 flee=20 unflee=26 kill=28
+exit

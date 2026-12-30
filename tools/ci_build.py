@@ -3,15 +3,16 @@
 (.github/workflows/build.yml), and collects what it built into dist/:
 
     python tools/ci_build.py linux debug
-    python tools/ci_build.py android release
+    python tools/ci_build.py android64 release
     python tools/ci_build.py server-x64 release --alpine
     python tools/ci_build.py freebsd64 release      (on FreeBSD)
+    python tools/ci_build.py steamdeck release      (the Steam Deck's own build)
 
 Builds are portable (any x86-64 processor; for the arm64 server, any
-64-bit ARM), so they run on other computers. Debug builds skip link-time and profile-guided optimisation,
-which only make the build slower; release builds use both, as a local
-release build does (profile-guided optimisation needs clang 22 or later,
-and is skipped with an older one). CI_COMPILER_LAUNCHER (ccache, say) is
+64-bit ARM), so they run on other computers. Debug builds skip link-time
+and profile-guided optimisation, which only make the build slower; release
+builds use both, as a local release build does (profile-guided
+optimisation needs clang 22 or later, and is skipped with an older one). CI_COMPILER_LAUNCHER (ccache, say) is
 passed on as --compiler-launcher.
 
 The version comes from the environment (tools/version.py), which
@@ -22,13 +23,19 @@ for updates.
 
 The Android app is signed with ChupathingyCE's key when
 port/android/keystore.properties is there (the release workflows write it;
-port/android/README.md): chupathingyce-android-<config>.apk. Without it
+port/android/README.md): chupathingyce-android64-<config>.apk. Without it
 (pull requests, forks), the debug build has the runner's own key,
-chupathingyce-android-debug-testkey.apk, which installs over nothing
+chupathingyce-android64-debug-testkey.apk, which installs over nothing
 signed with ChupathingyCE's key, and the release build is unsigned,
-chupathingyce-android-release-unsigned.apk. The native 64-bit app
-(android64) is the same app, built and named the same way:
-chupathingyce-android64-<config>.apk and so on.
+chupathingyce-android64-release-unsigned.apk.
+
+The Steam Deck's build (steamdeck) is ninja linux64 configured with
+--steam-deck (docs/steamdeck.md): Zen 2 code, the Deck's defaults, and no
+updates of its own. It goes into dist/chupathingyce-steamdeck-<config>
+with the Linux build's files and the Deck's launcher, chupathingy-deck.sh
+(port/linux/steamdeck), which Steam's "Add a Non-Steam Game" starts. It is a
+test build, published from 0.9.3a as Chupathingy-<version>-SteamDeck.zip
+while the command repository's manifest says so.
 
 The dedicated server (server-x86, server-x64, server-arm64:
 tools/server_build.py) is built against musl, so that it is one static
@@ -53,7 +60,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from tools import third_party_notices  # noqa: E402
+from tools import package_check, third_party_notices  # noqa: E402
 from tools.version import base_version, commit, release_build, version  # noqa: E402
 
 # what each port's build leaves, and what goes into dist/
@@ -65,6 +72,9 @@ OUTPUTS = {
     "linux": ["build/linux/chupathingy", "build/linux/libSDL3.so.0"],
     # the native 64-bit build (ninja linux64; tools/linux64_build.py)
     "linux64": ["build/linux64/chupathingy", "build/linux64/libSDL3.so.0"],
+    # the Steam Deck's own build: ninja linux64 configured with --steam-deck
+    # (BUILT_AS), with its launcher and notes (STEAM_DECK_FILES)
+    "steamdeck": ["build/linux64/chupathingy", "build/linux64/libSDL3.so.0"],
     # the native 64-bit FreeBSD build (ninja freebsd64; tools/unix64_build.py),
     # built on FreeBSD: SDL3 is the system's package (pkg install sdl3), not
     # brought along
@@ -72,9 +82,8 @@ OUTPUTS = {
     "windows": ["build/windows/chupathingy.exe", "build/windows/SDL3.dll"],
     # the native 64-bit build (ninja windows64; tools/windows_build.py)
     "windows64": ["build/windows64/chupathingy.exe", "build/windows64/SDL3.dll"],
-    "android": [],  # the APK, below
-    # the native 64-bit app (ninja android64; tools/android64_build.py): the
-    # same app, built with -Pnative64, its APK below
+    # the Android app (ninja android64; tools/android64_build.py): its APK,
+    # below
     "android64": [],
     # the application (universal and self-contained: --portable), whole
     "macos": ["build/macos/ChupathingyCE.app"],
@@ -85,16 +94,29 @@ OUTPUTS = {
     # the Windows one (ninja server-windows64; tools/windows_build.py)
     "server-windows64": ["build/server-windows64/chupathingyce-server.exe"],
 }
+# the builds made by another's ninja target, with options of their own
+BUILT_AS = {"steamdeck": "linux64"}
+# the Steam Deck's launcher and its notes, beside the game (port/linux/steamdeck)
+# (packaged: the file that makes it a packaged install, packaged_install.h:
+# it is updated by downloading the next one, its data and settings in
+# ~/.local/share/chupathingyce)
+STEAM_DECK_FILES = ["port/linux/steamdeck/chupathingy-deck.sh", "port/linux/steamdeck/README-steamdeck.txt",
+    "port/linux/steamdeck/packaged"]
+# RecompLauncher's description of the game (recomplauncher.com's format),
+# copied into each desktop download and the AppImage's root
+RECOMPLAUNCHER_FILE = "recomplauncher.json"
 # the servers' Alpine Linux (--alpine), and Docker's name for each one's
 # architecture
 ALPINE_IMAGE = "alpine:3.22"
-ALPINE_PACKAGES = ["clang", "lld", "llvm", "gcc", "musl-dev", "linux-headers", "python3", "samurai", "ccache"]
+# (libstdc++-dev: the C++ library's static archive, for a Halo 2 server's Jolt
+# Physics, tools/server_build.py)
+ALPINE_PACKAGES = ["clang", "lld", "llvm", "gcc", "libstdc++-dev", "musl-dev", "linux-headers", "python3", "samurai",
+                   "ccache"]
 DOCKER_PLATFORMS = {"server-x86": "linux/386", "server-x64": "linux/amd64", "server-arm64": "linux/arm64"}
-# each Android build's Gradle output folder (the native 64-bit app's is
-# its own, app/build.gradle) and its Gradle options
+# each Android build's Gradle output folder (app/build.gradle) and its
+# Gradle options
 ANDROID_BUILDS = {
-    "android": ("port/android/app/build/outputs/apk", []),
-    "android64": ("port/android/app/build-native64/outputs/apk", ["-Pnative64"]),
+    "android64": ("port/android/app/build-native64/outputs/apk", []),
 }
 
 
@@ -111,12 +133,21 @@ def main() -> int:
                         help="a server: build it in Alpine Linux's Docker container (musl, static)")
     parser.add_argument("--without-ragdolls", action="store_true",
                         help="without ragdolls and their Jolt Physics (configure.py --without-ragdolls)")
+    parser.add_argument("--window-rebase", action="store_true",
+                        help="windows: the Xbox memory window wherever it fits (configure.py --window-rebase), "
+                        "as Chupathingy32's Windows build has it")
+    parser.add_argument("--halo2", action="store_true",
+                        help="a 64-bit server with Halo 2 mode (configure.py --halo2), for a Halo 2 server's image")
     args = parser.parse_args()
     server = args.platform.startswith("server-")
+    # (the ninja target and build folder: build/<target>)
+    target = BUILT_AS.get(args.platform, args.platform)
+    if args.halo2 and args.platform not in ("server-x64", "server-arm64"):
+        parser.error("--halo2 is for the 64-bit servers (the desktop builds and android64 always have it)")
     if args.alpine:
         if not server:
             parser.error("--alpine builds the servers only")
-        return alpine_build(args.platform, args.config)
+        return alpine_build(args.platform, args.config, args.halo2)
 
     configure = [sys.executable, "configure.py", "--portable"]
     if server:
@@ -132,6 +163,16 @@ def main() -> int:
         configure += ["--compiler-launcher", launcher]
     if args.without_ragdolls:
         configure.append("--without-ragdolls")
+    # (the desktop 64-bit builds and the 64-bit Android app carry Halo 2
+    # mode, which stays off until the player picks it: configure.py --halo2)
+    if target in ("macos", "linux64", "windows64", "android64") or args.halo2:
+        configure.append("--halo2")
+    if args.platform == "steamdeck":
+        configure.append("--steam-deck")
+    if args.window_rebase:
+        if args.platform != "windows":
+            parser.error("--window-rebase builds the 32-bit Windows build only")
+        configure.append("--window-rebase")
     # a release is VERSION's, and nothing else is one
     if release_build() and version() != base_version():
         print(f"error: a release build of {version()}, but VERSION is {base_version()}", file=sys.stderr)
@@ -162,7 +203,7 @@ def main() -> int:
         outputs = [apk]
         apk_names[apk] = name
     else:
-        run(["ninja", args.platform])
+        run(["ninja", target])
         outputs = OUTPUTS[args.platform]
 
     if server:
@@ -199,30 +240,66 @@ def main() -> int:
             print(f"{pdb.relative_to(ROOT)} -> {symbols.relative_to(ROOT)}", flush=True)
         write_build_ids(symbols)
     keep_native_symbols(args.platform, args.config)
-    write_licenses(dist, "game", game_features(args.platform))
+    write_licenses(dist, "game", game_features(target))
+    if args.platform == "steamdeck":
+        for name in STEAM_DECK_FILES:
+            shutil.copy2(ROOT / name, dist / Path(name).name)
+            print(f"{name} -> {dist.relative_to(ROOT)}", flush=True)
     # internet play's MQTT brokers, a file beside the game (network.brokers_file;
     # Android's APK has its own copy; the macOS application reads its settings
     # folder in Application Support, never beside the app, so it uses the
     # game's built-in list)
     if args.platform not in ANDROID_BUILDS and args.platform != "macos":
         shutil.copy2(ROOT / "port/assets/network/brokers.txt", dist / "brokers.txt")
-    return 0
+    # RecompLauncher's file (#2464), at the top of every desktop download,
+    # beside the game: the launcher reads it only from a release, so each
+    # release carries the repository's copy as it is then
+    if args.platform not in ANDROID_BUILDS:
+        shutil.copy2(ROOT / RECOMPLAUNCHER_FILE, dist / RECOMPLAUNCHER_FILE)
+    return no_player_files(dist)
+
+
+def no_player_files(dist: Path) -> int:
+    """1, with each named, if dist holds a player's own file (config.toml, a
+    log, a save: tools/package_check.py), which an update would put over the
+    player's (#2029)"""
+    found = package_check.check([dist])
+    for line in found:
+        print(f"error: a player's own file in a release package: {line}", file=sys.stderr)
+    return 1 if found else 0
 
 
 def game_features(platform: str) -> list:
     """the parts only some games have (tools/third_party_notices.py): the
     SDL3 library (every build but FreeBSD's, whose SDL3 is the system's
-    package), the bgfx renderer of the 64-bit desktop builds when built, its
-    Vulkan back end on Linux and Windows, and its SPIRV-Cross on macOS and
-    64-bit Windows"""
+    package), the movies' FFmpeg when the build made it (all but one
+    configured --without-ffmpeg: tools/ffmpeg_build.py) with libva's headers
+    on Linux, the bgfx renderer of
+    the 64-bit desktop builds when built, its Vulkan back end on Linux,
+    FreeBSD and Windows, and its SPIRV-Cross on macOS and 64-bit Windows"""
     features = [] if platform == "freebsd64" else ["sdl3"]
+    if ffmpeg_built(platform):
+        features.append("ffmpeg")
+        # (Linux: libva's headers, which its VAAPI is built with)
+        if (ROOT / "build" / platform / "ffmpeg" / "va" / "libva_loader.a").is_file():
+            features.append("libva")
     if (ROOT / "build" / platform / "bgfx").is_dir():
         features.append("bgfx")
-        if platform in ("linux64", "windows64"):
+        if platform in ("linux64", "windows64", "freebsd64"):
             features.append("vulkan")
         if platform in ("macos", "windows64"):
             features.append("spirv-cross")
     return features
+
+
+def ffmpeg_built(platform: str) -> bool:
+    """whether this build linked the movies' FFmpeg: its libraries are in its
+    build folder (build/<platform>/ffmpeg, or ffmpeg-<arch> for each of the
+    macOS application's architectures)"""
+    folder = ROOT / "build" / platform
+    return any(path.is_file() for pattern in ("ffmpeg/build/libavcodec/libavcodec.a",
+                                              "third_party/ffmpeg-*/build/libavcodec/libavcodec.a")
+               for path in folder.glob(pattern))
 
 
 def write_licenses(dist: Path, package: str, features: list) -> None:
@@ -238,7 +315,7 @@ def write_licenses(dist: Path, package: str, features: list) -> None:
           f" -> {dist.relative_to(ROOT)}", flush=True)
 
 
-def alpine_build(platform: str, config: str) -> int:
+def alpine_build(platform: str, config: str, halo2: bool = False) -> int:
     """the server, built by this script in Alpine's container of its
     architecture with the checkout mounted in it (and its compile cache,
     with CCACHE_DIR in the checkout)"""
@@ -255,7 +332,7 @@ def alpine_build(platform: str, config: str) -> int:
     # (the checkout's commit, which git in the container may not read: the
     # checkout's owner is another user there)
     environment += ["-e", f"HALO_COMMIT={commit()}"]
-    script = f"apk add --no-cache -q {' '.join(ALPINE_PACKAGES)} && python3 tools/ci_build.py {platform} {config}"
+    script = f"apk add --no-cache -q {' '.join(ALPINE_PACKAGES)} && python3 tools/ci_build.py {platform} {config}{' --halo2' if halo2 else ''}"
     # (--pull=always: the image is one tag for every architecture, and Docker
     # runs one already there as it is, so after an x86 build the x64 one
     # would build in the x86 container)
@@ -294,13 +371,16 @@ def keep_native_symbols(platform: str, config: str) -> None:
     not Windows': the Linux programs with their debug information (the
     download carries it too), the Mac application's .dSYM (its program holds
     only a map to the objects, which are gone after the build), and the
-    Android app's native libraries before the APK strips them. Kept by the
+    Android app's native libraries as linked, before the build strips the
+    app's copies. Kept by the
     release workflow for crash reports; never part of a download."""
     symbols = ROOT / "dist" / f"chupathingyce-{platform}-{config}-symbols"
-    if platform in ("linux", "linux64", "freebsd64"):
-        files = [ROOT / f"build/{platform}/chupathingy"]
-    elif platform in ("android", "android64"):
-        files = sorted((ROOT / f"build/{platform}/jniLibs").glob("*/*.so"))
+    if platform in ("linux", "linux64", "freebsd64", "steamdeck"):
+        files = [ROOT / f"build/{BUILT_AS.get(platform, platform)}/chupathingy"]
+    elif platform == "android64":
+        # (as linked, with their debug information: tools/android64_build.py
+        # strips the app's copies)
+        files = sorted((ROOT / f"build/{platform}/symbols").glob("*/*.so"))
     elif platform == "macos":
         files = []
     else:
@@ -335,7 +415,7 @@ def strip_debug(program: Path) -> None:
 
 def server_dist(platform: str, config: str, output: str) -> int:
     """dist/chupathingyce-server-linux-<arch>[-debug]: the server, its
-    README, its playlists, its blocked names list, its license and
+    README and docs, its playlists, its blocked names list, its license and
     THIRD-PARTY-NOTICES.txt. The Windows one,
     dist/chupathingyce-server-windows-x64[-debug], also has start-server.bat
     and its own README.txt (server/windows), and the server's README as
@@ -370,14 +450,24 @@ def server_dist(platform: str, config: str, output: str) -> int:
             # build ships it
             strip_debug(dist / Path(output).name)
         shutil.copy2(ROOT / "server/README.md", dist / "README.md")
+        # (the settings a host changes, in one file to run: as Windows'
+        # start-server.bat)
+        shutil.copy2(ROOT / "server/linux/start-server.sh", dist / "start-server.sh")
+        (dist / "start-server.sh").chmod(0o755)
     for playlist in sorted((ROOT / "server/playlists").glob("*.txt")):
         shutil.copy2(playlist, dist / "playlists")
+    # the docs the README links to (the example custom game type a playlist
+    # above plays is not a file here: admin/ is the host's, and the server
+    # writes it there at its first start, server_admin_first_start)
+    (dist / "docs").mkdir()
+    for page in sorted((ROOT / "server/docs").glob("*.md")):
+        shutil.copy2(page, dist / "docs")
     # (sv_name_filter's list, read from the data folder)
-    shutil.copy2(ROOT / "server/blocked_names.txt", dist / "blocked_names.txt")
+    shutil.copy2(ROOT / "port/linux/host/blocked_names.txt", dist / "blocked_names.txt")
     write_build_ids(symbols)
     write_licenses(dist, "server", [])
     print(f"{output} -> {dist.relative_to(ROOT)}", flush=True)
-    return 0
+    return no_player_files(dist)
 
 
 if __name__ == "__main__":

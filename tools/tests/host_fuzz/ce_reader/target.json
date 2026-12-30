@@ -1,0 +1,8 @@
+{
+  "about": "our client's reader of a Custom Edition server's payloads: data packets, the game settings, and every other delta field by field (whole or partial, the full or the compact motion)",
+  "harness": "port/linux/tests/ce_reader_fuzz.c",
+  "sources": ["port/linux/src/ce_reader.c", "port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11"],
+  "libraries": ["-lm"],
+  "max_len": 1400
+}

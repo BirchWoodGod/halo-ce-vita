@@ -1,14 +1,19 @@
 diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 --- a/src/renderer_vk.cpp
 +++ b/src/renderer_vk.cpp
-@@ -7142,11 +7142,18 @@
+@@ -8253,7 +8253,8 @@ VK_DESTROY
  				m_attrMask[attr]  = UINT16_MAX;
  				m_attrRemap[attr] = ii;
  			}
 -			else
-+			else if (UINT16_MAX == id)
++			else if (UINT16_MAX == id
++				 ||  UINT8_MAX  != idToInstanceData(id) )
  			{
- 				++m_numInstanceData;
+ 				const uint8_t idx  = idToInstanceData(id);
+ 				const uint8_t inst = UINT8_MAX != idx
+@@ -8268,6 +8269,12 @@ VK_DESTROY
+ 
+ 				++numInstanceData;
  			}
 +			// (any other unknown id, 0xfffe, is a location the shader
 +			// does not read: a container that lists its inputs by
@@ -17,7 +22,5 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 +			// each gap got a fallback input at a location another
 +			// attribute has, which the spec forbids)
  		}
-+		}
  
  		bx::HashMurmur2A murmur;
- 		murmur.begin();

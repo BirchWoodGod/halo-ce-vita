@@ -27,7 +27,14 @@ luminance. The peak is the display's over white (1 on an SDR display, and
 always on OpenGL's 8-bit window): with a peak of 1 the neutral curve's knee
 is 0.8 of white, the top of the range given up to the roll-off; on an HDR
 display the knee is white itself, nothing below white changes, and the
-highlights go up into the display's headroom.
+highlights go up into the display's headroom. The ACES curve is the same on
+both: the picture up to white as on an SDR display, and on an HDR display
+only the light past white goes up into the headroom (the peak less white,
+times t^2 / (t^2 + 4), t the light past white), each channel by itself.
+Until 0.9.3a it was given the light over the peak, (peak) A(c / peak),
+which put the whole picture into the curve's toe on an HDR display: with
+a Mac's headroom of 8, the 18% gray drawn at 10%, a 3% shadow at 0.8%
+(black) and white at 1.37 times white, the "overexposed photo" look.
 
 The present then sends the picture out. An 8-bit window clamps; a
 floating-point window (display.hdr_output on OpenGL: scRGB) takes linear
@@ -124,6 +131,7 @@ line at its slope, reaching the peak at WHITE times it. */
 	"const float GAMMA = 2.2;\n" \
 	"const float KNEE = 0.8;\n" \
 	"const float WHITE = 8.0;\n" \
+	"const float ACES_HEADROOM = 4.0;\n" \
 	"\n" \
 	"float extended_reinhard(float value, float white)\n" \
 	"{\n" \
@@ -150,9 +158,11 @@ line at its slope, reaching the peak at WHITE times it. */
 	"\t}\n" \
 	"\telse if (tone.x < 1.5)\n" \
 	"\t{\n" \
-	"\t\tvec3 x = color / peak;\n" \
+	"\t\tvec3 over = max(color - vec3(1.0), vec3(0.0));\n" \
 	"\n" \
-	"\t\tcolor = peak * clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);\n" \
+	"\t\tover = over * over;\n" \
+	"\t\tcolor = clamp(color * (2.51 * color + 0.03) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0) +\n" \
+	"\t\t\t(peak - 1.0) * over / (over + ACES_HEADROOM);\n" \
 	"\t}\n" \
 	"\telse\n" \
 	"\t{\n" \

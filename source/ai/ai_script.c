@@ -470,9 +470,11 @@ symbols in this file:
 #include "scenario/scenario_definitions.h"
 #include "units/bipeds.h"
 #include "units/units.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_horde.h" /* port: port/common/modes/stubbs/game/stubbs_horde.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 #include "units/unit_definitions.h"
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -2775,6 +2777,18 @@ void ai_scripting_allegiance_remove(
 			team2_index);
 	}
 
+#ifdef HALO_STUBBS_LIMITS
+	/* port: a team past Halo's ten (Stubbs mode's) has no place in the
+	allegiance tables: none, so the allegiance does nothing */
+	if (team1_index >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team1_index = NONE;
+	}
+	if (team2_index >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team2_index = NONE;
+	}
+#endif
 	if (team1_index != NONE && team2_index != NONE)
 		game_allegiance_remove(team1_index, team2_index);
 
@@ -3258,7 +3272,7 @@ void ai_scripting_attach_unit(
 				/* port: a Stubbs squad with no variant of its own takes the
 				biped's spawned actor variant (a10's extra zombies join the
 				"zombies" squad that way; Stubbs mode only:
-				port/linux/game/stubbs_mode.c) */
+				port/common/modes/stubbs/game/stubbs_mode.c) */
 				if (actor_variant_index == NONE && stubbs_mode_active() &&
 					/* (port: and a unit deleted since the script had it
 					has none: #1861) */
@@ -3267,7 +3281,7 @@ void ai_scripting_attach_unit(
 					actor_variant_index = unit_definition_get(
 						unit_get(unit_index)->definition_index)->unit.spawned_actor_variant.index;
 					/* (none of its own either: the map's variant of its kind,
-					port/linux/game/stubbs_horde.c) */
+					port/common/modes/stubbs/game/stubbs_horde.c) */
 					if (actor_variant_index == NONE)
 						actor_variant_index = stubbs_horde_palette_variant_for_unit(unit_index);
 					error(_error_silent, "ai_attach: Stubbs mode: %s/%s takes actor variant %08lX for unit tag %08lX",
@@ -3338,6 +3352,18 @@ void ai_scripting_allegiance(
 			team_index1);
 	}
 
+#ifdef HALO_STUBBS_LIMITS
+	/* port: a team past Halo's ten (Stubbs mode's) has no place in the
+	allegiance tables: none, so the allegiance does nothing */
+	if (team_index0 >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team_index0 = NONE;
+	}
+	if (team_index1 >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team_index1 = NONE;
+	}
+#endif
 	if (team_index0 != NONE && team_index1 != NONE)
 	{
 		short special_team_index = NONE;
@@ -4067,6 +4093,9 @@ void ai_scripting_try_to_fight_player(
 		actor;
 		actor = ai_index_actor_iterator_next(&iterator))
 	{
+		/* port: (Stubbs mode) the actor learns the disguises of the players
+		it sees, as the retail Stubbs game's has it */
+		stubbs_functions_disguise_fight_player(iterator.actor_index);
 		actor->external_orders.desired_target_type = _desired_target_player;
 	}
 
@@ -4290,6 +4319,10 @@ void ai_scripting_place(
 			(ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
 
 		encounter_create(ai_reference & UNSIGNED_SHORT_MAX, platoon_index, squad_index);
+		/* port: Stubbs's zombies brought along to an encounter of his
+		horde (Stubbs mode only: port/common/modes/stubbs/game/stubbs_horde.c) */
+		if (stubbs_mode_active())
+			stubbs_horde_encounter_placed(ai_reference);
 	}
 
 	return;
@@ -4550,19 +4583,21 @@ static void ai_scripting_go_to_vehicle_internal(
 	if (ai_reference == NONE || vehicle == NULL)
 		return;
 #ifdef HALO_CUSTOM_EDITION
-	/* port: an OpenSauce map's scripts send AI into a biped's seats
-	(OpenSauce lets bipeds have seats: SPV3's d30); the AI's vehicle code
-	here takes vehicles only, so the order is passed over and said once,
-	until biped seats are supported (port/linux/game/opensauce_map.c) */
-	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce())
+	/* port: OpenSauce lets bipeds have seats, and an OpenSauce map's
+	scripts send AI into them (SPV3's d30): on an OpenSauce map they go,
+	while every machine in the game takes a biped's seats
+	(port/common/modes/opensauce/game/opensauce_units.c). Otherwise the order to a biped is
+	passed over and said once */
+	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce() &&
+		!opensauce_units_biped_seats_allowed())
 	{
 		static boolean logged = FALSE;
 
 		if (!logged)
 		{
 			logged = TRUE;
-			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): not "
-				"supported yet, passed over");
+			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): passed "
+				"over (not an OpenSauce map, or a machine in the game without biped seats)");
 		}
 		return;
 	}

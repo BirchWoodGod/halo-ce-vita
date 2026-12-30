@@ -14,14 +14,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tools import ninja_syntax
-from tools.android_build import android_configure_inputs, generate_android_build
 from tools.android64_build import android64_configure_inputs, generate_android64_build
 from tools.console_build import (GAME_ROOT, add_console_arguments, console_configure_inputs, load_console_port,
                                  relative)
 from tools.linux_build import generate_linux_build, linux_configure_inputs
 from tools.linux64_build import generate_linux64_build, linux64_configure_inputs
 from tools.macos_build import generate_macos_build, macos_configure_inputs
-from tools.server_build import generate_server_build, server_configure_inputs
+from tools.server_build import generate_server_build, server_configure_inputs, server_module_inputs
 from tools.unix64_build import generate_unix64_build, unix64_configure_inputs, unix_host
 from tools.update_sign import header_keys
 from tools.version import commit_inputs, release_build
@@ -85,7 +84,18 @@ parser.add_argument(
     action="store_true",
     help="the 32-bit Linux build (ninja linux) with its Xbox memory window wherever HALO_WINDOW_BASE puts it "
     "(HALO_WINDOW_REBASE: source/cseries/xbox_address.h), to test on the desktop what the Switch's guest "
-    "does; never a build to ship",
+    "does, never a build to ship; and the 32-bit Windows build (ninja windows) with its window wherever it "
+    "fits (or where HALO_WINDOW_BASE puts it), which Chupathingy32 ships: 32-bit Windows keeps 0x80000000 "
+    "up for itself",
+)
+parser.add_argument(
+    "--halo2",
+    action=argparse.BooleanOptionalAction,
+    default=False,
+    help="the 64-bit desktop builds, the 64-bit Android app (android64) and the 64-bit dedicated servers: Project Ark's "
+    "Halo 2 and Halo 3 modes, an early look (HALO_HALO2; "
+    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2; "
+    "without it every unit is as it is without the mode",
 )
 parser.add_argument(
     "--packaged",
@@ -93,6 +103,15 @@ parser.add_argument(
     help="desktop builds: a package manager's build (HALO_PACKAGED; port/linux/src/packaged_install.h): "
     "the game never updates itself, and on Linux keeps its data and settings in ~/.local/share/chupathingyce. "
     "A package of a release's own executable sets HALO_PACKAGED=1 or puts a file named packaged beside it instead",
+)
+parser.add_argument(
+    "--steam-deck",
+    action="store_true",
+    help="`ninja linux64` as the Steam Deck's own build (HALO_STEAM_DECK; docs/steamdeck.md): code for the Deck's "
+    "Zen 2 processor (-march=znver2) rather than any x86-64's, the Deck's defaults (1280x800, Vulkan through bgfx, "
+    "the frame rates of its refresh slider, a menu frame cap, a sleeping frame limit), a STEAM DECK page in the "
+    "settings, and no updates of its own (its data and settings in ~/.local/share/chupathingyce, as the AppImage's). "
+    "With --portable (tools/ci_build.py steamdeck), against Debian 11's glibc as the Linux build is",
 )
 parser.add_argument(
     "--lto",
@@ -138,12 +157,12 @@ parser.add_argument(
 parser.add_argument(
     "--android-ndk",
     type=str,
-    help="Android NDK for `ninja android` and `ninja android64` (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
+    help="Android NDK for `ninja android64` and the Switch port's guest (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
 )
 parser.add_argument(
     "--android-guest-cc",
     type=str,
-    help="clang with the arm64_32 target for the Android guest (default: clang)",
+    help="clang with the arm64_32 target for the Switch port's ILP32 guest (default: clang)",
 )
 parser.add_argument(
     "--without-ffmpeg",
@@ -156,9 +175,19 @@ parser.add_argument(
     "--without-ragdolls",
     dest="with_ragdolls",
     action="store_false",
-    help="the desktop builds without ragdolls (display.ragdolls; port/linux/game/ragdolls.c) and the Jolt "
-    "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
+    help="the desktop builds without ragdolls (display.ragdolls; port/common/modes/ragdolls/game/ragdolls.c) and the Jolt "
+    "Physics they need (Rukus, port/third_party/rukus, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
+)
+parser.add_argument(
+    "--server-module",
+    metavar="DIR",
+    type=Path,
+    action="append",
+    default=[],
+    help="the dedicated server (ninja server) with a server module's units: every C file under DIR, compiled as "
+    "port/linux/game's are, with the defines in DIR/server_module.json (tools/server_build.py, docs/building.md). "
+    "A module lives in its own repository, with the game as its submodule; without one the server is as it is",
 )
 add_console_arguments(parser)
 for port in console_ports:
@@ -181,7 +210,9 @@ sln = SimpleNamespace(
     game_browser=args.game_browser,
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
+    halo2=args.halo2,
     packaged=args.packaged,
+    steam_deck=args.steam_deck,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,
     port_portable=args.portable,
@@ -192,6 +223,7 @@ sln = SimpleNamespace(
     android_guest_cc=args.android_guest_cc,
     with_ffmpeg=args.with_ffmpeg,
     with_ragdolls=args.with_ragdolls,
+    server_modules=args.server_module,
     console_no_debug_asserts=args.console_no_debug_asserts,
     console_debug_tools=args.console_debug_tools,
     console_checkpoint_trace=args.console_checkpoint_trace,
@@ -227,7 +259,6 @@ if not console_only:
         generate_linux_build(n, sln)
         generate_linux64_build(n, sln)
     generate_unix64_build(n, sln)
-    generate_android_build(n, sln)
     generate_android64_build(n, sln)
     generate_windows_build(n, sln)
     generate_macos_build(n, sln)
@@ -252,11 +283,11 @@ n.build(
             *linux_configure_inputs(),
             *linux64_configure_inputs(),
             *unix64_configure_inputs(),
-            *android_configure_inputs(),
             *android64_configure_inputs(),
             *windows_configure_inputs(),
             *macos_configure_inputs(),
             *server_configure_inputs(),
+            *server_module_inputs(sln),
         ]),
         *(console_configure_inputs(console_ports) if console_ports else []),
         # (the commit the builds record: tools/version.py)

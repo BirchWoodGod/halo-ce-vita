@@ -1,0 +1,17 @@
+# BR / carbine / SMG at the shielded Jackals, 10 and 20 wu, 12 taps each
+log on
+load jackal_shield
+wait 30
+fire battle_rifle jj10 12
+fire covenant_carbine jj10 12
+fire smg jj10 12
+fire battle_rifle jm10 12
+fire covenant_carbine jm10 12
+fire smg jm10 12
+fire battle_rifle jj20 12
+fire covenant_carbine jj20 12
+fire smg jj20 12
+fire battle_rifle jm20 12
+fire covenant_carbine jm20 12
+fire smg jm20 12
+exit

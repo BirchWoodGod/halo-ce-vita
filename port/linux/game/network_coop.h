@@ -93,20 +93,25 @@ void network_coop_note_detach(long parent_index, long child_index);
 void network_coop_note_object_effect(long effect_definition_index, long object_index, char const *marker_name);
 /* breakable_surfaces.c: a breakable surface (glass) broke, from damage at
 `epicenter`. Each machine's own shots break glass too, but with their own
-random damage, so the host's breaks are the ones everyone keeps. */
+random damage, so the host's breaks are the ones everyone keeps. (Halo 2 mode: sent in a versus game on a Halo 2 level too - network_coop.c's end.) */
 void network_coop_note_surface_broken(short breakable_surface_index, real_point3d const *epicenter);
 void network_coop_note_scenery_animation(long object_index, long animation_graph_index, short animation_index,
 	short frame_index);
 
-/* player_control.c: whether the skip key should do anything, and the press.
-network_coop_vote_skip returns FALSE outside network co-op, where the
-cinematic is skipped as usual. */
+/* player_control.c: whether the skip key should do anything, and a local
+player's press. network_coop_vote_skip returns FALSE outside network co-op,
+where the cinematic is skipped as usual. */
 boolean network_coop_skip_offered(void);
-boolean network_coop_vote_skip(void);
+boolean network_coop_vote_skip(short local_player_index);
 /* main.c: after a co-op host reverts to its last saved state (to skip a
 cinematic, or because the mission failed); now is the game time before the
 revert */
 void network_coop_reverted(long now);
+/* main.c: just before it reverts (the scoreboard's kills and deaths kept) */
+void network_coop_reverting(void);
+/* game_statistics.c: a unit no player's killed by a player (the host
+counts an enemy's kill for the co-op scoreboard) */
+void network_coop_record_kill(long dead_unit_index, long killing_player_index);
 /* main.c: the skip vote is over once the skip has reverted */
 void network_coop_skip_done(void);
 /* the vote count to show, if a skippable cinematic is playing */

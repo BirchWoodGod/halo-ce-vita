@@ -1,0 +1,10 @@
+# the audit's voices of a fight on 05a's landing zone, both engines: Marines vs Grunts + Elites, then Marines vs Jackals + Grunts, 40 s each
+log on
+load audit_campaign
+wait 30
+hs (ai_erase_all)
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+fight 40 allies_lz_ledge LZ_grunts_ledge LZ_elites_ledge
+fight 40 allies_lz_ridge LZ_jackals_ridge LZ_grunts_ridge
+exit

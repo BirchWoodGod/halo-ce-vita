@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 DELTA_REF.C
 
 The reference client of delta_ref.h. Layouts are docs/delta/peer.md's ("Wire
-format", "The advertisement"); tools/delta-ref/golden.h holds bytes the
+format", "The advertisement"); reference/golden.h holds bytes the
 game's own code wrote, which the tests compare these with.
 */
 
@@ -114,11 +114,13 @@ int dref_empty_write(uint8_t *out, int out_size, int major, int type, uint32_t s
 /* ---------- HELLO and WELCOME
 
 HELLO:   capabilities (4), legacy version (2), machine index (1), build
-         length (1), table serial (4), platform key (8), build, modes (4)
+         length (1), table serial (4), platform key (8), build, modes (4),
+         local players (1), reserved (3)
 WELCOME: capabilities (4), agreed (4), legacy version (2), the host's
          machine index (1), build length (1), table serial (4), platform
          key (8), build, modes (4)
-The modes came with chupa-44b: an older build sends none (read as 0). */
+The modes came with chupa-44b, HELLO's local players with 0.9.3: an older
+build sends none (read as 0). */
 
 static int build_length(const char *build)
 {
@@ -150,7 +152,10 @@ static int greeting_write(uint8_t *out, int out_size, uint32_t session, const st
 {
 	int fixed = welcome ? 24 : 20;
 	int length = build_length(message->build);
-	int total = DREF_HEADER_SIZE + fixed + length + 4;
+	/* (the modes, HELLO's local players, then the second capability word
+	and the title features: WELCOME's the host's and the agreed ones) */
+	int after = welcome ? 4 + 16 : 8 + 8;
+	int total = DREF_HEADER_SIZE + fixed + length + after;
 	uint8_t *p = out + DREF_HEADER_SIZE;
 
 	if (!out || out_size < total)
@@ -168,7 +173,20 @@ static int greeting_write(uint8_t *out, int out_size, uint32_t session, const st
 	key_write(p + 12, &message->key);
 	build_put(p + 20, message->build, length);
 	put32(p + 20 + length, message->modes);
-	header_write(out, DREF_MAJOR, welcome ? DREF_WELCOME : DREF_HELLO, fixed + length + 4, session);
+	if (!welcome)
+	{
+		put32(p + 24 + length, message->local_players);
+		put32(p + 28 + length, message->capabilities_2);
+		put32(p + 32 + length, message->title_features);
+	}
+	else
+	{
+		put32(p + 24 + length, message->capabilities_2);
+		put32(p + 28 + length, message->agreed_2);
+		put32(p + 32 + length, message->title_features);
+		put32(p + 36 + length, message->title_features_agreed);
+	}
+	header_write(out, DREF_MAJOR, welcome ? DREF_WELCOME : DREF_HELLO, fixed + length + after, session);
 	return total;
 }
 
@@ -197,6 +215,20 @@ static int greeting_read(const uint8_t *p, int size, struct dref_hello *message,
 	build_get(p + 20, length, message->build);
 	if (size >= fixed + length + 4)
 		message->modes = get32(p + 20 + length);
+	if (!welcome && size >= fixed + length + 8)
+		message->local_players = p[24 + length];
+	if (!welcome && size >= fixed + length + 16)
+	{
+		message->capabilities_2 = get32(p + 28 + length);
+		message->title_features = get32(p + 32 + length);
+	}
+	if (welcome && size >= fixed + length + 4 + 16)
+	{
+		message->capabilities_2 = get32(p + 24 + length);
+		message->agreed_2 = get32(p + 28 + length);
+		message->title_features = get32(p + 32 + length);
+		message->title_features_agreed = get32(p + 36 + length);
+	}
 	return 1;
 }
 
@@ -223,7 +255,8 @@ int dref_welcome_read(const uint8_t *payload, int size, struct dref_hello *welco
 /* ---------- ROSTER: room capabilities (4), room players (1), reserved
 (3), count (1, at most 32), reserved (3), then 36-byte entries: machine (1),
 flags (1), reserved (2), capabilities (4), platform key (8), profile
-revision (4), player ID (16) */
+revision (4), player ID (16); then, when it fits, the room's second
+capability word (4) */
 
 enum
 {
@@ -242,6 +275,8 @@ int dref_roster_read(const uint8_t *payload, int size, struct dref_roster *roste
 	roster->room_capabilities = get32(payload);
 	roster->room_players = payload[4];
 	roster->count = payload[8];
+	if (size >= ROSTER_FIXED + roster->count * ROSTER_ENTRY + 4)
+		roster->room_capabilities_2 = get32(payload + ROSTER_FIXED + roster->count * ROSTER_ENTRY);
 	return 1;
 }
 
@@ -270,6 +305,9 @@ int dref_roster_write(uint8_t *out, int out_size, uint32_t session, const struct
 	if (!out || !roster || count < 0 || count > ROSTER_MOST || (count && !entries))
 		return 0;
 	total = DREF_HEADER_SIZE + ROSTER_FIXED + count * ROSTER_ENTRY;
+	/* (the room's second word, when the datagram has room for it) */
+	if (total + 4 <= DREF_MAXIMUM_DATAGRAM)
+		total += 4;
 	if (out_size < total)
 		return 0;
 	p = out + DREF_HEADER_SIZE;
@@ -287,6 +325,8 @@ int dref_roster_write(uint8_t *out, int out_size, uint32_t session, const struct
 		if (entries[index].flags & 0x02)
 			key_write(entry + 8, &entries[index].key);
 	}
+	if (total - DREF_HEADER_SIZE > ROSTER_FIXED + count * ROSTER_ENTRY)
+		put32(p + ROSTER_FIXED + count * ROSTER_ENTRY, roster->room_capabilities_2);
 	header_write(out, DREF_MAJOR, DREF_ROSTER, total - DREF_HEADER_SIZE, session);
 	return total;
 }
@@ -555,6 +595,23 @@ int dref_join_mark(uint16_t *name, int count)
 	name[count - 3] = DREF_JOIN_MARK_FIRST;
 	name[count - 2] = DREF_JOIN_MARK_SECOND;
 	return 1;
+}
+
+int dref_join_mark_read(uint16_t *name, int count)
+{
+	int end = 0, marked, index;
+
+	if (!name || count < 4)
+		return 0;
+	while (end < count && name[end])
+		end++;
+	if (end >= count)
+		return 0;
+	marked = end <= count - 4 && name[count - 3] == DREF_JOIN_MARK_FIRST && name[count - 2] == DREF_JOIN_MARK_SECOND &&
+		!name[count - 1];
+	for (index = end; index < count; index++)
+		name[index] = 0;
+	return marked;
 }
 
 /* ---------- the game list */

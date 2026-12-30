@@ -8,8 +8,7 @@ room it has. Steam's descriptions come with their own markup ([b], [url=],
 **, # headings), stripped here to plain text.
 
 No game or SDL types: text is measured through a function the caller
-gives, so that the build machine can test that nothing overlaps or runs
-past its box (port/linux/tests/guide_layout_test.c).
+gives.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -26,11 +25,6 @@ struct guide_rect
 
 /* a text's width at a size (the caller's font) */
 typedef float (*guide_layout_measure)(void *context, float size, const char *text);
-
-/* whether two boxes share any area (touching edges don't count) */
-int guide_rect_overlap(struct guide_rect a, struct guide_rect b);
-/* whether inner lies wholly in outer */
-int guide_rect_inside(struct guide_rect inner, struct guide_rect outer);
 
 /* Steam's description as plain text: BBCode tags dropped ([b], [/b],
 [url=...] keeping its words, [img]...[/img] and [previewyoutube] whole),

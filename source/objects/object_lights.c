@@ -190,11 +190,19 @@ symbols in this file:
 #include "cache/cache_files.h" /* port: tag_iterator (light_port_glow_definition_get) */
 #include "units/units.h"
 #include "plasma_lighting.h" /* port: port/linux/game/plasma_lighting.c (Light effects) */
+#ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
+/* port: the Light effects' own lights' reach (light_compute_bounding_sphere) */
+#include "covenant_emitter_lighting.h"
+#include "covenant_lighting.h"
+#include "muzzle_lighting.h"
+#include "rocket_lighting.h"
+#endif
 #ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 #include "items/weapon_definitions.h" /* port: light_is_flashlight */
 #include "items/weapon_export_function_mode.h"
 #include "units/unit_definitions.h"
 #endif
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* port: port/linux/src (halo.log) */
 void platform_log(const char *format, ...);
@@ -645,7 +653,7 @@ void sample_lightmap(
 		&texcoord);
 	pixel32_to_real_rgb_color(
 		bitmap_2d_get_pixel(bitmap, &texcoord, 1.0f),
-		color);
+		color); HALO2({ void halo3_lightmap_sample_at(real u, real v); halo3_lightmap_sample_at(texcoord.x, texcoord.y); })
 
 	return;
 }
@@ -683,7 +691,7 @@ void sample_diffuse_texture(
 		&texcoord);
 	pixel32_to_real_rgb_color(
 		bitmap_2d_get_pixel(bitmap, &texcoord, 0.3f),
-		color);
+		color); HALO2({ void halo3_lightmap_sample_ground(real const *rgb); halo3_lightmap_sample_ground(color->n); })
 
 	return;
 }
@@ -693,7 +701,7 @@ void sample_diffuse_texture(
 object's integrated light (a unit's "integrated light power", a weapon's
 "integrated light"), directly or through one of its other functions. The
 original Xbox leaves these undrawn in a big match (game_engine.c,
-match_light_limits.h); the flashlight's simulation runs as before */
+match_light_limits.h), a Legacy host's players' among them */
 enum
 {
 	/* (units.c's _unit_function_integrated_light_power) */
@@ -823,6 +831,7 @@ void lights_dispose(
 	void)
 {
 	plasma_lighting_forget(); /* port: the Light effects' lights go with the array */
+	shield_look_reset(); /* port: the shield look's arcs go with the map (shield_look.c) */
 	cluster_partition_delete(&light_cluster_partition);
 
 	return;
@@ -832,6 +841,7 @@ void lights_initialize_for_new_map(
 	void)
 {
 	plasma_lighting_forget(); /* port: no light of the Light effects crosses maps */
+	shield_look_reset(); /* port: (shield_look.c) */
 	light_port_glow_definition = NONE - 1;
 	data_make_valid(light_data);
 	lights_game_globals->render_lights = TRUE;
@@ -845,6 +855,7 @@ void lights_dispose_from_old_map(
 	void)
 {
 	plasma_lighting_forget();
+	shield_look_reset(); /* port: (shield_look.c) */
 	light_port_glow_definition = NONE - 1;
 	data_make_invalid(light_data);
 	cluster_partition_make_invalid(&light_cluster_partition);
@@ -1561,7 +1572,7 @@ void lights_preprocess_scene(
 							}
 						}
 						else if (object->object.type == _object_type_weapon
-							&& object->object.parent_object_index != NONE)
+							&& object->object.parent_object_index != NONE HALO2(&& object_try_and_get_and_verify_type(object->object.parent_object_index, _object_mask_unit) /* (port) Halo 2 mode: a script's weapon on a scenery or a machine (objects_attach: 03a's intro, the Scarab's turret firing) is no unit's - its muzzle light stays at its marker */))
 						{
 							adjusted = first_person_weapon_adjust_light(
 								light->object_index,
@@ -1595,7 +1606,11 @@ void lights_preprocess_scene(
 
 					light->rasterizer_light_index = rasterizer_light_submit(
 						&light_parameters);
-					debug_rasterizer_light_count = light->rasterizer_light_index + 1;
+					/* port: not a light the window had no room for (NONE): the
+					count would go to 0, and every object's lights would fail
+					render_objects.c's check of their indices against it */
+					if (light->rasterizer_light_index != NONE)
+						debug_rasterizer_light_count = light->rasterizer_light_index + 1;
 					/* port: the clusters it reaches only through a closed
 					door, from its light partition's sphere, which its passes
 					over the level and the objects there then leave out
@@ -1631,14 +1646,14 @@ void lights_preprocess_scene(
 				lights_port.radius_writes++;
 			}
 
-			if (definition->lens_flare.index != NONE)
+			if (definition->lens_flare.index != NONE HALO2(&& !__extension__ ({ boolean h2_flare_hidden(void const *, long); /* port: a Halo 2 flare not shown on a first-person weapon (h2_dual_fp.c) */ h2_flare_hidden(lens_flare_definition_get(definition->lens_flare.index), light->object_index); })))
 			{
 				struct rasterizer_lens_flare_submit_parameters lens_flare_parameters;
 
 				lens_flare_parameters.definition = lens_flare_definition_get(
 					definition->lens_flare.index);
 				lens_flare_parameters.compressed_light_color =
-					real_a_rgb_color_to_pixel32(lens_flare_scale, &light->color);
+					real_a_rgb_color_to_pixel32(lens_flare_scale, HALO2_ELSE((real_rgb_color const *)h2_light_flare_color(definition, intensity, lens_flare_scale, &light->color.red), &light->color));
 				lens_flare_parameters.compressed_light_scale =
 					compress_real_to_int8(intensity);
 				lens_flare_parameters.compressed_window_index = (byte)render.window_index;
@@ -1676,7 +1691,7 @@ void lights_preprocess_scene(
 						{
 							lens_flare_parameters.compressed_window_index |=
 								LENS_FLARE_FIRST_PERSON_MARKER_FLAG;
-							lights_port_first_person_flare_positions(markers, marker_count);
+							lights_port_first_person_flare_positions(markers, marker_count); HALO2(if (h2_lens_flare_not_first_person(lens_flare_parameters.definition)) marker_count = NONE; /* (none, here or at the unseen weapon) */)
 						}
 					}
 					if (!marker_count)
@@ -1818,7 +1833,7 @@ void lights_queue_lens_flare(
 	}
 
 	return;
-}
+} HALO2(static boolean light_particle_halo2( real_point3d const *position, real_rgb_color *light, real_rgb_color *diffuse, boolean block) { short lightmap_index; short material_index; long surface_index; real s; real t; real_point3d collision_point; struct structure_bsp *structure; struct structure_lightmap *lightmap; struct structure_material *material; struct bitmap_data *lightmap_bitmap; char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL; float c[3]; short k; if (!scenario || scenario[0] != 'h' || (strncmp(scenario, "h2\\", 3) && (strncmp(scenario, "h3\\", 3) || HALO_ENV_ONCE("HALO_H3_PARTICLE_LIGHT_OLD"))) || HALO_ENV_ONCE("HALO_H2_PARTICLE_LIGHT_OLD")) return FALSE; light->red = light->green = light->blue = 0.6f; /* port: and its ground's texture, for one tinted by it (0.75 where it has none) */ diffuse->red = diffuse->green = 0.75f, diffuse->blue = 0.82f; structure = global_structure_bsp_get(); if (!h2_lighting_overbright() || !structure_test_vector(position, &lightmap_sample_raycast_down, &collision_point, &lightmap_index, &material_index, &surface_index, &s, &t) || structure->lightmap_group.index == NONE || lightmap_index < 0 || lightmap_index >= structure->lightmaps.count) { return TRUE; } lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, lightmap_index, struct structure_lightmap); if (lightmap->bitmap_index == NONE || material_index < 0 || material_index >= lightmap->materials.count || surface_index < 0 || surface_index >= structure->surfaces.count) { return TRUE; } material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, material_index, struct structure_material); lightmap_bitmap = bitmap_group_try_and_get_bitmap(structure->lightmap_group.index, lightmap->bitmap_index); if (!lightmap_bitmap || !((block && texture_cache_bitmap_load(lightmap_bitmap)) || _texture_cache_bitmap_get_hardware_format(lightmap_bitmap, FALSE, FALSE))) { return TRUE; } { struct shader *shader = shader_definition_get(material->shader.index); if (shader->base.type == _shader_type_environment && shader_environment_definition_get(shader)->base_map.index != NONE) { long base_map = shader_environment_definition_get(shader)->base_map.index; struct bitmap_data *base_bitmap = bitmap_group_try_and_get_bitmap(base_map, (short)(material->permutation_index % bitmap_group_get(base_map)->bitmaps.count)); if (base_bitmap && ((block && texture_cache_bitmap_load(base_bitmap)) || _texture_cache_bitmap_get_hardware_format(base_bitmap, FALSE, FALSE))) sample_diffuse_texture(material, base_bitmap, TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface), s, t, diffuse); } } sample_lightmap(material, lightmap_bitmap, TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface), s, t, light); c[0] = light->red, c[1] = light->green, c[2] = light->blue; /* port: a Halo 3 level's lightmap texel is half its light's root (the frame's root, doubled by the texture pass): twice it, once (a casing lit at half its level's light was dark brown, not brass) */ if (scenario[1] != '3') h2_lighting_object_lightmap_color(c); for (k = 0; k < 3; k++) c[k] = PIN(2.0f * c[k], 0.0f, 1.0f); light->red = c[0], light->green = c[1], light->blue = c[2]; return TRUE; })
 
 void light_particle(
 	real_point3d const *position,
@@ -1834,7 +1849,7 @@ void light_particle(
 	real_point3d collision_point;
 
 	*light = *global_real_rgb_grey;
-	*diffuse = *global_real_rgb_grey;
+	*diffuse = *global_real_rgb_grey; HALO2(if (light_particle_halo2(position, light, diffuse, block)) return;)
 	if (structure_test_vector(
 		position,
 		&lightmap_sample_raycast_down,
@@ -2169,11 +2184,20 @@ static void light_compute_bounding_sphere(
 		: light->radius;
 
 	/* port: the clusters a light of the Light effects reaches, as far as it
-	lights (a glow's radius is its own) */
+	lights (a glow's radius is its own). A muzzle flash, an emitter, a
+	Covenant bolt's or a rocket's light of its own reaches as far as it was
+	made to, not as far as the map's light it borrowed (from GulchCE by
+	chestahh, granted 2026-11-26) */
 	if (maximum)
 	{
 		if (TEST_FLAG(light->flags, _point_light_port_glow_bit))
 			light_radius = MAX(light_radius, light->intensity_scale);
+#ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
+		light_radius = muzzle_lighting_radius(light_index, light_radius);
+		light_radius = covenant_emitter_lighting_radius(light_index, light_radius);
+		light_radius = covenant_lighting_radius(light_index, light->object_index, light_radius);
+		light_radius = rocket_lighting_radius(light_index, light->object_index, light_radius);
+#endif
 		light_radius = plasma_lighting_radius(light_index, light->object_index, light_radius);
 	}
 
@@ -2417,11 +2441,23 @@ static void port_dynamic_lights_choose(
 	counted_most = MAX(counted_most, count);
 	if (counted_frames >= 300)
 	{
-		platform_log("lights: %.1f dynamic lights a frame (%ld the most), %.1f of them the first-person weapon's; %.1f let "
-			"go by display.dynamic_light_limit (%ld), %.1f more lit without their specular by "
-			"display.specular_light_limit (%ld)", (double)counted_dynamic / counted_frames, counted_most,
-			(double)counted_first_person / counted_frames, (double)counted_dropped / counted_frames, limit,
-			(double)counted_unshone / counted_frames, specular_limit);
+		/* port: not on a dedicated server, which draws nothing (its log had
+		this line every few seconds; port/linux/host/dedicated.c, in the
+		builds with the game browser) */
+#ifdef HALO_GAME_BROWSER
+		boolean dedicated_server_active(void);
+		boolean said = !dedicated_server_active();
+#else
+		boolean said = TRUE;
+#endif
+		if (said)
+		{
+			platform_log("lights: %.1f dynamic lights a frame (%ld the most), %.1f of them the first-person weapon's; "
+				"%.1f let go by display.dynamic_light_limit (%ld), %.1f more lit without their specular by "
+				"display.specular_light_limit (%ld)", (double)counted_dynamic / counted_frames, counted_most,
+				(double)counted_first_person / counted_frames, (double)counted_dropped / counted_frames, limit,
+				(double)counted_unshone / counted_frames, specular_limit);
+		}
 		counted_frames = counted_dynamic = counted_dropped = counted_unshone = counted_first_person = counted_most = 0;
 	}
 }
@@ -3146,15 +3182,26 @@ void lights_prepare_for_object_dynamic(
 		lighting->point_light_count = kept;
 	}
 #endif
-	for (light_index = 0; light_index < lighting->point_light_count; light_index++)
+	/* port: as the rasterizer's lights, leaving out any the window had no
+	room for (NONE): an object's list holds only lights that are drawn */
 	{
-		lighting->point_light_indices[light_index] =
-			light_get(lighting->point_light_indices[light_index])->rasterizer_light_index;
+		short kept = 0;
+
+		for (light_index = 0; light_index < lighting->point_light_count; light_index++)
+		{
+			long rasterizer_index =
+				light_get(lighting->point_light_indices[light_index])->rasterizer_light_index;
+
+			if (rasterizer_index != NONE)
+				lighting->point_light_indices[kept++] = rasterizer_index;
+		}
+		lighting->point_light_count = kept;
 	}
 #ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
 	/* port: a unit (a player, an AI, a vehicle and who rides it, drawn with
-	its lighting) is lit by the Light effects no more than a little, and not
-	through a wall (plasma_lighting_unit_light); so is anything a biped rides */
+	its lighting) is lit by the game's own lights as on the Xbox and by the
+	Light effects' added glows at a third, and not through a wall
+	(plasma_lighting_unit_light); so is anything a biped rides */
 	if (TEST_FLAG(_object_mask_unit, object_get(object_index)->object.type) ||
 		light_port_carries_biped(object_index))
 	{
@@ -3228,7 +3275,8 @@ static void build_distant_lights(
 		object_light_ambient_base, 1.0f);
 	lighting->shadow_color.blue = PIN(1.0f - lighting->distant_lights[0].color.blue * 1.3f + ambient,
 		object_light_ambient_base, 1.0f);
-	if (TEST_FLAG(flags, _distant_lighting_brighten_bit))
+	HALO2({ /* port: on a Halo 2 level the shadow is cast along the lightmap's light at the object, as Halo 2's (h2_shadows.h); drawing only */ extern void h2_shadows_retail_direction(float *shadow_vector, float const *incident); h2_shadows_retail_direction(&lighting->shadow_vector.i, &radiosity_normal->i); })
+	HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, radiosity_accuracy, diffuse_color, radiosity_normal); if (TEST_FLAG(flags, _distant_lighting_brighten_bit))
 	{
 		brighten_real_rgb_color(&lighting->ambient_color, 0.2f);
 		brighten_real_rgb_color(&lighting->distant_lights[0].color, 0.3f);
@@ -3263,7 +3311,7 @@ boolean lights_distant_lighting_at_point(
 	short raycast_count;
 	short raycast_index;
 
-	if (structure_bsp->default_lighting.ambient_color.red != 0.0f)
+	HALO2_HOOK_OBJECT_SKY(position, structure_bsp); if (structure_bsp->default_lighting.ambient_color.red != 0.0f)
 	{
 		*lighting = structure_bsp->default_lighting;
 		lighting->distant_light_count = 2;
@@ -3349,7 +3397,7 @@ boolean lights_distant_lighting_at_point(
 							surface,
 							s,
 							t,
-							&lightmap_color);
+							&lightmap_color); HALO2_HOOK_OBJECT_LIGHTMAP(lightmap_color.n); HALO2({ void halo3_lightmap_sample_mark(short bitmap); halo3_lightmap_sample_mark(lightmap->bitmap_index); })
 						environment_vertex_compressed_get_normal(
 							structure_material_get_vertex(material, surface->vertex_indices[0]),
 							&normals[0]);
@@ -3414,7 +3462,7 @@ boolean lights_distant_lighting_at_point(
 							radiosity_accuracy,
 							&lightmap_color,
 							lighting);
-						result = TRUE;
+						result = TRUE; HALO2(if (h2_lighting_object_reject(lightmap_color.n)) { *lighting = structure_bsp->default_lighting; lighting->distant_light_count = 2; result = FALSE; })
 					}
 				}
 			}
@@ -3446,7 +3494,7 @@ void lights_prepare_for_object_static(
 		"c:\\halo\\SOURCE\\objects\\object_lights.c",
 		970,
 		lighting);
-	if (TEST_FLAG(object->object.flags, _object_static_lighting_raycast_sideways_bit))
+	HALO2_HOOK_OBJECT_STATIC_BEGIN(object_index, lighting) if (TEST_FLAG(object->object.flags, _object_static_lighting_raycast_sideways_bit))
 	{
 		SET_FLAG(flags, _distant_lighting_raycast_sideways_bit, TRUE);
 	}
@@ -3459,13 +3507,20 @@ void lights_prepare_for_object_static(
 	{
 		stubbs_looks_object_body_point(object_index, &body_point);
 		center = &body_point;
-	}
+	} HALO2(h2_lighting_object_type(object->object.type);)
 	sampled = lights_distant_lighting_at_point(
 		flags,
 		center,
 		lighting);
 	if (TEST_FLAG(object->object.flags, _object_static_lighting_recompute_bit))
 	{
+		/* (port, Halo 3 mode: fix1) a moving object's light - one sample,
+		under its centre - is Halo 3's probe there too, as a still one's
+		(halo3_object_light_after): it was the lightmap texel alone, and
+		the player's - what the first-person weapon and arms are lit by -
+		was black on five of the multiplayer maps' spawns (the sweep test,
+		12-10). HALO_H3_OBJECT_LIGHT_MOVING=0: as before */
+		HALO2({ void halo3_object_light_moving(long, struct render_lighting *); halo3_object_light_moving(object_index, lighting); })
 		return;
 	}
 	if (sampled)
@@ -3552,7 +3607,206 @@ void lights_prepare_for_object_static(
 	else if (sample_count == 0)
 	{
 		*lighting = sample;
-	}
+	} HALO2({ void halo3_object_light_after(long, struct render_lighting *); halo3_object_light_after(object_index, lighting); })
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 level's objects lit as Project Ark lights
+them (its object_lights.c lights_prepare_for_object_static): a cinematic's
+lit object by the script's lights, a PRT object (the windmill, the
+flywheels, the Scarab: its model flagged by h2_level.c) by its BSP's
+lighting environment at it - in place of this engine's sample
+(halo2_hooks.h). Not yet: an object with baked light lit by its vertices'
+baked colours (Ark's rasterizer_xbox_models.c, which needs the GL device's
+extra vertex stream), with its mean baked light for the relief and
+specular passes - that mean alone, without the vertices', drew Zanzibar's
+gate darker than Ark's */
+#include "models/model_definitions.h"
+boolean h2_lighting_overbright(void);
+boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3], float lighting[16]);
+boolean halo2_mode_active(void);
+
+boolean halo2_object_static_begin(
+	long object_index,
+	struct render_lighting *lighting)
+{
+	struct object_datum *object = object_get(object_index);
+
+	if (!halo2_mode_active())
+		return FALSE;
+	/* (port) a Halo 2 cinematic's lit object: its lights the script's
+	(h2_scripts.c: cinematic_lighting_set_*), HALO_H2_CINEMATIC_LIGHT_GAIN
+	times them */
+	{
+		extern boolean h2_scripts_cinematic_lighting(long object_index, float ambient[3], float primary_direction[3],
+			float primary[3], float secondary_direction[3], float secondary[3]);
+		float ambient[3], directions[2][3], colours[2][3];
+
+		struct object_definition const *lit_definition = object_definition_get(object->definition_index);
+
+		/* (a PRT model - the Scarab - is lit by its BSP's lighting environment
+		whatever the cutscene's lights: 03a's Scarab stood black against them,
+		grey in MCC, f0130) */
+		if (!(lit_definition->object.model.index != NONE &&
+				(model_definition_get(lit_definition->object.model.index)->flags & 0x80000000UL) && h2_lighting_overbright()) &&
+			h2_scripts_cinematic_lighting(object_index, ambient, directions[0], colours[0], directions[1], colours[1]))
+		{
+			static float gain = -1.0f;
+			int k, c;
+
+			if (gain < 0.0f)
+				gain = getenv("HALO_H2_CINEMATIC_LIGHT_GAIN") ? (float)atof(getenv("HALO_H2_CINEMATIC_LIGHT_GAIN")) : 2.0f;
+			csmemset(lighting, 0, sizeof(struct render_lighting));
+			lighting->distant_light_count = 2;
+			for (c = 0; c < 3; c++)
+				lighting->ambient_color.n[c] = PIN(ambient[c] * gain, 0.0f, 1.0f);
+			for (k = 0; k < 2; k++)
+			{
+				for (c = 0; c < 3; c++)
+				{
+					lighting->distant_lights[k].color.n[c] = PIN(colours[k][c] * gain, 0.0f, 1.0f);
+					lighting->distant_lights[k].direction.n[c] = directions[k][c];
+				}
+			}
+			lighting->shadow_vector = lighting->distant_lights[0].direction;
+			lighting->shadow_color.red = lighting->shadow_color.green = 1.0f;
+			/* (the mark of a cinematic's lights: h2_material_model_pass_program;
+			green, a hull's rather than a body's or what it holds) */
+			lighting->shadow_color.blue = 1.0009765625f;
+			if (!((_object_mask_biped | _object_mask_weapon) & FLAG(object_get(object_index)->object.type)))
+				lighting->shadow_color.green = 1.0009765625f;
+			lighting->reflection_tint_color.alpha = 1.0f;
+			lighting->reflection_tint_color.red = lighting->reflection_tint_color.green = lighting->reflection_tint_color.blue = 1.0f;
+			return TRUE;
+		}
+	}
+	/* (port) a Halo 2 PRT object (its model flagged by h2_level.c - the
+	Scarab, the flywheels, the windmill): lit by its BSP's lighting
+	environment, Halo 2's spherical harmonics as the BSP's default lighting
+	(h2_lighting_prt_environment), times HALO_H2_PRT_LIGHT_GAIN */
+	{
+		struct object_definition const *definition = object_definition_get(object->definition_index);
+		struct structure_bsp *bsp = global_structure_bsp_get();
+
+		if (definition->object.model.index != NONE && bsp && h2_lighting_overbright() &&
+			(model_definition_get(definition->object.model.index)->flags & 0x80000000UL))
+		{
+			static float gain = -1.0f;
+			int k, c;
+
+			if (gain < 0.0f)
+				gain = getenv("HALO_H2_PRT_LIGHT_GAIN") ? (float)atof(getenv("HALO_H2_PRT_LIGHT_GAIN")) : 1.0f;
+			*lighting = bsp->default_lighting;
+			lighting->distant_light_count = 2;
+			/* (Halo 2's: the lighting environment at the object - the nearest
+			of its BSP's samples and the one across from it, blended
+			(h2_lighting_prt_object); the BSP's average only with none) */
+			{
+				float environment[16];
+
+				if (h2_lighting_prt_object(global_structure_bsp_index, object->object.position.n, environment))
+				{
+					for (c = 0; c < 3; c++)
+					{
+						lighting->ambient_color.n[c] = environment[c];
+						lighting->distant_lights[0].color.n[c] = environment[4 + c];
+						lighting->distant_lights[0].direction.n[c] = environment[7 + c];
+						lighting->distant_lights[1].color.n[c] = environment[10 + c];
+						lighting->distant_lights[1].direction.n[c] = environment[13 + c];
+					}
+				}
+			}
+			for (c = 0; c < 3; c++)
+			{
+				lighting->ambient_color.n[c] = PIN(lighting->ambient_color.n[c] * gain, 0.0f, 1.0f);
+				for (k = 0; k < 2; k++)
+					lighting->distant_lights[k].color.n[c] = PIN(lighting->distant_lights[k].color.n[c] * gain, 0.0f, 1.0f);
+			}
+			lighting->shadow_vector = lighting->distant_lights[0].direction;
+			lighting->shadow_color.red = lighting->shadow_color.green = lighting->shadow_color.blue = 1.0f;
+			lighting->reflection_tint_color.alpha = 1.0f;
+			lighting->reflection_tint_color.red = lighting->reflection_tint_color.green = lighting->reflection_tint_color.blue = 1.0f;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+
+/* (port, Halo 3 mode: Project Ark's object_lights.c) the last lightmap
+sample under an object: its lightmap's bitmap and coordinate, where Project
+Ark's h3_object_light.c reads Halo 3's lightprobe; a Halo 3 level's object
+then lit from Halo 3's own probes (HALO_H3_OBJECT_LIGHT=0: as sampled) */
+static struct
+{
+	boolean valid;
+	short bitmap;
+	float u, v;
+	/* (the ground's own colour at that place: its base map's texel as the level holds it) */
+	float ground[3];
+} halo3_lightmap_sample;
+
+void halo3_lightmap_sample_ground(
+	real const *rgb)
+{
+	halo3_lightmap_sample.ground[0] = rgb[0];
+	halo3_lightmap_sample.ground[1] = rgb[1];
+	halo3_lightmap_sample.ground[2] = rgb[2];
+}
+
+void halo3_lightmap_sample_at(
+	real u,
+	real v)
+{
+	halo3_lightmap_sample.u = u;
+	halo3_lightmap_sample.v = v;
+}
+
+void halo3_lightmap_sample_mark(
+	short bitmap)
+{
+	halo3_lightmap_sample.valid = TRUE;
+	halo3_lightmap_sample.bitmap = bitmap;
+}
+
+void halo3_object_light_reset(
+	void)
+{
+	halo3_lightmap_sample.valid = FALSE;
+}
+
+void halo3_object_light_after(
+	long object_index,
+	struct render_lighting *lighting);
+
+void halo3_object_light_moving(
+	long object_index,
+	struct render_lighting *lighting)
+{
+	static int moving = -1;
+
+	if (moving < 0)
+		moving = !(getenv("HALO_H3_OBJECT_LIGHT_MOVING") && !atoi(getenv("HALO_H3_OBJECT_LIGHT_MOVING")));
+	if (moving)
+		halo3_object_light_after(object_index, lighting);
+	else
+		halo3_lightmap_sample.valid = FALSE;
+}
+
+void halo3_object_light_after(
+	long object_index,
+	struct render_lighting *lighting)
+{
+	boolean h3_level_direct_loaded(void);
+	boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
+		float u, float v, float const ground[3]);
+
+	if (h3_level_direct_loaded())
+		h3_object_light(object_index, lighting, halo3_lightmap_sample.valid, halo3_lightmap_sample.bitmap,
+			halo3_lightmap_sample.u, halo3_lightmap_sample.v, halo3_lightmap_sample.ground);
+	halo3_lightmap_sample.valid = FALSE;
+}
+
+#endif

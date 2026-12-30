@@ -88,7 +88,7 @@ Each entry of `files`:
 |---|---|
 | `map` | Optional. The map's name as the game names it online: `prisoner` (Xbox), `<file>@ce` (Custom Edition), `<file>@<pack>` (an Xbox map pack, such as `bloodgulch@cex`). Left out for a pack's other files (`ui.map`, `maplist.txt`). |
 | `title` | Optional. The map's name for people ("Abyss"), up to 48 printable characters. |
-| `folder` | Where the file goes, next to the game's `maps` folder: `maps` (Xbox), `maps_ce` (Custom Edition) or `maps_<pack>` (an Xbox map pack: `maps_cex`; `<pack>` is 1 to 16 of `a-z`, `0-9`). |
+| `folder` | Where the file goes, by the game's name for the folder: `maps` (Xbox, `assets_halo/maps`), `maps_ce` (Custom Edition, `assets_halo/ce`) or `maps_<pack>` (an Xbox map pack: `maps_cex`, in `assets_halo/cex`; `<pack>` is 1 to 16 of `a-z`, `0-9`). The names are the same on every build; the consoles keep these folders under their old names. |
 | `file` | The file's name: 1 to 40 of `a-z`, `0-9`, `_`, `-`, `.`, not starting with `.`, no `..`, ending in `.map` or `.txt`. |
 | `size` | The file's size in bytes, 1 to 1073741824. Required unless `source` is `own`. |
 | `sha256` | The file's SHA-256, 64 lowercase hex digits. Required unless `source` is `own`. |
@@ -146,18 +146,24 @@ When you pick a game whose playlist has a manifest, before joining:
    is there with the listed size. A file that is there with another size is
    a different version: it is never replaced, and is shown as such.
 3. If files are missing, it asks: "This playlist uses N maps. M aren't
-   installed (X MB): ... Download from Chupathingy?", with Yes, No and
-   Don't ask again. `own` files are listed as "Needs your own copy of
+   installed (X MB): ... Download from Chupathingy?", with YES, NO and a
+   DON'T ASK AGAIN FOR MAPS box. `own` files are listed as "Needs your own copy of
    <pack>".
 4. Yes downloads each missing file from its source into a temporary file,
    checks its size and SHA-256 against the manifest, and only then moves it
    into place. A file that does not match is deleted. Nothing outside the
    manifest's folders and names is ever written.
-5. Then it joins the game. No still joins it, with whatever maps you have.
+5. Then it joins the game. NO still joins it, with whatever maps you have.
 
-`network.playlist_downloads` in config.toml decides: `"ask"` (the
-default), `"always"` (download without asking) or `"never"` (don't check
-playlists). It is separate from `network.map_downloads`, which is about a
-single missing Custom Edition map.
+MAP DOWNLOADS in SETTINGS > NETWORK SETUP (`network.map_downloads` in
+config.toml) decides, as it does for a single missing Custom Edition map:
+`"ask"` (the default), `"always"` (download without asking) or `"never"`
+(don't check playlists). Don't ask again writes it there. An older file's
+`network.playlist_downloads` still counts: alone while
+`network.map_downloads` isn't set, and with both set the stricter of the
+two (never, then ask, then always). Choosing MAP DOWNLOADS (or its
+defaults) comments that older line out, so the choice decides from then
+on. `HALO_NET_PLAYLIST_DOWNLOADS` still works over both; new files don't
+have it.
 
 Desktop and Android builds do this. Console builds don't yet.

@@ -303,7 +303,12 @@ struct rasterizer_environment_fog_screen_window
 	struct rasterizer_environment_fog_screen_wind wind;
 };
 
-struct shader_transparent_chicago_definition
+/* port: a model shader's fields the fog reads (this unit's
+_shader_type_transparent_chicago is 4, the model shaders' type). Named for
+what it is: under the chicago shaders' name, the big-endian consoles' swap
+tables (tools/tag_swap_generate.py) took its 0xB4 bytes for a chicago
+shader's, which has 0x6C, and swapped past the end of every one */
+struct environment_fog_model_shader_definition
 {
 	struct shader shader;
 	byte flags;
@@ -366,7 +371,7 @@ typedef char rasterizer_environment_fog_screen_window_layers_offset_assert[
 typedef char rasterizer_environment_fog_screen_window_wind_offset_assert[
 	offsetof(struct rasterizer_environment_fog_screen_window, wind) == 0x2C ? 1 : -1];
 typedef char rasterizer_environment_fog_chicago_map_scale_offset_assert[
-	offsetof(struct shader_transparent_chicago_definition, map_u_scale) == 0x9C ? 1 : -1];
+	offsetof(struct environment_fog_model_shader_definition, map_u_scale) == 0x9C ? 1 : -1];
 #ifndef HALO_64BIT
 typedef char rasterizer_environment_fog_model_skinning_size_assert[
 	sizeof(struct render_skinning) == 0x8 ? 1 : -1];
@@ -1506,14 +1511,14 @@ void _rasterizer_environment_fog_screen_begin(
 
 					if (group->shader->base.type == _shader_type_transparent_chicago &&
 						!TEST_FLAG(
-							((struct shader_transparent_chicago_definition *)
+							((struct environment_fog_model_shader_definition *)
 								shader_get_and_verify_type(
 									group->shader,
 									_shader_type_transparent_chicago))->flags,
 							_shader_transparent_chicago_no_fog_bit))
 					{
-						struct shader_transparent_chicago_definition const *chicago =
-							(struct shader_transparent_chicago_definition *)group->shader;
+						struct environment_fog_model_shader_definition const *chicago =
+							(struct environment_fog_model_shader_definition *)group->shader;
 
 						{
 							D3DDevice_SetRenderState_PSTextureModes(0x21);

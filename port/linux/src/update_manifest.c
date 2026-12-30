@@ -518,6 +518,90 @@ static int manifest_nightly_tag(const char *tag, const char *version)
 	return !strcmp(tag, "nightly") || !strcmp(tag, "nightly-debug");
 }
 
+/* ---------- what's new */
+
+/* a string's text (raw, length bytes, with its escapes) as one plain line:
+the escapes \" \\ \/ read as themselves, the others and anything not
+printable ASCII as a space, runs of spaces as one; at most size - 1 bytes */
+static void manifest_plain_line(const char *raw, size_t length, char *line, size_t size)
+{
+	size_t at, used = 0;
+
+	for (at = 0; at < length && used + 1 < size; at++)
+	{
+		char c = raw[at];
+
+		if (c == '\\' && at + 1 < length)
+		{
+			char next = raw[++at];
+
+			if (next == 'u')
+				at = at + 4 < length ? at + 4 : length;
+			c = next == '"' || next == '\\' || next == '/' ? next : ' ';
+		}
+		else if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7e)
+		{
+			c = ' ';
+		}
+		if (c == ' ' && (!used || line[used - 1] == ' '))
+			continue;
+		line[used++] = c;
+	}
+	while (used && line[used - 1] == ' ')
+		used--;
+	line[used] = 0;
+}
+
+int update_manifest_notes(const char *text, size_t length, char lines[][UPDATE_NOTE_SIZE], int maximum)
+{
+	struct manifest_json json;
+	int count = 0;
+
+	if (!text || maximum <= 0)
+		return 0;
+	json.at = text;
+	json.end = text + length;
+	json.depth = 0;
+	if (!manifest_take(&json, '{') || manifest_take(&json, '}'))
+		return 0;
+	do
+	{
+		const char *key;
+		size_t key_length;
+		int escaped;
+
+		if (!manifest_string(&json, &key, &key_length, &escaped) || !manifest_take(&json, ':'))
+			return 0;
+		if (!manifest_is(key, key_length, "notes"))
+		{
+			if (!manifest_skip(&json))
+				return 0;
+			continue;
+		}
+		/* (anything but a list of strings: no notes) */
+		if (!manifest_take(&json, '['))
+			return 0;
+		if (manifest_take(&json, ']'))
+			return 0;
+		do
+		{
+			const char *raw;
+			size_t raw_length;
+
+			if (!manifest_string(&json, &raw, &raw_length, &escaped))
+				return 0;
+			if (count < maximum)
+			{
+				manifest_plain_line(raw, raw_length, lines[count], UPDATE_NOTE_SIZE);
+				if (lines[count][0])
+					count++;
+			}
+		} while (manifest_take(&json, ','));
+		return manifest_take(&json, ']') ? count : 0;
+	} while (manifest_take(&json, ','));
+	return 0;
+}
+
 int update_manifest_find(const char *text, size_t length, const char *version, const char *platform,
 	const char *configuration, const char *kind, char *tag, size_t tag_size, char *name, size_t name_size,
 	unsigned long long *size, char *sha256, size_t sha256_size, char *main_name, size_t main_size, char *error,
@@ -760,6 +844,54 @@ int update_version_newer(const char *version, const char *current)
 	int comparable;
 
 	return update_version_compare(version, current, &comparable) > 0 && comparable;
+}
+
+/* a release's made time (GitHub's created_at for it, its commit's date:
+2026-11-26T02:15:07Z) as a serial, YYYYMMDDHHMM; 0 if it is not one */
+static int version_made_serial(const char *made, unsigned long long *serial)
+{
+	static const char shape[] = "dddd-dd-ddTdd:dd";
+	size_t index;
+
+	*serial = 0;
+	if (!made)
+		return 0;
+	for (index = 0; shape[index]; index++)
+	{
+		if (shape[index] == 'd' ? made[index] < '0' || made[index] > '9' : made[index] != shape[index])
+			return 0;
+		if (shape[index] == 'd')
+			*serial = *serial * 10 + (unsigned long long)(made[index] - '0');
+	}
+	return version_serial_valid(*serial);
+}
+
+int update_release_newer(const char *release, const char *made, const char *current)
+{
+	struct update_version build;
+	unsigned long long serial;
+
+	if (!update_version_newer(release, current))
+		return 0;
+	/* (a release's build, or a version that is not a release's, or no made
+	time: by the order alone, as before) */
+	if (!update_version_release(release) || !version_parse(current, &build) || !build.prerelease ||
+		!version_made_serial(made, &serial))
+	{
+		return 1;
+	}
+	/* (a test build or a nightly made after the release's commit was has
+	it: the release is newer only when it was made after the build) */
+	return serial > build.serial;
+}
+
+int update_feed_newer(const char *feed, const char *release, const char *made, const char *current)
+{
+	int comparable, order = update_version_compare(feed, release, &comparable);
+
+	if (!comparable || order > 0)
+		return 1;
+	return order < 0 && !update_version_release(current) && !update_release_newer(release, made, feed);
 }
 
 int update_version_release(const char *text)

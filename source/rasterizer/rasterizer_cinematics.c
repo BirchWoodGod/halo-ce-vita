@@ -295,6 +295,7 @@ struct rasterizer_cinematic_screen_effect_parameters *rasterizer_screen_effect_g
 	{
 		real convolution_fraction;
 		real filter_fraction;
+		boolean blur_dropped = FALSE;
 
 		if (cinematic_screen_effect_globals->convolution_time[1] !=
 			cinematic_screen_effect_globals->convolution_time[0])
@@ -363,14 +364,15 @@ struct rasterizer_cinematic_screen_effect_parameters *rasterizer_screen_effect_g
 		}
 		else
 		{
+			/* port: the blur (convolution) and the video effect work with one
+			window only, and the Xbox stopped the game here with more (a
+			script's blurred effect in split screen, or a co-op client's
+			effect turned on a tick before its cutscene went to one window).
+			With more than one, a copy without them is drawn instead (below):
+			the tint, light enhancement, desaturation and fades stay */
 			if (main_get_window_count() > 1)
 			{
-				display_assert(
-					"### FATAL_ERROR screen effects can't use convolution when main_get_window_count>1\r\nmaybe you forgot to turn off the cinematic screen effect?",
-					"c:\\halo\\SOURCE\\rasterizer\\rasterizer_cinematics.c",
-					336,
-					TRUE);
-				system_exit(-1);
+				blur_dropped = TRUE;
 			}
 
 			parameters = &cinematic_screen_effect_globals->parameters;
@@ -382,6 +384,24 @@ struct rasterizer_cinematic_screen_effect_parameters *rasterizer_screen_effect_g
 		{
 			parameters->filter_light_enhancement_intensity = 0.0f;
 			parameters->filter_desaturation_intensity = 0.0f;
+		}
+
+		if (blur_dropped)
+		{
+			static struct rasterizer_cinematic_screen_effect_parameters split_screen_parameters;
+			static boolean said = FALSE;
+
+			split_screen_parameters = *parameters;
+			split_screen_parameters.convolution_radius = 0.0f;
+			split_screen_parameters.convolution_type = 0;
+			split_screen_parameters.convolution_extra_passes = 0;
+			split_screen_parameters.video_on = FALSE;
+			if (!said)
+			{
+				said = TRUE;
+				error(_error_silent, "a cinematic screen effect's blur is not drawn in split screen");
+			}
+			return &split_screen_parameters;
 		}
 
 		return parameters;

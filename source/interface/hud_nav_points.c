@@ -129,6 +129,9 @@ symbols in this file:
 #endif
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "mcc_campaign.h"
+#include "memory/crc.h"
+#include "game/game.h"
+#include "game_state_tail.h" /* port: port/linux/include/game_state_tail.h */
 
 /* ---------- constants */
 
@@ -207,6 +210,58 @@ struct hud_nav_point_player_datum
 	struct hud_nav_point_datum nav_points[MAXIMUM_NUMBER_OF_NAV_POINTS];
 };
 
+/* port: a script shows up to 64 nav points to each local player, not the
+Xbox's 4: campaign, co-op and a custom map's scripts can mark more places at
+once (a multiplayer game's goals are the game engine's, not these). The
+Xbox's 4 stay where they were, in the game state's "hud nav points" of its
+size, so the allocation checksum and every older saved game are as they
+were; the 60 more of each local player are in the game state's unused tail
+(port/linux/include/game_state_tail.h), which every checkpoint, revert and
+saved game carries. A slot past the 4 is taken only when the 4 are full, so
+a map whose scripts show no more than 4 (every Xbox map) keeps its nav
+points where the Xbox did, and nothing changes for it.
+
+A saved game whose tail lacks the magic word, or whose stamp (the game time
+and the 4 slots' checksum, written as it was saved) does not match it, was
+saved by a build without the 60 (or carried a stale tail through one): it
+loads with them empty. With no room in the tail, they are this file's own,
+emptied at every load. The console keeps the Xbox's game state, so it keeps
+the Xbox's 4. */
+#ifndef HALO_XBOX_CONSOLE
+#define HUD_NAV_POINT_EXTRA_SLOTS 60
+#else
+#define HUD_NAV_POINT_EXTRA_SLOTS 0
+#endif
+
+enum
+{
+	HUD_NAV_POINT_SLOTS = MAXIMUM_NUMBER_OF_NAV_POINTS + HUD_NAV_POINT_EXTRA_SLOTS,
+};
+
+/* (the game state's "hud nav points" keeps the Xbox's size) */
+typedef char hud_nav_point_data_size_assert[
+	sizeof(struct hud_nav_point_player_datum) * MAXIMUM_NUMBER_OF_LOCAL_PLAYERS == 0xC0 ? 1 : -1];
+
+#if HUD_NAV_POINT_EXTRA_SLOTS
+enum
+{
+	HUD_NAV_POINT_EXTRAS_MAGIC = 0x6E617678, /* 'navx' */
+};
+
+struct hud_nav_point_extras
+{
+	unsigned long magic;
+	unsigned long size;
+	/* (at the last save: the game time, and the Xbox slots' checksum) */
+	long saved_time;
+	unsigned long saved_checksum;
+	struct hud_nav_point_datum nav_points[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS][HUD_NAV_POINT_EXTRA_SLOTS];
+};
+
+typedef char hud_nav_point_extras_fit[
+	GAME_STATE_TAIL_NAV_POINTS_OFFSET + sizeof(struct hud_nav_point_extras) <= GAME_STATE_TAIL_HEAD_BYTES ? 1 : -1];
+#endif
+
 struct hud_nav_object_datum
 {
 	byte unused[0xB6];
@@ -229,9 +284,18 @@ extern struct hud_globals_definition *hud_globals;
 
 static struct hud_nav_point_player_datum *nav_point_data;
 
+#if HUD_NAV_POINT_EXTRA_SLOTS
+/* port: the slots past the Xbox's 4 (above): in the tail, or else
+nav_point_extras_own */
+static struct hud_nav_point_extras *nav_point_extras;
+static struct hud_nav_point_extras nav_point_extras_own;
+#endif
+
 /* ---------- private code */
 
-short find_nav_point(
+/* port: find_nav_point's search, with no error for a nav point the map's
+HUD does not have */
+short hud_nav_point_index(
 	char const *name)
 {
 	short nav_index = NONE;
@@ -252,6 +316,15 @@ short find_nav_point(
 			}
 		}
 	}
+
+	return nav_index;
+}
+
+short find_nav_point(
+	char const *name)
+{
+	/* port: its search is hud_nav_point_index's */
+	short nav_index = hud_nav_point_index(name);
 
 	if (nav_index==NONE)
 	{
@@ -294,6 +367,66 @@ struct hud_nav_point_player_datum *get_nav_point_datum(
 	return &nav_point_data[local_player_index];
 }
 
+/* port: a local player's nav point slot: the Xbox's 4 first, then the rest
+(above); NULL past the last */
+static struct hud_nav_point_datum *hud_nav_point_slot(
+	short local_player_index,
+	short slot)
+{
+	if (slot < MAXIMUM_NUMBER_OF_NAV_POINTS)
+		return &get_nav_point_datum(local_player_index)->nav_points[slot];
+#if HUD_NAV_POINT_EXTRA_SLOTS
+	if (slot < HUD_NAV_POINT_SLOTS && nav_point_extras)
+		return &nav_point_extras->nav_points[local_player_index][slot - MAXIMUM_NUMBER_OF_NAV_POINTS];
+#endif
+	return NULL;
+}
+
+#if HUD_NAV_POINT_EXTRA_SLOTS
+static void hud_nav_point_extras_clear(
+	void)
+{
+	csmemset(nav_point_extras, NONE, sizeof(*nav_point_extras));
+	nav_point_extras->magic = HUD_NAV_POINT_EXTRAS_MAGIC;
+	nav_point_extras->size = sizeof(*nav_point_extras);
+	nav_point_extras->saved_time = NONE;
+	nav_point_extras->saved_checksum = 0;
+}
+
+static unsigned long hud_nav_point_retail_checksum(
+	void)
+{
+	unsigned long checksum;
+
+	crc_new(&checksum);
+	crc_checksum_buffer(&checksum, nav_point_data, 0xC0);
+	return checksum;
+}
+
+/* the slots' place: in the tail past OpenSauce's (game_state_tail.h), once
+the game state's allocations are all made */
+static void hud_nav_point_extras_place(
+	void)
+{
+	unsigned long used = 0, capacity = 0, offset;
+	byte *image = game_state_port_cpu_region(&used, &capacity);
+	struct hud_nav_point_extras *place = NULL;
+
+	offset = GAME_STATE_TAIL_HEAD(used) + GAME_STATE_TAIL_NAV_POINTS_OFFSET;
+	if (image && used <= capacity && offset <= capacity && sizeof(struct hud_nav_point_extras) <= capacity - offset)
+		place = (struct hud_nav_point_extras *)(image + offset);
+	if (place != nav_point_extras)
+	{
+		if (!place)
+		{
+			error(_error_silent, "hud: no room in the game state's tail: nav points past %d aren't kept "
+				"with a checkpoint", MAXIMUM_NUMBER_OF_NAV_POINTS);
+		}
+		nav_point_extras = place ? place : &nav_point_extras_own;
+	}
+}
+#endif
+
 static void hud_activate_nav_point(
 	short nav_index,
 	long player_index,
@@ -308,14 +441,14 @@ static void hud_activate_nav_point(
 		if (local_player_index>=0 && local_player_index<MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
 			reference_index!=NONE && nav_index!=NONE)
 		{
-			struct hud_nav_point_player_datum *datum = get_nav_point_datum(local_player_index);
 			short empty_index = NONE;
 			short index;
+			struct hud_nav_point_datum *nav_point;
 
-			for (index = 0; index<MAXIMUM_NUMBER_OF_NAV_POINTS; index++)
+			/* port: every slot (above); an empty one of the Xbox's 4 as
+			the Xbox took it (the last), else the first empty past them */
+			for (index = 0; (nav_point = hud_nav_point_slot(local_player_index, index))!=NULL; index++)
 			{
-				struct hud_nav_point_datum *nav_point = &datum->nav_points[index];
-
 				if (nav_point->type==type && nav_point->reference_index==reference_index)
 				{
 					nav_point->nav_index = nav_index;
@@ -324,13 +457,16 @@ static void hud_activate_nav_point(
 					return;
 				}
 
-				if (nav_point->type==NONE)
+				if (nav_point->type==NONE &&
+					(index<MAXIMUM_NUMBER_OF_NAV_POINTS || empty_index==NONE))
+				{
 					empty_index = index;
+				}
 			}
 
 			if (empty_index!=NONE)
 			{
-				struct hud_nav_point_datum *nav_point = &datum->nav_points[empty_index];
+				nav_point = hud_nav_point_slot(local_player_index, empty_index);
 
 				nav_point->type = type;
 				nav_point->reference_index = reference_index;
@@ -406,13 +542,11 @@ static void hud_deactivate_nav_point(
 		if (local_player_index>=0 && local_player_index<MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
 			reference_index!=NONE)
 		{
-			struct hud_nav_point_player_datum *datum = get_nav_point_datum(local_player_index);
 			short index;
+			struct hud_nav_point_datum *nav_point;
 
-			for (index = 0; index<MAXIMUM_NUMBER_OF_NAV_POINTS; index++)
+			for (index = 0; (nav_point = hud_nav_point_slot(local_player_index, index))!=NULL; index++)
 			{
-				struct hud_nav_point_datum *nav_point = &datum->nav_points[index];
-
 				if (nav_point->type==type && nav_point->reference_index==reference_index)
 				{
 					nav_point->type = NONE;
@@ -464,8 +598,80 @@ void hud_initialize_nav_points_for_new_map(
 	void)
 {
 	csmemset(nav_point_data, NONE, 0xC0);
+#if HUD_NAV_POINT_EXTRA_SLOTS
+	hud_nav_point_extras_place();
+	hud_nav_point_extras_clear();
+#endif
 
 	return;
+}
+
+/* port: the stamp a load checks (above), as a checkpoint or saved game is
+written (game_state.c) */
+void hud_nav_points_game_state_saving(
+	void)
+{
+#if HUD_NAV_POINT_EXTRA_SLOTS
+	if (nav_point_extras && nav_point_data)
+	{
+		nav_point_extras->saved_time = game_time_initialized() ? game_time_get() : NONE;
+		nav_point_extras->saved_checksum = hud_nav_point_retail_checksum();
+	}
+#endif
+}
+
+/* port: the slots past the 4 as a checkpoint or saved game left them: kept
+when its tail has them, stamped as this game state; else empty (above) */
+void hud_nav_points_game_state_loaded(
+	void)
+{
+#if HUD_NAV_POINT_EXTRA_SLOTS
+	if (!nav_point_extras || !nav_point_data)
+		return;
+	if (nav_point_extras == &nav_point_extras_own)
+	{
+		hud_nav_point_extras_clear();
+		return;
+	}
+	if (nav_point_extras->magic != HUD_NAV_POINT_EXTRAS_MAGIC ||
+		nav_point_extras->size != sizeof(*nav_point_extras) ||
+		nav_point_extras->saved_time != (game_time_initialized() ? game_time_get() : NONE) ||
+		nav_point_extras->saved_checksum != hud_nav_point_retail_checksum())
+	{
+		error(_error_silent, "hud: the saved game has no nav points past %d of this build's: they start empty",
+			MAXIMUM_NUMBER_OF_NAV_POINTS);
+		hud_nav_point_extras_clear();
+		return;
+	}
+	{
+		struct scenario *scenario = global_scenario_get();
+		short local_player_index;
+		short slot;
+
+		/* (a stamped one is this build's, but its references are checked
+		as any saved game's would be) */
+		for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+		{
+			for (slot = 0; slot < HUD_NAV_POINT_EXTRA_SLOTS; slot++)
+			{
+				struct hud_nav_point_datum *nav_point = &nav_point_extras->nav_points[local_player_index][slot];
+				boolean valid = nav_point->type==NONE ||
+					(hud_globals && nav_point->nav_index>=0 && nav_point->nav_index<hud_globals->waypoint.arrows.count &&
+					(nav_point->type==_hud_nav_point_type_object ||
+					(nav_point->type==_hud_nav_point_type_flag && scenario &&
+						nav_point->reference_index>=0 && nav_point->reference_index<scenario->cutscene_flags.count) ||
+					(nav_point->type==_hud_nav_point_type_game_engine_flag && nav_point->reference_index>=0)));
+
+				if (!valid)
+				{
+					nav_point->type = NONE;
+					nav_point->reference_index = NONE;
+					nav_point->nav_index = NONE;
+				}
+			}
+		}
+	}
+#endif
 }
 
 void hud_dispose_nav_points_from_old_map(
@@ -708,11 +914,138 @@ short hud_get_nav_point_render_type(
 	return render_type;
 }
 
+#ifdef HALO_CUSTOM_EDITION
+#include "opensauce.h"
+
+boolean hud_numbers_unscaled_size(short characters, real *width, real *height);
+
+/* port: an OpenSauce map's waypoints (SPV3's), often several close
+together, stacked their distance labels into one block no one could read.
+On those maps alone, a frame's labels are held while its waypoints are drawn
+(hud_render_nav_points), then drawn nearest first, leaving out each that
+would cover one already drawn. Every other map draws each label with its
+arrow, as the Xbox did. */
+enum
+{
+	HUD_NAV_POINT_LABELS_MAXIMUM = HUD_NAV_POINT_SLOTS,
+	/* (three digits, the point, one more digit and the "m") */
+	HUD_NAV_POINT_LABEL_CHARACTERS = 6,
+};
+
+struct hud_nav_point_label
+{
+	struct hud_absolute_placement_definition placement;
+	struct number_hud_element_definition numbers;
+	short value;
+	short decimal_value;
+	real distance;
+};
+
+static struct
+{
+	boolean holding;
+	short count;
+	struct hud_nav_point_label labels[HUD_NAV_POINT_LABELS_MAXIMUM];
+} hud_nav_point_labels;
+
+static void hud_nav_point_labels_draw(
+	short local_player_index)
+{
+	struct hud_nav_point_label *labels = hud_nav_point_labels.labels;
+	short count = hud_nav_point_labels.count;
+	short drawn[HUD_NAV_POINT_LABELS_MAXIMUM];
+	short drawn_count = 0;
+	short index;
+	real width = 0.0f;
+	real height = 0.0f;
+	boolean sized = hud_numbers_unscaled_size(HUD_NAV_POINT_LABEL_CHARACTERS, &width, &height);
+
+	hud_nav_point_labels.holding = FALSE;
+	hud_nav_point_labels.count = 0;
+	/* (nearest first) */
+	for (index = 1; index < count; index++)
+	{
+		struct hud_nav_point_label label = labels[index];
+		short at = index;
+
+		while (at > 0 && labels[at - 1].distance > label.distance)
+		{
+			labels[at] = labels[at - 1];
+			at--;
+		}
+		labels[at] = label;
+	}
+	for (index = 0; index < count; index++)
+	{
+		struct hud_nav_point_label const *label = &labels[index];
+		short other;
+
+		for (other = 0; sized && other < drawn_count; other++)
+		{
+			struct hud_nav_point_label const *shown = &labels[drawn[other]];
+
+			if (fabs((real)(label->numbers.placement.offset.x - shown->numbers.placement.offset.x)) < width &&
+				fabs((real)(label->numbers.placement.offset.y - shown->numbers.placement.offset.y)) < height)
+			{
+				break;
+			}
+		}
+		if (sized && other < drawn_count)
+			continue;
+		hud_draw_numbers(local_player_index, &label->placement, &label->numbers, label->value,
+			label->decimal_value, 0, 0, 0.0f);
+		drawn[drawn_count++] = index;
+	}
+}
+#endif
+
+/* port: a nav point's arrow and its sprite for a view: the arrow's own, or,
+when it has none for that view, the fallback's (its sprite, bounds and
+style together); NULL for neither */
+static struct hud_waypoint_arrow *hud_nav_point_arrow(
+	short nav_index,
+	short waypoint_type,
+	char const *fallback_name,
+	struct bitmap_data const **bitmap,
+	real_rectangle2d const **clip)
+{
+	long bitmap_group_index = hud_globals->waypoint.arrow_bitmap.index;
+
+	while (nav_index >= 0 && nav_index < hud_globals->waypoint.arrows.count)
+	{
+		struct hud_waypoint_arrow *arrow = TAG_BLOCK_GET_ELEMENT(
+			&hud_globals->waypoint.arrows, nav_index, struct hud_waypoint_arrow);
+
+		*bitmap = NULL;
+		*clip = NULL;
+		hud_retrieve_bitmap_and_bounding_rect(bitmap_group_index, arrow->sequence_indices[waypoint_type], 0, bitmap, clip);
+		if (*bitmap && *clip)
+			return arrow;
+		if (!fallback_name)
+			break;
+		nav_index = hud_nav_point_index(fallback_name);
+		fallback_name = NULL;
+	}
+	return NULL;
+}
+
 void custom_render_nav_point(
 	short local_player_index,
 	real_point3d const *position,
 	short nav_index,
 	short waypoint_type)
+{
+	/* port: a goal's with an arrow in every view, its own alone */
+	hud_render_nav_point(local_player_index, position, nav_index, waypoint_type, FALSE, NULL);
+}
+
+void hud_render_nav_point(
+	short local_player_index,
+	real_point3d const *position,
+	short nav_index,
+	short waypoint_type,
+	boolean in_view_only,
+	char const *fallback_name)
 {
 	long return_eip = get_return_eip();
 	long stack_buffer[STACK_BUFFER_LENGTH];
@@ -727,6 +1060,9 @@ void custom_render_nav_point(
 	real horizontal_component;
 	real radius_product;
 	real theta;
+	/* port: an arrow at the screen's edge's turn, for a fallback arrow's own
+	rotation flag */
+	real edge_theta = 0.0f;
 
 	csmemset(stack_buffer, 0x62, sizeof(stack_buffer));
 
@@ -817,9 +1153,10 @@ void custom_render_nav_point(
 		screen_position.x *= scale;
 		screen_position.y *= scale;
 
+		edge_theta = -arctangent(screen_position.x, screen_position.y);
 		if (!TEST_FLAG(arrow->flags, _hud_waypoint_dont_rotate_offscreen_bit))
 		{
-			theta = -arctangent(screen_position.x, screen_position.y);
+			theta = edge_theta;
 		}
 	}
 
@@ -833,17 +1170,41 @@ void custom_render_nav_point(
 		615,
 		waypoint_type!=NONE);
 
+	/* port: a goal in view only has no arrow at the screen's edge */
+	if (in_view_only && waypoint_type==_waypoint_off_screen)
+		return;
+	HALO2({ extern short h2_hud_nav_point_arrow(char const *); extern int h2_hud_nav_point_draw(short, short, short, real, real, real, real); short h2_arrow = h2_hud_nav_point_arrow(arrow->name); if (h2_arrow != NONE) { h2_hud_nav_point_draw(local_player_index, h2_arrow, waypoint_type, screen_position.x, screen_position.y, waypoint_type==_waypoint_off_screen ? edge_theta : 0.0f, distance); return; } /* port: a Halo 2 level's multiplayer goal as Halo 2's waypoint arrow of its kind, no distance (h2_hud.c) */ })
+
 	{
 		long bitmap_group_index = hud_globals->waypoint.arrow_bitmap.index;
 		struct bitmap_data const *bitmap = NULL;
 		real_rectangle2d const *clip = NULL;
 
-		hud_retrieve_bitmap_and_bounding_rect(
-			bitmap_group_index,
-			arrow->sequence_indices[waypoint_type],
-			0,
-			&bitmap,
-			&clip);
+		/* port: with a fallback, the first of the arrow and it that has a
+		sprite for the view, at its own rotation */
+		if (fallback_name)
+		{
+			struct hud_waypoint_arrow *chosen = hud_nav_point_arrow(nav_index, waypoint_type, fallback_name,
+				&bitmap, &clip);
+
+			if (!chosen)
+				return;
+			if (chosen != arrow)
+			{
+				arrow = chosen;
+				theta = waypoint_type==_waypoint_off_screen &&
+					!TEST_FLAG(arrow->flags, _hud_waypoint_dont_rotate_offscreen_bit) ? edge_theta : 0.0f;
+			}
+		}
+		else
+		{
+			hud_retrieve_bitmap_and_bounding_rect(
+				bitmap_group_index,
+				arrow->sequence_indices[waypoint_type],
+				0,
+				&bitmap,
+				&clip);
+		}
 
 		if (bitmap && _texture_cache_bitmap_get_hardware_format(
 			(struct bitmap_data *)bitmap, FALSE, TRUE))
@@ -927,6 +1288,23 @@ void custom_render_nav_point(
 							fabs(decimal_modulus*distance),
 							decimal_modulus));
 
+#ifdef HALO_CUSTOM_EDITION
+					if (hud_nav_point_labels.holding)
+					{
+						if (hud_nav_point_labels.count < HUD_NAV_POINT_LABELS_MAXIMUM)
+						{
+							struct hud_nav_point_label *label =
+								&hud_nav_point_labels.labels[hud_nav_point_labels.count++];
+
+							label->placement = placement;
+							label->numbers = numbers;
+							label->value = (short)fast_ftol_C(distance);
+							label->decimal_value = decimal_value;
+							label->distance = distance;
+						}
+					}
+					else
+#endif
 					hud_draw_numbers(
 						local_player_index,
 						&placement,
@@ -955,12 +1333,16 @@ void hud_render_nav_points(
 			player_get(local_player_get_player_index(local_player_index))->unit_index)!=NONE &&
 		hud_globals->waypoint.arrow_bitmap.index!=NONE)
 	{
-		struct hud_nav_point_player_datum *datum = get_nav_point_datum(local_player_index);
 		short nav_point_index;
-
-		for (nav_point_index = 0; nav_point_index<MAXIMUM_NUMBER_OF_NAV_POINTS; nav_point_index++)
+		struct hud_nav_point_datum *nav_point;
+#ifdef HALO_CUSTOM_EDITION
+		hud_nav_point_labels.holding = opensauce_map_active();
+		hud_nav_point_labels.count = 0;
+#endif
+		for (nav_point_index = 0;
+			(nav_point = hud_nav_point_slot(local_player_index, nav_point_index))!=NULL;
+			nav_point_index++)
 		{
-			struct hud_nav_point_datum *nav_point = &datum->nav_points[nav_point_index];
 			real_point3d position = { 0 };
 
 			if (nav_point->nav_index==NONE ||
@@ -1043,9 +1425,14 @@ void hud_render_nav_points(
 				nav_point->nav_index,
 				nav_point->screen_type);
 		}
+#ifdef HALO_CUSTOM_EDITION
+		if (hud_nav_point_labels.holding)
+			hud_nav_point_labels_draw(local_player_index);
+#endif
 	}
 
 	game_engine_render_nav_points(local_player_index);
+	HALO2({ extern void h3_hud_waypoints_players(short local_player_index); h3_hud_waypoints_players(local_player_index); /* port: a Halo 3 level's teammates' waypoints (h3_hud_waypoints.c) */ })
 	/* port: MCC campaign markers have separate state (mcc_campaign.c). */
 	{
 		mcc_campaign_render(local_player_index);
@@ -1059,21 +1446,20 @@ static void hud_update_nav_point_local_player(
 {
 	long return_eip = get_return_eip();
 	long stack_buffer[STACK_BUFFER_LENGTH];
-	struct hud_nav_point_player_datum *datum;
+	struct hud_nav_point_datum *nav_point;
 	long unit_index;
 	short nav_point_index;
 
 	csmemset(stack_buffer, 0x62, sizeof(stack_buffer));
 
-	datum = get_nav_point_datum(local_player_index);
 	unit_index = local_player_get_player_index(local_player_index)==NONE ?
 		NONE :
 		player_get(local_player_get_player_index(local_player_index))->unit_index;
 
-	for (nav_point_index = 0; nav_point_index<MAXIMUM_NUMBER_OF_NAV_POINTS; nav_point_index++)
+	for (nav_point_index = 0;
+		(nav_point = hud_nav_point_slot(local_player_index, nav_point_index))!=NULL;
+		nav_point_index++)
 	{
-		struct hud_nav_point_datum *nav_point = &datum->nav_points[nav_point_index];
-
 		if (nav_point->nav_index==NONE ||
 			nav_point->reference_index==NONE ||
 			nav_point->type==NONE)

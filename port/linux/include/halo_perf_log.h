@@ -137,6 +137,13 @@ enum halo_perf_counter
 	_halo_perf_bipeds_updated,
 	_halo_perf_bipeds_local_updated,
 	_halo_perf_bipeds_remote_updated,
+	/* the dead bipeds updated (bodies), those of them at rest as the tick
+	found them, and the limp bodies' relaxations onto the ground run
+	(biped_update_dead: about 20 ticks a body after it dies, comes to rest
+	again after a push, or is moved by a client's correction) */
+	_halo_perf_bipeds_dead_updated,
+	_halo_perf_bipeds_dead_at_rest_updated,
+	_halo_perf_bipeds_limp_relaxing,
 	/* a client's frames the spiral guard held to a few ticks, and the
 	ticks it left unrun (game_time.c) */
 	_halo_perf_tick_guard_frames,

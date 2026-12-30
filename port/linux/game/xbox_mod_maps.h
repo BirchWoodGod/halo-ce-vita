@@ -12,7 +12,7 @@ hand.
 
 static struct xbox_mod_pack const xbox_mod_packs[] =
 {
-	{ "cex", "ceplus,ce+", "Halo CE+", "CE+", "VKMT", "Halo CE+ X (Original Xbox) by VKMT: Sean T (project lead, tagging, Xbox porting, design and balancing), Ludus (project lead, 3D art), Elote (Canyon, the singleplayer level), and the others the release's ModDB page credits.", "" },
+	{ "cex", "ceplus,ce+", "Halo CE+ Xbox", "CE+X", "VKMT", "Halo CE+ X (Original Xbox) by VKMT: Sean T (project lead, tagging, Xbox porting, design and balancing), Ludus (project lead, 3D art), Elote (Canyon, the singleplayer level), and the others the release's ModDB page credits.", "" },
 };
 
 static struct xbox_mod_map const xbox_mod_maps[] =

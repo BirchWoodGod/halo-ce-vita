@@ -5,27 +5,28 @@ native AArch64 code (LP64) for Android with the NDK's clang and bionic, as
 the other 64-bit builds compile them (tools/lp64_build.py: HALO_64BIT and
 the `long` rewrite), and linked into libmain.so, the library SDL3's
 SDLActivity loads and whose SDL_main it calls. SDL3 and OpenGL ES 3 are
-called directly: there is no guest image, loader or import table, so the
-game's memory is not tied to the low 4 GB of the process, where ART's heap
-lives (port/android/README.md).
+called directly, and the game's memory is not tied to the low 4 GB of the
+process, where ART's heap lives (port/android/README.md).
 
 HALO_ANDROID selects what the Android port does differently from the
 desktop (OpenGL ES, touch controls, the app's storage); HALO_64BIT, the
-64-bit code paths. port/android/native64 holds what the guest build's host
-library did for it: the entry point, logging, the storage paths
-(android64_main.c); port/android/host/host_gl.c (OpenGL ES's helpers) and
-host_touch.c (the touch controls' state) are shared with it.
+64-bit code paths. port/android/native64 holds the entry point, logging and
+the storage paths (android64_main.c); port/android/host has OpenGL ES's
+helpers (host_gl.c), the touch controls' state (host_touch.c) and the Vulkan
+renderer's backend (host_vk*.c).
 
 The Xbox address space is wherever the process has 4 GB free
 (source/cseries/xbox_address.h, port/linux/src/xbox_memory.c), not at a
-fixed address: on some devices ART's heaps hold the guest build's fixed
-window at 0x80000000.
+fixed address: on some devices ART's heaps hold 0x80000000.
 
-The result, build/android64/jniLibs/arm64-v8a (libmain.so and the Android
-build's libSDL3.so) and build/android64/assets, is packaged by the app's
-Gradle module with -Pnative64 (``ninja android64_apk``;
-port/android/app/build.gradle): the same app, ID and key as the guest
-build's, built side by side with it.
+The result, build/android64/jniLibs/arm64-v8a (libmain.so and SDL3's
+libSDL3.so) and build/android64/assets, is packaged by the app's Gradle
+module (``ninja android64_apk``;
+port/android/app/build.gradle). The two libraries are linked into
+build/android64/symbols/arm64-v8a with their debug information, which a
+crash report's addresses are read with (tools/ci_build.py keeps them), and
+the app gets them stripped: libmain.so is about 160 MB with it and 52 MB
+without, and the phone holds it unpacked.
 """
 
 from pathlib import Path
@@ -33,6 +34,7 @@ from typing import Any, List
 
 from .android_build import (
     ANDROID_API,
+    ANDROID_SDL,
     GLSLANG_DIR,
     GLSLANG_TAG,
     SDL_DIR,
@@ -40,8 +42,10 @@ from .android_build import (
     fetch_third_party,
     fetch_vulkan_third_party,
     ndk_toolchain,
+    sdl3_rules,
     vulkan_rules,
 )
+from .bgfx_build import BgfxTarget, bgfx_available, bgfx_build, bgfx_include_flags
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
 from .linux_build import MBEDTLS_DIR, OPTIMISATION, ffmpeg_build, lto_flags
 from .lp64_build import (
@@ -53,14 +57,13 @@ from .lp64_build import (
     lp64_excluded,
     lp64_game_flags,
 )
+from .modules import manifest
 from .ninja_syntax import Writer
 from .third_party_notices import ninja_build as ninja_notices
 
 PORT_DIR = Path("port/android")
 NATIVE_DIR = PORT_DIR / "native64"
 ANDROID64_TARGET = f"--target=aarch64-linux-android{ANDROID_API}"
-# the Android build's SDL3 (tools/android_build.py), an arm64-v8a library
-ANDROID_SDL = Path("build/android/sdl3-build/libSDL3.so")
 
 # bionic has no strict-ISO mode the game's headers could rely on; what the
 # game needs is declared, which -Werror=implicit-function-declaration checks
@@ -103,8 +106,8 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         return
     validation = bool(getattr(sln, "android_vulkan_validation", False))
     try:
-        # (SDL3, built by the Android build's rules; the Vulkan renderer's
-        # glslang and libadrenotools)
+        # (SDL3, built by sdl3_rules below; the Vulkan renderer's glslang
+        # and libadrenotools)
         fetch_third_party()
         fetch_vulkan_third_party(validation)
     except Exception as error:  # noqa: BLE001 - reported, the build left out
@@ -112,11 +115,15 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         return
     build_dir: Path = sln.build_dir / "android64"
     jni_dir = build_dir / "jniLibs" / "arm64-v8a"
+    # (with their debug information, for crash reports; the app's are stripped)
+    symbols_dir = build_dir / "symbols" / "arm64-v8a"
+    linked_main = symbols_dir / "libmain.so"
     libmain = jni_dir / "libmain.so"
     staged_sdl = jni_dir / "libSDL3.so"
     cc = toolchain / "bin" / "clang"
 
     n.comment("Native 64-bit Android build (ninja android64); see port/android/README.md")
+    sdl3_rules(n, ndk)
     lp64 = Lp64Build(n, sln, "android64", _quote(cc))
     target_flags = [
         ANDROID64_TARGET,
@@ -141,21 +148,46 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         ffmpeg_cflags, ffmpeg_libs, ffmpeg_stamp, ffmpeg_archives = ffmpeg_build(
             n, "android64", build_dir / "ffmpeg", _quote(cc), "android", "aarch64", [ANDROID64_TARGET, "-fPIC"])
         ffmpeg_inputs = [ffmpeg_stamp, *ffmpeg_archives]
+    # bgfx's Vulkan renderer, to test beside the Vulkan renderer above
+    # (display.renderer = "bgfx"; tools/bgfx_build.py, game issue #1800)
+    use_bgfx = bgfx_available(sln)
+    bgfx_libraries = bgfx_build(n, BgfxTarget(
+        name="android64", platform="android", cc=_quote(cc), target_flags=[ANDROID64_TARGET],
+        build_dir=build_dir / "bgfx", archive_command=f"rm -f $out && {_quote(toolchain / 'bin' / 'llvm-ar')} crs $out $in",
+    )) if use_bgfx else []
+    # (the app's units: the manifest's android64 set and two of android-host's)
+    modules = manifest()
     host = Lp64Host(
         name="android64",
+        # Halo PC maps compressed with Chimera's chimera-compress (zstd), as
+        # the desktop builds read them (port/common/content/host/map_compressed.c, #2080)
+        compressed_maps=True,
         target_flags=target_flags,
         game_flags=ANDROID64_GAME_FLAGS,
         posix_flags=ANDROID64_POSIX_FLAGS,
-        host_include=f"-I{SDL_DIR / 'include'} -I{PORT_DIR / 'include'} -I{PORT_DIR / 'host'} -I{GLSLANG_DIR} -I{MBEDTLS_DIR / 'include'}",
+        # (bgfx's headers ahead of the Vulkan renderer's glslang: d3d8_bgfx.inl
+        # calls the glslang built into libmain.so)
+        host_include=" ".join([*(bgfx_include_flags() if use_bgfx else []), f"-I{SDL_DIR / 'include'}",
+                               f"-I{PORT_DIR / 'include'}", f"-I{PORT_DIR / 'host'}", f"-I{GLSLANG_DIR}",
+                               f"-I{MBEDTLS_DIR / 'include'}"]),
         third_party_flags=["-fno-builtin-wcslen"],
+        # mods' Lua scripts (linux_build.py, LUA_DEFINES), as on the desktop:
+        # Chimera's scripts, global and a map's own, and SPV3's HUD, skulls
+        # and abilities, in the same sandbox
+        lua=True,
+        # Rukus's Jolt Physics (port/third_party/rukus) with Halo 2 mode,
+        # whose physics are built on it (the ragdolls come with it, as on
+        # the desktop); without the mode the app is as it was
+        jolt=getattr(sln, "halo2", False) and getattr(sln, "with_ragdolls", True),
+        # (Halo 2 mode's units: configure.py --halo2)
+        halo2=getattr(sln, "halo2", False),
         excluded=set(lp64_excluded()),
         # the app's entry point and services (port/android/native64), and the
-        # OpenGL ES helpers and touch controls shared with the guest build's
-        # host library
-        host_sources=[*sorted(NATIVE_DIR.glob("*.c")), PORT_DIR / "host" / "host_gl.c",
-                      PORT_DIR / "host" / "host_touch.c",
+        # OpenGL ES helpers and touch controls (port/android/host)
+        host_sources=[*modules.units("android64"), modules.find("host_gl.c"),
+                      modules.find("host_touch.c"),
                       # the Vulkan renderer's backend
-                      *sorted((PORT_DIR / "host").glob("host_vk*.c"))],
+                      *modules.units("android-host", tag="vulkan")],
         ffmpeg_cflags=ffmpeg_cflags,
     )
     generated_sources = (hud_assets_build(n, "android64", build_dir / "generated" / "hud_hires_assets.c")
@@ -175,48 +207,68 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         rspfile_content="$in_newline",
     )
     n.build(
-        outputs=libmain,
+        outputs=linked_main,
         rule="android64_link",
         inputs=objects,
-        implicit=[ANDROID_SDL, Path("tools/linux_link_check.py"), *ffmpeg_inputs],
+        implicit=[ANDROID_SDL, Path("tools/linux_link_check.py"), *ffmpeg_inputs, *bgfx_libraries],
         variables={
             "ldflags": " ".join([
                 ANDROID64_TARGET, "-shared", "-g", "-fuse-ld=lld", *lto_ldflags,
                 # the library's own definitions first, as an executable's are
                 # (the game's names that bionic or SDL3 also define)
                 "-Wl,-Bsymbolic",
-                # 16 KB pages (Android 15 and later), as the guest build's
+                # a build ID, which a crash report names its symbols by
+                # (posix_crash.c; the NDK's linker writes none unasked)
+                "-Wl,--build-id=sha1",
+                # 16 KB pages (Android 15 and later)
                 "-Wl,-z,max-page-size=16384",
                 "-Wl,--no-undefined",
-                # (the C++ runtime is not needed: the game is C)
+                # (the C++ runtime only for bgfx and Jolt, linked in: the
+                # game is C)
             ]),
-            "libs": " ".join([*ffmpeg_libs, f"-L{ANDROID_SDL.parent}", *(f"-l{lib}" for lib in LIBRARIES)]),
+            "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs, f"-L{ANDROID_SDL.parent}",
+                              *(f"-l{lib}" for lib in LIBRARIES),
+                              *(["-lc++_static", "-lc++abi"] if bgfx_libraries or getattr(sln, "halo2", False) else [])]),
         },
     )
     n.rule(name="android64_copy", command="cp $in $out", description="ANDROID64 STAGE $out")
-    n.build(outputs=staged_sdl, rule="android64_copy", inputs=ANDROID_SDL)
+    # the app's copies, without the debug information and the symbols the
+    # loader doesn't read (the build ID stays, which a crash report finds its
+    # symbols by: tools/ci_build.py's build-ids.txt)
+    n.rule(name="android64_strip",
+           command=f"{_quote(toolchain / 'bin' / 'llvm-strip')} --strip-unneeded -o $out $in",
+           description="ANDROID64 STRIP $out")
+    n.build(outputs=libmain, rule="android64_strip", inputs=linked_main)
+    n.build(outputs=symbols_dir / "libSDL3.so", rule="android64_copy", inputs=ANDROID_SDL)
+    n.build(outputs=staged_sdl, rule="android64_strip", inputs=ANDROID_SDL)
     # internet play's MQTT brokers, in the APK: the app writes them beside
     # config.toml (android64_main.c)
     staged_brokers = build_dir / "assets" / "brokers.txt"
     n.build(outputs=staged_brokers, rule="android64_copy", inputs=Path("port/assets/network/brokers.txt"))
+    # the library of known Xbox map packs, for the app's import: a pack's
+    # maps go in its own folder, never over the disc's (MapImporter.java)
+    staged_packs = build_dir / "assets" / "xbox_mod_maps.json"
+    n.build(outputs=staged_packs, rule="android64_copy", inputs=Path("port/assets/maps/xbox_mod_maps.json"))
     # the game's license and the notices of everything else built in
     # (tools/third_party_notices.py), in the APK as in every download
-    staged_licenses = ninja_notices(n, "android64", build_dir / "assets", ["sdl3", "vulkan-android"])
+    staged_licenses = ninja_notices(n, "android64", build_dir / "assets",
+                                   ["sdl3", *(["ffmpeg"] if getattr(sln, "with_ffmpeg", True) else []), "vulkan-android",
+                                    *(["bgfx"] if use_bgfx else [])])
     # the Vulkan renderer's shader compiler and driver loader, beside libmain.so
     staged_vulkan = vulkan_rules(n, "android64", ndk, build_dir, jni_dir, validation)
     n.build(outputs="android64", rule="phony",
-            inputs=[libmain, staged_sdl, staged_brokers, *staged_licenses, *staged_vulkan])
+            inputs=[libmain, staged_sdl, symbols_dir / "libSDL3.so", staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
 
-    # the app (port/android/app with -Pnative64, into its build-native64)
+    # the app (port/android/app, into its build-native64)
     apk = PORT_DIR / "app" / "build-native64" / "outputs" / "apk" / "debug" / "app-debug.apk"
     n.rule(
         name="android64_gradle",
-        command=(f"cd {PORT_DIR} && ./gradlew --console=plain -q -Pnative64 assembleDebug && "
+        command=(f"cd {PORT_DIR} && ./gradlew --console=plain -q assembleDebug && "
                  "touch app/build-native64/outputs/apk/debug/app-debug.apk"),
         description="ANDROID64 GRADLE $out",
         pool="console",
     )
     n.build(outputs=apk, rule="android64_gradle",
-            inputs=[libmain, staged_sdl, staged_brokers, *staged_licenses, *staged_vulkan])
+            inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
     n.build(outputs="android64_apk", rule="phony", inputs=apk)
     n.newline()

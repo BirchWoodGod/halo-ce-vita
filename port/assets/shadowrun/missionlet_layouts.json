@@ -1,0 +1,212 @@
+{
+  "about": "Multiplayer layouts for the Shadowrun prototype's 2005 campaign map, The Artifact (levels\\test\\hangemhigh\\missionlet). Data only: the map file is never changed. Layouts and their anchors are from Punny88's (HCH) RNA Yard R6 build, his layout study and his second survey (December 2026). Points are set on the floor under them when used; a note says which need a playtest. tools/shadowrun_layouts.py writes port/linux/game/shadowrun_layouts_data.h from this file.",
+  "credit": "Punny88 (HCH)",
+  "map": "missionlet",
+  "default": "rna_yard",
+  "layouts": [
+    {
+      "name": "rna_yard",
+      "title": "RNA Yard",
+      "players": "4v4",
+      "note": "Punny88's R6 layout: Red's pickup in the lower yard, Blue's landing up the stairs; pickup to goal 13.8 units.",
+      "pickup": [-0.71, -0.19, -2.75],
+      "goal": [-14.53, -0.62, 0.53],
+      "red": [
+        [-1.35, -1.04, -2.75, -2.86],
+        [-1.33, -4.82, -2.75, 3.11],
+        [-1.73, 3.32, -3.1, -2.62],
+        [-1.93, 1.65, -2.75, -2.71],
+        [-1.93, 2.89, -2.89, -2.64],
+        [-2.12, -6.0, -2.75, 3.02],
+        [-2.17, -5.16, -2.75, 3.09],
+        [-0.29, 1.07, -2.75, -2.79]
+      ],
+      "blue": [
+        [-15.21, -7.72, 0.53, 0.46],
+        [-15.65, -7.07, 0.53, 0.41],
+        [-14.56, -6.89, 0.53, 0.43],
+        [-15.71, -7.52, 0.53, 0.44],
+        [-15.45, -2.61, 0.53, 0.12],
+        [-14.79, -1.7, 0.53, 0.06],
+        [-15.82, -1.25, 0.53, 0.02],
+        [-14.53, -0.62, 0.53, -0.02]
+      ],
+      "kind": "artifact"
+    },
+    {
+      "name": "freight_exchange",
+      "title": "Freight Exchange",
+      "players": "4v4-5v5",
+      "note": "Punny88's medium footprint: Red's pickup at the open freight car on the tunnel approach, Blue keeps the R6 landing; pickup to goal 35.3 units. Red's starts are on the track past the car, on its narrow floor (to be checked in play).",
+      "pickup": [3.09, -31.22, -4.58],
+      "goal": [-14.53, -0.62, 0.53],
+      "red": [
+        [3.99, -34.81, -4.58, 2.07],
+        [4.99, -34.15, -4.58, 2.1],
+        [4.8, -36.07, -4.58, 2.07],
+        [5.81, -35.41, -4.58, 2.1],
+        [5.62, -37.33, -4.58, 2.07],
+        [6.63, -36.67, -4.58, 2.1]
+      ],
+      "blue": [
+        [-15.21, -7.72, 0.53, 0.46],
+        [-15.65, -7.07, 0.53, 0.41],
+        [-14.56, -6.89, 0.53, 0.43],
+        [-15.71, -7.52, 0.53, 0.44],
+        [-15.45, -2.61, 0.53, 0.12],
+        [-14.79, -1.7, 0.53, 0.06],
+        [-15.82, -1.25, 0.53, 0.02],
+        [-14.53, -0.62, 0.53, -0.02]
+      ],
+      "kind": "artifact"
+    },
+    {
+      "name": "freight_line",
+      "title": "Freight Line",
+      "players": "6v6, 8v8 later",
+      "note": "Punny88's large footprint: Red from the campaign start by the outer freight cars, Blue's goal on the upper elevator approach; pickup to goal 58.9 units. The goal is placed from his plan's scale (to be checked in play); RNA Yard is midfield.",
+      "pickup": [14.99, -48.43, -4.59],
+      "goal": [-28.3, -8.5, 0.53],
+      "red": [
+        [13.98, -49.08, -4.59, 2.38],
+        [14.99, -48.43, -4.59, 2.4],
+        [16.0, -47.78, -4.59, 2.42],
+        [13.17, -47.82, -4.59, 2.38],
+        [14.17, -47.17, -4.59, 2.4],
+        [15.18, -46.52, -4.59, 2.42]
+      ],
+      "blue": [
+        [-29.49, -5.36, 0.53, -0.77],
+        [-30.51, -6.47, 0.53, -0.75],
+        [-31.52, -7.57, 0.53, -0.72],
+        [-30.59, -4.35, 0.53, -0.77],
+        [-31.61, -5.45, 0.53, -0.75],
+        [-32.62, -6.55, 0.53, -0.72]
+      ],
+      "kind": "artifact"
+    },
+    {
+      "name": "vault_break",
+      "title": "Vault Break",
+      "players": "3v3-4v4",
+      "kind": "artifact",
+      "note": "Punny88's second survey: Red and the pickup in the mask vault, the goal at the first broad hall junction, Blue up the hall past it. Placed from his plan (5 units = 66 px, the mask as the anchor); the approach is 2.1 units wide: if Blue can hold it from spawn, play Slayer here. Needs a playtest.",
+      "pickup": [-43.59, -38.68, -16.0],
+      "goal": [-37.53, -17.47, -16.0],
+      "red": [
+        [-47.76, -37.17, -16.0, 1.09],
+        [-47.38, -38.3, -16.0, 1.13],
+        [-40.18, -37.17, -16.0, 1.44],
+        [-40.56, -35.27, -16.0, 1.4],
+        [-42.83, -34.14, -16.0, 1.26],
+        [-47.0, -36.03, -16.0, 1.1]
+      ],
+      "blue": [
+        [-31.47, -17.47, -16.0, -2.09],
+        [-29.58, -17.85, -16.0, -2.16],
+        [-32.98, -17.62, -16.0, -2.04],
+        [-30.71, -16.71, -16.0, -2.1]
+      ]
+    },
+    {
+      "name": "mask_vault",
+      "title": "Mask Vault",
+      "players": "1v1-2v2",
+      "kind": "slayer",
+      "note": "Punny88's second survey: the many-sided chamber around the campaign mask, starts away from its entrance. From his plan; needs a playtest.",
+      "pickup": [-47.38, -37.77, -16.0],
+      "goal": [-40.18, -36.41, -16.0],
+      "red": [
+        [-47.76, -37.17, -16.0, 0.1],
+        [-47.38, -38.3, -16.0, 0.26]
+      ],
+      "blue": [
+        [-40.18, -37.17, -16.0, -3.06],
+        [-40.56, -35.27, -16.0, -2.79]
+      ]
+    },
+    {
+      "name": "service_loop",
+      "title": "Service Loop",
+      "players": "2v2",
+      "kind": "slayer",
+      "note": "Punny88's second survey: the elbow where Hall 1 meets the next halls, the first bend at each end a spawn pocket. From his plan; check the tight passes with player collision.",
+      "pickup": [-37.38, -26.18, -16.0],
+      "goal": [-30.56, -17.62, -16.0],
+      "red": [
+        [-37.53, -27.32, -16.0, 0.95],
+        [-37.15, -25.05, -16.0, 0.85]
+      ],
+      "blue": [
+        [-29.58, -17.85, -16.0, -2.32],
+        [-31.47, -17.85, -16.0, -2.19]
+      ]
+    },
+    {
+      "name": "cathedral_court",
+      "title": "Cathedral Court",
+      "players": "2v2, 3-4 FFA",
+      "kind": "slayer",
+      "note": "Punny88's layout study: the cathedral chamber and the first hall elbow, opposing starts in different recesses; the elevator and the mask room left out. The chamber placed from both plans (its pillars at x -31.1 and -26.0); needs a playtest.",
+      "pickup": [-28.55, -11.8, -16.0],
+      "goal": [-28.55, -3.0, -16.0],
+      "red": [
+        [-28.55, -12.0, -16.0, 1.57],
+        [-28.0, -11.0, -16.0, 1.64],
+        [-35.0, -17.5, -16.0, 1.15]
+      ],
+      "blue": [
+        [-28.55, -2.5, -16.0, -1.57],
+        [-28.0, -3.5, -16.0, -1.64],
+        [-27.2, -6.5, -16.0, -1.82]
+      ]
+    },
+    {
+      "name": "security_block",
+      "title": "Security Block",
+      "players": "4v4",
+      "kind": "slayer",
+      "note": "Punny88's second survey: the elevator-side room and the upper security room either side of the window-and-gurney divider (-21.65 -6.5), both on the upper floor. Starts kept 2.5+ units from the placed containers and crates; check spawn pressure at the divider.",
+      "pickup": [-28.65, -12.5, 0.5],
+      "goal": [-15.5, -3.0, 0.5],
+      "red": [
+        [-27.65, -13.0, 0.5, 0.69],
+        [-30.15, -13.0, 0.5, 0.6],
+        [-25.15, -13.0, 0.5, 0.8],
+        [-28.65, -13.5, 0.5, 0.67]
+      ],
+      "blue": [
+        [-16.0, -8.0, 0.5, -2.8],
+        [-16.0, -3.0, 0.5, -2.5],
+        [-15.5, 1.0, 0.5, -2.34],
+        [-8.0, 0.5, 0.5, -2.58]
+      ]
+    },
+    {
+      "name": "pelican_apron",
+      "title": "Pelican Apron",
+      "players": "6v6, 8v8 later",
+      "kind": "slayer",
+      "note": "Punny88's second survey: the flat shelf beside the Pelican (-13.49 -62.26), the container stack (-6.86 -49.2) midfield; starts on his two floor-sample lines (x -15.95 and -4.06, floor found all along). Cover and boundaries need a playtest.",
+      "pickup": [-10.0, -56.5, 0.0],
+      "goal": [-10.0, -31.5, 0.0],
+      "red": [
+        [-15.95, -57.0, 0.0, 1.34],
+        [-15.95, -55.0, 0.0, 1.32],
+        [-4.06, -57.0, 0.0, 1.8],
+        [-4.06, -55.0, 0.0, 1.82],
+        [-10.0, -57.5, 0.0, 1.57],
+        [-10.0, -55.5, 0.0, 1.57]
+      ],
+      "blue": [
+        [-15.95, -31.0, 0.0, -1.34],
+        [-15.95, -33.0, 0.0, -1.32],
+        [-4.06, -31.0, 0.0, -1.8],
+        [-4.06, -33.0, 0.0, -1.82],
+        [-10.0, -30.5, 0.0, -1.57],
+        [-10.0, -32.5, 0.0, -1.57]
+      ]
+    }
+  ],
+  "default_slayer": "security_block"
+}

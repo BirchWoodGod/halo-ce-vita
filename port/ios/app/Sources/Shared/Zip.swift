@@ -15,7 +15,7 @@ struct ZipError: Error, CustomStringConvertible {
   init(_ description: String) { self.description = description }
 
   static let damaged = ZipError("The archive is damaged.")
-  static let cutOff = ZipError("The archive is cut off (is it complete?).")
+  static let cutOff = ZipError("The archive is cut off. Is it complete?")
 }
 
 struct ZipEntry {

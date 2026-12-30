@@ -21,7 +21,7 @@ game's own checks when it is played (ce_map_checks.c), as every map is.
   resource maps); the scenario one of them; the model data inside the file.
 
 Plain C and plain types: the fuzz target (tools/tests/host_fuzz/
-map_quick_check) and the tests (tools/test_map_host_download.py) build it
+map_quick_check) builds it
 alone, with map_archive.c.
 */
 

@@ -3,7 +3,7 @@ D3D9_EFFECT.H
 
 Direct3D 9 effects (compiled "fx_2_0" binaries, as fxc and D3DX make them)
 read and turned into GLSL, for OpenSauce's post-processing shaders
-(port/linux/game/opensauce_postprocess.c), which keep them in their tags
+(port/common/modes/opensauce/game/opensauce_postprocess.c), which keep them in their tags
 compiled: the effect's parameters, its techniques and passes with each
 pass's vertex and pixel shader, the samplers' states, and each shader's
 constant table and preshader. A shader's tokens (vs_1_1 to vs_3_0, ps_2_0 to

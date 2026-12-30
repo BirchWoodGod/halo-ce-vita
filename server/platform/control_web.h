@@ -27,8 +27,8 @@ enum
 	CONTROL_WEB_SECRET_BYTES = CONTROL_SESSION_BYTES,
 	CONTROL_WEB_SECRET_LENGTH = CONTROL_SESSION_LENGTH,
 	/* a session ends after this long unused, or this long after its login */
-	CONTROL_WEB_IDLE_SECONDS = 30 * 60,
-	CONTROL_WEB_LIFETIME_SECONDS = 12 * 60 * 60,
+	CONTROL_WEB_IDLE_SECONDS = 12 * 60 * 60,
+	CONTROL_WEB_LIFETIME_SECONDS = 7 * 24 * 60 * 60,
 };
 
 /* ---------- files */

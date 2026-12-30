@@ -95,7 +95,7 @@ enum
 	_object_has_been_updated_from_network_bit,
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* (the port) a Forge PHASED object: shots pass it too
-	(port/linux/game/forge_physics.inc) */
+	(port/common/modes/forge/game/forge_physics.inc) */
 	_object_forge_phased_bit,
 #endif
 	NUMBER_OF_OBJECT_DATA_FLAGS,
@@ -375,12 +375,23 @@ long cluster_get_first_noncollideable_object(long *reference_index, short cluste
 long cluster_get_next_noncollideable_object(long *reference_index);
 long cluster_get_first_collideable_object(long *reference_index, short cluster_index);
 long cluster_get_next_collideable_object(long *reference_index);
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: the cluster's collideable objects, in the order the two above walk
+them, put in object_indices; NONE (walk them so) for more than maximum
+(cluster_partition_get_cluster_datums) */
+long cluster_get_collideable_objects(short cluster_index, long *object_indices, long maximum);
+#endif
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+/* port: the changes to the cluster's list of collideable objects so far
+(object_bounds_cache.c) */
+unsigned long cluster_port_collideable_object_changes(short cluster_index);
+#endif
 short object_get_next_cluster(struct object_cluster_iterator *iterator, long object_index);
 void *object_try_and_get_and_verify_type(long object_index, unsigned long valid_type_flags);
 void *object_get_and_verify_type(long object_index, unsigned long valid_type_flags);
 void object_iterator_new(struct object_iterator *iterator, unsigned long type_flags, byte flags);
 /* port: the object's region permutations and the regions they cover (its
-own eight, or Stubbs mode's sixteen: port/linux/game/stubbs_regions.c) */
+own eight, or Stubbs mode's sixteen: port/common/modes/stubbs/game/stubbs_regions.c) */
 byte *object_get_region_permutations(long object_index, short *region_count);
 void *object_iterator_next(struct object_iterator *iterator);
 long object_get_ultimate_parent(long object_index);
@@ -475,7 +486,8 @@ boolean object_force_inside_bsp(long object_index, real_point3d const *known_goo
 /* port: exclude the shooter when validating a muzzle-origin projectile. */
 boolean object_force_inside_bsp_ignoring(long object_index, real_point3d const *known_good_point, long ignore_object_index);
 void object_compute_node_matrices_recursive(long object_index);
-long object_new_from_scenario(struct scenario_object_datum *scenario_object, struct tag_block *palette);
+/* port: scenery_index identifies an automatic placement across BSP switches. */
+long object_new_from_scenario(struct scenario_object_datum *scenario_object, struct tag_block *palette, short scenery_index);
 void object_attach_to_marker(long parent_object_index, char const *parent_marker_name, long child_object_index, char const *child_marker_name);
 long object_new_by_name(short name_index);
 void objects_scripting_attach(long parent_object_index, char const *parent_marker_name, long child_object_index, char const *child_marker_name);

@@ -26,9 +26,19 @@ with the part that differs (rng, players, objects, scores).
 
 With --tuning-most the recording is made at the retail drawing and both
 replays with every [tuning] drawing knob at its most (TUNING_MOST): the
-knobs change only what is drawn, so the hashes must still agree. A replay
-counts as a local game for them (render.c's render_tuning), so every one
-goes as far as it can.
+knobs change only what is drawn, so the hashes must still agree. With
+--display-extras the replays turn on the display settings that only change
+this machine's view (DISPLAY_EXTRAS: the death camera kept on the body, the
+scoreboard always up, other players drawn red, the cameras following the
+recording's aim), and must agree too. A replay counts as a local game for
+them (render.c's render_tuning), so every one goes as far as it can. The
+replays must log that the replay camera is on and the recording must not,
+so --display-extras fails on a build without debug.replay_camera.
+
+With --host-rules every run plays with the host's own rules on
+(HOST_RULES_ON: items respawning every 5 seconds, the host spectating), the
+recording and both replays alike: they must still agree, and the recording
+must say it played them.
 
 With --save-golden a build records and checks a game on each of the stock
 maps in GOLDEN_MAPS (or --map) and keeps its inputs and hashes in a folder;
@@ -62,6 +72,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULT_MAP = "bloodgulch"
+# the game type every run hosts (--variant: any built-in's name, as
+# debug.network_test takes it: ctf, grifball, gun_game, ...)
+VARIANT = "slayer"
 # the stock maps --save-golden and --golden play, one game each
 GOLDEN_MAPS = ("bloodgulch", "hangemhigh", "chillout", "prisoner", "damnation", "sidewinder")
 DEFAULT_TICKS = 900  # 30 seconds of play
@@ -73,7 +86,10 @@ TIME_LIMIT = 240
 # the ports a host takes: system link's and Delta's (a copy that can't have
 # them makes no server and stops: network_test.c), and how long a copy on
 # 127.0.0.1 waits for another program to let go of them
-GAME_PORTS = (5150, 5160)
+# (HALO_TEST_PORT_BASE=N in this environment: every copy's ports moved to N
+# on, 5150 at N and 5160 at N + 10, so checks on other bases run side by side)
+PORT_BASE = int(os.environ.get("HALO_TEST_PORT_BASE") or 0)
+GAME_PORTS = (PORT_BASE, PORT_BASE + 10) if PORT_BASE else (5150, 5160)
 PORT_WAIT = 600
 PORT_TRIES = 5
 
@@ -88,6 +104,26 @@ TUNING_MOST = {
     "HALO_PARTICLE_LIMIT": "256",
     "HALO_DYNAMIC_LIGHT_LIMIT": "1",
     "HALO_SPECULAR_LIGHT_LIMIT": "1",
+}
+
+
+# the host's own rules, each on (port/linux/game/host_rules.c: nothing of
+# them is sent), for --host-rules and test_determinism_with_the_host_rules,
+# and the lines the recording's game log (saves/logs/debug.txt) must have
+HOST_RULES_ON = {
+    "HALO_NET_ITEM_RESPAWN": "5",
+    "HALO_NET_HOST_SPECTATES": "true",
+}
+HOST_RULES_LINES = (b"host rules: weapons and powerups respawn every 5 s", b"host rules: the host's player 1 spectates")
+
+# the display settings that change only this machine's view (the camera,
+# the scoreboard, the colors drawn), each on, for --display-extras and
+# test_determinism_with_the_display_extras
+DISPLAY_EXTRAS = {
+    "HALO_DEATH_CAMERA": "body",
+    "HALO_AUTO_SCOREBOARD": "always",
+    "HALO_REPLAY_CAMERA": "true",
+    "HALO_SIMPLE_COLORS": "true",
 }
 
 
@@ -107,6 +143,9 @@ def copy_environment(folder, maps, address):
         "HOME": os.path.join(folder, "home"),
         "HALO_DATA_ROOT": os.path.join(folder, "data"),
         "HALO_SAVE_ROOT": os.path.join(folder, "saves"),
+        # (its own settings: on Linux config.toml is otherwise beside the
+        # executable, shared by every copy of the build)
+        "HALO_CONFIG_PATH": os.path.join(folder, "saves", "config.toml"),
         "HALO_UPDATE_AUTO": "false",
         "HALO_DISCORD_APPLICATION": "",
         "HALO_CRASH_REPORTS": "no",
@@ -129,6 +168,8 @@ def copy_environment(folder, maps, address):
     }
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    if PORT_BASE:
+        env["HALO_TEST_PORT_BASE"] = str(PORT_BASE)
     return env
 
 
@@ -157,7 +198,8 @@ def address_turn(address):
         return None
     import fcntl  # (POSIX: the check runs on Linux and macOS)
 
-    lock = open(os.path.join(tempfile.gettempdir(), "chupathingy-test-127.0.0.1.lock"), "w")
+    lock = open(os.path.join(tempfile.gettempdir(), "chupathingy-test-127.0.0.1"
+                             + (f"-{PORT_BASE}" if PORT_BASE else "") + ".lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -192,14 +234,14 @@ def ports_free(address):
 def play(binary, maps, work, name, mode, inputs, game_map, ticks, seed, local_players=1, bot=True, extra_env=None):
     """Runs one copy to the end of its ticks. Returns the path of its hashes.
     A recording's player is the scripted bot unless bot is False (no input
-    at all: tools/test_tricks.py writes its own actions over the recording's);
+    at all: a trick's test writes its own actions over the recording's);
     extra_env adds settings (debug.determinism_positions)."""
     folder = os.path.join(work, name)
     address = loopback_address()
     env = copy_environment(folder, maps, address)
     hashes = os.path.join(folder, "hashes.txt")
     env.update({
-        "HALO_NETWORK_TEST": f"host:{game_map}:slayer",
+        "HALO_NETWORK_TEST": f"host:{game_map}:{VARIANT}",
         # (split screen players join the lobby a second apart, from its
         # second second: network_test.c)
         "HALO_NETWORK_TEST_START": str(HOST_START + local_players),
@@ -289,7 +331,7 @@ def compare(first_name, first, second_name, second):
 
 
 def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, seed=DEFAULT_SEED, local_players=1,
-              air_turn_aim=False, tuning_most=False, safe_zones=False):
+              air_turn_aim=False, tuning_most=False, safe_zones=False, host_rules=False, display_extras=False):
     """Records a game and replays it twice. Returns (problems, ticks compared).
     With air_turn_aim the recording is made with the host's 180 glitch fix on
     (network.air_turn_aim) and the replays are run with it off in their own
@@ -298,7 +340,10 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
     (TUNING_MOST), the recording as retail. With safe_zones the recording
     lays split screen out as the Xbox does (display.hud_safe_zone "xbox")
     and the replays with each view's window in its middle ("pc"): only the
-    drawing moves, so the hashes must agree."""
+    drawing moves, so the hashes must agree. With host_rules every run plays
+    with HOST_RULES_ON, and the recording must have played them. With
+    display_extras the replays turn on DISPLAY_EXTRAS, which change only the
+    view: the hashes must agree."""
     os.makedirs(work, exist_ok=True)
     inputs = os.path.join(os.path.abspath(work), "inputs.bin")
     started = time.time()
@@ -309,12 +354,23 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
     if safe_zones:
         record_env = dict(record_env or {}, HALO_HUD_SAFE_ZONE="xbox")
         replay_env = dict(replay_env or {}, HALO_HUD_SAFE_ZONE="pc")
+    if host_rules:
+        record_env = dict(record_env or {}, **HOST_RULES_ON)
+        replay_env = dict(replay_env or {}, **HOST_RULES_ON)
+    if display_extras:
+        replay_env = dict(replay_env or {}, **DISPLAY_EXTRAS)
     record = play(binary, maps, work, "record", "record", inputs, game_map, ticks, seed, local_players,
         extra_env=record_env)
     replay_a = play(binary, maps, work, "replay-a", "replay", inputs, game_map, ticks, seed, local_players,
         extra_env=replay_env)
     replay_b = play(binary, maps, work, "replay-b", "replay", inputs, game_map, ticks, seed, local_players,
         extra_env=replay_env)
+    if display_extras:
+        for name in ("record", "replay-a", "replay-b"):
+            with open(os.path.join(work, name, "out.log"), "rb") as output:
+                enabled = b"determinism: replay camera enabled" in output.read()
+            if enabled != (name != "record"):
+                raise RuntimeError(f"{name}: unexpected replay camera state")
     if air_turn_aim:
         for name in ("record", "replay-a", "replay-b"):
             with open(os.path.join(work, name, "out.log"), "rb") as output:
@@ -326,6 +382,13 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
                 text = output.read()
             if b"thinning=4(hand)" not in text or b"effects=minimal(hand)" not in text:
                 raise RuntimeError(f"{name}: didn't draw with the tuning at its most")
+    if host_rules:
+        # (the game's own log, which has its silent lines)
+        with open(os.path.join(work, "record", "saves", "logs", "debug.txt"), "rb") as output:
+            text = output.read()
+        for line in HOST_RULES_LINES:
+            if line not in text:
+                raise RuntimeError(f"record: didn't play the host's rules (no {line.decode()!r})")
     runs = {name: read_hashes(path) for name, path in
         (("record", record), ("replay-a", replay_a), ("replay-b", replay_b))}
     problems = []
@@ -412,6 +475,36 @@ def test_determinism_with_the_tuning_at_its_most(tmp_path):
     assert not problems, "\n".join(problems)
 
 
+def test_determinism_with_the_host_rules(tmp_path):
+    """pytest: a game played with the host's own rules on (HOST_RULES_ON: item
+    respawn, the host spectating) plays them and replays tick for tick
+    (needs a build and maps, as above)."""
+    import pytest
+
+    binary = os.environ.get("HALO_DETERMINISM_BINARY")
+    maps = os.environ.get("HALO_DETERMINISM_MAPS")
+    if not binary or not maps or not os.path.exists(binary) or \
+            not os.path.exists(os.path.join(maps, f"{DEFAULT_MAP}.map")):
+        pytest.skip("no build or maps (HALO_DETERMINISM_BINARY, HALO_DETERMINISM_MAPS)")
+    problems, _ = run_check(binary, maps, str(tmp_path), host_rules=True)
+    assert not problems, "\n".join(problems)
+
+
+def test_determinism_with_the_display_extras(tmp_path):
+    """pytest: replays with the view's own settings on (DISPLAY_EXTRAS: death
+    camera, auto scoreboard, simple colors) agree with a recording made with
+    them off, tick for tick (needs a build and maps, as above)."""
+    import pytest
+
+    binary = os.environ.get("HALO_DETERMINISM_BINARY")
+    maps = os.environ.get("HALO_DETERMINISM_MAPS")
+    if not binary or not maps or not os.path.exists(binary) or \
+            not os.path.exists(os.path.join(maps, f"{DEFAULT_MAP}.map")):
+        pytest.skip("no build or maps (HALO_DETERMINISM_BINARY, HALO_DETERMINISM_MAPS)")
+    problems, _ = run_check(binary, maps, str(tmp_path), display_extras=True)
+    assert not problems, "\n".join(problems)
+
+
 def test_determinism_against_golden(tmp_path):
     """pytest: this build replays another build's kept games (--save-golden,
     HALO_DETERMINISM_GOLDEN) tick for tick (needs a build and maps, as above)."""
@@ -439,10 +532,13 @@ def test_recording_keeps_the_host_rule():
 
 
 def main():
+    global VARIANT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", default=os.path.join(ROOT, "build", "linux", "chupathingy"))
     parser.add_argument("--maps", required=True, help="a folder of the stock Xbox maps")
     parser.add_argument("--map", default=DEFAULT_MAP)
+    parser.add_argument("--variant", default=VARIANT,
+        help="the built-in game type the runs host (slayer; ctf, grifball, gun_game, ...)")
     parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--local-players", type=int, default=1, help="split screen players, 1 to 4")
@@ -454,11 +550,16 @@ def main():
     parser.add_argument("--safe-zones", action="store_true",
         help="record with display.hud_safe_zone \"xbox\", replay with \"pc\" (split screen windows centered): "
         "they must agree")
+    parser.add_argument("--host-rules", action="store_true",
+        help="record and replay with the host's own rules on (item respawn, host spectating): they must agree")
+    parser.add_argument("--display-extras", action="store_true",
+        help="replay with the view's own settings on (death camera, auto scoreboard, simple colors): they must agree")
     parser.add_argument("--save-golden", metavar="DIR",
         help="record and check a game on each stock map (GOLDEN_MAPS, or --map), keeping its inputs and hashes in DIR")
     parser.add_argument("--golden", metavar="DIR",
         help="replay the games kept in DIR (--save-golden) with this build: every tick must hash the same")
     args = parser.parse_args()
+    VARIANT = args.variant
     if args.save_golden or args.golden:
         try:
             if args.save_golden:
@@ -484,7 +585,8 @@ def main():
         return 0
     try:
         problems, count = run_check(args.binary, args.maps, args.work, args.map, args.ticks, args.seed,
-            args.local_players, args.air_turn_aim, args.tuning_most, args.safe_zones)
+            args.local_players, args.air_turn_aim, args.tuning_most, args.safe_zones, args.host_rules,
+            args.display_extras)
     except RuntimeError as error:
         log(str(error))
         return 1

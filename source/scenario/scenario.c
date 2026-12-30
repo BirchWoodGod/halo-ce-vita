@@ -196,6 +196,10 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "units/units.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
+#include "opensauce_bsp_sets.h" /* port: port/common/modes/opensauce/game/opensauce_bsp_sets.c */
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+#include "physics/point_leaf_cache.h"
+#endif
 
 /* ---------- constants */
 
@@ -542,10 +546,13 @@ long scenario_get_sky_definition_index(
 			struct tag_reference);
 
 		definition_index = sky_reference->index;
+		/* port: an OpenSauce map's sky set's sky for this index
+		(port/common/modes/opensauce/game/opensauce_bsp_sets.c); any other map, the scenario's */
+		definition_index = opensauce_bsp_sets_sky(sky_index, definition_index);
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: a Forge layout's sky in place of the map's
-	(port/linux/game/forge_environment.inc) */
+	(port/common/modes/forge/game/forge_environment.inc) */
 	{
 		long forge_sky_definition_index(long definition_index);
 
@@ -722,6 +729,7 @@ boolean scenario_location_underwater(
 	if (optional_weather_palette_index)
 		*optional_weather_palette_index = weather_palette_index;
 
+	HALO2({ extern boolean h3_water_underwater_override(void const *, boolean); result = h3_water_underwater_override(position, result); })
 	return result;
 }
 
@@ -782,6 +790,7 @@ real scenario_location_water_depth(
 		}
 	}
 
+	HALO2({ extern real h3_water_depth_override(void const *, real); result = h3_water_depth_override(position, result); })
 	return result;
 }
 
@@ -843,16 +852,62 @@ short scenario_get_structure_reference_index_from_tag_index(
 	return result;
 }
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+static void scenario_location_from_leaf(struct location *location);
+
+/* port: scenario_location_from_point with the leaf found by
+point_leaf_cache.c, the walk's own answer: the point physics' points (#2054) */
+void scenario_location_from_point_keyed(
+	struct location *location,
+	const real_point3d *point,
+	long key)
+{
+	location->leaf_index = point_leaf_cache_leaf_from_point(key, point);
+	scenario_location_from_leaf(location);
+
+	return;
+}
+
+/* port: and with the point's cell kept for a particle yet to be made */
+void scenario_location_from_point_seed(
+	struct location *location,
+	const real_point3d *point,
+	struct point_leaf_cell *seed)
+{
+	location->leaf_index = point_leaf_cache_seed(point, seed);
+	scenario_location_from_leaf(location);
+
+	return;
+}
+#endif
+
 void scenario_location_from_point(
 	struct location *location,
 	const real_point3d *point)
 {
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+	location->leaf_index = bsp3d_test_point(
+		global_bsp3d_get(),
+		0,
+		point);
+	scenario_location_from_leaf(location);
+
+	return;
+}
+
+/* port: the rest of scenario_location_from_point: the leaf's cluster */
+static void scenario_location_from_leaf(
+	struct location *location)
+{
+	long cluster_index;
+#else
 	long cluster_index;
 
 	location->leaf_index = bsp3d_test_point(
 		global_bsp3d_get(),
 		0,
 		point);
+#endif
 
 	if (location->leaf_index == NONE)
 	{
@@ -998,7 +1053,7 @@ boolean scenario_trigger_volume_test_point(
 	short trigger_volume_index,
 	const real_point3d *position)
 {
-	struct scenario_trigger_volume *trigger_volume;
+	struct scenario_trigger_volume *trigger_volume; HALO2(real_point3d h2_local;)
 
 	/* port: a trigger volume that isn't the scenario's (a script's or a
 	tag's index) holds nothing */
@@ -1021,7 +1076,7 @@ boolean scenario_trigger_volume_test_point(
 	trigger_volume = TAG_BLOCK_GET_ELEMENT(
 		&global_scenario_get()->trigger_volumes,
 		trigger_volume_index,
-		struct scenario_trigger_volume);
+		struct scenario_trigger_volume); HALO2({ real_matrix4x3 const *h2_trigger_volume_node_matrix(short trigger_volume_index); real_matrix4x3 inverse; real_matrix4x3 const *node_matrix; if (HALO2_MODE() && *(unsigned short const *)(trigger_volume->unused + 0) == 0xB7B7) { if (!(node_matrix = h2_trigger_volume_node_matrix(trigger_volume_index))) return FALSE; matrix4x3_inverse(node_matrix, &inverse); matrix4x3_transform_point(&inverse, position, &h2_local); position = &h2_local; } })
 
 	switch (trigger_volume->type)
 	{
@@ -1095,7 +1150,7 @@ boolean scenario_switch_structure_bsp(
 	boolean loaded;
 	struct scenario_structure_bsp_reference *reference;
 	/* port: (the bsp loaded before, loaded again if the new one is refused) */
-	short old_structure_bsp_index = NONE;
+	short old_structure_bsp_index = NONE; HALO2(short asked_structure_bsp_index = structure_bsp_index; boolean test_memory_short = FALSE; boolean h2_world_memory_short(void);)
 
 	/* port: and one the per-bsp arrays hold (MAXIMUM_STRUCTURE_BSPS_PER_SCENARIO:
 	breakable_surfaces.c's; a map's count. The retail scenarios have at most
@@ -1111,7 +1166,7 @@ boolean scenario_switch_structure_bsp(
 			struct scenario_structure_bsp_reference);
 		had_old_structure_bsp = FALSE;
 
-		match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 0x2B7, global_scenario);
+		match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 0x2B7, global_scenario); HALO2(if (global_structure_bsp_index != NONE) scenario_structure_bsp_leaving_halo3(structure_bsp_index);)
 #ifdef HALO_CONSOLE_BRINGUP_LOG
 		/* port: bring-up (the console developer tools), which bsp is loaded when */
 		error(_error_silent, "structure bsp switch: %d -> %d", global_structure_bsp_index, structure_bsp_index);
@@ -1136,7 +1191,7 @@ boolean scenario_switch_structure_bsp(
 		/* port: and a bsp whose counts the game's fixed arrays can't hold
 		(its clusters above all: structure_bsp_port_verify) is refused, as
 		one that didn't load */
-		loaded = scenario_structure_bsp_load(reference);
+		loaded = HALO2_ELSE(scenario_structure_bsp_load_halo3(reference), scenario_structure_bsp_load(reference));
 		if (loaded &&
 			!structure_bsp_port_verify(structure_bsp_definition_get(reference->structure_bsp.index)))
 		{
@@ -1175,7 +1230,7 @@ boolean scenario_switch_structure_bsp(
 					&global_scenario->structure_bsp_references,
 					structure_bsp_index,
 					struct scenario_structure_bsp_reference);
-				loaded = scenario_structure_bsp_load(reference);
+				loaded = HALO2_ELSE(scenario_structure_bsp_load_halo3(reference), scenario_structure_bsp_load(reference));
 				if (loaded &&
 					!structure_bsp_port_verify(structure_bsp_definition_get(reference->structure_bsp.index)))
 				{
@@ -1199,13 +1254,16 @@ boolean scenario_switch_structure_bsp(
 				0,
 				struct collision_bsp);
 			scenario_globals->structure_bsp_index = structure_bsp_index;
-			global_structure_bsp_index = structure_bsp_index;
+			global_structure_bsp_index = structure_bsp_index; HALO2(scenario_structure_bsp_loaded_halo3();)
 #ifdef HALO_CONSOLE_COLLISION_CACHES
 			scenario_structure_bsp_generation++;
 #endif
 			/* port: cache buckets while the newly current bsp's tags are loaded */
 			structure_culling_load_settings();
 			structure_culling_structure_bsp_loaded();
+			/* port: an OpenSauce map's lightmap and sky sets chosen for this
+			bsp (port/common/modes/opensauce/game/opensauce_bsp_sets.c); any other map, none */
+			opensauce_bsp_sets_structure_bsp_loaded(structure_bsp_index);
 
 			if (had_old_structure_bsp)
 			{
@@ -1261,7 +1319,7 @@ boolean scenario_load(
 	check_memory_status(scenario_memory_status_attributed, "scenario_load");
 	global_scenario_index = scenario_tags_load(name);
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge (port/linux/game/forge.c): a Forge game asked for on
+	/* port: Forge (port/common/modes/forge/game/forge.c): a Forge game asked for on
 	this map starts; anything of the last map's is gone. Every map load
 	(an Xbox map, a Custom Edition map, an MCC map, one refused), so that
 	no Forge state outlives its map */
@@ -1591,7 +1649,7 @@ void scenario_get_atmospheric_fog(
 			fog = &sky->outdoor_fog;
 #ifndef HALO_CONSOLE_NO_FORGE
 			/* port: a Forge layout's fog outdoors
-			(port/linux/game/forge_environment.inc) */
+			(port/common/modes/forge/game/forge_environment.inc) */
 			{
 				struct sky_atmospheric_fog const *forge_outdoor_fog(struct sky_atmospheric_fog const *fog);
 
@@ -1666,3 +1724,62 @@ void scenario_get_atmospheric_fog(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: Project Ark's scenario.c) a structure BSP loaded by
+the switch: a Halo 3 mission's part put in first - its tags' instances, its
+buffers; the image's own tags are checked as it loads, against them
+(h3_level_parts.inc) -, whichever BSP is loaded (the one asked for, or the
+old one again) */
+boolean scenario_structure_bsp_load_halo3(
+	struct scenario_structure_bsp_reference *reference)
+{
+	void h3_level_structure_bsp_entered(short index);
+	boolean halo3_mode_active(void);
+
+	if (halo3_mode_active())
+	{
+		struct scenario_structure_bsp_reference *first = TAG_BLOCK_GET_ELEMENT(
+			&global_scenario->structure_bsp_references,
+			0,
+			struct scenario_structure_bsp_reference);
+
+		h3_level_structure_bsp_entered((short)(reference - first));
+	}
+	return scenario_structure_bsp_load(reference);
+}
+
+/* (a Halo 3 mission's part going out: its objects and its bitmaps in the
+texture cache - h3_level_parts.inc) */
+void scenario_structure_bsp_leaving_halo3(
+	short to)
+{
+	void h3_level_structure_bsp_leaving(short to);
+	boolean halo3_mode_active(void);
+
+	if (halo3_mode_active())
+		h3_level_structure_bsp_leaving(to);
+}
+
+/* (a Halo 3 level's bitmaps read where they are used asked of the texture
+cache - h3_level.h) */
+void scenario_structure_bsp_loaded_halo3(
+	void)
+{
+	void h3_level_native_bitmaps_warm(void);
+	boolean halo3_mode_active(void);
+	boolean cache_file_open_is_direct(void);
+
+	/* (only while a made level is the map open: a campaign's end loads the
+	ui map, a cache file of its own, and the made level's bitmap records
+	name tags that map doesn't have - it halted as no tag index) */
+	if (halo3_mode_active() && cache_file_open_is_direct())
+	{
+		void h3_object_light_structure_loaded(void);
+
+		h3_level_native_bitmaps_warm();
+		/* (the structure the objects' lightprobe texture is of, h3_object_light.h) */
+		h3_object_light_structure_loaded();
+	}
+}
+#endif

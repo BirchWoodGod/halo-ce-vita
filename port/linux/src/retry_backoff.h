@@ -7,8 +7,7 @@ at least as long as its Retry-After says (up to an hour). The Workshop's
 requests to Steam use it (workshop_browser.c), so that no network never
 means a request every frame.
 
-No game types, so that the build machine can test it
-(port/linux/tests/retry_backoff_test.c).
+No game types, so that the build machine can build it alone.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
