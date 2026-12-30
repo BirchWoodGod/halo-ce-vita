@@ -187,7 +187,9 @@ that isn't in its pool. Everything is additive: an older site never sends a matc
 older server never shows `status.match`, so it never gets one.
 
 - **The server's status** adds `"match": {"state", "playlists", "files"?, "stamp"?, "bots"?, "veto"?,
-  "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `files` is a Halo 2
+  "id"?, "places"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `places` is
+  how many of the match's places (the answer's `players`) the server holds
+  (below, Later searchers). `files` is a Halo 2
   or Halo 3 server's set of files (`mcc`, `xbox` or `xbox360`): the site
   gives it no playlist that needs another set. `stamp` is a Halo 2 or Halo 3
   server's build stamp (a number), which every machine that plays there must
@@ -255,6 +257,17 @@ older server never shows `status.match`, so it never gets one.
   with weapons of its own (a zombie's sword, a VIP's magnum) keeps them.
   Left out, the game type's own weapons. An older server doesn't read it
   and plays the game type's own; a Halo 1 game never has it.
+- **Later searchers** (chupathingyce #4128). The site may send the match
+  taken again, the same `id`, with more `players` at the end: players who
+  searched after it formed, filling its open places. The server takes them
+  while the match waits or plays, if the playlist, map, game type, loadout
+  and teams are the same, every player it holds is still there as it was, there are
+  at most 16 places, and their players fit the game. Bots make room: they
+  never take a reserved place, so each later player in the game replaces
+  one. The status's `places` then says the new count, and the site stops
+  sending it. Otherwise the server keeps the match it has and logs it. An
+  older server ignores the match sent again, and its status has no
+  `places`, so the site knows not to grow it.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
   at least `min_players`. Fewer, and the match ends unplayed: its `result`
   says `"completed": false, "reason": "no_players"`, and the site puts its

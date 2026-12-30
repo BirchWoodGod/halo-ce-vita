@@ -2047,3 +2047,10 @@ int control_link_match_no_show(int arrived, int waited_whole, int kept_out)
 {
 	return !arrived && waited_whole && !kept_out;
 }
+
+int control_link_match_grows(int open, int same_setup, int kept, int taken_count, int new_count, int new_players,
+	int maximum_players)
+{
+	return open && same_setup && kept == taken_count && new_count > taken_count &&
+		new_count <= CONTROL_LINK_MATCH_ROOM_SLOTS && new_players <= maximum_players;
+}
