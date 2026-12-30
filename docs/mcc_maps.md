@@ -135,7 +135,7 @@ in the folder: the id on the first line and, optionally, the title on the
 second. The host sends the id and title in the map name's reserved tail
 (`mcc_workshop.c`). MCC protocol 64 versions this extension without changing
 the settings record's size; older MCC peers are refused. Xbox/CE retain
-OpenCE protocol 41. See the [wire contract](../port/linux/NETCODE.md#gulchce-crossplay-boundary).
+OpenCE protocol 41. See the [wire contract](delta/peer.md#mcc-games).
 
 The item is advisory: the level filename and content fingerprint still decide
 admission. A known local item is recognized even if its older package lacks
@@ -443,7 +443,7 @@ remains for checkpoint identity and engine bookkeeping; it is no longer the
 MCC network content proof. Existing save identities are unchanged by SHA-256.
 MCC peers need matching GulchCE MCC protocols. Xbox and Custom Edition retain
 their original matching/loading behavior and the OpenCE protocol baseline
-specified in [the crossplay boundary](../port/linux/NETCODE.md#gulchce-crossplay-boundary). Network
+specified in [the crossplay boundary](delta/peer.md#mcc-games). Network
 support uses OpenCE's host-authoritative engine, not official MCC clients.
 
 The shared identity integration uses the settings record's appended digest,
@@ -2536,9 +2536,11 @@ MCC-owned modules, using existing engine interfaces. No Xbox/CE implementation,
 map directory, native function table, network packet or checkpoint layout changes.
 
 - **Bot Bootcamp A10:** its syntax node 8865 assigns literal true to
-  `breadcrumbs_navpoints_enabled_override`. MCC already exposes breadcrumb
-  availability as true. This assignment and boolean reads now agree with that
-  policy; computed assignments and disables remain explicit errors.
+  `breadcrumbs_navpoints_enabled_override`. That global is map storage, false
+  until the map sets it. `breadcrumbs_nav_points_active` answers it or the
+  player's `game.mcc_nav_points` (off by default, as MCC ships it), and the
+  `breadcrumbs_activate_*` functions do nothing while it is false;
+  deactivations always run.
 - **Bot Bootcamp D40:** `characters\ai_bbcmp\aicyborg` omits the neck-to-head
   child edge. Its associated cyborg model supplies that edge with matching
   ordered names and parents.

@@ -6384,6 +6384,107 @@ long h3_sound1_play_named(char const *tag_name)
 	return result;
 }
 
+int h3_sound1_named_samples(char const *tag_name, short **pcm, unsigned long *frames, int *channels, long *rate, float *gain)
+{
+	int result = -1;
+	unsigned long long t0;
+
+	if (!s1.active || !tag_name || !tag_name[0])
+		return -1;
+	t0 = entry_lock();
+	{
+		long tag = tag_index_of('snd!', tag_name), sound = tag != NONE ? sound_get(tag) : NONE;
+		struct s1_sound const *s = sound != NONE ? &s1.sounds[sound] : NULL;
+		long p = s && s->range_count > 0 && s->permutation_count[0] > 0 ? s->first_permutation[0] : NONE;
+		struct s1_permutation const *q = p != NONE ? &s1.permutations[p] : NULL;
+
+		if (q && q->state != 3)
+		{
+			result = 0;
+			if (permutation_ask(p, TRUE) && q->pcm && q->pcm_frames)
+			{
+				size_t size = (size_t)q->pcm_frames * (size_t)q->channels * sizeof(short);
+				struct s1_class const *c = &s1.classes[s->sound_class];
+
+				if ((*pcm = malloc(size)) != NULL)
+				{
+					memcpy(*pcm, q->pcm, size);
+					*frames = q->pcm_frames;
+					*channels = q->channels;
+					*rate = q->rate;
+					/* (as play() and voice_gain() level a 2D voice of it, its variance left out) */
+					*gain = db_to_gain((s1_class_gains() ? c->gain[1] : 0.0f) + s->gain_db + q->gain_db + H3S1_MIX_DB) * c->script_gain;
+					result = 1;
+				}
+			}
+		}
+	}
+	entry_unlock(t0, FALSE);
+	return result;
+}
+
+/* (h3_sound1_kept_play's voices: a stream each, let go once played) */
+static struct
+{
+	IDirectSoundStream *stream;
+	unsigned long status;
+} s1_kept[8];
+
+boolean h3_sound1_kept_play(short const *pcm, unsigned long frames, int channels, long rate, float gain)
+{
+	WAVEFORMATEX format;
+	DSSTREAMDESC description;
+	XMEDIAPACKET packet;
+	LPDIRECTSOUNDSTREAM stream = NULL;
+	int k, free_slot = -1;
+
+	if (!pcm || !frames || channels < 1 || channels > 2 || rate <= 0)
+		return FALSE;
+	for (k = 0; k < (int)(sizeof(s1_kept) / sizeof(s1_kept[0])); k++)
+	{
+		if (s1_kept[k].stream && s1_kept[k].status != XMEDIAPACKET_STATUS_PENDING)
+		{
+			IDirectSoundStream_Release(s1_kept[k].stream);
+			s1_kept[k].stream = NULL;
+		}
+		if (!s1_kept[k].stream && free_slot < 0)
+			free_slot = k;
+	}
+	if (free_slot < 0)
+		return FALSE;
+	memset(&format, 0, sizeof(format));
+	format.wFormatTag = WAVE_FORMAT_PCM;
+	format.nChannels = (WORD)channels;
+	format.nSamplesPerSec = (DWORD)rate;
+	format.wBitsPerSample = 16;
+	format.nBlockAlign = (WORD)(2 * channels);
+	format.nAvgBytesPerSec = (DWORD)(rate * 2 * channels);
+	memset(&description, 0, sizeof(description));
+	description.lpwfxFormat = &format;
+	if (IDirectSound_CreateSoundStream(NULL, &description, &stream, NULL) != DS_OK || !stream)
+		return FALSE;
+	IDirectSoundStream_SetMixBins(stream, DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT);
+	if (channels == 1)
+	{
+		LONG volumes[2] = { -301, -301 };
+
+		IDirectSoundStream_SetMixBinVolumes(stream, DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT, volumes);
+	}
+	IDirectSoundStream_SetVolume(stream, millibels(gain));
+	memset(&packet, 0, sizeof(packet));
+	packet.pvBuffer = (void *)pcm;
+	packet.dwMaxSize = (DWORD)(frames * 2 * (unsigned long)channels);
+	packet.pdwStatus = &s1_kept[free_slot].status;
+	s1_kept[free_slot].status = XMEDIAPACKET_STATUS_PENDING;
+	if (IDirectSoundStream_Process(stream, &packet, NULL) != S_OK)
+	{
+		IDirectSoundStream_Release(stream);
+		return FALSE;
+	}
+	s1_kept[free_slot].stream = stream;
+	return TRUE;
+}
+
 
 void h3_sound1_checkpoint(int what)
 {

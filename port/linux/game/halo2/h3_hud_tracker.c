@@ -13,15 +13,13 @@ plugin's names, a reference): the first HUD globals' blip colours (self
 globals' own blip scales (medium 0x80, large 0x88) and the blip texture
 (0x98, 'ui\chud\bitmaps\sensor_blips': its first sprite, a round dot).
 
-Who shows: a unit that moves at a world unit a second or more - along the
-ground, a climb or fall counted a third, so a crouched walk and a hop in
-place do not; its speed smoothed, so it shows some updates after it starts
-moving and goes a few after it stops - or that fired its weapon a moment
-ago, or that has just come into the world. A vehicle shows as one larger blip, in its driver's colour,
-or the neutral one empty; the player himself (or his vehicle) at the middle
-in his own colour, by the same rule. Where:
-its place from the player along the ground, height left out, turned so his
-facing is up, out to the sensor's radius at 25 metres; nothing beyond that.
+Who shows: Halo 3's own rule (h3t_update below, from the decomp's motion sensor): a unit within the sensor's range
+that moves at 1.05 times the globals' sneak speed or more (a player's; a crouched player's ground speed counted half, a
+climb or fall a third; anything else at 0.03 wu/s), that fired its weapon a moment ago, or a teammate just spawned;
+at most 20 of them, the nearest. A vehicle shows as one larger blip, in its gunner's color, else its driver's, or the
+neutral one empty; the player himself (or his vehicle) at the middle in his own color, by the same rule. Where:
+its place from the player along the ground, height left out, turned so his facing is up, out to the sensor's radius
+at the sensor's range (25 meters in multiplayer, 8 world units in campaign); nothing beyond that.
 
 How: a blip appears two updates after its unit is noticed, small, and grows
 to its size over eight; follows its unit while noticed; then stays where it
@@ -41,6 +39,7 @@ again while it fades, it is back the next update, small and growing in again.
 #include "items/weapons.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -69,7 +68,7 @@ struct h3t_unit
 	long object_index;
 	long checked;               /* (the update it was last looked at) */
 	real_point3d last;          /* (its place then) */
-	real speed;                 /* (its speed, world units a second, smoothed) */
+	long shown_until;           /* (a teammate just spawned: shown whatever his speed until this update) */
 	long noticed_first;         /* (the blip's: the first and last update its unit was noticed; NONE none) */
 	long noticed_last;
 	real_point3d position;      /* (the blip's place: its unit's while noticed) */
@@ -107,10 +106,12 @@ boolean h3_hud_tracker_enabled(void)
 	return !(value && atoi(value) == 0);
 }
 
-/* the tracker's range, world units: 25 metres, a world unit 10 feet */
+/* the tracker's range, world units: in multiplayer the trait's - 25 meters by default, times 0.328084 (a world unit 10
+feet: update_user_properties, chud_motion_sensor.cpp:264) -; in campaign the 8.0 wu its sensor starts with
+(chud_persistent_user_data_initialize, chud.cpp) */
 static real h3t_range(void)
 {
-	return 25.0f / 3.048f;
+	return game_engine_running() ? 25.0f * 0.328084f : 8.0f;
 }
 
 /* the blip's look from the chud globals: its scales, its radius and its sprite */
@@ -210,7 +211,7 @@ static short h3t_team(long unit_index)
 
 	if (object_get_type(unit_index) == _object_type_vehicle)
 	{
-		long seat = unit->unit.driver_object_index != NONE ? unit->unit.driver_object_index : unit->unit.gunner_object_index;
+		long seat = unit->unit.gunner_object_index != NONE ? unit->unit.gunner_object_index : unit->unit.driver_object_index;
 
 		return seat != NONE && unit_try_and_get(seat) ? unit_get(seat)->object.owner_team_index : NONE;
 	}
@@ -231,22 +232,68 @@ static long h3t_fired(long unit_index)
 	return weapon_get(weapon_index)->weapon.game_time_last_fired;
 }
 
-/* one update of the units: who is noticed, by their move since the last update or their fire */
+/* Halo 3's motion sensor (c_chud_motion_sensor, tu/interfacelibxbox/chud_motion_sensor.cpp, Aaron Summers' Halo 3 decomp
+at f0728e3): who it tracks and who of those shows.
+- Tracked (update_tracked_entities, :296; object_should_be_tracked, :338): a unit within the tracking distance across
+  the ground from the player's head - 10 wu in campaign (chud_persistent_user_data_initialize), in multiplayer the
+  trait's range in meters times 0.328084 rounded up to a whole world unit (update_user_properties, :264; the trait
+  stack is not read here yet: the default 25 m) -, friend or foe by the sensor's mode ("normal": both; the other
+  modes come with the traits). At most 20 (new_tracked_entity, :385, gives the farthest one's place to a new one).
+- Shown (entity_create_blip, :630): within the sensor's range across the ground (8.0 wu in campaign, the trait's range
+  - 25 m, 8.2 wu - in multiplayer), not dead, and moving (object_velocity_exceeds_threshold, :475: its speed with
+  the vertical counted 0.33, a crouched player's ground speed counted half, at least 1.05 times the globals' sneak
+  forward speed for a player's unit and 0.03 wu/s for anything else - no smoothing) or busy (its weapon fired: retail's
+  dual_error_ticks, which this engine has not, so the 9 updates after its last round as before) or new: a teammate
+  just spawned in a team game shows for a second whatever its speed (new_tracked_entity's delay, game_tick_rate()).
+- Its color (object_get_blip_type, :201): a vehicle's gunner's team first, then its driver's; empty, neutral.
+Not ported: the spawned teammate's extra "spawn" blip every 6 ticks (shape 3), the noise maker's blips, the sensor's
+history of 10 contacts - the drawing keeps the measured appear, grow and fade below */
+enum { H3T_TRACKED = 20 };
+
+static real h3t_tracking_distance(void)
+{
+	return game_engine_running() ? (real)(long)(ceilf(h3t_range()) + 0.5f) : 10.0f;
+}
+
+/* the speed a unit's blip needs (object_velocity_exceeds_threshold): TRUE moving */
+static boolean h3t_moving(long index, struct unit_datum const *unit)
+{
+	real_vector3d const *v = &unit->object.translational_velocity;
+	real vi = v->i * (real)TICKS_PER_SECOND, vj = v->j * (real)TICKS_PER_SECOND, vk = v->k * (real)TICKS_PER_SECOND * 0.33f, speed;
+	real h3_gameplay_sneak_forward(void);
+	real sneak = h3_gameplay_sneak_forward();
+
+	if (unit->unit.player_index != NONE && object_get_type(index) == _object_type_biped &&
+		((struct biped_datum const *)unit)->biped.crouch > 0.5f)
+	{
+		vi *= 0.5f, vj *= 0.5f;
+	}
+	speed = sqrtf(vi * vi + vj * vj + vk * vk);
+	if (unit->unit.player_index != NONE)
+		return sneak > 0.0f ? speed >= 1.05f * sneak : speed >= 1.0f;
+	return speed >= 0.03f;
+}
+
+/* one update of the units: who is tracked, and who of them is noticed */
 static void h3t_update(long player_unit, long now)
 {
 	short own_team = unit_get(player_unit)->object.owner_team_index;
-	long own_vehicle = unit_get(player_unit)->object.parent_object_index, k;
+	long own_vehicle = unit_get(player_unit)->object.parent_object_index, k, tracked = 0;
 	struct object_iterator iterator;
+	real_point3d head;
+	real tracking = h3t_tracking_distance();
+	struct { long slot; real distance; } near[H3T_TRACKED];
 
+	unit_get_camera_position(player_unit, &head);
 	object_iterator_new(&iterator, _object_mask_unit, TRUE);
 	while (object_iterator_next(&iterator))
 	{
-		long index = iterator.index, fired, steps;
+		long index = iterator.index, fired;
 		struct unit_datum *unit = unit_try_and_get(index);
 		struct h3t_unit *u;
 		real_point3d center;
-		real radius, dx, dy, dz;
-		boolean vehicle, noticed;
+		real radius, dx, dy, distance;
+		boolean vehicle, noticed, first;
 		short team;
 
 		if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
@@ -257,32 +304,49 @@ static void h3t_update(long player_unit, long now)
 			continue;
 		object_get_bounding_sphere(index, &center, &radius);
 		u = h3t_unit_of(index, now);
-		/* (its move a second - a climb or fall counted a third -, smoothed: three tenths of the way to the new speed each
-		update, so one that starts moving is noticed some updates later, the slower the later, and one that stops goes
-		unnoticed within a few; first seen - just come into the world -: noticed) */
-		if (u->checked == NONE)
-			noticed = TRUE;
-		else
-		{
-			steps = MAX(now - u->checked, 1);
-			dx = (center.x - u->last.x) / (real)steps;
-			dy = (center.y - u->last.y) / (real)steps;
-			dz = (center.z - u->last.z) / (real)steps / 3.0f;
-			/* (a jump of more than 3 world units in an update is a teleport, not a move: not counted) */
-			if (dx * dx + dy * dy + 9.0f * dz * dz > 9.0f)
-				dx = dy = dz = 0.0f;
-			for (steps = MIN(steps, 30); steps > 0; steps--)
-				u->speed += 0.3f * (sqrtf(dx * dx + dy * dy + dz * dz) * (real)TICKS_PER_SECOND - u->speed);
-			noticed = (boolean)(u->speed >= 1.0f);
-		}
+		first = u->checked == NONE;
 		u->checked = now;
 		u->last = center;
+		dx = center.x - head.x, dy = center.y - head.y;
+		distance = dx * dx + dy * dy;
+		if (!(distance < tracking * tracking) && index != player_unit && index != own_vehicle)
+			continue;
+		team = h3t_team(index);
+		noticed = h3t_moving(index, unit);
 		fired = vehicle ? NONE : h3t_fired(index);
 		if (fired != NONE && now - fired >= 0 && now - fired <= H3T_FIRED)
 			noticed = TRUE;
+		/* (a teammate just spawned: a second, whatever his speed) */
+		if (first && now > TICKS_PER_SECOND && game_engine_running() && game_engine_has_teams() && unit->unit.player_index != NONE &&
+			team != NONE && !game_team_is_enemy(team, own_team))
+		{
+			u->shown_until = now + TICKS_PER_SECOND;
+		}
+		if (u->shown_until > now)
+			noticed = TRUE;
 		if (!noticed)
 			continue;
-		team = h3t_team(index);
+		/* (at most 20: the farthest gives its place) */
+		if (index != player_unit && index != own_vehicle)
+		{
+			long slot = (long)(u - h3t.units), farthest = NONE, j;
+
+			if (tracked < H3T_TRACKED)
+			{
+				near[tracked].slot = slot, near[tracked].distance = distance;
+				tracked++;
+			}
+			else
+			{
+				for (j = 0; j < H3T_TRACKED; j++)
+					if (farthest == NONE || near[j].distance > near[farthest].distance)
+						farthest = j;
+				if (near[farthest].distance <= distance)
+					continue;
+				h3t.units[near[farthest].slot].noticed_last = now - H3T_DELAY - H3T_FADE;
+				near[farthest].slot = slot, near[farthest].distance = distance;
+			}
+		}
 		/* (noticed again: while its blip still fades, back the next update, small and growing in again where it is;
 		after it faded, a new blip) */
 		if (u->noticed_first != NONE && now - u->noticed_last > 1 && now - u->noticed_last < H3T_DELAY + H3T_FADE)

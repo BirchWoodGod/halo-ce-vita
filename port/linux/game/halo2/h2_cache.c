@@ -297,14 +297,24 @@ H2_ALIGN void h2_file_unbuffered(
 		setvbuf(file, NULL, _IONBF, 0);
 }
 
+H2_ALIGN boolean h2_cache_image_read(FILE *file, unsigned long offset, void *out, unsigned long size, boolean *read);
+H2_ALIGN FILE *h2_cache_image_open(char const *path);
+H2_ALIGN void h2_cache_textures_close(FILE *file);
+
 H2_ALIGN static boolean file_read_at(
 	FILE *file,
 	unsigned long offset,
 	void *out,
 	unsigned long size)
 {
-	unsigned long long started = vita_host_time_us();
-	boolean ok = fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
+	unsigned long long started;
+	boolean ok;
+
+	/* (a compressed map's image, its bitmaps' pixels in it: h2_cache_image_open) */
+	if (h2_cache_image_read(file, offset, out, size, &ok))
+		return ok;
+	started = vita_host_time_us();
+	ok = fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
 
 	__atomic_add_fetch(&io.reads, 1UL, __ATOMIC_RELAXED);
 	__atomic_add_fetch(&io.read_bytes, size, __ATOMIC_RELAXED);
@@ -943,6 +953,231 @@ H2_ALIGN static unsigned long mcc_inflate_chunk(struct h2_cache *cache, unsigned
 	return done;
 }
 
+/* ---------- (port) a compressed map's image read as a file
+
+An MCC Workshop map built by the editing kit without textures.dat keeps its
+bitmaps' pixels in its own image, at offsets of that image, in textures.dat's
+entry shape. Stored whole, the image is the file and is read as one. Stored
+in chunks (Halo 2 XL's larger campaign levels: 04a, 04b, 05a, 05b), the
+image's bytes are the chunks' inflated: the map opened again, here, gives a
+handle that the texture readers read as they read textures.dat
+(file_read_at, h2_texture_source.c's too), each read inflating the map's
+chunks it covers - the last one kept, as the reads of an entry come in
+order. h2_cache_image_close lets it go */
+enum { IMAGE_FILES = 8 };
+
+static struct image_file
+{
+	FILE *file;
+	unsigned long whole_size, file_size, chunk_count;
+	unsigned long *chunk_sizes, *chunk_offsets;
+	unsigned char header[H2_MCC_HEADER_SIZE];
+	long chunk;                 /* (the chunk in data, NONE none) */
+	unsigned long chunk_bytes;
+	unsigned char *data, *compressed;
+	pthread_mutex_t lock;
+} image_files[IMAGE_FILES];
+
+static pthread_mutex_t image_files_lock = PTHREAD_MUTEX_INITIALIZER;
+
+H2_ALIGN static struct image_file *image_file_of(FILE *file)
+{
+	long k;
+
+	if (!file)
+		return NULL;
+	for (k = 0; k < IMAGE_FILES; k++)
+	{
+		if (__atomic_load_n(&image_files[k].file, __ATOMIC_ACQUIRE) == file)
+			return &image_files[k];
+	}
+	return NULL;
+}
+
+H2_ALIGN static void image_file_free(struct image_file *image)
+{
+	free(image->chunk_sizes);
+	free(image->chunk_offsets);
+	free(image->data);
+	free(image->compressed);
+	image->chunk_sizes = image->chunk_offsets = NULL;
+	image->data = image->compressed = NULL;
+}
+
+/* (the image's lock held) its chunk k inflated into its data */
+H2_ALIGN static boolean image_chunk(struct image_file *image, unsigned long k)
+{
+	unsigned long csize = image->chunk_sizes[k], offset = image->chunk_offsets[k], whole;
+	long made;
+
+	if ((long)k == image->chunk)
+		return TRUE;
+	image->chunk = NONE;
+	whole = image->whole_size - H2_MCC_HEADER_SIZE - k * H2_MCC_CHUNK_SIZE;
+	if (whole > H2_MCC_CHUNK_SIZE)
+		whole = H2_MCC_CHUNK_SIZE;
+	if (mcc_chunk_stored(csize))
+	{
+		unsigned long n = mcc_chunk_stored_size(csize) < whole ? mcc_chunk_stored_size(csize) : whole;
+
+		if (offset > image->file_size || n > image->file_size - offset ||
+			fseek(image->file, (long)offset, SEEK_SET) != 0 || fread(image->data, 1, n, image->file) != n)
+			return FALSE;
+		made = (long)n;
+	}
+	else
+	{
+		if (csize < 2 || csize > H2_MCC_CHUNK_SIZE * 2 || offset > image->file_size || csize > image->file_size - offset ||
+			fseek(image->file, (long)offset, SEEK_SET) != 0 || fread(image->compressed, 1, csize, image->file) != csize)
+			return FALSE;
+		made = inflate_whole(image->compressed + 2, csize - 2, image->data, whole, FALSE);
+		if (made < 0)
+			made = h2_map_storage_inflate(image->compressed, csize, image->data, whole);
+	}
+	if (made < (long)whole)
+		return FALSE;
+	image->chunk = (long)k;
+	image->chunk_bytes = (unsigned long)made;
+	return TRUE;
+}
+
+/* the map at path opened as its image, if it is an MCC map stored in chunks;
+NULL else */
+H2_ALIGN FILE *h2_cache_image_open(char const *path)
+{
+	struct image_file *image = NULL;
+	FILE *file;
+	unsigned char entry[8];
+	unsigned long table, i;
+	long k;
+
+	if (!path || !path[0] || !(file = fopen(path, "rb")))
+		return NULL;
+	h2_file_unbuffered(file);
+	pthread_mutex_lock(&image_files_lock);
+	for (k = 0; k < IMAGE_FILES && !image; k++)
+	{
+		if (!image_files[k].file)
+			image = &image_files[k];
+	}
+	if (!image)
+	{
+		pthread_mutex_unlock(&image_files_lock);
+		platform_log("h2 cache: %s: no room for another compressed map's image open (%d)", path, IMAGE_FILES);
+		fclose(file);
+		return NULL;
+	}
+	memset(image, 0, sizeof(*image) - sizeof(image->lock));
+	image->chunk = NONE;
+	image->file = file;
+	if (fseek(file, 0, SEEK_END) != 0)
+		goto failed;
+	image->file_size = (unsigned long)ftell(file);
+	if (fseek(file, 0, SEEK_SET) != 0 || fread(image->header, 1, H2_MCC_HEADER_SIZE, file) != H2_MCC_HEADER_SIZE ||
+		h2_map_storage(image->header, H2_MCC_HEADER_SIZE, image->file_size) != _h2_map_stored_chunks)
+	{
+		goto failed;
+	}
+	image->whole_size = read_le32(image->header + 8);
+	table = read_le32(image->header + 0x310);
+	image->chunk_count = read_le32(image->header + 0x314);
+	if (image->whole_size < H2_MCC_HEADER_SIZE || image->whole_size > 0x7FFFFFFFUL || !image->chunk_count ||
+		table > image->file_size || image->chunk_count > image->file_size / 8 || image->chunk_count * 8 > image->file_size - table ||
+		(image->whole_size - H2_MCC_HEADER_SIZE + H2_MCC_CHUNK_SIZE - 1) / H2_MCC_CHUNK_SIZE > image->chunk_count)
+	{
+		goto failed;
+	}
+	image->chunk_sizes = malloc(image->chunk_count * sizeof(*image->chunk_sizes));
+	image->chunk_offsets = malloc(image->chunk_count * sizeof(*image->chunk_offsets));
+	image->data = malloc(H2_MCC_CHUNK_SIZE);
+	image->compressed = malloc(H2_MCC_CHUNK_SIZE * 2);
+	if (!image->chunk_sizes || !image->chunk_offsets || !image->data || !image->compressed || fseek(file, (long)table, SEEK_SET) != 0)
+		goto failed;
+	for (i = 0; i < image->chunk_count; i++)
+	{
+		if (fread(entry, 1, 8, file) != 8)
+			goto failed;
+		image->chunk_sizes[i] = read_le32(entry);
+		image->chunk_offsets[i] = read_le32(entry + 4);
+	}
+	pthread_mutex_init(&image->lock, NULL);
+	pthread_mutex_unlock(&image_files_lock);
+	return file;
+
+failed:
+	image_file_free(image);
+	image->file = NULL;
+	pthread_mutex_unlock(&image_files_lock);
+	fclose(file);
+	return NULL;
+}
+
+/* (file_read_at) *read whether size bytes at offset of file's image were
+read into out, and TRUE, when file is a compressed map's image; FALSE when
+it is not one, to be read as a file */
+H2_ALIGN boolean h2_cache_image_read(FILE *file, unsigned long offset, void *out, unsigned long size, boolean *read)
+{
+	struct image_file *image = image_file_of(file);
+	unsigned long long started;
+	unsigned long done = 0;
+
+	if (!image)
+		return FALSE;
+	*read = FALSE;
+	if (offset > image->whole_size || size > image->whole_size - offset)
+		return TRUE;
+	started = vita_host_time_us();
+	pthread_mutex_lock(&image->lock);
+	while (done < size)
+	{
+		unsigned long at = offset + done, n, from;
+
+		if (at < H2_MCC_HEADER_SIZE)
+		{
+			n = H2_MCC_HEADER_SIZE - at < size - done ? H2_MCC_HEADER_SIZE - at : size - done;
+			memcpy((unsigned char *)out + done, image->header + at, n);
+		}
+		else
+		{
+			unsigned long k = (at - H2_MCC_HEADER_SIZE) / H2_MCC_CHUNK_SIZE;
+
+			if (k >= image->chunk_count || !image_chunk(image, k))
+				break;
+			from = at - H2_MCC_HEADER_SIZE - k * H2_MCC_CHUNK_SIZE;
+			if (from >= image->chunk_bytes)
+				break;
+			n = image->chunk_bytes - from < size - done ? image->chunk_bytes - from : size - done;
+			memcpy((unsigned char *)out + done, image->data + from, n);
+		}
+		done += n;
+	}
+	pthread_mutex_unlock(&image->lock);
+	h2_cache_io_read_noted(size, (unsigned long)(vita_host_time_us() - started));
+	*read = done == size;
+	return TRUE;
+}
+
+/* a file of texture entries closed: an image let go, any other closed */
+H2_ALIGN void h2_cache_textures_close(FILE *file)
+{
+	struct image_file *image;
+
+	if (!file)
+		return;
+	pthread_mutex_lock(&image_files_lock);
+	image = image_file_of(file);
+	if (image)
+	{
+		pthread_mutex_lock(&image->lock);
+		image_file_free(image);
+		__atomic_store_n(&image->file, NULL, __ATOMIC_RELEASE);
+		pthread_mutex_unlock(&image->lock);
+		pthread_mutex_destroy(&image->lock);
+	}
+	pthread_mutex_unlock(&image_files_lock);
+	fclose(file);
+}
+
 /* ---------- HALO_H2_CACHE_STRESS=1 (a test build's, never a release's nor
 the Vita's): every reader's pointer into an inflated segment checked by
 force. The budget 1 byte, so each new segment lets go every one but the
@@ -1348,7 +1583,7 @@ H2_ALIGN static void mcc_textures_probe(
 {
 	enum { PROBED = 16, IMAGES = 0x44, IMAGE_SIZE = 0xA8, IMAGE_REFERENCE = 0x38, IMAGE_BYTES = 0x50 };
 	long index, count = h2_cache_tag_count(cache);
-	FILE *own = cache->stored_whole && cache->path[0] ? fopen(cache->path, "rb") : NULL;
+	FILE *own = !cache->path[0] ? NULL : cache->stored_whole ? fopen(cache->path, "rb") : h2_cache_image_open(cache->path);
 
 	*probed = *in_map = *in_dat = *inside = 0;
 	h2_file_unbuffered(own);
@@ -1374,8 +1609,7 @@ H2_ALIGN static void mcc_textures_probe(
 		*in_map += own && texture_entry_shaped(own, reference, size);
 		*in_dat += texture_entry_shaped(cache->textures, reference, size);
 	}
-	if (own)
-		fclose(own);
+	h2_cache_textures_close(own);
 }
 
 /* (MCC) every tag the map lists without data - shared.map's - is the shared
@@ -1584,8 +1818,8 @@ H2_ALIGN static boolean mcc_load(struct h2_cache *cache, boolean shared_maps, ch
 		cache->textures = textures_dat_open(cache->directory);
 	}
 	/* (an MCC Workshop map may keep its bitmaps' pixels in itself: read
-from its file when it is stored whole; compressed, refused - the chunks
-of its image are not read as textures yet) */
+from its file when it is stored whole, from its image's chunks when it is
+stored in chunks - h2_cache_image_open) */
 	if (h2_cache_is_workshop(cache))
 	{
 		long probed, in_map, in_dat, inside;
@@ -1594,11 +1828,11 @@ of its image are not read as textures yet) */
 		if (in_map && in_dat)
 			platform_log("h2 cache: %s: of %ld bitmaps' first images, %ld are entries in the map, %ld in textures.dat", cache->name,
 				probed, in_map, in_dat);
-		if (!cache->stored_whole && probed && !in_dat && inside == probed)
+		if (!cache->stored_whole && probed && !in_dat && !in_map && inside == probed)
 		{
-			platform_log("h2 cache: %s: none of %ld bitmaps' first images is in textures.dat; they are inside its compressed image",
-				cache->name, probed);
-			why_set(why, why_size, "its bitmaps are stored inside the map, compressed, which this game can't read yet");
+			platform_log("h2 cache: %s: none of %ld bitmaps' first images is in textures.dat; they are inside its compressed image, "
+				"which could not be read", cache->name, probed);
+			why_set(why, why_size, "its bitmaps are stored inside the map, compressed, and could not be read");
 			return FALSE;
 		}
 		/* (some found in neither: made for another textures.dat - the
@@ -1612,20 +1846,20 @@ said plainly here instead) */
 			why_set(why, why_size, "it was made for a different textures.dat");
 			return FALSE;
 		}
-		cache->textures_in_map = cache->stored_whole && in_map > in_dat;
+		cache->textures_in_map = in_map > in_dat;
 	}
 	if (cache->textures_in_map)
 	{
-		FILE *own = fopen(cache->path, "rb");
+		FILE *own = cache->stored_whole ? fopen(cache->path, "rb") : h2_cache_image_open(cache->path);
 
 		if (own)
 		{
 			h2_file_unbuffered(own);
-			if (cache->textures)
-				fclose(cache->textures);
+			h2_cache_textures_close(cache->textures);
 			cache->textures = own;
 			if (textures_in_map_note(cache->path))
-				platform_log("h2 cache: %s: stored whole, its bitmaps' pixels in the map itself (%s)", cache->name, cache->path);
+				platform_log("h2 cache: %s: stored %s, its bitmaps' pixels in the map itself (%s)", cache->name,
+					cache->stored_whole ? "whole" : "in chunks", cache->path);
 		}
 		else
 			cache->textures_in_map = FALSE;
@@ -1898,7 +2132,7 @@ H2_ALIGN static void cache_close_real(
 			h2_cache_close(cache->shared[i]);
 	}
 	if (cache->textures)
-		fclose(cache->textures);
+		h2_cache_textures_close(cache->textures);
 	if (!cache->view)
 	{
 		free(cache->names);
@@ -2010,7 +2244,8 @@ H2_ALIGN struct h2_cache *h2_cache_open_view(
 
 		view->textures_in_map = base->textures_in_map;
 		view->stored_whole = base->stored_whole;
-		view->textures = base->textures_in_map ? fopen(base->path, "rb") : textures_dat_open(view->directory);
+		view->textures = !base->textures_in_map ? textures_dat_open(view->directory) :
+			base->stored_whole ? fopen(base->path, "rb") : h2_cache_image_open(base->path);
 		if (base->textures_in_map)
 			h2_file_unbuffered(view->textures);
 	}

@@ -67,6 +67,7 @@ rate limited (h2_medals_protocol.c, fuzzed by net_fuzz_h2_medals.c).
 #include "physics/collision_model_definitions.h"
 #include "units/units.h"
 
+#include "h2_betrayal.h"
 #include "h2_hud.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
@@ -268,6 +269,8 @@ void h2_medals_game_start(void)
 	memset(&h2_medals, 0, sizeof(h2_medals));
 	h2_medals_table_reset(&h2_medals.taken);
 	memset(h2_medals.driving, 0xFF, sizeof(h2_medals.driving));
+	/* (Halo 2's betrayal boot, the host's: h2_betrayal.c) */
+	h2_betrayal_game_start();
 	if (!h2_medals_level())
 		return;
 	h2_medals.counting = h2_medals_runs_game();
@@ -286,6 +289,7 @@ void h2_medals_update(void)
 
 		h2_hud_announcer_update();
 	}
+	h2_betrayal_update();
 	if (!h2_medals.counting || !h2_medals_level())
 		return;
 	data_iterator_new(&iterator, player_data);

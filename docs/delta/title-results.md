@@ -160,6 +160,29 @@ Past 4000 events, the rest are dropped and counted. Unlike the originals'
 1000-entry ring, nothing is overwritten. `positions` has a room of its own,
 so samples never push out an event.
 
+### Each copy's own result
+
+The originals settled a game with a report from every machine, not the
+host's alone (Halo 2's Xbox Live arbitration report,
+`src/online_session_and_ratings.cpp` `online_round_build_statistics`). Ours
+is each copy's own result: the scoreboard as that copy saw it, its own
+players marked, for the services to check against the host's document.
+
+```
+{"version": 1, "kind": "own", "title": "halo2" | "halo3",
+ "game": {"invite"?, "map", "gametype", "playlist"?, "teams", "ended"},
+ "reporter": {"slots": [this copy's players' slots]},
+ "teams": [{"team", "place", "score"}],
+ "players": [{"slot", "name", "team", "bot", "quit", "place", "score",
+              "kills", "deaths", "assists", "betrayals", "suicides"}]}
+```
+
+Slots and names are the host's document's. No statistics, events, machines
+or anything about a player's machine. Written by `title_results.c`
+(`title_results_own_json`); each copy sends it signed by its device token
+(`Authorization: Delta`), the route coming with the services' agreement
+check. Not sent yet.
+
 ### Halo 2's statistics, by the original's names
 
 Each player's `statistics` uses Halo 2's own names, in `snake_case`. The

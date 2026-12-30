@@ -180,8 +180,14 @@ static unsigned long read_u32(unsigned char const *p)
 
 static boolean file_read_at(FILE *file, unsigned long offset, void *out, unsigned long size)
 {
-	unsigned long long started = vita_host_time_us();
-	boolean ok = fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
+	unsigned long long started;
+	boolean ok;
+
+	/* (a compressed map's image, its bitmaps' pixels in it: h2_cache_image_open) */
+	if (h2_cache_image_read(file, offset, out, size, &ok))
+		return ok;
+	started = vita_host_time_us();
+	ok = fseek(file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, file) == size;
 
 	/* (the load's steps' read counts: h2_cache's) */
 	h2_cache_io_read_noted(size, (unsigned long)(vita_host_time_us() - started));
@@ -307,8 +313,7 @@ void h2_texture_source_unloaded(void)
 	pthread_mutex_lock(source_lock());
 	tails_free(tails_current.list, tails_current.count);
 	memset(&tails_current, 0, sizeof(tails_current));
-	if (h2_texture_source.file)
-		fclose(h2_texture_source.file);
+	h2_cache_textures_close(h2_texture_source.file);
 	h2_texture_source.file = NULL;
 	/* (the engine's free, debug_memory.c: not of NULL) */
 	if (h2_texture_source.entries)
@@ -457,9 +462,14 @@ void h2_texture_source_map_loaded(char const *map_name)
 	/* (an MCC Workshop map whose pixels are in itself: its own file,
 	h2_cache_textures_in_map) */
 	snprintf(dat_path, sizeof(dat_path), "%s%s.map", h2_maps_directory_of(map_name), map_name);
+	h2_texture_source.file = NULL;
 	if (!h2_cache_textures_in_map(dat_path))
 		snprintf(dat_path, sizeof(dat_path), "%stextures.dat", h2_resource_directory(H2_MAPS_FOLDER, "textures.dat"));
-	h2_texture_source.file = dat_count ? fopen(dat_path, "rb") : NULL;
+	/* (a map stored in chunks: its image, read through its chunks) */
+	else if (dat_count)
+		h2_texture_source.file = h2_cache_image_open(dat_path);
+	if (!h2_texture_source.file && dat_count)
+		h2_texture_source.file = fopen(dat_path, "rb");
 	{
 		void h2_file_unbuffered(FILE *file);
 

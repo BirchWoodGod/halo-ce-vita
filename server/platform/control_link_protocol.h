@@ -138,6 +138,8 @@ enum
 	CONTROL_LINK_MATCH_PLAYERS = 16,
 	CONTROL_LINK_MATCH_ID_SIZE = 33,
 	CONTROL_LINK_MATCH_TEXT_SIZE = 64,
+	/* a veto's next picks, at most (Halo 3's hopper picks four games) */
+	CONTROL_LINK_MATCH_PICKS = 3,
 	/* the ticket (CMTK: docs/delta/peer.md, Match tickets) */
 	CONTROL_LINK_TICKET_BYTES = 128,
 	CONTROL_LINK_TICKET_SIGNED = 64,
@@ -181,6 +183,16 @@ struct control_link_match
 	uint8_t ticket_key[32];
 	int player_count;
 	struct control_link_match_player players[CONTROL_LINK_MATCH_PLAYERS];
+	/* (newer sites) the playlist's veto: the vetoes allowed (0: none, an
+	older site's, or a playlist without), its seconds and the share of the
+	players that passes it, and the picks that replace a vetoed one, in
+	turn */
+	int vetoes;
+	int veto_seconds;
+	int veto_percent;
+	int pick_count;
+	char pick_maps[CONTROL_LINK_MATCH_PICKS][CONTROL_LINK_MATCH_TEXT_SIZE];
+	char pick_game_types[CONTROL_LINK_MATCH_PICKS][CONTROL_LINK_MATCH_TEXT_SIZE];
 };
 
 /* a ticket's fields, as control_link_check_ticket read them */
@@ -448,6 +460,24 @@ struct control_link_status
 };
 
 int control_link_status_json(const struct control_link_status *status, char *out, size_t size);
+
+/* the page an owner opens to link a server, with the code when there is one
+(out has size bytes): our network's (the site is chupathingy.org, a name
+under it, or the old halo.milenko.org) is Add a server in the account on
+chupathingy.org; another network's is <site>/servers/link. The length, or -1
+if it does not fit */
+int control_link_page(const char *site, const char *code, char *out, size_t size);
+
+/* how long to leave the site after an answer: on a 429 (too many requests
+from this address), what its Retry-After says (in error, posix_browser.c's
+"HTTP 429, Retry-After: 120"), else CONTROL_LINK_BUSY_SECONDS, at most
+CONTROL_LINK_BUSY_MOST; 0 for any other answer */
+enum
+{
+	CONTROL_LINK_BUSY_SECONDS = 60,
+	CONTROL_LINK_BUSY_MOST = 600,
+};
+int control_link_busy_seconds(int status, const char *error);
 
 /* whether the site's address may be the link's: https://<host>..., or plain
 http:// to this machine alone for tests (the host exactly 127.0.0.1,
