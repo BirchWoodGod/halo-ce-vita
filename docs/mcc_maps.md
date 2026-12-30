@@ -2536,9 +2536,11 @@ MCC-owned modules, using existing engine interfaces. No Xbox/CE implementation,
 map directory, native function table, network packet or checkpoint layout changes.
 
 - **Bot Bootcamp A10:** its syntax node 8865 assigns literal true to
-  `breadcrumbs_navpoints_enabled_override`. MCC already exposes breadcrumb
-  availability as true. This assignment and boolean reads now agree with that
-  policy; computed assignments and disables remain explicit errors.
+  `breadcrumbs_navpoints_enabled_override`. That global is map storage, false
+  until the map sets it. `breadcrumbs_nav_points_active` answers it or the
+  player's `game.mcc_nav_points` (off by default, as MCC ships it), and the
+  `breadcrumbs_activate_*` functions do nothing while it is false;
+  deactivations always run.
 - **Bot Bootcamp D40:** `characters\ai_bbcmp\aicyborg` omits the neck-to-head
   child edge. Its associated cyborg model supplies that edge with matching
   ordered names and parents.
