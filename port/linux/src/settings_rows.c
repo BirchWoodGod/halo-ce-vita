@@ -2199,6 +2199,8 @@ static const struct
 	{ "display.specular_light_limit", "SHINE LIGHTS", "Of those, the most that shine on metal.", "0|1|2|4|8",
 	  "0=NO LIMIT", NULL },
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
+	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
+	  NULL },
 	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
 	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
@@ -2560,7 +2562,7 @@ static int all_tab_row(const char *key)
 }
 
 /* why a setting does nothing on this computer, or NULL where it works
-(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD and
+(ALL shows it only there): the CRT filter and dithering are bgfx's, MCC PRELOAD and
 TEXTURE DECODE are OpenGL's, and the refresh rate is set on Windows and X11
 only */
 static const char *all_not_here(const char *key)
@@ -2572,11 +2574,14 @@ static const char *all_not_here(const char *key)
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
 	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
-		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look"))
+		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look") &&
+		strcmp(key, "display.dithering"))
 	{
 		return NULL;
 	}
 	current("display.renderer", renderer, sizeof(renderer));
+	if (!strcmp(key, "display.dithering"))
+		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
 	if (!strcmp(key, "display.crt_filter") || !strcmp(key, "display.shield_look"))
 		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
