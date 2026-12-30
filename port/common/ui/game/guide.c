@@ -3700,7 +3700,11 @@ short guide_match_access(void)
 void guide_match_refresh(void)
 {
 	match_has_refresh();
-	browser_match_list();
+	/* (none this copy can play: asked again at once, not in ten seconds) */
+	if (guide.match.playlist_count <= 0)
+		browser_match_list_now();
+	else
+		browser_match_list();
 }
 
 short guide_match_playlist_count(void)
