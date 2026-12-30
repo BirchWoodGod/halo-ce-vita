@@ -66,7 +66,9 @@ later) are supported.
 Releases and nightlies write a crash report as the Linux build does (refer
 to "Crash reports" in [port/linux/README.md](../linux/README.md#crash-reports)),
 and Android's own tombstone is still made. A crash report gives addresses in
-`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
+`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/symbols/arm64-v8a/libmain.so 0x<offset>`
+(the library as linked; the app's copy in `build/android64/jniLibs` is stripped of its debug information, which makes the
+APK about 36 MB smaller and the installed app about 115 MB smaller).
 
 ## Game data
 
@@ -80,16 +82,19 @@ To install the data with the app:
 
 1. Copy the disc image to the phone.
 2. Start the app.
-3. Push the button. The file picker of the system opens.
+3. Push **Choose disc image**. The file picker of the system opens.
 4. Select the disc image.
 5. Wait while the app extracts the data (approximately 1.8 GB). Then the
    game starts.
 6. You can delete the disc image.
 
 If you have the `maps` folder itself (from a console or a computer), push
-"Choose map files" instead and pick its `.map` files, or a `.zip` of them.
+**Choose maps** instead and pick its `.map` files, or a `.zip` of them.
 The app copies them into `assets_halo/maps`; the game starts once `ui.map`
-is there.
+is there. It also starts with only Halo 2's or Halo 3's files and a
+`bloodgulch.map` for their kit (MCC's will do): **Play** then lists Halo as
+needing its Xbox maps (`LauncherActivity.canStart`, `android64_main.c`'s
+`mode_has_files`).
 
 To install the data from a computer:
 
@@ -149,7 +154,14 @@ from Steam, and a join on a Workshop map you don't have offers it (refer to
 [docs/mcc.md](../../docs/mcc.md)). Link Steam once with the sign-in window's
 **STEAM APP**, or by scanning its code with the Steam app on another device.
 The items go in `steam/steamapps/workshop/content/976730` of the data
-folder. The sign-in's token is sealed with a key in the Android Keystore
+folder. The import's **Download from Steam (MCC)** opens the same tab for
+the player's own Halo 2, Halo 3 and Halo CE files from MCC: Steam is asked
+first whether the account owns each (its depot key) and how much is to
+come, and the files go where the import puts them (`maps_halo2_mcc`,
+`h2_fonts`, `maps_halo3_mcc`; Halo CE's in MCC's install in
+`steam/steamapps/common`), only those the game reads
+(`steam_bridge_android_keeps`, `steam_bridge_pipe.c`), with 256 MB of the
+storage left free. The sign-in's token is sealed with a key in the Android Keystore
 and kept in the app's private storage (`SteamSecret.java`,
 `native64/android64_steam_secret.c`), never in the data folder.
 
@@ -424,6 +436,51 @@ increases, and it never decreases. The minor number and the patch number
 must be less than 100: the build stops if they are not. `versionName` is
 the full version, for example `0.6.2b-nightly.3`.
 
+### Halo 2 and Halo 3
+
+The app has both modes, early. Their files come in through the same import
+(**A folder** takes a copy of MCC's `halo2` or `halo3` folder), into
+`maps_halo2_mcc`, `maps_halo2_xbox`, `maps_halo3_mcc` or `maps_halo3_xbox360`
+beside `assets_halo`. With one of them there, the app asks what to play
+when it starts. They need Halo's own maps first, `bloodgulch.map` among
+them. Refer to "On Android" in [docs/halo2.md](../../docs/halo2.md#on-android)
+for the steps and the sizes.
+
+## Handhelds
+
+The app runs on Android gaming handhelds as it does on a phone. Nothing in
+it is written for one maker's device: it uses what Android gives every
+app. [docs/android-handhelds.md](../../docs/android-handhelds.md) is the
+page for players, with the devices and what is known of each.
+
+- **The built-in controls** are a game controller to Android, and to the
+  game. The touch controls stay hidden while a controller with a stick or
+  a D-pad is there (`input.touch_controls = "auto"`,
+  `TouchControls.isController`), a built-in one too.
+- **The screen's shape.** The picture is 480 lines in the display's shape,
+  from 640 columns (4:3) to 1600. A display narrower than 4:3 (a square
+  one, or 1240x1080) gets the 4:3 picture with black bars above and below.
+  Nothing is stretched. `display.screen_width = 640` keeps 4:3 on a wide
+  display.
+- **Sharpness.** RESOLUTION in VIDEO SETUP is `480 (XBOX)` by default;
+  720, 900, 1080 and NATIVE draw more lines (`display.resolution_limit`).
+- **Battery and heat.** FRAME RATE caps the frames (30 is the Xbox's). The
+  app asks for the display's fastest refresh rate at the display's own
+  resolution (`HaloActivity.preferHighestRefreshRate`); it does not ask
+  Android for a sustained performance mode, and it does not touch a
+  maker's fan or performance profiles, which are not open to apps.
+- **Front ends.** A front end that starts the app by its package name
+  (`dev.horrible.chupathingyce`) gets the same start as the icon. The
+  import is on the Guide's **SETTINGS > GAME** page, for a controller.
+- **A second screen** shows nothing of the game yet.
+- **Vulkan drivers.** On Adreno GPUs `vk_driver = "auto"` uses Turnip
+  where the app has one for the GPU ([VULKAN.md](VULKAN.md)); on Mali and
+  other GPUs the device's own driver is used, and OpenGL ES 3 is the
+  fallback.
+
+Checked on the Android 15 emulator only, at 1920x1080, 1280x960 and
+720x720: no handheld has been tested by the project yet.
+
 ## Graphics: OpenGL ES and Vulkan
 
 The 64-bit app draws with bgfx, the desktop's renderer, on the phone's
@@ -508,6 +565,11 @@ mind.
 
 ## Limits
 
+- Against the desktop builds: no screenshot or clip buttons (Android's own
+  are there), stereo sound only, no HDR output or ray tracing, no mouse
+  pointer in the menus, and Halo 2's lighting and shadows as in "Halo 2
+  and Halo 3". Halo 2 and Halo 3 levels load with smaller limits, for a
+  phone's memory.
 - Bink video is decoded with FFmpeg behind the Bink calls the game makes
   (`port/linux/src/bink_ffmpeg.c`, as on Linux and macOS), built by
   `tools/ffmpeg_build.py`. A missing or unreadable movie is skipped.
