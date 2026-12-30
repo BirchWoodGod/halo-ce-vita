@@ -16,15 +16,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <string.h>
 
-/* Halo 2's maps whose Xbox and MCC files were measured to play the same (the
-twelve on the Xbox's disc): the structure's collision byte for byte, every
-netgame placement, and the weapons', projectiles', damage's, vehicles' and
-players' numbers once the Xbox's last title update is applied. The rest
-(MCC's other maps, which the Xbox never had) keep the exact-files check */
+/* Halo 2's maps whose Xbox and MCC files were measured to play the same: the
+structure's collision byte for byte, every netgame placement, and the
+weapons', projectiles', damage's, vehicles' and players' numbers once the
+Xbox's last title update is applied. The twelve on the Xbox's disc, then
+the Xbox's map packs' eleven (Relic once its two teleporter entrances are
+the Xbox's, h2_rules.c; Tombstone the packs' last file, highplains2.map,
+named highplains.map). The rest - Uplift and District, which only MCC has -
+keep the exact-files check */
 static const char *const delta_content_halo2_measured[] =
 {
 	"ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron",
 	"foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar",
+	"backwash", "containment", "deltatap", "derelict", "dune", "elongation", "gemini", "highplains",
+	"triplicate", "turf", "warlock",
 };
 
 unsigned long delta_content_identity(unsigned long kind, unsigned long map_bits, unsigned long shared_bits)
