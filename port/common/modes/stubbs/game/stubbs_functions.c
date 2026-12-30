@@ -1296,7 +1296,14 @@ void stubbs_functions_breakable_surface_broken(
 	long material_type)
 {
 	if (stubbs_activations && material_type >= 0 && material_type < NUMBER_OF_STUBBS_MATERIAL_TYPES)
-		stubbs_activations->broken_materials[material_type >> 5] |= 1ul << (material_type & 31);
+	{
+		unsigned long bit = 1ul << (material_type & 31);
+
+		/* (the first of each type is logged: the scripts wait on these) */
+		if (!(stubbs_activations->broken_materials[material_type >> 5] & bit))
+			stubbs_mode_log("a breakable surface of '%s' broke", stubbs_material_type_names[material_type]);
+		stubbs_activations->broken_materials[material_type >> 5] |= bit;
+	}
 }
 
 void stubbs_functions_breakable_surfaces_reset(
