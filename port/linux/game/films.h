@@ -41,4 +41,24 @@ void film_record_tick_end(void);
 film ends and is kept */
 void film_record_game_end(void);
 
+/* ---------- playback */
+
+/* whether the file at path (a host path) is a film */
+int film_file_is_film(char const *path);
+/* a film opened to play: TRUE with its seed and its host rules
+(_film_rule_*), or FALSE (not a film, or not this build's) */
+int film_reader_open(char const *path, unsigned long *seed, long *rules);
+/* the film's next tick: its time, whether the queue had an update, the
+players' absolute indices and actions (count of them), and the state hash
+after it when has_hash. FALSE at the film's end */
+int film_reader_next(long *tick, int *dequeued, long *count, long *players, struct player_action *actions,
+	int *has_hash, unsigned long long *hash);
+void film_reader_close(void);
+
+/* INFO's host rules */
+enum
+{
+	_film_rule_air_turn_aim_bit = 0,
+};
+
 #endif
