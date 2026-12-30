@@ -65,6 +65,7 @@ port/linux/src/d3d8_bgfx.inl 5870c2671f2c4ea8 14  # gap: bgfx's transient buffer
 port/linux/src/d3d8_bgfx.inl a4321d749fb39995 1  # platform
 port/linux/src/d3d8_bgfx.inl cc3e0390f23def97 1  # platform
 port/linux/src/d3d8_bgfx.inl d397a75b9321e047 1  # platform
+port/linux/src/d3d8_gl.c 6e27457b7bdda1fd 2  # platform
 port/linux/src/delta_peer_game.c d397a75b9321e047 1  # platform
 port/linux/src/dsound_sdl.c 3d487daaaa2ce273 1  # gap: stereo only: no surround
 port/linux/src/event_upload.c 7a02d2fba3850a3c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
@@ -86,7 +87,7 @@ port/linux/src/port_config.c 0c25380fe66c8426 1  # platform
 port/linux/src/port_config.c 1e0f79574d8e22d0 1  # platform
 port/linux/src/port_config.c 52dde63edfacd22e 2  # gap: anisotropic filtering and full model detail are off by default: a phone's GPU and battery
 port/linux/src/port_config.c 564b63870cbfdd03 6  # platform
-port/linux/src/port_config.c 5870c2671f2c4ea8 3  # platform
+port/linux/src/port_config.c 5870c2671f2c4ea8 4  # platform
 port/linux/src/port_config.c 741f40ea1aab19d2 1  # platform
 port/linux/src/port_config.c 8034f75cc7eb2de5 1  # platform
 port/linux/src/port_config.c 937dee9de17f2dd9 1  # gap: anti-aliasing is off by default (the desktop's is MSAA 2X): a phone's GPU and battery
@@ -132,9 +133,11 @@ port/linux/src/sdl_platform.c ed51f2a6ba671bdc 1  # platform
 port/linux/src/sdl_platform.c f75bec478b5e6a22 1  # platform
 port/linux/src/sdl_platform.c f83bacb7c0138060 1  # platform
 port/linux/src/sdl_platform.h bac4dae01c2fecf1 1  # platform
+port/linux/src/settings_rows.c 056e409dfd9ac72c 4  # platform
 port/linux/src/settings_rows.c 5870c2671f2c4ea8 5  # gap: anti-aliasing has four choices: no SMAA, supersampling or MSAA 8X on a phone's GPU
 port/linux/src/settings_rows.c 6e27457b7bdda1fd 3  # gap: Forge needs a controller: the touch controls have none of its buttons
 port/linux/src/settings_rows.c d397a75b9321e047 2  # platform
+port/linux/src/settings_rows.h 5870c2671f2c4ea8 1  # platform
 port/linux/src/settings_rows.h fd595027519160cc 1  # platform
 port/linux/src/spv3_installer.c 5870c2671f2c4ea8 1  # platform
 port/linux/src/spv3_installer.c 5ac97e48d7b336ef 1  # platform

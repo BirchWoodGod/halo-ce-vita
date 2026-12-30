@@ -597,6 +597,11 @@ static const struct settings_row settings_rows[] =
 	menu_screens.c lists them by key, as the Guide's pages do theirs) */
 	{ 0, "RESOLUTION", "display.resolution_limit", _kind_choices, resolution_limit_choices, resolution_limit_names, 0, 0 },
 	{ _in_guide, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
+#if defined(HALO_ANDROID)
+	/* (the app's own for phones and handhelds: its HANDHELD page) */
+	{ _in_guide, "LOWER WHEN HOT", "tuning.heat_resolution", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "STEADY SPEED", "tuning.sustained_performance", _kind_toggle, NULL, NULL, 0, 0 },
+#endif
 #ifdef HALO_STEAM_DECK
 	/* (the Steam Deck build's own: its STEAM DECK page) */
 	{ _in_guide, "MENU FRAME RATE", "tuning.menu_fps", _kind_choices, menu_fps_choices, menu_fps_names, 0, 0 },
@@ -1219,6 +1224,9 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef HALO_STEAM_DECK
 	"STEAM DECK",
 #endif
+#if defined(HALO_ANDROID)
+	"HANDHELD",
+#endif
 	"ABOUT", "SHADOWRUN",
 };
 
@@ -1297,6 +1305,15 @@ static const char *const steam_deck_lines[] =
 	NULL
 };
 #endif
+#if defined(HALO_ANDROID)
+/* (the app's settings for phones and handhelds in one place: the heat's
+and the speed's, android64_handheld.c) */
+static const char *const handheld_lines[] =
+{
+	"#HEAT", "tuning.heat_resolution", "tuning.sustained_performance",
+	NULL
+};
+#endif
 static const char *const about_lines[] =
 {
 	"#CHUPATHINGY", "=version", "=platform", "@setup", "@about",
@@ -1328,6 +1345,9 @@ static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 #endif
 #ifdef HALO_STEAM_DECK
 	steam_deck_lines,
+#endif
+#if defined(HALO_ANDROID)
+	handheld_lines,
 #endif
 	about_lines, shadowrun_lines,
 };

@@ -376,6 +376,42 @@ public class HaloActivity extends SDLActivity {
         }
     }
 
+    /**
+     * the game mode the player picked for the game in Android's game
+     * settings or Game Dashboard (GameManager.GAME_MODE_*: 1 standard, 2
+     * performance, 3 battery, 4 custom), 0 where Android has none (before
+     * Android 12). The game's native code calls this through JNI by name and
+     * signature every two seconds (android64_handheld.c: "gameMode", "()I"),
+     * so it must not be renamed, retyped or removed as unused.
+     */
+    public int gameMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0;
+        try {
+            android.app.GameManager games = getSystemService(android.app.GameManager.class);
+            return games != null ? games.getGameMode() : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * STEADY SPEED (tuning.sustained_performance): Android's sustained
+     * performance mode for the game's window, where the device has it. The
+     * game's native code calls this through JNI by name and signature when
+     * the setting changes (android64_handheld.c: "setSustainedPerformance",
+     * "(Z)V"), so it must not be renamed, retyped or removed as unused.
+     */
+    public void setSustainedPerformance(boolean on) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            android.os.PowerManager power = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            boolean offered = power != null && power.isSustainedPerformanceModeSupported();
+            if (offered) getWindow().setSustainedPerformanceMode(on);
+            android.util.Log.i("chupathingyce", "steady speed: " + (!offered ? "not offered on this device" :
+                on ? "on" : "off"));
+        });
+    }
+
     /** the frames a second the game draws at (FRAME RATE); 0 for the display's fastest */
     private volatile float framesWanted;
 
