@@ -142,10 +142,8 @@ int h2_texture_sidecar_enabled(void)
 {
 #ifdef HALO_PC_TEXTURE_TIER
 	char const *setting = getenv("HALO_H2_SIDECAR");
-	/* (a PC making the Vita's level files: none, as the Vita - h3_vita_maps.c) */
-	boolean h3_level_vita_make(void);
 
-	return (!setting || atoi(setting) != 0) && !h3_level_vita_make();
+	return !setting || atoi(setting) != 0;
 #else
 	return FALSE;
 #endif

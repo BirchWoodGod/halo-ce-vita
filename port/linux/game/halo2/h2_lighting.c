@@ -56,8 +56,6 @@ h2_level.c frees) */
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
-/* (h3_level.c) whether levels are made as the Vita makes them */
-boolean h3_level_vita_make(void);
 
 /* ---------- globals */
 
@@ -139,8 +137,7 @@ long h2_lighting_lightmap_shift(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return 1;
 #else
-	/* (and a PC making the Vita's level files: the Vita's halves, h3_vita_maps.c) */
-	return HALO_ENV_ONCE("HALO_H2_LIGHTMAP_SHIFT_OLD") || h3_level_vita_make() ? 1 : 0;
+	return HALO_ENV_ONCE("HALO_H2_LIGHTMAP_SHIFT_OLD") ? 1 : 0;
 #endif
 }
 
@@ -1541,12 +1538,11 @@ boolean h2_lighting_baked_objects(void)
 		char const *setting = getenv("HALO_H2_BAKED_OBJECTS");
 
 		/* (the desktop's GL renderer: its vertex programs take the extra
-		stream - nv2a_vsh.c; the Vita's and its null build's do not, nor a
-		PC making the Vita's level files: the stream is in the made models) */
+		stream - nv2a_vsh.c; the Vita's and its null build's do not) */
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 		enabled = setting && atoi(setting) != 0;
 #else
-		enabled = h3_level_vita_make() ? setting && atoi(setting) != 0 : !setting || atoi(setting) != 0;
+		enabled = !setting || atoi(setting) != 0;
 #endif
 	}
 	return enabled && h2_lighting_tier() == _h2_lighting_tier_h2;

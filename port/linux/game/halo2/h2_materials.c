@@ -38,7 +38,6 @@ written as the primary.
 #include "cseries.h"
 #include "h2_materials.h"
 #include "h2_cache.h"
-#include "h2_caps.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -377,27 +376,25 @@ H2_ALIGN static void write_long(unsigned char *p, unsigned long v)
 }
 
 /* (tex_bump_env_illum_combined's old reading: the Vita and its null build,
-a PC at the Vita's tier - HALO_H2_CAPS=vita, its level made as a Vita makes
-it, the same tags for a network game with one -, or
-HALO_H2_ILLUM_COMBINED_OLD - the material_templates rows) */
+or HALO_H2_ILLUM_COMBINED_OLD - the material_templates rows) */
 H2_ALIGN static boolean illum_combined_old(void)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return TRUE;
 #else
-	return getenv("HALO_H2_ILLUM_COMBINED_OLD") != NULL || h2_caps_tier() == _h2_caps_tier_vita;
+	return getenv("HALO_H2_ILLUM_COMBINED_OLD") != NULL;
 #endif
 }
 
 /* (the templates whose reads follow the H2EK's - their passes'
 constant order, the maps their passes draw: the Vita and its null build,
-a PC at the Vita's tier, or HALO_H2_TEMPLATE_READS_OLD, keep the old rows) */
+or HALO_H2_TEMPLATE_READS_OLD, keep the old rows) */
 H2_ALIGN static boolean template_reads_old(void)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return TRUE;
 #else
-	return getenv("HALO_H2_TEMPLATE_READS_OLD") != NULL || h2_caps_tier() == _h2_caps_tier_vita;
+	return getenv("HALO_H2_TEMPLATE_READS_OLD") != NULL;
 #endif
 }
 

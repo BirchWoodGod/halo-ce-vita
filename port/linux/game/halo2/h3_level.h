@@ -26,18 +26,10 @@ on the Vita the calls below are stubs that say no.
 enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
-	/* the make's version (the header's 0x704: what made the level's tags and tables - everything of a made level
-	but the modules below, which have versions of their own). (29: a product's detail read over its footprint,
-	h3_footprint.inc; 30: a round's impact effects by Halo 3's material chain, the water's its crossing's; 33: the
-	PS Vita's make - its pixel pack, tag image and bind - with the make of 30) */
-	H3_LEVEL_MAKE_VERSION = 33,
-	/* A made level's modules (h3_level.c's "the made level's modules"): each one's key is the source map's, the
-	settings', its own version's and the keys of the modules it is made from, so a change to one maker is a new
-	version of that module alone and of the modules made from it - a level made before is taken but for those.
-	Raise the version of the module whose maker changed what it makes: */
-	H3_LEVEL_BSP_VERSION = 1,       /* the BSP's bytes (bsp_write: collision, navigation, surfaces, clusters) */
-	H3_LEVEL_BITMAPS_VERSION = 1,   /* the bitmaps' maker: the pixel pack's plain bitmaps, the read's made ones */
-	H3_LEVEL_LIGHT_VERSION = 1,     /* the light: the bake, the exposure, the lit blends, the lightmaps */
+	/* the make's version (the header's 0x704: what made the level's tags) */
+	H3_LEVEL_MAKE_VERSION = 33,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
+	30: a round's impact effects by Halo 3's material chain, the water's its crossing's; 31-33: the PS Vita's
+	make, which lives in warthog-vita. Numbers never go back, so main keeps 33 with the make of 30) */
 	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
 	H3_SHIELD_LOOK_MARK = 0x68337368,
 };
@@ -250,54 +242,6 @@ boolean h3_level_image_encode(unsigned char *rgba, unsigned long w, unsigned lon
 swizzled (format 17; the caller frees); NULL if the sides are not powers of two */
 unsigned char *h3_level_bump_p8_make(unsigned char const *rgba, unsigned long w, unsigned long h, unsigned long *size,
 	unsigned short *mipmaps);
-
-/* the sandbox's made maps in the level's pixel pack (h3_level.c: "a level's
-pixels built ahead"). A made map's key is its maker's (h3_spartan.c);
-mode: 0 no pack, 1 a pack is read (h3_level_pixel_memo_take: TRUE and the
-made map's record and place in the pack when it has the key - nothing is
-read, made or held for it), 2 a pack is written (h3_level_pixel_memo_note:
-a made map's bytes kept under its key, their sum set in memo;
-h3_level_pixel_memo_check: the same map as it goes to the level's file -
-changed since, its note is taken back). h3_level_pixel_memo_put: a taken
-map's bytes made a range of the level's virtual file at the stream's end, as
-the made pixels would have been put: their offset */
-enum { H3_PIXEL_MEMO_KEY_SIZE = 16, H3_PIXEL_MEMO_AUX_SIZE = 240 };
-struct h3_pixel_memo
-{
-	char name[64];              /* the made map's own (H3_SPARTAN_NAME_SIZE) */
-	unsigned short width, height, format, mipmaps;
-	unsigned long size, pack_offset, sum;
-	/* (what else its maker found on the way and the make needs: an effect
-	sheet's sizes and palette rows, h3_effects.inc) */
-	unsigned long aux_size;
-	unsigned char aux[H3_PIXEL_MEMO_AUX_SIZE];
-};
-int h3_level_pixel_memo_mode(void);
-/* whether a level is made as the Vita makes it: on the Vita always; elsewhere
-with HALO_H3_VITA_MAKE=1 (a PC making the Vita's level files from the
-player's maps: the Vita's texture tier, its caps, the passes and parts it
-does without - h3_level.c's list, "the Vita's make on a PC") */
-boolean h3_level_vita_make(void);
-/* the check a compiled level's manifest gives of its source map (its size and a sum of parts of it: the first 64 KB,
-4 KB at each megabyte, the last 4 KB); FALSE if the map cannot be read */
-boolean h3_level_vita_map_check(char const *path, unsigned long *size, unsigned long *check);
-unsigned long h3_level_pixel_memo_sum(void const *bytes, unsigned long size);
-boolean h3_level_pixel_memo_take(unsigned char const *key, struct h3_pixel_memo *memo);
-void h3_level_pixel_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, unsigned char const *pixels);
-void h3_level_pixel_memo_check(unsigned char const *key, struct h3_pixel_memo const *now, unsigned char const *pixels);
-unsigned long h3_level_pixel_memo_put(void *stream, unsigned long pack_offset, unsigned long size);
-/* a taken map's bytes read from the pack (a check that sums a made map's
-pixels - nothing keeps them); FALSE if they cannot be */
-boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out);
-/* (h3_weapons.c) the sandbox's models' pieces in the same pack, the same
-way: a piece's key its maker's, its bytes what it made (h3_weapons.c says
-what they hold), mode as above (0 also with HALO_H3_PIXEL_PACK_MODELS=0);
-h3_level_piece_memo_withdraw: a noted piece taken back (the build changed
-what was made after it was noted) */
-int h3_level_piece_memo_mode(void);
-boolean h3_level_piece_memo_take(unsigned char const *key, struct h3_pixel_memo *memo);
-void h3_level_piece_memo_note(unsigned char const *key, struct h3_pixel_memo *memo, void const *bytes);
-void h3_level_piece_memo_withdraw(unsigned char const *key, char const *why);
 
 /* (h3_memory.c) the process's address space logged: its mapped total, the
 Xbox window's part, the C heap's, the largest free range ("h3 memory: when:");

@@ -3,9 +3,8 @@ H3_OBJECT_LIGHT.H
 
 A Halo 3 level's objects lit by Halo 3's own light probes (h3_object_light.c):
 the scenario lightmap's scenery probes and air probes, and the level's
-lightprobe texture under an object. The Vita and gxm-null builds light only
-the instances placed as objects, by the means the made level keeps
-(h3_level_instance_light_at); the rest is the desktop's.
+lightprobe texture under an object. Desktop only: stubs in the Vita and
+gxm-null builds.
 */
 
 #ifndef __H3_OBJECT_LIGHT_H
@@ -38,11 +37,6 @@ void h3_object_light_structure_loaded(void);
 /* (h3_level.c) the level's lightprobe texture's coefficients at a lightmap
 coordinate of its atlas page: FALSE none kept */
 boolean h3_level_lightprobe_at(float u, float v, float sh[4][3], float intensity[3]);
-
-/* (h3_level.c) the instance placed as an object at position (within 0.05 world units): its per-vertex lighting's mean
-as the made level keeps it - order 2 with the dominant light (sh, intensity), linear light - and the exposure the level
-was baked at. FALSE: none there (or no means kept: a desktop make, HALO_H3_VITA_INSTANCE_LIGHT=0) */
-boolean h3_level_instance_light_at(float const position[3], float sh[4][3], float intensity[3], float *exposure);
 
 /* (object_lights.c, an object's static lighting worked out on a Halo 3
 level) its ambient and distant lights from Halo 3's probes: sampled - the

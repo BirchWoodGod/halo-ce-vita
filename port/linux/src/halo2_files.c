@@ -588,19 +588,6 @@ static void search(int game, int set)
 	e->missing[0] = 0;
 	tried[0] = 0;
 	{
-		/* (Setup's Vita page: the folder the player's game is read from for this run alone, HALO_FILES_FOLDER_HALO2
-		or _HALO3, when it holds the game's maps of the set asked for; read in place, as MCC's install is) */
-		static const char *const names[] = { "HALO_FILES_FOLDER_HALO2", "HALO_FILES_FOLDER_HALO3" };
-		const char *named = game < 2 ? getenv(names[game]) : NULL;
-
-		if (named && named[0] && strlen(named) < sizeof(e->found) && holds_maps(game, named, why, sizeof(why)) &&
-			(set_kind(game, set) == CONTENT_MAP_KIND_UNKNOWN || shared_map_kind(named) == set_kind(game, set)))
-		{
-			snprintf(e->found, sizeof(e->found), "%s", named);
-			goto searched;
-		}
-	}
-	{
 		/* (the data root's folders by set: the wanted set's first, else
 		MCC's, else the first found) */
 		int wanted = set_kind(game, set), best_score = -1, place, best_in_place = 0, best_kind = 0;

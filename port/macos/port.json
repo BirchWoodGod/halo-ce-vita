@@ -10,7 +10,6 @@
     "CoreGraphics",
     "CoreFoundation",
     "CoreServices",
-    "DiskArbitration",
     "VideoToolbox",
     "CoreMedia",
     "CoreVideo",

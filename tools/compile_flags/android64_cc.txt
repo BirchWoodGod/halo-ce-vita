@@ -1,5 +1,5 @@
 # android64_cc: $android64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1278 units, 21 sets of flags (tools/compile_flags.py)
+# 1271 units, 21 sets of flags (tools/compile_flags.py)
 
 flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -DHOST_VK_GLSLANG_TAG='"16.6.0"' -fsigned-char -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/android64/lp64/port/linux/include/halo_linux_prefix.h -include build/android64/platform_msvc_semantics.h -Ibuild/android64/lp64/port/linux/src -Ibuild/android64/lp64/port/linux/include -Ibuild/android64/lp64/port/third_party/tomlc17 -Ibuild/android64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/android64/lp64/source -Ibuild/android64/lp64/source/cseries -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -Ibuild/android/third_party/SDL3/include -Iport/android/include -Iport/android/host -Ibuild/android/third_party/glslang -Iport/third_party/mbedtls/include -idirafter build/android64/lp64/port/include/xdk
   build/android64/generated/hud_hires_assets.c -> build/android64/obj/build/android64/generated/hud_hires_assets.o
@@ -159,12 +159,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/src/ui_point.c -> build/android64/obj/port/linux/src/ui_point.o
   build/android64/lp64/port/linux/src/update_manifest.c -> build/android64/obj/port/linux/src/update_manifest.o
   build/android64/lp64/port/linux/src/update_signature.c -> build/android64/obj/port/linux/src/update_signature.o
-  build/android64/lp64/port/linux/src/vita_wizard.c -> build/android64/obj/port/linux/src/vita_wizard.o
-  build/android64/lp64/port/linux/src/vita_wizard_flow.c -> build/android64/obj/port/linux/src/vita_wizard_flow.o
-  build/android64/lp64/port/linux/src/vita_wizard_linux.c -> build/android64/obj/port/linux/src/vita_wizard_linux.o
-  build/android64/lp64/port/linux/src/vita_wizard_net.c -> build/android64/obj/port/linux/src/vita_wizard_net.o
-  build/android64/lp64/port/linux/src/vita_wizard_page.c -> build/android64/obj/port/linux/src/vita_wizard_page.o
-  build/android64/lp64/port/linux/src/vita_wizard_text.c -> build/android64/obj/port/linux/src/vita_wizard_text.o
   build/android64/lp64/port/linux/src/voice.c -> build/android64/obj/port/linux/src/voice.o
   build/android64/lp64/port/linux/src/voice_jitter.c -> build/android64/obj/port/linux/src/voice_jitter.o
   build/android64/lp64/port/linux/src/vrr.c -> build/android64/obj/port/linux/src/vrr.o
@@ -965,7 +959,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   port/linux/src/posix_files.c -> build/android64/obj/port/linux/src/posix_files.o
   port/linux/src/posix_mcc_preview.c -> build/android64/obj/port/linux/src/posix_mcc_preview.o
   port/linux/src/posix_net.c -> build/android64/obj/port/linux/src/posix_net.o
-  port/linux/src/posix_process.c -> build/android64/obj/port/linux/src/posix_process.o
   port/linux/src/posix_steam_bridge.c -> build/android64/obj/port/linux/src/posix_steam_bridge.o
 
 flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -DHOST_VK_GLSLANG_TAG='"16.6.0"' -fsigned-char -std=gnu11 -D_GNU_SOURCE -O2 -g -Wall -Werror=incompatible-pointer-types -Werror=int-conversion -Iport/linux/src -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -Ibuild/android/third_party/SDL3/include -Iport/android/include -Iport/android/host -Ibuild/android/third_party/glslang -Iport/third_party/mbedtls/include -DHALO_GAME_BROWSER -Iport/third_party/mbedtls/include

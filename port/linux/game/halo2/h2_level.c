@@ -91,7 +91,6 @@ const char *cache_files_map_directory(void);
 #include "cache/physical_memory_map.h"
 #include <zlib.h>
 #include <pthread.h>
-#include "made_delta.h"
 #include "h2_materials.h"
 #include "h2_plasma_shield.h"
 #include "h2_shadows.h"
@@ -102,7 +101,6 @@ const char *cache_files_map_directory(void);
 #include "h2_campaign.h"
 #include "h2_map_storage.h"
 #include "h2_workshop_maps.h"
-#include "h3_level.h"
 
 #include "tag_relocate.h"
 
@@ -513,8 +511,6 @@ struct derived_recipe
 	unsigned long args[DERIVED_ARGS];
 };
 
-enum { BITMAP_MEMO_NOTED = 1, BITMAP_MEMO_TAKEN = 2 };
-
 struct bitmap
 {
 	long h2_tag;
@@ -536,15 +532,6 @@ struct bitmap
 	unsigned long pixels_size;
 	boolean premultiplied;      /* (HALO_H2_BUGFIX1) an additive users' copy, its colour times its alpha: h2fx_image_premultiplied_copy */
 	boolean pixels_put;         /* (h3vita, h3_sandbox_pixels_flush) its pixels already in the level's file at file_offset, size */
-	/* (a Halo 3 level's sandbox and its pixel pack, h3_level.h) 0: nothing of
-	it. BITMAP_MEMO_NOTED: its pixels were noted in the pack being written
-	under memo_key - checked against it as they go to the level's file.
-	BITMAP_MEMO_TAKEN: the pack read has it - a made bitmap as any other
-	(pixels_size its bytes) but with no pixels: they are the pack's at
-	memo_pack_offset, a range of the level's file */
-	unsigned char memo;
-	unsigned char memo_key[16];
-	unsigned long memo_pack_offset;
 	unsigned char *sidecar_pixels;   /* (made ones) full-size pixels for the PC tier's sidecar, the same format */
 	struct derived_recipe sidecar_recipe;  /* (a direct level) how those are made again, when not by recipe's maker */
 	boolean described;          /* (a direct level made without its checks) its size alone: no pixels, made at load */
@@ -665,22 +652,7 @@ struct model_part_made
 	in that order (h2_lighting.h) */
 	short h2_section_plus1;
 	unsigned short *h2_vertex;
-	/* (a Halo 3 level's sandbox and its pixel pack, h3_weapons.c) 0: nothing
-	of it. MODEL_PART_MEMO_NOTED: its bytes as made (its vertices and their
-	nodes and weights, then its strip) were noted in the pack being written
-	under memo_key; memo_sum their sum, then once the model is finished its
-	written bytes' - checked as it is finished and as it is written.
-	MODEL_PART_MEMO_TAKEN: the pack read has it - no vertices or strip held:
-	its bytes as made are the pack's at memo_offset, read as its tags are
-	written (model_unspill) and finished there at memo_scale; memo_largest
-	its texture coordinates' largest, for the model's scale */
-	unsigned char memo;
-	boolean memo_unfinished;
-	unsigned char memo_key[16];
-	unsigned long memo_offset, memo_sum;
-	float memo_largest, memo_scale;
 };
-enum { MODEL_PART_MEMO_NOTED = 1, MODEL_PART_MEMO_TAKEN = 2 };
 
 enum
 {
@@ -1104,10 +1076,6 @@ a maker that makes more than one may leave out what that one does not need */
 	/* (a build with room for fewer shaders than MAXIMUM_SHADERS - derived_make's:
 	that many; 0 MAXIMUM_SHADERS) */
 	long shader_room;
-	/* (a Vita mission's level file, geometry_apart_wanted: the BSP being
-	written's materials' vertices in a range of their own, apart from the tag
-	cache - NULL: in the BSP, as before) */
-	struct region *bsp_apart;
 	/* (last: the world read from the map at a level's load makes a build
 	with room for fewer - h2_world_load.inc's WORLD_MAXIMUM_SHADERS - and
 	nothing past them, the Vita's C heap being the read's limit) */
@@ -1636,52 +1604,7 @@ H2_ALIGN static void models_spill(struct model_made *models, long count)
 	}
 }
 
-/* (h3_level.c: a taken piece's bytes from the level's pixel pack; a noted
-one taken back) */
-boolean h3_level_pixel_memo_read(unsigned long pack_offset, unsigned long size, void *out);
-void h3_level_piece_memo_withdraw(unsigned char const *key, char const *why);
-
-/* a made part's vertices finished at its model's scale (h2w_model_finish):
-their texture coordinates compressed, each one's two nodes and weight - kept
-after the vertices, 4 bytes each, as h2w_model_add_section made them - in
-place */
-H2_ALIGN static short compress_model_real(float value);
-H2_ALIGN static float readf(void const *p);
-H2_ALIGN static void write16(void *p, long v);
-
-H2_ALIGN static void model_part_coordinates_finish(struct model_part_made *part, float scale)
-{
-	unsigned char const *side = part->vertices + (unsigned long)part->vertex_count * 32;
-	long n;
-
-	for (n = 0; n < part->vertex_count; n++)
-	{
-		unsigned char *v = part->vertices + 32 * n;
-		float u = readf(v + 24), w = readf(v + 28);
-
-		write16(v + 24, compress_model_real(u / scale));
-		write16(v + 26, compress_model_real(w / scale));
-		v[28] = (unsigned char)(3 * side[4 * n]);
-		v[29] = (unsigned char)(3 * side[4 * n + 1]);
-		v[30] = side[4 * n + 2];
-		v[31] = side[4 * n + 3];
-	}
-}
-
-/* a part's bytes' sum: its vertices' first vertex_bytes, then its strip */
-H2_ALIGN static unsigned long model_part_sum(struct model_part_made const *part, unsigned long vertex_bytes)
-{
-	unsigned long sum = 2166136261UL, i;
-
-	for (i = 0; part->vertices && i < vertex_bytes; i++)
-		sum = ((sum ^ part->vertices[i]) * 16777619UL) & 0xFFFFFFFFUL;
-	for (i = 0; part->strip && i < part->strip_bytes; i++)
-		sum = ((sum ^ part->strip[i]) * 16777619UL) & 0xFFFFFFFFUL;
-	return sum;
-}
-
-/* and one read back (a taken piece's part: from the level's pixel pack, and
-finished) */
+/* and one read back */
 H2_ALIGN static boolean model_unspill(struct model_made *model)
 {
 	long p;
@@ -1690,24 +1613,6 @@ H2_ALIGN static boolean model_unspill(struct model_made *model)
 	{
 		struct model_part_made *part = &model->parts[p];
 
-		if (part->memo == MODEL_PART_MEMO_TAKEN && !part->vertices)
-		{
-			unsigned long made = (unsigned long)part->vertex_count * 36;
-
-			part->vertices = malloc(made ? made : 1);
-			part->strip = malloc(part->strip_bytes + 8);
-			if (!part->vertices || !part->strip || !h3_level_pixel_memo_read(part->memo_offset, made, part->vertices) ||
-				!h3_level_pixel_memo_read(part->memo_offset + made, part->strip_bytes, part->strip))
-			{
-				return FALSE;
-			}
-			if (part->memo_unfinished)
-			{
-				model_part_coordinates_finish(part, part->memo_scale);
-				part->memo_unfinished = FALSE;
-			}
-			continue;
-		}
 		if (!part->spilled)
 			continue;
 		part->vertices = malloc(part->vertex_bytes ? part->vertex_bytes : 1);
@@ -3006,18 +2911,6 @@ H2_ALIGN static long bitmap_for_tiled(struct build *build, long tag, unsigned ch
 	return build->bitmap_count++;
 }
 
-/* whether what this make writes is the Vita's: on the Vita and its null build; on a PC making the Vita's level files
-(HALO_H3_VITA_MAKE=1, h3_vita_maps.c), whose files must be the bytes the Vita's own make writes - each choice below
-that the desktop makes otherwise (a pass, a map, a size the Vita has not) is the Vita's there too */
-H2_ALIGN static boolean vita_output(void)
-{
-#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
-	return TRUE;
-#else
-	return h3_level_vita_make();
-#endif
-}
-
 /* (MCC's monochrome cube maps made 32-bit: the
 desktop's alone - the Vita and its null build as before;
 HALO_H2_MONOCHROME_CUBES_OLD=1 none, as before) */
@@ -3029,7 +2922,7 @@ H2_ALIGN static boolean cube_monochrome_wanted(void)
 	static int wanted = -1;
 
 	if (wanted < 0)
-		wanted = getenv("HALO_H2_MONOCHROME_CUBES_OLD") == NULL && !vita_output();
+		wanted = getenv("HALO_H2_MONOCHROME_CUBES_OLD") == NULL;
 	return wanted != 0;
 #endif
 }
@@ -3575,25 +3468,6 @@ H2_ALIGN static void h2lp_done(boolean step, char const *name)
 		break;
 	}
 	pthread_mutex_unlock(&h2lp.lock);
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	/* (a PC's copy making the Vita's level file, h3_vita_maps.c: the make's place for Setup's bar) */
-	if (!step && getenv("HALO_H3_VITA_MAKE_RESULT"))
-	{
-		double through = 0.0, total = 0.0;
-
-		for (j = 0; j < H2LP_MAKE_COUNT; j++)
-		{
-			total += h2lp_make[j].ms;
-			if (!strncmp(name, h2lp_make[j].name, strlen(h2lp_make[j].name)))
-				through = total;
-		}
-		if (through > 0.0)
-		{
-			printf("vita make progress: %d\n", (int)(100.0 * through / total));
-			fflush(stdout);
-		}
-	}
-#endif
 }
 
 /* (game.c, each frame of the screen while a Halo 2 level loads) the
@@ -5547,7 +5421,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 		levels (a level's 2x2 average stays inside its cell): the pass
 		reads the frame of the moment (rasterizer_xbox_water.c, flag bit
 		7); the Vita and the pools keep the first frame's ripple above) */
-		if (ripple_tag != NONE && !build->water_atlas_bitmap && !getenv("HALO_H2_WATER_NO_FLIPBOOK") && !vita_output())
+		if (ripple_tag != NONE && !build->water_atlas_bitmap && !getenv("HALO_H2_WATER_NO_FLIPBOOK"))
 		{
 			struct h2_cache_tag rt;
 			long frame_count;
@@ -5797,8 +5671,8 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 				for (a2 = 0; a2 < 256; a2++)
 				{
 					float angle = 6.2831853f * (float)a2 / 256.0f;
-					unsigned long px = (unsigned long)((0.5f + ring * (float)cos(angle)) * (w - 1));
-					unsigned long py = (unsigned long)((0.5f + ring * (float)sin(angle)) * (h - 1));
+					unsigned long px = (unsigned long)((0.5f + ring * cosf(angle)) * (w - 1));
+					unsigned long py = (unsigned long)((0.5f + ring * sinf(angle)) * (h - 1));
 					unsigned char const *texel = dome + 4 * (py * w + px);
 
 					sum[0] += texel[2];
@@ -5849,7 +5723,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 					length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 					for (k = 0; k < 3; k++)
 						d[k] /= length;
-					zenith = (float)acos(d[2] < -1.0f ? -1.0 : d[2] > 1.0f ? 1.0 : (double)d[2]);
+					zenith = acosf(d[2] < -1.0f ? -1.0f : d[2] > 1.0f ? 1.0f : d[2]);
 					/* (low reflections - most of what the sea shows - from the
 					dome's cloud band, not its hazy rim: the horizon at 0.4 of
 					the dome's radius, the zenith its middle; below the horizon
@@ -5859,7 +5733,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 
 						if (elevation < 0.0f)
 							elevation = 0.0f;
-						r = 0.4f * (float)pow(1.0f - elevation / 1.5707963f, 0.7f);
+						r = 0.4f * powf(1.0f - elevation / 1.5707963f, 0.7f);
 					}
 					if (reflection_map && d[2] > 0.05f)
 					{
@@ -6015,7 +5889,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 					for (ax = 0; ax < AZ; ax++)
 					{
 						float angle = 6.2831853f * ((ax + 0.5f) / AZ - 0.5f);
-						float u = 0.5f + (float)cos(angle) * r, v = 0.5f + (float)sin(angle) * r;
+						float u = 0.5f + cosf(angle) * r, v = 0.5f + sinf(angle) * r;
 						unsigned char *out = sky + 4 * (ey * AZ + ax);
 						int k;
 
@@ -6031,7 +5905,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 							{
 								float el = elevation + 0.0087266f * (float)tries;
 
-								d[0] = (float)cos(angle) * (float)cos(el), d[1] = (float)sin(angle) * (float)cos(el), d[2] = (float)sin(el);
+								d[0] = cosf(angle) * cosf(el), d[1] = sinf(angle) * cosf(el), d[2] = sinf(el);
 								found = sky_dome_mesh_hit(&mesh, d, uv);
 							}
 							if (found)
@@ -6058,7 +5932,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 						{
 							float d[3], uv[2];
 
-							d[0] = (float)cos(angle) * (float)cos(elevation), d[1] = (float)sin(angle) * (float)cos(elevation), d[2] = (float)sin(elevation);
+							d[0] = cosf(angle) * cosf(elevation), d[1] = sinf(angle) * cosf(elevation), d[2] = sinf(elevation);
 							if (sky_dome_mesh_hit(&clouds_mesh, d, uv))
 							{
 								float cu = uv[0] * cloud_scale[0], cv = uv[1] * cloud_scale[1];
@@ -6735,9 +6609,8 @@ read the default 2D texture (the lightmap pass's relief from it, no
 specular pass at all - rasterizer_environment_halo2_specular_lightmap_draw
 - and the flat reflection type): Triplicate's matte_grey/metal_slats walls
 0.7x the tag test. One 4x4 (128, 128, 255) map for the level. The
-desktop's alone (the Vita and its null build as before, and a PC at the
-Vita's tier - HALO_H2_CAPS=vita -, whose level has a Vita's tags for a
-network game with one); HALO_H2_FLAT_BUMP_OLD=1 none, as before */
+desktop's alone (the Vita and its null build as before);
+HALO_H2_FLAT_BUMP_OLD=1 none, as before */
 H2_ALIGN static long shader_flat_bump(struct build *build, struct shader const *s)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
@@ -6749,8 +6622,7 @@ H2_ALIGN static long shader_flat_bump(struct build *build, struct shader const *
 	long made;
 	int texel;
 
-	if (s->alpha_tested || s->material.bump_tag != NONE || getenv("HALO_H2_FLAT_BUMP_OLD") ||
-		h2_caps_tier() == _h2_caps_tier_vita)
+	if (s->alpha_tested || s->material.bump_tag != NONE || getenv("HALO_H2_FLAT_BUMP_OLD"))
 		return NONE;
 	if (build->flat_bump_plus1)
 		return build->flat_bump_plus1 - 1;
@@ -7658,7 +7530,7 @@ null build keep */
 H2_ALIGN static signed char illum_template_colour(long entry)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (!strcmp(illum_templates[entry].name, "tex_illum_bloom") && !getenv("HALO_H2_ILLUM_BLOOM_OLD") && !vita_output())
+	if (!strcmp(illum_templates[entry].name, "tex_illum_bloom") && !getenv("HALO_H2_ILLUM_BLOOM_OLD"))
 		return 0;
 #endif
 	return illum_templates[entry].colour;
@@ -9221,7 +9093,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 				if (getenv("HALO_H2_POOL_PASS") && atoi(getenv("HALO_H2_POOL_PASS")) == 1 &&
 #else
-				if (!getenv("HALO_H2_POOL_PASS_OLD") && !vita_output() &&
+				if (!getenv("HALO_H2_POOL_PASS_OLD") &&
 #endif
 					!strstr(template_name, "water_pool_static") && bitmap_count > 3)
 				{
@@ -11007,7 +10879,7 @@ H2_ALIGN static void lightmap_texel_write(struct build *build, float *texel, uns
 	for (k = 0; k < 3; k++)
 	{
 		if (build->lightmap_gamma != 1.0f)
-			texel[k] = (float)pow(texel[k], build->lightmap_gamma);
+			texel[k] = powf(texel[k], build->lightmap_gamma);
 	}
 	grey = 0.299f * texel[0] + 0.587f * texel[1] + 0.114f * texel[2];
 	for (k = 0; k < 3; k++)
@@ -11435,7 +11307,7 @@ H2_ALIGN static void page_unused_texels_fill(unsigned char *bgra, long w, long h
 	if (!HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL") || atoi(HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL")) != 1)
 		return;
 #else
-	if (HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL_OLD") || vita_output())
+	if (HALO_ENV_ONCE("HALO_H2_TRUECOLOR_FILL_OLD"))
 		return;
 #endif
 	for (v = 0; v < w * h; v++)
@@ -11684,7 +11556,7 @@ H2_ALIGN static struct page_tile *page_tile_take(struct build *build, long page,
 
 			texel += (float)i / 255.0f;
 			texel /= (float)(1 << 0);
-			build->page_gamma_table[i] = build->lightmap_gamma != 1.0f ? (float)pow(texel, build->lightmap_gamma) : texel;
+			build->page_gamma_table[i] = build->lightmap_gamma != 1.0f ? powf(texel, build->lightmap_gamma) : texel;
 		}
 		build->page_gamma_table_made = TRUE;
 	}
@@ -13197,27 +13069,6 @@ H2_ALIGN static void region_data(struct region *r, unsigned long field, void con
 	write32(region_at(r, field + 16), 0);
 }
 
-/* the same with size bytes of the level's pixel pack at pack_offset (a
-taken memo's, h3_level.h): the region failed if they cannot be read */
-H2_ALIGN static void region_data_from_pack(struct region *r, unsigned long field, unsigned long pack_offset, unsigned long size)
-{
-	unsigned long offset = size ? region_alloc(r, size) : 0;
-
-	if (r->b.failed)
-		return;
-	if (size && !h3_level_pixel_memo_read(pack_offset, size, region_at(r, offset)))
-	{
-		platform_log("h2 level: the level's pixel pack cannot be read (%lu bytes at %lu)", size, pack_offset);
-		r->b.failed = TRUE;
-		return;
-	}
-	write32(region_at(r, field), size);
-	write32(region_at(r, field + 4), 0);
-	write32(region_at(r, field + 8), 0);
-	write32(region_at(r, field + 12), size ? r->link + offset : 0);
-	write32(region_at(r, field + 16), 0);
-}
-
 /* the tags' names' addresses (the tag data's), for references to name */
 static unsigned long *reference_names;
 static long reference_name_count;
@@ -13741,20 +13592,17 @@ H2_ALIGN static void angles_from_vectors(float const forward[3], float const lef
 	/* (an arctangent, not an arcsine: a slab stood on end, pitch 90 degrees -
 	Zanzibar's wall tops -, in floats comes out of an arcsine 0.02 degrees
 	short, its yaw and roll then the noise of two near-zero numbers) */
-	/* (each in doubles and rounded to a float once: the C libraries' atan2f
-	differ by a unit in the last place - a PC's against the Vita's -, so a
-	level file a PC makes for the Vita had other bytes than the Vita's own) */
 	float cosine_pitch = sqrtf(forward[0] * forward[0] + left[0] * left[0]);
 
-	angles[1] = (float)atan2(-(double)up[0], (double)cosine_pitch);
+	angles[1] = atan2f(-up[0], cosine_pitch);
 	if (cosine_pitch > 0.001f)
 	{
-		angles[0] = (float)atan2(-(double)left[0], (double)forward[0]);
-		angles[2] = (float)atan2(-(double)up[1], (double)up[2]);
+		angles[0] = atan2f(-left[0], forward[0]);
+		angles[2] = atan2f(-up[1], up[2]);
 	}
 	else
 	{
-		angles[0] = (float)atan2((double)forward[1], (double)left[1]);
+		angles[0] = atan2f(forward[1], left[1]);
 		angles[2] = 0.0f;
 	}
 }
@@ -14830,7 +14678,7 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			{
 				struct material *m = &build->materials[n];
 				unsigned char *o = region_at(r, materials + 256 * (n - i));
-				unsigned long data, data_address;
+				unsigned long data;
 
 				region_reference(r, materials + 256 * (n - i), build->shaders[m->shader].group, tag_ids_shader(build, ids, m->shader));
 				o = region_at(r, materials + 256 * (n - i));
@@ -14873,19 +14721,12 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				write32(o + 0xB4, m->vertex_count);
 				write16(o + 0xC4, 3);   /* environment lightmap, compressed */
 				write32(o + 0xC8, m->vertex_count);
-				/* the compressed vertices, then the lightmap vertices (a Vita
-				mission's: in the BSP's geometry range apart from the tag
-				cache, geometry_apart_wanted) */
-				{
-					struct region *g = build->bsp_apart ? build->bsp_apart : r;
-
-					data = region_alloc(g, m->vertices.size + m->lightmap_vertices.size);
-					if (r->b.failed || g->b.failed)
-						break;
-					memcpy(region_at(g, data), m->vertices.data, m->vertices.size);
-					memcpy(region_at(g, data + m->vertices.size), m->lightmap_vertices.data, m->lightmap_vertices.size);
-					data_address = g->link + data;
-				}
+				/* the compressed vertices, then the lightmap vertices */
+				data = region_alloc(r, m->vertices.size + m->lightmap_vertices.size);
+				if (r->b.failed)
+					break;
+				memcpy(region_at(r, data), m->vertices.data, m->vertices.size);
+				memcpy(region_at(r, data + m->vertices.size), m->lightmap_vertices.data, m->lightmap_vertices.size);
 				/* (the material's own copies are not needed again) */
 				window_free(m->vertices.data, m->vertices.capacity);
 				window_free(m->lightmap_vertices.data, m->lightmap_vertices.capacity);
@@ -14894,7 +14735,7 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				o = region_at(r, materials + 256 * (n - i));
 				write32(o + 0xB8, m->vertices.size);
 				write32(o + 0xEC, m->vertices.size + m->lightmap_vertices.size);
-				write32(o + 0xEC + 12, data_address);
+				write32(o + 0xEC + 12, r->link + data);
 			}
 		}
 	}
@@ -15506,9 +15347,9 @@ H2_ALIGN static void shader_write(struct region *r, unsigned long root, unsigned
 	0.6x the tag test's; ours fitted to the H2EK's moss over the wall's
 	coordinates: offset (1, 1) ours, (0, 0) Halo 2's. HALO_H2_TEXTURE_OFFSET_OLD=1
 	the offset of 1 as before; the desktop's alone (the Vita and its null build
-	as before, and so a Vita level made on a PC) */
+	as before) */
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (!getenv("HALO_H2_TEXTURE_OFFSET_OLD") && !vita_output())
+	if (!getenv("HALO_H2_TEXTURE_OFFSET_OLD"))
 	{
 		write16(o + 0x150, 1);
 		write16(o + 0x15C, 1);
@@ -18651,8 +18492,7 @@ H2_ALIGN static void decal_sprite_size(struct build *build, struct decal_made *d
 	struct bitmap const *b = &build->bitmaps[d->bitmap];
 	float factor;
 
-	/* (a PC making the Vita's files: as the Vita) */
-	if (getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD") || vita_output() || !(sprite_extent > 0.0f) || !h2_cache_tag_get(cache, bitmap_tag, &t) ||
+	if (getenv("HALO_H2_DECAL_SPRITE_SIZE_OLD") || !(sprite_extent > 0.0f) || !h2_cache_tag_get(cache, bitmap_tag, &t) ||
 		!(head = h2_cache_at(cache, t.address, 2)) || read16(head) != 3 ||
 		!h2_cache_block(cache, t.address + 0x3C, 0x3C, &sequence_count, &sequences) || sequence_count != 1 ||
 		!h2_cache_block(cache, sequences + 0x34, 0x20, &sprite_count, &sprites) || sprite_count != 1 ||
@@ -18946,9 +18786,9 @@ H2_ALIGN static void objects_gather(struct build *build)
 
 				if (c[0] != 0.0f || c[1] != 0.0f || c[2] != 0.0f)
 				{
-					float cy = (float)cos(grown->rotation[0]), sy = (float)sin(grown->rotation[0]);
-					float cp = (float)cos(grown->rotation[1]), sp = (float)sin(grown->rotation[1]);
-					float cr = (float)cos(grown->rotation[2]), sr = (float)sin(grown->rotation[2]);
+					float cy = cosf(grown->rotation[0]), sy = sinf(grown->rotation[0]);
+					float cp = cosf(grown->rotation[1]), sp = sinf(grown->rotation[1]);
+					float cr = cosf(grown->rotation[2]), sr = sinf(grown->rotation[2]);
 					float f[3], l[3], u[3];
 					int a;
 
@@ -19293,7 +19133,7 @@ H2_ALIGN static boolean decorator_placement_get(struct h2_cache *cache, struct d
 	/* (tens of thousands more triangles on Coagulation: the PC tier's) */
 	return FALSE;
 #else
-	return (*type == 3 || *type == 4 || *type == 5) && !getenv("HALO_H2_NO_DECORATOR_QUADS") && !vita_output();
+	return (*type == 3 || *type == 4 || *type == 5) && !getenv("HALO_H2_NO_DECORATOR_QUADS");
 #endif
 }
 
@@ -19432,7 +19272,7 @@ H2_ALIGN static void decorators_add(struct build *build)
 				surfaces: Halo 2's every decorator - the thinning was an accuracy
 				cut, 05a's and Coagulation's grass a fraction of Halo 2's.
 				HALO_H2_DECORATOR_QUADS_THIN=1: thinned as before) */
-				if (world_from_map() && !getenv("HALO_H2_DECORATOR_QUADS_THIN") && !vita_output())
+				if (world_from_map() && !getenv("HALO_H2_DECORATOR_QUADS_THIN"))
 					quad_stride = 1;
 #endif
 			}
@@ -19566,8 +19406,8 @@ H2_ALIGN static void decorators_add(struct build *build)
 					if (!(size_high >= size_low && size_high < 10.0f))
 						size_high = size_low;
 					scale = size_low + (size_high - size_low) * (float)((data >> 16) & 255) / 255.0f;
-					cy = (float)cos(yaw);
-					sy = (float)sin(yaw);
+					cy = cosf(yaw);
+					sy = sinf(yaw);
 					/* (its light: Halo 2's lightmap colour there - 0.15 in the
 					rocks' shade to 0.5 in the open - its brightness; its tint - the
 					ground's colour under it - its hue: the texture's grey blades
@@ -20349,7 +20189,7 @@ H2_ALIGN static boolean level_gather(struct build *build)
 					glows = TRUE;
 			}
 		}
-		if (page->page < 0 && !glows && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD") && !vita_output())
+		if (page->page < 0 && !glows && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD"))
 		{
 			float baked[3];
 
@@ -23009,7 +22849,6 @@ struct biped_host_context
 	long kit_count;
 	long bitmap_first;
 	unsigned long shader_first_id;  /* (the level's first shader's tag id) */
-	struct region *geometry;        /* (the models' geometry apart from the tags, geometry_apart_wanted; NULL none) */
 };
 
 H2_ALIGN static long biped_host_bitmap_for(void *context, long h2_tag)
@@ -23076,16 +22915,6 @@ H2_ALIGN static unsigned long biped_host_alloc(void *context, unsigned long size
 H2_ALIGN static unsigned char *biped_host_at(void *context, unsigned long offset)
 {
 	return region_at(((struct biped_host_context *)context)->tags, offset);
-}
-
-H2_ALIGN static unsigned long biped_host_geometry_alloc(void *context, unsigned long size)
-{
-	return region_alloc(((struct biped_host_context *)context)->geometry, size);
-}
-
-H2_ALIGN static unsigned char *biped_host_geometry_at(void *context, unsigned long offset)
-{
-	return region_at(((struct biped_host_context *)context)->geometry, offset);
 }
 
 H2_ALIGN static unsigned long biped_host_block(void *context, unsigned long field, long count, unsigned long size)
@@ -25122,8 +24951,8 @@ H2_ALIGN static unsigned long gear_graph_write(struct region *r, struct object_m
 		int c;
 
 		for (c = 0; c < 3; c++)
-			q[c] = object->axis[c] * (float)sin(half);
-		q[3] = (float)cos(half);
+			q[c] = object->axis[c] * sinf(half);
+		q[3] = cosf(half);
 		for (c = 0; c < 4; c++)
 			write16(frames + 8 * k + 2 * c, (long)floorf(q[c] * 32767.0f + 0.5f));
 	}
@@ -25177,10 +25006,6 @@ struct model_made_writer
 	/* (what it saved, for the log) */
 	long shared_count;
 	unsigned long shared_bytes;
-	/* (a Vita mission's level file, geometry_apart_wanted: the parts' vertex
-	and strip buffers in a region of their own, apart from the tag cache -
-	NULL: in the tags, as before) */
-	struct region *apart;
 };
 
 struct model_buffer_written
@@ -25211,7 +25036,7 @@ H2_ALIGN static unsigned long model_buffer_shared(struct model_made_writer *w, u
 	{
 		struct model_buffer_written const *b = &w->written[i];
 
-		if (b->hash == h && b->bytes == size && !memcmp(region_at(w->apart ? w->apart : w->tags, b->offset), bytes, size))
+		if (b->hash == h && b->bytes == size && !memcmp(region_at(w->tags, b->offset), bytes, size))
 		{
 			w->shared_count++;
 			w->shared_bytes += size;
@@ -25356,18 +25181,6 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 	{
 		build_fail(build, "the spill file cannot be read");
 		return 0;
-	}
-	/* (a part noted in the level's pixel pack: written as it was when its
-	model was finished, or the note taken back) */
-	for (k = 0; k < model->part_count; k++)
-	{
-		struct model_part_made *part = &model->parts[k];
-
-		if (part->memo == MODEL_PART_MEMO_NOTED && part->vertices && model_part_sum(part, part->vertex_bytes) != part->memo_sum)
-		{
-			h3_level_piece_memo_withdraw(part->memo_key, "was changed before it was written");
-			part->memo = 0;
-		}
 	}
 	/* (a model's vertices are let go once it is written: one written twice
 	has none - the level's writer and h2_models_load.inc's measure must not
@@ -25516,14 +25329,11 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 		unsigned char *o;
 		long vb = w->vertex_first + w->next, ib = w->index_first + w->next, c;
 
-		/* (the buffers' region: the tags', or the geometry's apart from them) */
-		struct region *buffers = w->apart ? w->apart : r;
-
 		if (!vertices_shared)
-			vertices = region_alloc(buffers, part->vertex_bytes);
+			vertices = region_alloc(r, part->vertex_bytes);
 		if (!strip_shared)
-			strip = region_alloc(buffers, part->strip_bytes);
-		if (r->b.failed || buffers->b.failed)
+			strip = region_alloc(r, part->strip_bytes);
+		if (r->b.failed)
 		{
 			model_level_plan_free(plan);
 			return 0;
@@ -25531,18 +25341,16 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 		w->next++;
 		if (!vertices_shared)
 		{
-			if (part->vertex_bytes)
-				memcpy(region_at(buffers, vertices), part->vertices, part->vertex_bytes);
+			memcpy(region_at(r, vertices), part->vertices, part->vertex_bytes);
 			model_buffer_remember(w, vertex_hash, part->vertex_bytes, vertices);
 		}
 		if (!strip_shared)
 		{
-			if (part->strip_bytes)
-				memcpy(region_at(buffers, strip), part->strip, part->strip_bytes);
+			memcpy(region_at(r, strip), part->strip, part->strip_bytes);
 			model_buffer_remember(w, strip_hash, part->strip_bytes, strip);
 		}
-		write32(region_at(r, w->vertex_table + 12 * vb + 4), buffers->link + vertices);
-		write32(region_at(r, w->index_table + 12 * ib + 4), buffers->link + strip);
+		write32(region_at(r, w->vertex_table + 12 * vb + 4), r->link + vertices);
+		write32(region_at(r, w->index_table + 12 * ib + 4), r->link + strip);
 		if (getenv("HALO_H2_DEBUG"))
 			platform_log("h2 level: model %ld part %ld: region %s permutation %d levels %02x shader %d %s (%.4s)", i, k,
 				model->regions ? model->regions->names[part->region] : "-", part->permutation, part->levels, part->shader,
@@ -25585,11 +25393,11 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 			writef(o + 0x14 + 4 * c, part->centroid[c]);
 		write16(o + 0x44, 1);   /* a strip */
 		write32(o + 0x48, (unsigned long)part->triangle_count);
-		write32(o + 0x4C, buffers->link + strip);
+		write32(o + 0x4C, r->link + strip);
 		write32(o + 0x50, r->link + w->index_table + 12 * ib);
 		write16(o + 0x54, 5);   /* compressed model vertices */
 		write32(o + 0x58, (unsigned long)part->vertex_count);
-		write32(o + 0x60, buffers->link + vertices);
+		write32(o + 0x60, r->link + vertices);
 		write32(o + 0x64, r->link + w->vertex_table + 12 * vb);
 		/* (a part in every permutation of its region, or at several
 		levels: the same in each of their geometries) */
@@ -25680,9 +25488,7 @@ enum direct_range_kind
 	_direct_range_zeros,
 	_direct_range_memory,           /* memory: the C heap's, freed with free */
 	_direct_range_window,           /* memory: the window's (window_free) */
-	_direct_range_pack,             /* h2kit.pack's data at pack_offset */
-	_direct_range_stored            /* a level file's bytes, read in place from its stream of stored blocks (a level
-	                                   compiled on a PC: direct_compiled_read) */
+	_direct_range_pack              /* h2kit.pack's data at pack_offset */
 };
 
 struct direct_range
@@ -25713,45 +25519,7 @@ static struct
 	unsigned char *sidecar;
 	long sidecar_count;
 	unsigned long tags_room;        /* (the kept level's: h2_level_direct_keep_save) the room the tags were made in */
-	/* (a level compiled on a PC, h2_level_compiled_path: no make - its tags read from that file and its virtual file
-	that file, read in place as the kit's pack is) */
-	boolean compiled;
-	char compiled_path[400];
-	/* (a compiled Vita mission's render geometry apart from its tag cache,
-	geometry_apart_wanted: the blocks its models' and its BSP's are read into,
-	and each BSP's range and geometry, as the file's geometry table has them) */
-	unsigned char *geometry_models, *geometry_bsp;
-	unsigned long geometry_models_bytes, geometry_bsp_bytes;
-	long geometry_bsp_count, geometry_bsp_loaded;
-	unsigned long geometry_bsp_entries[CAMPAIGN_MAXIMUM_BSPS][4];
 } direct = { PTHREAD_MUTEX_INITIALIZER };
-
-unsigned char *halo_world_geometry_acquire(unsigned long bytes);
-void halo_world_geometry_release(void *address);
-#if defined(HALO_64BIT) && defined(HALO_WINDOW_TRANSLATED)
-void xbox_geometry_range_set(int slot, unsigned int link, void *host, unsigned long size);
-#endif
-
-/* the blocks of a compiled level's geometry apart from its tag cache let go
-(the GPU done with them: halo_world_geometry_release), their addresses
-naming nothing again */
-H2_ALIGN static void direct_geometry_release(void)
-{
-	if (!direct.geometry_models && !direct.geometry_bsp)
-		return;
-#if defined(HALO_64BIT) && defined(HALO_WINDOW_TRANSLATED)
-	xbox_geometry_range_set(0, 0, NULL, 0);
-	xbox_geometry_range_set(1, 0, NULL, 0);
-#endif
-	halo_world_geometry_release(direct.geometry_models);
-	halo_world_geometry_release(direct.geometry_bsp);
-	platform_log("h2 level: %s: its geometry apart from the tag cache let go (%lu KB of models', %lu KB of BSP's)", direct.name,
-		direct.geometry_models_bytes / 1024, direct.geometry_bsp_bytes / 1024);
-	direct.geometry_models = direct.geometry_bsp = NULL;
-	direct.geometry_models_bytes = direct.geometry_bsp_bytes = 0;
-	direct.geometry_bsp_count = 0;
-	direct.geometry_bsp_loaded = NONE;
-}
 
 /* a range of the virtual file at offset: its bytes memory's (taken: freed at
 unload), the pack's, or zeros */
@@ -25831,7 +25599,6 @@ H2_ALIGN static void direct_ranges_free(void)
 	if (direct.pack)
 		fclose(direct.pack);
 	direct.pack = NULL;
-	direct_geometry_release();
 }
 
 /* the made level's header (h2_level.h: the engine reads these fields,
@@ -25865,8 +25632,6 @@ struct level_header_fields
 	/* (the bitmaps not in the level, h2_texture_source.h: their record's
 	table offset, entries and bytes; 0 entries none) */
 	unsigned long dat_table_offset, dat_count, dat_table_bytes;
-	/* (a Vita mission's geometry table, geometry_apart_wanted: its file offset; 0 none) */
-	unsigned long geometry_table_offset;
 };
 
 H2_ALIGN static void level_header_write(unsigned char *header, struct level_header_fields const *f)
@@ -25880,6 +25645,7 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 	strncpy((char *)header + 0x20, f->name, 31);
 	strncpy((char *)header + 0x40, "01.10.12.2276", 31);
 	write16(header + 0x60, f->multiplayer ? 1 : 0);   /* multiplayer, campaign */
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	/* (the Vita tier: a checksum of its own. With none the slot copy of
 	the level in the memory card's cache files is copied again at each
 	start - cache_files_windows.c's copies with no checksum - and the
@@ -25906,8 +25672,9 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 			hash = (hash ^ (unsigned char)f->name[i]) * 16777619UL;
 		write32(header + 0x64, hash == 0 || hash == 0xFFFFFFFFUL ? 1 : hash);
 	}
-	if (!vita_output())
-		write32(header + 0x64, 0xFFFFFFFFUL);
+#else
+	write32(header + 0x64, 0xFFFFFFFFUL);
+#endif
 	/* (this builder's: whose file it is, h2_level_cache_path) */
 	write32(header + 0x700, 'h2lv');
 	write32(header + 0x704, H2_LEVEL_BUILDER_VERSION + 1000 * H2_WEAPONS_BUILDER_VERSION + 100000 * H2_OBJANIM_BUILDER_VERSION);
@@ -25952,8 +25719,6 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 		memcpy(header + H2_SHADOWS_HEADER_PITCH, &pitch, 4);
 	}
 	write32(header + 0x714, H2_MATERIALS_BUILDER_VERSION);
-	if (f->geometry_table_offset)
-		write32(header + H2_LEVEL_HEADER_GEOMETRY, f->geometry_table_offset);
 	if (f->dat_count)
 	{
 		write32(header + H2_TEXTURE_SOURCE_HEADER, H2_TEXTURE_SOURCE_SIGNATURE);
@@ -26209,7 +25974,7 @@ H2_ALIGN static void level_shader_write(struct build *build, struct region *r, u
 
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 			material.glow_added = sh->glow_added && sh->illum_bitmap != NONE && sh->bitmap != sh->illum_bitmap &&
-				sh->plasma_illum_bitmap == NONE && sh->illum_three_tag == NONE && !vita_output();
+				sh->plasma_illum_bitmap == NONE && sh->illum_three_tag == NONE;
 #endif
 			h2_material_shader_write(region_at(r, root), &material, sh->bump_bitmap != NONE);
 		}
@@ -26379,77 +26144,11 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 			}
 		}
 	}
-	/* (a Halo 3 model's change colour material - a player's armour: its multipurpose map's alpha is the secondary
-	colour's mask, its change colour map's green, h3_spartan.c -: the model extension's secondary bit, so the model
-	pass tints it by the object's change colour D as well as C (rasterizer_xbox_models.c). An extension of its own
-	where it has none, with no bump map: Halo 2's per-pixel pass is not wanted for it. Before, the secondary's
-	plates - a helmet's crest, the shoulders' rims - drew in the base map's white. HALO_H3_SECONDARY_COLOUR=0: the
-	primary alone, as before) */
-	if (sh->h3_change_colour && sh->multipurpose_bitmap != NONE &&
-		!(getenv("HALO_H3_SECONDARY_COLOUR") && !atoi(getenv("HALO_H3_SECONDARY_COLOUR"))))
-	{
-		unsigned char *extension = region_at(r, root) + H2_MODEL_MATERIAL_EXTENSION_OFFSET;
-
-		if (read32(extension) != H2_MODEL_MATERIAL_MAGIC)
-		{
-			memset(extension, 0, H2_MODEL_MATERIAL_EXTENSION_SIZE);
-			write32(extension, H2_MODEL_MATERIAL_MAGIC);
-			write32(extension + 4, 0xFFFFFFFFUL);
-		}
-		extension[offsetof(struct h2_model_material_extension, flags)] |= _h2_model_material_secondary_bit;
-	}
 }
 
 
 /* the level made into its sink: the builder's gathers, then its writers
 (the file sink: h2_level_build_made below) */
-/* ---------- a Vita mission's render geometry apart from its tag cache
-
-The Vita's Halo 2 tag cache is 32 MB, and a mission's tags and its biggest
-structure BSP are more (Outskirts: 32.8 MB of tags, 10.9 MB of BSP). Most of
-both is render geometry - its models' vertex and strip buffers, its BSPs'
-materials' vertices and lightmap vertices - which only the GPU reads and
-nothing in the tags names but by their pointers. A mission's level file made
-for the Vita keeps them out of the tags and BSPs: the models' in one range of
-the file, each BSP's in a range after it, all linked to Xbox addresses past
-the window (cseries/xbox_address.h XBOX_GEOMETRY_LOW: the models' from
-H2_GEOMETRY_MODELS_LINK, every BSP's from H2_GEOMETRY_BSP_LINK). The Vita
-reads the models' range into a block of video memory as the level loads and
-each BSP's into another as that BSP loads, and those addresses name the
-blocks (xbox_memory.c xbox_geometry_range_set): the tag cache holds the tags
-and the BSPs' tables alone, and nothing is read or drawn otherwise.
-The file's geometry table (its offset at the header's H2_LEVEL_HEADER_GEOMETRY):
-'h2ga', 1, the models' link, file offset and bytes, the BSPs' link and their
-biggest range's bytes, the BSPs' count, then per BSP its range's file offset
-and bytes (the read the loader knows it by), its geometry's file offset and
-bytes, and a word 0. HALO_H2_GEOMETRY_APART=0: none, as before */
-enum
-{
-	H2_GEOMETRY_MODELS_LINK = 0x90000000UL,
-	H2_GEOMETRY_BSP_LINK = 0xA0000000UL,
-	H2_GEOMETRY_ROOM = 0x10000000UL,        /* (each link's room) */
-	H2_GEOMETRY_TABLE_MAGIC = 0x68326761UL, /* 'h2ga' */
-	H2_GEOMETRY_TABLE_VERSION = 1,
-	H2_GEOMETRY_TABLE_HEAD = 32,
-	H2_GEOMETRY_TABLE_ENTRY = 20,
-};
-
-H2_ALIGN static boolean geometry_apart_wanted(boolean campaign, struct level_sink const *sink)
-{
-	char const *setting = getenv("HALO_H2_GEOMETRY_APART");
-
-	return campaign && sink->kind == _level_sink_file && vita_output() && !(setting && !atoi(setting));
-}
-
-/* a geometry region begun empty: its first 16 bytes unused (an offset of 0 is
-a writer's "none") */
-H2_ALIGN static void geometry_region_begin(struct region *g)
-{
-	bytes_free(&g->b);
-	memset(&g->b, 0, sizeof(g->b));
-	region_alloc(g, 16);
-}
-
 H2_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -26467,12 +26166,6 @@ H2_ALIGN static boolean level_make(
 	char temporary[600];
 	struct region tags = { { 0 }, XBOX_TAG_CACHE_ADDRESS };
 	struct region bsp = { { 0 }, 0 };
-	/* (a Vita mission's level file: its models' and BSPs' render geometry apart
-	from the tag cache, geometry_apart_wanted - each BSP's file range and bytes) */
-	struct region models_apart = { { 0 }, H2_GEOMETRY_MODELS_LINK }, bsp_apart = { { 0 }, H2_GEOMETRY_BSP_LINK };
-	boolean geometry_apart = FALSE;
-	unsigned long geometry_bsp_offset[CAMPAIGN_MAXIMUM_BSPS] = { 0 }, geometry_bsp_bytes[CAMPAIGN_MAXIMUM_BSPS] = { 0 };
-	unsigned long geometry_table_offset = 0;
 	unsigned long kit_data_offset, bsp_file_offset, tag_file_offset;
 	unsigned long bsp_collision_reserve = 0, bsp_room_biggest = 0, world_tables_bytes = 0;   /* (the biggest BSP with the room its world read from the map takes) */
 	/* (HALO_H2_KIT_AT_LOAD: where the kit's tags lie, and their record's) */
@@ -26639,7 +26332,6 @@ H2_ALIGN static boolean level_make(
 			h2_cache_block(build->cache, scenario.address + 0x120, 0x90, &netgame, &items) && netgame > 0);
 	}
 	build->bsp_selected = NONE;
-	geometry_apart = geometry_apart_wanted(campaign, sink);
 	build->scenery_limit = campaign ? CAMPAIGN_MAXIMUM_INSTANCE_SCENERIES : 200;
 	build->scenery_split = campaign ? build->scenery_limit : 100;
 	build->object_limit = campaign ? MAXIMUM_LEVEL_OBJECTS : 99;
@@ -27599,10 +27291,6 @@ H2_ALIGN static boolean level_make(
 		/* (a campaign level's tags 18-28 MB, a multiplayer level's 15-21 MB;
 		less if there is no room for that much, 2 MB at a time) */
 		{
-#ifndef TAG_CACHE_FIXED_SIZE
-/* (the Xbox's tag cache, 22 MB: what Ark's engine called its own) */
-#define TAG_CACHE_FIXED_SIZE 0x1600000UL
-#endif
 			unsigned long reserve = build->bsps ? 0x1C00000UL : (unsigned long)TAG_CACHE_FIXED_SIZE;
 
 			for (; reserve >= 0x1000000UL && tags.b.capacity < reserve; reserve -= 0x200000UL)
@@ -29776,12 +29464,6 @@ H2_ALIGN static boolean level_make(
 				writer.shader_first = shader_first;
 				writer.soso_first = soso_first;
 				writer.shader_soso = shader_soso;
-				/* (a Vita mission's: the buffers apart from the tags) */
-				if (geometry_apart && build->bsps)
-				{
-					geometry_region_begin(&models_apart);
-					writer.apart = &models_apart;
-				}
 				for (i = 0; i < build->model_count && !tags.b.failed; i++)
 				{
 					unsigned long root;
@@ -29800,11 +29482,6 @@ H2_ALIGN static boolean level_make(
 					write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * (model_first + i) + 20), tags.link + root);
 				}
 				next = writer.next;
-				if (writer.apart && (models_apart.b.failed || models_apart.b.size > H2_GEOMETRY_ROOM))
-				{
-					build_fail(build, "the models' geometry has no room apart from the tags");
-					goto done;
-				}
 			}
 			if (getenv("HALO_H2_DEBUG"))
 			{
@@ -30156,16 +29833,6 @@ H2_ALIGN static boolean level_make(
 			written.first_buffer = biped_host.first_buffer;
 			written.first_index_buffer = biped_host.first_index_buffer;
 			written.scenario_root = scenario_root;
-			/* (a Vita mission's: their parts' buffers apart from the tags, with the models') */
-			if (geometry_apart && build->bsps)
-			{
-				if (!models_apart.b.size)
-					geometry_region_begin(&models_apart);
-				biped_context.geometry = &models_apart;
-				written.geometry_alloc = biped_host_geometry_alloc;
-				written.geometry_at = biped_host_geometry_at;
-				written.geometry_link = models_apart.link;
-			}
 			/* (HALO_H2_MODELS_AT_LOAD=1: their models, graphs and collision
 			models made as the level loads, not saved in it -
 			h2_models_load.inc; the room they take measured first) */
@@ -30185,12 +29852,11 @@ H2_ALIGN static boolean level_make(
 					goto done;
 				}
 			}
-			if (!h2_bipeds_write(bipeds, &written, biped_first) || models_apart.b.failed || models_apart.b.size > H2_GEOMETRY_ROOM)
+			if (!h2_bipeds_write(bipeds, &written, biped_first))
 			{
 				build_fail(build, "Halo 2's player models could not be written");
 				goto done;
 			}
-			biped_context.geometry = NULL;
 		}
 		h2p_mark("tags: the weapons and bipeds");
 		/* a campaign level's AI (h2_ai.c): its actors, actor variants and
@@ -30451,12 +30117,6 @@ for their entries) */
 				bytes_reserve(&bsp.b, sum + sum / 8 + 1024 * 1024);
 			}
 #endif
-			/* (a Vita mission's: its materials' vertices apart, geometry_apart_wanted) */
-			if (geometry_apart && b && !world_from_map())
-			{
-				geometry_region_begin(&bsp_apart);
-				build->bsp_apart = &bsp_apart;
-			}
 			/* (HALO_H2_WORLD_FROM_MAP: the BSP made whole to measure it, the
 			level given its header and root alone - the tables are made again
 			from the map as it loads, h2_world_load.inc, into the room after
@@ -30501,12 +30161,6 @@ for their entries) */
 			}
 			else
 				written = bsp_write(build, &bsp, &ids);
-			build->bsp_apart = NULL;
-			if (written && geometry_apart && b && (bsp_apart.b.failed || bsp_apart.b.size > H2_GEOMETRY_ROOM))
-			{
-				build_fail(build, "a BSP's geometry has no room apart from the tags");
-				written = FALSE;
-			}
 			HEAP_SAMPLE();
 			if (spill_enabled())
 			{
@@ -30596,19 +30250,6 @@ for their entries) */
 			}
 			stream_put(stream, bsp.b.data, bsp.b.size);
 			bytes_free(&bsp.b);
-			/* (a Vita mission's: its geometry apart after it, geometry_apart_wanted) */
-			if (geometry_apart && b && k < CAMPAIGN_MAXIMUM_BSPS && bsp_apart.b.size > 16)
-			{
-				stream_pad(stream, 16);
-				geometry_bsp_offset[k] = stream_offset(stream);
-				geometry_bsp_bytes[k] = bsp_apart.b.size;
-				stream_put(stream, bsp_apart.b.data, bsp_apart.b.size);
-				if (bsp_apart.b.size > result->geometry_bsp_bytes)
-					result->geometry_bsp_bytes = bsp_apart.b.size;
-				platform_log("h2 level: %s: %lu KB of BSP, its materials' vertices (%lu KB) apart from the tag cache", b->name,
-					b->size / 1024, bsp_apart.b.size / 1024);
-			}
-			bytes_free(&bsp_apart.b);
 			/* (and the chunks it read: the next BSP's room) */
 			if (!getenv("HALO_H2_NO_TRIM"))
 				h2_cache_trim(build->cache);
@@ -30772,51 +30413,6 @@ for their entries) */
 	else
 		stream_put(stream, tags.b.data, tags.b.size);
 	HEAP_SAMPLE();
-	/* (a Vita mission's: its models' geometry apart from the tags, then the
-	geometry table naming it and each BSP's - geometry_apart_wanted) */
-	if (geometry_apart && build->bsps && !stream->failed)
-	{
-		unsigned char head[H2_GEOMETRY_TABLE_HEAD], entry[H2_GEOMETRY_TABLE_ENTRY];
-		unsigned long models_offset = 0;
-		long k, bsp_total = build->bsp_count < CAMPAIGN_MAXIMUM_BSPS ? build->bsp_count : CAMPAIGN_MAXIMUM_BSPS;
-
-		if (models_apart.b.size > 16)
-		{
-			stream_pad(stream, 16);
-			models_offset = stream_offset(stream);
-			stream_put(stream, models_apart.b.data, models_apart.b.size);
-			result->geometry_models_bytes = models_apart.b.size;
-		}
-		stream_pad(stream, 16);
-		geometry_table_offset = stream_offset(stream);
-		memset(head, 0, sizeof(head));
-		write32(head, H2_GEOMETRY_TABLE_MAGIC);
-		write32(head + 4, H2_GEOMETRY_TABLE_VERSION);
-		write32(head + 8, H2_GEOMETRY_MODELS_LINK);
-		write32(head + 12, models_offset);
-		write32(head + 16, models_offset ? models_apart.b.size : 0);
-		write32(head + 20, H2_GEOMETRY_BSP_LINK);
-		write32(head + 24, result->geometry_bsp_bytes);
-		write32(head + 28, (unsigned long)bsp_total);
-		stream_put(stream, head, sizeof(head));
-		for (k = 0; k < bsp_total; k++)
-		{
-			struct bsp_made const *b = &build->bsps[k];
-
-			memset(entry, 0, sizeof(entry));
-			if (b->written)
-			{
-				write32(entry, b->file_offset);
-				write32(entry + 4, b->size);
-				write32(entry + 8, geometry_bsp_offset[k]);
-				write32(entry + 12, geometry_bsp_bytes[k]);
-			}
-			stream_put(stream, entry, sizeof(entry));
-		}
-		platform_log("h2 level: %s: its models' geometry (%lu KB) and its BSPs' (the biggest %lu KB) apart from the tag cache: "
-			"tags %lu KB", name, result->geometry_models_bytes / 1024, result->geometry_bsp_bytes / 1024, tags.b.size / 1024);
-	}
-	bytes_free(&models_apart.b);
 	/* (the textures.dat record: after the tags, named by the header) */
 	if (dl.count)
 	{
@@ -30919,7 +30515,6 @@ for their entries) */
 		fields.dat_table_offset = dat_table_offset;
 		fields.dat_count = (unsigned long)dl.count;
 		fields.dat_table_bytes = (unsigned long)dl.count * H2_TEXTURE_SOURCE_ENTRY_SIZE + dl.params_bytes;
-		fields.geometry_table_offset = geometry_table_offset;
 		level_header_write(header, &fields);
 		if (!build_memory_whole(build, "the writers"))
 			goto done;
@@ -30999,8 +30594,6 @@ done:
 	}
 	bytes_free(&tags.b);
 	bytes_free(&bsp.b);
-	bytes_free(&models_apart.b);
-	bytes_free(&bsp_apart.b);
 	if (build->cache)
 		h2_cache_close(build->cache);
 	/* (closed: bsp_select below no longer has a map to select a BSP in) */
@@ -31084,13 +30677,6 @@ done:
 
 		platform_heap_census_log("h2 level build end");
 	}
-#ifdef HALO_WINDOW_TRANSLATED
-	{
-		void h2_heap_census(char const *why);
-
-		h2_heap_census("the make's end");
-	}
-#endif
 	platform_log("h2 level: memory: the build's heap peak about %lu KB (the samples' most less the %lu KB before); "
 		"memory window %lu KB at most (%lu KB still held)", (heap_peak - heap_base) / 1024, heap_base / 1024,
 		bytes_window_peak / 1024, bytes_window_in_use / 1024);
@@ -31729,555 +31315,6 @@ boolean h2_level_first_start(char const *maps_directory, char const *name)
 	return kit_first.ok;
 }
 
-/* whether a made level's header (its 0x800 bytes) is current here: this builder's world (from an Xbox map: its own
-oldest version), made from a map of source_size bytes, with this machine's sound files, lighting, effects, caps tier,
-models' detail, materials and build switches. why (when given) says what differs, in plain words */
-H2_ALIGN static boolean level_header_current(unsigned char const *header, boolean from_xbox, unsigned long source_size,
-	char const *maps_directory, char *why, size_t why_size)
-{
-	char text[160] = "";
-
-	if (read32(header + 0x700) != 'h2lv')
-		snprintf(text, sizeof(text), "it is not a made Halo 2 level");
-	else if (!(from_xbox ? h2_level_world_stamp_current_xbox(read32(header + 0x704)) :
-		h2_level_world_stamp_current(read32(header + 0x704))))
-		snprintf(text, sizeof(text), "its builder's version is %lu, this one takes %lu to %lu", read32(header + 0x704),
-			(unsigned long)(from_xbox ? H2_LEVEL_WORLD_OLDEST_XBOX : H2_LEVEL_WORLD_OLDEST) + 1000UL * H2_WEAPONS_BUILDER_VERSION +
-			100000UL * H2_OBJANIM_BUILDER_VERSION,
-			(unsigned long)H2_LEVEL_BUILDER_VERSION + 1000UL * H2_WEAPONS_BUILDER_VERSION + 100000UL * H2_OBJANIM_BUILDER_VERSION);
-	else if (read32(header + 0x708) != source_size)
-		snprintf(text, sizeof(text), "it was made from a map of %lu bytes, this one's is %lu", read32(header + 0x708), source_size);
-	else if (read32(header + 0x70C) != kit_sound_dats(maps_directory))
-		snprintf(text, sizeof(text), "its sound files differ (%lu, here %lu)", read32(header + 0x70C), kit_sound_dats(maps_directory));
-	else if (read32(header + 0x710) != h2_lighting_build_key())
-		snprintf(text, sizeof(text), "its lighting differs (%08lx, here %08lx)", read32(header + 0x710), h2_lighting_build_key());
-	else if (read32(header + 0x718) != h2_effects_signature())
-		snprintf(text, sizeof(text), "its effects differ (%08lx, here %08lx)", read32(header + 0x718), h2_effects_signature());
-	else if (read32(header + 0x71C) != h2_caps_level_word())
-		snprintf(text, sizeof(text), "it was made for another tier (%08lx, here %08lx)", read32(header + 0x71C), h2_caps_level_word());
-	else if ((read32(header + 0x734) ? read32(header + 0x734) : 6) != (unsigned long)model_lod())
-		snprintf(text, sizeof(text), "its models' detail differs (%lu, here %ld)", read32(header + 0x734), model_lod());
-	else if (read32(header + 0x714) != H2_MATERIALS_BUILDER_VERSION)
-		snprintf(text, sizeof(text), "its materials' version is %lu, this one's %lu", read32(header + 0x714),
-			(unsigned long)H2_MATERIALS_BUILDER_VERSION);
-	else if (h2_level_header_part_version(header, _h2_level_part_build_switches) != h2_level_build_switches())
-		snprintf(text, sizeof(text), "it was made with other test switches (%lu, here %lu)",
-			h2_level_header_part_version(header, _h2_level_part_build_switches), h2_level_build_switches());
-	if (why && why_size)
-		snprintf(why, why_size, "%s", text);
-	return !text[0];
-}
-
-/* (a level file found or made, h2_level_cache_path, h2_level_compiled_path) its lighting tier for the renderer and, on
-Halo 2's tier, its objects' light rules read from the map: the global lighting tag, the PRT objects' lighting
-environments, the placed sceneries' baked light */
-H2_ALIGN static void level_lighting_resolved(char const *maps_directory, char const *name)
-{
-	h2_lighting_level_resolved(name, h2_lighting_build_key());
-	if (h2_lighting_tier() == _h2_lighting_tier_h2)
-	{
-		char why[128];
-		struct h2_cache *lighting_cache = h2_cache_open(maps_directory, name, why, sizeof(why));
-
-		if (lighting_cache)
-		{
-			h2_lighting_global_lighting_read(lighting_cache);
-			h2_lighting_environments_read(lighting_cache);
-			h2_lighting_baked_read(lighting_cache);
-			h2_cache_close(lighting_cache);
-		}
-	}
-}
-
-/* ---------- a level compiled on a PC for the Vita (h3_vita_maps.c: chupathingy --make-vita-maps OUTDIR halo2:LEVEL)
-
-A PC makes a Halo 2 level's file as the Vita would (HALO_H3_VITA_MAKE=1: the Vita's caps tier, lighting, texture limit,
-and the parts the Vita's make leaves out) and the player copies it to the card, laid out as the Vita's data folder:
-vitamaps/halo2/<level>/<level>.map and its manifest.txt. The Vita takes that file in place of making the level (a
-mission it cannot make at all: Outskirts' make needs twice its memory) when the manifest names the very map the Vita
-has (its name, size and check) and the keys the Vita checks are its own; else it says why and makes the level as
-before. */
-
-void memory_watch_prepare_write(void *address, unsigned long size);
-
-/* the made level file's header keys a Vita reads, for the manifest (h3_vita_maps.c writes it) */
-H2_ALIGN static void vita_make_keys(FILE *file, unsigned char const *header)
-{
-	fprintf(file, "builder_version %lu\n", (unsigned long)H2_LEVEL_BUILDER_VERSION);
-	fprintf(file, "world_oldest %lu\nworld_oldest_xbox %lu\n", (unsigned long)H2_LEVEL_WORLD_OLDEST,
-		(unsigned long)H2_LEVEL_WORLD_OLDEST_XBOX);
-	fprintf(file, "make_version %lu\n", (unsigned long)H2_MAKE_VERSION);
-	fprintf(file, "build_switches %lu\n", h2_level_build_switches());
-	fprintf(file, "caps_word %08lx\n", h2_caps_level_word());
-	fprintf(file, "lighting_tier %d\nlighting_key %08lx\n", (int)h2_lighting_tier(), h2_lighting_build_key());
-	fprintf(file, "texture_limit %lu\n", h2_level_texture_limit(NULL));
-	fprintf(file, "effects_signature %08lx\nmaterials_version %lu\nmodel_lod %ld\n", h2_effects_signature(),
-		(unsigned long)H2_MATERIALS_BUILDER_VERSION, model_lod());
-	if (header)
-	{
-		fprintf(file, "world_stamp %lu\nsound_files %lu\n", read32(header + 0x704), read32(header + 0x70C));
-		fprintf(file, "tag_cache_room %lu\n", read32(header + 0x730));
-		fprintf(file, "part_world %lu\npart_menu %lu\npart_hud %lu\n", h2_level_header_part_version(header, _h2_level_part_world),
-			h2_level_header_part_version(header, _h2_level_part_menu), h2_level_header_part_version(header, _h2_level_part_hud));
-	}
-}
-
-/* (a PC's copy run by --make-vita-maps, h2_level_cache_path's make done or failed) the made file copied out of the
-levels folder (memory, h2_memory_files.c) into HALO_H2_VITA_MAKE_FOLDER as <level>.map, and what was made written to
-HALO_H3_VITA_MAKE_RESULT for the manifest; HALO_H3_VITA_MAKE_EXIT=1 ends the copy there */
-H2_ALIGN static void vita_make_result(char const *maps_directory, char const *name, char const *path, char const *source,
-	boolean ok, struct h2_level_build_result const *result)
-{
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	FILE *platform_host_fopen(const char *path, const char *mode);
-	char const *result_path = getenv("HALO_H3_VITA_MAKE_RESULT"), *folder = getenv("HALO_H2_VITA_MAKE_FOLDER");
-	unsigned char header[CACHE_HEADER_SIZE];
-	boolean header_read = FALSE;
-	unsigned long size = 0, check = 0, copied = 0;
-	char out_path[1024], why[H2_LEVEL_WHY_SIZE + 64];
-	FILE *file;
-
-	if (!result_path || !*result_path || !h3_level_vita_make())
-		return;
-	snprintf(why, sizeof(why), "%s", ok ? "" : result && result->why[0] ? result->why : "the level could not be made");
-	if (ok && folder && *folder)
-	{
-		FILE *from = fopen(path, "rb"), *to;
-
-		snprintf(out_path, sizeof(out_path), "%s/%s.map", folder, name);
-		to = from ? platform_host_fopen(out_path, "wb") : NULL;
-		if (from && to)
-		{
-			static unsigned char buffer[1 << 20];
-			size_t n;
-
-			while ((n = fread(buffer, 1, sizeof(buffer), from)) > 0)
-			{
-				if (copied == 0 && n >= sizeof(header))
-					memcpy(header, buffer, sizeof(header)), header_read = TRUE;
-				if (fwrite(buffer, 1, n, to) != n)
-				{
-					ok = FALSE;
-					snprintf(why, sizeof(why), "the level was made but %s could not be written (out of disk space?)", out_path);
-					break;
-				}
-				copied += (unsigned long)n;
-			}
-		}
-		else
-		{
-			ok = FALSE;
-			snprintf(why, sizeof(why), "the level was made but %s could not be %s", from ? out_path : path, from ? "written" : "read");
-		}
-		if (from)
-			fclose(from);
-		if (to && fclose(to) != 0 && ok)
-		{
-			ok = FALSE;
-			snprintf(why, sizeof(why), "the level was made but %s could not be written (out of disk space?)", out_path);
-		}
-	}
-	file = platform_host_fopen(result_path, "w");
-	if (file)
-	{
-		fprintf(file, "made %d\n", ok ? 1 : 0);
-		fprintf(file, "why %s\n", why);
-		fprintf(file, "level %s\n", name);
-		if (h3_level_vita_map_check(source, &size, &check))
-			fprintf(file, "source_map %s.map\nsource_size %lu\nsource_check %08lx\n", name, size, check);
-		fprintf(file, "source_files %s\n", h2_cache_file_is_mcc(source) ? "mcc" : "xbox");
-		fprintf(file, "format %d\n", (int)H2_VITA_MAPS_FORMAT);
-		fprintf(file, "campaign %d\n", h2_level_source_is_campaign(source) ? 1 : 0);
-		fprintf(file, "map_bytes %lu\n", copied);
-		if (result)
-			fprintf(file, "made_seconds %.1f\ntags %ld\ntag_kb %ld\nbsp_kb %ld\nbitmap_kb %ld\nlightmap_kb %ld\n"
-				"geometry_models_kb %lu\ngeometry_bsp_kb %lu\n",
-				result->microseconds / 1e6, result->tag_count, result->tag_bytes / 1024, result->bsp_bytes / 1024,
-				result->bitmap_bytes / 1024, result->lightmap_bytes / 1024, result->geometry_models_bytes / 1024,
-				result->geometry_bsp_bytes / 1024);
-		vita_make_keys(file, header_read ? header : NULL);
-		fclose(file);
-	}
-	(void)maps_directory;
-	if (getenv("HALO_H3_VITA_MAKE_EXIT") && atoi(getenv("HALO_H3_VITA_MAKE_EXIT")))
-	{
-		platform_log("h2 level: %s: made for the Vita (%s): the copy ends", name, ok ? "made" : "not made");
-		fflush(NULL);
-		_exit(ok ? 0 : 3);
-	}
-#else
-	(void)maps_directory;
-	(void)name;
-	(void)path;
-	(void)source;
-	(void)ok;
-	(void)result;
-#endif
-}
-
-/* a value of a manifest's lines ("key value"), "" none */
-H2_ALIGN static void compiled_value(char const *text, char const *key, char *value, size_t size)
-{
-	size_t length = strlen(key);
-	char const *at = text;
-
-	value[0] = 0;
-	while (at && *at)
-	{
-		if (!strncmp(at, key, length) && at[length] == ' ')
-		{
-			size_t n = strcspn(at + length + 1, "\r\n");
-
-			snprintf(value, size, "%.*s", (int)(n < size ? n : size - 1), at + length + 1);
-			return;
-		}
-		at = strchr(at, '\n');
-		if (at)
-			at++;
-	}
-}
-
-boolean h2_level_compiled_path(char const *maps_directory, char const *name, char *path, long path_size)
-{
-	char manifest[400], map[600], level[400], value[256], why[200] = "", text[4096];
-	unsigned char header[CACHE_HEADER_SIZE];
-	unsigned long size = 0, check = 0;
-	boolean from_xbox;
-	size_t n;
-	FILE *file;
-
-	if (!h2_level_name_plain(name))
-		return FALSE;
-#ifdef HALO_VITA
-	/* (the card: what a send to it left - patches, new files - put in place first: made_delta.h) */
-	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\", name);
-	if (!made_delta_settle(manifest, why, sizeof(why)))
-		platform_log("h2 level: %s: vitamaps/halo2/%s: a send to the card could not be put in place whole: %s", name, name, why);
-	why[0] = 0;
-#endif
-	snprintf(manifest, sizeof(manifest), "d:\\vitamaps\\halo2\\%s\\manifest.txt", name);
-	if (!(file = fopen(manifest, "rb")))
-		return FALSE;
-	n = fread(text, 1, sizeof(text) - 1, file);
-	text[n] = 0;
-	fclose(file);
-	snprintf(map, sizeof(map), "%s%s.map", maps_directory, name);
-	snprintf(level, sizeof(level), "d:\\vitamaps\\halo2\\%s\\%s.map", name, name);
-	from_xbox = !h2_cache_file_is_mcc(map) && h2_cache_file_is_halo2(map);
-	compiled_value(text, "format", value, sizeof(value));
-	if (atol(value) != H2_VITA_MAPS_FORMAT)
-		snprintf(why, sizeof(why), "it was made for another version of Warthog Vita (format %s, this one reads %d)", value[0] ? value : "?",
-			(int)H2_VITA_MAPS_FORMAT);
-	if (!why[0])
-	{
-		char source_map[128], source_size[32], source_check[32];
-
-		compiled_value(text, "source_map", source_map, sizeof(source_map));
-		compiled_value(text, "source_size", source_size, sizeof(source_size));
-		compiled_value(text, "source_check", source_check, sizeof(source_check));
-		snprintf(value, sizeof(value), "%s.map", name);
-		if (!h3_level_vita_map_check(map, &size, &check) || strcasecmp(source_map, value) || strtoul(source_size, NULL, 10) != size ||
-			strtoul(source_check, NULL, 16) != check)
-			snprintf(why, sizeof(why), "it was made from another map (%s, %s bytes, check %s; this card's %s is %lu bytes, check %08lx)",
-				source_map[0] ? source_map : "?", source_size, source_check, value, size, check);
-	}
-	if (!why[0])
-	{
-		compiled_value(text, "set", value, sizeof(value));
-		if (strcmp(value, from_xbox ? "xbox" : "mcc"))
-			snprintf(why, sizeof(why), "it was made from the %s maps, this card's are the %s ones", value, from_xbox ? "Xbox" : "MCC");
-	}
-	if (!why[0])
-	{
-		compiled_value(text, "make_version", value, sizeof(value));
-		if (strtoul(value, NULL, 10) != (unsigned long)H2_MAKE_VERSION)
-			snprintf(why, sizeof(why), "its make version is %s, this one's %d", value, (int)H2_MAKE_VERSION);
-	}
-	if (!why[0])
-	{
-		compiled_value(text, "texture_limit", value, sizeof(value));
-		if (strtoul(value, NULL, 10) != h2_level_texture_limit(NULL))
-			snprintf(why, sizeof(why), "its textures were made to %s texels, this one takes %lu", value, h2_level_texture_limit(NULL));
-	}
-	if (!why[0])
-	{
-		file = fopen(level, "rb");
-		if (!file || fread(header, 1, sizeof(header), file) != sizeof(header))
-			snprintf(why, sizeof(why), "its %s.map is missing or cut short", name);
-		else
-			level_header_current(header, from_xbox, size, maps_directory, why, sizeof(why));
-		if (file)
-			fclose(file);
-	}
-	if (why[0])
-	{
-		platform_log("h2 level: %s: vitamaps/halo2/%s not used: %s (make it again in Setup); the level is made here as before", name,
-			name, why);
-		return FALSE;
-	}
-	platform_log("h2 level: %s: the level compiled on a PC taken (vitamaps/halo2/%s: made from %s.map, %lu bytes, check %08lx; "
-		"it needs %lu KB of tag cache, this one has %lu KB)", name, name, name, size, check, read32(header + 0x730) / 1024,
-		halo2_mode_tag_cache_size(0x1600000UL) / 1024);
-	snprintf(h2_level_last_maps_directory, sizeof(h2_level_last_maps_directory), "%s", maps_directory);
-	level_lighting_resolved(maps_directory, name);
-	h2_shadows_level_resolved(maps_directory, name, NULL);
-	h2_world_level_resolved(maps_directory, name);
-	/* (played as a direct level whose virtual file is the compiled one, read in place: no copy into a cache file,
-	whose slots are the Xbox's sizes - a multiplayer level's 47 MB, past which Lockout's 62 MB file is refused) */
-	pthread_mutex_lock(&direct.lock);
-	direct_ranges_free();
-	direct.made = FALSE;
-	{
-		unsigned char *h = direct.header;
-
-		memset(h, 0, CACHE_HEADER_SIZE);
-		write32(h, 'head');
-		write32(h + 4, 5);
-		write32(h + 8, CACHE_HEADER_SIZE + XBOX_TAG_HEADER_SIZE);
-		write32(h + 0x10, CACHE_HEADER_SIZE);
-		write32(h + 0x14, XBOX_TAG_HEADER_SIZE);
-		strncpy((char *)h + 0x20, name, 31);
-		strncpy((char *)h + 0x40, "01.10.12.2276", 31);
-		write16(h + 0x60, read16(header + 0x60));
-		write32(h + 0x64, 1);
-		write32(h + 0x700, 'h2lv');
-		write32(h + 0x704, read32(header + 0x704));
-		write32(h + 0x71C, read32(header + 0x71C));
-		/* (the tag cache the file's tags and biggest BSP need) */
-		write32(h + 0x730, read32(header + 0x730));
-		write32(h + 0x7FC, 'foot');
-	}
-	snprintf(direct.name, sizeof(direct.name), "%s", name);
-	snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", maps_directory);
-	snprintf(direct.compiled_path, sizeof(direct.compiled_path), "%s", level);
-	direct.compiled = TRUE;
-	direct.prepared = TRUE;
-	pthread_mutex_unlock(&direct.lock);
-	snprintf(path, (size_t)path_size, "%s", map);
-	return TRUE;
-}
-
-/* a level file's bytes at offset (the file as the loader sees it: its 0x800-byte header, then what the stream
-holds): read in place from the file, whose bytes after the header are a zlib stream of stored blocks of 0xFFFF
-bytes, each after its 5-byte head, the stream's own 2-byte head first (stream_flush) - a byte's place in the file
-follows from its offset alone */
-H2_ALIGN static boolean direct_compiled_read(FILE *file, unsigned long offset, unsigned long size, unsigned char *out)
-{
-	enum { BLOCK = 0xFFFF };
-
-	while (size)
-	{
-		unsigned long n, at;
-
-		if (offset < CACHE_HEADER_SIZE)
-		{
-			n = CACHE_HEADER_SIZE - offset;
-			at = offset;
-		}
-		else
-		{
-			unsigned long d = offset - CACHE_HEADER_SIZE, k = d / BLOCK, r = d % BLOCK;
-
-			n = BLOCK - r;
-			at = CACHE_HEADER_SIZE + 2 + 5 * (k + 1) + d;
-		}
-		if (n > size)
-			n = size;
-		if (fseek(file, (long)at, SEEK_SET) != 0 || fread(out, 1, n, file) != n)
-			return FALSE;
-		offset += n;
-		out += n;
-		size -= n;
-	}
-	return TRUE;
-}
-
-/* (direct_compiled_take, the lock held) a compiled level's geometry apart from its tag cache, as its geometry table at
-table_offset names it: its models' read into a block of video memory now, a block as big as its biggest BSP's for each
-BSP's as it loads (h2_level_direct_read), their addresses naming those blocks; FALSE (why set) if the table is not
-one this build reads or there is no memory for them */
-H2_ALIGN static boolean direct_geometry_take(FILE *file, unsigned long table_offset, unsigned long length, char *why, long why_size)
-{
-	unsigned char head[H2_GEOMETRY_TABLE_HEAD], entry[H2_GEOMETRY_TABLE_ENTRY];
-	unsigned long models_offset, models_bytes, bsp_bytes;
-	long count, k;
-
-	if (table_offset + H2_GEOMETRY_TABLE_HEAD > length || !direct_compiled_read(file, table_offset, sizeof(head), head) ||
-		read32(head) != H2_GEOMETRY_TABLE_MAGIC || read32(head + 4) != H2_GEOMETRY_TABLE_VERSION ||
-		read32(head + 8) != H2_GEOMETRY_MODELS_LINK || read32(head + 20) != H2_GEOMETRY_BSP_LINK ||
-		(count = (long)read32(head + 28)) < 0 || count > CAMPAIGN_MAXIMUM_BSPS ||
-		table_offset + H2_GEOMETRY_TABLE_HEAD + H2_GEOMETRY_TABLE_ENTRY * (unsigned long)count > length)
-	{
-		snprintf(why, (size_t)why_size, "its geometry table is not one this build reads");
-		return FALSE;
-	}
-	models_offset = read32(head + 12);
-	models_bytes = read32(head + 16);
-	bsp_bytes = read32(head + 24);
-	if (models_bytes > H2_GEOMETRY_ROOM || bsp_bytes > H2_GEOMETRY_ROOM || models_offset + models_bytes > length)
-	{
-		snprintf(why, (size_t)why_size, "its geometry table names %lu KB of models' and %lu KB of BSP's, past its file", models_bytes / 1024,
-			bsp_bytes / 1024);
-		return FALSE;
-	}
-	for (k = 0; k < count; k++)
-	{
-		int c;
-
-		if (!direct_compiled_read(file, table_offset + H2_GEOMETRY_TABLE_HEAD + H2_GEOMETRY_TABLE_ENTRY * (unsigned long)k,
-			sizeof(entry), entry))
-		{
-			snprintf(why, (size_t)why_size, "its geometry table is cut short");
-			return FALSE;
-		}
-		for (c = 0; c < 4; c++)
-			direct.geometry_bsp_entries[k][c] = read32(entry + 4 * c);
-		if (direct.geometry_bsp_entries[k][3] > bsp_bytes || direct.geometry_bsp_entries[k][2] + direct.geometry_bsp_entries[k][3] > length)
-		{
-			snprintf(why, (size_t)why_size, "its geometry table's BSP %ld is past its file", k);
-			return FALSE;
-		}
-	}
-#if defined(HALO_64BIT) && defined(HALO_WINDOW_TRANSLATED)
-	direct.geometry_models = models_bytes ? halo_world_geometry_acquire(models_bytes) : NULL;
-	direct.geometry_bsp = bsp_bytes ? halo_world_geometry_acquire(bsp_bytes) : NULL;
-	direct.geometry_models_bytes = models_bytes;
-	direct.geometry_bsp_bytes = bsp_bytes;
-	direct.geometry_bsp_count = count;
-	direct.geometry_bsp_loaded = NONE;
-	if ((models_bytes && !direct.geometry_models) || (bsp_bytes && !direct.geometry_bsp))
-	{
-		snprintf(why, (size_t)why_size, "no video memory for its geometry apart from the tag cache (%lu KB of models', %lu KB of BSP's)",
-			models_bytes / 1024, bsp_bytes / 1024);
-		direct_geometry_release();
-		return FALSE;
-	}
-	if (models_bytes && !direct_compiled_read(file, models_offset, models_bytes, direct.geometry_models))
-	{
-		snprintf(why, (size_t)why_size, "its models' geometry cannot be read");
-		direct_geometry_release();
-		return FALSE;
-	}
-	if (models_bytes)
-		xbox_geometry_range_set(0, H2_GEOMETRY_MODELS_LINK, direct.geometry_models, models_bytes);
-	if (bsp_bytes)
-		xbox_geometry_range_set(1, H2_GEOMETRY_BSP_LINK, direct.geometry_bsp, bsp_bytes);
-	platform_log("h2 level: %s: its models' geometry (%lu KB) read apart from the tag cache; %ld BSPs' geometry read at their "
-		"switch (the biggest %lu KB)", direct.name, models_bytes / 1024, count, bsp_bytes / 1024);
-	return TRUE;
-#else
-	/* (a build whose Xbox addresses past the window name nothing: xbox_address.h) */
-	(void)models_offset;
-	snprintf(why, (size_t)why_size, "its geometry apart from the tag cache is the Vita's (this build reads it nowhere)");
-	return FALSE;
-#endif
-}
-
-/* (h2_level_direct_read, the lock held) a read that was a compiled level's structure BSP: its geometry read apart */
-H2_ALIGN static boolean direct_geometry_bsp_read(unsigned long offset, unsigned long size)
-{
-	long k;
-
-	for (k = 0; k < direct.geometry_bsp_count; k++)
-	{
-		unsigned long const *e = direct.geometry_bsp_entries[k];
-
-		if (e[0] != offset || e[1] != size || !e[1])
-			continue;
-		if (e[3] && !(direct.geometry_bsp && direct.pack && direct_compiled_read(direct.pack, e[2], e[3], direct.geometry_bsp)))
-		{
-			platform_log("h2 level: %s: structure bsp %ld's geometry (%lu KB) could not be read", direct.name, k, e[3] / 1024);
-			return FALSE;
-		}
-		direct.geometry_bsp_loaded = k;
-		platform_log("h2 level: %s: structure bsp %ld: %lu KB in the tag cache, its geometry %lu KB apart from it", direct.name, k,
-			e[1] / 1024, e[3] / 1024);
-		return TRUE;
-	}
-	return TRUE;
-}
-
-/* (h2_level_direct_make, a compiled level's) its tags read from its file into the tag cache, the file its virtual
-file; FALSE (why set) if it cannot be read or its tags have no room */
-H2_ALIGN static boolean direct_compiled_take(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
-	long why_size)
-{
-	unsigned char file_header[CACHE_HEADER_SIZE];
-	unsigned long long started = vita_host_time_us();
-	unsigned long length, tag_offset, tag_size;
-	FILE *file = fopen(direct.compiled_path, "rb");
-
-	if (!file || fread(file_header, 1, sizeof(file_header), file) != sizeof(file_header))
-	{
-		snprintf(why, (size_t)why_size, "its compiled file %s cannot be read", direct.compiled_path);
-		if (file)
-			fclose(file);
-		return FALSE;
-	}
-	length = read32(file_header + 8);
-	tag_offset = read32(file_header + 0x10);
-	tag_size = read32(file_header + 0x14);
-	/* (its stream as stream_flush writes it: the zlib head, then full stored blocks, the last one marked) */
-	{
-		unsigned char head[7];
-		unsigned long blocks = length > CACHE_HEADER_SIZE ? (length - CACHE_HEADER_SIZE + 0xFFFE) / 0xFFFF : 0, file_size;
-		long end;
-
-		fseek(file, 0, SEEK_END);
-		end = ftell(file);
-		file_size = end > 0 ? (unsigned long)end : 0;
-		if (length <= CACHE_HEADER_SIZE || fseek(file, CACHE_HEADER_SIZE, SEEK_SET) != 0 || fread(head, 1, 7, file) != 7 ||
-			head[0] != 0x78 || (head[2] & ~1) != 0 ||
-			(file_size != CACHE_HEADER_SIZE + 2 + 5 * blocks + (length - CACHE_HEADER_SIZE) + 4 &&
-				file_size != CACHE_HEADER_SIZE + 2 + 5 * (blocks + 1) + (length - CACHE_HEADER_SIZE) + 4))
-		{
-			snprintf(why, (size_t)why_size, "its compiled file %s is not a whole level file (%lu bytes for %lu)", direct.compiled_path,
-				file_size, length);
-			fclose(file);
-			return FALSE;
-		}
-	}
-	if (tag_size > room || tag_offset + tag_size > length)
-	{
-		snprintf(why, (size_t)why_size, "its compiled file's tags (%lu KB) have no room in the tag cache (%lu KB)", tag_size / 1024,
-			room / 1024);
-		fclose(file);
-		return FALSE;
-	}
-	if (!direct_compiled_read(file, tag_offset, tag_size, tags))
-	{
-		snprintf(why, (size_t)why_size, "its compiled file %s is cut short", direct.compiled_path);
-		fclose(file);
-		return FALSE;
-	}
-	memory_watch_prepare_write(tags, tag_size);
-	pthread_mutex_lock(&direct.lock);
-	direct_ranges_free();
-	direct.pack = file;
-	if (!direct_range_add(0, length, _direct_range_stored, NULL, 0))
-	{
-		direct_ranges_free();
-		pthread_mutex_unlock(&direct.lock);
-		snprintf(why, (size_t)why_size, "no memory for the compiled level's ranges");
-		return FALSE;
-	}
-	/* (a Vita mission's render geometry apart from the tag cache: geometry_apart_wanted) */
-	if (read32(file_header + H2_LEVEL_HEADER_GEOMETRY) &&
-		!direct_geometry_take(file, read32(file_header + H2_LEVEL_HEADER_GEOMETRY), length, why, why_size))
-	{
-		direct_ranges_free();
-		pthread_mutex_unlock(&direct.lock);
-		return FALSE;
-	}
-	memcpy(direct.header, file_header, CACHE_HEADER_SIZE);
-	memcpy(header, file_header, CACHE_HEADER_SIZE);
-	direct.made = TRUE;
-	pthread_mutex_unlock(&direct.lock);
-	platform_log("h2 level: %s: taken from its compiled file in %.2f s, nothing made: tags %lu KB, the file %lu KB read in place",
-		name, (vita_host_time_us() - started) / 1e6, tag_size / 1024, length / 1024);
-	return TRUE;
-}
-
 H2_ALIGN boolean h2_level_cache_path(
 	char const *maps_directory,
 	char const *name,
@@ -32334,7 +31371,15 @@ H2_ALIGN boolean h2_level_cache_path(
 			if (!file)
 				continue;
 			current = fread(header, 1, sizeof(header), file) == sizeof(header) &&
-				level_header_current(header, from_xbox, source_size, maps_directory, NULL, 0);
+			read32(header + 0x700) == 'h2lv' && (from_xbox ? h2_level_world_stamp_current_xbox(read32(header + 0x704)) :
+				h2_level_world_stamp_current(read32(header + 0x704))) &&
+			read32(header + 0x708) == source_size && read32(header + 0x70C) == kit_sound_dats(maps_directory) &&
+			read32(header + 0x710) == h2_lighting_build_key() &&
+			read32(header + 0x718) == h2_effects_signature() &&
+			read32(header + 0x71C) == h2_caps_level_word() &&
+			(read32(header + 0x734) ? read32(header + 0x734) : 6) == (unsigned long)model_lod() &&
+			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION &&
+			h2_level_header_part_version(header, _h2_level_part_build_switches) == h2_level_build_switches();
 			fclose(file);
 			if (from_xbox && read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
 				!h2_level_world_stamp_current_xbox(read32(header + 0x704)))
@@ -32358,7 +31403,24 @@ H2_ALIGN boolean h2_level_cache_path(
 			}
 		}
 	}
-	level_lighting_resolved(maps_directory, name);
+	/* (the level's lighting tier, for the renderer: h2_lighting.h) */
+	h2_lighting_level_resolved(name, h2_lighting_build_key());
+	/* (its objects' light rules: Halo 2's global lighting tag) */
+	if (h2_lighting_tier() == _h2_lighting_tier_h2)
+	{
+		char why[128];
+		struct h2_cache *lighting_cache = h2_cache_open(maps_directory, name, why, sizeof(why));
+
+		if (lighting_cache)
+		{
+			h2_lighting_global_lighting_read(lighting_cache);
+			/* (and its PRT objects' light by position: the lighting environments) */
+			h2_lighting_environments_read(lighting_cache);
+			/* (and its placed sceneries' baked light: the lightmaps' scenery object info) */
+			h2_lighting_baked_read(lighting_cache);
+			h2_cache_close(lighting_cache);
+		}
+	}
 	/* (the PC tier: its sidecar beside it, made with it, or both made again) */
 	if (current && h2_texture_sidecar_enabled() && source_is_mcc(source) && !h2_texture_sidecar_matches(path))
 	{
@@ -32417,7 +31479,6 @@ H2_ALIGN boolean h2_level_cache_path(
 	if (!h2_level_build(maps_directory, name, path, result))
 	{
 		h2_loading_build_end();
-		vita_make_result(maps_directory, name, path, source, FALSE, result);
 		return FALSE;
 	}
 	h2_loading_build_end();
@@ -32435,7 +31496,7 @@ H2_ALIGN boolean h2_level_cache_path(
 		fwrite(word, 1, 4, file);
 		fclose(file);
 	}
-	vita_make_result(maps_directory, name, path, source, TRUE, result);
+
 	return TRUE;
 }
 
@@ -32774,7 +31835,6 @@ boolean h2_level_direct_prepare(char const *maps_directory, char const *name, ch
 	write32(h + 0x7FC, 'foot');
 	snprintf(direct.name, sizeof(direct.name), "%s", name);
 	snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", maps_directory);
-	direct.compiled = FALSE;
 	direct.prepared = TRUE;
 	pthread_mutex_unlock(&direct.lock);
 	snprintf(path, (size_t)path_size, "%s", source);
@@ -32932,8 +31992,7 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 		platform_log("h2 level: %s: its slot kept from an earlier load, prepared again (the direct level was %s)", name,
 			direct.prepared ? direct.name : "none");
 		why[0] = 0;
-		if (!h2_level_compiled_path(h2_maps_directory_of(name), name, again, sizeof(again)) &&
-			!h2_level_direct_prepare(h2_maps_directory_of(name), name, again, sizeof(again), why, why_size) && why[0])
+		if (!h2_level_direct_prepare(h2_maps_directory_of(name), name, again, sizeof(again), why, why_size) && why[0])
 			return FALSE;
 	}
 	if (!direct.prepared || !name || strcasecmp(direct.name, name))
@@ -32941,8 +32000,6 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 		snprintf(why, (size_t)why_size, "no direct level was prepared for %s", name ? name : "?");
 		return FALSE;
 	}
-	if (direct.compiled)
-		return direct_compiled_take(name, tags, room, header, why, why_size);
 	pthread_mutex_lock(&direct.lock);
 	direct_ranges_free();
 	direct.made = FALSE;
@@ -33008,10 +32065,6 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 	return TRUE;
 }
 
-/* (platform.h: the memory a read wrote marked written - the Vita's memory
-watch, vita_memory_watch.c, sees no write but those it is told of) */
-void memory_watch_prepare_write(void *address, unsigned long size);
-
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer)
 {
 	unsigned char *out = buffer;
@@ -33058,28 +32111,11 @@ boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buf
 			if (!ok)
 				platform_log("h2 level: the direct level's read of %lu bytes at %lu from the kit pack failed", end - start, start);
 			break;
-		case _direct_range_stored:
-			ok = direct.pack && direct_compiled_read(direct.pack, start, end - start, out + (start - offset));
-			if (!ok)
-				platform_log("h2 level: the compiled level's read of %lu bytes at %lu failed", end - start, start);
-			break;
 		default:
 			break;
 		}
 	}
-	/* (a compiled Vita mission's structure BSP: its geometry apart from the tag cache read with it) */
-	if (ok && direct.geometry_bsp_count)
-		ok = direct_geometry_bsp_read(offset, size);
 	pthread_mutex_unlock(&direct.lock);
-	/* (the bytes written marked so, after the copies - a texture cache
-	block refilled with another bitmap: the Vita has no page protection to
-	see a write by the program, and its renderer keeps a decoded copy of each
-	texture by its address, format and size until the memory watch says
-	those pages were written; a new bitmap of the old one's size and format
-	would draw the old one's texels. The desktop's protection has seen the
-	writes already) */
-	if (size)
-		memory_watch_prepare_write(buffer, size);
 	return ok;
 }
 

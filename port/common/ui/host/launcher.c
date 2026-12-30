@@ -143,12 +143,6 @@ enum
 	/* ALL's: one section's keys */
 	_screen_setting_keys,
 	_screen_about,
-#ifdef HALO_HALO2
-	/* (Maps: MAKE VITA MAPS) */
-	_screen_vita_maps,
-	/* (Maps: SET UP YOUR VITA, the guide: vita_wizard_page.h) */
-	_screen_vita_wizard,
-#endif
 };
 
 enum
@@ -161,13 +155,6 @@ enum
 	_section_quit,
 	NUMBER_OF_SECTIONS
 };
-
-/* (MAKE VITA MAPS' screen and the Vita guide's, sub-screens of Maps: Halo 2 mode builds') */
-#ifdef HALO_HALO2
-#define launcher_screen_vita_maps() (launcher.screen == _screen_vita_maps || launcher.screen == _screen_vita_wizard)
-#else
-#define launcher_screen_vita_maps() 0
-#endif
 
 static const char *const section_names[NUMBER_OF_SECTIONS] = { "PLAY", "MAPS", "SETTINGS", "LOGS & HELP", "ABOUT",
 	"QUIT" };
@@ -237,16 +224,6 @@ enum
 	_action_open_banners,
 	/* Settings': the player's SteamGridDB key, from the clipboard */
 	_action_steamgriddb_key,
-#ifdef HALO_HALO2
-	/* Maps' MAKE VITA MAPS: its screen, its button, its folder, a level ticked (argument: the level) */
-	_action_vita_maps,
-	_action_vita_maps_make,
-	_action_vita_maps_folder,
-	_action_vita_map_toggle,
-	/* Maps' SET UP YOUR VITA: its screens, a row of one (argument: the row) */
-	_action_vita_wizard,
-	_action_vita_wizard_row,
-#endif
 };
 
 /* a family of maps, as its folder holds it */
@@ -807,7 +784,6 @@ struct xbox_mod_map
 #include "../../../linux/src/steam_client_bridge.h"
 #include "../../../linux/src/steam_workshop.h"
 #include "../../../linux/src/workshop_browser.h"
-#include "../../../linux/src/vita_wizard_page.h"
 #endif
 
 #ifdef _WIN32
@@ -3134,555 +3110,6 @@ static void spv3_update_rows(void)
 }
 #endif
 
-#ifdef HALO_HALO2
-static int executable_path(char *path, size_t size);
-
-/* ---------- MAKE VITA MAPS (Maps): the Vita's level files made from the player's own maps
-
-The Halo 3 and Halo 2 multiplayer levels found in the maps folders (Halo 3's Xbox 360 set first, the one Warthog Vita
-plays), each ticked to make, and Halo 2's missions (the Vita cannot make them itself), listed unticked; MAKE VITA MAPS
-runs this program again as chupathingy --make-vita-maps FOLDER LEVEL... in the
-background (h3_vita_maps.c, one level at a time) and shows each level's progress and, in plain words, why one
-failed. The folder it fills is laid out as the Vita's data folder: its contents go onto ux0:data/warthog-vita-dev/. */
-
-enum
-{
-	VITA_MAPS_MOST = 40,
-	_vita_map_idle = 0,
-	_vita_map_waiting,
-	_vita_map_making,
-	_vita_map_done,
-	_vita_map_failed,
-};
-
-static struct
-{
-	int scanned;
-	int count;
-	struct
-	{
-		char name[64];
-		char shown[64];         /* the name players know it by (vita_map_shown_name), "" none found */
-		char title[8];          /* halo3, halo2 */
-		char set[32];           /* its maps folder's name (maps_halo3_xbox360, maps_halo3, maps_halo2_xbox ...) */
-		unsigned long long bytes;
-		int ticked;
-		int state;
-		int percent;
-		char message[200];
-	} levels[VITA_MAPS_MOST];
-	char folder[PATH_SIZE];
-	SDL_Process *process;
-	char set[32];               /* the set being made */
-	char line[2048];
-	size_t used;
-	int stopped;
-} vita_maps;
-
-/* a map that is a multiplayer level: not a mission (Halo 3's 010_jungle, Halo 2's 01a_tutorial), the main menu or a
-shared map */
-static int vita_map_multiplayer(const char *name)
-{
-	return name[0] && !isdigit((unsigned char)name[0]) && SDL_strcasecmp(name, "mainmenu") && SDL_strcasecmp(name, "shared") &&
-		SDL_strcasecmp(name, "campaign") && SDL_strcasecmp(name, "single_player_shared");
-}
-
-/* a 32-character UTF-16 name (big-endian or not) as plain text: the font's ASCII, '?' for the rest */
-static void vita_map_text16(const unsigned char *at, int big, char *out, size_t size)
-{
-	size_t used = 0;
-	int k;
-
-	for (k = 0; k < 32 && used + 1 < size; k++)
-	{
-		unsigned c = big ? (unsigned)at[2 * k] << 8 | at[2 * k + 1] : (unsigned)at[2 * k + 1] << 8 | at[2 * k];
-
-		if (!c)
-			break;
-		out[used++] = c >= 0x20 && c < 0x7F ? (char)c : '?';
-	}
-	out[used] = '\0';
-}
-
-static unsigned long vita_map_le32(const unsigned char *at)
-{
-	return (unsigned long)at[0] | (unsigned long)at[1] << 8 | (unsigned long)at[2] << 16 | (unsigned long)at[3] << 24;
-}
-
-/* the name players know a level by, from the player's own files ("" none):
-- Halo 3 (the Xbox 360's disc and MCC alike): the maps folder's info/<level>.mapinfo, 'levl' at 0x30, its English name
-  at 0x44 (32 UTF-16 big-endian characters); a "$..." placeholder (MCC's three newer levels) is no name.
-- Halo 2's Xbox maps: the scenario's level data (scenario +0x398, a block of count and address), its multiplayer block
-  (+0x10), the element's English name at +0x0C (32 UTF-16 characters). The map's header gives the tag index (offset
-  0x10, size 0x14) and the tag data's size and the resident size (0x18, 0x1C): the tag data follows the index in the
-  file and lies at 0x80061000 + resident - its size in the map's addresses; the index's word 8 is the tag table's
-  address, word 12 the scenario's handle (its low half the entry, 16 bytes: group, handle, address, size). MCC's
-  Halo 2 maps (compressed) are not read here. */
-static void vita_map_shown_name(const char *path, const char *name, int halo3, char *out, size_t size)
-{
-	char file[PATH_SIZE + 300];
-	FILE *stream;
-
-	out[0] = '\0';
-	if (halo3)
-	{
-		unsigned char data[0x84];
-
-		snprintf(file, sizeof(file), "%s/info/%s.mapinfo", path, name);
-		if (!(stream = fopen(file, "rb")))
-			return;
-		if (fread(data, 1, sizeof(data), stream) == sizeof(data) && !memcmp(data + 0x30, "levl", 4) &&
-			!(data[0x44] == 0 && data[0x45] == '$'))
-			vita_map_text16(data + 0x44, 1, out, size);
-		fclose(stream);
-		return;
-	}
-	snprintf(file, sizeof(file), "%s/%s.map", path, name);
-	if (!(stream = fopen(file, "rb")))
-		return;
-	{
-		enum { BASE = 0x80061000UL };
-		unsigned char header[0x20], index[0x20], entry[16], block[8], element[0x4C];
-		unsigned long index_offset, index_size, data_size, resident, tags, handle, address, data_address, count;
-		int ok;
-
-		/* (an address of the tag data and n bytes there read into `into`) */
-#define VITA_MAP_AT(at, into) (at >= data_address && at - data_address < data_size && \
-			fseek(stream, (long)(index_offset + index_size + (at - data_address)), SEEK_SET) == 0 && \
-			fread(into, 1, sizeof(into), stream) == sizeof(into))
-		ok = fread(header, 1, sizeof(header), stream) == sizeof(header) && !memcmp(header, "daeh", 4);
-		index_offset = ok ? vita_map_le32(header + 0x10) : 0;
-		index_size = vita_map_le32(header + 0x14);
-		data_size = vita_map_le32(header + 0x18);
-		resident = vita_map_le32(header + 0x1C);
-		data_address = BASE + resident - data_size;
-		ok = ok && index_size >= sizeof(index) && resident >= data_size && fseek(stream, (long)index_offset, SEEK_SET) == 0 &&
-			fread(index, 1, sizeof(index), stream) == sizeof(index) && !memcmp(index + 0x1C, "sgat", 4);
-		tags = ok ? vita_map_le32(index + 8) : 0;
-		handle = vita_map_le32(index + 12);
-		ok = ok && tags >= BASE && tags - BASE + 16 * ((handle & 0xFFFF) + 1) <= index_size &&
-			fseek(stream, (long)(index_offset + tags - BASE + 16 * (handle & 0xFFFF)), SEEK_SET) == 0 &&
-			fread(entry, 1, sizeof(entry), stream) == sizeof(entry) && !memcmp(entry, "rncs", 4);
-		address = ok ? vita_map_le32(entry + 8) + 0x398 : 0;
-		ok = ok && VITA_MAP_AT(address, block) && vita_map_le32(block) >= 1;
-		address = ok ? vita_map_le32(block + 4) + 0x10 : 0;
-		ok = ok && VITA_MAP_AT(address, block) && (count = vita_map_le32(block)) >= 1;
-		address = ok ? vita_map_le32(block + 4) : 0;
-		if (ok && VITA_MAP_AT(address, element))
-			vita_map_text16(element + 0x0C, 0, out, size);
-#undef VITA_MAP_AT
-		(void)count;
-	}
-	fclose(stream);
-}
-
-static void vita_maps_scan(void)
-{
-	static const char *const sets[] = { HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER,
-		HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER };
-	int set, index;
-
-	if (vita_maps.process)
-		return;
-	vita_maps.count = 0;
-	vita_maps.scanned = 1;
-	if (!vita_maps.folder[0])
-		snprintf(vita_maps.folder, sizeof(vita_maps.folder), "%s/" VW_MADE_FOLDER, launcher.root);
-	for (set = 0; set < (int)(sizeof(sets) / sizeof(sets[0])); set++)
-	{
-		char path[PATH_SIZE], name[256];
-		void *directory;
-
-		root_path(sets[set], path, sizeof(path));
-		directory = is_directory(path) ? posix_directory_open(path) : NULL;
-		while (directory && vita_maps.count < VITA_MAPS_MOST && posix_directory_next(directory, name, sizeof(name)))
-		{
-			size_t length = strlen(name);
-			char file[PATH_SIZE + 256];
-			struct posix_file_information information;
-			int known = 0;
-
-			if (length < 5 || length >= 68 || SDL_strcasecmp(name + length - 4, ".map"))
-				continue;
-			name[length - 4] = '\0';
-			/* (Halo 2's missions too: the Vita has no room to make one, so a PC makes it or nothing does) */
-			if (!vita_map_multiplayer(name) && !(strstr(sets[set], "halo2") && isdigit((unsigned char)name[0])))
-				continue;
-			/* (the 360 set's first: the same level of the other set not listed again) */
-			for (index = 0; index < vita_maps.count; index++)
-				known |= !SDL_strcasecmp(vita_maps.levels[index].name, name) &&
-					!strcmp(vita_maps.levels[index].title, strstr(sets[set], "halo3") ? "halo3" : "halo2");
-			snprintf(file, sizeof(file), "%s/%s.map", path, name);
-			if (known || posix_stat(file, &information) != 0)
-				continue;
-			index = vita_maps.count++;
-			memset(&vita_maps.levels[index], 0, sizeof(vita_maps.levels[index]));
-			snprintf(vita_maps.levels[index].name, sizeof(vita_maps.levels[index].name), "%s", name);
-			snprintf(vita_maps.levels[index].set, sizeof(vita_maps.levels[index].set), "%s", sets[set]);
-			snprintf(vita_maps.levels[index].title, sizeof(vita_maps.levels[index].title), "%s", strstr(sets[set], "halo3") ?
-				"halo3" : "halo2");
-			vita_map_shown_name(path, name, !strcmp(vita_maps.levels[index].title, "halo3"), vita_maps.levels[index].shown,
-				sizeof(vita_maps.levels[index].shown));
-			vita_maps.levels[index].bytes = (unsigned long long)information.size_low |
-				((unsigned long long)information.size_high << 32);
-			/* (a mission unticked: a big level, minutes to make) */
-			vita_maps.levels[index].ticked = vita_map_multiplayer(name);
-		}
-		if (directory)
-			posix_directory_close(directory);
-	}
-}
-
-/* the next set's ticked levels started; 0 none left */
-static int vita_maps_start_set(void)
-{
-	const char *arguments[VITA_MAPS_MOST + 4];
-	char self[PATH_SIZE];
-	SDL_Environment *environment;
-	SDL_PropertiesID properties;
-	int index, count = 0;
-
-	vita_maps.set[0] = '\0';
-	for (index = 0; index < vita_maps.count; index++)
-	{
-		if (vita_maps.levels[index].state == _vita_map_waiting)
-		{
-			snprintf(vita_maps.set, sizeof(vita_maps.set), "%s", vita_maps.levels[index].set);
-			break;
-		}
-	}
-	if (!vita_maps.set[0] || !executable_path(self, sizeof(self)))
-		return 0;
-	arguments[count++] = self;
-	arguments[count++] = "--make-vita-maps";
-	arguments[count++] = vita_maps.folder;
-	for (index = 0; index < vita_maps.count; index++)
-	{
-		if (vita_maps.levels[index].state == _vita_map_waiting && !strcmp(vita_maps.levels[index].set, vita_maps.set))
-		{
-			static char named[VITA_MAPS_MOST][80];
-
-			snprintf(named[count - 3], sizeof(named[0]), "%s:%s", vita_maps.levels[index].title, vita_maps.levels[index].name);
-			arguments[count] = named[count - 3];
-			count++;
-		}
-	}
-	arguments[count] = NULL;
-	environment = SDL_CreateEnvironment(true);
-	/* (the set the copy reads: the Xbox 360 one's own folder, or Halo 3's MCC folder; Halo 2's Xbox or MCC folder) */
-	if (environment)
-		SDL_SetEnvironmentVariable(environment, "HALO_PACK_MENUS", !strcmp(vita_maps.set, HALO3_FILES_FOLDER_XBOX360) ?
-			"halo3_xbox360" : !strcmp(vita_maps.set, HALO2_FILES_FOLDER_XBOX) ? "halo2_xbox" :
-			!strcmp(vita_maps.set, HALO2_FILES_FOLDER_MCC) ? "halo2_mcc" : !strcmp(vita_maps.set, HALO2_FILES_FOLDER) ? "halo2" :
-			"halo3", true);
-	properties = SDL_CreateProperties();
-	SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)arguments);
-	if (environment)
-		SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, environment);
-	SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-	SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
-	SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
-	vita_maps.process = SDL_CreateProcessWithProperties(properties);
-	SDL_DestroyProperties(properties);
-	if (environment)
-		SDL_DestroyEnvironment(environment);
-	vita_maps.used = 0;
-	if (!vita_maps.process)
-	{
-		for (index = 0; index < vita_maps.count; index++)
-		{
-			if (vita_maps.levels[index].state == _vita_map_waiting && !strcmp(vita_maps.levels[index].set, vita_maps.set))
-			{
-				vita_maps.levels[index].state = _vita_map_failed;
-				snprintf(vita_maps.levels[index].message, sizeof(vita_maps.levels[index].message),
-					"The maker could not start (%s).", SDL_GetError());
-			}
-		}
-		return 0;
-	}
-	platform_log("launcher: MAKE VITA MAPS: making the %s levels into %s", vita_maps.set, vita_maps.folder);
-	return 1;
-}
-
-static void vita_maps_make(void)
-{
-	int index, ticked = 0;
-
-	if (vita_maps.process)
-	{
-		/* (pressed again: stopped) */
-		vita_maps.stopped = 1;
-		SDL_KillProcess(vita_maps.process, true);
-		return;
-	}
-	for (index = 0; index < vita_maps.count; index++)
-	{
-		if (vita_maps.levels[index].ticked)
-		{
-			vita_maps.levels[index].state = _vita_map_waiting;
-			vita_maps.levels[index].percent = 0;
-			vita_maps.levels[index].message[0] = '\0';
-			ticked++;
-		}
-		else if (vita_maps.levels[index].state != _vita_map_done)
-			vita_maps.levels[index].state = _vita_map_idle;
-	}
-	if (!ticked)
-	{
-		set_status(COLOR_AMBER, "Tick the levels to make first.");
-		return;
-	}
-	make_directories(vita_maps.folder);
-	if (!is_directory(vita_maps.folder))
-	{
-		set_status(COLOR_AMBER, "That folder can't be made. Pick another one.");
-		return;
-	}
-	vita_maps.stopped = 0;
-	if (vita_maps_start_set())
-		set_status(COLOR_GREEN, "Making %d level%s for the Vita. You can keep using this screen.", ticked, ticked == 1 ? "" : "s");
-}
-
-/* a line of the maker's: "level 2/5 guardian: 40%", "...: done (71 MB, 50 s)", "...: failed: why" */
-static void vita_maps_line(const char *line)
-{
-	char title[16], name[64];
-	int at, of, percent, index;
-	const char *rest;
-
-	if (sscanf(line, "level %d/%d %15[^/]/%63[^:]:", &at, &of, title, name) != 4 || !(rest = strchr(line, ':')))
-		return;
-	rest++;
-	while (*rest == ' ')
-		rest++;
-	for (index = 0; index < vita_maps.count; index++)
-	{
-		if (SDL_strcasecmp(vita_maps.levels[index].name, name) || strcmp(vita_maps.levels[index].title, title))
-			continue;
-		if (!strncmp(rest, "done", 4))
-		{
-			vita_maps.levels[index].state = _vita_map_done;
-			vita_maps.levels[index].percent = 100;
-			snprintf(vita_maps.levels[index].message, sizeof(vita_maps.levels[index].message), "Made %s. Copy the folder onto the Vita.",
-				rest + 4);
-		}
-		else if (!strncmp(rest, "failed:", 7))
-		{
-			vita_maps.levels[index].state = _vita_map_failed;
-			snprintf(vita_maps.levels[index].message, sizeof(vita_maps.levels[index].message), "%s", rest + 8);
-		}
-		else if (sscanf(rest, "%d%%", &percent) == 1)
-		{
-			vita_maps.levels[index].state = _vita_map_making;
-			vita_maps.levels[index].percent = percent;
-		}
-	}
-}
-
-/* (each frame) the maker's lines read; the next set started as one ends */
-static void vita_maps_poll(void)
-{
-	SDL_IOStream *output;
-	int exit_code = 0, index;
-
-	if (!vita_maps.process)
-		return;
-	output = SDL_GetProcessOutput(vita_maps.process);
-	for (;;)
-	{
-		char byte;
-		size_t got = output ? SDL_ReadIO(output, &byte, 1) : 0;
-
-		if (!got)
-			break;
-		if (byte == '\n' || vita_maps.used + 1 >= sizeof(vita_maps.line))
-		{
-			vita_maps.line[vita_maps.used] = '\0';
-			vita_maps_line(vita_maps.line);
-			vita_maps.used = 0;
-		}
-		else
-			vita_maps.line[vita_maps.used++] = byte;
-	}
-	if (!SDL_WaitProcess(vita_maps.process, false, &exit_code))
-		return;
-	SDL_DestroyProcess(vita_maps.process);
-	vita_maps.process = NULL;
-	for (index = 0; index < vita_maps.count; index++)
-	{
-		if ((vita_maps.levels[index].state == _vita_map_waiting || vita_maps.levels[index].state == _vita_map_making) &&
-			!strcmp(vita_maps.levels[index].set, vita_maps.set))
-		{
-			vita_maps.levels[index].state = _vita_map_failed;
-			snprintf(vita_maps.levels[index].message, sizeof(vita_maps.levels[index].message), "%s",
-				vita_maps.stopped ? "Stopped." : "The maker stopped before this level was made.");
-		}
-	}
-	if (!vita_maps.stopped && vita_maps_start_set())
-		return;
-	{
-		int done = 0, failed = 0;
-
-		for (index = 0; index < vita_maps.count; index++)
-		{
-			done += vita_maps.levels[index].state == _vita_map_done;
-			failed += vita_maps.levels[index].state == _vita_map_failed;
-		}
-		if (launcher.screen == _screen_vita_maps)
-		{
-			if (failed)
-				set_status(COLOR_AMBER, "%d made, %d failed: each failed level says why.", done, failed);
-			else
-				set_status(COLOR_GREEN, "Done. Copy what's in %s onto ux0:data/warthog-vita-dev/ on the Vita.", vita_maps.folder);
-		}
-	}
-}
-
-static void vita_maps_rows(void)
-{
-	struct row *row;
-	int index, making = vita_maps.process != NULL, ticked = 0;
-	char shown[PATH_SIZE];
-
-	if (!vita_maps.scanned)
-		vita_maps_scan();
-	for (index = 0; index < vita_maps.count; index++)
-		ticked += vita_maps.levels[index].ticked;
-	row = row_add(_action_vita_maps_make, making ? "STOP MAKING" : "MAKE VITA MAPS");
-	snprintf(row->value, sizeof(row->value), "%d of %d", ticked, vita_maps.count);
-	row->value_color = making ? COLOR_GREEN : COLOR_WHITE;
-	snprintf(row->help, sizeof(row->help), "%s", making ? "Making the levels, one at a time. Press to stop." :
-		vita_maps.count ? "Makes the ticked levels from your own maps, as the Vita would make them. Takes a minute or so each." :
-		"No Halo 2 or Halo 3 maps found. Add your maps first (" HALO3_FILES_FOLDER "_xbox360, " HALO3_FILES_FOLDER ", "
-		HALO2_FILES_FOLDER_XBOX " or " HALO2_FILES_FOLDER_MCC ").");
-	row->disabled = !vita_maps.count && !making;
-	row = row_add(_action_vita_maps_folder, "VITA MAPS FOLDER");
-	shown_path(vita_maps.folder, shown, sizeof(shown));
-	snprintf(row->help, sizeof(row->help), "%s. Its contents go onto ux0:data/warthog-vita-dev/ (VitaShell or USB). Press to "
-		"pick another folder.", shown);
-	row->disabled = making;
-	for (index = 0; index < vita_maps.count; index++)
-	{
-		char label[80];
-		int k;
-
-		snprintf(label, sizeof(label), "%s", vita_maps.levels[index].shown[0] ? vita_maps.levels[index].shown :
-			vita_maps.levels[index].name);
-		upper(label);
-		row = row_add(_action_vita_map_toggle, label);
-		row->argument = index;
-		row->gap = index == 0;
-		snprintf(row->tag, sizeof(row->tag), "%s %s", !strcmp(vita_maps.levels[index].title, "halo3") ? "H3" : "H2",
-			strstr(vita_maps.levels[index].set, "xbox360") ? "360" : strstr(vita_maps.levels[index].set, "xbox") ? "XBOX" :
-			strstr(vita_maps.levels[index].set, "mcc") ? "MCC" : "");
-		row->tag_color = COLOR_TAG_BLUE;
-		switch (vita_maps.levels[index].state)
-		{
-		case _vita_map_waiting:
-			snprintf(row->value, sizeof(row->value), "Waiting");
-			row->value_color = COLOR_WHITE;
-			break;
-		case _vita_map_making:
-		{
-			/* (a bar of ten) */
-			char bar[16];
-			int filled = vita_maps.levels[index].percent / 10;
-
-			for (k = 0; k < 10; k++)
-				bar[k] = k < filled ? '#' : '-';
-			bar[10] = '\0';
-			snprintf(row->value, sizeof(row->value), "[%s] %d%%", bar, vita_maps.levels[index].percent);
-			row->value_color = COLOR_GREEN;
-			break;
-		}
-		case _vita_map_done:
-			snprintf(row->value, sizeof(row->value), "Made");
-			row->value_color = COLOR_GREEN;
-			break;
-		case _vita_map_failed:
-			snprintf(row->value, sizeof(row->value), "Failed");
-			row->value_color = COLOR_AMBER;
-			break;
-		default:
-			snprintf(row->value, sizeof(row->value), "%s %.0f MB", vita_maps.levels[index].ticked ? "[x]" : "[ ]",
-				(double)vita_maps.levels[index].bytes / (1024.0 * 1024.0));
-			row->value_color = vita_maps.levels[index].ticked ? COLOR_WHITE : COLOR_GREY;
-			break;
-		}
-		if (vita_maps.levels[index].message[0])
-			snprintf(row->help, sizeof(row->help), "%s", vita_maps.levels[index].message);
-		else if (strcmp(vita_maps.levels[index].title, "halo3") && !vita_map_multiplayer(vita_maps.levels[index].name))
-			snprintf(row->help, sizeof(row->help), "%s.map in %s: a mission. The Vita can't make a mission itself; made here, "
-				"it plays from the copied folder. Press to %s it.", vita_maps.levels[index].name, vita_maps.levels[index].set,
-				vita_maps.levels[index].ticked ? "untick" : "tick");
-		else
-			snprintf(row->help, sizeof(row->help), "%s.map in %s. Press to %s it.", vita_maps.levels[index].name,
-				vita_maps.levels[index].set, vita_maps.levels[index].ticked ? "untick" : "tick");
-	}
-}
-
-/* ---------- SET UP YOUR VITA (Maps): the guide's screens (vita_wizard_page.h), each a list of rows here */
-
-static struct
-{
-	/* the screen its rows were last built for: another one opens with its own first row picked */
-	int screen;
-	/* a disc image is being taken in for it (import_file) */
-	int importing;
-	/* what the folder dialog open is for (VW_ACT_PICK_*) */
-	int pick;
-} vita_wizard = { -1, 0, 0 };
-
-static void vita_wizard_rows(void)
-{
-	const struct vw_view *view = vita_wizard_page_view();
-	int index;
-
-	for (index = 0; index < view->row_count; index++)
-	{
-		const struct vw_row *shown = &view->rows[index];
-		struct row *row = row_add(_action_vita_wizard_row, shown->label);
-
-		row->argument = index;
-		snprintf(row->value, sizeof(row->value), "%s", shown->value);
-		snprintf(row->help, sizeof(row->help), "%s", shown->help);
-		snprintf(row->tag, sizeof(row->tag), "%s", shown->tag);
-		row->value_color = shown->good ? COLOR_GREEN : shown->dim ? COLOR_GREY : COLOR_WHITE;
-		row->cycles = shown->cycles;
-		row->gap = shown->gap;
-		row->dim = shown->dim;
-	}
-	if (view->screen != vita_wizard.screen)
-	{
-		vita_wizard.screen = view->screen;
-		launcher.selected = view->first < view->row_count ? view->first : 0;
-		launcher.scroll = 0;
-	}
-	if (launcher.selected >= launcher.row_count)
-		launcher.selected = launcher.row_count ? launcher.row_count - 1 : 0;
-}
-
-/* the guide's own line under the rows, when it has one */
-static void vita_wizard_status(void)
-{
-	int good = 0;
-	const char *status = vita_wizard_page_status(&good);
-
-	if (status[0])
-		set_status(good ? COLOR_GREEN : COLOR_AMBER, "%s", status);
-}
-
-static void vita_wizard_leave(void)
-{
-	vita_wizard_page_close();
-	vita_wizard.screen = -1;
-	launcher.screen = _screen_maps;
-	launcher.selected = launcher.maps_row;
-	launcher.scroll = 0;
-	launcher.status[0] = '\0';
-}
-#endif
-
 static void build_rows(void)
 {
 	struct row *row;
@@ -3902,24 +3329,10 @@ static void build_rows(void)
 		row = row_add(_action_add_shadowrun, "ADD SHADOWRUN MAPS");
 		snprintf(row->help, sizeof(row->help), "Pick a Shadowrun maps folder: 2004, 2005 or R6. Bring your own copy.");
 #endif
-#ifdef HALO_HALO2
-		row = row_add(_action_vita_wizard, "SET UP YOUR VITA");
-		snprintf(row->help, sizeof(row->help), "Step by step: your games' levels made here and sent to your Vita.");
-		row = row_add(_action_vita_maps, "MAKE VITA MAPS");
-		snprintf(row->help, sizeof(row->help), "Make your Halo 3 maps' levels for Warthog Vita here, then copy them to the Vita.");
-#endif
 		row_add(_action_make_folders, "MAKE THE FOLDERS");
 		row = row_add(_action_open_game_folder, "OPEN GAME FOLDER");
 		shown_path(launcher.root, row->help, sizeof(row->help));
 		break;
-#ifdef HALO_HALO2
-	case _screen_vita_maps:
-		vita_maps_rows();
-		break;
-	case _screen_vita_wizard:
-		vita_wizard_rows();
-		break;
-#endif
 	case _screen_family:
 	{
 		const struct family *family = &launcher.families[launcher.family];
@@ -4174,10 +3587,6 @@ static const char *screen_title(void)
 	case _screen_welcome:
 		return "WELCOME";
 	case _screen_maps:
-#ifdef HALO_HALO2
-	case _screen_vita_maps:
-	case _screen_vita_wizard:
-#endif
 		return "MAPS";
 	case _screen_family:
 	case _screen_map_list:
@@ -4374,14 +3783,6 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 	case _screen_family:
 		heading = "FOLDER";
 		break;
-#ifdef HALO_HALO2
-	case _screen_vita_maps:
-		heading = "MAKE VITA MAPS";
-		break;
-	case _screen_vita_wizard:
-		heading = vita_wizard_page_view()->heading;
-		break;
-#endif
 	case _screen_map_list:
 		heading = "MAPS";
 		break;
@@ -4435,41 +3836,6 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 		text_wrapped(UI_FONT_MENU, 8.5f, x + 8.0f, y + 4.5f, inner - 16.0f, 13.0f, 2, COLOR_WHITE, shown);
 		y += 14.0f + 13.0f * (float)path_lines;
 	}
-#ifdef HALO_HALO2
-	if (launcher.screen == _screen_vita_wizard)
-	{
-		/* (the guide's question, a paragraph at a time, and its bar with the line under it) */
-		const struct vw_view *view = vita_wizard_page_view();
-		const char *paragraph = view->text;
-
-		while (*paragraph)
-		{
-			size_t length = strcspn(paragraph, "\n");
-
-			if (length)
-			{
-				snprintf(text, sizeof(text), "%.*s", (int)length, paragraph);
-				y += 13.5f * (float)text_wrapped(UI_FONT_MENU, 11.0f, x + 2.0f, y, inner - 4.0f, 13.5f, 6, COLOR_WHITE, text);
-			}
-			else
-				y += 6.0f;
-			paragraph += length + (paragraph[length] == '\n');
-		}
-		y += 6.0f;
-		if (view->progress >= 0)
-		{
-			float filled = (inner - 2.0f) * (float)(view->progress > 1000 ? 1000 : view->progress) / 1000.0f;
-
-			ui_overlay_rect(x, y, inner, 10.0f, 5.0f, COLOR_PATH_FIELD);
-			if (filled > 6.0f)
-				ui_overlay_rect(x + 1.0f, y + 1.0f, filled, 8.0f, 4.0f, COLOR_GREEN);
-			ui_overlay_outline(x, y, inner, 10.0f, 5.0f, 0.75f, COLOR_EDGE);
-			y += 15.0f;
-			text_fit(UI_FONT_MENU, 11.0f, x + 2.0f, y, UI_ALIGN_LEFT, COLOR_GREEN, 0, inner - 4.0f, view->progress_text);
-			y += 19.0f;
-		}
-	}
-#endif
 	rows_top = y;
 	/* (room for the line under the rows, and Logs' version line) */
 	bottom = y1 - 12.0f - 22.0f - (launcher.screen == _screen_logs ? 18.0f : 0.0f) -
@@ -5921,13 +5287,8 @@ static void choose(int purpose)
 	};
 
 	/* (no file dialog under gamescope, the Steam Deck's Game Mode: it would
-	never show, and the screen would wait for it; debug.launcher_test answers
-	the Vita guide's dialogs itself) */
-#ifdef HALO_HALO2
-	if (updater_gamescope() && !(launcher.script[0] && purpose == _action_vita_wizard_row))
-#else
+	never show, and the screen would wait for it) */
 	if (updater_gamescope())
-#endif
 	{
 		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;
@@ -5946,29 +5307,6 @@ static void choose(int purpose)
 			SDL_ShowOpenFolderDialog(chosen, current_chooser(), platform_sdl_window(), launcher.root, false);
 		return;
 	}
-#ifdef HALO_HALO2
-	if (purpose == _action_vita_wizard_row)
-	{
-		/* (the guide's: a folder, or for a disc image a file; its sentence the dialog's) */
-		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "%s",
-			vita_wizard.pick == VW_ACT_PICK_IMAGE ? "PICK A FILE" : "PICK A FOLDER");
-		if (launcher.script[0])
-			return;
-		if (vita_wizard.pick == VW_ACT_PICK_IMAGE)
-			SDL_ShowOpenFileDialog(chosen, current_chooser(), platform_sdl_window(), xbox_filters, 3, NULL, false);
-		else
-			SDL_ShowOpenFolderDialog(chosen, current_chooser(), platform_sdl_window(), NULL, false);
-		return;
-	}
-	if (purpose == _action_vita_maps_folder)
-	{
-		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "PICK A FOLDER");
-		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Pick the folder the Vita's levels are made in.");
-		if (!launcher.script[0])
-			SDL_ShowOpenFolderDialog(chosen, current_chooser(), platform_sdl_window(), launcher.root, false);
-		return;
-	}
-#endif
 	if (purpose == _action_pick_folder)
 	{
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "PICK YOUR FOLDER");
@@ -6148,15 +5486,6 @@ static void import_finished(int succeeded, const char *error)
 		halo2_files_forget();
 	}
 	scan();
-#ifdef HALO_HALO2
-	/* (a disc image the Vita guide asked for: its games are looked for again) */
-	if (vita_wizard.importing)
-	{
-		vita_wizard.importing = 0;
-		if (succeeded)
-			vita_wizard_page_imported();
-	}
-#endif
 	if (!succeeded)
 	{
 		platform_log("launcher: the import failed: %s", error);
@@ -6708,63 +6037,6 @@ static void act(const struct row *row)
 	case _action_make_folders:
 		make_folders();
 		break;
-#ifdef HALO_HALO2
-	case _action_vita_maps:
-		launcher.maps_row = launcher.selected;
-		vita_maps_scan();
-		enter_screen(_screen_vita_maps);
-		break;
-	case _action_vita_maps_make:
-		vita_maps_make();
-		break;
-	case _action_vita_maps_folder:
-		choose(_action_vita_maps_folder);
-		break;
-	case _action_vita_wizard:
-	{
-		char maps[PATH_SIZE], self[PATH_SIZE];
-
-		launcher.maps_row = launcher.selected;
-		root_path("maps", maps, sizeof(maps));
-		if (executable_path(self, sizeof(self)) && vita_wizard_page_open(launcher.root, maps, self, vita_map_shown_name))
-		{
-			vita_wizard.screen = -1;
-			enter_screen(_screen_vita_wizard);
-		}
-		else
-			set_status(COLOR_AMBER, "The Vita page couldn't open. Close Chupathingy and try again.");
-		break;
-	}
-	case _action_vita_wizard_row:
-	{
-		const struct vw_view *view = vita_wizard_page_view();
-
-		if (row->argument >= 0 && row->argument < view->row_count)
-		{
-			int action = view->rows[row->argument].action;
-
-			/* (BACK from the first screen, and FINISH, leave the page) */
-			if (action == VW_ACT_BACK)
-			{
-				if (!vita_wizard_page_back())
-					vita_wizard_leave();
-			}
-			else
-				vita_wizard_page_act(action, view->rows[row->argument].argument);
-			if (launcher.screen == _screen_vita_wizard)
-				vita_wizard_status();
-		}
-		break;
-	}
-	case _action_vita_map_toggle:
-		if (!vita_maps.process && row->argument >= 0 && row->argument < vita_maps.count)
-		{
-			vita_maps.levels[row->argument].ticked = !vita_maps.levels[row->argument].ticked;
-			if (vita_maps.levels[row->argument].state != _vita_map_making)
-				vita_maps.levels[row->argument].state = _vita_map_idle, vita_maps.levels[row->argument].message[0] = '\0';
-		}
-		break;
-#endif
 	case _action_open_game_folder:
 		open_folder(launcher.root);
 		break;
@@ -6902,17 +6174,6 @@ static void cycle(const struct row *row, int step)
 {
 	int index;
 
-#ifdef HALO_HALO2
-	if (row->action == _action_vita_wizard_row)
-	{
-		const struct vw_view *view = vita_wizard_page_view();
-
-		if (row->argument >= 0 && row->argument < view->row_count)
-			vita_wizard_page_cycle(view->rows[row->argument].action, view->rows[row->argument].argument, step);
-		return;
-	}
-#endif
-
 	if (row->action == _action_start_mode)
 	{
 		/* (always ask, then each mode installed) */
@@ -7000,19 +6261,6 @@ static void back(void)
 		launcher.status[0] = '\0';
 		scan();
 		break;
-#ifdef HALO_HALO2
-	case _screen_vita_maps:
-		launcher.screen = _screen_maps;
-		launcher.selected = launcher.maps_row;
-		launcher.scroll = 0;
-		launcher.status[0] = '\0';
-		break;
-	case _screen_vita_wizard:
-		launcher.status[0] = '\0';
-		if (!vita_wizard_page_back())
-			vita_wizard_leave();
-		break;
-#endif
 	default:
 		if (launcher.in_panel)
 		{
@@ -7301,7 +6549,7 @@ static void input_taken(int button)
 		if (row && row->cycles)
 			cycle(row, button == _button_left ? -1 : 1);
 		else if (button == _button_left && launcher.screen != _screen_welcome && launcher.screen != _screen_family &&
-			launcher.screen != _screen_map_list && !launcher_screen_vita_maps())
+			launcher.screen != _screen_map_list)
 		{
 			launcher.in_panel = 0;
 		}
@@ -7315,7 +6563,7 @@ static void input_taken(int button)
 			break;
 		}
 		if (launcher.screen != _screen_welcome && launcher.screen != _screen_family &&
-			launcher.screen != _screen_map_list && !launcher_screen_vita_maps())
+			launcher.screen != _screen_map_list)
 		{
 			int section = launcher.section + (button == _button_next ? 1 : -1);
 
@@ -7324,14 +6572,6 @@ static void input_taken(int button)
 		}
 		break;
 	case _button_a:
-#ifdef HALO_HALO2
-		/* (the Vita guide's address: left and right change it, A takes it) */
-		if (row && row->action == _action_vita_wizard_row && vita_wizard.screen == VW_SCREEN_WIFI_TYPE)
-		{
-			act(row);
-			break;
-		}
-#endif
 		if (row && row->cycles)
 			cycle(row, 1);
 		else
@@ -7605,22 +6845,6 @@ static void events(void)
 			int button = key_button(event.key.scancode);
 
 			platform_input_scheme_used(NULL);
-#ifdef HALO_HALO2
-			/* (the Vita guide's address screen: digits, the dot and Backspace are typed, Backspace not B there) */
-			if (launcher.screen == _screen_vita_wizard && !launcher.dialog && vita_wizard.screen == VW_SCREEN_WIFI_TYPE)
-			{
-				SDL_Keycode key = event.key.key;
-				int typed = (key >= SDLK_0 && key <= SDLK_9) || key == SDLK_PERIOD ? (int)key :
-					key >= SDLK_KP_1 && key <= SDLK_KP_9 ? '1' + (int)(key - SDLK_KP_1) : key == SDLK_KP_0 ? '0' :
-					key == SDLK_KP_PERIOD ? '.' : key == SDLK_BACKSPACE ? 8 : 0;
-
-				if (typed)
-				{
-					vita_wizard_page_typed(typed);
-					break;
-				}
-			}
-#endif
 			/* (a key held repeats a direction, nothing else) */
 			if (!event.key.repeat || (button >= _button_up && button <= _button_right))
 				input(button);
@@ -7870,18 +7094,6 @@ static void poll_work(void)
 			return;
 		if (launcher.chooser_purpose == _action_pick_folder)
 			folder_picked(chooser->path);
-#ifdef HALO_HALO2
-		else if (launcher.chooser_purpose == _action_vita_wizard_row)
-		{
-			vita_wizard_page_picked(vita_wizard.pick, chooser->path);
-			vita_wizard_status();
-		}
-		else if (launcher.chooser_purpose == _action_vita_maps_folder)
-		{
-			snprintf(vita_maps.folder, sizeof(vita_maps.folder), "%s", chooser->path);
-			set_status(COLOR_GREEN, "The Vita's levels go in %s now.", vita_maps.folder);
-		}
-#endif
 		else if (launcher.chooser_purpose == _action_add_shadowrun)
 			shadowrun_maps_picked(chooser->path);
 		else
@@ -7907,33 +7119,6 @@ static void poll_work(void)
 		if (state == LOG_SEND_SENT || state == LOG_SEND_FAILED)
 			upload_finished(state);
 	}
-#ifdef HALO_HALO2
-	/* (MAKE VITA MAPS: its maker's progress) */
-	vita_maps_poll();
-	/* (the Vita guide: its maker and its worker; a dialog or a disc image it asks for) */
-	if (launcher.screen == _screen_vita_wizard && !launcher.dialog)
-	{
-		const char *sentence = "";
-		char image[PATH_SIZE];
-		int pick;
-
-		vita_wizard_page_poll();
-		if ((pick = vita_wizard_page_wants_pick(&sentence)) != 0)
-		{
-			vita_wizard.pick = pick;
-			choose(_action_vita_wizard_row);
-			if (launcher.dialog == _dialog_picking)
-				snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "%s", sentence);
-		}
-		else if (vita_wizard_page_wants_import(image, sizeof(image)))
-		{
-			vita_wizard.importing = 1;
-			import_file(image);
-			if (launcher.dialog != _dialog_import)
-				vita_wizard.importing = 0;
-		}
-	}
-#endif
 	/* (an update begun on UPDATES, once it is ready: put in place, and the
 	game restarts) */
 	updater_install_restart();
@@ -8028,47 +7213,6 @@ static void script_step(void)
 	}
 	else if (!strncmp(step, "wait:", 5))
 		launcher.script_next = now + (Uint64)atoi(step + 5);
-#ifdef HALO_HALO2
-	/* (the Vita guide's: vita, the guide opened; type:<text>, keys typed on its address screen, '<' Backspace; row:<the start of a row's
-	label>, that row pressed; screen:<number>, a wait until that screen of the guide's is shown) */
-	else if (!strncmp(step, "type:", 5))
-	{
-		for (index = 5; step[index]; index++)
-			vita_wizard_page_typed(step[index] == '<' ? 8 : step[index]);
-	}
-	else if (!strcmp(step, "vita"))
-	{
-		struct row opener;
-
-		memset(&opener, 0, sizeof(opener));
-		opener.action = _action_vita_wizard;
-		launcher.section = _section_maps;
-		launcher.in_panel = 1;
-		enter_screen(_screen_maps);
-		act(&opener);
-	}
-	else if (!strncmp(step, "row:", 4))
-	{
-		build_rows();
-		for (index = 0; index < (size_t)launcher.row_count; index++)
-		{
-			if (!strncmp(launcher.rows[index].label, step + 4, strlen(step + 4)))
-			{
-				launcher.in_panel = 1;
-				launcher.selected = (int)index;
-				input(_button_a);
-				break;
-			}
-		}
-		if (index == (size_t)launcher.row_count)
-			platform_log("launcher: debug.launcher_test: no row %s", step + 4);
-	}
-	else if (!strncmp(step, "screen:", 7))
-	{
-		if (launcher.screen != _screen_vita_wizard || vita_wizard.screen != atoi(step + 7))
-			launcher.script_cursor -= length + (launcher.script_cursor[-1] == ',');
-	}
-#endif
 	else if ((!strncmp(step, "pick:", 5) || !strncmp(step, "folder:", 7)) && launcher.dialog == _dialog_picking)
 	{
 		snprintf(current_chooser()->path, sizeof(current_chooser()->path), "%s", strchr(step, ':') + 1);

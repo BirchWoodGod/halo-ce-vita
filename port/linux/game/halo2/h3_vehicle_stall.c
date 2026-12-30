@@ -55,7 +55,6 @@ each stall logged.
 #include "cseries.h"
 #include "h3_vehicle_stall.h"
 #include "h2_make_state.h"
-#include "made_bind.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -296,23 +295,6 @@ long h3_vehicle_stall_effect(long k)
 			return h3vs.effects[i];
 	}
 	return NONE;
-}
-
-/* (the bind, made_bind.h: a level loaded with no make) the effects the make gathered, by the cache's number and by
-name; the stalled vehicles (runtime) and the effects' loaded tags not kept, begun again as the make's clear leaves
-them, so the effects are found by name once the level plays */
-typedef __typeof__(h3vs) vehicle_stall_bind_type;
-static struct made_bind_field const vehicle_stall_bind_fields[] = {
-	MADE_BIND_RUN(vehicle_stall_bind_type, gathered, effect_names),
-	MADE_BIND_SKIPPED(vehicle_stall_bind_type, effect_tags, stalled),
-};
-static struct made_bind_layout const vehicle_stall_bind = MADE_BIND_LAYOUT(vehicle_stall_bind_type, vehicle_stall_bind_fields);
-
-void h3_vehicle_stall_bind(struct made_bind *bind)
-{
-	if (!made_bind_writing(bind))
-		h3_vehicle_stall_clear();
-	made_bind_table(bind, "h3vs", &h3vs, &vehicle_stall_bind, 1);
 }
 
 boolean h3_vehicle_stall_begin(long vehicle_index)
@@ -691,11 +673,6 @@ boolean h3_vehicle_stall_test_command(char const *command)
 }
 
 #else
-
-void h3_vehicle_stall_bind(struct made_bind *bind)
-{
-	(void)bind;
-}
 
 void h3_vehicle_stall_clear(void)
 {

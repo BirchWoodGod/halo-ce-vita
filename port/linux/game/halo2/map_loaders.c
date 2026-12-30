@@ -151,11 +151,6 @@ LOADER_ALIGN static boolean halo2_resolve(char const *maps_directory, char const
 	made once per card if missing, before the first level: h2_level.h - from
 	MCC's own folder, never an MCC Workshop item's, h2_map_storage.h) */
 	h2_level_first_start(h2_map_storage_workshop_folder(maps_directory) ? H2_MAPS_FOLDER : maps_directory, name);
-	/* (a level compiled on a PC for the Vita, vitamaps/halo2/<name>/: its file read as any level file, nothing made
-	here - h2_level.h; a folder made from another map or by another version is not used, said why, and the level made
-	as below) */
-	if (h2_level_compiled_path(maps_directory, name, path, path_size))
-		return TRUE;
 	/* (HALO_H2_DIRECT: no level file - the level made as it loads from the
 	MCC map, h2_level.h; the path is the map's own) */
 	if (h2_level_direct_enabled())

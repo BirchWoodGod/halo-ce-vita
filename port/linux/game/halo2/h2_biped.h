@@ -191,13 +191,6 @@ struct h2_biped_host
 	unsigned long index_table;
 	long first_buffer;
 	long first_index_buffer;
-	/* (writing, optional) the parts' vertex and strip buffers in a region
-	apart from the tags - a Vita mission's geometry apart from its tag
-	cache, h2_level.c geometry_apart_wanted -: its allocation, bytes and
-	link (NULL geometry_alloc: in the tags, as before) */
-	unsigned long (*geometry_alloc)(void *context, unsigned long size);
-	unsigned char *(*geometry_at)(void *context, unsigned long offset);
-	unsigned long geometry_link;
 	/* (models at load, feat/h2-models-at-load: h2_level.c's
 	h2_models_load.inc) models_only: only the bipeds' render models,
 	animation graphs and collision models written - no globals, shaders or

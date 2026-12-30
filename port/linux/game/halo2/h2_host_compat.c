@@ -659,17 +659,6 @@ void *h2_heap_calloc(size_t count, size_t size)
 	return pointer;
 }
 
-/* (h2_heap.h) a level make's scratch: the heap's own on a computer */
-void *h2_heap_scratch_malloc(size_t size)
-{
-	return h2_heap_malloc(size);
-}
-
-void *h2_heap_scratch_calloc(size_t count, size_t size)
-{
-	return h2_heap_calloc(count, size);
-}
-
 void h2_heap_free(void *pointer)
 {
 	if (!pointer)
