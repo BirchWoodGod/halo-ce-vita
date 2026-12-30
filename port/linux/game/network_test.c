@@ -301,6 +301,11 @@ static struct
 	/* debug.network_test_leave: a client's game left this many seconds in (once) */
 	real leave_seconds;
 	boolean left;
+	/* debug.network_test_host_leave: the host's game (its lobby, its game or its scores) left this many
+	seconds after the test began (once), and the time counted */
+	real host_leave_seconds;
+	real host_leave_elapsed;
+	boolean host_left;
 	real shoot_interval;
 	boolean shoot_walls;
 	/* debug.network_test_shoot_flight, debug.network_test_shoot_weapon: the
@@ -568,6 +573,7 @@ static void network_test_read_settings(
 	network_test.start_delay = (real)config_real("debug.network_test_start");
 	network_test.kill_interval = (real)config_real("debug.network_test_kill");
 	network_test.leave_seconds = (real)config_real("debug.network_test_leave");
+	network_test.host_leave_seconds = (real)config_real("debug.network_test_host_leave");
 	network_test.shoot_interval = (real)config_real("debug.network_test_shoot");
 	network_test.shoot_walls = config_boolean("debug.network_test_shoot_walls") != 0;
 	network_test.shoot_flight = config_boolean("debug.network_test_shoot_flight") != 0;
@@ -2744,6 +2750,19 @@ void network_test_update(
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
 		network_test_melee();
+	/* (the host's game left, wherever it is - the lobby, the game, the scores -, as leaving it from the menus
+	does: the next frame ends the game and lets go of its server, which tells its clients it is going down in the
+	lobby and at the scores) */
+	if (network_test.host_leave_seconds > 0.0f && !network_test.host_left && global_network_game_server_get())
+	{
+		network_test.host_leave_elapsed += seconds;
+		if (network_test.host_leave_elapsed >= network_test.host_leave_seconds)
+		{
+			network_test.host_left = TRUE;
+			platform_log("network test: the host leaves its game");
+			network_game_abort();
+		}
+	}
 	/* (a client's game left, as LEAVE GAME does) */
 	if (network_test.leave_seconds > 0.0f && !network_test.left && game_in_progress() && !main_menu_loaded &&
 		game_connection() == _game_connection_network_client &&

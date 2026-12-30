@@ -2065,13 +2065,14 @@ static const struct config_setting config_settings[] =
 		"did: the death camera alone." },
 #ifdef HALO_HALO2
 	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
-	{ "network.host_migration", _config_boolean, "false", "HALO_NET_HOST_MIGRATION", _environment_value,
+	{ "network.host_migration", _config_boolean, "true", "HALO_NET_HOST_MIGRATION", _environment_value,
 		_platform_all,
 		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
 		"player's machine takes the game over and it goes on. A host with it\n"
 		"on tells its players each other's addresses; a player with it on can\n"
 		"become the host. The host's bots, the lobby and the scores move too.\n"
-		"LAN games only for now. Off ends the game when the host leaves." },
+		"LAN games only for now. On by default; off ends the game when the\n"
+		"host leaves." },
 #endif
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
@@ -2765,6 +2766,11 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_unlisted,
 		"An automated test client leaves its game this many seconds in, as\n"
 		"LEAVE GAME does. 0 never does." },
+	{ "debug.network_test_host_leave", _config_real, "0.0", "HALO_NETWORK_TEST_HOST_LEAVE", _environment_value,
+		_platform_all | _platform_unlisted,
+		"An automated test host leaves its game (its lobby, the game or the\n"
+		"scores) this many seconds after the test began, as leaving it from\n"
+		"the menus does. 0 never does." },
 	{ "debug.network_test_team_change", _config_real, "0.0", "HALO_NETWORK_TEST_TEAM_CHANGE", _environment_value,
 		_platform_all,
 		"A test player changes teams every this many seconds. 0 never does." },
