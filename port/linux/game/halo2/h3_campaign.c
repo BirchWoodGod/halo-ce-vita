@@ -13245,4 +13245,22 @@ boolean h3_campaign_volume_middle(char const *name, union real_point3d *middle)
 	return FALSE;
 }
 
+/* (network_distributed.c, halo3_mode.c: a co-op joiner's level made in parts - none in these builds: the engine's
+structure BSP switch as it is) */
+unsigned short h3_campaign_coop_zone_mask(void)
+{
+	return 0;
+}
+
+boolean h3_campaign_coop_client_structure_bsp(short index, unsigned short zone_mask)
+{
+	(void)index;
+	(void)zone_mask;
+	return FALSE;
+}
+
+void h3_campaign_coop_client_update(void)
+{
+}
+
 #endif
