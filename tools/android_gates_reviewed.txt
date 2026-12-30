@@ -30,7 +30,7 @@ port/common/ui/game/halt_screen.c e35126ec2803fef2 1  # platform
 port/common/ui/host/menu_files.c 5870c2671f2c4ea8 1  # platform
 port/common/ui/host/menu_files.c bac4dae01c2fecf1 1  # platform
 port/common/ui/host/menu_files.c d397a75b9321e047 1  # platform
-port/linux/game/browser_screen.c 24825b9f8e79b455 2  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/game/browser_screen.c c220528a555acb60 2  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/game/halo2/h2_caps.h 84568e408ac9cd13 1  # gap: Halo 2's PC tier is off: a phone's memory
 port/linux/game/halo2/h2_lighting.c 056e409dfd9ac72c 1  # gap: Halo 2's lighting stays classic until the app's renderers are seen drawing the new one
 port/linux/game/halo2/h2_port.h 57160abce248bd8c 1  # gap: Halo 2's full-size textures and bump maps (the PC tier) are off: a phone's memory
@@ -51,6 +51,7 @@ port/linux/include/halo_port_capacity.h 99d2d4f871d8d84b 1  # platform
 port/linux/include/halo_port_capacity.h a3bfd0f2b89493bf 1  # platform
 port/linux/include/halo_port_capacity.h b8bb9b492af11069 1  # platform
 port/linux/include/halo_port_capacity.h b908240dd2c56e13 1  # platform
+port/linux/include/halo_port_features.h 094513d58ec3b11c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/include/halo_port_features.h a1164dd19868b760 1  # platform
 port/linux/include/halo_port_features.h b20be22d9eee5b31 1  # gap: ray tracing needs desktop OpenGL's ray queries
 port/linux/include/halo_port_features.h d17f30fce78b89a7 1  # platform
@@ -66,7 +67,7 @@ port/linux/src/d3d8_bgfx.inl cc3e0390f23def97 1  # platform
 port/linux/src/d3d8_bgfx.inl d397a75b9321e047 1  # platform
 port/linux/src/delta_peer_game.c d397a75b9321e047 1  # platform
 port/linux/src/dsound_sdl.c 3d487daaaa2ce273 1  # gap: stereo only: no surround
-port/linux/src/event_upload.c bd46973bb04d006a 1  # gap: the stats sample has no CPU or memory numbers on Android
+port/linux/src/event_upload.c 7a02d2fba3850a3c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/gl_functions.c 02c539012728f7e5 1  # platform
 port/linux/src/hud_hires.c 2e7d6880a47712b9 1  # gap: HUD pictures are decoded when first drawn, not as the map loads: about 60 MB less held
 port/linux/src/launcher.h 9319c8ae571be7a4 1  # gap: no setup screen: the app's own start screen, and the Guide's ALL page for the settings
@@ -107,6 +108,7 @@ port/linux/src/posix_net.c 3a3579b013b0da92 3  # platform
 port/linux/src/posix_net.c 5a0f50d40adb240e 3  # platform
 port/linux/src/posix_net.c aecc349ee8fc4581 1  # platform
 port/linux/src/posix_net.c f358753a93930da6 1  # platform
+port/linux/src/posix_steam_bridge.c 7a02d2fba3850a3c 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/posix_steam_bridge.c ad6292614a9a9074 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
 port/linux/src/sdl_platform.c 02c539012728f7e5 5  # platform
 port/linux/src/sdl_platform.c 1e7dd892e3c54951 1  # platform
@@ -129,22 +131,25 @@ port/linux/src/sdl_platform.c ed51f2a6ba671bdc 1  # platform
 port/linux/src/sdl_platform.c f75bec478b5e6a22 1  # platform
 port/linux/src/sdl_platform.c f83bacb7c0138060 1  # platform
 port/linux/src/sdl_platform.h bac4dae01c2fecf1 1  # platform
-port/linux/src/settings_rows.c 5870c2671f2c4ea8 4  # gap: anti-aliasing has four choices: no SMAA, supersampling or MSAA 8X on a phone's GPU
+port/linux/src/settings_rows.c 5870c2671f2c4ea8 5  # gap: anti-aliasing has four choices: no SMAA, supersampling or MSAA 8X on a phone's GPU
 port/linux/src/settings_rows.c 6e27457b7bdda1fd 3  # gap: Forge needs a controller: the touch controls have none of its buttons
 port/linux/src/settings_rows.c d397a75b9321e047 1  # platform
 port/linux/src/settings_rows.h fd595027519160cc 1  # platform
 port/linux/src/spv3_installer.c 5870c2671f2c4ea8 1  # platform
 port/linux/src/spv3_installer.c 5ac97e48d7b336ef 1  # platform
-port/linux/src/steam_bridge_pipe.c 9a13e86a74378ce1 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_bridge_pipe.c 3a3579b013b0da92 4  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/steam_bridge_pipe.c a0d860e267514891 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/steam_client_bridge.c 056e409dfd9ac72c 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_client_bridge.c aa15516e4f509ebc 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/steam_content/sc_secret.c c6e155e3ec21574d 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
-port/linux/src/steam_workshop.c 056e409dfd9ac72c 2  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_workshop.c 056e409dfd9ac72c 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/steam_workshop.c d397a75b9321e047 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/touch_input.h 02c539012728f7e5 1  # platform
 port/linux/src/updater.c bac4dae01c2fecf1 1  # platform
 port/linux/src/vrr.c 3a134eee4a362bc8 1  # gap: Android owns the refresh rate
 port/linux/src/workshop_browser.c 04f08d45e67087ba 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
-port/linux/src/workshop_browser.c 056e409dfd9ac72c 4  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
-port/linux/src/workshop_browser.c 19f79028ee9fcd60 1  # gap: the MCC Workshop and Steam aren't on Android yet (#4433)
+port/linux/src/workshop_browser.c 926915a27b196593 4  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
+port/linux/src/workshop_browser.c f50f05f755917240 1  # platform: the Android app has the MCC Workshop and Steam now (#4654) and reads the stats sample numbers (#4649)
 port/linux/src/xbox_files.c 4310a397d6c63888 1  # gap: Halo 2 and Halo 3 need Halo's own maps on Android to start (LauncherActivity)
 port/linux/src/xbox_files.c bac4dae01c2fecf1 2  # platform
 port/linux/src/xbox_files.c bd46973bb04d006a 1  # platform
