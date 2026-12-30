@@ -530,6 +530,11 @@ static const struct config_setting config_settings[] =
 		"false keeps the game's own 30 frames a second. In the game, read only\n"
 		"while display.max_fps isn't set: FRAME RATE 30 does the same. The\n"
 		"dedicated server always reads it." },
+	{ "display.lod_by_distance", _config_boolean, "true", "HALO_LOD_BY_DISTANCE", _environment_value,
+		_platform_all | _platform_xbox,
+		"true picks a model's detail by how far it is, so it doesn't change as\n"
+		"you turn. false picks it as the Xbox does, by its depth on screen.\n"
+		"Halo CE+ Xbox and Stubbs always draw as the Xbox. Changes at once." },
 	{ "display.stats_log", _config_boolean, "false", "HALO_STATS_LOG", _environment_value, _platform_all,
 		"A line a second in the log with the frame rate, the mode, the map, the\n"
 		"renderer and the size of the 3D view, for a bug report or to compare two\n"
