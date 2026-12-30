@@ -1,6 +1,9 @@
 /*
 ANDROID64_STEAM_SECRET.C
 
+The Android app's side of the game's own Steam download: where it keeps the
+sign-in, and the import's Download from Steam.
+
 Where the game's own Steam download (port/linux/src/steam_content) keeps
 its Steam sign-in on the phone: the token sealed with a key that lives in
 the Android Keystore and never leaves it, in the app's private storage
@@ -23,6 +26,7 @@ SPDX-License-Identifier: MIT
 #include <string.h>
 
 /* (steam_bridge_pipe.c's pipe_init hands these to the content client) */
+int android64_steam_downloads_asked(int take);
 int android64_steam_secret_put(const char *account, const char *token);
 int android64_steam_secret_get(const char *account, char *token, int size);
 void android64_steam_secret_delete(const char *account);
@@ -136,4 +140,24 @@ void android64_steam_secret_delete(const char *account)
 	if (name)
 		(*env)->CallVoidMethod(env, activity, method, name);
 	done_with(env, activity, name);
+}
+
+/* ---------- Download from Steam (the app's import, MapImporter.java): the
+Delta Guide's WORKSHOP opened, where each game's files from MCC are got */
+
+static int downloads_asked;
+
+JNIEXPORT void JNICALL Java_com_halo_decomp_HaloActivity_nativeOpenSteamDownloads(JNIEnv *env, jclass cls)
+{
+	(void)env;
+	(void)cls;
+	__atomic_store_n(&downloads_asked, 1, __ATOMIC_RELEASE);
+}
+
+/* whether it was asked for; take: and no longer (the Guide's, each frame, guide.c) */
+int android64_steam_downloads_asked(int take)
+{
+	if (take)
+		return __atomic_exchange_n(&downloads_asked, 0, __ATOMIC_ACQ_REL);
+	return __atomic_load_n(&downloads_asked, __ATOMIC_ACQUIRE);
 }

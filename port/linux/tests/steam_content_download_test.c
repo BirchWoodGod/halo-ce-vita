@@ -363,6 +363,11 @@ static void *watch(void *context)
 	return NULL;
 }
 
+static int keep_but_lockout(const char *name)
+{
+	return !strstr(name, "lockout.map");
+}
+
 int main(int argc, char **argv)
 {
 	pthread_t watcher;
@@ -399,6 +404,37 @@ int main(int argc, char **argv)
 		printf("result %d %s\n", result, why);
 		if (result == STEAM_CONTENT_OK && depot_files_match(argv[2]))
 			printf("depot files ok\n");
+		fflush(stdout);
+		sc_manifest_free(&manifest);
+		return 0;
+	}
+	/* (placed, as the Android app has a title's files: each part into a
+	folder of its own, lockout.map left out by keep) */
+	if (argc > 3 && !strcmp(argv[1], "get-depot-placed"))
+	{
+		char maps[1024], fonts[1024], path[1200];
+		const char *targets[2] = { maps, fonts };
+		struct steam_content_place place = { depot_parts, targets, 2, keep_but_lockout };
+		FILE *in;
+
+		memset(&host, 0, sizeof(host));
+		host.log = log_line;
+		host.file_only = 1;
+		snprintf(host.data_folder, sizeof(host.data_folder), "%s", argv[2]);
+		steam_content_init(&host);
+		snprintf(maps, sizeof(maps), "%s/maps_halo2_mcc", argv[2]);
+		snprintf(fonts, sizeof(fonts), "%s/h2_fonts", argv[2]);
+		manifest_make_of(&manifest, 1);
+		result = sc_fetch_depot_placed(DEPOT, &place, argv[2], key, (const char *const *)argv + 3, argc - 3, 0,
+			&manifest, why, sizeof(why));
+		printf("result %d %s\n", result, why);
+		snprintf(path, sizeof(path), "%s/shared.map", maps);
+		if ((in = fopen(path, "rb")) != NULL)
+		{
+			fseek(in, 0, SEEK_END);
+			printf("shared %ld\n", ftell(in));
+			fclose(in);
+		}
 		fflush(stdout);
 		sc_manifest_free(&manifest);
 		return 0;

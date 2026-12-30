@@ -37,6 +37,15 @@ in the data folder). Choose **STEAM ACCOUNT** again and
 
 Your running Steam app stays signed in while the game downloads.
 
+**Your own MCC files on Android.** The Workshop tab's **HALO 2 FROM YOUR
+MCC**, **HALO 3 FROM YOUR MCC** and **HALO CE FROM YOUR MCC** rows work on
+the phone too (the import's **Download from Steam (MCC)** opens them). There
+the game first asks Steam whether your account owns the game and shows the
+size, then **GET** downloads only the files the game reads: Halo 2's maps
+into `maps_halo2_mcc` and its fonts into `h2_fonts`, Halo 3's into
+`maps_halo3_mcc`, beside `assets_halo`, and Halo CE's into the game's own
+Steam library. See [Halo 2 on Android](halo2.md#on-android).
+
 **On Android.** The phone can't scan its own screen, so the sign-in window
 also has **STEAM APP**, which hands the code's link to the phone: where the
 Steam app takes it, approve it there. Or scan the code with the Steam app on
