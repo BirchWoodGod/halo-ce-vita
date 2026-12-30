@@ -570,6 +570,12 @@ void console_warm_screen(unsigned long done, unsigned long total)
 }
 #endif
 
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (the lines to draw at while the device is hot, from those it would draw
+at; 0 while it isn't: port/android/native64/android64_handheld.c) */
+long android64_heat_lines(long lines);
+#endif
+
 static void screen_mode_choose(long *width, float scale[2])
 {
 #ifdef HALO_GL_ES
@@ -611,6 +617,16 @@ static void screen_mode_choose(long *width, float scale[2])
 	lines = !strcmp(limit, "native") ? display_height : atol(limit);
 	if (display_height > 0 && lines > display_height)
 		lines = display_height;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	/* (fewer while the device is hot, for the session: tuning.heat_resolution,
+	port/android/native64/android64_handheld.c) */
+	{
+		long hot = android64_heat_lines(lines);
+
+		if (hot > 0 && hot < lines)
+			lines = hot;
+	}
+#endif
 	if (lines > SCREEN_HEIGHT)
 	{
 		float factor = (float)lines / (float)SCREEN_HEIGHT;
@@ -8902,6 +8918,29 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 #endif
 		if (screenshot_every > 0 && !screenshot_window && device.frame % (unsigned long)screenshot_every == 0)
 			write_screenshot(back_buffer); HALO2({ extern char halo_screenshot_name[64]; if (halo_screenshot_name[0]) { char halo2_shot[72]; snprintf(halo2_shot, sizeof(halo2_shot), "%s_", halo_screenshot_name); draw_log_shot(halo_screenshot_name); halo_screenshot_name[0] = 0; glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0)); write_screenshot_from(halo2_shot, back_buffer->target.gl_width, back_buffer->target.gl_height, TRUE); } })
+#ifdef HALO_HALO2
+		/* (Halo 3's own front end, h3_front_scene.inc: its background level's frame as drawn, without the overlay, read
+		back once a shot to be shown again as a still while the menus come back - asked for only there) */
+		{
+			int h3_front_frame_wanted(void);
+			void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra);
+
+			if (h3_front_frame_wanted())
+			{
+				unsigned long size = back_buffer->target.gl_width * back_buffer->target.gl_height * 4;
+				unsigned char *pixels = size ? malloc(size) : NULL;
+
+				if (pixels)
+				{
+					glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+					glReadPixels(0, 0, (GLsizei)back_buffer->target.gl_width, (GLsizei)back_buffer->target.gl_height, GL_RGBA,
+						GL_UNSIGNED_BYTE, pixels);
+					h3_front_frame_taken(pixels, (long)back_buffer->target.gl_width, (long)back_buffer->target.gl_height, FALSE);
+					free(pixels);
+				}
+			}
+		}
+#endif
 #ifdef HALO_CAPTURE
 		/* (a clip's frame: the game's, the HUD in it, before the overlay goes
 		over; a screenshot is the window's, below) */

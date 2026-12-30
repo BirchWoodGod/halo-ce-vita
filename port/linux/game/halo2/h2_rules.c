@@ -773,11 +773,23 @@ static void h2_influence_add_type(struct h2_influence_list *list, short type, re
 
 /* a zone's game bits (Halo 2's relevant games: slayer 0, oddball 1, king
 2, CTF 3, race 4) for the running game type */
+/* Juggernaut running (this engine's Oddball with the "terminator" ball type, 2) */
+static boolean h2_juggernaut_running(void)
+{
+	return h2_game_type_running() == game_engine_oddball &&
+		game_engine_get_variant()->game_engine_variant.oddball.oddball_ball_type == 2;
+}
+
 static boolean h2_zone_game(unsigned long games)
 {
 	/* (Territories, Halo 2's engine 8: bit 7) */
 	if (territories_active())
 		return TEST_FLAG(games, 7);
+	/* (Juggernaut, which this engine plays as an Oddball variant: its own zones, bit 6, not Oddball's bit 1.
+	Halo 2: kirklandsig/halo2-decompiled players/player_spawn_influences.cpp:390 spawn_influences_collect_zones
+	@0x23b170, _zone_juggernaut_bit 6; unchanged in TU1 @0x23b1f0, TU2 @0x23b3b0, TU3 @0x23d270) */
+	if (h2_juggernaut_running())
+		return TEST_FLAG(games, 6);
 	switch (h2_game_type_running())
 	{
 	case game_engine_slayer:
@@ -823,6 +835,38 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 			continue;
 		h2_influence_add(list, &zone->position, zone->inner_radius, zone->outer_radius,
 			zone->upper_height, zone->lower_height, zone->weight);
+	}
+	/* (Oddball) each ball where it is, and (King of the Hill) the hill's middle: two influences each, Halo 2's game
+	types' own ("ball" 6 then 5, "hill" 8 then 7, each its type's radii and weight). This engine added neither, so a
+	player's spawn took no account of the ball or the hill. The hill's middle is this engine's hill's (its corners'
+	middle).
+	Halo 2: kirklandsig/halo2-decompiled game_rules/team_ball_scoring.cpp:178 c_ball_possession_engine::add_spawn_influences
+	@0x2bcd50, game_rules/hill_and_territories.cpp:1768 c_hill_game_engine::add_spawn_influences @0x2bdb00 (both
+	called from players/player_spawn_influences.cpp:636); unchanged in TU1 @0x2bcde0 / @0x2bdb90, TU2 @0x2bd140 /
+	@0x2bde00, TU3 @0x2c3110 / @0x2c3e40 */
+	if (h2_game_type_running() == game_engine_oddball && !h2_juggernaut_running())
+	{
+		long ball_definition_index = get_ball_definition_index();
+
+		object_iterator_new(&objects, _object_mask_weapon, 0);
+		while (ball_definition_index != NONE && (object = object_iterator_next(&objects)) != NULL)
+		{
+			if (object->definition_index != ball_definition_index)
+				continue;
+			h2_influence_add_type(list, _influence_oddball_exclusion, &object->object.bounding_sphere_center);
+			h2_influence_add_type(list, _influence_oddball_inclusion, &object->object.bounding_sphere_center);
+		}
+	}
+	else if (h2_game_type_running() == game_engine_king)
+	{
+		extern boolean game_engine_king_hill_center(real_point3d *center);
+		real_point3d hill;
+
+		if (game_engine_king_hill_center(&hill))
+		{
+			h2_influence_add_type(list, _influence_hill_exclusion, &hill);
+			h2_influence_add_type(list, _influence_hill_inclusion, &hill);
+		}
 	}
 	/* (Territories) the territories the player's side holds (the engine's
 	influences: "controlled territory") */
@@ -2766,7 +2810,21 @@ static boolean h2_rules_variant_stock(
 	variant of this engine each stands for, its score to win (Slayer and
 	Juggernaut kills, CTF captures; King and Oddball this engine's minutes,
 	MCC's seconds / 60), respawn and suicide penalty in seconds. MCC's round
-	time limit is 0 (none) in every one */
+	time limit is 0 (none) in every one.
+	The Xbox's built-in variants are the same in every value here. Kirk's
+	decomp: ui_game_variant_build_default @0x1489b5
+	(menus_and_screens/ui_definition.cpp:95) lays the game variant settings
+	tag's per-game-type defaults over variant_defaults_initialize's, and
+	game_variant_settings_add_presets @0x149f88
+	(game_rules/game_variant_presets.cpp:17) lays each preset over those.
+	The tag in the Xbox disc's mainmenu.map
+	(multiplayer\game_variant_settings\multiplayer_game_settings, read with
+	tools/h2_variant_presets.py) gives: no round time limit in any game type
+	(the code's 480 s is never seen); Slayer 25, 5 s, 5 s; Team Slayer 50;
+	Multi Flag CTF 3, 10 s, 10 s; King 120 s, Crazy King's hill moving
+	every 60 s, Team King 60 s with 10 s respawn and the hill still; Oddball
+	120 s, Team Ball 10 s respawn; 2 on 1 (the first Juggernaut) 15, 5 s,
+	5 s */
 	static struct
 	{
 		struct game_variant *(*build)(struct game_variant *variant);
@@ -2832,6 +2890,11 @@ static boolean h2_rules_variant_stock_apply(
 	variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
 	variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
 	/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+	the Xbox's too: the code's default is 2, fast, 1.5 times
+	(k_variant_default_juggernaut_speed, game_variant_validation.h:120;
+	c_juggernaut_engine::get_player_speed_multiplier @0x1924c0), but the
+	mainmenu.map tag's Juggernaut defaults set setting 96 (the mode
+	parameter, game_variant_fields.cpp:568) to 1 for every Juggernaut.
 	Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
 	HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
 	if (build == build_game_variant_juggernaut &&
@@ -2844,7 +2907,8 @@ static boolean h2_rules_variant_stock_apply(
 	if (variant->game_engine_index == game_engine_ctf)
 		variant->game_engine_variant.ctf.flag_must_reset = TRUE;
 	/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
-	is all game; Halo CE's Team King moves it every minute, as Crazy King
+	is all game, as the Xbox's mainmenu.map King defaults have it (moving
+	hill 0, Team King's preset leaves it); Halo CE's Team King moves it every minute, as Crazy King
 	does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
 	Halo CE) */
 	if (build == build_game_variant_team_king &&
@@ -2856,7 +2920,9 @@ static boolean h2_rules_variant_stock_apply(
 short h2_rules_time_limit(
 	short options_time_limit)
 {
-	/* (MCC's default variants have none: the options') */
+	/* (MCC's default variants have none, nor do the Xbox's built-in ones:
+	mainmenu.map's defaults set round time limit 0, over the code's 480 s:
+	the options') */
 	return options_time_limit;
 }
 
@@ -3052,6 +3118,27 @@ static boolean h2_rules_carriers(
 	return !kept && h2_rules_level();
 }
 
+/* (game_engine_oddball.c, an Oddball game's start) the ticks until a ball
+spawns: Halo 2 spawns every missing ball at once - its ball engine's update,
+each tick, makes any ball that has no objective entry - where Halo CE waits 15
+seconds for the first and 15 more for each further one. So on a Halo 2 level
+each ball spawns on the game's first update (a tick, as this engine's timer
+counts). A ball returned or lost after that is as before (40 s untouched, the
+kill plane).
+Halo 2: kirklandsig/halo2-decompiled game_rules/game_engine_defaults.cpp:826
+c_ball_possession_engine::update @0x2bcbb0 and game_rules/team_ball_scoring.cpp:149
+oddball_spawn_ball @0x2bc1f0; unchanged in the title updates (TU1 @0x2bcc50,
+TU2 @0x2bcf60, TU3 @0x2c2f30) */
+long h2_rules_oddball_spawn_delay(
+	long ticks)
+{
+	if (!h2_rules_level())
+		return ticks;
+	if (getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: a ball's spawn in 1 tick (the variant's delay %ld ticks)", (long)game_time_get(), ticks);
+	return 1;
+}
+
 /* a player's speed as Halo 2 moves it toward his game type's: down to it at
 once, up to it by 0.15 a second (a dropped flag or ball gives his speed back
 over a second and a half, not at once) */
@@ -3217,4 +3304,24 @@ long h2_rules_vehicle_driver_assist(long killer_player_index, short dead_team_in
 		platform_log("h2 rules %ld: player %ld's kill from the vehicle player %ld drives: his assist", (long)game_time_get(),
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer_player_index), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_get(driver)->unit.player_index));
 	return unit_get(driver)->unit.player_index;
+}
+
+/* (units.c unit_can_enter_seat) whether an enemy aboard leaves an empty
+seat free to take: in Halo 2 multiplayer it does. Halo 2 refuses an ordinary
+seat because an enemy rides the vehicle only outside multiplayer, so a player
+may jump into the empty gunner or passenger seat of an enemy's Warthog; an
+occupied seat and the boarding seats' own rules are as before. This engine
+refused it (a Halo CE rule), which a Halo 2 player never met.
+Halo 2: kirklandsig/halo2-decompiled characters/unit_object_type.cpp:5248
+vehicle_seat_can_take_unit @0xc92c0 ("enemy_aboard &&
+g_current_game->game_mode != _game_mode_multiplayer"); unchanged in the title
+updates (TU1 @0xc9280, TU2 @0xc9560, TU3 @0xca620) */
+boolean h2_rules_enemy_seat_free(
+	void)
+{
+	boolean free = h2_rules_level() && game_engine_running();
+
+	if (free && getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: a seat beside an enemy free to take", (long)game_time_get());
+	return free;
 }

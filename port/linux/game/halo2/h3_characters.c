@@ -96,7 +96,7 @@ enum
 	H3C_CHAR_RETREAT = 0x108,
 	H3C_CHAR_SEARCH = 0x114,
 	H3C_CHAR_GRENADES = 0x18C,
-	H3C_CHAR_METAGAME = 0x1E0,              /* (ODST's metagame properties) */
+	H3C_CHAR_METAGAME = 0x1BC,              /* (the metagame properties: read on ODST only) */
 	H3C_CHAR_CHARGE = 0xE4,
 	H3C_CHAR_WEAPONS = 0x174,
 	H3C_CHAR_WEAPON_SIZE = 0xE0,
@@ -255,6 +255,7 @@ struct h3c_location
 	float position[3];
 	float facing;
 	short variant;
+	short conditions[4];    /* (ODST: its fire team's Firefight round range and set range - {0, 0} any -, h3c_odst_conditions) */
 };
 
 struct h3c_squad
@@ -320,8 +321,13 @@ in sc100.map and sc110.map):
   characters stand in rows behind the formation's place;
 - a zone is 0x3C bytes, its firing positions at 0x24;
 - a biped's camera heights are at 0x310 (standing) and 0x318 (crouching),
-  its pill at 0x3A8; a model's variant is 0x48 bytes, its regions at 0x2C.
-The character, collision model and animation graph tags are as Halo 3's.
+  its pill at 0x3A8; a model's variant is 0x48 bytes, its regions at 0x2C;
+- a character has three blocks more than Halo 3's: Kung Fu properties
+  before the guardian's (0x150), engineer and inspect properties after the
+  combat form's (0x174, 0x180). So the guardian's and the combat form's
+  blocks lie 0xC higher, and from the scarab's on (weapons 0x198, firing
+  patterns 0x1A4, grenades 0x1B0, metagame 0x1E0) 0x24 higher: H3C_CHAR.
+The collision model and animation graph tags are as Halo 3's.
 HALO_ODST_AI=0: an ODST map has no characters (as before). */
 boolean h3_level_odst(void);
 
@@ -337,6 +343,8 @@ H2_ALIGN static boolean h3c_odst(void)
 }
 
 #define H3C_AT(h3) ((unsigned long)(h3) + (!h3c_odst() || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
+/* (a character tag's block at Halo 3's offset h3, where it lies in this map's: see above) */
+#define H3C_CHAR(h3) ((unsigned long)(h3) + (!h3_level_odst() || (h3) < 0x150 ? 0 : (h3) < 0x168 ? 0xC : 0x24))
 
 H2_ALIGN static boolean h3c_on(void)
 {
@@ -527,7 +535,7 @@ H2_ALIGN static unsigned long h3c_grenades_of_type(struct h3_cache *cache, struc
 		long count, k;
 		unsigned long elements;
 
-		if (h3_cache_tag_get(cache, c->chain[i], &t) && t.address && h3_cache_block(cache, t.address + H3C_CHAR_GRENADES, 0x3C, &count,
+		if (h3_cache_tag_get(cache, c->chain[i], &t) && t.address && h3_cache_block(cache, t.address + H3C_CHAR(H3C_CHAR_GRENADES), 0x3C, &count,
 			&elements) && count > 0)
 		{
 			for (k = 0; k < count; k++)
@@ -1383,12 +1391,12 @@ H2_ALIGN static short h3c_character_for(struct build *build, struct h3_cache *ca
 	c->cover = h3c_property(cache, c, H3C_CHAR_COVER, 0x54);
 	c->retreat = h3c_property(cache, c, H3C_CHAR_RETREAT, 0x58);
 	c->search = h3c_property(cache, c, H3C_CHAR_SEARCH, 0x20);
-	c->grenades = h3c_property(cache, c, H3C_CHAR_GRENADES, 0x3C);
-	/* (ODST: the metagame properties at 0x1E0 - flags 0, unit type 1, classification 2, points 4: sc120's grunt 10, jackal
+	c->grenades = h3c_property(cache, c, H3C_CHAR(H3C_CHAR_GRENADES), 0x3C);
+	/* (ODST: the metagame properties - flags 0, unit type 1, classification 2, points 4: sc120's grunt 10, jackal
 	15, brute 20, elite 50, hunter and brute chieftain 150 -, the first up the parents) */
 	if (h3c_odst())
 	{
-		unsigned long metagame = h3c_property(cache, c, H3C_CHAR_METAGAME, 8);
+		unsigned long metagame = h3c_property(cache, c, H3C_CHAR(H3C_CHAR_METAGAME), 8);
 
 		c->kill_points = metagame ? h3_cache_read16(cache, metagame + 4) : 0;
 		if (c->kill_points < 0)
@@ -1436,7 +1444,7 @@ H2_ALIGN static unsigned long h3c_weapon_properties(struct h3_cache *cache, stru
 		unsigned long elements;
 
 		if (!h3_cache_tag_get(cache, c->chain[i], &t) || !t.address ||
-			!h3_cache_block(cache, t.address + H3C_CHAR_WEAPONS, H3C_CHAR_WEAPON_SIZE, &count, &elements))
+			!h3_cache_block(cache, t.address + H3C_CHAR(H3C_CHAR_WEAPONS), H3C_CHAR_WEAPON_SIZE, &count, &elements))
 		{
 			continue;
 		}
@@ -1544,6 +1552,19 @@ H2_ALIGN static long h3c_weapon_paths(struct h3_cache *cache, struct h3_sandbox_
 	return n;
 }
 
+/* (ODST) the Firefight round and set ranges of the fire team (or spawn point) whose place h3c_odst_location adds next: a spawn
+condition's words 2..5 (the ODST decomp ee05873, squad_definitions.h s_odst_spawn_conditions: a difficulty mask, then the round
+range, then the set range) */
+static short h3c_odst_conditions[4];
+
+H2_ALIGN static void h3c_odst_conditions_read(struct h3_cache *cache, unsigned long conditions)
+{
+	int k;
+
+	for (k = 0; k < 4; k++)
+		h3c_odst_conditions[k] = conditions ? (short)h3_cache_read16(cache, conditions + 4 + 2 * (unsigned long)k) : 0;
+}
+
 /* (ODST) a starting location of the squad being gathered: its character and
 weapon by the palettes' indices, at a place; whether it was kept */
 H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes,
@@ -1585,6 +1606,7 @@ H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *
 	if (variant == NONE)
 		return FALSE;
 	o->variant = variant;
+	memcpy(o->conditions, h3c_odst_conditions, sizeof(o->conditions));
 	if (s->team == NONE)
 		s->team = h3c.characters[character].team;
 	s->location_count++;
@@ -1725,6 +1747,7 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		return;
 	name[31] = 0;
 	h3c.squads_seen++;
+	h3c_odst_conditions_read(cache, 0);
 	/* (Firefight: its survival squads alone - sq_sur_..: the mission's own are never placed -, and those past the encounters'
 	limit kept as spares, placed in a finished squad's encounter: sc120 has 167 of them, its bosses' and bonus round's last.
 	HALO_ODST_SURVIVAL_SQUADS=0: in order, as before) */
@@ -1799,6 +1822,10 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		}
 		character_index = (short)read16(l + 0x32);
 		weapon_index = (short)read16(l + 0x34);
+		/* (the point's fire team's conditions, else the point's own) */
+		h3c_odst_conditions_read(cache, cell);
+		if (!h3c_odst_conditions[0] && !h3c_odst_conditions[1] && !h3c_odst_conditions[2] && !h3c_odst_conditions[3])
+			h3c_odst_conditions_read(cache, points + 0x90UL * (unsigned long)n);
 		if (character_index == NONE)
 			character_index = h3c_odst_choice(cache, cell, 0x14);
 		if (weapon_index == NONE)
@@ -1828,6 +1855,7 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 		}
 		memcpy(origin, f + 0x10, 12);
 		memcpy(&facing, f + 0x20, 4);
+		h3c_odst_conditions_read(cache, cell);
 		/* (Firefight: a wave squad off the map, waiting for its Phantom: at a drop point - h3c_odst_drop_point. HALO_ODST_DROP_POINTS=0
 		not) */
 		if (firefight && k == 0 && palettes->in_level && !palettes->in_level(palettes->context, origin) &&
@@ -1905,6 +1933,25 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 			h3c.squads_vehicle++;
 		return;
 	}
+	h3c_odst_conditions_read(cache, 0);
+	/* (Firefight: places whose fire team plays only some rounds or sets - sc100's Bugger squads: four Buggers in round 1, a captain and
+	three after - given to the scripts' side, which places those whose ranges hold. HALO_ODST_SPAWN_CONDITIONS=0: every place always) */
+	if (firefight && !(getenv("HALO_ODST_SPAWN_CONDITIONS") && !atoi(getenv("HALO_ODST_SPAWN_CONDITIONS"))))
+	{
+		boolean bounded = FALSE;
+
+		for (n = 0; n < s->location_count && !bounded; n++)
+			bounded = s->locations[n].conditions[0] || s->locations[n].conditions[1] || s->locations[n].conditions[2] ||
+				s->locations[n].conditions[3];
+		if (bounded)
+		{
+			short conditions[H3C_MAXIMUM_LOCATIONS][4];
+
+			for (n = 0; n < s->location_count; n++)
+				memcpy(conditions[n], s->locations[n].conditions, sizeof(conditions[n]));
+			h3_campaign_squad_conditions(s->h3_index, s->location_count, conditions);
+		}
+	}
 	if (s == &spare)
 	{
 		float positions[H3C_MAXIMUM_LOCATIONS][4];
@@ -1927,6 +1974,24 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 made into the build (their models, shaders and bitmaps the sandbox's) */
 static struct h3_cache *h3c_falling_cache;
 static long h3c_falling_kit = NONE;
+
+/* (h3_level.c) a kept multiplayer level put in place (h2_level_keep.h): the
+game left as h3c_gather leaves it for one - no mission's characters or
+scripts, the last level's let go, and its machines gathered alone from its
+map (its automatic doors). cache NULL: the map could not be opened, no
+machines */
+void h3_characters_kept_level(struct h3_cache *cache)
+{
+	h3c_free();
+	h3c_melee_count = 0;
+	h3c_made_count = 0;
+	memset(h3c_variant_points, 0, sizeof(h3c_variant_points));
+	h3c_falling_cache = NULL;
+	h3c_falling_kit = NONE;
+	h3_campaign_clear();
+	if (cache)
+		h3_campaign_gather_machines(cache);
+}
 
 H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes, unsigned char *kit)
 {
@@ -2020,6 +2085,20 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 	if (!h3c.squads)
 		return;
 	h3_campaign_gather(cache, palettes->scenario);
+	/* (tests, Firefight: the map's squad templates in its tag order - which squads a game variant's wave squad types name is not
+	known; HALO_H3_SURVIVAL_LOG=2) */
+	if (h3c_odst() && h3_survival_asked() && getenv("HALO_H3_SURVIVAL_LOG") && atoi(getenv("HALO_H3_SURVIVAL_LOG")) >= 2)
+	{
+		long t, n = 0;
+
+		for (t = 0; t < h3_cache_tag_count(cache); t++)
+		{
+			struct h3_cache_tag tag;
+
+			if (h3_cache_tag_get(cache, t, &tag) && tag.group_tag == 'sqtm')
+				platform_log("h3 characters: squad template %ld (tag %ld): %s", n++, t, h3_cache_tag_name(cache, t));
+		}
+	}
 	for (i = 0; i < squad_count; i++)
 	{
 		unsigned long squad = squads + H3C_SQUAD_SIZE * (unsigned long)i, cells;
@@ -2844,7 +2923,7 @@ H2_ALIGN static short h3c_firing_patterns(struct h3_cache *cache, struct h3c_cha
 		unsigned long elements;
 
 		if (!h3_cache_tag_get(cache, c->chain[i], &t) || !t.address ||
-			!h3_cache_block(cache, t.address + H3C_CHAR_FIRING_PATTERNS, H3C_CHAR_FIRING_PATTERNS_SIZE, &count, &elements))
+			!h3_cache_block(cache, t.address + H3C_CHAR(H3C_CHAR_FIRING_PATTERNS), H3C_CHAR_FIRING_PATTERNS_SIZE, &count, &elements))
 		{
 			continue;
 		}

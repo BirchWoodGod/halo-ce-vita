@@ -76,6 +76,7 @@ death too, whether Delta Stats records or not; Halo 1's games send none) */
 #include "halo2/title_results.h"
 #endif
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,6 +149,7 @@ struct tracked
 	long unit_index;
 	long spawn_tick;
 	long next_position_tick;
+	long next_track_tick;
 	long next_ping_tick;
 	/* the ride under way: its vehicle, seat (EVENT_LOG_SEAT_*), the
 	vehicle's tag, and when it began */
@@ -611,6 +613,7 @@ static void begin_game(long tick)
 	game.start_time = event_upload_time() - (unsigned int)(tick / TICKS_PER_SECOND);
 	event_upload_random(id, sizeof(id));
 	event_log_set_capacity(event_upload_event_limit());
+	event_log_set_tracks(event_upload_track_milliseconds());
 	event_log_begin(&game, id);
 	csmemset(game_events.players, 0, sizeof(game_events.players));
 	for (index = 0; index < MAXIMUM_TRACKED; index++)
@@ -988,6 +991,21 @@ static void update_unit(struct tracked *tracked, struct player_datum *player, lo
 		record_simple(EVENT_LOG_POSITION, tracked->slot, tick, EVENT_LOG_NONE, 0, 0, position);
 		tracked->next_position_tick = tick + game_events.position_ticks;
 	}
+	/* and, with tracks asked for (the game viewer's), often, with the way
+	they aim */
+	if (positioned && tick >= tracked->next_track_tick)
+	{
+		long track_ticks = event_log_track_ticks();
+
+		if (track_ticks > 0)
+		{
+			real_vector3d const *aim = &unit->unit.aiming_vector;
+
+			event_log_track(tracked->slot, (int)tick, position,
+				(float)(atan2((double)aim->j, (double)aim->i) * (180.0 / 3.14159265358979323846)));
+			tracked->next_track_tick = tick + track_ticks;
+		}
+	}
 	(void)player_index;
 }
 
@@ -1243,6 +1261,36 @@ void game_events_shots(
 		event_log_shots(slot, folder_of(weapon_definition_index), count);
 }
 
+/* server_combat.c (a dedicated server's suspicion flag): kind, the rule's
+name, and detail, its evidence, on a player; severity 1 noted, 2 kicked, 3
+banned (stats.md's "flags"). A flag is never an action of the recorder's:
+the services pass it to the network's moderators */
+void game_events_flag(
+	long player_index,
+	char const *kind,
+	char const *detail,
+	short severity)
+{
+	struct event_log_record record;
+	int slot;
+
+	if (!game_events.recording || !kind || !kind[0])
+		return;
+	slot = slot_of(player_index);
+	if (slot == EVENT_LOG_NONE)
+		return;
+	csmemset(&record, 0, sizeof(record));
+	record.tick = (int)game_time_get();
+	record.type = EVENT_LOG_FLAG;
+	record.player = (short)slot;
+	record.other = EVENT_LOG_NONE;
+	record.tag[0] = (short)event_log_tag(kind);
+	record.tag[1] = (short)(detail && detail[0] ? event_log_tag(detail) : EVENT_LOG_NONE);
+	record.tag[2] = EVENT_LOG_NONE;
+	record.value[0] = severity < 1 ? 1 : severity > 3 ? 3 : severity;
+	event_log_add(&record);
+}
+
 /* game_stats.c (game_engine_player_killed): a player died, killed by
 killing_player_index (NONE: no player's), a betrayal or not; with the
 blow's damage (game_events_damage), if it came this tick */
@@ -1372,6 +1420,15 @@ void game_events_update(
 	{
 		if (!event_upload_enabled() || !game_engine_can_score())
 			return;
+#ifdef HALO_HALO2
+		/* (a Halo 3 film played back is a game that was reported when it was played: halo2/h3_film.c) */
+		{
+			boolean h3_film_playing(void);
+
+			if (h3_film_playing())
+				return;
+		}
+#endif
 		begin_game(tick);
 	}
 	/* (a game with bots in it is recorded like any other, each bot's line

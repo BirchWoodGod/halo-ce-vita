@@ -949,7 +949,7 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: opensauce_maps_cooperative_level */
 #ifdef HALO_GAME_BROWSER
 #include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */

@@ -58,7 +58,8 @@ weapon's picture coming and going - are the map's own, played by
 h3_hud_anims.c (HALO_H3_HUD_ANIMS=0: none, each widget at rest as before).
 
 Not Halo 3's (stated): scopes; the scoreboard, medals, messages, waypoints;
-the numbers' font; the blips are this engine's.
+the numbers' font. The motion sensor's blips are drawn by h3_hud_tracker.c,
+who shows by Halo 3's own rule (from Aaron Summers' Halo 3 decomp).
 
 PC only (HALO_H3_HUD=0: this engine's HUD as before).
 */
@@ -153,6 +154,7 @@ boolean h3_pv1_enabled(void)
 
 /* (the Vita and the null build: Halo 3 levels are the desktop's) */
 int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget) { (void)local_player_index; (void)sandbox_state; (void)spent; (void)budget; return FALSE; }
+boolean h3_hud_saved_film_draw(short local_player_index, float duration, float position, float progress, float buffered, float rate) { (void)local_player_index; (void)duration; (void)position; (void)progress; (void)buffered; (void)rate; return FALSE; }
 int h3_hud_draw(short local_player_index, long unit_index)
 {
 	(void)local_player_index;
@@ -240,6 +242,11 @@ enum
 	CHUD_ANCHOR_EQUIPMENT = 15,
 	/* (the middle of the canvas's bottom edge: the mission's objective line hangs from it) */
 	CHUD_ANCHOR_BOTTOM_EDGE = 23,
+	/* (the curved canvas's top middle as the flat pass has it: the film bar hangs from it - anchor_point) */
+	CHUD_ANCHOR_CURVATURE = 36,
+	/* (a widget's layer byte: 6 its collection's; 7 the flat pass - drawn after the rest without the helmet's curve) */
+	CHUD_LAYER_PARENT = 6,
+	CHUD_LAYER_FLAT = 7,
 
 	/* the shaders (the globals' HUD shaders' order) */
 	CHUD_SHADER_SIMPLE = 0,
@@ -250,6 +257,8 @@ enum
 	CHUD_SHADER_CROSSHAIR,
 	/* (Forge's budget meter, ui\chud\sandbox's scoreboard_meter: a meter of one colour) */
 	CHUD_SHADER_METER_SINGLE = 9,
+	/* (the film bar's meter in the Xbox 360's files, ui\chud\saved_film; MCC's is the gradient meter) */
+	CHUD_SHADER_METER_DOUBLE_GRADIENT = 18,
 
 	/* the inputs (MCC's order: Assembly's Halo 3 names two later from 4 on) */
 	CHUD_INPUT_ZERO = 0,
@@ -274,6 +283,14 @@ enum
 	later here as the others from 4 on) */
 	CHUD_INPUT_BUDGET_FRACTION = 32,
 	CHUD_INPUT_BUDGET_LEFT = 33,
+	/* (a film's, ui\chud\saved_film: its length and the time played, seconds; its progress and how far it has played,
+	shares of its length (0..1, not by the 255th: MCC's meter counts to 1); a clip's start while one is recorded - two
+	later here, as the others from 4 on) */
+	CHUD_INPUT_FILM_DURATION = 34,
+	CHUD_INPUT_FILM_POSITION = 35,
+	CHUD_INPUT_FILM_PROGRESS = 37,
+	CHUD_INPUT_FILM_BUFFERED = 38,
+	CHUD_INPUT_FILM_RATE = 39,
 
 	/* the state words */
 	CHUD_STATE_BIPED = 0x04 / 2,
@@ -303,6 +320,8 @@ enum
 	/* (Firefight's ticker, ui\chud\survival_scoreboard: the map's 0x1C - bits 0..3 the round's backing, 9..13 the waves
 	reached: wave_1 0x3E00 .. wave_5 0x2000 -) */
 	CHUD_STATE_ODST_SURVIVAL_WAVE = 20 + (0x1C - 0x16) / 2,
+	/* (ODST Firefight's skull icons: the map's word 0x14 - Halo 3's grenade pickup word -, the nine primary skulls' bits) */
+	CHUD_STATE_ODST_SKULLS = 0x14 / 2,
 
 	/* (ODST Firefight's numbers, survival_scoreboard's texts: the timer 41, the score's change 42, the players' scores
 	43..46, the skulls' multiplier 48, the score lost 54, the set 61, the lives 64, the lives given 12 - read from the
@@ -315,10 +334,15 @@ enum
 	CHUD_INPUT_ODST_SURVIVAL_SKULLS = 48,
 	CHUD_INPUT_ODST_SURVIVAL_SCORE_LOST = 54,
 	CHUD_INPUT_ODST_SURVIVAL_SET = 61,
+	/* (the round and the wave: how far through the set and the round, 0..1 - the ODST decomp's chud.cpp,
+	evaluate_external_input -; the score's multiplier 67) */
+	CHUD_INPUT_ODST_SURVIVAL_ROUND = 62,
+	CHUD_INPUT_ODST_SURVIVAL_WAVE = 63,
 	CHUD_INPUT_ODST_SURVIVAL_LIVES = 64,
 	/* (the bonus round's: its time left, its points so far) */
 	CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME = 65,
 	CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE = 66,
+	CHUD_INPUT_ODST_SURVIVAL_MULTIPLIER = 67,
 
 	CHUD_ITEM_BITMAP = 0,
 	CHUD_ITEM_TEXT,
@@ -348,6 +372,7 @@ struct chud_item
 {
 	char name[32];
 	unsigned char kind;
+	unsigned char layer;        /* (CHUD_LAYER_PARENT: its widget's) */
 	boolean hidden;             /* (its resting animation is "invisible", or the sensor's ping: not drawn) */
 	/* (ODST) its resting animation's alpha, and a texture window that slides
 	with its input (the compass: the window's share of the sprite across and down) */
@@ -400,6 +425,7 @@ struct chud_widget
 	char name[32];
 	short special;
 	unsigned char base_flags;   /* (ODST: bit 0 "die on active" - the start-up lines) */
+	unsigned char layer;
 	unsigned short state[CHUD_STATE_WORDS];
 	struct chud_placement placement;
 	long first_item, item_count;
@@ -424,6 +450,7 @@ struct chud_values
 	short grenade_counts[4];
 	short grenade;              /* (the widget's own: 0..3, NONE not a grenade's) */
 	float budget_fraction, budget_left;   /* (Forge's) */
+	float film_duration, film_position, film_progress, film_buffered, film_rate;   /* (a film's) */
 	/* (the animations', h3_hud_anims.c) the flash scalar of the widget being drawn, and the warnings that are on: the
 	bits of the state's words 0x24 (bit 1 the shields out, then a grenade kind with none left) and 0x26 (the weapon's:
 	bit 0 few rounds loaded, 1 none, 2 few spare, 3 none, 4 the battery low, 5 empty, 6 too hot) a widget flashes by */
@@ -443,6 +470,8 @@ static struct
 	long unit_definition;
 	/* Halo 3 Forge's monitor HUD, ui\chud\sandbox (NONE: none) */
 	long sandbox_definition;
+	/* the Theater's film bar, ui\chud\saved_film (NONE: none) */
+	long saved_film_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
 	/* (ODST Firefight, h3_survival.c) its score, set, waves and lives: ui\chud\survival_scoreboard (NONE: not a game of it) */
@@ -828,9 +857,10 @@ static long definition_read(struct h3_cache *cache, long tag)
 		name_read(cache, h3_cache_read32(cache, at), w->name, sizeof(w->name));
 		w->special = h3_cache_read16(cache, at + 4);
 		{
-			unsigned char const *base = h3_cache_at(cache, at + 6, 1);
+			unsigned char const *base = h3_cache_at(cache, at + 6, 2);
 
 			w->base_flags = base ? base[0] : 0;
+			w->layer = base ? base[1] : 0;
 		}
 		state_read(cache, at + 8, w->state);
 		placement_read(cache, at + 0x14, &w->placement);
@@ -865,9 +895,10 @@ static long definition_read(struct h3_cache *cache, long tag)
 				placement_read(cache, ia + 0x14, &item->placement);
 				item->hidden = animation_hides(cache, ia + 0x20);
 				{
-					unsigned char const *base = h3_cache_at(cache, ia + 6, 1);
+					unsigned char const *base = h3_cache_at(cache, ia + 6, 2);
 
 					item->base_flags = base ? base[0] : 0;
+					item->layer = base ? base[1] : CHUD_LAYER_PARENT;
 				}
 				/* (its animations played, they show and hide it) */
 				item->anim = h3_hud.odst ? NONE : h3_hud_anims_read(cache, ia + 0x20, item->name);
@@ -915,6 +946,7 @@ static boolean anchor_known(short anchor)
 {
 	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE ||
 		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11 || anchor == 29 || anchor == 30 ||
+		anchor == CHUD_ANCHOR_CURVATURE ||
 		(anchor >= 31 && anchor <= 35 && h3_hud.odst && h3_hud.survival_definition != NONE);
 }
 
@@ -1173,6 +1205,51 @@ static void globals_read(struct h3_cache *cache)
 		h3_hud.scale[1], h3_hud.sensor_offset[0], h3_hud.sensor_offset[1], h3_hud.sensor_radius, h3_hud.grenade_spacing);
 }
 
+/* (HALO_H3_HUD_*_LOG) a definition's widgets and items logged as read: names, places, shaders, inputs, states */
+static void definition_log(struct h3_cache *cache, long definition, char const *label)
+{
+	struct chud_definition const *d = &h3_hud.definitions[definition];
+	long w, k;
+
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+		char state[160];
+		int at = 0, j;
+
+		state[0] = 0;
+		for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
+			if (widget->state[j])
+				at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, widget->state[j]);
+		platform_log("h3 hud: %s widget %s special %d layer %d anchor %d offset %.0f %.0f state%s", label, widget->name, (int)widget->special,
+			(int)widget->layer, widget->placement.present ? (int)widget->placement.anchor : -1, widget->placement.offset[0],
+			widget->placement.offset[1], state);
+		for (k = widget->first_item; k < widget->first_item + widget->item_count; k++)
+		{
+			struct chud_item const *item = &h3_hud.items[k];
+
+			at = 0;
+			state[0] = 0;
+			for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
+				if (item->state[j])
+					at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, item->state[j]);
+			platform_log("h3 hud:   %s %s (string %08lx %s) bitmap %s sprite %d anchor %d origin %.1f %.1f offset %.0f %.0f scale %.2f %.2f "
+				"shader %d input %d range %d scalars %d %d %d %d colours %d %d %d %d flags %lx hidden %d anim %ld state%s",
+				item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name, item->string_id,
+				item->string_id ? h3_cache_string(cache, item->string_id) : "-",
+				item->bitmap_tag != NONE ? h3_cache_tag_name(cache, item->bitmap_tag) : "-", (int)item->sprite,
+				item->placement.present ? (int)item->placement.anchor : -1, item->placement.origin[0], item->placement.origin[1],
+				item->placement.offset[0], item->placement.offset[1], item->placement.scale[0], item->placement.scale[1],
+				(int)item->render.shader, (int)item->render.input, (int)item->render.range_input,
+				(int)item->render.output_scalar[0], (int)item->render.output_scalar[1], (int)item->render.output_scalar[2],
+				(int)item->render.output_scalar[3], (int)item->render.output_color[0], (int)item->render.output_color[1],
+				(int)item->render.output_color[2], (int)item->render.output_color[3], item->flags, (int)item->hidden, item->anim, state);
+		}
+	}
+}
+
+char const *h3_maps_directory_of(char const *name);
+
 /* (each load: what is worked out of the globals once - the curve - is worked out again) */
 static unsigned long h3_hud_load_serial;
 
@@ -1295,6 +1372,7 @@ static void h3_hud_load(void)
 	h3_hud.scenario_index = global_scenario_index;
 	h3_hud.generation = halo_map_generation;
 	h3_hud.sandbox_definition = NONE;
+	h3_hud.saved_film_definition = NONE;
 	h3_hud.scoreboard_definition = NONE;
 	h3_hud.survival_definition = NONE;
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
@@ -1327,6 +1405,9 @@ static void h3_hud_load(void)
 		long k;
 
 		h3_hud.survival_definition = survival_tag != NONE ? definition_read(cache, survival_tag) : NONE;
+		h3_survival_metagame_read(cache);
+		if (h3_hud.survival_definition != NONE && h3_hud_setting("HALO_ODST_SURVIVAL_HUD_LOG"))
+			definition_log(cache, h3_hud.survival_definition, "Firefight");
 		long first = 0, range = 0;
 
 		h3_cache_unic_range(cache, h3_cache_find_tag(cache, 'unic', "multiplayer\\in_game_survival_messages"), &first, &range);
@@ -1363,38 +1444,15 @@ static void h3_hud_load(void)
 
 		h3_hud.sandbox_definition = sandbox_tag != NONE ? definition_read(cache, sandbox_tag) : NONE;
 		if (h3_hud.sandbox_definition != NONE && h3_hud_setting("HALO_H3_HUD_SANDBOX_LOG"))
-		{
-			struct chud_definition const *d = &h3_hud.definitions[h3_hud.sandbox_definition];
-			long w, k;
+			definition_log(cache, h3_hud.sandbox_definition, "sandbox");
+	}
+	/* (the Theater's film bar, a film's: ui\chud\saved_film) */
+	{
+		long saved_film_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\saved_film");
 
-			for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
-			{
-				struct chud_widget const *widget = &h3_hud.widgets[w];
-				char state[160];
-				int at = 0, j;
-
-				for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
-					if (widget->state[j])
-						at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, widget->state[j]);
-				platform_log("h3 hud: sandbox widget %s special %d anchor %d offset %.0f %.0f state%s", widget->name, (int)widget->special,
-					widget->placement.present ? (int)widget->placement.anchor : -1, widget->placement.offset[0], widget->placement.offset[1], state);
-				for (k = widget->first_item; k < widget->first_item + widget->item_count; k++)
-				{
-					struct chud_item const *item = &h3_hud.items[k];
-
-					at = 0;
-					state[0] = 0;
-					for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
-						if (item->state[j])
-							at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, item->state[j]);
-					platform_log("h3 hud:   %s %s (string %08lx) bitmap %s sprite %d anchor %d offset %.0f %.0f shader %d input %d hidden %d state%s",
-						item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name, item->string_id,
-						item->bitmap_tag != NONE ? h3_cache_tag_name(cache, item->bitmap_tag) : "-", (int)item->sprite,
-						item->placement.present ? (int)item->placement.anchor : -1, item->placement.offset[0], item->placement.offset[1],
-						(int)item->render.shader, (int)item->render.input, (int)item->hidden, state);
-				}
-			}
-		}
+		h3_hud.saved_film_definition = saved_film_tag != NONE ? definition_read(cache, saved_film_tag) : NONE;
+		if (h3_hud.saved_film_definition != NONE && h3_hud_setting("HALO_H3_HUD_SAVED_FILM_LOG"))
+			definition_log(cache, h3_hud.saved_film_definition, "saved film");
 	}
 	/* the score display: its lines' strings by their names */
 	{
@@ -1570,6 +1628,10 @@ wide for the canvas's 616, its middle 172.5 under the view's for the canvas's 20
 widget is laid so is not known) */
 static boolean h3_hud_objective_line;
 
+/* (a widget of the flat pass is being drawn - its layer CHUD_LAYER_FLAT, the film bar's: Halo 3 draws that layer after the
+rest with the curve's amount at none, so its canvas lies straight over the HUD's frame) */
+static boolean h3_hud_flat_pass;
+
 static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 {
 	float w = h3_hud.view_width, h = h3_hud.resolution[1];
@@ -1636,7 +1698,7 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 		x = 0.5f * w + 0.5f * w * h3_hud.scale[0] * o[0];
 		y = 0.5f * h + 0.5f * h * h3_hud.scale[1] * o[1];
 	}
-	else if (h3_hud_curve.flat)
+	else if (h3_hud_curve.flat || h3_hud_flat_pass)
 	{
 		x = 0.5f * w + (x - 0.5f * w) * h3_hud.scale[0];
 		y = 0.5f * h + (y - 0.5f * h) * h3_hud.scale[1];
@@ -1730,6 +1792,24 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		}
 		break;
 	case CHUD_ANCHOR_MIDDLE: *x = 0.5f * w, *y = 0.5f * h; break;
+	/* (the flat pass's anchor, the film bar's: where the curved canvas's top middle lies between its top left and bottom
+	right corners on the screen, as a share of the flat canvas - Halo 3 works it out from the curve before it draws
+	the flat layer, so a flat widget hangs under the curved HUD's top middle) */
+	case CHUD_ANCHOR_CURVATURE:
+	{
+		boolean flat = h3_hud_flat_pass, line = h3_hud_objective_line;
+		float corner[2], far_corner[2], top[2];
+
+		h3_hud_flat_pass = h3_hud_objective_line = FALSE;
+		h3_hud_warp(0.0f, 0.0f, &corner[0], &corner[1]);
+		h3_hud_warp(w, h, &far_corner[0], &far_corner[1]);
+		h3_hud_warp(0.5f * w, 0.0f, &top[0], &top[1]);
+		h3_hud_flat_pass = flat;
+		h3_hud_objective_line = line;
+		*x = far_corner[0] - corner[0] > 1.0e-3f ? w * (top[0] - corner[0]) / (far_corner[0] - corner[0]) : 0.5f * w;
+		*y = far_corner[1] - corner[1] > 1.0e-3f ? h * (top[1] - corner[1]) / (far_corner[1] - corner[1]) : 0.0f;
+		break;
+	}
 	case CHUD_ANCHOR_TOP_EDGE: *x = 0.5f * w, *y = 0.0f; break;
 	case CHUD_ANCHOR_BOTTOM_EDGE: *x = 0.5f * w, *y = h; break;
 	/* (the equipment's point: the grenades' row, its x not in the globals
@@ -1832,6 +1912,11 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
 	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
 	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
+	case CHUD_INPUT_FILM_DURATION: return values->film_duration;
+	case CHUD_INPUT_FILM_POSITION: return values->film_position;
+	case CHUD_INPUT_FILM_PROGRESS: return values->film_progress;
+	case CHUD_INPUT_FILM_BUFFERED: return values->film_buffered;
+	case CHUD_INPUT_FILM_RATE: return values->film_rate;
 	case CHUD_INPUT_SCORE_FRIENDLY: return h3_hud_scores[0];
 	case CHUD_INPUT_SCORE_ENEMY: return h3_hud_scores[1];
 	case CHUD_INPUT_SCORE_MAXIMUM: return h3_hud_scores[2];
@@ -1847,6 +1932,12 @@ static float input_value(short input, struct chud_values const *values)
 		case CHUD_INPUT_ODST_SURVIVAL_SCORE_1: return (float)survival->score;
 		case CHUD_INPUT_ODST_SURVIVAL_SET: return (float)(survival->set < 0 ? 1 : survival->set + 1);
 		case CHUD_INPUT_ODST_SURVIVAL_LIVES: return (float)(survival->lives < 0 ? 0 : survival->lives);
+		case CHUD_INPUT_ODST_SURVIVAL_ROUND:
+			return survival->round >= 0 && survival->rounds_per_set > 1 ? (float)survival->round / (float)(survival->rounds_per_set - 1) : 0.0f;
+		case CHUD_INPUT_ODST_SURVIVAL_WAVE:
+			return survival->wave >= 0 && survival->waves_per_round > 1 ? (float)survival->wave / (float)(survival->waves_per_round - 1) : 0.0f;
+		case CHUD_INPUT_ODST_SURVIVAL_MULTIPLIER: return h3_survival_score_scale();
+		case CHUD_INPUT_ODST_SURVIVAL_SKULLS: return h3_survival_skull_bonus();
 		case CHUD_INPUT_ODST_SURVIVAL_BONUS_TIME: return (float)h3_survival_bonus_ticks_left() / 30.0f;
 		case CHUD_INPUT_ODST_SURVIVAL_BONUS_SCORE: return (float)(survival->bonus_timer_since != NONE ? survival->score - survival->bonus_score_start : 0);
 		default: break;
@@ -2150,6 +2241,15 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		}
 		break;
 	}
+	case CHUD_SHADER_METER_DOUBLE_GRADIENT:
+		/* (the film bar's meter in the Xbox 360's files: two amounts, shares of the sprite's width - scalar F the share
+		played, scalar B the film's progress. STAND-IN, to measure on an Xbox 360: drawn as MCC's files draw the same bar
+		with their gradient meter - the played share in the primary colour at the sprite's alpha, the rest clear; what the
+		second amount, the second colour (red) and scalars A, C, D and E (300, 300, 0.4, 0.6) do is not known) */
+		for (k = 0; k < 3; k++)
+			out[k] = a[k];
+		out[3] = u <= scalar[5] ? t[3] : 0.0f;
+		break;
 	case CHUD_SHADER_METER_SINGLE:
 		/* (Forge's budget meter: its value - the first scalar, the input: the money's share spent -
 		across the sprite, as Halo 3's own budget meter shows (MCC's Halo 3 Forge, public
@@ -2214,8 +2314,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	int k;
 	boolean premultiplied = hud_premultiplied(), through;
 	boolean dynamic = item->render.shader == CHUD_SHADER_METER || item->render.shader == CHUD_SHADER_METER_SHIELD ||
-		item->render.shader == CHUD_SHADER_METER_SINGLE ||
+		item->render.shader == CHUD_SHADER_METER_SINGLE || item->render.shader == CHUD_SHADER_METER_DOUBLE_GRADIENT ||
 		item->render.shader == CHUD_SHADER_METER_GRADIENT || item->render.shader == CHUD_SHADER_CROSSHAIR;
+	/* (a meter that counts to less than 255 - the film bar's, to 1: MCC's gradient meter by its most, the 360's by its
+	two shares - is made again by the texel of its width, not by the whole number) */
+	boolean shares = item->render.shader == CHUD_SHADER_METER_DOUBLE_GRADIENT;
+	float step = 1.0f;
 
 	if (!item->crop || width < 1 || height < 1)
 		return FALSE;
@@ -2227,8 +2331,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 		scalar[k] = output_scalar(&item->render, k, values);
 	/* (what the texture depends on: a meter's amounts, by the 255th) */
 	/* (a scalar that is the animations' flash is kept as it comes: definition_draw gives it by the sixteenth) */
-	key[0] = dynamic ? (item->render.output_scalar[0] == 6 ? scalar[0] : floorf(scalar[0] + 0.5f)) : 0.0f;
-	key[1] = dynamic ? (item->render.output_scalar[1] == 6 ? scalar[1] : floorf(scalar[1] + 0.5f)) : 0.0f;
+	if (shares)
+		step = 1.0f / (float)width;
+	else if (item->render.shader == CHUD_SHADER_METER_GRADIENT && scalar[4] > 0.0f && scalar[4] < 255.0f)
+		step = scalar[4] / (float)width;
+	key[0] = dynamic ? (item->render.output_scalar[0] == 6 ? scalar[0] : step * floorf(scalar[shares ? 5 : 0] / step + 0.5f)) : 0.0f;
+	key[1] = dynamic ? (item->render.output_scalar[1] == 6 ? scalar[1] : step * floorf(scalar[1] / step + 0.5f)) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
 	key[3] = dynamic ? values->flash : 0.0f;
 	/* (the display ramp changed - the brightness setting -: every texture of the item made again, none made before
@@ -2314,7 +2422,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			item->made = FALSE;
 		}
 	}
-	scalar[0] = dynamic ? key[0] : scalar[0];
+	scalar[shares ? 5 : 0] = dynamic ? key[0] : scalar[shares ? 5 : 0];
 	scalar[1] = dynamic ? key[1] : scalar[1];
 	while (tw < width + 1)
 		tw *= 2;
@@ -3217,6 +3325,70 @@ static boolean h3_hud1_scope_item(struct chud_widget const *widget, struct chud_
 	return zoom && !(zoom & 1);
 }
 
+/* a HUD text's font: it names it in the HUD's own order, here the font package's ids in that order */
+static short hud_text_font(short font)
+{
+	static short const hud_fonts[] = { 6, 5, 0, 1, 2, 3, 4, 7, 8, 9, 10 };
+
+	return font >= 0 && font < (short)NUMBEROF(hud_fonts) ? hud_fonts[font] : 4;
+}
+
+/* a number text shown as a time (its flags: bit 0 a number, the scalar its string names - "chud_out_a" the first -, and
+the time bit - 12 in an Xbox 360 map, 13 in MCC's, whose text flags count one more from there): minutes and seconds,
+hours before them when there are any, each two digits. An Xbox 360 map's text flags are not in the layout read (its
+tags' translation to MCC's leaves them out), so its film bar's two texts are taken as the times MCC's same texts
+are flagged: STAND-IN until the flags are read. FALSE: not such a text */
+static boolean film_time_text(struct chud_item const *item, float value, char *text, size_t size)
+{
+	long whole = (long)MAX(value, 0.0f), hours = whole / 3600, minutes = whole / 60 % 60, seconds = whole % 60;
+
+	if (!h3_hud.x360 && (item->flags & (FLAG(0) | FLAG(13))) != (FLAG(0) | FLAG(13)))
+		return FALSE;
+	if (hours)
+		snprintf(text, size, "%02ld:%02ld:%02ld", hours, minutes, seconds);
+	else
+		snprintf(text, size, "%02ld:%02ld", minutes, seconds);
+	return TRUE;
+}
+
+/* a film bar's time at its point: Halo 3's font of the text, a font pixel a canvas
+unit times the text's scale, the line placed by its origin - across: -1 from the point, 0 centred on it, 1 ending at
+it; down: its box, the font's ascent and descent, likewise -, in its first output colour. INFERRED: the placing by the
+origin (as the HUD's numbers'), not measured for these texts. Without Halo 3's fonts - MCC's files - this port's face,
+its capitals (11 of its pixels) 15 units tall, as tall as Halo 3's font draws these digits from an Xbox 360's files on
+this engine: STAND-IN */
+static void film_time_draw(struct chud_item const *item, char const *text, float x, float y, float size, float alpha)
+{
+	short font = hud_text_font(item->font);
+	float const *rgb = output_color(&item->render, 0);
+	float high = (float)(h3_font_ascent(font) + h3_font_descent(font)) * size;
+	float top = y - 0.5f * (item->placement.origin[1] + 1.0f) * high;
+
+	if (h3_font_ready() && text_steps_draw(text, font, x, top + (float)h3_font_ascent(font) * size, item->placement.origin[0], size, rgb, alpha, 0.0f))
+		return;
+	if (h3_font_has(H3_FONT_OURS, L'0'))
+	{
+		wchar_t wide[16];
+		float cx, cy, lx, ly, pixels, measure;
+		long count;
+
+		for (count = 0; text[count] && count < (long)NUMBEROF(wide) - 1; count++)
+			wide[count] = (wchar_t)(unsigned char)text[count];
+		wide[count] = 0;
+		h3_hud_warp(x, y, &cx, &cy);
+		h3_hud_warp(x, y + 10.0f, &lx, &ly);
+		pixels = size * (15.0f / 11.0f) * (ly - cy) / 10.0f;
+		measure = h3_font_measure(H3_FONT_OURS, wide, count) * pixels;
+		/* (its box here its capitals) */
+		h3_font_draw(H3_FONT_OURS, wide, count, cx - 0.5f * (item->placement.origin[0] + 1.0f) * measure,
+			cy + (1.0f - 0.5f * (item->placement.origin[1] + 1.0f)) * 11.0f * pixels, pixels, h3_hud_parts_color(rgb, alpha, FALSE), 0);
+	}
+	/* (no face at all: the HUD's stroke digits, as its numbers') */
+	else
+		text_draw(text, x - 0.5f * (item->placement.origin[0] + 1.0f) * text_width(text, 9.0f * size),
+			y - 0.5f * (item->placement.origin[1] + 1.0f) * 9.0f * size, 9.0f * size, rgb, alpha);
+}
+
 /* a HUD's widgets drawn for the player's values */
 static void definition_draw(short local_player_index, long definition, struct chud_values *values)
 {
@@ -3307,6 +3479,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			boolean item_holds = objective ? widget_shown : state_holds(item->state, values->state);
 
 			h3_hud_objective_line = objective;
+			/* (the film bar's layer: the flat pass - the mission's objective line is of the same layer, laid as measured) */
+			h3_hud_flat_pass = definition == h3_hud.saved_film_definition &&
+				(item->layer == CHUD_LAYER_PARENT ? widget->layer : item->layer) == CHUD_LAYER_FLAT;
 			if (!item_wanted(widget, item) || (!animated && !item_holds) || !item_point(widget, item, &x, &y, scale))
 				continue;
 			if (h3_hud1_pass && (h3_hud1_pass == 1) != h3_hud1_scope_item(widget, item))
@@ -3330,8 +3505,10 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					(item->base_flags & 8) != 0, (widget->base_flags & 1) != 0, &pose))
 					continue;
 				posed = TRUE;
-				/* (its position is to the right and up) */
-				x += pose.position[0] * parent[0];
+				/* (its position is to the right and up; the film bar's the other way across - Halo 3 adds an animation's
+				position to the sprite's own origin, so the sprite goes against it: the film's arrow runs the bar's 400 units
+				from its left end on a track of 0 to -400. The HUD's other animations keep the way they were laid: to check) */
+				x += (h3_hud_flat_pass ? -1.0f : 1.0f) * pose.position[0] * parent[0];
 				y -= pose.position[1] * parent[1];
 				grow[0] = fabsf(pose.scale[0]);
 				grow[1] = fabsf(pose.scale[1]);
@@ -3369,9 +3546,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			Without Halo 3's fonts - MCC's files - this port's small-text face, sized to stand as tall: STAND-IN) */
 			if (item->kind == CHUD_ITEM_TEXT && item->objective_text)
 			{
-				/* (a HUD text names its font in the HUD's own order: the font package's ids in that order) */
-				static short const hud_fonts[] = { 6, 5, 0, 1, 2, 3, 4, 7, 8, 9, 10 };
-				short font = item->font >= 0 && item->font < (short)NUMBEROF(hud_fonts) ? hud_fonts[item->font] : 4;
+				short font = hud_text_font(item->font);
 				float size = fabsf(scale[1]) * grow[1], high, top;
 
 				if (!objective_words || !objective_words[0])
@@ -3439,6 +3614,13 @@ static void definition_draw(short local_player_index, long definition, struct ch
 						continue;
 					text_draw(words, item->placement.origin[0] > 0.0f ? x - text_width(words, tall) : x, y - 0.5f * tall, tall,
 						output_color(&item->render, 0), alpha);
+					continue;
+				}
+				/* (the film bar's times - a number shown as a time, "02:15") */
+				if (definition == h3_hud.saved_film_definition)
+				{
+					if (film_time_text(item, value, text, sizeof(text)))
+						film_time_draw(item, text, x, y, fabsf(scale[1]), alpha);
 					continue;
 				}
 				if ((item->render.input == CHUD_INPUT_PICKUP && !posed) || item->render.input == CHUD_INPUT_ZERO)
@@ -3616,6 +3798,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			}
 		}
 		h3_hud_objective_line = FALSE;
+		h3_hud_flat_pass = FALSE;
 	}
 }
 
@@ -4073,6 +4256,10 @@ int h3_hud_draw(
 		thresholds are all 1, and the bar is not drawn at full health) */
 		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
 		values.state[CHUD_STATE_UNIT] |= 0x0100;
+		/* (Firefight's Fog skull: the motion sensor off - the unit word's bit 1 for bit 0, as Halo 3 gives its sensor's widgets
+		with the skull on, chud.cpp) */
+		if (h3_survival_skull_on(_h3_skull_fog))
+			values.state[CHUD_STATE_UNIT] = (unsigned short)((values.state[CHUD_STATE_UNIT] & ~0x0001) | 0x0002);
 		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
 		/* (Firefight, h3_survival.c: the game engine word's survival bit - 0x8000; infection 0x1000, VIP 0x0800 and
 		juggernaut 0x0100 by the widgets that ask them - and the show word's 0x40, the two survival_state asks.
@@ -4118,11 +4305,15 @@ int h3_hud_draw(
 	{
 		struct h3_survival_state const *survival = h3_survival_state();
 		short round = survival->bonus ? 3 : (short)PIN(survival->round, 0, 2), wave = (short)PIN(survival->wave, 0, 4);
+		unsigned short pickups = values.state[CHUD_STATE_ODST_SKULLS];
 
+		/* (the skulls on, for its skull icons - the word is the weapons' pickup word again after it) */
+		values.state[CHUD_STATE_ODST_SKULLS] = h3_survival_skulls();
 		/* (bit 6: the bonus round's clock up - its widget's) */
 		values.state[CHUD_STATE_ODST_SURVIVAL_WAVE] = (unsigned short)((1 << round) | (survival->wave >= 0 && !survival->bonus ?
 			1 << (9 + wave) : 0) | (survival->bonus_timer_shown ? 1 << 6 : 0));
 		definition_draw(local_player_index, h3_hud.survival_definition, &values);
+		values.state[CHUD_STATE_ODST_SKULLS] = pickups;
 	}
 	/* (a gunner - the Warthog's, the Elephant turret's, a mounted turret's: the gun of the vehicle he sits in, by
 	its Halo 3 weapon's HUD - its reticle, rounds and heat -, the gun Halo 3 makes his. He holds no weapon of his own
@@ -4246,6 +4437,48 @@ int h3_hud_sandbox_draw(
 	return TRUE;
 }
 
+/* (h3_theater_ui.inc) Halo 3's film bar - the map's ui\chud\saved_film -, its external inputs the film's as Halo 3
+fills them: its length and the time played (seconds), its progress and how far it has played (shares of its length),
+and a clip's start (a share of its length) while one is recorded. The canvas is h3_hud_canvas_begin's. FALSE when the
+map has none */
+boolean h3_hud_saved_film_draw(
+	short local_player_index,
+	float duration,
+	float position,
+	float progress,
+	float buffered,
+	float rate)
+{
+	struct chud_definition const *d;
+	struct chud_values values;
+	long w, i;
+
+	h3_hud_load();
+	if (!h3_hud.loaded || h3_hud.saved_film_definition == NONE)
+		return FALSE;
+	d = &h3_hud.definitions[h3_hud.saved_film_definition];
+	memset(&values, 0, sizeof(values));
+	values.grenade = NONE;
+	values.state[CHUD_STATE_BIPED] = 0x0001;
+	values.state[CHUD_STATE_SCREEN] = 0x0001;
+	/* (a film being played: the bit of the first state word its widgets ask - 15 in an Xbox 360 map, 14 in MCC's) */
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		values.state[0] |= h3_hud.widgets[w].state[0];
+		for (i = h3_hud.widgets[w].first_item; i < h3_hud.widgets[w].first_item + h3_hud.widgets[w].item_count; i++)
+			values.state[0] |= h3_hud.items[i].state[0];
+	}
+	values.film_duration = duration;
+	values.film_position = position;
+	values.film_progress = PIN(progress, 0.0f, 1.0f);
+	values.film_buffered = PIN(buffered, 0.0f, 1.0f);
+	values.film_rate = rate;
+	/* (its animations on the clock of the HUD drawn before it - none begun here: a HUD begun for no unit would start
+	the watched player's HUD's animations over with every frame) */
+	definition_draw(local_player_index, h3_hud.saved_film_definition, &values);
+	return TRUE;
+}
+
 #endif
 
 /* (h3_warm.c, the loading screen still up) the level's HUD read now, as its first draw reads it */
@@ -4264,6 +4497,22 @@ boolean h3_hud_parts_ready(void)
 unsigned long h3_hud_parts_serial(void)
 {
 	return h3_hud_load_serial;
+}
+
+/* (h3_theater.c) the canvas set for the view being drawn without the HUD itself (the Theater's film bar and control
+pad over a view with no HUD): FALSE when Halo 3's HUD is not read for this level */
+boolean h3_hud_canvas_begin(void)
+{
+	float width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	float height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+
+	h3_hud_load();
+	if (!h3_hud.loaded || width < 16.0f || height < 16.0f || h3_hud.resolution[1] <= 0.0f)
+		return FALSE;
+	h3_hud.view_scale = height / h3_hud.resolution[1];
+	h3_hud.view_width = width / h3_hud.view_scale;
+	h3_hud.view_height = h3_hud.resolution[1];
+	return TRUE;
 }
 
 struct h3_cache *h3_hud_parts_cache(void)

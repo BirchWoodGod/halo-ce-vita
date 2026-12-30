@@ -7043,6 +7043,8 @@ H2_ALIGN static void h3_effects_targets_check(struct region *r, unsigned long in
 /* (h3_water.c reads it: TRUE when the level's projectiles' water impacts are
 Halo 3's own effects, made here) */
 boolean h3_effects_water_impacts = FALSE;
+/* (a kept level brings it back: h2_make_state.h) */
+H2_MAKE_STATE(h3_effects_water_impacts);
 
 /* (HALO_H3_FX_FINGERPRINT, h3_fx_tags.h) what was made, hashed: the Halo 2
 effects, emitters, sheets (their baked bitmaps' bytes too), targets,

@@ -4283,7 +4283,7 @@ static void player_examine_nearby_vehicle(
 			}
 		}
 		else if (!TEST_FLAG(vehicle->vehicle.flags, _vehicle_upending_bit) &&
-			(HALO2(h2_spec_flip_level() ? h2_spec_flip_reach(player->unit_index, vehicle_index) : /* port: a Halo 2 level offers the flip driver or not, within 0.2 wu of touching */) vehicle->unit.driver_object_index == NONE) HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle is righted from the side its underside faces (spec h3/vehicles.md V2-F3) */ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index); h3_spec_vehicle_flip_allowed(vehicle_index, player_get(player_index)->unit_index); })))
+			(HALO2((!h2_spec_flip_level() || h2_spec_flip_reach(player->unit_index, vehicle_index)) && /* port: a Halo 2 level offers the flip within 0.2 wu of touching, still only with no driver (Kirk's player_interaction.cpp player_evaluate_vehicle_interaction @retail 0x151430) */) vehicle->unit.driver_object_index == NONE) HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle is righted from the side its underside faces (spec h3/vehicles.md V2-F3) */ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index); h3_spec_vehicle_flip_allowed(vehicle_index, player_get(player_index)->unit_index); })))
 		{
 			player_set_action_result(
 				player_index,
@@ -4960,6 +4960,7 @@ void players_update_before_game(
 		mpbots_update_actions(actions);
 #endif
 		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
+		HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film records the tick's actions, or puts its own in their place (port/linux/game/halo2/h3_film.c) */ void h3_film_actions(struct player_action *); h3_film_actions(actions); })
 		while (player = data_iterator_next(&iterator))
 		{
 			action_index = (short)iterator.datum_index;

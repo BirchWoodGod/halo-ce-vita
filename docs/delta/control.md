@@ -83,10 +83,14 @@ Optional and outbound: the server dials the site; no port is opened.
    and sends the public key and the secret over HTTPS (the site's
    certificate checked): `POST /v1/control/link/start` `{"public_key",
    "secret", "name", "version"}` answers `{"code", "expires", "token"}`.
-2. The owner signs in on the site and enters the code at `/servers/link`
+2. The owner signs in on the site and enters the code at Add a server
+   (`https://chupathingy.org/account/servers/add?code=<code>`, the page the
+   server prints; another network's server prints `<site>/servers/link`)
    (good 10 minutes, once). The server asks `POST /v1/control/link/status`
-   `{"token"}` every 3 s until `{"state": "linked", "server_id", "owner"}`,
-   and keeps `delta_link.key` (0600).
+   `{"token"}` every 5 s until `{"state": "linked", "server_id", "owner"}`,
+   and keeps `delta_link.key` (0600). On a 429 (too many requests from the
+   address) the server waits as long as `Retry-After` says (60 s if it says
+   none, 600 s at most) before its next link check or poll, and logs it once.
 3. Then every few seconds, `POST /v1/control/poll`, signed:
    `{"server_id", "time", "nonce", "payload", "signature"}`, the signature
    Ed25519 over `"delta control request v1\n" + path + "\n" + server_id +
@@ -182,8 +186,10 @@ put itself in, and the site leaves alone a linked server in matchmaking mode
 that isn't in its pool. Everything is additive: an older site never sends a match, and an
 older server never shows `status.match`, so it never gets one.
 
-- **The server's status** adds `"match": {"state", "playlists", "files"?, "stamp"?, "bots"?,
-  "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `files` is a Halo 2
+- **The server's status** adds `"match": {"state", "playlists", "files"?, "stamp"?, "bots"?, "veto"?,
+  "id"?, "places"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `places` is
+  how many of the match's places (the answer's `players`) the server holds
+  (below, Later searchers). `files` is a Halo 2
   or Halo 3 server's set of files (`mcc`, `xbox` or `xbox360`): the site
   gives it no playlist that needs another set. `stamp` is a Halo 2 or Halo 3
   server's build stamp (a number), which every machine that plays there must
@@ -197,7 +203,7 @@ older server never shows `status.match`, so it never gets one.
   machines showed a good ticket. `refused` is `{"id", "reason"}` for a match
   it could not take (a map it doesn't have, a playlist it doesn't play).
 - **The site's answer** adds `"match": {"id", "playlist", "map",
-  "game_type", "teams", "min_players", "bots"?, "expires", "now", "ticket_key",
+  "game_type", "teams", "min_players", "bots"?, "loadout"?, "expires", "now", "ticket_key",
   "players": [{"account", "slot", "team", "players", "kind"}]}` to an idle
   server, again each poll until the status shows that `id`. `now` is the
   site's clock (Unix seconds): the server checks the tickets' times by it.
@@ -228,6 +234,40 @@ older server never shows `status.match`, so it never gets one.
   match only to a server whose status says `"bots": true`, so an older
   server never gets one. Bots need no ticket and are never in the result.
   `HALO_DEDICATED_MATCHMAKING_BOTS=false` turns them off on a server.
+- **Veto.** A playlist with a veto (Halo 3's hopper `veto_enabled`) adds
+  `"veto": {"vetoes", "seconds"?, "percent"?, "picks": [{"map",
+  "game_type"}]}` to the match: 1 to 3 vetoes (no more than the picks),
+  10 seconds and 51% (more than half) unless it says. Once the match's
+  players are in, the server shows the pick and holds the countdown while
+  they vote with `!veto` or their lobby's veto (peer.md, Votes). A passed
+  veto plays the next pick the server can play, offered again while
+  vetoes are left; then the countdown runs. The result adds `"map"`,
+  `"game_type"` and `"vetoed"` (the vetoes that passed) when a veto
+  changed the game. The site sends a veto only to a server whose status
+  says `"veto": true`; an older server would play the first pick. A
+  playlist that copies Halo 2's original sends none: Halo 2's matchmaking
+  had no veto.
+- **Loadout.** `"loadout": "br"` (Halo 2, Halo 3): the battle rifle
+  start. Each new body has the battle rifle in hand and keeps the game
+  type's other weapon. On Halo 2's maps, which start most game types with
+  the SMG alone, the SMG goes beside it: the BR and SMG start of Halo 2's
+  matchmaking. On Halo 3's maps, which start with the assault rifle
+  alone, the battle rifle is alone too, as Halo 3's own variants with a
+  battle rifle primary left it. A Halo 3 role
+  with weapons of its own (a zombie's sword, a VIP's magnum) keeps them.
+  Left out, the game type's own weapons. An older server doesn't read it
+  and plays the game type's own; a Halo 1 game never has it.
+- **Later searchers** (chupathingyce #4128). The site may send the match
+  taken again, the same `id`, with more `players` at the end: players who
+  searched after it formed, filling its open places. The server takes them
+  while the match waits or plays, if the playlist, map, game type, loadout
+  and teams are the same, every player it holds is still there as it was, there are
+  at most 16 places, and their players fit the game. Bots make room: they
+  never take a reserved place, so each later player in the game replaces
+  one. The status's `places` then says the new count, and the site stops
+  sending it. Otherwise the server keeps the match it has and logs it. An
+  older server ignores the match sent again, and its status has no
+  `places`, so the site knows not to grow it.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
   at least `min_players`. Fewer, and the match ends unplayed: its `result`
   says `"completed": false, "reason": "no_players"`, and the site puts its

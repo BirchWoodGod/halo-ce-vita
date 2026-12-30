@@ -378,8 +378,13 @@ boolean unit_get_seat_entrance_point(long unit_index, long target_unit_index, sh
 /* the most places a bot roams to (player starting locations, item spawns) */
 #define MPBOTS_MAXIMUM_ROAM_POINTS 96
 /* the path searches asked for at once, whose answers wait for their bots
-(a search's state is 80 KB: the engine's 1024 nodes, heap and table) */
+(a search's state is 80 KB: the engine's 1024 nodes, heap and table); port:
+one on the original Xbox, whose searches run in the tick, for its memory */
+#ifdef HALO_CONSOLE_MPBOTS
+#define MPBOTS_SEARCH_SLOTS 1
+#else
 #define MPBOTS_SEARCH_SLOTS 3
+#endif
 /* the bots' size as the path searches know it (a biped's radius) */
 #define MPBOTS_PATH_RADIUS 0.25f
 /* the most teleporters a map's bots use (Chiron TL34 has 30), and ladders
@@ -1717,6 +1722,16 @@ long mpbots_bot_of_machine(long machine_index)
 
 int mpbots_machine_is_bot(long machine_index)
 {
+#ifdef HALO_HALO2
+	/* (a Halo 3 film played back: the machines of its bots, which the film plays:
+	port/linux/game/halo2/h3_film.c) */
+	{
+		boolean h3_film_machine_is_bot(long machine_index);
+
+		if (h3_film_machine_is_bot(machine_index))
+			return TRUE;
+	}
+#endif
 	return mpbots_bot_of_machine(machine_index) != NONE;
 }
 
@@ -3866,7 +3881,15 @@ static void mpbots_helper_start(void)
 	/* (the map's navigation lets its walkable copy go only once the
 	searches reading it are stopped) */
 	ai_nav_set_release(mpbots_paths_release);
+#ifdef HALO_CONSOLE_MPBOTS
+	/* port: (the game's allocator there, whose free mpbots_console_release
+	gives it back with: calloc is the C library's) */
+	mpbots_globals.search_slots = (struct mpbots_search *)malloc(MPBOTS_SEARCH_SLOTS * sizeof(struct mpbots_search));
+	if (mpbots_globals.search_slots)
+		memset(mpbots_globals.search_slots, 0, MPBOTS_SEARCH_SLOTS * sizeof(struct mpbots_search));
+#else
 	mpbots_globals.search_slots = (struct mpbots_search *)calloc(MPBOTS_SEARCH_SLOTS, sizeof(struct mpbots_search));
+#endif
 	/* (no memory for the searches: the bots stand where they are, no path
 	is asked for (mpbots_search_ask) and no helper thread starts) */
 	if (!mpbots_globals.search_slots)
@@ -3890,6 +3913,19 @@ static void mpbots_helper_start(void)
 	}
 	platform_log("mpbots: path searches %s", mpbots_helper.synchronous ? "in the tick" : "on a helper thread");
 }
+
+#ifdef HALO_CONSOLE_MPBOTS
+/* port: the original Xbox lets its bots go when its hosted game ends
+(Warthog's game/xbox_bots.c): their searches' memory is freed, and the next
+game with bots asks for it again. The searches run in the tick there, so
+none is under way. */
+void mpbots_console_release(void)
+{
+	free(mpbots_globals.search_slots);
+	mpbots_globals.search_slots = NULL;
+	mpbots_helper.started = FALSE;
+}
+#endif
 
 /* port: (teleporters as shortcuts, below) */
 static boolean mpbots_shortcut_same_goal(struct mpbots_bot *bot, real_point3d const *position);
@@ -9120,6 +9156,14 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 		{
 			return;
 		}
+#ifdef HALO_HALO2
+		/* (a Halo 3 film records it: halo2/h3_film.c) */
+		{
+			void h3_film_bot_enters_seat(long unit_index, long vehicle_index, long seat_index);
+
+			h3_film_bot_enters_seat(unit_index, bot->vehicle_index, bot->vehicle_seat_index);
+		}
+#endif
 		unit_enter_seat(unit_index, bot->vehicle_index, bot->vehicle_seat_index);
 	}
 }
@@ -10581,6 +10625,15 @@ void mpbots_update_actions(struct player_action *actions)
 
 	if (!game_engine_running() || !mpbots_play_here())
 		return;
+#ifdef HALO_HALO2
+	/* (a Halo 3 film played back plays its bots' actions itself: halo2/h3_film.c) */
+	{
+		boolean h3_film_playing(void);
+
+		if (h3_film_playing())
+			return;
+	}
+#endif
 	started = mpbots_time_us();
 	mpbots_profile_enabled();
 	mpbots_globals.skill = mpbots_skill();

@@ -133,8 +133,12 @@ static void test_read(void)
 		hello.table_serial == DREF_NO_TABLES && hello.key.platform == DREF_PLATFORM_N64 &&
 		hello.key.join_players == 8 && hello.key.memory_class == 3 && !strcmp(hello.build, "n64-port 0.1") &&
 		hello.modes == 0 && hello.local_players == 1);
+	CHECK(hello.capabilities_2 == 0 && hello.title_features == 0);
+	/* (a HELLO of a build before the second word: the rest as it was) */
+	CHECK(dref_hello_read(golden_hello_port + DREF_HEADER_SIZE, header.length - 8, &hello) &&
+		hello.local_players == 1 && hello.capabilities_2 == 0);
 	/* (a HELLO of a build before the local players: read as 0) */
-	CHECK(dref_hello_read(golden_hello_port + DREF_HEADER_SIZE, header.length - 4, &hello) &&
+	CHECK(dref_hello_read(golden_hello_port + DREF_HEADER_SIZE, header.length - 12, &hello) &&
 		hello.local_players == 0);
 	/* (a length that is not the datagram's: not a header) */
 	CHECK(!dref_header_read(golden_hello_port, (int)sizeof(golden_hello_port) - 1, &header));
@@ -144,8 +148,11 @@ static void test_read(void)
 	CHECK(hello.capabilities == 0x03FBEDDFu && hello.agreed == 1 && hello.machine_index == DREF_NO_MACHINE &&
 		hello.table_serial == 12 && hello.key.flags == 0x02 && !strcmp(hello.build, "0.9.2 server") &&
 		hello.modes == 3);
+	CHECK(hello.capabilities_2 == 0 && hello.agreed_2 == 0 && hello.title_features_agreed == 0);
+	/* (a WELCOME of a build before the second word: its modes still read) */
+	CHECK(dref_welcome_read(golden_welcome + DREF_HEADER_SIZE, header.length - 16, &hello) && hello.modes == 3);
 	/* (a WELCOME of a build before the modes: read as 0) */
-	CHECK(dref_welcome_read(golden_welcome + DREF_HEADER_SIZE, header.length - 4, &hello) && hello.modes == 0);
+	CHECK(dref_welcome_read(golden_welcome + DREF_HEADER_SIZE, header.length - 20, &hello) && hello.modes == 0);
 
 	CHECK(dref_header_read(golden_roster, (int)sizeof(golden_roster), &header) && header.type == DREF_ROSTER);
 	payload = golden_roster + DREF_HEADER_SIZE;
@@ -155,7 +162,10 @@ static void test_read(void)
 	CHECK(entry.machine_index == 2 && entry.flags == 0x03 && entry.capabilities == 1 &&
 		entry.key.platform == DREF_PLATFORM_N64 && entry.key.join_players_opt_in == 16);
 	CHECK(!dref_roster_entry(payload, header.length, 2, &entry));
-	CHECK(!dref_roster_read(payload, header.length - 1, &roster));
+	CHECK(roster.room_capabilities_2 == 0);
+	/* (a ROSTER of a build before the second word: its entries still read) */
+	CHECK(dref_roster_read(payload, header.length - 4, &roster) && roster.count == 2);
+	CHECK(!dref_roster_read(payload, header.length - 5, &roster));
 }
 
 static void test_advert(void)
@@ -316,7 +326,7 @@ static void test_roster_write(void)
 	CHECK(!dref_roster_write(out, (int)sizeof(out), header.session, &roster, entries, 33));
 	CHECK(!dref_roster_write(out, (int)sizeof(out), header.session, &roster, NULL, 1));
 	size = dref_roster_write(out, (int)sizeof(out), 7, &roster, entries, 0);
-	CHECK(size == DREF_HEADER_SIZE + 12 && dref_header_read(out, size, &header) && header.type == DREF_ROSTER);
+	CHECK(size == DREF_HEADER_SIZE + 12 + 4 && dref_header_read(out, size, &header) && header.type == DREF_ROSTER);
 }
 
 static void test_join_mark(void)

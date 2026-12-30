@@ -26,9 +26,32 @@ Anything that fails a check is refused with one log line and the set in
 use is kept: the cached one, else none, when each title shows what it
 shows today. The site serves none yet: then nothing changes.
 
+The test channel: a tester (network.game_files_test on) asks for the
+title's test set first, at /v2/files/<title>/<language>/manifest?channel=test
+(its signature and files likewise) with the device's token. The network
+answers it only for a device whose profile has the testers' grant; any
+other answer, or none there, and the main set is used, as for everyone.
+A test set's manifest says "channel": "test" in its signed bytes, has its
+own serials and its own cache (delta_game_files/<title>/<language>-test/),
+so the main set's serial is never measured against it and going back to
+the main channel is never a rollback.
+
 What reads them now: the message of the day and tips, on the Guide's
-toast at the main menu (game/guide.c), in every title. The rest of the
-kinds are fetched and cached for their readers to come.
+toast at the main menu (game/guide.c), in every title; the JSON kinds
+through their readers (game_files_readers.h), for Halo CE and Halo 2:
+
+- network settings (network.json): each title's table of settings it may
+  set (delta_config_files.c), a playlist's over the title's. Halo CE and
+  Halo 2's event samples and their most (event_upload.c) take them when
+  the player or the server's operator hasn't chosen their own; Halo 2's
+  search tuning is read with the original's values for the searches and
+  ranks to come;
+- playlists (playlists.json): the playlists' names in the set's language,
+  over the site's (FIND GAME and Halo 2's OptiMatch, browser.c);
+- game sets (game_sets.json) and ban texts (ban_texts.json): read for the
+  playlists v2 and bans services to come.
+
+Halo 3's readers are the Halo 3 port's.
 
 The fetching and the cache go through struct delta_config_files_io
 (adapters/game_files_io.c fills it with today's calls; a test with its
@@ -100,6 +123,25 @@ int delta_config_motd(int title, char *heading, int heading_size, char *line, in
 round: DELTA_SERVICE_OK, else _OFFLINE */
 int delta_config_tip(int title, unsigned int pick, char *text, int size);
 
+/* ---------- the JSON kinds (game_files_readers.h reads them; any thread) */
+
+struct game_files_game_set;
+
+/* a network setting of the title (its table's name, delta_config_files.c)
+for playlist (NULL or "": the title's) into *value: DELTA_SERVICE_OK with
+the set's value, _OFFLINE with the built-in one (no set, no network.json,
+or one that doesn't read), _BAD for a name not in the title's table */
+int delta_config_setting(int title, const char *playlist, const char *name, long long *value);
+/* a playlist's name and line in the set's language (playlists.json):
+DELTA_SERVICE_OK, else _OFFLINE (both "") */
+int delta_config_playlist_text(int title, const char *playlist, char *name, int name_size, char *description,
+	int description_size);
+/* a game set by its ID (game_sets.json): DELTA_SERVICE_OK, else _OFFLINE */
+int delta_config_game_set(int title, const char *id, struct game_files_game_set *set);
+/* the text of a ban's reason number (ban_texts.json): DELTA_SERVICE_OK,
+else _OFFLINE ("") */
+int delta_config_ban_text(int title, int reason, char *text, int size);
+
 /* ---------- fetching (the game list's thread alone) */
 
 struct delta_config_files_io
@@ -123,6 +165,12 @@ struct delta_config_files_io
 	unsigned long (*now)(void);
 	/* the keys a manifest is taken from (game_files_delta_keys()) */
 	const struct game_files_keys *keys;
+	/* the channel asked for first: "" (or NULL) the main one,
+	GAME_FILES_TEST_CHANNEL a tester's (network.game_files_test) */
+	const char *(*channel)(void);
+	/* a GET as get, with this device's token: a channel's sets are only
+	for the devices the network grants it (NULL: the main channel alone) */
+	int (*get_granted)(const char *url, char *response, int size, int *length, char *error, int error_size);
 };
 
 /* what a fetch came to */

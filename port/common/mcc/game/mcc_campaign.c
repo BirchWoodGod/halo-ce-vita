@@ -530,11 +530,30 @@ static void mcc_physics_reset_evaluate(short function, long thread, boolean init
     hs_return(thread,0);
 }
 
+/* MCC's improved nav points ("breadcrumbs") are off unless the player's
+ * setting (game.mcc_nav_points, off as MCC ships it) or the map's override
+ * (breadcrumbs_navpoints_enabled_override, a map global: mcc_scripts.c)
+ * turns them on. This is availability, not whether a marker exists. */
+int config_boolean(char const *name);
+static boolean mcc_breadcrumbs_active(void)
+{
+    long *value;
+    return config_boolean("game.mcc_nav_points") ||
+        (hs_runtime_scenario_global("breadcrumbs_navpoints_enabled_override",&value)==_hs_type_boolean &&
+         value && *value);
+}
+
+/* (8, 10 and 12: the breadcrumbs_deactivate_* functions; 7, 9 and 11
+ * activate) */
+static boolean mcc_nav_deactivation(int offset)
+{
+    return offset==8 || offset==10 || offset==12;
+}
+
 static void mcc_breadcrumbs_active_evaluate(short function, long thread, boolean initialize)
 {
     (void)function;(void)initialize;
-    /* This is feature availability, not whether a marker currently exists. */
-    hs_return(thread,TRUE);
+    hs_return(thread,mcc_breadcrumbs_active());
 }
 
 /* MCC integer operators use 32-bit values, including a zero-filling right
@@ -741,7 +760,10 @@ static void mcc_nav_evaluate(short function, long thread, boolean initialize)
 {
     long *args=hs_macro_function_evaluate(function,thread,initialize);
     if (!args) return;
-    if (mcc_campaign_owned && game_connection()!=_game_connection_network_client) switch (function-MCC_HS_CAMPAIGN_FIRST) {
+    /* (activations do nothing while breadcrumbs are off; deactivations
+     * always run, so a marker made while they were on still goes) */
+    if (mcc_campaign_owned && game_connection()!=_game_connection_network_client &&
+        (mcc_nav_deactivation(function-MCC_HS_CAMPAIGN_FIRST) || mcc_breadcrumbs_active())) switch (function-MCC_HS_CAMPAIGN_FIRST) {
     case 7: {
         real_point3d position;
         position.x=mcc_campaign_argument(args[2]);position.y=mcc_campaign_argument(args[3]);position.z=mcc_campaign_argument(args[4]);

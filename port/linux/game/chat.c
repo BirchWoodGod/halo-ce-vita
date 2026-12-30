@@ -256,6 +256,8 @@ static struct
 	server's) */
 	boolean host_cooldown_set;
 	int host_cooldown;
+	/* each pause twice the last (delta_chat_strikes.h) */
+	boolean host_cooldown_grows;
 	/* a dedicated server's welcome (empty: none), and the machines sent it
 	since their player joined */
 	char host_welcome[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
@@ -514,6 +516,33 @@ static void note(char const *text)
 
 	wide_from_ascii(text, wide, TEXT_LENGTH);
 	log_add(_entry_note, 0, NO_TEAM, NONE, NULL, wide);
+}
+
+/* the log's last lines, newest last, as UTF-8 "name: text" (a notice's
+text alone), for a second screen (second_screen.c): their count */
+int chat_recent_lines(char lines[][160], int maximum)
+{
+	long index, first = (long)chat.log_count - LOG_LINES;
+	int count = 0;
+
+	if (first < (long)chat.log_count - maximum)
+		first = (long)chat.log_count - maximum;
+	if (first < 0)
+		first = 0;
+	for (index = first; index < (long)chat.log_count && count < maximum; index++)
+	{
+		struct chat_entry const *entry = &chat.log[index % LOG_LINES];
+		int length = 0;
+
+		if (entry->name[0])
+		{
+			length = wide_to_utf8(entry->name, NAME_LENGTH, lines[count], 160);
+			length += snprintf(lines[count] + length, (size_t)(160 - length), ": ");
+		}
+		wide_to_utf8(entry->text, TEXT_LENGTH, lines[count] + length, 160 - length);
+		count++;
+	}
+	return count;
 }
 
 void chat_note(char const *text)
@@ -1052,6 +1081,7 @@ static void host_settings(void)
 	chat.host_filtering = filtering;
 	delta_peer_game_set_chat_mode(mode, filtering ? DELTA_CHAT_CONFIG_FILTERED : 0);
 	delta_peer_game_set_chat_cooldown(chat.host_cooldown_set ? chat.host_cooldown : DELTA_PEER_CHAT_COOLDOWN / 1000);
+	delta_peer_game_set_chat_grows(chat.host_cooldown_grows);
 }
 
 /* the welcome, sent once to each machine whose player joined since (a
@@ -1186,6 +1216,17 @@ void chat_host_set_cooldown(int seconds)
 	chat.host_cooldown_set = TRUE;
 	chat.host_cooldown = seconds < 0 ? 0 : seconds;
 	delta_peer_game_set_chat_cooldown(chat.host_cooldown);
+}
+
+void chat_host_set_cooldown_grows(int grows)
+{
+	chat.host_cooldown_grows = grows ? TRUE : FALSE;
+	delta_peer_game_set_chat_grows(chat.host_cooldown_grows);
+}
+
+int chat_host_cooldown_grows(void)
+{
+	return chat.host_cooldown_grows;
 }
 
 int chat_host_cooldown(void)
@@ -1514,8 +1555,8 @@ static void bridge_up(long machine_index, void const *entry, int size)
 		reason = _delta_chat_refused_bad_text;
 	else
 	{
-		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
-			line.text, length, &paused);
+		reason = delta_chat_bridge_take_grows(&chat.bridge_budgets[machine], now,
+			(delta_u32)chat_host_cooldown() * 1000u, chat.host_cooldown_grows, line.text, length, &paused);
 		if (!reason)
 		{
 			struct player_datum *speaker = distributed_player((short)line.player);
@@ -1659,8 +1700,8 @@ static void bridge_lobby_up(long machine_index, void const *entry, int size)
 		reason = _delta_chat_refused_bad_text;
 	else
 	{
-		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
-			line.text, length, &paused);
+		reason = delta_chat_bridge_take_grows(&chat.bridge_budgets[machine], now,
+			(delta_u32)chat_host_cooldown() * 1000u, chat.host_cooldown_grows, line.text, length, &paused);
 		if (!reason)
 			reason = host_line(machine, line.player, scope, line.text, length);
 	}
@@ -2418,6 +2459,13 @@ static void test_step(void)
 }
 
 /* ---------- each frame */
+
+/* (network_test.c's HALO_NETWORK_TEST_SAY: a test's player says a line to
+everyone, as typed) */
+void chat_test_say(char const *text)
+{
+	say(_delta_chat_scope_all, text, (int)strlen(text));
+}
 
 void chat_update(void)
 {

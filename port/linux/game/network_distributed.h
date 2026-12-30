@@ -92,6 +92,11 @@ enum
 	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
 	build without it drops it as a kind it does not know */
 	_distributed_message_h2_build_stamp = 57,
+	/* (Halo 2 mode) held for a client's ask that its host boot a betrayer
+	(halo2/h2_betrayal.c; the original's simulation_event_request_player_boot).
+	Nothing sends it yet; a build without it drops it as a kind it does not
+	know. Kept whatever the build, as the ones above */
+	_distributed_message_h2_boot_request = 59,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every
 	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
@@ -176,6 +181,16 @@ enum
 	has. A host announcing 36 or later sends it: stock, or from 38 each
 	machine's own (6) */
 	_distributed_message_shield_effects = 91,
+	/* (Halo 3 mode) Forge with more than one machine (forge/game/
+	forge_network.inc, game.forge_hosted): the host's layout, reliably to
+	its clients - each object placed (once let go), moved (where it was let
+	go, once at rest) or deleted, each of the map's own objects deleted,
+	each palette kind's run-time minimum and maximum -, and the whole of it
+	to a machine that has loaded; a client's placing, moving and deleting
+	asked of the host, reliably, which does them and tells everyone. Halo CE
+	and Halo 2 games send and take none of it; a build without it drops it as
+	a kind it does not know. 92: the next after the shield effects */
+	_distributed_message_h3_forge_edits = 92,
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
 };
@@ -391,6 +406,10 @@ server's allow_shield_look, set; a player's host's network.allow_shield_look;
 always in online co-op */
 void network_distributed_set_shield_look_allowed(boolean allowed);
 boolean network_distributed_host_allows_shield_look(void);
+/* the host's kill feed policy (OpenCE's message 114): a dedicated server's
+kill_feed, set; a player's host's network.kill_feed (both on unless set) */
+void network_distributed_set_kill_feed_allowed(boolean allowed);
+boolean network_distributed_host_allows_kill_feed(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -488,6 +507,8 @@ void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long
 #endif
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
+/* (the host) a vehicle's own looping effect pushes it this tick */
+void network_objects_note_own_push(long vehicle_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by
 how near that machine's players are (network_actors.c) */
 short network_objects_send_period(long machine_index, real_point3d const *position);

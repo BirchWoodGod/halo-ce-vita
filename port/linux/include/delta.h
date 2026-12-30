@@ -278,6 +278,27 @@ enum delta_capability
 	NUMBER_OF_DELTA_CAPABILITIES
 };
 
+/* The second capability word: bits 32 to 63, carried in HELLO's and
+WELCOME's trailing bytes and after ROSTER's entries (docs/delta/peer.md,
+The second capability word). A value here is the bit's place in the second
+word (bit 32 is 0). Every one is a proposal (docs/delta/registry.md): no
+build offers them yet */
+enum delta_capability_2
+{
+	/* (32) Halo 1 on Delta: shots as fire events, the host decides every
+	hit (#4116) */
+	_delta_capability_2_fire_events = 0,
+	/* (33) Halo 1 on Delta: unit states as the fields that changed (#4228) */
+	_delta_capability_2_unit_changes = 1,
+	/* (34) the bandwidth and relevance module's budget (#4227) */
+	_delta_capability_2_bandwidth = 2,
+	/* (35) party voice outside a game (docs/delta/peer.md, Party voice;
+	src/party_voice_rules.h): held, nothing sends it yet */
+	_delta_capability_2_party_voice = 3,
+
+	NUMBER_OF_DELTA_CAPABILITIES_2
+};
+
 /* The platform registry: one byte in every machine's platform key. A
 number is never reused; new platforms are added at the end. */
 enum delta_platform

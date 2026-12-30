@@ -1321,10 +1321,12 @@ static void h3_tag_map_dump_more(
 	}
 }
 
-/* (HALO_H2_TAG_MAP_DUMP, Halo 3) the level's objects as they stand once its
-digest is made: each one's type, key (a made object's by its shape) and
-place, in <folder>/<map>.objects.txt, for a test's comparison of two sets */
-static void h3_tag_map_dump_objects(void)
+/* (HALO_H2_TAG_MAP_DUMP) the level's objects as they stand once its digest
+is made: each one's index, type, key (a Halo 3 made object's by its shape)
+and place, in <folder>/<map>.objects.txt, for a test's comparison of two
+sets. Messages name an object by its index, so the two sets' lists must
+match line for line */
+static void h2_tag_map_dump_objects(void)
 {
 	char const *folder = getenv("HALO_H2_TAG_MAP_DUMP");
 	char const *map = cache_file_loaded_map_name();
@@ -1347,8 +1349,8 @@ static void h3_tag_map_dump_objects(void)
 	object_iterator_new(&iterator, _object_mask_all, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
-		fprintf(file, "%d\t%08x\t(%.2f %.2f %.2f)\t%s\n", (int)object->object.type,
-			h3_tag_map_placement_key(object->definition_index), (double)object->object.position.x,
+		fprintf(file, "%d\t%d\t%08x\t(%.2f %.2f %.2f)\t%s\n", (int)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index),
+			(int)object->object.type, h3_tag_map_placement_key(object->definition_index), (double)object->object.position.x,
 			(double)object->object.position.y, (double)object->object.position.z, tag_get_name(object->definition_index));
 	}
 	fclose(file);
@@ -1465,9 +1467,9 @@ unsigned long h2_tag_map_digest(void)
 	if (!h2_tag_map.digest)
 		h2_tag_map.digest = 1;
 	h2_tag_map.digest_generation = halo_map_generation;
+	h2_tag_map_dump_objects();
 	if (halo2_mode_game() == 3)
 	{
-		h3_tag_map_dump_objects();
 		platform_log("halo3: this level's play digest %06lx (its collision, %ld start points, %ld flags, %ld netgame items,"
 			" %ld placed objects, %ld weapons, the globals; so far after each: %06lx %06lx %06lx %06lx %06lx %06lx %06lx)",
 			h2_tag_map.digest, (long)scenario->players.count, (long)scenario->netgame_flags.count,

@@ -8,6 +8,7 @@ browser's buffer ends an answer), given to every one of them.
 
 #include "../src/delta_profile.h"
 #include "../src/social.h"
+#include "../src/delta_services/delta_file_share.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,27 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 	delta_profile_parse_social(text, &state);
 	delta_profile_parse_party(text, &state);
 	{
+		struct delta_file_share share;
+		struct delta_file_slot files[8];
+		long long bytes_used = 0;
+		int count, k;
+
+		/* (files read are ones this copy can name and check, no more than
+		room for; the slots never fewer than those used) */
+		count = delta_profile_parse_file_share(text, &share, &bytes_used, files, 8);
+		if (count < -1 || count > 8)
+			__builtin_trap();
+		if (count >= 0 && (share.used < 0 || share.used > share.slots || share.quota_bytes < 0 || bytes_used < 0))
+			__builtin_trap();
+		for (k = 0; k < count; k++)
+		{
+			if (files[k].slot < 1 || files[k].size <= 0 || !files[k].title || !files[k].kind || files[k].state < 0 ||
+				strlen(files[k].id) != 17 || strlen(files[k].sha256) != 64 || !files[k].name[0] ||
+				strlen(files[k].name) >= sizeof(files[k].name))
+				__builtin_trap();
+		}
+	}
+	{
 		static struct social_match match;
 		int index;
 
@@ -50,7 +72,10 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 				__builtin_trap();
 			for (index = 0; index < match.playlist_count; index++)
 			{
-				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 ||
+				if (match.playlists[index].required_level < 0 || match.playlists[index].required_level > 7 ||
+					match.playlists[index].level)
+					__builtin_trap();
+				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 || match.playlists[index].playing < 0 ||
 					match.playlists[index].need_count < 0 || match.playlists[index].need_count > SOCIAL_MATCH_SETS)
 					__builtin_trap();
 				/* (playable with no sets only when it needs none) */
@@ -58,6 +83,36 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 					__builtin_trap();
 			}
 		}
+	}
+	{
+		char playlists[SOCIAL_MATCH_PLAYLISTS][SOCIAL_MATCH_ID_SIZE];
+		int levels[SOCIAL_MATCH_PLAYLISTS], count, k;
+
+		/* (levels read are Halo 2's, each playlist inside its field, no
+		more than room for) */
+		count = delta_profile_parse_ratings(text, "halo2", playlists, levels, SOCIAL_MATCH_PLAYLISTS);
+		if (count > SOCIAL_MATCH_PLAYLISTS || count < -1)
+			__builtin_trap();
+		for (k = 0; k < count; k++)
+		{
+			if (levels[k] < 1 || levels[k] > 50 || !playlists[k][0] || strlen(playlists[k]) >= SOCIAL_MATCH_ID_SIZE)
+				__builtin_trap();
+		}
+	}
+	{
+		char platform[SOCIAL_SEAT_PLATFORM_SIZE];
+		int seat, busy;
+
+		/* (a seat read is one of the three, its platform inside its field
+		and only for elsewhere) */
+		if (delta_profile_parse_seat(text, &seat, &busy, platform, (int)sizeof(platform)))
+		{
+			if ((seat != SOCIAL_SEAT_HERE && seat != SOCIAL_SEAT_FREE && seat != SOCIAL_SEAT_ELSEWHERE) ||
+				strlen(platform) >= sizeof(platform) || (seat != SOCIAL_SEAT_ELSEWHERE && platform[0]))
+				__builtin_trap();
+		}
+		else if (seat != SOCIAL_SEAT_UNKNOWN || busy || platform[0])
+			__builtin_trap();
 	}
 	{
 		char fields[384];

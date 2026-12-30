@@ -3172,7 +3172,8 @@ boolean unit_can_enter_seat(
 				rides in may be taken (source/networking/opence_wire.h) */
 				!opence_wire_enemy_seat_allowed(
 					opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry),
-					target_unit->object.type==_object_type_vehicle) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); })))
+					target_unit->object.type==_object_type_vehicle) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); }))
+				HALO2(&& !__extension__ ({ boolean h2_rules_enemy_seat_free(void); /* port: Halo 2 multiplayer: an empty seat beside an enemy may be taken (h2_rules.c) */ h2_rules_enemy_seat_free(); })))
 			{
 				result = FALSE;
 			}
@@ -8158,6 +8159,7 @@ static void unit_refresh_illumination(
 	return;
 }
 
+/* checked against the retail Xbox game (0x0003c610): the same */
 static short unit_weapon_next_index(
 	long unit_index,
 	short current_index,

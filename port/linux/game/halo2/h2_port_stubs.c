@@ -246,8 +246,8 @@ boolean game_state_persistent_storage_exists(void)
 	return TRUE;
 }
 
-#include "title_profile.h"
-#include "appearance_sync.h"
+#include "../title_profile.h"
+#include "../appearance_sync.h"
 
 /* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
 the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags

@@ -1782,6 +1782,25 @@ void hud_print_message(
 	return;
 }
 
+/* port: a bystander's kill feed line (game_engine.c's kill feed) only in a
+free line: it never takes the place of a pickup or the player's own
+messages, which still take the oldest's. From OpenCE #958 by chester */
+void hud_print_kill_feed_message(
+	short local_player_index,
+	wchar_t const *message_text)
+{
+	if (local_player_index != NONE)
+	{
+		struct hud_messaging_datum_definition *datum =
+			&hud_messaging_globals->message_data[local_player_index];
+
+		if (!find_free_hud_message(datum, NONE, 0)->valid)
+			hud_print_message(local_player_index, message_text);
+	}
+
+	return;
+}
+
 void hud_add_item_message(
 	short local_player_index,
 	long item_definition_index,
@@ -2554,6 +2573,7 @@ void hud_messaging_update(
 			if (!message->valid)
 				message->time = NONE;
 		}
+		HALO2(if (h2_saved_style) { /* port: where a Halo 2 level's lines may reach - its four, from their top -, so its objective line is drawn under them (h2_script_text.c) */ void h2_script_text_messages_bottom(short local_player_index, short bottom); h2_script_text_messages_bottom(local_player_index, (short)MAX(line_top, screen_point.y + 4 * hud_msg_def->spacing * first_line_height)); })
 		HALO2(if (h2_saved_style) hud_msg_def = h2_saved_style;)
 	}
 

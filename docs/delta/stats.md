@@ -102,7 +102,9 @@ ignored.
  "health": [{"time", "players", "tick_ms", "tick_ms_max", "cpu", "memory_mb"}],
  "moderation": [{"t", "kind", "player", "name", "by", "reason"}],
  "flags": [{"t", "player", "kind", "severity", "detail"}],
- "limits": {"events", "capacity", "sample_seconds", "dropped": {type: n}}}
+ "tracks"?: [[t, player, x, y, z, facing]],
+ "limits": {"events", "capacity", "sample_seconds", "dropped": {type: n},
+            "tracks"?: {"rows", "most", "seconds", "dropped"}}}
 ```
 
 How each is known: kills and damage at the blow, shots per
@@ -121,14 +123,34 @@ medals give way to kills, objectives and moderation; every drop is counted
 in `limits`. Totals are counted before anything is dropped, so they stay
 exact. The site refuses a batch over 2 MB sent or 8 MB of JSON.
 
+Tracks (the site's game viewer, a 2D replay): with `network.events_tracks`
+set (milliseconds, 100 to 10000; 0, the default, for none), each living
+player's place and the way they aim (`facing`, whole degrees, 0 along the
+world's x, counterclockwise) every that many milliseconds. They are kept
+apart from the events, at most 60000 rows (16 players every half second
+for half an hour): when full, every other row of each player is dropped
+and the interval doubles, so a long game stays evenly covered; `limits`
+says the rows, the interval at the end and the drops. A batch without
+tracks has neither member. A player not on Chupathingy has no rows.
+
 Moderation: `event_log_moderation(kind, who, by, reason)` (event_log.h)
 records a kick, ban, warning or other action in the game under way, and a
 kicked or banned player's leaving is recorded as such. Delta Control's
 audit hands each action to `server_roles_set_recorder()`'s recorder, on any
 thread; `server/platform/server_events.c` queues it
  for the game's thread. A game that ends with everyone gone is sent as `empty`; a
-server that stops mid-game sends nothing for it. Anti-cheat `flags` are a
-schema slot with nothing filling it yet.
+server that stops mid-game sends nothing for it.
+
+Flags: a dedicated server's suspicion flags (its combat checks,
+`server_combat.c`: aim, fire rate, hits through walls, impossible damage
+and the rest of `combat.log`'s rules) go in `flags` as they are raised, so
+they reach the network's moderators and not just the one server: `kind` is
+the rule's name, `detail` its evidence (the game's numbers, never an
+address), `severity` 1 when it was only noted, 2 when the rule's action
+kicked the player, 3 when it banned them. A flag is never an action of the
+network's: moderators look at it. A player not on Chupathingy gets no flag
+row, as with every other event row about them; the server's own log still
+has it.
 
 ## Medals
 

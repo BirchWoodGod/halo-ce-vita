@@ -298,6 +298,11 @@ void h2_voice_update(void)
 	}
 }
 
+int h2_voice_on(void)
+{
+	return voice_mode() != _voice_mode_off;
+}
+
 #else
 
 void h2_voice_fill(struct h2_menu_file_screen *shown)
@@ -325,6 +330,11 @@ int h2_voice_lobby_speaker(struct network_player const *player, float *alpha, fl
 
 void h2_voice_update(void)
 {
+}
+
+int h2_voice_on(void)
+{
+	return 0;
 }
 
 #endif

@@ -87,6 +87,8 @@ looked at as a player's machine) */
 int combat_forge_machine_is_cheater(long machine_index);
 void combat_forge_frame(void);
 #endif
+/* (game_events.c: a flag in the game's events) */
+void game_events_flag(long player_index, char const *kind, char const *detail, short severity);
 
 /* ---------- constants */
 
@@ -658,6 +660,10 @@ static void suspect_found(
 		suspect->evidence);
 	network_distributed_note_suspect(player->network_player_data.machine_index, names, reason);
 	error(_error_silent, "combat: %s flagged: %s", names, combat_log_rule_name(suspect->rule));
+	/* (to the network's moderators too: the flag in the game's events, its
+	severity the rule's action) */
+	game_events_flag(server_combat.slots[slot].player_index, combat_log_rule_name(suspect->rule), suspect->evidence,
+		suspect->action == _combat_log_action_ban ? 3 : suspect->action == _combat_log_action_kick ? 2 : 1);
 	/* (an action, done next frame, not inside the game's damage) */
 	if (suspect->action != _combat_log_action_none && !server_combat.slots[slot].action)
 	{

@@ -76,6 +76,13 @@ to Tombstone: MCC's files have them all); the matchmaking set "h2packs" */
 int halo2_files_map_packs(void);
 #define HALO2_FILES_SET_MAP_PACKS "h2packs"
 
+/* the matchmaking set a Halo 3 copy (0.9.3b on) says beside its set of
+files: it plays a game on the other set's files on the maps measured to
+play the same (delta_content_other_set_playable), and its server lets
+such joiners in. 0.9.3a copies never say it, so the site matches them only
+with their own set */
+#define HALO3_FILES_SET_CROSS "h3cross"
+
 /* the Halo CE map Halo 2 mode makes its kit of Halo 1 effects and sounds
 from (port/linux/game/halo2/h2_level.c's kit_open), Halo 3 mode's too, and
 the sentences shown when it is not here (folder: where the Xbox maps go,

@@ -37,7 +37,8 @@ from MCC on Steam, and a `bloodgulch.map` from your Halo CE.
 - Campaign co-op: up to four players in split screen, from Halo 2's own
   sign-in screen, or over the network, with split screen on each computer.
 - Online: Halo 2 has its own game list, and matchmaking with Quick Match
-  and OptiMatch. Host from Halo 2's menu, or join one. You need the map in
+  and OptiMatch. Matchmaking games start with the battle rifle, as the
+  original's BR playlists did (Oddball keeps its own weapons). Host from Halo 2's menu, or join one. You need the map in
   your own files; Halo 2 maps are never downloaded from a host.
 - Delta in Halo 2's own screens: friends, invites, parties, messages,
   clans and voice chat.
@@ -79,7 +80,8 @@ MCC on Steam. [How](halo2.md#halo-3-beta).
 - Campaign co-op: 2 to 4 players in split screen, or hosted from the
   campaign lobby.
 - Online: custom games host and join from Halo 3's own game list, with
-  Direct IP. Matchmaking is in the menus of both sets.
+  Direct IP. Matchmaking is in the menus of both sets; its games start
+  with the battle rifle (Oddball keeps its own weapons).
 - Host migration for LAN games, off by default (**HOST MIGRATION** in the
   settings).
 - MCC Workshop maps, on MCC's files: in the menus, played in place, and

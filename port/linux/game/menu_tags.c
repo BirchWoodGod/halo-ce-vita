@@ -53,6 +53,7 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "../src/ui_overlay.h"
 #include "hud_buttons.h" /* port: hud_buttons_view_origin */
 #include "halo_port_features.h"
+#include "map_kind.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
 #include "../src/modern_lighting.h"
 #endif
@@ -111,6 +112,8 @@ boolean pc_menu_frame_placement(struct bitmap_data const *bitmap, short *x, shor
 #define CHUPATHINGY_ROOT "chupathingy/main_menu"
 /* (the Chupathingy menus' prompts' buttons, by their tags' names) */
 #define CHUPATHINGY_PROMPTS PC_MENU_TAG_PREFIX "chupathingy\\prompts\\"
+/* (an MCC map's pause menu's button pictures: mcc_pause_runtime.c) */
+#define MCC_PAUSE_PROMPTS "mcc_pause\\"
 /* the multiplayer maps' widget collection, whose pause screens pause_patch
 adds to */
 #define MULTIPLAYER_COLLECTION "ui\\shell\\multiplayer"
@@ -3841,10 +3844,25 @@ static int pc_menu_key_cap_button(
 	/* (ui.map's, with the keyboard's prompts or in the Chupathingy menus;
 	and our screens' own, chupathingy/prompts.xml, whichever menus show
 	them: the Xbox's show GAME SETUP's too) */
-	if (!strncmp(name, "ui\\shell\\bitmaps\\", 17) && (halo_keyboard_prompts() || modern))
+	/* (and a Custom Edition or HaloMD map's, the pictures of Halo PC's
+	bitmaps.map, which a player may not have: the device's buttons drawn
+	for them, else none showed with a pad, game issue #4401) */
+	if (!strncmp(name, "ui\\shell\\bitmaps\\", 17) &&
+		(halo_keyboard_prompts() || modern || map_kind_is(MAP_KIND_HALO_PC)))
+	{
 		last = name + 17;
+	}
 	else if (menu_tags.loaded && !strncmp(name, CHUPATHINGY_PROMPTS, strlen(CHUPATHINGY_PROMPTS)))
 		last = name + strlen(CHUPATHINGY_PROMPTS);
+	/* (an MCC map's pause menu's, mcc_pause_runtime.c's pictures of ui.map's
+	a_butn_sm and b_butn_sm: as the stock pause menu's, the keys with the
+	keyboard, the device's buttons in the Chupathingy menus, game issue
+	#4430; an MCC map may load none of our menu tags: the menus chosen) */
+	else if (!strncmp(name, MCC_PAUSE_PROMPTS, strlen(MCC_PAUSE_PROMPTS)) &&
+		(halo_keyboard_prompts() || menus_chosen() == _menus_chupathingy))
+	{
+		last = name + strlen(MCC_PAUSE_PROMPTS);
+	}
 	else
 		return -1;
 	for (index = 0; index < (long)(sizeof(buttons) / sizeof(buttons[0])); index++)

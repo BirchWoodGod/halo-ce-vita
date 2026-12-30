@@ -314,6 +314,81 @@ again, so each calls bgfx's) */
 #define bgfx_destroy_dynamic_index_buffer(handle) \
 	(bg_churn.frame_freed++, bgfx_destroy_dynamic_index_buffer(handle))
 
+/* display.anti_aliasing's resolves, counted for debug.gpu_stats: bgfx
+resolves a multisampled frame buffer's samples into its texture when a view
+after it draws into another frame buffer (and at the frame's end), however
+many views in a row drew into it, and the next view that draws into it
+again loads its samples back. Each view's frame buffer and whether it drew
+this frame are kept as they are set, and bg_msaa_frame walks the frame's
+views in their order (the sun's shadow views, drawn first, are no
+multisampled ones) */
+#define BG_MSAA_VIEWS 4096
+#define BG_MSAA_FRAME_BUFFERS 4096
+static struct
+{
+	uint16_t framebuffer[BG_MSAA_VIEWS];
+	/* the frame (+1) a view drew in, and a frame buffer was resolved in */
+	unsigned long drawn[BG_MSAA_VIEWS], resolved[BG_MSAA_FRAME_BUFFERS];
+	unsigned char samples[BG_MSAA_FRAME_BUFFERS];
+	unsigned long frame;
+	/* since debug.gpu_stats's last line */
+	unsigned long resolves, targets, most;
+} bg_msaa;
+
+static void bg_msaa_frame_buffer_samples(bgfx_frame_buffer_handle_t framebuffer, int samples)
+{
+	if (framebuffer.idx < BG_MSAA_FRAME_BUFFERS)
+		bg_msaa.samples[framebuffer.idx] = (unsigned char)(samples > 1 ? samples : 0);
+}
+
+static void bg_msaa_view_frame_buffer(bgfx_view_id_t view, bgfx_frame_buffer_handle_t framebuffer)
+{
+	if (view < BG_MSAA_VIEWS)
+		bg_msaa.framebuffer[view] = framebuffer.idx;
+	bgfx_set_view_frame_buffer(view, framebuffer);
+}
+
+static void bg_msaa_view_drawn(bgfx_view_id_t view)
+{
+	if (view < BG_MSAA_VIEWS)
+		bg_msaa.drawn[view] = bg_msaa.frame + 1;
+}
+
+/* (bg_present, the frame submitted) its resolves */
+static void bg_msaa_frame(void)
+{
+	unsigned long view, resolves = 0, targets = 0, stamp = bg_msaa.frame + 1;
+	uint16_t last = UINT16_MAX;
+
+	for (view = 0; view < BG_MSAA_VIEWS; view++)
+	{
+		uint16_t framebuffer = bg_msaa.framebuffer[view];
+
+		if (bg_msaa.drawn[view] != stamp || framebuffer == last)
+			continue;
+		last = framebuffer;
+		if (framebuffer >= BG_MSAA_FRAME_BUFFERS || !bg_msaa.samples[framebuffer])
+			continue;
+		resolves++;
+		if (bg_msaa.resolved[framebuffer] != stamp)
+		{
+			bg_msaa.resolved[framebuffer] = stamp;
+			targets++;
+		}
+	}
+	bg_msaa.resolves += resolves;
+	bg_msaa.targets += targets;
+	if (resolves > bg_msaa.most)
+		bg_msaa.most = resolves;
+	bg_msaa.frame++;
+}
+
+#define bgfx_set_view_frame_buffer(view, framebuffer) bg_msaa_view_frame_buffer(view, framebuffer)
+#define bgfx_submit(view, ...) (bg_msaa_view_drawn(view), bgfx_submit(view, __VA_ARGS__))
+#define bgfx_touch(view) (bg_msaa_view_drawn(view), bgfx_touch(view))
+#define bgfx_destroy_frame_buffer(handle) \
+	(bg_msaa_frame_buffer_samples(handle, 0), bgfx_destroy_frame_buffer(handle))
+
 
 /* a 2D copy of width x height from the source's top left (mip level) to the
 destination's (bgfx's texture regions) */
@@ -688,7 +763,8 @@ enum
 	_bg_target_plain,
 	/* of the screen's pixels, multisampled with display.anti_aliasing */
 	_bg_target_screen,
-	/* the back buffer: also RGBA16F with display.hdr */
+	/* the back buffer: also RGBA16F with display.hdr, or RGBA16 with
+	display.dithering */
 	_bg_target_back_buffer,
 };
 
@@ -705,6 +781,10 @@ struct bg_target
 	(bg_target_get, xgpu_tone_map.h) or under a Halo 3 level's frame pass
 	(bg_wide_back_buffer) */
 	BOOL wide;
+	/* RGBA16, white at most as the Xbox's 8 bits: an SDR back buffer with
+	display.dithering, finer than the window it is dithered to at the
+	present (bg_deep_back_buffer) */
+	BOOL deep;
 	/* a multisampled depth buffer that can be read (resolved by bgfx: its
 	samples' first), for OpenSauce's post-processing (bg_depth_readable) */
 	BOOL readable;
@@ -820,6 +900,11 @@ static struct
 	(bg_window_update); and the SDR copy of a wide back buffer, drawn for a
 	readback (bg_sdr_source: bgfx's blit copies between one format only) */
 	BOOL wide_targets;
+	/* display.dithering: whether the renderer draws into RGBA16 targets
+	(bg_formats_choose), and the setting as config.toml last said it
+	(bg_dithering) */
+	BOOL deep_targets, dithering;
+	unsigned long dithering_read_at;
 	bgfx_program_handle_t tone_map;
 	bgfx_texture_handle_t tone_copy;
 	unsigned long tone_copy_width, tone_copy_height;
@@ -862,10 +947,11 @@ static struct
 	bgfx_texture_handle_t h2_bloom_copy, h2_bloom_textures[4];
 	bgfx_frame_buffer_handle_t h2_bloom_framebuffers[4];
 	unsigned long h2_bloom_width, h2_bloom_height;
-	BOOL h2_bloom_wide, h2_bloom_failed;
+	bgfx_texture_format_t h2_bloom_format;
+	BOOL h2_bloom_failed;
 	bgfx_uniform_handle_t glow;
 	bgfx_texture_handle_t glow_copy;
-	BOOL glow_wide;
+	bgfx_texture_format_t glow_format;
 	bgfx_texture_handle_t glow_levels[BG_GLOW_LEVELS];
 	bgfx_frame_buffer_handle_t glow_framebuffers[BG_GLOW_LEVELS];
 	unsigned long glow_width, glow_height;
@@ -890,11 +976,15 @@ static struct
 	bgfx_texture_handle_t anti_alias_copy, anti_alias_edges, anti_alias_weights;
 	bgfx_frame_buffer_handle_t anti_alias_edges_framebuffer, anti_alias_weights_framebuffer;
 	unsigned long anti_alias_width, anti_alias_height;
-	BOOL anti_alias_wide;
+	bgfx_texture_format_t anti_alias_format;
 	bgfx_texture_handle_t anti_alias_area, anti_alias_search;
 	/* a player's screenshot taken from the back buffer (bg_capture's
 	readback), as the HDR10 window cannot be read as 8 bits */
 	BOOL capture_for_shot;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end's still of its background level: the same readback, handed to h3_front_scene.inc) */
+	BOOL capture_for_menu;
+#endif
 	/* the quads that are drawn every frame, kept out of the frame's transient
 	vertices: when a busy view used those up, the present drew only its
 	clear, and the whole window went black (#1047). The present's is the
@@ -1667,6 +1757,77 @@ static BOOL bg_dxbc_available(void)
 	if (!bg_d3d_compiler)
 		platform_log("bgfx: Direct3D %s needs d3dcompiler_47.dll, which is missing", bg_d3d12 ? "12" : "11");
 	return bg_d3d_compiler != NULL;
+}
+
+/* the vendor of the GPU Direct3D starts on, the first adapter DXGI lists
+that is not Windows' software one (bgfx's pick when no vendor is asked
+for), or 0. DXGI's factory and adapter, declared here as the blobs are: the
+table's places are IDXGIFactory's EnumAdapters and IDXGIAdapter's GetDesc,
+whose DXGI_ADAPTER_DESC has the vendor after 128 wide characters */
+struct bg_dxgi_object;
+struct bg_dxgi_table
+{
+	long (__stdcall *query_interface)(struct bg_dxgi_object *self, const void *id, void **out);
+	unsigned long (__stdcall *add_reference)(struct bg_dxgi_object *self);
+	unsigned long (__stdcall *release)(struct bg_dxgi_object *self);
+	void *object_calls[4];
+	/* (the factory's EnumAdapters, or the adapter's EnumOutputs) */
+	long (__stdcall *enumerate)(struct bg_dxgi_object *self, unsigned index, struct bg_dxgi_object **out);
+	/* (the adapter's GetDesc) */
+	long (__stdcall *describe)(struct bg_dxgi_object *self, void *description);
+};
+struct bg_dxgi_object
+{
+	const struct bg_dxgi_table *table;
+};
+
+static unsigned bg_dxgi_vendor(void)
+{
+	static int known;
+	static unsigned found;
+
+	/* IDXGIFactory1's ID */
+	static const unsigned char factory_id[16] = { 0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25,
+		0x3c, 0x83, 0xd1, 0xb3, 0x87 };
+	long (__stdcall *create_factory)(const void *id, void **out);
+	struct bg_dxgi_object *factory = NULL, *adapter;
+	void *library = win32_system_library("dxgi.dll");
+	unsigned index, vendor = 0;
+
+	/* (once: the RENDERER row asks too) */
+	if (known)
+		return found;
+	known = 1;
+	if (!library)
+		return 0;
+	create_factory = (long (__stdcall *)(const void *, void **))SDL_LoadFunction((SDL_SharedObject *)library,
+		"CreateDXGIFactory1");
+	if (!create_factory || create_factory(factory_id, (void **)&factory) < 0 || !factory)
+		return 0;
+	for (index = 0; !vendor && factory->table->enumerate(factory, index, &adapter) >= 0; index++)
+	{
+		/* (DXGI_ADAPTER_DESC: its 128 characters, then the vendor) */
+		unsigned char description[512];
+
+		if (adapter->table->describe(adapter, description) >= 0)
+		{
+			unsigned id;
+
+			memcpy(&id, description + 256, sizeof(id));
+			if (id != 0x1414)
+				vendor = id;
+		}
+		adapter->table->release(adapter);
+	}
+	factory->table->release(factory);
+	found = vendor;
+	return vendor;
+}
+
+/* config_renderer_nvidia's (sdl_platform.c sets it) */
+int bg_windows_nvidia(void)
+{
+	return bg_dxgi_vendor() == 0x10de;
 }
 
 /* the DXBC for the HLSL (malloc'd, *size its bytes), or NULL with why */
@@ -3564,6 +3725,39 @@ static void bg_h3_frame_number(uint32_t frame_number);
 #define bg_wide_back_buffer() (hdr.active && bg.wide_targets)
 #endif
 
+/* display.dithering, read again when config.toml changes (said in the log
+as it does) */
+static BOOL bg_dithering(void)
+{
+	BOOL on;
+
+	if (bg.dithering_read_at == config_changes() + 1)
+		return bg.dithering;
+	bg.dithering_read_at = config_changes() + 1;
+	on = config_boolean("display.dithering");
+	if (on && !bg.deep_targets)
+	{
+		if (!bg.dithering)
+			platform_log("display: dithering asked for, but this renderer draws into no RGBA16 targets, so off");
+		on = FALSE;
+	}
+	else if (on != bg.dithering)
+		platform_log("display: dithering %s", on ? "on" : "off");
+	bg.dithering = on;
+	return on;
+}
+
+/* whether the back buffer is RGBA16: display.dithering's, where it is not
+RGBA16F already (which the present dithers as it is). Its 16 bits a
+channel clip at white as the Xbox's 8 do, so the picture is the same, only
+finer, until the present puts it on the window's steps (bg_blit) */
+#define bg_deep_back_buffer() (!bg_wide_back_buffer() && bg_dithering())
+
+/* a color target's format: RGBA16F (wide), RGBA16 (deep) or BGRA8 */
+#define bg_color_format(wide, deep) \
+	((wide) ? BGFX_TEXTURE_FORMAT_RGBA16F : (deep) ? BGFX_TEXTURE_FORMAT_RGBA16 : BGFX_TEXTURE_FORMAT_BGRA8)
+#define bg_target_format(target) bg_color_format((target)->wide, (target)->deep)
+
 /* display.anti_aliasing's multisampling, as the OpenGL path's (its
 render_target_multisample): the samples a pixel of the screen's targets, or
 0. Such a target's bgfx texture is made with that many samples: bgfx draws
@@ -3622,7 +3816,7 @@ static int bg_screen_samples(void)
 			samples >= 8 ? BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA_X8 :
 			samples >= 4 ? BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA_X4 : BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA_X2;
 
-		if ((caps->formats[bg_wide_back_buffer() ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8] & bit) &&
+		if ((caps->formats[bg_color_format(bg_wide_back_buffer(), bg_deep_back_buffer())] & bit) &&
 			(caps->formats[bg.depth_format] & bit))
 			break;
 	}
@@ -3671,7 +3865,7 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 	struct bg_target *entry;
 	unsigned long width, height;
 	float scale[2] = { 1.0f, 1.0f };
-	BOOL depth, wide = FALSE, readable;
+	BOOL depth, wide = FALSE, deep = FALSE, readable;
 	int samples = 0;
 
 	if (!surface || !surface->Data)
@@ -3688,6 +3882,8 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 		samples = bg_screen_samples();
 		/* (display.hdr: the back buffer with room above white) */
 		wide = !depth && bg_wide_back_buffer() && surface->Data == device.back_buffer.Data;
+		/* (display.dithering: finer than the window) */
+		deep = !depth && !wide && bg_deep_back_buffer() && surface->Data == device.back_buffer.Data;
 	}
 	else if (!depth && width == SECONDARY_TARGET_WIDTH && height == SECONDARY_TARGET_HEIGHT)
 	{
@@ -3706,7 +3902,7 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 		no target: what would draw into it is left out) */
 		if (entry->data == surface->Data && entry->width == width && entry->height == height && entry->depth == depth &&
 			entry->scale[0] == scale[0] && entry->scale[1] == scale[1] && entry->samples == samples &&
-			entry->wide == wide && entry->readable == readable)
+			entry->wide == wide && entry->deep == deep && entry->readable == readable)
 			return BGFX_HANDLE_IS_VALID(entry->texture) ? entry : NULL;
 	}
 	entry = calloc(1, sizeof(*entry));
@@ -3718,6 +3914,7 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 	entry->scale[1] = scale[1];
 	entry->samples = samples;
 	entry->wide = wide;
+	entry->deep = deep;
 	entry->readable = readable;
 	entry->kind = (unsigned char)(!depth && surface->Data == device.back_buffer.Data &&
 		width == (unsigned long)halo_screen_width() && height == SCREEN_HEIGHT ? _bg_target_back_buffer :
@@ -3727,7 +3924,7 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 	entry->pixel_width = (unsigned long)(width * scale[0] + 0.5f);
 	entry->pixel_height = (unsigned long)(height * scale[1] + 0.5f);
 	entry->texture = bgfx_create_texture_2d((uint16_t)entry->pixel_width, (uint16_t)entry->pixel_height, false, 1,
-		depth ? bg.depth_format : wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+		depth ? bg.depth_format : bg_color_format(wide, deep),
 		bg_samples_flags(samples, depth && !readable) | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
 	/* (cleared once: what a new target holds is undefined) */
 	entry->fresh = TRUE;
@@ -3797,6 +3994,8 @@ static bgfx_frame_buffer_handle_t bg_framebuffer_get(struct bg_target *color, st
 	entry->handle = bgfx_create_frame_buffer_from_handles(count, attachments, false);
 	if (!BGFX_HANDLE_IS_VALID(entry->handle))
 		bg_log_once("a frame buffer bgfx would not make");
+	else
+		bg_msaa_frame_buffer_samples(entry->handle, color ? color->samples : depth->samples);
 	entry->next = bg.framebuffers;
 	bg.framebuffers = entry;
 	return entry->handle;
@@ -4960,7 +5159,10 @@ static void bg_uniforms_send(BOOL all)
 {
 	unsigned long index, offset = 0;
 
-	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view)
+	/* (and every draw on Direct3D 12, as before 0.9.3a: its frames there
+	flashed white on NVIDIA's cards, #4712, and the changed-only sends were
+	never tried on it) */
+	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view || bg_d3d12)
 		all = TRUE;
 	for (index = 0; index < BG_UNIFORM_MODEL_LIGHTS; index++)
 	{
@@ -6869,11 +7071,11 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 		bgfx_frame_buffer_handle_t handle;
 		bgfx_texture_handle_t textures[2];
 		int samples;
-		BOOL wide, readable, made;
+		BOOL wide, deep, readable, made;
 	} buffers[4][4];
 	unsigned long color = kinds & 0xf, depth = (kinds >> 4) & 0xf;
 	int samples;
-	BOOL wide, readable;
+	BOOL wide, deep, readable;
 
 	*samples_out = 0;
 	if (color > _bg_target_back_buffer || depth > _bg_target_screen || (!color && !depth) ||
@@ -6884,9 +7086,11 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 	if (color && depth && (color >= _bg_target_screen) != (depth == _bg_target_screen) && samples > 1)
 		return (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
 	wide = color == _bg_target_back_buffer && bg_wide_back_buffer();
+	deep = color == _bg_target_back_buffer && !wide && bg_deep_back_buffer();
 	readable = depth && samples > 1 && bg_depth_readable;
 	if (buffers[color][depth].made && (buffers[color][depth].samples != samples ||
-		buffers[color][depth].wide != wide || buffers[color][depth].readable != readable))
+		buffers[color][depth].wide != wide || buffers[color][depth].deep != deep ||
+		buffers[color][depth].readable != readable))
 	{
 		if (BGFX_HANDLE_IS_VALID(buffers[color][depth].handle))
 			bgfx_destroy_frame_buffer(buffers[color][depth].handle);
@@ -6899,7 +7103,7 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 
 		if (color)
 			attachments[count++] = bgfx_create_texture_2d(BG_WARM_SIZE, BG_WARM_SIZE, false, 1,
-				wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+				bg_color_format(wide, deep),
 				bg_samples_flags(samples, FALSE) | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
 		if (depth)
 			attachments[count++] = bgfx_create_texture_2d(BG_WARM_SIZE, BG_WARM_SIZE, false, 1, bg.depth_format,
@@ -6907,11 +7111,13 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 		buffers[color][depth].made = TRUE;
 		buffers[color][depth].samples = samples;
 		buffers[color][depth].wide = wide;
+		buffers[color][depth].deep = deep;
 		buffers[color][depth].readable = readable;
 		buffers[color][depth].handle = BGFX_HANDLE_IS_VALID(attachments[0]) &&
 			(count < 2 || BGFX_HANDLE_IS_VALID(attachments[1])) ?
 			bgfx_create_frame_buffer_from_handles(count, attachments, true) :
 			(bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	bg_msaa_frame_buffer_samples(buffers[color][depth].handle, samples);
 	}
 	*samples_out = samples;
 	return buffers[color][depth].handle;
@@ -8584,16 +8790,36 @@ static const char bg_blit_vertex_source[] =
 	"\tgl_Position = vec4(a_position.xy, 0.0, 1.0);\n"
 	"}\n";
 
+/* display.dithering: each channel put on the window's step below or above
+it by interleaved gradient noise (Jimenez, 2014), so that an area's mean
+is the finer color the back buffer held. The noise stops short of a whole
+step and does not move: what is on a step already (the HUD, text, black
+and white) stays exactly there. Each channel's noise is from another
+place, so that it is fainter. Based on Guven's dithering in OpenCE. */
+#define BG_DITHER_GLSL \
+	"float dither_noise(vec2 at)\n" \
+	"{\n" \
+	"\treturn fract(52.9829189 * fract(0.06711056 * at.x + 0.00583715 * at.y));\n" \
+	"}\n" \
+	"vec3 dithered(vec3 color, float steps)\n" \
+	"{\n" \
+	"\tvec3 noise = vec3(dither_noise(gl_FragCoord.xy), dither_noise(gl_FragCoord.xy + vec2(47.0, 17.0)),\n" \
+	"\t\tdither_noise(gl_FragCoord.xy + vec2(13.0, 71.0)));\n" \
+	"\treturn floor(clamp(color, 0.0, 1.0) * steps + 0.015625 + 0.96875 * noise) / steps;\n" \
+	"}\n"
+
 /* (display.hdr: the picture encoded for an HDR10 swap chain where
 output_encoding.x says so, xgpu_tone_map.h; else as it is) */
 static const char bg_blit_fragment_source[] =
 	"in vec4 xT0;\n"
 	"uniform sampler2D tex0;\n"
 	"uniform vec4 output_encoding;\n"
-	/* (display.gamma: x the power the picture is raised to, 1 as drawn) */
+	/* (display.gamma: x the power the picture is raised to, 1 as drawn;
+	display.dithering: y the window's steps a channel, 0 for none) */
 	"uniform vec4 output_gamma;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	XGPU_PQ_ENCODE_GLSL
+	BG_DITHER_GLSL
 	"void main()\n"
 	"{\n"
 	"\tvec3 color = texture(tex0, xT0.xy).rgb;\n"
@@ -8601,6 +8827,8 @@ static const char bg_blit_fragment_source[] =
 	"\t\tcolor = pow(max(color, vec3(0.0)), vec3(output_gamma.x));\n"
 	"\tif (output_encoding.x > 0.5)\n"
 	"\t\tcolor = pq_encode(color, output_encoding);\n"
+	"\tif (output_gamma.y > 0.0)\n"
+	"\t\tcolor = dithered(color, output_gamma.y);\n"
 	"\tfragment_color = vec4(color, 1.0);\n"
 	"}\n";
 
@@ -8648,6 +8876,7 @@ static const char bg_crt_fragment_source[] =
 	"uniform vec4 output_gamma;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	XGPU_PQ_ENCODE_GLSL
+	BG_DITHER_GLSL
 	"vec2 distort(vec2 uv, float k)\n"
 	"{\n"
 	"\tvec2 cc = uv - 0.5;\n"
@@ -8707,6 +8936,8 @@ static const char bg_crt_fragment_source[] =
 	"\t\tcolor = pow(max(color, vec3(0.0)), vec3(output_gamma.x));\n"
 	"\tif (output_encoding.x > 0.5)\n"
 	"\t\tcolor = pq_encode(color, output_encoding);\n"
+	"\tif (output_gamma.y > 0.0)\n"
+	"\t\tcolor = dithered(color, output_gamma.y);\n"
 	"\tfragment_color = vec4(color, 1.0);\n"
 	"}\n";
 
@@ -8924,7 +9155,10 @@ static void bg_output_encoding_set(void)
 /* display.gamma (BRIGHTNESS) on the blit's program: the picture raised to
 1 / gamma, gamma 0.5 to 2; 1 (the default, and every other use of the
 program: a clear, the copy a screenshot of an HDR10 window reads) draws it
-as it is, the shader's test skipping the power */
+as it is, the shader's test skipping the power. With display.dithering the
+present also puts a back buffer finer than the window (RGBA16 or RGBA16F)
+on the window's steps a channel: 1023 for the HDR10 swap chain's RGB10A2,
+255 for BGRA8. A screenshot is taken before it. */
 static void bg_output_gamma_set(BOOL present)
 {
 	float power[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
@@ -8932,9 +9166,12 @@ static void bg_output_gamma_set(BOOL present)
 	if (present)
 	{
 		double gamma = config_real("display.gamma");
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
 
 		if (gamma == gamma && gamma != 1.0)
 			power[0] = (float)(1.0 / (gamma < 0.5 ? 0.5 : gamma > 2.0 ? 2.0 : gamma));
+		if (back_buffer && (back_buffer->wide || back_buffer->deep) && bg_dithering())
+			power[1] = bg.swap_hdr10 ? 1023.0f : 255.0f;
 	}
 	if (BGFX_HANDLE_IS_VALID(bg.output_gamma))
 		bgfx_set_uniform(bg.output_gamma, power, 1);
@@ -9388,7 +9625,7 @@ format (its copy: bgfx's blit copies between one format only); FALSE if
 they cannot be made. Any one missing frees them all, so no pass draws into
 an invalid handle (an invalid framebuffer is the back buffer to bgfx), and
 they are tried again only when the back buffer's size or format changes */
-static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wide)
+static BOOL bg_glow_textures(unsigned long width, unsigned long height, bgfx_texture_format_t format)
 {
 	int level;
 	BOOL same;
@@ -9401,9 +9638,8 @@ static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wid
 		bg.glow_transient = TRUE;
 		bg.glow_width = width;
 		bg.glow_height = height;
-		bg.glow_wide = wide;
-		bg.glow_copy = bgfx_alloc_transient_texture_2d((uint16_t)width, (uint16_t)height, false, 1,
-			wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+		bg.glow_format = format;
+		bg.glow_copy = bgfx_alloc_transient_texture_2d((uint16_t)width, (uint16_t)height, false, 1, format,
 			BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
 		for (level = 0; BGFX_HANDLE_IS_VALID(bg.glow_copy) && level < BG_GLOW_LEVELS; level++)
 		{
@@ -9429,7 +9665,7 @@ static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wid
 		bg.glow_transient = FALSE;
 		bg.glow_width = bg.glow_height = 0;
 	}
-	same = bg.glow_width == width && bg.glow_height == height && bg.glow_wide == wide;
+	same = bg.glow_width == width && bg.glow_height == height && bg.glow_format == format;
 	if (same && BGFX_HANDLE_IS_VALID(bg.glow_copy))
 		return TRUE;
 	if (same && bg.glow_failed)
@@ -9437,10 +9673,9 @@ static BOOL bg_glow_textures(unsigned long width, unsigned long height, BOOL wid
 	bg_glow_textures_free();
 	bg.glow_width = width;
 	bg.glow_height = height;
-	bg.glow_wide = wide;
+	bg.glow_format = format;
 	bg.glow_failed = FALSE;
-	bg.glow_copy = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1,
-		wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+	bg.glow_copy = bgfx_create_texture_2d((uint16_t)width, (uint16_t)height, false, 1, format,
 		BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
 	for (level = 0; BGFX_HANDLE_IS_VALID(bg.glow_copy) && level < BG_GLOW_LEVELS; level++)
 	{
@@ -9509,7 +9744,7 @@ static void bg_glow(short x0, short y0, short x1, short y1)
 	}
 	framebuffer = bg_framebuffer_get(back_buffer, NULL);
 	if (!BGFX_HANDLE_IS_VALID(framebuffer) ||
-		!bg_glow_textures(back_buffer->pixel_width, back_buffer->pixel_height, back_buffer->wide))
+		!bg_glow_textures(back_buffer->pixel_width, back_buffer->pixel_height, bg_target_format(back_buffer)))
 	{
 		return;
 	}
@@ -9652,11 +9887,12 @@ static void bg_h2_bloom_textures_free(void)
 /* the bloom's textures for a back buffer of this size and format, its
 targets width x height (480) and their halves and quarters; FALSE if they
 cannot be made (tried again when the size or format changes) */
-static BOOL bg_h2_bloom_textures(unsigned long frame_width, unsigned long frame_height, BOOL wide,
+static BOOL bg_h2_bloom_textures(unsigned long frame_width, unsigned long frame_height, bgfx_texture_format_t format,
 	unsigned long width, unsigned long height)
 {
 	int index;
-	BOOL same = bg.h2_bloom_width == frame_width && bg.h2_bloom_height == frame_height && bg.h2_bloom_wide == wide;
+	BOOL same = bg.h2_bloom_width == frame_width && bg.h2_bloom_height == frame_height &&
+		bg.h2_bloom_format == format;
 
 	if (same && BGFX_HANDLE_IS_VALID(bg.h2_bloom_copy))
 		return TRUE;
@@ -9665,10 +9901,9 @@ static BOOL bg_h2_bloom_textures(unsigned long frame_width, unsigned long frame_
 	bg_h2_bloom_textures_free();
 	bg.h2_bloom_width = frame_width;
 	bg.h2_bloom_height = frame_height;
-	bg.h2_bloom_wide = wide;
+	bg.h2_bloom_format = format;
 	bg.h2_bloom_failed = FALSE;
-	bg.h2_bloom_copy = bgfx_create_texture_2d((uint16_t)frame_width, (uint16_t)frame_height, false, 1,
-		wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+	bg.h2_bloom_copy = bgfx_create_texture_2d((uint16_t)frame_width, (uint16_t)frame_height, false, 1, format,
 		BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
 	for (index = 0; BGFX_HANDLE_IS_VALID(bg.h2_bloom_copy) && index < 4; index++)
 	{
@@ -9742,7 +9977,7 @@ static void bg_h2_bloom(float threshold, float brightness)
 	height = 480;
 	width = ((unsigned long)(480.0f * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3ul;
 	framebuffer = bg_framebuffer_get(back_buffer, NULL);
-	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, back_buffer->wide, width, height))
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, bg_target_format(back_buffer), width, height))
 		return;
 	/* (the copy's view, the 480 lines', the threshold's, the blurs and the
 	composite; and the next draw's) */
@@ -9823,7 +10058,7 @@ static void bg_h2_menu_blur(float passes)
 	height = 480;
 	width = ((unsigned long)(480.0f * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3ul;
 	framebuffer = bg_framebuffer_get(back_buffer, NULL);
-	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, back_buffer->wide, width, height))
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) || !bg_h2_bloom_textures(frame_width, frame_height, bg_target_format(back_buffer), width, height))
 		return;
 	/* (the copy's view, the frame at 480 lines, two stretches, the blurs
 	and the composite; and the next draw's) */
@@ -10101,7 +10336,7 @@ buffer's size and format; FALSE if one cannot be made */
 static BOOL bg_anti_alias_targets(const struct bg_target *back_buffer, BOOL smaa)
 {
 	if (bg.anti_alias_width != back_buffer->pixel_width || bg.anti_alias_height != back_buffer->pixel_height ||
-		bg.anti_alias_wide != back_buffer->wide)
+		bg.anti_alias_format != bg_target_format(back_buffer))
 	{
 		bgfx_frame_buffer_handle_t *framebuffers[2] = { &bg.anti_alias_edges_framebuffer,
 			&bg.anti_alias_weights_framebuffer };
@@ -10122,10 +10357,10 @@ static BOOL bg_anti_alias_targets(const struct bg_target *back_buffer, BOOL smaa
 		}
 		bg.anti_alias_width = back_buffer->pixel_width;
 		bg.anti_alias_height = back_buffer->pixel_height;
-		bg.anti_alias_wide = back_buffer->wide;
+		bg.anti_alias_format = bg_target_format(back_buffer);
 		/* (the back buffer's format: bgfx's blit copies between one format) */
 		bg.anti_alias_copy = bgfx_create_texture_2d((uint16_t)bg.anti_alias_width, (uint16_t)bg.anti_alias_height,
-			false, 1, back_buffer->wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+			false, 1, bg.anti_alias_format,
 			BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, NULL, 0);
 	}
 	if (smaa && !BGFX_HANDLE_IS_VALID(bg.anti_alias_edges))
@@ -10252,13 +10487,13 @@ static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1)
 
 /* the texture a readback of the back buffer copies from (bgfx's blit copies
 between textures of one format only): the back buffer's own, or, when it is
-wide, an SDR copy of it drawn with the blit's program, white at most, in the
-view before the present's */
+wide or deep, an 8-bit copy of it drawn with the blit's program, white at
+most and not dithered, in the view before the present's */
 static bgfx_texture_handle_t bg_sdr_source(struct bg_target *back_buffer)
 {
 	float encoding[4];
 
-	if (!back_buffer->wide)
+	if (!back_buffer->wide && !back_buffer->deep)
 		return back_buffer->texture;
 	if (!BGFX_HANDLE_IS_VALID(bg.sdr_copy) || bg.sdr_copy_width != back_buffer->pixel_width ||
 		bg.sdr_copy_height != back_buffer->pixel_height)
@@ -11978,6 +12213,21 @@ static void bg_present(void)
 		}
 	}
 #endif
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end, h3_front_scene.inc: its background level's frame as drawn, without the overlay, read back
+	once a shot to be shown again as a still while the menus come back - asked for only there; asked again next frame
+	while another read-back is under way) */
+	{
+		int h3_front_frame_wanted(void);
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+
+		if (back_buffer && !bg.capture_pending && h3_front_frame_wanted() && bg_capture_frame(back_buffer))
+		{
+			bg.capture_for_shot = FALSE;
+			bg.capture_for_menu = TRUE;
+		}
+	}
+#endif
 #ifdef HALO_CAPTURE
 	/* (a player's screenshot: the window as shown, so only a frame that
 	goes to it with a picture, which bg_blit leaves out of a minimized
@@ -12006,6 +12256,8 @@ static void bg_present(void)
 #endif
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
+		if (debug_settings.statistics)
+			bg_msaa_frame();
 		bg_frame_out();
 		if (draw_hash_enabled())
 			bg_rd_hash_present();
@@ -12073,6 +12325,18 @@ static void bg_present(void)
 	}
 	if (frame_number >= bg.capture_ready && bg.capture_pending)
 	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (bg.capture_for_menu)
+		{
+			void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra);
+
+			h3_front_frame_taken(bg.capture_pixels, (long)bg.capture_width, (long)bg.capture_height, TRUE);
+			bg.capture_pending = FALSE;
+			bg.capture_for_menu = FALSE;
+		}
+		else
+		{
+#endif
 #ifdef HALO_CAPTURE
 		if (bg.capture_for_shot)
 		{
@@ -12097,6 +12361,9 @@ static void bg_present(void)
 			(uint32_t)(bg.capture_width * bg.capture_height * 4), false);
 		bg.capture_pending = FALSE;
 		bg.capture_for_shot = FALSE;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		}
+#endif
 	}
 #ifdef HALO_CAPTURE
 	if (bg.shot_pending && bg.shot_pixels)
@@ -12152,6 +12419,10 @@ static void bg_present(void)
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 		bg_view_stats_log();
 #endif
+		if (bg_msaa.resolves)
+			platform_log("bgfx frame %lu: multisampled targets resolved %.1f times a frame (%.1f targets, the most "
+				"in a frame %lu)", device.frame, bg_msaa.resolves / 60.0, bg_msaa.targets / 60.0, bg_msaa.most);
+		bg_msaa.resolves = bg_msaa.targets = bg_msaa.most = 0;
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
@@ -12585,6 +12856,8 @@ static BOOL bg_formats_choose(void)
 	else if (bg_d3d11 && !bg_d3d12)
 		bg_d3d11_formats();
 #endif
+	/* (display.dithering's back buffer) */
+	bg.deep_targets = bg_format_drawable(caps, BGFX_TEXTURE_FORMAT_RGBA16, "RGBA16");
 	for (index = 0; index < sizeof(bg_depth_formats) / sizeof(bg_depth_formats[0]); index++)
 	{
 		if (!bg_format_drawable(caps, bg_depth_formats[index].format, bg_depth_formats[index].name))
@@ -12885,6 +13158,17 @@ static BOOL bg_initialize(void)
 			int failed[NUMBER_OF_BG_BACKENDS], chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
 #ifdef _WIN32
+			/* (Direct3D 12 on NVIDIA's cards flashed whole frames white and
+			pulsed in 0.9.3a, #4712 and #4403: Direct3D 11 there while the
+			setting follows the default, as display.vulkan_blocklist leaves
+			out Vulkan drivers known to be broken. A file that names "d3d12"
+			gets it) */
+			config_renderer_nvidia = bg_windows_nvidia;
+			if (strcmp(config_renderer_shown(), renderer))
+			{
+				platform_log("bgfx: NVIDIA: Direct3D 11 by default; set renderer = \"d3d12\" to choose it");
+				renderer = "d3d11";
+			}
 			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
 #else
 			count = bg_backend_chain(renderer, 0, BG_HAS_GL, chain);
