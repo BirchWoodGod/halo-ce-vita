@@ -63,6 +63,8 @@ title with or without Delta Peer's identity) */
 #include "network_service.h"
 #include "halo2_files.h"
 #include "delta_services/delta_titles.h"
+#include "delta_services/delta_services.h"
+#include "delta_services/delta_config_files.h"
 #include "delta_services/delta_presence.h"
 #include "delta_services/adapters/delta_adapters.h"
 
@@ -305,6 +307,8 @@ static struct
 	int presence_title;
 	int presence_activity;
 	int presence_lobby;
+	/* (and whether its voice chat is on: browser_presence_voice) */
+	int presence_voice;
 	unsigned long presence_activity_said;
 	/* the members a title adds after its activity, and that title (browser_presence_detail) */
 	int presence_detail_title;
@@ -4083,7 +4087,7 @@ static void update_presence(void)
 		most one every 10 s, and once a minute - delta_presence_due -,
 		with the game's invite when it has one; the site's last word
 		waited out as below) */
-		int lobby = browser.presence_lobby, title = browser.presence_title;
+		int lobby = browser.presence_lobby, title = browser.presence_title, voice = browser.presence_voice;
 		char detail[DELTA_PRESENCE_DETAIL_SIZE];
 		int choices = (inputs.share ? 1 : 0) | (inputs.linked ? 2 : 0) | (inputs.hidden ? 4 : 0);
 
@@ -4104,8 +4108,8 @@ static void update_presence(void)
 		/* (what more the title said: Halo 3's, delta_presence_detail_fields) */
 		snprintf(detail, sizeof(detail), "%s", browser.presence_detail_title == title ? browser.presence_detail : "");
 		pthread_mutex_unlock(&browser_lock);
-		if (delta_presence_fields_lobby(fields, sizeof(fields), title, activity,
-			inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby) < 0)
+		if (delta_presence_add_voice(fields, sizeof(fields), delta_presence_fields_lobby(fields, sizeof(fields), title,
+			activity, inputs.has_invite && (inputs.in_game || title != TITLE_HALO1) ? invite : "", lobby), title, voice) < 0)
 			return;
 		if (detail[0] && strlen(fields) + strlen(detail) < sizeof(fields))
 			strcat(fields, detail);
@@ -4767,6 +4771,22 @@ static void match_keep(const struct social_match *read)
 		}
 		else if (read->state == SOCIAL_MATCH_SEARCHING && read->looking != matchmaking.match.looking && read->looking)
 			platform_log("Matchmaking: looking for a server");
+	}
+	/* (each playlist's name in the player's language, when the title's game
+	files name it: playlists.json, delta_config_files.h) */
+	{
+		int index;
+
+		for (index = 0; index < kept.playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+		{
+			char name[SOCIAL_MATCH_NAME_SIZE];
+
+			if (delta_config_playlist_text(title_current(), kept.playlists[index].id, name, (int)sizeof(name), NULL,
+				0) == DELTA_SERVICE_OK)
+			{
+				memcpy(kept.playlists[index].name, name, sizeof(name));
+			}
+		}
 	}
 	/* (the seat is browser.c's own ask's, not /v1/match's) */
 	kept.seat = seat;
@@ -6496,6 +6516,14 @@ void browser_presence_activity(int title, int activity, int lobby)
 	browser.presence_activity = activity;
 	browser.presence_lobby = lobby;
 	browser.presence_activity_said = p2p_now() | 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_presence_voice(int on)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	browser.presence_voice = on != 0;
 	pthread_mutex_unlock(&browser_lock);
 }
 

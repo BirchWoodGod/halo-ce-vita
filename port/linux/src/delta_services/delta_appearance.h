@@ -12,7 +12,7 @@ all, {"title", "base_serial", "look"} saves one); a save made on an older
 serial than the site's is refused with the site's look, which wins.
 
 This file only makes the requests, reads the answers and decides what to
-do; the files and the network are the caller's (game/halo2/appearance_sync.c
+do; the files and the network are the caller's (game/appearance_sync.c
 and browser.c). Nothing here is on any game's wire: in a match the host
 still decides, and Halo 1's wire is unchanged.
 

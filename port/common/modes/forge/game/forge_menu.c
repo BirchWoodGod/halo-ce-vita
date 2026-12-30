@@ -85,6 +85,9 @@ static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
 static boolean forge_menu_halo3_handle(unsigned int pressed);
 static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc) */
 static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc) */
+#ifdef HALO_HALO2
+static boolean forge_menu_halo3_pause_pane(void);  /* (forge_menu_halo3.inc) */
+#endif
 void platform_text_field(int typing);
 static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
@@ -176,6 +179,10 @@ enum
 	_option_grab_range,
 	_option_held_facing,
 	_option_full_list,
+	/* (not Halo 3's: off by default - forge_select.inc, forge_magnets.inc) */
+	_option_multi_select,
+	_option_magnets,
+	_option_magnets_shown,
 	_option_undo,
 	_option_redo,
 	_option_round,
@@ -191,8 +198,14 @@ enum
 {
 	_layouts_save = 0,
 	_layouts_save_new,
+	_layouts_save_prefab,
+	_layouts_barriers,
+	_layouts_camera,
 	NUMBER_OF_LAYOUTS_ACTIONS
 };
+
+/* (the prefabs LAYOUTS lists after the map's layouts) */
+#define FORGE_MENU_MAXIMUM_PREFABS 64
 
 /* what a click lands on */
 enum
@@ -223,7 +236,8 @@ static struct
 
 static char const *const option_labels[NUMBER_OF_OPTIONS] =
 {
-	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "FULL OBJECT LIST", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
+	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "FULL OBJECT LIST", "MULTI-SELECT", "MAGNETS",
+	"MAGNET MARKS", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
 	"CLEAR ALL AI", "PLAY AS SPARTAN", "CONTROLS",
 };
 
@@ -287,6 +301,8 @@ static struct
 	short map_count;
 	struct forge_store_entry entries[FORGE_STORE_MAXIMUM_LISTED];
 	short entry_count;
+	struct forge_store_entry prefabs[FORGE_MENU_MAXIMUM_PREFABS];
+	short prefab_count;
 	short game_type;
 	short map_row;
 	/* the game's: the session as it is, the layouts listed as of which
@@ -391,13 +407,79 @@ static void entries_read(short map_index)
 		FORGE_STORE_MAXIMUM_LISTED);
 
 	forge_menu.entry_count = (short)(count > 0 ? count : 0);
+	count = forge_store_list(FORGE_FILE_PREFAB_MAP_NAME, forge_menu.prefabs, FORGE_MENU_MAXIMUM_PREFABS);
+	forge_menu.prefab_count = (short)(count > 0 ? count : 0);
+}
+
+/* (the rows for a player's own Xbox 360 files, after a Halo 3 map's layouts: forge_x360.inc) */
+enum
+{
+	_layouts_x360_import = 0,
+	_layouts_x360_map,
+	_layouts_x360_export,
+	NUMBER_OF_LAYOUTS_X360_ROWS
+};
+
+/* LAYOUTS' rows: its actions, the session's map's layouts, a Halo 3 map's Xbox 360 file rows, then the prefabs */
+static short layouts_layout_count(void)
+{
+	return forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0;
+}
+
+static short layouts_x360_count(void)
+{
+	return forge_menu.view.x360 ? NUMBER_OF_LAYOUTS_X360_ROWS : 0;
+}
+
+static short layouts_row_count(void)
+{
+	return (short)(NUMBER_OF_LAYOUTS_ACTIONS + layouts_layout_count() + layouts_x360_count() + forge_menu.prefab_count);
+}
+
+/* (which Xbox 360 file row a row of LAYOUTS is, NONE when it is not one) */
+static short layouts_x360(short row)
+{
+	short which = (short)(row - NUMBER_OF_LAYOUTS_ACTIONS - layouts_layout_count());
+
+	return which >= 0 && which < layouts_x360_count() ? which : NONE;
+}
+
+/* (the prefab a row of LAYOUTS is, NULL when it is not one) */
+static struct forge_store_entry const *layouts_prefab(short row)
+{
+	short which = (short)(row - NUMBER_OF_LAYOUTS_ACTIONS - layouts_layout_count() - layouts_x360_count());
+
+	return which >= 0 && which < forge_menu.prefab_count ? &forge_menu.prefabs[which] : NULL;
+}
+
+/* SAVE PREFAB's title: one no prefab has ("Prefab", then "Prefab 2"...) */
+static void new_prefab_title(char *title, int size)
+{
+	int number;
+
+	for (number = 1; number < 1000; number++)
+	{
+		short index;
+
+		if (number == 1)
+			snprintf(title, (size_t)size, "Prefab");
+		else
+			snprintf(title, (size_t)size, "Prefab %d", number);
+		for (index = 0; index < forge_menu.prefab_count; index++)
+		{
+			if (!strcmp(forge_menu.prefabs[index].title, title))
+				break;
+		}
+		if (index == forge_menu.prefab_count)
+			return;
+	}
 }
 
 /* SAVE AS NEW's title: one no layout of the session's map has ("<map>
 Layout", then "<map> Layout 2"...), from the layouts read */
 static void new_title(char *title, int size)
 {
-	short count = forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0;
+	short count = layouts_layout_count();
 	int number;
 
 	for (number = 1; number < 1000; number++)
@@ -672,8 +754,7 @@ static short game_list_rows(void)
 	case _game_tab_properties:
 		return forge_property_count();
 	case _game_tab_layouts:
-		return (short)(NUMBER_OF_LAYOUTS_ACTIONS + (forge_menu.view.map_index != NONE ?
-			map_entry_count(forge_menu.view.map_index) : 0));
+		return layouts_row_count();
 	case _game_tab_sky:
 		return NUMBER_OF_FORGE_ENVIRONMENT_ROWS;
 	case _game_tab_options:
@@ -731,6 +812,25 @@ static short grab_range(void)
 	return (short)NUMBEROF(grab_ranges) - 1;
 }
 
+/* OPTIONS' MAGNETS: off, or game.forge_magnet_strength's values (game.forge_magnets on), in the row's order */
+static char const *const magnet_strengths[] = { "weak", "medium", "strong" };
+static char const *const magnet_names[] = { "OFF", "WEAK", "MEDIUM", "STRONG" };
+
+static short magnet_row_value(void)
+{
+	char const *strength = config_string("game.forge_magnet_strength");
+	short index;
+
+	if (!config_boolean("game.forge_magnets"))
+		return 0;
+	for (index = 0; index < (short)NUMBEROF(magnet_strengths); index++)
+	{
+		if (strength && !strcmp(strength, magnet_strengths[index]))
+			return (short)(index + 1);
+	}
+	return 2;
+}
+
 /* OPTIONS' HELD FACING: game.forge_held_facing's values, in the row's
 order, and the row's words for them */
 static char const *const held_facings[] = { "keep", "view" };
@@ -773,6 +873,22 @@ static void game_option_step(short row, short step)
 	case _option_held_facing:
 		config_write("game.forge_held_facing", held_facings[held_facing() ? 0 : 1]);
 		break;
+	case _option_multi_select:
+		config_write("game.forge_multi_select", config_boolean("game.forge_multi_select") ? "false" : "true");
+		break;
+	case _option_magnets:
+	{
+		short count = (short)NUMBEROF(magnet_names);
+		short next = (short)((magnet_row_value() + count + (step < 0 ? -1 : 1)) % count);
+
+		config_write("game.forge_magnets", next ? "true" : "false");
+		if (next)
+			config_write("game.forge_magnet_strength", magnet_strengths[next - 1]);
+		break;
+	}
+	case _option_magnets_shown:
+		config_write("game.forge_magnets_shown", config_boolean("game.forge_magnets_shown") ? "false" : "true");
+		break;
 	case _option_full_list:
 		/* (game.forge_full_list: OBJECTS' rows change) */
 		config_write("game.forge_full_list", config_boolean("game.forge_full_list") ? "false" : "true");
@@ -797,6 +913,9 @@ static void game_option_choose(short row)
 	case _option_grab_range:
 	case _option_held_facing:
 	case _option_full_list:
+	case _option_multi_select:
+	case _option_magnets:
+	case _option_magnets_shown:
 		game_option_step(row, 1);
 		return;
 	case _option_undo:
@@ -854,6 +973,87 @@ static void game_layouts_choose(short row, unsigned int button)
 		new_title(title, sizeof(title));
 		forge_menu_ask(_forge_menu_ask_save_new, 0, 0, title);
 		sound(SOUND_FORWARD);
+		return;
+	}
+	if (button == GUIDE_INPUT_A && row == _layouts_save_prefab)
+	{
+		char title[FORGE_FILE_TITLE_SIZE];
+
+		new_prefab_title(title, sizeof(title));
+		forge_menu_ask(_forge_menu_ask_prefab_save, 0, 0, title);
+		sound(SOUND_FORWARD);
+		return;
+	}
+	if (row == _layouts_barriers && (button == GUIDE_INPUT_A))
+	{
+		forge_menu_ask(_forge_menu_ask_option, 0, 0, NULL);
+		sound(SOUND_CURSOR);
+		return;
+	}
+	if (row == _layouts_camera && (button == GUIDE_INPUT_A || button == GUIDE_INPUT_Y))
+	{
+		/* (A: from this view; Y: none again) */
+		if (button == GUIDE_INPUT_A || forge_menu.view.lobby_camera)
+		{
+			forge_menu_ask(_forge_menu_ask_option, (short)(button == GUIDE_INPUT_A ? 1 : 2), 0, NULL);
+			sound(SOUND_CURSOR);
+		}
+		return;
+	}
+	if (layouts_x360(row) != NONE)
+	{
+		short which = layouts_x360(row);
+
+		/* (IMPORT and EXPORT: A. XBOX 360 MAP: A the next one, Y - twice - the Forge game again on it) */
+		if (which == _layouts_x360_map && button == GUIDE_INPUT_Y)
+		{
+			if (!armed(row, button))
+			{
+				forge_menu.armed_tab = forge_menu.tab;
+				forge_menu.armed_row = row;
+				forge_menu.armed_button = (short)button;
+				sound(SOUND_CURSOR);
+				return;
+			}
+			disarm();
+			forge_menu_ask(_forge_menu_ask_x360, 2, 0, NULL);
+			sound(SOUND_FORWARD);
+			close_screen();
+			return;
+		}
+		if (button != GUIDE_INPUT_A)
+			return;
+		disarm();
+		forge_menu_ask(_forge_menu_ask_x360, (short)(which == _layouts_x360_import ? 0 : which == _layouts_x360_map ? 1 : 3), 0,
+			NULL);
+		sound(SOUND_FORWARD);
+		return;
+	}
+	if (!entry && layouts_prefab(row))
+	{
+		struct forge_store_entry const *prefab = layouts_prefab(row);
+
+		if (button == GUIDE_INPUT_A)
+		{
+			/* (a damaged one is refused by the game, with its reason) */
+			disarm();
+			forge_menu_ask(_forge_menu_ask_prefab_place, 0, 0, prefab->file_name);
+			sound(SOUND_FORWARD);
+			if (!prefab->damaged)
+				close_screen();
+			return;
+		}
+		if (!armed(row, button))
+		{
+			forge_menu.armed_tab = forge_menu.tab;
+			forge_menu.armed_row = row;
+			forge_menu.armed_button = (short)button;
+			sound(SOUND_CURSOR);
+			return;
+		}
+		disarm();
+		sound(SOUND_FORWARD);
+		forge_menu_ask(_forge_menu_ask_prefab_delete, 0, 0, prefab->file_name);
 		return;
 	}
 	if (!entry)
@@ -1562,13 +1762,16 @@ static void render_properties(void)
 static void render_layouts(void)
 {
 	short map_index = forge_menu.view.map_index;
-	short count = map_index != NONE ? map_entry_count(map_index) : 0;
-	short rows = (short)(NUMBER_OF_LAYOUTS_ACTIONS + count), chosen = forge_menu.list_row[_game_tab_layouts];
+	short count = layouts_layout_count();
+	short rows = layouts_row_count(), chosen = forge_menu.list_row[_game_tab_layouts];
 	short shown = side_rows_shown(), first, row;
 	float y = SIDE_LIST_Y;
 	char title[FORGE_FILE_TITLE_SIZE], line[96], date[96];
 
-	snprintf(line, sizeof(line), "LAYOUTS (%d)", count);
+	if (forge_menu.prefab_count > 0)
+		snprintf(line, sizeof(line), "LAYOUTS (%d)  PREFABS (%d)", count, forge_menu.prefab_count);
+	else
+		snprintf(line, sizeof(line), "LAYOUTS (%d)", count);
 	side_heading(line);
 	first = forge_menu.list_first = scrolled(forge_menu.list_first, chosen, rows, shown);
 	for (row = first; row < rows && row < first + shown; row++)
@@ -1577,6 +1780,27 @@ static void render_layouts(void)
 			side_row(y, row == chosen, "SAVE", NULL, FALSE, _target_list, row);
 		else if (row == _layouts_save_new)
 			side_row(y, row == chosen, "SAVE AS NEW", NULL, FALSE, _target_list, row);
+		else if (row == _layouts_save_prefab)
+			side_row(y, row == chosen, "SAVE PREFAB", NULL, FALSE, _target_list, row);
+		else if (row == _layouts_barriers)
+			side_row(y, row == chosen, "MAP BARRIERS", forge_menu.view.barriers_off ? "OFF" : "ON", FALSE, _target_list, row);
+		else if (row == _layouts_camera)
+			side_row(y, row == chosen, "LOBBY CAMERA", forge_menu.view.lobby_camera ? "SET" : "NONE", FALSE, _target_list,
+				row);
+		else if (layouts_x360(row) == _layouts_x360_import)
+			side_row(y, row == chosen, "IMPORT XBOX 360 FILES", NULL, FALSE, _target_list, row);
+		else if (layouts_x360(row) == _layouts_x360_map)
+			side_row(y, row == chosen, armed(row, GUIDE_INPUT_Y) ? "CONFIRM RESTART" : "XBOX 360 MAP",
+				forge_menu.view.x360_map[0] ? forge_menu.view.x360_map : "NONE", armed(row, GUIDE_INPUT_Y), _target_list, row);
+		else if (layouts_x360(row) == _layouts_x360_export)
+			side_row(y, row == chosen, "EXPORT FOR XBOX 360", NULL, FALSE, _target_list, row);
+		else if (layouts_prefab(row))
+		{
+			struct forge_store_entry const *prefab = layouts_prefab(row);
+
+			side_row(y, row == chosen, armed(row, GUIDE_INPUT_Y) ? "CONFIRM DELETE" : prefab->title, "PREFAB",
+				armed(row, GUIDE_INPUT_Y), _target_list, row);
+		}
 		else
 		{
 			struct forge_store_entry const *entry = map_entry(map_index, (short)(row - NUMBER_OF_LAYOUTS_ACTIONS));
@@ -1590,7 +1814,26 @@ static void render_layouts(void)
 		}
 		y += SIDE_ROW_HEIGHT + SIDE_ROW_GAP;
 	}
-	if (chosen < NUMBER_OF_LAYOUTS_ACTIONS)
+	if (chosen == _layouts_save_prefab)
+	{
+		new_prefab_title(title, sizeof(title));
+		if (forge_menu.view.selected > 0)
+			snprintf(line, sizeof(line), "The %d selected objects, to place on any map", forge_menu.view.selected);
+		else
+			snprintf(line, sizeof(line), "The object held or aimed at, to place on any map");
+		side_box(title, line, side_status(), NULL);
+	}
+	else if (chosen == _layouts_barriers)
+	{
+		side_box("MAP BARRIERS", forge_menu.view.barriers_off ? "This layout switches the map's kill barriers off" :
+			"The map's kill barriers apply", side_status() ? side_status() : "Saved with the layout", NULL);
+	}
+	else if (chosen == _layouts_camera)
+	{
+		side_box("LOBBY CAMERA", forge_menu.view.lobby_camera ? "Players see the map from here before they spawn" :
+			"The game's own view before a player spawns", side_status() ? side_status() : "Saved with the layout", NULL);
+	}
+	else if (chosen < NUMBER_OF_LAYOUTS_ACTIONS)
 	{
 		if (chosen == _layouts_save)
 			snprintf(title, sizeof(title), "%s", forge_menu.view.save_title);
@@ -1598,6 +1841,32 @@ static void render_layouts(void)
 			new_title(title, sizeof(title));
 		snprintf(line, sizeof(line), "Placed: %d of %d", forge_menu.view.objects, forge_objects_budget());
 		side_box(title, line, side_status(), NULL);
+	}
+	else if (layouts_x360(chosen) == _layouts_x360_import)
+	{
+		side_box("IMPORT XBOX 360 FILES", "Your saved Forge maps and game types, from the save folder's forge/from_xbox360",
+			side_status() ? side_status() : "Each file is checked. A damaged one is refused.", NULL);
+	}
+	else if (layouts_x360(chosen) == _layouts_x360_map)
+	{
+		snprintf(line, sizeof(line), "%d imported for this map. Played from the next game.", forge_menu.view.x360_maps);
+		side_box(forge_menu.view.x360_map[0] ? forge_menu.view.x360_map : "XBOX 360 MAP", line,
+			side_status() ? side_status() : "In a network game the host chooses.", NULL);
+	}
+	else if (layouts_x360(chosen) == _layouts_x360_export)
+	{
+		side_box("EXPORT FOR XBOX 360", "The saved layout and the game types, to the save folder's forge/for_xbox360",
+			side_status() ? side_status() : "Not signed: your own tools sign them for a console.", NULL);
+	}
+	else if (layouts_prefab(chosen))
+	{
+		struct forge_store_entry const *prefab = layouts_prefab(chosen);
+
+		entry_status(prefab, line, sizeof(line));
+		date[0] = 0;
+		if (prefab->author[0])
+			snprintf(date, sizeof(date), "By %s", prefab->author);
+		side_box(prefab->title, line, side_status() ? side_status() : date, NULL);
 	}
 	else
 	{
@@ -1642,6 +1911,15 @@ static void option_row_text(short row, char *label, int label_size, char *value,
 		break;
 	case _option_full_list:
 		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_full_list") ? "ON" : "OFF");
+		break;
+	case _option_multi_select:
+		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_multi_select") ? "ON" : "OFF");
+		break;
+	case _option_magnets:
+		snprintf(value, (size_t)value_size, "%s", magnet_names[magnet_row_value()]);
+		break;
+	case _option_magnets_shown:
+		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_magnets_shown") ? "SHOWN" : "HIDDEN");
 		break;
 	case _option_undo:
 		snprintf(label, (size_t)label_size, "UNDO (%d)", view->undo);
@@ -1790,8 +2068,28 @@ static void render_game(void)
 		break;
 	case _game_tab_layouts:
 		render_layouts();
-		if (row < NUMBER_OF_LAYOUTS_ACTIONS)
+		if (row == _layouts_barriers)
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "CHANGE");
+		else if (row == _layouts_camera)
+		{
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "SET HERE");
+			if (forge_menu.view.lobby_camera)
+				prompt_add(prompts, &prompt_count, UI_BUTTON_Y, "TAB", "CLEAR");
+		}
+		else if (row < NUMBER_OF_LAYOUTS_ACTIONS)
 			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "SAVE");
+		else if (layouts_x360(row) == _layouts_x360_map)
+		{
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "NEXT");
+			prompt_add(prompts, &prompt_count, UI_BUTTON_Y, "TAB", armed(row, GUIDE_INPUT_Y) ? "CONFIRM" : "START ON IT");
+		}
+		else if (layouts_x360(row) != NONE)
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", layouts_x360(row) == _layouts_x360_import ? "IMPORT" : "EXPORT");
+		else if (layouts_prefab(row))
+		{
+			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", "PLACE");
+			prompt_add(prompts, &prompt_count, UI_BUTTON_Y, "TAB", armed(row, GUIDE_INPUT_Y) ? "CONFIRM" : "DELETE");
+		}
 		else
 		{
 			prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", armed(row, GUIDE_INPUT_A) ? "CONFIRM" : "LOAD");
@@ -1968,7 +2266,12 @@ void forge_menu_update(
 	if (forge_menu.screen == _screen_game)
 	{
 		forge_menu_view_get(&forge_menu.view);
+		/* (Halo 3's FORGE pane opened by Start stays for the Spartan too) */
+#ifdef HALO_HALO2
+		if (!forge_menu.view.session || (!forge_menu.view.monitor && !forge_menu_halo3_pause_pane()))
+#else
 		if (!forge_menu.view.session || !forge_menu.view.monitor)
+#endif
 		{
 			close_screen();
 			return;
@@ -1982,7 +2285,7 @@ void forge_menu_update(
 		}
 		/* (LAYOUTS' row past a layout deleted) */
 		forge_menu.list_row[_game_tab_layouts] = (short)PIN(forge_menu.list_row[_game_tab_layouts], 0,
-			NUMBER_OF_LAYOUTS_ACTIONS - 1 + (forge_menu.view.map_index != NONE ? map_entry_count(forge_menu.view.map_index) : 0));
+			layouts_row_count() - 1);
 		/* (PROPERTIES of nothing held any more, its rows gone) */
 		forge_menu.list_row[_game_tab_properties] = (short)PIN(forge_menu.list_row[_game_tab_properties], 0,
 			MAX(forge_property_count() - 1, 0));
@@ -2119,7 +2422,7 @@ void forge_menu_pointer(
 void forge_menu_render(
 	void)
 {
-	if (forge_menu.screen == _screen_none || !ui_overlay_available() || guide_active())
+	if (forge_menu.screen == _screen_none || !ui_overlay_available() || guide_active() || forge_picture_frame())
 		return;
 	ui_style_theme(ui_style_theme_named(config_string("display.theme")));
 	forge_menu.target_count = 0;
@@ -2238,5 +2541,10 @@ void forge_menu_pointer(struct halo_ui_pointer const *pointer) { (void)pointer; 
 void forge_menu_render(void) { }
 void forge_menu_draw_prompts(struct forge_hud_prompt const *prompts, short count) { (void)prompts; (void)count; }
 void forge_menu_draw_hold(float fraction) { (void)fraction; }
+#ifdef HALO_HALO2
+/* (no menus here - the dedicated server's build -: Halo 3's Forge screens neither) */
+boolean forge_halo3_menus_wanted(void) { return FALSE; }
+boolean forge_menu_halo3_pause_open(void) { return FALSE; }
+#endif
 
 #endif

@@ -333,6 +333,10 @@ static void forge_effect_choose(
 	short kind = category == _forge_category_decals ? _forge_spawn_decal : _forge_spawn_effect;
 	struct forge_spawn *spawn;
 
+#ifdef HALO_HALO2
+	if (forge_net_host_only("Effects"))
+		return;
+#endif
 	if (item_index < 0 || item_index >= forge_effect_category_count(category))
 		return;
 	entry = category == _forge_category_decals ? &forge_effect_palette.decals[item_index] :
