@@ -37,7 +37,7 @@ enum
 	TITLE_RESULTS_STATISTICS = 64,
 	TITLE_RESULTS_MEDALS = 64,
 	TITLE_RESULTS_EVENTS = 4000,
-	/* (Halo 3's) sampled positions kept: past it, every other one of each
+	/* sampled positions kept: past it, every other one of each
 	player's goes and the interval doubles */
 	TITLE_RESULTS_POSITIONS = 16000,
 	TITLE_RESULTS_KEY = 64,
@@ -156,7 +156,7 @@ struct title_results_event
 	int weapon; /* a kill's: an index into title_results_game.weapon_keys, -1 none */
 };
 
-/* (Halo 3's) where a living player stood, sampled for heatmaps */
+/* where a living player stood, sampled for heatmaps */
 struct title_results_position
 {
 	float seconds;
@@ -202,7 +202,7 @@ struct title_results_game
 	int event_count;
 	long events_dropped;
 	struct title_results_event events[TITLE_RESULTS_EVENTS];
-	/* (Halo 3's) each living player's position every positions_seconds (the
+	/* each living player's position every positions_seconds (the
 	interval at the end: it doubles each time the room fills); none: no
 	"positions" member */
 	int positions_seconds;
