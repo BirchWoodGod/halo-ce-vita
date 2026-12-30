@@ -9,7 +9,10 @@ spike sticking to every surface (h3_grenades.c says what is Halo 3's and
 what is not).
 
 Switch: HALO_H3_GRENADE_FX=0 (none of it: the grenades as the earlier code made
-them). HALO_H3_GRENADE_LOG=1 logs each detonation.
+them). HALO_H3_GRENADE_NET=0: each machine throws its own, from its own
+random numbers, and deals their damage as before (not the host's word on
+every machine). HALO_H3_GRENADE_LOG=1 logs each detonation and each thing
+thrown.
 
 Desktop only (PC, not the Vita, not the null renderer build).
 */
@@ -59,6 +62,10 @@ boolean h3_grenades_test_throw(
 
 /* (each tick: h3_equipment_update) */
 void h3_grenades_update(void);
+
+/* (a network client: h3_equipment.c's message, its entry of kind 5) a
+detonation of the host's, its 44 bytes, thrown here at the next tick */
+void h3_grenades_net_told(void const *entry);
 
 /* a Halo 3 damage effect read, and its blast at a point, nobody's own, the
 rest of it (its multipliers, its look) a loaded damage effect's

@@ -98,6 +98,28 @@ static struct
 	short said;
 } h2_match = { FALSE, "", -1 };
 
+/* a playlist's size and party limit, as Halo 3's lobby says them (h3_match.c's
+h3_match_playlist) but with commas: Halo 2's font has no middle dot. "4 vs
+4, parties up to 4", "Free for all, 2-8 players"; "" when the site said none */
+static void h2_match_playlist_size(short index, char *line, size_t size)
+{
+	int teams = 0, minimum = 0, maximum = 0, party = 0;
+	size_t used;
+
+	line[0] = 0;
+	if (!guide_match_playlist_size(index, &teams, &minimum, &maximum, &party) || maximum <= 0)
+		return;
+	if (teams >= 2 && maximum >= teams)
+		snprintf(line, size, teams == 2 ? "%d vs %d" : "%d teams of %d", teams == 2 ? maximum / 2 : teams, maximum / teams);
+	else if (minimum > 0 && maximum > minimum)
+		snprintf(line, size, "Free for all, %d-%d players", minimum, maximum);
+	else
+		snprintf(line, size, "Free for all");
+	used = strlen(line);
+	if (party > 1 && used < size)
+		snprintf(line + used, size - used, ", parties up to %d", party);
+}
+
 /* Halo 2's names of its maps and game types, as the site sends their ids */
 static char const *h2_match_name(char const *id)
 {
@@ -261,7 +283,7 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 		count_lines = guide_match_status(lines, 1);
 		for (k = 0; k < guide_match_playlist_count(); k++)
 		{
-			char words[H2_MENU_WORDS];
+			char words[H2_MENU_WORDS], shape[64];
 			size_t n;
 
 			guide_match_playlist(k, name, sizeof(name), value, sizeof(value));
@@ -269,7 +291,9 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 			for (n = 0; words[n]; n++)
 				words[n] = (char)((words[n] >= 'a' && words[n] <= 'z') ? words[n] - 32 : words[n]);
 			snprintf(id, sizeof(id), "mplaylist:%d", (int)k);
-			snprintf(line, sizeof(line), "%s%s", value,
+			/* (how it's played and the biggest party it takes, then how many search it, or why it can't be searched) */
+			h2_match_playlist_size(k, shape, sizeof(shape));
+			snprintf(line, sizeof(line), "%s%s%s%s", shape, shape[0] ? ". " : "", value,
 				count_lines > 0 && k == 0 ? ". No game found last time: try again." : "");
 			count = h2_match_row(shown, count, words, id, line);
 		}

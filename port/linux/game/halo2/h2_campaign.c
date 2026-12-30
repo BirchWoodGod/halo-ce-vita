@@ -784,6 +784,27 @@ char const *h2_campaign_level_name(
 	return index >= 0 && index < (long)NUMBEROF(h2_campaign_levels) ? h2_campaign_levels[index] : NULL;
 }
 
+#include "../../include/halo_port_features.h"
+
+/* (port) the length of a level's name less an MCC Workshop item's "@<item
+id>" (h2_workshop_maps.h): an item's 04a_gasgiant is the campaign's
+04a_gasgiant, the level its own scripts play */
+static size_t h2_campaign_name_length(
+	char const *last)
+{
+	char const *at = strrchr(last, '@');
+	size_t k;
+
+	if (!at || at == last || !at[1])
+		return strlen(last);
+	for (k = 1; at[k]; k++)
+	{
+		if (at[k] < '0' || at[k] > '9')
+			return strlen(last);
+	}
+	return (size_t)(at - last);
+}
+
 long h2_campaign_level_index(
 	char const *map_name)
 {
@@ -796,7 +817,7 @@ long h2_campaign_level_index(
 	/* (a scenario's path, a tag's name - "h2\\03a_oldmombasa" -, or the level's name) */
 	last = strrchr(map_name, '\\');
 	last = last ? last + 1 : map_name;
-	length = strlen(last);
+	length = h2_campaign_name_length(last);
 	for (k = 0; k < (short)NUMBEROF(h2_campaign_levels); k++)
 	{
 		if (strlen(h2_campaign_levels[k]) == length && !strncasecmp(last, h2_campaign_levels[k], length))
@@ -818,12 +839,25 @@ char const *h2_campaign_next_level(
 		return NULL;
 	last = strrchr(map_name, '\\');
 	last = last ? last + 1 : map_name;
-	length = strlen(last);
+	length = h2_campaign_name_length(last);
 	for (k = 0; k + 1 < (short)NUMBEROF(h2_campaign_levels); k++)
 	{
 		if (strlen(h2_campaign_levels[k]) == length && !strncasecmp(last, h2_campaign_levels[k], length))
 		{
-			/* (as the Halo 2 menus start a level: its scenario's path) */
+#if HALO_MCC
+			int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
+			char item[1024];
+
+			/* (as the Halo 2 menus start a level: its scenario's path; an
+			MCC Workshop item's level's next its item's when it has one) */
+			if (last[length] == '@' && strlen(last + length) + strlen(h2_campaign_levels[k + 1]) < 32 &&
+				steam_workshop_item_map(last + length + 1, h2_campaign_levels[k + 1], 0, item, sizeof(item)) == 1)
+			{
+				snprintf(next, sizeof(next), "scenarios\\solo\\%s%s\\%s%s", h2_campaign_levels[k + 1], last + length,
+					h2_campaign_levels[k + 1], last + length);
+				return next;
+			}
+#endif
 			snprintf(next, sizeof(next), "scenarios\\solo\\%s\\%s", h2_campaign_levels[k + 1], h2_campaign_levels[k + 1]);
 			return next;
 		}

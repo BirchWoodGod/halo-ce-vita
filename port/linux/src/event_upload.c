@@ -406,9 +406,10 @@ void event_upload_system_sample(int *cpu_permille, int *resident_kb)
 {
 	*cpu_permille = -1;
 	*resident_kb = -1;
-	/* (not in the Android app's game, which has no getrusage: the sample's
-	CPU and memory are left unknown there) */
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
+	/* (the CPU share; the Android app's too, whose C library has getrusage as
+	Linux's does: __ANDROID__ is the NDK's. Not the Switch's guest build,
+	HALO_ANDROID without it, which has none: its CPU is left unknown) */
+#if !defined(_WIN32) && (!defined(HALO_ANDROID) || defined(__ANDROID__))
 	{
 		struct rusage usage;
 		struct timeval now;

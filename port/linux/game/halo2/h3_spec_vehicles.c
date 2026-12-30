@@ -73,6 +73,7 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "units/vehicles.h"
 #include "tag_files/tag_groups.h"
 #include "h3_spec_rules.h"
+#include "halo2_mode.h"
 #include "h3_vehicle_stall.h"
 #include "game/players.h"
 #include "units/unit_definitions.h"
@@ -82,6 +83,8 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
 #include "memory/data.h"
+#include "models/model_definitions.h"
+#include "objects/object_definitions.h"
 #include <stdio.h>
 
 #include <math.h>
@@ -1314,8 +1317,38 @@ settling on the player who had just left it killed him (Valhalla, the sweep's Ba
 mp-gaps: ON by default, HALO_H3_SPEC_SPLATTER=0 the stock rule. The flyers (Banshee, Hornet) are not measured: the
 light vehicles' mean, k 40 and v0 0.90, stands in for them (INFERRED, Q-MPG-2). The first contact alone does the
 formula's points (a pair struck again within SP_LATCH_TICKS takes nothing: before, a contact every tick did the
-points every tick) */
+points every tick). The pairs struck are the game's: a new level, a game state load or time going back (a revert, a
+film's game started over) forgets them, as the other tables keyed by object index here are forgotten. Kept for the
+process, a pair struck at a tick held its next game - or the same game played again to that tick - from taking the
+same contact: the hit was dealt in one run of the game and not in the next */
 #define SP_LATCH_TICKS 15
+enum { SP_LATCHES = 8 };
+
+static struct
+{
+	struct { long vehicle, biped, tick; } pair[SP_LATCHES];
+	long next, last_tick;
+	unsigned long generation, epoch;
+} sp_latch = { .last_tick = -1, .generation = ~0UL };
+
+/* (each tick, h3_spec_vehicles_update, and each contact) the pairs struck forgotten on a new level, a game state load
+or time going back */
+static void sp_latch_check(void)
+{
+	extern unsigned long halo_map_generation;
+	long tick = (long)game_time_get(), k;
+
+	if (sp_latch.generation != halo_map_generation || sp_latch.epoch != h3_spec_load_epoch() || tick < sp_latch.last_tick)
+	{
+		for (k = 0; k < SP_LATCHES; k++)
+			sp_latch.pair[k].vehicle = sp_latch.pair[k].biped = NONE;
+		sp_latch.next = 0;
+		sp_latch.generation = halo_map_generation;
+		sp_latch.epoch = h3_spec_load_epoch();
+	}
+	sp_latch.last_tick = tick;
+}
+
 boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index)
 {
 	static struct { char const *name; float k, v0; } const ks[] =
@@ -1332,8 +1365,6 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	char const *name;
 	long i;
 
-	static struct { long vehicle, biped, tick; } latch[8];
-	static long latch_next;
 	long tick = (long)game_time_get(), k;
 
 	if (off < 0)
@@ -1344,15 +1375,19 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 		;
 	if (i == (long)NUMBEROF(ks))
 		return FALSE;
-	for (k = 0; k < 8; k++)
+	sp_latch_check();
+	for (k = 0; k < SP_LATCHES; k++)
 	{
-		if (latch[k].vehicle == vehicle_index && latch[k].biped == biped_index && tick >= latch[k].tick && tick - latch[k].tick <= SP_LATCH_TICKS)
+		if (sp_latch.pair[k].vehicle == vehicle_index && sp_latch.pair[k].biped == biped_index && tick >= sp_latch.pair[k].tick &&
+			tick - sp_latch.pair[k].tick <= SP_LATCH_TICKS)
+		{
 			return TRUE;
+		}
 	}
-	k = latch_next++ % 8;
-	latch[k].vehicle = vehicle_index;
-	latch[k].biped = biped_index;
-	latch[k].tick = tick;
+	k = sp_latch.next++ % SP_LATCHES;
+	sp_latch.pair[k].vehicle = vehicle_index;
+	sp_latch.pair[k].biped = biped_index;
+	sp_latch.pair[k].tick = tick;
 	closing.i = vehicle->object.translational_velocity.i - biped->object.translational_velocity.i;
 	closing.j = vehicle->object.translational_velocity.j - biped->object.translational_velocity.j;
 	closing.k = vehicle->object.translational_velocity.k - biped->object.translational_velocity.k;
@@ -1803,7 +1838,8 @@ static long sw_map_entry(boolean *roof)
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 
 	*roof = FALSE;
-	if (!scenario)
+	/* (the stock maps' alone: a custom map's scenario may have a stock map's name, halo2_mode.h) */
+	if (!scenario || halo2_mode_loaded_map_custom())
 		return NONE;
 	if (strstr(scenario, "riverworld") || strstr(scenario, "deadlock"))
 		return 0;
@@ -1830,7 +1866,7 @@ static boolean sw_map_named(void)
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 	char const *maps = sw_walls_maps[0] ? sw_walls_maps : SW_DEFAULT_MAPS;
 
-	if (!scenario)
+	if (!scenario || halo2_mode_loaded_map_custom())
 		return FALSE;
 	if (strstr(scenario, "riverworld"))
 		return strstr(maps, "valhalla") != NULL;
@@ -1847,7 +1883,8 @@ static boolean sw_highground_beach_only(void)
 	extern long global_scenario_index;
 	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
 
-	return scenario && strstr(scenario, "deadlock") && !strstr(sw_walls_maps, "highground-all");
+	return scenario && strstr(scenario, "deadlock") && !strstr(sw_walls_maps, "highground-all") &&
+		!halo2_mode_loaded_map_custom();
 }
 
 static int sw_walls_on(void)
@@ -2205,6 +2242,42 @@ boolean h3_chase_camera_cut(long unit_index)
 		sc_rule_of(unit->object.parent_object_index, unit->unit.parent_seat_index) != NULL;
 }
 
+/* the point the measured camera is placed from: Halo 3's object origin of the vehicle. The measured
+positions are relative to the original's origin, and the original's root node sits at its default place from it
+(a parked Warthog's hull at its 0.42 over the origin, measured). A made vehicle's origin is its stand-in's: its
+root node is put elsewhere from it (the Warthog's hull 0.32 lower and 0.13 further back), so the measured camera
+sat that much higher and nearer the vehicle's own model. The root's default place taken off the root's own place
+gives the original's origin in the made vehicle. HALO_H3_CAMERA_ORIGIN=0: the made vehicle's origin, as before */
+static void sc_camera_origin(long vehicle_index, real_point3d *origin)
+{
+	static int off = -1;
+	struct object_datum *vehicle = object_get(vehicle_index);
+	long model_index = object_definition_get(vehicle->definition_index)->object.model.index;
+	struct model const *model;
+
+	*origin = vehicle->object.position;
+	if (off < 0)
+		off = getenv("HALO_H3_CAMERA_ORIGIN") && !atoi(getenv("HALO_H3_CAMERA_ORIGIN"));
+	if (off || model_index == NONE)
+		return;
+	model = model_definition_get(model_index);
+	if (!model || model->nodes.count < 1)
+		return;
+	{
+		struct model_node const *root = TAG_BLOCK_GET_ELEMENT(&model->nodes, 0, struct model_node);
+		real_matrix4x3 const *node = object_get_node_matrix(vehicle_index, 0);
+		real_vector3d left;
+
+		cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+		origin->x = node->position.x - (vehicle->object.forward.i * root->default_translation.x + left.i * root->default_translation.y +
+			vehicle->object.up.i * root->default_translation.z);
+		origin->y = node->position.y - (vehicle->object.forward.j * root->default_translation.x + left.j * root->default_translation.y +
+			vehicle->object.up.j * root->default_translation.z);
+		origin->z = node->position.z - (vehicle->object.forward.k * root->default_translation.x + left.k * root->default_translation.y +
+			vehicle->object.up.k * root->default_translation.z);
+	}
+}
+
 /* (following_camera.c) the driver's camera of a Halo 3 vehicle, as
 measured; FALSE: the stock track */
 boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch, real yaw, real_point3d *position,
@@ -2213,6 +2286,7 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	struct sc_rule const *rule = sc_on() ? sc_rule_of(vehicle_index, seat_index) : NULL;
 	struct sc_track const *track;
 	struct object_datum *vehicle;
+	real_point3d origin;
 	real p, behind, above, d, c, speed;
 	real low, high;
 
@@ -2254,9 +2328,10 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	}
 	/* never behind an obstacle - pulled toward its pivot until the
 	line from the pivot is clear (inferred; the pivot's height,
-	half the level camera's over the origin, is inferred: not measured) */
+	half the level camera's over Halo 3's origin, is inferred: not measured) */
+	sc_camera_origin(vehicle_index, &origin);
 	{
-		real_point3d pivot = vehicle->object.position;
+		real_point3d pivot = origin;
 		real_vector3d line;
 		struct collision_result collision;
 		real length;
@@ -2307,7 +2382,7 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	casts from there back to the camera) */
 	d = behind > 0.0f ? behind / MAX(c, 0.2f) : 0.0f;
 	d = MAX(d, 0.6f);
-	*position = vehicle->object.position;
+	*position = origin;
 	offset->i = -behind + d * c;
 	offset->j = 0.0f;
 	offset->k = above + d * forward->k;
@@ -2322,6 +2397,8 @@ void h3_spec_vehicles_update(void)
 {
 	static long last_parent[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	short local;
+
+	sp_latch_check();
 
 	if (sf_on() || sf_stuck_out_on())
 		sf_update(sf_on());

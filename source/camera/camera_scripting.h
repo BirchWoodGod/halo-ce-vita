@@ -26,6 +26,8 @@ struct scripted_camera_command;
 union real_point3d;
 union real_vector3d;
 
+void scripted_camera_forget_animation( /* port */
+	void);
 void scripted_camera_enable(
 	boolean enabled);
 void scripted_camera_set_animation(
