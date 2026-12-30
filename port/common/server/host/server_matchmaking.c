@@ -93,6 +93,7 @@ unsigned long system_milliseconds(void);
 #ifdef HALO_SERVER
 
 #include "../../../linux/host/server_link.h"
+#include "../../../linux/host/server_votes.h"
 #include "../../../linux/game/content_sha256.h"
 #include "halo_map_families.h"
 #ifdef HALO_HALO2
@@ -224,6 +225,11 @@ static struct
 	boolean changed;
 	boolean started;
 	unsigned long start_time;
+	/* the playlist's veto (the site's "veto"): running, done (the pick
+	stands, or none was offered), and the next picks used */
+	boolean veto_running;
+	boolean veto_done;
+	int picks_used;
 	/* the match started (or ended unplayed) only after waiting the whole
 	START_WAIT: those who never came are no-shows */
 	boolean waited;
@@ -736,6 +742,10 @@ static void clear_game(
 	p2p_new_invite();
 	matchmaking.invite[0] = 0;
 	matchmaking.started = FALSE;
+	matchmaking.veto_running = FALSE;
+	matchmaking.veto_done = FALSE;
+	matchmaking.picks_used = 0;
+	server_votes_veto_stop();
 	server_link_use_match(NULL);
 	dedicated_server_hold_countdown(TRUE);
 }
@@ -814,10 +824,68 @@ static void take_match(
 	p2p_new_invite();
 	matchmaking.invite[0] = 0;
 	matchmaking.started = FALSE;
+	matchmaking.veto_running = FALSE;
+	matchmaking.veto_done = match->vetoes < 1 || match->pick_count < 1;
+	matchmaking.picks_used = 0;
 	set_state(_state_reserved);
 	error(_error_silent, "matchmaking: took a match: %s on %s%s%s, %ld machines, at least %d players, %d bots",
 		match->game_type, match->map, match->loadout[0] ? ", loadout " : "", match->loadout, (long)match->player_count,
 		match->minimum_players, matchmaking.bots ? match->bots : 0);
+}
+
+/* the playlist's veto, once the match's players are in (Halo 3's: the pick
+shown, then vetoed or played; server_votes.c): TRUE while it holds the
+countdown. A passed veto plays the next pick the server can play; with
+none left, the pick stands */
+static boolean veto_holds(
+	void)
+{
+	int result;
+
+	if (matchmaking.veto_done)
+		return FALSE;
+	if (!matchmaking.veto_running)
+	{
+		matchmaking.veto_running = server_votes_veto_start(matchmaking.match.map, matchmaking.match.game_type,
+			matchmaking.match.vetoes, matchmaking.match.veto_seconds, matchmaking.match.veto_percent);
+		if (!matchmaking.veto_running)
+			matchmaking.veto_done = TRUE;
+		return matchmaking.veto_running;
+	}
+	result = server_votes_veto_result();
+	if (result == SERVER_VOTES_VETO_PASSED)
+	{
+		char reason[160];
+
+		while (matchmaking.picks_used < matchmaking.match.pick_count)
+		{
+			int pick = matchmaking.picks_used++;
+			char const *map = matchmaking.match.pick_maps[pick];
+			char const *game_type = matchmaking.match.pick_game_types[pick];
+
+			if (!dedicated_server_can_play(map, game_type, reason, sizeof(reason)))
+			{
+				error(_error_silent, "matchmaking: the veto's next pick %s on %s can't be played here: %s", game_type,
+					map, reason);
+				continue;
+			}
+			error(_error_silent, "matchmaking: vetoed; next: %s on %s", game_type, map);
+			snprintf(matchmaking.match.map, sizeof(matchmaking.match.map), "%s", map);
+			snprintf(matchmaking.match.game_type, sizeof(matchmaking.match.game_type), "%s", game_type);
+			dedicated_server_play(map, game_type);
+			server_votes_veto_next(map, game_type);
+			matchmaking.changed = TRUE;
+			return TRUE;
+		}
+		error(_error_silent, "matchmaking: vetoed, but no next pick can be played here; the pick stands");
+		result = SERVER_VOTES_VETO_STANDS;
+	}
+	if (result == SERVER_VOTES_VETO_RUNNING)
+		return TRUE;
+	server_votes_veto_stop();
+	matchmaking.veto_running = FALSE;
+	matchmaking.veto_done = TRUE;
+	return FALSE;
 }
 
 /* a machine dropped, told why once (FALSE: not yet, it is still joining);
@@ -1264,6 +1332,12 @@ static void keep_result(
 		put(matchmaking.result, RESULT_SIZE, &length, ", \"reason\": \"%s\"", reason);
 	put(matchmaking.result, RESULT_SIZE, &length, ", \"seconds\": %lu",
 		matchmaking.started ? (system_milliseconds() - matchmaking.start_time) / 1000 : 0UL);
+	/* (a veto's next pick played: which, and the vetoes) */
+	if (matchmaking.picks_used)
+	{
+		put(matchmaking.result, RESULT_SIZE, &length, ", \"map\": \"%s\", \"game_type\": \"%s\", \"vetoed\": %d",
+			matchmaking.match.map, matchmaking.match.game_type, matchmaking.picks_used);
+	}
 	if (completed && teams && game_engine)
 	{
 		put(matchmaking.result, RESULT_SIZE, &length, ", \"team_scores\": [%ld, %ld]", game_engine_get_team_score(0),
@@ -1473,6 +1547,8 @@ void server_matchmaking_update(
 		if (!matchmaking.started && (slots >= matchmaking.match.player_count ||
 			(now - matchmaking.state_time >= START_WAIT_MILLISECONDS && players >= matchmaking.match.minimum_players)))
 		{
+			if (veto_holds())
+				break;
 			error(_error_silent, "matchmaking: starting with %ld of %ld machines (%ld players)", slots,
 				(long)matchmaking.match.player_count, players);
 			matchmaking.waited = slots < matchmaking.match.player_count;
@@ -1604,6 +1680,8 @@ long server_matchmaking_status_json(
 	}
 	if (matchmaking.bots)
 		put(text, size, &length, ", \"bots\": true");
+	/* (a match's veto is run here) */
+	put(text, size, &length, ", \"veto\": true");
 	if (matchmaking.state != _state_idle)
 		put(text, size, &length, ", \"id\": \"%s\"", matchmaking.match.id);
 	if ((matchmaking.state == _state_waiting || matchmaking.state == _state_playing) && matchmaking.invite[0])

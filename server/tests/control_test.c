@@ -2567,6 +2567,26 @@ static void test_link_match(int rounds)
 	snprintf(text, sizeof(text), "%.*s\"bots\": 99, %s", (int)(strstr(answer, "\"now\"") - answer), answer,
 		strstr(answer, "\"now\""));
 	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match && poll.match_refused);
+	/* (an older site's: no veto) */
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.match.vetoes == 0 &&
+		poll.match.pick_count == 0);
+	/* (newer sites) a playlist's veto: its vetoes (no more than the picks), seconds, share and picks */
+	snprintf(text, sizeof(text), "%.*s\"veto\": {\"vetoes\": 3, \"seconds\": 12, \"picks\": [{\"map\": "
+		"\"prisoner\", \"game_type\": \"slayer\"}, {\"map\": \"wizard\", \"game_type\": \"ctf\"}]}, %s",
+		(int)(strstr(answer, "\"now\"") - answer), answer, strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.vetoes == 2 &&
+		poll.match.veto_seconds == 12 && poll.match.veto_percent == 51 && poll.match.pick_count == 2 &&
+		!strcmp(poll.match.pick_maps[1], "wizard") && !strcmp(poll.match.pick_game_types[1], "ctf"));
+	/* (a veto that doesn't read: the match stands, without one) */
+	snprintf(text, sizeof(text), "%.*s\"veto\": {\"vetoes\": 1, \"percent\": 0, \"picks\": [{\"map\": "
+		"\"prisoner\", \"game_type\": \"slayer\"}]}, %s",
+		(int)(strstr(answer, "\"now\"") - answer), answer, strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.vetoes == 0);
+	snprintf(text, sizeof(text), "%.*s\"veto\": {\"vetoes\": 1, \"picks\": [{\"map\": \"pri soner\", "
+		"\"game_type\": \"slayer\"}]}, %s",
+		(int)(strstr(answer, "\"now\"") - answer), answer, strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.vetoes == 0 &&
+		poll.match.pick_count == 0);
 	/* (an older site's: no loadout, the game type's own weapons; newer sites: the battle rifle start, and a
 	loadout that is not a word is the game type's own, the match still taken) */
 	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match && !poll.match.loadout[0]);

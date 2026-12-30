@@ -138,6 +138,8 @@ enum
 	CONTROL_LINK_MATCH_PLAYERS = 16,
 	CONTROL_LINK_MATCH_ID_SIZE = 33,
 	CONTROL_LINK_MATCH_TEXT_SIZE = 64,
+	/* a veto's next picks, at most (Halo 3's hopper picks four games) */
+	CONTROL_LINK_MATCH_PICKS = 3,
 	/* the ticket (CMTK: docs/delta/peer.md, Match tickets) */
 	CONTROL_LINK_TICKET_BYTES = 128,
 	CONTROL_LINK_TICKET_SIGNED = 64,
@@ -181,6 +183,16 @@ struct control_link_match
 	uint8_t ticket_key[32];
 	int player_count;
 	struct control_link_match_player players[CONTROL_LINK_MATCH_PLAYERS];
+	/* (newer sites) the playlist's veto: the vetoes allowed (0: none, an
+	older site's, or a playlist without), its seconds and the share of the
+	players that passes it, and the picks that replace a vetoed one, in
+	turn */
+	int vetoes;
+	int veto_seconds;
+	int veto_percent;
+	int pick_count;
+	char pick_maps[CONTROL_LINK_MATCH_PICKS][CONTROL_LINK_MATCH_TEXT_SIZE];
+	char pick_game_types[CONTROL_LINK_MATCH_PICKS][CONTROL_LINK_MATCH_TEXT_SIZE];
 };
 
 /* a ticket's fields, as control_link_check_ticket read them */

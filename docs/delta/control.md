@@ -182,7 +182,7 @@ put itself in, and the site leaves alone a linked server in matchmaking mode
 that isn't in its pool. Everything is additive: an older site never sends a match, and an
 older server never shows `status.match`, so it never gets one.
 
-- **The server's status** adds `"match": {"state", "playlists", "files"?, "stamp"?, "bots"?,
+- **The server's status** adds `"match": {"state", "playlists", "files"?, "stamp"?, "bots"?, "veto"?,
   "id"?, "invite"?, "arrived"?, "refused"?, "result"?}`. `files` is a Halo 2
   or Halo 3 server's set of files (`mcc`, `xbox` or `xbox360`): the site
   gives it no playlist that needs another set. `stamp` is a Halo 2 or Halo 3
@@ -228,6 +228,19 @@ older server never shows `status.match`, so it never gets one.
   match only to a server whose status says `"bots": true`, so an older
   server never gets one. Bots need no ticket and are never in the result.
   `HALO_DEDICATED_MATCHMAKING_BOTS=false` turns them off on a server.
+- **Veto.** A playlist with a veto (Halo 3's hopper `veto_enabled`) adds
+  `"veto": {"vetoes", "seconds"?, "percent"?, "picks": [{"map",
+  "game_type"}]}` to the match: 1 to 3 vetoes (no more than the picks),
+  10 seconds and 51% (more than half) unless it says. Once the match's
+  players are in, the server shows the pick and holds the countdown while
+  they vote with `!veto` or their lobby's veto (peer.md, Votes). A passed
+  veto plays the next pick the server can play, offered again while
+  vetoes are left; then the countdown runs. The result adds `"map"`,
+  `"game_type"` and `"vetoed"` (the vetoes that passed) when a veto
+  changed the game. The site sends a veto only to a server whose status
+  says `"veto": true`; an older server would play the first pick. A
+  playlist that copies Halo 2's original sends none: Halo 2's matchmaking
+  had no veto.
 - **Loadout.** `"loadout": "br"` (Halo 2, Halo 3): the battle rifle
   start. Each new body has the battle rifle in hand and keeps the game
   type's other weapon. On Halo 2's maps, which start most game types with

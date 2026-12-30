@@ -1454,6 +1454,16 @@ int server_link_take_match(struct server_link_match *match, char *cancel, char *
 			match->players[index].players = heard->players[index].players;
 			match->players[index].profile = heard->players[index].profile;
 		}
+		match->vetoes = heard->vetoes;
+		match->veto_seconds = heard->veto_seconds;
+		match->veto_percent = heard->veto_percent;
+		match->pick_count = heard->pick_count < SERVER_LINK_MATCH_PICKS ? heard->pick_count : SERVER_LINK_MATCH_PICKS;
+		for (index = 0; index < match->pick_count; index++)
+		{
+			snprintf(match->pick_maps[index], sizeof(match->pick_maps[index]), "%s", heard->pick_maps[index]);
+			snprintf(match->pick_game_types[index], sizeof(match->pick_game_types[index]), "%s",
+				heard->pick_game_types[index]);
+		}
 	}
 	snprintf(cancel, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_CANCEL ? link_state.match_cancel : "");
 	snprintf(done, SERVER_LINK_MATCH_ID_SIZE, "%s", news & SERVER_LINK_MATCH_DONE ? link_state.match_done : "");

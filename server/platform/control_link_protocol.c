@@ -682,6 +682,54 @@ static int member_word(const char *text, int object, const char *key, char *out,
 	return 1;
 }
 
+/* (newer sites) a reservation's "veto": {"vetoes": 1 to 3, "seconds": 5 to
+60, "percent": 1 to 100, "picks": [{"map", "game_type"}, ...]}, the
+picks that replace a vetoed one in turn. One that doesn't read leaves the
+match without a veto: it is played as picked */
+static void parse_match_veto(const char *payload, int object, struct control_link_match *match)
+{
+	int veto = control_json_member(payload, json_tokens, object, "veto");
+	int value, item, at;
+	uint64_t vetoes, seconds = 10, percent = 51;
+
+	match->vetoes = 0;
+	match->pick_count = 0;
+	if (veto < 0 || json_tokens[veto].type != CONTROL_JSON_OBJECT)
+		return;
+	value = control_json_member(payload, json_tokens, veto, "vetoes");
+	if (value < 0 || !control_json_number(payload, &json_tokens[value], &vetoes) || vetoes < 1 ||
+		vetoes > CONTROL_LINK_MATCH_PICKS)
+	{
+		return;
+	}
+	value = control_json_member(payload, json_tokens, veto, "seconds");
+	if (value >= 0 && (!control_json_number(payload, &json_tokens[value], &seconds) || seconds < 5 || seconds > 60))
+		return;
+	value = control_json_member(payload, json_tokens, veto, "percent");
+	if (value >= 0 && (!control_json_number(payload, &json_tokens[value], &percent) || percent < 1 || percent > 100))
+		return;
+	value = control_json_member(payload, json_tokens, veto, "picks");
+	if (value < 0 || json_tokens[value].type != CONTROL_JSON_ARRAY || json_tokens[value].size < 1)
+		return;
+	at = value + 1;
+	for (item = 0; item < json_tokens[value].size && match->pick_count < CONTROL_LINK_MATCH_PICKS; item++)
+	{
+		if (json_tokens[at].type != CONTROL_JSON_OBJECT ||
+			!member_word(payload, at, "map", match->pick_maps[match->pick_count], CONTROL_LINK_MATCH_TEXT_SIZE) ||
+			!member_word(payload, at, "game_type", match->pick_game_types[match->pick_count],
+			CONTROL_LINK_MATCH_TEXT_SIZE))
+		{
+			match->pick_count = 0;
+			return;
+		}
+		match->pick_count++;
+		at = json_tokens[at].next;
+	}
+	match->vetoes = (int)vetoes < match->pick_count ? (int)vetoes : match->pick_count;
+	match->veto_seconds = (int)seconds;
+	match->veto_percent = (int)percent;
+}
+
 /* the reservation in an answer's "match" member, into match: NULL, else
 why it is not one */
 static const char *parse_match(const char *payload, int object, struct control_link_match *match)
@@ -798,6 +846,7 @@ static const char *parse_match(const char *payload, int object, struct control_l
 		match->player_count++;
 		at = json_tokens[at].next;
 	}
+	parse_match_veto(payload, object, match);
 	return NULL;
 }
 

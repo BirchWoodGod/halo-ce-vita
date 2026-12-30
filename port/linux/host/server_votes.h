@@ -42,6 +42,23 @@ void server_votes_postgame_end(void);
 running, or its winner still shown */
 boolean server_votes_ballot_holds(void);
 
+/* (server_matchmaking.c) matchmaking's veto of its pick: started on the
+pick with the vetoes allowed (1 to 3), the seconds and the share that passes
+it (FALSE: no game, or no vetoes); the next pick after one passed; what it
+is now (SERVER_VOTES_VETO_*: passed until the next is given, stands once
+the time is up or no vetoes are left); stopped */
+enum
+{
+	SERVER_VOTES_VETO_NONE,
+	SERVER_VOTES_VETO_RUNNING,
+	SERVER_VOTES_VETO_PASSED,
+	SERVER_VOTES_VETO_STANDS
+};
+boolean server_votes_veto_start(char const *map, char const *variant, int vetoes, int seconds, int percent);
+void server_votes_veto_next(char const *map, char const *variant);
+int server_votes_veto_result(void);
+void server_votes_veto_stop(void);
+
 /* the vote on the next game: on or off, its choices (2 to 6), seconds (5
 to 60) and revotes (0 to 3) */
 void server_votes_set_ballot(boolean on);
