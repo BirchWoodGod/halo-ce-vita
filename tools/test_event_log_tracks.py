@@ -1,5 +1,5 @@
 """Delta Stats' tracks for the site's game viewer (port/linux/src/event_log.c;
-docs/delta/stats.md, "Tracks"): each living player's place and facing at
+docs/delta/stats.md, "The batch"): each living player's place and facing at
 network.events_tracks' interval, kept apart from the events, thinned evenly
 when full (every other row of each player, the interval doubled), and a
 batch without tracks exactly as before (neither member).

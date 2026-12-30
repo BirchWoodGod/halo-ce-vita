@@ -1,6 +1,6 @@
 /*
 Delta Stats' tracks (port/linux/src/event_log.c, docs/delta/stats.md,
-"Tracks"): tools/test_event_log_tracks.py runs it.
+"The batch"): tools/test_event_log_tracks.py runs it.
 
 	event_log_tracks_test <milliseconds> <players> <rows each>
 		a game with that many players, each given that many rows at the
