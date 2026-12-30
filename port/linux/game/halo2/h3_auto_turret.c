@@ -46,6 +46,7 @@ HALO_H3_AUTO_TURRETS=0: none; HALO_H3_AUTO_TURRET_LOG=1: what they do.
 #include "h3_campaign.h"
 #include "h3_cache.h"
 #include "h3_grenades.h"
+#include "made_bind.h"
 #include "game/game.h"
 #include "game/game_globals.h"
 #include "game/players.h"
@@ -217,6 +218,13 @@ void h3_auto_turrets_clear(void)
 	for (i = 0; i < H3AT_MAXIMUM_MINES; i++)
 		h3at.mines[i].object_index = NONE;
 	h3at.mine_tag = h3at.blast_tag = NONE;
+}
+
+/* (the bind, made_bind.h: a level loaded with no make - the Vita's from a PC-made level) the turrets and the mines'
+effects as the make gathered them; what plays is as the make's clear left it */
+void h3_auto_turrets_bind(struct made_bind *bind)
+{
+	MADE_BIND_PLAIN(bind, h3at);
 }
 
 void h3_auto_turrets_gather(struct h3_cache *cache, unsigned long scenario)
@@ -873,6 +881,11 @@ void h3_auto_turrets_update(void)
 
 void h3_auto_turrets_clear(void)
 {
+}
+
+void h3_auto_turrets_bind(struct made_bind *bind)
+{
+	(void)bind;
 }
 
 void h3_auto_turrets_gather(struct h3_cache *cache, unsigned long scenario)
