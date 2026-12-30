@@ -143,6 +143,8 @@ struct tracked
 	/* the log's slot */
 	int slot;
 	boolean present;
+	/* a bot's line (player_is_bot) */
+	boolean bot;
 	long unit_index;
 	long spawn_tick;
 	long next_position_tick;
@@ -187,10 +189,8 @@ struct kill_context
 static struct
 {
 	boolean recording;
-#if HALO_MPBOTS
-	/* (the log told this game has bots, and is not recorded) */
+	/* (the log told this game has bots in it) */
 	boolean bots_said;
-#endif
 	long last_tick;
 	long started_tick;
 	unsigned long part_time;
@@ -510,6 +510,38 @@ static void player_totals(long player_index, struct player_datum const *player, 
 	}
 }
 
+/* whether a player is a bot: the multiplayer bots' (mpbots.c), or a
+dedicated server's bots module's (HALO_SERVER_BOTS, server_bots_hooks.h:
+[C] Red vs Blue's). Their lines are marked "bot", and the site counts them
+for no player, leaderboard or record (game issue #4423) */
+static boolean player_is_bot(long player_index)
+{
+#ifdef HALO_SERVER_BOTS
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (player && player->local_player_index == NONE &&
+		server_bots_machine_is_bot(player->network_player_data.machine_index))
+		return TRUE;
+#endif
+#if HALO_MPBOTS
+	if (mpbots_player_is_bot(player_index))
+		return TRUE;
+#endif
+	(void)player_index;
+	return FALSE;
+}
+
+/* whether bots are in the game, or were since its map loaded */
+static boolean game_has_bots(void)
+{
+#if HALO_MPBOTS
+	/* (the server's bots module's too: mpbots.c) */
+	return mpbots_game_has_bots() ? TRUE : FALSE;
+#else
+	return SERVER_BOTS_ELSE(server_bots_game_has_bots() ? TRUE : FALSE, FALSE);
+#endif
+}
+
 static void begin_game(long tick)
 {
 	struct event_log_game game;
@@ -583,6 +615,16 @@ static void begin_game(long tick)
 	csmemset(game_events.players, 0, sizeof(game_events.players));
 	for (index = 0; index < MAXIMUM_TRACKED; index++)
 		game_events.players[index].slot = EVENT_LOG_NONE;
+	/* (the dedicated server's minute starts over with the game: its frames
+	were measured only while a game was recorded, so the first frame of this
+	one was measured from the last of the one before, and after hours empty
+	that gap was the slowest frame, past an int as hundredths, and Delta Stats
+	refused the whole game; game issue #4390) */
+	game_events.health_time = 0;
+	game_events.frame_time = 0;
+	game_events.frames = 0;
+	game_events.frame_sum = 0.0;
+	game_events.frame_most = 0.0;
 	game_events.recording = TRUE;
 	game_events.map_info_done = FALSE;
 	/* (and its file's hash begun, for the batch's map facts) */
@@ -592,6 +634,7 @@ static void begin_game(long tick)
 	game_events.part_time = system_milliseconds();
 	game_events.position_ticks = event_upload_position_seconds() * TICKS_PER_SECOND;
 	game_events.kill.set = FALSE;
+	game_events.bots_said = FALSE;
 	platform_log("Delta Stats: recording game %s (%s)", event_log_game_id(), game.map);
 }
 
@@ -675,6 +718,8 @@ static void send_game(boolean final, int reason)
 			final ? "over" : "so far", (unsigned int)length, count, event_log_dropped());
 		event_upload_submit(json, length, game_id);
 	}
+	else if (final && game_has_bots())
+		platform_log("Delta Stats: game %s over: no one but bots played: not sent", game_id);
 }
 
 /* a player's platform as Delta Stats counts them ("windows", "macos",
@@ -722,13 +767,9 @@ static void track_player(struct tracked *tracked, struct player_datum *player, l
 		EVENT_LOG_CLIENT_OTHER;
 	snprintf(identity.platform, sizeof(identity.platform), "%s", stats_platform(platform));
 	identity.team = (int)player->team_index;
-#if HALO_MPBOTS
-	/* (never a bot: their games are not recorded; said all the same) */
-	identity.bot = mpbots_player_is_bot(player_index) ? TRUE : FALSE;
-#else
-	identity.bot = FALSE;
-#endif
+	identity.bot = player_is_bot(player_index) ? TRUE : FALSE;
 	identity.color = player->network_player_data.primary_color_index;
+	tracked->bot = identity.bot ? TRUE : FALSE;
 	tracked->slot = event_log_player((int)tick, &identity);
 	tracked->present = TRUE;
 	tracked->next_position_tick = tick + (DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) % 30);
@@ -995,6 +1036,13 @@ static void update_players(long tick)
 			event_log_player_rejoined(tracked->slot, (int)tick);
 			tracked->present = TRUE;
 		}
+		/* (a bot whose machine was marked after its line began: a bot's
+		line all the same) */
+		if (!tracked->bot && player_is_bot(iterator.datum_index))
+		{
+			tracked->bot = TRUE;
+			event_log_player_bot(tracked->slot);
+		}
 		update_unit(tracked, player, iterator.datum_index, tick);
 		if (tick >= tracked->next_ping_tick)
 		{
@@ -1195,6 +1243,36 @@ void game_events_shots(
 		event_log_shots(slot, folder_of(weapon_definition_index), count);
 }
 
+/* server_combat.c (a dedicated server's suspicion flag): kind, the rule's
+name, and detail, its evidence, on a player; severity 1 noted, 2 kicked, 3
+banned (stats.md's "flags"). A flag is never an action of the recorder's:
+the services pass it to the network's moderators */
+void game_events_flag(
+	long player_index,
+	char const *kind,
+	char const *detail,
+	short severity)
+{
+	struct event_log_record record;
+	int slot;
+
+	if (!game_events.recording || !kind || !kind[0])
+		return;
+	slot = slot_of(player_index);
+	if (slot == EVENT_LOG_NONE)
+		return;
+	csmemset(&record, 0, sizeof(record));
+	record.tick = (int)game_time_get();
+	record.type = EVENT_LOG_FLAG;
+	record.player = (short)slot;
+	record.other = EVENT_LOG_NONE;
+	record.tag[0] = (short)event_log_tag(kind);
+	record.tag[1] = (short)(detail && detail[0] ? event_log_tag(detail) : EVENT_LOG_NONE);
+	record.tag[2] = EVENT_LOG_NONE;
+	record.value[0] = severity < 1 ? 1 : severity > 3 ? 3 : severity;
+	event_log_add(&record);
+}
+
 /* game_stats.c (game_engine_player_killed): a player died, killed by
 killing_player_index (NONE: no player's), a betrayal or not; with the
 blow's damage (game_events_damage), if it came this tick */
@@ -1317,32 +1395,6 @@ void game_events_update(
 		return;
 	}
 	tick = game_time_get();
-#if HALO_MPBOTS
-	/* (a game with the multiplayer bots in it, or one they were in, is never
-	recorded: bots are no players of Delta Stats. One recording when a bot
-	joins is let go unsent: port/common/modes/mpbots/game/mpbots.c) */
-	if (mpbots_game_has_bots())
-	{
-		if (game_events.recording)
-		{
-			struct event_log_end end;
-			size_t length;
-			char *json;
-
-			csmemset(&end, 0, sizeof(end));
-			json = event_log_finish(&end, "", TRUE, &length);
-			event_log_free(json);
-			game_events.recording = FALSE;
-		}
-		if (!game_events.bots_said)
-		{
-			game_events.bots_said = TRUE;
-			platform_log("Delta Stats: bots are in this game: not recorded");
-		}
-		return;
-	}
-	game_events.bots_said = FALSE;
-#endif
 	/* (a new game: the game's time went back) */
 	if (game_events.recording && tick < game_events.last_tick)
 		send_game(TRUE, EVENT_LOG_END_OTHER), game_events.recording = FALSE;
@@ -1350,7 +1402,25 @@ void game_events_update(
 	{
 		if (!event_upload_enabled() || !game_engine_can_score())
 			return;
+#ifdef HALO_HALO2
+		/* (a Halo 3 film played back is a game that was reported when it was played: halo2/h3_film.c) */
+		{
+			boolean h3_film_playing(void);
+
+			if (h3_film_playing())
+				return;
+		}
+#endif
 		begin_game(tick);
+	}
+	/* (a game with bots in it is recorded like any other, each bot's line
+	marked "bot", for the site to count for no player, leaderboard or
+	record; a game of bots alone, no person in it, is not sent
+	(event_log_finish): game issue #4423) */
+	if (!game_events.bots_said && game_has_bots())
+	{
+		game_events.bots_said = TRUE;
+		platform_log("Delta Stats: bots are in this game: recorded, their lines marked");
 	}
 	game_events.last_tick = tick;
 	if (!game_engine_can_score())

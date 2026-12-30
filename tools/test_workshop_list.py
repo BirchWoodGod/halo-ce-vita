@@ -39,6 +39,30 @@ def test_workshop_list(tmp_path):
 
 
 
+def test_workshop_games(tmp_path):
+    """which game an item is for, from its ModInfo.json's Engine (synthetic
+    ones: Halo1, Halo2, Halo3 kept; Halo2A, Halo3ODST and others dropped),
+    and the map blacklist's Workshop ids (an author's opt-out)"""
+    cc = next((path for path in map(shutil.which, ("clang", "cc", "gcc")) if path), None)
+    if not cc:
+        pytest.skip("no C compiler")
+    binary = tmp_path / "workshop_games_test"
+    build = subprocess.run(
+        [cc, "-std=gnu11", "-w", "-O1", "-DHALO_MCC=1",
+         "-I" + str(ROOT / "port" / "linux" / "src"), "-I" + str(ROOT / "port" / "third_party" / "monocypher"),
+         str(ROOT / "port" / "linux" / "tests" / "workshop_games_test.c"),
+         str(ROOT / "port" / "linux" / "src" / "steam_workshop.c"),
+         str(ROOT / "port" / "common" / "content" / "host" / "map_index.c"),
+         str(ROOT / "port" / "third_party" / "monocypher" / "monocypher.c"),
+         str(ROOT / "port" / "third_party" / "monocypher" / "monocypher-ed25519.c"),
+         "-o", str(binary)],
+        capture_output=True, text=True,
+    )
+    assert build.returncode == 0, build.stdout + build.stderr
+    result = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_workshop_list_threads(tmp_path):
     """the readers on several threads at once, each answer its own (under
     ThreadSanitizer where the compiler has it)"""

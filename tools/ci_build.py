@@ -108,7 +108,10 @@ RECOMPLAUNCHER_FILE = "recomplauncher.json"
 # the servers' Alpine Linux (--alpine), and Docker's name for each one's
 # architecture
 ALPINE_IMAGE = "alpine:3.22"
-ALPINE_PACKAGES = ["clang", "lld", "llvm", "gcc", "musl-dev", "linux-headers", "python3", "samurai", "ccache"]
+# (libstdc++-dev: the C++ library's static archive, for a Halo 2 server's Jolt
+# Physics, tools/server_build.py)
+ALPINE_PACKAGES = ["clang", "lld", "llvm", "gcc", "libstdc++-dev", "musl-dev", "linux-headers", "python3", "samurai",
+                   "ccache"]
 DOCKER_PLATFORMS = {"server-x86": "linux/386", "server-x64": "linux/amd64", "server-arm64": "linux/arm64"}
 # each Android build's Gradle output folder (app/build.gradle) and its
 # Gradle options
@@ -368,13 +371,16 @@ def keep_native_symbols(platform: str, config: str) -> None:
     not Windows': the Linux programs with their debug information (the
     download carries it too), the Mac application's .dSYM (its program holds
     only a map to the objects, which are gone after the build), and the
-    Android app's native libraries before the APK strips them. Kept by the
+    Android app's native libraries as linked, before the build strips the
+    app's copies. Kept by the
     release workflow for crash reports; never part of a download."""
     symbols = ROOT / "dist" / f"chupathingyce-{platform}-{config}-symbols"
     if platform in ("linux", "linux64", "freebsd64", "steamdeck"):
         files = [ROOT / f"build/{BUILT_AS.get(platform, platform)}/chupathingy"]
     elif platform == "android64":
-        files = sorted((ROOT / f"build/{platform}/jniLibs").glob("*/*.so"))
+        # (as linked, with their debug information: tools/android64_build.py
+        # strips the app's copies)
+        files = sorted((ROOT / f"build/{platform}/symbols").glob("*/*.so"))
     elif platform == "macos":
         files = []
     else:

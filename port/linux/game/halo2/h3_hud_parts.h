@@ -63,4 +63,9 @@ its colours: premultiplied, the colour times the alpha */
 boolean h3_hud_parts_premultiplied(void);
 pixel32 h3_hud_parts_color(float const *rgb, float alpha, boolean premultiplied);
 
+/* Halo 3's film bar, the map's ui\chud\saved_film, drawn on the canvas (h3_hud_canvas_begin's) for a film's length and
+time played (seconds), its progress and how far it has played (shares of its length), and a clip's start (a share of
+its length) while one is recorded: FALSE when the map has none */
+boolean h3_hud_saved_film_draw(short local_player_index, float duration, float position, float progress, float buffered, float rate);
+
 #endif

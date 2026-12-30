@@ -109,8 +109,10 @@ gravity; it has the VIPs from the host in the Slayer state's target bytes.
 #include "text/unicode.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
+#include "h2_make_state.h"
 
 #include "h2_port.h"
+#include "h3_results.h"
 #include "h3_variants.h"
 
 #include <stdio.h>
@@ -387,6 +389,8 @@ static struct
 	real territory_above[MAXIMUM_TERRITORIES];
 	char territory_map[64];
 } h3gt = { .vip = { NONE, NONE }, .vip_next = { NONE, NONE }, .juggernaut_none_tick = NONE };
+/* (a dedicated server's kept level brings back the level's territories: h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(h3gt, territory_count, territory_map);
 
 static boolean h3gt_traits_on(void)
 {
@@ -605,17 +609,18 @@ boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *vari
 	return TRUE;
 }
 
+/* whether a variant is this engine's Juggernaut: Oddball with its third ball type (game_engine_oddball.c) */
+static boolean h3gt_juggernaut(struct game_variant const *variant)
+{
+	enum { BALL_TYPE_JUGGERNAUT = 2 };
+
+	return variant->game_engine_index == game_engine_oddball &&
+		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT;
+}
+
 /* (h3_net.c, the lobby's game) the name of a game type played on another's game engine; NULL: the engine's own */
 char const *h3_gametypes_variant_name(struct game_variant const *variant)
 {
-	boolean territories_variant(struct game_variant const *variant);
-	boolean assault_variant(struct game_variant const *variant);
-	enum
-	{
-		/* (this engine's Juggernaut: Oddball with its third ball type, game_engine_oddball.c) */
-		BALL_TYPE_JUGGERNAUT = 2,
-	};
-
 	if (!variant)
 		return NULL;
 	if (h3gt_builtin_of(variant) != _h3gt_builtin_none)
@@ -629,12 +634,38 @@ char const *h3_gametypes_variant_name(struct game_variant const *variant)
 		return "territories";
 	if (assault_variant(variant))
 		return "bomb";
-	if (variant->game_engine_index == game_engine_oddball &&
-		variant->game_engine_variant.oddball.oddball_ball_type == BALL_TYPE_JUGGERNAUT)
-	{
+	if (h3gt_juggernaut(variant))
 		return "juggernaut";
-	}
 	return NULL;
+}
+
+/* (h3_online.c, presence) the game type now played, as Halo 3's rich presence named its game engines: slayer, ctf,
+oddball, koth, juggernaut, infection, vip, territories, assault; "" none */
+char const *h3_gametypes_presence_key(void)
+{
+	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+
+	if (!variant)
+		return "";
+	if (territories_variant(variant))
+		return "territories";
+	if (assault_variant(variant))
+		return "assault";
+	switch (h3gt_kind_of(variant))
+	{
+	case _h3gt_infection: return "infection";
+	case _h3gt_vip: return "vip";
+	}
+	if (h3gt_juggernaut(variant))
+		return "juggernaut";
+	switch (variant->game_engine_index)
+	{
+	case game_engine_ctf: return "ctf";
+	case game_engine_slayer: return "slayer";
+	case game_engine_oddball: return "oddball";
+	case game_engine_king: return "koth";
+	}
+	return "";
 }
 
 /* ---------- the players */
@@ -881,6 +912,7 @@ static void h3gt_infection_update(void)
 			}
 			else
 			{
+				h3_results_round_ended();
 				h3gt.assigned = FALSE;
 				/* (assigned at once: everyone goes back to the humans but the new zombies) */
 				h3gt.round_start_tick = now - H3GT_ROUND_START_TICKS;
@@ -1017,6 +1049,18 @@ static struct h3gt_traits const *h3gt_traits_of_role(long role)
 static struct h3gt_traits const *h3gt_traits_of(long player_index)
 {
 	return h3gt_traits_of_role(h3gt_role(player_index));
+}
+
+/* (h2_match_loadout.c, a matchmaking game's battle rifle start) whether a player's role or the built-in variant gives him
+weapons of its own: a zombie's sword, a VIP's magnum, a trait set's weapons */
+boolean h3_gametypes_gives_weapons(long player_index)
+{
+	struct h3gt_traits const *traits;
+
+	if (!h3_level_direct_loaded() || player_index == NONE)
+		return FALSE;
+	traits = h3gt_traits_of(player_index);
+	return traits->loadout || traits->sword_only || traits->magnum;
 }
 
 /* the weapon definition made of the level's weapon tag of that path (NONE: none): a tag here has the level's
@@ -1753,6 +1797,7 @@ static void h3gt_round_ended(char const *why, boolean pause)
 		game_engine_end_game();
 		return;
 	}
+	h3_results_round_ended();
 	h3gt.builtin_round_end_tick = pause ? now : now - H3GT_ROUND_PAUSE_TICKS;
 	h3gt_tell_all(L"Round over");
 }
@@ -2353,4 +2398,24 @@ boolean h3_gametypes_territories_level(void)
 	h2_territories_level_set(h3gt.territory_map, h3gt.territory_count, h3gt.territory_centers, h3gt.territory_radii, h3gt.territory_below,
 		h3gt.territory_above);
 	return TRUE;
+}
+
+/* ---------- the game results (h3_results.c) */
+
+/* the game type a Slayer variant plays here: Infection (1), VIP (2), else none (0) */
+long h3_gametypes_kind_played(void)
+{
+	return h3gt_kind();
+}
+
+/* a team's VIP now (NONE: none, or not a VIP game) */
+long h3_gametypes_vip_of_team(long team)
+{
+	return h3gt_kind() == _h3gt_vip && VALID_INDEX(team, 2) ? h3gt.vip[team] : NONE;
+}
+
+/* the zombies' team while an Infection round's sides are set (NONE: not now) */
+long h3_gametypes_infection_zombies(void)
+{
+	return h3gt_kind() == _h3gt_infection && h3gt.assigned && !h3gt.over ? H3GT_ZOMBIES : NONE;
 }

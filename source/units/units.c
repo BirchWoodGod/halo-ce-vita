@@ -3172,7 +3172,8 @@ boolean unit_can_enter_seat(
 				rides in may be taken (source/networking/opence_wire.h) */
 				!opence_wire_enemy_seat_allowed(
 					opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry),
-					target_unit->object.type==_object_type_vehicle) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); })))
+					target_unit->object.type==_object_type_vehicle) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); }))
+				HALO2(&& !__extension__ ({ boolean h2_rules_enemy_seat_free(void); /* port: Halo 2 multiplayer: an empty seat beside an enemy may be taken (h2_rules.c) */ h2_rules_enemy_seat_free(); })))
 			{
 				result = FALSE;
 			}
@@ -5815,7 +5816,7 @@ boolean unit_update(
 
 					unit->unit.desired_aiming_vector = gunner_unit->unit.desired_aiming_vector;
 					unit->unit.desired_looking_vector = gunner_unit->unit.desired_aiming_vector;
-					unit->unit.control_flags |= gunner_unit->unit.control_flags&UNIT_CONTROL_GUNNER_MASK;
+					unit->unit.control_flags |= gunner_unit->unit.control_flags&UNIT_CONTROL_GUNNER_MASK; HALO2({ extern void h2_vehicle_gunner_triggers(long vehicle_index, struct unit_datum *vehicle, struct unit_datum const *gunner); /* port: a Halo 2 or Halo 3 gun whose second trigger is on the melee button (the Banshee's bomb) fires it from its player gunner's melee, not his left trigger, which boosts it (h2_vehicle_boost.c) */ h2_vehicle_gunner_triggers(unit_index, unit, gunner_unit); })
 					unit->unit.primary_trigger = gunner_unit->unit.primary_trigger;
 				}
 			}
@@ -8158,6 +8159,7 @@ static void unit_refresh_illumination(
 	return;
 }
 
+/* checked against the retail Xbox game (0x0003c610): the same */
 static short unit_weapon_next_index(
 	long unit_index,
 	short current_index,
@@ -9169,6 +9171,7 @@ static void unit_melee_sound(
 	struct material_definition *material_definition =
 		scenario_material_definition_get(material_type); HALO2({ struct unit_datum *unit = unit_get(unit_index); long weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index); if (weapon_index!=NONE && TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit)) { extern boolean h2_sound_play_at(char const *h2_name, real_point3d const *position); boolean character = (material_type>=11 && material_type<=26) || material_type==30 || material_type==32; if (h2_sound_play_at(character ? "weapons\\energy_sword\\sword_impact_character" : "weapons\\energy_sword\\sword_impact_env", &unit->object.bounding_sphere_center)) { return; } } })
 
+	HALO2({ boolean h3_level_direct_loaded(void); void h3_sound1_melee_hit(long, short); /* port: a Halo 3 melee hit plays the struck one's or the surface's own melee sound (h3_sound1.c) */ if (h3_level_direct_loaded()) h3_sound1_melee_hit(unit_index, material_type); })
 	if (material_definition->melee_hit_sound.index!=NONE)
 	{
 		object_impulse_sound_new(
@@ -12040,6 +12043,7 @@ static void unit_throw_grenade_release(
 				}
 			}
 
+			HALO2({ extern boolean h2_rules_throw_kept(long unit_index); /* port: Halo 2 never weakens a player's cut-short throw (h2_rules.c) */ if (h2_rules_throw_kept(unit_index)) premature = FALSE; })
 			if (premature)
 			{
 				real power = (real)unit->unit.grenade_throw_ticks/(real)unit->unit.grenade_throw_full_power_ticks;

@@ -106,10 +106,6 @@ enum
 	_front_forge_map = 0,
 	_front_forge_start,
 	NUMBER_OF_FRONT_FORGE_ROWS,
-	/* (the Theater lobby's) */
-	_front_theater_film = 0,
-	_front_theater_play,
-	NUMBER_OF_FRONT_THEATER_ROWS,
 	/* (CONTROLS' and DISPLAY's) */
 	_front_controls_page = 0,
 	_front_controls_more,
@@ -349,7 +345,6 @@ static short front_row_count(void)
 	case _basic_screen_difficulty: return 4;
 	case _basic_screen_join: return NUMBER_OF_FRONT_JOIN_ROWS;
 	case _basic_screen_forge: return NUMBER_OF_FRONT_FORGE_ROWS;
-	case _basic_screen_theater: return NUMBER_OF_FRONT_THEATER_ROWS;
 	case _basic_screen_controls: return NUMBER_OF_FRONT_CONTROLS_ROWS;
 	case _basic_screen_display: return NUMBER_OF_FRONT_DISPLAY_ROWS;
 	case _basic_screen_games: return BASIC_GAMES;
@@ -641,9 +636,10 @@ static boolean front_accept(void)
 			basic.focus[_basic_screen_forge] = _front_forge_start;
 			platform_log("h3 front: FORGE");
 			return TRUE;
+		/* (THEATER: the basic front end's Theater lobby and SELECT FILM - the films this engine records, h3_film.h -,
+		drawn and pressed by it: front_draw leaves them to it) */
 		case _basic_main_theater:
 			screen_open(_basic_screen_theater);
-			basic.focus[_basic_screen_theater] = _front_theater_film;
 			platform_log("h3 front: THEATER");
 			return TRUE;
 		case _basic_main_friends:
@@ -769,9 +765,6 @@ static boolean front_accept(void)
 		else
 			front_forge_start();
 		return TRUE;
-	case _basic_screen_theater:
-		note("Saved films aren't supported in this build yet.");
-		return TRUE;
 	case _basic_screen_friends:
 		front.clan_from_main = FALSE;
 		return FALSE;
@@ -851,7 +844,6 @@ static boolean front_back(void)
 		return FALSE;
 	case _basic_screen_join:
 	case _basic_screen_forge:
-	case _basic_screen_theater:
 	case _basic_screen_controls:
 	case _basic_screen_display:
 		screen_open(_basic_screen_main);
@@ -1504,7 +1496,7 @@ static void front_main_row_text(short row, char const **name, char const **line)
 	case _basic_main_custom: *name = "CUSTOM GAMES"; *line = "Host your own match: your map, your rules, your guests."; return;
 	case _basic_main_join: *name = "JOIN GAME"; *line = "Join a friend on your network, online, or by address."; return;
 	case _basic_main_forge: *name = "FORGE"; *line = "Edit a map: place, move and remove objects."; return;
-	case _basic_main_theater: *name = "THEATER"; *line = "Watch your saved films. Not supported in this build yet."; return;
+	case _basic_main_theater: *name = "THEATER"; *line = "Watch your films: the games you played, recorded."; return;
 	case _basic_main_friends: *name = "FRIENDS"; *line = "Your Delta friends: where they are, invites and requests."; return;
 	case _basic_main_clan: *name = "CLAN"; *line = "Your Delta clan: its members, ranks and recruits."; return;
 	case _basic_main_settings: *name = "SETTINGS"; *line = "Controls, appearance and display."; return;
@@ -1546,6 +1538,9 @@ static int front_draw(boolean scene)
 	boolean warning = FALSE, tabs = FALSE;
 	char value[96], text[BASIC_NOTE];
 
+	/* (the Theater's screens: the basic front end's, h3_menu_basic.c) */
+	if (basic.screen == _basic_screen_theater || basic.screen == _basic_screen_films)
+		return FALSE;
 	if (!front.started_at)
 		front.started_at = system_milliseconds() | 1;
 	ui_style_clock((unsigned int)system_milliseconds());
@@ -1604,8 +1599,7 @@ static int front_draw(boolean scene)
 			front_main_row_text(rows[k], &name, &what);
 			if (rows[k] == _basic_main_settings)
 				online_rule(x + 4.0f, column_top + 8.0f + (float)FRONT_ROW_STEP * (float)k - 2.0f, column_width - 16.0f);
-			front_row(x, column_top + 8.0f + (float)FRONT_ROW_STEP * (float)k, column_width - 8.0f, k == focus, rows[k] != _basic_main_theater,
-				name, NULL);
+			front_row(x, column_top + 8.0f + (float)FRONT_ROW_STEP * (float)k, column_width - 8.0f, k == focus, TRUE, name, NULL);
 			if (k == focus)
 				line = what;
 		}
@@ -1902,15 +1896,6 @@ static int front_draw(boolean scene)
 		line = focus == _front_forge_map ? "Choose a map to edit." : "Open the map in the editor.";
 		break;
 	}
-	case _basic_screen_theater:
-		front_head(left, "THEATER");
-		front_card(right);
-		front_row(x, y, width, focus == _front_theater_film, FALSE, "FILM", "None");
-		front_row(x, y + FRONT_ROW_STEP + 10.0f, width, focus == _front_theater_play, FALSE, "PLAY FILM", NULL);
-		front_pane(pane_x, y, pane_width, 90.0f, "SAVED FILMS", "Saved films aren't supported in this build yet.");
-		line = focus == _front_theater_film ? "Choose a film to watch." : "Start the film.";
-		a_word = NULL;
-		break;
 	/* (ODST's CAMPAIGN and FIREFIGHT: the basic front end's lists - its levels and arenas in the files -, in this front
 	end's look; A starts one, on Normal) */
 	case _basic_screen_campaign:

@@ -23,7 +23,7 @@ Each game has its own list. Halo 1's ONLINE GAMES shows Halo 1 games only.
 - **Halo 2 (Beta):** pick **XBOX LIVE** on Halo 2's main menu. It opens the Halo 2 games in the game list.
 - **Halo 3 (Beta):** with MCC's files, **ONLINE GAMES** on the custom games screen lists the Halo 3 games online. **HOST GAME** and **FIND GAME** there are for your local network.
 
-Each game in those lists shows its set of files: MCC, Xbox or 360. You join on a map your own files have. Halo 2 and Halo 3 maps never download from a host. A game on your other set of files joins by switching to that pick.
+Each game in those lists shows its set of files: MCC, Xbox or 360. You join on a map your own files have. Halo 2 and Halo 3 maps never download from a host. You join with your own files, whichever set the host plays. Halo 2's Xbox and MCC players play together on the twelve Xbox maps. A Halo 3 game on the other set is refused for now.
 
 More: [Halo 2 and Halo 3](halo2-and-halo3.md).
 
@@ -36,6 +36,16 @@ You don't need to sign in to Delta to use it.
 3. Pick **CANCEL** to stop searching. **B** goes back, and the search goes on.
 
 In a party, the leader searches for everyone. FIND GAME is on the Delta Guide's **PARTY** page too. When matchmaking can't be used, the line beside FIND GAME says why.
+
+### Playlist sizes and parties
+
+Halo 2's playlist sizes and party limits follow the original game. Halo 3's are our own for now.
+
+- Each playlist has a team size (for example 4 vs 4, or free for all) and a party limit.
+- A party bigger than the limit can't search in that playlist. Its row says **Party too big**.
+- A party is never split. Everyone in it plays on the same team, in the same game.
+
+The [Playlists page](https://chupathingy.org/play/playlists) lists every playlist with its team size, player count and party limit.
 
 ## Host a game
 
@@ -56,7 +66,7 @@ Everyone on the same Wi-Fi or network sees the game. The lobby's **BOTS** row ad
 For a game the list can't see, such as a friend's server.
 
 1. Pick **MULTIPLAYER > SYSTEM LINK PLAY**, then your profile.
-2. Pick **DIRECT IP**, the first row.
+2. Pick **DIRECT IP**, the last row of the list, or press **X**.
 3. Enter the host's address under **SERVER ADDRESS**. Add `:port` if the host doesn't use port 5150.
 4. Pick **JOIN GAME**.
 

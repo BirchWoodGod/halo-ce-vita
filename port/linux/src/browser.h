@@ -156,19 +156,18 @@ struct browser_game
 /* the files this copy plays a title's games with (halo2_files.h's sets),
 NULL for a title that has none to say (Halo 1's) or none found */
 const char *browser_files_set(int title);
+/* whether this copy's files of the title have the Xbox's Halo 2 map packs' maps (Halo 2 alone): the
+matchmaking set HALO2_FILES_SET_MAP_PACKS, "h2packs" */
+int browser_files_map_packs(int title);
 /* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
 when not said */
 const char *browser_files_tag(const char *files);
-/* whether a listed game's files are said and not this copy's for its
-title: then the line the player reads ("This server uses MCC's Halo 2
-files. Yours are the Xbox files.") into text, and 1 */
-int browser_files_differ(const struct browser_game *game, int title, char *text, int size);
-/* whether a listed game's files are not this copy's, but this copy has them
-too under their own Play pick (halo2_files.h): that pick's id, which the
-join starts again in (halo2_mode_switch_to_files), and the line the player
-reads ("Joins with your Xbox files.") into text; NULL when not so (then
-browser_files_differ says why it can't be joined, if it can't) */
-const char *browser_files_switch(const struct browser_game *game, int title, char *text, int size);
+/* A listed game on another set of its title's files than this copy's
+(MCC's and the Xbox's, MCC's and the Xbox 360's) is joined with this copy's
+own files, as any other: the tag above is all the list says of them. The
+join's own check (halo2_mode.c's, delta_content_other_set_playable) lets it
+in on a map measured to play the same on both, and otherwise says why not
+("This server uses MCC's Halo 3 files. Yours are the Xbox 360 files.") */
 
 /* a listed game's badge as players read it ("Official server"; NULL for none) */
 const char *browser_badge_name(int badge);
@@ -519,6 +518,9 @@ sends it (with the game's invite when it has one) on a change, at most one
 every 10 s, and once a minute, under the same switches as above; quiet
 longer, and it no longer does */
 void browser_presence_activity(int title, int activity, int lobby);
+/* the members a title adds after the activity (delta_presence_detail_fields'
+text, "" none), sent with the next activity of that title */
+void browser_presence_detail(int title, const char *members);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,
@@ -626,6 +628,10 @@ enum
 	BROWSER_CLIP_FAILED,
 };
 int browser_clip_upload(const char *path, const unsigned char *token);
+/* a GET of url with this device's token (Authorization: Delta): its HTTP
+status, 401 when there is no token to send; its body in response, its
+length in *length. The browser thread's (the game files' test channel) */
+int browser_granted_get(const char *url, char *response, int size, int *length, char *error, int error_size);
 int browser_clip_state(void);
 /* the clips in <data root>/clips (capture's: *.mp4 no bigger than the site
 takes), newest first, at most most (16): their paths and file names; the
@@ -820,6 +826,11 @@ int browser_identity_card(const unsigned char *account, unsigned char *certifica
 machine's clock, and the certificate's issuer's (IDENTITY_NAMEPLATE_SIZE and
 IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
 int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer);
+/* the account's grant (CGRT) for a title (3 Halo 3; 0 the account's own
+roles) that came with this copy's device certificate, in date by this
+machine's clock, and the certificate's issuer's (IDENTITY_GRANT_SIZE and
+IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
+int browser_identity_grant(int title, unsigned char *grant, unsigned char *issuer);
 /* the device key's signature of message (64 bytes), and its public key
 (may be NULL): 1, else 0 (no device key) */
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key);

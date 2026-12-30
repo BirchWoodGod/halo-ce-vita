@@ -11,9 +11,8 @@ rule here off (the level plays by this engine's own rules).
 
 The rules here:
 - damage that breaks the shield goes on to the body 1:1, at the body's own
-  rate (measured), except a rifle or
-  pistol melee and the Banshee bomb, which stop at the shield
-  (measured);
+  rate (measured) - a melee's too -, except the Banshee bomb, which stops
+  at the shield (measured);
 - an explosion's distance to a biped is measured to its body capsule's
   surface, from outside or inside (measured: a
   Spartan's axis 0.16-0.55 above its feet, radius 0.175);
@@ -109,36 +108,18 @@ boolean h3_spec_multiplayer(void)
 
 /* ---------- damage kinds, by the made damage effect's name */
 
-/* (h3_weapons.c names a weapon's made effects "h2\weapons\h3_<weapon> <part>") */
-static boolean sr_named(long definition_index, char const *part)
-{
-	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
-
-	return name && strstr(name, part) != NULL;
-}
-
-/* measured: a rifle-class (AR, BR, SMG, sniper,
-shotgun, spike rifle ...) or pistol-class (magnum, plasma pistol, needler)
-melee takes the whole shield and nothing more; the heavy ones (Spartan
-laser, rocket launcher, gravity hammer) and the sword spill */
+/* a damage effect that takes the shield and nothing more. A melee is not one: Halo 3 spills what is left of any
+blow into the body, 1 to 1. A rifle's or a pistol's strike is 70 points, a full Spartan shield, so on a full shield it
+looks as if it stopped there; a heavier strike (72, 80, 90) or one on a shield partly gone goes on into the body */
 boolean h3_spec_damage_stops_at_shield(long definition_index)
 {
 	char const *name;
-	size_t length;
 
 	if (definition_index == NONE || !h3_spec_rules())
 		return FALSE;
 	name = tag_get_name(definition_index);
-	if (!name)
-		return FALSE;
 	/* measured: the Banshee bomb, no spill-over outside the body (its spike zone kills) */
-	if (strstr(name, "banshee") && strstr(name, "bomb"))
-		return !sr_spike_on;
-	length = strlen(name);
-	if (strncmp(name, "h2\\weapons\\h3_", 14) || length < 6 || strcmp(name + length - 6, " melee"))
-		return FALSE;
-	return !strstr(name, "rocket_launcher") && !strstr(name, "spartan_laser") && !strstr(name, "gravity_hammer") &&
-		!strstr(name, "energy_blade") && !strstr(name, "missile_pod") && !strstr(name, "brute_shot");
+	return name && strstr(name, "banshee") && strstr(name, "bomb") && !sr_spike_on;
 }
 
 /* ---------- explosions */
@@ -1079,16 +1060,23 @@ static struct
 	long next;
 } sr_landings;
 
+/* (each update of a Halo 3 level) the landings are the game's: a new level, a game state load or time going back (a
+revert, a film's game started over) forgets them - kept past a revert, a landing at a tick held the same landing in the
+game played again to that tick */
 static void sr_falls(void)
 {
 	extern unsigned long halo_map_generation;
-	static unsigned long done = ~0UL;
+	static unsigned long done = ~0UL, epoch;
+	static long last_tick = -1;
+	long tick = (long)game_time_get();
+	boolean new_level = done != halo_map_generation;
 
-	if (done == halo_map_generation)
-		return;
+	if (new_level || epoch != h3_spec_load_epoch() || tick < last_tick)
+		memset(&sr_landings, 0, sizeof(sr_landings));
 	done = halo_map_generation;
-	memset(&sr_landings, 0, sizeof(sr_landings));
-	if (sr_fuse_log > 0 && !h3_spec_multiplayer())
+	epoch = h3_spec_load_epoch();
+	last_tick = tick;
+	if (new_level && sr_fuse_log > 0 && !h3_spec_multiplayer())
 		platform_log("h3 spec: campaign falls: a player's landing hurts the shield from %.2f wu/s (115 x 0.4546 x (v - 8.648)), "
 			"death in the air past %.3f", SR_FALL_ZERO + SR_FALL_APPLIED / SR_FALL_SLOPE, SR_FALL_DEADLY);
 }
@@ -1241,8 +1229,11 @@ void h3_spec_level_update(void)
 	{
 		/* (the energy sword's and the gravity hammer's dash at the one they lunge at: h2_sword.c) */
 		void h2_sword_update(void);
+		void h3_spec_melee_lunge_update(void);
 
 		h2_sword_update();
+		/* (and every other strike's way to the one it goes at: h2_spec_play.c) */
+		h3_spec_melee_lunge_update();
 	}
 }
 

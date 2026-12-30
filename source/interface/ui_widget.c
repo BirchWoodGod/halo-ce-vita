@@ -2733,9 +2733,10 @@ void display_error_when_main_menu_loaded(
 
 #ifdef HALO_HALO2
 /* port: the error queued for the main menu, taken off it (NONE: none was):
-(Halo 3 mode's host migration, port/linux/game/halo2/h3_host_migration.c,
-which alone calls it) the game whose lost connection queued it goes on with
-another host */
+Halo 3 mode's host migration (port/linux/game/halo2/h3_host_migration.c: the
+game whose lost connection queued it goes on with another host), and a
+join left for its Workshop map (port/linux/game/halo2/h2_workshop_join.c:
+its front end's dialog says what happens instead) */
 short ui_widget_port_take_main_menu_error(
 	void)
 {
@@ -10104,6 +10105,7 @@ static void ui_widgets_process_mouse(
 			ui_debug_log_keyboard_tap(pointer.click_x, pointer.click_y, hit);
 	}
 	HALO2({ /* port: Halo 2's own menus take the pointer themselves (h2_menu.c) */ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) h2_menu_pointer_take(&pointer); })
+	HALO2({ /* port: Halo 3's own menus take the pointer themselves (halo2_mode.c) */ int halo2_mode_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) halo2_mode_menu_pointer_take(&pointer); })
 #ifdef HALO_GAME_BROWSER
 	/* Online Games takes the pointer itself, as the virtual keyboard does
 	(and the clipboard invite's question, over it, and moderation's screen);

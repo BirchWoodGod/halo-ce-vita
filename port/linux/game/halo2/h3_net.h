@@ -58,7 +58,9 @@ struct h3_net_listed
 {
 	char leader[H3_NET_NAME];    /* the host's game name - its party leader */
 	char map[48];
-	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb) */
+	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb; 0 co-op) */
+	boolean coop;                /* a co-op game of a campaign level (its lobby: CAMPAIGN's, h3_coop.c): no game engine,
+	                                its map a levels\solo\ one */
 	short players, maximum;
 	boolean open, playing, compatible;
 	/* (the game itself: its host's session key id and address, as advertised - two hosts may have one name) */
@@ -129,6 +131,9 @@ short h3_net_mode(void);
 /* a lobby hosted (LOCAL: split screen; SYSTEM LINK: the LAN's; H3_NET_LISTED: the internet's, announced on the game
 list) with the game chosen; FALSE if no server could be made */
 boolean h3_net_host(short mode, struct h3_net_game const *game);
+/* whether this machine has a network the LAN can reach it on: FALSE with no address but loopback (Wi-Fi off, a network
+namespace of its own), where a System Link lobby's own client finds the network down and the lobby ends at once */
+boolean h3_net_network_available(void);
 /* whether the lobby hosted is one for the game list, and how its listing stands, a line for the lobby ("" when it is
 not one): listed, or why not */
 boolean h3_net_hosting_listed(void);

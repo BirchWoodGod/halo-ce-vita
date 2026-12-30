@@ -9,7 +9,7 @@ The first time you have more than one game, the setup screen asks how you want t
 | Halo: Combat Evolved | Works | Every build, consoles too |
 | Halo 2 | Beta | Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app |
 | Halo 3 | Beta | Windows, Mac and Linux, 64-bit, and early on the 64-bit Android app |
-| Stubbs the Zombie | Beta | Windows, Mac and Linux |
+| Stubbs the Zombie | Beta | Windows, Mac, Linux and Android |
 | Shadowrun | Early | Windows, Mac and Linux |
 | SPV3 | Early | Windows, Mac and Linux, 64-bit, and the 64-bit Android app |
 
@@ -47,7 +47,7 @@ What you can play:
 - **Combo blows, knockouts and limbs.** Tear an arm or a head off a knocked-out human and keep it as a weapon.
 - **Two players** on one screen: **TWO PLAYER** on the main menu.
 
-Some script functions do nothing yet, so a few scripted moments may not happen. There's no online play, and it's Windows, Mac and Linux only.
+Some script functions do nothing yet, so a few scripted moments may not happen. There's no online play.
 
 More: [stubbs.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/stubbs.md).
 
@@ -85,7 +85,7 @@ On Android, hold the app's icon, choose **Import maps, SPV3, Lua** and pick the 
 
 All 22 levels and the menu load, and SPV3's own Lua scripts run. With SPV3 installed, MAPS also shows **SPV3 UPDATES** and **SPV3 NEWS**, read from the SPV3 team's own list. Nothing is downloaded. Online co-op is experimental and off by default.
 
-It runs on the 64-bit Windows, Mac and Linux builds and the 64-bit Android app. Not on the consoles or the 32-bit builds. More: [spv3.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/spv3.md).
+It runs on the 64-bit Windows, Mac and Linux builds and the 64-bit Android app. Not on the consoles. More: [spv3.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/spv3.md).
 
 ## OpenSauce maps (early)
 
@@ -99,7 +99,7 @@ The 64-bit desktop builds and the 64-bit Android app. More: [OpenSauce maps](htt
 
 ## MCC Workshop maps
 
-Own Halo: The Master Chief Collection on Steam? Its Halo CE Workshop maps play here. Open the Delta Guide, go to **WORKSHOP**, pick an item and press **GET**. See [Mods and Lua](mods-and-lua.md#mcc-workshop).
+Own Halo: The Master Chief Collection on Steam? Its Halo CE, Halo 2 and Halo 3 Workshop maps play here. Open the Delta Guide, go to **WORKSHOP**, pick an item and press **GET**. See [Mods and Lua](mods-and-lua.md#mcc-workshop).
 
 ## Game types
 

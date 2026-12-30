@@ -112,6 +112,7 @@ void chat_host_set_welcome_everyone(int everyone);
 void chat_host_set_announcer(int on);
 /* (network_distributed.c's) */
 void network_distributed_set_shield_look_allowed(boolean allowed);
+void network_distributed_set_kill_feed_allowed(boolean allowed);
 #endif
 /* (team changes', port/linux/game/team_change.h: 0 off, 1 balanced, 2 allow) */
 void team_change_host_set(int policy, int margin);
@@ -135,6 +136,9 @@ boolean server_shared_bans_set(char const *path);
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
+/* (network_distributed.c's: a game played, the bans for a number of games
+counted down) */
+void network_distributed_bans_game_ended(unsigned long started);
 /* (parties kept on one team, port/linux/game/party_teams.h) */
 void party_teams_host_set(boolean keep);
 
@@ -148,6 +152,7 @@ enum
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "halo_port_features.h"
 #if HALO_MPBOTS
@@ -284,6 +289,11 @@ static struct
 	long score;
 	unsigned long empty_time;
 	unsigned long start_time;
+	/* when the game being played started (Unix seconds): the bans for a
+	number of games made before it count it (sv_ban <player> 3g) */
+	unsigned long game_started;
+	/* (a test's: its games start with nobody in them, HALO_DEDICATED_TEST_EMPTY_GAMES) */
+	boolean test_empty_games;
 
 	/* a map and game type a command chose (sv_map): to be played next, and
 	being played (the playlist's entry is then the one after it) */
@@ -318,6 +328,14 @@ static struct
 } dedicated;
 
 /* ---------- private code */
+
+/* (network_server_manager.c) whether this is a test's server, whose games
+start with nobody in them (HALO_DEDICATED_TEST_EMPTY_GAMES) */
+boolean dedicated_test_empty_games(
+	void)
+{
+	return dedicated.test_empty_games;
+}
 
 /* the game's bots (mpbots.dedicated: mpbots_lobby.c), and its people: its
 players without them */
@@ -630,6 +648,20 @@ static void initialize(
 		dedicated.maximum_players = HALO_PORT_MAXIMUM_NETWORK_PLAYERS;
 	if (dedicated.maximum_players < dedicated.minimum_players)
 		dedicated.maximum_players = dedicated.minimum_players;
+	/* (a test's server - a playlist's level loads timed with no client -
+	starts each game with nobody in it, which then ends as an empty game
+	does. Its clock runs only with a player in the game: give it a bot,
+	HALO_MPBOTS_COUNT=1 HALO_MPBOTS_DEDICATED=true. Off unless 1) */
+	{
+		char const *empty_games = getenv("HALO_DEDICATED_TEST_EMPTY_GAMES");
+
+		dedicated.test_empty_games = empty_games && !strcmp(empty_games, "1");
+		if (dedicated.test_empty_games)
+		{
+			dedicated.minimum_players = 0;
+			error(_error_silent, "dedicated: a test's server: its games start with nobody in them");
+		}
+	}
 	/* (a game nobody scores in ends: 5 minutes unless set) */
 	dedicated.idle_limit = setting_number("HALO_DEDICATED_IDLE_LIMIT", &settings, SERVER_SETTING_IDLE_LIMIT, 5);
 	if (dedicated.idle_limit < 0)
@@ -735,6 +767,9 @@ static void initialize(
 		if (cooldown > SERVER_SETTINGS_MAXIMUM_CHAT_COOLDOWN)
 			cooldown = SERVER_SETTINGS_MAXIMUM_CHAT_COOLDOWN;
 		chat_host_set_cooldown((int)cooldown);
+		/* (pauses that grow with repeat spam: off unless set) */
+		chat_host_set_cooldown_grows(setting_flag("HALO_DEDICATED_CHAT_COOLDOWN_GROWS", &settings,
+			SERVER_SETTING_CHAT_COOLDOWN_GROWS, FALSE));
 		if ((!welcome || !welcome[0]) && settings.set[SERVER_SETTING_WELCOME])
 			welcome = settings.welcome;
 		/* (a donated server's welcome is its network's line alone:
@@ -796,6 +831,14 @@ static void initialize(
 		network_distributed_set_shield_look_allowed(allowed);
 		if (allowed)
 			error(_error_silent, "dedicated: players may draw the Enhanced shield look");
+	}
+	/* the kill feed: each player's own choice unless set off */
+	{
+		boolean allowed = setting_flag("HALO_DEDICATED_KILL_FEED", &settings, SERVER_SETTING_KILL_FEED, TRUE);
+
+		network_distributed_set_kill_feed_allowed(allowed);
+		if (!allowed)
+			error(_error_silent, "dedicated: the kill feed is off for every player");
 	}
 	/* players changing teams during a game: off (the Xbox's) unless set;
 	the environment's as a word or a number */
@@ -1637,8 +1680,8 @@ void dedicated_server_update(
 			lobby's players start it, and the server has none of its own
 			(bots alone never: a person first) */
 			network_game_server_pause_countdown(server,
-				!game || game->player_count < dedicated.minimum_players || game_people(game) < 1 ||
-				dedicated.hold_countdown);
+				!game || ((game->player_count < dedicated.minimum_players || game_people(game) < 1) &&
+				!dedicated.test_empty_games) || dedicated.hold_countdown);
 			/* (after a carnage report, with the lobby skipped: the next game at
 			once if enough players stayed, else the lobby as always) */
 			if (dedicated.skip_lobby_now)
@@ -1666,6 +1709,7 @@ void dedicated_server_update(
 			dedicated.entry_hosted = FALSE;
 			dedicated.skipped_in_a_row = 0;
 			dedicated.skipped_all_rounds = 0;
+			dedicated.game_started = (unsigned long)time(NULL);
 			dedicated.score_time = now;
 			dedicated.score = 0;
 			dedicated.empty_time = 0;
@@ -1718,6 +1762,12 @@ void dedicated_server_update(
 		/* (the host's A on the carnage report: the server has no one to press
 		it; at once when a command wanted the next game) */
 		dedicated.end_requested = FALSE;
+		/* (a game played: the bans for a number of games count it) */
+		if (dedicated.last_state != DEDICATED_SERVER_STATE_POSTGAME && dedicated.game_started)
+		{
+			network_distributed_bans_game_ended(dedicated.game_started);
+			dedicated.game_started = 0;
+		}
 		if (dedicated.postgame_skipped)
 		{
 			dedicated.postgame_skipped = FALSE;

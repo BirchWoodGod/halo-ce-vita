@@ -9,8 +9,17 @@ heading for its version, newest first, and a release with nothing to list
 gets "No server changes listed." Each version with release notes in
 `docs/release-notes` has a heading.
 
-## Unreleased
+## 0.9.3a
 
+- Games with bots in them are sent to Delta Stats again, with the bots
+  marked. A game of bots alone is still not sent, and the log says so.
+- Halo 2 and Halo 3 servers can host games on MCC Workshop maps. A server
+  has no Steam sign-in, so each item is copied into its data folder by
+  hand (the MCC Workshop page has the steps). A player who doesn't have
+  the map gets it from Steam when joining.
+- Halo 2 servers move crates and other loose props with the same physics
+  as players' games (Jolt), so a crate rests where players see it. On
+  Elongation, crates no longer catch on a belt's end over the shaft.
 - Custom game types are easier to find. The control panel has a Game
   types tab: make one from a built-in, change every setting with real
   controls, delete it, or import a file saved by the game. Play and the

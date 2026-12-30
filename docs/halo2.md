@@ -26,8 +26,9 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    here, that one plays. `--mode halo2` or `launcher.mode = "halo2"` plays
    the row; `--mode halo2_mcc` or `--mode halo2_xbox` plays that set for
    the run. An older `launcher.mode` naming one of those moves into
-   `halo2.menus`. A listed game on your other set joins by playing that
-   set.
+   `halo2.menus`. A listed game on your other set joins with your own
+   files: on the twelve Xbox maps and the map packs' eleven, Xbox and MCC
+   players play together.
 3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
    Settings...), campaign options and difficulty, split screen's game type
    and map select and its pregame lobby, and its pause menu in a game - all
@@ -40,12 +41,13 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
    your own `bloodgulch.map` once a run, in memory too: the Xbox map in
    `maps` if you have it, else Halo Custom Edition's in `maps_ce`, else
    MCC's own Halo 1 map. From MCC's map, the sounds kept in its CELT banks
-   (dialogue and music) are silent.
+   (dialogue and music) are decoded with CELT 0.11.0 as they load
+   (port/third_party/celt); MCC's 4- and 6-channel music streams stay
+   silent.
 
 ## What works
 
-- The 64-bit macOS, Linux and Windows builds, the 32-bit Linux build
-  made with `configure.py --halo2`, and early on the 64-bit Android app
+- The 64-bit Windows, Mac and Linux builds, and early on the Android app
   ([On Android](#on-android)).
 - Online: Halo 2 games show in Halo 2's own game list, a
   Halo 2 game hosts other machines, and a 64-bit dedicated server built
@@ -80,8 +82,8 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
   crane, the hanging lights, the awnings) swing. Midship's platform floats
   in its phantom volume: struck, it dips and tilts, and comes back to where
   the level has it. The machine that runs the game moves them and tells its
-  clients where they are. A build without Jolt moves them with a small
-  particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
+  clients where they are; dedicated servers run Jolt too, as players' games
+  do. A build without Jolt moves them with a small particle solver instead. `HALO_H2_PHYSICS=off` leaves every one where
   the level placed it.
 - Split screen, with each player's own profile.
 - Multiplayer plays the Xbox's last title update's numbers (weapon spread,
@@ -127,8 +129,14 @@ mission to its scripts' `game_won`.
 
 The Android app has both modes, early.
 
-1. Put Halo's own maps in first: the app needs them to start, and Halo 2
-   and Halo 3 use Halo's `bloodgulch.map`.
+1. Halo 2 and Halo 3 need a `bloodgulch.map` from Halo: from your Xbox
+   maps, Custom Edition's, or MCC's Halo CE files. With one of those and
+   your Halo 2 or Halo 3 files in, the app starts without the Xbox maps.
+   Halo itself still needs the Xbox maps (with their `ui.map`); without
+   them **Play** lists it as **Halo - Xbox maps needed**. **Download from
+   Steam (MCC)** is offered once the game can start, so on a phone with
+   nothing yet, import Halo 2's or Halo 3's files and a `bloodgulch.map`
+   first.
 2. Import the maps: **Import maps, SPV3, Lua** (the app icon's shortcut,
    or the touch controls' **Options**), then **A folder**, and pick a copy
    of MCC's `halo2` or `halo3` folder. The app takes the maps and the files
@@ -138,6 +146,21 @@ The Android app has both modes, early.
    `.xiso`), whose maps it copies out without reading the whole image into
    memory. The app puts each set in its folder (`maps_halo2_mcc` and the
    rest, beside `assets_halo`).
+
+   Or, with MCC on your Steam account, get them straight from Steam on the
+   phone: **Import maps, SPV3, Lua** (or the Delta Guide's **IMPORT
+   MAPS**), then **Download from Steam (MCC)**. That opens the Guide's
+   **Workshop**, with **HALO 2 FROM YOUR MCC**, **HALO 3 FROM YOUR MCC**
+   and **HALO CE FROM YOUR MCC** at the top. Link Steam first if it asks.
+   The game then asks Steam whether your account owns each one and shows
+   how much it will download (**UP TO ... GB**) before you press **GET**.
+   **STOP** pauses a download and **RESUME** goes on from where it was; a
+   download that wouldn't leave 256 MB free says **NEEDS ... FREE**
+   instead. The files come only from Steam, for your own account, and go
+   in the same folders as an import, with only what the game reads
+   (`sounds_remastered.dat` and MCC's other unused files are left out).
+   **HALO CE FROM YOUR MCC** brings MCC's `bloodgulch.map`, which Halo 2
+   and Halo 3 can use in place of the Xbox one, but it can't start Halo.
 3. Start the app again. **Play** lists **Halo 2 (MCC, Beta)**, **Halo 3
    (MCC, Beta)** and the others whose files are there.
 
@@ -147,7 +170,9 @@ MCC's Halo 3 maps about 5.3 GB. The import stops if the phone would have
 less than 256 MB free. A level takes about 0.5 GB of memory.
 Switching to another title's game from a game list isn't there yet: pick
 the mode at the start. The OpenGL ES renderer has none of Halo 2's and Halo
-3's own effects; the default renderer (bgfx on Vulkan) does.
+3's own effects; the default renderer (bgfx on Vulkan) does. Halo 2's
+lighting is the classic one on Android and its shadows are off, on both
+renderers, until they have been checked on phones.
 
 ## Credits
 

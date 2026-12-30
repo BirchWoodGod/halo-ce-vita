@@ -77,6 +77,7 @@ boolean h3_net_joined_by_address(void) { return FALSE; }
 short h3_net_saved_count(void) { return 0; }
 boolean h3_net_saved_name(short index, char *name, int size) { (void)index; (void)name; (void)size; return FALSE; }
 boolean h3_net_hosting_listed(void) { return FALSE; }
+boolean h3_net_network_available(void) { return FALSE; }
 char const *h3_net_listing_line(void) { return ""; }
 void h3_net_address_joined(void) {}
 boolean h3_net_front_end_ready(void) { return FALSE; }
@@ -400,7 +401,7 @@ static void game_apply(void)
 		memset(name, 0, sizeof(name));
 		memset(&profile, 0, sizeof(profile));
 		player_ui_get_active_player_profile(0, &profile);
-		memcpy(name, profile.player_name, sizeof(name) - sizeof(wchar_t));
+		memcpy(name, profile.player_name, MIN(sizeof(name) - sizeof(wchar_t), sizeof(profile.player_name)));
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 		{
 			extern boolean profile_names_local_game_name(long local_player, wchar_t *name, long size);
@@ -497,6 +498,11 @@ void h3_net_leave(char const *why)
 	h3n.mode = H3_NET_NONE;
 	h3n.for_list = h3n.list_public = FALSE;
 	h3n.away = h3n.loading = FALSE;
+}
+
+boolean h3_net_network_available(void)
+{
+	return transport_network_available();
 }
 
 boolean h3_net_hosting_listed(void)
@@ -775,9 +781,12 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		struct h3_net_listed *row = &games[count];
 		char const *name;
 
+		boolean coop = game->engine_type <= 0 && strstr(game->map_name, "\\solo\\") != NULL;
+
 		/* (a game whose host has not set it up yet - no game engine, its name the system's: "???" - is not listed:
-		its host sets it up within a second) */
-		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || game->engine_type <= 0)
+		its host sets it up within a second. A co-op game has no game engine either - its level a campaign one, the
+		map its host's lobby chose -: listed) */
+		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || (game->engine_type <= 0 && !coop))
 			continue;
 		/* (Halo 3's games alone: each title its own list, titles.h) */
 		if (!network_game_client_advertised_game_own_title(client, (struct network_advertised_game const *)game))
@@ -787,6 +796,7 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		name = strrchr(game->map_name, '\\');
 		snprintf(row->map, sizeof(row->map), "%s", name ? name + 1 : game->map_name);
 		row->engine = game->engine_type;
+		row->coop = coop;
 		row->players = (short)game->player_count;
 		row->maximum = game->maximum_player_count;
 		row->open = game->open;
@@ -818,9 +828,9 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		h3n.said_count = count;
 		platform_log("h3 net: SYSTEM LINK GAMES: %ld heard", count);
 		for (k = 0; k < count; k++)
-			platform_log("h3 net: SYSTEM LINK GAMES: \"%s\" %s, engine %d, %d/%d players, %s%s", games[k].leader, games[k].map,
-				(int)games[k].engine, (int)games[k].players, (int)games[k].maximum, games[k].open ? "open" : "closed",
-				games[k].playing ? ", in progress" : "");
+			platform_log("h3 net: SYSTEM LINK GAMES: \"%s\" %s, engine %d%s, %d/%d players, %s%s", games[k].leader, games[k].map,
+				(int)games[k].engine, games[k].coop ? " (co-op)" : "", (int)games[k].players, (int)games[k].maximum,
+				games[k].open ? "open" : "closed", games[k].playing ? ", in progress" : "");
 	}
 	return count;
 }
