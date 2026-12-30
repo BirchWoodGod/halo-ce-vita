@@ -516,7 +516,14 @@ static int make_folders(const char *path)
 				return 0;
 		}
 	}
-	return steam_bridge_platform_is_folder(path);
+	/* (a folder, or a link to one, as before: a library or maps folder the
+	player linked to another drive is still the place to move files into;
+	steam_bridge_platform_is_folder takes no links, for removing) */
+	{
+		struct stat information;
+
+		return stat(path, &information) == 0 && S_ISDIR(information.st_mode);
+	}
 }
 
 int steam_bridge_platform_merge_folder(const char *from, const char *to)

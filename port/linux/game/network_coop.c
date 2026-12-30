@@ -1428,25 +1428,66 @@ static struct
 static short host_attachment_count;
 
 /* host: the HUD state the scripts set that a late joiner would lack: the
-objective, and the nav points active (their kind, nav index, target, marker
-and offset as the note was given), resent by host_send_hud_state */
+objective, and the nav points active, resent by host_send_hud_state.
+
+The nav points are kept as the scripts gave them: one list for the team
+(a team's nav points, each with its team), until a script names a single
+unit: that unit then has a list of its own, which starts as its team's.
+The last change to a flag or an object is the one kept, a removal too: a
+change for the team is every unit's of that team, a unit's is its own. A
+unit that is dead or gone gives its list up, so a new one (a player's next
+body) starts with the team's again.
+
+A refresh sends the team's list, each followed by what a unit with its own
+list has differently for it (so no client sees a team's nav point flash up
+for a unit that had it taken off), then what the units have that the team
+hasn't. It goes at most NAV_POINT_SENDS_PER_TICK a tick, and one refresh is
+finished before the next starts. */
 enum
 {
+#ifndef HALO_XBOX_CONSOLE
+	/* (a player's HUD shows up to 64: hud_nav_points.c) */
+	MAXIMUM_NAV_POINTS = 64,
+#else
 	MAXIMUM_NAV_POINTS = 16,
+#endif
+	MAXIMUM_NAV_POINT_UNITS = 16,
+	NAV_POINT_SENDS_PER_TICK = 8,
+};
+
+struct host_nav_point
+{
+	boolean flag; /* (a cutscene flag's, else an object's) */
+	short nav_index;
+	short team_index;
+	long reference;
+	real vertical_offset;
+};
+
+struct host_nav_point_list
+{
+	short count;
+	struct host_nav_point nav_points[MAXIMUM_NAV_POINTS];
 };
 
 static struct
 {
 	short objective;
-	short nav_point_count;
+	struct host_nav_point_list team;
+	short unit_count;
 	struct
 	{
-		short kind;
-		short nav_index;
-		long target;
-		long marker;
-		real vertical_offset;
-	} nav_points[MAXIMUM_NAV_POINTS];
+		long unit_index;
+		short team_index;
+		struct host_nav_point_list list;
+	} units[MAXIMUM_NAV_POINT_UNITS];
+	/* a refresh under way: where it is (the team's list, then the units'),
+	and whether another was asked for meanwhile */
+	boolean refreshing;
+	boolean refresh_pending;
+	short next_team;
+	short next_unit;
+	short next_unit_entry;
 } host_hud_state;
 
 /* host: the looping sounds the scripts have started (music, ambience).
@@ -2271,7 +2312,10 @@ void network_coop_new_game(
 	host_looping_sound_count = 0;
 	client_looping_sounds.count = 0;
 	host_hud_state.objective = NONE;
-	host_hud_state.nav_point_count = 0;
+	host_hud_state.team.count = 0;
+	host_hud_state.unit_count = 0;
+	host_hud_state.refreshing = FALSE;
+	host_hud_state.refresh_pending = FALSE;
 	skip_vote_clear();
 	skip_vote.offered = FALSE;
 	skip_vote.voters = 0;
@@ -2660,18 +2704,132 @@ player's HUD drops (hud_update_nav_point_local_player). It is kept, not
 forgotten: the list is outside the checkpoint, and a revert brings the
 object back with the script that marked it already past. */
 static boolean host_nav_point_object_dead(
-	short index)
+	struct host_nav_point const *nav_point)
 {
 	struct object_datum *object;
 
-	if (host_hud_state.nav_points[index].kind != _coop_nav_point_team_object &&
-		host_hud_state.nav_points[index].kind != _coop_nav_point_unit_object)
-	{
+	if (nav_point->flag)
 		return FALSE;
-	}
-	object = object_try_and_get(host_hud_state.nav_points[index].marker);
+	object = object_try_and_get(nav_point->reference);
 
 	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
+/* host: a list's nav point for a flag or an object (and a team, NONE for
+any), NONE for none */
+static short host_nav_point_find(
+	struct host_nav_point_list const *list,
+	boolean flag,
+	long reference,
+	short team_index)
+{
+	short index;
+
+	for (index = 0; index < list->count; index++)
+	{
+		struct host_nav_point const *nav_point = &list->nav_points[index];
+
+		if (nav_point->flag == flag && nav_point->reference == reference &&
+			(team_index == NONE || nav_point->team_index == team_index))
+		{
+			return index;
+		}
+	}
+	return NONE;
+}
+
+/* host: a nav point set in a list, or (nav index NONE) taken off it. A full
+list makes room with one on a dead object; with none, the new one isn't
+kept (it was sent all the same). */
+static void host_nav_point_set(
+	struct host_nav_point_list *list,
+	struct host_nav_point const *nav_point)
+{
+	short index = host_nav_point_find(list, nav_point->flag, nav_point->reference, nav_point->team_index);
+
+	if (nav_point->nav_index == NONE)
+	{
+		if (index != NONE)
+			list->nav_points[index] = list->nav_points[--list->count];
+		return;
+	}
+	if (index == NONE)
+	{
+		if (list->count < MAXIMUM_NAV_POINTS)
+		{
+			index = list->count++;
+		}
+		else
+		{
+			for (index = 0; index < list->count && !host_nav_point_object_dead(&list->nav_points[index]); index++)
+			{
+			}
+			if (index == list->count)
+				return;
+		}
+	}
+	list->nav_points[index] = *nav_point;
+}
+
+/* host: whether a unit with a list of its own is dead or gone */
+static boolean host_nav_point_unit_gone(
+	short unit)
+{
+	struct object_datum *object = object_try_and_get(host_hud_state.units[unit].unit_index);
+
+	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
+/* host: the units dead or gone give their lists up (not while a refresh
+walks them) */
+static void host_nav_point_units_forget(
+	void)
+{
+	short unit;
+
+	if (host_hud_state.refreshing)
+		return;
+	for (unit = 0; unit < host_hud_state.unit_count; )
+	{
+		if (host_nav_point_unit_gone(unit))
+			host_hud_state.units[unit] = host_hud_state.units[--host_hud_state.unit_count];
+		else
+			unit++;
+	}
+}
+
+/* host: a unit's own list, made from its team's the first time a script
+names it; NONE for a unit that is no player's (no HUD shows it) or no
+room */
+static short host_nav_point_unit(
+	long unit_index)
+{
+	long player_index = player_index_from_unit_index(unit_index);
+	short team_index;
+	short unit;
+	short index;
+
+	for (unit = 0; unit < host_hud_state.unit_count; unit++)
+	{
+		if (host_hud_state.units[unit].unit_index == unit_index)
+			return unit;
+	}
+	if (player_index == NONE)
+		return NONE;
+	host_nav_point_units_forget();
+	if (host_hud_state.unit_count == MAXIMUM_NAV_POINT_UNITS)
+		return NONE;
+	team_index = player_get(player_index)->team_index;
+	unit = host_hud_state.unit_count++;
+	host_hud_state.units[unit].unit_index = unit_index;
+	host_hud_state.units[unit].team_index = team_index;
+	host_hud_state.units[unit].list.count = 0;
+	for (index = 0; index < host_hud_state.team.count; index++)
+	{
+		if (host_hud_state.team.nav_points[index].team_index == team_index)
+			host_nav_point_set(&host_hud_state.units[unit].list, &host_hud_state.team.nav_points[index]);
+	}
+	return unit;
 }
 
 void network_coop_note_nav_point(
@@ -2681,46 +2839,87 @@ void network_coop_note_nav_point(
 	long marker,
 	real vertical_offset)
 {
-	short index;
+	struct host_nav_point nav_point;
+	short unit;
 
 	if (!coop_host())
 		return;
 	send_nav_point(kind, nav_index, target, marker, vertical_offset);
-	for (index = 0; index < host_hud_state.nav_point_count; index++)
+	nav_point.flag = kind == _coop_nav_point_team_flag || kind == _coop_nav_point_unit_flag;
+	nav_point.nav_index = nav_index;
+	nav_point.reference = marker;
+	nav_point.vertical_offset = vertical_offset;
+	if (kind == _coop_nav_point_team_flag || kind == _coop_nav_point_team_object)
 	{
-		if (host_hud_state.nav_points[index].kind == kind && host_hud_state.nav_points[index].target == target &&
-			host_hud_state.nav_points[index].marker == marker)
+		nav_point.team_index = (short)target;
+		host_nav_point_set(&host_hud_state.team, &nav_point);
+		/* (the last change is every unit's of the team) */
+		for (unit = 0; unit < host_hud_state.unit_count; unit++)
 		{
-			break;
+			if (host_hud_state.units[unit].team_index == nav_point.team_index)
+				host_nav_point_set(&host_hud_state.units[unit].list, &nav_point);
 		}
 	}
-	if (nav_index == NONE)
+	else if ((unit = host_nav_point_unit(target)) != NONE)
 	{
-		if (index < host_hud_state.nav_point_count)
-			host_hud_state.nav_points[index] = host_hud_state.nav_points[--host_hud_state.nav_point_count];
-		return;
+		nav_point.team_index = host_hud_state.units[unit].team_index;
+		host_nav_point_set(&host_hud_state.units[unit].list, &nav_point);
 	}
-	if (index == host_hud_state.nav_point_count)
+}
+
+/* host: a unit's nav point sent to it (or, with nav_point NULL, the one for
+the team's taken off it) */
+static void host_send_unit_nav_point(
+	short unit,
+	struct host_nav_point const *nav_point,
+	struct host_nav_point const *team_nav_point)
+{
+	struct host_nav_point const *of = nav_point ? nav_point : team_nav_point;
+
+	send_nav_point(of->flag ? _coop_nav_point_unit_flag : _coop_nav_point_unit_object,
+		nav_point ? nav_point->nav_index : NONE, host_hud_state.units[unit].unit_index, of->reference,
+		nav_point ? nav_point->vertical_offset : 0.0f);
+}
+
+/* host: a team's nav point and what each unit with its own list has
+differently for it; how many sends (only counted unless send) */
+static short host_send_team_nav_point(
+	short index,
+	boolean send)
+{
+	struct host_nav_point const *nav_point = &host_hud_state.team.nav_points[index];
+	short count = 0;
+	short unit;
+
+	/* (not one on a dead object: a script rarely takes one off a dead
+	enemy, and resent, it flashed up on every client until the client
+	dropped it again) */
+	if (host_nav_point_object_dead(nav_point))
+		return 0;
+	if (send)
 	{
-		/* (full: one on a dead object makes way, the dead kept but never sent) */
-		if (index == MAXIMUM_NAV_POINTS)
-		{
-			for (index = 0; index < host_hud_state.nav_point_count && !host_nav_point_object_dead(index); index++)
-			{
-			}
-			if (index == host_hud_state.nav_point_count)
-				return;
-		}
-		else
-		{
-			host_hud_state.nav_point_count++;
-		}
+		send_nav_point(nav_point->flag ? _coop_nav_point_team_flag : _coop_nav_point_team_object,
+			nav_point->nav_index, nav_point->team_index, nav_point->reference, nav_point->vertical_offset);
 	}
-	host_hud_state.nav_points[index].kind = kind;
-	host_hud_state.nav_points[index].nav_index = nav_index;
-	host_hud_state.nav_points[index].target = target;
-	host_hud_state.nav_points[index].marker = marker;
-	host_hud_state.nav_points[index].vertical_offset = vertical_offset;
+	count++;
+	for (unit = 0; unit < host_hud_state.unit_count; unit++)
+	{
+		struct host_nav_point_list const *list = &host_hud_state.units[unit].list;
+		short own;
+
+		if (host_hud_state.units[unit].team_index != nav_point->team_index)
+			continue;
+		own = host_nav_point_find(list, nav_point->flag, nav_point->reference, NONE);
+		if (own != NONE && list->nav_points[own].nav_index == nav_point->nav_index &&
+			list->nav_points[own].vertical_offset == nav_point->vertical_offset)
+		{
+			continue;
+		}
+		if (send)
+			host_send_unit_nav_point(unit, own != NONE ? &list->nav_points[own] : NULL, nav_point);
+		count++;
+	}
+	return count;
 }
 
 /* host: the active nav points again (host_resend), and the objective to a
@@ -2728,30 +2927,78 @@ machine that joined (it shows on screen when it comes, so not more often) */
 static void host_send_hud_state(
 	void)
 {
-	short index;
+	short sent = 0;
 
-	if (!host_resend.refresh)
-		return;
-	if (host_resend.joined && host_hud_state.objective != NONE)
+	if (host_resend.refresh)
 	{
-		struct distributed_coop_event *event = event_new(_coop_event_hud);
-
-		if (event)
+		if (host_resend.joined && host_hud_state.objective != NONE)
 		{
-			event->type = _coop_hud_objective;
-			event->value = host_hud_state.objective;
+			struct distributed_coop_event *event = event_new(_coop_event_hud);
+
+			if (event)
+			{
+				event->type = _coop_hud_objective;
+				event->value = host_hud_state.objective;
+			}
+		}
+		if (host_hud_state.refreshing)
+		{
+			host_hud_state.refresh_pending = TRUE;
+		}
+		else
+		{
+			host_nav_point_units_forget();
+			host_hud_state.refreshing = TRUE;
+			host_hud_state.next_team = 0;
+			host_hud_state.next_unit = 0;
+			host_hud_state.next_unit_entry = 0;
 		}
 	}
-	for (index = 0; index < host_hud_state.nav_point_count; index++)
+	if (!host_hud_state.refreshing)
+		return;
+	/* (a team's nav point goes with its units' differences, not split) */
+	while (host_hud_state.next_team < host_hud_state.team.count)
 	{
-		/* (not one on a dead object: a script rarely takes one off a dead
-		enemy, and resent, it flashed up on every client until the client
-		dropped it again) */
-		if (host_nav_point_object_dead(index))
-			continue;
-		send_nav_point(host_hud_state.nav_points[index].kind, host_hud_state.nav_points[index].nav_index,
-			host_hud_state.nav_points[index].target, host_hud_state.nav_points[index].marker,
-			host_hud_state.nav_points[index].vertical_offset);
+		short count = host_send_team_nav_point(host_hud_state.next_team, FALSE);
+
+		if (sent && sent + count > NAV_POINT_SENDS_PER_TICK)
+			return;
+		sent += host_send_team_nav_point(host_hud_state.next_team, TRUE);
+		host_hud_state.next_team++;
+	}
+	while (host_hud_state.next_unit < host_hud_state.unit_count)
+	{
+		short unit = host_hud_state.next_unit;
+		struct host_nav_point_list const *list = &host_hud_state.units[unit].list;
+
+		while (host_hud_state.next_unit_entry < list->count)
+		{
+			struct host_nav_point const *nav_point = &list->nav_points[host_hud_state.next_unit_entry];
+
+			if (!host_nav_point_object_dead(nav_point) &&
+				host_nav_point_find(&host_hud_state.team, nav_point->flag, nav_point->reference,
+					host_hud_state.units[unit].team_index) == NONE)
+			{
+				if (sent >= NAV_POINT_SENDS_PER_TICK)
+					return;
+				host_send_unit_nav_point(unit, nav_point, NULL);
+				sent++;
+			}
+			host_hud_state.next_unit_entry++;
+		}
+		host_hud_state.next_unit++;
+		host_hud_state.next_unit_entry = 0;
+	}
+	host_hud_state.refreshing = FALSE;
+	if (host_hud_state.refresh_pending)
+	{
+		/* (the next starts on the next tick) */
+		host_hud_state.refresh_pending = FALSE;
+		host_nav_point_units_forget();
+		host_hud_state.refreshing = TRUE;
+		host_hud_state.next_team = 0;
+		host_hud_state.next_unit = 0;
+		host_hud_state.next_unit_entry = 0;
 	}
 }
 
