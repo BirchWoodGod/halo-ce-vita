@@ -2118,7 +2118,7 @@ static void test_input_menu_gamepad(XINPUT_GAMEPAD *pad)
 first poll, for tests of more than one controller (split screen). The menu
 script's pad<n>:<button> (pad2:a) presses a button of virtual gamepad n (from
 1) through SDL, as a real one would, for its 150 ms: a, b, x, y, lb, rb, up,
-down, left, right, start, back, a stick pushed all the way (ls_up, rs_left
+down, left, right, start, back, a stick's click (ls, rs), a stick pushed all the way (ls_up, rs_left
 and so on) or a trigger pulled (lt, rt); pad<n>:unplug and pad<n>:plug take
 it out and put it back (as a new controller, as SDL sees a real one);
 pad<n>:hold:<what>[+<what>..] holds those buttons, sticks and triggers all
@@ -2189,6 +2189,8 @@ static void test_virtual_pads_update(void)
 		{ "right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT },
 		{ "start", SDL_GAMEPAD_BUTTON_START },
 		{ "back", SDL_GAMEPAD_BUTTON_BACK },
+		{ "ls", SDL_GAMEPAD_BUTTON_LEFT_STICK },
+		{ "rs", SDL_GAMEPAD_BUTTON_RIGHT_STICK },
 	};
 	static const struct
 	{

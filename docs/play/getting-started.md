@@ -98,10 +98,10 @@ You need Android 9 or later on a 64-bit phone, tablet or handheld.
 1. Download `Chupathingy-<version>-Android-arm64.apk`.
 2. Open it to install it. Your phone may ask you to allow installs from your browser or file manager first.
 3. Copy your disc image to the phone.
-4. Start Chupathingy, press the button and pick your disc image.
+4. Start Chupathingy, press **Choose disc image** and pick it. With the `.map` files instead, press **Choose maps**.
 5. Wait while it copies the maps (about 1.8 GB). Then the game starts. You can delete the disc image afterwards.
 
-Touch controls work, and so does a controller. A new version installs over the old one and keeps your saves.
+Touch controls work, and so does a controller. A new version installs over the old one and keeps your saves. On a gaming handheld, see [Android handhelds](../android-handhelds.md).
 
 ## FreeBSD
 

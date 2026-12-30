@@ -93,20 +93,23 @@ static void text_string(struct text *text, char const *value)
 	text_append(text, "\"");
 }
 
-/* a world position (finite: a NaN would not be JSON) */
+/* a world coordinate, after separator (finite: a NaN or an infinity would
+not be JSON, and is sent as 0) */
+static void text_coordinate(struct text *text, char const *separator, float value)
+{
+	if (value - value != 0.0f)
+		value = 0.0f;
+	text_append(text, "%s%.3f", separator, (double)value);
+}
+
+/* a world position */
 static void text_position(struct text *text, float const *position)
 {
 	int axis;
 
 	text_append(text, "[");
 	for (axis = 0; axis < 3; axis++)
-	{
-		float value = position[axis];
-
-		if (value - value != 0.0f)
-			value = 0.0f;
-		text_append(text, "%s%.3f", axis ? ", " : "", (double)value);
-	}
+		text_coordinate(text, axis ? ", " : "", position[axis]);
 	text_append(text, "]");
 }
 
@@ -132,6 +135,8 @@ static char const *objective_name(int objective)
 	case TITLE_RESULTS_OBJECTIVE_BOMB: return "bomb";
 	case TITLE_RESULTS_OBJECTIVE_BALL: return "ball";
 	case TITLE_RESULTS_OBJECTIVE_HILL: return "hill";
+	case TITLE_RESULTS_OBJECTIVE_VIP: return "vip";
+	case TITLE_RESULTS_OBJECTIVE_JUGGERNAUT: return "juggernaut";
 	default: return "";
 	}
 }
@@ -172,6 +177,7 @@ struct title_results_weapon *title_results_weapon_of(struct title_results_player
 		return NULL;
 	memset(&player->weapons[index], 0, sizeof(player->weapons[index]));
 	snprintf(player->weapons[index].key, sizeof(player->weapons[index].key), "%s", key);
+	player->weapons[index].damage_type = -1;
 	player->weapon_count++;
 	return &player->weapons[index];
 }
@@ -209,6 +215,40 @@ struct title_results_event *title_results_event_add(struct title_results_game *g
 	event->player = event->other = -1;
 	event->weapon = -1;
 	return event;
+}
+
+/* (the room full) every other one of each player's positions dropped, so
+the whole game stays covered evenly, and the interval doubled */
+static void positions_thin(struct title_results_game *game)
+{
+	int seen[TITLE_RESULTS_PLAYERS];
+	int index, kept = 0;
+
+	memset(seen, 0, sizeof(seen));
+	for (index = 0; index < game->position_count; index++)
+	{
+		struct title_results_position const *row = &game->positions[index];
+		int slot = row->player >= 0 && row->player < TITLE_RESULTS_PLAYERS ? row->player : 0;
+
+		if (seen[slot]++ % 2)
+			continue;
+		game->positions[kept++] = *row;
+	}
+	game->positions_dropped += game->position_count - kept;
+	game->position_count = kept;
+	game->positions_seconds = game->positions_seconds > 0 ? game->positions_seconds * 2 : 1;
+}
+
+void title_results_position_add(struct title_results_game *game, float seconds, int player, float const *position)
+{
+	struct title_results_position *row;
+
+	if (game->position_count >= TITLE_RESULTS_POSITIONS)
+		positions_thin(game);
+	row = &game->positions[game->position_count++];
+	row->seconds = seconds;
+	row->player = player;
+	memcpy(row->position, position, sizeof(row->position));
 }
 
 void title_results_free(char *json)
@@ -292,6 +332,11 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 		text_string(&text, player->name);
 		text_append(&text, ", \"team\": %d, \"bot\": %s, \"quit\": %s, \"machine\": %d", player->team,
 			player->bot ? "true" : "false", player->quit ? "true" : "false", player->machine);
+		if (player->home[0])
+		{
+			text_append(&text, ", \"home\": ");
+			text_string(&text, player->home);
+		}
 		if (player->color >= 0)
 			text_append(&text, ", \"color\": %d", player->color);
 		text_append(&text, ", \"place\": %d, \"score\": %ld, \"kills\": %ld, \"deaths\": %ld, \"assists\": %ld, \"betrayals\": %ld, "
@@ -299,6 +344,8 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 			player->assists, player->betrayals, player->suicides, player->joined, player->left);
 		text_counts(&text, "statistics", player->statistics, player->statistic_count);
 		text_counts(&text, "medals", player->medals, player->medal_count);
+		if (player->medal_slot_count > 0)
+			text_counts(&text, "medal_slots", player->medal_slots, player->medal_slot_count);
 		text_append(&text, ", \"weapons\": [");
 		for (weapon = 0; weapon < player->weapon_count; weapon++)
 		{
@@ -307,9 +354,12 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 			text_append(&text, "%s{\"weapon\": ", weapon ? ", " : "");
 			text_string(&text, entry->key);
 			text_append(&text, ", \"kills\": %u, \"deaths\": %u, \"betrayals\": %u, \"suicides\": %u, \"headshots\": %u, "
-				"\"shots_fired\": %u, \"shots_hit\": %u}", (unsigned)entry->kills, (unsigned)entry->deaths,
+				"\"shots_fired\": %u, \"shots_hit\": %u", (unsigned)entry->kills, (unsigned)entry->deaths,
 				(unsigned)entry->betrayals, (unsigned)entry->suicides, (unsigned)entry->headshots,
 				(unsigned)entry->shots_fired, (unsigned)entry->shots_hit);
+			if (entry->damage_type >= 0)
+				text_append(&text, ", \"damage_type\": %d", entry->damage_type);
+			text_append(&text, "}");
 		}
 		/* who they killed and who killed them, by slot */
 		text_append(&text, "], \"versus\": {\"killed\": [");
@@ -368,7 +418,30 @@ char *title_results_json(struct title_results_game const *game, size_t *length)
 		}
 		text_append(&text, "}");
 	}
-	text_append(&text, "],\n \"limits\": {\"events\": %d, \"dropped\": %ld}}\n", TITLE_RESULTS_EVENTS, game->events_dropped);
+	text_append(&text, "]");
+	/* the sampled positions, as the events batch's rows: [t, slot,
+	x, y, z] */
+	if (game->position_count > 0)
+	{
+		text_append(&text, ",\n \"positions\": [");
+		for (index = 0; index < game->position_count; index++)
+		{
+			struct title_results_position const *row = &game->positions[index];
+			int axis;
+
+			text_append(&text, "%s[%.1f, %d", index ? (index % 8 ? ", " : ",\n  ") : "\n  ", (double)row->seconds,
+				row->player);
+			for (axis = 0; axis < 3; axis++)
+				text_coordinate(&text, ", ", row->position[axis]);
+			text_append(&text, "]");
+		}
+		text_append(&text, "]");
+	}
+	text_append(&text, ",\n \"limits\": {\"events\": %d, \"dropped\": %ld", TITLE_RESULTS_EVENTS, game->events_dropped);
+	if (game->position_count > 0)
+		text_append(&text, ", \"positions\": %d, \"positions_seconds\": %d, \"positions_dropped\": %ld",
+			TITLE_RESULTS_POSITIONS, game->positions_seconds, game->positions_dropped);
+	text_append(&text, "}}\n");
 	if (text.failed)
 	{
 		free(text.data);
