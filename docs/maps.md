@@ -85,11 +85,15 @@ each pick has its own folder in the data folder, beside `assets_halo`:
 | Pick | Folder | What goes in it |
 | --- | --- | --- |
 | Halo 2 (MCC) | `maps_halo2_mcc` | the files of MCC's `halo2/h2_maps_win64_dx11` folder: `shared.map`, `textures.dat`, the sound banks and the maps |
-| Halo 2 (Xbox) | `maps_halo2_xbox` | the files of the Halo 2 Xbox disc's `maps` folder, with `shared.map` and `mainmenu.map` |
+| Halo 2 (Xbox) | `maps_halo2_xbox` | the files of the Halo 2 Xbox disc's `maps` folder, with `shared.map` and `mainmenu.map`, and the map packs' maps from your Xbox's hard drive |
 | Halo 3 (MCC) | `maps_halo3_mcc` | the files of MCC's `halo3/maps` folder, with its `info` folder |
 | Halo 3 (Xbox 360) | `maps_halo3_xbox360` | the files of the Halo 3 Xbox 360 disc's `maps` folder, with `shared.map` and `mainmenu.map` |
 
 Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in `assets_halo`.
+
+The Xbox's last download of Tombstone is named `highplains2.map`. Name it
+`highplains.map` in `maps_halo2_xbox`. The older `highplains.map` of 2007
+plays differently from MCC's, so Xbox and MCC players can't share a game on it.
 
 - **From your disc image.** On the setup screen's MAPS page, ADD MAPS FROM A
   FILE takes a Halo 2 Xbox or Halo 3 Xbox 360 disc image (`.iso`, a whole

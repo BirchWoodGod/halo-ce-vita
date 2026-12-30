@@ -29,6 +29,7 @@ and return none, 0 or false.
 #include "scenario/scenario_definitions.h"
 #include "units/unit_definitions.h"
 #include "game/players.h"
+#include "interface/hud.h"
 #include "units/units.h"
 #include "saved games/game_state.h"
 #include "structures/structure_bsp_definitions.h"
@@ -1026,13 +1027,18 @@ starts it empty. An object gone drops out, and a full list takes no more.
 The list is allocated only in Stubbs mode (which a process keeps from its
 start), so Halo's game state is laid out as before.
 The retail game's list holds 4 entries of 8 bytes, and an add doesn't skip
-one already in it. Ours holds 32 on purpose (no Xbox limits on desktop): a
+one already in it. Ours holds 31 on purpose (no Xbox limits on desktop): a
 cutscene that adds more than 4 keeps them all here. As in the retail game
 an add is not checked against the list. */
 
 enum
 {
-	MAXIMUM_STUBBS_ACTIVATIONS = 32,
+	/* (31, where it was 32: the last entry's 8 bytes are the broken
+	material types now, below, so the list is as large as it was and a game
+	saved before is still taken) */
+	MAXIMUM_STUBBS_ACTIVATIONS = 31,
+	/* (Stubbs's material types: stubbs_material_type_names, below) */
+	NUMBER_OF_STUBBS_MATERIAL_TYPES = 36,
 	_stubbs_activation_object = 0,
 	_stubbs_activation_camera_point,
 };
@@ -1040,16 +1046,36 @@ enum
 struct stubbs_activation_list
 {
 	short count;
-	short pad;
+	/* (the scripts have co-op respawns off: "co-op respawns the scripts
+	ask for", below. In what was padding, zero in a game saved before) */
+	boolean respawn_disabled;
+	byte pad;
 	struct
 	{
 		short type;
 		short pad;
 		long index;
 	} entries[MAXIMUM_STUBBS_ACTIVATIONS];
+	/* (the material types whose breakable surfaces have broken: "the
+	breakable surfaces broken", below. In what was the 32nd entry) */
+	unsigned long broken_materials[(NUMBER_OF_STUBBS_MATERIAL_TYPES + 31) / 32];
 };
 
+typedef char stubbs_activation_list_size_assert[sizeof(struct stubbs_activation_list) == 4 + 32 * 8 ? 1 : -1];
+
 static struct stubbs_activation_list *stubbs_activations;
+
+/* (Stubbs's material types, for "the breakable surfaces broken", below) */
+static char const *const stubbs_material_type_names[NUMBER_OF_STUBBS_MATERIAL_TYPES] =
+{
+	"dirt", "sand", "stone", "concrete", "brick", "tile", "plaster", "metal (hollow)", "metal (thin)",
+	"metal (thick)", "glass", "plastic", "rubber", "vinyl", "cloth", "carpet", "wood", "leaves", "corn",
+	"grass", "water", "sewage", "mud", "force field", "german rip-start nylon", "sturdy glass", "unused3",
+	"unused4", "stubbs skin", "zombie skin", "human skin", "cop armor", "cop shield", "army armor", "fur",
+	"pee battle",
+};
+
+
 
 static boolean stubbs_function_activation(
 	char const *name,
@@ -1189,7 +1215,10 @@ void stubbs_functions_activation_initialize_for_new_map(
 	void)
 {
 	if (stubbs_activations)
+	{
 		stubbs_activations->count = 0;
+		stubbs_activations->respawn_disabled = FALSE;
+	}
 	if (stubbs_object_flags)
 		csmemset(stubbs_object_flags, 0, sizeof(*stubbs_object_flags));
 	stubbs_object_flags_full_logged = FALSE;
@@ -1204,6 +1233,10 @@ void stubbs_functions_activation_pvs(
 
 	if (!stubbs_activations || !scenario || !structure_bsp)
 		return;
+	/* (a game saved when the list held 32: its last entry is the broken
+	material types now) */
+	if (stubbs_activations->count > MAXIMUM_STUBBS_ACTIVATIONS)
+		stubbs_activations->count = MAXIMUM_STUBBS_ACTIVATIONS;
 	while (index < stubbs_activations->count)
 	{
 		short cluster_index = NONE;
@@ -1244,6 +1277,252 @@ void stubbs_functions_activation_pvs(
 }
 #endif
 
+/* ---------- the breakable surfaces broken
+
+(breakable_surfaces_broken <material>) asks whether glass of a kind has
+been broken. As the retail game does (its breakable_surfaces_broken; the
+surfaces' break notes the type, and a new map or breakable_surfaces_reset
+forgets them all), a surface that breaks sets its material type's bit in a
+mask kept with the game state, so a saved game and a revert bring it back,
+and the question is true once any type whose name holds the text has its
+bit. The names are Stubbs's own material types, in its tags' order (its
+globals tag's materials block: Halo's list is another). The mask lies in
+the activation list's allocation, which only Stubbs mode makes and which is
+as large as it was: Halo's game state is laid out as before, and a Stubbs
+game saved before this is still taken. */
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
+void stubbs_functions_breakable_surface_broken(
+	long material_type)
+{
+	if (stubbs_activations && material_type >= 0 && material_type < NUMBER_OF_STUBBS_MATERIAL_TYPES)
+	{
+		unsigned long bit = 1ul << (material_type & 31);
+
+		/* (the first of each type is logged: the scripts wait on these) */
+		if (!(stubbs_activations->broken_materials[material_type >> 5] & bit))
+			stubbs_mode_log("a breakable surface of '%s' broke", stubbs_material_type_names[material_type]);
+		stubbs_activations->broken_materials[material_type >> 5] |= bit;
+	}
+}
+
+void stubbs_functions_breakable_surfaces_reset(
+	void)
+{
+	if (stubbs_activations)
+		csmemset(stubbs_activations->broken_materials, 0, sizeof(stubbs_activations->broken_materials));
+}
+#endif
+
+static boolean stubbs_breakable_surfaces_broken(
+	char const *material)
+{
+	long type;
+
+	if (!stubbs_activations || !material)
+		return FALSE;
+	for (type = 0; type < NUMBER_OF_STUBBS_MATERIAL_TYPES; type++)
+	{
+		if (strstr(stubbs_material_type_names[type], material) &&
+			(stubbs_activations->broken_materials[type >> 5] & (1ul << (type & 31))))
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* ---------- co-op respawns the scripts ask for
+
+(player_enable_respawn <boolean>) stops and allows the co-op respawn of a
+dead player (a40 turns it off while the hand is alone in the station), and
+(player_force_respawn) brings the dead back at once, safe or not, before a
+level moves its players on (a30, a40, a50, b10, c50). As the retail game
+does (its players_respawn_coop and player_force_respawn): while respawns
+are off, an unforced respawn fails with a reason of its own (5, which the
+HUD has no words for); a forced one runs Halo's respawn with its "the last
+one failed" flag set for the call, which is what skips Halo's checks for
+enemies and danger, when someone is dead and not everyone is. The switch is
+kept with the game state, so a saved game and a revert bring it back, in
+what was padding of the activation list (an allocation only Stubbs mode
+makes, laid out as before). */
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty one on a console) */
+boolean stubbs_functions_respawn_disabled(
+	void)
+{
+	return stubbs_activations && stubbs_activations->respawn_disabled;
+}
+#endif
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_respawn(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	if (!_stricmp(name, "player_enable_respawn"))
+	{
+		long *arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+		if (!arguments)
+			return TRUE;
+		if (stubbs_activations)
+			stubbs_activations->respawn_disabled = !(boolean)arguments[0];
+		hs_return(thread_index, 0);
+		return TRUE;
+	}
+	if (!_stricmp(name, "player_force_respawn"))
+	{
+		if (!players_are_all_dead())
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+			boolean someone_dead = FALSE;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = data_iterator_next(&iterator)) != NULL)
+			{
+				if (player->unit_index == NONE)
+					someone_dead = TRUE;
+			}
+			if (someone_dead)
+			{
+				players_globals->respawn_failed = TRUE;
+				players_respawn_coop();
+				players_globals->respawn_failed = FALSE;
+			}
+		}
+		hs_return(thread_index, 0);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* ---------- help text for one player
+
+(show_hud_help_text_for_player <boolean> <unit>) shows or hides the HUD's
+help text for the player who drives the unit (a40 and b30, for each of two
+players). As the retail game does (its show_hud_help_text_for_player and
+show_hud_help_text): the HUD's scripted globals keep a bit for each local
+player after Halo's "show the help text" switch, in the two bytes Halo
+leaves unused there (so the game state is laid out as before). Showing for
+a player sets his bit and the switch; hiding clears the bit and, with no
+bit left, the switch. Halo's own show_hud_help_text sets or clears all four
+with the switch (hud.c). A player is drawn the text only with his bit set
+(hud_messaging.c). */
+
+static unsigned short stubbs_help_text_players(void)
+{
+	unsigned short players;
+
+	memcpy(&players, hud_scripted_globals->pad, sizeof(players));
+	return players;
+}
+
+#ifndef HALO_CONSOLE_NO_STUBBS /* (the header's empty ones on a console) */
+boolean stubbs_functions_help_text_hidden_from(
+	short local_player_index)
+{
+	unsigned short players = stubbs_help_text_players();
+
+	/* (no bit at all with the switch on is a game that began with the text
+	shown, or one saved before the bits were kept: everyone's) */
+	return players && local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS &&
+		!(players & (1u << local_player_index));
+}
+
+void stubbs_functions_help_text_shown_to_all(
+	boolean show)
+{
+	unsigned short players = show ? (1u << MAXIMUM_LOCAL_PLAYERS) - 1 : 0;
+
+	memcpy(hud_scripted_globals->pad, &players, sizeof(players));
+}
+#endif
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_help_text(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	long player_index;
+
+	if (_stricmp(name, "show_hud_help_text_for_player"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	player_index = arguments[1] != NONE ? player_index_from_unit_index(arguments[1]) : NONE;
+	if (player_index != NONE)
+	{
+		short local_player_index = ((struct player_datum *)datum_get(player_data, player_index))->local_player_index;
+
+		if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		{
+			unsigned short players = stubbs_help_text_players();
+
+			if ((boolean)arguments[0])
+			{
+				players |= 1u << local_player_index;
+				hud_scripted_globals->show_hud_help_text = TRUE;
+			}
+			else
+			{
+				players &= ~(1u << local_player_index);
+				if (!players)
+					hud_scripted_globals->show_hud_help_text = FALSE;
+			}
+			memcpy(hud_scripted_globals->pad, &players, sizeof(players));
+		}
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
+/* ---------- an object's function set by a script
+
+(object_set_function_value <object> <function> <real>) sets one of an
+object's four functions, "a" to "d", for objects whose tag feeds a function
+from nothing (b30: how bright each generator's and the dam's lightning
+is). As the retail game does (its object_set_function_value): the name
+must be one letter, the value is kept between 0 and 1, and it is written
+to the object's incoming function value, which the object's own functions
+then read as they do a value of Halo's (objects.c). */
+
+/* returns TRUE once it has returned the call's value */
+static boolean stubbs_function_object_function(
+	char const *name,
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments;
+	struct object_datum *object;
+	char const *function;
+
+	if (_stricmp(name, "object_set_function_value"))
+		return FALSE;
+	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (!arguments)
+		return TRUE;
+	object = arguments[0] != NONE ? object_try_and_get(arguments[0]) : NULL;
+	function = (char const *)xbox_pointer((unsigned long)arguments[1]);
+	if (object && function && function[0] >= 'a' && function[0] <= 'd' && !function[1])
+	{
+		real value;
+
+		memcpy(&value, &arguments[2], sizeof(value));
+		object->object.incoming_function_values[function[0] - 'a'] = PIN(value, 0.f, 1.f);
+	}
+	hs_return(thread_index, 0);
+	return TRUE;
+}
+
 /* ---------- the questions the scripts ask about objects
 
 Each as the retail game's own note on it says (Stubbs.exe's function
@@ -1271,7 +1550,7 @@ static boolean stubbs_function_query(
 
 	if (_stricmp(name, "objects_in_volume") && _stricmp(name, "object_is_instance") &&
 		_stricmp(name, "object_distance_to_camera_point") && _stricmp(name, "objects_distance") &&
-		_stricmp(name, "unit_get_weapon"))
+		_stricmp(name, "unit_get_weapon") && _stricmp(name, "breakable_surfaces_broken"))
 	{
 		return FALSE;
 	}
@@ -1348,6 +1627,14 @@ static boolean stubbs_function_query(
 			}
 		}
 		value = stubbs_real_bits(shortest);
+	}
+	/* (breakable_surfaces_broken <material>): whether a breakable surface
+	of a material type whose name holds the text has broken since the map
+	began or the surfaces were last reset (b30's zombies leave their room
+	once its "sturdy glass" is broken) */
+	else if (!_stricmp(name, "breakable_surfaces_broken"))
+	{
+		value = stubbs_breakable_surfaces_broken((char const *)xbox_pointer((unsigned long)arguments[0]));
 	}
 	/* (unit_get_weapon <unit>): "returns the weapon that the unit is
 	currently wielding" */
@@ -1464,6 +1751,12 @@ static void stubbs_function_evaluate(
 	if (stubbs_function_activation(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (stubbs_function_flee(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_respawn(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_help_text(function->definition.name, function_index, thread_index, initialize))
+		return;
+	if (stubbs_function_object_function(function->definition.name, function_index, thread_index, initialize))
 		return;
 	if (!function->logged)
 	{

@@ -333,7 +333,9 @@ int main(void)
 			"no line when it joins");
 		CHECK(delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "lockout") &&
 			delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "zanzibar"), "a measured map: both sets join");
-		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map the Xbox never had: refused");
+		CHECK(delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map pack's map: both sets join");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "needle") &&
+			!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "street_sweeper"), "a map the Xbox never had: refused");
 		CHECK(!delta_content_other_set_playable(TITLE_HALO2, other_map, mcc, "lockout") &&
 			!delta_content_other_set_playable(TITLE_HALO2, mcc, mcc, "lockout"), "the same set: the plain check");
 		CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1),

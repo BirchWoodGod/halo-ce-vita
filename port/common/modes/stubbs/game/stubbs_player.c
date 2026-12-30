@@ -452,6 +452,44 @@ short stubbs_player_hud_message_icon(
 	}
 }
 
+/* ---------- the controls' names
+
+Controls Setup (the pause menu's CONTROLS: controls_screen.c) names Halo's
+actions. Stubbs's buttons are Halo's in the same places (above, and
+stubbs_functions.c), so in Stubbs mode the rows whose button does something
+else for him say what it does: his flatulence is Halo's jump, his gut
+grenade its grenade, his hand its switch grenades, his head its flashlight
+and his run its crouch. The rest (fire, melee, action, switch weapon, zoom)
+are the same for him or for a human he drives, and keep their names. */
+
+char const *stubbs_player_control_title(
+	char const *title)
+{
+	static struct
+	{
+		char const *halo;
+		char const *stubbs;
+	} const titles[] =
+	{
+		{ "JUMP", "FLATULENCE" },
+		{ "GRENADE", "GUT GRENADE" },
+		{ "THROW GRENADE", "GUT GRENADE" },
+		{ "SWITCH GRENADE", "HAND" },
+		{ "FLASHLIGHT", "HEAD" },
+		{ "CROUCH", "RUN" },
+	};
+	short index;
+
+	if (!title || !stubbs_mode_active())
+		return title;
+	for (index = 0; index < (short)NUMBEROF(titles); index++)
+	{
+		if (!strcmp(title, titles[index].halo))
+			return titles[index].stubbs;
+	}
+	return title;
+}
+
 /* ---------- the HUD
 
 Stubbs's own HUD is not Halo's unit HUD (its unhi tags are laid out

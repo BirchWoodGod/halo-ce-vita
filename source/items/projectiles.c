@@ -1483,7 +1483,7 @@ static void projectile_detonate(
 
 	object_get_origin(projectile_index, &marker_points[0]);
 	object_get_orientation(projectile_index, &marker_forwards[0], &up);
-	marker_points[1] = marker_points[0]; HALO2(marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0];)
+	marker_points[1] = marker_points[0]; HALO2({ /* port: on a Halo 3 level the detonation's "normal" is the surface it hit (up when none) */ void h3_projectile_surface_normal(long projectile_index, real_vector3d *normal); marker_points[2] = marker_points[0]; marker_forwards[2] = marker_forwards[0]; h3_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 	marker_forwards[1] = *global_down3d; HALO2({ extern boolean h2_damage_rules(void); h2_attached_first = h2_damage_rules_fast(); } if (h2_attached_first) projectile_attached_detonation_damage(projectile_index, definition);)
 	effect_new_unattached_from_markers(
 		effect_definition_index,
@@ -1524,7 +1524,7 @@ static void projectile_detonate(
 				&definition->projectile.material_responses,
 				projectile->projectile.hit_material_type,
 				struct projectile_material_response_definition) :
-			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
+			&default_projectile_material_response; HALO2({ /* port: the surface it last hit, for a Halo 2 material's effect (a Halo 3 one's keeps the projectile's way) */ void h2_projectile_surface_normal(long projectile_index, real_vector3d *normal); marker_forwards[2] = marker_forwards[0]; h2_projectile_surface_normal(projectile_index, &marker_forwards[2]); })
 
 		effect_new_unattached_from_markers(
 			material_response->detonation_effect.index,
