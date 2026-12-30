@@ -850,6 +850,22 @@
       ]
     },
     {
+      "name": "Xbox 360 and Xbox Slim buttons",
+      "use": "The Xbox 360's and the Xbox Slim's buttons in the prompts (input.button_style = \"xbox_360\" and \"xbox_slim\").",
+      "source": "chester's redraws in OpenCE (pull request #953, commit 98f339e89, December 22, 2026)",
+      "copyright": [
+        "chester (chestahh)"
+      ],
+      "license": "GPL-3.0-or-later (relicensed by chester, with credit)",
+      "credit": "Xbox 360 and Xbox Slim controller buttons redrawn by chester (chestahh), from OpenCE, relicensed GPL-3.0-or-later with his permission. port/assets/buttons_360/README.md lists the files.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/assets/buttons_360"
+      ]
+    },
+    {
       "name": "Dark Gems buttons",
       "use": "The Duke's A, B, X and Y in the prompts when input.button_look is dark_gems.",
       "source": "The menus' button redraws added to OpenCE by saulob (October 2, 2026) and adjusted by MrBruh (October 10, 2026), before its license change; the set OpenH1 shows as Dark Gems",
