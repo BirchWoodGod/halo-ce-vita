@@ -1419,7 +1419,12 @@ boolean h2_rules_level(void)
 
 /* the netgame flags MCC's files moved, as the Xbox's map packs have them:
 each by its scenario, its type and its place on MCC's files (measured on
-both sets, field by field) */
+both sets, field by field). The Xbox game sends a player who stands within
+half a unit of the entrance marker's own place (halo2-decompiled
+src/teleporters.cpp: teleporter_find_markers @retail 0x19cb20 takes each
+key's first entrance marker, teleporter_mark_players_near_entrance @retail
+0x19ce10 tests the distance against g_teleporter_entrance_radius_squared,
+0.25), so a place 0.1 lower is a different teleporter to walk into */
 static struct
 {
 	char const *scenario;
