@@ -217,6 +217,8 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 /* ---------- Halo 3's self accelerations (h2_particle_styles.h) */
 
 #if defined(HALO_VITA)
+void platform_log(char const *format, ...);
+
 /* (the Vita: made on the make's first one, in the C heap, and let go at the next clear. A level loaded from its
 PC-made files has no make, so none is made: 81 KB less of the program's static memory) */
 static struct h3_particle_accelerations_table
@@ -262,8 +264,12 @@ unsigned char h3_particle_acceleration_add(struct h3_particle_acceleration const
 	int i, k;
 
 #if defined(HALO_VITA)
-	if (!accelerations_made && !(accelerations_made = calloc(1, sizeof(*accelerations_made))))
-		return 0;
+	if (!accelerations_made)
+	{
+		if (!(accelerations_made = calloc(1, sizeof(*accelerations_made))))
+			return 0;
+		platform_log("h3 particles: the self accelerations' table made (%lu KB)", (unsigned long)(sizeof(*accelerations_made) >> 10));
+	}
 #endif
 	for (i = 0; i < accelerations.count; i++)
 	{

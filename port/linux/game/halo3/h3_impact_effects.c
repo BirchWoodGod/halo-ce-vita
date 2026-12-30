@@ -19,6 +19,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(HALO_VITA)
+void platform_log(char const *format, ...);
+#endif
+
 /* ---------- constants */
 
 enum
@@ -89,6 +93,7 @@ static unsigned char impact_effects_place(char const *projectile, char const *ef
 		if (!(impact_effects_made = malloc(sizeof(*impact_effects_made))))
 			return FALSE;
 		memset(impact_effects_made, 0, sizeof(*impact_effects_made));
+		platform_log("h3 impact effects: the table made (%lu KB)", (unsigned long)(sizeof(*impact_effects_made) >> 10));
 	}
 #endif
 	for (p = 0; p < impact_effects.projectile_count && strcmp(impact_effects.projectiles[p], projectile); p++)
