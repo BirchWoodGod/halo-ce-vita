@@ -1248,6 +1248,12 @@ static const struct config_setting config_settings[] =
 	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_all,
 		"Put a CRT look over the picture: scanlines, curvature and a phosphor\n"
 		"mask. Only the bgfx renderer has it for now." },
+	{ "display.dithering", _config_boolean, "false", "HALO_DITHERING", _environment_value, _platform_all,
+		"Hide the steps in skies, fog and glows in a fine, still grain: the\n"
+		"picture is drawn in 16 bits a channel and each pixel put on the\n"
+		"window's shade below or above it, so an area's color is the finer one.\n"
+		"The HUD, text, black and white stay as they are. Twice the back\n"
+		"buffer's memory. Only the bgfx renderer has it for now." },
 #ifndef __APPLE__
 	{ "display.vulkan_blocklist", _config_boolean, "true", "HALO_VULKAN_BLOCKLIST", _environment_value,
 		_platform_desktop,
