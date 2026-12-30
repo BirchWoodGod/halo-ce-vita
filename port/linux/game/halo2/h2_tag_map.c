@@ -945,6 +945,35 @@ static unsigned int h3_tag_map_placement_key(
 }
 
 /* (Halo 3) a placement block's objects added to placements (count of them) */
+/* (Halo 3) a placed object's placement: its definition's key, where it is
+and how it is turned, in 64ths, and its placement flags */
+static void h3_tag_map_placement_make(
+	struct h3_tag_map_placement *placement,
+	struct scenario_object_datum const *datum,
+	struct tag_block const *palette)
+{
+	long palette_tag = NONE;
+	int k;
+
+	if (datum->palette_entry_index >= 0 && datum->palette_entry_index < palette->count)
+	{
+		struct scenario_object_palette_entry const *entry = tag_block_get_element_with_size(palette,
+			datum->palette_entry_index, H3_TAG_MAP_PALETTE_ENTRY_SIZE);
+
+		if (entry)
+			palette_tag = entry->reference.index;
+	}
+	memset(placement, 0, sizeof(*placement));
+	placement->key = h3_tag_map_placement_key(palette_tag);
+	for (k = 0; k < 3; k++)
+	{
+		placement->place[k] = (long)floor((double)(&datum->position.x)[k] * 64.0 + 0.5);
+		placement->place[3 + k] = (long)floor((double)(&datum->rotation.yaw)[k] * 64.0 + 0.5);
+	}
+	placement->flags = datum->placement_flags;
+}
+
+#if !defined(HALO_VITA)
 static void h3_tag_map_placements_add(
 	struct h3_tag_map_placement *placements,
 	long *count,
@@ -958,32 +987,16 @@ static void h3_tag_map_placements_add(
 	{
 		struct scenario_object_datum const *datum =
 			tag_block_get_element_with_size(datums, index, datum_size);
-		struct h3_tag_map_placement *placement = &placements[*count];
-		long palette_tag = NONE;
-		int k;
 
 		if (!datum)
 			continue;
-		if (datum->palette_entry_index >= 0 && datum->palette_entry_index < palette->count)
-		{
-			struct scenario_object_palette_entry const *entry = tag_block_get_element_with_size(palette,
-				datum->palette_entry_index, H3_TAG_MAP_PALETTE_ENTRY_SIZE);
-
-			if (entry)
-				palette_tag = entry->reference.index;
-		}
-		memset(placement, 0, sizeof(*placement));
-		placement->key = h3_tag_map_placement_key(palette_tag);
-		for (k = 0; k < 3; k++)
-		{
-			placement->place[k] = (long)floor((double)(&datum->position.x)[k] * 64.0 + 0.5);
-			placement->place[3 + k] = (long)floor((double)(&datum->rotation.yaw)[k] * 64.0 + 0.5);
-		}
-		placement->flags = datum->placement_flags;
+		h3_tag_map_placement_make(&placements[*count], datum, palette);
 		(*count)++;
 	}
 }
+#endif
 
+#if !defined(HALO_VITA)
 /* (Halo 3) placements digested in their block's order: the order the level
 makes their objects in, so an object index a message names is the same
 object on both sets (damage and the machines' states name them by index).
@@ -999,6 +1012,7 @@ static long h3_tag_map_digest_placements(
 	content_sha256_add(context, placements, (unsigned long)count * sizeof(*placements));
 	return count;
 }
+#endif
 
 /* (Halo 3) a weapon tag added once to the weapons the level places */
 static void h3_tag_map_weapon_add(
@@ -1168,6 +1182,45 @@ static void h3_tag_map_digest_palette(
 	content_sha256_add(context, &palette->count, sizeof(palette->count));
 }
 
+#if defined(HALO_VITA)
+/* (the Vita) a block's placements digested as h3_tag_map_placements_add and h3_tag_map_digest_placements do on the
+other builds - the count, then each placement's bytes in the block's order: the same digest -, a few at a time
+through a small buffer, not a list of them all (128 KB of its static memory). Returns the count */
+static long h3_tag_map_digest_block(
+	struct content_sha256 *context,
+	struct tag_block const *datums,
+	long datum_size,
+	struct tag_block const *palette)
+{
+	enum { AT_ONCE = 64 };
+	static struct h3_tag_map_placement some[AT_ONCE];
+	long count = 0, done = 0, made = 0, index;
+
+	for (index = 0; index < datums->count && count < H3_TAG_MAP_MAXIMUM_PLACEMENTS; index++)
+	{
+		if (tag_block_get_element_with_size(datums, index, datum_size))
+			count++;
+	}
+	content_sha256_add(context, &count, sizeof(count));
+	for (index = 0; index < datums->count && done < count; index++)
+	{
+		struct scenario_object_datum const *datum =
+			tag_block_get_element_with_size(datums, index, datum_size);
+
+		if (!datum)
+			continue;
+		h3_tag_map_placement_make(&some[made++], datum, palette);
+		done++;
+		if (made == AT_ONCE || done == count)
+		{
+			content_sha256_add(context, some, (unsigned long)made * sizeof(*some));
+			made = 0;
+		}
+	}
+	return count;
+}
+#endif
+
 /* (Halo 3) the parts its digest takes beside Halo 2's: the placed objects
 (scenery, vehicles, equipment, weapons, machines), the weapons the level
 hands out by their numbers, and the globals' player movement and grenades */
@@ -1178,6 +1231,20 @@ static void h3_tag_map_digest_more(
 	long weapons[H3_TAG_MAP_MAXIMUM_WEAPONS], index;
 	unsigned long weapon_count, i;
 
+#if defined(HALO_VITA)
+	h2_tag_map.digest_placed = h3_tag_map_digest_block(context, &scenario->scenery, H3_TAG_MAP_SCENERY_SIZE,
+		&scenario->scenery_palette);
+	h2_tag_map.digest_placed += h3_tag_map_digest_block(context, &scenario->machines, H3_TAG_MAP_MACHINE_SIZE,
+		&scenario->machine_palette);
+	h2_tag_map.digest_placed += h3_tag_map_digest_block(context, &scenario->light_fixtures, H3_TAG_MAP_LIGHT_FIXTURE_SIZE,
+		&scenario->light_fixtures_palette);
+	h2_tag_map.digest_placed += h3_tag_map_digest_block(context, &scenario->vehicles, H3_TAG_MAP_VEHICLE_SIZE,
+		&scenario->vehicle_palette);
+	h2_tag_map.digest_placed += h3_tag_map_digest_block(context, &scenario->equipment, H3_TAG_MAP_EQUIPMENT_SIZE,
+		&scenario->equipment_palette);
+	h2_tag_map.digest_placed += h3_tag_map_digest_block(context, &scenario->weapons, H3_TAG_MAP_WEAPON_SIZE,
+		&scenario->weapon_palette);
+#else
 	{
 		/* (each block on its own, in the level's order) */
 		static struct h3_tag_map_placement placements[H3_TAG_MAP_MAXIMUM_PLACEMENTS];
@@ -1203,6 +1270,7 @@ static void h3_tag_map_digest_more(
 		h3_tag_map_placements_add(placements, &count, &scenario->weapons, H3_TAG_MAP_WEAPON_SIZE, &scenario->weapon_palette);
 		h2_tag_map.digest_placed += h3_tag_map_digest_placements(context, placements, count);
 	}
+#endif
 	h2_tag_map_digest_part(context);
 	weapon_count = h3_tag_map_level_weapons(scenario, weapons);
 	for (i = 0; i < weapon_count; i++)
