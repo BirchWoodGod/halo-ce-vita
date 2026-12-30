@@ -4900,7 +4900,7 @@ void network_distributed_tick(
 		network_damage_host_tick();
 		if (distributed_statistics_due || game_time_get() % STATISTICS_INTERVAL_TICKS == 0)
 			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0); HALO2(h2_medals_network_send(game_time_get() % STATISTICS_REFRESH_TICKS == 0); h2_emblem_net_host_tick(); h3_appearance_net_host_tick();)
-		distributed_statistics_due = FALSE; HALO2(h2_dual_wield_network_host_tick(); ragdolls_props_network_host_tick(); h3_equipment_net_host_tick(); h3_host_migration_host_tick();)
+		distributed_statistics_due = FALSE; HALO2(h2_dual_wield_network_host_tick(); ragdolls_props_network_host_tick(); h3_objphys_network_host_tick(); h3_equipment_net_host_tick(); h3_host_migration_host_tick();)
 		if (game_time_get() % PING_INTERVAL_TICKS == 0)
 			distributed_send_pings();
 		/* (before the players, so clients load a new BSP before they hear

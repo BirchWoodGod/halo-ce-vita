@@ -8502,9 +8502,10 @@ static void halo2_test_commands_service(
 						struct object_definition const *definition = object_definition_get(object->definition_index);
 						long coll = definition->object.collision_model.index;
 
-						platform_log("near: %08lx type %d %s at %.2f %.2f %.2f coll %s flags %08lx", (unsigned long)object_index, (int)object->object.type,
+						platform_log("near: %08lx type %d %s at %.2f %.2f %.2f coll %s flags %08lx forward %.2f %.2f %.2f up %.2f %.2f %.2f", (unsigned long)object_index, (int)object->object.type,
 							tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
-							coll != NONE ? tag_get_name(coll) : "none", (unsigned long)object->object.flags);
+							coll != NONE ? tag_get_name(coll) : "none", (unsigned long)object->object.flags,
+							object->object.forward.i, object->object.forward.j, object->object.forward.k, object->object.up.i, object->object.up.j, object->object.up.k);
 					}
 				}
 			}

@@ -1,0 +1,79 @@
+# tools/test_android_parity.py: what the desktop builds have and the Android app goes without, each with its reason.
+# One line each: unit, define or setting, a name (a * matches any run of characters), then # and the reason.
+# docs/android-parity.md has the same list for people, with what is still to do.
+
+# ---------- units (tools/compile_flags/*.txt)
+
+unit port/third_party/rukus/*                           # Jolt Physics comes with Halo 2 mode on Android (configure.py --halo2), which every shipped app has (tools/ci_build.py)
+unit port/common/modes/ragdolls/game/physics_jolt.cpp   # with Jolt: only with --halo2
+unit port/third_party/expat/random_rand_s.c             # Windows' random numbers for Expat; bionic has arc4random
+
+# ---------- defines
+
+define HALO_JOLT            # with Jolt: only with --halo2
+define HALO_CLIPS_VAAPI     # Linux's hardware video encoder for clips; the app has no clips
+
+# ---------- settings (port_config.c: _platform_desktop without _platform_android)
+
+# a phone has one screen mode and no window
+setting display.mode                # no window
+setting display.fullscreen          # no window
+setting display.resolution          # display.resolution_limit is the app's
+setting display.refresh_rate        # Android picks the display's mode
+setting display.window_size         # no window
+setting display.window_scale        # no window
+setting display.resolution_scaling  # display.resolution_limit is the app's
+setting display.vrr                 # Android owns the refresh rate
+setting display.gl_buffer_ring      # desktop OpenGL only; OpenGL ES always uses the ring
+setting display.mcc_texture_prepare_mb  # desktop OpenGL only
+setting display.metal_*             # macOS only
+setting display.vulkan_blocklist    # desktop drivers' list; the app has display.vk_driver
+setting display.renderer            # the app has its own display.renderer line (gl, bgfx, vulkan)
+
+# not built for phones yet
+setting display.hdr*                # HDR output: not on Android's swap chain yet
+setting display.ray_tracing*        # ray queries on desktop OpenGL only (halo_port_features.h, HALO_PORT_MODERN_LIGHTING)
+setting display.lighting_unit_floor # with ray tracing
+setting display.ragdolls            # built in with Halo 2 mode, never played on a phone: off until it is tested
+setting display.gamma               # BRIGHTNESS: a phone has its own brightness; untested on Android's renderers
+setting controls.screenshot         # screenshots and clips (HALO_CAPTURE): Android's own screenshot and recorder
+setting controls.capture_buttons    # screenshots and clips
+setting controls.clip               # screenshots and clips
+setting clips.*                     # screenshots and clips
+setting network.opensauce_coop      # SPV3 co-op: experimental on the desktop, untested on Android
+setting network.ce_servers          # experimental, typed in the console (ce_connect)
+setting shadowrun.*                 # Shadowrun mode isn't offered on Android (docs/shadowrun.md)
+setting input.keyboard_prompts      # the app's prompts are the controller's and the touch controls'
+setting controls.forge_*            # Forge's keyboard keys; on Android Forge is controller-only
+setting tuning.menu_fps             # the Steam Deck's menu frame cap (HALO_STEAM_DECK)
+setting tuning.frame_wait           # the Steam Deck's frame wait
+
+# Halo 2 and Halo 3
+setting halo2.gameplay              # TODO in docs/android-parity.md: the app has Halo 2 mode
+setting halo2.menus                 # TODO in docs/android-parity.md: the app has Halo 2 mode
+setting halo3.menus                 # TODO in docs/android-parity.md: the app has Halo 3 mode
+setting controls_halo2.*            # Halo 2's keyboard keys; a keyboard on Android plays with Halo's
+setting controls_halo3.*            # Halo 3's keyboard keys; a keyboard on Android plays with Halo's
+
+# sound
+setting audio.device                # Android routes the sound
+setting audio.channels              # the app plays stereo
+
+# the Workshop and Steam (game issue #4433)
+setting network.workshop_*          # the MCC Workshop isn't on Android yet (#4433)
+setting game.workshop_*             # the MCC Workshop isn't on Android yet (#4433)
+setting game.steamcmd_account       # the MCC Workshop isn't on Android yet (#4433)
+setting paths.steam*                # no Steam on Android
+
+# the app's own launcher, storage and services
+setting launcher.*                  # the setup screen; the app has its own start screen and the Guide's ALL page
+setting paths.data                  # the app's storage is Android's
+setting paths.saves                 # the app's storage is Android's
+setting paths.logs                  # the app's storage is Android's
+setting paths.cache                 # the app's storage is Android's
+setting discord.*                   # no Discord client to talk to on Android
+setting mpbots.dedicated            # a dedicated server's
+
+# test switches
+setting debug.*                     # developers' test switches for the desktop builds
+setting display.opensauce_*        # an older file's lines (_platform_old); OpenSauce's effects draw on the app's default renderer

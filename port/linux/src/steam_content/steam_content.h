@@ -158,6 +158,9 @@ struct steam_content_host
 	bytes; 0 for STEAM_CONTENT_DEFAULT_ITEM_LIMIT and _FILE_LIMIT */
 	unsigned long long item_limit;
 	unsigned long long file_limit;
+	/* the disk space a download leaves free, in bytes: one that would take
+	more fails as STEAM_CONTENT_DISK_FULL before it starts; 0 for 64 MB */
+	unsigned long long keep_free;
 };
 
 void steam_content_init(const struct steam_content_host *host);
@@ -194,6 +197,32 @@ argument is bad */
 #define STEAM_CONTENT_DEPOT_ID(depot) (STEAM_CONTENT_DEPOT_BIT | (unsigned long long)(depot))
 int steam_content_get_depot(unsigned depot, const char *const *parts, int part_count, const char *library,
 	const char *install);
+/* where a depot's files go (steam_content_get_depot_placed and
+steam_content_check_depot): the files under each of parts (path prefixes
+inside the depot, each ending in '/') into the folder of the same index in
+targets (a whole path), the part's own path left off:
+"halo2/h2_maps_win64_dx11/shared.map" into <target>/shared.map. keep, when
+given, says which of those files are wanted (by their name inside the
+depot; 0 leaves one out). Nothing else in the targets is touched */
+struct steam_content_place
+{
+	const char *const *parts;
+	const char *const *targets;
+	int count;
+	int (*keep)(const char *name);
+};
+/* a depot of MCC put together as steam_content_get_depot's are, its files
+then moved into place's targets in place of MCC's install folder; queued
+with the items, its progress and cancel by STEAM_CONTENT_DEPOT_ID(depot) */
+int steam_content_get_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library);
+/* a depot looked at, nothing downloaded: Steam asked for its key (given
+only to an account that owns it) and its manifest. Its progress by
+STEAM_CONTENT_CHECK_ID(depot): INSTALLED, with total the bytes of the files
+place wants and done those of them already in their targets at their size;
+or FAILED (STEAM_CONTENT_NOT_OWNED: the account doesn't own it) */
+#define STEAM_CONTENT_CHECK_BIT 0x4000000000000000ull
+#define STEAM_CONTENT_CHECK_ID(depot) (STEAM_CONTENT_DEPOT_BIT | STEAM_CONTENT_CHECK_BIT | (unsigned long long)(depot))
+int steam_content_check_depot(unsigned depot, const struct steam_content_place *place, const char *library);
 /* an item's (or a depot's) progress: 1 if known this run */
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
