@@ -118,6 +118,19 @@ int main(void)
 	}
 	print("full");
 	printf("\n");
+	/* a copy's own result: its players the second and a slot past the
+	game's (left out) */
+	{
+		static int const local[] = { 1, 40 };
+		size_t length = 0;
+		char *json = title_results_own_json(&game, local, 2, &length);
+
+		if (!json || strlen(json) != length)
+			printf("FAIL own\n");
+		else
+			printf("case own %s\n", json);
+		free(json);
+	}
 	/* past the room: the rest dropped and counted */
 	for (index = game.event_count; index < TITLE_RESULTS_EVENTS + 5; index++)
 	{

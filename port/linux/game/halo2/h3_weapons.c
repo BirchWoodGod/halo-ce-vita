@@ -4,8 +4,9 @@ H3_WEAPONS.C
 Halo 3's weapons made into this engine's, as h2_weapons.c makes Halo 2's
 (h2_level.c compiles this file after it, as a part of itself: it fills
 h2_weapons.c's struct h2w_weapon and uses its models, graphs and tag
-writing; built alone it is empty). Switch: HALO_H3_WEAPONS=1 (off by
-default; PC for now, the Halo 3 maps read whole as h3_animation.c's).
+writing; built alone it is empty). On every Halo 3 level (h3w_level.on);
+HALO_H3_WEAPONS=1 makes them for other levels too (PC for now, the Halo 3
+maps read whole as h3_animation.c's).
 
 What a Halo 3 weapon is made of, each from the player's own MCC Halo 3
 maps (the map HALO_H3_WEAPONS_MAP names, else the first of H3_SPARTAN_MAPS
@@ -308,6 +309,9 @@ static struct
 	{ "machinegun_turret", "objects\\weapons\\turret\\machinegun_turret\\machinegun_turret" },
 	{ "plasma_cannon", "objects\\weapons\\turret\\plasma_cannon\\plasma_cannon" },
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced" },
+	/* (the Collection's: named by its later maps' Forge palettes; made where the level's map holds them) */
+	{ "automag", "objects\\weapons\\pistol\\automag\\automag" },
+	{ "golf_club", "objects\\levels\\dlc\\shared\\golf_club\\golf_club" },
 	/* (h3pc7) the Hunter's particle cannon, an AI's only (h2w_kinds'
 	ai_only row: Halo 2's Hunter weapon of the same name): no world or
 	first-person model - the cannon is the Hunter's own arm, its bolts fired
@@ -1843,8 +1847,10 @@ static struct
 	char slot_name[24][48];
 	long slot_count, slot_unlisted;
 } h3w_dt;
-/* (a dedicated server's kept level brings it back - not the cache it was read from, the make's own key: h2_make_state.h) */
-H2_MAKE_STATE_FIELDS(h3w_dt, read, slot_unlisted);
+/* (a dedicated server's kept level brings it back - its map's name with it, so that the next make of another map reads
+its own table even where its cache is opened at the address of the last one's; not the cache it was read from:
+h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(h3w_dt, map, slot_unlisted);
 #define H3W_ARMOR_CLASS_COUNT 15
 static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT];
 
@@ -2532,10 +2538,14 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	of 13.5 or the needler's 12 of 14: h3_spec_weapons.c) */
 	w->deviation = 0.0f;
 	{
-		void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start);
+		void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start, unsigned long secondary_flags);
+		/* (and its secondary flags, the word after its flags: bit 0 its magnetism only zoomed - h3_spec_weapons.c) */
+		unsigned long secondary = h3_cache_read32(cache, address + H3W_WEAP_FLAGS + 4);
 
 		h3_spec_aim_falloff_note(w->name, h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 8),
-			h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x14));
+			h3_cache_readf(cache, address + H3W_WEAP_AUTOAIM + 0x14), secondary);
+		if (secondary & 1)
+			platform_log("h3 weapons: %s: its magnetism only zoomed (secondary flags %lx)", w->h3->h3_name, secondary);
 	}
 	/* its movement penalties: when they count (0 always, 1 zoomed, 2 zoomed or reloading) and the share of the forward
 	and the sideways throttle they take - the carried turrets' and the missile pod's 0.4, none on the others. Values
@@ -2808,9 +2818,12 @@ spike (claymore_grenade) and firebomb grenades too, the third and fourth
 types (h2w.grenades[2..3]: h3_weapons_extra_grenades below, h2_weapons.c's
 h2w_extra_grenades_write) */
 static boolean h3w_grenades_made;
+H2_MAKE_STATE(h3w_grenades_made);
 /* each made grenade's Halo 3 multipliers on the Spartan:
 [grenade][explosion, stuck][shield, body], -1 none (h3w_spartan_multipliers) */
 static float h3w_grenade_spartan[8][2][2];
+/* (a kept level brings them back: h2_make_state.h) */
+H2_MAKE_STATE(h3w_grenade_spartan);
 
 /* Halo 3's globals' grenades block (MCC's matg layout, the 360's
 translated: 0x41C, 0x34 each - maximum count 0, equipment 0x14, projectile

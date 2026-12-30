@@ -1,12 +1,17 @@
 /*
 APPEARANCE_SYNC.C
 
-(Halo 2 mode) appearance sync (appearance_sync.h): the first profile's
-Halo 2 and Halo 3 looks kept on its Delta profile
-(src/delta_services/delta_appearance.h), so they come back on any device.
+Appearance sync (appearance_sync.h): the first profile's looks kept on its
+Delta profile (src/delta_services/delta_appearance.h), so they come back
+on any device: Halo 1's armor color, and with the Halo 2 mode Halo 2's
+and Halo 3's looks.
 
-Each title's look stays where it is, in the profile's titles.txt
-(title_profile.h); two more fields keep where its sync is:
+Halo 2's and Halo 3's looks stay where they are, in the profile's
+titles.txt (title_profile.h). Halo 1's color stays in the profile itself
+(player_profile.h's primary color), and titles.txt keeps the one this
+copy last saw ("1 color <index>"), so a color picked in Halo 1's own
+screens counts as an edit when it next looks. Two more fields per title
+keep where its sync is:
 
 	<title> synced <serial>   (the site's serial this copy last matched)
 	<title> edited 1          (changed here since)
@@ -15,28 +20,39 @@ An edit is kept at once and marked; a few seconds later the looks are read
 from the site and each title's goes up, or the site's newer one is written
 here (delta_appearance_decide). They are read again every few minutes in
 the menus. No profile here, no Delta profile, internet play off: nothing is
-sent, and the edits wait. Nothing here is on the game's wire: in a match
-the host still decides.
+sent, and the edits wait. Nothing here is on any game's wire: in a match
+the host still decides, and Halo 1's Legacy wire is unchanged (a random
+color, NONE, isn't a look: nothing goes up for it).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+
 #include "cseries.h"
 #include "cseries_windows.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "interface/player_ui.h"
+#include "interface/ui_widget.h"
+#include "saved games/player_profile.h"
 #include "appearance_sync.h"
-#include "h3_appearance.h"
-#include "player_models.h"
 #include "title_profile.h"
-#include "../../src/browser.h"
-#include "../../src/delta_services/delta_appearance.h"
+#include "titles.h"
+#include "../src/browser.h"
+#include "../src/delta_services/delta_appearance.h"
+#ifdef HALO_HALO2
+#include "halo2/h3_appearance.h"
+#include "halo2/player_models.h"
+#endif
 
 void platform_log(char const *format, ...);
+#ifdef HALO_HALO2
 boolean player_profile_emblem_set(long player_profile_index, byte const *values);
+#endif
 
 enum
 {
@@ -46,9 +62,18 @@ enum
 	APPEARANCE_SYNC_READ_INTERVAL = 5 * 60 * 1000,
 	/* after a refusal or no answer, tried again after this */
 	APPEARANCE_SYNC_RETRY = 60 * 1000,
+	/* Halo 1's color looked at this often (its own screens change it) */
+	APPEARANCE_SYNC_HALO1_LOOK = 10 * 1000,
 };
 
-static int const appearance_sync_titles[] = { TITLE_PROFILE_HALO2, TITLE_PROFILE_HALO3 };
+static int const appearance_sync_titles[] =
+{
+	TITLE_PROFILE_HALO1,
+#ifdef HALO_HALO2
+	TITLE_PROFILE_HALO2,
+	TITLE_PROFILE_HALO3,
+#endif
+};
 #define APPEARANCE_SYNC_TITLE_COUNT ((int)(sizeof(appearance_sync_titles) / sizeof(appearance_sync_titles[0])))
 
 static struct
@@ -68,7 +93,55 @@ static struct
 	int saving;
 	/* the looks written here from the site, so far */
 	unsigned long taken;
+	/* when Halo 1's color was last looked at */
+	unsigned long halo1_looked;
 } appearance_sync;
+
+/* the profile whose looks are synced: player 1's */
+static long appearance_sync_first_profile(void)
+{
+#ifdef HALO_HALO2
+	return player_models_first_profile();
+#else
+	long profile_index = player_ui_get_active_player_profile_index(0);
+
+	return profile_index != NONE ? profile_index : player_ui_get_player1_last_used_profile_index();
+#endif
+}
+
+/* Halo 1's color in the profile: its index as the site keeps it ("7"), or
+FALSE for none (random, or no profile) */
+static boolean appearance_sync_halo1_color(long profile, char *text, size_t size)
+{
+	struct player_profile player;
+
+	if (profile == NONE || !player_profile_get(profile, &player) || player.primary_color_index < 0 ||
+		player.primary_color_index >= (short)player_profile_number_of_available_primary_colors() ||
+		player.primary_color_index > 99)
+	{
+		return FALSE;
+	}
+	snprintf(text, size, "%d", (int)player.primary_color_index);
+	return TRUE;
+}
+
+/* (every few seconds) Halo 1's color picked in its own screens since the
+last look: kept as the one seen, and marked as an edit */
+static void appearance_sync_halo1_look(long profile)
+{
+	char color[8], seen[TITLE_PROFILE_VALUE_LENGTH];
+	boolean has_seen;
+
+	if (profile == NONE || !appearance_sync_halo1_color(profile, color, sizeof(color)))
+		return;
+	has_seen = title_profile_get(profile, TITLE_PROFILE_HALO1, "color", seen, sizeof(seen));
+	if (has_seen && !strcmp(seen, color))
+		return;
+	title_profile_set(profile, TITLE_PROFILE_HALO1, "color", color);
+	/* (a profile's first look: nothing to compare yet, so the read decides) */
+	if (has_seen)
+		appearance_sync_edited(profile, TITLE_PROFILE_HALO1);
+}
 
 static long appearance_sync_number(long profile, int title, char const *field)
 {
@@ -97,6 +170,13 @@ static boolean appearance_sync_local(long profile, int title, struct delta_appea
 
 	memset(look, 0, sizeof(*look));
 	look->title = title;
+	/* (Halo 1's from the profile itself) */
+	if (title == TITLE_PROFILE_HALO1)
+	{
+		if (appearance_sync_halo1_color(profile, text, sizeof(text)))
+			delta_appearance_add(look, "color", text);
+		return look->count > 0;
+	}
 	for (k = 0; (field = delta_appearance_field(title, k)) != NULL; k++)
 	{
 		if (title_profile_get(profile, title, field, text, sizeof(text)))
@@ -122,11 +202,30 @@ it; TRUE when it was */
 static boolean appearance_sync_take(long profile, struct delta_appearance_look const *look)
 {
 	boolean taken = FALSE;
+#ifdef HALO_HALO2
 	char const *field;
 	int k;
+#endif
 
 	appearance_sync.applying = TRUE;
-	if (look->title == TITLE_PROFILE_HALO2)
+	if (look->title == TITLE_PROFILE_HALO1)
+	{
+		char const *text = delta_appearance_value(look, "color");
+		struct player_profile player;
+		long color = text ? strtol(text, NULL, 10) : -1;
+
+		/* (an index this game has, else left as it is) */
+		if (color >= 0 && color < (long)player_profile_number_of_available_primary_colors() &&
+			player_profile_get(profile, &player))
+		{
+			player.primary_color_index = (short)color;
+			player_profile_save(profile, &player);
+			title_profile_set(profile, TITLE_PROFILE_HALO1, "color", text);
+			taken = TRUE;
+		}
+	}
+#ifdef HALO_HALO2
+	else if (look->title == TITLE_PROFILE_HALO2)
 	{
 		char const *text = delta_appearance_value(look, "appearance");
 		unsigned int v[8];
@@ -155,6 +254,7 @@ static boolean appearance_sync_take(long profile, struct delta_appearance_look c
 		h3_appearance_profile_get(profile, &appearance);
 		taken = h3_appearance_profile_set(profile, &appearance);
 	}
+#endif
 	appearance_sync.applying = FALSE;
 	if (taken)
 		appearance_sync.taken++;
@@ -271,7 +371,7 @@ static void appearance_sync_save_answer(int status, char const *text)
 
 void appearance_sync_edited(long profile_index, int title)
 {
-	if (appearance_sync.applying || profile_index == NONE || profile_index != player_models_first_profile())
+	if (appearance_sync.applying || profile_index == NONE || profile_index != appearance_sync_first_profile())
 		return;
 	title_profile_set(profile_index, title, "edited", "1");
 	if (appearance_sync.state == _sync_idle)
@@ -284,9 +384,11 @@ void appearance_sync_update(void)
 {
 	static char text[4096];
 	unsigned long now = system_milliseconds();
-	long profile = player_models_first_profile();
+	long profile = appearance_sync_first_profile();
 	int status;
 
+	if (browser_dedicated())
+		return;
 	if (appearance_sync.state != _sync_idle)
 	{
 		if (!browser_appearance_answer(&status, text, sizeof(text)))
@@ -299,6 +401,11 @@ void appearance_sync_update(void)
 	}
 	if (profile == NONE)
 		return;
+	if ((long)(now - appearance_sync.halo1_looked) >= APPEARANCE_SYNC_HALO1_LOOK || !appearance_sync.halo1_looked)
+	{
+		appearance_sync.halo1_looked = now ? now : 1;
+		appearance_sync_halo1_look(profile);
+	}
 	/* (another profile first: its looks read at once) */
 	if (!appearance_sync.started || profile != appearance_sync.profile)
 	{
@@ -314,7 +421,15 @@ void appearance_sync_update(void)
 	appearance_sync.site_count = 0;
 }
 
+void appearance_sync_halo1_update(void)
+{
+	if (title_current() == TITLE_HALO1 && main_menu_is_active())
+		appearance_sync_update();
+}
+
 unsigned long appearance_sync_taken(void)
 {
 	return appearance_sync.taken;
 }
+
+#endif

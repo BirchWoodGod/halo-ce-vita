@@ -2102,10 +2102,11 @@ static void test_link(int rounds)
 		status.problem = "line\none";
 		status.roles_state = "none";
 		CHECK(control_link_status_json(&status, json, sizeof(json)) > 0);
-		CHECK(strstr(json, "\"code\": null") && strstr(json, "\"server_id\": null"));
+		CHECK(strstr(json, "\"code\": null") && strstr(json, "\"server_id\": null") && strstr(json, "\"page\": null"));
 		CHECK(strstr(json, "\"owner\": \"a\\\"b\\\\c\"") && strstr(json, "\"problem\": \"line\\none\""));
 		status.code = "ABCD-1234";
 		CHECK(control_link_status_json(&status, json, sizeof(json)) > 0 && strstr(json, "\"code\": \"ABCD-1234\""));
+		CHECK(strstr(json, "\"page\": \"https://chupathingy.org/account/servers/add?code=ABCD-1234\"") != NULL);
 		CHECK(control_link_status_json(&status, json, 40) == -1);
 		/* the badge: off with nothing set, else its state, tier, label and
 		expiry */
@@ -2119,6 +2120,33 @@ static void test_link(int rounds)
 		CHECK(strstr(json, "\"badge\": {\"state\": \"good\", \"tier\": \"official\", \"label\": \"Chupa \\\"C\\\"\", "
 			"\"expires\": 1821536000}") != NULL);
 	}
+	/* the link page: ours on chupathingy.org whatever our services address,
+	another network's on its own site */
+	{
+		char page[256];
+
+		CHECK(control_link_page("https://stats.chupathingy.org", "ABCD-1234", page, sizeof(page)) > 0 &&
+			!strcmp(page, "https://chupathingy.org/account/servers/add?code=ABCD-1234"));
+		CHECK(control_link_page("https://halo.milenko.org", "ABCD-1234", page, sizeof(page)) > 0 &&
+			!strcmp(page, "https://chupathingy.org/account/servers/add?code=ABCD-1234"));
+		CHECK(control_link_page("https://chupathingy.org", "", page, sizeof(page)) > 0 &&
+			!strcmp(page, "https://chupathingy.org/account/servers/add"));
+		CHECK(control_link_page("https://stats.example-net.org", "ABCD-1234", page, sizeof(page)) > 0 &&
+			!strcmp(page, "https://stats.example-net.org/servers/link?code=ABCD-1234"));
+		CHECK(control_link_page("http://127.0.0.1:18390", "", page, sizeof(page)) > 0 &&
+			!strcmp(page, "http://127.0.0.1:18390/servers/link"));
+		CHECK(!strcmp((control_link_page("https://xchupathingy.org", "A", page, sizeof(page)), page),
+			"https://xchupathingy.org/servers/link?code=A"));
+		CHECK(control_link_page("https://stats.chupathingy.org", "ABCD-1234", page, 10) == -1);
+	}
+	/* a 429's wait: its Retry-After, else a minute, at most ten; none for
+	another answer */
+	CHECK(control_link_busy_seconds(429, "HTTP 429, Retry-After: 120") == 120);
+	CHECK(control_link_busy_seconds(429, "") == CONTROL_LINK_BUSY_SECONDS &&
+		control_link_busy_seconds(429, NULL) == CONTROL_LINK_BUSY_SECONDS);
+	CHECK(control_link_busy_seconds(429, "HTTP 429, Retry-After: 86400") == CONTROL_LINK_BUSY_MOST);
+	CHECK(control_link_busy_seconds(200, "HTTP 429, Retry-After: 120") == 0 &&
+		control_link_busy_seconds(503, "HTTP 503, Retry-After: 30") == 0 && control_link_busy_seconds(0, NULL) == 0);
 	/* the site's address: HTTPS, or plain HTTP to this machine alone */
 	CHECK(control_link_url_allowed("https://stats.chupathingy.org"));
 	CHECK(control_link_url_allowed("https://example.org:8443/x"));
@@ -2567,6 +2595,26 @@ static void test_link_match(int rounds)
 	snprintf(text, sizeof(text), "%.*s\"bots\": 99, %s", (int)(strstr(answer, "\"now\"") - answer), answer,
 		strstr(answer, "\"now\""));
 	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match && poll.match_refused);
+	/* (an older site's: no veto) */
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.match.vetoes == 0 &&
+		poll.match.pick_count == 0);
+	/* (newer sites) a playlist's veto: its vetoes (no more than the picks), seconds, share and picks */
+	snprintf(text, sizeof(text), "%.*s\"veto\": {\"vetoes\": 3, \"seconds\": 12, \"picks\": [{\"map\": "
+		"\"prisoner\", \"game_type\": \"slayer\"}, {\"map\": \"wizard\", \"game_type\": \"ctf\"}]}, %s",
+		(int)(strstr(answer, "\"now\"") - answer), answer, strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.vetoes == 2 &&
+		poll.match.veto_seconds == 12 && poll.match.veto_percent == 51 && poll.match.pick_count == 2 &&
+		!strcmp(poll.match.pick_maps[1], "wizard") && !strcmp(poll.match.pick_game_types[1], "ctf"));
+	/* (a veto that doesn't read: the match stands, without one) */
+	snprintf(text, sizeof(text), "%.*s\"veto\": {\"vetoes\": 1, \"percent\": 0, \"picks\": [{\"map\": "
+		"\"prisoner\", \"game_type\": \"slayer\"}]}, %s",
+		(int)(strstr(answer, "\"now\"") - answer), answer, strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.vetoes == 0);
+	snprintf(text, sizeof(text), "%.*s\"veto\": {\"vetoes\": 1, \"picks\": [{\"map\": \"pri soner\", "
+		"\"game_type\": \"slayer\"}]}, %s",
+		(int)(strstr(answer, "\"now\"") - answer), answer, strstr(answer, "\"now\""));
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && poll.has_match && poll.match.vetoes == 0 &&
+		poll.match.pick_count == 0);
 	/* (an older site's: no loadout, the game type's own weapons; newer sites: the battle rifle start, and a
 	loadout that is not a word is the game type's own, the match still taken) */
 	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match && !poll.match.loadout[0]);
@@ -2687,6 +2735,15 @@ static void test_match_admission(void)
 	CHECK(control_link_match_pending(1, 0, 0, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
 	CHECK(control_link_match_pending(1, 1, 1, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
 	/* (no-shows: only after the whole wait, never for a player kept out) */
+	/* (a match still filling takes later players: every one taken kept,
+	more of them, within the most) */
+	CHECK(control_link_match_grows(1, 1, 2, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(0, 1, 2, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(1, 0, 2, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(1, 1, 1, 2, 3, 3, 16));
+	CHECK(!control_link_match_grows(1, 1, 2, 2, 2, 2, 16));
+	CHECK(!control_link_match_grows(1, 1, 2, 2, 17, 17, 32));
+	CHECK(!control_link_match_grows(1, 1, 2, 2, 3, 9, 8));
 	CHECK(control_link_match_no_show(0, 1, 0));
 	CHECK(!control_link_match_no_show(1, 1, 0));
 	CHECK(!control_link_match_no_show(0, 0, 0));

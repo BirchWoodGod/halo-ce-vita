@@ -1,8 +1,10 @@
 /*
 TITLE_PROFILE.C
 
-(Halo 2 mode) a player's profile for each other Halo game: title_profile.h.
+A player's profile for each Halo game: title_profile.h.
 */
+
+#if defined(HALO_GAME_BROWSER) || defined(HALO_HALO2)
 
 #include "cseries.h"
 #include <stdio.h>
@@ -172,3 +174,5 @@ boolean title_profile_set(long player_profile_index, int title, char const *fiel
 	fclose(file);
 	return TRUE;
 }
+
+#endif
