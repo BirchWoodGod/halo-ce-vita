@@ -92,6 +92,11 @@ enum
 	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
 	build without it drops it as a kind it does not know */
 	_distributed_message_h2_build_stamp = 57,
+	/* (Halo 2 mode) held for a client's ask that its host boot a betrayer
+	(halo2/h2_betrayal.c; the original's simulation_event_request_player_boot).
+	Nothing sends it yet; a build without it drops it as a kind it does not
+	know. Kept whatever the build, as the ones above */
+	_distributed_message_h2_boot_request = 59,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every
 	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
@@ -176,6 +181,16 @@ enum
 	has. A host announcing 36 or later sends it: stock, or from 38 each
 	machine's own (6) */
 	_distributed_message_shield_effects = 91,
+	/* (Halo 3 mode) Forge with more than one machine (forge/game/
+	forge_network.inc, game.forge_hosted): the host's layout, reliably to
+	its clients - each object placed (once let go), moved (where it was let
+	go, once at rest) or deleted, each of the map's own objects deleted,
+	each palette kind's run-time minimum and maximum -, and the whole of it
+	to a machine that has loaded; a client's placing, moving and deleting
+	asked of the host, reliably, which does them and tells everyone. Halo CE
+	and Halo 2 games send and take none of it; a build without it drops it as
+	a kind it does not know. 92: the next after the shield effects */
+	_distributed_message_h3_forge_edits = 92,
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
 };

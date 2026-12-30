@@ -1975,6 +1975,24 @@ made into the build (their models, shaders and bitmaps the sandbox's) */
 static struct h3_cache *h3c_falling_cache;
 static long h3c_falling_kit = NONE;
 
+/* (h3_level.c) a kept multiplayer level put in place (h2_level_keep.h): the
+game left as h3c_gather leaves it for one - no mission's characters or
+scripts, the last level's let go, and its machines gathered alone from its
+map (its automatic doors). cache NULL: the map could not be opened, no
+machines */
+void h3_characters_kept_level(struct h3_cache *cache)
+{
+	h3c_free();
+	h3c_melee_count = 0;
+	h3c_made_count = 0;
+	memset(h3c_variant_points, 0, sizeof(h3c_variant_points));
+	h3c_falling_cache = NULL;
+	h3c_falling_kit = NONE;
+	h3_campaign_clear();
+	if (cache)
+		h3_campaign_gather_machines(cache);
+}
+
 H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes, unsigned char *kit)
 {
 	long squad_count, i;

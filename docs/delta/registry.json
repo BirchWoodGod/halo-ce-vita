@@ -435,6 +435,13 @@
         "status": "proposal",
         "ports_never_send": false,
         "note": "one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227)"
+      },
+      {
+        "bit": 35,
+        "name": "party_voice",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "party voice outside a game (game #4200): members of a Delta party talk to each other peer to peer, each pair straight to each other first and through the relay when it can't (PARTY_VOICE_HELLO, 50; PARTY_VOICE_FRAME, 51; PARTY_VOICE_BYE, 52; peer.md, Party voice). A machine without it uses its game's PARTY channel alone. Held: the rules are built in Chupathingy, nothing sends yet"
       }
     ]
   },
@@ -1432,6 +1439,24 @@
       "name": "VOTE_CHOICE",
       "direction": "client to host",
       "capability": "vote"
+    },
+    {
+      "type": 50,
+      "name": "PARTY_VOICE_HELLO",
+      "direction": "either",
+      "capability": "party_voice"
+    },
+    {
+      "type": 51,
+      "name": "PARTY_VOICE_FRAME",
+      "direction": "either",
+      "capability": "party_voice"
+    },
+    {
+      "type": 52,
+      "name": "PARTY_VOICE_BYE",
+      "direction": "either",
+      "capability": "party_voice"
     }
   ],
   "map_families": [

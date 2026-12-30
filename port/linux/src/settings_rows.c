@@ -726,6 +726,13 @@ static void current(const char *key, char *text, int size)
 		snprintf(text, (size_t)size, "%s", config_audio_spatial_word());
 		return;
 	}
+	/* (RENDERER: what draws, Direct3D 11 on NVIDIA while it follows the
+	default, config_renderer_shown) */
+	if (!strcmp(key, "display.renderer") && config_setting_kind(key) >= 0)
+	{
+		snprintf(text, (size_t)size, "%s", config_renderer_shown());
+		return;
+	}
 	if (!config_text(key, text, (size_t)size))
 		text[0] = '\0';
 	/* (FRAME RATE: 30, the Xbox's own frames, while an older file's
@@ -2229,6 +2236,8 @@ static const struct
 	{ "display.console_height", "CONSOLE HEIGHT", "How much of the screen the drop-down console covers.",
 	  "0.25|0.35|0.45|0.55|0.65|0.75|0.9", "0.25=25%|0.35=35%|0.45=45%|0.55=55%|0.65=65%|0.75=75%|0.9=90%", NULL },
 	{ "display.skip_intro", "SKIP INTRO", "Go straight to the main menu.", NULL, NULL, NULL },
+	{ "display.lod_by_distance", "DETAIL BY DISTANCE", "Detail stays put as you turn. Off: the Xbox's.", NULL, NULL,
+	  NULL },
 	{ "display.match_timer_position", "TIMER POSITION", "Where the match timer sits.", NULL,
 	  "bottom_right=BOTTOM RIGHT", NULL },
 	{ "display.medals", "MEDALS ON HUD", "Show medals on the HUD as you earn them.", NULL, NULL, NULL },
@@ -2282,7 +2291,7 @@ static const struct
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
 	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
 	  NULL },
-	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
+	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
 	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
 	  NULL, NULL, NULL },
@@ -2402,6 +2411,26 @@ static const struct
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
 	{ "game.forge_full_list", "FORGE FULL LIST", "Every object the map has, and other maps'.", NULL, NULL, NULL },
+#ifdef HALO_HALO2
+	{ "game.forge_hosted", "FORGE HOSTED GAMES", "Halo 3: a game hosted for others is Forge, edited together.", NULL,
+	  NULL, NULL },
+	{ "game.forge_halo3_menus", "FORGE HALO 3 MENUS", "Halo 3: Halo 3's own Forge screens and HUD, or this engine's.", NULL,
+	  NULL, NULL },
+	{ "game.forge_camera_panning", "FORGE CAMERA PANNING", "Halo 3: the right stick keeps the monitor level, held or toggled.",
+	  "hold|toggle", NULL, NULL },
+	{ "game.forge_camera_speed", "FORGE CAMERA SPEED", "Halo 3: how fast the monitor flies.",
+	  "slow|normal|fast|very_fast", NULL, NULL },
+	{ "game.forge_camera_thrust", "FORGE CAMERA THRUST", "Halo 3: how much the left trigger speeds the monitor.",
+	  "slow|normal|fast", NULL, NULL },
+#endif
+	{ "game.forge_multi_select", "FORGE MULTI-SELECT", "Back with A, X, Y, RB, B or LB selects objects to move as one.", NULL,
+	  NULL, NULL },
+	{ "game.forge_magnets", "FORGE MAGNETS", "An object let go meets the nearest snap point of the object beside it.", NULL,
+	  NULL, NULL },
+	{ "game.forge_magnets_shown", "FORGE MAGNETS SHOWN", "Mark the points that will meet while an object is held.", NULL,
+	  NULL, NULL },
+	{ "game.forge_magnet_strength", "FORGE MAGNET STRENGTH", "How close two points must be to meet.",
+	  "weak|medium|strong", NULL, NULL },
 	{ "game.forge_held_facing", "FORGE FACING", "Keep a held object's facing, or turn it with the view.",
 	  "keep|view", NULL, NULL },
 	{ "game.workshop_item_limit_mb", "WORKSHOP ITEM LIMIT", "The largest Workshop item the game downloads.",
@@ -2578,6 +2607,7 @@ static const struct
 	/* (a dedicated server's Delta Stats) */
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
+	{ "network.events_tracks", "a dedicated server's" },
 	{ "network.events_part_minutes", "a dedicated server's" },
 	{ "mpbots.dedicated", "a dedicated server's" },
 	/* (a number typed in: Server Setup's PORT has it in the menus) */

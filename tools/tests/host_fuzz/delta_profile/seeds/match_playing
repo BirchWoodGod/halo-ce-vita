@@ -1,0 +1,1 @@
+{"state": "idle", "playlists": [{"id": "team_slayer", "name": "Team Slayer", "teams": 2, "min_players": 4, "max_players": 8, "largest_party": 4, "searching": 7, "playing": 24}, {"id": "rumble", "name": "Rumble", "searching": 2, "playing": -5}], "poll_seconds": 3}

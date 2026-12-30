@@ -4283,7 +4283,7 @@ static void player_examine_nearby_vehicle(
 			}
 		}
 		else if (!TEST_FLAG(vehicle->vehicle.flags, _vehicle_upending_bit) &&
-			(HALO2(h2_spec_flip_level() ? h2_spec_flip_reach(player->unit_index, vehicle_index) : /* port: a Halo 2 level offers the flip driver or not, within 0.2 wu of touching */) vehicle->unit.driver_object_index == NONE) HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle is righted from the side its underside faces (spec h3/vehicles.md V2-F3) */ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index); h3_spec_vehicle_flip_allowed(vehicle_index, player_get(player_index)->unit_index); })))
+			(HALO2((!h2_spec_flip_level() || h2_spec_flip_reach(player->unit_index, vehicle_index)) && /* port: a Halo 2 level offers the flip within 0.2 wu of touching, still only with no driver (Kirk's player_interaction.cpp player_evaluate_vehicle_interaction @retail 0x151430) */) vehicle->unit.driver_object_index == NONE) HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle is righted from the side its underside faces (spec h3/vehicles.md V2-F3) */ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index); h3_spec_vehicle_flip_allowed(vehicle_index, player_get(player_index)->unit_index); })))
 		{
 			player_set_action_result(
 				player_index,

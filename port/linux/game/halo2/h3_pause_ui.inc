@@ -46,6 +46,11 @@ static struct { short tab; char const *id, *group, *help; } const h3pu_rows[] =
 	{ H3_PAUSE_TAB_SETTINGS, "controls_settings", "controls_settings", "Customize your controls to your personal playing style." },
 	{ H3_PAUSE_TAB_SETTINGS, "voice_settings", "voice_settings", "Choose who you hear, and how." },
 	{ H3_PAUSE_TAB_SETTINGS, "display_settings", "display_settings", "Customize how the game is shown." },
+	/* (a Forge game's: CAMERA SETTINGS and its rows) */
+	{ H3_PAUSE_TAB_SETTINGS, "camera_settings", "", "Customize how the camera moves in Forge." },
+	{ H3_PAUSE_TAB_SETTINGS, "camera_panning", "", "Hold the right stick, or click it on and off, to keep the camera level." },
+	{ H3_PAUSE_TAB_SETTINGS, "camera_speed", "", "How fast the camera flies." },
+	{ H3_PAUSE_TAB_SETTINGS, "camera_thrust", "", "How much the left trigger speeds the camera up." },
 };
 
 /* the menu's words by their string ids' names: the map's own where it has them, else these */
@@ -55,6 +60,11 @@ static struct { char const *id, *words; } const h3pu_words[] =
 	{ "change_teams", "CHANGE TEAMS" }, { "leave_game", "LEAVE GAME" }, { "end_game", "END GAME" },
 	{ "revert_to_last_save", "REVERT TO LAST SAVE" }, { "restart_level", "RESTART MISSION" }, { "save_and_quit", "SAVE AND QUIT" },
 	{ "controls_settings", "GAME CONTROLS" }, { "voice_settings", "VOICE COMMUNICATION" }, { "display_settings", "SCREEN SETTINGS" },
+	{ "camera_settings", "CAMERA SETTINGS" }, { "camera_panning", "CAMERA PANNING" }, { "camera_speed", "CAMERA SPEED" },
+	{ "camera_thrust", "CAMERA THRUST" }, { "camera_panning_hold", "HOLD" }, { "camera_panning_toggle", "TOGGLE" },
+	{ "camera_speed_slow", "SLOW" }, { "camera_speed_normal", "NORMAL" }, { "camera_speed_fast", "FAST" },
+	{ "camera_speed_very_fast", "VERY FAST" }, { "camera_thrust_slow", "SLOW" }, { "camera_thrust_normal", "NORMAL" },
+	{ "camera_thrust_fast", "FAST" },
 	{ "in_match_leave_game_one_profile_title", "ARE YOU SURE?" }, { "in_game_end_game_title", "END GAME?" },
 	{ "in_campaign_revert_to_last_save_title", "ARE YOU SURE?" }, { "in_campaign_restart_level_title", "ARE YOU SURE?" },
 	{ "in_campaign_save_and_quit_title", "SAVE AND QUIT?" }, { "global_yes", "Yes" }, { "global_no", "No" },
@@ -247,9 +257,11 @@ static void h3pu_load(boolean campaign)
 	h3pu_strings_read(NULL);
 	if (cache)
 	{
-		/* (no strings read: the raw reader left empty, it finds nothing - the strings then read through the cache) */
-		if (!raw_open(&raw, name))
-			memset(&raw, 0, sizeof(raw));
+		/* (the legends' string lists from the Xbox 360's map alone, as before: with MCC's the reader is left
+		empty and finds nothing - the strings then read through the cache) */
+		memset(&raw, 0, sizeof(raw));
+		if (h3_cache_is_x360(cache))
+			raw.cache = cache;
 		if (!h3fs.string_count)
 			h3pu_strings_read(cache);
 		if (h3pu_strings_used)
@@ -551,7 +563,8 @@ static struct h3fu_list const *h3pu_list(struct h3fu_screen const *screen, char 
 	return NULL;
 }
 
-static void h3pu_row_draw(struct h3fu_list const *list, float top, float left, float width, char const *words, boolean focused)
+static void h3pu_row_draw(struct h3fu_list const *list, float top, float left, float width, char const *words, char const *value,
+	boolean focused)
 {
 	struct h3fu_text const *t = list && list->skin_text_count > 0 ? &list->skin_texts[0] : NULL;
 	short bounds[4];
@@ -560,6 +573,14 @@ static void h3pu_row_draw(struct h3fu_list const *list, float top, float left, f
 		h3pu_bar_draw(list, top, left, width);
 	bounds[0] = (short)(top + (t ? t->bounds[0] : 2)), bounds[1] = (short)(left + (t ? t->bounds[1] : 0));
 	bounds[2] = (short)(top + (t ? t->bounds[2] : 35)), bounds[3] = (short)(left + (t ? t->bounds[3] : 391));
+	/* (within the bar: this engine's font, MCC's, ran past it into the pane's picture) */
+	{
+		short right = list ? list_bar_right(list) : 0;
+
+		right = right > 0 ? (short)(left + right - 4) : (short)(left - 20.0f + width - 4.0f);
+		if (bounds[3] > right && right > bounds[1] + 8)
+			bounds[3] = right;
+	}
 	/* (the row's bar - the skin's, else this menu's -, for words drawn in this engine's font: engine_text_draw) */
 	{
 		struct h3fu_bitmap const *bar = list && list->skin_bitmap_count > 0 ? &list->skin_bitmaps[0] : NULL;
@@ -570,6 +591,12 @@ static void h3pu_row_draw(struct h3fu_list const *list, float top, float left, f
 		engine_row_bar[1] = h3fu_scale * bar_high;
 	}
 	text_draw_ascii(words, bounds, focused ? h3pu_lit : h3pu_ice, (t ? t->flags : FLAG(3)) | FLAG(18), t ? t->font : 1);
+	/* (a setting's value: at the row's right, inside its bar) */
+	if (value && value[0])
+	{
+		bounds[1] = (short)(left + width * 0.5f), bounds[3] = (short)(left + width - 8.0f);
+		text_draw_ascii(value, bounds, focused ? h3pu_lit : h3pu_ice, FLAG(4) | FLAG(18), t ? t->font : 1);
+	}
 	engine_row_bar[1] = 0.0f;
 }
 
@@ -716,11 +743,17 @@ static void h3pu_menu_draw(struct h3_pause_ui_view const *view)
 			}
 		}
 	}
+	/* (a setting's value whole under its line: its row's room is short in this engine's wider font) */
+	if (view->focus < view->row_count && view->values[view->focus][0])
+	{
+		bounds[0] = (short)(top + 336), bounds[1] = (short)(left + 331), bounds[2] = (short)(top + 372), bounds[3] = (short)(left + 789);
+		text_draw_ascii(view->values[view->focus], bounds, h3pu_lit, FLAG(3) | FLAG(18), 1);
+	}
 	for (k = 0; k < view->row_count && k < H3_PAUSE_ROWS; k++)
 	{
 		float row_top = (float)(top + 70 + H3PU_ROW_HEIGHT * k);
 
-		h3pu_row_draw(list, row_top, (float)(left + 45), 285.0f, view->rows[k], k == view->focus);
+		h3pu_row_draw(list, row_top, (float)(left + 45), 285.0f, view->rows[k], view->values[k], k == view->focus);
 		h3pu_target(H3_PAUSE_TARGET_ROW, k, row_top, (float)(left + 25), row_top + (float)H3PU_ROW_HEIGHT, (float)(left + 25 + 285));
 	}
 	h3pu_legend_draw(pane);
@@ -766,7 +799,7 @@ static void h3pu_question_draw(struct h3_pause_ui_view const *view)
 	{
 		float row_top = top + (list && list->rows > k ? (float)list->row_top[k] : 26.0f * (float)k);
 
-		h3pu_row_draw(list, row_top, left, 392.0f, view->answers[k], k == view->answer);
+		h3pu_row_draw(list, row_top, left, 392.0f, view->answers[k], NULL, k == view->answer);
 		h3pu_target(H3_PAUSE_TARGET_ANSWER, k, row_top, left - 20.0f, row_top + (float)H3PU_ROW_HEIGHT, left - 20.0f + 392.0f);
 	}
 	if (screen->legend_present)

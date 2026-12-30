@@ -2839,8 +2839,8 @@ static const char *platform_bgfx_name(void)
 		return "OpenGL";
 #endif
 #ifdef _WIN32
-	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" :
-		strcmp(config_string("display.renderer"), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
+	return strcmp(config_renderer_shown(), "d3d11") == 0 ? "Direct3D 11" :
+		strcmp(config_renderer_shown(), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
 #else
 	return "Vulkan";
 #endif
@@ -3292,6 +3292,14 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 
 #ifdef HALO_BGFX
 	config_renderer_written = platform_renderer_record_clear;
+#ifdef _WIN32
+	{
+		/* (d3d8_bgfx.inl's: the RENDERER row and bgfx's start ask it) */
+		extern int bg_windows_nvidia(void);
+
+		config_renderer_nvidia = bg_windows_nvidia;
+	}
+#endif
 #endif
 	if (platform_window)
 		return TRUE;

@@ -194,6 +194,8 @@ def timed_entries(entries, timed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", required=True, help="the game's executable (a --halo2 build)")
+    parser.add_argument("--server-game", help="the server's executable when not --game's (the dedicated server's "
+                        "own build, build/server-x64/chupathingyce-server)")
     parser.add_argument("--title", type=int, choices=(1, 2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
                         "or 3 (Halo 3); 1: a Halo 1 game on the same build, no mode picked (what a Halo 1 game "
                         "sends, HALO_NET_KIND_LOG=1)")
@@ -361,7 +363,8 @@ def main():
         **pairs(args.server_env),
     }, pack)
     with open(server_folder / "out.log", "w") as log:
-        processes.append(subprocess.Popen([game], cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
+        processes.append(subprocess.Popen([str(Path(args.server_game).resolve()) if args.server_game else game],
+                                          cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
     server_process = processes[-1]
     print(f"server: pid {processes[-1].pid}, {' / '.join(entries.split(chr(10))[:-1])}; logs in {server_folder}",
           flush=True)

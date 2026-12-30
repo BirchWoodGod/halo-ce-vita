@@ -60,6 +60,10 @@ MELEE_TURN: a lunge turns the aim toward its target, up to 540 deg/s.
 MELEE_SIGHT: a lunge only at a target seen from the eye.
 MELEE_LEVELS: a strike's three levels (none, half above 0.9 of the run
 speed, full after 15 updates in the air), replacing MELEE_SPEED's ramp.
+On a Halo 3 level the melee's target test, its turn, its dash and the
+assassination test are Halo 3's own, ported from Aaron Summers' Halo 3
+decomp (f0728e3: bipeds.cpp, character_physics_mode_melee.cpp, units.cpp),
+each cited where it is.
 */
 
 #include "cseries.h"
@@ -91,6 +95,7 @@ speed, full after 15 updates in the air), replacing MELEE_SPEED's ramp.
 #include "models/model_animation_definitions.h"
 #include "game/game_allegiance.h"
 #include "physics/physics.h"
+#include "ai/actors.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -420,108 +425,42 @@ boolean h2_spec_crouch_latch(short local_player_index, boolean down, boolean air
 	return spec_crouch[local_player_index].held;
 }
 
-/* (bipeds.c, a player's biped's movement: the crouch its speeds and acceleration are blended by) in Halo 2
-the biped is crouched in update 0 itself (no transition), standing the update after the release, and
-crouched speed ramps 0.155 a tick from rest to 0.90 - this engine blends by its crouch value, which takes the
-biped's crouch transition time to arrive (measured: 1.44 after 5 updates, then down to 0.90). On a Halo
-2 level a player's speeds use the crouch the biped is in now (its seat), 1 or 0; the body's height still moves by
-the engine's transition */
+/* (bipeds.c, a player's biped's movement) a Halo 2 player's walking speeds,
+Halo 2's rule: the stick (this engine's throttle, already no longer than 1, as
+Halo 2 divides a longer one by its length) times the globals' speed for each
+axis - forward or back, and sideways - each blended from standing to crouched
+by the biped's crouch (its transition, at the biped's crouch transition rate),
+the acceleration likewise; in the air the standing speeds. So a full forward
+diagonal holds 2.13 wu/s at 41.6 degrees (2.25 x 0.707 forward, 2.0 x 0.707
+sideways), a back diagonal 2.00, a strafe the globals' 2.0. This engine's
+measured tables (a 1.71 strafe, diagonals of 2.07 or 2.24 along the stick, the
+crouch taken as 0 or 1) are gone: they conflicted with each other and with the
+code. That rule is this engine's own player movement (bipeds.c), so here only
+the crouch's blend is Halo 2's: none in the air.
+Halo 2: kirklandsig/halo2-decompiled characters/character_motion_and_contacts.cpp:233
+character_physics_set_walking_input @0x1e6120 (called from
+characters/bipeds.cpp:1650 with biped->crouch), characters/bipeds.cpp:578
+biped_get_crouch_change @0xdd7d0; unchanged in the title updates (TU1
+@0x1e61c0 / @0xdd7b0, TU2 @0x1e7cf0 / @0xdda90, TU3 @0x1e9ab0 / @0xdee00) */
 real h2_spec_speed_crouch(long biped_index, real crouch)
 {
-	struct unit_datum *unit;
+	struct biped_datum *biped;
 
-	if (!spec_level() || !sw.move || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
+	if (!spec_level() || !(biped = biped_try_and_get(biped_index)) || biped->unit.player_index == NONE)
 		return crouch;
-	return unit->unit.animation.base_seat_index == _unit_base_seat_crouch ? 1.0f : 0.0f;
+	return TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ? 0.0f : crouch;
 }
 
-/* (bipeds.c, a player's biped's movement) strafe 1.71 standing (Halo 2's
-globals say 2.0; measured 1.71), its ramp 0.27
-a tick where the forward ramp is 0.32: the standing sideways part scaled
-1.71 / run_sideways, the acceleration by the throttle's share of it */
+/* (bipeds.c, a player's biped's movement) the speeds as this engine gives
+them are Halo 2's (h2_spec_speed_crouch): nothing to change */
 void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed, real *forward_speed, real *sideways_speed, real *acceleration)
 {
-	struct unit_datum *unit;
-	real uncrouch = 1.0f - crouch, ratio, i, j;
-	real const base_acceleration = *acceleration;
-
-	if (!spec_level() || !sw.move || run_sideways_speed <= 0.0f)
-		return;
-	unit = unit_try_and_get(biped_index);
-	if (!unit || unit->unit.player_index == NONE)
-		return;
-	/* (MOVE_FACTORY: measurements of the original game put the strafe at 1.97 wu/s - the map's sideways 2.0 -
-	where this port's 1.71 rule gave 1.70, and every direction reaching its speed at +0.32 a tick:
-	the map's sideways speed and the forward ramp kept) */
-	ratio = sw.factory ? 1.0f : 1.71f / run_sideways_speed;
-	if (ratio >= 1.0f && !sw.diagonal)
-		return;
-	if (ratio > 1.0f)
-		ratio = 1.0f;
-	*sideways_speed -= run_sideways_speed * uncrouch * (1.0f - ratio);
-	i = unit->unit.throttle.i < 0.0f ? -unit->unit.throttle.i : unit->unit.throttle.i;
-	j = unit->unit.throttle.j < 0.0f ? -unit->unit.throttle.j : unit->unit.throttle.j;
-	if (i + j > 0.0f)
-		*acceleration *= 1.0f - uncrouch * (1.0f - ratio) * j / (i + j);
-	/* DIAGONAL: a diagonal stick moves the body exactly along
-	the stick (45 deg for a 45 deg stick - this engine's per-axis speeds, 2.25 forward and 1.71 sideways, put it at 37 deg),
-	a full forward diagonal holds 2.07 (2.11 for one update first: not built) and a back diagonal 1.85-1.90, (0.5, 0.5)
-	1.36-1.38; ramps 0.32 forward / back, 0.273 sideways, 0.297 diagonal. Here both axes get one speed, so the motion
-	follows the throttle's direction: that speed is the measured one at 45 deg and, between an axis and the diagonal, read
-	linearly in the angle (forward 2.25 -> 2.07 -> sideways 1.71; back 2.00 -> 1.875 -> 1.71: inferred between the
-	measured directions). This engine's throttle for the measured sticks: (0.707, 0.707) and (1, 1) -> 0.71 a side,
-	(0.5, 0.5) -> 0.47 (measured), so the held speed = that speed x the throttle's length (0.665 x 2.07 =
-	1.38). The ramp likewise 0.32 -> 0.297 -> 0.273 a tick by the angle, as a share of this engine's 0.32. Standing only
-	(the crouched table has no diagonal) */
-	if (sw.diagonal && i > 0.0f && j > 0.0f && crouch <= 0.0f)
-	{
-		real angle = atan2f(j, i) * 57.29578f, speed, ramp;
-		boolean back = unit->unit.throttle.i < 0.0f;
-		/* (MOVE_FACTORY: the full forward diagonal 2.24 - "capped by the forward value" -, sideways 2.0, ramps
-		0.32 in every direction; the back diagonal not remeasured: the older 1.875) */
-		real const axis = back ? 2.00f : 2.25f, diagonal = back ? 1.875f : sw.factory ? 2.24f : 2.07f;
-		real const side = sw.factory ? 2.0f : 1.71f;
-
-		if (angle <= 45.0f)
-		{
-			speed = axis + (diagonal - axis) * angle / 45.0f;
-			ramp = 0.32f + (0.297f - 0.32f) * angle / 45.0f;
-		}
-		else
-		{
-			speed = diagonal + (side - diagonal) * (angle - 45.0f) / 45.0f;
-			ramp = 0.297f + (0.273f - 0.297f) * (angle - 45.0f) / 45.0f;
-		}
-		if (sw.factory)
-			ramp = 0.32f;
-		/* (a partial diagonal: the measured (0.5, 0.5) 1.36-1.38 and (0.35, 0.35) 0.39 are not a straight line through the
-		full diagonal's 2.07 - this engine's throttle lengths for those sticks 0.665 and 0.269 -, so the held
-		speed is read from that table by the throttle's length: 0 / 0.39 / 1.37 / 2.07 at 0 / 0.269 / 0.665 / 1, the
-		back diagonal scaled 1.875 / 2.07. Toward an axis the table weighs less and the length's straight line more (a
-		partial axis stick is linear): inferred between) */
-		{
-			static real const lengths[4] = { 0.0f, 0.269f, 0.665f, 1.0f }, speeds[4] = { 0.0f, 0.39f, 1.37f, 2.07f };
-			real length = sqrtf(i * i + j * j), table = 1.0f, weight;
-			int n;
-
-			if (length > 1.0f)
-				length = 1.0f;
-			for (n = 1; n < 4; n++)
-			{
-				if (length <= lengths[n])
-				{
-					table = (speeds[n - 1] + (speeds[n] - speeds[n - 1]) * (length - lengths[n - 1]) / (lengths[n] - lengths[n - 1])) / 2.07f;
-					break;
-				}
-			}
-			weight = 1.0f - (angle > 45.0f ? angle - 45.0f : 45.0f - angle) / 45.0f;
-			if (length > 0.001f)
-				speed *= (table * weight + length * (1.0f - weight)) / length;   /* (the older table's shape, scaled to the full value: inferred) */
-		}
-		*forward_speed = speed;
-		*sideways_speed = speed;
-		*acceleration = base_acceleration * ramp / 0.32f;
-	}
+	(void)biped_index;
+	(void)crouch;
+	(void)run_sideways_speed;
+	(void)forward_speed;
+	(void)sideways_speed;
+	(void)acceleration;
 }
 
 /* ---------- BOOST */
@@ -1933,6 +1872,15 @@ static struct
 	boolean eased, braking; short count, duration; real contact, peak, speed, fall;
 	/* (MELEE_TURN: his aim when the lunge began, and whether his weapon lunges - the reach rule's longer gap) */
 	real_vector3d aim0; boolean lunges;
+	/* (a Halo 3 level's dash: c_character_physics_mode_melee_datum's state, below) */
+	struct spec_h3_dash
+	{
+		boolean fast, lead, initialized, decelerating, finished;
+		long count, elapsed, duration, remaining;
+		real rate, distance, initial_speed, minimum_speed, deceleration;
+		real_point3d target;
+		real_vector3d direction, target_velocity, initial_velocity;
+	} dash;
 } spec_lunge[SPEC_MAXIMUM_PLAYERS];
 
 boolean h3_level_direct_loaded(void);
@@ -1957,21 +1905,94 @@ static boolean spec_h3_melee(void)
 	return !(setting && !atoi(setting));
 }
 
+/* the striker a Halo 3 reach test is about, as spec_melee_measure_along last measured him: his weapon the energy
+blade, him in the air (not on the ground), the target's pitch from his feet to the target's across his ground; and
+whether the test is the one a strike in its lunge keeps (spec_lunge_turn) */
+static struct { boolean blade, airborne, turning; real ground_pitch; } spec_h3_striker;
+
+/* (a weapon the energy blade: Halo 3's weapon_is_energy_blade, bipeds.cpp, its reload interrupt mode 6 - which the make
+does not carry -: the level's energy blade by its tag's name) */
+static boolean spec_h3_energy_blade(long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	long weapon_index;
+	char const *name;
+
+	if (!unit || unit->unit.current_weapon_index < 0 || unit->unit.current_weapon_index >= MAXIMUM_WEAPONS_PER_UNIT ||
+		(weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index]) == NONE || !object_try_and_get(weapon_index))
+	{
+		return FALSE;
+	}
+	name = tag_get_name(object_get(weapon_index)->definition_index);
+	return name && strstr(name, "energy_blade") != NULL;
+}
+
 /* whether a Halo 3 strike goes at a target, that game's own rule beside Halo 2's below (h2_spec_melee_reachable):
-GAP, YAW and PITCH as that one's. A strike reaches 1.05 wu across the gap between the bodies, within 30 degrees up or
-down of the aim; across, the angle allowed falls from 50 degrees at contact to 20 at 1.05 wu. No weapon reaches
-farther by this rule: the sword's and the hammer's lunges are h2_sword.c's */
+GAP, YAW and PITCH as that one's. Halo 3's biped_is_melee_target_in_range (tu/objectslibxbox/bipeds.cpp:690, Aaron
+Summers' Halo 3 decomp at f0728e3): a strike reaches 1.05 wu across the gap between the bodies (1.6 with the energy
+blade, as biped_calculate_better_melee_target passes it), within 30 degrees up or down of the aim; across, the angle
+allowed falls from 50 degrees at contact to 20 at 1.05 wu. On the ground the target may be no more than 30 degrees
+below his feet across his ground. A strike already in its lunge keeps a wider test while it turns to the target
+(biped_update_melee_turning passes its last argument TRUE): 60 degrees across at any gap, 80 up or down. The sword's
+and the hammer's lunges are h2_sword.c's */
 boolean h3_spec_melee_reachable(real gap, real yaw, real pitch)
 {
-	real t, limit;
+	real t, limit, far, near, up;
 
 	if (gap < 0.0f)
 		gap = 0.0f;
-	if (gap >= 1.05f)
+	if (gap >= (spec_h3_striker.blade ? 1.6f : 1.05f))
 		return FALSE;
+	if (!spec_h3_striker.airborne && !(spec_h3_striker.ground_pitch > -0.52359879f))
+		return FALSE;
+	far = spec_h3_striker.turning ? 1.04719758f : 0.87266463f;
+	near = spec_h3_striker.turning ? 1.04719758f : 0.34906584f;
+	up = spec_h3_striker.turning ? 1.39626336f : 0.52359879f;
 	t = gap * 0.952381f;
-	limit = (1.0f - t) * 0.87266463f + t * 0.34906584f;
-	return yaw >= -limit && yaw <= limit && pitch >= -0.52359879f && pitch <= 0.52359879f;
+	limit = (1.0f - t) * far + t * near;
+	return yaw >= -limit && yaw <= limit && pitch >= -up && pitch <= up;
+}
+
+/* (damage.c, a damage effect lethal to the unsuspecting - an assassination - on a Halo 3 level) whether the unit is
+killed outright by damage from POINT: Halo 3's unit_can_be_assassinated (tu/objectslibxbox/units.cpp:4071, 0x327440, Aaron
+Summers' Halo 3 decomp at f0728e3) and its gate in object_cause_damage (tu/objectslibxbox/damage.cpp:3966-3979). A biped
+only, not one whose definition says never; not seated (damage_unit_seat_allows_assassination wants the seat's flag bit
+20, which the make does not carry); taken when the point is within k_unit_assassination_angle (75 degrees,
+1.30899692 rad) of straight behind the body's facing, across the ground (facing . body-to-point < -cos 75); and never
+by a teammate. Halo CE's test (unit_unsuspecting) took any hit from the back half (90 degrees each way). Not ported:
+retail's other way in for an AI, an actor in behavior mode 1 or under 0.2 s from its first danger (units.cpp
+units_actor_is_unsuspecting), which this engine's actors do not keep; an asleep one (the CE action) stands in for it */
+boolean h3_spec_unit_can_be_assassinated(long unit_index, real_point3d const *point, short owner_team_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	real_vector2d to_point, facing;
+	real length;
+
+	if (!unit || unit->object.type != _object_type_biped || unit->object.parent_object_index != NONE ||
+		TEST_FLAG(unit_definition_get(unit->definition_index)->unit.flags, _unit_never_unsuspecting_bit))
+	{
+		return FALSE;
+	}
+	if (owner_team_index != NONE && unit->object.owner_team_index != NONE && !game_team_is_enemy(owner_team_index, unit->object.owner_team_index))
+		return FALSE;
+	if (unit->unit.actor_index != NONE && actor_get(unit->unit.actor_index)->state.action == _actor_action_sleep)
+		return TRUE;
+	to_point.i = point->x - unit->object.bounding_sphere_center.x;
+	to_point.j = point->y - unit->object.bounding_sphere_center.y;
+	length = sqrtf(to_point.i * to_point.i + to_point.j * to_point.j);
+	if (length == 0.0f)
+		return FALSE;
+	to_point.i /= length, to_point.j /= length;
+	facing.i = unit->object.forward.i, facing.j = unit->object.forward.j;
+	length = sqrtf(facing.i * facing.i + facing.j * facing.j);
+	if (length == 0.0f)
+		return FALSE;
+	facing.i /= length, facing.j /= length;
+	length = facing.i * to_point.i + facing.j * to_point.j;
+	if (sw.log)
+		platform_log("h3 assassination %ld: %lx struck from %.0f degrees off his facing: %s", (long)game_time_get(), (unsigned long)unit_index,
+			acosf(PIN(length, -1.0f, 1.0f)) * 57.29578f, length < -cosf(1.30899692f) ? "from behind, an assassination" : "not from behind");
+	return length < -cosf(1.30899692f);
 }
 
 /* a biped's body radius (its definition's; a Spartan's 0.19 where it has none) */
@@ -2030,11 +2051,295 @@ static boolean spec_biped_airborne(struct unit_datum const *unit)
 	return unit->object.type == _object_type_biped && TEST_FLAG(((struct biped_datum const *)unit)->biped.flags, _biped_airborne_bit);
 }
 
+/* ---------- a Halo 3 level's melee dash
+
+Halo 3's melee physics (tu/blamlibxbox/character_physics_mode_melee.cpp, Aaron Summers' Halo 3 decomp at f0728e3), its
+update_internal (0x2f50e0) with predict_impact (0x2f4d98), predict_ticks (0x2f5008), compute_rate (0x2f4910) and
+clamp_velocity (0x2f4ac8), on this engine's biped: each update the striker's way to where the target will be - his
+feet to the target's, short by the target's radius (less 0.1 wu ahead of a player) and 0.1, led by the target's motion
+for the updates the dash needs (at most 3, at most 0.5 wu) -, at a rate of 0.375 of that distance an update, 12 wu/s at
+most; the speed climbs a third of the rate an update for the first three updates, cruises, and then brakes to the
+larger of 1.5 times the target's speed along the way (3.5 wu/s at most) and his own toward it, in a third of what is
+left an update. The dash lasts the updates it predicts plus 2 (30 at most) and 6 more at most; it gives up past
+5 wu or when the target swings about him faster than 18.85 rad/s (g_melee_maximum_angular_speed). As it ends his speed
+is held to his speed when it began (at most 1.5 wu/s, biped_start_melee_dash) + 0.8 wu/s, 1.2 wu/s across that and
+0.3 up. Kept as this engine's: the dash stops where the two bodies touch (Halo 3's character proxies stop each other;
+this engine's bipeds do not), and the ground's braking is added back (an update of this engine's ground physics runs
+under it). Not ported: the count of updates to the blow the motor request gives (compute_rate's second term, 0 here) */
+static real spec_h3_dash_rate(real value, long count, boolean fast)
+{
+	real threshold = fast ? 0.15f : 0.1f, step = 0.0f, scaled = value * 0.375f, maximum = 12.0f / TICKS_PER_SECOND;
+
+	if (count > 1 && value > threshold)
+		step = (value - threshold) * 2.0f / (real)(count - 1);
+	step = MAX(scaled, step);
+	if (MAX(step, 0.001f) >= maximum)
+		return maximum;
+	return step <= 0.001f ? 0.001f : step;
+}
+
+static real spec_h3_dash_ticks(struct spec_h3_dash const *dash, real value)
+{
+	real rate = spec_h3_dash_rate(value, dash->count, dash->fast), adjustment = MAX((rate * 2.0f + rate * 3.0f) * 0.5f, 0.0f);
+
+	if (rate >= 0.001f)
+		return MAX((value - (adjustment + rate * 2.0f)) / rate + 6.0f, 0.0001f);
+	return 6.0f;
+}
+
+/* (predict_impact) where to go: *impact, the way there (unit), how far, and the updates it takes */
+static void spec_h3_dash_predict(struct spec_h3_dash const *dash, real_point3d const *from, real_point3d const *target, real target_radius,
+	real_vector3d const *target_velocity, real_vector3d const *forward, real_point3d *impact, real_vector3d *direction, real *distance,
+	real *ticks)
+{
+	real_vector3d offset, predicted;
+	real length, lead, rate, capped, squared;
+
+	vector_from_points3d(from, target, &offset);
+	length = magnitude3d(&offset);
+	if (length > 0.0001f)
+	{
+		real shortened;
+
+		lead = MAX(target_radius - (dash->lead && !dash->fast ? 0.1f : 0.0f), 0.0f);
+		shortened = MAX(length - (lead + (dash->fast ? 0.15f : 0.1f)), 0.0001f);
+		scale_vector3d(&offset, shortened / length, &offset);
+		length = shortened;
+	}
+	else
+		length = 0.0001f;
+	rate = spec_h3_dash_ticks(dash, length);
+	capped = MIN(rate, 3.0f);
+	/* (the target's motion over those updates, world units a second) */
+	scale_vector3d(target_velocity, capped / TICKS_PER_SECOND, &predicted);
+	squared = dot_product3d(&predicted, &predicted);
+	if (squared > 0.25f)
+		scale_vector3d(&predicted, 0.5f / sqrtf(squared), &predicted);
+	add_vectors3d(&predicted, &offset, direction);
+	*distance = MAX(magnitude3d(direction), 0.0001f);
+	*ticks = spec_h3_dash_ticks(dash, *distance);
+	impact->x = from->x + direction->i, impact->y = from->y + direction->j, impact->z = from->z + direction->k;
+	if (normalize3d(direction) == 0.0f)
+		*direction = *forward;
+}
+
+/* (clamp_velocity) VELOCITY (world units a second) held near the dash's starting velocity as it ends */
+static void spec_h3_dash_clamp(struct spec_h3_dash const *dash, real_vector3d *velocity)
+{
+	real speed = magnitude3d(velocity), top = magnitude3d(&dash->initial_velocity) + 0.8f, across;
+	real_vector3d offset, previous;
+
+	if (speed > top)
+		scale_vector3d(velocity, top / speed, velocity);
+	previous = *velocity;
+	vector_from_points3d((real_point3d const *)velocity, (real_point3d const *)&dash->initial_velocity, &offset);
+	across = normalize3d(&offset);
+	if (across > 1.2f)
+	{
+		real excess = across - 1.2f, back = -dot_product3d(&previous, &offset);
+
+		if (back <= excess)
+			excess = back;
+		if (excess > 0.0f)
+			point_from_line3d((real_point3d const *)&previous, &offset, excess, (real_point3d *)velocity);
+	}
+	if (velocity->k - dash->initial_velocity.k > 0.3f)
+		velocity->k = dash->initial_velocity.k + 0.3f;
+}
+
+/* a biped's feet for the dash: the bottom of its capsule (biped_get_melee_target_physics_pill less its radius) */
+static void spec_h3_dash_feet(long object_index, real_point3d *feet, real *radius)
+{
+	real height = 0.0f;
+
+	*radius = 0.0f;
+	if (object_get_type(object_index) == _object_type_biped)
+	{
+		biped_get_physics_pill(object_index, feet, &height, radius);
+		feet->z -= *radius;
+	}
+	else
+		*feet = object_get(object_index)->object.position;
+}
+
+static void spec_h3_dash_start(long slot, struct unit_datum const *unit, long target_index)
+{
+	struct spec_h3_dash *dash = &spec_lunge[slot].dash;
+	struct unit_datum const *target = unit_try_and_get(target_index);
+	real_vector3d velocity;
+
+	memset(dash, 0, sizeof(*dash));
+	scale_vector3d(&unit->object.translational_velocity, TICKS_PER_SECOND, &velocity);
+	limit3d(&velocity, 1.5f);
+	dash->initial_velocity = velocity;
+	dash->lead = target && target->unit.player_index != NONE;
+}
+
+/* one update of the dash: the striker's velocity for it; FALSE when it is over */
+static boolean spec_h3_dash_update(long slot, struct unit_datum *unit, struct object_datum const *target)
+{
+	struct spec_h3_dash *dash = &spec_lunge[slot].dash;
+	real_point3d from, to, impact;
+	real_vector3d target_velocity, direction, displacement, out;
+	real from_radius, to_radius, distance, ticks, tick = 1.0f / TICKS_PER_SECOND;
+	boolean finished = FALSE;
+
+	spec_h3_dash_feet(spec_lunge[slot].unit, &from, &from_radius);
+	spec_h3_dash_feet(spec_lunge[slot].target, &to, &to_radius);
+	scale_vector3d(&target->object.translational_velocity, TICKS_PER_SECOND, &target_velocity);
+	spec_h3_dash_predict(dash, &from, &to, to_radius, &target_velocity, &unit->unit.aiming_vector, &impact, &direction, &distance, &ticks);
+	/* (his own velocity now, world units a second) */
+	scale_vector3d(&unit->object.translational_velocity, TICKS_PER_SECOND, &out);
+	if (!dash->initialized)
+	{
+		dash->initial_speed = dot_product3d(&target_velocity, &direction);
+		dash->target = impact;
+		dash->direction = direction;
+		dash->target_velocity = target_velocity;
+		dash->distance = distance;
+		dash->duration = MIN(30, (long)((dash->fast ? 6.0f : 2.0f) + ticks + 0.5f));
+		dash->rate = spec_h3_dash_rate(distance, dash->count, dash->fast);
+		out.i = out.j = out.k = 0.0f;
+		dash->initialized = TRUE;
+	}
+	else
+	{
+		real cosine = PIN(dot_product3d(&dash->direction, &direction), -1.0f, 1.0f), angular = acosf(cosine) * TICKS_PER_SECOND;
+
+		if (distance < 5.0f && angular < 18.849556f)
+		{
+			real along = MAX(dot_product3d(&out, &dash->direction), 0.0f);
+
+			point_from_line3d((real_point3d const *)&out, &dash->direction, -along, (real_point3d *)&out);
+			point_from_line3d((real_point3d const *)&out, &direction, along, (real_point3d *)&out);
+			dash->target = impact;
+			dash->direction = direction;
+			dash->target_velocity = target_velocity;
+			dash->distance = distance;
+			if (!dash->decelerating)
+			{
+				dash->rate = MAX(dash->rate, spec_h3_dash_rate(distance, dash->count, dash->fast));
+				dash->duration = MAX(dash->duration, MIN(30, (long)((dash->fast ? 6.0f : 2.0f) + distance + 0.5f)));
+			}
+		}
+		else
+			dash->initialized = FALSE;
+	}
+	if (dash->initialized)
+	{
+		real rate = dash->rate, acceleration = rate / 3.0f, stopping = MAX(rate * 2.0f * 0.0f + rate * 3.0f * 0.5f, 0.0f);
+		real speed, relative_speed, relative_distance = 0.0f, current_stopping, next, next_stopping;
+
+		scale_vector3d(&out, tick, &displacement);
+		speed = dot_product3d(&displacement, &dash->direction);
+		relative_speed = -dot_product3d(&dash->target_velocity, &dash->direction) * tick;
+		current_stopping = MAX((speed * 2.0f + speed * 3.0f) * 0.5f, 0.0f);
+		next = speed + acceleration;
+		next_stopping = MAX((next * 3.0f + (next + speed)) * 0.5f, 0.0f);
+		if (relative_speed > 0.0f || dash->lead || dash->fast)
+			relative_distance = relative_speed * 1.5f;
+		if (rate < 0.001f)
+		{
+			dash->remaining = 0;
+			dash->decelerating = dash->finished = TRUE;
+		}
+		else if (!dash->decelerating && dash->distance > current_stopping + relative_distance && (real)(dash->duration - dash->elapsed) > 3.0f)
+		{
+			if (dash->elapsed < 3 && dash->distance > next_stopping + relative_distance)
+			{
+				real increase = rate - speed <= acceleration ? rate - speed : acceleration;
+				real to_cruise;
+
+				point_from_line3d((real_point3d const *)&displacement, &dash->direction, increase, (real_point3d *)&displacement);
+				to_cruise = (3.0f - (real)dash->elapsed) * ((increase + speed + rate) * 0.5f) + stopping;
+				dash->remaining = (long)((real)(long)(floorf((dash->distance - to_cruise) / rate) + 0.5f) + (3.0f - (real)dash->elapsed) + 2.0f);
+			}
+			else
+				dash->remaining = (long)((real)(long)(floorf((dash->distance - stopping) / rate) + 0.5f) + 2.0f);
+		}
+		else
+		{
+			real_vector3d way = displacement;
+			real length = normalize3d(&way);
+
+			if (!dash->decelerating)
+			{
+				real minimum = PIN(dash->initial_speed * 1.5f, 0.0f, 3.5f) * tick, relative_minimum = MAX(relative_speed * -1.5f, 0.0f);
+
+				dash->decelerating = TRUE;
+				dash->minimum_speed = minimum <= relative_minimum ? minimum : relative_minimum;
+				dash->deceleration = (length - dash->minimum_speed) / 3.0f;
+				if (dash->deceleration <= 0.0001f)
+					dash->finished = TRUE;
+			}
+			if (dash->finished || length < dash->minimum_speed)
+			{
+				dash->remaining = 0;
+				dash->finished = TRUE;
+			}
+			else if (length - dash->deceleration < dash->minimum_speed)
+			{
+				dash->remaining = 0;
+				dash->finished = TRUE;
+				point_from_line3d((real_point3d const *)&displacement, &way, -(length - dash->minimum_speed), (real_point3d *)&displacement);
+			}
+			else
+			{
+				point_from_line3d((real_point3d const *)&displacement, &way, -dash->deceleration, (real_point3d *)&displacement);
+				dash->remaining = (long)(floorf(length / dash->deceleration - 0.5f) + 0.5f);
+			}
+		}
+		scale_vector3d(&displacement, TICKS_PER_SECOND, &out);
+	}
+	dash->elapsed++;
+	if (dash->distance > 5.0f || !dash->initialized || dash->finished || dash->remaining <= 0 || dash->elapsed >= dash->duration + 6)
+		finished = TRUE;
+	/* (this engine's: no further than where the bodies touch) */
+	{
+		real dx = to.x - from.x, dy = to.y - from.y, gap = sqrtf(dx * dx + dy * dy) - spec_lunge[slot].contact;
+		real across = sqrtf(out.i * out.i + out.j * out.j) * tick;
+
+		if (gap <= 0.002f)
+			finished = TRUE, out.i = out.j = 0.0f;
+		else if (across > gap)
+			scale_vector3d(&out, gap / across, &out);
+	}
+	if (finished)
+		spec_h3_dash_clamp(dash, &out);
+	unit->object.translational_velocity.i = out.i * tick;
+	unit->object.translational_velocity.j = out.j * tick;
+	if (!finished)
+	{
+		real_vector3d level = out;
+
+		level.k = 0.0f;
+		if (normalize3d(&level) > 0.0f)
+		{
+			/* (+ the ground's braking this update: 0.32 wu/s an update, the player's ramp with the stick let go) */
+			unit->object.translational_velocity.i += level.i * 0.32f / TICKS_PER_SECOND;
+			unit->object.translational_velocity.j += level.j * 0.32f / TICKS_PER_SECOND;
+		}
+	}
+	SET_FLAG(unit->object.flags, _object_at_rest_bit, FALSE);
+	if (sw.log)
+		platform_log("h3 dash %ld: update %ld of %ld: %.3f wu to go, rate %.3f wu an update, speed %.2f wu/s across the ground%s", (long)game_time_get(),
+			dash->elapsed, dash->duration, dash->distance, dash->rate, sqrtf(out.i * out.i + out.j * out.j), finished ? ": over" : "");
+	return !finished;
+}
+
 /* (MELEE_PYRAMID) one update of the lunge up to the target: the speed climbs a third of its peak an update, holds,
 and from where what is left is its braking distance - or four updates before its time is up - falls off a quarter of
 the way to a walk's 0.75 wu/s an update; over when the bodies touch, he has slowed to that, or its time is up */
 static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_datum const *target)
 {
+	if (h3_level_direct_loaded())
+	{
+		/* (Halo 3's dash, above; over: its last velocity stands, no stop the update after) */
+		if (!spec_h3_dash_update(slot, unit, target))
+			spec_lunge[slot].left = 0;
+		return;
+	}
+	{
 	real dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
 	real d = sqrtf(dx * dx + dy * dy), gap = d - spec_lunge[slot].contact, slow = 0.75f / TICKS_PER_SECOND, step;
 
@@ -2061,6 +2366,7 @@ static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_da
 	spec_lunge[slot].count++;
 	if (spec_lunge[slot].braking && spec_lunge[slot].speed <= slow + 0.0001f)
 		spec_lunge[slot].left = -1;
+	}
 }
 
 /* MELEE_REACH: whether a strike may lunge at a target, Halo 2's rule (read in Kirk's Halo 2 decompilation, the
@@ -2136,6 +2442,28 @@ static void spec_melee_measure_along(long biped_index, struct unit_datum const *
 	}
 	else
 		base = other->object.position;
+	/* (Halo 3: the striker's side of the reach test - biped_calculate_melee_target_parameters, bipeds.cpp:1684: in the
+	air or not, and the target's pitch from his feet to the target's, the bottoms of their capsules, across his ground) */
+	if (h3_level_direct_loaded())
+	{
+		real_point3d from;
+		real from_height = 0.0f, from_radius = 0.0f, d;
+		real_vector3d feet;
+
+		spec_h3_striker.blade = spec_h3_energy_blade(biped_index);
+		spec_h3_striker.airborne = !(unit->object.type == _object_type_biped) || spec_biped_airborne(unit);
+		spec_h3_striker.ground_pitch = 0.0f;
+		if (!spec_h3_striker.airborne)
+		{
+			struct biped_datum const *biped = (struct biped_datum const *)unit;
+
+			biped_get_physics_pill(biped_index, &from, &from_height, &from_radius);
+			feet.i = base.x - from.x, feet.j = base.y - from.y;
+			feet.k = (base.z - radius) - (from.z - from_radius);
+			if ((d = normalize3d(&feet)) > 0.0f)
+				spec_h3_striker.ground_pitch = asinf(PIN(dot_product3d(&feet, &biped->biped.ground_plane.n), -1.0f, 1.0f));
+		}
+	}
 	aim_point = base;
 	if (eye.z > base.z + height)
 		aim_point.z = base.z + height;
@@ -2218,18 +2546,36 @@ static void spec_lunge_turn(long slot, struct unit_datum *unit)
 
 	if (local == NONE || !object_try_and_get(spec_lunge[slot].target))
 		return;
+	real yaw0 = 0.0f;
+	boolean reachable;
+
+	spec_h3_striker.turning = TRUE;
 	spec_melee_measure_along(spec_lunge[slot].unit, unit, spec_lunge[slot].target, &spec_lunge[slot].aim0, &gap, &yaw, &pitch);
-	if (!spec_melee_reachable_here(gap, yaw, pitch, spec_lunge[slot].lunges))
-		return;
+	reachable = spec_melee_reachable_here(gap, yaw, pitch, spec_lunge[slot].lunges);
+	yaw0 = yaw;
 	/* (his aim now: the look he is given, which the unit's aim follows an update later) */
 	player_control_get_facing_direction(local, &facing);
-	spec_melee_measure_along(spec_lunge[slot].unit, unit, spec_lunge[slot].target, &facing, &gap, &yaw, &pitch);
-	if (!spec_melee_reachable_here(gap, yaw, pitch, spec_lunge[slot].lunges))
+	if (reachable)
+	{
+		spec_melee_measure_along(spec_lunge[slot].unit, unit, spec_lunge[slot].target, &facing, &gap, &yaw, &pitch);
+		reachable = spec_melee_reachable_here(gap, yaw, pitch, spec_lunge[slot].lunges);
+	}
+	spec_h3_striker.turning = FALSE;
+	if (!reachable)
 		return;
 	turn = h2_spec_melee_turn_step(yaw);
-	/* (Halo 3 turns twice as fast as Halo 2: up to 1080 degrees a second) */
+	/* (Halo 3: biped_update_melee_turning, bipeds.cpp:2866 - the aim turns across at most 9.42 rad/s, 18 degrees an
+	update, as Halo 2's does, and no farther than 50 degrees from the aim the lunge began with. (An earlier rule turned it
+	twice as fast; 18.85 rad/s is the lunge's own limit on how fast its target may swing about the striker,
+	character_physics_mode_melee.cpp's g_melee_maximum_angular_speed, not a turn rate.) Retail turns the pitch too, from
+	15 degrees down to 25 up of the starting aim: not here, the yaw only, as before) */
 	if (h3_level_direct_loaded())
-		turn = PIN(yaw, -18.849556f / TICKS_PER_SECOND, 18.849556f / TICKS_PER_SECOND);
+	{
+		real moved = yaw0 - yaw;
+
+		turn = PIN(yaw, -0.87266463f - moved, 0.87266463f - moved);
+		turn = PIN(turn, -9.424778f / TICKS_PER_SECOND, 9.424778f / TICKS_PER_SECOND);
+	}
 	if (fabsf(turn) < 0.0001f)
 		return;
 	turned.i = facing.i * cosf(turn) - facing.j * sinf(turn);
@@ -2359,6 +2705,12 @@ static void spec_lunge_start(long biped_index)
 		spec_lunge[slot].left = 1;
 		spec_lunge[slot].aim0 = unit->unit.aiming_vector;
 		spec_lunge[slot].step = gap;
+		if (h3_level_direct_loaded())
+		{
+			/* (Halo 3's dash: at most 30 updates and 6 more) */
+			spec_lunge[slot].duration = 30;
+			spec_h3_dash_start(slot, unit, best);
+		}
 		if (sw.log)
 			platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: the %.2f wu between the bodies (they touch at %.2f), at most %.3f wu an update, %d updates",
 				(long)game_time_get(), (unsigned long)best, best_distance, gap, contact, peak, (int)spec_lunge[slot].duration);
@@ -2551,7 +2903,7 @@ vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870: k_flip_timeout
 2.0, k_flip_upright_threshold 0.9, k_flip_strength 0.3 at vehicles.cpp:297-310): the action button
 offers a flip for any overturned vehicle (overturned as this engine
 already tests it, from the globals' flipping angle) that is not already
-flipping and is not carried by another object, driver or not, when the
+flipping, has no driver and is not carried by another object, when the
 player's bounding sphere is within 0.2 wu of touching the vehicle's. The
 flip is the same spin as this engine's (0.3 of the tag's flipping
 angular velocity, about the side or forward axis by the approach), but

@@ -214,6 +214,12 @@ struct title_results_game
 /* (title_results.c) the document as JSON, malloc'd and terminated, its
 length in *length; NULL out of memory */
 char *title_results_json(struct title_results_game const *game, size_t *length);
+/* a copy's own result of the game (title-results.md, "Each copy's own
+result"): the scoreboard as this copy saw it, its own players (local, of
+local_count slots of game's players) marked, for the services' agreement
+check against the host's document. No statistics, events or machines.
+Malloc'd and terminated as title_results_json's */
+char *title_results_own_json(struct title_results_game const *game, int const *local, int local_count, size_t *length);
 /* the document let go, with the allocator title_results.c was built with
 (the game's, in the game; the C library's, in the host test) */
 void title_results_free(char *json);

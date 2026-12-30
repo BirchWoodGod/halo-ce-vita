@@ -136,6 +136,21 @@ int delta_presence_fields_lobby(char *fields, int size, int title, int activity,
 	return length + added;
 }
 
+int delta_presence_add_voice(char *fields, int size, int length, int title, int voice)
+{
+	int added;
+
+	if (!fields || length < 0 || !voice || !delta_title_field(titles_known(title)))
+		return length;
+	added = snprintf(fields + length, (size_t)(size - length), ", \"voice\": true");
+	if (added < 0 || added >= size - length)
+	{
+		fields[0] = 0;
+		return -1;
+	}
+	return length + added;
+}
+
 /* whether text is a key: [a-z0-9_], 1 to DELTA_PRESENCE_KEY_SIZE - 1 of them */
 static int presence_key_valid(const char *text)
 {
@@ -191,6 +206,49 @@ int delta_presence_detail_fields(char *fields, int size, int title, const struct
 		length += added;
 	}
 	return length;
+}
+
+static const char *const difficulty_keys[] = { "easy", "normal", "heroic", "legendary" };
+
+const char *delta_presence_difficulty_key(int difficulty)
+{
+	return difficulty >= 0 && difficulty < 4 ? difficulty_keys[difficulty] : "";
+}
+
+const char *delta_presence_difficulty_words(const char *key)
+{
+	static const char *const words[] = { "Easy", "Normal", "Heroic", "Legendary" };
+	int index;
+
+	for (index = 0; key && index < 4; index++)
+	{
+		if (!strcmp(key, difficulty_keys[index]))
+			return words[index];
+	}
+	return "";
+}
+
+const char *delta_presence_game_type_words(const char *key)
+{
+	static const struct
+	{
+		const char *key;
+		const char *words;
+	} types[] =
+	{
+		{ "slayer", "Slayer" }, { "team_slayer", "Team Slayer" }, { "ctf", "Capture the Flag" },
+		{ "oddball", "Oddball" }, { "king", "King of the Hill" }, { "race", "Race" }, { "bomb", "Bomb" },
+		{ "grifball", "Grifball" }, { "juggernaut", "Juggernaut" }, { "assault", "Assault" },
+		{ "territories", "Territories" }, { "vip", "VIP" }, { "infection", "Infection" },
+	};
+	int index;
+
+	for (index = 0; key && index < (int)(sizeof(types) / sizeof(types[0])); index++)
+	{
+		if (!strcmp(key, types[index].key))
+			return types[index].words;
+	}
+	return "";
 }
 
 int delta_presence_due(struct delta_presence_schedule *schedule, const char *fields, unsigned long now)

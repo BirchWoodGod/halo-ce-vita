@@ -1644,6 +1644,10 @@ it is no grant of that player's, on Delta, by the home network's keys */
 int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer);
 int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
 	const unsigned char *issuer_data);
+/* a local player's own plate in a title (0 to 7) from its grant, checked
+against the home network's root keys with no game (the menus': Halo 2's
+access level for its playlists); -1 with no grant that checks */
+int delta_peer_game_local_plate(int local_player, int title);
 /* armor unlocks (port/linux/src/armor_unlock_rules.h): whether a player
 proves staff, an account mark on a certificate of the home network checked
 against its root keys (own: this machine's local_player, from its own

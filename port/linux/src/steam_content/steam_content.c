@@ -2679,7 +2679,10 @@ void steam_content_sign_out(void)
 		free(old);
 		old = NULL;
 	}
-	if (old && old->account[0])
+	/* (the store's entry only when this sign-in is there: a sign-in kept in
+	its file alone - a test tool's, file_only - leaves the store's, which
+	may be another program's sign-in to the same account) */
+	if (old && old->account[0] && old->in_store)
 		sc_secret_delete(old->account);
 	if (sign_in_path(path, sizeof(path)))
 		remove_file(path);

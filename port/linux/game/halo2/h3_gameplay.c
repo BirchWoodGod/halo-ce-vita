@@ -417,16 +417,179 @@ void h3_gameplay_starting_weapon_place(long unit_index, struct object_placement_
 	placement->position = unit->object.bounding_sphere_center;
 }
 
-void h3_gameplay_map_loaded(void)
+#include "h3_cache.h"
+#include "scenario/scenario.h"
+#include "game/game.h"
+
+void platform_log(char const *format, ...);
+
+/* the level's own Halo 3 file, opened by the level's name as loaded: a cache of its own (h3_level_map_open opens a new
+one each call), which the caller closes with h3_cache_close */
+static struct h3_cache *gp_level_cache(char const *map_name)
 {
+	char why[H3_CACHE_WHY_SIZE];
+	struct h3_cache *cache;
+
+	why[0] = 0;
+	cache = map_name && map_name[0] ? h3_level_map_open(map_name, why, sizeof(why)) : NULL;
+	if (!cache)
+		platform_log("h3 gameplay: the level's file not open (%s: %s)", map_name ? map_name : "no name", why);
+	return cache;
+}
+
+/* the level's own globals (matg, MCC's layout - a 360 file's is translated as it is read, h3_cache.c -), its first element of
+a block at offset (element_size each): its address, 0 none */
+static unsigned long gp_globals_element(struct h3_cache *cache, unsigned long offset, unsigned long element_size)
+{
+	long tag = cache ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count = 0;
+	struct h3_cache_tag t;
+	unsigned long elements = 0;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address || !h3_cache_block(cache, t.address + offset, element_size, &count, &elements) ||
+		count < 1)
+	{
+		return 0;
+	}
+	return elements;
+}
+
+/* Halo 3's magnetism, from the level's globals. Halo 3: player_control_get_controller_input
+(tu/blamlibxbox/player_control.cpp:1188-1203, Aaron Summers' Halo 3 decomp at f0728e3) slows the look by
+1 - PIN(magnetism_scale, 0, 1) * the target's score and adds the target's turn rate times PIN(magnetism_limit, 0, 1) *
+that score, the rate held to +-pi a second (yaw) and +-pi/2 (pitch): player_control.c's magnetism term for term (its
+6 and 3 degrees a tick are the same limits at 30 ticks a second), so only the numbers were this engine's own. They are
+the globals' player control block's first three floats (s_player_control_constants magnetism_scale, magnetism_limit and
+aim_assist_scale, include/game/player_control_constants.h: MCC's block at 0x404, 0x6C each, the 360's 0x84), written
+here over the kit's (the Halo CE globals the level is played with). Kept as this engine has it: no magnetism with the
+mouse (player_control.c; the original game had none) */
+static void gp_magnetism_apply(struct h3_cache *cache, struct game_globals *globals)
+{
+	struct game_globals_player_control *control;
+	unsigned long element = gp_globals_element(cache, 0x404, 0x6C);
+	float scale, limit, target_scale;
+
+	if (!element || !globals || globals->player_control.count < 1 ||
+		!(control = TAG_BLOCK_GET_ELEMENT(&globals->player_control, 0, struct game_globals_player_control)))
+	{
+		platform_log("h3 player control: no globals read (%s), the kit's magnetism kept", !cache ? "no level file" : !element ? "no block" : "no kit block");
+		return;
+	}
+	scale = h3_cache_readf(cache, element + 0x0);
+	limit = h3_cache_readf(cache, element + 0x4);
+	target_scale = h3_cache_readf(cache, element + 0x8);
+	platform_log("h3 player control: the kit's magnetism friction %.3f adhesion %.3f inconsequential %.3f; the level's %.3f %.3f %.3f",
+		control->magnetism_friction, control->magnetism_adhesion, control->magnetism_inconsequential_target_scale, scale, limit,
+		target_scale);
+	if (!(scale >= 0.0f && scale <= 1.0f && limit >= 0.0f && limit <= 1.0f && target_scale >= 0.0f && target_scale <= 1.0f))
+		return;
+	control->magnetism_friction = scale;
+	control->magnetism_adhesion = limit;
+	control->magnetism_inconsequential_target_scale = target_scale;
+}
+
+/* the level's own globals' player information (MCC's block at 0x434, 0xC0 each; the 360's 0x158, 0x184 each), as
+read at its load: its sneak forward speed (world units a second; 0 not read) */
+static struct { real sneak_forward; } gp_information;
+
+static void gp_player_information_read(struct h3_cache *cache)
+{
+	unsigned long element = gp_globals_element(cache, 0x434, 0xC0);
+
+	gp_information.sneak_forward = element ? h3_cache_readf(cache, element + 0x14) : 0.0f;
+	if (!(gp_information.sneak_forward > 0.0f && gp_information.sneak_forward < 10.0f))
+		gp_information.sneak_forward = 0.0f;
+}
+
+real h3_gameplay_sneak_forward(void)
+{
+	return gp_information.sneak_forward;
+}
+
+void h3_gameplay_map_loaded(char const *map_name)
+{
+	struct h3_cache *cache = gp_level_cache(map_name);
+	/* (the kit's globals, as loaded: scenario.c sets global_game_globals only after this) */
+	long globals_index = tag_loaded(GAME_GLOBALS_TAG, "globals\\globals");
+	struct game_globals *globals = globals_index != NONE ? game_globals_definition_get(globals_index) : NULL;
+
 	/* (the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c) */
 	void h3_weapons_grenade_damage_apply(void);
+	void h3_placement_rules_map_loaded(void);
 
 	h3_weapons_grenade_damage_apply();
+	gp_magnetism_apply(cache, globals);
+	gp_player_information_read(cache);
+	if (getenv("HALO_H3_GLOBALS_LOG"))
+	{
+		unsigned long e = gp_globals_element(cache, 0x434, 0xC0);
+		struct game_globals *g = globals;
+
+		if (e)
+			platform_log("h3 player information: walk %.3f run %.3f %.3f %.3f accel %.3f sneak %.3f %.3f %.3f accel %.3f air %.3f stun %.3f %.3f %.3f",
+				h3_cache_readf(cache, e), h3_cache_readf(cache, e + 4), h3_cache_readf(cache, e + 8), h3_cache_readf(cache, e + 12),
+				h3_cache_readf(cache, e + 16), h3_cache_readf(cache, e + 20), h3_cache_readf(cache, e + 24), h3_cache_readf(cache, e + 28),
+				h3_cache_readf(cache, e + 32), h3_cache_readf(cache, e + 36), h3_cache_readf(cache, e + 0x34), h3_cache_readf(cache, e + 0x38),
+				h3_cache_readf(cache, e + 0x3C));
+		if (g && g->player_information.count > 0)
+		{
+			struct game_globals_player_information const *p =
+				TAG_BLOCK_GET_ELEMENT(&g->player_information, 0, struct game_globals_player_information);
+
+			platform_log("h3 player information: the kit's walk %.3f run %.3f %.3f %.3f accel %.3f sneak %.3f %.3f %.3f accel %.3f air %.3f mp %.3f",
+				p->walking_speed, p->run_forward_speed, p->run_backward_speed, p->run_sideways_speed, p->run_acceleration,
+				p->sneak_forward_speed, p->sneak_backward_speed, p->sneak_sideways_speed, p->sneak_acceleration, p->airborne_acceleration,
+				p->multiplayer_only_speed_muliplier);
+		}
+	}
+	/* (closed here, its numbers read: left open it held the shared 360 tag translation for good, h3_cache.c) */
+	h3_cache_close(cache);
+	/* (the map's scenery and crates placed for the other kind of game: h3_placement_rules.c) */
+	h3_placement_rules_map_loaded();
 	if (getenv("HALO_H3_GRAVITY") && !atoi(getenv("HALO_H3_GRAVITY")))
 		return;
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
+}
+
+#include "game/game.h"
+
+/* (network_distributed.c, the host taking a client's word for where its player's unit is on foot) how far from the
+host's copy it is taken, and how near it is blended rather than moved: Halo 3's simulation_evaluate_position_update
+(tu/networkinglibxbox/simulation_game_internal.cpp:541, Aaron Summers' Halo 3 decomp at f0728e3), in its client
+prediction context: a prediction further than position_update_distance_remote (2.5 wu, network_configuration.cpp:425-428)
+is not taken, 2.5 times that within a second of the unit being in a phantom (a man cannon or a lift); one further than
+0.2 wu is moved to (a warp), one nearer has its velocity adjusted - blended here, as before. Halo CE's (ACCEPT 3.5, BLEND
+0.25) on anything but a Halo 3 game. The client's own correction, 3.0 wu, is already retail's
+position_update_distance for a biped in the predicted context, so it stays */
+boolean halo3_mode_active(void);
+boolean h2_phantoms_riding(long object_index);
+
+real h3_gameplay_position_accept(short player_index, long unit_index, real accept)
+{
+	/* (each player's last tick in a phantom, plus one: 0 never) */
+	static long phantom_tick[64];
+	long now = game_time_get();
+
+	if (!halo3_mode_active())
+		return accept;
+	accept = 2.5f;
+	if (player_index >= 0 && player_index < (short)NUMBEROF(phantom_tick))
+	{
+		long *last = &phantom_tick[player_index];
+
+		if (h2_phantoms_riding(unit_index))
+			*last = now + 1;
+		else if (*last > now + 1)
+			*last = 0;
+		if (*last > 0 && now - (*last - 1) < TICKS_PER_SECOND)
+			accept *= 2.5f;
+	}
+	return accept;
+}
+
+real h3_gameplay_position_blend(real blend)
+{
+	return halo3_mode_active() ? 0.2f : blend;
 }
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
@@ -456,6 +619,7 @@ void h3_gameplay_map_loaded(void)
 #include "physics/collisions.h"
 #include "physics/bsp3d.h"
 #include "h3_level.h"
+#include "../halo3/h3_placement_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -728,17 +892,15 @@ static struct
 	long object[MAXIMUM_OBJECTS_PER_MAP];
 	short stun_ticks[MAXIMUM_OBJECTS_PER_MAP];
 	real last_body[MAXIMUM_OBJECTS_PER_MAP];
-	/* ticks the shield has been full */
-	short full_ticks[MAXIMUM_OBJECTS_PER_MAP];
 } gr = { NONE, ~0UL };
 
-/* Halo 3's multiplayer body regeneration starts 90 ticks
-after the shield is full again (1/150 of the body a tick, the rate the
-rules already give: 5 s from empty); the measured
-timeline - blast at H, shield full at H+210, body rises from H+300 - puts the
-body's first tick 90 after the first tick the shield reads full: 90 here */
-#define GR_SPEC_BODY_DELAY 90
-
+/* Halo 3's body recharge, campaign and multiplayer alike: object_damage_update (tu/objectslibxbox/damage.cpp:4194, 0xdd9e0,
+Aaron Summers' Halo 3 decomp at f0728e3) runs the body on its own timer. A body hit of more than the model's minimum stun
+damage sets body_stun_ticks to its stun time (object_damage_body, damage.cpp:2816-2829); the timer runs down, and then
+the body refills at its recharge rate a second up to its recharge fraction. A shield hit alone does not touch it. (An
+earlier rule here waited, in multiplayer, for the shield to be full for 90 ticks: it was fitted to one measured blast -
+shield full at +210, body rising from +300 - which the body's own 10 s stun gives as well; it also paused the body for
+a shield-only hit, which Halo 3 does not.) Not ported: the difficulty's team scale on the rate (campaign) */
 static struct damage_resistance const *gr_resistance(struct object_datum const *object)
 {
 	struct object_definition const *definition = object_definition_get(object->definition_index);
@@ -753,9 +915,6 @@ static void gr_update(void)
 	extern unsigned long halo_map_generation;
 	struct object_iterator iterator;
 	struct object_datum *object;
-	boolean h3_spec_multiplayer(void);
-	boolean spec = h3_spec_multiplayer();
-
 	if (HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE")))
 		return;
 	if (gr.scenario != global_scenario_index || gr.generation != halo_map_generation)
@@ -780,7 +939,6 @@ static void gr_update(void)
 		{
 			gr.object[slot] = iterator.index;
 			gr.stun_ticks[slot] = 0;
-			gr.full_ticks[slot] = 0;
 			gr.last_body[slot] = object->object.body_vitality;
 		}
 		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.0f)
@@ -795,19 +953,7 @@ static void gr_update(void)
 			gr.stun_ticks[slot] = (short)(r->port_body_stun_time * TICKS_PER_SECOND + 0.5f);
 		}
 		fraction = r->port_body_recharge_fraction > 0.0f ? r->port_body_recharge_fraction : 1.0f;
-		if (spec && object->object.maximum_shield_vitality > 0.0f)
-		{
-			/* Halo 3: the shield full 90 ticks, then the body
-			(full: its 60th tick of refill leaves 0.9999997, the next reads 1.0;
-			counted from there, as Halo 3 counts it) */
-			if (object->object.shield_vitality < 0.9999f)
-				gr.full_ticks[slot] = 0;
-			else if (gr.full_ticks[slot] < GR_SPEC_BODY_DELAY)
-				gr.full_ticks[slot]++;
-			else if (object->object.body_vitality < fraction)
-				object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
-		}
-		else if (gr.stun_ticks[slot] > 0)
+		if (gr.stun_ticks[slot] > 0)
 			gr.stun_ticks[slot]--;
 		else if (object->object.body_vitality < fraction)
 			object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
@@ -4435,6 +4581,13 @@ int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, l
 	extern unsigned long halo_map_generation;
 	long now = (long)game_time_get();
 
+	/* (a placement for games of the other symmetry makes nothing in this one: h3_placement_rules.c) */
+	if (h3_level_direct_loaded() && equipment_index >= 0 && equipment_index < global_scenario_get()->netgame_equipment.count &&
+		h3_placement_rules_withheld(&TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_equipment, equipment_index,
+			struct scenario_netgame_equipment)->position.x))
+	{
+		return 0;
+	}
 	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
 		!powerup_collection(collection_index))
 	{
@@ -4476,6 +4629,12 @@ int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, l
 
 void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
 {
+	/* (a map variant's weapon: its rounds as its spare clips say, h3_placement_rules.c) */
+	if (h3_level_direct_loaded() && equipment_index >= 0 && equipment_index < global_scenario_get()->netgame_equipment.count)
+	{
+		h3_placement_rules_item_made(&TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_equipment, equipment_index,
+			struct scenario_netgame_equipment)->position.x, item_index);
+	}
 	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
 		powerup_spawns[equipment_index].item_index != NONE || powerup_spawns_tick != (long)game_time_get())
 	{
@@ -4643,6 +4802,7 @@ long h3_gameplay_powerup_in_reach(long unit_index, short n)
 
 void h3_gameplay_update(void)
 {
+	h3_placement_rules_update();
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
 	Guardian's player spawning with no weapon) */
 	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
