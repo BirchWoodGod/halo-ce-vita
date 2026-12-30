@@ -93,6 +93,9 @@ static struct
 	} bsps[VITA_CE_MAXIMUM_BSPS];
 } vita_ce_tags;
 
+void vita_ce_mcc_hud(unsigned char *tags, unsigned long base, unsigned long size, unsigned char *instances,
+	unsigned long tag_count);
+
 /* ---------- private code */
 
 static unsigned long word_at(void const *bytes)
@@ -198,6 +201,9 @@ boolean platform_ce_tags_read(void *tags, unsigned long size)
 		word_set(references + index * VITA_CE_BSP_REFERENCE_SIZE + 8, vita_ce_tags.bsps[index].placed);
 	vita_ce_tags.link = link;
 	vita_ce_tags.bsp_count = (long)bsp_count;
+	/* (an MCC map's HUD, laid out for a screen twice the Xbox's: vita_ce_hud.c) */
+	if (link == VITA_CE_LINK_MCC)
+		vita_ce_mcc_hud(bytes, VITA_CE_TAG_CACHE, size, instances, tag_count);
 	return TRUE;
 }
 
