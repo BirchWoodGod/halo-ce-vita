@@ -48,7 +48,8 @@ jobs:
           path: dist/chupathingyce-windows64-release
 
   macos:
-    runs-on: macos-15
+    # (Intel: the fork's arm64 Mac jobs waited 15 minutes for a runner and were cancelled)
+    runs-on: macos-15-intel
     timeout-minutes: 75
     env:
       CI_VITA_SETUP_TOOL: "1"
