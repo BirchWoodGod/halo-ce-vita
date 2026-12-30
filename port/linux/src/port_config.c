@@ -2165,12 +2165,16 @@ static const struct config_setting config_settings[] =
 		"Off plays as the Xbox did: the shot leaves at an angle." },
 #if HALO_MPBOTS
 	/* ---- the multiplayer bots (port/linux/game/mpbots.c, mpbots_lobby.c) */
-	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
+	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value,
+		_platform_all | _platform_xbox,
 		"Computer players (bots) in a split screen multiplayer game, or in a\n"
 		"system link game you host: 0 (the default) to 15 join its lobby with\n"
 		"the players, as far as the game has room. In a game you host, the\n"
-		"bots fill the slots left, so 15 fills a 16 player game." },
-	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value, _platform_all,
+		"bots fill the slots left, so 15 fills a 16 player game. On the\n"
+		"original Xbox, a build with the bots in it (Warthog's --xbox-bots)\n"
+		"takes their memory only while it hosts a game with them." },
+	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value,
+		_platform_all | _platform_xbox,
 		"Bots in the public internet games you host too (the ones anyone may\n"
 		"join from the game list). false (the default) keeps them to split\n"
 		"screen and system link games, and private ones." },
@@ -2180,19 +2184,23 @@ static const struct config_setting config_settings[] =
 		"leaving as each person joins. The game list counts people alone, and\n"
 		"a server with only bots waits as an empty one does. false (the\n"
 		"default): none, as before. Never on a matchmaking server." },
-	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
+	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value,
+		_platform_all | _platform_xbox,
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
 		"the players are not on." },
-	{ "mpbots.skill", _config_string, "\"normal\"", "HALO_MPBOTS_SKILL", _environment_value, _platform_all,
+	{ "mpbots.skill", _config_string, "\"normal\"", "HALO_MPBOTS_SKILL", _environment_value,
+		_platform_all | _platform_xbox,
 		"How well the bots play: \"easy\", \"normal\", \"heroic\" or \"legendary\",\n"
 		"scaled as Halo CE's difficulty scales its AI: how soon they react, how\n"
 		"well they aim and fire, their grenades and blows, their damage to\n"
 		"players and how much players' damage hurts them." },
-	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value, _platform_all,
+	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value,
+		_platform_all | _platform_xbox,
 		"The bots drive and ride the map's vehicles (Warthogs, Ghosts and\n"
 		"Scorpions) to goals a long way off; false keeps them on foot." },
-	{ "mpbots.routes", _config_string, "\"direct\"", "HALO_MPBOTS_ROUTES", _environment_value, _platform_all,
+	{ "mpbots.routes", _config_string, "\"direct\"", "HALO_MPBOTS_ROUTES", _environment_value,
+		_platform_all | _platform_xbox,
 		"The ways the bots go to their goals: \"direct\" (the shortest way),\n"
 		"\"lanes\" (the attackers spread over the map's side lanes, flanking) or\n"
 		"\"mixed\" (most direct, a few on the side lanes)." },
@@ -2657,6 +2665,25 @@ static const struct config_setting config_settings[] =
 		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
 		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
 		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
+	/* (halo3/h3_front_screens.inc and h3_front_scene.inc) */
+	{ "halo3.front_end", _config_string, "\"auto\"", "HALO_H3_FRONT_END", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3's menus: \"auto\" (the default) Halo 3's own where your files\n"
+		"have mainmenu.map (the Xbox 360's), else Chupathingy's own; \"chupathingy\"\n"
+		"Chupathingy's own with any files; \"basic\" the earlier plain menus.\n"
+		"MENU STYLE in Halo 3's Settings. At the next start." },
+	{ "halo3.menu_background", _config_string, "\"level\"", "HALO_H3_MENU_BACKGROUND", _environment_value,
+		_platform_all | _platform_when_used,
+		"Behind Chupathingy's own Halo 3 menus: \"level\" (the default) a live\n"
+		"multiplayer level of your files, the camera turning slowly over it,\n"
+		"and its views after a game, so the menus are back at once; \"live\" the\n"
+		"level every time (made again at each return); \"still\" the level held\n"
+		"still; \"plain\" none. At the next return to the menus." },
+	{ "halo3.menu_background_map", _config_string, "\"\"", "HALO_H3_MENU_BACKGROUND_MAP", _environment_value,
+		_platform_all | _platform_when_used,
+		"The multiplayer level behind Chupathingy's own Halo 3 menus, by its map's\n"
+		"file name (\"riverworld\", \"guardian\"...). Empty (the default): the\n"
+		"open-air level last played, else the first of them in your files." },
 	/* (halo2/h3_film.c) */
 	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
 		_platform_all | _platform_when_used,
@@ -6532,6 +6559,8 @@ static const struct
 	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
 	{ "halo2.menus", { "xbox", "mcc", NULL }, "\"xbox\"" },
 	{ "halo3.menus", { "xbox360", "mcc", NULL }, "\"xbox360\"" },
+	{ "halo3.front_end", { "auto", "chupathingy", "basic", NULL }, "\"auto\"" },
+	{ "halo3.menu_background", { "level", "live", "still", "plain", NULL }, "\"level\"" },
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },

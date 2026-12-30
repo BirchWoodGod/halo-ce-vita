@@ -37,6 +37,11 @@ enum
 	POSIX_UI_FONT_STEAM_DECK,
 	POSIX_UI_FONT_STEAM_CONTROLLER,
 	POSIX_UI_FONT_WIIU,
+	/* Saira Semi Condensed (port/assets/fonts, SIL OFL): the Online menu
+	style's faces, Medium for titles and Regular for rows (Halo 3 mode's own
+	front end, halo3/h3_front_screens.inc) */
+	POSIX_UI_FONT_ONLINE_TITLE,
+	POSIX_UI_FONT_ONLINE,
 
 	POSIX_UI_FONT_COUNT
 };

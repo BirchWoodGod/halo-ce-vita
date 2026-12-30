@@ -241,6 +241,31 @@ A team game needs at least two players. While only one player is waiting,
 the server skips ahead to the next game in the playlist that isn't a team
 game; if there isn't one, that player waits for a second.
 
+## Voting on the next game
+
+With `map_vote` on (`HALO_DEDICATED_MAP_VOTE=true`; off unless set, as the
+Xbox's host picked the next game), players vote on what to play next while
+the carnage report shows:
+
+- The server deals `map_vote_choices` of the playlist's games (3 unless
+  set, 2 to 6), never the one just played while there are others, and
+  says them in the chat: `!1 Blood Gulch, Team Slayer`, `!2 ...`.
+- Each Chupathingy player votes with `!1` to `!6`, and may change their
+  vote until `map_vote_seconds` are up (15 unless set). The most votes win;
+  a tie goes to the later choice, so a vote nobody answered plays the last
+  one.
+- With `map_vote_revotes` above 0, `!revote` is a choice too: when it has
+  more votes than every game, a fresh set is dealt (none of the last set's
+  while the playlist has enough) and the vote runs again.
+- The winner is said ("Next: Blood Gulch, Team Slayer (3 votes)") and the
+  report waits a few seconds more, then the lobby opens on it. The playlist
+  goes on after the game that won. A game an admin chose (`sv_map`) wins
+  over the vote.
+- Only games the server can play now are dealt, and a playlist with fewer
+  than two of them has no vote.
+
+Halo 2 servers vote the same way, on Xbox and MCC files alike.
+
 ## The playlists included
 
 | Playlist | Games |
