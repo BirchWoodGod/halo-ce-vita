@@ -30,9 +30,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 enum
 {
+#if defined(HALO_VITA)
+	/* (the Vita: the players a game of its holds at once, 16, and their
+	machines; 32 slots were 180 KB more of its static memory. A game whose
+	players left and others came after the 16th has the later ones' rows
+	left out, as past the 32nd on a PC) */
+	TITLE_RESULTS_PLAYERS = 16,
+	TITLE_RESULTS_TEAMS = 16,
+	TITLE_RESULTS_MACHINES = 17,
+#else
 	TITLE_RESULTS_PLAYERS = 32,
 	TITLE_RESULTS_TEAMS = 16,
 	TITLE_RESULTS_MACHINES = 32,
+#endif
 	TITLE_RESULTS_WEAPONS = 24,
 	TITLE_RESULTS_STATISTICS = 64,
 	TITLE_RESULTS_MEDALS = 64,
