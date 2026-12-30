@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #define WORKSHOP_LIST_ONLY
 #include "../src/workshop_browser.h"
+#include "../src/workshop_games.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -102,8 +103,8 @@ int main(void)
 	CHECK(!size[0]);
 	CHECK(!strcmp(workshop_browser_state_name(WORKSHOP_ITEM_DOWNLOADING), "Downloading"));
 
-	/* Steam's own details (GetPublishedFileDetails): only MCC's Halo CE items
-	(tag Halo1) are kept; MCC's Workshop mixes its games */
+	/* Steam's own details (GetPublishedFileDetails): only MCC's items of the
+	three games are kept (workshop_games.h); MCC's Workshop mixes its games */
 	{
 		static const char details[] =
 			"{\"response\":{\"result\":1,\"resultcount\":4,\"publishedfiledetails\":["
@@ -119,8 +120,10 @@ int main(void)
 			"\"tags\":[{\"tag\":\"Halo1\"}]},"
 			"{\"publishedfileid\":\"2\",\"result\":9}]}}";
 
-		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 3);
 		CHECK(workshop_browser_read_details_result(details, (int)strlen(details)) == 1);
+		CHECK(items[0].games == WORKSHOP_GAME_HALO1 && !strcmp(items[1].title, "Coldsnap") &&
+			items[1].games == WORKSHOP_GAME_HALO3 && items[2].games == WORKSHOP_GAME_HALO1);
 		{
 			/* an item Steam doesn't show (private, friends-only or removed):
 			result 9 and no fields, told apart from one of another game */
@@ -138,12 +141,12 @@ int main(void)
 			CHECK(workshop_browser_read_details_result("{\"response\":", 12) == -1);
 			CHECK(workshop_browser_read_details_result("<html>", 6) == -1);
 		}
-		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 2);
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 3);
 		CHECK(!strcmp(items[0].id, "2906110850") && !strcmp(items[0].title, "Aerial"));
 		CHECK(!strcmp(items[0].kind, "multiplayer") && items[0].tags == WORKSHOP_TAG_MULTIPLAYER && items[0].size == -1 && items[0].updated == 1700000000);
 		/* (a non-ASCII escape: its character; a picture's address dropped) */
 		CHECK(!strcmp(items[0].description, "A map\nabove \xC3\xA9 clouds"));
-		CHECK(!strcmp(items[1].id, "2886943774") && !strcmp(items[1].kind, "campaign") && items[1].size == 2265580503LL);
+		CHECK(!strcmp(items[2].id, "2886943774") && !strcmp(items[2].kind, "campaign") && items[2].size == 2265580503LL);
 		{
 			static const char plain[] = "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"5\","
 				"\"result\":1,\"consumer_app_id\":976730,\"title\":\"T\",\"description\":\"[h1]Hi[/h1]\\r\\nthere\","
@@ -266,6 +269,47 @@ int main(void)
 			CHECK(!strcmp(items[1].kind, "campaign") && items[1].tags == WORKSHOP_TAG_CAMPAIGN);
 		}
 		CHECK(workshop_browser_read_details("{\"nope\":1}", 10, items, 4) == -1);
+	}
+	{
+		/* Halo 2's and Halo 3's multiplayer items kept, each for its game;
+		their campaign-only items, Halo 2 Anniversary's (Halo2A) and ODST's
+		(Halo3ODST) never, whatever else they are tagged */
+		static const char details[] =
+			"{\"response\":{\"result\":1,\"publishedfiledetails\":["
+			"{\"publishedfileid\":\"3115799164\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Hemostasis\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"3663541185\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Permafrost\","
+			"\"tags\":[{\"tag\":\"Multiplayer\"},{\"tag\":\"Halo3\"}]},"
+			"{\"publishedfileid\":\"11\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"H2 missions\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Campaign\"}]},"
+			"{\"publishedfileid\":\"12\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"H2A map\","
+			"\"tags\":[{\"tag\":\"Halo2A\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"13\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"H2A tagged both\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Halo2A\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"14\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"ODST map\","
+			"\"tags\":[{\"tag\":\"Halo3ODST\"},{\"tag\":\"Halo3\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"15\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Lower case\","
+			"\"tags\":[{\"tag\":\"halo2\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"16\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Reach map\","
+			"\"tags\":[{\"tag\":\"HaloReach\"},{\"tag\":\"Multiplayer\"}]},"
+			"{\"publishedfileid\":\"17\",\"result\":1,\"consumer_app_id\":976730,\"title\":\"Both games\","
+			"\"tags\":[{\"tag\":\"Halo2\"},{\"tag\":\"Halo3\"},{\"tag\":\"Multiplayer\"}]}]}}";
+
+		CHECK(workshop_browser_read_details(details, (int)strlen(details), items, WORKSHOP_BROWSER_MAXIMUM_ITEMS) == 3);
+		CHECK(!strcmp(items[0].id, "3115799164") && items[0].games == WORKSHOP_GAME_HALO2 &&
+			items[0].tags == WORKSHOP_TAG_MULTIPLAYER && !strcmp(items[0].kind, "multiplayer"));
+		CHECK(!strcmp(items[1].id, "3663541185") && items[1].games == WORKSHOP_GAME_HALO3);
+		CHECK(!strcmp(items[2].id, "17") && items[2].games == (WORKSHOP_GAME_HALO2 | WORKSHOP_GAME_HALO3));
+		/* (the rule itself: refused tags win; the multiplayer-only games need Multiplayer) */
+		CHECK(workshop_games_kept(WORKSHOP_GAME_HALO1, 0, 0) == WORKSHOP_GAME_HALO1);
+		CHECK(workshop_games_kept(WORKSHOP_GAME_HALO2 | WORKSHOP_GAME_HALO3, 0, 0) == 0);
+		CHECK(workshop_games_kept(WORKSHOP_GAME_HALO1 | WORKSHOP_GAME_HALO3, 1, 1) == 0);
+		CHECK(workshop_game_of_tag("Halo3") == WORKSHOP_GAME_HALO3 && !workshop_game_of_tag("Halo3ODST") &&
+			workshop_game_tag_refused("Halo3ODST") && workshop_game_tag_refused("Halo2A") &&
+			!workshop_game_tag_refused("Halo2"));
+		CHECK(!strcmp(workshop_game_of(WORKSHOP_GAME_HALO2)->name, "HALO 2") && !workshop_game_of(8) &&
+			workshop_game_of(WORKSHOP_GAME_HALO1)->multiplayer_only == 0 &&
+			workshop_game_of(WORKSHOP_GAME_HALO3)->multiplayer_only == 1);
 	}
 	{
 		static const char page[] = "<a href=\"https://steamcommunity.com/sharedfiles/filedetails/?id=2906110850&searchtext=\">"

@@ -39,6 +39,12 @@ or "all" / "none" first.
 
 struct h2_cache;
 
+/* (h2_level.c) the name a tag's made bitmaps go under: its short name, with
+its folders where an earlier tag of its group has the same short name. Good
+until the fourth call after it */
+#define H2_MADE_TAG_NAME_SIZE 288
+char const *h2_made_tag_name(struct h2_cache *cache, long tag);
+
 /* ---------- constants */
 
 enum h2_map_source_kind
