@@ -13,21 +13,15 @@ for it:
 
 - Halo 2 and Halo 3 lists, matchmaking and game reports checked end to end
   ([#4120](https://github.com/ChupathingyCE/chupathingyce/issues/4120)).
-- Game options missing from the Play window
-  ([#4232](https://github.com/ChupathingyCE/chupathingyce/issues/4232)).
 - Halo 2: Turf's lit signs too bright, some spots too dark
   ([#4093](https://github.com/ChupathingyCE/chupathingyce/issues/4093)).
-- Halo 3: the in-game menu, light through walls, the HUD while zoomed, the
-  Banshee's handling and the Valhalla turret
+- Halo 3: the in-game menu and the HUD while zoomed
   ([#4102](https://github.com/ChupathingyCE/chupathingyce/issues/4102),
-  [#4101](https://github.com/ChupathingyCE/chupathingyce/issues/4101),
-  [#3855](https://github.com/ChupathingyCE/chupathingyce/issues/3855),
-  [#3841](https://github.com/ChupathingyCE/chupathingyce/issues/3841),
-  [#3842](https://github.com/ChupathingyCE/chupathingyce/issues/3842)).
+  [#3855](https://github.com/ChupathingyCE/chupathingyce/issues/3855)).
 - ODST from the Xbox 360 files
   ([#3845](https://github.com/ChupathingyCE/chupathingyce/issues/3845)).
 
-What isn't ready by Tuesday moves to the next milestone.
+What isn't ready for the launch moves to the next milestone.
 
 ## Early January
 
@@ -41,9 +35,8 @@ Small fixes and features that are close.
   ([#3915](https://github.com/ChupathingyCE/chupathingyce/issues/3915)).
 - **Halo 2 and Halo 3 co-op:** four players, online and split screen,
   finished ([#3856](https://github.com/ChupathingyCE/chupathingyce/issues/3856)).
-- **Halo 3:** faster loading on Construct, and the loading screen that sits
-  at 89% ([#4124](https://github.com/ChupathingyCE/chupathingyce/issues/4124),
-  [#4048](https://github.com/ChupathingyCE/chupathingyce/issues/4048)).
+- **Halo 3:** faster loading on Construct
+  ([#4124](https://github.com/ChupathingyCE/chupathingyce/issues/4124)).
 - **Networking:** Halo 2 and Halo 3 behave the same on every set of files
   ([#3758](https://github.com/ChupathingyCE/chupathingyce/issues/3758)),
   with the Delta mark and bot counts in lists and lobbies
@@ -55,15 +48,13 @@ Small fixes and features that are close.
   players have asked for, rebuilt in our own code
   ([#3759](https://github.com/ChupathingyCE/chupathingyce/issues/3759) and
   the batches after it).
-- **Consoles:** the original Xbox hosting internet games, and up to 4 bots
+- **Consoles:** the original Xbox's online hosting finished, and up to 4 bots
   in the games a console hosts
   ([#2747](https://github.com/ChupathingyCE/chupathingyce/issues/2747),
   [#2742](https://github.com/ChupathingyCE/chupathingyce/issues/2742)).
-- **Platforms:** Steam Deck controller fixes and the Linux AppImage's
-  restart crash
-  ([#1819](https://github.com/ChupathingyCE/chupathingyce/issues/1819),
-  [#1241](https://github.com/ChupathingyCE/chupathingyce/issues/1241),
-  [#3854](https://github.com/ChupathingyCE/chupathingyce/issues/3854)).
+  (0.9.3a already gives an Xbox host room for 8 players online.)
+- **Platforms:** the Linux AppImage's restart crash
+  ([#3854](https://github.com/ChupathingyCE/chupathingyce/issues/3854)).
 - **RecompLauncher** follow-ups
   ([#4052](https://github.com/ChupathingyCE/chupathingyce/issues/4052)).
 

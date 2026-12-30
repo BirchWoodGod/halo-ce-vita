@@ -672,6 +672,11 @@ struct delta_peer_card
 struct delta_peer_local
 {
 	delta_u32 capabilities;
+	/* the second capability word (bits 32 to 63: 1 << _delta_capability_2_...)
+	and the title's own features (registry.md, Title features), said in its
+	HELLO and WELCOME; 0 offers none */
+	delta_u32 capabilities_2;
+	delta_u32 title_features;
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	said in its HELLO and WELCOME (docs/modes.md) */
 	delta_u32 modes;
@@ -707,6 +712,8 @@ struct delta_peer_machine
 	/* DELTA_ROSTER_* */
 	unsigned char flags;
 	delta_u32 capabilities;
+	/* (the host's) its agreed second word */
+	delta_u32 capabilities_2;
 	struct delta_platform_key key;
 	struct delta_wire_profile profile;
 	delta_u32 seen_time;
@@ -752,6 +759,9 @@ struct delta_peer_host_peer
 	delta_u32 session;
 	delta_u32 session_time;
 	delta_u32 agreed;
+	/* the agreed second word and title features */
+	delta_u32 agreed_2;
+	delta_u32 title_features_agreed;
 	struct delta_wire_hello hello;
 	int has_profile;
 	struct delta_wire_profile profile;
@@ -903,6 +913,9 @@ struct delta_peer
 	unsigned char machine_index;
 	struct delta_wire_welcome welcome;
 	delta_u32 agreed;
+	/* the agreed second word and title features with the host */
+	delta_u32 agreed_2;
+	delta_u32 title_features_agreed;
 	struct delta_rate host_rate;
 	struct delta_peer_relay host_relay;
 	/* the host's map (MAP), and a number raised each time it changes (0:
@@ -937,6 +950,8 @@ struct delta_peer
 	machine (-1: none) */
 	struct delta_peer_machine machines[DELTA_PEER_MAXIMUM_MACHINES];
 	delta_u32 room_capabilities;
+	/* the room's second capability word */
+	delta_u32 room_capabilities_2;
 	unsigned char room_players;
 	signed char player_machines[DELTA_PEER_MAXIMUM_PLAYERS];
 
@@ -1132,6 +1147,13 @@ int delta_peer_machine_lacks(const struct delta_peer *peer, delta_u32 now, int m
 machine is not the host, the machine has no session, or its build said none:
 docs/modes.md) */
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index);
+/* the second capability word (docs/delta/peer.md, The second capability
+word): the one a machine agreed with the host (a host's, by machine; a
+client's with its host, any machine_index), the room's, and the title
+features agreed the same way (0: none, or a build before them) */
+delta_u32 delta_peer_agreed_2(const struct delta_peer *peer, int machine_index);
+delta_u32 delta_peer_room_capabilities_2(const struct delta_peer *peer);
+delta_u32 delta_peer_title_features_agreed(const struct delta_peer *peer, int machine_index);
 /* (the host's) the players a machine's HELLO said it may play with (1 to 4;
 0 while this machine is not the host, the machine has no session, or its
 build said none) */
@@ -1620,6 +1642,12 @@ certificate, offline too; else the machine's player by its checked card,
 bound to the host in an internet game, unbound counting on system link).
 1 staff, 0 not */
 int delta_peer_game_player_staff(int machine_index, int local_player, int own);
+/* account grants (CGRT, docs/delta/link.md): a local player's grant for a
+title (3 Halo 3; 0 the account's own roles) that came with this copy's
+certificate, for the account its Halo profile proves as, checked against
+the home network's root keys (offline too): 1 with its unlock and role bits,
+0 none */
+int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time

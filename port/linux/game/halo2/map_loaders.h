@@ -29,6 +29,18 @@ enum
 	MAP_LOADER_WHY_SIZE = 256,
 };
 
+/* Halo 3's scenario types (a cache file's header copies its scenario's
+type: MCC's at 0x18, the Xbox 360's at 0x13C - the CC0 Halo 3 decomp's
+e_scenario_type and s_cache_file_header) */
+enum map_loader_scenario_type
+{
+	_map_loader_scenario_campaign = 0,
+	_map_loader_scenario_multiplayer = 1,
+	_map_loader_scenario_mainmenu = 2,
+	_map_loader_scenario_shared = 3,
+	_map_loader_scenario_campaign_shared = 4,
+};
+
 /* ---------- structures */
 
 struct map_loader_entry
@@ -36,6 +48,8 @@ struct map_loader_entry
 	short format;                               /* enum map_format */
 	char name[MAP_LOADER_NAME_SIZE];            /* as its header names it */
 	char scenario[MAP_LOADER_SCENARIO_SIZE];    /* its scenario's tag path */
+	short scenario_type;                        /* Halo 3's: its scenario's type, as its header holds it
+	                                               (enum map_loader_scenario_type); NONE for the others */
 };
 
 struct map_loader

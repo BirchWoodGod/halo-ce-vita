@@ -2118,7 +2118,7 @@ static void test_input_menu_gamepad(XINPUT_GAMEPAD *pad)
 first poll, for tests of more than one controller (split screen). The menu
 script's pad<n>:<button> (pad2:a) presses a button of virtual gamepad n (from
 1) through SDL, as a real one would, for its 150 ms: a, b, x, y, lb, rb, up,
-down, left, right, start, back, a stick pushed all the way (ls_up, rs_left
+down, left, right, start, back, a stick's click (ls, rs), a stick pushed all the way (ls_up, rs_left
 and so on) or a trigger pulled (lt, rt); pad<n>:unplug and pad<n>:plug take
 it out and put it back (as a new controller, as SDL sees a real one);
 pad<n>:hold:<what>[+<what>..] holds those buttons, sticks and triggers all
@@ -2189,6 +2189,8 @@ static void test_virtual_pads_update(void)
 		{ "right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT },
 		{ "start", SDL_GAMEPAD_BUTTON_START },
 		{ "back", SDL_GAMEPAD_BUTTON_BACK },
+		{ "ls", SDL_GAMEPAD_BUTTON_LEFT_STICK },
+		{ "rs", SDL_GAMEPAD_BUTTON_RIGHT_STICK },
 	};
 	static const struct
 	{
@@ -2775,10 +2777,50 @@ static int real_devices_ignored(void)
 		const char *setting = config_string("debug.determinism");
 
 		known = 1;
+		/* Only a manual campaign capture takes live input. */
+		if (setting && !strncmp(setting, "record:", 7) && config_boolean("debug.campaign_checkpoint"))
+			return 0;
 		ignored = setting && setting[0];
 	}
 	return ignored;
 }
+
+#if defined(HALO_ANDROID)
+/* ---------- a handheld's own controls
+
+A handheld's built-in controls are a gamepad to Android, and often say
+they are plugged in (InputDevice.isExternal), so they are known here by
+their names, from what owners have read off the devices: AYN's "Odin
+Controller" (0x2020, 0x0111 in its Odin style, 0x0112 in Xbox), Retroid's
+"Retroid Pocket Controller" (0x2022), AYANEO's "AYANEO Controller" (0x4001,
+0x0428) and Anbernic's. The name is what counts: AYN's and Retroid's
+systems put a plugged-in pad under their own ids too, with the pad's own
+name. A built-in pad is player 1's, ahead of any other (sdl_gamepads), its
+A and B and X and Y swap with input.swap_ab, and its extra buttons are back
+paddles (gamepad_paddle_down) */
+static BOOL gamepad_built_in(SDL_Gamepad *gamepad)
+{
+	static const char *const names[] =
+	{
+		"odin controller", "retroid pocket controller", "ayaneo controller", "anbernic",
+	};
+	const char *name = gamepad ? SDL_GetGamepadName(gamepad) : NULL;
+	int index;
+
+	if (!name)
+		return FALSE;
+	for (index = 0; index < (int)(sizeof(names) / sizeof(names[0])); index++)
+	{
+		size_t length = strlen(names[index]);
+
+		if (!SDL_strncasecmp(name, names[index], length))
+			return TRUE;
+	}
+	return FALSE;
+}
+#else
+#define gamepad_built_in(gamepad) FALSE
+#endif
 
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 {
@@ -2797,22 +2839,24 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 	{
 		/* Android can list input devices with a few gamepad buttons (the
 		emulator's keyboard, some phones' key devices) as generic gamepads:
-		recognised controllers take the first ports */
+		a handheld's own controls take the first ports, then recognised
+		controllers, then the rest */
 		int pass;
 
-		for (pass = 0; pass < 2 && ids; pass++)
+		for (pass = 0; pass < 3 && ids; pass++)
 		{
 			for (index = 0; index < count && every < MAXIMUM_LISTED_GAMEPADS; index++)
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(ids[index]);
 				SDL_GamepadType type;
-				BOOL recognised;
+				int rank;
 
 				if (!gamepad)
 					continue;
 				type = SDL_GetGamepadType(gamepad);
-				recognised = type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD;
-				if (recognised == (pass == 0))
+				rank = gamepad_built_in(gamepad) ? 0 :
+					type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD ? 1 : 2;
+				if (rank == pass)
 				{
 					all_ids[every] = ids[index];
 					all[every++] = gamepad;
@@ -3420,6 +3464,129 @@ static int gamepad_trigger(SDL_Gamepad *gamepad, const struct gamepad_taps *taps
 	return value * 255 / 32767;
 }
 
+/* whether this gamepad's A and B, and X and Y, are read the other way
+round: a handheld's own controls, with input.swap_ab on */
+static BOOL gamepad_face_swapped(SDL_Gamepad *gamepad)
+{
+#if defined(HALO_ANDROID)
+	static unsigned long read_at = (unsigned long)-1;
+	static BOOL swap;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		swap = config_boolean("input.swap_ab") ? TRUE : FALSE;
+	}
+	return swap && gamepad_built_in(gamepad);
+#else
+	(void)gamepad;
+	return FALSE;
+#endif
+}
+
+/* ---------- back paddles
+
+Up to four back paddles, each bound to one of the Xbox controller's buttons
+(input.paddle_1 to input.paddle_4: "none", "a", "b", "x", "y",
+"black", "white", "lt", "rt", "ls", "rs", "back", "start", "up", "down",
+"left", "right"). 1 to 4 are SDL's P1 to P4 (an Elite controller's, a
+Steam Deck's with Steam Input off). On Android a handheld's own controls
+send their extra buttons as Android's C, Z, 1 and 2 buttons, which SDL's
+mapping for an unknown pad leaves out: those are read from the joystick
+(buttons 17, 18, 20 and 21 there, SDL_sysjoystick.c's numbering). */
+enum
+{
+	NUMBER_OF_PADDLES = 4,
+};
+
+static int paddle_binding(int paddle)
+{
+	static const char *const keys[NUMBER_OF_PADDLES] =
+	{
+		"input.paddle_1", "input.paddle_2", "input.paddle_3", "input.paddle_4",
+	};
+	static const char *const names[] =
+	{
+		"none", "a", "b", "x", "y", "black", "white", "lt", "rt", "ls", "rs", "back", "start", "up", "down",
+		"left", "right", NULL,
+	};
+	static unsigned long read_at = (unsigned long)-1;
+	static int bindings[NUMBER_OF_PADDLES];
+	int index, name;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		for (index = 0; index < NUMBER_OF_PADDLES; index++)
+		{
+			const char *value = config_string(keys[index]);
+
+			bindings[index] = 0;
+			for (name = 0; value && names[name]; name++)
+			{
+				if (!SDL_strcasecmp(value, names[name]))
+					bindings[index] = name;
+			}
+		}
+	}
+	return paddle >= 0 && paddle < NUMBER_OF_PADDLES ? bindings[paddle] : 0;
+}
+
+static BOOL gamepad_paddle_down(SDL_Gamepad *gamepad, int paddle)
+{
+	static const SDL_GamepadButton buttons[NUMBER_OF_PADDLES] =
+	{
+		SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,
+		SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, SDL_GAMEPAD_BUTTON_LEFT_PADDLE2,
+	};
+
+	if (SDL_GetGamepadButton(gamepad, buttons[paddle]))
+		return TRUE;
+#if defined(HALO_ANDROID)
+	if (gamepad_built_in(gamepad))
+	{
+		static const int joystick_buttons[NUMBER_OF_PADDLES] = { 17, 20, 18, 21 };
+		SDL_Joystick *joystick = SDL_GetGamepadJoystick(gamepad);
+
+		return joystick && joystick_buttons[paddle] < SDL_GetNumJoystickButtons(joystick) &&
+			SDL_GetJoystickButton(joystick, joystick_buttons[paddle]);
+	}
+#endif
+	return FALSE;
+}
+
+static void gamepad_paddles_merge(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad, int *left_trigger, int *right_trigger)
+{
+	static const WORD digital[] =
+	{
+		XINPUT_GAMEPAD_LEFT_THUMB, XINPUT_GAMEPAD_RIGHT_THUMB, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_START,
+		XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT,
+	};
+	static const int analog[] =
+	{
+		XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_BLACK,
+		XINPUT_GAMEPAD_WHITE,
+	};
+	int paddle;
+
+	for (paddle = 0; paddle < NUMBER_OF_PADDLES; paddle++)
+	{
+		/* (1 "a" to 6 "white", 7 "lt", 8 "rt", 9 "ls" to 16 "right") */
+		int binding = paddle_binding(paddle);
+
+		if (!binding || !gamepad_paddle_down(gamepad, paddle))
+			continue;
+		if (binding <= 6)
+			merge_button(pad, analog[binding - 1], TRUE);
+		else if (binding == 7)
+			*left_trigger = 255;
+		else if (binding == 8)
+			*right_trigger = 255;
+		else
+			pad->wButtons |= digital[binding - 9];
+	}
+}
+
 static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 {
 	struct gamepad_taps tapped;
@@ -3450,10 +3617,20 @@ static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 		if (gamepad_button_down(gamepad, taps, digital[index].button))
 			pad->wButtons |= digital[index].mask;
 	}
-	merge_button(pad, XINPUT_GAMEPAD_A, gamepad_button_down(gamepad, taps, SDL_GAMEPAD_BUTTON_SOUTH));
-	merge_button(pad, XINPUT_GAMEPAD_B, gamepad_button_down(gamepad, taps, SDL_GAMEPAD_BUTTON_EAST));
-	merge_button(pad, XINPUT_GAMEPAD_X, gamepad_button_down(gamepad, taps, SDL_GAMEPAD_BUTTON_WEST));
-	merge_button(pad, XINPUT_GAMEPAD_Y, gamepad_button_down(gamepad, taps, SDL_GAMEPAD_BUTTON_NORTH));
+	{
+		/* (a handheld's own controls with A and B, X and Y swapped:
+		input.swap_ab) */
+		BOOL swapped = gamepad_face_swapped(gamepad);
+
+		merge_button(pad, XINPUT_GAMEPAD_A, gamepad_button_down(gamepad, taps,
+			swapped ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH));
+		merge_button(pad, XINPUT_GAMEPAD_B, gamepad_button_down(gamepad, taps,
+			swapped ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST));
+		merge_button(pad, XINPUT_GAMEPAD_X, gamepad_button_down(gamepad, taps,
+			swapped ? SDL_GAMEPAD_BUTTON_NORTH : SDL_GAMEPAD_BUTTON_WEST));
+		merge_button(pad, XINPUT_GAMEPAD_Y, gamepad_button_down(gamepad, taps,
+			swapped ? SDL_GAMEPAD_BUTTON_WEST : SDL_GAMEPAD_BUTTON_NORTH));
+	}
 	/* the Duke's white and black buttons sit where later pads have shoulders */
 	merge_button(pad, XINPUT_GAMEPAD_WHITE, gamepad_button_down(gamepad, taps, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER));
 	merge_button(pad, XINPUT_GAMEPAD_BLACK, gamepad_button_down(gamepad, taps, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
@@ -3473,6 +3650,8 @@ static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 
 	left_trigger = gamepad_trigger(gamepad, taps, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1);
 	right_trigger = gamepad_trigger(gamepad, taps, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 2);
+	/* (the back paddles, as the buttons they are bound to: input.paddle_*) */
+	gamepad_paddles_merge(gamepad, pad, &left_trigger, &right_trigger);
 	if (left_trigger > pad->bAnalogButtons[XINPUT_GAMEPAD_LEFT_TRIGGER])
 		pad->bAnalogButtons[XINPUT_GAMEPAD_LEFT_TRIGGER] = (BYTE)left_trigger;
 	if (right_trigger > pad->bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER])

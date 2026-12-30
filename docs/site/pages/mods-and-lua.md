@@ -44,7 +44,7 @@ SPV3's own Lua scripts run on their own in SPV3 mode. OpenSauce maps have their 
 
 ## MCC Workshop
 
-If you own Halo: The Master Chief Collection on Steam, you can get its Halo CE Workshop maps inside the game. Only Halo CE items are listed.
+If you own Halo: The Master Chief Collection on Steam, you can get its Workshop items inside the game: Halo CE maps and campaigns, and Halo 2 and Halo 3 multiplayer maps. Halo 2 and Halo 3 Workshop maps play on MCC's files.
 
 1. Open the Delta Guide and go to **WORKSHOP**.
 2. Follow the rows at the top of the list. They say what's missing.

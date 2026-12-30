@@ -41,7 +41,12 @@ enum
 	GAME_FILES_TITLE_SIZE = 16,
 	GAME_FILES_LANGUAGE_SIZE = 3,
 	GAME_FILES_SHA256_SIZE = 32,
+	/* a channel's name: 1 to 15 of a-z ("" the main one's) */
+	GAME_FILES_CHANNEL_SIZE = 16,
 };
+
+/* the test channel: testers with the network's grant get its sets first */
+#define GAME_FILES_TEST_CHANNEL "test"
 
 /* a file's kind; numbers as delta_config_files.h's (0: one this build
 doesn't know, skipped) */
@@ -71,6 +76,8 @@ struct game_files_manifest
 	char title[GAME_FILES_TITLE_SIZE];
 	char language[GAME_FILES_LANGUAGE_SIZE];
 	unsigned int serial;
+	/* its "channel" ("" when it has none: the main one's) */
+	char channel[GAME_FILES_CHANNEL_SIZE];
 	int count;
 	struct game_files_entry files[GAME_FILES_MOST];
 };
