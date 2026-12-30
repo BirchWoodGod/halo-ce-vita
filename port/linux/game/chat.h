@@ -113,6 +113,10 @@ int chat_host_announce(char const *text);
 too much too fast (0: none; 5 unless set), and the welcome each Chupathingy
 player is sent as they join (NULL or empty: none) */
 void chat_host_set_cooldown(int seconds);
+/* (the host) each chat pause twice the last for a player who keeps on, from
+the cooldown again after a quiet stretch: off unless set */
+void chat_host_set_cooldown_grows(int grows);
+int chat_host_cooldown_grows(void);
 int chat_host_cooldown(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);

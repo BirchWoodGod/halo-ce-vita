@@ -59,7 +59,7 @@ enum
 enum
 {
 	DELTA_FRIEND_ONLINE = 1 << 0,
-	/* (voice chat: later) */
+	/* online with their voice chat on (the friends state's "voice") */
 	DELTA_FRIEND_VOICE = 1 << 1,
 	DELTA_FRIEND_PLAYING = 1 << 2,
 	DELTA_FRIEND_JOINABLE = 1 << 3,
@@ -137,6 +137,9 @@ struct delta_social_recent
 	char status[DELTA_SOCIAL_STATUS_SIZE];
 	int is_friend;
 	int requested;
+	/* their Halo 2 look (appearance sync's "appearance": colors, emblem,
+	flags, model), "" not known */
+	char halo2_look[48];
 };
 
 /* the summary a menu line shows */
@@ -196,6 +199,15 @@ int delta_social_pending(int title, struct delta_social_invite *rows, int most);
 /* RECENT: the players played with lately, up to most: the count, or
 DELTA_SERVICE_OFFLINE / _WAITING */
 int delta_social_recent(struct delta_social_recent *rows, int most);
+/* A on a recent player's row: their game asked of the site as a friend's
+is (POST /v1/social/join: the site says whether it takes this player - a
+game open to anyone does), answered by delta_social_join_answer. As
+delta_social_join, with "They aren't on your recent players." for a handle
+not on the list */
+int delta_social_join_recent(const char *handle, char *line, int size);
+/* a Halo 2 look's model and first color: 1 when look is one (8 numbers up
+to 255), else 0 (*model 0 Spartan, 1 Elite) */
+int delta_social_halo2_look(const char *look, int *model, int *color);
 /* a row's flags, as delta_social_people makes them (for a friend's
 handle): 0 for none known */
 unsigned delta_social_flags(int title, const char *handle);
@@ -212,6 +224,17 @@ int delta_social_act_answer(char *link, int size, char *line, int line_size);
 said yes to starting that title (delta_social_join's other-title line):
 as delta_social_join, with *other the title they play */
 int delta_social_join_any(int title, const char *handle, int *other, char *line, int size);
+
+/* Appear Offline (Halo 2's own row; the Guide's privacy switch): 1 when
+this player appears offline to friends, 0 when not, or
+DELTA_SERVICE_OFFLINE / _WAITING as delta_social_friends'. A choice just
+made reads as made until the friends state says it, or a few states later
+(the site said no) */
+int delta_social_appear_offline(void);
+/* Appear Offline chosen (1) or not (0): the profile's privacy setting
+("appear_offline") asked of the site. DELTA_SERVICE_WAITING (asked), or
+_OFFLINE (no profile here) */
+int delta_social_set_appear_offline(int on);
 
 /* how many messages are unread (delta_inbox.h's), or DELTA_SERVICE_OFFLINE
 / _WAITING as delta_social_friends'; 0 from a site that sends none */

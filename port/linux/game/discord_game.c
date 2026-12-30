@@ -55,9 +55,12 @@ int delta_peer_game_on_delta(void);
 #endif
 
 #ifdef HALO_HALO2
-/* (Halo 3 mode: halo2_mode.c; its levels' own names: halo3/h3_level_names.c) */
+/* (Halo 3 mode: halo2_mode.c; its levels' own names: halo3/h3_level_names.c; a Halo 3 map's name as Halo 3's menus
+have it: halo2/h3_menu_basic.c) */
 boolean halo3_mode_active(void);
 int halo2_mode_menu_scene(void);
+char const *h3_menu_basic_map_title(char const *file);
+short local_player_count(void);
 void platform_log(char const *format, ...);
 #include "halo3/h3_level_names.h"
 #endif
@@ -134,6 +137,17 @@ static void multiplayer_map(struct discord_activity_game *game, struct network_g
 		ui_map_list_map_name(game->map, name, NUMBEROF(name));
 		utf8_from_wide(game->map_name, sizeof(game->map_name), name, NUMBEROF(name));
 	}
+#ifdef HALO_HALO2
+	/* (Halo 3 mode's maps: the name Halo 3's menus give the map, "The Pit" for cyberdyne, not its file's) */
+	if (halo3_mode_active())
+	{
+		char const *slash = strrchr(file, '\\');
+		char const *title = h3_menu_basic_map_title(slash ? slash + 1 : file);
+
+		if (title && title[0])
+			snprintf(game->map_name, sizeof(game->map_name), "%s", title);
+	}
+#endif
 }
 
 static void team_score(struct discord_activity_game *game)
@@ -177,6 +191,12 @@ static void look(struct discord_activity_game *game)
 	platform_name(game->platform, sizeof(game->platform));
 	game->where = split_screen ? DISCORD_WHERE_SPLIT_SCREEN : config_boolean("network.online") ? DISCORD_WHERE_ONLINE :
 		network_game && !main_menu_is_active() ? DISCORD_WHERE_SYSTEM_LINK : DISCORD_WHERE_OFFLINE;
+#ifdef HALO_HALO2
+	/* (Halo 3 mode's local games are split screen games of the network's code even for one player: one player on
+	this machine is not "split screen", nor on a network) */
+	if (split_screen && halo3_mode_active() && local_player_count() <= 1)
+		game->where = config_boolean("network.online") ? DISCORD_WHERE_ONLINE : DISCORD_WHERE_OFFLINE;
+#endif
 	if (main_menu_is_active() || !global_scenario)
 	{
 		game->screen = DISCORD_SCREEN_MENUS;

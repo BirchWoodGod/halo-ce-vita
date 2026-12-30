@@ -737,6 +737,14 @@ static struct h3f_font const *font_of(short font_id)
 			ours_make();
 		return h3f.ours.atlas ? &h3f.ours : NULL;
 	}
+	/* (H3_FONT_ICONS: MCC's icon package's body text font alone - the controller's buttons -, which Forge's hints draw
+	their buttons with: h3_forge_ui.c) */
+	if (font_id == H3_FONT_ICONS)
+	{
+		if (!h3f.icons_tried)
+			icons_load();
+		return h3f.icons.atlas ? &h3f.icons : NULL;
+	}
 	if (!h3f.tried)
 		h3f_load();
 	if (!h3f.ready || font_id < 0 || font_id >= H3F_MAXIMUM_FONTS)

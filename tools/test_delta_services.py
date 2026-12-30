@@ -539,6 +539,12 @@ int main(void)
 		}
 	}
 
+	/* ---------- one profile on two machines: the site's refusal, as it says it */
+	CHECK(!strcmp(social_party_refusal("other_machine", 409), "You're playing on another machine."),
+		"a party refused for the other machine");
+	CHECK(!strcmp(social_party_action_refusal("invite", "other_machine", 409), "You're playing on another machine."),
+		"an invite refused for the other machine");
+
 	/* ---------- playlists */
 	{
 		struct delta_playlist rows[DELTA_PLAYLISTS_MOST];
