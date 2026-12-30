@@ -42,7 +42,7 @@ enum
 
 #ifndef HALO_CONSOLE_NO_STUBBS
 void stubbs_functions_action_note(short local_player_index, unsigned long unit_control_flags,
-	boolean switch_grenades, real throttle_forward, real throttle_left);
+	boolean switch_grenades, boolean switch_weapons, real throttle_forward, real throttle_left);
 void stubbs_functions_action_reset(void);
 /* a limb tear started (stubbs_horde.c): (player_action_test_limb_tear) is
 true until the scripts' next reset */
@@ -82,8 +82,8 @@ void stubbs_functions_help_text_shown_to_all(boolean show);
 /* (a console leaves Stubbs mode out, HALO_CONSOLE_NO_STUBBS in
 halo_console_features.h: empty ones here) */
 static __inline void stubbs_functions_action_note(short local_player_index, unsigned long unit_control_flags,
-	boolean switch_grenades, real throttle_forward, real throttle_left)
-{ (void)local_player_index; (void)unit_control_flags; (void)switch_grenades; (void)throttle_forward; (void)throttle_left; }
+	boolean switch_grenades, boolean switch_weapons, real throttle_forward, real throttle_left)
+{ (void)local_player_index; (void)unit_control_flags; (void)switch_grenades; (void)switch_weapons; (void)throttle_forward; (void)throttle_left; }
 static __inline void stubbs_functions_action_reset(void) { }
 static __inline void stubbs_functions_action_note_limb_tear(void) { }
 static __inline void stubbs_functions_action_note_whistle(void) { }
