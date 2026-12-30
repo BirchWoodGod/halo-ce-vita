@@ -33,16 +33,16 @@ count, and the row says the newer release is out (spv3_updates_newer_release).
 /* (the builds whose setup screen has SPV3, launcher.c's: not the server's) */
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED) && !defined(HALO_SERVER)
 
-#include "spv3_updates.h"
-#include "spv3_installer.h"
-#include "platform.h"
-#include "port_config.h"
-#include "posix.h"
-#include "json_reader.h"
-#include "http_url_rules.h"
-#include "../game/content_sha256.h"
+#include "../../../../linux/src/spv3_updates.h"
+#include "../../../../linux/src/spv3_installer.h"
+#include "../../../../linux/src/platform.h"
+#include "../../../../linux/src/port_config.h"
+#include "../../../../linux/src/posix.h"
+#include "../../../../linux/src/json_reader.h"
+#include "../../../../linux/src/http_url_rules.h"
+#include "../../../../linux/game/content_sha256.h"
 #ifdef HALO_GAME_BROWSER
-#include "browser_http.h"
+#include "../../../../linux/src/browser_http.h"
 #endif
 
 #include <SDL3/SDL.h>

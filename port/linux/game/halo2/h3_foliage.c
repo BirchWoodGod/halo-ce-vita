@@ -37,6 +37,7 @@ int h3_foliage_round1(void)
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
+#include "game/game.h"
 #include "math/real_math.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
@@ -151,6 +152,8 @@ void h3_foliage_render(int primary)
 		root the pass would take back to light; the decorators the same) */
 		view.display_scale = h3_frame_pass_drawing() ? 1.0f : 0.5f;
 	}
+	/* (the wind's clock: the game's time, so a paused game's decorators stand still. Drawing only) */
+	view.seconds = (float)game_time_get() / (float)TICKS_PER_SECOND;
 	view.debug = debug;
 	if (debug < 0)
 	{

@@ -19,6 +19,14 @@ each territory it holds each second, to the variant's score to win.
   his own; out of the territory it falls three ticks a tick, and it starts
   again from 0 in another territory or when the territory changes hands.
 - A holder who quits leaves the territory neutral.
+- Checked against Kirk's Halo 2 decompilation (Halo 2: kirklandsig/halo2-decompiled,
+  src/ paths; credit KirkLazarus and contributors): the shape and the
+  times match game_rules/hill_and_territories.cpp:139-143 (radius 1 at
+  least, 0.1 below, 0.9 above, the top 0.8 over the highest, time falling
+  3 ticks a tick), :1175 territories_update_players @0x2bfc40, :1626
+  territories_update_holders @0x2bff80 and :1582 territories_update_scores
+  @0x2c0a90. The built-in variant's times below are MCC's, not the code's
+  defaults.
 - The built-in variant is MCC's "3 Plots": a team game, 300 s to win (5
   minutes), 3 territories, 3 s contest time, 5 s control time, 10 s respawn,
   5 s suicide penalty; free for all plays the same rules.
@@ -56,6 +64,7 @@ once a second, on a host and on a client (what it has from the host).
 
 #include "h2_cache.h"
 #include "h2_territories.h"
+#include "h3_results.h"
 #include "lang.h"
 
 #include <math.h>
@@ -71,6 +80,7 @@ boolean network_game_distributed_client(void);
 byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 boolean h2_rules_level(void);
+boolean h3_level_direct_loaded(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 /* h2_hud.c's: Halo 2's multiplayer events, the count read for the level */
 void h2_hud_mp_event_named(int kind, int event, long cause_player_index, long effect_player_index, wchar_t const *name);
@@ -651,6 +661,9 @@ static void h2t_set_holder(long territory, long holder, char const *why)
 	h2t_holder_changed(territory, previous, holder);
 	/* (the report's taken and lost) */
 	h2_medals_territory_changed(previous, holder);
+	/* (a Halo 3 level's results: the territory's taker captured it) */
+	if (holder != NONE && h3_level_direct_loaded())
+		h3_results_add(holder, _h3_results_territories_captures, 1);
 }
 
 /* the host: each living player's territory, and his time falling out of
@@ -1219,6 +1232,27 @@ long h2_territories_held(
 			centers[count++] = h2t.territories[t].center;
 	}
 	return count;
+}
+
+long h2_territories_player_in(
+	long player_index)
+{
+	long absolute_index = h2t_absolute(player_index);
+	long territory;
+
+	if (!territories_active() || absolute_index == NONE)
+		return NONE;
+	territory = h2t.players[absolute_index].territory;
+	return territory != H2T_NONE && territory < h2t.count && h2t_in_play(territory) ? territory : NONE;
+}
+
+boolean h2_territories_side_holds(
+	long territory,
+	long player_index)
+{
+	if (!territories_active() || !VALID_INDEX(territory, h2t.count) || !h2t_in_play(territory))
+		return FALSE;
+	return h2t_same_side(h2t.holders[territory], player_index);
 }
 
 /* ---------- the distributed netcode */

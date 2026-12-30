@@ -151,10 +151,12 @@ final class Halo2Files {
     /**
      * the folders the game makes Halo 2's and Halo 3's kit from, in its order
      * (halo2_files.c's halo2_files_kit_source: d:\maps, d:\maps_ce and
-     * d:\mcc\halo1\maps), each by its name now and the one before 0.9.3
+     * d:\mcc\halo1\maps), each by its name now and the one before 0.9.3;
+     * then MCC's install in the game's own Steam library, where the Guide's
+     * Download from Steam puts Halo CE's files
      */
     private static final String[] KIT_FOLDERS = { "assets_halo/maps", "maps", "assets_halo/ce", "maps_ce",
-        "mcc/halo1/maps" };
+        "mcc/halo1/maps", "steam/steamapps/common/Halo The Master Chief Collection/halo1/maps" };
 
     /** the map the kit is made of (halo2_files.h's HALO2_FILES_KIT_MAP) */
     static final String KIT_MAP = "bloodgulch.map";

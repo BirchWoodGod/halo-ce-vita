@@ -109,6 +109,7 @@ struct h3_part
 	long water_count;
 	unsigned long long made_us;
 	int window_plus1;               /* (h3-camp10: its window slot + 1 of the virtual file, 0 none - parts_window_of) */
+	boolean window_refused;         /* (failed only for want of a free window: asked for again once one is free) */
 	char why[H3_LEVEL_WHY_SIZE];
 	/* (a part made in play: its virtual file's ranges and native bitmaps'
 	records until published - part_publish) */
@@ -116,6 +117,9 @@ struct h3_part
 	long range_count;
 	struct native_bitmap *records;
 	long record_count;
+	/* (published: where its records are in the level's, given back to parts.record_spans when it is let go) */
+	long record_base, record_span;
+	boolean publish_later;          /* (its records' room is a let-go part's, not free yet: published on a later ask) */
 };
 
 static struct
@@ -144,7 +148,11 @@ static struct
 	boolean objects_pending;
 	boolean left_since;             /* (a part left since the last put in: a switch, not a revert) */
 	long objects_made;
+	long put_ins;                   /* (parts put in since the level's make: its first part's is not one) */
 	struct h3_part part[PARTS_MAXIMUM];
+	/* (the native records of parts let go: room for the next parts' - the records' array never grows in play) */
+	struct { long base, count; } record_spans[64];
+	long record_span_count;
 } parts = { FALSE, 0 };
 
 

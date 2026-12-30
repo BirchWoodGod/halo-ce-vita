@@ -571,6 +571,22 @@ static void controls(boolean *push, boolean *next)
 	}
 }
 
+#if defined(HALO_HALO2)
+boolean halo3_mode_active(void);
+boolean h3_account_voice_allowed_now(boolean matchmaking);
+boolean h3_match_matchmade(void);
+#endif
+
+/* (Halo 3 mode: a player with Halo 3's voice ban is not sent in a matchmade game - halo2/h3_account.c) */
+static boolean halo3_voice_allowed(void)
+{
+#if defined(HALO_HALO2)
+	if (halo3_mode_active())
+		return h3_account_voice_allowed_now(h3_match_matchmade());
+#endif
+	return TRUE;
+}
+
 /* each frame: talking, hearing, and where the voices heard are */
 static void local_update(int role)
 {
@@ -605,7 +621,8 @@ static void local_update(int role)
 		}
 	}
 	configured = delta_peer_game_voice_config(&config) != 0;
-	voice_update(now, push, voice_game_channel_state(channel) == _voice_channel_open, configured ? config.kbps : 24);
+	voice_update(now, push, voice_game_channel_state(channel) == _voice_channel_open && halo3_voice_allowed(),
+		configured ? config.kbps : 24);
 	while (voice_take_frame(&frame))
 		delta_peer_game_voice_say(channel, frame.sequence, frame.data, frame.length);
 	hears = voice_hears();

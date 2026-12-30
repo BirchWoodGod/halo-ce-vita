@@ -1414,8 +1414,8 @@ void encounter_determine_pursuit_availability(
 			*allow_indefinite_target_uncover ? 'Y' : 'N',
 			*allow_target_search ? 'Y' : 'N',
 			*allow_pursuit ? 'Y' : 'N');
-		error(_error_silent, temporary);
-		console_printf(FALSE, temporary);
+		error(_error_silent, "%s", temporary); /* port: never a format */
+		console_printf(FALSE, "%s", temporary);
 	}
 
 	return;

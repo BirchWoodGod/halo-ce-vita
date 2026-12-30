@@ -1,5 +1,5 @@
 """Tests the SHA-256 hashes the SPV3 UPDATES row keeps between sessions
-(port/linux/src/spv3_updates.c, taken from the source and compiled alone): a
+(port/common/modes/spv3/host/spv3_updates.c, taken from the source and compiled alone): a
 file is not read again while its size and modification time are the ones
 its hash was kept with, and is read again when either changed.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "src" / "spv3_updates.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "modes" / "spv3" / "host" / "spv3_updates.c").read_text(encoding="utf-8")
 
 A = "a" * 64
 B = "0123456789abcdef" * 4

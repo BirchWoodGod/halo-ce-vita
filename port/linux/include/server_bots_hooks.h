@@ -39,8 +39,9 @@ void server_bots_frame(void);
 /* bots are in the server's game now (a lobby may count down with them, as
 with a Custom Edition client's virtual machine) */
 int server_bots_present(void);
-/* bots are in the game, or were since its map loaded: never a game of the
-statistics or the game list (mpbots.c's mpbots_game_has_bots) */
+/* bots are in the game, or were since its map loaded: no game of the game
+list's reports (mpbots.c's mpbots_game_has_bots); Delta Stats records it with
+the bots' lines marked (game_events.c) */
 int server_bots_game_has_bots(void);
 /* a machine is one of the bots' (Delta's roster marks it) */
 int server_bots_machine_is_bot(long machine_index);
