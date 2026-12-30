@@ -67,6 +67,7 @@ static const struct
 	{ "config.toml", "config.toml", 1 },
 	{ "env.txt", "env.txt", 0 },
 };
+#define NUMBER_OF_REPORT_FILES ((int)(sizeof(report_files) / sizeof(*report_files)))
 
 static volatile int report_state;
 /* the folder's name, and what the Guide says once it is done */
@@ -124,7 +125,7 @@ static void report_thread(void *argument)
 		(unsigned long)(maximum >> 20));
 	fprintf(summary, "\nfiles (text: secrets and public network addresses taken out; a log's last %d KB at most):\n",
 		VITA_REPORT_TEXT_MOST / 1024);
-	for (index = 0; index < (int)(sizeof(report_files) / sizeof(*report_files)); index++)
+	for (index = 0; index < NUMBER_OF_REPORT_FILES; index++)
 	{
 		long written;
 
