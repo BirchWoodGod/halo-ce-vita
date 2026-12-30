@@ -140,7 +140,13 @@ static struct
 	{
 		char name[H3_VARIANT_NAME_SIZE];
 		long count;
+#if defined(HALO_VITA)
+		/* (the Vita: each name as its index among the weapons' or the vehicles' names (h3v_name_index), not the
+		name - 190 KB less of its static memory, the same answers) */
+		struct { short from, to; } entries[H3V_MAXIMUM_SET_ENTRIES];
+#else
 		struct { char from[H3_VARIANT_NAME_SIZE], to[H3_VARIANT_NAME_SIZE]; } entries[H3V_MAXIMUM_SET_ENTRIES];
+#endif
 	} sets[2][H3V_MAXIMUM_WEAPON_SETS];
 	long set_count[2];
 	long vehicle_count;
@@ -312,9 +318,76 @@ static void h3v_variant_read(struct h3_cache *cache, unsigned long at, short typ
 	}
 }
 
+#if defined(HALO_VITA)
+enum
+{
+	/* (a set entry's name that is no weapon's or vehicle's of the lists: "", "none" - nothing, both -, or another) */
+	H3V_NAME_EMPTY = -1,
+	H3V_NAME_NONE = -2,
+	H3V_NAME_OTHER = -3,
+};
+
+/* a name's index among the weapons' (which 0) or the vehicles' (1) names, the first it is; else H3V_NAME_EMPTY,
+H3V_NAME_NONE or H3V_NAME_OTHER */
+static short h3v_name_index(int which, char const *name)
+{
+	long count = which ? h3v.vehicle_count : h3v.weapon_count, k;
+
+	if (!name[0])
+		return H3V_NAME_EMPTY;
+	if (!strcmp(name, "none"))
+		return H3V_NAME_NONE;
+	for (k = 0; k < count; k++)
+	{
+		if (!strcmp(which ? h3v.vehicles[k].name : h3v.weapons[k].name, name))
+			return (short)k;
+	}
+	return H3V_NAME_OTHER;
+}
+#endif
+
 /* the weapon sets' (which 0) or the vehicle sets' (1) replacements, each a list of names: the placed one, what it becomes */
 static void h3v_sets_read(struct h3_cache *cache, unsigned long universal, int which)
 {
+#if defined(HALO_VITA)
+	/* (as below, each entry's names kept as their indices (h3v_name_index), the log's line made as they are read) */
+	unsigned long list;
+	long count, k;
+
+	if (!h3_cache_block(cache, universal + (which ? H3V_MULG_VEHICLE_SETS : H3V_MULG_WEAPON_SETS), 0x10, &count, &list))
+		return;
+	for (k = 0; k < count && h3v.set_count[which] < H3V_MAXIMUM_WEAPON_SETS; k++)
+	{
+		struct h3v_set *set = &h3v.sets[which][h3v.set_count[which]++];
+		unsigned long entries;
+		long entry_count, e, changed = 0;
+		char line[512];
+		int at = 0;
+
+		line[0] = 0;
+		h3v_string(cache, list + 0x10 * (unsigned long)k, set->name);
+		if (!h3_cache_block(cache, list + 0x10 * (unsigned long)k + 4, 0x8, &entry_count, &entries))
+			continue;
+		for (e = 0; e < entry_count && set->count < H3V_MAXIMUM_SET_ENTRIES; e++)
+		{
+			char from[H3_VARIANT_NAME_SIZE], to[H3_VARIANT_NAME_SIZE];
+
+			h3v_string(cache, entries + 8 * (unsigned long)e, from);
+			h3v_string(cache, entries + 8 * (unsigned long)e + 4, to);
+			set->entries[set->count].from = h3v_name_index(which, from);
+			set->entries[set->count].to = h3v_name_index(which, to);
+			if (strcmp(from, to))
+			{
+				changed++;
+				if (at < (int)sizeof(line) - 90)
+					at += snprintf(line + at, sizeof(line) - (size_t)at, " %s>%s", from, to[0] ? to : "none");
+			}
+			set->count++;
+		}
+		if (h3v_log())
+			platform_log("h3 variants: %s set %s: %ld named, %ld changed:%s", which ? "vehicle" : "weapon", set->name, set->count, changed, line);
+	}
+#else
 	unsigned long list;
 	long count, k;
 
@@ -350,6 +423,7 @@ static void h3v_sets_read(struct h3_cache *cache, unsigned long universal, int w
 			platform_log("h3 variants: %s set %s: %ld named, %ld changed:%s", which ? "vehicle" : "weapon", set->name, set->count, changed, line);
 		}
 	}
+#endif
 }
 
 /* ---------- public code */
@@ -554,6 +628,29 @@ char const *h3_variants_set_replaces(boolean vehicles, char const *set_name, cha
 		if (named && named[0] && (!strcmp(named, leaf) || (!strncmp(leaf, "h3_", 3) && !strcmp(named, leaf + 3))))
 			from = vehicles ? h3v.vehicles[k].name : h3v.weapons[k].name;
 	}
+#if defined(HALO_VITA)
+	if (set && from)
+	{
+		short own = h3v_name_index(which, from), into = H3V_NAME_OTHER;
+		boolean found = FALSE;
+
+		(void)to;
+		for (k = 0; k < set->count && !found; k++)
+		{
+			if (set->entries[k].from == own)
+			{
+				into = set->entries[k].to;
+				found = TRUE;
+			}
+		}
+		if (!found || into == own)
+			return NULL;
+		if (into < 0)
+			return "";
+		return vehicles ? h3v.vehicles[into].path : h3v.weapons[into].path;
+	}
+	return NULL;
+#else
 	for (k = 0; set && from && k < set->count && !to; k++)
 	{
 		if (!strcmp(set->entries[k].from, from))
@@ -569,4 +666,5 @@ char const *h3_variants_set_replaces(boolean vehicles, char const *set_name, cha
 			return vehicles ? h3v.vehicles[k].path : h3v.weapons[k].path;
 	}
 	return "";
+#endif
 }
