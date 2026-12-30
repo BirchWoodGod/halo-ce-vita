@@ -30,6 +30,9 @@ it did before the console had the file.
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 #include "packaged_install.h"
 #include "config_template_repair.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #endif
 
 #include <time.h>
@@ -892,6 +895,13 @@ static const struct config_setting config_settings[] =
 		"Show the multiplayer scoreboard without holding its button: \"dead\"\n"
 		"while you wait to respawn, \"always\" all game long. \"off\" (the\n"
 		"default) shows it only while the button is held, as on the Xbox." },
+	/* port: Halo PC's kill feed (game_engine.c's game_engine_kill_feed_show) */
+	{ "display.kill_feed", _config_boolean, "true", "HALO_KILL_FEED", _environment_value, _platform_all,
+		"In multiplayer on Custom Edition, Halo PC and MCC maps, show every\n"
+		"player's death in the HUD's messages, as Halo PC does: \"Guven was\n"
+		"killed by Chester\". false shows only your own kills and deaths. Xbox\n"
+		"maps always show only your own, as on the Xbox. The host can turn it\n"
+		"off for everyone (network.kill_feed)." },
 	{ "display.simple_colors", _config_boolean, "false", "HALO_SIMPLE_COLORS", _environment_value, _platform_all,
 		"In multiplayer games without teams, draw every other player red, so\n"
 		"you can tell them apart at a glance. Your own color and team games\n"
@@ -900,6 +910,12 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_xbox,
 		"A team game's scoreboard. \"teams\" gives each team a column.\n"
 		"\"score\" lists everyone in order of score." },
+	/* port: game_engine.c's scoreboard_stats_shown (a multiplayer game's
+	scoreboard has kills, assists and deaths outside Xbox content, unasked) */
+	{ "display.coop_scoreboard_stats", _config_boolean, "false", "HALO_COOP_SCOREBOARD_STATS", _environment_value,
+		_platform_all,
+		"Show each player's kills and deaths on the network co-op scoreboard.\n"
+		"Off by default: neither the Xbox nor Halo PC had a co-op scoreboard." },
 	{ "display.scoreboard_background", _config_boolean, "true", "HALO_SCOREBOARD_BACKGROUND", _environment_value,
 		_platform_all | _platform_xbox,
 		"Draw a panel behind the multiplayer scoreboard." },
@@ -1248,6 +1264,12 @@ static const struct config_setting config_settings[] =
 	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_all,
 		"Put a CRT look over the picture: scanlines, curvature and a phosphor\n"
 		"mask. Only the bgfx renderer has it for now." },
+	{ "display.dithering", _config_boolean, "false", "HALO_DITHERING", _environment_value, _platform_all,
+		"Hide the steps in skies, fog and glows in a fine, still grain: the\n"
+		"picture is drawn in 16 bits a channel and each pixel put on the\n"
+		"window's shade below or above it, so an area's color is the finer one.\n"
+		"The HUD, text, black and white stay as they are. Twice the back\n"
+		"buffer's memory. Only the bgfx renderer has it for now." },
 #ifndef __APPLE__
 	{ "display.vulkan_blocklist", _config_boolean, "true", "HALO_VULKAN_BLOCKLIST", _environment_value,
 		_platform_desktop,
@@ -1478,7 +1500,8 @@ static const struct config_setting config_settings[] =
 	{ "input.button_style", _config_string, "\"auto\"", "HALO_BUTTON_STYLE", _environment_value, _platform_all,
 		"The controller buttons the prompts show: \"auto\" (the controller you\n"
 		"use), or one style for every controller: \"duke\" (the original Xbox's),\n"
-		"\"xbox\", \"playstation\" or \"switch\". The keyboard shows its keys.\n"
+		"\"xbox\", \"xbox_360\", \"xbox_slim\" (the original Xbox's Controller S),\n"
+		"\"playstation\" or \"switch\". The keyboard shows its keys.\n"
 		"The Xbox menus show their own." },
 	{ "input.paddle_1", _config_string, "\"none\"", "HALO_PADDLE_1", _environment_value, _platform_all,
 		"The back paddle P1 of a controller (an Elite controller, a handheld's own\n"
@@ -2095,6 +2118,10 @@ static const struct config_setting config_settings[] =
 		"In games you host, let players draw the Enhanced shield look\n"
 		"(display.shield_look). Off keeps the Classic look for everyone, as\n"
 		"the Xbox did. Online co-op always lets players choose." },
+	{ "network.kill_feed", _config_boolean, "true", "HALO_NET_KILL_FEED", _environment_value, _platform_all,
+		"In games you host, let players show the kill feed (display.kill_feed).\n"
+		"false turns it off for everyone: they see only their own kills and\n"
+		"deaths, as on the Xbox." },
 	{ "network.allow_follow_camera", _config_boolean, "false", "HALO_NET_ALLOW_FOLLOW_CAMERA", _environment_value,
 		_platform_all,
 		"In games you host, let players watch a living player's view while\n"
@@ -2617,6 +2644,21 @@ static const struct config_setting config_settings[] =
 		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
 		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
 		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
+	/* (halo2/h3_film.c) */
+	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3 and ODST: each game this machine runs (one it hosts, or a\n"
+		"local one) recorded as a film, as Halo 3 did: the save folder's\n"
+		"halo3/films/recent, the 25 newest kept. Never in a determinism check." },
+	{ "halo3.film_play", _config_string, "\"\"", "HALO_H3_FILM_PLAY", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3 and ODST: a film to play back (its path): the game it\n"
+		"recorded hosted again with its players, each tick the film's\n"
+		"actions, its checks compared. For tests; Theater is to come." },
+	{ "halo3.film_verify", _config_boolean, "false", "HALO_H3_FILM_VERIFY", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3 and ODST: with halo3.film_play, quits at the film's end: 0\n"
+		"when the game stayed in sync with it, 3 when it did not." },
 #endif
 #if defined(HALO_HALO2)
 	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
@@ -2921,6 +2963,12 @@ static const struct config_setting config_settings[] =
 	{ "debug.network_test_fall", _config_real, "0.0", "HALO_NETWORK_TEST_FALL", _environment_value, _platform_all,
 		"In an automated test game, the last player is lifted 10 world units\n"
 		"every this many seconds, for a fall that kills. 0 never does." },
+	{ "debug.network_test_vehicle_kill", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE_KILL", _environment_value,
+		_platform_all,
+		"In an automated test game, the host destroys the vehicle the last\n"
+		"player rides, else one no one rides, this many seconds in, and every\n"
+		"machine logs each dead vehicle's\n"
+		"destroyed regions each second after. 0 never does." },
 	{ "debug.network_test_place", _config_string, "\"\"", "HALO_NETWORK_TEST_PLACE", _environment_value,
 		_platform_all,
 		"In an automated test game, \"<x> <y> <z> <yaw> <pitch>[@<seconds>]\" puts\n"
@@ -6389,7 +6437,8 @@ static const struct
 	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
-	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
+	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", "xbox_360", "xbox_slim", NULL },
+		"\"auto\"" },
 	{ "input.button_look", { "gem", "flat", "dark_gems", NULL }, "\"gem\"" },
 #ifdef HALO_ANDROID
 	{ "display.second_screen", { "off", "tracker", "scoreboard", "map", "chat", NULL }, "\"off\"" },
@@ -7752,6 +7801,31 @@ static void config_repair_template(const char *path)
 }
 #endif
 
+#ifdef HALO_STEAM_DECK
+/* the LCD Deck's screen is 60 Hz and SDR: a file's FRAME RATE 90 runs at 60
+there, and HDR DISPLAY as TONE MAPPED (an OLED Deck's file on an LCD Deck).
+For this run only: config.toml keeps the player's values, and a setting
+given stays given. Its rows don't offer them there (settings_rows.c) */
+static void config_steam_deck_screen(void)
+{
+	long max_fps = config_setting_index("display.max_fps");
+	long hdr_output = config_setting_index("display.hdr_output");
+
+	if (steam_deck_model() != STEAM_DECK_LCD)
+		return;
+	if (max_fps >= 0 && config_values[max_fps].integer == 90)
+	{
+		config_set_from_text(&config_values[max_fps], _config_integer, "60");
+		platform_log("steam deck: FRAME RATE 90 runs at 60 on the LCD Deck (display.max_fps)");
+	}
+	if (hdr_output >= 0 && config_values[hdr_output].boolean)
+	{
+		config_set_from_text(&config_values[hdr_output], _config_boolean, "false");
+		platform_log("steam deck: no HDR DISPLAY on the LCD Deck (display.hdr_output)");
+	}
+}
+#endif
+
 static void config_load(void)
 {
 	char path[1024];
@@ -8124,6 +8198,9 @@ static void config_load(void)
 				config_values[mode].string);
 		}
 	}
+#endif
+#ifdef HALO_STEAM_DECK
+	config_steam_deck_screen();
 #endif
 }
 

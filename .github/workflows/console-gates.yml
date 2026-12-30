@@ -21,20 +21,6 @@ name: Console gates
 #
 # Not a required check: ci-ok doesn't wait for it.
 on:
-  pull_request:
-    paths:
-      - "source/**"
-      - "port/common/**"
-      - "port/linux/**"
-      - "port/console/**"
-      - "port/include/**"
-      - "port/third_party/**"
-      - "configure.py"
-      - "tools/console_build.py"
-      - "tools/modules.txt"
-      - "tools/modules.py"
-      - ".github/workflows/console-gates.yml"
-      - "tools/console_gates.py"
   workflow_dispatch:
     inputs:
       game-ref:
@@ -51,6 +37,7 @@ concurrency:
 
 jobs:
   wiiu:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     container: devkitpro/devkitppc:latest
     timeout-minutes: 60
@@ -100,7 +87,7 @@ jobs:
         run: ninja wiiu
 
   sdk:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

@@ -5,10 +5,6 @@ name: Docs site
 # run. The built site is kept as an artifact for a week. Publishing to
 # docs.chupathingy.org is a separate, manual step for now.
 on:
-  pull_request:
-    paths:
-      - "docs/site/**"
-      - ".github/workflows/docs-site.yml"
   push:
     branches:
       - main

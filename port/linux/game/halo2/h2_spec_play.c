@@ -2064,7 +2064,8 @@ static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_da
 }
 
 /* MELEE_REACH: whether a strike may lunge at a target, Halo 2's rule (read in Kirk's Halo 2 decompilation, the
-biped's melee target test): GAP the distance from the striker's eye to the nearest point of the target's body at
+biped's melee target test; Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:310-316, the
+constants, and :5084 biped_choose_melee_target @0xe5bc0): GAP the distance from the striker's eye to the nearest point of the target's body at
 that height, less both bodies' radii; YAW and PITCH the angles to that point from the aim (radians). A strike
 reaches 1.2 wu across the gap (2.0 with a weapon that lunges, the sword), within 30 degrees up or down; across, the
 angle allowed falls from 50 degrees at contact to 15 at 1.2 wu (and on to none at about 1.7: the sword's last part
@@ -2545,7 +2546,9 @@ static boolean spec_flip_tank(long definition_index)
 
 /* ---------- FLIP_RULES: righting an overturned vehicle (players.c, vehicles.c)
 
-Behavior checked against Kirk's Halo 2 decompilation: the action button
+Behavior checked against Kirk's Halo 2 decompilation (Halo 2: kirklandsig/halo2-decompiled
+vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870: k_flip_timeout_seconds
+2.0, k_flip_upright_threshold 0.9, k_flip_strength 0.3 at vehicles.cpp:297-310): the action button
 offers a flip for any overturned vehicle (overturned as this engine
 already tests it, from the globals' flipping angle) that is not already
 flipping and is not carried by another object, driver or not, when the
@@ -3024,6 +3027,25 @@ static real spec_dual_factor(long weapon_index, long owner_index)
 		}
 	}
 	return 0.0f;
+}
+
+/* (h2_recoil.c h2_spread_update) the weight of a weapon's dual wield spread rates against its single ones: its dual
+factor, or with Halo 2's "uses dual wield spread" (weapon flag bit 27) 1 whenever it is one of two in hand.
+Halo 2: kirklandsig/halo2-decompiled weapons/weapons.cpp:3683-3688 weapon_tick @0xfdfb0 */
+real h2_spec_dual_blend(long weapon_index)
+{
+	struct h2_weapon_fields const *fields;
+	long owner_index;
+
+	if (!spec_dual_on() || !weapon_try_and_get(weapon_index))
+		return 0.0f;
+	owner_index = weapon_get(weapon_index)->object.parent_object_index;
+	if (owner_index == NONE)
+		return 0.0f;
+	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
+	if (fields && TEST_FLAG(fields->h2_flags, 27))
+		return dual_wield_left_weapon(owner_index) != NONE ? 1.0f : 0.0f;
+	return spec_dual_factor(weapon_index, owner_index);
 }
 
 real h2_spec_dual_error(long weapon_index, long owner_index, real fraction, real lower, real upper, real error)

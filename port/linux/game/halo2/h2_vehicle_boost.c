@@ -1,8 +1,12 @@
-/* Not yet confirmed against the original game. The two rules here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Rule 1 is checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and matches it: vehicles/vehicles.cpp:3306
+vehicle_update_brake_timer @0xf5bf0 (the brake button, or the throttle
+against the way over 1 wu/s; wheel drive only) and :3375 vehicle_is_braking
+@0xf5d70 (k_brake_hold_seconds 0.5, vehicles.cpp:298). Rule 2 (the
+headlights' fade) is not found there yet; it is kept as it is until it is
+checked or observed - the real game (MCC, or the H2EK's tag test run as a
+program) against this port on the retail maps.
   1) the ticks a Warthog has been braked: its handbrake held, or over 1
         wu/s its throttle against its way; the tail lights' "jump" function
         on for the first half second of a brake or while the handbrake is
