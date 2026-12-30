@@ -501,6 +501,11 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 	}
 	else
 	{
+		char const *set = getenv("HALO_PACK_MENUS");
+
+		/* (Halo 3's files: the set asked for, else the Xbox 360's; with none named the copy would start Halo 1) */
+		if (!set || strncmp(set, "halo3", 5))
+			VITA_MAPS_SET("HALO_PACK_MENUS", "halo3_xbox360");
 		for (i = 0; i < sizeof(vita_maps_settings) / sizeof(vita_maps_settings[0]); i++)
 		{
 			if (pass >= 1 && !strcmp(vita_maps_settings[i][0], "HALO_H3_PIXEL_PACK_WRITE"))
