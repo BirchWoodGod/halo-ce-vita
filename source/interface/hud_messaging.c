@@ -2573,6 +2573,7 @@ void hud_messaging_update(
 			if (!message->valid)
 				message->time = NONE;
 		}
+		HALO2(if (h2_saved_style) { /* port: where a Halo 2 level's lines may reach - its four, from their top -, so its objective line is drawn under them (h2_script_text.c) */ void h2_script_text_messages_bottom(short local_player_index, short bottom); h2_script_text_messages_bottom(local_player_index, (short)MAX(line_top, screen_point.y + 4 * hud_msg_def->spacing * first_line_height)); })
 		HALO2(if (h2_saved_style) hud_msg_def = h2_saved_style;)
 	}
 
