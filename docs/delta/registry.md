@@ -123,6 +123,7 @@ numbers are held for these features, and change status when one ships.
 | 32 | `fire_events` | proposal |  | Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports |
 | 33 | `unit_changes` | proposal |  | Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change |
 | 34 | `bandwidth` | proposal |  | one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227) |
+| 35 | `party_voice` | proposal |  | party voice outside a game (game #4200): members of a Delta party talk to each other peer to peer, each pair straight to each other first and through the relay when it can't (PARTY_VOICE_HELLO, 50; PARTY_VOICE_FRAME, 51; PARTY_VOICE_BYE, 52; [peer.md](peer.md#party-voice), Party voice). A machine without it uses its game's PARTY channel alone. Held: the rules are built in Chupathingy, nothing sends yet |
 
 ### Title features
 
@@ -378,6 +379,9 @@ sent; none means any Delta session.
 | 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
 | 48 | VOTE_STATE | host to client | `vote` |
 | 49 | VOTE_CHOICE | client to host | `vote` |
+| 50 | PARTY_VOICE_HELLO | either | `party_voice` |
+| 51 | PARTY_VOICE_FRAME | either | `party_voice` |
+| 52 | PARTY_VOICE_BYE | either | `party_voice` |
 
 ## Halo 2 and Halo 3 build stamp
 
