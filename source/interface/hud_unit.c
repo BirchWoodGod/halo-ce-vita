@@ -539,6 +539,7 @@ void hud_play_unit_sounds(
 					}
 				}
 
+				HALO2({ boolean h3_level_direct_loaded(void); boolean h3_sound1_hud_sounds(long, unsigned long); /* port: on a Halo 3 level the shield states play the sounds of Halo 3's own HUD globals (h3_sound1.c), the stand-in HUD's own then none */ if (h3_level_direct_loaded() && h3_sound1_hud_sounds(unit_index, sound_flags)) sound_flags = 0; })
 				hud_play_sound(
 					player->local_player_index,
 					sound_flags,

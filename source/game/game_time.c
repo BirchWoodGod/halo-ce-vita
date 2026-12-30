@@ -185,7 +185,7 @@ static boolean game_time_frozen_at_tick(
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 	replaying = determinism_check_replaying();
 #endif
-	return game_time_freeze_tick() > 0 &&
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_holds(void); h3_film_holds(); })) return TRUE; /* port: a Halo 3 film the Theater plays holds on its last tick, and at a seek's tick (port/linux/game/halo2/h3_film.c) */) return game_time_freeze_tick() > 0 &&
 		game_time_globals->server_time >= game_time_freeze_tick() &&
 		connection != _game_connection_network_client &&
 		(connection != _game_connection_network_server || replaying) &&
@@ -618,7 +618,7 @@ void game_time_update(
 			}
 			discard_leftover_time = TRUE;
 			/* port: a determinism check's game (debug.determinism) runs a tick a frame: what the scripts ask of the main loop (a BSP switch, a skip, a revert) happens between frames, after however many ticks the frame ran - one tick a frame, the same tick in every run (port/linux/game/determinism_check.c) */
-			HALO2(if (HALO2_MODE() && __extension__ ({ boolean determinism_check_tick_a_frame(void); determinism_check_tick_a_frame(); })) connection = 1;)
+			HALO2(if (HALO2_MODE() && __extension__ ({ boolean determinism_check_tick_a_frame(void); determinism_check_tick_a_frame(); })) connection = 1;) HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { long h3_film_main_tick_limit(void); long limit = h3_film_main_tick_limit(); /* port: a Halo 3 campaign film played back runs a tick a frame, and none while the main loop has the film's next record to play (port/linux/game/halo3/h3_film_campaign.inc) */ if (limit >= 0 && connection > limit) connection = limit; })
 
 		calculate_elapsed_ticks:
 			game_time = time_delta_sec + game_time_globals->leftover_dt;
@@ -693,7 +693,7 @@ void game_time_update(
 							game_time_globals->leftover_dt = 0.f;
 							break;
 						}
-						HALO_PERF_BEGIN(_halo_perf_tick); HALO2({ void halo2_test_commands_tick(void); halo2_test_commands_tick(); }) /* (port: the test commands' tick-exact dispatch, main.c halo2_test_commands_update) */
+						HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_main_waits(void); h3_film_main_waits(); })) break; /* port: a Halo 3 campaign film played back: no tick before the loop has done what the film says came before it (port/linux/game/halo3/h3_film_campaign.inc) */) HALO_PERF_BEGIN(_halo_perf_tick); HALO2({ void halo2_test_commands_tick(void); halo2_test_commands_tick(); }) /* (port: the test commands' tick-exact dispatch, main.c halo2_test_commands_update) */
 						game_tick();
 						HALO_PERF_END(_halo_perf_tick);
 						HALO_PERF_COUNT(_halo_perf_ticks, 1);

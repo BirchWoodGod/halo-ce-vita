@@ -862,4 +862,7 @@ int sc_cm_depot_manifest(struct sc_cm *cm, uint32_t app, uint32_t depot, const c
 	}
 	return STEAM_CONTENT_OK;
 }
+
+struct sc_cm_ops sc_cm_ops = { sc_cm_connect, sc_cm_logon, sc_cm_receive, sc_cm_call, sc_cm_depot_key,
+	sc_cm_depot_manifest, sc_cm_close };
 #endif /* HALO_MCC */

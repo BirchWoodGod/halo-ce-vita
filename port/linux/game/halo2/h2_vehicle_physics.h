@@ -225,10 +225,10 @@ struct h2vp_definition
 	struct h2vp_gear gears[H2VP_MAXIMUM_GEARS];
 	struct h2vp_friction_point friction[H2VP_MAXIMUM_POINTS];
 	struct h2vp_antigrav_point antigrav[H2VP_MAXIMUM_POINTS];
-	/* (the havok vehicle physics' +0x1C, "maximum normal force contribution" by the public tag
-	definitions - Halo 3's Warthog 2.2, Mongoose 2.0, Ghost 3: how far past one g a contact's normal force may go;
-	0 not read) */
-	float maximum_normal_force;
+	/* (the havok vehicle physics' +0x1C - Halo 3's Warthog 2.2, Mongoose 2.0, Ghost 3, wu/s^2: the most of a wheel's
+	spring push that counts in a gripping tyre's friction; "maximum normal force contribution" in the public tag
+	definitions; 0 not read) */
+	float maximum_friction_acceleration;
 	/* (a Halo 3 fighter's - the Banshee's - alien fighter block (vehi 0x2F0, 0x64 bytes) as the tag has it, radians and
 	world units a second: 0 steering cusp, 1 exponent, 2 / 3 turn bounds, 4 turn rate, 5..8 forward speed (positive and
 	negative limits, away and toward rates), 9..12 strafe speed, 13 flying torque scale, 14 fixed gun yaw, 15 fixed gun
