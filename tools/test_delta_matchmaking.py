@@ -70,6 +70,27 @@ def test_halo2_says_its_files_set_and_joins_its_own_way():
     assert "#ifdef HALO_HALO2" in join and "browser_screen_join_link(guide.match.join" in join
 
 
+def test_halo2_and_halo3_say_their_build_stamp():
+    # (12-29: a pool server of another build stamp was given a 0.9.3a player's
+    # match, and the player left as the game started: the site keeps them apart)
+    stamp = read(HALO2 / "h2_net_stamp.c")
+    assert "unsigned int h2_net_stamp_build(void)\n{\n\treturn h2_net_stamp_own();" in stamp
+    browser = read(SRC / "browser.c")
+    start = browser.index("static int match_stamp_append(char *fields, int size)")
+    body = browser[start:browser.index("static const char *match_refusal(", start)]
+    # (Halo 2 and Halo 3 alone: a Halo 1 copy's asks are as they were)
+    assert "if (title_current() == TITLE_HALO1)\n\t\treturn 0;" in body
+    assert '", \\"stamp\\": %u", h2_net_stamp_build()' in body
+    assert "|| match_stamp_append(fields, sizeof(fields)) < 0)" in browser
+    # (the site's refusals for it in the player's words)
+    assert 'if (!strcmp(reason, "update"))' in browser and 'if (!strcmp(reason, "updating"))' in browser
+    # (a pool server says its own, beside its set of files)
+    server = read(ROOT / "port" / "common" / "server" / "host" / "server_matchmaking.c")
+    start = server.index("long server_matchmaking_status_json(")
+    body = server[start:server.index("if (matchmaking.bots)", start)]
+    assert body.index('", \\"files\\": \\"%s\\"", files);') < body.index('", \\"stamp\\": %u", h2_net_stamp_build());')
+
+
 def test_halo2_menus_use_matchmaking():
     menu = read(HALO2 / "h2_menu.c")
     match = read(HALO2 / "h2_match.c")
