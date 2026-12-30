@@ -3330,6 +3330,14 @@ boolean h3_sound1_active(void)
 sound may read of the level's map later read now, so the mirror holds it:
 every sound tag's definition (while the sounds' table has room for them all
 and the sounds still to come), the acoustics of every cluster */
+/* (h3_sound.c, its cache closed) the cache the sound's reads name: the mirror's
+token for it, never dereferenced (every read goes through the mirror) */
+void h3_sound1_mirror_rebind(struct h3_cache *cache)
+{
+	if (s1.cache)
+		s1.cache = cache;
+}
+
 void h3_sound1_mirror_walk(void)
 {
 	long i, tags, sounds = 0, read = 0;

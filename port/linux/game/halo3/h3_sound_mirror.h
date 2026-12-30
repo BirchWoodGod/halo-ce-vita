@@ -24,6 +24,7 @@ data of the tags of the groups the sound reads (HALO_H3_SOUND_MIRROR_GROUPS):
 its KB, -1 if not made. The map's cache may then be closed: reads of the
 mirrored cache answer from the mirror */
 long h3sm_freeze(void);
+void h3sm_rebind(struct h3_cache *cache);
 boolean h3sm_frozen(void);
 /* the reads the mirror could not answer since it was made */
 unsigned long h3sm_misses(void);

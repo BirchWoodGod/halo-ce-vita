@@ -69,6 +69,7 @@ HALO_H3_SOUND=0: the stand-ins as before.
 void platform_log(char const *format, ...);
 struct h3_cache *h3_level_map_open(char const *name, char *why, long why_size);
 void h3_sound1_mirror_walk(void);
+void h3_sound1_mirror_rebind(struct h3_cache *cache);
 
 /* ---------- constants */
 
@@ -596,12 +597,18 @@ long h3_sounds_cache_release(void)
 	if (!h3_sound.cache || !h3_sound_pack_is_open())
 		return -1;
 	h3_sound1_cache_lock(TRUE);
-	h3_sound1_mirror_walk();
+	/* (tests: HALO_H3_SOUND_MIRROR_WALK=0 no walk first, HALO_H3_SOUND_MIRROR_CLOSE=0 the mirror made, the cache kept open) */
+	if (!(getenv("HALO_H3_SOUND_MIRROR_WALK") && !atoi(getenv("HALO_H3_SOUND_MIRROR_WALK"))))
+		h3_sound1_mirror_walk();
 	kb = h3sm_freeze();
-	if (kb >= 0)
+	if (kb >= 0 && !(getenv("HALO_H3_SOUND_MIRROR_CLOSE") && !atoi(getenv("HALO_H3_SOUND_MIRROR_CLOSE"))))
 	{
 		h3_cache_close(h3_sound.cache);
 		h3_sound.cache = NULL;
+		/* (the sound's reads name a token from now on, not the freed cache: an address in the
+		system's unmapped first page, so a read that went past the mirror faults where it is) */
+		h3sm_rebind((struct h3_cache *)(unsigned long)0x100);
+		h3_sound1_mirror_rebind((struct h3_cache *)(unsigned long)0x100);
 	}
 	h3_sound1_cache_lock(FALSE);
 #endif

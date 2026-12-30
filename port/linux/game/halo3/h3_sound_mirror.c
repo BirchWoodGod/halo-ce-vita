@@ -192,6 +192,14 @@ void h3sm_level_end(void)
 	h3sm_unlock();
 }
 
+/* (h3_sound.c, the cache closed) the cache the mirror answers for named again: a pointer no one dereferences */
+void h3sm_rebind(struct h3_cache *cache)
+{
+	h3sm_lock();
+	h3sm.cache = cache;
+	h3sm_unlock();
+}
+
 boolean h3sm_frozen(void)
 {
 	return h3sm.frozen;
