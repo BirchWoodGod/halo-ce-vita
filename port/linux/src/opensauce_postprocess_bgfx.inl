@@ -58,7 +58,8 @@ static struct
 	bgfx_texture_handle_t main_textures[3], secondary_textures[2], gbuffer_textures[3], bloom_textures[2];
 	bgfx_frame_buffer_handle_t main_framebuffers[3], secondary_framebuffers[2], gbuffer_framebuffer,
 		bloom_framebuffers[2];
-	BOOL wide;
+	/* (their format, the back buffer's: bg_target_format) */
+	bgfx_texture_format_t format;
 	/* the programs of its own: copy, fade, G-buffer, bloom's three */
 	bgfx_program_handle_t copy, fade, gbuffer, bloom[3];
 	/* OpenSauce's motion blur's, made at its first use (bgpp_motion_blur),
@@ -431,19 +432,18 @@ static bgfx_texture_handle_t bgpp_target_new(bgfx_texture_format_t format, unsig
 
 /* the targets, of the back buffer's size and format (ppgl_targets_fit's);
 FALSE if one cannot be made */
-static BOOL bgpp_targets_fit(unsigned long width, unsigned long height, BOOL wide)
+static BOOL bgpp_targets_fit(unsigned long width, unsigned long height, bgfx_texture_format_t format)
 {
-	bgfx_texture_format_t format = wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8;
 	int index;
 	BOOL made = TRUE;
 
-	if (ppgl.width == width && ppgl.height == height && bgpp.wide == wide &&
+	if (ppgl.width == width && ppgl.height == height && bgpp.format == format &&
 		BGFX_HANDLE_IS_VALID(bgpp.main_framebuffers[0]))
 		return TRUE;
 	bgpp_targets_release();
 	ppgl.width = width;
 	ppgl.height = height;
-	bgpp.wide = wide;
+	bgpp.format = format;
 	for (index = 0; index < 3; index++)
 		bgpp.main_textures[index] = bgpp_target_new(format, width, height, &bgpp.main_framebuffers[index]);
 	/* (the secondary chain's are 8 bits a channel, as OpenSauce's are) */
@@ -1005,7 +1005,7 @@ static int bgpp_stage_begin(const struct opensauce_pp_frame *frame)
 		ppgl_log_once(3, "the 3D view is not the whole screen (split screen): not drawn there");
 		return FALSE;
 	}
-	if (!bgpp_targets_fit(target->pixel_width, target->pixel_height, target->wide))
+	if (!bgpp_targets_fit(target->pixel_width, target->pixel_height, bg_target_format(target)))
 		return FALSE;
 	bgpp.back_buffer = target;
 	if (!bgpp_copy(target->texture, bgpp.main_framebuffers[0]))

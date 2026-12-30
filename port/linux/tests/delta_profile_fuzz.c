@@ -8,6 +8,7 @@ browser's buffer ends an answer), given to every one of them.
 
 #include "../src/delta_profile.h"
 #include "../src/social.h"
+#include "../src/delta_services/delta_file_share.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,27 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 	delta_profile_parse_social(text, &state);
 	delta_profile_parse_party(text, &state);
 	{
+		struct delta_file_share share;
+		struct delta_file_slot files[8];
+		long long bytes_used = 0;
+		int count, k;
+
+		/* (files read are ones this copy can name and check, no more than
+		room for; the slots never fewer than those used) */
+		count = delta_profile_parse_file_share(text, &share, &bytes_used, files, 8);
+		if (count < -1 || count > 8)
+			__builtin_trap();
+		if (count >= 0 && (share.used < 0 || share.used > share.slots || share.quota_bytes < 0 || bytes_used < 0))
+			__builtin_trap();
+		for (k = 0; k < count; k++)
+		{
+			if (files[k].slot < 1 || files[k].size <= 0 || !files[k].title || !files[k].kind || files[k].state < 0 ||
+				strlen(files[k].id) != 17 || strlen(files[k].sha256) != 64 || !files[k].name[0] ||
+				strlen(files[k].name) >= sizeof(files[k].name))
+				__builtin_trap();
+		}
+	}
+	{
 		static struct social_match match;
 		int index;
 
@@ -58,6 +80,21 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 					__builtin_trap();
 			}
 		}
+	}
+	{
+		char platform[SOCIAL_SEAT_PLATFORM_SIZE];
+		int seat, busy;
+
+		/* (a seat read is one of the three, its platform inside its field
+		and only for elsewhere) */
+		if (delta_profile_parse_seat(text, &seat, &busy, platform, (int)sizeof(platform)))
+		{
+			if ((seat != SOCIAL_SEAT_HERE && seat != SOCIAL_SEAT_FREE && seat != SOCIAL_SEAT_ELSEWHERE) ||
+				strlen(platform) >= sizeof(platform) || (seat != SOCIAL_SEAT_ELSEWHERE && platform[0]))
+				__builtin_trap();
+		}
+		else if (seat != SOCIAL_SEAT_UNKNOWN || busy || platform[0])
+			__builtin_trap();
 	}
 	{
 		char fields[384];

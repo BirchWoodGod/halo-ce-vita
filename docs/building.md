@@ -7,15 +7,15 @@ supplies the Xbox SDK declarations it uses, so you don't need the SDK.
 
 ```sh
 python3 configure.py
-ninja            # the game for the computer you're on
+ninja linux64     # or windows64, macos, freebsd64: plain `ninja` on Linux and Windows builds the 32-bit game, which is no longer released
 ```
 
 | Target | Result | Instructions |
 | --- | --- | --- |
 | `ninja macos` | `build/macos/ChupathingyCE.app` | [port/macos/README.md](../port/macos/README.md) |
 | `ninja linux64` | `build/linux64/chupathingy` (64-bit) | [port/linux/README.md](../port/linux/README.md) |
-| `ninja linux` | `build/linux/chupathingy` (32-bit) | [port/linux/README.md](../port/linux/README.md) |
-| `ninja windows` | `build/windows/chupathingy.exe` | [port/windows/README.md](../port/windows/README.md) |
+| `ninja linux` | `build/linux/chupathingy`, 32-bit: CI's test build, not released from 0.9.3a | [port/linux/README.md](../port/linux/README.md) |
+| `ninja windows` | `build/windows/chupathingy.exe`, 32-bit, not released from 0.9.3a (Chupathingy32 builds it with `--window-rebase`) | [port/windows/README.md](../port/windows/README.md) |
 | `ninja windows64` | `build/windows64/chupathingy.exe`, the 64-bit game | [port/windows/README.md](../port/windows/README.md#64-bit) |
 | `ninja freebsd64` | `build/freebsd64/chupathingy`, on FreeBSD | [port/unix/README.md](../port/unix/README.md) |
 | `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#build-and-install-the-app) |

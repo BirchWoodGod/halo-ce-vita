@@ -965,13 +965,14 @@ void stubbs_engine_player_input(
 	short local_player_index,
 	unsigned long *player_control_flags,
 	unsigned long hand_button,
+	unsigned long flatulence_button,
 	unsigned long *unit_control_flags,
 	real_vector2d const *throttle)
 {
 	struct stubbs_local_input *held;
 	long player_index;
 	unsigned long attack_buttons = *unit_control_flags &
-		(FLAG(_unit_control_jump_bit) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_integrated_light_bit));
+		(FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_integrated_light_bit));
 
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_STUBBS_LOCAL_PLAYERS)
 		return;
@@ -981,20 +982,25 @@ void stubbs_engine_player_input(
 		held->hand_pressed = TRUE;
 	held->hand_button_down = (*player_control_flags & hand_button) != 0;
 	*player_control_flags &= ~hand_button;
+
+	/* (his flatulence is on Halo's switch weapon (B), in a body that has
+	it, which has no weapons to switch; a possessed human's B is Halo's
+	switch weapon still. Noted as the jump bit among the attacks, which
+	the tick reads so: his own jump is Halo's, on A) */
+	player_index = local_player_get_player_index(local_player_index);
+	if (player_index != NONE && player_get(player_index)->unit_index != NONE &&
+		stubbs_unit_special_attack_get(player_get(player_index)->unit_index, _stubbs_special_attack_flatulence))
+	{
+		if (*player_control_flags & flatulence_button)
+			attack_buttons |= FLAG(_unit_control_jump_bit);
+		*player_control_flags &= ~flatulence_button;
+	}
 	held->attack_pressed |= attack_buttons & ~held->attack_buttons_down;
 	held->attack_buttons_down = attack_buttons;
 	if (throttle)
 		held->throttle = *throttle;
 	else
 		held->throttle.i = held->throttle.j = 0.f;
-
-	/* (A is his flatulence, never a jump, in a body that has it) */
-	player_index = local_player_get_player_index(local_player_index);
-	if (player_index != NONE && player_get(player_index)->unit_index != NONE &&
-		stubbs_unit_special_attack_get(player_get(player_index)->unit_index, _stubbs_special_attack_flatulence))
-	{
-		*unit_control_flags &= ~FLAG(_unit_control_jump_bit);
-	}
 }
 
 /* a local player's tick: what he pressed since the last one */

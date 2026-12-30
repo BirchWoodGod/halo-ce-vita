@@ -183,14 +183,22 @@ wire is optional and needs no new wire ID or table row:
 
 - **Kill feed policy** (1.1.1): distributed message 114, host to client,
   shaped like 113 (1 lets each player's own setting show a feed of
-  everyone's kills, 0 turns it off). This build has no such feed, so a
-  client of ours drops 114 unread and unlogged (`NETWORK_RULES_KILL_FEED_KIND`).
-  Our hosts send none, which their clients read as "each player's own".
+  everyone's kills, 0 turns it off). Our kill feed (`display.kill_feed`)
+  honors it: a client of ours takes 114 from its host alone, reliably and
+  whole (`network_rules_kill_feed_read`), and goes by its own setting until
+  the host says, or when the host never does. Our hosts send it as they
+  send 113, when a client has loaded and when it changes, and only to the
+  machines that joined with the lobby bit (`network.kill_feed`, a dedicated
+  server's `kill_feed`, both on by default). Builds of ours before it drop
+  114 unread and unlogged.
 - **Killed by an AI enemy** (1.1.1): a dead player's state sets bit 4 (a
   living player's shield-depleted bit) when no player's biped killed them,
-  and the killing blow sets a flag of its own, for their bystander feed. A
-  client of ours reads a dead player's state without bit 4 and reads a
-  blow's flags 0 to 2 only, so both are ignored. Our hosts leave them clear.
+  and the killing blow sets flag 3 of its kill flags, for the bystander
+  feed. Ours reads and sets both the same way (`_distributed_unit_killed_by_biped_bit`,
+  `_damage_event_killed_by_biped_bit`). A build before ignores them: it reads
+  a dead player's state without bit 4 and a blow's flags 0 to 2 only. The
+  bits change no message's size or layout; a death no AI dealt sends the
+  same bytes as before.
 - **Vehicle boost pushes** (1.1.1): the host marks bit 4 of a damage
   aftermath event's kill flags so their driver's client predicts the push.
   Our clients read kill flags only on killing blows and static targets.

@@ -294,7 +294,7 @@ def bounds_text(bounds: tuple) -> str:
 def draw_title(name: str, text: str, title_set: str = "classic") -> str:
     """a title this port has that the PC version has not, as a picture (its
     path in MENUS): the text set in the set's font (TITLE_SETS: Chupathingy
-    Titles, the respaced Newtown, or Cyborg Interface Gothic, as the port's
+    Titles, made from Halo Classic Title, or Cyborg Interface Gothic, as the port's
     titles are: tools/title_assets.py) over the PC headers' backdrop"""
     from PIL import ImageDraw, ImageFont
     title_font, folder, svg_folder = TITLE_SETS[title_set]

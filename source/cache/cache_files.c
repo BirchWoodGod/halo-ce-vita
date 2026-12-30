@@ -1016,6 +1016,10 @@ void *cache_files_tag_room(
 	long scenario_index;
 
 	*size = 0;
+#ifdef HALO_XBOX_CONSOLE
+	/* port: (the texture cache gives back what it was lent of it) */
+	texture_cache_lend(NULL, 0);
+#endif
 	/* (the scenario: the game's once it has one, else, while the map is
 	still loading - Shadowrun mode's 2005 content: shadowrun_content.c -,
 	the tag header's) */
@@ -1822,10 +1826,18 @@ unsigned long cache_files_map_choose(
 			return version;
 		}
 	}
-#else
-	(void)size;
 #endif
-	return cache_files_map_version(map_name);
+	{
+		unsigned long chosen = cache_files_map_version(map_name);
+
+#ifdef HALO_HALO2
+		/* port: a Halo 2 or Halo 3 custom map's whole identity after its
+		name (port/linux/game/halo2_mode.c); outside the modes nothing */
+		halo2_mode_map_name_identity(map_name, size);
+#endif
+		(void)size;
+		return chosen;
+	}
 }
 
 #ifdef HALO_MAP_LIST
@@ -2257,6 +2269,77 @@ boolean cache_files_give_time_to_precache(
 
 	return result;
 }
+
+#ifdef HALO_XBOX_CONSOLE
+/* port: the original Xbox's tag cache holds an Xbox map's tags at its start
+and its structure BSPs where the map says, near its end (a stock
+multiplayer map's: about 7 MB and 1 MB of 22 MB). What lies between them
+is free while the map is loaded: lent to the texture cache, in whole pages
+of its (texture_cache_lend), until the map closes. A BSP is read to its own
+place only; a level's several all lie above the lowest.
+Only an Xbox map's own (not the menus', not a Custom Edition map's, whose
+loader has this whole tag cache: port/xbox's xbox_ce_files.c, nor Stubbs',
+OpenSauce's or MCC's), and past anything kept after its tags
+(CACHE_FILES_RESERVED_AFTER_TAGS).
+Based on Halo 1 Unlimited by Llama Juice (AnthonyChester3D), CC0, commit
+e2990206. */
+static void cache_file_lend_free_tag_memory(
+	void)
+{
+	byte *tag_cache = physical_memory_get_tag_cache_base_address();
+	unsigned long tag_cache_size = cache_file_tag_cache_size();
+	byte *start;
+	byte *end = tag_cache + tag_cache_size;
+	struct cache_file_tag_header *tag_header = cache_file_globals.tag_header;
+	struct scenario *scenario;
+	long index;
+
+	if (!cache_file_globals.tags_loaded || !tag_header || tag_header->scenario_tag_index == NONE ||
+		!map_kind_is(MAP_KIND_XBOX) || mcc_cache_tags_loaded() ||
+		map_kind_is(MAP_KIND_HALO_PC | MAP_KIND_MCC | MAP_KIND_OPENSAUCE | MAP_KIND_STUBBS | MAP_KIND_SHADOWRUN |
+			MAP_KIND_SPV3) ||
+		!_stricmp(cache_file_globals.header.name, "ui") ||
+		cache_file_globals.header.tag_data_size <= 0 ||
+		(unsigned long)cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS >= tag_cache_size)
+	{
+		return;
+	}
+	start = tag_cache + ((cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS + 0x3FFF) &
+		~0x3FFF);
+	scenario = tag_get(SCENARIO_TAG, tag_header->scenario_tag_index);
+	if (!scenario)
+		return;
+	for (index = 0; index < scenario->structure_bsp_references.count; index++)
+	{
+		struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
+			&scenario->structure_bsp_references,
+			index,
+			struct scenario_structure_bsp_reference);
+		byte *bsp = (byte *)xbox_pointer(reference->base_address);
+
+		/* (one that would load over the tags, or outside the cache, is
+		refused as it loads: nothing is lent) */
+		if (bsp < start || bsp >= tag_cache + tag_cache_size)
+		{
+			end = start;
+			break;
+		}
+		if (bsp < end)
+			end = bsp;
+	}
+	end = (byte *)((unsigned long)end & ~0x3FFFUL);
+	if (end - start >= 0x100000)
+		texture_cache_lend(start, (long)(end - start));
+	else
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("texture cache: none of the tag cache lent for %s: its tags take %ld KB, %ld KB free below "
+			"its structure BSPs", cache_file_globals.header.name, (long)(cache_file_globals.header.tag_data_size / 1024),
+			end > start ? (long)((end - start) / 1024) : 0L);
+	}
+}
+#endif
 
 long scenario_tags_load(
 	char const *scenario_name)
@@ -2956,6 +3039,11 @@ long scenario_tags_load(
 			(port/linux/game/halo2_mode.c) */
 			halo2_mode_level_loaded(stripped_scenario_name, cache_file_globals.tag_header->scenario_tag_index);
 #endif
+#ifdef HALO_XBOX_CONSOLE
+			/* port: the tag cache's memory this map leaves free lent to the
+			texture cache, last, once everything kept after the tags is */
+			cache_file_lend_free_tag_memory();
+#endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
 		/* port: a map refused is closed for the next to open */
@@ -3049,10 +3137,25 @@ boolean scenario_structure_bsp_load(
 	}
 	else
 #endif
-	csmemset(
-		tag_cache_base_address + cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS,
-		0xCD,
-		cache_file_tag_cache_size() - cache_file_globals.header.tag_data_size - CACHE_FILES_RESERVED_AFTER_TAGS);
+	{
+		byte *fill = tag_cache_base_address + cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS;
+
+#ifdef HALO_XBOX_CONSOLE
+		/* port: not the memory lent to the texture cache: its textures
+		are there (texture_cache_lend). Based on Halo 1 Unlimited by Llama
+		Juice (AnthonyChester3D), CC0, commit e2990206 */
+		{
+			byte *lent_end = texture_cache_lent_end();
+
+			if (lent_end && lent_end > fill)
+				fill = lent_end;
+		}
+#endif
+		csmemset(
+			fill,
+			0xCD,
+			(tag_cache_base_address + cache_file_tag_cache_size()) - fill);
+	}
 	{
 		boolean read_complete;
 #ifdef HALO_CONSOLE_MAP_SWAP_CACHE

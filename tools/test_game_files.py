@@ -199,8 +199,24 @@ static void io_note(const char *line)
 		snprintf(lines[line_count++], sizeof(lines[0]), "%s", line);
 }
 
+/* (the test channel: what the tester's setting says, and whether the site
+grants this device its sets) */
+static const char *channel_value = "";
+static int granted;
+static const char *io_channel(void) { return channel_value; }
+
+static int io_get_granted(const char *url, char *response, int size, int *length, char *error, int error_size)
+{
+	if (!granted)
+	{
+		requests++;
+		return 403;
+	}
+	return io_get(url, response, size, length, error, error_size);
+}
+
 static struct delta_config_files_io io = { io_title, io_language, io_base, io_get, io_cache_read, io_cache_write,
-	io_note, io_now, &keys };
+	io_note, io_now, &keys, io_channel, io_get_granted };
 
 static int said(const char *text)
 {
@@ -227,6 +243,8 @@ struct file
 };
 
 static char manifest_text[40000];
+/* (a channel's set: its manifest says it) */
+static const char *manifest_channel = "";
 
 static int hex_of(const unsigned char *bytes, int count, char *text)
 {
@@ -243,7 +261,8 @@ static int manifest_of(const char *title_key, const char *lang, unsigned int ser
 	int used = 0, index;
 
 	used += snprintf(manifest_text + used, sizeof(manifest_text) - (size_t)used, "{\"version\": 1, \"title\": \"%s\", \"language\": \"%s\", \"serial\": %u, "
-		"\"files\": [", title_key, lang, serial);
+		"%s%s%s\"files\": [", title_key, lang, serial, manifest_channel[0] ? "\"channel\": \"" : "", manifest_channel,
+		manifest_channel[0] ? "\", " : "");
 	for (index = 0; index < count; index++)
 	{
 		unsigned char digest[32];
@@ -290,6 +309,29 @@ static void publish_with(const char *title_key, const char *lang, unsigned int s
 	for (index = 0; index < count; index++)
 	{
 		snprintf(path, sizeof(path), "/v1/files/%s/%s/%s", title_key, lang, files[index].name);
+		put(site, path, files[index].data, files[index].size);
+	}
+}
+
+/* a test set added to the site (the main set left there), at its /v2
+addresses; its manifest says channel (NULL: says none) */
+static void publish_test(const char *title_key, const char *lang, unsigned int serial, const struct file *files,
+	int count, const char *channel)
+{
+	char path[300], signature[140];
+	int size, index;
+
+	manifest_channel = channel ? channel : "";
+	size = manifest_of(title_key, lang, serial, files, count);
+	manifest_channel = "";
+	sign(secret_keys[0], GAME_FILES_CONTEXT, manifest_text, size, signature);
+	snprintf(path, sizeof(path), "/v2/files/%s/%s/manifest?channel=test", title_key, lang);
+	put(site, path, manifest_text, size);
+	snprintf(path, sizeof(path), "/v2/files/%s/%s/manifest.sig?channel=test", title_key, lang);
+	put(site, path, signature, 129);
+	for (index = 0; index < count; index++)
+	{
+		snprintf(path, sizeof(path), "/v2/files/%s/%s/%s?channel=test", title_key, lang, files[index].name);
 		put(site, path, files[index].data, files[index].size);
 	}
 }
@@ -546,6 +588,55 @@ int main(void)
 	CHECK(fetch() == DELTA_CONFIG_FETCH_TAKEN && delta_config_file_get(TITLE_HALO1, DELTA_CONFIG_MOTD, "de", &file) ==
 		DELTA_SERVICE_OK && file.version == 2, "a German set: taken");
 	snprintf(language, sizeof(language), "%s", "en");
+
+	/* ---------- the test channel: a tester's copy, granted, gets the test set
+	first, with its own serials and cache */
+	{
+		static const char test_motd[] = "Test night\nA new playlist to try.\n";
+		static const struct file test_files[] =
+		{
+			{ "motd", "motd.txt", test_motd, sizeof(test_motd) - 1, 0 },
+		};
+
+		restart();
+		clear(cache);
+		publish(5, good, 2);
+		publish_test("halo1", "en", 2, test_files, 1, "test");
+		CHECK(fetch() == DELTA_CONFIG_FETCH_TAKEN && motd_is("Game night Saturday", 5), "not a tester: the main set");
+		channel_value = GAME_FILES_TEST_CHANNEL;
+		granted = 1;
+		CHECK(fetch() == DELTA_CONFIG_FETCH_TAKEN && motd_is("Test night", 2) && find(cache, "halo1/en-test/manifest.json", 0),
+			"a tester, granted: the test set, its serial below the main one's, cached apart");
+		CHECK(fetch() == DELTA_CONFIG_FETCH_SAME, "the test set again: the same");
+		restart();
+		CHECK(motd_is("Test night", 2) || (fetch(), motd_is("Test night", 2)), "the next start: the cached test set");
+		granted = 0;
+		CHECK(fetch() == DELTA_CONFIG_FETCH_TAKEN && motd_is("Game night Saturday", 5),
+			"the grant gone: back to the main set, no rollback");
+		granted = 1;
+		CHECK(fetch() == DELTA_CONFIG_FETCH_TAKEN && motd_is("Test night", 2), "granted again: the test set");
+		channel_value = "";
+		restart();
+		CHECK(fetch() == DELTA_CONFIG_FETCH_SAME && motd_is("Game night Saturday", 5),
+			"the tester's setting off: the main set from the cache, the same on the site");
+
+		/* (the channel is in the signed bytes: a set of another channel than
+		its address says is refused, the set in use kept) */
+		channel_value = GAME_FILES_TEST_CHANNEL;
+		restart();
+		clear(cache);
+		publish(5, good, 2);
+		publish_test("halo1", "en", 3, test_files, 1, NULL);
+		CHECK(fetch() == DELTA_CONFIG_FETCH_FAILED && said("the main channel"), "a main set at the test address: refused");
+		channel_value = "";
+		restart();
+		clear(cache);
+		manifest_channel = "test";
+		publish(6, good, 2);
+		manifest_channel = "";
+		CHECK(fetch() == DELTA_CONFIG_FETCH_FAILED && said("the channel test"), "a test set at the main address: refused");
+		granted = 0;
+	}
 
 	/* ---------- the title: another title's own set */
 	restart();

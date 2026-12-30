@@ -29,9 +29,11 @@ replays with every [tuning] drawing knob at its most (TUNING_MOST): the
 knobs change only what is drawn, so the hashes must still agree. With
 --display-extras the replays turn on the display settings that only change
 this machine's view (DISPLAY_EXTRAS: the death camera kept on the body, the
-scoreboard always up, other players drawn red), and must agree too. A replay
-counts as a local game for them (render.c's render_tuning), so every one
-goes as far as it can.
+scoreboard always up, other players drawn red, the cameras following the
+recording's aim), and must agree too. A replay counts as a local game for
+them (render.c's render_tuning), so every one goes as far as it can. The
+replays must log that the replay camera is on and the recording must not,
+so --display-extras fails on a build without debug.replay_camera.
 
 With --host-rules every run plays with the host's own rules on
 (HOST_RULES_ON: items respawning every 5 seconds, the host spectating), the
@@ -120,6 +122,7 @@ HOST_RULES_LINES = (b"host rules: weapons and powerups respawn every 5 s", b"hos
 DISPLAY_EXTRAS = {
     "HALO_DEATH_CAMERA": "body",
     "HALO_AUTO_SCOREBOARD": "always",
+    "HALO_REPLAY_CAMERA": "true",
     "HALO_SIMPLE_COLORS": "true",
 }
 
@@ -362,6 +365,12 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
         extra_env=replay_env)
     replay_b = play(binary, maps, work, "replay-b", "replay", inputs, game_map, ticks, seed, local_players,
         extra_env=replay_env)
+    if display_extras:
+        for name in ("record", "replay-a", "replay-b"):
+            with open(os.path.join(work, name, "out.log"), "rb") as output:
+                enabled = b"determinism: replay camera enabled" in output.read()
+            if enabled != (name != "record"):
+                raise RuntimeError(f"{name}: unexpected replay camera state")
     if air_turn_aim:
         for name in ("record", "replay-a", "replay-b"):
             with open(os.path.join(work, name, "out.log"), "rb") as output:

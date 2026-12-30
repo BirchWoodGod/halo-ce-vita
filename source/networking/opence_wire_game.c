@@ -755,3 +755,40 @@ int opence_wire_shield_look_allowed(void)
 		return TRUE;
 	return opence_wire_shield_look.allowed;
 }
+
+/* ---------- the kill feed policy (message 114) */
+
+static struct
+{
+	int allowed;
+	int heard;
+} opence_wire_kill_feed = { TRUE, FALSE };
+
+void opence_wire_kill_feed_heard(int allowed)
+{
+	allowed = allowed != 0;
+	if (!opence_wire_kill_feed.heard || opence_wire_kill_feed.allowed != allowed)
+	{
+		error(_error_log, "the host %s the kill feed (display.kill_feed)",
+			allowed ? "leaves each player" : "turns off for everyone");
+	}
+	opence_wire_kill_feed.allowed = allowed;
+	opence_wire_kill_feed.heard = TRUE;
+}
+
+void opence_wire_kill_feed_new_game(void)
+{
+	opence_wire_kill_feed.allowed = TRUE;
+	opence_wire_kill_feed.heard = FALSE;
+}
+
+int opence_wire_kill_feed_allowed(void)
+{
+	/* (a host plays by its own policy, as it tells its clients) */
+	if (game_connection() == _game_connection_network_server)
+		return network_distributed_host_allows_kill_feed();
+	if (game_connection() != _game_connection_network_client)
+		return TRUE;
+	/* (a host that never says, an older one, leaves each player their own) */
+	return opence_wire_kill_feed.allowed;
+}

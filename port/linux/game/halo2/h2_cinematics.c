@@ -2430,13 +2430,18 @@ boolean h2_cinematics_camera_frame(real_point3d *position, real_vector3d *forwar
 	struct place place;
 	real degrees;
 
-	/* (Halo 3 mode: its scripts' camera_set camera - 130's credits -, h3_campaign.c) */
+	/* (Halo 3 mode, h3_campaign.c: a mission's cinematic playing - its shot's frame now -, else its scripts'
+	camera_set camera - 130's credits) */
 	{
 		boolean halo3_mode_active(void);
+		boolean h3_cinematics_camera_frame(real_point3d *position, real_vector3d *forward, real_vector3d *up, real *field_of_view);
 		boolean h3_campaign_camera_frame(real_point3d *position, real_vector3d *forward, real_vector3d *up, real *field_of_view);
 
-		if (halo3_mode_active() && h3_campaign_camera_frame(position, forward, up, field_of_view))
+		if (halo3_mode_active() && (h3_cinematics_camera_frame(position, forward, up, field_of_view) ||
+			h3_campaign_camera_frame(position, forward, up, field_of_view)))
+		{
 			return TRUE;
+		}
 	}
 
 	if (!h2_cine.camera_active || !h2_cine.camera.frame_count)

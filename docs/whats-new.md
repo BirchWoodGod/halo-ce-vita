@@ -83,8 +83,8 @@ Linux download has a start script.
 ### Compatibility
 
 - Halo CE plays with Legacy players (OpenCE-compatible clients) in both
-  directions, on Legacy networks 44, 45 and 46. Every pull request runs a
-  test game against each of them.
+  directions, on Legacy networks 44, 45 and 46. The nightly build runs a wire
+  test for each, and a game against a real OpenCE build.
 - Matchmaking on the Xbox and Xbox 360 files needs 0.9.3a. For other Halo
   2 and Halo 3 games, play on the same version as the host.
 - On a 32-bit system, stay on 0.9.3. The updater tells you.
