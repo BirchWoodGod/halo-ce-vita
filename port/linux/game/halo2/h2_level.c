@@ -2886,7 +2886,13 @@ static void made_tag_folders(char const *full, char const *short_name, char *fol
 
 char const *h2_made_tag_name(struct h2_cache *cache, long tag)
 {
+#if defined(HALO_VITA)
+	/* (the Vita, whose levels are made on a PC: the last 16 remembered, not 138 KB of its static memory - the same
+	names, found again when asked again) */
+	enum { REMEMBERED = 16, ANSWERS = 4 };
+#else
 	enum { REMEMBERED = 256, ANSWERS = 4 };
+#endif
 	static struct
 	{
 		struct h2_cache *cache;

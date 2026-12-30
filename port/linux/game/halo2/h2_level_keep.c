@@ -488,7 +488,14 @@ int h2_level_keep_on(void)
 /* a file's digest: its size and its ends; zeros if there is no such file */
 static void file_digest(char const *path, unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE])
 {
+#if defined(HALO_VITA)
+	/* (the Vita keeps no levels - a dedicated server's -: the sample made when asked, not 64 KB of its static memory) */
+	unsigned char *sample;
+#define FILE_DIGEST_SAMPLE KEEP_FILE_SAMPLE
+#else
 	static unsigned char sample[KEEP_FILE_SAMPLE];
+#define FILE_DIGEST_SAMPLE sizeof(sample)
+#endif
 	struct content_sha256 context;
 	FILE *file = h2_files_fopen(path, "rb");
 	long long size;
@@ -497,39 +504,67 @@ static void file_digest(char const *path, unsigned char digest[H2_LEVEL_KEEP_KEY
 	memset(digest, 0, H2_LEVEL_KEEP_KEY_SIZE);
 	if (!file)
 		return;
+#if defined(HALO_VITA)
+	if (!(sample = malloc(FILE_DIGEST_SAMPLE)))
+	{
+		fclose(file);
+		return;
+	}
+#endif
 	content_sha256_begin(&context);
 	fseek(file, 0, SEEK_END);
 	size = (long long)ftell(file);
 	key_add_word(&context, (unsigned long long)size);
 	fseek(file, 0, SEEK_SET);
-	got = fread(sample, 1, sizeof(sample), file);
+	got = fread(sample, 1, FILE_DIGEST_SAMPLE, file);
 	content_sha256_add(&context, sample, got);
-	if (size > (long long)sizeof(sample))
+	if (size > (long long)FILE_DIGEST_SAMPLE)
 	{
-		fseek(file, -(long)sizeof(sample), SEEK_END);
-		got = fread(sample, 1, sizeof(sample), file);
+		fseek(file, -(long)FILE_DIGEST_SAMPLE, SEEK_END);
+		got = fread(sample, 1, FILE_DIGEST_SAMPLE, file);
 		content_sha256_add(&context, sample, got);
 	}
 	fclose(file);
+#if defined(HALO_VITA)
+	free(sample);
+#endif
+#undef FILE_DIGEST_SAMPLE
 	content_sha256_end(&context, digest);
 }
 
 /* a whole file's digest (the kit pack, the executable); FALSE if it cannot be read */
 static int whole_digest(FILE *file, unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE], unsigned long long *size)
 {
+#if defined(HALO_VITA)
+	/* (made when asked, as file_digest's sample) */
+	enum { WHOLE_DIGEST_BUFFER = 1 << 16 };
+	unsigned char *buffer;
+#else
 	static unsigned char buffer[1 << 16];
+#endif
 	struct content_sha256 context;
 	size_t got;
 
 	*size = 0;
 	if (!file)
 		return 0;
+#if defined(HALO_VITA)
+	if (!(buffer = malloc(WHOLE_DIGEST_BUFFER)))
+		return 0;
+#define sizeof_buffer WHOLE_DIGEST_BUFFER
+#else
+#define sizeof_buffer sizeof(buffer)
+#endif
 	content_sha256_begin(&context);
-	while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0)
+	while ((got = fread(buffer, 1, sizeof_buffer, file)) > 0)
 	{
 		content_sha256_add(&context, buffer, got);
 		*size += got;
 	}
+#undef sizeof_buffer
+#if defined(HALO_VITA)
+	free(buffer);
+#endif
 	content_sha256_end(&context, digest);
 	return 1;
 }
