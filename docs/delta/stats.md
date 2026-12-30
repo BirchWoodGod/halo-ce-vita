@@ -102,7 +102,9 @@ ignored.
  "health": [{"time", "players", "tick_ms", "tick_ms_max", "cpu", "memory_mb"}],
  "moderation": [{"t", "kind", "player", "name", "by", "reason"}],
  "flags": [{"t", "player", "kind", "severity", "detail"}],
- "limits": {"events", "capacity", "sample_seconds", "dropped": {type: n}}}
+ "tracks"?: [[t, player, x, y, z, facing]],
+ "limits": {"events", "capacity", "sample_seconds", "dropped": {type: n},
+            "tracks"?: {"rows", "most", "seconds", "dropped"}}}
 ```
 
 How each is known: kills and damage at the blow, shots per
@@ -120,6 +122,16 @@ second, then every other of those,...), then pickups, rides, spawns and
 medals give way to kills, objectives and moderation; every drop is counted
 in `limits`. Totals are counted before anything is dropped, so they stay
 exact. The site refuses a batch over 2 MB sent or 8 MB of JSON.
+
+Tracks (the site's game viewer, a 2D replay): with `network.events_tracks`
+set (milliseconds, 100 to 10000; 0, the default, for none), each living
+player's place and the way they aim (`facing`, whole degrees, 0 along the
+world's x, counterclockwise) every that many milliseconds. They are kept
+apart from the events, at most 60000 rows (16 players every half second
+for half an hour): when full, every other row of each player is dropped
+and the interval doubles, so a long game stays evenly covered; `limits`
+says the rows, the interval at the end and the drops. A batch without
+tracks has neither member. A player not on Chupathingy has no rows.
 
 Moderation: `event_log_moderation(kind, who, by, reason)` (event_log.h)
 records a kick, ban, warning or other action in the game under way, and a

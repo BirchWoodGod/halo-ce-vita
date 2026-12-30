@@ -314,6 +314,81 @@ again, so each calls bgfx's) */
 #define bgfx_destroy_dynamic_index_buffer(handle) \
 	(bg_churn.frame_freed++, bgfx_destroy_dynamic_index_buffer(handle))
 
+/* display.anti_aliasing's resolves, counted for debug.gpu_stats: bgfx
+resolves a multisampled frame buffer's samples into its texture when a view
+after it draws into another frame buffer (and at the frame's end), however
+many views in a row drew into it, and the next view that draws into it
+again loads its samples back. Each view's frame buffer and whether it drew
+this frame are kept as they are set, and bg_msaa_frame walks the frame's
+views in their order (the sun's shadow views, drawn first, are no
+multisampled ones) */
+#define BG_MSAA_VIEWS 4096
+#define BG_MSAA_FRAME_BUFFERS 4096
+static struct
+{
+	uint16_t framebuffer[BG_MSAA_VIEWS];
+	/* the frame (+1) a view drew in, and a frame buffer was resolved in */
+	unsigned long drawn[BG_MSAA_VIEWS], resolved[BG_MSAA_FRAME_BUFFERS];
+	unsigned char samples[BG_MSAA_FRAME_BUFFERS];
+	unsigned long frame;
+	/* since debug.gpu_stats's last line */
+	unsigned long resolves, targets, most;
+} bg_msaa;
+
+static void bg_msaa_frame_buffer_samples(bgfx_frame_buffer_handle_t framebuffer, int samples)
+{
+	if (framebuffer.idx < BG_MSAA_FRAME_BUFFERS)
+		bg_msaa.samples[framebuffer.idx] = (unsigned char)(samples > 1 ? samples : 0);
+}
+
+static void bg_msaa_view_frame_buffer(bgfx_view_id_t view, bgfx_frame_buffer_handle_t framebuffer)
+{
+	if (view < BG_MSAA_VIEWS)
+		bg_msaa.framebuffer[view] = framebuffer.idx;
+	bgfx_set_view_frame_buffer(view, framebuffer);
+}
+
+static void bg_msaa_view_drawn(bgfx_view_id_t view)
+{
+	if (view < BG_MSAA_VIEWS)
+		bg_msaa.drawn[view] = bg_msaa.frame + 1;
+}
+
+/* (bg_present, the frame submitted) its resolves */
+static void bg_msaa_frame(void)
+{
+	unsigned long view, resolves = 0, targets = 0, stamp = bg_msaa.frame + 1;
+	uint16_t last = UINT16_MAX;
+
+	for (view = 0; view < BG_MSAA_VIEWS; view++)
+	{
+		uint16_t framebuffer = bg_msaa.framebuffer[view];
+
+		if (bg_msaa.drawn[view] != stamp || framebuffer == last)
+			continue;
+		last = framebuffer;
+		if (framebuffer >= BG_MSAA_FRAME_BUFFERS || !bg_msaa.samples[framebuffer])
+			continue;
+		resolves++;
+		if (bg_msaa.resolved[framebuffer] != stamp)
+		{
+			bg_msaa.resolved[framebuffer] = stamp;
+			targets++;
+		}
+	}
+	bg_msaa.resolves += resolves;
+	bg_msaa.targets += targets;
+	if (resolves > bg_msaa.most)
+		bg_msaa.most = resolves;
+	bg_msaa.frame++;
+}
+
+#define bgfx_set_view_frame_buffer(view, framebuffer) bg_msaa_view_frame_buffer(view, framebuffer)
+#define bgfx_submit(view, ...) (bg_msaa_view_drawn(view), bgfx_submit(view, __VA_ARGS__))
+#define bgfx_touch(view) (bg_msaa_view_drawn(view), bgfx_touch(view))
+#define bgfx_destroy_frame_buffer(handle) \
+	(bg_msaa_frame_buffer_samples(handle, 0), bgfx_destroy_frame_buffer(handle))
+
 
 /* a 2D copy of width x height from the source's top left (mip level) to the
 destination's (bgfx's texture regions) */
@@ -906,6 +981,10 @@ static struct
 	/* a player's screenshot taken from the back buffer (bg_capture's
 	readback), as the HDR10 window cannot be read as 8 bits */
 	BOOL capture_for_shot;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end's still of its background level: the same readback, handed to h3_front_scene.inc) */
+	BOOL capture_for_menu;
+#endif
 	/* the quads that are drawn every frame, kept out of the frame's transient
 	vertices: when a busy view used those up, the present drew only its
 	clear, and the whole window went black (#1047). The present's is the
@@ -3844,6 +3923,8 @@ static bgfx_frame_buffer_handle_t bg_framebuffer_get(struct bg_target *color, st
 	entry->handle = bgfx_create_frame_buffer_from_handles(count, attachments, false);
 	if (!BGFX_HANDLE_IS_VALID(entry->handle))
 		bg_log_once("a frame buffer bgfx would not make");
+	else
+		bg_msaa_frame_buffer_samples(entry->handle, color ? color->samples : depth->samples);
 	entry->next = bg.framebuffers;
 	bg.framebuffers = entry;
 	return entry->handle;
@@ -6962,6 +7043,7 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 			(count < 2 || BGFX_HANDLE_IS_VALID(attachments[1])) ?
 			bgfx_create_frame_buffer_from_handles(count, attachments, true) :
 			(bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	bg_msaa_frame_buffer_samples(buffers[color][depth].handle, samples);
 	}
 	*samples_out = samples;
 	return buffers[color][depth].handle;
@@ -12057,6 +12139,21 @@ static void bg_present(void)
 		}
 	}
 #endif
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end, h3_front_scene.inc: its background level's frame as drawn, without the overlay, read back
+	once a shot to be shown again as a still while the menus come back - asked for only there; asked again next frame
+	while another read-back is under way) */
+	{
+		int h3_front_frame_wanted(void);
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+
+		if (back_buffer && !bg.capture_pending && h3_front_frame_wanted() && bg_capture_frame(back_buffer))
+		{
+			bg.capture_for_shot = FALSE;
+			bg.capture_for_menu = TRUE;
+		}
+	}
+#endif
 #ifdef HALO_CAPTURE
 	/* (a player's screenshot: the window as shown, so only a frame that
 	goes to it with a picture, which bg_blit leaves out of a minimized
@@ -12085,6 +12182,8 @@ static void bg_present(void)
 #endif
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
+		if (debug_settings.statistics)
+			bg_msaa_frame();
 		bg_frame_out();
 		if (draw_hash_enabled())
 			bg_rd_hash_present();
@@ -12152,6 +12251,18 @@ static void bg_present(void)
 	}
 	if (frame_number >= bg.capture_ready && bg.capture_pending)
 	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (bg.capture_for_menu)
+		{
+			void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra);
+
+			h3_front_frame_taken(bg.capture_pixels, (long)bg.capture_width, (long)bg.capture_height, TRUE);
+			bg.capture_pending = FALSE;
+			bg.capture_for_menu = FALSE;
+		}
+		else
+		{
+#endif
 #ifdef HALO_CAPTURE
 		if (bg.capture_for_shot)
 		{
@@ -12176,6 +12287,9 @@ static void bg_present(void)
 			(uint32_t)(bg.capture_width * bg.capture_height * 4), false);
 		bg.capture_pending = FALSE;
 		bg.capture_for_shot = FALSE;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		}
+#endif
 	}
 #ifdef HALO_CAPTURE
 	if (bg.shot_pending && bg.shot_pixels)
@@ -12231,6 +12345,10 @@ static void bg_present(void)
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 		bg_view_stats_log();
 #endif
+		if (bg_msaa.resolves)
+			platform_log("bgfx frame %lu: multisampled targets resolved %.1f times a frame (%.1f targets, the most "
+				"in a frame %lu)", device.frame, bg_msaa.resolves / 60.0, bg_msaa.targets / 60.0, bg_msaa.most);
+		bg_msaa.resolves = bg_msaa.targets = bg_msaa.most = 0;
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;

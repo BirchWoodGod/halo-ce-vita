@@ -146,6 +146,11 @@ none without them */
 void h3_variants_level_read(
 	struct h3_cache *cache);
 
+/* the level's built-in variants, by their place (NULL: none there) */
+long h3_variants_count(void);
+struct h3_variant_settings const *h3_variants_at(
+	long index);
+
 /* whether the level loaded has them */
 boolean h3_variants_loaded(void);
 
@@ -175,5 +180,27 @@ char const *h3_variants_set_replaces(
 	boolean vehicles,
 	char const *set_name,
 	char const *path);
+
+/* ---------- a player's own game variant (an Xbox 360 file, h3_saved_files.h; h3_import.c) */
+
+struct h3sf_game_variant;
+
+/* the game variant played as the built-in variant named name (its settings and trait sets the file's, made by the
+level read when asked for: its weapon and vehicle sets and weapons are the level's by their numbers). FALSE: none
+(a Forge variant, no game type to play) */
+boolean h3_variants_imported_set(
+	char const *name,
+	struct h3sf_game_variant const *file);
+
+/* the imported variant's name, "" none; its type (_h3_variant_*) */
+char const *h3_variants_imported_name(void);
+short h3_variants_imported_settings_type(void);
+
+/* (a player's file for an Xbox 360; the tests' round trip) a built-in variant of the level made a 360 game variant:
+its settings and its trait sets' choices. FALSE: no such variant */
+boolean h3_variants_to_file(
+	short type,
+	char const *name,
+	struct h3sf_game_variant *file);
 
 #endif /* __H3_VARIANTS_H */

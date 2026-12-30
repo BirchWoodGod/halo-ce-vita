@@ -3381,10 +3381,12 @@ boolean actor_action_consider_grenade(
 		real chance;
 		long current_time = game_time_get();
 		{
+			/* port: Firefight's Tough Luck skull on an ODST level: 4 seconds between an actor's grenade checks (h3_survival.h) */
+			HALO2(real h3_throw_delay = HALO2_MODE() && __extension__ ({ boolean h3_survival_tough_luck(void); h3_survival_tough_luck(); }) ? 4.0f : variant_definition->grenade_combat.throw_grenade_delay;)
 			if (actor->control.grenade_last_check_time == NONE ||
 				(real)current_time >=
 					(real)actor->control.grenade_last_check_time +
-					variant_definition->grenade_combat.throw_grenade_delay *
+					HALO2_ELSE(h3_throw_delay, variant_definition->grenade_combat.throw_grenade_delay) *
 						ACTOR_GRENADE_TICKS_PER_SECOND)
 			{
 				chance =

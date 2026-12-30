@@ -264,6 +264,7 @@ port/common/server/host/server_moderation.c                         server      
 port/common/server/host/server_platform.c                           server            server-host
 port/common/server/host/server_reports.c                            server            director
 port/common/server/host/server_shared_bans.c                        server            director
+port/common/server/host/server_votes.c                              server            director
 port/common/server/host/server_windows.c                            server            server-host
 
 # port/common/ui/game
@@ -336,6 +337,7 @@ port/linux/game/ai_nav.c                                            gameplay    
 port/linux/game/ambient_emitter_lighting.c                          render            port-game
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
+port/linux/game/appearance_sync.c                                   delta             port-game
 port/linux/game/audio_probe.c                                       debug-tools       port-game
 port/linux/game/authored_emitter_lighting.c                         render            port-game
 port/linux/game/browser_screen.c                                    online-core       port-game
@@ -360,7 +362,6 @@ port/linux/game/game_list_claims.c                                  online-core 
 port/linux/game/game_stats.c                                        services          port-game
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/appearance_sync.c                             modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/fsb_celt.c                                    modes/halo2       halo2-celt
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
@@ -418,6 +419,7 @@ port/linux/game/halo2/h2_match.c                                    modes/halo2 
 port/linux/game/halo2/h2_match_loadout.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_materials.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_materials_render.c                         modes/halo2       halo2
+port/linux/game/halo2/h2_betrayal.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_medals.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_medals_protocol.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_memory_files.c                             modes/halo2       halo2
@@ -489,9 +491,14 @@ port/linux/game/halo2/h3_emblem.c                                   modes/halo2 
 port/linux/game/halo2/h3_equipment.c                                modes/halo2       halo2
 port/linux/game/halo2/h3_film.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_host_migration.c                           modes/halo2       halo2
+port/linux/game/halo2/h3_import.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_match.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_online.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_medals.c                                   modes/halo2       halo2
+port/linux/game/halo2/h3_map_variant.c                              modes/halo2       halo2
+port/linux/game/halo2/h3_map_variant_net.c                          modes/halo2       halo2
+port/linux/game/halo2/h3_package.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_saved_files.c                              modes/halo2       halo2
 port/linux/game/halo2/h3_results.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_font.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_forge.c                                    modes/halo2       halo2
@@ -522,6 +529,7 @@ port/linux/game/halo2/h3_objphys.c                                  modes/halo2 
 port/linux/game/halo2/h3_pause.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_report.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sandbox.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_social.c                                   modes/halo2       halo2
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_armor.c                                    modes/halo2       halo2
@@ -577,10 +585,10 @@ port/linux/game/halo2/h3_ai_round2.c                                modes/halo2 
 port/linux/game/halo2/h3_foliage.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sound1.c                                   modes/halo2       halo2
 port/linux/game/halo2/hud1_zoom.c                                   modes/halo2       halo2
-port/linux/game/halo2/title_profile.c                               modes/halo2       halo2
 port/linux/game/halo2/workshop_map_list.c                           modes/halo2       halo2
 
 # port/linux/game/halo3
+port/linux/game/halo3/h3_placement_rules.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_level_names.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_impact_effects.c                           modes/halo3       halo2
 port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
@@ -647,6 +655,7 @@ port/linux/game/shield_look.c                                       render      
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
 port/linux/game/team_change.c                                       online-core       port-game
+port/linux/game/title_profile.c                                     delta             port-game
 port/linux/game/titles.c                                            online-core       port-game
 port/linux/game/view_dark.c                                         render            port-game
 port/linux/game/voice_game.c                                        delta             port-game

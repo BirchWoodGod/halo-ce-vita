@@ -72,7 +72,10 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 				__builtin_trap();
 			for (index = 0; index < match.playlist_count; index++)
 			{
-				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 ||
+				if (match.playlists[index].required_level < 0 || match.playlists[index].required_level > 7 ||
+					match.playlists[index].level)
+					__builtin_trap();
+				if (!match.playlists[index].id[0] || match.playlists[index].searching < 0 || match.playlists[index].playing < 0 ||
 					match.playlists[index].need_count < 0 || match.playlists[index].need_count > SOCIAL_MATCH_SETS)
 					__builtin_trap();
 				/* (playable with no sets only when it needs none) */
@@ -80,6 +83,36 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 					__builtin_trap();
 			}
 		}
+	}
+	{
+		char playlists[SOCIAL_MATCH_PLAYLISTS][SOCIAL_MATCH_ID_SIZE];
+		int levels[SOCIAL_MATCH_PLAYLISTS], count, k;
+
+		/* (levels read are Halo 2's, each playlist inside its field, no
+		more than room for) */
+		count = delta_profile_parse_ratings(text, "halo2", playlists, levels, SOCIAL_MATCH_PLAYLISTS);
+		if (count > SOCIAL_MATCH_PLAYLISTS || count < -1)
+			__builtin_trap();
+		for (k = 0; k < count; k++)
+		{
+			if (levels[k] < 1 || levels[k] > 50 || !playlists[k][0] || strlen(playlists[k]) >= SOCIAL_MATCH_ID_SIZE)
+				__builtin_trap();
+		}
+	}
+	{
+		char platform[SOCIAL_SEAT_PLATFORM_SIZE];
+		int seat, busy;
+
+		/* (a seat read is one of the three, its platform inside its field
+		and only for elsewhere) */
+		if (delta_profile_parse_seat(text, &seat, &busy, platform, (int)sizeof(platform)))
+		{
+			if ((seat != SOCIAL_SEAT_HERE && seat != SOCIAL_SEAT_FREE && seat != SOCIAL_SEAT_ELSEWHERE) ||
+				strlen(platform) >= sizeof(platform) || (seat != SOCIAL_SEAT_ELSEWHERE && platform[0]))
+				__builtin_trap();
+		}
+		else if (seat != SOCIAL_SEAT_UNKNOWN || busy || platform[0])
+			__builtin_trap();
 	}
 	{
 		char fields[384];

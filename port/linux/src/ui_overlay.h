@@ -30,6 +30,10 @@ enum
 	UI_FONT_MENU,
 	UI_FONT_MENU_SMALL,
 	UI_FONT_TITLE,
+	/* the Online menu style's (Saira Semi Condensed, port/assets/fonts):
+	titles and rows; a character they lack is drawn in Noto Sans Bold */
+	UI_FONT_ONLINE_TITLE,
+	UI_FONT_ONLINE,
 };
 
 enum

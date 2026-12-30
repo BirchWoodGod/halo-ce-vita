@@ -2302,12 +2302,16 @@ boolean halo3_mode_without_ui_map(void)
 	return without != 0;
 }
 
+/* (Halo 3 mode, Chupathingy's own front end - halo3/h3_front_scene.inc -: a multiplayer level of the player's files as
+the main menu's map, its background, also where ui.map is there; NULL: none) */
+char const *h3_front_scene_map(void);
+
 boolean halo2_mode_shell_active(void)
 {
 	static int dedicated = -1, off = -1;
 
 	if (halo2_mode_game() == 3)
-		return halo3_mode_without_ui_map();
+		return halo3_mode_without_ui_map() || h3_front_scene_map() != NULL;
 	if (halo2_mode_game() != 2)
 		return FALSE;
 	if (dedicated < 0)
@@ -2341,7 +2345,13 @@ char const *halo2_mode_shell_map(char const *ui_map_name)
 {
 	if (!halo2_mode_shell_active())
 		return ui_map_name;
-	return halo2_mode_game() == 3 ? halo3_mode_shell_map : HALO2_MODE_SHELL_MAP;
+	if (halo2_mode_game() == 3)
+	{
+		char const *scene = h3_front_scene_map();
+
+		return scene ? scene : halo3_mode_shell_map;
+	}
+	return HALO2_MODE_SHELL_MAP;
 }
 
 /* (main.c) the menus asked for (what: the request; caller: its return
@@ -2588,6 +2598,7 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 #ifdef HALO_HALO2
 	boolean h2_rules_level(void);
 	boolean h2_rules_vehicle_placement_allowed(void const *placement);
+	boolean h3_placement_rules_vehicle_withheld(void const *placement);
 
 	/* (a Halo 3 level: its map's own vehicles, every one, whatever the
 	variant's vehicle set - as Halo 3's game types place a map's vehicles;
@@ -2598,6 +2609,12 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 
 		if (setting && atoi(setting))
 			return 0;
+		/* (but one placed for games of the other symmetry: h3_placement_rules.c) */
+		if (h3_placement_rules_vehicle_withheld(placement))
+		{
+			*allowed = 0;
+			return 1;
+		}
 		if (getenv("HALO_H3_VEHICLE_LOG"))
 			platform_log("halo3: vehicle placement %p allowed", placement);
 		*allowed = 1;
@@ -3348,6 +3365,12 @@ void halo2_mode_menu_update(void)
 		/* (network.host_migration: the lobby's roster, a lobby taken over) */
 		if (halo2_mode_game() == 3)
 			h3_host_migration_lobby_tick();
+		/* (the host's map variant told to the machines that join, before they load: halo2/h3_map_variant_net.c) */
+		{
+			void h3_map_variant_net_tick(void);
+
+			h3_map_variant_net_tick();
+		}
 	}
 	/* (the lobby's nameplates, granted on Delta: h2_nameplate.c) */
 	{
@@ -3390,7 +3413,7 @@ the tests' games too, which have no front end) */
 		network_game_reset_for_next_round, which ends the main menu's game time - have the time started again, as
 		ui.map's pregame screen starts it (ui_widget.c) and main_menu_load at every other return: without it neither
 		front end came back, a black screen) */
-		if (halo3_mode_without_ui_map() && main_menu_is_active() && !game_in_progress() &&
+		if (halo2_mode_shell_active() && main_menu_is_active() && !game_in_progress() &&
 			game_connection() != _game_connection_local)
 		{
 			void game_time_dispose_from_old_map(void);
@@ -3667,6 +3690,18 @@ int halo2_mode_shell_hidden(void)
 	return 0;
 #endif
 }
+
+#ifdef HALO_HALO2
+/* (ui_widget.c's lobby hook) whether the lobby drawn over this engine's main menu lets its map be seen: Chupathingy's own
+Halo 3 front end over its background level (halo3/h3_front_scene.inc), drawn without the dark quad under it */
+int halo2_mode_menu_lobby_see_through(void)
+{
+	boolean h3_front_ours(void);
+	boolean h3_front_scene_up(void);
+
+	return halo2_mode_game() == 3 && h3_front_ours() && h3_front_scene_up();
+}
+#endif
 
 int halo2_mode_menu_lobby_draw(void const *bounds)
 {
