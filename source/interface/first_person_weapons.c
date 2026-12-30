@@ -407,6 +407,20 @@ differently with none. The state's current_sound_index holds the sound's
 definition, that the sound was begun. (A stale index, after a saved game is
 loaded, stops nothing: an index names its sound only.) */
 static long first_person_weapon_sound_indices[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+#ifdef HALO_HALO2
+/* port: the view of a unit no local player is (a Halo 3 film's Theater, the
+watched player's own view: halo2/h3_theater.c) - its slot, NONE none - and
+the slot posed now (first_person_weapon_posed_index): first_person_weapon_view_*
+below */
+static short first_person_weapon_view_index= NONE;
+static short first_person_weapon_posing_index= NONE;
+static boolean first_person_weapon_view_only(short local_player_index);
+static void first_person_weapon_view_update(void);
+static void first_person_weapon_view_message(long unit_index, long weapon_index, short message_type);
+static void first_person_weapon_view_render_update(void);
+static short first_person_weapon_drawn_index(void);
+static long first_person_weapon_drawn_unit(void);
+#endif
 
 /* ---------- public code */
 
@@ -461,6 +475,7 @@ void first_person_weapons_initialize_for_new_map(
 		first_person_weapons[local_player_index].current_sound_state= NONE;
 		first_person_weapon_sound_indices[local_player_index]= NONE;
 	}
+	HALO2(first_person_weapon_view_index= NONE; /* port: the Theater's view cleared with them (first_person_weapon_view_update) */)
 
 	return;
 }
@@ -480,7 +495,7 @@ long first_person_weapon_get_local_index(
 	{
 		struct first_person_weapon *first_person_weapon= first_person_weapon_get(local_player_index);
 
-		if ((first_person_weapon->weapon_index==weapon_index HALO2(|| __extension__ ({ boolean h2_dual_fp_is_left(short, long); /* port: a dual wielder's left weapon (h2_dual_fp.c) */ h2_dual_fp_is_left(local_player_index, weapon_index); }))) && first_person_weapon->visible)
+		if ((first_person_weapon->weapon_index==weapon_index HALO2(|| __extension__ ({ boolean h2_dual_fp_is_left(short, long); /* port: a dual wielder's left weapon (h2_dual_fp.c) */ h2_dual_fp_is_left(local_player_index, weapon_index); }))) && first_person_weapon->visible HALO2(&& !first_person_weapon_view_only(local_player_index) /* port: the Theater's view gives out no weapon (first_person_weapon_view_update) */))
 		{
 			break;
 		}
@@ -570,14 +585,14 @@ static boolean first_person_weapon_shown(
 void first_person_weapon_draw(
 	void)
 {
-	if (render.local_player_index!=NONE && first_person_weapon_shown())
+	if (render.local_player_index!=NONE && first_person_weapon_shown() HALO2(&& first_person_weapon_drawn_index()!=NONE /* port: the Theater's view of a unit no local player is draws its own slot (first_person_weapon_view_update) */))
 	{
-		struct first_person_weapon *first_person_weapon= first_person_weapon_get(render.local_player_index);
+		struct first_person_weapon *first_person_weapon= first_person_weapon_get(HALO2_ELSE(first_person_weapon_drawn_index(), render.local_player_index));
 
-		if (local_player_get_player_index(render.local_player_index)!=NONE)
+		if (HALO2_ELSE(first_person_weapon_drawn_unit(), local_player_get_player_index(render.local_player_index))!=NONE)
 		{
-			long unit_index= player_get(
-				local_player_get_player_index(render.local_player_index))->unit_index;
+			long unit_index= HALO2_ELSE(first_person_weapon_drawn_unit(), player_get(
+				local_player_get_player_index(render.local_player_index))->unit_index);
 
 			if (unit_index!=NONE &&
 				first_person_weapon->visible &&
@@ -841,6 +856,7 @@ void first_person_weapon_render_update(
 				HALO2({ void h2_dual_fp_pose(long); /* port: a dual wielder's left weapon with it (h2_dual_fp.c) */ h2_dual_fp_pose(first_person_weapon->unit_index); })
 			}
 		}
+		HALO2(first_person_weapon_view_render_update(); /* port: the Theater's view of a unit no local player is */)
 	}
 
 	return;
@@ -942,6 +958,8 @@ void first_person_weapon_message_from_unit(
 	{
 		struct unit_datum *unit= unit_get(unit_index);
 
+		HALO2(first_person_weapon_view_message(unit_index, NONE, message_type); /* port: the Theater's view of the unit too */)
+
 		/* port: the weapon in hand's object (not its slot's number, which
 		played some other object's sound) */
 		if (unit->unit.current_weapon_index>=0 &&
@@ -965,6 +983,7 @@ void first_person_weapon_message_from_weapon(
 	first_person_weapon_message(local_player_index, message_type);
 	if (local_player_index==NONE)
 	{
+		HALO2(first_person_weapon_view_message(NONE, weapon_index, message_type); /* port: the Theater's view of its unit too */)
 		weapon_play_first_person_weapon_sound(weapon_index, message_type);
 	}
 
@@ -1031,6 +1050,7 @@ void first_person_weapons_update(
 			first_person_weapon_update(local_player_index);
 		}
 	}
+	HALO2(first_person_weapon_view_update(); /* port: the Theater's view of a unit no local player is */)
 
 	return;
 }
@@ -1051,9 +1071,9 @@ static void first_person_weapon_set_visibility(
 				"c:\\halo\\SOURCE\\interface\\first_person_weapons.c",
 				1555,
 				first_person_weapon->weapon_index!=NONE);
-			effects_start_on_first_person_weapon(local_player_index, first_person_weapon->weapon_index);
+			HALO2(if (!first_person_weapon_view_only(local_player_index)) /* port: none onto the Theater's view (first_person_weapon_view_update) */) effects_start_on_first_person_weapon(local_player_index, first_person_weapon->weapon_index);
 		}
-		else
+		else HALO2(if (!first_person_weapon_view_only(local_player_index)) /* port: (as above) */)
 		{
 			effects_stop_on_first_person_weapon(local_player_index);
 			particles_stop_on_first_person_weapon(local_player_index);
@@ -1751,7 +1771,7 @@ static void first_person_weapon_message(
 
 			case _first_person_weapon_message_reload_while_empty:
 			case _first_person_weapon_message_reload_while_full:
-				player_control_unzoom(first_person_weapon->unit_index);
+				HALO2(if (!first_person_weapon_view_only(local_player_index)) /* port: the Theater's view changes no unit (first_person_weapon_view_update) */) player_control_unzoom(first_person_weapon->unit_index);
 				break;
 		}
 
@@ -2147,7 +2167,7 @@ static void first_person_weapon_update(
 		}
 
 		if (sound_definition_index!=NONE &&
-			director_get_perspective(local_player_index)==_director_perspective_first_person)
+			director_get_perspective(local_player_index)==_director_perspective_first_person HALO2(&& !first_person_weapon_view_only(local_player_index) /* port: no sounds from the Theater's view (first_person_weapon_view_update) */))
 		{
 			/* port: the sound manager's index beside the game state, the
 			sound's definition in it (above) */
@@ -2330,8 +2350,8 @@ static void first_person_weapon_update(
 			}
 		}
 
-		if (player_control_get_autoaim_level(local_player_index)!=0.0f ||
-			player_control_get_zoom_level(local_player_index)!=NONE ||
+		if (HALO2_ELSE(first_person_weapon_view_only(local_player_index) ? unit_get_zoom_level(first_person_weapon->unit_index)!=NONE : /* port: the Theater's view, its unit's zoom (first_person_weapon_view_update) */ (player_control_get_autoaim_level(local_player_index)!=0.0f || player_control_get_zoom_level(local_player_index)!=NONE), player_control_get_autoaim_level(local_player_index)!=0.0f ||
+			player_control_get_zoom_level(local_player_index)!=NONE) ||
 			first_person_weapon->firing_push_back!=0.0f ||
 			first_person_weapon->position.i!=0.0f ||
 			first_person_weapon->position.j!=0.0f ||
@@ -2696,6 +2716,229 @@ static short first_person_weapon_index_from_unit_index(
 #include <stdlib.h>
 #include <string.h>
 void platform_log(char const *format, ...);
+/* (port) a first-person view of a unit no local player is: a Halo 3 film's
+Theater shows the watched player's own view with his weapon and arms in it,
+as Halo 3 draws each view's (halo2/h3_theater.c). The local players' states
+stay as the film makes them - the local player's weapon moves where his shots
+start (first_person_weapon_get_marker_by_name) -, so the view has a state of
+its own, in the last slot no local player has: updated each tick and sent
+its unit's weapon messages as a local player's is, posed and drawn for the
+view, and draw-only. Nothing of it goes back into the game: no effects or
+particles moved onto it, no sounds, no unzoom, none of its markers given out
+(the unit's weapon keeps its third-person ones), and the local random
+numbers it draws put back. */
+boolean halo3_mode_active(void);
+boolean halo3odst_mode_active(void);
+long h3_theater_first_person_view_unit(void);
+void h2_dual_fp_pose(long unit_index);
+
+static boolean first_person_weapon_view_only(
+	short local_player_index)
+{
+	return local_player_index!=NONE && local_player_index==first_person_weapon_view_index;
+}
+
+/* the unit the view is of now, NONE none */
+static long first_person_weapon_view_unit(
+	void)
+{
+	return halo3_mode_active() || halo3odst_mode_active() ? h3_theater_first_person_view_unit() : NONE;
+}
+
+/* the view's slot made the unit's (NONE: none, the slot left as a new map
+leaves it); ticking, a weapon looked for as each tick does for a local
+player. TRUE: the slot is the unit's */
+static boolean first_person_weapon_view_select(
+	long unit_index,
+	boolean ticking)
+{
+	short slot= NONE;
+	struct first_person_weapon *first_person_weapon;
+
+	if (unit_index!=NONE)
+	{
+		for (slot= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS-1; slot>=0 && local_player_get_player_index(slot)!=NONE; slot--)
+		{
+		}
+		if (slot<0)
+		{
+			slot= NONE;
+		}
+	}
+	if (first_person_weapon_view_index!=NONE && first_person_weapon_view_index!=slot)
+	{
+		first_person_weapon= first_person_weapon_get(first_person_weapon_view_index);
+		csmemset(first_person_weapon, 0, sizeof(*first_person_weapon));
+		first_person_weapon->unit_index= NONE;
+		first_person_weapon->weapon_index= NONE;
+		first_person_weapon->current_sound_index= NONE;
+		first_person_weapon->current_sound_state= NONE;
+		first_person_weapon_sound_indices[first_person_weapon_view_index]= NONE;
+	}
+	first_person_weapon_view_index= slot;
+	if (slot==NONE)
+	{
+		return FALSE;
+	}
+	first_person_weapon= first_person_weapon_get(slot);
+	if (first_person_weapon->unit_index!=unit_index)
+	{
+		first_person_weapon_new_unit(slot, unit_index);
+	}
+	if (ticking && first_person_weapon->weapon_index==NONE)
+	{
+		first_person_weapon_switch_weapons(slot);
+	}
+	return TRUE;
+}
+
+/* (first_person_weapons_update, each tick) */
+static void first_person_weapon_view_update(
+	void)
+{
+	unsigned long *seed= get_global_local_random_seed_address();
+	unsigned long kept= *seed;
+
+	if (first_person_weapon_view_select(first_person_weapon_view_unit(), TRUE))
+	{
+		first_person_weapon_update(first_person_weapon_view_index);
+	}
+	*seed= kept;
+}
+
+/* (first_person_weapon_message_from_unit and _from_weapon) a message for no
+local player's weapon: the view's when it is its unit's (by the unit, or by
+the weapon in its hand) */
+static void first_person_weapon_view_message(
+	long unit_index,
+	long weapon_index,
+	short message_type)
+{
+	struct first_person_weapon *first_person_weapon;
+	struct unit_datum *unit;
+	unsigned long *seed;
+	unsigned long kept;
+
+	if (first_person_weapon_view_index==NONE)
+	{
+		return;
+	}
+	first_person_weapon= first_person_weapon_get(first_person_weapon_view_index);
+	unit= first_person_weapon->unit_index!=NONE ?
+		(struct unit_datum *)object_try_and_get_and_verify_type(first_person_weapon->unit_index, _object_mask_unit) :
+		NULL;
+	if (!unit ||
+		(unit_index!=NONE && unit_index!=first_person_weapon->unit_index) ||
+		(unit_index==NONE && (unit->unit.current_weapon_index<0 ||
+			unit->unit.current_weapon_index>=MAXIMUM_WEAPONS_PER_UNIT ||
+			unit->unit.weapon_object_indices[unit->unit.current_weapon_index]!=weapon_index)))
+	{
+		return;
+	}
+	seed= get_global_local_random_seed_address();
+	kept= *seed;
+	first_person_weapon_message(first_person_weapon_view_index, message_type);
+	*seed= kept;
+}
+
+/* (first_person_weapon_render_update, each view) the view's slot shown or
+not by its unit's zoom, and posed by the view's camera. A unit new to it
+(another player watched while the film is paused) is taken at once */
+static void first_person_weapon_view_render_update(
+	void)
+{
+	long unit_index= first_person_weapon_view_unit();
+	unsigned long *seed;
+	unsigned long kept;
+
+	if (unit_index==NONE && first_person_weapon_view_index==NONE)
+	{
+		return;
+	}
+	seed= get_global_local_random_seed_address();
+	kept= *seed;
+	if (first_person_weapon_view_select(unit_index, FALSE))
+	{
+		struct first_person_weapon *first_person_weapon= first_person_weapon_get(first_person_weapon_view_index);
+
+		if (first_person_weapon->unit_index!=NONE && first_person_weapon->weapon_index!=NONE)
+		{
+			first_person_weapon_set_visibility(
+				first_person_weapon_view_index,
+				unit_get_zoom_level(first_person_weapon->unit_index)==NONE && !mcc_skull_active(MCC_SKULL_BLIND));
+			if (first_person_weapon->visible)
+			{
+				first_person_weapon_posing_index= first_person_weapon_view_index;
+				first_person_weapon_build_node_matrices(first_person_weapon_view_index);
+				h2_dual_fp_pose(first_person_weapon->unit_index);
+				first_person_weapon_posing_index= NONE;
+			}
+		}
+	}
+	*seed= kept;
+}
+
+/* the slot the view draws: the view's local player's, or the Theater's view
+of another unit's (NONE: that one not made yet - nothing drawn) */
+static short first_person_weapon_drawn_index(
+	void)
+{
+	long unit_index= first_person_weapon_view_unit();
+
+	if (unit_index==NONE)
+	{
+		return render.local_player_index;
+	}
+	return first_person_weapon_view_index!=NONE &&
+		first_person_weapon_get(first_person_weapon_view_index)->unit_index==unit_index ?
+			first_person_weapon_view_index :
+			NONE;
+}
+
+/* the unit of a slot: its local player's, or the view's */
+static long first_person_weapon_slot_unit(
+	short local_player_index)
+{
+	long player_index;
+
+	if (local_player_index==NONE)
+	{
+		return NONE;
+	}
+	if (first_person_weapon_view_only(local_player_index))
+	{
+		return first_person_weapon_get(local_player_index)->unit_index;
+	}
+	player_index= local_player_get_player_index(local_player_index);
+	return player_index!=NONE ? player_get(player_index)->unit_index : NONE;
+}
+
+static long first_person_weapon_drawn_unit(
+	void)
+{
+	return first_person_weapon_slot_unit(first_person_weapon_drawn_index());
+}
+
+/* (h2_dual_fp.c) the slot drawn now and the slot posed now (the view's while
+first_person_weapon_view_render_update poses it), and the unit posed */
+short first_person_weapon_drawn_slot(
+	void)
+{
+	return first_person_weapon_drawn_index();
+}
+
+short first_person_weapon_posed_index(
+	void)
+{
+	return first_person_weapon_posing_index!=NONE ? first_person_weapon_posing_index : render.local_player_index;
+}
+
+long first_person_weapon_posed_unit(
+	void)
+{
+	return first_person_weapon_slot_unit(first_person_weapon_posed_index());
+}
+
 /* (port) Halo 2 mode: a Halo 2 weapon's first-person weapon offset -
 forward, left and up of the view (Halo 2's "first person weapon offset",
 h2_weapons.c writes it in what were unused words; a Halo CE weapon's none) -
@@ -2761,7 +3004,7 @@ void halo2_first_person_offset(
 		boolean shown;
 		real drop;
 
-		if (hud1_zoom_weapon_shown(render.local_player_index, &shown, &drop) && drop>0.0f)
+		if (hud1_zoom_weapon_shown(first_person_weapon_posed_index(), &shown, &drop) && drop>0.0f)
 		{
 			for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
 			{

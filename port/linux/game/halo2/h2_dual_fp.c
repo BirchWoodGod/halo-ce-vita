@@ -49,6 +49,11 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include <string.h>
 
 void platform_log(char const *format, ...);
+/* (first_person_weapons.c) the first-person slot posed and drawn now - the view's local player's, or a Halo 3 film's
+Theater view of another player (h3_theater.c) - and the unit posed */
+short first_person_weapon_posed_index(void);
+short first_person_weapon_drawn_slot(void);
+long first_person_weapon_posed_unit(void);
 boolean h3_level_direct_loaded(void);
 void halo2_first_person_offset(struct weapon_definition const *weapon_definition, struct real_matrix4x3 *node_matrices, long node_count);
 
@@ -565,19 +570,12 @@ static void fp_pose_log(char const *which, long graph_index, struct real_matrix4
 other arm not drawn */
 void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct real_matrix4x3 *matrices, long count)
 {
-	long player_index, unit_index, graph_index;
+	long unit_index = first_person_weapon_posed_unit(), graph_index;
 
-	if (render.local_player_index >= 0 && (player_index = local_player_get_player_index(render.local_player_index)) != NONE &&
-		(unit_index = player_get(player_index)->unit_index) != NONE)
-	{
+	if (unit_index != NONE)
 		fp_pose_log("right", h2_fp_animations(definition, unit_index), matrices, count);
-	}
-	if (render.local_player_index < 0 || !dual_fp_on() || !dual_wield_units_ever ||
-		(player_index = local_player_get_player_index(render.local_player_index)) == NONE ||
-		(unit_index = player_get(player_index)->unit_index) == NONE || dual_wield_left_weapon(unit_index) == NONE)
-	{
+	if (!dual_fp_on() || !dual_wield_units_ever || unit_index == NONE || dual_wield_left_weapon(unit_index) == NONE)
 		return;
-	}
 	graph_index = h2_fp_animations(definition, unit_index);
 	if (graph_index != NONE)
 		dual_fp_hide_arm(graph_index, matrices, count, 'l');
@@ -587,7 +585,7 @@ void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct rea
 of it, and its lights' and effects' markers, by these matrices */
 void h2_dual_fp_pose(long unit_index)
 {
-	short local = render.local_player_index;
+	short local = first_person_weapon_posed_index();
 	long left;
 	struct weapon_datum *weapon;
 	struct weapon_definition *definition;
@@ -701,7 +699,7 @@ static struct weapon_definition *dual_fp_posed(short local, long unit_index)
 
 void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, struct render_model_effect const *model_effect)
 {
-	short local = render.local_player_index, n, part;
+	short local = first_person_weapon_drawn_slot(), n, part;
 	struct weapon_definition *definition = dual_fp_posed(local, unit_index);
 	struct animation_graph *graph;
 	struct real_matrix4x3 model_matrices[MAXIMUM_NODES_PER_ANIMATION];
