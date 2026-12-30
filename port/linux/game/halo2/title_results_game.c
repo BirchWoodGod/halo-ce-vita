@@ -85,7 +85,13 @@ enum
 
 enum { BLOWS = 8 };
 
+#if defined(HALO_VITA)
+/* (the Vita: made in the C library's heap when a game it hosts starts recording, and let go when the game ends or
+stops - 390 KB of its static memory, which every game and menu had to spare; with no room the game is not recorded) */
+static struct title_results_recording
+#else
 static struct
+#endif
 {
 	boolean recording;
 	long started_tick;
@@ -114,7 +120,14 @@ static struct
 		long alive_ticks;
 	} seen[TITLE_RESULTS_PLAYERS];
 	struct title_results_game game;
+#if defined(HALO_VITA)
+} *results_made;
+#define results (*results_made)
+#define RESULTS_RECORDING (results_made && results_made->recording)
+#else
 } results;
+#define RESULTS_RECORDING results.recording
+#endif
 
 /* ---------- private code */
 
@@ -793,7 +806,7 @@ void title_results_damage(long object_index, long definition_index, long owner_p
 	int headshot, int killing)
 {
 	(void)owner_object_index;
-	if (!results.recording)
+	if (!RESULTS_RECORDING)
 		return;
 	if (killing)
 	{
@@ -846,7 +859,7 @@ void title_results_shots(long owner_player_index, long weapon_definition_index, 
 	struct title_results_player *entry;
 	struct title_results_weapon *weapon;
 
-	if (!results.recording || count <= 0 || owner_player_index == NONE)
+	if (!RESULTS_RECORDING || count <= 0 || owner_player_index == NONE)
 		return;
 	weapon_key(weapon_definition_index, key, (int)sizeof(key));
 	entry = slot_player(owner_player_index, NULL);
@@ -867,7 +880,7 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	boolean suicide = killing_player_index != NONE && killing_player_index == dead_player_index;
 	char key[TITLE_RESULTS_KEY];
 
-	if (!results.recording || dead_player_index == NONE || !game_engine_can_score())
+	if (!RESULTS_RECORDING || dead_player_index == NONE || !game_engine_can_score())
 		return;
 	dead = slot_player(dead_player_index, &dead_slot);
 	killer = suicide || killing_player_index == NONE ? NULL : slot_player(killing_player_index, &killer_slot);
@@ -961,6 +974,35 @@ void title_results_player_killed(long killing_player_index, long dead_player_ind
 	}
 }
 
+#if defined(HALO_VITA)
+static void results_let_go(void)
+{
+	if (results_made)
+		(free)(results_made);
+	results_made = NULL;
+}
+
+static boolean results_room(void)
+{
+	static boolean said;
+
+	if (!results_made && !(results_made = calloc(1, sizeof(*results_made))))
+	{
+		if (!said)
+			platform_log("Title results: no room to record the game (%lu KB)", (unsigned long)(sizeof(*results_made) >> 10));
+		said = TRUE;
+		return FALSE;
+	}
+	said = FALSE;
+	return TRUE;
+}
+#define RESULTS_LET_GO() results_let_go()
+#define RESULTS_ROOM() results_room()
+#else
+#define RESULTS_LET_GO()
+#define RESULTS_ROOM() TRUE
+#endif
+
 void title_results_update(void)
 {
 	boolean hosting = game_connection() == _game_connection_network_server;
@@ -968,20 +1010,21 @@ void title_results_update(void)
 
 	if (!hosting || !game_engine_running() || !titles_report_key(title_current()))
 	{
-		if (results.recording)
+		if (RESULTS_RECORDING)
 		{
 			results.recording = FALSE;
 			platform_log("Title results: the game stopped before its end: not sent");
 		}
+		RESULTS_LET_GO();
 		return;
 	}
 	tick = game_time_get();
 	/* (a new game: the game's time went back) */
-	if (results.recording && tick < results.last_tick)
+	if (RESULTS_RECORDING && tick < results.last_tick)
 		results.recording = FALSE;
-	if (!results.recording)
+	if (!RESULTS_RECORDING)
 	{
-		if (!game_engine_can_score() || !title_results_upload_enabled())
+		if (!game_engine_can_score() || !title_results_upload_enabled() || !RESULTS_ROOM())
 			return;
 		begin();
 		results.last_tick = tick;
@@ -994,6 +1037,7 @@ void title_results_update(void)
 		finish();
 		/* (not again until the next game starts: the postgame cannot score) */
 		results.recording = FALSE;
+		RESULTS_LET_GO();
 		return;
 	}
 	track(tick, elapsed);
