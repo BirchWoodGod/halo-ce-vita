@@ -243,8 +243,8 @@ SCREENS = {
                 # follows the controller used last; input.keyboard_prompts
                 # is in config.toml alone)
                 ("BUTTON STYLE:", "input.button_style",
-                 [("AUTO", "auto"), ("DUKE", "duke"), ("XBOX", "xbox"), ("PLAYSTATION", "playstation"),
-                  ("SWITCH", "switch")],
+                 [("AUTO", "auto"), ("DUKE", "duke"), ("XBOX", "xbox"), ("XBOX 360", "xbox_360"),
+                  ("XBOX SLIM", "xbox_slim"), ("PLAYSTATION", "playstation"), ("SWITCH", "switch")],
                  "The buttons in prompts. Auto follows the controller\nyou use.", "desktop android switch"),
                 ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat"), ("DARK GEMS", "dark_gems")],
                  "The buttons in menus and the Guide.", "desktop android switch"),
