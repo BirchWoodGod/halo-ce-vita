@@ -63,6 +63,13 @@ enum
 	VITA_MAPS_ARGUMENT = 1024,
 };
 
+/* (the game's free - cseries.h's, the debug heap's - refuses NULL: a result the copy never wrote is NULL) */
+static void vita_maps_free(void *pointer)
+{
+	if (pointer)
+		free(pointer);
+}
+
 /* the command line's arguments, count returned */
 static int vita_maps_arguments(char arguments[][VITA_MAPS_ARGUMENT], int most)
 {
@@ -545,7 +552,7 @@ static char *vita_maps_copy(char const *self, char const *folder, char const *ti
 		VITA_MAPS_SET("HALO_H3_VITA_MAKE_RESULT", path);
 		VITA_MAPS_SET("HALO_H3_VITA_MAKE_EXIT", "1");
 	}
-	snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=host:%s:slayer", level);
+	snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=local:%s:slayer", level);
 	VITA_MAPS_SET("HALO_NETWORK_TEST_START", "3");
 	VITA_MAPS_SET("HALO_SOLO_GAME", "true");
 	VITA_MAPS_SET("HALO_H2_SHELL", "0");
@@ -752,7 +759,7 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 		}
 		printf("level %d/%d %s/%s: failed: %s\n", index, count, title, level, why);
 		fflush(stdout);
-		free(result);
+		vita_maps_free(result);
 		return 0;
 	}
 	result = vita_maps_copy(self, folder, title, level, 0, index, count, timeout, 0, 70, why, sizeof(why));
@@ -835,9 +842,9 @@ static int vita_maps_level(char const *self, char const *out, char const *title,
 	else
 		printf("level %d/%d %s/%s: failed: %s\n", index, count, title, level, why);
 	fflush(stdout);
-	free(result);
-	free(image_result);
-	free(sound_result);
+	vita_maps_free(result);
+	vita_maps_free(image_result);
+	vita_maps_free(sound_result);
 	return made;
 }
 
