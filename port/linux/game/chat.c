@@ -516,6 +516,33 @@ static void note(char const *text)
 	log_add(_entry_note, 0, NO_TEAM, NONE, NULL, wide);
 }
 
+/* the log's last lines, newest last, as UTF-8 "name: text" (a notice's
+text alone), for a second screen (second_screen.c): their count */
+int chat_recent_lines(char lines[][160], int maximum)
+{
+	long index, first = (long)chat.log_count - LOG_LINES;
+	int count = 0;
+
+	if (first < (long)chat.log_count - maximum)
+		first = (long)chat.log_count - maximum;
+	if (first < 0)
+		first = 0;
+	for (index = first; index < (long)chat.log_count && count < maximum; index++)
+	{
+		struct chat_entry const *entry = &chat.log[index % LOG_LINES];
+		int length = 0;
+
+		if (entry->name[0])
+		{
+			length = wide_to_utf8(entry->name, NAME_LENGTH, lines[count], 160);
+			length += snprintf(lines[count] + length, (size_t)(160 - length), ": ");
+		}
+		wide_to_utf8(entry->text, TEXT_LENGTH, lines[count] + length, 160 - length);
+		count++;
+	}
+	return count;
+}
+
 void chat_note(char const *text)
 {
 	if (text && text[0])

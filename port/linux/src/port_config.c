@@ -1298,6 +1298,11 @@ static const struct config_setting config_settings[] =
 		"to 720, 720 to 480, never under 480), and go back up once it has\n"
 		"cooled for a minute. For this session only: the setting is never\n"
 		"changed. Nothing happens at 480. Changes at once." },
+	{ "display.second_screen", _config_string, "\"off\"", "HALO_SECOND_SCREEN", _environment_value, _platform_android,
+		"What a second screen shows (a dual-screen handheld's other panel):\n"
+		"\"tracker\" (the motion tracker, larger), \"scoreboard\", \"map\" (the\n"
+		"map's picture with its spawns and objectives, you and your team), \"chat\",\n"
+		"or \"off\". The app asks once when it first sees one. Changes at once." },
 	{ "tuning.sustained_performance", _config_boolean, "false", "HALO_SUSTAINED_PERFORMANCE", _environment_value,
 		_platform_android,
 		"Ask Android for the speed the device can keep up for a long time,\n"
@@ -6386,6 +6391,9 @@ static const struct
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
 	{ "input.button_look", { "gem", "flat", "dark_gems", NULL }, "\"gem\"" },
+#ifdef HALO_ANDROID
+	{ "display.second_screen", { "off", "tracker", "scoreboard", "map", "chat", NULL }, "\"off\"" },
+#endif
 	{ "input.hud_buttons", { "classic", "hd", NULL }, "\"classic\"" },
 	{ "display.player_names", { "all", "allies", "allys", "enemies", "none", NULL }, "\"none\"" },
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, "\"teams\"" },

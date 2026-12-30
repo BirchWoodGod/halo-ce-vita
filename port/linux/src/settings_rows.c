@@ -279,6 +279,11 @@ static const char *const paddle_choices[] = { "none", "a", "b", "x", "y", "black
 static const char *const paddle_names[] = { "NONE", "A", "B", "X", "Y", "BLACK", "WHITE", "LEFT TRIGGER",
 	"RIGHT TRIGGER", "LEFT STICK", "RIGHT STICK", "BACK", "START", "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT",
 	"D-PAD RIGHT", NULL };
+#if defined(HALO_ANDROID)
+/* (display.second_screen: second_screen.c, SecondScreen.java) */
+static const char *const second_screen_choices[] = { "off", "tracker", "scoreboard", "map", "chat", NULL };
+static const char *const second_screen_names[] = { "OFF", "MOTION TRACKER", "SCOREBOARD", "MAP", "CHAT", NULL };
+#endif
 static const char *const theme_names[] = { "HALO BLUE", "DASHBOARD GREEN", "VISOR ORANGE", "LIVE ORANGE", "CHUPATHINGY RED", NULL };
 /* the Chupathingy menus' settings pages' own values (Video, Audio and
 Network Setup, menu_screens.c), as tools/port_settings.py has them for the
@@ -605,6 +610,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "LOWER WHEN HOT", "tuning.heat_resolution", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "STEADY SPEED", "tuning.sustained_performance", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "SWAP A/B", "input.swap_ab", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "SECOND SCREEN", "display.second_screen", _kind_choices, second_screen_choices, second_screen_names, 0, 0 },
 #endif
 	{ _in_guide, "PADDLE P1", "input.paddle_1", _kind_choices, paddle_choices, paddle_names, 0, 0 },
 	{ _in_guide, "PADDLE P2", "input.paddle_2", _kind_choices, paddle_choices, paddle_names, 0, 0 },
@@ -1302,6 +1308,7 @@ static const char *const steam_deck_lines[] =
 and the speed's, android64_handheld.c) */
 static const char *const handheld_lines[] =
 {
+	"#SCREENS", "display.second_screen",
 	"#HEAT", "tuning.heat_resolution", "tuning.sustained_performance",
 	"#CONTROLLER", "input.swap_ab", "input.paddle_1", "input.paddle_2", "input.paddle_3", "input.paddle_4",
 	NULL

@@ -40,6 +40,8 @@ public class HaloActivity extends SDLActivity {
     private volatile int[] gestureInsets = new int[] { 0, 0, 0, 0 };
     /** the on-screen touch controls, over SDL's surface */
     private TouchControls touchControls;
+    /** a dual-screen handheld's other panel (display.second_screen) */
+    private SecondScreen secondScreen;
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
 
@@ -78,6 +80,7 @@ public class HaloActivity extends SDLActivity {
         trackGestureInsets();
         acquireMulticastLock();
         logControllers();
+        secondScreen = new SecondScreen(this);
         // a new version looked for while the game starts
         Updater.start(this);
         steamDownloadsAsked(getIntent());
@@ -128,6 +131,42 @@ public class HaloActivity extends SDLActivity {
                 }
             }).show();
     }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (secondScreen != null) secondScreen.start();
+    }
+
+    @Override protected void onStop() {
+        if (secondScreen != null) secondScreen.stop();
+        super.onStop();
+    }
+
+    /**
+     * whether a second screen is up (1) or not (0). The game's native code
+     * calls this through JNI by name and signature every two seconds
+     * (android64_handheld.c: "secondScreenShown", "()I"), so it must not be
+     * renamed, retyped or removed as unused.
+     */
+    public int secondScreenShown() {
+        SecondScreen screen = secondScreen;
+        return screen != null && screen.isShown() ? 1 : 0;
+    }
+
+    /**
+     * what the second screen shows, as the game's lines
+     * (port/linux/game/second_screen.c), five times a second while it is
+     * up. Called on the game's thread through JNI by name and signature
+     * (android64_handheld.c: "secondScreen", "(Ljava/lang/String;)V"), so
+     * it must not be renamed, retyped or removed as unused.
+     */
+    public void secondScreen(String text) {
+        SecondScreen screen = secondScreen;
+        if (screen != null) screen.update(text);
+    }
+
+    /** the player's pick for the second screen, written by the game (android64_handheld.c) */
+    static native void nativeSecondScreenChoose(String choice);
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
