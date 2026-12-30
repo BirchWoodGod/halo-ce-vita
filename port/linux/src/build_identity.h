@@ -26,7 +26,7 @@ const char *build_identity_user_agent(void);
 dev, custom), "61eb5615", "macOS" (Windows, Linux, Android), "arm64" (x64,
 x86) */
 const char *build_identity_version(void);
-/* the version the menus show players: a console port's product version (the Vita's), else the engine's */
+/* (a console port with its own product version: the Vita's) the version the menus show players */
 const char *build_identity_shown(void);
 const char *build_identity_channel(void);
 const char *build_identity_commit(void);
