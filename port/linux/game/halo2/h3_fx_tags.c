@@ -124,15 +124,24 @@ float h3fxt_grid_range(int index)
 
 void h3fxt_function_read(struct h3_cache *cache, unsigned long address, struct h3fxt_function *f)
 {
-	unsigned char head[4], bytes[H3FXT_FUNCTION_BYTES];
-	unsigned long size = 0, at = 0, k;
+	unsigned char head[4];
 
 	memset(f, 0, sizeof(*f));
 	f->constant = h3_cache_readf(cache, address + 0x18);
 	if (!h3_cache_read(cache, address, 4, head))
 		return;
 	f->input = head[0], f->range = head[1], f->modifier = head[2], f->modifier_input = head[3];
-	if (!h3_cache_data(cache, address + 4, &size, &at))
+	h3fxt_function_data(cache, address + 4, f);
+}
+
+/* a function's data alone (a data reference at address: a tag's function with no property about it - a wind's):
+what h3fxt_function_read reads past the property's head, into f as it stands */
+void h3fxt_function_data(struct h3_cache *cache, unsigned long address, struct h3fxt_function *f)
+{
+	unsigned char bytes[H3FXT_FUNCTION_BYTES];
+	unsigned long size = 0, at = 0, k;
+
+	if (!h3_cache_data(cache, address, &size, &at))
 		return;
 	f->size = size;
 	if (size < 0x20 || size > sizeof(bytes) || !h3_cache_read(cache, at, size, bytes))

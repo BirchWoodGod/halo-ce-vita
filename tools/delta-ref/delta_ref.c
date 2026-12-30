@@ -152,8 +152,9 @@ static int greeting_write(uint8_t *out, int out_size, uint32_t session, const st
 {
 	int fixed = welcome ? 24 : 20;
 	int length = build_length(message->build);
-	/* (the modes, and HELLO's local players) */
-	int after = welcome ? 4 : 8;
+	/* (the modes, HELLO's local players, then the second capability word
+	and the title features: WELCOME's the host's and the agreed ones) */
+	int after = welcome ? 4 + 16 : 8 + 8;
 	int total = DREF_HEADER_SIZE + fixed + length + after;
 	uint8_t *p = out + DREF_HEADER_SIZE;
 
@@ -173,7 +174,18 @@ static int greeting_write(uint8_t *out, int out_size, uint32_t session, const st
 	build_put(p + 20, message->build, length);
 	put32(p + 20 + length, message->modes);
 	if (!welcome)
+	{
 		put32(p + 24 + length, message->local_players);
+		put32(p + 28 + length, message->capabilities_2);
+		put32(p + 32 + length, message->title_features);
+	}
+	else
+	{
+		put32(p + 24 + length, message->capabilities_2);
+		put32(p + 28 + length, message->agreed_2);
+		put32(p + 32 + length, message->title_features);
+		put32(p + 36 + length, message->title_features_agreed);
+	}
 	header_write(out, DREF_MAJOR, welcome ? DREF_WELCOME : DREF_HELLO, fixed + length + after, session);
 	return total;
 }
@@ -205,6 +217,18 @@ static int greeting_read(const uint8_t *p, int size, struct dref_hello *message,
 		message->modes = get32(p + 20 + length);
 	if (!welcome && size >= fixed + length + 8)
 		message->local_players = p[24 + length];
+	if (!welcome && size >= fixed + length + 16)
+	{
+		message->capabilities_2 = get32(p + 28 + length);
+		message->title_features = get32(p + 32 + length);
+	}
+	if (welcome && size >= fixed + length + 4 + 16)
+	{
+		message->capabilities_2 = get32(p + 24 + length);
+		message->agreed_2 = get32(p + 28 + length);
+		message->title_features = get32(p + 32 + length);
+		message->title_features_agreed = get32(p + 36 + length);
+	}
 	return 1;
 }
 
@@ -231,7 +255,8 @@ int dref_welcome_read(const uint8_t *payload, int size, struct dref_hello *welco
 /* ---------- ROSTER: room capabilities (4), room players (1), reserved
 (3), count (1, at most 32), reserved (3), then 36-byte entries: machine (1),
 flags (1), reserved (2), capabilities (4), platform key (8), profile
-revision (4), player ID (16) */
+revision (4), player ID (16); then, when it fits, the room's second
+capability word (4) */
 
 enum
 {
@@ -250,6 +275,8 @@ int dref_roster_read(const uint8_t *payload, int size, struct dref_roster *roste
 	roster->room_capabilities = get32(payload);
 	roster->room_players = payload[4];
 	roster->count = payload[8];
+	if (size >= ROSTER_FIXED + roster->count * ROSTER_ENTRY + 4)
+		roster->room_capabilities_2 = get32(payload + ROSTER_FIXED + roster->count * ROSTER_ENTRY);
 	return 1;
 }
 
@@ -278,6 +305,9 @@ int dref_roster_write(uint8_t *out, int out_size, uint32_t session, const struct
 	if (!out || !roster || count < 0 || count > ROSTER_MOST || (count && !entries))
 		return 0;
 	total = DREF_HEADER_SIZE + ROSTER_FIXED + count * ROSTER_ENTRY;
+	/* (the room's second word, when the datagram has room for it) */
+	if (total + 4 <= DREF_MAXIMUM_DATAGRAM)
+		total += 4;
 	if (out_size < total)
 		return 0;
 	p = out + DREF_HEADER_SIZE;
@@ -295,6 +325,8 @@ int dref_roster_write(uint8_t *out, int out_size, uint32_t session, const struct
 		if (entries[index].flags & 0x02)
 			key_write(entry + 8, &entries[index].key);
 	}
+	if (total - DREF_HEADER_SIZE > ROSTER_FIXED + count * ROSTER_ENTRY)
+		put32(p + ROSTER_FIXED + count * ROSTER_ENTRY, roster->room_capabilities_2);
 	header_write(out, DREF_MAJOR, DREF_ROSTER, total - DREF_HEADER_SIZE, session);
 	return total;
 }
