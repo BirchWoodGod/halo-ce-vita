@@ -259,6 +259,12 @@ int delta_profile_parse_party(const char *text, struct social_state *state);
 /* /v1/match's answer (a GET's playlists, or a POST's state too) into
 match: 1, or 0 when it is not one */
 int delta_profile_parse_match(const char *text, struct social_match *match);
+/* POST /v1/social/seat's answer read ({"seat": "here" | "free" |
+"elsewhere", "busy", "platform"?}): 1 with *seat (SOCIAL_SEAT_*), *busy
+(the profile in a search, match or party) and, for elsewhere, the other
+machine's platform; 0 when it isn't that shape */
+int delta_profile_parse_seat(const char *text, int *seat, int *busy, char *platform, int size);
+
 /* (File Share, /v2/fileshare) GET /me's answer, or a player's files (GET
 /players/{account_id}/files: no usage there, slots alone) read: the slots
 and space into share and bytes_used (either may be NULL), and up to most

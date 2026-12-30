@@ -27,6 +27,10 @@ stage (searching, then the game) and B leaves matchmaking. Here:
   and Halo 2's menu takes the game as its own.
 - The site's refusals are its words: Party too big, Missing maps, Only the
   party leader can search, Your party is in another game.
+- One profile on two machines: while the other machine searches or plays
+  (the site's seat), ANOTHER MACHINE says so in place of the playlists; a
+  search refused for it says You're playing on another machine. Neither
+  machine is signed out (Halo 2 signed out the older sign-in).
 - Two ways there is nothing to search, told apart: the site isn't
   answering (MATCHMAKING IS DOWN), or it answers with no playlist for
   this copy's set of files (NO PLAYLISTS, naming the set). Quick Match
@@ -276,6 +280,15 @@ void h2_match_fill(struct h2_menu_file_screen *shown)
 	{
 		count = h2_match_row(shown, count, "PARTY LEADER SEARCHES", "mnone",
 			"Your party leader picks the playlist. You go with the party.");
+	}
+	else if (access == _guide_match_open && guide_match_elsewhere())
+	{
+		/* (one profile on two machines: the other one is searching or in
+		a game; this one stays signed in, as Halo 2's would not) */
+		count = h2_match_row(shown, count, "ANOTHER MACHINE", "mnone",
+			"You're playing on another machine. Search here when you're done there.");
+		if (h2_match.said != 3)
+			platform_log("h2 match: the profile is busy on another machine"), h2_match.said = 3;
 	}
 	else if (access == _guide_match_open)
 	{

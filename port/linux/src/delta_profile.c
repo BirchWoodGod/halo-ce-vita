@@ -1927,6 +1927,46 @@ static void read_match_found(struct reader *reader, struct social_match *match)
 	}
 }
 
+int delta_profile_parse_seat(const char *text, int *seat, int *busy, char *platform, int size)
+{
+	struct reader reader;
+	char key[32], word[16] = "";
+	int first = 1;
+
+	*seat = SOCIAL_SEAT_UNKNOWN;
+	*busy = 0;
+	if (platform && size > 0)
+		platform[0] = 0;
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!take(&reader, '{'))
+		return 0;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "seat"))
+			text_value(&reader, word, sizeof(word));
+		else if (!strcmp(key, "busy"))
+			*busy = boolean_value(&reader);
+		else if (!strcmp(key, "platform") && platform && size > 0)
+			text_value(&reader, platform, size);
+		else
+			skip_value(&reader, 1);
+	}
+	*seat = !strcmp(word, "here") ? SOCIAL_SEAT_HERE : !strcmp(word, "free") ? SOCIAL_SEAT_FREE :
+		!strcmp(word, "elsewhere") ? SOCIAL_SEAT_ELSEWHERE : SOCIAL_SEAT_UNKNOWN;
+	if (reader.failed || *seat == SOCIAL_SEAT_UNKNOWN)
+	{
+		*seat = SOCIAL_SEAT_UNKNOWN;
+		*busy = 0;
+		if (platform && size > 0)
+			platform[0] = 0;
+		return 0;
+	}
+	if (*seat != SOCIAL_SEAT_ELSEWHERE && platform && size > 0)
+		platform[0] = 0;
+	return 1;
+}
+
 /* (File Share) the site's words for titles, kinds and states */
 static int file_share_title(const char *word)
 {
