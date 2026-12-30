@@ -694,6 +694,10 @@ def add_arguments(parser: Any) -> None:
                         help="what the Vita's screens tell players to open on the PC: setup = the release's own "
                              "\"Warthog Vita Setup\" tool (VITA_PC_TOOL_SETUP), chupathingy = desktop Chupathingy, Maps, "
                              "Set Up Your Vita (default chupathingy)")
+    parser.add_argument("--vita-version-base", metavar="TEXT", default="",
+                        help="the version the Vita shows in place of the game's VERSION, with the suffix after it: "
+                             "\"0.9.3\" with \"-beta.1\" is 0.9.3-beta.1 (build N), Beta 1's name in its release "
+                             "while VERSION reads 0.9.3a; the network's version (HALO_VERSION) and APP_VER stay VERSION's")
     parser.add_argument("--vita-version-suffix", metavar="TEXT", default="",
                         help="put after the game's version where the Vita shows it and in the update's list, "
                              "\"-beta.1\": 0.9.3-beta.1 (build N); the network's version is the game's own")
@@ -747,7 +751,8 @@ def vita_version(sln: Any, args: Any = None) -> str:
     (build 7)" on the Switch)"""
     number = getattr(args or sln.args, "vita_build_number", 1)
     suffix = getattr(args or sln.args, "vita_version_suffix", "") or ""
-    return f"{base_version()}{suffix} (build {number})"
+    base = getattr(args or sln.args, "vita_version_base", "") or base_version()
+    return f"{base}{suffix} (build {number})"
 
 
 def app_version() -> str:

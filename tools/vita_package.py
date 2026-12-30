@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the whole Vita app in one command: the three programs and the package.
 
-    python3 tools/vita_package.py [--dev] [--build-number N] [--unsafe] [--preview] [--version-suffix TEXT]
+    python3 tools/vita_package.py [--dev] [--build-number N] [--unsafe] [--preview] [--version-base TEXT] [--version-suffix TEXT]
                                   [--out DIR] [--jobs N]
                                   [--key KEY.pem [--channel stable|beta|nightly]]
                                   [-- more configure.py options]
@@ -48,6 +48,8 @@ def main() -> int:
     parser.add_argument("--unsafe", action="store_true", help="the app may write its own folder (the updater's slots)")
     parser.add_argument("--preview", action="store_true",
                         help="the first public beta's switches (configure.py --vita-preview: port/vita/build.py PREVIEW)")
+    parser.add_argument("--version-base", default="",
+                        help="the version the Vita shows in place of the game's VERSION, \"0.9.3\" (--vita-version-base)")
     parser.add_argument("--version-suffix", default="",
                         help="after the version where the Vita shows it, \"-beta.1\" (--vita-version-suffix)")
     parser.add_argument("--out", type=Path, help="where the VPK and its lists are copied")
@@ -61,6 +63,7 @@ def main() -> int:
     run([sys.executable, "chupathingyce/configure.py", "--console-port", "port/vita", "--vita-all-games",
          *([] if arguments.dev else ["--release"]), "--vita-build-number", arguments.build_number,
          *(["--vita-unsafe"] if arguments.unsafe else []), *(["--vita-preview"] if arguments.preview else []),
+         *([f"--vita-version-base={arguments.version_base}"] if arguments.version_base else []),
          *([f"--vita-version-suffix={arguments.version_suffix}"] if arguments.version_suffix else []), *arguments.configure])
     run(["ninja", *(["-j", arguments.jobs] if arguments.jobs else []), "vita"])
     described = json.loads((ROOT / "build/vita/package.json").read_text(encoding="utf-8"))
