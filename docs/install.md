@@ -32,13 +32,12 @@ The game checks for new releases when it starts and asks before updating. The Li
 
 RecompLauncher can install, update and start Chupathingy too. Every desktop
 download has a `recomplauncher.json` beside the game for it.
-The Windows and Linux builds are for x86 and x64 PCs; there are no ARM builds of
-the game for them yet.
+The Windows and Linux builds are for 64-bit x86 PCs (x64); there are no ARM
+builds of the game for them yet.
 
 The 64-bit builds draw with Direct3D 12 on Windows, Metal on a Mac and Vulkan on
 Linux, FreeBSD and Android. OpenGL 3.3 (OpenGL ES 3 on Android) is the fallback,
-one choice away on the setup screen's **RENDERER** row. The 32-bit builds use
-OpenGL.
+one choice away on the setup screen's **RENDERER** row. 
 
 The builds aren't code signed yet, so the first start on Windows and on a
 Mac needs one extra step. See [Getting started](#getting-started).
@@ -80,7 +79,7 @@ in another. On most systems they are the same folder.
 | Platform | Maps, settings and logs | Saves |
 | --- | --- | --- |
 | Windows | next to `chupathingy.exe` | `%APPDATA%\ChupathingyCE` |
-| Mac | `~/Library/Application Support/ChupathingyCE` | the same folder |
+| Mac | `~/Library/Application Support/ChupathingyCE` | `~/Library/Application Support/ChupathingyCE/saves` |
 | Linux, the AppImage | `~/.local/share/chupathingyce` | the same folder |
 | Linux, the zip | next to the `chupathingy` program | `~/.local/share/chupathingyce` |
 | Steam Deck | `~/.local/share/chupathingyce` | the same folder |
@@ -104,9 +103,8 @@ links can't be made ([docs/maps.md](maps.md#the-data-folder)).
 
 The first start copies your profiles, saved games and game types from the
 folder earlier versions used (`halo-linux`, on Linux and on a Mac, or
-`%APPDATA%\halo` on Windows), which is left as it was. The 64-bit and
-32-bit builds use the same places, so switching from one to the other keeps
-your saves and settings.
+`%APPDATA%\halo` on Windows), which is left as it was. 0.9.3 (32-bit) and 0.9.3a use the same places, so your saves and settings
+carry over.
 
 **Common mistake:** the `assets_halo/maps` folder must hold the Xbox maps from your disc
 image, not Halo PC's. Halo PC maps go in folders of their own beside it:
@@ -126,6 +124,17 @@ Beside `assets_halo`, the game keeps folders of its own:
 
 Until 0.8.0, `debug.txt` was beside `maps` (and on Windows `halo.log` beside
 the program). The game leaves an old one where it is.
+
+### Your saves
+
+Each profile has a folder in your save folder, under `u/UDATA/`. In it:
+
+- `savegame.bin`: Halo CE's campaign save.
+- `savegame_h2.bin`: Halo 2's, with its campaign progress in `campaign_h2.txt`.
+- `savegame_h3.bin`: Halo 3's, written by SAVE AND QUIT.
+- `savegame_odst.bin`: ODST's, written by SAVE AND QUIT.
+
+Each game keeps its own, so one never writes over another's.
 
 ## Which build
 

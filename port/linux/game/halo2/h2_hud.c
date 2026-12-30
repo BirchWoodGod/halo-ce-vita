@@ -1,8 +1,12 @@
-/* Not yet confirmed against the original game: the rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The motion sensor's moving rule here is checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus
+and contributors) and matches it: menus_and_screens/hud/radar_blips.cpp:228
+motion_sensor_object_moving @0x1a1d55 (vertical speed x0.33, a player's unit
+at 1.05 x the globals' crouched forward speed, others the HUD's minimum;
+radar_blips.cpp:52-53). The other rules listed here are not yet checked
+against it; each is kept as it is until it is, or until it is observed -
+the real game (MCC, or the H2EK's tag test run as a program) against this
+port on the retail maps.
   - the score display: the charge meter ("player is arming bomb": the
         bomb's arming or a territory's taking) and the Territories bars,
         each in its holder's (else contender's) team colour, filled to its
@@ -2579,6 +2583,96 @@ int h2_hud_event_text(int event, wchar_t const *cause, wchar_t const *effect, wc
 	return TRUE;
 }
 
+/* ---------- the aimed player's name */
+
+/* Halo 2 fades the name over the player its viewer aims at: in over a quarter
+second (256 steps, 34 a tick); when the aim leaves him for no one, out over a
+second (9 a tick), and when it moves to another player, out over a quarter
+second before the new name fades in. The name's opacity is that share to the
+power 1.9, dimmed by the target's camouflage. This engine drew it whole at once
+(and Halo CE's own count fades only the old centre-screen line).
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/player_marker_activity.cpp:91
+player_name_update_target_fade @0x161f30 (k_name_switch_seconds 0.25,
+k_name_fade_full 256), game_rules/game_engine_shared_rules.cpp:3512
+player_name_get_opacity @0x159690 (k_label_fade_exponent 1.9); unchanged in the
+title updates (TU1 @0x161ec0 / @0x159620, TU2 @0x162140 / @0x1598a0, TU3
+@0x1635d0 / @0x15acd0). Not here: the name a dead viewer or a seated rider sees
+(Halo 2's death and seat timers). */
+
+#define H2_NAME_FADE_FULL 256
+
+static struct
+{
+	long viewer;
+	long target;
+	long opacity;
+} h2_name_fade[MAXIMUM_LOCAL_PLAYERS];
+
+static long h2_hud_name_slot(long viewer_player_index)
+{
+	struct player_datum *viewer = player_try_and_get(viewer_player_index);
+	long slot = viewer ? viewer->local_player_index : NONE;
+
+	if (slot < 0 || slot >= MAXIMUM_LOCAL_PLAYERS)
+		return NONE;
+	if (h2_name_fade[slot].viewer != viewer_player_index)
+	{
+		h2_name_fade[slot].viewer = viewer_player_index;
+		h2_name_fade[slot].target = NONE;
+		h2_name_fade[slot].opacity = 0;
+	}
+	return slot;
+}
+
+/* (game_engine.c internal_rasterize_target_name, on the frame that counts a tick) */
+void h2_hud_aimed_name_tick(long viewer_player_index, long target_player_index)
+{
+	extern boolean h2_rules_level(void);
+	long slot, fast = (long)lroundf((real)H2_NAME_FADE_FULL / ((real)TICKS_PER_SECOND * 0.25f)),
+		slow = (long)lroundf((real)H2_NAME_FADE_FULL / (real)TICKS_PER_SECOND);
+
+	if (!h2_rules_level() || (slot = h2_hud_name_slot(viewer_player_index)) == NONE)
+		return;
+	if (h2_name_fade[slot].target != target_player_index)
+	{
+		if (h2_name_fade[slot].opacity > 0)
+			h2_name_fade[slot].opacity = MAX(h2_name_fade[slot].opacity - (target_player_index == NONE ? slow : fast), 0);
+		if (h2_name_fade[slot].opacity == 0)
+			h2_name_fade[slot].target = target_player_index;
+	}
+	else
+		h2_name_fade[slot].opacity = MIN(h2_name_fade[slot].opacity + fast, H2_NAME_FADE_FULL);
+	if (getenv("HALO_H2_NAME_FADE_LOG"))
+		platform_log("h2 name fade: tick %ld aimed %ld shown %ld opacity %ld/256 (drawn %.3f)", (long)game_time_get(),
+			target_player_index == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(target_player_index),
+			h2_name_fade[slot].target == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_name_fade[slot].target),
+			h2_name_fade[slot].opacity, powf((real)h2_name_fade[slot].opacity * (1.0f / H2_NAME_FADE_FULL), 1.9f));
+}
+
+/* (game_engine.c, each frame) TRUE on a Halo 2 level: its aimed name drawn
+here, faded (or none) */
+boolean h2_hud_aimed_name_draw(long viewer_player_index)
+{
+	extern boolean h2_rules_level(void);
+	extern boolean hud_h2_draw_aimed_player_name_faded(long player_index, real opacity);
+	struct player_datum *target;
+	long slot;
+	real opacity;
+
+	if (!h2_rules_level())
+		return FALSE;
+	if ((slot = h2_hud_name_slot(viewer_player_index)) == NONE || h2_name_fade[slot].target == NONE ||
+		h2_name_fade[slot].opacity <= 0 || !(target = player_try_and_get(h2_name_fade[slot].target)) || target->unit_index == NONE)
+	{
+		return TRUE;
+	}
+	opacity = powf((real)h2_name_fade[slot].opacity * (1.0f / H2_NAME_FADE_FULL), 1.9f);
+	opacity *= 1.0f - PIN(unit_get(target->unit_index)->unit.active_camouflage, 0.0f, 1.0f);
+	if (opacity > 0.0f)
+		hud_h2_draw_aimed_player_name_faded(h2_name_fade[slot].target, opacity);
+	return TRUE;
+}
+
 /* ---------- Halo 2's multiplayer events */
 
 /* Halo 2's multiplayer events, as its multiplayer globals list them (mulg,
@@ -3179,10 +3273,10 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
-player information's sneak forward speed (a crouched walk shows not;
-not yet confirmed: a biped or
-vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
-others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
+player information's sneak forward speed (a crouched walk shows not; a
+unit with a player against the globals' 0x134 block's +0x3C times 1.05,
+others against the HUD globals' minimum: Halo 2: kirklandsig/halo2-decompiled
+menus_and_screens/hud/radar_blips.cpp:228 motion_sensor_object_moving @0x1a1d55). FALSE: not a Halo 2 level or none
 read */
 int h2_hud_motion_sensor_player_speed(real *per_tick)
 {
@@ -4039,6 +4133,45 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 		return FALSE;
 	}
 	h2_hud_prompt_player = local_player_index;
+	/* (a Halo 3 level: the switch the player stands at, with nothing else to take - its control's own words, its button
+	token, U+E445, the action button's key) */
+	if (player->action_object_index == NONE)
+	{
+		boolean h3_level_direct_loaded(void);
+		boolean h3_campaign_control_prompt(long unit_index, char *out, long size);
+		char words[96];
+
+		if (h3_level_direct_loaded() && h3_campaign_control_prompt(player->unit_index, words, sizeof(words)))
+		{
+			unsigned char const *p = (unsigned char const *)words;
+			long n = 0;
+
+			out = tails[local_player_index];
+			while (*p && n < 240)
+			{
+				unsigned long c = *p++;
+
+				if (c >= 0xE0 && p[0] && p[1])
+					c = ((c & 0x0F) << 12) | ((unsigned long)(p[0] & 0x3F) << 6) | (p[1] & 0x3F), p += 2;
+				else if (c >= 0xC0 && p[0])
+					c = ((c & 0x1F) << 6) | (p[0] & 0x3F), p += 1;
+				if (c == 0xE445)
+				{
+					out[n] = 0;
+					h2_hud_ascii_append(out, 256, "%action");
+					while (out[n])
+						n++;
+				}
+				else
+					out[n++] = (wchar_t)c;
+			}
+			out[n] = 0;
+			h2_hud_prompt_keys(local_player_index, out, 256);
+			hud_enable_custom_state_message(local_player_index, TRUE);
+			hud_set_state_text(local_player_index, out);
+			return TRUE;
+		}
+	}
 	object_index = player->action_object_index;
 	switch (player->action_result)
 	{

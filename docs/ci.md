@@ -3,8 +3,8 @@
 | Workflow | When | What |
 |---|---|---|
 | PR (`pr.yml`) | a pull request that is ready for review, on each push (a draft gets none; marking it ready starts it) | one check: does it build (the 32-bit Linux release build, no tests). `ci-ok` sums it up |
-| Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, the Steam Deck's own build (a test build, released from 0.9.3a: [steamdeck.md](steamdeck.md)), Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
-| iOS (`ios.yml`) | by hand on any branch | the iPhone and iPad app and the Apple TV's, unsigned |
+| Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 64-bit (and 32-bit, built for the tests only, not released), the Steam Deck's own build (a test build: [steamdeck.md](steamdeck.md)), Windows 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
+| iOS (`ios.yml`) | by hand on any branch | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
 | Console gates (`console-gates.yml`) | by hand on any branch | the Wii U build, and the Original Xbox and Xbox 360 builds through their own repositories |
 | Compile flags (`compile-flags.yml`) | by hand on any branch | holds every unit's compile flags against `tools/compile_flags/` |
@@ -26,6 +26,10 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 ### Compile flags
 
 Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, for every system when a push to main does (so a baseline two pull requests left stale fails on main, not on the next unrelated pull request), and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
+
+### Android parity
+
+`tools/test_android_parity.py` (in the Linux tests) holds the Android app against the desktop builds: a unit or a `-DHALO_*` switch in the Linux, Mac or Windows baselines of `tools/compile_flags/` that Android's lacks, a desktop-only setting in `port_config.c`, or a new `#if` on `HALO_ANDROID` in the shared code fails until it is in the app, or listed with its reason in `tools/android_parity.txt` or `tools/android_gates_reviewed.txt`. [docs/android-parity.md](android-parity.md) is the list for people.
 
 ### Console gates
 

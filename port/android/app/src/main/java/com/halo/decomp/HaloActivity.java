@@ -45,6 +45,8 @@ public class HaloActivity extends SDLActivity {
 
     /** the way to play the launcher picked: "spv3", or "vanilla" for the game's own menus */
     static final String EXTRA_MODE = "dev.horrible.chupathingyce.MODE";
+    /** the import's "Download from Steam (MCC)" from outside the game: the Guide's WORKSHOP once it starts */
+    static final String EXTRA_STEAM_DOWNLOADS = "dev.horrible.chupathingyce.STEAM_DOWNLOADS";
 
     @Override
     protected String[] getLibraries() {
@@ -77,7 +79,32 @@ public class HaloActivity extends SDLActivity {
         acquireMulticastLock();
         // a new version looked for while the game starts
         Updater.start(this);
+        steamDownloadsAsked(getIntent());
     }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        steamDownloadsAsked(intent);
+    }
+
+    private void steamDownloadsAsked(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_STEAM_DOWNLOADS, false)) {
+            intent.removeExtra(EXTRA_STEAM_DOWNLOADS);
+            openSteamDownloads();
+        }
+    }
+
+    /** the Delta Guide's WORKSHOP opened, with each game's files from MCC at its top (android64_steam_secret.c) */
+    void openSteamDownloads() {
+        try {
+            nativeOpenSteamDownloads();
+        } catch (UnsatisfiedLinkError e) {
+            // (the game's library isn't loaded: nothing to open)
+        }
+    }
+
+    private static native void nativeOpenSteamDownloads();
 
     /** the system's file picker, for the touch layout; no storage permission */
     public void chooseLayoutFile(boolean export, String configuration) {
@@ -117,6 +144,23 @@ public class HaloActivity extends SDLActivity {
             if (!isFinishing() && !isDestroyed())
                 MapImporter.choose(this, null);
         });
+    }
+
+    /**
+     * The game's Steam sign-in, sealed by a key in the Android Keystore
+     * (SteamSecret): the game's own Steam download calls these from its
+     * threads through JNI by name (port/android/native64/android64_steam_secret.c).
+     */
+    public boolean steamSecretPut(String account, byte[] token) {
+        return SteamSecret.put(getApplicationContext(), account, token);
+    }
+
+    public byte[] steamSecretGet(String account) {
+        return SteamSecret.get(getApplicationContext(), account);
+    }
+
+    public void steamSecretDelete(String account) {
+        SteamSecret.delete(getApplicationContext(), account);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

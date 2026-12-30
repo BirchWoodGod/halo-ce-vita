@@ -1,8 +1,22 @@
-/* Not yet confirmed against the original game. The rules noted here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Two rules noted here are checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  - the spawn influences' weight: players/player_spawn_influences.cpp:237
+        spawn_influences_get_weight @0x23b060 and :354 spawn_point_score
+        @0x23ba90 (the same formula, the random bias included). Retail
+        also has the ball's and the hill's influences (types 5-8), which
+        this file does not add yet;
+  - the flag carrier: game_rules/ctf_assault.cpp:873
+        c_ctf_assault_engine::get_player_speed_multiplier @0x240e30 (the
+        variant's 0 is 0.75x: include/game_rules/game_variant_validation.h:153)
+        and game_rules/game_engine_shared_rules.cpp:2369
+        game_engine_damage_scale_between_players (extra damage x1.5,
+        k_bonus_damage_multiplier).
+The zone bits are not the same: retail's Juggernaut reads its own bit (6),
+which h2_zone_game does not have. The other rules noted here are not yet
+checked against it; each is kept as it is until it is, or until it is
+observed - the real game (MCC, or the H2EK's tag test run as a program)
+against this port on the retail maps.
   - spawn influences: each living enemy, friend, enemy/friendly/empty
         vehicle, moving vehicle and live grenade (at its lead time), each
         dead ally where he died, and the static respawn zones, by the
@@ -106,6 +120,12 @@ running over a level h2_level.c built from the player's Halo 2 map).
   (Halo 2's "teleporter used" event is its sound alone, to that player).
   This engine's "left the source" latch, telefrag and flash stay the CE
   maps'.
+
+- The Xbox's places on MCC files (h2_rules_xbox_places): MCC's files
+  move a few netgame flags of the Xbox's, which change where a teleporter
+  is entered. A loaded level from MCC's files gets the Xbox's places, so
+  that players on the two sets of files play the same game (h2_tag_map.c).
+  The made level is left as it is; HALO_H2_MCC_FLAGS=1 keeps MCC's.
 
 HALO_H2_SPAWN_LOG=1 logs each spawn's weighing; HALO_H2_ITEM_LOG=1 each
 item's and vehicle's respawn; HALO_H2_RESPAWN_ON_EMPTY=seconds (tests) the
@@ -899,7 +919,8 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	}
 }
 
-/* the influences' weight at a point */
+/* the influences' weight at a point (Halo 2: kirklandsig/halo2-decompiled
+players/player_spawn_influences.cpp:237 spawn_influences_get_weight @0x23b060) */
 static real h2_influences_weight(struct h2_influence_list const *list, real_point3d const *point)
 {
 	real total = 0.0f;
@@ -1411,6 +1432,76 @@ boolean h2_rules_level(void)
 	return h2_rules_level_answer;
 }
 
+/* the netgame flags MCC's files moved, as the Xbox's map packs have them:
+each by its scenario, its type and its place on MCC's files (measured on
+both sets, field by field). The Xbox game sends a player who stands within
+half a unit of the entrance marker's own place (halo2-decompiled
+src/teleporters.cpp: teleporter_find_markers @retail 0x19cb20 takes each
+key's first entrance marker, teleporter_mark_players_near_entrance @retail
+0x19ce10 tests the distance against g_teleporter_entrance_radius_squared,
+0.25), so a place 0.1 lower is a different teleporter to walk into */
+static struct
+{
+	char const *scenario;
+	short type;
+	real x, y, mcc_z, xbox_z;
+} const h2_rules_xbox_place_table[] =
+{
+	/* Relic: its two teleporter entrances, 0.1 lower on MCC's */
+	{ "scenarios\\multi\\dune\\dune", _netgame_flag_teleporter_source, 54.9392f, -186.854f, -1.44361f, -1.34360909f },
+	{ "scenarios\\multi\\dune\\dune", _netgame_flag_teleporter_source, 64.3922f, -135.0f, -2.25971f, -2.15971088f },
+};
+
+/* (h2_rules_map_loaded) a level from MCC's files: the netgame flags it moved
+put where the Xbox's files have them, in the loaded level (its made file is
+left as it is). A Workshop item's map keeps its author's */
+static void h2_rules_xbox_places(
+	struct h2_cache *cache,
+	char const *map_name)
+{
+	char const *path = h2_cache_scenario_path(cache);
+	struct tag_iterator iterator;
+	struct scenario *scenario;
+	long scenario_index, k, f, moved = 0;
+
+	if (!path || !h2_cache_is_mcc(cache) || h2_cache_is_workshop(cache) ||
+		(getenv("HALO_H2_MCC_FLAGS") && atoi(getenv("HALO_H2_MCC_FLAGS"))))
+	{
+		return;
+	}
+	for (k = 0; k < (long)NUMBEROF(h2_rules_xbox_place_table); k++)
+	{
+		if (!_stricmp(path, h2_rules_xbox_place_table[k].scenario))
+			break;
+	}
+	if (k == (long)NUMBEROF(h2_rules_xbox_place_table))
+		return;
+	tag_iterator_new(&iterator, SCENARIO_TAG);
+	scenario_index = tag_iterator_next(&iterator);
+	if (scenario_index == NONE || strncmp(tag_get_name(scenario_index), "h2\\", 3))
+		return;
+	scenario = (struct scenario *)tag_get(SCENARIO_TAG, scenario_index);
+	for (k = 0; k < (long)NUMBEROF(h2_rules_xbox_place_table); k++)
+	{
+		if (_stricmp(path, h2_rules_xbox_place_table[k].scenario))
+			continue;
+		for (f = 0; f < scenario->netgame_flags.count; f++)
+		{
+			struct scenario_netgame_flag *flag = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, f, struct scenario_netgame_flag);
+
+			if (flag->type == h2_rules_xbox_place_table[k].type &&
+				fabsf(flag->position.x - h2_rules_xbox_place_table[k].x) < 0.01f &&
+				fabsf(flag->position.y - h2_rules_xbox_place_table[k].y) < 0.01f &&
+				fabsf(flag->position.z - h2_rules_xbox_place_table[k].mcc_z) < 0.001f)
+			{
+				flag->position.z = h2_rules_xbox_place_table[k].xbox_z;
+				moved++;
+			}
+		}
+	}
+	platform_log("h2 rules: %s: %ld netgame flags put at the Xbox's places", map_name, moved);
+}
+
 void h2_rules_map_loaded(
 	char const *map_name)
 {
@@ -1451,6 +1542,7 @@ void h2_rules_map_loaded(
 	h2_rules.respawn_zone_count = h2_rules.initial_zone_count = 0;
 	h2_rules_read_scenario(cache);
 	h2_rules_read_item_angles(cache);
+	h2_rules_xbox_places(cache, map_name);
 	/* (its territories: h2_territories.c) */
 	h2_territories_map_loaded(cache, map_name);
 	/* (its bombs and plates: h2_assault.c) */
@@ -1832,6 +1924,28 @@ boolean h2_rules_king_uncontested(
 	if (every < 0)
 		every = getenv("HALO_H2_KING_UNCONTESTED") && atoi(getenv("HALO_H2_KING_UNCONTESTED")) != 0;
 	return h2_rules_level() && (every || game_engine_has_teams());
+}
+
+/* (units.c unit_throw_grenade_release) whether a unit's cut-short throw
+keeps its full speed: on a Halo 2 level a player's does. Halo 2 weakens an
+interrupted throw (the throw's share of its release time, the rest a slow
+toss along the aim) only for a unit no player controls; a player's grenade
+always leaves at the unit's full grenade velocity. This engine weakened a
+player's too (a throw cut short by a melee, a weapon switch or boarding).
+Halo 2: kirklandsig/halo2-decompiled characters/unit_actions.cpp:1001
+unit_action_release_grenade @0xe7900 ("interrupted = false" for a controlling
+player); unchanged in the title updates (TU1 @0xe78e0, TU2 @0xe7bc0, TU3
+@0xe8f30) */
+boolean h2_rules_throw_kept(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+
+	boolean kept = unit && h2_rules_level() && unit->unit.player_index != NONE && unit->unit.actor_index == NONE;
+
+	if (kept && getenv("HALO_H2_PORT_LOG"))
+		platform_log("h2 rules %ld: unit %08lx's grenade released: thrown (a player's throw is never cut short)", (long)game_time_get(), (unsigned long)unit_index);
+	return kept;
 }
 
 /* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
@@ -2812,13 +2926,50 @@ boolean h2_rules_jump_pressed(
 	return TRUE;
 }
 
+/* the tick each player last took off (h2_rules_jump_ready), and the map it was on */
+static long h2_rules_takeoff_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static unsigned long h2_rules_takeoff_generation[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
 void h2_rules_jumped(
 	long player_index)
 {
+	extern unsigned long halo_scenario_generation;
 	long slot;
 
 	if (h2_rules_jump_rule(player_index, &slot))
+	{
 		h2_rules_jump_held[slot] = H2_RULES_JUMP_PRESS_TICKS;
+		h2_rules_takeoff_tick[slot] = (long)game_time_get();
+		h2_rules_takeoff_generation[slot] = halo_scenario_generation;
+	}
+}
+
+/* (bipeds.c, a biped's jump test) Halo CE lets a biped jump again only
+after 6 updates on the ground since it landed (its jump recovery timer
+counts only there). Halo 2 asks that more than 0.16 seconds have gone by
+since the biped last took off - 5 updates, in the air included - so a
+press held from up to 0.3 seconds before a landing (h2_rules_jump_pressed)
+jumps again on the landing itself. TRUE: a player on a Halo 2 level whose
+last takeoff was that long ago (the rest of the test stays Halo CE's: on
+the ground, or in Halo 2's first 0.18 seconds of a fall, and not in a hard
+landing).
+Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:4219
+biped_update_jump_control @0xe4680 (k_jump_contact_delay_seconds 0.16,
+k_jump_hold_seconds 0.3), :4259 biped_apply_takeoff_velocity @0xe4770 (the
+count zeroed at takeoff); unchanged in the title updates (TU1 @0xe4660 /
+@0xe4750, TU2 @0xe4940 / @0xe4a30, TU3 @0xe5cb0 / @0xe5da0) */
+boolean h2_rules_jump_ready(
+	long player_index)
+{
+	extern unsigned long halo_scenario_generation;
+	long slot;
+	boolean ready;
+
+	if (!h2_rules_jump_rule(player_index, &slot))
+		return FALSE;
+	ready = h2_rules_takeoff_generation[slot] != halo_scenario_generation ||
+		((long)game_time_get() - h2_rules_takeoff_tick[slot]) * (1.0f / TICKS_PER_SECOND) > 0.16f;
+	return ready;
 }
 
 /* (weapons.c, weapon_handle_potential_inventory_item) a player who walks

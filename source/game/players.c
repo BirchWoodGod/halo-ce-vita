@@ -2580,6 +2580,15 @@ boolean players_respawn_coop(
 
 	players_globals->respawn_failure = 0;
 	result = FALSE;
+	/* port: Stubbs mode only: its scripts turn co-op respawns off
+	(player_enable_respawn, port/common/modes/stubbs/game/stubbs_functions.c);
+	as in the retail Stubbs game an unforced respawn then fails with a
+	reason of its own */
+	if (!players_globals->respawn_failed && stubbs_mode_active() && stubbs_functions_respawn_disabled())
+	{
+		players_globals->respawn_failure = 5;
+		goto result_complete;
+	}
 	if (!players_globals->respawn_failed)
 	{
 		if (dangerous_projectiles_near_player() ||
@@ -3826,6 +3835,7 @@ boolean unit_should_autopick_weapon(
 	{
 		result = FALSE;
 	}
+	HALO2({ extern boolean h3_support_weapon_definition(long definition_index); if (h3_support_weapon_definition(weapon->definition_index)) result = FALSE; /* port: a Halo 3 level's support weapon (a turret, the missile pod, the flamethrower; not the game's objectives) is taken with the action button alone, never by walking over it (h3_auto_turret.c) */ })
 
 	return result;
 }
@@ -4158,7 +4168,7 @@ static void player_set_action_result(
 			&object_get(player->action_object_index)->object.position;
 		new_position = &object_get(object_index)->object.position;
 		set_action = distance3d(unit_position, current_position) >
-			distance3d(unit_position, new_position);
+			distance3d(unit_position, new_position); HALO2(if (action_result == _player_action_result_enter_vehicle || action_result == _player_action_result_evict_from_vehicle) { boolean h3_level_direct_loaded(void); boolean h3_gameplay_seat_vehicle_nearer(long, long, long, boolean *); if (h3_level_direct_loaded()) h3_gameplay_seat_vehicle_nearer(player->unit_index, object_index, player->action_object_index, &set_action); /* (port: on a Halo 3 level, of two vehicles offering a seat the one with the lower aim score wins - h3_gameplay.c) */ })
 	}
 	else if (action_result > player->action_result)
 	{
@@ -4218,12 +4228,12 @@ static void player_examine_nearby_vehicle(
 			if (!unit_overcharged(player->unit_index))
 			{
 				unit = unit_get(player->unit_index); HALO2(if (h2_boarding_rules() && (magnitude_squared3d(&unit->object.translational_velocity) >= 0.01f || magnitude_squared3d(&((struct players_vehicle_datum *)vehicle_get(vehicle_index))->object.angular_velocity) >= 0.01f)) { short h2_seat_index = NONE; if (unit_find_nearby_seat(player->unit_index, vehicle_index, &h2_seat_index) == _unit_nearby_seat_occupied && h2_seat_index != NONE && unit_seat_boarding_target(vehicle_index, h2_seat_index) != NONE) player_set_action_result(player_index, _player_action_result_evict_from_vehicle, vehicle_index, h2_seat_index); })
-				if (magnitude_squared3d(&unit->object.translational_velocity) < 0.01f)
+				if (magnitude_squared3d(&unit->object.translational_velocity) < 0.01f HALO2(|| __extension__ ({ boolean h3_gameplay_seat_speed_rules(void); /* port: a Halo 3 level holds each seat to its own maximum speed of the player against the vehicle (h3_gameplay.c) */ h3_gameplay_seat_speed_rules(); })))
 				{
 					if (magnitude_squared3d(
 						&((struct players_vehicle_datum *)vehicle_get(
 							vehicle_index))->object.angular_velocity) <
-						0.01f)
+						0.01f HALO2(|| __extension__ ({ boolean h3_gameplay_seat_speed_rules(void); /* port: and does not ask the vehicle's spin (h3_gameplay.c) */ h3_gameplay_seat_speed_rules(); })))
 					{
 						short seat_index;
 
@@ -4485,6 +4495,7 @@ static void player_examine_nearby_item(
 		else if (!current_weapon_does_not_count &&
 			unit_approve_weapon_swap(player->unit_index, weapon_item_index))
 		{
+			HALO2({ extern boolean h3_support_weapon_definition(long definition_index); if (h3_support_weapon_definition(weapon->definition_index)) { player_set_action_result(player_index, _player_action_result_add_weapon_to_inventory, weapon_item_index, NONE); return; } /* port: a Halo 3 level's support weapon is taken on top of the two weapons, not swapped for the one in hand (h3_auto_turret.c) */ })
 			current_weapon = weapon_try_and_get(current_weapon_index);
 			/* (port: with more than two slots, into an empty one while it
 			carries none of its kind) */

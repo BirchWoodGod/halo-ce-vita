@@ -1026,6 +1026,13 @@ static int row_shown(int row)
 	{
 		return 0;
 	}
+#ifdef HALO_ANDROID
+	/* (WORKSHOP FOLDER: the phone's picker gives no folder the game can write
+	to, so the downloads stay in the app's own folder; WORKSHOP MAPS: the
+	phone has no Steam folders of its own to list) */
+	if (settings_rows[row].kind == _kind_folder || !strcmp(settings_rows[row].key, "game.workshop_maps"))
+		return 0;
+#endif
 	/* (HDR's rows: with HDR on, and those of an HDR display's with HDR
 	DISPLAY) */
 	if (settings_key_hdr_level(settings_rows[row].key))
