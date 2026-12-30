@@ -34,7 +34,9 @@ a starting location of the squad in bits 16..28), the index below.
 #include "h3_vehicle_stall.h"
 boolean h3_spec_rules(void);
 
-#if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+/* (the Vita compiles the kill triggers' section alone - the scenario's kill volumes, the floor below the world, the
+recycling volume -: the rest is the campaign's, which it does not play) */
+#if defined(HALO_LINUX) && !defined(HALO_GXM_NULL)
 
 #include "h3_cache.h"
 #include "h3_sound1.h"
@@ -87,6 +89,7 @@ boolean h3_spec_rules(void);
 #undef fopen
 
 void platform_log(char const *format, ...);
+#if !defined(HALO_VITA)
 /* (ai_script.c's, not in its header) */
 short ai_scripting_living_count(long ai_reference);
 short ai_scripting_status(long ai_reference);
@@ -123,6 +126,8 @@ static boolean h3s_odst;
 
 /* ---------- constants */
 
+#endif
+/* (the Vita too: the scripts' sizes, the kill triggers' volume's among them) */
 enum
 {
 	H3S_SCNR_ZONE_SETS = 0x58,
@@ -186,6 +191,7 @@ enum
 	CE_TEAM_PLAYER = 1,
 	CE_TEAM_HUMAN = 2,
 };
+#if !defined(HALO_VITA)
 
 /* the functions known, by name */
 enum
@@ -484,6 +490,8 @@ struct h3s_script
 	unsigned long arguments[H3S_CALL_DEPTH][H3S_MAXIMUM_PARAMETERS];
 };
 
+#endif
+/* (the Vita too: a kill trigger's volume) */
 struct h3s_volume
 {
 	char name[48];
@@ -492,6 +500,7 @@ struct h3s_volume
 	char node[32];          /* (its node's name, +8) */
 	short node_index;       /* (its node's index, +6 - used when the name is not among the model's nodes) */
 };
+#if !defined(HALO_VITA)
 
 struct h3s_squad
 {
@@ -743,6 +752,8 @@ static void encounter_prepare(short encounter_index);
 
 /* ---------- private code: bytes */
 
+#endif
+/* (the Vita too: the bytes' readers) */
 static unsigned long get32(unsigned char const *p)
 {
 	return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
@@ -760,6 +771,7 @@ static float getf(unsigned char const *p)
 	memcpy(&f, p, 4);
 	return f;
 }
+#if !defined(HALO_VITA)
 
 /* ---------- private code: expressions */
 
@@ -10107,6 +10119,10 @@ remake_later:
 }
 
 
+#endif /* !HALO_VITA (the campaign) */
+
+#include "made_bind.h"
+
 /* ---------- Halo 3's scenario kill triggers (h3pc5)
 
 A multiplayer level's kill trigger volumes (scnr 0x484, 2 bytes each: a trigger
@@ -10142,11 +10158,20 @@ static struct
 	long recycled, recycling_tick;
 } h3k;
 
+/* (the bind, made_bind.h: a level loaded with no make - the Vita's from a PC-made level) the kill triggers and the
+recycling volume as the make gathered them */
+void h3_kill_volumes_bind(struct made_bind *bind)
+{
+	MADE_BIND_PLAIN(bind, h3k);
+}
+
+#if !defined(HALO_VITA)
 /* (the play harness) the put-backs so far */
 static long campaign_put_backs(void)
 {
 	return h3k.campaign_put_back;
 }
+#endif
 
 /* a trigger volume of the scenario's, read */
 static boolean kill_volume_read(struct h3_cache *cache, unsigned long volumes, long volume_count, long index, struct h3s_volume *o)
@@ -10396,6 +10421,7 @@ static boolean h3_out_of_world_on(void)
 	return setting != 0;
 }
 
+#if !defined(HALO_VITA)
 /* (on 110 a put-back kept the fall's speed - the player was put back at 28.3 65.9 25.6 and was in
 kill_reactor_goo 12 units away and 18 lower within half a second, 135 times -: he is put back standing still, as a player who
 respawns. HALO_H3_PUT_BACK_STILL=0: the speed kept, as before) */
@@ -10408,7 +10434,9 @@ static void campaign_put_back_still(long unit)
 	object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
 	object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
 }
+#endif
 
+#if !defined(HALO_VITA)
 /* (before, a mission had no death below the world - h3_kill_volumes_update returned unless
 multiplayer - and a player who fell out of the level fell for ever: the "killed" in earlier logs was the play harness's own)
 the player of a mission killed in a kill trigger volume the scripts have not disabled, or below the made structure BSP's world
@@ -10593,6 +10621,7 @@ static void campaign_kills_update(void)
 		below ? "" : h3k.volumes[in].name, center.x, center.y, center.z, (int)global_structure_bsp_index, bsp->world_bounds.z0);
 	unit_kill(unit);
 }
+#endif
 
 /* a game type's flag, ball or bomb is never deleted here: the engine holds it by index and halts the host when one goes
 ("weapon_is_flag" in object_delete). Its game type takes it home once it has lain untouched for its time: made so at once
@@ -10660,7 +10689,9 @@ void h3_kill_volumes_update(void)
 		return;
 	if (!h3k.multiplayer)
 	{
+#if !defined(HALO_VITA)
 		campaign_kills_update();
+#endif
 		return;
 	}
 	recycling_update();
@@ -10793,6 +10824,7 @@ void h3_kill_volumes_update(void)
 	}
 }
 
+#if !defined(HALO_VITA)
 /* (h3_ai.c) whether this engine's encounter is a squad a running command script commands (cs_run_command_script:
 its follow and teleport left to the script) */
 boolean h3_campaign_encounter_commanded(short encounter)
@@ -11018,7 +11050,10 @@ boolean h3_campaign_volume_middle(char const *name, real_point3d *middle)
 	return FALSE;
 }
 
-#else
+#endif /* !HALO_VITA (the campaign) */
+#endif
+
+#if !(defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL))
 
 void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 {
@@ -11070,34 +11105,25 @@ char const *h3_cinematic_subtitle(void)
 	return NULL;
 }
 
-#ifdef HALO_VITA
-#include "h3_level.h"
-#endif
-
+/* (the kill triggers' section, above, is built for the Vita too: these for the builds that have none) */
+#if !(defined(HALO_LINUX) && !defined(HALO_GXM_NULL))
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 {
-#ifdef HALO_VITA
-	/* (the Vita plays no kill volumes, but it gathers the stalled vehicles'
-	effects as a PC's gather does, so that its make makes the effects a PC's
-	makes: the machines of a network game number their tags alike, a Vita
-	joining a PC's game or hosting one. The automatic turrets' table is
-	cleared, not gathered: their gather reads the level's scripts, which the
-	Vita build does not have - a level with them, Sandtrap, still differs) */
-	(void)scenario;
-	h3_auto_turrets_clear();
-	h3_vehicle_stall_clear();
-	if (!cache || h3_level_odst())
-		return;
-	h3_vehicle_stall_gather(cache);
-#else
 	(void)cache;
 	(void)scenario;
-#endif
 }
+#endif
 
+#if !(defined(HALO_LINUX) && !defined(HALO_GXM_NULL))
 void h3_kill_volumes_update(void)
 {
 }
+
+void h3_kill_volumes_bind(struct made_bind *bind)
+{
+	(void)bind;
+}
+#endif
 
 /* (h3_net.c, the front end's level put in again after a game: no such level in these builds) */
 void h3_campaign_level_objects_make(void)
