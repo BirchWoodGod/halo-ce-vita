@@ -77,6 +77,7 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 
 /* ---------- constants */
 
@@ -184,6 +185,8 @@ static void prop_add(
 				prop_unit->object.type == _object_type_biped);
 
 			prop->team_index = prop_unit->object.owner_team_index;
+			/* port: (Stubbs mode) the team a disguise shows this actor */
+			prop->team_index = stubbs_functions_prop_team(actor_index, unit_index, prop->team_index);
 			prop->enemy = game_team_is_enemy(actor->meta.team_index, prop->team_index);
 			prop->ally = game_team_is_ally(actor->meta.team_index, prop->team_index);
 			prop->ally_status_changed =
