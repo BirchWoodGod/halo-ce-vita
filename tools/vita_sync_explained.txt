@@ -28,3 +28,5 @@ line: snprintf(settings[set_count++], sizeof(settings[0]), "HALO_NETWORK_TEST=ho
 line: if (test && !strncmp(test, "host:", 5))
 line: snprintf(level, sizeof(level), "%s", test + 5);
 line: if (main_globals.saving_map && !tick_overlapped)
+# the bind statics (788a5c40d): the stalled vehicles' bind's comment now says the four binds it calls follow
+line: void h3_vehicle_stall_bind(struct made_bind *bind);  /* h3_vehicle_stall.c: the stalled vehicles' effects */
