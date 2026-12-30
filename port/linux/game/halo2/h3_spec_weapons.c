@@ -533,6 +533,20 @@ static boolean sw_laser_effect(long definition_index)
 	return name && !strncmp(name, "h2\\weapons\\h3_spartan_laser", strlen("h2\\weapons\\h3_spartan_laser")) && strstr(name, "detonation");
 }
 
+/* the object a Halo 3 laser's beam struck, and the update (NONE none):
+projectiles.c's line test, as the beam meets it */
+static long sw_laser_struck = NONE, sw_laser_struck_tick = NONE;
+
+void h3_spec_projectile_struck(long projectile_definition_index, long object_index)
+{
+	char const *name = projectile_definition_index != NONE ? tag_get_name(projectile_definition_index) : NULL;
+
+	if (!h3_spec_rules() || !name || strncmp(name, "h2\\weapons\\h3_spartan_laser", strlen("h2\\weapons\\h3_spartan_laser")))
+		return;
+	sw_laser_struck = object_index;
+	sw_laser_struck_tick = (long)game_time_get();
+}
+
 /* (damage.c area damage, an object in the area, before its damage: scale > 0)
 the multiplier on the effect's damage (1 none) */
 real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
@@ -557,8 +571,14 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 	target (55.4 an update). So a biped near the end takes the engine's own area damage (multiplier 1), one within
 	0.1 wu of it (scale 0.83 and more) the beam's 114; a vehicle the beam reaches is its target (measured).
 	An earlier fix that spared the shooter is withdrawn: the original game hurts him) */
-	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f)
+	/* (and the object the beam itself struck this update - Halo 3 passes the
+	struck object to its area damage: it is the beam's target wherever on it
+	the beam met it, as the beam's radius reaches its side) */
+	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f &&
+		!(object_index == sw_laser_struck && sw_laser_struck_tick == (long)game_time_get()))
+	{
 		multiplier = 1.0f;
+	}
 	/* (the next two updates: the same object, the same damage) */
 	for (k = 0; k < SW_LASER_MAXIMUM; k++)
 	{
@@ -856,8 +876,7 @@ static struct
 	real full, lower;   /* wu: full damage to `full`, the lower bound from `lower` */
 } const sw_falloff[] =
 {
-	/* (the data's 2..4 by the
-	distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
+	/* (the data's 2..4 by the distance flown gave 10.0 a pellet at 2 wu and ~7.0 at 3 wu. The original game's
 	measured pellets, by the distance from the eye to the dummy: 2 wu 7.27
 	(13 pellets), 3 wu 5.48-5.55, 4 wu 3.6-3.9 (
 	scale 0.09-0.13), 5 wu 3.0 (the lower bound) - one straight line,
@@ -897,6 +916,25 @@ real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocit
 	sw_impact.speed = speed;
 	sw_impact.update_speed = MAX(speed, magnitude3d(&projectile->object.translational_velocity));
 	return sw_impact.update_speed;
+}
+
+/* (projectiles.c projectile_collision, a test's: HALO_H3_IMPACT_LOG=1) each hit a round makes in Halo 3 mode - the round,
+what it hit (the collision's kind), the surface's material type, the response taken (its potential one or not), the
+effect it plays (none under the impact speed's floor), where it hit */
+void h3_spec_impact_log(long projectile_index, short collision_type, short material_type, short response, boolean potential,
+	long effect_index, real impact_velocity, real_point3d const *point)
+{
+	extern boolean halo3_mode_active(void);
+	static int on = -1;
+	struct object_datum *projectile;
+
+	if (on < 0)
+		on = getenv("HALO_H3_IMPACT_LOG") && atoi(getenv("HALO_H3_IMPACT_LOG")) ? 1 : 0;
+	if (!on || !halo3_mode_active() || !(projectile = object_try_and_get(projectile_index)))
+		return;
+	platform_log("h3 impact: %s hit kind %d material %d: response %d%s, effect %s, speed %.3f at %.2f %.2f %.2f",
+		tag_get_name(projectile->definition_index), (int)collision_type, (int)material_type, (int)response, potential ? " (potential)" : "",
+		effect_index != NONE ? tag_get_name(effect_index) : "none", impact_velocity, point->x, point->y, point->z);
 }
 
 /* (projectiles.c projectile_collision) whether a round a bounce left under its minimum speed flies on all the same. Halo 3
@@ -959,13 +997,13 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	}
 	/* (measured: every other Halo 3 round full - this engine scales an impact by
 	the projectile's speed between its initial and final velocity, which took
-	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
+	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu. The
+	flamethrower's stream too: it slows from 12 to 2 wu/s within 2 units, so the
+	engine's scale left its 7 points at 0.8 a hit from there on. Halo 3 scales
+	an impact by the distance flown where the projectile's flag asks it - the
+	shotgun's and the Mauler's - and by nothing else) */
 	if (i == 2)
-	{
-		if (!sw_on(_sw_falloff))
-			return scale;
-		return strstr(name, "h3_flamethrower") ? scale : 1.0f;   /* (the flamethrower: not measured - the engine's) */
-	}
+		return sw_on(_sw_falloff) ? 1.0f : scale;
 	/* (PELLETS without FALLOFF did
 	15 pellets of 10 at any range - the shotgun's falloff goes with its
 	pellets; the mauler's with FALLOFF alone) */

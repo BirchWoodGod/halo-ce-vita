@@ -10,7 +10,7 @@ The host's bots go to the new host, and a lobby or a scores screen is
 taken over the same way (in the lobby the roster rides the connection
 streams).
 
-Off by default, Halo 3 levels and Halo 3 mode's lobby alone, never a dedicated
+On by default, Halo 3 levels and Halo 3 mode's lobby alone, never a dedicated
 server: with the setting off no machine sends the kind, and a client that
 loses its host leaves the game as it always did.
 
@@ -38,9 +38,9 @@ def define(name):
     return int(re.search(r"\b%s = (\d+)," % name, read(MIGRATION)).group(1))
 
 
-def test_the_setting_is_off_by_default():
+def test_the_setting_is_on_by_default():
     row = re.search(r'\{[^{}]*"network\.host_migration"[^{}]*\}', read(ROOT / "port" / "linux" / "src" / "port_config.c")).group(0)
-    assert "HALO_NET_HOST_MIGRATION" in row and '"false"' in row
+    assert "HALO_NET_HOST_MIGRATION" in row and '"true"' in row
     assert "network.host_migration" in read(ROOT / "docs" / "settings.md")
 
 
@@ -203,3 +203,16 @@ def test_a_machine_keeps_trying_the_new_host_from_its_tick():
     server = function(read(SOURCE / "networking" / "network_server_manager.c"), "boolean network_game_server_port_adopt_connection(")
     # (a machine that comes after the game went to its scores or its lobby is told so)
     assert "_message_server_game_over" in server and "_message_server_switch_to_pregame" in server
+
+
+def test_a_host_that_quits_in_the_lobby_or_at_the_scores_leaves_its_game_to_the_next_host():
+    # (its graceful exit: kept for the next host when the takeover can run, else the shutdown as before)
+    handler = read(SOURCE / "networking" / "network_client_message_handler.c")
+    hook = "HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); })))"
+    for start in ("static boolean network_game_client_handle_message_server_graceful_game_exit_pregame(\n\tstruct network_game_client *client,\n\tword *message,\n\tshort message_size,\n\tstruct transport_address *source_address)\n{",
+                  "static boolean network_game_client_handle_message_server_graceful_game_exit_postgame(\n\tstruct network_game_client *client,\n\tword *message,\n\tshort message_size,\n\tstruct transport_address *source_address)\n{"):
+        body = function(handler, start)
+        assert body.index(hook) < body.index("network_game_client_game_shutdown(client);")
+    leaving = function(read(MIGRATION), "boolean h3_host_migration_host_leaving(void)")
+    for need in ("!h3hm_on()", "global_network_game_server_get()", "h3hm.state != _h3hm_idle", "!h3hm_roster_usable()"):
+        assert need in leaving

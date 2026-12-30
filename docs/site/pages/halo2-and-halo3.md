@@ -6,14 +6,14 @@ Both are betas, so expect missing effects and rough edges.
 
 ## What you need
 
-Each game has a pick in **PLAY** for each set of files:
+Each game has one row in **PLAY**. It plays one set of files at a time:
 
-| Pick | Your files | Folder in the data folder |
+| Set of files | Your files | Folder in the data folder |
 | --- | --- | --- |
-| Halo 2 (MCC) | Halo: The Master Chief Collection on Steam, or a copy of its `halo2/h2_maps_win64_dx11` folder | `maps_halo2_mcc` |
-| Halo 2 (Xbox) | The `maps` folder of the Halo 2 Xbox disc | `maps_halo2_xbox` |
-| Halo 3 (MCC) | MCC on Steam, or a copy of its `halo3/maps` folder, with its `info` folder | `maps_halo3_mcc` |
-| Halo 3 (Xbox 360) | The `maps` folder of the Halo 3 Xbox 360 disc | `maps_halo3_xbox360` |
+| MCC | Halo: The Master Chief Collection on Steam, or a copy of its `halo2/h2_maps_win64_dx11` folder | `maps_halo2_mcc` |
+| Xbox | The `maps` folder of the Halo 2 Xbox disc | `maps_halo2_xbox` |
+| MCC | MCC on Steam, or a copy of its `halo3/maps` folder, with its `info` folder | `maps_halo3_mcc` |
+| Xbox 360 | The `maps` folder of the Halo 3 Xbox 360 disc | `maps_halo3_xbox360` |
 
 The folders go beside `assets_halo`, not inside it. Copying a whole `maps` folder into one works too.
 
@@ -42,7 +42,7 @@ Put the disc's files in `maps_halo3_xbox360`, beside `assets_halo`. Any of these
 
 The folder needs `shared.map` and at least one Halo 3 level, like `guardian.map`. Keep `mainmenu.map` and the `info` folder for Halo 3's own menus.
 
-An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Games on Demand copy from a 360's hard drive has to be unpacked to plain files first. If the folder is there but the files aren't right, the **Halo 3 (Xbox 360)** row in **PLAY** says what it found.
+An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Games on Demand copy from a 360's hard drive has to be unpacked to plain files first. If the folder is there but the files aren't right, the **Halo 3** row in **PLAY** says what it found.
 
 **CHECK MY MAPS** tells you which game a folder of maps belongs to.
 
@@ -73,7 +73,7 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 - Matchmaking, in the menus of both sets of files.
 - Dual wielding, and campaign co-op for 2 to 4 players in split screen or over the network.
 - The menus are stand-ins for now. With MCC's files you get our own basic screens. With the Xbox 360 files you get Halo 3's own screens, in our font.
-- With the Xbox 360 files, Halo 3's menus open the campaign too. It's early.
+- The campaign: **CAMPAIGN** on the main screen with MCC's files (Sierra 117 on, each mission from its start, on Normal), or Halo 3's own menus with the Xbox 360 files. It's early.
 
 ### Halo 3: ODST (Alpha)
 
