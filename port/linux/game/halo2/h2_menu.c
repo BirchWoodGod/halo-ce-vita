@@ -8631,8 +8631,9 @@ void h2_menu_join_refused(char const *text)
 	snprintf(h2_menu_keyboard.error, sizeof(h2_menu_keyboard.error), "%s", text);
 	/* (refused in a game - the host's build another, h2_net_stamp.c -: the
 	dialog when the main menu is back, as the main menu's load would close
-	one opened now) */
-	if (h2_menu.loaded && !h2_menu.lobby_loading && main_menu_is_active())
+	one opened now; and when the main menu is to be loaded again - the
+	game's end just seen, scenario_index NONE -, whose load would close it) */
+	if (h2_menu.loaded && !h2_menu.lobby_loading && main_menu_is_active() && h2_menu.scenario_index != NONE)
 	{
 		h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
 		h2_menu.stack[1] = H2_MENU_SCREEN_LIVE;
@@ -11728,6 +11729,11 @@ void h2_menu_main_menu_update(void)
 		}
 		else if (main_menu_is_active() && h2_menu.away)
 		{
+			/* (a game left with its error dialog already up - the host's
+			build another, h2_net_stamp.c, said as the main menu came back -:
+			kept, as the main menu's load below would close it) */
+			if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_ERROR && h2_menu.reopen <= 0)
+				h2_menu.reopen = H2_MENU_SCREEN_ERROR;
 			h2_menu.returning = h2_menu.away = FALSE;
 			h2_menu.asked = FALSE;
 			h2_menu.scenario_index = NONE;  /* (its file read again: the tag index may be the same) */
