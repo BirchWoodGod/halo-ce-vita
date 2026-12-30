@@ -429,6 +429,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/developer_flames.c -> build/android64/obj/port/linux/game/developer_flames.o
   build/android64/lp64/port/linux/game/direct_join.c -> build/android64/obj/port/linux/game/direct_join.o
   build/android64/lp64/port/linux/game/discord_game.c -> build/android64/obj/port/linux/game/discord_game.o
+  build/android64/lp64/port/linux/game/films.c -> build/android64/obj/port/linux/game/films.o
   build/android64/lp64/port/linux/game/first_person_body.c -> build/android64/obj/port/linux/game/first_person_body.o
   build/android64/lp64/port/linux/game/first_person_body_rules.c -> build/android64/obj/port/linux/game/first_person_body_rules.o
   build/android64/lp64/port/linux/game/game_events.c -> build/android64/obj/port/linux/game/game_events.o
