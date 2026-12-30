@@ -1,7 +1,7 @@
 """SPV3 (OpenSauce) maps surveyed offline, without running the game.
 
 Reads each Custom Edition cache (version 609) given, .yelo or .map, and
-writes what SPV3 mode logs at a map load (port/linux/game/spv3_mode.c), so a
+writes what SPV3 mode logs at a map load (port/common/modes/spv3/game/spv3_mode.c), so a
 player's install can be checked, and the work it needs ranked, from the
 files alone:
 
