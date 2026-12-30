@@ -17,6 +17,8 @@ on:
       - tools/ffmpeg_build.py
       - port/linux/src/launcher.c
       - port/linux/src/sdl_platform.c
+      - port/windows/halo.rc
+      - port/art/warthog-vita-setup.png
       - port/linux/src/vita_wizard*
       - port/linux/game/halo2/h3_vita_maps.c
       - port/linux/game/halo2/vita_maps_send.c
@@ -75,6 +77,13 @@ jobs:
           plist="$d/Warthog Vita Setup.app/Contents/Info.plist"
           plutil -replace CFBundleName -string "Warthog Vita Setup" "$plist"
           plutil -replace CFBundleDisplayName -string "Warthog Vita Setup" "$plist"
+          # (its icon: the project's, port/art/warthog-vita-setup.png, in every size macOS asks for)
+          set=$RUNNER_TEMP/AppIcon.iconset; mkdir -p "$set"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size port/art/warthog-vita-setup.png --out "$set/icon_${size}x${size}.png" >/dev/null
+            sips -z $((size * 2)) $((size * 2)) port/art/warthog-vita-setup.png --out "$set/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$set" -o "$d/Warthog Vita Setup.app/Contents/Resources/AppIcon.icns"
           codesign --force --deep --sign - "$d/Warthog Vita Setup.app"
           codesign --verify --deep "$d/Warthog Vita Setup.app"
           tar -C dist -cf warthog-vita-setup-macos.tar chupathingyce-macos-release
