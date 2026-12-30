@@ -24,7 +24,6 @@ server have no hit sounds.
 */
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "halo_port_features.h"
 
 #if defined(HALO_PORT_VOICE_AUDIO) && defined(HALO_CUSTOM_EDITION)
@@ -79,12 +78,9 @@ static void memory_release(void *pointer)
 		free(pointer);
 }
 
-static boolean file_read(HANDLE file, unsigned long offset, void *buffer, unsigned long size)
+static boolean file_read(FILE *file, unsigned long offset, void *buffer, unsigned long size)
 {
-	unsigned long bytes_read = 0;
-
-	return SetFilePointer(file, (long)offset, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
-		ReadFile(file, buffer, size, &bytes_read, NULL) && bytes_read == size;
+	return !fseek(file, (long)offset, SEEK_SET) && fread(buffer, 1, size, file) == size;
 }
 
 /* samples (as hit_sound_samples says) made the tone: one channel at the
@@ -128,14 +124,18 @@ static boolean ting_load_from(const char *path)
 	char *paths = NULL;
 	unsigned char *bytes = NULL;
 	unsigned long file_size, paths_size, index;
+	long end = -1;
 	boolean made = FALSE;
-	HANDLE file;
+	FILE *file;
 
-	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-	if (file == INVALID_HANDLE_VALUE)
+	/* (the port's fopen takes the game's paths, as file_load's does) */
+	file = fopen(path, "rb");
+	if (!file)
 		return FALSE;
-	file_size = GetFileSize(file, NULL);
-	if (file_size == INVALID_FILE_SIZE || file_size > 0x7fffffff || !file_read(file, 0, header_bytes, sizeof(header_bytes)))
+	if (!fseek(file, 0, SEEK_END))
+		end = ftell(file);
+	file_size = (unsigned long)end;
+	if (end < 0 || file_size > 0x7fffffff || !file_read(file, 0, header_bytes, sizeof(header_bytes)))
 		goto done;
 	content_resource_header_read(header_bytes, &header);
 	if (header.type != CONTENT_RESOURCE_SOUNDS || !header.count || header.count > 0x10000 ||
@@ -186,7 +186,7 @@ static boolean ting_load_from(const char *path)
 done:
 	memory_release(entries);
 	memory_release(paths);
-	CloseHandle(file);
+	fclose(file);
 	return made;
 }
 

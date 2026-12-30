@@ -34,6 +34,7 @@ static const char confirm_label[] = "chupathingy device confirm v1\n";
 static const char signout_label[] = "chupathingy device signout v1\n";
 static const char code_label[] = "chupathingy device code v1\n";
 static const char nameplate_label[] = "chupathingy nameplate v1\n";
+static const char grant_label[] = "chupathingy grant v1\n";
 /* (a code's characters: no 0, 1, I, L or O, as a console's Link Profile code) */
 static const char code_alphabet[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
@@ -278,6 +279,36 @@ int identity_check_nameplate(const unsigned char *data, int size, const struct i
 	if (nameplate->issued < issuer->valid_from || nameplate->issued > issuer->valid_until)
 		return IDENTITY_OUTSIDE_ISSUER;
 	return in_date(nameplate->issued, nameplate->expires, now);
+}
+
+int identity_parse_grant(const unsigned char *data, int size, struct identity_grant *grant)
+{
+	if (!data || size != IDENTITY_GRANT_SIZE || memcmp(data, "CGRT", 4) || data[4] != 1 || data[6] || data[7])
+		return 0;
+	grant->title = data[5];
+	grant->issued = content_u32le(data + 8);
+	grant->expires = content_u32le(data + 12);
+	if (grant->issued >= grant->expires)
+		return 0;
+	memcpy(grant->issuer, data + 16, IDENTITY_KEY_ID_SIZE);
+	memcpy(grant->account, data + 24, IDENTITY_ID_SIZE);
+	grant->unlocks = content_u32le(data + 40);
+	grant->roles = content_u32le(data + 44);
+	return 1;
+}
+
+int identity_check_grant(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_grant *grant)
+{
+	if (!identity_parse_grant(data, size, grant))
+		return IDENTITY_MALFORMED;
+	if (!issuer || memcmp(grant->issuer, issuer->key_id, IDENTITY_KEY_ID_SIZE))
+		return IDENTITY_OTHER_ISSUER;
+	if (!signed_by(issuer->public_key, grant_label, data, IDENTITY_GRANT_HEADER, data + IDENTITY_GRANT_HEADER))
+		return IDENTITY_NOT_ISSUER_SIGNED;
+	if (grant->issued < issuer->valid_from || grant->issued > issuer->valid_until)
+		return IDENTITY_OUTSIDE_ISSUER;
+	return in_date(grant->issued, grant->expires, now);
 }
 
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked)

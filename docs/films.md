@@ -1,6 +1,6 @@
 # Films
 
-Films of your last games: with `films.record` on (`HALO_FILMS_RECORD=1`, off by default), a game this machine runs alone (split screen, or a game hosted with bots and no other machine in it) is written to `<save root>/films/` as it plays. The newest `films.keep` (25) are kept; a film being written is `<name>.film.part`. Films are a Delta extra: Halo 1 had no theater.
+Films of your last games: with `films.record` on (the default; `films.record = false` or `HALO_FILMS_RECORD=0` turns it off), a game this machine runs alone (split screen, or a game hosted with bots and no other machine in it) is written to `<save root>/films/` as it plays. The newest `films.keep` (25) are kept; a film being written is `<name>.film.part`. Films are a Delta extra: Halo 1 had no theater.
 
 A film is the game's start and every tick's player actions, the shape the original engine's own film playback took (its film playback connection and the network game it began from). It plays only on the build that made it. The recorder only reads the game, so a game plays the same with it on or off.
 

@@ -1,8 +1,14 @@
-/* Not yet confirmed against the original game. The two rules here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Both rules here are checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  1. characters/bipeds.cpp:2479 biped_ragdoll_scale_joints @0xe0e00 (scales
+     2, 1, 1.333, 1.666 by the biped's index; the settle rate 0.8 a second,
+     characters/biped_lunge_and_ragdoll.cpp:99);
+  2. bipeds.cpp:2761 biped_update_ragdoll @0xe0ef0 (strength 1.5..3.25, then
+     lift 0.75..1.5, push scale at most 0.7, the hit body x2, else a push
+     down of 2: bipeds.cpp:270-276).
+The observations below still compare the real game (MCC, or the H2EK's
+tag test run as a program) against this port on the retail maps.
   1. the joints' schedule: every ragdoll joint's limits and friction
         scaled by 1 + (1 - min(0.8 s, 1)) x 2, 1, 1.333 or 1.666 by the
         biped's index, a body loose for 1.25 s. Observe: bodies falling in
@@ -26,6 +32,8 @@ its own.
 
 #include <math.h>
 
+/* (Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:2479
+biped_ragdoll_scale_joints @0xe0e00) */
 real h2_ragdoll_settle_scale(
 	long biped_index,
 	real seconds)
