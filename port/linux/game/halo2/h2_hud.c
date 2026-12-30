@@ -1,8 +1,12 @@
-/* Not yet confirmed against the original game: the rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The motion sensor's moving rule here is checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus
+and contributors) and matches it: menus_and_screens/hud/radar_blips.cpp:228
+motion_sensor_object_moving @0x1a1d55 (vertical speed x0.33, a player's unit
+at 1.05 x the globals' crouched forward speed, others the HUD's minimum;
+radar_blips.cpp:52-53). The other rules listed here are not yet checked
+against it; each is kept as it is until it is, or until it is observed -
+the real game (MCC, or the H2EK's tag test run as a program) against this
+port on the retail maps.
   - the score display: the charge meter ("player is arming bomb": the
         bomb's arming or a territory's taking) and the Territories bars,
         each in its holder's (else contender's) team colour, filled to its
@@ -3269,10 +3273,10 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
-player information's sneak forward speed (a crouched walk shows not;
-not yet confirmed: a biped or
-vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
-others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
+player information's sneak forward speed (a crouched walk shows not; a
+unit with a player against the globals' 0x134 block's +0x3C times 1.05,
+others against the HUD globals' minimum: Halo 2: kirklandsig/halo2-decompiled
+menus_and_screens/hud/radar_blips.cpp:228 motion_sensor_object_moving @0x1a1d55). FALSE: not a Halo 2 level or none
 read */
 int h2_hud_motion_sensor_player_speed(real *per_tick)
 {
