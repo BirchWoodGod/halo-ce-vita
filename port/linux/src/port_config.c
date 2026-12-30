@@ -900,6 +900,12 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_xbox,
 		"A team game's scoreboard. \"teams\" gives each team a column.\n"
 		"\"score\" lists everyone in order of score." },
+	/* port: game_engine.c's scoreboard_stats_shown (a multiplayer game's
+	scoreboard has kills, assists and deaths outside Xbox content, unasked) */
+	{ "display.coop_scoreboard_stats", _config_boolean, "false", "HALO_COOP_SCOREBOARD_STATS", _environment_value,
+		_platform_all,
+		"Show each player's kills and deaths on the network co-op scoreboard.\n"
+		"Off by default: neither the Xbox nor Halo PC had a co-op scoreboard." },
 	{ "display.scoreboard_background", _config_boolean, "true", "HALO_SCOREBOARD_BACKGROUND", _environment_value,
 		_platform_all | _platform_xbox,
 		"Draw a panel behind the multiplayer scoreboard." },
@@ -1464,7 +1470,8 @@ static const struct config_setting config_settings[] =
 	{ "input.button_style", _config_string, "\"auto\"", "HALO_BUTTON_STYLE", _environment_value, _platform_all,
 		"The controller buttons the prompts show: \"auto\" (the controller you\n"
 		"use), or one style for every controller: \"duke\" (the original Xbox's),\n"
-		"\"xbox\", \"playstation\" or \"switch\". The keyboard shows its keys.\n"
+		"\"xbox\", \"xbox_360\", \"xbox_slim\" (the original Xbox's Controller S),\n"
+		"\"playstation\" or \"switch\". The keyboard shows its keys.\n"
 		"The Xbox menus show their own." },
 	{ "input.button_look", _config_string, "\"gem\"", "HALO_BUTTON_LOOK", _environment_value, _platform_all,
 		"The look of the menus' and the Guide's buttons: \"gem\", \"flat\" or\n"
@@ -6358,7 +6365,8 @@ static const struct
 	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
-	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
+	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", "xbox_360", "xbox_slim", NULL },
+		"\"auto\"" },
 	{ "input.button_look", { "gem", "flat", "dark_gems", NULL }, "\"gem\"" },
 	{ "input.hud_buttons", { "classic", "hd", NULL }, "\"classic\"" },
 	{ "display.player_names", { "all", "allies", "allys", "enemies", "none", NULL }, "\"none\"" },
