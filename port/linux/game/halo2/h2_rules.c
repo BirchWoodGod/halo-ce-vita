@@ -1,8 +1,22 @@
-/* Not yet confirmed against the original game. The rules noted here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Two rules noted here are checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  - the spawn influences' weight: players/player_spawn_influences.cpp:237
+        spawn_influences_get_weight @0x23b060 and :354 spawn_point_score
+        @0x23ba90 (the same formula, the random bias included). Retail
+        also has the ball's and the hill's influences (types 5-8), which
+        this file does not add yet;
+  - the flag carrier: game_rules/ctf_assault.cpp:873
+        c_ctf_assault_engine::get_player_speed_multiplier @0x240e30 (the
+        variant's 0 is 0.75x: include/game_rules/game_variant_validation.h:153)
+        and game_rules/game_engine_shared_rules.cpp:2369
+        game_engine_damage_scale_between_players (extra damage x1.5,
+        k_bonus_damage_multiplier).
+The zone bits are not the same: retail's Juggernaut reads its own bit (6),
+which h2_zone_game does not have. The other rules noted here are not yet
+checked against it; each is kept as it is until it is, or until it is
+observed - the real game (MCC, or the H2EK's tag test run as a program)
+against this port on the retail maps.
   - spawn influences: each living enemy, friend, enemy/friendly/empty
         vehicle, moving vehicle and live grenade (at its lead time), each
         dead ally where he died, and the static respawn zones, by the
@@ -905,7 +919,8 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	}
 }
 
-/* the influences' weight at a point */
+/* the influences' weight at a point (Halo 2: kirklandsig/halo2-decompiled
+players/player_spawn_influences.cpp:237 spawn_influences_get_weight @0x23b060) */
 static real h2_influences_weight(struct h2_influence_list const *list, real_point3d const *point)
 {
 	real total = 0.0f;

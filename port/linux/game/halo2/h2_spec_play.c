@@ -2064,7 +2064,8 @@ static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_da
 }
 
 /* MELEE_REACH: whether a strike may lunge at a target, Halo 2's rule (read in Kirk's Halo 2 decompilation, the
-biped's melee target test): GAP the distance from the striker's eye to the nearest point of the target's body at
+biped's melee target test; Halo 2: kirklandsig/halo2-decompiled characters/bipeds.cpp:310-316, the
+constants, and :5084 biped_choose_melee_target @0xe5bc0): GAP the distance from the striker's eye to the nearest point of the target's body at
 that height, less both bodies' radii; YAW and PITCH the angles to that point from the aim (radians). A strike
 reaches 1.2 wu across the gap (2.0 with a weapon that lunges, the sword), within 30 degrees up or down; across, the
 angle allowed falls from 50 degrees at contact to 15 at 1.2 wu (and on to none at about 1.7: the sword's last part
@@ -2545,7 +2546,9 @@ static boolean spec_flip_tank(long definition_index)
 
 /* ---------- FLIP_RULES: righting an overturned vehicle (players.c, vehicles.c)
 
-Behavior checked against Kirk's Halo 2 decompilation: the action button
+Behavior checked against Kirk's Halo 2 decompilation (Halo 2: kirklandsig/halo2-decompiled
+vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870: k_flip_timeout_seconds
+2.0, k_flip_upright_threshold 0.9, k_flip_strength 0.3 at vehicles.cpp:297-310): the action button
 offers a flip for any overturned vehicle (overturned as this engine
 already tests it, from the globals' flipping angle) that is not already
 flipping and is not carried by another object, driver or not, when the
