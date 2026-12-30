@@ -580,9 +580,7 @@ symbols in this file:
 #include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
-#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
-#include "match_light_limits.h" /* port: the original Xbox's match light rule */
-#endif
+#include "match_light_limits.h" /* port: retail's match light rule */
 /* (network_server_manager_internal.h's: the host's game record) */
 struct network_game *network_game_server_get_game(struct network_game_server *server);
 #include "objects.h"
@@ -5041,10 +5039,8 @@ static void game_engine_build_lighting(
 	void)
 {
 	long player_count = 0;
-#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 	long object_count = 0;
 	struct match_light_limits limits;
-#endif
 
 	{
 		struct data_iterator iterator;
@@ -5054,21 +5050,19 @@ static void game_engine_build_lighting(
 			player_count++;
 	}
 
-	/* port: the Xbox turned dynamic lights off at 13 or more players (or 9
-	or more with two vehicles), and the flashlight off past 4 players or
-	with 4 vehicles. A match on a map with a few vehicles then had a
-	flashlight, and the next one did not. The beam is a dynamic light, so
-	both stay on - on the desktop.
-
-	A console that keeps the Xbox's rule for its GPU's sake
-	(HALO_CONSOLE_MATCH_LIGHT_LIMITS: the original Xbox) draws as retail
-	did: dynamic lights off by the game engine's flag, which only the
-	drawing reads (object_lights.c, should_render_lights), and the
-	flashlights' beams not drawn. The flashlight's own bit
-	(_game_engine_disable_integrated_lights_bit) is never set: unit_update
-	reads it for the flashlight's toggle, battery and effect, which every
-	machine in a game has to run alike (a PC host, OpenCE players). */
-#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
+	/* port: retail's rule, decided once at the game's start (game.c's
+	game_initial_pulse) on every machine from the game's own players (every
+	player, a split screen's each, not machines) and vehicles: dynamic lights
+	off at 13 or more players (or 9 or more with 2 vehicles), flashlights off
+	at 5 or more players or 4 vehicles (match_light_limits.h). The flashlight
+	rule plays as retail on every build and with every map: the flashlight's
+	bit (_game_engine_disable_integrated_lights_bit) is what unit_update
+	reads for its toggle, battery and effect. The dynamic lights stay on on
+	the desktop: their flag is only read by the drawing (object_lights.c,
+	should_render_lights), and a console that keeps the Xbox's rule for its
+	GPU's sake (HALO_CONSOLE_MATCH_LIGHT_LIMITS: the original Xbox) sets it
+	as retail did, and leaves the beams of a Legacy host's flashlights
+	undrawn too. */
 	if (global_variant.universal_variant.vehicle_set != _game_engine_vehicles_none)
 	{
 		if (global_variant.game_engine_index == game_engine_race)
@@ -5107,6 +5101,15 @@ static void game_engine_build_lighting(
 	}
 
 	limits = match_light_limits_for(player_count, object_count);
+	if (limits.no_flashlights)
+		SET_FLAG(game_engine_globals.flags, _game_engine_disable_integrated_lights_bit, TRUE);
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game: %ld players, %ld vehicles: flashlights %s", player_count, object_count,
+			limits.no_flashlights ? "off, as retail" : "on");
+	}
+#ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 	if (limits.no_dynamic_lights)
 		SET_FLAG(game_engine_globals.flags, _game_engine_disable_dynamic_light_bit, TRUE);
 	game_engine_hide_flashlight_beams = limits.no_flashlights ? TRUE : FALSE;

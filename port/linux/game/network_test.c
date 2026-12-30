@@ -754,11 +754,12 @@ static void network_test_log_players(
 			struct object_datum *placed = object->object.parent_object_index != NONE ?
 				object_get(object->object.parent_object_index) : object;
 
-			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d",
+			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s%s g%d/%d",
 				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), placed->object.position.x,
 				placed->object.position.y, placed->object.position.z, object->object.body_vitality,
 				object->object.shield_vitality, placed != object ? " riding" : "",
 				TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? " camo" : "",
+				TEST_FLAG(unit->unit.flags, _unit_integrated_light_on_bit) ? " light" : "",
 				unit->unit.grenade_counts[0], unit->unit.grenade_counts[1]);
 #if defined(HALO_MCC) && HALO_MCC
 			/* (an OpenSauce map's or MCC's third and fourth grenade types:
