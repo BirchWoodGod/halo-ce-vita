@@ -243,7 +243,8 @@ static const char *const hdr_peak_names[] = { "AUTO", "400", "600", "800", "1000
 #ifdef HALO_HD_BUTTONS
 /* the prompts' buttons (ui_overlay.c): input.button_style's, input.button_look's
 and input.hud_buttons' */
-static const char *const button_style_choices[] = { "auto", "duke", "xbox", "playstation", "switch", NULL };
+static const char *const button_style_choices[] = { "auto", "duke", "xbox", "xbox_360", "xbox_slim", "playstation",
+	"switch", NULL };
 static const char *const button_look_choices[] = { "gem", "flat", "dark_gems", NULL };
 static const char *const hud_buttons_choices[] = { "classic", "hd", NULL };
 #endif
@@ -621,6 +622,7 @@ static const struct settings_row settings_rows[] =
 	{ 0, "SCOREBOARD LAYOUT", "display.scoreboard_team_layout", _kind_choices, scoreboard_layout_choices,
 	  scoreboard_layout_names, 0, 0 },
 	{ 0, "SCOREBOARD PANEL", "display.scoreboard_background", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "CO-OP KILLS AND DEATHS", "display.coop_scoreboard_stats", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "POWERUP TIMERS", "display.powerup_timers", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "MATCH TIMER", "display.match_timer", _kind_choices, match_timer_choices, NULL, 0, 0 },
 	{ 0, "FOLLOW CAMERA", "display.follow_camera", _kind_choices, follow_camera_choices, NULL, 0, 0 },
@@ -1797,6 +1799,8 @@ static const struct
 	  "Show team games by team, or all players by score." },
 	{ "display.scoreboard_background",
 	  "Draw a panel behind the scoreboard." },
+	{ "display.coop_scoreboard_stats",
+	  "Show kills and deaths on the co-op scoreboard." },
 	{ "display.scoreboard_icons",
 	  "Platform logos and the Delta mark beside names. Off shows just names and scores." },
 	{ "display.powerup_timers",
@@ -2221,6 +2225,8 @@ static const struct
 	{ "display.specular_light_limit", "SHINE LIGHTS", "Of those, the most that shine on metal.", "0|1|2|4|8",
 	  "0=NO LIMIT", NULL },
 	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
+	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
+	  NULL },
 	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
 	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
@@ -2582,7 +2588,7 @@ static int all_tab_row(const char *key)
 }
 
 /* why a setting does nothing on this computer, or NULL where it works
-(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD and
+(ALL shows it only there): the CRT filter and dithering are bgfx's, MCC PRELOAD and
 TEXTURE DECODE are OpenGL's, and the refresh rate is set on Windows and X11
 only */
 static const char *all_not_here(const char *key)
@@ -2594,11 +2600,14 @@ static const char *all_not_here(const char *key)
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
 	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
-		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look"))
+		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look") &&
+		strcmp(key, "display.dithering"))
 	{
 		return NULL;
 	}
 	current("display.renderer", renderer, sizeof(renderer));
+	if (!strcmp(key, "display.dithering"))
+		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
 	if (!strcmp(key, "display.crt_filter") || !strcmp(key, "display.shield_look"))
 		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
