@@ -257,6 +257,12 @@ static struct
 	real menu_seconds;
 	boolean set_up;
 	real setup_seconds;
+	/* (Halo 2's and Halo 3's menus asked for the game, network_test_request:
+	a player's pick, not a test's script - its map, game type and player
+	set as soon as its server and client are there, not on the tests' one
+	and two second marks, which showed the player a lobby of "0 players in
+	party" on a "Custom Game" with no score for two seconds) */
+	boolean menu_request;
 	boolean started;
 	boolean joined;
 	/* debug.network_test_preview's: the seconds to look at a game under way
@@ -3288,7 +3294,7 @@ void network_test_update(
 			network_test.setup_seconds += seconds;
 			/* the map (fast setup clears it), and a player for controller 1, as
 			pressing A in the lobby adds one */
-			if (!network_test.map_set && network_test.setup_seconds >= 1.0f && global_network_game_server_get())
+			if (!network_test.map_set && (network_test.menu_request || network_test.setup_seconds >= 1.0f) && global_network_game_server_get())
 			{
 				char path[128];
 				char variant_name[64];
@@ -3402,7 +3408,8 @@ void network_test_update(
 				}
 				network_test.map_set = TRUE;
 			}
-			if (!network_test.player_added && network_test.setup_seconds >= 2.0f && global_network_game_client_get())
+			if (!network_test.player_added && (network_test.menu_request ? network_test.map_set : network_test.setup_seconds >= 2.0f) &&
+				global_network_game_client_get())
 			{
 				network_test.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
 				if (network_test.player_added)
@@ -3637,6 +3644,7 @@ void network_test_request(char const *map, char const *variant, int local)
 	network_test.player_added = FALSE;
 	network_test.game_over = FALSE;
 	network_test.start_delay = 1.0e9f;
+	network_test.menu_request = TRUE;
 	network_test.request_local = local != 0;
 	network_test.variant_index = 0;
 	network_test.map_entry = 0;
