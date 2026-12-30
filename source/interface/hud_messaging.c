@@ -150,6 +150,7 @@ symbols in this file:
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
@@ -1952,6 +1953,13 @@ void hud_messaging_update(
 			hud_messaging_globals->objective.uptime;
 		help_active = hud_scripted_globals->show_hud_help_text &&
 			hud_messaging_globals->help_message;
+		/* port: Stubbs mode only: its scripts show the help text to one
+		player of two (show_hud_help_text_for_player,
+		port/common/modes/stubbs/game/stubbs_functions.c) */
+		if (help_active && stubbs_mode_active() && stubbs_functions_help_text_hidden_from(render.local_player_index))
+		{
+			help_active = FALSE;
+		}
 		state_active = datum->state_message.valid &&
 			(datum->state_message.state_message || datum->state_message.message_buffer[0]);
 
@@ -2262,6 +2270,7 @@ void hud_messaging_update(
 
 										if (icon)
 										{
+											HALO2(if (__extension__ ({ boolean h3_hud_prompt_weapon_draw(short local_player_index, void const *icon, rectangle2d const *line_bounds, rectangle2d *cursor_bounds, pixel32 color); /* port: a Halo 3 weapon's own picture, the HUD font's character its prompt names (h3_hud_messages.c) */ h3_hud_prompt_weapon_draw(local_player_index, icon, &line_bounds, &line_cursor, pixel_color); })) { } else)
 											render_state_bitmap(
 												&line_bounds,
 												&line_cursor,

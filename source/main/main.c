@@ -459,6 +459,10 @@ enum
 	LONG_NETWORK_FRAME_MILLISECONDS = 2000,
 };
 
+/* port: this frame's time since the last frame of a network game, when it
+was LONG_NETWORK_FRAME_MILLISECONDS or more (0 otherwise) */
+static unsigned long network_frame_gap_milliseconds;
+
 /* ---------- macros */
 
 /* ---------- structures */
@@ -750,6 +754,8 @@ void map_share_update(void);
 #ifdef HALO_HOST_MAP_DOWNLOADS
 void browser_screen_host_download_update(void);
 #endif
+/* port/linux/game/browser_screen.c */
+void browser_screen_host_lost(unsigned long stalled_milliseconds);
 #endif
 #ifdef HALO_PORT_CHAT
 void chat_update(void);
@@ -1303,7 +1309,7 @@ static void screenshot_record(
 	char const *error_message = tiff_export(file, screen);
 
 	if (error_message)
-		error(_error_silent, error_message);
+		error(_error_silent, "%s", error_message); /* port: never a format */
 	return;
 }
 
@@ -4956,6 +4962,7 @@ void main_loop(
 				static unsigned long previous_network_frame_milliseconds;
 				unsigned long now = system_milliseconds();
 
+				network_frame_gap_milliseconds = 0;
 				if ((main_globals.connection==_game_connection_network_client ||
 					main_globals.connection==_game_connection_network_server) && game_in_progress() &&
 					previous_network_frame_milliseconds &&
@@ -4963,6 +4970,7 @@ void main_loop(
 				{
 					error(_error_silent, "a frame of %lu ms in a network game (nothing sent or read meanwhile)",
 						now-previous_network_frame_milliseconds);
+					network_frame_gap_milliseconds = now-previous_network_frame_milliseconds;
 				}
 				previous_network_frame_milliseconds = now;
 			}
@@ -4988,6 +4996,12 @@ void main_loop(
 					{
 						display_error_when_main_menu_loaded(6);
 						error(_error_silent, "the game host went down");
+#ifdef HALO_GAME_BROWSER
+						/* port: lost to this machine's own sleep or stop, the
+						host is joined again from the main menu (the Steam
+						Deck build's: port/linux/game/browser_screen.c) */
+						browser_screen_host_lost(network_frame_gap_milliseconds);
+#endif
 					}
 					MAIN_STAGE("network_game_abort");
 					network_game_abort();
@@ -8501,9 +8515,10 @@ static void halo2_test_commands_service(
 						struct object_definition const *definition = object_definition_get(object->definition_index);
 						long coll = definition->object.collision_model.index;
 
-						platform_log("near: %08lx type %d %s at %.2f %.2f %.2f coll %s flags %08lx", (unsigned long)object_index, (int)object->object.type,
+						platform_log("near: %08lx type %d %s at %.2f %.2f %.2f coll %s flags %08lx forward %.2f %.2f %.2f up %.2f %.2f %.2f", (unsigned long)object_index, (int)object->object.type,
 							tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
-							coll != NONE ? tag_get_name(coll) : "none", (unsigned long)object->object.flags);
+							coll != NONE ? tag_get_name(coll) : "none", (unsigned long)object->object.flags,
+							object->object.forward.i, object->object.forward.j, object->object.forward.k, object->object.up.i, object->object.up.j, object->object.up.k);
 					}
 				}
 			}

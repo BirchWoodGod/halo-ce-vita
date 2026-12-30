@@ -635,6 +635,7 @@ static struct
 		long start, object_index;
 		real_point3d point;
 		real_vector3d offset;       /* (from its object's place) */
+		real_vector3d forward;      /* (the way its place faced when it started; zero: none) */
 	} playing[H3_SCREEN_EFFECTS_PLAYING];
 } screen_effects;
 
@@ -663,7 +664,7 @@ static float screen_effect_age(int slot)
 	return (float)(game_time_get() - screen_effects.playing[slot].start) / (float)TICKS_PER_SECOND;
 }
 
-void h3_screen_effect_start(long first, long count, long object_index, float const *point)
+void h3_screen_effect_start(long first, long count, long object_index, float const *point, float const *forward)
 {
 	long k;
 
@@ -695,10 +696,14 @@ void h3_screen_effect_start(long first, long count, long object_index, float con
 		screen_effects.playing[slot].start = game_time_get();
 		screen_effects.playing[slot].object_index = object ? object_index : NONE;
 		memcpy(screen_effects.playing[slot].point.n, point, sizeof(screen_effects.playing[slot].point.n));
+		memset(&screen_effects.playing[slot].forward, 0, sizeof(screen_effects.playing[slot].forward));
+		if (forward)
+			memcpy(screen_effects.playing[slot].forward.n, forward, sizeof(screen_effects.playing[slot].forward.n));
 		if (object)
 			vector_from_points3d(&object->object.position, &screen_effects.playing[slot].point, &screen_effects.playing[slot].offset);
 		if (frame_state.log)
-			platform_log("h3 frame: screen effect %ld starts at %.2f %.2f %.2f", k, point[0], point[1], point[2]);
+			platform_log("h3 frame: screen effect %ld starts at %.2f %.2f %.2f facing %.3f %.3f %.3f", k, point[0], point[1], point[2],
+				screen_effects.playing[slot].forward.i, screen_effects.playing[slot].forward.j, screen_effects.playing[slot].forward.k);
 	}
 }
 
@@ -708,6 +713,37 @@ static float screen_effect_sample(float const *samples, float x)
 	int i = at >= (float)(H3_SCREEN_EFFECT_SAMPLES - 1) ? H3_SCREEN_EFFECT_SAMPLES - 2 : (int)at;
 
 	return samples[i] + (samples[i + 1] - samples[i]) * (at - (float)i);
+}
+
+/* a playing one's strength by the angle between the way its place faced and the way from it to the eye: the layer's
+third function (0x38) of that angle over a half turn. Measured on the original's (Xbox 360) Sandtrap: a rocket on rising
+sand 2.35 wu ahead (large_explosion at the blast's "normal": +3 stops, gamma +2, filter 0.81 0.33 0.08) holds 0.41 of
+its distance and age strength in every frame's exposure, filter and gamma constants alike (frames 6 to 16 updates
+after the blast; 0.54 the first one at 4); the layer's third function falls from 1 ahead to 0 at 0.51 of a half turn,
+0.41 at 78 degrees. Layer 1 of each blast holds a constant 1 there. HALO_H3_SCREEN_EFFECT_ANGLE=0: left out, as before;
+2: the input (1 - cosine) / 2; 3: the angle in radians (tests) */
+static float screen_effect_by_angle(struct h3_screen_effect const *e, int slot, real_point3d const *eye)
+{
+	static int how = -1;
+	real_vector3d to_eye, const *way = &screen_effects.playing[slot].forward;
+	float length, cosine_of, x;
+
+	if (how < 0)
+	{
+		char const *v = getenv("HALO_H3_SCREEN_EFFECT_ANGLE");
+
+		how = v && *v ? atoi(v) : 1;
+	}
+	if (how <= 0 || (way->i == 0.0f && way->j == 0.0f && way->k == 0.0f))
+		return 1.0f;
+	vector_from_points3d(&screen_effects.playing[slot].point, eye, &to_eye);
+	length = magnitude3d(&to_eye) * magnitude3d(way);
+	if (!(length > 1e-6f))
+		return screen_effect_sample(e->by_angle, 0.0f);
+	cosine_of = dot_product3d(&to_eye, way) / length;
+	cosine_of = cosine_of < -1.0f ? -1.0f : cosine_of > 1.0f ? 1.0f : cosine_of;
+	x = how == 2 ? 0.5f * (1.0f - cosine_of) : how == 3 ? acosf(cosine_of) : acosf(cosine_of) / _pi;
+	return screen_effect_sample(e->by_angle, x);
 }
 
 /* what the playing ones make of the picture from an eye, as h3_frame_screen_effect_set's values and the stops the
@@ -756,7 +792,12 @@ static boolean screen_effects_now(real_point3d const *eye, float values[9], floa
 		reach = distance3d(eye, &screen_effects.playing[i].point);
 		if (e->distance <= 0.0f || reach >= e->distance)
 			continue;
-		strength = screen_effect_sample(e->by_age, age / e->lifetime) * screen_effect_sample(e->by_distance, reach / e->distance);
+		strength = screen_effect_sample(e->by_age, age / e->lifetime) * screen_effect_sample(e->by_distance, reach / e->distance) *
+			screen_effect_by_angle(e, i, eye);
+		if (frame_state.log && setting_on("HALO_H3_SCREEN_EFFECT_LOG", FALSE))
+			platform_log("h3 frame: screen effect %d at %.3f s, %.2f wu: by age %.3f, distance %.3f, angle %.3f: strength %.3f", screen_effects.playing[i].effect - 1,
+				age, reach, screen_effect_sample(e->by_age, age / e->lifetime), screen_effect_sample(e->by_distance, reach / e->distance),
+				screen_effect_by_angle(e, i, eye), strength);
 		if (strength <= 0.002f)
 			continue;
 		any = TRUE;

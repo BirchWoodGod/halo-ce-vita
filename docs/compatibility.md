@@ -40,6 +40,10 @@ What the words in the tables mean:
   32-bit Linux dedicated server still ships.
 - On the Steam Deck, play the Linux AppImage. The Deck has a build of its
   own too, still a test build ([Steam Deck](steamdeck.md)).
+- On Android, Halo 2 and Halo 3 are an early look: Halo 2's lighting is
+  the classic one and its shadows are off. Gaming handhelds run the same
+  app ([Android handhelds](android-handhelds.md)); none has been tested
+  by the project yet.
 - The renderer can be changed on the setup screen's **RENDERER** row
   ([Settings](settings.md#renderers)).
 - The consoles are homebrew test builds, each in its own repository:
@@ -127,6 +131,10 @@ More on each: [Maps](maps.md), [MCC Workshop](mcc.md), [SPV3](spv3.md),
   the eleven of its map packs, Xbox and MCC players join the same Halo 2
   game. Each sees their own files. The game plays by the Xbox's rules on
   both. Uplift and District, which only MCC has, still need the host's
-  files, and so does Halo 3 for now.
+  files.
+- **Halo 3 on either set.** On Construct, Epitaph, Guardian, High Ground,
+  Isolation, Narrows and Valhalla, Xbox 360 and MCC players join the same
+  Halo 3 game. Each sees their own files. The Pit, Sandtrap, Snowbound, Last
+  Resort and the downloadable maps still need the host's files.
 - **Your files carry over.** Saves, profiles and settings stay when you
   update.

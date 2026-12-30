@@ -371,13 +371,16 @@ def keep_native_symbols(platform: str, config: str) -> None:
     not Windows': the Linux programs with their debug information (the
     download carries it too), the Mac application's .dSYM (its program holds
     only a map to the objects, which are gone after the build), and the
-    Android app's native libraries before the APK strips them. Kept by the
+    Android app's native libraries as linked, before the build strips the
+    app's copies. Kept by the
     release workflow for crash reports; never part of a download."""
     symbols = ROOT / "dist" / f"chupathingyce-{platform}-{config}-symbols"
     if platform in ("linux", "linux64", "freebsd64", "steamdeck"):
         files = [ROOT / f"build/{BUILT_AS.get(platform, platform)}/chupathingy"]
     elif platform == "android64":
-        files = sorted((ROOT / f"build/{platform}/jniLibs").glob("*/*.so"))
+        # (as linked, with their debug information: tools/android64_build.py
+        # strips the app's copies)
+        files = sorted((ROOT / f"build/{platform}/symbols").glob("*/*.so"))
     elif platform == "macos":
         files = []
     else:
