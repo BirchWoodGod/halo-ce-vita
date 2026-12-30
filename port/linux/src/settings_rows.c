@@ -2576,6 +2576,7 @@ static const struct
 	{ "network.opensauce_coop", "not finished" },
 	{ "network.game_files_test", "for testing" },
 	{ "films.record", "not finished: films play back in a later step" },
+	{ "films.keep", "not finished: films play back in a later step" },
 	/* (a dedicated server's Delta Stats) */
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
