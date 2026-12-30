@@ -7523,7 +7523,8 @@ static void handle(unsigned int pressed);
 /* debug.delta_test: once the Guide opened by itself (debug.delta_open),
 its steps pressed one at a time, DEBUG_STEP_INTERVAL apart, from
 DEBUG_STEP_WAIT after it opened ("down;down;a":
-up, down, left, right, a, b, x, y, lb, rb, start, back, lt, rt). Debug builds only: a release
+up, down, left, right, a, b, x, y, lb, rb, start, back, lt, rt; "type=<text>"
+typed as the system's keyboard types, into a text field). Debug builds only: a release
 build never presses the Guide's buttons for anyone (accepting an invite,
 kicking from a clan) */
 #define DEBUG_STEP_INTERVAL 600
@@ -7558,6 +7559,16 @@ static void debug_steps(void)
 		return;
 	guide.debug_step_time = now;
 	guide.debug_step++;
+	if (!strncmp(steps, "type=", 5))
+	{
+		char text[64];
+		size_t length = strcspn(steps + 5, ";");
+
+		snprintf(text, sizeof(text), "%.*s", (int)length, steps + 5);
+		guide_workshop_debug_type(text);
+		platform_log("DELTA: test step type");
+		return;
+	}
 	for (index = 0; index < (short)NUMBEROF(words); index++)
 	{
 		size_t length = strlen(words[index]);
@@ -7769,7 +7780,8 @@ static void handle_pressed(unsigned int pressed)
 		return;
 	}
 	/* (Steam's sign-in window: A its button with the focus, B back, left
-	and right the question's two buttons, nothing under it) */
+	and right its buttons side by side, up and down the rows (the form's
+	fields, SIGN IN WITH PASSWORD), nothing under it) */
 	if (guide_workshop_link_modal())
 	{
 		if (pressed & GUIDE_INPUT_A)
@@ -7778,6 +7790,8 @@ static void handle_pressed(unsigned int pressed)
 			guide_workshop_link_modal_back();
 		else if (pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT))
 			guide_workshop_link_modal_move((pressed & GUIDE_INPUT_LEFT) ? -1 : 1);
+		else if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
+			guide_workshop_link_modal_move((pressed & GUIDE_INPUT_UP) ? -2 : 2);
 		return;
 	}
 	/* (SETTINGS: LT and RT, Page Up and Page Down, its pages) */
