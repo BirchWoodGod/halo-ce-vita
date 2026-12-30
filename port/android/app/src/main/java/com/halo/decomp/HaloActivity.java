@@ -40,11 +40,15 @@ public class HaloActivity extends SDLActivity {
     private volatile int[] gestureInsets = new int[] { 0, 0, 0, 0 };
     /** the on-screen touch controls, over SDL's surface */
     private TouchControls touchControls;
+    /** a dual-screen handheld's other panel (display.second_screen) */
+    private SecondScreen secondScreen;
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
 
     /** the way to play the launcher picked: "spv3", or "vanilla" for the game's own menus */
     static final String EXTRA_MODE = "dev.horrible.chupathingyce.MODE";
+    /** the import's "Download from Steam (MCC)" from outside the game: the Guide's WORKSHOP once it starts */
+    static final String EXTRA_STEAM_DOWNLOADS = "dev.horrible.chupathingyce.STEAM_DOWNLOADS";
 
     @Override
     protected String[] getLibraries() {
@@ -72,12 +76,39 @@ public class HaloActivity extends SDLActivity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
-        preferHighestRefreshRate();
+        applyFrameRate();
         trackGestureInsets();
         acquireMulticastLock();
+        logControllers();
+        secondScreen = new SecondScreen(this);
         // a new version looked for while the game starts
         Updater.start(this);
+        steamDownloadsAsked(getIntent());
     }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        steamDownloadsAsked(intent);
+    }
+
+    private void steamDownloadsAsked(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_STEAM_DOWNLOADS, false)) {
+            intent.removeExtra(EXTRA_STEAM_DOWNLOADS);
+            openSteamDownloads();
+        }
+    }
+
+    /** the Delta Guide's WORKSHOP opened, with each game's files from MCC at its top (android64_steam_secret.c) */
+    void openSteamDownloads() {
+        try {
+            nativeOpenSteamDownloads();
+        } catch (UnsatisfiedLinkError e) {
+            // (the game's library isn't loaded: nothing to open)
+        }
+    }
+
+    private static native void nativeOpenSteamDownloads();
 
     /** the system's file picker, for the touch layout; no storage permission */
     public void chooseLayoutFile(boolean export, String configuration) {
@@ -101,6 +132,42 @@ public class HaloActivity extends SDLActivity {
             }).show();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        if (secondScreen != null) secondScreen.start();
+    }
+
+    @Override protected void onStop() {
+        if (secondScreen != null) secondScreen.stop();
+        super.onStop();
+    }
+
+    /**
+     * whether a second screen is up (1) or not (0). The game's native code
+     * calls this through JNI by name and signature every two seconds
+     * (android64_handheld.c: "secondScreenShown", "()I"), so it must not be
+     * renamed, retyped or removed as unused.
+     */
+    public int secondScreenShown() {
+        SecondScreen screen = secondScreen;
+        return screen != null && screen.isShown() ? 1 : 0;
+    }
+
+    /**
+     * what the second screen shows, as the game's lines
+     * (port/linux/game/second_screen.c), five times a second while it is
+     * up. Called on the game's thread through JNI by name and signature
+     * (android64_handheld.c: "secondScreen", "(Ljava/lang/String;)V"), so
+     * it must not be renamed, retyped or removed as unused.
+     */
+    public void secondScreen(String text) {
+        SecondScreen screen = secondScreen;
+        if (screen != null) screen.update(text);
+    }
+
+    /** the player's pick for the second screen, written by the game (android64_handheld.c) */
+    static native void nativeSecondScreenChoose(String choice);
+
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("pending-layout-export", pendingLayoutExport);
@@ -117,6 +184,23 @@ public class HaloActivity extends SDLActivity {
             if (!isFinishing() && !isDestroyed())
                 MapImporter.choose(this, null);
         });
+    }
+
+    /**
+     * The game's Steam sign-in, sealed by a key in the Android Keystore
+     * (SteamSecret): the game's own Steam download calls these from its
+     * threads through JNI by name (port/android/native64/android64_steam_secret.c).
+     */
+    public boolean steamSecretPut(String account, byte[] token) {
+        return SteamSecret.put(getApplicationContext(), account, token);
+    }
+
+    public byte[] steamSecretGet(String account) {
+        return SteamSecret.get(getApplicationContext(), account);
+    }
+
+    public void steamSecretDelete(String account) {
+        SteamSecret.delete(getApplicationContext(), account);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -197,6 +281,8 @@ public class HaloActivity extends SDLActivity {
     @Override protected void onResume() {
         super.onResume();
         hideSystemBars();
+        // (the surface is made again after the app comes back)
+        applyFrameRate();
         if (touchControls != null && getWindow().getDecorView().hasWindowFocus())
             touchControls.startDeviceInput();
     }
@@ -215,8 +301,11 @@ public class HaloActivity extends SDLActivity {
         }
         super.onWindowFocusChanged(hasFocus);
         // (a dialog, the Options screen or the notification shade brings
-        // the bars back with them)
-        if (hasFocus) hideSystemBars();
+        // the bars back with them; the surface is there again by now)
+        if (hasFocus) {
+            hideSystemBars();
+            applyFrameRate();
+        }
     }
 
     /**
@@ -328,24 +417,145 @@ public class HaloActivity extends SDLActivity {
     }
 
     /**
-     * The game draws a frame at every display refresh, between its 30 Hz
-     * ticks (port/linux/game/render_interpolation.c); Android otherwise
-     * often keeps an app at 60 Hz on a faster display.
+     * the game mode the player picked for the game in Android's game
+     * settings or Game Dashboard (GameManager.GAME_MODE_*: 1 standard, 2
+     * performance, 3 battery, 4 custom), 0 where Android has none (before
+     * Android 12). The game's native code calls this through JNI by name and
+     * signature every two seconds (android64_handheld.c: "gameMode", "()I"),
+     * so it must not be renamed, retyped or removed as unused.
      */
-    private void preferHighestRefreshRate() {
+    public int gameMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0;
+        try {
+            android.app.GameManager games = getSystemService(android.app.GameManager.class);
+            return games != null ? games.getGameMode() : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * STEADY SPEED (tuning.sustained_performance): Android's sustained
+     * performance mode for the game's window, where the device has it. The
+     * game's native code calls this through JNI by name and signature when
+     * the setting changes (android64_handheld.c: "setSustainedPerformance",
+     * "(Z)V"), so it must not be renamed, retyped or removed as unused.
+     */
+    public void setSustainedPerformance(boolean on) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            android.os.PowerManager power = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            boolean offered = power != null && power.isSustainedPerformanceModeSupported();
+            if (offered) getWindow().setSustainedPerformanceMode(on);
+            android.util.Log.i("chupathingyce", "steady speed: " + (!offered ? "not offered on this device" :
+                on ? "on" : "off"));
+        });
+    }
+
+    /**
+     * the controllers Android lists, and an AYN handheld's controller style
+     * where a normal app can read it, in the log: a handheld's own controls
+     * are known by name in the game (xinput_sdl.c's gamepad_built_in), and
+     * a tester's log says what each device calls itself. AYN's firmware
+     * keeps its style (Xbox, Odin, Disconnect) in Settings.System's
+     * flip_button_layout and no_create_gamepad_button_layout (as
+     * OdinTools, MIT, reads them); other devices have neither key.
+     */
+    private void logControllers() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual() ||
+                ((device.getSources() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD &&
+                 (device.getSources() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK))
+                continue;
+            android.util.Log.i("chupathingyce", String.format("controller: \"%s\" %04x:%04x%s", device.getName(),
+                device.getVendorId(), device.getProductId(),
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? (device.isExternal() ? ", says external" :
+                ", says built in") : ""));
+        }
+        try {
+            int flip = android.provider.Settings.System.getInt(getContentResolver(), "flip_button_layout", -1);
+            int none = android.provider.Settings.System.getInt(getContentResolver(), "no_create_gamepad_button_layout", -1);
+            if (flip >= 0 || none >= 0)
+                android.util.Log.i("chupathingyce", "controller style (AYN): " +
+                    (none == 1 ? "disconnect" : flip == 1 ? "xbox" : "odin"));
+        } catch (RuntimeException e) {
+            // (not readable here)
+        }
+    }
+
+    /** the frames a second the game draws at (FRAME RATE); 0 for the display's fastest */
+    private volatile float framesWanted;
+
+    /**
+     * The game draws a frame at every display refresh, between its 30 Hz
+     * ticks (port/linux/game/render_interpolation.c), up to FRAME RATE.
+     * The display's mode follows FRAME RATE: the slowest refresh rate at
+     * the current resolution that shows each frame for the same number of
+     * refreshes (60 Hz for 60 or 30 on a 120 Hz panel, 90 Hz for 45, 120
+     * for 40), else the fastest. DISPLAY and UNLIMITED (0) take the
+     * fastest, as the app always did. Android otherwise often keeps an app
+     * at 60 Hz on a faster display. The game's native code calls this
+     * through JNI by name and signature when FRAME RATE changes
+     * (port/android/native64/android64_handheld.c: "followFrameRate",
+     * "(F)V"), so it must not be renamed, retyped or removed as unused.
+     */
+    public void followFrameRate(float fps) {
+        framesWanted = fps > 0 && fps < 1000 ? fps : 0;
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) applyFrameRate();
+        });
+    }
+
+    /** the mode for framesWanted, and the surface's own rate (Android 11 and later) */
+    private void applyFrameRate() {
+        float fps = framesWanted;
         Display display = getWindowManager().getDefaultDisplay();
         Display.Mode current = display.getMode();
-        Display.Mode best = current;
+        Display.Mode fastest = current, matched = null;
 
         for (Display.Mode mode : display.getSupportedModes()) {
-            if (mode.getPhysicalWidth() == current.getPhysicalWidth() &&
-                mode.getPhysicalHeight() == current.getPhysicalHeight() &&
-                mode.getRefreshRate() > best.getRefreshRate()) {
-                best = mode;
+            if (mode.getPhysicalWidth() != current.getPhysicalWidth() ||
+                mode.getPhysicalHeight() != current.getPhysicalHeight())
+                continue;
+            float rate = mode.getRefreshRate();
+            if (rate > fastest.getRefreshRate()) fastest = mode;
+            if (fps > 0 && rate >= fps - 0.5f) {
+                float refreshes = rate / fps;
+                if (Math.abs(refreshes - Math.round(refreshes)) < 0.02f &&
+                    (matched == null || rate < matched.getRefreshRate()))
+                    matched = mode;
             }
         }
+        Display.Mode chosen = matched != null ? matched : fastest;
         WindowManager.LayoutParams attributes = getWindow().getAttributes();
-        attributes.preferredDisplayModeId = best.getModeId();
-        getWindow().setAttributes(attributes);
+        if (attributes.preferredDisplayModeId != chosen.getModeId()) {
+            attributes.preferredDisplayModeId = chosen.getModeId();
+            getWindow().setAttributes(attributes);
+        }
+        StringBuilder modes = new StringBuilder();
+        for (Display.Mode mode : display.getSupportedModes())
+            modes.append(modes.length() > 0 ? ", " : "").append(mode.getModeId()).append(": ")
+                .append(mode.getPhysicalWidth()).append('x').append(mode.getPhysicalHeight())
+                .append(" at ").append(Math.round(mode.getRefreshRate() * 100) / 100f);
+        android.util.Log.i("chupathingyce", "display: mode " + chosen.getModeId() + " (" +
+            Math.round(chosen.getRefreshRate() * 100) / 100f + " Hz) for " +
+            (fps > 0 ? Math.round(fps) + " frames a second" : "the display's fastest") + "; modes " + modes);
+        // (the surface's own rate: a display that changes rate without
+        // changing mode, an LTPO panel's, takes it from here)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mSurface != null) {
+            android.view.Surface surface = mSurface.getHolder().getSurface();
+            if (surface != null && surface.isValid()) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                        surface.setFrameRate(fps, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                            android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+                    else
+                        surface.setFrameRate(fps, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+                } catch (RuntimeException e) {
+                    // (a surface already gone)
+                }
+            }
+        }
     }
 }

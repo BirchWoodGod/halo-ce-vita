@@ -104,6 +104,19 @@ boolean halo3odst_mode_active(void) { return FALSE; }
 boolean stubbs_mode_active(void) { return FALSE; }
 boolean shadowrun_mode_active(void) { return FALSE; }
 
+/* (an MCC Workshop item's map, <file>@<item id>: none is installed here) */
+struct halo2_mode_workshop
+{
+	boolean ok;
+	char stem[64];
+};
+
+static struct halo2_mode_workshop const *halo2_mode_workshop_map(char const *map_name)
+{
+	(void)map_name;
+	return NULL;
+}
+
 FILE_NAME_FUNCTION
 
 static int has(int title, char const *map_name)
