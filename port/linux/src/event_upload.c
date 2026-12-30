@@ -339,6 +339,13 @@ int event_upload_position_seconds(void)
 	return seconds < 0 ? 0 : seconds > 60 ? 60 : (int)seconds;
 }
 
+int event_upload_track_milliseconds(void)
+{
+	long milliseconds = config_integer("network.events_tracks");
+
+	return milliseconds <= 0 ? 0 : milliseconds < 100 ? 100 : milliseconds > 10000 ? 10000 : (int)milliseconds;
+}
+
 static void submit(char *json, size_t length, char const *game_id, char const *path)
 {
 	struct waiting item;

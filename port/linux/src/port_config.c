@@ -2383,6 +2383,10 @@ static const struct config_setting config_settings[] =
 	{ "network.events_limit", _config_integer, "40000", "HALO_EVENTS_LIMIT", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: the most events kept for a game, from 64 to 200000." },
+	{ "network.events_tracks", _config_integer, "0", "HALO_EVENTS_TRACKS", _environment_value,
+		_platform_all | _platform_server,
+		"Delta Stats: milliseconds between each player's tracks for the site's\n"
+		"game viewer, from 100 to 10000. 0 for none." },
 	{ "network.events_part_minutes", _config_integer, "30", "HALO_EVENTS_PART_MINUTES", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: send a long game in parts, one every this many minutes.\n"
