@@ -27,9 +27,10 @@ enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags) */
-	H3_LEVEL_MAKE_VERSION = 33,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
+	H3_LEVEL_MAKE_VERSION = 34,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
 	30: a round's impact effects by Halo 3's material chain, the water's its crossing's; 31-33: the PS Vita's
-	make, which lives in warthog-vita. Numbers never go back, so main keeps 33 with the make of 30) */
+	make, which lives in warthog-vita. Numbers never go back, so main kept 33 with the make of 30; 34: the sky
+	dome's bake - its self-illumination, its light probe's light, the triangles under its rim) */
 	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
 	H3_SHIELD_LOOK_MARK = 0x68337368,
 };

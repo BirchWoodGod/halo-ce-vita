@@ -9992,7 +9992,7 @@ static void netgame_verify_equipment(
 	}
 
 	if (matching_count == 0)
-		error(_error_silent, error_message);
+		error(_error_silent, "%s", error_message); /* port: never a format */
 
 	return;
 }

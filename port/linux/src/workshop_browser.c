@@ -467,8 +467,11 @@ items but never downloads them; Linux without MCC from Steam), with the
 client still tried for the list and the subscriptions */
 static int bridge_backend(void)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	return STEAM_BRIDGE_BACKEND_NONE;
+#elif defined(HALO_PORT_ANDROID_STEAM)
+	/* (the phone: the game's own Steam download, nothing else) */
+	return steam_bridge_backend();
 #else
 	int backend = steam_bridge_backend();
 
@@ -925,6 +928,57 @@ int workshop_browser_title(int title, char *value, int value_size)
 			snprintf(value, (size_t)value_size, "STOPPED");
 		return WORKSHOP_TITLE_STOPPED;
 	}
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the phone: Steam asked first whether the account owns the game and
+	how much is to come; GET only then, its size the value) */
+	{
+		unsigned long long bytes = 0;
+		char why[32] = "";
+
+		steam_link_title_check(title);
+		switch (steam_link_title_checked(title, &bytes, why, sizeof(why)))
+		{
+		case STEAM_LINK_CHECK_OWNED:
+		{
+			posix_ulong free_low, free_high, total_low, total_high;
+			const char *data = platform_data_root();
+			unsigned long long room;
+
+			/* (the phone keeps 256 MB free: a download that wouldn't leave it says so first) */
+			if (data && posix_disk_space(data, &free_low, &free_high, &total_low, &total_high))
+			{
+				room = ((unsigned long long)free_high << 32) | (unsigned long long)free_low;
+				if (room < bytes + (256ull << 20))
+				{
+					if (value && value_size > 0)
+						snprintf(value, (size_t)value_size, "NEEDS %.1f GB FREE",
+							(double)(bytes + (256ull << 20)) / (1024.0 * 1024.0 * 1024.0));
+					return WORKSHOP_TITLE_CHECK_FAILED;
+				}
+			}
+			if (value && value_size > 0)
+				snprintf(value, (size_t)value_size, "UP TO %.1f GB", (double)bytes / (1024.0 * 1024.0 * 1024.0));
+			return WORKSHOP_TITLE_GET;
+		}
+		case STEAM_LINK_CHECK_NOT_OWNED:
+			return WORKSHOP_TITLE_NOT_OWNED;
+		case STEAM_LINK_CHECK_FAILED:
+			if (value && value_size > 0)
+			{
+				int index;
+
+				for (index = 0; why[index] && index < value_size - 1; index++)
+					value[index] = (char)(why[index] >= 'a' && why[index] <= 'z' ? why[index] - 32 : why[index]);
+				value[index] = 0;
+			}
+			return WORKSHOP_TITLE_CHECK_FAILED;
+		default:
+			if (value && value_size > 0)
+				snprintf(value, (size_t)value_size, "CHECKING");
+			return WORKSHOP_TITLE_CHECKING;
+		}
+	}
+#endif
 	return WORKSHOP_TITLE_GET;
 }
 
@@ -957,6 +1011,7 @@ const char *workshop_browser_title_button(int title)
 	case WORKSHOP_TITLE_STOPPED: return "RESUME";
 	case WORKSHOP_TITLE_NOT_OWNED: return "STORE";
 	case WORKSHOP_TITLE_STEAM: return "OPEN STEAM";
+	case WORKSHOP_TITLE_CHECK_FAILED: return "RETRY";
 	default: return NULL;
 	}
 }
@@ -977,6 +1032,9 @@ int workshop_browser_title_press(int title)
 		return steam_bridge_install_title(title);
 	case WORKSHOP_TITLE_GETTING:
 		steam_link_title_stop(title);
+		return 1;
+	case WORKSHOP_TITLE_CHECK_FAILED:
+		steam_link_title_check(title);
 		return 1;
 	case WORKSHOP_TITLE_NOT_OWNED:
 		platform_open_url(MCC_STORE);
@@ -1749,7 +1807,7 @@ static int local_preview(const char *id, char *path, int size)
 
 const unsigned char *workshop_browser_preview(int index, int *width, int *height, int *serial)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	(void)index; (void)width; (void)height; (void)serial;
 	return NULL;
 #else
@@ -1820,7 +1878,7 @@ for, then the picture, kept in the cache): one at a time, a failed id again only
 pixels as workshop_browser_preview's; NULL until there is one */
 const unsigned char *workshop_browser_picture_of(const char *id, int *width, int *height, int *serial)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	(void)id; (void)width; (void)height; (void)serial;
 	return NULL;
 #else
@@ -2501,10 +2559,11 @@ void workshop_browser_folder_follow(void)
 
 int workshop_browser_offered(void)
 {
-#if defined(HALO_ANDROID)
+#if defined(HALO_ANDROID) && !defined(HALO_PORT_ANDROID_STEAM)
 	return 0;
 #else
-	/* (every desktop: the list works before setup, whose rows say what's needed) */
+	/* (every desktop, and the Android app: the list works before setup,
+	whose rows say what's needed) */
 	return 1;
 #endif
 }
@@ -2518,7 +2577,7 @@ int workshop_browser_bridge_status(void)
 
 void workshop_browser_own_library(void)
 {
-#if !defined(HALO_ANDROID)
+#if !defined(HALO_ANDROID) || defined(HALO_PORT_ANDROID_STEAM)
 	own_library();
 #endif
 }

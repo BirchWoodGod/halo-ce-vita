@@ -114,6 +114,11 @@ translation (shared: none made again for the second) */
 boolean h3_cache_translation_shared(
 	struct h3_cache const *cache,
 	struct h3_cache const *other);
+/* a parked translation (no open cache holds it) freed now: its KB, 0 if
+none was parked, -1 if an open cache holds it */
+#define H3_CACHE_UNPARK 1
+long h3_cache_translation_unpark(void);
+
 char const *h3_cache_scenario_path(
 	struct h3_cache const *cache);
 
