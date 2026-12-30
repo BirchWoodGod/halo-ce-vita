@@ -334,15 +334,35 @@ enum
 	STEAM_LINK_SCANNED,
 	STEAM_LINK_DONE,
 	STEAM_LINK_FAILED,
+	/* a password sign-in waits for Steam Guard's code (steam_link_code_kind) */
+	STEAM_LINK_CODE,
+};
+
+/* the code STEAM_LINK_CODE asks for */
+enum
+{
+	STEAM_LINK_CODE_NONE = 0,
+	/* the Steam app's Steam Guard code */
+	STEAM_LINK_CODE_APP,
+	/* the code Steam emailed */
+	STEAM_LINK_CODE_EMAIL,
 };
 
 int steam_link_available(void);
 /* a link is stored: 1, with the Steam name to show ("" until the first logon) */
 int steam_link_linked(char *persona, int size);
 void steam_link_start(void);
-/* STEAM_LINK_*, the QR's text while WAITING or SCANNED, the error's word when FAILED */
+/* STEAM_LINK_*, the QR's text while WAITING or SCANNED, the error's word
+when FAILED (or CODE, after a wrong code: "Wrong code") */
 int steam_link_poll(char *qr_text, int size, char *error, int error_size);
 void steam_link_cancel(void);
+/* a sign-in with the account's name and password in the QR's place (for a
+phone that can't scan), polled as the QR's; the password goes only to
+Steam, encrypted with its key, and the caller wipes its own copy at once */
+void steam_link_start_password(const char *account, const char *password);
+/* while CODE: which code (STEAM_LINK_CODE_*), and the one typed sent */
+int steam_link_code_kind(void);
+void steam_link_send_code(const char *code);
 /* 0 when the link's token is only in the private file (not encrypted) */
 int steam_link_store_secure(void);
 /* a dedicated server's (sv_workshop_get): an item downloaded into the
@@ -407,6 +427,9 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_start() ((void)0)
 #define steam_link_poll(a0, a1, a2, a3) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), STEAM_LINK_IDLE)
 #define steam_link_cancel() ((void)0)
+#define steam_link_start_password(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), (void)0)
+#define steam_link_code_kind() STEAM_LINK_CODE_NONE
+#define steam_link_send_code(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_set_armed(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_armed() 0
 #define steam_link_store_secure() 1

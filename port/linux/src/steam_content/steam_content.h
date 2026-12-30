@@ -5,8 +5,12 @@ Chupathingy's own Steam content client: Halo: MCC's (app 976730) Workshop
 items fetched straight from Steam's content network, on every platform,
 with no Steam client or steamcmd. Plain C types only across this boundary.
 
-Sign-in is by QR code only, scanned with the Steam mobile app: the game
-never sees a password. The sign-in gives a refresh token, kept in the
+Sign-in is by QR code, scanned with the Steam mobile app (or its link
+opened in the app on the same phone), or, for a player with no way to
+scan, by account name and password with Steam Guard's code. The password
+is encrypted with Steam's own key (GetPasswordRSAPublicKey) before it is
+sent, goes nowhere but Steam, and is wiped from memory once encrypted:
+never logged, never written. The sign-in gives a refresh token, kept in the
 game's data folder (owner-only permissions, never logged) with the
 account's name, a LoginID made at random once per install, and the Steam
 persona name to show; the token itself goes in the system's secret store
@@ -82,6 +86,12 @@ enum
 	STEAM_CONTENT_DISK_FULL,
 	/* Steam's content servers kept failing (they had answered: not offline) */
 	STEAM_CONTENT_SERVERS,
+	/* a password sign-in: Steam refused the name or password */
+	STEAM_CONTENT_WRONG_PASSWORD,
+	/* a password sign-in: Steam refused the Steam Guard code (asked again) */
+	STEAM_CONTENT_WRONG_CODE,
+	/* a password sign-in: too many tries, Steam wants a wait */
+	STEAM_CONTENT_TOO_MANY,
 };
 
 /* the size limits when the program gives none: an item's files together, and one file */
@@ -100,6 +110,19 @@ enum
 	STEAM_CONTENT_QR_SCANNED,
 	STEAM_CONTENT_QR_DONE,
 	STEAM_CONTENT_QR_FAILED,
+	/* a password sign-in waits for Steam Guard's code
+	(steam_content_sign_in_code_kind says which) */
+	STEAM_CONTENT_QR_CODE,
+};
+
+/* the Steam Guard code a password sign-in asks for */
+enum
+{
+	STEAM_CONTENT_CODE_NONE = 0,
+	/* the code the Steam app's Steam Guard shows */
+	STEAM_CONTENT_CODE_APP,
+	/* the code Steam emailed */
+	STEAM_CONTENT_CODE_EMAIL,
 };
 
 /* a download */
@@ -177,6 +200,18 @@ WAITING or SCANNED (it can change: draw it each time), and the error when FAILED
 int steam_content_sign_in_poll(char *qr_text, int size, int *error);
 /* the QR screen closed */
 void steam_content_sign_in_cancel(void);
+/* a sign-in with the account's name and password started in the QR's place
+(one at a time; any previous one ends), polled with steam_content_sign_in_poll:
+STARTING, then CODE while Steam Guard wants a code, SCANNED while it
+waits for an approval in the Steam app or an email, DONE or FAILED
+(STEAM_CONTENT_WRONG_PASSWORD, _TOO_MANY, OFFLINE...). The password is
+copied and the copy wiped as soon as it is encrypted; the caller wipes its own */
+void steam_content_sign_in_password(const char *account, const char *password);
+/* while CODE: the code Steam Guard asks for (STEAM_CONTENT_CODE_*) */
+int steam_content_sign_in_code_kind(void);
+/* while CODE: Steam Guard's code sent. A wrong one: CODE again, error
+STEAM_CONTENT_WRONG_CODE */
+void steam_content_sign_in_code(const char *code);
 
 /* the item downloaded into library/steamapps/workshop/content/976730/<id>/
 (queued: one item at a time, all on one logon while they keep coming; its
@@ -240,7 +275,8 @@ void steam_content_sign_out(void);
 /* the threads told to stop and waited for (the game closing) */
 void steam_content_shutdown(void);
 
-/* "Not owned", "Sign in", "Offline", "Steam busy", "Failed", "Cancelled"; "" for OK */
+/* "Not owned", "Sign in", "Offline", "Steam busy", "Failed", "Cancelled",
+"Wrong password", "Wrong code", "Too many tries"; "" for OK */
 const char *steam_content_error_text(int error);
 
 /* ---------- the pieces, for the tests */

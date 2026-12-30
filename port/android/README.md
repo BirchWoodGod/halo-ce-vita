@@ -152,7 +152,9 @@ MCC's Steam Workshop items download on the phone as on a computer: the
 Delta Guide's **Workshop** tab lists them, **GET** downloads one straight
 from Steam, and a join on a Workshop map you don't have offers it (refer to
 [docs/mcc.md](../../docs/mcc.md)). Link Steam once with the sign-in window's
-**STEAM APP**, or by scanning its code with the Steam app on another device.
+**OPEN STEAM APP** (the Steam app on the same phone approves it), by
+scanning its code with the Steam app on another device, or with **SIGN IN
+WITH PASSWORD** and Steam Guard's code.
 The items go in `steam/steamapps/workshop/content/976730` of the data
 folder. The import's **Download from Steam (MCC)** opens the same tab for
 the player's own Halo 2, Halo 3 and Halo CE files from MCC: Steam is asked

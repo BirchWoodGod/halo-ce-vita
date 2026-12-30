@@ -50,7 +50,7 @@ If you own Halo: The Master Chief Collection on Steam, you can get its Workshop 
 2. Follow the rows at the top of the list. They say what's missing.
 3. Pick an item and press **GET**. Its maps join the map lists when it's done.
 
-The game downloads items itself, straight from Steam, on Windows, Mac and Linux. Link your Steam account once with **STEAM ACCOUNT** in the Guide's **SETTINGS**: scan the QR code with the Steam app on your phone. The game never sees your password. Your account needs to own MCC.
+The game downloads items itself, straight from Steam, on Windows, Mac and Linux. Link your Steam account once with **STEAM ACCOUNT** in the Guide's **SETTINGS**: scan the QR code with the Steam app on your phone, or use **SIGN IN WITH PASSWORD** with Steam Guard's code. The game never keeps your password. Your account needs to own MCC.
 
 When you join a game on a Workshop map you don't have, the game asks before it downloads it. More: [mcc.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/mcc.md).
 

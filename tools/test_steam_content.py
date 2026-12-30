@@ -1,7 +1,9 @@
 """Runs the C tests of the Steam content client (port/linux/src/steam_content):
 its protobuf codec, a chunk's and a manifest's decode from the recorded
 fixtures, file names, the logon's LoginID and the player's error words
-(port/linux/tests/steam_content_test.c), under AddressSanitizer and
+(port/linux/tests/steam_content_test.c), the sign-in with a password on a
+stand-in Authentication service (steam_content_password_test.c), under
+AddressSanitizer and
 UndefinedBehaviorSanitizer where the compiler has them; and a short run of
 its fuzz target (steam_content_fuzz.c) where libFuzzer is available. No
 network.
@@ -92,6 +94,61 @@ def test_steam_content(tmp_path):
     result = subprocess.run([str(binary)], capture_output=True, text=True, cwd=TESTS, timeout=120,
                             env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"))
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+PASSWORD_MODES = {
+    # mode: (end state, the player's word, the states and words on the way, codes sent)
+    "app": ("done", "none", None, "11111/3 ABCDE/3"),
+    "email": ("done", "none", None, "ZZZZZ/2 ABCDE/2"),
+    "none": ("done", "none", None, "none"),
+    "approve": ("done", "none", "approve", "none"),
+    "wrong-password": ("failed", "Wrong password", None, "none"),
+    "too-many": ("failed", "Too many tries", None, "none"),
+    "code-too-many": ("failed", "Too many tries", None, "11111/3"),
+}
+
+
+def test_steam_content_password(tmp_path):
+    """the sign-in with a name and password, on a stand-in Authentication
+    service (port/linux/tests/steam_content_password_test.c): the password
+    reaches it only RSA-encrypted with its key, Steam Guard's code from the
+    app or by email (a wrong one asked again), a refused password and
+    "too many"; only the refresh token is kept, and the password is in no
+    log line and no file the client wrote"""
+    import pytest
+
+    cc = compiler()
+    if not cc or os.name == "nt":
+        pytest.skip("no POSIX C compiler")
+    binary = tmp_path / "steam_content_password_test"
+    build(cc, [TESTS / "steam_content_password_test.c"], binary, tmp_path / "objects", sanitizers(cc, tmp_path))
+    for mode, (state, error, step, codes) in PASSWORD_MODES.items():
+        data = tmp_path / mode
+        data.mkdir()
+        result = subprocess.run([str(binary), str(data), mode], capture_output=True, text=True, timeout=120,
+                                env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"))
+        assert result.returncode == 0, result.stdout + result.stderr
+        lines = dict(line.split(" ", 1) for line in result.stdout.splitlines() if " " in line)
+        assert lines["state"] == state, (mode, result.stdout)
+        assert lines["error"] == error, (mode, result.stdout)
+        assert lines["codes"] == codes, (mode, result.stdout)
+        if mode != "too-many":
+            assert lines["password"] == "ok" and lines["timestamp"] == "ok", (mode, result.stdout)
+        if step:
+            assert step in lines["seen"].split(), (mode, result.stdout)
+        if mode in ("app", "email"):
+            assert "code:Wrong code" in lines["seen"], (mode, result.stdout)
+        assert lines["linked"] == ("1" if state == "done" else "0"), (mode, result.stdout)
+        assert lines["stored"] == ("refresh-from-password" if state == "done" else "none"), (mode, result.stdout)
+        # (the password, and Steam Guard's machine data, nowhere on disk; the log says what happened)
+        for path in data.rglob("*"):
+            if path.is_file():
+                content = path.read_bytes()
+                assert b"Made-Up-Pass-7731" not in content, (mode, path)
+                assert b"guard-data-never-kept" not in content, (mode, path)
+        log = (data / "log.txt").read_text()
+        assert "password sign-in" in log or "with a password" in log, (mode, log)
+        assert "Made-Up-Pass-7731" not in result.stdout + result.stderr
 
 
 def test_steam_content_keyring_child(tmp_path):
