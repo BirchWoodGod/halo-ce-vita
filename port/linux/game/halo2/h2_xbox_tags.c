@@ -415,6 +415,12 @@ H2_ALIGN void h2_xbox_flags_apply(
 		return;
 	if (!(name && !strcmp(name, "shared")) && !(scenario && strstr(scenario, "\\multi\\")))
 		return;
+	/* (an MCC Workshop item's map, or its own shared.map: its author's
+	words stay. These words are written whatever they hold - unlike
+	h2_xbox_values_apply's, which change only a value that is stock MCC's -,
+	so an author's change to one of them would be lost) */
+	if (h2_cache_is_workshop(cache))
+		return;
 	for (k = 0; k < H2X_COUNT(h2x_flags); k++)
 	{
 		index = h2_cache_tag_find(cache, h2x_flags[k].group_tag, h2x_flags[k].tag);

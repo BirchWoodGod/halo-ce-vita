@@ -57,6 +57,10 @@ void platform_menus_set_active(BOOL active);
 /* the menus' own update, each frame: whether they are up (the Steam Deck
 build's menu frame cap, tuning.menu_fps) */
 void platform_menus_drawn(BOOL active);
+/* how long the Deck last slept, in milliseconds, if it woke within the
+last within_milliseconds; 0 if not (CLOCK_BOOTTIME against CLOCK_MONOTONIC,
+each frame: the Steam Deck build's) */
+unsigned int platform_slept_recently(unsigned int within_milliseconds);
 #endif
 /* rebinding a control (Settings > Controls Setup): from now the next key,
 mouse button or wheel turn is taken, and none reaches the game or the

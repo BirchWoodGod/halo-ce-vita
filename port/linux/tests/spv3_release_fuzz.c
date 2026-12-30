@@ -2,7 +2,7 @@
 SPV3_RELEASE_FUZZ.C
 
 libFuzzer's entry for SPV3's release as the setup screen takes it
-(port/linux/src/spv3_installer.c; tools/test_host_fuzz.py builds it): the
+(port/common/modes/spv3/host/spv3_installer.c; tools/test_host_fuzz.py builds it): the
 bytes are a file the player picked, written to a scratch folder, told apart
 (spv3_installer_is_release) and installed into a scratch data folder. This
 build knows a test release of its own (spv3_installer.c's

@@ -404,6 +404,9 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	its panel opened over the main menu, and Online Games closed with it */
 	boolean stock_pending;
 	boolean offer_closes_screen;
+	/* (the Steam Deck build) the join left was lost to this machine's sleep
+	or stop, not for a map: joined again at once (browser_screen_host_lost) */
+	boolean wake_rejoin;
 	char rejoin_invite[BROWSER_INVITE_LENGTH + 1];
 	char rejoin_host[13];
 	/* what the last frame drew for the pointer: the button each prompt
@@ -870,7 +873,7 @@ host: Workshop content comes from Steam */
 static boolean mcc_workshop_offerable(
 	struct browser_game const *game)
 {
-#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && !defined(HALO_ANDROID)
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && (!defined(HALO_ANDROID) || defined(HALO_PORT_ANDROID_STEAM))
 	char id[24];
 
 	return mcc_map_item(game->map, id, sizeof(id)) && ce_map_state(game, FALSE) == _ce_map_missing &&
@@ -1387,9 +1390,16 @@ invite (the tunnel to it), or on the local network, as a picked game is */
 static void rejoin(
 	void)
 {
+	boolean wake = browser_screen.wake_rejoin;
+
 	browser_screen.rejoin_pending = FALSE;
-	platform_log("map download: %s in place: joining the game again%s", browser_screen.offer_display,
-		browser_screen.rejoin_invite[0] ? " (through its invite)" : " (on the local network)");
+	if (wake)
+		platform_log("steam deck: joining the game again after the sleep%s",
+			browser_screen.rejoin_invite[0] ? " (through its invite)" : " (on the local network)");
+	else
+		platform_log("map download: %s in place: joining the game again%s", browser_screen.offer_display,
+			browser_screen.rejoin_invite[0] ? " (through its invite)" : " (on the local network)");
+	browser_screen.wake_rejoin = FALSE;
 	browser_screen.offer_workshop = FALSE;
 	join_first_player();
 	if (browser_screen.rejoin_invite[0] && !browser_join(browser_screen.rejoin_invite, FALSE))
@@ -1399,6 +1409,10 @@ static void rejoin(
 	}
 	browser_screen.connecting = TRUE;
 	browser_screen.connecting_map_checked = FALSE;
+	/* (after a sleep, straight back into the game under way, without the
+	lobby's preview of it: the player was in it a moment ago) */
+	if (wake)
+		browser_screen.connecting_previewed = TRUE;
 	csstrncpy(browser_screen.connecting_invite, browser_screen.rejoin_host, sizeof(browser_screen.connecting_invite) - 1);
 	browser_screen.connecting_invite[sizeof(browser_screen.connecting_invite) - 1] = 0;
 	browser_screen.connecting_time = system_milliseconds();
@@ -2872,6 +2886,51 @@ static void browser_screen_map_rejoin_set(
 #endif
 }
 
+/* (the Steam Deck build) the stalls and sleeps longer than a host waits
+for a silent machine (the Halo 1 host's 15 s, network_server_manager.c),
+and how soon after a wake the game lost still counts as lost to it */
+#ifdef HALO_STEAM_DECK
+/* port/linux/src/sdl_platform.c */
+unsigned int platform_slept_recently(unsigned int within_milliseconds);
+#endif
+#define WAKE_REJOIN_MILLISECONDS 10000
+#define WAKE_REJOIN_WINDOW_MILLISECONDS 30000
+
+/* the game host lost (main.c), stalled_milliseconds the frame's time since
+the last when it was long: in the Steam Deck build, a game lost to this
+machine's own sleep (platform_slept_recently) or stop (a frame of 10 s or
+more: the process stopped, as a sleep that a system's clock leaves out
+would be) is joined again from the main menu, as a join left for a map is
+once it is in place (rejoin), in place of the error. Only Halo 1's games
+of the local network or of an invite: the host this machine joined */
+void browser_screen_host_lost(
+	unsigned long stalled_milliseconds)
+{
+#if defined(HALO_STEAM_DECK) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER)
+	unsigned int slept = platform_slept_recently(WAKE_REJOIN_WINDOW_MILLISECONDS);
+
+	if (stalled_milliseconds < WAKE_REJOIN_MILLISECONDS && slept < WAKE_REJOIN_MILLISECONDS)
+		return;
+	if (browser_screen_hidden() || browser_screen.offer != _offer_none || browser_screen.rejoin_pending ||
+		global_network_game_server_get())
+	{
+		return;
+	}
+	browser_screen_map_rejoin_set();
+	if (!browser_screen.rejoin_host[0])
+	{
+		browser_screen.rejoin_pending = FALSE;
+		return;
+	}
+	browser_screen.wake_rejoin = TRUE;
+	platform_log("steam deck: the game was lost after %s of %.1f s: it is joined again from the main menu",
+		stalled_milliseconds >= WAKE_REJOIN_MILLISECONDS ? "a stop" : "a sleep",
+		(double)(stalled_milliseconds >= WAKE_REJOIN_MILLISECONDS ? stalled_milliseconds : slept) / 1000.0);
+#else
+	(void)stalled_milliseconds;
+#endif
+}
+
 /* a join refused for want of an MCC Workshop map (mcc_identity.c): offered
 over the main menu as a missing Custom Edition map is, through the player's
 own Steam (network.workshop_downloads), then the game joined again */
@@ -2879,7 +2938,7 @@ void browser_screen_workshop_missing(
 	char const *id,
 	char const *title)
 {
-#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && !defined(HALO_ANDROID)
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_SERVER) && (!defined(HALO_ANDROID) || defined(HALO_PORT_ANDROID_STEAM))
 	if (browser_screen.offer != _offer_none || browser_screen.rejoin_pending ||
 		workshop_join_setting() == WORKSHOP_JOIN_NEVER || !workshop_browser_offered())
 	{
@@ -2936,6 +2995,12 @@ boolean browser_screen_open_map_offer(
 		return FALSE;
 	browser_screen_open();
 	csstrncpy(browser_screen.connecting_name, "the game", sizeof(browser_screen.connecting_name) - 1);
+	if (browser_screen.wake_rejoin)
+	{
+		/* (no map to get: the game joined again at once) */
+		rejoin();
+		return TRUE;
+	}
 	if (browser_screen.offer_workshop)
 	{
 		browser_screen.offer_dont_ask = FALSE;

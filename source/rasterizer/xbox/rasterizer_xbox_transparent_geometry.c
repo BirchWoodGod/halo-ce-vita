@@ -3096,6 +3096,24 @@ void rasterizer_transparent_geometry_group_draw(
 							/* port: keep MCC blend semantics out of the legacy shader path. */
 							mcc_chicago_blend(&shader_transparent_chicago->chicago,
 								&pixel_shader, rasterizer_debug_options.draw_environment_fog); HALO2({ void halo2_plasma_chicago_program_set(unsigned short, struct tag_block const *); /* port: a Halo 2 plasma pass's program (h2_bugfix1.c) */ halo2_plasma_chicago_program_set((unsigned short)shader_transparent_chicago->chicago.extra_flags, &shader_transparent_chicago->chicago.maps); })
+#ifdef HALO_HALO2
+							/* port: a Halo 3 level's added surface (extra flag 13) adds its light, not its root, to the
+							frame's light, as Halo 3 blends it: drawn as its light at the frame's exposure, and marking the
+							frame's alpha as an added particle does (h3_frame.c, h3_frame_added_light) */
+							{
+								extern boolean halo3_mode_active(void);
+								extern boolean h3_frame_added_light(struct pixel_shader_definition *pixel);
+
+								if ((shader_transparent_chicago->chicago.extra_flags & (1 << 13)) && halo3_mode_active() &&
+									shader_transparent_chicago->chicago.maps.count == 1 &&
+									shader_transparent_chicago->chicago.framebuffer_blend_function == _framebuffer_blend_function_add &&
+									h3_frame_added_light(&pixel_shader))
+								{
+									SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|
+										D3DCOLORWRITEENABLE_BLUE|D3DCOLORWRITEENABLE_ALPHA);
+								}
+							}
+#endif
 							break;
 						}
 

@@ -108,6 +108,7 @@ test's carrier drop the bomb once a third armed.
 
 #include "h2_cache.h"
 #include "h2_assault.h"
+#include "h3_results.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
 #include "lang.h"
@@ -124,6 +125,7 @@ boolean network_game_distributed_client(void);
 byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 boolean h2_rules_level(void);
+boolean h3_level_direct_loaded(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 /* h2_hud.c's: Halo 2's multiplayer events (the line for one audience, the
 announcer's line of one), the count read for the level */
@@ -938,6 +940,11 @@ static long h2a_bomb_definition(void)
 	return tag_loaded(WEAPON_DEFINITION_TAG, "h2\\weapons\\assault_bomb");
 }
 
+long h2_assault_bomb_definition(void)
+{
+	return h2a_bomb_definition();
+}
+
 static void h2a_bomb_create(long slot)
 {
 	struct scenario_netgame_flag flag;
@@ -1083,6 +1090,9 @@ static void h2a_end_round(char const *why)
 		game_engine_end_game();
 		return;
 	}
+	/* (a Halo 3 level's results: a round over that is not the game's last) */
+	if (h3_level_direct_loaded())
+		h3_results_round_ended();
 	h2a.round++;
 	h2a_start_round(FALSE);
 }
@@ -1966,6 +1976,21 @@ void h2_assault_display_name(
 	}
 }
 
+boolean h2_assault_carrying(
+	long player_index)
+{
+	long slot;
+
+	if (!assault_active() || player_index == NONE)
+		return FALSE;
+	for (slot = 0; slot < H2A_SLOTS; slot++)
+	{
+		if (h2a.carriers[slot] == player_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean h2_assault_player_counts(
 	long player_index,
 	long *armed,
@@ -2002,15 +2027,69 @@ long assault_bot_goals(
 		}
 		return count;
 	}
-	/* (else its bomb lying about, the enemy's carrier or bomb) */
-	for (slot = 0; slot < H2A_SLOTS && count < maximum; slot++)
+	/* (else, the first of these that there is: a bomb its side may take up
+	with nobody carrying it - where it was dropped, or at home - for all; its
+	own side's carrier, to go along with, but for every other player of the
+	side, who goes for the enemy's carrier when there is one; the enemy's
+	carrier; the plates the enemy arms at while a bomb of the enemy's is in
+	play; the enemy's bomb where it lies. A bot is given the nearest of the
+	places returned, so only one kind is: with the plates among them a bomb
+	dropped across the map lay its thirty seconds and went home, its side
+	all at their own plate. The bots took their own bomb and nothing else:
+	its carrier went alone) */
 	{
-		if (h2a.bombs[slot] == NONE || !weapon_try_and_get(h2a.bombs[slot]) || !h2a_slot_in_play(slot) || h2a.planted[slot])
-			continue;
-		if (h2a.carriers[slot] != NONE && h2a_team(h2a.carriers[slot]) == team)
-			continue;
-		item_get_position_even_if_in_inventory(h2a.bombs[slot], &positions[count]);
-		positions[count++].z += 0.3f;
+		struct data_iterator iterator;
+		struct player_datum *other;
+		long rank = 0, enemy_bombs = 0, fallback = NONE, own_carried = NONE, enemy_carried = NONE;
+
+		data_iterator_new(&iterator, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (iterator.datum_index != player_index && other->team_index == team &&
+				DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) < DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index))
+			{
+				rank++;
+			}
+		}
+		for (slot = 0; slot < H2A_SLOTS && count < maximum; slot++)
+		{
+			boolean ours = slot == team || slot == H2A_NEUTRAL;
+
+			if (h2a.bombs[slot] == NONE || !weapon_try_and_get(h2a.bombs[slot]) || !h2a_slot_in_play(slot) || h2a.planted[slot])
+				continue;
+			if (!ours)
+				enemy_bombs++;
+			if (h2a.carriers[slot] != NONE)
+			{
+				if (h2a_team(h2a.carriers[slot]) == team)
+					own_carried = slot;
+				else
+					enemy_carried = slot;
+			}
+			else if (!ours)
+				fallback = slot;
+			else
+			{
+				item_get_position_even_if_in_inventory(h2a.bombs[slot], &positions[count]);
+				positions[count++].z += 0.3f;
+			}
+		}
+		if (!count && (own_carried != NONE || enemy_carried != NONE))
+		{
+			slot = own_carried == NONE || ((rank & 1) && enemy_carried != NONE) ? enemy_carried : own_carried;
+			item_get_position_even_if_in_inventory(h2a.bombs[slot], &positions[count]);
+			positions[count++].z += 0.3f;
+		}
+		for (plate = 0; !count && enemy_bombs > 0 && plate < h2a.plate_count && count < maximum; plate++)
+		{
+			if (h2a_plate_armable(plate, team ? 0 : 1))
+				positions[count++] = h2a.plates[plate].point;
+		}
+		if (!count && fallback != NONE)
+		{
+			item_get_position_even_if_in_inventory(h2a.bombs[fallback], &positions[count]);
+			positions[count++].z += 0.3f;
+		}
 	}
 	return count;
 }
