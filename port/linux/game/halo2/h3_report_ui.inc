@@ -107,44 +107,6 @@ static struct bitmap_data *h3ru_medal_texture(long medal)
 	return h3ru_medals.textures[medal];
 }
 
-/* the medal's name's string id, by kind: the mainmenu's medal names (and their "..._description"
-strings) are under the medal's own id without "medal_" ("medal_bash_kill": "bash_kill") or a
-form of it - the multiple kills' word ("multikill_2": "multiple_kill_2"), a spree's count first
-("kill_spree_10": "10_kills_in_a_row"), a weapon spree's "kill" ("sniper_5": "sniper_kill_5"),
-no "_player" at its end ("deadplayer_kill_player": "deadplayer_kill"). "" none of that kind */
-enum { H3RU_MEDAL_NAME_KINDS = 5 };
-
-static void h3ru_medal_name_id(char const *medal_id, int kind, char *out, size_t size)
-{
-	char const *base = strncmp(medal_id, "medal_", 6) ? medal_id : medal_id + 6, *digits;
-	size_t length = strlen(base);
-
-	out[0] = 0;
-	digits = strrchr(base, '_');
-	switch (kind)
-	{
-	case 0:
-		snprintf(out, size, "%s", base);
-		break;
-	case 1:
-		if (!strncmp(base, "multikill_", 10))
-			snprintf(out, size, "multiple_kill_%s", base + 10);
-		break;
-	case 2:
-		if (!strncmp(base, "kill_spree_", 11))
-			snprintf(out, size, "%s_kills_in_a_row", base + 11);
-		break;
-	case 3:
-		if (digits && digits[1] >= '0' && digits[1] <= '9' && !strstr(base, "kill"))
-			snprintf(out, size, "%.*s_kill%s", (int)(digits - base), base, digits);
-		break;
-	case 4:
-		if (length > 7 && !strcmp(base + length - 7, "_player"))
-			snprintf(out, size, "%.*s", (int)(length - 7), base);
-		break;
-	}
-}
-
 /* (h3ru_load) the level's medals' names from the mainmenu's strings */
 static void h3ru_medal_words_read(struct h3_cache *cache)
 {
@@ -159,11 +121,11 @@ static void h3ru_medal_words_read(struct h3_cache *cache)
 			continue;
 		for (m = 0; m < count; m++)
 		{
-			for (kind = 0; kind < H3RU_MEDAL_NAME_KINDS && !h3ru.medal_words[m][0]; kind++)
+			for (kind = 0; kind < H3_MEDALS_NAME_KINDS && !h3ru.medal_words[m][0]; kind++)
 			{
 				char id[64];
 
-				h3ru_medal_name_id(h3_medals_name(m), kind, id, sizeof(id));
+				h3_medals_name_id(h3_medals_name(m), kind, id, sizeof(id));
 				if (id[0] && !strcmp(id, name))
 					snprintf(h3ru.medal_words[m], sizeof(h3ru.medal_words[m]), "%s", words);
 			}
@@ -179,15 +141,21 @@ static void h3ru_medal_words_read(struct h3_cache *cache)
 	platform_log("h3 report: %ld of %ld medals' names read", i, count);
 }
 
-/* a medal's name (UTF-8): the map's words for it, else its id's own words ("bash kill") */
+/* a medal's name (UTF-8): the main menu's words for it, else the level map's own (MCC's files have no main menu map),
+else its id's own words ("bash kill") */
 static void h3ru_medal_words(long medal, char *out, size_t size)
 {
-	char const *id = h3_medals_name(medal);
+	char const *id = h3_medals_name(medal), *level_words = h3_medals_words(medal);
 	long k;
 
 	if (medal >= 0 && medal < H3_MEDALS_MAXIMUM && h3ru.medal_words[medal][0])
 	{
 		snprintf(out, size, "%s", h3ru.medal_words[medal]);
+		return;
+	}
+	if (level_words[0])
+	{
+		snprintf(out, size, "%s", level_words);
 		return;
 	}
 	snprintf(out, size, "%s", strncmp(id, "medal_", 6) ? id : id + 6);

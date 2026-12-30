@@ -1,7 +1,7 @@
 /*
 SPV3_INITC.C
 
-SPV3 mode's start (port/linux/game/spv3_mode.c): SPV3's initc.txt, as SPV3's
+SPV3 mode's start (port/common/modes/spv3/game/spv3_mode.c): SPV3's initc.txt, as SPV3's
 launcher has the game run it.
 
 SPV3's launcher (HXE, its source zlib-licensed: Kernel.cs, doc/initc.txt,

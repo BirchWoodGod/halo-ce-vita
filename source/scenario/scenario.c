@@ -1774,6 +1774,12 @@ void scenario_structure_bsp_loaded_halo3(
 	ui map, a cache file of its own, and the made level's bitmap records
 	name tags that map doesn't have - it halted as no tag index) */
 	if (halo3_mode_active() && cache_file_open_is_direct())
+	{
+		void h3_object_light_structure_loaded(void);
+
 		h3_level_native_bitmaps_warm();
+		/* (the structure the objects' lightprobe texture is of, h3_object_light.h) */
+		h3_object_light_structure_loaded();
+	}
 }
 #endif

@@ -1,11 +1,12 @@
 /*
 HALO3_CORE_STUBS.C
 
-A Halo 3 core's stub map, started: the online calls a native Halo 3 core
-would link (the console's user, session, friends, Guide, voice, content and
-achievement calls, by their public names) mapped to the Delta service that
-answers each, as Halo 2's table does (halo2_core_stubs.c). No Halo 3 core
-exists yet; this is the list it starts from. Names and answers only: no
+A plan, not wired: a native Halo 3 core's stub map, started. The online
+calls such a core would link (the console's user, session, friends, Guide,
+voice, content and achievement calls, by their public names) are mapped to
+the Delta service that would answer each, as Halo 2's table does
+(halo2_core_stubs.c). Nothing in the game calls it: no native Halo 3 core
+exists, and only the services' tests read it. Names and answers only: no
 library code.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
