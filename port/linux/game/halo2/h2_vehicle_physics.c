@@ -1,8 +1,13 @@
-/* Not yet confirmed against the original game. The rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* One rule here is checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and matches it: the rider thrown out of an upside-down
+vehicle, characters/bipeds.cpp:938 biped_tick_movement_and_animation
+@0xdd360 (k_inverted_exit_delay_seconds 0.55, bipeds.cpp:250, the seat's
+own time first). Righting a vehicle is h2_spec_play.c's FLIP_RULES
+(vehicles/vehicles.cpp:1168 vehicle_update_flip_recovery @0xef870). The
+other rules listed here are not yet checked against it; each is kept as it
+is until it is, or until it is observed - the real game (MCC, or the H2EK's
+tag test run as a program) against this port on the retail maps.
   - the force model: controls and steering, the Warthog's and the
         Ghost's, the engine and gears, the brakes, the contact counters, the
         friction and anti-gravity points, the step and its brake. Observe:
