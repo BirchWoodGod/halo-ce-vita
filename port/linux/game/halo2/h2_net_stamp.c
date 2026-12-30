@@ -175,10 +175,17 @@ static void h2_net_stamp_say(boolean newer)
 	char const *title = halo2_mode_game() == 3 ? "Halo 3" : "Halo 2";
 	char text[160];
 
+#ifdef HALO_CONSOLE_STAMP_WORDS
+	/* (a console build that knows its builds and the PCs' differ for now: its own words, newer or older alike) */
+	(void)newer;
+	(void)title;
+	snprintf(text, sizeof(text), "%s", HALO_CONSOLE_STAMP_WORDS);
+#else
 	if (newer)
 		snprintf(text, sizeof(text), "This server runs a newer version of %s for Chupathingy. Update the game to join it.", title);
 	else
 		snprintf(text, sizeof(text), "This server runs an older version of %s for Chupathingy. Pick another game.", title);
+#endif
 	h2_net_stamp_say_text(text);
 }
 

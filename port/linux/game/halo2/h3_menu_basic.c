@@ -148,6 +148,9 @@ int launcher_restart_to_setup(void);
 int console_level_refused(int title, char const *level, char *why, unsigned long why_size);
 int console_level_without_map(int title, int index, char *level, unsigned long level_size, char *name, unsigned long name_size);
 char const *console_campaign_missing_words(void);
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+int console_level_closed(int title, char const *level, int campaign, char *why, unsigned long why_size);
+#endif
 #else
 #define BASIC_GAME_PICKER 0
 #endif
@@ -714,6 +717,25 @@ static void maps_read(void)
 		if (!console_level_refused(3, basic.maps[k].file, basic.maps[k].refused, sizeof(basic.maps[k].refused)))
 			basic.maps[k].refused[0] = 0;
 	}
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+	/* (and the levels the console's build keeps closed and unlisted: off the list) */
+	{
+		short kept = 0;
+
+		for (k = 0; k < basic.map_count; k++)
+		{
+			if (console_level_closed(3, basic.maps[k].file, 0, NULL, 0) == 2)
+			{
+				platform_log("h3 menu: basic: %s left off the map list (closed in this build)", basic.maps[k].file);
+				continue;
+			}
+			if (kept != k)
+				basic.maps[kept] = basic.maps[k];
+			kept++;
+		}
+		basic.map_count = kept;
+	}
+#endif
 	for (k = 0; basic.map_count < BASIC_MAXIMUM_MAPS; k++)
 	{
 		struct basic_map *map = &basic.maps[basic.map_count];
@@ -723,6 +745,10 @@ static void maps_read(void)
 			break;
 		if (map_of_file(map->file) != NONE)
 			continue;
+#ifdef HALO_CONSOLE_LEVELS_CLOSED
+		if (console_level_closed(3, map->file, 0, NULL, 0) == 2)
+			continue;
+#endif
 		if (!console_level_refused(3, map->file, map->refused, sizeof(map->refused)))
 			continue;
 		basic.map_count++;
@@ -1092,7 +1118,13 @@ static boolean option_change(short row, short delta)
 		break;
 	case _basic_lobby_bots:
 	{
-		long bots = (mpbots_wanted_count() + delta + MPBOTS_MAXIMUM + 1) % (MPBOTS_MAXIMUM + 1);
+		/* (from none to the most the build lets join: MPBOTS_WANTED_MOST, a handheld's fewer) */
+#ifdef MPBOTS_WANTED_MOST
+		long const most = MPBOTS_WANTED_MOST;
+#else
+		long const most = MPBOTS_MAXIMUM;
+#endif
+		long bots = (mpbots_wanted_count() + delta + most + 1) % (most + 1);
 		char text[8];
 
 		snprintf(text, sizeof(text), "%ld", bots);

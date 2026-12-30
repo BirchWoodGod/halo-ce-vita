@@ -133,10 +133,24 @@ const char *build_identity_commit(void)
 
 static char watermark[160];
 
+/* (a console port with its own product version, the Vita's HALO_VITA_VERSION_TEXT) the version the menus show
+players, "Warthog Vita 0.9.3-beta.1 (build 20)"; the network, Delta and the logs keep the engine's
+(build_identity_version). Elsewhere the menus show the engine's */
+#ifdef HALO_VITA_VERSION_TEXT
+const char *build_identity_shown(void)
+{
+	return "Warthog Vita " HALO_VITA_VERSION_TEXT;
+}
+#endif
+
 const char *build_identity_watermark(void)
 {
 	if (!watermark[0])
 	{
+#ifdef HALO_VITA_VERSION_TEXT
+		snprintf(watermark, sizeof(watermark), "%s", build_identity_shown());
+		return watermark;
+#endif
 		if (strcmp(HALO_COMMIT, "unknown"))
 			snprintf(watermark, sizeof(watermark), WATERMARK_WITH_COMMIT, HALO_VERSION, HALO_COMMIT);
 		else
