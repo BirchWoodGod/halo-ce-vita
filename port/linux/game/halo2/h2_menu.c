@@ -2931,8 +2931,10 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			if (owner < H2_MENU_SCREENS && (strstr(b->tag, "unknown_map") || strstr(b->tag, "temp_map_mp_") || strstr(b->tag, "load_level_load_level")) &&
 				!b->unused && h2_menu_item_picture(owner))
 				continue;
-			/* (the campaign pause's icon: an objective's each, drawn with them) */
-			if ((owner == H2_MENU_SCREEN_SP_PAUSE || owner == H2_MENU_SCREEN_MP_PAUSE) && h2_menu_xbox() && strstr(b->tag, "live_icons"))
+			/* (the campaign pause's icon: an objective's each, drawn with them -
+			on MCC's files too, where it was drawn once as the tag stands, on
+			the first objective's words) */
+			if ((owner == H2_MENU_SCREEN_SP_PAUSE || (owner == H2_MENU_SCREEN_MP_PAUSE && h2_menu_xbox())) && strstr(b->tag, "live_icons"))
 				continue;
 			/* (MCC's GAME MENU: its online status and rank icons, which
 			MCC's own code fills in - drawn here as the tag stands, over
@@ -4812,11 +4814,9 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 			far, under MISSION OBJECTIVES - h2_script_text.c) */
 			char objectives[1024];
 
-			if (h2_script_text_objectives_list(objectives, sizeof(objectives)) > 0 && !h2_menu_xbox())
-				h2_menu_draw_text(frame, t, objectives, 0.0f, 0.0f, 1.0f);
-			else if (objectives[0])
+			if (h2_script_text_objectives_list(objectives, sizeof(objectives)) > 0)
 			{
-				/* (the Xbox's: an objective a paragraph, the
+				/* (an objective a paragraph, the
 				screen's icon at its left - the files hold one, at the
 				header's right -, its words indented past it, as the retail
 				game shows them; one completed fainter) */
