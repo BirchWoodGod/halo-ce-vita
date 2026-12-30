@@ -106,13 +106,46 @@ final class MapImporter {
      * UI thread) when the player picks neither
      */
     static void choose(Activity activity, Runnable cancelled) {
+        // (Download from Steam runs in the game: offered once the game can start, LauncherActivity.canStart)
+        boolean steam = activity instanceof HaloActivity || LauncherActivity.canStart(activity.getExternalFilesDir(null));
+        String[] items = steam ? new String[] { "Files", "A folder", "Download from Steam (MCC)" }
+            : new String[] { "Files", "A folder" };
         new AlertDialog.Builder(activity).setTitle("Import")
-            .setItems(new String[] { "Files", "A folder" }, (dialog, which) -> {
+            .setItems(items, (dialog, which) -> {
+                if (which == 2) {
+                    downloadFromSteam(activity);
+                    if (!(activity instanceof HaloActivity) && cancelled != null)
+                        cancelled.run();
+                    return;
+                }
                 if (!(which == 0 ? chooseFiles(activity) : chooseFolder(activity)) && cancelled != null)
                     cancelled.run();
             })
             .setOnCancelListener(dialog -> { if (cancelled != null) cancelled.run(); })
             .show();
+    }
+
+    /**
+     * "Download from Steam (MCC)": the player's own Halo 2, Halo 3 and Halo
+     * CE files from MCC, straight from Steam for their account, in the Delta
+     * Guide's WORKSHOP (the game's own Steam download: it asks Steam whether
+     * the account owns each game, and shows the size, before GET). In the
+     * game it opens there; from the launcher icon's shortcut the game starts
+     * and opens there.
+     */
+    private static void downloadFromSteam(Activity activity) {
+        if (activity instanceof HaloActivity) {
+            ((HaloActivity) activity).openSteamDownloads();
+            return;
+        }
+        Intent intent = new Intent(activity, HaloActivity.class);
+        intent.putExtra(HaloActivity.EXTRA_STEAM_DOWNLOADS, true);
+        // (no Xbox maps: the game starts in Halo 2's or Halo 3's first set, which plays without them)
+        java.io.File data = activity.getExternalFilesDir(null);
+        if (data != null && !LauncherActivity.haveXboxMaps(data) && !Halo2Files.modes(data).isEmpty())
+            intent.putExtra(HaloActivity.EXTRA_MODE, Halo2Files.modes(data).get(0)[0]);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        activity.startActivity(intent);
     }
 
     private static boolean chooseFolder(Activity activity) {

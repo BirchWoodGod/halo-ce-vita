@@ -335,9 +335,14 @@ map. It is left out when the tag has none.
 
 #### Halo 3's holder events
 
-Halo 3's carriers are sampled as Halo 2's holders, about once a second:
-the flag's (`flag`), Assault's bomb's (`bomb`), the VIP (`vip`) and the
-juggernaut (`juggernaut`); the ball and the hill as before.
+Halo 3's carriers are sampled as Halo 2's holders, but at most one every
+2 seconds across all players, as the original took its carry events
+(`game/game_results.cpp` `game_results_insert_carry_event`, called by the
+CTF, Assault, Oddball and King engines): the flag's (`flag`), Assault's
+bomb's (`bomb`), the ball's and the hill's, and two the original did not
+keep, the VIP (`vip`) and the juggernaut (`juggernaut`). A flag scored is a
+`flag_score` event with the scorer's position, as the original's score
+event (`game/game_engine_ctf.cpp` `game_engine_ctf_insert_score_event`).
 
 #### Halo 3's home networks
 

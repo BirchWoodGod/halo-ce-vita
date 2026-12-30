@@ -2346,7 +2346,8 @@ static void control_render(short row, float left, float y, boolean on,
 		upper(label, label, sizeof(label));
 		switch (workshop_browser_title(workshop_view.row_view[row], state, sizeof(state)))
 		{
-		case WORKSHOP_TITLE_GET: upper(title->size, value, sizeof(value)); break;
+		/* (the phone's: the size Steam gave, else the table's) */
+		case WORKSHOP_TITLE_GET: upper(state[0] ? state : title->size, value, sizeof(value)); break;
 		case WORKSHOP_TITLE_LINK: snprintf(value, sizeof(value), "LINK STEAM"); break;
 		case WORKSHOP_TITLE_NOT_OWNED: snprintf(value, sizeof(value), "NOT OWNED"); break;
 		case WORKSHOP_TITLE_STEAM: snprintf(value, sizeof(value), "IN STEAM"); break;
