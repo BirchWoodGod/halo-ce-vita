@@ -6125,14 +6125,26 @@ static void h3m_text_field(boolean on);
 
 static void list_draw(short which, struct h3m_list const *list, short rows, short focus)
 {
-	short first = 0, visible = list->rows, k;
+	/* port: each screen's list keeps its scroll, moved only when the focus leaves the window (c_gui_list_widget's
+	scroll follows its focus): a scroll taken from the focus alone put another row under a resting pointer, whose
+	hover then moved the focus and the scroll again */
+	static short remembered_first[NUMBER_OF_H3M_SCREENS];
+	short first = which >= 0 && which < NUMBER_OF_H3M_SCREENS ? remembered_first[which] : 0, visible = list->rows, k;
 	float list_color[4], list_offset[2];
 
 	widget_state(list->animation, TRUE, list_color, list_offset);
 	if (visible > rows)
 		visible = rows;
-	if (focus >= visible)
+	if (focus < first)
+		first = focus;
+	if (focus >= first + visible)
 		first = (short)(focus - visible + 1);
+	if (first > rows - visible)
+		first = (short)(rows - visible);
+	if (first < 0)
+		first = 0;
+	if (which >= 0 && which < NUMBER_OF_H3M_SCREENS)
+		remembered_first[which] = first;
 	for (k = 0; k < visible; k++)
 	{
 		short row = (short)(first + k), slot = which == _h3m_screen_main ? h3m_main_rows[row] : (short)k;

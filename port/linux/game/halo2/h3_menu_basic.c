@@ -2306,10 +2306,21 @@ static void roster_draw(float x, float y)
 
 static void list_draw(float x, float y, float width, short count, short focus, void (*row)(short k, char *text, long size, char *value, long value_size))
 {
-	short first = 0, k;
+	/* port: each screen's list keeps its scroll, moved only when the focus leaves the window (as c_gui_list_widget's
+	scroll follows its focus): a scroll taken from the focus alone put another row under a resting pointer, whose
+	hover then moved the focus and the scroll again */
+	static short basic_first[NUMBER_OF_BASIC_SCREENS];
+	short first = basic_first[basic.screen], k;
 
-	if (focus >= BASIC_ROWS_SHOWN)
+	if (focus < first)
+		first = focus;
+	if (focus >= first + BASIC_ROWS_SHOWN)
 		first = (short)(focus - BASIC_ROWS_SHOWN + 1);
+	if (first > count - BASIC_ROWS_SHOWN)
+		first = (short)(count > BASIC_ROWS_SHOWN ? count - BASIC_ROWS_SHOWN : 0);
+	if (first < 0)
+		first = 0;
+	basic_first[basic.screen] = first;
 	for (k = first; k < count && k < first + BASIC_ROWS_SHOWN; k++)
 	{
 		char text[128], value[64];
