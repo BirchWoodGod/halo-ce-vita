@@ -36,6 +36,11 @@ them (render.c's render_tuning), so every one goes as far as it can. The
 replays must log that the replay camera is on and the recording must not,
 so --display-extras fails on a build without debug.replay_camera.
 
+With --first-person-legs the recording is made with display.first_person_legs
+off and both replays with it on (port/linux/game/first_person_body.c): the
+player's own body is only drawn, so the hashes must still agree, and each
+replay's log must say it was drawn.
+
 With --host-rules every run plays with the host's own rules on
 (HOST_RULES_ON: items respawning every 5 seconds, the host spectating), the
 recording and both replays alike: they must still agree, and the recording
@@ -335,7 +340,8 @@ def compare(first_name, first, second_name, second):
 
 
 def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, seed=DEFAULT_SEED, local_players=1,
-              air_turn_aim=False, tuning_most=False, safe_zones=False, host_rules=False, display_extras=False):
+              air_turn_aim=False, tuning_most=False, safe_zones=False, host_rules=False, display_extras=False,
+              first_person_legs=False):
     """Records a game and replays it twice. Returns (problems, ticks compared).
     With air_turn_aim the recording is made with the host's 180 glitch fix on
     (network.air_turn_aim) and the replays are run with it off in their own
@@ -347,7 +353,8 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
     drawing moves, so the hashes must agree. With host_rules every run plays
     with HOST_RULES_ON, and the recording must have played them. With
     display_extras the replays turn on DISPLAY_EXTRAS, which change only the
-    view: the hashes must agree."""
+    view: the hashes must agree. With first_person_legs the recording is
+    made with display.first_person_legs off and the replays with it on."""
     os.makedirs(work, exist_ok=True)
     inputs = os.path.join(os.path.abspath(work), "inputs.bin")
     started = time.time()
@@ -363,6 +370,9 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
         replay_env = dict(replay_env or {}, **HOST_RULES_ON)
     if display_extras:
         replay_env = dict(replay_env or {}, **DISPLAY_EXTRAS)
+    if first_person_legs:
+        record_env = dict(record_env or {}, HALO_FIRST_PERSON_LEGS="false")
+        replay_env = dict(replay_env or {}, HALO_FIRST_PERSON_LEGS="true")
     record = play(binary, maps, work, "record", "record", inputs, game_map, ticks, seed, local_players,
         extra_env=record_env)
     replay_a = play(binary, maps, work, "replay-a", "replay", inputs, game_map, ticks, seed, local_players,
@@ -386,6 +396,11 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
                 text = output.read()
             if b"thinning=4(hand)" not in text or b"effects=minimal(hand)" not in text:
                 raise RuntimeError(f"{name}: didn't draw with the tuning at its most")
+    if first_person_legs:
+        for name in ("replay-a", "replay-b"):
+            with open(os.path.join(work, name, "out.log"), "rb") as output:
+                if b"first-person legs: drawn" not in output.read():
+                    raise RuntimeError(f"{name}: didn't draw the first-person legs")
     if host_rules:
         # (the game's own log, which has its silent lines)
         with open(os.path.join(work, "record", "saves", "logs", "debug.txt"), "rb") as output:
@@ -509,6 +524,21 @@ def test_determinism_with_the_display_extras(tmp_path):
     assert not problems, "\n".join(problems)
 
 
+def test_determinism_with_first_person_legs(tmp_path):
+    """pytest: replays drawn with display.first_person_legs on agree with a
+    recording drawn with it off, tick for tick (needs a build and maps, as
+    above)."""
+    import pytest
+
+    binary = os.environ.get("HALO_DETERMINISM_BINARY")
+    maps = os.environ.get("HALO_DETERMINISM_MAPS")
+    if not binary or not maps or not os.path.exists(binary) or \
+            not os.path.exists(os.path.join(maps, f"{DEFAULT_MAP}.map")):
+        pytest.skip("no build or maps (HALO_DETERMINISM_BINARY, HALO_DETERMINISM_MAPS)")
+    problems, _ = run_check(binary, maps, str(tmp_path), first_person_legs=True)
+    assert not problems, "\n".join(problems)
+
+
 def test_determinism_against_golden(tmp_path):
     """pytest: this build replays another build's kept games (--save-golden,
     HALO_DETERMINISM_GOLDEN) tick for tick (needs a build and maps, as above)."""
@@ -554,6 +584,8 @@ def main():
     parser.add_argument("--safe-zones", action="store_true",
         help="record with display.hud_safe_zone \"xbox\", replay with \"pc\" (split screen windows centered): "
         "they must agree")
+    parser.add_argument("--first-person-legs", action="store_true",
+        help="record with display.first_person_legs off, replay with it on: they must agree")
     parser.add_argument("--host-rules", action="store_true",
         help="record and replay with the host's own rules on (item respawn, host spectating): they must agree")
     parser.add_argument("--display-extras", action="store_true",
@@ -590,7 +622,7 @@ def main():
     try:
         problems, count = run_check(args.binary, args.maps, args.work, args.map, args.ticks, args.seed,
             args.local_players, args.air_turn_aim, args.tuning_most, args.safe_zones, args.host_rules,
-            args.display_extras)
+            args.display_extras, args.first_person_legs)
     except RuntimeError as error:
         log(str(error))
         return 1

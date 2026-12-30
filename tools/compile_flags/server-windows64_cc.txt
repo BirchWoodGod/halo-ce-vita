@@ -673,6 +673,8 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\developer_flames.c -> build\server-windows64\obj\port\linux\game\developer_flames.o
   port\linux\game\direct_join.c -> build\server-windows64\obj\port\linux\game\direct_join.o
   port\linux\game\discord_game.c -> build\server-windows64\obj\port\linux\game\discord_game.o
+  port\linux\game\first_person_body.c -> build\server-windows64\obj\port\linux\game\first_person_body.o
+  port\linux\game\first_person_body_rules.c -> build\server-windows64\obj\port\linux\game\first_person_body_rules.o
   port\linux\game\game_events.c -> build\server-windows64\obj\port\linux\game\game_events.o
   port\linux\game\game_list_claims.c -> build\server-windows64\obj\port\linux\game\game_list_claims.o
   port\linux\game\game_stats.c -> build\server-windows64\obj\port\linux\game\game_stats.o
