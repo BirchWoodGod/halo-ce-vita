@@ -31,6 +31,9 @@ a preset of its own the same way (config_lighting_shown).
 #ifdef HALO_CAPTURE
 #include "capture.h"
 #endif
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 
 #include <ctype.h>
 #include <stdio.h>
@@ -778,6 +781,19 @@ static void values_of(const struct settings_row *row, struct values *values)
 	values_mark_xbox(row, values);
 }
 
+#ifdef HALO_STEAM_DECK
+/* what the LCD Deck's 60 Hz SDR screen can't show: FRAME RATE's 90 and HDR's
+HDR DISPLAY (steam_deck_model.h; a file's runs as 60 or TONE MAPPED there,
+port_config.c). The OLED Deck has both */
+static int lcd_deck_hides(const struct settings_row *row, const char *choice)
+{
+	if (steam_deck_model() != STEAM_DECK_LCD)
+		return 0;
+	return (!strcmp(row->key, "display.max_fps") && !strcmp(choice, "90")) ||
+		(row->kind == _kind_hdr && !strcmp(choice, "hdr_display"));
+}
+#endif
+
 static void values_list(const struct settings_row *row, struct values *values)
 {
 	int index;
@@ -808,7 +824,13 @@ static void values_list(const struct settings_row *row, struct values *values)
 	case _kind_choices:
 	case _kind_hdr:
 		for (index = 0; row->choices[index]; index++)
+		{
+#ifdef HALO_STEAM_DECK
+			if (lcd_deck_hides(row, row->choices[index]))
+				continue;
+#endif
 			values_add(values, row->choices[index], row->names ? row->names[index] : NULL);
+		}
 		break;
 	case _kind_vsync:
 		values_add(values, "off", "OFF");

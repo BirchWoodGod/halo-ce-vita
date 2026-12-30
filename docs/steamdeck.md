@@ -77,12 +77,16 @@ In the Guide's **SETTINGS**:
 
 | Row | Setting | |
 | --- | --- | --- |
-| FRAME RATE | `display.max_fps` | 30, 40, 45, 60, 90 (the OLED Deck), or Display, which follows Steam's refresh slider |
+| FRAME RATE | `display.max_fps` | 30, 40, 45, 60, 90 (the OLED Deck only), or Display, which follows Steam's refresh slider |
 | V-SYNC | `display.vsync` | |
 | MENU FRAME RATE | `tuning.menu_fps` | 30 by default. OFF draws the menus at the game's rate |
 | FRAME WAIT | `tuning.frame_wait` | SLEEP by default, PRECISE as the other builds |
 | PRESET | `display.preset` | Performance turns the costly effects down |
-| HDR | `display.hdr` | HDR DISPLAY needs the OLED Deck and Steam's HDR on |
+| HDR | `display.hdr` | HDR DISPLAY is on the OLED Deck only, and needs Steam's HDR on |
+
+The LCD Deck's screen is 60 Hz and SDR, so its page doesn't offer 90 or HDR
+DISPLAY. A config.toml from an OLED Deck runs at 60 there, with HDR as TONE
+MAPPED, and keeps its values for the OLED Deck.
 
 For a lower resolution with FSR, set it in Steam: the game's **Properties >
 Game Resolution**, then the Quick Access menu's **Performance > Scaling
