@@ -27,6 +27,8 @@ BREAKABLE_SURFACES.C
 #include "structures/structure_bsp_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 
 /* ---------- structures */
 
@@ -139,6 +141,14 @@ void breakable_surfaces_initialize_for_new_map(
 		{
 			globals->breakable_surfaces[bsp_index][surface_index].vitality = 1.0f;
 		}
+	}
+
+	/* port: Stubbs mode only: the material types broken so far are
+	forgotten too, as the retail Stubbs game's are here (a new map, and the
+	scripts' breakable_surfaces_reset) */
+	if (stubbs_mode_active())
+	{
+		stubbs_functions_breakable_surfaces_reset();
 	}
 
 	return;
@@ -385,6 +395,20 @@ static void breakable_surface_effect(
 	struct collision_bsp *collision_bsp = global_collision_bsp_get();
 
 	match_assert("c:\\halo\\SOURCE\\physics\\breakable_surfaces.c", 251, damage_data);
+
+	/* port: Stubbs mode only: the retail Stubbs game notes the broken
+	surface's material type here, effects or none, for its scripts'
+	breakable_surfaces_broken (stubbs_functions.c) */
+	if (stubbs_mode_active() && collision_bsp_valid_surface_index(collision_bsp, seed_surface_index))
+	{
+		short material_index = TAG_BLOCK_GET_ELEMENT(&collision_bsp->surfaces, seed_surface_index, struct collision_surface)->material_index;
+
+		if (material_index >= 0 && material_index < structure_bsp->collision_materials.count)
+		{
+			stubbs_functions_breakable_surface_broken(TAG_BLOCK_GET_ELEMENT(&structure_bsp->collision_materials,
+				material_index, struct structure_collision_material)->runtime_physics_material_type);
+		}
+	}
 
 	if (breakable_surface_effect_enabled)
 	{
