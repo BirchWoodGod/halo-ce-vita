@@ -1221,6 +1221,12 @@ void game_dispose_from_old_map(
 	/* port: the map's Lua scripts' "unload", and they close
 	(port/linux/game/lua_scripting.c) */
 	lua_scripting_map_unload(); SERVER_BOTS(server_bots_map_disposed();)
+	/* port: and its film ends and is kept (port/linux/game/films.c) */
+	{
+		void film_record_game_end(void);
+
+		film_record_game_end();
+	}
 #ifdef HALO_XBOX_CONSOLE
 	/* port: and at its end, with the objects' peaks over it */
 	{

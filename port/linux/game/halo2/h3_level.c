@@ -141,6 +141,8 @@ An ODST map is known by its tag groups (achievements, 'achi'; AI globals,
 'aigl': Halo 3 has neither). HALO_H3_ODST=0: read as Halo 3 (the level
 refused, as before) */
 static boolean h3_odst;
+/* (the level last made: a multiplayer level of Halo 3's, kept - h3_level_direct_keep_save) */
+static boolean keep_made_multiplayer;
 /* (an Xbox 360 map, h3_x360.h: its resources' page data big-endian, swapped
 as it arrives) */
 static boolean h3_x360;
@@ -5215,6 +5217,9 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 /* Halo 3's team colours (the multiplayer globals'), read with the level: h3_level.h */
 float h3_level_team_colours[8][3];
 int h3_level_team_colour_count;
+/* (a dedicated server's kept level brings them back: h2_make_state.h) */
+H2_MAKE_STATE(h3_level_team_colours);
+H2_MAKE_STATE(h3_level_team_colour_count);
 
 /* the light an opaque cook-torrance (1) or two-lobe phong (2) material's AREA specular gives back, as
 a share of the light that falls on it - Halo 3 evaluates the level's lightprobe about the mirror direction (the
@@ -30967,6 +30972,8 @@ H3_ALIGN static boolean level_make(
 		goto done;
 	}
 	netgame_gather(build, kit, ng);
+	/* (a multiplayer level alone is kept: a mission's characters and scripts are not - h3_level_direct_keep_save) */
+	keep_made_multiplayer = ng->multiplayer && !h3_odst;
 	/* (a mission made in parts: h3_level_parts_state.inc) */
 	parts_mode = parts_wanted(ng->multiplayer, level_clusters.count) && level_clusters.made != NONE;
 	parts_made_last = parts_mode;
@@ -33351,8 +33358,9 @@ What a multiplayer level is once made: its tags in the tag cache (and the
 BSP made in place after them), its header, and its virtual file's ranges -
 the bytes kept in memory or in the spill, the kit pack's places, the BSP's
 place in the tag cache. A native bitmap's range is a dedicated server's
-zeros (h3_level_direct_read): none is kept. A level made in parts (a
-mission) is not kept */
+zeros (h3_level_direct_read): none is kept. A multiplayer level alone is
+kept: a mission's characters and scripts are not in it (one made in parts
+never was), nor ODST's */
 #include "h2_level_keep.h"
 
 enum
@@ -33487,7 +33495,7 @@ int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char
 	int ok;
 
 	pthread_mutex_lock(&direct.lock);
-	if (!direct.made || parts.on || make_part.active)
+	if (!direct.made || parts.on || make_part.active || !keep_made_multiplayer)
 	{
 		pthread_mutex_unlock(&direct.lock);
 		return FALSE;
@@ -33702,6 +33710,17 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 		free(h3_water_coordinates);
 		h3_water_coordinates = NULL;
 		h3_water_coordinates_side = 0;
+		/* (and the game as the make's gather leaves a multiplayer level: no mission, its machines from the map) */
+		{
+			void h3_characters_kept_level(struct h3_cache *cache);
+			char why[H3_CACHE_WHY_SIZE];
+			struct h3_cache *map = h3_cache_open(direct.maps_directory, name, why, sizeof(why));
+
+			if (!map)
+				platform_log("h3 level: %s: the kept level's map could not be opened for its machines: %s", name, why);
+			h3_characters_kept_level(map);
+			h3_cache_close(map);
+		}
 		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
 		h3_water_count_live = h3_water_count;
 		h3_water_commit();

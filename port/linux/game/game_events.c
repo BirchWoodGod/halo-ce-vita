@@ -76,6 +76,7 @@ death too, whether Delta Stats records or not; Halo 1's games send none) */
 #include "halo2/title_results.h"
 #endif
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,6 +149,7 @@ struct tracked
 	long unit_index;
 	long spawn_tick;
 	long next_position_tick;
+	long next_track_tick;
 	long next_ping_tick;
 	/* the ride under way: its vehicle, seat (EVENT_LOG_SEAT_*), the
 	vehicle's tag, and when it began */
@@ -611,6 +613,7 @@ static void begin_game(long tick)
 	game.start_time = event_upload_time() - (unsigned int)(tick / TICKS_PER_SECOND);
 	event_upload_random(id, sizeof(id));
 	event_log_set_capacity(event_upload_event_limit());
+	event_log_set_tracks(event_upload_track_milliseconds());
 	event_log_begin(&game, id);
 	csmemset(game_events.players, 0, sizeof(game_events.players));
 	for (index = 0; index < MAXIMUM_TRACKED; index++)
@@ -987,6 +990,21 @@ static void update_unit(struct tracked *tracked, struct player_datum *player, lo
 	{
 		record_simple(EVENT_LOG_POSITION, tracked->slot, tick, EVENT_LOG_NONE, 0, 0, position);
 		tracked->next_position_tick = tick + game_events.position_ticks;
+	}
+	/* and, with tracks asked for (the game viewer's), often, with the way
+	they aim */
+	if (positioned && tick >= tracked->next_track_tick)
+	{
+		long track_ticks = event_log_track_ticks();
+
+		if (track_ticks > 0)
+		{
+			real_vector3d const *aim = &unit->unit.aiming_vector;
+
+			event_log_track(tracked->slot, (int)tick, position,
+				(float)(atan2((double)aim->j, (double)aim->i) * (180.0 / 3.14159265358979323846)));
+			tracked->next_track_tick = tick + track_ticks;
+		}
 	}
 	(void)player_index;
 }

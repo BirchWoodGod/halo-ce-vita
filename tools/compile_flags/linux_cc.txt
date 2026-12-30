@@ -1,5 +1,5 @@
 # linux_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1414 units, 22 sets of flags (tools/compile_flags.py)
+# 1421 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -577,6 +577,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/server/host/server_moderation.c -> build/linux/obj/port/common/server/host/server_moderation.o
   port/common/server/host/server_reports.c -> build/linux/obj/port/common/server/host/server_reports.o
   port/common/server/host/server_shared_bans.c -> build/linux/obj/port/common/server/host/server_shared_bans.o
+  port/common/server/host/server_votes.c -> build/linux/obj/port/common/server/host/server_votes.o
   port/common/ui/game/console_shell.c -> build/linux/obj/port/common/ui/game/console_shell.o
   port/common/ui/game/controls_screen.c -> build/linux/obj/port/common/ui/game/controls_screen.o
   port/common/ui/game/duct_tape_logo.c -> build/linux/obj/port/common/ui/game/duct_tape_logo.o
@@ -608,6 +609,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/ambient_emitter_lighting.c -> build/linux/obj/port/linux/game/ambient_emitter_lighting.o
   port/linux/game/ammo_counter_falloff.c -> build/linux/obj/port/linux/game/ammo_counter_falloff.o
   port/linux/game/ammo_counter_lighting.c -> build/linux/obj/port/linux/game/ammo_counter_lighting.o
+  port/linux/game/appearance_sync.c -> build/linux/obj/port/linux/game/appearance_sync.o
   port/linux/game/audio_probe.c -> build/linux/obj/port/linux/game/audio_probe.o
   port/linux/game/authored_emitter_lighting.c -> build/linux/obj/port/linux/game/authored_emitter_lighting.o
   port/linux/game/browser_screen.c -> build/linux/obj/port/linux/game/browser_screen.o
@@ -627,6 +629,9 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/developer_flames.c -> build/linux/obj/port/linux/game/developer_flames.o
   port/linux/game/direct_join.c -> build/linux/obj/port/linux/game/direct_join.o
   port/linux/game/discord_game.c -> build/linux/obj/port/linux/game/discord_game.o
+  port/linux/game/films.c -> build/linux/obj/port/linux/game/films.o
+  port/linux/game/first_person_body.c -> build/linux/obj/port/linux/game/first_person_body.o
+  port/linux/game/first_person_body_rules.c -> build/linux/obj/port/linux/game/first_person_body_rules.o
   port/linux/game/game_events.c -> build/linux/obj/port/linux/game/game_events.o
   port/linux/game/game_list_claims.c -> build/linux/obj/port/linux/game/game_list_claims.o
   port/linux/game/game_stats.c -> build/linux/obj/port/linux/game/game_stats.o
@@ -692,6 +697,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/stats_log.c -> build/linux/obj/port/linux/game/stats_log.o
   port/linux/game/structure_culling.c -> build/linux/obj/port/linux/game/structure_culling.o
   port/linux/game/team_change.c -> build/linux/obj/port/linux/game/team_change.o
+  port/linux/game/title_profile.c -> build/linux/obj/port/linux/game/title_profile.o
   port/linux/game/titles.c -> build/linux/obj/port/linux/game/titles.o
   port/linux/game/view_dark.c -> build/linux/obj/port/linux/game/view_dark.o
   port/linux/game/voice_game.c -> build/linux/obj/port/linux/game/voice_game.o

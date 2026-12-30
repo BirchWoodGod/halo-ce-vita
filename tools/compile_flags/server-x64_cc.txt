@@ -1,5 +1,5 @@
 # server-x64_cc: $server-x64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1140 units, 19 sets of flags (tools/compile_flags.py)
+# 1147 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/platform_msvc_semantics.h -Ibuild/server-x64/lp64/port/linux/src -Ibuild/server-x64/lp64/port/linux/include -Ibuild/server-x64/lp64/port/third_party/tomlc17 -Ibuild/server-x64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/source/cseries -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -idirafter build/server-x64/lp64/port/include/xdk
   build/server-x64/generated/hud_hires_assets.c -> build/server-x64/obj/build/server-x64/generated/hud_hires_assets.o
@@ -371,6 +371,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/common/server/host/server_moderation.c -> build/server-x64/obj/port/common/server/host/server_moderation.o
   build/server-x64/lp64/port/common/server/host/server_reports.c -> build/server-x64/obj/port/common/server/host/server_reports.o
   build/server-x64/lp64/port/common/server/host/server_shared_bans.c -> build/server-x64/obj/port/common/server/host/server_shared_bans.o
+  build/server-x64/lp64/port/common/server/host/server_votes.c -> build/server-x64/obj/port/common/server/host/server_votes.o
   build/server-x64/lp64/port/common/ui/game/console_shell.c -> build/server-x64/obj/port/common/ui/game/console_shell.o
   build/server-x64/lp64/port/common/ui/game/controls_screen.c -> build/server-x64/obj/port/common/ui/game/controls_screen.o
   build/server-x64/lp64/port/common/ui/game/duct_tape_logo.c -> build/server-x64/obj/port/common/ui/game/duct_tape_logo.o
@@ -402,6 +403,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/server-x64/obj/port/linux/game/ambient_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/ammo_counter_falloff.c -> build/server-x64/obj/port/linux/game/ammo_counter_falloff.o
   build/server-x64/lp64/port/linux/game/ammo_counter_lighting.c -> build/server-x64/obj/port/linux/game/ammo_counter_lighting.o
+  build/server-x64/lp64/port/linux/game/appearance_sync.c -> build/server-x64/obj/port/linux/game/appearance_sync.o
   build/server-x64/lp64/port/linux/game/audio_probe.c -> build/server-x64/obj/port/linux/game/audio_probe.o
   build/server-x64/lp64/port/linux/game/authored_emitter_lighting.c -> build/server-x64/obj/port/linux/game/authored_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/browser_screen.c -> build/server-x64/obj/port/linux/game/browser_screen.o
@@ -421,6 +423,9 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/developer_flames.c -> build/server-x64/obj/port/linux/game/developer_flames.o
   build/server-x64/lp64/port/linux/game/direct_join.c -> build/server-x64/obj/port/linux/game/direct_join.o
   build/server-x64/lp64/port/linux/game/discord_game.c -> build/server-x64/obj/port/linux/game/discord_game.o
+  build/server-x64/lp64/port/linux/game/films.c -> build/server-x64/obj/port/linux/game/films.o
+  build/server-x64/lp64/port/linux/game/first_person_body.c -> build/server-x64/obj/port/linux/game/first_person_body.o
+  build/server-x64/lp64/port/linux/game/first_person_body_rules.c -> build/server-x64/obj/port/linux/game/first_person_body_rules.o
   build/server-x64/lp64/port/linux/game/game_events.c -> build/server-x64/obj/port/linux/game/game_events.o
   build/server-x64/lp64/port/linux/game/game_list_claims.c -> build/server-x64/obj/port/linux/game/game_list_claims.o
   build/server-x64/lp64/port/linux/game/game_stats.c -> build/server-x64/obj/port/linux/game/game_stats.o
@@ -486,6 +491,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/stats_log.c -> build/server-x64/obj/port/linux/game/stats_log.o
   build/server-x64/lp64/port/linux/game/structure_culling.c -> build/server-x64/obj/port/linux/game/structure_culling.o
   build/server-x64/lp64/port/linux/game/team_change.c -> build/server-x64/obj/port/linux/game/team_change.o
+  build/server-x64/lp64/port/linux/game/title_profile.c -> build/server-x64/obj/port/linux/game/title_profile.o
   build/server-x64/lp64/port/linux/game/titles.c -> build/server-x64/obj/port/linux/game/titles.o
   build/server-x64/lp64/port/linux/game/view_dark.c -> build/server-x64/obj/port/linux/game/view_dark.o
   build/server-x64/lp64/port/linux/game/voice_game.c -> build/server-x64/obj/port/linux/game/voice_game.o

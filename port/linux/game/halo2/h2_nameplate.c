@@ -32,7 +32,9 @@ bars the same way (h3_menu.c). Here that byte comes from Delta alone:
   too.
 
 Looks only: the level is no game state. Halo 2 also gated hidden playlists
-on the same byte (a hopper's required_level); this does not, yet. A build
+on the same byte (a hopper's required_level): OPTIMATCH does, from the
+local player's own checked grant (h2_match.c), and the site refuses a party
+with a member under it. A build
 without this drops kind 58 as a kind it does not know and draws the plain
 plate for everyone, as before.
 */

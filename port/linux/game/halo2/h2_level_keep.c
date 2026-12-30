@@ -38,6 +38,10 @@ first.
 /* (unistd.h's, which strict C hides when the port's prefix headers came first) */
 ssize_t readlink(char const *path, char *buffer, size_t size);
 #endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#endif
 
 /* (the C library's own heap and files: a kept level is the size of a
 level's tags, and its files are the server's own, never the mode's
@@ -1101,6 +1105,47 @@ void h2_level_keep_audit(char const *map_name)
 	}
 	if (maps)
 		fclose(maps);
+	if (out)
+		fclose(out);
+	platform_log("level keep: %s: the program's memory written to %s", map_name, out ? path : "(nowhere: it could not be written)");
+#elif defined(__APPLE__)
+	/* (macOS: the program's own __DATA segments - its data, bss and common -, at their offsets from its __TEXT
+	segment's address as linked: nm's addresses less __TEXT's) */
+	static int serial;
+	char const *folder = getenv("HALO_LEVEL_KEEP_AUDIT");
+	struct mach_header_64 const *header = (struct mach_header_64 const *)_dyld_get_image_header(0);
+	struct load_command const *command;
+	unsigned long long slide = (unsigned long long)_dyld_get_image_vmaddr_slide(0), text = 0;
+	char path[700];
+	unsigned long k;
+	FILE *out;
+	char *c;
+
+	if (!folder || !folder[0] || !map_name || !header || header->magic != MH_MAGIC_64)
+		return;
+	snprintf(path, sizeof(path), "%s/%02d-%s.bin", folder, serial++, map_name);
+	for (c = path + strlen(folder) + 1; *c; c++)
+		if (*c == '\\' || *c == '/' || *c == '@')
+			*c = '_';
+	out = fopen(path, "wb");
+	command = (struct load_command const *)(header + 1);
+	for (k = 0; k < header->ncmds; k++, command = (struct load_command const *)((char const *)command + command->cmdsize))
+		if (command->cmd == LC_SEGMENT_64 && !strcmp(((struct segment_command_64 const *)command)->segname, "__TEXT"))
+			text = ((struct segment_command_64 const *)command)->vmaddr;
+	command = (struct load_command const *)(header + 1);
+	for (k = 0; out && k < header->ncmds; k++, command = (struct load_command const *)((char const *)command + command->cmdsize))
+	{
+		struct segment_command_64 const *segment = (struct segment_command_64 const *)command;
+		unsigned long long relative, size;
+
+		if (command->cmd != LC_SEGMENT_64 || strncmp(segment->segname, "__DATA", 6) || !strcmp(segment->segname, "__DATA_CONST"))
+			continue;
+		relative = segment->vmaddr - text;
+		size = segment->vmsize;
+		fwrite(&relative, 8, 1, out);
+		fwrite(&size, 8, 1, out);
+		fwrite((void const *)(uintptr_t)(segment->vmaddr + slide), 1, (size_t)size, out);
+	}
 	if (out)
 		fclose(out);
 	platform_log("level keep: %s: the program's memory written to %s", map_name, out ? path : "(nowhere: it could not be written)");

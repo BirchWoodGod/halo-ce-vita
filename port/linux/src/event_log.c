@@ -159,6 +159,16 @@ struct text
 /* (the records wanted, apart from event_log: an initializer not zeros would
 put the whole of it in the data segment instead of bss) */
 static int event_log_capacity_wanted = EVENT_LOG_DEFAULT_EVENTS;
+static int event_log_track_milliseconds_wanted;
+
+/* a track's row */
+struct log_track
+{
+	int tick;
+	short player;
+	short facing;
+	float position[3];
+};
 
 static struct
 {
@@ -186,6 +196,13 @@ static struct
 	int players_full;
 	/* the game's first kill (First Strike) */
 	struct medal_game medal_game;
+
+	/* tracks (none: track_ticks 0) */
+	struct log_track *tracks;
+	int track_count;
+	int track_ticks;
+	int track_level;
+	int tracks_dropped;
 } event_log;
 
 /* ---------- private code */
@@ -696,6 +713,28 @@ static void write_kills(struct text *text)
 	text_append(text, "]");
 }
 
+/* tracks: [t, player, x, y, z, facing], only when asked for (a batch
+without them is as before) */
+static void write_tracks(struct text *text)
+{
+	int index, any;
+
+	if (!event_log.tracks || !event_log.track_ticks)
+		return;
+	text_append(text, ", \"tracks\": [");
+	for (index = 0, any = 0; index < event_log.track_count; index++)
+	{
+		struct log_track const *track = &event_log.tracks[index];
+
+		if (!valid_slot(track->player) || minimal_slot(track->player))
+			continue;
+		text_append(text, "%s[%.1f, %d, %.2f, %.2f, %.2f, %d]", !any ? "\n" : ",\n", seconds(track->tick), track->player,
+			world(track->position[0]), world(track->position[1]), world(track->position[2]), track->facing);
+		any = 1;
+	}
+	text_append(text, "]");
+}
+
 static void write_rows(struct text *text)
 {
 	int index, any, last_second;
@@ -1007,6 +1046,61 @@ void event_log_set_capacity(int capacity)
 		capacity > EVENT_LOG_MAXIMUM_EVENTS ? EVENT_LOG_MAXIMUM_EVENTS : capacity;
 }
 
+void event_log_set_tracks(int milliseconds)
+{
+	event_log_track_milliseconds_wanted = milliseconds < 0 ? 0 : milliseconds > 60000 ? 60000 : milliseconds;
+}
+
+int event_log_track_ticks(void)
+{
+	return event_log.recording && event_log.tracks ? event_log.track_ticks << event_log.track_level : 0;
+}
+
+/* (full) every other row of each player dropped, and the interval doubled */
+static void tracks_thin(void)
+{
+	unsigned char kept[EVENT_LOG_MAXIMUM_PLAYERS] = { 0 };
+	int index, count = 0;
+
+	for (index = 0; index < event_log.track_count; index++)
+	{
+		struct log_track const *track = &event_log.tracks[index];
+
+		if (track->player >= 0 && track->player < EVENT_LOG_MAXIMUM_PLAYERS && (kept[track->player]++ & 1))
+		{
+			event_log.tracks_dropped++;
+			continue;
+		}
+		event_log.tracks[count++] = *track;
+	}
+	event_log.track_count = count;
+	event_log.track_level++;
+}
+
+void event_log_track(int slot, int tick, float const position[3], float facing)
+{
+	struct log_track *track;
+
+	if (!event_log.tracks || !valid_slot(slot) || !position)
+		return;
+	if (event_log.track_count >= EVENT_LOG_MAXIMUM_TRACKS)
+		tracks_thin();
+	if (event_log.track_count >= EVENT_LOG_MAXIMUM_TRACKS)
+	{
+		event_log.tracks_dropped++;
+		return;
+	}
+	while (facing < 0.0f)
+		facing += 360.0f;
+	while (facing >= 360.0f)
+		facing -= 360.0f;
+	track = &event_log.tracks[event_log.track_count++];
+	track->tick = tick;
+	track->player = (short)slot;
+	track->facing = (short)(facing + 0.5f) % 360;
+	memcpy(track->position, position, sizeof(track->position));
+}
+
 void event_log_begin(struct event_log_game const *game, unsigned char const random_id[16])
 {
 	static char const digits[] = "0123456789abcdef";
@@ -1022,6 +1116,21 @@ void event_log_begin(struct event_log_game const *game, unsigned char const rand
 		if (!event_log.records)
 			event_log.capacity = 0;
 	}
+	/* (the tracks' rows only when asked for, kept from game to game too) */
+	if (event_log_track_milliseconds_wanted && !event_log.tracks)
+		event_log.tracks = malloc((size_t)EVENT_LOG_MAXIMUM_TRACKS * sizeof(*event_log.tracks));
+	if (!event_log_track_milliseconds_wanted && event_log.tracks)
+	{
+		free(event_log.tracks);
+		event_log.tracks = NULL;
+	}
+	event_log.track_count = 0;
+	event_log.track_level = 0;
+	event_log.tracks_dropped = 0;
+	event_log.track_ticks = !event_log_track_milliseconds_wanted ? 0 :
+		(event_log_track_milliseconds_wanted * EVENT_LOG_TICKS_PER_SECOND + 500) / 1000;
+	if (event_log.track_ticks < 1 && event_log_track_milliseconds_wanted)
+		event_log.track_ticks = 1;
 	event_log.recording = 1;
 	medal_game_reset(&event_log.medal_game);
 	event_log.game = *game;
@@ -1365,6 +1474,7 @@ char *event_log_finish(struct event_log_end const *end, char const *invite, int 
 	write_sessions(&text, end_tick);
 	write_kills(&text);
 	write_rows(&text);
+	write_tracks(&text);
 	text_append(&text, ", \"limits\": {\"events\": %d, \"capacity\": %d, \"sample_seconds\": %u, \"dropped\": {",
 		event_log.count, event_log.capacity, 1u << event_log.sample_level);
 	for (index = 0, any = 0; index < EVENT_LOG_NUMBER_OF_TYPES; index++)
@@ -1374,8 +1484,14 @@ char *event_log_finish(struct event_log_end const *end, char const *invite, int 
 		text_append(&text, "%s\"%s\": %d", any ? ", " : "", event_names[index], event_log.dropped[index]);
 		any = 1;
 	}
-	text_append(&text, "}, \"players_dropped\": %d, \"tags_dropped\": %d}}\n", event_log.players_full,
+	text_append(&text, "}, \"players_dropped\": %d, \"tags_dropped\": %d", event_log.players_full,
 		event_log.tags_full);
+	/* (with tracks asked for: their limits) */
+	if (event_log.tracks && event_log.track_ticks)
+		text_append(&text, ", \"tracks\": {\"rows\": %d, \"most\": %d, \"seconds\": %.2f, \"dropped\": %d}",
+			event_log.track_count, EVENT_LOG_MAXIMUM_TRACKS,
+			(double)(event_log.track_ticks << event_log.track_level) / EVENT_LOG_TICKS_PER_SECOND, event_log.tracks_dropped);
+	text_append(&text, "}}\n");
 	if (final)
 	{
 		event_log.count = 0;

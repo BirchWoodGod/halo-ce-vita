@@ -246,8 +246,8 @@ boolean game_state_persistent_storage_exists(void)
 	return TRUE;
 }
 
-#include "title_profile.h"
-#include "appearance_sync.h"
+#include "../title_profile.h"
+#include "../appearance_sync.h"
 
 /* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
 the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags
@@ -298,7 +298,7 @@ void matrix4x3_multiply_orientation(real_matrix4x3 const *parent, real_orientati
 	matrix4x3_multiply(parent, result, result);
 }
 
-#ifdef __linux__
+#if defined(__linux__) && (defined(__GLIBC__) || defined(__BIONIC__))
 /* (glibc 2.33's mallinfo2, which the level builder's memory log asks for: the
 portable build's glibc 2.31 has only mallinfo, whose counts are int) */
 struct h2_port_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
@@ -320,6 +320,18 @@ struct h2_port_mallinfo2 h2_port_mallinfo2(void)
 	info.uordblks = (unsigned)old.uordblks;
 	info.fordblks = (unsigned)old.fordblks;
 	info.keepcost = (unsigned)old.keepcost;
+	return info;
+}
+#elif defined(__linux__)
+/* (musl, the static server's C library: no mallinfo of any kind; the memory
+logs read zero, as on hosts other than Linux) */
+struct h2_port_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
+struct h2_port_mallinfo2 h2_port_mallinfo2(void) __asm__("mallinfo2");
+struct h2_port_mallinfo2 h2_port_mallinfo2(void)
+{
+	struct h2_port_mallinfo2 info;
+
+	memset(&info, 0, sizeof(info));
 	return info;
 }
 #endif

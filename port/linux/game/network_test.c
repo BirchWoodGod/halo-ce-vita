@@ -167,6 +167,7 @@ network_test_update, which does nothing there */
 #include "mcc_grenades.h"
 #endif
 #include "network_distributed.h"
+#include "chat.h" /* HALO_NETWORK_TEST_SAY's lines */
 #include "devices/device_definitions.h"
 #include "units/bipeds.h"
 #include "units/units.h"
@@ -262,6 +263,11 @@ static struct
 	short map_entry;
 	real postgame_seconds;
 	boolean game_over;
+	/* HALO_NETWORK_TEST_SAY's lines ("20:!1;45:!yes": the seconds since the
+	test began, then the line, said to everyone), the seconds so far, and
+	where the next is in the list */
+	real say_seconds;
+	long say_next;
 	real start_delay;
 	real menu_seconds;
 	boolean set_up;
@@ -1514,7 +1520,16 @@ static void network_test_vehicle_approach(
 		/* (the same vehicle on every machine: the lowest index) */
 		real distance = (real)DATUM_INDEX_TO_ABSOLUTE_INDEX(vehicles.index);
 
+		short seat_index;
+		boolean drivable = FALSE;
+
 		if (vehicle->unit.driver_object_index != NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
+			continue;
+		/* (one with a driver's seat: a turret's gunner is no driver - Containment's turrets, the lowest
+		indexes there, left the test with "no vehicle" beside its Warthogs and Banshees) */
+		for (seat_index = 0; seat_index < unit_definition_get(object_get(vehicles.index)->definition_index)->unit.seats.count && !drivable; seat_index++)
+			drivable = unit_seat_is_driver(vehicles.index, seat_index);
+		if (!drivable)
 			continue;
 		if (nearest_index == NONE || distance < nearest_distance)
 		{
@@ -2459,7 +2474,7 @@ its last player a step in front of its first; from its second to its fifth
 the striking machine's player (the host's in even intervals, the joining
 machine's in odd ones) faces the other and holds the melee button, as a
 player does */
-static void network_test_melee(
+HALO2(static boolean network_test_melee_back(long player_index) { char const *setting = getenv("HALO_NETWORK_TEST_MELEE_BACK"); return setting && setting[0] && atol(setting) == (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index); }) static void network_test_melee(
 	void)
 {
 	long interval = MAX(TICKS_PER_SECOND * 6, (long)(network_test.melee_interval * TICKS_PER_SECOND));
@@ -2484,19 +2499,19 @@ static void network_test_melee(
 		if (iterator.datum_index != local_player_index && player->unit_index != NONE && !target)
 			target = player;
 	}
-	if (network_test.mode == _network_test_host && phase < TICKS_PER_SECOND && first && last != first &&
+	if ((network_test.mode == _network_test_host HALO2(|| network_test.mode == _network_test_watch)) && phase < TICKS_PER_SECOND && first && last != first && /* port (Halo 2 and Halo 3 modes: a dedicated server's too, which brings them together) */
 		first->unit_index != NONE && last->unit_index != NONE)
 	{
 		struct object_datum *center = object_get(first->unit_index);
 		real_point3d position = center->object.position;
 
-		position.x += center->object.forward.i * 0.8f;
-		position.y += center->object.forward.j * 0.8f;
+		position.x += center->object.forward.i * HALO2_ELSE(getenv("HALO_NETWORK_TEST_MELEE_GAP") ? (real)atof(getenv("HALO_NETWORK_TEST_MELEE_GAP")) : 0.8f, 0.8f); /* port (HALO_NETWORK_TEST_MELEE_GAP: how far in front, for a lunge) */
+		position.y += center->object.forward.j * HALO2_ELSE(getenv("HALO_NETWORK_TEST_MELEE_GAP") ? (real)atof(getenv("HALO_NETWORK_TEST_MELEE_GAP")) : 0.8f, 0.8f);
 		position.z += 0.1f;
 		object_set_position(last->unit_index, &position, NULL, NULL);
 	}
 	/* (the struck player faces the blow too) */
-	if (window && target && local_player_index != NONE && player_get(local_player_index)->unit_index != NONE)
+	if ((window HALO2(|| network_test_melee_back(local_player_index))) && target && local_player_index != NONE && player_get(local_player_index)->unit_index != NONE)
 	{
 		struct object_datum *unit = object_get(player_get(local_player_index)->unit_index);
 		struct object_datum *target_object = object_get(target->unit_index);
@@ -2506,8 +2521,8 @@ static void network_test_melee(
 		direction.j = target_object->object.bounding_sphere_center.y - unit->object.bounding_sphere_center.y;
 		direction.k = target_object->object.bounding_sphere_center.z - unit->object.bounding_sphere_center.z;
 		if (normalize3d(&direction) > 0.0f)
-			player_control_set_facing(0, &direction);
-		if (!striking)
+			player_control_set_facing(0, HALO2_ELSE(network_test_melee_back(local_player_index) ? (direction.i = -direction.i, direction.j = -direction.j, direction.k = 0.0f, &direction) : &direction, &direction)); /* port (HALO_NETWORK_TEST_MELEE_BACK=N: player N turns his back and strikes no one, for an assassination) */
+		if (!striking HALO2(|| network_test_melee_back(local_player_index)))
 		{
 			logged = FALSE;
 			test_input_hold_melee(FALSE);
@@ -2746,6 +2761,44 @@ static boolean network_test_join_game(void)
 	return TRUE;
 }
 
+/* HALO_NETWORK_TEST_SAY's next line, once its time has come (a joining
+copy's: the tests of the server's chat votes, tools/test_server_votes_loopback.py) */
+static void network_test_say(
+	real seconds)
+{
+	char const *list = getenv("HALO_NETWORK_TEST_SAY");
+	char line[128];
+	long at;
+	long length;
+	char const *colon;
+	char const *end;
+
+	if (!list || !list[network_test.say_next])
+		return;
+	network_test.say_seconds += seconds;
+	at = atol(list + network_test.say_next);
+	if ((real)at > network_test.say_seconds)
+		return;
+	colon = strchr(list + network_test.say_next, ':');
+	if (!colon)
+	{
+		network_test.say_next = (long)strlen(list);
+		return;
+	}
+	end = strchr(colon + 1, ';');
+	length = end ? (long)(end - colon - 1) : (long)strlen(colon + 1);
+	if (length > (long)sizeof(line) - 1)
+		length = (long)sizeof(line) - 1;
+	csmemcpy(line, colon + 1, (size_t)length);
+	line[length] = 0;
+	network_test.say_next = end ? (long)(end - list + 1) : (long)strlen(list);
+	if (line[0])
+	{
+		platform_log("network test: says %s", line);
+		chat_test_say(line);
+	}
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -2757,6 +2810,8 @@ void network_test_update(
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)
 		return;
+	if (network_test.mode == _network_test_join)
+		network_test_say(seconds);
 #ifdef HALO_GAME_BROWSER
 	network_test_password();
 #endif
@@ -2917,7 +2972,7 @@ void network_test_update(
 		network_test_bomb_save();
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
-		network_test_melee();
+		network_test_melee(); HALO2(if (game_in_progress() && !main_menu_loaded) { void h3_hitreg_test_update(boolean host); /* port (HALO_NETWORK_TEST_DUEL: player 0 shoots player 1, halo3/h3_hitreg.c) */ h3_hitreg_test_update(network_test.mode == _network_test_host || network_test.mode == _network_test_watch); })
 	/* (the host's game left, wherever it is - the lobby, the game, the scores -, as leaving it from the menus
 	does: the next frame ends the game and lets go of its server, which tells its clients it is going down in the
 	lobby and at the scores) */

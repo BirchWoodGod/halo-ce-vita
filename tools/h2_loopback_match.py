@@ -49,6 +49,16 @@ and pick it, as a player does (the network test's browse:join): the list
 shows it as a Halo 2 game, and picking it starts the game again in Halo 2
 mode, which joins it by its invite.
 
+--latency-ms N puts a UDP delay proxy (tools/udp_delay_proxy.py) between the
+clients and the server: a round trip of N ms, half each way, with
+--jitter-ms J more or less on each datagram (J/2 each way, kept in order).
+The clients' game ports go to the port base + 100 (5250 with no
+--port-base), where the proxy listens and forwards each to the server's own
+(the base, or 5150), so every client's datagrams, the game's and Delta
+Peer's, cross it; the clients ask the server at its address
+(HALO_NETWORK_TEST_ADDRESS). The proxy's stats are in proxy.log. Halo 1
+clients (--halo1-clients) and --game-list games don't take it.
+
 --input sets a client's scripted pad (HALO_TEST_INPUT) for all clients, and
 --env NAME=VALUE (repeatable) adds settings to every copy, --server-env and
 --client-env to one side (HALO_TEST_COMMANDS for screenshots, say).
@@ -194,6 +204,8 @@ def timed_entries(entries, timed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", required=True, help="the game's executable (a --halo2 build)")
+    parser.add_argument("--server-game", help="the server's executable when not --game's (the dedicated server's "
+                        "own build, build/server-x64/chupathingyce-server)")
     parser.add_argument("--title", type=int, choices=(1, 2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
                         "or 3 (Halo 3); 1: a Halo 1 game on the same build, no mode picked (what a Halo 1 game "
                         "sends, HALO_NET_KIND_LOG=1)")
@@ -248,6 +260,10 @@ def main():
                         "up (no network test)")
     parser.add_argument("--port-base", type=int, default=0, metavar="N",
                         help="every copy's game ports moved to N on (HALO_TEST_PORT_BASE; 0: 5150)")
+    parser.add_argument("--latency-ms", type=float, default=0.0,
+                        help="a round trip this long between the clients and the server (tools/udp_delay_proxy.py)")
+    parser.add_argument("--jitter-ms", type=float, default=0.0,
+                        help="with --latency-ms: each datagram's round trip this much more or less (half each way)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
@@ -361,8 +377,25 @@ def main():
         **pairs(args.server_env),
     }, pack)
     with open(server_folder / "out.log", "w") as log:
-        processes.append(subprocess.Popen([game], cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
+        processes.append(subprocess.Popen([str(Path(args.server_game).resolve()) if args.server_game else game],
+                                          cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
     server_process = processes[-1]
+    # (--latency-ms: the proxy between the clients' port base and the server's)
+    client_port_base = 0
+    if args.latency_ms > 0 or args.jitter_ms > 0:
+        if args.game_list or args.halo1_clients:
+            parser.error("--latency-ms takes neither --game-list nor --halo1-clients")
+        server_base = PORT_BASE or 5150
+        client_port_base = server_base + 100
+        with open(work / "proxy.log", "w") as log:
+            processes.append(subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve().parent / "udp_delay_proxy.py"), "--host", server_address,
+                 "--delay-ms", str(args.latency_ms / 2), "--jitter-ms", str(args.jitter_ms / 2), "--tcp",
+                 "--log", str(work / "proxy.log"),
+                 *[arg for port in range(40) for arg in ("--map", f"{client_port_base + port}:{server_base + port}")]],
+                stdout=log, stderr=subprocess.STDOUT))
+        print(f"proxy: pid {processes[-1].pid}, a round trip of {args.latency_ms:g} ms +- {args.jitter_ms:g}; "
+              f"clients' ports from {client_port_base}, the server's from {server_base}", flush=True)
     print(f"server: pid {processes[-1].pid}, {' / '.join(entries.split(chr(10))[:-1])}; logs in {server_folder}",
           flush=True)
     time.sleep(args.server_start)
@@ -391,6 +424,8 @@ def main():
             "HALO_NET_ADDRESS": address,
             "HALO_NET_BROADCAST": address if not address.startswith("127.") else server_address,
             **({"HALO_NETWORK_TEST": "", "HALO_TITLE_JOIN": invite} if invite else {}),
+            **({"HALO_TEST_PORT_BASE": str(client_port_base), "HALO_NETWORK_TEST_ADDRESS": server_address}
+               if client_port_base else {}),
             **pairs(value for value in args.client_env or [] if not value.startswith("@")),
             # (@N:NAME=VALUE: client N's alone - a second client's own emblem, say)
             **pairs(value.split(":", 1)[1] for value in args.client_env or []
@@ -455,7 +490,8 @@ def main():
                   "(another copy of the game on this machine) may have joined; check the server's debug.txt", flush=True)
     except OSError:
         pass
-    names = (["broker", "list"] if args.game_list else []) + ["server"] + [f"client-{n}" for n in range(1, args.clients + 1)]
+    names = ((["broker", "list"] if args.game_list else []) + ["server"] + (["proxy"] if client_port_base else []) +
+             [f"client-{n}" for n in range(1, args.clients + 1)])
     for name, process in zip(names, processes):
         print(f"{name}: exit {process.returncode}")
     print(f"logs: {work}/*/out.log and */logs/debug.txt; compare with: grep 'network test' {work}/*/out.log")

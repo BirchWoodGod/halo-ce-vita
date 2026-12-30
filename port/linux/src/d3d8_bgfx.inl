@@ -314,6 +314,81 @@ again, so each calls bgfx's) */
 #define bgfx_destroy_dynamic_index_buffer(handle) \
 	(bg_churn.frame_freed++, bgfx_destroy_dynamic_index_buffer(handle))
 
+/* display.anti_aliasing's resolves, counted for debug.gpu_stats: bgfx
+resolves a multisampled frame buffer's samples into its texture when a view
+after it draws into another frame buffer (and at the frame's end), however
+many views in a row drew into it, and the next view that draws into it
+again loads its samples back. Each view's frame buffer and whether it drew
+this frame are kept as they are set, and bg_msaa_frame walks the frame's
+views in their order (the sun's shadow views, drawn first, are no
+multisampled ones) */
+#define BG_MSAA_VIEWS 4096
+#define BG_MSAA_FRAME_BUFFERS 4096
+static struct
+{
+	uint16_t framebuffer[BG_MSAA_VIEWS];
+	/* the frame (+1) a view drew in, and a frame buffer was resolved in */
+	unsigned long drawn[BG_MSAA_VIEWS], resolved[BG_MSAA_FRAME_BUFFERS];
+	unsigned char samples[BG_MSAA_FRAME_BUFFERS];
+	unsigned long frame;
+	/* since debug.gpu_stats's last line */
+	unsigned long resolves, targets, most;
+} bg_msaa;
+
+static void bg_msaa_frame_buffer_samples(bgfx_frame_buffer_handle_t framebuffer, int samples)
+{
+	if (framebuffer.idx < BG_MSAA_FRAME_BUFFERS)
+		bg_msaa.samples[framebuffer.idx] = (unsigned char)(samples > 1 ? samples : 0);
+}
+
+static void bg_msaa_view_frame_buffer(bgfx_view_id_t view, bgfx_frame_buffer_handle_t framebuffer)
+{
+	if (view < BG_MSAA_VIEWS)
+		bg_msaa.framebuffer[view] = framebuffer.idx;
+	bgfx_set_view_frame_buffer(view, framebuffer);
+}
+
+static void bg_msaa_view_drawn(bgfx_view_id_t view)
+{
+	if (view < BG_MSAA_VIEWS)
+		bg_msaa.drawn[view] = bg_msaa.frame + 1;
+}
+
+/* (bg_present, the frame submitted) its resolves */
+static void bg_msaa_frame(void)
+{
+	unsigned long view, resolves = 0, targets = 0, stamp = bg_msaa.frame + 1;
+	uint16_t last = UINT16_MAX;
+
+	for (view = 0; view < BG_MSAA_VIEWS; view++)
+	{
+		uint16_t framebuffer = bg_msaa.framebuffer[view];
+
+		if (bg_msaa.drawn[view] != stamp || framebuffer == last)
+			continue;
+		last = framebuffer;
+		if (framebuffer >= BG_MSAA_FRAME_BUFFERS || !bg_msaa.samples[framebuffer])
+			continue;
+		resolves++;
+		if (bg_msaa.resolved[framebuffer] != stamp)
+		{
+			bg_msaa.resolved[framebuffer] = stamp;
+			targets++;
+		}
+	}
+	bg_msaa.resolves += resolves;
+	bg_msaa.targets += targets;
+	if (resolves > bg_msaa.most)
+		bg_msaa.most = resolves;
+	bg_msaa.frame++;
+}
+
+#define bgfx_set_view_frame_buffer(view, framebuffer) bg_msaa_view_frame_buffer(view, framebuffer)
+#define bgfx_submit(view, ...) (bg_msaa_view_drawn(view), bgfx_submit(view, __VA_ARGS__))
+#define bgfx_touch(view) (bg_msaa_view_drawn(view), bgfx_touch(view))
+#define bgfx_destroy_frame_buffer(handle) \
+	(bg_msaa_frame_buffer_samples(handle, 0), bgfx_destroy_frame_buffer(handle))
+
 
 /* a 2D copy of width x height from the source's top left (mip level) to the
 destination's (bgfx's texture regions) */
@@ -906,6 +981,10 @@ static struct
 	/* a player's screenshot taken from the back buffer (bg_capture's
 	readback), as the HDR10 window cannot be read as 8 bits */
 	BOOL capture_for_shot;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end's still of its background level: the same readback, handed to h3_front_scene.inc) */
+	BOOL capture_for_menu;
+#endif
 	/* the quads that are drawn every frame, kept out of the frame's transient
 	vertices: when a busy view used those up, the present drew only its
 	clear, and the whole window went black (#1047). The present's is the
@@ -1678,6 +1757,77 @@ static BOOL bg_dxbc_available(void)
 	if (!bg_d3d_compiler)
 		platform_log("bgfx: Direct3D %s needs d3dcompiler_47.dll, which is missing", bg_d3d12 ? "12" : "11");
 	return bg_d3d_compiler != NULL;
+}
+
+/* the vendor of the GPU Direct3D starts on, the first adapter DXGI lists
+that is not Windows' software one (bgfx's pick when no vendor is asked
+for), or 0. DXGI's factory and adapter, declared here as the blobs are: the
+table's places are IDXGIFactory's EnumAdapters and IDXGIAdapter's GetDesc,
+whose DXGI_ADAPTER_DESC has the vendor after 128 wide characters */
+struct bg_dxgi_object;
+struct bg_dxgi_table
+{
+	long (__stdcall *query_interface)(struct bg_dxgi_object *self, const void *id, void **out);
+	unsigned long (__stdcall *add_reference)(struct bg_dxgi_object *self);
+	unsigned long (__stdcall *release)(struct bg_dxgi_object *self);
+	void *object_calls[4];
+	/* (the factory's EnumAdapters, or the adapter's EnumOutputs) */
+	long (__stdcall *enumerate)(struct bg_dxgi_object *self, unsigned index, struct bg_dxgi_object **out);
+	/* (the adapter's GetDesc) */
+	long (__stdcall *describe)(struct bg_dxgi_object *self, void *description);
+};
+struct bg_dxgi_object
+{
+	const struct bg_dxgi_table *table;
+};
+
+static unsigned bg_dxgi_vendor(void)
+{
+	static int known;
+	static unsigned found;
+
+	/* IDXGIFactory1's ID */
+	static const unsigned char factory_id[16] = { 0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25,
+		0x3c, 0x83, 0xd1, 0xb3, 0x87 };
+	long (__stdcall *create_factory)(const void *id, void **out);
+	struct bg_dxgi_object *factory = NULL, *adapter;
+	void *library = win32_system_library("dxgi.dll");
+	unsigned index, vendor = 0;
+
+	/* (once: the RENDERER row asks too) */
+	if (known)
+		return found;
+	known = 1;
+	if (!library)
+		return 0;
+	create_factory = (long (__stdcall *)(const void *, void **))SDL_LoadFunction((SDL_SharedObject *)library,
+		"CreateDXGIFactory1");
+	if (!create_factory || create_factory(factory_id, (void **)&factory) < 0 || !factory)
+		return 0;
+	for (index = 0; !vendor && factory->table->enumerate(factory, index, &adapter) >= 0; index++)
+	{
+		/* (DXGI_ADAPTER_DESC: its 128 characters, then the vendor) */
+		unsigned char description[512];
+
+		if (adapter->table->describe(adapter, description) >= 0)
+		{
+			unsigned id;
+
+			memcpy(&id, description + 256, sizeof(id));
+			if (id != 0x1414)
+				vendor = id;
+		}
+		adapter->table->release(adapter);
+	}
+	factory->table->release(factory);
+	found = vendor;
+	return vendor;
+}
+
+/* config_renderer_nvidia's (sdl_platform.c sets it) */
+int bg_windows_nvidia(void)
+{
+	return bg_dxgi_vendor() == 0x10de;
 }
 
 /* the DXBC for the HLSL (malloc'd, *size its bytes), or NULL with why */
@@ -3844,6 +3994,8 @@ static bgfx_frame_buffer_handle_t bg_framebuffer_get(struct bg_target *color, st
 	entry->handle = bgfx_create_frame_buffer_from_handles(count, attachments, false);
 	if (!BGFX_HANDLE_IS_VALID(entry->handle))
 		bg_log_once("a frame buffer bgfx would not make");
+	else
+		bg_msaa_frame_buffer_samples(entry->handle, color ? color->samples : depth->samples);
 	entry->next = bg.framebuffers;
 	bg.framebuffers = entry;
 	return entry->handle;
@@ -5007,7 +5159,10 @@ static void bg_uniforms_send(BOOL all)
 {
 	unsigned long index, offset = 0;
 
-	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view)
+	/* (and every draw on Direct3D 12, as before 0.9.3a: its frames there
+	flashed white on NVIDIA's cards, #4712, and the changed-only sends were
+	never tried on it) */
+	if (!bg_uniforms_sent.valid || bg_uniforms_sent.view != bg.view || bg_d3d12)
 		all = TRUE;
 	for (index = 0; index < BG_UNIFORM_MODEL_LIGHTS; index++)
 	{
@@ -6962,6 +7117,7 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 			(count < 2 || BGFX_HANDLE_IS_VALID(attachments[1])) ?
 			bgfx_create_frame_buffer_from_handles(count, attachments, true) :
 			(bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+	bg_msaa_frame_buffer_samples(buffers[color][depth].handle, samples);
 	}
 	*samples_out = samples;
 	return buffers[color][depth].handle;
@@ -12057,6 +12213,21 @@ static void bg_present(void)
 		}
 	}
 #endif
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (Halo 3's own front end, h3_front_scene.inc: its background level's frame as drawn, without the overlay, read back
+	once a shot to be shown again as a still while the menus come back - asked for only there; asked again next frame
+	while another read-back is under way) */
+	{
+		int h3_front_frame_wanted(void);
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+
+		if (back_buffer && !bg.capture_pending && h3_front_frame_wanted() && bg_capture_frame(back_buffer))
+		{
+			bg.capture_for_shot = FALSE;
+			bg.capture_for_menu = TRUE;
+		}
+	}
+#endif
 #ifdef HALO_CAPTURE
 	/* (a player's screenshot: the window as shown, so only a frame that
 	goes to it with a picture, which bg_blit leaves out of a minimized
@@ -12085,6 +12256,8 @@ static void bg_present(void)
 #endif
 
 		frame_number = bgfx_frame(BGFX_FRAME_NONE);
+		if (debug_settings.statistics)
+			bg_msaa_frame();
 		bg_frame_out();
 		if (draw_hash_enabled())
 			bg_rd_hash_present();
@@ -12152,6 +12325,18 @@ static void bg_present(void)
 	}
 	if (frame_number >= bg.capture_ready && bg.capture_pending)
 	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (bg.capture_for_menu)
+		{
+			void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra);
+
+			h3_front_frame_taken(bg.capture_pixels, (long)bg.capture_width, (long)bg.capture_height, TRUE);
+			bg.capture_pending = FALSE;
+			bg.capture_for_menu = FALSE;
+		}
+		else
+		{
+#endif
 #ifdef HALO_CAPTURE
 		if (bg.capture_for_shot)
 		{
@@ -12176,6 +12361,9 @@ static void bg_present(void)
 			(uint32_t)(bg.capture_width * bg.capture_height * 4), false);
 		bg.capture_pending = FALSE;
 		bg.capture_for_shot = FALSE;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		}
+#endif
 	}
 #ifdef HALO_CAPTURE
 	if (bg.shot_pending && bg.shot_pixels)
@@ -12231,6 +12419,10 @@ static void bg_present(void)
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 		bg_view_stats_log();
 #endif
+		if (bg_msaa.resolves)
+			platform_log("bgfx frame %lu: multisampled targets resolved %.1f times a frame (%.1f targets, the most "
+				"in a frame %lu)", device.frame, bg_msaa.resolves / 60.0, bg_msaa.targets / 60.0, bg_msaa.most);
+		bg_msaa.resolves = bg_msaa.targets = bg_msaa.most = 0;
 		bg.stat_vertex_made = bg.stat_vertex_dropped = bg.stat_vertex_updated = 0;
 		bg.stat_frame_wait = 0.0;
 		bg.stat_cached_vertices = bg.stat_streamed_vertices = 0;
@@ -12966,6 +13158,17 @@ static BOOL bg_initialize(void)
 			int failed[NUMBER_OF_BG_BACKENDS], chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
 #ifdef _WIN32
+			/* (Direct3D 12 on NVIDIA's cards flashed whole frames white and
+			pulsed in 0.9.3a, #4712 and #4403: Direct3D 11 there while the
+			setting follows the default, as display.vulkan_blocklist leaves
+			out Vulkan drivers known to be broken. A file that names "d3d12"
+			gets it) */
+			config_renderer_nvidia = bg_windows_nvidia;
+			if (strcmp(config_renderer_shown(), renderer))
+			{
+				platform_log("bgfx: NVIDIA: Direct3D 11 by default; set renderer = \"d3d12\" to choose it");
+				renderer = "d3d11";
+			}
 			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
 #else
 			count = bg_backend_chain(renderer, 0, BG_HAS_GL, chain);

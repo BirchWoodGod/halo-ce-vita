@@ -3,7 +3,8 @@ H3_SPEC_WEAPONS.C
 
 port: Halo 3's player weapon and damage rules, as measured on the original
 game and read from its weapon and character data (one function a rule),
-written clean-room.
+written clean-room; the aim assist's magnetism that waits for the zoom is
+from Aaron Summers' Halo 3 decomp (f0728e3), cited where it is.
 On a Halo 3 level only (h3_spec_rules:
 HALO_H3_SPEC_RULES=0 turns every rule here off too); each rule group has
 its own switch, HALO_H3_SPEC_<GROUP>=0 off / =1 on, its default below.
@@ -57,6 +58,7 @@ and after, in points) logged - for probing these rules.
 #include "units/bipeds.h"
 #include "h3_spec_rules.h"
 #include "game/aim_assist.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -980,7 +982,11 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	char const *name;
 	real flown, s;
 	long i;
+	void h3_hitreg_note_impact(long projectile_index, real_point3d const *point);
 
+	/* (each impact's projectile, for the host's part of hit registration:
+	h3_hitreg.c) */
+	h3_hitreg_note_impact(projectile_index, point);
 	if (!(sw_on(_sw_falloff) || sw_on(_sw_pellets)) || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
 		return scale;
 	/* (the weapon that fired it: its owner's weapon in hand is not known
@@ -1046,12 +1052,17 @@ static struct
 	{
 		char name[48];
 		real autoaim_start, magnetism_start;
+		unsigned long secondary_flags;
 	} weapons[SW_AIM_WEAPONS];
 	/* (the weapon whose parameters aim_assist.c last took: those parameters, and its distances scaled as they are) */
 	boolean current;
 	struct aim_assist_parameters parameters;
 	real autoaim_start, magnetism_start;
+	/* (that weapon magnetizes only zoomed and is not zoomed: no magnetism) */
+	boolean no_magnetism;
 } sw_aim;
+/* (the make's: each weapon's falloff, noted as it is made - a kept level brings them back, h2_make_state.h) */
+H2_MAKE_STATE_FIELDS(sw_aim, count, weapons);
 
 static boolean sw_aim_on(void)
 {
@@ -1066,7 +1077,7 @@ static boolean sw_aim_on(void)
 	return on && h3_spec_rules();
 }
 
-void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start)
+void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real magnetism_start, unsigned long secondary_flags)
 {
 	long i;
 
@@ -1081,6 +1092,7 @@ void h3_spec_aim_falloff_note(char const *made_name, real autoaim_start, real ma
 	snprintf(sw_aim.weapons[i].name, sizeof(sw_aim.weapons[i].name), "%s", made_name);
 	sw_aim.weapons[i].autoaim_start = autoaim_start;
 	sw_aim.weapons[i].magnetism_start = magnetism_start;
+	sw_aim.weapons[i].secondary_flags = secondary_flags;
 }
 
 void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct aim_assist_parameters const *parameters)
@@ -1090,15 +1102,20 @@ void h3_spec_aim_weapon(long weapon_definition_index, real magnification, struct
 	long i;
 
 	sw_aim.current = FALSE;
+	sw_aim.no_magnetism = FALSE;
 	if (!sw_aim_on() || !name || !parameters)
 		return;
+	sw_aim.parameters = *parameters;
 	last = last ? last + 1 : name;
 	for (i = 0; i < sw_aim.count && strcmp(sw_aim.weapons[i].name, last); i++)
 		;
 	if (i >= sw_aim.count)
 		return;
+	/* (Halo 3's unit_get_aim_assist_parameters, tu/blamlibxbox/aim_assist.cpp, Aaron Summers' Halo 3 decomp at f0728e3:
+	a weapon whose secondary flags' bit 0, "magnetizes only when zoomed", is set has no magnetism unzoomed) */
+	if (magnification <= 1.0f && (sw_aim.weapons[i].secondary_flags & 1))
+		sw_aim.no_magnetism = TRUE;
 	sw_aim.current = TRUE;
-	sw_aim.parameters = *parameters;
 	/* (a zoom's magnification stretches the distances, as the engine's own) */
 	sw_aim.autoaim_start = sw_aim.weapons[i].autoaim_start * magnification;
 	sw_aim.magnetism_start = sw_aim.weapons[i].magnetism_start * magnification;
@@ -1127,16 +1144,20 @@ static real sw_aim_by_angle(real angle, real maximum)
 void h3_spec_aim_levels(struct aim_assist_parameters const *parameters, real distance, real angle, real *autoaim_level, real *magnetism_level)
 {
 	/* (the parameters those of the weapon last told of: no other's) */
-	if (!sw_aim.current || !parameters || !sw_aim_on() || parameters->autoaim_angle != sw_aim.parameters.autoaim_angle ||
+	if (!parameters || !sw_aim_on() || parameters->autoaim_angle != sw_aim.parameters.autoaim_angle ||
 		parameters->autoaim_distance != sw_aim.parameters.autoaim_distance || parameters->magnetism_angle != sw_aim.parameters.magnetism_angle ||
 		parameters->magnetism_distance != sw_aim.parameters.magnetism_distance)
 	{
 		return;
 	}
+	if (sw_aim.no_magnetism)
+		*magnetism_level = 0.0f;
+	if (!sw_aim.current)
+		return;
 	if (sw_aim.autoaim_start > 0.0f && sw_aim.autoaim_start <= parameters->autoaim_distance)
 		*autoaim_level = sw_aim_by_distance(distance, sw_aim.autoaim_start, parameters->autoaim_distance) *
 			sw_aim_by_angle(angle, parameters->autoaim_angle);
-	if (sw_aim.magnetism_start > 0.0f && sw_aim.magnetism_start <= parameters->magnetism_distance)
+	if (!sw_aim.no_magnetism && sw_aim.magnetism_start > 0.0f && sw_aim.magnetism_start <= parameters->magnetism_distance)
 		*magnetism_level = sw_aim_by_distance(distance, sw_aim.magnetism_start, parameters->magnetism_distance) *
 			sw_aim_by_angle(angle, parameters->magnetism_angle);
 }
