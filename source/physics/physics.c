@@ -1669,10 +1669,10 @@ void physics_update_new(
 	return;
 }
 
-/* NonMatching: the owner-safe natural reconstruction is 0x1500 bytes with 116
- * relocations versus the January target's 0x1430 bytes and 115 relocations.
- * Its final axes predicate also falls out of line after the earlier codegen
- * divergence, so this coherent candidate is parked without schedule tuning. */
+/* The logic is checked against the retail Xbox game (0x000824b0): the same.
+ * Only the order of a few float operations differs (the retail game takes
+ * the ground's normal force as ground_depth/physics->ground_depth*gravity),
+ * which changes the last bit at most. */
 static void physics_update_old(
 	long object_index,
 	struct powered_mass_point_datum *powered_mass_points,
