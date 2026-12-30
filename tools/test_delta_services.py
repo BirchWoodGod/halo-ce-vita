@@ -338,8 +338,19 @@ int main(void)
 			!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "street_sweeper"), "a map the Xbox never had: refused");
 		CHECK(!delta_content_other_set_playable(TITLE_HALO2, other_map, mcc, "lockout") &&
 			!delta_content_other_set_playable(TITLE_HALO2, mcc, mcc, "lockout"), "the same set: the plain check");
-		CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1),
-			"guardian"), "Halo 3: not yet");
+		{
+			unsigned long x360 = delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 0x1234, 0x56);
+
+			CHECK(delta_content_other_set_playable(TITLE_HALO3, mcc, x360, "guardian") &&
+				delta_content_other_set_playable(TITLE_HALO3, x360, mcc, "riverworld"), "Halo 3: a measured map, both sets join");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, x360, "sandbox"), "Halo 3: a map the 360 files lack: refused");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, x360, mcc, "cyberdyne"),
+				"Halo 3: a map whose pieces are made in another order: refused");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, xbox, mcc, "guardian"),
+				"Halo 3: Halo 2's Xbox kind is no Halo 3 set");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO2, x360, mcc, "lockout"), "Halo 2: the 360's kind is no Halo 2 set");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, x360, x360, "guardian"), "Halo 3: the same set: the plain check");
+		}
 		CHECK(!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, NULL), "no map named: refused");
 		CHECK(delta_content_map_sets(TITLE_HALO2, "ts", text, sizeof(text)) == DELTA_SERVICE_NOT_YET, "map sets: not yet");
 	}
