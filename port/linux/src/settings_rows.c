@@ -507,6 +507,9 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "CROSSHAIR", "display.crosshair_position", _kind_choices, crosshair_position_choices,
 	  crosshair_position_names, 0, 0 },
 	{ _in_display | _in_guide, "WEAPON MODEL", "display.first_person_weapon", _kind_toggle, NULL, NULL, 0, 0 },
+#ifndef HALO_XBOX_CONSOLE
+	{ _in_display | _in_guide, "FIRST-PERSON LEGS", "display.first_person_legs", _kind_toggle, NULL, NULL, 0, 0 },
+#endif
 
 #ifdef HALO_LAUNCHER
 	{ _in_audio, "OUTPUT", "audio.device", _kind_audio_devices, NULL, NULL, 1, 0 },
@@ -1273,7 +1276,7 @@ static const char *const display_lines[] =
 	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.net_info",
 	"display.scoreboard_icons", "display.kill_feed",
-	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks",
+	"#EFFECTS", "display.first_person_weapon", "display.first_person_legs", "display.camo_weapon_fix", "display.plasma_sparks",
 	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
 	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
@@ -1805,6 +1808,8 @@ static const struct
 	  "The reticle's size. 100% is the Xbox's." },
 	{ "display.first_person_weapon",
 	  "Draw your weapon and arms. Off hides them." },
+	{ "display.first_person_legs",
+	  "See your own legs when you look down. Maps with their own (SPV3) keep theirs." },
 	{ "display.resolution_scaling",
 	  "Native draws at full resolution. Original draws at 640x480 and scales it up." },
 	{ "display.shadow_resolution",

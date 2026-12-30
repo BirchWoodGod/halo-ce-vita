@@ -429,6 +429,8 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/developer_flames.c -> build/macos/obj-arm64/port/linux/game/developer_flames.o
   build/macos/lp64/port/linux/game/direct_join.c -> build/macos/obj-arm64/port/linux/game/direct_join.o
   build/macos/lp64/port/linux/game/discord_game.c -> build/macos/obj-arm64/port/linux/game/discord_game.o
+  build/macos/lp64/port/linux/game/first_person_body.c -> build/macos/obj-arm64/port/linux/game/first_person_body.o
+  build/macos/lp64/port/linux/game/first_person_body_rules.c -> build/macos/obj-arm64/port/linux/game/first_person_body_rules.o
   build/macos/lp64/port/linux/game/game_events.c -> build/macos/obj-arm64/port/linux/game/game_events.o
   build/macos/lp64/port/linux/game/game_list_claims.c -> build/macos/obj-arm64/port/linux/game/game_list_claims.o
   build/macos/lp64/port/linux/game/game_stats.c -> build/macos/obj-arm64/port/linux/game/game_stats.o
@@ -1862,6 +1864,8 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/developer_flames.c -> build/macos/obj-x86_64/port/linux/game/developer_flames.o
   build/macos/lp64/port/linux/game/direct_join.c -> build/macos/obj-x86_64/port/linux/game/direct_join.o
   build/macos/lp64/port/linux/game/discord_game.c -> build/macos/obj-x86_64/port/linux/game/discord_game.o
+  build/macos/lp64/port/linux/game/first_person_body.c -> build/macos/obj-x86_64/port/linux/game/first_person_body.o
+  build/macos/lp64/port/linux/game/first_person_body_rules.c -> build/macos/obj-x86_64/port/linux/game/first_person_body_rules.o
   build/macos/lp64/port/linux/game/game_events.c -> build/macos/obj-x86_64/port/linux/game/game_events.o
   build/macos/lp64/port/linux/game/game_list_claims.c -> build/macos/obj-x86_64/port/linux/game/game_list_claims.o
   build/macos/lp64/port/linux/game/game_stats.c -> build/macos/obj-x86_64/port/linux/game/game_stats.o
