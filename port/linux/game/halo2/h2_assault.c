@@ -108,6 +108,7 @@ test's carrier drop the bomb once a third armed.
 
 #include "h2_cache.h"
 #include "h2_assault.h"
+#include "h3_results.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
 #include "lang.h"
@@ -124,6 +125,7 @@ boolean network_game_distributed_client(void);
 byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 boolean h2_rules_level(void);
+boolean h3_level_direct_loaded(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 /* h2_hud.c's: Halo 2's multiplayer events (the line for one audience, the
 announcer's line of one), the count read for the level */
@@ -1088,6 +1090,9 @@ static void h2a_end_round(char const *why)
 		game_engine_end_game();
 		return;
 	}
+	/* (a Halo 3 level's results: a round over that is not the game's last) */
+	if (h3_level_direct_loaded())
+		h3_results_round_ended();
 	h2a.round++;
 	h2a_start_round(FALSE);
 }
@@ -1969,6 +1974,21 @@ void h2_assault_display_name(
 	{
 		snprintf(text, (size_t)size, "%s", full);
 	}
+}
+
+boolean h2_assault_carrying(
+	long player_index)
+{
+	long slot;
+
+	if (!assault_active() || player_index == NONE)
+		return FALSE;
+	for (slot = 0; slot < H2A_SLOTS; slot++)
+	{
+		if (h2a.carriers[slot] == player_index)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 boolean h2_assault_player_counts(

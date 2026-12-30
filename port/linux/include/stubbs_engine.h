@@ -103,14 +103,16 @@ handle_one_player_input) is only noted; stubbs_engine_update, once a game
 tick (game.c), acts on what was pressed since the last one: the hand
 thrown, recalled or put on a human's head, a throw leaving at its key frame
 and the head steered. So none of it depends on the frame rate. hand_button is the hand's bit among the player control flags (Halo's
-switch grenades, black), taken out of them. The other attacks come from
-the unit control flags: flatulence on Halo's jump (A), the gut grenade on
-its grenade (left trigger; again sets it off) and the head on its
-flashlight (white; again while rolling it blows it up). Stubbs doesn't
-jump: A is his flatulence, taken out of his body's unit control flags.
-The head rolls by the stick (throttle) the way the camera faces */
+switch grenades: black by default) and flatulence_button his flatulence's
+(Halo's switch weapon: B by default), both taken out of them (the second
+only in a body with flatulence: a possessed human's is still Halo's). The
+gut grenade and the head come from the unit control flags: the grenade
+(left trigger; again sets it off) and the flashlight (white; again while
+rolling it blows it up). His jump is Halo's (A). The head rolls by the
+stick (throttle) the way the camera faces */
 void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
-	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle);
+	unsigned long hand_button, unsigned long flatulence_button, unsigned long *unit_control_flags,
+	union real_vector2d const *throttle);
 void stubbs_engine_update(void);
 
 /* one of a unit's animations by its weapon class slot, played over its legs
@@ -163,8 +165,9 @@ static __inline void stubbs_engine_tags_new_map(void) { }
 static __inline void stubbs_engine_state_initialize(void) { }
 static __inline void stubbs_engine_state_initialize_for_new_map(void) { }
 static __inline void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
-	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle)
-{ (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)unit_control_flags; (void)throttle; }
+	unsigned long hand_button, unsigned long flatulence_button, unsigned long *unit_control_flags,
+	union real_vector2d const *throttle)
+{ (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)flatulence_button; (void)unit_control_flags; (void)throttle; }
 static __inline void stubbs_engine_update(void) { }
 static __inline short stubbs_engine_unit_play_class_animation(long unit_index, short slot)
 { (void)unit_index; (void)slot; return NONE; }

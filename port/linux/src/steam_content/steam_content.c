@@ -263,9 +263,18 @@ static int sign_in_write(const struct sign_in *sign_in)
 #endif
 	if (!file)
 		return 0;
-	/* (the token in the system's store when it takes it; else in this file only) */
+	/* (the token in the system's store when it takes it; else in this file
+	only, unless the program says never: then no sign-in is kept) */
 	client.token_in_store = !sc_host.file_only && sc_secret_store_name() &&
 		sc_secret_put(sign_in->account, sign_in->token);
+	if (!client.token_in_store && sc_host.store_required)
+	{
+		fclose(file);
+		remove_file(fresh);
+		sc_log("Steam: %s refused the sign-in; it isn't kept",
+			sc_secret_store_name() ? sc_secret_store_name() : "the secret store");
+		return 0;
+	}
 	if (client.token_in_store)
 		ok = fprintf(file, "account=%s\nstore=system\nlogin_id=%08x\npersona=%s\n", sign_in->account,
 			(unsigned)sign_in->login_id, sign_in->persona) > 0;
