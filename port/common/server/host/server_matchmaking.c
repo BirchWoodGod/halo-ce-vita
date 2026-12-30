@@ -1581,13 +1581,13 @@ long server_matchmaking_status_json(
 
 				put(text, size, &length, ", \"stamp\": %u", h2_net_stamp_build());
 			}
-#endif
 			/* (additive, Halo 3: the sets it has, its files and the cross-set
 			mark, halo2_files.h's: it lets in joiners on the other set's files on
 			the maps measured to play the same, so the site may give it a match
 			of both sets' players) */
 			if (id && !strcmp(id, "halo3"))
 				put(text, size, &length, ", \"has\": [\"%s\", \"" HALO3_FILES_SET_CROSS "\"]", files);
+#endif
 		}
 	}
 	if (matchmaking.bots)
