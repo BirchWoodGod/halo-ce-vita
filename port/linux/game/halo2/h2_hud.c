@@ -2579,6 +2579,91 @@ int h2_hud_event_text(int event, wchar_t const *cause, wchar_t const *effect, wc
 	return TRUE;
 }
 
+/* ---------- the aimed player's name */
+
+/* Halo 2 fades the name over the player its viewer aims at: in over a quarter
+second (256 steps, 34 a tick); when the aim leaves him for no one, out over a
+second (9 a tick), and when it moves to another player, out over a quarter
+second before the new name fades in. The name's opacity is that share to the
+power 1.9, dimmed by the target's camouflage. This engine drew it whole at once
+(and Halo CE's own count fades only the old centre-screen line).
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/player_marker_activity.cpp:91
+player_name_update_target_fade @0x161f30 (k_name_switch_seconds 0.25,
+k_name_fade_full 256), game_rules/game_engine_shared_rules.cpp:3512
+player_name_get_opacity @0x159690 (k_label_fade_exponent 1.9); unchanged in the
+title updates (TU1 @0x161ec0 / @0x159620, TU2 @0x162140 / @0x1598a0, TU3
+@0x1635d0 / @0x15acd0). Not here: the name a dead viewer or a seated rider sees
+(Halo 2's death and seat timers). */
+
+#define H2_NAME_FADE_FULL 256
+
+static struct
+{
+	long viewer;
+	long target;
+	long opacity;
+} h2_name_fade[MAXIMUM_LOCAL_PLAYERS];
+
+static long h2_hud_name_slot(long viewer_player_index)
+{
+	struct player_datum *viewer = player_try_and_get(viewer_player_index);
+	long slot = viewer ? viewer->local_player_index : NONE;
+
+	if (slot < 0 || slot >= MAXIMUM_LOCAL_PLAYERS)
+		return NONE;
+	if (h2_name_fade[slot].viewer != viewer_player_index)
+	{
+		h2_name_fade[slot].viewer = viewer_player_index;
+		h2_name_fade[slot].target = NONE;
+		h2_name_fade[slot].opacity = 0;
+	}
+	return slot;
+}
+
+/* (game_engine.c internal_rasterize_target_name, on the frame that counts a tick) */
+void h2_hud_aimed_name_tick(long viewer_player_index, long target_player_index)
+{
+	extern boolean h2_rules_level(void);
+	long slot, fast = (long)lroundf((real)H2_NAME_FADE_FULL / ((real)TICKS_PER_SECOND * 0.25f)),
+		slow = (long)lroundf((real)H2_NAME_FADE_FULL / (real)TICKS_PER_SECOND);
+
+	if (!h2_rules_level() || (slot = h2_hud_name_slot(viewer_player_index)) == NONE)
+		return;
+	if (h2_name_fade[slot].target != target_player_index)
+	{
+		if (h2_name_fade[slot].opacity > 0)
+			h2_name_fade[slot].opacity = MAX(h2_name_fade[slot].opacity - (target_player_index == NONE ? slow : fast), 0);
+		if (h2_name_fade[slot].opacity == 0)
+			h2_name_fade[slot].target = target_player_index;
+	}
+	else
+		h2_name_fade[slot].opacity = MIN(h2_name_fade[slot].opacity + fast, H2_NAME_FADE_FULL);
+}
+
+/* (game_engine.c, each frame) TRUE on a Halo 2 level: its aimed name drawn
+here, faded (or none) */
+boolean h2_hud_aimed_name_draw(long viewer_player_index)
+{
+	extern boolean h2_rules_level(void);
+	extern boolean hud_h2_draw_aimed_player_name_faded(long player_index, real opacity);
+	struct player_datum *target;
+	long slot;
+	real opacity;
+
+	if (!h2_rules_level())
+		return FALSE;
+	if ((slot = h2_hud_name_slot(viewer_player_index)) == NONE || h2_name_fade[slot].target == NONE ||
+		h2_name_fade[slot].opacity <= 0 || !(target = player_try_and_get(h2_name_fade[slot].target)) || target->unit_index == NONE)
+	{
+		return TRUE;
+	}
+	opacity = powf((real)h2_name_fade[slot].opacity * (1.0f / H2_NAME_FADE_FULL), 1.9f);
+	opacity *= 1.0f - PIN(unit_get(target->unit_index)->unit.active_camouflage, 0.0f, 1.0f);
+	if (opacity > 0.0f)
+		hud_h2_draw_aimed_player_name_faded(h2_name_fade[slot].target, opacity);
+	return TRUE;
+}
+
 /* ---------- Halo 2's multiplayer events */
 
 /* Halo 2's multiplayer events, as its multiplayer globals list them (mulg,
